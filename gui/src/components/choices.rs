@@ -1252,7 +1252,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 if let Some(ucgi) = lone_pick.clone() {
                     button {
                         class: "primary",
-                        title: "Commit this play at this turn (Enter on the play, or Ctrl+Enter)",
+                        title: crate::shortcuts::keys_in_text("Commit this play at this turn (Enter on the play, or Ctrl+Enter)"),
                         onclick: move |_| {
                             state.clear_draft();
                             move_text.set(String::new());

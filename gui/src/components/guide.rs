@@ -8,6 +8,67 @@ use pulldown_cmark::{html, CowStr, Event, HeadingLevel, Options, Parser, Tag, Ta
 /// The guide, built into the app.
 const GUIDE: &str = include_str!("../../USING_MAGPIEDX.md");
 
+/// The markers around a passage of the guide for a Mac alone, and for
+/// Windows and Linux (and the web) alone. GitHub hides them, showing both
+/// passages, each saying which it is for; the app shows the one for where
+/// it runs.
+const PLATFORM_PASSAGES: [(&str, &str, bool); 2] = [
+    ("<!--mac-->", "<!--/mac-->", true),
+    ("<!--not-mac-->", "<!--/not-mac-->", false),
+];
+
+/// The window menu's items (MAGPIEdx ▸ New game…) that the Mac's menu bar
+/// has under File or View (menus.rs); its MAGPIEdx menu has the rest.
+const MAC_MENUS: [(&str, &str); 10] = [
+    ("New game…", "File"),
+    ("Open GCG…", "File"),
+    ("Follow Woogles game…", "File"),
+    ("Save GCG", "File"),
+    ("Share…", "File"),
+    ("Streaming mode…", "File"),
+    ("Analyze…", "File"),
+    ("Reopen summary", "File"),
+    ("Anagram Search…", "View"),
+    ("Zen mode", "View"),
+];
+
+/// The guide as it reads where it runs (`mac` or not): the other
+/// platform's passages left out, and on a Mac its keys, written as on
+/// Windows (Ctrl+S), as a Mac writes them (⌘S), and its menu items where
+/// the menu bar has them (File ▸ New game…).
+pub fn guide_for_platform(markdown: &str, mac: bool) -> String {
+    let mut text = markdown.to_string();
+    for (open, close, for_mac) in PLATFORM_PASSAGES {
+        let mut kept = String::with_capacity(text.len());
+        let mut rest = text.as_str();
+        while let Some(start) = rest.find(open) {
+            kept.push_str(&rest[..start]);
+            let inside = &rest[start + open.len()..];
+            let end = inside.find(close).unwrap_or(inside.len());
+            if for_mac == mac {
+                kept.push_str(&inside[..end]);
+            }
+            rest = inside.get(end + close.len()..).unwrap_or("");
+        }
+        kept.push_str(rest);
+        text = kept;
+    }
+    if mac {
+        for (item, menu) in MAC_MENUS {
+            // A path may break its line after ▸.
+            for gap in [" ", "\n"] {
+                text = text.replace(
+                    &format!("MAGPIEdx ▸{gap}{item}"),
+                    &format!("{menu} ▸{gap}{item}"),
+                );
+            }
+        }
+        crate::shortcuts::mac_text(&text)
+    } else {
+        text
+    }
+}
+
 /// What the guide's headings' ids start with, so none is an id the app
 /// has elsewhere.
 const ID_PREFIX: &str = "guide-";
@@ -319,7 +380,7 @@ fn go_to(id: &str) {
 pub fn GuideDialog() -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
-    let guide = use_hook(|| render_guide(GUIDE));
+    let guide = use_hook(|| render_guide(&guide_for_platform(GUIDE, crate::platform::MAC)));
     let html = guide.html.clone();
     // The search: what is typed, how many places in the text it marked,
     // and which of them is shown.
@@ -385,7 +446,7 @@ pub fn GuideDialog() -> Element {
                     r#type: "search",
                     placeholder: "Search the guide",
                     "aria-label": "Search the guide",
-                    title: "Every word must be in a section for it to be found. Enter goes to the next match, Shift+Enter to the one before, Escape clears the search.",
+                    title: crate::shortcuts::keys_in_text("Every word must be in a section for it to be found. Enter goes to the next match, Shift+Enter to the one before, Escape clears the search."),
                     // The box keeps what is typed, as Settings' search does.
                     oninput: move |event| query.set(event.value()),
                     onkeydown: move |event| {
@@ -413,7 +474,7 @@ pub fn GuideDialog() -> Element {
                     button {
                         class: "icon-button",
                         r#type: "button",
-                        title: "The match before (Shift+Enter)",
+                        title: crate::shortcuts::keys_in_text("The match before (Shift+Enter)"),
                         "aria-label": "Previous match",
                         disabled: total == 0,
                         onclick: move |_| step(false),
@@ -472,6 +533,34 @@ const GO_TO_LINK: &str = "event.preventDefault(); event.stopPropagation(); var h
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_platform_reads_its_own_passages_and_keys() {
+        let text = "Save (Ctrl+S).<!--mac--> On a Mac, the menus are in the menu bar.<!--/mac--><!--not-mac--> The menus are in the window.<!--/not-mac--> End.";
+        assert_eq!(
+            guide_for_platform(text, true),
+            "Save (⌘S). On a Mac, the menus are in the menu bar. End."
+        );
+        assert_eq!(
+            guide_for_platform(text, false),
+            "Save (Ctrl+S). The menus are in the window. End."
+        );
+        for mac in [true, false] {
+            let guide = guide_for_platform(GUIDE, mac);
+            assert!(!guide.contains("<!--mac") && !guide.contains("<!--/mac"));
+            assert!(!guide.contains("not-mac-->"));
+            assert_eq!(
+                render_guide(&guide).headings.len(),
+                render_guide(GUIDE).headings.len()
+            );
+        }
+        let mac = guide_for_platform(GUIDE, true);
+        assert!(
+            !mac.contains("Ctrl+"),
+            "a key the Mac guide still writes as Ctrl+"
+        );
+        assert!(mac.contains("File ▸ New game…") && !mac.contains("MAGPIEdx ▸ New game…"));
+    }
 
     #[test]
     fn a_search_finds_the_sections_holding_every_word() {

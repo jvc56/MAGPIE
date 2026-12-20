@@ -473,7 +473,7 @@ pub fn TabStrip() -> Element {
                             state.close_tab(id, false);
                         },
                         span { "Close" }
-                        span { class: "menu-keys", "Ctrl+W" }
+                        span { class: "menu-keys", {crate::shortcuts::keys_in_text("Ctrl+W")} }
                     }
                     button {
                         role: "menuitem",
@@ -597,7 +597,7 @@ fn TabButton(
                 button {
                     class: "tab-close",
                     r#type: "button",
-                    title: "Close this tab (Ctrl+W)",
+                    title: crate::shortcuts::keys_in_text("Close this tab (Ctrl+W)"),
                     "aria-label": "Close {tab.label}",
                     onclick: move |event| {
                         event.stop_propagation();

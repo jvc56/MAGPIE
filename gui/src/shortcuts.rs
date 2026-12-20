@@ -8,12 +8,14 @@ use crate::tabs::EngineTab;
 use dioxus::prelude::*;
 
 /// A shortcut that can be given another key (Settings ▸ Shortcuts): the
-/// action assets/shortcuts.js reports, what it does, and its key at first.
+/// action assets/shortcuts.js reports, what it does, and its key at first,
+/// as Windows and Linux have it and, where it differs, as a Mac does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Binding {
     pub action: &'static str,
     pub about: &'static str,
     pub default: &'static str,
+    pub mac: Option<&'static str>,
 }
 
 const fn binding(action: &'static str, about: &'static str, default: &'static str) -> Binding {
@@ -21,6 +23,33 @@ const fn binding(action: &'static str, about: &'static str, default: &'static st
         action,
         about,
         default,
+        mac: None,
+    }
+}
+
+/// A shortcut whose first key differs on a Mac (`mac`), where the system
+/// has the ⌘ key `default` would be.
+const fn mac_binding(
+    action: &'static str,
+    about: &'static str,
+    default: &'static str,
+    mac: &'static str,
+) -> Binding {
+    Binding {
+        action,
+        about,
+        default,
+        mac: Some(mac),
+    }
+}
+
+impl Binding {
+    /// The shortcut's first key on this platform.
+    pub fn default_key(&self) -> &'static str {
+        match self.mac {
+            Some(mac) if crate::platform::MAC => mac,
+            _ => self.default,
+        }
     }
 }
 
@@ -44,23 +73,17 @@ pub const BINDINGS: [Binding; 46] = [
     binding("generate", "Generate the moves", "Ctrl+G"),
     // ⌘M minimizes the window on a Mac, so there Sim's keys are the
     // Control key's, as in Macondo.
-    binding(
+    mac_binding(
         "sim",
         "Sim the turn shown; while a sim runs, pause or resume it",
-        if crate::platform::MAC {
-            "Control+M"
-        } else {
-            "Ctrl+M"
-        },
+        "Ctrl+M",
+        "Control+M",
     ),
-    binding(
+    mac_binding(
         "simNew",
         "Restart the sim",
-        if crate::platform::MAC {
-            "Control+Shift+M"
-        } else {
-            "Ctrl+Shift+M"
-        },
+        "Ctrl+Shift+M",
+        "Control+Shift+M",
     ),
     // The endgame needs the bag empty and the PEG 1 to 4 tiles in it, so
     // one key runs whichever fits.
@@ -112,14 +135,11 @@ pub const BINDINGS: [Binding; 46] = [
     binding("drawRack", "Draw a random rack from the tiles not on the board", "Ctrl+Shift+R"),
     binding("typeRack", "Type the rack", "Ctrl+R"),
     // ⌘H hides the app on a Mac.
-    binding(
+    mac_binding(
         "filter",
         "Filter the move list: Moves, Sim, the PEG or the endgame (Escape clears it)",
-        if crate::platform::MAC {
-            "Control+H"
-        } else {
-            "Ctrl+H"
-        },
+        "Ctrl+H",
+        "Control+H",
     ),
     binding(
         "exchange",
@@ -243,8 +263,63 @@ pub fn normalize_key(written: &str) -> Option<String> {
     Some(parts.join("+"))
 }
 
-/// A key in the form `normalize_key` gives, as people write it: "Ctrl+N".
+/// A key in the form `normalize_key` gives, as people on this platform
+/// write it: "Ctrl+Shift+N", or on a Mac "⇧⌘N" (⌃⌥⇧⌘ in that order).
 pub fn display_key(normalized: &str) -> String {
+    if crate::platform::MAC {
+        mac_key(normalized)
+    } else {
+        windows_key(normalized)
+    }
+}
+
+/// A key in the form `normalize_key` gives, as a Mac writes it: "⇧⌘N".
+fn mac_key(normalized: &str) -> String {
+    let (mods, key) = match normalized.strip_suffix("+=") {
+        Some(mods) => (mods, "="),
+        None => normalized.rsplit_once('+').unwrap_or(("", normalized)),
+    };
+    let mods: Vec<&str> = mods.split('+').collect();
+    mac_keys(&mods, &key_name(key))
+}
+
+/// A key's name as written: "N", "Home", "−".
+fn key_name(key: &str) -> String {
+    match key {
+        "-" => "−".to_string(),
+        other => {
+            let mut chars = other.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().chain(chars).collect(),
+                None => String::new(),
+            }
+        }
+    }
+}
+
+/// Modifiers (as `normalize_key` names them: ctrl, control, alt, shift)
+/// and a key, as a Mac writes them: ⌃⌥⇧⌘ before the key, "⌘-click" for
+/// a click.
+fn mac_keys(mods: &[&str], key: &str) -> String {
+    let mut written: String = [
+        ("control", "⌃"),
+        ("alt", "⌥"),
+        ("shift", "⇧"),
+        ("ctrl", "⌘"),
+    ]
+    .iter()
+    .filter(|(name, _)| mods.contains(name))
+    .map(|(_, symbol)| *symbol)
+    .collect();
+    if key == "click" {
+        written.push('-');
+    }
+    written.push_str(key);
+    written
+}
+
+/// A key in the form `normalize_key` gives, as Windows and Linux write it.
+fn windows_key(normalized: &str) -> String {
     normalized
         .split('+')
         .map(|part| match part {
@@ -267,6 +342,91 @@ pub fn display_key(normalized: &str) -> String {
         .join("+")
 }
 
+/// `text` with its keys as this platform writes them. Text names keys as
+/// Windows does (Ctrl+Shift+S, Ctrl+click, Shift+Enter); on a Mac each is
+/// written as the Mac has it (⇧⌘S, ⌘-click, ⇧Enter), and a shortcut's
+/// default key the Mac gives the Control key (Ctrl+M, Sim's) as that (⌃M).
+/// Elsewhere the text is as it is.
+pub fn keys_in_text(text: &str) -> String {
+    if !crate::platform::MAC {
+        return text.to_string();
+    }
+    mac_text(text)
+}
+
+/// `keys_in_text` on a Mac.
+pub fn mac_text(text: &str) -> String {
+    const MODIFIERS: [(&str, &str); 4] = [
+        ("Ctrl", "ctrl"),
+        ("Control", "control"),
+        ("Alt", "alt"),
+        ("Shift", "shift"),
+    ];
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    'scan: while !rest.is_empty() {
+        let starts_word = out
+            .chars()
+            .last()
+            .is_none_or(|before| !before.is_alphanumeric());
+        if starts_word {
+            // Modifiers, each followed by +, then the key: a word or one
+            // character.
+            let mut mods = Vec::new();
+            let mut at = rest;
+            while let Some((name, short)) = MODIFIERS
+                .iter()
+                .find(|(name, _)| at.starts_with(name) && at[name.len()..].starts_with('+'))
+            {
+                mods.push(*short);
+                at = &at[name.len() + 1..];
+            }
+            if !mods.is_empty() {
+                let word = at
+                    .char_indices()
+                    .find(|(_, letter)| !letter.is_alphanumeric())
+                    .map_or(at.len(), |(index, _)| index);
+                let length = if word > 0 {
+                    word
+                } else {
+                    at.chars().next().map_or(0, char::len_utf8)
+                };
+                if length > 0 {
+                    let key = &at[..length];
+                    let written = &rest[..rest.len() - at.len() + length];
+                    // A shortcut whose default the Mac gives another key.
+                    let mac = BINDINGS
+                        .iter()
+                        .filter(|binding| binding.mac.is_some())
+                        .find(|binding| {
+                            normalize_key(binding.default).is_some()
+                                && normalize_key(binding.default) == normalize_key(written)
+                        })
+                        .and_then(|binding| binding.mac)
+                        .and_then(normalize_key);
+                    out.push_str(&match mac {
+                        Some(mac) => mac_key(&mac),
+                        None => {
+                            let name = if key.chars().count() == 1 {
+                                key.to_uppercase()
+                            } else {
+                                key.to_string()
+                            };
+                            mac_keys(&mods, &name)
+                        }
+                    });
+                    rest = &at[length..];
+                    continue 'scan;
+                }
+            }
+        }
+        let next = rest.chars().next().unwrap();
+        out.push(next);
+        rest = &rest[next.len_utf8()..];
+    }
+    out
+}
+
 impl crate::state::Settings {
     /// The key `action` has: the one chosen, else its default; `None`
     /// when it has none.
@@ -276,7 +436,7 @@ impl crate::state::Settings {
             None => BINDINGS
                 .iter()
                 .find(|binding| binding.action == action)
-                .map(|binding| binding.default.to_string())?,
+                .map(|binding| binding.default_key().to_string())?,
         };
         normalize_key(&written)
     }
@@ -545,13 +705,38 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_key, BINDINGS};
+    use super::{mac_key, mac_text, normalize_key, windows_key, BINDINGS};
+
+    #[test]
+    fn keys_are_written_as_each_platform_writes_them() {
+        assert_eq!(windows_key("ctrl+shift+s"), "Ctrl+Shift+S");
+        assert_eq!(mac_key("ctrl+shift+s"), "⇧⌘S");
+        assert_eq!(mac_key("ctrl+alt+h"), "⌥⌘H");
+        assert_eq!(mac_key("ctrl+="), "⌘=");
+        assert_eq!(mac_key("ctrl+-"), "⌘−");
+        assert_eq!(mac_key("ctrl+home"), "⌘Home");
+        assert_eq!(mac_key("control+shift+m"), "⌃⇧M");
+        assert_eq!(
+            mac_text("Save (Ctrl+S, or Ctrl+Shift+S as a new file); Ctrl+click, Shift+Enter, Ctrl+, and Ctrl+5, Ctrl+−."),
+            "Save (⌘S, or ⇧⌘S as a new file); ⌘-click, ⇧Enter, ⌘, and ⌘5, ⌘−."
+        );
+        // Words that aren't keys stay.
+        assert_eq!(
+            mac_text("with Ctrl or Alt; Shift with one"),
+            "with Ctrl or Alt; Shift with one"
+        );
+        assert_eq!(mac_text("ShiftCtrl+S"), "ShiftCtrl+S");
+        if crate::platform::MAC {
+            // Sim's and the filter's keys are the Control key's on a Mac.
+            assert_eq!(mac_text("Ctrl+M, Ctrl+Shift+M, Ctrl+H"), "⌃M, ⌃⇧M, ⌃H");
+        }
+    }
 
     #[test]
     fn the_default_keys_are_valid_and_distinct() {
         let mut seen = std::collections::BTreeMap::new();
         for binding in BINDINGS {
-            let key = normalize_key(binding.default)
+            let key = normalize_key(binding.default_key())
                 .unwrap_or_else(|| panic!("{} has no valid key", binding.action));
             if let Some(other) = seen.insert(key.clone(), binding.action) {
                 panic!("{key} is both {other}'s and {}'s", binding.action);

@@ -487,7 +487,7 @@ fn ImportBox() -> Element {
             button {
                 class: "primary",
                 r#type: "submit",
-                title: "Load the game entered (Ctrl+click: in a new tab)",
+                title: crate::shortcuts::keys_in_text("Load the game entered (Ctrl+click: in a new tab)"),
                 onclick: move |event| {
                     let modifiers = event.modifiers();
                     if modifiers.ctrl() || modifiers.meta() {
@@ -504,7 +504,7 @@ fn ImportBox() -> Element {
                 autocomplete: "off",
                 spellcheck: "false",
                 "aria-label": "Game to load",
-                title: "A cross-tables or Woogles game: its number, id or link; a link to a GCG file; a CGP; or, on the desktop, a GCG or CGP file's path. A game to download shows under the box as you type; Enter or clicking it loads it, and Ctrl+Shift+Enter loads it in a new tab.",
+                title: crate::shortcuts::keys_in_text("A cross-tables or Woogles game: its number, id or link; a link to a GCG file; a CGP; or, on the desktop, a GCG or CGP file's path. A game to download shows under the box as you type; Enter or clicking it loads it, and Ctrl+Shift+Enter loads it in a new tab."),
                 onkeydown: move |event| {
                     let modifiers = event.modifiers();
                     let in_new_tab = ((modifiers.ctrl() || modifiers.meta()) && modifiers.shift()) || modifiers.alt();
@@ -544,7 +544,7 @@ fn ImportBox() -> Element {
                             button {
                                 class: "import-preview found",
                                 r#type: "button",
-                                title: "Load this game (Ctrl+click: in a new tab)",
+                                title: crate::shortcuts::keys_in_text("Load this game (Ctrl+click: in a new tab)"),
                                 onclick: move |event| {
                                     let modifiers = event.modifiers();
                                     let mut load = load;
@@ -665,19 +665,19 @@ pub fn NavButtons(forward: bool) -> Element {
     rsx! {
         if forward {
             div { class: "nav-bar nav-forward", role: "group", "aria-label": "Later positions",
-                button { disabled: blocked || cursor >= last, title: "Forward (Ctrl+F)", "aria-label": "Forward", onclick: move |_| state.navigate(cursor + 1),
+                button { disabled: blocked || cursor >= last, title: crate::shortcuts::keys_in_text("Forward (Ctrl+F)"), "aria-label": "Forward", onclick: move |_| state.navigate(cursor + 1),
                     NavIcon { path: "M9 5l7 7-7 7" }
                 }
-                button { disabled: blocked || cursor >= last, title: "Last position (Ctrl+End)", "aria-label": "End", onclick: move |_| state.navigate(last),
+                button { disabled: blocked || cursor >= last, title: crate::shortcuts::keys_in_text("Last position (Ctrl+End)"), "aria-label": "End", onclick: move |_| state.navigate(last),
                     NavIcon { path: "M6 5l7 7-7 7M18 5v14" }
                 }
             }
         } else {
             div { class: "nav-bar nav-back", role: "group", "aria-label": "Earlier positions",
-                button { disabled: blocked || cursor == 0, title: "First position (Ctrl+Home)", "aria-label": "Start", onclick: move |_| state.navigate(0),
+                button { disabled: blocked || cursor == 0, title: crate::shortcuts::keys_in_text("First position (Ctrl+Home)"), "aria-label": "Start", onclick: move |_| state.navigate(0),
                     NavIcon { path: "M18 5l-7 7 7 7M6 5v14" }
                 }
-                button { disabled: blocked || cursor == 0, title: "Back (Ctrl+B)", "aria-label": "Back", onclick: move |_| state.navigate(cursor.saturating_sub(1)),
+                button { disabled: blocked || cursor == 0, title: crate::shortcuts::keys_in_text("Back (Ctrl+B)"), "aria-label": "Back", onclick: move |_| state.navigate(cursor.saturating_sub(1)),
                     NavIcon { path: "M15 5l-7 7 7 7" }
                 }
             }
