@@ -52,6 +52,9 @@ pub fn App() -> Element {
     use_hook(move || crate::shortcuts::run_shortcuts(state));
     // The shortcuts' keys, again whenever the settings change them.
     use_effect(move || crate::shortcuts::send_keymap(&state.settings.read().keymap()));
+    // The menus in the system's menu bar, where the app has them there
+    // (macOS).
+    crate::menus::use_native_menu(state);
     use_hook(move || crate::lifecycle::run(state));
     crate::lifecycle::keep_awake(state);
     // Settings and the game on screen are saved whenever they change (D45),

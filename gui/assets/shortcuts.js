@@ -5,18 +5,29 @@
 // which the app sets, and sets again when they change (Help ▸ Keyboard
 // shortcuts). Reports the action's name.
 //   installShortcuts(report)
+//
+// Where the app's menus are in the menu bar (macOS, src/menus.rs), a key
+// reaches the page before the menu bar, and one whose default is prevented
+// never reaches it: so a shortcut acts once, here, though its menu item
+// shows the key too. window.magpieMenuKeys, "ctrl+n" to true, are the menu
+// items' keys that a dialog keeps from the menu bar, since shortcuts are off
+// in a dialog.
 
 // The key an event is, as src/shortcuts.rs writes keys: Ctrl, Alt and
 // Shift in that order, then the key in lower case, `+` as `=`. With Alt,
 // letters and digits are the keys' own (Option on a Mac types others).
-function shortcutKey(event) {
+// Ctrl is Ctrl or ⌘; `exact`, the Control key is "control", as a Mac's
+// shortcut may have it apart from ⌘ (Sim's ⌃M, since ⌘M minimizes):
+// elsewhere no shortcut has "control", and Ctrl matches as "ctrl".
+function shortcutKey(event, exact) {
   let key = event.key.toLowerCase();
   const code = event.code || "";
   if (event.altKey && /^Key[A-Z]$/.test(code)) key = code.slice(3).toLowerCase();
   if (event.altKey && /^Digit[0-9]$/.test(code)) key = code.slice(5);
   if (key === "+") key = "=";
   const parts = [];
-  if (event.ctrlKey || event.metaKey) parts.push("ctrl");
+  if (event.metaKey || (event.ctrlKey && !exact)) parts.push("ctrl");
+  if (event.ctrlKey && exact) parts.push("control");
   if (event.altKey) parts.push("alt");
   // Shift is part of Ctrl++ on some layouts.
   if (event.shiftKey && key !== "=") parts.push("shift");
@@ -53,7 +64,13 @@ function installShortcuts(report) {
     }
   }, true);
   window.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || document.querySelector(".dialog")) return;
+    if (event.defaultPrevented) return;
+    if (document.querySelector(".dialog")) {
+      // A dialog keeps a menu item's key (⌘N, or Sim's ⌃M) from the menu
+      // bar; Control+N stays the text's own.
+      if ((window.magpieMenuKeys || {})[shortcutKey(event, true)]) event.preventDefault();
+      return;
+    }
     const target = event.target;
     const typing = target instanceof HTMLElement && target.matches("input, textarea, select, [contenteditable]");
     const key = event.key.toLowerCase();
@@ -73,7 +90,8 @@ function installShortcuts(report) {
     // Ctrl+Shift+B and Ctrl+Shift+F are First and Last too, fixed: Mac
     // laptops have no Home or End.
     const fixed = { "ctrl+shift+b": "first", "ctrl+shift+f": "last" };
-    const action = keys[shortcutKey(event)] || fixed[shortcutKey(event)];
+    // The key as it is (⌃M on a Mac), else with Control as Ctrl.
+    const action = keys[shortcutKey(event, true)] || keys[shortcutKey(event)] || fixed[shortcutKey(event)];
     if (!action) return;
     // Text being typed keeps its own editing keys: undo and redo, select
     // all, the clipboard, and moving or deleting by word or to either end.

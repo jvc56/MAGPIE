@@ -110,14 +110,14 @@ fn RackBar() -> Element {
         ),
     };
     // What the keys do on a tile, and what is picked, said aloud.
-    let pick_title = format!(
+    let pick_title = crate::shortcuts::keys_in_text(&format!(
         "Click or Space picks the tile, to put down where you tap a square or to exchange; its letter picks a tile of it, one more each time, and once all are picked lets go of them; Backspace lets go of the last picked, Escape of all, and Enter or Ctrl+X exchanges them{}",
         if exchange_key.is_empty() {
             String::new()
         } else {
             format!(". Exchange:{exchange_key}")
         }
-    );
+    ));
     let picked_aloud = if picks.is_empty() {
         String::new()
     } else {
@@ -185,7 +185,7 @@ fn RackBar() -> Element {
             div { class: "rack-side rack-left",
                 button {
                     class: "icon-button",
-                    title: "Shuffle (Ctrl+J); Ctrl+K sorts",
+                    title: crate::shortcuts::keys_in_text("Shuffle (Ctrl+J); Ctrl+K sorts"),
                     "aria-label": "Shuffle",
                     disabled: letters.len() < 2,
                     onclick: move |_| state.shuffle_rack(),
@@ -597,7 +597,7 @@ pub fn MoveBox() -> Element {
                 "aria-label": "Move",
                 autocomplete: "off",
                 spellcheck: "false",
-                title: "Position and word (8D RETAINS), exchange and tiles (ex ABC, or -ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it.",
+                title: crate::shortcuts::keys_in_text("Position and word (8D RETAINS), exchange and tiles (ex ABC, or -ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it."),
                 value: "{move_text}",
                 disabled: ended,
                 oninput: move |event| {
@@ -610,7 +610,7 @@ pub fn MoveBox() -> Element {
                 class: "primary commit",
                 r#type: "submit",
                 disabled: ended || !typed || state.engine_busy(),
-                title: "Add this move to the list (Enter); Ctrl+Enter commits it",
+                title: crate::shortcuts::keys_in_text("Add this move to the list (Enter); Ctrl+Enter commits it"),
                 "Add Move"
             }
         }

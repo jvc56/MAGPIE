@@ -128,7 +128,9 @@ button that goes to it, and its links within it going to their sections
 shortcuts, Quackle's where it has one, and sets them: a key's button takes
 the next key pressed (with Ctrl or Alt, or an F key; Backspace for none),
 a key two shortcuts share is flagged, and Default puts one or all back.
-Every default key is a Ctrl key (⌘ on a Mac), keeping Quackle's: Ctrl+M
+Every default key is a Ctrl key (⌘ on a Mac, but for Ctrl+M,
+Ctrl+Shift+M and Ctrl+H, which there are the Control key's, ⌃M, ⌃⇧M and
+⌃H, since ⌘M minimizes and ⌘H hides, as in Macondo), keeping Quackle's: Ctrl+M
 runs a sim, Ctrl+E an endgame or, with 1 to 7 tiles in the bag, a PEG
 solve (with 5 to 7, over the plays that leave at most 1 tile in the bag, as
 the command line's peg does), and Ctrl+L an inference, each going to its tab as clicking it does
@@ -147,7 +149,18 @@ Settings and Ctrl+/ the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first
 position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
 loads the game in a new tab. The MAGPIEdx menu groups its items under
 Game, Save and share, Analysis (where Reopen summary has the last closed,
-and Older summaries the others) and MAGPIE. MAGPIEdx ▸ Reset… puts back as they came whichever of these
+and Older summaries the others) and MAGPIE. On macOS the menus are in the
+menu bar at the top of the screen instead, and the top row starts at Load
+(src/menus.rs, src/platform/native_menu.rs): the MAGPIEdx menu has About
+MAGPIE, Check for updates…, Settings… (⌘,), Lexicons…, Reset…, the system's
+Services, Hide and Show All, and Quit MAGPIEdx; File has the Game, Save and
+share and Analysis items; Edit the system's Undo, Redo, Cut, Copy, Paste and
+Select All, for text boxes; View Anagram Search… and Zen mode (checked while
+on); Window Minimize, Zoom and Bring All to Front; and Help Using MAGPIEdx
+and Keyboard shortcuts. Each item shows its shortcut, but for a key one of
+the system's items has (Zen mode's Ctrl+Shift+Z is Redo's ⇧⌘Z), and a
+shortcut acts once: the page takes a shortcut's key before the menu bar
+sees it, and in a dialog keeps the menu items' keys from it. MAGPIEdx ▸ Reset… puts back as they came whichever of these
 are ticked: the settings, the games and tabs (leaving a new game; games
 saved to files stay), the analyses kept (reports beside GCG files stay) and,
 on desktop, the downloaded lexica; it asks again before it does. MAGPIEdx ▸
@@ -375,7 +388,7 @@ Summary tab isn't kept when the app closes; its games' tabs are.
 
 The Engine tab has a tab for each analysis (Moves, Sim, Infer, Threats,
 and Endgame or PEG), each with its own results and its most used settings;
-More opens the Settings window (the Settings button in the top row), which
+More opens the Settings window (the Settings button in the top row; MAGPIEdx ▸ Settings… in the menu bar on macOS), which
 has every setting, a section at a time, and a search box in its head that
 shows every setting, of every section, whose name or description has the
 words typed (Esc clears it); its Export… saves them all to a
@@ -423,7 +436,8 @@ Moves' and Sim's settings are small fields under the results
 (Plies, Plays, and the time limit in seconds, 0 for none), each kept on
 Enter or when left, with Escape putting it back; RLAMC is a pill, green
 when on, that goes from off to the late game (bag ≤ 14 at first) to always. Clear list empties the move list until Generate (Ctrl+G) lists it
-again. Filter, beside More in Moves, Sim and Endgame or PEG, or Ctrl+H,
+again. Filter, beside More in Moves, Sim and Endgame or PEG, or Ctrl+H
+(⌃H on a Mac, where ⌘H hides the app),
 opens a box over the list, hidden until then, that keeps the plays its
 text names, in the grammar of the command line's `shmoves`: a square, 8D
 (or D8), the plays that start there, either way; a word, ZO, the plays
@@ -434,7 +448,7 @@ number, 5, the first plays of the list as shown. Under the box a line says what 
 ("Plays starting on 4K, whose letters start OY"), or why the text can't be
 read (the box red and the list whole), and beside it how many plays it
 keeps of how many; a filter that keeps none says so. It filters the tab
-shown, and Ctrl+H from Infer or Threats goes to Moves; ↓ or Enter goes to
+shown, and its key from Infer or Threats goes to Moves; ↓ or Enter goes to
 the first play kept, and Escape, or Clear, empties the box and hides it.
 In Moves, Sim, Endgame and PEG, a click selects a play, Ctrl+click
 selects more, and Shift+click or a drag selects a run; a click on a play
@@ -630,7 +644,7 @@ commit on, each commit draws the next player's, when the record has none:
 what they kept from their last move, when the record has the rack they
 played it from, and random tiles for the rest),
 and the pencil (Ctrl+R) opens the box to type the rack in,
-its letters selected. Load, in the top row right of Help, loads the game in the box beside it (or Enter there) as the
+its letters selected. Load, in the top row right of Help (first in it on macOS), loads the game in the box beside it (or Enter there) as the
 command line's `load` does, from a cross-tables or Woogles game's id or
 link (a cross-tables game page's link, cross-tables.com/annotated/N, opens at
 its #N: after the game's first N events, as the page counts them), the URL of any GCG file (in the browser, from a site that lets other

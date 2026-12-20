@@ -1090,7 +1090,7 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             move |size| settings.write().rack_size = size,
         )}
         label { class: "setting-row",
-            span { class: "setting-label", title: "The order a new rack's tiles show in, and the one Sort (Ctrl+K) puts them in; each group is alphabetical", "Rack order:" }
+            span { class: "setting-label", title: crate::shortcuts::keys_in_text("The order a new rack's tiles show in, and the one Sort (Ctrl+K) puts them in; each group is alphabetical"), "Rack order:" }
             select {
                 onchange: move |event| {
                     let value = event.value();
@@ -1172,7 +1172,7 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
         label { class: "setting-row",
             span { class: "setting-label", "Anagram Search text:" }
             select {
-                title: "In Anagram Search, Ctrl+= and Ctrl+− change it too, and Ctrl+0 puts it back",
+                title: crate::shortcuts::keys_in_text("In Anagram Search, Ctrl+= and Ctrl+− change it too, and Ctrl+0 puts it back"),
                 onchange: move |event| {
                     if let Ok(size) = event.value().parse::<u32>() {
                         settings.write().set_anagram_text_size(size);
@@ -1342,7 +1342,7 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
         h4 { class: "settings-subhead", "Zen mode" }
         CheckSetting {
             label: "Zen mode",
-            title: "The board, the rack and the scores alone, without the menus, the analysis and the other panels (Ctrl+Shift+Z, or Leave zen in its corner, brings them back). In zen, Enter on the board plays the move put down.",
+            title: crate::shortcuts::keys_in_text("The board, the rack and the scores alone, without the menus, the analysis and the other panels (Ctrl+Shift+Z, or Leave zen in its corner, brings them back). In zen, Enter on the board plays the move put down."),
             checked: current.zen,
             onchange: move |checked| state.set_zen(checked),
         }
@@ -1403,7 +1403,7 @@ fn text_size_select(
         label { class: "setting-row",
             span { class: "setting-label", "{name}:" }
             select {
-                title: "Ctrl+= and Ctrl+− change the size of the panel clicked last, Ctrl+0 puts it back",
+                title: crate::shortcuts::keys_in_text("Ctrl+= and Ctrl+− change the size of the panel clicked last, Ctrl+0 puts it back"),
                 onchange: move |event| {
                     if let Ok(size) = event.value().parse::<u32>() {
                         settings.write().set_panel_text_size(panel, size);
@@ -2250,7 +2250,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                             class: "quiet filter-chip",
                             r#type: "button",
                             "aria-pressed": open,
-                            title: if open { "Clear the filter and hide it (Escape in the filter)" } else { "Filter the list: by a square, a word's start, exchanges or how many (Ctrl+H)" },
+                            title: if open { "Clear the filter and hide it (Escape in the filter)".to_string() } else { filter_title(&state.settings.read()) },
                             onclick: move |_| if open { state.close_filter() } else { state.open_filter() },
                             "Filter"
                         }
@@ -2262,7 +2262,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                     class: "quiet clear-list",
                     r#type: "button",
                     disabled: state.choices.read().is_empty(),
-                    title: "Empty the move list; Generate (Ctrl+G) lists the moves again",
+                    title: crate::shortcuts::keys_in_text("Empty the move list; Generate (Ctrl+G) lists the moves again"),
                     onclick: move |_| state.clear_moves(),
                     "Clear list"
                 }
@@ -3131,5 +3131,14 @@ fn peg_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             checked: current.peg_nested,
             onchange: move |checked| settings.write().peg_nested = checked,
         }
+    }
+}
+
+/// The Filter chip's tooltip, with the filter's key if it has one.
+fn filter_title(settings: &Settings) -> String {
+    let about = "Filter the list: by a square, a word's start, exchanges or how many";
+    match settings.shortcut_key("filter") {
+        Some(key) => format!("{about} ({})", crate::shortcuts::display_key(&key)),
+        None => about.to_string(),
     }
 }

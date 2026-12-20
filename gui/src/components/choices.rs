@@ -175,7 +175,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         vec![(None, (0..choices.len()).collect())]
     };
     // The move lists' filter (move_filter.rs): over Moves, Sim, the PEG and
-    // the endgame, its box hidden until Ctrl+H or the Filter chip opens it.
+    // the endgame, its box hidden until the filter's key or the Filter chip opens it.
     let filter_tab = matches!(tab, EngineTab::Moves | EngineTab::Sim | EngineTab::Solve);
     let filter_text = state.move_filter.read().clone();
     let filter_open = filter_tab && (*state.filter_shown.read() || !filter_text.trim().is_empty());
@@ -1252,7 +1252,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 if let Some(ucgi) = lone_pick.clone() {
                     button {
                         class: "primary",
-                        title: "Commit this play at this turn (Enter on the play, or Ctrl+Enter)",
+                        title: crate::shortcuts::keys_in_text("Commit this play at this turn (Enter on the play, or Ctrl+Enter)"),
                         onclick: move |_| {
                             state.clear_draft();
                             move_text.set(String::new());

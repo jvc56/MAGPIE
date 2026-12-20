@@ -12,6 +12,27 @@ In the app, **Help ▸ Using MAGPIEdx** shows this guide. Its search box
 lists the sections holding every word you type and marks them in the
 text: Enter goes to the next, Shift+Enter to the one before.
 
+<!--
+The guide speaks of the keys and menus of the system it runs on. Write
+keys as Windows does (Ctrl+S, Ctrl+Shift+S, Ctrl+click): on a Mac the app
+shows them as the Mac does (⌘S, ⇧⌘S, ⌘-click, and ⌃M for the shortcuts a
+Mac gives the Control key), and the window menu's MAGPIEdx ▸ items under
+the Mac menu bar's File or View as such. Put a passage for one system
+alone between the comments "mac" and "/mac", or "not-mac" and "/not-mac"
+(Windows, Linux and the web), as below; the app leaves out the other's
+(components/guide.rs).
+-->
+
+<!--mac-->
+The menus are in the menu bar at the top of the screen. The **MAGPIEdx**
+menu has About MAGPIE, Check for updates…, Settings…, Lexicons…, Reset…
+and Quit; **File** has New game…, Open GCG…, Follow Woogles game…, Save
+GCG, Share…, Streaming mode…, Analyze… and Reopen summary; **View** has
+Anagram Search… and Zen mode; **Help** has Using MAGPIEdx and Keyboard
+shortcuts. **Settings ▸ Appearance** means MAGPIEdx ▸ Settings… and then
+Appearance.
+<!--/mac-->
+
 ---
 
 ## Journeys
@@ -69,9 +90,9 @@ box under it. Several files open in tabs of their own. Files dropped on
 the window open as files from the Finder do (below).
 
 On desktop, GCG files also open the way documents do: name them when you
-start the app (`magpiedx game1.gcg game2.gcg`), or on a Mac open them with
-MAGPIE from the Finder (double-click, Open With, or drop them on its Dock
-icon), whether or not it's running already. Each opens in a new tab beside
+start the app (`magpiedx game1.gcg game2.gcg`)<!--mac-->, or open them with
+MAGPIEdx from the Finder (double-click, Open With, or drop them on its Dock
+icon), whether or not it's running already<!--/mac-->. Each opens in a new tab beside
 the one shown, and the games you had open stay, unless the tab shown holds
 only a new game with nothing played yet, which the first file replaces. A file already open in a tab, unchanged, shows
 that tab.
@@ -761,9 +782,9 @@ rack and in the move box.
   square, click **Pick a letter…** under the move box (or under the rack,
   in zen mode) and choose it. It goes down as a typed letter does: the
   rack's tile, or its blank when it has none. Your system's own ways of
-  typing accents also work, such as the US-International keyboard's
-  dead keys (" then U for Ü) or Option+U then U on a Mac, but not the
-  Mac's press-and-hold accent menu on the board.
+  typing accents also work<!--not-mac-->, such as the US-International
+  keyboard's dead keys (" then U for Ü)<!--/not-mac--><!--mac-->, such as ⌥U
+  then U for Ü, but not the press-and-hold accent menu on the board<!--/mac-->.
 
 The line under the move box lists the keys for the game's lexicon.
 
@@ -821,11 +842,12 @@ written. The last play's definition comes from the lexicon's definitions
 ### Keyboard shortcuts
 
 **Help ▸ Keyboard shortcuts** (Ctrl+/) lists every shortcut, and is where
-to change them. On a Mac, ⌘ works for Ctrl.
+to change them.
 
-- Click a shortcut's key, then press the key you want, with Ctrl or Alt
-  (or a function key alone). Backspace leaves the shortcut with no key,
-  and Escape keeps the key it had.
+- Click a shortcut's key, then press the key you want<!--not-mac-->, with Ctrl or
+  Alt (or a function key alone). Backspace leaves the shortcut with no
+  key<!--/not-mac--><!--mac-->, with ⌘, ⌃ or ⌥ (or a function key alone). Delete
+  leaves the shortcut with no key<!--/mac-->, and Escape keeps the key it had.
 - **Default** beside a shortcut puts its first key back, and **Default
   keys** puts every shortcut's back.
 - The menus show each item's shortcut beside it.

@@ -21,6 +21,7 @@ mod layout;
 mod lexicons;
 mod lifecycle;
 mod live;
+mod menus;
 mod notes;
 mod output_format;
 mod move_filter;

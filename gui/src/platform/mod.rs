@@ -11,6 +11,8 @@ mod desktop;
 pub mod installer;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lexicon_files;
+#[cfg(target_os = "macos")]
+pub mod native_menu;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod opened_files;
 #[cfg(not(target_arch = "wasm32"))]
@@ -317,6 +319,28 @@ pub const WEB: bool = cfg!(target_arch = "wasm32");
 /// Whether this is a Linux build, whose window can be drawn through
 /// XWayland (Settings' compatible graphics).
 pub const LINUX: bool = cfg!(target_os = "linux");
+
+/// Whether this is the macOS desktop app, whose system takes a few ⌘ keys
+/// other platforms leave the app (⌘M minimizes, ⌘H hides): shortcuts.rs
+/// gives those actions the Control key there.
+pub const MAC: bool = cfg!(target_os = "macos");
+
+/// Whether the app's menus are in the system's menu bar (macOS) rather
+/// than the window's top row (menus.rs, platform/native_menu.rs).
+pub const NATIVE_MENU: bool = cfg!(target_os = "macos");
+
+/// The menu bar's menus (platform/native_menu.rs); elsewhere the menus are
+/// the window's own.
+#[cfg(not(target_os = "macos"))]
+pub mod native_menu {
+    pub fn sync(_: &[crate::menus::NativeMenu]) {}
+
+    pub fn use_events(_: impl FnMut(&str) + 'static) {}
+
+    pub fn minimize() {}
+
+    pub fn hide() {}
+}
 
 /// Whether this build talks to the canned mock engine.
 pub const MOCK_ENGINE: bool = cfg!(feature = "mock");

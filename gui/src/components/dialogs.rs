@@ -1232,7 +1232,11 @@ fn ShortcutsDialog() -> Element {
     rsx! {
         h2 { "Keyboard shortcuts" }
         p { class: "muted small",
-            "Cmd works for Ctrl on a Mac. Click a key to add another key to the shortcut: press it, with Ctrl or Alt (or a function key alone); Backspace for none, Escape to keep the current key."
+            if crate::platform::MAC {
+                "Click a key to add another key to the shortcut: press it, with ⌘, ⌃ or ⌥ (or a function key alone); Delete for none, Escape to keep the current key."
+            } else {
+                "Click a key to add another key to the shortcut: press it, with Ctrl or Alt (or a function key alone); Backspace for none, Escape to keep the current key."
+            }
         }
         table { class: "shortcuts",
             tbody {
@@ -1290,8 +1294,11 @@ fn ShortcutsDialog() -> Element {
                                                 key.to_string()
                                             };
                                             let mut written = String::new();
-                                            if modifiers.ctrl() || modifiers.meta() {
+                                            // On a Mac, Control alone is its own (Sim's Control+M).
+                                            if modifiers.meta() || (modifiers.ctrl() && !crate::platform::MAC) {
                                                 written.push_str("Ctrl+");
+                                            } else if modifiers.ctrl() {
+                                                written.push_str("Control+");
                                             }
                                             if modifiers.alt() {
                                                 written.push_str("Alt+");
@@ -1309,7 +1316,7 @@ fn ShortcutsDialog() -> Element {
                                     }
                                 }
                                 td {
-                                    "{binding.about}"
+                                    {crate::shortcuts::keys_in_text(binding.about)}
                                     if !clashes.is_empty() {
                                         span { class: "shortcut-clash small", " Same key as: {clashes.join(\", \")}" }
                                     }
@@ -1319,7 +1326,7 @@ fn ShortcutsDialog() -> Element {
                                         button {
                                             r#type: "button",
                                             class: "link small",
-                                            title: "Back to {binding.default}",
+                                            title: format!("Back to {}", crate::shortcuts::normalize_key(binding.default_key()).as_deref().map_or_else(String::new, crate::shortcuts::display_key)),
                                             onclick: move |_| {
                                                 settings.write().shortcuts.remove(binding.action);
                                             },
@@ -1333,8 +1340,8 @@ fn ShortcutsDialog() -> Element {
                 }
                 for (keys, action) in crate::shortcuts::FIXED_KEYS {
                     tr { key: "{keys}",
-                        td { class: "mono fixed-key", "{keys}" }
-                        td { colspan: "2", "{action}" }
+                        td { class: "mono fixed-key", {crate::shortcuts::keys_in_text(keys)} }
+                        td { colspan: "2", {crate::shortcuts::keys_in_text(action)} }
                     }
                 }
             }
