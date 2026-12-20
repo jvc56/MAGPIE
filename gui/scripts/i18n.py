@@ -174,8 +174,11 @@ def read_po(path):
     blocks = path.read_text().split("\n\n")
     for block in blocks:
         lines = [line for line in block.strip("\n").split("\n") if line]
-        if not lines or all(line.startswith("#~") for line in lines):
+        if not lines:
             continue
+        # Text the code no longer has, kept commented out: read as it was.
+        if all(line.startswith("#~") for line in lines):
+            lines = [line[2:].lstrip(" ") for line in lines]
         entry = {"context": None, "text": None, "forms": [], "flags": [], "comments": []}
         field = None
         for line in lines:

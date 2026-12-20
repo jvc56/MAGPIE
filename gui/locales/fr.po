@@ -811,7 +811,7 @@ msgstr "vérification qu'aucun autre coup ne fait mieux"
 #. what the move filter's box takes; keep the examples in brackets as they are: {square} is a square, as "8D"; {both} a square and a word's start, as "4K OY".
 #: src/components/choices.rs:205
 msgid "A square ({square}), a word's start (ZO), both ({both}), a minus for exchanges and passes (- OO), or how many (5)"
-msgstr ""
+msgstr "Une case ({square}), un début de mot (ZO), les deux ({both}), un signe moins pour les échanges et les tours passés (- OO), ou un nombre (5)"
 
 #. {what} is a column's name ("Win %"); {confidence} a percentage, "95%".
 #: src/components/choices.rs:336
@@ -4229,7 +4229,7 @@ msgstr "Coup"
 #. {example} is a play as typed, as "8D RETAINS"; ex ABC, -ABC and pass are typed as they are: keep them as written.
 #: src/components/rack.rs:618
 msgid "Position and word ({example}), exchange and tiles (ex ABC, or -ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it."
-msgstr ""
+msgstr "Position et mot ({example}), échange et lettres (ex ABC, ou -ABC), ou pass. Enter l'ajoute à la liste ; Ctrl+Enter le valide."
 
 #: src/components/rack.rs:631
 msgid "Add this move to the list (Enter); Ctrl+Enter commits it"
@@ -4743,16 +4743,16 @@ msgstr "Suivre le système"
 #. Keep the examples' coordinates (8D, D8, H4, 4H) as they are.
 #: src/components/settings.rs:1078
 msgid "How the board's edges, moves and squares are written, and how typed moves are read: Standard numbers the rows and letters the columns (8D across, D8 down); French letters the rows and numbers the columns (H4 across, 4H down). Automatic is French for games in a French word list, Standard for the others. Saved games, positions and share links are always standard."
-msgstr ""
+msgstr "Comment s'écrivent les bords de la grille, les coups et les cases, et comment se lisent les coups tapés : Standard numérote les lignes et désigne les colonnes par des lettres (8D horizontal, D8 vertical) ; Français désigne les lignes par des lettres et numérote les colonnes (H4 horizontal, 4H vertical). Automatique choisit Français pour les parties jouées avec un dictionnaire français, Standard pour les autres. Les parties enregistrées, les positions et les liens de partage sont toujours en notation standard."
 
 #: src/components/settings.rs:1079
 msgid "Coordinates:"
-msgstr ""
+msgstr "Coordonnées :"
 
 #. Keep "8D" and "D8" as they are.
 #: src/components/settings.rs:1101
 msgid "Rows A, B, C… down the side of the board and columns 1, 2, 3… across the top, rather than the other way round, with standard coordinates too (French coordinates label them so anyway). Moves keep their standard coordinates (8D across, D8 down)."
-msgstr ""
+msgstr "Lignes A, B, C… sur le côté de la grille et colonnes 1, 2, 3… en haut, plutôt que l'inverse, même avec les coordonnées standard (les coordonnées françaises les étiquettent déjà ainsi). Les coups gardent leurs coordonnées standard (8D horizontal, D8 vertical)."
 
 #: src/components/settings.rs:1106
 msgid "Show a play's score on the board"
@@ -7714,17 +7714,17 @@ msgstr[1] "Les {n} premiers coups"
 #. Board coordinates as the game's word list's players write them.
 #: src/notation.rs:49
 msgid "Automatic (by the game's word list)"
-msgstr ""
+msgstr "Automatique (selon le dictionnaire de la partie)"
 
 #. Keep "8D" and "D8" as they are: rows numbered, columns lettered.
 #: src/notation.rs:51
 msgid "Standard (8D across, D8 down)"
-msgstr ""
+msgstr "Standard (8D horizontal, D8 vertical)"
 
 #. Keep "H4" and "4H" as they are: rows lettered, columns numbered.
 #: src/notation.rs:53
 msgid "French (H4 across, 4H down)"
-msgstr ""
+msgstr "Français (H4 horizontal, 4H vertical)"
 
 #: src/notes.rs:81
 msgid "The note wasn't saved: {error}"

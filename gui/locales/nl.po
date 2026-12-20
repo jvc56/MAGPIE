@@ -780,7 +780,7 @@ msgstr "controleert dat geen andere zet deze verslaat"
 #. what the move filter's box takes; keep the examples in brackets as they are: {square} is a square, as "8D"; {both} a square and a word's start, as "4K OY".
 #: src/components/choices.rs:205
 msgid "A square ({square}), a word's start (ZO), both ({both}), a minus for exchanges and passes (- OO), or how many (5)"
-msgstr ""
+msgstr "Een vakje ({square}), het begin van een woord (ZO), beide ({both}), een min voor ruilen en passen (- OO), of een aantal (5)"
 
 #. {what} is a column's name ("Win %"); {confidence} a percentage, "95%".
 #: src/components/choices.rs:336
@@ -4202,7 +4202,7 @@ msgstr "Zet"
 #. {example} is a play as typed, as "8D RETAINS"; ex ABC, -ABC and pass are typed as they are: keep them as written.
 #: src/components/rack.rs:618
 msgid "Position and word ({example}), exchange and tiles (ex ABC, or -ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it."
-msgstr ""
+msgstr "Coördinaat en woord ({example}), ruilen en letters (ex ABC, of -ABC), of pass. Enter voegt het toe aan de lijst; Ctrl+Enter legt het."
 
 #: src/components/rack.rs:631
 msgid "Add this move to the list (Enter); Ctrl+Enter commits it"
@@ -4716,16 +4716,16 @@ msgstr "Volg het systeem"
 #. Keep the examples' coordinates (8D, D8, H4, 4H) as they are.
 #: src/components/settings.rs:1078
 msgid "How the board's edges, moves and squares are written, and how typed moves are read: Standard numbers the rows and letters the columns (8D across, D8 down); French letters the rows and numbers the columns (H4 across, 4H down). Automatic is French for games in a French word list, Standard for the others. Saved games, positions and share links are always standard."
-msgstr ""
+msgstr "Hoe de randen van het bord, zetten en vakjes worden geschreven, en hoe getypte zetten worden gelezen: Standaard nummert de rijen en geeft de kolommen letters (8D horizontaal, D8 verticaal); Frans geeft de rijen letters en nummert de kolommen (H4 horizontaal, 4H verticaal). Automatisch is Frans voor partijen met een Franse woordenlijst en Standaard voor de rest. Bewaarde partijen, posities en deellinks zijn altijd standaard."
 
 #: src/components/settings.rs:1079
 msgid "Coordinates:"
-msgstr ""
+msgstr "Coördinaten:"
 
 #. Keep "8D" and "D8" as they are.
 #: src/components/settings.rs:1101
 msgid "Rows A, B, C… down the side of the board and columns 1, 2, 3… across the top, rather than the other way round, with standard coordinates too (French coordinates label them so anyway). Moves keep their standard coordinates (8D across, D8 down)."
-msgstr ""
+msgstr "Rijen A, B, C… langs de zijkant van het bord en kolommen 1, 2, 3… langs de bovenkant, in plaats van andersom, ook met standaardcoördinaten (Franse coördinaten benoemen ze al zo). Zetten houden hun standaardcoördinaten (8D horizontaal, D8 verticaal)."
 
 #: src/components/settings.rs:1106
 msgid "Show a play's score on the board"
@@ -7690,17 +7690,17 @@ msgstr[1] "De eerste {n} zetten"
 #. Board coordinates as the game's word list's players write them.
 #: src/notation.rs:49
 msgid "Automatic (by the game's word list)"
-msgstr ""
+msgstr "Automatisch (volgens de woordenlijst van de partij)"
 
 #. Keep "8D" and "D8" as they are: rows numbered, columns lettered.
 #: src/notation.rs:51
 msgid "Standard (8D across, D8 down)"
-msgstr ""
+msgstr "Standaard (8D horizontaal, D8 verticaal)"
 
 #. Keep "H4" and "4H" as they are: rows lettered, columns numbered.
 #: src/notation.rs:53
 msgid "French (H4 across, 4H down)"
-msgstr ""
+msgstr "Frans (H4 horizontaal, 4H verticaal)"
 
 #: src/notes.rs:81
 msgid "The note wasn't saved: {error}"
