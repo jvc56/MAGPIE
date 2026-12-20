@@ -991,7 +991,10 @@ fn TurnTable(
                         let key = turn_key(game.index, turn.event);
                         let is_open = open_now.contains(&key);
                         let grade = grade_of(&turn);
+                        // An endgame's spread lost is its equity lost, and
+                        // the result it loses its win % lost.
                         let endgame = turn.kind == "endgame";
+                        let loss_title = if endgame { "In an endgame: the result lost (a win 100%, a tie 50%), and the spread lost as equity lost" } else { "" };
                         let none_lost = turn.wpl < 0.005 && turn.aeql < 0.005;
                         let toggle_key = key.clone();
                         let mut toggle = move || {
@@ -1046,13 +1049,8 @@ fn TurnTable(
                                         " {grade.map(|grade| grade.name()).unwrap_or(\"Not graded\")}"
                                     }
                                 }
-                                if endgame {
-                                    td { class: "number muted", title: "An endgame is graded on spread", "—" }
-                                    td { class: "number muted", "—" }
-                                } else {
-                                    td { class: if none_lost { "number muted" } else { "number" }, "{turn.wpl:.2}" }
-                                    td { class: if none_lost { "number muted" } else { "number" }, "{turn.aeql:.1}" }
-                                }
+                                td { class: if none_lost { "number muted" } else { "number" }, title: "{loss_title}", "{turn.wpl:.2}" }
+                                td { class: if none_lost { "number muted" } else { "number" }, title: "{loss_title}", "{turn.aeql:.1}" }
                             }
                             if is_open {
                                 tr { key: "{key}-detail", class: "report-detail",
@@ -1250,10 +1248,8 @@ fn TurnDetail(
                     span { class: "number", "{value(&turn.best)}" }
                 }
                 div { class: "report-losses",
-                    if !endgame {
-                        span { b { "{turn.wpl:.2}" } " W% lost" }
-                        span { title: ADJUSTED_ABOUT, b { "{turn.aeql:.1}" } " Eq lost" }
-                    }
+                    span { b { "{turn.wpl:.2}" } " W% lost" }
+                    span { title: ADJUSTED_ABOUT, b { "{turn.aeql:.1}" } " Eq lost" }
                     span { b { "{turn.mi:.1}" } " MI" }
                     if missed {
                         span { class: "muted", "missed bingo" }

@@ -1677,7 +1677,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             onchange: move |tiles: f64| settings.write().analysis_peg_max_bag = tiles as u32,
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "Win or loss: a move that keeps the result is optimal however many points it costs, and one that loses it is a blunder. Exact spread also sizes a mistake by the spread it costs", "Grade endgames on:" }
+            span { class: "setting-label", title: "Win or loss: a move that keeps the result is optimal however many points it costs, and one that loses it is a blunder. Exact spread also sizes a mistake that keeps the result by the points it costs, as equity lost is sized: up to 15 an inaccuracy, up to 30 a mistake, more a blunder", "Grade endgames on:" }
             select {
                 onchange: move |event| settings.write().analysis_endgame_spread = event.value() == "spread",
                 option { value: "result", selected: !current.analysis_endgame_spread, "Win or loss" }

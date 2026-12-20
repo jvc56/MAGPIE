@@ -41,11 +41,6 @@ const EQUITY_OPTIMAL: f64 = 1.0;
 const WIN_TO_EQUITY: f64 = 2.26;
 const EQUITY_SMALL: f64 = 15.0;
 const EQUITY_MEDIUM: f64 = 30.0;
-/// Endgame spread lost up to which a move is an inaccuracy and a mistake,
-/// when endgames are graded on spread; a move that loses the result (a win
-/// to a tie or a loss, a tie to a loss) is a blunder either way.
-const SPREAD_SMALL: i32 = 7;
-const SPREAD_MEDIUM: i32 = 15;
 /// How far behind the best play by plain static equity (no PAT or dynamic
 /// leaves) a play graded optimal (the sim's best or not) must be to be
 /// great (!) and brilliant (!!), in points.
@@ -352,6 +347,13 @@ fn sized(lost: f64, optimal: f64, small: f64, medium: f64) -> Grade {
     }
 }
 
+/// An endgame move that keeps the result, graded by the points it loses
+/// as equity lost is: under EQUITY_OPTIMAL optimal, then sized by
+/// EQUITY_SMALL and EQUITY_MEDIUM.
+pub fn endgame_points_grade(lost: i32) -> Grade {
+    sized(f64::from(lost), EQUITY_OPTIMAL, EQUITY_SMALL, EQUITY_MEDIUM)
+}
+
 /// A play graded optimal, marked great or brilliant by how far behind the
 /// best play by plain static equity it was (`gap`, when its analysis may
 /// mark it); a phony never is.
@@ -404,29 +406,28 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
     if let (Some(best_line), Some(my_line)) = (&best.endgame, &mine.endgame) {
         let lost = (best_line.value - my_line.value).max(0);
         let result = |value: i32| (rules.spread + value).signum();
-        let grade = if result(my_line.value) < result(best_line.value) {
-            Grade::Large
-        } else if !rules.endgame_spread || lost == 0 {
-            Grade::Optimal
+        // The spread lost is the equity lost, in an endgame's points, and
+        // the result lost the win % lost: a win counts 100%, a tie 50%.
+        let win_of = |value: i32| 50.0 * f64::from(result(value) + 1);
+        let win_lost = (win_of(best_line.value) - win_of(my_line.value)).max(0.0);
+        // A move that changes the result is graded by the win % it loses (a
+        // blunder); one that keeps it by its points lost, as equity lost
+        // grades, or with endgames graded on the result alone is optimal.
+        let grade = if win_lost > 0.0 {
+            sized(win_lost, WIN_OPTIMAL, WIN_SMALL, WIN_MEDIUM)
+        } else if rules.endgame_spread {
+            endgame_points_grade(lost)
         } else {
-            sized(
-                f64::from(lost),
-                1.0,
-                f64::from(SPREAD_SMALL),
-                f64::from(SPREAD_MEDIUM),
-            )
+            Grade::Optimal
         };
         // A play that loses no spread, far down the plain static ranking:
         // one that only keeps the result is optimal but no brilliancy.
         let plain_gap = mine.plain_gap.filter(|_| lost == 0);
         let grade = marked(grade, plain_gap, rules.phony);
-        // The spread lost is the equity lost, in an endgame's points, and
-        // the result lost the win % lost: a win counts 100%, a tie 50%.
-        let win_of = |value: i32| 50.0 * f64::from(result(value) + 1);
         return Some(TurnGrade {
             plain_gap,
             spread_lost: Some(lost),
-            win_lost: Some((win_of(best_line.value) - win_of(my_line.value)).max(0.0)),
+            win_lost: Some(win_lost),
             equity_lost: Some(f64::from(lost)),
             adjusted_equity_lost: Some(f64::from(lost)),
             ..base(grade, AnalysisKind::Endgame)
@@ -1562,12 +1563,13 @@ mod tests {
         assert_eq!(grade(0, 0, false), Grade::Optimal);
         // On the result alone, B keeps the win.
         assert_eq!(grade(1, 0, false), Grade::Optimal);
-        assert_eq!(grade(1, 0, true), Grade::Medium);
+        // Graded on points, its 10 lost are an inaccuracy, as 10 equity.
+        assert_eq!(grade(1, 0, true), Grade::Small);
         // From 0, C loses the game that A wins.
         assert_eq!(grade(2, 0, false), Grade::Large);
         // Far ahead, C still wins: graded by the 22 points it costs.
         assert_eq!(grade(2, 100, false), Grade::Optimal);
-        assert_eq!(grade(2, 100, true), Grade::Large);
+        assert_eq!(grade(2, 100, true), Grade::Medium);
         // The spread lost is the equity lost, however the result grades.
         let lost = grade_turn(
             &choices,

@@ -8,7 +8,7 @@ use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use magpie_client::types::{
     display_move_text, BagMeasures, EndgameMove, Inference, InferenceSummary, InferredLeave,
-    InferredTiles, LetterOdds,
+    InferredTiles, LetterOdds, MoveKind,
 };
 use std::collections::HashMap;
 
@@ -710,6 +710,15 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 // A phony challenged off scores nothing: it acts as a pass.
                                 let challenged_off = state.is_challenged_off(&choice.mv.ucgi);
                                 let score = if challenged_off { 0 } else { choice.mv.score + bonus };
+                                // A pass, or a phony challenged off, keeps the
+                                // whole rack: written in the engine's order, as
+                                // the other plays' leaves are.
+                                let leave = if challenged_off || choice.mv.kind == MoveKind::Pass {
+                                    let kept = if challenged_off { state.rack.read().clone() } else { choice.mv.leave.clone() };
+                                    crate::state::leave_in_order(&kept, state.distribution.read().as_ref())
+                                } else {
+                                    choice.mv.leave.clone()
+                                };
                                 let ucgi = choice.mv.ucgi.clone();
                                 let commit_ucgi = choice.mv.ucgi.clone();
                                 let bonus_ucgi = choice.mv.ucgi.clone();
@@ -1017,7 +1026,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         } else if !threats_tab {
                                             if shown.leave {
                                                 td { class: "num mono",
-                                                    if challenged_off { "{state.rack}" } else { "{choice.mv.leave}" }
+                                                    "{leave}"
                                                 }
                                             }
                                             if show_value {

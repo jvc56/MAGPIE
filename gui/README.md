@@ -200,8 +200,10 @@ line's `analyze -mistakes true` grades them: optimal under 0.25% win lost
 ?? a blunder (more). With more than 7 tiles in the bag and the best move
 under 0.5% or over 99.5% to win, equity lost grades instead (under 1 point
 optimal, then up to 15 and 30 points). In an endgame a move that loses the
-result is a blunder; one that keeps it is sized by the spread it costs
-(up to 7 and 15 points), or with Grade endgames on Win or loss is optimal
+result is a blunder; one that keeps it is sized by the points it costs, as
+equity lost is (under 1 optimal, then up to 15 and 30 points; a report
+read that sized one by the earlier limits, 7 and 15, is graded again), or
+with Grade endgames on Win or loss is optimal
 however many points it costs. An endgame turn's spread lost is its
 equity lost (whichever way it is graded), and the result it loses its win
 % lost: a win counts 100% and a tie 50%, so a move that turns a win into a

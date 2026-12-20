@@ -10,7 +10,7 @@ use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
-    join_letters, move_key, split_letters, typed_placement_tiles, AnalysisEvent, AnalysisRequest,
+    display_letter, join_letters, move_key, split_letters, typed_placement_tiles, AnalysisEvent, AnalysisRequest,
     AnalysisSnapshot, ChallengeRule, Distribution, EndgameLine, EndgameMove, EndgameParams,
     EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams, Inference,
     LexiconInfo, Move, MoveKey, MoveKind, PegParams, PlyStat, Position, SimAdjustment, SimParams,
@@ -4511,6 +4511,25 @@ pub fn sorted_letters(mut letters: Vec<String>, sort: RackSort, blanks_first: bo
     letters
 }
 
+/// A leave in the engine's order, as its move lists write one: its tiles
+/// in the distribution's order (the blank first), or with no
+/// distribution, the blank first and the rest alphabetical.
+pub fn leave_in_order(text: &str, distribution: Option<&Distribution>) -> String {
+    let mut letters = split_letters(text);
+    letters.sort_by_key(|letter| {
+        let place = distribution
+            .and_then(|distribution| {
+                distribution
+                    .letters
+                    .iter()
+                    .position(|entry| display_letter(&entry.letter) == letter.as_str())
+            })
+            .unwrap_or(usize::MAX);
+        (letter != "?", place, letter.clone())
+    });
+    join_letters(&letters)
+}
+
 /// Whether two lists hold the same tiles, in any order.
 fn same_tiles(first: &[String], second: &[String]) -> bool {
     let mut first = first.to_vec();
@@ -4739,6 +4758,31 @@ mod tests {
         assert_eq!(
             sort("STRAIGHT", RackSort::ConsonantsFirst, true),
             "GHRSTTAI"
+        );
+    }
+
+    #[test]
+    fn a_whole_rack_kept_reads_in_the_engines_order() {
+        // With no distribution: the blank first, the rest alphabetical.
+        assert_eq!(leave_in_order("TEQ?AEJ", None), "?AEEJQT");
+        // A distribution's own order, multi-letter tiles bracketed: Ç after
+        // C, L·L after L, NY after N.
+        let distribution = Distribution {
+            name: "catalan".into(),
+            letters: ["?", "A", "C", "Ç", "L", "L·L", "N", "NY"]
+                .into_iter()
+                .map(|letter| magpie_client::types::DistributionLetter {
+                    letter: letter.into(),
+                    blank: String::new(),
+                    count: 1,
+                    score: 1,
+                    vowel: false,
+                })
+                .collect(),
+        };
+        assert_eq!(
+            leave_in_order("[NY]ÇN[L·L]?AL", Some(&distribution)),
+            "?AÇL[L·L]N[NY]"
         );
     }
 

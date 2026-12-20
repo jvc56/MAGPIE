@@ -569,9 +569,13 @@ best move found, from least to most:
   optimal, and the more equity it gives up, the worse its grade. With a
   rack or fewer in the bag, win % (and in the endgame, spread) decides as
   usual.
-- In an endgame, a move that changes the result is a blunder. One that
-  keeps it is graded by the spread it costs, or always optimal with
-  **Grade endgames on** set to Win or loss.
+- In an endgame, a move that changes the result is a blunder: it loses
+  100% win for a win turned into a loss, 50% for a win into a tie or a
+  tie into a loss. One that keeps the result is graded by the points it
+  costs, as equity lost is graded (under 1 optimal, up to 15 an
+  inaccuracy, up to 30 a mistake, more a blunder), or always optimal with
+  **Grade endgames on** set to Win or loss. The report shows both, the
+  win % lost and the points lost as equity lost.
 - An optimal move that was 10 points the best by plain static equity is
   **! great**, and one 20 points behind **!! brilliant**.
 - A **missed bingo** is a turn where the best move was a bingo no bingo was played.
