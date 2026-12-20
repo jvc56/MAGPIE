@@ -1,11 +1,16 @@
 use crate::bonus::{BonusBadge, BonusSteps};
+use crate::carry_chart::CarriedPlay;
 use crate::components::peg_outcomes::PegOutcomesView;
 use crate::peg_table::{peg_tiers, tier_heading, PegSort};
 use crate::state::{AnalysisKind, AppState, EndgameChoice, SimSort};
 use crate::tabs::EngineTab;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
-use magpie_client::types::{display_move_text, EndgameMove, Inference, LetterOdds};
+use magpie_client::types::{
+    display_move_text, BagMeasures, EndgameMove, Inference, InferenceSummary, InferredLeave,
+    InferredTiles, LetterOdds,
+};
+use std::collections::HashMap;
 
 /// The results of the analysis tab shown: its choices or inference, then
 /// its status and what can be done. In Moves and Sim the plays can be
@@ -1837,15 +1842,31 @@ pub enum InferSort {
     Random,
     /// The chance kept less a random draw's.
     Diff,
+    /// An exchange's: the chance it threw one back.
+    Threw,
+    /// The chance thrown back less a random draw's.
+    ThrewDiff,
 }
 
-/// Sorts the letters by `column`, ties in letter order either way.
-fn rank_letters(letters: &mut [LetterOdds], column: InferSort, descending: bool) {
-    let key = |odds: &LetterOdds| match column {
-        InferSort::Letter => 0.0,
-        InferSort::Kept => odds.pct,
-        InferSort::Random => odds.random_pct,
-        InferSort::Diff => odds.pct - odds.random_pct,
+/// Sorts the letters by `column`, ties in letter order either way. `thrown`
+/// is each letter's chance of being among the tiles an exchange threw back,
+/// by letter (empty for a tile placement).
+fn rank_letters(
+    letters: &mut [LetterOdds],
+    thrown: &HashMap<String, LetterOdds>,
+    column: InferSort,
+    descending: bool,
+) {
+    let key = |odds: &LetterOdds| {
+        let threw = thrown.get(&odds.letter);
+        match column {
+            InferSort::Letter => 0.0,
+            InferSort::Kept => odds.pct,
+            InferSort::Random => odds.random_pct,
+            InferSort::Diff => odds.pct - odds.random_pct,
+            InferSort::Threw => threw.map_or(0.0, |threw| threw.pct),
+            InferSort::ThrewDiff => threw.map_or(0.0, |threw| threw.pct - threw.random_pct),
+        }
     };
     letters.sort_by(|a, b| {
         let ordering = if column == InferSort::Letter {
@@ -1859,6 +1880,37 @@ fn rank_letters(letters: &mut [LetterOdds], column: InferSort, descending: bool)
             ordering
         };
         ordering.then_with(|| a.letter.cmp(&b.letter))
+    });
+}
+
+/// A column of the Infer tab's likeliest racks, to sort them by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RackSort {
+    /// The tiles kept, alphabetically.
+    Kept,
+    /// An exchange's tiles thrown back, alphabetically.
+    Threw,
+    /// How likely the rack is.
+    Pct,
+    /// The leave's value.
+    Value,
+}
+
+/// Sorts the racks by `column`, ties likeliest first either way.
+fn rank_racks(leaves: &mut [InferredLeave], column: RackSort, descending: bool) {
+    leaves.sort_by(|a, b| {
+        let ordering = match column {
+            RackSort::Kept => a.leave.cmp(&b.leave),
+            RackSort::Threw => a.exchanged.cmp(&b.exchanged),
+            RackSort::Pct => a.pct.total_cmp(&b.pct),
+            RackSort::Value => a.equity.total_cmp(&b.equity),
+        };
+        let ordering = if descending {
+            ordering.reverse()
+        } else {
+            ordering
+        };
+        ordering.then_with(|| b.pct.total_cmp(&a.pct))
     });
 }
 
@@ -1914,6 +1966,235 @@ fn thousands(count: u64) -> String {
     out
 }
 
+/// A chance, in percent, as a whole percentage, with "<1%" and ">99%" for the
+/// chances that would round to a certainty they aren't.
+fn chance_text(pct: f64) -> String {
+    if pct > 0.0 && pct < 0.5 {
+        "<1%".to_string()
+    } else if (99.5..100.0).contains(&pct) {
+        ">99%".to_string()
+    } else {
+        format!("{pct:.0}%")
+    }
+}
+
+/// A temperature or margin in points: whole numbers without a decimal point.
+fn points_text(points: f64) -> String {
+    if points.fract() == 0.0 {
+        format!("{points:.0}")
+    } else {
+        format!("{points:.1}")
+    }
+}
+
+/// What the inference says of the player's tiles and of the bag, as the TUI
+/// shows it above its candidates: how much the play told it and how it
+/// weighed the racks, and how the tiles kept (and those an exchange threw
+/// back), and a tile of the bag left to draw from, measure against random
+/// ones. Their letters are in the letters table below it.
+#[component]
+fn InferenceSummaryView(summary: InferenceSummary) -> Element {
+    let weighing = if summary.temperature > 0.0 {
+        format!("temperature {}", points_text(summary.temperature))
+    } else {
+        format!("margin {}", points_text(summary.margin))
+    };
+    let weighing_title = if summary.temperature > 0.0 {
+        "Each rack weighed by how close the play is to its best, softened by this many points"
+    } else {
+        "The racks kept: those whose best play was within this many points of the play made"
+    };
+    let groups: Vec<(&'static str, InferredTiles)> =
+        [("Kept", &summary.kept), ("Threw", &summary.thrown)]
+            .into_iter()
+            .filter_map(|(label, tiles)| tiles.clone().map(|tiles| (label, tiles)))
+            .collect();
+    rsx! {
+        div { class: "inference-summary",
+            div { class: "muted small",
+                if let Some(bits) = summary.telegraphed_bits {
+                    span { title: "How much the play told about the rack: 1 bit more each time it halves the draws left",
+                        "Told {bits:.1} bits · "
+                    }
+                }
+                span { title: "{weighing_title}", "{weighing}" }
+            }
+            table { class: "choices inference-measures",
+                thead {
+                    tr {
+                        th {}
+                        th { class: "num", title: "Their mean value as a leave, in points; for the bag, a tile's as a leave of one. In brackets, as many random tiles' (for the bag, a tile of a full bag)", "Value" }
+                        th { class: "num", title: "Their mean face value; for the bag, a tile's. In brackets, as many random tiles' (for the bag, a tile of a full bag)", "Points" }
+                        th { class: "num", title: "Their mean number of vowels; for the bag, the share of its tiles. In brackets, as many random tiles' (for the bag, a full bag's)", "Vowels" }
+                    }
+                }
+                tbody {
+                    for (label, tiles) in groups.iter() {
+                        tr { key: "{label}",
+                            td { title: "Against as many tiles drawn at random from those unseen", "{label} {tiles.count}" }
+                            td { class: "num",
+                                if let (Some(value), Some(random)) = (tiles.leave_value, tiles.leave_value_random) {
+                                    Measure { value: format!("{value:+.1}"), random: format!("{random:+.1}") }
+                                } else {
+                                    span { class: "muted", title: "A whole rack has no leave value", "–" }
+                                }
+                            }
+                            td { class: "num",
+                                Measure { value: format!("{:.1}", tiles.face_value), random: format!("{:.1}", tiles.face_value_random) }
+                            }
+                            td { class: "num",
+                                Measure { value: format!("{:.1}", tiles.vowels), random: format!("{:.1}", tiles.vowels_random) }
+                            }
+                        }
+                    }
+                    if let Some(bag) = summary.bag.clone() {
+                        BagRow { bag, full_bag: summary.full_bag.clone() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A letter's chance of being among the tiles an exchange threw back, and
+/// how much that is above a random draw's; dimmed when well below it.
+#[component]
+fn ThrownCells(odds: Option<LetterOdds>) -> Element {
+    let Some(odds) = odds else {
+        return rsx! {
+            td { class: "num threw-start muted", "–" }
+            td {}
+        };
+    };
+    let diff = odds.pct - odds.random_pct;
+    let class = if diff < -5.0 { "num odds-down" } else { "num" };
+    rsx! {
+        td { class: "{class} threw-start", title: "{chance_text(odds.random_pct)} at random", "{odds.pct:.0}%" }
+        td { class: "{class}", "{diff:+.0}" }
+    }
+}
+
+/// A measure of some tiles, and in brackets a random draw's.
+#[component]
+fn Measure(value: String, random: String) -> Element {
+    rsx! {
+        "{value}"
+        span { class: "muted", " ({random})" }
+    }
+}
+
+/// The measures row of a tile of the bag the player on turn draws from,
+/// against a tile of a full bag.
+#[component]
+fn BagRow(bag: BagMeasures, full_bag: BagMeasures) -> Element {
+    rsx! {
+        tr {
+            td { title: "A tile of the {bag.tiles} in the bag the player on turn draws from. In brackets, a tile of a full bag", "Bag" }
+            td { class: "num",
+                Measure { value: format!("{:+.2}", bag.tile_value), random: format!("{:+.2}", full_bag.tile_value) }
+            }
+            td { class: "num",
+                Measure { value: format!("{:.2}", bag.face_value), random: format!("{:.2}", full_bag.face_value) }
+            }
+            td { class: "num",
+                Measure { value: format!("{:.0}%", bag.vowel_pct), random: format!("{:.0}%", full_bag.vowel_pct) }
+            }
+        }
+    }
+}
+
+/// The plays whose inferences carry over into the one shown, oldest first,
+/// small, then the one shown: what each one's inference says they kept, a
+/// row each, to follow across their turns.
+#[component]
+fn CarryChart(carried: Vec<CarriedPlay>, inference: Inference, what: String) -> Element {
+    let state = use_context::<AppState>();
+    let inferring = *state.carry_inferring.read();
+    let score = if inference.exchanged == 0 && !inference.played.is_empty() {
+        format!(" · {}", inference.score)
+    } else {
+        String::new()
+    };
+    rsx! {
+        table { class: "choices inference-chart",
+            thead {
+                tr {
+                    th { title: "Their plays since their last bingo (or the game's start), whose inferences carry over into the last", "Play" }
+                    th { class: "num", title: "How many tiles they kept", "Kept" }
+                    th { class: "num", title: "The tiles kept's mean value as a leave, in points. In brackets, as many random tiles'", "Value" }
+                    th { class: "num", title: "Their mean face value. In brackets, as many random tiles'", "Points" }
+                    th { class: "num", title: "Their mean number of vowels. In brackets, as many random tiles'", "Vowels" }
+                    th { title: "The letter they most likelier kept than a random draw would have: Kept less Rand", "Top ±" }
+                }
+            }
+            tbody {
+                for play in carried.iter() {
+                    match state.carried_inference(play) {
+                        Some(Some(earlier)) => rsx! {
+                            CarryRow { key: "{play.event}", class: "carried", play: format!("{} · {}", play.text, play.score), inference: earlier }
+                        },
+                        found => rsx! {
+                            tr { key: "{play.event}", class: "carried",
+                                td { class: "mono", "{play.text} · {play.score}" }
+                                td { class: "muted", colspan: "5",
+                                    if found.is_none() && inferring { "Inferring…" } else if found.is_none() { "Waits for the engine" } else { "Couldn't be inferred" }
+                                }
+                            }
+                        },
+                    }
+                }
+                CarryRow { class: "current", play: format!("{what}{score}"), inference }
+            }
+        }
+    }
+}
+
+/// A row of the carry-over chart: a play, and what its inference says they
+/// kept.
+#[component]
+fn CarryRow(class: String, play: String, inference: Inference) -> Element {
+    let kept = inference
+        .summary
+        .as_ref()
+        .and_then(|summary| summary.kept.clone());
+    let top = inference
+        .letters
+        .iter()
+        .max_by(|left, right| {
+            (left.pct - left.random_pct).total_cmp(&(right.pct - right.random_pct))
+        })
+        .cloned();
+    rsx! {
+        tr { class: "{class}",
+            td { class: "mono", "{play}" }
+            if let Some(kept) = kept {
+                td { class: "num", "{kept.count}" }
+                td { class: "num",
+                    if let (Some(value), Some(random)) = (kept.leave_value, kept.leave_value_random) {
+                        Measure { value: format!("{value:+.1}"), random: format!("{random:+.1}") }
+                    } else {
+                        "–"
+                    }
+                }
+                td { class: "num",
+                    Measure { value: format!("{:.1}", kept.face_value), random: format!("{:.1}", kept.face_value_random) }
+                }
+                td { class: "num",
+                    Measure { value: format!("{:.1}", kept.vowels), random: format!("{:.1}", kept.vowels_random) }
+                }
+            } else {
+                td { class: "muted", colspan: "4", "No racks found" }
+            }
+            td { class: "mono",
+                if let Some(top) = top.filter(|_| inference.racks > 0) {
+                    span { class: "strong", "{top.letter}" }
+                    " {top.pct - top.random_pct:+.0}"
+                }
+            }
+        }
+    }
+}
+
 /// What the player who just moved most likely kept: every letter, ranked by
 /// the chance they kept one (or by how far that is from a random draw's),
 /// against a random draw's; then their likeliest racks.
@@ -1923,17 +2204,63 @@ fn InferenceView(inference: Inference) -> Element {
     let infer_sort = state.infer_sort;
     let (sort_column, descending) = *infer_sort.read();
     let what = inferred_play_text(state, &inference);
+    let carried = state.carried_plays(&inference);
+    // The carried plays not yet inferred are, while the engine is idle.
+    use_effect(move || {
+        let _ = *state.carry_inferring.read();
+        let Some(shown) = state.inference.read().clone() else {
+            return;
+        };
+        let missing: Vec<CarriedPlay> = state
+            .carried_plays(&shown)
+            .into_iter()
+            .filter(|play| state.carried_inference(play).is_none())
+            .collect();
+        state.infer_carried(missing);
+    });
     let racks = thousands(inference.racks);
     let exchange = inference.exchanged > 0;
+    // An exchange's chances of each letter being among the tiles thrown back.
+    let thrown: HashMap<String, LetterOdds> = inference
+        .summary
+        .as_ref()
+        .and_then(|summary| summary.thrown.as_ref())
+        .map(|thrown| {
+            thrown
+                .letters
+                .iter()
+                .map(|odds| (odds.letter.clone(), odds.clone()))
+                .collect()
+        })
+        .unwrap_or_default();
+    let has_thrown = !thrown.is_empty();
+    // Sorted by a column of tiles thrown back, a tile placement's go by kept.
+    let sort_column = match sort_column {
+        InferSort::Threw | InferSort::ThrewDiff if !has_thrown => InferSort::Kept,
+        column => column,
+    };
     let mut letters = inference.letters.clone();
-    rank_letters(&mut letters, sort_column, descending);
+    rank_letters(&mut letters, &thrown, sort_column, descending);
+    let rack_sort = state.rack_sort;
+    let (rack_column, racks_descending) = *rack_sort.read();
+    // Sorted by the tiles thrown back, a tile placement's go by likelihood.
+    let rack_column = match rack_column {
+        RackSort::Threw if !exchange => RackSort::Pct,
+        column => column,
+    };
+    let mut leaves = inference.leaves.clone();
+    rank_racks(&mut leaves, rack_column, racks_descending);
     rsx! {
         section { class: "inference", "aria-label": "Inference",
-            div { class: "inference-play mono strong",
-                "{what}"
-                if inference.exchanged == 0 && !inference.played.is_empty() {
-                    span { class: "muted", " · {inference.score}" }
+            if carried.is_empty() {
+                div { class: "inference-play mono strong",
+                    "{what}"
+                    if inference.exchanged == 0 && !inference.played.is_empty() {
+                        span { class: "muted", " · {inference.score}" }
+                    }
                 }
+            } else {
+                CarryChart { carried: carried.clone(), inference: inference.clone(), what: what.clone() }
             }
             if inference.racks == 0 {
                 p { class: "muted small",
@@ -1941,9 +2268,14 @@ fn InferenceView(inference: Inference) -> Element {
                 }
             } else {
                 div { class: "muted small", "{racks} racks found" }
+                if let Some(summary) = inference.summary.clone() {
+                    InferenceSummaryView { summary }
+                }
                 div { class: "inference-columns",
                     div { class: "inference-column",
-                        h4 { class: "inference-heading", "Letters kept" }
+                        h4 { class: "inference-heading",
+                            if has_thrown { "Letters kept and thrown" } else { "Letters kept" }
+                        }
                         table { class: "choices letter-ranks",
                             thead {
                                 tr {
@@ -1951,6 +2283,10 @@ fn InferenceView(inference: Inference) -> Element {
                                     SortHeader { label: "Kept", column: InferSort::Kept, sort: infer_sort, class: "num", title: "The chance they kept at least one, given the play", high_first: true }
                                     SortHeader { label: "Rand", column: InferSort::Random, sort: infer_sort, class: "num", title: "At random: the same chance for a random draw", high_first: true }
                                     SortHeader { label: "±", column: InferSort::Diff, sort: infer_sort, class: "num", title: "Kept less Rand: how much likelier they kept one than a random draw would", high_first: true }
+                                    if has_thrown {
+                                        SortHeader { label: "Threw", column: InferSort::Threw, sort: infer_sort, class: "num threw-start", title: "The chance they threw at least one back, given the exchange", high_first: true }
+                                        SortHeader { label: "±", column: InferSort::ThrewDiff, sort: infer_sort, class: "num", title: "Threw less the same chance for as many tiles drawn at random: how much likelier they threw one back", high_first: true }
+                                    }
                                 }
                             }
                             tbody {
@@ -1962,6 +2298,9 @@ fn InferenceView(inference: Inference) -> Element {
                                         td { class: "num", "{odds.pct:.0}%" }
                                         td { class: "num muted", "{odds.random_pct:.0}%" }
                                         td { class: "num", "{odds.pct - odds.random_pct:+.0}" }
+                                        if has_thrown {
+                                            ThrownCells { odds: thrown.get(&odds.letter).cloned() }
+                                        }
                                     }
                                 }
                             }
@@ -1972,14 +2311,16 @@ fn InferenceView(inference: Inference) -> Element {
                         table { class: "choices",
                             thead {
                                 tr {
-                                    th { "Kept" }
-                                    if exchange { th { "Threw" } }
-                                    th { class: "num", title: "The chance they kept this, given the play", "%" }
-                                    th { class: "num", title: "What the leave is worth, in points", "Value" }
+                                    SortHeader { label: "Kept", column: RackSort::Kept, sort: rack_sort, class: "", title: "The tiles kept, alphabetically" }
+                                    if exchange {
+                                        SortHeader { label: "Threw", column: RackSort::Threw, sort: rack_sort, class: "", title: "The tiles thrown back, alphabetically" }
+                                    }
+                                    SortHeader { label: "%", column: RackSort::Pct, sort: rack_sort, class: "num", title: "The chance they kept this, given the play", high_first: true }
+                                    SortHeader { label: "Value", column: RackSort::Value, sort: rack_sort, class: "num", title: "What the leave is worth, in points", high_first: true }
                                 }
                             }
                             tbody {
-                                for (index, leave) in inference.leaves.iter().take(20).enumerate() {
+                                for (index, leave) in leaves.iter().take(20).enumerate() {
                                     tr { key: "{index}",
                                         td { class: "mono", "{leave.leave}" }
                                         if exchange {
@@ -2103,6 +2444,35 @@ mod tests {
     }
 
     #[test]
+    fn racks_sort_by_their_columns() {
+        let leave = |kept: &str, threw: &str, pct: f64, equity: f64| InferredLeave {
+            leave: kept.into(),
+            exchanged: Some(threw.into()),
+            pct,
+            draws: 1,
+            equity,
+        };
+        let mut leaves = vec![
+            leave("ER", "AIOU", 5.0, 3.0),
+            leave("AE", "IOUV", 9.0, 1.0),
+            leave("ST", "AEIO", 2.0, 20.0),
+        ];
+        let order = |leaves: &[InferredLeave]| -> Vec<String> {
+            leaves.iter().map(|leave| leave.leave.clone()).collect()
+        };
+        super::rank_racks(&mut leaves, RackSort::Pct, true);
+        assert_eq!(order(&leaves), ["AE", "ER", "ST"]);
+        super::rank_racks(&mut leaves, RackSort::Value, true);
+        assert_eq!(order(&leaves), ["ST", "ER", "AE"]);
+        super::rank_racks(&mut leaves, RackSort::Kept, false);
+        assert_eq!(order(&leaves), ["AE", "ER", "ST"]);
+        super::rank_racks(&mut leaves, RackSort::Kept, true);
+        assert_eq!(order(&leaves), ["ST", "ER", "AE"]);
+        super::rank_racks(&mut leaves, RackSort::Threw, false);
+        assert_eq!(order(&leaves), ["ST", "ER", "AE"]);
+    }
+
+    #[test]
     fn letters_sort_by_their_columns() {
         let odds = |letter: &str, pct: f64, random_pct: f64| LetterOdds {
             letter: letter.into(),
@@ -2117,16 +2487,31 @@ mod tests {
         let order = |letters: &[LetterOdds]| -> Vec<String> {
             letters.iter().map(|odds| odds.letter.clone()).collect()
         };
-        super::rank_letters(&mut letters, InferSort::Kept, true);
+        let none = HashMap::new();
+        super::rank_letters(&mut letters, &none, InferSort::Kept, true);
         assert_eq!(order(&letters), ["A", "S", "Q"]);
-        super::rank_letters(&mut letters, InferSort::Diff, true);
+        super::rank_letters(&mut letters, &none, InferSort::Diff, true);
         assert_eq!(order(&letters), ["S", "A", "Q"]);
-        super::rank_letters(&mut letters, InferSort::Diff, false);
+        super::rank_letters(&mut letters, &none, InferSort::Diff, false);
         assert_eq!(order(&letters), ["Q", "A", "S"]);
-        super::rank_letters(&mut letters, InferSort::Letter, false);
+        super::rank_letters(&mut letters, &none, InferSort::Letter, false);
         assert_eq!(order(&letters), ["A", "Q", "S"]);
-        super::rank_letters(&mut letters, InferSort::Letter, true);
+        super::rank_letters(&mut letters, &none, InferSort::Letter, true);
         assert_eq!(order(&letters), ["S", "Q", "A"]);
+        // An exchange's: by the chance thrown back, and by how far that is
+        // from a random draw's.
+        let thrown: HashMap<String, LetterOdds> = [
+            odds("A", 10.0, 50.0),
+            odds("Q", 30.0, 10.0),
+            odds("S", 20.0, 15.0),
+        ]
+        .into_iter()
+        .map(|odds| (odds.letter.clone(), odds))
+        .collect();
+        super::rank_letters(&mut letters, &thrown, InferSort::Threw, true);
+        assert_eq!(order(&letters), ["Q", "S", "A"]);
+        super::rank_letters(&mut letters, &thrown, InferSort::ThrewDiff, false);
+        assert_eq!(order(&letters), ["A", "S", "Q"]);
     }
     use super::*;
     use magpie_client::types::{Move, MoveKind};

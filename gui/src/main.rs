@@ -5,6 +5,7 @@ mod annotation;
 mod app;
 mod appearance;
 mod bonus;
+mod carry_chart;
 mod components;
 mod continuation;
 mod definitions;
