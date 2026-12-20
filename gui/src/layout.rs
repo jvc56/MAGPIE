@@ -56,14 +56,15 @@ impl PanelId {
     }
 
     pub fn title(self) -> &'static str {
+        // i18n: The names of the window's panels, on their tabs and rails.
         match self {
-            PanelId::Scores => "Scores",
-            PanelId::History => "History",
-            PanelId::Engine => "Engine",
-            PanelId::Board => "Board",
-            PanelId::Rack => "Rack",
-            PanelId::Unseen => "Unseen tiles",
-            PanelId::Notes => "Notes",
+            PanelId::Scores => trc!("panel", "Scores"),
+            PanelId::History => trc!("panel", "History"),
+            PanelId::Engine => trc!("panel", "Engine"),
+            PanelId::Board => trc!("panel", "Board"),
+            PanelId::Rack => trc!("panel", "Rack"),
+            PanelId::Unseen => trc!("panel", "Unseen tiles"),
+            PanelId::Notes => trc!("panel", "Notes"),
         }
     }
 

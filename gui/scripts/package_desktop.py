@@ -240,6 +240,10 @@ def build_macos(version, x86_64, aarch64, data, out):
                 "LSMinimumSystemVersion": "11.0",
                 "NSHighResolutionCapable": True,
                 "LSApplicationCategoryType": "public.app-category.board-games",
+                # The languages the app speaks (src/i18n.rs), as
+                # gui/Dioxus.toml's [macos.plist] says.
+                "CFBundleDevelopmentRegion": "en",
+                "CFBundleLocalizations": ["en", "fr", "de", "nl", "ca", "pl"],
                 **GCG_DOCUMENT_TYPE,
             }, plist)
         # Ad-hoc: Apple Silicon runs no unsigned arm64 code, and an invalid

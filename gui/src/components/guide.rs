@@ -433,20 +433,21 @@ pub fn GuideDialog() -> Element {
     let found_text = if !searching {
         String::new()
     } else if total == 0 {
-        "No matches".to_string()
+        tr!("No matches").to_string()
     } else {
-        format!("{} of {total}", *current.read() + 1)
+        // i18n: which match of the guide's search is shown: {current} of {total}.
+        tr!("{current} of {total}", current = *current.read() + 1, total)
     };
     rsx! {
         div { class: "guide-head",
-            h2 { "Using MAGPIEdx" }
+            h2 { {tr!("Using MAGPIEdx")} }
             div { class: "guide-search", role: "search",
                 input {
                     class: "guide-search-box",
                     r#type: "search",
-                    placeholder: "Search the guide",
-                    "aria-label": "Search the guide",
-                    title: crate::shortcuts::keys_in_text("Every word must be in a section for it to be found. Enter goes to the next match, Shift+Enter to the one before, Escape clears the search."),
+                    placeholder: tr!("Search the guide"),
+                    "aria-label": tr!("Search the guide"),
+                    title: crate::shortcuts::keys_in_text(tr!("Every word must be in a section for it to be found. Enter goes to the next match, Shift+Enter to the one before, Escape clears the search.")),
                     // The box keeps what is typed, as Settings' search does.
                     oninput: move |event| query.set(event.value()),
                     onkeydown: move |event| {
@@ -474,8 +475,8 @@ pub fn GuideDialog() -> Element {
                     button {
                         class: "icon-button",
                         r#type: "button",
-                        title: crate::shortcuts::keys_in_text("The match before (Shift+Enter)"),
-                        "aria-label": "Previous match",
+                        title: crate::shortcuts::keys_in_text(tr!("The match before (Shift+Enter)")),
+                        "aria-label": tr!("Previous match"),
                         disabled: total == 0,
                         onclick: move |_| step(false),
                         "↑"
@@ -483,20 +484,20 @@ pub fn GuideDialog() -> Element {
                     button {
                         class: "icon-button",
                         r#type: "button",
-                        title: "The next match (Enter)",
-                        "aria-label": "Next match",
+                        title: tr!("The next match (Enter)"),
+                        "aria-label": tr!("Next match"),
                         disabled: total == 0,
                         onclick: move |_| step(true),
                         "↓"
                     }
                 }
             }
-            button { class: "primary", onclick: move |_| dialog.set(None), "Close" }
+            button { class: "primary", onclick: move |_| dialog.set(None), {trc!("verb", "Close")} }
         }
         div { class: "guide-body",
-            nav { class: "guide-contents", "aria-label": "Contents",
+            nav { class: "guide-contents", "aria-label": tr!("Contents"),
                 if searching && shown.is_empty() {
-                    p { class: "guide-none muted", "No section has every word searched." }
+                    p { class: "guide-none muted", {tr!("No section has every word searched.")} }
                 }
                 for found in shown.into_iter() {
                     {
@@ -509,7 +510,7 @@ pub fn GuideDialog() -> Element {
                                 onclick: move |_| go_to(&id),
                                 "{heading.text}"
                                 if found.hits > 0 {
-                                    span { class: "guide-hits", title: "Matches in this section", "{found.hits}" }
+                                    span { class: "guide-hits", title: tr!("Matches in this section"), "{found.hits}" }
                                 }
                             }
                         }

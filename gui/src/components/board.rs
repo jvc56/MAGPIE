@@ -393,23 +393,27 @@ pub fn Board() -> Element {
                 }
                 let played_by = owner
                     .and_then(|owner| players.get(owner))
-                    .map(|player| format!(", played by {player}"))
+                    // i18n: said aloud of a tile on the board; {player} is a player's name.
+                    .map(|player| format!(", {}", tr!("played by {player}", player)))
                     .unwrap_or_default();
                 // A move's word can start on a tile already down, which
                 // then carries its score.
                 let badge = badge_at(row, col);
                 let scores = badge
-                    .map(|score| format!(", a move from here scores {score}"))
+                    // i18n: said aloud of a square; {score} is the points a move starting there scores.
+                    .map(|score| format!(", {}", tr!("a move from here scores {score}", score)))
                     .unwrap_or_default();
+                let letter = if tile.blank {
+                    // i18n: said aloud: a blank tile on the board, as the letter {letter}.
+                    tr!("{letter} (blank)", letter = tile.letter)
+                } else {
+                    tile.letter.clone()
+                };
                 Square {
                     letter: shown_letter(&tile.letter, tile.blank),
                     value: score_of(&tile.letter, tile.blank),
                     class,
-                    label: format!(
-                        "{name}: {}{}{played_by}{scores}",
-                        tile.letter,
-                        if tile.blank { " (blank)" } else { "" }
-                    ),
+                    label: format!("{name}: {letter}{played_by}{scores}"),
                     arrow: None,
                     badge,
                 }
@@ -418,11 +422,19 @@ pub fn Board() -> Element {
                 let upper = tile.letter.to_uppercase();
                 let badge = badge_at(row, col);
                 let scores = badge
-                    .map(|score| format!(", the move scores {score}"))
+                    .map(|score| format!(", {}", tr!("the move scores {score}", score)))
                     .unwrap_or_default();
                 Square {
                     value: score_of(&upper, blank),
-                    label: format!("{name}: {upper}, being placed; tap to take back{scores}"),
+                    // i18n: said aloud of a square: {square} as H8, {letter} the tile put down on it.
+                    label: format!(
+                        "{}{scores}",
+                        tr!(
+                            "{square}: {letter}, being placed; tap to take back",
+                            square = name,
+                            letter = upper
+                        )
+                    ),
                     letter: shown_letter(&upper, blank),
                     class: if blank {
                         "square tile draft blank".into()
@@ -443,18 +455,37 @@ pub fn Board() -> Element {
                     (Some(step), Some(player)) => {
                         class.push_str(&format!(" line owner-{player}"));
                         let who = players.get(player).cloned().unwrap_or_default();
-                        format!("{name}: {upper}, move {step} of the line, by {who}")
+                        // i18n: said aloud of a square: {square} as H8; {letter} a tile of a line of moves shown; {step} which move of it; {player} a player's name.
+                        tr!(
+                            "{square}: {letter}, move {step} of the line, by {player}",
+                            square = name,
+                            letter = upper,
+                            step,
+                            player = who
+                        )
                     }
                     (None, Some(player)) => {
                         class.push_str(&format!(" line owner-{player}"));
                         let who = players.get(player).cloned().unwrap_or_default();
-                        format!("{name}: {upper}, proposed for {who}")
+                        // i18n: said aloud of a square: {square} as H8; {letter} a tile of a play shown; {player} a player's name.
+                        tr!(
+                            "{square}: {letter}, proposed for {player}",
+                            square = name,
+                            letter = upper,
+                            player = who
+                        )
                     }
-                    _ => format!("{name}: {upper}, proposed"),
+                    // i18n: said aloud of a square: {square} as H8; {letter} a tile of a play shown.
+                    _ => tr!(
+                        "{square}: {letter}, proposed",
+                        square = name,
+                        letter = upper
+                    ),
                 };
                 let badge = badge_at(row, col);
                 let label = match badge {
-                    Some(score) => format!("{label}, the move scores {score}"),
+                    // i18n: said aloud of a square; {score} is the points the move scores.
+                    Some(score) => format!("{label}, {}", tr!("the move scores {score}", score)),
                     None => label,
                 };
                 Square {
@@ -468,21 +499,45 @@ pub fn Board() -> Element {
             } else {
                 let (text, class, spoken) = if dim == layout.dim() {
                     match layout.bonus(row, col) {
-                        Bonus::TripleWord => ("TW", "square tw", ", triple word"),
+                        // i18n: a premium square's label on the board, short for triple word (score).
+                        Bonus::TripleWord => (
+                            trc!("premium square", "TW"),
+                            "square tw",
+                            Some(tr!("triple word")),
+                        ),
                         Bonus::DoubleWord if (row, col) == layout.start => {
-                            ("★", "square dw start", ", start, double word")
+                            // i18n: said aloud of the board's centre square.
+                            ("★", "square dw start", Some(tr!("start, double word")))
                         }
-                        Bonus::DoubleWord => ("DW", "square dw", ", double word"),
-                        Bonus::TripleLetter => ("TL", "square tl", ", triple letter"),
-                        Bonus::DoubleLetter => ("DL", "square dl", ", double letter"),
-                        Bonus::None => ("", "square", ""),
+                        // i18n: a premium square's label on the board, short for double word (score).
+                        Bonus::DoubleWord => (
+                            trc!("premium square", "DW"),
+                            "square dw",
+                            Some(tr!("double word")),
+                        ),
+                        // i18n: a premium square's label on the board, short for triple letter (score).
+                        Bonus::TripleLetter => (
+                            trc!("premium square", "TL"),
+                            "square tl",
+                            Some(tr!("triple letter")),
+                        ),
+                        // i18n: a premium square's label on the board, short for double letter (score).
+                        Bonus::DoubleLetter => (
+                            trc!("premium square", "DL"),
+                            "square dl",
+                            Some(tr!("double letter")),
+                        ),
+                        Bonus::None => ("", "square", None),
                     }
                 } else {
-                    ("", "square", "")
+                    ("", "square", None)
                 };
+                let spoken = spoken
+                    .map(|spoken| format!(", {spoken}"))
+                    .unwrap_or_default();
                 // Without labels the color says it (when premium squares are
                 // filled), and the spoken name always does.
-                let shown = if premium_labels || text == "★" {
+                let shown = if premium_labels || class == "square dw start" {
                     text
                 } else {
                     ""
@@ -496,8 +551,10 @@ pub fn Board() -> Element {
                         class.to_string()
                     },
                     label: match arrow {
-                        Some("↓") => format!("{name}{spoken}, typing down"),
-                        Some(_) => format!("{name}{spoken}, typing across"),
+                        // i18n: said aloud of the square typed on: the word goes down.
+                        Some("↓") => format!("{name}{spoken}, {}", tr!("typing down")),
+                        // i18n: said aloud of the square typed on: the word goes across.
+                        Some(_) => format!("{name}{spoken}, {}", tr!("typing across")),
                         None => format!("{name}{spoken}"),
                     },
                     arrow,
@@ -506,16 +563,24 @@ pub fn Board() -> Element {
             };
             let mut square = square;
             if let Some(Some(square_heat)) = heat.get(row * dim + col) {
-                let what = if heat_view.bingo {
-                    "a bingo"
+                let ply = heat_view.ply + 1;
+                let percent = crate::i18n::percent(&format!("{:.0}", square_heat.share * 100.0));
+                let heat_text = if heat_view.bingo {
+                    // i18n: said aloud of a square of the heat map; {ply} is a ply of the sim's rollouts, {percent} as "45%".
+                    tr!(
+                        "a bingo at ply {ply} put a tile here in {percent} of the rollouts",
+                        ply,
+                        percent
+                    )
                 } else {
-                    "the move"
+                    // i18n: said aloud of a square of the heat map; {ply} is a ply of the sim's rollouts, {percent} as "45%".
+                    tr!(
+                        "the move at ply {ply} put a tile here in {percent} of the rollouts",
+                        ply,
+                        percent
+                    )
                 };
-                square.label.push_str(&format!(
-                    ", {what} at ply {} put a tile here in {:.0}% of the rollouts",
-                    heat_view.ply + 1,
-                    square_heat.share * 100.0
-                ));
+                square.label.push_str(&format!(", {heat_text}"));
             }
             squares.push(square);
         }
@@ -556,11 +621,11 @@ pub fn Board() -> Element {
                 }
             },
             crate::heat_map::HeatMapFetcher {}
-            div { class: "board owners-{tile_owner} turn-{on_turn}{premium_class}", style: "{style}", role: "grid", "aria-label": "Board",
+            div { class: "board owners-{tile_owner} turn-{on_turn}{premium_class}", style: "{style}", role: "grid", "aria-label": tr!("Board"),
                 // Rows for assistive technology; display: contents leaves the
                 // squares in the board's own grid.
                 div { class: "board-row", role: "row",
-                    div { class: "coord corner", role: "columnheader", "aria-label": "Rows and columns" }
+                    div { class: "coord corner", role: "columnheader", "aria-label": tr!("Rows and columns") }
                     for col in 0..dim {
                         div { class: "coord col-label", key: "c{col}", role: "columnheader", {label(col, false)} }
                     }

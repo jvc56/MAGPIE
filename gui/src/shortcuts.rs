@@ -56,32 +56,32 @@ impl Binding {
 /// The shortcuts that can be given other keys, in the order Help ▸
 /// Keyboard shortcuts and Settings list them.
 pub const BINDINGS: [Binding; 46] = [
-    binding("newGame", "New game", "Ctrl+N"),
-    binding("newGameTab", "New game in a new tab", "Ctrl+Shift+N"),
-    binding("open", "Open a GCG", "Ctrl+O"),
-    binding("openTab", "Open a GCG in a new tab", "Ctrl+Shift+O"),
-    binding("closeTab", "Close the game tab shown", "Ctrl+W"),
-    binding("nextTab", "The next game tab", "Ctrl+Tab"),
-    binding("previousTab", "The game tab before", "Ctrl+Shift+Tab"),
+    binding("newGame", n!("New game"), "Ctrl+N"),
+    binding("newGameTab", n!("New game in a new tab"), "Ctrl+Shift+N"),
+    binding("open", n!("Open a GCG"), "Ctrl+O"),
+    binding("openTab", n!("Open a GCG in a new tab"), "Ctrl+Shift+O"),
+    binding("closeTab", n!("Close the game tab shown"), "Ctrl+W"),
+    binding("nextTab", n!("The next game tab"), "Ctrl+Tab"),
+    binding("previousTab", n!("The game tab before"), "Ctrl+Shift+Tab"),
     binding(
         "reopenSummary",
-        "Reopen the Summary tab closed last",
+        n!("Reopen the Summary tab closed last"),
         "Ctrl+Shift+T",
     ),
-    binding("save", "Save the game, over the file saved to last", "Ctrl+S"),
-    binding("saveAs", "Save the game as a new GCG file", "Ctrl+Shift+S"),
-    binding("generate", "Generate the moves", "Ctrl+G"),
+    binding("save", n!("Save the game, over the file saved to last"), "Ctrl+S"),
+    binding("saveAs", n!("Save the game as a new GCG file"), "Ctrl+Shift+S"),
+    binding("generate", n!("Generate the moves"), "Ctrl+G"),
     // ⌘M minimizes the window on a Mac, so there Sim's keys are the
     // Control key's, as in Macondo.
     mac_binding(
         "sim",
-        "Sim the turn shown; while a sim runs, pause or resume it",
+        n!("Sim the turn shown; while a sim runs, pause or resume it"),
         "Ctrl+M",
         "Control+M",
     ),
     mac_binding(
         "simNew",
-        "Restart the sim",
+        n!("Restart the sim"),
         "Ctrl+Shift+M",
         "Control+Shift+M",
     ),
@@ -89,114 +89,114 @@ pub const BINDINGS: [Binding; 46] = [
     // one key runs whichever fits.
     binding(
         "endgame",
-        "Solve the endgame or the pre-endgame if the bag allows; while an endgame or pre-endgame runs, pause or resume it",
+        n!("Solve the endgame or the pre-endgame if the bag allows; while an endgame or pre-endgame runs, pause or resume it"),
         "Ctrl+E",
     ),
     binding(
         "endgameNew",
-        "Restart the endgame or pre-endgame",
+        n!("Restart the endgame or pre-endgame"),
         "Ctrl+Shift+E",
     ),
     binding(
         "infer",
-        "Infer what the last play kept; while an inference runs, pause or resume it",
+        n!("Infer what the last play kept; while an inference runs, pause or resume it"),
         "Ctrl+L",
     ),
     binding(
         "inferNew",
-        "Restart the inference",
+        n!("Restart the inference"),
         "Ctrl+Shift+L",
     ),
     binding(
         "commit",
-        "Commit the move that was typed, put on the board, or selected (also Ctrl+Enter and Shift+Enter)",
+        n!("Commit the move that was typed, put on the board, or selected (also Ctrl+Enter and Shift+Enter)"),
         "Ctrl+I",
     ),
     binding(
         "commitTop",
-        "Commit the top play from the sim, endgame, or pre-endgame results if available, otherwise, commit the top equity play",
+        n!("Commit the top play from the sim, endgame, or pre-endgame results if available, otherwise, commit the top equity play"),
         "Ctrl+T",
     ),
     binding(
         "bonusUp",
-        "Add a challenge bonus to the play selected (in Moves, or shown in the history)",
+        n!("Add a challenge bonus to the play selected (in Moves, or shown in the history)"),
         "Ctrl+Y",
     ),
     binding(
         "bonusDown",
-        "Take a challenge bonus off the play selected",
+        n!("Take a challenge bonus off the play selected"),
         "Ctrl+Shift+Y",
     ),
     binding(
         "analyzeGame",
-        "Analyze the current game",
+        n!("Analyze the current game"),
         "Ctrl+Shift+A",
     ),
-    binding("drawRack", "Draw a random rack from the tiles not on the board", "Ctrl+Shift+R"),
-    binding("typeRack", "Type the rack", "Ctrl+R"),
+    binding("drawRack", n!("Draw a random rack from the tiles not on the board"), "Ctrl+Shift+R"),
+    binding("typeRack", n!("Type the rack"), "Ctrl+R"),
     // ⌘H hides the app on a Mac.
     mac_binding(
         "filter",
-        "Filter the move list: Moves, Sim, the PEG or the endgame (Escape clears it)",
+        n!("Filter the move list: Moves, Sim, the PEG or the endgame (Escape clears it)"),
         "Ctrl+H",
         "Control+H",
     ),
     binding(
         "exchange",
-        "Exchange the rack tiles picked, putting the exchange in the Moves list; with none picked, go to the rack to pick them (Space, or their letters)",
+        n!("Exchange the rack tiles picked, putting the exchange in the Moves list; with none picked, go to the rack to pick them (Space, or their letters)"),
         "Ctrl+X",
     ),
-    binding("shuffle", "Shuffle the rack", "Ctrl+J"),
-    binding("sort", "Sort the rack alphabetically, blanks last", "Ctrl+K"),
-    binding("pause", "Pause or resume the analysis", "Ctrl+P"),
-    binding("first", "Go to the first position (also Ctrl+Shift+B)", "Ctrl+Home"),
-    binding("back", "Back to the previous position", "Ctrl+B"),
-    binding("forward", "Forward to the next position", "Ctrl+F"),
-    binding("last", "Go to the last position (also Ctrl+Shift+F)", "Ctrl+End"),
-    binding("textLarger", "Larger text in the panel clicked last", "Ctrl+="),
-    binding("textSmaller", "Smaller text in the panel clicked last", "Ctrl+-"),
-    binding("textNormal", "The panel's text back to its normal size", "Ctrl+0"),
-    binding("movesTab", "Show the Moves tab", "Ctrl+1"),
-    binding("simTab", "Show the Sim tab", "Ctrl+2"),
-    binding("inferTab", "Show the Infer tab", "Ctrl+3"),
-    binding("threatsTab", "Show the Threats tab", "Ctrl+4"),
-    binding("solveTab", "Show the Endgame or PEG tab", "Ctrl+5"),
+    binding("shuffle", n!("Shuffle the rack"), "Ctrl+J"),
+    binding("sort", n!("Sort the rack alphabetically, blanks last"), "Ctrl+K"),
+    binding("pause", n!("Pause or resume the analysis"), "Ctrl+P"),
+    binding("first", n!("Go to the first position (also Ctrl+Shift+B)"), "Ctrl+Home"),
+    binding("back", n!("Back to the previous position"), "Ctrl+B"),
+    binding("forward", n!("Forward to the next position"), "Ctrl+F"),
+    binding("last", n!("Go to the last position (also Ctrl+Shift+F)"), "Ctrl+End"),
+    binding("textLarger", n!("Larger text in the panel clicked last"), "Ctrl+="),
+    binding("textSmaller", n!("Smaller text in the panel clicked last"), "Ctrl+-"),
+    binding("textNormal", n!("The panel's text back to its normal size"), "Ctrl+0"),
+    binding("movesTab", n!("Show the Moves tab"), "Ctrl+1"),
+    binding("simTab", n!("Show the Sim tab"), "Ctrl+2"),
+    binding("inferTab", n!("Show the Infer tab"), "Ctrl+3"),
+    binding("threatsTab", n!("Show the Threats tab"), "Ctrl+4"),
+    binding("solveTab", n!("Show the Endgame or PEG tab"), "Ctrl+5"),
     binding(
         "words",
-        "Open Anagram Search: check a word, or list the words letters spell",
+        n!("Open Anagram Search: check a word, or list the words letters spell"),
         "Ctrl+D",
     ),
     binding(
         "zen",
-        "Zen mode: the board, the rack and the scores alone, or everything again",
+        n!("Zen mode: the board, the rack and the scores alone, or everything again"),
         "Ctrl+Shift+Z",
     ),
-    binding("settings", "Open Settings", "Ctrl+,"),
-    binding("help", "List the keyboard shortcuts", "Ctrl+/"),
-    binding("quit", "Quit (desktop)", "Ctrl+Q"),
+    binding("settings", n!("Open Settings"), "Ctrl+,"),
+    binding("help", n!("List the keyboard shortcuts"), "Ctrl+/"),
+    binding("quit", n!("Quit (desktop)"), "Ctrl+Q"),
 ];
 
 /// The keys that can't be given others, and what they do.
 pub const FIXED_KEYS: [(&str, &str); 7] = [
     (
         "Enter",
-        "In the move box or on the board: put the move in the Moves list and select it; on a play in a list: commit it",
+        n!("In the move box or on the board: put the move in the Moves list and select it; on a play in a list: commit it"),
     ),
-    ("Ctrl+Enter", "Commit, as Enter on a play does (also Shift+Enter)"),
+    ("Ctrl+Enter", n!("Commit, as Enter on a play does (also Shift+Enter)")),
     (
         "Ctrl+Shift+Enter",
-        "In the load box: load the game in a new tab",
+        n!("In the load box: load the game in a new tab"),
     ),
-    ("Ctrl+Shift+B / Ctrl+Shift+F", "First and last position, as Ctrl+Home and Ctrl+End"),
+    ("Ctrl+Shift+B / Ctrl+Shift+F", n!("First and last position, as Ctrl+Home and Ctrl+End")),
     (
         "↑ / ↓",
-        "In a list of plays (Moves, Sim, Endgame, PEG): the play above or below",
+        n!("In a list of plays (Moves, Sim, Endgame, PEG): the play above or below"),
     ),
     (
         "Ctrl+← / Ctrl+→",
-        "On a rack tile: move it left or right (tiles can also be dragged within the rack)",
+        n!("On a rack tile: move it left or right (tiles can also be dragged within the rack)"),
     ),
-    ("Escape", "Close the dialog or menu open, or stop typing on the board"),
+    ("Escape", n!("Close the dialog or menu open, or stop typing on the board")),
 ];
 
 /// A key as the settings write it ("Ctrl+Shift+S"), in the form
@@ -555,20 +555,24 @@ impl AppState {
         }
         let bag = self.bag_tiles();
         let why_not = match kind {
-            _ if self.game_over_here() => Some("The game is over: there is nothing to analyze."),
-            AnalysisKind::Endgame if bag != Some(0) => {
-                Some("No endgame or pre-endgame here: the bag has more than 7 tiles.")
+            _ if self.game_over_here() => {
+                Some(tr!("The game is over: there is nothing to analyze."))
             }
+            AnalysisKind::Endgame if bag != Some(0) => Some(tr!(
+                "No endgame or pre-endgame here: the bag has more than 7 tiles."
+            )),
             AnalysisKind::Peg
                 if !bag.is_some_and(|tiles| (1..=PEG_MAX_SOLVE_BAG).contains(&tiles)) =>
             {
-                Some("No pre-endgame here: it needs 1 to 7 tiles in the bag.")
+                Some(tr!(
+                    "No pre-endgame here: it needs 1 to 7 tiles in the bag."
+                ))
             }
             _ if !self.can_start_tab(tab) => Some(match kind {
                 AnalysisKind::Infer => {
-                    "Nothing to infer here: no play before this turn kept tiles."
+                    tr!("Nothing to infer here: no play before this turn kept tiles.")
                 }
-                _ => "Cannot generate or add moves for an empty rack.",
+                _ => tr!("Cannot generate or add moves for an empty rack."),
             }),
             _ => None,
         };

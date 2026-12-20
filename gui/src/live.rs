@@ -145,7 +145,7 @@ impl AppState {
     /// Follows a woogles.io game, by its link or id.
     pub fn follow_woogles(mut self, link: &str) {
         let Some(id) = woogles_game_id(link) else {
-            self.report("That isn't a woogles.io game's link or id.");
+            self.report(tr!("That isn't a woogles.io game's link or id."));
             return;
         };
         // The game followed has a tab of its own, which it is shown in: the
@@ -162,7 +162,9 @@ impl AppState {
             .is_none_or(|record| record.event_count() == 0);
         let new_tab = self.playing_magpie() || self.reviewing_live() || !(followed_here || empty);
         if new_tab && !self.can_change_tabs() {
-            self.note("Wait for the game to load, or MAGPIE to move, before following a game.");
+            self.note(tr!(
+                "Wait for the game to load, or MAGPIE to move, before following a game."
+            ));
             return;
         }
         self.stop_following();
@@ -186,7 +188,7 @@ impl AppState {
             status.generation += 1;
             status.game = Some(id.clone());
             status.tab = Some(self.game_tabs.peek().live);
-            status.message = "Joining the game…".into();
+            status.message = tr!("Joining the game…").into();
             status.failed = false;
             status.ended = false;
             status.rule = None;
@@ -210,9 +212,10 @@ impl AppState {
                             status.ended = ended;
                             status.failed = false;
                             status.message = if ended {
-                                "The game is over.".into()
+                                tr!("The game is over.").into()
                             } else {
-                                "Live".into()
+                                // i18n: A game followed as it is played.
+                                tr!("Live").into()
                             };
                         }
                         // The first time, the game is shown at its latest turn.
@@ -225,8 +228,10 @@ impl AppState {
                             Err(message) => {
                                 let mut status = self.live.write();
                                 status.failed = true;
-                                status.message =
-                                    format!("Couldn't read the game's latest turn: {message}");
+                                status.message = tr!(
+                                    "Couldn't read the game's latest turn: {error}",
+                                    error = message
+                                );
                             }
                         }
                         if ended && follow_top() && self.live.peek().generation == generation {
@@ -241,7 +246,7 @@ impl AppState {
                     LiveUpdate::Ended => {
                         let mut status = self.live.write();
                         status.ended = true;
-                        status.message = "The game is over.".into();
+                        status.message = tr!("The game is over.").into();
                     }
                     LiveUpdate::Failed(_) if first && follow_top() => {
                         self.follow_next_top(&id);
@@ -283,7 +288,7 @@ impl AppState {
             let mut status = self.live.write();
             status.searching = true;
             status.passed_over = passed_over.clone();
-            status.message = "Finding the top game being played…".into();
+            status.message = tr!("Finding the top game being played…").into();
             status.generation
         };
         spawn_forever(async move {
@@ -302,15 +307,23 @@ impl AppState {
                             self.follow_woogles(&id);
                             return;
                         }
-                        let which = if lexicon.is_empty() {
-                            "other game".to_string()
+                        if lexicon.is_empty() {
+                            tr!(
+                                "No other game is being played; looking again in {seconds} s.",
+                                seconds = LOBBY_RETRY_SECONDS
+                            )
                         } else {
-                            format!("other {lexicon} game")
-                        };
-                        format!("No {which} is being played; looking again in {LOBBY_RETRY_SECONDS} s.")
+                            tr!(
+                                "No other {lexicon} game is being played; looking again in {seconds} s.",
+                                lexicon,
+                                seconds = LOBBY_RETRY_SECONDS
+                            )
+                        }
                     }
-                    Err(message) => format!(
-                        "Couldn't read the games being played ({message}); looking again in {LOBBY_RETRY_SECONDS} s."
+                    Err(message) => tr!(
+                        "Couldn't read the games being played ({error}); looking again in {seconds} s.",
+                        error = message,
+                        seconds = LOBBY_RETRY_SECONDS
                     ),
                 };
                 self.live.write().message = waiting;
@@ -417,9 +430,9 @@ pub fn LiveChip() -> Element {
         )
     };
     let top_label = if top_lexicon.is_empty() {
-        "· top game".to_string()
+        format!("· {}", tr!("top game"))
     } else {
-        format!("· top {top_lexicon} game")
+        format!("· {}", tr!("top {lexicon} game", lexicon = top_lexicon))
     };
     let end = state
         .record
@@ -429,37 +442,57 @@ pub fn LiveChip() -> Element {
     let cursor = *state.cursor.read();
     let ahead = end.saturating_sub(cursor);
     let label = if status.searching {
-        "Finding the top game…".to_string()
+        tr!("Finding the top game…")
     } else if status.failed {
-        "Live: error".to_string()
+        tr!("Live: error")
     } else if status.ended {
-        "Game over".to_string()
+        tr!("Game over")
     } else {
-        "Live".to_string()
+        // i18n: A game followed as it is played.
+        tr!("Live")
     };
     rsx! {
         div { class: "live-chip", role: "status",
             span { class: if status.ended || status.searching { "live-dot ended" } else { "live-dot" }, "aria-hidden": "true" }
             span { title: "{status.message}", "{label}" }
             if follow_top && !status.searching {
-                span { class: "muted small", title: "When this game ends, the top game being played then is followed", "{top_label}" }
+                span { class: "muted small", title: tr!("When this game ends, the top game being played then is followed"), "{top_label}" }
             }
             if ahead > 0 {
                 button {
                     class: "quiet",
-                    title: "Go to the latest turn",
+                    title: tr!("Go to the latest turn"),
                     onclick: move |_| state.navigate(end),
-                    if ahead == 1 { "1 new turn" } else { "{ahead} new turns" }
+                    {trn!("{n} new turn", "{n} new turns", ahead)}
                 }
             }
             button {
                 class: "quiet",
-                title: if status.searching { "Stop looking for a game to follow" } else { "Stop following the game; it stays as it is" },
-                "aria-label": "Stop following",
+                title: if status.searching { tr!("Stop looking for a game to follow") } else { tr!("Stop following the game; it stays as it is") },
+                "aria-label": tr!("Stop following"),
                 onclick: move |_| state.stop_following(),
                 "×"
             }
         }
+    }
+}
+
+/// A lobby game's players, with their ratings: "Ann (1850) vs Bo (1500?)".
+fn players_text(players: &[(String, String)]) -> String {
+    let names: Vec<String> = players
+        .iter()
+        .map(|(name, rating)| {
+            if rating.is_empty() {
+                name.clone()
+            } else {
+                // i18n: A player's name and rating, as "Ann (1850)".
+                tr!("{player} ({rating})", player = name, rating)
+            }
+        })
+        .collect();
+    match names.as_slice() {
+        [first, second] => tr!("{player} vs {opponent}", player = first, opponent = second),
+        _ => names.join(", "),
     }
 }
 
@@ -477,12 +510,12 @@ pub fn FollowWooglesDialog() -> Element {
         }
     });
     rsx! {
-        h2 { "Follow a Woogles game" }
+        h2 { {tr!("Follow a Woogles game")} }
         if !crate::platform::FOLLOW_WOOGLES {
-            p { "Following woogles.io games is only available on the desktop app." }
+            p { {tr!("Following woogles.io games is only available on the desktop app.")} }
         } else {
             p { class: "muted small",
-                "The board follows the game as it is played. Go back to look at a turn, and the game carries on without moving the board."
+                {tr!("The board follows the game as it is played. Go back to look at a turn, and the game carries on without moving the board.")}
             }
             form {
                 class: "follow-form",
@@ -492,24 +525,24 @@ pub fn FollowWooglesDialog() -> Element {
                 },
                 input {
                     r#type: "text",
-                    placeholder: "https://woogles.io/game/… or the game's id",
-                    "aria-label": "Game link or id",
+                    placeholder: tr!("https://woogles.io/game/… or the game's id"),
+                    "aria-label": tr!("Game link or id"),
                     value: "{link}",
                     oninput: move |event| link.set(event.value()),
                 }
-                button { r#type: "submit", class: "primary", disabled: woogles_game_id(&link.read()).is_none(), "Follow" }
+                button { r#type: "submit", class: "primary", disabled: woogles_game_id(&link.read()).is_none(), {tr!("Follow")} }
             }
             div { class: "follow-top",
                 button {
-                    title: "Follow the game being played whose players' ratings add up to the most, in the lexicon chosen",
+                    title: tr!("Follow the game being played whose players' ratings add up to the most, in the lexicon chosen"),
                     onclick: move |_| {
                         dialog.set(None);
                         state.follow_top_woogles(Vec::new());
                     },
-                    "Follow the top game"
+                    {tr!("Follow the top game")}
                 }
                 label { class: "check",
-                    title: "When the game followed ends, follow the game being played then whose players' ratings add up to the most, and so on",
+                    title: tr!("When the game followed ends, follow the game being played then whose players' ratings add up to the most, and so on"),
                     input {
                         r#type: "checkbox",
                         checked: state.settings.read().follow_top_woogles,
@@ -518,18 +551,19 @@ pub fn FollowWooglesDialog() -> Element {
                             settings.write().follow_top_woogles = event.checked();
                         },
                     }
-                    "Keep following the top game: when a game ends, follow the top game being played then"
+                    {tr!("Keep following the top game: when a game ends, follow the top game being played then")}
                 }
                 label { class: "follow-lexicon",
-                    title: "The top game followed is the top game in this lexicon",
-                    "Top game in"
+                    title: tr!("The top game followed is the top game in this lexicon"),
+                    // i18n: Followed by a menu of lexica ("any lexicon", CSW24, …).
+                    {tr!("Top game in")}
                     select {
                         onchange: move |event| {
                             let mut settings = state.settings;
                             let value = event.value();
                             settings.write().follow_top_lexicon = if value == ANY_LEXICON { String::new() } else { value };
                         },
-                        option { value: ANY_LEXICON, selected: top_lexicon.is_empty(), "any lexicon" }
+                        option { value: ANY_LEXICON, selected: top_lexicon.is_empty(), {tr!("any lexicon")} }
                         crate::components::lexicons::LexiconOptions {
                             lexica: lexicon_choices(&state.lexica.read().iter().map(|lexicon| lexicon.name.clone()).collect::<Vec<_>>(), status.lobby.as_deref().unwrap_or(&[]), &top_lexicon),
                             selected: top_lexicon.clone(),
@@ -538,29 +572,30 @@ pub fn FollowWooglesDialog() -> Element {
                 }
             }
             div { class: "lobby-head",
-                h3 { "Being played now" }
+                h3 { {tr!("Being played now")} }
                 button {
                     class: "quiet",
                     disabled: status.lobby_loading,
                     onclick: move |_| state.load_lobby(),
-                    "Refresh"
+                    {tr!("Refresh")}
                 }
             }
             if status.lobby_loading {
-                p { class: "muted small", "Reading the lobby…" }
+                p { class: "muted small", {tr!("Reading the lobby…")} }
             } else if let Some(games) = status.lobby.clone() {
                 if games.is_empty() {
                     p { class: "muted small",
-                        if status.failed { "{status.message}" } else { "No games are being played." }
+                        if status.failed { "{status.message}" } else { {tr!("No games are being played.")} }
                     }
                 } else {
                     div { class: "lobby-list",
                         table { class: "choices",
                             thead {
                                 tr {
-                                    th { "Players" }
-                                    th { "Lexicon" }
-                                    th { "Time" }
+                                    th { {tr!("Players")} }
+                                    th { {tr!("Lexicon")} }
+                                    // i18n: A game's time control, as "25 0".
+                                    th { {trc!("column heading", "Time")} }
                                     th {}
                                 }
                             }
@@ -568,13 +603,7 @@ pub fn FollowWooglesDialog() -> Element {
                                 for game in games {
                                     tr { key: "{game.id}",
                                         td {
-                                            {
-                                                game.players
-                                                    .iter()
-                                                    .map(|(name, rating)| if rating.is_empty() { name.clone() } else { format!("{name} ({rating})") })
-                                                    .collect::<Vec<_>>()
-                                                    .join(" vs ")
-                                            }
+                                            {players_text(&game.players)}
                                         }
                                         td { class: "mono", "{game.lexicon}" }
                                         td { class: "muted small", "{game.time_control}" }
@@ -584,7 +613,7 @@ pub fn FollowWooglesDialog() -> Element {
                                                     let id = game.id.clone();
                                                     move |_| state.follow_woogles(&id)
                                                 },
-                                                "Follow"
+                                                {tr!("Follow")}
                                             }
                                         }
                                     }
@@ -596,7 +625,7 @@ pub fn FollowWooglesDialog() -> Element {
             }
         }
         div { class: "dialog-actions",
-            button { onclick: move |_| dialog.set(None), "Close" }
+            button { onclick: move |_| dialog.set(None), {trc!("verb", "Close")} }
         }
     }
 }

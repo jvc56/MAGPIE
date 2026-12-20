@@ -107,14 +107,16 @@ pub fn limit_to_unseen(
             }
             None if !letters.contains(&letter) => kept.push_str(token),
             _ => {
-                let what = if letter == "?" {
-                    "blank".to_string()
+                note = Some(if letter == "?" {
+                    tr!("No blank left to put on the rack: every blank is on the board or the rack already.")
+                        .to_string()
                 } else {
-                    letter.clone()
-                };
-                note = Some(format!(
-                    "No {what} left to put on the rack: every {what} is on the board or the rack already."
-                ));
+                    // i18n: {letter} is a tile's letter, as "Q".
+                    tr!(
+                        "No {letter} left to put on the rack: every {letter} is on the board or the rack already.",
+                        letter
+                    )
+                });
             }
         }
     }
@@ -674,8 +676,10 @@ impl AppState {
             return None;
         }
         let bag = self.bag_tiles().unwrap_or(0);
-        Some(format!(
-            "Too few tiles in the bag to exchange: it has {bag}, and an exchange needs {RACK_TILES}."
+        Some(tr!(
+            "Too few tiles in the bag to exchange: it has {bag}, and an exchange needs {tiles}.",
+            bag,
+            tiles = RACK_TILES
         ))
     }
 
@@ -785,7 +789,9 @@ impl AppState {
     /// letter does.
     pub fn pick_letter(mut self) {
         let Some(cursor) = *self.typing.read() else {
-            self.note("Tap a square on the board first, then pick the letter to put there.");
+            self.note(tr!(
+                "Tap a square on the board first, then pick the letter to put there."
+            ));
             return;
         };
         self.blank_pending.set(Some(PendingBlank {

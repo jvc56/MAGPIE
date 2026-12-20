@@ -55,22 +55,28 @@ pub fn TopBar() -> Element {
         action,
     };
     let mut game_items = vec![
-        Entry::Heading("Game"),
+        // i18n: a heading in the MAGPIEdx menu.
+        Entry::Heading(trc!("menu heading", "Game")),
         Entry::Item(item(
-            "New game…",
+            tr!("New game…"),
             key("newGame"),
             true,
             act(Command::NewGame),
         )),
         Entry::Item(item(
-            "New game in new tab…",
+            tr!("New game in new tab…"),
             key("newGameTab"),
             true,
             act(Command::NewGameTab),
         )),
-        Entry::Item(item("Open GCG…", key("open"), true, act(Command::OpenGcg))),
         Entry::Item(item(
-            "Open GCG in new tab…",
+            tr!("Open GCG…"),
+            key("open"),
+            true,
+            act(Command::OpenGcg),
+        )),
+        Entry::Item(item(
+            tr!("Open GCG in new tab…"),
             key("openTab"),
             true,
             act(Command::OpenGcgTab),
@@ -78,43 +84,43 @@ pub fn TopBar() -> Element {
     ];
     if crate::platform::FOLLOW_WOOGLES {
         game_items.push(Entry::Item(item(
-            "Follow Woogles game…",
+            tr!("Follow Woogles game…"),
             String::new(),
             true,
             act(Command::FollowWoogles),
         )));
     }
-    game_items.push(Entry::Heading("Save and share"));
+    game_items.push(Entry::Heading(tr!("Save and share")));
     game_items.push(Entry::Item(item(
-        "Save GCG",
+        tr!("Save GCG"),
         key("save"),
         has_game,
         act(Command::Save),
     )));
     game_items.push(Entry::Item(item(
-        "Save GCG as…",
+        tr!("Save GCG as…"),
         key("saveAs"),
         has_game,
         act(Command::SaveAs),
     )));
     game_items.push(Entry::Item(item(
-        "Share…",
+        tr!("Share…"),
         String::new(),
         true,
         act(Command::Share),
     )));
     if crate::platform::ANNOTATION {
         game_items.push(Entry::Item(item(
-            "Streaming mode…",
+            tr!("Streaming mode…"),
             String::new(),
             true,
             act(Command::Streaming),
         )));
     }
     if !crate::platform::WEB {
-        game_items.push(Entry::Heading("Analysis"));
+        game_items.push(Entry::Heading(tr!("Analysis")));
         game_items.push(Entry::Item(item(
-            "Analyze…",
+            tr!("Analyze…"),
             String::new(),
             true,
             act(Command::Analyze),
@@ -124,7 +130,7 @@ pub fn TopBar() -> Element {
         let closed = state.closed_runs();
         if let Some((run, folder)) = closed.first().cloned() {
             game_items.push(Entry::Item(item(
-                &format!("Reopen summary: {folder}"),
+                &tr!("Reopen summary: {folder}", folder),
                 key("reopenSummary"),
                 true,
                 act(Command::ReopenSummary(run)),
@@ -132,13 +138,13 @@ pub fn TopBar() -> Element {
         }
         if closed.len() > 1 {
             game_items.push(Entry::Sub(
-                "Older summaries",
+                tr!("Older summaries"),
                 closed
                     .into_iter()
                     .skip(1)
                     .map(|(run, folder)| {
                         item(
-                            &format!("Reopen summary: {folder}"),
+                            &tr!("Reopen summary: {folder}", folder),
                             String::new(),
                             true,
                             act(Command::ReopenSummary(run)),
@@ -150,40 +156,40 @@ pub fn TopBar() -> Element {
     }
     game_items.push(Entry::Heading("MAGPIE"));
     game_items.push(Entry::Item(item(
-        "Anagram Search…",
+        tr!("Anagram Search…"),
         key("words"),
         true,
         act(Command::Words),
     )));
     game_items.push(Entry::Item(item(
-        "Zen mode",
+        tr!("Zen mode"),
         key("zen"),
         true,
         act(Command::Zen),
     )));
     game_items.push(Entry::Item(item(
-        "Lexicons…",
+        tr!("Lexicons…"),
         String::new(),
         true,
         act(Command::Lexicons),
     )));
     if !crate::platform::WEB {
         game_items.push(Entry::Item(item(
-            "Check for updates…",
+            tr!("Check for updates…"),
             String::new(),
             true,
             act(Command::CheckForUpdates),
         )));
     }
     game_items.push(Entry::Item(item(
-        "Reset…",
+        tr!("Reset…"),
         String::new(),
         true,
         act(Command::Reset),
     )));
     if !crate::platform::WEB {
         game_items.push(Entry::Item(item(
-            "Quit",
+            tr!("Quit"),
             key("quit"),
             true,
             act(Command::Quit),
@@ -191,42 +197,43 @@ pub fn TopBar() -> Element {
     }
     let help_items = vec![
         Entry::Item(item(
-            "Using MAGPIEdx",
+            tr!("Using MAGPIEdx"),
             String::new(),
             true,
             act(Command::Guide),
         )),
         Entry::Item(item(
-            "Keyboard shortcuts",
+            tr!("Keyboard shortcuts"),
             String::new(),
             true,
             act(Command::Shortcuts),
         )),
         Entry::Item(item(
-            "About MAGPIE",
+            tr!("About MAGPIE"),
             String::new(),
             true,
             act(Command::About),
         )),
     ];
-    // None where the menu bar has them (menus.rs).
-    let menus: Vec<(&'static str, Vec<Entry>)> = if crate::platform::NATIVE_MENU {
+    // None where the menu bar has them (menus.rs). Each by its name, which
+    // `open` keeps, and its label.
+    let menus: Vec<(&'static str, &'static str, Vec<Entry>)> = if crate::platform::NATIVE_MENU {
         Vec::new()
     } else {
         vec![
-            ("MAGPIEdx", game_items),
+            ("MAGPIEdx", "MAGPIEdx", game_items),
             // The Settings window, rather than items (SETTINGS_MENU).
-            (SETTINGS_MENU, Vec::new()),
-            ("Help", help_items),
+            (SETTINGS_MENU, trc!("menu", "Settings"), Vec::new()),
+            ("Help", trc!("menu", "Help"), help_items),
         ]
     };
     let current = *open.read();
     rsx! {
-        nav { class: "topbar", "aria-label": "Menu",
+        nav { class: "topbar", "aria-label": tr!("Menu"),
             if current.is_some() {
                 div { class: "menu-scrim", onclick: move |_| open.set(None) }
             }
-            for (name, items) in menus {
+            for (name, label, items) in menus {
                 div {
                     key: "{name}",
                     class: "menu",
@@ -258,13 +265,13 @@ pub fn TopBar() -> Element {
                                 open.set(Some(name));
                             }
                         },
-                        "{name}"
+                        "{label}"
                     }
                     if current == Some(name) {
                         div {
                             class: "menu-list",
                             role: "menu",
-                            "aria-label": "{name}",
+                            "aria-label": "{label}",
                             // Focus goes into the menu as it opens, so Tab
                             // reaches its items and Escape closes it.
                             tabindex: "-1",
@@ -463,7 +470,8 @@ fn ImportBox() -> Element {
                 match status {
                     PreviewStatus::Found { gcg, .. } => state.open_fetched_gcg(gcg, text, new_tab),
                     PreviewStatus::Failed(error) => {
-                        gcg_error.set(Some(format!("Couldn't import {text}: {error}")));
+                        // i18n: {text} is the game asked for (an id, a link); {error} why it failed.
+                        gcg_error.set(Some(tr!("Couldn't import {text}: {error}", text, error)));
                     }
                     PreviewStatus::Looking => {}
                 }
@@ -478,7 +486,7 @@ fn ImportBox() -> Element {
         form {
             class: "import-box",
             role: "search",
-            "aria-label": "Load a game",
+            "aria-label": tr!("Load a game"),
             onsubmit: move |event| {
                 event.prevent_default();
                 let mut load = load;
@@ -487,7 +495,7 @@ fn ImportBox() -> Element {
             button {
                 class: "primary",
                 r#type: "submit",
-                title: crate::shortcuts::keys_in_text("Load the game entered (Ctrl+click: in a new tab)"),
+                title: crate::shortcuts::keys_in_text(tr!("Load the game entered (Ctrl+click: in a new tab)")),
                 onclick: move |event| {
                     let modifiers = event.modifiers();
                     if modifiers.ctrl() || modifiers.meta() {
@@ -497,14 +505,15 @@ fn ImportBox() -> Element {
                     }
                 },
                 disabled: source.read().trim().is_empty() || busy || waiting_load.read().is_some(),
-                if importing { "Loading…" } else { "Load" }
+                // i18n: a button: load the game entered in the box beside it.
+                if importing { {tr!("Loading…")} } else { {trc!("verb", "Load")} }
             }
             input {
                 r#type: "text",
                 autocomplete: "off",
                 spellcheck: "false",
-                "aria-label": "Game to load",
-                title: crate::shortcuts::keys_in_text("A cross-tables or Woogles game: its number, id or link; a link to a GCG file; a CGP; or, on the desktop, a GCG or CGP file's path. A game to download shows under the box as you type; Enter or clicking it loads it, and Ctrl+Shift+Enter loads it in a new tab."),
+                "aria-label": tr!("Game to load"),
+                title: crate::shortcuts::keys_in_text(tr!("A cross-tables or Woogles game: its number, id or link; a link to a GCG file; a CGP; or, on the desktop, a GCG or CGP file's path. A game to download shows under the box as you type; Enter or clicking it loads it, and Ctrl+Shift+Enter loads it in a new tab.")),
                 onkeydown: move |event| {
                     let modifiers = event.modifiers();
                     let in_new_tab = ((modifiers.ctrl() || modifiers.meta()) && modifiers.shift()) || modifiers.alt();
@@ -516,7 +525,7 @@ fn ImportBox() -> Element {
                         dismissed.set(true);
                     }
                 },
-                placeholder: "Enter a game ID, URL, or CGP",
+                placeholder: tr!("Enter a game ID, URL, or CGP"),
                 value: "{source}",
                 oninput: move |event| {
                     let value = event.value();
@@ -535,7 +544,7 @@ fn ImportBox() -> Element {
             } else if let Some(shown) = shown {
                 match shown.status {
                     PreviewStatus::Looking => rsx! {
-                        p { class: "import-preview muted small", role: "status", "Looking up the game…" }
+                        p { class: "import-preview muted small", role: "status", {tr!("Looking up the game…")} }
                     },
                     PreviewStatus::Found { summary, .. } => {
                         let text = shown.text.clone();
@@ -544,7 +553,7 @@ fn ImportBox() -> Element {
                             button {
                                 class: "import-preview found",
                                 r#type: "button",
-                                title: crate::shortcuts::keys_in_text("Load this game (Ctrl+click: in a new tab)"),
+                                title: crate::shortcuts::keys_in_text(tr!("Load this game (Ctrl+click: in a new tab)")),
                                 onclick: move |event| {
                                     let modifiers = event.modifiers();
                                     let mut load = load;
@@ -558,7 +567,8 @@ fn ImportBox() -> Element {
                         }
                     }
                     PreviewStatus::Failed(error) => rsx! {
-                        p { class: "import-preview muted small", role: "status", "No game found: {error}" }
+                        // i18n: {error} says why, as the site or the engine gives it.
+                        p { class: "import-preview muted small", role: "status", {tr!("No game found: {error}", error)} }
                     },
                 }
             }
@@ -595,7 +605,8 @@ enum PreviewStatus {
 /// (desktop only).
 async fn fetch_preview(state: AppState, text: &str, remote: &RemoteSource) -> PreviewStatus {
     let Some(engine) = state.engine() else {
-        return PreviewStatus::Failed("the engine isn't ready yet".into());
+        // i18n: put after "No game found: ".
+        return PreviewStatus::Failed(tr!("the engine isn't ready yet").into());
     };
     state.log_gcg("preview.start", serde_json::json!({ "source": text }));
     let started = crate::platform::now_ms();
@@ -664,20 +675,24 @@ pub fn NavButtons(forward: bool) -> Element {
     let last = state.last_turn();
     rsx! {
         if forward {
-            div { class: "nav-bar nav-forward", role: "group", "aria-label": "Later positions",
-                button { disabled: blocked || cursor >= last, title: crate::shortcuts::keys_in_text("Forward (Ctrl+F)"), "aria-label": "Forward", onclick: move |_| state.navigate(cursor + 1),
+            div { class: "nav-bar nav-forward", role: "group", "aria-label": tr!("Later positions"),
+                // i18n: going through the game: to the next position.
+                button { disabled: blocked || cursor >= last, title: crate::shortcuts::keys_in_text(tr!("Forward (Ctrl+F)")), "aria-label": trc!("go to position", "Forward"), onclick: move |_| state.navigate(cursor + 1),
                     NavIcon { path: "M9 5l7 7-7 7" }
                 }
-                button { disabled: blocked || cursor >= last, title: crate::shortcuts::keys_in_text("Last position (Ctrl+End)"), "aria-label": "End", onclick: move |_| state.navigate(last),
+                // i18n: going through the game: to the last position.
+                button { disabled: blocked || cursor >= last, title: crate::shortcuts::keys_in_text(tr!("Last position (Ctrl+End)")), "aria-label": trc!("go to position", "End"), onclick: move |_| state.navigate(last),
                     NavIcon { path: "M6 5l7 7-7 7M18 5v14" }
                 }
             }
         } else {
-            div { class: "nav-bar nav-back", role: "group", "aria-label": "Earlier positions",
-                button { disabled: blocked || cursor == 0, title: crate::shortcuts::keys_in_text("First position (Ctrl+Home)"), "aria-label": "Start", onclick: move |_| state.navigate(0),
+            div { class: "nav-bar nav-back", role: "group", "aria-label": tr!("Earlier positions"),
+                // i18n: going through the game: to the first position.
+                button { disabled: blocked || cursor == 0, title: crate::shortcuts::keys_in_text(tr!("First position (Ctrl+Home)")), "aria-label": trc!("go to position", "Start"), onclick: move |_| state.navigate(0),
                     NavIcon { path: "M18 5l-7 7 7 7M6 5v14" }
                 }
-                button { disabled: blocked || cursor == 0, title: crate::shortcuts::keys_in_text("Back (Ctrl+B)"), "aria-label": "Back", onclick: move |_| state.navigate(cursor.saturating_sub(1)),
+                // i18n: going through the game: to the position before.
+                button { disabled: blocked || cursor == 0, title: crate::shortcuts::keys_in_text(tr!("Back (Ctrl+B)")), "aria-label": trc!("go to position", "Back"), onclick: move |_| state.navigate(cursor.saturating_sub(1)),
                     NavIcon { path: "M15 5l-7 7 7 7" }
                 }
             }

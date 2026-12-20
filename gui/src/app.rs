@@ -202,7 +202,7 @@ async fn read_dropped_files(
     for file in files {
         let name = file.name();
         if !is_game_file(&name) {
-            failed.push(format!("{name}: not a GCG file."));
+            failed.push(tr!("{name}: not a GCG file.", name));
             continue;
         }
         match file.read_string().await {
@@ -302,8 +302,8 @@ fn Dock() -> Element {
                         DockRail { panels: column.slots.iter().filter(|slot| !slot_hidden(slot)).flat_map(|slot| slot.panels.clone()).collect::<Vec<_>>() }
                         button {
                             class: "dock-fold",
-                            title: "Fold this column into a rail again",
-                            "Fold"
+                            title: tr!("Fold this column into a rail again"),
+                            {trc!("verb", "Fold")}
                         }
                         div { class: "dock-stack",
                             for (slot_idx, (slot, flex)) in column.slots.iter().zip(Layout::slot_flex(column)).enumerate() {
@@ -341,7 +341,8 @@ fn DockRail(panels: Vec<PanelId>) -> Element {
                     key: "{panel.key()}",
                     class: "rail-item",
                     "data-panel": panel.key(),
-                    title: "Show {panel.title()}",
+                    // i18n: {panel} is a panel's name, such as History.
+                    title: tr!("Show {panel}", panel = panel.title()),
                     onclick: move |_| {
                         if let Some(tab) = panel.tab() {
                             state.select_tab(tab);
@@ -352,8 +353,8 @@ fn DockRail(panels: Vec<PanelId>) -> Element {
             }
             button {
                 class: "rail-item rail-pin",
-                title: "Keep this column open, making the board smaller",
-                span { class: "rail-label", "Keep open" }
+                title: tr!("Keep this column open, making the board smaller"),
+                span { class: "rail-label", {tr!("Keep open")} }
             }
         }
     }
@@ -424,7 +425,7 @@ fn DockPanel(slot: Slot, flex: String, #[props(default)] hidden: bool) -> Elemen
             // or into another's.
             if header {
                 div { class: "panel-header",
-                    span { class: "grip", title: "Drag to move this panel", "aria-hidden": "true", "⠿" }
+                    span { class: "grip", title: tr!("Drag to move this panel"), "aria-hidden": "true", "⠿" }
                     div { class: "tabs", role: "tablist",
                         for panel in slot.panels.clone() {
                             if let Some(id) = panel.tab() {
@@ -434,7 +435,7 @@ fn DockPanel(slot: Slot, flex: String, #[props(default)] hidden: bool) -> Elemen
                                     class: if shown == Some(id) { "tab active" } else { "tab" },
                                     "data-tab": panel.key(),
                                     "aria-selected": shown == Some(id),
-                                    title: "Drag to move this tab",
+                                    title: tr!("Drag to move this tab"),
                                     onclick: move |_| state.select_tab(id),
                                     "{panel.title()}"
                                 }
@@ -443,7 +444,7 @@ fn DockPanel(slot: Slot, flex: String, #[props(default)] hidden: bool) -> Elemen
                     }
                 }
             } else {
-                span { class: "grip corner-grip", title: "Drag to move this panel", "aria-hidden": "true", "⠿" }
+                span { class: "grip corner-grip", title: tr!("Drag to move this panel"), "aria-hidden": "true", "⠿" }
             }
             div { class: "dock-body", style: "{body_style}",
                 match (shown, lead) {

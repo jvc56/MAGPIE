@@ -95,9 +95,10 @@ impl AnalysisRlamc {
 
     pub fn name(self) -> &'static str {
         match self {
-            AnalysisRlamc::Off => "Off",
-            AnalysisRlamc::Late => "Late game",
-            AnalysisRlamc::Always => "Always",
+            // i18n: When analysis uses RLAMC (recursive LAMC, a kind of search a sim makes).
+            AnalysisRlamc::Off => n!("Off"),
+            AnalysisRlamc::Late => n!("Late game"),
+            AnalysisRlamc::Always => n!("Always"),
         }
     }
 
@@ -207,13 +208,14 @@ impl Grade {
 
     pub fn name(self) -> &'static str {
         match self {
-            Grade::Brilliant => "Brilliant",
-            Grade::Great => "Great",
-            Grade::Optimal => "Optimal",
-            Grade::Small => "Inaccuracy",
-            Grade::Medium => "Mistake",
-            Grade::Large => "Blunder",
-            Grade::Mistake => "Mistake",
+            // i18n: A move's grade, as chess annotators grade moves (!!, !, ✓, ?!, ?, ??).
+            Grade::Brilliant => trc!("move grade", "Brilliant"),
+            Grade::Great => trc!("move grade", "Great"),
+            Grade::Optimal => trc!("move grade", "Optimal"),
+            Grade::Small => trc!("move grade", "Inaccuracy"),
+            Grade::Medium => trc!("move grade", "Mistake"),
+            Grade::Large => trc!("move grade", "Blunder"),
+            Grade::Mistake => trc!("move grade", "Mistake"),
         }
     }
 
@@ -306,17 +308,31 @@ pub struct TurnGrade {
 impl TurnGrade {
     /// What the move lost, as the history's hover and the turn list say it.
     pub fn loss_text(&self) -> String {
+        let percent = |win: f64, places: usize| crate::i18n::percent(&format!("{win:.places$}"));
         if let Some(spread) = self.spread_lost {
             return match (spread, self.win_lost.filter(|win| *win > 0.0)) {
-                (_, Some(win)) => format!("{spread} spread, {win:.0}% win lost"),
-                (0, None) => "no spread lost".into(),
-                (spread, None) => format!("{spread} spread lost"),
+                // i18n: Points of spread and win % an endgame move lost, as "12 spread, 3% win lost".
+                (_, Some(win)) => tr!(
+                    "{spread} spread, {percent} win lost",
+                    spread,
+                    percent = percent(win, 0)
+                ),
+                (0, None) => tr!("no spread lost").into(),
+                (spread, None) => tr!("{spread} spread lost", spread),
             };
         }
         match (self.win_lost, self.equity_lost) {
-            (Some(win), Some(equity)) => format!("{win:.2}% win, {equity:.1} equity lost"),
-            (Some(win), None) => format!("{win:.2}% win lost"),
-            (None, Some(equity)) => format!("{equity:.1} equity lost"),
+            // i18n: What a move lost, as "4.20% win, 3.1 equity lost".
+            (Some(win), Some(equity)) => tr!(
+                "{percent} win, {equity} equity lost",
+                percent = percent(win, 2),
+                equity = crate::i18n::decimal(equity, 1)
+            ),
+            (Some(win), None) => tr!("{percent} win lost", percent = percent(win, 2)),
+            (None, Some(equity)) => tr!(
+                "{equity} equity lost",
+                equity = crate::i18n::decimal(equity, 1)
+            ),
             (None, None) => String::new(),
         }
     }
@@ -324,34 +340,54 @@ impl TurnGrade {
     /// The hover text: "Mistake: 4.2% win lost. Best was 8D RETAINS
     /// (61.5%)", or for a great play how far static equity had it behind.
     pub fn summary(&self) -> String {
-        let name = self.grade.name();
+        let grade = self.grade.name();
+        let best = match self.best_win {
+            // i18n: A move and its win %, as "8D RETAINS (61.50%)".
+            Some(win) => tr!(
+                "{play} ({percent})",
+                play = self.best,
+                percent = crate::i18n::percent(&format!("{win:.2}"))
+            ),
+            None => self.best.clone(),
+        };
         if self.missed_bingo {
-            let best = match self.best_win {
-                Some(win) => format!("{} ({win:.2}%)", self.best),
-                None => self.best.clone(),
-            };
             let loss = self.loss_text();
-            let loss = if loss.is_empty() {
-                String::new()
+            return if loss.is_empty() {
+                // i18n: {grade} is the move's grade, as "Blunder"; {best} the best move.
+                tr!("{grade}, a missed bingo. Best was {best}", grade, best)
             } else {
-                format!(", {loss}")
+                // i18n: {grade} is the move's grade, as "Blunder"; {loss} what it lost, as "4.20% win lost"; {best} the best move.
+                tr!(
+                    "{grade}, a missed bingo, {loss}. Best was {best}",
+                    grade,
+                    loss,
+                    best
+                )
             };
-            return format!("{name}, a missed bingo{loss}. Best was {best}");
         }
         if self.grade <= Grade::Optimal {
             return match self.plain_gap.filter(|_| self.grade < Grade::Optimal) {
-                Some(gap) => format!(
-                    "{name}: {} was optimal, {gap:.1} behind the best play by static equity",
-                    self.played
+                // i18n: {grade} is the move's grade, as "Great"; {play} the move played; {gap} points of equity.
+                Some(gap) => tr!(
+                    "{grade}: {play} was optimal, {gap} behind the best play by static equity",
+                    grade,
+                    play = self.played,
+                    gap = crate::i18n::decimal(gap, 1)
                 ),
-                None => format!("{name}: {} was as good as the best move", self.played),
+                None => tr!(
+                    "{grade}: {play} was as good as the best move",
+                    grade,
+                    play = self.played
+                ),
             };
         }
-        let best = match self.best_win {
-            Some(win) => format!("{} ({win:.2}%)", self.best),
-            None => self.best.clone(),
-        };
-        format!("{name}: {}. Best was {best}", self.loss_text())
+        // i18n: {grade} is the move's grade, as "Mistake"; {loss} what it lost, as "4.20% win lost"; {best} the best move.
+        tr!(
+            "{grade}: {loss}. Best was {best}",
+            grade,
+            loss = self.loss_text(),
+            best
+        )
     }
 }
 
@@ -795,7 +831,9 @@ impl AppState {
             return;
         };
         if self.distribution.read().is_none() {
-            self.report("The letter distribution isn't loaded yet: try again in a moment.");
+            self.report(tr!(
+                "The letter distribution isn't loaded yet: try again in a moment."
+            ));
             return;
         }
         let analyzed = match self.settings.read().analysis_player {
@@ -816,14 +854,18 @@ impl AppState {
                 crate::folder_run::duration_text((crate::platform::now_ms() - started) / 1000.0);
             match (completed, failed) {
                 // Every turn analyzed before: nothing ran, which says so.
-                (true, 0) if analyzed_now == 0 => self.note(
-                    "This game was already fully analyzed: every turn's analysis is kept from before.",
-                ),
+                (true, 0) if analyzed_now == 0 => self.note(tr!(
+                    "This game was already fully analyzed: every turn's analysis is kept from before."
+                )),
                 // Stopped by the user, or every turn graded, which the
                 // history's grades already show: no note.
                 (false, _) | (true, 0) => {}
-                (true, failed) => self.warn(format!(
-                    "Analysis complete in {took}; {failed} turns could not be analyzed."
+                // i18n: {took} is how long it took, as "3m 12s".
+                (true, failed) => self.warn(trn!(
+                    "Analysis complete in {took}; {n} turn could not be analyzed.",
+                    "Analysis complete in {took}; {n} turns could not be analyzed.",
+                    failed,
+                    took
                 )),
             }
         });

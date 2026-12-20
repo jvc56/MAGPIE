@@ -203,46 +203,109 @@ fn run_turns(run: &FolderRun, keep: impl Fn(&ReportTurn) -> bool) -> Vec<Mistake
 /// A game's state, as its row says it.
 pub(crate) fn state_text(state: &RunGameState) -> String {
     match state {
-        RunGameState::Waiting => "Waiting".into(),
-        RunGameState::Running => "Analyzing…".into(),
-        RunGameState::Done => "Analyzed".into(),
-        RunGameState::Reused => "Analyzed before".into(),
-        RunGameState::Skipped => "Not playing".into(),
-        RunGameState::Failed(error) => format!("Failed: {error}"),
+        RunGameState::Waiting => tr!("Waiting").into(),
+        RunGameState::Running => tr!("Analyzing…").into(),
+        RunGameState::Done => tr!("Analyzed").into(),
+        RunGameState::Reused => tr!("Analyzed before").into(),
+        RunGameState::Skipped => tr!("Not playing").into(),
+        RunGameState::Failed(error) => tr!("Failed: {error}", error),
     }
+}
+
+/// Text in columns, a row per line: each column as wide as its widest
+/// cell, or `widths`' least, two spaces apart; a column set right when
+/// `right` says. The last column isn't padded.
+fn columns_text(rows: &[Vec<String>], widths: &[usize], right: &[bool]) -> String {
+    let widths: Vec<usize> = widths
+        .iter()
+        .enumerate()
+        .map(|(column, least)| {
+            rows.iter()
+                .filter_map(|row| row.get(column))
+                .map(|cell| cell.chars().count())
+                .fold(*least, usize::max)
+        })
+        .collect();
+    let mut text = String::new();
+    for row in rows {
+        let last = row.len().saturating_sub(1);
+        let cells: Vec<String> = row
+            .iter()
+            .enumerate()
+            .map(|(column, cell)| {
+                let width = widths.get(column).copied().unwrap_or(0);
+                if right.get(column).copied().unwrap_or(false) {
+                    format!("{cell:>width$}")
+                } else if column == last {
+                    cell.clone()
+                } else {
+                    format!("{cell:<width$}")
+                }
+            })
+            .collect();
+        text.push_str(&cells.join("  "));
+        text.push('\n');
+    }
+    text
 }
 
 /// The summary as plain text, columns aligned with spaces.
 fn summary_text(run: &FolderRun) -> String {
-    let mut text = format!("Analysis of {}\n", run.folder);
+    let mut text = tr!("Analysis of {folder}", folder = run.folder);
+    text.push('\n');
     if let Some(seconds) = run.seconds {
-        text.push_str(&format!(
-            "Took {}\n",
-            crate::folder_run::duration_text(seconds)
+        text.push_str(&tr!(
+            "Took {time}",
+            time = crate::folder_run::duration_text(seconds)
         ));
+        text.push('\n');
     }
     text.push('\n');
-    text.push_str("Player                Games  Turns  W% lost/turn  Eq lost/turn  W% lost/game  Eq lost/game  Mistakes (I/M/B)  Missed bingos\n");
+    let decimal = crate::i18n::decimal;
+    let count = |value: usize| crate::i18n::count(value as u64);
+    let mut rows = vec![vec![
+        trc!("column heading", "Player").to_string(),
+        trc!("column heading", "Games").to_string(),
+        trc!("column heading", "Turns").to_string(),
+        // i18n: Win % lost a turn.
+        trc!("column heading", "W% lost/turn").to_string(),
+        // i18n: Equity lost a turn.
+        trc!("column heading", "Eq lost/turn").to_string(),
+        // i18n: Win % lost a game.
+        trc!("column heading", "W% lost/game").to_string(),
+        // i18n: Equity lost a game.
+        trc!("column heading", "Eq lost/game").to_string(),
+        // i18n: The mistakes counted by size: inaccuracies, mistakes and blunders.
+        trc!("column heading", "Mistakes (I/M/B)").to_string(),
+        trc!("column heading", "Missed bingos").to_string(),
+    ]];
     for player in players_totals(run) {
-        text.push_str(&format!(
-            "{:<20}  {:>5}  {:>5}  {:>12.2}  {:>12.2}  {:>12.2}  {:>12.2}  {:<16}  {}\n",
-            player.name,
-            player.games.len(),
-            player.turns(),
-            player.per_turn(|game| game.wpl),
-            player.per_turn(|game| game.eql),
-            player.per_game(|game| game.wpl),
-            player.per_game(|game| game.eql),
+        let total = |part: fn(&PlayerGame) -> usize| player.games.iter().map(part).sum::<usize>();
+        rows.push(vec![
+            player.name.clone(),
+            count(player.games.len()),
+            count(player.turns()),
+            decimal(player.per_turn(|game| game.wpl), 2),
+            decimal(player.per_turn(|game| game.eql), 2),
+            decimal(player.per_game(|game| game.wpl), 2),
+            decimal(player.per_game(|game| game.eql), 2),
             format!(
                 "{}/{}/{}",
-                player.sum(|game| game.small as f64),
-                player.sum(|game| game.medium as f64),
-                player.sum(|game| game.large as f64)
+                count(total(|game| game.small)),
+                count(total(|game| game.medium)),
+                count(total(|game| game.large))
             ),
-            player.sum(|game| game.missed_bingos as f64),
-        ));
+            count(total(|game| game.missed_bingos)),
+        ]);
     }
-    text.push_str("\nGames\n");
+    text.push_str(&columns_text(
+        &rows,
+        &[20, 5, 5, 12, 12, 12, 12, 16, 0],
+        &[false, true, true, true, true, true, true, false, false],
+    ));
+    text.push('\n');
+    text.push_str(tr!("Games"));
+    text.push('\n');
     for (index, game) in run.games.iter().enumerate() {
         let parts = game
             .report
@@ -251,7 +314,13 @@ fn summary_text(run: &FolderRun) -> String {
             .unwrap_or_default();
         let detail: Vec<String> = parts
             .iter()
-            .map(|part| format!("{} {:.2}% win lost", part.name, part.wpl))
+            .map(|part| {
+                tr!(
+                    "{player} {percent} win lost",
+                    player = part.name,
+                    percent = crate::i18n::percent(&format!("{:.2}", part.wpl))
+                )
+            })
             .collect();
         let took = game
             .seconds
@@ -266,34 +335,42 @@ fn summary_text(run: &FolderRun) -> String {
     }
     let mistakes = biggest_mistakes(run);
     if !mistakes.is_empty() {
-        text.push_str("\nBiggest mistakes\n");
+        text.push('\n');
+        text.push_str(tr!("Biggest mistakes"));
+        text.push('\n');
         for mistake in mistakes {
-            text.push_str(&format!(
-                "{} turn {}: {} played {}, best {} ({:.1} equity, {:.2}% win lost)\n",
-                run.games[mistake.game].name,
-                mistake.turn.turn,
-                mistake.name,
-                mistake.turn.played.text,
-                mistake.turn.best.text,
-                mistake.turn.aeql,
-                mistake.turn.wpl,
+            // i18n: A mistake of the run's: its game's file, the turn, who played what, and the best play.
+            text.push_str(&tr!(
+                "{game} turn {turn}: {player} played {played}, best {best} ({equity} equity, {percent} win lost)",
+                game = run.games[mistake.game].name,
+                turn = mistake.turn.turn,
+                player = mistake.name,
+                played = mistake.turn.played.text,
+                best = mistake.turn.best.text,
+                equity = decimal(mistake.turn.aeql, 1),
+                percent = crate::i18n::percent(&format!("{:.2}", mistake.turn.wpl))
             ));
+            text.push('\n');
         }
     }
     let missed = missed_bingos(run);
     if !missed.is_empty() {
-        text.push_str("\nMissed bingos\n");
+        text.push('\n');
+        text.push_str(tr!("Missed bingos"));
+        text.push('\n');
         for mistake in missed {
-            text.push_str(&format!(
-                "{} turn {}: {} played {}, missed {} ({:.1} equity, {:.2}% win lost)\n",
-                run.games[mistake.game].name,
-                mistake.turn.turn,
-                mistake.name,
-                mistake.turn.played.text,
-                mistake.turn.best.text,
-                mistake.turn.aeql,
-                mistake.turn.wpl,
+            // i18n: A missed bingo: its game's file, the turn, who played what, and the bingo missed.
+            text.push_str(&tr!(
+                "{game} turn {turn}: {player} played {played}, missed {best} ({equity} equity, {percent} win lost)",
+                game = run.games[mistake.game].name,
+                turn = mistake.turn.turn,
+                player = mistake.name,
+                played = mistake.turn.played.text,
+                best = mistake.turn.best.text,
+                equity = decimal(mistake.turn.aeql, 1),
+                percent = crate::i18n::percent(&format!("{:.2}", mistake.turn.wpl))
             ));
+            text.push('\n');
         }
     }
     text
@@ -366,7 +443,7 @@ pub fn SummaryView() -> Element {
     else {
         return rsx! {
             main { class: "summary-view",
-                p { class: "muted", "This folder's run is over: analyze the folder again to see its summary." }
+                p { class: "muted", {tr!("This folder's run is over: analyze the folder again to see its summary.")} }
             }
         };
     };
@@ -380,31 +457,46 @@ pub fn SummaryView() -> Element {
         .position(|game| game.state == RunGameState::Running);
     let status = if run.running && !run.stopped {
         match (current, review) {
-            (Some(index), Some(progress)) => format!(
-                "Analyzing game {} of {total}, {}: turn {} of {}",
-                index + 1,
-                run.games[index].name,
-                (progress.done + 1).min(progress.total),
-                progress.total
+            // i18n: {name} is the game's file name.
+            (Some(index), Some(progress)) => tr!(
+                "Analyzing game {game} of {total}, {name}: turn {turn} of {turns}",
+                game = index + 1,
+                total,
+                name = run.games[index].name,
+                turn = (progress.done + 1).min(progress.total),
+                turns = progress.total
             ),
-            (Some(index), None) => format!(
-                "Opening game {} of {total}, {}",
-                index + 1,
-                run.games[index].name
+            (Some(index), None) => tr!(
+                "Opening game {game} of {total}, {name}",
+                game = index + 1,
+                total,
+                name = run.games[index].name
             ),
-            _ => format!("{finished} of {total} games done"),
+            _ => trn!(
+                "{finished} of {n} game done",
+                "{finished} of {n} games done",
+                total,
+                finished
+            ),
         }
     } else if finished < total {
-        format!("Stopped after {finished} of {total} games. Analyze the folder again to continue.")
+        trn!(
+            "Stopped after {finished} of {n} game. Analyze the folder again to continue.",
+            "Stopped after {finished} of {n} games. Analyze the folder again to continue.",
+            total,
+            finished
+        )
     } else {
         match run.seconds {
-            Some(seconds) => format!(
-                "All {total} games done in {}.",
-                crate::folder_run::duration_text(seconds)
+            Some(seconds) => trn!(
+                "All {n} game done in {time}.",
+                "All {n} games done in {time}.",
+                total,
+                time = crate::folder_run::duration_text(seconds)
             ),
             // One game's summary, from the history's Full analysis.
             None if total == 1 => String::new(),
-            None => format!("All {total} games done."),
+            None => trn!("All {n} game done.", "All {n} games done.", total),
         }
     };
     // One player at a time: the run's one, or the one picked (most games
@@ -425,13 +517,13 @@ pub fn SummaryView() -> Element {
         scoped.picked = vec![player.clone()];
     }
     let whose = player.clone().map_or_else(
-        || "No player's games analyzed yet".to_string(),
-        |name| format!("{name}'s moves"),
+        || tr!("No player's games analyzed yet").to_string(),
+        |name| tr!("{player}'s moves", player = name),
     );
     let text = summary_text(&scoped);
     let csv = summary_csv(&scoped);
     rsx! {
-        main { class: "summary-view", "aria-label": "Summary of {folder}",
+        main { class: "summary-view", "aria-label": tr!("Summary of {folder}", folder),
             header { class: "summary-head",
                 div {
                     h2 { "{folder}" }
@@ -442,9 +534,9 @@ pub fn SummaryView() -> Element {
                 div { class: "summary-actions",
                     if run.only_player().is_none() && names.len() > 1 {
                         label { class: "report-player",
-                            span { class: "muted", "Player" }
+                            span { class: "muted", {tr!("Player")} }
                             select {
-                                "aria-label": "Whose report",
+                                "aria-label": tr!("Whose report"),
                                 onchange: move |event| picked.set(Some(event.value())),
                                 for name in names.iter().cloned() {
                                     option {
@@ -458,10 +550,10 @@ pub fn SummaryView() -> Element {
                         }
                     }
                     if run.running && !run.stopped {
-                        button { onclick: move |_| state.stop_folder_run(run_id), "Stop" }
+                        button { onclick: move |_| state.stop_folder_run(run_id), {trc!("verb", "Stop")} }
                     }
                     button {
-                        title: "Copy the summary as text",
+                        title: tr!("Copy the summary as text"),
                         class: if *copied.read() == Some("text") { "copied" } else { "" },
                         onclick: move |_| {
                             let text = text.clone();
@@ -469,10 +561,10 @@ pub fn SummaryView() -> Element {
                                 crate::toasts::copy_marking(text, "text", copied).await;
                             }
                         },
-                        if *copied.read() == Some("text") { "Copied ✓" } else { "Copy as text" }
+                        if *copied.read() == Some("text") { {tr!("Copied ✓")} } else { {tr!("Copy as text")} }
                     }
                     button {
-                        title: "Copy a row for each of the player's games, as CSV",
+                        title: tr!("Copy a row for each of the player's games, as CSV"),
                         class: if *copied.read() == Some("csv") { "copied" } else { "" },
                         onclick: move |_| {
                             let csv = csv.clone();
@@ -480,7 +572,7 @@ pub fn SummaryView() -> Element {
                                 crate::toasts::copy_marking(csv, "csv", copied).await;
                             }
                         },
-                        if *copied.read() == Some("csv") { "Copied ✓" } else { "Copy as CSV" }
+                        if *copied.read() == Some("csv") { {tr!("Copied ✓")} } else { {tr!("Copy as CSV")} }
                     }
                 }
             }
@@ -490,7 +582,7 @@ pub fn SummaryView() -> Element {
             if let Some(player) = player {
                 crate::components::player_report::PlayerReport { key: "{run_id}-{player}", run: scoped, player }
             } else {
-                p { class: "muted report-empty", "No game is analyzed yet." }
+                p { class: "muted report-empty", {tr!("No game is analyzed yet.")} }
             }
         }
     }

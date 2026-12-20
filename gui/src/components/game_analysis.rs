@@ -69,44 +69,45 @@ pub fn AnalysisBar() -> Element {
     };
     let shown = *open.read() && review.is_none();
     // Both players', then each player's.
-    let choices: Vec<(Option<usize>, String)> = std::iter::once((None, "Both players".to_string()))
-        .chain(
-            players
-                .iter()
-                .enumerate()
-                .map(|(seat, name)| (Some(seat), name.clone())),
-        )
-        .collect();
+    let choices: Vec<(Option<usize>, String)> =
+        std::iter::once((None, tr!("Both players").to_string()))
+            .chain(
+                players
+                    .iter()
+                    .enumerate()
+                    .map(|(seat, name)| (Some(seat), name.clone())),
+            )
+            .collect();
     rsx! {
-        div { class: "analysis-bar", role: "toolbar", "aria-label": "Game analysis",
+        div { class: "analysis-bar", role: "toolbar", "aria-label": tr!("Game analysis"),
             if let Some(progress) = review {
                 if let Some((run_id, game, games)) = run {
                     button {
                         r#type: "button",
-                        title: "Stop analyzing every game of the run, keeping what is done: analyzing them again carries on from here",
+                        title: tr!("Stop analyzing every game of the run, keeping what is done: analyzing them again carries on from here"),
                         onclick: move |_| state.stop_folder_run(run_id),
-                        "Stop all games"
+                        {tr!("Stop all games")}
                     }
                     span { class: "muted small", role: "status",
-                        "Analyzing {progress.done} of {progress.total} · game {game} of {games}"
+                        {tr!("Analyzing {done} of {total} · game {game} of {games}", done = progress.done, total = progress.total, game, games)}
                     }
                 } else {
                     button {
                         r#type: "button",
                         onclick: move |_| state.stop_review(),
-                        "Stop"
+                        {trc!("verb", "Stop")}
                     }
                     span { class: "muted small", role: "status",
-                        "Analyzing {progress.done} of {progress.total}"
+                        {tr!("Analyzing {done} of {total}", done = progress.done, total = progress.total)}
                     }
                 }
             } else if elsewhere {
-                span { class: "muted small", role: "status", "Analyze game is running in another tab." }
+                span { class: "muted small", role: "status", {tr!("Analyze game is running in another tab.")} }
                 if let Some(tab) = review_tab {
                     button {
                         r#type: "button",
                         onclick: move |_| state.switch_tab(tab),
-                        "Show it"
+                        {tr!("Show it")}
                     }
                 }
             } else {
@@ -115,10 +116,10 @@ pub fn AnalysisBar() -> Element {
                 if playing {
                     button {
                         r#type: "button",
-                        title: "Stop playing MAGPIE: the game stays as it is, to analyze or edit",
+                        title: tr!("Stop playing MAGPIE: the game stays as it is, to analyze or edit"),
                         "aria-haspopup": "dialog",
                         onclick: move |_| dialog.set(Some(Dialog::StopPlaying)),
-                        "Stop playing"
+                        {tr!("Stop playing")}
                     }
                 }
                 div {
@@ -138,18 +139,19 @@ pub fn AnalysisBar() -> Element {
                         "aria-haspopup": "menu",
                         "aria-expanded": shown,
                         disabled: playing || busy || !has_moves,
-                        title: "Analyze each turn with no analysis kept, and grade the move played: both players' moves, or one's. {seconds} s a simulated turn (Settings ▸ Analysis)",
+                        // i18n: {seconds} is a number of seconds; "Settings ▸ Analysis" names the Settings section.
+                        title: tr!("Analyze each turn with no analysis kept, and grade the move played: both players' moves, or one's. {seconds} s a simulated turn (Settings ▸ Analysis)", seconds),
                         onclick: move |_| {
                             let was = *open.read();
                             open.set(!was);
                         },
-                        "Analyze…"
+                        {tr!("Analyze…")}
                     }
                     if shown {
                         div {
                             class: "menu-list up",
                             role: "menu",
-                            "aria-label": "Whose moves to analyze",
+                            "aria-label": tr!("Whose moves to analyze"),
                             tabindex: "-1",
                             onmounted: move |element| async move {
                                 let _ = element.data().set_focus(true).await;
@@ -164,7 +166,7 @@ pub fn AnalysisBar() -> Element {
                                         state.analyze_game();
                                     },
                                     span {
-                                        if seat.is_some() { "{name}'s moves" } else { "{name}" }
+                                        if seat.is_some() { {tr!("{player}'s moves", player = name)} } else { "{name}" }
                                     }
                                 }
                             }
@@ -173,24 +175,25 @@ pub fn AnalysisBar() -> Element {
                 }
             }
             if failed > 0 {
-                span { class: "muted small", title: "Turns need their racks recorded", "{failed} not analyzed" }
+                // i18n: {n} turns of the game.
+                span { class: "muted small", title: tr!("Turns need their racks recorded"), {trn!("{n} not analyzed", "{n} not analyzed", failed)} }
             }
             span { class: "analysis-links",
                 button {
                     class: "link-button",
                     r#type: "button",
                     "aria-haspopup": "dialog",
-                    title: "Analyze time limits, how it grades endgames, RLAMC, and mistake sizes",
+                    title: tr!("Analyze time limits, how it grades endgames, RLAMC, and mistake sizes"),
                     onclick: move |_| dialog.set(Some(Dialog::Settings(SettingsSection::Analyze))),
-                    "Analysis settings"
+                    {tr!("Analysis settings")}
                 }
                 button {
                     class: "link-button",
                     r#type: "button",
                     "aria-haspopup": "dialog",
-                    title: "What the history shows of each move: scores, racks, upcoming moves",
+                    title: tr!("What the history shows of each move: scores, racks, upcoming moves"),
                     onclick: move |_| dialog.set(Some(Dialog::Settings(SettingsSection::History))),
-                    "History settings"
+                    {tr!("History settings")}
                 }
             }
         }
@@ -265,50 +268,66 @@ pub fn AnalysisFoot() -> Element {
     };
     if sized {
         rows.push((
-            "MI",
+            // i18n: Short for "Mistake index".
+            trc!("column heading", "MI"),
             false,
-            "Mistake index: 0.2 an inaccuracy, 0.5 a mistake, 1 a blunder",
-            each(&|summary| summary.mistake_index.map(|index| format!("{index:.1}"))),
+            tr!("Mistake index: 0.2 an inaccuracy, 0.5 a mistake, 1 a blunder"),
+            each(&|summary| {
+                summary
+                    .mistake_index
+                    .map(|index| crate::i18n::decimal(index, 1))
+            }),
         ));
     }
-    let adjusted_about = "Equity lost against the best move, or where the move kept more equity than the best but less win %, the win % lost at 2.26 points a percent";
+    let adjusted_about = tr!("Equity lost against the best move, or where the move kept more equity than the best but less win %, the win % lost at 2.26 points a percent");
     rows.push((
-        "W% lost",
+        // i18n: Short for "Win % lost".
+        trc!("column heading", "W% lost"),
         false,
-        "Win % lost, over the game",
-        each(&|summary| summary.win_lost.map(|loss| format!("{:.1}", loss.total))),
+        tr!("Win % lost, over the game"),
+        each(&|summary| {
+            summary
+                .win_lost
+                .map(|loss| crate::i18n::decimal(loss.total, 1))
+        }),
     ));
     rows.push((
-        "per turn",
+        // i18n: Under a total: its average a turn.
+        trc!("column heading", "per turn"),
         true,
-        "Win % lost a turn",
-        each(&|summary| summary.win_lost.map(|loss| format!("{:.2}", loss.mean()))),
+        tr!("Win % lost a turn"),
+        each(&|summary| {
+            summary
+                .win_lost
+                .map(|loss| crate::i18n::decimal(loss.mean(), 2))
+        }),
     ));
     rows.push((
-        "Eq lost",
+        // i18n: Short for "Equity lost".
+        trc!("column heading", "Eq lost"),
         false,
         adjusted_about,
         each(&|summary| {
             summary
                 .adjusted_lost
-                .map(|loss| format!("{:.1}", loss.total))
+                .map(|loss| crate::i18n::decimal(loss.total, 1))
         }),
     ));
     rows.push((
-        "per turn",
+        trc!("column heading", "per turn"),
         true,
-        "Equity lost a turn",
+        tr!("Equity lost a turn"),
         each(&|summary| {
             summary
                 .adjusted_lost
-                .map(|loss| format!("{:.2}", loss.mean()))
+                .map(|loss| crate::i18n::decimal(loss.mean(), 2))
         }),
     ));
     rows.push((
-        "Bingos missed",
+        trc!("column heading", "Bingos missed"),
         false,
-        "Turns where the best play was a bingo and no bingo was played",
-        each(&|summary| Some(summary.missed_bingos.to_string())),
+        tr!("Turns where the best play was a bingo and no bingo was played"),
+        each(&|summary| Some(crate::i18n::count(summary.missed_bingos as u64))),
     ));
     let analyzed = [summaries[0].is_some(), summaries[1].is_some()];
     // The win % graph: the moves to come stay hidden with spoilers, and
@@ -344,7 +363,7 @@ pub fn AnalysisFoot() -> Element {
     rsx! {
         tfoot { class: "analysis-foot",
             tr {
-                td { class: "turn muted small", title: "Analyze game's summary of each player's moves", "Σ" }
+                td { class: "turn muted small", title: tr!("Analyze game's summary of each player's moves"), "Σ" }
                 // One label column, and the players side by side.
                 td { colspan: "2", class: "analysis-player",
                     table { class: "analysis-stats",
@@ -355,7 +374,7 @@ pub fn AnalysisFoot() -> Element {
                                     th {
                                         key: "{seat}",
                                         class: if analyzed[seat] { "num analysis-name owner-text-{seat}" } else { "num analysis-name muted" },
-                                        title: if analyzed[seat] { "{names.get(seat).cloned().unwrap_or_default()}" } else { "{names.get(seat).cloned().unwrap_or_default()}: not analyzed" },
+                                        title: if analyzed[seat] { names.get(seat).cloned().unwrap_or_default() } else { tr!("{player}: not analyzed", player = names.get(seat).cloned().unwrap_or_default()) },
                                         "{names.get(seat).cloned().unwrap_or_default()}"
                                     }
                                 }
@@ -377,19 +396,19 @@ pub fn AnalysisFoot() -> Element {
                                 }
                             }
                             tr { class: "analysis-open",
-                                th { "Full analysis" }
+                                th { {tr!("Full analysis")} }
                                 for seat in 0..2 {
                                     td { key: "{seat}", class: "num",
                                         if analyzed[seat] {
                                             button {
                                                 class: "link-button analysis-more",
                                                 r#type: "button",
-                                                title: "{names.get(seat).cloned().unwrap_or_default()}'s full analysis of the game, in a Summary tab: their totals and their biggest mistakes, each a link to its turn",
+                                                title: tr!("{player}'s full analysis of the game, in a Summary tab: their totals and their biggest mistakes, each a link to its turn", player = names.get(seat).cloned().unwrap_or_default()),
                                                 onclick: move |_| state.open_game_summary(seat),
-                                                "Open ›"
+                                                {trc!("verb", "Open ›")}
                                             }
                                         } else {
-                                            span { class: "muted not-analyzed", title: "Analyze game didn't analyze this player's moves", "—" }
+                                            span { class: "muted not-analyzed", title: tr!("Analyze game didn't analyze this player's moves"), "—" }
                                         }
                                     }
                                 }

@@ -220,7 +220,13 @@ pub fn remove_downloaded_data() -> Result<(), String> {
         } else {
             std::fs::remove_file(&path)
         };
-        removed.map_err(|error| format!("Couldn't remove {}: {error}", path.display()))?;
+        removed.map_err(|error| {
+            tr!(
+                "Couldn't remove {file}: {error}",
+                file = path.display(),
+                error
+            )
+        })?;
     }
     Ok(())
 }
@@ -387,8 +393,13 @@ pub async fn save_text_file(
     let Some(handle) = chooser.save_file().await else {
         return Ok(None);
     };
-    std::fs::write(handle.path(), contents)
-        .map_err(|error| format!("Couldn't save {}: {error}", handle.path().display()))?;
+    std::fs::write(handle.path(), contents).map_err(|error| {
+        tr!(
+            "Couldn't save {file}: {error}",
+            file = handle.path().display(),
+            error
+        )
+    })?;
     if let Some(folder) = handle.path().parent() {
         save_text(LAST_SAVE_FOLDER, &folder.to_string_lossy());
     }
@@ -405,7 +416,7 @@ pub fn write_text_file(path: &str, contents: &str) -> Result<(), String> {
         std::fs::write(&temporary, contents).and_then(|()| std::fs::rename(&temporary, path));
     written.map_err(|error| {
         let _ = std::fs::remove_file(&temporary);
-        format!("Couldn't save {path}: {error}")
+        tr!("Couldn't save {file}: {error}", file = path, error)
     })
 }
 

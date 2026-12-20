@@ -47,9 +47,9 @@ impl ToastKind {
 
     fn heading(self) -> &'static str {
         match self {
-            ToastKind::Error => "Error",
-            ToastKind::Warning => "Warning",
-            ToastKind::Note => "Note",
+            ToastKind::Error => tr!("Error"),
+            ToastKind::Warning => tr!("Warning"),
+            ToastKind::Note => tr!("Note"),
         }
     }
 }
@@ -85,9 +85,10 @@ pub struct BuildProgress {
 pub fn seconds_text(ms: f64) -> String {
     let seconds = (ms / 1000.0).max(0.0);
     if seconds < 10.0 {
-        format!("{seconds:.1} s")
+        // i18n: {seconds} is a number of seconds, as "4.2".
+        tr!("{seconds} s", seconds = crate::i18n::decimal(seconds, 1))
     } else {
-        format!("{seconds:.0} s")
+        tr!("{seconds} s", seconds = crate::i18n::decimal(seconds, 0))
     }
 }
 
@@ -210,7 +211,7 @@ pub fn Toasts() -> Element {
         if let Some(error) = engine_error {
             MessageBox {
                 kind: ToastKind::Error,
-                title: "The engine couldn't start".to_string(),
+                title: tr!("The engine couldn't start").to_string(),
                 text: error.clone(),
                 progress: None,
                 waiting: 0,
@@ -286,20 +287,20 @@ fn MessageBox(
                 div { class: "actions",
                     if waiting > 0 {
                         span { class: "muted small message-waiting",
-                            if waiting == 1 { "1 more message" } else { "{waiting} more messages" }
+                            {trn!("{n} more message", "{n} more messages", waiting)}
                         }
                     }
                     if kind != ToastKind::Note {
                     button {
                         r#type: "button",
-                        title: "Copy the message, to paste into a report",
+                        title: tr!("Copy the message, to paste into a report"),
                         onclick: move |_| {
                             let text = copy_text.clone();
                             spawn(async move {
                                 copy_marking(text, "message", copied).await;
                             });
                         },
-                        if copied.read().is_some() { "Copied ✓" } else { "Copy" }
+                        if copied.read().is_some() { {tr!("Copied ✓")} } else { {trc!("verb", "Copy")} }
                     }
                     }
                     button {
@@ -310,7 +311,7 @@ fn MessageBox(
                             let _ = element.data().set_focus(true).await;
                         },
                         onclick: move |_| close(),
-                        "OK"
+                        {tr!("OK")}
                     }
                 }
             }
@@ -339,7 +340,7 @@ fn BuildMeter(progress: BuildProgress) -> Element {
         .as_ref()
         .filter(|status| status.lexicon == build.lexicon && status.table != "rit")
         .map(|status| status.fraction());
-    let label = format!("Building the {} word map", build.lexicon);
+    let label = tr!("Building the {lexicon} word map", lexicon = build.lexicon);
     match build.ended {
         Some((ended_ms, built)) => {
             let took = seconds_text(ended_ms - build.started_ms);
@@ -347,7 +348,7 @@ fn BuildMeter(progress: BuildProgress) -> Element {
                 div { class: "message-build",
                     progress { max: "100", value: if built { "100" } else { "0" }, "aria-label": "{label}" }
                     span { class: "message-build-status",
-                        if built { "Built in {took} ✓" } else { "Stopped after {took}" }
+                        if built { {tr!("Built in {took} ✓", took)} } else { {tr!("Stopped after {took}", took)} }
                     }
                 }
             }
@@ -355,16 +356,17 @@ fn BuildMeter(progress: BuildProgress) -> Element {
         None => {
             let fraction = running.unwrap_or(0.0);
             let percent = (fraction * 100.0).round();
+            let percent_text = crate::i18n::percent(&percent.to_string());
             let elapsed = seconds_text(crate::platform::now_ms() - build.started_ms);
             rsx! {
                 div { class: "message-build",
                     progress { max: "100", value: "{percent}", "aria-label": "{label}" }
-                    span { class: "message-build-status", "{percent}% · {elapsed}" }
+                    span { class: "message-build-status", "{percent_text} · {elapsed}" }
                     button {
                         r#type: "button",
-                        title: "Stop building the word map",
+                        title: tr!("Stop building the word map"),
                         onclick: move |_| state.cancel_wordmap(),
-                        "Stop"
+                        {trc!("verb", "Stop")}
                     }
                 }
             }

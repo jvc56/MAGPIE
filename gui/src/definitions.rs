@@ -44,9 +44,10 @@ impl ShowDefinitions {
 
     pub fn label(self) -> &'static str {
         match self {
-            ShowDefinitions::Always => "During the game",
-            ShowDefinitions::GameOver => "Once the game is over",
-            ShowDefinitions::Never => "Never",
+            // i18n: When clicking a word on the board shows its definition.
+            ShowDefinitions::Always => tr!("During the game"),
+            ShowDefinitions::GameOver => tr!("Once the game is over"),
+            ShowDefinitions::Never => tr!("Never"),
         }
     }
 }
@@ -130,7 +131,8 @@ pub fn has_definitions(lexicon: &str) -> bool {
 pub fn import(lexicon: &str, text: &str) -> Result<usize, String> {
     let table = parse(text);
     if table.is_empty() {
-        return Err("The file has no WORD<tab>definition lines.".into());
+        // i18n: WORD<tab>definition is the form of a line of the file: a word, a tab, and its definition.
+        return Err(tr!("The file has no WORD<tab>definition lines.").into());
     }
     let key = lexicon.to_uppercase();
     crate::platform::save_text(&file_name(&key), text);
@@ -189,20 +191,23 @@ pub fn download_size(lexicon: &str) -> String {
     let megabytes = definitions_source(lexicon)
         .and_then(|source| crate::lexicons::size_by_family(&DEFINED_LEXICA, &source))
         .unwrap_or(0);
-    format!("about {megabytes} MB")
+    tr!(
+        "about {megabytes} MB",
+        megabytes = crate::i18n::count(u64::from(megabytes))
+    )
 }
 
 /// The definitions `lexicon` downloads, as a TSV, and whose they are.
 async fn fetch_definitions(lexicon: &str) -> Result<(String, String), String> {
     let source = definitions_source(lexicon)
-        .ok_or_else(|| format!("MAGPIE-DATA has no definitions for {lexicon}"))?;
+        .ok_or_else(|| tr!("MAGPIE-DATA has no definitions for {lexicon}", lexicon))?;
     let text = crate::platform::installer::fetch_text(
         format!("{DEFINITIONS_FILES}{source}.tsv"),
         "text/plain",
         None,
     )
     .await
-    .map_err(|error| format!("Couldn't download the definitions: {error}"))?;
+    .map_err(|error| tr!("Couldn't download the definitions: {error}", error))?;
     Ok((text, source))
 }
 
@@ -354,14 +359,24 @@ impl AppState {
         self.definitions_download.set(Some(lexicon.clone()));
         spawn_forever(async move {
             match download_definitions(lexicon.clone()).await {
-                Ok((count, source)) if source.eq_ignore_ascii_case(&lexicon) => self.note(format!(
-                    "Downloaded {lexicon}'s definitions: {count} words."
+                Ok((count, source)) if source.eq_ignore_ascii_case(&lexicon) => self.note(trn!(
+                    "Downloaded {lexicon}'s definitions: {n} word.",
+                    "Downloaded {lexicon}'s definitions: {n} words.",
+                    count,
+                    lexicon
                 )),
-                Ok((count, source)) => self.note(format!(
-                    "Downloaded {source}'s definitions for {lexicon}: {count} words."
+                // i18n: {source} is the lexicon whose definitions serve {lexicon}, an older edition.
+                Ok((count, source)) => self.note(trn!(
+                    "Downloaded {source}'s definitions for {lexicon}: {n} word.",
+                    "Downloaded {source}'s definitions for {lexicon}: {n} words.",
+                    count,
+                    source,
+                    lexicon
                 )),
-                Err(error) => self.report(format!(
-                    "Couldn't download {lexicon}'s definitions: {error}"
+                Err(error) => self.report(tr!(
+                    "Couldn't download {lexicon}'s definitions: {error}",
+                    lexicon,
+                    error
                 )),
             }
             self.definitions_download.set(None);
@@ -474,7 +489,7 @@ pub fn DefinitionsPopover(shown: ShownDefinitions, flip: bool, low: bool) -> Ele
         div {
             class: "definitions-popover{side}{end}",
             role: "dialog",
-            "aria-label": "Definitions",
+            "aria-label": tr!("Definitions"),
             tabindex: "-1",
             onmounted: move |element| async move {
                 let _ = element.data().set_focus(true).await;
@@ -493,7 +508,8 @@ pub fn DefinitionsPopover(shown: ShownDefinitions, flip: bool, low: bool) -> Ele
                     if let Some(definition) = entry.definition.clone() {
                         span { class: "definition-text", " {definition}" }
                     } else {
-                        span { class: "definition-text muted", " not in {shown.lexicon}'s definitions." }
+                        // i18n: After a word, as "ZAX not in CSW24's definitions."
+                        span { class: "definition-text muted", " " {tr!("not in {lexicon}'s definitions.", lexicon = shown.lexicon)} }
                     }
                 }
             }

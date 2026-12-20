@@ -17,7 +17,7 @@ pub fn HistoryPanel() -> Element {
     // The turn the win % graph points at, under the analysis summary.
     let graph_hover = *state.win_graph_hover.read();
     let Some(record) = record else {
-        return rsx! { div { class: "empty", "No game." } };
+        return rsx! { div { class: "empty", {tr!("No game.")} } };
     };
     let events = record.events();
     // A position loaded from a CGP has no moves before it; its history
@@ -27,9 +27,9 @@ pub fn HistoryPanel() -> Element {
         return rsx! {
             div { class: "empty",
                 if from_position {
-                    "A CGP position is loaded, so there is no history yet: the moves made from it will show here."
+                    {tr!("A CGP position is loaded, so there is no history yet: the moves made from it will show here.")}
                 } else {
-                    "No moves yet."
+                    {tr!("No moves yet.")}
                 }
             }
         };
@@ -182,9 +182,10 @@ pub fn HistoryPanel() -> Element {
                                             .then(|| crate::play::private_exchange(&event.description))
                                             .flatten();
                                         let description = if lost_here {
-                                            "lost turn".to_string()
+                                            // i18n: a turn lost to a challenge (double challenge), in the game's history.
+                                            tr!("lost turn").to_string()
                                         } else if passed {
-                                            "pass".to_string()
+                                            trc!("noun", "pass").to_string()
                                         } else if let Some(private) = private {
                                             private
                                         } else {
@@ -234,13 +235,14 @@ pub fn HistoryPanel() -> Element {
                                             + time.map_or(0, |(_, points)| points);
                                         let score = if counted < 0 { counted.to_string() } else { format!("+{counted}") };
                                         let score_title = match (bonus_score, withdrawal) {
-                                            (Some(points), _) => format!("{} for the play, and {points} challenge bonus", event.score),
-                                            (None, Some(_)) => format!("{} for the play, taken back when it was challenged off", event.score),
+                                            (Some(points), _) => tr!("{score} for the play, and {bonus} challenge bonus", score = event.score, bonus = points),
+                                            (None, Some(_)) => tr!("{score} for the play, taken back when it was challenged off", score = event.score),
                                             (None, None) => String::new(),
                                         };
-                                        let time_title = time.map(|(_, points)| format!("{} points off for going over time on the clock", -points));
+                                        let time_title = time.map(|(_, points)| trn!("{n} point off for going over time on the clock", "{n} points off for going over time on the clock", -points));
                                         let score_title = match (&time_title, score_title.is_empty()) {
-                                            (Some(time_title), true) => format!("{} for the turn; {time_title}", event.score),
+                                            // i18n: {penalty} says the points taken off for going over time.
+                                            (Some(time_title), true) => tr!("{score} for the turn; {penalty}", score = event.score, penalty = time_title),
                                             (Some(time_title), false) => format!("{score_title}; {time_title}"),
                                             (None, _) => score_title,
                                         };
@@ -256,7 +258,8 @@ pub fn HistoryPanel() -> Element {
                                         let total = game_total + shift;
                                         let total_class = if shift != 0 { "num strong move-total edited" } else { "num strong move-total" };
                                         let total_title = if shift != 0 {
-                                            format!("Edited, {}; {game_total} in the game", crate::score_edit::score_change(total, game_total))
+                                            // i18n: a total changed by a score edited for a what-if: {change} is how ("110 (+12)"), {total} the game's own total.
+                                            tr!("Edited, {change}; {total} in the game", change = crate::score_edit::score_change(total, game_total), total = game_total)
                                         } else {
                                             String::new()
                                         };
@@ -265,7 +268,8 @@ pub fn HistoryPanel() -> Element {
                                         // board: its score (and the totals) as recorded,
                                         // marked, with the board's on pointing at it.
                                         let misscore = record.board_score(index).map(|board| {
-                                            let recorded = format!("Recorded {}; the board scores {board}", event.score);
+                                            // i18n: a play the game's record scores otherwise than the board: its score as recorded, and as the board scores it.
+                                            let recorded = tr!("Recorded {score}; the board scores {board}", score = event.score, board);
                                             if score_title.is_empty() { recorded } else { format!("{recorded}. {score_title}") }
                                         });
                                         let score_title = match (&misscore, challenged_off) {
@@ -280,9 +284,10 @@ pub fn HistoryPanel() -> Element {
                                             .map(|snapshot| snapshot.phonies.replace(',', ", "))
                                             .unwrap_or_default();
                                         let phony_title = if challenged_off {
-                                            format!("Challenged off: not in {}: {phonies}", record.lexicon)
+                                            // i18n: {lexicon} is a word list's name (CSW24); {words} the play's words not in it.
+                                            tr!("Challenged off: not in {lexicon}: {words}", lexicon = record.lexicon, words = phonies)
                                         } else {
-                                            format!("Stayed on, though not in {}: {phonies}", record.lexicon)
+                                            tr!("Stayed on, though not in {lexicon}: {words}", lexicon = record.lexicon, words = phonies)
                                         };
                                         // A note on the play, or on its challenge bonus
                                         // or withdrawal.
@@ -323,7 +328,7 @@ pub fn HistoryPanel() -> Element {
                                                 tabindex: "0",
                                                 "aria-current": if current { "step" } else { "false" },
                                                 // The rack, when it has no line of its own.
-                                                title: if show_racks || rack.is_empty() { String::new() } else { format!("Rack: {rack}") },
+                                                title: if show_racks || rack.is_empty() { String::new() } else { tr!("Rack: {rack}", rack) },
                                                 onclick: move |_| state.navigate(target),
                                                 // Right-clicking a play opens its challenges
                                                 // (bonus.rs).
@@ -392,7 +397,7 @@ pub fn HistoryPanel() -> Element {
                                                             if lost_here {
                                                                 LostTurnMark {}
                                                             } else if passed && !lost_here {
-                                                                span { class: "pass-badge", title: "A pass", "pass" }
+                                                                span { class: "pass-badge", title: tr!("A pass"), {trc!("noun", "pass")} }
                                                             } else if !phonies.is_empty() {
                                                                 // A play that formed a phony, challenged
                                                                 // off or not: its word in amber, with a
@@ -401,7 +406,7 @@ pub fn HistoryPanel() -> Element {
                                                                 span { class: "phony-star", title: "{phony_title}", "aria-hidden": "true", "*" }
                                                             } else {
                                                                 span { class: if passed { "mono lost-turn-text" } else { "mono" },
-                                                                    title: if challenged_off { "Challenged off: an invalid play, taken back" } else { "" },
+                                                                    title: if challenged_off { tr!("Challenged off: an invalid play, taken back") } else { "" },
                                                                     "{description}"
                                                                 }
                                                             }
@@ -432,7 +437,8 @@ pub fn HistoryPanel() -> Element {
                                                             }
                                                             if let (Some((_, points)), Some(time_title)) = (time, time_title.clone()) {
                                                                 span { class: "time-penalty-chip", title: "{time_title}",
-                                                                    "\u{2212}{-points} time"
+                                                                    // i18n: a chip: the points taken off a player for going over time on the clock ("−10 time").
+                                                                    {tr!("\u{2212}{points} time", points = -points)}
                                                                 }
                                                             }
                                                             // Marking, under double challenge, the turn
@@ -467,7 +473,7 @@ pub fn HistoryPanel() -> Element {
                                         key: "{seat}",
                                         class: if cursor == end { "move-cell next-cell selected" } else { "move-cell next-cell" },
                                         tabindex: "0",
-                                        title: "The turn to play",
+                                        title: tr!("The turn to play"),
                                         "aria-current": if cursor == end { "step" } else { "false" },
                                         onclick: move |_| state.navigate(end),
                                         onkeydown: move |event| {
@@ -477,7 +483,8 @@ pub fn HistoryPanel() -> Element {
                                             }
                                         },
                                         div { class: "move-line",
-                                            span { class: "muted", "to play" }
+                                            // i18n: in the history, the cell of the player to play next.
+                                            span { class: "muted", {tr!("to play")} }
                                             // The turn the challenger of the last play
                                             // loses: marked here, where it is lost.
                                             if let Some(play) = losable {
@@ -512,9 +519,10 @@ pub fn HistoryPanel() -> Element {
                                             "aria-hidden": "true",
                                             path { d: "M5 21V4h11l-2 4 2 4H5" }
                                         }
-                                        "{name} lost on time"
+                                        {tr!("{player} lost on time", player = name)}
                                     }
-                                    span { class: "num muted", "{left} on the clock" }
+                                    // i18n: {time} is the time on the player's clock, "-0:12".
+                                    span { class: "num muted", {tr!("{time} on the clock", time = left)} }
                                 }
                             }
                         }
@@ -722,7 +730,7 @@ fn NoteMark(seat: usize, who: String, description: String, note: String) -> Elem
             class: "note-mark owner-{seat}",
             title: "",
             tabindex: "0",
-            "aria-label": "Note: {note}",
+            "aria-label": tr!("Note: {note}", note),
             onclick: move |event| event.stop_propagation(),
             svg {
                 view_box: "0 0 16 16",
@@ -735,7 +743,8 @@ fn NoteMark(seat: usize, who: String, description: String, note: String) -> Elem
                 }
             }
             span { class: "note-card", role: "tooltip",
-                span { class: "muted small note-card-who", "{who}, on {description}" }
+                // i18n: who wrote the note, on which move: "Ann, on 8D QI".
+                span { class: "muted small note-card-who", {tr!("{player}, on {play}", player = who, play = description)} }
                 "{note}"
             }
         }
@@ -774,7 +783,7 @@ fn OffMark() -> Element {
             class: "off-mark",
             view_box: "0 0 16 16",
             role: "img",
-            "aria-label": "Challenged off",
+            "aria-label": tr!("Challenged off"),
             circle { cx: "8", cy: "8", r: "7", fill: "none", stroke: "currentColor", stroke_width: "1.6" }
             path { d: "M5.4 5.4l5.2 5.2M10.6 5.4l-5.2 5.2", stroke: "currentColor", stroke_width: "1.8", stroke_linecap: "round" }
         }
@@ -828,16 +837,16 @@ fn shown_status(
 fn TurnMark(status: TurnStatus) -> Element {
     match status {
         TurnStatus::Queued => rsx! {
-            span { class: "turn-mark queued", title: "Waiting to be analyzed", "aria-label": "Waiting to be analyzed", "○" }
+            span { class: "turn-mark queued", title: tr!("Waiting to be analyzed"), "aria-label": tr!("Waiting to be analyzed"), "○" }
         },
         // Still, not animated: WebKitGTK paints the whole window again for
         // every frame of an animation (main.css). A filled ●, as the
         // waiting turns' ○ filled in.
         TurnStatus::Running => rsx! {
-            span { class: "turn-mark running", title: "Being analyzed", "aria-label": "Being analyzed", "●" }
+            span { class: "turn-mark running", title: tr!("Being analyzed"), "aria-label": tr!("Being analyzed"), "●" }
         },
         TurnStatus::Failed => rsx! {
-            span { class: "turn-mark failed", title: "Couldn't be analyzed", "aria-label": "Couldn't be analyzed", "⚠" }
+            span { class: "turn-mark failed", title: tr!("Couldn't be analyzed"), "aria-label": tr!("Couldn't be analyzed"), "⚠" }
         },
         TurnStatus::Graded(grade) => rsx! {
             span {

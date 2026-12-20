@@ -142,7 +142,7 @@ pub fn existing_file(_: &str) -> Option<String> {
 
 /// The web saves no file to write over again.
 pub fn write_text_file(_: &str, _: &str) -> Result<(), String> {
-    Err("Saving over a file needs the desktop app.".into())
+    Err(tr!("Saving over a file needs the desktop app.").into())
 }
 
 /// Opens the site's IndexedDB database for a store of records.

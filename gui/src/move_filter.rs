@@ -66,7 +66,7 @@ impl MoveFilter {
             return Ok(None);
         };
         if tokens.len() > 2 {
-            return Err("At most two parts: a square or a minus, then a word".into());
+            return Err(tr!("At most two parts: a square or a minus, then a word").into());
         }
         let mut filter = MoveFilter::default();
         let takes_word = if let Some(square) = parse_square(first) {
@@ -78,7 +78,7 @@ impl MoveFilter {
         } else if first.chars().all(|digit| digit.is_ascii_digit()) {
             match first.parse::<usize>() {
                 Ok(count) if count > 0 => filter.count = Some(count),
-                _ => return Err("A count of plays starts at 1".into()),
+                _ => return Err(tr!("A count of plays starts at 1").into()),
             }
             false
         } else {
@@ -87,7 +87,7 @@ impl MoveFilter {
         };
         if let Some(word) = tokens.get(1) {
             if !takes_word {
-                return Err("Only a square or a minus can come before a word".into());
+                return Err(tr!("Only a square or a minus can come before a word").into());
             }
             filter.prefix = Some(word_letters(word));
         }
@@ -96,7 +96,7 @@ impl MoveFilter {
             .as_ref()
             .is_some_and(|prefix| prefix.is_empty() || prefix.chars().any(|letter| !letter.is_alphabetic() && letter != '?'))
         {
-            return Err("A word is letters only".into());
+            return Err(tr!("A word is letters only").into());
         }
         Ok(Some(filter))
     }
@@ -128,38 +128,38 @@ impl MoveFilter {
 
     /// What the filter keeps, in words.
     pub fn describe(&self) -> String {
-        let mut parts = Vec::new();
-        if let Some((row, column)) = self.square {
-            parts.push(format!(
-                "plays starting on {}{}",
-                row + 1,
-                (b'A' + column) as char
-            ));
-        }
-        if self.others {
-            parts.push("exchanges and passes".to_string());
-        }
-        if let Some(prefix) = &self.prefix {
-            parts.push(if parts.is_empty() {
-                format!("plays whose letters start {prefix}")
-            } else if self.others {
-                format!("exchanging tiles that start {prefix}")
-            } else {
-                format!("whose letters start {prefix}")
-            });
-        }
+        let square = self
+            .square
+            .map(|(row, column)| format!("{}{}", row + 1, (b'A' + column) as char));
+        let mut parts = vec![match (square, self.others, &self.prefix) {
+            // i18n: {square} is a square, as "4K"; {letters} the first letters of a word, as "OY".
+            (Some(square), _, Some(letters)) => tr!(
+                "Plays starting on {square}, whose letters start {letters}",
+                square,
+                letters
+            ),
+            // i18n: {square} is a square, as "4K".
+            (Some(square), _, None) => tr!("Plays starting on {square}", square),
+            // i18n: {letters} the first letters of the tiles exchanged, as "OO".
+            (None, true, Some(letters)) => tr!(
+                "Exchanges and passes, exchanging tiles that start {letters}",
+                letters
+            ),
+            (None, true, None) => tr!("Exchanges and passes").to_string(),
+            (None, false, Some(letters)) => {
+                tr!("Plays whose letters start {letters}", letters)
+            }
+            (None, false, None) => String::new(),
+        }];
         if let Some(count) = self.count {
-            parts.push(match count {
-                1 => "the first play".to_string(),
-                _ => format!("the first {count} plays"),
+            parts.push(if count == 1 {
+                tr!("The first play").to_string()
+            } else {
+                trn!("The first {n} play", "The first {n} plays", count)
             });
         }
-        let text = parts.join(", ");
-        let mut letters = text.chars();
-        match letters.next() {
-            Some(first) => first.to_uppercase().chain(letters).collect(),
-            None => text,
-        }
+        parts.retain(|part| !part.is_empty());
+        parts.join(", ")
     }
 }
 

@@ -138,7 +138,7 @@ pub fn record_turns(
             .then(|| crate::play::private_exchange(&event.description))
             .flatten();
         let text = if event.description == "-" {
-            "pass".to_string()
+            trc!("noun", "pass").to_string()
         } else if let Some(hidden) = hidden {
             hidden
         } else {
@@ -477,11 +477,8 @@ fn plot_svg(
 
 /// A win %, as the graph's hover says it.
 fn percent(win: f64) -> String {
-    if win >= 99.95 || win <= 0.05 {
-        format!("{win:.0}%")
-    } else {
-        format!("{win:.1}%")
-    }
+    let places = if win >= 99.95 || win <= 0.05 { 0 } else { 1 };
+    crate::i18n::percent(&format!("{win:.places$}"))
 }
 
 /// The win % of a turn, the first player's, with their colour's dot when
@@ -495,7 +492,7 @@ fn HoverWin(turn: GraphTurn) -> Element {
             }
             "{percent(win)}"
         },
-        None => rsx! { span { class: "muted", "not analyzed" } },
+        None => rsx! { span { class: "muted", {tr!("not analyzed")} } },
     }
 }
 
@@ -504,7 +501,8 @@ fn HoverWin(turn: GraphTurn) -> Element {
 #[component]
 fn HoverGrade(turn: GraphTurn, errors_only: bool) -> Element {
     if turn.result {
-        return rsx! { span { class: "muted", "result" } };
+        // i18n: in the win % graph's hover, instead of a grade: the win % is the game's result.
+        return rsx! { span { class: "muted", {tr!("result")} } };
     }
     match turn.grade {
         Some(grade) if grade.is_error() || (!errors_only && grade != Grade::Optimal) => rsx! {
@@ -522,7 +520,7 @@ fn HoverGrade(turn: GraphTurn, errors_only: bool) -> Element {
 fn HoverMove(turn: GraphTurn, score: bool) -> Element {
     rsx! {
         if turn.text.is_empty() {
-            span { class: "muted", "a move" }
+            span { class: "muted", {tr!("a move")} }
         } else {
             span { class: "mono", "{turn.text}" }
             if score {
@@ -566,22 +564,22 @@ pub fn WinGraph(
         }
     };
     if !shown_here {
-        let place = if report {
-            "in reports"
+        let about = if report {
+            tr!("Show the win % graph in reports, as Settings ▸ Analysis does")
         } else {
-            "under the history's summary"
+            tr!("Show the win % graph under the history's summary, as Settings ▸ Analysis does")
         };
         return rsx! {
             div { class: "win-graph hidden",
                 p { class: "win-graph-head",
-                    span { "Win %" }
+                    span { {tr!("Win %")} }
                     button {
                         class: "link-button win-graph-hide",
                         r#type: "button",
                         "aria-expanded": "false",
-                        title: "Show the win % graph {place}, as Settings ▸ Analysis does",
+                        title: about,
                         onclick: move |_| show(true),
-                        "Show"
+                        {trc!("verb", "Show")}
                     }
                 }
             }
@@ -632,14 +630,15 @@ pub fn WinGraph(
         };
         format!("left: {x:.0}px; top: {y:.0}px; transform: translate({across}, {down});")
     });
-    let label = format!(
-        "{}'s win % after each turn, {} at the top and {} at the bottom. Left and right arrows go through the turns; Enter goes to one.",
-        names[0], names[0], names[1]
+    let label = tr!(
+        "{first}'s win % after each turn, {first} at the top and {second} at the bottom. Left and right arrows go through the turns; Enter goes to one.",
+        first = names[0],
+        second = names[1]
     );
     rsx! {
         div { class: if report { "win-graph report" } else { "win-graph" },
             p { class: "win-graph-head",
-                span { "Win %" }
+                span { {tr!("Win %")} }
                 if !report {
                     if let Some(turn) = shown.clone() {
                         span { class: "win-graph-say",
@@ -658,7 +657,7 @@ pub fn WinGraph(
                     class: "link-button win-graph-hide",
                     r#type: "button",
                     "aria-expanded": "true",
-                    title: if report { "Hide the win % graph in reports, as Settings ▸ Analysis does: its Show shows it again" } else { "Hide the win % graph under the history's summary, as Settings ▸ Analysis does: its Show shows it again" },
+                    title: if report { tr!("Hide the win % graph in reports, as Settings ▸ Analysis does: its Show shows it again") } else { tr!("Hide the win % graph under the history's summary, as Settings ▸ Analysis does: its Show shows it again") },
                     onclick: move |_| {
                         if hover.peek().is_some() {
                             hover.set(None);
@@ -666,7 +665,7 @@ pub fn WinGraph(
                         }
                         show(false);
                     },
-                    "Hide"
+                    {trc!("verb", "Hide")}
                 }
             }
             div {

@@ -60,7 +60,9 @@ impl AppState {
     fn look_for_update(mut self, asked: bool) {
         let Some(platform) = AppPlatform::current() else {
             if asked {
-                self.note("There are no packages of MAGPIE for this computer to update to.");
+                self.note(tr!(
+                    "There are no packages of MAGPIE for this computer to update to."
+                ));
             }
             return;
         };
@@ -68,13 +70,13 @@ impl AppState {
         spawn_forever(async move {
             let Ok(version) = engine.engine_version().await else {
                 if asked {
-                    self.warn("Couldn't tell which version this is.");
+                    self.warn(tr!("Couldn't tell which version this is."));
                 }
                 return;
             };
             if engine.check_releases(RELEASES_URL).await.is_err() {
                 if asked {
-                    self.warn("Couldn't reach GitHub to check for updates.");
+                    self.warn(tr!("Couldn't reach GitHub to check for updates."));
                 }
                 return;
             }
@@ -87,13 +89,13 @@ impl AppState {
                     continue;
                 }
                 if let (Some(error), true) = (&status.check_error, asked) {
-                    self.warn(format!("Couldn't check for updates: {error}"));
+                    self.warn(tr!("Couldn't check for updates: {error}", error));
                     return;
                 }
                 let releases = status.releases.unwrap_or_default();
                 let Some(release) = newer_release(&releases, &version, platform) else {
                     if asked {
-                        self.note(format!("MAGPIE {version} is the latest version."));
+                        self.note(tr!("MAGPIE {version} is the latest version.", version));
                     }
                     return;
                 };
@@ -178,7 +180,11 @@ impl AppState {
 
 /// Megabytes, to a tenth.
 fn megabytes(bytes: u64) -> String {
-    format!("{:.1} MB", bytes as f64 / 1_000_000.0)
+    // i18n: Megabytes, as "12.3 MB".
+    tr!(
+        "{megabytes} MB",
+        megabytes = crate::i18n::decimal(bytes as f64 / 1_000_000.0, 1)
+    )
 }
 
 #[component]
@@ -190,37 +196,61 @@ pub fn UpdateBanner() -> Element {
             div { class: "banner", role: "status",
                 match update.progress.clone() {
                     UpdateProgress::Offered => rsx! {
-                        span { "MAGPIE {update.version} is available." }
+                        span { {tr!("MAGPIE {version} is available.", version = update.version)} }
                         if !update.asset_url.is_empty() {
                             button {
                                 class: "primary",
-                                title: "Download {update.asset_name} into your Downloads folder and open its installer",
+                                title: tr!(
+                                    "Download {file} into your Downloads folder and open its installer",
+                                    file = update.asset_name
+                                ),
                                 onclick: move |_| state.install_update(),
-                                "Update now"
+                                {tr!("Update now")}
                             }
                         }
-                        a { href: "{update.url}", target: "_blank", rel: "noopener", "What's new" }
-                        button { class: "link", onclick: move |_| state.dismiss_update(), "Dismiss" }
+                        a { href: "{update.url}", target: "_blank", rel: "noopener", {tr!("What's new")} }
+                        button { class: "link", onclick: move |_| state.dismiss_update(), {tr!("Dismiss")} }
                     },
                     UpdateProgress::Downloading(done, total) => rsx! {
                         span {
                             if total > 0 {
-                                "Downloading MAGPIE {update.version}: {megabytes(done)} of {megabytes(total)}"
+                                {tr!(
+                                    "Downloading MAGPIE {version}: {done} of {total}",
+                                    version = update.version,
+                                    done = megabytes(done),
+                                    total = megabytes(total)
+                                )}
                             } else {
-                                "Downloading MAGPIE {update.version}: {megabytes(done)}"
+                                {tr!(
+                                    "Downloading MAGPIE {version}: {done}",
+                                    version = update.version,
+                                    done = megabytes(done)
+                                )}
                             }
                         }
                         progress { max: "{total.max(1)}", value: "{done}" }
                     },
                     UpdateProgress::Opened(path) => rsx! {
-                        span { "MAGPIE {update.version}'s installer is open ({path}). Follow it, then start MAGPIE again." }
-                        button { class: "link", onclick: move |_| state.dismiss_update(), "Close" }
+                        span {
+                            {tr!(
+                                "MAGPIE {version}'s installer is open ({path}). Follow it, then start MAGPIE again.",
+                                version = update.version,
+                                path
+                            )}
+                        }
+                        button { class: "link", onclick: move |_| state.dismiss_update(), {trc!("verb", "Close")} }
                     },
                     UpdateProgress::Failed(message) => rsx! {
-                        span { "Couldn't update to MAGPIE {update.version}: {message}" }
-                        button { onclick: move |_| state.install_update(), "Try again" }
-                        a { href: "{update.url}", target: "_blank", rel: "noopener", "Download it yourself" }
-                        button { class: "link", onclick: move |_| state.dismiss_update(), "Dismiss" }
+                        span {
+                            {tr!(
+                                "Couldn't update to MAGPIE {version}: {error}",
+                                version = update.version,
+                                error = message
+                            )}
+                        }
+                        button { onclick: move |_| state.install_update(), {tr!("Try again")} }
+                        a { href: "{update.url}", target: "_blank", rel: "noopener", {tr!("Download it yourself")} }
+                        button { class: "link", onclick: move |_| state.dismiss_update(), {tr!("Dismiss")} }
                     },
                 }
             }

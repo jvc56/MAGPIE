@@ -15,40 +15,39 @@ pub fn PegProgress(working: PegWorking) -> Element {
     let alone = working.at_once == 0;
     let heading = match (&working.mv, alone) {
         (Some(play), true) => play.clone(),
-        _ => format!(
-            "{} {} at once",
-            working.at_once,
-            if working.at_once == 1 {
-                "play"
-            } else {
-                "plays"
-            }
-        ),
+        // i18n: the pre-endgame plays being solved at the same time.
+        _ => trn!("{n} play at once", "{n} plays at once", working.at_once),
     };
     let summary = if alone {
         format!(
-            "{} · {} of {} draws",
+            "{} · {}",
             seconds(Some(working.seconds)),
-            working.draws_done,
-            working.draws_total
+            // i18n: the play's draws (tiles it could draw from the bag) solved so far, of all.
+            trn!(
+                "{done} of {n} draw",
+                "{done} of {n} draws",
+                working.draws_total,
+                done = working.draws_done
+            )
         )
     } else {
-        "longest first".to_string()
+        // i18n: the plays being solved at once are listed the longest-running first.
+        tr!("longest first").to_string()
     };
     rsx! {
-        section { class: "peg-progress", "aria-label": "In progress",
+        section { class: "peg-progress", "aria-label": tr!("In progress"),
             button {
                 class: "peg-progress-head",
                 r#type: "button",
                 "aria-expanded": open,
-                title: if open { "Fold the table shut" } else { "Show each draw being solved" },
+                title: if open { tr!("Fold the table shut") } else { tr!("Show each draw being solved") },
                 onclick: move |_| {
                     let now = settings.read().peg_progress_open;
                     settings.write().peg_progress_open = !now;
                 },
                 span { class: "peg-progress-title",
                     span { class: "fold-mark", "aria-hidden": "true", if open { "▾" } else { "▸" } }
-                    span { class: "muted", "In progress:" }
+                    span { class: "muted", {tr!("In progress:")} }
                     span { class: if alone { "mono strong" } else { "" }, "{heading}" }
                 }
                 span { class: "muted small", "{summary}" }
@@ -59,12 +58,13 @@ pub fn PegProgress(working: PegWorking) -> Element {
                         table { class: "peg-progress-table",
                             thead {
                                 tr {
-                                    th { scope: "col", title: "The tiles the play draws; a pass or an exchange draws none, and its draws differ in the bag it leaves (-/W)", "Draw" }
-                                    th { scope: "col", "Status" }
-                                    th { scope: "col", class: "num", title: "How long this draw's own solve has taken: draws wait for a thread, so they can start after the play", "Time" }
-                                    th { scope: "col", class: "num", title: "The mean spread of the draw's endgames, once solved", "Spread" }
-                                    th { scope: "col", class: "num", title: "The depth of the endgame being searched; nested when the draw leaves tiles in the bag, and its solve works through the replies and later draws", "Depth" }
-                                    th { scope: "col", class: "num", title: "The endgame's first plays searched at that depth, of all", "Root plays" }
+                                    th { scope: "col", title: tr!("The tiles the play draws; a pass or an exchange draws none, and its draws differ in the bag it leaves (-/W)"), {trc!("noun", "Draw")} }
+                                    th { scope: "col", {tr!("Status")} }
+                                    th { scope: "col", class: "num", title: tr!("How long this draw's own solve has taken: draws wait for a thread, so they can start after the play"), {tr!("Time")} }
+                                    // i18n: Spread: the difference between the players' scores.
+                                    th { scope: "col", class: "num", title: tr!("The mean spread of the draw's endgames, once solved"), {tr!("Spread")} }
+                                    th { scope: "col", class: "num", title: tr!("The depth of the endgame being searched; nested when the draw leaves tiles in the bag, and its solve works through the replies and later draws"), {tr!("Depth")} }
+                                    th { scope: "col", class: "num", title: tr!("The endgame's first plays searched at that depth, of all"), {tr!("Root plays")} }
                                 }
                             }
                             tbody {
@@ -77,19 +77,19 @@ pub fn PegProgress(working: PegWorking) -> Element {
                         table { class: "peg-progress-table",
                             thead {
                                 tr {
-                                    th { scope: "col", "Play" }
-                                    th { scope: "col", class: "num", title: "The play's draws solved, of all", "Draws" }
-                                    th { scope: "col", class: "num", "Time" }
-                                    th { scope: "col", title: "The draw it is solving", "Draw" }
-                                    th { scope: "col", class: "num", "Depth" }
-                                    th { scope: "col", class: "num", "Root plays" }
+                                    th { scope: "col", {trc!("noun", "Play")} }
+                                    th { scope: "col", class: "num", title: tr!("The play's draws solved, of all"), {trc!("noun", "Draws")} }
+                                    th { scope: "col", class: "num", {tr!("Time")} }
+                                    th { scope: "col", title: tr!("The draw it is solving"), {trc!("noun", "Draw")} }
+                                    th { scope: "col", class: "num", {tr!("Depth")} }
+                                    th { scope: "col", class: "num", {tr!("Root plays")} }
                                 }
                             }
                             tbody {
                                 for (index, play) in working.plays.iter().enumerate() {
                                     tr { key: "{index}", class: if play.draw.is_some() { "running" } else { "" },
                                         td { class: "mono", "{play.mv}" }
-                                        td { class: "num", "{play.draws_done} of {play.draws_total}" }
+                                        td { class: "num", {tr!("{done} of {total}", done = play.draws_done, total = play.draws_total)} }
                                         td { class: "num", "{seconds(Some(play.seconds))}" }
                                         td { class: "mono", {play.draw.as_ref().map(|draw| draw.draw.clone()).unwrap_or_default()} }
                                         td { class: "num", {play.draw.as_ref().map(depth_text).unwrap_or_default()} }
@@ -111,7 +111,7 @@ fn DrawRow(draw: PegDrawProgress) -> Element {
     let (status, class) = status(&draw);
     let spread = draw
         .spread
-        .map(|spread| format!("{spread:+.1}"))
+        .map(|spread| crate::i18n::number_text(&format!("{spread:+.1}")))
         .unwrap_or_default();
     rsx! {
         tr { class: if draw.state == "running" { "running" } else { "" },
@@ -130,41 +130,56 @@ fn DrawRow(draw: PegDrawProgress) -> Element {
 /// each.
 fn status(draw: &PegDrawProgress) -> (String, &'static str) {
     match draw.state.as_str() {
-        "running" => ("solving".into(), "accent"),
-        "stopped" => ("stopped".into(), "muted"),
+        "running" => (tr!("solving").into(), "accent"),
+        "stopped" => (tr!("stopped").into(), "muted"),
         "done" => {
             let losses = draw.orderings - draw.wins - draw.ties;
             if draw.orderings > 0 && draw.wins == draw.orderings {
-                ("won".into(), "win")
+                (tr!("won").into(), "win")
             } else if draw.orderings > 0 && draw.ties == draw.orderings {
-                ("tied".into(), "tie")
+                (tr!("tied").into(), "tie")
             } else if draw.orderings > 0 && losses == draw.orderings {
-                ("lost".into(), "loss")
+                (tr!("lost").into(), "loss")
             } else {
-                (format!("{}W {}T {}L", draw.wins, draw.ties, losses), "")
+                (
+                    // i18n: how many of the draw's orders the player won (W), tied (T) and lost (L); keep it short.
+                    tr!(
+                        "{wins}W {ties}T {losses}L",
+                        wins = draw.wins,
+                        ties = draw.ties,
+                        losses
+                    ),
+                    "",
+                )
             }
         }
-        _ => ("waiting".into(), "muted"),
+        _ => (tr!("waiting").into(), "muted"),
     }
 }
 
 fn seconds(seconds: Option<f64>) -> String {
     seconds
-        .map(|seconds| format!("{seconds:.1}s"))
+        // i18n: a time in seconds, abbreviated: "2.5s".
+        .map(|seconds| tr!("{seconds}s", seconds = crate::i18n::decimal(seconds, 1)))
         .unwrap_or_default()
 }
 
 fn depth_text(draw: &PegDrawProgress) -> String {
     match draw.depth {
         Some(depth) => depth.to_string(),
-        None if draw.nested => "nested".into(),
+        // i18n: the endgame search is nested: the draw leaves tiles in the bag.
+        None if draw.nested => tr!("nested").into(),
         None => String::new(),
     }
 }
 
 fn root_text(draw: &PegDrawProgress) -> String {
     if draw.depth.is_some() && draw.root_total > 0 {
-        format!("{} of {}", draw.root_done, draw.root_total)
+        tr!(
+            "{done} of {total}",
+            done = draw.root_done,
+            total = draw.root_total
+        )
     } else {
         String::new()
     }

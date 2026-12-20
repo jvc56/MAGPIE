@@ -101,7 +101,7 @@ impl Default for GameTabs {
                 id: 1,
                 kind: TabKind::Game(None),
                 group: None,
-                label: "New game".into(),
+                label: tr!("New game").into(),
                 hover: String::new(),
                 unsaved: false,
             }],
@@ -282,8 +282,15 @@ pub fn distinct_labels(tabs: &[(String, Option<String>)]) -> Vec<String> {
 /// What pointing at a tab says: the file (or that it isn't saved), the
 /// lexicon, and the turn.
 fn tab_hover(path: Option<&str>, lexicon: &str, cursor: usize, events: usize) -> String {
-    let file = path.unwrap_or("Not saved to a file");
-    format!("{file}\n{lexicon} · turn {} of {}", cursor + 1, events + 1)
+    let file = path.unwrap_or(tr!("Not saved to a file"));
+    format!(
+        "{file}\n{lexicon} · {}",
+        tr!(
+            "turn {turn} of {turns}",
+            turn = cursor + 1,
+            turns = events + 1
+        )
+    )
 }
 
 /// Whether a GCG has a move (a `>` line).
@@ -471,7 +478,9 @@ impl AppState {
             return;
         }
         if !self.can_change_tabs() {
-            self.note("Wait for the game to load, or MAGPIE to move, before changing tabs.");
+            self.note(tr!(
+                "Wait for the game to load, or MAGPIE to move, before changing tabs."
+            ));
             return;
         }
         match target.kind {
@@ -552,7 +561,9 @@ impl AppState {
     /// yet) leaves every tab and its game as they were.
     fn open_restored(mut self, id: TabId, mut snapshot: GameSnapshot) {
         let Some(engine) = self.engine() else {
-            self.note("The engine is starting: show the tab again in a moment.");
+            self.note(tr!(
+                "The engine is starting: show the tab again in a moment."
+            ));
             return;
         };
         self.busy.set(true);
@@ -569,8 +580,9 @@ impl AppState {
                         tabs.unopenable.push(id);
                     }
                     drop(tabs);
-                    self.report(format!(
-                        "Couldn't open this tab's game again: {error}. The tab keeps it."
+                    self.report(tr!(
+                        "Couldn't open this tab's game again: {error}. The tab keeps it.",
+                        error
                     ));
                     return;
                 }
@@ -641,14 +653,14 @@ impl AppState {
                 }
                 Err(error) => {
                     self.clear_live();
-                    let file = snapshot
-                        .saved_path
-                        .as_deref()
-                        .map(|path| format!(" Its file, {path}, is as it was."))
-                        .unwrap_or_default();
-                    self.report(format!(
-                        "Couldn't open this tab's game again: {error}.{file}"
-                    ));
+                    self.report(match snapshot.saved_path.as_deref() {
+                        Some(path) => tr!(
+                            "Couldn't open this tab's game again: {error}. Its file, {path}, is as it was.",
+                            error,
+                            path
+                        ),
+                        None => tr!("Couldn't open this tab's game again: {error}.", error),
+                    });
                 }
             }
         });
@@ -668,7 +680,7 @@ impl AppState {
             self.in_tab(EngineTab::Sim, || {
                 let mut sim = self.sim.write();
                 if sim.kind == AnalysisKind::Sim && !sim.running {
-                    sim.ended = Some("Paused when you went to another game".into());
+                    sim.ended = Some(crate::state::PAUSED_ELSEWHERE.into());
                     sim.left_paused = true;
                 }
             });
@@ -682,7 +694,9 @@ impl AppState {
     /// new game, or one opened). False when tabs can't change now.
     pub fn new_game_tab(self) -> bool {
         if !self.can_change_tabs() {
-            self.note("Wait for the game to load, or MAGPIE to move, before opening a tab.");
+            self.note(tr!(
+                "Wait for the game to load, or MAGPIE to move, before opening a tab."
+            ));
             return false;
         }
         self.new_game_tab_now();
@@ -713,7 +727,7 @@ impl AppState {
                     id,
                     kind: TabKind::Game(None),
                     group: None,
-                    label: "New game".into(),
+                    label: tr!("New game").into(),
                     hover: String::new(),
                     unsaved: false,
                 },
@@ -755,7 +769,7 @@ impl AppState {
         }
         // The live tab's game, kept from the last run, not loaded yet.
         if id == live && self.record.peek().is_none() && crate::persist::load_autosave().is_some() {
-            self.note("Wait for the tab's game to load before closing it.");
+            self.note(tr!("Wait for the tab's game to load before closing it."));
             return;
         }
         let unsaved = if id == live {
@@ -798,7 +812,9 @@ impl AppState {
                     // as they are; an empty tab stays, as one would replace it.
                     let next = match unopened {
                         true if self.record.peek().is_none() => {
-                            self.note("Show another tab's game before closing this empty tab.");
+                            self.note(tr!(
+                                "Show another tab's game before closing this empty tab."
+                            ));
                             return;
                         }
                         true => {
@@ -808,7 +824,7 @@ impl AppState {
                                 id: new_id,
                                 kind: TabKind::Game(None),
                                 group: None,
-                                label: "New game".into(),
+                                label: tr!("New game").into(),
                                 hover: String::new(),
                                 unsaved: false,
                             });
@@ -881,7 +897,9 @@ impl AppState {
         if self.game_tabs.peek().shown != id {
             // A tab restored from the last run opens first (open_restored).
             if *self.busy.peek() {
-                self.note("Opening this tab's game: close the other tabs once it shows.");
+                self.note(tr!(
+                    "Opening this tab's game: close the other tabs once it shows."
+                ));
             }
             return;
         }
@@ -902,9 +920,10 @@ impl AppState {
             }
         }
         if kept > 0 {
-            self.note(format!(
-                "{kept} tab{} with changes not saved stayed open.",
-                if kept == 1 { "" } else { "s" }
+            self.note(trn!(
+                "{n} tab with changes not saved stayed open.",
+                "{n} tabs with changes not saved stayed open.",
+                kept
             ));
         }
     }
@@ -969,9 +988,10 @@ impl AppState {
             self.close_tab(summary, false);
         }
         if kept > 0 {
-            self.note(format!(
-                "{kept} game{} with changes not saved stayed open.",
-                if kept == 1 { "" } else { "s" }
+            self.note(trn!(
+                "{n} game with changes not saved stayed open.",
+                "{n} games with changes not saved stayed open.",
+                kept
             ));
         }
     }

@@ -234,13 +234,14 @@ pub fn fill(template: &str, values: &[(&str, String)]) -> String {
 }
 
 /// The `{name}`s a text fills in, in order, each once.
-pub fn placeholders(text: &str) -> Vec<String> {
+#[cfg(test)]
+fn placeholders(text: &str) -> Vec<String> {
     let mut names = Vec::new();
     let mut rest = text;
     while let Some(at) = rest.find('{') {
         let tail = &rest[at..];
-        if tail.starts_with("{{") {
-            rest = &tail[2..];
+        if let Some(after) = tail.strip_prefix("{{") {
+            rest = after;
             continue;
         }
         match tail.find('}') {
@@ -374,7 +375,7 @@ pub fn percent(written: &str) -> String {
 fn percent_in(language: Language, written: &str) -> String {
     let number = number_text_in(language, written);
     match language {
-        Language::French => format!("{number}\u{202f}%"),
+        Language::French => format!("{number}\u{a0}%"),
         Language::German | Language::Catalan => format!("{number}\u{a0}%"),
         Language::English | Language::Dutch | Language::Polish => format!("{number}%"),
     }
@@ -635,7 +636,7 @@ msgstr "Powiedz \"cześć\"\n"
         assert_eq!(number_text_in(English, "-0.25"), "-0.25");
         assert_eq!(number_text_in(Dutch, "-0.25"), "-0,25");
         assert_eq!(percent_in(English, "45.3"), "45.3%");
-        assert_eq!(percent_in(French, "45.3"), "45,3\u{202f}%");
+        assert_eq!(percent_in(French, "45.3"), "45,3\u{a0}%");
         assert_eq!(percent_in(Polish, "45.3"), "45,3%");
     }
 }

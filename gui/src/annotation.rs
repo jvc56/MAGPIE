@@ -52,7 +52,7 @@ impl AppState {
             status.watching = true;
             status.generation += 1;
             status.failed = false;
-            status.message = "On: writing the game as it changes.".into();
+            status.message = tr!("On: writing the game as it changes.").into();
             status.generation
         };
         spawn_forever(async move {
@@ -141,7 +141,7 @@ impl AppState {
         let mut status = self.annotation.write();
         status.watching = false;
         status.generation += 1;
-        status.message = "Off.".into();
+        status.message = tr!("Off.").into();
         status.failed = false;
     }
 
@@ -264,15 +264,12 @@ impl AppState {
         match result {
             Ok(annotated) => {
                 status.failed = false;
-                status.message = format!(
-                    "Wrote {} {} at {}.",
+                // i18n: {time} is a time of day, such as 14:05:09.
+                status.message = trn!(
+                    "Wrote {n} file at {time}.",
+                    "Wrote {n} files at {time}.",
                     annotated.written,
-                    if annotated.written == 1 {
-                        "file"
-                    } else {
-                        "files"
-                    },
-                    clock_time(crate::platform::now_ms())
+                    time = clock_time(crate::platform::now_ms())
                 );
             }
             Err(error) => {
