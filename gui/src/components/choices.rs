@@ -677,6 +677,10 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 table {
                     id: "choices-table",
                     class: if plain { "choices plays" } else { "choices" },
+                    // A tree grid: its rows are selected, several at once,
+                    // and opened to show their plies, line or draws, which
+                    // a plain table's rows can't say.
+                    role: "treegrid",
                     "aria-multiselectable": pick_tab,
                     // Focused when its tab is chosen: ↓ then goes to the
                     // first play, and on from there.
@@ -870,7 +874,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         id: "choice-{index}",
                                         class: "{class}",
                                         "aria-selected": pick_tab && is_picked,
-                                        "aria-expanded": if can_open { if open { "true" } else { "false" } } else { "" },
+                                        "aria-expanded": can_open.then_some(if open { "true" } else { "false" }),
                                         tabindex: "0",
                                         onmousedown: move |event| {
                                             if event.trigger_button() != Some(MouseButton::Primary) {

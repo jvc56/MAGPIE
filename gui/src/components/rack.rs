@@ -480,9 +480,15 @@ fn RackBar() -> Element {
                     "aria-label": "Type the rack",
                     "aria-pressed": show_input,
                     disabled: ended || dealt,
+                    // Closes the box being typed in, or opens it with the
+                    // keyboard in it: the box an empty rack already shows
+                    // takes the keyboard too.
                     onclick: move |_| {
-                        let open = *typing.read();
-                        typing.set(!open);
+                        if *typing.read() {
+                            typing.set(false);
+                        } else {
+                            state.type_rack();
+                        }
                     },
                     svg {
                         view_box: "0 0 24 24",

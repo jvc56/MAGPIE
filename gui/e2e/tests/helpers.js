@@ -44,6 +44,9 @@ export async function setRack(page, rack) {
     await page.getByRole("button", { name: "Type the rack" }).click();
   }
   await input.fill(rack);
+  // Nothing is analyzed while the box is being typed in: Enter puts the
+  // rack in, and the tab shown analyzes it.
+  await input.press("Enter");
 }
 
 // Opens a menu in the top row and picks an item from it.
