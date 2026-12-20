@@ -62,9 +62,20 @@ function focusedName(page) {
     if (!element || element === document.body) {
       return "";
     }
+    // Its text, as a screen reader names it: without what is aria-hidden
+    // (a menu item's shortcut keys).
+    const shown = (node) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        return node.textContent;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE || node.getAttribute("aria-hidden") === "true") {
+        return "";
+      }
+      return Array.from(node.childNodes).map(shown).join("");
+    };
     const labelled = element.getAttribute("aria-label");
     const label = element.labels && element.labels[0] ? element.labels[0].textContent : "";
-    return (labelled || label || element.textContent || "").trim();
+    return (labelled || label || shown(element) || "").trim();
   });
 }
 
@@ -87,6 +98,8 @@ export async function typeRack(page, rack) {
   if ((await focusedName(page)) === "Type the rack") {
     await page.keyboard.press("Enter");
   }
+  // The box takes the keyboard once it is drawn.
+  await expect(rackInput(page)).toBeFocused();
   await page.keyboard.press("Control+a");
   await page.keyboard.type(rack);
   await expect(rackInput(page)).toHaveValue(rack);

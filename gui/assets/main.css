@@ -28,6 +28,10 @@
      fills are tints of them. */
   --owner-0: #5b9bd5;
   --owner-1: #3fa96b;
+  /* Text in a player's color: as it is on the dark theme; darker on the
+     light one, whose white the colors are too light to read on. */
+  --owner-0-text: var(--owner-0);
+  --owner-1-text: var(--owner-1);
   --square: #262a34;
   --tile: #efe3c8;
   --tile-text: #14110c;
@@ -90,6 +94,8 @@
   --coord: #5b6270;
   --win: #1f7a3a;
   --loss: #b3261e;
+  --owner-0-text: color-mix(in srgb, var(--owner-0) 60%, #000000);
+  --owner-1-text: color-mix(in srgb, var(--owner-1) 60%, #000000);
 }
 
 /* Following the system (D39): light when it asks for light. */
@@ -120,6 +126,8 @@
     --coord: #5b6270;
     --win: #1f7a3a;
     --loss: #b3261e;
+    --owner-0-text: color-mix(in srgb, var(--owner-0) 60%, #000000);
+    --owner-1-text: color-mix(in srgb, var(--owner-1) 60%, #000000);
   }
 }
 
@@ -2542,11 +2550,11 @@ td.ply {
 
 /* A ply's heading in the color of the player who moves then. */
 .ply-owner-0 {
-  color: var(--owner-0);
+  color: var(--owner-0-text);
 }
 
 .ply-owner-1 {
-  color: var(--owner-1);
+  color: var(--owner-1-text);
 }
 
 .setting-chips .clear-list {
@@ -3425,10 +3433,12 @@ tbody tr.played td:first-child {
 
 .scores .card.owner-0 {
   --player: var(--owner-0);
+  --player-text: var(--owner-0-text);
 }
 
 .scores .card.owner-1 {
   --player: var(--owner-1);
+  --player-text: var(--owner-1-text);
 }
 
 .scores .card::before {
@@ -3442,7 +3452,7 @@ tbody tr.played td:first-child {
 .scores button.player-name,
 .scores input.player-name {
   font-size: calc(14px * var(--scores-text-scale, 1));
-  color: var(--player);
+  color: var(--player-text);
 }
 
 .scores button.player-name {
@@ -5282,11 +5292,11 @@ button.danger {
 }
 
 .note-mark.owner-0 {
-  color: var(--owner-0);
+  color: var(--owner-0-text);
 }
 
 .note-mark.owner-1 {
-  color: var(--owner-1);
+  color: var(--owner-1-text);
 }
 
 .note-card {
@@ -5513,10 +5523,10 @@ table.history tfoot table.analysis-stats tbody th {
   white-space: normal;
 }
 table.analysis-stats thead th.analysis-name.owner-text-0 {
-  color: var(--owner-0);
+  color: var(--owner-0-text);
 }
 table.analysis-stats thead th.analysis-name.owner-text-1 {
-  color: var(--owner-1);
+  color: var(--owner-1-text);
 }
 /* A mean a turn, indented under its total, smaller and grey. */
 table.history tfoot table.analysis-stats tr.per-turn th {
@@ -5547,8 +5557,8 @@ table.analysis-stats .analysis-more {
   padding-left: 0;
   font-size: 12px;
 }
-.owner-text-0 { color: var(--owner-0); font-weight: 600; }
-.owner-text-1 { color: var(--owner-1); font-weight: 600; }
+.owner-text-0 { color: var(--owner-0-text); font-weight: 600; }
+.owner-text-1 { color: var(--owner-1-text); font-weight: 600; }
 /* The pre-endgame table, as shpeg lays it out: tiers by the depth each
    play was solved to, sortable columns. */
 .choices tbody + tbody {
