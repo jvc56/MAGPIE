@@ -1,7 +1,10 @@
 //! A pre-endgame play's draw outcomes (D18): for each order the bag can be
-//! drawn in, the mover's final spread, how many of the possible draws go
-//! that way, and the line. Draws that only differ in order within a block
-//! are grouped, as the current web UI groups them.
+//! drawn in, the mover's result or final spread, how many of the possible
+//! draws go that way, and the line, where it is the draw's best. Draws that
+//! only differ in order within a block are grouped, as the current web UI
+//! groups them. A draw whose solve proved less than its best line (one that
+//! looked only for wins, or searched only a few moves deep) is solved exactly
+//! when opened, from its own endgame (`Engine::solve_line`).
 
 use crate::state::{AppState, PegLinePreview};
 use dioxus::prelude::*;
@@ -11,59 +14,76 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The draws shown before Show all.
 const FIRST_ROWS: usize = 8;
 
+/// The endgame depth that searches to the game's end: the engine's deepest
+/// (MAX_SEARCH_DEPTH), which a solve with Pre-endgame depth "end" reaches.
+pub const FULL_DEPTH: i32 = 25;
+
 /// Outcomes grouped: the draw sequence in blocks (`/` between them;
-/// letters within a block in any order), the margin, how many draws, and
-/// the line. A solve that looked only for wins (Ignore spread, with no
-/// time limit) finds each draw's result and not its final spread: its
-/// endgames search a window around a tie, so the number they end with is
-/// only a bound, and the line one that reaches the result. Then the margin
-/// is the result's sign and `exact` is false.
+/// letters within a block in any order), the margin, how many draws, the
+/// solve's line when it is the draw's best, and the draw's endgame.
+///
+/// A solve that looked only for wins (Ignore spread, with no time limit)
+/// proves each draw's result and nothing more: its endgames search a window
+/// around a tie, so the number they end with is only a bound, and their line
+/// isn't play (the loser's moves all fail low, so any is kept, and the
+/// winner's is the first that proves the win). Then the margin is the
+/// result's sign, `exact` is false and the line is left out. A solve for
+/// spreads whose endgames stop short of the game's end (`deep` false) values
+/// the positions where they stop by playing them out: its margins are its
+/// own, which can differ from the exact ones, and its lines are left out too.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GroupedOutcome {
     pub sequence: String,
     pub margin: i32,
     pub weight: i64,
+    /// The solve's line, when it is the draw's best: from a solve for
+    /// spreads, its endgames searched to the game's end and the line not
+    /// cut short. Else empty.
     pub pv: String,
+    /// Whether the solve found spreads, so `margin` is a spread.
     pub exact: bool,
-    /// How many of the line's moves the search found; the rest play it out
-    /// greedily (0: all of them).
-    pub searched: usize,
-    /// The spread the line ends with: without `exact`, the estimate shown.
-    pub line_spread: Option<i32>,
-    /// Where the search stopped, when the line goes on past it: the
-    /// position to solve the rest from exactly, the mover's spread there,
-    /// and whether the mover is to move there.
-    pub stop: Option<LineStop>,
-    /// Whether the line's rest was solved exactly (Solve exactly), its
-    /// `line_spread` then that solve's.
-    pub solved: bool,
+    /// Whether its endgames searched to the game's end, so a spread is the
+    /// draw's exact one.
+    pub deep: bool,
+    /// The draw's own endgame (`PegOutcome::start_cgp`), to solve exactly:
+    /// `None` for a draw that leaves tiles in the bag.
+    pub start: Option<DrawStart>,
 }
 
-/// Where a draw's line's search stopped (`PegOutcome::stop_cgp`).
+/// A draw's endgame: the position after the play and the draw, the mover's
+/// spread there, and whether the mover is to move there.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct LineStop {
+pub struct DrawStart {
     pub cgp: String,
     pub spread: i32,
     pub mover_to_move: bool,
 }
 
-/// The rest of a draw's line solved exactly from where its search stopped
-/// (`Engine::solve_line`), by the stop's CGP in `AppState::solved_lines`.
+/// A draw's endgame solved exactly (`Engine::solve_line`), in
+/// `AppState::solved_lines` by `solve_key`.
 #[derive(Clone, Debug, PartialEq)]
-pub enum SolvedRest {
+pub enum ExactSolve {
     Solving,
     /// The moves (with their scores, as the solver writes a line's), the
-    /// mover's final spread, and whether the search finished in its time.
+    /// mover's final spread, whether the search finished in its time, and
+    /// the line itself: who makes each move, the tiles left at the end, and
+    /// the depth the search reached.
     Solved {
         moves: Vec<String>,
         spread: i32,
         finished: bool,
+        line: magpie_client::types::EndgameLine,
     },
     Failed(String),
 }
 
-/// How long Solve exactly searches a line's rest, in seconds.
-const SOLVE_LINE_SECONDS: u32 = 10;
+/// How long a draw's endgame is solved for, at most, in seconds.
+const SOLVE_DRAW_SECONDS: u32 = 10;
+
+/// Where a draw's exact solve is kept: by the lexicon and the position.
+fn solve_key(lexicon: &str, cgp: &str) -> String {
+    format!("{lexicon} {cgp}")
+}
 
 /// A move of a line as the solver writes it, "8D WORD 30" (a placement
 /// with its score), split into the move and its score.
@@ -99,18 +119,11 @@ fn signed(spread: i32) -> String {
 }
 
 impl GroupedOutcome {
-    /// The final spread for the player to move (+12, -3, 0); without it,
-    /// the spread its line ends with, an estimate (≈+12), or failing that
-    /// the result: win, tie or loss.
+    /// The final spread for the player to move (+12, -3, 0) from a solve
+    /// for spreads, else the result: win, tie or loss.
     pub fn result_text(&self) -> String {
-        if let (true, Some(spread)) = (self.solved, self.line_spread) {
-            return signed(spread);
-        }
         if self.exact {
             return signed(self.margin);
-        }
-        if let Some(estimate) = self.line_spread {
-            return format!("≈{}", signed(estimate));
         }
         match self.margin.signum() {
             1 => "win".into(),
@@ -119,10 +132,10 @@ impl GroupedOutcome {
         }
     }
 
-    /// Whether the move at `column` of its line is past the search, played
-    /// out greedily.
-    pub fn played_out(&self, column: usize, moves: usize) -> bool {
-        self.searched > 0 && self.searched < moves && column >= self.searched
+    /// Whether opening the draw solves its endgame exactly: it has one, and
+    /// the solve's own line isn't its best.
+    pub fn solves_when_opened(&self) -> bool {
+        self.pv.is_empty() && self.start.is_some()
     }
 }
 
@@ -287,48 +300,52 @@ pub async fn fetch_draws(
     draws
 }
 
-/// Groups draws with the same tiles drawn, margin and line.
-/// The draws grouped; with `exact` false (a solve with no spreads), each
-/// by its result alone.
-pub fn group_outcomes(rows: &[PegOutcome], exact: bool) -> Vec<GroupedOutcome> {
-    group_draws(rows.iter().map(|row| {
+/// The draws of `outcomes` grouped, by the tiles drawn, the margin, the line
+/// kept and the draw's endgame. With `exact` false (a solve with no
+/// spreads), each by its result alone, without its line; with endgames that
+/// stop short of the game's end, without their lines.
+pub fn group_outcomes(outcomes: &PegOutcomes, exact: bool) -> Vec<GroupedOutcome> {
+    let deep = outcomes.depth >= FULL_DEPTH;
+    group_draws(outcomes.rows.iter().map(|row| {
         let margin = if exact {
             row.margin
         } else {
             row.margin.signum()
         };
+        // The solve's line is the draw's best only from an exact search to
+        // the game's end that it didn't cut short (`stop_cgp`).
+        let pv = if exact && deep && row.stop_cgp.is_none() {
+            row.pv.clone()
+        } else {
+            String::new()
+        };
         (
             row.drawn.as_str(),
             row.remaining.as_str(),
             row.weight,
-            (
-                margin,
-                row.line_spread,
-                row.pv.clone(),
-                row.searched,
-                row.stop_cgp.clone().map(|cgp| LineStop {
-                    cgp,
-                    spread: row.stop_spread,
-                    mover_to_move: row.stop_mover_to_move,
-                }),
-            ),
+            (margin, pv, draw_start(row)),
         )
     }))
     .into_iter()
-    .map(
-        |(sequence, weight, (margin, line_spread, pv, searched, stop))| GroupedOutcome {
-            sequence,
-            margin,
-            weight,
-            pv,
-            exact,
-            searched,
-            line_spread,
-            stop,
-            solved: false,
-        },
-    )
+    .map(|(sequence, weight, (margin, pv, start))| GroupedOutcome {
+        sequence,
+        margin,
+        weight,
+        pv,
+        exact,
+        deep,
+        start,
+    })
     .collect()
+}
+
+/// A draw's endgame, when it has one.
+fn draw_start(row: &PegOutcome) -> Option<DrawStart> {
+    row.start_cgp.clone().map(|cgp| DrawStart {
+        cgp,
+        spread: row.start_spread,
+        mover_to_move: row.start_mover_to_move,
+    })
 }
 
 /// Groups draws with the same tiles drawn and the same `key`, writing each
@@ -367,14 +384,13 @@ fn group_draws<'a, K: Ord + Clone>(
     grouped
 }
 
-/// Sorts the draws best first for the player to move: by spread, then
-/// the likelier first, then by their draws.
+/// Sorts the draws best first for the player to move: by spread (or
+/// result), then the likelier first, then by their draws.
 pub(crate) fn sort_outcomes(rows: &mut [GroupedOutcome]) {
     rows.sort_by(|first, second| {
         second
             .margin
             .cmp(&first.margin)
-            .then(second.line_spread.cmp(&first.line_spread))
             .then(second.weight.cmp(&first.weight))
             .then_with(|| first.sequence.cmp(&second.sequence))
     });
@@ -387,115 +403,193 @@ fn ends_passing(moves: &[String]) -> bool {
     moves.len() >= 2 && moves[moves.len() - 2..].iter().all(|text| text == "pass")
 }
 
-/// A move of a draw's line past the search's own.
-const PLAYED_OUT_TITLE: &str = "Past the search: the line played out to the game's end as the solver plays out the positions where its search stops, which values them. Choose it to show the board through this move";
-
-/// Where a shown draw's line's search stopped: the move it stopped before,
-/// the spread the playout ended with, and the rest solved exactly, if it
-/// was.
+/// A row of a draw's line, as the Endgame tab shows an endgame line's: a
+/// move, or once the game ends the points the racks give; its score, and
+/// the spread and value after it, both for the player the PEG is about.
 #[derive(Clone, Debug, PartialEq)]
-pub struct StopShown {
-    column: usize,
-    playout_spread: Option<i32>,
-    stop: LineStop,
-    rest: Option<SolvedRest>,
+pub(crate) struct LineRow {
+    /// The move without its score, or the tiles left on a rack.
+    pub text: String,
+    pub score: Option<i32>,
+    /// Whether the player the PEG is about makes the move, or gets the
+    /// points.
+    pub by_mover: bool,
+    /// Their spread after it: `None` without the draw's endgame to count
+    /// from.
+    pub spread: Option<i32>,
+    /// The points of spread the line has gained them by then, from the
+    /// draw's endgame.
+    pub value: i32,
+    /// The move's place in the line, 1 for the first, which the board can
+    /// show it through; `None` for the racks' points.
+    pub through: Option<usize>,
 }
 
-/// Solves the rest of a draw's line exactly from where its search stopped,
-/// keeping what it finds in `AppState::solved_lines`.
-fn solve_rest(state: AppState, stop: LineStop, lexicon: String) {
+/// A draw's line found by its exact solve: each move, and after the one
+/// that ends the game the tiles left on the other rack.
+pub(crate) fn line_rows_from_solve(
+    line: &magpie_client::types::EndgameLine,
+    start: &DrawStart,
+) -> Vec<LineRow> {
+    let first = line.moves.first().map(|step| step.player);
+    let mut value = 0;
+    let mut rows = Vec::new();
+    for (index, step) in line.moves.iter().enumerate() {
+        // The draw's endgame starts with the mover's opponent, after the
+        // play, unless it starts with the mover.
+        let by_mover = (Some(step.player) == first) == start.mover_to_move;
+        let sign = if by_mover { 1 } else { -1 };
+        value += sign * step.mv.score;
+        rows.push(LineRow {
+            text: step.mv.text.clone(),
+            score: Some(step.mv.score),
+            by_mover,
+            spread: Some(start.spread + value),
+            value,
+            through: Some(index + 1),
+        });
+        if let (Some(rack), Some(points)) = (&step.opponent_rack, step.rack_points) {
+            value += sign * points;
+            rows.push(LineRow {
+                text: format!("({rack})"),
+                score: Some(points),
+                by_mover,
+                spread: Some(start.spread + value),
+                value,
+                through: None,
+            });
+        }
+    }
+    rows
+}
+
+/// A draw's line as the PEG's solve writes it ("8D WORD 30", a move a
+/// string): each move, the opponent's first unless the draw's endgame
+/// starts with the mover, and when the line ends short of `final_spread`,
+/// the points the racks give at the game's end.
+pub(crate) fn line_rows_from_moves(
+    moves: &[String],
+    start: Option<&DrawStart>,
+    final_spread: Option<i32>,
+) -> Vec<LineRow> {
+    let mover_first = start.is_some_and(|start| start.mover_to_move);
+    let base = start.map(|start| start.spread);
+    let mut value = 0;
+    let mut rows: Vec<LineRow> = moves
+        .iter()
+        .enumerate()
+        .map(|(index, text)| {
+            let (mv, score) = split_score(text);
+            let by_mover = (index % 2 == 0) == mover_first;
+            value += if by_mover { 1 } else { -1 } * score.unwrap_or(0);
+            LineRow {
+                text: mv.to_string(),
+                score,
+                by_mover,
+                spread: base.map(|base| base + value),
+                value,
+                through: Some(index + 1),
+            }
+        })
+        .collect();
+    if let (Some(base), Some(final_spread), false) = (base, final_spread, moves.is_empty()) {
+        let rest = final_spread - (base + value);
+        if rest != 0 {
+            rows.push(LineRow {
+                text: if ends_passing(moves) {
+                    "(both racks)".to_string()
+                } else {
+                    "(tiles left)".to_string()
+                },
+                score: Some(rest.abs()),
+                by_mover: rest > 0,
+                spread: Some(final_spread),
+                value: value + rest,
+                through: None,
+            });
+        }
+    }
+    rows
+}
+
+/// Solves a draw's endgame exactly, keeping what it finds in
+/// `AppState::solved_lines`.
+fn solve_draw(state: AppState, start: DrawStart, lexicon: String) {
     let mut solved = state.solved_lines;
     let engine = state.engine.peek().clone();
-    solved.write().insert(stop.cgp.clone(), SolvedRest::Solving);
+    let key = solve_key(&lexicon, &start.cgp);
+    solved.write().insert(key.clone(), ExactSolve::Solving);
     dioxus::core::spawn_forever(async move {
         let result = match engine {
             Some(engine) => engine
-                .solve_line(&lexicon, &stop.cgp, SOLVE_LINE_SECONDS)
+                .solve_line(&lexicon, &start.cgp, SOLVE_DRAW_SECONDS)
                 .await
                 .map_err(|error| error.to_string()),
             None => Err("The engine isn't ready.".to_string()),
         };
-        let rest = match result {
+        let solve = match result {
             Ok(found) => match found.lines.first() {
-                Some(line) => SolvedRest::Solved {
+                Some(line) => ExactSolve::Solved {
                     moves: solved_moves(line),
                     // The line's value is the player to move's there.
-                    spread: stop.spread
-                        + if stop.mover_to_move {
+                    spread: start.spread
+                        + if start.mover_to_move {
                             line.value
                         } else {
                             -line.value
                         },
                     finished: found.status == "finished",
+                    line: line.clone(),
                 },
-                None => SolvedRest::Failed("The solve found no line.".into()),
+                None => ExactSolve::Failed("The solve found no line.".into()),
             },
-            Err(error) => SolvedRest::Failed(error),
+            Err(error) => ExactSolve::Failed(error),
         };
-        solved.write().insert(stop.cgp, rest);
+        solved.write().insert(key, solve);
     });
 }
 
-/// The note in a draw's opened line where its search stopped: the playout
-/// after it, with Solve exactly, or the rest solved exactly.
+/// The note opening a draw's line solved exactly: solving, what the solve
+/// found, or why it failed, with Try again.
 #[component]
-fn LineStopNote(stop: StopShown, lexicon: String) -> Element {
+fn SolveNote(solve: Option<ExactSolve>, start: DrawStart, lexicon: String) -> Element {
     let state = use_context::<AppState>();
-    let playout = stop
-        .playout_spread
-        .map(|spread| format!(" (the playout ended ≈{})", signed(spread)))
-        .unwrap_or_default();
-    let solve = {
-        let line_stop = stop.stop.clone();
-        let lexicon = lexicon.clone();
-        move |event: MouseEvent| {
-            event.stop_propagation();
-            solve_rest(state, line_stop.clone(), lexicon.clone());
-        }
-    };
-    let solve_button = rsx! {
-        button {
-            class: "quiet small",
-            title: "Solve the rest of this line exactly from where the search stopped, in place of the playout: an endgame of its own, for up to {SOLVE_LINE_SECONDS} seconds",
-            onclick: solve,
-            onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
-            "Solve exactly"
-        }
-    };
-    match stop.rest {
-        None => rsx! {
-            div { class: "playout-start small", title: PLAYED_OUT_TITLE,
-                "Past the search, played out as the solver values it: "
-                {solve_button}
-            }
+    match solve {
+        None | Some(ExactSolve::Solving) => rsx! {
+            div { class: "solve-note small", role: "status", "Solving this draw's endgame exactly…" }
         },
-        Some(SolvedRest::Solving) => rsx! {
-            div { class: "playout-start small", role: "status", "Solving the rest exactly…" }
-        },
-        Some(SolvedRest::Solved {
+        Some(ExactSolve::Solved {
             spread,
             finished: true,
             ..
         }) => rsx! {
-            div { class: "playout-start solved small",
-                title: "The rest of the line from here is an endgame solved exactly",
-                "Solved exactly from here: ends {signed(spread)}{playout}"
+            div { class: "solve-note solved small",
+                title: "This draw's endgame solved exactly, from the position after the play and the draw: its best line, for both players",
+                "Solved exactly: ends {signed(spread)}"
             }
         },
-        Some(SolvedRest::Solved {
+        Some(ExactSolve::Solved {
             spread,
             finished: false,
             ..
         }) => rsx! {
-            div { class: "playout-start solved small",
-                title: "The endgame from here ran out of time: the line is the best it found",
-                "The best line found in {SOLVE_LINE_SECONDS} s from here: ends {signed(spread)}{playout}"
+            div { class: "solve-note small",
+                title: "The endgame ran out of time before it finished: the line is the best it found, not proven best",
+                "Not proven: the best line found in {SOLVE_DRAW_SECONDS} s ends {signed(spread)}"
             }
         },
-        Some(SolvedRest::Failed(error)) => rsx! {
-            div { class: "playout-start small",
-                "Couldn't solve the rest: {error} "
-                {solve_button}
+        Some(ExactSolve::Failed(error)) => rsx! {
+            div { class: "solve-note small",
+                "Couldn't solve this draw exactly: {error} "
+                button {
+                    class: "quiet small",
+                    onclick: move |event: MouseEvent| {
+                        event.stop_propagation();
+                        solve_draw(state, start.clone(), lexicon.clone());
+                    },
+                    onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
+                    "Try again"
+                }
             }
         },
     }
@@ -511,12 +605,19 @@ pub(crate) fn line_moves(pv: &str) -> Vec<String> {
 }
 
 /// The draw outcomes of a pre-endgame play, from the last solve (an
-/// earlier run's saved results have none, nor has a play `cut` short):
-/// each draw's tiles, the spread it ends with, how many of the possible
-/// draws go that way; clicking a draw shows its line under it, a move a
-/// row, as an endgame play's. The best draws show first, and the rest on
-/// Show all. Choosing a move of a line shows the board through it, after
-/// the play (`ucgi`, the choice at `index`).
+/// earlier run's saved results have none, nor has a play `cut` short), in
+/// the Endgame tab's columns: whether each draw's spread is exact, its
+/// tiles, how many of the possible draws go that way, the other player's
+/// reply and its score where the line is the draw's best, and the spread
+/// the line ends with (or the result), its value from the draw's endgame
+/// and the depth that valued it. Clicking a draw shows the rest of its
+/// line under it, a move a row with the spread and value after it, as an
+/// endgame line's; a draw whose line the solve didn't find (it looked only
+/// for wins, or searched only a few moves deep) is solved exactly then,
+/// once.
+/// The best draws show first, and the rest on Show all. Choosing a move of
+/// a line shows the board through it, after the play (`ucgi`, the choice
+/// at `index`).
 #[component]
 pub fn PegOutcomesView(
     move_text: String,
@@ -524,7 +625,7 @@ pub fn PegOutcomesView(
     ucgi: String,
     index: usize,
     /// Whether the solve found the play's spreads (`PegResult.spread`), so
-    /// its draws' are exact; without, only their results are known.
+    /// its draws' are spreads; without, only their results are known.
     exact: bool,
 ) -> Element {
     let state = use_context::<AppState>();
@@ -577,10 +678,11 @@ pub fn PegOutcomesView(
             div { class: "peg-outcomes muted small", role: "status", "Finding the draws…" }
         };
     };
-    let rows = fetched
-        .map(|PegOutcomes { rows, .. }| rows)
-        .unwrap_or_default();
-    if rows.is_empty() {
+    let fetched = fetched.unwrap_or(PegOutcomes {
+        depth: 0,
+        rows: Vec::new(),
+    });
+    if fetched.rows.is_empty() {
         let why = if cut {
             "No draws for this play: the solve cut it short before counting them."
         } else if state.sim.read().running {
@@ -592,59 +694,54 @@ pub fn PegOutcomesView(
             div { class: "peg-outcomes muted small", role: "status", "{why}" }
         };
     }
-    let total: i64 = rows.iter().map(|row| row.weight).sum::<i64>().max(1);
-    let mut grouped = group_outcomes(&rows, exact);
-    sort_outcomes(&mut grouped);
-    let hidden = grouped.len().saturating_sub(FIRST_ROWS);
-    let solved_lines = state.solved_lines.read().clone();
-    // Each draw with its line's moves and, for a line that goes on past its
-    // search, where it stopped, the playout's spread, and its rest solved
-    // exactly (in place of the playout) once Solve exactly has run.
-    let shown: Vec<(GroupedOutcome, Vec<String>, Option<StopShown>)> = grouped
-        .into_iter()
-        .take(if show_all() { usize::MAX } else { FIRST_ROWS })
-        .map(|mut row| {
-            let mut moves = line_moves(&row.pv);
-            let stop = row.stop.clone().map(|stop| {
-                let rest = solved_lines.get(&stop.cgp).cloned();
-                let stopped = StopShown {
-                    column: row.searched.min(moves.len()),
-                    playout_spread: row.line_spread,
-                    stop,
-                    rest,
-                };
-                if let Some(SolvedRest::Solved {
-                    moves: rest,
-                    spread,
-                    ..
-                }) = &stopped.rest
-                {
-                    moves.truncate(stopped.column);
-                    moves.extend(rest.iter().cloned());
-                    row.searched = moves.len();
-                    row.line_spread = Some(*spread);
-                    row.solved = true;
-                }
-                stopped
-            });
-            (row, moves, stop)
-        })
-        .collect();
-    // The line columns: a move a column, then whether the game ends there.
-    let line_cols = shown
+    let total: i64 = fetched
+        .rows
         .iter()
-        .map(|(_, moves, _)| moves.len())
-        .max()
-        .unwrap_or(0);
-    let any_passing = shown.iter().any(|(_, moves, _)| ends_passing(moves));
+        .map(|row| row.weight)
+        .sum::<i64>()
+        .max(1);
+    let mut grouped = group_outcomes(&fetched, exact);
+    sort_outcomes(&mut grouped);
+    let deep = fetched.depth >= FULL_DEPTH;
+    let depth = fetched.depth;
+    let hidden = grouped.len().saturating_sub(FIRST_ROWS);
     let lexicon = state
         .record
         .read()
         .as_ref()
         .map(|record| record.lexicon.clone())
         .unwrap_or_default();
-    let header_cols = line_cols + usize::from(any_passing);
-    let all_cols = 3 + header_cols;
+    let solved_lines = state.solved_lines.read().clone();
+    // Each draw with its exact solve, if it has one under way or done, and
+    // its line: the solve's own where that is its best, else the exact
+    // solve's once that has finished.
+    let shown: Vec<(GroupedOutcome, Option<ExactSolve>, Vec<String>)> = grouped
+        .into_iter()
+        .take(if show_all() { usize::MAX } else { FIRST_ROWS })
+        .map(|row| {
+            let solve = row
+                .start
+                .as_ref()
+                .filter(|_| row.solves_when_opened())
+                .and_then(|start| solved_lines.get(&solve_key(&lexicon, &start.cgp)).cloned());
+            let moves = match &solve {
+                _ if !row.pv.is_empty() => line_moves(&row.pv),
+                Some(ExactSolve::Solved { moves, .. }) => moves.clone(),
+                _ => Vec::new(),
+            };
+            (row, solve, moves)
+        })
+        .collect();
+    // A line not proven best (a solve out of time) shows only when opened.
+    let proven = |solve: &Option<ExactSolve>| {
+        !matches!(
+            solve,
+            Some(ExactSolve::Solved {
+                finished: false,
+                ..
+            })
+        )
+    };
     // Who makes each move of a line: the opponent first, after the play.
     let (mover, opponent) = {
         let record = state.record.read();
@@ -661,38 +758,51 @@ pub fn PegOutcomesView(
             .unwrap_or_default()
     };
     let open_draws = open_draws.read().clone();
-    // Every line's moves start at one place: the names before them take
-    // the room of the longer one.
-    let who_width = format!(
-        "width: {:.1}em;",
-        mover.chars().count().max(opponent.chars().count()).max(4) as f64 * 0.62 + 0.3
-    );
+    let spread_title = if !exact {
+        "Spread: the final spread for the player to move, once a draw is solved exactly; until then the result, whether they win, tie or lose. With Settings ▸ Pre-endgame ▸ Ignore spread on, the solve proves who wins each draw and not by how much, nor how: click a draw to solve its endgame exactly".to_string()
+    } else if !deep {
+        format!("Spread: the final spread for the player to move from {depth}-move endgames, which value the positions past their depth by playing them out, so it can differ from the exact spread: click a draw to solve its endgame exactly")
+    } else {
+        "Spread: the final spread for the player to move".to_string()
+    };
+    // The depth of the solve's own endgames: to the game's end, or so many
+    // moves.
+    let solve_depth = if deep {
+        "end".to_string()
+    } else {
+        depth.to_string()
+    };
     rsx! {
         div { class: "peg-outcomes",
             table { "aria-label": "Draws",
                 thead {
                     tr {
-                        th { "aria-label": "Draw", title: "The tiles drawn, in order. Click a draw for its line" }
-                        if exact {
-                            th { class: "num", title: "Spread: the final spread for the player to move", "S" }
-                        } else {
-                            th { class: "num", title: "An estimate of the final spread for the player to move (≈), or without one, whether they win, tie or lose. With Settings ▸ Pre-endgame ▸ Ignore spread on, the solve proves each draw's result, not its spread, and its line is one that gets there rather than the best: the estimate is the spread that line ends with, played out to the game's end", "S" }
-                        }
+                        th { class: "col-status", "aria-label": "Exact", title: "✓: the spread is exact, from an endgame searched to the game's end. ≈: it is from endgames that stop short of the end, or from a search that ran out of time" }
+                        th { title: "The tiles drawn, in order. Click a draw for its line", "Draw" }
                         th { class: "num", title: "Weight: how many of the possible draws go this way", "W" }
-                        if line_cols > 0 {
-                            th { colspan: "{header_cols}", title: "The line played out after the draw", "Line" }
-                        }
+                        th { title: "The other player's reply after the draw, the line's first move: click it to show the board through it", "Play" }
+                        th { class: "num", "Score" }
+                        th { class: "num", title: "{spread_title}", "Spread" }
+                        th { class: "num", title: "The points of spread the player to move gains from the draw's endgame, after the play and the draw, by the end of the line", "Value" }
+                        th { class: "num", title: "How many moves deep the search that valued the draw went: end, to the game's end", "Depth" }
                     }
                 }
                 tbody {
                     // `row_index` and not `index`, which is the play's place
                     // among the choices, which a move of the line picks.
-                    for (row_index, (row, moves, stop)) in shown.into_iter().enumerate() {
+                    for (row_index, (row, solve, moves)) in shown.into_iter().enumerate() {
                         {
-                            let has_line = !moves.is_empty();
+                            let solves = row.solves_when_opened();
+                            let has_line = !moves.is_empty() || solves;
                             let open = has_line && open_draws.contains(&row.sequence);
                             let sequence = row.sequence.clone();
                             let ucgi_here = ucgi.clone();
+                            let start = row.start.clone();
+                            let lexicon_here = lexicon.clone();
+                            // A draw opened is solved, unless it is solved,
+                            // or solving, already.
+                            let needs_solve = solves
+                                && matches!(solve, None | Some(ExactSolve::Failed(_)));
                             let mut toggle = move || {
                                 if open {
                                     open_draws_signal.write().remove(&sequence);
@@ -706,9 +816,89 @@ pub fn PegOutcomesView(
                                     }
                                 } else {
                                     open_draws_signal.write().insert(sequence.clone());
+                                    if let (true, Some(start)) = (needs_solve, start.clone()) {
+                                        solve_draw(state, start, lexicon_here.clone());
+                                    }
                                 }
                             };
-                            let passing = ends_passing(&moves);
+                            let line_proven = proven(&solve);
+                            // The exact solve, once it has a line: its depth,
+                            // and its spread once it finished, which shows in
+                            // place of the solve's own result.
+                            let solved = match &solve {
+                                Some(ExactSolve::Solved { line, spread, finished, .. }) => Some((line.clone(), *spread, *finished)),
+                                _ => None,
+                            };
+                            let solved_spread = solved.as_ref().filter(|(_, _, finished)| *finished).map(|(_, spread, _)| *spread);
+                            let final_spread = solved_spread.or(row.exact.then_some(row.margin));
+                            let lines = match (&solved, &row.start) {
+                                (Some((line, _, _)), Some(start)) => line_rows_from_solve(line, start),
+                                _ => line_rows_from_moves(&moves, row.start.as_ref(), final_spread),
+                            };
+                            let first_move = lines.first().filter(|step| line_proven && step.through == Some(1)).cloned();
+                            let shown_margin = final_spread.unwrap_or(row.margin);
+                            let result = final_spread.map_or_else(|| row.result_text(), signed);
+                            let value = final_spread.zip(row.start.as_ref()).map(|(spread, start)| signed(spread - start.spread));
+                            // An exact solve that finished searched to the
+                            // game's end; one out of time, as deep as it got.
+                            let depth_shown = match &solved {
+                                Some((_, _, true)) => "end".to_string(),
+                                Some((line, _, false)) if line.depth > 0 => line.depth.to_string(),
+                                Some(_) => String::new(),
+                                None => solve_depth.clone(),
+                            };
+                            let exact_spread = solved_spread.is_some() || (row.exact && row.deep);
+                            let (status, status_title) = if exact_spread {
+                                ("✓", "Exact: from an endgame searched to the game's end")
+                            } else if row.exact || solved.is_some() {
+                                ("≈", "Not exact: from endgames that stop short of the game's end, or a search that ran out of time")
+                            } else {
+                                ("", "")
+                            };
+                            let result_title = if solved_spread.is_some() {
+                                "The final spread for the player to move, with this draw's endgame solved exactly".to_string()
+                            } else if !row.exact {
+                                format!(
+                                    "The result for the player to move: the solve proved who wins this draw, not by how much{}",
+                                    if solves { ". Click it to solve its endgame exactly" } else { "" }
+                                )
+                            } else if !row.deep {
+                                format!(
+                                    "The final spread for the player to move from {depth}-move endgames, which can differ from the exact spread{}",
+                                    if solves { ". Click the draw to solve its endgame exactly" } else { "" }
+                                )
+                            } else {
+                                "The final spread for the player to move".to_string()
+                            };
+                            let row_title = if open {
+                                "Hide this draw's line"
+                            } else if !moves.is_empty() {
+                                "Show this draw's line"
+                            } else if solves {
+                                "Solve this draw's endgame exactly, for its final spread and best line"
+                            } else {
+                                ""
+                            };
+                            // The note over a draw's line while its exact
+                            // solve runs, if it failed, or ran out of time.
+                            let note = open && solves && solved_spread.is_none();
+                            let first_shown = shown_line.as_ref().is_some_and(|line| line.draw == row.sequence && line.through == 1);
+                            let first_preview = PegLinePreview {
+                                ucgi: ucgi.clone(),
+                                moves: moves.clone(),
+                                draw: row.sequence.clone(),
+                                through: 1,
+                            };
+                            let mut show_first = move || {
+                                if first_shown {
+                                    peg_line.set(None);
+                                } else {
+                                    if *state.selected.read() != Some(index) {
+                                        state.pick_only(index);
+                                    }
+                                    peg_line.set(Some(first_preview.clone()));
+                                }
+                            };
                             rsx! {
                                 tr {
                                     key: "{row_index}-{row.sequence}",
@@ -718,7 +908,7 @@ pub fn PegOutcomesView(
                                         _ => "",
                                     },
                                     tabindex: if has_line { "0" } else { "-1" },
-                                    title: if open { "Hide this draw's line" } else if has_line { "Show the line played out after this draw" } else { "" },
+                                    title: "{row_title}",
                                     "aria-expanded": if has_line { if open { "true" } else { "false" } } else { "" },
                                     onclick: {
                                         let mut toggle = toggle.clone();
@@ -736,119 +926,107 @@ pub fn PegOutcomesView(
                                             toggle();
                                         }
                                     },
+                                    td { class: if exact_spread { "col-status solved-mark" } else { "col-status muted" }, title: "{status_title}", "{status}" }
                                     td { class: "mono", title: "The tiles drawn, in order: / separates the draws, and letters together are drawn in any order",
                                         if row.sequence.is_empty() { "—" } else { "{row.sequence}" }
-                                    }
-                                    td {
-                                        class: if row.margin > 0 { "num winning" } else if row.margin < 0 { "num losing" } else { "num" },
-                                        title: if row.solved { "The final spread for the player to move, with the line's rest solved exactly from where its search stopped" } else if exact { "The final spread for the player to move" } else if row.line_spread.is_some() { "An estimate of the final spread for the player to move: the spread its line ends with. The solve proved the result (win, tie or loss), not the spread" } else { "The result for the player to move: the solve found no spreads" },
-                                        "{row.result_text()}"
                                     }
                                     td { class: "num", title: "How many of the possible draws go this way",
                                         "{row.weight} / {total} ({100.0 * row.weight as f64 / total as f64:.1}%)"
                                     }
-                                    for column in 0..line_cols {
-                                        {
-                                            let text = moves.get(column).cloned().unwrap_or_default();
-                                            let shown = shown_line.as_ref().is_some_and(|line| {
-                                                line.draw == row.sequence && line.through == column + 1
-                                            });
-                                            let preview = PegLinePreview {
-                                                ucgi: ucgi.clone(),
-                                                moves: moves.clone(),
-                                                draw: row.sequence.clone(),
-                                                through: column + 1,
-                                            };
-                                            let mut show = move || {
-                                                if shown {
-                                                    peg_line.set(None);
-                                                } else {
-                                                    if *state.selected.read() != Some(index) {
-                                                        state.pick_only(index);
-                                                    }
-                                                    peg_line.set(Some(preview.clone()));
+                                    if let Some(step) = first_move.clone() {
+                                        td {
+                                            class: if first_shown { "mono line-move shown-step" } else { "mono line-move" },
+                                            tabindex: "0",
+                                            title: "Show the board through this move, after the play",
+                                            "aria-current": if first_shown { "step" } else { "false" },
+                                            onclick: {
+                                                let mut show_first = show_first.clone();
+                                                move |event: MouseEvent| {
+                                                    event.stop_propagation();
+                                                    show_first();
                                                 }
-                                            };
-                                            rsx! {
-                                                if text.is_empty() {
-                                                    td { key: "m{column}", class: "mono small line-move" }
-                                                } else {
-                                                    td {
-                                                        key: "m{column}",
-                                                        class: match (shown, row.played_out(column, moves.len())) {
-                                                            (true, true) => "mono small line-move shown-step played-out",
-                                                            (true, false) => "mono small line-move shown-step",
-                                                            (false, true) => "mono small line-move played-out",
-                                                            (false, false) => "mono small line-move",
-                                                        },
-                                                        tabindex: "0",
-                                                        title: if row.played_out(column, moves.len()) { PLAYED_OUT_TITLE } else { "Show the board through this move, after the play" },
-                                                        "aria-current": if shown { "step" } else { "false" },
-                                                        onclick: {
-                                                            let mut show = show.clone();
-                                                            move |event: MouseEvent| {
-                                                                event.stop_propagation();
-                                                                show();
-                                                            }
-                                                        },
-                                                        onkeydown: move |event| {
-                                                            if crate::components::activates(&event) {
-                                                                event.prevent_default();
-                                                                event.stop_propagation();
-                                                                show();
-                                                            }
-                                                        },
-                                                        "{text}"
-                                                    }
+                                            },
+                                            onkeydown: move |event| {
+                                                if crate::components::activates(&event) {
+                                                    event.prevent_default();
+                                                    event.stop_propagation();
+                                                    show_first();
                                                 }
-                                            }
+                                            },
+                                            "{step.text}"
                                         }
+                                        td { class: "num", if let Some(score) = step.score { "{score}" } }
+                                    } else {
+                                        td {}
+                                        td {}
                                     }
-                                    if any_passing {
-                                        td { class: "muted small line-end",
-                                            title: if passing { "Both players pass: the game ends there, as six scoreless turns end it, each player losing their rack's value" } else { "" },
-                                            if passing { "game ends" }
+                                    td {
+                                        class: match (shown_margin.signum(), solved_spread.is_some()) {
+                                            (1, true) => "num winning solved",
+                                            (1, false) => "num winning",
+                                            (-1, true) => "num losing solved",
+                                            (-1, false) => "num losing",
+                                            (_, true) => "num solved",
+                                            _ => "num",
+                                        },
+                                        title: "{result_title}",
+                                        "{result}"
+                                    }
+                                    td { class: "num", if let Some(value) = &value { "{value}" } }
+                                    td { class: "num muted", "{depth_shown}" }
+                                }
+                                if note {
+                                    if let Some(start) = row.start.clone() {
+                                        tr { key: "{row_index}-solve", class: "line-end-row",
+                                            td { colspan: "8", class: "step-play",
+                                                SolveNote { solve: solve.clone(), start, lexicon: lexicon.clone() }
+                                            }
                                         }
                                     }
                                 }
                                 if open {
-                                    for (column, text) in moves.iter().enumerate() {
+                                    for (step_index, step) in lines.iter().enumerate().skip(usize::from(first_move.is_some())) {
                                         {
-                                            let shown = shown_line.as_ref().is_some_and(|line| {
-                                                line.draw == row.sequence && line.through == column + 1
+                                            let through = step.through;
+                                            let shown = through.is_some_and(|through| {
+                                                shown_line.as_ref().is_some_and(|line| line.draw == row.sequence && line.through == through)
                                             });
-                                            let preview = PegLinePreview {
+                                            let preview = through.map(|through| PegLinePreview {
                                                 ucgi: ucgi.clone(),
                                                 moves: moves.clone(),
                                                 draw: row.sequence.clone(),
-                                                through: column + 1,
-                                            };
+                                                through,
+                                            });
                                             let mut show = move || {
+                                                let Some(preview) = preview.clone() else {
+                                                    return;
+                                                };
                                                 if shown {
                                                     peg_line.set(None);
                                                 } else {
                                                     if *state.selected.read() != Some(index) {
                                                         state.pick_only(index);
                                                     }
-                                                    peg_line.set(Some(preview.clone()));
+                                                    peg_line.set(Some(preview));
                                                 }
                                             };
-                                            // The note where the search stopped, with
-                                            // Solve exactly or what it found.
-                                            let stop_here = stop
-                                                .clone()
-                                                .filter(|stop| stop.column == column);
+                                            let who = match through {
+                                                Some(_) if step.by_mover => mover.clone(),
+                                                Some(_) => opponent.clone(),
+                                                None => String::new(),
+                                            };
+                                            let spread = step.spread.map(signed).unwrap_or_default();
+                                            let step_value = signed(step.value);
                                             rsx! {
                                                 tr {
-                                                    key: "{row_index}-step-{column}",
-                                                    class: match (shown, row.played_out(column, moves.len())) {
-                                                        (true, true) => "step-row shown-step played-out",
-                                                        (true, false) => "step-row shown-step",
-                                                        (false, true) => "step-row played-out",
-                                                        (false, false) => "step-row",
+                                                    key: "{row_index}-step-{step_index}",
+                                                    class: match (through.is_some(), shown) {
+                                                        (true, true) => "step-row shown-step",
+                                                        (true, false) => "step-row",
+                                                        _ => "step-row rack-left-row",
                                                     },
-                                                    tabindex: "0",
-                                                    title: if row.played_out(column, moves.len()) { PLAYED_OUT_TITLE } else { "Show the board through this move" },
+                                                    tabindex: if through.is_some() { "0" } else { "-1" },
+                                                    title: if through.is_some() { "Show the board through this move" } else { "The tiles left on a rack when the game ends, and the points they give" },
                                                     "aria-current": if shown { "step" } else { "false" },
                                                     onclick: {
                                                         let mut show = show.clone();
@@ -864,23 +1042,20 @@ pub fn PegOutcomesView(
                                                             show();
                                                         }
                                                     },
-                                                    td { colspan: "{all_cols}", class: "mono step-play",
-                                                        if let Some(stop) = stop_here {
-                                                            LineStopNote { stop, lexicon: lexicon.clone() }
+                                                    td {}
+                                                    td {}
+                                                    td { class: "muted small", "{who}" }
+                                                    td { class: "mono step-play",
+                                                        if let Some(through) = through {
+                                                            span { class: "muted step-number", "{through + 1}." }
                                                         }
-                                                        span { class: "muted step-number", "{column + 2}." }
-                                                        span { class: "step-who", style: "{who_width}", if column % 2 == 0 { "{opponent}" } else { "{mover}" } }
-                                                        "{text}"
+                                                        "{step.text}"
                                                     }
+                                                    td { class: "num", if let Some(score) = step.score { "{score}" } }
+                                                    td { class: "num", "{spread}" }
+                                                    td { class: "num", "{step_value}" }
+                                                    td {}
                                                 }
-                                            }
-                                        }
-                                    }
-                                    if passing {
-                                        tr { key: "{row_index}-ends", class: "line-end-row",
-                                            td { colspan: "{all_cols}", class: "muted small step-play",
-                                                title: "Both players pass: the game ends there, as six scoreless turns end it, each player losing their rack's value",
-                                                "Both pass: the game ends"
                                             }
                                         }
                                     }
@@ -919,7 +1094,104 @@ mod tests {
             stop_cgp: None,
             stop_spread: 0,
             stop_mover_to_move: false,
+            start_cgp: None,
+            start_spread: 0,
+            start_mover_to_move: false,
         }
+    }
+
+    fn outcomes(depth: i32, rows: &[PegOutcome]) -> PegOutcomes {
+        PegOutcomes {
+            depth,
+            rows: rows.to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_draws_line_counts_its_spread_and_value_as_an_endgame_line_does() {
+        // Player 2 plays 6I TITI, leading by 140, and MAGPIE draws the R:
+        // MAGPIE replies, Player 2 goes out, and MAGPIE's NR give 4.
+        let start = DrawStart {
+            cgp: String::new(),
+            spread: 140,
+            mover_to_move: false,
+        };
+        let moves = ["O11 SPAER 46".to_string(), "3H GAIR 13".to_string()];
+        let rows = line_rows_from_moves(&moves, Some(&start), Some(111));
+        let shown: Vec<(&str, Option<i32>, bool, Option<i32>, i32, Option<usize>)> = rows
+            .iter()
+            .map(|row| {
+                (
+                    row.text.as_str(),
+                    row.score,
+                    row.by_mover,
+                    row.spread,
+                    row.value,
+                    row.through,
+                )
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("O11 SPAER", Some(46), false, Some(94), -46, Some(1)),
+                ("3H GAIR", Some(13), true, Some(107), -33, Some(2)),
+                ("(tiles left)", Some(4), true, Some(111), -29, None),
+            ]
+        );
+        // Without the draw's endgame, the values alone, and no racks' row.
+        let rows = line_rows_from_moves(&moves, None, Some(111));
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[1].spread, rows[1].value), (None, -33));
+        // The exact solve's line says who moves, and the tiles left.
+        let place = |text: &str, score: i32| magpie_client::types::Move {
+            text: text.into(),
+            ucgi: String::new(),
+            kind: magpie_client::types::MoveKind::Place,
+            score,
+            equity: 0.0,
+            leave: String::new(),
+            leave_value: None,
+            pat: None,
+            raw_equity: None,
+            row: None,
+            col: None,
+            dir: None,
+            tiles: Vec::new(),
+        };
+        let line = magpie_client::types::EndgameLine {
+            value: 29,
+            exact: 2,
+            depth: 6,
+            provisional: false,
+            plain_static_gap: None,
+            moves: vec![
+                magpie_client::types::EndgameMove {
+                    mv: place("O11 SPAER", 46),
+                    player: 1,
+                    opponent_rack: None,
+                    rack_points: None,
+                },
+                magpie_client::types::EndgameMove {
+                    mv: place("3H GAIR", 13),
+                    player: 0,
+                    opponent_rack: Some("NR".into()),
+                    rack_points: Some(4),
+                },
+            ],
+        };
+        let solved: Vec<(String, Option<i32>, i32)> = line_rows_from_solve(&line, &start)
+            .into_iter()
+            .map(|row| (row.text, row.spread, row.value))
+            .collect();
+        assert_eq!(
+            solved,
+            [
+                ("O11 SPAER".to_string(), Some(94), -46),
+                ("3H GAIR".to_string(), Some(107), -33),
+                ("(NR)".to_string(), Some(111), -29),
+            ]
+        );
     }
 
     #[test]
@@ -939,7 +1211,7 @@ mod tests {
             outcome("E", "BA", 5),
             outcome("I", "AB", -3),
         ];
-        let mut grouped = group_outcomes(&rows, true);
+        let mut grouped = group_outcomes(&outcomes(FULL_DEPTH, &rows), true);
         sort_outcomes(&mut grouped);
         assert_eq!(
             grouped,
@@ -950,10 +1222,8 @@ mod tests {
                     weight: 2,
                     pv: String::new(),
                     exact: true,
-                    searched: 0,
-                    line_spread: None,
-                    stop: None,
-                    solved: false,
+                    deep: true,
+                    start: None,
                 },
                 GroupedOutcome {
                     sequence: "I/A/B".into(),
@@ -961,10 +1231,8 @@ mod tests {
                     weight: 1,
                     pv: String::new(),
                     exact: true,
-                    searched: 0,
-                    line_spread: None,
-                    stop: None,
-                    solved: false,
+                    deep: true,
+                    start: None,
                 },
             ]
         );
@@ -977,7 +1245,7 @@ mod tests {
             outcome("E", "BA", 9),
             outcome("I", "AB", -3),
         ];
-        let mut grouped = group_outcomes(&rows, false);
+        let mut grouped = group_outcomes(&outcomes(3, &rows), false);
         sort_outcomes(&mut grouped);
         assert_eq!(grouped.len(), 2);
         assert_eq!(
@@ -990,5 +1258,53 @@ mod tests {
             line_moves("8D WORD → 9E (pass) → "),
             ["8D WORD", "9E (pass)"]
         );
+    }
+
+    /// The draw where olaugh draws the H after 13C LIEGE: a first-win
+    /// solve's line for it was two passes, ending ≈+156, which isn't play.
+    fn liege_h(margin: i32) -> PegOutcome {
+        PegOutcome {
+            pv: "pass → pass".into(),
+            searched: 2,
+            line_spread: Some(156),
+            start_cgp: Some(
+                "15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AACDILT/CHO 315/469 0".into(),
+            ),
+            start_spread: 154,
+            ..outcome("H", "", margin)
+        }
+    }
+
+    #[test]
+    fn shows_only_lines_that_are_the_draws_best() {
+        // Looking only for wins: the result, no line, solved when opened.
+        let grouped = group_outcomes(&outcomes(3, &[liege_h(1)]), false);
+        assert_eq!(grouped[0].result_text(), "win");
+        assert!(grouped[0].pv.is_empty());
+        assert!(grouped[0].solves_when_opened());
+        assert_eq!(
+            grouped[0].start.as_ref().map(|start| start.spread),
+            Some(154)
+        );
+        // Spreads from 3-move endgames: the solve's spread, and still no
+        // line, solved when opened.
+        let grouped = group_outcomes(&outcomes(3, &[liege_h(156)]), true);
+        assert_eq!(grouped[0].result_text(), "+156");
+        assert!(grouped[0].solves_when_opened());
+        // Spreads from endgames to the game's end: the line is the best.
+        let mut deep = liege_h(165);
+        deep.pv = "10B CAD 23 → 12H HOC 26".into();
+        let grouped = group_outcomes(&outcomes(FULL_DEPTH, &[deep.clone()]), true);
+        assert_eq!(grouped[0].pv, "10B CAD 23 → 12H HOC 26");
+        assert!(!grouped[0].solves_when_opened());
+        // Unless the line was cut short of the game's end.
+        deep.stop_cgp =
+            Some("15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AILT/CHO 338/469 0".into());
+        let grouped = group_outcomes(&outcomes(FULL_DEPTH, &[deep]), true);
+        assert!(grouped[0].pv.is_empty());
+        assert!(grouped[0].solves_when_opened());
+        // A draw that leaves tiles in the bag has no endgame to solve.
+        let grouped = group_outcomes(&outcomes(3, &[outcome("E", "AB", -1)]), false);
+        assert!(!grouped[0].solves_when_opened());
     }
 }

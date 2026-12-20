@@ -9,3 +9,20 @@ title = "MAGPIE"
 [bundle]
 identifier = "io.github.jvc56.magpie"
 publisher = "MAGPIE"
+
+# GCG files open with the app on macOS (Open With, a double-click, a file
+# dropped on the Dock icon): its Info.plist declares the type, which macOS
+# doesn't know otherwise, as one the app edits. scripts/package_desktop.py
+# writes the same into the release's Info.plist.
+[[macos.plist.CFBundleDocumentTypes]]
+CFBundleTypeName = "GCG game"
+CFBundleTypeRole = "Editor"
+LSHandlerRank = "Default"
+LSItemContentTypes = ["io.github.jvc56.magpie.gcg"]
+CFBundleTypeExtensions = ["gcg", "GCG"]
+
+[[macos.plist.UTImportedTypeDeclarations]]
+UTTypeIdentifier = "io.github.jvc56.magpie.gcg"
+UTTypeDescription = "GCG game"
+UTTypeConformsTo = ["public.plain-text"]
+UTTypeTagSpecification = { "public.filename-extension" = ["gcg"] }

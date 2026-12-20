@@ -155,8 +155,8 @@ fn RackBar() -> Element {
             role: "group",
             "aria-label": "{on_turn_name}'s rack",
             // Clicked, or left by Enter in the rack box, the bar takes the
-            // keys: Left and Right, here or on anything in it, go to the
-            // event before and the next (Ctrl with them moves a rack tile),
+            // keys: Left and Right, here or on anything in it but the rack
+            // box, go to the event before and the next (Ctrl with them moves a rack tile),
             // and Down to the first play of the Engine tab shown.
             tabindex: "-1",
             onkeydown: move |event| {
@@ -264,7 +264,6 @@ fn RackBar() -> Element {
                             "aria-label": "Rack",
                             autocomplete: "off",
                             spellcheck: "false",
-                            title: "The rack: letters, ? or . for a blank. Enter generates the moves for the rack.",
                             initial_value: "{rack}",
                             onmounted: move |element| async move {
                                 // Opened to type in: the box takes the keys.
@@ -274,14 +273,17 @@ fn RackBar() -> Element {
                             },
                             onfocus: move |_| typing.set(true),
                             onblur: move |_| typing.set(false),
-                            // Left and right go to the event before and the next
-                            // (the rack bar's handler).
-                            // Down goes to the first play of the Engine tab shown,
-                            // as from its title.
+                            // Left and Right move the caret through the letters
+                            // typed, kept from the rack bar, where they go to
+                            // the event before and the next. Down goes to the
+                            // first play of the Engine tab shown, as from its
+                            // title.
                             onkeydown: move |event| {
                                 let modifiers = event.modifiers();
                                 if event.key() == Key::Escape {
                                     typing.set(false);
+                                } else if matches!(event.key(), Key::ArrowLeft | Key::ArrowRight) {
+                                    event.stop_propagation();
                                 } else if event.key() == Key::ArrowDown
                                     && !modifiers.shift()
                                     && !modifiers.ctrl()

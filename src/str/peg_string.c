@@ -2315,6 +2315,13 @@ char *peg_poll_outcomes_json(PegPoll *poll, const Board *board,
             json, ",\"stopSpread\":%d,\"stopMoverToMove\":%s", row->stop_spread,
             row->stop_mover_to_move ? "true" : "false");
       }
+      if (row->start_cgp) {
+        string_builder_add_string(json, ",\"startCgp\":");
+        string_builder_add_json_string(json, row->start_cgp);
+        string_builder_add_formatted_string(
+            json, ",\"startSpread\":%d,\"startMoverToMove\":%s",
+            row->start_spread, row->start_mover_to_move ? "true" : "false");
+      }
       string_builder_add_char(json, '}');
     }
     string_builder_add_string(json, "]}");

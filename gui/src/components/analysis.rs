@@ -193,8 +193,14 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
     let mut chips: Vec<String> = Vec::new();
     match thinking.kind {
         AnalysisKind::Endgame | AnalysisKind::Peg => {
-            if let Some((done, total)) = thinking.solved {
-                chips.push(format!("{done} of {total} plays solved"));
+            // A pre-endgame solve's count starts again at each stage,
+            // which solves the plays the stage before ranked best, deeper.
+            match (thinking.solved, thinking.stage) {
+                (Some((done, total)), Some(stage)) => {
+                    chips.push(format!("stage {stage}: {done} of {total} plays solved"));
+                }
+                (Some((done, total)), None) => chips.push(format!("{done} of {total} plays solved")),
+                _ => {}
             }
             chips.push(match thinking.depth {
                 Some(depth) => format!("depth {depth}"),

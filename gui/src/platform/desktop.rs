@@ -1,6 +1,6 @@
 use crate::state::Theme;
 use dioxus::desktop::tao::window::Theme as WindowTheme;
-use dioxus::desktop::{icon_from_memory, Config, LogicalSize, WindowBuilder};
+use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use magpie_client::types::EngineConfig;
 use std::path::{Path, PathBuf};
@@ -25,6 +25,7 @@ fn compatible_graphics(chosen: bool) -> bool {
 }
 
 pub fn launch(app: fn() -> Element) {
+    super::opened_files::wait_for_arguments();
     let saved = crate::persist::load_settings();
     #[cfg(target_os = "linux")]
     let compatible = compatible_graphics(saved.compatible_graphics);
@@ -63,10 +64,16 @@ pub fn launch(app: fn() -> Element) {
     if let Some(root) = root_dir() {
         config = config.with_data_directory(root.join("webview"));
     }
-    // The app's own icon, where Dioxus would show its logo.
-    if let Ok(icon) = icon_from_memory(include_bytes!("../../assets/icon.png")) {
+    // In Windows releases Dioxus loads resource 32512 from magpiedx.rc.
+    // Overriding it with the GTK bitmap would lose the small icon artwork.
+    #[cfg(any(target_os = "linux", debug_assertions))]
+    if let Ok(icon) = dioxus::desktop::icon_from_memory(include_bytes!("../../assets/icon.png")) {
         config = config.with_icon(icon);
     }
+    // The files macOS sends as the app starts, before the window is there.
+    config = config.with_custom_event_handler(|event, _| {
+        super::opened_files::wait_for_launch_files(event);
+    });
     dioxus::LaunchBuilder::desktop()
         .with_cfg(config)
         .launch(app);

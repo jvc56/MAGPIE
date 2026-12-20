@@ -182,7 +182,7 @@ function releaseHeldLexica() {
 // Fetches a lexicon's files once; a failed download can be retried. A
 // lexicon whose large files were dropped is fetched again (usually from the
 // HTTP cache) unless both contexts still hold it and the request reads no
-// lexicon file itself (`readsFiles`, as a word map build does).
+// lexicon file itself (`readsFiles`, as a word map build and solveLine do).
 function ensureLexicon(name, readsFiles = false) {
   const entry = lexiconEntry(name);
   if (!entry) {
@@ -403,8 +403,11 @@ async function fetchGcg(source) {
   const crossTables = text.match(/cross-tables\.com\/annotated\.php\?u=(\d+)/);
   const crossTablesId = crossTables ? crossTables[1] : (/^\d+$/.test(text) ? text : null);
   if (crossTablesId) {
+    // The GCG files the engine downloads on desktop (cross-tables.com's
+    // annotated/selfgcg) don't let other sites read them; cross-tables' own
+    // GCG function, which its pages use, does.
     return fetchText(
-        `https://cross-tables.com/annotated/selfgcg/${crossTablesId.slice(0, 3)}/anno${crossTablesId}.gcg`,
+        `https://us-central1-xt-firebase.cloudfunctions.net/annotatedGcg?id=${crossTablesId}`,
         {}, `cross-tables game ${crossTablesId}`);
   }
   const woogles = text.match(/woogles\.io\/game\/([A-Za-z0-9]+)/);

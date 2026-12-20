@@ -236,10 +236,24 @@ pub struct PegOutcome {
     pub stop_spread: i32,
     #[serde(default, rename = "stopMoverToMove")]
     pub stop_mover_to_move: bool,
+    /// The draw's own endgame, as a CGP: the position after the play and
+    /// the draw, the bag empty, that the solve searched this draw from;
+    /// `None` for a draw that leaves tiles in the bag (or an older engine).
+    /// The solve may have looked only for a win there, or searched only a
+    /// few moves deep: `Engine::solve_line` solves it exactly.
+    #[serde(default, rename = "startCgp")]
+    pub start_cgp: Option<String>,
+    /// The mover's spread at `start_cgp`, and whether the mover is to move
+    /// there.
+    #[serde(default, rename = "startSpread")]
+    pub start_spread: i32,
+    #[serde(default, rename = "startMoverToMove")]
+    pub start_mover_to_move: bool,
 }
 
-/// A line's rest solved exactly (`Engine::solve_line`): the endgame's best
-/// line from where a pre-endgame line's search stopped.
+/// An endgame solved exactly (`Engine::solve_line`): its best line from a
+/// pre-endgame draw's position, or from where a draw's line's search
+/// stopped.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SolvedLine {
     /// Whether the search finished (else its time ran out, and the line is
@@ -373,6 +387,76 @@ pub struct Inference {
     pub racks: u64,
     pub leaves: Vec<InferredLeave>,
     pub letters: Vec<LetterOdds>,
+    /// What it says of their tiles and of the bag, in a few measures; `None`
+    /// when it weighed no racks, or from an engine that doesn't summarize.
+    #[serde(default)]
+    pub summary: Option<InferenceSummary>,
+}
+
+/// What an inference says of a group of the inferred player's tiles (the
+/// ones kept, or the ones an exchange threw back), against as many tiles
+/// drawn at random from the tiles they couldn't see.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InferredTiles {
+    /// How many tiles the group has.
+    pub count: u32,
+    /// Each letter's chance of being among them at least once, and a random
+    /// draw's, in the letter distribution's order (for the tiles kept, as
+    /// the inference's own `letters`).
+    pub letters: Vec<LetterOdds>,
+    /// Their mean value as a leave, in points, and a random draw's; `None`
+    /// for a whole rack, which has no leave value.
+    #[serde(default)]
+    pub leave_value: Option<f64>,
+    #[serde(default)]
+    pub leave_value_random: Option<f64>,
+    /// Their mean total face value, and a random draw's.
+    pub face_value: f64,
+    pub face_value_random: f64,
+    /// Their mean number of vowels, and a random draw's.
+    pub vowels: f64,
+    pub vowels_random: f64,
+}
+
+/// A bag's tiles, by the tile.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BagMeasures {
+    pub tiles: u32,
+    /// The mean value of a tile as a leave of one, in points.
+    pub tile_value: f64,
+    /// The mean face value of a tile.
+    pub face_value: f64,
+    /// The share of vowels, in percent.
+    pub vowel_pct: f64,
+}
+
+/// What an inference says of the inferred player's tiles and of the bag it
+/// leaves the player on turn, as the TUI shows it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InferenceSummary {
+    /// How it weighed the racks: by softmax at this temperature, in points,
+    /// or, when it is 0, by keeping those whose best play was within
+    /// `margin` points of the play made.
+    pub temperature: f64,
+    pub margin: f64,
+    /// How much the play told it about the rack, in bits: 1 more each time
+    /// it halves the draws left. `None` when not known.
+    #[serde(default)]
+    pub telegraphed_bits: Option<f64>,
+    /// The tiles kept; `None` for an exchange of the whole rack.
+    #[serde(default)]
+    pub kept: Option<InferredTiles>,
+    /// The tiles an exchange threw back; `None` for a play.
+    #[serde(default)]
+    pub thrown: Option<InferredTiles>,
+    /// The bag the player on turn draws from, `None` when it is empty, and a
+    /// full bag to compare it with.
+    #[serde(default)]
+    pub bag: Option<BagMeasures>,
+    pub full_bag: BagMeasures,
 }
 
 /// A move ranked by the pre-endgame solve.

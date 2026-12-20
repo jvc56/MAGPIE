@@ -26,7 +26,7 @@ const fn binding(action: &'static str, about: &'static str, default: &'static st
 
 /// The shortcuts that can be given other keys, in the order Help ▸
 /// Keyboard shortcuts and Settings list them.
-pub const BINDINGS: [Binding; 45] = [
+pub const BINDINGS: [Binding; 46] = [
     binding("newGame", "New game", "Ctrl+N"),
     binding("newGameTab", "New game in a new tab", "Ctrl+Shift+N"),
     binding("open", "Open a GCG", "Ctrl+O"),
@@ -101,6 +101,11 @@ pub const BINDINGS: [Binding; 45] = [
     ),
     binding("drawRack", "Draw a random rack from the tiles not on the board", "Ctrl+Shift+R"),
     binding("typeRack", "Type the rack", "Ctrl+R"),
+    binding(
+        "filter",
+        "Filter the move list: Moves, Sim, the PEG or the endgame (Escape clears it)",
+        "Ctrl+H",
+    ),
     binding(
         "exchange",
         "Exchange the rack tiles picked, putting the exchange in the Moves list; with none picked, go to the rack to pick them (Space, or their letters)",
@@ -492,6 +497,7 @@ impl AppState {
             "bonusDown" => self.step_selected_bonus(false),
             "drawRack" => self.draw_random_rack(),
             "typeRack" => self.type_rack(),
+            "filter" => self.open_filter(),
             "exchange" => {
                 // With none picked, the rack takes the keys, to pick them:
                 // no message box, which would take them instead.

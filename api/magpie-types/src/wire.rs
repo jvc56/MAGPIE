@@ -41,6 +41,8 @@ pub enum Request {
         census: bool,
         book: bool,
         late_game_wordmap: bool,
+        /// `-poolshift`'s value: "exact", or a weight.
+        pool_shift: String,
     },
     Lexica,
     Distribution {

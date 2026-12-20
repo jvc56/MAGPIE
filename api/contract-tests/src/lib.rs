@@ -415,6 +415,20 @@ pub async fn pre_endgame_solves(engine: &Engine, platform: &impl Platform, gcg: 
     let outcomes = outcomes.expect("a play's outcomes");
     assert!(!outcomes.rows.is_empty());
     assert!(outcomes.rows.iter().all(|row| row.weight > 0));
+    // A draw that empties the bag has its own endgame, which solves exactly
+    // apart from the analysis. Each draw here empties it, so each with a
+    // line has one; outcomes from the quick first pass, which searches no
+    // endgames, have neither.
+    assert!(outcomes
+        .rows
+        .iter()
+        .all(|row| row.pv.is_empty() || row.start_cgp.is_some()));
+    if let Some(row) = outcomes.rows.iter().find(|row| row.start_cgp.is_some()) {
+        let cgp = row.start_cgp.as_deref().unwrap_or_default();
+        let solved = engine.solve_line("CSW21", cgp, 10).await.unwrap();
+        assert!(!solved.lines.is_empty());
+        assert!(!row.start_mover_to_move);
+    }
     assert_eq!(engine.peg_outcomes("8A ZZZ").await.unwrap(), None);
 }
 
@@ -437,6 +451,27 @@ pub async fn inference_reads_the_last_play(engine: &Engine, platform: &impl Plat
         .letters
         .iter()
         .all(|odds| (0.0..=100.0).contains(&odds.pct)));
+    // Its summary: WAITE kept two tiles, which have a leave value, and threw
+    // none back; the bag is compared with a full one.
+    let summary = inference.summary.as_ref().expect("a summary");
+    let kept = summary.kept.as_ref().expect("tiles kept");
+    assert_eq!(kept.count, 2);
+    assert!(kept.leave_value.is_some() && kept.leave_value_random.is_some());
+    // Every letter's chance of being kept, as the inference's own.
+    assert_eq!(kept.letters.len(), inference.letters.len());
+    for odds in &kept.letters {
+        let listed = inference
+            .letters
+            .iter()
+            .find(|listed| listed.letter == odds.letter)
+            .expect("the letter listed");
+        assert!((odds.pct - listed.pct).abs() < 1e-6, "{odds:?} {listed:?}");
+        assert!((0.0..=100.0).contains(&odds.random_pct));
+    }
+    assert!(summary.thrown.is_none());
+    assert!(summary.telegraphed_bits.is_some_and(|bits| bits >= 0.0));
+    assert!(summary.bag.as_ref().is_some_and(|bag| bag.tiles > 0));
+    assert_eq!(summary.full_bag.tiles, 100);
 }
 
 /// Untimed play against the engine (D16): a deal, a human move, and the

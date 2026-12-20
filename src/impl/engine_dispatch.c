@@ -29,6 +29,7 @@
 #include "../ent/game.h"
 #include "../ent/heat_map.h"
 #include "../ent/inference_results.h"
+#include "../ent/inference_summary.h"
 #include "../ent/klv.h"
 #include "../ent/kwg.h"
 #include "../ent/leave_rack.h"
@@ -39,8 +40,10 @@
 #include "../ent/pat_eval.h"
 #include "../ent/player.h"
 #include "../ent/players_data.h"
+#include "../ent/pool_shift.h"
 #include "../ent/rack.h"
 #include "../ent/rack_info_table.h"
+#include "../ent/rack_value_table.h"
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/stats.h"
@@ -252,6 +255,10 @@ struct MagpieEngine {
   // Whether late-game searches keep the word map. A phone releases it for
   // the endgame's memory (D3).
   bool late_game_wordmap;
+  // The pool shift (-poolshift) of analyses and of the game context's
+  // moves: "exact", or a weight. Leaves without a rack value table that fits
+  // them take browser_game_pool_shift_fallback's in place of "exact".
+  char *pool_shift;
   // What the inference in the analysis handle's results was inferred from:
   // the position, and the settings of the inference itself
   // (sim_inference_key), when the last analysis was a sim whose inference
@@ -260,6 +267,12 @@ struct MagpieEngine {
   // than inferring again. The running sim's, kept once it finishes.
   char *sim_inference_key;
   char *running_sim_inference_key;
+  // The running analysis's inference summary as JSON (see
+  // write_inference_summary), made the first time an event writes it, and
+  // empty when the inference weighed no racks; NULL until then. Summing
+  // over the random leaves takes a good part of a second for a short play,
+  // and a sim that inferred first writes its inference with every snapshot.
+  char *inference_summary;
   // The running analysis, if any.
   analysis_kind_t analysis_kind;
   int64_t analysis_id;
@@ -324,6 +337,8 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->census = false;
   engine->book = false;
   engine->late_game_wordmap = true;
+  // MAGPIE's own default: off.
+  engine->pool_shift = string_duplicate("0");
   engine->analysis_kind = ANALYSIS_KIND_NONE;
   engine->analysis_id = 0;
   engine->stop_requested = false;
@@ -348,6 +363,7 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->words_ld = NULL;
   engine->sim_inference_key = NULL;
   engine->running_sim_inference_key = NULL;
+  engine->inference_summary = NULL;
   return engine;
 }
 
@@ -424,9 +440,11 @@ void magpie_engine_destroy(MagpieEngine *engine) {
   free(engine->data_paths);
   free(engine->wmp);
   free(engine->rit);
+  free(engine->pool_shift);
   free(engine->pending_analyze);
   free(engine->sim_inference_key);
   free(engine->running_sim_inference_key);
+  free(engine->inference_summary);
   string_builder_destroy(engine->queued_events);
   free(engine);
 }
@@ -599,12 +617,141 @@ static void write_move_fields(StringBuilder *sb, const Move *move,
   string_builder_destroy(text);
 }
 
+// Writes, under `key`, each letter's chance of being among `tiles`, and a
+// random draw's, in percent, in the letter distribution's order.
+static void write_summary_letters(StringBuilder *sb, const char *key,
+                                  const InferenceTilesSummary *tiles,
+                                  const LetterDistribution *ld, bool *first) {
+  StringBuilder *text = string_builder_create();
+  json_write_array_start(sb, key, first);
+  const int ld_size = ld_get_size(ld);
+  for (int ml = 0; ml < ld_size; ml++) {
+    if (ml > 0) {
+      string_builder_add_char(sb, ',');
+    }
+    bool letter_first = true;
+    json_write_object_start(sb);
+    string_builder_clear(text);
+    string_builder_add_user_visible_letter(text, ld, (MachineLetter)ml);
+    json_write_string_field(sb, "letter", string_builder_peek(text),
+                            &letter_first);
+    json_write_double_field(sb, "pct", 100.0 * tiles->letter_chance[ml],
+                            &letter_first);
+    json_write_double_field(sb, "randomPct",
+                            100.0 * tiles->letter_chance_random[ml],
+                            &letter_first);
+    json_write_object_end(sb);
+  }
+  json_write_array_end(sb);
+  string_builder_destroy(text);
+}
+
+// Writes, under `key`, what an inference's summary says of a group of the
+// player's tiles, the ones kept or the ones an exchange threw back: how many,
+// each letter's chance of being among them, and how their
+// value as a leave (when they have one), face value and vowels measure
+// against as many tiles drawn at random.
+static void write_summary_tiles(StringBuilder *sb, const char *key,
+                                const InferenceTilesSummary *tiles,
+                                const LetterDistribution *ld, bool *first) {
+  json_write_raw_key(sb, key, first);
+  bool inner = true;
+  json_write_object_start(sb);
+  json_write_int_field(sb, "count", tiles->count, &inner);
+  write_summary_letters(sb, "letters", tiles, ld, &inner);
+  if (tiles->has_leave_value) {
+    json_write_double_field(sb, "leaveValue", tiles->leave_value, &inner);
+    json_write_double_field(sb, "leaveValueRandom", tiles->leave_value_random,
+                            &inner);
+  }
+  json_write_double_field(sb, "faceValue", tiles->face_value, &inner);
+  json_write_double_field(sb, "faceValueRandom", tiles->face_value_random,
+                          &inner);
+  json_write_double_field(sb, "vowels", tiles->vowels, &inner);
+  json_write_double_field(sb, "vowelsRandom", tiles->vowels_random, &inner);
+  json_write_object_end(sb);
+}
+
+// Writes, under `key`, a bag's tiles by the tile: how many, the mean value of
+// one as a leave, its mean face value, and the share that are vowels, in
+// percent.
+static void write_summary_bag(StringBuilder *sb, const char *key,
+                              const BagSummary *bag, bool *first) {
+  json_write_raw_key(sb, key, first);
+  bool inner = true;
+  json_write_object_start(sb);
+  json_write_int_field(sb, "tiles", bag->tiles, &inner);
+  json_write_double_field(sb, "tileValue", bag->tile_value, &inner);
+  json_write_double_field(sb, "faceValue", bag->tile_face_value, &inner);
+  json_write_double_field(sb, "vowelPct", 100.0 * bag->vowel_share, &inner);
+  json_write_object_end(sb);
+}
+
+// Writes to `sb` the summary of what the inference says of the player's tiles
+// and of the bag it leaves the player on turn (see inference_summary.h), as
+// the TUI shows it: how it weighed the racks, how much the play told it, the
+// tiles kept and those an exchange threw back, and the bag beside a full one.
+// Writes nothing when the inference weighed no racks.
+static void write_inference_summary_object(StringBuilder *sb,
+                                           const Config *config,
+                                           InferenceResults *results) {
+  const LetterDistribution *ld = config_get_ld(config);
+  // The leaves are valued as the player whose play was inferred values them.
+  const Game *game = config_get_game(config);
+  const KLV *klv = player_get_klv(
+      game_get_player(game, 1 - game_get_player_on_turn_index(game)));
+  InferenceSummary summary;
+  inference_summary_fill(results, ld, klv, &summary);
+  if (!summary.valid) {
+    return;
+  }
+  BagSummary full_bag;
+  bag_summary_fill_full(ld, klv, &full_bag);
+  bool inner = true;
+  json_write_object_start(sb);
+  json_write_double_field(sb, "temperature", summary.temperature, &inner);
+  json_write_double_field(sb, "margin", summary.equity_margin, &inner);
+  if (summary.telegraphed_bits >= 0.0) {
+    json_write_double_field(sb, "telegraphedBits", summary.telegraphed_bits,
+                            &inner);
+  }
+  if (summary.kept.count > 0) {
+    write_summary_tiles(sb, "kept", &summary.kept, ld, &inner);
+  }
+  if (summary.thrown.count > 0) {
+    write_summary_tiles(sb, "thrown", &summary.thrown, ld, &inner);
+  }
+  if (summary.bag.tiles > 0) {
+    write_summary_bag(sb, "bag", &summary.bag, &inner);
+  }
+  write_summary_bag(sb, "fullBag", &full_bag, &inner);
+  json_write_object_end(sb);
+}
+
+// Writes "summary" (see write_inference_summary_object) from
+// `*summary_cache`, making it first when it is NULL. Writes nothing when the
+// inference weighed no racks.
+static void write_inference_summary(StringBuilder *sb, const Config *config,
+                                    InferenceResults *results,
+                                    char **summary_cache, bool *first) {
+  if (!*summary_cache) {
+    StringBuilder *summary = string_builder_create();
+    write_inference_summary_object(summary, config, results);
+    *summary_cache = string_builder_dump_and_destroy(summary, NULL);
+  }
+  if ((*summary_cache)[0] == '\0') {
+    return;
+  }
+  json_write_raw_key(sb, "summary", first);
+  string_builder_add_string(sb, *summary_cache);
+}
+
 // Writes "inference": what the opponent played (their tiles and score, or how
 // many they exchanged), the leaves they most likely kept, best first (with
 // what they exchanged, for an exchange), and each letter's chance to be among
 // them against its chance in a random draw.
 static void write_inference_results(StringBuilder *sb, const Config *config,
-                                    bool *first) {
+                                    char **summary_cache, bool *first) {
   InferenceResults *results = config_get_inference_results(config);
   const LetterDistribution *ld = config_get_ld(config);
   const int ld_size = ld_get_size(ld);
@@ -702,19 +849,21 @@ static void write_inference_results(StringBuilder *sb, const Config *config,
     json_write_object_end(sb);
   }
   json_write_array_end(sb);
+  write_inference_summary(sb, config, results, summary_cache, &inner);
   json_write_object_end(sb);
   string_builder_destroy(text);
 }
 
 // Writes "seconds" and, once the inference has finished, "inference".
 static void write_inference(StringBuilder *sb, const Config *config,
-                            double seconds, bool done, bool *first) {
+                            double seconds, bool done, char **summary_cache,
+                            bool *first) {
   json_write_double_field(sb, "seconds", seconds, first);
   const InferenceResults *results = config_get_inference_results(config);
   if (!done || !inference_results_get_valid_for_current_game_state(results)) {
     return;
   }
-  write_inference_results(sb, config, first);
+  write_inference_results(sb, config, summary_cache, first);
 }
 
 // Writes "plays":[...] from the sim's display copy, sorted best first.
@@ -804,7 +953,8 @@ static void write_sim_play_plies(StringBuilder *sb, const SimmedPlay *play,
 // pre-endgame adjustments), in points, which grades a play that sims best
 // though it looked worse.
 static void write_sim_plays(StringBuilder *sb, const Config *config,
-                            double seconds, bool finished, bool *first) {
+                            double seconds, bool finished, char **summary_cache,
+                            bool *first) {
   const OpeningBookRecord *record = config_get_opening_book_record(config);
   if (record) {
     write_book_plays(sb, config, record, first);
@@ -827,7 +977,7 @@ static void write_sim_plays(StringBuilder *sb, const Config *config,
     // as an explicit infer set it (config.c), so what says it is this sim's
     // is the sim having drawn from it, which it does only once it finished.
     if (!inference_results_get_interrupted(inference)) {
-      write_inference_results(sb, config, first);
+      write_inference_results(sb, config, summary_cache, first);
     }
   }
   json_write_array_start(sb, "plays", first);
@@ -1315,16 +1465,51 @@ static void request_hello(StringBuilder *reply, int64_t id) {
   json_write_object_end(reply);
 }
 
+// Whether a configure request's "poolShift" is one MAGPIE takes: "exact",
+// or a weight from 0 to POOL_SHIFT_MAX_WEIGHT_MILLI thousandths in plain
+// digits.
+static bool pool_shift_setting_is_valid(const char *pool_shift) {
+  if (strings_equal(pool_shift, "exact")) {
+    return true;
+  }
+  const size_t length = strlen(pool_shift);
+  if (length == 0 || length > MAGPIE_ENGINE_MAX_OPTION_VALUE_LENGTH) {
+    return false;
+  }
+  int dots = 0;
+  int digits = 0;
+  for (size_t char_idx = 0; char_idx < length; char_idx++) {
+    const char character = pool_shift[char_idx];
+    if (character == '.') {
+      dots++;
+    } else if (character >= '0' && character <= '9') {
+      digits++;
+    } else {
+      return false;
+    }
+  }
+  return dots <= 1 && digits > 0 &&
+         strtod(pool_shift, NULL) * 1000.0 <=
+             (double)POOL_SHIFT_MAX_WEIGHT_MILLI;
+}
+
 static void request_configure(MagpieEngine *engine, const JsonValue *request,
                               StringBuilder *reply, int64_t id) {
   const char *wmp = json_get_string_or_null(request, "wmp");
   const char *rit = json_get_string_or_null(request, "rit");
+  const char *pool_shift = json_get_string_or_null(request, "poolShift");
   const int threads = json_get_int_or(request, "threads", engine->threads);
   if ((wmp && !table_setting_is_valid(wmp)) ||
-      (rit && !table_setting_is_valid(rit)) || threads < 1 ||
+      (rit && !table_setting_is_valid(rit)) ||
+      (pool_shift && !pool_shift_setting_is_valid(pool_shift)) || threads < 1 ||
       threads > MAGPIE_ENGINE_MAX_THREADS) {
     write_error_reply(reply, id, "Invalid engine settings.");
     return;
+  }
+  if (pool_shift) {
+    free(engine->pool_shift);
+    engine->pool_shift = string_duplicate(pool_shift);
+    browser_game_context_set_pool_shift(engine->game, pool_shift);
   }
   if (wmp) {
     free(engine->wmp);
@@ -2551,6 +2736,29 @@ static void keep_finished_sim_inference(MagpieEngine *engine,
   }
 }
 
+// Runs `settings`, a "set" command, on the analysis handle with the
+// engine's pool shift. With "exact" for leaves that have no rack value table
+// that fits them, it fails as it would without one, and runs again with the
+// linear shift in their place (browser_game_pool_shift_fallback): an
+// analysis never fails for want of one.
+static cmd_exit_code run_with_pool_shift(MagpieEngine *engine,
+                                         const char *settings) {
+  char *command =
+      get_formatted_string("%s -poolshift %s", settings, engine->pool_shift);
+  cmd_exit_code result = magpie_run_sync(engine->analysis, command);
+  free(command);
+  if (result != MAGPIE_SUCCESS && strings_equal(engine->pool_shift, "exact")) {
+    // Whatever else failed fails again, and says so.
+    free(magpie_get_and_clear_error(engine->analysis));
+    char *fallback = browser_game_pool_shift_fallback();
+    command = get_formatted_string("%s -poolshift %s", settings, fallback);
+    result = magpie_run_sync(engine->analysis, command);
+    free(command);
+    free(fallback);
+  }
+  return result;
+}
+
 static void request_analyze(MagpieEngine *engine, const JsonValue *request,
                             const char *request_json, StringBuilder *reply,
                             int64_t id) {
@@ -2683,7 +2891,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     free(settings);
     settings = with_book;
   }
-  const cmd_exit_code set_result = magpie_run_sync(engine->analysis, settings);
+  const cmd_exit_code set_result = run_with_pool_shift(engine, settings);
   free(settings);
   if (set_result != MAGPIE_SUCCESS) {
     free(option_arguments);
@@ -2804,6 +3012,8 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   }
   engine->analysis_kind = kind;
   engine->analysis_id = id;
+  free(engine->inference_summary);
+  engine->inference_summary = NULL;
   engine->stop_requested = false;
   engine->pause_requested = false;
   engine->pause_reported = false;
@@ -3730,6 +3940,19 @@ static void request_import_lexicon(const MagpieEngine *engine,
     }
   }
   if (!message) {
+    // The full racks' values of those leaves, when they have them, for the
+    // exact leave values (-poolshift exact): without them the lexicon plays
+    // with the linear pool shift in their place.
+    ErrorStack *rvt_errors = error_stack_create();
+    RackValueTable *rvt =
+        rack_value_table_create(engine->data_paths, leaves, false, rvt_errors);
+    if (rvt && error_stack_is_empty(rvt_errors)) {
+      rack_value_table_write(rvt, data_dir, name, rvt_errors);
+    }
+    rack_value_table_destroy(rvt);
+    error_stack_destroy(rvt_errors);
+  }
+  if (!message) {
     char *language_file = data_filepaths_get_writable_filename(
         data_dir, name, DATA_FILEPATH_TYPE_LEXICON_LANGUAGE, errors);
     if (error_stack_is_empty(errors)) {
@@ -3747,8 +3970,9 @@ static void request_import_lexicon(const MagpieEngine *engine,
   if (message) {
     // What was written goes: a word graph alone would list as a lexicon.
     const data_filepath_t written[] = {DATA_FILEPATH_TYPE_KWG,
-                                       DATA_FILEPATH_TYPE_KLV};
-    for (int type_idx = 0; type_idx < 2; type_idx++) {
+                                       DATA_FILEPATH_TYPE_KLV,
+                                       DATA_FILEPATH_TYPE_RACK_VALUE_TABLE};
+    for (int type_idx = 0; type_idx < 3; type_idx++) {
       char *path = get_filepath(data_dir, name, written[type_idx]);
       (void)remove(path);
       free(path);
@@ -3871,11 +4095,13 @@ static void request_command(MagpieEngine *engine, const JsonValue *request,
   json_write_object_end(reply);
 }
 
-// Solves the endgame at `cgp`, the position where a pre-endgame line's search
-// stopped, for the rest of the line exactly, within `seconds`, and replies
-// with its line as an endgame analysis's lines are written. It runs on a
-// handle of its own, without the word map or rack info table, with a small
-// transposition table: the analysis keeps its results and its tables.
+// Solves the endgame at `cgp` exactly, within `seconds`, and replies with its
+// line as an endgame analysis's lines are written: a pre-endgame draw's own
+// endgame (its startCgp), which the solve may have searched only for a win or
+// only a few moves deep, or where a draw's line's search stopped (stopCgp),
+// for the rest of the line. It runs on a handle of its own, without the word
+// map or rack info table, with a small transposition table: the analysis
+// keeps its results and its tables.
 static void request_solve_line(MagpieEngine *engine, const JsonValue *request,
                                StringBuilder *reply, int64_t id) {
   const char *lexicon = string_or_empty(request, "lexicon");
@@ -4255,7 +4481,7 @@ static void write_challenge_decision(StringBuilder *sb, const Config *config,
 
 // --- Events ----------------------------------------------------------------
 
-static void write_snapshot_event(const MagpieEngine *engine, StringBuilder *sb,
+static void write_snapshot_event(MagpieEngine *engine, StringBuilder *sb,
                                  const char *event, bool *first_event) {
   if (!*first_event) {
     string_builder_add_char(sb, ',');
@@ -4275,7 +4501,8 @@ static void write_snapshot_event(const MagpieEngine *engine, StringBuilder *sb,
     break;
   case ANALYSIS_KIND_INFER:
     write_inference(sb, config, analysis_seconds(engine),
-                    strings_equal(event, "finished"), &first);
+                    strings_equal(event, "finished"),
+                    &engine->inference_summary, &first);
     break;
   case ANALYSIS_KIND_PEG:
     write_peg_plays(sb, config, analysis_seconds(engine),
@@ -4291,7 +4518,8 @@ static void write_snapshot_event(const MagpieEngine *engine, StringBuilder *sb,
     break;
   default:
     write_sim_plays(sb, config, analysis_seconds(engine),
-                    strings_equal(event, "finished"), &first);
+                    strings_equal(event, "finished"),
+                    &engine->inference_summary, &first);
     break;
   }
 }

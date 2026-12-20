@@ -103,6 +103,7 @@ fn configure_request(config: &EngineConfig) -> Request {
         census: config.budget.census,
         book: config.budget.opening_book,
         late_game_wordmap: config.budget.late_game_wordmap,
+        pool_shift: config.budget.pool_shift.wire_value().into(),
     }
 }
 
@@ -548,9 +549,10 @@ impl Engine {
         reply_field(&reply, "outcomes")
     }
 
-    /// The endgame at `cgp` (a pre-endgame line's `stop_cgp`) solved
-    /// exactly within `seconds`, apart from the analysis, whose results
-    /// stay: its best line, from the player to move there.
+    /// The endgame at `cgp` (a pre-endgame draw's `start_cgp`, or its
+    /// line's `stop_cgp`) solved exactly within `seconds`, apart from the
+    /// analysis, whose results stay: its best line, from the player to move
+    /// there.
     pub async fn solve_line(
         &self,
         lexicon: &str,

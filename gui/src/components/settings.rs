@@ -566,13 +566,13 @@ fn image_look_settings(
 }
 
 /// Settings ▸ Move generation ▸ Columns shown: a box for each column of
-/// the Moves and Sim lists but the play's own, Raw among them. The Sim
-/// tab's own columns (BU, It and the plies) are in Settings ▸ Simulation.
+/// the Moves and Sim lists but the play's own, Raw, BU, It and the plies'
+/// among them. How many plies have columns is Settings ▸ Simulation's.
 fn play_columns_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
     // A column's label, its title and the setting that shows it.
     type ColumnField = fn(&mut Settings) -> &mut bool;
     type Column = (&'static str, &'static str, ColumnField);
-    let columns: [Column; 8] = [
+    let columns: [Column; 12] = [
         ("#", "Rank: each play's place in the list", |settings| &mut settings.play_columns.rank),
         ("Sc", "Score", |settings| &mut settings.play_columns.score),
         ("Lv", "Leave: the tiles the play keeps", |settings| &mut settings.play_columns.leave),
@@ -589,6 +589,16 @@ fn play_columns_setting(mut settings: Signal<Settings>, current: &Settings) -> E
             &mut settings.play_columns.equity
         }),
         ("W%", "Win percentage, from a sim", |settings| &mut settings.play_columns.win),
+        ("BU", "Blended utility: win % blended with spread, which a sim ranks the plays by. Hidden at first", |settings| {
+            &mut settings.show_utility
+        }),
+        ("It", "Iterations: how many rollouts each play got in a sim", |settings| &mut settings.show_iterations),
+        ("PnS", "Each ply's mean score in a sim (P1S, P2S, …), for as many plies as Settings ▸ Simulation shows", |settings| {
+            &mut settings.play_columns.ply_scores
+        }),
+        ("PnB", "Each ply's bingo chance in a sim (P1B, P2B, …), for as many plies as Settings ▸ Simulation shows", |settings| {
+            &mut settings.play_columns.ply_bingos
+        }),
     ];
     let mut snapshot = current.clone();
     let rows: Vec<(&str, &str, ColumnField, bool)> = columns
@@ -599,7 +609,7 @@ fn play_columns_setting(mut settings: Signal<Settings>, current: &Settings) -> E
         div { class: "setting-row column-choices",
             span {
                 class: "setting-label",
-                title: "The columns the Moves and Sim lists show, beside each play. The Sim tab's BU, It and plies' columns are in Settings ▸ Simulation",
+                title: "The columns the Moves and Sim lists show, beside each play. How many plies have columns is in Settings ▸ Simulation",
                 "Columns shown:"
             }
             div { class: "column-checks", role: "group", "aria-label": "Columns shown",
@@ -1546,6 +1556,7 @@ fn game_settings(state: AppState, current: &Settings) -> Element {
                 }
             }
         }
+        {pool_shift_setting(state, current)}
     }
 }
 
@@ -1632,7 +1643,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
         h4 { class: "settings-subhead", "Analyze game" }
         CheckSetting {
             label: "Show each turn as it is analyzed",
-            title: "Go to each turn as Analyze game reaches it, with its sim or solve in the Engine panel, while the history and Engine panels are apart and you stay on the turn it last showed. Off, the board stays where you leave it",
+            title: "Go to each turn as Analyze game reaches it, with its sim or solve in the Engine panel, while you stay on the turn it last showed. Off, the board stays where you leave it",
             checked: current.analysis_follow,
             onchange: move |on| settings.write().analysis_follow = on,
         }
@@ -1677,7 +1688,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             onchange: move |tiles: f64| settings.write().analysis_peg_max_bag = tiles as u32,
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "Win or loss: a move that keeps the result is optimal however many points it costs, and one that loses it is a blunder. Exact spread also sizes a mistake by the spread it costs", "Grade endgames on:" }
+            span { class: "setting-label", title: "Win or loss: a move that keeps the result is optimal however many points it costs, and one that loses it is a blunder. Exact spread also sizes a mistake that keeps the result by the points it costs, as the win % scale at 2.26 points a percent: up to 7 an inaccuracy, up to 16 a mistake, more a blunder", "Grade endgames on:" }
             select {
                 onchange: move |event| settings.write().analysis_endgame_spread = event.value() == "spread",
                 option { value: "result", selected: !current.analysis_endgame_spread, "Win or loss" }
@@ -1712,6 +1723,24 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             title: "Macondo's scale: up to 3% win lost is an inaccuracy, up to 7% a mistake, more a blunder; the summary adds the mistake index. Off, each is just a mistake",
             checked: current.analysis_sized,
             onchange: move |on| settings.write().analysis_sized = on,
+        }
+        CheckSetting {
+            label: "Reuse my sims",
+            title: "A turn you simulated yourself, at the plies Simulation sets, is graded by your sim rather than simulated again, if your sim has the move played (spoilers hidden or not). Off, Analyze game simulates it, and its sim replaces yours",
+            checked: current.analysis_reuse_sim,
+            onchange: move |on| settings.write().analysis_reuse_sim = on,
+        }
+        CheckSetting {
+            label: "Reuse my pre-endgame solves",
+            title: "A turn whose pre-endgame you solved yourself, by win % (Ignore spread on), is graded by your solve rather than solved again, if it has the move played. Off, Analyze game solves it, and its solve replaces yours",
+            checked: current.analysis_reuse_peg,
+            onchange: move |on| settings.write().analysis_reuse_peg = on,
+        }
+        CheckSetting {
+            label: "Reuse my endgame solves",
+            title: "A turn whose endgame you solved yourself is graded by your solve rather than solved again, if it has the move played. Off, Analyze game solves it, and its solve replaces yours",
+            checked: current.analysis_reuse_endgame,
+            onchange: move |on| settings.write().analysis_reuse_endgame = on,
         }
         CheckSetting {
             label: "Win % graph under the history's summary",
@@ -2213,6 +2242,21 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 onclick: move |_| dialog.set(Some(Dialog::Settings(section))),
                 "More"
             }
+            if matches!(tab, EngineTab::Moves | EngineTab::Sim | EngineTab::Solve) {
+                {
+                    let open = *state.filter_shown.read() || !state.move_filter.read().trim().is_empty();
+                    rsx! {
+                        button {
+                            class: "quiet filter-chip",
+                            r#type: "button",
+                            "aria-pressed": open,
+                            title: if open { "Clear the filter and hide it (Escape in the filter)" } else { "Filter the list: by a square, a word's start, exchanges or how many (Ctrl+H)" },
+                            onclick: move |_| if open { state.close_filter() } else { state.open_filter() },
+                            "Filter"
+                        }
+                    }
+                }
+            }
             if tab == EngineTab::Moves {
                 button {
                     class: "quiet clear-list",
@@ -2555,6 +2599,34 @@ fn threat_count_setting(
                     state.find_threats();
                 }
             },
+        }
+    }
+}
+
+/// How leaves are valued for the tiles unseen now (-poolshift, one of
+/// MAGPIE's game setup options): in Moves, in a sim's candidates and at its
+/// root, and in MAGPIE's own play.
+fn pool_shift_setting(state: AppState, current: &Settings) -> Element {
+    use magpie_client::types::PoolShift;
+    rsx! {
+        label { class: "setting-row",
+            span {
+                class: "setting-label",
+                title: "A leave's value is an average over the tiles a typical game leaves unseen; the pool shift values it for the tiles unseen now. Exact: the mean value of the full racks the leave can become from them, for Moves and a sim's candidates, with the sim's rollouts shifting the exact values of its own pool linearly; a lexicon whose leaves have no table of full racks' values (a .rvt file) gets Linear instead. Linear: a first-order correction, at weight 1.2. Off: the leave values as they are. It applies while the bag holds at least a rack, to plays from a full rack.",
+                "Pool shift:"
+            }
+            select {
+                onchange: move |event| {
+                    state.set_pool_shift(match event.value().as_str() {
+                        "linear" => PoolShift::Linear,
+                        "off" => PoolShift::Off,
+                        _ => PoolShift::Exact,
+                    });
+                },
+                option { value: "exact", selected: current.pool_shift == PoolShift::Exact, "Exact" }
+                option { value: "linear", selected: current.pool_shift == PoolShift::Linear, "Linear" }
+                option { value: "off", selected: current.pool_shift == PoolShift::Off, "Off" }
+            }
         }
     }
 }
@@ -2914,21 +2986,9 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
                 option { value: "equity", selected: current.sim_sort == SimSort::Equity, "Equity" }
             }
         }
-        CheckSetting {
-            label: "Show each play's blended utility",
-            title: "A BU column in the plays' table: the blended utility of win % and spread that the sim ranks the plays by",
-            checked: current.show_utility,
-            onchange: move |checked| settings.write().show_utility = checked,
-        }
-        CheckSetting {
-            label: "Show each play's iterations",
-            title: "An It (iterations) column in the plays' table: the rollouts each play got",
-            checked: current.show_iterations,
-            onchange: move |checked| settings.write().show_iterations = checked,
-        }
         NumberSetting {
             label: "Plies shown in the table",
-            title: "How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of that play",
+            title: "How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of that play. Settings ▸ Move generation ▸ Columns shown hides either column, and BU and It",
             value: current.show_plies as f64,
             min: 0.0,
             max: 10.0,

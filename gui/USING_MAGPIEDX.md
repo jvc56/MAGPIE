@@ -71,17 +71,38 @@ arrangement of columns that gives the board the most room in your window.
 new tab… (Ctrl+Shift+N). Pick the lexicon, the challenge rule, the
 opponent (another player, or MAGPIE) and the players' names.
 
-**A GCG file.** Choose **MAGPIEdx ▸ Open GCG…** (Ctrl+O) and drop files on
-its drop zone or choose them. You can also paste GCG text, a CGP or a
-share link into the box under it. Several files open in tabs of their
-own.
+**A GCG file.** Drop GCG files anywhere on the window, or choose
+**MAGPIEdx ▸ Open GCG…** (Ctrl+O) and drop files on its drop zone or
+choose them. You can also paste GCG text, a CGP or a share link into the
+box under it. Several files open in tabs of their own. Files dropped on
+the window open as files from the Finder do (below).
+
+On desktop, GCG files also open the way documents do: name them when you
+start the app (`magpiedx game1.gcg game2.gcg`), or on a Mac open them with
+MAGPIE from the Finder (double-click, Open With, or drop them on its Dock
+icon), whether or not it's running already. Each opens in a new tab beside
+the one shown, and the games you had open stay, unless the tab shown holds
+only a new game with nothing played yet, which the first file replaces. A file already open in a tab, unchanged, shows
+that tab.
 
 **From the Load box** in the top bar, type or paste any of these and press
 Enter or click **Load** (Ctrl+Shift+Enter, or Ctrl+click on Load, opens it
 in a new tab):
 
-- a cross-tables game's id (its number) or its annotated game link
-- a Woogles game's id or its `woogles.io/game/…` link
+- a cross-tables game's id (its number, such as `62879`), or a link to it:
+  - its page, `cross-tables.com/annotated/62879`, with or without `www.`
+    and `http://` or `https://`. A link that ends in `#N`, as the page's
+    does once you step through the game, opens at the same position: after
+    the game's first N events, counted as cross-tables counts them (each
+    play, exchange, pass, challenge and the end's rack points)
+  - the old page, `cross-tables.com/annotated.php?u=62879`
+  - its GCG, such as
+    `us-central1-xt-firebase.cloudfunctions.net/annotatedGcg?id=62879`
+- a Woogles game's id (such as `ebqzNXZoR5`) or its `woogles.io/game/…`
+  link. A link with `?turn=N`, as Woogles' own are when you step through
+  a game, opens where Woogles does: at the start of the game's Nth turn,
+  counted as Woogles counts them (a play and its challenge bonus, or the
+  last play and the points for going out, are one turn)
 - the URL of any GCG file on the web. In the browser, this works only for
   sites that let other sites read their files; if one doesn't, download
   the file and open it with Open GCG….
@@ -89,6 +110,17 @@ in a new tab):
 - a MAGPIE share link, which opens the position or game it shares
 - on desktop, the path of a GCG or CGP file on your computer. A file of
   several CGPs, one a line, lists them so you can choose one.
+
+A game the box downloads (a cross-tables or Woogles game, or a GCG's URL)
+is looked up as you type or paste it, and shows under the box once it's
+found: its players, and what the site says of where and when it was played
+(a cross-tables game's event, round and date; on desktop, a Woogles
+game's players' ratings, its tournament or league and round, and the day
+it was played), its lexicon and its score, with "so far" for a Woogles
+game still being played.
+That's the game Load opens: Enter, Load or clicking it (Ctrl+click: in a new
+tab) opens it without downloading it again. If there's no such game, the
+box says so there instead. Escape hides it until you change the text.
 
 Paste a game's GCG text, or several CGPs, into Open GCG…'s box instead.
 
@@ -348,13 +380,23 @@ equities, and in the endgame, where the endgame adjustment takes their
 place. Click a column heading to sort by it, high to low; click it again
 to reverse the order. **Settings ▸ Move generation ▸ Columns shown** hides
 any of these but the play, in the Moves and Sim lists both, and shows Raw
-(the score and the leave's own value, without pool shift or PAT).
+(the score and the leave's own value, without pool shift or PAT). It has
+the Sim list's own columns too: BU, It, and each ply's score (PnS) and
+bingo chance (PnB), which it hides apart.
 
 - **Plays** sets how many plays are listed. Settings ▸ Move generation
   can list a different number depending on how many tiles are in the bag.
 - **Add Move** (or Enter in the Move box) adds a play you type, at its
   rank.
 - **Clear list** empties the list until **Generate** (Ctrl+G).
+- **Filter** (Ctrl+H) opens a box over the list that keeps only the plays
+  you name, as the command line's `shmoves` does: a square (`8D`) for the
+  plays starting there, a word's first letters (`ZO`, played-through
+  letters included), both (`4K OY`), `-` for exchanges and passes (`- OO`
+  for exchanges of tiles starting OO), or a number (`5`) for the first
+  plays. It works in Moves, Sim, and the PEG and Endgame lists, and is
+  hidden until you open it. A line under the box says what it keeps, and
+  Escape or **Clear** empties and hides it.
 - Select plays and use the bar that appears to **Sim** just those plays
   (or solve the **PEG** or **Endgame** over them, when the bag allows),
   **Commit** one, or **Remove** them.
@@ -382,8 +424,8 @@ nearly won or lost. The table lists the plays in that order by default.
 - **W%** and **Eq** are the play's win chance and average equity over its
   rollouts. The muted ± beside them is the margin of error (its confidence
   level is in Settings ▸ Simulation).
-- **BU**, shown when **Show each play's blended utility** is on (Settings
-  ▸ Simulation), is the play's blended utility, as a percentage.
+- **BU**, shown when it is ticked in **Columns shown** (Settings ▸ Move
+  generation), is the play's blended utility, as a percentage.
 - **Order the plays by** (Settings ▸ Simulation) lists them by win % or
   equity instead. Clicking a column heading sorts by that column.
 - **Blended utility: win % weight, spread weight and spread scale**
@@ -503,17 +545,27 @@ For most pre-endgames with 1 or 2 tiles in the bag, and a full solve with
 
 - Plays are grouped by how deep they've been solved and ranked by win %.
   Each shows its wins, ties and losses across the draws.
-- Click a play to see its draws: the tiles drawn, the final spread, how
-  many of the possible draws go that way, and the line played out.
-- Click a draw to open its line move by move, and choose a move to see the
-  board after it.
+- Click a play to see its draws, in the Endgame tab's columns: ✓ when the
+  draw's spread is exact or ≈ when it's an estimate, the tiles drawn, how
+  many of the possible draws go that way (W), the opponent's reply and its
+  score when the solve found the best line, the final spread (or the
+  result), the value (how much spread the draw's endgame gains or loses)
+  and the depth it was searched to.
+- Click a draw to open the rest of its line, a move a row with the spread
+  and value after each, as in the Endgame tab, and choose a move to see
+  the board after it. A draw whose best line the solve didn't find is
+  solved exactly when you open it, which takes a moment: its row then
+  shows the exact spread, the reply and a ✓.
 - While it runs, the **In progress** table shows what the solve is working
   on.
 
 **Ignore spread** (on at first) makes the solve look only for wins, which
-is much faster. Spreads it shows are then estimates, marked ≈. Turn it off
-to solve every draw exactly for its spread, which helps in games that
-aren't close, where every play wins or every play loses.
+is much faster. It then proves only whether each draw wins, ties or loses,
+so that is all a draw shows until you open it. Turn it off to solve every
+draw for its spread, which helps in games that aren't close, where every
+play wins or every play loses. With endgames only a few moves deep (the
+**move endgames** chip), those spreads can differ from the exact ones,
+which opening a draw finds.
 
 ### Endgame
 
@@ -545,6 +597,14 @@ game.
   and simmed with more.
 - With the bag empty, the endgame is solved.
 - A phony is analyzed as if it was challenged off.
+- **Your own analyses count.** A turn you already simmed, or whose
+  pre-endgame or endgame you solved, as you went through the game, is
+  graded by your analysis rather than analyzed again, as long as it has
+  the move played (spoilers hidden or not). Your sim must be at the plies
+  Settings ▸ Simulation sets, and your pre-endgame solve by win %.
+  **Reuse my sims**, **Reuse my pre-endgame solves** and **Reuse my
+  endgame solves** turn this off for each kind: Analyze game then
+  analyzes those turns itself, and its analysis replaces yours.
 
 **Grades** use Macondo's scale, by how much win % a move lost against the
 best move found, from least to most:
@@ -564,9 +624,13 @@ best move found, from least to most:
   optimal, and the more equity it gives up, the worse its grade. With a
   rack or fewer in the bag, win % (and in the endgame, spread) decides as
   usual.
-- In an endgame, a move that changes the result is a blunder. One that
-  keeps it is graded by the spread it costs, or always optimal with
-  **Grade endgames on** set to Win or loss.
+- In an endgame, a move that changes the result is a blunder: it loses
+  100% win for a win turned into a loss, 50% for a win into a tie or a
+  tie into a loss. One that keeps the result is graded by the points it
+  costs: the win % scale at 2.26 points a percent (under 1 optimal, up
+  to 7 an inaccuracy, up to 16 a mistake, more a blunder), or always optimal with
+  **Grade endgames on** set to Win or loss. The report shows both, the
+  win % lost and the points lost as equity lost.
 - An optimal move that was 10 points the best by plain static equity is
   **! great**, and one 20 points behind **!! brilliant**.
 - A **missed bingo** is a turn where the best move was a bingo no bingo was played.

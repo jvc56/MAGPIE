@@ -10,10 +10,11 @@ use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
-    join_letters, move_key, split_letters, typed_placement_tiles, AnalysisEvent, AnalysisRequest,
-    AnalysisSnapshot, ChallengeRule, Distribution, EndgameLine, EndgameMove, EndgameParams,
-    EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams, Inference,
-    LexiconInfo, Move, MoveKey, MoveKind, PegParams, PlyStat, Position, SimAdjustment, SimParams,
+    display_letter, join_letters, move_key, split_letters, typed_placement_tiles, AnalysisEvent,
+    AnalysisRequest, AnalysisSnapshot, ChallengeRule, Distribution, EndgameLine, EndgameMove,
+    EndgameParams, EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams,
+    Inference, LexiconInfo, Move, MoveKey, MoveKind, PegParams, PlyStat, Position, SimAdjustment,
+    SimParams,
 };
 use magpie_client::{AnalysisHandle, Engine};
 use serde::{Deserialize, Serialize};
@@ -290,12 +291,10 @@ pub struct Choice {
 /// What a pre-endgame solve says of a move.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PegChoice {
-    /// Mean spread over the draw orders, when known.
+    /// Mean spread over the draw orders, when known: not from a solve that
+    /// looks only for wins, which proves each draw's result and not its
+    /// spread.
     pub spread: Option<f64>,
-    /// Without `spread` (a solve that looks only for wins), an estimate of
-    /// it: the mean of the spreads its draws' lines end with.
-    #[serde(default)]
-    pub spread_estimate: Option<f64>,
     /// Wins, ties and losses over the draw orders, as "5–1–2"; empty when
     /// the move was cut short.
     pub record: String,
@@ -540,8 +539,10 @@ pub enum HistoryGrades {
 
 /// The columns of the Moves and Sim lists that Settings ▸ Move generation
 /// can hide, each shown at first: the rank (#), score (Sc), leave (Lv),
-/// leave value (Val), PAT, equity (Eq) and win % (W%). The play itself
-/// always shows; Raw, BU, It and the plies have settings of their own.
+/// leave value (Val), PAT, equity (Eq), win % (W%), and each ply's mean
+/// score (PnS) and bingo chance (PnB). The play itself always shows; Raw,
+/// BU and It have settings of their own, which that setting shows too,
+/// and Plies shown says how many plies have columns.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PlayColumns {
@@ -552,6 +553,8 @@ pub struct PlayColumns {
     pub pat: bool,
     pub equity: bool,
     pub win: bool,
+    pub ply_scores: bool,
+    pub ply_bingos: bool,
 }
 
 impl Default for PlayColumns {
@@ -564,6 +567,8 @@ impl Default for PlayColumns {
             pat: true,
             equity: true,
             win: true,
+            ply_scores: true,
+            ply_bingos: true,
         }
     }
 }
@@ -664,14 +669,21 @@ pub struct Settings {
     pub analysis_rlamc: crate::game_analysis::AnalysisRlamc,
     pub analysis_rlamc_bag: u32,
     pub analysis_sized: bool,
+    /// Whether Analyze game takes a turn's own sim, pre-endgame solve and
+    /// endgame solve, one run at the turn rather than by Analyze game, in
+    /// place of searching the turn again: each on at first. Off, it
+    /// searches that kind of turn itself, and its analysis replaces the
+    /// turn's.
+    pub analysis_reuse_sim: bool,
+    pub analysis_reuse_peg: bool,
+    pub analysis_reuse_endgame: bool,
     /// Whether the win % graph shows under the history's analysis summary,
     /// and under a game's turns in a report (win_graph.rs); hidden, its
     /// heading's Show shows it.
     pub win_graph_history: bool,
     pub win_graph_report: bool,
     /// Whether Analyze game goes to each turn as it reaches it, showing its
-    /// analysis in the Engine panel, while the history and Engine panels
-    /// are apart and you haven't gone elsewhere.
+    /// analysis in the Engine panel, while you haven't gone elsewhere.
     pub analysis_follow: bool,
     /// How many game tabs, the ones shown last, keep their analyses in
     /// memory; the others' are read from disk as their turns are shown.
@@ -725,6 +737,11 @@ pub struct Settings {
     /// results, when the lexicon has a book (D20, desktop).
     #[serde(default)]
     pub opening_book: bool,
+    /// How leaves are valued for the tiles unseen now (-poolshift,
+    /// Settings ▸ Game setup): exact at first, for Moves, a sim's
+    /// candidates and its root, with the rollouts shifting those linearly.
+    /// Saved settings without it get exact too.
+    pub pool_shift: magpie_client::types::PoolShift,
     /// Whether the desktop engine uses a lexicon's word map whenever it is
     /// built (on by default), rather than never.
     pub wordmaps: bool,
@@ -1418,6 +1435,9 @@ impl Default for Settings {
             analysis_rlamc: crate::game_analysis::AnalysisRlamc::Late,
             analysis_rlamc_bag: 11,
             analysis_sized: true,
+            analysis_reuse_sim: true,
+            analysis_reuse_peg: true,
+            analysis_reuse_endgame: true,
             win_graph_history: true,
             win_graph_report: true,
             analysis_follow: true,
@@ -1442,6 +1462,7 @@ impl Default for Settings {
             tile_owner: TileOwner::None,
             rack_info_table: false,
             opening_book: true,
+            pool_shift: magpie_client::types::PoolShift::Exact,
             wordmaps: true,
             web_wordmaps: crate::platform::WEB && !crate::platform::mobile_device(),
             build_wordmaps: !crate::platform::mobile_device(),
@@ -1578,7 +1599,6 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             endgame: None,
             peg: Some(PegChoice {
                 spread: play.spread,
-                spread_estimate: play.spread_estimate,
                 record: match (play.wins, play.ties, play.losses) {
                     (Some(wins), Some(ties), Some(losses)) => {
                         format!("{wins}–{ties}–{losses}")
@@ -2177,6 +2197,9 @@ pub struct AppState {
     pub sim_target: Signal<Option<crate::continuation::SimTarget>>,
     /// The key of the turn whose pre-endgame solve the engine can resume.
     pub peg_resumable: Signal<Option<String>>,
+    /// Whether the inferences of the plays carried over into the one shown
+    /// are being run (carry_chart.rs).
+    pub carry_inferring: Signal<bool>,
     /// Each turn's analysis, by its key (review.rs).
     pub saved: Signal<std::collections::HashMap<String, crate::review::SavedAnalysis>>,
     /// The keys of the analyses run since the app started, which the
@@ -2256,12 +2279,20 @@ pub struct AppState {
     /// An endgame line shown on the board through some of its moves: the
     /// line's first move (`ucgi`) and how many moves.
     pub line_preview: Signal<Option<(String, usize)>>,
+    /// The move lists' filter (move_filter.rs), as typed, and whether its
+    /// box shows: hidden until Ctrl+H or the lists' Filter chip opens it,
+    /// and hidden again, cleared, by Escape or its Clear.
+    pub move_filter: Signal<String>,
+    pub filter_shown: Signal<bool>,
     /// A pre-endgame draw's line shown on the board through some of its
     /// moves, after the play (peg_outcomes.rs).
     pub peg_line: Signal<Option<PegLinePreview>>,
     /// The column the Infer tab sorts its letters by, and whether high to
     /// low.
     pub infer_sort: Signal<(crate::components::choices::InferSort, bool)>,
+    /// The column the Infer tab sorts its likeliest racks by, and whether
+    /// high to low.
+    pub rack_sort: Signal<(crate::components::choices::RackSort, bool)>,
     /// The selected sim play's heat map, by its ucgi (heat_map.rs); which
     /// of them the board shows; and the analysis key of the position and
     /// sim the engine's heat maps are for.
@@ -2272,10 +2303,10 @@ pub struct AppState {
     /// Draws of finished pre-endgame solves, by analysis key and play, for
     /// turns whose solve the engine holds no longer.
     pub draw_cache: Signal<crate::components::peg_outcomes::DrawCache>,
-    /// Draws' lines whose rest was solved exactly (Solve exactly), by the
-    /// CGP of where their search stopped.
+    /// Pre-endgame draws whose endgames were solved exactly when opened,
+    /// by lexicon and position (peg_outcomes.rs).
     pub solved_lines:
-        Signal<std::collections::HashMap<String, crate::components::peg_outcomes::SolvedRest>>,
+        Signal<std::collections::HashMap<String, crate::components::peg_outcomes::ExactSolve>>,
     /// Whether a word list is being imported as a lexicon (lexicons.rs).
     pub lexicon_import: Signal<bool>,
     /// The Words window's search, kept for the next time it opens.
@@ -2383,8 +2414,11 @@ impl AppState {
             definitions_download: Signal::new(None),
             manifest_revision: Signal::new(0),
             line_preview: Signal::new(None),
+            move_filter: Signal::new(String::new()),
+            filter_shown: Signal::new(false),
             peg_line: Signal::new(None),
             infer_sort: Signal::new((crate::components::choices::InferSort::Kept, true)),
+            rack_sort: Signal::new((crate::components::choices::RackSort::Pct, true)),
             heat_map: Signal::new(None),
             heat_source: Signal::new(None),
             heat_cache: Signal::new(Default::default()),
@@ -2400,6 +2434,7 @@ impl AppState {
             game_tabs: Signal::new(Default::default()),
             review_tab: Signal::new(None),
             peg_resumable: Signal::new(None),
+            carry_inferring: Signal::new(false),
             saved: Signal::new(std::collections::HashMap::new()),
             ran_analyses: Signal::new(std::collections::HashSet::new()),
             report_grades: Signal::new(std::collections::HashMap::new()),
@@ -2466,10 +2501,39 @@ impl AppState {
     /// The rack the record has for the player shown at the turn shown (in a
     /// game against MAGPIE, always the human's); empty when unrecorded.
     pub(crate) fn recorded_rack(&self) -> String {
+        let Some(position) = self.position() else {
+            return String::new();
+        };
         let seat = self.session().map(|session| session.human);
-        self.position()
-            .map(|position| position.racks[seat.unwrap_or(position.on_turn)].concat())
-            .unwrap_or_default()
+        let player = seat.unwrap_or(position.on_turn);
+        // On MAGPIE's turn the replay knows of the human's rack only the
+        // tiles a phony taken back showed (or none); they held the rack
+        // their next move records, which MAGPIE's move doesn't change.
+        if player != position.on_turn {
+            if let Some(rack) = self.next_recorded_rack(player) {
+                return rack;
+            }
+        }
+        position.racks[player].concat()
+    }
+
+    /// The rack `player`'s next play, exchange or pass after the cursor
+    /// records, if it records one.
+    fn next_recorded_rack(&self, player: usize) -> Option<String> {
+        let cursor = *self.cursor.read();
+        let record = self.record.read();
+        record
+            .as_ref()?
+            .events()
+            .into_iter()
+            .skip(cursor)
+            .find(|event| {
+                event.player == player
+                    && event.description != "--"
+                    && !event.description.starts_with('(')
+            })
+            .map(|event| event.rack)
+            .filter(|rack| !rack.is_empty())
     }
 
     /// The turn shown's lexicon and position, which a rack typed there is
@@ -2803,15 +2867,11 @@ impl AppState {
         });
     }
 
-    /// Imports a game as the command line's `load` does: from a cross-tables
-    /// or woogles.io game id or link, a GCG's link, or a file (desktop: the
-    /// web engine makes no downloads), then opens it as Open GCG does. A
-    /// pasted CGP opens as it is.
-    pub fn import_game(self, source: String) {
-        self.import_game_in(source, false);
-    }
-
-    /// Imports a game, into a new tab or in place of the one shown.
+    /// Imports a game as the command line's `load` does, into a new tab or
+    /// in place of the one shown: from a cross-tables or woogles.io game id
+    /// or link, a GCG's link, or a file (desktop: the web engine makes no
+    /// downloads), then opens it as Open GCG does. A pasted CGP opens as it
+    /// is.
     pub fn import_game_in(mut self, source: String, new_tab: bool) {
         let source = source.trim().to_string();
         if source.is_empty() {
@@ -2845,13 +2905,18 @@ impl AppState {
         self.gcg_error.set(None);
         self.busy.set(true);
         self.log_gcg("import.start", serde_json::json!({ "source": source }));
+        // A cross-tables game page's link is its game's number, opened at
+        // its #N, and a Woogles link its game's id, opened at its ?turn=N
+        // (game_preview.rs).
+        let (fetch, seek) = crate::game_preview::load_target(&source);
         spawn_forever(async move {
-            let fetched = engine.fetch_gcg(&source).await;
+            let fetched = engine.fetch_gcg(&fetch).await;
             self.busy.set(false);
             match fetched {
                 Ok(text) => {
                     self.log_gcg("import.fetched", serde_json::json!({ "bytes": text.len() }));
-                    self.open_gcg_in(text, source, new_tab);
+                    let at = seek.map(|seek| seek.events_in(&text));
+                    self.open_gcg_at(text, source, new_tab, at);
                 }
                 Err(error) => {
                     self.log_gcg(
@@ -2865,6 +2930,21 @@ impl AppState {
         });
     }
 
+    /// Opens a game the Load box's preview already downloaded from
+    /// `source` (game_preview.rs), as importing it would, without
+    /// downloading it again.
+    pub fn open_fetched_gcg(mut self, text: String, source: String, new_tab: bool) {
+        self.log_gcg(
+            "import.reused",
+            serde_json::json!({ "source": source, "bytes": text.len() }),
+        );
+        self.gcg_error.set(None);
+        let at = crate::game_preview::load_target(&source)
+            .1
+            .map(|seek| seek.events_in(&text));
+        self.open_gcg_at(text, source, new_tab, at);
+    }
+
     /// Opens a game from its GCG text, from `source` (a file's name, or
     /// pasted), logging each step (diagnostics.rs).
     pub fn open_gcg(self, text: String, source: String) {
@@ -2873,7 +2953,14 @@ impl AppState {
 
     /// Opens a game from its GCG text, into a new tab or in place of the
     /// one shown.
-    pub fn open_gcg_in(mut self, text: String, source: String, new_tab: bool) {
+    pub fn open_gcg_in(self, text: String, source: String, new_tab: bool) {
+        self.open_gcg_at(text, source, new_tab, None);
+    }
+
+    /// Opens a game from its GCG text, showing the position before event
+    /// `at` when given (a cross-tables link's #N or a Woogles link's
+    /// ?turn=N, game_preview.rs), else its end.
+    pub fn open_gcg_at(mut self, text: String, source: String, new_tab: bool, at: Option<usize>) {
         // Several CGPs, one a line: choose which to open.
         let positions = crate::editor::cgp_lines(&text);
         if positions.len() > 1 {
@@ -2905,7 +2992,10 @@ impl AppState {
         self.gcg_error.set(None);
         self.busy.set(true);
         spawn_forever(async move {
-            if let Err(error) = self.load_gcg(engine, text, source, fallback, new_tab).await {
+            if let Err(error) = self
+                .load_gcg(engine, text, source, fallback, new_tab, at)
+                .await
+            {
                 self.gcg_error.set(Some(error));
             }
             self.busy.set(false);
@@ -2927,28 +3017,10 @@ impl AppState {
             ));
             return;
         };
-        let fallback = self.settings.read().lexicon.clone();
         self.gcg_error.set(None);
         self.busy.set(true);
         spawn_forever(async move {
-            let mut failed = Vec::new();
-            let mut opened = 0;
-            for (text, source) in files {
-                let in_new_tab = new_tab || opened > 0;
-                match self
-                    .load_gcg(
-                        engine.clone(),
-                        text,
-                        source.clone(),
-                        fallback.clone(),
-                        in_new_tab,
-                    )
-                    .await
-                {
-                    Ok(()) => opened += 1,
-                    Err(error) => failed.push(format!("{source}: {error}")),
-                }
-            }
+            let (opened, failed) = self.load_gcgs(engine, files, new_tab).await;
             self.busy.set(false);
             if !failed.is_empty() {
                 let list = failed.join("\n");
@@ -2962,6 +3034,138 @@ impl AppState {
         });
     }
 
+    /// Opens the GCG files the app was asked to open (platform/
+    /// opened_files.rs: named on its command line, or sent by the system
+    /// while it starts or runs), as `open_files_from_outside` says.
+    pub fn open_waiting_files(self) {
+        let paths = crate::platform::opened_files::take();
+        if paths.is_empty() {
+            return;
+        }
+        let mut files = Vec::new();
+        let mut failed = Vec::new();
+        for path in paths {
+            match crate::platform::read_file(&path) {
+                Some(text) => files.push((text, path)),
+                None => failed.push(format!("{path}: the file can't be read.")),
+            }
+        }
+        self.open_files_from_outside(files, failed);
+    }
+
+    /// Opens GCG files dropped on the window, `(text, name)` (the name a
+    /// full path on the desktop), as the files the system sends open; the
+    /// files that couldn't be read are in `failed`.
+    pub fn open_dropped_files(self, files: Vec<(String, String)>, failed: Vec<String>) {
+        if files.is_empty() && failed.is_empty() {
+            return;
+        }
+        if !self.ready_for_files() {
+            self.report(
+                "A game is loading or MAGPIE is choosing its move: drop the games again when it's done.",
+            );
+            return;
+        }
+        self.open_files_from_outside(files, failed);
+    }
+
+    /// Opens GCG files, `(text, name)`, that come from outside the app: the
+    /// first in the tab shown when that holds a new game with nothing in it
+    /// yet, else in a new tab, and the rest each in a new tab. A file a tab
+    /// has open already, without changes, shows that tab instead. What
+    /// doesn't open (with `failed`, the files that couldn't be read) is said
+    /// in a message.
+    fn open_files_from_outside(mut self, found: Vec<(String, String)>, mut failed: Vec<String>) {
+        let mut files = Vec::new();
+        let mut open_already = None;
+        for (text, path) in found {
+            match self.open_tab_of(&path, None) {
+                Some(tab) => {
+                    open_already.get_or_insert(tab);
+                }
+                None => files.push((text, path)),
+            }
+        }
+        let Some(engine) = self.engine().filter(|_| !files.is_empty()) else {
+            if let Some(tab) = open_already {
+                self.switch_tab(tab);
+            }
+            if !failed.is_empty() {
+                let list = failed.join("\n");
+                self.report(format!("Couldn't open these games:\n{list}"));
+            }
+            return;
+        };
+        let new_tab = !self.shows_empty_game();
+        self.busy.set(true);
+        spawn_forever(async move {
+            let (_, more) = self.load_gcgs(engine, files, new_tab).await;
+            self.busy.set(false);
+            failed.extend(more);
+            if !failed.is_empty() {
+                let list = failed.join("\n");
+                self.report(format!("Couldn't open these games:\n{list}"));
+            }
+        });
+    }
+
+    /// Whether files the app is asked to open can open now: a game is
+    /// shown (the last one restored, or a new one started), and no game is
+    /// loading and MAGPIE isn't choosing its move.
+    pub fn ready_for_files(&self) -> bool {
+        self.engine.read().is_some()
+            && self.record.read().is_some()
+            && !*self.busy.read()
+            && !*self.thinking.read()
+    }
+
+    /// Whether the tab shown holds a new game with nothing in it yet (no
+    /// move, no starting position, no file, not against MAGPIE), which a
+    /// game opened may take the place of.
+    fn shows_empty_game(&self) -> bool {
+        let tabs = self.game_tabs.peek();
+        tabs.shown == tabs.live
+            && self.play.peek().is_none()
+            && self.saved_path.peek().is_none()
+            && self
+                .record
+                .peek()
+                .as_ref()
+                .is_some_and(|record| record.event_count() == 0 && !record.gcg.contains("#cgp "))
+    }
+
+    /// Reads games from GCG files, `(text, name)`, and shows each in turn:
+    /// the first in a new tab or in place of the one shown, the rest each
+    /// in a new tab. How many opened, and why each other didn't.
+    async fn load_gcgs(
+        self,
+        engine: Engine,
+        files: Vec<(String, String)>,
+        new_tab: bool,
+    ) -> (usize, Vec<String>) {
+        let fallback = self.settings.peek().lexicon.clone();
+        let mut failed = Vec::new();
+        let mut opened = 0;
+        for (text, source) in files {
+            let in_new_tab = new_tab || opened > 0;
+            match self
+                .load_gcg(
+                    engine.clone(),
+                    text,
+                    source.clone(),
+                    fallback.clone(),
+                    in_new_tab,
+                    None,
+                )
+                .await
+            {
+                Ok(()) => opened += 1,
+                Err(error) => failed.push(format!("{source}: {error}")),
+            }
+        }
+        (opened, failed)
+    }
+
     /// Reads a game from its GCG text and shows it, in a new tab or in
     /// place of the one shown; the error if it doesn't open.
     async fn load_gcg(
@@ -2971,6 +3175,7 @@ impl AppState {
         source: String,
         fallback: String,
         new_tab: bool,
+        at: Option<usize>,
     ) -> Result<(), String> {
         let started = crate::platform::now_ms();
         self.log_gcg(
@@ -3017,7 +3222,7 @@ impl AppState {
                     }
                     self.play.set(None);
                     let end = record.event_count();
-                    self.show_new_record(record, end);
+                    self.show_new_record(record, at.map_or(end, |at| at.min(end)));
                     // A game read from a file on disk is that file's: Save
                     // writes to it, and its analysis report is beside it.
                     if let Some(path) = crate::platform::existing_file(&source) {
@@ -4391,6 +4596,25 @@ pub fn sorted_letters(mut letters: Vec<String>, sort: RackSort, blanks_first: bo
     letters
 }
 
+/// A leave in the engine's order, as its move lists write one: its tiles
+/// in the distribution's order (the blank first), or with no
+/// distribution, the blank first and the rest alphabetical.
+pub fn leave_in_order(text: &str, distribution: Option<&Distribution>) -> String {
+    let mut letters = split_letters(text);
+    letters.sort_by_key(|letter| {
+        let place = distribution
+            .and_then(|distribution| {
+                distribution
+                    .letters
+                    .iter()
+                    .position(|entry| display_letter(&entry.letter) == letter.as_str())
+            })
+            .unwrap_or(usize::MAX);
+        (letter != "?", place, letter.clone())
+    });
+    join_letters(&letters)
+}
+
 /// Whether two lists hold the same tiles, in any order.
 fn same_tiles(first: &[String], second: &[String]) -> bool {
     let mut first = first.to_vec();
@@ -4619,6 +4843,31 @@ mod tests {
         assert_eq!(
             sort("STRAIGHT", RackSort::ConsonantsFirst, true),
             "GHRSTTAI"
+        );
+    }
+
+    #[test]
+    fn a_whole_rack_kept_reads_in_the_engines_order() {
+        // With no distribution: the blank first, the rest alphabetical.
+        assert_eq!(leave_in_order("TEQ?AEJ", None), "?AEEJQT");
+        // A distribution's own order, multi-letter tiles bracketed: Ç after
+        // C, L·L after L, NY after N.
+        let distribution = Distribution {
+            name: "catalan".into(),
+            letters: ["?", "A", "C", "Ç", "L", "L·L", "N", "NY"]
+                .into_iter()
+                .map(|letter| magpie_client::types::DistributionLetter {
+                    letter: letter.into(),
+                    blank: String::new(),
+                    count: 1,
+                    score: 1,
+                    vowel: false,
+                })
+                .collect(),
+        };
+        assert_eq!(
+            leave_in_order("[NY]ÇN[L·L]?AL", Some(&distribution)),
+            "?AÇL[L·L]N[NY]"
         );
     }
 

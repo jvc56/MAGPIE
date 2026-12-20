@@ -991,7 +991,10 @@ fn TurnTable(
                         let key = turn_key(game.index, turn.event);
                         let is_open = open_now.contains(&key);
                         let grade = grade_of(&turn);
+                        // An endgame's spread lost is its equity lost, and
+                        // the result it loses its win % lost.
                         let endgame = turn.kind == "endgame";
+                        let loss_title = if endgame { "In an endgame: the result lost (a win 100%, a tie 50%), and the spread lost as equity lost" } else { "" };
                         let none_lost = turn.wpl < 0.005 && turn.aeql < 0.005;
                         let toggle_key = key.clone();
                         let mut toggle = move || {
@@ -1046,13 +1049,8 @@ fn TurnTable(
                                         " {grade.map(|grade| grade.name()).unwrap_or(\"Not graded\")}"
                                     }
                                 }
-                                if endgame {
-                                    td { class: "number muted", title: "An endgame is graded on spread", "—" }
-                                    td { class: "number muted", "—" }
-                                } else {
-                                    td { class: if none_lost { "number muted" } else { "number" }, "{turn.wpl:.2}" }
-                                    td { class: if none_lost { "number muted" } else { "number" }, "{turn.aeql:.1}" }
-                                }
+                                td { class: if none_lost { "number muted" } else { "number" }, title: "{loss_title}", "{turn.wpl:.2}" }
+                                td { class: if none_lost { "number muted" } else { "number" }, title: "{loss_title}", "{turn.aeql:.1}" }
                             }
                             if is_open {
                                 tr { key: "{key}-detail", class: "report-detail",
@@ -1180,9 +1178,12 @@ fn TurnDetail(
     });
     let (record, failed) = use_game_record(&state, &game, records);
     // The play chosen in the list, by its place there: the board shows it
-    // in place of the play made, and its plies are open.
+    // in place of the play made. Its plies open, and stay open while other
+    // plays are chosen, until it is clicked again once chosen.
     let mut chosen = use_signal(|| None::<usize>);
+    let mut opened = use_signal(std::collections::BTreeSet::<usize>::new);
     let chosen_now = *chosen.read();
+    let opened_now = opened.read().clone();
     let chosen_play = chosen_now
         .and_then(|at| turn.plays.get(at))
         .filter(|play| !play.is_play_made(&turn.played))
@@ -1250,10 +1251,8 @@ fn TurnDetail(
                     span { class: "number", "{value(&turn.best)}" }
                 }
                 div { class: "report-losses",
-                    if !endgame {
-                        span { b { "{turn.wpl:.2}" } " W% lost" }
-                        span { title: ADJUSTED_ABOUT, b { "{turn.aeql:.1}" } " Eq lost" }
-                    }
+                    span { b { "{turn.wpl:.2}" } " W% lost" }
+                    span { title: ADJUSTED_ABOUT, b { "{turn.aeql:.1}" } " Eq lost" }
                     span { b { "{turn.mi:.1}" } " MI" }
                     if missed {
                         span { class: "muted", "missed bingo" }
@@ -1292,19 +1291,27 @@ fn TurnDetail(
                                         _ => "",
                                     };
                                     let is_chosen = chosen_now == Some(at);
-                                    let is_open = is_chosen && !endgame;
+                                    let is_open = opened_now.contains(&at) && !endgame;
                                     let class = if is_chosen { format!("{class} chosen") } else { class.to_string() };
                                     rsx! {
                                         tr { key: "{at}", class: "{class} report-play-row",
-                                            title: match (is_chosen, endgame) {
-                                                (true, true) => "Click to show the play made on the board",
-                                                (true, false) => "Click to close its plies and show the play made on the board",
-                                                (false, true) => "Click to see it on the board",
-                                                (false, false) => "Click to see it on the board, with its plies",
+                                            title: match (is_chosen, endgame, is_open) {
+                                                (true, true, _) => "Click to show the play made on the board",
+                                                (true, false, _) => "Click to close its plies and show the play made on the board",
+                                                (false, false, false) => "Click to see it on the board, with its plies",
+                                                (false, _, _) => "Click to see it on the board",
                                             },
+                                            // Chosen, it opens; clicked again, it closes
+                                            // and the board shows the play made. The plays
+                                            // opened before stay open.
                                             onclick: move |_| {
-                                                let now = *chosen.peek();
-                                                chosen.set(if now == Some(at) { None } else { Some(at) });
+                                                if *chosen.peek() == Some(at) {
+                                                    chosen.set(None);
+                                                    opened.write().remove(&at);
+                                                } else {
+                                                    chosen.set(Some(at));
+                                                    opened.write().insert(at);
+                                                }
                                             },
                                             td { class: "number muted", "{play.rank.unwrap_or(at + 1)}" }
                                             td { class: "mono",

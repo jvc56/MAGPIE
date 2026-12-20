@@ -1303,6 +1303,46 @@ table.report-plays tr.chosen:not(.played) td {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
+/* The game the Load box looked up, under it as its error shows: Enter or
+   a click loads it. */
+.import-box .import-preview {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 22;
+  width: max-content;
+  min-width: 100%;
+  max-width: 420px;
+  margin: 0;
+  padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  text-align: left;
+}
+
+.import-box button.import-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 0;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.import-box button.import-preview:hover,
+.import-box button.import-preview:focus-visible {
+  border-color: var(--accent);
+}
+
+.import-preview-title {
+  font-weight: 600;
+}
+
+
 
 
 
@@ -2503,6 +2543,56 @@ td.ply {
 .setting-chips .clear-list {
   min-height: 26px;
   font-size: 12px;
+}
+
+.setting-chips .filter-chip {
+  min-height: 26px;
+  font-size: 12px;
+}
+
+.setting-chips .filter-chip[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+/* The move lists' filter (move_filter.rs), over the list when Ctrl+H or
+   the Filter chip opens it: the box, how many plays it keeps, Clear, and
+   under them what it keeps in words, or why the text isn't a filter. */
+.move-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.move-filter input {
+  flex: 1 1 14em;
+  min-width: 8em;
+  font-family: var(--mono);
+}
+
+.move-filter input.invalid {
+  border-color: var(--loss);
+}
+
+.move-filter .filter-count {
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.move-filter .filter-reading {
+  flex-basis: 100%;
+}
+
+.move-filter .filter-reading.error-text {
+  color: var(--loss);
+}
+
+.filter-empty {
+  margin: 0;
+  padding: 12px 14px;
 }
 
 .empty {
@@ -4497,6 +4587,23 @@ body.tile-dragging * {
   display: grid;
   gap: 6px;
 }
+/* The plays whose inferences carry over into the one shown: earlier ones
+   small and muted, the one shown as large as the play heading it replaces. */
+.inference-chart {
+  width: auto;
+}
+.inference-chart tr.carried td {
+  font-size: 0.8em;
+  color: var(--muted);
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+.inference-chart tr.current td {
+  font-weight: 700;
+}
+.inference-chart tr.current td:first-child {
+  font-size: 1.1em;
+}
 /* Letters kept and the likeliest racks: side by side when the panel has
    room for both, else one above the other; each table as wide as its
    columns. */
@@ -4534,10 +4641,25 @@ body.tile-dragging * {
   letter-spacing: 0.04em;
 }
 
-/* Every letter, ranked by the chance it was kept: those kept less often
-   than a random draw would be are dimmed. */
-.letter-ranks tr.odds-down td {
+/* The inference's summary, as the TUI shows it: what the play told, and how
+   the tiles kept (and thrown back) and the bag measure against random
+   ones. */
+.inference-summary {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+/* Every letter, ranked by the chance it was kept (or thrown back): those
+   kept less often than a random draw would be are dimmed. */
+.letter-ranks tr.odds-down td,
+.letter-ranks td.odds-down {
   color: var(--muted);
+}
+/* An exchange's columns of the tiles thrown back, set off from the kept. */
+.letter-ranks .threw-start {
+  border-left: 1px solid var(--border);
+  padding-left: 10px;
 }
 
 /* A pre-endgame play's draw outcomes (D18). */
@@ -4552,8 +4674,10 @@ body.tile-dragging * {
   margin: 8px 0;
 }
 
-/* Each draw on one line, under short headings: the draw, S(pread),
-   W(eight); a draw clicked opens its line under it, a move a row. */
+/* Each draw on one line, in the Endgame tab's columns: whether its
+   spread is exact, the draw, its W(eight), the reply and its score, the
+   spread, value and depth; a draw clicked opens the rest of its line
+   under it, a move a row. */
 .peg-outcomes th {
   position: static;
   box-shadow: none;
@@ -4595,20 +4719,8 @@ body.tile-dragging * {
 .peg-outcomes .step-number {
   display: inline-block;
   min-width: 2.5ch;
+  margin-right: 0.6ch;
   text-align: right;
-}
-
-.peg-outcomes .step-who {
-  display: inline-block;
-  min-width: 6em;
-  margin: 0 8px 0 6px;
-  vertical-align: bottom;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--muted);
-  font-family: var(--sans);
-  font-size: 12px;
 }
 
 .peg-outcomes-bar {
@@ -6415,35 +6527,28 @@ table.peg-progress-table .loss { color: var(--loss); }
 table.peg-progress-table .tie { color: var(--phony); }
 table.peg-progress-table .accent { color: var(--accent); }
 
-/* A PEG draw's line past the search, played out: muted, as an
-   endgame line's moves past its exact search. */
-.peg-outcomes .played-out,
-.peg-outcomes tr.played-out td.step-play {
-  color: var(--muted);
-}
-
-/* An estimated spread, from a solve that proved only results. */
-.choices td.estimate {
-  color: var(--muted);
-  font-style: italic;
-}
-
-.peg-outcomes .playout-start {
+/* A PEG draw's endgame solved exactly when opened: the note over its
+   line (solving, what it found, or Try again), and the spread it found,
+   which the draw's row shows in place of the solve's own. */
+.peg-outcomes .solve-note {
   font-family: var(--sans);
   font-style: italic;
   margin: 2px 0;
 }
 
-/* Solve exactly, in the note where a line's search stopped, and what it
-   found once it has. */
-.peg-outcomes .playout-start button {
+.peg-outcomes .solve-note button {
   font-style: normal;
   margin-left: 0.4em;
   padding: 0 0.5em;
 }
 
-.peg-outcomes .playout-start.solved {
+.peg-outcomes .solve-note.solved {
   color: var(--accent);
+}
+
+.peg-outcomes td.solved {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
 }
 
 /* Anagram Search (words.rs): the letters and the lexicon, which words,

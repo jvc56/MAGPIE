@@ -116,4 +116,11 @@ void game_string_options_destroy(GameStringOptions *gso);
 
 void string_builder_add_game_variant(StringBuilder *sb, game_variant_t variant);
 
+// The event's rack as a game record writes it: its known tiles, then a '_'
+// for each tile the record doesn't know ("DEOR___").
+void string_builder_add_game_event_rack(StringBuilder *sb,
+                                        const GameEvent *event,
+                                        const LetterDistribution *ld,
+                                        bool add_blank_last);
+
 #endif

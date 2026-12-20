@@ -23,6 +23,7 @@ use std::time::Duration;
 
 const HOST: &str = "woogles.io";
 const TOKEN_PATH: &str = "/api/user_service.AuthenticationService/GetSocketToken";
+const METADATA_PATH: &str = "/api/game_service.GameMetadataService/GetMetadata";
 /// How long a read waits before the thread checks whether to stop.
 const READ_TIMEOUT: Duration = Duration::from_millis(500);
 /// The longest wait before joining again after a dropped connection.
@@ -674,6 +675,34 @@ fn send_game(sender: &UnboundedSender<LiveUpdate>, history: &History) -> Result<
 
 /// An anonymous socket token, from Woogles' `GetSocketToken`.
 fn socket_token() -> Result<String, String> {
+    let body = post(TOKEN_PATH, "{}")?;
+    let reply: serde_json::Value =
+        serde_json::from_slice(&body).map_err(|error| error.to_string())?;
+    reply["token"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| "Woogles gave no socket token".to_string())
+}
+
+/// What Woogles' `GetMetadata` says of game `id` (its players, ratings,
+/// tournament or league, and day), as JSON, for the Load box's preview
+/// (game_preview.rs). Woogles' API answers only a program that isn't a
+/// page on another site, so it is asked here, off the app's thread.
+pub async fn game_metadata(id: String) -> Result<String, String> {
+    let (sender, receiver) = futures::channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let body = format!("{{\"gameId\":{}}}", serde_json::Value::String(id));
+        let reply =
+            post(METADATA_PATH, &body).map(|reply| String::from_utf8_lossy(&reply).into_owned());
+        let _ = sender.send(reply);
+    });
+    receiver
+        .await
+        .unwrap_or_else(|_| Err("the lookup stopped".to_string()))
+}
+
+/// Posts JSON `body` to Woogles' API at `path`; the reply's body.
+fn post(path: &str, body: &str) -> Result<Vec<u8>, String> {
     let connector = native_tls::TlsConnector::new().map_err(|error| error.to_string())?;
     let stream = TcpStream::connect((HOST, 443)).map_err(|error| error.to_string())?;
     stream
@@ -683,7 +712,8 @@ fn socket_token() -> Result<String, String> {
         .connect(HOST, stream)
         .map_err(|error| error.to_string())?;
     let request = format!(
-        "POST {TOKEN_PATH} HTTP/1.1\r\nHost: {HOST}\r\nUser-Agent: MAGPIE\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+        "POST {path} HTTP/1.1\r\nHost: {HOST}\r\nUser-Agent: MAGPIE\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
     );
     stream
         .write_all(request.as_bytes())
@@ -692,13 +722,7 @@ fn socket_token() -> Result<String, String> {
     stream
         .read_to_end(&mut response)
         .map_err(|error| error.to_string())?;
-    let body = http_body(&response)?;
-    let reply: serde_json::Value =
-        serde_json::from_slice(&body).map_err(|error| error.to_string())?;
-    reply["token"]
-        .as_str()
-        .map(str::to_string)
-        .ok_or_else(|| "Woogles gave no socket token".to_string())
+    http_body(&response)
 }
 
 /// An HTTP/1.1 response's body, if it succeeded, unchunked.
@@ -911,6 +935,16 @@ mod tests {
         let mut negative = Vec::new();
         put_int(15, -24, &mut negative);
         assert_eq!(decode_event(&negative).unwrap().lost_score, -24);
+    }
+
+    #[test]
+    #[ignore]
+    fn woogles_metadata_live() {
+        // Needs the network: cargo test woogles_metadata_live -- --ignored
+        let json = futures::executor::block_on(game_metadata("ebqzNXZoR5".into())).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(value["game_id"], "ebqzNXZoR5");
+        assert_eq!(value["players"].as_array().map(Vec::len), Some(2));
     }
 
     /// Against woogles.io itself, on demand: `cargo test -- --ignored

@@ -1,9 +1,9 @@
 {
  "format": 1,
- "tag": "data-20260925",
- "baseUrl": "https://github.com/jvc56/MAGPIE-DATA/releases/download/data-20260925",
+ "tag": "data-20261218",
+ "baseUrl": "https://github.com/jvc56/MAGPIE-DATA/releases/download/data-20261218",
  "tarball": {
-  "source": "data-20260925.tgz",
+  "source": "data-20261218.tgz",
   "sha256": "039eae304d30a7376df877bdb53ca7b76af1d1ae30949aa183004943ecedb11b",
   "bytes": 344568514
  },
@@ -121,6 +121,12 @@
      "bytes": 3667340
     },
     {
+     "path": "lexica/CSW24.rvt",
+     "source": "lexica__CSW24.rvt",
+     "sha256": "532cc1c033b113717bb50d21f44919f60f5153f19bd85c4da9e9aebf78dc3152",
+     "bytes": 9599216
+    },
+    {
      "path": "strategy/CSW24.pat",
      "source": "strategy__CSW24.pat",
      "sha256": "222d37ae5057fa0a091992c1a0a1a9f46d2086a5d772369cc316529ed6630e03",
@@ -167,6 +173,12 @@
      "bytes": 3667340
     },
     {
+     "path": "lexica/NWL23.rvt",
+     "source": "lexica__NWL23.rvt",
+     "sha256": "f742f2777d4ca25df804e8310e3be8c8c26765059ae24e788356a67e1f4607a4",
+     "bytes": 9599216
+    },
+    {
      "path": "strategy/NWL23.pat",
      "source": "strategy__NWL23.pat",
      "sha256": "d5e29503741b19441ec0cbbd87a6093da665d983b674132a801d92185555d14e",
@@ -203,6 +215,12 @@
      "source": "lexica__WOW24.klv2",
      "sha256": "8ff8db0d2eacf3482041e6dd51957bdc0ccc777184f91ea29d868c253c45fa03",
      "bytes": 3667340
+    },
+    {
+     "path": "lexica/WOW24.rvt",
+     "source": "lexica__WOW24.rvt",
+     "sha256": "f742f2777d4ca25df804e8310e3be8c8c26765059ae24e788356a67e1f4607a4",
+     "bytes": 9599216
     },
     {
      "path": "strategy/WOW24.pat",
@@ -242,6 +260,12 @@
      "bytes": 3464896
     },
     {
+     "path": "lexica/FRA20.rvt",
+     "source": "lexica__FRA20.rvt",
+     "sha256": "ed3b6dac20b3071aa61ece7712bc104f2591df29d3874c4ab3a6a3e336b92d02",
+     "bytes": 8862131
+    },
+    {
      "path": "strategy/FRA20.pat",
      "source": "strategy__FRA20.pat",
      "sha256": "491a5a63fd22827b2c0fcceacaa02a429c63318b513b47c40078f0a1ec0f4b89",
@@ -279,6 +303,12 @@
      "bytes": 3186876
     },
     {
+     "path": "lexica/DISC2.rvt",
+     "source": "lexica__DISC2.rvt",
+     "sha256": "b22a0c5b891ad79cb14a95db3288f2b0c73b68ac1f2053e12edf26dee255d6d8",
+     "bytes": 7886081
+    },
+    {
      "path": "strategy/DISC2.pat",
      "source": "strategy__DISC2.pat",
      "sha256": "bbc2f64192f2427337c36c91b8a391d05ecce7f303f71383077f14a444c78756",
@@ -310,6 +340,12 @@
      "bytes": 5761868
     },
     {
+     "path": "lexica/RD29.rvt",
+     "source": "lexica__RD29.rvt",
+     "sha256": "9e92586f3d4f31d2bafe106701d9dc84a090c311fdac1a8ff366f4e6f0ba4973",
+     "bytes": 16081377
+    },
+    {
      "path": "strategy/RD29.pat",
      "source": "strategy__RD29.pat",
      "sha256": "e48d0e486c98f056a2dedc01b977ddfc7cc9b8e23e366720d5dadad08f43cf07",
@@ -339,6 +375,12 @@
      "source": "lexica__DSW25.klv2",
      "sha256": "fe5a2bde5e9a7149d70987d85fc80f7be90d9cc5f44bcc0dc3165bb8cb5de1a4",
      "bytes": 3900492
+    },
+    {
+     "path": "lexica/DSW25.rvt",
+     "source": "lexica__DSW25.rvt",
+     "sha256": "714aa2958a701d79e40e3a86ce5f9474ba560cd87e112a780dee36cdcdff8a88",
+     "bytes": 10480319
     },
     {
      "path": "strategy/DSW25.pat",
@@ -403,6 +445,12 @@
      "bytes": 3667340
     },
     {
+     "path": "lexica/CSW07.rvt",
+     "source": "lexica__CSW07.rvt",
+     "sha256": "831fbc2e7a071d6347992dcb1004ea0653fab2bf8aa0068b34bca7c5f8e6bb0d",
+     "bytes": 9599216
+    },
+    {
      "path": "strategy/CSW07.pat",
      "source": "strategy__CSW07.pat",
      "sha256": "a7370d5fdfdef7e74e5f695eed94c9e179c5818a8382a0524fc6106b1695069e",
@@ -438,6 +486,12 @@
      "source": "lexica__CSW12.klv2",
      "sha256": "bbce969b517b4a2051f0a174338a926dfe8ee1c769789601a7f9e23889831dbc",
      "bytes": 3667340
+    },
+    {
+     "path": "lexica/CSW12.rvt",
+     "source": "lexica__CSW12.rvt",
+     "sha256": "a72cb30228b5d7396d363b93888c177fe0ecbe390874e31bbb8ef386dbc3e768",
+     "bytes": 9599216
     },
     {
      "path": "strategy/CSW12.pat",
@@ -477,6 +531,12 @@
      "bytes": 3667340
     },
     {
+     "path": "lexica/CSW15.rvt",
+     "source": "lexica__CSW15.rvt",
+     "sha256": "a47313e394b18947712e5b22cbae0b18e490ae93ba9a4bde6ac11fe301eacaba",
+     "bytes": 9599216
+    },
+    {
      "path": "strategy/CSW15.pat",
      "source": "strategy__CSW15.pat",
      "sha256": "5e58a53d380189b8e30c3e5fe75be170397bcffa040837f3d7f04ad149388ffc",
@@ -512,6 +572,12 @@
      "source": "lexica__CSW21.klv2",
      "sha256": "99905ee871be868b6c6ac09943de2439de9e1c6c01af2c1b612abaf0af000d66",
      "bytes": 3667340
+    },
+    {
+     "path": "lexica/CSW21.rvt",
+     "source": "lexica__CSW21.rvt",
+     "sha256": "ac36ea3fd73668a7fdac95564363a0a21c88abc61a97a66fc1ca5e3d6b943a36",
+     "bytes": 9599216
     },
     {
      "path": "strategy/CSW21.pat",
@@ -551,6 +617,12 @@
      "bytes": 3667340
     },
     {
+     "path": "lexica/NWL20.rvt",
+     "source": "lexica__NWL20.rvt",
+     "sha256": "0a801cffa19d15431803c12bcfbdea97e8dad013c70242a43443e9b8e767e581",
+     "bytes": 9599216
+    },
+    {
      "path": "strategy/NWL20.pat",
      "source": "strategy__NWL20.pat",
      "sha256": "da909266f24338cffc7ff69059b752d7859df71f12650010c79df7695895d015",
@@ -586,6 +658,12 @@
      "source": "lexica__OSW1.klv2",
      "sha256": "34cbe2bf7613d9e11561dcc9610103f417857783e5908cb4c54a245fbde44f51",
      "bytes": 3667340
+    },
+    {
+     "path": "lexica/OSW1.rvt",
+     "source": "lexica__OSW1.rvt",
+     "sha256": "7badfcbfdc8731e29a91c5b971c2141608a09660b91a2a500dfda02ae7ffff41",
+     "bytes": 9599216
     },
     {
      "path": "strategy/OSW1.pat",
@@ -625,6 +703,12 @@
      "bytes": 3667340
     },
     {
+     "path": "lexica/OSW2.rvt",
+     "source": "lexica__OSW2.rvt",
+     "sha256": "f7aa03bd838def14efccd0acfe12a2a931046645744a38ca0b29c1d0628fd8c2",
+     "bytes": 9599216
+    },
+    {
      "path": "strategy/OSW2.pat",
      "source": "strategy__OSW2.pat",
      "sha256": "080df7601db7cdb019fa5e185cbc84a3720618b892af543aa3d469de0783bc19",
@@ -660,6 +744,12 @@
      "source": "lexica__OSW3.klv2",
      "sha256": "4539cd822311aedf0ef1e774c8ddf947d61a548c6f5a33c4863581b9640e52c3",
      "bytes": 3667340
+    },
+    {
+     "path": "lexica/OSW3.rvt",
+     "source": "lexica__OSW3.rvt",
+     "sha256": "453636932483cf5e0d37069f69e5a7fbc93c2b99448364408dec91e2d7560e2e",
+     "bytes": 9599216
     },
     {
      "path": "strategy/OSW3.pat",
@@ -699,6 +789,12 @@
      "bytes": 3667340
     },
     {
+     "path": "lexica/OSW4.rvt",
+     "source": "lexica__OSW4.rvt",
+     "sha256": "cdef1393d5431258347077cde07e8984ef3da33cb2ba317eadc253b82468ba37",
+     "bytes": 9599216
+    },
+    {
      "path": "strategy/OSW4.pat",
      "source": "strategy__OSW4.pat",
      "sha256": "9324f1cf0a61ee3e9a9e81ea90d07f58a4c7688da081fc5867395a9fd6e57fd6",
@@ -734,6 +830,12 @@
      "source": "lexica__OSWI.klv2",
      "sha256": "a8abc055ceae34fa51138a5743bbed5bed96435f990f80cbfb4f348b04a0edf2",
      "bytes": 3667340
+    },
+    {
+     "path": "lexica/OSWI.rvt",
+     "source": "lexica__OSWI.rvt",
+     "sha256": "fb8ed00b60a2b5a6195ea04741953beee7e4d512dead7cdd8b2e0c1768e88ee4",
+     "bytes": 9599216
     },
     {
      "path": "strategy/OSWI.pat",
@@ -773,6 +875,12 @@
      "bytes": 3667340
     },
     {
+     "path": "lexica/TWL06.rvt",
+     "source": "lexica__TWL06.rvt",
+     "sha256": "960e95ea7e4f84d7b957661ab724852153158654b74d58255209bd12a1ed3c4f",
+     "bytes": 9599216
+    },
+    {
      "path": "strategy/TWL06.pat",
      "source": "strategy__TWL06.pat",
      "sha256": "4665ac6236dae34c6c6a690255594683f022e7c8d959dfc6061d4eb5142c3d7a",
@@ -810,6 +918,12 @@
      "bytes": 3667340
     },
     {
+     "path": "lexica/TWL14.rvt",
+     "source": "lexica__TWL14.rvt",
+     "sha256": "6f41ad47d20eb571988548d2df9df06e689bd534093c6fba323e4077d1fcb417",
+     "bytes": 9599216
+    },
+    {
      "path": "strategy/TWL14.pat",
      "source": "strategy__TWL14.pat",
      "sha256": "7b0aaefbbbda058b4f9dda0b0b0993ca46c2c8581d9cd1e4839436f8ae0433de",
@@ -845,6 +959,12 @@
      "source": "lexica__TWL98.klv2",
      "sha256": "10b8d3f93f7e22c2c5b4ca32e9a2b46c2c51f3216a386e7ec8885c6eb2696263",
      "bytes": 3667340
+    },
+    {
+     "path": "lexica/TWL98.rvt",
+     "source": "lexica__TWL98.rvt",
+     "sha256": "8b248804e72c13008f56f95c0d7968b8a121931ea15197020e6723c7b580a1a6",
+     "bytes": 9599216
     },
     {
      "path": "strategy/TWL98.pat",

@@ -174,7 +174,14 @@ History, the game's moves and its analysis; and Engine, the analyses of the
 turn shown. Analyze… (in the bar at the history's foot) asks whose moves to
 analyze, both players' or one's, and analyzes each of their turns that has
 a recorded rack and no analysis kept, each at its own position, and the turns can be
-visited meanwhile. A game whose every turn has its analysis kept says it
+visited meanwhile. A turn's own sim, pre-endgame solve or endgame solve
+(one run at the turn, spoilers hidden or not, of the kind and slot Analyze
+game would run: a sim at the plies set, a pre-endgame solve by win %)
+counts as its analysis if it has the move played, unless Settings ▸
+Analysis's Reuse my sims, Reuse my pre-endgame solves or Reuse my endgame
+solves is off for its kind; then Analyze game runs its own, which
+replaces the turn's. Analyses kept before they were marked as the turn's
+own or Analyze game's count as Analyze game's. A game whose every turn has its analysis kept says it
 was already fully analyzed. A phony is analyzed as challenged off, whether it was
 or stayed on the board, so a phony that stayed on is never graded great
 or brilliant: simulated as a pass that showed its tiles, which the opponent's RLAMC searches then deal
@@ -194,12 +201,11 @@ analysis, which stops Analyze game. A turn's challenge bonus and its note
 can be changed while Analyze game runs, and it goes on with the game as
 changed; a live game's new turns (one followed on Woogles, or played on)
 are analyzed as they come, without stopping it.
-With History and Engine in boxes of their own, the board goes to each turn
-as its analysis starts and the Engine panel to its tab, for as long as the
-turn shown is left on the turn analyzed last, or comes back to the turn
-being analyzed; with the two in one box, or
-Settings ▸ Analysis ▸ Show each turn as it is analyzed off, the turn shown
-stays. Beside
+The board goes to each turn as its analysis starts and the Engine panel
+to its tab (behind History, with the two in one box showing History),
+for as long as the turn shown is left on the turn analyzed last, or comes
+back to the turn being analyzed; with Settings ▸ Analysis ▸ Show each
+turn as it is analyzed off, the turn shown stays. Beside
 each move in the history a hollow dot marks it waiting, a filled blue dot
 while it is analyzed (still, as nothing in the window moves on its own),
 then its mark (a turn's grade shows once an analysis of it
@@ -211,8 +217,12 @@ line's `analyze -mistakes true` grades them: optimal under 0.25% win lost
 ?? a blunder (more). With more than 7 tiles in the bag and the best move
 under 0.5% or over 99.5% to win, equity lost grades instead (under 1 point
 optimal, then up to 15 and 30 points). In an endgame a move that loses the
-result is a blunder; one that keeps it is sized by the spread it costs
-(up to 7 and 15 points), or with Grade endgames on Win or loss is optimal
+result is a blunder; one that keeps it is sized by the points it costs,
+on the win % scale converted at 2.26 points a percent to the nearest
+point (under 1 optimal, then up to 7 and 16 points, as 0.25%, 3% and 7%;
+a report read that sized one otherwise is graded again), so its grade
+and its mistake index match its equity lost, or
+with Grade endgames on Win or loss is optimal
 however many points it costs. An endgame turn's spread lost is its
 equity lost (whichever way it is graded), and the result it loses its win
 % lost: a win counts 100% and a tie 50%, so a move that turns a win into a
@@ -337,7 +347,8 @@ column left-aligned beside the one before it; the play made and the best
 have their scores and win % right after them. A play
 clicked there shows on the board in green instead (clicked again, the play
 made is back) and opens its plies (the sim's average score and bingo
-percentage at each), with Open at this turn ›, which opens the game there,
+percentage at each), which stay open while other plays are clicked, until
+it is clicked again once shown, with Open at this turn ›, which opens the game there,
 at its analysis and that turn's rack (reading it from its file again if
 its tab was closed, as the board is then). By game and One list choose between a row a game and
 every game's turns in one table, with a Game column, so a heading's sort
@@ -423,7 +434,20 @@ Moves' and Sim's settings are small fields under the results
 (Plies, Plays, and the time limit in seconds, 0 for none), each kept on
 Enter or when left, with Escape putting it back; RLAMC is a pill, green
 when on, that goes from off to the late game (bag ≤ 14 at first) to always. Clear list empties the move list until Generate (Ctrl+G) lists it
-again. In Moves, Sim, Endgame and PEG, a click selects a play, Ctrl+click
+again. Filter, beside More in Moves, Sim and Endgame or PEG, or Ctrl+H,
+opens a box over the list, hidden until then, that keeps the plays its
+text names, in the grammar of the command line's `shmoves`: a square, 8D
+(or D8), the plays that start there, either way; a word, ZO, the plays
+whose letters, those played through included and a blank as its letter,
+start with it; a square and a word, 4K OY, both; a minus, -, the
+exchanges and passes, and - OO the exchanges whose tiles start OO; a
+number, 5, the first plays of the list as shown. Under the box a line says what it keeps
+("Plays starting on 4K, whose letters start OY"), or why the text can't be
+read (the box red and the list whole), and beside it how many plays it
+keeps of how many; a filter that keeps none says so. It filters the tab
+shown, and Ctrl+H from Infer or Threats goes to Moves; ↓ or Enter goes to
+the first play kept, and Escape, or Clear, empties the box and hides it.
+In Moves, Sim, Endgame and PEG, a click selects a play, Ctrl+click
 selects more, and Shift+click or a drag selects a run; a click on a play
 whose plies, line or draws are open closes them and unselects it at once,
 whichever play was selected before. A bar above the status
@@ -447,8 +471,10 @@ Blended utility: win % weight, spread weight and spread scale; 1, 0.5 and
 100 points at first, as the command line's -uwin, -uspread and
 -uspreadscale; a spread weight of 0 ranks by win % alone). Settings ▸
 Simulation ▸ Order the plays by orders them by win % or equity instead,
-and Show each play's blended utility (off at first) adds it as a column,
-BU, a percentage with its margin. Its bar's Sim to button
+and BU in Settings ▸ Move generation ▸ Columns shown (off at first) adds
+it as a column, a percentage with its margin. Columns shown has every
+column of the Sim list but the play's: It, and each ply's score (PnS)
+and bingo chance (PnB), which it hides apart, among them. Its bar's Sim to button
 sims the plays selected on to the iterations a play Settings ▸ Simulation
 ▸ Sim selected plays to says (10,000), taking them in turn; when one of
 them has that many already, the button offers the least multiple of it past
@@ -617,8 +643,9 @@ played it from, and random tiles for the rest),
 and the pencil (Ctrl+R) opens the box to type the rack in,
 its letters selected. Load, in the top row right of Help (first in it on macOS), loads the game in the box beside it (or Enter there) as the
 command line's `load` does, from a cross-tables or Woogles game's id or
-link, the URL of any GCG file (in the browser, from a site that lets other
-sites read its files), or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position, and a MAGPIE share link the position or game it shares. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in MAGPIEdx ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
+link (a cross-tables game page's link, cross-tables.com/annotated/N, opens at
+its #N: after the game's first N events, as the page counts them), the URL of any GCG file (in the browser, from a site that lets other
+sites read its files), or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position, and a MAGPIE share link the position or game it shares. A game it downloads is looked up as it is typed or pasted, 400 ms after the typing pauses (game_preview.rs): the box downloads its GCG as Load would, and for a cross-tables game its details from cross-tables' API (api.cross-tables.com/annotated.php, which any site may read), or on desktop for a Woogles game Woogles' GetMetadata (platform/woogles.rs, which only a program that isn't a page may read: the players' ratings, the tournament or league and round, the day, and whether it's still being played), and shows under the box the players, the event, round and date when they're known, the lexicon and the score. Enter, Load or a click on it opens that download, or waits for it when it hasn't finished, rather than downloading the game again; a lookup the text has moved on from is dropped, and no game found says so quietly there. A Woogles link's ?turn=N opens at the start of the game's Nth turn as liwords counts turns (gameEventsToTurns: a player's events in a row, but a time or end-rack penalty its own), as a cross-tables page's #N opens after its first N events. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in MAGPIEdx ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
 of the window, one at a time, until closed (OK, Enter or Escape), and the
 keyboard then goes back where it was. The Settings window's RLAMC section has
 every RLAMC setting, a column per level of search; Settings ▸ Simulation ▸
@@ -679,7 +706,10 @@ is on, as at first, the solve looks only for wins; off, it solves every
 draw out in full for its exact spread, and the plays' mean spreads break
 their ties in win %: in a game far from close, where every play wins or
 loses, that finds the play that keeps the spread best.
-The status line gives the stage, the depth and the plays solved. While a
+The status line gives the stage with the plays it has solved, of its
+plays ("stage 2: 5 of 16 plays"), and the depth. The first stage ranks
+every play, and each after it solves the best of the stage before a ply
+deeper, so the count starts again at each stage, often with fewer plays. While a
 solve runs, an In progress table above the ranking shows what it is
 working on (its heading folds it, and it stays folded until opened). A
 play solved alone, as the first play is, and every play is with Ignore
@@ -692,41 +722,53 @@ tiles in the bag). Its heading has the play, how long it has been solved
 for and its draws done. Plays solved at once have a row each, longest
 first: the draws done, the time, and the draw being solved with its depth
 and first plays searched. Choosing
-a PEG play opens its draws under it, and choosing it again closes them.
-Each draw has the tiles drawn (/ between draws, letters together drawn in
-any order), the final spread, how many of the possible draws go that way
-of how many (and the share), and its line, a move a column, each
-placement with its score (L1 JA(D)E 40). A solve that
-looked only for wins finds a draw's result and not its spread (its
-endgames only prove a win, tie or loss, so the number they end on is a
-bound, and the line one that reaches the result): its draws show instead
-the spread their line ends with, an estimate marked ≈ (≈+12), and its
-plays the mean of their draws' estimates, ≈ and in italics, which the
-Spread column sorts by too. A line that the search stopped short of the
-game's end (its depth, or a position it had solved before) goes on to the
-end as the solver values the position where it stops: played out as its
-own playouts play (for score, going out, the face value of the tiles
-played, and keeping tiles back while the opponent has tiles stuck), the
-moves past the search muted, and in a draw's opened line under a note
-saying so. The spread shown is the one the whole line ends with. That
-note's Solve exactly solves the rest of the line as an endgame of its own
-(up to 10 seconds, apart from the solve, whose results stay), puts its
-line in place of the playout, and says the spread it ends with beside the
-playout's; the draw then shows that spread, without ≈. The board shows a
-line's moves with their scores in bubbles, as it does an endgame line's.
-Clicking a
-draw opens its line under it too (any number open at once), indented, a
-move a row after who makes it (the opponent first, after the play), the
-moves lined up under each other; a move in either shows the board
-through it when chosen. The best 8 draws show first, and Show all shows the rest.
-The engine keeps only its last solve's draws, so the app keeps the draws
-of the best 40 plays of each solve as it finishes (Analyze game's and the
-tab's own, the last 48 solves, until the app quits), and a turn solved
-before shows them from there. Results kept from an earlier run of the app
-have no draws until the solve runs again, and a play cut short has none. A line that ends with both players passing says
-the game ends there: the position would only repeat, so the solver scores
-it as six scoreless turns end a game, each player losing their rack's
-value.
+a PEG play opens its draws under it, and choosing it again closes them,
+in the Endgame tab's columns: ✓ where the draw's spread is exact (its
+endgame solved to the game's end) and ≈ where it is not (searched only a
+few moves deep, or solved out of time), the tiles drawn (/ between draws,
+letters together drawn in any order), W, how many of the possible draws
+go that way of how many (and the share), the other player's reply and its
+score where the line is the draw's best (L1 JA(D)E 40), the spread the
+line ends with (or the result, win, tie or loss), its value (the spread
+less the spread the draw's endgame starts at) and the depth that valued
+it (end for the game's end). A solve that looked only for wins (Ignore
+spread) proves each draw's result and nothing more: its endgames search
+a window around a tie, so the number they end on is only a bound, and
+their line isn't play (every move of the losing side fails low, so the
+one kept is any, and the winning side's is the first that proves the
+win, not the best). Its draws show only their result, with no line, and
+its plays no mean spread. A solve for spreads whose endgames stop short
+of the game's end (Pre-endgame depth, 3 moves at first) values the
+positions where they stop by playing them out: its draws show its
+spreads (≈), which can differ from the exact ones, and no line. Opening
+such a draw solves its endgame exactly, from the position after the play
+and the draw (the engine gives it with each draw), apart from the solve,
+whose results stay, for up to 10 seconds: Solving… while it runs, then
+the draw's row takes the line's reply, score, spread (dotted underline),
+value and depth, with ✓ once it
+finished. A solve out of time says its line isn't proven, and one that
+fails says why, with Try again. Each draw is solved once: the app keeps
+what it found, by lexicon and position, until it quits. A draw that
+leaves tiles in the bag has no endgame of its own, and shows only its
+result or spread. With Ignore spread off and the depth at the game's
+end, the solve's own lines are the draws' best, and show as they are,
+unless the search's line stopped short of the game's end, when the draw
+is solved when opened too. The board shows a line's moves with their
+scores in bubbles, as it does an endgame line's. Clicking a draw opens
+the rest of its line under it (any number open at once), a move a row as
+an endgame line's: who makes it, its number in the line and the move,
+its score, and the spread and value after it, then a row for the tiles
+left on a rack at the end and what they count; a move shows the board
+through it when chosen. The best 8 draws
+show first, and Show all shows the rest. The engine keeps only its last
+solve's draws, so the app keeps the draws of the best 40 plays of each
+solve as it finishes (Analyze game's and the tab's own, the last 48 solves,
+until the app quits), and a turn solved before shows them from there.
+Results kept from an earlier run of the app have no draws until the solve
+runs again, and a play cut short has none. A line that ends with both
+players passing says the game ends there: the position would only repeat,
+so the solver scores it as six scoreless turns end a game, each player
+losing their rack's value.
 
 A sim keeps its plays' heat maps (Settings ▸ Simulation ▸ Keep heat maps,
 about 2% of its speed), Analyze game's too: the heat maps of the 10 best
@@ -923,7 +965,19 @@ search.
 MAGPIEdx ▸ Open GCG… takes GCG files dropped on its drop zone or chosen
 from it, which open at once (the first as the dialog says, each of the
 others in a new tab), or GCG text, a CGP or a share link pasted
-into the box under it (Enter opens it). MAGPIEdx ▸ Share… makes a link to the
+into the box under it (Enter opens it). GCG, CGP and text files dropped
+anywhere on the window (app.rs) open as the files the system sends do
+(`AppState::open_dropped_files`), unless a game is loading or MAGPIE is
+choosing its move, which a message says; the dialogs' drop zones keep
+their own drops. On desktop, GCG files named on the
+command line (`magpiedx game1.gcg game2.gcg`), and on macOS those the
+system sends (Open With, a double-click on a .gcg, a file dropped on the
+Dock icon, `open -a`, at launch or while the app runs: Info.plist declares
+the type), open the same way once the last run's game and tabs are back:
+the first in the tab shown when that holds a new game with nothing played,
+else in a new tab, the rest each in a new tab; a file a tab has open, with
+no changes, shows that tab; what doesn't open is listed in an error
+(platform/opened_files.rs, `AppState::open_waiting_files`). MAGPIEdx ▸ Share… makes a link to the
 position shown, or to the whole game, with Copy link beside it, then
 copies the position as a CGP or the game as GCG, or saves the GCG; Open a
 link… takes a link someone shared.
@@ -1034,3 +1088,16 @@ On macOS, `package_desktop.py macos` joins an arm64 and an x86_64 build into
 a universal, ad-hoc signed `MAGPIE.app` in a `.dmg`, as the workflow does.
 Run in the toolchain image, `/tmp/stage` is the container's, so stage the
 data there in the same command, or under the repository.
+
+### Desktop icons
+
+Edit the paths in `gui/icons/generate.mjs` and run `node gui/icons/generate.mjs`
+with librsvg's `rsvg-convert` on PATH. Commit the generated assets with the
+source. Normal builds use the checked-in files.
+
+- Windows uses `windows/magpiedx.ico` for the installer and executable.
+- Linux installs the scalable SVG and PNGs in hicolor. The GTK window
+  uses `gui/assets/icon.png`.
+- The macOS package step requires Xcode 26 or newer. It compiles
+  `gui/icons/MAGPIE.icon` for macOS 11 and later. Edit its appearance
+  settings in Icon Composer. The generator replaces the two SVG layers.

@@ -8984,6 +8984,7 @@ void config_add_game_event(Config *config, const int player_index,
   Equity move_score = EQUITY_INITIAL_VALUE;
   Rack game_event_rack;
   rack_set_dist_size_and_reset(&game_event_rack, ld_get_size(config->ld));
+  int game_event_num_unknown_rack_tiles = 0;
   bool add_event_to_history = true;
   bool add_rack_end_points = false;
   switch (game_event_type) {
@@ -9016,6 +9017,10 @@ void config_add_game_event(Config *config, const int player_index,
         config->game_history,
         game_history_get_num_played_events(config->game_history) - 1);
     rack_copy(&game_event_rack, game_event_get_const_rack(previous_game_event));
+    // A play from a rack that the record doesn't fully know returns that
+    // rack, unknown tiles and all.
+    game_event_num_unknown_rack_tiles =
+        game_event_get_num_unknown_rack_tiles(previous_game_event);
     cumulative_score =
         player_get_score(game_get_player(config->game, player_index)) -
         game_event_get_move_score(previous_game_event);
@@ -9067,6 +9072,8 @@ void config_add_game_event(Config *config, const int player_index,
     game_event_set_cumulative_score(game_event, cumulative_score);
     game_event_set_move_score(game_event, move_score);
     rack_copy(game_event_get_rack(game_event), &game_event_rack);
+    game_event_set_num_unknown_rack_tiles(game_event,
+                                          game_event_num_unknown_rack_tiles);
     config_save_live_results_to_game_event(config, game_event);
 
     game_history_next(config->game_history, error_stack);
@@ -18126,15 +18133,18 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
       use_wmp, p1_use_wmp, p2_use_wmp, use_rit, p1_use_rit, p2_use_rit,
       use_mmap_for_rit, config->exec_parg_token == ARG_TOKEN_LEAVE_GEN, false,
       error_stack);
-  if (!error_stack_is_empty(error_stack)) {
-    return;
-  }
   // If the letter distribution changed, destroy the existing game
   // and recreate it so that it will be lazily recreated with the new
-  // letter distribution when initialized.
+  // letter distribution when initialized. A load that failed after the
+  // distribution changed (for want of a table the new lexicon's leaves lack,
+  // say) does too: the next load of the same lexicon sees no change, and
+  // would leave the game on the old distribution.
   if (config->ld_changed && config->game) {
     game_destroy(config->game);
     config->game = NULL;
+  }
+  if (!error_stack_is_empty(error_stack)) {
+    return;
   }
 
   // Update the game history

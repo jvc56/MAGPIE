@@ -187,6 +187,10 @@ fn slot(panel: PanelId) -> Slot {
     }
 }
 
+/// The notes' share of the panel over them, in the default stacked
+/// column: 20 of the unseen tiles' and their 45.
+const NOTES_SHARE: f64 = 20.0 / 45.0;
+
 fn sized(panel: PanelId, size: f64) -> Slot {
     Slot {
         panels: vec![panel],
@@ -273,9 +277,12 @@ pub fn engine_need(settings: &crate::state::Settings) -> u32 {
         columns += 1.0;
     }
     if !settings.plies_on_click {
+        // Each ply's score and bingo columns, either hidden.
+        let shown = settings.play_columns;
+        let per_ply = f64::from(u8::from(shown.ply_scores) + u8::from(shown.ply_bingos));
         let plies = f64::from(settings.show_plies);
-        text += plies * if margins { 140.0 } else { 80.0 };
-        columns += 2.0 * plies;
+        text += plies * per_ply * if margins { 70.0 } else { 40.0 };
+        columns += per_ply * plies;
     }
     let zoom = f64::from(settings.engine_text_size.max(1)) / 100.0;
     // The table's outer padding, the panel's border and a scrollbar.
@@ -477,12 +484,24 @@ impl Layout {
     }
 
     /// Puts the notes under the unseen tiles or the history, or hides
-    /// them; shown again, they start at their default size.
+    /// them; shown again, they start at their default size. Hidden, their
+    /// share of the column goes to the panel over them, the others keeping
+    /// theirs; shown again under a panel that has a share, they take
+    /// theirs back from it (NOTES_SHARE of it, as at first).
     pub fn place_notes(&mut self, place: NotesPlace) {
         let anchor = match place {
             NotesPlace::UnderUnseen => PanelId::Unseen,
             NotesPlace::UnderHistory => PanelId::History,
             NotesPlace::Hidden => {
+                if let Some((column, slot, _)) = self.find(PanelId::Notes) {
+                    let share = self.columns[column].slots[slot].size;
+                    let above = slot.checked_sub(1).map(|above| &mut self.columns[column].slots[above]);
+                    if let (Some(share), Some(above)) = (share, above) {
+                        if let Some(size) = above.size.as_mut() {
+                            *size += share;
+                        }
+                    }
+                }
                 self.take(&[PanelId::Notes]);
                 if !self.hidden.contains(&PanelId::Notes) {
                     self.hidden.push(PanelId::Notes);
@@ -497,14 +516,22 @@ impl Layout {
         self.hidden.retain(|panel| *panel != PanelId::Notes);
         self.take(&[PanelId::Notes]);
         if let Some((column, slot, _)) = self.find(anchor) {
-            self.columns[column]
-                .slots
-                .insert(slot + 1, self::slot(PanelId::Notes));
+            let slots = &mut self.columns[column].slots;
+            let notes = match slots[slot].size.as_mut() {
+                Some(size) => {
+                    let share = *size * NOTES_SHARE;
+                    *size -= share;
+                    sized(PanelId::Notes, share)
+                }
+                None => self::slot(PanelId::Notes),
+            };
+            slots.insert(slot + 1, notes);
         }
     }
 
     /// Whether the History and Engine tabs are in boxes of their own, both
     /// shown at once.
+    #[cfg(test)]
     pub fn tabs_apart(&self) -> bool {
         match (self.find(PanelId::History), self.find(PanelId::Engine)) {
             (Some((history_column, history_slot, _)), Some((engine_column, engine_slot, _))) => {
@@ -998,6 +1025,24 @@ mod tests {
         layout.place_notes(NotesPlace::UnderHistory);
         assert_eq!(layout.notes_place(), NotesPlace::UnderHistory);
         assert_eq!(layout.clone().sanitized(), layout);
+    }
+
+    #[test]
+    fn hidden_notes_give_their_share_to_the_unseen_tiles_and_take_it_back() {
+        let stacked = Layout::arranged(Arrangement::Stacked);
+        let sizes = |layout: &Layout| -> Vec<Option<f64>> {
+            layout.columns[0].slots.iter().map(|slot| slot.size).collect()
+        };
+        let mut layout = stacked.clone();
+        layout.place_notes(NotesPlace::Hidden);
+        // The history keeps its 55; the unseen tiles have the notes' 20 too.
+        assert_eq!(sizes(&layout), [None, Some(55.0), Some(45.0)]);
+        layout.place_notes(NotesPlace::UnderUnseen);
+        let back = sizes(&layout);
+        assert_eq!(back.len(), 4);
+        assert_eq!(back[1], Some(55.0));
+        assert!((back[2].unwrap() - 25.0).abs() < 1e-9);
+        assert!((back[3].unwrap() - 20.0).abs() < 1e-9);
     }
 
     #[test]

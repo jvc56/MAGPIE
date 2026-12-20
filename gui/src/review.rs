@@ -32,6 +32,10 @@ pub struct SavedAnalysis {
     pub status: SimStatus,
     #[serde(default)]
     pub inference: Option<Inference>,
+    /// Run at the turn, by the user, rather than by Analyze game. One kept
+    /// before this was marked counts as Analyze game's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
 }
 
 /// How many of a sim's plays are saved, best first: the rest, never or
@@ -76,6 +80,9 @@ pub struct Played {
 /// What marks an analysis key whose analysis was made with edited scores.
 const SCORES_MARK: &str = "|scores=";
 
+/// What ends a turn's analysis key when it was made with spoilers hidden.
+pub(crate) const SPOILERS_HIDDEN: &str = "hidden";
+
 /// The slot an analysis of `kind` is kept in: a sim's depends on its
 /// plies, and a pre-endgame solve's on whether it solves for exact spreads.
 pub fn slot(kind: AnalysisKind, settings: &Settings) -> String {
@@ -107,9 +114,16 @@ impl AppState {
     /// which doesn't use it), and whether spoilers are hidden (a hidden
     /// played move isn't in the analysis).
     pub fn analysis_key(&self, slot: &str) -> Option<String> {
+        self.analysis_key_at(*self.cursor.read(), slot)
+    }
+
+    /// `analysis_key` at event `at` rather than the cursor. The rack, the
+    /// opponent's tiles and edited scores are the turn shown's, so only an
+    /// inference's key, which takes none of them, is right at another turn.
+    pub fn analysis_key_at(&self, at: usize, slot: &str) -> Option<String> {
         let record = self.record.read();
         let record = record.as_ref()?;
-        let cgp = &record.positions.get(*self.cursor.read())?.cgp;
+        let cgp = &record.positions.get(at)?.cgp;
         let rack = if slot == slot_name(AnalysisKind::Infer, 0) {
             String::new()
         } else {
@@ -118,7 +132,7 @@ impl AppState {
             letters.concat()
         };
         let hidden = if self.settings.read().hide_spoilers {
-            "hidden"
+            SPOILERS_HIDDEN
         } else {
             ""
         };
@@ -167,6 +181,7 @@ impl AppState {
             choices,
             status,
             inference,
+            own: true,
         }
         .trimmed(played.as_ref());
         // A what-if's results last the run, as its edited scores do.
@@ -192,6 +207,7 @@ impl AppState {
             choices: Vec::new(),
             status: SimStatus::default(),
             inference: None,
+            own: true,
         };
         if !key.contains(SCORES_MARK) {
             crate::persist::save_analysis(key, &empty);
@@ -404,6 +420,7 @@ mod tests {
                 ..SimStatus::default()
             },
             inference: None,
+            own: false,
         }
     }
 

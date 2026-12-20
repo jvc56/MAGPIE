@@ -4,7 +4,7 @@
 //! the game's history when the game is opened again, and its totals make a
 //! folder's summary.
 
-use crate::game_analysis::{grade_turn, Grade, GradeRules, TurnGrade};
+use crate::game_analysis::{endgame_points_grade, grade_turn, Grade, GradeRules, TurnGrade};
 use crate::review::SavedAnalysis;
 use crate::state::{AnalysisKind, AppState, Choice, Settings};
 use dioxus::prelude::*;
@@ -388,20 +388,34 @@ pub fn read_report(gcg_path: Option<&str>, gcg: &str) -> Option<AnalysisReport> 
 }
 
 impl AnalysisReport {
-    /// Counts each endgame turn's spread lost as its equity lost, and the
-    /// totals with them, as reports made before they counted (or by the
-    /// engine's `analyze`) didn't.
+    /// Counts each endgame turn's spread lost as its equity lost, and sizes
+    /// a mistake that kept the result by those points as equity lost is
+    /// sized, with the totals, as reports made before (or by the engine's
+    /// `analyze`) didn't.
     fn count_endgame_spread(&mut self) {
         let mut changed = false;
         for turn in self.turns.iter_mut().filter(|turn| turn.kind == "endgame") {
             let (Some(best), Some(played)) = (turn.best.spread, turn.played.spread) else {
                 continue;
             };
-            let lost = f64::from((best - played).max(0));
+            let points = (best - played).max(0);
+            let lost = f64::from(points);
             if turn.eql != lost || turn.aeql != lost {
                 turn.eql = lost;
                 turn.aeql = lost;
                 changed = true;
+            }
+            // A sized mistake that kept the result (no win % lost); an
+            // unsized one, or one graded on the result alone, stays.
+            let kept_result = turn.wpl <= 0.0;
+            let sized = matches!(turn.grade.as_str(), "small" | "medium" | "large");
+            if kept_result && sized {
+                let grade = endgame_points_grade(points);
+                if turn.grade != grade_label(grade) {
+                    turn.grade = grade_label(grade).into();
+                    turn.mi = grade.mistake_points();
+                    changed = true;
+                }
             }
         }
         if changed {
@@ -621,6 +635,43 @@ mod tests {
         let grade = report.turns[1].grade().unwrap();
         assert_eq!(grade.equity_lost, Some(8.0));
         assert_eq!(grade.adjusted_equity_lost, Some(8.0));
+    }
+
+    #[test]
+    fn an_endgame_mistake_that_kept_the_result_is_sized_by_its_points() {
+        let spread = |value: i32| ReportMove {
+            spread: Some(value),
+            ..play("8D QI", 22, false)
+        };
+        let turn = |grade: &str, best: i32, played: i32, wpl: f64| ReportTurn {
+            kind: "endgame".into(),
+            grade: grade.into(),
+            mi: 1.0,
+            wpl,
+            best: spread(best),
+            played: spread(played),
+            ..ReportTurn::default()
+        };
+        let mut report = AnalysisReport {
+            analyzed: [true, false],
+            turns: vec![
+                // 10 points lost, the result kept: an inaccuracy by the
+                // limits before, a mistake now (over 7 points, 3% win).
+                turn("small", 40, 30, 0.0),
+                // The result lost: still a blunder.
+                turn("large", 5, -5, 100.0),
+                // Unsized, or graded on the result: kept.
+                turn("mistake", 40, 20, 0.0),
+                turn("optimal", 40, 20, 0.0),
+            ],
+            ..AnalysisReport::default()
+        };
+        report.count_endgame_spread();
+        let grades: Vec<&str> = report.turns.iter().map(|turn| turn.grade.as_str()).collect();
+        assert_eq!(grades, ["medium", "large", "mistake", "optimal"]);
+        assert_eq!(report.turns[0].mi, Grade::Medium.mistake_points());
+        assert_eq!(report.totals[0].medium, 1);
+        assert_eq!(report.totals[0].large, 1);
     }
 
     #[test]
