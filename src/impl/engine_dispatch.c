@@ -3871,11 +3871,13 @@ static void request_command(MagpieEngine *engine, const JsonValue *request,
   json_write_object_end(reply);
 }
 
-// Solves the endgame at `cgp`, the position where a pre-endgame line's search
-// stopped, for the rest of the line exactly, within `seconds`, and replies
-// with its line as an endgame analysis's lines are written. It runs on a
-// handle of its own, without the word map or rack info table, with a small
-// transposition table: the analysis keeps its results and its tables.
+// Solves the endgame at `cgp` exactly, within `seconds`, and replies with its
+// line as an endgame analysis's lines are written: a pre-endgame draw's own
+// endgame (its startCgp), which the solve may have searched only for a win or
+// only a few moves deep, or where a draw's line's search stopped (stopCgp),
+// for the rest of the line. It runs on a handle of its own, without the word
+// map or rack info table, with a small transposition table: the analysis
+// keeps its results and its tables.
 static void request_solve_line(MagpieEngine *engine, const JsonValue *request,
                                StringBuilder *reply, int64_t id) {
   const char *lexicon = string_or_empty(request, "lexicon");

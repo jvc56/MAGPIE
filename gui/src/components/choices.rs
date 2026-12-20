@@ -91,14 +91,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         sim.seconds
     };
-    // A pre-endgame solve's mean spreads (or their estimates), once it has
-    // any.
-    let peg_spreads = choices.iter().any(|choice| {
-        choice
-            .peg
-            .as_ref()
-            .is_some_and(|peg| peg.spread.or(peg.spread_estimate).is_some())
-    });
+    // A pre-endgame solve's mean spreads, once it has any: not a solve that
+    // looks only for wins, which proves results and not spreads.
+    let peg_spreads = choices
+        .iter()
+        .any(|choice| choice.peg.as_ref().is_some_and(|peg| peg.spread.is_some()));
     // The endgame lines opened under their rows, by first move: several
     // can be open at once, to compare them.
     let mut expanded = use_signal(Vec::<String>::new);
@@ -972,18 +969,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 }
                                             }
                                             if peg_spreads {
-                                                match (peg.spread, peg.spread_estimate) {
-                                                    (Some(spread), _) => rsx! {
+                                                match peg.spread {
+                                                    Some(spread) => rsx! {
                                                         td { class: "num", "{spread:+.1}" }
                                                     },
-                                                    (None, Some(estimate)) => rsx! {
-                                                        td {
-                                                            class: "num estimate",
-                                                            title: "An estimate: the solve looked only for wins (Ignore spread), which proves each draw's result but not its spread. This is the mean of the spreads its draws' lines end with, each played out to the game's end",
-                                                            "≈{estimate:+.1}"
-                                                        }
-                                                    },
-                                                    (None, None) => rsx! {
+                                                    None => rsx! {
                                                         td { class: "num" }
                                                     },
                                                 }

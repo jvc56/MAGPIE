@@ -290,12 +290,10 @@ pub struct Choice {
 /// What a pre-endgame solve says of a move.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PegChoice {
-    /// Mean spread over the draw orders, when known.
+    /// Mean spread over the draw orders, when known: not from a solve that
+    /// looks only for wins, which proves each draw's result and not its
+    /// spread.
     pub spread: Option<f64>,
-    /// Without `spread` (a solve that looks only for wins), an estimate of
-    /// it: the mean of the spreads its draws' lines end with.
-    #[serde(default)]
-    pub spread_estimate: Option<f64>,
     /// Wins, ties and losses over the draw orders, as "5–1–2"; empty when
     /// the move was cut short.
     pub record: String,
@@ -1578,7 +1576,6 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             endgame: None,
             peg: Some(PegChoice {
                 spread: play.spread,
-                spread_estimate: play.spread_estimate,
                 record: match (play.wins, play.ties, play.losses) {
                     (Some(wins), Some(ties), Some(losses)) => {
                         format!("{wins}–{ties}–{losses}")
@@ -2272,10 +2269,10 @@ pub struct AppState {
     /// Draws of finished pre-endgame solves, by analysis key and play, for
     /// turns whose solve the engine holds no longer.
     pub draw_cache: Signal<crate::components::peg_outcomes::DrawCache>,
-    /// Draws' lines whose rest was solved exactly (Solve exactly), by the
-    /// CGP of where their search stopped.
+    /// Pre-endgame draws whose endgames were solved exactly when opened,
+    /// by lexicon and position (peg_outcomes.rs).
     pub solved_lines:
-        Signal<std::collections::HashMap<String, crate::components::peg_outcomes::SolvedRest>>,
+        Signal<std::collections::HashMap<String, crate::components::peg_outcomes::ExactSolve>>,
     /// Whether a word list is being imported as a lexicon (lexicons.rs).
     pub lexicon_import: Signal<bool>,
     /// The Words window's search, kept for the next time it opens.
