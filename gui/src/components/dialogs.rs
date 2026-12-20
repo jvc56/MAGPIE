@@ -489,7 +489,7 @@ fn LostTurnCutsDialog(index: usize, cuts: usize) -> Element {
             record
                 .events()
                 .get(index)
-                .map(|event| event.description.clone())
+                .map(|event| state.notation().move_text(&event.description))
         })
         .unwrap_or_else(|| tr!("the play").into());
     rsx! {

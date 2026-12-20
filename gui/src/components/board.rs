@@ -85,7 +85,7 @@ pub fn Board() -> Element {
         if !state.settings.read().score_badges || state.draft.read().is_empty() {
             return None;
         }
-        let text = state.move_text.read().trim().to_string();
+        let text = state.typed_move_text();
         if text.is_empty() || state.known_score(&text).is_some() {
             return None;
         }
@@ -118,9 +118,10 @@ pub fn Board() -> Element {
     let distribution = state.distribution.read().clone();
     let premium_labels = state.settings.read().premium_labels;
     let premium_style = state.settings.read().premium_style;
-    // Rows lettered and columns numbered (Settings ▸ Appearance), or the
-    // usual way round.
-    let letter_rows = state.settings.read().letter_rows;
+    // Rows lettered and columns numbered (French coordinates, or Settings
+    // ▸ Appearance ▸ Label rows with letters), or the usual way round.
+    let notation = state.notation();
+    let letter_rows = notation.letter_rows(state.settings.read().letter_rows);
     let label = move |index: usize, is_row: bool| {
         crate::appearance::board_label(index, is_row, letter_rows)
     };
@@ -223,7 +224,7 @@ pub fn Board() -> Element {
     // badge covers an earlier one's on the same square.
     let badges: Vec<((usize, usize), i32)> = if !draft.is_empty() {
         let tiles: Vec<(usize, usize)> = draft.iter().map(|tile| (tile.row, tile.col)).collect();
-        let text = state.move_text.read().trim().to_string();
+        let text = state.typed_move_text();
         let scored = draft_score
             .read()
             .clone()
@@ -359,8 +360,13 @@ pub fn Board() -> Element {
     let mut squares: Vec<Square> = Vec::with_capacity(dim * dim);
     for row in 0..dim {
         for col in 0..dim {
-            // Named as its labels say: H8, or 8H with lettered rows.
-            let name = format!("{}{}", label(col, false), label(row, true));
+            // Named as its labels say: H8, or 8H with lettered rows; in
+            // French coordinates row first, as its play across: H8.
+            let name = if notation == crate::notation::Notation::French {
+                format!("{}{}", label(row, true), label(col, false))
+            } else {
+                format!("{}{}", label(col, false), label(row, true))
+            };
             let placed = position
                 .as_ref()
                 .and_then(|position| position.tile(row, col));

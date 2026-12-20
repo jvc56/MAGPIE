@@ -39,9 +39,14 @@ pub struct AnnotationStatus {
     pub failed: bool,
 }
 
-/// What the files were last written for: the game, the settings, and the
-/// picture of the board.
-type Written = (String, AnnotationSettings, Option<BoardPicture>);
+/// What the files were last written for: the game, the settings, the
+/// picture of the board, and the coordinates' notation.
+type Written = (
+    String,
+    AnnotationSettings,
+    Option<BoardPicture>,
+    crate::notation::Notation,
+);
 
 impl AppState {
     /// Starts annotation mode: the game is written at once, then whenever
@@ -71,11 +76,12 @@ impl AppState {
                 let settings = self.settings.peek().annotation.clone();
                 let published = self.published(&settings, &mut publishing);
                 if let Some(record) = published {
-                    let picture = self.board_picture(&settings, &record).await;
-                    let key = (record.gcg.clone(), settings.clone(), picture);
+                    let notation = self.notation_for(&record.lexicon);
+                    let picture = self.board_picture(&settings, &record, notation).await;
+                    let key = (record.gcg.clone(), settings.clone(), picture, notation);
                     // A write that failed is tried again the next time round.
                     if last_written.as_ref() != Some(&key)
-                        && self.annotation_update(&settings, &key.0, key.2.as_ref())
+                        && self.annotation_update(&settings, &key.0, key.2.as_ref(), notation)
                     {
                         last_written = Some(key);
                     }
@@ -221,11 +227,13 @@ impl AppState {
     }
 
     /// The picture of the board after the game's last move, in the
-    /// image's look or the app's; `None` without a file for it.
+    /// image's look or the app's, its rows lettered in French coordinates;
+    /// `None` without a file for it.
     async fn board_picture(
         &self,
         settings: &AnnotationSettings,
         record: &GameRecord,
+        notation: crate::notation::Notation,
     ) -> Option<BoardPicture> {
         if settings.image.trim().is_empty() {
             return None;
@@ -233,12 +241,13 @@ impl AppState {
         let end = record.positions.len().checked_sub(1)?;
         let position = record.position(end).ok()?;
         let previous = end.checked_sub(1).and_then(|at| record.position(at).ok());
-        let look = if settings.image_own_look {
+        let mut look = if settings.image_own_look {
             settings.image_look.clone()
         } else {
             let app = self.settings.peek().clone();
             BoardLook::of(&app, self.app_light().await)
         };
+        look.letter_rows = notation.letter_rows(look.letter_rows);
         Some(BoardPicture {
             last: crate::components::board::last_move_squares(previous.as_ref(), &position),
             position,
@@ -253,12 +262,13 @@ impl AppState {
         settings: &AnnotationSettings,
         gcg: &str,
         picture: Option<&BoardPicture>,
+        notation: crate::notation::Notation,
     ) -> bool {
         // The last play's definition, from the game's lexicon's.
         let definitions = crate::definitions::definitions(&self.game_lexicon())
             .map(annotate::Definitions::of)
             .unwrap_or_default();
-        let result = annotate::annotate(settings, gcg, &definitions, picture);
+        let result = annotate::annotate(settings, gcg, &definitions, picture, notation);
         let mut status = self.annotation.write();
         let written = result.is_ok();
         match result {
@@ -345,6 +355,7 @@ impl AppState {
             settings,
             draws.as_deref(),
             light,
+            self.notation(),
         )
     }
 
@@ -374,7 +385,13 @@ impl AppState {
             }
         };
         let settings = self.settings.peek().annotation.clone();
-        analysis_text(&choices, &status, running == Some(tab), &settings)
+        analysis_text(
+            &choices,
+            &status,
+            running == Some(tab),
+            &settings,
+            self.notation(),
+        )
     }
 }
 
@@ -382,12 +399,14 @@ impl AppState {
 /// line, with what the analysis says of each; an endgame's best line under
 /// them. Each part is written in its format (Settings ▸ Annotation mode ▸
 /// Analysis, output_format.rs): a column with an empty format is left out,
-/// and so is a play's cell naming a value it hasn't got.
+/// and so is a play's cell naming a value it hasn't got. Moves are written
+/// in `notation`.
 pub fn analysis_text(
     choices: &[Choice],
     status: &SimStatus,
     running: bool,
     settings: &AnnotationSettings,
+    notation: crate::notation::Notation,
 ) -> String {
     let ranked: Vec<&Choice> = choices
         .iter()
@@ -446,7 +465,7 @@ pub fn analysis_text(
         .map(|choice| {
             let mut values: Vec<(&str, String)> = vec![
                 ("rank", choice.rank.unwrap_or(0).to_string()),
-                ("play", choice.mv.text.clone()),
+                ("play", notation.move_text(&choice.mv.text)),
                 ("leave", choice.mv.leave.clone()),
                 ("score", choice.mv.score.to_string()),
             ];
@@ -498,10 +517,10 @@ pub fn analysis_text(
     }
     // The best endgame line, move by move.
     if let Some(endgame) = ranked.first().and_then(|choice| choice.endgame.as_ref()) {
-        let moves: Vec<&str> = endgame
+        let moves: Vec<String> = endgame
             .line
             .iter()
-            .map(|step| step.mv.text.as_str())
+            .map(|step| notation.move_text(&step.mv.text))
             .collect();
         if !moves.is_empty() {
             let line = render_cell(format("line"), &[("line", moves.join(", "))]);
@@ -516,8 +535,9 @@ pub fn analysis_text(
 /// The results image's picture of an Engine tab: its title, then its best
 /// plays (as many as the settings say), each with the details the
 /// settings ask for: a sim's plies, an endgame play's line, and the
-/// pre-endgame's best play's `draws`. `None` for a tab with no plays, or
-/// one it doesn't picture (Infer).
+/// pre-endgame's best play's `draws`, its moves written in `notation`.
+/// `None` for a tab with no plays, or one it doesn't picture (Infer).
+#[allow(clippy::too_many_arguments)]
 pub fn results_picture(
     tab: EngineTab,
     choices: &[Choice],
@@ -526,6 +546,7 @@ pub fn results_picture(
     settings: &AnnotationSettings,
     draws: Option<&[GroupedOutcome]>,
     light: bool,
+    notation: crate::notation::Notation,
 ) -> Option<ResultsPicture> {
     let count = settings.results_plays.clamp(1, MOST_RESULTS_PLAYS) as usize;
     let ranked: Vec<&Choice> = choices
@@ -615,7 +636,7 @@ pub fn results_picture(
         .iter()
         .map(|choice| {
             let rank = choice.rank.unwrap_or(0).to_string();
-            let play = choice.mv.text.clone();
+            let play = notation.move_text(&choice.mv.text);
             let score = choice.mv.score.to_string();
             let win = or_dash(choice.win_pct.map(|win| crate::i18n::decimal(win, 2)));
             let cells = match kind {
@@ -702,7 +723,7 @@ pub fn results_picture(
                                 .first()
                                 .is_some_and(|step| step.mv.text == choice.mv.text),
                         ))
-                        .map(|step| step.mv.text.clone())
+                        .map(|step| notation.move_text(&step.mv.text))
                         .collect();
                     if !moves.is_empty() {
                         details.push(ResultsDetail {
@@ -728,7 +749,10 @@ pub fn results_picture(
                                 draw.result_text(),
                                 crate::i18n::percent(&format!("{share:.0}"))
                             ),
-                            cells: line_moves(&draw.pv),
+                            cells: line_moves(&draw.pv)
+                                .iter()
+                                .map(|text| notation.move_text(text))
+                                .collect(),
                             grid: false,
                         });
                     }
@@ -811,6 +835,7 @@ fn clock_time(ms: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::notation::Notation::{French, Standard};
     use magpie_client::types::{Direction, Move, MoveKind};
 
     fn sim_play(text: &str, score: i32, win: f64, equity: f64, rank: usize) -> Choice {
@@ -883,6 +908,7 @@ mod tests {
             &settings,
             None,
             false,
+            Standard,
         )
         .unwrap();
         assert_eq!(picture.title, "Sim · 2 plies · 4000 iterations");
@@ -899,6 +925,7 @@ mod tests {
             &settings,
             None,
             false,
+            Standard,
         )
         .unwrap();
         assert!(picture.title.ends_with("running"));
@@ -914,6 +941,7 @@ mod tests {
             &settings,
             None,
             false,
+            Standard,
         )
         .unwrap();
         assert_eq!(moves.title, "Moves");
@@ -926,7 +954,8 @@ mod tests {
             false,
             &settings,
             None,
-            false
+            false,
+            Standard,
         )
         .is_none());
         // The pre-endgame's best play's draws, with lines asked for.
@@ -952,11 +981,26 @@ mod tests {
             &settings,
             Some(&draws),
             false,
+            Standard,
         )
         .unwrap();
         assert_eq!(picture.title, "Pre-endgame · depth 3");
         assert_eq!(picture.rows[0].details[0].label, "E/S  +12  100%");
         assert_eq!(picture.rows[0].details[0].cells, ["8A WE", "pass"]);
+        // In French coordinates, the moves' rows are letters.
+        let picture = results_picture(
+            EngineTab::Solve,
+            &choices,
+            &peg,
+            false,
+            &settings,
+            Some(&draws),
+            false,
+            French,
+        )
+        .unwrap();
+        assert_eq!(picture.rows[0].cells[1], "H8 SNOWKED");
+        assert_eq!(picture.rows[0].details[0].cells, ["H1 WE", "pass"]);
         settings.results_lines = false;
         let picture = results_picture(
             EngineTab::Solve,
@@ -966,6 +1010,7 @@ mod tests {
             &settings,
             Some(&draws),
             false,
+            Standard,
         )
         .unwrap();
         assert!(picture.rows[0].details.is_empty());
@@ -986,7 +1031,7 @@ mod tests {
         let mut settings = AnnotationSettings::default();
         // The defaults write what the file always held.
         assert_eq!(
-            analysis_text(&choices, &status, false, &settings),
+            analysis_text(&choices, &status, false, &settings, Standard),
             "SIM: 152544 iterations, 7s, done\n 1. 8H SNOWKED   90   75.94%  +46.6\n 2. 8E WONK      22   60.90%  +4.0"
         );
         // A column emptied is left out; one typed is used.
@@ -1001,8 +1046,12 @@ mod tests {
         sim.set_format(&mut settings, column("heading"), "");
         sim.set_format(&mut settings, column("iterations"), "({iterations})");
         assert_eq!(
-            analysis_text(&choices, &status, true, &settings),
+            analysis_text(&choices, &status, true, &settings, Standard),
             " 1. 8H SNOWKED   90  +46.6 (100)\n 2. 8E WONK      22  +4.0 (100)"
+        );
+        assert_eq!(
+            analysis_text(&choices, &status, true, &settings, French),
+            " 1. H8 SNOWKED   90  +46.6 (100)\n 2. H5 WONK      22  +4.0 (100)"
         );
     }
 }

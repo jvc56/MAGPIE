@@ -35,6 +35,7 @@ pub fn HistoryPanel() -> Element {
         };
     }
     let hidden = settings.read().hide_spoilers;
+    let notation = state.notation();
     let show_racks = settings.read().history_racks;
     let show_scores = settings.read().history_scores;
     // Scores edited for a what-if move the totals after them (score_edit.rs).
@@ -189,10 +190,11 @@ pub fn HistoryPanel() -> Element {
                                         } else if let Some(private) = private {
                                             private
                                         } else {
-                                            record
+                                            let text = record
                                                 .position(index)
                                                 .map(|position| display_move_text(&position, &event.description))
-                                                .unwrap_or_else(|_| event.description.clone())
+                                                .unwrap_or_else(|_| event.description.clone());
+                                            notation.move_text(&text)
                                         };
                                         // Spoilers hidden: the move to come is hidden,
                                         // and after it, the racks too.
@@ -835,6 +837,7 @@ fn shown_status(
 
 #[component]
 fn TurnMark(status: TurnStatus) -> Element {
+    let notation = use_context::<AppState>().notation();
     match status {
         TurnStatus::Queued => rsx! {
             span { class: "turn-mark queued", title: tr!("Waiting to be analyzed"), "aria-label": tr!("Waiting to be analyzed"), "○" }
@@ -851,8 +854,8 @@ fn TurnMark(status: TurnStatus) -> Element {
         TurnStatus::Graded(grade) => rsx! {
             span {
                 class: "turn-mark grade-mark {grade.grade.class()}",
-                title: "{grade.summary()}",
-                "aria-label": "{grade.summary()}",
+                title: "{grade.summary(notation)}",
+                "aria-label": "{grade.summary(notation)}",
                 "{grade.grade.icon()}"
             }
         },

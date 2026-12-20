@@ -329,7 +329,7 @@ impl AppState {
                 .any(|tile| tile.row == row && tile.col == col)
     }
 
-    /// The draft's move text, in the move box.
+    /// The draft's move text, in the move box, in the notation shown.
     fn show_draft(mut self) {
         let draft = self.draft.read().clone();
         let text = if draft.is_empty() {
@@ -342,6 +342,7 @@ impl AppState {
                 .collect();
             self.position()
                 .and_then(|position| placement_text(&position, &tiles, direction))
+                .map(|text| self.notation().move_text(&text))
                 .unwrap_or_default()
         };
         self.move_text.set(text);

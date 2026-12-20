@@ -271,6 +271,9 @@ pub struct Annotation {
     blanks: Vec<Blank>,
     tiles_played: [i64; 2],
     power_played: [i64; 2],
+    /// How the last play's coordinate is written (notation.rs): standard,
+    /// as WatchGCG writes it, unless the game shows French coordinates.
+    pub notation: crate::notation::Notation,
 }
 
 /// Each word's definition, and the lexicon symbols written after it: the
@@ -372,6 +375,7 @@ impl Annotation {
             blanks: Vec::new(),
             tiles_played: [0, 0],
             power_played: [0, 0],
+            notation: crate::notation::Notation::Standard,
         };
         for line in py_lines(gcg) {
             game.read_line(&line);
@@ -618,7 +622,7 @@ impl Annotation {
                             .unwrap_or_default();
                         let symbols = definitions.symbols.get(&plain).cloned().unwrap_or_default();
                         (
-                            format!("{position} {filled}{symbols}"),
+                            format!("{} {filled}{symbols}", self.notation.coordinate(&position)),
                             definition.clone(),
                             format!(" | {definition}"),
                         )
@@ -739,12 +743,14 @@ fn australian_paths(settings: &AnnotationSettings) -> Option<(PathBuf, PathBuf)>
 
 /// Writes every output WatchGCG would for the game's GCG, and the picture
 /// of the board when there is one and a file for it.
-/// The last play's definition comes from `definitions`.
+/// The last play's definition comes from `definitions`, and its coordinate
+/// is written in `notation`.
 pub fn annotate(
     settings: &AnnotationSettings,
     gcg: &str,
     definitions: &Definitions,
     picture: Option<&super::BoardPicture>,
+    notation: crate::notation::Notation,
 ) -> Result<Annotated, String> {
     let folder = output_folder(settings);
     std::fs::create_dir_all(&folder).map_err(|error| {
@@ -755,6 +761,7 @@ pub fn annotate(
         )
     })?;
     let mut game = Annotation::parse(gcg);
+    game.notation = notation;
     let mut outputs: Vec<(Option<PathBuf>, String)> = Vec::new();
     let text = |game: &mut Annotation, file: OutputFile| {
         game.formatted(file, file.format(settings), definitions)
@@ -935,6 +942,7 @@ mod tests {
 
     #[test]
     fn an_update_writes_watch_gcgs_files() {
+        use crate::notation::Notation::{French, Standard};
         let folder = std::env::temp_dir().join(format!("magpie-annotate-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let gcg = "#player1 a a\n#player2 b b\n>a: QIZ 8H QI +22 22\n";
@@ -943,7 +951,7 @@ mod tests {
             blank2: String::new(),
             ..AnnotationSettings::default()
         };
-        let annotated = annotate(&settings, gcg, &Definitions::default(), None).unwrap();
+        let annotated = annotate(&settings, gcg, &Definitions::default(), None, Standard).unwrap();
         assert_eq!(annotated.written, 7);
         // The game itself is saved where the app saves it, not here.
         assert!(!folder.join("game.gcg").exists());
@@ -952,14 +960,17 @@ mod tests {
         assert_eq!(read("lastplay.txt"), "     LAST PLAY: a 8H QI +22 22 | ");
         assert!(!folder.join("blank2.txt").exists());
         settings.australian = true;
-        annotate(&settings, gcg, &Definitions::default(), None).unwrap();
+        annotate(&settings, gcg, &Definitions::default(), None, Standard).unwrap();
         assert_eq!(read("p1_score.txt"), " 22");
         assert_eq!(read("p2_score.txt"), "  0");
         OutputFile::P1Score.set_format(&mut settings, "{name}: {score}");
         OutputFile::LastPlay.set_format(&mut settings, "{play} ({score})");
-        annotate(&settings, gcg, &Definitions::default(), None).unwrap();
+        annotate(&settings, gcg, &Definitions::default(), None, Standard).unwrap();
         assert_eq!(read("p1_score.txt"), "a: 22");
         assert_eq!(read("lastplay.txt"), "8H QI (+22)");
+        // In French coordinates, the row's letter first.
+        annotate(&settings, gcg, &Definitions::default(), None, French).unwrap();
+        assert_eq!(read("lastplay.txt"), "H8 QI (+22)");
         // With a picture of the board, it is saved too, in the folder.
         let picture = super::super::BoardPicture {
             position: magpie_client::types::Position::from_cgp(
@@ -973,7 +984,14 @@ mod tests {
             look: crate::appearance::BoardLook::default(),
         };
         settings.image_size = 200;
-        let annotated = annotate(&settings, gcg, &Definitions::default(), Some(&picture)).unwrap();
+        let annotated = annotate(
+            &settings,
+            gcg,
+            &Definitions::default(),
+            Some(&picture),
+            Standard,
+        )
+        .unwrap();
         assert_eq!(annotated.written, 9);
         assert_eq!(image::open(folder.join("board.png")).unwrap().width(), 200);
         std::fs::remove_dir_all(&folder).unwrap();

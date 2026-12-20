@@ -596,6 +596,8 @@ pub fn MoveBox() -> Element {
     let mut move_text = state.move_text;
     let ended = game_over_here(&state);
     let typed = !move_text.read().trim().is_empty();
+    // The example in the notation moves are typed in.
+    let example = state.notation().move_text("8D RETAINS");
     rsx! {
         form {
             class: "entry-row",
@@ -612,8 +614,8 @@ pub fn MoveBox() -> Element {
                 "aria-label": trc!("noun", "Move"),
                 autocomplete: "off",
                 spellcheck: "false",
-                // i18n: 8D RETAINS, ex ABC, -ABC and pass are typed as they are: keep them as written.
-                title: crate::shortcuts::keys_in_text(tr!("Position and word (8D RETAINS), exchange and tiles (ex ABC, or -ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it.")),
+                // i18n: {example} is a play as typed, as "8D RETAINS"; ex ABC, -ABC and pass are typed as they are: keep them as written.
+                title: crate::shortcuts::keys_in_text(&tr!("Position and word ({example}), exchange and tiles (ex ABC, or -ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it.", example)),
                 value: "{move_text}",
                 disabled: ended,
                 oninput: move |event| {

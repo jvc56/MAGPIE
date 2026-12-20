@@ -6,7 +6,10 @@
 //! a square and a word, `4K OY`, both; a minus, `-`, the exchanges and
 //! passes, and with tiles, `- OO`, the exchanges whose tiles start with
 //! them; a number, `5`, the first plays of the list as it is shown.
+//! A square is read in the notation shown (notation.rs): `H4` is `8D` in
+//! French coordinates.
 
+use crate::notation::Notation;
 use dioxus::prelude::*;
 use magpie_client::types::{Move, MoveKind};
 
@@ -58,8 +61,14 @@ fn word_letters(text: &str) -> String {
 }
 
 impl MoveFilter {
-    /// Reads a filter: `Ok(None)` for no filter (empty text), or why the
-    /// text isn't one.
+    /// Reads a filter typed in `notation`: `Ok(None)` for no filter (empty
+    /// text), or why the text isn't one.
+    pub fn parse_in(text: &str, notation: Notation) -> Result<Option<MoveFilter>, String> {
+        MoveFilter::parse(&notation.read_move(text))
+    }
+
+    /// Reads a filter, its square standard: `Ok(None)` for no filter
+    /// (empty text), or why the text isn't one.
     pub fn parse(text: &str) -> Result<Option<MoveFilter>, String> {
         let tokens: Vec<&str> = text.split_whitespace().collect();
         let Some(first) = tokens.first() else {
@@ -126,11 +135,11 @@ impl MoveFilter {
         letters.starts_with(prefix.as_str())
     }
 
-    /// What the filter keeps, in words.
-    pub fn describe(&self) -> String {
-        let square = self
-            .square
-            .map(|(row, column)| format!("{}{}", row + 1, (b'A' + column) as char));
+    /// What the filter keeps, in words, its square in `notation`.
+    pub fn describe(&self, notation: Notation) -> String {
+        let square = self.square.map(|(row, column)| {
+            notation.coordinate(&format!("{}{}", row + 1, (b'A' + column) as char))
+        });
         let mut parts = vec![match (square, self.others, &self.prefix) {
             // i18n: {square} is a square, as "4K"; {letters} the first letters of a word, as "OY".
             (Some(square), _, Some(letters)) => tr!(
@@ -294,12 +303,43 @@ mod tests {
             assert!(MoveFilter::parse(wrong).is_err(), "{wrong}");
         }
         assert_eq!(
-            MoveFilter::parse("4K OY").unwrap().unwrap().describe(),
+            MoveFilter::parse("4K OY")
+                .unwrap()
+                .unwrap()
+                .describe(Notation::Standard),
             "Plays starting on 4K, whose letters start OY"
         );
         assert_eq!(
-            MoveFilter::parse("- OO").unwrap().unwrap().describe(),
+            MoveFilter::parse("- OO")
+                .unwrap()
+                .unwrap()
+                .describe(Notation::Standard),
             "Exchanges and passes, exchanging tiles that start OO"
+        );
+    }
+
+    #[test]
+    fn french_coordinates_read_and_describe_squares_row_letter_first() {
+        let french = Notation::French;
+        // H4 is row 8, column 4: 8D.
+        let filter = MoveFilter::parse_in("H4 OY", french).unwrap().unwrap();
+        assert_eq!(filter, MoveFilter::parse("8D OY").unwrap().unwrap());
+        assert_eq!(
+            filter.describe(french),
+            "Plays starting on H4, whose letters start OY"
+        );
+        // A square in either direction, as typed down: 4H.
+        assert_eq!(
+            MoveFilter::parse_in("4h", french).unwrap(),
+            MoveFilter::parse("D8").unwrap()
+        );
+        assert_eq!(
+            MoveFilter::parse_in("- OO", french).unwrap(),
+            MoveFilter::parse("- OO").unwrap()
+        );
+        assert_eq!(
+            MoveFilter::parse_in("5", french).unwrap(),
+            MoveFilter::parse("5").unwrap()
         );
     }
 }

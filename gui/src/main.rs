@@ -25,6 +25,7 @@ mod lexicons;
 mod lifecycle;
 mod live;
 mod menus;
+mod notation;
 mod notes;
 mod output_format;
 mod move_filter;

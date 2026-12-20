@@ -358,6 +358,7 @@ pub fn AnalysisFoot() -> Element {
                 state.hidden_magpie_seat(),
             )
         })
+        .map(|turns| crate::win_graph::in_notation(turns, state.notation()))
         .unwrap_or_default();
     let mut graph_hover = state.win_graph_hover;
     rsx! {

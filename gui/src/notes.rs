@@ -121,6 +121,7 @@ pub fn NoteBox() -> Element {
             .map(|position| display_move_text(&position, &event.description))
             .unwrap_or_else(|_| event.description.clone())
     });
+    let description = state.notation().move_text(&description);
     let saved = note_text(record.note(index));
     let misscore = record.board_score(play);
     let hidden = state.settings.read().hide_spoilers && play >= *state.cursor.read();
@@ -171,7 +172,7 @@ fn ScratchPad() -> Element {
     let mut scratch = state.scratch;
     // The + adds the play on the board, with its score when known: the
     // one put down, or the one selected in a list. With none, the rack.
-    let typed = state.move_text.read().trim().to_string();
+    let typed = state.typed_move_text();
     let selected = state.selected_choice().map(|choice| choice.mv);
     let (play, score) = if !typed.is_empty() {
         (typed.clone(), state.known_score(&typed))
@@ -185,6 +186,7 @@ fn ScratchPad() -> Element {
         Some(position) if !play.is_empty() => display_move_text(&position, &play),
         _ => play,
     };
+    let play = state.notation().move_text(&play);
     let entry = if play.is_empty() {
         state.rack.read().trim().to_string()
     } else {

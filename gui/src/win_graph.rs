@@ -175,6 +175,18 @@ pub fn record_turns(
     turns
 }
 
+/// `turns` with their moves written in `notation`, as the graph's hover
+/// shows them.
+pub fn in_notation(
+    mut turns: Vec<GraphTurn>,
+    notation: crate::notation::Notation,
+) -> Vec<GraphTurn> {
+    for turn in &mut turns {
+        turn.text = notation.move_text(&turn.text);
+    }
+    turns
+}
+
 /// A report's turns, when its game can't be read: the turns it analyzed,
 /// and the others between them with only whose they were (the players
 /// take turns).

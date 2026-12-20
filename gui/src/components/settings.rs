@@ -7,6 +7,7 @@ use crate::appearance::{BlankMark, ColorSlot, PremiumStyle, TileStyle, UnseenFon
 use crate::definitions::ShowDefinitions;
 use crate::game_analysis::AnalysisRlamc;
 use crate::layout::NotesPlace;
+use crate::notation::CoordinateStyle;
 use crate::output_format::OutputFile;
 use crate::review::AutoAnalyze;
 use crate::state::{
@@ -1068,9 +1069,34 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             checked: current.premium_labels,
             onchange: move |checked| settings.write().premium_labels = checked,
         }
+        label { class: "setting-row",
+            span {
+                class: "setting-label",
+                // i18n: Keep the examples' coordinates (8D, D8, H4, 4H) as they are.
+                title: tr!("How the board's edges, moves and squares are written, and how typed moves are read: Standard numbers the rows and letters the columns (8D across, D8 down); French letters the rows and numbers the columns (H4 across, 4H down). Automatic is French for games in a French word list, Standard for the others. Saved games, positions and share links are always standard."),
+                {tr!("Coordinates:")}
+            }
+            select {
+                onchange: move |event| {
+                    let value = event.value();
+                    settings.write().coordinates = CoordinateStyle::ALL
+                        .into_iter()
+                        .find(|style| style.attribute() == value)
+                        .unwrap_or_default();
+                },
+                for style in CoordinateStyle::ALL {
+                    option {
+                        value: style.attribute(),
+                        selected: style == current.coordinates,
+                        "{style.name()}"
+                    }
+                }
+            }
+        }
         CheckSetting {
             label: tr!("Label rows with letters and columns with numbers"),
-            title: tr!("Rows A, B, C… down the side of the board and columns 1, 2, 3… across the top, rather than the other way round. Moves keep their usual coordinates (8D across, D8 down)."),
+            // i18n: Keep "8D" and "D8" as they are.
+            title: tr!("Rows A, B, C… down the side of the board and columns 1, 2, 3… across the top, rather than the other way round, with standard coordinates too (French coordinates label them so anyway). Moves keep their standard coordinates (8D across, D8 down)."),
             checked: current.letter_rows,
             onchange: move |checked| settings.write().letter_rows = checked,
         }

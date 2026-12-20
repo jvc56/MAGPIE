@@ -1,6 +1,7 @@
 use crate::bonus::{BonusBadge, BonusSteps};
 use crate::carry_chart::CarriedPlay;
 use crate::components::peg_outcomes::PegOutcomesView;
+use crate::notation::Notation;
 use crate::peg_table::{peg_tiers, tier_heading, PegSort};
 use crate::state::{AnalysisKind, AppState, EndgameChoice, SimSort};
 use crate::tabs::EngineTab;
@@ -32,6 +33,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let current = *state.selected.read();
     let picked = state.picked.read().clone();
     let settings = state.settings.read().clone();
+    let notation = state.notation();
     let bonus_points = state.challenge_bonus_points();
     // A play can be marked with challenge bonuses under a bonus rule; a
     // lost turn (double challenge) is marked once the play is made.
@@ -62,7 +64,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         choices
             .iter()
             .filter_map(|choice| choice.endgame.as_ref())
-            .map(|endgame| line_cells(endgame).len())
+            .map(|endgame| line_cells(endgame, notation).len())
             .max()
             .unwrap_or(0)
             .max(1)
@@ -187,7 +189,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let filter_text = state.move_filter.read().clone();
     let filter_open = filter_tab && (*state.filter_shown.read() || !filter_text.trim().is_empty());
     let parsed_filter = if filter_tab {
-        crate::move_filter::MoveFilter::parse(&filter_text)
+        crate::move_filter::MoveFilter::parse_in(&filter_text, notation)
     } else {
         Ok(None)
     };
@@ -198,11 +200,20 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     };
     let filter_reading = match &parsed_filter {
         Err(error) => error.clone(),
-        Ok(Some(filter)) => filter.describe(),
-        // i18n: what the move filter's box takes; keep the examples in brackets as they are.
-        Ok(None) => tr!("A square (8D), a word's start (ZO), both (4K OY), a minus for exchanges and passes (- OO), or how many (5)").to_string(),
+        Ok(Some(filter)) => filter.describe(notation),
+        // i18n: what the move filter's box takes; keep the examples in brackets as they are: {square} is a square, as "8D"; {both} a square and a word's start, as "4K OY".
+        Ok(None) => tr!(
+            "A square ({square}), a word's start (ZO), both ({both}), a minus for exchanges and passes (- OO), or how many (5)",
+            square = notation.coordinate("8D"),
+            both = notation.move_text("4K OY")
+        ),
     };
     let filter_error = parsed_filter.is_err();
+    let filter_placeholder = format!(
+        "{}, ZO, {}, - OO, 5",
+        notation.coordinate("8D"),
+        notation.move_text("4K OY")
+    );
     // The plays in the order shown, for ↑ and ↓.
     let order: std::rc::Rc<Vec<usize>> = std::rc::Rc::new(
         tiers
@@ -647,7 +658,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                     class: if filter_error { "mono invalid" } else { "mono" },
                     r#type: "text",
                     value: "{filter_text}",
-                    placeholder: "8D, ZO, 4K OY, - OO, 5",
+                    placeholder: "{filter_placeholder}",
                     spellcheck: "false",
                     autocomplete: "off",
                     "aria-invalid": if filter_error { "true" } else { "false" },
@@ -1029,7 +1040,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         },
                                         ondoubleclick: move |_| {
                                             state.clear_draft();
-                                            move_text.set(ucgi.clone());
+                                            // In the box as it is read back:
+                                            // in the notation shown.
+                                            move_text.set(notation.move_text(&ucgi));
                                         },
                                         // The rank, or an endgame line's state, and
                                         // between it and the play a dot for the
@@ -1074,7 +1087,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                     span { class: "played-dot", title: tr!("The move played"), "aria-label": tr!("Played") }
                                                 }
                                                 span { class: "play-text",
-                                                    "{choice.mv.text}"
+                                                    "{notation.move_text(&choice.mv.text)}"
                                                     if !phonies_unmarked && state.is_phony(&choice.mv.ucgi) {
                                                         // i18n: {lexicon} is a word list's name, CSW24.
                                                         span { class: "phony-mark", title: tr!("This play forms a word not in {lexicon}", lexicon), "*" }
@@ -1118,7 +1131,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                             td { class: "wtl mono", "{peg.record}" }
                                         } else if let Some(endgame) = &choice.endgame {
                                             {
-                                                let cells = if line_cols > 0 { line_cells(endgame) } else { Vec::new() };
+                                                let cells = if line_cols > 0 { line_cells(endgame, notation) } else { Vec::new() };
                                                 let padding = line_cols.saturating_sub(cells.len());
                                                 rsx! {
                                                     td {
@@ -1893,6 +1906,7 @@ fn EndgameStepRows(
         .unwrap_or_default();
     let spreads = running_spreads(&line);
     let mover = line.first().map_or(0, |step| step.player);
+    let notation = state.notation();
     rsx! {
         for (step_index, step) in line.into_iter().enumerate() {
             {
@@ -1910,7 +1924,7 @@ fn EndgameStepRows(
                     "{player}: {play}, {n} points, spread {spread}",
                     step.mv.score.max(0),
                     player = who,
-                    play = step.mv.text,
+                    play = notation.move_text(&step.mv.text),
                     spread = signed(start_spread + after_move)
                 );
                 let shown = through == Some(step_index + 1);
@@ -1948,7 +1962,7 @@ fn EndgameStepRows(
                             td { class: "mono play-cell",
                                 div { class: "play-line step-play",
                                     span { class: "muted step-number", "{step_index + 1}." }
-                                    span { class: if beyond { "play-text beyond" } else { "play-text" }, "{step.mv.text}" }
+                                    span { class: if beyond { "play-text beyond" } else { "play-text" }, {notation.move_text(&step.mv.text)} }
                                 }
                             }
                             td { class: "num", "{step.mv.score}" }
@@ -1989,13 +2003,14 @@ fn EndgameStepRows(
 
 /// The cells of an endgame line's Line column: each move after the first,
 /// marked past the exact search, and after the move that ends the game the
-/// tiles left on the other rack with the points they give.
-fn line_cells(endgame: &EndgameChoice) -> Vec<(String, bool)> {
+/// tiles left on the other rack with the points they give. Moves are
+/// written in `notation`.
+fn line_cells(endgame: &EndgameChoice, notation: Notation) -> Vec<(String, bool)> {
     let mut cells = Vec::new();
     for (index, step) in endgame.line.iter().enumerate() {
         if index > 0 {
             let beyond = !endgame.provisional && endgame.exact > 0 && index >= endgame.exact;
-            cells.push((step.mv.text.clone(), beyond));
+            cells.push((notation.move_text(&step.mv.text), beyond));
         }
         if let (Some(rack), Some(points)) = (&step.opponent_rack, step.rack_points) {
             cells.push((format!("({rack} +{points})"), false));
@@ -2144,6 +2159,7 @@ fn inferred_play_text(state: AppState, inference: &Inference) -> String {
                 .ok()
                 .map(|position| display_move_text(&position, &event.description))
         })
+        .map(|text| state.notation().move_text(&text))
         .unwrap_or_else(|| inference.played.clone())
 }
 
@@ -2314,6 +2330,7 @@ fn BagRow(bag: BagMeasures, full_bag: BagMeasures) -> Element {
 #[component]
 fn CarryChart(carried: Vec<CarriedPlay>, inference: Inference, what: String) -> Element {
     let state = use_context::<AppState>();
+    let notation = state.notation();
     let inferring = *state.carry_inferring.read();
     let score = if inference.exchanged == 0 && !inference.played.is_empty() {
         format!(" · {}", inference.score)
@@ -2337,11 +2354,11 @@ fn CarryChart(carried: Vec<CarriedPlay>, inference: Inference, what: String) -> 
                 for play in carried.iter() {
                     match state.carried_inference(play) {
                         Some(Some(earlier)) => rsx! {
-                            CarryRow { key: "{play.event}", class: "carried", play: format!("{} · {}", play.text, play.score), inference: earlier }
+                            CarryRow { key: "{play.event}", class: "carried", play: format!("{} · {}", notation.move_text(&play.text), play.score), inference: earlier }
                         },
                         found => rsx! {
                             tr { key: "{play.event}", class: "carried",
-                                td { class: "mono", "{play.text} · {play.score}" }
+                                td { class: "mono", "{notation.move_text(&play.text)} · {play.score}" }
                                 td { class: "muted", colspan: "5",
                                     if found.is_none() && inferring { {tr!("Inferring…")} } else if found.is_none() { {tr!("Waits for the engine")} } else { {tr!("Couldn't be inferred")} }
                                 }

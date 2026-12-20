@@ -632,6 +632,7 @@ pub fn PegOutcomesView(
     exact: bool,
 ) -> Element {
     let state = use_context::<AppState>();
+    let notation = state.notation();
     let mut peg_line = state.peg_line;
     let shown_line = peg_line
         .read()
@@ -966,7 +967,7 @@ pub fn PegOutcomesView(
                                                     show_first();
                                                 }
                                             },
-                                            "{step.text}"
+                                            {notation.move_text(&step.text)}
                                         }
                                         td { class: "num", if let Some(score) = step.score { "{score}" } }
                                     } else {
@@ -1062,7 +1063,7 @@ pub fn PegOutcomesView(
                                                         if let Some(through) = through {
                                                             span { class: "muted step-number", "{through + 1}." }
                                                         }
-                                                        "{step.text}"
+                                                        {notation.move_text(&step.text)}
                                                     }
                                                     td { class: "num", if let Some(score) = step.score { "{score}" } }
                                                     td { class: "num", "{spread}" }

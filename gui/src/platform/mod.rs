@@ -197,6 +197,7 @@ pub mod annotate {
         _: &str,
         _: &Definitions,
         _: Option<&super::BoardPicture>,
+        _: crate::notation::Notation,
     ) -> Result<Annotated, String> {
         Err(tr!("Streaming mode is for the desktop app.").into())
     }

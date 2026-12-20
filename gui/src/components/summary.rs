@@ -5,6 +5,7 @@
 
 use crate::folder_run::{FolderRun, RunGameState};
 use crate::game_tabs::TabKind;
+use crate::notation::Notation;
 use crate::report::{AnalysisReport, ReportTurn};
 use crate::state::AppState;
 use dioxus::prelude::*;
@@ -249,8 +250,16 @@ fn columns_text(rows: &[Vec<String>], widths: &[usize], right: &[bool]) -> Strin
     text
 }
 
-/// The summary as plain text, columns aligned with spaces.
-fn summary_text(run: &FolderRun) -> String {
+/// The summary as plain text, columns aligned with spaces; each game's
+/// moves in the notation `notation_for` gives its lexicon.
+fn summary_text(run: &FolderRun, notation_for: &dyn Fn(&str) -> Notation) -> String {
+    let notation_of = |mistake: &Mistake| {
+        run.games[mistake.game]
+            .report
+            .as_ref()
+            .map(|report| notation_for(&report.lexicon))
+            .unwrap_or_default()
+    };
     let mut text = tr!("Analysis of {folder}", folder = run.folder);
     text.push('\n');
     if let Some(seconds) = run.seconds {
@@ -345,8 +354,8 @@ fn summary_text(run: &FolderRun) -> String {
                 game = run.games[mistake.game].name,
                 turn = mistake.turn.turn,
                 player = mistake.name,
-                played = mistake.turn.played.text,
-                best = mistake.turn.best.text,
+                played = notation_of(&mistake).move_text(&mistake.turn.played.text),
+                best = notation_of(&mistake).move_text(&mistake.turn.best.text),
                 equity = decimal(mistake.turn.aeql, 1),
                 percent = crate::i18n::percent(&format!("{:.2}", mistake.turn.wpl))
             ));
@@ -365,8 +374,8 @@ fn summary_text(run: &FolderRun) -> String {
                 game = run.games[mistake.game].name,
                 turn = mistake.turn.turn,
                 player = mistake.name,
-                played = mistake.turn.played.text,
-                best = mistake.turn.best.text,
+                played = notation_of(&mistake).move_text(&mistake.turn.played.text),
+                best = notation_of(&mistake).move_text(&mistake.turn.best.text),
                 equity = decimal(mistake.turn.aeql, 1),
                 percent = crate::i18n::percent(&format!("{:.2}", mistake.turn.wpl))
             ));
@@ -520,7 +529,7 @@ pub fn SummaryView() -> Element {
         || tr!("No player's games analyzed yet").to_string(),
         |name| tr!("{player}'s moves", player = name),
     );
-    let text = summary_text(&scoped);
+    let text = summary_text(&scoped, &|lexicon| state.notation_for(lexicon));
     let csv = summary_csv(&scoped);
     rsx! {
         main { class: "summary-view", "aria-label": tr!("Summary of {folder}", folder),

@@ -338,17 +338,20 @@ impl TurnGrade {
     }
 
     /// The hover text: "Mistake: 4.2% win lost. Best was 8D RETAINS
-    /// (61.5%)", or for a great play how far static equity had it behind.
-    pub fn summary(&self) -> String {
+    /// (61.5%)", or for a great play how far static equity had it behind;
+    /// the moves written in `notation`.
+    pub fn summary(&self, notation: crate::notation::Notation) -> String {
         let grade = self.grade.name();
+        let played = notation.move_text(&self.played);
+        let best = notation.move_text(&self.best);
         let best = match self.best_win {
             // i18n: A move and its win %, as "8D RETAINS (61.50%)".
             Some(win) => tr!(
                 "{play} ({percent})",
-                play = self.best,
+                play = best,
                 percent = crate::i18n::percent(&format!("{win:.2}"))
             ),
-            None => self.best.clone(),
+            None => best,
         };
         if self.missed_bingo {
             let loss = self.loss_text();
@@ -371,13 +374,13 @@ impl TurnGrade {
                 Some(gap) => tr!(
                     "{grade}: {play} was optimal, {gap} behind the best play by static equity",
                     grade,
-                    play = self.played,
+                    play = played,
                     gap = crate::i18n::decimal(gap, 1)
                 ),
                 None => tr!(
                     "{grade}: {play} was as good as the best move",
                     grade,
-                    play = self.played
+                    play = played
                 ),
             };
         }
@@ -1413,7 +1416,9 @@ mod tests {
         assert!(!missed(1));
         assert!(missed(2));
         let key = choices[2].mv.key();
-        let summary = grade_turn(&choices, &key, RULES).unwrap().summary();
+        let summary = grade_turn(&choices, &key, RULES)
+            .unwrap()
+            .summary(crate::notation::Notation::Standard);
         assert!(summary.contains("missed bingo"), "{summary}");
         // No bingo best, no missed bingo.
         let plain = vec![play("STAIR", 30.0, 60.0, 1), play("TARS", 29.0, 50.0, 2)];

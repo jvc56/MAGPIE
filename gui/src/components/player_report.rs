@@ -9,6 +9,7 @@ use crate::components::summary::{player_games, state_text, PlayerGame};
 use crate::folder_run::{FolderRun, RunGameState};
 use crate::game_analysis::Grade;
 use crate::game_tabs::{RunId, TabId, TabKind};
+use crate::notation::Notation;
 use crate::report::{ReportMove, ReportTurn};
 use crate::state::{AnalysisKind, AppState};
 use dioxus::prelude::*;
@@ -400,9 +401,17 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
     let records: Signal<HashMap<usize, GameRecord>> = use_signal(HashMap::new);
     // The turn a game's win % graph points at: its game and event.
     let graph_hover = use_signal(|| None::<(usize, usize)>);
-    let shows_graph = use_context::<AppState>().settings.read().win_graph_report;
+    let state = use_context::<AppState>();
+    let shows_graph = state.settings.read().win_graph_report;
     let run_id = run.id;
     let (mut games, pending) = report_games(&run, &player);
+    // Each game's moves in its own lexicon's notation, by its place in the
+    // run.
+    let notations: HashMap<usize, Notation> = games
+        .iter()
+        .map(|game| (game.index, state.notation_for(&game.lexicon)))
+        .collect();
+    let notation_of = |index: usize| notations.get(&index).copied().unwrap_or_default();
     let (sort_column, descending) = *game_sort.read();
     sort_games(&mut games, sort_column, descending);
     if games.is_empty() {
@@ -797,11 +806,11 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                             span { class: "muted number", "{rank + 1}" }
                                             GradeMark { grade }
                                             span { class: "report-list-play",
-                                                PlayText { play: turn.played.clone() }
+                                                PlayText { play: turn.played.clone(), notation: notation_of(index) }
                                                 span { class: "muted small", if single { {tr!("Turn {turn}", turn = turn.turn)} } else { {tr!("{game}, turn {turn}", game = name, turn = turn.turn)} } }
                                             }
                                             span { class: "report-list-alt",
-                                                PlayText { play: turn.best.clone() }
+                                                PlayText { play: turn.best.clone(), notation: notation_of(index) }
                                             }
                                             span { class: "number", {crate::i18n::decimal(turn.wpl, 2)} }
                                             span { class: "number", {crate::i18n::decimal(turn.aeql, 1)} }
@@ -840,11 +849,11 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                             span { class: "muted number", "{rank + 1}" }
                                             GradeMark { grade }
                                             span { class: "report-list-play",
-                                                PlayText { play: turn.played.clone() }
+                                                PlayText { play: turn.played.clone(), notation: notation_of(index) }
                                                 span { class: "muted small", if single { {tr!("Turn {turn}", turn = turn.turn)} } else { {tr!("{game}, turn {turn}", game = name, turn = turn.turn)} } }
                                             }
                                             span { class: "report-list-alt",
-                                                PlayText { play: turn.best.clone() }
+                                                PlayText { play: turn.best.clone(), notation: notation_of(index) }
                                             }
                                             span { class: "number", {crate::i18n::decimal(turn.wpl, 2)} }
                                             span { class: "number", {crate::i18n::decimal(turn.aeql, 1)} }
@@ -903,12 +912,12 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                             span { class: "muted number", "{rank + 1}" }
                                             GradeMark { grade }
                                             span { class: "report-list-play",
-                                                PlayText { play: turn.played.clone() }
+                                                PlayText { play: turn.played.clone(), notation: notation_of(index) }
                                                 span { class: "muted small", if single { {tr!("Turn {turn}", turn = turn.turn)} } else { {tr!("{game}, turn {turn}", game = name, turn = turn.turn)} } }
                                             }
                                             span { class: "report-list-alt",
                                                 if let Some(next) = next {
-                                                    PlayText { play: next }
+                                                    PlayText { play: next, notation: notation_of(index) }
                                                 }
                                             }
                                             span { class: if grade.is_some() { "number" } else { "number muted" },
@@ -932,11 +941,13 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
 #[component]
 fn PlayText(
     play: ReportMove,
+    /// The notation of its game's coordinates.
+    notation: Notation,
     /// Leaves the score out, for a table that has it in a column.
     #[props(default)]
     no_score: bool,
 ) -> Element {
-    let text = play.shown_text().to_string();
+    let text = notation.move_text(play.shown_text());
     let score = play.shown_score().filter(|_| !no_score);
     let phony = play.is_phony();
     rsx! {
@@ -976,6 +987,7 @@ fn TurnTable(
     show_game: bool,
     hovered: Signal<Option<(usize, usize)>>,
 ) -> Element {
+    let state = use_context::<AppState>();
     let open_now = open.read().clone();
     let pointed = *hovered.read();
     let columns = if show_game { "10" } else { "9" };
@@ -1009,6 +1021,7 @@ fn TurnTable(
                 for (game, turn) in rows {
                     {
                         let key = turn_key(game.index, turn.event);
+                        let notation = state.notation_for(&game.lexicon);
                         let is_open = open_now.contains(&key);
                         let grade = grade_of(&turn);
                         // An endgame's spread lost is its equity lost, and
@@ -1056,11 +1069,11 @@ fn TurnTable(
                                 td { class: "number", "{turn.bag}" }
                                 td { class: "mono", "{turn.rack}" }
                                 td {
-                                    PlayText { play: turn.played.clone(), no_score: true }
+                                    PlayText { play: turn.played.clone(), notation, no_score: true }
                                 }
                                 td { class: "mono",
                                     if !turn.best.is_play_made(&turn.played) {
-                                        "{turn.best.text}"
+                                        {notation.move_text(&turn.best.text)}
                                     }
                                 }
                                 td {
@@ -1163,6 +1176,7 @@ fn ReportGraph(
         ),
         None => crate::win_graph::report_turns(&all_turns),
     };
+    let turns = crate::win_graph::in_notation(turns, state.notation_for(&game.lexicon));
     if turns.is_empty() {
         return rsx! {};
     }
@@ -1192,6 +1206,7 @@ fn TurnDetail(
 ) -> Element {
     let state = use_context::<AppState>();
     let index = game.index;
+    let notation = state.notation_for(&game.lexicon);
     // Its tab, unless that was closed.
     let tab = game.tab.filter(|tab| {
         let tabs = state.game_tabs.read();
@@ -1222,7 +1237,7 @@ fn TurnDetail(
     let event = turn.event;
     let summary = turn
         .grade()
-        .map(|grade| grade.summary())
+        .map(|grade| grade.summary(notation))
         .unwrap_or_default();
     let missed = turn.is_missed_bingo();
     let value = |play: &ReportMove| -> String {
@@ -1260,14 +1275,14 @@ fn TurnDetail(
                 div { class: "report-moves",
                     span { class: "muted", {trc!("column heading", "Played")} }
                     span { class: "strong",
-                        PlayText { play: turn.played.clone(), no_score: true }
+                        PlayText { play: turn.played.clone(), notation, no_score: true }
                     }
                     span { class: "mono strong",
                         if let Some(score) = turn.played.shown_score() { "{score}" }
                     }
                     span { class: "number", "{value(&turn.played)}" }
                     span { class: "muted", {trc!("column heading", "Best")} }
-                    span { class: "mono strong", "{turn.best.text}" }
+                    span { class: "mono strong", {notation.move_text(&turn.best.text)} }
                     span { class: "mono strong",
                         if let Some(score) = turn.best.shown_score() { "{score}" }
                     }
@@ -1339,10 +1354,10 @@ fn TurnDetail(
                                             td { class: "number muted", "{play.rank.unwrap_or(at + 1)}" }
                                             td { class: "mono",
                                                 if phony {
-                                                    span { class: "phony-word", title: crate::i18n::text(PHONY_TITLE), "{play.shown_text()}" }
+                                                    span { class: "phony-word", title: crate::i18n::text(PHONY_TITLE), {notation.move_text(play.shown_text())} }
                                                     span { class: "report-phony-star", title: crate::i18n::text(PHONY_TITLE), "*" }
                                                 } else {
-                                                    "{play.shown_text()}"
+                                                    {notation.move_text(play.shown_text())}
                                                 }
                                                 if is_played {
                                                     // i18n: Tags the play that was made, in a list of plays.
@@ -1410,6 +1425,9 @@ fn TurnDetail(
 /// play made in amber or another of the turn's plays in green.
 #[component]
 fn MiniBoard(record: GameRecord, event: usize, play: String, made: bool) -> Element {
+    let shown_play = use_context::<AppState>()
+        .notation_for(&record.lexicon)
+        .move_text(&play);
     let Ok(position) = record.position(event) else {
         return rsx! {
             p { class: "muted small report-no-board", {tr!("The board isn't available for this turn.")} }
@@ -1425,14 +1443,17 @@ fn MiniBoard(record: GameRecord, event: usize, play: String, made: bool) -> Elem
     let (placed_class, label) = if made {
         (
             "rb-sq tile played",
-            tr!("Board before the turn, with {play} as played", play),
+            tr!(
+                "Board before the turn, with {play} as played",
+                play = shown_play
+            ),
         )
     } else {
         (
             "rb-sq tile other",
             tr!(
                 "Board before the turn, with {play} instead of the play made",
-                play
+                play = shown_play
             ),
         )
     };

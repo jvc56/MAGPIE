@@ -772,8 +772,13 @@ pub struct Settings {
     pub premium_style: crate::appearance::PremiumStyle,
     /// Whether the board's rows are labeled with letters and its columns
     /// with numbers, rather than the rows with numbers and the columns with
-    /// letters. Only the labels: moves keep their usual coordinates.
+    /// letters. Only the labels: moves keep their standard coordinates.
+    /// French coordinates label them so whatever this says.
     pub letter_rows: bool,
+    /// How coordinates are written where the app shows a square or a move
+    /// and read where one is typed (notation.rs): standard (8D), French
+    /// (H4), or as the game's word list goes.
+    pub coordinates: crate::notation::CoordinateStyle,
     /// Whether a play put down or picked shows its score in a bubble on
     /// the board.
     pub score_badges: bool,
@@ -1523,6 +1528,7 @@ impl Default for Settings {
             premium_labels: true,
             premium_style: crate::appearance::PremiumStyle::default(),
             letter_rows: false,
+            coordinates: crate::notation::CoordinateStyle::Automatic,
             score_badges: true,
             tile_values: true,
             hide_unseen: false,
@@ -2544,6 +2550,38 @@ impl AppState {
     pub fn position(&self) -> Option<Position> {
         let record = self.record.read();
         record.as_ref()?.position(*self.cursor.read()).ok()
+    }
+
+    /// The notation coordinates are shown and typed in for the game shown
+    /// (or, with none, a game in the lexicon Settings names).
+    pub fn notation(&self) -> crate::notation::Notation {
+        let record = self.record.read();
+        match record.as_ref() {
+            Some(record) => self.notation_for(&record.lexicon),
+            None => self.notation_for(&self.settings.read().lexicon),
+        }
+    }
+
+    /// The notation for a game in `lexicon` (Settings ▸ Appearance ▸
+    /// Coordinates), by the distribution the engine, else the data
+    /// manifest, gives the lexicon.
+    pub fn notation_for(&self, lexicon: &str) -> crate::notation::Notation {
+        let style = self.settings.read().coordinates;
+        if style != crate::notation::CoordinateStyle::Automatic {
+            return style.notation(None);
+        }
+        let distribution = self
+            .lexica
+            .read()
+            .iter()
+            .find(|known| known.name == lexicon)
+            .map(|known| known.distribution.clone())
+            .or_else(|| {
+                crate::lexicons::manifest()
+                    .lexicon(lexicon)
+                    .map(|listed| listed.distribution.clone())
+            });
+        style.notation(distribution.as_deref())
     }
 
     pub(crate) fn engine(&self) -> Option<Engine> {
@@ -3999,9 +4037,11 @@ impl AppState {
     /// the game's multi-character letters (Catalan's QU, NY and L·L)
     /// bracketed when typed without.
     /// Its tiles may use the keys for tiles a keyboard lacks (Catalan's Y
-    /// for NY); its coordinates are read as they are (K is a column).
+    /// for NY); its coordinates are read in the notation shown, H4 in
+    /// French as 8D, and as they are (K is a column).
     pub fn read_typed_move(&self, typed: &str) -> String {
         let typed = normalize_typed_move(typed);
+        let typed = self.notation().read_move(&typed);
         let Some(distribution) = self.distribution.peek().clone() else {
             return typed;
         };
@@ -4014,8 +4054,15 @@ impl AppState {
         }
     }
 
+    /// The move box's text, trimmed, with its coordinate read in the
+    /// notation shown: standard, as the engine and `move_key` read it.
+    pub fn typed_move_text(&self) -> String {
+        self.notation().read_move(self.move_text.read().trim())
+    }
+
     pub fn add_typed_move(self) {
-        let typed = self.read_typed_move(self.move_text.read().trim());
+        let shown = self.move_text.read().trim().to_string();
+        let typed = self.read_typed_move(&shown);
         if typed.is_empty() || !self.can_act() || self.engine_busy() {
             return;
         }
@@ -4026,7 +4073,7 @@ impl AppState {
             self.report_about(
                 crate::toasts::ToastTag::TypedMove,
                 // i18n: {play} is the move as typed, as "8D QI".
-                tr!("{play} isn't a move.", play = typed),
+                tr!("{play} isn't a move.", play = shown),
             );
             return;
         };
@@ -4077,7 +4124,10 @@ impl AppState {
                 Err(_) => {
                     self.report_about(
                         crate::toasts::ToastTag::TypedMove,
-                        tr!("{play} isn't a move this rack can make.", play = text),
+                        tr!(
+                            "{play} isn't a move this rack can make.",
+                            play = self.notation().move_text(&text)
+                        ),
                     );
                     return;
                 }
