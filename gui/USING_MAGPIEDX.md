@@ -513,7 +513,7 @@ play was a reasonable choice.
 - The heading gives the move inferred and how many racks could have
   produced it.
 - **Letters kept** gives each letter's chance of being on their rack, its
-  chance from a random draw, and the difference (Diff). Click a heading to
+  chance from a random draw, and the difference (±). Click a heading to
   sort.
 - Infer needs a play before the turn to infer from.
 - **Infer when the Infer tab opens** (Settings ▸ Inference, on by default)
@@ -648,9 +648,9 @@ best move found, from least to most:
   to 7 an inaccuracy, up to 16 a mistake, more a blunder), or always optimal with
   **Grade endgames on** set to Win or loss. The report shows both, the
   win % lost and the points lost as equity lost.
-- An optimal move that was 10 points the best by plain static equity is
+- An optimal move that was 10 points behind the best by plain static equity is
   **! great**, and one 20 points behind **!! brilliant**.
-- A **missed bingo** is a turn where the best move was a bingo no bingo was played.
+- A **missed bingo** is a turn where the best move was a bingo but no bingo was played.
 
 **Totals.** The History's foot shows each player's **mistake index** (their
 inaccuracies, mistakes and blunders counted together, a blunder counting
