@@ -2859,15 +2859,11 @@ impl AppState {
         });
     }
 
-    /// Imports a game as the command line's `load` does: from a cross-tables
-    /// or woogles.io game id or link, a GCG's link, or a file (desktop: the
-    /// web engine makes no downloads), then opens it as Open GCG does. A
-    /// pasted CGP opens as it is.
-    pub fn import_game(self, source: String) {
-        self.import_game_in(source, false);
-    }
-
-    /// Imports a game, into a new tab or in place of the one shown.
+    /// Imports a game as the command line's `load` does, into a new tab or
+    /// in place of the one shown: from a cross-tables or woogles.io game id
+    /// or link, a GCG's link, or a file (desktop: the web engine makes no
+    /// downloads), then opens it as Open GCG does. A pasted CGP opens as it
+    /// is.
     pub fn import_game_in(mut self, source: String, new_tab: bool) {
         let source = source.trim().to_string();
         if source.is_empty() {
@@ -2901,13 +2897,16 @@ impl AppState {
         self.gcg_error.set(None);
         self.busy.set(true);
         self.log_gcg("import.start", serde_json::json!({ "source": source }));
+        // A cross-tables game page's link is its game's number, opened at
+        // its #N (game_preview.rs).
+        let (fetch, at) = crate::game_preview::load_target(&source);
         spawn_forever(async move {
-            let fetched = engine.fetch_gcg(&source).await;
+            let fetched = engine.fetch_gcg(&fetch).await;
             self.busy.set(false);
             match fetched {
                 Ok(text) => {
                     self.log_gcg("import.fetched", serde_json::json!({ "bytes": text.len() }));
-                    self.open_gcg_in(text, source, new_tab);
+                    self.open_gcg_at(text, source, new_tab, at);
                 }
                 Err(error) => {
                     self.log_gcg(
@@ -2921,6 +2920,19 @@ impl AppState {
         });
     }
 
+    /// Opens a game the Load box's preview already downloaded from
+    /// `source` (game_preview.rs), as importing it would, without
+    /// downloading it again.
+    pub fn open_fetched_gcg(mut self, text: String, source: String, new_tab: bool) {
+        self.log_gcg(
+            "import.reused",
+            serde_json::json!({ "source": source, "bytes": text.len() }),
+        );
+        self.gcg_error.set(None);
+        let at = crate::game_preview::load_target(&source).1;
+        self.open_gcg_at(text, source, new_tab, at);
+    }
+
     /// Opens a game from its GCG text, from `source` (a file's name, or
     /// pasted), logging each step (diagnostics.rs).
     pub fn open_gcg(self, text: String, source: String) {
@@ -2929,7 +2941,14 @@ impl AppState {
 
     /// Opens a game from its GCG text, into a new tab or in place of the
     /// one shown.
-    pub fn open_gcg_in(mut self, text: String, source: String, new_tab: bool) {
+    pub fn open_gcg_in(self, text: String, source: String, new_tab: bool) {
+        self.open_gcg_at(text, source, new_tab, None);
+    }
+
+    /// Opens a game from its GCG text, showing the position before event
+    /// `at` when given (a cross-tables link's #N, game_preview.rs), else
+    /// its end.
+    pub fn open_gcg_at(mut self, text: String, source: String, new_tab: bool, at: Option<usize>) {
         // Several CGPs, one a line: choose which to open.
         let positions = crate::editor::cgp_lines(&text);
         if positions.len() > 1 {
@@ -2961,7 +2980,10 @@ impl AppState {
         self.gcg_error.set(None);
         self.busy.set(true);
         spawn_forever(async move {
-            if let Err(error) = self.load_gcg(engine, text, source, fallback, new_tab).await {
+            if let Err(error) = self
+                .load_gcg(engine, text, source, fallback, new_tab, at)
+                .await
+            {
                 self.gcg_error.set(Some(error));
             }
             self.busy.set(false);
@@ -3094,6 +3116,7 @@ impl AppState {
                     source.clone(),
                     fallback.clone(),
                     in_new_tab,
+                    None,
                 )
                 .await
             {
@@ -3113,6 +3136,7 @@ impl AppState {
         source: String,
         fallback: String,
         new_tab: bool,
+        at: Option<usize>,
     ) -> Result<(), String> {
         let started = crate::platform::now_ms();
         self.log_gcg(
@@ -3159,7 +3183,7 @@ impl AppState {
                     }
                     self.play.set(None);
                     let end = record.event_count();
-                    self.show_new_record(record, end);
+                    self.show_new_record(record, at.map_or(end, |at| at.min(end)));
                     // A game read from a file on disk is that file's: Save
                     // writes to it, and its analysis report is beside it.
                     if let Some(path) = crate::platform::existing_file(&source) {

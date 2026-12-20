@@ -1303,6 +1303,46 @@ table.report-plays tr.chosen:not(.played) td {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
+/* The game the Load box looked up, under it as its error shows: Enter or
+   a click loads it. */
+.import-box .import-preview {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 22;
+  width: max-content;
+  min-width: 100%;
+  max-width: 420px;
+  margin: 0;
+  padding: 6px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  text-align: left;
+}
+
+.import-box button.import-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 0;
+  font: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.import-box button.import-preview:hover,
+.import-box button.import-preview:focus-visible {
+  border-color: var(--accent);
+}
+
+.import-preview-title {
+  font-weight: 600;
+}
+
+
 
 
 

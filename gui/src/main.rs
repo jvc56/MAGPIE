@@ -14,6 +14,7 @@ mod editor;
 mod entry;
 mod folder_run;
 mod game_analysis;
+mod game_preview;
 mod game_tabs;
 mod heat_map;
 mod layout;

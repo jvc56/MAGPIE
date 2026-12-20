@@ -79,7 +79,15 @@ that tab.
 Enter or click **Load** (Ctrl+Shift+Enter, or Ctrl+click on Load, opens it
 in a new tab):
 
-- a cross-tables game's id (its number) or its annotated game link
+- a cross-tables game's id (its number, such as `62879`), or a link to it:
+  - its page, `cross-tables.com/annotated/62879`, with or without `www.`
+    and `http://` or `https://`. A link that ends in `#N`, as the page's
+    does once you step through the game, opens at the same position: after
+    the game's first N events, counted as cross-tables counts them (each
+    play, exchange, pass, challenge and the end's rack points)
+  - the old page, `cross-tables.com/annotated.php?u=62879`
+  - its GCG, such as
+    `us-central1-xt-firebase.cloudfunctions.net/annotatedGcg?id=62879`
 - a Woogles game's id or its `woogles.io/game/…` link
 - the URL of any GCG file on the web. In the browser, this works only for
   sites that let other sites read their files; if one doesn't, download
@@ -88,6 +96,14 @@ in a new tab):
 - a MAGPIE share link, which opens the position or game it shares
 - on desktop, the path of a GCG or CGP file on your computer. A file of
   several CGPs, one a line, lists them so you can choose one.
+
+A game the box downloads (a cross-tables or Woogles game, or a GCG's URL)
+is looked up as you type or paste it, and shows under the box once it's
+found: its players, and what the site says of where and when it was played
+(a cross-tables game's event, round and date), its lexicon and its score.
+That's the game Load opens: Enter, Load or clicking it (Ctrl+click: in a new
+tab) opens it without downloading it again. If there's no such game, the
+box says so there instead. Escape hides it until you change the text.
 
 Paste a game's GCG text, or several CGPs, into Open GCG…'s box instead.
 

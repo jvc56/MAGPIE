@@ -1,3 +1,6 @@
+use crate::game_preview::{
+    cross_tables_details_url, load_target, remote_source, site_of, GameSummary, RemoteSource,
+};
 use crate::state::{AppState, Dialog, SettingsSection};
 use dioxus::prelude::*;
 
@@ -353,20 +356,37 @@ fn MenuItem(
 }
 
 /// Load, then the box for a cross-tables or Woogles game, a GCG file's
-/// link or a CGP, loaded as it is entered. A failure shows under the box
-/// until the text changes.
+/// link or a CGP, loaded as it is entered. A game to be downloaded is
+/// looked up as it is typed or pasted, and shown under the box (its
+/// players, and its event and date when the site gives them) before it
+/// loads (game_preview.rs); a failure shows under the box until the text
+/// changes.
 #[component]
 fn ImportBox() -> Element {
     let state = use_context::<AppState>();
     let mut gcg_error = state.gcg_error;
     let mut source = use_signal(String::new);
     let mut sent = use_signal(|| None::<String>);
+    // The latest lookup's text and what it found, and how many lookups
+    // the typing has started: a lookup the text has since moved on from
+    // is dropped.
+    let mut preview = use_signal(|| None::<Preview>);
+    let mut lookups = use_signal(|| 0u64);
+    // A load asked for while its lookup was still downloading the game:
+    // whether in a new tab. The lookup's download then opens it.
+    let mut waiting_load = use_signal(|| None::<bool>);
+    // Escape hides the preview until the text changes.
+    let mut dismissed = use_signal(|| false);
     let busy = *state.busy.read();
     let record = state.record;
     // The box empties once the game it imported opens.
     use_effect(move || {
         let _ = record.read();
-        if sent.peek().is_some() && gcg_error.peek().is_none() && !*state.busy.peek() {
+        if sent.peek().is_some()
+            && gcg_error.peek().is_none()
+            && !*state.busy.peek()
+            && waiting_load.peek().is_none()
+        {
             sent.set(None);
             source.set(String::new());
         }
@@ -376,7 +396,79 @@ fn ImportBox() -> Element {
         .is_some()
         .then(|| gcg_error.read().clone())
         .flatten();
-    let importing = busy && sent.read().is_some();
+    let importing = (busy && sent.read().is_some()) || waiting_load.read().is_some();
+    // Loads `text`: from its preview's download when the box looked it up
+    // (waiting for that download when it hasn't finished), else as the
+    // command line's `load` does.
+    let load = move |text: String, new_tab: bool| {
+        if text.is_empty() || *state.busy.peek() || waiting_load.peek().is_some() {
+            return;
+        }
+        sent.set(Some(text.clone()));
+        let looked_up = preview
+            .peek()
+            .as_ref()
+            .filter(|preview| preview.text == text)
+            .map(|preview| preview.status.clone());
+        match looked_up {
+            Some(PreviewStatus::Found { gcg, .. }) => state.open_fetched_gcg(gcg, text, new_tab),
+            Some(PreviewStatus::Looking) => waiting_load.set(Some(new_tab)),
+            _ => {
+                // Load downloads it, so a lookup still waiting for the
+                // typing to pause would only download it again.
+                lookups += 1;
+                state.import_game_in(text, new_tab);
+            }
+        }
+    };
+    // Looks up the game the text names, once the typing pauses.
+    let look_up = move |typed: String| {
+        let text = typed.trim().to_string();
+        if preview
+            .peek()
+            .as_ref()
+            .is_some_and(|preview| preview.text == text)
+        {
+            return;
+        }
+        let lookup = *lookups.peek() + 1;
+        lookups.set(lookup);
+        preview.set(None);
+        let Some(remote) = remote_source(&text) else {
+            return;
+        };
+        spawn(async move {
+            crate::platform::sleep_ms(LOOKUP_PAUSE_MS).await;
+            if *lookups.peek() != lookup {
+                return;
+            }
+            preview.set(Some(Preview {
+                text: text.clone(),
+                status: PreviewStatus::Looking,
+            }));
+            let status = fetch_preview(state, &text, &remote).await;
+            if *lookups.peek() != lookup {
+                return;
+            }
+            preview.set(Some(Preview {
+                text: text.clone(),
+                status: status.clone(),
+            }));
+            if let Some(new_tab) = waiting_load.take() {
+                match status {
+                    PreviewStatus::Found { gcg, .. } => state.open_fetched_gcg(gcg, text, new_tab),
+                    PreviewStatus::Failed(error) => {
+                        gcg_error.set(Some(format!("Couldn't import {text}: {error}")));
+                    }
+                    PreviewStatus::Looking => {}
+                }
+            }
+        });
+    };
+    let typed = source.read().trim().to_string();
+    let shown = preview.read().clone().filter(|preview| {
+        preview.text == typed && !*dismissed.read() && failed.is_none() && !importing
+    });
     rsx! {
         form {
             class: "import-box",
@@ -384,12 +476,8 @@ fn ImportBox() -> Element {
             "aria-label": "Load a game",
             onsubmit: move |event| {
                 event.prevent_default();
-                let text = source.read().trim().to_string();
-                if text.is_empty() || *state.busy.peek() {
-                    return;
-                }
-                sent.set(Some(text.clone()));
-                state.import_game(text);
+                let mut load = load;
+                load(source.read().trim().to_string(), false);
             },
             button {
                 class: "primary",
@@ -399,15 +487,11 @@ fn ImportBox() -> Element {
                     let modifiers = event.modifiers();
                     if modifiers.ctrl() || modifiers.meta() {
                         event.prevent_default();
-                        let text = source.read().trim().to_string();
-                        if text.is_empty() || *state.busy.peek() {
-                            return;
-                        }
-                        sent.set(Some(text.clone()));
-                        state.import_game_in(text, true);
+                        let mut load = load;
+                        load(source.read().trim().to_string(), true);
                     }
                 },
-                disabled: source.read().trim().is_empty() || busy,
+                disabled: source.read().trim().is_empty() || busy || waiting_load.read().is_some(),
                 if importing { "Loading…" } else { "Load" }
             }
             input {
@@ -415,36 +499,142 @@ fn ImportBox() -> Element {
                 autocomplete: "off",
                 spellcheck: "false",
                 "aria-label": "Game to load",
-                title: "A cross-tables or Woogles game: its number, id or link; a link to a GCG file; a CGP; or, on the desktop, a GCG or CGP file's path. Enter loads it; Ctrl+Shift+Enter loads it in a new tab.",
+                title: "A cross-tables or Woogles game: its number, id or link; a link to a GCG file; a CGP; or, on the desktop, a GCG or CGP file's path. A game to download shows under the box as you type; Enter or clicking it loads it, and Ctrl+Shift+Enter loads it in a new tab.",
                 onkeydown: move |event| {
                     let modifiers = event.modifiers();
                     let in_new_tab = ((modifiers.ctrl() || modifiers.meta()) && modifiers.shift()) || modifiers.alt();
                     if event.key() == Key::Enter && in_new_tab {
                         event.prevent_default();
-                        let text = source.read().trim().to_string();
-                        if text.is_empty() || *state.busy.peek() {
-                            return;
-                        }
-                        sent.set(Some(text.clone()));
-                        state.import_game_in(text, true);
+                        let mut load = load;
+                        load(source.read().trim().to_string(), true);
+                    } else if event.key() == Key::Escape && preview.peek().is_some() {
+                        dismissed.set(true);
                     }
                 },
                 placeholder: "Enter a game ID, URL, or CGP",
                 value: "{source}",
                 oninput: move |event| {
-                    source.set(event.value());
+                    let value = event.value();
+                    source.set(value.clone());
+                    dismissed.set(false);
                     if sent.peek().is_some() {
                         sent.set(None);
                         gcg_error.set(None);
                     }
+                    let mut look_up = look_up;
+                    look_up(value);
                 },
             }
             if let Some(error) = failed {
                 p { class: "import-error error", role: "alert", "{error}" }
+            } else if let Some(shown) = shown {
+                match shown.status {
+                    PreviewStatus::Looking => rsx! {
+                        p { class: "import-preview muted small", role: "status", "Looking up the game…" }
+                    },
+                    PreviewStatus::Found { summary, .. } => {
+                        let text = shown.text.clone();
+                        let details = summary.details();
+                        rsx! {
+                            button {
+                                class: "import-preview found",
+                                r#type: "button",
+                                title: "Load this game (Ctrl+click: in a new tab)",
+                                onclick: move |event| {
+                                    let modifiers = event.modifiers();
+                                    let mut load = load;
+                                    load(text.clone(), modifiers.ctrl() || modifiers.meta());
+                                },
+                                span { class: "import-preview-title", "{summary.title()}" }
+                                if !details.is_empty() {
+                                    span { class: "import-preview-details muted small", "{details}" }
+                                }
+                            }
+                        }
+                    }
+                    PreviewStatus::Failed(error) => rsx! {
+                        p { class: "import-preview muted small", role: "status", "No game found: {error}" }
+                    },
+                }
             }
         }
     }
 }
+
+/// How long the typing pauses before the Load box looks the game up: a
+/// pasted link is looked up at once, and an id typed a digit at a time
+/// once it's whole.
+const LOOKUP_PAUSE_MS: u64 = 400;
+
+/// What the Load box found for a text it looked up (game_preview.rs).
+#[derive(Clone, Debug, PartialEq)]
+struct Preview {
+    text: String,
+    status: PreviewStatus,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum PreviewStatus {
+    Looking,
+    /// The game's GCG, which Load opens without downloading it again, and
+    /// what the preview says of it.
+    Found {
+        gcg: String,
+        summary: GameSummary,
+    },
+    Failed(String),
+}
+
+/// Downloads the game `text` names as Load would, and for a cross-tables
+/// game its details from cross-tables' API at the same time.
+async fn fetch_preview(state: AppState, text: &str, remote: &RemoteSource) -> PreviewStatus {
+    let Some(engine) = state.engine() else {
+        return PreviewStatus::Failed("the engine isn't ready yet".into());
+    };
+    state.log_gcg("preview.start", serde_json::json!({ "source": text }));
+    let started = crate::platform::now_ms();
+    let details = async {
+        match remote.cross_tables_id() {
+            Some(id) => Some(
+                crate::platform::fetch_page_text(&cross_tables_details_url(id), DETAILS_TIMEOUT_MS)
+                    .await,
+            ),
+            None => None,
+        }
+    };
+    let (fetch, _) = load_target(text);
+    let (gcg, details) = futures::join!(engine.fetch_gcg(&fetch), details);
+    state.log_gcg(
+        "preview.fetched",
+        serde_json::json!({
+            "found": gcg.is_ok(),
+            "details": details.as_ref().map(Result::is_ok),
+            "elapsedMs": (crate::platform::now_ms() - started).round(),
+        }),
+    );
+    match gcg {
+        Ok(gcg) => {
+            let mut summary = GameSummary::from_gcg(&gcg);
+            summary.site = site_of(remote);
+            // The details only add to the GCG's own names.
+            if let Some(Ok(json)) = details {
+                let _ = summary.add_cross_tables(&json);
+            }
+            PreviewStatus::Found { gcg, summary }
+        }
+        // cross-tables says plainly when there's no such game.
+        Err(error) => PreviewStatus::Failed(
+            match details {
+                Some(Ok(json)) => GameSummary::default().add_cross_tables(&json).err(),
+                _ => None,
+            }
+            .unwrap_or_else(|| error.to_string()),
+        ),
+    }
+}
+
+/// How long cross-tables' API gets to send a game's details.
+const DETAILS_TIMEOUT_MS: u64 = 10_000;
 
 /// Start and Back, left of the rack, or Forward and End, right of it.
 #[component]
