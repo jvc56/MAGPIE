@@ -17,7 +17,7 @@ case "$(uname -m)" in
 esac
 EXE=""
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) EXE=.exe ;; esac
-CFLAGS="-O3 -std=c11 -Wall -Wextra $MARCH"
+CFLAGS="-O3 -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra $MARCH"
 SRC=../../src
 K=$SRC/compat/nn_kernels.c
 OUT=out
