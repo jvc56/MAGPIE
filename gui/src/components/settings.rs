@@ -1556,6 +1556,7 @@ fn game_settings(state: AppState, current: &Settings) -> Element {
                 }
             }
         }
+        {pool_shift_setting(state, current)}
     }
 }
 
@@ -2583,6 +2584,34 @@ fn threat_count_setting(
                     state.find_threats();
                 }
             },
+        }
+    }
+}
+
+/// How leaves are valued for the tiles unseen now (-poolshift, one of
+/// MAGPIE's game setup options): in Moves, in a sim's candidates and at its
+/// root, and in MAGPIE's own play.
+fn pool_shift_setting(state: AppState, current: &Settings) -> Element {
+    use magpie_client::types::PoolShift;
+    rsx! {
+        label { class: "setting-row",
+            span {
+                class: "setting-label",
+                title: "A leave's value is an average over the tiles a typical game leaves unseen; the pool shift values it for the tiles unseen now. Exact: the mean value of the full racks the leave can become from them, for Moves and a sim's candidates, with the sim's rollouts shifting the exact values of its own pool linearly; a lexicon whose leaves have no table of full racks' values (a .rvt file) gets Linear instead. Linear: a first-order correction, at weight 1.2. Off: the leave values as they are. It applies while the bag holds at least a rack, to plays from a full rack.",
+                "Pool shift:"
+            }
+            select {
+                onchange: move |event| {
+                    state.set_pool_shift(match event.value().as_str() {
+                        "linear" => PoolShift::Linear,
+                        "off" => PoolShift::Off,
+                        _ => PoolShift::Exact,
+                    });
+                },
+                option { value: "exact", selected: current.pool_shift == PoolShift::Exact, "Exact" }
+                option { value: "linear", selected: current.pool_shift == PoolShift::Linear, "Linear" }
+                option { value: "off", selected: current.pool_shift == PoolShift::Off, "Off" }
+            }
         }
     }
 }

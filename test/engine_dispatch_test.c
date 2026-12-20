@@ -1,5 +1,6 @@
 #include "engine_dispatch_test.h"
 
+#include "../src/compat/cfile.h"
 #include "../src/compat/ctime.h"
 #include "../src/def/board_defs.h"
 #include "../src/def/cmd_api_defs.h"
@@ -1615,6 +1616,216 @@ static void test_engine_pause(MagpieEngine *engine) {
   }
 }
 
+// The moves of a generate request with the engine's pool shift set to
+// pool_shift first.
+static char *moves_with_pool_shift(MagpieEngine *engine, const char *pool_shift,
+                                   const char *generate) {
+  char *configure = get_formatted_string(
+      "{\"id\":120,\"type\":\"configure\",\"poolShift\":\"%s\"}", pool_shift);
+  assert_reply_has(engine, configure, "{\"id\":120}");
+  free(configure);
+  return engine_request(engine, generate);
+}
+
+// Sims with the engine's pool shift, which finish without an error.
+static void assert_sim_finishes(MagpieEngine *engine, const char *analyze) {
+  assert_reply_has(engine, analyze, "\"started\":true}");
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"stopped\":false") ||
+      has_substring(finished, "\"error\":")) {
+    log_fatal("unexpected sim result: %s", finished);
+  }
+  free(finished);
+}
+
+// A generate request for the second turn of a game in lexicon, after the
+// RETAINS ENGINE_TEST_GAME opens with (79 tiles in the bag).
+static char *second_turn_generate(const char *lexicon) {
+  return get_formatted_string(
+      "{\"id\":123,\"type\":\"generate\",\"lexicon\":\"%s\","
+      "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"count\":10,\"gcg\":"
+      "\"#character-encoding UTF-8\\n#lexicon %s\\n#player1 a A\\n"
+      "#player2 b B\\n>a: AEINRST 8D RETAINS +66 66\\n\"}",
+      lexicon, lexicon);
+}
+
+// The moves of `generate` with the pool shift off, linear at 1.2 and exact,
+// and whether the exact leave values are what they are expected to be: their
+// own, or the linear shift's in their place.
+static void assert_pool_shifted_moves(MagpieEngine *engine,
+                                      const char *generate, bool exact_values) {
+  char *off = moves_with_pool_shift(engine, "0", generate);
+  char *linear = moves_with_pool_shift(engine, "1.2", generate);
+  char *exact = moves_with_pool_shift(engine, "exact", generate);
+  if (!has_substring(exact, "\"equity\":") || strings_equal(off, linear) ||
+      strings_equal(off, exact) ||
+      strings_equal(linear, exact) != !exact_values) {
+    log_fatal("expected %s from the exact leave values, off, linear and exact "
+              "moves:\n%s\n%s\n%s",
+              exact_values ? "their own values" : "the linear shift", off,
+              linear, exact);
+  }
+  free(off);
+  free(linear);
+  free(exact);
+}
+
+static int compare_strings(const void *left, const void *right) {
+  return strcmp(*(const char *const *)left, *(const char *const *)right);
+}
+
+// Whether the moves in both of two lists of "move raw" lines have the same
+// raw equity in each, and some are in both.
+static void assert_shared_raw_equities_agree(const char *first,
+                                             const char *second) {
+  int shared = 0;
+  StringSplitter *lines = split_string_by_newline(first, true);
+  for (int line_idx = 0; line_idx < string_splitter_get_number_of_items(lines);
+       line_idx++) {
+    const char *line = string_splitter_get_item(lines, line_idx);
+    const char *raw = strrchr(line, ' ');
+    char *move = get_substring(line, 0, (int)(raw - line) + 1);
+    char *found = strstr(second, move);
+    if (found == NULL) {
+      free(move);
+      continue;
+    }
+    shared++;
+    if (strncmp(found, line, strlen(line)) != 0) {
+      log_fatal("expected the same raw equity whatever the pool shift:\n%s\n%s",
+                first, second);
+    }
+    free(move);
+  }
+  string_splitter_destroy(lines);
+  if (shared == 0) {
+    log_fatal("expected moves in both lists:\n%s\n%s", first, second);
+  }
+}
+
+// The parts of each move's static equity the GUI shows apart, with the pool
+// shift: its leave's value with the shift ("leaveValue") and its PAT
+// adjustment. With 79 tiles in the bag and the board past its opening,
+// nothing else counts, so they and the score add up to the equity. The raw
+// equity ("rawEquity") is the score and the leave's own value, without the
+// shift: the score and the leave value with no shift, and something else for
+// some move with one. Returns each move's raw equity, one "move raw" line
+// each, sorted.
+static char *assert_moves_have_equity_parts(MagpieEngine *engine,
+                                            const char *pool_shift,
+                                            const char *generate,
+                                            bool shifted) {
+  char *reply = moves_with_pool_shift(engine, pool_shift, generate);
+  ErrorStack *error_stack = error_stack_create();
+  JsonValue *parsed = json_parse(reply, error_stack);
+  const JsonValue *moves = json_object_get(parsed, "moves");
+  const int count = json_array_length(moves);
+  bool some_leave_value = false;
+  bool some_raw_apart = false;
+  char **raw_lines = malloc_or_die(sizeof(char *) * (size_t)(count + 1));
+  for (int move_idx = 0; move_idx < count; move_idx++) {
+    const JsonValue *move = json_array_get(moves, move_idx);
+    const char *text = json_get_string(move, "move", error_stack);
+    const double score = json_get_double(move, "score", error_stack);
+    const double equity = json_get_double(move, "equity", error_stack);
+    const double leave_value = json_get_double(move, "leaveValue", error_stack);
+    const double pat = json_get_double(move, "pat", error_stack);
+    const double raw = json_get_double(move, "rawEquity", error_stack);
+    if (!error_stack_is_empty(error_stack) ||
+        fabs(score + leave_value + pat - equity) > 0.0015) {
+      log_fatal("expected the score, leave value and PAT to add up to the "
+                "equity with pool shift %s: %s",
+                pool_shift, reply);
+    }
+    const bool raw_apart = fabs(score + leave_value - raw) > 0.0015;
+    if (!shifted && raw_apart) {
+      log_fatal("expected the raw equity to be the score and leave value "
+                "without a pool shift: %s",
+                reply);
+    }
+    some_leave_value = some_leave_value || leave_value != 0;
+    some_raw_apart = some_raw_apart || raw_apart;
+    raw_lines[move_idx] = get_formatted_string("%s %.3f", text, raw);
+  }
+  if (count == 0 || !some_leave_value || (shifted && !some_raw_apart)) {
+    log_fatal("expected moves with leave values, and with pool shift %s a raw "
+              "equity apart from the shifted one: %s",
+              pool_shift, reply);
+  }
+  qsort(raw_lines, (size_t)count, sizeof(char *), compare_strings);
+  StringBuilder *raw_sb = string_builder_create();
+  for (int move_idx = 0; move_idx < count; move_idx++) {
+    string_builder_add_formatted_string(raw_sb, "%s\n", raw_lines[move_idx]);
+    free(raw_lines[move_idx]);
+  }
+  free(raw_lines);
+  json_destroy(parsed);
+  error_stack_destroy(error_stack);
+  free(reply);
+  return string_builder_dump_and_destroy(raw_sb, NULL);
+}
+
+// The pool shift the GUI configures: the exact leave values change the moves'
+// equities from the linear shift's and from none. Leaves without a rack value
+// table (OSPS49's), or with one made for other leaves (the test data's CSW21
+// leaves, which come before the data's), play with the linear shift at 1.2 in
+// their place, in static move generation and in analyses alike, rather than
+// fail.
+static void test_engine_pool_shift(MagpieEngine *engine) {
+  assert_reply_has(engine,
+                   "{\"id\":121,\"type\":\"configure\","
+                   "\"poolShift\":\"most\"}",
+                   "Invalid engine settings.");
+  assert_reply_has(engine,
+                   "{\"id\":122,\"type\":\"configure\","
+                   "\"poolShift\":\"11\"}",
+                   "Invalid engine settings.");
+  char *generate = second_turn_generate("CSW24");
+  assert_pool_shifted_moves(engine, generate, true);
+  // The raw equities of the moves listed both ways agree, whatever the shift.
+  char *raw_off = assert_moves_have_equity_parts(engine, "0", generate, false);
+  char *raw_linear =
+      assert_moves_have_equity_parts(engine, "1.2", generate, true);
+  char *raw_exact =
+      assert_moves_have_equity_parts(engine, "exact", generate, true);
+  assert_shared_raw_equities_agree(raw_off, raw_linear);
+  assert_shared_raw_equities_agree(raw_off, raw_exact);
+  free(raw_off);
+  free(raw_linear);
+  free(raw_exact);
+  free(generate);
+  generate = second_turn_generate("CSW21");
+  assert_pool_shifted_moves(engine, generate, false);
+  free(generate);
+  assert_pool_shifted_moves(
+      engine,
+      "{\"id\":124,\"type\":\"generate\",\"lexicon\":\"OSPS49\","
+      "\"eventIndex\":0,\"rack\":\"AEIKNOR\",\"count\":10,\"gcg\":"
+      "\"#character-encoding UTF-8\\n#lexicon OSPS49\\n#player1 a A\\n"
+      "#player2 b B\\n\"}",
+      false);
+  // The engine's pool shift is "exact" now: a sim builds the exact leaves of
+  // its pool, or plays with the linear shift without a rack value table.
+  assert_sim_finishes(
+      engine,
+      "{\"id\":125,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":"
+      "\"CSW24\",\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,"
+      "\"numPlays\":5,\"iterations\":50,\"seed\":3,\"inference\":false,"
+      "\"gcg\":\"#character-encoding UTF-8\\n#lexicon CSW24\\n"
+      "#player1 a A\\n#player2 b B\\n>a: AEINRST 8D RETAINS +66 66\\n\"}");
+  assert_sim_finishes(
+      engine, "{\"id\":126,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":"
+              "\"OSPS49\",\"eventIndex\":0,\"rack\":\"AEIKNOR\",\"plies\":2,"
+              "\"numPlays\":5,\"iterations\":50,\"seed\":3,\"inference\":false,"
+              "\"gcg\":\"#character-encoding UTF-8\\n#lexicon OSPS49\\n"
+              "#player1 a A\\n#player2 b B\\n\"}");
+  assert_reply_has(engine,
+                   "{\"id\":127,\"type\":\"configure\","
+                   "\"poolShift\":\"0\"}",
+                   "{\"id\":127}");
+}
+
 // A command line runs on a handle of its own, at once or in the background,
 // and its output comes back as the command line prints it.
 static void test_engine_command(MagpieEngine *engine) {
@@ -1678,6 +1889,12 @@ static void test_engine_import_lexicon(void) {
   string_builder_add_string(sb, "}");
   char *import = string_builder_dump_and_destroy(sb, NULL);
   assert_reply_has(engine, import, "\"words\":3");
+  // With the full racks' values of its leaves, for the exact leave values.
+  char *rvt_path = get_formatted_string("%s/lexica/MYWORDS.rvt", directory);
+  if (!cfile_access(rvt_path, CFILE_ACCESS_READ)) {
+    log_fatal("the import wrote no %s", rvt_path);
+  }
+  free(rvt_path);
   // Again: the name is taken.
   assert_reply_has(engine, import, "already a lexicon named MYWORDS");
   free(import);
@@ -1735,6 +1952,7 @@ void test_engine_dispatch(void) {
     test_engine_misscored_import(engine);
     test_engine_pause(engine);
     test_engine_late_game_wordmap(engine);
+    test_engine_pool_shift(engine);
     test_engine_command(engine);
     test_engine_import_lexicon();
   } else {

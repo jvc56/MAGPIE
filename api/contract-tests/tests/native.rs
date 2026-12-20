@@ -5,7 +5,7 @@
 use contract_tests::{self as suite, Platform, GAME};
 use futures::executor::block_on;
 use magpie_client::types::{
-    AnalysisEvent, AnalysisRequest, BookDownload, EngineError, GenOpts, SimParams,
+    AnalysisEvent, AnalysisRequest, BookDownload, EngineError, GenOpts, PoolShift, SimParams,
 };
 use magpie_client::{desktop_config, Engine};
 use std::sync::OnceLock;
@@ -86,6 +86,49 @@ fn unknown_lexicon_is_typed() {
 #[test]
 fn sim_finishes_and_stops() {
     block_on(suite::sim_finishes_and_stops(&engine(), &Native));
+}
+
+/// The pool shift a client configures changes static equities: the exact
+/// leave values (from data/lexica/NWL23.rvt), the linear shift and none
+/// differ, and a sim with the exact leave values, which builds those of its
+/// pool for its rollouts, finishes.
+#[test]
+fn pool_shift_is_configured() {
+    let engine = engine();
+    let record = block_on(engine.import_gcg(GAME, "NWL23", None)).unwrap();
+    let opts = GenOpts {
+        rack: Some("DEIOSTU".into()),
+        count: 5,
+    };
+    let mut budget = desktop_config(Vec::new()).budget;
+    budget.threads = 2;
+    let mut equities = Vec::new();
+    for pool_shift in [PoolShift::Off, PoolShift::Linear, PoolShift::Exact] {
+        budget.pool_shift = pool_shift;
+        block_on(engine.configure(&budget)).unwrap();
+        let moves = block_on(engine.generate(&record, 1, &opts)).unwrap();
+        equities.push(moves.iter().map(|mv| mv.equity).collect::<Vec<_>>());
+    }
+    assert_ne!(equities[0], equities[1]);
+    assert_ne!(equities[0], equities[2]);
+    assert_ne!(equities[1], equities[2]);
+    let handle = engine.analyze(
+        &record,
+        1,
+        &AnalysisRequest::Sim(SimParams {
+            plies: 2,
+            iterations: 100,
+            num_plays: 5,
+            seed: 1,
+            rack: Some("DEIOSTU".into()),
+            ..SimParams::default()
+        }),
+    );
+    let events = collect_until_final(handle.events(), Duration::from_secs(120));
+    match events.last().unwrap() {
+        AnalysisEvent::Finished(result) => assert_eq!(result.snapshot.plays.len(), 5),
+        other => panic!("the sim didn't finish: {other:?}"),
+    }
 }
 
 #[test]

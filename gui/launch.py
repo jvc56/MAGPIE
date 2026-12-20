@@ -74,8 +74,12 @@ REQUIRED_DATA = [
     "strategy/winpct_english.csv",
     "lexica/CSW24.kwg",
     "lexica/CSW24.klv2",
+    # The rack value tables of their leaves, for the exact pool shift the
+    # GUI plays with by default; without one a lexicon gets the linear shift.
+    "lexica/CSW24.rvt",
     "lexica/NWL23.kwg",
     "lexica/NWL23.klv2",
+    "lexica/NWL23.rvt",
 ]
 
 DX_PLATFORMS = {"linux": "linux", "darwin": "macos", "win32": "windows"}
