@@ -317,17 +317,12 @@ static bool match_pass_tail(const char *line, int pos, GCGCapture *captures) {
   return take_cumulative_score(line, pos, captures, 3);
 }
 
-// Exchange:
-// >nickname: rack -tiles +0 cumulative
-// >([^[:space:]]+):[[:space:]]+([^[:space:]]+)[[:space:]]+-([^[:space:]]+)
-// [[:space:]]+\+0[[:space:]]+(-?[[:digit:]]+)
-static bool match_exchange_tail(const char *line, int pos,
-                                GCGCapture *captures) {
+// The fields of an exchange after its rack: -tiles +0 cumulative.
+static bool match_exchange_fields(const char *line, int pos,
+                                  GCGCapture *captures) {
   GCGCapture exchanged;
   GCGCapture zero;
-  if (!take_event_nickname(line, &pos, captures) ||
-      !take_word_then_spaces(line, &pos, &captures[2]) ||
-      !take_word_then_spaces(line, &pos, &exchanged) ||
+  if (!take_word_then_spaces(line, &pos, &exchanged) ||
       capture_length(&exchanged) < 2 || line[exchanged.start] != '-' ||
       !take_word_then_spaces(line, &pos, &zero) ||
       !word_equals(line, &zero, "+0")) {
@@ -336,6 +331,28 @@ static bool match_exchange_tail(const char *line, int pos,
   // The exchanged tiles capture leaves out the '-'.
   set_capture(&captures[3], exchanged.start + 1, exchanged.end);
   return take_cumulative_score(line, pos, captures, 4);
+}
+
+// Exchange:
+// >nickname: rack -tiles +0 cumulative
+// >([^[:space:]]+):[[:space:]]+([^[:space:]]+)[[:space:]]+-([^[:space:]]+)
+// [[:space:]]+\+0[[:space:]]+(-?[[:digit:]]+)
+// The tiles may be a count alone ("-5"), when the record doesn't know them.
+// Unlike the regular expression, the rack may also be missing, as in
+// ">nickname:  -5 +0 cumulative", when the record doesn't have it: the rack
+// capture is then empty, at the exchanged tiles.
+static bool match_exchange_tail(const char *line, int pos,
+                                GCGCapture *captures) {
+  if (!take_event_nickname(line, &pos, captures)) {
+    return false;
+  }
+  int after_rack = pos;
+  if (take_word_then_spaces(line, &after_rack, &captures[2]) &&
+      match_exchange_fields(line, after_rack, captures)) {
+    return true;
+  }
+  set_capture(&captures[2], pos, pos);
+  return match_exchange_fields(line, pos, captures);
 }
 
 // A word that is '(' + one or more bytes + ')'. Captures what is inside.

@@ -15,6 +15,9 @@ typedef enum {
 
 enum { MAX_GAME_EVENTS = 200 };
 
+// How a game record writes a rack tile it doesn't know (">Cheryl: DEOR___").
+enum { GCG_UNKNOWN_TILE_CHAR = '_' };
+
 // What loading a GCG does with a play whose recorded score differs from the
 // score the board gives it. Recorded keeps the recorded score, as the
 // players kept it: the totals follow from it, and the event remembers the

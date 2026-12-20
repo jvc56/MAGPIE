@@ -1199,6 +1199,61 @@ static char *run_to_finished(MagpieEngine *engine, const char *request,
   return poll_until_finished(engine, &saw_snapshot);
 }
 
+// A record that knows some tiles only by count, as one reconstructed from
+// photographs: racks with unknown tiles ('_') and exchanges of a count of
+// tiles, one with no rack recorded at all.
+static const char *const ENGINE_UNKNOWN_TILES_GAME =
+    "#character-encoding UTF-8\n"
+    "#lexicon CSW21\n"
+    "#player1 alice Alice\n"
+    "#player2 bob Bob\n"
+    ">alice: _______ 8H QI +22 22\n"
+    ">bob:  -2 +0 0\n"
+    ">alice: _______ -7 +0 22\n"
+    ">bob: EZ_____ I7 Z.T +23 23\n"
+    ">alice: AB_____ -AB +0 22\n"
+    ">bob: _______ J6 JANE +52 75\n";
+
+// The GUI opens a record with unknown tiles: the record it gets back keeps
+// them, its positions show only the tiles known, and an exchange of a count
+// of tiles infers what was kept, as any exchange does.
+static void test_engine_unknown_tiles(MagpieEngine *engine) {
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(sb, "{\"id\":70,\"type\":\"game\",\"action\":"
+                                "\"import\",\"lexicon\":\"CSW21\",\"gcg\":");
+  string_builder_add_json_string(sb, ENGINE_UNKNOWN_TILES_GAME);
+  string_builder_add_char(sb, '}');
+  char *import = string_builder_dump_and_destroy(sb, NULL);
+  char *reply = engine_request(engine, import);
+  free(import);
+  const char *positions = strstr(reply, "\"positions\":[");
+  if (has_substring(reply, "\"error\":") ||
+      !has_substring(reply, ">bob:  -2 +0 0\\u000a") ||
+      !has_substring(reply, ">alice: _______ -7 +0 22\\u000a") ||
+      !has_substring(reply, ">bob: EZ_____ I7 Z.T +23 23\\u000a") ||
+      !positions || strchr(positions, '_')) {
+    log_fatal("unexpected import of unknown tiles: %s", reply);
+  }
+  free(reply);
+
+  sb = string_builder_create();
+  string_builder_add_string(
+      sb, "{\"id\":71,\"type\":\"analyze\",\"kind\":\"infer\","
+          "\"lexicon\":\"CSW21\",\"eventIndex\":2,\"gcg\":");
+  string_builder_add_json_string(sb, ENGINE_UNKNOWN_TILES_GAME);
+  string_builder_add_char(sb, '}');
+  char *infer_request = string_builder_dump_and_destroy(sb, NULL);
+  char *finished = run_to_finished(engine, infer_request, 71);
+  free(infer_request);
+  if (!has_substring(finished, "\"inference\":{\"played\":\"\","
+                               "\"exchanged\":2,\"score\":0,") ||
+      !has_substring(finished, "\"leaves\":[{\"leave\":\"") ||
+      !has_substring(finished, "\"valid\":true")) {
+    log_fatal("unexpected inference of a counted exchange: %s", finished);
+  }
+  free(finished);
+}
+
 // The play chooser's play for the player on turn, and its verdict on a
 // play announced: none for a valid play, which it never challenges.
 static void test_engine_choose_and_challenge(MagpieEngine *engine) {
@@ -1947,6 +2002,7 @@ void test_engine_dispatch(void) {
     test_engine_peg_draw_solves_exactly(engine);
     test_engine_infer(engine);
     test_engine_choose_and_challenge(engine);
+    test_engine_unknown_tiles(engine);
     test_engine_played(engine);
     test_engine_xs(engine);
     test_engine_misscored_import(engine);
