@@ -2346,7 +2346,7 @@ msgstr "Torna totes les dreceres a la seva primera tecla"
 msgid "Default keys"
 msgstr "Tecles per defecte"
 
-#: src/components/dialogs.rs:1436 src/components/dialogs.rs:1472 src/components/game_tabs.rs:489 src/components/guide.rs:524 src/components/lexicons.rs:914 src/live.rs:628 src/update.rs:241 src/words.rs:311
+#: src/components/dialogs.rs:1436 src/components/dialogs.rs:1472 src/components/game_tabs.rs:489 src/components/guide.rs:525 src/components/lexicons.rs:914 src/live.rs:628 src/update.rs:241 src/words.rs:311
 msgctxt "verb"
 msgid "Close"
 msgstr "Tanca"
@@ -2658,52 +2658,52 @@ msgstr "Tanca {tab}"
 msgid "Reopen summary"
 msgstr "Torna a obrir el resum"
 
-#: src/components/guide.rs:465
+#: src/components/guide.rs:466
 msgid "No matches"
 msgstr "Cap coincidència"
 
 #. which match of the guide's search is shown: {current} of {total}.
-#: src/components/guide.rs:468
+#: src/components/guide.rs:469
 msgid "{current} of {total}"
 msgstr "{current} de {total}"
 
-#: src/components/guide.rs:472 src/components/toolbar.rs:200 src/state.rs:134
+#: src/components/guide.rs:473 src/components/toolbar.rs:200 src/state.rs:134
 msgid "Using MAGPIEdx"
 msgstr "Ús de MAGPIEdx"
 
-#: src/components/guide.rs:477 src/components/guide.rs:478
+#: src/components/guide.rs:478 src/components/guide.rs:479
 msgid "Search the guide"
 msgstr "Cerca a la guia"
 
-#: src/components/guide.rs:479
+#: src/components/guide.rs:480
 msgid "Every word must be in a section for it to be found. Enter goes to the next match, Shift+Enter to the one before, Escape clears the search."
 msgstr "Totes les paraules han de ser en una secció perquè es trobi. Enter va a la coincidència següent, Shift+Enter a l'anterior, Escape esborra la cerca."
 
-#: src/components/guide.rs:507
+#: src/components/guide.rs:508
 msgid "The match before (Shift+Enter)"
 msgstr "La coincidència anterior (Shift+Enter)"
 
-#: src/components/guide.rs:508
+#: src/components/guide.rs:509
 msgid "Previous match"
 msgstr "Coincidència anterior"
 
-#: src/components/guide.rs:516
+#: src/components/guide.rs:517
 msgid "The next match (Enter)"
 msgstr "La coincidència següent (Enter)"
 
-#: src/components/guide.rs:517
+#: src/components/guide.rs:518
 msgid "Next match"
 msgstr "Coincidència següent"
 
-#: src/components/guide.rs:527
+#: src/components/guide.rs:528
 msgid "Contents"
 msgstr "Contingut"
 
-#: src/components/guide.rs:529
+#: src/components/guide.rs:530
 msgid "No section has every word searched."
 msgstr "Cap secció no té totes les paraules cercades."
 
-#: src/components/guide.rs:542
+#: src/components/guide.rs:543
 msgid "Matches in this section"
 msgstr "Coincidències en aquesta secció"
 
