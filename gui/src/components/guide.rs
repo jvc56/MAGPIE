@@ -13,7 +13,10 @@ const GUIDE: &str = include_str!("../../USING_MAGPIEDX.md");
 /// USING_MAGPIEDX.<code>.md: the same parts and sections as the English,
 /// in the same order, its links naming its own headings. A language
 /// without one reads the English.
-const GUIDES: [(Language, &str); 0] = [];
+const GUIDES: [(Language, &str); 1] = [(
+    Language::Dutch,
+    include_str!("../../USING_MAGPIEDX.nl.md"),
+)];
 
 /// The guide in `language`, or else in English.
 fn guide_in(language: Language) -> &'static str {
@@ -33,11 +36,16 @@ const PLATFORM_PASSAGES: [(&str, &str, bool); 2] = [
 ];
 
 /// The window menu's items (MAGPIEdx ▸ New game…) that the Mac's menu bar
-/// has under File or View (menus.rs); its MAGPIEdx menu has the rest. A
+/// has under File or View (menus.rs), and those its MAGPIEdx menu has,
+/// which may be worded otherwise there. A
 /// guide in another language names them as the window's menus do there,
 /// and the Mac's menu bar as it does (Ablage ▸ GCG sichern, for Datei ▸
 /// GCG speichern).
-const MAC_MENUS: [(&str, &str); 10] = [
+const MAC_MENUS: [(&str, &str); 14] = [
+    ("About MAGPIE", "MAGPIEdx"),
+    ("Check for updates…", "MAGPIEdx"),
+    ("Lexicons…", "MAGPIEdx"),
+    ("Reset…", "MAGPIEdx"),
     ("New game…", "File"),
     ("Open GCG…", "File"),
     ("Follow Woogles game…", "File"),
@@ -78,7 +86,11 @@ pub fn guide_for_platform(markdown: &str, mac: bool) -> String {
         for (item, menu) in MAC_MENUS {
             let written = crate::i18n::text(item);
             let menu = crate::i18n::translate(Some(MAC_MENU_BAR), menu);
-            let mac_item = crate::i18n::translate(Some(MAC_MENU_BAR), item);
+            // The window menu's words where the menu bar's own have none.
+            let mac_item = match crate::i18n::translate(Some(MAC_MENU_BAR), item) {
+                same if same == item => written,
+                own => own,
+            };
             // A path may break its line after ▸.
             for gap in [" ", "\n"] {
                 text = text.replace(
