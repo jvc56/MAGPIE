@@ -304,10 +304,10 @@ pub fn TabStrip() -> Element {
     let menu_at = *menu.read();
     let open_run = *run_open.read();
     rsx! {
+        // The bar: the tabs, in a tab list of their own (its buttons are
+        // beside it, as a tab list holds only tabs), then ⌄ and +.
         div {
             class: "game-tabs",
-            role: "tablist",
-            "aria-label": tr!("Games"),
             // Whole pixels, and only a change: a window being resized
             // reports every frame.
             onresize: move |event| {
@@ -318,6 +318,7 @@ pub fn TabStrip() -> Element {
                     }
                 }
             },
+            div { class: "game-tab-strip", role: "tablist", "aria-label": tr!("Games"),
             for unit in strip {
                 match unit {
                     Unit::Tab(tab) => rsx! {
@@ -418,6 +419,7 @@ pub fn TabStrip() -> Element {
                         }
                     }
                 }
+            }
             }
             if !hidden.is_empty() {
                 div { class: "menu tab-list-menu",

@@ -149,37 +149,37 @@ msgctxt "column heading"
 msgid "Score"
 msgstr "Pts"
 
-#: src/annotation.rs:609 src/components/choices.rs:737 src/components/choices.rs:1192 src/components/settings.rs:3211 src/output_format.rs:284 src/win_graph.rs:587 src/win_graph.rs:653
+#: src/annotation.rs:609 src/components/choices.rs:742 src/components/choices.rs:1197 src/components/settings.rs:3212 src/output_format.rs:284 src/win_graph.rs:587 src/win_graph.rs:653
 msgid "Win %"
 msgstr "% de victoire"
 
 #. Eq: Equity, the play's value: its score and its leave's; at most ~4 characters.
-#: src/annotation.rs:610 src/components/choices.rs:788 src/components/settings.rs:3212 src/output_format.rs:307
+#: src/annotation.rs:610 src/components/choices.rs:793 src/components/settings.rs:3213 src/output_format.rs:307
 msgid "Equity"
 msgstr "Éq"
 
 #. Spread: the difference between the players' scores.
-#: src/annotation.rs:611 src/components/choices.rs:739 src/components/choices.rs:754 src/components/peg_outcomes.rs:792 src/components/peg_progress.rs:65 src/output_format.rs:290
+#: src/annotation.rs:611 src/components/choices.rs:744 src/components/choices.rs:759 src/components/peg_outcomes.rs:792 src/components/peg_progress.rs:65 src/output_format.rs:290
 msgid "Spread"
 msgstr "Écart"
 
-#: src/annotation.rs:621 src/components/settings.rs:3087 src/output_format.rs:314
+#: src/annotation.rs:621 src/components/settings.rs:3088 src/output_format.rs:314
 msgid "Iterations"
 msgstr "Itérations"
 
 #. W–T–L: the draw orders won, tied and lost; keep it about this short.
-#: src/annotation.rs:629 src/components/choices.rs:742
+#: src/annotation.rs:629 src/components/choices.rs:747
 msgctxt "column heading"
 msgid "W–T–L"
 msgstr "V–N–D"
 
 #. a bingo: a play of all seven tiles of a rack.
-#: src/annotation.rs:701 src/components/choices.rs:1259
+#: src/annotation.rs:701 src/components/choices.rs:1264
 msgid "Bingo"
 msgstr "Scrabble"
 
 #. an endgame's line of play: the best replies after the play.
-#: src/annotation.rs:730 src/components/choices.rs:759
+#: src/annotation.rs:730 src/components/choices.rs:764
 msgctxt "line of play"
 msgid "Line"
 msgstr "Suite"
@@ -418,7 +418,7 @@ msgid "Challenge bonus of {total}"
 msgstr "Bonus de contestation de {total}"
 
 #. a challenge rule: a valid play challenged gets bonus points.
-#: src/bonus.rs:651 src/bonus.rs:652 src/components/choices.rs:1801 src/components/dialogs.rs:88 src/components/settings.rs:1621
+#: src/bonus.rs:651 src/bonus.rs:652 src/components/choices.rs:1806 src/components/dialogs.rs:88 src/components/settings.rs:1621
 msgid "Challenge bonus"
 msgstr "Bonus de contestation"
 
@@ -623,7 +623,7 @@ msgstr "MAGPIE choisit son coup ; l'analyse attend qu'il ait joué."
 msgid "{tab} waits while {other} is running."
 msgstr "{tab} attend pendant que {other} est en cours."
 
-#: src/components/analysis.rs:375 src/components/choices.rs:1333
+#: src/components/analysis.rs:375 src/components/choices.rs:1338
 msgctxt "verb"
 msgid "Sim"
 msgstr "Simuler"
@@ -809,918 +809,918 @@ msgid "checking that no other play beats these"
 msgstr "vérification qu'aucun autre coup ne fait mieux"
 
 #. what the move filter's box takes; keep the examples in brackets as they are: {square} is a square, as "8D"; {both} a square and a word's start, as "4K OY".
-#: src/components/choices.rs:205
+#: src/components/choices.rs:206
 msgid "A square ({square}), a word's start (ZO), both ({both}), a minus for exchanges and passes (- OO), or how many (5)"
 msgstr "Une case ({square}), un début de mot (ZO), les deux ({both}), un signe moins pour les échanges et les tours passés (- OO), ou un nombre (5)"
 
 #. {what} is a column's name ("Win %"); {confidence} a percentage, "95%".
-#: src/components/choices.rs:336
+#: src/components/choices.rs:337
 msgid "{what}, ± its margin of error at {confidence} confidence"
 msgstr "{what}, ± sa marge d'erreur au niveau de confiance de {confidence}"
 
 #. how many plays are selected in the list.
-#: src/components/choices.rs:378
+#: src/components/choices.rs:379
 msgid "{n} selected"
 msgid_plural "{n} selected"
 msgstr[0] "{n} sélectionné"
 msgstr[1] "{n} sélectionnés"
 
-#: src/components/choices.rs:421
+#: src/components/choices.rs:422
 msgid "From the opening book"
 msgstr "Tiré de la bibliothèque d'ouvertures"
 
-#: src/components/choices.rs:423
+#: src/components/choices.rs:424
 msgid "Paused"
 msgstr "En pause"
 
-#: src/components/choices.rs:425
+#: src/components/choices.rs:426
 msgid "Pausing…"
 msgstr "Mise en pause…"
 
-#: src/components/choices.rs:428
+#: src/components/choices.rs:429
 msgid "Solving the other lines…"
 msgstr "Résolution des autres suites…"
 
-#: src/components/choices.rs:429 src/components/choices.rs:482
+#: src/components/choices.rs:430 src/components/choices.rs:483
 msgid "Solving the endgame…"
 msgstr "Résolution de la fin de partie…"
 
 #. PEG: the pre-endgame.
-#: src/components/choices.rs:431
+#: src/components/choices.rs:432
 msgid "Solving the PEG…"
 msgstr "Résolution de l'avant-fin de partie…"
 
-#: src/components/choices.rs:432 src/components/choices.rs:2363
+#: src/components/choices.rs:433 src/components/choices.rs:2368
 msgid "Inferring…"
 msgstr "Inférence…"
 
-#: src/components/choices.rs:434
+#: src/components/choices.rs:435
 msgid "Inferring the opponent's rack, then simulating…"
 msgstr "Inférence du chevalet adverse, puis simulation…"
 
-#: src/components/choices.rs:436 src/components/choices.rs:485
+#: src/components/choices.rs:437 src/components/choices.rs:486
 msgid "Simulating…"
 msgstr "Simulation…"
 
-#: src/components/choices.rs:475
+#: src/components/choices.rs:476
 msgid "Inferring {player}'s rack from their last play…"
 msgstr "Inférence du chevalet de {player} d'après son dernier coup…"
 
-#: src/components/choices.rs:476
+#: src/components/choices.rs:477
 msgid "Inferring the opponent's rack from their last play…"
 msgstr "Inférence du chevalet adverse d'après son dernier coup…"
 
-#: src/components/choices.rs:483
+#: src/components/choices.rs:484
 msgid "Solving the pre-endgame: ranking the plays first…"
 msgstr "Résolution de l'avant-fin de partie : classement préalable des coups…"
 
-#: src/components/choices.rs:484
+#: src/components/choices.rs:485
 msgid "Inferring what the last play kept…"
 msgstr "Inférence du reliquat du dernier coup…"
 
 #. the scores, edited, that a sim or solve was made with: "Scores 320 – 298".
-#: src/components/choices.rs:511
+#: src/components/choices.rs:512
 msgid "Scores {first} – {second}"
 msgstr "Scores {first} – {second}"
 
-#: src/components/choices.rs:526
+#: src/components/choices.rs:527
 msgid "Results from opening book simulations"
 msgstr "Résultats des simulations de la bibliothèque d'ouvertures"
 
-#: src/components/choices.rs:532
+#: src/components/choices.rs:533
 msgid "Made with edited scores, not the game's"
 msgstr "Obtenu avec des scores modifiés, pas ceux de la partie"
 
-#: src/components/choices.rs:554
+#: src/components/choices.rs:555
 msgid "Simulate this position as any other, rather than show the opening book's results"
 msgstr "Simuler cette position comme une autre, au lieu d'afficher les résultats de la bibliothèque d'ouvertures"
 
-#: src/components/choices.rs:556
+#: src/components/choices.rs:557
 msgid "Simulate instead"
 msgstr "Simuler plutôt"
 
-#: src/components/choices.rs:562
+#: src/components/choices.rs:563
 msgid "Carry the sim on from where it was when you went to another game, adding to these results"
 msgstr "Reprendre la simulation là où elle en était avant le changement de partie, en ajoutant à ces résultats"
 
-#: src/components/choices.rs:564
+#: src/components/choices.rs:565
 msgctxt "verb"
 msgid "Continue"
 msgstr "Continuer"
 
-#: src/components/choices.rs:569
+#: src/components/choices.rs:570
 msgid "Sim again from the start, with the settings below, dropping these results"
 msgstr "Simuler de nouveau depuis le début, avec les réglages ci-dessous, en abandonnant ces résultats"
 
-#: src/components/choices.rs:571
+#: src/components/choices.rs:572
 msgid "Rerun"
 msgstr "Relancer"
 
-#: src/components/choices.rs:577
+#: src/components/choices.rs:578
 msgid "Run this analysis again, with the settings below"
 msgstr "Relancer cette analyse, avec les réglages ci-dessous"
 
-#: src/components/choices.rs:579
+#: src/components/choices.rs:580
 msgid "Run again"
 msgstr "Relancer"
 
-#: src/components/choices.rs:584
+#: src/components/choices.rs:585
 msgid "Carry the solve on from where it stopped, for another time limit"
 msgstr "Reprendre la résolution là où elle s'est arrêtée, pour une nouvelle limite de temps"
 
-#: src/components/choices.rs:586
+#: src/components/choices.rs:587
 msgid "Resume solve"
 msgstr "Reprendre la résolution"
 
-#: src/components/choices.rs:593
+#: src/components/choices.rs:594
 msgctxt "verb"
 msgid "Resume"
 msgstr "Reprendre"
 
-#: src/components/choices.rs:593
+#: src/components/choices.rs:594
 msgctxt "verb"
 msgid "Pause"
 msgstr "Pause"
 
-#: src/components/choices.rs:594
+#: src/components/choices.rs:595
 msgid "Resume: carry on from the same results"
 msgstr "Reprendre : continuer avec les mêmes résultats"
 
-#: src/components/choices.rs:594
+#: src/components/choices.rs:595
 msgid "Pause in place; Resume carries on from the same results"
 msgstr "Mettre en pause sur place ; Reprendre continue avec les mêmes résultats"
 
-#: src/components/choices.rs:609
+#: src/components/choices.rs:610
 msgid "Stop this turn's search"
 msgstr "Arrêter la recherche de ce tour"
 
-#: src/components/choices.rs:609 src/components/choices.rs:610 src/components/game_analysis.rs:98 src/components/summary.rs:562 src/toasts.rs:369
+#: src/components/choices.rs:610 src/components/choices.rs:611 src/components/game_analysis.rs:98 src/components/summary.rs:562 src/toasts.rs:414
 msgctxt "verb"
 msgid "Stop"
 msgstr "Arrêter"
 
-#: src/components/choices.rs:610
+#: src/components/choices.rs:611
 msgid "Stop this turn's search: what it found is the turn's analysis, and Analyze game goes on with the next turn"
 msgstr "Arrêter la recherche de ce tour : ce qu'elle a trouvé devient l'analyse du tour, et « Analyser la partie » passe au tour suivant"
 
-#: src/components/choices.rs:624
+#: src/components/choices.rs:625
 msgid "Inference took {seconds} s, past the {limit} s limit, so the sim had only a moment."
 msgstr "L'inférence a pris {seconds} s, au-delà de la limite de {limit} s : la simulation n'a eu qu'un instant."
 
-#: src/components/choices.rs:655 src/components/settings.rs:2365
+#: src/components/choices.rs:656 src/components/settings.rs:2365
 msgctxt "noun"
 msgid "Filter"
 msgstr "Filtre"
 
-#: src/components/choices.rs:666
+#: src/components/choices.rs:667
 msgid "Filter the list as the command line's move display does: Escape clears it, ↓ goes to the plays"
 msgstr "Filtrer la liste comme le fait l'affichage des coups en ligne de commande : Escape l'efface, ↓ va aux coups"
 
 #. the plays the move filter keeps, of all.
-#: src/components/choices.rs:692
+#: src/components/choices.rs:693
 msgid "{kept} of {n} play"
 msgid_plural "{kept} of {n} plays"
 msgstr[0] "{kept} sur {n} coup"
 msgstr[1] "{kept} sur {n} coups"
 
-#: src/components/choices.rs:696
+#: src/components/choices.rs:697
 msgid "Clear the filter and hide it (Escape)"
 msgstr "Effacer le filtre et le masquer (Escape)"
 
-#: src/components/choices.rs:698 src/components/choices.rs:1370
+#: src/components/choices.rs:699 src/components/choices.rs:1375
 msgctxt "verb"
 msgid "Clear"
 msgstr "Effacer"
 
-#: src/components/choices.rs:734
+#: src/components/choices.rs:739
 msgid "Rank, tiered solve depth"
 msgstr "Rang, profondeur de résolution par paliers"
 
-#: src/components/choices.rs:735 src/components/choices.rs:751 src/components/choices.rs:2344 src/components/peg_outcomes.rs:790 src/components/peg_progress.rs:80 src/output_format.rs:274
+#: src/components/choices.rs:740 src/components/choices.rs:756 src/components/choices.rs:2349 src/components/peg_outcomes.rs:790 src/components/peg_progress.rs:80 src/output_format.rs:274
 msgctxt "noun"
 msgid "Play"
 msgstr "Coup"
 
 #. Sc: Score, the points the play scores; at most ~4 characters.
 #. short for Score
-#: src/components/choices.rs:736 src/components/choices.rs:753 src/components/choices.rs:762 src/components/choices.rs:768 src/components/choices.rs:1249 src/components/peg_outcomes.rs:791 src/components/settings.rs:591 src/output_format.rs:61 src/output_format.rs:280
+#: src/components/choices.rs:741 src/components/choices.rs:758 src/components/choices.rs:767 src/components/choices.rs:773 src/components/choices.rs:1254 src/components/peg_outcomes.rs:791 src/components/settings.rs:591 src/output_format.rs:61 src/output_format.rs:280
 msgctxt "noun"
 msgid "Score"
 msgstr "Score"
 
-#: src/components/choices.rs:739
+#: src/components/choices.rs:744
 msgid "Average spread over the draw orders"
 msgstr "Écart moyen sur les ordres de tirage"
 
 #. W–T–L: the draw orders won, tied and lost; keep it about this short.
-#: src/components/choices.rs:742
+#: src/components/choices.rs:747
 msgid "Draw orders won, tied, and lost"
 msgstr "Ordres de tirage gagnés, nuls et perdus"
 
-#: src/components/choices.rs:745 src/components/choices.rs:747 src/output_format.rs:270
+#: src/components/choices.rs:750 src/components/choices.rs:752 src/output_format.rs:270
 msgid "Rank"
 msgstr "Rang"
 
-#: src/components/choices.rs:749 src/components/choices.rs:1071 src/components/choices.rs:1071 src/components/choices.rs:1597
+#: src/components/choices.rs:754 src/components/choices.rs:1076 src/components/choices.rs:1076 src/components/choices.rs:1602
 msgid "Solved"
 msgstr "Résolu"
 
-#: src/components/choices.rs:749
+#: src/components/choices.rs:754
 msgid "Whether each line is solved"
 msgstr "Si chaque suite est résolue"
 
-#: src/components/choices.rs:754
+#: src/components/choices.rs:759
 msgid "The spread for the player to move at the end of the line"
 msgstr "L'écart pour le joueur dont c'est le tour à la fin de la suite"
 
-#: src/components/choices.rs:755
+#: src/components/choices.rs:760
 msgid "The points of spread the player to move gains by the end of the line"
 msgstr "Les points d'écart que gagne le joueur dont c'est le tour d'ici la fin de la suite"
 
-#: src/components/choices.rs:755 src/components/choices.rs:2236 src/components/choices.rs:2346 src/components/choices.rs:2544 src/components/peg_outcomes.rs:793
+#: src/components/choices.rs:760 src/components/choices.rs:2241 src/components/choices.rs:2351 src/components/choices.rs:2549 src/components/peg_outcomes.rs:793
 msgid "Value"
 msgstr "Valeur"
 
-#: src/components/choices.rs:756
+#: src/components/choices.rs:761
 msgid "How many moves deep the search that valued the line went"
 msgstr "La profondeur, en coups, de la recherche qui a évalué la suite"
 
-#: src/components/choices.rs:756 src/components/peg_outcomes.rs:794 src/components/peg_progress.rs:66 src/components/peg_progress.rs:84 src/components/settings.rs:2276
+#: src/components/choices.rs:761 src/components/peg_outcomes.rs:794 src/components/peg_progress.rs:66 src/components/peg_progress.rs:84 src/components/settings.rs:2276
 msgid "Depth"
 msgstr "Profondeur"
 
 #. an endgame's line of play: the best replies after the play.
-#: src/components/choices.rs:759
+#: src/components/choices.rs:764
 msgid "The best replies, one move a column"
 msgstr "Les meilleures réponses, un coup par colonne"
 
 #. Sc: Score, the points the play scores; at most ~4 characters.
 #. short for Score
-#: src/components/choices.rs:768 src/components/settings.rs:591
+#: src/components/choices.rs:773 src/components/settings.rs:591
 msgctxt "column heading"
 msgid "Sc"
 msgstr "Pts"
 
 #. Lv: Leave, the tiles the play keeps on the rack; at most ~4 characters.
-#: src/components/choices.rs:772
+#: src/components/choices.rs:777
 msgctxt "noun"
 msgid "Leave"
 msgstr "Reliquat"
 
 #. Lv: Leave, the tiles the play keeps on the rack; at most ~4 characters.
 #. short for Leave: the tiles the play keeps
-#: src/components/choices.rs:772 src/components/settings.rs:593
+#: src/components/choices.rs:777 src/components/settings.rs:593
 msgctxt "column heading"
 msgid "Lv"
 msgstr "Rel"
 
 #. Val: Leave value, what the tiles kept are worth; at most ~4 characters.
 #. short for Leave value
-#: src/components/choices.rs:776 src/components/settings.rs:595
+#: src/components/choices.rs:781 src/components/settings.rs:595
 msgctxt "column heading"
 msgid "Val"
 msgstr "Val"
 
 #. Val: Leave value, what the tiles kept are worth; at most ~4 characters.
 #. short for Leave value
-#: src/components/choices.rs:776 src/components/settings.rs:595
+#: src/components/choices.rs:781 src/components/settings.rs:595
 msgid "Leave value: what the tiles kept are worth, with its pool shift, if any"
 msgstr "Valeur du reliquat : ce que valent les lettres gardées, avec son ajustement aux lettres restantes, le cas échéant"
 
 #. PAT: the positional adjustment (for what the play opens or blocks), an engine's term; at most ~4 characters.
 #. short for Positional Adjustment Term: what the play opens or blocks on the board
-#: src/components/choices.rs:780 src/components/settings.rs:599
+#: src/components/choices.rs:785 src/components/settings.rs:599
 msgctxt "column heading"
 msgid "PAT"
 msgstr "AjP"
 
 #. PAT: the positional adjustment (for what the play opens or blocks), an engine's term; at most ~4 characters.
 #. short for Positional Adjustment Term: what the play opens or blocks on the board
-#: src/components/choices.rs:780 src/components/settings.rs:599
+#: src/components/choices.rs:785 src/components/settings.rs:599
 msgid "PAT: the positional adjustment for what the play opens or blocks on the board"
 msgstr "AjP : l'ajustement positionnel pour ce que le coup ouvre ou ferme sur la grille"
 
 #. Raw: Raw equity, the score and the leave's own value; at most ~4 characters.
 #. Raw equity: the score plus the leave's own value
-#: src/components/choices.rs:784 src/components/settings.rs:603
+#: src/components/choices.rs:789 src/components/settings.rs:603
 msgctxt "column heading"
 msgid "Raw"
 msgstr "Brut"
 
 #. Raw: Raw equity, the score and the leave's own value; at most ~4 characters.
-#: src/components/choices.rs:784
+#: src/components/choices.rs:789
 msgid "Raw equity: the score and the leave's own value, without pool shift or PAT"
 msgstr "Équité brute : le score et la valeur propre du reliquat, sans ajustement aux lettres restantes ni AjP"
 
 #. Eq: Equity, the play's value: its score and its leave's; at most ~4 characters.
 #. short for Equity
-#: src/components/choices.rs:788 src/components/settings.rs:607
+#: src/components/choices.rs:793 src/components/settings.rs:607
 msgctxt "column heading"
 msgid "Eq"
 msgstr "Éq"
 
 #. W%: Win percentage, the play's chance of winning the game; at most ~4 characters.
 #. short for Win percentage
-#: src/components/choices.rs:792 src/components/settings.rs:611
+#: src/components/choices.rs:797 src/components/settings.rs:611
 msgctxt "column heading"
 msgid "W%"
 msgstr "%V"
 
 #. W%: Win percentage, the play's chance of winning the game; at most ~4 characters.
-#: src/components/choices.rs:792
+#: src/components/choices.rs:797
 msgid "Win percentage"
 msgstr "Pourcentage de victoire"
 
 #. BU: Blended utility, win % blended with spread; at most ~4 characters.
 #. short for Blended Utility: win % blended with spread
-#: src/components/choices.rs:798 src/components/settings.rs:613
+#: src/components/choices.rs:803 src/components/settings.rs:613
 msgctxt "column heading"
 msgid "BU"
 msgstr "UC"
 
 #. BU: Blended utility, win % blended with spread; at most ~4 characters.
-#: src/components/choices.rs:798
+#: src/components/choices.rs:803
 msgid "Blended utility: win % blended with spread, which the sim ranks the plays by"
 msgstr "Utilité combinée : le % de victoire combiné avec l'écart, selon laquelle la simulation classe les coups"
 
 #. It: Iterations, how many rollouts the sim gave the play; at most ~4 characters.
-#: src/components/choices.rs:802
+#: src/components/choices.rs:807
 msgid "Iterations: how many rollouts each play got"
 msgstr "Itérations : combien de parties simulées chaque coup a reçues"
 
 #. It: Iterations, how many rollouts the sim gave the play; at most ~4 characters.
 #. short for Iterations: how many rollouts each play got
-#: src/components/choices.rs:802 src/components/settings.rs:617
+#: src/components/choices.rs:807 src/components/settings.rs:617
 msgctxt "column heading"
 msgid "It"
 msgstr "Itér"
 
 #. P1S: Ply 1's average Score, {ply} the ply after the play (1, the reply); at most ~4 characters. {whose} is whose turn it is, "The opponent's next turn".
-#: src/components/choices.rs:808
+#: src/components/choices.rs:813
 msgid "Ply {ply} average score: {whose}"
 msgstr "Score moyen au coup {ply} : {whose}"
 
 #. P1S: Ply 1's average Score, {ply} the ply after the play (1, the reply); at most ~4 characters. {whose} is whose turn it is, "The opponent's next turn".
-#: src/components/choices.rs:808
+#: src/components/choices.rs:813
 msgctxt "column heading"
 msgid "P{ply}S"
 msgstr "C{ply}P"
 
 #. P1B: Ply 1's Bingo percentage, {ply} the ply after the play (1, the reply); at most ~4 characters.
-#: src/components/choices.rs:812
+#: src/components/choices.rs:817
 msgid "Ply {ply} bingo percentage: {whose}"
 msgstr "Pourcentage de scrabbles au coup {ply} : {whose}"
 
 #. P1B: Ply 1's Bingo percentage, {ply} the ply after the play (1, the reply); at most ~4 characters.
-#: src/components/choices.rs:812
+#: src/components/choices.rs:817
 msgctxt "column heading"
 msgid "P{ply}B"
 msgstr "C{ply}S"
 
-#: src/components/choices.rs:1054 src/components/choices.rs:1076 src/components/choices.rs:1087
+#: src/components/choices.rs:1059 src/components/choices.rs:1081 src/components/choices.rs:1092
 msgid "The move played"
 msgstr "Le coup joué"
 
-#: src/components/choices.rs:1054 src/components/choices.rs:1076 src/components/choices.rs:1087
+#: src/components/choices.rs:1059 src/components/choices.rs:1081 src/components/choices.rs:1092
 msgid "Played"
 msgstr "Joué"
 
-#: src/components/choices.rs:1064
+#: src/components/choices.rs:1069
 msgid "Still being solved"
 msgstr "Résolution en cours"
 
-#: src/components/choices.rs:1068
+#: src/components/choices.rs:1073
 msgid "Not solved: the search stopped first"
 msgstr "Non résolu : la recherche s'est arrêtée avant"
 
-#: src/components/choices.rs:1068
+#: src/components/choices.rs:1073
 msgid "Not solved"
 msgstr "Non résolu"
 
 #. {lexicon} is a word list's name, CSW24.
-#: src/components/choices.rs:1093
+#: src/components/choices.rs:1098
 msgid "This play forms a word not in {lexicon}"
 msgstr "Ce coup forme un mot absent de {lexicon}"
 
-#: src/components/choices.rs:1098 src/components/dialogs.rs:633 src/components/history.rs:788
+#: src/components/choices.rs:1103 src/components/dialogs.rs:633 src/components/history.rs:788
 msgid "Challenged off"
 msgstr "Annulé après contestation"
 
 #. a chip on a play challenged off (a phony taken back); keep it short.
-#: src/components/choices.rs:1100
+#: src/components/choices.rs:1105
 msgid "off"
 msgstr "annulé"
 
-#: src/components/choices.rs:1114
+#: src/components/choices.rs:1119
 msgid "Cut short: this value is the maximum this play could win"
 msgstr "Recherche écourtée : cette valeur est le maximum que ce coup pourrait gagner"
 
-#: src/components/choices.rs:1153
+#: src/components/choices.rs:1158
 msgid "Past the exact search: a greedy playout"
 msgstr "Au-delà de la recherche exacte : une suite jouée au score maximal à chaque coup"
 
-#: src/components/choices.rs:1184
+#: src/components/choices.rs:1189
 msgid "Sim equity"
 msgstr "Équité de simulation"
 
-#: src/components/choices.rs:1200
+#: src/components/choices.rs:1205
 msgid "Blended utility"
 msgstr "Utilité combinée"
 
-#: src/components/choices.rs:1208 src/components/choices.rs:1678
+#: src/components/choices.rs:1213 src/components/choices.rs:1683
 msgid "{n} iteration"
 msgid_plural "{n} iterations"
 msgstr[0] "{n} itération"
 msgstr[1] "{n} itérations"
 
-#: src/components/choices.rs:1216
+#: src/components/choices.rs:1221
 msgid "Average score"
 msgstr "Score moyen"
 
-#: src/components/choices.rs:1224
+#: src/components/choices.rs:1229
 msgid "Bingo percentage"
 msgstr "Pourcentage de scrabbles"
 
 #. P1: Ply 1, the first ply after the play (the reply); at most ~3 characters. {whose} is whose turn it is, "Your next turn".
-#: src/components/choices.rs:1247
+#: src/components/choices.rs:1252
 msgid "Ply {ply}: {whose}"
 msgstr "Coup {ply} : {whose}"
 
 #. P1: Ply 1, the first ply after the play (the reply); at most ~3 characters. {whose} is whose turn it is, "Your next turn".
 #. {title} says whose turn the ply is ("Your next turn"); P is short for Ply.
-#: src/components/choices.rs:1247 src/components/player_report.rs:1383
+#: src/components/choices.rs:1252 src/components/player_report.rs:1383
 msgctxt "column heading"
 msgid "P{ply}"
 msgstr "C{ply}"
 
-#: src/components/choices.rs:1251
+#: src/components/choices.rs:1256
 msgid "Ply {ply}: {whose}, average score"
 msgstr "Coup {ply} : {whose}, score moyen"
 
-#: src/components/choices.rs:1261
+#: src/components/choices.rs:1266
 msgid "Ply {ply}: {whose}, average bingo percentage"
 msgstr "Coup {ply} : {whose}, pourcentage moyen de scrabbles"
 
-#: src/components/choices.rs:1297
+#: src/components/choices.rs:1302
 msgid "No play matches the filter. Clear it to see them all."
 msgstr "Aucun coup ne correspond au filtre. Effacez-le pour les voir tous."
 
-#: src/components/choices.rs:1302 src/components/choices.rs:1786
+#: src/components/choices.rs:1307 src/components/choices.rs:1791
 msgid "Selected plays"
 msgstr "Coups sélectionnés"
 
-#: src/components/choices.rs:1307
+#: src/components/choices.rs:1312
 msgid "Commit this play at this turn (Enter on the play, or Ctrl+Enter)"
 msgstr "Valider ce coup à ce tour (Enter sur le coup, ou Ctrl+Enter)"
 
 #. a button: plays the play selected at this turn.
-#: src/components/choices.rs:1314
+#: src/components/choices.rs:1319
 msgctxt "verb"
 msgid "Commit"
 msgstr "Valider"
 
-#: src/components/choices.rs:1320
+#: src/components/choices.rs:1325
 msgid "Sim each play selected until it has {iterations} iterations, adding to its statistics; plays that have them already stay as they are (Settings ▸ Simulation ▸ Sim selected plays to)"
 msgstr "Simuler chaque coup sélectionné jusqu'à {iterations} itérations, en ajoutant à ses statistiques ; les coups qui les ont déjà restent tels quels (Paramètres ▸ Simulation ▸ Simuler les coups sélectionnés jusqu'à)"
 
 #. a button: sims the plays selected to this many iterations, shortened: "Sim to 10k".
-#: src/components/choices.rs:1326
+#: src/components/choices.rs:1331
 msgid "Sim to {iterations}"
 msgstr "Simuler à {iterations}"
 
-#: src/components/choices.rs:1331 src/components/choices.rs:1828
+#: src/components/choices.rs:1336 src/components/choices.rs:1833
 msgid "A new sim of just these plays"
 msgstr "Une nouvelle simulation de ces seuls coups"
 
-#: src/components/choices.rs:1340
+#: src/components/choices.rs:1345
 msgid "Solve the endgame over just these plays"
 msgstr "Résoudre la fin de partie sur ces seuls coups"
 
 #. a button: solves the endgame over the plays selected.
-#: src/components/choices.rs:1343
+#: src/components/choices.rs:1348
 msgctxt "button"
 msgid "Endgame"
 msgstr "Fin de partie"
 
-#: src/components/choices.rs:1349
+#: src/components/choices.rs:1354
 msgid "Solve the pre-endgame over just these plays"
 msgstr "Résoudre l'avant-fin de partie sur ces seuls coups"
 
 #. a button: solves the pre-endgame (PEG) over the plays selected.
-#: src/components/choices.rs:1352
+#: src/components/choices.rs:1357
 msgctxt "button"
 msgid "PEG"
 msgstr "Avant-fin"
 
-#: src/components/choices.rs:1360
+#: src/components/choices.rs:1365
 msgid "Take them out of the list (Delete)"
 msgstr "Les retirer de la liste (Delete)"
 
-#: src/components/choices.rs:1362
+#: src/components/choices.rs:1367
 msgid "Remove"
 msgstr "Retirer"
 
-#: src/components/choices.rs:1368
+#: src/components/choices.rs:1373
 msgid "Deselect them all"
 msgstr "Tous les désélectionner"
 
 #. the unit of a time in seconds, after the number: "2.5 s".
-#: src/components/choices.rs:1577 src/components/choices.rs:1646 src/components/choices.rs:1647
+#: src/components/choices.rs:1582 src/components/choices.rs:1651 src/components/choices.rs:1652
 msgctxt "unit"
 msgid "s"
 msgstr "s"
 
-#: src/components/choices.rs:1583
+#: src/components/choices.rs:1588
 msgid "The solve goes in stages: the first ranks every play, and each stage after solves the plays the one before ranked best, a ply deeper, so the count of plays starts again at each stage, often with fewer plays"
 msgstr "La résolution se fait par étapes : la première classe tous les coups, et chaque étape suivante résout, un coup plus profond, les coups que la précédente a classés meilleurs ; le compte des coups repart donc à chaque étape, souvent avec moins de coups"
 
-#: src/components/choices.rs:1602
+#: src/components/choices.rs:1607
 msgid "Ranking the plays"
 msgstr "Classement des coups"
 
-#: src/components/choices.rs:1611
+#: src/components/choices.rs:1616
 msgid "stage"
 msgstr "étape"
 
 #. a pre-endgame solve's stage, and its plays solved of all.
-#: src/components/choices.rs:1615
+#: src/components/choices.rs:1620
 msgid "{stage}: {done} of {total}"
 msgstr "{stage} : {done} sur {total}"
 
 #. the unit after a pre-endgame stage's count of plays, and that unit shortened for a narrow panel ("pl").
-#: src/components/choices.rs:1622
+#: src/components/choices.rs:1627
 msgctxt "unit"
 msgid "plays"
 msgstr "coups"
 
-#: src/components/choices.rs:1623 src/components/choices.rs:1674
+#: src/components/choices.rs:1628 src/components/choices.rs:1679
 msgctxt "unit"
 msgid "pl"
 msgstr "cps"
 
-#: src/components/choices.rs:1629
+#: src/components/choices.rs:1634
 msgctxt "unit"
 msgid "deep"
 msgstr "de profondeur"
 
-#: src/components/choices.rs:1630 src/components/choices.rs:1659
+#: src/components/choices.rs:1635 src/components/choices.rs:1664
 msgctxt "unit"
 msgid "dp"
 msgstr "prof"
 
-#: src/components/choices.rs:1637
+#: src/components/choices.rs:1642
 msgid "best line in"
 msgstr "meilleure suite en"
 
-#: src/components/choices.rs:1651
+#: src/components/choices.rs:1656
 msgid "Searched to the end"
 msgstr "Recherche complète"
 
-#: src/components/choices.rs:1658
+#: src/components/choices.rs:1663
 msgctxt "unit"
 msgid "depth"
 msgstr "profondeur"
 
-#: src/components/choices.rs:1664
+#: src/components/choices.rs:1669
 msgid "Starting"
 msgstr "Démarrage"
 
-#: src/components/choices.rs:1673
+#: src/components/choices.rs:1678
 msgid "ply"
 msgid_plural "plies"
 msgstr[0] "coup"
 msgstr[1] "coups"
 
-#: src/components/choices.rs:1681 src/components/choices.rs:1682
+#: src/components/choices.rs:1686 src/components/choices.rs:1687
 msgctxt "unit"
 msgid "it"
 msgstr "it."
 
-#: src/components/choices.rs:1690
+#: src/components/choices.rs:1695
 msgid "{n} iteration a second"
 msgid_plural "{n} iterations a second"
 msgstr[0] "{n} itération par seconde"
 msgstr[1] "{n} itérations par seconde"
 
 #. a rate, a second: "1.2k /s".
-#: src/components/choices.rs:1692 src/components/choices.rs:1692
+#: src/components/choices.rs:1697 src/components/choices.rs:1697
 msgctxt "unit"
 msgid "/s"
 msgstr "/s"
 
-#: src/components/choices.rs:1728
+#: src/components/choices.rs:1733
 msgid "The opponent's next turn"
 msgstr "Le prochain tour de l'adversaire"
 
-#: src/components/choices.rs:1729
+#: src/components/choices.rs:1734
 msgid "Your next turn"
 msgstr "Votre prochain tour"
 
-#: src/components/choices.rs:1730
+#: src/components/choices.rs:1735
 msgid "The opponent's second turn"
 msgstr "Le deuxième tour de l'adversaire"
 
-#: src/components/choices.rs:1731
+#: src/components/choices.rs:1736
 msgid "Your second turn"
 msgstr "Votre deuxième tour"
 
-#: src/components/choices.rs:1732
+#: src/components/choices.rs:1737
 msgid "The opponent's third turn"
 msgstr "Le troisième tour de l'adversaire"
 
-#: src/components/choices.rs:1733
+#: src/components/choices.rs:1738
 msgid "Your third turn"
 msgstr "Votre troisième tour"
 
 #. {turn} counts the player's turns after the play: 4 for the fourth.
-#: src/components/choices.rs:1735
+#: src/components/choices.rs:1740
 msgid "The opponent's turn {turn}"
 msgstr "Le tour {turn} de l'adversaire"
 
-#: src/components/choices.rs:1736
+#: src/components/choices.rs:1741
 msgid "Your turn {turn}"
 msgstr "Votre tour {turn}"
 
-#: src/components/choices.rs:1765
+#: src/components/choices.rs:1770
 msgid "Sim the play selected to {iterations} iterations each"
 msgid_plural "Sim the {n} plays selected to {iterations} iterations each"
 msgstr[0] "Simuler le coup sélectionné jusqu'à {iterations} itérations"
 msgstr[1] "Simuler les {n} coups sélectionnés jusqu'à {iterations} itérations chacun"
 
-#: src/components/choices.rs:1772
+#: src/components/choices.rs:1777
 msgid "Sim the play selected"
 msgid_plural "Sim the {n} plays selected"
 msgstr[0] "Simuler le coup sélectionné"
 msgstr[1] "Simuler les {n} coups sélectionnés"
 
-#: src/components/choices.rs:1820
+#: src/components/choices.rs:1825
 msgid "Commit this play"
 msgstr "Valider ce coup"
 
-#: src/components/choices.rs:1828
+#: src/components/choices.rs:1833
 msgid "Sim each until it has this many iterations (set in the bar below the list), adding to its statistics"
 msgstr "Simuler chacun jusqu'à ce nombre d'itérations (réglé dans la barre sous la liste), en ajoutant à ses statistiques"
 
-#: src/components/choices.rs:1846
+#: src/components/choices.rs:1851
 msgid "Solve the endgame over the play selected"
 msgid_plural "Solve the endgame over the {n} plays selected"
 msgstr[0] "Résoudre la fin de partie sur le coup sélectionné"
 msgstr[1] "Résoudre la fin de partie sur les {n} coups sélectionnés"
 
-#: src/components/choices.rs:1848
+#: src/components/choices.rs:1853
 msgid "Solve the PEG over the play selected"
 msgid_plural "Solve the PEG over the {n} plays selected"
 msgstr[0] "Résoudre l'avant-fin de partie sur le coup sélectionné"
 msgstr[1] "Résoudre l'avant-fin de partie sur les {n} coups sélectionnés"
 
-#: src/components/choices.rs:1861
+#: src/components/choices.rs:1866
 msgid "Remove it from the list"
 msgid_plural "Remove them from the list"
 msgstr[0] "Le retirer de la liste"
 msgstr[1] "Les retirer de la liste"
 
-#: src/components/choices.rs:1871
+#: src/components/choices.rs:1876
 msgid "Deselect all"
 msgstr "Tout désélectionner"
 
 #. a move of an endgame line, for screen readers: who makes it, the move, its score, and the spread after it.
-#: src/components/choices.rs:1922
+#: src/components/choices.rs:1927
 msgid "{player}: {play}, {n} point, spread {spread}"
 msgid_plural "{player}: {play}, {n} points, spread {spread}"
 msgstr[0] "{player} : {play}, {n} point, écart {spread}"
 msgstr[1] "{player} : {play}, {n} points, écart {spread}"
 
-#: src/components/choices.rs:1948
+#: src/components/choices.rs:1953
 msgid "Past the exact search: a greedy playout. Choose it to show the board through this move."
 msgstr "Au-delà de la recherche exacte : une suite jouée au score maximal à chaque coup. Choisissez-la pour afficher la grille jusqu'à ce coup."
 
-#: src/components/choices.rs:1948 src/components/peg_outcomes.rs:1043
+#: src/components/choices.rs:1953 src/components/peg_outcomes.rs:1043
 msgid "Show the board through this move"
 msgstr "Afficher la grille jusqu'à ce coup"
 
-#: src/components/choices.rs:1981
+#: src/components/choices.rs:1986
 msgid "Tiles left on the other rack: {tiles}, {n} point"
 msgid_plural "Tiles left on the other rack: {tiles}, {n} points"
 msgstr[0] "Lettres restant sur l'autre chevalet : {tiles}, {n} point"
 msgstr[1] "Lettres restant sur l'autre chevalet : {tiles}, {n} points"
 
-#: src/components/choices.rs:1986
+#: src/components/choices.rs:1991
 msgid "The tiles left on the other rack"
 msgstr "Les lettres restant sur l'autre chevalet"
 
-#: src/components/choices.rs:2141 src/components/history.rs:189 src/components/history.rs:402 src/platform/annotate.rs:636 src/win_graph.rs:141
+#: src/components/choices.rs:2146 src/components/history.rs:189 src/components/history.rs:402 src/platform/annotate.rs:636 src/win_graph.rs:141
 msgctxt "noun"
 msgid "pass"
 msgstr "passe"
 
 #. the inference's temperature, in points: how softly it weighs the racks.
-#: src/components/choices.rs:2202
+#: src/components/choices.rs:2207
 msgid "temperature {points}"
 msgstr "température {points}"
 
 #. the inference's margin, in points: racks whose best play was within it of the play made are kept.
-#: src/components/choices.rs:2208
+#: src/components/choices.rs:2213
 msgid "margin {points}"
 msgstr "marge {points}"
 
-#: src/components/choices.rs:2211
+#: src/components/choices.rs:2216
 msgid "Each rack weighed by how close the play is to its best, softened by this many points"
 msgstr "Chaque chevalet est pondéré selon l'écart entre le coup et son meilleur coup, adouci par ce nombre de points"
 
-#: src/components/choices.rs:2213
+#: src/components/choices.rs:2218
 msgid "The racks kept: those whose best play was within this many points of the play made"
 msgstr "Les chevalets retenus : ceux dont le meilleur coup était à moins de ce nombre de points du coup joué"
 
-#: src/components/choices.rs:2224
+#: src/components/choices.rs:2229
 msgid "How much the play told about the rack: 1 bit more each time it halves the draws left"
 msgstr "Ce que le coup a révélé du chevalet : 1 bit de plus chaque fois qu'il divise par deux les tirages possibles"
 
 #. how much information, in bits, the play gave away about the rack.
-#: src/components/choices.rs:2226
+#: src/components/choices.rs:2231
 msgid "Told {bits} bits"
 msgstr "{bits} bits révélés"
 
-#: src/components/choices.rs:2236
+#: src/components/choices.rs:2241
 msgid "Their mean value as a leave, in points; for the bag, a tile's as a leave of one. In brackets, as many random tiles' (for the bag, a tile of a full bag)"
 msgstr "Leur valeur moyenne comme reliquat, en points ; pour le sac, celle d'une lettre comme reliquat d'une seule lettre. Entre parenthèses, celle d'autant de lettres prises au hasard (pour le sac, d'une lettre d'un sac plein)"
 
-#: src/components/choices.rs:2237
+#: src/components/choices.rs:2242
 msgid "Their mean face value; for the bag, a tile's. In brackets, as many random tiles' (for the bag, a tile of a full bag)"
 msgstr "Leur valeur faciale moyenne ; pour le sac, celle d'une lettre. Entre parenthèses, celle d'autant de lettres prises au hasard (pour le sac, d'une lettre d'un sac plein)"
 
-#: src/components/choices.rs:2237 src/components/choices.rs:2347
+#: src/components/choices.rs:2242 src/components/choices.rs:2352
 msgid "Points"
 msgstr "Points"
 
-#: src/components/choices.rs:2238
+#: src/components/choices.rs:2243
 msgid "Their mean number of vowels; for the bag, the share of its tiles. In brackets, as many random tiles' (for the bag, a full bag's)"
 msgstr "Leur nombre moyen de voyelles ; pour le sac, la part de voyelles parmi ses lettres. Entre parenthèses, celui d'autant de lettres prises au hasard (pour le sac, d'un sac plein)"
 
-#: src/components/choices.rs:2238 src/components/choices.rs:2348
+#: src/components/choices.rs:2243 src/components/choices.rs:2353
 msgid "Vowels"
 msgstr "Voyelles"
 
 #. "Kept 3": the 3 tiles the player kept; "Threw 4": the 4 an exchange threw back.
-#: src/components/choices.rs:2245
+#: src/components/choices.rs:2250
 msgid "Against as many tiles drawn at random from those unseen"
 msgstr "Comparé à autant de lettres tirées au hasard parmi les lettres restantes"
 
-#: src/components/choices.rs:2246
+#: src/components/choices.rs:2251
 msgid "Threw {count}"
 msgstr "Rejetées : {count}"
 
-#: src/components/choices.rs:2246
+#: src/components/choices.rs:2251
 msgid "Kept {count}"
 msgstr "Gardées : {count}"
 
-#: src/components/choices.rs:2252
+#: src/components/choices.rs:2257
 msgid "A whole rack has no leave value"
 msgstr "Un chevalet complet n'a pas de valeur de reliquat"
 
 #. {chance} is a percentage, "12%": the chance for as many tiles drawn at random.
-#: src/components/choices.rs:2286
+#: src/components/choices.rs:2291
 msgid "{chance} at random"
 msgstr "{chance} au hasard"
 
 #. {tiles} is how many tiles are in the bag.
-#: src/components/choices.rs:2313
+#: src/components/choices.rs:2318
 msgid "A tile of the {tiles} in the bag the player on turn draws from. In brackets, a tile of a full bag"
 msgstr "Une lettre parmi les {tiles} du sac où pioche le joueur dont c'est le tour. Entre parenthèses, une lettre d'un sac plein"
 
 #. {tiles} is how many tiles are in the bag.
-#: src/components/choices.rs:2313
+#: src/components/choices.rs:2318
 msgid "Bag"
 msgstr "Sac"
 
-#: src/components/choices.rs:2344
+#: src/components/choices.rs:2349
 msgid "Their plays since their last bingo (or the game's start), whose inferences carry over into the last"
 msgstr "Ses coups depuis son dernier scrabble (ou le début de la partie), dont les inférences se reportent sur le dernier"
 
-#: src/components/choices.rs:2345
+#: src/components/choices.rs:2350
 msgid "How many tiles they kept"
 msgstr "Le nombre de lettres gardées"
 
-#: src/components/choices.rs:2345 src/components/choices.rs:2505 src/components/choices.rs:2539
+#: src/components/choices.rs:2350 src/components/choices.rs:2510 src/components/choices.rs:2544
 msgid "Kept"
 msgstr "Gardées"
 
-#: src/components/choices.rs:2346
+#: src/components/choices.rs:2351
 msgid "The tiles kept's mean value as a leave, in points. In brackets, as many random tiles'"
 msgstr "La valeur moyenne des lettres gardées comme reliquat, en points. Entre parenthèses, celle d'autant de lettres prises au hasard"
 
-#: src/components/choices.rs:2347
+#: src/components/choices.rs:2352
 msgid "Their mean face value. In brackets, as many random tiles'"
 msgstr "Leur valeur faciale moyenne. Entre parenthèses, celle d'autant de lettres prises au hasard"
 
-#: src/components/choices.rs:2348
+#: src/components/choices.rs:2353
 msgid "Their mean number of vowels. In brackets, as many random tiles'"
 msgstr "Leur nombre moyen de voyelles. Entre parenthèses, celui d'autant de lettres prises au hasard"
 
 #. Top ±: the letter most likelier kept than at random. "Kept" and "Rand" are the Infer tab's column headings.
-#: src/components/choices.rs:2350
+#: src/components/choices.rs:2355
 msgid "The letter they most likelier kept than a random draw would have: Kept less Rand"
 msgstr "La lettre qu'il a gardée bien plus souvent qu'un tirage au hasard : Gardées moins Aléa"
 
 # check: "Top" avoided (Duplicate meaning); "Max ±" for the letter most likelier kept than at random
 #. Top ±: the letter most likelier kept than at random. "Kept" and "Rand" are the Infer tab's column headings.
-#: src/components/choices.rs:2350
+#: src/components/choices.rs:2355
 msgctxt "column heading"
 msgid "Top ±"
 msgstr "Max ±"
 
-#: src/components/choices.rs:2363
+#: src/components/choices.rs:2368
 msgid "Waits for the engine"
 msgstr "En attente du moteur"
 
-#: src/components/choices.rs:2363
+#: src/components/choices.rs:2368
 msgid "Couldn't be inferred"
 msgstr "Inférence impossible"
 
-#: src/components/choices.rs:2409
+#: src/components/choices.rs:2414
 msgid "No racks found"
 msgstr "Aucun chevalet trouvé"
 
-#: src/components/choices.rs:2476 src/state.rs:214 src/state.rs:366
+#: src/components/choices.rs:2481 src/state.rs:214 src/state.rs:366
 msgid "Inference"
 msgstr "Inférence"
 
-#: src/components/choices.rs:2489
+#: src/components/choices.rs:2494
 msgid "No racks found: the play was too far from the best options for every rack it could have been played from."
 msgstr "Aucun chevalet trouvé : le coup était trop loin des meilleures options pour chacun des chevalets d'où il aurait pu être joué."
 
-#: src/components/choices.rs:2492
+#: src/components/choices.rs:2497
 msgid "{n} rack found"
 msgid_plural "{n} racks found"
 msgstr[0] "{n} chevalet trouvé"
 msgstr[1] "{n} chevalets trouvés"
 
-#: src/components/choices.rs:2499
+#: src/components/choices.rs:2504
 msgid "Letters kept and thrown"
 msgstr "Lettres gardées et rejetées"
 
-#: src/components/choices.rs:2499
+#: src/components/choices.rs:2504
 msgid "Letters kept"
 msgstr "Lettres gardées"
 
-#: src/components/choices.rs:2504
+#: src/components/choices.rs:2509
 msgid "Tile"
 msgstr "Lettre"
 
-#: src/components/choices.rs:2504
+#: src/components/choices.rs:2509
 msgid "The letter"
 msgstr "La lettre"
 
-#: src/components/choices.rs:2505
+#: src/components/choices.rs:2510
 msgid "The chance they kept at least one, given the play"
 msgstr "La probabilité qu'il en ait gardé au moins une, étant donné le coup"
 
 #. Rand: Random, the same chance for a random draw; at most ~4 characters.
-#: src/components/choices.rs:2507
+#: src/components/choices.rs:2512
 msgctxt "column heading"
 msgid "Rand"
 msgstr "Aléa"
 
 #. Rand: Random, the same chance for a random draw; at most ~4 characters.
-#: src/components/choices.rs:2507
+#: src/components/choices.rs:2512
 msgid "At random: the same chance for a random draw"
 msgstr "Au hasard : la même probabilité pour un tirage au hasard"
 
 #. "Kept" and "Rand" are the column headings beside it.
-#: src/components/choices.rs:2509
+#: src/components/choices.rs:2514
 msgid "Kept less Rand: how much likelier they kept one than a random draw would"
 msgstr "Gardées moins Aléa : à quel point il est plus probable qu'il en ait gardé une qu'avec un tirage au hasard"
 
 #. Threw: the tiles an exchange threw back into the bag.
-#: src/components/choices.rs:2512 src/components/choices.rs:2541
+#: src/components/choices.rs:2517 src/components/choices.rs:2546
 msgid "Threw"
 msgstr "Rejetées"
 
 #. Threw: the tiles an exchange threw back into the bag.
-#: src/components/choices.rs:2512
+#: src/components/choices.rs:2517
 msgid "The chance they threw at least one back, given the exchange"
 msgstr "La probabilité qu'il en ait rejeté au moins une, étant donné l'échange"
 
-#: src/components/choices.rs:2513
+#: src/components/choices.rs:2518
 msgid "Threw less the same chance for as many tiles drawn at random: how much likelier they threw one back"
 msgstr "Rejetées moins la même probabilité pour autant de lettres tirées au hasard : à quel point il est plus probable qu'il en ait rejeté une"
 
-#: src/components/choices.rs:2535
+#: src/components/choices.rs:2540
 msgid "Likeliest racks"
 msgstr "Chevalets les plus probables"
 
-#: src/components/choices.rs:2539
+#: src/components/choices.rs:2544
 msgid "The tiles kept, alphabetically"
 msgstr "Les lettres gardées, par ordre alphabétique"
 
-#: src/components/choices.rs:2541
+#: src/components/choices.rs:2546
 msgid "The tiles thrown back, alphabetically"
 msgstr "Les lettres remises dans le sac, par ordre alphabétique"
 
-#: src/components/choices.rs:2543
+#: src/components/choices.rs:2548
 msgid "The chance they kept this, given the play"
 msgstr "La probabilité qu'il ait gardé ceci, étant donné le coup"
 
-#: src/components/choices.rs:2544
+#: src/components/choices.rs:2549
 msgid "What the leave is worth, in points"
 msgstr "Ce que vaut le reliquat, en points"
 
@@ -1983,7 +1983,7 @@ msgstr "MAGPIE est le nom de l'ordinateur : choisissez-en un autre pour vous."
 msgid "The players need different names."
 msgstr "Les joueurs doivent avoir des noms différents."
 
-#: src/components/dialogs.rs:685 src/components/game_tabs.rs:464 src/components/game_tabs.rs:465 src/shortcuts.rs:60
+#: src/components/dialogs.rs:685 src/components/game_tabs.rs:466 src/components/game_tabs.rs:467 src/shortcuts.rs:60
 msgid "New game in a new tab"
 msgstr "Nouvelle partie dans un nouvel onglet"
 
@@ -2206,7 +2206,7 @@ msgstr "Ouvrir"
 msgid "Couldn't copy: select the text and copy it."
 msgstr "Impossible de copier : sélectionnez le texte et copiez-le."
 
-#: src/components/dialogs.rs:1132 src/components/summary.rs:573 src/components/summary.rs:584 src/toasts.rs:303
+#: src/components/dialogs.rs:1132 src/components/summary.rs:573 src/components/summary.rs:584 src/toasts.rs:318
 msgid "Copied ✓"
 msgstr "Copié ✓"
 
@@ -2348,7 +2348,7 @@ msgstr "Remettre chaque raccourci sur sa touche d'origine"
 msgid "Default keys"
 msgstr "Touches par défaut"
 
-#: src/components/dialogs.rs:1436 src/components/dialogs.rs:1472 src/components/game_tabs.rs:489 src/components/guide.rs:525 src/components/lexicons.rs:913 src/live.rs:628 src/update.rs:241 src/words.rs:311
+#: src/components/dialogs.rs:1436 src/components/dialogs.rs:1472 src/components/game_tabs.rs:491 src/components/guide.rs:549 src/components/lexicons.rs:913 src/live.rs:628 src/update.rs:241 src/words.rs:311
 msgctxt "verb"
 msgid "Close"
 msgstr "Fermer"
@@ -2587,126 +2587,126 @@ msgstr "Non enregistrée dans un fichier"
 msgid "turn {turn} of {turns}"
 msgstr "tour {turn} sur {turns}"
 
-#: src/components/game_tabs.rs:310 src/components/player_report.rs:584 src/components/summary.rs:316
+#: src/components/game_tabs.rs:321 src/components/player_report.rs:584 src/components/summary.rs:316
 msgid "Games"
 msgstr "Parties"
 
-#: src/components/game_tabs.rs:340
+#: src/components/game_tabs.rs:341
 msgid "{done} of {games} analyzed"
 msgstr "{done} sur {games} analysées"
 
-#: src/components/game_tabs.rs:365
+#: src/components/game_tabs.rs:366
 msgid "This run's games"
 msgstr "Les parties de cette série"
 
-#: src/components/game_tabs.rs:367
+#: src/components/game_tabs.rs:368
 msgid "{n} game ▾"
 msgid_plural "{n} games ▾"
 msgstr[0] "{n} partie ▾"
 msgstr[1] "{n} parties ▾"
 
-#: src/components/game_tabs.rs:383
+#: src/components/game_tabs.rs:384
 msgid "Summary"
 msgstr "Synthèse"
 
-#: src/components/game_tabs.rs:408
+#: src/components/game_tabs.rs:409
 msgid "Close the summary and every game tab of this run; a game with changes not saved stays open"
 msgstr "Fermer la synthèse et tous les onglets de partie de cette série ; une partie avec des modifications non enregistrées reste ouverte"
 
-#: src/components/game_tabs.rs:413 src/components/game_tabs.rs:509
+#: src/components/game_tabs.rs:414 src/components/game_tabs.rs:511
 msgid "Close the summary and its games"
 msgstr "Fermer la synthèse et ses parties"
 
-#: src/components/game_tabs.rs:429 src/components/game_tabs.rs:438
+#: src/components/game_tabs.rs:431 src/components/game_tabs.rs:440
 msgid "Tabs with no room in the bar"
 msgstr "Onglets sans place dans la barre"
 
-#: src/components/game_tabs.rs:453
+#: src/components/game_tabs.rs:455
 msgid "not saved"
 msgstr "non enregistrée"
 
-#: src/components/game_tabs.rs:499
+#: src/components/game_tabs.rs:501
 msgid "Close the others"
 msgstr "Fermer les autres"
 
-#: src/components/game_tabs.rs:504
+#: src/components/game_tabs.rs:506
 msgid "Close the summary and every game tab of its run; a game with changes not saved stays open"
 msgstr "Fermer la synthèse et tous les onglets de partie de sa série ; une partie avec des modifications non enregistrées reste ouverte"
 
-#: src/components/game_tabs.rs:602
+#: src/components/game_tabs.rs:604
 msgid "Analyze game is running here"
 msgstr "« Analyser la partie » est en cours ici"
 
-#: src/components/game_tabs.rs:602
+#: src/components/game_tabs.rs:604
 msgid "Analyzing"
 msgstr "Analyse en cours"
 
-#: src/components/game_tabs.rs:604
+#: src/components/game_tabs.rs:606
 msgid "Changes not saved"
 msgstr "Modifications non enregistrées"
 
-#: src/components/game_tabs.rs:604
+#: src/components/game_tabs.rs:606
 msgid "Not saved"
 msgstr "Non enregistrée"
 
-#: src/components/game_tabs.rs:614
+#: src/components/game_tabs.rs:616
 msgid "Close this tab (Ctrl+W)"
 msgstr "Fermer cet onglet (Ctrl+W)"
 
-#: src/components/game_tabs.rs:615
+#: src/components/game_tabs.rs:617
 msgid "Close {tab}"
 msgstr "Fermer {tab}"
 
-#: src/components/guide.rs:48
+#: src/components/guide.rs:61
 msgid "Reopen summary"
 msgstr "Rouvrir la synthèse"
 
-#: src/components/guide.rs:466
+#: src/components/guide.rs:490
 msgid "No matches"
 msgstr "Aucun résultat"
 
 #. which match of the guide's search is shown: {current} of {total}.
-#: src/components/guide.rs:469
+#: src/components/guide.rs:493
 msgid "{current} of {total}"
 msgstr "{current} sur {total}"
 
-#: src/components/guide.rs:473 src/components/toolbar.rs:200 src/state.rs:134
+#: src/components/guide.rs:497 src/components/toolbar.rs:200 src/state.rs:134
 msgid "Using MAGPIEdx"
 msgstr "Utiliser MAGPIEdx"
 
-#: src/components/guide.rs:478 src/components/guide.rs:479
+#: src/components/guide.rs:502 src/components/guide.rs:503
 msgid "Search the guide"
 msgstr "Rechercher dans le guide"
 
-#: src/components/guide.rs:480
+#: src/components/guide.rs:504
 msgid "Every word must be in a section for it to be found. Enter goes to the next match, Shift+Enter to the one before, Escape clears the search."
 msgstr "Chaque mot doit figurer dans une section pour qu'elle soit trouvée. Enter passe au résultat suivant, Shift+Enter au précédent, Escape efface la recherche."
 
-#: src/components/guide.rs:508
+#: src/components/guide.rs:532
 msgid "The match before (Shift+Enter)"
 msgstr "Le résultat précédent (Shift+Enter)"
 
-#: src/components/guide.rs:509
+#: src/components/guide.rs:533
 msgid "Previous match"
 msgstr "Résultat précédent"
 
-#: src/components/guide.rs:517
+#: src/components/guide.rs:541
 msgid "The next match (Enter)"
 msgstr "Le résultat suivant (Enter)"
 
-#: src/components/guide.rs:518
+#: src/components/guide.rs:542
 msgid "Next match"
 msgstr "Résultat suivant"
 
-#: src/components/guide.rs:528
+#: src/components/guide.rs:552
 msgid "Contents"
 msgstr "Sommaire"
 
-#: src/components/guide.rs:530
+#: src/components/guide.rs:554
 msgid "No section has every word searched."
 msgstr "Aucune section ne contient tous les mots recherchés."
 
-#: src/components/guide.rs:543
+#: src/components/guide.rs:567
 msgid "Matches in this section"
 msgstr "Résultats dans cette section"
 
@@ -3943,7 +3943,7 @@ msgctxt "column heading"
 msgid "Bag"
 msgstr "Sac"
 
-#: src/components/player_report.rs:1003 src/components/settings.rs:2715
+#: src/components/player_report.rs:1003 src/components/settings.rs:2716
 msgid "Tiles in the bag"
 msgstr "Lettres dans le sac"
 
@@ -4085,14 +4085,14 @@ msgstr "Lettres restantes pour le joueur à ce tour"
 
 #. {n} tiles unseen.
 #. tiles not seen: not on the board nor on the rack.
-#: src/components/player_report.rs:1548 src/components/side.rs:454
+#: src/components/player_report.rs:1548 src/components/side.rs:470
 msgid "{n} unseen"
 msgid_plural "{n} unseen"
 msgstr[0] "{n} restante"
 msgstr[1] "{n} restantes"
 
 #. {n} tiles in the bag.
-#: src/components/player_report.rs:1551 src/components/side.rs:450
+#: src/components/player_report.rs:1551 src/components/side.rs:466
 msgid "{n} in the bag"
 msgid_plural "{n} in the bag"
 msgstr[0] "{n} dans le sac"
@@ -4114,7 +4114,7 @@ msgstr "{count} C"
 msgid "Type the rack"
 msgstr "Saisir le chevalet"
 
-#: src/components/rack.rs:73 src/components/rack.rs:518
+#: src/components/rack.rs:73 src/components/rack.rs:524
 msgid "Draw a random rack"
 msgstr "Tirer un chevalet au hasard"
 
@@ -4208,34 +4208,34 @@ msgid "In a game against MAGPIE the rack is the one dealt"
 msgstr "Dans une partie contre MAGPIE, le chevalet est celui qui a été tiré"
 
 #. {keys} says which keys type which tiles, as "Y for NY".
-#: src/components/rack.rs:580
+#: src/components/rack.rs:586
 msgid "When you type tiles: {keys}."
 msgstr "Quand vous saisissez des lettres : {keys}."
 
-#: src/components/rack.rs:585
+#: src/components/rack.rs:591
 msgid "Put a letter your keyboard has no key for on the board, where you're typing"
 msgstr "Poser sur la grille, là où vous saisissez, une lettre qui n'a pas de touche sur votre clavier"
 
-#: src/components/rack.rs:587
+#: src/components/rack.rs:593
 msgid "Pick a letter…"
 msgstr "Choisir une lettre…"
 
 #. the box a move is typed in.
-#: src/components/rack.rs:614
+#: src/components/rack.rs:620
 msgctxt "noun"
 msgid "Move"
 msgstr "Coup"
 
 #. {example} is a play as typed, as "8D RETAINS"; ex ABC, -ABC and pass are typed as they are: keep them as written.
-#: src/components/rack.rs:618
+#: src/components/rack.rs:624
 msgid "Position and word ({example}), exchange and tiles (ex ABC, or -ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it."
 msgstr "Position et mot ({example}), échange et lettres (ex ABC, ou -ABC), ou pass. Enter l'ajoute à la liste ; Ctrl+Enter le valide."
 
-#: src/components/rack.rs:631
+#: src/components/rack.rs:637
 msgid "Add this move to the list (Enter); Ctrl+Enter commits it"
 msgstr "Ajouter ce coup à la liste (Enter) ; Ctrl+Enter le valide"
 
-#: src/components/rack.rs:632
+#: src/components/rack.rs:638
 msgid "Add Move"
 msgstr "Ajouter le coup"
 
@@ -4398,7 +4398,7 @@ msgid "Back to {default}"
 msgstr "Revenir à {default}"
 
 #. a button: the colors back to the defaults.
-#: src/components/settings.rs:295 src/components/settings.rs:570 src/components/settings.rs:946 src/components/settings.rs:2760 src/heat_map.rs:295
+#: src/components/settings.rs:295 src/components/settings.rs:570 src/components/settings.rs:946 src/components/settings.rs:2761 src/heat_map.rs:295
 msgid "Default"
 msgstr "Par défaut"
 
@@ -4443,7 +4443,7 @@ msgstr "Image des résultats"
 msgid "A picture of the Engine tab shown, Moves, Threats, Sim or Solve: its best plays as a table, written as often as the analysis file, in the board image's theme. A PNG, or a JPEG when the name ends .jpg. Leave the name empty to save none."
 msgstr "Une image de l'onglet Moteur affiché, Coups, Menaces, Simulation ou Résolution : ses meilleurs coups sous forme de tableau, écrite aussi souvent que le fichier d'analyse, dans le thème de l'image de la grille. Un PNG, ou un JPEG si le nom se termine par .jpg. Laissez le nom vide pour n'en enregistrer aucune."
 
-#: src/components/settings.rs:367 src/components/settings.rs:2406 src/components/settings.rs:2700
+#: src/components/settings.rs:367 src/components/settings.rs:2406 src/components/settings.rs:2701
 msgctxt "noun"
 msgid "Plays"
 msgstr "Coups"
@@ -5070,7 +5070,7 @@ msgstr "Seulement pour les joueurs analysés par « Analyser la partie »"
 msgid "On every play graded"
 msgstr "Sur chaque coup noté"
 
-#: src/components/settings.rs:1550 src/components/settings.rs:1713 src/components/settings.rs:2858
+#: src/components/settings.rs:1550 src/components/settings.rs:1713 src/components/settings.rs:2859
 msgctxt "setting"
 msgid "Off"
 msgstr "Désactivé"
@@ -5288,11 +5288,11 @@ msgstr "Écart exact"
 msgid "RLAMC chooses the plays in a sim's rollouts by small searches of their own: slower, and more accurate late in the game. Its settings are in Settings ▸ RLAMC"
 msgstr "RLAMC choisit les coups des parties simulées par de petites recherches propres : plus lent, et plus précis tard dans la partie. Ses réglages sont dans Paramètres ▸ RLAMC"
 
-#: src/components/settings.rs:1807 src/components/settings.rs:2881
+#: src/components/settings.rs:1807 src/components/settings.rs:2882
 msgid "Deeper rollouts (RLAMC):"
 msgstr "Parties simulées plus profondes (RLAMC) :"
 
-#: src/components/settings.rs:1821 src/components/settings.rs:2019 src/components/settings.rs:2895
+#: src/components/settings.rs:1821 src/components/settings.rs:2019 src/components/settings.rs:2896
 msgid "Late game: tiles in the bag at most"
 msgstr "Tard dans la partie : lettres dans le sac au plus"
 
@@ -5579,7 +5579,7 @@ msgstr "Profondeur"
 msgid "Sim plies: the turns each rollout plays after the play"
 msgstr "Profondeur de simulation : les tours que chaque partie simulée joue après le coup"
 
-#: src/components/settings.rs:2212 src/components/settings.rs:2295 src/components/settings.rs:2307 src/components/settings.rs:2867 src/components/settings.rs:3303 src/components/settings.rs:3322
+#: src/components/settings.rs:2212 src/components/settings.rs:2295 src/components/settings.rs:2307 src/components/settings.rs:2868 src/components/settings.rs:3304 src/components/settings.rs:3323
 msgid "Time limit"
 msgstr "Limite de temps"
 
@@ -5631,11 +5631,11 @@ msgstr[1] "{n} coups affichés"
 msgid "No plies shown"
 msgstr "Aucun coup affiché"
 
-#: src/components/settings.rs:2262 src/components/settings.rs:2821
+#: src/components/settings.rs:2262 src/components/settings.rs:2822
 msgid "Threats shown"
 msgstr "Menaces affichées"
 
-#: src/components/settings.rs:2263 src/components/settings.rs:2822
+#: src/components/settings.rs:2263 src/components/settings.rs:2823
 msgid "How many of the opponent's highest-scoring plays the Threats tab lists"
 msgstr "Combien des coups adverses les plus payants l'onglet Menaces liste"
 
@@ -5656,7 +5656,7 @@ msgid_plural "{n} depth"
 msgstr[0] "Profondeur {n}"
 msgstr[1] "Profondeur {n}"
 
-#: src/components/settings.rs:2286 src/components/settings.rs:3296
+#: src/components/settings.rs:2286 src/components/settings.rs:3297
 msgid "Lines shown"
 msgstr "Suites affichées"
 
@@ -5678,11 +5678,11 @@ msgstr "La limite de temps de la résolution, en secondes ; 0 signifie illimit�
 msgid "The solve's time limit, in seconds; 0 means solve completely, which can take many minutes with more than one tile in the bag"
 msgstr "La limite de temps de la résolution, en secondes ; 0 signifie une résolution complète, qui peut prendre de nombreuses minutes avec plus d'une lettre dans le sac"
 
-#: src/components/settings.rs:2317 src/components/settings.rs:3330
+#: src/components/settings.rs:2317 src/components/settings.rs:3331
 msgid "Endgame depth"
 msgstr "Profondeur des fins de partie"
 
-#: src/components/settings.rs:2318 src/components/settings.rs:3331
+#: src/components/settings.rs:2318 src/components/settings.rs:3332
 msgid "The depth of the endgames a solve searches; 0 is to the end"
 msgstr "La profondeur des fins de partie qu'explore une résolution ; 0 va jusqu'au bout"
 
@@ -5706,7 +5706,7 @@ msgstr "La résolution ne cherche que les victoires et classe les coups par % de
 msgid "The solve ranks the plays by win %, their exact average spreads breaking ties: click to look only for wins, which is faster"
 msgstr "La résolution classe les coups par % de victoire, leurs écarts moyens exacts départageant les égalités : cliquez pour ne chercher que les victoires, ce qui est plus rapide"
 
-#: src/components/settings.rs:2337 src/components/settings.rs:3338
+#: src/components/settings.rs:2337 src/components/settings.rs:3339
 msgid "Ignore spread"
 msgstr "Ignorer l'écart"
 
@@ -5769,449 +5769,449 @@ msgid "{setting}: {value}"
 msgstr "{setting} : {value}"
 
 #. {player} is the opponent's name
-#: src/components/settings.rs:2611
+#: src/components/settings.rs:2612
 msgid "Tiles {player} is known to have"
 msgstr "Lettres que {player} a de façon certaine"
 
 #. {player} is the opponent's name; {tiles} the tiles of their phonies taken back, such as AEQ
-#: src/components/settings.rs:2614
+#: src/components/settings.rs:2615
 msgid "Tiles {player} is known to have, those of plays challenged off ({tiles} here), or that the player has seen"
 msgstr "Lettres que {player} a de façon certaine : celles des coups annulés après contestation ({tiles} ici), ou que le joueur a vues"
 
-#: src/components/settings.rs:2624
+#: src/components/settings.rs:2625
 msgid "Known rack:"
 msgstr "Chevalet connu :"
 
-#: src/components/settings.rs:2627
+#: src/components/settings.rs:2628
 msgid "Tiles known on {player}'s rack"
 msgstr "Lettres connues sur le chevalet de {player}"
 
-#: src/components/settings.rs:2657
+#: src/components/settings.rs:2658
 msgid "Sim plies"
 msgstr "Profondeur de simulation"
 
-#: src/components/settings.rs:2685
+#: src/components/settings.rs:2686
 msgid "How many plays Moves lists and a sim simulates, by how many tiles the bag holds"
 msgstr "Combien de coups Coups liste et une simulation simule, selon le nombre de lettres dans le sac"
 
-#: src/components/settings.rs:2686
+#: src/components/settings.rs:2687
 msgctxt "noun"
 msgid "Plays:"
 msgstr "Coups :"
 
-#: src/components/settings.rs:2731 src/components/settings.rs:2732
+#: src/components/settings.rs:2732 src/components/settings.rs:2733
 msgid "Remove this stage"
 msgstr "Supprimer ce palier"
 
-#: src/components/settings.rs:2746
+#: src/components/settings.rs:2747
 msgid "Add a stage, for a fuller bag than the first"
 msgstr "Ajouter un palier, pour un sac plus plein que le premier"
 
-#: src/components/settings.rs:2755
+#: src/components/settings.rs:2756
 msgid "Add a stage"
 msgstr "Ajouter un palier"
 
-#: src/components/settings.rs:2758
+#: src/components/settings.rs:2759
 msgid "100 plays while the bag holds 50 tiles or more, 300 after"
 msgstr "100 coups tant que le sac contient 50 lettres ou plus, 300 ensuite"
 
 #. {plays} is a field to type a number of plays in: the words can't change with it
-#: src/components/settings.rs:2802
+#: src/components/settings.rs:2803
 msgid "{plays} plays otherwise"
 msgstr "{plays} coups sinon"
 
 #. {plays} is a field to type a number of plays in: the words can't change with it
-#: src/components/settings.rs:2805
+#: src/components/settings.rs:2806
 msgid "{plays} plays"
 msgstr "{plays} coups"
 
 #. {plays} and {tiles} are fields to type numbers in: the words can't change with them
-#: src/components/settings.rs:2808
+#: src/components/settings.rs:2809
 msgid "{plays} plays while the bag holds {tiles} tiles or more"
 msgstr "{plays} coups tant que le sac contient {tiles} lettres ou plus"
 
-#: src/components/settings.rs:2845
+#: src/components/settings.rs:2846
 msgid "A leave's value is an average over the tiles a typical game leaves unseen; the pool shift values it for the tiles unseen now. Exact: the mean value of the full racks the leave can become from them, for Moves and a sim's candidates, with the sim's rollouts shifting the exact values of its own pool linearly; a lexicon whose leaves have no table of full racks' values (a .rvt file) gets Linear instead. Linear: a first-order correction, at weight 1.2. Off: the leave values as they are. It applies while the bag holds at least a rack, to plays from a full rack."
 msgstr "La valeur d'un reliquat est une moyenne sur les lettres qu'une partie type laisse non vues ; l'ajustement aux lettres restantes l'évalue pour les lettres restantes actuelles. Exact : la valeur moyenne des chevalets complets que le reliquat peut devenir à partir d'elles, pour Coups et les candidats d'une simulation, les parties simulées ajustant linéairement les valeurs exactes de leurs propres lettres restantes ; un dictionnaire dont les reliquats n'ont pas de table des valeurs des chevalets complets (un fichier .rvt) reçoit Linéaire à la place. Linéaire : une correction du premier ordre, de poids 1,2. Désactivé : les valeurs de reliquat telles quelles. Il s'applique tant que le sac contient au moins un chevalet, aux coups joués d'un chevalet complet."
 
-#: src/components/settings.rs:2846
+#: src/components/settings.rs:2847
 msgid "Pool shift:"
 msgstr "Ajustement aux lettres restantes :"
 
-#: src/components/settings.rs:2856
+#: src/components/settings.rs:2857
 msgctxt "pool shift"
 msgid "Exact"
 msgstr "Exact"
 
-#: src/components/settings.rs:2857
+#: src/components/settings.rs:2858
 msgctxt "pool shift"
 msgid "Linear"
 msgstr "Linéaire"
 
-#: src/components/settings.rs:2868 src/components/settings.rs:3304
+#: src/components/settings.rs:2869 src/components/settings.rs:3305
 msgid "In seconds; 0 means unlimited"
 msgstr "En secondes ; 0 signifie illimité"
 
-#: src/components/settings.rs:2881
+#: src/components/settings.rs:2882
 msgid "Recursive LAMC: the plays in the sim's rollouts are chosen by small searches of their own, not by static equity. Slower, and stronger late in the game. Its settings are in Settings ▸ RLAMC. Analyze game has its own, in Settings ▸ Analysis."
 msgstr "LAMC récursif : les coups des parties simulées sont choisis par de petites recherches propres, et non par l'équité statique. Plus lent, et plus fort tard dans la partie. Ses réglages sont dans Paramètres ▸ RLAMC. « Analyser la partie » a les siens, dans Paramètres ▸ Analyse."
 
-#: src/components/settings.rs:2896
+#: src/components/settings.rs:2897
 msgid "The most tiles in the bag at which a sim uses RLAMC"
 msgstr "Le nombre maximal de lettres dans le sac auquel une simulation utilise RLAMC"
 
-#: src/components/settings.rs:2919
+#: src/components/settings.rs:2920
 msgid "Last ply searched"
 msgstr "Dernier coup cherché"
 
-#: src/components/settings.rs:2920
+#: src/components/settings.rs:2921
 msgid "The last rollout ply whose play this level searches for: 0 is the reply to the candidate, 1 the reply and the next play"
 msgstr "Le dernier coup de la partie simulée dont ce niveau cherche le coup : 0 est la réponse au candidat, 1 la réponse et le coup suivant"
 
-#: src/components/settings.rs:2926
+#: src/components/settings.rs:2927
 msgid "Rollouts per play a round"
 msgstr "Parties simulées par coup et par manche"
 
-#: src/components/settings.rs:2927
+#: src/components/settings.rs:2928
 msgid "A search's own rollouts of each play, each round"
 msgstr "Les parties simulées propres d'une recherche pour chaque coup, à chaque manche"
 
-#: src/components/settings.rs:2933
+#: src/components/settings.rs:2934
 msgid "Static plies after a play"
 msgstr "Coups statiques après un coup"
 
-#: src/components/settings.rs:2934
+#: src/components/settings.rs:2935
 msgid "How many plies a search's rollout plays by static equity after its play"
 msgstr "Combien de coups la partie simulée d'une recherche joue à l'équité statique après son coup"
 
-#: src/components/settings.rs:2940
+#: src/components/settings.rs:2941
 msgid "LAMC plays a round"
 msgstr "Coups LAMC par manche"
 
-#: src/components/settings.rs:2941
+#: src/components/settings.rs:2942
 msgid "The plays in each round of a LAMC search"
 msgstr "Les coups de chaque manche d'une recherche LAMC"
 
-#: src/components/settings.rs:2947
+#: src/components/settings.rs:2948
 msgid "LAMC rounds"
 msgstr "Manches LAMC"
 
-#: src/components/settings.rs:2948
+#: src/components/settings.rs:2949
 msgid "The rounds of a LAMC search"
 msgstr "Les manches d'une recherche LAMC"
 
-#: src/components/settings.rs:2954
+#: src/components/settings.rs:2955
 msgid "Top-k plays"
 msgstr "Coups top-k"
 
-#: src/components/settings.rs:2955
+#: src/components/settings.rs:2956
 msgid "A top-k search: the most plays it considers, best by static equity"
 msgstr "Une recherche top-k : le nombre maximal de coups qu'elle considère, les meilleurs en équité statique"
 
-#: src/components/settings.rs:2961
+#: src/components/settings.rs:2962
 msgid "Top-k margin (points)"
 msgstr "Marge top-k (points)"
 
-#: src/components/settings.rs:2962
+#: src/components/settings.rs:2963
 msgid "A top-k search: how far below the best by static equity its plays may be"
 msgstr "Une recherche top-k : jusqu'où ses coups peuvent descendre sous le meilleur en équité statique"
 
-#: src/components/settings.rs:2970
+#: src/components/settings.rs:2971
 msgid "Cache decisions"
 msgstr "Mettre les décisions en cache"
 
-#: src/components/settings.rs:2971
+#: src/components/settings.rs:2972
 msgid "A decision met again in another rollout is the same, and free"
 msgstr "Une décision rencontrée de nouveau dans une autre partie simulée est la même, et gratuite"
 
-#: src/components/settings.rs:2975
+#: src/components/settings.rs:2976
 msgid "Play the game out"
 msgstr "Jouer la partie jusqu'au bout"
 
-#: src/components/settings.rs:2976
+#: src/components/settings.rs:2977
 msgid "A search's rollouts play the game out from an empty bag"
 msgstr "Les parties simulées d'une recherche jouent la partie jusqu'au bout à partir d'un sac vide"
 
-#: src/components/settings.rs:2983
+#: src/components/settings.rs:2984
 msgid "Levels of search"
 msgstr "Niveaux de recherche"
 
-#: src/components/settings.rs:2984
+#: src/components/settings.rs:2985
 msgid "A level's rollouts choose their plays by a search of the next level, 1 to 4"
 msgstr "Les parties simulées d'un niveau choisissent leurs coups par une recherche du niveau suivant, de 1 à 4"
 
-#: src/components/settings.rs:2991
+#: src/components/settings.rs:2992
 msgid "Reply by the pre-endgame rule"
 msgstr "Répondre selon la règle d'avant-fin de partie"
 
-#: src/components/settings.rs:2992
+#: src/components/settings.rs:2993
 msgid "With 1 or 2 tiles in the bag, the first level's reply to the candidate is the play with the best win chance over every way the unseen tiles could lie. Only in sims that start with 7 or more tiles in the bag."
 msgstr "Avec 1 ou 2 lettres dans le sac, la réponse du premier niveau au candidat est le coup qui a la meilleure probabilité de victoire sur toutes les répartitions possibles des lettres restantes. Seulement dans les simulations qui commencent avec 7 lettres ou plus dans le sac."
 
-#: src/components/settings.rs:2997 src/components/settings.rs:3113
+#: src/components/settings.rs:2998 src/components/settings.rs:3114
 msgid "Minimum iterations per play"
 msgstr "Itérations minimales par coup"
 
-#: src/components/settings.rs:2998
+#: src/components/settings.rs:2999
 msgid "With RLAMC on, each play gets at least this many iterations before it can be dropped (RLAMC's rollouts are slower)"
 msgstr "Avec RLAMC activé, chaque coup reçoit au moins ce nombre d'itérations avant de pouvoir être écarté (les parties simulées de RLAMC sont plus lentes)"
 
-#: src/components/settings.rs:3008
+#: src/components/settings.rs:3009
 msgid "Each level"
 msgstr "Chaque niveau"
 
-#: src/components/settings.rs:3010
+#: src/components/settings.rs:3011
 msgid "Level {level}"
 msgstr "Niveau {level}"
 
-#: src/components/settings.rs:3016
+#: src/components/settings.rs:3017
 msgid "LAMC searches every play; top-k the best few by static equity"
 msgstr "LAMC explore tous les coups ; top-k les quelques meilleurs en équité statique"
 
-#: src/components/settings.rs:3016
+#: src/components/settings.rs:3017
 msgctxt "noun"
 msgid "Search"
 msgstr "Recherche"
 
-#: src/components/settings.rs:3020
+#: src/components/settings.rs:3021
 msgid "Level {level}: search"
 msgstr "Niveau {level} : recherche"
 
 #. LAMC: Locally Adaptive Monte Carlo, a search over every play; top k: a search of the k best plays by static equity
-#: src/components/settings.rs:3025
+#: src/components/settings.rs:3026
 msgid "LAMC"
 msgstr "LAMC"
 
-#: src/components/settings.rs:3026
+#: src/components/settings.rs:3027
 msgid "Top k"
 msgstr "Top k"
 
 #. {setting} is one of a level's settings: "Level 2: LAMC rounds"
-#: src/components/settings.rs:3039 src/components/settings.rs:3064
+#: src/components/settings.rs:3040 src/components/settings.rs:3065
 msgid "Level {level}: {setting}"
 msgstr "Niveau {level} : {setting}"
 
-#: src/components/settings.rs:3076
+#: src/components/settings.rs:3077
 msgid "RLAMC runs with LAMC's own search sizes unless they are set, and needs more time than a plain sim: give it a time limit of a few minutes."
 msgstr "RLAMC utilise les tailles de recherche propres de LAMC sauf si elles sont réglées, et demande plus de temps qu'une simulation simple : donnez-lui une limite de temps de quelques minutes."
 
-#: src/components/settings.rs:3079
+#: src/components/settings.rs:3080
 msgid "Each level searches inside the one above, so a second level can take minutes for one rollout. The time limit and Stop wait for the rollouts running to finish."
 msgstr "Chaque niveau cherche à l'intérieur du niveau supérieur : un deuxième niveau peut donc prendre des minutes pour une seule partie simulée. La limite de temps et Arrêter attendent la fin des parties simulées en cours."
 
-#: src/components/settings.rs:3088
+#: src/components/settings.rs:3089
 msgid "Stop after this many iterations in all; 0 means unlimited"
 msgstr "S'arrêter après ce nombre total d'itérations ; 0 signifie illimité"
 
-#: src/components/settings.rs:3096
+#: src/components/settings.rs:3097
 msgid "Sim selected plays to"
 msgstr "Simuler les coups sélectionnés jusqu'à"
 
-#: src/components/settings.rs:3097
+#: src/components/settings.rs:3098
 msgid "The Sim to button sims each play selected to this many iterations, or to the least multiple of it past the most any of them has"
 msgstr "Le bouton Simuler à simule chaque coup sélectionné jusqu'à ce nombre d'itérations, ou jusqu'au plus petit multiple de celui-ci qui dépasse le maximum atteint par l'un d'eux"
 
-#: src/components/settings.rs:3105
+#: src/components/settings.rs:3106
 msgid "Stop at confidence (%)"
 msgstr "Arrêter à la confiance (%)"
 
-#: src/components/settings.rs:3106
+#: src/components/settings.rs:3107
 msgid "Stop once the best play is this sure to be best; 0 means never stop based on confidence"
 msgstr "S'arrêter dès que le meilleur coup est aussi sûr d'être le meilleur ; 0 signifie ne jamais s'arrêter selon la confiance"
 
-#: src/components/settings.rs:3114
+#: src/components/settings.rs:3115
 msgid "Each play gets at least this many iterations before it can be dropped"
 msgstr "Chaque coup reçoit au moins ce nombre d'itérations avant de pouvoir être écarté"
 
-#: src/components/settings.rs:3122
+#: src/components/settings.rs:3123
 msgid "Sure-result margin (%)"
 msgstr "Marge de résultat certain (%)"
 
-#: src/components/settings.rs:3123
+#: src/components/settings.rs:3124
 msgid "Plays whose win chances are both within this of 100% or of 0% count as equal, and are ranked by equity"
 msgstr "Les coups dont les probabilités de victoire sont toutes deux à moins de cette valeur de 100 % ou de 0 % comptent comme égaux, et sont classés par équité"
 
-#: src/components/settings.rs:3131
+#: src/components/settings.rs:3132
 msgid "Blended utility: win % weight"
 msgstr "Utilité combinée : poids du % de victoire"
 
-#: src/components/settings.rs:3132
+#: src/components/settings.rs:3133
 msgid "A sim ranks its plays, and decides when to stop, by their blended utility: win % and spread weighted together. This is win %'s weight."
 msgstr "Une simulation classe ses coups, et décide quand s'arrêter, selon leur utilité combinée : % de victoire et écart pondérés ensemble. Ceci est le poids du % de victoire."
 
-#: src/components/settings.rs:3140
+#: src/components/settings.rs:3141
 msgid "Blended utility: spread weight"
 msgstr "Utilité combinée : poids de l'écart"
 
-#: src/components/settings.rs:3141
+#: src/components/settings.rs:3142
 msgid "The spread's weight in the blended utility a sim ranks its plays by. 0 ranks them by win % alone."
 msgstr "Le poids de l'écart dans l'utilité combinée selon laquelle une simulation classe ses coups. 0 les classe selon le seul % de victoire."
 
-#: src/components/settings.rs:3149
+#: src/components/settings.rs:3150
 msgid "Blended utility: spread scale (points)"
 msgstr "Utilité combinée : échelle de l'écart (points)"
 
-#: src/components/settings.rs:3150
+#: src/components/settings.rs:3151
 msgid "How many points of spread count for much in the blended utility: the spread goes through a logistic curve of this scale, so a spread this big counts about 73% of the way to a sure win, and much bigger spreads add little more."
 msgstr "À partir de combien de points l'écart compte beaucoup dans l'utilité combinée : l'écart passe par une courbe logistique de cette échelle, si bien qu'un écart de cette taille compte pour environ 73 % du chemin vers une victoire certaine, et que des écarts bien plus grands n'ajoutent plus grand-chose."
 
-#: src/components/settings.rs:3158
+#: src/components/settings.rs:3159
 msgid "Infer the opponent's rack first"
 msgstr "Inférer d'abord le chevalet adverse"
 
-#: src/components/settings.rs:3163
+#: src/components/settings.rs:3164
 msgid "Count the inference in the time limit"
 msgstr "Compter l'inférence dans la limite de temps"
 
-#: src/components/settings.rs:3164
+#: src/components/settings.rs:3165
 msgid "On, a sim's time limit includes inferring the opponent's rack first. Off (the default), the sim gets its whole time limit after the inference"
 msgstr "Activé, la limite de temps d'une simulation inclut l'inférence préalable du chevalet adverse. Désactivé (par défaut), la simulation dispose de toute sa limite de temps après l'inférence"
 
-#: src/components/settings.rs:3169
+#: src/components/settings.rs:3170
 msgid "Keep heat maps"
 msgstr "Conserver les cartes de chaleur"
 
-#: src/components/settings.rs:3170
+#: src/components/settings.rs:3171
 msgid "Count where each play's rollouts put tiles, for the board's heat map; it costs the sim about 2% of its speed"
 msgstr "Compter où les parties simulées de chaque coup posent des lettres, pour la carte de chaleur de la grille ; cela coûte environ 2 % de sa vitesse à la simulation"
 
-#: src/components/settings.rs:3175
+#: src/components/settings.rs:3176
 msgid "Play out the game from an empty bag"
 msgstr "Jouer la partie jusqu'au bout à partir d'un sac vide"
 
-#: src/components/settings.rs:3180
+#: src/components/settings.rs:3181
 msgid "Select the plays by LAMC"
 msgstr "Sélectionner les coups par LAMC"
 
-#: src/components/settings.rs:3181
+#: src/components/settings.rs:3182
 msgid "Locally Adaptive Monte Carlo searches for the plays to simulate, beyond the best by static equity"
 msgstr "Le Monte Carlo localement adaptatif (LAMC) cherche les coups à simuler, au-delà des meilleurs en équité statique"
 
-#: src/components/settings.rs:3186
+#: src/components/settings.rs:3187
 msgid "Show the ± margins"
 msgstr "Afficher les marges ±"
 
-#: src/components/settings.rs:3187
+#: src/components/settings.rs:3188
 msgid "Each sim result's margin of error beside it in the plays' table: win %, equity, and each ply's score and bingo percentage; off, the figures alone"
 msgstr "La marge d'erreur de chaque résultat de simulation à côté de lui dans le tableau des coups : % de victoire, équité, et score et pourcentage de scrabbles de chaque coup d'anticipation ; désactivé, les chiffres seuls"
 
-#: src/components/settings.rs:3192
+#: src/components/settings.rs:3193
 msgid "Confidence of the ± margins"
 msgstr "Confiance des marges ±"
 
-#: src/components/settings.rs:3193
+#: src/components/settings.rs:3194
 msgid "The plays' table shows a sim's win %, equity, and each ply's score and bingo percentage ± a margin of error: the range the true value is in with this confidence, in percent. 0 shows no margins."
 msgstr "Le tableau des coups affiche le % de victoire, l'équité, et le score et le pourcentage de scrabbles de chaque coup d'anticipation d'une simulation ± une marge d'erreur : l'intervalle où se trouve la vraie valeur avec cette confiance, en pourcent. 0 n'affiche aucune marge."
 
-#: src/components/settings.rs:3201
+#: src/components/settings.rs:3202
 msgid "The order the Sim tab lists its plays in at first; a column's heading orders them by it too"
 msgstr "L'ordre dans lequel l'onglet Simulation liste d'abord ses coups ; l'en-tête d'une colonne les trie aussi selon celle-ci"
 
-#: src/components/settings.rs:3201
+#: src/components/settings.rs:3202
 msgid "Order the plays by:"
 msgstr "Trier les coups par :"
 
-#: src/components/settings.rs:3210
+#: src/components/settings.rs:3211
 msgid "Blended utility (the sim's ranking)"
 msgstr "Utilité combinée (le classement de la simulation)"
 
-#: src/components/settings.rs:3216
+#: src/components/settings.rs:3217
 msgid "Plies shown in the table"
 msgstr "Coups d'anticipation affichés dans le tableau"
 
-#: src/components/settings.rs:3217
+#: src/components/settings.rs:3218
 msgid "How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of that play. Settings ▸ Move generation ▸ Columns shown hides either column, and BU and It"
 msgstr "Combien des coups d'anticipation d'une simulation le tableau des coups affiche, deux colonnes chacun : le score moyen et la probabilité de scrabble de ce coup. Paramètres ▸ Génération des coups ▸ Colonnes affichées masque l'une ou l'autre colonne, ainsi que UC et Itér"
 
-#: src/components/settings.rs:3224
+#: src/components/settings.rs:3225
 msgid "Each ply's mean score and bingo chance"
 msgstr "Le score moyen et la probabilité de scrabble de chaque coup d'anticipation"
 
-#: src/components/settings.rs:3224
+#: src/components/settings.rs:3225
 msgid "Plies' statistics:"
 msgstr "Statistiques par coup d'anticipation :"
 
-#: src/components/settings.rs:3227
+#: src/components/settings.rs:3228
 msgid "In their own columns"
 msgstr "Dans leurs propres colonnes"
 
-#: src/components/settings.rs:3228
+#: src/components/settings.rs:3229
 msgid "Under the play clicked"
 msgstr "Sous le coup cliqué"
 
-#: src/components/settings.rs:3237
+#: src/components/settings.rs:3238
 msgid "Equity margin"
 msgstr "Marge d'équité"
 
-#: src/components/settings.rs:3238
+#: src/components/settings.rs:3239
 msgid "The most equity the play may have given up to the best, with each rack inferred"
 msgstr "L'équité maximale que le coup peut avoir cédée par rapport au meilleur, pour chaque chevalet inféré"
 
-#: src/components/settings.rs:3251
+#: src/components/settings.rs:3252
 msgid "Carry over earlier plays"
 msgstr "Reporter les coups précédents"
 
-#: src/components/settings.rs:3252
+#: src/components/settings.rs:3253
 msgid "Inference for the opponent's earlier plays is used in the current inference"
 msgstr "L'inférence des coups précédents de l'adversaire sert à l'inférence en cours"
 
-#: src/components/settings.rs:3257
+#: src/components/settings.rs:3258
 msgid "Steer by a short sim"
 msgstr "Orienter par une courte simulation"
 
-#: src/components/settings.rs:3262
+#: src/components/settings.rs:3263
 msgid "Steered racks"
 msgstr "Chevalets orientés"
 
-#: src/components/settings.rs:3269
+#: src/components/settings.rs:3270
 msgid "Steered rollouts per play"
 msgstr "Parties simulées d'orientation par coup"
 
-#: src/components/settings.rs:3276
+#: src/components/settings.rs:3277
 msgid "Steer with the bag at most"
 msgstr "Orienter avec le sac au plus à"
 
-#: src/components/settings.rs:3277
+#: src/components/settings.rs:3278
 msgid "Steer only when the bag held at most this many tiles before the play"
 msgstr "N'orienter que si le sac contenait au plus ce nombre de lettres avant le coup"
 
-#: src/components/settings.rs:3289
+#: src/components/settings.rs:3290
 msgid "Depth (moves)"
 msgstr "Profondeur (coups)"
 
-#: src/components/settings.rs:3311
+#: src/components/settings.rs:3312
 msgid "Line column"
 msgstr "Colonne des suites"
 
-#: src/components/settings.rs:3312
+#: src/components/settings.rs:3313
 msgid "Each line's moves in columns of the table; clicking a play shows its line under it either way"
 msgstr "Les coups de chaque suite dans des colonnes du tableau ; cliquer sur un coup affiche sa suite en dessous dans tous les cas"
 
-#: src/components/settings.rs:3323
+#: src/components/settings.rs:3324
 msgid "In seconds; 0: solve completely, which can take many minutes with more than one tile in the bag"
 msgstr "En secondes ; 0 : résolution complète, qui peut prendre de nombreuses minutes avec plus d'une lettre dans le sac"
 
-#: src/components/settings.rs:3339
+#: src/components/settings.rs:3340
 msgid "Look only for wins (on at first): the plays rank by win %. Off, every endgame is solved for its exact spread too, and the plays rank by win % with their average spreads breaking ties, as in a game too far gone for win % to tell the plays apart; it is slower. Analyze game always ignores spread."
 msgstr "Ne chercher que les victoires (activé au départ) : les coups sont classés par % de victoire. Désactivé, chaque fin de partie est aussi résolue pour son écart exact, et les coups sont classés par % de victoire, leurs écarts moyens départageant les égalités, comme dans une partie déjà jouée d'avance où le % de victoire ne départage plus les coups ; c'est plus lent. « Analyser la partie » ignore toujours l'écart."
 
-#: src/components/settings.rs:3349
+#: src/components/settings.rs:3350
 msgid "Pessimistic opponent"
 msgstr "Adversaire pessimiste"
 
-#: src/components/settings.rs:3350
+#: src/components/settings.rs:3351
 msgid "The opponent replies as if it could see your rack and the bag order, so a win chance is a guaranteed lower bound"
 msgstr "L'adversaire répond comme s'il voyait votre chevalet et l'ordre du sac : une probabilité de victoire est donc une borne inférieure garantie"
 
-#: src/components/settings.rs:3355
+#: src/components/settings.rs:3356
 msgid "Nested lookahead"
 msgstr "Anticipation imbriquée"
 
-#: src/components/settings.rs:3356
+#: src/components/settings.rs:3357
 msgid "Solve the opponent's own pre-endgames at the leaves: better decisions, slower solves"
 msgstr "Résoudre les propres avant-fins de partie de l'adversaire aux feuilles : de meilleures décisions, des résolutions plus lentes"
 
-#: src/components/settings.rs:3365
+#: src/components/settings.rs:3366
 msgid "Filter the list: by a square, a word's start, exchanges or how many"
 msgstr "Filtrer la liste : par case, début de mot, échanges ou nombre"
 
@@ -6228,116 +6228,116 @@ msgid "Swap names"
 msgstr "Échanger les noms"
 
 #. {number} is 1 or 2; {score} the score edited, {game} the game's.
-#: src/components/side.rs:171
+#: src/components/side.rs:187
 msgid "Player {number}'s score, {score}, edited from the game's {game}; click to change it"
 msgstr "Score du joueur {number}, {score}, modifié par rapport à celui de la partie, {game} ; cliquez pour le changer"
 
 #. {number} is 1 or 2.
-#: src/components/side.rs:178
+#: src/components/side.rs:194
 msgid "Player {number}'s score, {score}; click to change it"
 msgstr "Score du joueur {number}, {score} ; cliquez pour le changer"
 
 #. over the winner's name, once the game is over.
-#: src/components/side.rs:186
+#: src/components/side.rs:202
 msgid "Winner"
 msgstr "Gagnant"
 
 #. over both names, when the game ends in a tie.
-#: src/components/side.rs:188
+#: src/components/side.rs:204
 msgctxt "game result"
 msgid "Tie"
 msgstr "Égalité"
 
 #. over the loser's name; {points} is the spread.
-#: src/components/side.rs:190
+#: src/components/side.rs:206
 msgid "Lost by {points}"
 msgstr "Perdu de {points}"
 
-#: src/components/side.rs:191
+#: src/components/side.rs:207
 msgid "Lost on time"
 msgstr "Perdu au temps"
 
 #. {number} is 1 or 2.
-#: src/components/side.rs:210
+#: src/components/side.rs:226
 msgid "Player {number}'s name"
 msgstr "Nom du joueur {number}"
 
-#: src/components/side.rs:233
+#: src/components/side.rs:249
 msgid "Click to rename"
 msgstr "Cliquez pour renommer"
 
 #. said aloud after the player's name: theirs is the move.
-#: src/components/side.rs:244
+#: src/components/side.rs:260
 msgid ", to move"
 msgstr ", à jouer"
 
-#: src/components/side.rs:257
+#: src/components/side.rs:273
 msgid "Player {number}'s score"
 msgstr "Score du joueur {number}"
 
-#: src/components/side.rs:281
+#: src/components/side.rs:297
 msgid "Click to set another score, for a sim, endgame or pre-endgame solve with it; the game keeps its own"
 msgstr "Cliquez pour fixer un autre score, pour une simulation ou une résolution de fin ou d'avant-fin de partie avec celui-ci ; la partie garde le sien"
 
-#: src/components/side.rs:302
+#: src/components/side.rs:318
 msgid "In overtime: points off for each minute, or part of one, at the end of the game"
 msgstr "En dépassement : points de pénalité pour chaque minute, même entamée, à la fin de la partie"
 
-#: src/components/side.rs:302
+#: src/components/side.rs:318
 msgid "Time left on the clock"
 msgstr "Temps restant à la pendule"
 
 #. under a score edited: the game's own score.
-#: src/components/side.rs:309
+#: src/components/side.rs:325
 msgid "was {score}"
 msgstr "avant : {score}"
 
-#: src/components/side.rs:314
+#: src/components/side.rs:330
 msgid "Back to the game's score, {score}"
 msgstr "Revenir au score de la partie, {score}"
 
 #. {number} is 1 or 2.
-#: src/components/side.rs:316
+#: src/components/side.rs:332
 msgid "Back to Player {number}'s score in the game, {score}"
 msgstr "Revenir au score du joueur {number} dans la partie, {score}"
 
-#: src/components/side.rs:409 src/output_format.rs:64
+#: src/components/side.rs:425 src/output_format.rs:64
 msgid "Unseen tiles"
 msgstr "Lettres restantes"
 
-#: src/components/side.rs:437
+#: src/components/side.rs:453
 msgid "{n} vowel"
 msgid_plural "{n} vowels"
 msgstr[0] "{n} voyelle"
 msgstr[1] "{n} voyelles"
 
-#: src/components/side.rs:438
+#: src/components/side.rs:454
 msgid "{n} consonant"
 msgid_plural "{n} consonants"
 msgstr[0] "{n} consonne"
 msgstr[1] "{n} consonnes"
 
 #. blank tiles.
-#: src/components/side.rs:440
+#: src/components/side.rs:456
 msgid "{n} blank"
 msgid_plural "{n} blanks"
 msgstr[0] "{n} joker"
 msgstr[1] "{n} jokers"
 
 #. short for the vowels, consonants and blanks unseen, in a narrow panel: V vowels, C consonants, ? blanks.
-#: src/components/side.rs:444
+#: src/components/side.rs:460
 msgid "{vowels} V · {consonants} C · {blanks} ?"
 msgstr "{vowels} V · {consonants} C · {blanks} ?"
 
 #. tiles in the bag, short, in a narrow panel.
-#: src/components/side.rs:460
+#: src/components/side.rs:476
 msgid "{n} in bag"
 msgid_plural "{n} in bag"
 msgstr[0] "{n} dans le sac"
 msgstr[1] "{n} dans le sac"
 
 #. said aloud: {letter} is a tile's letter; {left} of its {count} tiles are unseen.
-#: src/components/side.rs:503
+#: src/components/side.rs:519
 msgid "{letter}: {left} of {count} unseen"
 msgstr "{letter} : il en reste {left} sur {count}"
 
@@ -6594,107 +6594,107 @@ msgid "Menu"
 msgstr "Menu"
 
 #. {text} is the game asked for (an id, a link); {error} why it failed.
-#: src/components/toolbar.rs:474
+#: src/components/toolbar.rs:475
 msgid "Couldn't import {text}: {error}"
 msgstr "Impossible d'importer {text} : {error}"
 
-#: src/components/toolbar.rs:489
+#: src/components/toolbar.rs:490
 msgid "Load a game"
 msgstr "Charger une partie"
 
-#: src/components/toolbar.rs:498
+#: src/components/toolbar.rs:499
 msgid "Load the game entered (Ctrl+click: in a new tab)"
 msgstr "Charger la partie saisie (Ctrl+clic : dans un nouvel onglet)"
 
 #. a button: load the game entered in the box beside it.
-#: src/components/toolbar.rs:509
+#: src/components/toolbar.rs:510
 msgid "Loading…"
 msgstr "Chargement…"
 
 #. a button: load the game entered in the box beside it.
-#: src/components/toolbar.rs:509
+#: src/components/toolbar.rs:510
 msgctxt "verb"
 msgid "Load"
 msgstr "Charger"
 
-#: src/components/toolbar.rs:515
+#: src/components/toolbar.rs:516
 msgid "Game to load"
 msgstr "Partie à charger"
 
-#: src/components/toolbar.rs:516
+#: src/components/toolbar.rs:517
 msgid "A cross-tables or Woogles game: its number, id or link; a link to a GCG file; a CGP; or, on the desktop, a GCG or CGP file's path. A game to download shows under the box as you type; Enter or clicking it loads it, and Ctrl+Shift+Enter loads it in a new tab."
 msgstr "Une partie cross-tables ou Woogles : son numéro, son identifiant ou son lien ; un lien vers un fichier GCG ; un CGP ; ou, sur ordinateur, le chemin d'un fichier GCG ou CGP. Une partie à télécharger s'affiche sous le champ pendant la saisie ; Enter ou un clic dessus la charge, et Ctrl+Shift+Enter la charge dans un nouvel onglet."
 
-#: src/components/toolbar.rs:528
+#: src/components/toolbar.rs:529
 msgid "Enter a game ID, URL, or CGP"
 msgstr "Saisissez un identifiant de partie, une URL ou un CGP"
 
-#: src/components/toolbar.rs:547
+#: src/components/toolbar.rs:548
 msgid "Looking up the game…"
 msgstr "Recherche de la partie…"
 
-#: src/components/toolbar.rs:556
+#: src/components/toolbar.rs:557
 msgid "Load this game (Ctrl+click: in a new tab)"
 msgstr "Charger cette partie (Ctrl+clic : dans un nouvel onglet)"
 
 #. {error} says why, as the site or the engine gives it.
-#: src/components/toolbar.rs:571
+#: src/components/toolbar.rs:572
 msgid "No game found: {error}"
 msgstr "Aucune partie trouvée : {error}"
 
 #. put after "No game found: ".
-#: src/components/toolbar.rs:609
+#: src/components/toolbar.rs:610
 msgid "the engine isn't ready yet"
 msgstr "le moteur n'est pas encore prêt"
 
-#: src/components/toolbar.rs:678
+#: src/components/toolbar.rs:679
 msgid "Later positions"
 msgstr "Positions suivantes"
 
 #. going through the game: to the next position.
-#: src/components/toolbar.rs:680
+#: src/components/toolbar.rs:681
 msgid "Forward (Ctrl+F)"
 msgstr "Avancer (Ctrl+F)"
 
 #. going through the game: to the next position.
-#: src/components/toolbar.rs:680
+#: src/components/toolbar.rs:681
 msgctxt "go to position"
 msgid "Forward"
 msgstr "Avancer"
 
 #. going through the game: to the last position.
-#: src/components/toolbar.rs:684
+#: src/components/toolbar.rs:685
 msgid "Last position (Ctrl+End)"
 msgstr "Dernière position (Ctrl+End)"
 
 #. going through the game: to the last position.
-#: src/components/toolbar.rs:684
+#: src/components/toolbar.rs:685
 msgctxt "go to position"
 msgid "End"
 msgstr "Fin"
 
-#: src/components/toolbar.rs:689
+#: src/components/toolbar.rs:690
 msgid "Earlier positions"
 msgstr "Positions précédentes"
 
 #. going through the game: to the first position.
-#: src/components/toolbar.rs:691
+#: src/components/toolbar.rs:692
 msgid "First position (Ctrl+Home)"
 msgstr "Première position (Ctrl+Home)"
 
 #. going through the game: to the first position.
-#: src/components/toolbar.rs:691
+#: src/components/toolbar.rs:692
 msgctxt "go to position"
 msgid "Start"
 msgstr "Début"
 
 #. going through the game: to the position before.
-#: src/components/toolbar.rs:695
+#: src/components/toolbar.rs:696
 msgid "Back (Ctrl+B)"
 msgstr "Reculer (Ctrl+B)"
 
 #. going through the game: to the position before.
-#: src/components/toolbar.rs:695
+#: src/components/toolbar.rs:696
 msgctxt "go to position"
 msgid "Back"
 msgstr "Reculer"
@@ -7674,38 +7674,38 @@ msgstr "Un nombre de coups commence à 1"
 msgid "Only a square or a minus can come before a word"
 msgstr "Seule une case ou un signe moins peut précéder un mot"
 
-#: src/move_filter.rs:108
+#: src/move_filter.rs:109
 msgid "A word is letters only"
 msgstr "Un mot ne contient que des lettres"
 
 #. {square} is a square, as "4K"; {letters} the first letters of a word, as "OY".
-#: src/move_filter.rs:145
+#: src/move_filter.rs:146
 msgid "Plays starting on {square}, whose letters start {letters}"
 msgstr "Coups commençant en {square}, dont les lettres commencent par {letters}"
 
 #. {square} is a square, as "4K".
-#: src/move_filter.rs:151
+#: src/move_filter.rs:152
 msgid "Plays starting on {square}"
 msgstr "Coups commençant en {square}"
 
 #. {letters} the first letters of the tiles exchanged, as "OO".
-#: src/move_filter.rs:153
+#: src/move_filter.rs:154
 msgid "Exchanges and passes, exchanging tiles that start {letters}"
 msgstr "Échanges et tours passés, changeant des lettres qui commencent par {letters}"
 
-#: src/move_filter.rs:157
+#: src/move_filter.rs:158
 msgid "Exchanges and passes"
 msgstr "Échanges et tours passés"
 
-#: src/move_filter.rs:159
+#: src/move_filter.rs:160
 msgid "Plays whose letters start {letters}"
 msgstr "Coups dont les lettres commencent par {letters}"
 
-#: src/move_filter.rs:165
+#: src/move_filter.rs:166
 msgid "The first play"
 msgstr "Le premier coup"
 
-#: src/move_filter.rs:167
+#: src/move_filter.rs:168
 msgid "The first {n} play"
 msgid_plural "The first {n} plays"
 msgstr[0] "Le premier coup"
@@ -8594,23 +8594,23 @@ msgctxt "key"
 msgid "End"
 msgstr "Fin"
 
-#: src/shortcuts.rs:607
+#: src/shortcuts.rs:609
 msgid "The game is over: there is nothing to analyze."
 msgstr "La partie est terminée : il n'y a rien à analyser."
 
-#: src/shortcuts.rs:609
+#: src/shortcuts.rs:611
 msgid "No endgame or pre-endgame here: the bag has more than 7 tiles."
 msgstr "Pas de fin ni d'avant-fin de partie ici : le sac contient plus de 7 lettres."
 
-#: src/shortcuts.rs:615
+#: src/shortcuts.rs:617
 msgid "No pre-endgame here: it needs 1 to 7 tiles in the bag."
 msgstr "Pas d'avant-fin de partie ici : il faut 1 à 7 lettres dans le sac."
 
-#: src/shortcuts.rs:621
+#: src/shortcuts.rs:623
 msgid "Nothing to infer here: no play before this turn kept tiles."
 msgstr "Rien à inférer ici : aucun coup avant ce tour n'a gardé de lettres."
 
-#: src/shortcuts.rs:623 src/state.rs:4083 src/state.rs:4404
+#: src/shortcuts.rs:625 src/state.rs:4083 src/state.rs:4404
 msgid "Cannot generate or add moves for an empty rack."
 msgstr "Impossible de générer ou d'ajouter des coups pour un chevalet vide."
 
@@ -8951,59 +8951,67 @@ msgstr "Voyelles, puis consonnes"
 msgid "Consonants, then vowels"
 msgstr "Consonnes, puis voyelles"
 
-#: src/toasts.rs:50
+#: src/toasts.rs:52
 msgid "Error"
 msgstr "Erreur"
 
-#: src/toasts.rs:51
+#: src/toasts.rs:53
 msgid "Warning"
 msgstr "Avertissement"
 
-#: src/toasts.rs:52
+#: src/toasts.rs:54
 msgid "Note"
 msgstr "Remarque"
 
 #. {seconds} is a number of seconds, as "4.2".
-#: src/toasts.rs:89 src/toasts.rs:91
+#: src/toasts.rs:91 src/toasts.rs:93
 msgid "{seconds} s"
 msgstr "{seconds} s"
 
-#: src/toasts.rs:214
+#: src/toasts.rs:229
 msgid "The engine couldn't start"
 msgstr "Le moteur n'a pas pu démarrer"
 
-#: src/toasts.rs:290
+#: src/toasts.rs:305
 msgid "{n} more message"
 msgid_plural "{n} more messages"
 msgstr[0] "{n} message de plus"
 msgstr[1] "{n} messages de plus"
 
-#: src/toasts.rs:296
+#: src/toasts.rs:311
 msgid "Copy the message, to paste into a report"
 msgstr "Copier le message, pour le coller dans un rapport"
 
-#: src/toasts.rs:303
+#: src/toasts.rs:318
 msgctxt "verb"
 msgid "Copy"
 msgstr "Copier"
 
-#: src/toasts.rs:314
+#: src/toasts.rs:329
 msgid "OK"
 msgstr "OK"
 
-#: src/toasts.rs:343
+#: src/toasts.rs:354
+msgid "Close this note; the word map goes on building"
+msgstr "Fermer cette note ; la carte de mots continue de se construire"
+
+#: src/toasts.rs:355
+msgid "Close the note"
+msgstr "Fermer la note"
+
+#: src/toasts.rs:388
 msgid "Building the {lexicon} word map"
 msgstr "Construction de la carte de mots de {lexicon}"
 
-#: src/toasts.rs:351
+#: src/toasts.rs:396
 msgid "Built in {took} ✓"
 msgstr "Construite en {took} ✓"
 
-#: src/toasts.rs:351
+#: src/toasts.rs:396
 msgid "Stopped after {took}"
 msgstr "Arrêtée après {took}"
 
-#: src/toasts.rs:367
+#: src/toasts.rs:412
 msgid "Stop building the word map"
 msgstr "Arrêter la construction de la carte de mots"
 

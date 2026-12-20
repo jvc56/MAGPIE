@@ -1132,7 +1132,8 @@ mod tests {
         };
         let moves = ["O11 SPAER 46".to_string(), "3H GAIR 13".to_string()];
         let rows = line_rows_from_moves(&moves, Some(&start), Some(111));
-        let shown: Vec<(&str, Option<i32>, bool, Option<i32>, i32, Option<usize>)> = rows
+        type Shown<'a> = (&'a str, Option<i32>, bool, Option<i32>, i32, Option<usize>);
+        let shown: Vec<Shown> = rows
             .iter()
             .map(|row| {
                 (

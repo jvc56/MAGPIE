@@ -3951,8 +3951,6 @@ static void request_import_lexicon(const MagpieEngine *engine,
     }
     rack_value_table_destroy(rvt);
     error_stack_destroy(rvt_errors);
-  }
-  if (!message) {
     char *language_file = data_filepaths_get_writable_filename(
         data_dir, name, DATA_FILEPATH_TYPE_LEXICON_LANGUAGE, errors);
     if (error_stack_is_empty(errors)) {

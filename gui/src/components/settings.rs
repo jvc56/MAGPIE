@@ -2559,6 +2559,7 @@ pub fn ValueChip(
                     span { class: "chip-unit", "{lead}" }
                 }
                 span { class: "chip-value", "{shown}" }
+                " "
                 span { class: "chip-unit", "{words}" }
             }
         }

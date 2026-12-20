@@ -496,7 +496,9 @@ impl Layout {
             NotesPlace::Hidden => {
                 if let Some((column, slot, _)) = self.find(PanelId::Notes) {
                     let share = self.columns[column].slots[slot].size;
-                    let above = slot.checked_sub(1).map(|above| &mut self.columns[column].slots[above]);
+                    let above = slot
+                        .checked_sub(1)
+                        .map(|above| &mut self.columns[column].slots[above]);
                     if let (Some(share), Some(above)) = (share, above) {
                         if let Some(size) = above.size.as_mut() {
                             *size += share;
@@ -1032,7 +1034,11 @@ mod tests {
     fn hidden_notes_give_their_share_to_the_unseen_tiles_and_take_it_back() {
         let stacked = Layout::arranged(Arrangement::Stacked);
         let sizes = |layout: &Layout| -> Vec<Option<f64>> {
-            layout.columns[0].slots.iter().map(|slot| slot.size).collect()
+            layout.columns[0]
+                .slots
+                .iter()
+                .map(|slot| slot.size)
+                .collect()
         };
         let mut layout = stacked.clone();
         layout.place_notes(NotesPlace::Hidden);

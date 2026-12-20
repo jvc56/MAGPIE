@@ -413,6 +413,15 @@ tr[tabindex]:focus-visible,
   margin-left: 6px;
 }
 
+/* The tabs themselves, the bar's tab list, shrinking as the bar does. */
+.game-tab-strip {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .game-tab {
   flex: 0 1 190px;
   min-width: 90px;
@@ -5127,9 +5136,9 @@ button.lexicon-badge.get:hover:not(:disabled) {
 }
 
 .lexicon-badge.need,
+/* Muted, not faded: faded text fell below the contrast a reader needs. */
 .lexicon-badge.none {
   color: var(--muted);
-  opacity: 0.7;
 }
 
 .lexicon-badge.need {
@@ -6836,7 +6845,46 @@ tr.report-turn.graph-hover > td {
   font-size: 12px;
 }
 
-/* A word map build's progress in the message box that says it started
+/* A word map build's note (toasts.rs): a card in the corner, over the
+   panels but under every dialog, that blocks nothing around it. */
+.build-notes {
+  position: fixed;
+  right: 16px;
+  bottom: 40px;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(380px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.build-note {
+  pointer-events: auto;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 12px 14px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+
+.build-note-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.build-note-head .message-text {
+  flex: 1;
+}
+
+.build-note-close {
+  flex: none;
+  padding: 0 6px;
+  line-height: 1.4;
+}
+
+/* A word map build's progress in the note that says it started
    (toasts.rs): its bar, how far and how long, and Stop. */
 .message-build {
   display: flex;

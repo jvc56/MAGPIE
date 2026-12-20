@@ -331,8 +331,10 @@ mod tests {
 
     #[test]
     fn exported_settings_import_and_other_files_do_not() {
-        let mut settings = Settings::default();
-        settings.plies = 3;
+        let mut settings = Settings {
+            plies: 3,
+            ..Default::default()
+        };
         settings.players[0] = "Ana".into();
         let text = serde_json::to_string_pretty(&settings).unwrap();
         assert_eq!(parse_settings(&text), Some(settings));

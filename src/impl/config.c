@@ -1980,6 +1980,21 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
     *text = "Specifies the rounds of RLAMC's LAMC search (3 by default; for "
             "development).";
     break;
+  case ARG_TOKEN_RLAMC_BINGO:
+    usages[0] = "<number_of_plays>";
+    *text = "Specifies how many RLAMC search seeds most cut the opponent's "
+            "bingo chance (2 by default).";
+    break;
+  case ARG_TOKEN_RLAMC_BINGO_BAG:
+    usages[0] = "<tiles_in_bag>";
+    *text = "Specifies the most tiles in the bag at which RLAMC uses bingo "
+            "seeds (1 by default).";
+    break;
+  case ARG_TOKEN_RLAMC_SPLITS:
+    usages[0] = "<true_or_false>";
+    *text = "Specifies whether RLAMC searches at bag 1 play every split of the "
+            "unseen tiles once.";
+    break;
   case ARG_TOKEN_RLAMC_SEARCH:
     usages[0] = "<lamc_or_topk>";
     examples[0] = "lamc";
@@ -2974,15 +2989,16 @@ static void help_entry_fill(const Config *config, int token,
       usages[1] = "<seconds> <used_seconds> <total_seconds>";
       examples[0] = "15";
       examples[1] = "0 600 1500";
-      text = "Chooses a play for the player on turn as the play chooser does "
-             "in a game. It uses a sim while the bag is large, the pre-endgame "
-             "solver while it is small and the endgame solver once it is empty, "
-             "each "
-             "with the analysis settings, inferring the opponent's tiles from "
-             "their last play when -sinfer is true. Each search takes the "
-             "given seconds or, given a clock of total_seconds with "
-             "used_seconds used, the time the chooser budgets from it. A stop "
-             "ends the search with its best play so far.";
+      text =
+          "Chooses a play for the player on turn as the play chooser does "
+          "in a game. It uses a sim while the bag is large, the pre-endgame "
+          "solver while it is small and the endgame solver once it is empty, "
+          "each "
+          "with the analysis settings, inferring the opponent's tiles from "
+          "their last play when -sinfer is true. Each search takes the "
+          "given seconds or, given a clock of total_seconds with "
+          "used_seconds used, the time the chooser budgets from it. A stop "
+          "ends the search with its best play so far.";
       break;
     case ARG_TOKEN_CHALLENGE_DECIDE:
       usages[0] = "<move>";
@@ -4142,6 +4158,9 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_RLAMC_FINISH:
     case ARG_TOKEN_RLAMC_POOL:
     case ARG_TOKEN_RLAMC_ROUNDS:
+    case ARG_TOKEN_RLAMC_BINGO:
+    case ARG_TOKEN_RLAMC_BINGO_BAG:
+    case ARG_TOKEN_RLAMC_SPLITS:
     case ARG_TOKEN_RLAMC_SEARCH:
     case ARG_TOKEN_RLAMC_K:
     case ARG_TOKEN_RLAMC_MARGIN:
@@ -7089,6 +7108,8 @@ static void config_fill_play_chooser_strategy(const Config *config,
       .pat_rollout_exact = players_data_get_pat_rollout_exact(
           config->players_data, player_index),
       .sim_bag_cycle = sim_args.bag_cycle,
+      .sim_use_census_rollout = sim_args.use_census_rollout,
+      .sim_census_rollout_auto = sim_args.census_rollout_auto,
       .sim_finish_endgame = sim_args.finish_endgame,
       .sim_lamc_args = sim_args.lamc_args,
       .sim_rlamc_args = sim_args.rlamc_args,
@@ -16617,6 +16638,12 @@ static void rlamc_settings_set_value(RlamcSettings *settings,
     settings->pool_size = value;
   } else if (arg_token == ARG_TOKEN_RLAMC_ROUNDS) {
     settings->rounds = value;
+  } else if (arg_token == ARG_TOKEN_RLAMC_BINGO) {
+    settings->bingo_seeds = value;
+  } else if (arg_token == ARG_TOKEN_RLAMC_BINGO_BAG) {
+    settings->bingo_bag = value;
+  } else if (arg_token == ARG_TOKEN_RLAMC_SPLITS) {
+    settings->split_rollouts = value != 0;
   } else if (arg_token == ARG_TOKEN_RLAMC_SEARCH) {
     settings->lamc_search = value != 0;
   } else if (arg_token == ARG_TOKEN_RLAMC_K) {
@@ -16762,6 +16789,10 @@ static void config_load_rlamc(Config *config, ErrorStack *error_stack) {
       {ARG_TOKEN_RLAMC_FINISH, RLAMC_VALUE_BOOL, 0, 1, depth},
       {ARG_TOKEN_RLAMC_POOL, RLAMC_VALUE_INT, 2, RLAMC_MAX_POOL_SIZE, depth},
       {ARG_TOKEN_RLAMC_ROUNDS, RLAMC_VALUE_INT, 1, RLAMC_MAX_ROUNDS, depth},
+      {ARG_TOKEN_RLAMC_BINGO, RLAMC_VALUE_INT, 0, RLAMC_MAX_BINGO_SEEDS, depth},
+      {ARG_TOKEN_RLAMC_BINGO_BAG, RLAMC_VALUE_INT, 1, RLAMC_MAX_BINGO_BAG,
+       depth},
+      {ARG_TOKEN_RLAMC_SPLITS, RLAMC_VALUE_BOOL, 0, 1, depth},
       {ARG_TOKEN_RLAMC_SEARCH, RLAMC_VALUE_SEARCH, 0, 1, depth},
       {ARG_TOKEN_RLAMC_K, RLAMC_VALUE_INT, 1, RLAMC_MAX_CANDIDATES, depth},
       {ARG_TOKEN_RLAMC_MARGIN, RLAMC_VALUE_INT, 0, RLAMC_MAX_MARGIN, depth},
@@ -19986,6 +20017,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_RLAMC_FINISH, "rlamcfinish", 1, 1);
   arg(ARG_TOKEN_RLAMC_POOL, "rlamcpool", 1, 1);
   arg(ARG_TOKEN_RLAMC_ROUNDS, "rlamcrounds", 1, 1);
+  arg(ARG_TOKEN_RLAMC_BINGO, "rlamcbingo", 1, 1);
+  arg(ARG_TOKEN_RLAMC_BINGO_BAG, "rlamcbingobag", 1, 1);
+  arg(ARG_TOKEN_RLAMC_SPLITS, "rlamcsplits", 1, 1);
   arg(ARG_TOKEN_RLAMC_SEARCH, "rlamcsearch", 1, 1);
   arg(ARG_TOKEN_RLAMC_K, "rlamck", 1, 1);
   arg(ARG_TOKEN_RLAMC_MARGIN, "rlamcmargin", 1, 1);
@@ -20566,6 +20600,9 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_RLAMC_FINISH:
     case ARG_TOKEN_RLAMC_POOL:
     case ARG_TOKEN_RLAMC_ROUNDS:
+    case ARG_TOKEN_RLAMC_BINGO:
+    case ARG_TOKEN_RLAMC_BINGO_BAG:
+    case ARG_TOKEN_RLAMC_SPLITS:
     case ARG_TOKEN_RLAMC_SEARCH:
     case ARG_TOKEN_RLAMC_K:
     case ARG_TOKEN_RLAMC_MARGIN:

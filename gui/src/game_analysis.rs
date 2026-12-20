@@ -1668,10 +1668,18 @@ mod tests {
         // it): no grade either.
         let mut unvalued = made.clone();
         unvalued.win_pct = None;
-        assert!(!takes_kept(&analysis(vec![best.clone(), unvalued], true), true, &played));
+        assert!(!takes_kept(
+            &analysis(vec![best.clone(), unvalued], true),
+            true,
+            &played
+        ));
         // Analyze game's own, or one kept before analyses were marked, is
         // always taken.
-        assert!(takes_kept(&analysis(vec![best, made], false), false, &played));
+        assert!(takes_kept(
+            &analysis(vec![best, made], false),
+            false,
+            &played
+        ));
     }
 
     #[test]

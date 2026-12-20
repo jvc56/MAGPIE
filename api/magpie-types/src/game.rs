@@ -551,6 +551,7 @@ mod tests {
             note: String::new(),
             known: Default::default(),
             phonies: String::new(),
+            board_score: None,
         };
         let empty = board("15");
         let played = board("3RAId8");

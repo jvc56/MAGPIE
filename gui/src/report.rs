@@ -667,7 +667,11 @@ mod tests {
             ..AnalysisReport::default()
         };
         report.count_endgame_spread();
-        let grades: Vec<&str> = report.turns.iter().map(|turn| turn.grade.as_str()).collect();
+        let grades: Vec<&str> = report
+            .turns
+            .iter()
+            .map(|turn| turn.grade.as_str())
+            .collect();
         assert_eq!(grades, ["medium", "large", "mistake", "optimal"]);
         assert_eq!(report.turns[0].mi, Grade::Medium.mistake_points());
         assert_eq!(report.totals[0].medium, 1);

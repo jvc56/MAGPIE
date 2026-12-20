@@ -195,7 +195,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     };
     let active_filter = parsed_filter.clone().ok().flatten();
     let tiers = {
-        let moves: Vec<&magpie_client::types::Move> = choices.iter().map(|choice| &choice.mv).collect();
+        let moves: Vec<&magpie_client::types::Move> =
+            choices.iter().map(|choice| &choice.mv).collect();
         crate::move_filter::filter_tiers(tiers, &moves, active_filter.as_ref())
     };
     let filter_reading = match &parsed_filter {
@@ -709,6 +710,10 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 table {
                     id: "choices-table",
                     class: if plain { "choices plays" } else { "choices" },
+                    // A tree grid: its rows are selected, several at once,
+                    // and opened to show their plies, line or draws, which
+                    // a plain table's rows can't say.
+                    role: "treegrid",
                     "aria-multiselectable": pick_tab,
                     // Focused when its tab is chosen: ↓ then goes to the
                     // first play, and on from there.
@@ -915,7 +920,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         id: "choice-{index}",
                                         class: "{class}",
                                         "aria-selected": pick_tab && is_picked,
-                                        "aria-expanded": if can_open { if open { "true" } else { "false" } } else { "" },
+                                        "aria-expanded": can_open.then_some(if open { "true" } else { "false" }),
                                         tabindex: "0",
                                         onmousedown: move |event| {
                                             if event.trigger_button() != Some(MouseButton::Primary) {

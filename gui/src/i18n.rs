@@ -469,7 +469,10 @@ fn parse_po(source: &str) -> Catalog {
                     .get_or_insert_with(String::new)
                     .push_str(&value),
                 Some(1) => entry.id.get_or_insert_with(String::new).push_str(&value),
-                Some(2) => entry.plural.get_or_insert_with(String::new).push_str(&value),
+                Some(2) => entry
+                    .plural
+                    .get_or_insert_with(String::new)
+                    .push_str(&value),
                 Some(form) => {
                     if let Some(text) = entry.forms.get_mut(form - 3) {
                         text.push_str(&value);

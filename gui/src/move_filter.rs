@@ -100,11 +100,12 @@ impl MoveFilter {
             }
             filter.prefix = Some(word_letters(word));
         }
-        if filter
-            .prefix
-            .as_ref()
-            .is_some_and(|prefix| prefix.is_empty() || prefix.chars().any(|letter| !letter.is_alphabetic() && letter != '?'))
-        {
+        if filter.prefix.as_ref().is_some_and(|prefix| {
+            prefix.is_empty()
+                || prefix
+                    .chars()
+                    .any(|letter| !letter.is_alphabetic() && letter != '?')
+        }) {
             return Err(tr!("A word is letters only").into());
         }
         Ok(Some(filter))
@@ -297,7 +298,10 @@ mod tests {
         assert_eq!(kept("- V", &moves), ["exch VY"]);
         // A count: the first plays of the list as shown.
         assert_eq!(kept("2", &moves), ["9I ZOO", "I9 ZO"]);
-        assert_eq!(kept("4", &moves), ["9I ZOO", "I9 ZO", "10L G(E)IT", "4K OYEz"]);
+        assert_eq!(
+            kept("4", &moves),
+            ["9I ZOO", "I9 ZO", "10L G(E)IT", "4K OYEz"]
+        );
         assert_eq!(MoveFilter::parse("  ").unwrap(), None);
         for wrong in ["ZO OY", "3 ZO", "0", "8D Z1", "a b c"] {
             assert!(MoveFilter::parse(wrong).is_err(), "{wrong}");

@@ -1741,7 +1741,7 @@ static void assert_shared_raw_equities_agree(const char *first,
     const char *line = string_splitter_get_item(lines, line_idx);
     const char *raw = strrchr(line, ' ');
     char *move = get_substring(line, 0, (int)(raw - line) + 1);
-    char *found = strstr(second, move);
+    const char *found = strstr(second, move);
     if (found == NULL) {
       free(move);
       continue;
@@ -1773,7 +1773,7 @@ static char *assert_moves_have_equity_parts(MagpieEngine *engine,
                                             bool shifted) {
   char *reply = moves_with_pool_shift(engine, pool_shift, generate);
   ErrorStack *error_stack = error_stack_create();
-  JsonValue *parsed = json_parse(reply, error_stack);
+  const JsonValue *parsed = json_parse(reply, error_stack);
   const JsonValue *moves = json_object_get(parsed, "moves");
   const int count = json_array_length(moves);
   bool some_leave_value = false;

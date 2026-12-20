@@ -138,22 +138,46 @@ impl Transport for NativeTransport {
             None => true,
         };
         if exited {
-            *process = match self.spawn() {
-                Ok(spawned) => Some(spawned),
-                Err(error) => {
-                    self.diagnostics
-                        .lock()
-                        .unwrap()
-                        .push_back(format!("the engine could not start: {error}"));
-                    None
-                }
-            };
+            *process = self.spawn_noting_failure();
         }
         let Some(running) = process.as_mut() else {
             return false;
         };
-        writeln!(running.stdin, "{line}").is_ok() && running.stdin.flush().is_ok()
+        if write_line(running, &line) {
+            return true;
+        }
+        // The write failed, so the process is gone or going: one that
+        // crashed closes its pipes a moment before it can be waited for,
+        // when it still looked alive above. It is reaped, and a new one
+        // takes the line.
+        let _ = running.child.kill();
+        let _ = running.child.wait();
+        *process = self.spawn_noting_failure();
+        process
+            .as_mut()
+            .is_some_and(|running| write_line(running, &line))
     }
+}
+
+impl NativeTransport {
+    /// A new engine process, or none, with why in the diagnostics.
+    fn spawn_noting_failure(&self) -> Option<Process> {
+        match self.spawn() {
+            Ok(spawned) => Some(spawned),
+            Err(error) => {
+                self.diagnostics
+                    .lock()
+                    .unwrap()
+                    .push_back(format!("the engine could not start: {error}"));
+                None
+            }
+        }
+    }
+}
+
+/// Sends one line to the engine process: whether it went.
+fn write_line(running: &mut Process, line: &str) -> bool {
+    writeln!(running.stdin, "{line}").is_ok() && running.stdin.flush().is_ok()
 }
 
 impl Drop for NativeTransport {
