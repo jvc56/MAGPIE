@@ -10,10 +10,11 @@ use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
-    display_letter, join_letters, move_key, split_letters, typed_placement_tiles, AnalysisEvent, AnalysisRequest,
-    AnalysisSnapshot, ChallengeRule, Distribution, EndgameLine, EndgameMove, EndgameParams,
-    EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams, Inference,
-    LexiconInfo, Move, MoveKey, MoveKind, PegParams, PlyStat, Position, SimAdjustment, SimParams,
+    display_letter, join_letters, move_key, split_letters, typed_placement_tiles, AnalysisEvent,
+    AnalysisRequest, AnalysisSnapshot, ChallengeRule, Distribution, EndgameLine, EndgameMove,
+    EndgameParams, EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams,
+    Inference, LexiconInfo, Move, MoveKey, MoveKind, PegParams, PlyStat, Position, SimAdjustment,
+    SimParams,
 };
 use magpie_client::{AnalysisHandle, Engine};
 use serde::{Deserialize, Serialize};
@@ -3009,27 +3010,54 @@ impl AppState {
 
     /// Opens the GCG files the app was asked to open (platform/
     /// opened_files.rs: named on its command line, or sent by the system
-    /// while it starts or runs) as Open GCG opens files chosen: the first
-    /// in the tab shown when that holds a new game with nothing in it yet,
-    /// else in a new tab, and the rest each in a new tab. A file a tab has
-    /// open already, without changes, shows that tab instead. With no
-    /// dialog open, what doesn't open is said in a message.
-    pub fn open_waiting_files(mut self) {
+    /// while it starts or runs), as `open_files_from_outside` says.
+    pub fn open_waiting_files(self) {
         let paths = crate::platform::opened_files::take();
         if paths.is_empty() {
             return;
         }
         let mut files = Vec::new();
         let mut failed = Vec::new();
-        let mut open_already = None;
         for path in paths {
-            if let Some(tab) = self.open_tab_of(&path, None) {
-                open_already.get_or_insert(tab);
-                continue;
-            }
             match crate::platform::read_file(&path) {
                 Some(text) => files.push((text, path)),
                 None => failed.push(format!("{path}: the file can't be read.")),
+            }
+        }
+        self.open_files_from_outside(files, failed);
+    }
+
+    /// Opens GCG files dropped on the window, `(text, name)` (the name a
+    /// full path on the desktop), as the files the system sends open; the
+    /// files that couldn't be read are in `failed`.
+    pub fn open_dropped_files(self, files: Vec<(String, String)>, failed: Vec<String>) {
+        if files.is_empty() && failed.is_empty() {
+            return;
+        }
+        if !self.ready_for_files() {
+            self.report(
+                "A game is loading or MAGPIE is choosing its move: drop the games again when it's done.",
+            );
+            return;
+        }
+        self.open_files_from_outside(files, failed);
+    }
+
+    /// Opens GCG files, `(text, name)`, that come from outside the app: the
+    /// first in the tab shown when that holds a new game with nothing in it
+    /// yet, else in a new tab, and the rest each in a new tab. A file a tab
+    /// has open already, without changes, shows that tab instead. What
+    /// doesn't open (with `failed`, the files that couldn't be read) is said
+    /// in a message.
+    fn open_files_from_outside(mut self, found: Vec<(String, String)>, mut failed: Vec<String>) {
+        let mut files = Vec::new();
+        let mut open_already = None;
+        for (text, path) in found {
+            match self.open_tab_of(&path, None) {
+                Some(tab) => {
+                    open_already.get_or_insert(tab);
+                }
+                None => files.push((text, path)),
             }
         }
         let Some(engine) = self.engine().filter(|_| !files.is_empty()) else {

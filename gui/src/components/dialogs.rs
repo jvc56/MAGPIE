@@ -299,6 +299,8 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
             ondragleave: move |_| dragging.set(false),
             ondrop: move |event| {
                 event.prevent_default();
+                // The window's own drop (app.rs) would open them again.
+                event.stop_propagation();
                 dragging.set(false);
                 look_files(event.files());
             },
@@ -961,6 +963,8 @@ fn OpenGcgDialog() -> Element {
             ondragleave: move |_| dragging.set(false),
             ondrop: move |event| async move {
                 event.prevent_default();
+                // The window's own drop (app.rs) would open them again.
+                event.stop_propagation();
                 dragging.set(false);
                 open_files(event.files()).await;
             },

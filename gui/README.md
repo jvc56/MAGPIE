@@ -953,7 +953,11 @@ search.
 MAGPIEdx ▸ Open GCG… takes GCG files dropped on its drop zone or chosen
 from it, which open at once (the first as the dialog says, each of the
 others in a new tab), or GCG text, a CGP or a share link pasted
-into the box under it (Enter opens it). On desktop, GCG files named on the
+into the box under it (Enter opens it). GCG, CGP and text files dropped
+anywhere on the window (app.rs) open as the files the system sends do
+(`AppState::open_dropped_files`), unless a game is loading or MAGPIE is
+choosing its move, which a message says; the dialogs' drop zones keep
+their own drops. On desktop, GCG files named on the
 command line (`magpiedx game1.gcg game2.gcg`), and on macOS those the
 system sends (Open With, a double-click on a .gcg, a file dropped on the
 Dock icon, `open -a`, at launch or while the app runs: Info.plist declares
