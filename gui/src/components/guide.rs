@@ -13,7 +13,8 @@ const GUIDE: &str = include_str!("../../USING_MAGPIEDX.md");
 /// USING_MAGPIEDX.<code>.md: the same parts and sections as the English,
 /// in the same order, its links naming its own headings. A language
 /// without one reads the English.
-const GUIDES: [(Language, &str); 3] = [
+const GUIDES: [(Language, &str); 4] = [
+    (Language::German, include_str!("../../USING_MAGPIEDX.de.md")),
     (Language::French, include_str!("../../USING_MAGPIEDX.fr.md")),
     (
         Language::Catalan,
@@ -39,27 +40,28 @@ const PLATFORM_PASSAGES: [(&str, &str, bool); 2] = [
     ("<!--not-mac-->", "<!--/not-mac-->", false),
 ];
 
-/// The window menu's items (MAGPIEdx ▸ New game…) that the Mac's menu bar
-/// has under File or View (menus.rs), and those its MAGPIEdx menu has,
-/// which may be worded otherwise there. A
-/// guide in another language names them as the window's menus do there,
-/// and the Mac's menu bar as it does (Ablage ▸ GCG sichern, for Datei ▸
-/// GCG speichern).
-const MAC_MENUS: [(&str, &str); 14] = [
-    ("About MAGPIE", "MAGPIEdx"),
-    ("Check for updates…", "MAGPIEdx"),
-    ("Lexicons…", "MAGPIEdx"),
-    ("Reset…", "MAGPIEdx"),
-    ("New game…", "File"),
-    ("Open GCG…", "File"),
-    ("Follow Woogles game…", "File"),
-    ("Save GCG", "File"),
-    ("Share…", "File"),
-    ("Streaming mode…", "File"),
-    ("Analyze…", "File"),
-    (n!("Reopen summary"), "File"),
-    ("Anagram Search…", "View"),
-    ("Zen mode", "View"),
+/// The window menus' items (MAGPIEdx ▸ New game…, Help ▸ Keyboard
+/// shortcuts), each with the menu the Mac's menu bar has it in (menus.rs):
+/// the menu bar may also word it otherwise. A guide in another language
+/// names them as the window's menus do there, and the Mac's menu bar as it
+/// does (Ablage ▸ GCG sichern, for MAGPIEdx ▸ GCG speichern).
+const MAC_MENUS: [(&str, &str, &str); 16] = [
+    ("MAGPIEdx", "About MAGPIE", "MAGPIEdx"),
+    ("MAGPIEdx", "Check for updates…", "MAGPIEdx"),
+    ("MAGPIEdx", "Lexicons…", "MAGPIEdx"),
+    ("MAGPIEdx", "Reset…", "MAGPIEdx"),
+    ("MAGPIEdx", "New game…", "File"),
+    ("MAGPIEdx", "Open GCG…", "File"),
+    ("MAGPIEdx", "Follow Woogles game…", "File"),
+    ("MAGPIEdx", "Save GCG", "File"),
+    ("MAGPIEdx", "Share…", "File"),
+    ("MAGPIEdx", "Streaming mode…", "File"),
+    ("MAGPIEdx", "Analyze…", "File"),
+    ("MAGPIEdx", n!("Reopen summary"), "File"),
+    ("MAGPIEdx", "Anagram Search…", "View"),
+    ("MAGPIEdx", "Zen mode", "View"),
+    ("Help", "Using MAGPIEdx", "Help"),
+    ("Help", "Keyboard shortcuts", "Help"),
 ];
 
 /// The context of the Mac's menu bar's text (menus.rs).
@@ -87,7 +89,12 @@ pub fn guide_for_platform(markdown: &str, mac: bool) -> String {
         text = kept;
     }
     if mac {
-        for (item, menu) in MAC_MENUS {
+        for (window_menu, item, menu) in MAC_MENUS {
+            let window_menu = match window_menu {
+                "MAGPIEdx" => window_menu,
+                // The window menus' own name for it (components/toolbar.rs).
+                other => crate::i18n::translate(Some("menu"), other),
+            };
             let written = crate::i18n::text(item);
             let menu = crate::i18n::translate(Some(MAC_MENU_BAR), menu);
             // The window menu's words where the menu bar's own have none.
@@ -98,7 +105,7 @@ pub fn guide_for_platform(markdown: &str, mac: bool) -> String {
             // A path may break its line after ▸.
             for gap in [" ", "\n"] {
                 text = text.replace(
-                    &format!("MAGPIEdx ▸{gap}{written}"),
+                    &format!("{window_menu} ▸{gap}{written}"),
                     &format!("{menu} ▸{gap}{mac_item}"),
                 );
             }

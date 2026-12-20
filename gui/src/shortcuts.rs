@@ -372,8 +372,8 @@ pub fn keys_in_text(text: &str) -> String {
     }
 }
 
-/// `keys_in_text` on Windows and Linux: each modifier that starts a word
-/// and is followed by + named as the language names it.
+/// `keys_in_text` on Windows and Linux: each modifier, a word of its own,
+/// named as the language names it.
 pub fn windows_text(text: &str) -> String {
     if crate::i18n::language() == crate::i18n::Language::English {
         return text.to_string();
@@ -387,10 +387,12 @@ pub fn windows_text(text: &str) -> String {
             .is_none_or(|before| !before.is_alphanumeric());
         if starts_word {
             for name in ["Ctrl", "Control", "Alt", "Shift"] {
-                if rest.starts_with(name) && rest[name.len()..].starts_with('+') {
+                // A modifier in a shortcut (Ctrl+S), or named alone
+                // ("with Ctrl or Alt").
+                let after = rest[name.len().min(rest.len())..].chars().next();
+                if rest.starts_with(name) && after.is_none_or(|next| !next.is_alphanumeric()) {
                     out.push_str(modifier_name(name));
-                    out.push('+');
-                    rest = &rest[name.len() + 1..];
+                    rest = &rest[name.len()..];
                     continue 'scan;
                 }
             }
