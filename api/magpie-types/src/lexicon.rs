@@ -134,8 +134,7 @@ impl Distribution {
         TILE_KEYS
             .iter()
             .filter(|(key, tile)| {
-                letters.iter().any(|letter| letter == tile)
-                    && !letters.contains(&key.to_string())
+                letters.iter().any(|letter| letter == tile) && !letters.contains(&key.to_string())
             })
             .map(|(key, tile)| (*key, (*tile).to_string()))
             .collect()
@@ -184,9 +183,9 @@ impl Distribution {
     /// for: Ä, Ö and Ü in German, Ç and the tiles of several letters in
     /// Catalan.
     pub fn has_unusual_letters(&self) -> bool {
-        self.shown_letters()
-            .iter()
-            .any(|letter| letter.chars().count() > 1 || !letter.chars().all(|c| c.is_ascii_uppercase()))
+        self.shown_letters().iter().any(|letter| {
+            letter.chars().count() > 1 || !letter.chars().all(|c| c.is_ascii_uppercase())
+        })
     }
 
     /// Tiles typed (a rack, or a move's tiles) as the engine reads them:
@@ -302,10 +301,12 @@ mod tests {
     fn catalan() -> Distribution {
         Distribution {
             name: "catalan".into(),
-            letters: ["?", "A", "C", "Ç", "E", "L", "L·L", "N", "NY", "QU", "S", "U"]
-                .into_iter()
-                .map(letter)
-                .collect(),
+            letters: [
+                "?", "A", "C", "Ç", "E", "L", "L·L", "N", "NY", "QU", "S", "U",
+            ]
+            .into_iter()
+            .map(letter)
+            .collect(),
         }
     }
 
@@ -328,7 +329,10 @@ mod tests {
         // English has every key's own letter: no keys, nothing unusual.
         let english = Distribution {
             name: "english".into(),
-            letters: ["?", "A", "K", "Q", "U", "W", "Y"].into_iter().map(letter).collect(),
+            letters: ["?", "A", "K", "Q", "U", "W", "Y"]
+                .into_iter()
+                .map(letter)
+                .collect(),
         };
         assert!(english.tile_keys().is_empty());
         assert_eq!(english.tile_keys_note(), None);

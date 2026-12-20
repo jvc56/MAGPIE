@@ -399,8 +399,8 @@ pub async fn save_text_file(
 pub fn write_text_file(path: &str, contents: &str) -> Result<(), String> {
     let mut temporary = std::ffi::OsString::from(path);
     temporary.push(".magpiedx-saving");
-    let written = std::fs::write(&temporary, contents)
-        .and_then(|()| std::fs::rename(&temporary, path));
+    let written =
+        std::fs::write(&temporary, contents).and_then(|()| std::fs::rename(&temporary, path));
     written.map_err(|error| {
         let _ = std::fs::remove_file(&temporary);
         format!("Couldn't save {path}: {error}")

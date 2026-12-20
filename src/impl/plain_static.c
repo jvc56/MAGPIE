@@ -8,6 +8,7 @@
 #include "../ent/player.h"
 #include "move_gen.h"
 #include <stdbool.h>
+#include <stddef.h>
 
 void plain_static_generate(const Game *game, Game *plain_game,
                            MoveList *move_list) {
@@ -38,9 +39,10 @@ double plain_static_gap(const MoveList *move_list, const Move *move,
   if (move_count == 0) {
     return 0.0;
   }
-  Equity best_equity = EQUITY_MIN_VALUE;
-  Equity lowest_equity = EQUITY_MAX_VALUE;
-  Equity move_equity = EQUITY_MIN_VALUE;
+  // From the first play's equity, as the loop looks at every play.
+  Equity best_equity = move_get_equity(move_list_get_move(move_list, 0));
+  Equity lowest_equity = best_equity;
+  Equity move_equity = best_equity;
   bool move_found = false;
   for (int move_idx = 0; move_idx < move_count; move_idx++) {
     const Move *listed = move_list_get_move(move_list, move_idx);

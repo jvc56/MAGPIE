@@ -1,6 +1,7 @@
 #include "lexicon_languages.h"
 
 #include "../compat/cpthread.h"
+#include "../compat/cpthread_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include <stdatomic.h>
 #include <stdbool.h>
