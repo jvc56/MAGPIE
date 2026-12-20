@@ -31,6 +31,29 @@
 #define DOUG_V_EMELY_DOUBLE_CHALLENGE_CGP                                      \
   "15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 DINNVWY/DEIMNRT 0/0 0 -lex "   \
   "CSW21;"
+// cross-tables annotated game 51701 after L12 AND, with the bag's one tile (an
+// O) and the other player's rack as one of the eight ways the unseen tiles
+// ?EILMNOR can lie. The player on turn (AEEGHNT) stops every bingo with M14 ET,
+// EE, EA or EN, which score 5 and are far from the top by static equity.
+#define ANNO51701_AFTER_AND_CGP                                                \
+  "10Q3J/1s7BI2WO/1UN6U1H1I1/1BOR5MAE1L1/1UTE6LA1I1/1N1D5KORES1/"              \
+  "1ISO5YO1E2/1TEX2PAVE1FLOP/2R2CAA4I2/2I1DUD3TREZ1/1FAVER4I1S2/Y1T2N4CAT2/"   \
+  "OWE8N3/GIS8D3/AG13 AEEGHNT/?EILMNR 394/346 0 -lex CSW24;"
+// ANNO51701_AFTER_AND_CGP with the T of the player on turn's rack in the bag,
+// which then holds two tiles: of the opponent's 36 racks 20 bingo, and the
+// least the player on turn can leave them is 4, with 14G HANGE(D) and plays at
+// M14 such as EA, 161st by static equity.
+#define ANNO51701_AFTER_AND_BAG2_CGP                                           \
+  "10Q3J/1s7BI2WO/1UN6U1H1I1/1BOR5MAE1L1/1UTE6LA1I1/1N1D5KORES1/"              \
+  "1ISO5YO1E2/1TEX2PAVE1FLOP/2R2CAA4I2/2I1DUD3TREZ1/1FAVER4I1S2/Y1T2N4CAT2/"   \
+  "OWE8N3/GIS8D3/AG13 AEEGHN/?EILMNR 394/346 0 -lex CSW24;"
+// MaltaGame24 (Will Anderson v Matthew O'Connor, CSW24), after Matthew's fish
+// H1 GO(D) from ?AEGLOR at bag 3: Will to move with EJMPRTV, one tile in the
+// bag.
+#define MALTA24_AFTER_GOD_CGP                                                  \
+  "7G7/1C5O7/EAsTLAND7/1R7EVO3/1IN5BRAP3/1BI4DINK4/HOM2LUZ2A4/OU1D2GOWFS4/"    \
+  "ASTONES2I5/R1ILEA3XI4/D2C5TONE2/2QI3E2NYE2/2U1FITTERS1W2/2A4U7/YOGH3I7 "    \
+  "EJMPRTV/?AEELRE 399/339 0 -lex CSW24;"
 #define DOUG_V_EMELY_CGP                                                       \
   "15/15/15/15/15/15/15/3WINDY7/15/15/15/15/15/15/15 ADEEGIL/AEILOUY 0/32 0 "  \
   "-lex CSW21;"

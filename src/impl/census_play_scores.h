@@ -72,6 +72,14 @@ uint64_t census_play_scores_search(const Game *game, int player_index,
                                    census_play_recorder_func_t record,
                                    void *context);
 
+// census_play_scores_search on the lanes of lane_mask only (a lane is a row
+// in one direction, bit dir * BOARD_DIM + row; CENSUS_ALL_LANES for every
+// lane). A play is found in the lane it is made along.
+uint64_t census_play_scores_search_lanes(const Game *game, int player_index,
+                                         const uint8_t *unseen_tally,
+                                         census_play_recorder_func_t record,
+                                         void *context, uint64_t lane_mask);
+
 // Builds the census's play scores for the game's board: for every
 // multiset P of at most RACK_SIZE tiles, raises play_scores[P] to the best
 // score of any word play placing exactly P, drawing its tiles from
