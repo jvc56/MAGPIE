@@ -1,0 +1,68 @@
+# Times the belief-inference networks (src/ent/belief_net.c, src/ent/observer_net.c)
+# and their kernels (src/compat/nn_kernels.c) on GitHub's runners, and checks them
+# against values captured from PyTorch. The weights are Zeroberry v1.0's
+# (MIT, https://huggingface.co/int3/zeroberry), downloaded and exported here.
+name: nn-bench
+on:
+  push:
+    branches: [nn-bench]
+    paths: [bench/nn/**, src/compat/nn_kernels*, src/ent/belief_net*, src/ent/observer_net*, .github/workflows/nn-bench.yml]
+  workflow_dispatch:
+jobs:
+  weights:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download and export
+        run: |
+          pip install --quiet numpy torch --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
+          base=https://huggingface.co/int3/zeroberry/resolve/v1.0/v1.0/nwl23
+          curl -sSfL -o belief.pt $base/zeroberry-belief-3.8m.pt
+          curl -sSfL -o observer.pt $base/zeroberry-belief-observer-q-1.8m.pt
+          echo "e92d2becfe988fe174bc95ff3ed14580e60e49297b2b1bf3d1de7d7e887effd3  belief.pt" | sha256sum -c
+          echo "c919e64bdd19736ad0dc8e4adc03330511e5838d4d29e8c6fff7378867339f60  observer.pt" | sha256sum -c
+          mkdir weights
+          python bench/nn/export_belief.py belief.pt weights/belief.bin
+          python bench/nn/export_observer.py observer.pt weights/observer.bin
+          sha1sum weights/*.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: weights
+          path: weights
+          retention-days: 7
+  bench:
+    needs: weights
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, runner: ubuntu-22.04, cc: gcc }
+          - { name: linux-x64-clang, runner: ubuntu-22.04, cc: clang }
+          - { name: linux-arm64, runner: ubuntu-22.04-arm, cc: gcc }
+          - { name: windows-x64, runner: windows-latest, cc: gcc }
+          - { name: macos-x64, runner: macos-15-intel, cc: clang, blas: 1 }
+          - { name: macos-arm64, runner: macos-15, cc: clang, blas: 1 }
+    runs-on: ${{ matrix.runner }}
+    name: bench ${{ matrix.name }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: weights
+          path: weights
+      - name: Run
+        env:
+          CC: ${{ matrix.cc }}
+          BLAS: ${{ matrix.blas || 0 }}
+        run: bench/nn/run.sh "$GITHUB_WORKSPACE/weights" 2>&1 | tee bench-${{ matrix.name }}.txt; exit ${PIPESTATUS[0]}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-${{ matrix.name }}
+          path: bench-${{ matrix.name }}.txt
