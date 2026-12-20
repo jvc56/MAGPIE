@@ -386,8 +386,10 @@ pub async fn pre_endgame_solves(engine: &Engine, platform: &impl Platform, gcg: 
     let handle = engine.analyze(
         &record,
         21,
+        // Time for the solve to finish a play's outcomes on a CI runner
+        // busy with the other tests (3 seconds was not always enough).
         &AnalysisRequest::Peg(PegParams {
-            seconds: 3,
+            seconds: 10,
             ..PegParams::default()
         }),
     );

@@ -870,14 +870,14 @@ impl AppState {
             .iter()
             .copied()
             .filter(|at| {
-                self.turn_slot(&record, *at)
+                self.turn_slot(record, *at)
                     .is_some_and(|(_, key, _, _)| self.saved_analysis(&key).is_none())
             })
             .collect();
         // The turns analyzed before count as run now, and grade too.
         let kept: Vec<String> = turns
             .iter()
-            .filter_map(|at| self.turn_slot(&record, *at).map(|(_, key, _, _)| key))
+            .filter_map(|at| self.turn_slot(record, *at).map(|(_, key, _, _)| key))
             .filter(|key| self.saved_analysis(key).is_some())
             .collect();
         self.ran_analyses.write().extend(kept);
@@ -964,7 +964,7 @@ impl AppState {
                                 // A solve's draws likewise.
                                 if turn.kind == AnalysisKind::Peg {
                                     let draws = crate::components::peg_outcomes::fetch_draws(
-                                        &engine, &choices,
+                                        engine, &choices,
                                     )
                                     .await;
                                     if !draws.is_empty() {

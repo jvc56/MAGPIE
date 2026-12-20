@@ -25,8 +25,8 @@ pub use analysis::{
 pub use config::{EngineBudget, EngineConfig, TablePolicy};
 pub use data::{
     BookDownload, CommandStatus, DataFile, DataManifest, DownloadStatus, ManifestBook,
-    ManifestError, ManifestLexicon, ManifestStatus, Tarball, WordmapStatus,
-    DATA_MANIFEST_FORMAT, DATA_RELEASES_URL, LATEST_DATA_MANIFEST_URL,
+    ManifestError, ManifestLexicon, ManifestStatus, Tarball, WordmapStatus, DATA_MANIFEST_FORMAT,
+    DATA_RELEASES_URL, LATEST_DATA_MANIFEST_URL,
 };
 pub use error::EngineError;
 pub use game::{
