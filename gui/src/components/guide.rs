@@ -13,8 +13,12 @@ const GUIDE: &str = include_str!("../../USING_MAGPIEDX.md");
 /// USING_MAGPIEDX.<code>.md: the same parts and sections as the English,
 /// in the same order, its links naming its own headings. A language
 /// without one reads the English.
-const GUIDES: [(Language, &str); 2] = [
+const GUIDES: [(Language, &str); 3] = [
     (Language::French, include_str!("../../USING_MAGPIEDX.fr.md")),
+    (
+        Language::Catalan,
+        include_str!("../../USING_MAGPIEDX.ca.md"),
+    ),
     (Language::Dutch, include_str!("../../USING_MAGPIEDX.nl.md")),
 ];
 
@@ -571,7 +575,7 @@ pub fn GuideDialog() -> Element {
 /// A link within the guide's click: scroll to the heading its href names,
 /// and stop the click there, since the app's own click listener (Dioxus's,
 /// at its root) would otherwise open the link in the browser.
-const GO_TO_LINK: &str = "event.preventDefault(); event.stopPropagation(); var heading = document.getElementById(this.getAttribute('href').slice(1)); if (heading) { heading.scrollIntoView({block: 'start'}); } return false;";
+const GO_TO_LINK: &str = "event.preventDefault(); event.stopPropagation(); var heading = document.getElementById(decodeURIComponent(this.getAttribute('href').slice(1))); if (heading) { heading.scrollIntoView({block: 'start'}); } return false;";
 
 #[cfg(test)]
 mod tests {
@@ -650,7 +654,9 @@ mod tests {
             while let Some(start) = rest.find("href=\"#") {
                 rest = &rest[start + 7..];
                 let end = rest.find('"').unwrap();
-                let target = &rest[..end];
+                // A heading with accents is linked to as the HTML writes
+                // it, percent-encoded (GO_TO_LINK decodes it).
+                let target = percent_decoded(&rest[..end]);
                 assert!(
                     guide.html.contains(&format!("id=\"{target}\"")),
                     "{}: no heading for the link to #{target}",
@@ -660,6 +666,22 @@ mod tests {
             }
             assert!(links > 0);
         }
+    }
+
+    fn percent_decoded(text: &str) -> String {
+        let bytes = text.as_bytes();
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at < bytes.len() {
+            if bytes[at] == b'%' && at + 2 < bytes.len() {
+                out.push(u8::from_str_radix(&text[at + 1..at + 3], 16).unwrap());
+                at += 3;
+            } else {
+                out.push(bytes[at]);
+                at += 1;
+            }
+        }
+        String::from_utf8(out).unwrap()
     }
 
     /// Each language's guide has the English's parts and sections, in
