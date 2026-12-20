@@ -2280,7 +2280,7 @@ pub struct AppState {
     /// line's first move (`ucgi`) and how many moves.
     pub line_preview: Signal<Option<(String, usize)>>,
     /// The move lists' filter (move_filter.rs), as typed, and whether its
-    /// box shows: hidden until Ctrl+H or the lists' Filter chip opens it,
+    /// box shows: hidden until the filter's key or the lists' Filter chip opens it,
     /// and hidden again, cleared, by Escape or its Clear.
     pub move_filter: Signal<String>,
     pub filter_shown: Signal<bool>,

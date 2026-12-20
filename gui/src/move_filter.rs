@@ -192,7 +192,7 @@ pub fn filter_tiers<T>(
 
 impl crate::state::AppState {
     /// Shows the filter's box over the list shown, Moves's if the tab shown
-    /// lists no plays, and puts the keys in it (Ctrl+H).
+    /// lists no plays, and puts the keys in it (the filter's key).
     pub fn open_filter(self) {
         let mut shown = self.filter_shown;
         shown.set(true);

@@ -229,9 +229,9 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
         };
     let has_game = state.record.read().is_some();
 
-    // ⌘H is the system's Hide unless a shortcut has it (Ctrl+H, the move
-    // list's filter). Hide is the app's own item for that: the system's
-    // has ⌘H fixed.
+    // ⌘H is the system's Hide unless a shortcut has it (the move list's
+    // filter, if given Ctrl+H). Hide is the app's own item for that: the
+    // system's has ⌘H fixed.
     let hide_key = system_key(&settings, "ctrl+h");
     let mut app = vec![item(Command::About, "About MAGPIE", None, true)];
     if !crate::platform::WEB {
@@ -474,9 +474,15 @@ mod tests {
     #[test]
     fn hide_and_minimize_show_their_keys_only_when_no_shortcut_has_them() {
         let mut settings = crate::state::Settings::default();
-        // By default Ctrl+H filters the move list and Ctrl+M sims.
-        assert_eq!(system_key(&settings, "ctrl+h"), None);
+        // By default Ctrl+M sims; Ctrl+H filters the move list but on a
+        // Mac, where the filter is Ctrl+Shift+H (⇧⌘H) and ⌘H hides.
         assert_eq!(system_key(&settings, "ctrl+m"), None);
+        assert_eq!(
+            system_key(&settings, "ctrl+h").is_some(),
+            crate::platform::MAC
+        );
+        settings.shortcuts.insert("filter".into(), "Ctrl+H".into());
+        assert_eq!(system_key(&settings, "ctrl+h"), None);
         settings.shortcuts.insert("filter".into(), "Ctrl+J".into());
         assert_eq!(system_key(&settings, "ctrl+h").as_deref(), Some("ctrl+h"));
     }

@@ -2250,7 +2250,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                             class: "quiet filter-chip",
                             r#type: "button",
                             "aria-pressed": open,
-                            title: if open { "Clear the filter and hide it (Escape in the filter)" } else { "Filter the list: by a square, a word's start, exchanges or how many (Ctrl+H)" },
+                            title: if open { "Clear the filter and hide it (Escape in the filter)".to_string() } else { filter_title(&state.settings.read()) },
                             onclick: move |_| if open { state.close_filter() } else { state.open_filter() },
                             "Filter"
                         }
@@ -3131,5 +3131,14 @@ fn peg_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             checked: current.peg_nested,
             onchange: move |checked| settings.write().peg_nested = checked,
         }
+    }
+}
+
+/// The Filter chip's tooltip, with the filter's key if it has one.
+fn filter_title(settings: &Settings) -> String {
+    let about = "Filter the list: by a square, a word's start, exchanges or how many";
+    match settings.shortcut_key("filter") {
+        Some(key) => format!("{about} ({})", crate::shortcuts::display_key(&key)),
+        None => about.to_string(),
     }
 }

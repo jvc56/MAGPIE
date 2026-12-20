@@ -434,7 +434,8 @@ Moves' and Sim's settings are small fields under the results
 (Plies, Plays, and the time limit in seconds, 0 for none), each kept on
 Enter or when left, with Escape putting it back; RLAMC is a pill, green
 when on, that goes from off to the late game (bag ≤ 14 at first) to always. Clear list empties the move list until Generate (Ctrl+G) lists it
-again. Filter, beside More in Moves, Sim and Endgame or PEG, or Ctrl+H,
+again. Filter, beside More in Moves, Sim and Endgame or PEG, or Ctrl+H
+(⇧⌘H on a Mac, where ⌘H hides the app),
 opens a box over the list, hidden until then, that keeps the plays its
 text names, in the grammar of the command line's `shmoves`: a square, 8D
 (or D8), the plays that start there, either way; a word, ZO, the plays
@@ -445,7 +446,7 @@ number, 5, the first plays of the list as shown. Under the box a line says what 
 ("Plays starting on 4K, whose letters start OY"), or why the text can't be
 read (the box red and the list whole), and beside it how many plays it
 keeps of how many; a filter that keeps none says so. It filters the tab
-shown, and Ctrl+H from Infer or Threats goes to Moves; ↓ or Enter goes to
+shown, and its key from Infer or Threats goes to Moves; ↓ or Enter goes to
 the first play kept, and Escape, or Clear, empties the box and hides it.
 In Moves, Sim, Endgame and PEG, a click selects a play, Ctrl+click
 selects more, and Shift+click or a drag selects a run; a click on a play

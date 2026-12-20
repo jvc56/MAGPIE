@@ -101,10 +101,15 @@ pub const BINDINGS: [Binding; 46] = [
     ),
     binding("drawRack", "Draw a random rack from the tiles not on the board", "Ctrl+Shift+R"),
     binding("typeRack", "Type the rack", "Ctrl+R"),
+    // ⌘H hides the app on a Mac.
     binding(
         "filter",
         "Filter the move list: Moves, Sim, the PEG or the endgame (Escape clears it)",
-        "Ctrl+H",
+        if crate::platform::MAC {
+            "Ctrl+Shift+H"
+        } else {
+            "Ctrl+H"
+        },
     ),
     binding(
         "exchange",
