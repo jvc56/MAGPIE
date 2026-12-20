@@ -174,6 +174,27 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         vec![(None, (0..choices.len()).collect())]
     };
+    // The move lists' filter (move_filter.rs): over Moves, Sim, the PEG and
+    // the endgame, its box hidden until Ctrl+H or the Filter chip opens it.
+    let filter_tab = matches!(tab, EngineTab::Moves | EngineTab::Sim | EngineTab::Solve);
+    let filter_text = state.move_filter.read().clone();
+    let filter_open = filter_tab && (*state.filter_shown.read() || !filter_text.trim().is_empty());
+    let parsed_filter = if filter_tab {
+        crate::move_filter::MoveFilter::parse(&filter_text)
+    } else {
+        Ok(None)
+    };
+    let active_filter = parsed_filter.clone().ok().flatten();
+    let tiers = {
+        let moves: Vec<&magpie_client::types::Move> = choices.iter().map(|choice| &choice.mv).collect();
+        crate::move_filter::filter_tiers(tiers, &moves, active_filter.as_ref())
+    };
+    let filter_reading = match &parsed_filter {
+        Err(error) => error.clone(),
+        Ok(Some(filter)) => filter.describe(),
+        Ok(None) => "A square (8D), a word's start (ZO), both (4K OY), a minus for exchanges and passes (- OO), or how many (5)".to_string(),
+    };
+    let filter_error = parsed_filter.is_err();
     // The plays in the order shown, for ↑ and ↓.
     let order: std::rc::Rc<Vec<usize>> = std::rc::Rc::new(
         tiers
@@ -182,6 +203,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
             .collect(),
     );
     let table_order = order.clone();
+    let filter_order = order.clone();
+    let filter_kept = order.len();
     // While a pre-endgame solve runs, the depth it is solving to: plays
     // ranked shallower are not yet solved that deep.
     let peg_depth = (pre_endgame && sim.running && sim.kind == AnalysisKind::Peg && sim.stage > 0)
@@ -593,6 +616,59 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         if tab == EngineTab::Solve && sim.kind == AnalysisKind::Peg && sim.running && !sim.searched_out {
             if let Some(working) = sim.peg_working.clone() {
                 super::peg_progress::PegProgress { working }
+            }
+        }
+        if filter_open {
+            div { class: "move-filter", role: "search",
+                label { r#for: "move-filter", class: "small muted", "Filter" }
+                input {
+                    id: "move-filter",
+                    class: if filter_error { "mono invalid" } else { "mono" },
+                    r#type: "text",
+                    value: "{filter_text}",
+                    placeholder: "8D, ZO, 4K OY, - OO, 5",
+                    spellcheck: "false",
+                    autocomplete: "off",
+                    "aria-invalid": if filter_error { "true" } else { "false" },
+                    "aria-describedby": "move-filter-reading",
+                    title: "Filter the list as the command line's move display does: Escape clears it, ↓ goes to the plays",
+                    oninput: move |event| {
+                        let mut text = state.move_filter;
+                        text.set(event.value());
+                    },
+                    onkeydown: move |event| {
+                        // The list's and the game's own keys stay out of
+                        // the box; the shortcuts came first.
+                        event.stop_propagation();
+                        match event.key() {
+                            Key::Escape => {
+                                event.prevent_default();
+                                state.close_filter();
+                            }
+                            Key::ArrowDown | Key::Enter => {
+                                if let Some(&first) = filter_order.first() {
+                                    event.prevent_default();
+                                    step_to_play(state, first);
+                                }
+                            }
+                            _ => {}
+                        }
+                    },
+                }
+                if active_filter.is_some() {
+                    span { class: "filter-count small", "{filter_kept} of {choices.len()} plays" }
+                }
+                button {
+                    class: "quiet small",
+                    title: "Clear the filter and hide it (Escape)",
+                    onclick: move |_| state.close_filter(),
+                    "Clear"
+                }
+                span {
+                    id: "move-filter-reading",
+                    class: if filter_error { "filter-reading small error-text" } else { "filter-reading small muted" },
+                    "{filter_reading}"
+                }
             }
         }
         if tab != EngineTab::Infer && !choices.is_empty() && !inferring_first {
@@ -1162,6 +1238,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                     }
                     }
                 }
+            }
+        }
+        if active_filter.is_some() && filter_kept == 0 && !choices.is_empty() {
+            p { class: "filter-empty muted small", role: "status",
+                "No play matches the filter. Clear it to see them all."
             }
         }
         // The plays picked, and what can be done with them.

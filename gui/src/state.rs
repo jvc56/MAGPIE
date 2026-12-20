@@ -2278,6 +2278,11 @@ pub struct AppState {
     /// An endgame line shown on the board through some of its moves: the
     /// line's first move (`ucgi`) and how many moves.
     pub line_preview: Signal<Option<(String, usize)>>,
+    /// The move lists' filter (move_filter.rs), as typed, and whether its
+    /// box shows: hidden until Ctrl+H or the lists' Filter chip opens it,
+    /// and hidden again, cleared, by Escape or its Clear.
+    pub move_filter: Signal<String>,
+    pub filter_shown: Signal<bool>,
     /// A pre-endgame draw's line shown on the board through some of its
     /// moves, after the play (peg_outcomes.rs).
     pub peg_line: Signal<Option<PegLinePreview>>,
@@ -2408,6 +2413,8 @@ impl AppState {
             definitions_download: Signal::new(None),
             manifest_revision: Signal::new(0),
             line_preview: Signal::new(None),
+            move_filter: Signal::new(String::new()),
+            filter_shown: Signal::new(false),
             peg_line: Signal::new(None),
             infer_sort: Signal::new((crate::components::choices::InferSort::Kept, true)),
             rack_sort: Signal::new((crate::components::choices::RackSort::Pct, true)),

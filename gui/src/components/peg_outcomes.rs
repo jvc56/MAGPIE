@@ -65,11 +65,14 @@ pub struct DrawStart {
 pub enum ExactSolve {
     Solving,
     /// The moves (with their scores, as the solver writes a line's), the
-    /// mover's final spread, and whether the search finished in its time.
+    /// mover's final spread, whether the search finished in its time, and
+    /// the line itself: who makes each move, the tiles left at the end, and
+    /// the depth the search reached.
     Solved {
         moves: Vec<String>,
         spread: i32,
         finished: bool,
+        line: magpie_client::types::EndgameLine,
     },
     Failed(String),
 }
@@ -400,6 +403,115 @@ fn ends_passing(moves: &[String]) -> bool {
     moves.len() >= 2 && moves[moves.len() - 2..].iter().all(|text| text == "pass")
 }
 
+/// A row of a draw's line, as the Endgame tab shows an endgame line's: a
+/// move, or once the game ends the points the racks give; its score, and
+/// the spread and value after it, both for the player the PEG is about.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LineRow {
+    /// The move without its score, or the tiles left on a rack.
+    pub text: String,
+    pub score: Option<i32>,
+    /// Whether the player the PEG is about makes the move, or gets the
+    /// points.
+    pub by_mover: bool,
+    /// Their spread after it: `None` without the draw's endgame to count
+    /// from.
+    pub spread: Option<i32>,
+    /// The points of spread the line has gained them by then, from the
+    /// draw's endgame.
+    pub value: i32,
+    /// The move's place in the line, 1 for the first, which the board can
+    /// show it through; `None` for the racks' points.
+    pub through: Option<usize>,
+}
+
+/// A draw's line found by its exact solve: each move, and after the one
+/// that ends the game the tiles left on the other rack.
+pub(crate) fn line_rows_from_solve(
+    line: &magpie_client::types::EndgameLine,
+    start: &DrawStart,
+) -> Vec<LineRow> {
+    let first = line.moves.first().map(|step| step.player);
+    let mut value = 0;
+    let mut rows = Vec::new();
+    for (index, step) in line.moves.iter().enumerate() {
+        // The draw's endgame starts with the mover's opponent, after the
+        // play, unless it starts with the mover.
+        let by_mover = (Some(step.player) == first) == start.mover_to_move;
+        let sign = if by_mover { 1 } else { -1 };
+        value += sign * step.mv.score;
+        rows.push(LineRow {
+            text: step.mv.text.clone(),
+            score: Some(step.mv.score),
+            by_mover,
+            spread: Some(start.spread + value),
+            value,
+            through: Some(index + 1),
+        });
+        if let (Some(rack), Some(points)) = (&step.opponent_rack, step.rack_points) {
+            value += sign * points;
+            rows.push(LineRow {
+                text: format!("({rack})"),
+                score: Some(points),
+                by_mover,
+                spread: Some(start.spread + value),
+                value,
+                through: None,
+            });
+        }
+    }
+    rows
+}
+
+/// A draw's line as the PEG's solve writes it ("8D WORD 30", a move a
+/// string): each move, the opponent's first unless the draw's endgame
+/// starts with the mover, and when the line ends short of `final_spread`,
+/// the points the racks give at the game's end.
+pub(crate) fn line_rows_from_moves(
+    moves: &[String],
+    start: Option<&DrawStart>,
+    final_spread: Option<i32>,
+) -> Vec<LineRow> {
+    let mover_first = start.is_some_and(|start| start.mover_to_move);
+    let base = start.map(|start| start.spread);
+    let mut value = 0;
+    let mut rows: Vec<LineRow> = moves
+        .iter()
+        .enumerate()
+        .map(|(index, text)| {
+            let (mv, score) = split_score(text);
+            let by_mover = (index % 2 == 0) == mover_first;
+            value += if by_mover { 1 } else { -1 } * score.unwrap_or(0);
+            LineRow {
+                text: mv.to_string(),
+                score,
+                by_mover,
+                spread: base.map(|base| base + value),
+                value,
+                through: Some(index + 1),
+            }
+        })
+        .collect();
+    if let (Some(base), Some(final_spread), false) = (base, final_spread, moves.is_empty()) {
+        let rest = final_spread - (base + value);
+        if rest != 0 {
+            rows.push(LineRow {
+                text: if ends_passing(moves) {
+                    "(both racks)".to_string()
+                } else {
+                    "(tiles left)".to_string()
+                },
+                score: Some(rest.abs()),
+                by_mover: rest > 0,
+                spread: Some(final_spread),
+                value: value + rest,
+                through: None,
+            });
+        }
+    }
+    rows
+}
+
 /// Solves a draw's endgame exactly, keeping what it finds in
 /// `AppState::solved_lines`.
 fn solve_draw(state: AppState, start: DrawStart, lexicon: String) {
@@ -427,6 +539,7 @@ fn solve_draw(state: AppState, start: DrawStart, lexicon: String) {
                             -line.value
                         },
                     finished: found.status == "finished",
+                    line: line.clone(),
                 },
                 None => ExactSolve::Failed("The solve found no line.".into()),
             },
@@ -492,12 +605,16 @@ pub(crate) fn line_moves(pv: &str) -> Vec<String> {
 }
 
 /// The draw outcomes of a pre-endgame play, from the last solve (an
-/// earlier run's saved results have none, nor has a play `cut` short):
-/// each draw's tiles, its result or the spread it ends with, how many of
-/// the possible draws go that way, and its line where that is its best.
-/// Clicking a draw shows its line under it, a move a row, as an endgame
-/// play's; a draw whose line the solve didn't find (it looked only for
-/// wins, or searched only a few moves deep) is solved exactly then, once.
+/// earlier run's saved results have none, nor has a play `cut` short), in
+/// the Endgame tab's columns: whether each draw's spread is exact, its
+/// tiles, how many of the possible draws go that way, the other player's
+/// reply and its score where the line is the draw's best, and the spread
+/// the line ends with (or the result), its value from the draw's endgame
+/// and the depth that valued it. Clicking a draw shows the rest of its
+/// line under it, a move a row with the spread and value after it, as an
+/// endgame line's; a draw whose line the solve didn't find (it looked only
+/// for wins, or searched only a few moves deep) is solved exactly then,
+/// once.
 /// The best draws show first, and the rest on Show all. Choosing a move of
 /// a line shows the board through it, after the play (`ucgi`, the choice
 /// at `index`).
@@ -615,7 +732,6 @@ pub fn PegOutcomesView(
             (row, solve, moves)
         })
         .collect();
-    // The line columns: a move a column, then whether the game ends there.
     // A line not proven best (a solve out of time) shows only when opened.
     let proven = |solve: &Option<ExactSolve>| {
         !matches!(
@@ -626,17 +742,6 @@ pub fn PegOutcomesView(
             })
         )
     };
-    let line_cols = shown
-        .iter()
-        .filter(|(_, solve, _)| proven(solve))
-        .map(|(_, _, moves)| moves.len())
-        .max()
-        .unwrap_or(0);
-    let any_passing = shown
-        .iter()
-        .any(|(_, solve, moves)| proven(solve) && ends_passing(moves));
-    let header_cols = line_cols + usize::from(any_passing);
-    let all_cols = 3 + header_cols;
     // Who makes each move of a line: the opponent first, after the play.
     let (mover, opponent) = {
         let record = state.record.read();
@@ -653,30 +758,33 @@ pub fn PegOutcomesView(
             .unwrap_or_default()
     };
     let open_draws = open_draws.read().clone();
-    // Every line's moves start at one place: the names before them take
-    // the room of the longer one.
-    let who_width = format!(
-        "width: {:.1}em;",
-        mover.chars().count().max(opponent.chars().count()).max(4) as f64 * 0.62 + 0.3
-    );
     let spread_title = if !exact {
-        "Result: whether the player to move wins, ties or loses. With Settings ▸ Pre-endgame ▸ Ignore spread on, the solve proves who wins each draw and not by how much, nor how: click a draw to solve its endgame exactly, for its final spread and best line".to_string()
+        "Spread: the final spread for the player to move, once a draw is solved exactly; until then the result, whether they win, tie or lose. With Settings ▸ Pre-endgame ▸ Ignore spread on, the solve proves who wins each draw and not by how much, nor how: click a draw to solve its endgame exactly".to_string()
     } else if !deep {
-        format!("Spread: the final spread for the player to move from {depth}-move endgames, which value the positions past their depth by playing them out, so it can differ from the exact spread: click a draw to solve its endgame exactly, for its final spread and best line")
+        format!("Spread: the final spread for the player to move from {depth}-move endgames, which value the positions past their depth by playing them out, so it can differ from the exact spread: click a draw to solve its endgame exactly")
     } else {
         "Spread: the final spread for the player to move".to_string()
+    };
+    // The depth of the solve's own endgames: to the game's end, or so many
+    // moves.
+    let solve_depth = if deep {
+        "end".to_string()
+    } else {
+        depth.to_string()
     };
     rsx! {
         div { class: "peg-outcomes",
             table { "aria-label": "Draws",
                 thead {
                     tr {
-                        th { "aria-label": "Draw", title: "The tiles drawn, in order. Click a draw for its line" }
-                        th { class: "num", title: "{spread_title}", "S" }
+                        th { class: "col-status", "aria-label": "Exact", title: "✓: the spread is exact, from an endgame searched to the game's end. ≈: it is from endgames that stop short of the end, or from a search that ran out of time" }
+                        th { title: "The tiles drawn, in order. Click a draw for its line", "Draw" }
                         th { class: "num", title: "Weight: how many of the possible draws go this way", "W" }
-                        if line_cols > 0 {
-                            th { colspan: "{header_cols}", title: "The draw's best line, for both players", "Line" }
-                        }
+                        th { title: "The other player's reply after the draw, the line's first move: click it to show the board through it", "Play" }
+                        th { class: "num", "Score" }
+                        th { class: "num", title: "{spread_title}", "Spread" }
+                        th { class: "num", title: "The points of spread the player to move gains from the draw's endgame, after the play and the draw, by the end of the line", "Value" }
+                        th { class: "num", title: "How many moves deep the search that valued the draw went: end, to the game's end", "Depth" }
                     }
                 }
                 tbody {
@@ -714,15 +822,39 @@ pub fn PegOutcomesView(
                                 }
                             };
                             let line_proven = proven(&solve);
-                            let passing = line_proven && ends_passing(&moves);
-                            // The spread of a draw solved exactly, which
-                            // shows in place of the solve's own result.
-                            let solved_spread = match &solve {
-                                Some(ExactSolve::Solved { spread, finished: true, .. }) => Some(*spread),
+                            // The exact solve, once it has a line: its depth,
+                            // and its spread once it finished, which shows in
+                            // place of the solve's own result.
+                            let solved = match &solve {
+                                Some(ExactSolve::Solved { line, spread, finished, .. }) => Some((line.clone(), *spread, *finished)),
                                 _ => None,
                             };
-                            let shown_margin = solved_spread.unwrap_or(row.margin);
-                            let result = solved_spread.map_or_else(|| row.result_text(), signed);
+                            let solved_spread = solved.as_ref().filter(|(_, _, finished)| *finished).map(|(_, spread, _)| *spread);
+                            let final_spread = solved_spread.or(row.exact.then_some(row.margin));
+                            let lines = match (&solved, &row.start) {
+                                (Some((line, _, _)), Some(start)) => line_rows_from_solve(line, start),
+                                _ => line_rows_from_moves(&moves, row.start.as_ref(), final_spread),
+                            };
+                            let first_move = lines.first().filter(|step| line_proven && step.through == Some(1)).cloned();
+                            let shown_margin = final_spread.unwrap_or(row.margin);
+                            let result = final_spread.map_or_else(|| row.result_text(), signed);
+                            let value = final_spread.zip(row.start.as_ref()).map(|(spread, start)| signed(spread - start.spread));
+                            // An exact solve that finished searched to the
+                            // game's end; one out of time, as deep as it got.
+                            let depth_shown = match &solved {
+                                Some((_, _, true)) => "end".to_string(),
+                                Some((line, _, false)) if line.depth > 0 => line.depth.to_string(),
+                                Some(_) => String::new(),
+                                None => solve_depth.clone(),
+                            };
+                            let exact_spread = solved_spread.is_some() || (row.exact && row.deep);
+                            let (status, status_title) = if exact_spread {
+                                ("✓", "Exact: from an endgame searched to the game's end")
+                            } else if row.exact || solved.is_some() {
+                                ("≈", "Not exact: from endgames that stop short of the game's end, or a search that ran out of time")
+                            } else {
+                                ("", "")
+                            };
                             let result_title = if solved_spread.is_some() {
                                 "The final spread for the player to move, with this draw's endgame solved exactly".to_string()
                             } else if !row.exact {
@@ -747,10 +879,26 @@ pub fn PegOutcomesView(
                             } else {
                                 ""
                             };
-                            // Who moves first in the line: the opponent,
-                            // after the play, unless the draw's endgame
-                            // starts with the mover.
-                            let mover_first = row.start.as_ref().is_some_and(|start| start.mover_to_move);
+                            // The note over a draw's line while its exact
+                            // solve runs, if it failed, or ran out of time.
+                            let note = open && solves && solved_spread.is_none();
+                            let first_shown = shown_line.as_ref().is_some_and(|line| line.draw == row.sequence && line.through == 1);
+                            let first_preview = PegLinePreview {
+                                ucgi: ucgi.clone(),
+                                moves: moves.clone(),
+                                draw: row.sequence.clone(),
+                                through: 1,
+                            };
+                            let mut show_first = move || {
+                                if first_shown {
+                                    peg_line.set(None);
+                                } else {
+                                    if *state.selected.read() != Some(index) {
+                                        state.pick_only(index);
+                                    }
+                                    peg_line.set(Some(first_preview.clone()));
+                                }
+                            };
                             rsx! {
                                 tr {
                                     key: "{row_index}-{row.sequence}",
@@ -778,8 +926,39 @@ pub fn PegOutcomesView(
                                             toggle();
                                         }
                                     },
+                                    td { class: if exact_spread { "col-status solved-mark" } else { "col-status muted" }, title: "{status_title}", "{status}" }
                                     td { class: "mono", title: "The tiles drawn, in order: / separates the draws, and letters together are drawn in any order",
                                         if row.sequence.is_empty() { "—" } else { "{row.sequence}" }
+                                    }
+                                    td { class: "num", title: "How many of the possible draws go this way",
+                                        "{row.weight} / {total} ({100.0 * row.weight as f64 / total as f64:.1}%)"
+                                    }
+                                    if let Some(step) = first_move.clone() {
+                                        td {
+                                            class: if first_shown { "mono line-move shown-step" } else { "mono line-move" },
+                                            tabindex: "0",
+                                            title: "Show the board through this move, after the play",
+                                            "aria-current": if first_shown { "step" } else { "false" },
+                                            onclick: {
+                                                let mut show_first = show_first.clone();
+                                                move |event: MouseEvent| {
+                                                    event.stop_propagation();
+                                                    show_first();
+                                                }
+                                            },
+                                            onkeydown: move |event| {
+                                                if crate::components::activates(&event) {
+                                                    event.prevent_default();
+                                                    event.stop_propagation();
+                                                    show_first();
+                                                }
+                                            },
+                                            "{step.text}"
+                                        }
+                                        td { class: "num", if let Some(score) = step.score { "{score}" } }
+                                    } else {
+                                        td {}
+                                        td {}
                                     }
                                     td {
                                         class: match (shown_margin.signum(), solved_spread.is_some()) {
@@ -793,104 +972,61 @@ pub fn PegOutcomesView(
                                         title: "{result_title}",
                                         "{result}"
                                     }
-                                    td { class: "num", title: "How many of the possible draws go this way",
-                                        "{row.weight} / {total} ({100.0 * row.weight as f64 / total as f64:.1}%)"
-                                    }
-                                    for column in 0..line_cols {
-                                        {
-                                            let text = if line_proven { moves.get(column).cloned().unwrap_or_default() } else { String::new() };
-                                            let shown = shown_line.as_ref().is_some_and(|line| {
-                                                line.draw == row.sequence && line.through == column + 1
-                                            });
-                                            let preview = PegLinePreview {
-                                                ucgi: ucgi.clone(),
-                                                moves: moves.clone(),
-                                                draw: row.sequence.clone(),
-                                                through: column + 1,
-                                            };
-                                            let mut show = move || {
-                                                if shown {
-                                                    peg_line.set(None);
-                                                } else {
-                                                    if *state.selected.read() != Some(index) {
-                                                        state.pick_only(index);
-                                                    }
-                                                    peg_line.set(Some(preview.clone()));
-                                                }
-                                            };
-                                            rsx! {
-                                                if text.is_empty() {
-                                                    td { key: "m{column}", class: "mono small line-move" }
-                                                } else {
-                                                    td {
-                                                        key: "m{column}",
-                                                        class: if shown { "mono small line-move shown-step" } else { "mono small line-move" },
-                                                        tabindex: "0",
-                                                        title: "Show the board through this move, after the play",
-                                                        "aria-current": if shown { "step" } else { "false" },
-                                                        onclick: {
-                                                            let mut show = show.clone();
-                                                            move |event: MouseEvent| {
-                                                                event.stop_propagation();
-                                                                show();
-                                                            }
-                                                        },
-                                                        onkeydown: move |event| {
-                                                            if crate::components::activates(&event) {
-                                                                event.prevent_default();
-                                                                event.stop_propagation();
-                                                                show();
-                                                            }
-                                                        },
-                                                        "{text}"
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    if any_passing {
-                                        td { class: "muted small line-end",
-                                            title: if passing { "Both players pass: the game ends there, as six scoreless turns end it, each player losing their rack's value" } else { "" },
-                                            if passing { "game ends" }
-                                        }
-                                    }
+                                    td { class: "num", if let Some(value) = &value { "{value}" } }
+                                    td { class: "num muted", "{depth_shown}" }
                                 }
-                                if open {
-                                    if let (true, Some(start)) = (solves, row.start.clone()) {
+                                if note {
+                                    if let Some(start) = row.start.clone() {
                                         tr { key: "{row_index}-solve", class: "line-end-row",
-                                            td { colspan: "{all_cols}", class: "step-play",
+                                            td { colspan: "8", class: "step-play",
                                                 SolveNote { solve: solve.clone(), start, lexicon: lexicon.clone() }
                                             }
                                         }
                                     }
-                                    for (column, text) in moves.iter().enumerate() {
+                                }
+                                if open {
+                                    for (step_index, step) in lines.iter().enumerate().skip(usize::from(first_move.is_some())) {
                                         {
-                                            let shown = shown_line.as_ref().is_some_and(|line| {
-                                                line.draw == row.sequence && line.through == column + 1
+                                            let through = step.through;
+                                            let shown = through.is_some_and(|through| {
+                                                shown_line.as_ref().is_some_and(|line| line.draw == row.sequence && line.through == through)
                                             });
-                                            let preview = PegLinePreview {
+                                            let preview = through.map(|through| PegLinePreview {
                                                 ucgi: ucgi.clone(),
                                                 moves: moves.clone(),
                                                 draw: row.sequence.clone(),
-                                                through: column + 1,
-                                            };
+                                                through,
+                                            });
                                             let mut show = move || {
+                                                let Some(preview) = preview.clone() else {
+                                                    return;
+                                                };
                                                 if shown {
                                                     peg_line.set(None);
                                                 } else {
                                                     if *state.selected.read() != Some(index) {
                                                         state.pick_only(index);
                                                     }
-                                                    peg_line.set(Some(preview.clone()));
+                                                    peg_line.set(Some(preview));
                                                 }
                                             };
-                                            let opponent_moves = (column % 2 == 0) != mover_first;
+                                            let who = match through {
+                                                Some(_) if step.by_mover => mover.clone(),
+                                                Some(_) => opponent.clone(),
+                                                None => String::new(),
+                                            };
+                                            let spread = step.spread.map(signed).unwrap_or_default();
+                                            let step_value = signed(step.value);
                                             rsx! {
                                                 tr {
-                                                    key: "{row_index}-step-{column}",
-                                                    class: if shown { "step-row shown-step" } else { "step-row" },
-                                                    tabindex: "0",
-                                                    title: "Show the board through this move",
+                                                    key: "{row_index}-step-{step_index}",
+                                                    class: match (through.is_some(), shown) {
+                                                        (true, true) => "step-row shown-step",
+                                                        (true, false) => "step-row",
+                                                        _ => "step-row rack-left-row",
+                                                    },
+                                                    tabindex: if through.is_some() { "0" } else { "-1" },
+                                                    title: if through.is_some() { "Show the board through this move" } else { "The tiles left on a rack when the game ends, and the points they give" },
                                                     "aria-current": if shown { "step" } else { "false" },
                                                     onclick: {
                                                         let mut show = show.clone();
@@ -906,20 +1042,20 @@ pub fn PegOutcomesView(
                                                             show();
                                                         }
                                                     },
-                                                    td { colspan: "{all_cols}", class: "mono step-play",
-                                                        span { class: "muted step-number", "{column + 2}." }
-                                                        span { class: "step-who", style: "{who_width}", if opponent_moves { "{opponent}" } else { "{mover}" } }
-                                                        "{text}"
+                                                    td {}
+                                                    td {}
+                                                    td { class: "muted small", "{who}" }
+                                                    td { class: "mono step-play",
+                                                        if let Some(through) = through {
+                                                            span { class: "muted step-number", "{through + 1}." }
+                                                        }
+                                                        "{step.text}"
                                                     }
+                                                    td { class: "num", if let Some(score) = step.score { "{score}" } }
+                                                    td { class: "num", "{spread}" }
+                                                    td { class: "num", "{step_value}" }
+                                                    td {}
                                                 }
-                                            }
-                                        }
-                                    }
-                                    if ends_passing(&moves) {
-                                        tr { key: "{row_index}-ends", class: "line-end-row",
-                                            td { colspan: "{all_cols}", class: "muted small step-play",
-                                                title: "Both players pass: the game ends there, as six scoreless turns end it, each player losing their rack's value",
-                                                "Both pass: the game ends"
                                             }
                                         }
                                     }
@@ -969,6 +1105,93 @@ mod tests {
             depth,
             rows: rows.to_vec(),
         }
+    }
+
+    #[test]
+    fn a_draws_line_counts_its_spread_and_value_as_an_endgame_line_does() {
+        // Player 2 plays 6I TITI, leading by 140, and MAGPIE draws the R:
+        // MAGPIE replies, Player 2 goes out, and MAGPIE's NR give 4.
+        let start = DrawStart {
+            cgp: String::new(),
+            spread: 140,
+            mover_to_move: false,
+        };
+        let moves = ["O11 SPAER 46".to_string(), "3H GAIR 13".to_string()];
+        let rows = line_rows_from_moves(&moves, Some(&start), Some(111));
+        let shown: Vec<(&str, Option<i32>, bool, Option<i32>, i32, Option<usize>)> = rows
+            .iter()
+            .map(|row| {
+                (
+                    row.text.as_str(),
+                    row.score,
+                    row.by_mover,
+                    row.spread,
+                    row.value,
+                    row.through,
+                )
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("O11 SPAER", Some(46), false, Some(94), -46, Some(1)),
+                ("3H GAIR", Some(13), true, Some(107), -33, Some(2)),
+                ("(tiles left)", Some(4), true, Some(111), -29, None),
+            ]
+        );
+        // Without the draw's endgame, the values alone, and no racks' row.
+        let rows = line_rows_from_moves(&moves, None, Some(111));
+        assert_eq!(rows.len(), 2);
+        assert_eq!((rows[1].spread, rows[1].value), (None, -33));
+        // The exact solve's line says who moves, and the tiles left.
+        let place = |text: &str, score: i32| magpie_client::types::Move {
+            text: text.into(),
+            ucgi: String::new(),
+            kind: magpie_client::types::MoveKind::Place,
+            score,
+            equity: 0.0,
+            leave: String::new(),
+            leave_value: None,
+            pat: None,
+            raw_equity: None,
+            row: None,
+            col: None,
+            dir: None,
+            tiles: Vec::new(),
+        };
+        let line = magpie_client::types::EndgameLine {
+            value: 29,
+            exact: 2,
+            depth: 6,
+            provisional: false,
+            plain_static_gap: None,
+            moves: vec![
+                magpie_client::types::EndgameMove {
+                    mv: place("O11 SPAER", 46),
+                    player: 1,
+                    opponent_rack: None,
+                    rack_points: None,
+                },
+                magpie_client::types::EndgameMove {
+                    mv: place("3H GAIR", 13),
+                    player: 0,
+                    opponent_rack: Some("NR".into()),
+                    rack_points: Some(4),
+                },
+            ],
+        };
+        let solved: Vec<(String, Option<i32>, i32)> = line_rows_from_solve(&line, &start)
+            .into_iter()
+            .map(|row| (row.text, row.spread, row.value))
+            .collect();
+        assert_eq!(
+            solved,
+            [
+                ("O11 SPAER".to_string(), Some(94), -46),
+                ("3H GAIR".to_string(), Some(107), -33),
+                ("(NR)".to_string(), Some(111), -29),
+            ]
+        );
     }
 
     #[test]

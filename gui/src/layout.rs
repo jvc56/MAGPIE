@@ -531,6 +531,7 @@ impl Layout {
 
     /// Whether the History and Engine tabs are in boxes of their own, both
     /// shown at once.
+    #[cfg(test)]
     pub fn tabs_apart(&self) -> bool {
         match (self.find(PanelId::History), self.find(PanelId::Engine)) {
             (Some((history_column, history_slot, _)), Some((engine_column, engine_slot, _))) => {
