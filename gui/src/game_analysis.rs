@@ -10,7 +10,7 @@
 //! (`src/impl/analyze.c`, `compute_mistake_size`), with best, strong and
 //! brilliant added.
 
-use crate::review::{analysis_slot, SavedAnalysis};
+use crate::review::{analysis_slot, SavedAnalysis, SPOILERS_HIDDEN};
 use crate::state::{snapshot_choices, AnalysisKind, AppState, Choice, SimStatus};
 use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
@@ -21,6 +21,28 @@ use magpie_client::types::{
 };
 use magpie_client::AnalysisHandle;
 use serde::{Deserialize, Serialize};
+
+/// What marks Analyze game's key for a phony that stayed on, analyzed as
+/// challenged off.
+const PHONY_OFF: &str = "phony-off|";
+
+/// Whether Analyze game takes `analysis`, kept for a turn whose move played
+/// is `played`, rather than searching the turn: always its own; the
+/// turn's own when `reuses` (Settings ▸ Analysis) and it values the move
+/// played, so that it can grade it.
+fn takes_kept(analysis: &SavedAnalysis, reuses: bool, played: &MoveKey) -> bool {
+    if !analysis.own {
+        return true;
+    }
+    let rules = GradeRules {
+        spread: 0,
+        bag: 0,
+        endgame_spread: true,
+        sized: true,
+        phony: false,
+    };
+    reuses && grade_turn(&analysis.choices, played, rules).is_some()
+}
 
 /// Macondo's mistake scale (domino14/macondo, gameanalysis), as the
 /// engine's analyze grades (analyze.c, compute_mistake_size): win % lost
@@ -347,11 +369,24 @@ fn sized(lost: f64, optimal: f64, small: f64, medium: f64) -> Grade {
     }
 }
 
-/// An endgame move that keeps the result, graded by the points it loses
-/// as equity lost is: under EQUITY_OPTIMAL optimal, then sized by
-/// EQUITY_SMALL and EQUITY_MEDIUM.
+/// A win % limit as an endgame's points, at WIN_TO_EQUITY points a percent,
+/// to the nearest whole point: 0.25% is 1, 3% is 7 and 7% is 16.
+fn endgame_points(win: f64) -> f64 {
+    (win * WIN_TO_EQUITY).round()
+}
+
+/// An endgame move that keeps the result, graded by the points it loses as
+/// equity lost, on the win % scale converted to points: under 1 optimal,
+/// up to 7 an inaccuracy, up to 16 a mistake, more a blunder. So its
+/// grade, and so the mistake index, matches its equity lost as a sim's
+/// play losing that equity's worth of win % would be graded.
 pub fn endgame_points_grade(lost: i32) -> Grade {
-    sized(f64::from(lost), EQUITY_OPTIMAL, EQUITY_SMALL, EQUITY_MEDIUM)
+    sized(
+        f64::from(lost),
+        endgame_points(WIN_OPTIMAL),
+        endgame_points(WIN_SMALL),
+        endgame_points(WIN_MEDIUM),
+    )
 }
 
 /// A play graded optimal, marked great or brilliant by how far behind the
@@ -598,7 +633,7 @@ impl AppState {
         // phony that stayed on is analyzed as challenged off, apart from
         // the turn's analysis as played (and from older results).
         let stayed_phony = if phony && record.played_move(at).is_some() {
-            "phony-off|"
+            PHONY_OFF
         } else {
             ""
         };
@@ -609,6 +644,39 @@ impl AppState {
         );
         let played = played_text(kind, text, phony);
         Some((kind, key, move_key(&position, &played)?, bag))
+    }
+
+    /// The key of the kept analysis Analyze game takes for event `at`
+    /// rather than searching the turn: its own from before, or the turn's
+    /// own, run by the user, when Settings ▸ Analysis reuses that kind and
+    /// it values the move played (it can grade it). One run with spoilers
+    /// hidden is kept under Analyze game's key too. `None`: the turn is to
+    /// be searched.
+    fn reusable_analysis(mut self, record: &GameRecord, at: usize) -> Option<String> {
+        let (kind, key, played, _) = self.turn_slot(record, at)?;
+        let reuses = {
+            let settings = self.settings.read();
+            match kind {
+                AnalysisKind::Sim => settings.analysis_reuse_sim,
+                AnalysisKind::Peg => settings.analysis_reuse_peg,
+                AnalysisKind::Endgame => settings.analysis_reuse_endgame,
+                AnalysisKind::Infer => false,
+            }
+        };
+        if let Some(analysis) = self.saved_analysis(&key) {
+            return takes_kept(&analysis, reuses, &played).then_some(key);
+        }
+        // A phony that stayed on is analyzed as challenged off, which no
+        // analysis at the turn is.
+        if key.contains(PHONY_OFF) {
+            return None;
+        }
+        let analysis = self
+            .saved_analysis(&format!("{key}{SPOILERS_HIDDEN}"))
+            .filter(|analysis| analysis.own && takes_kept(analysis, reuses, &played))?;
+        crate::persist::save_analysis(&key, &analysis);
+        self.saved.write().insert(key.clone(), analysis);
+        Some(key)
     }
 
     /// The letter distribution of `lexicon`: the game shown's, or one
@@ -867,20 +935,17 @@ impl AppState {
                     .is_some_and(|event| analyzed.get(event.player).copied().unwrap_or(false))
             })
             .collect();
-        let todo: Vec<usize> = turns
-            .iter()
-            .copied()
-            .filter(|at| {
-                self.turn_slot(record, *at)
-                    .is_some_and(|(_, key, _, _)| self.saved_analysis(&key).is_none())
-            })
-            .collect();
-        // The turns analyzed before count as run now, and grade too.
-        let kept: Vec<String> = turns
-            .iter()
-            .filter_map(|at| self.turn_slot(record, *at).map(|(_, key, _, _)| key))
-            .filter(|key| self.saved_analysis(key).is_some())
-            .collect();
+        // The turns analyzed before, or with an analysis of their own that
+        // Settings ▸ Analysis reuses, count as run now, and grade too.
+        let mut todo = Vec::new();
+        let mut kept = Vec::new();
+        for &at in &turns {
+            match self.reusable_analysis(record, at) {
+                Some(key) => kept.push(key),
+                None if self.turn_slot(record, at).is_some() => todo.push(at),
+                None => {}
+            }
+        }
         self.ran_analyses.write().extend(kept);
         self.review_tab.set(Some(tab_id));
         let total = turns.len();
@@ -981,6 +1046,7 @@ impl AppState {
                                         ..status
                                     },
                                     inference,
+                                    own: false,
                                 }
                                 .trimmed(Some(&turn.played));
                                 crate::persist::save_analysis(&turn.key, &analysis);
@@ -1530,6 +1596,54 @@ mod tests {
     }
 
     #[test]
+    fn analyze_game_reuses_a_turns_own_analysis_only_when_set_to() {
+        let best = play("A", 0.0, 60.0, 1);
+        let made = play("B", 0.0, 55.0, 2);
+        let other = play("C", 0.0, 50.0, 3);
+        let analysis = |choices: Vec<Choice>, own: bool| SavedAnalysis {
+            choices,
+            status: SimStatus::default(),
+            inference: None,
+            own,
+        };
+        let played = made.mv.key();
+        let with_made = analysis(vec![best.clone(), made.clone()], true);
+        let without = analysis(vec![best.clone(), other], true);
+        // The turn's own sim, with the move played: reused when set to.
+        assert!(takes_kept(&with_made, true, &played));
+        assert!(!takes_kept(&with_made, false, &played));
+        // Without the move played it can't grade the turn.
+        assert!(!takes_kept(&without, true, &played));
+        // The move played there, but not valued (a sim that never got to
+        // it): no grade either.
+        let mut unvalued = made.clone();
+        unvalued.win_pct = None;
+        assert!(!takes_kept(&analysis(vec![best.clone(), unvalued], true), true, &played));
+        // Analyze game's own, or one kept before analyses were marked, is
+        // always taken.
+        assert!(takes_kept(&analysis(vec![best, made], false), false, &played));
+    }
+
+    #[test]
+    fn an_endgames_points_limits_are_the_win_limits_converted() {
+        let grades: Vec<Grade> = [0, 1, 7, 8, 16, 17]
+            .into_iter()
+            .map(endgame_points_grade)
+            .collect();
+        assert_eq!(
+            grades,
+            [
+                Grade::Optimal,
+                Grade::Small,
+                Grade::Small,
+                Grade::Medium,
+                Grade::Medium,
+                Grade::Large
+            ]
+        );
+    }
+
+    #[test]
     fn an_endgame_grades_by_result_and_with_spread_on_by_spread() {
         let line = |value| EndgameChoice {
             value,
@@ -1563,13 +1677,14 @@ mod tests {
         assert_eq!(grade(0, 0, false), Grade::Optimal);
         // On the result alone, B keeps the win.
         assert_eq!(grade(1, 0, false), Grade::Optimal);
-        // Graded on points, its 10 lost are an inaccuracy, as 10 equity.
-        assert_eq!(grade(1, 0, true), Grade::Small);
+        // Graded on points, its 10 lost are a mistake: 7 is 3% win at
+        // 2.26 points a percent, 16 is 7%.
+        assert_eq!(grade(1, 0, true), Grade::Medium);
         // From 0, C loses the game that A wins.
         assert_eq!(grade(2, 0, false), Grade::Large);
         // Far ahead, C still wins: graded by the 22 points it costs.
         assert_eq!(grade(2, 100, false), Grade::Optimal);
-        assert_eq!(grade(2, 100, true), Grade::Medium);
+        assert_eq!(grade(2, 100, true), Grade::Large);
         // The spread lost is the equity lost, however the result grades.
         let lost = grade_turn(
             &choices,

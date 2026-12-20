@@ -662,6 +662,14 @@ pub struct Settings {
     pub analysis_rlamc: crate::game_analysis::AnalysisRlamc,
     pub analysis_rlamc_bag: u32,
     pub analysis_sized: bool,
+    /// Whether Analyze game takes a turn's own sim, pre-endgame solve and
+    /// endgame solve, one run at the turn rather than by Analyze game, in
+    /// place of searching the turn again: each on at first. Off, it
+    /// searches that kind of turn itself, and its analysis replaces the
+    /// turn's.
+    pub analysis_reuse_sim: bool,
+    pub analysis_reuse_peg: bool,
+    pub analysis_reuse_endgame: bool,
     /// Whether the win % graph shows under the history's analysis summary,
     /// and under a game's turns in a report (win_graph.rs); hidden, its
     /// heading's Show shows it.
@@ -1416,6 +1424,9 @@ impl Default for Settings {
             analysis_rlamc: crate::game_analysis::AnalysisRlamc::Late,
             analysis_rlamc_bag: 11,
             analysis_sized: true,
+            analysis_reuse_sim: true,
+            analysis_reuse_peg: true,
+            analysis_reuse_endgame: true,
             win_graph_history: true,
             win_graph_report: true,
             analysis_follow: true,

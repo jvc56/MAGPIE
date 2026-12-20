@@ -579,6 +579,9 @@ function installDock(report) {
   // scaled: the groups are measured once, when the tiles
   // or their font change (data-measure, or a font loading), and the size
   // is then found by arithmetic, so resizing the window forces no layout.
+  // The largest size is for a panel half the columns' height (its place
+  // over the notes): a taller one, the notes hidden or its divider dragged
+  // down, lets them grow in proportion, so they fill it.
   // Narrow screens scroll, at UNSEEN_NARROW_PX.
   const UNSEEN_LEAST_PX = 12, UNSEEN_MOST_PX = 28, UNSEEN_NARROW_PX = 20, UNSEEN_STEPS = 12;
   const UNSEEN_WIDTH_SLACK = 0.97, UNSEEN_SHRINKS = 4, UNSEEN_SHRINK = 0.94;
@@ -633,7 +636,11 @@ function installDock(report) {
         unseenObserver.observe(body);
       }
       const least = parseFloat(strip.dataset.minPx) || UNSEEN_LEAST_PX;
-      const most = Math.max(least, parseFloat(strip.dataset.maxPx) || UNSEEN_MOST_PX);
+      const dock = strip.closest(".dock");
+      const top = dock ? parseFloat(dock.style.getPropertyValue("--stack-top")) || 0 : 0;
+      const half = Math.max(1, (window.innerHeight - top) / 2);
+      const tall = Math.max(1, body.clientHeight / half);
+      const most = Math.max(least, (parseFloat(strip.dataset.maxPx) || UNSEEN_MOST_PX) * tall);
       let px = Math.min(most, Math.max(least, UNSEEN_NARROW_PX));
       if (!narrow) {
         // Measured again when the tiles change, or when the first group's

@@ -655,9 +655,9 @@ mod tests {
         let mut report = AnalysisReport {
             analyzed: [true, false],
             turns: vec![
-                // 20 points lost, the result kept: a blunder before, now a
-                // mistake, as 20 equity lost is.
-                turn("large", 40, 20, 0.0),
+                // 10 points lost, the result kept: an inaccuracy by the
+                // limits before, a mistake now (over 7 points, 3% win).
+                turn("small", 40, 30, 0.0),
                 // The result lost: still a blunder.
                 turn("large", 5, -5, 100.0),
                 // Unsized, or graded on the result: kept.

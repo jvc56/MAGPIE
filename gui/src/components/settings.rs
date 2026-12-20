@@ -1677,7 +1677,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             onchange: move |tiles: f64| settings.write().analysis_peg_max_bag = tiles as u32,
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "Win or loss: a move that keeps the result is optimal however many points it costs, and one that loses it is a blunder. Exact spread also sizes a mistake that keeps the result by the points it costs, as equity lost is sized: up to 15 an inaccuracy, up to 30 a mistake, more a blunder", "Grade endgames on:" }
+            span { class: "setting-label", title: "Win or loss: a move that keeps the result is optimal however many points it costs, and one that loses it is a blunder. Exact spread also sizes a mistake that keeps the result by the points it costs, as the win % scale at 2.26 points a percent: up to 7 an inaccuracy, up to 16 a mistake, more a blunder", "Grade endgames on:" }
             select {
                 onchange: move |event| settings.write().analysis_endgame_spread = event.value() == "spread",
                 option { value: "result", selected: !current.analysis_endgame_spread, "Win or loss" }
@@ -1712,6 +1712,24 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             title: "Macondo's scale: up to 3% win lost is an inaccuracy, up to 7% a mistake, more a blunder; the summary adds the mistake index. Off, each is just a mistake",
             checked: current.analysis_sized,
             onchange: move |on| settings.write().analysis_sized = on,
+        }
+        CheckSetting {
+            label: "Reuse my sims",
+            title: "A turn you simulated yourself, at the plies Simulation sets, is graded by your sim rather than simulated again, if your sim has the move played (spoilers hidden or not). Off, Analyze game simulates it, and its sim replaces yours",
+            checked: current.analysis_reuse_sim,
+            onchange: move |on| settings.write().analysis_reuse_sim = on,
+        }
+        CheckSetting {
+            label: "Reuse my pre-endgame solves",
+            title: "A turn whose pre-endgame you solved yourself, by win % (Ignore spread on), is graded by your solve rather than solved again, if it has the move played. Off, Analyze game solves it, and its solve replaces yours",
+            checked: current.analysis_reuse_peg,
+            onchange: move |on| settings.write().analysis_reuse_peg = on,
+        }
+        CheckSetting {
+            label: "Reuse my endgame solves",
+            title: "A turn whose endgame you solved yourself is graded by your solve rather than solved again, if it has the move played. Off, Analyze game solves it, and its solve replaces yours",
+            checked: current.analysis_reuse_endgame,
+            onchange: move |on| settings.write().analysis_reuse_endgame = on,
         }
         CheckSetting {
             label: "Win % graph under the history's summary",

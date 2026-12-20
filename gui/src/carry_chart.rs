@@ -193,6 +193,7 @@ impl AppState {
                         ..SimStatus::default()
                     },
                     inference,
+                    own: false,
                 };
                 if found {
                     crate::persist::save_analysis(&key, &analysis);

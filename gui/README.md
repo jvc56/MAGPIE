@@ -163,7 +163,14 @@ History, the game's moves and its analysis; and Engine, the analyses of the
 turn shown. Analyze… (in the bar at the history's foot) asks whose moves to
 analyze, both players' or one's, and analyzes each of their turns that has
 a recorded rack and no analysis kept, each at its own position, and the turns can be
-visited meanwhile. A game whose every turn has its analysis kept says it
+visited meanwhile. A turn's own sim, pre-endgame solve or endgame solve
+(one run at the turn, spoilers hidden or not, of the kind and slot Analyze
+game would run: a sim at the plies set, a pre-endgame solve by win %)
+counts as its analysis if it has the move played, unless Settings ▸
+Analysis's Reuse my sims, Reuse my pre-endgame solves or Reuse my endgame
+solves is off for its kind; then Analyze game runs its own, which
+replaces the turn's. Analyses kept before they were marked as the turn's
+own or Analyze game's count as Analyze game's. A game whose every turn has its analysis kept says it
 was already fully analyzed. A phony is analyzed as challenged off, whether it was
 or stayed on the board, so a phony that stayed on is never graded great
 or brilliant: simulated as a pass that showed its tiles, which the opponent's RLAMC searches then deal
@@ -200,9 +207,11 @@ line's `analyze -mistakes true` grades them: optimal under 0.25% win lost
 ?? a blunder (more). With more than 7 tiles in the bag and the best move
 under 0.5% or over 99.5% to win, equity lost grades instead (under 1 point
 optimal, then up to 15 and 30 points). In an endgame a move that loses the
-result is a blunder; one that keeps it is sized by the points it costs, as
-equity lost is (under 1 optimal, then up to 15 and 30 points; a report
-read that sized one by the earlier limits, 7 and 15, is graded again), or
+result is a blunder; one that keeps it is sized by the points it costs,
+on the win % scale converted at 2.26 points a percent to the nearest
+point (under 1 optimal, then up to 7 and 16 points, as 0.25%, 3% and 7%;
+a report read that sized one otherwise is graded again), so its grade
+and its mistake index match its equity lost, or
 with Grade endgames on Win or loss is optimal
 however many points it costs. An endgame turn's spread lost is its
 equity lost (whichever way it is graded), and the result it loses its win
