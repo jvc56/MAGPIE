@@ -11,6 +11,7 @@ use crate::components::{
 use crate::layout::{Layout, PanelId, Slot};
 use crate::notes::NoteBox;
 use crate::state::{AppState, Tab};
+use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 
 const MAIN_CSS: Asset = asset!("/assets/main.css");
@@ -140,6 +141,20 @@ pub fn App() -> Element {
         div {
             class: "app tiles-{tile_style} blanks-{blanks} blank-mark-{blank_mark} {tile_values} {summary_class}",
             style: "--column-gap: {column_gap}px; --report-width: {report_width}px; --tile-text-scale: {tile_scale}; --rack-scale: {rack_scale}; --rack-grow: {rack_grow}; --blank-mark-scale: {blank_mark_scale};",
+            // GCG files dropped anywhere on the window open as the files the
+            // system sends do (AppState::open_dropped_files). The dialogs'
+            // drop zones keep their own drops; a tab or a tile dragged
+            // carries no files.
+            ondragover: move |event| event.prevent_default(),
+            ondrop: move |event| async move {
+                let files = event.files();
+                if files.is_empty() {
+                    return;
+                }
+                event.prevent_default();
+                let (read, failed) = read_dropped_files(files).await;
+                state.open_dropped_files(read, failed);
+            },
             // Zen mode (components/zen.rs) in place of the menus and panels.
             if zen {
                 crate::components::zen::ZenView {}
@@ -154,6 +169,46 @@ pub fn App() -> Element {
             Dialogs {}
         }
     }
+}
+
+/// The games in files dropped on the window, `(text, name)`, the name a
+/// full path where the platform gives one (the desktop), so that Save
+/// writes back to the file; and why each other file wasn't read. Only GCG
+/// and CGP files (or plain text) are read.
+async fn read_dropped_files(
+    files: Vec<dioxus::html::FileData>,
+) -> (Vec<(String, String)>, Vec<String>) {
+    let mut read = Vec::new();
+    let mut failed = Vec::new();
+    for file in files {
+        let name = file.name();
+        if !is_game_file(&name) {
+            failed.push(format!("{name}: not a GCG file."));
+            continue;
+        }
+        match file.read_string().await {
+            Ok(text) => {
+                let path = file.path();
+                let source = if path.is_absolute() {
+                    path.to_string_lossy().to_string()
+                } else {
+                    name
+                };
+                read.push((text, source));
+            }
+            Err(failure) => failed.push(format!("{name}: {failure}")),
+        }
+    }
+    (read, failed)
+}
+
+/// Whether a file dropped on the window, by its name, holds a game: a
+/// GCG, a CGP, or plain text, as the Open GCG dialog's chooser takes.
+fn is_game_file(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [".gcg", ".cgp", ".txt"]
+        .iter()
+        .any(|extension| name.ends_with(extension))
 }
 
 /// The tiles' and labels' fonts. A component of its own, with no props,
@@ -385,6 +440,27 @@ fn DockPanel(slot: Slot, flex: String, #[props(default)] hidden: bool) -> Elemen
                     (None, _) => rsx! { ScoresPanel {} },
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_game_file;
+
+    #[test]
+    fn only_games_dropped_on_the_window_are_read() {
+        for name in ["11-Clinchy.gcg", "GAME.GCG", "position.cgp", "notes.txt"] {
+            assert!(is_game_file(name), "{name}");
+        }
+        for name in [
+            "board.png",
+            "games.zip",
+            "gcg",
+            "a.gcg.bak",
+            "California-Open-2026-GCGs",
+        ] {
+            assert!(!is_game_file(name), "{name}");
         }
     }
 }

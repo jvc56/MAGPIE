@@ -2279,6 +2279,11 @@ pub struct AppState {
     /// An endgame line shown on the board through some of its moves: the
     /// line's first move (`ucgi`) and how many moves.
     pub line_preview: Signal<Option<(String, usize)>>,
+    /// The move lists' filter (move_filter.rs), as typed, and whether its
+    /// box shows: hidden until Ctrl+H or the lists' Filter chip opens it,
+    /// and hidden again, cleared, by Escape or its Clear.
+    pub move_filter: Signal<String>,
+    pub filter_shown: Signal<bool>,
     /// A pre-endgame draw's line shown on the board through some of its
     /// moves, after the play (peg_outcomes.rs).
     pub peg_line: Signal<Option<PegLinePreview>>,
@@ -2409,6 +2414,8 @@ impl AppState {
             definitions_download: Signal::new(None),
             manifest_revision: Signal::new(0),
             line_preview: Signal::new(None),
+            move_filter: Signal::new(String::new()),
+            filter_shown: Signal::new(false),
             peg_line: Signal::new(None),
             infer_sort: Signal::new((crate::components::choices::InferSort::Kept, true)),
             rack_sort: Signal::new((crate::components::choices::RackSort::Pct, true)),
@@ -3029,27 +3036,54 @@ impl AppState {
 
     /// Opens the GCG files the app was asked to open (platform/
     /// opened_files.rs: named on its command line, or sent by the system
-    /// while it starts or runs) as Open GCG opens files chosen: the first
-    /// in the tab shown when that holds a new game with nothing in it yet,
-    /// else in a new tab, and the rest each in a new tab. A file a tab has
-    /// open already, without changes, shows that tab instead. With no
-    /// dialog open, what doesn't open is said in a message.
-    pub fn open_waiting_files(mut self) {
+    /// while it starts or runs), as `open_files_from_outside` says.
+    pub fn open_waiting_files(self) {
         let paths = crate::platform::opened_files::take();
         if paths.is_empty() {
             return;
         }
         let mut files = Vec::new();
         let mut failed = Vec::new();
-        let mut open_already = None;
         for path in paths {
-            if let Some(tab) = self.open_tab_of(&path, None) {
-                open_already.get_or_insert(tab);
-                continue;
-            }
             match crate::platform::read_file(&path) {
                 Some(text) => files.push((text, path)),
                 None => failed.push(format!("{path}: the file can't be read.")),
+            }
+        }
+        self.open_files_from_outside(files, failed);
+    }
+
+    /// Opens GCG files dropped on the window, `(text, name)` (the name a
+    /// full path on the desktop), as the files the system sends open; the
+    /// files that couldn't be read are in `failed`.
+    pub fn open_dropped_files(self, files: Vec<(String, String)>, failed: Vec<String>) {
+        if files.is_empty() && failed.is_empty() {
+            return;
+        }
+        if !self.ready_for_files() {
+            self.report(
+                "A game is loading or MAGPIE is choosing its move: drop the games again when it's done.",
+            );
+            return;
+        }
+        self.open_files_from_outside(files, failed);
+    }
+
+    /// Opens GCG files, `(text, name)`, that come from outside the app: the
+    /// first in the tab shown when that holds a new game with nothing in it
+    /// yet, else in a new tab, and the rest each in a new tab. A file a tab
+    /// has open already, without changes, shows that tab instead. What
+    /// doesn't open (with `failed`, the files that couldn't be read) is said
+    /// in a message.
+    fn open_files_from_outside(mut self, found: Vec<(String, String)>, mut failed: Vec<String>) {
+        let mut files = Vec::new();
+        let mut open_already = None;
+        for (text, path) in found {
+            match self.open_tab_of(&path, None) {
+                Some(tab) => {
+                    open_already.get_or_insert(tab);
+                }
+                None => files.push((text, path)),
             }
         }
         let Some(engine) = self.engine().filter(|_| !files.is_empty()) else {

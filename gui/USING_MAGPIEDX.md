@@ -62,10 +62,11 @@ arrangement of columns that gives the board the most room in your window.
 new tab… (Ctrl+Shift+N). Pick the lexicon, the challenge rule, the
 opponent (another player, or MAGPIE) and the players' names.
 
-**A GCG file.** Choose **MAGPIEdx ▸ Open GCG…** (Ctrl+O) and drop files on
-its drop zone or choose them. You can also paste GCG text, a CGP or a
-share link into the box under it. Several files open in tabs of their
-own.
+**A GCG file.** Drop GCG files anywhere on the window, or choose
+**MAGPIEdx ▸ Open GCG…** (Ctrl+O) and drop files on its drop zone or
+choose them. You can also paste GCG text, a CGP or a share link into the
+box under it. Several files open in tabs of their own. Files dropped on
+the window open as files from the Finder do (below).
 
 On desktop, GCG files also open the way documents do: name them when you
 start the app (`magpiedx game1.gcg game2.gcg`), or on a Mac open them with
@@ -379,6 +380,14 @@ bingo chance (PnB), which it hides apart.
 - **Add Move** (or Enter in the Move box) adds a play you type, at its
   rank.
 - **Clear list** empties the list until **Generate** (Ctrl+G).
+- **Filter** (Ctrl+H) opens a box over the list that keeps only the plays
+  you name, as the command line's `shmoves` does: a square (`8D`) for the
+  plays starting there, a word's first letters (`ZO`, played-through
+  letters included), both (`4K OY`), `-` for exchanges and passes (`- OO`
+  for exchanges of tiles starting OO), or a number (`5`) for the first
+  plays. It works in Moves, Sim, and the PEG and Endgame lists, and is
+  hidden until you open it. A line under the box says what it keeps, and
+  Escape or **Clear** empties and hides it.
 - Select plays and use the bar that appears to **Sim** just those plays
   (or solve the **PEG** or **Endgame** over them, when the bag allows),
   **Commit** one, or **Remove** them.
@@ -527,13 +536,17 @@ For most pre-endgames with 1 or 2 tiles in the bag, and a full solve with
 
 - Plays are grouped by how deep they've been solved and ranked by win %.
   Each shows its wins, ties and losses across the draws.
-- Click a play to see its draws: the tiles drawn, the result or final
-  spread, how many of the possible draws go that way, and the best line,
-  when the solve found it.
-- Click a draw to open its line move by move, and choose a move to see the
-  board after it. A draw whose best line the solve didn't find is solved
-  exactly when you open it, which takes a moment: you then see its exact
-  final spread and best line.
+- Click a play to see its draws, in the Endgame tab's columns: ✓ when the
+  draw's spread is exact or ≈ when it's an estimate, the tiles drawn, how
+  many of the possible draws go that way (W), the opponent's reply and its
+  score when the solve found the best line, the final spread (or the
+  result), the value (how much spread the draw's endgame gains or loses)
+  and the depth it was searched to.
+- Click a draw to open the rest of its line, a move a row with the spread
+  and value after each, as in the Endgame tab, and choose a move to see
+  the board after it. A draw whose best line the solve didn't find is
+  solved exactly when you open it, which takes a moment: its row then
+  shows the exact spread, the reply and a ✓.
 - While it runs, the **In progress** table shows what the solve is working
   on.
 

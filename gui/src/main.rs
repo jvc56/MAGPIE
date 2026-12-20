@@ -23,6 +23,7 @@ mod lifecycle;
 mod live;
 mod notes;
 mod output_format;
+mod move_filter;
 mod peg_table;
 mod persist;
 mod platform;

@@ -2545,6 +2545,56 @@ td.ply {
   font-size: 12px;
 }
 
+.setting-chips .filter-chip {
+  min-height: 26px;
+  font-size: 12px;
+}
+
+.setting-chips .filter-chip[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+/* The move lists' filter (move_filter.rs), over the list when Ctrl+H or
+   the Filter chip opens it: the box, how many plays it keeps, Clear, and
+   under them what it keeps in words, or why the text isn't a filter. */
+.move-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.move-filter input {
+  flex: 1 1 14em;
+  min-width: 8em;
+  font-family: var(--mono);
+}
+
+.move-filter input.invalid {
+  border-color: var(--loss);
+}
+
+.move-filter .filter-count {
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.move-filter .filter-reading {
+  flex-basis: 100%;
+}
+
+.move-filter .filter-reading.error-text {
+  color: var(--loss);
+}
+
+.filter-empty {
+  margin: 0;
+  padding: 12px 14px;
+}
+
 .empty {
   padding: 16px;
 }
@@ -4624,8 +4674,10 @@ body.tile-dragging * {
   margin: 8px 0;
 }
 
-/* Each draw on one line, under short headings: the draw, S(pread),
-   W(eight); a draw clicked opens its line under it, a move a row. */
+/* Each draw on one line, in the Endgame tab's columns: whether its
+   spread is exact, the draw, its W(eight), the reply and its score, the
+   spread, value and depth; a draw clicked opens the rest of its line
+   under it, a move a row. */
 .peg-outcomes th {
   position: static;
   box-shadow: none;
@@ -4667,20 +4719,8 @@ body.tile-dragging * {
 .peg-outcomes .step-number {
   display: inline-block;
   min-width: 2.5ch;
+  margin-right: 0.6ch;
   text-align: right;
-}
-
-.peg-outcomes .step-who {
-  display: inline-block;
-  min-width: 6em;
-  margin: 0 8px 0 6px;
-  vertical-align: bottom;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--muted);
-  font-family: var(--sans);
-  font-size: 12px;
 }
 
 .peg-outcomes-bar {

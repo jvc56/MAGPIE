@@ -2242,6 +2242,21 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 onclick: move |_| dialog.set(Some(Dialog::Settings(section))),
                 "More"
             }
+            if matches!(tab, EngineTab::Moves | EngineTab::Sim | EngineTab::Solve) {
+                {
+                    let open = *state.filter_shown.read() || !state.move_filter.read().trim().is_empty();
+                    rsx! {
+                        button {
+                            class: "quiet filter-chip",
+                            r#type: "button",
+                            "aria-pressed": open,
+                            title: if open { "Clear the filter and hide it (Escape in the filter)" } else { "Filter the list: by a square, a word's start, exchanges or how many (Ctrl+H)" },
+                            onclick: move |_| if open { state.close_filter() } else { state.open_filter() },
+                            "Filter"
+                        }
+                    }
+                }
+            }
             if tab == EngineTab::Moves {
                 button {
                     class: "quiet clear-list",
