@@ -91,6 +91,7 @@ typedef struct PlayChooserBenchmarkAtomicStats {
   _Atomic uint64_t sim_iterations;
   _Atomic uint64_t sim_nodes;
   _Atomic uint64_t sim_inferences;
+  _Atomic uint64_t sim_census_rollouts;
   _Atomic uint64_t peg_calls;
   _Atomic uint64_t peg_candidate_completions;
   _Atomic uint64_t peg_candidate_events_dropped;
@@ -134,6 +135,7 @@ void play_chooser_benchmark_reset(void) {
   RESET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_iterations);
   RESET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_nodes);
   RESET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_inferences);
+  RESET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_census_rollouts);
   RESET_PLAY_CHOOSER_BENCHMARK_FIELD(peg_calls);
   RESET_PLAY_CHOOSER_BENCHMARK_FIELD(peg_candidate_completions);
   RESET_PLAY_CHOOSER_BENCHMARK_FIELD(peg_candidate_events_dropped);
@@ -161,6 +163,7 @@ void play_chooser_benchmark_get(PlayChooserBenchmarkStats *stats) {
   GET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_iterations);
   GET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_nodes);
   GET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_inferences);
+  GET_PLAY_CHOOSER_BENCHMARK_FIELD(sim_census_rollouts);
   GET_PLAY_CHOOSER_BENCHMARK_FIELD(peg_calls);
   GET_PLAY_CHOOSER_BENCHMARK_FIELD(peg_candidate_completions);
   GET_PLAY_CHOOSER_BENCHMARK_FIELD(peg_candidate_events_dropped);
@@ -737,6 +740,8 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
       strategy->pat_rollout_disabled_classes_mask;
   sim_args.pat_rollout_exact = strategy->pat_rollout_exact;
   sim_args.bag_cycle = strategy->sim_bag_cycle;
+  sim_args.use_census_rollout = strategy->sim_use_census_rollout;
+  sim_args.census_rollout_auto = strategy->sim_census_rollout_auto;
   sim_args.finish_endgame = strategy->sim_finish_endgame;
   if (strategy->sim_lamc_args.enabled) {
     sim_args.lamc_args = strategy->sim_lamc_args;
@@ -757,6 +762,9 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
     play_chooser_benchmark_add(
         &play_chooser_benchmark_stats.sim_nodes,
         sim_results_get_node_count(play_chooser->sim_results));
+    play_chooser_benchmark_add(
+        &play_chooser_benchmark_stats.sim_census_rollouts,
+        sim_results_get_census_rollout(play_chooser->sim_results) ? 1 : 0);
   }
   play_chooser_release_thread_control(strategy, thread_control);
   if (!error_stack_is_empty(error_stack)) {

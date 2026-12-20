@@ -7108,6 +7108,8 @@ static void config_fill_play_chooser_strategy(const Config *config,
       .pat_rollout_exact = players_data_get_pat_rollout_exact(
           config->players_data, player_index),
       .sim_bag_cycle = sim_args.bag_cycle,
+      .sim_use_census_rollout = sim_args.use_census_rollout,
+      .sim_census_rollout_auto = sim_args.census_rollout_auto,
       .sim_finish_endgame = sim_args.finish_endgame,
       .sim_lamc_args = sim_args.lamc_args,
       .sim_rlamc_args = sim_args.rlamc_args,
