@@ -1,8 +1,20 @@
 import { expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-// Opens the app and waits for the engine's first game.
+// Settings a test starts from, as the app saves them: word maps aren't
+// built by themselves, as each test's fresh browser would build CSW24's
+// again, minutes of work no test is about. Version 20 is the settings
+// version they are written in, so no upgrade for an older one runs on them.
+const TEST_SETTINGS = JSON.stringify({ version: 20, buildWordmaps: false });
+
+// Opens the app and waits for the engine's first game. Settings a test
+// saved stay as they are when it reloads.
 export async function openApp(page) {
+  await page.addInitScript((settings) => {
+    if (!localStorage.getItem("magpiedx/settings.json")) {
+      localStorage.setItem("magpiedx/settings.json", settings);
+    }
+  }, TEST_SETTINGS);
   await page.goto("./");
   await expect(page.locator("footer.status")).toContainText("Turn", { timeout: 60_000 });
 }
@@ -18,10 +30,16 @@ export async function expectNoAxeViolations(page, view) {
   expect(summary, `axe-core on ${view}`).toEqual([]);
 }
 
+// The rack's box: the text box, not the Rack panel around it, whose name
+// is the same.
+export function rackInput(page) {
+  return page.getByRole("textbox", { name: "Rack", exact: true });
+}
+
 // Types the rack in its box, which shows in the tiles' place while the
 // rack is empty, or once "Type the rack" opens it.
 export async function setRack(page, rack) {
-  const input = page.getByLabel("Rack", { exact: true });
+  const input = rackInput(page);
   if (!(await input.isVisible())) {
     await page.getByRole("button", { name: "Type the rack" }).click();
   }
@@ -68,5 +86,5 @@ export async function typeRack(page, rack) {
   }
   await page.keyboard.press("Control+a");
   await page.keyboard.type(rack);
-  await expect(page.getByLabel("Rack", { exact: true })).toHaveValue(rack);
+  await expect(rackInput(page)).toHaveValue(rack);
 }

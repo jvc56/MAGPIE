@@ -42,6 +42,9 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   forbidOnly: !!process.env.CI,
+  // In CI, a run that has failed this often stops: tests failing one after
+  // another, each up to its timeout, would otherwise hold the job for hours.
+  maxFailures: process.env.CI ? 8 : 0,
   timeout: 120_000,
   reporter: process.env.CI ? [["line"], ["html", { open: "never" }]] : "list",
   use: {

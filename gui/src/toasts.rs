@@ -1,7 +1,9 @@
 //! Messages: an error, a warning or a note opens a message box over the
 //! app, one at a time, the oldest first, until it is closed (OK, Enter or
 //! Escape) or what caused it is put right (its tag). The keyboard then goes
-//! back where it was.
+//! back where it was. A note following a word map build is no box: it
+//! shows in a corner, over nothing, with the build's progress, until it is
+//! closed, and the app goes on being used under it.
 
 use crate::state::AppState;
 use dioxus::prelude::*;
@@ -196,17 +198,30 @@ impl AppState {
 
 /// The first message in a box over the app, the others waiting their
 /// turn. The engine failing to start shows first, for as long as it lasts,
-/// until its box is closed.
+/// until its box is closed. Word map builds' notes show in a corner
+/// instead, each its own, blocking nothing.
 #[component]
 pub fn Toasts() -> Element {
     let state = use_context::<AppState>();
-    let toasts = state.toasts.read().clone();
+    let (builds, toasts): (Vec<Toast>, Vec<Toast>) = state
+        .toasts
+        .read()
+        .iter()
+        .cloned()
+        .partition(|toast| toast.build.is_some());
     let engine_error = state.engine_error.read().clone();
     let mut engine_seen = use_signal(|| None::<String>);
     let engine_error = engine_error.filter(|error| engine_seen.read().as_ref() != Some(error));
     let first = toasts.first().cloned();
     let waiting = toasts.len().saturating_sub(1);
     rsx! {
+        if !builds.is_empty() {
+            div { class: "build-notes",
+                for toast in builds {
+                    BuildNote { key: "{toast.id}", toast }
+                }
+            }
+        }
         if let Some(error) = engine_error {
             MessageBox {
                 kind: ToastKind::Error,
@@ -313,6 +328,36 @@ fn MessageBox(
                         "OK"
                     }
                 }
+            }
+        }
+    }
+}
+
+/// A word map build's note in the corner: its text and the build's
+/// progress, and a button that closes it (the build goes on). A status, not
+/// a dialog: it takes neither the keyboard nor the pointer from the app.
+#[component]
+fn BuildNote(toast: Toast) -> Element {
+    let state = use_context::<AppState>();
+    let id = toast.id;
+    rsx! {
+        div {
+            class: "build-note",
+            role: "status",
+            "aria-live": "polite",
+            div { class: "build-note-head",
+                p { class: "message-text", "{toast.text}" }
+                button {
+                    r#type: "button",
+                    class: "quiet build-note-close",
+                    title: "Close this note; the word map goes on building",
+                    "aria-label": "Close the note",
+                    onclick: move |_| state.dismiss_toast(id),
+                    "✕"
+                }
+            }
+            if let Some(progress) = toast.build {
+                BuildMeter { progress }
             }
         }
     }

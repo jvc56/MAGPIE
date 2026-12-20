@@ -429,7 +429,12 @@ fn DockPanel(slot: Slot, flex: String, #[props(default)] hidden: bool) -> Elemen
             } else {
                 span { class: "grip corner-grip", title: "Drag to move this panel", "aria-hidden": "true", "⠿" }
             }
-            div { class: "dock-body", style: "{body_style}",
+            div {
+                class: "dock-body",
+                style: "{body_style}",
+                // The unseen tiles hold nothing that takes the keyboard, so
+                // their box does, to scroll them where they overflow.
+                tabindex: (shown.is_none() && lead == PanelId::Unseen).then_some("0"),
                 match (shown, lead) {
                     (Some(Tab::History), _) => rsx! { HistoryPanel {} },
                     (Some(Tab::Engine), _) => rsx! { EnginePanel {} },

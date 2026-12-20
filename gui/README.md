@@ -923,8 +923,11 @@ builds a lexicon's word map when a game is started, opened or switched to
 in it and it has none or one out of date, with a note saying so: move generation and sims run about
 3 times as fast, for about 50 to 520 MB of disk per lexicon (180 MB for
 CSW24), and how to delete a word map (the ⋯ menu at the end of its row in
-Lexicons). The note's bar shows how far the build has come and how long it
-has taken, with Stop, then how long it took. Until it's built, analysis
+Lexicons). The note shows in the bottom corner, over nothing, so the app
+is used as before while it builds, and ✕ closes it (the build goes on);
+its bar shows how far the build has come and how long it has taken, with
+Stop, then how long it took. Other messages open a box over the app until
+OK. Until it's built, analysis
 runs without it (on the web, it waits).
 Downloading a lexicon builds none. A word map deleted is built again the
 next time a game in its lexicon starts or opens; turn the setting off to

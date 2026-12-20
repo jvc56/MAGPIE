@@ -64,12 +64,14 @@ test("Enter lists a typed move and Ctrl+Enter commits it", async ({ page }) => {
 });
 
 test("Enter lists a move the list doesn't have, at its rank", async ({ page }) => {
-  // Plays: 15, from its field under Moves.
-  await tabTo(page, "Plays");
+  // Plays: 15, from its chip under Moves, which opens a field to type in.
+  await tabTo(page, /^Plays: /);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("spinbutton", { name: "Plays", exact: true })).toBeFocused();
   await page.keyboard.press("Control+a");
   await page.keyboard.type("15");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("spinbutton", { name: "Plays", exact: true })).toHaveValue("15");
+  await expect(page.getByRole("button", { name: "Plays: 15 plays", exact: true })).toBeVisible();
   await typeRack(page, "AEINRST");
   await page.keyboard.press("Enter");
   const rows = page.locator("table.choices tbody tr");

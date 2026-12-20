@@ -341,7 +341,8 @@ fn MenuItem(
         button {
             key: "{item.label}",
             role: "menuitem",
-            "aria-label": "{item.label}",
+            // Named by its label, the text it shows: the keys beside it are
+            // hidden from screen readers, which hear them as its shortcut.
             "aria-keyshortcuts": (!item.keys.is_empty()).then(|| item.keys.replace("Ctrl", "Control")),
             disabled: !item.enabled,
             onmouseenter: move |_| {

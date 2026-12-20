@@ -2385,7 +2385,10 @@ pub fn ValueChip(
                 title: "{title}",
                 "aria-label": "{name}: {shown} {words}",
                 onclick: move |_| draft.set(Some(chip_number(value))),
+                // The space between makes the text read "100 plays", which
+                // the name must hold, as it does.
                 span { class: "chip-value", "{shown}" }
+                " "
                 span { class: "chip-unit", "{words}" }
             }
         }
