@@ -581,6 +581,9 @@ pub struct Settings {
     #[serde(default)]
     pub version: u32,
     pub theme: Theme,
+    /// The language the app speaks, by its code ("fr"); unset, the
+    /// system's (i18n.rs).
+    pub language: Option<String>,
     pub lexicon: String,
     pub plies: u32,
     /// The one count of plays before they went by the bag's stage, kept to
@@ -1398,6 +1401,7 @@ impl Default for Settings {
         Settings {
             version: SETTINGS_VERSION,
             theme: Theme::Dark,
+            language: None,
             lexicon: "CSW24".into(),
             plies: 5,
             num_plays: 300,

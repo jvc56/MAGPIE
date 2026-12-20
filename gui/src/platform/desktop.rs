@@ -466,6 +466,15 @@ pub fn existing_file(path: &str) -> Option<String> {
 /// Where the folder files were last saved to is kept, under the root.
 const LAST_SAVE_FOLDER: &str = "last-save-folder.txt";
 
+/// The system's languages, in its order of preference ("fr-FR", "en-US"):
+/// on macOS the app's own, where System Settings gives it one.
+/// `MAGPIEDX_LANGUAGE` puts one first, for trying a language out.
+pub fn system_languages() -> Vec<String> {
+    let mut languages: Vec<String> = std::env::var("MAGPIEDX_LANGUAGE").into_iter().collect();
+    languages.extend(sys_locale::get_locales());
+    languages
+}
+
 /// The time, in milliseconds since the Unix epoch.
 pub fn now_ms() -> f64 {
     std::time::SystemTime::now()

@@ -76,6 +76,14 @@ pub fn App() -> Element {
     });
     // The game tabs, kept for the next run (T5).
     use_effect(move || crate::persist::save_tabs(&state.stored_tabs()));
+    // The page's language, for its hyphenation and its screen readers.
+    use_effect(move || {
+        let language = crate::i18n::chosen_language(state.settings.read().language.as_deref());
+        document::eval(&format!(
+            "document.documentElement.lang = {:?};",
+            language.code()
+        ));
+    });
     use_effect(move || {
         let theme = state.settings.read().theme.attribute();
         document::eval(&format!(
@@ -106,6 +114,12 @@ pub fn App() -> Element {
     }
     use_effect(move || crate::platform::set_window_title(&shown_title.read()));
     let settings = state.settings.read().clone();
+    // The language spoken (i18n.rs): everything under the window is drawn
+    // anew when it changes, its text read again.
+    let language = crate::i18n::chosen_language(settings.language.as_deref());
+    if language != crate::i18n::language() {
+        crate::i18n::set_language(language);
+    }
     let tile_style = settings.tile_style.attribute();
     let column_gap = settings.column_spacing;
     let report_width = settings.report_width;
@@ -158,18 +172,20 @@ pub fn App() -> Element {
                 let (read, failed) = read_dropped_files(files).await;
                 state.open_dropped_files(read, failed);
             },
-            // Zen mode (components/zen.rs) in place of the menus and panels.
-            if zen {
-                crate::components::zen::ZenView {}
-            } else {
-                TopBar {}
-                crate::update::UpdateBanner {}
-                Dock {}
-                crate::components::summary::SummaryView {}
-                StatusBar {}
+            Fragment { key: "{language.code()}",
+                // Zen mode (components/zen.rs) in place of the menus and panels.
+                if zen {
+                    crate::components::zen::ZenView {}
+                } else {
+                    TopBar {}
+                    crate::update::UpdateBanner {}
+                    Dock {}
+                    crate::components::summary::SummaryView {}
+                    StatusBar {}
+                }
+                crate::toasts::Toasts {}
+                Dialogs {}
             }
-            crate::toasts::Toasts {}
-            Dialogs {}
         }
     }
 }

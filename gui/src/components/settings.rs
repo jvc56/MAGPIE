@@ -962,6 +962,27 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
     let notes_place = current.layout.clone().sanitized().notes_place();
     rsx! {
         label { class: "setting-row",
+            span { class: "setting-label", {tr!("Language:")} }
+            select {
+                onchange: move |event| {
+                    let value = event.value();
+                    settings.write().language = (value != "system").then_some(value);
+                },
+                option {
+                    value: "system",
+                    selected: current.language.is_none(),
+                    {tr!("The system's")}
+                }
+                for language in crate::i18n::Language::ALL {
+                    option {
+                        value: language.code(),
+                        selected: current.language.as_deref() == Some(language.code()),
+                        "{language.name()}"
+                    }
+                }
+            }
+        }
+        label { class: "setting-row",
             span { class: "setting-label", "Theme:" }
             select {
                 onchange: move |event| {

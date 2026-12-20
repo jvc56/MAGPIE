@@ -28,7 +28,7 @@ pub use desktop::{
     folder_files, forget_startup_link, has_text, launch, load_record, load_records, load_text,
     mobile_device, now_ms, quit, random_seed, read_file, remove_downloaded_data, remove_store,
     remove_text, save_record, save_text, save_text_file, set_window_title, startup_link,
-    text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
+    system_languages, text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
 };
 #[cfg(target_arch = "wasm32")]
 pub use web::{
@@ -36,7 +36,7 @@ pub use web::{
     folder_files, forget_startup_link, has_text, launch, load_record, load_records, load_text,
     mobile_device, now_ms, quit, random_seed, read_file, remove_downloaded_data, remove_store,
     remove_text, save_record, save_text, save_text_file, set_window_title, startup_link,
-    text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
+    system_languages, text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
 };
 
 /// Waits `ms` milliseconds, through the page's timer on every platform.

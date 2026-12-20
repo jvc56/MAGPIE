@@ -1,6 +1,9 @@
 //! MAGPIE's desktop and web app (MAGPIE_GUI_PLAN.md). No `cfg` here or
 //! anywhere in `src/` outside `platform/` (§2, rule 2).
 
+// First, so every module has its macros (tr!, trc!, trn!, n!).
+#[macro_use]
+mod i18n;
 mod annotation;
 mod app;
 mod appearance;

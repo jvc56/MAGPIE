@@ -236,17 +236,19 @@ fn append(submenu: &Submenu, entries: &[NativeEntry], items: &mut HashMap<String
 /// One of the system's own items, which it carries out itself.
 fn standard_item(standard: StandardItem) -> Box<dyn IsMenuItem> {
     Box::new(match standard {
-        StandardItem::Services => PredefinedMenuItem::services(None),
-        StandardItem::HideOthers => PredefinedMenuItem::hide_others(None),
-        StandardItem::ShowAll => PredefinedMenuItem::show_all(None),
-        StandardItem::Undo => PredefinedMenuItem::undo(None),
-        StandardItem::Redo => PredefinedMenuItem::redo(None),
-        StandardItem::Cut => PredefinedMenuItem::cut(None),
-        StandardItem::Copy => PredefinedMenuItem::copy(None),
-        StandardItem::Paste => PredefinedMenuItem::paste(None),
-        StandardItem::SelectAll => PredefinedMenuItem::select_all(None),
-        StandardItem::Zoom => PredefinedMenuItem::maximize(None),
-        StandardItem::BringAllToFront => PredefinedMenuItem::bring_all_to_front(None),
+        StandardItem::Services => PredefinedMenuItem::services(Some(tr!("Services"))),
+        StandardItem::HideOthers => PredefinedMenuItem::hide_others(Some(tr!("Hide Others"))),
+        StandardItem::ShowAll => PredefinedMenuItem::show_all(Some(tr!("Show All"))),
+        StandardItem::Undo => PredefinedMenuItem::undo(Some(tr!("Undo"))),
+        StandardItem::Redo => PredefinedMenuItem::redo(Some(tr!("Redo"))),
+        StandardItem::Cut => PredefinedMenuItem::cut(Some(tr!("Cut"))),
+        StandardItem::Copy => PredefinedMenuItem::copy(Some(tr!("Copy"))),
+        StandardItem::Paste => PredefinedMenuItem::paste(Some(tr!("Paste"))),
+        StandardItem::SelectAll => PredefinedMenuItem::select_all(Some(tr!("Select All"))),
+        StandardItem::Zoom => PredefinedMenuItem::maximize(Some(tr!("Zoom"))),
+        StandardItem::BringAllToFront => {
+            PredefinedMenuItem::bring_all_to_front(Some(tr!("Bring All to Front")))
+        }
     })
 }
 

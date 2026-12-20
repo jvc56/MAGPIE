@@ -1,0 +1,300 @@
+# MAGPIEdx in Polish.
+msgid ""
+msgstr ""
+"Language: pl\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
+
+#: src/components/game_tabs.rs:77 src/components/game_tabs.rs:80
+msgid "vs {player}"
+msgstr ""
+
+#: src/components/game_tabs.rs:89
+msgid "waiting"
+msgstr ""
+
+#: src/components/game_tabs.rs:90
+msgid "analyzing…"
+msgstr ""
+
+#: src/components/game_tabs.rs:91
+msgid "not playing"
+msgstr ""
+
+#: src/components/game_tabs.rs:92
+msgid "failed"
+msgstr ""
+
+#: src/components/game_tabs.rs:96
+msgid "analyzed"
+msgstr ""
+
+#: src/components/game_tabs.rs:97
+msgid "{percent} win lost"
+msgstr ""
+
+#: src/components/game_tabs.rs:164
+msgid "Not saved to a file"
+msgstr ""
+
+#: src/components/game_tabs.rs:168
+msgid "turn {turn} of {turns}"
+msgstr ""
+
+#: src/components/game_tabs.rs:187
+msgid "New game"
+msgstr ""
+
+#: src/components/game_tabs.rs:306
+msgid "Games"
+msgstr ""
+
+#: src/components/game_tabs.rs:336
+msgid "{done} of {games} analyzed"
+msgstr ""
+
+#: src/components/game_tabs.rs:361
+msgid "This run's games"
+msgstr ""
+
+#: src/components/game_tabs.rs:363
+msgid "{n} game ▾"
+msgid_plural "{n} games ▾"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#: src/components/game_tabs.rs:379
+msgid "Summary"
+msgstr ""
+
+#: src/components/game_tabs.rs:404
+msgid "Close the summary and every game tab of this run; a game with changes not saved stays open"
+msgstr ""
+
+#: src/components/game_tabs.rs:409 src/components/game_tabs.rs:505
+msgid "Close the summary and its games"
+msgstr ""
+
+#: src/components/game_tabs.rs:425 src/components/game_tabs.rs:434
+msgid "Tabs with no room in the bar"
+msgstr ""
+
+#: src/components/game_tabs.rs:449
+msgid "not saved"
+msgstr ""
+
+#: src/components/game_tabs.rs:460 src/components/game_tabs.rs:461
+msgid "New game in a new tab"
+msgstr ""
+
+#: src/components/game_tabs.rs:485
+msgctxt "verb"
+msgid "Close"
+msgstr ""
+
+#: src/components/game_tabs.rs:495
+msgid "Close the others"
+msgstr ""
+
+#: src/components/game_tabs.rs:500
+msgid "Close the summary and every game tab of its run; a game with changes not saved stays open"
+msgstr ""
+
+#: src/components/game_tabs.rs:598
+msgid "Analyze game is running here"
+msgstr ""
+
+#: src/components/game_tabs.rs:598
+msgid "Analyzing"
+msgstr ""
+
+#: src/components/game_tabs.rs:600
+msgid "Changes not saved"
+msgstr ""
+
+#: src/components/game_tabs.rs:600
+msgid "Not saved"
+msgstr ""
+
+#: src/components/game_tabs.rs:610
+msgid "Close this tab (Ctrl+W)"
+msgstr ""
+
+#: src/components/game_tabs.rs:611
+msgid "Close {tab}"
+msgstr ""
+
+#: src/components/settings.rs:965
+msgid "Language:"
+msgstr ""
+
+#: src/components/settings.rs:974
+msgid "The system's"
+msgstr ""
+
+#: src/menus.rs:236
+msgid "About MAGPIE"
+msgstr ""
+
+#: src/menus.rs:240
+msgid "Check for updates…"
+msgstr ""
+
+#: src/menus.rs:247
+msgid "Settings…"
+msgstr ""
+
+#: src/menus.rs:248
+msgid "Lexicons…"
+msgstr ""
+
+#: src/menus.rs:249
+msgid "Reset…"
+msgstr ""
+
+#: src/menus.rs:253
+msgid "Hide MAGPIEdx"
+msgstr ""
+
+#: src/menus.rs:257
+msgid "Quit MAGPIEdx"
+msgstr ""
+
+#: src/menus.rs:261
+msgid "New game…"
+msgstr ""
+
+#: src/menus.rs:264
+msgid "New game in new tab…"
+msgstr ""
+
+#: src/menus.rs:268
+msgid "Open GCG…"
+msgstr ""
+
+#: src/menus.rs:271
+msgid "Open GCG in new tab…"
+msgstr ""
+
+#: src/menus.rs:279
+msgid "Follow Woogles game…"
+msgstr ""
+
+#: src/menus.rs:286
+msgid "Save GCG"
+msgstr ""
+
+#: src/menus.rs:287
+msgid "Save GCG as…"
+msgstr ""
+
+#: src/menus.rs:288
+msgid "Share…"
+msgstr ""
+
+#: src/menus.rs:291
+msgid "Streaming mode…"
+msgstr ""
+
+#: src/menus.rs:295
+msgid "Analyze…"
+msgstr ""
+
+#: src/menus.rs:302 src/menus.rs:316
+msgid "Reopen summary: {folder}"
+msgstr ""
+
+#: src/menus.rs:309
+msgid "Older summaries"
+msgstr ""
+
+#: src/menus.rs:345
+msgid "Anagram Search…"
+msgstr ""
+
+#: src/menus.rs:348
+msgid "Zen mode"
+msgstr ""
+
+#: src/menus.rs:359
+msgid "Minimize"
+msgstr ""
+
+#: src/menus.rs:366
+msgid "Using MAGPIEdx"
+msgstr ""
+
+#: src/menus.rs:367
+msgid "Keyboard shortcuts"
+msgstr ""
+
+#: src/menus.rs:377
+msgctxt "menu"
+msgid "File"
+msgstr ""
+
+#: src/menus.rs:382
+msgctxt "menu"
+msgid "Edit"
+msgstr ""
+
+#: src/menus.rs:387
+msgctxt "menu"
+msgid "View"
+msgstr ""
+
+#: src/menus.rs:392
+msgctxt "menu"
+msgid "Window"
+msgstr ""
+
+#: src/menus.rs:397
+msgctxt "menu"
+msgid "Help"
+msgstr ""
+
+#: src/platform/native_menu.rs:239
+msgid "Services"
+msgstr ""
+
+#: src/platform/native_menu.rs:240
+msgid "Hide Others"
+msgstr ""
+
+#: src/platform/native_menu.rs:241
+msgid "Show All"
+msgstr ""
+
+#: src/platform/native_menu.rs:242
+msgid "Undo"
+msgstr ""
+
+#: src/platform/native_menu.rs:243
+msgid "Redo"
+msgstr ""
+
+#: src/platform/native_menu.rs:244
+msgid "Cut"
+msgstr ""
+
+#: src/platform/native_menu.rs:245
+msgid "Copy"
+msgstr ""
+
+#: src/platform/native_menu.rs:246
+msgid "Paste"
+msgstr ""
+
+#: src/platform/native_menu.rs:247
+msgid "Select All"
+msgstr ""
+
+#: src/platform/native_menu.rs:248
+msgid "Zoom"
+msgstr ""
+
+#: src/platform/native_menu.rs:249
+msgid "Bring All to Front"
+msgstr ""
+
