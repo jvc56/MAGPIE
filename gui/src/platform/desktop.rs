@@ -25,6 +25,7 @@ fn compatible_graphics(chosen: bool) -> bool {
 }
 
 pub fn launch(app: fn() -> Element) {
+    super::opened_files::wait_for_arguments();
     let saved = crate::persist::load_settings();
     #[cfg(target_os = "linux")]
     let compatible = compatible_graphics(saved.compatible_graphics);
@@ -69,6 +70,10 @@ pub fn launch(app: fn() -> Element) {
     if let Ok(icon) = dioxus::desktop::icon_from_memory(include_bytes!("../../assets/icon.png")) {
         config = config.with_icon(icon);
     }
+    // The files macOS sends as the app starts, before the window is there.
+    config = config.with_custom_event_handler(|event, _| {
+        super::opened_files::wait_for_launch_files(event);
+    });
     dioxus::LaunchBuilder::desktop()
         .with_cfg(config)
         .launch(app);

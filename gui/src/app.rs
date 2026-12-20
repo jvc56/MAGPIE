@@ -34,6 +34,18 @@ pub fn App() -> Element {
     use_hook(move || state.restore_tabs());
     use_hook(move || state.connect());
     use_hook(move || state.load_saved_analysis());
+    // GCG files the app is asked to open, on its command line or by the
+    // system (platform/opened_files.rs), open once a game is shown: after
+    // the last run's game and tabs are back, as tabs of their own.
+    let mut files_sent = use_signal(|| 0u32);
+    crate::platform::opened_files::use_opened_files(move || files_sent += 1);
+    let ready_for_files = use_memo(move || state.ready_for_files());
+    use_effect(move || {
+        let _ = files_sent.read();
+        if ready_for_files() {
+            state.open_waiting_files();
+        }
+    });
     use_hook(move || crate::entry::run_tile_drag(state));
     use_hook(move || crate::layout::run_dock(state));
     use_hook(move || crate::shortcuts::run_shortcuts(state));

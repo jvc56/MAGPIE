@@ -12,6 +12,8 @@ pub mod installer;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod lexicon_files;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod opened_files;
+#[cfg(not(target_arch = "wasm32"))]
 mod results_image;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -122,6 +124,17 @@ pub struct ResultsDetail {
 /// Whether this build has annotation mode, which watches a GCG file and
 /// writes files beside it: desktop alone.
 pub const ANNOTATION: bool = cfg!(not(target_arch = "wasm32"));
+
+/// The files the app is asked to open (platform/opened_files.rs): the web
+/// has no command line, and no files sent by the system.
+#[cfg(target_arch = "wasm32")]
+pub mod opened_files {
+    pub fn use_opened_files(_arrived: impl FnMut() + 'static) {}
+
+    pub fn take() -> Vec<String> {
+        Vec::new()
+    }
+}
 
 /// Annotation mode's file side (platform/annotate.rs); the web has none.
 #[cfg(target_arch = "wasm32")]

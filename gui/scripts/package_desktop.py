@@ -183,6 +183,28 @@ def build_deb(version, arch, binary, data, out):
     write_checksum(package)
 
 
+# GCG files open with the app (Open With, a double-click, a file dropped on
+# the Dock icon): the type, which macOS doesn't know otherwise, declared as
+# one the app edits. gui/Dioxus.toml's [macos.plist] has the same for the
+# app dx bundles.
+GCG_TYPE = "io.github.jvc56.magpie.gcg"
+GCG_DOCUMENT_TYPE = {
+    "CFBundleDocumentTypes": [{
+        "CFBundleTypeName": "GCG game",
+        "CFBundleTypeRole": "Editor",
+        "LSHandlerRank": "Default",
+        "LSItemContentTypes": [GCG_TYPE],
+        "CFBundleTypeExtensions": ["gcg", "GCG"],
+    }],
+    "UTImportedTypeDeclarations": [{
+        "UTTypeIdentifier": GCG_TYPE,
+        "UTTypeDescription": "GCG game",
+        "UTTypeConformsTo": ["public.plain-text"],
+        "UTTypeTagSpecification": {"public.filename-extension": ["gcg"]},
+    }],
+}
+
+
 def build_macos(version, x86_64, aarch64, data, out):
     with tempfile.TemporaryDirectory() as work:
         app = Path(work) / "MAGPIE.app"
@@ -218,6 +240,7 @@ def build_macos(version, x86_64, aarch64, data, out):
                 "LSMinimumSystemVersion": "11.0",
                 "NSHighResolutionCapable": True,
                 "LSApplicationCategoryType": "public.app-category.board-games",
+                **GCG_DOCUMENT_TYPE,
             }, plist)
         # Ad-hoc: Apple Silicon runs no unsigned arm64 code, and an invalid
         # signature reads as "damaged" with no Open Anyway (D31).
