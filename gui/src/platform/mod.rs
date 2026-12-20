@@ -320,9 +320,9 @@ pub const WEB: bool = cfg!(target_arch = "wasm32");
 /// XWayland (Settings' compatible graphics).
 pub const LINUX: bool = cfg!(target_os = "linux");
 
-/// Whether this is the macOS desktop app, whose system takes a few keys
-/// other platforms leave the app (⌘H hides the app): shortcuts.rs gives
-/// those actions other keys there.
+/// Whether this is the macOS desktop app, whose system takes a few ⌘ keys
+/// other platforms leave the app (⌘M minimizes, ⌘H hides): shortcuts.rs
+/// gives those actions the Control key there.
 pub const MAC: bool = cfg!(target_os = "macos");
 
 /// Whether the app's menus are in the system's menu bar (macOS) rather

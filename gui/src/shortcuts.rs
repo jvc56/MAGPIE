@@ -42,15 +42,25 @@ pub const BINDINGS: [Binding; 46] = [
     binding("save", "Save the game, over the file saved to last", "Ctrl+S"),
     binding("saveAs", "Save the game as a new GCG file", "Ctrl+Shift+S"),
     binding("generate", "Generate the moves", "Ctrl+G"),
+    // ⌘M minimizes the window on a Mac, so there Sim's keys are the
+    // Control key's, as in Macondo.
     binding(
         "sim",
         "Sim the turn shown; while a sim runs, pause or resume it",
-        "Ctrl+M",
+        if crate::platform::MAC {
+            "Control+M"
+        } else {
+            "Ctrl+M"
+        },
     ),
     binding(
         "simNew",
         "Restart the sim",
-        "Ctrl+Shift+M",
+        if crate::platform::MAC {
+            "Control+Shift+M"
+        } else {
+            "Ctrl+Shift+M"
+        },
     ),
     // The endgame needs the bag empty and the PEG 1 to 4 tiles in it, so
     // one key runs whichever fits.
@@ -106,7 +116,7 @@ pub const BINDINGS: [Binding; 46] = [
         "filter",
         "Filter the move list: Moves, Sim, the PEG or the endgame (Escape clears it)",
         if crate::platform::MAC {
-            "Ctrl+Shift+H"
+            "Control+H"
         } else {
             "Ctrl+H"
         },
@@ -170,8 +180,9 @@ pub const FIXED_KEYS: [(&str, &str); 7] = [
 ];
 
 /// A key as the settings write it ("Ctrl+Shift+S"), in the form
-/// assets/shortcuts.js matches ("ctrl+shift+s"): Ctrl (or Cmd), Alt and
-/// Shift in that order, then the key, `+` as `=`. `None` for no key, or
+/// assets/shortcuts.js matches ("ctrl+shift+s"): Ctrl (or Cmd), Control,
+/// Alt and Shift in that order, then the key, `+` as `=`. Control is the
+/// Mac's Control key alone (Sim's, as ⌘M minimizes); elsewhere it is Ctrl. `None` for no key, or
 /// for one without Ctrl or Alt that isn't a function key, which would
 /// take a letter from what is typed.
 pub fn normalize_key(written: &str) -> Option<String> {
@@ -188,10 +199,12 @@ pub fn normalize_key(written: &str) -> Option<String> {
         },
     };
     let mut ctrl = false;
+    let mut control = false;
     let mut alt = false;
     let mut shift = false;
     for part in mods.split('+').filter(|part| !part.trim().is_empty()) {
         match part.trim().to_lowercase().as_str() {
+            "control" if crate::platform::MAC => control = true,
             "ctrl" | "cmd" | "control" | "meta" => ctrl = true,
             "alt" | "option" => alt = true,
             "shift" => shift = true,
@@ -210,12 +223,15 @@ pub fn normalize_key(written: &str) -> Option<String> {
     }
     let function_key =
         key.len() >= 2 && key.starts_with('f') && key[1..].chars().all(|c| c.is_ascii_digit());
-    if !ctrl && !alt && !function_key {
+    if !ctrl && !control && !alt && !function_key {
         return None;
     }
     let mut parts = Vec::new();
     if ctrl {
         parts.push("ctrl".to_string());
+    }
+    if control {
+        parts.push("control".to_string());
     }
     if alt {
         parts.push("alt".to_string());
@@ -233,6 +249,7 @@ pub fn display_key(normalized: &str) -> String {
         .split('+')
         .map(|part| match part {
             "ctrl" => "Ctrl".to_string(),
+            "control" => "Control".to_string(),
             "alt" => "Alt".to_string(),
             "shift" => "Shift".to_string(),
             "home" => "Home".to_string(),

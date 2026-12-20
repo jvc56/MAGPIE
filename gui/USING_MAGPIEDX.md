@@ -179,7 +179,7 @@ rack, by clicking moves in the History, or with Ctrl+B and Ctrl+F
 2. Open the Engine panel's tabs:
    - **Moves** (Ctrl+1) ranks every play by static equity. See
      [Move generation](#move-generation-moves).
-   - **Sim** (Ctrl+2, or Ctrl+M) simulates the top plays. See
+   - **Sim** (Ctrl+2, or Ctrl+M; ⌃M on a Mac, where ⌘M minimizes) simulates the top plays. See
      [Simulation](#simulation-sim).
    - **Infer** (Ctrl+3, or Ctrl+L) infers what the opponent kept. See
      [Inference](#inference-infer).
@@ -389,7 +389,7 @@ bingo chance (PnB), which it hides apart.
 - **Add Move** (or Enter in the Move box) adds a play you type, at its
   rank.
 - **Clear list** empties the list until **Generate** (Ctrl+G).
-- **Filter** (Ctrl+H; ⇧⌘H on a Mac) opens a box over the list that keeps only the plays
+- **Filter** (Ctrl+H; ⌃H on a Mac) opens a box over the list that keeps only the plays
   you name, as the command line's `shmoves` does: a square (`8D`) for the
   plays starting there, a word's first letters (`ZO`, played-through
   letters included), both (`4K OY`), `-` for exchanges and passes (`- OO`

@@ -1232,7 +1232,7 @@ fn ShortcutsDialog() -> Element {
     rsx! {
         h2 { "Keyboard shortcuts" }
         p { class: "muted small",
-            "Cmd works for Ctrl on a Mac. Click a key to add another key to the shortcut: press it, with Ctrl or Alt (or a function key alone); Backspace for none, Escape to keep the current key."
+            "On a Mac, Ctrl is Cmd (or Control), and Control is the Control key alone. Click a key to add another key to the shortcut: press it, with Ctrl or Alt (or a function key alone); Backspace for none, Escape to keep the current key."
         }
         table { class: "shortcuts",
             tbody {
@@ -1290,8 +1290,11 @@ fn ShortcutsDialog() -> Element {
                                                 key.to_string()
                                             };
                                             let mut written = String::new();
-                                            if modifiers.ctrl() || modifiers.meta() {
+                                            // On a Mac, Control alone is its own (Sim's Control+M).
+                                            if modifiers.meta() || (modifiers.ctrl() && !crate::platform::MAC) {
                                                 written.push_str("Ctrl+");
+                                            } else if modifiers.ctrl() {
+                                                written.push_str("Control+");
                                             }
                                             if modifiers.alt() {
                                                 written.push_str("Alt+");

@@ -230,8 +230,8 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
     let has_game = state.record.read().is_some();
 
     // ⌘H is the system's Hide unless a shortcut has it (the move list's
-    // filter, if given Ctrl+H). Hide is the app's own item for that: the
-    // system's has ⌘H fixed.
+    // filter, if given Ctrl+H; by default it is ⌃H). Hide is the app's own
+    // item for that: the system's has ⌘H fixed.
     let hide_key = system_key(&settings, "ctrl+h");
     let mut app = vec![item(Command::About, "About MAGPIE", None, true)];
     if !crate::platform::WEB {
@@ -352,7 +352,8 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
         },
     ];
 
-    // ⌘M is the system's Minimize unless a shortcut has it (Ctrl+M, a sim).
+    // ⌘M is the system's Minimize unless a shortcut has it (Ctrl+M, if Sim
+    // is given it; by default it is ⌃M).
     let minimize_key = system_key(&settings, "ctrl+m");
     let window = vec![
         item(Command::Minimize, "Minimize", minimize_key, true),
@@ -401,7 +402,8 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
 }
 
 /// The keys assets/shortcuts.js keeps from the menu bar while a dialog is
-/// open, where the shortcuts are off: the app's items' keys but Quit's. In
+/// open, where the shortcuts are off: the app's items' keys but Quit's,
+/// Hide's and Minimize's, which act on the app or window, not the game. In
 /// the window the page sees a key before the menu bar does, and a key it
 /// takes (a shortcut, or one of these) never reaches it. The system's
 /// items' keys (Edit's) go on to the menu bar, which carries them out.
@@ -411,7 +413,10 @@ fn dialog_held_keys(menus: &[NativeMenu]) -> std::collections::BTreeSet<String> 
             match entry {
                 NativeEntry::Item {
                     id, key: Some(key), ..
-                } if *id != Command::Quit.id() => {
+                } if ![Command::Quit, Command::Hide, Command::Minimize]
+                    .iter()
+                    .any(|command| *id == command.id()) =>
+                {
                     held.insert(key.clone());
                 }
                 NativeEntry::Sub { entries, .. } => walk(entries, held),
@@ -474,13 +479,11 @@ mod tests {
     #[test]
     fn hide_and_minimize_show_their_keys_only_when_no_shortcut_has_them() {
         let mut settings = crate::state::Settings::default();
-        // By default Ctrl+M sims; Ctrl+H filters the move list but on a
-        // Mac, where the filter is Ctrl+Shift+H (⇧⌘H) and ⌘H hides.
-        assert_eq!(system_key(&settings, "ctrl+m"), None);
-        assert_eq!(
-            system_key(&settings, "ctrl+h").is_some(),
-            crate::platform::MAC
-        );
+        // By default Ctrl+M sims and Ctrl+H filters the move list, but on
+        // a Mac those are ⌃M and ⌃H, leaving ⌘M and ⌘H to the system.
+        for key in ["ctrl+m", "ctrl+h"] {
+            assert_eq!(system_key(&settings, key).is_some(), crate::platform::MAC);
+        }
         settings.shortcuts.insert("filter".into(), "Ctrl+H".into());
         assert_eq!(system_key(&settings, "ctrl+h"), None);
         settings.shortcuts.insert("filter".into(), "Ctrl+J".into());

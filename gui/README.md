@@ -128,7 +128,9 @@ button that goes to it, and its links within it going to their sections
 shortcuts, Quackle's where it has one, and sets them: a key's button takes
 the next key pressed (with Ctrl or Alt, or an F key; Backspace for none),
 a key two shortcuts share is flagged, and Default puts one or all back.
-Every default key is a Ctrl key (⌘ on a Mac), keeping Quackle's: Ctrl+M
+Every default key is a Ctrl key (⌘ on a Mac, but for Ctrl+M,
+Ctrl+Shift+M and Ctrl+H, which there are the Control key's, ⌃M, ⌃⇧M and
+⌃H, since ⌘M minimizes and ⌘H hides, as in Macondo), keeping Quackle's: Ctrl+M
 runs a sim, Ctrl+E an endgame or, with 1 to 7 tiles in the bag, a PEG
 solve (with 5 to 7, over the plays that leave at most 1 tile in the bag, as
 the command line's peg does), and Ctrl+L an inference, each going to its tab as clicking it does
@@ -435,7 +437,7 @@ Moves' and Sim's settings are small fields under the results
 Enter or when left, with Escape putting it back; RLAMC is a pill, green
 when on, that goes from off to the late game (bag ≤ 14 at first) to always. Clear list empties the move list until Generate (Ctrl+G) lists it
 again. Filter, beside More in Moves, Sim and Endgame or PEG, or Ctrl+H
-(⇧⌘H on a Mac, where ⌘H hides the app),
+(⌃H on a Mac, where ⌘H hides the app),
 opens a box over the list, hidden until then, that keeps the plays its
 text names, in the grammar of the command line's `shmoves`: a square, 8D
 (or D8), the plays that start there, either way; a word, ZO, the plays

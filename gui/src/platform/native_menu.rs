@@ -251,7 +251,7 @@ fn standard_item(standard: StandardItem) -> Box<dyn IsMenuItem> {
 }
 
 /// A key as shortcuts.rs writes it ("ctrl+shift+n") as the menu bar shows
-/// it (⇧⌘N): Ctrl is ⌘ on a Mac, as for the page. `None` for a key a menu
+/// it (⇧⌘N): Ctrl is ⌘ on a Mac, as for the page, and Control ⌃. `None` for a key a menu
 /// item can't show (Home, End, Tab, Enter), which the page alone handles.
 fn accelerator(key: &str) -> Option<Accelerator> {
     let (mods, main) = key.rsplit_once('+').unwrap_or(("", key));
@@ -259,6 +259,7 @@ fn accelerator(key: &str) -> Option<Accelerator> {
     for part in mods.split('+').filter(|part| !part.is_empty()) {
         written.push_str(match part {
             "ctrl" => "CmdOrCtrl+",
+            "control" => "Ctrl+",
             "alt" => "Alt+",
             "shift" => "Shift+",
             _ => return None,
