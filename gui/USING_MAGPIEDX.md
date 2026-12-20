@@ -62,10 +62,11 @@ arrangement of columns that gives the board the most room in your window.
 new tab… (Ctrl+Shift+N). Pick the lexicon, the challenge rule, the
 opponent (another player, or MAGPIE) and the players' names.
 
-**A GCG file.** Choose **MAGPIEdx ▸ Open GCG…** (Ctrl+O) and drop files on
-its drop zone or choose them. You can also paste GCG text, a CGP or a
-share link into the box under it. Several files open in tabs of their
-own.
+**A GCG file.** Drop GCG files anywhere on the window, or choose
+**MAGPIEdx ▸ Open GCG…** (Ctrl+O) and drop files on its drop zone or
+choose them. You can also paste GCG text, a CGP or a share link into the
+box under it. Several files open in tabs of their own. Files dropped on
+the window open as files from the Finder do (below).
 
 On desktop, GCG files also open the way documents do: name them when you
 start the app (`magpiedx game1.gcg game2.gcg`), or on a Mac open them with
