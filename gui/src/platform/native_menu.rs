@@ -13,7 +13,7 @@ use dioxus::desktop::muda::{
     accelerator::Accelerator, CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem,
     Submenu,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 /// The menu bar set up, what it shows, and the app's items in it by id.
@@ -60,6 +60,12 @@ pub fn sync(menus: &[NativeMenu]) {
 
 /// Calls `handler` with the id of each of the app's items chosen.
 pub fn use_events(mut handler: impl FnMut(&str) + 'static) {
+    dioxus::desktop::use_wry_event_handler(|_, target| {
+        use dioxus::desktop::tao::platform::macos::EventLoopWindowTargetExtMacOS;
+        if HIDE_ASKED.with(|asked| asked.replace(false)) {
+            target.hide_application();
+        }
+    });
     dioxus::desktop::use_muda_event_handler(move |event| {
         // muda checks or unchecks a checked item as it is chosen; it shows
         // what the app's state says, once the item has acted.
@@ -71,6 +77,18 @@ pub fn use_events(mut handler: impl FnMut(&str) + 'static) {
 /// Window ▸ Minimize.
 pub fn minimize() {
     dioxus::desktop::window().set_minimized(true);
+}
+
+thread_local! {
+    // Hide MAGPIEdx chosen, for the event loop to carry out.
+    static HIDE_ASKED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// MAGPIEdx ▸ Hide MAGPIEdx. Only the event loop can hide the app, so the
+/// next event it hands the app does (`use_events`); a menu item's choice
+/// comes in one, and others follow it at once.
+pub fn hide() {
+    HIDE_ASKED.with(|asked| asked.set(true));
 }
 
 /// `menus` without what changes in place.
@@ -219,7 +237,6 @@ fn append(submenu: &Submenu, entries: &[NativeEntry], items: &mut HashMap<String
 fn standard_item(standard: StandardItem) -> Box<dyn IsMenuItem> {
     Box::new(match standard {
         StandardItem::Services => PredefinedMenuItem::services(None),
-        StandardItem::Hide => PredefinedMenuItem::hide(Some("Hide MAGPIEdx")),
         StandardItem::HideOthers => PredefinedMenuItem::hide_others(None),
         StandardItem::ShowAll => PredefinedMenuItem::show_all(None),
         StandardItem::Undo => PredefinedMenuItem::undo(None),

@@ -34,12 +34,14 @@ pub enum Command {
     About,
     /// The window into the Dock (the menu bar's Window ▸ Minimize).
     Minimize,
+    /// The app out of sight (the menu bar's MAGPIEdx ▸ Hide MAGPIEdx).
+    Hide,
 }
 
 const REOPEN_SUMMARY: &str = "reopenSummary:";
 
 /// The commands with no data, by the id a native item has.
-const COMMAND_IDS: [(Command, &str); 21] = [
+const COMMAND_IDS: [(Command, &str); 22] = [
     (Command::NewGame, "newGame"),
     (Command::NewGameTab, "newGameTab"),
     (Command::OpenGcg, "openGcg"),
@@ -61,6 +63,7 @@ const COMMAND_IDS: [(Command, &str); 21] = [
     (Command::Shortcuts, "shortcuts"),
     (Command::About, "about"),
     (Command::Minimize, "minimize"),
+    (Command::Hide, "hide"),
 ];
 
 impl Command {
@@ -119,6 +122,7 @@ impl AppState {
             Command::Shortcuts => show(Dialog::Shortcuts),
             Command::About => show(Dialog::About),
             Command::Minimize => crate::platform::native_menu::minimize(),
+            Command::Hide => crate::platform::native_menu::hide(),
         }
     }
 }
@@ -170,7 +174,6 @@ pub enum NativeEntry {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StandardItem {
     Services,
-    Hide,
     HideOthers,
     ShowAll,
     Undo,
@@ -184,10 +187,9 @@ pub enum StandardItem {
 }
 
 /// The keys of the system's items the menus have, as shortcuts.rs writes
-/// keys (⌘ is "ctrl"): Hide, Hide Others, Undo, Redo, Cut, Copy, Paste and
+/// keys (⌘ is "ctrl"): Hide Others, Undo, Redo, Cut, Copy, Paste and
 /// Select All.
-const SYSTEM_KEYS: [&str; 8] = [
-    "ctrl+h",
+const SYSTEM_KEYS: [&str; 7] = [
     "ctrl+alt+h",
     "ctrl+z",
     "ctrl+shift+z",
@@ -196,6 +198,13 @@ const SYSTEM_KEYS: [&str; 8] = [
     "ctrl+v",
     "ctrl+a",
 ];
+
+/// A system item's key (⌘H, ⌘M), as shortcuts.rs writes keys, unless a
+/// shortcut has it: the page takes a shortcut's key before the menu bar
+/// does, so the item shows no key it wouldn't get.
+fn system_key(settings: &crate::state::Settings, key: &str) -> Option<String> {
+    (!settings.keymap().contains_key(key)).then(|| key.to_string())
+}
 
 /// The menu bar's menus: the app menu, File, Edit, View, Window and Help,
 /// with every item of the window's own menus (components/toolbar.rs), the
@@ -220,6 +229,10 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
         };
     let has_game = state.record.read().is_some();
 
+    // ⌘H is the system's Hide unless a shortcut has it (Ctrl+H, the move
+    // list's filter). Hide is the app's own item for that: the system's
+    // has ⌘H fixed.
+    let hide_key = system_key(&settings, "ctrl+h");
     let mut app = vec![item(Command::About, "About MAGPIE", None, true)];
     if !crate::platform::WEB {
         app.push(item(
@@ -237,7 +250,7 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
         NativeEntry::Separator,
         NativeEntry::Standard(StandardItem::Services),
         NativeEntry::Separator,
-        NativeEntry::Standard(StandardItem::Hide),
+        item(Command::Hide, "Hide MAGPIEdx", hide_key, true),
         NativeEntry::Standard(StandardItem::HideOthers),
         NativeEntry::Standard(StandardItem::ShowAll),
         NativeEntry::Separator,
@@ -340,8 +353,7 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
     ];
 
     // ⌘M is the system's Minimize unless a shortcut has it (Ctrl+M, a sim).
-    let minimize_key = Some("ctrl+m".to_string())
-        .filter(|minimize| !settings.keymap().contains_key(minimize.as_str()));
+    let minimize_key = system_key(&settings, "ctrl+m");
     let window = vec![
         item(Command::Minimize, "Minimize", minimize_key, true),
         NativeEntry::Standard(StandardItem::Zoom),
@@ -447,7 +459,7 @@ pub fn use_native_menu(state: AppState) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Command, COMMAND_IDS};
+    use super::{system_key, Command, COMMAND_IDS};
 
     #[test]
     fn each_command_reads_back_from_its_id() {
@@ -457,5 +469,15 @@ mod tests {
         let reopen = Command::ReopenSummary(12);
         assert_eq!(Command::from_id(&reopen.id()), Some(reopen));
         assert_eq!(Command::from_id("nothing"), None);
+    }
+
+    #[test]
+    fn hide_and_minimize_show_their_keys_only_when_no_shortcut_has_them() {
+        let mut settings = crate::state::Settings::default();
+        // By default Ctrl+H filters the move list and Ctrl+M sims.
+        assert_eq!(system_key(&settings, "ctrl+h"), None);
+        assert_eq!(system_key(&settings, "ctrl+m"), None);
+        settings.shortcuts.insert("filter".into(), "Ctrl+J".into());
+        assert_eq!(system_key(&settings, "ctrl+h").as_deref(), Some("ctrl+h"));
     }
 }

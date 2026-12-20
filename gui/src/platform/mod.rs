@@ -333,6 +333,8 @@ pub mod native_menu {
     pub fn use_events(_: impl FnMut(&str) + 'static) {}
 
     pub fn minimize() {}
+
+    pub fn hide() {}
 }
 
 /// Whether this build talks to the canned mock engine.
