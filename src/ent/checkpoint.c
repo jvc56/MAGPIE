@@ -3,6 +3,7 @@
 #include "../compat/cpthread.h"
 #include "../compat/cpthread_defs.h"
 #include "../util/io_util.h"
+#include "thread_control.h"
 #include <stdlib.h>
 
 struct Checkpoint {

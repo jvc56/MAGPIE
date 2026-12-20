@@ -22,19 +22,19 @@ pub mod woogles;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use desktop::{
-    downloaded_data_bytes, engine_config, existing_file, file_created_ms, file_modified_ms, folder_files,
-    forget_startup_link, has_text, launch, load_record, load_records, load_text, mobile_device,
-    now_ms, quit, random_seed, read_file, remove_downloaded_data, remove_store, remove_text,
-    save_record, save_text, save_text_file, set_window_title, startup_link, text_bytes,
-    tune_webview, write_text_file, RECORDS_ON_DEMAND,
+    downloaded_data_bytes, engine_config, existing_file, file_created_ms, file_modified_ms,
+    folder_files, forget_startup_link, has_text, launch, load_record, load_records, load_text,
+    mobile_device, now_ms, quit, random_seed, read_file, remove_downloaded_data, remove_store,
+    remove_text, save_record, save_text, save_text_file, set_window_title, startup_link,
+    text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
 };
 #[cfg(target_arch = "wasm32")]
 pub use web::{
-    downloaded_data_bytes, engine_config, existing_file, file_created_ms, file_modified_ms, folder_files,
-    forget_startup_link, has_text, launch, load_record, load_records, load_text, mobile_device,
-    now_ms, quit, random_seed, read_file, remove_downloaded_data, remove_store, remove_text,
-    save_record, save_text, save_text_file, set_window_title, startup_link, text_bytes,
-    tune_webview, write_text_file, RECORDS_ON_DEMAND,
+    downloaded_data_bytes, engine_config, existing_file, file_created_ms, file_modified_ms,
+    folder_files, forget_startup_link, has_text, launch, load_record, load_records, load_text,
+    mobile_device, now_ms, quit, random_seed, read_file, remove_downloaded_data, remove_store,
+    remove_text, save_record, save_text, save_text_file, set_window_title, startup_link,
+    text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
 };
 
 /// Waits `ms` milliseconds, through the page's timer on every platform.
@@ -267,6 +267,10 @@ pub mod woogles {
 
 /// Whether this is the web build, which alone acts on a hidden tab (D28).
 pub const WEB: bool = cfg!(target_arch = "wasm32");
+
+/// Whether this is a Linux build, whose window can be drawn through
+/// XWayland (Settings' compatible graphics).
+pub const LINUX: bool = cfg!(target_os = "linux");
 
 /// Whether the app's menus are in the system's menu bar (macOS) rather
 /// than the window's top row (menus.rs, platform/native_menu.rs).

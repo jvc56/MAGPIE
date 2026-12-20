@@ -411,7 +411,10 @@ pub fn LiveChip() -> Element {
     }
     let (follow_top, top_lexicon) = {
         let settings = state.settings.read();
-        (settings.follow_top_woogles, settings.follow_top_lexicon.clone())
+        (
+            settings.follow_top_woogles,
+            settings.follow_top_lexicon.clone(),
+        )
     };
     let top_label = if top_lexicon.is_empty() {
         "· top game".to_string()
