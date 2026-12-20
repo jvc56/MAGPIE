@@ -68,6 +68,9 @@ jobs:
       - name: The GUI's platform boundary
         run: python3 gui/scripts/check_platform_boundary.py
 
+      - name: The translation catalogs hold the app's text
+        run: python3 gui/scripts/i18n.py --check
+
       - name: Formatting
         run: |
           (cd api && cargo fmt --all --check)
