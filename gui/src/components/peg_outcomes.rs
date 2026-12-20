@@ -122,23 +122,13 @@ impl GroupedOutcome {
     /// The final spread for the player to move (+12, -3, 0) from a solve
     /// for spreads, else the result: win, tie or loss.
     pub fn result_text(&self) -> String {
-        self.result_in(["win", "tie", "loss"])
-    }
-
-    /// `result_text` as the table shows it, in the language spoken (the
-    /// results image, annotation.rs, keeps it in English).
-    fn result_shown(&self) -> String {
-        self.result_in([tr!("win"), tr!("tie"), tr!("loss")])
-    }
-
-    fn result_in(&self, [win, tie, loss]: [&str; 3]) -> String {
         if self.exact {
             return signed(self.margin);
         }
         match self.margin.signum() {
-            1 => win.into(),
-            0 => tie.into(),
-            _ => loss.into(),
+            1 => tr!("win").into(),
+            0 => tr!("tie").into(),
+            _ => tr!("loss").into(),
         }
     }
 
@@ -853,7 +843,7 @@ pub fn PegOutcomesView(
                             };
                             let first_move = lines.first().filter(|step| line_proven && step.through == Some(1)).cloned();
                             let shown_margin = final_spread.unwrap_or(row.margin);
-                            let result = final_spread.map_or_else(|| row.result_shown(), signed);
+                            let result = final_spread.map_or_else(|| row.result_text(), signed);
                             let value = final_spread.zip(row.start.as_ref()).map(|(spread, start)| signed(spread - start.spread));
                             // An exact solve that finished searched to the
                             // game's end; one out of time, as deep as it got.

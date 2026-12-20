@@ -1,12 +1,27 @@
 //! Help ▸ Using MAGPIEdx: the user guide, USING_MAGPIEDX.md, rendered in
 //! the app, with its sections listed beside it to go to.
 
+use crate::i18n::Language;
 use crate::state::AppState;
 use dioxus::prelude::*;
 use pulldown_cmark::{html, CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 /// The guide, built into the app.
 const GUIDE: &str = include_str!("../../USING_MAGPIEDX.md");
+
+/// The guide in the other languages the app speaks (i18n.rs), each
+/// USING_MAGPIEDX.<code>.md: the same parts and sections as the English,
+/// in the same order, its links naming its own headings. A language
+/// without one reads the English.
+const GUIDES: [(Language, &str); 0] = [];
+
+/// The guide in `language`, or else in English.
+fn guide_in(language: Language) -> &'static str {
+    GUIDES
+        .iter()
+        .find(|(each, _)| *each == language)
+        .map_or(GUIDE, |(_, guide)| guide)
+}
 
 /// The markers around a passage of the guide for a Mac alone, and for
 /// Windows and Linux (and the web) alone. GitHub hides them, showing both
@@ -18,7 +33,10 @@ const PLATFORM_PASSAGES: [(&str, &str, bool); 2] = [
 ];
 
 /// The window menu's items (MAGPIEdx ▸ New game…) that the Mac's menu bar
-/// has under File or View (menus.rs); its MAGPIEdx menu has the rest.
+/// has under File or View (menus.rs); its MAGPIEdx menu has the rest. A
+/// guide in another language names them as the window's menus do there,
+/// and the Mac's menu bar as it does (Ablage ▸ GCG sichern, for Datei ▸
+/// GCG speichern).
 const MAC_MENUS: [(&str, &str); 10] = [
     ("New game…", "File"),
     ("Open GCG…", "File"),
@@ -27,10 +45,13 @@ const MAC_MENUS: [(&str, &str); 10] = [
     ("Share…", "File"),
     ("Streaming mode…", "File"),
     ("Analyze…", "File"),
-    ("Reopen summary", "File"),
+    (n!("Reopen summary"), "File"),
     ("Anagram Search…", "View"),
     ("Zen mode", "View"),
 ];
+
+/// The context of the Mac's menu bar's text (menus.rs).
+const MAC_MENU_BAR: &str = "macOS menu bar";
 
 /// The guide as it reads where it runs (`mac` or not): the other
 /// platform's passages left out, and on a Mac its keys, written as on
@@ -55,11 +76,14 @@ pub fn guide_for_platform(markdown: &str, mac: bool) -> String {
     }
     if mac {
         for (item, menu) in MAC_MENUS {
+            let written = crate::i18n::text(item);
+            let menu = crate::i18n::translate(Some(MAC_MENU_BAR), menu);
+            let mac_item = crate::i18n::translate(Some(MAC_MENU_BAR), item);
             // A path may break its line after ▸.
             for gap in [" ", "\n"] {
                 text = text.replace(
-                    &format!("MAGPIEdx ▸{gap}{item}"),
-                    &format!("{menu} ▸{gap}{item}"),
+                    &format!("MAGPIEdx ▸{gap}{written}"),
+                    &format!("{menu} ▸{gap}{mac_item}"),
                 );
             }
         }
@@ -380,7 +404,12 @@ fn go_to(id: &str) {
 pub fn GuideDialog() -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
-    let guide = use_hook(|| render_guide(&guide_for_platform(GUIDE, crate::platform::MAC)));
+    let guide = use_hook(|| {
+        render_guide(&guide_for_platform(
+            guide_in(crate::i18n::language()),
+            crate::platform::MAC,
+        ))
+    });
     let html = guide.html.clone();
     // The search: what is typed, how many places in the text it marked,
     // and which of them is shown.
@@ -594,27 +623,56 @@ mod tests {
 
     #[test]
     fn every_link_in_the_guide_goes_to_one_of_its_headings() {
-        let guide = render_guide(GUIDE);
-        assert!(guide.headings.len() > 10);
-        let ids: Vec<&str> = guide
+        let ids: Vec<String> = render_guide(GUIDE)
             .headings
             .iter()
-            .map(|heading| heading.id.as_str())
+            .map(|heading| heading.id.clone())
             .collect();
-        let mut rest = guide.html.as_str();
-        let mut links = 0;
-        while let Some(start) = rest.find("href=\"#") {
-            rest = &rest[start + 7..];
-            let end = rest.find('"').unwrap();
-            let target = &rest[..end];
-            assert!(
-                guide.html.contains(&format!("id=\"{target}\"")),
-                "no heading for the link to #{target}"
-            );
-            links += 1;
+        assert!(ids.contains(&"guide-simulation-sim".to_string()));
+        for (language, markdown) in std::iter::once((Language::English, GUIDE)).chain(GUIDES) {
+            let guide = render_guide(markdown);
+            assert!(guide.headings.len() > 10);
+            let mut rest = guide.html.as_str();
+            let mut links = 0;
+            while let Some(start) = rest.find("href=\"#") {
+                rest = &rest[start + 7..];
+                let end = rest.find('"').unwrap();
+                let target = &rest[..end];
+                assert!(
+                    guide.html.contains(&format!("id=\"{target}\"")),
+                    "{}: no heading for the link to #{target}",
+                    language.code()
+                );
+                links += 1;
+            }
+            assert!(links > 0);
         }
-        assert!(links > 0);
-        assert!(ids.contains(&"guide-simulation-sim"));
+    }
+
+    /// Each language's guide has the English's parts and sections, in
+    /// its order, and the Mac's passages and keys.
+    #[test]
+    fn every_language_has_the_guide_as_the_english_has_it() {
+        let levels = |markdown: &str| -> Vec<u8> {
+            render_guide(markdown)
+                .headings
+                .iter()
+                .map(|heading| heading.level)
+                .collect()
+        };
+        let marks = |markdown: &str| {
+            [
+                "<!--mac-->",
+                "<!--/mac-->",
+                "<!--not-mac-->",
+                "<!--/not-mac-->",
+            ]
+            .map(|mark| markdown.matches(mark).count())
+        };
+        for (language, markdown) in GUIDES {
+            assert_eq!(levels(markdown), levels(GUIDE), "{}", language.code());
+            assert_eq!(marks(markdown), marks(GUIDE), "{}", language.code());
+        }
     }
 
     #[test]

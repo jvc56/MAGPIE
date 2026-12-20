@@ -21,37 +21,155 @@ msgstr[0] ""
 msgstr[1] ""
 msgstr[2] ""
 
-#: src/app.rs:205
+#. written after the analysis file's heading once the sim, pre-endgame or endgame ends: "SIM: 4000 iterations, 7s, done".
+#: src/annotation.rs:413
+msgid ", done"
+msgstr ""
+
+#. written after the analysis file's endgame heading once the endgame is searched to the game's end: "ENDGAME: depth 5, searched out".
+#: src/annotation.rs:425
+msgid ", searched out"
+msgstr ""
+
+#: src/annotation.rs:551 src/components/analysis.rs:274
+msgctxt "tab"
+msgid "Threats"
+msgstr ""
+
+#: src/annotation.rs:552 src/components/analysis.rs:269
+msgctxt "tab"
+msgid "Moves"
+msgstr ""
+
+#. the tab of simulations (sims) of the best plays.
+#: src/annotation.rs:554 src/components/analysis.rs:271
+msgctxt "tab"
+msgid "Sim"
+msgstr ""
+
+#: src/annotation.rs:555 src/components/settings.rs:2177
+msgid "{n} ply"
+msgid_plural "{n} plies"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#. in the results image's title: how many iterations a sim has run, written without thousands separators.
+#: src/annotation.rs:557
+msgid "{iterations} iteration"
+msgid_plural "{iterations} iterations"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#: src/annotation.rs:565 src/output_format.rs:241
+msgid "Pre-endgame"
+msgstr ""
+
+#: src/annotation.rs:566 src/annotation.rs:574 src/components/analysis.rs:204
+msgid "depth {depth}"
+msgstr ""
+
+#: src/annotation.rs:569 src/components/settings.rs:877 src/output_format.rs:242 src/state.rs:363
+msgid "Endgame"
+msgstr ""
+
+#. in the results image's title: an endgame searched to the game's end.
+#: src/annotation.rs:572
+msgid "depth {depth}, searched out"
+msgstr ""
+
+#: src/annotation.rs:580 src/components/analysis.rs:138
+msgid "running"
+msgstr ""
+
+#: src/annotation.rs:584 src/components/player_report.rs:886
+msgctxt "column heading"
+msgid "Play"
+msgstr ""
+
+#. the tiles the play keeps on the rack.
+#: src/annotation.rs:586
+msgctxt "column heading"
+msgid "Leave"
+msgstr ""
+
+#: src/annotation.rs:587 src/annotation.rs:668 src/components/player_report.rs:1296 src/components/player_report.rs:1370
+msgctxt "column heading"
+msgid "Score"
+msgstr ""
+
+#: src/annotation.rs:588 src/components/choices.rs:726 src/components/choices.rs:1179 src/components/settings.rs:3183 src/output_format.rs:284 src/win_graph.rs:575 src/win_graph.rs:641
+msgid "Win %"
+msgstr ""
+
+#. Eq: Equity, the play's value: its score and its leave's; at most ~4 characters.
+#: src/annotation.rs:589 src/components/choices.rs:777 src/components/settings.rs:3184 src/output_format.rs:307
+msgid "Equity"
+msgstr ""
+
+#. Spread: the difference between the players' scores.
+#: src/annotation.rs:590 src/components/choices.rs:728 src/components/choices.rs:743 src/components/peg_outcomes.rs:791 src/components/peg_progress.rs:65 src/output_format.rs:290
+msgid "Spread"
+msgstr ""
+
+#: src/annotation.rs:600 src/components/settings.rs:3059 src/output_format.rs:314
+msgid "Iterations"
+msgstr ""
+
+#. W–T–L: the draw orders won, tied and lost; keep it about this short.
+#: src/annotation.rs:608 src/components/choices.rs:731
+msgctxt "column heading"
+msgid "W–T–L"
+msgstr ""
+
+#. a bingo: a play of all seven tiles of a rack.
+#: src/annotation.rs:680 src/components/choices.rs:1246
+msgid "Bingo"
+msgstr ""
+
+#. an endgame's line of play: the best replies after the play.
+#: src/annotation.rs:709 src/components/choices.rs:748
+msgctxt "line of play"
+msgid "Line"
+msgstr ""
+
+#. a sim's figure for a ply after the play, in the results image: P1 is the first ply (P for ply; keep it short); {value} is the figure, such as 31.0 or 12.5%.
+#: src/annotation.rs:759
+msgid "P{ply} {value}"
+msgstr ""
+
+#: src/app.rs:207
 msgid "{name}: not a GCG file."
 msgstr ""
 
-#: src/app.rs:305
+#: src/app.rs:307
 msgid "Fold this column into a rail again"
 msgstr ""
 
-#: src/app.rs:306
+#: src/app.rs:308
 msgctxt "verb"
 msgid "Fold"
 msgstr ""
 
 #. {panel} is a panel's name, such as History.
-#: src/app.rs:345
+#: src/app.rs:347
 msgid "Show {panel}"
 msgstr ""
 
-#: src/app.rs:356
+#: src/app.rs:358
 msgid "Keep this column open, making the board smaller"
 msgstr ""
 
-#: src/app.rs:357
+#: src/app.rs:359
 msgid "Keep open"
 msgstr ""
 
-#: src/app.rs:428 src/app.rs:447
+#: src/app.rs:430 src/app.rs:449
 msgid "Drag to move this panel"
 msgstr ""
 
-#: src/app.rs:438
+#: src/app.rs:440
 msgid "Drag to move this tab"
 msgstr ""
 
@@ -332,10 +450,6 @@ msgstr ""
 msgid "Running"
 msgstr ""
 
-#: src/components/analysis.rs:138
-msgid "running"
-msgstr ""
-
 #: src/components/analysis.rs:171
 msgid "Solving the endgame"
 msgstr ""
@@ -363,10 +477,6 @@ msgstr ""
 
 #: src/components/analysis.rs:199
 msgid "{done} of {total} plays solved"
-msgstr ""
-
-#: src/components/analysis.rs:204
-msgid "depth {depth}"
 msgstr ""
 
 #: src/components/analysis.rs:205
@@ -406,26 +516,10 @@ msgstr ""
 msgid "Play now"
 msgstr ""
 
-#: src/components/analysis.rs:269
-msgctxt "tab"
-msgid "Moves"
-msgstr ""
-
-#. the tab of simulations (sims) of the best plays.
-#: src/components/analysis.rs:271
-msgctxt "tab"
-msgid "Sim"
-msgstr ""
-
 #. the tab inferring what the opponent kept, from their last play.
 #: src/components/analysis.rs:273
 msgctxt "tab"
 msgid "Infer"
-msgstr ""
-
-#: src/components/analysis.rs:274
-msgctxt "tab"
-msgid "Threats"
 msgstr ""
 
 #: src/components/analysis.rs:275
@@ -568,7 +662,8 @@ msgstr ""
 msgid "{square}: {letter}, proposed"
 msgstr ""
 
-#: src/components/board.rs:504
+#. a premium square's label on the board, short for triple word (score).
+#: src/components/board.rs:504 src/platform/board_image.rs:198
 msgctxt "premium square"
 msgid "TW"
 msgstr ""
@@ -582,7 +677,8 @@ msgstr ""
 msgid "start, double word"
 msgstr ""
 
-#: src/components/board.rs:514
+#. a premium square's label on the board, short for double word (score).
+#: src/components/board.rs:514 src/platform/board_image.rs:201
 msgctxt "premium square"
 msgid "DW"
 msgstr ""
@@ -591,7 +687,8 @@ msgstr ""
 msgid "double word"
 msgstr ""
 
-#: src/components/board.rs:520
+#. a premium square's label on the board, short for triple letter (score).
+#: src/components/board.rs:520 src/platform/board_image.rs:203
 msgctxt "premium square"
 msgid "TL"
 msgstr ""
@@ -600,7 +697,8 @@ msgstr ""
 msgid "triple letter"
 msgstr ""
 
-#: src/components/board.rs:526
+#. a premium square's label on the board, short for double letter (score).
+#: src/components/board.rs:526 src/platform/board_image.rs:205
 msgctxt "premium square"
 msgid "DL"
 msgstr ""
@@ -848,25 +946,16 @@ msgstr ""
 msgid "Rank, tiered solve depth"
 msgstr ""
 
-#: src/components/choices.rs:724 src/components/choices.rs:740 src/components/choices.rs:2327 src/components/peg_outcomes.rs:799 src/components/peg_progress.rs:80
+#: src/components/choices.rs:724 src/components/choices.rs:740 src/components/choices.rs:2327 src/components/peg_outcomes.rs:789 src/components/peg_progress.rs:80 src/output_format.rs:274
 msgctxt "noun"
 msgid "Play"
 msgstr ""
 
 #. Sc: Score, the points the play scores; at most ~4 characters.
 #. short for Score
-#: src/components/choices.rs:725 src/components/choices.rs:742 src/components/choices.rs:751 src/components/choices.rs:757 src/components/choices.rs:1236 src/components/peg_outcomes.rs:800 src/components/settings.rs:590
+#: src/components/choices.rs:725 src/components/choices.rs:742 src/components/choices.rs:751 src/components/choices.rs:757 src/components/choices.rs:1236 src/components/peg_outcomes.rs:790 src/components/settings.rs:590 src/output_format.rs:61 src/output_format.rs:280
 msgctxt "noun"
 msgid "Score"
-msgstr ""
-
-#: src/components/choices.rs:726 src/components/choices.rs:1179 src/components/settings.rs:3183 src/win_graph.rs:575 src/win_graph.rs:641
-msgid "Win %"
-msgstr ""
-
-#. Spread: the difference between the players' scores.
-#: src/components/choices.rs:728 src/components/choices.rs:743 src/components/peg_outcomes.rs:801 src/components/peg_progress.rs:65
-msgid "Spread"
 msgstr ""
 
 #: src/components/choices.rs:728
@@ -878,13 +967,7 @@ msgstr ""
 msgid "Draw orders won, tied, and lost"
 msgstr ""
 
-#. W–T–L: the draw orders won, tied and lost; keep it about this short.
-#: src/components/choices.rs:731
-msgctxt "column heading"
-msgid "W–T–L"
-msgstr ""
-
-#: src/components/choices.rs:734 src/components/choices.rs:736
+#: src/components/choices.rs:734 src/components/choices.rs:736 src/output_format.rs:270
 msgid "Rank"
 msgstr ""
 
@@ -904,7 +987,7 @@ msgstr ""
 msgid "The points of spread the player to move gains by the end of the line"
 msgstr ""
 
-#: src/components/choices.rs:744 src/components/choices.rs:2220 src/components/choices.rs:2329 src/components/choices.rs:2527 src/components/peg_outcomes.rs:802
+#: src/components/choices.rs:744 src/components/choices.rs:2220 src/components/choices.rs:2329 src/components/choices.rs:2527 src/components/peg_outcomes.rs:792
 msgid "Value"
 msgstr ""
 
@@ -912,19 +995,13 @@ msgstr ""
 msgid "How many moves deep the search that valued the line went"
 msgstr ""
 
-#: src/components/choices.rs:745 src/components/peg_outcomes.rs:803 src/components/peg_progress.rs:66 src/components/peg_progress.rs:84 src/components/settings.rs:2248
+#: src/components/choices.rs:745 src/components/peg_outcomes.rs:793 src/components/peg_progress.rs:66 src/components/peg_progress.rs:84 src/components/settings.rs:2248
 msgid "Depth"
 msgstr ""
 
 #. an endgame's line of play: the best replies after the play.
 #: src/components/choices.rs:748
 msgid "The best replies, one move a column"
-msgstr ""
-
-#. an endgame's line of play: the best replies after the play.
-#: src/components/choices.rs:748
-msgctxt "line of play"
-msgid "Line"
 msgstr ""
 
 #. Sc: Score, the points the play scores; at most ~4 characters.
@@ -990,11 +1067,6 @@ msgstr ""
 #: src/components/choices.rs:777 src/components/settings.rs:606
 msgctxt "column heading"
 msgid "Eq"
-msgstr ""
-
-#. Eq: Equity, the play's value: its score and its leave's; at most ~4 characters.
-#: src/components/choices.rs:777 src/components/settings.rs:3184
-msgid "Equity"
 msgstr ""
 
 #. W%: Win percentage, the play's chance of winning the game; at most ~4 characters.
@@ -1134,11 +1206,6 @@ msgstr ""
 
 #: src/components/choices.rs:1238
 msgid "Ply {ply}: {whose}, average score"
-msgstr ""
-
-#. a bingo: a play of all seven tiles of a rack.
-#: src/components/choices.rs:1246
-msgid "Bingo"
 msgstr ""
 
 #: src/components/choices.rs:1248
@@ -1386,7 +1453,7 @@ msgstr[2] ""
 msgid "Past the exact search: a greedy playout. Choose it to show the board through this move."
 msgstr ""
 
-#: src/components/choices.rs:1934 src/components/peg_outcomes.rs:1052
+#: src/components/choices.rs:1934 src/components/peg_outcomes.rs:1042
 msgid "Show the board through this move"
 msgstr ""
 
@@ -1401,7 +1468,7 @@ msgstr[2] ""
 msgid "The tiles left on the other rack"
 msgstr ""
 
-#: src/components/choices.rs:2126 src/components/history.rs:188 src/components/history.rs:400 src/win_graph.rs:141
+#: src/components/choices.rs:2126 src/components/history.rs:188 src/components/history.rs:400 src/platform/annotate.rs:632 src/win_graph.rs:141
 msgctxt "noun"
 msgid "pass"
 msgstr ""
@@ -1693,7 +1760,7 @@ msgctxt "verb"
 msgid "Reset"
 msgstr ""
 
-#: src/components/dialogs.rs:251 src/components/toolbar.rs:185 src/menus.rs:249
+#: src/components/dialogs.rs:251 src/components/toolbar.rs:185
 msgid "Reset…"
 msgstr ""
 
@@ -2200,7 +2267,7 @@ msgstr ""
 msgid "Done"
 msgstr ""
 
-#: src/components/dialogs.rs:1304 src/components/toolbar.rs:206 src/menus.rs:374 src/state.rs:139
+#: src/components/dialogs.rs:1304 src/components/toolbar.rs:206 src/state.rs:139
 msgid "Keyboard shortcuts"
 msgstr ""
 
@@ -2250,7 +2317,7 @@ msgstr ""
 msgid "Default keys"
 msgstr ""
 
-#: src/components/dialogs.rs:1436 src/components/dialogs.rs:1472 src/components/game_tabs.rs:489 src/components/guide.rs:495 src/components/lexicons.rs:914 src/live.rs:628 src/update.rs:241 src/words.rs:311
+#: src/components/dialogs.rs:1436 src/components/dialogs.rs:1472 src/components/game_tabs.rs:489 src/components/guide.rs:519 src/components/lexicons.rs:914 src/live.rs:628 src/update.rs:241 src/words.rs:311
 msgctxt "verb"
 msgid "Close"
 msgstr ""
@@ -2332,7 +2399,7 @@ msgstr ""
 msgid "Analyze each turn with no analysis kept, and grade the move played: both players' moves, or one's. {seconds} s a simulated turn (Settings ▸ Analysis)"
 msgstr ""
 
-#: src/components/game_analysis.rs:148 src/components/toolbar.rs:123 src/menus.rs:300
+#: src/components/game_analysis.rs:148 src/components/toolbar.rs:123
 msgid "Analyze…"
 msgstr ""
 
@@ -2558,52 +2625,56 @@ msgstr ""
 msgid "Close {tab}"
 msgstr ""
 
-#: src/components/guide.rs:436
+#: src/components/guide.rs:48
+msgid "Reopen summary"
+msgstr ""
+
+#: src/components/guide.rs:460
 msgid "No matches"
 msgstr ""
 
 #. which match of the guide's search is shown: {current} of {total}.
-#: src/components/guide.rs:439
+#: src/components/guide.rs:463
 msgid "{current} of {total}"
 msgstr ""
 
-#: src/components/guide.rs:443 src/components/toolbar.rs:200 src/menus.rs:371 src/state.rs:134
+#: src/components/guide.rs:467 src/components/toolbar.rs:200 src/state.rs:134
 msgid "Using MAGPIEdx"
 msgstr ""
 
-#: src/components/guide.rs:448 src/components/guide.rs:449
+#: src/components/guide.rs:472 src/components/guide.rs:473
 msgid "Search the guide"
 msgstr ""
 
-#: src/components/guide.rs:450
+#: src/components/guide.rs:474
 msgid "Every word must be in a section for it to be found. Enter goes to the next match, Shift+Enter to the one before, Escape clears the search."
 msgstr ""
 
-#: src/components/guide.rs:478
+#: src/components/guide.rs:502
 msgid "The match before (Shift+Enter)"
 msgstr ""
 
-#: src/components/guide.rs:479
+#: src/components/guide.rs:503
 msgid "Previous match"
 msgstr ""
 
-#: src/components/guide.rs:487
+#: src/components/guide.rs:511
 msgid "The next match (Enter)"
 msgstr ""
 
-#: src/components/guide.rs:488
+#: src/components/guide.rs:512
 msgid "Next match"
 msgstr ""
 
-#: src/components/guide.rs:498
+#: src/components/guide.rs:522
 msgid "Contents"
 msgstr ""
 
-#: src/components/guide.rs:500
+#: src/components/guide.rs:524
 msgid "No section has every word searched."
 msgstr ""
 
-#: src/components/guide.rs:513
+#: src/components/guide.rs:537
 msgid "Matches in this section"
 msgstr ""
 
@@ -3243,11 +3314,11 @@ msgstr ""
 msgid "MAGPIE: {doing}, {clock}"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:131
+#: src/components/peg_outcomes.rs:129
 msgid "win"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:131
+#: src/components/peg_outcomes.rs:130
 msgid "tie"
 msgstr ""
 
@@ -3255,195 +3326,195 @@ msgstr ""
 msgid "loss"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:511
+#: src/components/peg_outcomes.rs:501
 msgid "(both racks)"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:513
+#: src/components/peg_outcomes.rs:503
 msgid "(tiles left)"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:539 src/share.rs:43
+#: src/components/peg_outcomes.rs:529 src/share.rs:43
 msgid "The engine isn't ready."
 msgstr ""
 
-#: src/components/peg_outcomes.rs:555
+#: src/components/peg_outcomes.rs:545
 msgid "The solve found no line."
 msgstr ""
 
-#: src/components/peg_outcomes.rs:570
+#: src/components/peg_outcomes.rs:560
 msgid "Solving this draw's endgame exactly…"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:578
+#: src/components/peg_outcomes.rs:568
 msgid "This draw's endgame solved exactly, from the position after the play and the draw: its best line, for both players"
 msgstr ""
 
 #. {spread} is the final spread (score difference) the line ends with, "+12".
-#: src/components/peg_outcomes.rs:580
+#: src/components/peg_outcomes.rs:570
 msgid "Solved exactly: ends {spread}"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:589
+#: src/components/peg_outcomes.rs:579
 msgid "The endgame ran out of time before it finished: the line is the best it found, not proven best"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:590
+#: src/components/peg_outcomes.rs:580
 msgid "Not proven: the best line found in {seconds} s ends {spread}"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:595
+#: src/components/peg_outcomes.rs:585
 msgid "Couldn't solve this draw exactly: {error}"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:604 src/update.rs:251
+#: src/components/peg_outcomes.rs:594 src/update.rs:251
 msgid "Try again"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:691
+#: src/components/peg_outcomes.rs:681
 msgid "Finding the draws…"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:700
+#: src/components/peg_outcomes.rs:690
 msgid "No draws for this play: the solve cut it short before counting them."
 msgstr ""
 
-#: src/components/peg_outcomes.rs:702
+#: src/components/peg_outcomes.rs:692
 msgid "No draws for this play yet: the solve hasn't reached it."
 msgstr ""
 
-#: src/components/peg_outcomes.rs:704
+#: src/components/peg_outcomes.rs:694
 msgid "No draws for this play: these results are from an earlier solve. Run again to count them."
 msgstr ""
 
-#: src/components/peg_outcomes.rs:775
+#: src/components/peg_outcomes.rs:765
 msgid "Spread: the final spread for the player to move, once a draw is solved exactly; until then the result, whether they win, tie or lose. With Settings ▸ Pre-endgame ▸ Ignore spread on, the solve proves who wins each draw and not by how much, nor how: click a draw to solve its endgame exactly"
 msgstr ""
 
 #. {depth} is a number of moves: "from 3-move endgames".
-#: src/components/peg_outcomes.rs:778
+#: src/components/peg_outcomes.rs:768
 msgid "Spread: the final spread for the player to move from {depth}-move endgames, which value the positions past their depth by playing them out, so it can differ from the exact spread: click a draw to solve its endgame exactly"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:780
+#: src/components/peg_outcomes.rs:770
 msgid "Spread: the final spread for the player to move"
 msgstr ""
 
 #. in the draws' Depth column: searched to the game's end.
-#: src/components/peg_outcomes.rs:786 src/components/peg_outcomes.rs:861
+#: src/components/peg_outcomes.rs:776 src/components/peg_outcomes.rs:851
 msgid "end"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:792 src/components/peg_progress.rs:81
+#: src/components/peg_outcomes.rs:782 src/components/peg_progress.rs:81
 msgctxt "noun"
 msgid "Draws"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:795
+#: src/components/peg_outcomes.rs:785
 msgid "Exact"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:795
+#: src/components/peg_outcomes.rs:785
 msgid "✓: the spread is exact, from an endgame searched to the game's end. ≈: it is from endgames that stop short of the end, or from a search that ran out of time"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:796
+#: src/components/peg_outcomes.rs:786
 msgid "The tiles drawn, in order. Click a draw for its line"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:796 src/components/peg_progress.rs:61 src/components/peg_progress.rs:83
+#: src/components/peg_outcomes.rs:786 src/components/peg_progress.rs:61 src/components/peg_progress.rs:83
 msgctxt "noun"
 msgid "Draw"
 msgstr ""
 
 #. W: Weight, how many of the possible draws go this way; at most ~2 characters.
-#: src/components/peg_outcomes.rs:798
+#: src/components/peg_outcomes.rs:788
 msgid "Weight: how many of the possible draws go this way"
 msgstr ""
 
 #. W: Weight, how many of the possible draws go this way; at most ~2 characters.
-#: src/components/peg_outcomes.rs:798
+#: src/components/peg_outcomes.rs:788
 msgctxt "column heading"
 msgid "W"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:799
+#: src/components/peg_outcomes.rs:789
 msgid "The other player's reply after the draw, the line's first move: click it to show the board through it"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:802
+#: src/components/peg_outcomes.rs:792
 msgid "The points of spread the player to move gains from the draw's endgame, after the play and the draw, by the end of the line"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:803
+#: src/components/peg_outcomes.rs:793
 msgid "How many moves deep the search that valued the draw went: end, to the game's end"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:868
+#: src/components/peg_outcomes.rs:858
 msgid "Exact: from an endgame searched to the game's end"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:870
+#: src/components/peg_outcomes.rs:860
 msgid "Not exact: from endgames that stop short of the game's end, or a search that ran out of time"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:875
+#: src/components/peg_outcomes.rs:865
 msgid "The final spread for the player to move, with this draw's endgame solved exactly"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:878
+#: src/components/peg_outcomes.rs:868
 msgid "The result for the player to move: the solve proved who wins this draw, not by how much. Click it to solve its endgame exactly"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:880
+#: src/components/peg_outcomes.rs:870
 msgid "The result for the player to move: the solve proved who wins this draw, not by how much"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:884
+#: src/components/peg_outcomes.rs:874
 msgid "The final spread for the player to move from {depth}-move endgames, which can differ from the exact spread. Click the draw to solve its endgame exactly"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:886
+#: src/components/peg_outcomes.rs:876
 msgid "The final spread for the player to move from {depth}-move endgames, which can differ from the exact spread"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:889
+#: src/components/peg_outcomes.rs:879
 msgid "The final spread for the player to move"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:892
+#: src/components/peg_outcomes.rs:882
 msgid "Hide this draw's line"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:894
+#: src/components/peg_outcomes.rs:884
 msgid "Show this draw's line"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:896
+#: src/components/peg_outcomes.rs:886
 msgid "Solve this draw's endgame exactly, for its final spread and best line"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:948
+#: src/components/peg_outcomes.rs:938
 msgid "The tiles drawn, in order: / separates the draws, and letters together are drawn in any order"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:951
+#: src/components/peg_outcomes.rs:941
 msgid "How many of the possible draws go this way"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:963
+#: src/components/peg_outcomes.rs:953
 msgid "Show the board through this move, after the play"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:1052
+#: src/components/peg_outcomes.rs:1042
 msgid "The tiles left on a rack when the game ends, and the points they give"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:1096
+#: src/components/peg_outcomes.rs:1086
 msgid "Show fewer"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:1096
+#: src/components/peg_outcomes.rs:1086
 msgid "Show all"
 msgstr ""
 
@@ -3828,11 +3899,6 @@ msgstr ""
 msgid "No brilliancies."
 msgstr ""
 
-#: src/components/player_report.rs:886
-msgctxt "column heading"
-msgid "Play"
-msgstr ""
-
 #: src/components/player_report.rs:887
 msgctxt "column heading"
 msgid "Next best play"
@@ -3914,11 +3980,6 @@ msgstr ""
 #: src/components/player_report.rs:1295
 msgctxt "column heading"
 msgid "Move"
-msgstr ""
-
-#: src/components/player_report.rs:1296 src/components/player_report.rs:1370
-msgctxt "column heading"
-msgid "Score"
 msgstr ""
 
 #: src/components/player_report.rs:1297
@@ -4283,7 +4344,7 @@ msgstr ""
 msgid "Fields: {fields}"
 msgstr ""
 
-#: src/components/settings.rs:256 src/components/toolbar.rs:121 src/state.rs:216
+#: src/components/settings.rs:256 src/components/toolbar.rs:121 src/output_format.rs:72 src/state.rs:216
 msgid "Analysis"
 msgstr ""
 
@@ -4574,7 +4635,7 @@ msgstr ""
 msgid "Settings file"
 msgstr ""
 
-#: src/components/settings.rs:786
+#: src/components/settings.rs:786 src/platform/annotate.rs:850
 msgid "Couldn't read {file}: {error}"
 msgstr ""
 
@@ -4612,10 +4673,6 @@ msgstr ""
 
 #: src/components/settings.rs:869
 msgid "Going to the Infer tab infers the turn shown at once, when it has nothing yet; off, Infer starts it"
-msgstr ""
-
-#: src/components/settings.rs:877 src/state.rs:363
-msgid "Endgame"
 msgstr ""
 
 #: src/components/settings.rs:879
@@ -4880,7 +4937,7 @@ msgstr ""
 msgid "Reset layout"
 msgstr ""
 
-#: src/components/settings.rs:1401 src/components/settings.rs:1403 src/components/toolbar.rs:165 src/components/zen.rs:59 src/menus.rs:353
+#: src/components/settings.rs:1401 src/components/settings.rs:1403 src/components/toolbar.rs:165 src/components/zen.rs:59
 msgid "Zen mode"
 msgstr ""
 
@@ -5494,13 +5551,6 @@ msgstr ""
 msgid "Sim plies: the turns each rollout plays after the play"
 msgstr ""
 
-#: src/components/settings.rs:2177
-msgid "{n} ply"
-msgid_plural "{n} plies"
-msgstr[0] ""
-msgstr[1] ""
-msgstr[2] ""
-
 #: src/components/settings.rs:2184 src/components/settings.rs:2267 src/components/settings.rs:2279 src/components/settings.rs:2839 src/components/settings.rs:3275 src/components/settings.rs:3294
 msgid "Time limit"
 msgstr ""
@@ -5928,10 +5978,6 @@ msgstr ""
 msgid "Each level searches inside the one above, so a second level can take minutes for one rollout. The time limit and Stop wait for the rollouts running to finish."
 msgstr ""
 
-#: src/components/settings.rs:3059
-msgid "Iterations"
-msgstr ""
-
 #: src/components/settings.rs:3060
 msgid "Stop after this many iterations in all; 0 means unlimited"
 msgstr ""
@@ -6234,7 +6280,7 @@ msgstr ""
 msgid "Back to Player {number}'s score in the game, {score}"
 msgstr ""
 
-#: src/components/side.rs:409
+#: src/components/side.rs:409 src/output_format.rs:64
 msgid "Unseen tiles"
 msgstr ""
 
@@ -6452,23 +6498,23 @@ msgctxt "menu heading"
 msgid "Game"
 msgstr ""
 
-#: src/components/toolbar.rs:61 src/menus.rs:261
+#: src/components/toolbar.rs:61
 msgid "New game…"
 msgstr ""
 
-#: src/components/toolbar.rs:67 src/menus.rs:264
+#: src/components/toolbar.rs:67
 msgid "New game in new tab…"
 msgstr ""
 
-#: src/components/toolbar.rs:73 src/menus.rs:268
+#: src/components/toolbar.rs:73
 msgid "Open GCG…"
 msgstr ""
 
-#: src/components/toolbar.rs:79 src/menus.rs:271
+#: src/components/toolbar.rs:79
 msgid "Open GCG in new tab…"
 msgstr ""
 
-#: src/components/toolbar.rs:87 src/menus.rs:279
+#: src/components/toolbar.rs:87
 msgid "Follow Woogles game…"
 msgstr ""
 
@@ -6476,39 +6522,39 @@ msgstr ""
 msgid "Save and share"
 msgstr ""
 
-#: src/components/toolbar.rs:95 src/menus.rs:286
+#: src/components/toolbar.rs:95
 msgid "Save GCG"
 msgstr ""
 
-#: src/components/toolbar.rs:101 src/menus.rs:289
+#: src/components/toolbar.rs:101
 msgid "Save GCG as…"
 msgstr ""
 
-#: src/components/toolbar.rs:107 src/menus.rs:293
+#: src/components/toolbar.rs:107
 msgid "Share…"
 msgstr ""
 
-#: src/components/toolbar.rs:114 src/menus.rs:296
+#: src/components/toolbar.rs:114
 msgid "Streaming mode…"
 msgstr ""
 
-#: src/components/toolbar.rs:133 src/components/toolbar.rs:147 src/menus.rs:307 src/menus.rs:321
+#: src/components/toolbar.rs:133 src/components/toolbar.rs:147
 msgid "Reopen summary: {folder}"
 msgstr ""
 
-#: src/components/toolbar.rs:141 src/menus.rs:314
+#: src/components/toolbar.rs:141
 msgid "Older summaries"
 msgstr ""
 
-#: src/components/toolbar.rs:159 src/menus.rs:350
+#: src/components/toolbar.rs:159
 msgid "Anagram Search…"
 msgstr ""
 
-#: src/components/toolbar.rs:171 src/menus.rs:248
+#: src/components/toolbar.rs:171
 msgid "Lexicons…"
 msgstr ""
 
-#: src/components/toolbar.rs:178 src/menus.rs:240
+#: src/components/toolbar.rs:178
 msgid "Check for updates…"
 msgstr ""
 
@@ -6516,7 +6562,7 @@ msgstr ""
 msgid "Quit"
 msgstr ""
 
-#: src/components/toolbar.rs:212 src/menus.rs:236 src/state.rs:133
+#: src/components/toolbar.rs:212 src/state.rs:133
 msgid "About MAGPIE"
 msgstr ""
 
@@ -6525,7 +6571,7 @@ msgctxt "menu"
 msgid "Settings"
 msgstr ""
 
-#: src/components/toolbar.rs:227 src/menus.rs:407
+#: src/components/toolbar.rs:227
 msgctxt "menu"
 msgid "Help"
 msgstr ""
@@ -7466,40 +7512,149 @@ msgctxt "column heading"
 msgid "Time"
 msgstr ""
 
-#: src/menus.rs:247
+#: src/menus.rs:241
+msgctxt "macOS menu bar"
+msgid "About MAGPIE"
+msgstr ""
+
+#: src/menus.rs:248
+msgctxt "macOS menu bar"
+msgid "Check for updates…"
+msgstr ""
+
+#: src/menus.rs:255
+msgctxt "macOS menu bar"
 msgid "Settings…"
 msgstr ""
 
-#: src/menus.rs:253
-msgid "Hide MAGPIEdx"
+#: src/menus.rs:256
+msgctxt "macOS menu bar"
+msgid "Lexicons…"
 msgstr ""
 
 #: src/menus.rs:257
+msgctxt "macOS menu bar"
+msgid "Reset…"
+msgstr ""
+
+#: src/menus.rs:261
+msgctxt "macOS menu bar"
+msgid "Hide MAGPIEdx"
+msgstr ""
+
+#: src/menus.rs:265
+msgctxt "macOS menu bar"
 msgid "Quit MAGPIEdx"
 msgstr ""
 
-#: src/menus.rs:364
+#: src/menus.rs:269
+msgctxt "macOS menu bar"
+msgid "New game…"
+msgstr ""
+
+#: src/menus.rs:272
+msgctxt "macOS menu bar"
+msgid "New game in new tab…"
+msgstr ""
+
+#: src/menus.rs:276
+msgctxt "macOS menu bar"
+msgid "Open GCG…"
+msgstr ""
+
+#: src/menus.rs:279
+msgctxt "macOS menu bar"
+msgid "Open GCG in new tab…"
+msgstr ""
+
+#: src/menus.rs:287
+msgctxt "macOS menu bar"
+msgid "Follow Woogles game…"
+msgstr ""
+
+#: src/menus.rs:294
+msgctxt "macOS menu bar"
+msgid "Save GCG"
+msgstr ""
+
+#: src/menus.rs:297
+msgctxt "macOS menu bar"
+msgid "Save GCG as…"
+msgstr ""
+
+#: src/menus.rs:301
+msgctxt "macOS menu bar"
+msgid "Share…"
+msgstr ""
+
+#: src/menus.rs:304
+msgctxt "macOS menu bar"
+msgid "Streaming mode…"
+msgstr ""
+
+#: src/menus.rs:308
+msgctxt "macOS menu bar"
+msgid "Analyze…"
+msgstr ""
+
+#: src/menus.rs:315 src/menus.rs:329
+msgctxt "macOS menu bar"
+msgid "Reopen summary: {folder}"
+msgstr ""
+
+#: src/menus.rs:322
+msgctxt "macOS menu bar"
+msgid "Older summaries"
+msgstr ""
+
+#: src/menus.rs:358
+msgctxt "macOS menu bar"
+msgid "Anagram Search…"
+msgstr ""
+
+#: src/menus.rs:361
+msgctxt "macOS menu bar"
+msgid "Zen mode"
+msgstr ""
+
+#: src/menus.rs:372
+msgctxt "macOS menu bar"
 msgid "Minimize"
 msgstr ""
 
-#: src/menus.rs:387
-msgctxt "menu"
+#: src/menus.rs:379
+msgctxt "macOS menu bar"
+msgid "Using MAGPIEdx"
+msgstr ""
+
+#: src/menus.rs:382
+msgctxt "macOS menu bar"
+msgid "Keyboard shortcuts"
+msgstr ""
+
+#: src/menus.rs:395
+msgctxt "macOS menu bar"
 msgid "File"
 msgstr ""
 
-#: src/menus.rs:392
-msgctxt "menu"
+#: src/menus.rs:400
+msgctxt "macOS menu bar"
 msgid "Edit"
 msgstr ""
 
-#: src/menus.rs:397
-msgctxt "menu"
+#: src/menus.rs:405
+msgctxt "macOS menu bar"
 msgid "View"
 msgstr ""
 
-#: src/menus.rs:402
-msgctxt "menu"
+#: src/menus.rs:410
+msgctxt "macOS menu bar"
 msgid "Window"
+msgstr ""
+
+#: src/menus.rs:415
+msgctxt "macOS menu bar"
+msgid "Help"
 msgstr ""
 
 #: src/move_filter.rs:69
@@ -7599,6 +7754,215 @@ msgstr ""
 msgid "A note on this move"
 msgstr ""
 
+#: src/output_format.rs:62
+msgid "Player 1's score"
+msgstr ""
+
+#: src/output_format.rs:63
+msgid "Player 2's score"
+msgstr ""
+
+#: src/output_format.rs:65
+msgid "Unseen count"
+msgstr ""
+
+#: src/output_format.rs:66
+msgid "Last play"
+msgstr ""
+
+#. the file of the word the first blank was played in.
+#: src/output_format.rs:68
+msgid "First blank"
+msgstr ""
+
+#: src/output_format.rs:69
+msgid "Second blank"
+msgstr ""
+
+#: src/output_format.rs:70
+msgid "Player 1's stats"
+msgstr ""
+
+#: src/output_format.rs:71
+msgid "Player 2's stats"
+msgstr ""
+
+#. p1_ and p2_ are what the two files' names start with: keep them as they are.
+#: src/output_format.rs:79
+msgid "Both scores; with two files, the name the two score files are made from (p1_ and p2_ before it)"
+msgstr ""
+
+#: src/output_format.rs:81
+msgid "With two files, a player's score; both or neither"
+msgstr ""
+
+#: src/output_format.rs:83
+msgid "The tiles not yet seen, grouped by letter"
+msgstr ""
+
+#: src/output_format.rs:84
+msgid "How many tiles are unseen, and how many are vowels and consonants"
+msgstr ""
+
+#: src/output_format.rs:85
+msgid "The last play, with the definition of its word"
+msgstr ""
+
+#: src/output_format.rs:86
+msgid "The word a blank was played in"
+msgstr ""
+
+#: src/output_format.rs:88
+msgid "Tiles and power tiles (S, J, Q, X, Z and blanks) played"
+msgstr ""
+
+#: src/output_format.rs:91
+msgid "What the engine is working on in the app, its sim, pre-endgame or endgame, written every few seconds (Analysis, below)"
+msgstr ""
+
+#. the last play file's format, as a stream shows it: keep the spaces it starts with, and the fields in braces as they are.
+#: src/output_format.rs:107
+msgid "     LAST PLAY: {player} {play} {score} {total}{gloss}"
+msgstr ""
+
+#. a player's stats file's format: the tiles and the power tiles (S, J, Q, X, Z and blanks) they played. \n starts a new line; keep it, and the fields in braces, as they are.
+#: src/output_format.rs:110
+msgid "Tiles: {tiles}\\nPower: {power}"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are.
+#: src/output_format.rs:119
+msgid "{p1} and {p2}, the scores; {name1} and {name2}, the players"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are.
+#: src/output_format.rs:121
+msgid "{score}; {name}, the player"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are.
+#: src/output_format.rs:124
+msgid "{tiles}, grouped by letter; {count}; {vowels}; {consonants}"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are. The _word fields are the words for the counts, "tile" or "tiles" and so on.
+#: src/output_format.rs:128
+msgid "{count}, {vowels}, {consonants}, and {count_word}, {vowels_word}, {consonants_word}: tile or tiles, and so on"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are. "8H QI" and "exch ABC" are plays as written in the file; "pass" as the file writes a pass.
+#: src/output_format.rs:132
+msgid "{player}; {play}: 8H QI, exch ABC or pass; {score}: +22; {total}; {definition}; {gloss}: \" | \" and the definition, after a word played. Empty before the first play."
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are.
+#: src/output_format.rs:136
+msgid "{word}, the word the blank was played in. Empty until then."
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are.
+#: src/output_format.rs:140
+msgid "{tiles} and {power}, the tiles and power tiles played; {name}, the player"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are.
+#: src/output_format.rs:143
+msgid "{analysis}, the engine's best plays"
+msgstr ""
+
+#. a simulation (sim) of the best plays.
+#: src/output_format.rs:240
+msgctxt "noun"
+msgid "Sim"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are.
+#: src/output_format.rs:277
+msgid "{play}, as wide as the widest; {leave}"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are.
+#: src/output_format.rs:287
+msgid "{win}, to a hundredth"
+msgstr ""
+
+#: src/output_format.rs:295 src/output_format.rs:323 src/output_format.rs:350
+msgid "Heading"
+msgstr ""
+
+#. the analysis file's heading for a sim: keep the fields in braces as they are. {seconds} is a number of seconds; {done} is ", done" (translated as it is elsewhere) once the sim ends.
+#: src/output_format.rs:297
+msgid "SIM: {iterations} iterations, {seconds}s{done}"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are; ", done" is what {done} writes (translated as it is elsewhere).
+#: src/output_format.rs:299
+msgid "{iterations}; {seconds}; {done}: \", done\" once it ends"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are.
+#: src/output_format.rs:310
+msgid "{equity}, signed, to a tenth"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are.
+#: src/output_format.rs:317
+msgid "{iterations} for the play"
+msgstr ""
+
+#. the analysis file's heading for a pre-endgame: keep the fields in braces as they are. {done} is ", done" (translated as it is elsewhere) once it ends.
+#: src/output_format.rs:325
+msgid "PRE-ENDGAME: {completed} of {total} plays solved{done}"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are; ", done" is what {done} writes (translated as it is elsewhere).
+#: src/output_format.rs:327
+msgid "{completed}; {total}; {done}: \", done\" once it ends"
+msgstr ""
+
+#: src/output_format.rs:335
+msgid "Record"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are.
+#: src/output_format.rs:338
+msgid "{record}: its wins, draws and losses"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are.
+#: src/output_format.rs:344
+msgid "{spread}, signed, to a tenth"
+msgstr ""
+
+#. the analysis file's heading for an endgame: keep the fields in braces as they are. {searched} is ", searched out" once the search is, and {done} ", done" once it ends (each translated as it is elsewhere).
+#: src/output_format.rs:352
+msgid "ENDGAME: depth {depth}{searched}{done}"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are; ", searched out" and ", done" are what {searched} and {done} write (translated as they are elsewhere).
+#: src/output_format.rs:354
+msgid "{depth}; {searched}: \", searched out\" once it is; {done}: \", done\" once it ends"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are.
+#: src/output_format.rs:363
+msgid "{value}: the final spread it leads to, signed"
+msgstr ""
+
+#: src/output_format.rs:367
+msgid "Best line"
+msgstr ""
+
+#. the analysis file's endgame line: keep {line} as it is.
+#: src/output_format.rs:369
+msgid "Line: {line}"
+msgstr ""
+
+#. the names in braces are the fields a format can name: keep them as they are.
+#: src/output_format.rs:371
+msgid "{line}: the best play's line, move by move"
+msgstr ""
+
 #: src/peg_table.rs:25
 msgid "Quick first search"
 msgstr ""
@@ -7631,6 +7995,43 @@ msgstr ""
 
 #: src/persist.rs:123
 msgid "Settings imported."
+msgstr ""
+
+#. the unseen count file's word for its count of tiles, written after the count ("12 tiles").
+#: src/platform/annotate.rs:596
+msgid "tile"
+msgid_plural "tiles"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#. the unseen count file's word for its count of vowels, written after the count ("5 vowels").
+#: src/platform/annotate.rs:598
+msgid "vowel"
+msgid_plural "vowels"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#. the unseen count file's word for its count of consonants, written after the count ("7 consonants").
+#: src/platform/annotate.rs:602
+msgid "consonant"
+msgid_plural "consonants"
+msgstr[0] ""
+msgstr[1] ""
+msgstr[2] ""
+
+#: src/platform/annotate.rs:751
+msgid "Couldn't make {folder}: {error}"
+msgstr ""
+
+#: src/platform/annotate.rs:791 src/platform/annotate.rs:812 src/platform/board_image.rs:408
+msgid "Couldn't write {file}: {error}"
+msgstr ""
+
+#. why a picture couldn't be written: it is too big to make.
+#: src/platform/board_image.rs:421
+msgid "no room for it"
 msgstr ""
 
 #: src/platform/desktop.rs:224
@@ -7736,46 +8137,57 @@ msgid "Woogles' details need the desktop app."
 msgstr ""
 
 #: src/platform/native_menu.rs:239
+msgctxt "macOS menu bar"
 msgid "Services"
 msgstr ""
 
 #: src/platform/native_menu.rs:240
+msgctxt "macOS menu bar"
 msgid "Hide Others"
 msgstr ""
 
 #: src/platform/native_menu.rs:241
+msgctxt "macOS menu bar"
 msgid "Show All"
 msgstr ""
 
 #: src/platform/native_menu.rs:242
+msgctxt "macOS menu bar"
 msgid "Undo"
 msgstr ""
 
 #: src/platform/native_menu.rs:243
+msgctxt "macOS menu bar"
 msgid "Redo"
 msgstr ""
 
 #: src/platform/native_menu.rs:244
+msgctxt "macOS menu bar"
 msgid "Cut"
 msgstr ""
 
 #: src/platform/native_menu.rs:245
+msgctxt "macOS menu bar"
 msgid "Copy"
 msgstr ""
 
 #: src/platform/native_menu.rs:246
+msgctxt "macOS menu bar"
 msgid "Paste"
 msgstr ""
 
 #: src/platform/native_menu.rs:247
+msgctxt "macOS menu bar"
 msgid "Select All"
 msgstr ""
 
 #: src/platform/native_menu.rs:248
+msgctxt "macOS menu bar"
 msgid "Zoom"
 msgstr ""
 
 #: src/platform/native_menu.rs:250
+msgctxt "macOS menu bar"
 msgid "Bring All to Front"
 msgstr ""
 
@@ -8137,23 +8549,53 @@ msgstr ""
 msgid "Close the dialog or menu open, or stop typing on the board"
 msgstr ""
 
-#: src/shortcuts.rs:559
+#: src/shortcuts.rs:353
+msgctxt "key"
+msgid "Ctrl"
+msgstr ""
+
+#: src/shortcuts.rs:354
+msgctxt "key"
+msgid "Control"
+msgstr ""
+
+#: src/shortcuts.rs:355
+msgctxt "key"
+msgid "Alt"
+msgstr ""
+
+#: src/shortcuts.rs:356
+msgctxt "key"
+msgid "Shift"
+msgstr ""
+
+#: src/shortcuts.rs:357
+msgctxt "key"
+msgid "Home"
+msgstr ""
+
+#: src/shortcuts.rs:358
+msgctxt "key"
+msgid "End"
+msgstr ""
+
+#: src/shortcuts.rs:609
 msgid "The game is over: there is nothing to analyze."
 msgstr ""
 
-#: src/shortcuts.rs:561
+#: src/shortcuts.rs:611
 msgid "No endgame or pre-endgame here: the bag has more than 7 tiles."
 msgstr ""
 
-#: src/shortcuts.rs:567
+#: src/shortcuts.rs:617
 msgid "No pre-endgame here: it needs 1 to 7 tiles in the bag."
 msgstr ""
 
-#: src/shortcuts.rs:573
+#: src/shortcuts.rs:623
 msgid "Nothing to infer here: no play before this turn kept tiles."
 msgstr ""
 
-#: src/shortcuts.rs:575 src/state.rs:4036 src/state.rs:4354
+#: src/shortcuts.rs:625 src/state.rs:4036 src/state.rs:4354
 msgid "Cannot generate or add moves for an empty rack."
 msgstr ""
 

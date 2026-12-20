@@ -409,7 +409,8 @@ pub fn analysis_text(
             .find(|column| column.key == key)
             .map_or("", |column| output.format(settings, column))
     };
-    let done = if running { "" } else { ", done" };
+    // i18n: written after the analysis file's heading once the sim, pre-endgame or endgame ends: "SIM: 4000 iterations, 7s, done".
+    let done = if running { "" } else { tr!(", done") };
     let heading_values: Vec<(&str, String)> = vec![
         ("done", done.to_string()),
         ("iterations", status.iterations.to_string()),
@@ -420,7 +421,8 @@ pub fn analysis_text(
         (
             "searched",
             if status.searched_out {
-                ", searched out".to_string()
+                // i18n: written after the analysis file's endgame heading once the endgame is searched to the game's end: "ENDGAME: depth 5, searched out".
+                tr!(", searched out").to_string()
             } else {
                 String::new()
             },
@@ -455,17 +457,17 @@ pub fn analysis_text(
                 values.push(("value", format!("{:+}", endgame.value)));
             } else {
                 if let Some(win) = choice.win_pct {
-                    values.push(("win", format!("{win:.2}")));
+                    values.push(("win", crate::i18n::decimal(win, 2)));
                 }
                 if let Some(peg) = &choice.peg {
                     if !peg.record.is_empty() {
                         values.push(("record", peg.record.clone()));
                     }
                     if let Some(spread) = peg.spread {
-                        values.push(("spread", format!("{spread:+.1}")));
+                        values.push(("spread", signed_decimal(spread)));
                     }
                 } else if let Some(equity) = choice.sim_equity {
-                    values.push(("equity", format!("{equity:+.1}")));
+                    values.push(("equity", signed_decimal(equity)));
                 }
             }
             columns
@@ -539,63 +541,74 @@ pub fn results_picture(
         EngineTab::Sim | EngineTab::Solve => Some(status.kind),
         EngineTab::Infer => return None,
     };
-    let state = if running { " · running" } else { "" };
     let plies = ranked
         .iter()
         .map(|choice| choice.plies.len())
         .max()
         .unwrap_or(0);
-    let title = match kind {
-        None if tab == EngineTab::Threats => "Threats".to_string(),
-        None => "Moves".to_string(),
-        Some(AnalysisKind::Sim) => format!(
-            "Sim · {plies} {} · {} iterations{state}",
-            if plies == 1 { "ply" } else { "plies" },
-            status.iterations
-        ),
-        Some(AnalysisKind::Peg) => format!("Pre-endgame · depth {}{state}", status.depth),
-        Some(AnalysisKind::Endgame) => format!(
-            "Endgame · depth {}{}{state}",
-            status.depth,
+    // The title's parts, " · " apart.
+    let mut title = match kind {
+        None if tab == EngineTab::Threats => vec![trc!("tab", "Threats").to_string()],
+        None => vec![trc!("tab", "Moves").to_string()],
+        Some(AnalysisKind::Sim) => vec![
+            trc!("tab", "Sim").to_string(),
+            trn!("{n} ply", "{n} plies", plies),
+            // i18n: in the results image's title: how many iterations a sim has run, written without thousands separators.
+            trn!(
+                "{iterations} iteration",
+                "{iterations} iterations",
+                status.iterations,
+                iterations = status.iterations
+            ),
+        ],
+        Some(AnalysisKind::Peg) => vec![
+            tr!("Pre-endgame").to_string(),
+            tr!("depth {depth}", depth = status.depth),
+        ],
+        Some(AnalysisKind::Endgame) => vec![
+            tr!("Endgame").to_string(),
             if status.searched_out {
-                ", searched out"
+                // i18n: in the results image's title: an endgame searched to the game's end.
+                tr!("depth {depth}, searched out", depth = status.depth)
             } else {
-                ""
-            }
-        ),
+                tr!("depth {depth}", depth = status.depth)
+            },
+        ],
         Some(AnalysisKind::Infer) => return None,
     };
-    let heads: &[(&str, bool)] = match kind {
-        None => &[
-            ("#", true),
-            ("Play", false),
-            ("Leave", false),
-            ("Score", true),
-            ("Equity", true),
+    if running {
+        title.push(tr!("running").to_string());
+    }
+    let title = title.join(" · ");
+    let rank_head = ("#", true);
+    let play_head = (trc!("column heading", "Play"), false);
+    // i18n: the tiles the play keeps on the rack.
+    let leave_head = (trc!("column heading", "Leave"), false);
+    let score_head = (trc!("column heading", "Score"), true);
+    let win_head = (tr!("Win %"), true);
+    let equity_head = (tr!("Equity"), true);
+    let spread_head = (tr!("Spread"), true);
+    let heads: Vec<(&str, bool)> = match kind {
+        None => vec![rank_head, play_head, leave_head, score_head, equity_head],
+        Some(AnalysisKind::Sim) => vec![
+            rank_head,
+            play_head,
+            leave_head,
+            score_head,
+            win_head,
+            equity_head,
+            (tr!("Iterations"), true),
         ],
-        Some(AnalysisKind::Sim) => &[
-            ("#", true),
-            ("Play", false),
-            ("Leave", false),
-            ("Score", true),
-            ("Win %", true),
-            ("Equity", true),
-            ("Iterations", true),
+        Some(AnalysisKind::Peg) => vec![
+            rank_head,
+            play_head,
+            score_head,
+            win_head,
+            // i18n: W–T–L: the draw orders won, tied and lost; keep it about this short.
+            (trc!("column heading", "W–T–L"), true),
+            spread_head,
         ],
-        Some(AnalysisKind::Peg) => &[
-            ("#", true),
-            ("Play", false),
-            ("Score", true),
-            ("Win %", true),
-            ("W–T–L", true),
-            ("Spread", true),
-        ],
-        _ => &[
-            ("#", true),
-            ("Play", false),
-            ("Score", true),
-            ("Spread", true),
-        ],
+        _ => vec![rank_head, play_head, score_head, spread_head],
     };
     let or_dash = |value: Option<String>| value.unwrap_or_else(|| "—".into());
     let rows = ranked
@@ -604,14 +617,14 @@ pub fn results_picture(
             let rank = choice.rank.unwrap_or(0).to_string();
             let play = choice.mv.text.clone();
             let score = choice.mv.score.to_string();
-            let win = or_dash(choice.win_pct.map(|win| format!("{win:.2}")));
+            let win = or_dash(choice.win_pct.map(|win| crate::i18n::decimal(win, 2)));
             let cells = match kind {
                 None => vec![
                     rank,
                     play,
                     choice.mv.leave.clone(),
                     score,
-                    format!("{:.1}", choice.mv.equity),
+                    crate::i18n::decimal(choice.mv.equity, 1),
                 ],
                 Some(AnalysisKind::Sim) => vec![
                     rank,
@@ -619,7 +632,7 @@ pub fn results_picture(
                     choice.mv.leave.clone(),
                     score,
                     win,
-                    or_dash(choice.sim_equity.map(|equity| format!("{equity:+.1}"))),
+                    or_dash(choice.sim_equity.map(signed_decimal)),
                     choice.rollouts.to_string(),
                 ],
                 Some(AnalysisKind::Peg) => {
@@ -633,10 +646,7 @@ pub fn results_picture(
                             peg.map(|peg| peg.record.clone())
                                 .filter(|record| !record.is_empty()),
                         ),
-                        or_dash(
-                            peg.and_then(|peg| peg.spread)
-                                .map(|spread| format!("{spread:+.1}")),
-                        ),
+                        or_dash(peg.and_then(|peg| peg.spread).map(signed_decimal)),
                     ]
                 }
                 _ => vec![
@@ -655,24 +665,26 @@ pub fn results_picture(
             if kind == Some(AnalysisKind::Sim) && !choice.plies.is_empty() {
                 if settings.results_plies != PlyInfo::None {
                     details.push(ResultsDetail {
-                        label: "Score".into(),
+                        label: trc!("column heading", "Score").into(),
                         cells: choice
                             .plies
                             .iter()
                             .enumerate()
-                            .map(|(ply, stat)| format!("P{} {:.1}", ply + 1, stat.score))
+                            .map(|(ply, stat)| ply_cell(ply, crate::i18n::decimal(stat.score, 1)))
                             .collect(),
                         grid: true,
                     });
                 }
                 if settings.results_plies == PlyInfo::ScoresAndBingos {
                     details.push(ResultsDetail {
-                        label: "Bingo".into(),
+                        label: tr!("Bingo").into(),
                         cells: choice
                             .plies
                             .iter()
                             .enumerate()
-                            .map(|(ply, stat)| format!("P{} {:.1}%", ply + 1, stat.bingo))
+                            .map(|(ply, stat)| {
+                                ply_cell(ply, crate::i18n::percent(&format!("{:.1}", stat.bingo)))
+                            })
                             .collect(),
                         grid: true,
                     });
@@ -694,7 +706,7 @@ pub fn results_picture(
                         .collect();
                     if !moves.is_empty() {
                         details.push(ResultsDetail {
-                            label: "Line".into(),
+                            label: trc!("line of play", "Line").into(),
                             cells: moves,
                             grid: false,
                         });
@@ -709,11 +721,12 @@ pub fn results_picture(
                         } else {
                             draw.sequence.as_str()
                         };
+                        let share = 100.0 * draw.weight as f64 / total.max(1) as f64;
                         details.push(ResultsDetail {
                             label: format!(
-                                "{sequence}  {}  {:.0}%",
+                                "{sequence}  {}  {}",
                                 draw.result_text(),
-                                100.0 * draw.weight as f64 / total.max(1) as f64
+                                crate::i18n::percent(&format!("{share:.0}"))
                             ),
                             cells: line_moves(&draw.pv),
                             grid: false,
@@ -733,6 +746,17 @@ pub fn results_picture(
         rows,
         light,
     })
+}
+
+/// A signed number to a tenth, as the language spoken writes it: +46.6.
+fn signed_decimal(value: f64) -> String {
+    crate::i18n::number_text(&format!("{value:+.1}"))
+}
+
+/// A sim's ply's figure in the results image: P1 31.0.
+fn ply_cell(ply: usize, value: String) -> String {
+    // i18n: a sim's figure for a ply after the play, in the results image: P1 is the first ply (P for ply; keep it short); {value} is the figure, such as 31.0 or 12.5%.
+    tr!("P{ply} {value}", ply = ply + 1, value)
 }
 
 /// What annotation mode last published, and what it last saw of the

@@ -21,7 +21,9 @@ const MAIN_CSS: Asset = asset!("/assets/main.css");
 const TILE_FONT: Asset = asset!("/assets/fonts/inter-tiles-800.woff2");
 const VALUE_FONT: Asset = asset!("/assets/fonts/inter-values-600.woff2");
 /// The panels' tab names: Inter Semi Bold, cut down to the Latin letters,
-/// whose i no system font at that size can mistake for an I.
+/// accented ones too (Latin-1 and Latin Extended-A, for the languages the
+/// app speaks, and the middle dot of Catalan's L·L), whose i no system
+/// font at that size can mistake for an I.
 const LABEL_FONT: Asset = asset!("/assets/fonts/inter-labels-600.woff2");
 
 /// The Quackle-style layout (D58): the menus and analysis buttons in one

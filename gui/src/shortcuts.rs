@@ -311,7 +311,9 @@ fn mac_keys(mods: &[&str], key: &str) -> String {
     .filter(|(name, _)| mods.contains(name))
     .map(|(_, symbol)| *symbol)
     .collect();
-    if key == "click" {
+    // A click, in any language (click, clic, Klick, klik), rather than a
+    // key: a word, which a key's name never begins in lower case.
+    if key.chars().count() > 1 && (key.starts_with(char::is_lowercase) || key == "Klick") {
         written.push('-');
     }
     written.push_str(key);
@@ -323,12 +325,12 @@ fn windows_key(normalized: &str) -> String {
     normalized
         .split('+')
         .map(|part| match part {
-            "ctrl" => "Ctrl".to_string(),
-            "control" => "Control".to_string(),
-            "alt" => "Alt".to_string(),
-            "shift" => "Shift".to_string(),
-            "home" => "Home".to_string(),
-            "end" => "End".to_string(),
+            "ctrl" => modifier_name("Ctrl").to_string(),
+            "control" => modifier_name("Control").to_string(),
+            "alt" => modifier_name("Alt").to_string(),
+            "shift" => modifier_name("Shift").to_string(),
+            "home" => modifier_name("Home").to_string(),
+            "end" => modifier_name("End").to_string(),
             "-" => "−".to_string(),
             other => {
                 let mut chars = other.chars();
@@ -342,16 +344,62 @@ fn windows_key(normalized: &str) -> String {
         .join("+")
 }
 
+/// A key's name on Windows and Linux in the language spoken: German
+/// keyboards have Strg for Ctrl, French ones Maj for Shift.
+fn modifier_name(english: &'static str) -> &'static str {
+    match english {
+        "Ctrl" => trc!("key", "Ctrl"),
+        "Control" => trc!("key", "Control"),
+        "Alt" => trc!("key", "Alt"),
+        "Shift" => trc!("key", "Shift"),
+        "Home" => trc!("key", "Home"),
+        "End" => trc!("key", "End"),
+        other => other,
+    }
+}
+
 /// `text` with its keys as this platform writes them. Text names keys as
-/// Windows does (Ctrl+Shift+S, Ctrl+click, Shift+Enter); on a Mac each is
-/// written as the Mac has it (⇧⌘S, ⌘-click, ⇧Enter), and a shortcut's
-/// default key the Mac gives the Control key (Ctrl+M, Sim's) as that (⌃M).
-/// Elsewhere the text is as it is.
+/// Windows does in English (Ctrl+Shift+S, Ctrl+click, Shift+Enter), in
+/// every language; on a Mac each is written as the Mac has it (⇧⌘S,
+/// ⌘-click, ⇧Enter), and a shortcut's default key the Mac gives the
+/// Control key (Ctrl+M, Sim's) as that (⌃M). Elsewhere its modifiers take
+/// the names the language's keyboards give them (Strg+Umschalt+S).
 pub fn keys_in_text(text: &str) -> String {
-    if !crate::platform::MAC {
+    if crate::platform::MAC {
+        mac_text(text)
+    } else {
+        windows_text(text)
+    }
+}
+
+/// `keys_in_text` on Windows and Linux: each modifier that starts a word
+/// and is followed by + named as the language names it.
+fn windows_text(text: &str) -> String {
+    if crate::i18n::language() == crate::i18n::Language::English {
         return text.to_string();
     }
-    mac_text(text)
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    'scan: while !rest.is_empty() {
+        let starts_word = out
+            .chars()
+            .last()
+            .is_none_or(|before| !before.is_alphanumeric());
+        if starts_word {
+            for name in ["Ctrl", "Control", "Alt", "Shift"] {
+                if rest.starts_with(name) && rest[name.len()..].starts_with('+') {
+                    out.push_str(modifier_name(name));
+                    out.push('+');
+                    rest = &rest[name.len() + 1..];
+                    continue 'scan;
+                }
+            }
+        }
+        let next = rest.chars().next().unwrap();
+        out.push(next);
+        rest = &rest[next.len_utf8()..];
+    }
+    out
 }
 
 /// `keys_in_text` on a Mac.

@@ -4,7 +4,9 @@
 //! `{p1:3}` with spaces; `\n` starts a new line. The default formats write
 //! what WatchGCG writes, byte for byte.
 
+use crate::i18n::Language;
 use crate::state::AnnotationSettings;
+use std::sync::OnceLock;
 
 /// A file annotation mode writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,40 +58,43 @@ impl OutputFile {
 
     pub fn label(self) -> &'static str {
         match self {
-            OutputFile::Score => "Score",
-            OutputFile::P1Score => "Player 1's score",
-            OutputFile::P2Score => "Player 2's score",
-            OutputFile::Unseen => "Unseen tiles",
-            OutputFile::Count => "Unseen count",
-            OutputFile::LastPlay => "Last play",
-            OutputFile::Blank1 => "First blank",
-            OutputFile::Blank2 => "Second blank",
-            OutputFile::Stats1 => "Player 1's stats",
-            OutputFile::Stats2 => "Player 2's stats",
-            OutputFile::Analysis => "Analysis",
+            OutputFile::Score => trc!("noun", "Score"),
+            OutputFile::P1Score => tr!("Player 1's score"),
+            OutputFile::P2Score => tr!("Player 2's score"),
+            OutputFile::Unseen => tr!("Unseen tiles"),
+            OutputFile::Count => tr!("Unseen count"),
+            OutputFile::LastPlay => tr!("Last play"),
+            // i18n: the file of the word the first blank was played in.
+            OutputFile::Blank1 => tr!("First blank"),
+            OutputFile::Blank2 => tr!("Second blank"),
+            OutputFile::Stats1 => tr!("Player 1's stats"),
+            OutputFile::Stats2 => tr!("Player 2's stats"),
+            OutputFile::Analysis => tr!("Analysis"),
         }
     }
 
     pub fn about(self) -> &'static str {
         match self {
-            OutputFile::Score => "Both scores; with two files, the name the two score files are made from (p1_ and p2_ before it)",
+            // i18n: p1_ and p2_ are what the two files' names start with: keep them as they are.
+            OutputFile::Score => tr!("Both scores; with two files, the name the two score files are made from (p1_ and p2_ before it)"),
             OutputFile::P1Score | OutputFile::P2Score => {
-                "With two files, a player's score; both or neither"
+                tr!("With two files, a player's score; both or neither")
             }
-            OutputFile::Unseen => "The tiles not yet seen, grouped by letter",
-            OutputFile::Count => "How many tiles are unseen, and how many are vowels and consonants",
-            OutputFile::LastPlay => "The last play, with the definition of its word",
-            OutputFile::Blank1 | OutputFile::Blank2 => "The word a blank was played in",
+            OutputFile::Unseen => tr!("The tiles not yet seen, grouped by letter"),
+            OutputFile::Count => tr!("How many tiles are unseen, and how many are vowels and consonants"),
+            OutputFile::LastPlay => tr!("The last play, with the definition of its word"),
+            OutputFile::Blank1 | OutputFile::Blank2 => tr!("The word a blank was played in"),
             OutputFile::Stats1 | OutputFile::Stats2 => {
-                "Tiles and power tiles (S, J, Q, X, Z and blanks) played"
+                tr!("Tiles and power tiles (S, J, Q, X, Z and blanks) played")
             }
             OutputFile::Analysis => {
-                "What the engine is working on in the app, its sim, pre-endgame or endgame, written every few seconds (Analysis, below)"
+                tr!("What the engine is working on in the app, its sim, pre-endgame or endgame, written every few seconds (Analysis, below)")
             }
         }
     }
 
-    /// The format WatchGCG writes the file in.
+    /// The format WatchGCG writes the file in, its words in the language
+    /// spoken.
     pub fn default_format(self) -> &'static str {
         match self {
             OutputFile::Score => "{p1:03} - {p2:03}",
@@ -98,9 +103,11 @@ impl OutputFile {
             OutputFile::Count => {
                 "{count} {count_word}\\n{vowels:2} {vowels_word} | {consonants:2} {consonants_word}"
             }
-            OutputFile::LastPlay => "     LAST PLAY: {player} {play} {score} {total}{gloss}",
+            // i18n: the last play file's format, as a stream shows it: keep the spaces it starts with, and the fields in braces as they are.
+            OutputFile::LastPlay => tr!("     LAST PLAY: {player} {play} {score} {total}{gloss}"),
             OutputFile::Blank1 | OutputFile::Blank2 => "{word}",
-            OutputFile::Stats1 | OutputFile::Stats2 => "Tiles: {tiles}\\nPower: {power}",
+            // i18n: a player's stats file's format: the tiles and the power tiles (S, J, Q, X, Z and blanks) they played. \n starts a new line; keep it, and the fields in braces, as they are.
+            OutputFile::Stats1 | OutputFile::Stats2 => tr!("Tiles: {tiles}\\nPower: {power}"),
             OutputFile::Analysis => "{analysis}",
         }
     }
@@ -108,24 +115,32 @@ impl OutputFile {
     /// The fields its format can use, described.
     pub fn fields(self) -> &'static str {
         match self {
-            OutputFile::Score => "{p1} and {p2}, the scores; {name1} and {name2}, the players",
-            OutputFile::P1Score | OutputFile::P2Score => "{score}; {name}, the player",
+            // i18n: the names in braces are the fields a format can name: keep them as they are.
+            OutputFile::Score => tr!("{p1} and {p2}, the scores; {name1} and {name2}, the players"),
+            // i18n: the names in braces are the fields a format can name: keep them as they are.
+            OutputFile::P1Score | OutputFile::P2Score => tr!("{score}; {name}, the player"),
             OutputFile::Unseen => {
-                "{tiles}, grouped by letter; {count}; {vowels}; {consonants}"
+                // i18n: the names in braces are the fields a format can name: keep them as they are.
+                tr!("{tiles}, grouped by letter; {count}; {vowels}; {consonants}")
             }
             OutputFile::Count => {
-                "{count}, {vowels}, {consonants}, and {count_word}, {vowels_word}, {consonants_word}: tile or tiles, and so on"
+                // i18n: the names in braces are the fields a format can name: keep them as they are. The _word fields are the words for the counts, "tile" or "tiles" and so on.
+                tr!("{count}, {vowels}, {consonants}, and {count_word}, {vowels_word}, {consonants_word}: tile or tiles, and so on")
             }
             OutputFile::LastPlay => {
-                "{player}; {play}: 8H QI, exch ABC or pass; {score}: +22; {total}; {definition}; {gloss}: \" | \" and the definition, after a word played. Empty before the first play."
+                // i18n: the names in braces are the fields a format can name: keep them as they are. "8H QI" and "exch ABC" are plays as written in the file; "pass" as the file writes a pass.
+                tr!("{player}; {play}: 8H QI, exch ABC or pass; {score}: +22; {total}; {definition}; {gloss}: \" | \" and the definition, after a word played. Empty before the first play.")
             }
             OutputFile::Blank1 | OutputFile::Blank2 => {
-                "{word}, the word the blank was played in. Empty until then."
+                // i18n: the names in braces are the fields a format can name: keep them as they are.
+                tr!("{word}, the word the blank was played in. Empty until then.")
             }
             OutputFile::Stats1 | OutputFile::Stats2 => {
-                "{tiles} and {power}, the tiles and power tiles played; {name}, the player"
+                // i18n: the names in braces are the fields a format can name: keep them as they are.
+                tr!("{tiles} and {power}, the tiles and power tiles played; {name}, the player")
             }
-            OutputFile::Analysis => "{analysis}, the engine's best plays",
+            // i18n: the names in braces are the fields a format can name: keep them as they are.
+            OutputFile::Analysis => tr!("{analysis}, the engine's best plays"),
         }
     }
 
@@ -221,144 +236,141 @@ impl AnalysisOutput {
 
     pub fn label(self) -> &'static str {
         match self {
-            AnalysisOutput::Sim => "Sim",
-            AnalysisOutput::Peg => "Pre-endgame",
-            AnalysisOutput::Endgame => "Endgame",
+            // i18n: a simulation (sim) of the best plays.
+            AnalysisOutput::Sim => trc!("noun", "Sim"),
+            AnalysisOutput::Peg => tr!("Pre-endgame"),
+            AnalysisOutput::Endgame => tr!("Endgame"),
         }
     }
 
-    /// Its heading, its columns in order, and an endgame's best line.
+    /// Its heading, its columns in order, and an endgame's best line, in
+    /// the language spoken.
     pub fn columns(self) -> &'static [AnalysisColumn] {
-        const SIM: &[AnalysisColumn] = &[
-            AnalysisColumn {
-                key: "heading",
-                label: "Heading",
-                default: "SIM: {iterations} iterations, {seconds}s{done}",
-                fields: "{iterations}; {seconds}; {done}: \", done\" once it ends",
-            },
-            AnalysisColumn {
-                key: "rank",
-                label: "Rank",
-                default: "{rank:2}.",
-                fields: "{rank}",
-            },
-            AnalysisColumn {
-                key: "play",
-                label: "Play",
-                default: "{play}",
-                fields: "{play}, as wide as the widest; {leave}",
-            },
-            AnalysisColumn {
-                key: "score",
-                label: "Score",
-                default: "{score:4}",
-                fields: "{score}",
-            },
-            AnalysisColumn {
-                key: "win",
-                label: "Win %",
-                default: " {win:6}%",
-                fields: "{win}, to a hundredth",
-            },
-            AnalysisColumn {
-                key: "equity",
-                label: "Equity",
-                default: " {equity}",
-                fields: "{equity}, signed, to a tenth",
-            },
-            AnalysisColumn {
-                key: "iterations",
-                label: "Iterations",
-                default: "",
-                fields: "{iterations} for the play",
-            },
-        ];
-        const PEG: &[AnalysisColumn] = &[
-            AnalysisColumn {
-                key: "heading",
-                label: "Heading",
-                default: "PRE-ENDGAME: {completed} of {total} plays solved{done}",
-                fields: "{completed}; {total}; {done}: \", done\" once it ends",
-            },
-            AnalysisColumn {
-                key: "rank",
-                label: "Rank",
-                default: "{rank:2}.",
-                fields: "{rank}",
-            },
-            AnalysisColumn {
-                key: "play",
-                label: "Play",
-                default: "{play}",
-                fields: "{play}, as wide as the widest; {leave}",
-            },
-            AnalysisColumn {
-                key: "score",
-                label: "Score",
-                default: "{score:4}",
-                fields: "{score}",
-            },
-            AnalysisColumn {
-                key: "win",
-                label: "Win %",
-                default: " {win:6}%",
-                fields: "{win}, to a hundredth",
-            },
-            AnalysisColumn {
-                key: "record",
-                label: "Record",
-                default: " {record}",
-                fields: "{record}: its wins, draws and losses",
-            },
-            AnalysisColumn {
-                key: "spread",
-                label: "Spread",
-                default: " {spread}",
-                fields: "{spread}, signed, to a tenth",
-            },
-        ];
-        const ENDGAME: &[AnalysisColumn] = &[
-            AnalysisColumn {
-                key: "heading",
-                label: "Heading",
-                default: "ENDGAME: depth {depth}{searched}{done}",
-                fields: "{depth}; {searched}: \", searched out\" once it is; {done}: \", done\" once it ends",
-            },
-            AnalysisColumn {
-                key: "rank",
-                label: "Rank",
-                default: "{rank:2}.",
-                fields: "{rank}",
-            },
-            AnalysisColumn {
-                key: "play",
-                label: "Play",
-                default: "{play}",
-                fields: "{play}, as wide as the widest; {leave}",
-            },
-            AnalysisColumn {
-                key: "score",
-                label: "Score",
-                default: "{score:4}",
-                fields: "{score}",
-            },
-            AnalysisColumn {
-                key: "value",
-                label: "Spread",
-                default: " {value}",
-                fields: "{value}: the final spread it leads to, signed",
-            },
-            AnalysisColumn {
-                key: "line",
-                label: "Best line",
-                default: "Line: {line}",
-                fields: "{line}: the best play's line, move by move",
-            },
-        ];
+        static COLUMNS: [[OnceLock<Vec<AnalysisColumn>>; Language::ALL.len()]; 3] =
+            [const { [const { OnceLock::new() }; Language::ALL.len()] }; 3];
+        let output = AnalysisOutput::ALL
+            .iter()
+            .position(|output| *output == self)
+            .unwrap_or(0);
+        let language = Language::ALL
+            .iter()
+            .position(|language| *language == crate::i18n::language())
+            .unwrap_or(0);
+        COLUMNS[output][language].get_or_init(|| self.columns_spoken())
+    }
+
+    fn columns_spoken(self) -> Vec<AnalysisColumn> {
+        let column = |key, label, default, fields| AnalysisColumn {
+            key,
+            label,
+            default,
+            fields,
+        };
+        // The columns each kind has.
+        let rank = || column("rank", tr!("Rank"), "{rank:2}.", "{rank}");
+        let play = || {
+            column(
+                "play",
+                trc!("noun", "Play"),
+                "{play}",
+                // i18n: the names in braces are the fields a format can name: keep them as they are.
+                tr!("{play}, as wide as the widest; {leave}"),
+            )
+        };
+        let score = || column("score", trc!("noun", "Score"), "{score:4}", "{score}");
+        let win = || {
+            column(
+                "win",
+                tr!("Win %"),
+                " {win:6}%",
+                // i18n: the names in braces are the fields a format can name: keep them as they are.
+                tr!("{win}, to a hundredth"),
+            )
+        };
+        let spread = |key, default, fields| column(key, tr!("Spread"), default, fields);
         match self {
-            AnalysisOutput::Sim => SIM,
-            AnalysisOutput::Peg => PEG,
-            AnalysisOutput::Endgame => ENDGAME,
+            AnalysisOutput::Sim => vec![
+                column(
+                    "heading",
+                    tr!("Heading"),
+                    // i18n: the analysis file's heading for a sim: keep the fields in braces as they are. {seconds} is a number of seconds; {done} is ", done" (translated as it is elsewhere) once the sim ends.
+                    tr!("SIM: {iterations} iterations, {seconds}s{done}"),
+                    // i18n: the names in braces are the fields a format can name: keep them as they are; ", done" is what {done} writes (translated as it is elsewhere).
+                    tr!("{iterations}; {seconds}; {done}: \", done\" once it ends"),
+                ),
+                rank(),
+                play(),
+                score(),
+                win(),
+                column(
+                    "equity",
+                    tr!("Equity"),
+                    " {equity}",
+                    // i18n: the names in braces are the fields a format can name: keep them as they are.
+                    tr!("{equity}, signed, to a tenth"),
+                ),
+                column(
+                    "iterations",
+                    tr!("Iterations"),
+                    "",
+                    // i18n: the names in braces are the fields a format can name: keep them as they are.
+                    tr!("{iterations} for the play"),
+                ),
+            ],
+            AnalysisOutput::Peg => vec![
+                column(
+                    "heading",
+                    tr!("Heading"),
+                    // i18n: the analysis file's heading for a pre-endgame: keep the fields in braces as they are. {done} is ", done" (translated as it is elsewhere) once it ends.
+                    tr!("PRE-ENDGAME: {completed} of {total} plays solved{done}"),
+                    // i18n: the names in braces are the fields a format can name: keep them as they are; ", done" is what {done} writes (translated as it is elsewhere).
+                    tr!("{completed}; {total}; {done}: \", done\" once it ends"),
+                ),
+                rank(),
+                play(),
+                score(),
+                win(),
+                column(
+                    "record",
+                    tr!("Record"),
+                    " {record}",
+                    // i18n: the names in braces are the fields a format can name: keep them as they are.
+                    tr!("{record}: its wins, draws and losses"),
+                ),
+                spread(
+                    "spread",
+                    " {spread}",
+                    // i18n: the names in braces are the fields a format can name: keep them as they are.
+                    tr!("{spread}, signed, to a tenth"),
+                ),
+            ],
+            AnalysisOutput::Endgame => vec![
+                column(
+                    "heading",
+                    tr!("Heading"),
+                    // i18n: the analysis file's heading for an endgame: keep the fields in braces as they are. {searched} is ", searched out" once the search is, and {done} ", done" once it ends (each translated as it is elsewhere).
+                    tr!("ENDGAME: depth {depth}{searched}{done}"),
+                    // i18n: the names in braces are the fields a format can name: keep them as they are; ", searched out" and ", done" are what {searched} and {done} write (translated as they are elsewhere).
+                    tr!("{depth}; {searched}: \", searched out\" once it is; {done}: \", done\" once it ends"),
+                ),
+                rank(),
+                play(),
+                score(),
+                spread(
+                    "value",
+                    " {value}",
+                    // i18n: the names in braces are the fields a format can name: keep them as they are.
+                    tr!("{value}: the final spread it leads to, signed"),
+                ),
+                column(
+                    "line",
+                    tr!("Best line"),
+                    // i18n: the analysis file's endgame line: keep {line} as it is.
+                    tr!("Line: {line}"),
+                    // i18n: the names in braces are the fields a format can name: keep them as they are.
+                    tr!("{line}: the best play's line, move by move"),
+                ),
+            ],
         }
     }
 

@@ -566,8 +566,6 @@ impl Annotation {
         file: OutputFile,
         definitions: &Definitions,
     ) -> Option<Vec<(&'static str, String)>> {
-        let plural =
-            |count: i32, one: &str, many: &str| if count == 1 { one } else { many }.to_string();
         let seat_of = |file: OutputFile| match file {
             OutputFile::P2Score | OutputFile::Stats2 => 1,
             _ => 0,
@@ -594,11 +592,14 @@ impl Annotation {
                     ("count", tiles.to_string()),
                     ("vowels", vowels.to_string()),
                     ("consonants", consonants.to_string()),
-                    ("count_word", plural(tiles, "tile", "tiles")),
-                    ("vowels_word", plural(vowels, "vowel", "vowels")),
+                    // i18n: the unseen count file's word for its count of tiles, written after the count ("12 tiles").
+                    ("count_word", trn!("tile", "tiles", tiles)),
+                    // i18n: the unseen count file's word for its count of vowels, written after the count ("5 vowels").
+                    ("vowels_word", trn!("vowel", "vowels", vowels)),
                     (
                         "consonants_word",
-                        plural(consonants, "consonant", "consonants"),
+                        // i18n: the unseen count file's word for its count of consonants, written after the count ("7 consonants").
+                        trn!("consonant", "consonants", consonants),
                     ),
                 ]
             }
@@ -627,7 +628,11 @@ impl Annotation {
                         String::new(),
                         String::new(),
                     ),
-                    MoveType::Pass => ("pass".to_string(), String::new(), String::new()),
+                    MoveType::Pass => (
+                        trc!("noun", "pass").to_string(),
+                        String::new(),
+                        String::new(),
+                    ),
                 };
                 vec![
                     ("player", self.previous_player.clone()),
@@ -742,8 +747,13 @@ pub fn annotate(
     picture: Option<&super::BoardPicture>,
 ) -> Result<Annotated, String> {
     let folder = output_folder(settings);
-    std::fs::create_dir_all(&folder)
-        .map_err(|error| format!("Couldn't make {}: {error}", folder.display()))?;
+    std::fs::create_dir_all(&folder).map_err(|error| {
+        tr!(
+            "Couldn't make {folder}: {error}",
+            folder = folder.display(),
+            error
+        )
+    })?;
     let mut game = Annotation::parse(gcg);
     let mut outputs: Vec<(Option<PathBuf>, String)> = Vec::new();
     let text = |game: &mut Annotation, file: OutputFile| {
@@ -777,8 +787,13 @@ pub fn annotate(
     let mut written = 0;
     for (path, text) in outputs {
         let Some(path) = path else { continue };
-        std::fs::write(&path, as_written(&text))
-            .map_err(|error| format!("Couldn't write {}: {error}", path.display()))?;
+        std::fs::write(&path, as_written(&text)).map_err(|error| {
+            tr!(
+                "Couldn't write {file}: {error}",
+                file = path.display(),
+                error
+            )
+        })?;
         written += 1;
     }
     if let (Some(picture), Some(path)) = (picture, output_path(settings, &settings.image)) {
@@ -793,8 +808,13 @@ pub fn write_output(settings: &AnnotationSettings, name: &str, text: &str) -> Re
     let Some(path) = output_path(settings, name) else {
         return Ok(());
     };
-    std::fs::write(&path, as_written(text))
-        .map_err(|error| format!("Couldn't write {}: {error}", path.display()))
+    std::fs::write(&path, as_written(text)).map_err(|error| {
+        tr!(
+            "Couldn't write {file}: {error}",
+            file = path.display(),
+            error
+        )
+    })
 }
 
 /// Saves the results image, `picture`, or with nothing to show a blank
@@ -826,7 +846,8 @@ pub async fn pick_path(folder: bool, extensions: &[&str]) -> Option<String> {
 
 /// A text file's contents, as a picked file is read.
 pub fn read_file(path: &str) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|error| format!("Couldn't read {path}: {error}"))
+    std::fs::read_to_string(path)
+        .map_err(|error| tr!("Couldn't read {file}: {error}", file = path, error))
 }
 
 #[cfg(test)]
