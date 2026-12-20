@@ -579,8 +579,7 @@ fn LexiconMenu(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Eleme
                                             close();
                                         }
                                     },
-                                    // i18n: {file} is one of a lexicon's files, as "word map".
-                                    span { {tr!("Delete {file}", file = kind.label())} }
+                                    span { {kind.delete_label()} }
                                     // i18n: {size} is the space deleting it frees, as "12 MB".
                                     span { class: "muted", {tr!("frees {size}", size = size_text(bytes))} }
                                 }

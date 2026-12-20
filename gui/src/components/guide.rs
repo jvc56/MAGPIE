@@ -89,7 +89,8 @@ pub fn guide_for_platform(markdown: &str, mac: bool) -> String {
         }
         crate::shortcuts::mac_text(&text)
     } else {
-        text
+        // Strg+S in German.
+        crate::shortcuts::windows_text(&text)
     }
 }
 

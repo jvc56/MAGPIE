@@ -1731,7 +1731,7 @@ msgstr ""
 msgid "This can't be undone. Reset what is selected?"
 msgstr ""
 
-#: src/components/dialogs.rs:238 src/components/dialogs.rs:426 src/components/dialogs.rs:502 src/components/dialogs.rs:526 src/components/dialogs.rs:567 src/components/dialogs.rs:617 src/components/dialogs.rs:792 src/components/dialogs.rs:1077 src/components/dialogs.rs:1526 src/components/lexicons.rs:111 src/components/lexicons.rs:1060
+#: src/components/dialogs.rs:238 src/components/dialogs.rs:426 src/components/dialogs.rs:502 src/components/dialogs.rs:526 src/components/dialogs.rs:567 src/components/dialogs.rs:617 src/components/dialogs.rs:792 src/components/dialogs.rs:1077 src/components/dialogs.rs:1526 src/components/lexicons.rs:111 src/components/lexicons.rs:1059
 msgid "Cancel"
 msgstr ""
 
@@ -2288,7 +2288,7 @@ msgstr ""
 msgid "Default keys"
 msgstr ""
 
-#: src/components/dialogs.rs:1436 src/components/dialogs.rs:1472 src/components/game_tabs.rs:489 src/components/guide.rs:525 src/components/lexicons.rs:914 src/live.rs:628 src/update.rs:241 src/words.rs:311
+#: src/components/dialogs.rs:1436 src/components/dialogs.rs:1472 src/components/game_tabs.rs:489 src/components/guide.rs:525 src/components/lexicons.rs:913 src/live.rs:628 src/update.rs:241 src/words.rs:311
 msgctxt "verb"
 msgid "Close"
 msgstr ""
@@ -3015,201 +3015,196 @@ msgstr ""
 msgid "{name}'s files"
 msgstr ""
 
-#. {file} is one of a lexicon's files, as "word map".
-#: src/components/lexicons.rs:583
-msgid "Delete {file}"
-msgstr ""
-
 #. {size} is the space deleting it frees, as "12 MB".
-#: src/components/lexicons.rs:585 src/components/lexicons.rs:608 src/components/lexicons.rs:683
+#: src/components/lexicons.rs:584 src/components/lexicons.rs:607 src/components/lexicons.rs:682
 msgid "frees {size}"
 msgstr ""
 
-#: src/components/lexicons.rs:590
+#: src/components/lexicons.rs:589
 msgid "Word graph, downloaded"
 msgstr ""
 
-#: src/components/lexicons.rs:607
+#: src/components/lexicons.rs:606
 msgid "Delete definitions"
 msgstr ""
 
-#: src/components/lexicons.rs:617
+#: src/components/lexicons.rs:616
 msgid "Download the latest of MAGPIE's definitions, in place of these"
 msgstr ""
 
-#: src/components/lexicons.rs:625
+#: src/components/lexicons.rs:624
 msgid "Download the latest definitions"
 msgstr ""
 
-#: src/components/lexicons.rs:632
+#: src/components/lexicons.rs:631
 msgid "A TSV file with a word and its definition a line, with a tab between them, in place of these"
 msgstr ""
 
-#: src/components/lexicons.rs:640
+#: src/components/lexicons.rs:639
 msgid "Use your own definitions file…"
 msgstr ""
 
-#: src/components/lexicons.rs:647
+#: src/components/lexicons.rs:646
 msgid "Nothing to delete"
 msgstr ""
 
-#: src/components/lexicons.rs:654
+#: src/components/lexicons.rs:653
 msgid "The game shown is in {name}: start a game in another lexicon to delete it"
 msgstr ""
 
-#: src/components/lexicons.rs:676
+#: src/components/lexicons.rs:675
 msgid "Click again to delete"
 msgstr ""
 
-#: src/components/lexicons.rs:678
+#: src/components/lexicons.rs:677
 msgid "Delete {name} (this deletes every file for this lexicon)"
 msgstr ""
 
-#: src/components/lexicons.rs:680
+#: src/components/lexicons.rs:679
 msgid "Delete all of these"
 msgstr ""
 
-#: src/components/lexicons.rs:704
+#: src/components/lexicons.rs:703
 msgid "Older lexica"
 msgstr ""
 
-#: src/components/lexicons.rs:821 src/state.rs:138
+#: src/components/lexicons.rs:820 src/state.rs:138
 msgid "Lexicons"
 msgstr ""
 
-#: src/components/lexicons.rs:823
+#: src/components/lexicons.rs:822
 msgid "MAGPIE needs a lexicon to play. Choose one to download."
 msgstr ""
 
-#: src/components/lexicons.rs:826 src/components/settings.rs:1589
+#: src/components/lexicons.rs:825 src/components/settings.rs:1589
 msgid "Default lexicon:"
 msgstr ""
 
-#: src/components/lexicons.rs:830
+#: src/components/lexicons.rs:829
 msgid "New games and loaded games which don't have a lexicon will use this lexicon. To change it, choose the round button by another lexicon's name."
 msgstr ""
 
-#: src/components/lexicons.rs:834
+#: src/components/lexicons.rs:833
 msgid "Each lexicon downloads the first time a game uses it."
 msgstr ""
 
-#: src/components/lexicons.rs:838
+#: src/components/lexicons.rs:837
 msgid "MAGPIE-DATA has newer data than this version of MAGPIEdx can read. Update MAGPIEdx for the newest lexica; these stay as they are."
 msgstr ""
 
-#: src/components/lexicons.rs:842
+#: src/components/lexicons.rs:841
 msgid "Lexica"
 msgstr ""
 
 #. how many of a language's lexica are downloaded.
-#: src/components/lexicons.rs:849
+#: src/components/lexicons.rs:848
 msgid "{got} of {all} downloaded"
 msgstr ""
 
-#: src/components/lexicons.rs:851
+#: src/components/lexicons.rs:850
 msgid "Downloaded"
 msgstr ""
 
-#: src/components/lexicons.rs:853
+#: src/components/lexicons.rs:852
 msgid "Not downloaded"
 msgstr ""
 
-#: src/components/lexicons.rs:874
+#: src/components/lexicons.rs:873
 msgid "Rack info tables and opening books are used if Settings ▸ Lookup tables turns them on."
 msgstr ""
 
-#: src/components/lexicons.rs:876
+#: src/components/lexicons.rs:875
 msgid "Rack info tables are used if Settings ▸ Lookup tables ▸ Use rack info tables is on."
 msgstr ""
 
-#: src/components/lexicons.rs:878
+#: src/components/lexicons.rs:877
 msgid "Opening books are used if Settings ▸ Lookup tables ▸ Use opening books is on."
 msgstr ""
 
 #. {size} as "120 MB".
-#: src/components/lexicons.rs:885
+#: src/components/lexicons.rs:884
 msgid "Downloaded data uses {size}."
 msgstr ""
 
-#: src/components/lexicons.rs:887
+#: src/components/lexicons.rs:886
 msgid "Nothing is downloaded."
 msgstr ""
 
-#: src/components/lexicons.rs:892
+#: src/components/lexicons.rs:891
 msgid "Delete every downloaded lexicon and built table, freeing their space? Lexica that came with MAGPIE stay."
 msgstr ""
 
-#: src/components/lexicons.rs:895
+#: src/components/lexicons.rs:894
 msgid "Keep"
 msgstr ""
 
-#: src/components/lexicons.rs:902
+#: src/components/lexicons.rs:901
 msgid "Delete"
 msgstr ""
 
-#: src/components/lexicons.rs:909
+#: src/components/lexicons.rs:908
 msgid "Delete all downloaded data…"
 msgstr ""
 
-#: src/components/lexicons.rs:976
+#: src/components/lexicons.rs:975
 msgid "Build a lexicon from a word list: a text file with one word per line (anything after a line's first word, like a definition, is left out)"
 msgstr ""
 
-#: src/components/lexicons.rs:978
+#: src/components/lexicons.rs:977
 msgid "Import a word list…"
 msgstr ""
 
-#: src/components/lexicons.rs:981
+#: src/components/lexicons.rs:980
 msgid "Importing the word list"
 msgstr ""
 
-#: src/components/lexicons.rs:982
+#: src/components/lexicons.rs:981
 msgid "Building the lexicon…"
 msgstr ""
 
-#: src/components/lexicons.rs:995
+#: src/components/lexicons.rs:994
 msgid "Import a word list"
 msgstr ""
 
-#: src/components/lexicons.rs:997
+#: src/components/lexicons.rs:996
 msgid "Word list:"
 msgstr ""
 
-#: src/components/lexicons.rs:1000
+#: src/components/lexicons.rs:999
 msgid "A text file with one word per line"
 msgstr ""
 
-#: src/components/lexicons.rs:1022
+#: src/components/lexicons.rs:1021
 msgid "Choose a file…"
 msgstr ""
 
-#: src/components/lexicons.rs:1026
+#: src/components/lexicons.rs:1025
 msgid "Name:"
 msgstr ""
 
-#: src/components/lexicons.rs:1036
+#: src/components/lexicons.rs:1035
 msgid "There is already a lexicon named {name}."
 msgstr ""
 
-#: src/components/lexicons.rs:1038
+#: src/components/lexicons.rs:1037
 msgid "A name is letters, digits, - and _, at most 40 of them."
 msgstr ""
 
-#: src/components/lexicons.rs:1041 src/components/settings.rs:1003
+#: src/components/lexicons.rs:1040 src/components/settings.rs:1003
 msgid "Language:"
 msgstr ""
 
 #. leaves: the tiles a play keeps, whose values the lexicon plays with.
-#: src/components/lexicons.rs:1051
+#: src/components/lexicons.rs:1050
 msgid "The lexicon whose leaves the new lexicon plays with"
 msgstr ""
 
 #. leaves: the tiles a play keeps, whose values the lexicon plays with.
-#: src/components/lexicons.rs:1051
+#: src/components/lexicons.rs:1050
 msgid "Leaves from:"
 msgstr ""
 
-#: src/components/lexicons.rs:1076
+#: src/components/lexicons.rs:1075
 msgctxt "verb"
 msgid "Import"
 msgstr ""
@@ -6681,7 +6676,7 @@ msgstr ""
 msgid "The file has no WORD<tab>definition lines."
 msgstr ""
 
-#: src/definitions.rs:194 src/lexicons.rs:495
+#: src/definitions.rs:194 src/lexicons.rs:494
 msgid "about {megabytes} MB"
 msgstr ""
 
@@ -7170,118 +7165,117 @@ msgstr ""
 msgid "Polish"
 msgstr ""
 
-#. A lexicon's file, as in "Delete {file}".
+#: src/lexicons.rs:385
+msgid "Delete word graph"
+msgstr ""
+
 #: src/lexicons.rs:386
-msgid "word graph"
+msgid "Delete word map"
 msgstr ""
 
 #: src/lexicons.rs:387
-msgid "word map"
+msgid "Delete rack info table"
 msgstr ""
 
 #: src/lexicons.rs:388
-msgid "rack info table"
+msgid "Delete opening book"
 msgstr ""
 
-#: src/lexicons.rs:389
-msgid "opening book"
-msgstr ""
-
-#: src/lexicons.rs:500
+#: src/lexicons.rs:499
 msgid "a few hundred MB"
 msgstr ""
 
-#: src/lexicons.rs:510
+#: src/lexicons.rs:509
 msgid "The {lexicon} word map is out of date, so it's being built again."
 msgstr ""
 
-#: src/lexicons.rs:515
+#: src/lexicons.rs:514
 msgid "Building the {lexicon} word map."
 msgstr ""
 
 #. {size} is a size, as "about 180 MB".
-#: src/lexicons.rs:525
+#: src/lexicons.rs:524
 msgid "It makes move generation and sims about 3 times as fast, and takes {size} of this browser's storage."
 msgstr ""
 
-#: src/lexicons.rs:530
+#: src/lexicons.rs:529
 msgid "Analysis waits until it's built. It stays in this browser's storage until the site's data is cleared."
 msgstr ""
 
 #. {size} is a size, as "about 180 MB".
-#: src/lexicons.rs:538
+#: src/lexicons.rs:537
 msgid "It makes move generation and sims about 3 times as fast, and takes {size} of disk space."
 msgstr ""
 
-#: src/lexicons.rs:543
+#: src/lexicons.rs:542
 msgid "To delete a word map, open MAGPIEdx ▸ Lexicons… and choose Delete word map from the ⋯ menu at the end of its lexicon's row."
 msgstr ""
 
-#: src/lexicons.rs:549
+#: src/lexicons.rs:548
 msgid "To stop word maps from being built by themselves, turn off Settings ▸ Lookup tables ▸ Build word maps automatically."
 msgstr ""
 
-#: src/lexicons.rs:701
+#: src/lexicons.rs:700
 msgid "The page stopped while building the {lexicon} word map, so word maps are off. This device may not have the memory for them."
 msgstr ""
 
-#: src/lexicons.rs:843
+#: src/lexicons.rs:842
 msgid "Couldn't download the {lexicon} opening book: {error}"
 msgstr ""
 
-#: src/lexicons.rs:849
+#: src/lexicons.rs:848
 msgid "Couldn't download {lexicon}: {error}"
 msgstr ""
 
-#: src/lexicons.rs:867
+#: src/lexicons.rs:866
 msgid "the engine lost the download"
 msgstr ""
 
 #. {release} is a MAGPIE-DATA release's tag, as "data-20261217".
-#: src/lexicons.rs:890
+#: src/lexicons.rs:889
 msgid "{lexicon} is up to date with MAGPIE-DATA's {release}. A game already open in it uses the new files once MAGPIEdx restarts."
 msgstr ""
 
-#: src/lexicons.rs:897
+#: src/lexicons.rs:896
 msgid "The {lexicon} opening book is ready."
 msgstr ""
 
-#: src/lexicons.rs:899
+#: src/lexicons.rs:898
 msgid "{lexicon} is ready."
 msgstr ""
 
-#: src/lexicons.rs:980
+#: src/lexicons.rs:979
 msgid "Couldn't build the {lexicon} rack info table: {error}"
 msgstr ""
 
-#: src/lexicons.rs:986
+#: src/lexicons.rs:985
 msgid "Couldn't build the {lexicon} word map: {error}"
 msgstr ""
 
-#: src/lexicons.rs:1024
+#: src/lexicons.rs:1023
 msgid "the engine lost the build"
 msgstr ""
 
-#: src/lexicons.rs:1060
+#: src/lexicons.rs:1059
 msgid "The {lexicon} rack info table is ready."
 msgstr ""
 
-#: src/lexicons.rs:1062
+#: src/lexicons.rs:1061
 msgid "The {lexicon} word map is ready."
 msgstr ""
 
 #. {lexicon} is the lexicon imported, {leaves} the lexicon whose leaves it plays with.
-#: src/lexicons.rs:1115
+#: src/lexicons.rs:1114
 msgid "Imported {lexicon}: {n} word, with the {leaves} leaves."
 msgid_plural "Imported {lexicon}: {n} words, with the {leaves} leaves."
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/lexicons.rs:1152
+#: src/lexicons.rs:1151
 msgid "Couldn't delete {lexicon}'s files: {error}"
 msgstr ""
 
-#: src/lexicons.rs:1232
+#: src/lexicons.rs:1231
 msgid "Couldn't delete the downloaded data: {error}"
 msgstr ""
 

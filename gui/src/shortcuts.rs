@@ -374,7 +374,7 @@ pub fn keys_in_text(text: &str) -> String {
 
 /// `keys_in_text` on Windows and Linux: each modifier that starts a word
 /// and is followed by + named as the language names it.
-fn windows_text(text: &str) -> String {
+pub fn windows_text(text: &str) -> String {
     if crate::i18n::language() == crate::i18n::Language::English {
         return text.to_string();
     }

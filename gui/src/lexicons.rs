@@ -379,14 +379,13 @@ impl LexiconFile {
         LexiconFile::OpeningBook,
     ];
 
-    /// What it is called in the menu that removes it.
-    pub fn label(self) -> &'static str {
+    /// The menu item that removes it.
+    pub fn delete_label(self) -> &'static str {
         match self {
-            // i18n: A lexicon's file, as in "Delete {file}".
-            LexiconFile::Lexicon => tr!("word graph"),
-            LexiconFile::Wordmap => tr!("word map"),
-            LexiconFile::RackInfoTable => tr!("rack info table"),
-            LexiconFile::OpeningBook => tr!("opening book"),
+            LexiconFile::Lexicon => tr!("Delete word graph"),
+            LexiconFile::Wordmap => tr!("Delete word map"),
+            LexiconFile::RackInfoTable => tr!("Delete rack info table"),
+            LexiconFile::OpeningBook => tr!("Delete opening book"),
         }
     }
 }
