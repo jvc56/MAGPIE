@@ -11,7 +11,7 @@ msgstr ""
 # glossary: blank = escarràs (m., pl. escarrassos)
 # glossary: bag = sac (m.); tiles in the bag = fitxes al sac
 # glossary: board = tauler (m.); square = casella (f.)
-# glossary: premium squares = caselles de bonificació; DL/TL/DW/TW = doble/triple de lletra, doble/triple de paraula; board labels L2/L3/P2/P3
+# glossary: premium squares = caselles de bonificació; DL/TL/DW/TW = doble/triple de lletra, doble/triple de paraula; board labels DL/TL/DP/TP (as Scrabble GO's Spanish: doble/triple, lletra/paraula)
 # glossary: play, move (noun) = jugada (f.); to play = jugar; Play button = Juga
 # glossary: word = paraula (f.); main word = paraula principal; phony = mot no vàlid (m.)
 # glossary: bingo = scrabble (m., lower case, pl. scrabbles; l'scrabble, d'scrabbles); missed bingo = scrabble no vist
@@ -713,7 +713,7 @@ msgstr "{square}: {letter}, proposada"
 #: src/components/board.rs:510 src/platform/board_image.rs:198
 msgctxt "premium square"
 msgid "TW"
-msgstr "P3"
+msgstr "TP"
 
 #: src/components/board.rs:512
 msgid "triple word"
@@ -728,7 +728,7 @@ msgstr "sortida, doble de paraula"
 #: src/components/board.rs:520 src/platform/board_image.rs:201
 msgctxt "premium square"
 msgid "DW"
-msgstr "P2"
+msgstr "DP"
 
 #: src/components/board.rs:522
 msgid "double word"
@@ -738,7 +738,7 @@ msgstr "doble de paraula"
 #: src/components/board.rs:526 src/platform/board_image.rs:203
 msgctxt "premium square"
 msgid "TL"
-msgstr "L3"
+msgstr "TL"
 
 #: src/components/board.rs:528
 msgid "triple letter"
@@ -748,7 +748,7 @@ msgstr "triple de lletra"
 #: src/components/board.rs:532 src/platform/board_image.rs:205
 msgctxt "premium square"
 msgid "DL"
-msgstr "L2"
+msgstr "DL"
 
 #: src/components/board.rs:534
 msgid "double letter"
@@ -4482,7 +4482,7 @@ msgstr "Clar"
 #. TW, DW, TL, DL: the board's labels for triple word, double word, triple letter and double letter squares
 #: src/components/settings.rs:420 src/components/settings.rs:1070
 msgid "Label premium squares (TW, DW, TL, DL)"
-msgstr "Rètols a les caselles de bonificació (P3, P2, L3, L2)"
+msgstr "Rètols a les caselles de bonificació (TP, DP, TL, DL)"
 
 #: src/components/settings.rs:425
 msgid "How empty premium squares look: plain, as the other squares, or colored"

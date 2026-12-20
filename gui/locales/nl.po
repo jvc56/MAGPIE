@@ -7,7 +7,7 @@ msgstr ""
 
 # glossary: game = partij (v., pl. partijen); play/move (noun) = zet (m., pl. zetten); to play = leggen; Play/Commit button = Leg
 # glossary: rack = plankje (o.); tile = letter (in text), blokje (o., the physical tile); blank = blanco (pl. blanco's); bag = zakje (o.)
-# glossary: board = bord; square = vakje; premium squares = premievakjes; labels TW/DW/TL/DL = 3W/2W/3L/2L (driedubbele/dubbele woordwaarde/letterwaarde)
+# glossary: board = bord; square = vakje; premium squares = premievakjes; labels TW/DW/TL/DL kept as in English, as Wordfeud shows them (driedubbele/dubbele woordwaarde/letterwaarde)
 # glossary: unseen tiles = ongeziene letters; turn = beurt; opponent = tegenstander; first player = beginnende speler; player to move = speler aan de beurt / aan zet
 # glossary: bingo = scrabble (lower case, pl. scrabbles; heading Scrabble); bingo % = scrabblekans; missed bingo = gemiste scrabble
 # glossary: exchange = ruilen (noun ruil); pass = passen (noun pas); going out = uitgaan; spread = puntenverschil (short: verschil; final spread = eindverschil)
@@ -688,7 +688,7 @@ msgstr "{square}: {letter}, voorgesteld"
 #: src/components/board.rs:510 src/platform/board_image.rs:198
 msgctxt "premium square"
 msgid "TW"
-msgstr "3W"
+msgstr "TW"
 
 #: src/components/board.rs:512
 msgid "triple word"
@@ -703,7 +703,7 @@ msgstr "start, dubbele woordwaarde"
 #: src/components/board.rs:520 src/platform/board_image.rs:201
 msgctxt "premium square"
 msgid "DW"
-msgstr "2W"
+msgstr "DW"
 
 #: src/components/board.rs:522
 msgid "double word"
@@ -713,7 +713,7 @@ msgstr "dubbele woordwaarde"
 #: src/components/board.rs:526 src/platform/board_image.rs:203
 msgctxt "premium square"
 msgid "TL"
-msgstr "3L"
+msgstr "TL"
 
 #: src/components/board.rs:528
 msgid "triple letter"
@@ -723,7 +723,7 @@ msgstr "driedubbele letterwaarde"
 #: src/components/board.rs:532 src/platform/board_image.rs:205
 msgctxt "premium square"
 msgid "DL"
-msgstr "2L"
+msgstr "DL"
 
 #: src/components/board.rs:534
 msgid "double letter"
@@ -4458,7 +4458,7 @@ msgstr "Licht"
 #. TW, DW, TL, DL: the board's labels for triple word, double word, triple letter and double letter squares
 #: src/components/settings.rs:420 src/components/settings.rs:1070
 msgid "Label premium squares (TW, DW, TL, DL)"
-msgstr "Toon labels op premievakjes (3W, 2W, 3L, 2L)"
+msgstr "Toon labels op premievakjes (TW, DW, TL, DL)"
 
 #: src/components/settings.rs:425
 msgid "How empty premium squares look: plain, as the other squares, or colored"

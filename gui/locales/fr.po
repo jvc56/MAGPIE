@@ -11,7 +11,7 @@ msgstr ""
 # glossary: bag = sac (m.); tiles in the bag = lettres dans le sac
 # glossary: unseen tiles = lettres restantes (f. pl.)
 # glossary: board = grille (f.); square = case (f.); premium squares = cases de couleur
-# glossary: TW / DW / TL / DL = MCT / MCD / LCT / LCD (mot/lettre compte triple/double)
+# glossary: TW / DW / TL / DL = MT / MD / LT / LD (mot/lettre compte triple/double), as Scrabble GO labels them
 # glossary: play, move (noun) = coup (m.); to play = jouer; Play button = Jouer
 # glossary: commit (a move) = valider
 # glossary: bingo = scrabble (m., lower case; pl. scrabbles); missed bingo = scrabble manqué
@@ -714,12 +714,11 @@ msgstr "{square} : {letter}, proposé pour {player}"
 msgid "{square}: {letter}, proposed"
 msgstr "{square} : {letter}, proposé"
 
-# check: French boards spell premium squares out; MCT/MCD/LCT/LCD are the usual abbreviations but are 3 letters, check they fit on a square
 #. a premium square's label on the board, short for triple word (score).
 #: src/components/board.rs:510 src/platform/board_image.rs:198
 msgctxt "premium square"
 msgid "TW"
-msgstr "MCT"
+msgstr "MT"
 
 #: src/components/board.rs:512
 msgid "triple word"
@@ -734,7 +733,7 @@ msgstr "départ, mot compte double"
 #: src/components/board.rs:520 src/platform/board_image.rs:201
 msgctxt "premium square"
 msgid "DW"
-msgstr "MCD"
+msgstr "MD"
 
 #: src/components/board.rs:522
 msgid "double word"
@@ -744,7 +743,7 @@ msgstr "mot compte double"
 #: src/components/board.rs:526 src/platform/board_image.rs:203
 msgctxt "premium square"
 msgid "TL"
-msgstr "LCT"
+msgstr "LT"
 
 #: src/components/board.rs:528
 msgid "triple letter"
@@ -754,7 +753,7 @@ msgstr "lettre compte triple"
 #: src/components/board.rs:532 src/platform/board_image.rs:205
 msgctxt "premium square"
 msgid "DL"
-msgstr "LCD"
+msgstr "LD"
 
 #: src/components/board.rs:534
 msgid "double letter"
@@ -4485,7 +4484,7 @@ msgstr "Clair"
 #. TW, DW, TL, DL: the board's labels for triple word, double word, triple letter and double letter squares
 #: src/components/settings.rs:420 src/components/settings.rs:1070
 msgid "Label premium squares (TW, DW, TL, DL)"
-msgstr "Libeller les cases de couleur (MCT, MCD, LCT, LCD)"
+msgstr "Libeller les cases de couleur (MT, MD, LT, LD)"
 
 #: src/components/settings.rs:425
 msgid "How empty premium squares look: plain, as the other squares, or colored"
