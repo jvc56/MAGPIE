@@ -10,10 +10,11 @@ use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
-    display_letter, join_letters, move_key, split_letters, typed_placement_tiles, AnalysisEvent, AnalysisRequest,
-    AnalysisSnapshot, ChallengeRule, Distribution, EndgameLine, EndgameMove, EndgameParams,
-    EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams, Inference,
-    LexiconInfo, Move, MoveKey, MoveKind, PegParams, PlyStat, Position, SimAdjustment, SimParams,
+    display_letter, join_letters, move_key, split_letters, typed_placement_tiles, AnalysisEvent,
+    AnalysisRequest, AnalysisSnapshot, ChallengeRule, Distribution, EndgameLine, EndgameMove,
+    EndgameParams, EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams,
+    Inference, LexiconInfo, Move, MoveKey, MoveKind, PegParams, PlyStat, Position, SimAdjustment,
+    SimParams,
 };
 use magpie_client::{AnalysisHandle, Engine};
 use serde::{Deserialize, Serialize};
@@ -2898,14 +2899,16 @@ impl AppState {
         self.busy.set(true);
         self.log_gcg("import.start", serde_json::json!({ "source": source }));
         // A cross-tables game page's link is its game's number, opened at
-        // its #N (game_preview.rs).
-        let (fetch, at) = crate::game_preview::load_target(&source);
+        // its #N, and a Woogles link its game's id, opened at its ?turn=N
+        // (game_preview.rs).
+        let (fetch, seek) = crate::game_preview::load_target(&source);
         spawn_forever(async move {
             let fetched = engine.fetch_gcg(&fetch).await;
             self.busy.set(false);
             match fetched {
                 Ok(text) => {
                     self.log_gcg("import.fetched", serde_json::json!({ "bytes": text.len() }));
+                    let at = seek.map(|seek| seek.events_in(&text));
                     self.open_gcg_at(text, source, new_tab, at);
                 }
                 Err(error) => {
@@ -2929,7 +2932,9 @@ impl AppState {
             serde_json::json!({ "source": source, "bytes": text.len() }),
         );
         self.gcg_error.set(None);
-        let at = crate::game_preview::load_target(&source).1;
+        let at = crate::game_preview::load_target(&source)
+            .1
+            .map(|seek| seek.events_in(&text));
         self.open_gcg_at(text, source, new_tab, at);
     }
 
@@ -2946,8 +2951,8 @@ impl AppState {
     }
 
     /// Opens a game from its GCG text, showing the position before event
-    /// `at` when given (a cross-tables link's #N, game_preview.rs), else
-    /// its end.
+    /// `at` when given (a cross-tables link's #N or a Woogles link's
+    /// ?turn=N, game_preview.rs), else its end.
     pub fn open_gcg_at(mut self, text: String, source: String, new_tab: bool, at: Option<usize>) {
         // Several CGPs, one a line: choose which to open.
         let positions = crate::editor::cgp_lines(&text);

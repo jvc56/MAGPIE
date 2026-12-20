@@ -19,6 +19,14 @@ pub enum RemoteSource {
 }
 
 impl RemoteSource {
+    /// A Woogles game's id, whose details Woogles' API gives.
+    pub fn woogles_id(&self) -> Option<&str> {
+        match self {
+            RemoteSource::Woogles(id) => Some(id),
+            _ => None,
+        }
+    }
+
     /// The cross-tables annotated game whose details a preview shows: a
     /// cross-tables game's, or the one cross-tables' own GCG link
     /// (xt-firebase's annotatedGcg?id=N) downloads.
@@ -78,19 +86,91 @@ pub fn remote_source(text: &str) -> Option<RemoteSource> {
         .then(|| RemoteSource::Woogles(text.to_string()))
 }
 
-/// What Load fetches for `text`, and the position it opens at (before
-/// that event; `None`, its end). A cross-tables game page's link
-/// (cross-tables.com/annotated/N) is fetched as its game's number, as
-/// the engine takes it, and its #M opens after the game's first M events,
-/// as the page counts them: each GCG line that starts with ">", plays,
-/// exchanges, passes, challenges and the end's rack points alike.
-/// Anything else is fetched as it is typed.
-pub fn load_target(text: &str) -> (String, Option<usize>) {
-    let text = text.trim();
-    match cross_tables_page(text) {
-        Some((id, at)) => (id.to_string(), at),
-        None => (text.to_string(), None),
+/// Where in its game a link opens it: after the game's first N events
+/// (a cross-tables game page's #N), or at the start of its Nth turn (a
+/// Woogles game's ?turn=N).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Seek {
+    Events(usize),
+    WooglesTurn(usize),
+}
+
+impl Seek {
+    /// How many of `gcg`'s events come before the position the link shows.
+    /// cross-tables counts each GCG line that starts with ">" (plays,
+    /// exchanges, passes, challenges and the end's rack points alike), as
+    /// the app does. Woogles' ?turn=N shows the game after its first N - 1
+    /// turns, a turn being a player's events in a row (a play and its
+    /// challenge bonus, or the last play and the rack points for going
+    /// out), except that a time penalty and an end-rack penalty are turns
+    /// of their own (liwords' gameEventsToTurns).
+    pub fn events_in(self, gcg: &str) -> usize {
+        match self {
+            Seek::Events(events) => events,
+            Seek::WooglesTurn(turn) => {
+                let turns_before = turn.saturating_sub(1);
+                let mut turns = 0;
+                let mut events = 0;
+                let mut last_player: Option<String> = None;
+                for line in gcg.lines() {
+                    let Some(event) = line.trim().strip_prefix('>') else {
+                        continue;
+                    };
+                    let Some((player, rest)) = event.split_once(':') else {
+                        continue;
+                    };
+                    let player = player.trim().to_string();
+                    let words: Vec<&str> = rest.split_whitespace().collect();
+                    // "(RACK) -12 total" without going out, and
+                    // "RACK time -10 total".
+                    let penalty = words.contains(&"time")
+                        || words
+                            .iter()
+                            .rev()
+                            .nth(1)
+                            .is_some_and(|score| score.starts_with('-'))
+                            && words.first().is_some_and(|tiles| tiles.starts_with('('));
+                    if last_player.as_ref() != Some(&player) || penalty {
+                        if turns == turns_before {
+                            return events;
+                        }
+                        turns += 1;
+                    }
+                    last_player = Some(player);
+                    events += 1;
+                }
+                events
+            }
+        }
     }
+}
+
+/// What Load fetches for `text`, and where in the game it opens (`None`,
+/// its end). A cross-tables game page's link (cross-tables.com/
+/// annotated/N) is fetched as its game's number, as the engine takes it,
+/// and opens after the game's first #M events; a Woogles game's link is
+/// fetched as its id, and opens at its ?turn=N. Anything else is fetched
+/// as it is typed.
+pub fn load_target(text: &str) -> (String, Option<Seek>) {
+    let text = text.trim();
+    if let Some((id, at)) = cross_tables_page(text) {
+        return (id.to_string(), at.map(Seek::Events));
+    }
+    if let Some(RemoteSource::Woogles(id)) = remote_source(text) {
+        return (id, woogles_turn(text).map(Seek::WooglesTurn));
+    }
+    (text.to_string(), None)
+}
+
+/// A Woogles game link's ?turn=N (from 1, as Woogles counts).
+fn woogles_turn(text: &str) -> Option<usize> {
+    let (_, query) = text.split_once("woogles.io/game/")?.1.split_once('?')?;
+    let query = query.split('#').next().unwrap_or(query);
+    query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("turn="))
+        .and_then(|turn| turn.parse().ok())
+        .filter(|turn| *turn > 0)
 }
 
 /// A cross-tables game page's game and #N:
@@ -149,6 +229,10 @@ pub struct GameSummary {
     /// Where it comes from, when the details don't say: "Woogles", a
     /// GCG's site.
     pub site: Option<String>,
+    /// The players' ratings, where the site gives them (Woogles).
+    pub ratings: [Option<String>; 2],
+    /// A Woogles game still being played: its scores are so far.
+    pub in_progress: bool,
 }
 
 impl GameSummary {
@@ -248,13 +332,74 @@ impl GameSummary {
         Ok(())
     }
 
+    /// Adds what Woogles' GetMetadata says of a game: its players'
+    /// ratings, its tournament or league and round, the day it was played,
+    /// and its lexicon when the GCG doesn't say. The GCG's names stay, as
+    /// Woogles writes them.
+    pub fn add_woogles(&mut self, json: &str) -> Result<(), String> {
+        let value: serde_json::Value =
+            serde_json::from_str(json).map_err(|_| "Woogles sent no details".to_string())?;
+        if let Some(message) = value.get("msg").and_then(|message| message.as_str()) {
+            return Err(message.to_string());
+        }
+        let text = |field: &serde_json::Value| {
+            field
+                .as_str()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(str::to_string)
+        };
+        if let Some(players) = value["players"].as_array() {
+            for player in players.iter().take(2) {
+                // The first to move is player 1, as the GCG writes them.
+                let index = if player["first"].as_bool().unwrap_or(false) {
+                    0
+                } else {
+                    1
+                };
+                let name = text(&player["full_name"])
+                    .or_else(|| text(&player["nickname"]))
+                    .unwrap_or_default();
+                if self.players[index].is_empty() {
+                    self.players[index] = name;
+                }
+                if let Some(rating) = text(&player["rating"]) {
+                    self.ratings[index] = Some(rating);
+                }
+            }
+        }
+        let tournament = text(&value["tournament_name"]);
+        let league = text(&value["league_name"]);
+        if let Some(event) = tournament.clone().or(league) {
+            self.event = Some(event);
+        }
+        // Woogles counts a tournament's rounds from 0.
+        self.round = tournament
+            .and_then(|_| value["tournament_round"].as_u64())
+            .map(|round| round as u32 + 1);
+        self.date = text(&value["created_at"]).and_then(|time| iso_date(time.get(..10)?));
+        if self.lexicon.is_none() {
+            self.lexicon = text(&value["game_request"]["lexicon"]);
+        }
+        if value["game_end_reason"].as_str() == Some("NONE") {
+            self.in_progress = true;
+        }
+        Ok(())
+    }
+
     /// "Joshua Castellano vs. Austin Shin".
+    /// With their ratings where the site gives them: "magpie (1808) vs.
+    /// BestBot (2200)".
     pub fn title(&self) -> String {
         let name = |index: usize| {
-            if self.players[index].is_empty() {
+            let name = if self.players[index].is_empty() {
                 format!("Player {}", index + 1)
             } else {
                 self.players[index].clone()
+            };
+            match &self.ratings[index] {
+                Some(rating) => format!("{name} ({rating})"),
+                None => name,
             }
         };
         format!("{} vs. {}", name(0), name(1))
@@ -271,10 +416,13 @@ impl GameSummary {
             parts.extend(self.site.clone());
         }
         parts.extend(self.lexicon.clone());
-        parts.extend(
-            self.scores
-                .map(|[first, second]| format!("{first}–{second}")),
-        );
+        parts.extend(self.scores.map(|[first, second]| {
+            if self.in_progress {
+                format!("{first}–{second} so far")
+            } else {
+                format!("{first}–{second}")
+            }
+        }));
         parts.join(" · ")
     }
 }
@@ -381,7 +529,11 @@ mod tests {
             "cross-tables.com/annotated/62879/#28",
             " https://www.cross-tables.com/annotated/62879?tab=notes#28 ",
         ] {
-            assert_eq!(load_target(link), ("62879".to_string(), Some(28)), "{link}");
+            assert_eq!(
+                load_target(link),
+                ("62879".to_string(), Some(Seek::Events(28))),
+                "{link}"
+            );
             assert_eq!(
                 remote_source(link),
                 Some(RemoteSource::CrossTables(62879)),
@@ -394,7 +546,7 @@ mod tests {
         );
         assert_eq!(
             load_target("https://www.cross-tables.com/annotated/62879#0"),
-            ("62879".to_string(), Some(0))
+            ("62879".to_string(), Some(Seek::Events(0)))
         );
         // A classic game is numbered apart; neither it nor a page that
         // isn't a game's is read as one.
@@ -503,5 +655,95 @@ mod tests {
             site_of(&RemoteSource::Url("https://www.example.org/x/y.gcg".into())).as_deref(),
             Some("example.org")
         );
+    }
+
+    #[test]
+    fn woogles_links_load_their_game_at_their_turn() {
+        for (link, turn) in [
+            ("https://woogles.io/game/ebqzNXZoR5?turn=3", Some(3)),
+            ("woogles.io/game/ebqzNXZoR5?foo=1&turn=12#x", Some(12)),
+            ("https://woogles.io/game/ebqzNXZoR5", None),
+            ("https://woogles.io/game/ebqzNXZoR5?turn=0", None),
+            ("https://woogles.io/game/ebqzNXZoR5?turn=x", None),
+            ("ebqzNXZoR5", None),
+        ] {
+            assert_eq!(
+                load_target(link),
+                ("ebqzNXZoR5".to_string(), turn.map(Seek::WooglesTurn)),
+                "{link}"
+            );
+        }
+    }
+
+    /// A Woogles game's end, as Macondo writes it: the last play and the
+    /// points for going out are one turn.
+    const WOOGLES_END: &str = "#player1 getofftheoven getofftheoven
+#player2 BestBot BestBot
+>getofftheoven: ?AEFLMU 8B wAMEFUL +78 78
+>BestBot: ADEISTV 9E DATIVES +79 79
+>getofftheoven: AIJMRV 14H JAI +26 104
+>BestBot: DEEIR A9 ..EDIER +39 118
+>BestBot: (MRV) +16 134
+";
+
+    #[test]
+    fn a_woogles_turn_counts_a_players_events_in_a_row_as_one() {
+        let events = |turn| Seek::WooglesTurn(turn).events_in(WOOGLES_END);
+        assert_eq!(events(1), 0);
+        assert_eq!(events(2), 1);
+        assert_eq!(events(4), 3);
+        // The going-out play and its rack points are the 4th turn.
+        assert_eq!(events(5), 5);
+        assert_eq!(events(40), 5);
+        assert_eq!(Seek::Events(4).events_in(WOOGLES_END), 4);
+        // A challenged-off phony stays its player's turn; time and
+        // end-rack penalties are turns of their own, even after the same
+        // player's play.
+        let gcg = ">a: ABCDEFG 8D FAB +20 20
+>a: ABCDEFG -- -20 0
+>b: HIJKLMN 8H JINK +30 30
+>b: HIJKLMN time -10 20
+>a: ABCDEFG -  +0 0
+>b: HLM -  +0 20
+>a: (ACDEG) -10 -10
+>b: (HLM) -12 8
+";
+        let events = |turn| Seek::WooglesTurn(turn).events_in(gcg);
+        assert_eq!(events(2), 2);
+        assert_eq!(events(3), 3);
+        assert_eq!(events(4), 4);
+        assert_eq!(events(6), 6);
+        assert_eq!(events(7), 7);
+        assert_eq!(events(8), 8);
+    }
+
+    #[test]
+    fn woogles_details_add_ratings_event_and_day() {
+        let mut summary = GameSummary::from_gcg(WOOGLES_END);
+        summary.site = Some("Woogles".into());
+        let json = r#"{"players":[
+            {"nickname":"getofftheoven","full_name":"","rating":"1808?","first":true},
+            {"nickname":"BestBot","full_name":"","rating":"2200","first":false}],
+            "tournament_name":"","league_name":"","tournament_round":0,
+            "created_at":"2026-12-20T05:11:26.072975Z","game_end_reason":"STANDARD",
+            "game_request":{"lexicon":"CSW24"}}"#;
+        summary.add_woogles(json).unwrap();
+        assert_eq!(summary.title(), "getofftheoven (1808?) vs. BestBot (2200)");
+        assert_eq!(
+            summary.details(),
+            "Dec 20, 2026 · Woogles · CSW24 · 104–134"
+        );
+        let mut league = GameSummary::from_gcg(WOOGLES_END);
+        league
+            .add_woogles(
+                r#"{"players":[],"tournament_name":"Woogles Open","tournament_round":2,
+                "created_at":"2026-07-04T00:00:00Z","game_end_reason":"NONE"}"#,
+            )
+            .unwrap();
+        assert_eq!(
+            league.details(),
+            "Woogles Open · Round 3 · Jul 4, 2026 · 104–134 so far"
+        );
+        assert!(GameSummary::default().add_woogles("not json").is_err());
     }
 }

@@ -88,7 +88,11 @@ in a new tab):
   - the old page, `cross-tables.com/annotated.php?u=62879`
   - its GCG, such as
     `us-central1-xt-firebase.cloudfunctions.net/annotatedGcg?id=62879`
-- a Woogles game's id or its `woogles.io/game/…` link
+- a Woogles game's id (such as `ebqzNXZoR5`) or its `woogles.io/game/…`
+  link. A link with `?turn=N`, as Woogles' own are when you step through
+  a game, opens where Woogles does: at the start of the game's Nth turn,
+  counted as Woogles counts them (a play and its challenge bonus, or the
+  last play and the points for going out, are one turn)
 - the URL of any GCG file on the web. In the browser, this works only for
   sites that let other sites read their files; if one doesn't, download
   the file and open it with Open GCG….
@@ -100,7 +104,10 @@ in a new tab):
 A game the box downloads (a cross-tables or Woogles game, or a GCG's URL)
 is looked up as you type or paste it, and shows under the box once it's
 found: its players, and what the site says of where and when it was played
-(a cross-tables game's event, round and date), its lexicon and its score.
+(a cross-tables game's event, round and date; on desktop, a Woogles
+game's players' ratings, its tournament or league and round, and the day
+it was played), its lexicon and its score, with "so far" for a Woogles
+game still being played.
 That's the game Load opens: Enter, Load or clicking it (Ctrl+click: in a new
 tab) opens it without downloading it again. If there's no such game, the
 box says so there instead. Escape hides it until you change the text.

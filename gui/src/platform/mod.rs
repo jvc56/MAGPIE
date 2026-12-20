@@ -305,6 +305,10 @@ pub mod woogles {
         ));
         (receiver, FollowHandle)
     }
+
+    pub async fn game_metadata(_: String) -> Result<String, String> {
+        Err("Woogles' details need the desktop app.".into())
+    }
 }
 
 /// Whether this is the web build, which alone acts on a hidden tab (D28).

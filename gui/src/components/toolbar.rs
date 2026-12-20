@@ -580,13 +580,14 @@ enum PreviewStatus {
     /// what the preview says of it.
     Found {
         gcg: String,
-        summary: GameSummary,
+        summary: Box<GameSummary>,
     },
     Failed(String),
 }
 
-/// Downloads the game `text` names as Load would, and for a cross-tables
-/// game its details from cross-tables' API at the same time.
+/// Downloads the game `text` names as Load would, and at the same time
+/// its details from cross-tables' API, or for a Woogles game Woogles'
+/// (desktop only).
 async fn fetch_preview(state: AppState, text: &str, remote: &RemoteSource) -> PreviewStatus {
     let Some(engine) = state.engine() else {
         return PreviewStatus::Failed("the engine isn't ready yet".into());
@@ -594,12 +595,15 @@ async fn fetch_preview(state: AppState, text: &str, remote: &RemoteSource) -> Pr
     state.log_gcg("preview.start", serde_json::json!({ "source": text }));
     let started = crate::platform::now_ms();
     let details = async {
-        match remote.cross_tables_id() {
-            Some(id) => Some(
+        if let Some(id) = remote.cross_tables_id() {
+            Some(
                 crate::platform::fetch_page_text(&cross_tables_details_url(id), DETAILS_TIMEOUT_MS)
                     .await,
-            ),
-            None => None,
+            )
+        } else if let Some(id) = remote.woogles_id() {
+            Some(crate::platform::woogles::game_metadata(id.to_string()).await)
+        } else {
+            None
         }
     };
     let (fetch, _) = load_target(text);
@@ -618,14 +622,23 @@ async fn fetch_preview(state: AppState, text: &str, remote: &RemoteSource) -> Pr
             summary.site = site_of(remote);
             // The details only add to the GCG's own names.
             if let Some(Ok(json)) = details {
-                let _ = summary.add_cross_tables(&json);
+                let _ = if remote.woogles_id().is_some() {
+                    summary.add_woogles(&json)
+                } else {
+                    summary.add_cross_tables(&json)
+                };
             }
-            PreviewStatus::Found { gcg, summary }
+            PreviewStatus::Found {
+                gcg,
+                summary: Box::new(summary),
+            }
         }
         // cross-tables says plainly when there's no such game.
         Err(error) => PreviewStatus::Failed(
             match details {
-                Some(Ok(json)) => GameSummary::default().add_cross_tables(&json).err(),
+                Some(Ok(json)) if remote.cross_tables_id().is_some() => {
+                    GameSummary::default().add_cross_tables(&json).err()
+                }
                 _ => None,
             }
             .unwrap_or_else(|| error.to_string()),
