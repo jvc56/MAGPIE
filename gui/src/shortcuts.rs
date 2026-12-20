@@ -26,7 +26,7 @@ const fn binding(action: &'static str, about: &'static str, default: &'static st
 
 /// The shortcuts that can be given other keys, in the order Help ▸
 /// Keyboard shortcuts and Settings list them.
-pub const BINDINGS: [Binding; 44] = [
+pub const BINDINGS: [Binding; 45] = [
     binding("newGame", "New game", "Ctrl+N"),
     binding("newGameTab", "New game in a new tab", "Ctrl+Shift+N"),
     binding("open", "Open a GCG", "Ctrl+O"),
@@ -99,8 +99,13 @@ pub const BINDINGS: [Binding; 44] = [
         "Analyze the current game",
         "Ctrl+Shift+A",
     ),
-    binding("drawRack", "Draw a random rack from the tiles not on the board", "Ctrl+R"),
-    binding("typeRack", "Type the rack", "Ctrl+Shift+R"),
+    binding("drawRack", "Draw a random rack from the tiles not on the board", "Ctrl+Shift+R"),
+    binding("typeRack", "Type the rack", "Ctrl+R"),
+    binding(
+        "exchange",
+        "Exchange the rack tiles picked, putting the exchange in the Moves list; with none picked, go to the rack to pick them (Space, or their letters)",
+        "Ctrl+X",
+    ),
     binding("shuffle", "Shuffle the rack", "Ctrl+J"),
     binding("sort", "Sort the rack alphabetically, blanks last", "Ctrl+K"),
     binding("pause", "Pause or resume the analysis", "Ctrl+P"),
@@ -487,6 +492,13 @@ impl AppState {
             "bonusDown" => self.step_selected_bonus(false),
             "drawRack" => self.draw_random_rack(),
             "typeRack" => self.type_rack(),
+            "exchange" => {
+                // With none picked, the rack takes the keys, to pick them:
+                // no message box, which would take them instead.
+                if !self.exchange_held() && self.can_act() && !self.rack_shown().is_empty() {
+                    crate::components::rack::focus_rack_tile(0);
+                }
+            }
             "shuffle" => self.shuffle_rack(),
             "sort" => self.sort_rack(),
             "pause" => self.toggle_pause(),

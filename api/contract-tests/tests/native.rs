@@ -174,11 +174,16 @@ fn engine_restarts_after_a_crash() {
     let analysis = engine.analyze(
         &record,
         1,
+        // No stopping condition, so the sim is still running when the
+        // engine is killed however fast the machine (it found its best play
+        // in a third of a second with one); the time limit only bounds it.
         &AnalysisRequest::Sim(SimParams {
             plies: 2,
             num_plays: 5,
+            seconds: 60,
             seed: 1,
             rack: Some("DEIOSTU".into()),
+            options: [("scondition".to_string(), "none".to_string())].into(),
             ..SimParams::default()
         }),
     );
@@ -330,8 +335,17 @@ fn builds_a_word_map() {
     let status = wait();
     assert!(status.build_error.is_some(), "{status:?}");
     assert!(!folder.join("lexica/OSW2.wmp").exists());
-    // A rack info table needs the word map first.
-    block_on(engine.build_rack_info_table("OSW3")).unwrap();
+    // A rack info table needs the word map first: OSW3's words and leaves
+    // under a name no data folder has a word map for, as the repository's
+    // data may (convert_lexica.sh builds them).
+    for extension in ["kwg", "klv2"] {
+        std::fs::copy(
+            format!("{repo}/data/lexica/OSW3.{extension}"),
+            folder.join(format!("lexica/OSWNOMAP.{extension}")),
+        )
+        .unwrap();
+    }
+    block_on(engine.build_rack_info_table("OSWNOMAP")).unwrap();
     let status = wait();
     assert_eq!(status.table, "rit");
     assert!(
@@ -391,7 +405,9 @@ fn fetches_the_data_manifest() {
     assert_eq!(status.fetch_error, None, "{status:?}");
     let manifest =
         magpie_client::types::DataManifest::from_value(status.manifest.unwrap()).unwrap();
-    assert!(manifest.lexicon("CSW24").is_some_and(|lexicon| lexicon.current));
+    assert!(manifest
+        .lexicon("CSW24")
+        .is_some_and(|lexicon| lexicon.current));
 }
 
 /// Downloads a gzipped opening book from a local server into the first

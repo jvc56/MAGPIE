@@ -169,7 +169,7 @@ pub fn Dialogs() -> Element {
                     Dialog::FollowWoogles => rsx! { crate::live::FollowWooglesDialog {} },
                     Dialog::Settings(section) => rsx! { super::settings::SettingsDialog { section } },
                     Dialog::Positions(ref positions) => rsx! { PositionsDialog { positions: positions.clone() } },
-                    Dialog::Phony(ref phony) => rsx! { PhonyDialog { phony: phony.clone() } },
+                    Dialog::Phony(ref phony) => rsx! { PhonyDialog { phony: (**phony).clone() } },
                     Dialog::CloseTab(id, ref name) => rsx! { CloseTabDialog { id, name: name.clone() } },
                     Dialog::LostTurnCuts { index, cuts } => rsx! { LostTurnCutsDialog { index, cuts } },
                     Dialog::StopPlaying => rsx! { StopPlayingDialog {} },
@@ -1392,7 +1392,11 @@ fn BlankPickerDialog() -> Element {
     // The blank's letter, or a tile's, for a keyboard without its key.
     let blank = pending.read().is_none_or(|pending| pending.blank);
     let (heading, explanation, tile_class) = if blank {
-        ("Blank", "Choose the letter it stands for.", "rack-tile blank")
+        (
+            "Blank",
+            "Choose the letter it stands for.",
+            "rack-tile blank",
+        )
     } else {
         (
             "Letter",

@@ -11,6 +11,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static const char *SINGLE_GCG_PATH = "testdata/gcgs/success.gcg";
 static const char *SINGLE_REPORT_PATH = "testdata/gcgs/success_report.txt";
@@ -351,7 +352,7 @@ static void test_analyze_directory_json_report(void) {
   char *json_text =
       get_dir_file_string_or_die(tmp_dir, "test_game.analysis.json");
   ErrorStack *error_stack = error_stack_create();
-  JsonValue *root = json_parse(json_text, error_stack);
+  const JsonValue *root = json_parse(json_text, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(json_get_int(root, "version", error_stack) == ANALYSIS_JSON_VERSION);
   assert(strings_equal(json_get_string(root, "writer", error_stack), "magpie"));
@@ -454,7 +455,7 @@ static void test_analyze_directory_incomplete_json(void) {
   const bool reusable[2] = {true, true};
   AnalyzePlayerTotals totals[2] = {{0}, {0}};
   ErrorStack *error_stack = error_stack_create();
-  JsonValue *root = json_parse(json_text, error_stack);
+  const JsonValue *root = json_parse(json_text, error_stack);
   const char *settings = json_get_string(root, "settings", error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(analysis_json_read_totals(json_text, settings, reusable, totals));

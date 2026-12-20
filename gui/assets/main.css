@@ -1718,6 +1718,26 @@ body.dock-moving * {
   margin-right: 16px;
 }
 
+/* Settings ▸ Move generation ▸ Columns shown: a box for each column. */
+.column-checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+.column-checks .column-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.column-checks .column-check input[type="checkbox"] {
+  margin: 0;
+}
+
 /* A button or a note across a settings grid's columns. */
 .settings-grid .grid-button,
 .settings-grid .grid-note {
@@ -4349,6 +4369,54 @@ button.rack-tile {
   box-shadow: 0 0 0 3px var(--accent);
 }
 
+/* With two or more tiles picked, each one's turn to go down. */
+/* Inside the tile's corner: a lifted tile has no room above it. */
+.rack-tile .pick-order {
+  position: absolute;
+  top: calc(var(--rack-tile, 44px) * 0.05);
+  left: calc(var(--rack-tile, 44px) * 0.05);
+  min-width: 1.45em;
+  height: 1.45em;
+  padding: 0 0.2em;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: max(10px, calc(var(--rack-tile, 44px) * 0.22));
+  font-weight: 700;
+  line-height: 1.45em;
+  text-align: center;
+}
+
+/* Exchange, in Type the rack's place while tiles are picked. */
+.icon-button.exchange {
+  position: relative;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.icon-button.exchange:disabled,
+.icon-button.exchange[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+.icon-button.exchange .exchange-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  background: var(--panel, #222);
+  color: var(--text, #fff);
+  border: 1px solid var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+
 .tile-picker {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
@@ -6865,6 +6933,64 @@ table.history tr.time-loss-row td {
   gap: 12px;
   padding: 14px 20px;
   border-bottom: 1px solid var(--border);
+}
+
+/* The search, between the title and Close. */
+.guide-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.guide-search-box {
+  flex: 0 1 280px;
+  min-width: 120px;
+}
+
+.guide-found {
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.guide-search .icon-button {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+/* The words found, and the one shown. */
+.guide-text mark.guide-hit {
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
+  color: inherit;
+  border-radius: 2px;
+}
+
+.guide-text mark.guide-hit.current {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* A section's count of matches, at the contents' right. */
+.guide-contents button {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.guide-contents .guide-hits {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.guide-contents .guide-none {
+  margin: 8px;
+  font-size: 13px;
 }
 
 .guide-body {
