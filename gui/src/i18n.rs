@@ -147,6 +147,9 @@ static SYSTEM_LANGUAGE: LazyLock<Language> =
 #[derive(Default)]
 struct Catalog {
     texts: HashMap<(Option<String>, String), Vec<String>>,
+    /// Each plural text's English plural, which the forms may fill in
+    /// too: "the picked play" / "the {n} picked plays".
+    plurals: HashMap<(Option<String>, String), String>,
 }
 
 static CATALOGS: [LazyLock<Catalog>; 5] = [
@@ -391,6 +394,7 @@ fn parse_po(source: &str) -> Catalog {
         fuzzy: bool,
         context: Option<String>,
         id: Option<String>,
+        plural: Option<String>,
         forms: Vec<String>,
     }
     let mut catalog = Catalog::default();
@@ -406,7 +410,11 @@ fn parse_po(source: &str) -> Catalog {
                 && done.forms.iter().all(|form| !form.is_empty())
                 && !done.forms.is_empty()
             {
-                catalog.texts.insert((done.context, id), done.forms);
+                let key = (done.context, id);
+                if let Some(plural) = done.plural {
+                    catalog.plurals.insert(key.clone(), plural);
+                }
+                catalog.texts.insert(key, done.forms);
             }
         }
     };
@@ -447,7 +455,10 @@ fn parse_po(source: &str) -> Catalog {
                 entry.id = Some(value);
                 field = Some(1);
             }
-            "msgid_plural" => field = Some(2),
+            "msgid_plural" => {
+                entry.plural = Some(value);
+                field = Some(2);
+            }
             "msgstr" => {
                 entry.forms.push(value);
                 field = Some(3 + entry.forms.len() - 1);
@@ -458,7 +469,7 @@ fn parse_po(source: &str) -> Catalog {
                     .get_or_insert_with(String::new)
                     .push_str(&value),
                 Some(1) => entry.id.get_or_insert_with(String::new).push_str(&value),
-                Some(2) => {}
+                Some(2) => entry.plural.get_or_insert_with(String::new).push_str(&value),
                 Some(form) => {
                     if let Some(text) = entry.forms.get_mut(form - 3) {
                         text.push_str(&value);
@@ -603,16 +614,28 @@ msgstr "Powiedz \"cześć\"\n"
     }
 
     /// Every translation fills in the values its English does, so none is
-    /// lost or left as `{name}`.
+    /// lost or left as `{name}`. A plural form may show the count, `{n}`,
+    /// or leave it to the words ("the picked play"), as either English
+    /// form may.
     #[test]
     fn translations_keep_their_values() {
         for language in Language::ALL.into_iter().skip(1) {
             let catalog = catalog(language).unwrap();
-            for ((_, english), forms) in &catalog.texts {
+            for (key, forms) in &catalog.texts {
+                let english = &key.1;
+                let plural = catalog.plurals.get(key);
                 let mut wanted = placeholders(english);
+                if let Some(plural) = plural {
+                    wanted.extend(placeholders(plural));
+                    wanted.retain(|name| name != "n");
+                }
                 wanted.sort();
+                wanted.dedup();
                 for form in forms {
                     let mut got = placeholders(form);
+                    if plural.is_some() {
+                        got.retain(|name| name != "n");
+                    }
                     got.sort();
                     assert_eq!(
                         got,

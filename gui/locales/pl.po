@@ -1943,7 +1943,7 @@ msgstr ""
 msgid "MAGPIE is the computer's name: select another for yourself."
 msgstr ""
 
-#: src/components/dialogs.rs:681 src/components/settings.rs:1611 src/state.rs:2902
+#: src/components/dialogs.rs:681 src/components/settings.rs:1611 src/state.rs:2903
 msgid "The players need different names."
 msgstr ""
 
@@ -8620,7 +8620,7 @@ msgstr ""
 msgid "Nothing to infer here: no play before this turn kept tiles."
 msgstr ""
 
-#: src/shortcuts.rs:623 src/state.rs:4082 src/state.rs:4403
+#: src/shortcuts.rs:623 src/state.rs:4083 src/state.rs:4404
 msgid "Cannot generate or add moves for an empty rack."
 msgstr ""
 
@@ -8853,109 +8853,109 @@ msgid "Ring"
 msgstr ""
 
 #. What a sim's results show of each ply after a play.
-#: src/state.rs:1360
+#: src/state.rs:1361
 msgctxt "ply info"
 msgid "None"
 msgstr ""
 
-#: src/state.rs:1361
+#: src/state.rs:1362
 msgid "Mean scores"
 msgstr ""
 
-#: src/state.rs:1362
+#: src/state.rs:1363
 msgid "Mean scores and bingo %"
 msgstr ""
 
 #. The window's title: the two players' names.
-#: src/state.rs:1778
+#: src/state.rs:1779
 msgid "{player} vs. {opponent}"
 msgstr ""
 
-#: src/state.rs:2704
+#: src/state.rs:2705
 msgid "The opponent"
 msgstr ""
 
-#: src/state.rs:2980
+#: src/state.rs:2981
 msgid "Couldn't open the game left open last time: {error}. Its tab keeps it."
 msgstr ""
 
-#: src/state.rs:3012
+#: src/state.rs:3013
 msgid "That's several positions run together: the Import box takes one. Type the file's path here, or paste them into MAGPIEdx ▸ Open GCG…"
 msgstr ""
 
-#: src/state.rs:3021 src/state.rs:3110 src/state.rs:3139
+#: src/state.rs:3022 src/state.rs:3111 src/state.rs:3140
 msgid "The engine isn't ready yet. Try again in a moment."
 msgstr ""
 
-#: src/state.rs:3046
+#: src/state.rs:3047
 msgid "Couldn't import {source}: {error}"
 msgstr ""
 
-#: src/state.rs:3152 src/state.rs:3154 src/state.rs:3218 src/state.rs:3230
+#: src/state.rs:3153 src/state.rs:3155 src/state.rs:3219 src/state.rs:3231
 msgid ""
 "Couldn't open these games:\n"
 "{list}"
 msgstr ""
 
-#: src/state.rs:3173
+#: src/state.rs:3174
 msgid "{path}: the file can't be read."
 msgstr ""
 
-#: src/state.rs:3187
+#: src/state.rs:3188
 msgid "A game is loading or MAGPIE is choosing its move: drop the games again when it's done."
 msgstr ""
 
 #. A file that didn't open, and why.
-#: src/state.rs:3287
+#: src/state.rs:3288
 msgid "{file}: {error}"
 msgstr ""
 
-#: src/state.rs:3946
+#: src/state.rs:3947
 msgid "The engine stopped. It restarts when you next use it; your game is intact."
 msgstr ""
 
 #. {play} is the move as typed, as "8D QI".
-#: src/state.rs:4075
+#: src/state.rs:4076
 msgid "{play} isn't a move."
 msgstr ""
 
-#: src/state.rs:4126
+#: src/state.rs:4127
 msgid "{play} isn't a move this rack can make."
 msgstr ""
 
-#: src/state.rs:4331
+#: src/state.rs:4332
 msgid "Type a move, or select one of the choices."
 msgstr ""
 
-#: src/state.rs:4419
+#: src/state.rs:4420
 msgid "There is no play with this rack."
 msgstr ""
 
-#: src/state.rs:4485
+#: src/state.rs:4486
 msgid "The play wasn't challenged off: {error}"
 msgstr ""
 
-#: src/state.rs:4499
+#: src/state.rs:4500
 msgid "The challenge bonus wasn't added: {error}"
 msgstr ""
 
-#: src/state.rs:4517
+#: src/state.rs:4518
 msgid "The game wasn't ended: {error}"
 msgstr ""
 
-#: src/state.rs:4566
+#: src/state.rs:4567
 msgid "The other player is already {other}: the players need different names."
 msgstr ""
 
-#: src/state.rs:4710
+#: src/state.rs:4711
 msgid "Alphabetical"
 msgstr ""
 
-#: src/state.rs:4711
+#: src/state.rs:4712
 msgid "Vowels, then consonants"
 msgstr ""
 
-#: src/state.rs:4712
+#: src/state.rs:4713
 msgid "Consonants, then vowels"
 msgstr ""
 

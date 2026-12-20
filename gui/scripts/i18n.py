@@ -210,6 +210,11 @@ def read_po(path):
         if entry["text"] == "" and entry["context"] is None:
             header = block.strip("\n")
             continue
+        if entry["text"] is None and entry["comments"]:
+            # Comments of their own after the header (a translator's
+            # glossary) stay with it.
+            header += "\n\n" + block.strip("\n")
+            continue
         if entry["text"] is not None:
             entries[(entry["context"], entry["text"])] = entry
     return header, entries
