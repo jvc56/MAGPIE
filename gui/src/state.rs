@@ -538,8 +538,10 @@ pub enum HistoryGrades {
 
 /// The columns of the Moves and Sim lists that Settings ▸ Move generation
 /// can hide, each shown at first: the rank (#), score (Sc), leave (Lv),
-/// leave value (Val), PAT, equity (Eq) and win % (W%). The play itself
-/// always shows; Raw, BU, It and the plies have settings of their own.
+/// leave value (Val), PAT, equity (Eq), win % (W%), and each ply's mean
+/// score (PnS) and bingo chance (PnB). The play itself always shows; Raw,
+/// BU and It have settings of their own, which that setting shows too,
+/// and Plies shown says how many plies have columns.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PlayColumns {
@@ -550,6 +552,8 @@ pub struct PlayColumns {
     pub pat: bool,
     pub equity: bool,
     pub win: bool,
+    pub ply_scores: bool,
+    pub ply_bingos: bool,
 }
 
 impl Default for PlayColumns {
@@ -562,6 +566,8 @@ impl Default for PlayColumns {
             pat: true,
             equity: true,
             win: true,
+            ply_scores: true,
+            ply_bingos: true,
         }
     }
 }
@@ -676,8 +682,7 @@ pub struct Settings {
     pub win_graph_history: bool,
     pub win_graph_report: bool,
     /// Whether Analyze game goes to each turn as it reaches it, showing its
-    /// analysis in the Engine panel, while the history and Engine panels
-    /// are apart and you haven't gone elsewhere.
+    /// analysis in the Engine panel, while you haven't gone elsewhere.
     pub analysis_follow: bool,
     /// How many game tabs, the ones shown last, keep their analyses in
     /// memory; the others' are read from disk as their turns are shown.

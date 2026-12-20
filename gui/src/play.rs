@@ -56,9 +56,10 @@ pub struct Thinking {
     pub limit_after_inference: bool,
     pub inference_seconds: Option<f64>,
     /// A PEG or endgame's depth searched, and a PEG stage's plays solved,
-    /// of how many.
+    /// of how many, and which stage (from 1) that is.
     pub depth: Option<i32>,
     pub solved: Option<(u32, u32)>,
+    pub stage: Option<i32>,
 }
 
 impl Thinking {
@@ -129,6 +130,7 @@ impl Thinking {
         if let Some(peg) = &snapshot.peg {
             self.depth = (peg.depth > 0).then_some(peg.depth);
             self.solved = (peg.total > 0).then_some((peg.completed, peg.total));
+            self.stage = (peg.stage > 0).then_some(peg.stage);
         }
         if let Some(endgame) = &snapshot.endgame {
             self.depth = (endgame.depth > 0).then_some(endgame.depth);
@@ -902,6 +904,7 @@ impl AppState {
             inference_seconds: None,
             depth: None,
             solved: None,
+            stage: None,
         }));
         self.heat_source.set(None);
         // Its clock, for the MAGPIE tab and the status bar, between the

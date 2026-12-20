@@ -190,12 +190,11 @@ analysis, which stops Analyze game. A turn's challenge bonus and its note
 can be changed while Analyze game runs, and it goes on with the game as
 changed; a live game's new turns (one followed on Woogles, or played on)
 are analyzed as they come, without stopping it.
-With History and Engine in boxes of their own, the board goes to each turn
-as its analysis starts and the Engine panel to its tab, for as long as the
-turn shown is left on the turn analyzed last, or comes back to the turn
-being analyzed; with the two in one box, or
-Settings ▸ Analysis ▸ Show each turn as it is analyzed off, the turn shown
-stays. Beside
+The board goes to each turn as its analysis starts and the Engine panel
+to its tab (behind History, with the two in one box showing History),
+for as long as the turn shown is left on the turn analyzed last, or comes
+back to the turn being analyzed; with Settings ▸ Analysis ▸ Show each
+turn as it is analyzed off, the turn shown stays. Beside
 each move in the history a hollow dot marks it waiting, a filled blue dot
 while it is analyzed (still, as nothing in the window moves on its own),
 then its mark (a turn's grade shows once an analysis of it
@@ -337,7 +336,8 @@ column left-aligned beside the one before it; the play made and the best
 have their scores and win % right after them. A play
 clicked there shows on the board in green instead (clicked again, the play
 made is back) and opens its plies (the sim's average score and bingo
-percentage at each), with Open at this turn ›, which opens the game there,
+percentage at each), which stay open while other plays are clicked, until
+it is clicked again once shown, with Open at this turn ›, which opens the game there,
 at its analysis and that turn's rack (reading it from its file again if
 its tab was closed, as the board is then). By game and One list choose between a row a game and
 every game's turns in one table, with a Game column, so a heading's sort
@@ -447,8 +447,10 @@ Blended utility: win % weight, spread weight and spread scale; 1, 0.5 and
 100 points at first, as the command line's -uwin, -uspread and
 -uspreadscale; a spread weight of 0 ranks by win % alone). Settings ▸
 Simulation ▸ Order the plays by orders them by win % or equity instead,
-and Show each play's blended utility (off at first) adds it as a column,
-BU, a percentage with its margin. Its bar's Sim to button
+and BU in Settings ▸ Move generation ▸ Columns shown (off at first) adds
+it as a column, a percentage with its margin. Columns shown has every
+column of the Sim list but the play's: It, and each ply's score (PnS)
+and bingo chance (PnB), which it hides apart, among them. Its bar's Sim to button
 sims the plays selected on to the iterations a play Settings ▸ Simulation
 ▸ Sim selected plays to says (10,000), taking them in turn; when one of
 them has that many already, the button offers the least multiple of it past
@@ -679,7 +681,10 @@ is on, as at first, the solve looks only for wins; off, it solves every
 draw out in full for its exact spread, and the plays' mean spreads break
 their ties in win %: in a game far from close, where every play wins or
 loses, that finds the play that keeps the spread best.
-The status line gives the stage, the depth and the plays solved. While a
+The status line gives the stage with the plays it has solved, of its
+plays ("stage 2: 5 of 16 plays"), and the depth. The first stage ranks
+every play, and each after it solves the best of the stage before a ply
+deeper, so the count starts again at each stage, often with fewer plays. While a
 solve runs, an In progress table above the ranking shows what it is
 working on (its heading folds it, and it stays folded until opened). A
 play solved alone, as the first play is, and every play is with Ignore

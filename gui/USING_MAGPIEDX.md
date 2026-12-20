@@ -347,7 +347,9 @@ equities, and in the endgame, where the endgame adjustment takes their
 place. Click a column heading to sort by it, high to low; click it again
 to reverse the order. **Settings ▸ Move generation ▸ Columns shown** hides
 any of these but the play, in the Moves and Sim lists both, and shows Raw
-(the score and the leave's own value, without pool shift or PAT).
+(the score and the leave's own value, without pool shift or PAT). It has
+the Sim list's own columns too: BU, It, and each ply's score (PnS) and
+bingo chance (PnB), which it hides apart.
 
 - **Plays** sets how many plays are listed. Settings ▸ Move generation
   can list a different number depending on how many tiles are in the bag.
@@ -381,8 +383,8 @@ nearly won or lost. The table lists the plays in that order by default.
 - **W%** and **Eq** are the play's win chance and average equity over its
   rollouts. The muted ± beside them is the margin of error (its confidence
   level is in Settings ▸ Simulation).
-- **BU**, shown when **Show each play's blended utility** is on (Settings
-  ▸ Simulation), is the play's blended utility, as a percentage.
+- **BU**, shown when it is ticked in **Columns shown** (Settings ▸ Move
+  generation), is the play's blended utility, as a percentage.
 - **Order the plays by** (Settings ▸ Simulation) lists them by win % or
   equity instead. Clicking a column heading sorts by that column.
 - **Blended utility: win % weight, spread weight and spread scale**

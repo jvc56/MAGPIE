@@ -566,13 +566,13 @@ fn image_look_settings(
 }
 
 /// Settings ▸ Move generation ▸ Columns shown: a box for each column of
-/// the Moves and Sim lists but the play's own, Raw among them. The Sim
-/// tab's own columns (BU, It and the plies) are in Settings ▸ Simulation.
+/// the Moves and Sim lists but the play's own, Raw, BU, It and the plies'
+/// among them. How many plies have columns is Settings ▸ Simulation's.
 fn play_columns_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
     // A column's label, its title and the setting that shows it.
     type ColumnField = fn(&mut Settings) -> &mut bool;
     type Column = (&'static str, &'static str, ColumnField);
-    let columns: [Column; 8] = [
+    let columns: [Column; 12] = [
         ("#", "Rank: each play's place in the list", |settings| &mut settings.play_columns.rank),
         ("Sc", "Score", |settings| &mut settings.play_columns.score),
         ("Lv", "Leave: the tiles the play keeps", |settings| &mut settings.play_columns.leave),
@@ -589,6 +589,16 @@ fn play_columns_setting(mut settings: Signal<Settings>, current: &Settings) -> E
             &mut settings.play_columns.equity
         }),
         ("W%", "Win percentage, from a sim", |settings| &mut settings.play_columns.win),
+        ("BU", "Blended utility: win % blended with spread, which a sim ranks the plays by. Hidden at first", |settings| {
+            &mut settings.show_utility
+        }),
+        ("It", "Iterations: how many rollouts each play got in a sim", |settings| &mut settings.show_iterations),
+        ("PnS", "Each ply's mean score in a sim (P1S, P2S, …), for as many plies as Settings ▸ Simulation shows", |settings| {
+            &mut settings.play_columns.ply_scores
+        }),
+        ("PnB", "Each ply's bingo chance in a sim (P1B, P2B, …), for as many plies as Settings ▸ Simulation shows", |settings| {
+            &mut settings.play_columns.ply_bingos
+        }),
     ];
     let mut snapshot = current.clone();
     let rows: Vec<(&str, &str, ColumnField, bool)> = columns
@@ -599,7 +609,7 @@ fn play_columns_setting(mut settings: Signal<Settings>, current: &Settings) -> E
         div { class: "setting-row column-choices",
             span {
                 class: "setting-label",
-                title: "The columns the Moves and Sim lists show, beside each play. The Sim tab's BU, It and plies' columns are in Settings ▸ Simulation",
+                title: "The columns the Moves and Sim lists show, beside each play. How many plies have columns is in Settings ▸ Simulation",
                 "Columns shown:"
             }
             div { class: "column-checks", role: "group", "aria-label": "Columns shown",
@@ -1632,7 +1642,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
         h4 { class: "settings-subhead", "Analyze game" }
         CheckSetting {
             label: "Show each turn as it is analyzed",
-            title: "Go to each turn as Analyze game reaches it, with its sim or solve in the Engine panel, while the history and Engine panels are apart and you stay on the turn it last showed. Off, the board stays where you leave it",
+            title: "Go to each turn as Analyze game reaches it, with its sim or solve in the Engine panel, while you stay on the turn it last showed. Off, the board stays where you leave it",
             checked: current.analysis_follow,
             onchange: move |on| settings.write().analysis_follow = on,
         }
@@ -2932,21 +2942,9 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
                 option { value: "equity", selected: current.sim_sort == SimSort::Equity, "Equity" }
             }
         }
-        CheckSetting {
-            label: "Show each play's blended utility",
-            title: "A BU column in the plays' table: the blended utility of win % and spread that the sim ranks the plays by",
-            checked: current.show_utility,
-            onchange: move |checked| settings.write().show_utility = checked,
-        }
-        CheckSetting {
-            label: "Show each play's iterations",
-            title: "An It (iterations) column in the plays' table: the rollouts each play got",
-            checked: current.show_iterations,
-            onchange: move |checked| settings.write().show_iterations = checked,
-        }
         NumberSetting {
             label: "Plies shown in the table",
-            title: "How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of that play",
+            title: "How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of that play. Settings ▸ Move generation ▸ Columns shown hides either column, and BU and It",
             value: current.show_plies as f64,
             min: 0.0,
             max: 10.0,

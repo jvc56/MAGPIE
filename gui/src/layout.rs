@@ -277,9 +277,12 @@ pub fn engine_need(settings: &crate::state::Settings) -> u32 {
         columns += 1.0;
     }
     if !settings.plies_on_click {
+        // Each ply's score and bingo columns, either hidden.
+        let shown = settings.play_columns;
+        let per_ply = f64::from(u8::from(shown.ply_scores) + u8::from(shown.ply_bingos));
         let plies = f64::from(settings.show_plies);
-        text += plies * if margins { 140.0 } else { 80.0 };
-        columns += 2.0 * plies;
+        text += plies * per_ply * if margins { 70.0 } else { 40.0 };
+        columns += per_ply * plies;
     }
     let zoom = f64::from(settings.engine_text_size.max(1)) / 100.0;
     // The table's outer padding, the panel's border and a scrollbar.

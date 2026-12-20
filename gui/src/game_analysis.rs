@@ -985,14 +985,17 @@ impl AppState {
                 let analyzed = match self.turn_request(record, at) {
                     Some(turn) => {
                         self.game_analysis.write().running_kind = Some(turn.kind);
-                        let apart = self.settings.read().analysis_follow
-                            && self.settings.read().layout.clone().sanitized().tabs_apart();
+                        // Followed with History and Engine apart or in one
+                        // box: the board goes to the turn either way, and
+                        // the Engine to its tab, which a box showing
+                        // History keeps behind it.
+                        let follows = self.settings.read().analysis_follow;
                         let here = self.game_tabs.peek().shown == tab_id;
                         let cursor = *self.cursor.peek();
                         let left_alone = followed.is_none_or(|last| last == cursor)
                             || analyzed_last == Some(cursor);
                         analyzed_last = Some(at);
-                        if apart && here && left_alone {
+                        if follows && here && left_alone {
                             self.navigate(at);
                             self.show_tab(EngineTab::of(turn.kind));
                             followed = Some(at);

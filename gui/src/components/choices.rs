@@ -298,8 +298,12 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         num_plies.min(settings.show_plies as usize)
     };
-    let ply_span =
-        columns + usize::from(show_iterations) + usize::from(show_utility) + 2 * ply_count;
+    // Each ply's columns: its mean score and bingo chance, either hidden.
+    let (ply_scores, ply_bingos) = (shown.ply_scores, shown.ply_bingos);
+    let ply_span = columns
+        + usize::from(show_iterations)
+        + usize::from(show_utility)
+        + (usize::from(ply_scores) + usize::from(ply_bingos)) * ply_count;
     // The sim's own plies, which the settings may have changed since.
     let sim_plies = match if num_plies > 0 {
         num_plies as u32
@@ -678,8 +682,14 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                     th { class: "num col-iters", title: "Iterations: how many rollouts each play got", "It" }
                                 }
                                 for ply in 0..ply_count {
-                                    th { key: "s{ply}", class: "num col-ply ply-owner-{ply_owner(ply, mover)}", title: "Ply {ply + 1} average score: {ply_title(ply)}", "P{ply + 1}S" }
-                                    th { class: "num col-ply ply-owner-{ply_owner(ply, mover)}", title: "Ply {ply + 1} bingo percentage: {ply_title(ply)}", "P{ply + 1}B" }
+                                    Fragment { key: "s{ply}",
+                                        if ply_scores {
+                                            th { class: "num col-ply ply-owner-{ply_owner(ply, mover)}", title: "Ply {ply + 1} average score: {ply_title(ply)}", "P{ply + 1}S" }
+                                        }
+                                        if ply_bingos {
+                                            th { class: "num col-ply ply-owner-{ply_owner(ply, mover)}", title: "Ply {ply + 1} bingo percentage: {ply_title(ply)}", "P{ply + 1}B" }
+                                        }
+                                    }
                                 }
                             }
                             }
@@ -1075,16 +1085,22 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 {
                                                     let stat = choice.plies.get(ply);
                                                     rsx! {
-                                                        td { key: "s{ply}", class: "num ply", title: margin_title("Average score"),
-                                                            if let Some(stat) = stat {
-                                                                "{stat.score:.1}"
-                                                                small { class: "margin", "{margin(Some(stat.score_error))}" }
+                                                        Fragment { key: "s{ply}",
+                                                            if ply_scores {
+                                                                td { class: "num ply", title: margin_title("Average score"),
+                                                                    if let Some(stat) = stat {
+                                                                        "{stat.score:.1}"
+                                                                        small { class: "margin", "{margin(Some(stat.score_error))}" }
+                                                                    }
+                                                                }
                                                             }
-                                                        }
-                                                        td { class: "num muted ply", title: margin_title("Bingo percentage"),
-                                                            if let Some(stat) = stat {
-                                                                "{stat.bingo:.1}%"
-                                                                small { class: "margin", "{margin(Some(stat.bingo_error))}" }
+                                                            if ply_bingos {
+                                                                td { class: "num muted ply", title: margin_title("Bingo percentage"),
+                                                                    if let Some(stat) = stat {
+                                                                        "{stat.bingo:.1}%"
+                                                                        small { class: "margin", "{margin(Some(stat.bingo_error))}" }
+                                                                    }
+                                                                }
                                                             }
                                                         }
                                                     }
@@ -1421,6 +1437,9 @@ impl StatChip {
     }
 }
 
+/// What a pre-endgame solve's stages are, for its stage chip.
+const PEG_STAGES_ABOUT: &str = "The solve goes in stages: the first ranks every play, and each stage after solves the plays the one before ranked best, a ply deeper, so the count of plays starts again at each stage, often with fewer plays";
+
 /// The status strip's figures for the analysis `sim` shows.
 fn status_chips(
     sim: &crate::state::SimStatus,
@@ -1438,13 +1457,20 @@ fn status_chips(
             StatChip::words("Ranking the plays"),
             StatChip::seconds(sim.seconds),
         ],
+        // The plays count is the stage's: each stage solves the plays the
+        // one before ranked best, a ply deeper, so it starts again (often
+        // with fewer plays) at each, which the chips say as one.
         AnalysisKind::Peg => vec![
             StatChip {
                 lead: "stage",
-                ..StatChip::new(sim.stage.to_string(), "", "")
+                title: PEG_STAGES_ABOUT.to_string(),
+                ..StatChip::new(
+                    format!("{}: {} of {}", sim.stage, sim.completed, sim.total),
+                    "plays",
+                    "pl",
+                )
             },
             StatChip::new(sim.depth.to_string(), "deep", "dp"),
-            StatChip::new(format!("{} of {}", sim.completed, sim.total), "plays", "pl"),
             StatChip::seconds(sim.seconds),
         ],
         AnalysisKind::Endgame if sim.searched_out && sim.running => vec![
