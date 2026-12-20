@@ -443,7 +443,7 @@ impl AppState {
         });
     }
 
-    /// Opens the rack's box to type the rack in (Ctrl+Shift+R), its letters
+    /// Opens the rack's box to type the rack in (Ctrl+R), its letters
     /// selected to type over; not in a game against MAGPIE, whose rack is
     /// the one dealt, nor where the game is over.
     pub fn type_rack(mut self) {
@@ -601,9 +601,11 @@ impl AppState {
     }
 
     /// From the keyboard on a rack tile: picks the first tile of the letter
-    /// typed not yet picked (a blank for `?`, Catalan's Y for NY), and
-    /// Backspace lets go of the tile picked last. Returns whether the key
-    /// did either.
+    /// typed not yet picked (a blank for `?`, Catalan's Y for NY), and with
+    /// every tile of it picked, lets go of them all, so the letter again
+    /// and again goes from one of them picked to all of them and back to
+    /// none. Backspace lets go of the tile picked last. Returns whether the
+    /// key is the rack's (a letter, `?` or Backspace).
     pub fn pick_rack_key(mut self, key: &str) -> bool {
         let mut picks = self.held_tiles();
         if key == "Backspace" {
@@ -620,28 +622,40 @@ impl AppState {
         }
         let upper = typed.to_uppercase().to_string();
         let shown = self.rack_shown();
-        let free = |wanted: &str| {
-            (0..shown.len()).find(|&index| {
-                magpie_client::types::display_letter(&shown[index]).to_uppercase() == wanted
-                    && !picks.iter().any(|pick| pick.index == index)
-            })
+        let tiles_of = |wanted: &str| -> Vec<usize> {
+            (0..shown.len())
+                .filter(|&index| {
+                    magpie_client::types::display_letter(&shown[index]).to_uppercase() == wanted
+                })
+                .collect()
         };
-        let keyed = self
-            .distribution
-            .peek()
-            .as_ref()
-            .and_then(|distribution| distribution.key_tile(typed.to_ascii_uppercase()))
-            .map(|tile| tile.to_uppercase());
-        let found = free(&upper).or_else(|| keyed.as_deref().and_then(free));
-        // A letter with no tile left to pick does nothing, but is kept
-        // from going elsewhere.
-        let Some(index) = found else {
+        // The letter's own tiles, or with none, those its key types.
+        let mut tiles = tiles_of(&upper);
+        if tiles.is_empty() {
+            let keyed = self
+                .distribution
+                .peek()
+                .as_ref()
+                .and_then(|distribution| distribution.key_tile(typed.to_ascii_uppercase()))
+                .map(|tile| tile.to_uppercase());
+            tiles = keyed.as_deref().map(tiles_of).unwrap_or_default();
+        }
+        // A letter the rack hasn't does nothing, but is kept from going
+        // elsewhere.
+        if tiles.is_empty() {
             return true;
-        };
-        picks.push(HeldTile {
-            index,
-            letter: shown[index].clone(),
-        });
+        }
+        let free = tiles
+            .iter()
+            .copied()
+            .find(|&index| !picks.iter().any(|pick| pick.index == index));
+        match free {
+            Some(index) => picks.push(HeldTile {
+                index,
+                letter: shown[index].clone(),
+            }),
+            None => picks.retain(|pick| !tiles.contains(&pick.index)),
+        }
         self.held.set(picks);
         true
     }
@@ -692,7 +706,8 @@ impl AppState {
         picks.sort_by_key(|pick| pick.index);
         let letters: Vec<String> = picks.into_iter().map(|pick| pick.letter).collect();
         self.clear_draft();
-        self.move_text.set(format!("exch {}", join_letters(&letters)));
+        self.move_text
+            .set(format!("exch {}", join_letters(&letters)));
         self.add_typed_move();
         true
     }
@@ -1167,7 +1182,9 @@ mod tests {
                 .record
                 .set(Some(crate::score_edit::tests::record(&[[0, 0]])));
             state.rack.set("EAE".into());
-            state.rack_order.set(vec!["E".into(), "A".into(), "E".into()]);
+            state
+                .rack_order
+                .set(vec!["E".into(), "A".into(), "E".into()]);
             assert_eq!(state.rack_shown(), ["E", "A", "E"]);
             let picked = |state: &AppState| -> Vec<usize> {
                 state.held_tiles().iter().map(|tile| tile.index).collect()
@@ -1195,8 +1212,9 @@ mod tests {
         });
     }
 
-    /// From the keyboard: a letter picks the next tile of it, Backspace
-    /// lets go of the last picked, and a blank is picked with ?.
+    /// From the keyboard: a letter picks the next tile of it, and once all
+    /// are picked lets go of them; Backspace lets go of the last picked,
+    /// and a blank is picked with ?.
     #[test]
     fn letters_typed_on_the_rack_pick_its_tiles() {
         with_state(|mut state| {
@@ -1205,18 +1223,28 @@ mod tests {
                 .set(Some(crate::score_edit::tests::record(&[[0, 0]])));
             state.rack.set("EIIUUV?".into());
             let picked = |state: &AppState| -> Vec<String> {
-                state.held_tiles().into_iter().map(|tile| tile.letter).collect()
+                state
+                    .held_tiles()
+                    .into_iter()
+                    .map(|tile| tile.letter)
+                    .collect()
             };
             assert!(state.pick_rack_key("i"));
             assert!(state.pick_rack_key("U"));
             assert!(state.pick_rack_key("i"));
             assert!(state.pick_rack_key("?"));
             assert_eq!(picked(&state), ["I", "U", "I", "?"]);
-            // No third I: nothing more is picked.
+            // Both Is picked, I again lets go of them, and again picks one.
             assert!(state.pick_rack_key("I"));
-            assert_eq!(picked(&state).len(), 4);
+            assert_eq!(picked(&state), ["U", "?"]);
+            assert!(state.pick_rack_key("i"));
+            assert_eq!(picked(&state), ["U", "?", "I"]);
+            // A letter the rack hasn't is kept from elsewhere, and does
+            // nothing.
+            assert!(state.pick_rack_key("Z"));
+            assert_eq!(picked(&state), ["U", "?", "I"]);
             assert!(state.pick_rack_key("Backspace"));
-            assert_eq!(picked(&state), ["I", "U", "I"]);
+            assert_eq!(picked(&state), ["U", "?"]);
             // Space is the tile's own: it picks the tile focused.
             assert!(!state.pick_rack_key(" "));
             assert!(state.let_go_of_tiles());
@@ -1232,7 +1260,11 @@ mod tests {
                 .record
                 .set(Some(crate::score_edit::tests::record(&[[0, 0]])));
             state.rack.set("EIIUUVW".into());
-            state.rack_order.set(["E", "I", "I", "U", "U", "V", "W"].map(String::from).to_vec());
+            state.rack_order.set(
+                ["E", "I", "I", "U", "U", "V", "W"]
+                    .map(String::from)
+                    .to_vec(),
+            );
             for (index, letter) in [(1, "I"), (3, "U"), (5, "V")] {
                 state.tap_rack_tile(index, letter.into());
             }
@@ -1245,7 +1277,9 @@ mod tests {
 
     /// A Catalan game: tiles of several letters and Ç.
     fn catalan() -> magpie_client::types::Distribution {
-        let letters = ["?", "A", "C", "Ç", "E", "L", "L·L", "N", "NY", "QU", "S", "U"];
+        let letters = [
+            "?", "A", "C", "Ç", "E", "L", "L·L", "N", "NY", "QU", "S", "U",
+        ];
         magpie_client::types::Distribution {
             name: "catalan".into(),
             letters: letters
@@ -1287,7 +1321,10 @@ mod tests {
             // K is Ç, which the rack hasn't, nor a blank any more.
             assert!(state.type_key("K"));
             state.pick_letter();
-            assert_eq!(*state.dialog.peek(), Some(crate::state::Dialog::LetterPicker));
+            assert_eq!(
+                *state.dialog.peek(),
+                Some(crate::state::Dialog::LetterPicker)
+            );
             state.choose_blank("E");
             let letters: Vec<String> = state
                 .draft
@@ -1368,14 +1405,20 @@ mod tests {
         let limit = |text: &str| limit_rack(text, &[]);
         assert_eq!(limit("AEINRST"), ("AEINRST".to_string(), false));
         assert_eq!(limit("AEINRSTU"), ("AEINRST".to_string(), true));
-        assert_eq!(limit("A B C D E F ? G"), ("A B C D E F ?".to_string(), true));
+        assert_eq!(
+            limit("A B C D E F ? G"),
+            ("A B C D E F ?".to_string(), true)
+        );
         assert_eq!(limit("[CH]ABCDEF"), ("[CH]ABCDEF".to_string(), false));
         assert_eq!(limit("[CH]ABCDEFG"), ("[CH]ABCDEF".to_string(), true));
         // Catalan's tiles of several letters typed bare are a tile each.
         let catalan: Vec<String> = ["QU", "NY", "L·L"].map(String::from).to_vec();
         let full = "QUANYL·LEAS";
         assert_eq!(limit_rack(full, &catalan), (full.to_string(), false));
-        assert_eq!(limit_rack("QUANYL·LEASE", &catalan), (full.to_string(), true));
+        assert_eq!(
+            limit_rack("QUANYL·LEASE", &catalan),
+            (full.to_string(), true)
+        );
     }
 
     /// A key for a tile a keyboard lacks counts as that tile: W is L·L.

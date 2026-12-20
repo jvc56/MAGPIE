@@ -45,6 +45,7 @@
 #include <assert.h>
 #include <float.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -1177,7 +1178,7 @@ bool analysis_json_read_totals(const char *json_text,
                                const bool analyze_players[2],
                                AnalyzePlayerTotals totals[2]) {
   ErrorStack *error_stack = error_stack_create();
-  JsonValue *root = json_parse(json_text, error_stack);
+  const JsonValue *root = json_parse(json_text, error_stack);
   const bool parsed = error_stack_is_empty(error_stack);
   error_stack_destroy(error_stack);
   if (!parsed) {
