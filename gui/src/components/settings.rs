@@ -1009,6 +1009,8 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                 option {
                     value: "system",
                     selected: current.language.is_none(),
+                    // i18n: The Language setting's choice that follows the
+                    // system's language.
                     {tr!("The system's")}
                 }
                 for language in crate::i18n::Language::ALL {
