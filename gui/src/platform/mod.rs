@@ -71,6 +71,37 @@ pub async fn copy_text(text: String) -> bool {
     eval.recv::<bool>().await.unwrap_or(false)
 }
 
+/// The text at `url`, read by the page, on every platform: only a site
+/// that lets any page read it (as cross-tables' API does) answers, within
+/// `timeout_ms`.
+pub async fn fetch_page_text(url: &str, timeout_ms: u64) -> Result<String, String> {
+    let mut eval = dioxus::prelude::document::eval(
+        r#"
+        const [url, timeout] = await dioxus.recv();
+        try {
+            const response = await fetch(url, {signal: AbortSignal.timeout(timeout)});
+            dioxus.send(response.ok ? {text: await response.text()} : {error: `the site answered ${response.status}`});
+        } catch (error) {
+            dioxus.send({error: error.name === "TimeoutError" ? "the site didn't answer" : "the site couldn't be reached"});
+        }
+        "#,
+    );
+    eval.send((url, timeout_ms))
+        .map_err(|error| error.to_string())?;
+    let reply = eval
+        .recv::<serde_json::Value>()
+        .await
+        .map_err(|error| error.to_string())?;
+    match reply.get("text").and_then(|text| text.as_str()) {
+        Some(text) => Ok(text.to_string()),
+        None => Err(reply
+            .get("error")
+            .and_then(|error| error.as_str())
+            .unwrap_or("the download failed")
+            .to_string()),
+    }
+}
+
 /// What annotation mode's picture of the board shows
 /// (platform/board_image.rs): the position written, the last move's
 /// squares, the tiles' values, and how it looks.
@@ -273,6 +304,10 @@ pub mod woogles {
             "Following Woogles games needs the desktop app.".into(),
         ));
         (receiver, FollowHandle)
+    }
+
+    pub async fn game_metadata(_: String) -> Result<String, String> {
+        Err("Woogles' details need the desktop app.".into())
     }
 }
 
