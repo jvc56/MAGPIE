@@ -5,6 +5,8 @@
 //! installed data, are none of these and stay.
 
 use crate::lexicons::LexiconFile;
+use same_file::Handle;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// A lexicon's name as a file name: letters, digits, `_` and `-`.
@@ -92,28 +94,100 @@ fn file_bytes(path: &Path) -> u64 {
         .map_or(0, |metadata| metadata.len())
 }
 
+/// A file under the data folder: its path, which file it is (None when that
+/// can't be told), and its size. Two names of one file, as the engine makes
+/// for contents several lexica share (data_fetch_files), are one file.
+struct DataFile {
+    path: PathBuf,
+    file: Option<Handle>,
+    bytes: u64,
+}
+
+fn data_file(path: PathBuf) -> DataFile {
+    DataFile {
+        file: Handle::from_path(&path).ok(),
+        bytes: file_bytes(&path),
+        path,
+    }
+}
+
+/// Every file under `folder`, in its subfolders too.
+fn files_under(folder: &Path, files: &mut Vec<DataFile>) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        match entry.file_type() {
+            Ok(kind) if kind.is_dir() => files_under(&entry.path(), files),
+            Ok(kind) if kind.is_file() => files.push(data_file(entry.path())),
+            _ => {}
+        }
+    }
+}
+
+/// The bytes of the files under `folder`, each file once however many names
+/// it has.
+pub(super) fn bytes_once(folder: &Path) -> u64 {
+    let mut files = Vec::new();
+    files_under(folder, &mut files);
+    let mut counted = HashSet::new();
+    let mut bytes = 0;
+    for file in files {
+        if file.file.is_none_or(|handle| counted.insert(handle)) {
+            bytes += file.bytes;
+        }
+    }
+    bytes
+}
+
+/// The space deleting the lexicon's files of `kind` frees: each of them
+/// once, and none another lexicon's file shares, which stays.
 fn bytes_in(data: &Path, lexicon: &str, kind: LexiconFile) -> u64 {
     if !name_is_safe(lexicon) {
         return 0;
     }
-    files_of(data, lexicon, kind)
-        .iter()
-        .map(|path| file_bytes(path))
-        .sum()
+    let removed = files_removed(data, lexicon, kind);
+    let mut all = Vec::new();
+    files_under(data, &mut all);
+    let mut counted = HashSet::new();
+    let mut bytes = 0;
+    for file in files_of(data, lexicon, kind).into_iter().map(data_file) {
+        let frees = match file.file {
+            None => true,
+            // Every name of it goes, and it isn't counted yet.
+            Some(handle) => {
+                all.iter()
+                    .filter(|other| other.file.as_ref() == Some(&handle))
+                    .all(|other| removed.contains(&other.path))
+                    && counted.insert(handle)
+            }
+        };
+        if frees {
+            bytes += file.bytes;
+        }
+    }
+    bytes
 }
 
-/// Deletes the files of `kind`; deleting the lexicon deletes all of its
-/// files, its word map, rack info table and book with it.
-fn remove_in(data: &Path, lexicon: &str, kind: LexiconFile) -> Result<(), String> {
-    if !name_is_safe(lexicon) {
-        return Ok(());
-    }
+/// The files deleting the lexicon's files of `kind` deletes: deleting the
+/// lexicon deletes all of its files, its word map, rack info table and book
+/// with it.
+fn files_removed(data: &Path, lexicon: &str, kind: LexiconFile) -> Vec<PathBuf> {
     let mut files = files_of(data, lexicon, kind);
     if kind == LexiconFile::Lexicon {
         files.extend(named_files(data, lexicon));
         files.extend(book_files(data, lexicon));
     }
-    for path in files {
+    files
+}
+
+/// Deletes the files of `kind` (files_removed). A file another lexicon
+/// shares stays under that lexicon's name.
+fn remove_in(data: &Path, lexicon: &str, kind: LexiconFile) -> Result<(), String> {
+    if !name_is_safe(lexicon) {
+        return Ok(());
+    }
+    for path in files_removed(data, lexicon, kind) {
         match std::fs::remove_file(&path) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -178,6 +252,31 @@ mod tests {
         }
         assert_eq!(bytes_in(&data, "CSW21_ab", LexiconFile::Lexicon), 7);
         assert_eq!(bytes_in(&data, "CSW21_ab", LexiconFile::Wordmap), 8);
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    /// A file two lexica share, one file under two names as the engine
+    /// places it, takes its space once, and deleting one of the lexica
+    /// frees none of it until the other goes too.
+    #[test]
+    fn a_shared_file_counts_once_and_stays_with_the_lexicon_left() {
+        let data = std::env::temp_dir().join(format!(
+            "magpie-lexicon-files-shared-test-{}",
+            std::process::id()
+        ));
+        let lexica = data.join("lexica");
+        std::fs::create_dir_all(&lexica).unwrap();
+        let write = |path: PathBuf, bytes: usize| std::fs::write(path, vec![0u8; bytes]).unwrap();
+        write(lexica.join("NWL23.kwg"), 100);
+        write(lexica.join("CSW24.kwg"), 200);
+        write(lexica.join("NWL23.belief"), 5000);
+        std::fs::hard_link(lexica.join("NWL23.belief"), lexica.join("CSW24.belief")).unwrap();
+        assert_eq!(bytes_once(&data), 5300);
+        assert_eq!(bytes_in(&data, "NWL23", LexiconFile::Lexicon), 100);
+        assert_eq!(bytes_in(&data, "CSW24", LexiconFile::Lexicon), 200);
+        remove_in(&data, "NWL23", LexiconFile::Lexicon).unwrap();
+        assert_eq!(bytes_once(&data), 5200);
+        assert_eq!(bytes_in(&data, "CSW24", LexiconFile::Lexicon), 5200);
         std::fs::remove_dir_all(&data).unwrap();
     }
 }
