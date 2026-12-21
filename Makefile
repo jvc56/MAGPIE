@@ -381,6 +381,17 @@ else ifeq ($(shell uname -s),Linux)
   LDLIBS += -ldl
 endif
 
+# The belief networks (src/ent/belief_net.c and src/ent/observer_net.c) use
+# Apple's Accelerate on macOS, through src/compat/cblas.h. Elsewhere
+# BELIEF_USE_BLAS stays undefined and they run their plain C loops.
+ifndef WINDOWS
+ifeq ($(shell uname -s),Darwin)
+  BELIEF_BLAS_CFLAGS := -DBELIEF_USE_BLAS
+  CFLAGS += $(BELIEF_BLAS_CFLAGS)
+  LDLIBS += -framework Accelerate
+endif
+endif
+
 # The resources (manifest, icon, version) linked into Windows executables.
 comma := ,
 ifdef WINDOWS
@@ -468,6 +479,7 @@ ifneq ($(TUI_FLAVOR),debug)
 endif
 
 TUI_ENGINE_CFLAGS := $(TUI_OPT) $(TUI_LTO) -march=native -g $(TUI_NDEBUG) -Wall -Wno-trigraphs -DBOARD_DIM=$(BOARD_DIM) -DRACK_SIZE=$(RACK_SIZE) $(TUI_ALIGN_CFLAGS) $(TUI_SAN) -MMD -MP
+TUI_ENGINE_CFLAGS += $(BELIEF_BLAS_CFLAGS)
 TUI_CFLAGS := $(TUI_OPT) $(TUI_LTO) -march=native -g $(TUI_NDEBUG) -Wall -Wno-trigraphs -Wextra -Wshadow -Wstrict-prototypes -Werror -DBOARD_DIM=$(BOARD_DIM) -DRACK_SIZE=$(RACK_SIZE) $(TUI_ALIGN_CFLAGS) $(TUI_SAN) -MMD -MP
 # The link's align-all-functions is for functions made at an LTO link.
 # Without LTO (TUI_LTO=), -falign-functions aligns every function, and

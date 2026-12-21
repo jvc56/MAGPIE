@@ -1692,6 +1692,11 @@ static void inference_ctx_set_loss_model(InferenceCtx *ctx,
   }
 }
 
+bool inference_ctx_was_steered(const InferenceCtx *ctx) {
+  return ctx != NULL && ctx->num_workers > 0 &&
+         ctx->worker_inferences[0]->loss_model != NULL;
+}
+
 // Runs the inference the args describe on the context's game, which is the
 // position before the target's move. carry_key names that move for the
 // carry-over, or is 0.

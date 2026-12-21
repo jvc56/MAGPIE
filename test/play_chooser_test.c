@@ -7,6 +7,7 @@
 #include "../src/def/inference_defs.h"
 #include "../src/def/move_defs.h"
 #include "../src/def/peg_defs.h"
+#include "../src/def/rack_defs.h"
 #include "../src/def/thread_control_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/endgame_results.h"
@@ -26,6 +27,7 @@
 #include "../src/impl/gameplay.h"
 #include "../src/impl/move_gen.h"
 #include "../src/impl/move_gen_base.h"
+#include "../src/impl/peg.h"
 #include "../src/impl/play_chooser.h"
 #include "../src/impl/random_variable.h"
 #include "../src/util/io_util.h"
@@ -1294,6 +1296,61 @@ static void test_peg_challenge_decision(void) {
   config_destroy(config);
 }
 
+// The chooser picks PEG by the bag PEG solves (peg_compute_bag_size), not by
+// the game's bag. With the opponent's rack unknown, as after loading a game
+// or setting the rack of the player on turn, the game's bag also holds the
+// opponent's RACK_SIZE tiles: here 11 tiles, of which 4 are really in the
+// bag. The chooser used to count all 11, so it simmed a position its
+// strategy solves with PEG.
+static void test_peg_by_real_bag(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW24 -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  ErrorStack *error_stack = error_stack_create();
+  WinPct *win_pcts =
+      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  const PlayChooserStrategy strategy = {
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_PEG,
+      .endgame_eval = PLAY_CHOOSER_EVAL_ENDGAME,
+      .fixed_seconds_per_move = 1.0,
+      .win_pcts = win_pcts,
+      .num_threads = 2,
+      .utility_w_winpct = 1.0,
+      .seed = 42,
+  };
+  // The same tiles as test_peg_challenge_decision's position, without the
+  // opponent's rack, and with both racks.
+  const char *const positions[] = {
+      "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
+      "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
+      "12NaM/12ATE/13ST/14H ACEINOP/ 361/397 0 -lex CSW24;",
+      "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
+      "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
+      "12NaM/12ATE/13ST/14H ACEINOP/DEIINOS 361/397 0 -lex CSW24;",
+  };
+  const int game_bags[] = {4 + RACK_SIZE, 4};
+  for (int position_idx = 0; position_idx < 2; position_idx++) {
+    load_and_exec_config_or_die(config, positions[position_idx]);
+    Game *game = config_get_game(config);
+    assert(bag_get_letters(game_get_bag(game)) == game_bags[position_idx]);
+    assert(peg_compute_bag_size(game) == 4);
+    PlayChooser *play_chooser = play_chooser_create(&strategy);
+    play_chooser_benchmark_reset();
+    Move chosen;
+    play_chooser_choose_move(play_chooser, game, &chosen, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    PlayChooserBenchmarkStats stats;
+    play_chooser_benchmark_get(&stats);
+    play_chooser_benchmark_stop();
+    assert(stats.peg_calls == 1);
+    assert(stats.sim_calls == 0);
+    play_chooser_destroy(play_chooser);
+  }
+  win_pct_destroy(win_pcts);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
 // One stage-combination challenge case: the keep branch (bag B-T, the opponent
 // draws its T replacements) and the challenge branch (bag B, no draw) are each
 // valued by the method for their own stage and projected onto the shared [0, 1]
@@ -1507,5 +1564,6 @@ void test_play_chooser(void) {
   test_endgame_keep_phony_to_deny_better_replay();
   test_endgame_initial_window();
   test_peg_challenge_decision();
+  test_peg_by_real_bag();
   test_challenge_stage_combinations();
 }
