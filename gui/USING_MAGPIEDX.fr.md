@@ -61,7 +61,7 @@ téléchargé tant que vous n'avez pas cliqué.
 ### Modifier la disposition
 
 La fenêtre est composée de panneaux : les scores, l'Historique, le Moteur, la
-grille et le chevalet, les lettres restantes et les Notes. Par défaut, MAGPIEdx
+grille et le tirage, les lettres restantes et les Notes. Par défaut, MAGPIEdx
 choisit la disposition en colonnes qui donne le plus de place à la grille dans
 votre fenêtre.
 
@@ -73,7 +73,7 @@ votre fenêtre.
   lui, ou au milieu de l'autre cadre pour les réunir.
 - **Taille du texte :** cliquez dans un panneau, puis appuyez sur Ctrl+= ou
   Ctrl+− (Ctrl+0 la rétablit). Sur la grille, cela règle la taille des lettres
-  des jetons ; sur le chevalet, celle de toute la rangée.
+  des jetons ; dans le tirage, celle de toute la rangée.
 - **Fenêtres étroites :** les colonnes qui ne tiennent pas se replient en barres
   étroites sur les bords de la fenêtre. Cliquez sur le nom d'une barre pour la
   faire sortir, ou sur **Garder ouverte** pour la déplier.
@@ -82,7 +82,7 @@ votre fenêtre.
 - **Réinitialiser la disposition :** Paramètres ▸ Apparence ▸ **Réinitialiser la
   disposition**.
 - **Ne voir que la partie :** le mode zen (Ctrl+Shift+Z) masque tout sauf la
-  grille, le chevalet et les scores. Voir [Mode zen](#mode-zen).
+  grille, le tirage et les scores. Voir [Mode zen](#mode-zen).
 
 ### Commencer ou importer une partie
 
@@ -164,12 +164,12 @@ onglets reviennent quand vous relancez l'application.
 Saisir une partie, c'est entrer ses coups, que ce soit après coup à partir d'une
 feuille de marque ou pendant que la partie se joue.
 
-1. **Tapez le chevalet.** Cliquez sur le crayon à côté du chevalet (Ctrl+R) et
+1. **Tapez le tirage.** Cliquez sur le crayon à côté du tirage (Ctrl+R) et
    tapez jusqu'à 7 lettres ; utilisez ? ou . pour un joker. Ou appuyez sur
-   Ctrl+Shift+R (le dé) pour tirer un chevalet au hasard parmi les lettres
+   Ctrl+Shift+R (le dé) pour faire un tirage au hasard parmi les lettres
    restantes.
-   Le chevalet est facultatif, mais sans lui, seules les lettres jouées sont
-   enregistrées comme chevalet, et Analyser la partie ne peut pas juger le coup
+   Le tirage est facultatif, mais sans lui, seules les lettres jouées sont
+   enregistrées comme tirage, et Analyser la partie ne peut pas juger le coup
    équitablement.
 2. **Posez le coup.** Cliquez sur la case de départ sur la grille et tapez les
    lettres. Cliquez de nouveau sur la case pour jouer verticalement plutôt
@@ -177,14 +177,14 @@ feuille de marque ou pendant que la partie se joue.
    Backspace reprend la dernière lettre. Shift avec une lettre joue le joker comme
    cette lettre. Pour les lettres qui n'ont pas de touche sur votre clavier, voir
    **Saisir les lettres d'autres langues** dans les fonctionnalités. On peut aussi
-   cliquer sur des lettres du chevalet, puis sur une case : cliquez-en plusieurs et
+   cliquer sur des lettres du tirage, puis sur une case : cliquez-en plusieurs et
    elles sont numérotées, et chaque case cliquée reçoit la suivante.
-3. **Ou changez des lettres.** Cliquez sur les lettres du chevalet à rejeter, puis
+3. **Ou changez des lettres.** Cliquez sur les lettres du tirage à rejeter, puis
    sur le bouton ⇄ qui prend la place du crayon tant que des lettres sont
    sélectionnées (**Ctrl+X**). L'échange s'ajoute à la liste Coups, sélectionné ;
    l'infobulle du bouton indique ce qu'il garde. Avec moins de 7 lettres dans le
    sac, le bouton est grisé et l'indique. Au clavier, Ctrl+X sans rien de
-   sélectionné va au chevalet ; là, tapez les lettres à rejeter (ou Space sur
+   sélectionné va au tirage ; là, tapez les lettres à rejeter (ou Space sur
    chaque lettre, Tab pour passer de l'une à l'autre). Une lettre tapée
    sélectionne à chaque fois une lettre de plus de ce type et, une fois toutes
    sélectionnées, les relâche : en appuyant dessus à répétition, on les parcourt
@@ -199,18 +199,18 @@ feuille de marque ou pendant que la partie se joue.
    coup suivi de son retrait.
 6. **Contestations.** Faites un clic droit sur un coup dans l'Historique pour lui
    donner un bonus de contestation (ou appuyez sur Ctrl+Y) ou, avec la
-   contestation avec perte du tour, pour enregistrer le tour perdu par le
+   règle Double challenge, pour enregistrer le tour perdu par le
    contestataire.
 7. **Notes.** Tapez dans le panneau Notes pour attacher une note au coup affiché.
    Les notes sont enregistrées dans le GCG.
 
-Parcourez la partie avec les flèches de part et d'autre du chevalet, en cliquant
+Parcourez la partie avec les flèches de part et d'autre du tirage, en cliquant
 sur les coups dans l'Historique, ou avec Ctrl+B et Ctrl+F (Ctrl+Home et Ctrl+End
 pour la première et la dernière position).
 
 ### Analyser une position
 
-1. Allez au tour que vous voulez étudier et vérifiez que le chevalet est saisi.
+1. Allez au tour que vous voulez étudier et vérifiez que le tirage est saisi.
 2. Ouvrez les onglets du panneau Moteur :
    - **Coups** (Ctrl+1) classe chaque coup selon son équité statique. Voir
      [Génération des coups](#génération-des-coups-coups).
@@ -262,12 +262,12 @@ Voir [Fonctionnalités](#fonctionnalités) pour savoir comment lire chaque ongle
 ### Analyser une partie
 
 1. Ouvrez ou saisissez la partie. Un tour n'est analysé que si la partie
-   enregistre le chevalet à partir duquel le coup a été joué. MAGPIE analyse le
-   chevalet tel qu'il est enregistré : si seules les lettres jouées ont été
-   enregistrées (comme le font certains fichiers GCG pour les chevalets d'un
-   adversaire, et MAGPIEdx quand vous validez un coup sans saisir le chevalet),
+   enregistre le tirage à partir duquel le coup a été joué. MAGPIE analyse le
+   tirage tel qu'il est enregistré : si seules les lettres jouées ont été
+   enregistrées (comme le font certains fichiers GCG pour les tirages d'un
+   adversaire, et MAGPIEdx quand vous validez un coup sans saisir le tirage),
    il ne compare le coup qu'aux coups que ces lettres permettent, et la note n'a
-   donc pas de sens. Saisissez le chevalet complet pour les tours qui vous
+   donc pas de sens. Saisissez le tirage complet pour les tours qui vous
    intéressent.
 2. Cliquez sur **Analyser…** dans la barre au pied de l'Historique (ou appuyez sur
    Ctrl+Shift+A), et choisissez les deux joueurs ou l'un d'eux.
@@ -318,7 +318,7 @@ les mêmes réglages qu'Analyser la partie (Paramètres ▸ Analyse). Voir
    de chacun (ou, en cochant **MAGPIE commence avec un temps différent**, un temps
    différent pour MAGPIE, pour avantager l'un des deux camps), et un incrément
    facultatif. Voir [Pendules](#pendules).
-3. MAGPIE vous distribue votre chevalet. Posez votre coup sur la grille et
+3. MAGPIE vous distribue votre tirage. Posez votre coup sur la grille et
    appuyez sur Ctrl+Enter (ou Enter, puis de nouveau Enter). Pour changer des
    lettres, sélectionnez-les et appuyez sur le bouton ⇄ (Ctrl+X), puis validez,
    comme dans [Saisir une partie](#saisir-une-partie).
@@ -327,10 +327,10 @@ les mêmes réglages qu'Analyser la partie (Paramètres ▸ Analyse). Voir
    jusque-là.
 5. Pour terminer la partie plus tôt, cliquez sur **Arrêter de jouer** au pied de
    l'Historique. La partie devient alors une partie ordinaire que vous pouvez
-   analyser ou modifier, avec les chevalets de MAGPIE visibles, mais vous ne
+   analyser ou modifier, avec les tirages de MAGPIE visibles, mais vous ne
    pourrez pas reprendre le jeu.
 
-Pendant la partie, les chevalets de MAGPIE restent cachés, et l'onglet Coups
+Pendant la partie, les tirages de MAGPIE restent cachés, et l'onglet Coups
 masque le rang et l'équité des coups. Avec **Ne pas signaler mes mots non
 admis** activé (par défaut), rien ne vous indique qu'un coup forme un mot non
 admis : c'est MAGPIE qui décide s'il le conteste.
@@ -353,7 +353,7 @@ joués (voir [Saisir une partie](#saisir-une-partie)).
 2. Choisissez un dossier de sortie, puis activez l'interrupteur. Une pastille
    **Diffusion** apparaît à gauche de la barre d'état.
 3. Choisissez quand publier : **Après chaque enregistrement** (par défaut),
-   **Après chaque validation** et **Après la saisie d'un chevalet**.
+   **Après chaque validation** et **Après la saisie d'un tirage**.
 4. Saisissez la partie comme d'habitude. À chaque publication, MAGPIEdx écrit les
    scores, les lettres restantes, le dernier coup avec sa définition, les jokers,
    les statistiques des joueurs et une image de la grille. Toutes les quelques
@@ -399,7 +399,7 @@ arrête le suivi. Vous pouvez analyser une partie suivie pendant qu'elle se joue
 - **Aide ▸ Raccourcis clavier** (Ctrl+/) liste tous les raccourcis et permet de
   les modifier. Voir [Raccourcis clavier](#raccourcis-clavier).
 - **Paramètres ▸ Apparence** règle le thème, les jetons, les couleurs, les cases
-  de couleur, les libellés de la grille, l'ordre du chevalet et les polices, ainsi
+  de couleur, les libellés de la grille, l'ordre du tirage et les polices, ainsi
   que les **coordonnées** : Standard (8D horizontal, D8 vertical : lignes
   numérotées, colonnes en lettres) ou Français (H4 horizontal, 4H vertical :
   lignes en lettres, colonnes numérotées). Automatique, le réglage par défaut,
@@ -426,7 +426,7 @@ version.
 
 ### Génération des coups (Coups)
 
-L'onglet **Coups** liste les meilleurs coups pour le chevalet, classés par équité
+L'onglet **Coups** liste les meilleurs coups pour le tirage, classés par équité
 statique : le score du coup plus la valeur des lettres qu'il garde (son
 reliquat), corrigés par les tables d'ajustement positionnel (PAT) du
 dictionnaire, qui pèsent ce que le coup ouvre ou ferme sur la grille, et, vers la
@@ -473,7 +473,7 @@ simulation pour bien comparer les meilleurs coups.
 ### Simulation
 
 Une **simulation** joue chaque candidat de nombreuses fois, sur quelques tours
-de profondeur, et mesure ses performances. Les chevalets de l'adversaire sont
+de profondeur, et mesure ses performances. Les tirages de l'adversaire sont
 tirés d'après ce que l'inférence dit qu'il a gardé (voir
 [Inférence d'abord](#simulation) ci-dessous), et au hasard parmi les lettres
 restantes quand il n'y a rien à inférer ou quand l'inférence est désactivée.
@@ -518,12 +518,12 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 
 **Plus**
 
-- **Inférence d'abord.** Par défaut (**Inférer d'abord le chevalet adverse**,
-  Paramètres ▸ Simulation), une simulation infère d'abord le chevalet de
-  l'adversaire à partir de son dernier coup, et tire ses chevalets d'après cette
+- **Inférence d'abord.** Par défaut (**Inférer d'abord le tirage adverse**,
+  Paramètres ▸ Simulation), une simulation infère d'abord le tirage de
+  l'adversaire à partir de son dernier coup, et fait ses tirages d'après cette
   inférence. L'onglet Inférence affiche alors la même inférence. Il n'y a rien à
   inférer au premier coup de la partie ni après un coup où l'adversaire a joué
-  toutes ses lettres, et les chevalets sont alors aléatoires.
+  toutes ses lettres, et les tirages sont alors aléatoires.
 - **Simuler à.** Sélectionnez des coups et cliquez sur **Simuler à** pour simuler
   chacun d'eux jusqu'au nombre d'itérations réglé dans Paramètres ▸ Simulation ▸
   Simuler les coups sélectionnés jusqu'à.
@@ -566,18 +566,18 @@ moyenne plus fiables vers la fin de la partie.
 ### Inférence
 
 L'**inférence** déduit ce que l'adversaire a probablement gardé, à partir du
-coup qu'il vient de jouer. Elle cherche tous les chevalets qu'il a pu avoir pour
+coup qu'il vient de jouer. Elle cherche tous les tirages qu'il a pu avoir pour
 lesquels son coup était un choix raisonnable.
 
-- L'en-tête indique le coup inféré et combien de chevalets ont pu le produire.
+- L'en-tête indique le coup inféré et combien de tirages ont pu le produire.
 - **Lettres gardées** donne, pour chaque lettre, la probabilité qu'elle soit sur
-  son chevalet, sa probabilité pour un tirage au hasard, et la différence (Diff).
+  son tirage, sa probabilité pour un tirage au hasard, et la différence (Diff).
   Cliquez sur un en-tête pour trier.
 - L'inférence a besoin d'un coup avant le tour pour inférer.
 - **Inférer à l'ouverture de l'onglet Inférence** (Paramètres ▸ Inférence, activé
   par défaut) peut être désactivé ; l'onglet n'affiche alors que son bouton
   Inférer.
-- Les simulations utilisent l'inférence pour tirer les chevalets de
+- Les simulations utilisent l'inférence pour faire les tirages de
   l'adversaire : une bonne inférence rend donc les simulations plus précises.
 
 ### Menaces
@@ -612,7 +612,7 @@ approximations raisonnables :
   terminée.
 - **Adversaire pessimiste** et **Anticipation imbriquée** (tous deux activés par
   défaut) déterminent comment l'adversaire est modélisé : comme s'il pouvait voir
-  votre chevalet et l'ordre du sac, de sorte qu'une probabilité de victoire est
+  votre tirage et l'ordre du sac, de sorte qu'une probabilité de victoire est
   une borne inférieure garantie ; et en résolvant aussi les propres avant-fins de
   partie de l'adversaire, pour de meilleures décisions et des résolutions plus
   lentes.
@@ -665,7 +665,7 @@ jusqu'à la fin de la partie.
 - **Profondeur** indique sur combien de coups la recherche est allée ; elle
   augmente à mesure que la résolution se poursuit.
 - Cliquez sur un coup pour ouvrir sa suite, un coup par ligne, avec les lettres
-  restant sur le chevalet de celui qui n'a pas fini. Cliquez sur un coup pour le
+  restées dans le tirage de celui qui n'a pas fini. Cliquez sur un coup pour le
   voir sur la grille.
 - **Suites affichées** règle combien de suites sont listées. Une fois la
   meilleure suite trouvée, le solveur traite les autres une par une.
@@ -704,12 +704,12 @@ perdu par rapport au meilleur coup trouvé, de la moins grave à la plus grave 
 | ??   | gaffe         |
 
 - **Une partie déjà décidée.** Quand le sac contient encore plus d'un
-  chevalet de lettres et que le % de victoire du meilleur coup est pratiquement
+  tirage complet et que le % de victoire du meilleur coup est pratiquement
   de 0 % ou de 100 %, tous les coups ont presque le même % de victoire, et le
   % de victoire perdu ne permet pas de distinguer un bon coup d'un mauvais. Dans
   ce cas, c'est l'**équité perdue** qui décide de la note : un coup qui garde
   l'équité du meilleur coup à une fraction de point près est optimal, et plus il
-  cède d'équité, plus sa note est mauvaise. Avec un chevalet de lettres ou moins
+  cède d'équité, plus sa note est mauvaise. Avec un tirage complet ou moins
   dans le sac, c'est le % de victoire (et, en fin de partie, l'écart) qui décide,
   comme d'habitude.
 - En fin de partie, un coup qui change le résultat est une gaffe : il perd 100 %
@@ -763,7 +763,7 @@ toute une série :
 
 MAGPIE choisit chaque coup comme Analyser la partie analyse un tour : il simule
 tant que le sac contient des lettres (en utilisant son inférence de votre
-chevalet), résout l'avant-fin de partie quand il ne reste que quelques lettres,
+tirage), résout l'avant-fin de partie quand il ne reste que quelques lettres,
 et résout la fin de partie une fois le sac vide.
 
 - **Ses réglages.** Par défaut, il cherche avec les réglages d'analyse
@@ -808,17 +808,17 @@ joueur.
 
 ### Règles de contestation
 
-Chaque dictionnaire a une règle par défaut : la **contestation avec perte du
-tour** pour NWL et TWL, le **bonus de contestation** pour les autres. **Mots non
-admis refusés** (les mots non admis sont rejetés) est l'autre choix. Réglez la
-règle dans Nouvelle partie ou dans Paramètres ▸ Historique.
+Chaque dictionnaire a une règle par défaut : la règle **Double challenge** pour
+NWL et TWL, la règle **Challenge bonus** pour les autres. **Void** (les mots
+non admis sont rejetés) est l'autre choix. Réglez la règle dans
+Nouvelle partie ou dans Paramètres ▸ Historique.
 
 - Avec une règle de **bonus**, faites un clic droit sur un coup (ou appuyez sur
   Ctrl+Y) pour augmenter son bonus de contestation. La taille du bonus est un
   réglage.
-- Avec la **contestation avec perte du tour**, faites un clic droit sur un coup
+- Avec la règle **Double challenge**, faites un clic droit sur un coup
   pour enregistrer que le contestataire a perdu son tour. Saisissez d'abord le
-  chevalet du contestataire, puisque le tour perdu l'utilise.
+  tirage du contestataire, puisque le tour perdu l'utilise.
 
 ### Tables précalculées
 
@@ -830,7 +830,7 @@ cliquer sur un badge manquant construit ou télécharge le fichier.
 - **Carte de mots** : rend la génération des coups et les simulations beaucoup
   plus rapides, pour un peu d'espace disque. Construite automatiquement par
   défaut.
-- **Table d'infos de chevalet** : rend l'analyse un peu plus rapide dans certains
+- **Table d'infos de tirage** : rend l'analyse un peu plus rapide dans certains
   cas. Elle prend quelques minutes à construire et beaucoup d'espace disque.
 - **Bibliothèque d'ouvertures** : des simulations précalculées des premiers
   coups.
@@ -860,18 +860,18 @@ choisissez. Utilisez ? ou . pour un joker.
 
 Le Ä, le Ö et le Ü de l'allemand, le Ą, le Ć, le Ę, le Ł, le Ń, le Ó, le Ś, le Ź
 et le Ż du polonais, et le Ç du catalan se tapent tels quels sur un clavier qui
-les possède, sur la grille, dans le chevalet et dans le champ du coup.
+les possède, sur la grille, dans le tirage et dans le champ du coup.
 
 - **Les lettres de plusieurs caractères du catalan** ont leurs propres touches,
   les mêmes que sur Woogles : **Q** tape QU, **W** tape L·L, **Y** tape NY et
   **K** tape Ç. Le catalan n'a pas de lettre Q, W, Y ou K, donc rien n'est perdu,
-  et Shift avec l'une d'elles joue le joker comme cette lettre. Dans le chevalet
+  et Shift avec l'une d'elles joue le joker comme cette lettre. Dans le tirage
   et le champ du coup, vous pouvez aussi taper la lettre en entier (QU, NY, L·L)
   ou la mettre entre crochets ([NY]).
 - **Une lettre qui n'a pas de touche sur votre clavier :** avec la flèche de la
   grille sur une case, cliquez sur **Choisir une lettre…** sous le champ du coup
-  (ou sous le chevalet, en mode zen) et choisissez-la. Elle se pose comme une
-  lettre tapée : la lettre du chevalet, ou son joker s'il n'en a pas. Les moyens
+  (ou sous le tirage, en mode zen) et choisissez-la. Elle se pose comme une
+  lettre tapée : la lettre du tirage, ou son joker s'il n'en a pas. Les moyens
   propres à votre système pour taper les accents fonctionnent aussi<!--not-mac-->,
   comme les touches mortes du clavier US-International (" puis U pour
   Ü)<!--/not-mac--><!--mac-->, comme ⌥U puis U pour Ü, mais pas le menu des
@@ -883,7 +883,7 @@ partie.
 ### Mode zen
 
 Le **mode zen** (MAGPIEdx ▸ Mode zen, ou Ctrl+Shift+Z) n'affiche que la grille,
-le chevalet et les scores, pour jouer ou rejouer une partie sans rien d'autre en
+le tirage et les scores, pour jouer ou rejouer une partie sans rien d'autre en
 vue. **Quitter le zen**, dans le coin, ou Ctrl+Shift+Z de nouveau, rétablit tout
 comme avant.
 
@@ -906,8 +906,8 @@ qu'il est activé ; cliquez dessus pour ouvrir ces réglages. Vider le champ du
 dossier le désactive.
 
 **Quand il publie.** **Après chaque enregistrement** (activé par défaut), **Après
-chaque validation** et **Après la saisie d'un chevalet**, qui publie dès que vous
-quittez le champ du chevalet après avoir tapé le chevalet du tour à jouer.
+chaque validation** et **Après la saisie d'un tirage**, qui publie dès que vous
+quittez le champ du tirage après avoir tapé le tirage du tour à jouer.
 Plusieurs peuvent être activés en même temps. Seuls les fichiers ci-dessous sont
 écrits ; la partie elle-même n'est enregistrée que là où vous l'enregistrez.
 

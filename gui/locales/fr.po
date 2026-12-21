@@ -5,7 +5,7 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
-# glossary: rack (widget, the letters held) = chevalet (m.)
+# glossary: rack (widget, the letters held) = tirage (m.), as French players say it; never chevalet (the wooden stand)
 # glossary: tile = lettre (f.); the physical piece in Appearance settings = jeton (m.)
 # glossary: blank = joker (m.); "{letter} (joker)"
 # glossary: bag = sac (m.); tiles in the bag = lettres dans le sac
@@ -24,7 +24,7 @@ msgstr ""
 # glossary: annotated game = partie commentée
 # glossary: challenge = contestation (f.) / contester; challenger = contestataire
 # glossary: phony = mot non admis (m.); challenged off = annulé après contestation
-# glossary: challenge rules: double challenge = contestation avec perte du tour; void = Mots non admis refusés; challenge bonus = bonus de contestation
+# glossary: challenge rules keep their English names (Void, Challenge bonus, Double challenge), as French players know them; the points a valid play challenged gets = bonus de contestation
 # glossary: lexicon = dictionnaire (m.); word list = liste de mots
 # glossary: clock = pendule (f.); untimed / timed = sans pendule / avec pendule
 # glossary: overtime = dépassement (m.); overtime penalty = pénalité de dépassement
@@ -42,10 +42,10 @@ msgstr ""
 # glossary: threats = menaces (f.)
 # glossary: endgame = fin de partie (f.); pre-endgame (PEG) = avant-fin de partie (f.); PEG tab and short labels = Avant-fin
 # glossary: solve / solver = résoudre, résolution (f.) / solveur (m.)
-# glossary: draw (tiles drawn) = tirage (m.)
+# glossary: draw (tiles drawn) = tirage (m.), as the rack is
 # glossary: line (of play) = suite (f.)
 # glossary: opening book = bibliothèque d'ouvertures (f.); badge Biblio
-# glossary: word map = carte de mots (f.); rack info table = table d'infos de chevalet (f.); word graph = graphe de mots
+# glossary: word map = carte de mots (f.); rack info table = table d'infos de tirage (f.); word graph = graphe de mots
 # glossary: lookup tables (settings section) = Tables précalculées
 # glossary: streaming mode = mode diffusion (m.); Streaming = Diffusion
 # glossary: heat map = carte de chaleur (f.)
@@ -189,37 +189,37 @@ msgstr "Suite"
 msgid "P{ply} {value}"
 msgstr "C{ply} {value}"
 
-#: src/app.rs:207
+#: src/app.rs:210
 msgid "{name}: not a GCG file."
 msgstr "{name} : ce n'est pas un fichier GCG."
 
-#: src/app.rs:307
+#: src/app.rs:310
 msgid "Fold this column into a rail again"
 msgstr "Replier de nouveau cette colonne en barre étroite"
 
-#: src/app.rs:308
+#: src/app.rs:311
 msgctxt "verb"
 msgid "Fold"
 msgstr "Replier"
 
 #. {panel} is a panel's name, such as History.
-#: src/app.rs:347
+#: src/app.rs:350
 msgid "Show {panel}"
 msgstr "Afficher {panel}"
 
-#: src/app.rs:358
+#: src/app.rs:361
 msgid "Keep this column open, making the board smaller"
 msgstr "Garder cette colonne ouverte, en réduisant la grille"
 
-#: src/app.rs:359
+#: src/app.rs:362
 msgid "Keep open"
 msgstr "Garder ouverte"
 
-#: src/app.rs:430 src/app.rs:449
+#: src/app.rs:433 src/app.rs:452
 msgid "Drag to move this panel"
 msgstr "Faire glisser pour déplacer ce panneau"
 
-#: src/app.rs:440
+#: src/app.rs:443
 msgid "Drag to move this tab"
 msgstr "Faire glisser pour déplacer cet onglet"
 
@@ -284,7 +284,7 @@ msgstr "La couleur de ce joueur : son encadré de score, ses lettres dans une s
 
 #: src/appearance.rs:101
 msgid "The face of the tiles, on the board and the rack"
-msgstr "La face des jetons, sur la grille et sur le chevalet"
+msgstr "La face des jetons, sur la grille et dans le tirage"
 
 #: src/appearance.rs:102
 msgid "The tiles' letters and values"
@@ -399,11 +399,11 @@ msgstr "Le tour perdu n'a pas pu être annulé : {error}"
 
 #: src/bonus.rs:521
 msgid "{challenger} needs a nonempty rack for a challenge turn loss"
-msgstr "{challenger} doit avoir un chevalet non vide pour perdre son tour après une contestation"
+msgstr "{challenger} doit avoir un tirage non vide pour perdre son tour après une contestation"
 
 #: src/bonus.rs:525
 msgid "The challenger needs a nonempty rack for a challenge turn loss"
-msgstr "Le contestataire doit avoir un chevalet non vide pour perdre son tour après une contestation"
+msgstr "Le contestataire doit avoir un tirage non vide pour perdre son tour après une contestation"
 
 #: src/bonus.rs:552
 msgid "The lost turn couldn't be recorded: {error}"
@@ -417,8 +417,7 @@ msgstr "Le bonus de contestation n'a pas pu être modifié : {error}"
 msgid "Challenge bonus of {total}"
 msgstr "Bonus de contestation de {total}"
 
-#. a challenge rule: a valid play challenged gets bonus points.
-#: src/bonus.rs:651 src/bonus.rs:652 src/components/choices.rs:1806 src/components/dialogs.rs:88 src/components/settings.rs:1621
+#: src/bonus.rs:651 src/bonus.rs:652 src/components/choices.rs:1806 src/components/settings.rs:1621
 msgid "Challenge bonus"
 msgstr "Bonus de contestation"
 
@@ -473,17 +472,17 @@ msgstr "tour"
 
 #: src/bonus.rs:816
 msgid "Lost this turn challenging the play before it, which stood (double challenge). Right-click the play to take it back"
-msgstr "Tour perdu en contestant le coup précédent, qui a été maintenu (contestation avec perte du tour). Clic droit sur le coup pour annuler"
+msgstr "Tour perdu en contestant le coup précédent, qui a été maintenu (règle Double challenge). Clic droit sur le coup pour annuler"
 
 #: src/bonus.rs:838
 msgid "The play was challenged and stood: the challenger loses the turn after it (double challenge; right-click for more)"
-msgstr "Le coup a été contesté et maintenu : le contestataire perd le tour qui suit (contestation avec perte du tour ; clic droit pour plus d'options)"
+msgstr "Le coup a été contesté et maintenu : le contestataire perd le tour qui suit (règle Double challenge ; clic droit pour plus d'options)"
 
 #: src/bonus.rs:839
 msgid "The challenger lost the turn after the play"
 msgstr "Le contestataire a perdu le tour qui suit le coup"
 
-#: src/components/analysis.rs:70 src/components/dialogs.rs:229
+#: src/components/analysis.rs:70 src/components/dialogs.rs:236
 msgid "Analyses"
 msgstr "Analyses"
 
@@ -537,7 +536,7 @@ msgstr "recherche en cours"
 
 #: src/components/analysis.rs:211
 msgid "inferring your rack"
-msgstr "inférence de votre chevalet"
+msgstr "inférence de votre tirage"
 
 #: src/components/analysis.rs:213
 msgid "no inference"
@@ -608,7 +607,7 @@ msgstr "{player} a joué toutes ses lettres : il n'y a rien à inférer."
 
 #: src/components/analysis.rs:332
 msgid "No rack yet."
-msgstr "Pas encore de chevalet."
+msgstr "Pas encore de tirage."
 
 #: src/components/analysis.rs:334
 msgid "Nothing to infer yet: there is no play before this turn."
@@ -855,7 +854,7 @@ msgstr "Inférence…"
 
 #: src/components/choices.rs:435
 msgid "Inferring the opponent's rack, then simulating…"
-msgstr "Inférence du chevalet adverse, puis simulation…"
+msgstr "Inférence du tirage adverse, puis simulation…"
 
 #: src/components/choices.rs:437 src/components/choices.rs:486
 msgid "Simulating…"
@@ -863,11 +862,11 @@ msgstr "Simulation…"
 
 #: src/components/choices.rs:476
 msgid "Inferring {player}'s rack from their last play…"
-msgstr "Inférence du chevalet de {player} d'après son dernier coup…"
+msgstr "Inférence du tirage de {player} d'après son dernier coup…"
 
 #: src/components/choices.rs:477
 msgid "Inferring the opponent's rack from their last play…"
-msgstr "Inférence du chevalet adverse d'après son dernier coup…"
+msgstr "Inférence du tirage adverse d'après son dernier coup…"
 
 #: src/components/choices.rs:484
 msgid "Solving the pre-endgame: ranking the plays first…"
@@ -1201,7 +1200,7 @@ msgstr "Non résolu"
 msgid "This play forms a word not in {lexicon}"
 msgstr "Ce coup forme un mot absent de {lexicon}"
 
-#: src/components/choices.rs:1103 src/components/dialogs.rs:633 src/components/history.rs:788
+#: src/components/choices.rs:1103 src/components/dialogs.rs:640 src/components/history.rs:788
 msgid "Challenged off"
 msgstr "Annulé après contestation"
 
@@ -1500,12 +1499,12 @@ msgstr "Afficher la grille jusqu'à ce coup"
 #: src/components/choices.rs:1986
 msgid "Tiles left on the other rack: {tiles}, {n} point"
 msgid_plural "Tiles left on the other rack: {tiles}, {n} points"
-msgstr[0] "Lettres restant sur l'autre chevalet : {tiles}, {n} point"
-msgstr[1] "Lettres restant sur l'autre chevalet : {tiles}, {n} points"
+msgstr[0] "Lettres restées dans le tirage de l'autre joueur : {tiles}, {n} point"
+msgstr[1] "Lettres restées dans le tirage de l'autre joueur : {tiles}, {n} points"
 
 #: src/components/choices.rs:1991
 msgid "The tiles left on the other rack"
-msgstr "Les lettres restant sur l'autre chevalet"
+msgstr "Les lettres restées dans le tirage de l'autre joueur"
 
 #: src/components/choices.rs:2146 src/components/history.rs:189 src/components/history.rs:402 src/platform/annotate.rs:636 src/win_graph.rs:141
 msgctxt "noun"
@@ -1524,15 +1523,15 @@ msgstr "marge {points}"
 
 #: src/components/choices.rs:2216
 msgid "Each rack weighed by how close the play is to its best, softened by this many points"
-msgstr "Chaque chevalet est pondéré selon l'écart entre le coup et son meilleur coup, adouci par ce nombre de points"
+msgstr "Chaque tirage est pondéré selon l'écart entre le coup et son meilleur coup, adouci par ce nombre de points"
 
 #: src/components/choices.rs:2218
 msgid "The racks kept: those whose best play was within this many points of the play made"
-msgstr "Les chevalets retenus : ceux dont le meilleur coup était à moins de ce nombre de points du coup joué"
+msgstr "Les tirages retenus : ceux dont le meilleur coup était à moins de ce nombre de points du coup joué"
 
 #: src/components/choices.rs:2229
 msgid "How much the play told about the rack: 1 bit more each time it halves the draws left"
-msgstr "Ce que le coup a révélé du chevalet : 1 bit de plus chaque fois qu'il divise par deux les tirages possibles"
+msgstr "Ce que le coup a révélé du tirage : 1 bit de plus chaque fois qu'il divise par deux les tirages possibles"
 
 #. how much information, in bits, the play gave away about the rack.
 #: src/components/choices.rs:2231
@@ -1574,7 +1573,7 @@ msgstr "Gardées : {count}"
 
 #: src/components/choices.rs:2257
 msgid "A whole rack has no leave value"
-msgstr "Un chevalet complet n'a pas de valeur de reliquat"
+msgstr "Un tirage complet n'a pas de valeur de reliquat"
 
 #. {chance} is a percentage, "12%": the chance for as many tiles drawn at random.
 #: src/components/choices.rs:2291
@@ -1637,7 +1636,7 @@ msgstr "Inférence impossible"
 
 #: src/components/choices.rs:2414
 msgid "No racks found"
-msgstr "Aucun chevalet trouvé"
+msgstr "Aucun tirage trouvé"
 
 #: src/components/choices.rs:2481 src/state.rs:214 src/state.rs:366
 msgid "Inference"
@@ -1645,13 +1644,13 @@ msgstr "Inférence"
 
 #: src/components/choices.rs:2494
 msgid "No racks found: the play was too far from the best options for every rack it could have been played from."
-msgstr "Aucun chevalet trouvé : le coup était trop loin des meilleures options pour chacun des chevalets d'où il aurait pu être joué."
+msgstr "Aucun tirage trouvé : le coup était trop loin des meilleures options pour chacun des tirages à partir desquels il aurait pu être joué."
 
 #: src/components/choices.rs:2497
 msgid "{n} rack found"
 msgid_plural "{n} racks found"
-msgstr[0] "{n} chevalet trouvé"
-msgstr[1] "{n} chevalets trouvés"
+msgstr[0] "{n} tirage trouvé"
+msgstr[1] "{n} tirages trouvés"
 
 #: src/components/choices.rs:2504
 msgid "Letters kept and thrown"
@@ -1705,7 +1704,7 @@ msgstr "Rejetées moins la même probabilité pour autant de lettres tirées au 
 
 #: src/components/choices.rs:2540
 msgid "Likeliest racks"
-msgstr "Chevalets les plus probables"
+msgstr "Tirages les plus probables"
 
 #: src/components/choices.rs:2544
 msgid "The tiles kept, alphabetically"
@@ -1723,670 +1722,676 @@ msgstr "La probabilité qu'il ait gardé ceci, étant donné le coup"
 msgid "What the leave is worth, in points"
 msgstr "Ce que vaut le reliquat, en points"
 
-#: src/components/dialogs.rs:41
+#: src/components/dialogs.rs:38
 msgid "Default for lexicon ({lexicon}: {rule})"
 msgstr "Par défaut pour le dictionnaire ({lexicon} : {rule})"
 
-#. a challenge rule: a phony can't be played at all.
-#: src/components/dialogs.rs:80
-msgid "Void"
-msgstr "Mots non admis refusés"
-
 #. {lexicon} is the lexicon's name, as CSW24.
-#: src/components/dialogs.rs:82
+#: src/components/dialogs.rs:77
 msgid "Words not in {lexicon} can't be played."
 msgstr "Les mots absents de {lexicon} ne peuvent pas être joués."
 
-#: src/components/dialogs.rs:89
+#: src/components/dialogs.rs:82
 msgid "A play forming a word not in {lexicon} comes off; a valid play stands, with the challenge bonus."
 msgstr "Un coup formant un mot absent de {lexicon} est annulé ; un coup valable est maintenu, avec le bonus de contestation."
 
-#. a challenge rule: a wrong challenge costs the challenger a turn.
-#: src/components/dialogs.rs:95
-msgid "Double challenge"
-msgstr "Contestation avec perte du tour"
-
-#: src/components/dialogs.rs:96
+#: src/components/dialogs.rs:87
 msgid "A play forming a word not in {lexicon} comes off; a valid play stands, and the challenger loses their turn. Challenging a play that ends the game costs no turn."
 msgstr "Un coup formant un mot absent de {lexicon} est annulé ; un coup valable est maintenu, et le contestataire perd son tour. Contester un coup qui termine la partie ne coûte pas de tour."
 
-#: src/components/dialogs.rs:224 src/state.rs:147
+#. a challenge rule: a phony can't be played at all.
+#: src/components/dialogs.rs:97
+msgid "Void"
+msgstr "Void"
+
+#. a challenge rule: a valid play challenged gets bonus points.
+#: src/components/dialogs.rs:99
+msgctxt "challenge rule"
+msgid "Challenge bonus"
+msgstr "Challenge bonus"
+
+#. a challenge rule: a wrong challenge costs the challenger a turn.
+#: src/components/dialogs.rs:101
+msgid "Double challenge"
+msgstr "Double challenge"
+
+#: src/components/dialogs.rs:231 src/state.rs:147
 msgid "Reset MAGPIE"
 msgstr "Réinitialiser MAGPIE"
 
-#: src/components/dialogs.rs:225
+#: src/components/dialogs.rs:232
 msgid "Restore to defaults:"
 msgstr "Restaurer les valeurs par défaut :"
 
-#: src/components/dialogs.rs:227 src/components/settings.rs:753 src/state.rs:141
+#: src/components/dialogs.rs:234 src/components/settings.rs:753 src/state.rs:141
 msgid "Settings"
 msgstr "Paramètres"
 
-#: src/components/dialogs.rs:227
+#: src/components/dialogs.rs:234
 msgid "Every setting restored to default, including the layout, colors, and shortcuts."
 msgstr "Tous les paramètres reprennent leur valeur par défaut, y compris la disposition, les couleurs et les raccourcis."
 
-#: src/components/dialogs.rs:228
+#: src/components/dialogs.rs:235
 msgid "Games and tabs"
 msgstr "Parties et onglets"
 
-#: src/components/dialogs.rs:228
+#: src/components/dialogs.rs:235
 msgid "Close every game and tab, leaving a new game. Games saved to files stay."
 msgstr "Fermer toutes les parties et tous les onglets, en laissant une nouvelle partie. Les parties enregistrées dans des fichiers sont conservées."
 
-#: src/components/dialogs.rs:229
+#: src/components/dialogs.rs:236
 msgid "Forget the analyses kept for turns, and the reports of games not saved to a file. Reports beside GCG files stay."
 msgstr "Oublier les analyses conservées pour les tours, et les rapports des parties non enregistrées dans un fichier. Les rapports à côté des fichiers GCG sont conservés."
 
-#: src/components/dialogs.rs:231
+#: src/components/dialogs.rs:238
 msgid "Downloaded lexica"
 msgstr "Dictionnaires téléchargés"
 
-#: src/components/dialogs.rs:231
+#: src/components/dialogs.rs:238
 msgid "Remove downloaded lexica and the tables built for them. Lexica that came with MAGPIE stay."
 msgstr "Supprimer les dictionnaires téléchargés et les tables construites pour eux. Les dictionnaires fournis avec MAGPIE sont conservés."
 
-#: src/components/dialogs.rs:235
+#: src/components/dialogs.rs:242
 msgid "This can't be undone. Reset what is selected?"
 msgstr "Cette opération est irréversible. Réinitialiser la sélection ?"
 
-#: src/components/dialogs.rs:238 src/components/dialogs.rs:426 src/components/dialogs.rs:502 src/components/dialogs.rs:526 src/components/dialogs.rs:567 src/components/dialogs.rs:617 src/components/dialogs.rs:792 src/components/dialogs.rs:1077 src/components/dialogs.rs:1526 src/components/lexicons.rs:111 src/components/lexicons.rs:1059
+#: src/components/dialogs.rs:245 src/components/dialogs.rs:433 src/components/dialogs.rs:509 src/components/dialogs.rs:533 src/components/dialogs.rs:574 src/components/dialogs.rs:624 src/components/dialogs.rs:799 src/components/dialogs.rs:1084 src/components/dialogs.rs:1533 src/components/lexicons.rs:111 src/components/lexicons.rs:1059
 msgid "Cancel"
 msgstr "Annuler"
 
-#: src/components/dialogs.rs:251
+#: src/components/dialogs.rs:258
 msgctxt "verb"
 msgid "Reset"
 msgstr "Réinitialiser"
 
-#: src/components/dialogs.rs:251 src/components/toolbar.rs:185
+#: src/components/dialogs.rs:258 src/components/toolbar.rs:185
 msgid "Reset…"
 msgstr "Réinitialiser…"
 
-#: src/components/dialogs.rs:297 src/state.rs:146
+#: src/components/dialogs.rs:304 src/state.rs:146
 msgid "Analyze games"
 msgstr "Analyser des parties"
 
-#: src/components/dialogs.rs:298
+#: src/components/dialogs.rs:305
 msgid "Each game opens in a tab, several games open under a summary tab, and a game report is saved next to its GCG. A game that was already analyzed with these settings isn't analyzed again."
 msgstr "Chaque partie s'ouvre dans un onglet, plusieurs parties s'ouvrent sous un onglet de synthèse, et un rapport de partie est enregistré à côté de son fichier GCG. Une partie déjà analysée avec ces réglages n'est pas analysée de nouveau."
 
-#: src/components/dialogs.rs:318 src/components/dialogs.rs:1035
+#: src/components/dialogs.rs:325 src/components/dialogs.rs:1042
 msgid "GCG files"
 msgstr "Fichiers GCG"
 
-#: src/components/dialogs.rs:330
+#: src/components/dialogs.rs:337
 msgid "Drop to select them"
 msgstr "Déposer pour les sélectionner"
 
-#: src/components/dialogs.rs:330
+#: src/components/dialogs.rs:337
 msgid "Drop GCG files or a folder here"
 msgstr "Déposez des fichiers GCG ou un dossier ici"
 
-#: src/components/dialogs.rs:332
+#: src/components/dialogs.rs:339
 msgid "or click to choose games"
 msgstr "ou cliquez pour choisir des parties"
 
 #. between two ways of choosing games, as a divider.
-#: src/components/dialogs.rs:335 src/components/dialogs.rs:348 src/components/dialogs.rs:1054
+#: src/components/dialogs.rs:342 src/components/dialogs.rs:355 src/components/dialogs.rs:1061
 msgid "or"
 msgstr "ou"
 
-#: src/components/dialogs.rs:340
+#: src/components/dialogs.rs:347
 msgid "Analyze the game of every open tab"
 msgstr "Analyser la partie de chaque onglet ouvert"
 
-#: src/components/dialogs.rs:346
+#: src/components/dialogs.rs:353
 msgid "All open games"
 msgstr "Toutes les parties ouvertes"
 
-#: src/components/dialogs.rs:352
+#: src/components/dialogs.rs:359
 msgid "A folder's or a GCG file's path"
 msgstr "Le chemin d'un dossier ou d'un fichier GCG"
 
-#: src/components/dialogs.rs:353
+#: src/components/dialogs.rs:360
 msgid "Folder or GCG file"
 msgstr "Dossier ou fichier GCG"
 
-#: src/components/dialogs.rs:372
+#: src/components/dialogs.rs:379
 msgid "Choose a folder…"
 msgstr "Choisir un dossier…"
 
-#: src/components/dialogs.rs:380
+#: src/components/dialogs.rs:387
 msgid "No GCG files there."
 msgstr "Aucun fichier GCG à cet endroit."
 
-#: src/components/dialogs.rs:386
+#: src/components/dialogs.rs:393
 msgid "Select the moves to analyze in {n} game"
 msgid_plural "Select the moves to analyze in {n} games"
 msgstr[0] "Sélectionnez les coups à analyser dans {n} partie"
 msgstr[1] "Sélectionnez les coups à analyser dans {n} parties"
 
-#: src/components/dialogs.rs:387
+#: src/components/dialogs.rs:394
 msgid "Tick one player or several: a game between two of them has both analyzed, and a game with none of them is skipped."
 msgstr "Cochez un joueur ou plusieurs : une partie entre deux d'entre eux est analysée pour les deux, et une partie sans aucun d'eux est ignorée."
 
-#: src/components/dialogs.rs:394
+#: src/components/dialogs.rs:401
 msgid "Both players of each game"
 msgstr "Les deux joueurs de chaque partie"
 
 #. a button: analyze the games chosen.
-#: src/components/dialogs.rs:437
+#: src/components/dialogs.rs:444
 msgctxt "verb"
 msgid "Analyze"
 msgstr "Analyser"
 
 #. {name} is the game tab's name.
-#: src/components/dialogs.rs:452
+#: src/components/dialogs.rs:459
 msgid "Close {name}?"
 msgstr "Fermer {name} ?"
 
-#: src/components/dialogs.rs:453
+#: src/components/dialogs.rs:460
 msgid "This game has changes that aren't saved to a file. They are lost when its tab closes."
 msgstr "Cette partie contient des modifications non enregistrées dans un fichier. Elles seront perdues à la fermeture de son onglet."
 
-#: src/components/dialogs.rs:455
+#: src/components/dialogs.rs:462
 msgid "Keep it"
 msgstr "La garder"
 
-#: src/components/dialogs.rs:462
+#: src/components/dialogs.rs:469
 msgid "Save…"
 msgstr "Enregistrer…"
 
-#: src/components/dialogs.rs:471
+#: src/components/dialogs.rs:478
 msgid "Close without saving"
 msgstr "Fermer sans enregistrer"
 
-#: src/components/dialogs.rs:494
+#: src/components/dialogs.rs:501
 msgid "the play"
 msgstr "le coup"
 
 #. {play} is the move challenged, as "8D QUIZ" (or "the play").
-#: src/components/dialogs.rs:497
+#: src/components/dialogs.rs:504
 msgid "Delete the moves after {play}?"
 msgstr "Supprimer les coups après {play} ?"
 
-#: src/components/dialogs.rs:499
+#: src/components/dialogs.rs:506
 msgid "The challenger's lost turn is a pass right after {play}, so the move after it is deleted. This can't be undone, except by reopening the saved file."
 msgid_plural "The challenger's lost turn is a pass right after {play}, so the {n} moves after it are deleted. This can't be undone, except by reopening the saved file."
 msgstr[0] "Le tour perdu du contestataire est un tour passé juste après {play} : le coup qui suit est donc supprimé. Cette opération est irréversible, sauf en rouvrant le fichier enregistré."
 msgstr[1] "Le tour perdu du contestataire est un tour passé juste après {play} : les {n} coups qui suivent sont donc supprimés. Cette opération est irréversible, sauf en rouvrant le fichier enregistré."
 
-#: src/components/dialogs.rs:509
+#: src/components/dialogs.rs:516
 msgid "Delete them and mark the lost turn"
 msgstr "Les supprimer et marquer le tour perdu"
 
-#: src/components/dialogs.rs:521
+#: src/components/dialogs.rs:528
 msgid "Stop playing MAGPIE?"
 msgstr "Arrêter de jouer contre MAGPIE ?"
 
-#: src/components/dialogs.rs:523
+#: src/components/dialogs.rs:530
 msgid "If you stop playing MAGPIE, you can analyze the game, edit it, or add new events, with MAGPIE's racks shown. However, you won't be able to resume the game."
-msgstr "Si vous arrêtez de jouer contre MAGPIE, vous pourrez analyser la partie, la modifier ou y ajouter des événements, avec les chevalets de MAGPIE visibles. Vous ne pourrez toutefois plus reprendre la partie."
+msgstr "Si vous arrêtez de jouer contre MAGPIE, vous pourrez analyser la partie, la modifier ou y ajouter des événements, avec les tirages de MAGPIE visibles. Vous ne pourrez toutefois plus reprendre la partie."
 
-#: src/components/dialogs.rs:533 src/components/game_analysis.rs:122
+#: src/components/dialogs.rs:540 src/components/game_analysis.rs:122
 msgid "Stop playing"
 msgstr "Arrêter de jouer"
 
-#: src/components/dialogs.rs:548 src/state.rs:143
+#: src/components/dialogs.rs:555 src/state.rs:143
 msgid "Choose a position"
 msgstr "Choisir une position"
 
-#: src/components/dialogs.rs:549
+#: src/components/dialogs.rs:556
 msgid "{n} position, one a line."
 msgid_plural "{n} positions, one a line."
 msgstr[0] "{n} position, une par ligne."
 msgstr[1] "{n} positions, une par ligne."
 
-#: src/components/dialogs.rs:560
+#: src/components/dialogs.rs:567
 msgid "Position {number}"
 msgstr "Position {number}"
 
 #. the last of several words, as "QI, ZA and XU": {words} is the others, joined by ", ".
-#: src/components/dialogs.rs:588
+#: src/components/dialogs.rs:595
 msgid "{words} and {last}"
 msgstr "{words} et {last}"
 
 #. {words} is one word or several ("QI, ZA and XU"); {lexicon} as CSW24.
-#: src/components/dialogs.rs:592
+#: src/components/dialogs.rs:599
 msgid "{words} is not in {lexicon}"
 msgid_plural "{words} are not in {lexicon}"
 msgstr[0] "{words} n'est pas dans {lexicon}"
 msgstr[1] "{words} ne sont pas dans {lexicon}"
 
-#: src/components/dialogs.rs:602 src/components/dialogs.rs:607
+#: src/components/dialogs.rs:609 src/components/dialogs.rs:614
 msgid "This play stayed on the board"
 msgstr "Ce coup est resté sur la grille"
 
-#: src/components/dialogs.rs:603
+#: src/components/dialogs.rs:610
 msgid "List the play as challenged off: it acts as a pass, except the opponent knows the played tiles"
 msgstr "Inscrire le coup comme annulé après contestation : il compte comme un tour passé, sauf que l'adversaire connaît les lettres jouées"
 
-#: src/components/dialogs.rs:608
+#: src/components/dialogs.rs:615
 msgid "Commit the play, then take it back as challenged off: the player keeps the tiles and loses their turn"
 msgstr "Valider le coup, puis l'annuler après contestation : le joueur reprend ses lettres et perd son tour"
 
-#: src/components/dialogs.rs:615
+#: src/components/dialogs.rs:622
 msgid "Was it challenged off, or did it stay on the board?"
 msgstr "A-t-il été annulé après contestation, ou est-il resté sur la grille ?"
 
-#: src/components/dialogs.rs:624
+#: src/components/dialogs.rs:631
 msgid "It stayed"
 msgstr "Il est resté"
 
-#: src/components/dialogs.rs:676
+#: src/components/dialogs.rs:683
 msgid "MAGPIE is the computer's name: select another for yourself."
 msgstr "MAGPIE est le nom de l'ordinateur : choisissez-en un autre pour vous."
 
-#: src/components/dialogs.rs:681 src/components/settings.rs:1613 src/state.rs:2903
+#: src/components/dialogs.rs:688 src/components/settings.rs:1613 src/state.rs:2903
 msgid "The players need different names."
 msgstr "Les joueurs doivent avoir des noms différents."
 
-#: src/components/dialogs.rs:685 src/components/game_tabs.rs:466 src/components/game_tabs.rs:467 src/shortcuts.rs:60
+#: src/components/dialogs.rs:692 src/components/game_tabs.rs:466 src/components/game_tabs.rs:467 src/shortcuts.rs:60
 msgid "New game in a new tab"
 msgstr "Nouvelle partie dans un nouvel onglet"
 
-#: src/components/dialogs.rs:685 src/components/game_tabs.rs:191 src/game_tabs.rs:104 src/game_tabs.rs:730 src/game_tabs.rs:827 src/shortcuts.rs:59 src/state.rs:131
+#: src/components/dialogs.rs:692 src/components/game_tabs.rs:191 src/game_tabs.rs:104 src/game_tabs.rs:730 src/game_tabs.rs:827 src/shortcuts.rs:59 src/state.rs:131
 msgid "New game"
 msgstr "Nouvelle partie"
 
-#: src/components/dialogs.rs:696 src/live.rs:596 src/words.rs:255
+#: src/components/dialogs.rs:703 src/live.rs:596 src/words.rs:255
 msgid "Lexicon"
 msgstr "Dictionnaire"
 
-#: src/components/dialogs.rs:706
+#: src/components/dialogs.rs:713
 msgid "Challenge rule"
 msgstr "Règle de contestation"
 
-#: src/components/dialogs.rs:711
+#: src/components/dialogs.rs:718
 msgid "Opponent"
 msgstr "Adversaire"
 
-#: src/components/dialogs.rs:714
+#: src/components/dialogs.rs:721
 msgid "Another player"
 msgstr "Un autre joueur"
 
-#: src/components/dialogs.rs:720
+#: src/components/dialogs.rs:727
 msgid "Your name"
 msgstr "Votre nom"
 
 #. a label: whether you move first, second or at random.
-#: src/components/dialogs.rs:729
+#: src/components/dialogs.rs:736
 msgid "You move"
 msgstr "Vous jouez"
 
-#: src/components/dialogs.rs:738
+#: src/components/dialogs.rs:745
 msgctxt "you move"
 msgid "First"
 msgstr "En premier"
 
-#: src/components/dialogs.rs:738
+#: src/components/dialogs.rs:745
 msgctxt "you move"
 msgid "Second"
 msgstr "En second"
 
-#: src/components/dialogs.rs:738
+#: src/components/dialogs.rs:745
 msgid "At random"
 msgstr "Au hasard"
 
-#: src/components/dialogs.rs:744
+#: src/components/dialogs.rs:751
 msgid "MAGPIE searches its moves"
 msgstr "MAGPIE cherche ses coups"
 
-#: src/components/dialogs.rs:747 src/components/settings.rs:2073
+#: src/components/dialogs.rs:754 src/components/settings.rs:2073
 msgid "As Analyze game does"
 msgstr "Comme « Analyser la partie »"
 
-#: src/components/dialogs.rs:748 src/components/settings.rs:2074
+#: src/components/dialogs.rs:755 src/components/settings.rs:2074
 msgid "With its own settings"
 msgstr "Avec ses propres réglages"
 
-#: src/components/dialogs.rs:753
+#: src/components/dialogs.rs:760
 msgid "Clocks"
 msgstr "Pendules"
 
-#: src/components/dialogs.rs:756
+#: src/components/dialogs.rs:763
 msgid "Untimed"
 msgstr "Sans pendule"
 
-#: src/components/dialogs.rs:757
+#: src/components/dialogs.rs:764
 msgid "Timed"
 msgstr "Avec pendule"
 
-#: src/components/dialogs.rs:772 src/components/settings.rs:1867
+#: src/components/dialogs.rs:779 src/components/settings.rs:1867
 msgid "Don't mark my phonies: MAGPIE decides whether to challenge"
 msgstr "Ne pas signaler mes mots non admis : MAGPIE décide s'il conteste"
 
-#: src/components/dialogs.rs:776
+#: src/components/dialogs.rs:783
 msgid "First player"
 msgstr "Premier joueur"
 
-#: src/components/dialogs.rs:784
+#: src/components/dialogs.rs:791
 msgid "Second player"
 msgstr "Second joueur"
 
 #. a button: start the new game.
-#: src/components/dialogs.rs:798
+#: src/components/dialogs.rs:805
 msgctxt "verb"
 msgid "Start"
 msgstr "Commencer"
 
 #. {time} is a length of time, as "25 minutes".
-#: src/components/dialogs.rs:811
+#: src/components/dialogs.rs:818
 msgid "{time} a side"
 msgstr "{time} par joueur"
 
 #. {yours} and {magpies} are lengths of time, as "25 minutes".
-#: src/components/dialogs.rs:817
+#: src/components/dialogs.rs:824
 msgid "{yours} for you and {magpies} for MAGPIE"
 msgstr "{yours} pour vous et {magpies} pour MAGPIE"
 
 #. {times} is the clocks' time, as "25 minutes a side".
-#: src/components/dialogs.rs:826
+#: src/components/dialogs.rs:833
 msgid "{times}, and {n} second more after each move"
 msgid_plural "{times}, and {n} seconds more after each move"
 msgstr[0] "{times}, et {n} seconde de plus après chaque coup"
 msgstr[1] "{times}, et {n} secondes de plus après chaque coup"
 
 #. {clocks} is the clocks' time, as "25 minutes a side, and 5 seconds more after each move".
-#: src/components/dialogs.rs:836
+#: src/components/dialogs.rs:843
 msgid "{clocks}; a clock that reaches 0:00 loses the game."
 msgstr "{clocks} ; une pendule qui atteint 0:00 perd la partie."
 
 #. the time over that loses the game, put in the sentence after.
-#: src/components/dialogs.rs:843 src/play.rs:205
+#: src/components/dialogs.rs:850 src/play.rs:205
 msgid "{n} minute"
 msgid_plural "{n} minutes"
 msgstr[0] "{n} minute"
 msgstr[1] "{n} minutes"
 
 #. {clocks} is the clocks' time, as "25 minutes a side"; {overtime} as "10 minutes".
-#: src/components/dialogs.rs:846
+#: src/components/dialogs.rs:853
 msgid "{clocks}; {n} point off for each second over, and {overtime} over loses the game."
 msgid_plural "{clocks}; {n} points off for each second over, and {overtime} over loses the game."
 msgstr[0] "{clocks} ; {n} point de pénalité par seconde de dépassement, et un dépassement de {overtime} fait perdre la partie."
 msgstr[1] "{clocks} ; {n} points de pénalité par seconde de dépassement, et un dépassement de {overtime} fait perdre la partie."
 
 #. {clocks} is the clocks' time, as "25 minutes a side"; {overtime} as "10 minutes".
-#: src/components/dialogs.rs:855
+#: src/components/dialogs.rs:862
 msgid "{clocks}; {n} point off for each minute, or part of one, over, and {overtime} over loses the game."
 msgid_plural "{clocks}; {n} points off for each minute, or part of one, over, and {overtime} over loses the game."
 msgstr[0] "{clocks} ; {n} point de pénalité par minute de dépassement, même entamée, et un dépassement de {overtime} fait perdre la partie."
 msgstr[1] "{clocks} ; {n} points de pénalité par minute de dépassement, même entamée, et un dépassement de {overtime} fait perdre la partie."
 
 #. {tiles} is a number of tiles; sims: runs simulations.
-#: src/components/dialogs.rs:872
+#: src/components/dialogs.rs:879
 msgid "On clocks MAGPIE budgets each move's time from its own clock: it sims, and solves the pre-endgame with up to {tiles} in the bag and the endgame."
 msgstr "Avec pendule, MAGPIE répartit le temps de chaque coup sur sa propre pendule : il simule, et résout l'avant-fin de partie jusqu'à {tiles} lettres dans le sac ainsi que la fin de partie."
 
 #. {tiles} is a number of tiles; sims: runs simulations; RLAMC is a name.
-#: src/components/dialogs.rs:877
+#: src/components/dialogs.rs:884
 msgid "On clocks MAGPIE budgets each move's time from its own clock: it sims, with RLAMC late in the game, and solves the pre-endgame with up to {tiles} in the bag and the endgame."
 msgstr "Avec pendule, MAGPIE répartit le temps de chaque coup sur sa propre pendule : il simule, avec RLAMC tard dans la partie, et résout l'avant-fin de partie jusqu'à {tiles} lettres dans le sac ainsi que la fin de partie."
 
 #. the first part of a sentence, "{sims}, and solves …"; s: seconds.
-#: src/components/dialogs.rs:886
+#: src/components/dialogs.rs:893
 msgid "It sims for {seconds} s a move"
 msgstr "Il simule {seconds} s par coup"
 
 #. the first part of a sentence, "{sims}, and solves …"; RLAMC is a name; s: seconds.
-#: src/components/dialogs.rs:888
+#: src/components/dialogs.rs:895
 msgid "It sims for {seconds} s a move, with RLAMC in {rlamc} s once {tiles} tiles or fewer are in the bag"
 msgstr "Il simule {seconds} s par coup, avec RLAMC en {rlamc} s dès qu'il reste {tiles} lettres ou moins dans le sac"
 
 #. the first part of a sentence, "{sims}, and solves …"; RLAMC is a name; s: seconds.
-#: src/components/dialogs.rs:895
+#: src/components/dialogs.rs:902
 msgid "It sims for {seconds} s a move, with RLAMC in {rlamc} s"
 msgstr "Il simule {seconds} s par coup, avec RLAMC en {rlamc} s"
 
 #. what MAGPIE solves, in the sentence "{sims}, and solves {pre_endgame}, {endgame}."; s: seconds.
-#: src/components/dialogs.rs:902
+#: src/components/dialogs.rs:909
 msgid "the pre-endgame with up to {tiles} in the bag in {seconds} s"
 msgstr "l'avant-fin de partie jusqu'à {tiles} lettres dans le sac en {seconds} s"
 
 #. what MAGPIE solves, in the sentence "{sims}, and solves {pre_endgame}, {endgame}."
-#: src/components/dialogs.rs:909
+#: src/components/dialogs.rs:916
 msgid "the endgame with no time limit"
 msgstr "la fin de partie sans limite de temps"
 
 #. what MAGPIE solves, in the sentence "{sims}, and solves {pre_endgame}, {endgame}."; s: seconds.
-#: src/components/dialogs.rs:912
+#: src/components/dialogs.rs:919
 msgid "the endgame in up to {seconds} s"
 msgstr "la fin de partie en {seconds} s au plus"
 
 #. {sims} as "It sims for 10 s a move"; {pre_endgame} and {endgame} say what it solves and in what time.
-#: src/components/dialogs.rs:918
+#: src/components/dialogs.rs:925
 msgid "{sims}, and solves {pre_endgame}, {endgame}. Change these in Settings ▸ Analysis."
 msgstr "{sims}, et résout {pre_endgame}, {endgame}. Modifiez ces réglages dans Paramètres ▸ Analyse."
 
 #. {name} is a file's name; {error} the system's reason, as it gives it.
-#: src/components/dialogs.rs:983
+#: src/components/dialogs.rs:990
 msgid "Couldn't read {name}: {error}"
 msgstr "Impossible de lire {name} : {error}"
 
-#: src/components/dialogs.rs:1015
+#: src/components/dialogs.rs:1022
 msgid "Open a game in a new tab"
 msgstr "Ouvrir une partie dans un nouvel onglet"
 
-#: src/components/dialogs.rs:1015
+#: src/components/dialogs.rs:1022
 msgid "Open a game"
 msgstr "Ouvrir une partie"
 
-#: src/components/dialogs.rs:1050
+#: src/components/dialogs.rs:1057
 msgid "Drop to open the games"
 msgstr "Déposer pour ouvrir les parties"
 
-#: src/components/dialogs.rs:1050
+#: src/components/dialogs.rs:1057
 msgid "Drop GCG files here"
 msgstr "Déposez des fichiers GCG ici"
 
-#: src/components/dialogs.rs:1052
+#: src/components/dialogs.rs:1059
 msgid "or click to choose them: each game after the first opens in a new tab"
 msgstr "ou cliquez pour les choisir : chaque partie après la première s'ouvre dans un nouvel onglet"
 
-#: src/components/dialogs.rs:1058
+#: src/components/dialogs.rs:1065
 msgid "A link, a game id, or a pasted GCG or CGP"
 msgstr "Un lien, un identifiant de partie, ou un GCG ou CGP collé"
 
-#: src/components/dialogs.rs:1059
+#: src/components/dialogs.rs:1066
 msgid "A link, a game id, or GCG or CGP text"
 msgstr "Un lien, un identifiant de partie, ou du texte GCG ou CGP"
 
-#: src/components/dialogs.rs:1074
+#: src/components/dialogs.rs:1081
 msgid "Opening…"
 msgstr "Ouverture…"
 
-#: src/components/dialogs.rs:1082 src/components/dialogs.rs:1279
+#: src/components/dialogs.rs:1089 src/components/dialogs.rs:1286
 msgctxt "verb"
 msgid "Open"
 msgstr "Ouvrir"
 
-#: src/components/dialogs.rs:1125
+#: src/components/dialogs.rs:1132
 msgid "Couldn't copy: select the text and copy it."
 msgstr "Impossible de copier : sélectionnez le texte et copiez-le."
 
-#: src/components/dialogs.rs:1132 src/components/summary.rs:573 src/components/summary.rs:584 src/toasts.rs:318
+#: src/components/dialogs.rs:1139 src/components/summary.rs:573 src/components/summary.rs:584 src/toasts.rs:318
 msgid "Copied ✓"
 msgstr "Copié ✓"
 
 #. {first} and {second} are the players' names.
-#: src/components/dialogs.rs:1143
+#: src/components/dialogs.rs:1150
 msgid "{first} vs {second}, {n} move. Opens anywhere, without an account."
 msgid_plural "{first} vs {second}, {n} moves. Opens anywhere, without an account."
 msgstr[0] "{first} contre {second}, {n} coup. S'ouvre partout, sans compte."
 msgstr[1] "{first} contre {second}, {n} coups. S'ouvre partout, sans compte."
 
 #. {player} is the name of the player to move.
-#: src/components/dialogs.rs:1159
+#: src/components/dialogs.rs:1166
 msgid "Turn {turn}, {player} to move. Opens anywhere, without an account."
 msgstr "Tour {turn}, à {player} de jouer. S'ouvre partout, sans compte."
 
 #. {player} is the name of the player to move; {rack} their tiles, as AEINRST.
-#: src/components/dialogs.rs:1166
+#: src/components/dialogs.rs:1173
 msgid "Turn {turn}, {player} to move with {rack}. Opens anywhere, without an account."
 msgstr "Tour {turn}, à {player} de jouer avec {rack}. S'ouvre partout, sans compte."
 
-#: src/components/dialogs.rs:1174
+#: src/components/dialogs.rs:1181
 msgid "Opens anywhere, without an account."
 msgstr "S'ouvre partout, sans compte."
 
-#: src/components/dialogs.rs:1179
+#: src/components/dialogs.rs:1186
 msgctxt "verb"
 msgid "Share"
 msgstr "Partager"
 
-#: src/components/dialogs.rs:1181
+#: src/components/dialogs.rs:1188
 msgid "What to share"
 msgstr "Que partager"
 
-#: src/components/dialogs.rs:1182
+#: src/components/dialogs.rs:1189
 msgid "This position"
 msgstr "Cette position"
 
-#: src/components/dialogs.rs:1182
+#: src/components/dialogs.rs:1189
 msgid "Whole game"
 msgstr "Toute la partie"
 
-#: src/components/dialogs.rs:1198
+#: src/components/dialogs.rs:1205
 msgid "Share link"
 msgstr "Lien de partage"
 
-#: src/components/dialogs.rs:1199
+#: src/components/dialogs.rs:1206
 msgid "Making the link…"
 msgstr "Création du lien…"
 
-#: src/components/dialogs.rs:1209
+#: src/components/dialogs.rs:1216
 msgid "Copy link"
 msgstr "Copier le lien"
 
-#: src/components/dialogs.rs:1214
+#: src/components/dialogs.rs:1221
 msgid "Share links work for English lexica only."
 msgstr "Les liens de partage ne fonctionnent qu'avec les dictionnaires anglais."
 
 #. before the buttons CGP and GCG: copy the position or game as that text.
-#: src/components/dialogs.rs:1218
+#: src/components/dialogs.rs:1225
 msgid "Copy as"
 msgstr "Copier en"
 
-#: src/components/dialogs.rs:1220
+#: src/components/dialogs.rs:1227
 msgid "The position as CGP text"
 msgstr "La position en texte CGP"
 
-#: src/components/dialogs.rs:1239
+#: src/components/dialogs.rs:1246
 msgid "The whole game as GCG text"
 msgstr "Toute la partie en texte GCG"
 
-#: src/components/dialogs.rs:1252
+#: src/components/dialogs.rs:1259
 msgid "Save GCG…"
 msgstr "Enregistrer le GCG…"
 
-#: src/components/dialogs.rs:1270
+#: src/components/dialogs.rs:1277
 msgid "Link to open"
 msgstr "Lien à ouvrir"
 
 #. the shape of a share link; only "or" is words.
-#: src/components/dialogs.rs:1272
+#: src/components/dialogs.rs:1279
 msgid "https://…?xsp=… or ?xsg=…"
 msgstr "https://…?xsp=… ou ?xsg=…"
 
-#: src/components/dialogs.rs:1284
+#: src/components/dialogs.rs:1291
 msgid "Open a link…"
 msgstr "Ouvrir un lien…"
 
-#: src/components/dialogs.rs:1286 src/components/settings.rs:798
+#: src/components/dialogs.rs:1293 src/components/settings.rs:798
 msgid "Done"
 msgstr "Terminé"
 
-#: src/components/dialogs.rs:1304 src/components/toolbar.rs:206 src/state.rs:139
+#: src/components/dialogs.rs:1311 src/components/toolbar.rs:206 src/state.rs:139
 msgid "Keyboard shortcuts"
 msgstr "Raccourcis clavier"
 
-#: src/components/dialogs.rs:1307
+#: src/components/dialogs.rs:1314
 msgid "Click a key to add another key to the shortcut: press it, with ⌘, ⌃ or ⌥ (or a function key alone); Delete for none, Escape to keep the current key."
 msgstr "Cliquez sur une touche pour ajouter une autre touche au raccourci : appuyez dessus, avec ⌘, ⌃ ou ⌥ (ou une touche de fonction seule) ; Delete pour aucune, Escape pour garder la touche actuelle."
 
-#: src/components/dialogs.rs:1309
+#: src/components/dialogs.rs:1316
 msgid "Click a key to add another key to the shortcut: press it, with Ctrl or Alt (or a function key alone); Backspace for none, Escape to keep the current key."
 msgstr "Cliquez sur une touche pour ajouter une autre touche au raccourci : appuyez dessus, avec Ctrl ou Alt (ou une touche de fonction seule) ; Backspace pour aucune, Escape pour garder la touche actuelle."
 
 #. in place of a shortcut's key, when it has none.
-#: src/components/dialogs.rs:1318
+#: src/components/dialogs.rs:1325
 msgctxt "shortcut key"
 msgid "none"
 msgstr "aucune"
 
-#: src/components/dialogs.rs:1332
+#: src/components/dialogs.rs:1339
 msgid "Click, then press the key this shortcut should have"
 msgstr "Cliquez, puis appuyez sur la touche que doit avoir ce raccourci"
 
-#: src/components/dialogs.rs:1391
+#: src/components/dialogs.rs:1398
 msgid "Press a key…"
 msgstr "Appuyez sur une touche…"
 
 #. {shortcuts} lists what the other shortcuts with this key do, joined by ", ".
-#: src/components/dialogs.rs:1398
+#: src/components/dialogs.rs:1405
 msgid "Same key as: {shortcuts}"
 msgstr "Même touche que : {shortcuts}"
 
 #. {key} is the shortcut's first key, as Ctrl+S.
-#: src/components/dialogs.rs:1407
+#: src/components/dialogs.rs:1414
 msgid "Back to {key}"
 msgstr "Revenir à {key}"
 
 #. a button: give the shortcut its first key again.
-#: src/components/dialogs.rs:1412
+#: src/components/dialogs.rs:1419
 msgctxt "shortcut key"
 msgid "Default"
 msgstr "Par défaut"
 
-#: src/components/dialogs.rs:1432
+#: src/components/dialogs.rs:1439
 msgid "Every shortcut back to its first key"
 msgstr "Remettre chaque raccourci sur sa touche d'origine"
 
-#: src/components/dialogs.rs:1434
+#: src/components/dialogs.rs:1441
 msgid "Default keys"
 msgstr "Touches par défaut"
 
-#: src/components/dialogs.rs:1436 src/components/dialogs.rs:1472 src/components/game_tabs.rs:491 src/components/guide.rs:549 src/components/lexicons.rs:913 src/live.rs:628 src/update.rs:241 src/words.rs:311
+#: src/components/dialogs.rs:1443 src/components/dialogs.rs:1479 src/components/game_tabs.rs:491 src/components/guide.rs:549 src/components/lexicons.rs:913 src/live.rs:628 src/update.rs:241 src/words.rs:311
 msgctxt "verb"
 msgid "Close"
 msgstr "Fermer"
 
 #. {version} is MAGPIE's version number, as 0.9.2.
-#: src/components/dialogs.rs:1457
+#: src/components/dialogs.rs:1464
 msgid "Version {version}."
 msgstr "Version {version}."
 
-#: src/components/dialogs.rs:1460
+#: src/components/dialogs.rs:1467
 msgid "Free software under the GNU GPL, version 3."
 msgstr "Logiciel libre sous licence GNU GPL, version 3."
 
-#: src/components/dialogs.rs:1464
+#: src/components/dialogs.rs:1471
 msgid "MAGPIE on GitHub"
 msgstr "MAGPIE sur GitHub"
 
 #. the link to the app's README file, its guide on GitHub.
-#: src/components/dialogs.rs:1468
+#: src/components/dialogs.rs:1475
 msgid "README"
 msgstr "README"
 
 #. the blank tile, as a heading.
-#: src/components/dialogs.rs:1490 src/components/rack.rs:435
+#: src/components/dialogs.rs:1497 src/components/rack.rs:435
 msgctxt "tile"
 msgid "Blank"
 msgstr "Joker"
 
-#: src/components/dialogs.rs:1491
+#: src/components/dialogs.rs:1498
 msgid "Choose the letter it stands for."
 msgstr "Choisissez la lettre qu'il représente."
 
-#: src/components/dialogs.rs:1496
+#: src/components/dialogs.rs:1503
 msgid "Letter"
 msgstr "Lettre"
 
-#: src/components/dialogs.rs:1497
+#: src/components/dialogs.rs:1504
 msgid "Choose the letter to put on the board: the rack's tile, or its blank when it has none."
-msgstr "Choisissez la lettre à poser sur la grille : la lettre du chevalet, ou son joker s'il n'en a pas."
+msgstr "Choisissez la lettre à poser sur la grille : la lettre du tirage, ou son joker s'il n'en a pas."
 
 #: src/components/game_analysis.rs:73
 msgid "Both players"
@@ -2444,7 +2449,7 @@ msgstr "Coups de {player}"
 #. {n} turns of the game.
 #: src/components/game_analysis.rs:179
 msgid "Turns need their racks recorded"
-msgstr "Les tours doivent avoir leurs chevalets enregistrés"
+msgstr "Les tours doivent avoir leurs tirages enregistrés"
 
 #. {n} turns of the game.
 #: src/components/game_analysis.rs:179
@@ -2463,7 +2468,7 @@ msgstr "Réglages de l'analyse"
 
 #: src/components/game_analysis.rs:194
 msgid "What the history shows of each move: scores, racks, upcoming moves"
-msgstr "Ce que l'historique affiche de chaque coup : scores, chevalets, coups à venir"
+msgstr "Ce que l'historique affiche de chaque coup : scores, tirages, coups à venir"
 
 #: src/components/game_analysis.rs:196
 msgid "History settings"
@@ -2766,7 +2771,7 @@ msgstr "Resté sur la grille, bien qu'absent de {lexicon} : {words}"
 
 #: src/components/history.rs:333
 msgid "Rack: {rack}"
-msgstr "Chevalet : {rack}"
+msgstr "Tirage : {rack}"
 
 #: src/components/history.rs:402
 msgid "A pass"
@@ -2919,25 +2924,25 @@ msgstr "Construire une carte de mots : génération des coups plus rapide. Elle
 
 #: src/components/lexicons.rs:190
 msgid "Building the rack info table: a few minutes"
-msgstr "Construction de la table d'infos de chevalet : quelques minutes"
+msgstr "Construction de la table d'infos de tirage : quelques minutes"
 
 #: src/components/lexicons.rs:190
 msgid "Rack info…"
-msgstr "Infos chevalet…"
+msgstr "Infos tirage…"
 
 #. a small badge: the lexicon's rack info table.
 #: src/components/lexicons.rs:193
 msgid "Has a rack info table"
-msgstr "Possède une table d'infos de chevalet"
+msgstr "Possède une table d'infos de tirage"
 
 #. a small badge: the lexicon's rack info table.
 #: src/components/lexicons.rs:193 src/components/lexicons.rs:197 src/components/lexicons.rs:207
 msgid "Rack info"
-msgstr "Infos chevalet"
+msgstr "Infos tirage"
 
 #: src/components/lexicons.rs:195
 msgid "No rack info"
-msgstr "Pas d'infos chevalet"
+msgstr "Pas d'infos tirage"
 
 #: src/components/lexicons.rs:197
 msgid "Build the word map first"
@@ -2945,7 +2950,7 @@ msgstr "Construisez d'abord la carte de mots"
 
 #: src/components/lexicons.rs:202
 msgid "Build a rack info table: slightly faster analysis. Takes a few minutes and about 1.9 GB of disk."
-msgstr "Construire une table d'infos de chevalet : analyse un peu plus rapide. Prend quelques minutes et environ 1,9 Go de disque."
+msgstr "Construire une table d'infos de tirage : analyse un peu plus rapide. Prend quelques minutes et environ 1,9 Go de disque."
 
 #: src/components/lexicons.rs:212
 msgid "Downloading the opening book"
@@ -3173,11 +3178,11 @@ msgstr "Non téléchargés"
 
 #: src/components/lexicons.rs:873
 msgid "Rack info tables and opening books are used if Settings ▸ Lookup tables turns them on."
-msgstr "Les tables d'infos de chevalet et les bibliothèques d'ouvertures sont utilisées si Paramètres ▸ Tables précalculées les active."
+msgstr "Les tables d'infos de tirage et les bibliothèques d'ouvertures sont utilisées si Paramètres ▸ Tables précalculées les active."
 
 #: src/components/lexicons.rs:875
 msgid "Rack info tables are used if Settings ▸ Lookup tables ▸ Use rack info tables is on."
-msgstr "Les tables d'infos de chevalet sont utilisées si Paramètres ▸ Tables précalculées ▸ Utiliser les tables d'infos de chevalet est activé."
+msgstr "Les tables d'infos de tirage sont utilisées si Paramètres ▸ Tables précalculées ▸ Utiliser les tables d'infos de tirage est activé."
 
 #: src/components/lexicons.rs:877
 msgid "Opening books are used if Settings ▸ Lookup tables ▸ Use opening books is on."
@@ -3350,7 +3355,7 @@ msgstr "défaite"
 
 #: src/components/peg_outcomes.rs:501
 msgid "(both racks)"
-msgstr "(les deux chevalets)"
+msgstr "(les deux tirages)"
 
 #: src/components/peg_outcomes.rs:503
 msgid "(tiles left)"
@@ -3531,7 +3536,7 @@ msgstr "Afficher la grille jusqu'à ce coup, après le coup joué"
 
 #: src/components/peg_outcomes.rs:1043
 msgid "The tiles left on a rack when the game ends, and the points they give"
-msgstr "Les lettres restées sur un chevalet à la fin de la partie, et les points qu'elles rapportent"
+msgstr "Les lettres restées dans un tirage à la fin de la partie, et les points qu'elles rapportent"
 
 #: src/components/peg_outcomes.rs:1087
 msgid "Show fewer"
@@ -4111,11 +4116,11 @@ msgstr "{count} C"
 
 #: src/components/rack.rs:71 src/components/rack.rs:493 src/shortcuts.rs:136
 msgid "Type the rack"
-msgstr "Saisir le chevalet"
+msgstr "Saisir le tirage"
 
 #: src/components/rack.rs:73 src/components/rack.rs:524
 msgid "Draw a random rack"
-msgstr "Tirer un chevalet au hasard"
+msgstr "Faire un tirage au hasard"
 
 #. what an exchange keeps, in "Exchange {tiles}, keeping {kept}".
 #: src/components/rack.rs:97
@@ -4125,7 +4130,7 @@ msgstr "rien"
 #. {tiles} and {kept} are tiles, as AEI and NRST (or "nothing"); {key} is the shortcut in brackets after a space, as " (Ctrl+X)", or nothing.
 #: src/components/rack.rs:110
 msgid "Exchange {tiles}, keeping {kept}: put it in the Moves list{key}. Escape on the rack lets go of the tiles"
-msgstr "Changer {tiles}, en gardant {kept} : l'ajouter à la liste Coups{key}. Escape sur le chevalet relâche les lettres"
+msgstr "Changer {tiles}, en gardant {kept} : l'ajouter à la liste Coups{key}. Escape dans le tirage relâche les lettres"
 
 #: src/components/rack.rs:118
 msgid "Click or Space picks the tile, to put down where you tap a square or to exchange; its letter picks a tile of it, one more each time, and once all are picked lets go of them; Backspace lets go of the last picked, Escape of all, and Enter or Ctrl+X exchanges them"
@@ -4149,7 +4154,7 @@ msgstr "Sélectionnées : {tiles}, en gardant {kept}. Changer{key}, ou touchez 
 #. {player} is a player's name.
 #: src/components/rack.rs:166
 msgid "{player}'s rack"
-msgstr "Chevalet de {player}"
+msgstr "Tirage de {player}"
 
 #: src/components/rack.rs:198
 msgid "Shuffle (Ctrl+J); Ctrl+K sorts"
@@ -4162,28 +4167,28 @@ msgstr "Mélanger"
 
 #: src/components/rack.rs:223 src/components/rack.rs:224
 msgid "Return the tiles to the rack, and put it in order"
-msgstr "Remettre les lettres sur le chevalet, et le trier"
+msgstr "Remettre les lettres dans le tirage, et le trier"
 
 #: src/components/rack.rs:223
 msgid "Put the rack in order"
-msgstr "Trier le chevalet"
+msgstr "Trier le tirage"
 
 #: src/components/rack.rs:274
 msgctxt "noun"
 msgid "Rack"
-msgstr "Chevalet"
+msgstr "Tirage"
 
 #: src/components/rack.rs:347
 msgid "A rack cannot hold more than {tiles} tiles."
-msgstr "Un chevalet ne peut pas contenir plus de {tiles} lettres."
+msgstr "Un tirage ne peut pas compter plus de {tiles} lettres."
 
 #: src/components/rack.rs:361
 msgid "Rack tiles"
-msgstr "Lettres du chevalet"
+msgstr "Lettres du tirage"
 
 #: src/components/rack.rs:362
 msgid "Double-click to type the rack"
-msgstr "Double-cliquer pour saisir le chevalet"
+msgstr "Double-cliquer pour saisir le tirage"
 
 #. a rack tile, said aloud: its letter and its value.
 #: src/components/rack.rs:438
@@ -4204,7 +4209,7 @@ msgstr "Changer {tiles}"
 
 #: src/components/rack.rs:492
 msgid "In a game against MAGPIE the rack is the one dealt"
-msgstr "Dans une partie contre MAGPIE, le chevalet est celui qui a été tiré"
+msgstr "Dans une partie contre MAGPIE, le tirage est celui que MAGPIE a distribué"
 
 #. {keys} says which keys type which tiles, as "Y for NY".
 #: src/components/rack.rs:586
@@ -4287,11 +4292,11 @@ msgstr "Mettre à jour les fichiers de sortie quand la partie est enregistrée."
 
 #: src/components/settings.rs:186
 msgid "After setting a rack"
-msgstr "Après la saisie d'un chevalet"
+msgstr "Après la saisie d'un tirage"
 
 #: src/components/settings.rs:187
 msgid "Update the output files when the rack is set."
-msgstr "Mettre à jour les fichiers de sortie quand le chevalet est défini."
+msgstr "Mettre à jour les fichiers de sortie quand le tirage est défini."
 
 #: src/components/settings.rs:193
 msgid "With all three off, the game isn't written (the analysis still is)."
@@ -4775,35 +4780,35 @@ msgstr "Valeur des lettres (en indice) sur les jetons"
 
 #: src/components/settings.rs:1160
 msgid "Each tile's letter score, small in its corner, on the board and the rack"
-msgstr "La valeur de chaque lettre, en petit dans son coin, sur la grille et le chevalet"
+msgstr "La valeur de chaque lettre, en petit dans son coin, sur la grille et dans le tirage"
 
 #: src/components/settings.rs:1167
 msgid "The size of the letters on the tiles, on the board and the rack"
-msgstr "La taille des lettres sur les jetons, sur la grille et le chevalet"
+msgstr "La taille des lettres sur les jetons, sur la grille et dans le tirage"
 
 #: src/components/settings.rs:1173
 msgid "Rack size"
-msgstr "Taille du chevalet"
+msgstr "Taille du tirage"
 
 #: src/components/settings.rs:1174
 msgid "The size of the rack's tiles, the field the rack is typed in, and the buttons beside them"
-msgstr "La taille des lettres du chevalet, du champ de saisie du chevalet et des boutons à côté"
+msgstr "La taille des lettres du tirage, du champ de saisie du tirage et des boutons à côté"
 
 #: src/components/settings.rs:1180
 msgid "The order a new rack's tiles show in, and the one Sort (Ctrl+K) puts them in; each group is alphabetical"
-msgstr "L'ordre d'affichage des lettres d'un nouveau chevalet, et celui où les met Trier (Ctrl+K) ; chaque groupe est alphabétique"
+msgstr "L'ordre d'affichage des lettres d'un nouveau tirage, et celui où les met Trier (Ctrl+K) ; chaque groupe est alphabétique"
 
 #: src/components/settings.rs:1180
 msgid "Rack order:"
-msgstr "Ordre du chevalet :"
+msgstr "Ordre du tirage :"
 
 #: src/components/settings.rs:1195
 msgid "Where the rack's blanks go when it is sorted"
-msgstr "Où vont les jokers du chevalet quand il est trié"
+msgstr "Où vont les jokers du tirage quand il est trié"
 
 #: src/components/settings.rs:1195
 msgid "Blanks on the rack:"
-msgstr "Jokers sur le chevalet :"
+msgstr "Jokers dans le tirage :"
 
 #: src/components/settings.rs:1198
 msgctxt "place on the rack"
@@ -4969,7 +4974,7 @@ msgstr "Mode zen"
 
 #: src/components/settings.rs:1432
 msgid "The board, the rack and the scores alone, without the menus, the analysis and the other panels (Ctrl+Shift+Z, or Leave zen in its corner, brings them back). In zen, Enter on the board plays the move put down."
-msgstr "La grille, le chevalet et les scores seuls, sans les menus, l'analyse ni les autres panneaux (Ctrl+Shift+Z, ou Quitter le zen dans son coin, les ramène). En mode zen, Enter sur la grille joue le coup posé."
+msgstr "La grille, le tirage et les scores seuls, sans les menus, l'analyse ni les autres panneaux (Ctrl+Shift+Z, ou Quitter le zen dans son coin, les ramène). En mode zen, Enter sur la grille joue le coup posé."
 
 #: src/components/settings.rs:1437
 msgid "In zen, show the scores"
@@ -4993,7 +4998,7 @@ msgstr "En mode zen, afficher les lettres dans le sac"
 
 #: src/components/settings.rs:1450
 msgid "How many tiles are left to draw, under the rack"
-msgstr "Combien de lettres restent à tirer, sous le chevalet"
+msgstr "Combien de lettres restent à tirer, sous le tirage"
 
 #: src/components/settings.rs:1455
 msgid "In zen, light the last move"
@@ -5017,7 +5022,7 @@ msgstr "En mode zen, afficher les lettres restantes"
 
 #: src/components/settings.rs:1468
 msgid "The tiles you can't see, under the rack"
-msgstr "Les lettres que vous ne voyez pas, sous le chevalet"
+msgstr "Les lettres que vous ne voyez pas, sous le tirage"
 
 #: src/components/settings.rs:1473
 msgid "Zen in games against MAGPIE"
@@ -5076,19 +5081,19 @@ msgstr "Désactivé"
 
 #: src/components/settings.rs:1558
 msgid "Racks under the plays"
-msgstr "Chevalets sous les coups"
+msgstr "Tirages sous les coups"
 
 #: src/components/settings.rs:1559
 msgid "Each play's rack on a line under it; off, the history is more compact"
-msgstr "Le chevalet de chaque coup sur une ligne en dessous ; désactivé, l'historique est plus compact"
+msgstr "Le tirage de chaque coup sur une ligne en dessous ; désactivé, l'historique est plus compact"
 
 #: src/components/settings.rs:1564
 msgid "Show MAGPIE's racks in games against it"
-msgstr "Afficher les chevalets de MAGPIE dans les parties contre lui"
+msgstr "Afficher les tirages de MAGPIE dans les parties contre lui"
 
 #: src/components/settings.rs:1565
 msgid "In a game against MAGPIE, the history shows the racks MAGPIE played from and the tiles it exchanged; off, they stay hidden, as across a board"
-msgstr "Dans une partie contre MAGPIE, l'historique affiche les chevalets d'où MAGPIE a joué et les lettres qu'il a changées ; désactivé, ils restent cachés, comme de l'autre côté d'une vraie grille"
+msgstr "Dans une partie contre MAGPIE, l'historique affiche les tirages à partir desquels MAGPIE a joué et les lettres qu'il a changées ; désactivé, ils restent cachés, comme de l'autre côté d'une vraie grille"
 
 #: src/components/settings.rs:1570
 msgid "Hide upcoming moves"
@@ -5096,7 +5101,7 @@ msgstr "Masquer les coups à venir"
 
 #: src/components/settings.rs:1571
 msgid "Hide the moves after the position shown, and the racks after them"
-msgstr "Masquer les coups après la position affichée, et les chevalets qui suivent"
+msgstr "Masquer les coups après la position affichée, et les tirages qui suivent"
 
 #: src/components/settings.rs:1589
 msgid "New games use this lexicon, as well as games and positions that don't specify a lexicon"
@@ -5116,7 +5121,7 @@ msgstr "Joueur {number} :"
 
 #: src/components/settings.rs:1616
 msgid "The game's rule decides what a play challenged that stood records: under double challenge (NWL), the challenger losing their turn (✗ turn, on the game's last play); under challenge bonus (CSW), the bonus. Games against MAGPIE keep the rule they started with."
-msgstr "La règle de la partie décide de ce qu'enregistre un coup contesté et maintenu : avec la contestation avec perte du tour (NWL), le contestataire perd son tour (✗ tour, sur le dernier coup de la partie) ; avec le bonus de contestation (CSW), le bonus. Les parties contre MAGPIE gardent la règle avec laquelle elles ont commencé."
+msgstr "La règle de la partie décide de ce qu'enregistre un coup contesté et maintenu : avec la règle Double challenge (NWL), le contestataire perd son tour (✗ tour, sur le dernier coup de la partie) ; avec la règle Challenge bonus (CSW), le bonus. Les parties contre MAGPIE gardent la règle avec laquelle elles ont commencé."
 
 #: src/components/settings.rs:1616
 msgid "Challenge rule:"
@@ -5124,15 +5129,15 @@ msgstr "Règle de contestation :"
 
 #: src/components/settings.rs:1622
 msgid "The points a play challenged unsuccessfully gets under a bonus rule: the chip on the play shown in the history, and a play's right-click menu, in the history and in Moves; 0 turns the bonus off. Double challenge gives none: the challenger loses a turn instead."
-msgstr "Les points que reçoit un coup contesté à tort avec une règle à bonus : la pastille sur le coup affiché dans l'historique, et le menu contextuel d'un coup, dans l'historique et dans Coups ; 0 désactive le bonus. La contestation avec perte du tour n'en donne pas : le contestataire perd un tour à la place."
+msgstr "Les points que reçoit un coup contesté à tort avec une règle à bonus : la pastille sur le coup affiché dans l'historique, et le menu contextuel d'un coup, dans l'historique et dans Coups ; 0 désactive le bonus. La règle Double challenge n'en donne pas : le contestataire perd un tour à la place."
 
 #: src/components/settings.rs:1629
 msgid "Draw a random rack after each commit"
-msgstr "Tirer un chevalet au hasard après chaque validation"
+msgstr "Faire un tirage au hasard après chaque validation"
 
 #: src/components/settings.rs:1630
 msgid "Once a move is committed, the next player gets a random rack from the unseen tiles, as Random rack draws, when the record has none for them; not in a game against MAGPIE, which deals its own"
-msgstr "Une fois un coup validé, le joueur suivant reçoit un chevalet tiré au hasard parmi les lettres restantes, comme avec Chevalet au hasard, quand l'historique n'en a pas pour lui ; pas dans une partie contre MAGPIE, qui tire les siens"
+msgstr "Une fois un coup validé, le joueur suivant reçoit un tirage au hasard parmi les lettres restantes, comme avec Faire un tirage au hasard, quand l'historique n'en a pas pour lui ; pas dans une partie contre MAGPIE, qui tire les siens"
 
 #: src/components/settings.rs:1637
 msgid "Clicking a played tile shows the definitions of the words through it, across and down. Import a lexicon's definitions in Lexicons."
@@ -5160,7 +5165,7 @@ msgstr "Tant que les cartes de mots sont utilisées, une partie commencée ou ou
 
 #: src/components/settings.rs:1677
 msgid "Use rack info tables"
-msgstr "Utiliser les tables d'infos de chevalet"
+msgstr "Utiliser les tables d'infos de tirage"
 
 #: src/components/settings.rs:1678
 msgid "Faster analysis, for about 1.9 GB of disk and memory per lexicon. Build them in Lexicons."
@@ -5354,7 +5359,7 @@ msgstr "Jouer contre MAGPIE"
 
 #: src/components/settings.rs:1868
 msgid "Nothing says a play of yours is a phony before MAGPIE has had its say, and MAGPIE challenges one off only when that is worth more to it than letting it stand, as its play chooser judges; off, MAGPIE challenges every phony. The void rule refuses phonies either way"
-msgstr "Rien n'indique qu'un de vos coups forme un mot non admis avant que MAGPIE se soit prononcé, et MAGPIE ne le conteste que si cela lui rapporte plus que de le laisser, selon son choix de coups ; désactivé, MAGPIE conteste chaque mot non admis. La règle Mots non admis refusés les refuse dans tous les cas"
+msgstr "Rien n'indique qu'un de vos coups forme un mot non admis avant que MAGPIE se soit prononcé, et MAGPIE ne le conteste que si cela lui rapporte plus que de le laisser, selon son choix de coups ; désactivé, MAGPIE conteste chaque mot non admis. La règle Void les refuse dans tous les cas"
 
 #: src/components/settings.rs:1873
 msgid "Hide the plays' scores in the Moves tab"
@@ -5447,7 +5452,7 @@ msgstr "Compter l'inférence dans le temps de simulation de MAGPIE"
 
 #: src/components/settings.rs:1991
 msgid "The same setting as Settings ▸ Sim's. On, MAGPIE's time limit for a sim includes inferring your rack first; off, it infers and then sims for its whole time limit"
-msgstr "Le même réglage que dans Paramètres ▸ Simulation. Activé, la limite de temps de MAGPIE pour une simulation inclut l'inférence préalable de votre chevalet ; désactivé, il infère puis simule pendant toute sa limite de temps"
+msgstr "Le même réglage que dans Paramètres ▸ Simulation. Activé, la limite de temps de MAGPIE pour une simulation inclut l'inférence préalable de votre tirage ; désactivé, il infère puis simule pendant toute sa limite de temps"
 
 #: src/components/settings.rs:1997
 msgid "MAGPIE's seconds a sim"
@@ -5779,11 +5784,11 @@ msgstr "Lettres que {player} a de façon certaine : celles des coups annulés a
 
 #: src/components/settings.rs:2625
 msgid "Known rack:"
-msgstr "Chevalet connu :"
+msgstr "Tirage connu :"
 
 #: src/components/settings.rs:2628
 msgid "Tiles known on {player}'s rack"
-msgstr "Lettres connues sur le chevalet de {player}"
+msgstr "Lettres connues du tirage de {player}"
 
 #: src/components/settings.rs:2658
 msgid "Sim plies"
@@ -5831,7 +5836,7 @@ msgstr "{plays} coups tant que le sac contient {tiles} lettres ou plus"
 
 #: src/components/settings.rs:2846
 msgid "A leave's value is an average over the tiles a typical game leaves unseen; the pool shift values it for the tiles unseen now. Exact: the mean value of the full racks the leave can become from them, for Moves and a sim's candidates, with the sim's rollouts shifting the exact values of its own pool linearly; a lexicon whose leaves have no table of full racks' values (a .rvt file) gets Linear instead. Linear: a first-order correction, at weight 1.2. Off: the leave values as they are. It applies while the bag holds at least a rack, to plays from a full rack."
-msgstr "La valeur d'un reliquat est une moyenne sur les lettres qu'une partie type laisse non vues ; l'ajustement aux lettres restantes l'évalue pour les lettres restantes actuelles. Exact : la valeur moyenne des chevalets complets que le reliquat peut devenir à partir d'elles, pour Coups et les candidats d'une simulation, les parties simulées ajustant linéairement les valeurs exactes de leurs propres lettres restantes ; un dictionnaire dont les reliquats n'ont pas de table des valeurs des chevalets complets (un fichier .rvt) reçoit Linéaire à la place. Linéaire : une correction du premier ordre, de poids 1,2. Désactivé : les valeurs de reliquat telles quelles. Il s'applique tant que le sac contient au moins un chevalet, aux coups joués d'un chevalet complet."
+msgstr "La valeur d'un reliquat est une moyenne sur les lettres qu'une partie type laisse non vues ; l'ajustement aux lettres restantes l'évalue pour les lettres restantes actuelles. Exact : la valeur moyenne des tirages complets que le reliquat peut devenir à partir d'elles, pour Coups et les candidats d'une simulation, les parties simulées ajustant linéairement les valeurs exactes de leurs propres lettres restantes ; un dictionnaire dont les reliquats n'ont pas de table des valeurs des tirages complets (un fichier .rvt) reçoit Linéaire à la place. Linéaire : une correction du premier ordre, de poids 1,2. Désactivé : les valeurs de reliquat telles quelles. Il s'applique tant que le sac contient au moins un tirage complet, aux coups joués d'un tirage complet."
 
 #: src/components/settings.rs:2847
 msgid "Pool shift:"
@@ -6056,7 +6061,7 @@ msgstr "À partir de combien de points l'écart compte beaucoup dans l'utilité 
 
 #: src/components/settings.rs:3159
 msgid "Infer the opponent's rack first"
-msgstr "Inférer d'abord le chevalet adverse"
+msgstr "Inférer d'abord le tirage adverse"
 
 #: src/components/settings.rs:3164
 msgid "Count the inference in the time limit"
@@ -6064,7 +6069,7 @@ msgstr "Compter l'inférence dans la limite de temps"
 
 #: src/components/settings.rs:3165
 msgid "On, a sim's time limit includes inferring the opponent's rack first. Off (the default), the sim gets its whole time limit after the inference"
-msgstr "Activé, la limite de temps d'une simulation inclut l'inférence préalable du chevalet adverse. Désactivé (par défaut), la simulation dispose de toute sa limite de temps après l'inférence"
+msgstr "Activé, la limite de temps d'une simulation inclut l'inférence préalable du tirage adverse. Désactivé (par défaut), la simulation dispose de toute sa limite de temps après l'inférence"
 
 #: src/components/settings.rs:3170
 msgid "Keep heat maps"
@@ -6144,7 +6149,7 @@ msgstr "Marge d'équité"
 
 #: src/components/settings.rs:3239
 msgid "The most equity the play may have given up to the best, with each rack inferred"
-msgstr "L'équité maximale que le coup peut avoir cédée par rapport au meilleur, pour chaque chevalet inféré"
+msgstr "L'équité maximale que le coup peut avoir cédée par rapport au meilleur, pour chaque tirage inféré"
 
 #: src/components/settings.rs:3252
 msgid "Carry over earlier plays"
@@ -6160,7 +6165,7 @@ msgstr "Orienter par une courte simulation"
 
 #: src/components/settings.rs:3263
 msgid "Steered racks"
-msgstr "Chevalets orientés"
+msgstr "Tirages orientés"
 
 #: src/components/settings.rs:3270
 msgid "Steered rollouts per play"
@@ -6200,7 +6205,7 @@ msgstr "Adversaire pessimiste"
 
 #: src/components/settings.rs:3351
 msgid "The opponent replies as if it could see your rack and the bag order, so a win chance is a guaranteed lower bound"
-msgstr "L'adversaire répond comme s'il voyait votre chevalet et l'ordre du sac : une probabilité de victoire est donc une borne inférieure garantie"
+msgstr "L'adversaire répond comme s'il voyait votre tirage et l'ordre du sac : une probabilité de victoire est donc une borne inférieure garantie"
 
 #: src/components/settings.rs:3356
 msgid "Nested lookahead"
@@ -6791,12 +6796,12 @@ msgstr "{rack} à jouer contre {other}, {scores}"
 
 #: src/entry.rs:111
 msgid "No blank left to put on the rack: every blank is on the board or the rack already."
-msgstr "Plus de joker à mettre sur le chevalet : tous les jokers sont déjà sur la grille ou le chevalet."
+msgstr "Plus de joker à mettre dans le tirage : tous les jokers sont déjà sur la grille ou dans le tirage."
 
 #. {letter} is a tile's letter, as "Q".
 #: src/entry.rs:115
 msgid "No {letter} left to put on the rack: every {letter} is on the board or the rack already."
-msgstr "Plus de {letter} à mettre sur le chevalet : tous les {letter} sont déjà sur la grille ou le chevalet."
+msgstr "Plus de {letter} à mettre dans le tirage : tous les {letter} sont déjà sur la grille ou dans le tirage."
 
 #: src/entry.rs:680
 msgid "Too few tiles in the bag to exchange: it has {bag}, and an exchange needs {tiles}."
@@ -7194,7 +7199,7 @@ msgstr "Grille"
 #: src/layout.rs:65
 msgctxt "panel"
 msgid "Rack"
-msgstr "Chevalet"
+msgstr "Tirage"
 
 #: src/layout.rs:66
 msgctxt "panel"
@@ -7240,7 +7245,7 @@ msgstr "Supprimer la carte de mots"
 
 #: src/lexicons.rs:387
 msgid "Delete rack info table"
-msgstr "Supprimer la table d'infos de chevalet"
+msgstr "Supprimer la table d'infos de tirage"
 
 #: src/lexicons.rs:388
 msgid "Delete opening book"
@@ -7311,7 +7316,7 @@ msgstr "{lexicon} est prêt."
 
 #: src/lexicons.rs:979
 msgid "Couldn't build the {lexicon} rack info table: {error}"
-msgstr "Impossible de construire la table d'infos de chevalet de {lexicon} : {error}"
+msgstr "Impossible de construire la table d'infos de tirage de {lexicon} : {error}"
 
 #: src/lexicons.rs:985
 msgid "Couldn't build the {lexicon} word map: {error}"
@@ -7323,7 +7328,7 @@ msgstr "le moteur a perdu la construction"
 
 #: src/lexicons.rs:1059
 msgid "The {lexicon} rack info table is ready."
-msgstr "La table d'infos de chevalet de {lexicon} est prête."
+msgstr "La table d'infos de tirage de {lexicon} est prête."
 
 #: src/lexicons.rs:1061
 msgid "The {lexicon} word map is ready."
@@ -7758,7 +7763,7 @@ msgstr "Inscrit : {score} ; la grille donne {board}."
 
 #: src/notes.rs:199
 msgid "Add your rack to the notes"
-msgstr "Ajouter votre chevalet aux notes"
+msgstr "Ajouter votre tirage aux notes"
 
 #: src/notes.rs:201
 msgid "Add the play on the board to the notes"
@@ -8295,7 +8300,7 @@ msgstr "{seconds} s sur {budget} s au plus"
 
 #: src/play.rs:124
 msgid "{seconds}s inferring your rack, then up to {budget}s simming"
-msgstr "{seconds} s d'inférence de votre chevalet, puis jusqu'à {budget} s de simulation"
+msgstr "{seconds} s d'inférence de votre tirage, puis jusqu'à {budget} s de simulation"
 
 #: src/play.rs:201
 msgid "{n} second"
@@ -8445,7 +8450,7 @@ msgstr "Analyser la partie en cours"
 
 #: src/shortcuts.rs:135
 msgid "Draw a random rack from the tiles not on the board"
-msgstr "Tirer un chevalet au hasard parmi les lettres absentes de la grille"
+msgstr "Faire un tirage au hasard parmi les lettres absentes de la grille"
 
 #: src/shortcuts.rs:140
 msgid "Filter the move list: Moves, Sim, the PEG or the endgame (Escape clears it)"
@@ -8453,15 +8458,15 @@ msgstr "Filtrer la liste des coups : Coups, Simulation, Avant-fin ou Fin de par
 
 #: src/shortcuts.rs:146
 msgid "Exchange the rack tiles picked, putting the exchange in the Moves list; with none picked, go to the rack to pick them (Space, or their letters)"
-msgstr "Changer les lettres sélectionnées du chevalet, en mettant l'échange dans la liste Coups ; si aucune n'est sélectionnée, aller au chevalet pour les sélectionner (Space, ou leurs lettres)"
+msgstr "Changer les lettres sélectionnées du tirage, en mettant l'échange dans la liste Coups ; si aucune n'est sélectionnée, aller au tirage pour les sélectionner (Space, ou leurs lettres)"
 
 #: src/shortcuts.rs:149
 msgid "Shuffle the rack"
-msgstr "Mélanger le chevalet"
+msgstr "Mélanger le tirage"
 
 #: src/shortcuts.rs:150
 msgid "Sort the rack alphabetically, blanks last"
-msgstr "Trier le chevalet par ordre alphabétique, jokers à la fin"
+msgstr "Trier le tirage par ordre alphabétique, jokers à la fin"
 
 #: src/shortcuts.rs:151
 msgid "Pause or resume the analysis"
@@ -8521,7 +8526,7 @@ msgstr "Ouvrir la recherche d'anagrammes : vérifier un mot, ou lister les mots
 
 #: src/shortcuts.rs:171
 msgid "Zen mode: the board, the rack and the scores alone, or everything again"
-msgstr "Mode zen : la grille, le chevalet et les scores seuls, ou de nouveau tout"
+msgstr "Mode zen : la grille, le tirage et les scores seuls, ou de nouveau tout"
 
 #: src/shortcuts.rs:174
 msgid "Open Settings"
@@ -8557,7 +8562,7 @@ msgstr "Dans une liste de coups (Coups, Simulation, Fin de partie, Avant-fin) :
 
 #: src/shortcuts.rs:197
 msgid "On a rack tile: move it left or right (tiles can also be dragged within the rack)"
-msgstr "Sur une lettre du chevalet : la déplacer à gauche ou à droite (on peut aussi faire glisser les lettres dans le chevalet)"
+msgstr "Sur une lettre du tirage : la déplacer à gauche ou à droite (on peut aussi faire glisser les lettres dans le tirage)"
 
 #: src/shortcuts.rs:199
 msgid "Close the dialog or menu open, or stop typing on the board"
@@ -8611,7 +8616,7 @@ msgstr "Rien à inférer ici : aucun coup avant ce tour n'a gardé de lettres."
 
 #: src/shortcuts.rs:625 src/state.rs:4083 src/state.rs:4404
 msgid "Cannot generate or add moves for an empty rack."
-msgstr "Impossible de générer ou d'ajouter des coups pour un chevalet vide."
+msgstr "Impossible de générer ou d'ajouter des coups pour un tirage vide."
 
 #: src/state.rs:132
 msgid "Open GCG"
@@ -8912,7 +8917,7 @@ msgstr "{play} n'est pas un coup."
 
 #: src/state.rs:4127
 msgid "{play} isn't a move this rack can make."
-msgstr "{play} n'est pas un coup possible avec ce chevalet."
+msgstr "{play} n'est pas un coup possible avec ce tirage."
 
 #: src/state.rs:4332
 msgid "Type a move, or select one of the choices."
@@ -8920,7 +8925,7 @@ msgstr "Saisissez un coup, ou sélectionnez l'un des choix."
 
 #: src/state.rs:4420
 msgid "There is no play with this rack."
-msgstr "Aucun coup possible avec ce chevalet."
+msgstr "Aucun coup possible avec ce tirage."
 
 #: src/state.rs:4486
 msgid "The play wasn't challenged off: {error}"

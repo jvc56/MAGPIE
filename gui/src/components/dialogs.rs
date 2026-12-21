@@ -20,11 +20,8 @@ pub fn ChallengeRuleSelect(lexicon: String) -> Element {
     let chosen = current.challenge_rule_chosen
         && CHALLENGE_RULES
             .iter()
-            .any(|(rule, _, _, _)| *rule == current.challenge_rule);
-    let default_text = CHALLENGE_RULES
-        .iter()
-        .find(|(rule, _, _, _)| *rule == default_rule)
-        .map_or("", |(_, _, name, _)| crate::i18n::text(name));
+            .any(|(rule, _, _)| *rule == current.challenge_rule);
+    let default_text = challenge_rule_name(default_rule);
     rsx! {
         select {
             onchange: move |event| {
@@ -32,7 +29,7 @@ pub fn ChallengeRuleSelect(lexicon: String) -> Element {
                 let mut settings = settings.write();
                 if value == "default" {
                     settings.challenge_rule_chosen = false;
-                } else if let Some((rule, _, _, _)) = CHALLENGE_RULES.iter().find(|(_, name, _, _)| *name == value) {
+                } else if let Some((rule, _, _)) = CHALLENGE_RULES.iter().find(|(_, value_of, _)| *value_of == value) {
                     settings.challenge_rule = *rule;
                     settings.challenge_rule_chosen = true;
                 }
@@ -40,8 +37,8 @@ pub fn ChallengeRuleSelect(lexicon: String) -> Element {
             option { value: "default", selected: !chosen,
                 {tr!("Default for lexicon ({lexicon}: {rule})", lexicon, rule = default_text)}
             }
-            for (rule, value, name, _) in CHALLENGE_RULES {
-                option { value: value, selected: chosen && rule == current.challenge_rule, {crate::i18n::text(name)} }
+            for (rule, value, _) in CHALLENGE_RULES {
+                option { value: value, selected: chosen && rule == current.challenge_rule, {challenge_rule_name(rule)} }
             }
         }
     }
@@ -53,7 +50,7 @@ pub fn challenge_rule_note(settings: &crate::state::Settings, lexicon: &str) -> 
     let rule = if settings.challenge_rule_chosen
         && CHALLENGE_RULES
             .iter()
-            .any(|(rule, _, _, _)| *rule == settings.challenge_rule)
+            .any(|(rule, _, _)| *rule == settings.challenge_rule)
     {
         settings.challenge_rule
     } else {
@@ -61,8 +58,8 @@ pub fn challenge_rule_note(settings: &crate::state::Settings, lexicon: &str) -> 
     };
     CHALLENGE_RULES
         .iter()
-        .find(|(known, _, _, _)| *known == rule)
-        .map_or(String::new(), |(_, _, _, about)| {
+        .find(|(known, _, _)| *known == rule)
+        .map_or(String::new(), |(_, _, about)| {
             crate::i18n::fill(
                 crate::i18n::text(about),
                 &[("lexicon", lexicon.to_string())],
@@ -71,31 +68,41 @@ pub fn challenge_rule_note(settings: &crate::state::Settings, lexicon: &str) -> 
 }
 
 /// The challenge rules, as the New game dialog offers them: the rule, its
-/// value, its name, and what it does (`{lexicon}` the game's lexicon).
-const CHALLENGE_RULES: [(ChallengeRule, &str, &str, &str); 3] = [
+/// value, and what it does (`{lexicon}` the game's lexicon).
+const CHALLENGE_RULES: [(ChallengeRule, &str, &str); 3] = [
     (
         ChallengeRule::Void,
         "void",
-        // i18n: a challenge rule: a phony can't be played at all.
-        n!("Void"),
         // i18n: {lexicon} is the lexicon's name, as CSW24.
         n!("Words not in {lexicon} can't be played."),
     ),
     (
         ChallengeRule::Single,
         "single",
-        // i18n: a challenge rule: a valid play challenged gets bonus points.
-        n!("Challenge bonus"),
         n!("A play forming a word not in {lexicon} comes off; a valid play stands, with the challenge bonus."),
     ),
     (
         ChallengeRule::Double,
         "double",
-        // i18n: a challenge rule: a wrong challenge costs the challenger a turn.
-        n!("Double challenge"),
         n!("A play forming a word not in {lexicon} comes off; a valid play stands, and the challenger loses their turn. Challenging a play that ends the game costs no turn."),
     ),
 ];
+
+/// A challenge rule's name, for the rules offered (CHALLENGE_RULES).
+/// "Challenge bonus" names the rule here, and the points elsewhere, which
+/// some languages say differently.
+fn challenge_rule_name(rule: ChallengeRule) -> &'static str {
+    match rule {
+        // i18n: a challenge rule: a phony can't be played at all.
+        ChallengeRule::Void => tr!("Void"),
+        // i18n: a challenge rule: a valid play challenged gets bonus points.
+        ChallengeRule::Single => trc!("challenge rule", "Challenge bonus"),
+        // i18n: a challenge rule: a wrong challenge costs the challenger a turn.
+        ChallengeRule::Double => tr!("Double challenge"),
+        // Rules the dialog doesn't offer.
+        _ => "",
+    }
+}
 
 /// Focuses a dialog's first field once the dialog has taken focus, its
 /// text selected to be typed over.
