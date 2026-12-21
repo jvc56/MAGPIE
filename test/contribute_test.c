@@ -3160,7 +3160,7 @@ static void test_opening_rack_analysis_uses_the_players_settings(void) {
 // nothing had checked against its .kwg.
 static void test_lexical_flags_are_set_before_the_load(void) {
   Config *config = config_create_or_die("set -lex CSW21 -wmp true");
-  PlayersData *players_data = config_get_players_data(config);
+  const PlayersData *players_data = config_get_players_data(config);
   assert(players_data_get_wmp(players_data, 0));
   ErrorStack *error_stack = error_stack_create();
   // A request always states its layout; this build's own is the one that
