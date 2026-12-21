@@ -445,6 +445,8 @@ int belief_observer_features_build(BeliefObserverFeatures *features,
   } else {
     features->game = game_duplicate(game_before);
   }
+  // cppcheck-suppress constVariablePointer ; the game is modified, its racks
+  // and bag through getters that take a const Game
   Game *game = features->game;
   if (!board_get_cross_sets_valid(game_get_board(game))) {
     game_gen_all_cross_sets(game);

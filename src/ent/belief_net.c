@@ -5,6 +5,7 @@
 #include "../compat/cblas.h"
 #include "../compat/cfile.h"
 #include "../compat/nn_kernels.h"
+#include "../util/io_util.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -193,10 +194,10 @@ BeliefNet *belief_net_load(const char *path, const char **error) {
     *error = "unsupported weights file version";
     return NULL;
   }
-  BeliefNet *net = calloc(1, sizeof(BeliefNet));
-  net->tensors = calloc(count, sizeof(Tensor));
+  BeliefNet *net = calloc_or_die(1, sizeof(BeliefNet));
+  net->tensors = calloc_or_die(count, sizeof(Tensor));
   // The values are copied out so that they are aligned floats.
-  net->storage = malloc((size_t)size);
+  net->storage = malloc_or_die((size_t)size);
   float *store = net->storage;
   for (uint32_t i = 0; ok && i < count; i++) {
     Tensor *t = &net->tensors[i];
@@ -205,7 +206,7 @@ BeliefNet *belief_net_load(const char *path, const char **error) {
       ok = 0;
       break;
     }
-    t->name = malloc(name_len + 1);
+    t->name = malloc_or_die(name_len + 1);
     memcpy(t->name, p, name_len);
     t->name[name_len] = '\0';
     p += name_len;
@@ -317,9 +318,10 @@ BeliefNet *belief_net_load(const char *path, const char **error) {
 #if !COMPAT_CBLAS
   // Without a BLAS the convolutions run by Winograd's method, on weights
   // transformed here once.
-  net->prepared = malloc(sizeof(float) * (nnk_winograd_weights(34, db) +
-                                          2 * (size_t)net->n_blocks *
-                                              nnk_winograd_weights(db, db)));
+  net->prepared =
+      malloc_or_die(sizeof(float) *
+                    (nnk_winograd_weights(34, db) +
+                     2 * (size_t)net->n_blocks * nnk_winograd_weights(db, db)));
   float *next = net->prepared;
   net->stem_w = prepare_conv(net->stem_w, &next, 34, db);
   for (int i = 0; i < net->n_blocks; i++) {
@@ -425,7 +427,7 @@ void belief_net_forward(const BeliefNet *net, const BeliefNetInput *in,
 #else
   const size_t work = nnk_winograd_work(ch_max, ch_max, BOARD_DIM_, BOARD_DIM_);
 #endif
-  float *x = malloc(sizeof(float) * (3 * (size_t)ch_max * plane + work));
+  float *x = malloc_or_die(sizeof(float) * (3 * (size_t)ch_max * plane + work));
   float *h = x + (size_t)ch_max * plane;
   float *h2 = h + (size_t)ch_max * plane;
   float *cols = h2 + (size_t)ch_max * plane;
@@ -464,7 +466,7 @@ void belief_net_forward(const BeliefNet *net, const BeliefNetInput *in,
 
   // Global context: board mean and max, history, scalars.
   const int glob_in = 2 * db + 2 * dt + BELIEF_SCALARS;
-  float *gin = malloc(sizeof(float) * (size_t)(glob_in + 3 * dt));
+  float *gin = malloc_or_die(sizeof(float) * (size_t)(glob_in + 3 * dt));
   float *glob = gin + glob_in;
   float *gtmp = glob + dt;
   for (int c = 0; c < db; c++) {
@@ -482,7 +484,8 @@ void belief_net_forward(const BeliefNet *net, const BeliefNetInput *in,
   }
   const int hl = net->hist_len;
   const int n_tok = BELIEF_TILES > hl ? BELIEF_TILES : hl;
-  float *tok = malloc(sizeof(float) * (size_t)n_tok * (size_t)(8 * dt + 256));
+  float *tok =
+      malloc_or_die(sizeof(float) * (size_t)n_tok * (size_t)(8 * dt + 256));
   float *tmp = tok + (size_t)n_tok * dt;
   linear(in->hist, net->hp0_w, net->hp0_b, tmp, hl, BELIEF_HIST_FEATS, dt);
   nnk_silu(tmp, tmp, (size_t)hl * (size_t)dt);
@@ -511,7 +514,7 @@ void belief_net_forward(const BeliefNet *net, const BeliefNetInput *in,
   // One token for each tile type.
   const int cf_dim = net->cf_dim;
   const int tile_in = 32 + 5 + cf_dim + dt;
-  float *tin = malloc(sizeof(float) * (size_t)BELIEF_TILES * tile_in);
+  float *tin = malloc_or_die(sizeof(float) * (size_t)BELIEF_TILES * tile_in);
   int unseen_total = 0;
   for (int t = 0; t < BELIEF_TILES; t++) {
     unseen_total += in->unseen[t];
