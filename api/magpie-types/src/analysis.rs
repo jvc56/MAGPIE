@@ -271,6 +271,11 @@ pub struct SolvedLine {
 pub struct InferParams {
     #[serde(default)]
     pub options: EngineOptions,
+    /// The rack of the player on turn, who watched the play inferred;
+    /// `None` uses the record's. The belief network infers only with it
+    /// known, and the record has none at its last turn.
+    #[serde(default)]
+    pub rack: Option<String>,
 }
 
 /// A play chosen as the play chooser chooses one in a game: a sim while
@@ -391,6 +396,47 @@ pub struct Inference {
     /// when it weighed no racks, or from an engine that doesn't summarize.
     #[serde(default)]
     pub summary: Option<InferenceSummary>,
+    /// Which inference made it: Zeroberry's belief network (`-ibelief`) or
+    /// MAGPIE's own. `None` from an engine before the belief network, whose
+    /// inferences are all MAGPIE's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<InferenceSource>,
+    /// Why the belief network, turned on, wasn't used, in words: MAGPIE's
+    /// own inference made it instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
+    /// The tiles the inferred player is known to hold from a phony they
+    /// took back, as letters (`?` a blank); empty when none. With known
+    /// tiles, `leaves` are whole racks that include them, and `letters`'
+    /// chances are over the whole rack.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub known: String,
+}
+
+/// Which inference made an [`Inference`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InferenceSource {
+    /// Zeroberry's belief network (a C port of int3/zeroberry's; weights
+    /// MIT, Jez Ng).
+    Belief,
+    /// MAGPIE's own inference.
+    Magpie,
+    /// A source this version doesn't know.
+    #[serde(other)]
+    Other,
+}
+
+impl Inference {
+    /// Whether Zeroberry's belief network made it.
+    pub fn by_belief(&self) -> bool {
+        self.source == Some(InferenceSource::Belief)
+    }
+
+    /// The tiles known from a phony taken back, as letters.
+    pub fn known_tiles(&self) -> Vec<String> {
+        crate::letters::split_letters(&self.known)
+    }
 }
 
 /// What an inference says of a group of the inferred player's tiles (the
@@ -762,5 +808,53 @@ impl AnalysisEvent {
             self,
             AnalysisEvent::Finished(_) | AnalysisEvent::Stopped(_) | AnalysisEvent::Failed(_)
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_older_engines_inference_reads_as_magpies_with_nothing_known() {
+        let json = r#"{"played":"ANT","exchanged":0,"score":6,"racks":120,
+            "leaves":[{"leave":"ELRS","pct":12.5,"draws":4,"equity":11.0}],
+            "letters":[{"letter":"E","pct":60.0,"randomPct":40.0}]}"#;
+        let inference: Inference = serde_json::from_str(json).unwrap();
+        assert_eq!(inference.source, None);
+        assert_eq!(inference.fallback, None);
+        assert!(inference.known.is_empty() && inference.known_tiles().is_empty());
+        assert!(!inference.by_belief());
+        // Written back as it came: no source, fallback or known.
+        let written = serde_json::to_string(&inference).unwrap();
+        assert!(!written.contains("source") && !written.contains("known"));
+    }
+
+    #[test]
+    fn a_belief_inference_names_its_source_and_the_known_tiles() {
+        let json = r#"{"played":"","exchanged":0,"score":0,"racks":4096,
+            "source":"belief","known":"AGIOT",
+            "leaves":[{"leave":"AGIOTXY","pct":3.5,"draws":140,"equity":0.0}],
+            "letters":[{"letter":"A","pct":100.0,"randomPct":60.0}]}"#;
+        let inference: Inference = serde_json::from_str(json).unwrap();
+        assert!(inference.by_belief());
+        assert_eq!(inference.known_tiles(), ["A", "G", "I", "O", "T"]);
+        let fallback: Inference = serde_json::from_str(
+            r#"{"played":"","exchanged":0,"score":0,"racks":0,"leaves":[],"letters":[],
+                "source":"magpie","fallback":"the belief network doesn't read passes"}"#,
+        )
+        .unwrap();
+        assert_eq!(fallback.source, Some(InferenceSource::Magpie));
+        assert_eq!(
+            fallback.fallback.as_deref(),
+            Some("the belief network doesn't read passes")
+        );
+        // A source a later engine adds still reads.
+        let other: Inference = serde_json::from_str(
+            r#"{"played":"","exchanged":0,"score":0,"racks":0,"leaves":[],"letters":[],
+                "source":"oracle"}"#,
+        )
+        .unwrap();
+        assert_eq!(other.source, Some(InferenceSource::Other));
     }
 }

@@ -19,8 +19,8 @@ pub use analysis::{
     AnalysisEvent, AnalysisRequest, AnalysisResult, AnalysisSnapshot, BagMeasures, ChallengeParams,
     ChallengeVerdict, ChooseClock, ChooseParams, ChosenMove, EndgameLine, EndgameMove,
     EndgameParams, EndgameStatus, EngineOptions, HeatMap, HeatMapPly, InferParams, Inference,
-    InferenceSummary, InferredLeave, InferredTiles, LetterOdds, PegDrawProgress, PegOutcome,
-    PegOutcomes, PegParams, PegPlay, PegPlayProgress, PegStatus, PegWorking, PlyStat,
+    InferenceSource, InferenceSummary, InferredLeave, InferredTiles, LetterOdds, PegDrawProgress,
+    PegOutcome, PegOutcomes, PegParams, PegPlay, PegPlayProgress, PegStatus, PegWorking, PlyStat,
     SimAdjustment, SimParams, SimPlay, SolvedLine,
 };
 pub use config::{EngineBudget, EngineConfig, PoolShift, TablePolicy};
@@ -32,7 +32,7 @@ pub use data::{
 pub use error::EngineError;
 pub use game::{
     ChallengeRule, EventSummary, GameAction, GameRecord, GameUpdate, GcgHeader, HeaderPlayer,
-    PositionSnapshot,
+    PhonyTilesHeld, PositionSnapshot,
 };
 pub use letters::{display_letter, join_letters, split_letters};
 pub use lexicon::{Distribution, DistributionLetter, LexiconInfo, LookedUpWord, WordLookup};

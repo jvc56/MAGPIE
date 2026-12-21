@@ -189,6 +189,7 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 | `-isteerracks` | 500 | Yes | Settings | Steered racks | 500 | A sim's inference uses it too. |
 | `-isteerrollouts` | 60 | Yes | Settings | Steered rollouts per play | 60 | A sim's inference uses it too. |
 | `-isteerbag` | 20 | Yes | Settings | Steer with the bag at most | 20 | A sim's inference uses it too. |
+| `-ibelief` | false | Yes | Settings ▸ Inference, and the Infer tab | Infer with the belief network (the tab's Belief network) | false | Zeroberry's belief network (a C port of int3/zeroberry's, weights MIT, Jez Ng) in place of MAGPIE's own inference, for Infer, a sim's inference and MAGPIE's own moves. Only lexica whose MAGPIE-DATA files include `lexica/<lexicon>.belief` and `.beliefobs` have it: NWL23, once a MAGPIE-DATA release has its weights (the current one has none); in another the box is greyed out and says why, and the engine says why it fell back when it is sent anyway. Infer sends the rack shown, which the network needs and the record lacks at its last turn. |
 
 ## Endgame options
 
