@@ -1650,6 +1650,69 @@ static void rlamc_test_reused_sim_ctx_with(const char *second,
   free(settings);
 }
 
+// A recursive sim of success_long_game.gcg after its first 19 events, where
+// Josh (EGILNTX) answers Ather's J2 .UD and infers what Ather kept
+// (-sinfer true), with rlamc's settings and num_threads threads: a
+// fingerprint of its results, and its totals in *totals_out.
+static uint64_t rlamc_test_inferring_sim_of(const int num_threads,
+                                            const char *rlamc,
+                                            RlamcTotals *totals_out) {
+  char *settings = get_formatted_string(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 4 -plies 2 -threads %d -minplayiterations 6 -scond none "
+      "-iterations 24 -tlim 0 -seed 42 -sinfer true -ima 20 -lamc false "
+      "-rlamcpeg false -rlamchorizon 1 "
+      "-savesettings false -hr false -rlamc true %s",
+      num_threads, rlamc);
+  Config *config = config_create_or_die(settings);
+  free(settings);
+  load_and_exec_config_or_die(config,
+                              "load testdata/gcgs/success_long_game.gcg");
+  load_and_exec_config_or_die(config, "goto 19");
+  load_and_exec_config_or_die(config, "gen");
+  rlamc_totals_reset();
+  load_and_exec_config_or_die(config, "sim");
+  *totals_out = rlamc_get_totals();
+  const SimResults *sim_results = config_get_sim_results(config);
+  uint64_t hash = FNV_64_OFFSET_BASIS;
+  const int num_plays = sim_results_get_number_of_plays(sim_results);
+  assert(num_plays == 4);
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    const SimmedPlay *simmed_play =
+        sim_results_get_simmed_play(sim_results, play_idx);
+    const double mean = simmed_play_get_exact_win_pct_mean(simmed_play);
+    uint64_t bits;
+    memcpy(&bits, &mean, sizeof(bits));
+    hash = fnv64a_step(hash, bits);
+  }
+  config_destroy(config);
+  return hash;
+}
+
+// -rlamcinfer: the searches of the sim's player on turn draw the opponent's
+// rack from the sim's inference, the same on any number of threads; without
+// it, none does.
+static void test_rlamc_infer_other(void) {
+  RlamcTotals totals;
+  const uint64_t off =
+      rlamc_test_inferring_sim_of(1, "-rlamcinfer false", &totals);
+  assert(totals.searches > 0);
+  assert(totals.inferred_draws == 0 && totals.inferred_fallbacks == 0);
+
+  const uint64_t on =
+      rlamc_test_inferring_sim_of(1, "-rlamcinfer true", &totals);
+  assert(totals.inferred_draws > 0);
+  // Most draws fit the unseen tiles.
+  assert(totals.inferred_draws > totals.inferred_fallbacks);
+  assert(on != off);
+
+  RlamcTotals threaded_totals;
+  const uint64_t threaded =
+      rlamc_test_inferring_sim_of(3, "-rlamcinfer true", &threaded_totals);
+  assert(threaded == on);
+  assert(threaded_totals.inferred_draws > 0);
+}
+
 static void test_rlamc_reused_sim_ctx(void) {
   rlamc_test_reused_sim_ctx_with(
       "cgp BEDEL10/R1R9U2/O1IT1Q5OM2/W1BIDI4YUM2/N2XI5AT3/E3G4T1R3/"
@@ -2129,6 +2192,10 @@ static void test_rlamc_options(void) {
   assert(rlamc_test_args_of("-rlamcfinish false").levels[0].skip_finish);
   assert(rlamc_test_args_of("-rlamcsplits true").levels[0].split_rollouts);
   assert(!rlamc_test_args_of("-rlamcsplits false").levels[0].split_rollouts);
+  assert(!level->infer_other);
+  assert(rlamc_test_args_of("-rlamcinfer true").levels[0].infer_other);
+  assert(!rlamc_test_args_of("-rlamcinfer false").levels[0].infer_other);
+  assert(rlamc_test_options_rejected("-rlamcinfer 1"));
   assert(rlamc_test_options_rejected("-rlamcsplits 1"));
   assert(!rlamc_test_args_of("-rlamcsearch topk").levels[0].lamc_search);
   assert(rlamc_test_options_rejected("-rlamcsearch top"));
@@ -4310,6 +4377,7 @@ void test_rlamc(void) {
   test_rlamc_bingo_seeds();
   test_rlamc_bingo_bag();
   test_rlamc_split_rollouts();
+  test_rlamc_infer_other();
   test_rlamc_pre_endgame_play();
   test_rlamc_pre_endgame_play_finalists();
   test_rlamc_pre_endgame_root_bag();
