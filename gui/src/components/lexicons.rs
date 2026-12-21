@@ -712,8 +712,7 @@ pub fn LexiconsDialog() -> Element {
             update_bytes: if web || known.is_none() {
                 None
             } else {
-                let changed = crate::lexicons::changed_files(name);
-                (!changed.is_empty()).then(|| changed.iter().map(|file| file.bytes).sum())
+                crate::lexicons::update_bytes(name)
             },
             language: crate::lexicons::language_name(distribution),
             has_definitions: known.is_some() && crate::definitions::has_definitions(name),
@@ -731,11 +730,9 @@ pub fn LexiconsDialog() -> Element {
     let mut rows: Vec<Row> = Vec::new();
     if !web {
         for lexicon in &manifest.lexica {
-            let bytes = manifest
-                .files_for(&lexicon.name)
-                .iter()
-                .map(|file| file.bytes)
-                .sum();
+            // Contents another lexicon brought already aren't downloaded
+            // again.
+            let bytes = crate::lexicons::download_bytes(&lexicon.name);
             rows.push(row(&lexicon.name, &lexicon.distribution, Some(bytes)));
         }
     }

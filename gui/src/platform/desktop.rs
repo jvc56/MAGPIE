@@ -186,22 +186,10 @@ pub(super) fn user_data_dir() -> Option<PathBuf> {
     Some(root_dir()?.join("data"))
 }
 
-/// The bytes of everything downloaded or built into the user data folder.
+/// The bytes of everything downloaded or built into the user data folder,
+/// a file several lexica share counted once.
 pub fn downloaded_data_bytes() -> u64 {
-    fn folder_bytes(folder: &Path) -> u64 {
-        let Ok(entries) = std::fs::read_dir(folder) else {
-            return 0;
-        };
-        entries
-            .filter_map(Result::ok)
-            .map(|entry| match entry.file_type() {
-                Ok(kind) if kind.is_dir() => folder_bytes(&entry.path()),
-                Ok(_) => entry.metadata().map_or(0, |metadata| metadata.len()),
-                Err(_) => 0,
-            })
-            .sum()
-    }
-    user_data_dir().map_or(0, |folder| folder_bytes(&folder))
+    user_data_dir().map_or(0, |folder| super::lexicon_files::bytes_once(&folder))
 }
 
 /// Empties the user data folder: downloaded lexica and built tables (D45).

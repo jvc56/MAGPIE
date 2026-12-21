@@ -15,7 +15,7 @@ use magpie_client::types::{
     WordmapStatus, LATEST_DATA_MANIFEST_URL,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
@@ -224,11 +224,14 @@ pub struct Download {
 }
 
 /// What a download installs, recorded once it finishes: each file's path
-/// and SHA-256, the release they are of, and whether it is an update.
+/// and SHA-256, the release they are of, whether it is an update, and
+/// whether it only puts in place files the app has the contents of, which
+/// says nothing (place_shared_files).
 struct Installs {
     files: Vec<(String, String)>,
     tag: String,
     update: bool,
+    quiet: bool,
 }
 
 /// A lexicon's opening book (D20), as the manifest gives it.
@@ -329,6 +332,80 @@ fn changed_files_in(
 
 pub fn changed_files(lexicon: &str) -> Vec<DataFile> {
     changed_files_in(&manifest(), &installed(), lexicon)
+}
+
+/// The contents the app has downloaded, by SHA-256.
+fn held_contents(installed: &Installed) -> BTreeSet<String> {
+    installed
+        .files
+        .values()
+        .map(|file| file.sha256.clone())
+        .collect()
+}
+
+/// The bytes a download of `files` fetches: each contents once, and none the
+/// app has already, which the engine puts in place from the file that has
+/// them rather than downloading.
+fn new_bytes(files: &[DataFile], held: &BTreeSet<String>) -> u64 {
+    let mut seen = BTreeSet::new();
+    files
+        .iter()
+        .filter(|file| !held.contains(&file.sha256) && seen.insert(file.sha256.clone()))
+        .map(|file| file.bytes)
+        .sum()
+}
+
+/// What downloading `lexicon` fetches.
+pub fn download_bytes(lexicon: &str) -> u64 {
+    new_bytes(&manifest().files_for(lexicon), &held_contents(&installed()))
+}
+
+/// What updating `lexicon` fetches, when the release has contents for it
+/// the app has nowhere. Changed files the app has the contents of are put
+/// in place by themselves (place_shared_files), with no update to offer.
+pub fn update_bytes(lexicon: &str) -> Option<u64> {
+    let held = held_contents(&installed());
+    let changed = changed_files(lexicon);
+    changed
+        .iter()
+        .any(|file| !held.contains(&file.sha256))
+        .then(|| new_bytes(&changed, &held))
+}
+
+/// The files of the downloaded lexica, but `except`, that the app has the
+/// contents of, or that `coming` brings, but not at their own path. A
+/// download places them too, as links to the file that has the contents
+/// (data_fetch_files), so a file several lexica share is downloaded for one
+/// and is there for all of them that the app has.
+fn shared_placements(
+    manifest: &DataManifest,
+    installed: &Installed,
+    except: Option<&str>,
+    coming: &[DataFile],
+) -> Vec<DataFile> {
+    let mut held = held_contents(installed);
+    held.extend(coming.iter().map(|file| file.sha256.clone()));
+    let mut placements: Vec<DataFile> = Vec::new();
+    for lexicon in &manifest.lexica {
+        // Downloaded: the app installed its word graph.
+        let downloaded = lexicon
+            .files
+            .iter()
+            .any(|file| file.path.ends_with(".kwg") && installed.files.contains_key(&file.path));
+        if Some(lexicon.name.as_str()) == except || !downloaded {
+            continue;
+        }
+        for file in &lexicon.files {
+            if held.contains(&file.sha256)
+                && installed_sha256(installed, &file.path).as_deref() != Some(&file.sha256)
+                && !coming.iter().any(|other| other.path == file.path)
+                && !placements.iter().any(|other| other.path == file.path)
+            {
+                placements.push(file.clone());
+            }
+        }
+    }
+    placements
 }
 
 /// Whether the manifest has another opening book for `lexicon` than the
@@ -720,12 +797,32 @@ impl AppState {
         self.download_files(name, files, true);
     }
 
-    fn download_files(mut self, name: String, files: Vec<DataFile>, update: bool) {
+    fn download_files(self, name: String, files: Vec<DataFile>, update: bool) {
+        self.start_download(name, files, update, false);
+    }
+
+    /// Puts in place, without downloading, the files of the downloaded
+    /// lexica whose contents the app has at another path: after a new
+    /// release lists a file one lexicon shares with another the app has.
+    /// Says nothing, and waits for the next chance while a download runs.
+    pub(crate) fn place_shared_files(self) {
+        let files = shared_placements(&manifest(), &installed(), None, &[]);
+        self.start_download(String::new(), files, false, true);
+    }
+
+    /// Downloads `files`, and with them, unless `quiet`, the files of the
+    /// other downloaded lexica that share their contents
+    /// (shared_placements).
+    fn start_download(mut self, name: String, mut files: Vec<DataFile>, update: bool, quiet: bool) {
         let Some(engine) = self.engine() else { return };
         if self.download.read().is_some() || files.is_empty() {
             return;
         }
         let manifest = manifest();
+        if !quiet {
+            let shared = shared_placements(&manifest, &installed(), Some(&name), &files);
+            files.extend(shared);
+        }
         let bytes = files.iter().map(|file| file.bytes).sum();
         self.download.set(Some(Download {
             lexicon: name.clone(),
@@ -746,6 +843,7 @@ impl AppState {
                 files: installs,
                 tag: manifest.tag.clone(),
                 update,
+                quiet,
             };
             self.follow_download(engine, started, name, done).await;
         });
@@ -777,6 +875,7 @@ impl AppState {
             files: vec![(book_path(&lexicon), book.sha256.clone())],
             tag: book.tag.clone(),
             update: false,
+            quiet: false,
         };
         spawn_forever(async move {
             let started = engine.download_book(request).await;
@@ -796,7 +895,9 @@ impl AppState {
     ) {
         if let Err(error) = started {
             self.download.set(None);
-            self.report(format!("Couldn't download {name}: {error}"));
+            if !installs.quiet {
+                self.report(format!("Couldn't download {name}: {error}"));
+            }
             return;
         }
         {
@@ -819,9 +920,13 @@ impl AppState {
                     download_error: Some(error),
                     ..
                 }) => {
-                    if !error.contains("cancelled") {
+                    if !error.contains("cancelled") && !installs.quiet {
                         self.report(format!("Couldn't download {name}: {error}"));
                     }
+                }
+                Ok(_) if installs.quiet => {
+                    record_installed(&installs.files, &installs.tag);
+                    self.refresh_lexica().await;
                 }
                 Ok(_) => {
                     record_installed(&installs.files, &installs.tag);
@@ -844,7 +949,10 @@ impl AppState {
                         self.note(format!("{ready} is ready."));
                     }
                 }
-                Err(error) => self.report(format!("Couldn't download {name}: {error}")),
+                Err(error) if !installs.quiet => {
+                    self.report(format!("Couldn't download {name}: {error}"));
+                }
+                Err(_) => {}
             }
         }
     }
@@ -895,6 +1003,9 @@ impl AppState {
                 if take_fetched_manifest(value) {
                     crate::platform::save_text(MANIFEST_FETCHED_FILE, &now.to_string());
                     *self.manifest_revision.write() += 1;
+                    if !crate::platform::WEB {
+                        self.place_shared_files();
+                    }
                 }
                 return;
             }
@@ -1348,6 +1459,85 @@ mod tests {
         }
         // The new edition's files aren't installed at all.
         assert!(!changed_files_in(&newer, &installed, "CSW27").is_empty());
+    }
+
+    /// NWL23 and CSW24 sharing one file, as a release lists the belief
+    /// networks every English lexicon uses: NWL23's word graph and the
+    /// shared file installed, and CSW24's word graph alone.
+    fn sharing() -> (DataManifest, Installed) {
+        let mut manifest = built_in_manifest().clone();
+        let shared = |path: &str| DataFile {
+            path: path.into(),
+            source: "lexica__NWL23.belief".into(),
+            sha256: "b".repeat(64),
+            bytes: 15_000_000,
+        };
+        for lexicon in &mut manifest.lexica {
+            if lexicon.name == "NWL23" || lexicon.name == "CSW24" {
+                lexicon
+                    .files
+                    .push(shared(&format!("lexica/{}.belief", lexicon.name)));
+            }
+        }
+        let mut installed = Installed::default();
+        let mut install = |path: &str, sha256: &str| {
+            installed.files.insert(
+                path.into(),
+                InstalledFile {
+                    sha256: sha256.into(),
+                    tag: manifest.tag.clone(),
+                },
+            );
+        };
+        for name in ["NWL23", "CSW24"] {
+            let kwg = manifest
+                .lexicon(name)
+                .unwrap()
+                .files
+                .iter()
+                .find(|file| file.path.ends_with(".kwg"))
+                .unwrap()
+                .clone();
+            install(&kwg.path, &kwg.sha256);
+        }
+        install("lexica/NWL23.belief", &"b".repeat(64));
+        (manifest, installed)
+    }
+
+    #[test]
+    fn a_shared_file_downloaded_for_one_lexicon_is_placed_for_the_others() {
+        let (manifest, installed) = sharing();
+        let placed = shared_placements(&manifest, &installed, None, &[]);
+        let paths: Vec<&str> = placed.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, ["lexica/CSW24.belief"]);
+        // A download of CSW24 brings it itself.
+        assert!(shared_placements(&manifest, &installed, Some("CSW24"), &[]).is_empty());
+        // A lexicon the app hasn't downloaded gets nothing placed.
+        let mut without_csw24 = installed.clone();
+        without_csw24
+            .files
+            .retain(|path, _| !path.contains("CSW24"));
+        assert!(shared_placements(&manifest, &without_csw24, None, &[]).is_empty());
+        // Contents a download brings are placed for the others with it.
+        let mut without_belief = installed.clone();
+        without_belief.files.remove("lexica/NWL23.belief");
+        let coming = manifest.lexicon("NWL23").unwrap().files.clone();
+        let placed = shared_placements(&manifest, &without_belief, Some("NWL23"), &coming);
+        let paths: Vec<&str> = placed.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(paths, ["lexica/CSW24.belief"]);
+    }
+
+    #[test]
+    fn contents_the_app_has_are_not_counted_in_what_a_download_fetches() {
+        let (manifest, _) = sharing();
+        let held = BTreeSet::from(["b".repeat(64)]);
+        let files = manifest.files_for("CSW24");
+        let all: u64 = files.iter().map(|file| file.bytes).sum();
+        assert_eq!(new_bytes(&files, &BTreeSet::new()), all);
+        assert_eq!(new_bytes(&files, &held), all - 15_000_000);
+        // Two files with the same contents in one download count once.
+        let twice = [files[0].clone(), files[0].clone()];
+        assert_eq!(new_bytes(&twice, &BTreeSet::new()), files[0].bytes);
     }
 
     #[test]
