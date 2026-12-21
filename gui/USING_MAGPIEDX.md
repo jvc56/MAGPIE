@@ -741,8 +741,6 @@ it.
 
 - **Word map**: makes move generation and sims much faster, for some disk
   space. Built automatically by default.
-- **Rack info table**: makes analysis slightly faster in some scenarios. It takes a few
-  minutes to build and a lot of disk space.
 - **Opening book**: precomputed sims of first moves.
 - **Definitions** (Defs): word definitions, used by Anagram Search,
   streaming mode, and the board (click a played tile to see the words

@@ -97,7 +97,7 @@ pub fn browser_is_mobile() -> bool {
 fn configure_request(config: &EngineConfig) -> Request {
     Request::Configure {
         wmp: config.budget.wordmap.wire_value().into(),
-        rit: config.budget.rack_info_table.wire_value().into(),
+        rit: magpie_types::TablePolicy::Off.wire_value().into(),
         threads: config.budget.threads.max(1),
         inference: config.budget.inference,
         census: config.budget.census,
@@ -681,18 +681,6 @@ impl Engine {
     pub async fn build_wordmap(&self, lexicon: &str) -> Result<(), EngineError> {
         self.call(Request::BuildWordmap {
             lexicon: lexicon.into(),
-            table: None,
-        })
-        .await
-        .map(|_| ())
-    }
-
-    /// Starts building `lexicon`'s rack info table (D13) from its leaves and
-    /// word map; `wordmap_status` follows it, with no stages.
-    pub async fn build_rack_info_table(&self, lexicon: &str) -> Result<(), EngineError> {
-        self.call(Request::BuildWordmap {
-            lexicon: lexicon.into(),
-            table: Some("rit".into()),
         })
         .await
         .map(|_| ())
@@ -771,9 +759,9 @@ impl Engine {
         self.call(Request::CancelWordmap).await.map(|_| ())
     }
 
-    /// Has the analysis let go of the tables it holds (word map, rack info
-    /// table, opening book), so their files can be deleted and their space
-    /// freed; an error while an analysis runs.
+    /// Has the analysis let go of the tables it holds (word map, opening
+    /// book), so their files can be deleted and their space freed; an error
+    /// while an analysis runs.
     pub async fn release_tables(&self) -> Result<(), EngineError> {
         self.call(Request::ReleaseTables).await.map(|_| ())
     }
@@ -1155,13 +1143,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn configure_never_turns_on_a_rack_info_table() {
+        // An engine that still has rack info tables defaults to auto, which
+        // builds one on first use; MAGPIEdx turns them off.
+        for budget in [desktop_budget(), web_budget(WebDevice::default())] {
+            let config = EngineConfig {
+                budget,
+                data_paths: Vec::new(),
+                engine_executable: None,
+                web_root: None,
+            };
+            let Request::Configure { rit, .. } = configure_request(&config) else {
+                panic!("not a configure request");
+            };
+            assert_eq!(rit, "false");
+        }
+    }
+
+    #[test]
     fn suggests_another_lexicon_of_the_language() {
         let lexica = vec![LexiconInfo {
             name: "FRA20".into(),
             distribution: "french".into(),
             has_wordmap: false,
             wordmap_supported: true,
-            has_rack_info_table: false,
             has_opening_book: false,
         }];
         assert_eq!(suggest_lexicon("FRA24", &lexica).as_deref(), Some("FRA20"));

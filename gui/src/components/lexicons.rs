@@ -21,7 +21,6 @@ struct Row {
     wordmap_supported: bool,
     has_wordmap: bool,
     wordmap_stale: bool,
-    has_rack_info_table: bool,
     /// Whether it has an opening book to download, whether it is there, and
     /// whether MAGPIE-DATA has another than the one there.
     book_available: bool,
@@ -45,7 +44,7 @@ struct LanguageGroup {
 }
 
 /// A lexicon's row: its name and what it is, then a badge for each of its
-/// word map, rack info table, opening book and definitions, in the same
+/// word map, opening book and definitions, in the same
 /// places on every row, each saying whether it is there and getting it
 /// when it isn't; a lexicon not downloaded has its download instead.
 #[component]
@@ -62,8 +61,6 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
         .as_ref()
         .filter(|running| running.lexicon == name && running.book);
     let build = building.as_ref().filter(|build| build.lexicon == name);
-    let wordmap_build = build.filter(|build| build.table != "rit");
-    let rit_build = build.filter(|build| build.table == "rit");
     let mut settings = state.settings;
     let default = settings.read().lexicon == name;
     rsx! {
@@ -130,7 +127,7 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
                         }
                     }
                     // The word map.
-                    if let Some(build) = wordmap_build {
+                    if let Some(build) = build {
                         span {
                             class: "lexicon-badge running",
                             style: "--done: {(build.fraction() * 100.0).round()}%;",
@@ -153,7 +150,7 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
                             title: "Word map is out of date: rebuild it",
                             onclick: {
                                 let name = name.clone();
-                                move |_| state.build_table(name.clone(), false)
+                                move |_| state.build_table(name.clone())
                             },
                             "↻ Word map"
                         }
@@ -166,30 +163,9 @@ fn LexiconRow(row: Row, busy: bool, definitions_revision: Signal<u32>) -> Elemen
                             title: if web { "Build a word map: faster move generation. It is built in this browser, which takes a minute or two, and kept in its storage (about 180 MB)." } else { "Build a word map: faster move generation. It is built on this computer and uses about 150 MB." },
                             onclick: {
                                 let name = name.clone();
-                                move |_| state.build_table(name.clone(), false)
+                                move |_| state.build_table(name.clone())
                             },
                             "+ Word map"
-                        }
-                    }
-                    // The rack info table.
-                    if rit_build.is_some() {
-                        span { class: "lexicon-badge running pulse", title: "Building the rack info table: a few minutes", "Rack info…" }
-                    } else if row.has_rack_info_table {
-                        span { class: "lexicon-badge ok", title: "Has a rack info table", "✓ Rack info" }
-                    } else if web || !row.wordmap_supported {
-                        span { class: "lexicon-badge none", "No rack info" }
-                    } else if !row.has_wordmap {
-                        span { class: "lexicon-badge need", title: "Build the word map first", "Rack info" }
-                    } else {
-                        button {
-                            class: "lexicon-badge get",
-                            disabled: busy,
-                            title: "Build a rack info table: slightly faster analysis. Takes a few minutes and about 1.9 GB of disk.",
-                            onclick: {
-                                let name = name.clone();
-                                move |_| state.build_table(name.clone(), true)
-                            },
-                            "+ Rack info"
                         }
                     }
                     // The opening book.
@@ -421,11 +397,7 @@ enum MenuItem {
 fn menu_items(row: &Row) -> Vec<MenuItem> {
     let mut items = Vec::new();
     let lexicon_bytes = crate::platform::lexicon_files::bytes(&row.name, LexiconFile::Lexicon);
-    for kind in [
-        LexiconFile::Wordmap,
-        LexiconFile::RackInfoTable,
-        LexiconFile::OpeningBook,
-    ] {
+    for kind in [LexiconFile::Wordmap, LexiconFile::OpeningBook] {
         let bytes = crate::platform::lexicon_files::bytes(&row.name, kind);
         if bytes > 0 {
             items.push(MenuItem::File(kind, bytes));
@@ -704,7 +676,6 @@ pub fn LexiconsDialog() -> Element {
                 && known.is_some_and(|known| known.wordmap_supported),
             has_wordmap: known.is_some_and(|known| known.has_wordmap),
             wordmap_stale: !web && crate::lexicons::wordmap_is_stale(name),
-            has_rack_info_table: known.is_some_and(|known| known.has_rack_info_table),
             book_available: !web && crate::lexicons::opening_book(name).is_some(),
             book_bytes: crate::lexicons::opening_book(name).map_or(0, |book| book.bytes),
             has_opening_book: known.is_some_and(|known| known.has_opening_book),
@@ -778,7 +749,6 @@ pub fn LexiconsDialog() -> Element {
         })
         .collect();
     let busy = download.is_some() || building.is_some();
-    let rack_info_tables = !web && state.settings.read().rack_info_table;
     let opening_books = !web && state.settings.read().opening_book;
     let default_lexicon = state.settings.read().lexicon.clone();
     rsx! {
@@ -829,15 +799,9 @@ pub fn LexiconsDialog() -> Element {
                 }
             }
         }
-        if !web && (!rack_info_tables || !opening_books) {
+        if !web && !opening_books {
             p { class: "muted small",
-                if !rack_info_tables && !opening_books {
-                    "Rack info tables and opening books are used if Settings ▸ Lookup tables turns them on."
-                } else if !rack_info_tables {
-                    "Rack info tables are used if Settings ▸ Lookup tables ▸ Use rack info tables is on."
-                } else {
-                    "Opening books are used if Settings ▸ Lookup tables ▸ Use opening books is on."
-                }
+                "Opening books are used if Settings ▸ Lookup tables ▸ Use opening books is on."
             }
         }
         if !web {
@@ -878,7 +842,7 @@ pub fn LexiconsDialog() -> Element {
 
 /// A word list to import as a lexicon (desktop): the file, a name, its
 /// language, and the lexicon of that language whose leaves it plays with.
-/// Its word map, rack info table and the rest are built in its row, as for
+/// Its word map and the rest are built in its row, as for
 /// any lexicon.
 #[component]
 fn WordListImport(busy: bool) -> Element {

@@ -11,7 +11,7 @@
 //! it in a folder of its own with a link to data/, since it reads and saves
 //! settings.txt in the current folder:
 //!
-//!   printf 'set -lex CSW21 -wmp false -rit false -pegadjust auto -inftemps auto -threads THREADS -sinfer false -scensus false -tliminfer false\nload game.gcg\ngoto end\ngoto 1\nrack DEIOSTU\ngsimulate -plies 2 -numplays 15 -iterations 30000 -tlim 0 -seed 3\n' | magpie
+//!   printf 'set -lex CSW21 -wmp false -pegadjust auto -inftemps auto -threads THREADS -sinfer false -scensus false -tliminfer false\nload game.gcg\ngoto end\ngoto 1\nrack DEIOSTU\ngsimulate -plies 2 -numplays 15 -iterations 30000 -tlim 0 -seed 3\n' | magpie
 //!
 //! Pin both to the same cores (taskset) and alternate them over several
 //! rounds: the machine's other work moves single runs by several percent.

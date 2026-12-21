@@ -457,7 +457,7 @@ Decided 2026-12-06. Where a decision was your answer, its "Why" says so; the res
 | D10 | Pin Dioxus to an exact 0.7 release (`=0.7.10` today) and install `dx` at the matching exact version in CI. Upgrade to 0.8 after v1, unless 0.8 is stable before Phase 1 starts. | — |
 | D11 | *Replaced by D32 and D43.* | — |
 | D12 | CI per PR: desktop contract tests, web contract tests in Chromium and Firefox, Playwright on Chromium and WebKit (including phone profiles), axe-core, and GUI component tests, in their own workflow. Safari nightly. The S21 and desktop webviews are tested manually per release. | — |
-| D13 | RIT: a desktop-only setting, off by default, set per context with the existing `-rit` and `-ritmmap` settings. Never on the web. `OPENING_BOOK.md` says the RIT may be removed from MAGPIE; if it is, the setting goes too. | — |
+| D13 | RIT: a desktop-only setting, off by default, set per context with the existing `-rit` and `-ritmmap` settings. Never on the web. `OPENING_BOOK.md` says the RIT may be removed from MAGPIE; if it is, the setting goes too. Superseded (December 2026): MAGPIE removed the RIT, and the setting went with it. | — |
 | D14 | After the Rust port, the web keeps the Emscripten C worker until Rust wasm threads work on stable Rust. | — |
 | D15 | Pausing a sim is a v1 feature. | — |
 | D16 | Untimed play against Magpie is in v1 (Phase 4), with challenge rules; the computer thinks within the current UI's untimed budget. Clocks, timed thinking, and Watch come later. | — |

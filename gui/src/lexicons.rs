@@ -341,21 +341,18 @@ pub fn book_changed(lexicon: &str) -> bool {
 
 /// A kind of a lexicon's files in the user data folder
 /// (platform/lexicon_files.rs): the lexicon itself (its word graph and the
-/// other files its download brought), its word map, its rack info table,
-/// and its opening book.
+/// other files its download brought), its word map, and its opening book.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LexiconFile {
     Lexicon,
     Wordmap,
-    RackInfoTable,
     OpeningBook,
 }
 
 impl LexiconFile {
-    pub const ALL: [LexiconFile; 4] = [
+    pub const ALL: [LexiconFile; 3] = [
         LexiconFile::Lexicon,
         LexiconFile::Wordmap,
-        LexiconFile::RackInfoTable,
         LexiconFile::OpeningBook,
     ];
 
@@ -364,7 +361,6 @@ impl LexiconFile {
         match self {
             LexiconFile::Lexicon => "word graph",
             LexiconFile::Wordmap => "word map",
-            LexiconFile::RackInfoTable => "rack info table",
             LexiconFile::OpeningBook => "opening book",
         }
     }
@@ -514,12 +510,9 @@ pub fn wordmap_build_note(lexicon: &str, stale: bool, web: bool) -> String {
 }
 
 impl AppState {
-    /// The engine's config, with the table settings (D13).
+    /// The engine's config, with the table settings.
     pub(crate) fn engine_config(&self) -> magpie_client::types::EngineConfig {
         let mut config = crate::platform::engine_config();
-        if !crate::platform::WEB && self.settings.read().rack_info_table {
-            config.budget.rack_info_table = magpie_client::types::TablePolicy::Auto;
-        }
         config.budget.opening_book = !crate::platform::WEB && self.settings.read().opening_book;
         config.budget.pool_shift = self.settings.read().pool_shift;
         if crate::platform::WEB && self.settings.read().web_wordmaps {
@@ -622,7 +615,7 @@ impl AppState {
             .wordmap_build
             .peek()
             .as_ref()
-            .map(|build| build.lexicon == lexicon && build.table != "rit");
+            .map(|build| build.lexicon == lexicon);
         match running {
             Some(true) => return,
             Some(false) => {
@@ -632,7 +625,7 @@ impl AppState {
             None => {}
         }
         self.note_wordmap_build(lexicon, wordmap_build_note(lexicon, stale, web));
-        self.start_table_build(lexicon.to_string(), false, false);
+        self.start_table_build(lexicon.to_string(), false);
     }
 
     /// Builds the word map a game started while another table was building
@@ -663,12 +656,6 @@ impl AppState {
                  This device may not have the memory for them."
             ));
         }
-    }
-
-    /// Turns the rack info table on or off (D13), in the running engine too.
-    pub fn set_rack_info_table(mut self, on: bool) {
-        self.settings.write().rack_info_table = on;
-        self.reconfigure();
     }
 
     /// Turns the desktop's word maps on or off, in the running engine too;
@@ -906,48 +893,36 @@ impl AppState {
         self.check_data_manifest(DAY_MS);
     }
 
-    /// Builds a lexicon's word map, or with `rack_info_table` its rack info
-    /// table (desktop), then lists the lexica again and says it's ready. A
-    /// word map built here is built again by itself when out of date.
-    pub fn build_table(self, name: String, rack_info_table: bool) {
-        self.start_table_build(name, rack_info_table, true);
+    /// Builds a lexicon's word map, then lists the lexica again and says
+    /// it's ready. A word map built here is built again by itself when out
+    /// of date.
+    pub fn build_table(self, name: String) {
+        self.start_table_build(name, true);
     }
 
-    /// As `build_table`, saying the table is ready when `announce`: a word
-    /// map building by itself said so as it started.
-    fn start_table_build(mut self, name: String, rack_info_table: bool, announce: bool) {
+    /// As `build_table`, saying the word map is ready when `announce`: a
+    /// word map building by itself said so as it started.
+    fn start_table_build(mut self, name: String, announce: bool) {
         let Some(engine) = self.engine() else { return };
         if self.wordmap_build.read().is_some() {
             return;
         }
-        let what = if rack_info_table {
-            "rack info table"
-        } else {
-            "word map"
-        };
         self.wordmap_build.set(Some(WordmapStatus {
             lexicon: name.clone(),
-            table: if rack_info_table { "rit" } else { "wordmap" }.into(),
+            table: "wordmap".into(),
             ..WordmapStatus::default()
         }));
         if crate::platform::WEB {
             crate::platform::save_text(WORDMAP_BUILD_FILE, &name);
         }
         spawn_forever(async move {
-            let started = if rack_info_table {
-                engine.build_rack_info_table(&name).await
-            } else {
-                engine.build_wordmap(&name).await
-            };
-            if let Err(error) = started {
+            if let Err(error) = engine.build_wordmap(&name).await {
                 self.wordmap_build.set(None);
                 if crate::platform::WEB {
                     crate::platform::save_text(WORDMAP_BUILD_FILE, "");
                 }
-                if !rack_info_table {
-                    self.end_wordmap_build_note(&name, false);
-                }
-                self.report(format!("Couldn't build the {name} {what}: {error}"));
+                self.end_wordmap_build_note(&name, false);
+                self.report(format!("Couldn't build the {name} word map: {error}"));
                 self.build_pending_wordmap();
                 return;
             }
@@ -969,15 +944,13 @@ impl AppState {
                     build_error: Some(error),
                     ..
                 }) => {
-                    if !rack_info_table {
-                        self.end_wordmap_build_note(&name, false);
-                    }
+                    self.end_wordmap_build_note(&name, false);
                     if !error.contains("cancelled") {
-                        self.report(format!("Couldn't build the {name} {what}: {error}"));
+                        self.report(format!("Couldn't build the {name} word map: {error}"));
                     }
                 }
                 Ok(_) => {
-                    if let (false, Some(sha256)) = (rack_info_table, kwg_sha256(&name)) {
+                    if let Some(sha256) = kwg_sha256(&name) {
                         let mut built = built_wordmaps();
                         built.insert(name.clone(), sha256);
                         if let Ok(text) = serde_json::to_string(&built) {
@@ -987,18 +960,14 @@ impl AppState {
                     self.refresh_lexica().await;
                     // The note following the build says it's built once
                     // the lexica say the word map is there.
-                    if !rack_info_table {
-                        self.end_wordmap_build_note(&name, true);
-                    }
+                    self.end_wordmap_build_note(&name, true);
                     if announce {
-                        self.note(format!("The {name} {what} is ready."));
+                        self.note(format!("The {name} word map is ready."));
                     }
                 }
                 Err(error) => {
-                    if !rack_info_table {
-                        self.end_wordmap_build_note(&name, false);
-                    }
-                    self.report(format!("Couldn't build the {name} {what}: {error}"));
+                    self.end_wordmap_build_note(&name, false);
+                    self.report(format!("Couldn't build the {name} word map: {error}"));
                 }
             }
             self.build_pending_wordmap();
@@ -1097,7 +1066,7 @@ impl AppState {
                     .map(|entry| entry.files.iter().map(|file| file.path.clone()).collect())
                     .unwrap_or_default(),
                 LexiconFile::OpeningBook => vec![book_path(&lexicon)],
-                LexiconFile::Wordmap | LexiconFile::RackInfoTable => Vec::new(),
+                LexiconFile::Wordmap => Vec::new(),
             };
             forget_installed(&deleted);
         }

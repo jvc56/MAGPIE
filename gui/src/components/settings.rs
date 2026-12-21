@@ -1576,12 +1576,6 @@ fn lookup_settings(state: AppState, current: &Settings) -> Element {
                 onchange: move |checked| state.set_build_wordmaps(checked),
             }
             CheckSetting {
-                label: "Use rack info tables",
-                title: "Faster analysis, for about 1.9 GB of disk and memory per lexicon. Build them in Lexicons.",
-                checked: current.rack_info_table,
-                onchange: move |checked| state.set_rack_info_table(checked),
-            }
-            CheckSetting {
                 label: "Use opening books",
                 title: "A sim of a position the lexicon's opening book has (a game's first move) shows the results simulated ahead of time, when the book is downloaded and was made for the game's lexicon, board and rules. Download books in Lexicons (CSW24, about 1.3 GB).",
                 checked: current.opening_book,

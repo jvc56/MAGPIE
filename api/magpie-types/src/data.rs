@@ -226,7 +226,7 @@ pub struct CommandStatus {
 #[serde(rename_all = "camelCase")]
 pub struct WordmapStatus {
     pub lexicon: String,
-    /// `wordmap`, or `rit` for a rack info table, which reports no stages.
+    /// `wordmap`.
     #[serde(default)]
     pub table: String,
     pub stage: u32,

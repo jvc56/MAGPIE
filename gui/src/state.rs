@@ -730,9 +730,6 @@ pub struct Settings {
     pub follow_top_lexicon: String,
     /// How a played tile shows who played it.
     pub tile_owner: TileOwner,
-    /// Whether the engine loads a lexicon's rack info table (D13, desktop):
-    /// faster, for about 1.9 GB of disk and memory.
-    pub rack_info_table: bool,
     /// Whether a sim at a game's first move shows the opening book's
     /// results, when the lexicon has a book (D20, desktop).
     #[serde(default)]
@@ -1460,7 +1457,6 @@ impl Default for Settings {
             follow_top_woogles: false,
             follow_top_lexicon: String::new(),
             tile_owner: TileOwner::None,
-            rack_info_table: false,
             opening_book: true,
             pool_shift: magpie_client::types::PoolShift::Exact,
             wordmaps: true,
@@ -5050,6 +5046,19 @@ mod tests {
         assert_eq!(settings.scores_text_size, PANEL_TEXT_SIZES.0);
         settings.step_panel_text(PanelId::Scores, 0);
         assert_eq!(settings.scores_text_size, 100);
+    }
+
+    #[test]
+    fn settings_saved_with_rack_info_tables_on_still_load() {
+        // Earlier versions saved the setting MAGPIE dropped with its rack
+        // info tables; the rest of what they saved loads as it was.
+        let old: Settings = serde_json::from_str(
+            r#"{"rackInfoTable": true, "numPlays": 40, "openingBook": false}"#,
+        )
+        .unwrap();
+        assert_eq!((old.num_plays, old.opening_book), (40, false));
+        let saved = serde_json::to_string(&old).unwrap();
+        assert!(!saved.contains("rackInfoTable"));
     }
 
     #[test]
