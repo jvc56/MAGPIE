@@ -18,6 +18,8 @@
 #define POOLED_OPENINGS_EXTENSION ".pooled.jsonl"
 #define OPENING_BOOK_EXTENSION ".obk"
 #define LEXICON_LANGUAGE_EXTENSION ".language"
+#define BELIEF_NET_EXTENSION ".belief"
+#define BELIEF_OBSERVER_NET_EXTENSION ".beliefobs"
 
 typedef enum {
   DATA_FILEPATH_TYPE_KWG,
@@ -42,6 +44,10 @@ typedef enum {
   // The letter distribution of a lexicon imported from a word list, beside
   // its word graph (lexicon_languages.h).
   DATA_FILEPATH_TYPE_LEXICON_LANGUAGE,
+  // The belief network of a lexicon and its observer network, beside the
+  // lexicon's word graph (belief_sim.h).
+  DATA_FILEPATH_TYPE_BELIEF_NET,
+  DATA_FILEPATH_TYPE_BELIEF_OBSERVER_NET,
 } data_filepath_t;
 
 char *get_filepath(const char *data_path, const char *data_name,

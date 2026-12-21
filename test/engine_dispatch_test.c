@@ -1124,6 +1124,16 @@ static void test_engine_peg_partial_opponent_rack(MagpieEngine *engine) {
   free(gcg);
 }
 
+// Runs `request`, which starts with id `id`, to its finished event.
+static char *run_to_finished(MagpieEngine *engine, const char *request,
+                             int id) {
+  char *started = get_formatted_string("{\"id\":%d,\"started\":true}", id);
+  assert_reply_has(engine, request, started);
+  free(started);
+  bool saw_snapshot = false;
+  return poll_until_finished(engine, &saw_snapshot);
+}
+
 static void test_engine_infer(MagpieEngine *engine) {
   ErrorStack *errors = error_stack_create();
   char *gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
@@ -1165,7 +1175,44 @@ static void test_engine_infer(MagpieEngine *engine) {
       !has_substring(finished, "\"fullBag\":{\"tiles\":100,")) {
     log_fatal("unexpected inference summary: %s", finished);
   }
+  // MAGPIE's own inference, with nothing known of the rack.
+  if (!has_substring(finished, "\"source\":\"magpie\",\"known\":\"\",") ||
+      has_substring(finished, "\"fallback\":")) {
+    log_fatal("unexpected inference source: %s", finished);
+  }
   free(finished);
+
+  // With -ibelief, a lexicon without belief networks (the test data has
+  // none) is inferred as without it, and the inference says why; turned off
+  // again, it says nothing of them.
+  for (int belief_on = 1; belief_on >= 0; belief_on--) {
+    sb = string_builder_create();
+    string_builder_add_formatted_string(
+        sb,
+        "{\"id\":%d,\"type\":\"analyze\",\"kind\":\"infer\","
+        "\"lexicon\":\"CSW21\",\"eventIndex\":1,"
+        "\"options\":{\"ibelief\":\"%s\"},\"gcg\":",
+        62 - belief_on, belief_on ? "true" : "false");
+    errors = error_stack_create();
+    gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
+    assert(error_stack_is_empty(errors));
+    error_stack_destroy(errors);
+    string_builder_add_json_string(sb, gcg);
+    string_builder_add_char(sb, '}');
+    free(gcg);
+    analyze = string_builder_dump_and_destroy(sb, NULL);
+    finished = run_to_finished(engine, analyze, 62 - belief_on);
+    free(analyze);
+    if (!has_substring(finished, "\"inference\":{\"played\":\"AEITW\","
+                                 "\"exchanged\":0,\"score\":24,") ||
+        !has_substring(finished, "\"leaves\":[{\"leave\":\"") ||
+        has_substring(finished, "\"fallback\":\"no belief networks for "
+                                "CSW21\",") != (belief_on == 1) ||
+        !has_substring(finished, "\"source\":\"magpie\",")) {
+      log_fatal("unexpected inference without belief networks: %s", finished);
+    }
+    free(finished);
+  }
 }
 
 // The first position of success.gcg, Tim on turn with `rack`, and an
@@ -1187,16 +1234,6 @@ static char *first_turn_request(int id, const char *kind, const char *rack,
   string_builder_add_char(sb, '}');
   free(gcg);
   return string_builder_dump_and_destroy(sb, NULL);
-}
-
-// Runs `request`, which starts with id `id`, to its finished event.
-static char *run_to_finished(MagpieEngine *engine, const char *request,
-                             int id) {
-  char *started = get_formatted_string("{\"id\":%d,\"started\":true}", id);
-  assert_reply_has(engine, request, started);
-  free(started);
-  bool saw_snapshot = false;
-  return poll_until_finished(engine, &saw_snapshot);
 }
 
 // A record that knows some tiles only by count, as one reconstructed from

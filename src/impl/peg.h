@@ -104,6 +104,15 @@ typedef void (*PegOnScenarioDone)(int stage_idx, int cand_rank,
                                   int scenario_idx, int32_t mover_total,
                                   int64_t weight, void *user_data);
 
+// How likely the opponent is to hold `opp_rack` (counts by machine letter,
+// ld_size of them), given that the tiles the mover cannot see are `unseen`
+// and the rest of them are in the bag: any value in proportion to the chance,
+// 0 for a rack it cannot hold, or a negative value when it cannot say, which
+// leaves every rack weighed alike (see PegArgs.opp_rack_chance).
+typedef double (*PegOppRackChance)(const uint8_t *opp_rack,
+                                   const uint8_t *unseen, int ld_size,
+                                   void *data);
+
 // ----- Solver inputs ----------------------------------------------------
 
 // Thread-safe, caller-owned live view of the in-progress ranking (see below).
@@ -300,6 +309,17 @@ typedef struct PegArgs {
   // as when `game` holds the opponent's actual rack (autoplay).
   bool opp_rack_known;
 
+  // Optional: what the mover believes of the opponent's rack, in place of
+  // every ordered draw of the unseen tiles being equally likely. The root
+  // solve asks opp_rack_chance once for each way the bag could be, and weighs
+  // each of the bag's ordered draws by the chance of the opponent rack it
+  // leaves divided by the number of such draws, so that the orders of one
+  // bag stay equally likely. Ignored with opp_rack_known or eval_bag_order;
+  // nested players deal uniformly. NULL (peg_args_fill) weighs every ordered
+  // draw alike. PegResult.opp_rack_weighted says whether it was used.
+  PegOppRackChance opp_rack_chance;
+  void *opp_rack_chance_data;
+
   // Timed-cascade refinements, each false (today's cascade) in a
   // zero-initialized PegArgs:
   // - first_win_intermediate: the halving stages before the last solve their
@@ -448,6 +468,8 @@ static inline void peg_args_fill(
   peg_args->first_win = first_win;
   peg_args->early_cutoff = early_cutoff;
   peg_args->opp_rack_known = opp_rack_known;
+  peg_args->opp_rack_chance = NULL;
+  peg_args->opp_rack_chance_data = NULL;
   peg_args->first_win_intermediate = first_win_intermediate;
   peg_args->skip_noncutting_stages = skip_noncutting_stages;
   peg_args->final_stage_cutoff = final_stage_cutoff;
@@ -496,7 +518,9 @@ typedef struct PegRankedCand {
   double mean_spread;  // signed (mover - opp), in points
   int64_t weight_sum;  // labeled ordered-draw count = perm(unseen, bag_size),
                        // the "weighted orderings" denominator (constant across
-                       // all plays in a position)
+                       // all plays in a position); with
+                       // PegArgs.opp_rack_chance, those draws each weighed in
+                       // units of 2^-30 of a draw (the same for every play)
   int64_t win_count;   // labeled bag-orderings won (leaf value > 0)
   int64_t tie_count;   // labeled bag-orderings tied (leaf value == 0); losses
                        // are weight_sum - win_count - tie_count
@@ -569,6 +593,9 @@ typedef struct PegResult {
   // peg_solve. Index i = stage i; n_stage_history grows as stages complete.
   int n_stage_history;
   PegStageSnapshot stage_history[PEG_POLL_MAX_STAGES];
+
+  // Whether the root solve weighed the bags by PegArgs.opp_rack_chance.
+  bool opp_rack_weighted;
 
   // How many times a nested search handed the rest of its loop to idle threads.
   int n_lends;
