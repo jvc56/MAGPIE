@@ -20,6 +20,10 @@ use magpie_client::{AnalysisHandle, Engine};
 use serde::{Deserialize, Serialize};
 use std::rc::Rc;
 
+/// The most endgame lines a solve lists: the engine's limit
+/// (endgame.h's `MAX_ENDGAME_DISPLAY_PVS`).
+pub const ENDGAME_MAX_LINES: u32 = 100;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     History,
@@ -944,6 +948,7 @@ pub struct Settings {
     pub steer_bag: u32,
     /// The endgame solver (-eplies, -etopk, -etlim; 0: no limit).
     pub endgame_plies: u32,
+    /// From 1 to ENDGAME_MAX_LINES.
     pub endgame_lines: u32,
     pub endgame_seconds: u64,
     /// The pre-endgame solver: its endgame depth (-pegplies; 0: to the
@@ -2303,6 +2308,10 @@ pub struct AppState {
     /// Draws of finished pre-endgame solves, by analysis key and play, for
     /// turns whose solve the engine holds no longer.
     pub draw_cache: Signal<crate::components::peg_outcomes::DrawCache>,
+    /// What failed challenges cost their challengers, by what each depends
+    /// on (challenge_cost.rs), once Analyze game costed them.
+    pub challenge_costs:
+        Signal<std::collections::HashMap<String, crate::challenge_cost::ChallengeCost>>,
     /// Pre-endgame draws whose endgames were solved exactly when opened,
     /// by lexicon and position (peg_outcomes.rs).
     pub solved_lines:
@@ -2423,6 +2432,7 @@ impl AppState {
             heat_source: Signal::new(None),
             heat_cache: Signal::new(Default::default()),
             draw_cache: Signal::new(Default::default()),
+            challenge_costs: Signal::new(Default::default()),
             solved_lines: Signal::new(Default::default()),
             lexicon_import: Signal::new(false),
             words_search: Signal::new(Default::default()),
@@ -3567,7 +3577,7 @@ impl AppState {
         let settings = self.settings.read().clone();
         let params = EndgameParams {
             plies: settings.endgame_plies.clamp(1, 25),
-            lines: settings.endgame_lines.clamp(1, 10),
+            lines: settings.endgame_lines.clamp(1, ENDGAME_MAX_LINES),
             seconds: settings.endgame_seconds,
             rack: (!rack.is_empty()).then_some(rack),
             played: self.played().map(|played| played.text),
@@ -4536,6 +4546,42 @@ impl AppState {
 
     fn set_rack_order(mut self, order: Vec<String>) {
         self.rack_order.set(order);
+        // The tiles put down from the rack come from tiles of their letters
+        // in the new order: the last ones, where move_rack_tile puts them,
+        // in the order they were put down.
+        let letters = self.rack_letters();
+        let places: Vec<Option<usize>> = {
+            let draft = self.draft.read();
+            let mut left = vec![true; letters.len()];
+            let mut places = vec![None; draft.len()];
+            for (tile_idx, tile) in draft.iter().enumerate().rev() {
+                if tile.from.is_none() {
+                    continue;
+                }
+                let used = tile.rack_letter();
+                let place = (0..letters.len())
+                    .rev()
+                    .find(|&index| left[index] && letters[index] == used);
+                if let Some(place) = place {
+                    left[place] = false;
+                }
+                places[tile_idx] = place;
+            }
+            places
+        };
+        let changed = self
+            .draft
+            .read()
+            .iter()
+            .zip(&places)
+            .any(|(tile, place)| tile.from.is_some() && tile.from != *place);
+        if changed {
+            for (tile, place) in self.draft.write().iter_mut().zip(places) {
+                if tile.from.is_some() {
+                    tile.from = place;
+                }
+            }
+        }
     }
 }
 

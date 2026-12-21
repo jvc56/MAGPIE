@@ -233,6 +233,11 @@ pub struct DraftTile {
     pub col: usize,
     /// The letter it plays: upper case, or a blank's letter in lower case.
     pub letter: String,
+    /// The rack tile it came from, by its place in `rack_letters`, when it
+    /// was tapped or dragged from the rack: the rack shows the others,
+    /// not the first of its letter. A typed tile is the first of its
+    /// letter left.
+    pub from: Option<usize>,
 }
 
 impl DraftTile {
@@ -265,6 +270,8 @@ pub struct PendingBlank {
     pub row: usize,
     pub col: usize,
     pub blank: bool,
+    /// The rack tile a blank came from (DraftTile::from).
+    pub from: Option<usize>,
 }
 
 impl AppState {
@@ -277,26 +284,63 @@ impl AppState {
     /// The rack tiles still to play, in their shown order: the rack minus
     /// the draft's tiles.
     pub fn remaining_rack(&self) -> Vec<String> {
-        let mut letters = self.rack_letters();
-        for tile in self.draft.read().iter() {
-            let used = tile.rack_letter();
-            if let Some(index) = letters.iter().position(|letter| *letter == used) {
-                letters.remove(index);
+        let letters = self.rack_letters();
+        self.remaining_places(&letters)
+            .into_iter()
+            .map(|index| letters[index].clone())
+            .collect()
+    }
+
+    /// The places in `letters` (`rack_letters`) of the tiles still to play:
+    /// each tile put down takes the rack tile it came from, and a typed one
+    /// the first of its letter left.
+    fn remaining_places(&self, letters: &[String]) -> Vec<usize> {
+        let draft = self.draft.read();
+        let mut left = vec![true; letters.len()];
+        let mut taken = vec![false; draft.len()];
+        for (tile_idx, tile) in draft.iter().enumerate() {
+            let own = tile.from.filter(|&from| {
+                left.get(from) == Some(&true) && letters[from] == tile.rack_letter()
+            });
+            if let Some(from) = own {
+                left[from] = false;
+                taken[tile_idx] = true;
             }
         }
-        letters
+        for (tile_idx, tile) in draft.iter().enumerate() {
+            if taken[tile_idx] {
+                continue;
+            }
+            let used = tile.rack_letter();
+            if let Some(index) =
+                (0..letters.len()).find(|&index| left[index] && letters[index] == used)
+            {
+                left[index] = false;
+            }
+        }
+        (0..letters.len()).filter(|&index| left[index]).collect()
     }
 
     /// The tiles the rack shows: those still to play, and with nothing put
     /// down, less the tiles of the selected move the board shows, which
     /// come from the rack as tiles put down do.
     pub fn rack_shown(&self) -> Vec<String> {
-        let mut letters = self.remaining_rack();
+        let letters = self.rack_letters();
+        self.shown_places(&letters)
+            .into_iter()
+            .map(|index| letters[index].clone())
+            .collect()
+    }
+
+    /// The places in `letters` (`rack_letters`) of the tiles the rack
+    /// shows, in order (rack_shown).
+    fn shown_places(&self, letters: &[String]) -> Vec<usize> {
+        let mut shown = self.remaining_places(letters);
         if !self.draft.read().is_empty() || !self.rack_known() {
-            return letters;
+            return shown;
         }
         let Some(choice) = self.selected_choice() else {
-            return letters;
+            return shown;
         };
         for (_, _, letter) in choice.mv.placed_tiles() {
             let used = if letter.chars().any(char::is_lowercase) {
@@ -304,13 +348,20 @@ impl AppState {
             } else {
                 letter.to_string()
             };
-            if let Some(index) = letters.iter().position(|each| {
-                *each == used || magpie_client::types::display_letter(each) == used
+            if let Some(at) = shown.iter().position(|&index| {
+                letters[index] == used
+                    || magpie_client::types::display_letter(&letters[index]) == used
             }) {
-                letters.remove(index);
+                shown.remove(at);
             }
         }
-        letters
+        shown
+    }
+
+    /// The place in `rack_letters` of the tile the rack shows at `shown`.
+    fn rack_place(&self, shown: usize) -> Option<usize> {
+        let letters = self.rack_letters();
+        self.shown_places(&letters).get(shown).copied()
     }
 
     fn square_is_open(&self, row: usize, col: usize) -> bool {
@@ -534,11 +585,18 @@ impl AppState {
     }
 
     /// Puts down `letter` (a blank's in lower case) on an open square.
-    fn put(mut self, row: usize, col: usize, letter: String) {
+    /// Puts `letter` on the square, from the rack tile at `from` (its
+    /// place in `rack_letters`), or typed.
+    fn put(mut self, row: usize, col: usize, letter: String, from: Option<usize>) {
         if !self.square_is_open(row, col) {
             return;
         }
-        self.draft.write().push(DraftTile { row, col, letter });
+        self.draft.write().push(DraftTile {
+            row,
+            col,
+            letter,
+            from,
+        });
         self.show_draft();
     }
 
@@ -740,11 +798,13 @@ impl AppState {
         }
         let held = self.held_tile();
         if let Some(HeldTile { letter, index }) = held {
+            // The tile picked, not the first of its letter.
+            let from = self.rack_place(index);
             self.drop_pick(index);
             if letter == "?" {
-                self.ask_blank(row, col);
+                self.ask_blank(row, col, from);
             } else {
-                self.put(row, col, letter);
+                self.put(row, col, letter, from);
             }
             return;
         }
@@ -770,11 +830,12 @@ impl AppState {
         self.show_draft();
     }
 
-    fn ask_blank(mut self, row: usize, col: usize) {
+    fn ask_blank(mut self, row: usize, col: usize, from: Option<usize>) {
         self.blank_pending.set(Some(PendingBlank {
             row,
             col,
             blank: true,
+            from,
         }));
         self.dialog.set(Some(Dialog::BlankPicker));
     }
@@ -792,6 +853,7 @@ impl AppState {
             row: cursor.row,
             col: cursor.col,
             blank: false,
+            from: None,
         }));
         self.dialog.set(Some(Dialog::LetterPicker));
     }
@@ -829,13 +891,17 @@ impl AppState {
                 if !self.square_is_open(row, col) {
                     return;
                 }
+                // The tile dragged, not the first of its letter.
+                let from = index
+                    .as_u64()
+                    .and_then(|index| self.rack_place(index as usize));
                 if let Some(index) = index.as_u64() {
                     self.drop_pick(index as usize);
                 }
                 if letter == "?" {
-                    self.ask_blank(row, col);
+                    self.ask_blank(row, col, from);
                 } else {
-                    self.put(row, col, letter);
+                    self.put(row, col, letter, from);
                 }
             }
             (
@@ -881,14 +947,16 @@ impl AppState {
                 row,
                 col,
                 blank: true,
+                from,
             }) => {
-                self.put(row, col, letter.to_lowercase());
+                self.put(row, col, letter.to_lowercase(), from);
                 self.advance_typing_from(row, col);
             }
             Some(PendingBlank {
                 row,
                 col,
                 blank: false,
+                ..
             }) => self.type_tile(row, col, letter.to_uppercase(), false),
             None => {}
         }
@@ -1062,7 +1130,7 @@ impl AppState {
             return false;
         };
         if typed == '?' {
-            self.ask_blank(cursor.row, cursor.col);
+            self.ask_blank(cursor.row, cursor.col, None);
             return true;
         }
         if !typed.is_alphabetic() {
@@ -1109,7 +1177,7 @@ impl AppState {
                 return;
             }
         };
-        self.put(row, col, letter);
+        self.put(row, col, letter, None);
         self.advance_typing_from(row, col);
     }
 
@@ -1209,6 +1277,31 @@ mod tests {
             assert_eq!(picked(&state), [0]);
             state.shuffle_rack();
             assert!(state.held_tiles().is_empty());
+        });
+    }
+
+    /// A tile put down leaves the rack from where it was: of two E's, the
+    /// second put down leaves the first in its place, and a reorder after
+    /// keeps the tile put down its own.
+    #[test]
+    fn a_tile_put_down_is_the_one_tapped() {
+        with_state(|mut state| {
+            state
+                .record
+                .set(Some(crate::score_edit::tests::record(&[[0, 0]])));
+            state.rack.set("EAE".into());
+            state
+                .rack_order
+                .set(vec!["E".into(), "A".into(), "E".into()]);
+            state.tap_rack_tile(2, "E".into());
+            state.tap_square(7, 7);
+            assert_eq!(state.draft.read()[0].from, Some(2));
+            assert_eq!(state.rack_shown(), ["E", "A"]);
+            assert_eq!(state.remaining_places(&state.rack_letters()), [0, 1]);
+            // Moving the A before the E left: the tile put down stays the
+            // last E's.
+            assert_eq!(state.move_rack_tile(1, 0), Some(0));
+            assert_eq!(state.rack_shown(), ["A", "E"]);
         });
     }
 

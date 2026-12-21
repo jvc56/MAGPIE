@@ -498,6 +498,8 @@ impl Layout {
                     let above = slot
                         .checked_sub(1)
                         .map(|above| &mut self.columns[column].slots[above]);
+                    // The rack's size is its height, not a share.
+                    let above = above.filter(|above| above.panels != [PanelId::Rack]);
                     if let (Some(share), Some(above)) = (share, above) {
                         if let Some(size) = above.size.as_mut() {
                             *size += share;
@@ -744,15 +746,23 @@ impl Layout {
         true
     }
 
+    /// The height the rack's divider was last dragged to, in pixels: the
+    /// least its panel is (app.rs), its tiles growing into it, in two rows
+    /// once it is tall enough for them (assets/dock.js, centerRack). It is
+    /// never shorter than its tiles need.
+    pub fn rack_height(slot: &Slot) -> Option<f64> {
+        slot.size.filter(|_| slot.panels == [PanelId::Rack])
+    }
+
     /// Each slot's CSS `flex` in its column. The rack is as tall as its
-    /// content. Another panel sized by the user keeps its weight; an unsized one that fills takes the mean of the
+    /// content, or its divider's height (rack_height). Another panel sized by the user keeps its weight; an unsized one that fills takes the mean of the
     /// sized ones' weights (or 1), and the rest are as tall as their
     /// content. A column with nothing to fill lets its last panel take the
     /// room left.
     pub fn slot_flex(column: &Column) -> Vec<String> {
-        // The rack is as tall as its tiles and arrows, whatever its divider
-        // was dragged to: shorter, it cut them off, and taller it only
-        // padded them.
+        // The rack is as tall as its tiles and arrows, or as its divider
+        // was dragged to (rack_height): it takes no share of the column,
+        // which would cut them off when the window is short.
         let rack = |slot: &Slot| slot.panels == [PanelId::Rack];
         let sized: Vec<f64> = column
             .slots

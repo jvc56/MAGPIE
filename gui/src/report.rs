@@ -4,7 +4,10 @@
 //! the game's history when the game is opened again, and its totals make a
 //! folder's summary.
 
-use crate::game_analysis::{endgame_points_grade, grade_turn, Grade, GradeRules, TurnGrade};
+use crate::challenge_cost::{graded_player, ChallengeCost, CostBasis};
+use crate::game_analysis::{
+    challenge_grade, endgame_points_grade, grade_turn, Grade, GradeRules, TurnGrade,
+};
 use crate::review::SavedAnalysis;
 use crate::state::{AnalysisKind, AppState, Choice, Settings};
 use dioxus::prelude::*;
@@ -44,8 +47,63 @@ pub struct AnalysisReport {
     pub players: [String; 2],
     pub analyzed: [bool; 2],
     pub turns: Vec<ReportTurn>,
+    /// The challenges that failed and what each cost its challenger
+    /// (challenge_cost.rs); the engine's reports have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub challenges: Vec<ReportChallenge>,
     pub totals: Vec<ReportTotals>,
     pub complete: bool,
+}
+
+/// A challenge that failed, graded as its challenger's mistake: the play
+/// challenged stood, and its player took the bonus.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReportChallenge {
+    /// The bonus's event in the game, from 0: the history row after the
+    /// play challenged.
+    pub event: usize,
+    /// The challenger.
+    pub player: usize,
+    /// The play challenged, as players write it.
+    pub play: String,
+    pub points: i32,
+    /// What decided its win % cost: `table`, `draws` or `result`.
+    pub basis: String,
+    pub bag: u32,
+    /// The challenger's win %, had they not challenged and having paid
+    /// the bonus.
+    pub win_before: f64,
+    pub win_after: f64,
+    /// As a turn's grade.
+    pub grade: String,
+    pub wpl: f64,
+    pub eql: f64,
+    #[serde(default)]
+    pub mi: f64,
+}
+
+impl ReportChallenge {
+    fn cost(&self) -> ChallengeCost {
+        ChallengeCost {
+            play: self.play.clone(),
+            points: self.points,
+            basis: CostBasis::from_label(&self.basis),
+            bag: self.bag,
+            win_before: self.win_before,
+            win_after: self.win_after,
+        }
+    }
+
+    /// Its grade, as the history shows it beside the bonus.
+    pub fn grade(&self) -> Option<TurnGrade> {
+        let grade = Grade::ALL
+            .into_iter()
+            .find(|grade| grade_label(*grade) == self.grade)?;
+        Some(TurnGrade {
+            grade,
+            ..challenge_grade(&self.cost(), true, true)
+        })
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -166,6 +224,15 @@ impl AnalysisReport {
     /// move is left out, as is one not graded.
     pub fn grades(&self, record: &GameRecord) -> HashMap<usize, TurnGrade> {
         let events = record.events();
+        let challenges = self
+            .challenges
+            .iter()
+            .filter(|challenge| {
+                crate::challenge_cost::is_bonus_event(&events, challenge.event)
+                    && graded_player(&events, challenge.event) == challenge.player
+                    && events[challenge.event].score == challenge.points
+            })
+            .filter_map(|challenge| Some((challenge.event, challenge.grade()?)));
         self.turns
             .iter()
             .filter(|turn| {
@@ -174,6 +241,7 @@ impl AnalysisReport {
                     .is_some_and(|event| event.player == turn.player)
             })
             .filter_map(|turn| Some((turn.event, turn.grade()?)))
+            .chain(challenges)
             .collect()
     }
 }
@@ -308,8 +376,13 @@ fn report_move(choice: &Choice) -> ReportMove {
     }
 }
 
-/// Each player's totals over `turns`, for the players `analyzed`.
-fn totals(turns: &[ReportTurn], analyzed: [bool; 2]) -> Vec<ReportTotals> {
+/// Each player's totals over `turns`, for the players `analyzed`, with what
+/// their failed `challenges` lost (which are no turns of theirs).
+fn totals(
+    turns: &[ReportTurn],
+    challenges: &[ReportChallenge],
+    analyzed: [bool; 2],
+) -> Vec<ReportTotals> {
     (0..2)
         .filter(|seat| analyzed[*seat])
         .map(|seat| {
@@ -331,6 +404,21 @@ fn totals(turns: &[ReportTurn], analyzed: [bool; 2]) -> Vec<ReportTotals> {
                     _ => {}
                 }
             }
+            for challenge in challenges
+                .iter()
+                .filter(|challenge| challenge.player == seat)
+            {
+                totals.wpl += challenge.wpl;
+                totals.eql += challenge.eql;
+                totals.aeql += challenge.eql;
+                totals.mi += challenge.mi;
+                match challenge.grade.as_str() {
+                    "small" => totals.small += 1,
+                    "medium" => totals.medium += 1,
+                    "large" => totals.large += 1,
+                    _ => {}
+                }
+            }
             totals
         })
         .collect()
@@ -340,10 +428,11 @@ fn totals(turns: &[ReportTurn], analyzed: [bool; 2]) -> Vec<ReportTotals> {
 /// them: a report made with others is analyzed again.
 pub fn settings_fingerprint(settings: &Settings) -> String {
     // losses=2: endgame turns count their spread lost as equity lost and
-    // their result lost as win % lost, so a report made before is made again
-    // when Analyze game next runs on the game.
+    // their result lost as win % lost; losses=3: failed challenges cost
+    // their challengers. So a report made before is made again when Analyze
+    // game next runs on the game.
     format!(
-        "gui losses=2 lexicon={} plies={} seconds={} plays={} infer={} peg-bag={} peg-seconds={} \
+        "gui losses=3 lexicon={} plies={} seconds={} plays={} infer={} peg-bag={} peg-seconds={} \
          endgame-seconds={} endgame-spread={} rlamc={} rlamc-bag={} rlamc-seconds={} sized={}",
         settings.lexicon,
         settings.plies,
@@ -419,7 +508,7 @@ impl AnalysisReport {
             }
         }
         if changed {
-            self.totals = totals(&self.turns, self.analyzed);
+            self.totals = totals(&self.turns, &self.challenges, self.analyzed);
         }
     }
 }
@@ -469,6 +558,7 @@ impl AppState {
             });
         }
         let complete = report_turns.len() == turns.len();
+        let challenges = self.report_challenges(record, analyzed, &settings);
         AnalysisReport {
             version: REPORT_VERSION,
             writer: WRITER.into(),
@@ -477,10 +567,48 @@ impl AppState {
             settings: settings_fingerprint(&settings),
             players: record.players.clone(),
             analyzed,
-            totals: totals(&report_turns, analyzed),
+            totals: totals(&report_turns, &challenges, analyzed),
             turns: report_turns,
+            challenges,
             complete,
         }
+    }
+
+    /// The failed challenges of `record` by the players `analyzed`, with
+    /// their kept costs (challenge_cost.rs).
+    fn report_challenges(
+        &self,
+        record: &GameRecord,
+        analyzed: [bool; 2],
+        settings: &Settings,
+    ) -> Vec<ReportChallenge> {
+        let events = record.events();
+        (0..events.len())
+            .filter(|at| crate::challenge_cost::is_bonus_event(&events, *at))
+            .filter(|at| analyzed[graded_player(&events, *at)])
+            .filter_map(|at| {
+                let cost = self.kept_challenge_cost(record, at)?;
+                let grade = challenge_grade(
+                    &cost,
+                    settings.analysis_endgame_spread,
+                    settings.analysis_sized,
+                );
+                Some(ReportChallenge {
+                    event: at,
+                    player: graded_player(&events, at),
+                    play: cost.play.clone(),
+                    points: cost.points,
+                    basis: cost.basis.label().into(),
+                    bag: cost.bag,
+                    win_before: cost.win_before,
+                    win_after: cost.win_after,
+                    grade: grade_label(grade.grade).into(),
+                    wpl: cost.win_lost(),
+                    eql: f64::from(cost.points),
+                    mi: grade.grade.mistake_points(),
+                })
+            })
+            .collect()
     }
 
     /// The turn at event `at` as a report has it, from its kept analysis.
@@ -731,7 +859,39 @@ mod tests {
         assert_eq!(grade.grade, Grade::Small);
         assert_eq!(grade.best, "8D WAITE");
         assert_eq!(grade.win_lost, Some(1.5));
-        let totals = totals(&report.turns, report.analyzed);
+        let totals = totals(&report.turns, &report.challenges, report.analyzed);
         assert_eq!(totals, report.totals);
+    }
+
+    /// A failed challenge adds its losses and its mistake to its
+    /// challenger's totals, and no turn; its grade reads back as it went.
+    #[test]
+    fn a_failed_challenge_counts_in_its_challengers_totals() {
+        let challenge = ReportChallenge {
+            event: 5,
+            player: 1,
+            play: "8D QI".into(),
+            points: 5,
+            basis: "table".into(),
+            bag: 40,
+            win_before: 50.0,
+            win_after: 45.0,
+            grade: "medium".into(),
+            wpl: 5.0,
+            eql: 5.0,
+            mi: 0.5,
+        };
+        let totals = totals(&[], std::slice::from_ref(&challenge), [true, true]);
+        assert_eq!(totals[1].turns, 0);
+        assert_eq!(totals[1].wpl, 5.0);
+        assert_eq!(totals[1].aeql, 5.0);
+        assert_eq!(totals[1].medium, 1);
+        assert_eq!(totals[1].mi, 0.5);
+        assert_eq!(totals[0].wpl, 0.0);
+        let grade = challenge.grade().unwrap();
+        assert_eq!(grade.grade, Grade::Medium);
+        assert_eq!(grade.played, "challenging 8D QI");
+        assert_eq!(grade.win_lost, Some(5.0));
+        assert_eq!(grade.kind, AnalysisKind::Sim);
     }
 }

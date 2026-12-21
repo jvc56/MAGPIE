@@ -6,6 +6,7 @@ mod app;
 mod appearance;
 mod bonus;
 mod carry_chart;
+mod challenge_cost;
 mod components;
 mod continuation;
 mod definitions;

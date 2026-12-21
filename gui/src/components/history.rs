@@ -429,6 +429,13 @@ pub fn HistoryPanel() -> Element {
                                                             }
                                                             if let Some(points) = bonus_score.filter(|points| *points > 0) {
                                                                 BonusBadge { total: points as u32 }
+                                                                // What challenging the play cost the
+                                                                // challenger, once Analyze game costed it.
+                                                                if let Some(status) = challenge_status(state, &events, graded, index) {
+                                                                    span { class: "challenge-mark",
+                                                                        TurnMark { status }
+                                                                    }
+                                                                }
                                                             }
                                                             if let (Some((_, points)), Some(time_title)) = (time, time_title.clone()) {
                                                                 span { class: "time-penalty-chip", title: "{time_title}",
@@ -799,8 +806,8 @@ fn graded_seats(state: AppState, events: &[EventSummary]) -> [bool; 2] {
             }
             let mut seats = [false, false];
             for at in state.report_grades.read().keys() {
-                if let Some(event) = events.get(*at) {
-                    seats[event.player.min(1)] = true;
+                if *at < events.len() {
+                    seats[crate::challenge_cost::graded_player(events, *at)] = true;
                 }
             }
             seats
@@ -822,6 +829,23 @@ fn shown_status(
         TurnStatus::Graded(_) if !graded[seat] => None,
         status => Some(status),
     }
+}
+
+/// The grade of the failed challenge of the play at event `index`, for a
+/// challenger in `graded`: the bonus after it is theirs to answer for.
+fn challenge_status(
+    state: AppState,
+    events: &[EventSummary],
+    graded: [bool; 2],
+    index: usize,
+) -> Option<TurnStatus> {
+    let bonus_at = index + 1;
+    if !crate::challenge_cost::is_bonus_event(events, bonus_at)
+        || !graded[crate::challenge_cost::graded_player(events, bonus_at)]
+    {
+        return None;
+    }
+    state.turn_grade(bonus_at).map(TurnStatus::Graded)
 }
 
 #[component]

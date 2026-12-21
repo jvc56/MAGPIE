@@ -383,6 +383,11 @@ fn DockPanel(slot: Slot, flex: String, #[props(default)] hidden: bool) -> Elemen
         ""
     };
     let kind = if tabs { "tabs" } else { lead.key() };
+    // The rack at least as tall as its divider was dragged to, but never
+    // more than half the window.
+    let rack_height = Layout::rack_height(&slot)
+        .map(|height| format!(" min-height: min({}px, 50vh);", height.round()))
+        .unwrap_or_default();
     let hidden_class = if hidden { " panel-hidden" } else { "" };
     // A box of one tab needs no tab to pick: it has a grip, as the other
     // panels do.
@@ -397,8 +402,9 @@ fn DockPanel(slot: Slot, flex: String, #[props(default)] hidden: bool) -> Elemen
     rsx! {
         section {
             class: "dock-panel panel-{kind}{shared}{solo}{hidden_class}",
-            style: "flex: {flex};",
+            style: "flex: {flex};{rack_height}",
             "data-panel": lead.key(),
+            "data-rack-height": Layout::rack_height(&slot).map(|height| height.round().to_string()),
             "aria-label": "{label}",
             // The panel Ctrl+=, Ctrl+− and Ctrl+0 size.
             onpointerdown: move |_| mark_text_panel(),

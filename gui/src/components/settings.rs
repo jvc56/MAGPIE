@@ -2181,7 +2181,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 value: current.endgame_lines as f64,
                 unit: ("line", "lines"),
                 min: 1.0,
-                max: 10.0,
+                max: f64::from(crate::state::ENDGAME_MAX_LINES),
                 onset: move |lines: f64| settings.write().endgame_lines = lines as u32,
             }
             ValueChip {
@@ -3073,7 +3073,7 @@ fn endgame_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             label: "Lines shown",
             value: current.endgame_lines as f64,
             min: 1.0,
-            max: 10.0,
+            max: f64::from(crate::state::ENDGAME_MAX_LINES),
             onchange: move |lines: f64| settings.write().endgame_lines = lines as u32,
         }
         NumberSetting {

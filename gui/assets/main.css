@@ -2844,7 +2844,9 @@ tbody tr.played td:first-child {
    the board, as wide as the room on the narrower side of their middle;
    anywhere else the room is the panel. dock.js gives the panel the room's
    width (--rack-room), its left edge (--rack-left), and data-rows, 1 or
-   2, as the room is at least 700 px wide or not, for the panel's height.
+   2, as the room is at least 700 px wide or not, for the panel's height;
+   2 in a wide room too when the panel's divider was dragged up far enough
+   for two rows of bigger tiles.
    Everything in the row grows with the room: each size is a share of
    --rack-tile, the tile's size, as big as the room's width and height let
    it be. The rack with its four buttons is about 12.3 tiles wide, and the
@@ -2885,7 +2887,7 @@ tbody tr.played td:first-child {
 }
 
 @container (min-width: 700px) {
-  .rack-row {
+  .rack-panel:not([data-rows="2"]) .rack-row {
     --rack-tile: calc(clamp(44px, min((100cqw - 24px) / 16, 100cqh - 20px), var(--rack-most)) * var(--rack-scale, 1));
   }
 }
@@ -2984,6 +2986,27 @@ tbody tr.played td:first-child {
     grid-column: 3;
     grid-row: 2;
   }
+}
+
+/* A wide room in two rows all the same: the rack's divider dragged up far
+   enough for two rows of bigger tiles (assets/dock.js, centerRack). */
+.rack-panel[data-rows="2"] .rack-row {
+  grid-template-columns: 1fr auto auto 1fr;
+}
+
+.rack-panel[data-rows="2"] .rack-row .rack-bar {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+
+.rack-panel[data-rows="2"] .rack-row .nav-back {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.rack-panel[data-rows="2"] .rack-row .nav-forward {
+  grid-column: 3;
+  grid-row: 2;
 }
 
 /* The move box and Commit, at the foot of the Moves tab. */
@@ -4076,6 +4099,13 @@ table.history.with-marks td.move-cell {
   right: calc(100% + 3px);
   display: inline-flex;
   justify-content: flex-end;
+}
+
+/* A failed challenge's grade, the challenger's, after the bonus it gave
+   the play. */
+.challenge-mark {
+  display: inline-flex;
+  margin-left: 3px;
 }
 
 /* A phony listed as challenged off, after its play in Moves and Sim. */

@@ -12,8 +12,12 @@ use dioxus::prelude::*;
 /// A graded turn: whose move it was, and its grade.
 #[derive(Clone, Debug, PartialEq)]
 struct GradedTurn {
+    /// The player graded: a failed challenge's challenger.
     player: usize,
     grade: TurnGrade,
+    /// A failed challenge's cost, not a turn: its losses count, and it
+    /// adds no turn to a mean a turn.
+    challenge: bool,
 }
 
 impl AppState {
@@ -27,8 +31,9 @@ impl AppState {
             .filter_map(|at| {
                 let grade = self.turn_grade(at)?;
                 Some(GradedTurn {
-                    player: events[at].player,
+                    player: crate::challenge_cost::graded_player(&events, at),
                     grade,
+                    challenge: crate::challenge_cost::is_bonus_event(&events, at),
                 })
             })
             .collect()
@@ -228,10 +233,8 @@ pub fn AnalysisFoot() -> Element {
             .unwrap_or_default();
         let mut seats = [false, false];
         for at in state.report_grades.read().keys() {
-            if let Some(event) = events.get(*at) {
-                if let Some(seat) = seats.get_mut(event.player) {
-                    *seat = true;
-                }
+            if *at < events.len() {
+                seats[crate::challenge_cost::graded_player(&events, *at)] = true;
             }
         }
         seats
@@ -424,12 +427,15 @@ impl Loss {
         self.total / self.turns.max(1) as f64
     }
 
-    /// The sum of the losses the turns have, or `None` when none has one.
-    fn of(losses: impl Iterator<Item = Option<f64>>) -> Option<Loss> {
-        let (total, turns) = losses
-            .flatten()
-            .fold((0.0, 0), |(sum, count), lost| (sum + lost, count + 1));
-        (turns > 0).then_some(Loss { total, turns })
+    /// The sum of the losses the turns have, or `None` when none has one:
+    /// each `(loss, whether it is a turn)`, a failed challenge's being none.
+    fn of(losses: impl Iterator<Item = (Option<f64>, bool)>) -> Option<Loss> {
+        let (total, turns, any) = losses
+            .filter_map(|(lost, turn)| Some((lost?, turn)))
+            .fold((0.0, 0, false), |(sum, count, _), (lost, turn)| {
+                (sum + lost, count + usize::from(turn), true)
+            });
+        any.then_some(Loss { total, turns })
     }
 }
 
@@ -451,8 +457,16 @@ fn player_summary(turns: &[&GradedTurn], sized: bool) -> PlayerSummary {
                 .map(|turn| turn.grade.grade.mistake_points())
                 .sum()
         }),
-        win_lost: Loss::of(turns.iter().map(|turn| turn.grade.win_lost)),
-        adjusted_lost: Loss::of(turns.iter().map(|turn| turn.grade.adjusted_equity_lost)),
+        win_lost: Loss::of(
+            turns
+                .iter()
+                .map(|turn| (turn.grade.win_lost, !turn.challenge)),
+        ),
+        adjusted_lost: Loss::of(
+            turns
+                .iter()
+                .map(|turn| (turn.grade.adjusted_equity_lost, !turn.challenge)),
+        ),
         missed_bingos: turns.iter().filter(|turn| turn.grade.missed_bingo).count(),
     }
 }
@@ -486,6 +500,7 @@ mod tests {
                 plain_gap: None,
                 missed_bingo: false,
             },
+            challenge: false,
         }
     }
 
@@ -513,5 +528,25 @@ mod tests {
         let mut missed = graded(1, Grade::Large, 9.0, Some(30.0), Some(30.0));
         missed.grade.missed_bingo = true;
         assert_eq!(player_summary(&[&missed], true).missed_bingos, 1);
+    }
+
+    #[test]
+    fn a_failed_challenge_adds_its_losses_and_no_turn() {
+        let mut challenge = graded(0, Grade::Medium, 5.0, Some(5.0), Some(5.0));
+        challenge.challenge = true;
+        let turns = [
+            graded(0, Grade::Small, 2.0, Some(3.0), Some(3.0)),
+            challenge,
+        ];
+        let mine: Vec<&GradedTurn> = turns.iter().collect();
+        let summary = player_summary(&mine, true);
+        assert_eq!(
+            summary.win_lost,
+            Some(Loss {
+                total: 7.0,
+                turns: 1
+            })
+        );
+        assert!((summary.mistake_index.unwrap() - 0.7).abs() < 1e-9);
     }
 }

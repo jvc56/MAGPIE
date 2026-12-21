@@ -150,7 +150,9 @@ pub(crate) fn search_request(
     match kind {
         AnalysisKind::Endgame => AnalysisRequest::Endgame(EndgameParams {
             plies: settings.endgame_plies.clamp(1, 25),
-            lines: settings.endgame_lines.clamp(1, 10),
+            lines: settings
+                .endgame_lines
+                .clamp(1, crate::state::ENDGAME_MAX_LINES),
             seconds,
             rack,
             played,
@@ -325,6 +327,13 @@ impl TurnGrade {
     /// (61.5%)", or for a great play how far static equity had it behind.
     pub fn summary(&self) -> String {
         let name = self.grade.name();
+        if self.best == NOT_CHALLENGING {
+            let wins = match (self.best_win, self.played_win) {
+                (Some(before), Some(after)) => format!(" ({before:.2}% to {after:.2}%)"),
+                _ => String::new(),
+            };
+            return format!("{name}: {}, {}{wins}", self.played, self.loss_text());
+        }
         if self.missed_bingo {
             let best = match self.best_win {
                 Some(win) => format!("{} ({win:.2}%)", self.best),
@@ -545,6 +554,58 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
     })
 }
 
+/// A failed challenge's best choice, as its grade names it.
+pub const NOT_CHALLENGING: &str = "not challenging";
+
+/// Grades a failed challenge, `cost`, as its challenger's mistake
+/// (challenge_cost.rs): the bonus's points are its equity lost, and its win
+/// % lost what they cost. One that changed the game's result is graded by
+/// that win %, as an endgame's move is, and one that kept it by its points
+/// (or optimal, with endgames graded on the result alone); one costed by
+/// the win percentage table late in a decided game by its points, as a
+/// sim's play there is; any other by its win % lost.
+pub fn challenge_grade(
+    cost: &crate::challenge_cost::ChallengeCost,
+    endgame_spread: bool,
+    sized_grades: bool,
+) -> TurnGrade {
+    use crate::challenge_cost::CostBasis;
+    let win_lost = cost.win_lost();
+    let points = f64::from(cost.points);
+    let by_win = sized(win_lost, WIN_OPTIMAL, WIN_SMALL, WIN_MEDIUM);
+    let grade = match cost.basis {
+        CostBasis::Result if win_lost > 0.0 => by_win,
+        CostBasis::Result if endgame_spread => endgame_points_grade(cost.points),
+        CostBasis::Result => Grade::Optimal,
+        CostBasis::Table
+            if cost.bag >= DECIDED_BAG
+                && !(DECIDED_WIN..=100.0 - DECIDED_WIN).contains(&cost.win_before) =>
+        {
+            sized(points, EQUITY_OPTIMAL, EQUITY_SMALL, EQUITY_MEDIUM)
+        }
+        _ => by_win,
+    };
+    let grade = if grade.is_error() && !sized_grades {
+        Grade::Mistake
+    } else {
+        grade
+    };
+    TurnGrade {
+        grade,
+        kind: cost.basis.kind(),
+        played: format!("challenging {}", cost.play),
+        best: NOT_CHALLENGING.into(),
+        played_win: Some(cost.win_after),
+        best_win: Some(cost.win_before),
+        win_lost: Some(win_lost),
+        equity_lost: Some(points),
+        adjusted_equity_lost: Some(points),
+        spread_lost: (cost.basis == CostBasis::Result).then_some(cost.points),
+        plain_gap: None,
+        missed_bingo: false,
+    }
+}
+
 /// Where Analyze game stands: the turns still to analyze, the one being
 /// analyzed, and those that couldn't be.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -681,7 +742,10 @@ impl AppState {
 
     /// The letter distribution of `lexicon`: the game shown's, or one
     /// Analyze game fetched.
-    fn distribution_for(&self, lexicon: &str) -> Option<magpie_client::types::Distribution> {
+    pub(crate) fn distribution_for(
+        &self,
+        lexicon: &str,
+    ) -> Option<magpie_client::types::Distribution> {
         if *self.distribution_lexicon.read() == lexicon {
             if let Some(distribution) = self.distribution.read().clone() {
                 return Some(distribution);
@@ -697,6 +761,20 @@ impl AppState {
         let from_report = || self.report_grades.read().get(&at).cloned();
         let record = self.record.read();
         let record = record.as_ref()?;
+        // A challenge bonus: its challenger's cost, once costed here.
+        if crate::challenge_cost::is_bonus_event(&record.events(), at) {
+            let settings = self.settings.read();
+            return self
+                .kept_challenge_cost(record, at)
+                .map(|cost| {
+                    challenge_grade(
+                        &cost,
+                        settings.analysis_endgame_spread,
+                        settings.analysis_sized,
+                    )
+                })
+                .or_else(from_report);
+        }
         let Some((_, key, played, bag)) = self.turn_slot(record, at) else {
             return from_report();
         };
@@ -894,6 +972,9 @@ impl AppState {
             queue.running_kind = None;
         }
         self.review_tab.set(None);
+        if completed {
+            self.cost_challenges(&engine, &record, analyzed).await;
+        }
         self.keep_game_report(tab_id, &record, &turns, analyzed);
         // The turn shown gets its analysis, now kept.
         if self.game_tabs.peek().live == tab_id && !self.has_results() {
@@ -1032,10 +1113,25 @@ impl AppState {
                                 }
                                 // A solve's draws likewise.
                                 if turn.kind == AnalysisKind::Peg {
-                                    let draws = crate::components::peg_outcomes::fetch_draws(
+                                    let mut draws = crate::components::peg_outcomes::fetch_draws(
                                         engine, &choices,
                                     )
                                     .await;
+                                    // The play made's too, however it ranks:
+                                    // a failed challenge of it is costed by
+                                    // them (challenge_cost.rs).
+                                    if let Some(made) = choices.iter().find(|choice| {
+                                        choice.mv.key() == turn.played
+                                            && choice.peg.as_ref().is_some_and(|peg| !peg.cut)
+                                    }) {
+                                        if !draws.contains_key(&made.mv.text) {
+                                            if let Ok(Some(outcomes)) =
+                                                engine.peg_outcomes(&made.mv.text).await
+                                            {
+                                                draws.insert(made.mv.text.clone(), outcomes);
+                                            }
+                                        }
+                                    }
                                     if !draws.is_empty() {
                                         self.draw_cache.write().keep(turn.key.clone(), draws);
                                     }
