@@ -42,7 +42,7 @@ msgstr ""
 # glossary: threats = menaces (f.)
 # glossary: endgame = fin de partie (f.); pre-endgame (PEG) = avant-fin de partie (f.); PEG tab and short labels = Avant-fin
 # glossary: solve / solver = résoudre, résolution (f.) / solveur (m.)
-# glossary: draw (tiles drawn) = tirage (m.), as the rack is
+# glossary: draw (tiles drawn, as a pre-endgame's draws) = pioche (f.), to piocher; tirage is the rack. "Draw a random rack" = Faire un tirage au hasard
 # glossary: line (of play) = suite (f.)
 # glossary: opening book = bibliothèque d'ouvertures (f.); badge Biblio
 # glossary: word map = carte de mots (f.); rack info table = table d'infos de tirage (f.); word graph = graphe de mots
@@ -1008,12 +1008,12 @@ msgstr "Score"
 
 #: src/components/choices.rs:744
 msgid "Average spread over the draw orders"
-msgstr "Écart moyen sur les ordres de tirage"
+msgstr "Écart moyen sur les ordres de pioche"
 
 #. W–T–L: the draw orders won, tied and lost; keep it about this short.
 #: src/components/choices.rs:747
 msgid "Draw orders won, tied, and lost"
-msgstr "Ordres de tirage gagnés, nuls et perdus"
+msgstr "Ordres de pioche gagnés, nuls et perdus"
 
 #: src/components/choices.rs:750 src/components/choices.rs:752 src/output_format.rs:270
 msgid "Rank"
@@ -1617,7 +1617,7 @@ msgstr "Leur nombre moyen de voyelles. Entre parenthèses, celui d'autant de let
 #. Top ±: the letter most likelier kept than at random. "Kept" and "Rand" are the Infer tab's column headings.
 #: src/components/choices.rs:2355
 msgid "The letter they most likelier kept than a random draw would have: Kept less Rand"
-msgstr "La lettre qu'il a gardée bien plus souvent qu'un tirage au hasard : Gardées moins Aléa"
+msgstr "La lettre qu'il a gardée bien plus souvent qu'une pioche au hasard : Gardées moins Aléa"
 
 # check: "Top" avoided (Duplicate meaning); "Max ±" for the letter most likelier kept than at random
 #. Top ±: the letter most likelier kept than at random. "Kept" and "Rand" are the Infer tab's column headings.
@@ -1681,12 +1681,12 @@ msgstr "Aléa"
 #. Rand: Random, the same chance for a random draw; at most ~4 characters.
 #: src/components/choices.rs:2512
 msgid "At random: the same chance for a random draw"
-msgstr "Au hasard : la même probabilité pour un tirage au hasard"
+msgstr "Au hasard : la même probabilité pour une pioche au hasard"
 
 #. "Kept" and "Rand" are the column headings beside it.
 #: src/components/choices.rs:2514
 msgid "Kept less Rand: how much likelier they kept one than a random draw would"
-msgstr "Gardées moins Aléa : à quel point il est plus probable qu'il en ait gardé une qu'avec un tirage au hasard"
+msgstr "Gardées moins Aléa : à quel point il est plus probable qu'il en ait gardé une qu'avec une pioche au hasard"
 
 #. Threw: the tiles an exchange threw back into the bag.
 #: src/components/choices.rs:2517 src/components/choices.rs:2546
@@ -3371,11 +3371,11 @@ msgstr "La résolution n'a trouvé aucune suite."
 
 #: src/components/peg_outcomes.rs:560
 msgid "Solving this draw's endgame exactly…"
-msgstr "Résolution exacte de la fin de partie de ce tirage…"
+msgstr "Résolution exacte de la fin de partie de cette pioche…"
 
 #: src/components/peg_outcomes.rs:568
 msgid "This draw's endgame solved exactly, from the position after the play and the draw: its best line, for both players"
-msgstr "La fin de partie de ce tirage résolue exactement, depuis la position après le coup et le tirage : sa meilleure suite, pour les deux joueurs"
+msgstr "La fin de partie de cette pioche résolue exactement, depuis la position après le coup et la pioche : sa meilleure suite, pour les deux joueurs"
 
 #. {spread} is the final spread (score difference) the line ends with, "+12".
 #: src/components/peg_outcomes.rs:570
@@ -3392,7 +3392,7 @@ msgstr "Non prouvée : la meilleure suite trouvée en {seconds} s finit à {spr
 
 #: src/components/peg_outcomes.rs:585
 msgid "Couldn't solve this draw exactly: {error}"
-msgstr "Impossible de résoudre exactement ce tirage : {error}"
+msgstr "Impossible de résoudre exactement cette pioche : {error}"
 
 #: src/components/peg_outcomes.rs:594 src/update.rs:251
 msgid "Try again"
@@ -3400,28 +3400,28 @@ msgstr "Réessayer"
 
 #: src/components/peg_outcomes.rs:682
 msgid "Finding the draws…"
-msgstr "Recherche des tirages…"
+msgstr "Recherche des pioches…"
 
 #: src/components/peg_outcomes.rs:691
 msgid "No draws for this play: the solve cut it short before counting them."
-msgstr "Aucun tirage pour ce coup : la résolution l'a écourté avant de les compter."
+msgstr "Aucune pioche pour ce coup : la résolution l'a écourté avant de les compter."
 
 #: src/components/peg_outcomes.rs:693
 msgid "No draws for this play yet: the solve hasn't reached it."
-msgstr "Pas encore de tirage pour ce coup : la résolution ne l'a pas atteint."
+msgstr "Pas encore de pioche pour ce coup : la résolution ne l'a pas atteint."
 
 #: src/components/peg_outcomes.rs:695
 msgid "No draws for this play: these results are from an earlier solve. Run again to count them."
-msgstr "Aucun tirage pour ce coup : ces résultats viennent d'une résolution antérieure. Relancez-la pour les compter."
+msgstr "Aucune pioche pour ce coup : ces résultats viennent d'une résolution antérieure. Relancez-la pour les compter."
 
 #: src/components/peg_outcomes.rs:766
 msgid "Spread: the final spread for the player to move, once a draw is solved exactly; until then the result, whether they win, tie or lose. With Settings ▸ Pre-endgame ▸ Ignore spread on, the solve proves who wins each draw and not by how much, nor how: click a draw to solve its endgame exactly"
-msgstr "Écart : l'écart final pour le joueur dont c'est le tour, une fois le tirage résolu exactement ; jusque-là, le résultat : s'il gagne, fait match nul ou perd. Avec Paramètres ▸ Avant-fin de partie ▸ Ignorer l'écart activé, la résolution prouve qui gagne chaque tirage, mais pas de combien ni comment : cliquez sur un tirage pour résoudre exactement sa fin de partie"
+msgstr "Écart : l'écart final pour le joueur dont c'est le tour, une fois la pioche résolue exactement ; jusque-là, le résultat : s'il gagne, fait match nul ou perd. Avec Paramètres ▸ Avant-fin de partie ▸ Ignorer l'écart activé, la résolution prouve qui gagne chaque pioche, mais pas de combien ni comment : cliquez sur une pioche pour résoudre exactement sa fin de partie"
 
 #. {depth} is a number of moves: "from 3-move endgames".
 #: src/components/peg_outcomes.rs:769
 msgid "Spread: the final spread for the player to move from {depth}-move endgames, which value the positions past their depth by playing them out, so it can differ from the exact spread: click a draw to solve its endgame exactly"
-msgstr "Écart : l'écart final pour le joueur dont c'est le tour d'après des fins de partie à {depth} coups, qui évaluent les positions au-delà de leur profondeur en les jouant jusqu'au bout ; il peut donc différer de l'écart exact : cliquez sur un tirage pour résoudre exactement sa fin de partie"
+msgstr "Écart : l'écart final pour le joueur dont c'est le tour d'après des fins de partie à {depth} coups, qui évaluent les positions au-delà de leur profondeur en les jouant jusqu'au bout ; il peut donc différer de l'écart exact : cliquez sur une pioche pour résoudre exactement sa fin de partie"
 
 #: src/components/peg_outcomes.rs:771
 msgid "Spread: the final spread for the player to move"
@@ -3435,7 +3435,7 @@ msgstr "fin"
 #: src/components/peg_outcomes.rs:783 src/components/peg_progress.rs:81
 msgctxt "noun"
 msgid "Draws"
-msgstr "Tirages"
+msgstr "Pioches"
 
 #: src/components/peg_outcomes.rs:786
 msgid "Exact"
@@ -3447,17 +3447,17 @@ msgstr "✓ : l'écart est exact, d'après une fin de partie explorée jusqu'à
 
 #: src/components/peg_outcomes.rs:787
 msgid "The tiles drawn, in order. Click a draw for its line"
-msgstr "Les lettres tirées, dans l'ordre. Cliquez sur un tirage pour voir sa suite"
+msgstr "Les lettres piochées, dans l'ordre. Cliquez sur une pioche pour voir sa suite"
 
 #: src/components/peg_outcomes.rs:787 src/components/peg_progress.rs:61 src/components/peg_progress.rs:83
 msgctxt "noun"
 msgid "Draw"
-msgstr "Tirage"
+msgstr "Pioche"
 
 #. W: Weight, how many of the possible draws go this way; at most ~2 characters.
 #: src/components/peg_outcomes.rs:789
 msgid "Weight: how many of the possible draws go this way"
-msgstr "Poids : combien des tirages possibles mènent ici"
+msgstr "Poids : combien des pioches possibles mènent ici"
 
 # check: "Pds" (poids) is 3 characters where the comment asks for about 2
 #. W: Weight, how many of the possible draws go this way; at most ~2 characters.
@@ -3468,15 +3468,15 @@ msgstr "Pds"
 
 #: src/components/peg_outcomes.rs:790
 msgid "The other player's reply after the draw, the line's first move: click it to show the board through it"
-msgstr "La réponse de l'autre joueur après le tirage, premier coup de la suite : cliquez dessus pour afficher la grille jusqu'à ce coup"
+msgstr "La réponse de l'autre joueur après la pioche, premier coup de la suite : cliquez dessus pour afficher la grille jusqu'à ce coup"
 
 #: src/components/peg_outcomes.rs:793
 msgid "The points of spread the player to move gains from the draw's endgame, after the play and the draw, by the end of the line"
-msgstr "Les points d'écart que gagne le joueur dont c'est le tour avec la fin de partie du tirage, après le coup et le tirage, d'ici la fin de la suite"
+msgstr "Les points d'écart que gagne le joueur dont c'est le tour avec la fin de partie de la pioche, après le coup et la pioche, d'ici la fin de la suite"
 
 #: src/components/peg_outcomes.rs:794
 msgid "How many moves deep the search that valued the draw went: end, to the game's end"
-msgstr "La profondeur, en coups, de la recherche qui a évalué le tirage : fin, jusqu'à la fin de la partie"
+msgstr "La profondeur, en coups, de la recherche qui a évalué la pioche : fin, jusqu'à la fin de la partie"
 
 #: src/components/peg_outcomes.rs:859
 msgid "Exact: from an endgame searched to the game's end"
@@ -3488,19 +3488,19 @@ msgstr "Non exact : d'après des fins de partie qui s'arrêtent avant la fin de
 
 #: src/components/peg_outcomes.rs:866
 msgid "The final spread for the player to move, with this draw's endgame solved exactly"
-msgstr "L'écart final pour le joueur dont c'est le tour, avec la fin de partie de ce tirage résolue exactement"
+msgstr "L'écart final pour le joueur dont c'est le tour, avec la fin de partie de cette pioche résolue exactement"
 
 #: src/components/peg_outcomes.rs:869
 msgid "The result for the player to move: the solve proved who wins this draw, not by how much. Click it to solve its endgame exactly"
-msgstr "Le résultat pour le joueur dont c'est le tour : la résolution a prouvé qui gagne ce tirage, pas de combien. Cliquez dessus pour résoudre exactement sa fin de partie"
+msgstr "Le résultat pour le joueur dont c'est le tour : la résolution a prouvé qui gagne cette pioche, pas de combien. Cliquez dessus pour résoudre exactement sa fin de partie"
 
 #: src/components/peg_outcomes.rs:871
 msgid "The result for the player to move: the solve proved who wins this draw, not by how much"
-msgstr "Le résultat pour le joueur dont c'est le tour : la résolution a prouvé qui gagne ce tirage, pas de combien"
+msgstr "Le résultat pour le joueur dont c'est le tour : la résolution a prouvé qui gagne cette pioche, pas de combien"
 
 #: src/components/peg_outcomes.rs:875
 msgid "The final spread for the player to move from {depth}-move endgames, which can differ from the exact spread. Click the draw to solve its endgame exactly"
-msgstr "L'écart final pour le joueur dont c'est le tour d'après des fins de partie à {depth} coups, qui peut différer de l'écart exact. Cliquez sur le tirage pour résoudre exactement sa fin de partie"
+msgstr "L'écart final pour le joueur dont c'est le tour d'après des fins de partie à {depth} coups, qui peut différer de l'écart exact. Cliquez sur la pioche pour résoudre exactement sa fin de partie"
 
 #: src/components/peg_outcomes.rs:877
 msgid "The final spread for the player to move from {depth}-move endgames, which can differ from the exact spread"
@@ -3512,23 +3512,23 @@ msgstr "L'écart final pour le joueur dont c'est le tour"
 
 #: src/components/peg_outcomes.rs:883
 msgid "Hide this draw's line"
-msgstr "Masquer la suite de ce tirage"
+msgstr "Masquer la suite de cette pioche"
 
 #: src/components/peg_outcomes.rs:885
 msgid "Show this draw's line"
-msgstr "Afficher la suite de ce tirage"
+msgstr "Afficher la suite de cette pioche"
 
 #: src/components/peg_outcomes.rs:887
 msgid "Solve this draw's endgame exactly, for its final spread and best line"
-msgstr "Résoudre exactement la fin de partie de ce tirage, pour son écart final et sa meilleure suite"
+msgstr "Résoudre exactement la fin de partie de cette pioche, pour son écart final et sa meilleure suite"
 
 #: src/components/peg_outcomes.rs:939
 msgid "The tiles drawn, in order: / separates the draws, and letters together are drawn in any order"
-msgstr "Les lettres tirées, dans l'ordre : / sépare les tirages, et les lettres groupées sont tirées dans n'importe quel ordre"
+msgstr "Les lettres piochées, dans l'ordre : / sépare les pioches, et les lettres groupées sont piochées dans n'importe quel ordre"
 
 #: src/components/peg_outcomes.rs:942
 msgid "How many of the possible draws go this way"
-msgstr "Combien des tirages possibles mènent ici"
+msgstr "Combien des pioches possibles mènent ici"
 
 #: src/components/peg_outcomes.rs:954
 msgid "Show the board through this move, after the play"
@@ -3557,8 +3557,8 @@ msgstr[1] "{n} coups à la fois"
 #: src/components/peg_progress.rs:26
 msgid "{done} of {n} draw"
 msgid_plural "{done} of {n} draws"
-msgstr[0] "{done} sur {n} tirage"
-msgstr[1] "{done} sur {n} tirages"
+msgstr[0] "{done} sur {n} pioche"
+msgstr[1] "{done} sur {n} pioches"
 
 #. the plays being solved at once are listed the longest-running first.
 #: src/components/peg_progress.rs:35
@@ -3575,7 +3575,7 @@ msgstr "Replier le tableau"
 
 #: src/components/peg_progress.rs:43
 msgid "Show each draw being solved"
-msgstr "Afficher chaque tirage en cours de résolution"
+msgstr "Afficher chaque pioche en cours de résolution"
 
 #: src/components/peg_progress.rs:50
 msgid "In progress:"
@@ -3583,7 +3583,7 @@ msgstr "En cours :"
 
 #: src/components/peg_progress.rs:61
 msgid "The tiles the play draws; a pass or an exchange draws none, and its draws differ in the bag it leaves (-/W)"
-msgstr "Les lettres que tire le coup ; un tour passé ou un échange n'en tire aucune, et ses tirages diffèrent par le sac qu'il laisse (-/W)"
+msgstr "Les lettres que pioche le coup ; un tour passé ou un échange n'en pioche aucune, et ses pioches diffèrent par le sac qu'il laisse (-/W)"
 
 #: src/components/peg_progress.rs:62
 msgid "Status"
@@ -3591,7 +3591,7 @@ msgstr "État"
 
 #: src/components/peg_progress.rs:63
 msgid "How long this draw's own solve has taken: draws wait for a thread, so they can start after the play"
-msgstr "Le temps qu'a pris la résolution propre de ce tirage : les tirages attendent un fil d'exécution, ils peuvent donc commencer après le coup"
+msgstr "Le temps qu'a pris la résolution propre de cette pioche : les pioches attendent un fil d'exécution, elles peuvent donc commencer après le coup"
 
 #: src/components/peg_progress.rs:63 src/components/peg_progress.rs:82
 msgid "Time"
@@ -3600,11 +3600,11 @@ msgstr "Temps"
 #. Spread: the difference between the players' scores.
 #: src/components/peg_progress.rs:65
 msgid "The mean spread of the draw's endgames, once solved"
-msgstr "L'écart moyen des fins de partie du tirage, une fois résolues"
+msgstr "L'écart moyen des fins de partie de la pioche, une fois résolues"
 
 #: src/components/peg_progress.rs:66
 msgid "The depth of the endgame being searched; nested when the draw leaves tiles in the bag, and its solve works through the replies and later draws"
-msgstr "La profondeur de la fin de partie explorée ; imbriquée quand le tirage laisse des lettres dans le sac et que sa résolution passe par les réponses et les tirages suivants"
+msgstr "La profondeur de la fin de partie explorée ; imbriquée quand la pioche laisse des lettres dans le sac et que sa résolution passe par les réponses et les pioches suivantes"
 
 #: src/components/peg_progress.rs:67
 msgid "The endgame's first plays searched at that depth, of all"
@@ -3616,11 +3616,11 @@ msgstr "Coups racines"
 
 #: src/components/peg_progress.rs:81
 msgid "The play's draws solved, of all"
-msgstr "Les tirages du coup résolus, sur le total"
+msgstr "Les pioches du coup résolues, sur le total"
 
 #: src/components/peg_progress.rs:83
 msgid "The draw it is solving"
-msgstr "Le tirage en cours de résolution"
+msgstr "La pioche en cours de résolution"
 
 #: src/components/peg_progress.rs:92 src/components/peg_progress.rs:178
 msgid "{done} of {total}"
@@ -4470,7 +4470,7 @@ msgstr "Suites de fin et d'avant-fin de partie"
 
 #: src/components/settings.rs:390
 msgid "An endgame play's line under it, and the pre-endgame's best play's draws, each with its line"
-msgstr "La suite d'un coup de fin de partie, sous celui-ci, et les tirages du meilleur coup d'avant-fin de partie, chacun avec sa suite"
+msgstr "La suite d'un coup de fin de partie, sous celui-ci, et les pioches du meilleur coup d'avant-fin de partie, chacune avec sa suite"
 
 #: src/components/settings.rs:408 src/components/settings.rs:1026
 msgid "Theme:"

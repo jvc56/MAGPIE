@@ -625,30 +625,30 @@ est réalisable.
 
 - Les coups sont groupés selon la profondeur à laquelle ils ont été résolus et
   classés par % de victoire. Chacun affiche ses victoires, nuls et défaites sur
-  l'ensemble des tirages.
-- Cliquez sur un coup pour voir ses tirages, dans les colonnes de l'onglet Fin de
-  partie : ✓ quand l'écart du tirage est exact ou ≈ quand c'est une estimation, les
-  lettres tirées, combien des tirages possibles vont dans ce sens (Pds), la
+  l'ensemble des pioches.
+- Cliquez sur un coup pour voir ses pioches, dans les colonnes de l'onglet Fin de
+  partie : ✓ quand l'écart de la pioche est exact ou ≈ quand c'est une estimation, les
+  lettres piochées, combien des pioches possibles vont dans ce sens (Pds), la
   réponse de l'adversaire et son score quand la résolution a trouvé la meilleure
   suite, l'écart final (ou le résultat), la valeur (combien d'écart la fin de
-  partie du tirage fait gagner ou perdre) et la profondeur à laquelle il a été
-  exploré.
-- Cliquez sur un tirage pour ouvrir le reste de sa suite, un coup par ligne avec
+  partie de la pioche fait gagner ou perdre) et la profondeur à laquelle elle a été
+  explorée.
+- Cliquez sur une pioche pour ouvrir le reste de sa suite, un coup par ligne avec
   l'écart et la valeur après chacun, comme dans l'onglet Fin de partie, et
-  choisissez un coup pour voir la grille après lui. Un tirage dont la résolution
-  n'a pas trouvé la meilleure suite est résolu exactement quand vous l'ouvrez, ce
+  choisissez un coup pour voir la grille après lui. Une pioche dont la résolution
+  n'a pas trouvé la meilleure suite est résolue exactement quand vous l'ouvrez, ce
   qui prend un instant : sa ligne affiche alors l'écart exact, la réponse et un ✓.
 - Pendant la résolution, le tableau **En cours** montre ce sur quoi elle
   travaille.
 
 **Ignorer l'écart** (activé au départ) fait chercher à la résolution uniquement
 les victoires, ce qui est beaucoup plus rapide. Elle prouve alors seulement si
-chaque tirage gagne, fait match nul ou perd, et c'est tout ce qu'un tirage
-affiche tant que vous ne l'ouvrez pas. Désactivez-le pour résoudre chaque tirage
+chaque pioche gagne, fait match nul ou perd, et c'est tout ce qu'une pioche
+affiche tant que vous ne l'ouvrez pas. Désactivez-le pour résoudre chaque pioche
 pour son écart, ce qui aide dans les parties qui ne sont pas serrées, où tous les
 coups gagnent ou tous les coups perdent. Avec des fins de partie de quelques
 coups seulement (la pastille **Fins de partie à n coups**), ces écarts peuvent
-différer des écarts exacts, que l'ouverture d'un tirage permet de trouver.
+différer des écarts exacts, que l'ouverture d'une pioche permet de trouver.
 
 ### Fin de partie
 
