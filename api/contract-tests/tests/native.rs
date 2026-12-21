@@ -235,6 +235,15 @@ fn inference_reads_the_last_play() {
     ));
 }
 
+/// Needs the engine's belief network (`-ibelief`) and its NWL23 weights in
+/// data/lexica, which the data release doesn't have yet:
+/// `cargo test -p contract-tests -- --ignored belief`.
+#[test]
+#[ignore]
+fn belief_inference_reads_phonies() {
+    block_on(suite::belief_inference_reads_phonies(&engine(), &Native));
+}
+
 #[test]
 fn live_game_plays_turns() {
     block_on(suite::live_game_plays_turns(&engine(), &Native));

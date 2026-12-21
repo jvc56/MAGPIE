@@ -6,8 +6,8 @@
 
 use magpie_client::types::{
     move_key, read_shared_link, AnalysisEvent, AnalysisRequest, ChallengeRule, EndgameParams,
-    EngineError, GameAction, GameRecord, GenOpts, InferParams, MoveKind, PegParams, ShareKind,
-    SharedLink, SimParams,
+    EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams, InferenceSource,
+    MoveKind, PegParams, ShareKind, SharedLink, SimParams,
 };
 use magpie_client::Engine;
 use std::future::Future;
@@ -484,6 +484,85 @@ pub async fn inference_reads_the_last_play(engine: &Engine, platform: &impl Plat
     assert!(summary.telegraphed_bits.is_some_and(|bits| bits >= 0.0));
     assert!(summary.bag.as_ref().is_some_and(|bag| bag.tiles > 0));
     assert_eq!(summary.full_bag.tiles, 100);
+    // MAGPIE's own, with no tiles known: the belief network is off unless
+    // asked for (-ibelief), and an engine before it names no source.
+    assert_ne!(inference.source, Some(InferenceSource::Belief));
+    assert!(inference.known.is_empty());
+}
+
+/// An NWL23 game whose phony is taken back: Bob shows A G I O T with GOATI
+/// (event 1), takes it back (event 2), plays three of them in TAXI (event
+/// 4) and, after Alice passes (event 5), the last two in GO (event 6).
+pub const PHONY_GAME: &str = "#character-encoding UTF-8\n#lexicon NWL23\n#player1 alice Alice\n#player2 bob Bob\n>alice: AELNRST 8H ANT +6 6\n>bob: AGIOTXY 9D GOATI +9 9\n>bob: AGIOTXY -- -9 0\n>alice: EELRSUW I6 RU.E +6 12\n>bob: AGIOTXY K5 TAXI +26 26\n>alice: DEILSWZ - +0 12\n>bob: DEGNOOY L4 GO +8 34\n";
+
+/// Zeroberry's belief network (`-ibelief true`) in NWL23: a plain play;
+/// right after a phony is taken back, no guess (MAGPIE's own, saying why:
+/// the tiles it showed and a random draw of the rest, as whole racks); the
+/// tiles kept with some of the phony's still held, known; and nothing known
+/// once they are played. With it off, MAGPIE's own infers right after the
+/// phony from its placement, as if it had stood. Needs the belief
+/// network's weights (lexica/NWL23.belief and .beliefobs) in the data.
+pub async fn belief_inference_reads_phonies(engine: &Engine, platform: &impl Platform) {
+    let record = engine.import_gcg(PHONY_GAME, "NWL23", None).await.unwrap();
+    assert_eq!(record.event_count(), 7);
+    let infer = |belief: bool| {
+        AnalysisRequest::Infer(InferParams {
+            options: EngineOptions::from([("ibelief".into(), belief.to_string())]),
+            rack: None,
+        })
+    };
+    let inferred = |at: usize, belief: bool| {
+        let handle = engine.analyze(&record, at, &infer(belief));
+        async move {
+            match collect_until_final(platform, handle.events(), 60)
+                .await
+                .last()
+            {
+                Some(AnalysisEvent::Finished(result)) => result.snapshot.inference.clone(),
+                other => panic!("{other:?}"),
+            }
+            .expect("an inference")
+        }
+    };
+    let sorted = |mut tiles: Vec<String>| {
+        tiles.sort();
+        tiles
+    };
+    // Alice's RUNE: the network's, nothing known.
+    let plain = inferred(4, true).await;
+    assert_eq!(plain.source, Some(InferenceSource::Belief), "{plain:?}");
+    assert!(plain.known.is_empty());
+    // Right after GOATI is taken back: no guess, the known tiles in every
+    // whole rack.
+    let taken_back = inferred(3, true).await;
+    assert_ne!(taken_back.source, Some(InferenceSource::Belief));
+    assert!(taken_back.fallback.is_some());
+    assert!(taken_back.played.is_empty());
+    assert_eq!(sorted(taken_back.known_tiles()), ["A", "G", "I", "O", "T"]);
+    for leave in &taken_back.leaves {
+        let mut rest = magpie_client::types::split_letters(&leave.leave);
+        assert_eq!(rest.len(), 7, "{}", leave.leave);
+        for tile in taken_back.known_tiles() {
+            let at = rest.iter().position(|held| *held == tile);
+            assert!(at.is_some(), "{} lacks {tile}", leave.leave);
+            rest.remove(at.unwrap());
+        }
+    }
+    // After TAXI: the tiles kept, G and O among them.
+    let later = inferred(5, true).await;
+    assert_eq!(later.source, Some(InferenceSource::Belief), "{later:?}");
+    assert_eq!(sorted(later.known_tiles()), ["G", "O"]);
+    assert!(later
+        .leaves
+        .iter()
+        .all(|leave| leave.leave.contains('G') && leave.leave.contains('O')));
+    // GO played them: nothing known again.
+    assert!(inferred(7, true).await.known.is_empty());
+    // Off: MAGPIE's own, from the phony's placement.
+    let magpie = inferred(3, false).await;
+    assert_ne!(magpie.source, Some(InferenceSource::Belief));
+    assert_eq!(magpie.played, "AGIOT");
+    assert!(magpie.known.is_empty());
 }
 
 /// Untimed play against the engine (D16): a deal, a human move, and the
