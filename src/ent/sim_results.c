@@ -416,8 +416,17 @@ void sim_results_unlock_simmed_plays(SimResults *sim_results) {
 }
 
 void sim_results_reset(const MoveList *move_list, SimResults *sim_results,
-                       int num_plies, uint64_t seed, bool use_heat_map) {
+                       int num_plies, uint64_t seed, bool use_heat_map,
+                       const Rack *rack, const Rack *known_opp_rack) {
   cpthread_mutex_lock(&sim_results->display_mutex);
+  if (rack) {
+    sim_results->rack = *rack;
+    if (known_opp_rack) {
+      sim_results->known_opp_rack = *known_opp_rack;
+    } else {
+      rack_set_dist_size_and_reset(&sim_results->known_opp_rack, 0);
+    }
+  }
   if (!sim_results->simmed_plays) {
     sim_results_create_simmed_plays(sim_results, move_list, num_plies, seed,
                                     use_heat_map);
@@ -623,21 +632,8 @@ const Rack *sim_results_get_rack(const SimResults *sim_results) {
   return &(sim_results->rack);
 }
 
-void sim_results_set_rack(SimResults *sim_results, const Rack *rack) {
-  sim_results->rack = *rack;
-}
-
 const Rack *sim_results_get_known_opp_rack(const SimResults *sim_results) {
   return &(sim_results->known_opp_rack);
-}
-
-void sim_results_set_known_opp_rack(SimResults *sim_results,
-                                    const Rack *known_opp_rack) {
-  if (!known_opp_rack) {
-    rack_set_dist_size_and_reset(&sim_results->known_opp_rack, 0);
-    return;
-  }
-  sim_results->known_opp_rack = *known_opp_rack;
 }
 
 BAIResult *sim_results_get_bai_result(const SimResults *sim_results) {

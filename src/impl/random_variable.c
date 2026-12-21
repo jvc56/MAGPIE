@@ -1209,7 +1209,9 @@ static void simmer_set_rlamc(Simmer *simmer, const SimArgs *sim_args) {
 }
 
 RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
-                               SimResults *sim_results) {
+                               SimResults *sim_results,
+                               const Rack *results_rack,
+                               const Rack *results_known_opp_rack) {
   rvs->sample_func = rv_sim_sample;
   rvs->similar_func = rv_sim_are_similar;
   rvs->destroy_data_func = rv_sim_destroy;
@@ -1278,7 +1280,8 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
 
   if (!rv_sim_can_resume(sim_args, sim_results)) {
     sim_results_reset(sim_args->move_list, sim_results, sim_args->num_plies,
-                      sim_args->seed, sim_args->use_heat_map);
+                      sim_args->seed, sim_args->use_heat_map, results_rack,
+                      results_known_opp_rack);
   }
   simmer->sim_results = sim_results;
   simmer->census_rollout = NULL;
@@ -1291,7 +1294,9 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
   return rvs;
 }
 
-void rv_sim_reset(RandomVariables *rvs, const SimArgs *sim_args) {
+void rv_sim_reset(RandomVariables *rvs, const SimArgs *sim_args,
+                  const Rack *results_rack,
+                  const Rack *results_known_opp_rack) {
   Simmer *simmer = (Simmer *)rvs->data;
   rvs->num_rvs = move_list_get_count(sim_args->move_list);
 
@@ -1342,7 +1347,8 @@ void rv_sim_reset(RandomVariables *rvs, const SimArgs *sim_args) {
   if (!rv_sim_can_resume(sim_args, simmer->sim_results)) {
     sim_results_reset(sim_args->move_list, simmer->sim_results,
                       sim_args->num_plies, sim_args->seed,
-                      sim_args->use_heat_map);
+                      sim_args->use_heat_map, results_rack,
+                      results_known_opp_rack);
   }
   simmer_prepare_pool_leaves(simmer, sim_args);
   simmer_prepare_census_rollout(simmer, sim_args);
@@ -1551,7 +1557,8 @@ RandomVariables *rvs_create(const RandomVariablesArgs *rvs_args) {
                                    rvs_args->means_and_vars);
     break;
   case RANDOM_VARIABLES_SIMMED_PLAYS:
-    rv_sim_create(rvs, rvs_args->sim_args, rvs_args->sim_results);
+    rv_sim_create(rvs, rvs_args->sim_args, rvs_args->sim_results,
+                  rvs_args->results_rack, rvs_args->results_known_opp_rack);
     break;
   case RANDOM_VARIABLES_SUBSET:
     rv_subset_create(rvs, rvs_args);
@@ -1580,7 +1587,8 @@ void rvs_reset(RandomVariables *rvs, const RandomVariablesArgs *rvs_args) {
     rv_normal_predetermined_reset(rvs);
     break;
   case RANDOM_VARIABLES_SIMMED_PLAYS:
-    rv_sim_reset(rvs, rvs_args->sim_args);
+    rv_sim_reset(rvs, rvs_args->sim_args, rvs_args->results_rack,
+                 rvs_args->results_known_opp_rack);
     break;
   case RANDOM_VARIABLES_SUBSET:
     rv_subset_point_at_base(rvs, rvs_args);
