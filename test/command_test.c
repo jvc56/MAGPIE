@@ -23,6 +23,13 @@
 
 #define DEFAULT_NAP_TIME 0.01
 
+enum {
+  // How long a line editor test waits for the editor's prompt before
+  // failing, so that an editor that never reads what was typed fails rather
+  // than hangs.
+  LINE_EDITOR_TIMEOUT_SECONDS = 30,
+};
+
 typedef struct ProcessArgs {
   const char *arg_string;
   const char *output_substr;
@@ -893,6 +900,86 @@ void test_parse_async_command(void) {
   config_destroy(config);
 }
 
+// The line editor's two lines, edited on a thread while the test types.
+typedef struct EditedLines {
+  char *early;
+  char *with_status;
+} EditedLines;
+
+static void *edit_two_lines(void *uncasted_lines) {
+  EditedLines *lines = (EditedLines *)uncasted_lines;
+  lines->early = linenoise("first> ");
+  lines->with_status = linenoise("second> ");
+  return NULL;
+}
+
+// Points the line editor at `terminal`, or back at the standard streams for
+// NULL.
+static void command_test_set_line_editor_terminal(FILE *terminal) {
+  linenoise_set_stream_in(terminal);
+  linenoise_set_stream_out(terminal);
+}
+
+// The line editor keeps what is typed ahead of it. A line typed while a
+// command runs is the next line it edits, and a line typed with the one it
+// edits, as status is right after sim, is the next line read: switching
+// between raw and cooked mode used to throw both away.
+static void test_line_editor_keeps_typed_ahead_lines(void) {
+  FILE *terminal = NULL;
+  int keyboard = -1;
+  if (!test_platform_open_terminal(80, &terminal, &keyboard)) {
+    printf("skipping the line editor's typed-ahead lines: no "
+           "pseudo-terminals here\n");
+    return;
+  }
+  command_test_set_line_editor_terminal(terminal);
+  // Typed before the editor starts, while the terminal is cooked: it ends
+  // the line with a line feed.
+  test_platform_type(keyboard, "early\n");
+  EditedLines lines = {NULL, NULL};
+  cpthread_t editor;
+  cpthread_create(&editor, edit_two_lines, &lines);
+  // The second prompt shows once the editor is in raw mode, where Enter is a
+  // carriage return; the status line comes in the same burst as sim's.
+  assert(test_platform_wait_for_terminal_output(keyboard, "second> ",
+                                                LINE_EDITOR_TIMEOUT_SECONDS));
+  test_platform_type(keyboard, "sim\rsta\r");
+  cpthread_join(editor);
+  assert(strings_equal(lines.early, "early"));
+  assert(strings_equal(lines.with_status, "sim"));
+  // Typed now, a line that a lost status line would let the read return.
+  test_platform_type(keyboard, "next\n");
+  char *status_line = linenoise_read_plain_line(terminal);
+  assert(strings_equal(status_line, "sta"));
+  char *next_line = linenoise_read_plain_line(terminal);
+  assert(strings_equal(next_line, "next"));
+  free(next_line);
+  free(status_line);
+  free(lines.with_status);
+  free(lines.early);
+  command_test_set_line_editor_terminal(NULL);
+  test_platform_close_terminal(terminal, keyboard);
+}
+
+// A prompt as wide as the terminal or wider leaves the line no room, which
+// the editor's refresh took for a line of almost SIZE_MAX characters.
+static void test_line_editor_prompt_wider_than_terminal(void) {
+  FILE *terminal = NULL;
+  int keyboard = -1;
+  if (!test_platform_open_terminal(5, &terminal, &keyboard)) {
+    printf("skipping the line editor's narrow terminal: no "
+           "pseudo-terminals here\n");
+    return;
+  }
+  command_test_set_line_editor_terminal(terminal);
+  test_platform_type(keyboard, "abc\n");
+  char *line = linenoise("magpie> ");
+  assert(strings_equal(line, "abc"));
+  free(line);
+  command_test_set_line_editor_terminal(NULL);
+  test_platform_close_terminal(terminal, keyboard);
+}
+
 void test_command(void) {
   test_parse_async_command();
   test_exec_single_command();
@@ -903,6 +990,8 @@ void test_command(void) {
   test_exec_quit_aliases();
   test_save_settings();
   test_settings_file_on_by_default();
+  test_line_editor_keeps_typed_ahead_lines();
+  test_line_editor_prompt_wider_than_terminal();
   command_test_reset_stream_out();
   command_test_reset_stream_err();
   command_test_reset_stream_in();
