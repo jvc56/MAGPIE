@@ -601,6 +601,77 @@ static void test_manifest_parse(void) {
   assert(refusal("not json") == ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
 }
 
+// A download's progress that lets the first check through and cancels at the
+// next: a download that reaches for its server stops there, without waiting
+// on the address that answers nothing.
+static bool cancel_after_first_check(void *context, int files_done,
+                                     int64_t bytes_done) {
+  (void)files_done;
+  (void)bytes_done;
+  int *checks = context;
+  return (*checks)++ == 0;
+}
+
+// A file whose contents the data already holds is placed from them, not
+// downloaded: from a file of its folder, or from one the same download placed.
+// Where the filesystem has hard links, the files share their contents. A file
+// with new contents is still downloaded.
+static void test_same_contents_are_not_downloaded(const char *root) {
+  char *data_dir = get_formatted_string("%s/same", root);
+  char *lexica = get_formatted_string("%s/lexica", data_dir);
+  make_directory(data_dir);
+  make_directory(lexica);
+  const char *weights = "the network's weights\n";
+  write_file_in(lexica, "NWL23.belief", weights);
+  char *weights_sha256 = sha256_hash_bytes(weights, strlen(weights));
+  const int64_t weights_bytes = (int64_t)strlen(weights);
+  const DataFetchFile same[] = {
+      {"lexica/CSW24.belief", "lexica__NWL23.belief", weights_sha256,
+       weights_bytes},
+      {"strategy/CSW24.belief", "lexica__NWL23.belief", weights_sha256,
+       weights_bytes},
+  };
+  ErrorStack *error_stack = error_stack_create();
+  // The base URL answers nothing: reaching for it would fail.
+  data_fetch_files("http://127.0.0.1:9/data-20270115", data_dir, same, 2, NULL,
+                   NULL, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  char *original = get_formatted_string("%s/NWL23.belief", lexica);
+  CFileIdentity original_identity;
+  assert(cfile_identity(original, &original_identity));
+  for (int file_idx = 0; file_idx < 2; file_idx++) {
+    char *path = get_formatted_string("%s/%s", data_dir, same[file_idx].path);
+    char *contents = get_string_from_file(path, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    assert(strings_equal(contents, weights));
+    CFileIdentity identity;
+    assert(cfile_identity(path, &identity));
+    if (file_idx == 0 && original_identity.inode != 0) {
+      assert(identity.inode == original_identity.inode);
+    }
+    free(contents);
+    free(path);
+  }
+  const char *other = "other weights\n";
+  char *other_sha256 = sha256_hash_bytes(other, strlen(other));
+  const DataFetchFile different[] = {
+      {"lexica/FRA20.belief", "lexica__FRA20.belief", other_sha256,
+       (int64_t)strlen(other)},
+  };
+  int checks = 0;
+  data_fetch_files("http://127.0.0.1:9/data-20270115", data_dir, different, 1,
+                   cancel_after_first_check, &checks, error_stack);
+  assert(checks > 1);
+  assert(!error_stack_is_empty(error_stack));
+  assert(!path_exists(lexica, "FRA20.belief"));
+  error_stack_destroy(error_stack);
+  free(other_sha256);
+  free(original);
+  free(weights_sha256);
+  free(lexica);
+  free(data_dir);
+}
+
 // A directory that already holds the manifest's release downloads nothing,
 // and says so; a release recorded as a MAGPIE before releases recorded it
 // (20260925 for data-20260925) is the same release.
@@ -707,6 +778,7 @@ void test_data_fetch(void) {
   test_book_install(root);
   test_manifest_parse();
   test_current_release_downloads_nothing(root);
+  test_same_contents_are_not_downloaded(root);
   test_tarball_is_checked(root);
   test_manifest_books(root);
   test_platform_remove_directory_tree(root);
