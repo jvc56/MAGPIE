@@ -90,7 +90,6 @@
 #include "pool_leaves_bench_test.h"
 #include "pool_leaves_equivalence_test.h"
 #include "pool_shift_test.h"
-#include "rack_info_table_test.h"
 #include "rack_list_test.h"
 #include "rack_test.h"
 #include "rack_value_table_test.h"
@@ -141,7 +140,6 @@ static TestEntry test_table[] = {
     {"ld", test_ld},
     {"l", test_leaves},
     {"leavemap", test_leave_map},
-    {"rit", test_rack_info_table},
     {"openingbook", test_opening_book},
     {"rvt", test_rack_value_table},
     {"passinfer", test_pass_inference},
@@ -307,7 +305,6 @@ static TestEntry on_demand_test_table[] = {
     {"simregretref", test_sim_regret_reference},
     {"simregret", test_sim_regret},
     {"pcbench", test_play_chooser_benchmark},
-    {"ap_rit", test_autoplay_rit_correctness},
     {"tablebench", test_table_bench},
     {"contributetables", test_contribute_tables},
     // Pre-endgame (PEG) solver

@@ -14,7 +14,6 @@
 #include "../ent/kwg.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/rack.h"
-#include "../ent/rack_info_table.h"
 #include "../ent/win_pct_counts.h"
 #include "../ent/wmp.h"
 #include "../util/fileproxy.h"
@@ -22,7 +21,6 @@
 #include "../util/string_util.h"
 #include "kwg_maker.h"
 #include "opening_book_builder.h"
-#include "rack_info_table_maker.h"
 #include "rack_list.h"
 #include "win_pct_smoother.h"
 #include "wmp_maker.h"
@@ -361,23 +359,10 @@ void convert_from_text_with_dwl(const LetterDistribution *ld,
 // Unlike the ordinary readable-file search, do not skip an existing file that
 // cannot be opened. In particular, an unreadable future-version file must not
 // be mistaken for a missing file and replaced by an output-path override.
-// kwg_get_hash of the lexicon `lexicon`'s word graph, or 0 when it cannot be
-// loaded: a rack info table built from its wordmap records it.
-static uint64_t convert_lexicon_kwg_hash(const char *data_paths,
-                                         const char *lexicon) {
-  ErrorStack *errors = error_stack_create();
-  KWG *kwg = kwg_create(data_paths, lexicon, errors);
-  const uint64_t hash = error_stack_is_empty(errors) ? kwg_get_hash(kwg) : 0;
-  kwg_destroy(kwg);
-  error_stack_destroy(errors);
-  return hash;
-}
-
 void convert_with_names(const LetterDistribution *ld,
                         conversion_type_t conversion_type,
                         const char *data_paths, const char *input_name,
-                        const char *output_name, const char *klv_name,
-                        const char *wmp_name,
+                        const char *output_name,
                         ConversionResults *conversion_results, int num_threads,
                         ErrorStack *error_stack) {
   if ((conversion_type == CONVERT_TEXT2DAWG) ||
@@ -432,51 +417,6 @@ void convert_with_names(const LetterDistribution *ld,
     if (error_stack_is_empty(error_stack)) {
       klv_write_to_csv(klv, ld, data_paths, output_name, NULL, error_stack);
     }
-    klv_destroy(klv);
-  } else if (conversion_type == CONVERT_KLVWMP2RIT) {
-    KLV *klv =
-        klv_create(data_paths, klv_name ? klv_name : input_name, error_stack);
-    if (!error_stack_is_empty(error_stack)) {
-      return;
-    }
-    WMP *wmp =
-        wmp_create(data_paths, wmp_name ? wmp_name : input_name, error_stack);
-    if (!error_stack_is_empty(error_stack)) {
-      klv_destroy(klv);
-      return;
-    }
-    char *rit_output_filename = data_filepaths_get_writable_filename(
-        data_paths, output_name, DATA_FILEPATH_TYPE_RACK_INFO_TABLE,
-        error_stack);
-    if (error_stack_is_empty(error_stack)) {
-      // Default coverage is the full interval [1, RACK_SIZE]. The rit_sweep
-      // on-demand test (test/rack_info_table_test.c) showed that widening
-      // coverage from played_size == RACK_SIZE down to played_size == 1
-      // monotonically improves CSW24 movegen user time by ~3% while the
-      // on-disk file stays flat at ~1.69 GB (entry size is fixed at 560 B
-      // regardless of min because playthrough_union is a fixed-size
-      // leave_size-indexed array, not variable-length per-slot storage).
-      // So there's no lighter variant worth shipping.
-      const uint8_t playthrough_min_played_size = 1;
-      RackInfoTable *rit = make_rack_info_table(klv, wmp, ld, num_threads,
-                                                playthrough_min_played_size);
-      // What it is built from, so a load for another lexicon or other leaves
-      // refuses it. A lexicon whose word graph is not on disk goes unrecorded.
-      rit->klv_hash = klv_get_hash(klv);
-      rit->kwg_hash = convert_lexicon_kwg_hash(
-          data_paths, wmp_name ? wmp_name : input_name);
-      rack_info_table_write_to_file(rit, rit_output_filename, error_stack);
-      if (!error_stack_is_empty(error_stack)) {
-        error_stack_push(
-            error_stack, ERROR_STATUS_CONVERT_OUTPUT_FILE_NOT_WRITABLE,
-            get_formatted_string(
-                "could not write rack info table to output file: %s",
-                rit_output_filename));
-      }
-      rack_info_table_destroy(rit);
-    }
-    free(rit_output_filename);
-    wmp_destroy(wmp);
     klv_destroy(klv);
   } else if (conversion_type == CONVERT_RACKEQUITY2KLV) {
     convert_rack_equity_to_klv(ld, data_paths, input_name, output_name,
@@ -591,8 +531,6 @@ get_conversion_type_from_string(const char *conversion_type_string) {
     conversion_type = CONVERT_TEXT2WORDMAP;
   } else if (strings_equal(conversion_type_string, "dawg2wordmap")) {
     conversion_type = CONVERT_DAWG2WORDMAP;
-  } else if (strings_equal(conversion_type_string, "klvwmp2rit")) {
-    conversion_type = CONVERT_KLVWMP2RIT;
   } else if (strings_equal(conversion_type_string, "rackequity2klv")) {
     conversion_type = CONVERT_RACKEQUITY2KLV;
   } else if (strings_equal(conversion_type_string, "winpct")) {
@@ -674,7 +612,6 @@ void convert(const ConversionArgs *args, ConversionResults *conversion_results,
 
   convert_with_names(ld, conversion_type, args->data_paths,
                      args->input_and_output_name, args->input_and_output_name,
-                     args->klv_name, args->wmp_name, conversion_results,
-                     args->num_threads, error_stack);
+                     conversion_results, args->num_threads, error_stack);
   ld_destroy(ld);
 }

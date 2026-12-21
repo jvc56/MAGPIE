@@ -10,7 +10,6 @@
 #include "../ent/board.h"
 #include "../ent/equity.h"
 #include "../ent/leave_map.h"
-#include "../ent/rack_info_table.h"
 #include "../ent/wmp.h"
 #include <assert.h>
 #include <stdbool.h>
@@ -69,9 +68,10 @@ typedef struct SubrackInfo {
 } SubrackInfo;
 
 // A nonplaythrough subrack's wmp_entry has three states: unresolved (this
-// sentinel), a resolved miss (NULL), or a resolved entry. Only the RIT-backed
-// path ever writes the sentinel, so the non-RIT path is unchanged by lazy
-// resolution. The object lives in move_gen.c; only its address matters.
+// sentinel), a resolved miss (NULL), or a resolved entry. A pool-shifted
+// generation writes the sentinel for the subracks it sets, which the eager
+// existence check then resolves. The object lives in move_gen.c; only its
+// address matters.
 extern const WMPEntry wmp_entry_unresolved_sentinel;
 #define WMP_ENTRY_UNRESOLVED (&wmp_entry_unresolved_sentinel)
 
@@ -298,105 +298,6 @@ wmp_move_gen_playthrough_metadata_init(WMPMoveGen *wmp_move_gen,
   wmp_move_gen->tiles_to_play = anchor->tiles_to_play;
 }
 
-// Necessary-only prune for a multi-playthrough case. Tests each
-// playthrough letter L against `length_bitvec` (a uint32 with bit L set
-// iff some N-tile subrack of this rack + {L} + (other letters) forms a
-// word of the target word length, where N is whichever tp the caller
-// loaded the bitvec for). If any playthrough letter's bit is clear there
-// can be no valid word, so the anchor is pruned.
-//
-// Returns true if the bitvec proves no word exists (caller should prune).
-// Returns false if the bitvec can't prove it.
-//
-// Iteration walks only the letters actually set in playthrough_bit_rack
-// via __builtin_ctzll on each 64-bit half. After the caller-supplied
-// length_bitvec load each per-letter test is a register-only
-// `(length_bitvec >> ml) & 1` -- no further memory traffic, no per-letter
-// byte loads, and the dependency chain is short enough that out-of-order
-// execution can overlap the per-letter checks with whatever else
-// shadow_record is doing.
-static inline bool
-wmp_move_gen_multi_pt_bitvec_says_prune(const WMPMoveGen *wmp_move_gen,
-                                        uint32_t length_bitvec) {
-  const BitRack *pt_br = &wmp_move_gen->playthrough_bit_rack;
-  uint64_t low = bit_rack_get_low_64(pt_br);
-  while (low != 0) {
-#if defined(__has_builtin) && __has_builtin(__builtin_ctzll)
-    const int bit_idx = __builtin_ctzll(low);
-#else
-    int bit_idx = 0;
-    uint64_t scan = low;
-    while ((scan & 1U) == 0) {
-      scan >>= 1;
-      bit_idx++;
-    }
-#endif
-    const int ml = bit_idx / BIT_RACK_BITS_PER_LETTER;
-    if (((length_bitvec >> ml) & 1U) == 0) {
-      return true;
-    }
-    // Clear the entire 4-bit slot for this letter so the next ctz steps
-    // to the next set letter.
-    low &= ~((uint64_t)0xFU << (ml * BIT_RACK_BITS_PER_LETTER));
-  }
-  uint64_t high = bit_rack_get_high_64(pt_br);
-  while (high != 0) {
-#if defined(__has_builtin) && __has_builtin(__builtin_ctzll)
-    const int bit_idx = __builtin_ctzll(high);
-#else
-    int bit_idx = 0;
-    uint64_t scan = high;
-    while ((scan & 1U) == 0) {
-      scan >>= 1;
-      bit_idx++;
-    }
-#endif
-    const int ml_offset = bit_idx / BIT_RACK_BITS_PER_LETTER;
-    const int ml = 16 + ml_offset;
-    if (((length_bitvec >> ml) & 1U) == 0) {
-      return true;
-    }
-    high &= ~((uint64_t)0xFU << (ml_offset * BIT_RACK_BITS_PER_LETTER));
-  }
-  return false;
-}
-
-// Returns true and writes the per-(tp, length) bitvec slot to *out_bitvec
-// if the (tiles_played, word_length) pair has a populated bitvec slot.
-// Returns false otherwise (caller should treat that as "no shadow check
-// here" rather than "all letters fail"). Wraps the per-tp
-// `rack_info_table_entry_get_multi_pt_tpN_bitvec` accessors so
-// shadow_record doesn't have to switch on tiles_played itself, and
-// distinguishes the out-of-range case from the genuine all-zeros case
-// (which IS a valid prune signal -- "no letter is compatible with this
-// rack at this length").
-static inline bool wmp_move_gen_get_multi_pt_bitvec_for_tiles_played(
-    const RackInfoTableEntry *rit_entry, int tiles_played, int word_length,
-    uint32_t *out_bitvec) {
-  switch (tiles_played) {
-  case RACK_SIZE:
-    if (word_length < RIT_MULTI_PT_TP7_MIN_WORD_LENGTH ||
-        word_length > RIT_MULTI_PT_TP7_MAX_WORD_LENGTH) {
-      return false;
-    }
-    *out_bitvec =
-        rit_entry->multi_pt_tp7_bitvec[word_length -
-                                       RIT_MULTI_PT_TP7_MIN_WORD_LENGTH];
-    return true;
-  case RACK_SIZE - 1:
-    if (word_length < RIT_MULTI_PT_TP6_MIN_WORD_LENGTH ||
-        word_length > RIT_MULTI_PT_TP6_MAX_WORD_LENGTH) {
-      return false;
-    }
-    *out_bitvec =
-        rit_entry->multi_pt_tp6_bitvec[word_length -
-                                       RIT_MULTI_PT_TP6_MIN_WORD_LENGTH];
-    return true;
-  default:
-    return false;
-  }
-}
-
 static inline bool
 wmp_move_gen_check_playthrough_full_rack_existence(WMPMoveGen *wmp_move_gen) {
   // Not necessarily a bingo (RACK_SIZE) as this could be in an endgame
@@ -434,9 +335,8 @@ wmp_move_gen_check_nonplaythroughs_of_size(WMPMoveGen *wmp_move_gen, int size,
       subrack_info->wmp_entry =
           wmp_get_word_entry(wmp_move_gen->wmp, &subrack_info->subrack, size);
     } else {
-      // Only the RIT-backed path leaves entries unresolved, and a rack's path
-      // is fixed by whether it has a RIT entry, so a precomputed entry
-      // reaching the eager walk must already be resolved.
+      // Entries restored from the subrack cache were resolved by the eager
+      // walk that stored them.
       assert(subrack_info->wmp_entry != WMP_ENTRY_UNRESOLVED);
     }
     if (subrack_info->wmp_entry == NULL) {
@@ -474,72 +374,6 @@ static inline void wmp_move_gen_check_nonplaythrough_existence(
        size++) {
     wmp_move_gen_check_nonplaythroughs_of_size(wmp_move_gen, size, check_leaves,
                                                wmp_entries_precomputed);
-  }
-}
-
-// RIT-backed variant of wmp_move_gen_check_nonplaythrough_existence. The RIT
-// supplies both the per-size existence result and best leave, so no WMP hash
-// walk is needed here. Nonplaythrough WMP entries are resolved lazily if
-// record-time generation actually reaches their subrack.
-//
-// Precondition: rit_entry is non-NULL and corresponds to this move_gen's
-// full player_rack.
-// If subracks_precomputed is true the caller has already populated
-// nonplaythrough_infos and count_by_size (e.g. from a per-thread rack
-// cache), so we skip the enumerate_nonplaythrough_subracks step.
-static inline void wmp_move_gen_check_nonplaythrough_existence_with_rit(
-    WMPMoveGen *wmp_move_gen, bool check_leaves, LeaveMap *leave_map,
-    const RackInfoTableEntry *rit_entry, bool subracks_precomputed) {
-  leave_map_set_current_index(leave_map,
-                              (1 << wmp_move_gen->full_rack_size) - 1);
-  if (!subracks_precomputed) {
-    memset(wmp_move_gen->count_by_size, 0, sizeof(wmp_move_gen->count_by_size));
-    wmp_move_gen_enumerate_nonplaythrough_subracks(wmp_move_gen, leave_map);
-  }
-
-  // Seed has_word_of_length and best_leave_values from the RIT entry. The
-  // RIT's has_word_of_length_bitmask is an OR over all canonical size-k
-  // subracks of this rack, so it matches exactly what
-  // wmp_move_gen_check_nonplaythroughs_of_size would compute. Likewise the
-  // RIT's best_leave_values[leave_size] is the max leave value over those
-  // subracks.
-  for (int size = 0; size <= RACK_SIZE; size++) {
-    wmp_move_gen->nonplaythrough_has_word_of_length[size] =
-        rack_info_table_entry_has_nonplaythrough_word_of_length(rit_entry,
-                                                                size);
-  }
-  for (int leave_size = 0; leave_size <= RACK_SIZE; leave_size++) {
-    Equity rit_best = rack_info_table_entry_get_nonplaythrough_best_leave_value(
-        rit_entry, leave_size);
-    // The non-RIT path writes 0 instead of EQUITY_MIN_VALUE when
-    // check_leaves is false. Match that convention so the field is always
-    // well-defined downstream.
-    if (rit_best == EQUITY_INITIAL_VALUE || !check_leaves) {
-      wmp_move_gen->nonplaythrough_best_leave_values[leave_size] =
-          check_leaves ? EQUITY_MIN_VALUE : 0;
-    } else {
-      wmp_move_gen->nonplaythrough_best_leave_values[leave_size] = rit_best;
-    }
-  }
-
-  // Freshly enumerated subracks carry stale wmp_entry pointers from whatever
-  // rack was generated before. Mark the ones record time can reach as
-  // unresolved; wmp_move_gen_get_subrack_words resolves them on demand. Sizes
-  // with no word are never read, so their pointers are left alone. On a cache
-  // hit the restored pointers already carry each slot's state.
-  if (!subracks_precomputed) {
-    for (int size = MINIMUM_WORD_LENGTH; size <= wmp_move_gen->full_rack_size;
-         size++) {
-      if (!wmp_move_gen->nonplaythrough_has_word_of_length[size]) {
-        continue;
-      }
-      const int offset = subracks_get_combination_offset(size);
-      const int count = wmp_move_gen->count_by_size[size];
-      for (int idx = 0; idx < count; idx++) {
-        wmp_move_gen->nonplaythrough_infos[offset + idx].wmp_entry =
-            WMP_ENTRY_UNRESOLVED;
-      }
-    }
   }
 }
 
@@ -590,45 +424,6 @@ static inline void wmp_move_gen_reset_playthrough(WMPMoveGen *wmp_move_gen) {
   wmp_move_gen->playthrough_bit_rack = bit_rack_create_empty();
   wmp_move_gen->num_tiles_played_through = 0;
   wmp_move_gen->playthrough_blocks = 0;
-}
-
-// Assumes num_tiles_played_through == 1; returns the single machine letter
-// that is currently set in playthrough_bit_rack. Uses count-trailing-zeros
-// so it's O(1) rather than iterating over the alphabet.
-static inline MachineLetter
-wmp_move_gen_single_playthrough_letter(const WMPMoveGen *wmp_move_gen) {
-  const uint64_t low = bit_rack_get_low_64(&wmp_move_gen->playthrough_bit_rack);
-#if defined(__has_builtin) && __has_builtin(__builtin_ctzll)
-  // Both halves are indexed and one selected: branching on which half holds
-  // the letter mispredicted. The top bit keeps the count defined for an empty
-  // half, whose index is then discarded.
-  const uint64_t high =
-      bit_rack_get_high_64(&wmp_move_gen->playthrough_bit_rack);
-  const int low_ml =
-      __builtin_ctzll(low | (UINT64_C(1) << 63)) / BIT_RACK_BITS_PER_LETTER;
-  const int high_ml = 16 + __builtin_ctzll(high | (UINT64_C(1) << 63)) /
-                               BIT_RACK_BITS_PER_LETTER;
-  return (MachineLetter)(low != 0 ? low_ml : high_ml);
-#else
-  if (low != 0) {
-    int ml = 0;
-    uint64_t v = low;
-    while ((v & 0xFU) == 0) {
-      v >>= BIT_RACK_BITS_PER_LETTER;
-      ml++;
-    }
-    return (MachineLetter)ml;
-  }
-  const uint64_t high =
-      bit_rack_get_high_64(&wmp_move_gen->playthrough_bit_rack);
-  int ml = 16;
-  uint64_t v = high;
-  while ((v & 0xFU) == 0) {
-    v >>= BIT_RACK_BITS_PER_LETTER;
-    ml++;
-  }
-  return (MachineLetter)ml;
-#endif
 }
 
 static inline int wmp_move_gen_anchor_index(int playthrough_blocks,

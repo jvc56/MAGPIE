@@ -288,7 +288,7 @@ void infer_match_run_spec(const char *spec) {
   string_splitter_destroy(fields);
   error_stack_destroy(errors);
   Config *config = config_create_or_die(
-      "set -lex CSW24 -leaves CSW24 -wmp true -rit true -ritmmap true "
+      "set -lex CSW24 -leaves CSW24 -wmp true "
       "-s1 equity "
       "-s2 equity "
       "-r1 all -r2 all -patcand1 false -patcand2 false -patrollout false "
@@ -300,12 +300,8 @@ void infer_match_run_spec(const char *spec) {
   config_load_win_pcts(config, errors);
   assert(error_stack_is_empty(errors) && config_get_win_pcts(config) != NULL);
   error_stack_destroy(errors);
-  for (int seat = 0; seat < 2; seat++) {
-    const Player *player = game_get_player(config_get_game(config), seat);
-    assert(player_get_rack_info_table(player) != NULL);
-  }
   printf("INFMATCH_SETTINGS milliseconds=%d seed=%llu stride=%d null=%d "
-         "lex=CSW24 threads=1 bag_cycle=1 rit=1 margin=10000 temperature=8 "
+         "lex=CSW24 threads=1 bag_cycle=1 margin=10000 temperature=8 "
          "candidates=15 plies=2 reserve_seconds=%.6f "
          "inference_min_search_seconds=0.3 exchange_max_bag=30\n",
          milliseconds, (unsigned long long)seed, stride, null_match,

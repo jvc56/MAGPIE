@@ -86,7 +86,6 @@ typedef struct {
   TuiConfig to_save;
   char chosen_lexicon[TUI_LEXICON_NAME_MAX];
   int chosen_time;
-  bool initial_load_rit;
   bool pixel_supported;
   bool font_available;
 } TuiSession;

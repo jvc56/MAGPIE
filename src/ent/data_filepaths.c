@@ -18,7 +18,6 @@ static const char *const filepath_type_names[] = {"kwg",
                                                   "leaves",
                                                   "lexicon",
                                                   "wordmap",
-                                                  "rack info table",
                                                   "packed dawg",
                                                   "positional adjustment table",
                                                   "pre-endgame adjustments",
@@ -36,7 +35,6 @@ void string_builder_add_directory_for_data_type(StringBuilder *sb,
   case DATA_FILEPATH_TYPE_LEXICON:
   case DATA_FILEPATH_TYPE_WORDMAP:
   case DATA_FILEPATH_TYPE_LEAVES:
-  case DATA_FILEPATH_TYPE_RACK_INFO_TABLE:
   case DATA_FILEPATH_TYPE_DAWG_PACKED:
   case DATA_FILEPATH_TYPE_RACK_VALUE_TABLE:
     string_builder_add_formatted_string(sb, "%s/lexica/", data_path);
@@ -79,9 +77,6 @@ char *get_filepath(const char *data_path, const char *data_name,
     break;
   case DATA_FILEPATH_TYPE_KLV:
     file_ext = KLV_EXTENSION;
-    break;
-  case DATA_FILEPATH_TYPE_RACK_INFO_TABLE:
-    file_ext = RACK_INFO_TABLE_EXTENSION;
     break;
   case DATA_FILEPATH_TYPE_PAT:
     file_ext = PAT_EXTENSION;

@@ -726,8 +726,8 @@ bool tui_input_watch_setup(TuiGameState *state, TuiUiState *ui,
         pthread_mutex_unlock(&state->mutex);
 
         // Replicate the time-picker confirm path: stop any bot
-        // that's running, reset state (re-init if lexicon /
-        // RIT changed), kick off a fresh bot run with the
+        // that's running, reset state (re-init if the lexicon
+        // changed), kick off a fresh bot run with the
         // chosen settings.
         tui_stop_workers(state);
         if (!session->args.no_config) {

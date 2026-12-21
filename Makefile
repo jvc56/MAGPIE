@@ -32,8 +32,8 @@ endif
 # instruction set is fixed instead of being whatever the building machine
 # happens to have.
 #
-# This exists because a wordmap's and a rack info table's bytes have to be a
-# function of their inputs alone. birdtest's server builds a reference copy of
+# This exists because a wordmap's bytes have to be a function of its inputs
+# alone. birdtest's server builds a reference copy of
 # each derived file and sends its SHA-256 to workers, which build their own and
 # refuse to use one whose hash differs (see birdtest's README.md, "MAGPIE on
 # the server").
@@ -481,7 +481,7 @@ endif
 
 .PHONY: all clean iwyu release leavegen_pgo_release pgo pgo_sim pgo_peg word_frequencies \
 	pgo_toolchain_check \
-	pgo_eg peg_eg pgo_workload prepare_data libmagpie examples magpie_tui \
+	pgo_eg peg_eg pgo_workload libmagpie examples magpie_tui \
 	magpie_tui_test
 
 all: magpie magpie_test
@@ -556,7 +556,6 @@ endif
 # directory and profile.
 $(TUI_PGO_PROFILE): $(SRC) $(shell find $(SRC_DIR) -name '*.h') $(TOOLS_DIR)/pgo_train.c
 	$(MAKE) pgo_toolchain_check
-	$(MAKE) prepare_data CC="$(PGO_CC)" LDFLAGS="-pthread -flto $(PGO_LDFLAGS)"
 	$(RM) -r $(TUI_PGO_RAW_DIR) $@
 	mkdir -p $(TUI_PGO_RAW_DIR)
 	$(MAKE) magpie_pgo_train BUILD=pgo_generate CC="$(PGO_CC)"
@@ -751,23 +750,11 @@ pgo_toolchain_check:
 		echo '*** PGO needs llvm-profdata (llvm-profdata, llvm-profdata-20 .. -15, or xcrun on macOS); pass LLVM_PROFDATA=<path>.'; exit 1; \
 	fi
 
-# Create the production RIT when it is missing, with the native C converter.
-# This separate uninstrumented executable does not go through engine
-# configuration, and a conversion error exits nonzero before training begins.
-prepare_data:
-	$(MAKE) magpie_convert BUILD=no_pgo_release
-	@if test -f data/lexica/CSW24.rit; then \
-		echo 'Using existing data/lexica/CSW24.rit'; \
-	else \
-		./$(BIN_DIR)/magpie_convert klvwmp2rit CSW24 ./data; \
-	fi
-
-# Prepare the production RIT, discard all previous profile data,
-# train a freshly instrumented production engine, and replace bin/magpie with
-# the profile-guided native build. The dedicated driver contains no benchmark
-# harness; it invokes real engine workloads directly.
+# Discard all previous profile data, train a freshly instrumented production
+# engine, and replace bin/magpie with the profile-guided native build. The
+# dedicated driver contains no benchmark harness; it invokes real engine
+# workloads directly.
 pgo_workload: pgo_toolchain_check
-	$(MAKE) prepare_data CC="$(PGO_CC)" LDFLAGS="-pthread -flto $(PGO_LDFLAGS)"
 	$(RM) -r $(PGO_RAW_DIR) $(PGO_PROFILE)
 	mkdir -p $(PGO_RAW_DIR)
 	@if test "$(PGO_WORKLOAD)" = leavegen; then \

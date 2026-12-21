@@ -1,15 +1,9 @@
 #include "players_data.h"
 
-#include "../def/bit_rack_defs.h"
-#include "../def/equity_defs.h"
-#include "../def/letter_distribution_defs.h"
 #include "../def/move_defs.h"
 #include "../def/players_data_defs.h"
-#include "../def/rack_defs.h"
 #include "../util/io_util.h"
 #include "../util/string_util.h"
-#include "bit_rack.h"
-#include "equity.h"
 #include "inference_temperatures.h"
 #include "klv.h"
 #include "kwg.h"
@@ -18,8 +12,6 @@
 #include "pat_file.h"
 #include "peg_adjust.h"
 #include "pool_shift.h"
-#include "rack.h"
-#include "rack_info_table.h"
 #include "rack_value_table.h"
 #include "wmp.h"
 #include <assert.h>
@@ -30,7 +22,6 @@ static const char *const players_data_type_names[] = {
     "kwg",
     "klv",
     "wordmap",
-    "rack info table",
     "positional adjustment table",
     "pre-endgame adjustments",
     "inference temperatures"};
@@ -296,12 +287,6 @@ WMP *players_data_get_wmp(const PlayersData *players_data, int player_index) {
                                       player_index);
 }
 
-RackInfoTable *players_data_get_rack_info_table(const PlayersData *players_data,
-                                                int player_index) {
-  return (RackInfoTable *)players_data_get_data(
-      players_data, PLAYERS_DATA_TYPE_RIT, player_index);
-}
-
 PATWeights *players_data_get_pat(const PlayersData *players_data,
                                  int player_index) {
   return (PATWeights *)players_data_get_data(
@@ -337,7 +322,7 @@ void players_data_set_data(PlayersData *players_data,
 
 void *players_data_create_data(players_data_t players_data_type,
                                const char *data_paths, const char *data_name,
-                               bool use_mmap, ErrorStack *error_stack) {
+                               ErrorStack *error_stack) {
   if (!data_name) {
     return NULL;
   }
@@ -351,9 +336,6 @@ void *players_data_create_data(players_data_t players_data_type,
     break;
   case PLAYERS_DATA_TYPE_WMP:
     data = wmp_create(data_paths, data_name, error_stack);
-    break;
-  case PLAYERS_DATA_TYPE_RIT:
-    data = rack_info_table_create(data_paths, data_name, use_mmap, error_stack);
     break;
   case PLAYERS_DATA_TYPE_PAT:
     data = pat_create(data_paths, data_name, error_stack);
@@ -386,9 +368,6 @@ void players_data_destroy_data(PlayersData *players_data,
       break;
     case PLAYERS_DATA_TYPE_WMP:
       wmp_destroy(players_data->data[data_index]);
-      break;
-    case PLAYERS_DATA_TYPE_RIT:
-      rack_info_table_destroy(players_data->data[data_index]);
       break;
     case PLAYERS_DATA_TYPE_PAT:
       pat_destroy(players_data->data[data_index]);
@@ -440,9 +419,6 @@ const char *players_data_get_data_name(const PlayersData *players_data,
     case PLAYERS_DATA_TYPE_WMP:
       data_name = wmp_get_name(players_data->data[data_index]);
       break;
-    case PLAYERS_DATA_TYPE_RIT:
-      data_name = rack_info_table_get_name(players_data->data[data_index]);
-      break;
     case PLAYERS_DATA_TYPE_PAT:
       data_name = pat_get_name(players_data->data[data_index]);
       break;
@@ -472,16 +448,13 @@ PlayersData *players_data_create(bool use_wmp) {
       bool default_use = true;
       if (data_index == PLAYERS_DATA_TYPE_WMP) {
         default_use = use_wmp;
-      } else if (data_index == PLAYERS_DATA_TYPE_RIT ||
-                 data_index == PLAYERS_DATA_TYPE_PAT ||
+      } else if (data_index == PLAYERS_DATA_TYPE_PAT ||
                  data_index == PLAYERS_DATA_TYPE_PEG_ADJUST ||
                  data_index == PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES) {
-        // RIT files are opt-in: callers must explicitly enable them with -rit
-        // (or the per-player variants) since they are built by a convert
-        // command and may not exist for every lexicon. PAT weights
-        // and pre-endgame adjustments load by name, with -pat and -pegadjust
-        // (or the per-player variants) or as the config resolves auto; this
-        // flag plays no part in either.
+        // PAT weights, pre-endgame adjustments and inference temperatures
+        // load by name, with -pat, -pegadjust and -inftemps (or the
+        // per-player variants) or as the config resolves auto; this flag
+        // plays no part in them.
         default_use = false;
       }
       players_data_set_use_when_available(players_data, data_index,
@@ -524,7 +497,6 @@ void players_data_destroy(PlayersData *players_data) {
 
 bool players_data_type_is_nullable(players_data_t players_data_type) {
   return players_data_type == PLAYERS_DATA_TYPE_WMP ||
-         players_data_type == PLAYERS_DATA_TYPE_RIT ||
          players_data_type == PLAYERS_DATA_TYPE_PAT ||
          players_data_type == PLAYERS_DATA_TYPE_PEG_ADJUST ||
          players_data_type == PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES;
@@ -533,7 +505,7 @@ bool players_data_type_is_nullable(players_data_t players_data_type) {
 void players_data_set(PlayersData *players_data,
                       players_data_t players_data_type, const char *data_paths,
                       const char *p1_data_name, const char *p2_data_name,
-                      bool use_mmap_for_rit, ErrorStack *error_stack) {
+                      ErrorStack *error_stack) {
   // WMP is optional, KWG and KLV are required for every player.
   if (!players_data_type_is_nullable(players_data_type)) {
     if (is_string_empty_or_null(p1_data_name)) {
@@ -572,11 +544,9 @@ void players_data_set(PlayersData *players_data,
       if (player_index == 1 && new_data_is_shared) {
         data_pointers[1] = data_pointers[0];
       } else {
-        bool use_mmap =
-            use_mmap_for_rit && players_data_type == PLAYERS_DATA_TYPE_RIT;
         void *generic_players_data = players_data_create_data(
             players_data_type, data_paths, input_data_names[player_index],
-            use_mmap, error_stack);
+            error_stack);
         if (!error_stack_is_empty(error_stack)) {
           // Player 0's new data has no slot yet: pass it through theirs.
           if (player_index == 1 && existing_data_indexes[0] < 0) {
@@ -629,82 +599,6 @@ void players_data_evict(PlayersData *players_data,
   players_data_set_is_shared(players_data, players_data_type, false);
 }
 
-bool players_data_rit_matches_inputs(const PlayersData *players_data,
-                                     int player_index) {
-  const RackInfoTable *rit =
-      players_data_get_rack_info_table(players_data, player_index);
-  if (rit == NULL) {
-    return true;
-  }
-  const KWG *kwg = players_data_get_kwg(players_data, player_index);
-  const KLV *klv = players_data_get_klv(players_data, player_index);
-  const bool kwg_matches =
-      rit->kwg_hash == 0 || kwg == NULL || rit->kwg_hash == kwg_get_hash(kwg);
-  const bool klv_matches =
-      rit->klv_hash == 0 || klv == NULL || rit->klv_hash == klv_get_hash(klv);
-  return kwg_matches && klv_matches;
-}
-
-enum { RACK_INFO_TABLE_LEAVE_CHECK_ENTRIES = 1024 };
-
-// Whether the entry's best leave of one tile and of RACK_SIZE - 1 tiles are
-// the ones the KLV gives its rack.
-static bool rack_info_table_entry_matches_klv(const RackInfoTableEntry *entry,
-                                              const KLV *klv) {
-  const BitRack bit_rack = rack_info_table_entry_read_bit_rack(entry);
-  Rack full_rack;
-  rack_set_dist_size_and_reset(&full_rack, BIT_RACK_MAX_ALPHABET_SIZE);
-  for (int ml = 0; ml < BIT_RACK_MAX_ALPHABET_SIZE; ml++) {
-    rack_add_letters(&full_rack, (MachineLetter)ml,
-                     (int)bit_rack_get_letter(&bit_rack, ml));
-  }
-  Rack single;
-  rack_set_dist_size_and_reset(&single, BIT_RACK_MAX_ALPHABET_SIZE);
-  Equity best_single = EQUITY_INITIAL_VALUE;
-  Equity best_all_but_one = EQUITY_INITIAL_VALUE;
-  for (int ml = 0; ml < BIT_RACK_MAX_ALPHABET_SIZE; ml++) {
-    if (rack_get_letter(&full_rack, ml) == 0) {
-      continue;
-    }
-    rack_add_letter(&single, (MachineLetter)ml);
-    const Equity single_value = klv_get_leave_value(klv, &single);
-    rack_take_letter(&single, (MachineLetter)ml);
-    if (single_value > best_single) {
-      best_single = single_value;
-    }
-    rack_take_letter(&full_rack, (MachineLetter)ml);
-    const Equity all_but_one_value = klv_get_leave_value(klv, &full_rack);
-    rack_add_letter(&full_rack, (MachineLetter)ml);
-    if (all_but_one_value > best_all_but_one) {
-      best_all_but_one = all_but_one_value;
-    }
-  }
-  const Equity *best_leaves = rack_info_table_entry_get_best_leaves(entry);
-  return best_leaves[1] == best_single &&
-         best_leaves[RACK_SIZE - 1] == best_all_but_one;
-}
-
-bool players_data_rit_matches_klv(const PlayersData *players_data,
-                                  int player_index) {
-  const RackInfoTable *rit =
-      players_data_get_rack_info_table(players_data, player_index);
-  const KLV *klv = players_data_get_klv(players_data, player_index);
-  if (rit == NULL || klv == NULL || rit->num_entries == 0) {
-    return true;
-  }
-  // Two different leave tables disagree on the best leaves of almost every
-  // rack.
-  const uint32_t stride =
-      rit->num_entries / RACK_INFO_TABLE_LEAVE_CHECK_ENTRIES + 1;
-  for (uint32_t entry_index = 0; entry_index < rit->num_entries;
-       entry_index += stride) {
-    if (!rack_info_table_entry_matches_klv(&rit->entries[entry_index], klv)) {
-      return false;
-    }
-  }
-  return true;
-}
-
 // Destroys and recreates the existing data for both players.
 void players_data_reload(PlayersData *players_data,
                          players_data_t players_data_type,
@@ -714,21 +608,11 @@ void players_data_reload(PlayersData *players_data,
   void *recreated_data[2];
   for (int player_index = 0; player_index < 2; player_index++) {
     if (player_index == 0 || !data_is_shared) {
-      // When reloading, check if the existing RIT was mmapped and
-      // preserve that choice.
-      bool reload_mmap = false;
-      if (players_data_type == PLAYERS_DATA_TYPE_RIT) {
-        const RackInfoTable *existing_rit =
-            players_data_get_rack_info_table(players_data, player_index);
-        if (existing_rit) {
-          reload_mmap = existing_rit->is_mmapped;
-        }
-      }
       recreated_data[player_index] = players_data_create_data(
           players_data_type, data_paths,
           players_data_get_data_name(players_data, players_data_type,
                                      player_index),
-          reload_mmap, error_stack);
+          error_stack);
     }
   }
 

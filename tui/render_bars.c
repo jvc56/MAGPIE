@@ -152,7 +152,7 @@ static double measure_fps(void) {
   return fps;
 }
 // ── Status bar ────────────────────────────────────────────────────────────
-// Pending-change banner: when the user has changed Lexicon or RIT
+// Pending-change banner: when the user has changed the Lexicon
 // via Settings but the live game is still using the values from
 // game-state init, render a one-line summary just above the status
 // bar so they see exactly what needs a New Game to apply. Subtle
@@ -176,22 +176,12 @@ void render_pending_bar(struct ncplane *plane, const Theme *theme,
       buf + written,
       sizeof(buf) > (size_t)written ? sizeof(buf) - (size_t)written : 0,
       " Next game:");
-  bool any = false;
   if (strcmp(state->pending_lexicon, state->active_lexicon) != 0) {
     written += snprintf(
         buf + written,
         sizeof(buf) > (size_t)written ? sizeof(buf) - (size_t)written : 0,
         " lexicon %s \xe2\x86\x92 %s", state->active_lexicon,
         state->pending_lexicon);
-    any = true;
-  }
-  if (state->pending_load_rit != state->active_load_rit) {
-    written += snprintf(
-        buf + written,
-        sizeof(buf) > (size_t)written ? sizeof(buf) - (size_t)written : 0,
-        "%s RIT %s \xe2\x86\x92 %s", any ? "," : "",
-        state->active_load_rit ? "on" : "off",
-        state->pending_load_rit ? "on" : "off");
   }
   (void)snprintf(buf + written,
                  sizeof(buf) > (size_t)written ? sizeof(buf) - (size_t)written

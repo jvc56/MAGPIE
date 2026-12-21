@@ -3,7 +3,6 @@
 #include "../src/compat/cfile.h"
 #include "../src/compat/cpath.h"
 #include "../src/compat/ctime.h"
-#include "../src/compat/endian_conv.h"
 #include "../src/def/autoplay_defs.h"
 #include "../src/def/board_defs.h"
 #include "../src/def/config_defs.h"
@@ -13,7 +12,6 @@
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/peg_defs.h"
 #include "../src/def/play_feature_defs.h"
-#include "../src/def/players_data_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/def/thread_control_defs.h"
 #include "../src/ent/autoplay_results.h"
@@ -663,12 +661,12 @@ static void assert_fixture_has_keys(const JsonValue *object,
 // birdtest sent "num_plies" and "num_plays": every simming player ran on the
 // worker's own ambient settings and nothing failed.
 // Every derived file the claim pins has to carry what
-// config_contribute_ensure_wordmap and config_contribute_ensure_rack_info_table
-// read off it. A wordmap or a rack info table is built on this machine and
-// never shipped, so this hash is the only thing that says the bytes are the
-// ones the job means -- a fixture missing a field here is a worker running
-// unverified, which is the state this whole mechanism replaces. The server
-// also pins a "wit", the retired word info table, which this client ignores.
+// config_contribute_ensure_wordmap reads off it. A wordmap is built on this
+// machine and never shipped, so this hash is the only thing that says the
+// bytes are the ones the job means -- a fixture missing a field here is a
+// worker running unverified, which is the state this whole mechanism
+// replaces. The server also pins a "wit" and a "rit", the retired word and
+// rack info tables, which this client ignores.
 static void assert_expected_data_pins_derived_files(const JsonValue *expected) {
   assert(expected);
   const JsonValue *derived = json_object_get(expected, "derived");
@@ -767,8 +765,6 @@ static void test_contract_fixtures_carry_every_key_contribute_reads(void) {
       CONTRIBUTE_KEY_USE_INFERENCE,
       CONTRIBUTE_KEY_TIME_LIMIT_SECS,
       CONTRIBUTE_KEY_USE_WORDMAP,
-      CONTRIBUTE_KEY_USE_RIT,
-      CONTRIBUTE_KEY_RIT_NAME,
       CONTRIBUTE_KEY_MIN_PLAY_ITERATIONS,
       CONTRIBUTE_KEY_THRESHOLD,
       CONTRIBUTE_KEY_SAMPLING_RULE,
@@ -1228,14 +1224,12 @@ static void test_the_result_body_carries_movegens(void) {
   assert(strstr(body, "\"movegens\":0,\"derived_skipped\":[]}"));
   free(body);
 
-  // The skipped roles by name, sorted, whatever order they were skipped in.
-  body = contribute_result_body("t", "{}", 0,
-                                (1U << CONTRIBUTE_TABLE_WMP) |
-                                    (1U << CONTRIBUTE_TABLE_RIT));
-  assert(strstr(body, "\"derived_skipped\":[\"rit\",\"wmp\"]}"));
+  // The skipped roles by name.
+  body = contribute_result_body("t", "{}", 0, 1U << CONTRIBUTE_TABLE_WMP);
+  assert(strstr(body, "\"derived_skipped\":[\"wmp\"]}"));
   parsed = json_parse(body, error_stack);
   assert(error_stack_is_empty(error_stack));
-  assert(json_array_length(json_object_get(parsed, "derived_skipped")) == 2);
+  assert(json_array_length(json_object_get(parsed, "derived_skipped")) == 1);
   json_destroy(parsed);
   free(body);
   error_stack_destroy(error_stack);
@@ -3160,23 +3154,14 @@ static void test_opening_rack_analysis_uses_the_players_settings(void) {
   config_destroy(config);
 }
 
-// Wordmap and rack info table use are decided as a task's lexical data loads,
+// Wordmap use is decided as a task's lexical data loads,
 // so a task's flags have to be in place before it. The cases this pins: a task
 // that asked for no wordmap, run after one that asked for one, loaded a wordmap
-// nothing had checked against its .kwg; and a rack info table switched on by a
-// contributor's settings stayed on, putting its own leave values in place of
-// the leaves the task pins.
+// nothing had checked against its .kwg.
 static void test_lexical_flags_are_set_before_the_load(void) {
   Config *config = config_create_or_die("set -lex CSW21 -wmp true");
   PlayersData *players_data = config_get_players_data(config);
   assert(players_data_get_wmp(players_data, 0));
-  // The table's flag is forced on the way a contributor's settings.txt or an
-  // earlier command would leave it: a task that does not ask for one must
-  // have it switched off before the load decides what to open.
-  for (int player_index = 0; player_index < 2; player_index++) {
-    players_data_set_use_when_available(players_data, PLAYERS_DATA_TYPE_RIT,
-                                        player_index, true);
-  }
   ErrorStack *error_stack = error_stack_create();
   // A request always states its layout; this build's own is the one that
   // loads at either BOARD_DIM.
@@ -3184,17 +3169,16 @@ static void test_lexical_flags_are_set_before_the_load(void) {
 
   config_contribute_load_lexicon_and_variant(
       config, "CSW21", "classic", "english", layout, "CSW21", "CSW21", "CSW21",
-      "CSW21", false, false, NULL, NULL, error_stack);
+      "CSW21", false, false, error_stack);
   assert(error_stack_is_empty(error_stack));
   for (int player_index = 0; player_index < 2; player_index++) {
     assert(!players_data_get_wmp(players_data, player_index));
-    assert(!players_data_get_rack_info_table(players_data, player_index));
   }
 
   // A task that asks for a wordmap gets it for itself, not for the next task.
   config_contribute_load_lexicon_and_variant(
       config, "CSW21", "classic", "english", layout, "CSW21", "CSW21", "CSW21",
-      "CSW21", true, false, NULL, NULL, error_stack);
+      "CSW21", true, false, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(players_data_get_wmp(players_data, 0));
   assert(!players_data_get_wmp(players_data, 1));
@@ -3249,9 +3233,6 @@ static void test_a_request_must_state_its_distribution_and_layout(void) {
       "{\"variant\":\"classic\",\"letter_distribution\":\"english\","
       "\"board_layout\":\"standard15\",\"player1\":{\"leaves\":\"../x\"}}",
       "{\"variant\":\"classic\",\"letter_distribution\":\"english\","
-      "\"board_layout\":\"standard15\",\"player2\":{\"rit_name\":"
-      "\"../../home/x\"}}",
-      "{\"variant\":\"classic\",\"letter_distribution\":\"english\","
       "\"board_layout\":\"standard15\",\"player\":{\"win_pct_model\":"
       "\"/etc/passwd\"}}",
       "{\"variant\":\"classic\",\"letter_distribution\":\"english\","
@@ -3271,7 +3252,7 @@ static void test_a_request_must_state_its_distribution_and_layout(void) {
 
   error_stack_destroy(error_stack);
 
-  // A rack info table's name joins a lexicon and leaves with one dot.
+  // A name may join a lexicon and leaves with one dot.
   assert(data_filepaths_is_safe_name("NWL23.CSW21"));
   assert(data_filepaths_is_safe_name("CSW24"));
   assert(!data_filepaths_is_safe_name(".."));
@@ -3379,7 +3360,7 @@ static void test_a_rewritten_klv_is_read_again(void) {
   copy_file_bytes(csw21_path, path);
   config_contribute_load_lexicon_and_variant(
       config, "CSW21", "classic", "english", layout, NULL, NULL, name, name,
-      false, false, NULL, NULL, error_stack);
+      false, false, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(klv_values_match(players_data_get_klv(players_data, 0), csw21));
   const KLV *first = players_data_get_klv(players_data, 0);
@@ -3387,7 +3368,7 @@ static void test_a_rewritten_klv_is_read_again(void) {
   // Unchanged on disk: the loaded copy is kept.
   config_contribute_load_lexicon_and_variant(
       config, "CSW21", "classic", "english", layout, NULL, NULL, name, name,
-      false, false, NULL, NULL, error_stack);
+      false, false, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(players_data_get_klv(players_data, 0) == first);
 
@@ -3395,7 +3376,7 @@ static void test_a_rewritten_klv_is_read_again(void) {
   copy_file_bytes(csw24_path, path);
   config_contribute_load_lexicon_and_variant(
       config, "CSW21", "classic", "english", layout, NULL, NULL, name, name,
-      false, false, NULL, NULL, error_stack);
+      false, false, error_stack);
   assert(error_stack_is_empty(error_stack));
   for (int player_index = 0; player_index < 2; player_index++) {
     assert(klv_values_match(players_data_get_klv(players_data, player_index),
@@ -4079,8 +4060,8 @@ static void test_contribute_runs_in_a_config_of_its_own(void) {
   assert(!config_get_save_settings(task_config));
   // What a task does: another lexicon, with every derived file asked for
   // and none of them on this machine for it.
-  load_and_exec_config_or_die(
-      task_config, "set -lex OSPS49 -wmp false -rit false -numplays 3");
+  load_and_exec_config_or_die(task_config,
+                              "set -lex OSPS49 -wmp false -numplays 3");
   config_destroy_for_contribute(task_config);
 
   StringBuilder *after = string_builder_create();
@@ -4092,34 +4073,6 @@ static void test_contribute_runs_in_a_config_of_its_own(void) {
 
   string_builder_destroy(after);
   string_builder_destroy(before);
-  error_stack_destroy(error_stack);
-  config_destroy(config);
-}
-
-// contribute maps a rack info table unless its own command says not to. A
-// saved settings file's `-ritmmap false` -- which every saved one records --
-// does not count: only the contribute command's argument does.
-static void test_contribute_maps_rack_info_tables_unless_told_not_to(void) {
-  Config *config = config_create_default_test();
-  // What loading a saved settings.txt does.
-  load_and_exec_config_or_die(config, "set -ritmmap false");
-  ErrorStack *error_stack = error_stack_create();
-
-  config_load_command(config, "contribute unused.txt", error_stack);
-  assert(error_stack_is_empty(error_stack));
-  Config *task_config = config_create_for_contribute(config, error_stack);
-  assert(error_stack_is_empty(error_stack));
-  assert(config_get_use_mmap_for_rit(task_config) == IS_LITTLE_ENDIAN);
-  config_destroy_for_contribute(task_config);
-
-  config_load_command(config, "contribute unused.txt -ritmmap false",
-                      error_stack);
-  assert(error_stack_is_empty(error_stack));
-  task_config = config_create_for_contribute(config, error_stack);
-  assert(error_stack_is_empty(error_stack));
-  assert(!config_get_use_mmap_for_rit(task_config));
-  config_destroy_for_contribute(task_config);
-
   error_stack_destroy(error_stack);
   config_destroy(config);
 }
@@ -4955,6 +4908,7 @@ static void test_a_derived_files_size_is_read_from_the_claim(void) {
   ContributeDerived derived;
   assert(contribute_find_derived(state, "wmp", "NWL23", &derived));
   assert(derived.bytes == 128361169);
+  // An older server's rack info table: pinned, and never looked up.
   assert(contribute_find_derived(state, "rit", "NWL23.NWL23", &derived));
   assert(derived.bytes == 1885416048);
 
@@ -4972,8 +4926,8 @@ static void test_a_derived_files_size_is_read_from_the_claim(void) {
     assert(derived.bytes == -1);
   }
   // Recorded skips belong to the claim, and a new one starts with none.
-  contribute_record_derived_skipped(state, CONTRIBUTE_TABLE_RIT);
-  assert(contribute_get_derived_skipped(state) == 1U << CONTRIBUTE_TABLE_RIT);
+  contribute_record_derived_skipped(state, CONTRIBUTE_TABLE_WMP);
+  assert(contribute_get_derived_skipped(state) == 1U << CONTRIBUTE_TABLE_WMP);
   contribute_state_set_assignment(state, json_parse("{}", error_stack));
   assert(contribute_get_derived_skipped(state) == 0);
   contribute_state_destroy(state);
@@ -5095,7 +5049,6 @@ void test_contribute(void) {
   test_an_abandoned_temporary_is_removed();
   test_a_runs_state_starts_clean();
   test_a_run_starts_quietly();
-  test_contribute_maps_rack_info_tables_unless_told_not_to();
   test_a_derived_build_is_held_by_one_process();
   test_a_runs_threads_are_capped();
   test_a_set_aside_job_is_left_out_of_claims_for_a_while();

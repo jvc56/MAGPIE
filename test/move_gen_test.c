@@ -1842,8 +1842,8 @@ void test_move_gen_instance_fingerprint(void) {
 // Regression: an alphabet too large for a BitRack (Polish has more than
 // BIT_RACK_MAX_ALPHABET_SIZE letters) must not build a BitRack cache key during
 // move generation -- doing so shifts a uint64_t by >= 64 (undefined behavior).
-// With a full rack and equity sort the generator takes its RIT / KLV-leaves
-// cache path, which is where the BitRack key was built; this drives that path
+// With a full rack and equity sort the generator takes its KLV-leaves cache
+// path, which is where the BitRack key was built; this drives that path
 // for such an alphabet and asserts it completes and produces moves (under the
 // sanitizer build, a reintroduced shift would be caught here).
 void large_alphabet_movegen_test(void) {

@@ -23,7 +23,6 @@ typedef enum {
   CONVERT_KLV2CSV,
   CONVERT_TEXT2WORDMAP,
   CONVERT_DAWG2WORDMAP,
-  CONVERT_KLVWMP2RIT,
   // A generation's aggregated full-rack results (rack,count,equity_sum) into
   // the KLV those results imply. See convert.c.
   CONVERT_RACKEQUITY2KLV,
