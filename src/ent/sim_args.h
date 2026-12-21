@@ -2,6 +2,7 @@
 #define SIM_ARGS_H
 
 #include "../def/bai_defs.h"
+#include "../def/belief_defs.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
@@ -46,6 +47,18 @@ typedef struct SimArgs {
   bool use_heat_map;
   InferenceResults *inference_results;
   InferenceArgs inference_args;
+  // With use_inference, the belief networks that infer the opponent's
+  // previous move where they can, in place of inference_args (see
+  // belief_sim.h and the ibelief option), or NULL. sim_args_fill clears it.
+  BeliefSim *belief_sim;
+  // Optional (NULL from sim_args_fill): where the sim's inference says what
+  // the belief networks made of the move, when it asks them.
+  struct BeliefSimReport *belief_report;
+  // Whether every rack of the inference holds known_opp_rack, so the sim
+  // draws the opponent's racks from it although known_opp_rack is not empty:
+  // the belief networks conditioned it on the tiles known from a phony.
+  // simulate sets it; sim_args_fill clears it.
+  bool inference_holds_known_opp_rack;
   int num_threads;
   int print_interval;
   int max_num_display_plays;
@@ -198,6 +211,9 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->utility_spread_scale = utility_spread_scale;
   sim_args->use_margin_forecast = use_margin_forecast;
   sim_args->bag_cycle = false;
+  sim_args->belief_sim = NULL;
+  sim_args->belief_report = NULL;
+  sim_args->inference_holds_known_opp_rack = false;
   sim_args->time_limit_includes_inference = false;
   sim_args->use_census_rollout = false;
   lamc_args_set_defaults(&sim_args->lamc_args);

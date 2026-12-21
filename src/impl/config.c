@@ -10,6 +10,7 @@
 #include "../compat/memory_info.h"
 #include "../def/autoplay_defs.h"
 #include "../def/bai_defs.h"
+#include "../def/belief_defs.h"
 #include "../def/board_defs.h"
 #include "../def/builder_defs.h"
 #include "../def/config_defs.h"
@@ -86,6 +87,7 @@
 #include "../util/string_util.h"
 #include "analyze.h"
 #include "autoplay.h"
+#include "belief_sim.h"
 #include "census_gen.h"
 #include "cgp.h"
 #include "contribute.h"
@@ -325,6 +327,22 @@ struct Config {
   // earlier plays said about the tiles they kept (see inference_carry.h),
   // and the tables of the game history's inferences.
   bool inference_carry;
+  // -ibelief: whether a sim infers the opponent's last tile placement or
+  // exchange with the belief networks of the players' lexicon
+  // (belief_sim.h) instead of the inference of inference.h. belief_sim is
+  // the networks, or NULL while the option is off or they cannot be used,
+  // and belief_sim_key names what they were last looked for with, so that
+  // they are looked for, and their absence said, once.
+  bool inference_belief;
+  BeliefSim *belief_sim;
+  char *belief_sim_key;
+  // Why there are no networks for belief_sim_key, or NULL.
+  char *belief_sim_unavailable;
+  // What the networks made of the inference last written to
+  // inference_results by infer or a sim, for the engine's report: whether
+  // -ibelief was on for it, and when it was, what they said.
+  bool belief_report_on;
+  BeliefSimReport belief_report;
   // -isteer: whether a softmax inference of a tile placement is steered by a
   // simulation of a sample of the racks (see inference_steer.h), with
   // -isteerracks racks and -isteerrollouts rollouts of each play, when the
@@ -816,6 +834,24 @@ MoveList *config_get_move_list(const Config *config) {
 
 SimResults *config_get_sim_results(const Config *config) {
   return config->sim_results;
+}
+
+bool config_get_belief_report(const Config *config,
+                              const BeliefSimReport **report,
+                              const char **unavailable) {
+  *report = NULL;
+  *unavailable = NULL;
+  if (!config->belief_report_on) {
+    return false;
+  }
+  if (config->belief_sim == NULL) {
+    *unavailable = config->belief_sim_unavailable != NULL
+                       ? config->belief_sim_unavailable
+                       : "the belief networks are not loaded";
+  } else {
+    *report = &config->belief_report;
+  }
+  return true;
 }
 
 InferenceResults *config_get_inference_results(const Config *config) {
@@ -2107,6 +2143,21 @@ static void add_inference_help_arg(arg_token_t arg_token, const char **usages,
             "from a game history infers the earlier plays it has not yet "
             "inferred; one given the play directly carries nothing over. On "
             "by default.";
+    break;
+  case ARG_TOKEN_INFERENCE_BELIEF:
+    usages[0] = "<true_or_false>";
+    examples[0] = "true";
+    *text = "Specifies whether ZeroBerry's belief networks infer what an "
+            "opponent kept. With it on, a sim, the play chooser and 'infer' "
+            "infer the tiles kept after a tile placement or an exchange with "
+            "the belief networks of the lexicon, ported from ZeroBerry, "
+            "instead of from the equities of the racks the opponent could "
+            "have held. Needs the lexicon's network files "
+            "(<lexicon>.belief and <lexicon>.beliefobs, beside its word "
+            "graph), a classic English game on the standard board, and the "
+            "game's moves from its start, with tiles left in the bag after "
+            "the move; a sim of any other position infers as it does with "
+            "this off. Off by default.";
     break;
   case ARG_TOKEN_INFERENCE_STEER:
     usages[0] = "<true_or_false>";
@@ -3593,6 +3644,7 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_P2_INFERENCE_TEMPERATURES:
     case ARG_TOKEN_INFERENCE_MARGIN:
     case ARG_TOKEN_INFERENCE_CARRY:
+    case ARG_TOKEN_INFERENCE_BELIEF:
     case ARG_TOKEN_INFERENCE_STEER:
     case ARG_TOKEN_INFERENCE_STEER_RACKS:
     case ARG_TOKEN_INFERENCE_STEER_ROLLOUTS:
@@ -4874,6 +4926,40 @@ void config_infer(const Config *config, bool use_game_history, int target_index,
                                                      true);
 }
 
+// With -ibelief, infers the opponent's last move from the game history with
+// the belief networks, as a sim would (belief_sim.h), into the inference
+// results: conditioned on the tiles the opponent holds from a phony taken
+// off, and, for the turn right after one, their rack as those tiles and a
+// random draw. Returns false, with the results untouched, when they cannot:
+// MAGPIE's own inference then infers. config->belief_report says what they
+// made of it.
+static bool config_infer_with_belief(Config *config) {
+  memset(&config->belief_report, 0, sizeof(config->belief_report));
+  if (!config->inference_belief || config->belief_sim == NULL) {
+    return false;
+  }
+  const Game *game = config->game;
+  const Rack *known = player_get_known_rack_from_phonies(
+      game_get_player(game, 1 - game_get_player_on_turn_index(game)));
+  bool filled =
+      belief_sim_infer(config->belief_sim, config->game_history, game, known,
+                       config->num_threads, config->seed, config->num_plays,
+                       config->inference_results, &config->belief_report);
+  if (!filled && config->belief_report.status == BELIEF_SIM_STATUS_PHONY) {
+    filled = belief_sim_infer_after_phony(
+        config->belief_sim, config->game_history, game, known, config->seed,
+        config->num_plays, config->inference_results, &config->belief_report);
+  }
+  if (!filled) {
+    return false;
+  }
+  inference_results_set_elapsed_seconds(config->inference_results,
+                                        config->belief_report.seconds);
+  inference_results_set_valid_for_current_game_state(config->inference_results,
+                                                     true);
+  return true;
+}
+
 void impl_infer(Config *config, ErrorStack *error_stack) {
   if (!config_has_game_data(config)) {
     error_stack_push(error_stack, ERROR_STATUS_CONFIG_LOAD_GAME_DATA_MISSING,
@@ -4891,7 +4977,12 @@ void impl_infer(Config *config, ErrorStack *error_stack) {
   Rack nontarget_known_rack;
   rack_set_dist_size_and_reset(&nontarget_known_rack, ld_size);
 
+  config->belief_report_on = false;
   if (config_get_parg_num_set_values(config, ARG_TOKEN_INFER) == 0) {
+    config->belief_report_on = config->inference_belief;
+    if (config_infer_with_belief(config)) {
+      return;
+    }
     config_infer(config, true, 0, 0, 0, &target_played_tiles,
                  &target_known_rack, &nontarget_known_rack, true,
                  config->inference_results, error_stack);
@@ -5215,6 +5306,7 @@ void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
       config->utility_w_spread, config->utility_spread_scale,
       config->sim_margin_forecast, &inference_args, sim_args);
   sim_args->bag_cycle = config->sim_bag_cycle;
+  sim_args->belief_sim = config->inference_belief ? config->belief_sim : NULL;
   sim_args->time_limit_includes_inference =
       config->sim_time_limit_includes_inference;
   // A time limit that counts the inference bounds its steering too, which
@@ -5405,6 +5497,19 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
     // from it without inferring, so it took no time of this sim's.
     args.use_precomputed_inference = true;
     inference_results_set_elapsed_seconds(config->inference_results, 0.0);
+    // A belief conditioned on the opponent's known tiles holds them in
+    // every rack (config_infer_with_belief).
+    args.inference_holds_known_opp_rack =
+        config->belief_report_on && config->belief_sim != NULL &&
+        config->belief_report.status == BELIEF_SIM_STATUS_USED &&
+        config->belief_report.num_known > 0;
+  }
+  if (args.use_inference && !args.use_precomputed_inference) {
+    // The sim infers: what the belief networks make of it is its report.
+    config->belief_report_on = config->inference_belief;
+    memset(&config->belief_report, 0, sizeof(config->belief_report));
+    config->belief_report.status = BELIEF_SIM_STATUS_NOT_ASKED;
+    args.belief_report = &config->belief_report;
   }
   if (sim_ctx) {
     simulate(&args, sim_ctx, sim_results, error_stack);
@@ -7115,6 +7220,7 @@ static void config_fill_play_chooser_strategy(const Config *config,
       .sim_rlamc_args = sim_args.rlamc_args,
       .sim_use_inference = sim_args.use_inference,
       .sim_inference_args = sim_args.inference_args,
+      .sim_belief = sim_args.belief_sim,
       .seed = config->seed,
       .thread_control = config->thread_control,
   };
@@ -17403,6 +17509,12 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     return;
   }
 
+  config_load_bool(config, ARG_TOKEN_INFERENCE_BELIEF,
+                   &config->inference_belief, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
   config_load_bool(config, ARG_TOKEN_INFERENCE_STEER, &config->inference_steer,
                    error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -18428,6 +18540,74 @@ static void config_rollout_state_restore(Config *config,
   config->p2_time_limit_set = state->p2_time_limit_set;
 }
 
+// With -ibelief on, loads the belief networks of the players' lexicon
+// (belief_sim.h) unless they are the ones held. When the game is not one the
+// networks fit, or the lexicon has none, the sims infer as they do with the
+// option off, and a line says so: once for each lexicon and game the
+// networks are looked for with, not at every command.
+static void config_load_belief_sim(Config *config) {
+  if (!config->inference_belief || config->ld == NULL) {
+    return;
+  }
+  const char *lexicon_names[2];
+  for (int player_index = 0; player_index < 2; player_index++) {
+    lexicon_names[player_index] = players_data_get_data_name(
+        config->players_data, PLAYERS_DATA_TYPE_KWG, player_index);
+    if (lexicon_names[player_index] == NULL) {
+      return;
+    }
+  }
+  const char *layout_name = board_layout_get_name(config->board_layout);
+  char *key = get_formatted_string(
+      "%s|%s|%s|%s|%s|%d", config->data_paths ? config->data_paths : "",
+      lexicon_names[0], lexicon_names[1], ld_get_name(config->ld),
+      layout_name ? layout_name : "", (int)config->game_variant);
+  if (config->belief_sim_key != NULL &&
+      strings_equal(key, config->belief_sim_key)) {
+    free(key);
+    return;
+  }
+  free(config->belief_sim_key);
+  config->belief_sim_key = key;
+  belief_sim_destroy(config->belief_sim);
+  config->belief_sim = NULL;
+  free(config->belief_sim_unavailable);
+  config->belief_sim_unavailable = NULL;
+  char *reason = NULL;
+  if (!strings_equal(lexicon_names[0], lexicon_names[1])) {
+    reason = string_duplicate("the players have different lexica");
+  } else if (!strings_equal(ld_get_name(config->ld),
+                            ENGLISH_LETTER_DISTRIBUTION_NAME) ||
+             config->game_variant != GAME_VARIANT_CLASSIC ||
+             (layout_name != NULL &&
+              !board_layout_is_name_default(layout_name))) {
+    reason = string_duplicate("the networks are of classic English games "
+                              "on the standard board");
+  } else {
+    ErrorStack *load_errors = error_stack_create();
+    config->belief_sim =
+        belief_sim_create(config->data_paths, lexicon_names[0], load_errors);
+    if (config->belief_sim == NULL) {
+      reason = error_stack_get_string_and_reset(load_errors);
+      config->belief_sim_unavailable =
+          get_formatted_string("no belief networks for %s", lexicon_names[0]);
+    }
+    error_stack_destroy(load_errors);
+  }
+  if (reason != NULL) {
+    thread_control_print_formatted(
+        config_get_thread_control(config),
+        "ibelief: no belief inference for %s, so sims infer as they do "
+        "with ibelief off: %s\n",
+        lexicon_names[0], reason);
+    if (config->belief_sim_unavailable == NULL) {
+      config->belief_sim_unavailable = get_formatted_string(
+          "no belief networks for %s: %s", lexicon_names[0], reason);
+    }
+    free(reason);
+  }
+}
+
 // Parses the arguments given by the cmd string and updates the state of
 // the config data values, but does not execute the command.
 void config_load_command(Config *config, const char *cmd,
@@ -18451,6 +18631,8 @@ void config_load_command(Config *config, const char *cmd,
     config_load_data(config, error_stack);
     if (!error_stack_is_empty(error_stack)) {
       config_rollout_state_restore(config, &saved);
+    } else {
+      config_load_belief_sim(config);
     }
   }
 
@@ -19931,6 +20113,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_P2_INFERENCE_TEMPERATURES, "inftemps2", 1, 1);
   arg(ARG_TOKEN_INFERENCE_MARGIN, "imargin", 1, 1);
   arg(ARG_TOKEN_INFERENCE_CARRY, "icarry", 1, 1);
+  arg(ARG_TOKEN_INFERENCE_BELIEF, "ibelief", 1, 1);
   arg(ARG_TOKEN_INFERENCE_STEER, "isteer", 1, 1);
   arg(ARG_TOKEN_INFERENCE_STEER_RACKS, "isteerracks", 1, 1);
   arg(ARG_TOKEN_INFERENCE_STEER_ROLLOUTS, "isteerrollouts", 1, 1);
@@ -20152,6 +20335,11 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
       int_to_equity(CONFIG_DEFAULT_INFERENCE_TEMPERATURE);
   config->eq_margin_inference = int_to_equity(CONFIG_DEFAULT_INFERENCE_MARGIN);
   config->inference_carry = true;
+  config->inference_belief = false;
+  config->belief_sim = NULL;
+  config->belief_sim_key = NULL;
+  config->belief_sim_unavailable = NULL;
+  config->belief_report_on = false;
   config->inference_steer = true;
   config->inference_steer_racks = INFERENCE_STEER_DEFAULT_RACKS;
   config->inference_steer_rollouts = INFERENCE_STEER_DEFAULT_ROLLOUTS;
@@ -20347,6 +20535,9 @@ void config_destroy(Config *config) {
   sim_results_destroy(config->sim_results);
   inference_results_destroy(config->inference_results);
   inference_carry_destroy(config->inference_carry_tables);
+  belief_sim_destroy(config->belief_sim);
+  free(config->belief_sim_key);
+  free(config->belief_sim_unavailable);
   endgame_results_destroy(config->endgame_results);
   peg_checkpoint_destroy(config->peg_checkpoint);
   board_destroy(config->peg_outcomes_board);
@@ -21079,6 +21270,10 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_INFERENCE_CARRY:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,
                                                 config->inference_carry);
+      break;
+    case ARG_TOKEN_INFERENCE_BELIEF:
+      config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                config->inference_belief);
       break;
     case ARG_TOKEN_INFERENCE_STEER:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,

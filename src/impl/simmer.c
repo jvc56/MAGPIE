@@ -9,6 +9,7 @@
 #include "../def/thread_control_defs.h"
 #include "../ent/bag.h"
 #include "../ent/game.h"
+#include "../ent/inference_args.h"
 #include "../ent/inference_results.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
@@ -22,6 +23,7 @@
 #include "../util/io_util.h"
 #include "../util/string_util.h"
 #include "bai.h"
+#include "belief_sim.h"
 #include "census_rollout.h"
 #include "inference.h"
 #include "lamc.h"
@@ -235,6 +237,20 @@ static void sim_apply_candidate_adjustments(const SimArgs *sim_args,
   }
 }
 
+// Whether rack is empty or NULL, or holds no more of any tile than within.
+static bool simmer_rack_is_within(const Rack *rack, const Rack *within) {
+  if (rack == NULL) {
+    return true;
+  }
+  const int dist_size = rack_get_dist_size(rack);
+  for (int ml = 0; ml < dist_size; ml++) {
+    if (rack_get_letter(rack, ml) > rack_get_letter(within, ml)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
               ErrorStack *error_stack) {
   if (!sim_args->move_list || move_list_get_count(sim_args->move_list) == 0) {
@@ -321,8 +337,36 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     if (!sim_args->use_precomputed_inference) {
       Timer inference_timer;
       ctimer_start(&inference_timer);
-      infer(&sim_args->inference_args, &((*sim_ctx)->inference_ctx),
-            sim_args->inference_results, error_stack);
+      // The belief networks infer the move where they can: a tile placement
+      // or an exchange, in a game whose moves the inference has.
+      // Tiles the opponent holds from a phony taken off: when the sim's
+      // known opponent tiles are among them, the belief is conditioned on
+      // their keeping them, and the sim draws its racks from it.
+      const InferenceArgs *inference_args = &sim_args->inference_args;
+      const Rack *phony_tiles = player_get_known_rack_from_phonies(
+          game_get_player(sim_args->game,
+                          1 - game_get_player_on_turn_index(sim_args->game)));
+      const Rack *known_kept =
+          phony_tiles != NULL && !rack_is_empty(phony_tiles) &&
+                  simmer_rack_is_within(sim_args->known_opp_rack, phony_tiles)
+              ? phony_tiles
+              : NULL;
+      sim_args->inference_holds_known_opp_rack = false;
+      bool belief_used = false;
+      if (sim_args->belief_sim != NULL && inference_args->use_game_history &&
+          rack_is_empty(inference_args->target_known_rack)) {
+        belief_used = belief_sim_infer(
+            sim_args->belief_sim, inference_args->game_history, sim_args->game,
+            known_kept, sim_args->num_threads, sim_args->seed,
+            inference_args->leave_list_capacity, sim_args->inference_results,
+            sim_args->belief_report);
+        sim_args->inference_holds_known_opp_rack =
+            belief_used && known_kept != NULL;
+      }
+      if (!belief_used) {
+        infer(&sim_args->inference_args, &((*sim_ctx)->inference_ctx),
+              sim_args->inference_results, error_stack);
+      }
       inference_results_set_elapsed_seconds(
           sim_args->inference_results,
           ctimer_elapsed_seconds(&inference_timer));

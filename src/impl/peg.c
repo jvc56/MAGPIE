@@ -67,6 +67,46 @@ static const int PEG_DEFAULT_HALVING_COUNTS[] = {32, 16, 8, 4, 2};
 // Two win%s closer than this are tied: floating-point noise, not a result.
 #define PEG_WIN_PCT_TIE_TOLERANCE 1e-9
 
+enum {
+  // With PegArgs.opp_rack_chance, an ordered draw of the bag weighs this many
+  // units times the ratio of the chance of the opponent rack it leaves to
+  // that rack's chance when every draw is alike, rounded. A belief that
+  // mixes in a uniform draw (belief_inference.h hedges with 154 / 1024) keeps
+  // that ratio above 0.15, so rounding moves no weight by more than a part
+  // in 3 * 10^9, while the largest weight sum, perm(unseen, bag) units of
+  // 2^30 (unseen at most RACK_SIZE * 2 tiles), stays under 2^55.
+  PEG_BAG_WEIGHT_SCALE = 1 << 30,
+  // The most bags (the product over letters of one more than the unseen
+  // count) the table of their weights is kept for; a larger pool is weighed
+  // uniformly. 2^14 is the most RACK_SIZE * 2 unseen tiles can make.
+  PEG_BAG_WEIGHT_MAX_SIZE = 1 << 16,
+};
+
+// Each bag's weight for PegArgs.opp_rack_chance: a bag holding count_t tiles
+// of each letter t is at index sum_t count_t * radix[t] of multiplier, and
+// each of its ordered draws weighs multiplier[index] / PEG_BAG_WEIGHT_SCALE
+// draws. 0 for a bag that cannot be, or one the opponent's rack rules out.
+typedef struct PegBagWeights {
+  int64_t radix[MAX_ALPHABET_SIZE];
+  int64_t *multiplier;
+  int64_t size;
+} PegBagWeights;
+
+static int64_t peg_bag_weights_get(const PegBagWeights *weights,
+                                   const MachineLetter *mover_drawn,
+                                   int n_drawn,
+                                   const MachineLetter *bag_remaining,
+                                   int n_bag_remaining) {
+  int64_t index = 0;
+  for (int tile_idx = 0; tile_idx < n_drawn; tile_idx++) {
+    index += weights->radix[mover_drawn[tile_idx]];
+  }
+  for (int tile_idx = 0; tile_idx < n_bag_remaining; tile_idx++) {
+    index += weights->radix[bag_remaining[tile_idx]];
+  }
+  return weights->multiplier[index];
+}
+
 // Solve-scoped cache mapping a post-candidate board signature to its
 // per-candidate pruned KWG. At an emptier (0-in-bag) endgame leaf the pruned
 // KWG depends only on the post-cand board and the union of both racks (all
@@ -232,6 +272,9 @@ typedef struct PegWorker {
   // The opponent's known tiles (PegArgs.opp_rack_known), by machine letter,
   // which every root scenario puts back on its rack; NULL when none.
   const uint8_t *known_opp;
+  // The bags' weights (PegArgs.opp_rack_chance) for the root solve's
+  // scenarios; NULL when every ordered draw weighs the same.
+  const PegBagWeights *bag_weights;
   // Free-list of reusable scratch frames (see PegNestFrame). nest_free holds
   // released frames; nest_all chains every allocated frame for teardown.
   PegNestFrame *nest_free;
@@ -1861,6 +1904,9 @@ typedef struct PegEvalCtx {
   PegCutoff *cutoff;
   // The candidate's nested choices of the opponent (NULL = not shared).
   PegChoiceCache *choice_cache;
+  // The bags' weights, applied as peg_enum_splits enumerates them (NULL =
+  // every ordered draw alike).
+  const PegBagWeights *bag_weights;
 } PegEvalCtx;
 
 static bool peg_eval_should_stop(PegEvalCtx *ctx) {
@@ -3429,13 +3475,26 @@ static void peg_enum_splits(PegEvalCtx *ctx, int ml, int mover_left,
       for (int factor = 2; factor <= ctx->k_drawn; factor++) {
         full_weight *= factor;
       }
+      // With the bags weighed (PegArgs.opp_rack_chance), each ordered draw of
+      // this split's bag counts its bag's multiplier, in units of
+      // PEG_BAG_WEIGHT_SCALE, and so does the stride below.
+      int64_t stride_units = 1;
+      if (ctx->bag_weights != NULL) {
+        const int64_t multiplier = peg_bag_weights_get(
+            ctx->bag_weights, mover_drawn, n_mover, bag_remaining, n_bag_rem);
+        if (multiplier == 0) {
+          return;
+        }
+        full_weight *= multiplier;
+        stride_units = PEG_BAG_WEIGHT_SCALE;
+      }
       // Weight-stratified sampling: this split covers the weight band
       // [seen, seen + full_weight); keep it only if a stride boundary falls
       // inside, and reweight by (boundaries x stride) so the expected aggregate
       // weight is preserved. Applied once per enumeration (collect or stage 0);
       // the scenario worker re-evaluates the already-sampled weight directly.
       if (ctx->scenario_stride > 1) {
-        const int64_t stride = ctx->scenario_stride;
+        const int64_t stride = ctx->scenario_stride * stride_units;
         const int64_t old_seen = ctx->sampled_weight_seen;
         ctx->sampled_weight_seen += full_weight;
         const int64_t samples =
@@ -3580,6 +3639,7 @@ static void peg_cand_worker_fn(void *arg, int worker_idx) {
   peg_build_template(ctx.worker, job->base_game, job->cand);
   ctx.template_src = ctx.worker->template_game;
   ctx.reply_cache = ctx.worker->reply_cache;
+  ctx.bag_weights = ctx.worker->bag_weights;
   peg_reply_cache_reset(ctx.reply_cache);
   const int tiles_played = move_get_tiles_played(job->cand);
   ctx.k_drawn = tiles_played < job->bag_size ? tiles_played : job->bag_size;
@@ -3882,8 +3942,13 @@ static void peg_checkpoint_prepare(const PegArgs *args) {
       string_builder_add_string(key, ",");
     }
   }
+  // The bags' weights are not part of the key: a weighed solve is never
+  // resumed, and its key differs from an unweighed one's.
+  if (args->opp_rack_chance != NULL) {
+    string_builder_add_string(key, "|weighed");
+  }
   char *text = string_builder_dump_and_destroy(key, NULL);
-  if (!args->resume || !checkpoint->key ||
+  if (!args->resume || args->opp_rack_chance != NULL || !checkpoint->key ||
       !strings_equal(checkpoint->key, text)) {
     peg_checkpoint_clear(checkpoint);
     checkpoint->key = text;
@@ -4406,6 +4471,7 @@ static void peg_scenario_eval_prepare(PegScenarioEval *eval) {
     ctx.cand_idx = i;
     ctx.progress = eval->progress;
     ctx.cutoff = eval->cutoff;
+    ctx.bag_weights = eval->workers[0].bag_weights;
     const int tiles_played = move_get_tiles_played(eval->cands[i]);
     ctx.k_drawn = tiles_played < eval->bag_size ? tiles_played : eval->bag_size;
     const int n_bag_remaining = eval->bag_size - ctx.k_drawn;
@@ -5035,6 +5101,132 @@ double peg_endgame_table_fraction(double tt_fraction_of_mem, int n_workers,
   return peg_memory_shared_fraction(worker_fraction, n_tables);
 }
 
+// ----- bag weights ---------------------------------------------------------
+
+// The bags peg_bag_weights_create asks PegArgs.opp_rack_chance about, letter
+// by letter. ways[index] is the number of labeled sets of unseen tiles that
+// make the bag (the product of C(unseen_t, count_t)), 0 for no bag.
+typedef struct PegBagWeightsBuild {
+  const uint8_t *unseen;
+  int ld_size;
+  PegOppRackChance chance_fn;
+  void *chance_data;
+  const int64_t *radix;
+  uint8_t bag[MAX_ALPHABET_SIZE];
+  uint8_t opp_rack[MAX_ALPHABET_SIZE];
+  double *chance;
+  int64_t *ways;
+  double chance_sum;
+  int64_t ways_sum;
+  bool failed;
+} PegBagWeightsBuild;
+
+static void peg_bag_weights_enum(PegBagWeightsBuild *build, int ml, int left,
+                                 int64_t index, int64_t ways) {
+  if (build->failed) {
+    return;
+  }
+  if (ml == build->ld_size) {
+    if (left != 0) {
+      return;
+    }
+    for (int letter = 0; letter < build->ld_size; letter++) {
+      build->opp_rack[letter] =
+          (uint8_t)(build->unseen[letter] - build->bag[letter]);
+    }
+    const double chance = build->chance_fn(build->opp_rack, build->unseen,
+                                           build->ld_size, build->chance_data);
+    // Negative, or not a number: the chance cannot be had.
+    if (!(chance >= 0.0)) {
+      build->failed = true;
+      return;
+    }
+    build->chance[index] = chance;
+    build->ways[index] = ways;
+    build->chance_sum += chance;
+    build->ways_sum += ways;
+    return;
+  }
+  const int avail = build->unseen[ml];
+  for (int count = 0; count <= avail && count <= left; count++) {
+    build->bag[ml] = (uint8_t)count;
+    peg_bag_weights_enum(build, ml + 1, left - count,
+                         index + count * build->radix[ml],
+                         ways * peg_binomial(avail, count));
+  }
+  build->bag[ml] = 0;
+}
+
+// Weighs each bag of bag_size of the unseen tiles by the chance of the
+// opponent rack it leaves (PegArgs.opp_rack_chance) over that rack's chance
+// when every ordered draw is alike. Returns false, with nothing allocated,
+// when the chance cannot be had for every bag, or the weights would not fit.
+static bool peg_bag_weights_create(const PegArgs *args, const uint8_t *unseen,
+                                   int ld_size, int bag_size,
+                                   PegBagWeights *weights) {
+  memset(weights, 0, sizeof(*weights));
+  int64_t size = 1;
+  for (int ml = 0; ml < ld_size; ml++) {
+    weights->radix[ml] = size;
+    size *= unseen[ml] + 1;
+    if (size > PEG_BAG_WEIGHT_MAX_SIZE) {
+      return false;
+    }
+  }
+  PegBagWeightsBuild build = {
+      .unseen = unseen,
+      .ld_size = ld_size,
+      .chance_fn = args->opp_rack_chance,
+      .chance_data = args->opp_rack_chance_data,
+      .radix = weights->radix,
+      .chance = calloc_or_die((size_t)size, sizeof(double)),
+      .ways = calloc_or_die((size_t)size, sizeof(int64_t)),
+  };
+  peg_bag_weights_enum(&build, 0, bag_size, 0, 1);
+  bool ok = !build.failed && build.chance_sum > 0.0 && build.ways_sum > 0;
+  int64_t *multiplier =
+      ok ? calloc_or_die((size_t)size, sizeof(int64_t)) : NULL;
+  // The weight of every ordered draw together, which every candidate's
+  // weight_sum equals, and which twice over (PegCutoff) has to fit.
+  double weight_sum = 0.0;
+  // The chance of a bag when every draw is alike is ways / ways_sum, so
+  // its ratio to the bag's chance is chance / ways * (ways_sum /
+  // chance_sum). That is exactly 1 for a chance in proportion to ways.
+  const double norm = ok ? (double)build.ways_sum / build.chance_sum : 0.0;
+  for (int64_t index = 0; ok && index < size; index++) {
+    if (build.ways[index] == 0 || build.chance[index] <= 0.0) {
+      continue;
+    }
+    const double ratio = build.chance[index] / (double)build.ways[index] * norm;
+    const double scaled = ratio * (double)PEG_BAG_WEIGHT_SCALE;
+    if (!(scaled < 4.0e18)) {
+      ok = false;
+      break;
+    }
+    int64_t units = (int64_t)(scaled + 0.5);
+    if (units < 1) {
+      units = 1;
+    }
+    multiplier[index] = units;
+    weight_sum += (double)build.ways[index] * (double)units;
+  }
+  for (int factor = 2; factor <= bag_size; factor++) {
+    weight_sum *= factor;
+  }
+  if (ok && !(weight_sum < 2.0e18)) {
+    ok = false;
+  }
+  free(build.chance);
+  free(build.ways);
+  if (!ok) {
+    free(multiplier);
+    return false;
+  }
+  weights->multiplier = multiplier;
+  weights->size = size;
+  return true;
+}
+
 // ----- public entry --------------------------------------------------------
 
 void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
@@ -5184,6 +5376,16 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   // stays false) rather than running forever. The deadline (above) still
   // anchors at the very start so the budget covers pruning/movegen too.
   ctimer_start(&out->timer);
+
+  // What the mover believes of the opponent's rack, as the bags' weights
+  // (PegArgs.opp_rack_chance). Only where every unseen tile is dealt and
+  // every bag is enumerated.
+  PegBagWeights bag_weights;
+  memset(&bag_weights, 0, sizeof(bag_weights));
+  out->opp_rack_weighted =
+      args->opp_rack_chance != NULL && !args->opp_rack_known &&
+      args->eval_bag_order_len == 0 &&
+      peg_bag_weights_create(args, unseen, ld_size, bag_size, &bag_weights);
 
   // Build the root pruned KWG once and install it on a prepared base game with
   // cross-sets generated a single time. The pre-cand board's playable words are
@@ -5336,6 +5538,8 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
     workers[worker_idx].inner_top_k = args->inner_top_k;
     workers[worker_idx].root_mover_idx = mover_idx;
     workers[worker_idx].known_opp = any_known_opp ? known_opp : NULL;
+    workers[worker_idx].bag_weights =
+        out->opp_rack_weighted ? &bag_weights : NULL;
     workers[worker_idx].nest_free = NULL;
     workers[worker_idx].nest_all = NULL;
   }
@@ -5934,6 +6138,7 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
         peg_build_template(ctx.worker, prepared_base, &out->top_cands[0].move);
         ctx.template_src = ctx.worker->template_game;
         ctx.reply_cache = ctx.worker->reply_cache;
+        ctx.bag_weights = ctx.worker->bag_weights;
         peg_reply_cache_reset(ctx.reply_cache);
         const int tiles_played = move_get_tiles_played(&out->top_cands[0].move);
         ctx.k_drawn = tiles_played < bag_size ? tiles_played : bag_size;
@@ -6021,6 +6226,7 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   // freeing the KWG itself.
   game_destroy(prepared_base);
   kwg_destroy(pruned_kwg);
+  free(bag_weights.multiplier);
   ctimer_stop(&out->timer);
 }
 
