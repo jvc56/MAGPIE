@@ -9,8 +9,7 @@
 # (5 x 30K game pairs), a 150K-pair refit with the through-word channels, the
 # lexicon's own opening table, the utility correction (utility_adjust,350,
 # read off the distribution's winpct_<ld> table), then 500K validation pairs.
-# Builds the lexicon's WMP when missing, and its RIT when missing (deleted
-# again at the end: a RIT is about 1.9 GB). Tables only change speed, never
+# Builds the lexicon's WMP when missing. Tables only change speed, never
 # results.
 set -eu
 lex="$1"; leaves="$2"; incumbent="$3"; name="$4"; log_dir="$5"
@@ -30,20 +29,8 @@ if [ ! -f "$lexica/$lex.wmp" ]; then
   printf 'convert text2wordmap %s\n' "$lex" | mg set -lex "$lex" -wmp false \
     > "$log_dir/build_wmp.txt" 2>&1 || true
 fi
-built_rit=0
-if [ -f "$lexica/$lex.wmp" ] && [ ! -f "$lexica/$lex.rit" ]; then
-  log "building $lex.rit"
-  printf 'convert klvwmp2rit %s\n' "$lex" | mg set -lex "$lex" -leaves "$leaves" \
-    -wmp true -rit false > "$log_dir/build_rit.txt" 2>&1 || true
-  [ -f "$lexica/$lex.rit" ] && built_rit=1
-fi
-cleanup_rit() {
-  if [ "$built_rit" -eq 1 ]; then rm -f "$lexica/$lex.rit"; fi
-}
-trap cleanup_rit EXIT
 if [ -f "$lexica/$lex.wmp" ]; then tables="-wmp true"; racks=1000
 else tables="-wmp false"; racks=300; fi
-[ -f "$lexica/$lex.rit" ] && tables="$tables -rit true -ritmmap true"
 log "tables: $tables"
 
 cp test/pat_bootstrap.pat "$strategy/${name}_bootstrap.pat"

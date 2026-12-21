@@ -58,7 +58,7 @@ OpeningGame *opening_game_create(const char *data_paths, const char *lexicon,
       (OpeningGame *)calloc_or_die(1, sizeof(OpeningGame));
   opening_game->players_data = players_data_create(false);
   players_data_set(opening_game->players_data, PLAYERS_DATA_TYPE_KWG,
-                   data_paths, lexicon, lexicon, false, error_stack);
+                   data_paths, lexicon, lexicon, error_stack);
   if (error_stack_is_empty(error_stack)) {
     opening_game->ld = ld_create(data_paths, ld_name, error_stack);
   }

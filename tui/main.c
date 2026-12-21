@@ -891,10 +891,8 @@ int main(int argc, char *argv[]) {
   static TuiGameState game_state = {0};
   char init_error[256] = {0};
   const uint64_t seed = (uint64_t)time(NULL);
-  session.initial_load_rit = loaded.load_rit_set ? loaded.load_rit : false;
-  if (!tui_game_state_init(session.chosen_lexicon, seed,
-                           session.initial_load_rit, &game_state, init_error,
-                           sizeof(init_error))) {
+  if (!tui_game_state_init(session.chosen_lexicon, seed, &game_state,
+                           init_error, sizeof(init_error))) {
     render_init_error(std_plane, theme, session.chosen_lexicon, init_error);
     notcurses_render(nc);
     ncinput input;

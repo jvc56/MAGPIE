@@ -328,8 +328,7 @@ bool cmd_api_install_wmp(Magpie *mp, WMP *wmp) {
       return false;
     }
   }
-  players_data_set(pd, PLAYERS_DATA_TYPE_WMP, NULL, NULL, NULL, false,
-                   mp->error);
+  players_data_set(pd, PLAYERS_DATA_TYPE_WMP, NULL, NULL, NULL, mp->error);
   if (!error_stack_is_empty(mp->error)) {
     return false;
   }

@@ -98,19 +98,14 @@ enum { CONTRIBUTE_MAX_THREADS = (MAX_THREADS - 1) / 2 };
 // when absent), or a game per thread (pgp). See multi_threading_mode_t.
 #define CONTRIBUTE_KEY_THREADING_MODE "threading_mode"
 
-// Remaining per-player options (-l1/-l2, -w1/-w2, -rit1/-rit2, -mi1/-mi2,
-// -th1/-th2, -sa1/-sa2, -im1/-im2, -uwin1/-uwin2, -uspread1/-uspread2,
+// Remaining per-player options (-l1/-l2, -w1/-w2, -mi1/-mi2, -th1/-th2,
+// -sa1/-sa2, -im1/-im2, -uwin1/-uwin2, -uspread1/-uspread2,
 // -uspreadscale1/-uspreadscale2), sent inside "player"/"player1"/"player2"
 // alongside the existing keys above. Older servers also send "use_wit", for
-// the retired word info table: it is not read.
+// the retired word info table, and "use_rit" and "rit_name", for the retired
+// rack info table: none of them is read.
 #define CONTRIBUTE_KEY_PLAYER_LEXICON "lexicon"
 #define CONTRIBUTE_KEY_USE_WORDMAP "use_wordmap"
-#define CONTRIBUTE_KEY_USE_RIT "use_rit"
-// The name to load this player's rack info table under. A table belongs to a
-// (.kwg, .klv2) pair, so the server names it rather than letting the worker
-// infer it from the lexicon -- see src/impl/config.c's
-// config_contribute_ensure_rack_info_table.
-#define CONTRIBUTE_KEY_RIT_NAME "rit_name"
 #define CONTRIBUTE_KEY_MIN_PLAY_ITERATIONS "min_play_iterations"
 #define CONTRIBUTE_KEY_THRESHOLD "threshold"
 #define CONTRIBUTE_KEY_SAMPLING_RULE "sampling_rule"

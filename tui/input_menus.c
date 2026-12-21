@@ -127,7 +127,7 @@ bool tui_input_time_picker(TuiGameState *state, TuiUiState *ui,
           session->to_save.time_per_side_set = true;
           tui_config_save(&session->to_save);
         }
-        // Pending lexicon / RIT changes that need a full re-init?
+        // A pending lexicon change that needs a full re-init?
         // If so, tear down the state and re-init with the new
         // settings (loading fresh tables). Otherwise the fast in-
         // place reset is enough.

@@ -848,8 +848,10 @@ This directory contains the following file types:
   [wolges](https://github.com/andy-k/wolges)); the `_super21` leaves are for
   the 21x21 board
 - `.txt` (plain text lexica, one word per line)
-- `.wmp` (word maps) and `.rit` (rack info tables), built from the above; see
-  [Lookup tables](#lookup-tables)
+- `.wmp` (word maps), built from the above; see
+  [Lookup tables](#lookup-tables). MAGPIE no longer reads `.rit` files (rack
+  info tables, see [docs/rack-info-table.md](docs/rack-info-table.md)); any
+  left in `data/lexica` can be deleted, about 1.9 GB each for English.
 
 The data set includes English (CSW, NWL, TWL), French (FRA20), German (RD29),
 Catalan (DISC2), Dutch (DSW25) and Polish (OSPS49) lexica.

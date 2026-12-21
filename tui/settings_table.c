@@ -107,10 +107,6 @@ static const TuiSettingDef setting_defs[] = {
     {TUI_SETTING_THEME, TUI_SETTING_PANEL_GENERAL, "theme", "Theme",
      "Colors for the whole interface.", TUI_SETTING_KIND_CHOICE,
      CHOICES(theme_choices), 0, THEME_COUNT - 1, 1, NULL, NULL},
-    {TUI_SETTING_RIT, TUI_SETTING_PANEL_GENERAL, "rit", "RIT",
-     "Load the rack info table: faster move generation, more memory. "
-     "Applies from the next game.",
-     TUI_SETTING_KIND_BOOL, NULL, 0, 0, 1, 1, NULL, NULL},
     {TUI_SETTING_THREADS, TUI_SETTING_PANEL_GENERAL, "threads", "Threads",
      "Threads for sims and solves; auto uses every core but one, leaving "
      "it for the display.",
@@ -240,8 +236,6 @@ int tui_setting_get(const TuiGameState *state, TuiSettingId id) {
   }
   case TUI_SETTING_THEME:
     return (int)state->theme;
-  case TUI_SETTING_RIT:
-    return state->pending_load_rit ? 1 : 0;
   case TUI_SETTING_SOUND:
     return state->sound ? 1 : 0;
   case TUI_SETTING_COUNT:
@@ -589,13 +583,6 @@ static void apply_setting(TuiGameState *state, TuiSession *session,
     state->theme = (ThemeName)value;
     cfg->theme = state->theme;
     cfg->theme_set = true;
-    break;
-  case TUI_SETTING_RIT:
-    // Takes effect on the next New Game; the pending-change banner shows
-    // the divergence until then.
-    cfg->load_rit = value != 0;
-    cfg->load_rit_set = true;
-    state->pending_load_rit = cfg->load_rit;
     break;
   case TUI_SETTING_SOUND:
     state->sound = value != 0;

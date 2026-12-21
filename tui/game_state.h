@@ -554,12 +554,11 @@ typedef struct {
   TuiGlyphCache *pixel_glyph_cache;
 
   // Active session snapshot of the settings that take effect at game-
-  // state init time only (lexicon name, whether RIT was loaded). The
+  // state init time only (the lexicon name). The
   // Settings UI writes to the config; comparing config-vs-active is
   // how the "(restart to apply)" pending-change line decides what to
   // surface. Replaced on each tui_game_state_init.
   char active_lexicon[32];
-  bool active_load_rit;
   // Currently focused panel (0 = none, 1..5 = Board/Rack/Bag/History
   // /Analysis). Driven by 1..5 / 0 / Tab in main.c's input loop;
   // consumed by game_render.c to draw a focused-panel border style
@@ -668,12 +667,11 @@ typedef struct {
   int slash_cursor;
 
   // Pending values written by the Settings UI when the user picks a
-  // different lexicon or toggles RIT. The renderer compares
+  // different lexicon. The renderer compares
   // pending_* to active_* to decide whether to show the pending-
   // change banner above the status bar. Initialized to match the
   // active values at game-state init.
   char pending_lexicon[32];
-  bool pending_load_rit;
   // The theme the UI draws with; Settings can change it mid-session.
   ThemeName theme;
   // Spoiler-free review: with the History cursor on a turn, that turn's
@@ -858,7 +856,7 @@ typedef enum {
 //
 // Returns true on success. On failure, fills `error_message` (caller
 // buffer) with a user-visible diagnostic and leaves `out_state` zeroed.
-bool tui_game_state_init(const char *lexicon, uint64_t seed, bool load_rit,
+bool tui_game_state_init(const char *lexicon, uint64_t seed,
                          TuiGameState *out_state, char *error_message,
                          size_t error_message_size);
 

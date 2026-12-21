@@ -155,9 +155,9 @@ void contribute_read_job_name_and_limit(const JsonValue *assignment,
 // Derived files
 // ---------------------------------------------------------------------------
 
-// A wordmap or rack info table is derived on the contributor's own machine from
-// files the job pins, and is far too large to ship -- 179 MB and 1.9 GB for
-// CSW24's wordmap and rack info table -- so birdtest cannot send one. What it
+// A wordmap is derived on the contributor's own machine from files the job
+// pins, and is far too large to ship -- 179 MB for CSW24's -- so birdtest
+// cannot send one. What it
 // sends instead is the SHA-256 its own pinned MAGPIE got when it built the same
 // file from the same inputs, under `expected_data.derived`. The worker builds
 // its own and uses it only if the bytes agree; a derived file the claim pins no
@@ -169,12 +169,10 @@ void contribute_read_job_name_and_limit(const JsonValue *assignment,
 // because the builder changed underneath them. Comparing the output catches
 // that; comparing the inputs does not.
 typedef struct ContributeDerived {
-  // "wmp" or "rit".
+  // "wmp". Older servers also pin "rit", for the retired rack info table,
+  // which no task looks up.
   const char *role;
-  // The name the file is loaded under. A wordmap's is its lexicon's, but a
-  // rack info table belongs to a (.kwg, .klv2) pair, so the server names it
-  // explicitly -- "CSW24.CSW_quackle_leaves" -- and two jobs on CSW24 with
-  // different leaves get different tables instead of silently sharing one.
+  // The name the file is loaded under: a wordmap's is its lexicon's.
   const char *name;
   const char *sha256;
   // The builder that produced that hash, e.g. "wmp-1". A build of MAGPIE with
@@ -211,11 +209,10 @@ bool contribute_find_derived(const ContributeState *state, const char *role,
 // Holds the build of the derived file at `output_path` for this process, so
 // contributors that share a data directory -- several workers on one machine,
 // all reading one MAGPIE's data/ -- build a file once between them instead of
-// all at once: a rack info table is minutes of every core and about 2.4 GB of
-// memory, and four simultaneous builds of the same table took a 16 GB machine
-// into swap. A worker that finds the lock held says so and waits; the caller
-// then checks the file again before building, since the holder has usually
-// just built it.
+// all at once: four simultaneous builds of one large table took a 16 GB
+// machine into swap. A worker that finds the lock held says so and waits; the
+// caller then checks the file again before building, since the holder has
+// usually just built it.
 //
 // The lock is an flock on `<output_path>.lock`, so a process that dies holding
 // it releases it. Returns the descriptor to pass to contribute_unlock_build, or
@@ -231,9 +228,9 @@ int contribute_lock_build(const char *output_path, const char *what,
 void contribute_unlock_build(int lock_fd);
 
 // The SHA-256 of `path`, from the run's digest cache when the file has not
-// changed. Hashing a 1.9 GB rack info table takes about nine seconds, so the
-// cache is what keeps that a once-per-file cost rather than a once-per-task
-// one. Returns NULL and pushes an error if the file cannot be read; the caller
+// changed. Hashing a 1.3 GB opening book takes several seconds, so the cache
+// is what keeps that a once-per-file cost rather than a once-per-task one.
+// Returns NULL and pushes an error if the file cannot be read; the caller
 // frees.
 char *contribute_hash_file(ContributeState *state, const char *path,
                            ErrorStack *error_stack);
@@ -344,7 +341,7 @@ void contribute_state_set_assignment(ContributeState *state,
 // The body of POST /api/worker/result: the claim it answers, the task's
 // result (`result_json`, an object, as is), `movegens`, the move generations
 // this machine made computing it -- what the server credits the contributor
-// with -- and `derived_skipped`, the roles ("rit", "wmp", sorted) of
+// with -- and `derived_skipped`, the roles ("wmp") of
 // the tables the task's players asked for that this machine skipped for lack
 // of space, from a set of 1 << contribute_table_role_t: always there, [] for
 // none. The caller frees. Exposed for tests.

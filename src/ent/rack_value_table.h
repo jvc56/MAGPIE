@@ -17,10 +17,9 @@
 // keeps every tile. The census finds these values on its way to the leaves
 // (census_gen.h) and writes them beside the leaves they belong to.
 //
-// The table is its own file, apart from the leaves and from the rack info
-// table: a KLV stops at RACK_SIZE - 1 tiles, and a rack info table belongs to
-// a lexicon and its leaves' KLV, while these values exist only for leaves a
-// census made.
+// The table is its own file, apart from the leaves: a KLV stops at
+// RACK_SIZE - 1 tiles, while these values exist only for leaves a census
+// made.
 //
 // The file holds no keys. The racks of RACK_SIZE tiles that a letter
 // distribution can deal are numbered in the order of their letter counts

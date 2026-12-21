@@ -37,7 +37,6 @@
 #include "../ent/player.h"
 #include "../ent/pool_shift.h"
 #include "../ent/rack.h"
-#include "../ent/rack_info_table.h"
 #include "../ent/static_eval.h"
 #include "../ent/thread_control.h"
 #include "../ent/wmp.h"
@@ -393,39 +392,6 @@ static inline void record_exchange(MoveGen *gen) {
       BOARD_HORIZONTAL_DIRECTION, gen->exchange_strip);
 }
 
-// Record the single best exchange from the precomputed RIT strip.
-// Sets up leave_map so gen_get_static_equity reads the correct leave value.
-static void record_best_exchange_from_table(MoveGen *gen) {
-  int tiles_exchanged = 0;
-  const MachineLetter *strip = rack_info_table_entry_get_best_exchange_strip(
-      gen->rit_entry, &tiles_exchanged);
-  if (tiles_exchanged == 0) {
-    return;
-  }
-  const int leave_size = RACK_SIZE - tiles_exchanged;
-  const Equity leave_value = gen->best_leaves[leave_size];
-  // See record_exchange for why the defense baseline is included.
-  if (better_play_has_been_found(
-          gen, leave_value + pat_eval_non_placement_penalty(gen->pat_ctx))) {
-    return;
-  }
-  // Temporarily set leave_map so gen_get_static_equity reads the correct
-  // leave value. Save and restore index 0's value.
-  const int saved_index = leave_map_get_current_index(&gen->leave_map);
-  const Equity saved_value = gen->leave_map.leave_values[0];
-  leave_map_set_current_index(&gen->leave_map, 0);
-  gen->leave_map.leave_values[0] = leave_value;
-
-  memcpy(gen->exchange_strip, strip, tiles_exchanged * sizeof(MachineLetter));
-  update_best_move_or_insert_into_movelist(
-      gen, 0, tiles_exchanged, GAME_EVENT_EXCHANGE, 0, 0, 0, tiles_exchanged,
-      BOARD_HORIZONTAL_DIRECTION, gen->exchange_strip);
-
-  // Restore leave_map state.
-  gen->leave_map.leave_values[0] = saved_value;
-  leave_map_set_current_index(&gen->leave_map, saved_index);
-}
-
 // Look up leave values for all subsets of the player's rack and if add_exchange
 // is true, record exchange moves for them. KLV indices are retained to speed up
 // lookup of leaves with common lexicographical "prefixes".
@@ -480,13 +446,12 @@ void generate_exchange_moves(MoveGen *gen, Rack *leave, uint32_t node_index,
   }
 }
 
-// Variant of generate_exchange_moves used when gen->rack_info_table is
-// populated. Enumerates the same canonical subsets as generate_exchange_moves
-// (so leave_map.current_index moves through the same sequence of values and
+// Variant of generate_exchange_moves used when the leave map already holds
+// this rack's leave values (from the per-thread KLV-leaves cache). Enumerates
+// the same canonical subsets as generate_exchange_moves (so
+// leave_map.current_index moves through the same sequence of values and
 // best_leaves is updated in the same way), but skips the KLV/KWG traversal
-// entirely: leave values have already been memcpy'd into
-// leave_map.leave_values from the RIT, so leave_map_get_current_value
-// returns the right value at each leaf.
+// entirely: leave_map_get_current_value returns the right value at each leaf.
 static void generate_exchange_moves_from_table(MoveGen *gen, Rack *leave,
                                                MachineLetter ml,
                                                bool add_exchange) {
@@ -1138,46 +1103,6 @@ wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
   uint32_t letter_cols[BIT_RACK_MAX_ALPHABET_SIZE];
   bool letter_cols_loaded = false;
 
-  // Inline bingo fast path: for nonplaythrough full-rack plays with
-  // precomputed bingo words, skip subrack enumeration and WMP lookup.
-  // Uses record_wmp_plays_for_word with subrack_idx=0 (the only subrack
-  // for a full-rack play) so blank assignment is handled correctly.
-  if (gen->rit_entry != NULL && anchor->tiles_to_play == RACK_SIZE &&
-      anchor->playthrough_blocks == 0) {
-    const int num_bingos = gen->rit_entry->num_bingo_words;
-    if (num_bingos > 0) {
-      wgen->word_length = RACK_SIZE;
-      wgen->tiles_to_play = RACK_SIZE;
-      // The leave is empty (all tiles played): 0, or its pool shift.
-      wgen->leave_value = gen->empty_leave_value;
-      if (gen->number_of_tiles_in_bag == 0) {
-        rack_reset(&gen->leave);
-      }
-      wordmap_gen_load_letter_cols(gen, anchor->leftmost_start_col,
-                                   anchor->rightmost_start_col, RACK_SIZE, 0,
-                                   letter_cols);
-      const uint32_t start_cols = wordmap_gen_col_range(
-          anchor->leftmost_start_col, anchor->rightmost_start_col);
-      for (int bingo_idx = 0; bingo_idx < num_bingos; bingo_idx++) {
-        // Point the word list at the RIT's inline word (no copy).
-        wgen->words = gen->rit_entry->bingo_words[bingo_idx];
-        wgen->num_words = 1;
-        uint32_t fit_cols = wordmap_gen_word_fit_cols(letter_cols, wgen->words,
-                                                      RACK_SIZE, start_cols);
-        while (fit_cols != 0) {
-          const int start_col = lowest_set_bit_index(fit_cols);
-          fit_cols &= fit_cols - 1;
-          wordmap_gen_mark_word(gen, wgen->words, RACK_SIZE, start_col, 0);
-          record_wmp_plays_for_word(gen, 0, start_col, 0, 0);
-          if (gen->threshold_exceeded) {
-            return;
-          }
-        }
-      }
-      return;
-    }
-  }
-
   wmp_move_gen_set_playthrough_bit_rack(wgen, anchor, gen->row_squares);
   wmp_move_gen_playthrough_metadata_init(wgen, anchor);
 
@@ -1765,93 +1690,14 @@ static inline __attribute__((always_inline)) void
 shadow_record_impl(MoveGen *gen, bool wmp_active) {
   const Equity *shadow_equities = gen->shadow_equity_by_tiles_played;
   if (wmp_active) {
-    if (wmp_move_gen_has_playthrough(&gen->wmp_move_gen)) {
-      // RIT fast path for single-playthrough anchors: the RIT's
-      // playthrough_union[leave_size] holds a uint32 bitmask of letters L
-      // such that at least one canonical (tiles_played)-tile subrack of
-      // the current full rack forms a valid (tiles_played + 1)-letter
-      // word with L. Works for any tiles_played value (1..RACK_SIZE) as
-      // long as the built RIT has coverage for that played size. Replaces
-      // the KWG/WMP hash walk with one array load and one bit test.
-      //
-      // Preconditions:
-      //   - gen->rit_entry is set (implies number_of_letters_on_rack ==
-      //     RACK_SIZE, since gen_look_up_leaves_and_record_exchanges only
-      //     populates rit_entry for full racks)
-      //   - exactly one playthrough tile (the RIT's unions are built for
-      //     single-blank-equivalent queries, not multi-blank)
-      //   - played_size falls in the RIT's coverage interval
-      const bool rit_fast_path =
-          gen->rit_entry != NULL &&
-          gen->wmp_move_gen.num_tiles_played_through == 1 &&
-          rack_info_table_has_playthrough_coverage(gen->rack_info_table,
-                                                   gen->tiles_played);
-      if (rit_fast_path) {
-        const int leave_size = RACK_SIZE - gen->tiles_played;
-        const uint32_t union_bitmask =
-            rack_info_table_entry_get_playthrough_union(gen->rit_entry,
-                                                        leave_size);
-        const MachineLetter playthrough_ml =
-            wmp_move_gen_single_playthrough_letter(&gen->wmp_move_gen);
-        if (((union_bitmask >> playthrough_ml) & 1U) == 0) {
-          return;
-        }
-      } else if (gen->tiles_played == gen->number_of_letters_on_rack) {
-        // Fall back to the existing WMP check for full-rack cases not
-        // handled by the RIT fast path: full rack + multi-playthrough,
-        // or full rack + single-playthrough when the RIT is unavailable
-        // or doesn't cover full-rack play.        // Multi-pt tp=7 bitvec
-        // pre-filter ahead of the exact wmp walk. The RIT stores per word
-        // length a uint32 with bit L set iff some 7-tile subrack of this rack +
-        // {L} + (other letters) makes a word of that length. Tests each
-        // playthrough letter against that single load. Only applies to 7-tile
-        // bingo plays (tiles_played == RACK_SIZE) with >=2 playthrough tiles on
-        // blankless racks.
-        if (gen->rit_entry != NULL && gen->tiles_played == RACK_SIZE &&
-            gen->wmp_move_gen.num_tiles_played_through >= 2 &&
-            bit_rack_get_letter(&gen->wmp_move_gen.player_bit_rack,
-                                BLANK_MACHINE_LETTER) == 0) {
-          const int word_length =
-              gen->tiles_played + gen->wmp_move_gen.num_tiles_played_through;
-          uint32_t length_bitvec = 0;
-          if (wmp_move_gen_get_multi_pt_bitvec_for_tiles_played(
-                  gen->rit_entry, gen->tiles_played, word_length,
-                  &length_bitvec) &&
-              wmp_move_gen_multi_pt_bitvec_says_prune(&gen->wmp_move_gen,
-                                                      length_bitvec)) {
-            return;
-          }
-        }
-        if (!wmp_move_gen_check_playthrough_full_rack_existence(
-                &gen->wmp_move_gen)) {
-          return;
-        }
-        // Exact WMP lookup confirmed word exists.
-      } else {
-        // Partial rack + multi-playthrough. Previously had no shadow-
-        // time word-existence check at all. The tp=6 bitvec populated
-        // by the maker fills that gap for the tiles_played == RACK_SIZE
-        // - 1 case: load the per-length uint32 and AND across the
-        // actual playthrough letters as a necessary condition. tp=5
-        // was measured and dropped (4.7% prune rate didn't cover the
-        // file-size cost); other tiles_played values still fall through
-        // with no check.
-        if (gen->rit_entry != NULL &&
-            gen->wmp_move_gen.num_tiles_played_through >= 2 &&
-            bit_rack_get_letter(&gen->wmp_move_gen.player_bit_rack,
-                                BLANK_MACHINE_LETTER) == 0 &&
-            gen->tiles_played == RACK_SIZE - 1) {
-          const int word_length =
-              gen->tiles_played + gen->wmp_move_gen.num_tiles_played_through;
-          uint32_t length_bitvec = 0;
-          if (wmp_move_gen_get_multi_pt_bitvec_for_tiles_played(
-                  gen->rit_entry, gen->tiles_played, word_length,
-                  &length_bitvec) &&
-              wmp_move_gen_multi_pt_bitvec_says_prune(&gen->wmp_move_gen,
-                                                      length_bitvec)) {
-            return;
-          }
-        }
+    if (wmp_move_gen_has_playthrough(&gen->wmp_move_gen) &&
+        gen->tiles_played == gen->number_of_letters_on_rack) {
+      // A full-rack play through tiles: one exact WMP lookup says whether
+      // any word exists. A partial rack through tiles has no shadow-time
+      // word-existence check.
+      if (!wmp_move_gen_check_playthrough_full_rack_existence(
+              &gen->wmp_move_gen)) {
+        return;
       }
     }
     if (!wmp_move_gen_has_playthrough(&gen->wmp_move_gen) &&
@@ -3348,24 +3194,6 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
   gen->klv = new_klv;
   gen->klv_mutation_counter_at_load = new_klv_mutation_counter;
   gen->klv_instance_id_at_load = new_klv_instance_id;
-  // The RIT keys on a BitRack, so it is unusable for a BitRack-incompatible
-  // alphabet; treat it as absent (the WMP is gated the same way below).
-  const RackInfoTable *new_rit =
-      gen->bit_rack_compatible ? player_get_rack_info_table(player) : NULL;
-  const uint64_t new_rit_instance_id =
-      (new_rit != NULL) ? rack_info_table_get_instance_id(new_rit) : 0;
-  if (new_rit != gen->rack_info_table ||
-      new_rit_instance_id != gen->rit_instance_id_at_load) {
-    memset(gen->rit_cache_valid, 0, sizeof(gen->rit_cache_valid));
-    // Leave values are stored in the subrack cache; they depend on the
-    // RIT (via the leave_map), so invalidate when the RIT changes.
-    for (int i = 0; i < MOVEGEN_SUBRACK_CACHE_SIZE; i++) {
-      gen->subrack_cache[i].valid = false;
-    }
-    gen->subrack_cache_epoch++;
-  }
-  gen->rack_info_table = new_rit;
-  gen->rit_instance_id_at_load = new_rit_instance_id;
   gen->is_woadwage = game_get_variant(game) == GAME_VARIANT_WOADWAGE;
   gen->board_number_of_tiles_played = board_get_tiles_played(gen->board);
   rack_copy(&gen->opponent_rack, player_get_rack(opponent));
@@ -3529,9 +3357,9 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
 // Pool shift (see pool_shift.h). A pool-shifted generation fills the leave
 // map with each subset's leave value plus its shift, both from its rack
 // shift, so that everything downstream reads shifted leave values as it
-// would any others, and only then compares the exchanges. It walks no KLV
-// and reads no leave values from a rack info table: the rack shift has them
-// from the rows its shifts were computed from (see PoolShiftRack).
+// would any others, and only then compares the exchanges. It walks no KLV:
+// the rack shift has the leave values from the rows its shifts were computed
+// from (see PoolShiftRack).
 
 // Sets every leave's value in the leave map to its value plus its shift, and
 // sets best_leaves and pool_shift_max_by_leave_size from the results.
@@ -3645,34 +3473,8 @@ void gen_look_up_leaves_and_record_exchanges(MoveGen *gen) {
                                 rack_get_total_letters(&gen->opponent_rack) >=
                             (RACK_SIZE * 2);
 
-  // Try to use the pre-computed rack info table for full racks.
   const bool has_full_rack =
       rack_get_total_letters(&gen->player_rack) == RACK_SIZE;
-  const RackInfoTable *rit = gen->rack_info_table;
-  gen->rit_entry = NULL;
-
-  // rit is NULL for BitRack-incompatible alphabets (gated in
-  // gen_load_position), so this RIT-cache path is already skipped for them.
-  if (has_full_rack && rit != NULL) {
-    const BitRack player_bit_rack =
-        bit_rack_create_from_rack(&gen->ld, &gen->player_rack);
-    // Check per-thread direct-mapped cache before the full hash lookup.
-    const uint32_t cache_idx =
-        bit_rack_get_bucket_index(&player_bit_rack, MOVEGEN_RIT_CACHE_SIZE);
-    if (gen->rit_cache_valid[cache_idx] &&
-        bit_rack_equals(&player_bit_rack, &gen->rit_cache_keys[cache_idx])) {
-      gen->rit_entry = gen->rit_cache_entries[cache_idx];
-    } else {
-      const RackInfoTableEntry *entry =
-          rack_info_table_lookup(rit, &player_bit_rack);
-      gen->rit_cache_keys[cache_idx] = player_bit_rack;
-      gen->rit_cache_entries[cache_idx] = entry;
-      gen->rit_cache_valid[cache_idx] = true;
-      if (entry != NULL) {
-        gen->rit_entry = entry;
-      }
-    }
-  }
 
   // gen->leave_map.current_index moves differently when filling leave_values
   // than when reading from it to generate plays. Start at 0, which represents
@@ -3683,44 +3485,20 @@ void gen_look_up_leaves_and_record_exchanges(MoveGen *gen) {
 
   // A pool-shifted generation's leave values, with their shifts, come from
   // its rack shift below, and its exchanges are compared once they are in
-  // the map (the RIT's best exchange was chosen without the shift).
+  // the map.
   const bool pool_shifted = gen->pool_shift_table != NULL;
   const bool add_exchange_now = add_exchange && !pool_shifted;
 
   if (pool_shifted) {
     // Nothing to look up: see gen_shift_leaves_and_record_exchanges.
-  } else if (gen->rit_entry != NULL) {
-    // Fast path: unpack the RIT's 24-bit packed leave values to 32-bit
-    // in the leave map so play-time leave_map_get_current_value calls
-    // and wmp_move_gen's subrack reads return the right value.
-    rack_info_table_entry_unpack_leaves(gen->rit_entry,
-                                        gen->leave_map.leave_values);
-    // Load best_leaves directly from the RIT entry, avoiding the
-    // 2^RACK_SIZE canonical subset walk. Only fall back to the walk
-    // when we actually need to record exchange moves.
-    const Equity *rit_best_leaves =
-        rack_info_table_entry_get_best_leaves(gen->rit_entry);
-    memcpy(gen->best_leaves, rit_best_leaves,
-           RACK_INFO_TABLE_BEST_LEAVES_PER_ENTRY * sizeof(Equity));
-    if (add_exchange_now) {
-      if (gen->move_record_type == MOVE_RECORD_BEST) {
-        // For MOVE_RECORD_BEST, record the single precomputed best
-        // exchange from the RIT — O(1) instead of 2^RACK_SIZE walk.
-        record_best_exchange_from_table(gen);
-      } else {
-        generate_exchange_moves_from_table(gen, &gen->leave, 0, true);
-      }
-    }
   } else if (check_leaves || add_exchange_now) {
-    // Mini-RIT fast path: when the leave_values and best_leaves for this
-    // rack have been computed by a previous KLV walk on this thread,
-    // memcpy them in and only walk the KLV tree again when add_exchange
-    // requires recording the actual exchange moves (which goes through
-    // the RIT-alike generate_exchange_moves_from_table, skipping the
-    // KLV descent either way).
-    // Unlike the RIT/WMP caches (gated by being NULL), this KLV-leaves cache is
-    // always available, so it must consult bit_rack_compatible directly: its
-    // key is a BitRack, unrepresentable for a too-large alphabet.
+    // KLV-leaves cache fast path: when the leave_values and best_leaves for
+    // this rack have been computed by a previous KLV walk on this thread,
+    // memcpy them in, and record exchanges, when add_exchange asks for them,
+    // with generate_exchange_moves_from_table, skipping the KLV descent.
+    // Unlike the WMP (gated by being NULL), this KLV-leaves cache is always
+    // available, so it must consult bit_rack_compatible directly: its key is
+    // a BitRack, unrepresentable for a too-large alphabet.
     const bool kle_eligible = has_full_rack && gen->bit_rack_compatible;
     const BitRack kle_bit_rack =
         kle_eligible ? bit_rack_create_from_rack(&gen->ld, &gen->player_rack)
@@ -3737,8 +3515,8 @@ void gen_look_up_leaves_and_record_exchanges(MoveGen *gen) {
              sizeof(kle->leave_values));
       memcpy(gen->best_leaves, kle->best_leaves, sizeof(kle->best_leaves));
       if (add_exchange_now) {
-        // Leaves are already in the leave map, so the RIT-style variant
-        // (no KLV descent) can record exchanges straight from memory.
+        // Leaves are already in the leave map, so the variant without the
+        // KLV descent can record exchanges straight from memory.
         generate_exchange_moves_from_table(gen, &gen->leave, 0, true);
       }
     } else {
@@ -4392,11 +4170,7 @@ gen_record_scoring_plays_eager(MoveGen *gen) {
 
 static inline __attribute__((always_inline)) void
 gen_record_scoring_plays(MoveGen *gen) {
-  if (gen->rit_entry == NULL) {
-    gen_record_scoring_plays_eager(gen);
-  } else {
-    gen_record_scoring_plays_impl(gen, true);
-  }
+  gen_record_scoring_plays_eager(gen);
 }
 
 void gen_record_pass(MoveGen *gen) {
@@ -5117,8 +4891,8 @@ void generate_moves(const MoveGenArgs *args) {
       // IMPORTANT: leave_values written by the enumeration read from
       // leave_map.leave_values, which is only populated when
       // gen_look_up_leaves_and_record_exchanges actually walked the leave
-      // space -- i.e. when rit_entry != NULL (RIT unpacked leaves) or when
-      // (check_leaves || add_exchange) (KLV walk ran generate_exchange_moves).
+      // space -- i.e. when (check_leaves || add_exchange) (the KLV walk ran
+      // generate_exchange_moves).
       // Otherwise leave_map.leave_values retains stale values from a prior
       // rack and enumerating reads garbage. We only use the cache when
       // those values are known-fresh, on both write and read.
@@ -5130,8 +4904,7 @@ void generate_moves(const MoveGenArgs *args) {
           gen->number_of_tiles_in_bag +
               rack_get_total_letters(&gen->opponent_rack) >=
           (RACK_SIZE * 2);
-      const bool leaves_are_populated =
-          (gen->rit_entry != NULL) || check_leaves || add_exchange;
+      const bool leaves_are_populated = check_leaves || add_exchange;
       const uint32_t subrack_slot = bit_rack_get_bucket_index(
           &wgen->player_bit_rack, MOVEGEN_SUBRACK_CACHE_SIZE);
       SubrackEnumCacheEntry *subrack_entry = &gen->subrack_cache[subrack_slot];
@@ -5170,38 +4943,10 @@ void generate_moves(const MoveGenArgs *args) {
       if (leaves_are_populated) {
         wgen->nonplaythrough_wmp_entry_cache = subrack_entry->wmp_entries;
       }
-      if (gen->rit_entry != NULL) {
-        // The RIT supplies existence and best-leave bounds. Defer each
-        // per-subrack WMP lookup until wordmap generation survives those
-        // bounds and actually needs that subrack's words.
-        wmp_move_gen_check_nonplaythrough_existence_with_rit(
-            wgen, check_leaves, &gen->leave_map, gen->rit_entry,
-            /*subracks_precomputed=*/subrack_cache_hit || pool_shifted);
-        if (pool_shifted) {
-          // The RIT's best leave of each size among the subracks with a word
-          // is without the shift. Bound the shifted best from above: by the
-          // RIT's plus the largest shift of the size, and by the best
-          // shifted leave of the size over every subrack.
-          for (int leave_size = 0; leave_size <= RACK_SIZE; leave_size++) {
-            const Equity rit_best =
-                wgen->nonplaythrough_best_leave_values[leave_size];
-            if (rit_best <= EQUITY_MIN_VALUE) {
-              continue;
-            }
-            Equity bound =
-                rit_best + gen->pool_shift_max_by_leave_size[leave_size];
-            if (gen->best_leaves[leave_size] < bound) {
-              bound = gen->best_leaves[leave_size];
-            }
-            wgen->nonplaythrough_best_leave_values[leave_size] = bound;
-          }
-        }
-      } else {
-        wmp_move_gen_check_nonplaythrough_existence(
-            wgen, check_leaves, &gen->leave_map,
-            /*subracks_precomputed=*/subrack_cache_hit || pool_shifted,
-            /*wmp_entries_precomputed=*/subrack_cache_hit);
-      }
+      wmp_move_gen_check_nonplaythrough_existence(
+          wgen, check_leaves, &gen->leave_map,
+          /*subracks_precomputed=*/subrack_cache_hit || pool_shifted,
+          /*wmp_entries_precomputed=*/subrack_cache_hit);
       if (!subrack_cache_hit && leaves_are_populated) {
         // Store the newly computed enumeration and any WMP entries that have
         // already been resolved. Only cache when leaves_are_populated so we

@@ -26,7 +26,6 @@
 #include "../ent/pat_eval.h"
 #include "../ent/pool_shift.h"
 #include "../ent/rack.h"
-#include "../ent/rack_info_table.h"
 #include "../ent/static_eval.h"
 #include "../util/io_util.h"
 #include "wmp_move_gen.h"
@@ -35,14 +34,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define MOVEGEN_RIT_CACHE_SIZE 64
-
 // Per-thread cache of KLV walk results (leave_values[128] and
-// best_leaves[8]) keyed by player_bit_rack. This is the "mini-RIT":
-// the same data a loaded RackInfoTable would have supplied, computed
-// on demand on cache miss and reused on recurring racks in the sim
-// rollouts. Lets WMP-enabled runs without a .rit file still skip the
-// per-rack KLV/KWG descent once the rack has been seen. Direct-mapped.
+// best_leaves[8]) keyed by player_bit_rack, computed on demand on cache
+// miss and reused on recurring racks in the sim rollouts, so the per-rack
+// KLV/KWG descent is skipped once the rack has been seen. Direct-mapped.
 #ifndef MOVEGEN_KLV_LEAVES_CACHE_SIZE
 #define MOVEGEN_KLV_LEAVES_CACHE_SIZE 256
 #endif
@@ -52,8 +47,7 @@ typedef struct KlvLeavesCacheEntry {
   bool valid;
   // Per-subset (128-slot) leave_values, same layout as leave_map.leave_values.
   Equity leave_values[1 << RACK_SIZE];
-  // Per-leave-size max leave across canonical subsets, same as
-  // RackInfoTableEntry.best_leaves.
+  // Per-leave-size max leave across canonical subsets.
   Equity best_leaves[RACK_SIZE + 1];
 } KlvLeavesCacheEntry;
 
@@ -286,41 +280,22 @@ typedef struct MoveGen {
   // fingerprint hashes the internal array addresses and entry counts.
   uint64_t klv_instance_id_at_load;
   uint64_t wmp_instance_fp_at_load;
-  const RackInfoTable *rack_info_table;
-  // The rack_info_table's instance id when it was loaded here, for the same
-  // ABA: rit_cache_entries point into the table's entries, and a task that
-  // loads another lexicon's table at the freed one's struct address read the
-  // old table's entries -- unmapped, a crash; still mapped, the wrong
-  // lexicon's bingos and leaves.
-  uint64_t rit_instance_id_at_load;
-  // RIT entry for the current player_rack, looked up once in
-  // gen_look_up_leaves_and_record_exchanges and cached here for the duration
-  // of this move generation. NULL if rack_info_table is NULL, the rack isn't
-  // a full RACK_SIZE rack, or the rack wasn't found in the table.
-  const RackInfoTableEntry *rit_entry;
-  // Small per-thread RIT lookup cache. In sim rollouts, the same racks
-  // recur across iterations within a turn (limited bag composition).
-  // Direct-mapped by low bits of BitRack hash.
-  BitRack rit_cache_keys[MOVEGEN_RIT_CACHE_SIZE];
-  const RackInfoTableEntry *rit_cache_entries[MOVEGEN_RIT_CACHE_SIZE];
-  bool rit_cache_valid[MOVEGEN_RIT_CACHE_SIZE];
   // Cache of wmp_move_gen_enumerate_nonplaythrough_subracks output
   // (purely rack-determined). Hit rate tracks rack-repeat rate in sims.
   SubrackEnumCacheEntry subrack_cache[MOVEGEN_SUBRACK_CACHE_SIZE];
-  // Per-thread mini-RIT: cached leave_values and best_leaves per full rack.
+  // Per-thread cached leave_values and best_leaves per full rack.
   // Populated from the KLV walk (generate_exchange_moves) on first touch
   // for each rack; reused on subsequent movegen calls when the same rack
-  // recurs. Lets WMP-enabled runs without a loaded RackInfoTable still
-  // amortize the KLV descent cost across the rollout. Invalidated when
-  // the KLV pointer or its mutation_counter changes.
+  // recurs, to amortize the KLV descent cost across the rollout.
+  // Invalidated when the KLV pointer or its mutation_counter changes.
   KlvLeavesCacheEntry klv_leaves_cache[MOVEGEN_KLV_LEAVES_CACHE_SIZE];
   const Board *board;
   LetterDistribution ld;
   // Whether ld fits a BitRack: <= BIT_RACK_MAX_ALPHABET_SIZE machine letters
   // (4-bit letter index) and <= 15 of any one letter, blanks included (4-bit
-  // per-letter count) -- see bit_rack_is_compatible_with_ld. The RIT cache,
-  // KLV-leaves cache, and WMP all key on a BitRack, so all three are disabled
-  // when this is false. Set in gen_load_position.
+  // per-letter count) -- see bit_rack_is_compatible_with_ld. The KLV-leaves
+  // cache and the WMP both key on a BitRack, so both are disabled when this
+  // is false. Set in gen_load_position.
   bool bit_rack_compatible;
   MoveList *move_list;
   AnchorHeap anchor_heap;

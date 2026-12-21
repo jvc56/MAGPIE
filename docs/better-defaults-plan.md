@@ -43,6 +43,11 @@ of default adds its setting to that list and bumps the version.
 > that names `-wit`, `-wit1` or `-wit2` loads, with an "ignored unknown
 > setting" notice for each.
 
+> **Editorial note, 20 December 2026:** `-rit`, `-rit1`, `-rit2` and
+> `-ritmmap` are no longer options either, and are no longer in
+> `config_stale_settings`. A settings file of any version that names them
+> loads, with an "ignored unknown setting" notice for each.
+
 Settings files now keep only the settings in `config_saved_settings`: the
 rules, the lexica and their data, and the display settings. The tables,
 search settings and the rest are neither written nor loaded, whatever the
@@ -504,6 +509,14 @@ All three are speed structures: none changes which move is chosen.
 > "+49% over WMP alone" for all three were not reproduced on 28 November
 > 2026: with the table loaded, simulation was no faster on two positions and
 > 6% slower on a third.
+
+> **Editorial note, 20 December 2026:** the rack info table was removed as
+> well, and this phase now covers the wordmap alone. On an M5 Max, sims with
+> the match settings ran no more iterations per move with the table than
+> without it at 18 threads or at 1 (within about 1% once the machine was
+> warm), and MAGPIE's own inference was 4-5% faster with it. See
+> `docs/rack-info-table.md`. Everything below about the rack info table is
+> history.
 
 | Table | Size (CSW24) | Build peak | Gain (`tablebench`, CSW24, 4 threads) |
 |---|---|---|---|

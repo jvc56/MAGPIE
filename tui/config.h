@@ -166,12 +166,6 @@ typedef struct {
   // same regardless. See TuiRackSort doc above for the value list.
   TuiRackSort rack_sort;
   bool rack_sort_set;
-  // Whether to load the per-lexicon RackInfoTable at startup. Costs
-  // tens of MB; only worthwhile when inference / advanced rack-aware
-  // analysis is in use. Defaults off; honored on the next New Game
-  // start.
-  bool load_rit;
-  bool load_rit_set;
   // Analysis sims: plies each one looks ahead, and how many candidate
   // moves it compares.
   int sim_plies;

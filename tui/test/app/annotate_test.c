@@ -452,7 +452,7 @@ static void test_other_lexicon_has_its_data(void) {
     return;
   }
   char error_message[256];
-  if (tui_game_state_init("NWL23", TEST_SEED, false, state, error_message,
+  if (tui_game_state_init("NWL23", TEST_SEED, state, error_message,
                           sizeof(error_message))) {
     test_lexicon_peg_adjust_is_loaded(state, "NWL23_pegadjust");
     test_lexicon_pat_is_loaded(state, "NWL23");
@@ -1335,7 +1335,7 @@ int main(void) {
     return 1;
   }
   char error_message[256];
-  if (!tui_game_state_init("CSW24", TEST_SEED, false, state, error_message,
+  if (!tui_game_state_init("CSW24", TEST_SEED, state, error_message,
                            sizeof(error_message))) {
     (void)fprintf(stderr, "could not start a game: %s\n", error_message);
     free(state);

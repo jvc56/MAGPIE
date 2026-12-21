@@ -610,7 +610,7 @@ static Equity get_expected_shift(const Game *game, const PoolShiftTable *table,
 // - every play's and exchange's equity is its equity without the pool shift
 //   plus the shift of its leave, and a pass's is unchanged;
 // - the best move recorded is the best of all moves, which checks that the
-//   shadow, WMP and rack info table bounds still bound every move, and that
+//   shadow and WMP bounds still bound every move, and that
 //   the best exchange is found among shifted leaves;
 // - a top-n recording holds the n best equities of all moves;
 // - a within-x-of-best recording holds every move within x of the best;
@@ -1378,23 +1378,10 @@ void test_pool_shift(void) {
                         "-r1 best -r2 best -numplays 1");
   test_pool_shift_inference("set -lex CSW21 -wmp true -s1 equity -s2 equity "
                             "-r1 all -r2 all -numplays 1");
-  // The rack info table has leave values, best leaves and a best exchange of
-  // its own, all without the shift. It is in the data directory where make
-  // prepare_data has built it, for the standard board. (DEFAULT_BOARD_DIM is
-  // an enum constant, which a preprocessor #if reads as 0.)
+  // (DEFAULT_BOARD_DIM is an enum constant, which a preprocessor #if reads as
+  // 0.)
   // NOLINTNEXTLINE(misc-redundant-expression)
   const bool is_standard_board = BOARD_DIM == DEFAULT_BOARD_DIM;
-  const bool have_table =
-      is_standard_board &&
-      cfile_access("./data/lexica/CSW24.rit", CFILE_ACCESS_READ);
-  if (have_table) {
-    test_pool_shift_movegen(
-        "set -lex CSW24 -wmp true -rit true -s1 equity -s2 equity "
-        "-r1 all -r2 all -numplays 1");
-    test_pool_shift_carry(
-        "set -lex CSW24 -wmp true -rit true -s1 equity -s2 equity "
-        "-r1 best -r2 best -numplays 1");
-  }
   if (RACK_SIZE == POOL_SHIFT_EXACT_TEST_RACK_SIZE) {
     test_pool_shift_exact_made_up();
   }
