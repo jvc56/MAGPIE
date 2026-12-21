@@ -24,6 +24,11 @@
 //              files again until it loads another lexicon
 //   distribution lexicon -> name, letters: [{letter, blank, count, score,
 //              vowel}], the blank first
+//   winPct     lexicon, spread, bag, onTurnRack, offTurnRack, change ->
+//              winPct, changedWinPct: the on-turn player's chance of winning,
+//              in percent, by the win percentage table of the lexicon's
+//              distribution, ahead by spread with those tiles in the bag and
+//              on the racks, and ahead by spread + change
 //   game       action (import, commit, note, challenge, deal, liveMove,
 //              liveChallenge, liveMoveUnchallenged: a live move whose phony
 //              stays on the board), gcg, lexicon, eventIndex, rack, move, note,

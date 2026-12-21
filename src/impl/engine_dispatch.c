@@ -48,6 +48,7 @@
 #include "../ent/sim_results.h"
 #include "../ent/stats.h"
 #include "../ent/validated_move.h"
+#include "../ent/win_pct.h"
 #include "../ent/wmp.h"
 #include "../ent/words.h"
 #include "../str/letter_distribution_string.h"
@@ -1752,6 +1753,61 @@ static void request_distribution(const MagpieEngine *engine,
     json_write_object_end(reply);
   }
   ld_destroy(ld);
+  free(ld_name);
+  error_stack_destroy(errors);
+}
+
+// The on-turn player's chance of winning, in percent, by the win percentage
+// table of the lexicon's letter distribution (winpct_<distribution>, as a sim
+// plays with by default): ahead by spread, with bag tiles in the bag and
+// onTurnRack and offTurnRack on the racks, and with their spread changed by
+// change points (a challenge bonus the other player got, say).
+static void request_win_pct(const MagpieEngine *engine,
+                            const JsonValue *request, StringBuilder *reply,
+                            int64_t id) {
+  const char *lexicon = json_get_string_or_null(request, "lexicon");
+  const int spread = json_get_int_or(request, "spread", 0);
+  const int change = json_get_int_or(request, "change", 0);
+  const int bag_tiles = json_get_int_or(request, "bag", -1);
+  const int on_turn_rack = json_get_int_or(request, "onTurnRack", -1);
+  const int off_turn_rack = json_get_int_or(request, "offTurnRack", -1);
+  if (!lexicon_name_is_safe(lexicon) || bag_tiles < 0 || on_turn_rack < 0 ||
+      on_turn_rack > RACK_SIZE || off_turn_rack < 0 ||
+      off_turn_rack > RACK_SIZE) {
+    write_error_reply(reply, id, "Invalid lexicon or tile counts.");
+    return;
+  }
+  ErrorStack *errors = error_stack_create();
+  char *ld_name = ld_get_default_name_from_lexicon_name(lexicon, errors);
+  char *table_name =
+      error_stack_is_empty(errors) ? win_pct_get_default_name(ld_name) : NULL;
+  WinPct *win_pct = table_name
+                        ? win_pct_create(engine->data_paths, table_name, errors)
+                        : NULL;
+  if (!win_pct || !error_stack_is_empty(errors)) {
+    char *message = error_stack_get_string_and_reset(errors);
+    write_error_reply(reply, id, message);
+    free(message);
+  } else if ((unsigned int)bag_tiles > win_pct_get_max_bag(win_pct)) {
+    write_error_reply(reply, id,
+                      "The win percentage table doesn't cover that many "
+                      "tiles in the bag.");
+  } else {
+    const float before =
+        win_pct_get(win_pct, spread, (unsigned int)bag_tiles,
+                    (unsigned int)on_turn_rack, (unsigned int)off_turn_rack);
+    const float after =
+        win_pct_get(win_pct, spread + change, (unsigned int)bag_tiles,
+                    (unsigned int)on_turn_rack, (unsigned int)off_turn_rack);
+    bool first = true;
+    json_write_object_start(reply);
+    json_write_int_field(reply, "id", id, &first);
+    json_write_double_field(reply, "winPct", 100.0 * before, &first);
+    json_write_double_field(reply, "changedWinPct", 100.0 * after, &first);
+    json_write_object_end(reply);
+  }
+  win_pct_destroy(win_pct);
+  free(table_name);
   free(ld_name);
   error_stack_destroy(errors);
 }
@@ -4381,6 +4437,8 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_manifest_status(engine, reply, id);
     } else if (strings_equal(type, "distribution")) {
       request_distribution(engine, request, reply, id);
+    } else if (strings_equal(type, "winPct")) {
+      request_win_pct(engine, request, reply, id);
     } else if (strings_equal(type, "game")) {
       request_game(engine, request, reply, id);
     } else if (strings_equal(type, "gcgHeader")) {

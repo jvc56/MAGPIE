@@ -274,6 +274,34 @@ impl Engine {
         Ok(distribution)
     }
 
+    /// The on-turn player's chance of winning, in percent, by the win
+    /// percentage table of `lexicon`'s distribution: ahead by `spread`, and
+    /// ahead by `spread + change`, with `bag` tiles in the bag and the racks
+    /// holding `racks` (the on-turn player's first).
+    pub async fn win_pct(
+        &self,
+        lexicon: &str,
+        spread: i32,
+        change: i32,
+        bag: u32,
+        racks: [u32; 2],
+    ) -> Result<(f64, f64), EngineError> {
+        let reply = self
+            .call(Request::WinPct {
+                lexicon: lexicon.into(),
+                spread,
+                change,
+                bag,
+                on_turn_rack: racks[0],
+                off_turn_rack: racks[1],
+            })
+            .await?;
+        Ok((
+            reply_field(&reply, "winPct")?,
+            reply_field(&reply, "changedWinPct")?,
+        ))
+    }
+
     /// What a GCG's header says; `fallback_lexicon` when it names none.
     pub async fn gcg_header(
         &self,

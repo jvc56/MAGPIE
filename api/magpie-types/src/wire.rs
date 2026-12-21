@@ -48,6 +48,18 @@ pub enum Request {
     Distribution {
         lexicon: String,
     },
+    /// The on-turn player's chance of winning by the win percentage table
+    /// of the lexicon's distribution, ahead by `spread` and by `spread` +
+    /// `change`, with those tiles in the bag and on the racks.
+    #[serde(rename_all = "camelCase")]
+    WinPct {
+        lexicon: String,
+        spread: i32,
+        change: i32,
+        bag: u32,
+        on_turn_rack: u32,
+        off_turn_rack: u32,
+    },
     #[serde(rename_all = "camelCase")]
     Game {
         action: String,

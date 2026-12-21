@@ -74,6 +74,12 @@ async fn success_gcg() -> String {
 }
 
 #[wasm_bindgen_test]
+async fn win_pct_is_looked_up() {
+    let _turn = one_at_a_time().lock().await;
+    suite::win_pct_is_looked_up(&engine().await).await;
+}
+
+#[wasm_bindgen_test]
 async fn lexica_and_distribution() {
     let _turn = one_at_a_time().lock().await;
     suite::lexica_and_distribution(&engine().await).await;

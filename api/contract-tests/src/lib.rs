@@ -55,6 +55,18 @@ pub async fn lexica_and_distribution(engine: &Engine) {
     assert_eq!(distribution.tile_score("q", true), 0);
 }
 
+pub async fn win_pct_is_looked_up(engine: &Engine) {
+    // Level with 50 tiles in the bag, the move worth something; 20 points
+    // behind, less.
+    let (level, behind) = engine.win_pct("CSW21", 0, -20, 50, [7, 7]).await.unwrap();
+    assert!((50.0..75.0).contains(&level), "{level}");
+    assert!(behind < level, "{behind} < {level}");
+    // Ahead by 30 with the bag empty and few tiles left: all but won.
+    let (ahead, _) = engine.win_pct("CSW21", 30, 0, 0, [3, 2]).await.unwrap();
+    assert!(ahead > 95.0, "{ahead}");
+    assert!(engine.win_pct("CSW21", 0, 0, 0, [8, 7]).await.is_err());
+}
+
 pub async fn words_are_looked_up(engine: &Engine) {
     let lookup = engine.words("CSW21", "CARE", "anagrams").await.unwrap();
     let words: Vec<&str> = lookup.words.iter().map(|word| word.word.as_str()).collect();

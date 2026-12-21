@@ -64,6 +64,11 @@ fn success_gcg() -> String {
 }
 
 #[test]
+fn win_pct_is_looked_up() {
+    block_on(suite::win_pct_is_looked_up(&engine()));
+}
+
+#[test]
 fn lexica_and_distribution() {
     block_on(suite::lexica_and_distribution(&engine()));
 }

@@ -162,6 +162,16 @@ impl MockTransport {
             "hello" => json!({"protocol": magpie_types::PROTOCOL_VERSION, "version": "mock"}),
             "configure" | "pause" => json!({}),
             "pegOutcomes" => json!({"outcomes": null}),
+            // A logistic curve in the spread, a point worth more as the bag
+            // empties.
+            "winPct" => {
+                let bag = request["bag"].as_f64().unwrap_or(0.0);
+                let scale = 20.0 + bag;
+                let win = |spread: f64| 100.0 / (1.0 + (-spread / scale).exp());
+                let spread = request["spread"].as_f64().unwrap_or(0.0);
+                let change = request["change"].as_f64().unwrap_or(0.0);
+                json!({"winPct": win(spread), "changedWinPct": win(spread + change)})
+            }
             "heatMap" => json!({"heatMap": null}),
             "download" => json!({"started": true}),
             "downloadStatus" => {
