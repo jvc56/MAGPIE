@@ -494,10 +494,15 @@ play_chooser_get_eval_for_phase(const PlayChooserStrategy *strategy,
   if (play_chooser_game_is_in_endgame(game)) {
     return strategy->endgame_eval;
   }
-  // PEG only applies in the low-bag pre-endgame; above PEG_MAX_BAG it cannot
-  // run, so fall back to SIM (when win_pcts are available) or STATIC.
+  // PEG only applies in the low-bag pre-endgame; outside PEG_MIN_BAG to
+  // PEG_MAX_BAG it cannot run, so fall back to SIM (when win_pcts are
+  // available) or STATIC. The bag is the one PEG solves: the game's bag less
+  // the opponent's tiles it holds while their rack is not known
+  // (peg_compute_bag_size), as when a game is loaded or a rack set for the
+  // player on turn.
+  const int peg_bag = peg_compute_bag_size(game);
   if (strategy->pre_endgame_eval == PLAY_CHOOSER_EVAL_PEG &&
-      bag_get_letters(game_get_bag(game)) > PEG_MAX_BAG) {
+      (peg_bag < PEG_MIN_BAG || peg_bag > PEG_MAX_BAG)) {
     return strategy->win_pcts != NULL ? PLAY_CHOOSER_EVAL_SIM
                                       : PLAY_CHOOSER_EVAL_STATIC;
   }
@@ -963,7 +968,8 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
                                  double budget_seconds, int num_threads,
                                  bool greedy_only, Move *out_move,
                                  double *out_value, ErrorStack *error_stack) {
-  const int bag_letters = bag_get_letters(game_get_bag(game));
+  // The bag the solve sees: without the opponent's unknown tiles.
+  const int bag_letters = peg_compute_bag_size(game);
   if (bag_letters < PEG_MIN_BAG || bag_letters > PEG_MAX_BAG) {
     return false;
   }
