@@ -942,6 +942,10 @@ pub struct Settings {
     pub steer_racks: u32,
     pub steer_rollouts: u32,
     pub steer_bag: u32,
+    /// Whether Infer and a sim's inference use Zeroberry's belief network
+    /// (-ibelief) in place of MAGPIE's own inference, in a lexicon it has
+    /// weights for (`crate::lexicons::has_belief_network`).
+    pub infer_belief: bool,
     /// The endgame solver (-eplies, -etopk, -etlim; 0: no limit).
     pub endgame_plies: u32,
     pub endgame_lines: u32,
@@ -1548,6 +1552,7 @@ impl Default for Settings {
             steer_racks: 500,
             steer_rollouts: 60,
             steer_bag: 20,
+            infer_belief: false,
             endgame_plies: 8,
             endgame_lines: 5,
             endgame_seconds: 0,
@@ -1920,6 +1925,9 @@ impl Settings {
                 self.steer_rollouts.max(1).to_string(),
             ),
             ("isteerbag".into(), self.steer_bag.to_string()),
+            // Sent as set: the engine says why when the lexicon has no
+            // belief network, and infers with MAGPIE's own.
+            ("ibelief".into(), self.infer_belief.to_string()),
         ])
     }
 
@@ -3468,9 +3476,15 @@ impl AppState {
     pub fn infer(mut self) {
         self.inference.set(None);
         let options = self.settings.read().engine_options(AnalysisKind::Infer);
+        // The rack shown, which the record lacks at its last turn: the
+        // belief network infers only knowing it.
+        let rack = self.rack.read().clone();
         self.run_analysis(
             AnalysisKind::Infer,
-            AnalysisRequest::Infer(InferParams { options }),
+            AnalysisRequest::Infer(InferParams {
+                options,
+                rack: (!rack.is_empty()).then_some(rack),
+            }),
         );
     }
 
@@ -5169,6 +5183,29 @@ mod tests {
             serde_json::from_str(&serde_json::to_string(&Settings::default()).unwrap()).unwrap();
         assert_eq!(current.version, SETTINGS_VERSION);
         assert_eq!(current.upgraded().num_plays, 300);
+    }
+
+    #[test]
+    fn the_belief_network_is_off_until_turned_on_and_sent_to_infer_and_sims() {
+        let mut settings = Settings::default();
+        assert!(!settings.infer_belief);
+        for kind in [AnalysisKind::Infer, AnalysisKind::Sim] {
+            let options = settings.engine_options(kind);
+            assert_eq!(options.get("ibelief").map(String::as_str), Some("false"));
+        }
+        // Not for a solve, which doesn't infer.
+        assert!(!settings
+            .engine_options(AnalysisKind::Peg)
+            .contains_key("ibelief"));
+        settings.infer_belief = true;
+        let options = settings.engine_options(AnalysisKind::Infer);
+        assert_eq!(options.get("ibelief").map(String::as_str), Some("true"));
+        // Saved, and read back; settings saved before it read it as off.
+        let saved: Settings =
+            serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        assert!(saved.infer_belief);
+        let older: Settings = serde_json::from_str(r#"{"numPlays": 40}"#).unwrap();
+        assert!(!older.infer_belief);
     }
 
     #[test]
