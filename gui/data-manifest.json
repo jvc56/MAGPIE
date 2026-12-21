@@ -179,6 +179,24 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/NWL23.belief",
+     "source": "lexica__NWL23.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/NWL23.beliefobs",
+     "source": "lexica__NWL23.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/NWL23.pat",
      "source": "strategy__NWL23.pat",
      "sha256": "d5e29503741b19441ec0cbbd87a6093da665d983b674132a801d92185555d14e",

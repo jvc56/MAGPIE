@@ -48,6 +48,9 @@ typedef struct PassInferenceArgs {
   double temperature;
   double bonus;
   int num_threads;
+  // Infer from a pass on an empty board too. The census play scores hold no
+  // opening placement adjustment, so the openings' equities lack it.
+  bool allow_empty_board;
 } PassInferenceArgs;
 
 typedef struct PassInference PassInference;
@@ -57,8 +60,8 @@ typedef struct PassInference PassInference;
 // - the bag cannot fill both racks and still hold RACK_SIZE tiles
 //   (game_get_real_bag_size), so the passer could not have exchanged: the
 //   table's values, of racks with tiles to draw to, say little there;
-// - the board is empty: the census play scores hold no opening placement
-//   adjustment;
+// - the board is empty, unless allow_empty_board: the census play scores
+//   hold no opening placement adjustment;
 // - the game is not classic, or the players have different lexica;
 // - the distribution has more letters than a rack value table holds;
 // - the table is of another distribution or of other leaves;

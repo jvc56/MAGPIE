@@ -746,6 +746,39 @@ static void write_inference_summary(StringBuilder *sb, const Config *config,
   string_builder_add_string(sb, *summary_cache);
 }
 
+// Writes where the inference came from: "source", "belief" when ZeroBerry's
+// belief networks (-ibelief) inferred it and "magpie" otherwise;
+// "fallback", only when -ibelief is on and they did not, why not; and
+// "known", the tiles the inference took as known to be on the player's rack
+// ("" for none), as from a phony taken off: every rack it weighed holds
+// them. They are among the leaves' tiles, which right after a phony taken
+// off are the player's whole rack.
+static void write_inference_source(StringBuilder *sb, const Config *config,
+                                   const InferenceResults *results,
+                                   const LetterDistribution *ld, bool *first) {
+  const BeliefSimReport *report = NULL;
+  const char *unavailable = NULL;
+  const bool belief_on =
+      config_get_belief_report(config, &report, &unavailable);
+  const bool from_belief =
+      belief_on && report != NULL && report->status == BELIEF_SIM_STATUS_USED;
+  json_write_string_field(sb, "source", from_belief ? "belief" : "magpie",
+                          first);
+  if (belief_on && !from_belief) {
+    json_write_string_field(sb, "fallback",
+                            unavailable != NULL
+                                ? unavailable
+                                : belief_sim_status_get_name(report->status),
+                            first);
+  }
+  StringBuilder *known = string_builder_create();
+  string_builder_add_rack(
+      known, inference_results_get_target_known_unplayed_tiles(results), ld,
+      false);
+  json_write_string_field(sb, "known", string_builder_peek(known), first);
+  string_builder_destroy(known);
+}
+
 // Writes "inference": what the opponent played (their tiles and score, or how
 // many they exchanged), the leaves they most likely kept, best first (with
 // what they exchanged, for an exchange), and each letter's chance to be among
@@ -779,6 +812,7 @@ static void write_inference_results(StringBuilder *sb, const Config *config,
       &inner);
   json_write_int_field(sb, "racks",
                        (int64_t)stat_get_num_samples(equity_values), &inner);
+  write_inference_source(sb, config, results, ld, &inner);
   json_write_array_start(sb, "leaves", &inner);
   const LeaveRackList *leaves = inference_results_get_leave_rack_list(results);
   const int leave_count = leaves ? leave_rack_list_get_count(leaves) : 0;
@@ -2572,6 +2606,9 @@ static const AnalysisOption analysis_options[] = {
     {"isteerracks", true, false, false, true},
     {"isteerrollouts", true, false, false, true},
     {"isteerbag", true, false, false, true},
+    // ZeroBerry's belief networks infer in place of MAGPIE's inference
+    // (belief_sim.h), for a sim's inference, the chooser's and Infer.
+    {"ibelief", true, false, false, true},
     {"ttfraction", false, true, true, false},
     {"pegplies", false, false, true, false},
     {"pegpess", false, false, true, false},

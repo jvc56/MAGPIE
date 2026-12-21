@@ -1,6 +1,7 @@
 #ifndef INFERENCE_H
 #define INFERENCE_H
 
+#include <stdbool.h>
 #include "../def/inference_defs.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
@@ -14,6 +15,9 @@
 typedef struct InferenceCtx InferenceCtx;
 
 void inference_ctx_destroy(InferenceCtx *ctx);
+// Whether the context's last inference used a sim-steered loss model (see
+// inference_steer.h). False for a NULL context.
+bool inference_ctx_was_steered(const InferenceCtx *ctx);
 
 void infer(InferenceArgs *args, InferenceCtx **ctx, InferenceResults *results,
            ErrorStack *error_stack);

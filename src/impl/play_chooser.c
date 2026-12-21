@@ -14,6 +14,7 @@
 #include "../def/thread_control_defs.h"
 #include "../ent/bag.h"
 #include "../ent/bai_result.h"
+#include "../ent/belief_net.h"
 #include "../ent/endgame_results.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
@@ -21,28 +22,42 @@
 #include "../ent/inference_args.h"
 #include "../ent/inference_carry.h"
 #include "../ent/inference_results.h"
+#include "../ent/inference_summary.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
 #include "../ent/player.h"
 #include "../ent/rack.h"
+#include "../ent/rack_value_table.h"
+#include "../ent/klv.h"
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
 #include "../ent/transposition_table.h"
 #include "../ent/words.h"
 #include "../util/io_util.h"
+#include "../str/rack_string.h"
+#include "../str/sim_string.h"
+#include "../str/move_string.h"
+#include "../ent/heat_map.h"
+#include "../ent/stats.h"
+#include "../util/string_util.h"
+#include "belief_peg.h"
+#include "belief_sim.h"
 #include "endgame.h"
 #include "gameplay.h"
 #include "inference.h"
 #include "move_gen.h"
 #include "move_gen_base.h"
+#include "pass_inference.h"
 #include "peg.h"
 #include "simmer.h"
 #include <math.h>
+#include <stdio.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum {
   PLAY_CHOOSER_DEFAULT_SIM_PLIES = 2,
@@ -239,6 +254,10 @@ static void play_chooser_benchmark_peg_candidate_done(
   event->scenarios_completed = scen_done;
 }
 
+// Debug: what the pass inference found, for MAGPIE_CHOOSE_LOG. Set by
+// play_chooser_infer_previous_pass when the log is on; one chooser at a time.
+static char *play_chooser_pass_log = NULL;
+
 struct PlayChooser {
   PlayChooserStrategy strategy;
   MoveList *move_list;
@@ -275,6 +294,13 @@ struct PlayChooser {
   Rack target_played_tiles;
   Rack target_known_rack;
   Rack nontarget_known_rack;
+  // The full racks' values of the passer's leaves, for the inference of a
+  // pass (see the strategy's sim_pass_inference), loaded at the first; owned.
+  RackValueTable *pass_rack_values;
+  // Whether the last inference of a move that is not a pass asked the
+  // strategy's belief networks (sim_belief), and what they said.
+  bool belief_tried;
+  BeliefSimReport belief_report;
 };
 
 static int
@@ -327,6 +353,8 @@ PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {
   play_chooser->inference_results = NULL;
   play_chooser->inference_ctx = NULL;
   play_chooser->inference_carry = NULL;
+  play_chooser->pass_rack_values = NULL;
+  play_chooser->belief_tried = false;
   play_chooser->game_before_previous_move = NULL;
   play_chooser->previous_move = NULL;
   play_chooser->game_history = NULL;
@@ -351,6 +379,7 @@ void play_chooser_destroy(PlayChooser *play_chooser) {
   inference_results_destroy(play_chooser->inference_results);
   inference_ctx_destroy(play_chooser->inference_ctx);
   inference_carry_destroy(play_chooser->inference_carry);
+  rack_value_table_destroy(play_chooser->pass_rack_values);
   free(play_chooser);
 }
 
@@ -394,12 +423,270 @@ static void play_chooser_add_played_letters_to_rack(const Move *move,
 }
 
 // Whether the sim that chooses the play in game infers first: the chooser's
-// sims infer, and it was told of a play of the opponent's that is not a pass.
+// sims infer, and it was told of a play of the opponent's that is not a pass,
+// or of a pass with sim_pass_inference.
 static bool play_chooser_sim_infers(const PlayChooser *play_chooser) {
   return play_chooser->strategy.sim_use_inference &&
          play_chooser->game_before_previous_move != NULL &&
          play_chooser->previous_move != NULL &&
-         move_get_type(play_chooser->previous_move) != GAME_EVENT_PASS;
+         (move_get_type(play_chooser->previous_move) != GAME_EVENT_PASS ||
+          play_chooser->strategy.sim_pass_inference);
+}
+
+// Infers the rack the opponent of the player on turn passed with, into the
+// chooser's inference results: each rack they could hold, weighed by its
+// posterior probability (pass_inference.h). Returns false, with nothing on
+// error_stack, when the pass cannot be inferred from, and the sim then draws
+// the opponent's rack at random; false with an error when the rack value
+// table cannot be loaded.
+static bool play_chooser_infer_previous_pass(PlayChooser *play_chooser,
+                                             const Game *game, int num_threads,
+                                             ErrorStack *error_stack) {
+  const PlayChooserStrategy *strategy = &play_chooser->strategy;
+  const Game *before = play_chooser->game_before_previous_move;
+  const Player *passer =
+      game_get_player(before, game_get_player_on_turn_index(before));
+  const char *leaves_name = klv_get_name(player_get_klv(passer));
+  if (play_chooser->pass_rack_values == NULL ||
+      !strings_equal(rack_value_table_get_name(play_chooser->pass_rack_values),
+                     leaves_name)) {
+    rack_value_table_destroy(play_chooser->pass_rack_values);
+    play_chooser->pass_rack_values = rack_value_table_create(
+        strategy->data_paths, leaves_name, false, error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      play_chooser->pass_rack_values = NULL;
+      return false;
+    }
+  }
+  // The pass changed nothing on the board, so the passer's position is the
+  // one now with them on turn. Its unseen tiles are those of the player on
+  // turn now: the bag and the passer's rack, not the tiles the player on turn
+  // drew since the passer's last turn, which the position before the pass
+  // may still count as unseen.
+  Game *passer_view = game_duplicate(game);
+  game_set_player_on_turn_index(passer_view,
+                                1 - game_get_player_on_turn_index(game));
+  const PassInferenceArgs args = {
+      .game = passer_view,
+      .rack_value_table = play_chooser->pass_rack_values,
+      .temperature = strategy->sim_pass_inference_temperature > 0.0
+                         ? strategy->sim_pass_inference_temperature
+                         : PASS_INFERENCE_DEFAULT_TEMPERATURE,
+      .bonus = PASS_INFERENCE_DEFAULT_BONUS,
+      .num_threads = num_threads,
+      .allow_empty_board = true,
+  };
+  ErrorStack *unsupported = error_stack_create();
+  PassInference *pass_inference = pass_inference_create(&args, unsupported);
+  game_destroy(passer_view);
+  const bool debug = getenv("MAGPIE_PASSINF_DEBUG") != NULL;
+  if (debug && pass_inference == NULL) {
+    fprintf(stderr, "passinfer: no inference\n");
+    error_stack_print_and_reset(unsupported);
+  }
+  error_stack_destroy(unsupported);
+  if (pass_inference == NULL) {
+    return false;
+  }
+  const char *pjson = getenv("MAGPIE_PASSINF_JSON");
+  if (pjson != NULL) {
+    FILE *f = fopen(pjson, "w");
+    if (f != NULL) {
+      const LetterDistribution *ld = game_get_ld(game);
+      const uint32_t n = pass_inference_get_number_of_racks(pass_inference);
+      const double total_prior = pass_inference_get_total_prior(pass_inference);
+      fprintf(f, "{\"num_racks\":%u,\"temperature\":%.3f,\"p_pass\":%.8f,"
+                 "\"racks\":[",
+              n, args.temperature,
+              pass_inference_get_total_mass(pass_inference) / total_prior);
+      Rack r;
+      rack_set_dist_size_and_reset(&r, ld_get_size(ld));
+      bool first = true;
+      for (uint32_t i = 0; i < n; i++) {
+        const double post = pass_inference_get_probability(pass_inference, i);
+        const double prior = pass_inference_get_prior(pass_inference, i) /
+                             total_prior;
+        if (post < 1e-6 && prior < 1e-4 && n > 100000) {
+          continue;
+        }
+        pass_inference_get_rack(pass_inference, i, &r);
+        StringBuilder *sb = string_builder_create();
+        string_builder_add_rack(sb, &r, ld, false);
+        fprintf(f, "%s[\"%s\",%.8g,%.8g,%.2f,%.2f]", first ? "" : ",",
+                string_builder_peek(sb), post, prior,
+                equity_to_double(pass_inference_get_value(pass_inference, i)),
+                equity_to_double(
+                    pass_inference_get_best_equity(pass_inference, i)));
+        first = false;
+        string_builder_destroy(sb);
+      }
+      fprintf(f, "]}\n");
+      fclose(f);
+    }
+  }
+  if (getenv("MAGPIE_CHOOSE_LOG") != NULL) {
+    const LetterDistribution *log_ld = game_get_ld(game);
+    const uint32_t n = pass_inference_get_number_of_racks(pass_inference);
+    StringBuilder *sb = string_builder_create();
+    string_builder_add_formatted_string(
+        sb, "{\"racks\":%u,\"p_pass\":%.8f,\"top\":[", n,
+        pass_inference_get_total_mass(pass_inference) /
+            pass_inference_get_total_prior(pass_inference));
+    uint32_t top[12];
+    int ntop = 0;
+    for (uint32_t i = 0; i < n; i++) {
+      const double p = pass_inference_get_probability(pass_inference, i);
+      int pos = ntop < 12 ? ntop++ : 12;
+      while (pos > 0 &&
+             pass_inference_get_probability(pass_inference, top[pos - 1]) < p) {
+        if (pos < 12) {
+          top[pos] = top[pos - 1];
+        }
+        pos--;
+      }
+      if (pos < 12) {
+        top[pos] = i;
+      }
+    }
+    Rack log_rack;
+    rack_set_dist_size_and_reset(&log_rack, ld_get_size(log_ld));
+    for (int k = 0; k < ntop; k++) {
+      pass_inference_get_rack(pass_inference, top[k], &log_rack);
+      string_builder_add_formatted_string(sb, "%s[\"", k ? "," : "");
+      string_builder_add_rack(sb, &log_rack, log_ld, false);
+      string_builder_add_formatted_string(
+          sb, "\",%.6f]", pass_inference_get_probability(pass_inference, top[k]));
+    }
+    string_builder_add_formatted_string(sb, "],\"mean\":{");
+    double mean[64] = {0};
+    for (uint32_t i = 0; i < n; i++) {
+      const double p = pass_inference_get_probability(pass_inference, i);
+      if (p < 1e-9) {
+        continue;
+      }
+      pass_inference_get_rack(pass_inference, i, &log_rack);
+      for (int ml = 0; ml < ld_get_size(log_ld); ml++) {
+        mean[ml] += p * rack_get_letter(&log_rack, (MachineLetter)ml);
+      }
+    }
+    bool first_letter = true;
+    for (int ml = 0; ml < ld_get_size(log_ld); ml++) {
+      if (mean[ml] < 0.00005) {
+        continue;
+      }
+      char *hl = ld_ml_to_hl(log_ld, (MachineLetter)ml);
+      string_builder_add_formatted_string(sb, "%s\"%s\":%.4f",
+                                          first_letter ? "" : ",", hl, mean[ml]);
+      free(hl);
+      first_letter = false;
+    }
+    string_builder_add_formatted_string(sb, "}}");
+    free(play_chooser_pass_log);
+    play_chooser_pass_log = string_builder_dump_and_destroy(sb, NULL);
+  }
+  if (debug) {
+    const uint32_t n = pass_inference_get_number_of_racks(pass_inference);
+    fprintf(stderr, "passinfer: %u racks, P(pass | random rack) = %.6f\n", n,
+            pass_inference_get_total_mass(pass_inference) /
+                pass_inference_get_total_prior(pass_inference));
+    // The 15 likeliest racks.
+    uint32_t top[15];
+    int ntop = 0;
+    for (uint32_t i = 0; i < n; i++) {
+      const double p = pass_inference_get_probability(pass_inference, i);
+      int pos = ntop < 15 ? ntop++ : 15;
+      while (pos > 0 &&
+             pass_inference_get_probability(pass_inference, top[pos - 1]) < p) {
+        if (pos < 15) {
+          top[pos] = top[pos - 1];
+        }
+        pos--;
+      }
+      if (pos < 15) {
+        top[pos] = i;
+      }
+    }
+    const LetterDistribution *ld = game_get_ld(before);
+    Rack r;
+    rack_set_dist_size_and_reset(&r, ld_get_size(ld));
+    for (int k = 0; k < ntop; k++) {
+      pass_inference_get_rack(pass_inference, top[k], &r);
+      StringBuilder *sb = string_builder_create();
+      string_builder_add_rack(sb, &r, ld, false);
+      fprintf(stderr, "  %-8s p=%.4f value=%.2f best=%.2f\n",
+              string_builder_peek(sb),
+              pass_inference_get_probability(pass_inference, top[k]),
+              equity_to_double(pass_inference_get_value(pass_inference, top[k])),
+              equity_to_double(
+                  pass_inference_get_best_equity(pass_inference, top[k])));
+      string_builder_destroy(sb);
+    }
+    // The posterior's mean count of each letter.
+    double mean[64] = {0};
+    for (uint32_t i = 0; i < n; i++) {
+      const double p = pass_inference_get_probability(pass_inference, i);
+      pass_inference_get_rack(pass_inference, i, &r);
+      for (int ml = 0; ml < ld_get_size(ld); ml++) {
+        mean[ml] += p * rack_get_letter(&r, (MachineLetter)ml);
+      }
+    }
+    fprintf(stderr, "  mean tiles:");
+    for (int ml = 0; ml < ld_get_size(ld); ml++) {
+      char *h = ld_ml_to_hl(ld, (MachineLetter)ml);
+      fprintf(stderr, " %s%.2f", h, mean[ml]);
+      free(h);
+    }
+    fprintf(stderr, "\n");
+  }
+  const int ld_size = ld_get_size(game_get_ld(game));
+  if (play_chooser->inference_results == NULL) {
+    play_chooser->inference_results = inference_results_create(NULL);
+  }
+  InferenceResults *results = play_chooser->inference_results;
+  inference_results_reset(results, 0, ld_size);
+  AliasMethod *alias_method = inference_results_get_alias_method(results);
+  Rack rack;
+  rack_set_dist_size_and_reset(&rack, ld_size);
+  const uint32_t number_of_racks =
+      pass_inference_get_number_of_racks(pass_inference);
+  for (uint32_t rack_idx = 0; rack_idx < number_of_racks; rack_idx++) {
+    const double mass = pass_inference_get_mass(pass_inference, rack_idx);
+    if (mass <= 0.0) {
+      continue;
+    }
+    pass_inference_get_rack(pass_inference, rack_idx, &rack);
+    alias_method_add_weighted_rack(alias_method, &rack, 1, mass);
+  }
+  pass_inference_destroy(pass_inference);
+  Rack empty;
+  rack_set_dist_size_and_reset(&empty, ld_size);
+  inference_results_finalize(&empty, &empty, &empty, results, 0, 0, 0, false);
+  return true;
+}
+
+// Infers the tiles the opponent of the player on turn in game kept from the
+// play the chooser was told of with the strategy's belief networks, into the
+// chooser's inference results (belief_sim.h), conditioned on their keeping
+// known_kept (tiles known from a phony; NULL or empty for none). Returns
+// false, with the results untouched, when the strategy has none or they
+// cannot infer this play: it is then inferred as it is without them.
+static bool play_chooser_infer_previous_move_with_belief(
+    PlayChooser *play_chooser, const Game *game, const Rack *known_kept,
+    int num_threads) {
+  const PlayChooserStrategy *strategy = &play_chooser->strategy;
+  play_chooser->belief_tried = false;
+  if (strategy->sim_belief == NULL) {
+    return false;
+  }
+  if (play_chooser->inference_results == NULL) {
+    play_chooser->inference_results = inference_results_create(NULL);
+  }
+  play_chooser->belief_tried = true;
+  return belief_sim_infer(strategy->sim_belief, play_chooser->game_history,
+                          game, known_kept, num_threads, strategy->seed,
+                          strategy->sim_inference_args.leave_list_capacity,
+                          play_chooser->inference_results,
+                          &play_chooser->belief_report);
 }
 
 // Infers the tiles the opponent of the player on turn in game kept from the
@@ -490,10 +777,15 @@ play_chooser_get_eval_for_phase(const PlayChooserStrategy *strategy,
   if (play_chooser_game_is_in_endgame(game)) {
     return strategy->endgame_eval;
   }
-  // PEG only applies in the low-bag pre-endgame; above PEG_MAX_BAG it cannot
-  // run, so fall back to SIM (when win_pcts are available) or STATIC.
+  // PEG only applies in the low-bag pre-endgame; outside PEG_MIN_BAG to
+  // PEG_MAX_BAG it cannot run, so fall back to SIM (when win_pcts are
+  // available) or STATIC. The bag is the one PEG solves: the game's bag less
+  // the opponent's tiles it holds while their rack is not known
+  // (peg_compute_bag_size), as when a game is loaded or a rack set for the
+  // player on turn.
+  const int peg_bag = peg_compute_bag_size(game);
   if (strategy->pre_endgame_eval == PLAY_CHOOSER_EVAL_PEG &&
-      bag_get_letters(game_get_bag(game)) > PEG_MAX_BAG) {
+      (peg_bag < PEG_MIN_BAG || peg_bag > PEG_MAX_BAG)) {
     return strategy->win_pcts != NULL ? PLAY_CHOOSER_EVAL_SIM
                                       : PLAY_CHOOSER_EVAL_STATIC;
   }
@@ -620,6 +912,225 @@ static double play_chooser_util_w_winpct(const PlayChooserStrategy *strategy);
 static double
 play_chooser_util_spread_scale(const PlayChooserStrategy *strategy);
 
+// Debug: the chooser's sim as JSON (MAGPIE_SIM_JSON): each candidate's
+// stats, best first, with its plies' heat maps.
+static void play_chooser_write_sim_json(FILE *f, const Game *game,
+                                        SimResults *sim_results, bool inferred,
+                                        bool with_heat_maps) {
+  const int n = sim_results_get_number_of_plays(sim_results);
+  const int plies = sim_results_get_num_plies(sim_results);
+  fprintf(f, "{\"inferred\":%s,\"iterations\":%llu,\"plies\":%d,\"plays\":[",
+          inferred ? "true" : "false",
+          (unsigned long long)sim_results_get_iteration_count(sim_results),
+          plies);
+  for (int i = 0; i < n; i++) {
+    const SimmedPlay *disp = sim_results_get_display_simmed_play(sim_results, i);
+    SimmedPlay *sp = sim_results_get_simmed_play(
+        sim_results, simmed_play_get_play_index_by_sort_type(disp));
+    StringBuilder *sb = string_builder_create();
+    string_builder_add_move(sb, game_get_board(game), simmed_play_get_move(sp),
+                            game_get_ld(game), false);
+    const Move *m = simmed_play_get_move(sp);
+    fprintf(f,
+            "%s{\"move\":\"%s\",\"score\":%d,\"win\":%.4f,\"eq\":%.3f,"
+            "\"n\":%llu,\"ply\":[",
+            i ? "," : "", string_builder_peek(sb),
+            equity_to_int(move_get_score(m)),
+            100.0 * stat_get_mean(simmed_play_get_win_pct_stat(sp)),
+            stat_get_mean(simmed_play_get_equity_stat(sp)),
+            (unsigned long long)stat_get_num_samples(
+                simmed_play_get_win_pct_stat(sp)));
+    string_builder_destroy(sb);
+    for (int ply = 0; ply < plies; ply++) {
+      fprintf(f,
+              "%s{\"score\":%.3f,\"bingo\":%.5f,\"pass\":%llu,\"exch\":%llu,"
+              "\"place\":%llu,\"bingos\":%llu",
+              ply ? "," : "",
+              stat_get_mean(simmed_play_get_score_stat(sp, ply)),
+              stat_get_mean(simmed_play_get_bingo_stat(sp, ply)),
+              (unsigned long long)simmed_play_get_ply_info_count(
+                  sp, ply, PLY_INFO_COUNT_PASS),
+              (unsigned long long)simmed_play_get_ply_info_count(
+                  sp, ply, PLY_INFO_COUNT_EXCHANGE),
+              (unsigned long long)simmed_play_get_ply_info_count(
+                  sp, ply, PLY_INFO_COUNT_TILE_PLACEMENT),
+              (unsigned long long)simmed_play_get_ply_info_count(
+                  sp, ply, PLY_INFO_COUNT_BINGO));
+      const HeatMap *hm =
+          with_heat_maps ? simmed_play_get_heat_map(sp, ply) : NULL;
+      if (hm != NULL) {
+        for (int t = 0; t < NUM_HEAT_MAP_TYPES; t++) {
+          fprintf(f, ",\"%s\":[", t == HEAT_MAP_TYPE_ALL ? "hm" : "hmb");
+          for (int r = 0; r < BOARD_DIM; r++) {
+            for (int c = 0; c < BOARD_DIM; c++) {
+              fprintf(f, "%s%llu", r || c ? "," : "",
+                      (unsigned long long)heat_map_get_count(hm, r, c,
+                                                             (heat_map_t)t));
+            }
+          }
+          fprintf(f, "]");
+        }
+      }
+      fprintf(f, "}");
+    }
+    fprintf(f, "]}");
+  }
+  fprintf(f, "]}");
+}
+
+// Debug: the inference a sim draws from, as a JSON object, for
+// MAGPIE_CHOOSE_LOG.
+// Debug: the tiles a belief inference was conditioned on keeping, as
+// "known", and how many of the worlds it drew lacked them, as
+// "without_known" (none, when it was used). Nothing without known tiles.
+static void play_chooser_write_belief_known(FILE *f, const Game *game,
+                                            const BeliefSimReport *belief) {
+  if (belief->num_known <= 0) {
+    return;
+  }
+  const LetterDistribution *ld = game_get_ld(game);
+  fprintf(f, ",\"known\":\"");
+  for (int tile = 0; tile < BELIEF_TILES; tile++) {
+    for (int count = 0; count < belief->known[tile]; count++) {
+      char *hl = ld_ml_to_hl(ld, (MachineLetter)tile);
+      fprintf(f, "%s", hl);
+      free(hl);
+    }
+  }
+  fprintf(f, "\"");
+  if (belief->status == BELIEF_SIM_STATUS_USED && belief->num_worlds > 0) {
+    fprintf(f, ",\"without_known\":%d", belief->worlds_without_known);
+  }
+}
+
+static void play_chooser_write_inference_json(FILE *f, PlayChooser *play_chooser,
+                                              const Game *game, bool tried,
+                                              bool inferred, double seconds) {
+  const Move *previous_move = play_chooser->previous_move;
+  const char *kind = "none";
+  if (previous_move != NULL) {
+    const game_event_t type = move_get_type(previous_move);
+    kind = type == GAME_EVENT_PASS
+               ? "pass"
+               : (type == GAME_EVENT_EXCHANGE ? "exchange" : "play");
+  }
+  fprintf(f, "{\"tried\":%s,\"inferred\":%s,\"seconds\":%.4f,\"of\":\"%s\"",
+          tried ? "true" : "false", inferred ? "true" : "false", seconds, kind);
+  // The belief networks, when the strategy has them and the move is not a
+  // pass: whether they inferred it, and how.
+  const BeliefSimReport *belief =
+      tried && play_chooser->belief_tried && previous_move != NULL &&
+              move_get_type(previous_move) != GAME_EVENT_PASS
+          ? &play_chooser->belief_report
+          : NULL;
+  const bool belief_used =
+      belief != NULL && belief->status == BELIEF_SIM_STATUS_USED;
+  if (belief != NULL) {
+    fprintf(f, ",\"belief\":{\"used\":%s", belief_used ? "true" : "false");
+    play_chooser_write_belief_known(f, game, belief);
+    if (!belief_used) {
+      fprintf(f, ",\"reason\":\"%s\"",
+              belief_sim_status_get_name(belief->status));
+    } else {
+      // The chance of each letter among the tiles kept, as the sim draws
+      // them, and how far the furthest is from the exact chance below.
+      const LetterDistribution *belief_ld = game_get_ld(game);
+      double max_error = 0.0;
+      for (int tile = 0; tile < BELIEF_TILES; tile++) {
+        max_error = fmax(max_error, fabs(belief->sampled_present[tile] -
+                                         belief->kept_present[tile]));
+      }
+      fprintf(f,
+              ",\"seconds\":%.4f,\"network_seconds\":%.4f,\"bag\":%d,"
+              "\"kept\":%d,\"exchanged\":%d,\"worlds\":%d,\"unique\":%d,"
+              "\"max_error\":%.5f,\"sampled\":{",
+              belief->seconds, belief->network_seconds, belief->bag_after,
+              belief->num_kept, belief->num_exchanged, belief->num_worlds,
+              belief->num_unique_worlds, max_error);
+
+      bool first_sampled = true;
+      for (int tile = 0; tile < BELIEF_TILES; tile++) {
+        if (belief->sampled_present[tile] <= 0.0 &&
+            belief->kept_present[tile] <= 0.0) {
+          continue;
+        }
+        char *hl = ld_ml_to_hl(belief_ld, (MachineLetter)tile);
+        fprintf(f, "%s\"%s\":%.4f", first_sampled ? "" : ",", hl,
+                belief->sampled_present[tile]);
+        free(hl);
+        first_sampled = false;
+      }
+      fprintf(f, "}");
+    }
+    fprintf(f, "}");
+  }
+  if (inferred && previous_move != NULL &&
+      move_get_type(previous_move) == GAME_EVENT_PASS) {
+    if (play_chooser_pass_log != NULL) {
+      fprintf(f, ",\"pass\":%s", play_chooser_pass_log);
+    }
+  } else if (inferred && play_chooser->inference_results != NULL) {
+    const LetterDistribution *ld = game_get_ld(game);
+    const int opponent_index = 1 - game_get_player_on_turn_index(game);
+    InferenceSummary summary;
+    inference_summary_fill(play_chooser->inference_results, ld,
+                           player_get_klv(game_get_player(game, opponent_index)),
+                           &summary);
+    if (belief_used && summary.valid) {
+      // The belief's distribution gives these exactly; the results hold
+      // them as the worlds drawn from it have them.
+      summary.telegraphed_bits = belief->bits;
+      summary.kept.vowels = 0.0;
+      summary.kept.face_value = 0.0;
+      for (int tile = 0; tile < BELIEF_TILES; tile++) {
+        summary.kept.letter_chance[tile] = belief->kept_present[tile];
+        summary.kept.face_value +=
+            belief->kept_mean[tile] *
+            equity_to_double(ld_get_score(ld, (MachineLetter)tile));
+        if (ld_get_is_vowel(ld, (MachineLetter)tile)) {
+          summary.kept.vowels += belief->kept_mean[tile];
+        }
+      }
+    }
+    fprintf(
+        f, ",\"steered\":%s,\"racks\":%llu",
+        !belief_used && inference_ctx_was_steered(play_chooser->inference_ctx)
+            ? "true"
+            : "false",
+        (unsigned long long)stat_get_num_unique_samples(
+            inference_results_get_equity_values(play_chooser->inference_results,
+                                                INFERENCE_TYPE_LEAVE)));
+    if (summary.valid) {
+      fprintf(f,
+              ",\"temperature\":%.3f,\"bits\":%.4f,\"kept\":{\"count\":%d,"
+              "\"vowels\":%.4f,\"vowels_random\":%.4f,\"face\":%.3f,"
+              "\"face_random\":%.3f,\"leave\":%.3f,\"leave_random\":%.3f,"
+              "\"letters\":{",
+              summary.temperature, summary.telegraphed_bits, summary.kept.count,
+              summary.kept.vowels, summary.kept.vowels_random,
+              summary.kept.face_value, summary.kept.face_value_random,
+              summary.kept.has_leave_value ? summary.kept.leave_value : 0.0,
+              summary.kept.has_leave_value ? summary.kept.leave_value_random
+                                           : 0.0);
+      bool first = true;
+      for (int ml = 0; ml < ld_get_size(ld); ml++) {
+        if (summary.kept.letter_chance_random[ml] <= 0.0 &&
+            summary.kept.letter_chance[ml] <= 0.0) {
+          continue;
+        }
+        char *hl = ld_ml_to_hl(ld, (MachineLetter)ml);
+        fprintf(f, "%s\"%s\":[%.4f,%.4f]", first ? "" : ",", hl,
+                summary.kept.letter_chance[ml],
+                summary.kept.letter_chance_random[ml]);
+        free(hl);
+        first = false;
+      }
+      fprintf(f, "}}");
+    }
+  }
+  fprintf(f, "}");
+}
+
 // Chooses the on-turn player's best move by simulation, returning it in
 // out_move. out_simulated (optional) reports whether a sim actually ran: a
 // single-candidate position is short-circuited to that move WITHOUT simming, so
@@ -681,33 +1192,69 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   // The inference is made here and handed to the sim, so that its time comes
   // out of the sim's budget.
   // A sim that knows tiles of the opponent's rack does not draw from an
-  // inference (see rv_sim_reset), so none is made for it.
-  const Rack *known_opponent_rack =
-      player_get_known_rack_from_phonies(opponent);
-  const bool sim_with_inference =
-      infer_previous_move && play_chooser_sim_infers(play_chooser) &&
-      (known_opponent_rack == NULL || rack_is_empty(known_opponent_rack));
+  // inference (see rv_sim_reset), so none is made for it, except by the
+  // belief networks (-ibelief) for a play that is not a pass: they condition
+  // their guess on the opponent's keeping the known tiles, so that every
+  // rack the sim draws holds them, and the sim is then not told of them.
+  Rack *known_opponent_rack = player_get_known_rack_from_phonies(opponent);
+  const bool knows_opponent_tiles =
+      known_opponent_rack != NULL && !rack_is_empty(known_opponent_rack);
+  const bool infers =
+      infer_previous_move && play_chooser_sim_infers(play_chooser);
+  bool sim_with_inference = infers && !knows_opponent_tiles;
+  const bool belief_with_known_tiles =
+      infers && knows_opponent_tiles && strategy->sim_belief != NULL &&
+      move_get_type(play_chooser->previous_move) != GAME_EVENT_PASS;
   double sim_budget_seconds = budget_seconds;
-  if (sim_with_inference) {
+  const int bag_before_sim = game_get_real_bag_size(game);
+  double inference_seconds = 0.0;
+  const bool tried_inference = sim_with_inference || belief_with_known_tiles;
+  if (belief_with_known_tiles) {
     Timer inference_timer;
     ctimer_start(&inference_timer);
-    play_chooser_infer_previous_move(play_chooser, game, num_threads,
-                                     budget_seconds, thread_control,
-                                     error_stack);
+    // Without the belief, the sim draws the known tiles and the rest at
+    // random, as it does without -ibelief.
+    sim_with_inference = play_chooser_infer_previous_move_with_belief(
+        play_chooser, game, known_opponent_rack, num_threads);
+    if (out_inferred != NULL) {
+      *out_inferred = sim_with_inference;
+    }
+    if (sim_with_inference && play_chooser_benchmark_is_enabled()) {
+      play_chooser_benchmark_add(&play_chooser_benchmark_stats.sim_inferences,
+                                 1);
+    }
+    inference_seconds = ctimer_elapsed_seconds(&inference_timer);
+    if (budget_seconds > 0.0) {
+      sim_budget_seconds = fmax(budget_seconds - inference_seconds,
+                                PLAY_CHOOSER_MIN_SIM_SECONDS_AFTER_INFERENCE);
+    }
+  } else if (sim_with_inference) {
+    Timer inference_timer;
+    ctimer_start(&inference_timer);
+    if (move_get_type(play_chooser->previous_move) == GAME_EVENT_PASS) {
+      sim_with_inference = play_chooser_infer_previous_pass(
+          play_chooser, game, num_threads, error_stack);
+    } else if (!play_chooser_infer_previous_move_with_belief(
+                   play_chooser, game, /*known_kept=*/NULL, num_threads)) {
+      play_chooser_infer_previous_move(play_chooser, game, num_threads,
+                                       budget_seconds, thread_control,
+                                       error_stack);
+    }
     if (!error_stack_is_empty(error_stack)) {
       play_chooser_release_thread_control(strategy, thread_control);
       return false;
     }
     if (out_inferred != NULL) {
-      *out_inferred = true;
+      *out_inferred = sim_with_inference;
     }
     if (play_chooser_benchmark_is_enabled()) {
       play_chooser_benchmark_add(&play_chooser_benchmark_stats.sim_inferences,
                                  1);
     }
+    inference_seconds = ctimer_elapsed_seconds(&inference_timer);
     if (budget_seconds > 0.0) {
       sim_budget_seconds =
-          fmax(budget_seconds - ctimer_elapsed_seconds(&inference_timer),
+          fmax(budget_seconds - inference_seconds,
                PLAY_CHOOSER_MIN_SIM_SECONDS_AFTER_INFERENCE);
     }
   }
@@ -717,9 +1264,11 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   SimArgs sim_args = {0};
   sim_args_fill(
       sim_plies, move_list, num_candidates,
-      player_get_known_rack_from_phonies(opponent), strategy->win_pcts,
-      play_chooser->inference_results, thread_control, game, sim_with_inference,
-      /*use_heat_map=*/false, num_threads,
+      belief_with_known_tiles && sim_with_inference ? NULL
+                                                    : known_opponent_rack,
+      strategy->win_pcts, play_chooser->inference_results, thread_control, game,
+      sim_with_inference,
+      /*use_heat_map=*/getenv("MAGPIE_SIM_JSON") != NULL, num_threads,
       /*print_interval=*/0,
       /*max_num_display_plays=*/num_candidates,
       /*max_num_display_plies=*/sim_plies, strategy->seed,
@@ -748,6 +1297,45 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   // (samples themselves are reset per simulation by the engine).
   simulate(&sim_args, &play_chooser->sim_ctx, play_chooser->sim_results,
            error_stack);
+  if (getenv("MAGPIE_PASSINF_DEBUG") != NULL) {
+    char *str = sim_results_get_string(game, play_chooser->sim_results, 10, 2,
+                                       -1, -1, NULL, 0, false, false, false,
+                                       NULL);
+    fprintf(stderr, "sim (inferred: %s):\n%s\n",
+            sim_with_inference ? "yes" : "no", str);
+    free(str);
+  }
+  // Debug: one JSON line for each sim the chooser runs (MAGPIE_CHOOSE_LOG):
+  // its budget, the inference it drew from, and every candidate's results.
+  const char *choose_log = getenv("MAGPIE_CHOOSE_LOG");
+  if (choose_log != NULL) {
+    FILE *log_file = fopen(choose_log, "a");
+    if (log_file != NULL) {
+      fprintf(log_file,
+              "{\"bag\":%d,\"budget\":%.3f,\"sim_budget\":%.3f,\"plies\":%d,"
+              "\"candidates\":%d,\"inference\":",
+              bag_before_sim, budget_seconds, sim_budget_seconds, sim_plies,
+              num_candidates);
+      play_chooser_write_inference_json(log_file, play_chooser, game,
+                                        tried_inference, sim_with_inference,
+                                        inference_seconds);
+      fprintf(log_file, ",\"sim\":");
+      play_chooser_write_sim_json(log_file, game, play_chooser->sim_results,
+                                  sim_with_inference, false);
+      fprintf(log_file, "}\n");
+      fclose(log_file);
+    }
+  }
+  const char *json_path = getenv("MAGPIE_SIM_JSON");
+  if (json_path != NULL) {
+    FILE *json_file = fopen(json_path, "w");
+    if (json_file != NULL) {
+      play_chooser_write_sim_json(json_file, game, play_chooser->sim_results,
+                                  sim_with_inference, true);
+      fprintf(json_file, "\n");
+      fclose(json_file);
+    }
+  }
   if (play_chooser_benchmark_is_enabled()) {
     play_chooser_benchmark_add(&play_chooser_benchmark_stats.sim_calls, 1);
     play_chooser_benchmark_add(
@@ -944,19 +1532,157 @@ static double play_chooser_peg_decided_utility(const PlayChooserStrategy *s,
   return play_chooser_peg_utility(s, win_pct, final_spread);
 }
 
+// What the belief networks (-ibelief) made of the opponent's last play for a
+// pre-endgame solve the chooser chooses its play by: the solve weighs each
+// way the bag could be by the chance of the opponent rack it leaves
+// (belief_peg.h), when the networks can guess what the opponent kept.
+typedef struct PlayChooserPegBelief {
+  // The strategy has the networks (otherwise nothing below is set).
+  bool tried;
+  // Why the solve weighs every draw alike, when it does; NULL otherwise.
+  const char *reason;
+  BeliefSimReport report;
+  // The racks' chances for the solve; NULL when there are none.
+  BeliefPeg *belief_peg;
+  // Whether the solve used them (PegResult.opp_rack_weighted).
+  bool weighted;
+} PlayChooserPegBelief;
+
+// Guesses what the opponent kept from the play the chooser was told of, for
+// play_chooser_run_peg. The gates are those of the sims' belief inference
+// (belief_sim_infer); a pass, an exchange and a play that kept no tiles leave
+// every draw alike.
+static void play_chooser_peg_belief_prepare(PlayChooser *play_chooser,
+                                            const Game *game, int num_threads,
+                                            PlayChooserPegBelief *belief) {
+  memset(belief, 0, sizeof(*belief));
+  const PlayChooserStrategy *strategy = &play_chooser->strategy;
+  if (strategy->sim_belief == NULL) {
+    return;
+  }
+  belief->tried = true;
+  const Move *previous_move = play_chooser->previous_move;
+  if (previous_move == NULL) {
+    belief->reason = "the opponent's last play is not known";
+    return;
+  }
+  if (move_get_type(previous_move) == GAME_EVENT_PASS) {
+    belief->reason = belief_sim_status_get_name(BELIEF_SIM_STATUS_PASS);
+    return;
+  }
+  if (move_get_type(previous_move) == GAME_EVENT_EXCHANGE) {
+    belief->reason = "the move is an exchange";
+    return;
+  }
+  // Tiles the opponent is known to hold from a phony: the guess is
+  // conditioned on their keeping them, and the bags that would leave the
+  // opponent without them weigh nothing.
+  const Rack *known_opponent_rack = player_get_known_rack_from_phonies(
+      game_get_player(game, 1 - game_get_player_on_turn_index(game)));
+  BeliefDist *kept = malloc_or_die(sizeof(BeliefDist));
+  if (!belief_sim_infer_kept(strategy->sim_belief, play_chooser->game_history,
+                             game, known_opponent_rack, num_threads, kept,
+                             &belief->report)) {
+    belief->reason = belief_sim_status_get_name(belief->report.status);
+  } else if (kept->keep == 0) {
+    belief->reason = "the move kept no tiles";
+  } else {
+    belief->belief_peg = belief_peg_create(kept);
+  }
+  free(kept);
+}
+
+// Debug: the chooser's pre-endgame solve as one JSON line for
+// MAGPIE_CHOOSE_LOG, as the sims have theirs: its budget, the belief it
+// weighed the bags by, and its result. The inference object is the sims'
+// (a solve draws no inference of its own); the belief's is under "peg".
+static void play_chooser_write_peg_log(const Game *game, double budget_seconds,
+                                       double peg_budget_seconds,
+                                       double peg_seconds,
+                                       const PlayChooserPegBelief *belief,
+                                       const PegResult *peg_result,
+                                       const char *kind) {
+  const char *choose_log = getenv("MAGPIE_CHOOSE_LOG");
+  if (choose_log == NULL) {
+    return;
+  }
+  FILE *log_file = fopen(choose_log, "a");
+  if (log_file == NULL) {
+    return;
+  }
+  fprintf(log_file,
+          "{\"bag\":%d,\"budget\":%.3f,\"peg_budget\":%.3f,\"inference\":{"
+          "\"tried\":false,\"inferred\":false,\"seconds\":0.0000,"
+          "\"of\":\"%s\"},\"peg\":{\"seconds\":%.4f",
+          peg_compute_bag_size(game), budget_seconds, peg_budget_seconds, kind,
+          peg_seconds);
+  if (belief->tried) {
+    fprintf(log_file, ",\"belief\":{\"used\":%s",
+            belief->weighted ? "true" : "false");
+    play_chooser_write_belief_known(log_file, game, &belief->report);
+    if (!belief->weighted) {
+      fprintf(log_file, ",\"reason\":\"%s\"",
+              belief->reason != NULL ? belief->reason
+                                     : "the solver could not use it");
+    }
+    fprintf(log_file, ",\"seconds\":%.4f,\"network_seconds\":%.4f,\"kept\":%d",
+            belief->report.seconds, belief->report.network_seconds,
+            belief->report.num_kept);
+    if (belief->belief_peg != NULL) {
+      fprintf(log_file,
+              ",\"weights_seconds\":%.4f,\"racks\":%d,\"kept_sets\":%d",
+              belief->belief_peg->seconds, belief->belief_peg->num_racks,
+              belief->belief_peg->num_kept_sets);
+    }
+    fprintf(log_file, "}");
+  }
+  fprintf(log_file, ",\"stage\":%d,\"partial\":%s,\"candidates\":%d",
+          peg_result->last_completed_stage,
+          peg_result->last_stage_partial ? "true" : "false",
+          peg_result->n_top_cands);
+  if (peg_result->n_top_cands > 0) {
+    StringBuilder *sb = string_builder_create();
+    string_builder_add_move(sb, game_get_board(game), &peg_result->best_move,
+                            game_get_ld(game), false);
+    fprintf(log_file, ",\"best\":\"%s\",\"win\":%.6f,\"spread\":%.3f",
+            string_builder_peek(sb), peg_result->best_win,
+            peg_result->best_spread);
+    string_builder_destroy(sb);
+  }
+  fprintf(log_file, "}}\n");
+  fclose(log_file);
+}
+
 // Solve the pre-endgame for the player on turn within the time budget,
 // reporting their best move and the score+win utility of the resulting
 // position. Requires the bag size to be in [PEG_MIN_BAG, PEG_MAX_BAG];
 // returns false otherwise, or when the solve produced no usable evaluation
 // (no candidate finished within the budget, leaving a negative-win% sentinel),
-// so the caller can fall back.
+// so the caller can fall back. With use_belief, the solve weighs the bags by
+// the strategy's belief networks where they apply
+// (play_chooser_peg_belief_prepare), and their time comes out of its budget.
 static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
                                  double budget_seconds, int num_threads,
-                                 bool greedy_only, Move *out_move,
-                                 double *out_value, ErrorStack *error_stack) {
-  const int bag_letters = bag_get_letters(game_get_bag(game));
+                                 bool greedy_only, bool use_belief,
+                                 Move *out_move, double *out_value,
+                                 ErrorStack *error_stack) {
+  // The bag the solve sees: without the opponent's unknown tiles.
+  const int bag_letters = peg_compute_bag_size(game);
   if (bag_letters < PEG_MIN_BAG || bag_letters > PEG_MAX_BAG) {
     return false;
+  }
+  Timer peg_timer;
+  ctimer_start(&peg_timer);
+  PlayChooserPegBelief belief;
+  memset(&belief, 0, sizeof(belief));
+  if (use_belief) {
+    play_chooser_peg_belief_prepare(play_chooser, game,
+                                    num_threads > 0 ? num_threads : 1, &belief);
+  }
+  double peg_budget_seconds = budget_seconds;
+  if (belief.tried && budget_seconds > 0.0) {
+    peg_budget_seconds = fmax(budget_seconds - belief.report.seconds,
+                              PLAY_CHOOSER_MIN_SIM_SECONDS_AFTER_INFERENCE);
   }
   const PlayChooserStrategy *strategy = &play_chooser->strategy;
   const bool benchmarking = play_chooser_benchmark_is_enabled();
@@ -970,7 +1696,7 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
   PegArgs peg_args = {0};
   peg_args_fill(game, thread_control, /*num_threads=*/
                 num_threads > 0 ? num_threads : 1,
-                /*time_budget_seconds=*/budget_seconds, /*max_stage=*/0,
+                /*time_budget_seconds=*/peg_budget_seconds, /*max_stage=*/0,
                 greedy_only, /*stage_top_k=*/NULL, /*num_stages=*/0,
                 /*inner_top_k=*/0, PEG_OPP_RATIONAL,
                 strategy->peg_scenario_stride, /*nested_enabled=*/false,
@@ -998,8 +1724,32 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
                 /*user_data=*/benchmarking ? &benchmark_context : NULL,
                 /*poll=*/NULL, /*shared_endgame_tt=*/NULL, /*checkpoint=*/NULL,
                 /*resume=*/false, &peg_args);
+  if (belief.belief_peg != NULL) {
+    peg_args.opp_rack_chance = belief_peg_opp_rack_chance;
+    peg_args.opp_rack_chance_data = belief.belief_peg;
+  }
   PegResult peg_result = {0};
   peg_solve(&peg_args, &peg_result, error_stack);
+  if (use_belief) {
+    belief.weighted = peg_result.opp_rack_weighted;
+    if (belief.belief_peg != NULL && !belief.weighted) {
+      belief.reason = belief.belief_peg->mismatch
+                          ? "the solver's unseen tiles are not the guess's"
+                          : "the solver could not weigh the bags";
+    }
+    play_chooser_write_peg_log(
+        game, budget_seconds, peg_budget_seconds,
+        ctimer_elapsed_seconds(&peg_timer), &belief, &peg_result,
+        play_chooser->previous_move == NULL
+            ? "none"
+            : (move_get_type(play_chooser->previous_move) == GAME_EVENT_PASS
+                   ? "pass"
+                   : (move_get_type(play_chooser->previous_move) ==
+                              GAME_EVENT_EXCHANGE
+                          ? "exchange"
+                          : "play")));
+    belief_peg_destroy(belief.belief_peg);
+  }
   if (benchmarking) {
     uint64_t final_scenarios = 0;
     for (int cand_idx = 0; cand_idx < peg_result.n_top_cands; cand_idx++) {
@@ -1088,7 +1838,8 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
     // exact endgame refinement picks between the top candidates.
     chose_move = play_chooser_run_peg(play_chooser, game, budget_seconds,
                                       play_chooser_get_num_threads(strategy),
-                                      /*greedy_only=*/false, out_move,
+                                      /*greedy_only=*/false,
+                                      /*use_belief=*/true, out_move,
                                       /*out_value=*/NULL, error_stack);
     break;
   }
@@ -1235,8 +1986,9 @@ play_chooser_evaluate_position(PlayChooser *play_chooser, Game *game,
     double branch_utility = 0.0;
     if (!play_chooser_run_peg(play_chooser, game, budget_seconds,
                               play_chooser_get_num_threads(strategy),
-                              /*greedy_only=*/true, /*out_move=*/NULL,
-                              &branch_utility, error_stack)) {
+                              /*greedy_only=*/true, /*use_belief=*/false,
+                              /*out_move=*/NULL, &branch_utility,
+                              error_stack)) {
       return PLAY_CHOOSER_BRANCH_INVALID;
     }
     return play_chooser_branch_value(branch_utility);

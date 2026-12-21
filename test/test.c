@@ -87,6 +87,7 @@
 #include "peg_speed_bench_test.h"
 #include "peg_test.h"
 #include "peg_validate_test.h"
+#include "peg_weights_test.h"
 #include "play_chooser_test.h"
 #include "players_data_test.h"
 #include "pool_leaves_bench_test.h"
@@ -239,6 +240,7 @@ static TestEntry test_table[] = {
     {"load", test_load_gcg},
     {"pegpool", test_peg_pool},
     {"peg", test_peg},
+    {"pegweights", test_peg_weights},
     {"pegpessdraw", test_peg_pessfull_draw_regression},
     {"pegtopkall", test_peg_pegtopk_all},
     {"pegfit", test_peg_fit},

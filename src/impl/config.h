@@ -29,6 +29,7 @@
 #include "../util/io_util.h"
 #include "../util/json.h"
 #include "../util/string_util.h"
+#include "belief_sim.h"
 #include "endgame.h"
 #include "peg.h"
 #include <stdbool.h>
@@ -291,6 +292,13 @@ void config_set_sim_candidate_adjustments(
 SimResults *config_get_sim_results(const Config *config);
 // The last infer command's results. Read them only once it has finished.
 InferenceResults *config_get_inference_results(const Config *config);
+// What the belief networks (-ibelief) made of the inference last written to
+// the inference results by infer or a sim. False when -ibelief was off for
+// it. Otherwise *report is what they said (belief_sim.h), or NULL with
+// *unavailable saying why there are no networks.
+bool config_get_belief_report(const Config *config,
+                              const BeliefSimReport **report,
+                              const char **unavailable);
 EndgameResults *config_get_endgame_results(const Config *config);
 char *config_get_peg_outcomes(Config *config, const char *move);
 

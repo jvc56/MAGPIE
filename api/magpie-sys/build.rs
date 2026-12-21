@@ -76,6 +76,11 @@ fn main() {
             println!("cargo:rustc-link-lib=dl");
             println!("cargo:rustc-link-lib=pthread");
         }
+        // The belief networks use Accelerate there (the Makefile defines
+        // BELIEF_USE_BLAS on macOS).
+        "macos" => {
+            println!("cargo:rustc-link-lib=framework=Accelerate");
+        }
         _ => {}
     }
     for watched in ["src", "Makefile"] {

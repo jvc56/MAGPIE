@@ -836,6 +836,7 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
                 checked: current.auto_infer,
                 onchange: move |checked| settings.write().auto_infer = checked,
             }
+            {belief_setting(state, &current)}
             {infer_settings(settings, &current)}
             {infer_more_settings(settings, &current)}
         },
@@ -2121,8 +2122,21 @@ pub fn TabSettings(tab: EngineTab) -> Element {
             }
             OpponentRackChip {}
         },
-        // The equity margin is in the Settings window (More).
-        EngineTab::Infer => rsx! {},
+        // The equity margin is in the Settings window (More); the belief
+        // network a click away, in a lexicon that has one.
+        EngineTab::Infer => rsx! {
+            if crate::lexicons::has_belief_network(&state.game_lexicon()) {
+                PillToggle {
+                    label: "Belief network",
+                    on: current.infer_belief,
+                    title: "Infer with Zeroberry's belief network (a C port of int3/zeroberry's network, by Jez Ng, weights MIT) instead of MAGPIE's own inference. A sim's inference uses it too.",
+                    onclick: move |_| {
+                        let now = settings.read().infer_belief;
+                        settings.write().infer_belief = !now;
+                    },
+                }
+            }
+        },
         EngineTab::Threats => rsx! {
             ValueChip {
                 name: "Threats shown",
@@ -2969,6 +2983,42 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
                 onchange: move |event| settings.write().plies_on_click = event.value() == "click",
                 option { value: "columns", selected: !current.plies_on_click, "In their own columns" }
                 option { value: "click", selected: current.plies_on_click, "Under the play clicked" }
+            }
+        }
+    }
+}
+
+/// Zeroberry's belief network in place of MAGPIE's own inference
+/// (-ibelief), for Infer and a sim's inference: off at first. In a lexicon
+/// it has no weights for, the box is greyed out and says why.
+fn belief_setting(state: AppState, current: &Settings) -> Element {
+    let mut settings = state.settings;
+    let lexicon = state.game_lexicon();
+    let available = crate::lexicons::has_belief_network(&lexicon);
+    let with_weights = crate::lexicons::belief_lexica().join(", ");
+    let title = "Guess the tiles the opponent kept with Zeroberry's belief network, a neural network trained by self-play, instead of MAGPIE's own inference. It also infers after a phony, and while the opponent holds tiles a phony they took back showed. A sim's inference and MAGPIE's own moves use it too. The Infer tab says which made each guess.";
+    let unavailable = if with_weights.is_empty() {
+        format!("No belief network for {lexicon}: none is downloaded with any lexicon.")
+    } else {
+        format!("No belief network for {lexicon}: Zeroberry's weights are for {with_weights} only, so MAGPIE's own inference is used.")
+    };
+    rsx! {
+        label { class: if available { "setting-row check" } else { "setting-row check unavailable" },
+            span { class: "setting-label", title: "{title}", "Infer with the belief network:" }
+            input {
+                title: if available { title.to_string() } else { unavailable.clone() },
+                r#type: "checkbox",
+                checked: current.infer_belief,
+                disabled: !available,
+                "aria-describedby": "belief-setting-note",
+                onchange: move |event| settings.write().infer_belief = event.checked(),
+            }
+        }
+        p { id: "belief-setting-note", class: "grid-note muted",
+            if available {
+                "{crate::belief::BELIEF_CREDIT}. Off: MAGPIE's own inference."
+            } else {
+                "{unavailable}"
             }
         }
     }

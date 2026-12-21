@@ -1,6 +1,7 @@
 #ifndef PLAY_CHOOSER_H
 #define PLAY_CHOOSER_H
 
+#include "../def/belief_defs.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
 #include "../ent/game_timer.h"
@@ -145,6 +146,23 @@ typedef struct PlayChooserStrategy {
   bool sim_use_inference;
   bool sim_inference_carry;
   InferenceArgs sim_inference_args;
+  // With sim_use_inference and sim_pass_inference, a pass of the opponent's
+  // is inferred too (pass_inference.h): the sim draws the opponent's whole
+  // rack from the posterior over the racks they could have passed with, at
+  // sim_pass_inference_temperature (points; 0: the default). The full racks'
+  // values come from the rack value table of the passer's leaves, loaded from
+  // data_paths at the first pass. A pass the posterior cannot be had from (the
+  // bag too small to have exchanged from, say) is simmed without inference.
+  bool sim_pass_inference;
+  double sim_pass_inference_temperature;
+  const char *data_paths;
+  // With sim_use_inference, the belief networks that infer a tile placement
+  // or an exchange of the opponent's in place of sim_inference_args, where
+  // they can (belief_sim.h): in a game whose history the chooser was given
+  // (play_chooser_set_game_history), with tiles left in the bag after the
+  // move. Any other move is inferred as it is without them. NULL: none.
+  // Borrowed.
+  BeliefSim *sim_belief;
   uint64_t seed;
   // The thread control the searches for the chooser's own play run under,
   // so that another thread can interrupt them (THREAD_CONTROL_STATUS_

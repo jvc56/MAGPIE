@@ -231,7 +231,8 @@ static bool pass_inference_has_invalid_args(const PassInferenceArgs *args,
     unsupported = "the players have different lexica";
   } else if (num_letters > BIT_RACK_MAX_ALPHABET_SIZE) {
     unsupported = "the letter distribution has too many letters";
-  } else if (board_get_tiles_played(game_get_board(game)) == 0) {
+  } else if (!args->allow_empty_board &&
+             board_get_tiles_played(game_get_board(game)) == 0) {
     unsupported = "the board is empty";
   } else if (game_get_real_bag_size(game) < (RACK_SIZE)) {
     unsupported = "the bag is too small for the passer to have exchanged";

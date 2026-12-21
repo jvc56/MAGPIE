@@ -4,6 +4,7 @@
 mod annotation;
 mod app;
 mod appearance;
+mod belief;
 mod bonus;
 mod carry_chart;
 mod components;

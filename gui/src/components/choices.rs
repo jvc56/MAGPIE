@@ -1,3 +1,4 @@
+use crate::belief::InferenceShape;
 use crate::bonus::{BonusBadge, BonusSteps};
 use crate::carry_chart::CarriedPlay;
 use crate::components::peg_outcomes::PegOutcomesView;
@@ -454,6 +455,25 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         .edited_scores()
         .filter(|_| matches!(tab, EngineTab::Sim | EngineTab::Solve))
         .map(|[first, second]| format!("Scores {first} – {second}"));
+    // With the belief network on, a sim says which inference drew the
+    // opponent's racks: the network, or MAGPIE's own when it wasn't used.
+    let inferred_by = (tab == EngineTab::Sim && sim.kind == AnalysisKind::Sim && sim.infers && settings.infer_belief)
+        .then(|| state.inference.read().clone())
+        .flatten()
+        .map(|inference| match (inference.by_belief(), inference.fallback) {
+            (true, _) => (
+                "Belief network".to_string(),
+                format!("The opponent's racks were drawn from {}", crate::belief::BELIEF_CREDIT),
+            ),
+            (false, Some(reason)) => (
+                "MAGPIE inference".to_string(),
+                format!("The belief network wasn't used ({reason}): the opponent's racks were drawn from MAGPIE's own inference"),
+            ),
+            (false, None) => (
+                "MAGPIE inference".to_string(),
+                "The opponent's racks were drawn from MAGPIE's own inference".to_string(),
+            ),
+        });
     let status_strip = rsx! {
         // The analysis's status on one line under the results, a strip that
         // is its own progress meter (B5): it fills toward the time or
@@ -476,6 +496,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 class: "stat-chip edited-scores",
                                 title: "Made with edited scores, not the game's",
                                 "{label}"
+                            }
+                        }
+                        if let Some((label, title)) = &inferred_by {
+                            span { class: "stat-chip", title: "{title}",
+                                span { class: "chip-unit", "{label}" }
                             }
                         }
                         for (index, chip) in status_chips.iter().enumerate() {
@@ -1993,7 +2018,7 @@ fn points_text(points: f64) -> String {
 /// back), and a tile of the bag left to draw from, measure against random
 /// ones. Their letters are in the letters table below it.
 #[component]
-fn InferenceSummaryView(summary: InferenceSummary) -> Element {
+fn InferenceSummaryView(summary: InferenceSummary, belief: bool) -> Element {
     let weighing = if summary.temperature > 0.0 {
         format!("temperature {}", points_text(summary.temperature))
     } else {
@@ -2017,7 +2042,13 @@ fn InferenceSummaryView(summary: InferenceSummary) -> Element {
                         "Told {bits:.1} bits · "
                     }
                 }
-                span { title: "{weighing_title}", "{weighing}" }
+                // The belief network weighs racks by what it learned, with
+                // no temperature or margin.
+                if belief {
+                    span { title: "Each rack weighed by the belief network's guess", "weighed by the network" }
+                } else {
+                    span { title: "{weighing_title}", "{weighing}" }
+                }
             }
             table { class: "choices inference-measures",
                 thead {
@@ -2195,6 +2226,77 @@ fn CarryRow(class: String, play: String, inference: Inference) -> Element {
     }
 }
 
+/// Which inference made the guess: a small label beside the play.
+#[component]
+fn InferenceSource(belief: bool) -> Element {
+    let (label, title) = if belief {
+        (
+            "Belief network",
+            format!("Guessed by {}", crate::belief::BELIEF_CREDIT),
+        )
+    } else {
+        (
+            "MAGPIE",
+            "MAGPIE's own inference: the racks for which the play was close to their best"
+                .to_string(),
+        )
+    };
+    rsx! {
+        span { class: if belief { "inference-source belief" } else { "inference-source" }, title: "{title}",
+            span { class: "visually-hidden", "Inferred by " }
+            "{label}"
+        }
+    }
+}
+
+/// Tiles known from a phony taken back, each drawn as a tile, solid: the
+/// guessed ones beside them are plain letters.
+#[component]
+pub fn KnownTiles(tiles: Vec<String>) -> Element {
+    rsx! {
+        span { class: "known-tiles",
+            for (index, tile) in tiles.iter().enumerate() {
+                span { key: "{index}", class: "known-tile", "{tile}" }
+            }
+        }
+    }
+}
+
+/// A rack guessed around tiles known from a phony: the known ones as tiles,
+/// then the guessed ones as letters.
+#[component]
+fn KnownRackCell(rack: String, known: Vec<String>) -> Element {
+    let (held, guessed) = crate::belief::split_known(&rack, &known);
+    let spoken = format!("{} known, {} guessed", held.concat(), guessed.concat());
+    let guessed = guessed.concat();
+    rsx! {
+        td { class: "known-rack", "aria-label": "{spoken}", title: "{spoken}",
+            KnownTiles { tiles: held }
+            span { class: "mono guessed-tiles", "{guessed}" }
+        }
+    }
+}
+
+/// The phony the player inferred took back, and the tiles of it they still
+/// hold: "Bob took back GOATI; they still hold A G I O T".
+#[component]
+pub fn PhonyLine(note: crate::belief::PhonyNote) -> Element {
+    let plays = note
+        .phonies
+        .iter()
+        .map(|phony| format!("{} on turn {}", phony.play, phony.turn))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let title = format!("{} The phony: {plays}.", note.text());
+    rsx! {
+        p { class: "phony-held", title: "{title}",
+            "{note.lead()} "
+            KnownTiles { tiles: note.tiles.clone() }
+            "{note.tail()}."
+        }
+    }
+}
+
 /// What the player who just moved most likely kept: every letter, ranked by
 /// the chance they kept one (or by how far that is from a random draw's),
 /// against a random draw's; then their likeliest racks.
@@ -2220,6 +2322,69 @@ fn InferenceView(inference: Inference) -> Element {
     });
     let racks = thousands(inference.racks);
     let exchange = inference.exchanged > 0;
+    // Which inference made it, and why not the belief network when it was
+    // on; tiles known from a phony taken back, the phony named from the
+    // record.
+    let belief = inference.by_belief();
+    let phony_note = state.phony_note();
+    let unchallenged = state.unchallenged_phony();
+    let just_taken_back = phony_note
+        .as_ref()
+        .and_then(|note| note.phonies.iter().find(|phony| phony.just_now))
+        .map(|phony| phony.play.clone());
+    let shape = crate::belief::inference_shape(&inference, just_taken_back.is_some());
+    // A phony taken back scored nothing: no score beside it.
+    let scored =
+        inference.exchanged == 0 && !inference.played.is_empty() && just_taken_back.is_none();
+    let what = just_taken_back
+        .map(|play| format!("{play} taken back"))
+        .unwrap_or(what);
+    // The tiles drawn solid: those the engine says are known; for MAGPIE's
+    // inference from a phony just taken back, which infers the rest of the
+    // rack as if the phony had stood, the phony's own tiles from the record,
+    // each rack then those and the rest.
+    let from_taken_back = shape == InferenceShape::FromTakenBack;
+    let known = if from_taken_back {
+        phony_note
+            .as_ref()
+            .map(|note| note.tiles.clone())
+            .unwrap_or_default()
+    } else {
+        inference.known_tiles()
+    };
+    let prefix = if from_taken_back {
+        known.concat()
+    } else {
+        String::new()
+    };
+    // The columns' headings: of the tiles kept, or of the whole rack.
+    let (kept_label, kept_title): (&'static str, &'static str) = if from_taken_back {
+        (
+            "Has",
+            "The chance their other tiles have at least one, by MAGPIE's inference from the phony",
+        )
+    } else if known.is_empty() {
+        ("Kept", "The chance they kept at least one, given the play")
+    } else {
+        (
+            "Kept",
+            "The chance they kept at least one besides the known tiles, given the play",
+        )
+    };
+    let (rack_label, rack_title, pct_title): (&'static str, &'static str, &'static str) =
+        if from_taken_back {
+            (
+                "Rack",
+                "Their rack: the phony's tiles, drawn solid, then the others MAGPIE inferred",
+                "The chance of this rack",
+            )
+        } else {
+            (
+                "Kept",
+                "The tiles kept, alphabetically",
+                "The chance they kept this, given the play",
+            )
+        };
     // An exchange's chances of each letter being among the tiles thrown back.
     let thrown: HashMap<String, LetterOdds> = inference
         .summary
@@ -2239,7 +2404,14 @@ fn InferenceView(inference: Inference) -> Element {
         InferSort::Threw | InferSort::ThrewDiff if !has_thrown => InferSort::Kept,
         column => column,
     };
-    let mut letters = inference.letters.clone();
+    // The known letters are certain: they show apart, not as 100% rows.
+    // MAGPIE's inference from a phony taken back gives the other tiles'
+    // chances, which leave them out already.
+    let mut letters = if from_taken_back {
+        inference.letters.clone()
+    } else {
+        crate::belief::letters_besides(&inference.letters, &known)
+    };
     rank_letters(&mut letters, &thrown, sort_column, descending);
     let rack_sort = state.rack_sort;
     let (rack_column, racks_descending) = *rack_sort.read();
@@ -2252,35 +2424,83 @@ fn InferenceView(inference: Inference) -> Element {
     rank_racks(&mut leaves, rack_column, racks_descending);
     rsx! {
         section { class: "inference", "aria-label": "Inference",
-            if carried.is_empty() {
-                div { class: "inference-play mono strong",
-                    "{what}"
-                    if inference.exchanged == 0 && !inference.played.is_empty() {
-                        span { class: "muted", " · {inference.score}" }
+            div { class: "inference-head",
+                if carried.is_empty() {
+                    div { class: "inference-play mono strong",
+                        "{what}"
+                        if scored {
+                            span { class: "muted", " · {inference.score}" }
+                        }
+                    }
+                } else {
+                    CarryChart { carried: carried.clone(), inference: inference.clone(), what: what.clone() }
+                }
+                if shape != InferenceShape::RandomRest {
+                    InferenceSource { belief }
+                }
+            }
+            if let (Some(reason), false) = (inference.fallback.clone(), shape == InferenceShape::RandomRest) {
+                p { class: "inference-note small", role: "status",
+                    "The belief network wasn't used: {reason}. This is MAGPIE's own inference."
+                }
+            }
+            if let Some(note) = phony_note.clone() {
+                PhonyLine { note }
+            } else if !known.is_empty() {
+                p { class: "phony-held",
+                    "They still hold "
+                    KnownTiles { tiles: known.clone() }
+                    " from a phony they took back."
+                }
+            }
+            if shape == InferenceShape::RandomRest {
+                p { class: "inference-note", role: "status",
+                    "The rest of their rack is a random draw from the unseen tiles: a phony taken back shows its tiles but says nothing of the others, so there is no guess to make this turn, by the belief network or MAGPIE. A sim deals them these tiles and the rest at random."
+                }
+            }
+            if from_taken_back {
+                p { class: "inference-note small",
+                    "MAGPIE inferred their other tiles from the phony as if it had stood: the racks it would have been a good play from. The belief network doesn't guess here."
+                }
+            }
+            if let (Some(word), false) = (unchallenged.clone(), belief) {
+                p { class: "inference-note small",
+                    if inference.racks == 0 {
+                        "No racks found: the play formed {word}, not in {state.game_lexicon()}, and MAGPIE's inference finds racks by weighing a play against the valid plays each rack had. Infer with the belief network (Settings ▸ Inference) to read a phony."
+                    } else {
+                        "The play formed {word}, not in {state.game_lexicon()}: MAGPIE's inference weighed it against the valid plays each rack had, as if it were valid."
                     }
                 }
-            } else {
-                CarryChart { carried: carried.clone(), inference: inference.clone(), what: what.clone() }
             }
-            if inference.racks == 0 {
+            if shape == InferenceShape::RandomRest {
+            } else if inference.racks == 0 && (unchallenged.is_none() || belief) {
                 p { class: "muted small",
                     "No racks found: the play was too far from the best options for every rack it could have been played from."
                 }
-            } else {
-                div { class: "muted small", "{racks} racks found" }
+            } else if inference.racks > 0 {
+                div { class: "muted small",
+                    if belief { "{racks} racks drawn" } else { "{racks} racks found" }
+                }
                 if let Some(summary) = inference.summary.clone() {
-                    InferenceSummaryView { summary }
+                    InferenceSummaryView { summary, belief }
                 }
                 div { class: "inference-columns",
                     div { class: "inference-column",
                         h4 { class: "inference-heading",
-                            if has_thrown { "Letters kept and thrown" } else { "Letters kept" }
+                            if has_thrown { "Letters kept and thrown" } else if from_taken_back { "Their other tiles" } else { "Letters kept" }
+                        }
+                        if !known.is_empty() {
+                            div { class: "known-letters small",
+                                span { class: "muted", "Known: " }
+                                KnownTiles { tiles: known.clone() }
+                                span { class: "muted", " certain, from the phony" }
+                            }
                         }
                         table { class: "choices letter-ranks",
                             thead {
                                 tr {
                                     SortHeader { label: "Tile", column: InferSort::Letter, sort: infer_sort, class: "", title: "The letter" }
-                                    SortHeader { label: "Kept", column: InferSort::Kept, sort: infer_sort, class: "num", title: "The chance they kept at least one, given the play", high_first: true }
+                                    SortHeader { label: kept_label, column: InferSort::Kept, sort: infer_sort, class: "num", title: kept_title, high_first: true }
                                     SortHeader { label: "Rand", column: InferSort::Random, sort: infer_sort, class: "num", title: "At random: the same chance for a random draw", high_first: true }
                                     SortHeader { label: "±", column: InferSort::Diff, sort: infer_sort, class: "num", title: "Kept less Rand: how much likelier they kept one than a random draw would", high_first: true }
                                     if has_thrown {
@@ -2308,26 +2528,40 @@ fn InferenceView(inference: Inference) -> Element {
                     }
                     div { class: "inference-column",
                         h4 { class: "inference-heading", "Likeliest racks" }
+                        if !known.is_empty() {
+                            div { class: "known-legend small muted",
+                                KnownTiles { tiles: known.iter().take(1).cloned().collect::<Vec<_>>() }
+                                " Tiles drawn solid are known from the phony; plain letters are guessed."
+                            }
+                        }
                         table { class: "choices",
                             thead {
                                 tr {
-                                    SortHeader { label: "Kept", column: RackSort::Kept, sort: rack_sort, class: "", title: "The tiles kept, alphabetically" }
+                                    SortHeader { label: rack_label, column: RackSort::Kept, sort: rack_sort, class: "", title: rack_title }
                                     if exchange {
                                         SortHeader { label: "Threw", column: RackSort::Threw, sort: rack_sort, class: "", title: "The tiles thrown back, alphabetically" }
                                     }
-                                    SortHeader { label: "%", column: RackSort::Pct, sort: rack_sort, class: "num", title: "The chance they kept this, given the play", high_first: true }
-                                    SortHeader { label: "Value", column: RackSort::Value, sort: rack_sort, class: "num", title: "What the leave is worth, in points", high_first: true }
+                                    SortHeader { label: "%", column: RackSort::Pct, sort: rack_sort, class: "num", title: pct_title, high_first: true }
+                                    if !from_taken_back {
+                                        SortHeader { label: "Value", column: RackSort::Value, sort: rack_sort, class: "num", title: "What the leave is worth, in points", high_first: true }
+                                    }
                                 }
                             }
                             tbody {
                                 for (index, leave) in leaves.iter().take(20).enumerate() {
                                     tr { key: "{index}",
-                                        td { class: "mono", "{leave.leave}" }
+                                        if known.is_empty() {
+                                            td { class: "mono", "{leave.leave}" }
+                                        } else {
+                                            KnownRackCell { rack: format!("{prefix}{}", leave.leave), known: known.clone() }
+                                        }
                                         if exchange {
                                             td { class: "mono", "{leave.exchanged.clone().unwrap_or_default()}" }
                                         }
                                         td { class: "num", "{leave.pct:.1}%" }
-                                        td { class: "num", "{leave.equity:+.1}" }
+                                        if !from_taken_back {
+                                            td { class: "num", "{leave.equity:+.1}" }
+                                        }
                                     }
                                 }
                             }

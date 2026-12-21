@@ -236,6 +236,32 @@ pub fn opening_book(lexicon: &str) -> Option<ManifestBook> {
     manifest().lexicon(lexicon)?.book.clone()
 }
 
+/// Whether MAGPIE-DATA has Zeroberry's belief network for `lexicon`
+/// (`lexica/<lexicon>.belief` and `.beliefobs`, which come with its other
+/// files), for `-ibelief`.
+pub fn has_belief_network(lexicon: &str) -> bool {
+    has_belief_network_in(&manifest(), lexicon)
+}
+
+fn has_belief_network_in(manifest: &DataManifest, lexicon: &str) -> bool {
+    let path = format!("lexica/{lexicon}.belief");
+    manifest
+        .lexicon(lexicon)
+        .is_some_and(|entry| entry.files.iter().any(|file| file.path == path))
+}
+
+/// The lexica MAGPIE-DATA has a belief network for, in the manifest's
+/// order.
+pub fn belief_lexica() -> Vec<String> {
+    let manifest = manifest();
+    manifest
+        .lexica
+        .iter()
+        .filter(|entry| has_belief_network_in(&manifest, &entry.name))
+        .map(|entry| entry.name.clone())
+        .collect()
+}
+
 /// Where a lexicon's opening book goes under the data folder.
 fn book_path(lexicon: &str) -> String {
     format!("books/{lexicon}.obk")
@@ -1348,6 +1374,23 @@ mod tests {
         }
         // The new edition's files aren't installed at all.
         assert!(!changed_files_in(&newer, &installed, "CSW27").is_empty());
+    }
+
+    #[test]
+    fn the_belief_network_is_nwl23s_alone() {
+        let built_in = built_in_manifest();
+        assert!(has_belief_network_in(built_in, "NWL23"));
+        assert!(!has_belief_network_in(built_in, "CSW24"));
+        assert!(!has_belief_network_in(built_in, "NOT-A-LEXICON"));
+        // Both networks, and Zeroberry's license with them.
+        let nwl23 = built_in.lexicon("NWL23").unwrap();
+        for path in [
+            "lexica/NWL23.belief",
+            "lexica/NWL23.beliefobs",
+            "lexica/zeroberry-LICENSE.txt",
+        ] {
+            assert!(nwl23.files.iter().any(|file| file.path == path), "{path}");
+        }
     }
 
     #[test]

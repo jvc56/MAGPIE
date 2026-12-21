@@ -4560,6 +4560,81 @@ body.tile-dragging * {
   margin-top: 4px;
 }
 
+/* The play inferred and, beside it, which inference made the guess:
+   Zeroberry's belief network, or MAGPIE's own. */
+.inference-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.inference-source {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* The belief network's: outlined in the accent, so it reads at a glance
+   which made the guess, and says so in words either way. */
+.inference-source.belief {
+  border-color: var(--accent);
+  color: var(--text);
+}
+/* Why the belief network wasn't used, a phony's effect on MAGPIE's
+   inference: a note with a rule at its start. */
+.inference-note {
+  margin: 0;
+  padding: 2px 0 2px 8px;
+  border-left: 3px solid var(--phony);
+}
+/* The tiles a phony taken back showed, which the opponent still holds:
+   drawn as tiles, solid, where the guessed ones are plain letters, so they
+   tell apart by shape and not by color alone (in either theme). */
+.phony-held {
+  margin: 0;
+  line-height: 1.9;
+}
+.known-tiles {
+  display: inline-flex;
+  gap: 2px;
+  vertical-align: middle;
+}
+.known-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35em;
+  height: 1.35em;
+  padding: 0 0.15em;
+  border-radius: 0.2em;
+  background-color: var(--tile);
+  background-image: var(--tile-sheen);
+  color: var(--tile-text);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.2), 0 0 0 1px color-mix(in srgb, var(--tile-text) 30%, transparent);
+  font-family: var(--tile-font);
+  font-size: 0.9em;
+  font-weight: 800;
+  line-height: 1;
+}
+.known-rack {
+  white-space: nowrap;
+}
+.known-rack .guessed-tiles {
+  margin-left: 4px;
+  letter-spacing: 0.08em;
+}
+.known-letters,
+.known-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
 /* Every letter, ranked by the chance it was kept (or thrown back): those
    kept less often than a random draw would be are dimmed. */
 .letter-ranks tr.odds-down td,
@@ -7129,4 +7204,10 @@ table.history tr.time-loss-row td {
   border: 1px solid var(--border);
   padding: 4px 10px;
   text-align: left;
+}
+
+/* A setting the game's lexicon can't have (the belief network outside the
+   lexica with its weights): greyed out, its note saying why. */
+.setting-row.unavailable .setting-label {
+  opacity: 0.6;
 }
