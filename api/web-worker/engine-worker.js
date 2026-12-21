@@ -487,7 +487,7 @@ async function handle(line) {
       return;
     }
     if (request.type === "buildWordmap" &&
-        (request.table === "rit" || !wordmapSupported(lexiconEntry(request.lexicon) || {}))) {
+        !wordmapSupported(lexiconEntry(request.lexicon) || {})) {
       postLine(JSON.stringify(
           {id, error: "This browser builds word maps for English lexica only."}));
       return;

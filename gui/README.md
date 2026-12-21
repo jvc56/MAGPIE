@@ -892,8 +892,8 @@ after them. The round button by a downloaded lexicon's name chooses the
 default lexicon, the one new games use, and games and positions
 opened without a lexicon of their own; the default's row says Default, and
 Settings ▸ Game names it, with Change in Lexicons…. A lexicon not yet downloaded has its download
-button and size; a downloaded one has four badges: Word map, Rack info,
-Book and Defs. A badge is green when its file is there, a dashed button
+button and size; a downloaded one has three badges: Word map, Book and
+Defs. A badge is green when its file is there, a dashed button
 that builds, downloads or imports it when not, amber when out of date,
 and filled as it builds or downloads, with × to stop that. The lexica,
 which edition of each list is the newest, their files and their books are
@@ -910,8 +910,8 @@ the new one in its place. The web app reads the manifest of the data its
 site serves, so it has a new release's lexica once the site is deployed
 again. The ⋯ at a
 row's end lists the lexicon's files in your data folder with their sizes,
-each with Delete and the space it frees: word map, rack info table,
-opening book, definitions; what came with MAGPIE isn't listed, since it
+each with Delete and the space it frees: word map, opening book,
+definitions; what came with MAGPIE isn't listed, since it
 stays. The engine lets go of a file before it is deleted, so its space
 comes back at once. Under them, Delete all of these (and with them the
 lexicon itself, when you downloaded it) takes a second click to confirm,
@@ -937,8 +937,8 @@ another build runs has its lexicon's built after it. In a browser, Use word maps
 a phone or tablet, and builds and uses them for English lexica. Import a word list… builds a lexicon from a text file of a
 word a line (anything after a line's first word is left out): it is given
 a name, a language, and the lexicon of that language whose leaves it plays
-with, and then has a row like any lexicon's, to build its word map and
-rack info table. On desktop CSW24, NWL23 and WOW24 come with
+with, and then has a row like any lexicon's, to build its word map. On
+desktop CSW24, NWL23 and WOW24 come with
 definitions: MAGPIE-DATA's (its defs folder, github.com/jvc56/MAGPIE-DATA;
 about 18, 11 and 10 MB) download by themselves, once, when MAGPIE first
 finds the lexicon (tried again at the next start if it couldn't). An older

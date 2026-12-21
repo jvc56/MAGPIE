@@ -340,26 +340,6 @@ fn builds_a_word_map() {
     let status = wait();
     assert!(status.build_error.is_some(), "{status:?}");
     assert!(!folder.join("lexica/OSW2.wmp").exists());
-    // A rack info table needs the word map first: OSW3's words and leaves
-    // under a name no data folder has a word map for, as the repository's
-    // data may (convert_lexica.sh builds them).
-    for extension in ["kwg", "klv2"] {
-        std::fs::copy(
-            format!("{repo}/data/lexica/OSW3.{extension}"),
-            folder.join(format!("lexica/OSWNOMAP.{extension}")),
-        )
-        .unwrap();
-    }
-    block_on(engine.build_rack_info_table("OSWNOMAP")).unwrap();
-    let status = wait();
-    assert_eq!(status.table, "rit");
-    assert!(
-        status
-            .build_error
-            .as_deref()
-            .is_some_and(|error| error.contains("word map first")),
-        "{status:?}"
-    );
     let _ = std::fs::remove_dir_all(&folder);
 }
 

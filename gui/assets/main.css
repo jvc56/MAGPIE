@@ -5071,8 +5071,8 @@ pre.log {
 }
 
 /* Lexicons by language (components/lexicons.rs): a heading for each, its
-   lexica under it, older editions folded; on each row four badges in the
-   same places, for the word map, rack info table, book and definitions. */
+   lexica under it, older editions folded; on each row three badges in the
+   same places, for the word map, book and definitions. */
 .dialog.lexicons-dialog {
   width: min(720px, 100%);
 }
@@ -5109,19 +5109,19 @@ pre.log {
 .lexicon-badges {
   flex: none;
   display: grid;
-  grid-template-columns: 96px 92px 76px 72px;
+  grid-template-columns: 96px 76px 72px;
   gap: 4px;
   align-items: center;
 }
 
 .lexicon-badges progress {
-  grid-column: 1 / 4;
+  grid-column: 1 / 3;
   width: 100%;
 }
 
 .lexicon-download {
   flex: none;
-  width: calc(96px + 92px + 76px + 72px + 12px);
+  width: calc(96px + 76px + 72px + 8px);
 }
 
 .lexicon-badge {
@@ -5175,14 +5175,9 @@ button.lexicon-badge.get:hover:not(:disabled) {
   );
 }
 
-.lexicon-badge.need,
 /* Muted, not faded: faded text fell below the contrast a reader needs. */
 .lexicon-badge.none {
   color: var(--muted);
-}
-
-.lexicon-badge.need {
-  border-color: var(--border);
 }
 
 /* The × on a badge that stops its download or build: shown when the

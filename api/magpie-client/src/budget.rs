@@ -3,14 +3,12 @@
 use magpie_types::{EngineBudget, EngineConfig, PoolShift, TablePolicy};
 
 /// The desktop defaults: every core but one, the wordmap whenever it's
-/// built, no rack info table (D13), census rollouts on (D41), and inference
-/// (D34).
+/// built, census rollouts on (D41), and inference (D34).
 pub fn desktop_budget() -> EngineBudget {
     let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get() as u32);
     EngineBudget {
         threads: cores.saturating_sub(1).max(1),
         wordmap: TablePolicy::On,
-        rack_info_table: TablePolicy::Off,
         census: true,
         inference: true,
         opening_book: false,
@@ -42,8 +40,8 @@ pub struct WebDevice {
 
 /// The web defaults (D29, as wasmentry/device-budget.mjs): a phone that
 /// reports 4 GB or less, or no memory at all, gets 2 threads; other devices
-/// up to 4, leaving a core free. No wordmap or rack info table, which don't
-/// fit the browser's memory, and no census rollouts; inference stays on. A
+/// up to 4, leaving a core free. No wordmap, which doesn't fit the
+/// browser's memory, and no census rollouts; inference stays on. A
 /// word map the user turns on is set aside on phones for late-game searches
 /// (D3, as wasmentry's searchWordMapSource does).
 pub fn web_budget(device: WebDevice) -> EngineBudget {
@@ -53,7 +51,6 @@ pub fn web_budget(device: WebDevice) -> EngineBudget {
     EngineBudget {
         threads: cores.saturating_sub(1).clamp(1, cap),
         wordmap: TablePolicy::Off,
-        rack_info_table: TablePolicy::Off,
         census: false,
         inference: true,
         opening_book: false,

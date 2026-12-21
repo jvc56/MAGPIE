@@ -1,8 +1,8 @@
 //! A lexicon's files in the user data folder (D45), by kind: its word graph
-//! and the other files its download brought, its word map, its rack info
-//! table and its opening book. The Lexicons window's menu lists them with
-//! their sizes and removes them. Files that came with MAGPIE, in the
-//! installed data, are none of these and stay.
+//! and the other files its download brought, its word map and its opening
+//! book. The Lexicons window's menu lists them with their sizes and removes
+//! them. Files that came with MAGPIE, in the installed data, are none of
+//! these and stay.
 
 use crate::lexicons::LexiconFile;
 use std::path::{Path, PathBuf};
@@ -27,9 +27,11 @@ fn wordmap_files(data: &Path, lexicon: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The rack info table, as `-rit auto` names it for the lexicon's own
-/// leaves or by the older name, and their locks.
-fn rack_info_files(data: &Path, lexicon: &str) -> Vec<PathBuf> {
+/// A rack info table an earlier MAGPIEdx built (MAGPIE no longer uses
+/// them), as `-rit auto` named it for the lexicon's own leaves or by the
+/// older name, and their locks. Not listed or counted as the lexicon's;
+/// deleting the lexicon deletes them with its other files.
+fn leftover_rack_info_files(data: &Path, lexicon: &str) -> Vec<PathBuf> {
     let lexica = data.join("lexica");
     [
         format!("{lexicon}.{lexicon}.rit"),
@@ -52,8 +54,8 @@ fn book_files(data: &Path, lexicon: &str) -> Vec<PathBuf> {
 }
 
 /// Every file of the lexicon's in lexica/: those named for it, as
-/// `CSW21.kwg`, `CSW21.klv2`, `CSW21.rvt` and `CSW21.CSW21.rit` are (and not
-/// `CSW21_ab.kwg`, another lexicon's).
+/// `CSW21.kwg`, `CSW21.klv2` and `CSW21.rvt` are (and not `CSW21_ab.kwg`,
+/// another lexicon's).
 fn named_files(data: &Path, lexicon: &str) -> Vec<PathBuf> {
     let prefix = format!("{lexicon}.");
     let Ok(entries) = std::fs::read_dir(data.join("lexica")) else {
@@ -68,15 +70,15 @@ fn named_files(data: &Path, lexicon: &str) -> Vec<PathBuf> {
 }
 
 /// The files of `kind`, as named; the lexicon's are its named files but
-/// for its word map and rack info table, which have kinds of their own.
+/// for its word map, which has a kind of its own, and a leftover rack info
+/// table.
 fn files_of(data: &Path, lexicon: &str, kind: LexiconFile) -> Vec<PathBuf> {
     match kind {
         LexiconFile::Wordmap => wordmap_files(data, lexicon),
-        LexiconFile::RackInfoTable => rack_info_files(data, lexicon),
         LexiconFile::OpeningBook => book_files(data, lexicon),
         LexiconFile::Lexicon => {
             let mut others = wordmap_files(data, lexicon);
-            others.extend(rack_info_files(data, lexicon));
+            others.extend(leftover_rack_info_files(data, lexicon));
             named_files(data, lexicon)
                 .into_iter()
                 .filter(|path| !others.contains(path))
@@ -103,7 +105,7 @@ fn bytes_in(data: &Path, lexicon: &str, kind: LexiconFile) -> u64 {
 }
 
 /// Deletes the files of `kind`; deleting the lexicon deletes all of its
-/// files, its word map, rack info table and book with it.
+/// files, its word map, book and any leftover rack info table with it.
 fn remove_in(data: &Path, lexicon: &str, kind: LexiconFile) -> Result<(), String> {
     if !name_is_safe(lexicon) {
         return Ok(());
@@ -164,9 +166,9 @@ mod tests {
         // Another lexicon whose name starts the same.
         write(lexica.join("CSW21_ab.kwg"), 7);
         write(lexica.join("CSW21_ab.wmp"), 8);
+        // A leftover rack info table is not the word graph's.
         assert_eq!(bytes_in(&data, "CSW21", LexiconFile::Lexicon), 129);
         assert_eq!(bytes_in(&data, "CSW21", LexiconFile::Wordmap), 300);
-        assert_eq!(bytes_in(&data, "CSW21", LexiconFile::RackInfoTable), 4000);
         assert_eq!(bytes_in(&data, "CSW21", LexiconFile::OpeningBook), 50);
         assert_eq!(bytes_in(&data, "../CSW21", LexiconFile::Lexicon), 0);
         remove_in(&data, "CSW21", LexiconFile::Wordmap).unwrap();
@@ -176,6 +178,8 @@ mod tests {
         for kind in LexiconFile::ALL {
             assert_eq!(bytes_in(&data, "CSW21", kind), 0);
         }
+        // Deleting the lexicon deleted its leftover rack info table too.
+        assert!(!lexica.join("CSW21.CSW21.rit").exists());
         assert_eq!(bytes_in(&data, "CSW21_ab", LexiconFile::Lexicon), 7);
         assert_eq!(bytes_in(&data, "CSW21_ab", LexiconFile::Wordmap), 8);
         std::fs::remove_dir_all(&data).unwrap();
