@@ -419,6 +419,8 @@ void sim_results_reset(const MoveList *move_list, SimResults *sim_results,
                        int num_plies, uint64_t seed, bool use_heat_map,
                        const Rack *rack, const Rack *known_opp_rack) {
   cpthread_mutex_lock(&sim_results->display_mutex);
+  // The plays are this sim's, so the status is too: running, from now.
+  bai_result_reset(sim_results->bai_result, 0);
   if (rack) {
     sim_results->rack = *rack;
     if (known_opp_rack) {

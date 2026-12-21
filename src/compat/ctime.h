@@ -19,7 +19,13 @@ typedef struct Timer {
   bool is_running;
 } Timer;
 
-static inline void ctimer_reset(Timer *timer) { timer->is_running = false; }
+// Stops the timer at zero elapsed seconds.
+static inline void ctimer_reset(Timer *timer) {
+  const TimeSpec zero = {0};
+  timer->start_time = zero;
+  timer->end_time = zero;
+  timer->is_running = false;
+}
 
 static inline void ctimer_start(Timer *timer) {
   clock_gettime(CLOCK_MONOTONIC, &timer->start_time);

@@ -108,7 +108,9 @@ SimResults *sim_results_duplicate(SimResults *sim_results);
 // against `known_opp_rack` (NULL for none). A NULL `rack` keeps the racks the
 // results have, as a resumed sim and LAMC's search do. The plays and the racks
 // change together, under the display lock, so that a status shown while a sim
-// starts never takes one sim's plays out of another's rack.
+// starts never takes one sim's plays out of another's rack. The BAI result
+// restarts with them, so that the status says the sim is running and times it
+// from the reset, not from the last sim.
 void sim_results_reset(const MoveList *move_list, SimResults *sim_results,
                        int num_plies, uint64_t seed, bool use_heat_map,
                        const Rack *rack, const Rack *known_opp_rack);

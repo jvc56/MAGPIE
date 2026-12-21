@@ -2123,6 +2123,10 @@ static void test_sim_reset_sets_racks_with_plays(void) {
   const LetterDistribution *ld = game_get_ld(game);
   SimResults *sim_results =
       sim_results_create(convert_user_cutoff_to_cutoff(0.005));
+  // Results nothing has simulated have taken no time, however long they wait.
+  ctime_nap(1.0);
+  assert(bai_result_get_elapsed_seconds(
+             sim_results_get_bai_result(sim_results)) == 0.0);
   const int ld_size = ld_get_size(ld);
   Rack known_opp_rack;
   rack_set_dist_size_and_reset(&known_opp_rack, ld_size);
@@ -2138,6 +2142,10 @@ static void test_sim_reset_sets_racks_with_plays(void) {
   assert(racks_are_equal(sim_results_get_known_opp_rack(sim_results),
                          &known_opp_rack));
 
+  // As the first sim left it once it finished.
+  bai_result_set_status(sim_results_get_bai_result(sim_results),
+                        BAI_RESULT_STATUS_SAMPLE_LIMIT);
+
   // Plays none of whose tiles but the A are in the first rack.
   load_and_exec_config_or_die(config, "rack BCDGLOU");
   load_and_exec_config_or_die(config, "gen");
@@ -2151,6 +2159,16 @@ static void test_sim_reset_sets_racks_with_plays(void) {
   assert(has_substring(status, "Showing 15 of"));
   assert(strlen(status) < 4000);
   free(status);
+
+  // The status the reset leaves says the sim is running, timed from the
+  // reset: before, it kept the last sim's, or the time since the results
+  // were made.
+  assert(bai_result_get_status(sim_results_get_bai_result(sim_results)) ==
+         BAI_RESULT_STATUS_NONE);
+  ctime_nap(0.01);
+  const double elapsed =
+      bai_result_get_elapsed_seconds(sim_results_get_bai_result(sim_results));
+  assert(elapsed > 0.0 && elapsed < 1.0);
 
   // A resumed sim's reset keeps the racks the results have.
   sim_results_reset(move_list, sim_results, 2, 0, false, NULL, NULL);
