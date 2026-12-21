@@ -5,6 +5,7 @@
 #include "../compat/cblas.h"
 #include "../compat/cfile.h"
 #include "../compat/nn_kernels.h"
+#include "../util/io_util.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -220,10 +221,10 @@ ObserverNet *observer_net_load(const char *path, const char **error) {
     *error = "unsupported weights file version";
     return NULL;
   }
-  ObserverNet *net = calloc(1, sizeof(ObserverNet));
-  net->tensors = calloc(count, sizeof(Tensor));
+  ObserverNet *net = calloc_or_die(1, sizeof(ObserverNet));
+  net->tensors = calloc_or_die(count, sizeof(Tensor));
   // The values are copied out so that they are aligned floats.
-  net->storage = malloc((size_t)size);
+  net->storage = malloc_or_die((size_t)size);
   float *store = net->storage;
   for (uint32_t i = 0; ok && i < count; i++) {
     Tensor *t = &net->tensors[i];
@@ -232,7 +233,7 @@ ObserverNet *observer_net_load(const char *path, const char **error) {
       ok = 0;
       break;
     }
-    t->name = malloc(name_len + 1);
+    t->name = malloc_or_die(name_len + 1);
     memcpy(t->name, p, name_len);
     t->name[name_len] = '\0';
     p += name_len;
@@ -286,9 +287,9 @@ ObserverNet *observer_net_load(const char *path, const char **error) {
   const int dh = net->d_hidden;
   // Room for a transposed copy of every weight (the file is larger than its
   // values) and for the table of placed-tile products.
-  net->derived =
-      malloc((size_t)size + sizeof(float) * 2 * OBSERVER_TILES *
-                                (size_t)(net->d_inter > 0 ? net->d_inter : 0));
+  net->derived = malloc_or_die(
+      (size_t)size + sizeof(float) * 2 * OBSERVER_TILES *
+                         (size_t)(net->d_inter > 0 ? net->d_inter : 0));
   net->derived_next = net->derived;
   if (net->n_layers > MAX_LAYERS || net->n_heads < 1 || d % net->n_heads != 0) {
     observer_net_free(net);
@@ -386,7 +387,8 @@ ObserverNet *observer_net_load(const char *path, const char **error) {
     // The placed tile's side of the product depends only on the letter and
     // on whether a blank plays it, so it is worked out once here.
     const int di = net->d_inter;
-    float *sums = malloc(sizeof(float) * 2 * OBSERVER_TILES * (size_t)dq);
+    float *sums =
+        malloc_or_die(sizeof(float) * 2 * OBSERVER_TILES * (size_t)dq);
     for (int blank = 0; blank < 2; blank++) {
       for (int t = 0; t < OBSERVER_TILES; t++) {
         float *row = sums + (size_t)(blank * OBSERVER_TILES + t) * dq;

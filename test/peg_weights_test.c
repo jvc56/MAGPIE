@@ -118,7 +118,7 @@ static MoveList *peg_weights_test_cands(const Config *config,
   return move_list;
 }
 
-static void peg_weights_test_solve(Config *config, int stride,
+static void peg_weights_test_solve(const Config *config, int stride,
                                    const int *stage_top_k, int num_stages,
                                    bool greedy_only, bool per_scenario,
                                    PegOppRackChance chance, void *chance_data,

@@ -499,6 +499,8 @@ static const NnkOps *ops_of(NnkPath path) {
   case NNK_PATH_SSE2:
     return &sse2_ops;
   case NNK_PATH_AVX2:
+    // cppcheck-suppress knownConditionTrueFalse ; cpu_has_avx2_fma is 0 only
+    // for a compiler that is neither GCC, Clang nor MSVC
     return cpu_has_avx2_fma() ? &avx2_ops : NULL;
 #endif
   default:

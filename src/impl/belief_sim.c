@@ -128,6 +128,8 @@ static void *belief_sim_load_net(const char *data_paths,
                              error == NULL ? "cannot be loaded" : error));
   }
   free(filename);
+  // cppcheck-suppress returnDanglingLifetime ; load returns the network, not
+  // the address of error that it writes through
   return net;
 }
 
