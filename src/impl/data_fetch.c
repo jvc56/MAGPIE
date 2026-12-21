@@ -1,5 +1,6 @@
 #include "data_fetch.h"
 
+#include "../compat/cdir.h"
 #include "../compat/cfile.h"
 #include "../compat/chttp.h"
 #include "../compat/cpath.h"
@@ -725,6 +726,74 @@ static bool data_fetch_file_is_current(const char *path,
   return current;
 }
 
+// A file of the data with `files[file_idx]`'s contents, to put in its place
+// rather than download it: a file this download has already put in place
+// with the same SHA-256, or a file (not a link) in the folder it goes in with
+// its size and SHA-256. The caller frees the path; NULL when there is none.
+static char *data_fetch_same_contents(const char *data_dir,
+                                      const DataFetchFile *files, int file_idx,
+                                      const char *destination) {
+  const DataFetchFile *file = &files[file_idx];
+  for (int earlier_idx = 0; earlier_idx < file_idx; earlier_idx++) {
+    if (!strings_iequal(files[earlier_idx].sha256, file->sha256)) {
+      continue;
+    }
+    char *path =
+        get_formatted_string("%s/%s", data_dir, files[earlier_idx].path);
+    if (!strings_equal(path, destination) &&
+        data_fetch_file_is_current(path, file)) {
+      return path;
+    }
+    free(path);
+  }
+  char *folder = string_duplicate(destination);
+  folder[strlen(folder) - strlen(strrchr(folder, '/'))] = '\0';
+  char *found = NULL;
+  CDir *dir = cdir_open(folder);
+  if (dir) {
+    const char *name;
+    while (!found && (name = cdir_next(dir)) != NULL) {
+      char *path = get_formatted_string("%s/%s", folder, name);
+      CFileIdentity identity;
+      if (!strings_equal(path, destination) && !cfile_is_symlink(path) &&
+          !cfile_is_directory(path) && cfile_identity(path, &identity) &&
+          identity.size == file->bytes &&
+          data_fetch_file_is_current(path, file)) {
+        found = path;
+      } else {
+        free(path);
+      }
+    }
+    cdir_close(dir);
+  }
+  free(folder);
+  return found;
+}
+
+// Puts the contents of `existing` at `destination` in one step, replacing
+// what is there: as a hard link where the filesystem has them, so that the
+// contents are stored once, and otherwise as a copy. A later update of either
+// path replaces that path alone (every write here is a rename into place), and
+// removing one leaves the other.
+static void data_fetch_place_same_contents(const char *existing,
+                                           const char *destination,
+                                           ErrorStack *error_stack) {
+  char *temporary =
+      get_formatted_string("%s.link-%ld", destination, cfile_process_id());
+  (void)remove(temporary);
+  bool placed = false;
+  if (cfile_hard_link(existing, temporary) == 0) {
+    placed = cfile_rename(temporary, destination) == 0;
+    if (!placed) {
+      (void)remove(temporary);
+    }
+  }
+  free(temporary);
+  if (!placed) {
+    data_fetch_copy(existing, destination, error_stack);
+  }
+}
+
 // Downloads one file, checks it, and writes it in one step.
 static void data_fetch_one_file(HttpClient *client, const char *url,
                                 const char *destination,
@@ -785,12 +854,6 @@ void data_fetch_files(const char *base_url, const char *data_dir,
                       const DataFetchFile *files, int count,
                       data_fetch_files_progress_t progress, void *context,
                       ErrorStack *error_stack) {
-  if (!chttp_is_available()) {
-    error_stack_push(
-        error_stack, ERROR_STATUS_HTTP_UNAVAILABLE,
-        string_duplicate("this build of MAGPIE cannot download files"));
-    return;
-  }
   for (int file_idx = 0; file_idx < count; file_idx++) {
     if (!data_fetch_is_safe_path(files[file_idx].path) ||
         !data_fetch_is_safe_path(files[file_idx].source)) {
@@ -827,8 +890,9 @@ void data_fetch_files(const char *base_url, const char *data_dir,
                                 .context = context,
                                 .files_done = 0,
                                 .bytes_done = 0};
-  HttpClient *client = http_client_create("", NULL, NULL);
-  http_client_set_abort_check(client, data_fetch_files_aborted, &abort_state);
+  // Made for the first file to download: files the data already holds need
+  // no way to download.
+  HttpClient *client = NULL;
   for (int file_idx = 0; file_idx < count && error_stack_is_empty(error_stack);
        file_idx++) {
     if (data_fetch_files_aborted(&abort_state)) {
@@ -847,7 +911,23 @@ void data_fetch_files(const char *base_url, const char *data_dir,
                                               directory, strerror(errno)));
       }
       free(directory);
-      if (error_stack_is_empty(error_stack)) {
+      char *same =
+          error_stack_is_empty(error_stack)
+              ? data_fetch_same_contents(data_dir, files, file_idx, destination)
+              : NULL;
+      if (same) {
+        data_fetch_place_same_contents(same, destination, error_stack);
+        free(same);
+      } else if (error_stack_is_empty(error_stack) && !chttp_is_available()) {
+        error_stack_push(
+            error_stack, ERROR_STATUS_HTTP_UNAVAILABLE,
+            string_duplicate("this build of MAGPIE cannot download files"));
+      } else if (error_stack_is_empty(error_stack)) {
+        if (!client) {
+          client = http_client_create("", NULL, NULL);
+          http_client_set_abort_check(client, data_fetch_files_aborted,
+                                      &abort_state);
+        }
         char *url = get_formatted_string("%s/%s", base_url, file->source);
         data_fetch_one_file(client, url, destination, file, error_stack);
         free(url);
@@ -857,7 +937,9 @@ void data_fetch_files(const char *base_url, const char *data_dir,
     abort_state.files_done++;
     abort_state.bytes_done += file->bytes;
   }
-  http_client_destroy(client);
+  if (client) {
+    http_client_destroy(client);
+  }
   if (error_stack_is_empty(error_stack) && progress) {
     (void)progress(context, abort_state.files_done, abort_state.bytes_done);
   }
