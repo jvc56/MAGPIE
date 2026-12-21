@@ -367,10 +367,17 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     sim_args_set_bag_cycle_bai_options(sim_args);
   }
 
+  // On resume the existing results already carry the rack / known
+  // opponent rack they were built with: they keep them, not the (possibly
+  // reconstructed) move list's view.
   RandomVariablesArgs rv_sim_args = {
       .type = RANDOM_VARIABLES_SIMMED_PLAYS,
       .sim_args = sim_args,
       .sim_results = sim_results,
+      .results_rack = sim_args->resume_results
+                          ? NULL
+                          : move_list_get_rack(sim_args->move_list),
+      .results_known_opp_rack = sim_args->known_opp_rack,
   };
 
   if ((*sim_ctx)->rvs) {
@@ -379,12 +386,7 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     (*sim_ctx)->rvs = rvs_create(&rv_sim_args);
   }
 
-  // On resume the existing results already carry the rack / known
-  // opponent rack they were built with — don't stomp them with the
-  // (possibly reconstructed) move list's view.
   if (!sim_args->resume_results) {
-    sim_results_set_rack(sim_results, move_list_get_rack(sim_args->move_list));
-    sim_results_set_known_opp_rack(sim_results, sim_args->known_opp_rack);
     sim_results_set_num_infer_leaves(sim_results, num_infer_leaves);
   }
   sim_results_set_cutoff(sim_results, sim_args->bai_options.cutoff);

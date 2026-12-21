@@ -2110,6 +2110,74 @@ static void assert_sim_sampled_top_static_plays(const SimResults *sim_results,
 // takes one bag-cycled sample, which makes more generations than that, or as
 // many single-rollout samples as make that many generations. The numbers of
 // plays sampled are therefore asserted only as relations.
+// A status shown while a sim starts renders its plays as soon as they are
+// reset. The racks change with them, so the leaves come out of the rack the
+// plays are made from: before, the previous sim's rack stayed until the
+// simmer set the new one, and a leave taken out of it wrapped a tile count to
+// 65535 and printed that letter 65535 times.
+static void test_sim_reset_sets_racks_with_plays(void) {
+  Config *config =
+      config_create_or_die("set -lex NWL20 -wmp true -numplays 15 -plies 2");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP);
+  const Game *game = config_get_game(config);
+  const LetterDistribution *ld = game_get_ld(game);
+  SimResults *sim_results =
+      sim_results_create(convert_user_cutoff_to_cutoff(0.005));
+  // Results nothing has simulated have taken no time, however long they wait.
+  ctime_nap(1.0);
+  assert(bai_result_get_elapsed_seconds(
+             sim_results_get_bai_result(sim_results)) == 0.0);
+  const int ld_size = ld_get_size(ld);
+  Rack known_opp_rack;
+  rack_set_dist_size_and_reset(&known_opp_rack, ld_size);
+  rack_set_to_string(ld, &known_opp_rack, "EIO");
+
+  load_and_exec_config_or_die(config, "rack AEINRST");
+  load_and_exec_config_or_die(config, "gen");
+  const MoveList *move_list = config_get_move_list(config);
+  sim_results_reset(move_list, sim_results, 2, 0, false,
+                    move_list_get_rack(move_list), &known_opp_rack);
+  assert(racks_are_equal(sim_results_get_rack(sim_results),
+                         move_list_get_rack(move_list)));
+  assert(racks_are_equal(sim_results_get_known_opp_rack(sim_results),
+                         &known_opp_rack));
+
+  // As the first sim left it once it finished.
+  bai_result_set_status(sim_results_get_bai_result(sim_results),
+                        BAI_RESULT_STATUS_SAMPLE_LIMIT);
+
+  // Plays none of whose tiles but the A are in the first rack.
+  load_and_exec_config_or_die(config, "rack BCDGLOU");
+  load_and_exec_config_or_die(config, "gen");
+  move_list = config_get_move_list(config);
+  Rack second_rack = *move_list_get_rack(move_list);
+  sim_results_reset(move_list, sim_results, 2, 0, false, &second_rack, NULL);
+  assert(racks_are_equal(sim_results_get_rack(sim_results), &second_rack));
+  assert(rack_is_empty(sim_results_get_known_opp_rack(sim_results)));
+  char *status = sim_results_get_string(game, sim_results, 15, 2, -1, -1, NULL,
+                                        0, false, false, false, NULL);
+  assert(has_substring(status, "Showing 15 of"));
+  assert(strlen(status) < 4000);
+  free(status);
+
+  // The status the reset leaves says the sim is running, timed from the
+  // reset: before, it kept the last sim's, or the time since the results
+  // were made.
+  assert(bai_result_get_status(sim_results_get_bai_result(sim_results)) ==
+         BAI_RESULT_STATUS_NONE);
+  ctime_nap(0.01);
+  const double elapsed =
+      bai_result_get_elapsed_seconds(sim_results_get_bai_result(sim_results));
+  assert(elapsed > 0.0 && elapsed < 1.0);
+
+  // A resumed sim's reset keeps the racks the results have.
+  sim_results_reset(move_list, sim_results, 2, 0, false, NULL, NULL);
+  assert(racks_are_equal(sim_results_get_rack(sim_results), &second_rack));
+
+  sim_results_destroy(sim_results);
+  config_destroy(config);
+}
+
 static void test_sim_starved_plays_top_static_play(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
@@ -2297,5 +2365,6 @@ void test_sim(void) {
     test_sim_avoid_prune_errors();
     test_sim_resume();
     test_sim_starved_plays_top_static_play();
+    test_sim_reset_sets_racks_with_plays();
   }
 }

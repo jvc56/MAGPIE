@@ -104,8 +104,16 @@ SimResults *sim_results_create(const double cutoff);
 // the duplicate; mutexes are fresh. The TUI saves one per game turn so the
 // analysis can later be resumed onto the prior samples.
 SimResults *sim_results_duplicate(SimResults *sim_results);
+// Resets the results to simulate the plays of `move_list`, made from `rack`
+// against `known_opp_rack` (NULL for none). A NULL `rack` keeps the racks the
+// results have, as a resumed sim and LAMC's search do. The plays and the racks
+// change together, under the display lock, so that a status shown while a sim
+// starts never takes one sim's plays out of another's rack. The BAI result
+// restarts with them, so that the status says the sim is running and times it
+// from the reset, not from the last sim.
 void sim_results_reset(const MoveList *move_list, SimResults *sim_results,
-                       int num_plies, uint64_t seed, bool use_heat_map);
+                       int num_plies, uint64_t seed, bool use_heat_map,
+                       const Rack *rack, const Rack *known_opp_rack);
 void sim_results_destroy(SimResults *sim_results);
 
 int sim_results_get_number_of_plays(const SimResults *sim_results);
@@ -118,10 +126,7 @@ void sim_results_add_iteration_count(SimResults *sim_results, uint64_t count);
 SimmedPlay *sim_results_get_simmed_play(const SimResults *sim_results,
                                         int index);
 const Rack *sim_results_get_rack(const SimResults *sim_results);
-void sim_results_set_rack(SimResults *sim_results, const Rack *rack);
 const Rack *sim_results_get_known_opp_rack(const SimResults *sim_results);
-void sim_results_set_known_opp_rack(SimResults *sim_results,
-                                    const Rack *known_opp_rack);
 BAIResult *sim_results_get_bai_result(const SimResults *sim_results);
 
 double sim_results_get_cutoff(const SimResults *sim_results);

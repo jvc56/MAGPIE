@@ -1,3 +1,9 @@
+// glibc declares posix_openpt, grantpt, unlockpt and ptsname, which are XSI,
+// only when asked. Asked before any header is included.
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+
 #include "test_platform.h"
 
 #include "../src/compat/cdir.h"
@@ -31,6 +37,8 @@
 #include <unistd.h>
 #include <utime.h>
 #if !defined(__EMSCRIPTEN__)
+#include <sys/ioctl.h>
+#include <sys/poll.h>
 #include <sys/resource.h>
 #endif
 #endif
@@ -383,6 +391,136 @@ void test_platform_restore_stdout(int saved_stdout) {
 
 FILE *test_platform_open_bounded_stream(void *buffer, size_t capacity) {
   return fmemopen(buffer, capacity, "wb");
+}
+
+#endif
+
+#if defined(_WIN32) || defined(__EMSCRIPTEN__)
+
+bool test_platform_open_terminal(int columns, FILE **terminal, int *keyboard) {
+  (void)columns;
+  *terminal = NULL;
+  *keyboard = -1;
+  return false;
+}
+
+void test_platform_type(int keyboard, const char *keys) {
+  (void)keyboard;
+  log_fatal("cannot type '%s' on a terminal here", keys);
+}
+
+bool test_platform_wait_for_terminal_output(int keyboard, const char *text,
+                                            double timeout_seconds) {
+  (void)keyboard;
+  (void)text;
+  (void)timeout_seconds;
+  return false;
+}
+
+void test_platform_close_terminal(FILE *terminal, int keyboard) {
+  (void)terminal;
+  (void)keyboard;
+}
+
+#else
+
+// The TERM test_platform_open_terminal replaced, to put back, or NULL if
+// there was none.
+static char *terminal_saved_term = NULL;
+
+bool test_platform_open_terminal(int columns, FILE **terminal, int *keyboard) {
+  const int controller = posix_openpt(O_RDWR | O_NOCTTY);
+  if (controller < 0 || grantpt(controller) != 0 ||
+      unlockpt(controller) != 0) {
+    log_fatal("cannot open a pseudo-terminal: %s", strerror(errno));
+  }
+  const char *name = ptsname(controller);
+  const int device = name ? open(name, O_RDWR | O_NOCTTY | O_CLOEXEC) : -1;
+  if (device < 0) {
+    log_fatal("cannot open the pseudo-terminal %s: %s", name ? name : "",
+              strerror(errno));
+  }
+  struct winsize size = {.ws_row = 24, .ws_col = (unsigned short)columns};
+  // <sys/ioctl.h> provides TIOCSWINSZ through the kernel's own headers.
+  // NOLINTNEXTLINE(misc-include-cleaner)
+  if (ioctl(device, TIOCSWINSZ, &size) != 0) {
+    log_fatal("cannot size the pseudo-terminal: %s", strerror(errno));
+  }
+  *terminal = fdopen(device, "r+");
+  if (!*terminal) {
+    log_fatal("cannot open a stream on the pseudo-terminal: %s",
+              strerror(errno));
+  }
+  *keyboard = controller;
+  // A terminal the line editor supports, whatever runs the tests: CI's TERM
+  // may be dumb, or missing.
+  const char *term = getenv("TERM");
+  terminal_saved_term = term ? string_duplicate(term) : NULL;
+  if (setenv("TERM", "xterm", 1) != 0) {
+    log_fatal("cannot set TERM: %s", strerror(errno));
+  }
+  return true;
+}
+
+void test_platform_type(int keyboard, const char *keys) {
+  size_t written = 0;
+  const size_t length = strlen(keys);
+  while (written < length) {
+    const ssize_t count = write(keyboard, keys + written, length - written);
+    if (count < 0 && errno == EINTR) {
+      continue;
+    }
+    if (count <= 0) {
+      log_fatal("cannot type on the pseudo-terminal: %s", strerror(errno));
+    }
+    written += (size_t)count;
+  }
+}
+
+bool test_platform_wait_for_terminal_output(int keyboard, const char *text,
+                                            double timeout_seconds) {
+  const size_t text_length = strlen(text);
+  // How much of `text` the output read so far ends with.
+  size_t matched = 0;
+  const int timeout_ms = (int)(timeout_seconds * 1000);
+  while (matched < text_length) {
+    struct pollfd ready = {.fd = keyboard, .events = POLLIN, .revents = 0};
+    const int count = poll(&ready, 1, timeout_ms);
+    if (count < 0 && errno == EINTR) {
+      continue;
+    }
+    if (count <= 0) {
+      return false;
+    }
+    char c;
+    if (read(keyboard, &c, 1) != 1) {
+      return false;
+    }
+    if (c == text[matched]) {
+      matched++;
+    } else {
+      // Restarting at the first character is enough for the prompts this
+      // waits for, which do not repeat their own beginnings.
+      matched = c == text[0] ? 1 : 0;
+    }
+  }
+  return true;
+}
+
+void test_platform_close_terminal(FILE *terminal, int keyboard) {
+  (void)fclose(terminal);
+  (void)close(keyboard);
+  int restored;
+  if (terminal_saved_term) {
+    restored = setenv("TERM", terminal_saved_term, 1);
+  } else {
+    restored = unsetenv("TERM");
+  }
+  if (restored != 0) {
+    log_fatal("cannot restore TERM: %s", strerror(errno));
+  }
+  free(terminal_saved_term);
+  terminal_saved_term = NULL;
 }
 
 #endif

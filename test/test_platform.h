@@ -8,9 +8,9 @@
 #include <time.h>
 
 // What tests need from the platform beyond src/compat: temporary directories,
-// file permissions and times, symlinks, pipes, silencing stdout, and the
-// limits that stand in for a full disk. test_platform.c is the one file in
-// test/ that may test platform macros and include platform headers.
+// file permissions and times, symlinks, pipes, pseudo-terminals, silencing
+// stdout, and the limits that stand in for a full disk. test_platform.c is the
+// one file in test/ that may test platform macros and include platform headers.
 //
 // Paths are UTF-8. A function returning bool for something a platform cannot
 // do returns false there, and its caller skips that case, saying so in one
@@ -93,6 +93,27 @@ void test_platform_restore_stdout(int saved_stdout);
 // `capacity` bytes, as a full disk would, as fmemopen(buffer, capacity, "wb")
 // does. Returns NULL where there is no such stream (Windows).
 FILE *test_platform_open_bounded_stream(void *buffer, size_t capacity);
+
+// Opens a pseudo-terminal, as an interactive console is, `columns` wide:
+// *terminal is the stream a program reads what is typed from and writes its
+// output to, and *keyboard the other side, where test_platform_type types.
+// What the program writes waits there until read, so a test keeps its output
+// short. Sets TERM to a terminal the line editor supports until
+// test_platform_close_terminal puts it back. Returns false where there are no
+// pseudo-terminals (Windows, Emscripten).
+bool test_platform_open_terminal(int columns, FILE **terminal, int *keyboard);
+
+// Types `keys` on the terminal test_platform_open_terminal opened, as if at
+// its keyboard.
+void test_platform_type(int keyboard, const char *keys);
+
+// Reads what the program wrote to the terminal until it has written `text`,
+// returning true, or until `timeout_seconds` pass without output, returning
+// false.
+bool test_platform_wait_for_terminal_output(int keyboard, const char *text,
+                                            double timeout_seconds);
+
+void test_platform_close_terminal(FILE *terminal, int keyboard);
 
 // Whether test_platform_limit_file_size works here. It does not on Windows,
 // which has no per-process file size limit, nor under Emscripten.
