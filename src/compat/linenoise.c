@@ -303,6 +303,7 @@ enum KEY_ACTION {
   CTRL_F = 6,     /* Ctrl-f */
   CTRL_H = 8,     /* Ctrl-h */
   TAB = 9,        /* Tab */
+  CTRL_J = 10,    /* Ctrl-j, line feed */
   CTRL_K = 11,    /* Ctrl+k */
   CTRL_L = 12,    /* Ctrl+l */
   ENTER = 13,     /* Enter */
@@ -337,7 +338,54 @@ FILE *linenoise_get_stream_out(void) {
 
 int linenoise_get_in_fileno(void) { return fileno(linenoise_get_stream_in()); }
 
+/* Reads a line from the terminal `fd` a byte at a time, so that nothing past
+ * it is taken: what follows is the line editor's, which reads `fd` itself, or
+ * the next read's. A line ends at a line feed or, typed ahead in raw mode,
+ * where the terminal did not translate Enter, at a carriage return. Returns
+ * NULL at the end of input with nothing read. */
+static char *read_terminal_line(int fd) {
+  size_t capacity = 128;
+  size_t length = 0;
+  char *line = malloc(capacity);
+  if (!line) {
+    return NULL;
+  }
+  while (1) {
+    char c;
+    const ssize_t nread = read(fd, &c, 1);
+    if (nread < 0 && errno == EINTR) {
+      continue;
+    }
+    if (nread <= 0) {
+      if (length == 0) {
+        free(line);
+        return NULL;
+      }
+      break;
+    }
+    if (c == '\n' || c == '\r') {
+      break;
+    }
+    if (length + 1 == capacity) {
+      char *grown = realloc(line, capacity * 2);
+      if (!grown) {
+        free(line);
+        return NULL;
+      }
+      line = grown;
+      capacity *= 2;
+    }
+    line[length++] = c;
+  }
+  line[length] = '\0';
+  return line;
+}
+
 char *linenoise_read_plain_line(FILE *stream) {
+  const int fd = fileno(stream);
+  if (fd >= 0 && isatty(fd)) {
+    return read_terminal_line(fd);
+  }
   return read_line_from_stream(stream);
 }
 
@@ -434,8 +482,9 @@ static int enableRawMode(int fd) {
   raw.c_cc[VMIN] = 1;
   raw.c_cc[VTIME] = 0; /* 1 byte, no timer */
 
-  /* put terminal in raw mode after flushing */
-  if (tcsetattr(fd, TCSAFLUSH, &raw) < 0) {
+  /* Put the terminal in raw mode, keeping what was typed ahead, which
+   * TCSAFLUSH would throw away: it is the next line to edit. */
+  if (tcsetattr(fd, TCSADRAIN, &raw) < 0) {
     errno = ENOTTY;
     return -1;
   }
@@ -444,8 +493,11 @@ static int enableRawMode(int fd) {
 }
 
 static void disableRawMode(int fd) {
-  /* Don't even check the return value as it's too late. */
-  if (rawmode && tcsetattr(fd, TCSAFLUSH, &orig_termios) != -1)
+  /* Don't even check the return value as it's too late. Keeps what was
+   * typed after the line, as enableRawMode does: a second line typed or
+   * pasted with the first, or an async command typed right after the one
+   * that starts it, such as status after sim. */
+  if (rawmode && tcsetattr(fd, TCSADRAIN, &orig_termios) != -1)
     rawmode = 0;
 }
 
@@ -484,7 +536,7 @@ static int getCursorPosition(int ifd, int ofd) {
 static int getColumns(int ifd, int ofd) {
   struct winsize ws;
 
-  if (ioctl(1, TIOCGWINSZ, &ws) == -1 || ws.ws_col == 0) {
+  if (ioctl(ofd, TIOCGWINSZ, &ws) == -1 || ws.ws_col == 0) {
     /* ioctl() failed. Try to query the terminal itself. */
     int start, cols;
 
@@ -752,12 +804,13 @@ static void refreshSingleLine(struct linenoiseState *l, int flags) {
   size_t pos = l->pos;
   struct abuf ab;
 
-  while ((plen + pos) >= l->cols) {
+  /* A prompt as wide as the terminal leaves no room: nothing is shown. */
+  while (pos > 0 && (plen + pos) >= l->cols) {
     buf++;
     len--;
     pos--;
   }
-  while (plen + len > l->cols) {
+  while (len > 0 && plen + len > l->cols) {
     len--;
   }
 
@@ -1097,7 +1150,7 @@ int linenoiseEditStart(struct linenoiseState *l, int stdin_fd, int stdout_fd,
   if (enableRawMode(l->ifd) == -1)
     return -1;
 
-  l->cols = getColumns(stdin_fd, stdout_fd);
+  l->cols = getColumns(l->ifd, l->ofd);
   l->oldrows = 0;
   l->history_index = 0;
 
@@ -1171,7 +1224,9 @@ char *linenoiseEditFeed(struct linenoiseState *l) {
   }
 
   switch (c) {
-  case ENTER: /* enter */
+  case CTRL_J: /* A line typed ahead, before raw mode, ends in a line feed:
+                  the terminal translated its Enter. */
+  case ENTER:  /* enter */
     history_len--;
     free(history[history_len]);
     if (mlmode)

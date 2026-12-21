@@ -63,6 +63,12 @@ typedef struct RandomVariablesArgs {
   const double *means_and_vars;
   const SimArgs *sim_args;
   SimResults *sim_results;
+  // RANDOM_VARIABLES_SIMMED_PLAYS only: the rack the plays are made from and
+  // the known opponent rack (NULL for none), which a reset of sim_results
+  // gives it together with the plays. A NULL results_rack keeps the racks
+  // sim_results has, as a resumed sim and LAMC's search do.
+  const Rack *results_rack;
+  const Rack *results_known_opp_rack;
   // RANDOM_VARIABLES_SUBSET only: the base and the num_rvs arm indices into
   // it, which the caller owns and keeps unchanged while the view is in use.
   RandomVariables *base_rvs;

@@ -411,20 +411,22 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
   }
 
   // On resume the existing results already carry the rack / known
-  // opponent rack they were built with — don't stomp them with the
-  // (possibly reconstructed) move list's view. Set before the random
-  // variables reset the plays and build any census, so that the leaves of
-  // the plays shown while they do are this rack's.
+  // opponent rack they were built with: they keep them, not the (possibly
+  // reconstructed) move list's view. The random variables' reset sets them
+  // before it resets the plays and builds any census, so that the leaves of
+  // the plays shown while it does are this rack's; the inference's leaves
+  // go in before it for the same reason.
   if (!sim_args->resume_results) {
-    sim_results_set_rack(sim_results, move_list_get_rack(sim_args->move_list));
-    sim_results_set_known_opp_rack(sim_results, sim_args->known_opp_rack);
     sim_results_set_num_infer_leaves(sim_results, num_infer_leaves);
   }
-
   RandomVariablesArgs rv_sim_args = {
       .type = RANDOM_VARIABLES_SIMMED_PLAYS,
       .sim_args = sim_args,
       .sim_results = sim_results,
+      .results_rack = sim_args->resume_results
+                          ? NULL
+                          : move_list_get_rack(sim_args->move_list),
+      .results_known_opp_rack = sim_args->known_opp_rack,
   };
 
   if ((*sim_ctx)->rvs) {
