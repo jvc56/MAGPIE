@@ -224,10 +224,12 @@ static bool belief_inference_score_observer(BeliefInference *inference) {
   return atomic_load(&job.failed) == 0;
 }
 
-bool belief_inference_fill_observer_counterfactuals(BeliefInference *inference,
-                                                    const BeliefRecord *record,
-                                                    const Game *game_before,
-                                                    BeliefNetInput *input) {
+bool belief_inference_fill_observer_counterfactuals(
+    BeliefInference *inference, const BeliefRecord *record,
+    const Game *game_before,
+    // cppcheck-suppress constParameterPointer ;
+    // it writes input->cf through tile_cf
+    BeliefNetInput *input) {
   const int cf_dim = belief_net_cf_dim(inference->belief_net);
   if (cf_dim < BELIEF_OBSERVER_CF || cf_dim > BELIEF_MAX_CF ||
       inference->observer_net == NULL) {

@@ -699,7 +699,7 @@ static void play_chooser_append_choose_log(const StringBuilder *line) {
 // Debug: the chooser's sim as JSON, for MAGPIE_CHOOSE_LOG: each candidate's
 // stats, best first, by ply.
 static void play_chooser_write_sim_json(StringBuilder *log_sb, const Game *game,
-                                        SimResults *sim_results,
+                                        const SimResults *sim_results,
                                         bool inferred) {
   const int n = sim_results_get_number_of_plays(sim_results);
   const int plies = sim_results_get_num_plies(sim_results);
@@ -710,7 +710,7 @@ static void play_chooser_write_sim_json(StringBuilder *log_sb, const Game *game,
   for (int i = 0; i < n; i++) {
     const SimmedPlay *disp =
         sim_results_get_display_simmed_play(sim_results, i);
-    SimmedPlay *sp = sim_results_get_simmed_play(
+    const SimmedPlay *sp = sim_results_get_simmed_play(
         sim_results, simmed_play_get_play_index_by_sort_type(disp));
     StringBuilder *sb = string_builder_create();
     string_builder_add_move(sb, game_get_board(game), simmed_play_get_move(sp),
