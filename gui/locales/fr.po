@@ -9,7 +9,7 @@ msgstr ""
 # glossary: tile = lettre (f.); the physical piece in Appearance settings = jeton (m.)
 # glossary: blank = joker (m.); "{letter} (joker)"
 # glossary: bag = sac (m.); tiles in the bag = lettres dans le sac
-# glossary: unseen tiles = lettres restantes (f. pl.)
+# glossary: unseen tiles = lettres non vues (f. pl.); never "restantes", which reads as a rack's tiles left at the game's end, nor reliquat, which is the leave
 # glossary: board = grille (f.); square = case (f.); premium squares = cases de couleur
 # glossary: TW / DW / TL / DL = MT / MD / LT / LD (mot/lettre compte triple/double), as Scrabble GO labels them
 # glossary: play, move (noun) = coup (m.); to play = jouer; Play button = Jouer
@@ -30,7 +30,7 @@ msgstr ""
 # glossary: overtime = dépassement (m.); overtime penalty = pénalité de dépassement
 # glossary: leave = reliquat (m.); leave value = valeur du reliquat
 # glossary: equity = équité (f.); raw equity = équité brute; static equity = équité statique
-# glossary: pool shift = ajustement aux lettres restantes (m.)
+# glossary: pool shift = ajustement aux lettres non vues (m.)
 # glossary: PAT (positional adjustment) = ajustement positionnel, heading AjP
 # glossary: win % = % de victoire (m.), heading %V
 # glossary: blended utility = utilité combinée (f.), heading UC
@@ -1083,7 +1083,7 @@ msgstr "Val"
 #. short for Leave value
 #: src/components/choices.rs:781 src/components/settings.rs:595
 msgid "Leave value: what the tiles kept are worth, with its pool shift, if any"
-msgstr "Valeur du reliquat : ce que valent les lettres gardées, avec son ajustement aux lettres restantes, le cas échéant"
+msgstr "Valeur du reliquat : ce que valent les lettres gardées, avec son ajustement aux lettres non vues, le cas échéant"
 
 #. PAT: the positional adjustment (for what the play opens or blocks), an engine's term; at most ~4 characters.
 #. short for Positional Adjustment Term: what the play opens or blocks on the board
@@ -1108,7 +1108,7 @@ msgstr "Brut"
 #. Raw: Raw equity, the score and the leave's own value; at most ~4 characters.
 #: src/components/choices.rs:789
 msgid "Raw equity: the score and the leave's own value, without pool shift or PAT"
-msgstr "Équité brute : le score et la valeur propre du reliquat, sans ajustement aux lettres restantes ni AjP"
+msgstr "Équité brute : le score et la valeur propre du reliquat, sans ajustement aux lettres non vues ni AjP"
 
 #. Eq: Equity, the play's value: its score and its leave's; at most ~4 characters.
 #. short for Equity
@@ -1561,7 +1561,7 @@ msgstr "Voyelles"
 #. "Kept 3": the 3 tiles the player kept; "Threw 4": the 4 an exchange threw back.
 #: src/components/choices.rs:2250
 msgid "Against as many tiles drawn at random from those unseen"
-msgstr "Comparé à autant de lettres tirées au hasard parmi les lettres restantes"
+msgstr "Comparé à autant de lettres tirées au hasard parmi les lettres non vues"
 
 #: src/components/choices.rs:2251
 msgid "Threw {count}"
@@ -4085,15 +4085,15 @@ msgstr "Grille avant le tour, avec {play} au lieu du coup joué"
 
 #: src/components/player_report.rs:1545
 msgid "Tiles unseen by the player at this turn"
-msgstr "Lettres restantes pour le joueur à ce tour"
+msgstr "Lettres non vues par le joueur à ce tour"
 
 #. {n} tiles unseen.
 #. tiles not seen: not on the board nor on the rack.
 #: src/components/player_report.rs:1548 src/components/side.rs:470
 msgid "{n} unseen"
 msgid_plural "{n} unseen"
-msgstr[0] "{n} restante"
-msgstr[1] "{n} restantes"
+msgstr[0] "{n} non vue"
+msgstr[1] "{n} non vues"
 
 #. {n} tiles in the bag.
 #: src/components/player_report.rs:1551 src/components/side.rs:466
@@ -4583,7 +4583,7 @@ msgstr "Reliquat : les lettres que le coup garde"
 #. Raw equity: the score plus the leave's own value
 #: src/components/settings.rs:603
 msgid "Raw equity: each play's score and its leave's own value, without pool shift or PAT. Hidden at first"
-msgstr "Équité brute : le score de chaque coup et la valeur propre de son reliquat, sans ajustement aux lettres restantes ni AjP. Masquée au départ"
+msgstr "Équité brute : le score de chaque coup et la valeur propre de son reliquat, sans ajustement aux lettres non vues ni AjP. Masquée au départ"
 
 #. short for Equity
 #: src/components/settings.rs:607
@@ -4878,63 +4878,63 @@ msgstr "Dans la recherche d'anagrammes, Ctrl+= et Ctrl+− le modifient aussi, e
 
 #: src/components/settings.rs:1278
 msgid "Hide the unseen tiles"
-msgstr "Masquer les lettres restantes"
+msgstr "Masquer les lettres non vues"
 
 #: src/components/settings.rs:1279
 msgid "Take the unseen tiles' panel out of the window, to track them yourself"
-msgstr "Retirer de la fenêtre le panneau des lettres restantes, pour en faire le décompte vous-même"
+msgstr "Retirer de la fenêtre le panneau des lettres non vues, pour en faire le décompte vous-même"
 
 #: src/components/settings.rs:1284
 msgid "Unseen tiles show as:"
-msgstr "Affichage des lettres restantes :"
+msgstr "Affichage des lettres non vues :"
 
 #: src/components/settings.rs:1286
 msgid "The unseen tiles written out as letters, each letter with its count, or the whole tile set with the tiles seen greyed out"
-msgstr "Les lettres restantes écrites en toutes lettres, chaque lettre avec son nombre, ou tout le jeu de lettres avec les lettres vues grisées"
+msgstr "Les lettres non vues écrites en toutes lettres, chaque lettre avec son nombre, ou tout le jeu de lettres avec les lettres vues grisées"
 
 #: src/components/settings.rs:1304
 msgid "Unseen tiles:"
-msgstr "Lettres restantes :"
+msgstr "Lettres non vues :"
 
 #: src/components/settings.rs:1306
 msgid "The size of the unseen tiles' letters"
-msgstr "La taille des lettres restantes"
+msgstr "La taille des lettres non vues"
 
 #: src/components/settings.rs:1322
 msgid "Unseen tiles' minimum size (px)"
-msgstr "Taille minimale des lettres restantes (px)"
+msgstr "Taille minimale des lettres non vues (px)"
 
 #: src/components/settings.rs:1323
 msgid "The unseen tiles shrink to fit their panel down to this size, and scroll past it"
-msgstr "Les lettres restantes rétrécissent pour tenir dans leur panneau jusqu'à cette taille, et défilent au-delà"
+msgstr "Les lettres non vues rétrécissent pour tenir dans leur panneau jusqu'à cette taille, et défilent au-delà"
 
 #: src/components/settings.rs:1334
 msgid "Unseen tiles' maximum size (px)"
-msgstr "Taille maximale des lettres restantes (px)"
+msgstr "Taille maximale des lettres non vues (px)"
 
 #: src/components/settings.rs:1335
 msgid "The unseen tiles grow to fill their panel up to this size, as the bag empties"
-msgstr "Les lettres restantes grandissent pour remplir leur panneau jusqu'à cette taille, à mesure que le sac se vide"
+msgstr "Les lettres non vues grandissent pour remplir leur panneau jusqu'à cette taille, à mesure que le sac se vide"
 
 #: src/components/settings.rs:1346
 msgid "Blanks first in the unseen tiles"
-msgstr "Jokers en premier dans les lettres restantes"
+msgstr "Jokers en premier dans les lettres non vues"
 
 #: src/components/settings.rs:1347
 msgid "The unseen blanks before the letters, rather than after them"
-msgstr "Les jokers restants avant les lettres, plutôt qu'après"
+msgstr "Les jokers non vus avant les lettres, plutôt qu'après"
 
 #: src/components/settings.rs:1352
 msgid "Unseen tiles' font:"
-msgstr "Police des lettres restantes :"
+msgstr "Police des lettres non vues :"
 
 #: src/components/settings.rs:1354
 msgid "The typeface of the unseen tiles' letters"
-msgstr "La police des lettres restantes"
+msgstr "La police des lettres non vues"
 
 #: src/components/settings.rs:1372
 msgid "Unseen tiles in bold"
-msgstr "Lettres restantes en gras"
+msgstr "Lettres non vues en gras"
 
 #: src/components/settings.rs:1377
 msgid "Column spacing:"
@@ -4958,7 +4958,7 @@ msgstr "Masquer les notes"
 
 #: src/components/settings.rs:1414
 msgid "Hide the Notes panel. Shown again, it goes back under the unseen tiles; drag it by its title to put it anywhere else."
-msgstr "Masquer le panneau Notes. Réaffiché, il revient sous les lettres restantes ; faites-le glisser par son titre pour le placer ailleurs."
+msgstr "Masquer le panneau Notes. Réaffiché, il revient sous les lettres non vues ; faites-le glisser par son titre pour le placer ailleurs."
 
 #: src/components/settings.rs:1425
 msgid "The panels back where they were at first, at their first sizes"
@@ -5018,7 +5018,7 @@ msgstr "Les lettres et chiffres le long des bords de la grille"
 
 #: src/components/settings.rs:1467
 msgid "In zen, show the unseen tiles"
-msgstr "En mode zen, afficher les lettres restantes"
+msgstr "En mode zen, afficher les lettres non vues"
 
 #: src/components/settings.rs:1468
 msgid "The tiles you can't see, under the rack"
@@ -5137,7 +5137,7 @@ msgstr "Faire un tirage au hasard après chaque validation"
 
 #: src/components/settings.rs:1630
 msgid "Once a move is committed, the next player gets a random rack from the unseen tiles, as Random rack draws, when the record has none for them; not in a game against MAGPIE, which deals its own"
-msgstr "Une fois un coup validé, le joueur suivant reçoit un tirage au hasard parmi les lettres restantes, comme avec Faire un tirage au hasard, quand l'historique n'en a pas pour lui ; pas dans une partie contre MAGPIE, qui tire les siens"
+msgstr "Une fois un coup validé, le joueur suivant reçoit un tirage au hasard parmi les lettres non vues, comme avec Faire un tirage au hasard, quand l'historique n'en a pas pour lui ; pas dans une partie contre MAGPIE, qui tire les siens"
 
 #: src/components/settings.rs:1637
 msgid "Clicking a played tile shows the definitions of the words through it, across and down. Import a lexicon's definitions in Lexicons."
@@ -5565,11 +5565,11 @@ msgstr "Rechercher une nouvelle version au démarrage"
 
 #: src/components/settings.rs:2191
 msgid "The Raw column shows each play's score and its leave's own value, without pool shift or PAT: click to hide it"
-msgstr "La colonne Brut affiche le score de chaque coup et la valeur propre de son reliquat, sans ajustement aux lettres restantes ni AjP : cliquez pour la masquer"
+msgstr "La colonne Brut affiche le score de chaque coup et la valeur propre de son reliquat, sans ajustement aux lettres non vues ni AjP : cliquez pour la masquer"
 
 #: src/components/settings.rs:2191
 msgid "Click to show a Raw column: each play's score and its leave's own value, without pool shift or PAT"
-msgstr "Cliquez pour afficher une colonne Brut : le score de chaque coup et la valeur propre de son reliquat, sans ajustement aux lettres restantes ni AjP"
+msgstr "Cliquez pour afficher une colonne Brut : le score de chaque coup et la valeur propre de son reliquat, sans ajustement aux lettres non vues ni AjP"
 
 #: src/components/settings.rs:2196
 msgid "Raw equity"
@@ -5836,11 +5836,11 @@ msgstr "{plays} coups tant que le sac contient {tiles} lettres ou plus"
 
 #: src/components/settings.rs:2846
 msgid "A leave's value is an average over the tiles a typical game leaves unseen; the pool shift values it for the tiles unseen now. Exact: the mean value of the full racks the leave can become from them, for Moves and a sim's candidates, with the sim's rollouts shifting the exact values of its own pool linearly; a lexicon whose leaves have no table of full racks' values (a .rvt file) gets Linear instead. Linear: a first-order correction, at weight 1.2. Off: the leave values as they are. It applies while the bag holds at least a rack, to plays from a full rack."
-msgstr "La valeur d'un reliquat est une moyenne sur les lettres qu'une partie type laisse non vues ; l'ajustement aux lettres restantes l'évalue pour les lettres restantes actuelles. Exact : la valeur moyenne des tirages complets que le reliquat peut devenir à partir d'elles, pour Coups et les candidats d'une simulation, les parties simulées ajustant linéairement les valeurs exactes de leurs propres lettres restantes ; un dictionnaire dont les reliquats n'ont pas de table des valeurs des tirages complets (un fichier .rvt) reçoit Linéaire à la place. Linéaire : une correction du premier ordre, de poids 1,2. Désactivé : les valeurs de reliquat telles quelles. Il s'applique tant que le sac contient au moins un tirage complet, aux coups joués d'un tirage complet."
+msgstr "La valeur d'un reliquat est une moyenne sur les lettres qu'une partie type laisse non vues ; l'ajustement aux lettres non vues l'évalue pour les lettres non vues actuelles. Exact : la valeur moyenne des tirages complets que le reliquat peut devenir à partir d'elles, pour Coups et les candidats d'une simulation, les parties simulées ajustant linéairement les valeurs exactes de leurs propres lettres non vues ; un dictionnaire dont les reliquats n'ont pas de table des valeurs des tirages complets (un fichier .rvt) reçoit Linéaire à la place. Linéaire : une correction du premier ordre, de poids 1,2. Désactivé : les valeurs de reliquat telles quelles. Il s'applique tant que le sac contient au moins un tirage complet, aux coups joués d'un tirage complet."
 
 #: src/components/settings.rs:2847
 msgid "Pool shift:"
-msgstr "Ajustement aux lettres restantes :"
+msgstr "Ajustement aux lettres non vues :"
 
 #: src/components/settings.rs:2857
 msgctxt "pool shift"
@@ -5950,7 +5950,7 @@ msgstr "Répondre selon la règle d'avant-fin de partie"
 
 #: src/components/settings.rs:2993
 msgid "With 1 or 2 tiles in the bag, the first level's reply to the candidate is the play with the best win chance over every way the unseen tiles could lie. Only in sims that start with 7 or more tiles in the bag."
-msgstr "Avec 1 ou 2 lettres dans le sac, la réponse du premier niveau au candidat est le coup qui a la meilleure probabilité de victoire sur toutes les répartitions possibles des lettres restantes. Seulement dans les simulations qui commencent avec 7 lettres ou plus dans le sac."
+msgstr "Avec 1 ou 2 lettres dans le sac, la réponse du premier niveau au candidat est le coup qui a la meilleure probabilité de victoire sur toutes les répartitions possibles des lettres non vues. Seulement dans les simulations qui commencent avec 7 lettres ou plus dans le sac."
 
 #: src/components/settings.rs:2998 src/components/settings.rs:3114
 msgid "Minimum iterations per play"
@@ -6307,7 +6307,7 @@ msgstr "Revenir au score du joueur {number} dans la partie, {score}"
 
 #: src/components/side.rs:425 src/output_format.rs:64
 msgid "Unseen tiles"
-msgstr "Lettres restantes"
+msgstr "Lettres non vues"
 
 #: src/components/side.rs:453
 msgid "{n} vowel"
@@ -7204,7 +7204,7 @@ msgstr "Tirage"
 #: src/layout.rs:66
 msgctxt "panel"
 msgid "Unseen tiles"
-msgstr "Lettres restantes"
+msgstr "Lettres non vues"
 
 #: src/layout.rs:67
 msgctxt "panel"
@@ -7787,7 +7787,7 @@ msgstr "Score du joueur 2"
 
 #: src/output_format.rs:65
 msgid "Unseen count"
-msgstr "Nombre de lettres restantes"
+msgstr "Nombre de lettres non vues"
 
 #: src/output_format.rs:66
 msgid "Last play"
@@ -8736,7 +8736,7 @@ msgstr "Le parcours des tours d'une partie ; « Analyser la partie » : les 
 
 #: src/state.rs:252
 msgid "Streaming mode: write the game's scores, unseen tiles, a picture of the board and the engine's analysis to files for a stream, as the game is entered."
-msgstr "Mode diffusion : écrire dans des fichiers pour un flux les scores de la partie, les lettres restantes, une image de la grille et l'analyse du moteur, à mesure que la partie est saisie."
+msgstr "Mode diffusion : écrire dans des fichiers pour un flux les scores de la partie, les lettres non vues, une image de la grille et l'analyse du moteur, à mesure que la partie est saisie."
 
 #: src/state.rs:255
 msgid "The app itself, and how much of the computer the engine uses."

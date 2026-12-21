@@ -61,7 +61,7 @@ téléchargé tant que vous n'avez pas cliqué.
 ### Modifier la disposition
 
 La fenêtre est composée de panneaux : les scores, l'Historique, le Moteur, la
-grille et le tirage, les lettres restantes et les Notes. Par défaut, MAGPIEdx
+grille et le tirage, les lettres non vues et les Notes. Par défaut, MAGPIEdx
 choisit la disposition en colonnes qui donne le plus de place à la grille dans
 votre fenêtre.
 
@@ -78,7 +78,7 @@ votre fenêtre.
   étroites sur les bords de la fenêtre. Cliquez sur le nom d'une barre pour la
   faire sortir, ou sur **Garder ouverte** pour la déplier.
 - **Masquer des panneaux :** Paramètres ▸ Apparence propose Masquer les notes et
-  Masquer les lettres restantes.
+  Masquer les lettres non vues.
 - **Réinitialiser la disposition :** Paramètres ▸ Apparence ▸ **Réinitialiser la
   disposition**.
 - **Ne voir que la partie :** le mode zen (Ctrl+Shift+Z) masque tout sauf la
@@ -167,7 +167,7 @@ feuille de marque ou pendant que la partie se joue.
 1. **Tapez le tirage.** Cliquez sur le crayon à côté du tirage (Ctrl+R) et
    tapez jusqu'à 7 lettres ; utilisez ? ou . pour un joker. Ou appuyez sur
    Ctrl+Shift+R (le dé) pour faire un tirage au hasard parmi les lettres
-   restantes.
+   non vues.
    Le tirage est facultatif, mais sans lui, seules les lettres jouées sont
    enregistrées comme tirage, et Analyser la partie ne peut pas juger le coup
    équitablement.
@@ -355,7 +355,7 @@ joués (voir [Saisir une partie](#saisir-une-partie)).
 3. Choisissez quand publier : **Après chaque enregistrement** (par défaut),
    **Après chaque validation** et **Après la saisie d'un tirage**.
 4. Saisissez la partie comme d'habitude. À chaque publication, MAGPIEdx écrit les
-   scores, les lettres restantes, le dernier coup avec sa définition, les jokers,
+   scores, les lettres non vues, le dernier coup avec sa définition, les jokers,
    les statistiques des joueurs et une image de la grille. Toutes les quelques
    secondes, il écrit aussi ce sur quoi travaille le moteur, sous forme de texte
    et d'image de résultats.
@@ -434,7 +434,7 @@ fin de la partie, par des ajustements d'avant-fin de partie. L'ajustement
 positionnel est activé par défaut pour les dictionnaires qui ont ces tables, sur
 la grille standard. Les colonnes sont le rang (N°), le coup, son score (Pts), son
 reliquat (Rel), la valeur du reliquat (Val, avec son ajustement aux lettres
-restantes, s'il y en a un), l'ajustement positionnel (AjP) et son équité (Éq).
+non vues, s'il y en a un), l'ajustement positionnel (AjP) et son équité (Éq).
 Le score, Val et AjP s'additionnent pour donner Éq, à l'exception de tout
 ajustement d'ouverture ou d'avant-fin de partie. Val et AjP s'affichent aussi
 dans l'onglet Simulation, et pour les coups de la bibliothèque d'ouvertures ;
@@ -444,7 +444,7 @@ d'une colonne pour trier selon elle, de la plus haute à la plus basse valeur ;
 cliquez de nouveau pour inverser l'ordre. **Paramètres ▸ Génération des coups ▸
 Colonnes affichées** masque n'importe laquelle de ces colonnes sauf le coup, dans
 les listes Coups et Simulation à la fois, et affiche Brut (le score et la valeur
-propre du reliquat, sans ajustement aux lettres restantes ni AjP). Il contient
+propre du reliquat, sans ajustement aux lettres non vues ni AjP). Il contient
 aussi les colonnes propres à la liste Simulation : UC, Itér, et le score (CnP)
 et la probabilité de scrabble (CnS) de chaque coup d'anticipation, qu'il masque
 séparément.
@@ -476,7 +476,7 @@ Une **simulation** joue chaque candidat de nombreuses fois, sur quelques tours
 de profondeur, et mesure ses performances. Les tirages de l'adversaire sont
 tirés d'après ce que l'inférence dit qu'il a gardé (voir
 [Inférence d'abord](#simulation) ci-dessous), et au hasard parmi les lettres
-restantes quand il n'y a rien à inférer ou quand l'inférence est désactivée.
+non vues quand il n'y a rien à inférer ou quand l'inférence est désactivée.
 
 La simulation classe les coups par **utilité combinée**, un mélange pondéré de la
 probabilité de gagner et de l'écart espéré (par défaut, le % de victoire pèse deux
@@ -596,7 +596,7 @@ quelques lettres de plus dans le sac, il ne résout que les coups qui en laissen
 suffisamment peu.
 
 Une résolution n'est pas toujours exacte. Jusqu'où elle va dépend du nombre de
-lettres restantes et de ses réglages (Paramètres ▸ Fin et avant-fin de partie),
+lettres non vues et de ses réglages (Paramètres ▸ Fin et avant-fin de partie),
 et là où calculer la réponse complète prendrait trop de temps, elle fait des
 approximations raisonnables :
 
@@ -751,7 +751,7 @@ toute une série :
   manqués, par partie et par tour.
 - **Parties** : une ligne par partie. Cliquez sur une partie pour voir ses tours
   et son graphique du % de victoire ; cliquez sur un tour pour voir la grille, les
-  lettres restantes et les meilleurs coups, et sur **Ouvrir à ce tour ›** pour y
+  lettres non vues et les meilleurs coups, et sur **Ouvrir à ce tour ›** pour y
   ouvrir la partie.
 - **Plus grosses erreurs**, **Scrabbles manqués** et **Coups brillants**, chacun
   avec un lien vers son tour.
@@ -890,7 +890,7 @@ comme avant.
 - En mode zen, **Enter** joue immédiatement le coup que vous avez posé.
 - **Paramètres ▸ Apparence ▸ Mode zen** choisit ce qu'affiche le mode zen : les
   scores, les pendules, les lettres dans le sac et le dernier coup (activés au
-  départ), ainsi que les libellés de la grille et les lettres restantes
+  départ), ainsi que les libellés de la grille et les lettres non vues
   (désactivés).
 - **Mode zen dans les parties contre MAGPIE** lance chaque partie contre MAGPIE en
   mode zen.
@@ -913,7 +913,7 @@ Plusieurs peuvent être activés en même temps. Seuls les fichiers ci-dessous s
 
 **Publiés :**
 
-- les scores, les lettres restantes et leur nombre
+- les scores, les lettres non vues et leur nombre
 - le dernier coup, avec sa définition (ses coordonnées telles que WatchGCG les
   écrit, ou à la française avec les coordonnées françaises activées)
 - les jokers sur la grille
