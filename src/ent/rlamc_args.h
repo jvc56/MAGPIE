@@ -91,6 +91,8 @@ enum {
   RLAMC_MAX_BINGO_BAG = 1000,
   // RlamcSettings.split_rollouts, on (1) or off (0) by default.
   RLAMC_DEFAULT_SPLIT_ROLLOUTS = 0,
+  // RlamcSettings.infer_other, on (1) or off (0) by default.
+  RLAMC_DEFAULT_INFER_OTHER = 0,
   // Once a rollout's bag holds this many tiles or fewer, the first level
   // searches every ply and the finish for both players, so that no searched
   // play is answered by a static one the search could aim at (RLAMC.md rows
@@ -200,6 +202,14 @@ typedef struct RlamcSettings {
   // rlamc_pre_endgame_play). On by default; a sim turns it off when its bag
   // holds fewer than RLAMC_PEG_MIN_ROOT_BAG tiles at the start.
   bool pre_endgame;
+  // First level only (-rlamcinfer): when the sim's player on turn decides,
+  // its recursive rollouts draw the sim's opponent's rack from the sim's
+  // inference of the tiles that opponent kept (with -ibelief, the belief
+  // networks'), less the tiles the opponent has played since, and fill it
+  // from the unseen tiles, instead of drawing all of it from the unseen
+  // tiles. Searches of the opponent, and every search of a deeper level,
+  // draw as before. Off by default.
+  bool infer_other;
 } RlamcSettings;
 
 typedef struct RlamcArgs {
@@ -228,6 +238,7 @@ static inline void rlamc_settings_set_defaults(RlamcSettings *settings) {
   settings->split_rollouts = RLAMC_DEFAULT_SPLIT_ROLLOUTS;
   settings->skip_finish = false;
   settings->pre_endgame = true;
+  settings->infer_other = RLAMC_DEFAULT_INFER_OTHER;
 }
 
 static inline void rlamc_args_set_defaults(RlamcArgs *args) {

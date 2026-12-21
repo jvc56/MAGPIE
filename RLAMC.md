@@ -1131,6 +1131,16 @@ Each idea is tagged with what it changes and how sure I am of it.
 18. **Opponent racks weighted by inference** in recursive searches. Draws
     should follow what the opponent's last play says about its rack, as
     the root sim can.
+    - *Started* (`-rlamcinfer`, off by default): when the sim's player on
+      turn decides, depth 1 rollouts draw the opponent's kept tiles from the
+      sim's own inference (the belief networks' with `-ibelief`), less the
+      tiles the opponent has played in the rollout since, and fill the rest
+      from the unseen tiles. An exchange by the opponent in the rollout ends
+      it. It does not weigh what the opponent's reply in the rollout says
+      about their rack, and the opponent's own decisions still draw the
+      mover's rack from the unseen tiles; inferring the mover's leave from
+      the candidate, one network inference a candidate, is the next step.
+      Not yet gated.
 19. **Third level only where it pays.** A third LAMC level was +0.13
     (SE 0.09) at bag 2 at 2.8 times the cost. Once A and B make it
     cheaper, retest it, and use it only for close decisions (idea 13).

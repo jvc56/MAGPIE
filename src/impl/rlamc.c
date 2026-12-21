@@ -9,6 +9,7 @@
 #include "../def/move_defs.h"
 #include "../def/play_feature_defs.h"
 #include "../def/rack_defs.h"
+#include "../ent/alias_method.h"
 #include "../ent/bag.h"
 #include "../ent/best_move_carry.h"
 #include "../ent/board.h"
@@ -23,6 +24,7 @@
 #include "../ent/rlamc_args.h"
 #include "../ent/sim_args.h"
 #include "../ent/win_pct.h"
+#include "../ent/xoshiro.h"
 #include "../util/io_util.h"
 #include "bingo_odds.h"
 #include "census_rollout.h"
@@ -67,7 +69,18 @@ enum {
   // candidate that plays 6 or 7 tiles from a bag of 7 or 8).
   RLAMC_PEG_SCREEN = 8,
   RLAMC_PEG_FINAL = 48,
+  // RlamcSettings.infer_other: the draws of the kept tiles one recursive
+  // rollout makes before it draws the other rack from the unseen tiles alone.
+  // A draw fails when the unseen tiles cannot hold its tiles: some of them
+  // were drawn by the player on turn, or played by them, since the sim's
+  // position.
+  RLAMC_INFER_TRIES = 16,
 };
+
+// Salts a recursive rollout's seed for its draw of the kept tiles
+// (RlamcSettings.infer_other), so that draw is independent of the bag's
+// shuffle by the same seed.
+#define RLAMC_INFER_SEED_SALT 0x94D049BB133111EBULL
 
 // The LAMC search's length scale, in standard deviations of each column.
 #define RLAMC_LENGTH_SCALE 1.5
@@ -141,6 +154,16 @@ struct RlamcWorker {
   CensusRolloutWorker *census_worker;
   const CensusRollout *census;
   int reply_ply;
+  // RlamcSettings.infer_other, first level only: the sim's inference of the
+  // tiles its opponent kept at the sim's position, that opponent, and the
+  // tiles they have played in the current rollout since
+  // (rlamc_worker_set_inference). infer_kept is NULL when the rollout's
+  // searches draw the other rack from the unseen tiles alone. infer_prng
+  // draws the kept tiles, made at its first use.
+  AliasMethod *infer_kept;
+  int infer_player;
+  Rack infer_played;
+  XoshiroPRNG *infer_prng;
   // The decision cache (RlamcSettings.decision_cache): keys, and the play each
   // decision chose.
   uint64_t *decision_keys;
@@ -209,6 +232,8 @@ static _Atomic uint64_t rlamc_total_finishes;
 static _Atomic uint64_t rlamc_total_finish_hits;
 static _Atomic uint64_t rlamc_total_static_rollouts;
 static _Atomic uint64_t rlamc_total_rollout_hits;
+static _Atomic uint64_t rlamc_total_inferred_draws;
+static _Atomic uint64_t rlamc_total_inferred_fallbacks;
 
 void rlamc_totals_reset(void) {
   atomic_store(&rlamc_total_searches, 0);
@@ -221,6 +246,8 @@ void rlamc_totals_reset(void) {
   atomic_store(&rlamc_total_finish_hits, 0);
   atomic_store(&rlamc_total_static_rollouts, 0);
   atomic_store(&rlamc_total_rollout_hits, 0);
+  atomic_store(&rlamc_total_inferred_draws, 0);
+  atomic_store(&rlamc_total_inferred_fallbacks, 0);
 }
 
 RlamcTotals rlamc_get_totals(void) {
@@ -235,6 +262,8 @@ RlamcTotals rlamc_get_totals(void) {
       .finish_hits = atomic_load(&rlamc_total_finish_hits),
       .static_rollouts = atomic_load(&rlamc_total_static_rollouts),
       .rollout_hits = atomic_load(&rlamc_total_rollout_hits),
+      .inferred_draws = atomic_load(&rlamc_total_inferred_draws),
+      .inferred_fallbacks = atomic_load(&rlamc_total_inferred_fallbacks),
   };
   return totals;
 }
@@ -260,6 +289,10 @@ static RlamcWorker *rlamc_worker_create_level(const Game *game,
   worker->bingo_odds = NULL;
   worker->bingo_game = NULL;
   worker->num_splits = 0;
+  worker->infer_kept = NULL;
+  worker->infer_player = -1;
+  rack_set_dist_size_and_reset(&worker->infer_played, 0);
+  worker->infer_prng = NULL;
   worker->peg_list = NULL;
   worker->peg_reply_list = NULL;
   worker->peg_keys = NULL;
@@ -307,6 +340,83 @@ void rlamc_worker_set_census(RlamcWorker *worker,
   worker->reply_ply = reply_ply;
 }
 
+void rlamc_worker_set_inference(RlamcWorker *worker, AliasMethod *kept,
+                                const int opponent_index, const Rack *played) {
+  worker->infer_kept = kept;
+  if (kept == NULL) {
+    return;
+  }
+  worker->infer_player = opponent_index;
+  rack_copy(&worker->infer_played, played);
+}
+
+// Whether the recursive rollouts of the player on turn in game draw the other
+// player's rack from the sim's inference (RlamcSettings.infer_other): in a
+// rollout that can (rlamc_worker_set_inference), when the other player is the
+// sim's opponent and the bag is not empty. Only the first level's worker is
+// ever given the inference.
+static bool rlamc_infers_other(const RlamcWorker *worker, const Game *game) {
+  return worker->infer_kept != NULL &&
+         1 - game_get_player_on_turn_index(game) == worker->infer_player &&
+         bag_get_letters(game_get_bag(game)) > 0;
+}
+
+// Draws the other player's rack for a recursive rollout from the sim's
+// inference (rlamc_infers_other): the tiles the inference says they kept,
+// less the tiles they have played since, with known_held (their tiles known
+// from a phony, NULL for none) among them, then the rest from the bag, which
+// holds every tile the player on turn cannot see. The kept tiles are drawn by
+// sample_seed, so every candidate's rollout of that seed deals the same
+// rack. Returns false, drawing nothing, when none of RLAMC_INFER_TRIES draws
+// of the kept tiles fits in the unseen tiles.
+static bool rlamc_draw_inferred(RlamcWorker *worker, const Game *game,
+                                const int other, const uint64_t sample_seed,
+                                const Rack *known_held) {
+  if (worker->infer_prng == NULL) {
+    worker->infer_prng = prng_create(0);
+  }
+  prng_seed(worker->infer_prng, sample_seed ^ RLAMC_INFER_SEED_SALT);
+  const Bag *bag = game_get_bag(game);
+  const int dist_size = rack_get_dist_size(&worker->infer_played);
+  const bool exchange = alias_method_has_exchanged_racks(worker->infer_kept);
+  Rack kept;
+  Rack thrown_back;
+  rack_set_dist_size_and_reset(&kept, dist_size);
+  rack_set_dist_size_and_reset(&thrown_back, dist_size);
+  for (int try_idx = 0; try_idx < RLAMC_INFER_TRIES; try_idx++) {
+    // An exchange's thrown back tiles are among the unseen tiles, which the
+    // rest of the rack is drawn from.
+    const bool sampled = exchange
+                             ? alias_method_sample_exchange(worker->infer_kept,
+                                                            worker->infer_prng,
+                                                            &kept, &thrown_back)
+                             : alias_method_sample(worker->infer_kept,
+                                                   worker->infer_prng, &kept);
+    if (!sampled) {
+      break;
+    }
+    // A played tile the draw did not keep was drawn after the sim's position.
+    rack_subtract_using_floor_zero(&kept, &worker->infer_played);
+    if (known_held != NULL) {
+      rack_union(&kept, known_held);
+    }
+    bool fits = rack_get_total_letters(&kept) <= RACK_SIZE;
+    for (int ml = 0; fits && ml < dist_size; ml++) {
+      fits = rack_get_letter(&kept, (MachineLetter)ml) <=
+             bag_get_letter(bag, (MachineLetter)ml);
+    }
+    if (fits) {
+      set_random_rack(game, other, &kept);
+      atomic_fetch_add_explicit(&rlamc_total_inferred_draws, 1,
+                                memory_order_relaxed);
+      return true;
+    }
+  }
+  atomic_fetch_add_explicit(&rlamc_total_inferred_fallbacks, 1,
+                            memory_order_relaxed);
+  return false;
+}
+
 // The top static play of the player on turn in game, steered by the census
 // when the sim has one: the same play, found faster.
 static const Move *rlamc_top_play(RlamcWorker *worker, Game *game,
@@ -351,6 +461,7 @@ void rlamc_worker_destroy(RlamcWorker *worker) {
   }
   rlamc_worker_destroy(worker->inner);
   game_destroy(worker->game);
+  prng_destroy(worker->infer_prng);
   move_list_destroy(worker->candidate_list);
   move_list_destroy(worker->reply_list);
   game_destroy(worker->peg_template);
@@ -1068,10 +1179,14 @@ static double rlamc_rollout(RlamcWorker *worker, const RlamcSettings *args,
   // back) are dealt them in every rollout, as many as they still hold.
   Rack known_held;
   const bool deals_known = rlamc_known_held(game, other, &known_held);
+  const bool infers = rlamc_infers_other(worker, game);
   return_rack_to_bag(game, other);
   game_seed(game, sample_seed);
   if (split >= 0) {
     rlamc_draw_split(game, other, split);
+  } else if (infers && rlamc_draw_inferred(worker, game, other, sample_seed,
+                                           deals_known ? &known_held : NULL)) {
+    // Drawn from the sim's inference.
   } else if (deals_known) {
     set_random_rack(game, other, &known_held);
   } else {
@@ -1507,8 +1622,11 @@ static const Move *rlamc_choose_lamc(RlamcWorker *worker,
   // out: those rollouts deal the known tiles at random instead.
   const int other = 1 - game_get_player_on_turn_index(game);
   Rack known_held;
+  // Splits are equally likely, so they also give way to the sim's inference
+  // (RlamcSettings.infer_other), which weighs the other rack.
   if (bag_tiles == 1 && level->split_rollouts &&
-      !rlamc_known_held(game, other, &known_held)) {
+      !rlamc_known_held(game, other, &known_held) &&
+      !rlamc_infers_other(worker, game)) {
     worker->num_splits =
         bag_tiles +
         rack_get_total_letters(player_get_rack(game_get_player(game, other)));
@@ -1719,8 +1837,12 @@ double rlamc_get_static_equity(const RlamcWorker *worker, const int play_idx) {
 
 // The key of the decision the player on turn in game makes: its board, its
 // rack, which player it is, the spread and the scoreless turns. The unseen
-// tiles it draws other racks from follow from the board and its rack.
-static uint64_t rlamc_decision_key(const Game *game) {
+// tiles it draws other racks from follow from the board and its rack. When
+// its rollouts draw the other rack from the sim's inference
+// (rlamc_infers_other), the tiles the other player has played since the sim's
+// position too: the board alone does not say which player played them.
+static uint64_t rlamc_decision_key(const RlamcWorker *worker,
+                                   const Game *game) {
   const int mover = game_get_player_on_turn_index(game);
   uint64_t key = rlamc_board_hash(game_get_board(game));
   const Rack *rack = player_get_rack(game_get_player(game, mover));
@@ -1736,6 +1858,15 @@ static uint64_t rlamc_decision_key(const Game *game) {
           key ^ ((uint64_t)letter << 16) ^
           ((uint64_t)rack_get_letter(&known_held, (MachineLetter)letter)
            << 24));
+    }
+  }
+  if (rlamc_infers_other(worker, game)) {
+    const Rack *played = &worker->infer_played;
+    for (int letter = 0; letter < rack_get_dist_size(played); letter++) {
+      key = rlamc_mix(
+          key ^ ((uint64_t)letter << 28) ^
+          ((uint64_t)rack_get_letter(played, (MachineLetter)letter) << 34) ^
+          0x5851F42D4C957F2DULL);
     }
   }
   const Equity spread = player_get_score(game_get_player(game, mover)) -
@@ -1776,7 +1907,7 @@ static const Move *rlamc_choose_level(RlamcWorker *worker,
   }
   // The decision is a function of its key alone, its recursive rollouts' seeds
   // included, so a cached one is the one the search would make again.
-  const uint64_t key = rlamc_decision_key(game);
+  const uint64_t key = rlamc_decision_key(worker, game);
   const uint64_t slot = key & (((uint64_t)1 << RLAMC_CACHE_BITS) - 1);
   if (worker->decision_keys[slot] == key) {
     atomic_fetch_add_explicit(&rlamc_total_decision_hits, 1,

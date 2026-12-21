@@ -1,10 +1,12 @@
 #ifndef RLAMC_H
 #define RLAMC_H
 
+#include "../ent/alias_method.h"
 #include "../ent/best_move_carry.h"
 #include "../ent/cross_set_cache.h"
 #include "../ent/game.h"
 #include "../ent/move.h"
+#include "../ent/rack.h"
 #include "../ent/rlamc_args.h"
 #include "../ent/win_pct.h"
 #include "../util/io_util.h"
@@ -49,6 +51,17 @@ void rlamc_worker_reset(RlamcWorker *worker, uint64_t sim_seed);
 void rlamc_worker_set_census(RlamcWorker *worker,
                              CensusRolloutWorker *census_worker,
                              const CensusRollout *census, int reply_ply);
+
+// RlamcSettings.infer_other: before a first-level search in a sim's rollout,
+// the sim's inference of the tiles its opponent, opponent_index, kept at the
+// sim's position (the alias method the sim draws their rack from), and the
+// tiles they have played in the rollout since; kept NULL when the rollout's
+// searches draw from the unseen tiles alone, as they do for a worker never
+// given one. The searches of the sim's player on turn then draw the
+// opponent's rack from it (see RlamcSettings.infer_other). kept must outlive
+// the search; played is copied, and may be NULL when kept is.
+void rlamc_worker_set_inference(RlamcWorker *worker, AliasMethod *kept,
+                                int opponent_index, const Rack *played);
 
 // How a recursive rollout is scored: the sim's own settings.
 typedef struct RlamcEval {
@@ -127,6 +140,11 @@ typedef struct RlamcTotals {
   // all static, and those found in a worker's rollout cache.
   uint64_t static_rollouts;
   uint64_t rollout_hits;
+  // Recursive rollouts that drew the other rack from the sim's inference
+  // (RlamcSettings.infer_other), and those that could not and drew it from
+  // the unseen tiles alone.
+  uint64_t inferred_draws;
+  uint64_t inferred_fallbacks;
 } RlamcTotals;
 
 void rlamc_totals_reset(void);

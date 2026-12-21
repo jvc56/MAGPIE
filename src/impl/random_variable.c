@@ -5,6 +5,7 @@
 #include "../compat/memory_info.h"
 #include "../def/bai_defs.h"
 #include "../def/game_defs.h"
+#include "../def/game_history_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../def/rack_defs.h"
 #include "../ent/alias_method.h"
@@ -637,6 +638,18 @@ static void sim_reveal_played_tiles(const Move *move, Rack *known_rack) {
   rack_union(known_rack, &played);
 }
 
+// Adds the tiles move places to played, a blank as the blank.
+static void sim_add_played_tiles(const Move *move, Rack *played) {
+  const int tiles_length = move_get_tiles_length(move);
+  for (int tile_idx = 0; tile_idx < tiles_length; tile_idx++) {
+    const MachineLetter tile = move_get_tile(move, tile_idx);
+    if (tile == PLAYED_THROUGH_MARKER) {
+      continue;
+    }
+    rack_add_letter(played, get_is_blanked(tile) ? BLANK_MACHINE_LETTER : tile);
+  }
+}
+
 // One rollout of simmed_play from seed's shuffled bag, rotated left by
 // rotation * RACK_SIZE letters (see bag_rotate) before the opponent's rack is
 // drawn. When record is non-NULL, the rollout's contributions to its
@@ -749,6 +762,22 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
   }
   sim_results_increment_node_count(sim_results);
   game_set_backup_mode(game, BACKUP_MODE_OFF);
+  // RlamcSettings.infer_other: the searches of the sim's player on turn draw
+  // the opponent's rack from the inference the sim drew it from above, less
+  // the tiles the opponent has played since, tallied here. An exchange by the
+  // opponent ends that (inferred_kept NULL): the tiles it threw back are
+  // unknown.
+  const int sim_opponent = 1 - simmer->initial_player;
+  const bool rlamc_infer = simmer->rlamc_args.enabled &&
+                           simmer->rlamc_args.levels[0].infer_other &&
+                           simmer->use_alias_method;
+  AliasMethod *inferred_kept = NULL;
+  Rack opponent_played;
+  if (rlamc_infer) {
+    inferred_kept =
+        inference_results_get_alias_method(simmer->inference_results);
+    rack_set_dist_size_and_reset(&opponent_played, simmer->dist_size);
+  }
   // further plies will NOT be backed up.
   for (int ply = 0; ply < plies; ply++) {
     const int player_on_turn_index = game_get_player_on_turn_index(game);
@@ -775,6 +804,10 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
           simmer->use_census_rollout ? simmer_worker->census_rollout_worker
                                      : NULL,
           simmer->use_census_rollout ? simmer->census_rollout : NULL, ply + 1);
+      if (rlamc_infer) {
+        rlamc_worker_set_inference(simmer_worker->rlamc_worker, inferred_kept,
+                                   sim_opponent, &opponent_played);
+      }
       best_play = rlamc_choose_move(
           simmer_worker->rlamc_worker, &simmer->rlamc_args, &simmer->rlamc_eval,
           game, seed ^ ((uint64_t)(ply + 1) * 0xA24BAED4963EE407ULL),
@@ -808,6 +841,13 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
     } else {
       play_move(best_play, game, NULL);
     }
+    if (inferred_kept != NULL && player_on_turn_index == sim_opponent) {
+      if (move_get_type(best_play) == GAME_EVENT_EXCHANGE) {
+        inferred_kept = NULL;
+      } else {
+        sim_add_played_tiles(best_play, &opponent_played);
+      }
+    }
     sim_results_increment_node_count(sim_results);
     if (is_last_play_of_player) {
       if (player_on_turn_index == simmer->initial_player) {
@@ -827,8 +867,14 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
       bag_get_letters(game_get_bag(game)) == 0) {
     finish_ran = true;
     int extra_plies = 0;
-    // With RLAMC, both players finish by search too (RLAMC_LOW_BAG).
+    // With RLAMC, both players finish by search too (RLAMC_LOW_BAG). The bag
+    // is empty, so the unseen tiles are the other rack, and no search draws
+    // from the inference.
     const bool search_finish = simmer->rlamc_args.enabled;
+    if (rlamc_infer) {
+      rlamc_worker_set_inference(simmer_worker->rlamc_worker, NULL,
+                                 sim_opponent, NULL);
+    }
     while (!game_over(game) && extra_plies < SIM_FINISH_MAX_PLIES) {
       const Move *play;
       if (search_finish) {
