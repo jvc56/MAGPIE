@@ -48,6 +48,8 @@ enum {
   FIXED_DEPTH_THREADS = 4,
   // The ranked moves test_fixed_depth_stepping asks a multi-PV solve for.
   FIXED_DEPTH_TOP_K = 3,
+  // Far longer than the solve of test_timed_solve_depths takes.
+  TIMED_DEPTHS_SECONDS = 3600,
   // test_keep_one_tile_bound: deep enough to solve both positions to the end
   // of the game.
   KEEP_ONE_TILE_PLIES = 14,
@@ -1010,14 +1012,15 @@ static void record_depth_mask_callback(int depth, int32_t value,
 
 // Solves the position loaded in `config` to `plies` with a small transposition
 // table, so repeated solves do not each allocate the default share of memory.
-// `budget` (or none, when NULL) is the movegen budget the solve runs under, and
-// `with_callback` registers a per-ply callback that records the depths the
-// solve reports. The ranked lines of a solve asking for more than one move are
-// left in the config's endgame results.
+// `time_limit` (or none, when 0) is the seconds it may take, `budget` (or none,
+// when NULL) is the movegen budget the solve runs under, and `with_callback`
+// registers a per-ply callback that records the depths the solve reports. The
+// ranked lines of a solve asking for more than one move are left in the
+// config's endgame results.
 static int solve_fixed_depth_top_k(const Config *config, int plies, int threads,
-                                   int num_top_moves, MovegenBudget *budget,
-                                   bool with_callback, uint32_t *depth_mask,
-                                   uint64_t *nodes) {
+                                   int num_top_moves, double time_limit,
+                                   MovegenBudget *budget, bool with_callback,
+                                   uint32_t *depth_mask, uint64_t *nodes) {
   EndgameResults *endgame_results = config_get_endgame_results(config);
   ErrorStack *error_stack = error_stack_create();
   EndgameCtx *endgame_ctx = NULL;
@@ -1032,6 +1035,8 @@ static int solve_fixed_depth_top_k(const Config *config, int plies, int threads,
   endgame_args.use_heuristics = true;
   endgame_args.forced_pass_bypass = true;
   endgame_args.num_top_moves = num_top_moves;
+  endgame_args.soft_time_limit = time_limit;
+  endgame_args.hard_time_limit = time_limit;
   if (with_callback) {
     endgame_args.enable_pv_display = true;
     endgame_args.per_ply_callback = record_depth_mask_callback;
@@ -1057,7 +1062,8 @@ static int solve_fixed_depth(const Config *config, int plies, int threads,
                              MovegenBudget *budget, bool with_callback,
                              uint32_t *depth_mask, uint64_t *nodes) {
   return solve_fixed_depth_top_k(config, plies, threads, /*num_top_moves=*/1,
-                                 budget, with_callback, depth_mask, nodes);
+                                 /*time_limit=*/0.0, budget, with_callback,
+                                 depth_mask, nodes);
 }
 
 // Checks that a stepped solve to FIXED_DEPTH_MAX_PLIES searched the depths in
@@ -1120,7 +1126,8 @@ static void test_fixed_depth_stepping(void) {
   MovegenBudget top_k_budget;
   movegen_budget_init(&top_k_budget, UINT64_MAX);
   (void)solve_fixed_depth_top_k(config, FIXED_DEPTH_MAX_PLIES, 1,
-                                FIXED_DEPTH_TOP_K, &top_k_budget,
+                                FIXED_DEPTH_TOP_K, /*time_limit=*/0.0,
+                                &top_k_budget,
                                 /*with_callback=*/true, &depth_mask, &nodes);
   assert(endgame_results_get_num_pvs(endgame_results) == FIXED_DEPTH_TOP_K);
   int32_t every_depth_values[FIXED_DEPTH_TOP_K];
@@ -1129,7 +1136,8 @@ static void test_fixed_depth_stepping(void) {
         endgame_results_get_multi_pvs(endgame_results)[pv_idx].score;
   }
   (void)solve_fixed_depth_top_k(config, FIXED_DEPTH_MAX_PLIES, 1,
-                                FIXED_DEPTH_TOP_K, /*budget=*/NULL,
+                                FIXED_DEPTH_TOP_K, /*time_limit=*/0.0,
+                                /*budget=*/NULL,
                                 /*with_callback=*/true, &depth_mask, &nodes);
   assert_stepped_depths(depth_mask, /*player_is_stuck=*/false);
   assert(endgame_results_get_num_pvs(endgame_results) == FIXED_DEPTH_TOP_K);
@@ -1153,6 +1161,36 @@ static void test_fixed_depth_stepping(void) {
     (void)solve_fixed_depth(config, FIXED_DEPTH_MAX_PLIES, 1, /*budget=*/NULL,
                             /*with_callback=*/true, &depth_mask, &nodes);
     assert_stepped_depths(depth_mask, /*player_is_stuck=*/true);
+  }
+  config_destroy(config);
+}
+
+// A solve under a time limit, here one it can't reach, skips the same depths as
+// one without, unless a player holds a stuck tile: then it searches every
+// depth, to have the last that finishes in time.
+static void test_timed_solve_depths(void) {
+  Config *config = config_create_or_die("set -s1 score -s2 score");
+  const char *const cgps[] = {FIXED_DEPTH_CGP, FIXED_DEPTH_OPP_STUCK_CGP,
+                              FIXED_DEPTH_MOVER_STUCK_CGP};
+  for (int cgp_idx = 0; cgp_idx < 3; cgp_idx++) {
+    load_and_exec_config_or_die(config, cgps[cgp_idx]);
+    uint32_t depth_mask;
+    uint64_t nodes;
+    const int fixed_score =
+        solve_fixed_depth(config, FIXED_DEPTH_MAX_PLIES, 1, /*budget=*/NULL,
+                          /*with_callback=*/false, &depth_mask, &nodes);
+    const int timed_score = solve_fixed_depth_top_k(
+        config, FIXED_DEPTH_MAX_PLIES, 1, /*num_top_moves=*/1,
+        TIMED_DEPTHS_SECONDS, /*budget=*/NULL, /*with_callback=*/true,
+        &depth_mask, &nodes);
+    assert(timed_score == fixed_score);
+    if (cgp_idx == 0) {
+      assert_stepped_depths(depth_mask, /*player_is_stuck=*/false);
+    } else {
+      for (int depth = 1; depth <= FIXED_DEPTH_MAX_PLIES; depth++) {
+        assert((depth_mask & (1U << depth)) != 0);
+      }
+    }
   }
   config_destroy(config);
 }
@@ -2982,6 +3020,7 @@ void test_endgame(void) {
   test_ctx_reuse();
   test_exhausted_tree_stops_early();
   test_fixed_depth_stepping();
+  test_timed_solve_depths();
   test_fixed_depth_budget_keeps_every_depth();
   test_keep_one_tile_bound();
   test_display_completes_short_pv();

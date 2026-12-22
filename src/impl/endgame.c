@@ -528,21 +528,29 @@ static bool solver_has_movegen_budget(const EndgameCtx *solver) {
   return solver->movegen_budget != NULL && solver->movegen_budget->limit > 0;
 }
 
-// A solve with a real target depth, no clock and no movegen budget only needs
-// the target: iterations of the other parity are skipped (see
-// iterative_deepening_skips_ply). A solve asked for MAX_SEARCH_DEPTH is "as
-// deep as it can get", and one under a time limit or a movegen budget falls
-// back to its last completed depth, so all of them keep every iteration. So do
-// actual-move checks, per-root-move callbacks and the first-win and
-// initial-window modes. A per-ply callback does not: it is told about each
-// depth searched, 1, 2, 4 and 6 for six plies. Nor does a multi-PV solve,
-// whose ranked values all come from the target depth's search.
-static bool solver_steps_depth_by_two(const EndgameCtx *solver, int plies) {
-  return plies < MAX_SEARCH_DEPTH && solver->soft_time_limit <= 0.0 &&
-         solver->hard_time_limit <= 0.0 && !solver_has_movegen_budget(solver) &&
-         solver->actual_move == NULL &&
-         solver->per_root_move_callback == NULL && !solver->first_win_optim &&
-         !solver->initial_window_optim;
+// Whether iterative deepening may skip depths on its way (see
+// iterative_deepening_skips_ply). A solve with a real target depth only needs
+// the target. One under a time limit gets deeper in its time by skipping,
+// unless a player holds a stuck tile: the depths then don't cost the same in
+// pairs, and the time can run out on the deeper of two after the shallower
+// would have finished. A solve asked for MAX_SEARCH_DEPTH with no time limit is
+// "as deep as it can get", and one under a movegen budget falls back to its
+// last completed depth, so they keep every iteration. So do actual-move checks,
+// per-root-move callbacks and the first-win and initial-window modes. A per-ply
+// callback does not: it is told about each depth searched, 1, 2, 4 and 6 for
+// six plies. Nor does a multi-PV solve, whose ranked values all come from the
+// target depth's search.
+static bool solver_skips_depths(const EndgameCtx *solver, int plies,
+                                bool player_has_stuck_tile) {
+  if (solver_has_movegen_budget(solver) || solver->actual_move != NULL ||
+      solver->per_root_move_callback != NULL || solver->first_win_optim ||
+      solver->initial_window_optim) {
+    return false;
+  }
+  if (solver->soft_time_limit > 0.0 || solver->hard_time_limit > 0.0) {
+    return !player_has_stuck_tile;
+  }
+  return plies < MAX_SEARCH_DEPTH;
 }
 
 // Iterations cost in pairs: depth 2k+1 and 2k+2 search about the same number of
@@ -5715,9 +5723,10 @@ void iterative_deepening(EndgameCtxWorker *worker, int plies) {
     }
   }
 
-  const bool steps_by_two = solver_steps_depth_by_two(worker->solver, plies);
   const bool player_has_stuck_tile =
-      steps_by_two && root_player_has_stuck_tile(worker, initial_move_count);
+      root_player_has_stuck_tile(worker, initial_move_count);
+  const bool skips_depths =
+      solver_skips_depths(worker->solver, plies, player_has_stuck_tile);
   worker->current_iterative_deepening_depth = 1;
   int start = 1;
   if (!worker->solver->iterative_deepening_optim) {
@@ -5744,7 +5753,7 @@ void iterative_deepening(EndgameCtxWorker *worker, int plies) {
   }
 
   for (int ply = start; ply <= plies; ply++) {
-    if (steps_by_two &&
+    if (skips_depths &&
         iterative_deepening_skips_ply(ply, plies, player_has_stuck_tile)) {
       continue;
     }
@@ -5921,12 +5930,23 @@ void iterative_deepening(EndgameCtxWorker *worker, int plies) {
         }
         // Estimate time for next depth using 2-ply EBF: sqrt(t[d]/t[d-2]).
         // More stable than 1-ply EBF across odd/even ply alternation.
+        // When depths are skipped, depth d-2 is the one before d. The next is
+        // then two plies deeper and costs more than this one-ply estimate, but
+        // starting it is worth more than stopping: if it runs out of time, a
+        // root move it proved better still counts (see
+        // adopt_unfinished_depth_best).
         // Apply EMA smoothing: the cross-set precheck produces irregular search
         // trees at shallow depths (heavy pruning early, less so later), making
         // instantaneous EBF estimates volatile. EMA blends the current sample
         // with the historical estimate, smoothing out transient spikes.
-        if (prev_prev_depth_time > 0.01 && this_depth_time > 0.01) {
-          double ebf2 = this_depth_time / prev_prev_depth_time;
+        // The one before is timed however short it was: with half the depths
+        // to go by, the first estimate would otherwise come a pair too late.
+        const double two_plies_before_time =
+            skips_depths ? prev_depth_time : prev_prev_depth_time;
+        const double min_two_plies_before_time = skips_depths ? 0.001 : 0.01;
+        if (two_plies_before_time > min_two_plies_before_time &&
+            this_depth_time > 0.01) {
+          double ebf2 = this_depth_time / two_plies_before_time;
           double ebf_per_ply = sqrt(ebf2);
           const double ema_alpha = 0.4;
           if (ema_ebf_per_ply < 0.0) {
