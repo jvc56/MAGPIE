@@ -550,17 +550,17 @@ static bool solver_steps_depth_by_two(const EndgameCtx *solver, int plies) {
 // of each pair is searched on the way to the target, which returns the same
 // value as searching them all. The deeper one, 2k+2, leaves the next iteration
 // better moves to try first, and an odd target then costs little more than the
-// iteration before it: five plies search 1, 2, 4 and 5. With an opponent who
-// holds a stuck tile those moves are worth less than the extra iteration costs,
-// so the depths of the target's parity are searched instead: 1, 3 and 5. The
-// two are the same for an even target. Depth 1 is always searched; it is nearly
-// free and orders the root moves.
+// iteration before it: five plies search 1, 2, 4 and 5. When either player
+// holds a stuck tile the pairs are not so even, and the extra iteration costs
+// more than its moves save, so the depths of the target's parity are searched
+// instead: 1, 3 and 5. The two are the same for an even target. Depth 1 is
+// always searched; it is nearly free and orders the root moves.
 static bool iterative_deepening_skips_ply(int ply, int plies,
-                                          bool opp_has_stuck_tile) {
+                                          bool player_has_stuck_tile) {
   if (ply <= 1 || ply >= plies) {
     return false;
   }
-  return opp_has_stuck_tile ? ((plies - ply) & 1) != 0 : (ply & 1) != 0;
+  return player_has_stuck_tile ? ((plies - ply) & 1) != 0 : (ply & 1) != 0;
 }
 
 // Insert a value into a sorted (descending) top-K array.
@@ -5607,6 +5607,32 @@ static int64_t solver_hard_deadline_ns(const EndgameCtx *solver) {
   return ctimer_monotonic_ns() + (int64_t)(remaining * 1e9);
 }
 
+// Whether either player holds a stuck tile at the root, whose moves are the
+// move_count moves in the arena: the opponent, by the solve's stuck fraction,
+// or the player on turn, a tile none of those moves places.
+static bool root_player_has_stuck_tile(const EndgameCtxWorker *worker,
+                                       int move_count) {
+  if (worker->solver->initial_opp_stuck_frac > 0.0F) {
+    return true;
+  }
+  const SmallMove *root_moves =
+      (const SmallMove *)worker->small_move_arena->memory;
+  uint64_t playable_tiles_bv = 0;
+  for (int move_idx = 0; move_idx < move_count; move_idx++) {
+    playable_tiles_bv |= small_move_tile_types_bv(&root_moves[move_idx]);
+  }
+  const Rack *rack = player_get_rack(game_get_player(
+      worker->game_copy, game_get_player_on_turn_index(worker->game_copy)));
+  const int dist_size = rack_get_dist_size(rack);
+  for (int ml = 0; ml < dist_size; ml++) {
+    if (rack_get_letter(rack, ml) > 0 &&
+        (playable_tiles_bv & ((uint64_t)1 << ml)) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void iterative_deepening(EndgameCtxWorker *worker, int plies) {
 
   int32_t alpha = -LARGE_VALUE;
@@ -5690,6 +5716,8 @@ void iterative_deepening(EndgameCtxWorker *worker, int plies) {
   }
 
   const bool steps_by_two = solver_steps_depth_by_two(worker->solver, plies);
+  const bool player_has_stuck_tile =
+      steps_by_two && root_player_has_stuck_tile(worker, initial_move_count);
   worker->current_iterative_deepening_depth = 1;
   int start = 1;
   if (!worker->solver->iterative_deepening_optim) {
@@ -5717,8 +5745,7 @@ void iterative_deepening(EndgameCtxWorker *worker, int plies) {
 
   for (int ply = start; ply <= plies; ply++) {
     if (steps_by_two &&
-        iterative_deepening_skips_ply(
-            ply, plies, worker->solver->initial_opp_stuck_frac > 0.0F)) {
+        iterative_deepening_skips_ply(ply, plies, player_has_stuck_tile)) {
       continue;
     }
     // Check if another thread has completed the full search

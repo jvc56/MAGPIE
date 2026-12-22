@@ -65,10 +65,15 @@ static const char *const FIXED_DEPTH_CGP =
     "6EMU4ON/6AID3GO1/5HUN4ET1/4ZA1T4ME1/1Q1FAKEY3JOES/FIVE1E5IT1C/"
     "5SPORRAN2A/6ORE2N2D BGIV/DEHILOR 384/389 0 -lex NWL20";
 // The same for a position whose opponent is stuck with the Q and the W.
-static const char *const FIXED_DEPTH_STUCK_CGP =
+static const char *const FIXED_DEPTH_OPP_STUCK_CGP =
     "cgp OUTREmER4DZO/EPEE3E1MOVIE1/2MAInSTAY2VAN/HEEL3R2FUEL1/7A7/"
     "5CRINGINGS1/4L2N5A1/2AXOIDS3WINY/2BUB8T1/4UH7E1/4LI7R1/3DEN7OK/"
     "2JO1D8A/2OI10F/COTTA9S AIRT/GPQW 469/454 0 -lex CSW21";
+// And for one whose player on turn is stuck with the Q.
+static const char *const FIXED_DEPTH_MOVER_STUCK_CGP =
+    "cgp 7P7/5F1I7/4YU1N7/3GUNKY7/4G5C4/3ZA5L4/3A1TIPULAS3/3BLINI2VOTED/"
+    "3A1EF1A1I4/3I1DOWNIEST2/2JOL2HO1ROE1A/2ENe2ID2BRIG/2HEW2REE2M1A/"
+    "2U4R1X4V/RESCAlES1O4E ADOQRTT/EMNOT 425/429 0 -lex CSW21";
 
 // Helper: append [Px wins by Y] / [Tie] based on spread delta
 static void append_outcome(StringBuilder *sb, const Game *game,
@@ -1056,13 +1061,12 @@ static int solve_fixed_depth(const Config *config, int plies, int threads,
 }
 
 // Checks that a stepped solve to FIXED_DEPTH_MAX_PLIES searched the depths in
-// depth_mask: 1, 2, 4 and 5, or 1, 3 and 5 when the opponent holds a stuck
-// tile.
-static void assert_stepped_depths(uint32_t depth_mask, bool opp_is_stuck) {
+// depth_mask: 1, 2, 4 and 5, or 1, 3 and 5 when a player holds a stuck tile.
+static void assert_stepped_depths(uint32_t depth_mask, bool player_is_stuck) {
   for (int depth = 1; depth <= FIXED_DEPTH_MAX_PLIES; depth++) {
     const bool is_odd = (depth & 1) != 0;
-    const bool searched =
-        depth == 1 || depth == FIXED_DEPTH_MAX_PLIES || is_odd == opp_is_stuck;
+    const bool searched = depth == 1 || depth == FIXED_DEPTH_MAX_PLIES ||
+                          is_odd == player_is_stuck;
     assert(((depth_mask & (1U << depth)) != 0) == searched);
   }
 }
@@ -1102,7 +1106,7 @@ static void test_fixed_depth_stepping(void) {
       solve_fixed_depth(config, FIXED_DEPTH_MAX_PLIES, 1, /*budget=*/NULL,
                         /*with_callback=*/true, &depth_mask, &nodes);
   assert(callback_score == plain_score);
-  assert_stepped_depths(depth_mask, /*opp_is_stuck=*/false);
+  assert_stepped_depths(depth_mask, /*player_is_stuck=*/false);
   MovegenBudget callback_budget;
   movegen_budget_init(&callback_budget, UINT64_MAX);
   const int budget_callback_score =
@@ -1127,7 +1131,7 @@ static void test_fixed_depth_stepping(void) {
   (void)solve_fixed_depth_top_k(config, FIXED_DEPTH_MAX_PLIES, 1,
                                 FIXED_DEPTH_TOP_K, /*budget=*/NULL,
                                 /*with_callback=*/true, &depth_mask, &nodes);
-  assert_stepped_depths(depth_mask, /*opp_is_stuck=*/false);
+  assert_stepped_depths(depth_mask, /*player_is_stuck=*/false);
   assert(endgame_results_get_num_pvs(endgame_results) == FIXED_DEPTH_TOP_K);
   for (int pv_idx = 0; pv_idx < FIXED_DEPTH_TOP_K; pv_idx++) {
     assert(endgame_results_get_multi_pvs(endgame_results)[pv_idx].score ==
@@ -1142,11 +1146,14 @@ static void test_fixed_depth_stepping(void) {
       /*with_callback=*/true, &depth_mask, &nodes);
   assert(threaded_callback_score == plain_score);
   assert((depth_mask & (1U << FIXED_DEPTH_MAX_PLIES)) != 0);
-  // An opponent stuck with the Q and the W.
-  load_and_exec_config_or_die(config, FIXED_DEPTH_STUCK_CGP);
-  (void)solve_fixed_depth(config, FIXED_DEPTH_MAX_PLIES, 1, /*budget=*/NULL,
-                          /*with_callback=*/true, &depth_mask, &nodes);
-  assert_stepped_depths(depth_mask, /*opp_is_stuck=*/true);
+  const char *const stuck_cgps[] = {FIXED_DEPTH_OPP_STUCK_CGP,
+                                    FIXED_DEPTH_MOVER_STUCK_CGP};
+  for (int cgp_idx = 0; cgp_idx < 2; cgp_idx++) {
+    load_and_exec_config_or_die(config, stuck_cgps[cgp_idx]);
+    (void)solve_fixed_depth(config, FIXED_DEPTH_MAX_PLIES, 1, /*budget=*/NULL,
+                            /*with_callback=*/true, &depth_mask, &nodes);
+    assert_stepped_depths(depth_mask, /*player_is_stuck=*/true);
+  }
   config_destroy(config);
 }
 
@@ -1194,7 +1201,7 @@ static void test_keep_one_tile_bound(void) {
     const char *cgp;
     int value;
   } cases[] = {
-      {FIXED_DEPTH_STUCK_CGP, 57},
+      {FIXED_DEPTH_OPP_STUCK_CGP, 57},
       {"cgp "
        "15/12B2/6INTRADOS1/2RETINUE3A2/10DATO1/9KALIF1/7WAY2E2/VOE3FEM6/"
        "2ZE1VEXILS4/1QIN2HERON4/TANTrUM2BY4/1PEE1GEO7/1I1R3PHATIC2/"
