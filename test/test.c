@@ -12,6 +12,7 @@
 #include "bai_sched_test.h"
 #include "bai_test.h"
 #include "bai_utility_test.h"
+#include "belief_sim_test.h"
 #include "benchmark_endgame_test.h"
 #include "benchmark_peg_test.h"
 #include "best_small_test.h"
@@ -253,6 +254,7 @@ static TestEntry test_table[] = {
 
 // Tests that only run when explicitly requested (not included in run_all)
 static TestEntry on_demand_test_table[] = {
+    {"beliefrecord", test_belief_sim_record},
     {"xsdata", test_xs_data},
     {"pathmovelists", test_path_move_lists},
     {"egincremental", test_incremental_movegen_identical},

@@ -333,7 +333,10 @@ struct Config {
   // the networks, or NULL while the option is off or they cannot be used,
   // and belief_sim_key names what they were last looked for with, so that
   // they are looked for, and their absence said, once.
+  // With inference_belief_auto (-ibelief auto), only where the lexicon has
+  // networks that fit the game, without a line that says so elsewhere.
   bool inference_belief;
+  bool inference_belief_auto;
   BeliefSim *belief_sim;
   char *belief_sim_key;
   // Why there are no networks for belief_sim_key, or NULL.
@@ -2145,11 +2148,13 @@ static void add_inference_help_arg(arg_token_t arg_token, const char **usages,
             "by default.";
     break;
   case ARG_TOKEN_INFERENCE_BELIEF:
-    usages[0] = "<true_or_false>";
-    examples[0] = "true";
+    usages[0] = "<auto_true_or_false>";
+    examples[0] = "auto";
+    examples[1] = "false";
     *text = "Specifies whether ZeroBerry's belief networks infer what an "
-            "opponent kept. With it on, a sim, the play chooser and 'infer' "
-            "infer the tiles kept after a tile placement or an exchange with "
+            "opponent kept. With it on, a sim, autoplay's sims, the play "
+            "chooser and 'infer' infer the tiles kept after a tile placement "
+            "or an exchange with "
             "the belief networks of the lexicon, ported from ZeroBerry, "
             "instead of from the equities of the racks the opponent could "
             "have held. Needs the lexicon's network files "
@@ -2157,7 +2162,9 @@ static void add_inference_help_arg(arg_token_t arg_token, const char **usages,
             "graph), a classic English game on the standard board, and the "
             "game's moves from its start, with tiles left in the bag after "
             "the move; a sim of any other position infers as it does with "
-            "this off. Off by default.";
+            "this off. auto (the default for the command line program and the "
+            "library) uses the networks wherever they fit and says nothing "
+            "where they do not; true says why.";
     break;
   case ARG_TOKEN_INFERENCE_STEER:
     usages[0] = "<true_or_false>";
@@ -4926,6 +4933,13 @@ void config_infer(const Config *config, bool use_game_history, int target_index,
                                                      true);
 }
 
+// Whether an inference says what the belief networks made of the move. With
+// -ibelief auto, a game they do not fit is inferred without a word of them.
+static bool config_reports_belief(const Config *config) {
+  return config->inference_belief &&
+         (config->belief_sim != NULL || !config->inference_belief_auto);
+}
+
 // With -ibelief, infers the opponent's last move from the game history with
 // the belief networks, as a sim would (belief_sim.h), into the inference
 // results: conditioned on the tiles the opponent holds from a phony taken
@@ -4979,7 +4993,7 @@ void impl_infer(Config *config, ErrorStack *error_stack) {
 
   config->belief_report_on = false;
   if (config_get_parg_num_set_values(config, ARG_TOKEN_INFER) == 0) {
-    config->belief_report_on = config->inference_belief;
+    config->belief_report_on = config_reports_belief(config);
     if (config_infer_with_belief(config)) {
       return;
     }
@@ -5506,7 +5520,7 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
   }
   if (args.use_inference && !args.use_precomputed_inference) {
     // The sim infers: what the belief networks make of it is its report.
-    config->belief_report_on = config->inference_belief;
+    config->belief_report_on = config_reports_belief(config);
     memset(&config->belief_report, 0, sizeof(config->belief_report));
     config->belief_report.status = BELIEF_SIM_STATUS_NOT_ASKED;
     args.belief_report = &config->belief_report;
@@ -7075,6 +7089,8 @@ void config_fill_autoplay_args(const Config *config,
       config, &config->p1_sim_rlamc, config->p1_min_play_iterations_set,
       config->p1_time_limit_set, &autoplay_args->p1_sim_args);
   autoplay_args->p1_sim_args.finish_endgame = config->p1_sim_finish;
+  autoplay_args->p1_sim_args.belief_sim =
+      config->inference_belief ? config->belief_sim : NULL;
 
   sim_args_fill(
       config->p2_sim_plies, /*move_list=*/NULL, config->p2_num_plays,
@@ -7096,6 +7112,8 @@ void config_fill_autoplay_args(const Config *config,
       config, &config->p2_sim_rlamc, config->p2_min_play_iterations_set,
       config->p2_time_limit_set, &autoplay_args->p2_sim_args);
   autoplay_args->p2_sim_args.finish_endgame = config->p2_sim_finish;
+  autoplay_args->p2_sim_args.belief_sim =
+      config->inference_belief ? config->belief_sim : NULL;
 
   config_set_sim_args_pat_rollout(config, 0, &autoplay_args->p1_sim_args);
   config_set_sim_args_pat_rollout(config, 1, &autoplay_args->p2_sim_args);
@@ -15146,6 +15164,10 @@ void config_contribute_reset_shared_settings(Config *config) {
   // that carried over would play the same task differently from the rest of
   // the fleet. Off until birdtest states it.
   config->inference_carry = false;
+  // Nor does any request state the belief networks, which would infer the
+  // rest of the fleet's tasks differently.
+  config->inference_belief = false;
+  config->inference_belief_auto = false;
 }
 
 // Applies the run-wide settings a task request states, on top of
@@ -17509,8 +17531,9 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     return;
   }
 
-  config_load_bool(config, ARG_TOKEN_INFERENCE_BELIEF,
-                   &config->inference_belief, error_stack);
+  config_load_table_setting(config, ARG_TOKEN_INFERENCE_BELIEF,
+                            &config->inference_belief,
+                            &config->inference_belief_auto, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -18543,8 +18566,10 @@ static void config_rollout_state_restore(Config *config,
 // With -ibelief on, loads the belief networks of the players' lexicon
 // (belief_sim.h) unless they are the ones held. When the game is not one the
 // networks fit, or the lexicon has none, the sims infer as they do with the
-// option off, and a line says so: once for each lexicon and game the
-// networks are looked for with, not at every command.
+// option off, and unless it is auto a line says so: once for each lexicon and
+// game the networks are looked for with, not at every command. Players with
+// different lexica both use the first one's: the networks have no words of
+// their own, and read each game's moves in its players' lexica.
 static void config_load_belief_sim(Config *config) {
   if (!config->inference_belief || config->ld == NULL) {
     return;
@@ -18559,9 +18584,10 @@ static void config_load_belief_sim(Config *config) {
   }
   const char *layout_name = board_layout_get_name(config->board_layout);
   char *key = get_formatted_string(
-      "%s|%s|%s|%s|%s|%d", config->data_paths ? config->data_paths : "",
+      "%s|%s|%s|%s|%s|%d|%d", config->data_paths ? config->data_paths : "",
       lexicon_names[0], lexicon_names[1], ld_get_name(config->ld),
-      layout_name ? layout_name : "", (int)config->game_variant);
+      layout_name ? layout_name : "", (int)config->game_variant,
+      (int)config->inference_belief_auto);
   if (config->belief_sim_key != NULL &&
       strings_equal(key, config->belief_sim_key)) {
     free(key);
@@ -18574,13 +18600,10 @@ static void config_load_belief_sim(Config *config) {
   free(config->belief_sim_unavailable);
   config->belief_sim_unavailable = NULL;
   char *reason = NULL;
-  if (!strings_equal(lexicon_names[0], lexicon_names[1])) {
-    reason = string_duplicate("the players have different lexica");
-  } else if (!strings_equal(ld_get_name(config->ld),
-                            ENGLISH_LETTER_DISTRIBUTION_NAME) ||
-             config->game_variant != GAME_VARIANT_CLASSIC ||
-             (layout_name != NULL &&
-              !board_layout_is_name_default(layout_name))) {
+  if (!strings_equal(ld_get_name(config->ld),
+                     ENGLISH_LETTER_DISTRIBUTION_NAME) ||
+      config->game_variant != GAME_VARIANT_CLASSIC ||
+      (layout_name != NULL && !board_layout_is_name_default(layout_name))) {
     reason = string_duplicate("the networks are of classic English games "
                               "on the standard board");
   } else {
@@ -18595,11 +18618,13 @@ static void config_load_belief_sim(Config *config) {
     error_stack_destroy(load_errors);
   }
   if (reason != NULL) {
-    thread_control_print_formatted(
-        config_get_thread_control(config),
-        "ibelief: no belief inference for %s, so sims infer as they do "
-        "with ibelief off: %s\n",
-        lexicon_names[0], reason);
+    if (!config->inference_belief_auto) {
+      thread_control_print_formatted(
+          config_get_thread_control(config),
+          "ibelief: no belief inference for %s, so sims infer as they do "
+          "with ibelief off: %s\n",
+          lexicon_names[0], reason);
+    }
     if (config->belief_sim_unavailable == NULL) {
       config->belief_sim_unavailable = get_formatted_string(
           "no belief networks for %s: %s", lexicon_names[0], reason);
@@ -20335,7 +20360,10 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
       int_to_equity(CONFIG_DEFAULT_INFERENCE_TEMPERATURE);
   config->eq_margin_inference = int_to_equity(CONFIG_DEFAULT_INFERENCE_MARGIN);
   config->inference_carry = true;
-  config->inference_belief = false;
+  // The belief networks infer wherever the tables are auto, in the lexica that
+  // have them.
+  config->inference_belief = config_args && config_args->auto_tables;
+  config->inference_belief_auto = config->inference_belief;
   config->belief_sim = NULL;
   config->belief_sim_key = NULL;
   config->belief_sim_unavailable = NULL;
@@ -21272,8 +21300,13 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
                                                 config->inference_carry);
       break;
     case ARG_TOKEN_INFERENCE_BELIEF:
-      config_add_bool_setting_to_string_builder(config, sb, arg_token,
-                                                config->inference_belief);
+      if (config->inference_belief_auto) {
+        string_builder_add_formatted_string(sb, " -%s auto",
+                                            config->pargs[arg_token]->name);
+      } else {
+        config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                  config->inference_belief);
+      }
       break;
     case ARG_TOKEN_INFERENCE_STEER:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,

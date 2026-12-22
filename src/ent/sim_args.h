@@ -51,6 +51,10 @@ typedef struct SimArgs {
   // previous move where they can, in place of inference_args (see
   // belief_sim.h and the ibelief option), or NULL. sim_args_fill clears it.
   BeliefSim *belief_sim;
+  // Optional (NULL from sim_args_fill): the public record of the game's moves
+  // (belief_features.h) for belief_sim, from a caller that has no game history.
+  // The position the last move was made from is then inference_args.game.
+  const struct BeliefRecord *belief_record;
   // Optional (NULL from sim_args_fill): where the sim's inference says what
   // the belief networks made of the move, when it asks them.
   struct BeliefSimReport *belief_report;
@@ -212,6 +216,7 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->use_margin_forecast = use_margin_forecast;
   sim_args->bag_cycle = false;
   sim_args->belief_sim = NULL;
+  sim_args->belief_record = NULL;
   sim_args->belief_report = NULL;
   sim_args->inference_holds_known_opp_rack = false;
   sim_args->time_limit_includes_inference = false;

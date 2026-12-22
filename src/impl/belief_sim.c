@@ -54,6 +54,8 @@ struct BeliefSim {
   char *lexicon_name;
   BeliefNet *belief_net;
   ObserverNet *observer_net;
+  // Whether the networks are another BeliefSim's.
+  bool shares_networks;
   // Held for the length of an inference: everything below is its scratch
   // space.
   cpthread_mutex_t mutex;
@@ -142,6 +144,26 @@ static void *belief_sim_load_observer_net(const char *path,
   return observer_net_load(path, error);
 }
 
+static BeliefSim *belief_sim_create_with_networks(const char *lexicon_name,
+                                                  BeliefNet *belief_net,
+                                                  ObserverNet *observer_net,
+                                                  bool shares_networks) {
+  BeliefSim *belief_sim = calloc_or_die(1, sizeof(BeliefSim));
+  belief_sim->lexicon_name = string_duplicate(lexicon_name);
+  belief_sim->shares_networks = shares_networks;
+  belief_sim->belief_net = belief_net;
+  belief_sim->observer_net = observer_net;
+  cpthread_mutex_init(&belief_sim->mutex);
+  belief_sim->inference = belief_inference_create(belief_net, observer_net, 1);
+  belief_sim->kept =
+      malloc_or_die((size_t)BELIEF_SIM_MAX_WORLDS * BELIEF_TILES);
+  belief_sim->exchanged =
+      malloc_or_die((size_t)BELIEF_SIM_MAX_WORLDS * BELIEF_TILES);
+  belief_sim->worlds =
+      malloc_or_die((size_t)BELIEF_SIM_MAX_WORLDS * BELIEF_SIM_WORLD_BYTES);
+  return belief_sim;
+}
+
 BeliefSim *belief_sim_create(const char *data_paths, const char *lexicon_name,
                              ErrorStack *error_stack) {
   if (BOARD_DIM != BELIEF_BOARD_DIM || RACK_SIZE != BELIEF_MAX_KEEP) {
@@ -167,19 +189,14 @@ BeliefSim *belief_sim_create(const char *data_paths, const char *lexicon_name,
     belief_net_free(belief_net);
     return NULL;
   }
-  BeliefSim *belief_sim = calloc_or_die(1, sizeof(BeliefSim));
-  belief_sim->lexicon_name = string_duplicate(lexicon_name);
-  belief_sim->belief_net = belief_net;
-  belief_sim->observer_net = observer_net;
-  cpthread_mutex_init(&belief_sim->mutex);
-  belief_sim->inference = belief_inference_create(belief_net, observer_net, 1);
-  belief_sim->kept =
-      malloc_or_die((size_t)BELIEF_SIM_MAX_WORLDS * BELIEF_TILES);
-  belief_sim->exchanged =
-      malloc_or_die((size_t)BELIEF_SIM_MAX_WORLDS * BELIEF_TILES);
-  belief_sim->worlds =
-      malloc_or_die((size_t)BELIEF_SIM_MAX_WORLDS * BELIEF_SIM_WORLD_BYTES);
-  return belief_sim;
+  return belief_sim_create_with_networks(lexicon_name, belief_net, observer_net,
+                                         false);
+}
+
+BeliefSim *belief_sim_create_sharing_networks(const BeliefSim *belief_sim) {
+  return belief_sim_create_with_networks(belief_sim->lexicon_name,
+                                         belief_sim->belief_net,
+                                         belief_sim->observer_net, true);
 }
 
 void belief_sim_destroy(BeliefSim *belief_sim) {
@@ -188,8 +205,10 @@ void belief_sim_destroy(BeliefSim *belief_sim) {
   }
   belief_inference_destroy(belief_sim->inference);
   game_destroy(belief_sim->game_before);
-  belief_net_free(belief_sim->belief_net);
-  observer_net_free(belief_sim->observer_net);
+  if (!belief_sim->shares_networks) {
+    belief_net_free(belief_sim->belief_net);
+    observer_net_free(belief_sim->observer_net);
+  }
   free(belief_sim->kept);
   free(belief_sim->exchanged);
   free(belief_sim->worlds);
@@ -579,6 +598,73 @@ static belief_sim_status_t belief_sim_fill_after_phony(
   return BELIEF_SIM_STATUS_PHONY_KNOWN;
 }
 
+// Infers from the BeliefSim's record, whose last move is the one to guess
+// from, made from its game_before.
+static belief_sim_status_t
+belief_sim_infer_from_record(BeliefSim *belief_sim, const Game *game,
+                             const uint8_t known[BELIEF_TILES], int num_known,
+                             bool after_phony, int num_threads, uint64_t seed,
+                             int leave_list_capacity, InferenceResults *results,
+                             BeliefSimReport *report) {
+  const int bag_after = belief_sim->record.bag_size;
+  if (report != NULL) {
+    report->bag_after = bag_after;
+    report->num_kept = belief_sim->record.last_move.num_kept;
+    report->num_exchanged = belief_sim->record.last_move.num_exchanged;
+  }
+  if (bag_after < BELIEF_SIM_MIN_BAG || bag_after > BELIEF_SIM_MAX_BAG) {
+    return BELIEF_SIM_STATUS_BAG;
+  }
+  if (num_known > belief_sim->record.last_move.num_kept) {
+    return BELIEF_SIM_STATUS_KNOWN_TILES;
+  }
+  if (after_phony) {
+    return belief_sim_fill_after_phony(belief_sim, game, known, num_known, seed,
+                                       leave_list_capacity, results, report);
+  }
+
+  if (belief_sim->record.last_move.num_kept == 0 &&
+      belief_sim->record.last_move.num_exchanged == 0) {
+    if (results != NULL) {
+      belief_sim_fill_kept_nothing(belief_sim, game, leave_list_capacity,
+                                   results, report);
+    }
+    return BELIEF_SIM_STATUS_USED;
+  }
+
+  belief_inference_set_num_threads(belief_sim->inference, num_threads);
+  Timer network_timer;
+  ctimer_start(&network_timer);
+  const bool guessed = belief_inference_run(
+      belief_sim->inference, &belief_sim->record, belief_sim->game_before, game,
+      BELIEF_SIM_UNIFORM_WEIGHT, &belief_sim->guess);
+  if (report != NULL) {
+    report->network_seconds = ctimer_elapsed_seconds(&network_timer);
+  }
+  if (!guessed) {
+    return BELIEF_SIM_STATUS_NOTHING_TO_GUESS;
+  }
+  if (num_known > 0) {
+    // Exact: the tiles kept are those of the guess that hold the known ones,
+    // in proportion to their chances.
+    for (int tile = 0; tile < BELIEF_TILES; tile++) {
+      if (known[tile] > belief_sim->guess.input.unseen[tile]) {
+        return BELIEF_SIM_STATUS_KNOWN_TILES;
+      }
+    }
+    if (!belief_dist_require(&belief_sim->guess.kept, known)) {
+      return BELIEF_SIM_STATUS_KNOWN_TILES;
+    }
+  }
+  // Without results, the caller takes the guess itself
+  // (belief_sim_infer_kept).
+  if (results != NULL) {
+    belief_sim_fill_results(belief_sim, game, known, num_known, seed,
+                            leave_list_capacity, results, report);
+  }
+  return BELIEF_SIM_STATUS_USED;
+}
+
 static belief_sim_status_t
 belief_sim_infer_locked(BeliefSim *belief_sim, GameHistory *game_history,
                         const Game *game, const Rack *known_kept,
@@ -691,63 +777,9 @@ belief_sim_infer_locked(BeliefSim *belief_sim, GameHistory *game_history,
                : 0)) {
     return BELIEF_SIM_STATUS_UNSUPPORTED_HISTORY;
   }
-  const int bag_after = belief_sim->record.bag_size;
-  if (report != NULL) {
-    report->bag_after = bag_after;
-    report->num_kept = belief_sim->record.last_move.num_kept;
-    report->num_exchanged = belief_sim->record.last_move.num_exchanged;
-  }
-  if (bag_after < BELIEF_SIM_MIN_BAG || bag_after > BELIEF_SIM_MAX_BAG) {
-    return BELIEF_SIM_STATUS_BAG;
-  }
-  if (num_known > belief_sim->record.last_move.num_kept) {
-    return BELIEF_SIM_STATUS_KNOWN_TILES;
-  }
-  if (phony_taken_off) {
-    return belief_sim_fill_after_phony(belief_sim, game, known, num_known, seed,
-                                       leave_list_capacity, results, report);
-  }
-
-  if (belief_sim->record.last_move.num_kept == 0 &&
-      belief_sim->record.last_move.num_exchanged == 0) {
-    if (results != NULL) {
-      belief_sim_fill_kept_nothing(belief_sim, game, leave_list_capacity,
-                                   results, report);
-    }
-    return BELIEF_SIM_STATUS_USED;
-  }
-
-  belief_inference_set_num_threads(belief_sim->inference, num_threads);
-  Timer network_timer;
-  ctimer_start(&network_timer);
-  const bool guessed = belief_inference_run(
-      belief_sim->inference, &belief_sim->record, belief_sim->game_before, game,
-      BELIEF_SIM_UNIFORM_WEIGHT, &belief_sim->guess);
-  if (report != NULL) {
-    report->network_seconds = ctimer_elapsed_seconds(&network_timer);
-  }
-  if (!guessed) {
-    return BELIEF_SIM_STATUS_NOTHING_TO_GUESS;
-  }
-  if (num_known > 0) {
-    // Exact: the tiles kept are those of the guess that hold the known ones,
-    // in proportion to their chances.
-    for (int tile = 0; tile < BELIEF_TILES; tile++) {
-      if (known[tile] > belief_sim->guess.input.unseen[tile]) {
-        return BELIEF_SIM_STATUS_KNOWN_TILES;
-      }
-    }
-    if (!belief_dist_require(&belief_sim->guess.kept, known)) {
-      return BELIEF_SIM_STATUS_KNOWN_TILES;
-    }
-  }
-  // Without results, the caller takes the guess itself
-  // (belief_sim_infer_kept).
-  if (results != NULL) {
-    belief_sim_fill_results(belief_sim, game, known, num_known, seed,
-                            leave_list_capacity, results, report);
-  }
-  return BELIEF_SIM_STATUS_USED;
+  return belief_sim_infer_from_record(belief_sim, game, known, num_known,
+                                      phony_taken_off, num_threads, seed,
+                                      leave_list_capacity, results, report);
 }
 
 bool belief_sim_infer(BeliefSim *belief_sim, GameHistory *game_history,
@@ -763,6 +795,56 @@ bool belief_sim_infer(BeliefSim *belief_sim, GameHistory *game_history,
   const belief_sim_status_t status = belief_sim_infer_locked(
       belief_sim, game_history, game, known_kept, /*after_phony=*/false,
       num_threads, seed, leave_list_capacity, results, report);
+  cpthread_mutex_unlock(&belief_sim->mutex);
+  if (report != NULL) {
+    report->status = status;
+    report->seconds = ctimer_elapsed_seconds(&timer);
+  }
+  return status == BELIEF_SIM_STATUS_USED;
+}
+
+// belief_sim_infer_record, with the BeliefSim's lock held.
+static belief_sim_status_t belief_sim_infer_record_locked(
+    BeliefSim *belief_sim, const BeliefRecord *record, const Game *game_before,
+    const Game *game, int num_threads, uint64_t seed, int leave_list_capacity,
+    InferenceResults *results, BeliefSimReport *report) {
+  if (!belief_features_supports_game(game) ||
+      game_get_variant(game) != GAME_VARIANT_CLASSIC) {
+    return BELIEF_SIM_STATUS_UNSUPPORTED_GAME;
+  }
+  if (record->num_moves == 0 ||
+      record->last_move.player_index == game_get_player_on_turn_index(game)) {
+    return BELIEF_SIM_STATUS_NO_OPPONENT_MOVE;
+  }
+  if (record->last_move.move_type == GAME_EVENT_PASS) {
+    return BELIEF_SIM_STATUS_PASS;
+  }
+  belief_sim->record = *record;
+  if (belief_sim->game_before == NULL) {
+    belief_sim->game_before = game_duplicate(game_before);
+  } else {
+    game_copy(belief_sim->game_before, game_before);
+  }
+  const uint8_t known[BELIEF_TILES] = {0};
+  return belief_sim_infer_from_record(belief_sim, game, known, 0,
+                                      /*after_phony=*/false, num_threads, seed,
+                                      leave_list_capacity, results, report);
+}
+
+bool belief_sim_infer_record(BeliefSim *belief_sim, const BeliefRecord *record,
+                             const Game *game_before, const Game *game,
+                             int num_threads, uint64_t seed,
+                             int leave_list_capacity, InferenceResults *results,
+                             BeliefSimReport *report) {
+  Timer timer;
+  ctimer_start(&timer);
+  if (report != NULL) {
+    memset(report, 0, sizeof(*report));
+  }
+  cpthread_mutex_lock(&belief_sim->mutex);
+  const belief_sim_status_t status = belief_sim_infer_record_locked(
+      belief_sim, record, game_before, game, num_threads, seed,
+      leave_list_capacity, results, report);
   cpthread_mutex_unlock(&belief_sim->mutex);
   if (report != NULL) {
     report->status = status;
