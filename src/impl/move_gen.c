@@ -907,7 +907,7 @@ static inline void wordmap_gen_mark_word(MoveGen *gen,
 // skip subracks that still hold plays above the cutoff. This is an equity
 // upper bound independent of the anchor's highest_possible_score, so any
 // positive equity term added to the real evaluation must be added here too.
-// The score bounds carry two (see wordmap_gen_load_score_bounds, which adds
+// The score bounds carry two (see wmp_move_gen_get_subrack_bounds, which adds
 // the anchor's term bound to each): the PAT term's contribution (see
 // gen_wmp_anchor_pat_bound), which includes the largest utility correction
 // the anchor's plays can get and so can be positive, and the pre-endgame
@@ -917,7 +917,7 @@ static inline void wordmap_gen_mark_word(MoveGen *gen,
 // applies the same bound (see wordmap_gen_candidate_subracks).
 static inline __attribute__((always_inline)) bool
 wordmap_gen_leave_prunes_subrack(const MoveGen *gen, int subrack_idx,
-                                 const int64_t *score_bounds) {
+                                 const WMPSubrackBounds *bounds) {
   if (!gen->wmp_prune_subracks_by_leave ||
       !better_play_has_been_found(gen, EQUITY_MIN_VALUE)) {
     return false;
@@ -926,37 +926,19 @@ wordmap_gen_leave_prunes_subrack(const MoveGen *gen, int subrack_idx,
   const int info_idx =
       subracks_get_combination_offset(wgen->tiles_to_play) + subrack_idx;
   return wmp_move_gen_subrack_leave_kept(
-             wgen->nonplaythrough_leave_values[info_idx],
-             wgen->nonplaythrough_tile_score_sums[info_idx], score_bounds,
-             gen_get_cutoff_equity_or_score(gen)) == 0;
-}
-
-// The anchor's score bound and score bases, each with the anchor's term bound
-// (its PAT bound plus its pre-endgame adjustment) added, as the candidate mask
-// and the leave prune take them (see wmp_move_gen_subrack_leave_kept).
-static inline void wordmap_gen_load_score_bounds(const MoveGen *gen,
-                                                 const Anchor *anchor,
-                                                 Equity anchor_term_bound,
-                                                 int64_t *score_bounds) {
-  const Equity *heap_score_bases =
-      gen->wmp_move_gen.heap_score_bases[anchor->insertion_idx];
-  score_bounds[0] = (int64_t)anchor->highest_possible_score + anchor_term_bound;
-  for (int base_idx = 0; base_idx < WMP_SCORE_BASE_COUNT; base_idx++) {
-    score_bounds[base_idx + 1] =
-        (int64_t)heap_score_bases[base_idx] + anchor_term_bound;
-  }
+             wgen, info_idx, bounds, gen_get_cutoff_equity_or_score(gen)) == 0;
 }
 
 #ifndef NDEBUG
 // Whether the anchor's score bounds hold for the marked word at start_col,
 // with every tile scored at its face value: the claim
-// wmp_move_gen_update_anchor_score_bases makes. A subrack with a blank is not
+// WMPTileBound makes. A subrack with a blank is not
 // checked: the word's letters are not all its tiles, so this score is not one
 // of its plays'. The blankless subracks cover the claim.
 static bool wordmap_gen_score_bounds_hold(const MoveGen *gen,
                                           const Anchor *anchor, int subrack_idx,
                                           int start_col,
-                                          const int64_t *score_bounds) {
+                                          const WMPSubrackBounds *bounds) {
   const WMPMoveGen *wgen = &gen->wmp_move_gen;
   const int info_idx =
       subracks_get_combination_offset(wgen->tiles_to_play) + subrack_idx;
@@ -966,12 +948,12 @@ static bool wordmap_gen_score_bounds_hold(const MoveGen *gen,
   }
   // Every bound carries the anchor's term bound (its PAT bound plus its
   // pre-endgame adjustment), so the score takes it too.
-  const int64_t term_bound = score_bounds[0] - anchor->highest_possible_score;
+  const int64_t term_bound =
+      bounds->anchor_score - anchor->highest_possible_score;
   const int64_t score = (int64_t)wmp_play_score(gen, start_col) + term_bound;
   const Equity leave_value = wgen->nonplaythrough_leave_values[info_idx];
-  return wmp_move_gen_subrack_leave_kept(
-             leave_value, wgen->nonplaythrough_tile_score_sums[info_idx],
-             score_bounds, score + leave_value) == 1;
+  return wmp_move_gen_subrack_leave_kept(wgen, info_idx, bounds,
+                                         score + leave_value) == 1;
 }
 #endif
 
@@ -986,7 +968,7 @@ static bool wordmap_gen_score_bounds_hold(const MoveGen *gen,
 // -6%).
 static inline __attribute__((always_inline)) bool
 wordmap_gen_record_subrack(MoveGen *gen, const Anchor *anchor, int subrack_idx,
-                           bool lazy, const int64_t *score_bounds,
+                           bool lazy, const WMPSubrackBounds *bounds,
                            uint32_t *letter_cols, bool *letter_cols_loaded) {
   WMPMoveGen *wgen = &gen->wmp_move_gen;
   // record_wmp_play prices every play below with wgen->leave_value. Only
@@ -996,7 +978,7 @@ wordmap_gen_record_subrack(MoveGen *gen, const Anchor *anchor, int subrack_idx,
   if (gen->wmp_prune_subracks_by_leave) {
     wgen->leave_value = wmp_move_gen_get_leave_value(wgen, subrack_idx);
   }
-  if (wordmap_gen_leave_prunes_subrack(gen, subrack_idx, score_bounds)) {
+  if (wordmap_gen_leave_prunes_subrack(gen, subrack_idx, bounds)) {
     return false;
   }
   if (!wmp_move_gen_get_subrack_words(wgen, subrack_idx, lazy,
@@ -1034,7 +1016,7 @@ wordmap_gen_record_subrack(MoveGen *gen, const Anchor *anchor, int subrack_idx,
       wordmap_gen_mark_word(gen, word, wgen->word_length, start_col,
                             wgen->playthrough_positions);
       assert(wordmap_gen_score_bounds_hold(gen, anchor, subrack_idx, start_col,
-                                           score_bounds));
+                                           bounds));
       record_wmp_plays_for_word(gen, subrack_idx, start_col, 0, 0);
       if (gen->threshold_exceeded) {
         return true;
@@ -1061,7 +1043,7 @@ wordmap_gen_record_subrack(MoveGen *gen, const Anchor *anchor, int subrack_idx,
 // skip the subrack when the walk reaches it.
 static inline __attribute__((always_inline)) uint64_t
 wordmap_gen_candidate_subracks(MoveGen *gen, int first_idx, int count,
-                               bool lazy, const int64_t *score_bounds,
+                               bool lazy, const WMPSubrackBounds *bounds,
                                uint64_t *filter_misses) {
   const bool prune_by_leave = gen->wmp_prune_subracks_by_leave &&
                               better_play_has_been_found(gen, EQUITY_MIN_VALUE);
@@ -1069,7 +1051,7 @@ wordmap_gen_candidate_subracks(MoveGen *gen, int first_idx, int count,
   // exactly as in wordmap_gen_leave_prunes_subrack; dropping either would be
   // unsound, since each can be positive.
   return wmp_move_gen_get_candidate_subracks(
-      &gen->wmp_move_gen, first_idx, count, lazy, prune_by_leave, score_bounds,
+      &gen->wmp_move_gen, first_idx, count, lazy, prune_by_leave, bounds,
       gen_get_cutoff_equity_or_score(gen), filter_misses);
 }
 
@@ -1080,11 +1062,11 @@ wordmap_gen_candidate_subracks(MoveGen *gen, int first_idx, int count,
 // lazily resolved rack still has unresolved subracks of the anchor's size.
 static __attribute__((noinline)) void
 wordmap_gen_resolve_filter_misses(MoveGen *gen, int first_idx, uint64_t misses,
-                                  const int64_t *score_bounds) {
+                                  const WMPSubrackBounds *bounds) {
   while (misses != 0) {
     const int subrack_idx = first_idx + wmp_move_gen_get_lowest_set_bit(misses);
     misses &= misses - 1;
-    if (!wordmap_gen_leave_prunes_subrack(gen, subrack_idx, score_bounds)) {
+    if (!wordmap_gen_leave_prunes_subrack(gen, subrack_idx, bounds)) {
       wmp_move_gen_resolve_filter_miss(&gen->wmp_move_gen, subrack_idx);
     }
   }
@@ -1124,8 +1106,8 @@ wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
   const Equity anchor_term_bound =
       gen_wmp_anchor_pat_bound(gen, anchor->dir, anchor->row, anchor) +
       gen->peg_adjust_by_tiles_played[anchor->tiles_to_play];
-  int64_t score_bounds[WMP_SCORE_BOUND_COUNT];
-  wordmap_gen_load_score_bounds(gen, anchor, anchor_term_bound, score_bounds);
+  const WMPSubrackBounds bounds =
+      wmp_move_gen_get_subrack_bounds(wgen, anchor, anchor_term_bound);
   for (int first_idx = 0; first_idx < num_subrack_combinations;
        first_idx += WMP_MOVE_GEN_SUBRACKS_PER_MASK) {
     const int remaining = num_subrack_combinations - first_idx;
@@ -1134,25 +1116,24 @@ wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
                           : WMP_MOVE_GEN_SUBRACKS_PER_MASK;
     uint64_t filter_misses = 0;
     uint64_t candidates = wordmap_gen_candidate_subracks(
-        gen, first_idx, count, lazy, score_bounds, &filter_misses);
+        gen, first_idx, count, lazy, &bounds, &filter_misses);
     while (candidates != 0) {
       const int bit_idx = wmp_move_gen_get_lowest_set_bit(candidates);
       candidates &= candidates - 1;
       const uint64_t misses_below = filter_misses & ((1ULL << bit_idx) - 1);
       if (misses_below != 0) {
         wordmap_gen_resolve_filter_misses(gen, first_idx, misses_below,
-                                          score_bounds);
+                                          &bounds);
         filter_misses ^= misses_below;
       }
       if (wordmap_gen_record_subrack(gen, anchor, first_idx + bit_idx, lazy,
-                                     score_bounds, letter_cols,
+                                     &bounds, letter_cols,
                                      &letter_cols_loaded)) {
         return;
       }
     }
     if (filter_misses != 0) {
-      wordmap_gen_resolve_filter_misses(gen, first_idx, filter_misses,
-                                        score_bounds);
+      wordmap_gen_resolve_filter_misses(gen, first_idx, filter_misses, &bounds);
     }
   }
 }
@@ -1722,19 +1703,13 @@ shadow_record_impl(MoveGen *gen, bool wmp_active) {
       !kwg_accepts_alpha_with_blanks(gen->kwg, &gen->bingo_alpha_rack)) {
     return;
   }
-  // The padding past RACK_SIZE stays zero. Accumulate the face value of
-  // unplaced tiles while their scores are available for the score bound.
+  // The padding past RACK_SIZE stays zero.
   Equity tiles_played_score = 0;
-  Equity unused_tile_score = 0;
   for (int i = 0; i < WORD_ALIGNING_RACK_SIZE; i++) {
     const Equity tile_score = gen->descending_tile_scores[i];
     assert(i < RACK_SIZE || tile_score == 0);
     tiles_played_score +=
         tile_score * gen->descending_effective_letter_multipliers[i];
-    if (wmp_active) {
-      unused_tile_score +=
-          i >= gen->num_unrestricted_multipliers ? tile_score : 0;
-    }
   }
 
   Equity bingo_bonus = 0;
@@ -1742,10 +1717,11 @@ shadow_record_impl(MoveGen *gen, bool wmp_active) {
     bingo_bonus = gen->bingo_bonus;
   }
 
-  const Equity score =
-      tiles_played_score +
+  // What the placement scores whatever its unrestricted squares hold.
+  const Equity fixed_score =
       (gen->shadow_mainword_restricted_score * gen->shadow_word_multiplier) +
       gen->shadow_perpendicular_additional_score + bingo_bonus;
+  const Equity score = tiles_played_score + fixed_score;
   Equity equity = score;
   if (gen->move_sort_type == MOVE_SORT_EQUITY) {
     equity += shadow_equities[gen->tiles_played];
@@ -1765,27 +1741,9 @@ shadow_record_impl(MoveGen *gen, bool wmp_active) {
     const int word_length =
         gen->wmp_move_gen.num_tiles_played_through + gen->tiles_played;
     if (word_length >= MINIMUM_WORD_LENGTH) {
-      // The tiles this bound places are the rack's less the ones it has no
-      // square for, which are the ones past its unrestricted squares'
-      // multipliers.
-      const int num_unrestricted = gen->num_unrestricted_multipliers;
-      const Equity shadow_tile_score_sum =
-          gen->rack_tile_score_sum - unused_tile_score;
-      assert(
-          num_unrestricted == 0 ||
-          gen->descending_effective_letter_multipliers[num_unrestricted - 1] !=
-              0);
-      assert(num_unrestricted == RACK_SIZE ||
-             gen->descending_effective_letter_multipliers[num_unrestricted] ==
-                 0);
-      const int smallest_multiplier =
-          num_unrestricted > 0
-              ? gen->descending_effective_letter_multipliers[num_unrestricted -
-                                                             1]
-              : WMP_SCORE_BASE_COUNT;
-      wmp_move_gen_update_anchor_score_bases(
-          &gen->wmp_move_gen, gen->tiles_played, score, shadow_tile_score_sum,
-          smallest_multiplier);
+      wmp_move_gen_update_anchor_tile_bound(
+          &gen->wmp_move_gen, gen->tiles_played, fixed_score,
+          gen->descending_effective_letter_multipliers);
       wmp_move_gen_maybe_update_anchor(&gen->wmp_move_gen, gen->tiles_played,
                                        word_length, gen->current_left_col,
                                        score, equity);
@@ -3581,10 +3539,6 @@ static void gen_set_shadow_equities(MoveGen *gen) {
 
 void gen_shadow(MoveGen *gen) {
   gen_set_shadow_equities(gen);
-  gen->rack_tile_score_sum = 0;
-  for (int i = 0; i < RACK_SIZE; i++) {
-    gen->rack_tile_score_sum += gen_sorted_rack_scores(gen)[i];
-  }
   // Set the leave_map index to 2^number_of_letters - 1, which represents
   // using (playing) zero tiles and keeping
   // gen->player_rack->number_of_letters tiles.
@@ -4803,14 +4757,15 @@ void gen_hash_game_lanes(const Game *game, int player_index,
 
 typedef struct ShiftedSubrackPart {
   BitRack rack;
-  Equity score;
+  SubrackTileScores tile_scores;
 } ShiftedSubrackPart;
 
 // The subsets of a short consecutive run of tiles. Two such lookups give a
 // full subrack without recursively enumerating it and its leave again.
 static void gen_shifted_subrack_parts(const MoveGen *gen, int start, int bits,
                                       ShiftedSubrackPart *parts) {
-  parts[0] = (ShiftedSubrackPart){.rack = bit_rack_create_empty(), .score = 0};
+  parts[0] =
+      (ShiftedSubrackPart){.rack = bit_rack_create_empty(), .tile_scores = {0}};
   for (int bit = 0; bit < bits; bit++) {
     const MachineLetter ml = gen->rack_shift->bit_tiles[start + bit];
     BitRack tile = bit_rack_create_empty();
@@ -4820,7 +4775,8 @@ static void gen_shifted_subrack_parts(const MoveGen *gen, int start, int bits,
     for (int idx = 0; idx < count; idx++) {
       parts[count + idx] = parts[idx];
       bit_rack_add_bit_rack(&parts[count + idx].rack, &tile);
-      parts[count + idx].score += score;
+      parts[count + idx].tile_scores =
+          subrack_tile_scores_add(parts[idx].tile_scores, score, 1);
     }
   }
 }
@@ -4851,7 +4807,9 @@ static void gen_set_shifted_subracks(MoveGen *gen, bool cache_hit) {
       wgen->nonplaythrough_infos[slot].subrack = left->rack;
       bit_rack_add_bit_rack(&wgen->nonplaythrough_infos[slot].subrack,
                             &right->rack);
-      wgen->nonplaythrough_tile_score_sums[slot] = left->score + right->score;
+      const SubrackTileScores tile_scores =
+          subrack_tile_scores_merge(left->tile_scores, right->tile_scores);
+      wmp_move_gen_set_subrack_tile_scores(wgen, slot, &tile_scores);
     }
   }
 }
@@ -4936,6 +4894,12 @@ void generate_moves(const MoveGenArgs *args) {
         memcpy(wgen->nonplaythrough_tile_score_sums,
                subrack_entry->tile_score_sums,
                sizeof(subrack_entry->tile_score_sums));
+        memcpy(wgen->nonplaythrough_highest_tile_scores,
+               subrack_entry->highest_tile_scores,
+               sizeof(subrack_entry->highest_tile_scores));
+        memcpy(wgen->nonplaythrough_second_tile_scores,
+               subrack_entry->second_tile_scores,
+               sizeof(subrack_entry->second_tile_scores));
       }
       if (pool_shifted) {
         gen_set_shifted_subracks(gen, subrack_cache_hit);
@@ -4965,6 +4929,12 @@ void generate_moves(const MoveGenArgs *args) {
         memcpy(subrack_entry->tile_score_sums,
                wgen->nonplaythrough_tile_score_sums,
                sizeof(subrack_entry->tile_score_sums));
+        memcpy(subrack_entry->highest_tile_scores,
+               wgen->nonplaythrough_highest_tile_scores,
+               sizeof(subrack_entry->highest_tile_scores));
+        memcpy(subrack_entry->second_tile_scores,
+               wgen->nonplaythrough_second_tile_scores,
+               sizeof(subrack_entry->second_tile_scores));
         if (pool_shifted) {
           // The leave values just stored carry this generation's shift.
           subrack_entry->valid = false;

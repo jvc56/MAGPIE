@@ -270,15 +270,19 @@ static void assert_pool_shift_subrack_order(const PoolShiftTable *table,
         subracks_get_combination_offset(size) + count_by_size[size]++;
     const int mask = subsets.map_indices[played];
     BitRack subrack = bit_rack_create_empty();
-    Equity tile_score_sum = 0;
+    SubrackTileScores tile_scores = {0};
     for (int bit = 0; bit < RACK_SIZE; bit++) {
       if ((mask & (1 << bit)) != 0) {
         bit_rack_add_letter(&subrack, subsets.bit_tiles[bit]);
-        tile_score_sum += ld_get_score(ld, subsets.bit_tiles[bit]);
+        tile_scores = subrack_tile_scores_add(
+            tile_scores, ld_get_score(ld, subsets.bit_tiles[bit]), 1);
       }
     }
     assert(bit_rack_equals(&wmg->nonplaythrough_infos[slot].subrack, &subrack));
-    assert(wmg->nonplaythrough_tile_score_sums[slot] == tile_score_sum);
+    assert(wmg->nonplaythrough_tile_score_sums[slot] == tile_scores.sum);
+    assert(wmg->nonplaythrough_highest_tile_scores[slot] ==
+           tile_scores.highest);
+    assert(wmg->nonplaythrough_second_tile_scores[slot] == tile_scores.second);
     assert(wmg->nonplaythrough_leave_values[slot] ==
            int_to_equity(subsets.map_indices[subsets.count - 1 - played]));
   }

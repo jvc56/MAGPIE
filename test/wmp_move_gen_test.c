@@ -983,9 +983,9 @@ static void test_playthrough_preparation_after_rejection(void) {
       wmg.nonplaythrough_leave_values[offset + 1] = 0;
     }
     uint64_t filter_misses = 1;
-    const int64_t score_bounds[WMP_SCORE_BOUND_COUNT] = {0};
+    const WMPSubrackBounds bounds = {0};
     const uint64_t candidates = wmp_move_gen_get_candidate_subracks(
-        &wmg, 0, count, true, prune_first, score_bounds, 0, &filter_misses);
+        &wmg, 0, count, true, prune_first, &bounds, 0, &filter_misses);
     assert(filter_misses == 0);
     if (prune_first) {
       assert(candidates == (1ULL << 1));
@@ -1021,6 +1021,105 @@ static void test_playthrough_preparation_after_rejection(void) {
     }
   }
   free(expected_words);
+  rack_destroy(rack);
+  game_destroy(game);
+  config_destroy(config);
+}
+
+// Fills scores with a subrack's tile scores, highest first, then zeroes.
+static void get_descending_tile_scores(const LetterDistribution *ld,
+                                       const BitRack *subrack, Equity *scores) {
+  memset(scores, 0, sizeof(Equity) * RACK_SIZE);
+  int num_scores = 0;
+  for (int ml = 0; ml < ld_get_size(ld); ml++) {
+    const Equity score = ld_get_score(ld, (MachineLetter)ml);
+    for (int copy = bit_rack_get_letter(subrack, (MachineLetter)ml); copy > 0;
+         copy--) {
+      int insert_idx = num_scores++;
+      while (insert_idx > 0 && scores[insert_idx - 1] < score) {
+        scores[insert_idx] = scores[insert_idx - 1];
+        insert_idx--;
+      }
+      scores[insert_idx] = score;
+    }
+  }
+}
+
+// An anchor slot's tile bound holds for every subrack at each placement that
+// widened it, and the leave check of a whole size of subracks agrees with the
+// check of each.
+static void test_subrack_tile_bounds(void) {
+  Config *config = config_create_or_die("set -lex CSW21 -wmp true");
+  Game *game = config_game_create(config);
+  const LetterDistribution *ld = game_get_ld(game);
+  const WMP *wmp = player_get_wmp(game_get_player(game, 0));
+  Rack *rack = rack_create(ld_get_size(ld));
+  const char *const racks[] = {"QUIZ?AE", "AAEEIOS", "JKXQZ??", "HHNNRTT"};
+  // Each placement's fixed score and multipliers, as the shadow sorts them.
+  const struct {
+    int fixed_score;
+    uint16_t multipliers[WORD_ALIGNING_RACK_SIZE];
+  } placements[] = {
+      {0, {4, 3, 2, 2, 1, 1, 1}},
+      {17, {6, 2, 2, 2, 2, 0, 0}},
+      {50, {1, 1, 1, 1, 1, 1, 1}},
+  };
+  const int num_placements = (int)(sizeof(placements) / sizeof(placements[0]));
+  LeaveMap leave_map;
+  for (size_t rack_idx = 0; rack_idx < sizeof(racks) / sizeof(racks[0]);
+       rack_idx++) {
+    rack_set_to_string(ld, rack, racks[rack_idx]);
+    WMPMoveGen wmg = {0};
+    wmp_move_gen_init(&wmg, ld, rack, wmp);
+    leave_map_init(rack, &leave_map);
+    for (int map_idx = 0; map_idx < (1 << RACK_SIZE); map_idx++) {
+      leave_map_set_current_index(&leave_map, map_idx);
+      leave_map_set_current_value(&leave_map, int_to_equity(map_idx % 13 - 6));
+    }
+    leave_map_set_current_index(&leave_map, (1 << RACK_SIZE) - 1);
+    wmp_move_gen_enumerate_nonplaythrough_subracks(&wmg, &leave_map);
+    for (int size = 1; size <= RACK_SIZE; size++) {
+      wmp_move_gen_reset_anchor_slot(&wmg, wmp_move_gen_anchor_index(0, size));
+      for (int placement = 0; placement < num_placements; placement++) {
+        wmp_move_gen_update_anchor_tile_bound(
+            &wmg, size, int_to_equity(placements[placement].fixed_score),
+            placements[placement].multipliers);
+      }
+      wmg.heap_tile_bounds[0] =
+          wmg.anchor_tile_bounds[wmp_move_gen_anchor_index(0, size)];
+      const Anchor anchor = {.highest_possible_score = EQUITY_MAX_VALUE,
+                             .insertion_idx = 0};
+      const WMPSubrackBounds bounds =
+          wmp_move_gen_get_subrack_bounds(&wmg, &anchor, 0);
+      const int offset = subracks_get_combination_offset(size);
+      const int count = wmg.count_by_size[size];
+      for (int idx = 0; idx < count; idx++) {
+        Equity scores[RACK_SIZE];
+        get_descending_tile_scores(
+            ld, &wmg.nonplaythrough_infos[offset + idx].subrack, scores);
+        for (int placement = 0; placement < num_placements; placement++) {
+          Equity score = int_to_equity(placements[placement].fixed_score);
+          for (int tile_idx = 0; tile_idx < size; tile_idx++) {
+            score +=
+                scores[tile_idx] * placements[placement].multipliers[tile_idx];
+          }
+          assert(wmp_move_gen_subrack_leave_kept(
+                     &wmg, offset + idx, &bounds,
+                     (int64_t)score +
+                         wmg.nonplaythrough_leave_values[offset + idx]) == 1);
+        }
+      }
+      for (int cutoff = 0; cutoff <= 200; cutoff += 10) {
+        const uint64_t kept = wmp_move_gen_get_leave_kept_subracks(
+            &wmg, offset, count, &bounds, int_to_equity(cutoff));
+        for (int idx = 0; idx < count; idx++) {
+          assert(((kept >> idx) & 1) ==
+                 wmp_move_gen_subrack_leave_kept(&wmg, offset + idx, &bounds,
+                                                 int_to_equity(cutoff)));
+        }
+      }
+    }
+  }
   rack_destroy(rack);
   game_destroy(game);
   config_destroy(config);
@@ -1131,6 +1230,7 @@ static void test_blank_word_cache(void) {
 void test_wmp_move_gen(void) {
   test_blank_word_cache();
   test_playthrough_preparation_after_rejection();
+  test_subrack_tile_bounds();
   test_wmp_maximum_playthrough_blocks();
   test_wmp_move_gen_inactive();
   test_shadow_playthrough_restoration();
