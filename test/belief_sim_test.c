@@ -1,12 +1,11 @@
 #include "belief_sim_test.h"
 
-#include "../src/def/game_history_defs.h"
+#include "../src/def/belief_defs.h"
 #include "../src/ent/alias_method.h"
 #include "../src/ent/encoded_rack.h"
 #include "../src/ent/game.h"
 #include "../src/ent/game_history.h"
 #include "../src/ent/inference_results.h"
-#include "../src/ent/move.h"
 #include "../src/ent/validated_move.h"
 #include "../src/impl/belief_features.h"
 #include "../src/impl/belief_sim.h"
