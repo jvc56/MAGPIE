@@ -16,9 +16,11 @@ make release
 ```
 
 This always discards old profile data and replaces `bin/magpie` with a
-profile-guided native build. The release profile comes from short static
-autoplay games using production WMP data. This was the fastest general
-profile across simulation, PlayChooser, endgame, and full PEG measurements.
+profile-guided native build. The release profile comes from short games using
+production WMP data: some simulate every play until the bag is empty, others
+solve the endgame. Their profiles are merged by weight
+(`PGO_RELEASE_WORKLOADS` in the Makefile). This was the fastest general profile
+across static autoplay, simulation, endgame, and PEG measurements.
 
 To build the optimized release without PGO:
 
