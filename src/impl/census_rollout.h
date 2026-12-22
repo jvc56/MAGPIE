@@ -72,20 +72,23 @@ uint64_t census_rollout_memory_bytes(const Game *game, int number_of_threads,
                                      int number_of_candidates);
 
 // Whether a census of census_bytes fits in this machine's memory, as
-// -scensus auto decides: within a quarter of physical_bytes, and within
+// -scensus auto decides: number_of_sims of them, for sims that run at once,
+// within a quarter of physical_bytes, and this one within
 // available_bytes less a reserve of CENSUS_ROLLOUT_MEMORY_RESERVE_BYTES for
 // the system and other programs. A negative available_bytes (where it cannot
 // be read) leaves the quarter alone.
-bool census_rollout_fits_in_memory(uint64_t census_bytes,
+bool census_rollout_fits_in_memory(uint64_t census_bytes, int number_of_sims,
                                    uint64_t physical_bytes,
                                    int64_t available_bytes);
 
 // For -scensus auto: whether the census of this sim fits in this machine's
 // memory, from what census_rollout_supports, census_rollout_memory_bytes and
 // census_rollout_fits_in_memory say, held_bytes being what a census already
-// holds for the sim (which it reuses).
+// holds for the sim (which it reuses), and number_of_sims the sims that may run
+// at once.
 bool census_rollout_auto_fits(const Game *game, int number_of_threads,
-                              int number_of_candidates, uint64_t held_bytes);
+                              int number_of_candidates, uint64_t held_bytes,
+                              int number_of_sims);
 
 // For -scensus auto: whether the candidates' tables are worth building.
 // Their entries are predicted from the position's table, at its root_entries

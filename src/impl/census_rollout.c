@@ -372,10 +372,11 @@ uint64_t census_rollout_memory_bytes(const Game *game, int number_of_threads,
   return lattice_tables + boards + worker_caches;
 }
 
-bool census_rollout_fits_in_memory(uint64_t census_bytes,
+bool census_rollout_fits_in_memory(uint64_t census_bytes, int number_of_sims,
                                    uint64_t physical_bytes,
                                    int64_t available_bytes) {
-  if (census_bytes > physical_bytes / 4) {
+  assert(number_of_sims >= 1);
+  if (census_bytes > physical_bytes / 4 / (uint64_t)number_of_sims) {
     return false;
   }
   if (available_bytes < 0) {
@@ -387,7 +388,8 @@ bool census_rollout_fits_in_memory(uint64_t census_bytes,
 }
 
 bool census_rollout_auto_fits(const Game *game, int number_of_threads,
-                              int number_of_candidates, uint64_t held_bytes) {
+                              int number_of_candidates, uint64_t held_bytes,
+                              int number_of_sims) {
   const uint64_t census_bytes = census_rollout_memory_bytes(
       game, number_of_threads, number_of_candidates);
   if (census_bytes == 0) {
@@ -401,8 +403,9 @@ bool census_rollout_auto_fits(const Game *game, int number_of_threads,
   if (available_bytes >= 0) {
     available_bytes += (int64_t)held_bytes;
   }
-  return census_rollout_fits_in_memory(
-      census_bytes, get_search_memory_budget_base(), available_bytes);
+  return census_rollout_fits_in_memory(census_bytes, number_of_sims,
+                                       get_search_memory_budget_base(),
+                                       available_bytes);
 }
 
 // The bytes of a table's arrays, number_of_words being its bitmap's.

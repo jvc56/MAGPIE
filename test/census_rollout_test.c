@@ -9,6 +9,7 @@
 #include "../src/def/players_data_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/def/static_eval_defs.h"
+#include "../src/ent/autoplay_results.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
@@ -20,6 +21,7 @@
 #include "../src/ent/players_data.h"
 #include "../src/ent/pool_shift.h"
 #include "../src/ent/rack.h"
+#include "../src/ent/sim_args.h"
 #include "../src/ent/sim_results.h"
 #include "../src/impl/census_rollout.h"
 #include "../src/impl/config.h"
@@ -94,7 +96,15 @@ enum {
   CENSUS_ROLLOUT_TEST_TABLE_STEP = 15,
   CENSUS_ROLLOUT_TEST_LONG_LENGTH = (RACK_SIZE * 3) + 1,
   CENSUS_ROLLOUT_TEST_SWITCHED_TABLES = 4,
+  // The games of each autoplay run compared with and without the census.
+  CENSUS_ROLLOUT_AUTOPLAY_GAMES = 2,
 };
+
+// Small sims, from the turn the bag is low enough that a census is quick to
+// build.
+#define CENSUS_ROLLOUT_AUTOPLAY_SETTINGS                                       \
+  "-s1 equity -s2 equity -r1 all -r2 all -threads 1 -plies 2 -numplays 4 "     \
+  "-it 200 -minp 10 -scond none -sinfer false -apstaticbag 30"
 
 // The bags of the positions: a full one, where the census is built from the
 // most anchors, and emptier ones, down to bags whose plays get pre-endgame
@@ -863,18 +873,21 @@ static void test_census_rollout_auto(void) {
   // Within a quarter of the physical memory, and what is available less the
   // reserve; an unknown available leaves the quarter alone.
   const uint64_t gigabyte = 1000000000ULL;
-  assert(census_rollout_fits_in_memory(gigabyte, 16 * gigabyte,
+  assert(census_rollout_fits_in_memory(gigabyte, 1, 16 * gigabyte,
                                        (int64_t)(8 * gigabyte)));
-  assert(!census_rollout_fits_in_memory(gigabyte, 3 * gigabyte,
+  assert(!census_rollout_fits_in_memory(gigabyte, 1, 3 * gigabyte,
                                         (int64_t)(8 * gigabyte)));
-  assert(!census_rollout_fits_in_memory(gigabyte, 16 * gigabyte,
+  assert(!census_rollout_fits_in_memory(gigabyte, 1, 16 * gigabyte,
                                         (int64_t)(gigabyte + gigabyte / 2)));
-  assert(!census_rollout_fits_in_memory(gigabyte, 16 * gigabyte,
+  assert(!census_rollout_fits_in_memory(gigabyte, 1, 16 * gigabyte,
                                         (int64_t)(gigabyte / 2)));
-  assert(census_rollout_fits_in_memory(gigabyte, 16 * gigabyte,
+  assert(census_rollout_fits_in_memory(gigabyte, 1, 16 * gigabyte,
                                        (int64_t)(2 * gigabyte)));
-  assert(census_rollout_fits_in_memory(gigabyte, 4 * gigabyte, -1));
-  assert(!census_rollout_fits_in_memory(gigabyte + 1, 4 * gigabyte, -1));
+  assert(census_rollout_fits_in_memory(gigabyte, 1, 4 * gigabyte, -1));
+  assert(!census_rollout_fits_in_memory(gigabyte + 1, 1, 4 * gigabyte, -1));
+  // Sims that run at once share the quarter.
+  assert(census_rollout_fits_in_memory(gigabyte, 4, 16 * gigabyte, -1));
+  assert(!census_rollout_fits_in_memory(gigabyte, 5, 16 * gigabyte, -1));
 
   // 1000 entries over 10 anchors predict 10000 for 100 candidate anchors,
   // which 60 entries a ply pay for in 84 rollouts of 2 plies or more (only
@@ -1090,6 +1103,66 @@ static void test_census_rollout_root_cache_keys(void) {
   rack_destroy(first);
 }
 
+// Autoplay's results for a game of sims, given its settings and -scensus.
+static char *census_rollout_autoplay_results(const char *settings,
+                                             const char *census_setting) {
+  Config *config = config_create_or_die(settings);
+  char *command =
+      get_formatted_string("autoplay games %d -gp false -seed 5 -scensus %s",
+                           CENSUS_ROLLOUT_AUTOPLAY_GAMES, census_setting);
+  load_and_exec_config_or_die(config, command);
+  free(command);
+  char *results = autoplay_results_to_string(
+      config_get_autoplay_results(config), false, false);
+  config_destroy(config);
+  return results;
+}
+
+// Autoplay's sims take -scensus, and play the same games with it: also when the
+// census cannot steer them, because the players do not share their words or a
+// player's rollouts have a PAT term the census cannot steer, and it is true.
+static void test_census_rollout_autoplay(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -pat CSW21 -wmp true -threads 4 -plies 2 -numplays 3 "
+      "-mtmode pgp -scensus auto -patrolloutfast1 false");
+  SimArgs sim_args;
+  config_fill_autoplay_player_sim_args(config, 0, &sim_args);
+  assert(!sim_args.use_census_rollout);
+  config_fill_autoplay_player_sim_args(config, 1, &sim_args);
+  assert(sim_args.use_census_rollout && sim_args.census_rollout_auto);
+  // Each of the threads plays its own games, with a census for its sims.
+  assert(sim_args.census_rollout_sims_at_once == 4);
+  load_and_exec_config_or_die(config, "set -mtmode igp -scensus true");
+  config_fill_autoplay_player_sim_args(config, 1, &sim_args);
+  assert(sim_args.use_census_rollout && !sim_args.census_rollout_auto);
+  assert(sim_args.census_rollout_sims_at_once == 1);
+  load_and_exec_config_or_die(config, "set -scensus false");
+  config_fill_autoplay_player_sim_args(config, 1, &sim_args);
+  assert(!sim_args.use_census_rollout);
+  config_destroy(config);
+
+  const char *const settings[] = {
+      "set -lex CSW21 -pat CSW21 -wmp true " CENSUS_ROLLOUT_AUTOPLAY_SETTINGS,
+      "set -lex CSW21 -pat CSW21 -wmp true -patrolloutfast1 "
+      "false " CENSUS_ROLLOUT_AUTOPLAY_SETTINGS,
+      "set -l1 CSW21 -l2 NWL20 -k1 CSW21 -k2 NWL20 -wmp "
+      "true " CENSUS_ROLLOUT_AUTOPLAY_SETTINGS,
+  };
+  for (size_t settings_idx = 0;
+       settings_idx < sizeof(settings) / sizeof(settings[0]); settings_idx++) {
+    char *plain =
+        census_rollout_autoplay_results(settings[settings_idx], "false");
+    char *steered =
+        census_rollout_autoplay_results(settings[settings_idx], "true");
+    assert_strings_equal(plain, steered);
+    free(plain);
+    free(steered);
+  }
+}
+
 void test_census_rollout(void) {
   test_census_rollout_root_cache_keys();
   test_census_rollout_moves_match_plain();
@@ -1103,6 +1176,7 @@ void test_census_rollout(void) {
   test_census_rollout_sim_matches_plain_with_tables();
   test_census_rollout_refuses_pat();
   test_census_rollout_auto();
+  test_census_rollout_autoplay();
 }
 
 // Single-threaded sims of four positions of a CSW24 game, with and without
