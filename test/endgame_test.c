@@ -64,6 +64,11 @@ static const char *const FIXED_DEPTH_CGP =
     "9A1PIXY/9S1L3/2ToWNLETS1O3/9U1DA1R/3GERANIAL1U1I/9g2T1C/8WE2OBI/"
     "6EMU4ON/6AID3GO1/5HUN4ET1/4ZA1T4ME1/1Q1FAKEY3JOES/FIVE1E5IT1C/"
     "5SPORRAN2A/6ORE2N2D BGIV/DEHILOR 384/389 0 -lex NWL20";
+// The same for a position whose opponent is stuck with the Q and the W.
+static const char *const FIXED_DEPTH_STUCK_CGP =
+    "cgp OUTREmER4DZO/EPEE3E1MOVIE1/2MAInSTAY2VAN/HEEL3R2FUEL1/7A7/"
+    "5CRINGINGS1/4L2N5A1/2AXOIDS3WINY/2BUB8T1/4UH7E1/4LI7R1/3DEN7OK/"
+    "2JO1D8A/2OI10F/COTTA9S AIRT/GPQW 469/454 0 -lex CSW21";
 
 // Helper: append [Px wins by Y] / [Tie] based on spread delta
 static void append_outcome(StringBuilder *sb, const Game *game,
@@ -1050,16 +1055,28 @@ static int solve_fixed_depth(const Config *config, int plies, int threads,
                                  budget, with_callback, depth_mask, nodes);
 }
 
-// A fixed-depth solve with no clock or budget steps by two from its target
-// depth (1, 2, 4 for four plies; 1, 3, 5 for five). At one thread it must
-// return the same score as plain iterative deepening, which a movegen budget
-// too large to run out forces, while searching fewer nodes. A per-ply callback
-// hears each depth searched: a stepped solve reports 1, 3 and 5, and a solve
-// under a budget reports every depth. A multi-PV solve steps too, and must
-// rank the same values as one that searches every depth. A four-thread
-// stepped solve, whose helpers start deeper, must return the same score, and
-// with a callback must report the target depth even when a helper completes
-// it first.
+// Checks that a stepped solve to FIXED_DEPTH_MAX_PLIES searched the depths in
+// depth_mask: 1, 2, 4 and 5, or 1, 3 and 5 when the opponent holds a stuck
+// tile.
+static void assert_stepped_depths(uint32_t depth_mask, bool opp_is_stuck) {
+  for (int depth = 1; depth <= FIXED_DEPTH_MAX_PLIES; depth++) {
+    const bool is_odd = (depth & 1) != 0;
+    const bool searched =
+        depth == 1 || depth == FIXED_DEPTH_MAX_PLIES || is_odd == opp_is_stuck;
+    assert(((depth_mask & (1U << depth)) != 0) == searched);
+  }
+}
+
+// A fixed-depth solve with no clock or budget skips depths on the way to its
+// target (it searches 1, 2, 4 for four plies; 1, 2, 4, 5 for five). At one
+// thread it must return the same score as plain iterative deepening, which a
+// movegen budget too large to run out forces, while searching fewer nodes. A
+// per-ply callback hears each depth searched: a stepped solve reports 1, 2, 4
+// and 5, and a solve under a budget reports every depth. A multi-PV solve steps
+// too, and must rank the same values as one that searches every depth. A
+// four-thread stepped solve, whose helpers start deeper, must return the same
+// score, and with a callback must report the target depth even when a helper
+// completes it first.
 static void test_fixed_depth_stepping(void) {
   Config *config = config_create_or_die("set -s1 score -s2 score");
   load_and_exec_config_or_die(config, FIXED_DEPTH_CGP);
@@ -1085,11 +1102,7 @@ static void test_fixed_depth_stepping(void) {
       solve_fixed_depth(config, FIXED_DEPTH_MAX_PLIES, 1, /*budget=*/NULL,
                         /*with_callback=*/true, &depth_mask, &nodes);
   assert(callback_score == plain_score);
-  for (int depth = 1; depth <= FIXED_DEPTH_MAX_PLIES; depth++) {
-    const bool searched =
-        depth == 1 || ((FIXED_DEPTH_MAX_PLIES - depth) & 1) == 0;
-    assert(((depth_mask & (1U << depth)) != 0) == searched);
-  }
+  assert_stepped_depths(depth_mask, /*opp_is_stuck=*/false);
   MovegenBudget callback_budget;
   movegen_budget_init(&callback_budget, UINT64_MAX);
   const int budget_callback_score =
@@ -1114,11 +1127,7 @@ static void test_fixed_depth_stepping(void) {
   (void)solve_fixed_depth_top_k(config, FIXED_DEPTH_MAX_PLIES, 1,
                                 FIXED_DEPTH_TOP_K, /*budget=*/NULL,
                                 /*with_callback=*/true, &depth_mask, &nodes);
-  for (int depth = 1; depth <= FIXED_DEPTH_MAX_PLIES; depth++) {
-    const bool searched =
-        depth == 1 || ((FIXED_DEPTH_MAX_PLIES - depth) & 1) == 0;
-    assert(((depth_mask & (1U << depth)) != 0) == searched);
-  }
+  assert_stepped_depths(depth_mask, /*opp_is_stuck=*/false);
   assert(endgame_results_get_num_pvs(endgame_results) == FIXED_DEPTH_TOP_K);
   for (int pv_idx = 0; pv_idx < FIXED_DEPTH_TOP_K; pv_idx++) {
     assert(endgame_results_get_multi_pvs(endgame_results)[pv_idx].score ==
@@ -1133,6 +1142,11 @@ static void test_fixed_depth_stepping(void) {
       /*with_callback=*/true, &depth_mask, &nodes);
   assert(threaded_callback_score == plain_score);
   assert((depth_mask & (1U << FIXED_DEPTH_MAX_PLIES)) != 0);
+  // An opponent stuck with the Q and the W.
+  load_and_exec_config_or_die(config, FIXED_DEPTH_STUCK_CGP);
+  (void)solve_fixed_depth(config, FIXED_DEPTH_MAX_PLIES, 1, /*budget=*/NULL,
+                          /*with_callback=*/true, &depth_mask, &nodes);
+  assert_stepped_depths(depth_mask, /*opp_is_stuck=*/true);
   config_destroy(config);
 }
 
@@ -1180,11 +1194,7 @@ static void test_keep_one_tile_bound(void) {
     const char *cgp;
     int value;
   } cases[] = {
-      {"cgp "
-       "OUTREmER4DZO/EPEE3E1MOVIE1/2MAInSTAY2VAN/HEEL3R2FUEL1/7A7/"
-       "5CRINGINGS1/4L2N5A1/2AXOIDS3WINY/2BUB8T1/4UH7E1/4LI7R1/3DEN7OK/"
-       "2JO1D8A/2OI10F/COTTA9S AIRT/GPQW 469/454 0 -lex CSW21",
-       57},
+      {FIXED_DEPTH_STUCK_CGP, 57},
       {"cgp "
        "15/12B2/6INTRADOS1/2RETINUE3A2/10DATO1/9KALIF1/7WAY2E2/VOE3FEM6/"
        "2ZE1VEXILS4/1QIN2HERON4/TANTrUM2BY4/1PEE1GEO7/1I1R3PHATIC2/"
@@ -1342,12 +1352,12 @@ void test_endgame_pass_transposition_depth(void) {
 // solves meet such bounds when a helper stores one, and the displayed line
 // then showed a "|" partway through a line the solve had proven to the end of
 // the game. This plants such a bound: it solves once, turns the line's entry
-// two moves in into a bound of type bound_flag at the same value, whose move
-// is a pass, and solves again. The search's line now stops short, and the
+// bound_move_idx moves in into a lower bound at the same value, whose move is a
+// pass, and solves again. The search's line now stops short, and the
 // displayed line must still be searched to the end of the game.
 static void assert_display_completes_short_pv(int plies,
                                               bool forced_pass_bypass,
-                                              int bound_flag,
+                                              int bound_move_idx,
                                               bool incremental_movegen) {
   // From cross-tables annotated game 35333: the opponent is stuck with the J,
   // and the player on turn plays EEFL one tile at a time.
@@ -1387,10 +1397,12 @@ static void assert_display_completes_short_pv(int plies,
   assert(solved_line.num_moves == line_length);
   assert(solved_line.negamax_depth == line_length);
 
-  // The player on turn again, after 7A E(AN) and the opponent's pass.
+  // The player on turn again, after its play and the opponent's pass, or two of
+  // each.
+  assert(bound_move_idx % 2 == 0);
   const int solving_player = game_get_player_on_turn_index(game);
   Game *line_game = game_duplicate(game);
-  for (int move_idx = 0; move_idx < 2; move_idx++) {
+  for (int move_idx = 0; move_idx < bound_move_idx; move_idx++) {
     Move move;
     small_move_to_move(&move, &solved_line.moves[move_idx],
                        game_get_board(line_game));
@@ -1403,13 +1415,12 @@ static void assert_display_completes_short_pv(int plies,
       /*their_turn=*/false, game_get_consecutive_scoreless_turns(line_game));
   game_destroy(line_game);
   const TTEntry line_entry = transposition_table_lookup(tt, node_key);
-  assert(ttentry_flag(line_entry) == TT_EXACT);
+  assert(ttentry_valid(line_entry));
   SmallMove pass;
   small_move_set_as_pass(&pass);
   const TTEntry planted_bound = {
       .score = ttentry_score(line_entry),
-      .flag_and_depth =
-          (uint8_t)((bound_flag << 6) + ttentry_depth(line_entry)),
+      .flag_and_depth = (uint8_t)((TT_LOWER << 6) + ttentry_depth(line_entry)),
       .tiny_move = pass.tiny_move};
   transposition_table_store(tt, node_key, planted_bound);
 
@@ -1435,20 +1446,24 @@ static void assert_display_completes_short_pv(int plies,
 }
 
 static void test_display_completes_short_pv(void) {
-  assert_display_completes_short_pv(10, /*forced_pass_bypass=*/false, TT_LOWER,
+  assert_display_completes_short_pv(10, /*forced_pass_bypass=*/false,
+                                    /*bound_move_idx=*/2,
                                     /*incremental_movegen=*/false);
   // The search from partway down the line cannot derive its move lists from
   // lists the walk down the line never built.
-  assert_display_completes_short_pv(10, /*forced_pass_bypass=*/false, TT_LOWER,
+  assert_display_completes_short_pv(10, /*forced_pass_bypass=*/false,
+                                    /*bound_move_idx=*/2,
                                     /*incremental_movegen=*/true);
   // With the bypass, the opponent's passes are forced and spend no ply, so
-  // four plies search the whole game. An upper bound cuts the line after
-  // 7A E(AN), pass, A6 E(ECHING): three moves, but two plies, so the search
-  // from there has two plies left. Counting the pass as a ply would leave it
-  // one, which stops at A5 L(EECHING).
-  assert_display_completes_short_pv(4, /*forced_pass_bypass=*/true, TT_UPPER,
+  // four plies search the whole game. A bound two moves later cuts the line
+  // after 7A E(AN), pass, A6 E(ECHING), pass, A5 L(EECHING): five moves, but
+  // three plies, so the search from there has a ply left. Counting the passes
+  // as plies would leave it none.
+  assert_display_completes_short_pv(4, /*forced_pass_bypass=*/true,
+                                    /*bound_move_idx=*/4,
                                     /*incremental_movegen=*/false);
-  assert_display_completes_short_pv(4, /*forced_pass_bypass=*/true, TT_UPPER,
+  assert_display_completes_short_pv(4, /*forced_pass_bypass=*/true,
+                                    /*bound_move_idx=*/4,
                                     /*incremental_movegen=*/true);
 }
 
