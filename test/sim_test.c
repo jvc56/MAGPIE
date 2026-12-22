@@ -2366,6 +2366,47 @@ static void test_sim_starved_plays_top_static_play(void) {
   config_destroy(config);
 }
 
+// The move generations of a sim of the position of the game after num_events
+// events, with its inference of the opponent's play steered or not.
+static uint64_t count_inferring_sim_movegens(Config *config, int num_events,
+                                             bool steers) {
+  char *command = get_formatted_string("goto %d", num_events);
+  load_and_exec_config_or_die(config, command);
+  free(command);
+  load_and_exec_config_or_die(config, steers ? "set -isteer true"
+                                             : "set -isteer false");
+  load_and_exec_config_or_die(config, "gen");
+  gen_start_counting_movegens();
+  const uint64_t movegens_before = gen_get_movegen_count();
+  load_and_exec_config_or_die(config, "sim");
+  const uint64_t num_movegens = gen_get_movegen_count() - movegens_before;
+  gen_stop_counting_movegens();
+  return num_movegens;
+}
+
+// Once the bag is empty the opponent holds every unseen tile, so a sim leaves
+// the steering out of its inference. With tiles left it steers.
+static void test_sim_steers_only_unknown_racks(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -threads 1 -numplays 2 "
+      "-plies 2 -it 20 -minp 1 -scond none -sinfer true -inftemp 2 "
+      "-isteerracks 20 -isteerrollouts 2 -isteerbag 20");
+  load_and_exec_config_or_die(config,
+                              "load testdata/gcgs/success_standard.gcg");
+  // The 23rd event's play takes the last tiles in the bag and keeps three.
+  const uint64_t known_rack_steered =
+      count_inferring_sim_movegens(config, 23, true);
+  const uint64_t known_rack_unsteered =
+      count_inferring_sim_movegens(config, 23, false);
+  assert(known_rack_steered == known_rack_unsteered);
+  const uint64_t unknown_rack_steered =
+      count_inferring_sim_movegens(config, 22, true);
+  const uint64_t unknown_rack_unsteered =
+      count_inferring_sim_movegens(config, 22, false);
+  assert(unknown_rack_steered > unknown_rack_unsteered);
+  config_destroy(config);
+}
+
 void test_sim(void) {
   const char *sim_perf_iters = getenv("SIM_PERF_ITERS");
   if (sim_perf_iters) {
@@ -2385,6 +2426,7 @@ void test_sim(void) {
     test_play_similarity();
     perf_test_multithread_sim();
     test_sim_with_inference();
+    test_sim_steers_only_unknown_racks();
     test_sim_with_inference_cutoff();
     test_sim_first_move_ignores_interrupted_inference();
     test_sim_with_precomputed_inference();

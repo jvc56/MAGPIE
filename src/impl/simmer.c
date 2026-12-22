@@ -371,7 +371,15 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
             sim_args->belief_report);
       }
       if (!belief_used) {
-        infer(&sim_args->inference_args, &((*sim_ctx)->inference_ctx),
+        // With no tiles left in the bag the opponent holds every unseen one,
+        // whichever of them they kept, so the rollouts are the same however
+        // well that is inferred, and steering, most of a late inference's
+        // work, is left out.
+        InferenceArgs unsteered_args = *inference_args;
+        if (game_get_real_bag_size(sim_args->game) == 0) {
+          unsteered_args.steer_racks = 0;
+        }
+        infer(&unsteered_args, &((*sim_ctx)->inference_ctx),
               sim_args->inference_results, error_stack);
       }
       inference_results_set_elapsed_seconds(
