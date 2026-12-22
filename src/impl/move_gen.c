@@ -349,6 +349,17 @@ void gen_reset_slots_high_water(void) {
   cpthread_mutex_unlock(&cache_mutex);
 }
 
+// Whether, sorting by equity, a play already found beats the exchange that
+// keeps a leave worth leave_value. An exchange's equity is its leave value plus
+// the (<= 0, exactly known) PAT baseline; the cutoff already includes the best
+// move's defense term, so compare like with like or every exchange within the
+// baseline of the cutoff gets needlessly recorded.
+static inline bool gen_exchange_is_beaten(const MoveGen *gen,
+                                          Equity leave_value) {
+  return better_play_has_been_found(
+      gen, leave_value + pat_eval_non_placement_penalty(gen->pat_ctx));
+}
+
 static inline void record_exchange(MoveGen *gen) {
   switch (gen->move_record_type) {
   case MOVE_RECORD_ALL:
@@ -357,16 +368,10 @@ static inline void record_exchange(MoveGen *gen) {
     break;
   case MOVE_RECORD_WITHIN_X_EQUITY_OF_BEST:
   case MOVE_RECORD_BEST:
-    if (gen->move_sort_type == MOVE_SORT_EQUITY) {
-      // An exchange's equity is its leave value plus the (<= 0, exactly
-      // known) PAT baseline; the cutoff already includes the best
-      // move's defense term, so compare like with like or every exchange
-      // within the baseline of the cutoff gets needlessly recorded.
-      const Equity leave_value = leave_map_get_current_value(&gen->leave_map) +
-                                 pat_eval_non_placement_penalty(gen->pat_ctx);
-      if (better_play_has_been_found(gen, leave_value)) {
-        return;
-      }
+    if (gen->move_sort_type == MOVE_SORT_EQUITY &&
+        gen_exchange_is_beaten(gen,
+                               leave_map_get_current_value(&gen->leave_map))) {
+      return;
     }
     break;
   case MOVE_RECORD_BEST_SMALL:
@@ -392,99 +397,133 @@ static inline void record_exchange(MoveGen *gen) {
       BOARD_HORIZONTAL_DIRECTION, gen->exchange_strip);
 }
 
-// Look up leave values for all subsets of the player's rack and if add_exchange
-// is true, record exchange moves for them. KLV indices are retained to speed up
-// lookup of leaves with common lexicographical "prefixes".
-void generate_exchange_moves(MoveGen *gen, Rack *leave, uint32_t node_index,
-                             uint32_t word_index, MachineLetter ml,
-                             bool add_exchange) {
-  const int ld_size = ld_get_size(&gen->ld);
-  while (ml < ld_size && rack_get_letter(&gen->player_rack, ml) == 0) {
-    ml++;
-  }
-  if (ml == ld_size) {
-    const int number_of_letters_on_rack =
-        rack_get_total_letters(&gen->player_rack);
-    if (number_of_letters_on_rack > 0) {
-      Equity value = 0;
-      if (word_index != KLV_UNFOUND_INDEX) {
-        value = klv_get_indexed_leave_value(gen->klv, word_index - 1);
-      }
-      leave_map_set_current_value(&gen->leave_map, value);
-      if (value > gen->best_leaves[rack_get_total_letters(leave)]) {
-        gen->best_leaves[rack_get_total_letters(leave)] = value;
-      }
-      if (add_exchange) {
-        record_exchange(gen);
-      }
-    }
-  } else {
-    generate_exchange_moves(gen, leave, node_index, word_index, ml + 1,
-                            add_exchange);
-    const uint16_t num_this = rack_get_letter(&gen->player_rack, ml);
-    for (uint16_t i = 0; i < num_this; i++) {
-      rack_add_letter(leave, ml);
-      leave_map_take_letter_and_update_complement_index(&gen->leave_map,
-                                                        &gen->player_rack, ml);
-      uint32_t sibling_word_index;
-      node_index = increment_node_to_ml(gen->klv, node_index, word_index,
-                                        &sibling_word_index, ml);
-      word_index = sibling_word_index;
-      uint32_t child_word_index;
-      node_index =
-          follow_arc(gen->klv, node_index, word_index, &child_word_index);
-      word_index = child_word_index;
-      generate_exchange_moves(gen, leave, node_index, word_index, ml + 1,
-                              add_exchange);
-    }
+// A walk of the KLV over the leaves of a rack (see gen_look_up_leaves).
+typedef struct LeaveWalk {
+  const KLV *klv;
+  // The rack's distinct letters in order, how many it has of each, and the
+  // leave map's bit for the first of each.
+  MachineLetter letters[RACK_SIZE];
+  uint8_t counts[RACK_SIZE];
+  uint8_t first_bits[RACK_SIZE];
+  int num_letters;
+  int full_rack_index;
+  Equity *leave_values;
+  Equity *best_leaves;
+  BestExchange best_exchange;
+} LeaveWalk;
 
-    rack_take_letters(leave, ml, num_this);
-    for (int i = 0; i < num_this; i++) {
-      leave_map_add_letter_and_update_complement_index(&gen->leave_map,
-                                                       &gen->player_rack, ml);
-    }
+static inline void leave_walk_record(LeaveWalk *walk, int map_index,
+                                     int leave_size, Equity value) {
+  walk->leave_values[map_index] = value;
+  if (value > walk->best_leaves[leave_size]) {
+    walk->best_leaves[leave_size] = value;
+  }
+  if (value > walk->best_exchange.leave_value) {
+    walk->best_exchange = (BestExchange){
+        .leave_value = value, .map_index = map_index, .is_tied = false};
+  } else if (value == walk->best_exchange.leave_value) {
+    walk->best_exchange.is_tied = true;
   }
 }
 
-// Variant of generate_exchange_moves used when the leave map already holds
-// this rack's leave values (from the per-thread KLV-leaves cache). Enumerates
-// the same canonical subsets as generate_exchange_moves (so
-// leave_map.current_index moves through the same sequence of values and
-// best_leaves is updated in the same way), but skips the KLV/KWG traversal
-// entirely: leave_map_get_current_value returns the right value at each leaf.
-static void generate_exchange_moves_from_table(MoveGen *gen, Rack *leave,
-                                               MachineLetter ml,
-                                               bool add_exchange) {
+// Looks up the leave of map_index, which has leave_size tiles, and every leave
+// that adds to it more of the rack's letters from letter_idx on, the first of
+// which it has num_kept of already. word_index is one past the leave's index in
+// the KLV, or KLV_UNFOUND_INDEX, and node_index the first of the nodes that
+// continue it there, or 0. Those are in letter order, as the rack's letters
+// are, so one pass over them finds every letter that can come next.
+static void leave_walk_from(LeaveWalk *walk, int letter_idx, int num_kept,
+                            uint32_t node_index, uint32_t word_index,
+                            int map_index, int leave_size) {
+  if (map_index != walk->full_rack_index) {
+    leave_walk_record(
+        walk, map_index, leave_size,
+        word_index == KLV_UNFOUND_INDEX
+            ? 0
+            : klv_get_indexed_leave_value(walk->klv, word_index - 1));
+  }
+  const KLV *klv = walk->klv;
+  for (; letter_idx < walk->num_letters; letter_idx++, num_kept = 0) {
+    if (num_kept == walk->counts[letter_idx]) {
+      continue;
+    }
+    const MachineLetter ml = walk->letters[letter_idx];
+    uint32_t next_node_index = 0;
+    uint32_t next_word_index = KLV_UNFOUND_INDEX;
+    while (node_index != 0) {
+      const uint32_t node = kwg_node(klv->kwg, node_index);
+      if (kwg_node_tile(node) >= ml) {
+        if (kwg_node_tile(node) == ml) {
+          next_node_index = kwg_node_arc_index(node);
+          next_word_index = word_index + 1;
+        }
+        break;
+      }
+      if (kwg_node_is_end(node)) {
+        node_index = 0;
+        break;
+      }
+      word_index +=
+          klv->word_counts[node_index] - klv->word_counts[node_index + 1];
+      node_index++;
+    }
+    leave_walk_from(
+        walk, letter_idx, num_kept + 1, next_node_index, next_word_index,
+        map_index | (1 << (walk->first_bits[letter_idx] + num_kept)),
+        leave_size + 1);
+  }
+}
+
+// Looks up the value of every leave of the player's rack but the whole rack,
+// into the leave map and best_leaves, and returns the best exchange.
+static BestExchange gen_look_up_leaves(MoveGen *gen) {
+  LeaveWalk walk = {.klv = gen->klv,
+                    .leave_values = gen->leave_map.leave_values,
+                    .best_leaves = gen->best_leaves,
+                    .best_exchange = {.leave_value = EQUITY_MIN_VALUE}};
+  int num_tiles = 0;
+  const int ld_size = ld_get_size(&gen->ld);
+  for (int ml = 0; ml < ld_size; ml++) {
+    const int count = rack_get_letter(&gen->player_rack, ml);
+    if (count > 0) {
+      walk.letters[walk.num_letters] = (MachineLetter)ml;
+      walk.counts[walk.num_letters] = (uint8_t)count;
+      walk.first_bits[walk.num_letters] = (uint8_t)num_tiles;
+      walk.num_letters++;
+      num_tiles += count;
+    }
+  }
+  walk.full_rack_index = (1 << num_tiles) - 1;
+  leave_walk_from(&walk, 0, 0, kwg_get_dawg_root_node_index(gen->klv->kwg), 0,
+                  0, 0);
+  return walk.best_exchange;
+}
+
+// Records every exchange that keeps the tiles of leave and any of the player's
+// tiles from ml on, with their leave values already in the leave map.
+static void gen_record_exchanges(MoveGen *gen, Rack *leave, MachineLetter ml) {
   const int ld_size = ld_get_size(&gen->ld);
   while (ml < ld_size && rack_get_letter(&gen->player_rack, ml) == 0) {
     ml++;
   }
   if (ml == ld_size) {
-    const int number_of_letters_on_rack =
-        rack_get_total_letters(&gen->player_rack);
-    if (number_of_letters_on_rack > 0) {
-      const Equity value = leave_map_get_current_value(&gen->leave_map);
-      if (value > gen->best_leaves[rack_get_total_letters(leave)]) {
-        gen->best_leaves[rack_get_total_letters(leave)] = value;
-      }
-      if (add_exchange) {
-        record_exchange(gen);
-      }
+    if (!rack_is_empty(&gen->player_rack)) {
+      record_exchange(gen);
     }
-  } else {
-    generate_exchange_moves_from_table(gen, leave, ml + 1, add_exchange);
-    const uint16_t num_this = rack_get_letter(&gen->player_rack, ml);
-    for (uint16_t i = 0; i < num_this; i++) {
-      rack_add_letter(leave, ml);
-      leave_map_take_letter_and_update_complement_index(&gen->leave_map,
-                                                        &gen->player_rack, ml);
-      generate_exchange_moves_from_table(gen, leave, ml + 1, add_exchange);
-    }
-    rack_take_letters(leave, ml, num_this);
-    for (int i = 0; i < num_this; i++) {
-      leave_map_add_letter_and_update_complement_index(&gen->leave_map,
-                                                       &gen->player_rack, ml);
-    }
+    return;
+  }
+  gen_record_exchanges(gen, leave, ml + 1);
+  const uint16_t num_this = rack_get_letter(&gen->player_rack, ml);
+  for (uint16_t i = 0; i < num_this; i++) {
+    rack_add_letter(leave, ml);
+    leave_map_take_letter_and_update_complement_index(&gen->leave_map,
+                                                      &gen->player_rack, ml);
+    gen_record_exchanges(gen, leave, ml + 1);
+  }
+  rack_take_letters(leave, ml, num_this);
+  for (uint16_t i = 0; i < num_this; i++) {
+    leave_map_add_letter_and_update_complement_index(&gen->leave_map,
+                                                     &gen->player_rack, ml);
   }
 }
 
@@ -3366,11 +3405,12 @@ static int gen_apply_pool_shift(MoveGen *gen) {
 // Records the exchange that keeps the subset at map_idx of the leave map,
 // with the rack and the leave map as the walks that record exchanges have
 // them, and puts them back.
-static void gen_record_exchange_at_map_index(MoveGen *gen, int map_idx) {
+static void gen_record_exchange_at_map_index(MoveGen *gen, int map_idx,
+                                             const MachineLetter *bit_tiles) {
   for (int bit_idx = 0; bit_idx < RACK_SIZE; bit_idx++) {
     if ((map_idx & (1 << bit_idx)) != 0) {
-      rack_take_letter(&gen->player_rack, gen->rack_shift->bit_tiles[bit_idx]);
-      rack_add_letter(&gen->leave, gen->rack_shift->bit_tiles[bit_idx]);
+      rack_take_letter(&gen->player_rack, bit_tiles[bit_idx]);
+      rack_add_letter(&gen->leave, bit_tiles[bit_idx]);
     }
   }
   leave_map_set_current_index(&gen->leave_map, map_idx);
@@ -3378,10 +3418,38 @@ static void gen_record_exchange_at_map_index(MoveGen *gen, int map_idx) {
   leave_map_set_current_index(&gen->leave_map, 0);
   for (int bit_idx = 0; bit_idx < RACK_SIZE; bit_idx++) {
     if ((map_idx & (1 << bit_idx)) != 0) {
-      rack_add_letter(&gen->player_rack, gen->rack_shift->bit_tiles[bit_idx]);
-      rack_take_letter(&gen->leave, gen->rack_shift->bit_tiles[bit_idx]);
+      rack_add_letter(&gen->player_rack, bit_tiles[bit_idx]);
+      rack_take_letter(&gen->leave, bit_tiles[bit_idx]);
     }
   }
+}
+
+// Records the exchanges of a rack whose leave values are in the leave map,
+// given the best of them.
+static void gen_record_exchanges_given_best(MoveGen *gen,
+                                            const BestExchange *best_exchange) {
+  if (rack_is_empty(&gen->player_rack)) {
+    return;
+  }
+  if (gen->move_record_type != MOVE_RECORD_BEST ||
+      gen->move_sort_type != MOVE_SORT_EQUITY || best_exchange->is_tied) {
+    gen_record_exchanges(gen, &gen->leave, 0);
+    return;
+  }
+  // Exchanges differ in equity only by their leave values, so none but the best
+  // can be the best move.
+  if (gen_exchange_is_beaten(gen, best_exchange->leave_value)) {
+    return;
+  }
+  MachineLetter bit_tiles[RACK_SIZE] = {0};
+  int num_tiles = 0;
+  const int ld_size = ld_get_size(&gen->ld);
+  for (int ml = 0; ml < ld_size; ml++) {
+    for (int copy = rack_get_letter(&gen->player_rack, ml); copy > 0; copy--) {
+      bit_tiles[num_tiles++] = (MachineLetter)ml;
+    }
+  }
+  gen_record_exchange_at_map_index(gen, best_exchange->map_index, bit_tiles);
 }
 
 // Fills the leave map of a pool-shifted generation, which has a full rack, a
@@ -3394,7 +3462,7 @@ static void gen_shift_leaves_and_record_exchanges(MoveGen *gen,
     return;
   }
   if (gen->move_record_type != MOVE_RECORD_BEST) {
-    generate_exchange_moves_from_table(gen, &gen->leave, 0, true);
+    gen_record_exchanges(gen, &gen->leave, 0);
     return;
   }
   // Only an exchange with the greatest leave value can be the best move.
@@ -3404,7 +3472,7 @@ static void gen_shift_leaves_and_record_exchanges(MoveGen *gen,
   for (int idx = best_exchange_idx; idx < rack_shift->count - 1; idx++) {
     const int map_idx = rack_shift->map_indices[idx];
     if (gen->leave_map.leave_values[map_idx] == best_exchange_value) {
-      gen_record_exchange_at_map_index(gen, map_idx);
+      gen_record_exchange_at_map_index(gen, map_idx, rack_shift->bit_tiles);
     }
   }
 }
@@ -3450,10 +3518,9 @@ void gen_look_up_leaves_and_record_exchanges(MoveGen *gen) {
   if (pool_shifted) {
     // Nothing to look up: see gen_shift_leaves_and_record_exchanges.
   } else if (check_leaves || add_exchange_now) {
-    // KLV-leaves cache fast path: when the leave_values and best_leaves for
-    // this rack have been computed by a previous KLV walk on this thread,
-    // memcpy them in, and record exchanges, when add_exchange asks for them,
-    // with generate_exchange_moves_from_table, skipping the KLV descent.
+    // KLV-leaves cache fast path: when a previous KLV walk on this thread has
+    // computed this rack's leave_values, best_leaves and best exchange, copy
+    // them in and skip the walk.
     // Unlike the WMP (gated by being NULL), this KLV-leaves cache is always
     // available, so it must consult bit_rack_compatible directly: its key is
     // a BitRack, unrepresentable for a too-large alphabet.
@@ -3467,27 +3534,26 @@ void gen_look_up_leaves_and_record_exchanges(MoveGen *gen) {
                      : 0;
     KlvLeavesCacheEntry *kle =
         kle_eligible ? &gen->klv_leaves_cache[kle_slot] : NULL;
+    BestExchange best_exchange;
     if (kle_eligible && kle->valid &&
         bit_rack_equals(&kle_bit_rack, &kle->key)) {
       memcpy(gen->leave_map.leave_values, kle->leave_values,
              sizeof(kle->leave_values));
       memcpy(gen->best_leaves, kle->best_leaves, sizeof(kle->best_leaves));
-      if (add_exchange_now) {
-        // Leaves are already in the leave map, so the variant without the
-        // KLV descent can record exchanges straight from memory.
-        generate_exchange_moves_from_table(gen, &gen->leave, 0, true);
-      }
+      best_exchange = kle->best_exchange;
     } else {
-      const uint32_t node_index = kwg_get_dawg_root_node_index(gen->klv->kwg);
-      generate_exchange_moves(gen, &gen->leave, node_index, 0, 0,
-                              add_exchange_now);
+      best_exchange = gen_look_up_leaves(gen);
       if (kle_eligible) {
         kle->key = kle_bit_rack;
         memcpy(kle->leave_values, gen->leave_map.leave_values,
                sizeof(kle->leave_values));
         memcpy(kle->best_leaves, gen->best_leaves, sizeof(kle->best_leaves));
+        kle->best_exchange = best_exchange;
         kle->valid = true;
       }
+    }
+    if (add_exchange_now) {
+      gen_record_exchanges_given_best(gen, &best_exchange);
     }
   }
 
@@ -4849,8 +4915,7 @@ void generate_moves(const MoveGenArgs *args) {
       // IMPORTANT: leave_values written by the enumeration read from
       // leave_map.leave_values, which is only populated when
       // gen_look_up_leaves_and_record_exchanges actually walked the leave
-      // space -- i.e. when (check_leaves || add_exchange) (the KLV walk ran
-      // generate_exchange_moves).
+      // space -- i.e. when (check_leaves || add_exchange) (the KLV walk ran).
       // Otherwise leave_map.leave_values retains stale values from a prior
       // rack and enumerating reads garbage. We only use the cache when
       // those values are known-fresh, on both write and read.
