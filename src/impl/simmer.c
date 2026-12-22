@@ -259,7 +259,13 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
         !bag_is_empty(game_get_bag(sim_args->game)) &&
         census_rollout_auto_fits(sim_args->game, sim_args->num_threads,
                                  move_list_get_count(sim_args->move_list),
-                                 held_bytes);
+                                 held_bytes,
+                                 sim_args->census_rollout_sims_at_once);
+  } else if (sim_args->use_census_rollout &&
+             !census_rollout_supports(sim_args->game)) {
+    // The census reads the first player's words and leaves, so steering a game
+    // whose players do not share them would change its moves.
+    sim_args->use_census_rollout = false;
   }
   if (sim_args->use_census_rollout &&
       sim_rollout_pat_excludes_census(sim_args)) {

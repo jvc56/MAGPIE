@@ -3410,8 +3410,11 @@ static void help_entry_fill(const Config *config, int token,
              "tiles, the players share a lexicon and leaves in a classic "
              "game, and the rollouts go without PAT or with board-only PAT "
              "(see 'patrolloutfast'); the sim's Census line says whether it "
-             "did. true always uses it, and needs patrolloutfast set to "
-             "true or patrollout to false; false never uses it.";
+             "did. true uses it for every sim it can steer, and needs "
+             "patrolloutfast set to true or patrollout to false; false never "
+             "uses it. It applies to the sim command and to autoplay's sims, "
+             "where the games played at once share the memory and a player "
+             "whose rollouts it cannot steer goes without it.";
       break;
     case ARG_TOKEN_USE_HEAT_MAP:
       usages[0] = "<true_or_false>";
@@ -4840,6 +4843,20 @@ static void config_set_sim_args_pat_rollout(const Config *config,
                                                          player_index);
   sim_args->pat_rollout_exact =
       players_data_get_pat_rollout_exact(config->players_data, player_index);
+}
+
+// Gives an autoplay player's sims the -scensus setting, for sims_at_once of
+// them running at once. Call after config_set_sim_args_pat_rollout: a player
+// whose rollouts have a PAT term the census cannot steer goes without it, as
+// auto does, since the sims would refuse it in the middle of the run.
+static void config_set_sim_args_autoplay_census(const Config *config,
+                                                int sims_at_once,
+                                                SimArgs *sim_args) {
+  sim_args->census_rollout_auto = config->sim_census_rollout_auto;
+  sim_args->use_census_rollout =
+      config->sim_census_rollout &&
+      (sim_args->pat_rollout_disabled || !sim_args->pat_rollout_exact);
+  sim_args->census_rollout_sims_at_once = sims_at_once;
 }
 
 // Sets the sim's recursive search args, and with RLAMC on, RLAMC's own
@@ -6589,6 +6606,10 @@ void config_fill_autoplay_args(const Config *config,
 
   config_set_sim_args_pat_rollout(config, 0, &autoplay_args->p1_sim_args);
   config_set_sim_args_pat_rollout(config, 1, &autoplay_args->p2_sim_args);
+  config_set_sim_args_autoplay_census(config, autoplay_args->num_threads,
+                                      &autoplay_args->p1_sim_args);
+  config_set_sim_args_autoplay_census(config, autoplay_args->num_threads,
+                                      &autoplay_args->p2_sim_args);
 
   autoplay_args->pat_label_plies = config->pat_label_plies;
 
