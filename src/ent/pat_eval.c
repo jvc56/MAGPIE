@@ -27,6 +27,10 @@
 static_assert(PAT_NUM_FEATURES <= UINT8_MAX + 1,
               "group feature indexes are bytes");
 
+// What multiplies a penalty in a unit's sort key (see
+// pat_eval_context_load_units), to leave room for the unit's index.
+enum { PAT_ORDER_KEY_UNITS = 1 << 16 };
+
 // The unit group of a context unit (see PAT_NUM_UNIT_GROUPS).
 static int pat_unit_group(const PATEvalContext *pat_eval_ctx, int unit_index) {
   const int num_premium_units = pat_eval_ctx->num_premium * 2;
@@ -111,18 +115,18 @@ static Equity pat_combine(int64_t worst, int64_t sum, double combine_gamma) {
   return (Equity)llround(combined);
 }
 
-static Equity pat_combine_unit_penalties(const Equity *unit_penalties,
-                                         int num_units, double combine_gamma) {
-  int64_t sum = 0;
-  int64_t worst = 0;
-  for (int unit_index = 0; unit_index < num_units; unit_index++) {
-    const int64_t penalty = unit_penalties[unit_index];
-    sum += penalty;
-    if (penalty < worst) {
-      worst = penalty;
+// The worst baseline penalty among the units not in reached_units, or 0 when
+// they have none.
+static int64_t pat_worst_unreached_penalty(const PATEvalContext *pat_eval_ctx,
+                                           const uint64_t *reached_units) {
+  for (int order_idx = 0; order_idx < pat_eval_ctx->num_penalized_units;
+       order_idx++) {
+    const int unit_index = pat_eval_ctx->units_by_penalty[order_idx];
+    if (!pat_mask_test(reached_units, unit_index)) {
+      return pat_eval_ctx->unit_penalty[unit_index];
     }
   }
-  return pat_combine(worst, sum, combine_gamma);
+  return 0;
 }
 
 // The moves affecting the units can at best zero out each affected unit's (<=
@@ -146,16 +150,21 @@ static Equity pat_units_penalty_bound(const PATEvalContext *pat_eval_ctx,
       bits &= bits - 1;
     }
   }
-  int64_t worst = 0;
-  for (int order_idx = 0; order_idx < pat_eval_ctx->num_penalized_units;
-       order_idx++) {
-    const int unit_index = pat_eval_ctx->units_by_penalty[order_idx];
-    if (!pat_mask_test(affected_units, unit_index)) {
-      worst = pat_eval_ctx->unit_penalty[unit_index];
-      break;
-    }
-  }
-  return pat_combine(worst, sum, pat_eval_ctx->weights->combine_gamma);
+  return pat_combine(pat_worst_unreached_penalty(pat_eval_ctx, affected_units),
+                     sum, pat_eval_ctx->weights->combine_gamma);
+}
+
+// pat_units_penalty_bound, scaled, for units whose baseline penalties are
+// already known to sum to reached_penalty.
+static Equity pat_reached_units_bound(const PATEvalContext *pat_eval_ctx,
+                                      const uint64_t *reached_units,
+                                      int64_t reached_penalty) {
+  const Equity bound =
+      pat_combine(pat_worst_unreached_penalty(pat_eval_ctx, reached_units),
+                  pat_eval_ctx->total_unit_penalty - reached_penalty,
+                  pat_eval_ctx->weights->combine_gamma);
+  assert(bound == pat_units_penalty_bound(pat_eval_ctx, reached_units));
+  return pat_eval_scaled(pat_eval_ctx, bound);
 }
 
 void pat_eval_context_disable(PATEvalContext *pat_eval_ctx) {
@@ -493,6 +502,12 @@ static void pat_eval_context_load_units(
   }
   // Only the leave credit reads the hook letters (see unit_hook_letters).
   const bool has_discount = weights->own_asset_discount > 0.0;
+  // For the lane bounds: the total baseline penalty of the units that a move in
+  // each row or column could affect, kept as differences from the lane before.
+  // A unit is affected from consecutive lanes, so its penalty is added at the
+  // first and taken off after the last.
+  int64_t reached_by_row[BOARD_DIM + 1] = {0};
+  int64_t reached_by_col[BOARD_DIM + 1] = {0};
   for (int unit_index = 0; unit_index < pat_eval_ctx->num_units; unit_index++) {
     int32_t unit_features[PAT_NUM_FEATURES];
     memset(unit_features, 0, sizeof(unit_features));
@@ -528,6 +543,14 @@ static void pat_eval_context_load_units(
     for (int idx = extent_lo; idx <= extent_hi; idx++) {
       pat_mask_set(extent_masks[idx], unit_index);
     }
+    const bool horizontal = dir == BOARD_HORIZONTAL_DIRECTION;
+    int64_t *halo_sums = horizontal ? reached_by_row : reached_by_col;
+    int64_t *extent_sums = horizontal ? reached_by_col : reached_by_row;
+    const Equity unit_penalty = pat_eval_ctx->unit_penalty[unit_index];
+    halo_sums[lane > 0 ? lane - 1 : 0] += unit_penalty;
+    halo_sums[lane + 2 < BOARD_DIM ? lane + 2 : BOARD_DIM] -= unit_penalty;
+    extent_sums[extent_lo] += unit_penalty;
+    extent_sums[extent_hi + 1] -= unit_penalty;
   }
   // Reverse index of unit_hook_letters: bit u of units_by_hook_letter[L] set
   // exactly when unit u's baseline scan found a live hook or floater route
@@ -555,6 +578,7 @@ static void pat_eval_context_load_units(
   // A unit without one adds nothing to the total and is never the worst, so
   // it is left out of the order. Insertion sort: a few dozen units, once
   // per position.
+  int64_t order_keys[PAT_MAX_SCAN_UNITS];
   int64_t total_unit_penalty = 0;
   int num_penalized = 0;
   pat_mask_clear(pat_eval_ctx->penalized_units);
@@ -565,23 +589,27 @@ static void pat_eval_context_load_units(
     }
     pat_mask_set(pat_eval_ctx->penalized_units, unit_index);
     total_unit_penalty += penalty;
+    // The penalty above the unit's index: sorting these sorts by both.
+    const int64_t order_key =
+        (int64_t)penalty * PAT_ORDER_KEY_UNITS + unit_index;
     int order_idx = num_penalized++;
-    while (
-        order_idx > 0 &&
-        pat_eval_ctx
-                ->unit_penalty[pat_eval_ctx->units_by_penalty[order_idx - 1]] >
-            penalty) {
-      pat_eval_ctx->units_by_penalty[order_idx] =
-          pat_eval_ctx->units_by_penalty[order_idx - 1];
+    while (order_idx > 0 && order_keys[order_idx - 1] > order_key) {
+      order_keys[order_idx] = order_keys[order_idx - 1];
       order_idx--;
     }
-    pat_eval_ctx->units_by_penalty[order_idx] = (uint16_t)unit_index;
+    order_keys[order_idx] = order_key;
+  }
+  for (int order_idx = 0; order_idx < num_penalized; order_idx++) {
+    pat_eval_ctx->units_by_penalty[order_idx] =
+        (uint16_t)((uint64_t)order_keys[order_idx] % PAT_ORDER_KEY_UNITS);
   }
   pat_eval_ctx->num_penalized_units = num_penalized;
   pat_eval_ctx->total_unit_penalty = total_unit_penalty;
-  pat_eval_ctx->pre_penalty = pat_combine_unit_penalties(
-      pat_eval_ctx->unit_penalty, pat_eval_ctx->num_units,
-      weights->combine_gamma);
+  pat_eval_ctx->pre_penalty = pat_combine(
+      num_penalized > 0
+          ? pat_eval_ctx->unit_penalty[pat_eval_ctx->units_by_penalty[0]]
+          : 0,
+      total_unit_penalty, weights->combine_gamma);
   // Every move's leave is some subset of the player's starting rack, so the
   // units ANY move from this position could earn leave credit for (see
   // pat_leave_affected_units) are a subset of the units reachable through
@@ -609,21 +637,37 @@ static void pat_eval_context_load_units(
       }
     }
   }
-  for (int lane = 0; lane < BOARD_DIM; lane++) {
-    uint64_t row_bound_units[PAT_MASK_WORDS];
-    uint64_t col_bound_units[PAT_MASK_WORDS];
-    for (int word = 0; word < PAT_MASK_WORDS; word++) {
-      row_bound_units[word] = pat_eval_ctx->unit_mask_by_row[lane][word] |
-                              pat_eval_ctx->worst_case_leave_units[word];
-      col_bound_units[word] = pat_eval_ctx->unit_mask_by_col[lane][word] |
-                              pat_eval_ctx->worst_case_leave_units[word];
+  if (has_discount) {
+    for (int lane = 0; lane < BOARD_DIM; lane++) {
+      uint64_t row_bound_units[PAT_MASK_WORDS];
+      uint64_t col_bound_units[PAT_MASK_WORDS];
+      for (int word = 0; word < PAT_MASK_WORDS; word++) {
+        row_bound_units[word] = pat_eval_ctx->unit_mask_by_row[lane][word] |
+                                pat_eval_ctx->worst_case_leave_units[word];
+        col_bound_units[word] = pat_eval_ctx->unit_mask_by_col[lane][word] |
+                                pat_eval_ctx->worst_case_leave_units[word];
+      }
+      pat_eval_ctx->lane_penalty_bound[BOARD_HORIZONTAL_DIRECTION][lane] =
+          pat_eval_scaled(pat_eval_ctx, pat_units_penalty_bound(
+                                            pat_eval_ctx, row_bound_units));
+      pat_eval_ctx->lane_penalty_bound[BOARD_VERTICAL_DIRECTION][lane] =
+          pat_eval_scaled(pat_eval_ctx, pat_units_penalty_bound(
+                                            pat_eval_ctx, col_bound_units));
     }
-    pat_eval_ctx->lane_penalty_bound[BOARD_HORIZONTAL_DIRECTION][lane] =
-        pat_eval_scaled(pat_eval_ctx,
-                        pat_units_penalty_bound(pat_eval_ctx, row_bound_units));
-    pat_eval_ctx->lane_penalty_bound[BOARD_VERTICAL_DIRECTION][lane] =
-        pat_eval_scaled(pat_eval_ctx,
-                        pat_units_penalty_bound(pat_eval_ctx, col_bound_units));
+  } else {
+    // No leave widens what a lane reaches, so its units are the mask's.
+    int64_t row_penalty = 0;
+    int64_t col_penalty = 0;
+    for (int lane = 0; lane < BOARD_DIM; lane++) {
+      row_penalty += reached_by_row[lane];
+      col_penalty += reached_by_col[lane];
+      pat_eval_ctx->lane_penalty_bound[BOARD_HORIZONTAL_DIRECTION][lane] =
+          pat_reached_units_bound(
+              pat_eval_ctx, pat_eval_ctx->unit_mask_by_row[lane], row_penalty);
+      pat_eval_ctx->lane_penalty_bound[BOARD_VERTICAL_DIRECTION][lane] =
+          pat_reached_units_bound(
+              pat_eval_ctx, pat_eval_ctx->unit_mask_by_col[lane], col_penalty);
+    }
   }
 }
 

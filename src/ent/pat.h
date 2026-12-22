@@ -50,7 +50,7 @@ struct PATWeights {
   // opponent plays one move, so threats do not simply add: 0 charges only
   // the worst scan unit, 1 charges every unit in full, and values between
   // allow for a rack that cannot use the worst route. See
-  // pat_combine_unit_penalties.
+  // pat_combine.
   double combine_gamma;
   // Fraction of a unit's penalty credited back when the move's own leave
   // holds a letter that could exploit that unit, whether or not the move
