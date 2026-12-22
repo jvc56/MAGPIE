@@ -9,6 +9,7 @@
 #include "../def/thread_control_defs.h"
 #include "../ent/bag.h"
 #include "../ent/game.h"
+#include "../ent/inference_args.h"
 #include "../ent/inference_results.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
@@ -287,7 +288,15 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     if (!sim_args->use_precomputed_inference) {
       Timer inference_timer;
       ctimer_start(&inference_timer);
-      infer(&sim_args->inference_args, &((*sim_ctx)->inference_ctx),
+      // With no tiles left in the bag the opponent holds every unseen one,
+      // whichever of them they kept, so the rollouts are the same however well
+      // that is inferred, and steering, most of a late inference's work, is
+      // left out.
+      InferenceArgs inference_args = sim_args->inference_args;
+      if (game_get_real_bag_size(sim_args->game) == 0) {
+        inference_args.steer_racks = 0;
+      }
+      infer(&inference_args, &((*sim_ctx)->inference_ctx),
             sim_args->inference_results, error_stack);
       inference_results_set_elapsed_seconds(
           sim_args->inference_results,
