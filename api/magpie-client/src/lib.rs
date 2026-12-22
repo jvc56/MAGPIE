@@ -952,7 +952,7 @@ impl Engine {
                 gcg: game.gcg.clone(),
                 lexicon: game.lexicon.clone(),
                 event_index: at,
-                rack: String::new(),
+                rack: params.rack.clone().unwrap_or_default(),
                 plies: 1,
                 num_plays: 1,
                 lines: 1,

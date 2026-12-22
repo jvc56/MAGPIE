@@ -30,13 +30,14 @@ impl AppState {
     /// the game's start, as the engine's carry-over walks them
     /// (inference_ctx_sync_carry). Their passes and challenge bonuses leave
     /// their rack as it was, so the walk goes past them. Empty when nothing
-    /// carries over: carry-over off, or an inference by margin.
+    /// carries over: carry-over off, an inference by margin, or the
+    /// belief network's, which reads the whole game itself.
     pub fn carried_plays(&self, inference: &Inference) -> Vec<CarriedPlay> {
         let softmax = inference
             .summary
             .as_ref()
             .is_none_or(|summary| summary.temperature > 0.0);
-        if !self.settings.read().infer_carry || !softmax {
+        if !self.settings.read().infer_carry || !softmax || inference.by_belief() {
             return Vec::new();
         }
         let cursor = *self.cursor.read();
@@ -160,7 +161,10 @@ impl AppState {
                 let handle = engine.analyze(
                     &record,
                     play.event + 1,
-                    &AnalysisRequest::Infer(InferParams { options }),
+                    &AnalysisRequest::Infer(InferParams {
+                        options,
+                        rack: None,
+                    }),
                 );
                 let events = handle.events();
                 // Finished with its inference; failed, kept this run as

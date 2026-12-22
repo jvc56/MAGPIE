@@ -236,6 +236,32 @@ pub fn opening_book(lexicon: &str) -> Option<ManifestBook> {
     manifest().lexicon(lexicon)?.book.clone()
 }
 
+/// Whether MAGPIE-DATA has Zeroberry's belief network for `lexicon`
+/// (`lexica/<lexicon>.belief` and `.beliefobs`, which come with its other
+/// files), for `-ibelief`.
+pub fn has_belief_network(lexicon: &str) -> bool {
+    has_belief_network_in(&manifest(), lexicon)
+}
+
+fn has_belief_network_in(manifest: &DataManifest, lexicon: &str) -> bool {
+    let path = format!("lexica/{lexicon}.belief");
+    manifest
+        .lexicon(lexicon)
+        .is_some_and(|entry| entry.files.iter().any(|file| file.path == path))
+}
+
+/// The lexica MAGPIE-DATA has a belief network for, in the manifest's
+/// order.
+pub fn belief_lexica() -> Vec<String> {
+    let manifest = manifest();
+    manifest
+        .lexica
+        .iter()
+        .filter(|entry| has_belief_network_in(&manifest, &entry.name))
+        .map(|entry| entry.name.clone())
+        .collect()
+}
+
 /// Where a lexicon's opening book goes under the data folder.
 fn book_path(lexicon: &str) -> String {
     format!("books/{lexicon}.obk")
@@ -1317,6 +1343,36 @@ mod tests {
         }
         // The new edition's files aren't installed at all.
         assert!(!changed_files_in(&newer, &installed, "CSW27").is_empty());
+    }
+
+    /// The built-in manifest with Zeroberry's NWL23 networks among NWL23's
+    /// files, as a MAGPIE-DATA release with them lists them.
+    fn with_belief_network() -> DataManifest {
+        let mut manifest = built_in_manifest().clone();
+        let nwl23 = manifest
+            .lexica
+            .iter_mut()
+            .find(|lexicon| lexicon.name == "NWL23")
+            .unwrap();
+        let mut belief = nwl23.files[0].clone();
+        belief.path = "lexica/NWL23.belief".into();
+        let mut observer = belief.clone();
+        observer.path = "lexica/NWL23.beliefobs".into();
+        nwl23.files.push(belief);
+        nwl23.files.push(observer);
+        manifest
+    }
+
+    #[test]
+    fn a_lexicon_has_the_belief_network_when_its_files_include_it() {
+        // The release the app is built with has no networks yet: the
+        // setting stays greyed out until one that lists them is fetched.
+        let built_in = built_in_manifest();
+        assert!(!has_belief_network_in(built_in, "CSW24"));
+        assert!(!has_belief_network_in(built_in, "NOT-A-LEXICON"));
+        let with_networks = with_belief_network();
+        assert!(has_belief_network_in(&with_networks, "NWL23"));
+        assert!(!has_belief_network_in(&with_networks, "CSW24"));
     }
 
     #[test]
