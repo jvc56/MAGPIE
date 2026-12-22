@@ -2241,7 +2241,7 @@ static void test_player_settings_do_not_leak_between_tasks(void) {
 static void test_shared_settings_do_not_leak_between_tasks(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -bb 35 -sp true -smargin true -sbagcycle false "
-      "-lamc true -rlamc true -apstaticbag 3 -icarry true");
+      "-lamc true -rlamc true -apstaticbag 3 -icarry true -ibelief auto");
   assert(config_get_bingo_bonus(config) == 35);
   assert(config_get_inference_carry(config));
   assert(config_get_use_small_plays(config));
@@ -2264,6 +2264,11 @@ static void test_shared_settings_do_not_leak_between_tasks(void) {
   // And inference carry-over, which no request states and no job so far was
   // played with.
   assert(!config_get_inference_carry(config));
+  // Nor the belief networks.
+  StringBuilder *settings = string_builder_create();
+  config_add_settings_to_string_builder(config, settings);
+  assert(has_substring(string_builder_peek(settings), " -ibelief false"));
+  string_builder_destroy(settings);
 
   // The bingo bonus is then the request's, not this build's default.
   ErrorStack *error_stack = error_stack_create();

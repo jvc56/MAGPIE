@@ -3106,6 +3106,25 @@ static void exec_capturing_output(Config *config, const char *command,
   (void)fclose(captured);
 }
 
+// Where the belief networks do not fit the game, -ibelief true says so and auto
+// does not.
+void test_config_belief_auto(void) {
+  Config *config = config_create_default_test();
+  char output[4096];
+  exec_capturing_output(config, "set -lex CSW21 -var wordsmog -ibelief auto",
+                        output, sizeof(output));
+  assert(!strstr(output, "ibelief"));
+  exec_capturing_output(config, "set -ibelief true", output, sizeof(output));
+  assert(strstr(output, "ibelief: no belief inference for CSW21"));
+  exec_capturing_output(config, "set -ibelief auto", output, sizeof(output));
+  assert(!strstr(output, "ibelief"));
+  StringBuilder *settings = string_builder_create();
+  config_add_settings_to_string_builder(config, settings);
+  assert(has_substring(string_builder_peek(settings), " -ibelief auto"));
+  string_builder_destroy(settings);
+  config_destroy(config);
+}
+
 // Where missing tables are built (data from `data fetch`), a lexicon's first
 // use builds its wordmap and rack info table, each with a line naming it and
 // the disk and memory it takes, and loads them; the next use builds nothing.
@@ -4301,6 +4320,7 @@ void test_config(void) {
   test_config_note_move_interpolation();
   test_config_fg_required();
   test_config_load_settings();
+  test_config_belief_auto();
   test_config_saved_settings();
   test_config_table_auto_settings();
   test_config_auto_tables_bind_both_players();

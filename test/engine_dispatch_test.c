@@ -1139,11 +1139,13 @@ static void test_engine_infer(MagpieEngine *engine) {
   char *gcg = get_string_from_file("testdata/gcgs/success.gcg", errors);
   assert(error_stack_is_empty(errors));
   error_stack_destroy(errors);
-  // The first event is Tim's 8D WAITE for 24: infer what he kept.
+  // The first event is Tim's 8D WAITE for 24: infer what he kept, without the
+  // belief networks a data directory may have.
   StringBuilder *sb = string_builder_create();
   string_builder_add_string(
       sb, "{\"id\":60,\"type\":\"analyze\",\"kind\":\"infer\","
-          "\"lexicon\":\"CSW21\",\"eventIndex\":1,\"gcg\":");
+          "\"lexicon\":\"CSW21\",\"eventIndex\":1,"
+          "\"options\":{\"ibelief\":\"false\"},\"gcg\":");
   string_builder_add_json_string(sb, gcg);
   string_builder_add_char(sb, '}');
   free(gcg);
@@ -1182,9 +1184,11 @@ static void test_engine_infer(MagpieEngine *engine) {
   }
   free(finished);
 
-  // With -ibelief, a lexicon without belief networks (the test data has
-  // none) is inferred as without it, and the inference says why; turned off
-  // again, it says nothing of them.
+  // With -ibelief, a lexicon without belief networks is inferred as without
+  // it, and the inference says why; turned off again, it says nothing of them.
+  // A data directory may have the lexicon's networks, which then infer.
+  const bool has_networks =
+      cfile_access("data/lexica/CSW21.belief", CFILE_ACCESS_EXISTS);
   for (int belief_on = 1; belief_on >= 0; belief_on--) {
     sb = string_builder_create();
     string_builder_add_formatted_string(
@@ -1206,9 +1210,11 @@ static void test_engine_infer(MagpieEngine *engine) {
     if (!has_substring(finished, "\"inference\":{\"played\":\"AEITW\","
                                  "\"exchanged\":0,\"score\":24,") ||
         !has_substring(finished, "\"leaves\":[{\"leave\":\"") ||
-        has_substring(finished, "\"fallback\":\"no belief networks for "
-                                "CSW21\",") != (belief_on == 1) ||
-        !has_substring(finished, "\"source\":\"magpie\",")) {
+        has_substring(finished,
+                      "\"fallback\":\"no belief networks for "
+                      "CSW21\",") != (belief_on == 1 && !has_networks) ||
+        has_substring(finished, "\"source\":\"magpie\",") !=
+            (belief_on == 0 || !has_networks)) {
       log_fatal("unexpected inference without belief networks: %s", finished);
     }
     free(finished);

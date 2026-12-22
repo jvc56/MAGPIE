@@ -8,6 +8,7 @@
 #include "../ent/inference_results.h"
 #include "../ent/rack.h"
 #include "../util/io_util.h"
+#include "belief_features.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -106,6 +107,9 @@ typedef struct BeliefSimReport {
 // unusable file.
 BeliefSim *belief_sim_create(const char *data_paths, const char *lexicon_name,
                              ErrorStack *error_stack);
+// A BeliefSim with the networks of another, which must outlive it, and scratch
+// space of its own, so that the two can infer at once.
+BeliefSim *belief_sim_create_sharing_networks(const BeliefSim *belief_sim);
 void belief_sim_destroy(BeliefSim *belief_sim);
 const char *belief_sim_get_lexicon_name(const BeliefSim *belief_sim);
 
@@ -149,6 +153,17 @@ bool belief_sim_infer(BeliefSim *belief_sim, GameHistory *game_history,
                       const Game *game, const Rack *known_kept, int num_threads,
                       uint64_t seed, int leave_list_capacity,
                       InferenceResults *results, BeliefSimReport *report);
+
+// The same inference for a caller that keeps the game's record itself as it
+// plays (belief_features.h), as autoplay does, and so has no history to play
+// through. The record's last move is the opponent's, made from game_before.
+// Both games may hold racks the player on turn does not know: like the record,
+// the networks' inputs read neither the opponent's rack nor the bag.
+bool belief_sim_infer_record(BeliefSim *belief_sim, const BeliefRecord *record,
+                             const Game *game_before, const Game *game,
+                             int num_threads, uint64_t seed,
+                             int leave_list_capacity, InferenceResults *results,
+                             BeliefSimReport *report);
 
 // The same inference, with the same conditions, for a caller that wants the
 // distribution over the tiles kept itself (the pre-endgame solver,
