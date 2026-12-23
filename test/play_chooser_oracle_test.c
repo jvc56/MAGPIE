@@ -32,6 +32,7 @@
 #include "../src/compat/memory_info.h"
 #include "../src/def/bai_defs.h"
 #include "../src/def/game_history_defs.h"
+#include "../src/def/rack_defs.h"
 #include "../src/def/sim_defs.h"
 #include "../src/def/thread_control_defs.h"
 #include "../src/ent/bag.h"
