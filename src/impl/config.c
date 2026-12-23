@@ -182,6 +182,9 @@ struct Config {
   // temperatures are the player's own where the data has them. Only these
   // types' entries are used.
   bool table_auto[NUMBER_OF_DATA][2];
+  // Per player: the pool shift is set to auto (-poolshift auto), the exact
+  // leave values where the leaves have a rack value table.
+  bool pool_shift_auto[2];
   int64_t auto_table_cap_bytes;
   // What config_choose_auto_tables last said it decided, so it says it again
   // only when that changes, not with every move in the memory free.
@@ -454,14 +457,14 @@ struct Config {
   bool show_game_with_moves;
   bool show_prompt;
   bool save_settings;
+  // Whether the players start on -poolshift auto (see
+  // ConfigArgs.auto_pool_shift).
+  bool pool_shift_starts_auto;
   // Each player's pool shift weight (-poolshift, -poolshift1, -poolshift2),
   // in thousandths: what the players' data is given, except while a command
   // that trains static values runs (see config_update_pool_shift). A player
   // set to auto has no weight of its own: its entry is 0 and unread.
   int pool_shift_weights[2];
-  bool pool_shift_auto[2];
-  // Whether the players start on auto (see ConfigArgs.auto_pool_shift).
-  bool pool_shift_starts_auto;
   // What was last said of a rack value table auto could not use, so that it
   // is said once and not with every command.
   char *pool_shift_report;
