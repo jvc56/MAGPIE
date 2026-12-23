@@ -38,6 +38,38 @@ static inline int pat_set_flex(const uint8_t *unseen_counts,
   return flex;
 }
 
+void pat_load_unseen_planes(PATUnseenPlanes *unseen_planes,
+                            const uint8_t *unseen_counts) {
+  int all_counts = 0;
+  for (int machine_letter = 0; machine_letter < MAX_ALPHABET_SIZE;
+       machine_letter++) {
+    all_counts |= unseen_counts[machine_letter];
+  }
+  int num_planes = 0;
+  while ((all_counts >> num_planes) != 0) {
+    uint64_t plane = 0;
+    for (int machine_letter = 0; machine_letter < MAX_ALPHABET_SIZE;
+         machine_letter++) {
+      plane |= (uint64_t)((unseen_counts[machine_letter] >> num_planes) & 1)
+               << machine_letter;
+    }
+    unseen_planes->planes[num_planes++] = plane;
+  }
+  unseen_planes->num_planes = num_planes;
+}
+
+// pat_set_flex, a plane at a time.
+static inline int pat_planes_flex(const PATUnseenPlanes *unseen_planes,
+                                  uint64_t letter_set) {
+  const uint64_t letters = letter_set & ~(uint64_t)1;
+  int flex = 0;
+  for (int plane_idx = 0; plane_idx < unseen_planes->num_planes; plane_idx++) {
+    flex += kwg_bit_count_64(letters & unseen_planes->planes[plane_idx])
+            << plane_idx;
+  }
+  return flex;
+}
+
 // Fills unseen_counts (MAX_ALPHABET_SIZE entries) with the tiles that are
 // neither on the board nor on the evaluating player's rack, which is
 // exactly the pool the opponent draws from plus what they already hold.
@@ -120,16 +152,72 @@ static inline bool pat_move_covers(const PATMoveOverlay *overlay, int row,
   return true;
 }
 
+// The letters that fit an empty square between the unblanked letters before it
+// and after it in a line, both outward from the square, at least one in all,
+// resolved on the GADDAG the way game_gen_cross_set does for a played board:
+// outward is the reversed prefix the GADDAG wants. A prefix-only pattern takes
+// the separator and reads the accepted set (back hooks); a suffix-only
+// pattern walks the reversed suffix and reads the accepted set (front hooks);
+// with both, each letter arc after the separator is checked through the
+// suffix. 0 means no letter fits.
+static uint64_t pat_resolve_cross_set(const KWG *kwg,
+                                      const MachineLetter *before,
+                                      int num_before,
+                                      const MachineLetter *after,
+                                      int num_after) {
+  const uint32_t root = kwg_get_root_node_index(kwg);
+  uint64_t extension_set = 0;
+  if (num_before == 0) {
+    uint32_t node = root;
+    for (int after_idx = num_after - 1; after_idx >= 0; after_idx--) {
+      node = kwg_get_next_node_index(kwg, node, after[after_idx]);
+      if (node == 0) {
+        return 0;
+      }
+    }
+    return kwg_get_letter_sets(kwg, node, &extension_set) & ~(uint64_t)1;
+  }
+  uint32_t node = root;
+  for (int before_idx = 0; before_idx < num_before; before_idx++) {
+    node = kwg_get_next_node_index(kwg, node, before[before_idx]);
+    if (node == 0) {
+      return 0;
+    }
+  }
+  const uint32_t separated =
+      kwg_get_next_node_index(kwg, node, SEPARATION_MACHINE_LETTER);
+  if (separated == 0) {
+    return 0;
+  }
+  if (num_after == 0) {
+    return kwg_get_letter_sets(kwg, separated, &extension_set) & ~(uint64_t)1;
+  }
+  uint64_t cross_set = 0;
+  for (uint32_t node_idx = separated;; node_idx++) {
+    const uint32_t arc = kwg_node(kwg, node_idx);
+    const MachineLetter ml = (MachineLetter)kwg_node_tile(arc);
+    if (ml != SEPARATION_MACHINE_LETTER) {
+      uint32_t cur = kwg_node_arc_index_prefetch(arc, kwg);
+      bool ok = cur != 0;
+      for (int after_idx = 0; ok && after_idx < num_after - 1; after_idx++) {
+        cur = kwg_get_next_node_index(kwg, cur, after[after_idx]);
+        ok = cur != 0;
+      }
+      if (ok && kwg_in_letter_set(kwg, after[num_after - 1], cur)) {
+        cross_set |= (uint64_t)1 << ml;
+      }
+    }
+    if (kwg_node_is_end(arc)) {
+      break;
+    }
+  }
+  return cross_set;
+}
+
 // The cross set of the empty square (row, col) on a dir lane after the
 // move, and the cross score to go with it: the perpendicular pattern
-// through the square, existing and fresh tiles alike, resolved on the
-// GADDAG the way game_gen_cross_set does for a played board. Tiles before
-// the square are collected outward, which is the reversed prefix the
-// GADDAG wants; a prefix-only pattern takes the separator and reads the
-// accepted set (back hooks); a suffix-only pattern walks the reversed
-// suffix and reads the accepted set (front hooks); with both, each letter
-// arc after the separator is checked through the suffix. 0 means no
-// letter fits (a dead square).
+// through the square, existing and fresh tiles alike. 0 means no letter fits
+// (a dead square).
 static uint64_t pat_fresh_cross_set(const KWG *kwg,
                                     const LetterDistribution *ld,
                                     const Square *lanes, int dir, int row,
@@ -189,53 +277,7 @@ static uint64_t pat_fresh_cross_set(const KWG *kwg,
     return kwg_compute_woadwage_cross_set(kwg, before_in_order, num_before,
                                           after, num_after);
   }
-  const uint32_t root = kwg_get_root_node_index(kwg);
-  uint64_t extension_set = 0;
-  if (num_before == 0) {
-    uint32_t node = root;
-    for (int after_idx = num_after - 1; after_idx >= 0; after_idx--) {
-      node = kwg_get_next_node_index(kwg, node, after[after_idx]);
-      if (node == 0) {
-        return 0;
-      }
-    }
-    return kwg_get_letter_sets(kwg, node, &extension_set) & ~(uint64_t)1;
-  }
-  uint32_t node = root;
-  for (int before_idx = 0; before_idx < num_before; before_idx++) {
-    node = kwg_get_next_node_index(kwg, node, before[before_idx]);
-    if (node == 0) {
-      return 0;
-    }
-  }
-  const uint32_t separated =
-      kwg_get_next_node_index(kwg, node, SEPARATION_MACHINE_LETTER);
-  if (separated == 0) {
-    return 0;
-  }
-  if (num_after == 0) {
-    return kwg_get_letter_sets(kwg, separated, &extension_set) & ~(uint64_t)1;
-  }
-  uint64_t cross_set = 0;
-  for (uint32_t node_idx = separated;; node_idx++) {
-    const uint32_t arc = kwg_node(kwg, node_idx);
-    const MachineLetter ml = (MachineLetter)kwg_node_tile(arc);
-    if (ml != SEPARATION_MACHINE_LETTER) {
-      uint32_t cur = kwg_node_arc_index_prefetch(arc, kwg);
-      bool ok = cur != 0;
-      for (int after_idx = 0; ok && after_idx < num_after - 1; after_idx++) {
-        cur = kwg_get_next_node_index(kwg, cur, after[after_idx]);
-        ok = cur != 0;
-      }
-      if (ok && kwg_in_letter_set(kwg, after[num_after - 1], cur)) {
-        cross_set |= (uint64_t)1 << ml;
-      }
-    }
-    if (kwg_node_is_end(arc)) {
-      break;
-    }
-  }
-  return cross_set;
+  return pat_resolve_cross_set(kwg, before, num_before, after, num_after);
 }
 
 // The extension set a floater run holding a fresh tile will have toward the
@@ -654,187 +696,296 @@ int pat_unit_group_features(int unit_group, uint8_t *feature_indexes) {
   return count;
 }
 
-// A plain hook/score walk only needs to visit tiles, bricks and squares
-// with a cross restriction. Cache these per lane, adding the move's span
-// and its perpendicular neighbors only for the duration of a rescan.
-static inline uint32_t pat_scan_stops(PATSquareInfoCache *square_cache,
-                                      const Square *lane, int dir,
-                                      int lane_index,
-                                      const PATOverlayReach *reach) {
-  static_assert(BOARD_DIM < 32, "PAT lane masks need one spare bit");
-  const int dir_idx = dir == BOARD_HORIZONTAL_DIRECTION ? 0 : 1;
-  uint32_t *cached_stops = &square_cache->lane_stops[dir_idx][lane_index];
-  if (!*cached_stops) {
-    // Mark even an empty lane as computed.
-    uint32_t stops = 1U << BOARD_DIM;
-    for (int position = 0; position < BOARD_DIM; position++) {
-      const Square *square = &lane[position];
-      // Cross-set generation assigns zero to both tiles and bricks.
-      const bool visit = square_get_cross_set(square) != TRIVIAL_CROSS_SET;
-      assert(visit ||
-             (square_get_letter(square) == ALPHABET_EMPTY_SQUARE_MARKER &&
-              !square_get_is_brick(square)));
-      stops |= (uint32_t)visit << position;
-    }
-    *cached_stops = stops;
-  }
-  // An empty overlay range is [1, 0], giving a zero mask.
-  const uint32_t covered =
-      (1U << (reach->cover_hi + 1)) - (1U << reach->cover_lo);
-  const uint32_t beside =
-      (1U << (reach->beside_hi + 1)) - (1U << reach->beside_lo);
-  return (*cached_stops & ((1U << BOARD_DIM) - 1)) | covered | beside;
-}
+// The word multiplier of a triple word square, whose hooks' exposure
+// PATTripleLane holds.
+enum { PAT_TRIPLE_WORD_MULTIPLIER = 3 };
 
-// Index of the highest set bit in a nonzero lane mask.
-static inline int pat_highest_set_bit(uint32_t bits) {
-#if defined(__has_builtin) && __has_builtin(__builtin_clz)
-  return 31 - __builtin_clz(bits);
-#else
-  int index = 0;
-  while (bits > 1) {
-    bits >>= 1;
-    index++;
-  }
-  return index;
-#endif
-}
-
-// A parallel move contributes only one tile to the perpendicular word.
-// Other moves with that same tile beside the square have the same hook.
-static int pat_parallel_hook_flex(PATSquareInfoCache *square_cache,
-                                  int lane_index, int position, int dir,
-                                  const PATMoveOverlay *beside,
-                                  MachineLetter tile,
+// The score exposure of a hook in the lane of a triple word square (see
+// pat_effective_cross_info), from the letters that fit it and how many
+// unseen tiles they are.
+static int pat_set_score_exposure(const Square *square, uint64_t cross_set,
+                                  int flex, int cross_score,
                                   const uint8_t *unseen_counts,
                                   const LetterDistribution *ld) {
-  if (square_cache->parallel_kwg != beside->kwg) {
-    memset(square_cache->parallel_keys, 0, sizeof(square_cache->parallel_keys));
-    square_cache->parallel_kwg = beside->kwg;
-  }
-  const int move_lane =
-      beside->vertical ? beside->col_start : beside->row_start;
-  // The square and the side identify the neighboring line. A fresh tile
-  // is nonzero, so zero always marks an empty slot.
-  const uint32_t square = (uint32_t)(lane_index * BOARD_DIM + position);
-  const uint32_t key = (square << 11) | ((uint32_t)beside->woadwage << 10) |
-                       ((uint32_t)beside->vertical << 9) |
-                       ((uint32_t)(move_lane > lane_index) << 8) | tile;
-  const uint32_t slot = (key * 0x9E3779B1U) >> (32 - PAT_PARALLEL_HOOK_BITS);
-  if (square_cache->parallel_keys[slot] == key) {
-    return square_cache->parallel_flex[slot];
-  }
-  int cross_score = 0;
-  const uint64_t cross_set = pat_fresh_cross_set(
-      beside->kwg, ld, beside->lanes, dir,
-      pat_unit_row(dir, lane_index, position),
-      pat_unit_col(dir, lane_index, position), beside, &cross_score);
-  int flex = -1;
-  if (cross_set != 0) {
-    flex = cross_set == TRIVIAL_CROSS_SET
-               ? 0
-               : pat_set_flex(unseen_counts, cross_set);
-  }
-  square_cache->parallel_keys[slot] = key;
-  square_cache->parallel_flex[slot] = flex;
-  return flex;
-}
-
-// A score-only walk needs just the number of unseen tiles that fit,
-// or -1 for a dead square. It never reads hook letters or score exposure.
-static inline int pat_score_hook_flex(PATSquareInfoCache *square_cache,
-                                      const Square *lane, int lane_index,
-                                      int position, int dir,
-                                      const PATMoveOverlay *beside,
-                                      const uint8_t *unseen_counts,
-                                      const LetterDistribution *ld) {
-  if (beside == NULL) {
-    const uint64_t cross_set = square_get_cross_set(&lane[position]);
-    if (cross_set == TRIVIAL_CROSS_SET) {
-      return 0;
-    }
-    if (cross_set == 0) {
-      return -1;
-    }
-    const int dir_idx = dir == BOARD_HORIZONTAL_DIRECTION ? 0 : 1;
-    uint8_t *state = &square_cache->states[dir_idx][lane_index][position];
-    int32_t *flex = &square_cache->flexes[dir_idx][lane_index][position];
-    if (!(*state & PAT_SQUARE_INFO_KNOWN)) {
-      *flex = pat_set_flex(unseen_counts, cross_set);
-      square_cache->letter_sets[dir_idx][lane_index][position] = cross_set;
-      *state = PAT_SQUARE_INFO_KNOWN | PAT_SQUARE_INFO_HOOKY;
-    }
-    return *flex;
-  }
-  if (beside->kwg && ld &&
-      beside->vertical == (dir == BOARD_VERTICAL_DIRECTION)) {
-    const int start = beside->vertical ? beside->row_start : beside->col_start;
-    const MachineLetter tile = move_get_tile(beside->move, position - start);
-    if (tile != PLAYED_THROUGH_MARKER) {
-      return pat_parallel_hook_flex(square_cache, lane_index, position, dir,
-                                    beside, tile, unseen_counts, ld);
-    }
-  }
-  const PATCrossInfo info = pat_effective_cross_info(
-      lane, position, dir, beside, pat_unit_row(dir, lane_index, position),
-      pat_unit_col(dir, lane_index, position), unseen_counts, ld, false, 1);
-  return info.dead ? -1 : info.flex;
-}
-
-static inline int
-pat_scan_score_side(const Square *lane, int dir, int lane_index,
-                    int premium_idx, int side, int max_reach, uint32_t stops,
-                    const PATOverlayReach *reach, const PATMoveOverlay *overlay,
-                    const LetterDistribution *ld, const uint8_t *unseen_counts,
-                    PATSquareInfoCache *square_cache, int32_t *hooks,
-                    int32_t *float_scores) {
-  uint32_t remaining = side < 0 ? stops & ((1U << premium_idx) - 1)
-                                : stops & (~1U << premium_idx);
-  // Count empties from the premium up to, but excluding, each stop.
-  // A tile uses the current bin. A hook needs one more rack tile.
-  // Include the first unreachable empty in the extent, even when it
-  // falls inside a skipped run. At zero reach still visit adjacent tiles.
-  int tiles_seen = 0;
-  const int reach_limit = max_reach > 0 ? max_reach : 1;
+  const BonusSquare bonus = square_get_bonus_square(square);
+  const int word_multiplier = bonus_square_get_word_multiplier(bonus);
+  int points = 0;
+  uint64_t remaining = cross_set & ~(uint64_t)1;
   while (remaining) {
-    const int position =
-        side < 0 ? pat_highest_set_bit(remaining) : pat_ctz(remaining);
-    const int empties = (position - premium_idx) * side - tiles_seen;
-    if (empties > reach_limit) {
-      break;
+    const int machine_letter = pat_ctz(remaining);
+    remaining &= remaining - 1;
+    points += unseen_counts[machine_letter] *
+              pat_letter_points(ld, (MachineLetter)machine_letter);
+  }
+  const int64_t exposure = (int64_t)word_multiplier * cross_score * flex +
+                           (int64_t)bonus_square_get_letter_multiplier(bonus) *
+                               (word_multiplier + PAT_TRIPLE_WORD_MULTIPLIER) *
+                               points;
+  return (int)(exposure / PAT_HOOK_SCORE_SCALE);
+}
+
+void pat_load_lane(PATLane *pat_lane, PATTripleLane *triple_lane,
+                   const Square *lanes, const LetterDistribution *ld,
+                   const uint8_t *unseen_counts,
+                   const PATUnseenPlanes *unseen_planes, int dir,
+                   int lane_index, bool score_channels) {
+  static_assert(BOARD_DIM < 32, "PAT lane masks need one spare bit");
+  const Square *lane = board_get_row_cache(lanes, lane_index, dir);
+  uint32_t tiles = 0;
+  uint32_t stops = 0;
+  uint32_t hooks = 0;
+  for (int position = 0; position < BOARD_DIM; position++) {
+    const Square *square = &lane[position];
+    const uint64_t cross_set = square_get_cross_set(square);
+    if (cross_set == TRIVIAL_CROSS_SET) {
+      // Cross-set generation gives tiles and bricks an empty set.
+      assert(square_get_letter(square) == ALPHABET_EMPTY_SQUARE_MARKER &&
+             !square_get_is_brick(square));
+      continue;
     }
-    if (square_get_is_brick(&lane[position])) {
-      return position;
-    }
-    const int row = pat_unit_row(dir, lane_index, position);
-    const int col = pat_unit_col(dir, lane_index, position);
-    const MachineLetter letter = pat_effective_letter(
-        lane, position, pat_overlay_if_covering(overlay, reach, position), row,
-        col);
-    if (letter != ALPHABET_EMPTY_SQUARE_MARKER) {
-      if (!get_is_blanked(letter)) {
-        float_scores[empties - 1] += pat_letter_points(ld, letter);
+    const uint32_t square_bit = 1U << position;
+    if (cross_set != 0) {
+      hooks |= square_bit;
+      const int flex = pat_planes_flex(unseen_planes, cross_set);
+      pat_lane->values[position] = (int16_t)flex;
+      if (triple_lane != NULL) {
+        triple_lane->exposures[position] =
+            score_channels
+                ? pat_set_score_exposure(
+                      square, cross_set, flex,
+                      pat_equity_points(square_get_cross_score(square)),
+                      unseen_counts, ld)
+                : 0;
       }
-      tiles_seen++;
+      continue;
+    }
+    const MachineLetter letter = square_get_letter(square);
+    if (letter == ALPHABET_EMPTY_SQUARE_MARKER || square_get_is_brick(square)) {
+      stops |= square_bit;
+      continue;
+    }
+    tiles |= square_bit;
+    pat_lane->values[position] =
+        (int16_t)(get_is_blanked(letter) ? 0 : pat_letter_points(ld, letter));
+  }
+  pat_lane->tiles = tiles;
+  pat_lane->stops = stops;
+  pat_lane->items = tiles | hooks;
+  pat_lane->window_stops = stops;
+  pat_lane->window_hooks = hooks;
+  if (triple_lane == NULL) {
+    return;
+  }
+  triple_lane->triples = 0;
+  triple_lane->fresh = 0;
+  for (int position = 0; position < BOARD_DIM; position++) {
+    const Square *square = &lane[position];
+    triple_lane->letters[position] = square_get_letter(square);
+    triple_lane->run_flexes[0][position] = PAT_RUN_FLEX_UNKNOWN;
+    triple_lane->run_flexes[1][position] = PAT_RUN_FLEX_UNKNOWN;
+    if (((tiles >> position) & 1) == 0 &&
+        bonus_square_get_word_multiplier(square_get_bonus_square(square)) ==
+            PAT_TRIPLE_WORD_MULTIPLIER) {
+      triple_lane->triples |= 1U << position;
+    }
+  }
+}
+
+// Puts a fresh tile on a square of a lane.
+static inline void pat_lane_cover(PATLane *pat_lane, PATTripleLane *triple_lane,
+                                  int position, MachineLetter tile,
+                                  const LetterDistribution *ld) {
+  const uint32_t square_bit = 1U << position;
+  pat_lane->tiles |= square_bit;
+  pat_lane->items |= square_bit;
+  pat_lane->stops &= ~square_bit;
+  pat_lane->window_stops &= ~square_bit;
+  pat_lane->window_hooks &= ~square_bit;
+  pat_lane->values[position] =
+      (int16_t)(get_is_blanked(tile) ? 0 : pat_letter_points(ld, tile));
+  if (triple_lane != NULL) {
+    triple_lane->triples &= ~square_bit;
+    triple_lane->fresh |= square_bit;
+    triple_lane->letters[position] = tile;
+  }
+}
+
+// Works out an empty square of a lane that a fresh tile comes beside, across
+// the lane.
+static void pat_lane_hook(PATLane *pat_lane, PATTripleLane *triple_lane,
+                          const Square *lane, const LetterDistribution *ld,
+                          const uint8_t *unseen_counts,
+                          const PATUnseenPlanes *unseen_planes, int dir,
+                          int lane_index, int position, bool score_channels,
+                          const PATMoveOverlay *overlay) {
+  bool dead;
+  bool hooky;
+  int flex;
+  int score_exposure = 0;
+  const int row = pat_unit_row(dir, lane_index, position);
+  const int col = pat_unit_col(dir, lane_index, position);
+  if (overlay->kwg != NULL) {
+    int cross_score = 0;
+    const uint64_t cross_set = pat_fresh_cross_set(
+        overlay->kwg, ld, overlay->lanes, dir, row, col, overlay, &cross_score);
+    dead = cross_set == 0;
+    hooky = !dead && cross_set != TRIVIAL_CROSS_SET;
+    flex = hooky ? pat_planes_flex(unseen_planes, cross_set) : 0;
+    if (triple_lane != NULL && hooky && score_channels) {
+      score_exposure = pat_set_score_exposure(&lane[position], cross_set, flex,
+                                              cross_score, unseen_counts, ld);
+    }
+  } else {
+    const PATCrossInfo info = pat_effective_cross_info(
+        lane, position, dir, overlay, row, col, unseen_counts, ld,
+        triple_lane != NULL && score_channels, PAT_TRIPLE_WORD_MULTIPLIER);
+    dead = info.dead;
+    hooky = info.hooky;
+    flex = info.flex;
+    score_exposure = info.score_exposure;
+  }
+  const uint32_t square_bit = 1U << position;
+  pat_lane->stops &= ~square_bit;
+  pat_lane->items &= ~square_bit;
+  if (dead) {
+    pat_lane->stops |= square_bit;
+  } else if (hooky) {
+    pat_lane->items |= square_bit;
+    pat_lane->values[position] = (int16_t)flex;
+  }
+  pat_lane->window_hooks |= square_bit & ~pat_lane->window_stops;
+  if (triple_lane != NULL) {
+    triple_lane->exposures[position] = score_exposure;
+  }
+}
+
+bool pat_load_lane_after_move(PATLane *pat_lane, PATTripleLane *triple_lane,
+                              const PATLane *lane_before,
+                              const PATTripleLane *triple_lane_before,
+                              const Square *lanes, const LetterDistribution *ld,
+                              const uint8_t *unseen_counts,
+                              const PATUnseenPlanes *unseen_planes, int dir,
+                              int lane_index, bool score_channels,
+                              const PATMoveOverlay *overlay) {
+  const int span_lo =
+      overlay->vertical ? overlay->row_start : overlay->col_start;
+  const int span_hi = overlay->vertical ? overlay->row_end : overlay->col_end;
+  const int move_lane =
+      overlay->vertical ? overlay->col_start : overlay->row_start;
+  const bool parallel =
+      overlay->vertical == (dir != BOARD_HORIZONTAL_DIRECTION);
+  // The squares of the lane the move bears on: of a move across it one,
+  // which the move covers or ends beside.
+  const int first = parallel ? span_lo : move_lane;
+  const int last = parallel ? span_hi : move_lane;
+  const bool covers = parallel ? move_lane == lane_index
+                               : lane_index >= span_lo && lane_index <= span_hi;
+  // Which of the move's tiles is on or beside the first of them.
+  int first_tile_idx = 0;
+  if (!parallel && lane_index > span_lo) {
+    first_tile_idx = (covers ? lane_index : span_hi) - span_lo;
+  }
+  uint32_t changed = 0;
+  for (int position = first; position <= last; position++) {
+    if (move_get_tile(overlay->move, first_tile_idx + position - first) !=
+        PLAYED_THROUGH_MARKER) {
+      changed |= 1U << position;
+    }
+  }
+  const Square *lane = board_get_row_cache(lanes, lane_index, dir);
+  if (!covers) {
+    // A tile stays one whatever comes beside it, and so does a brick.
+    changed &= ~lane_before->tiles;
+    uint32_t stops = changed & lane_before->stops;
+    while (stops != 0) {
+      const int position = pat_ctz(stops);
+      if (square_get_is_brick(&lane[position])) {
+        changed &= ~(1U << position);
+      }
+      stops &= stops - 1;
+    }
+  }
+  if (changed == 0) {
+    return false;
+  }
+  *pat_lane = *lane_before;
+  if (triple_lane != NULL) {
+    *triple_lane = *triple_lane_before;
+  }
+  uint32_t remaining = changed;
+  if (covers) {
+    while (remaining != 0) {
+      const int position = pat_ctz(remaining);
+      remaining &= remaining - 1;
+      pat_lane_cover(
+          pat_lane, triple_lane, position,
+          move_get_tile(overlay->move, first_tile_idx + position - first), ld);
+    }
+    if (triple_lane != NULL) {
+      // The fresh tiles join the runs beside them, whose flexibilities change.
+      for (int position = 0; position < BOARD_DIM; position++) {
+        triple_lane->run_flexes[0][position] = PAT_RUN_FLEX_UNKNOWN;
+        triple_lane->run_flexes[1][position] = PAT_RUN_FLEX_UNKNOWN;
+      }
+    }
+    return true;
+  }
+  while (remaining != 0) {
+    const int position = pat_ctz(remaining);
+    remaining &= remaining - 1;
+    pat_lane_hook(pat_lane, triple_lane, lane, ld, unseen_counts, unseen_planes,
+                  dir, lane_index, position, score_channels, overlay);
+  }
+  return true;
+}
+
+int pat_get_run_flex(PATTripleLane *triple_lane, const Square *lanes,
+                     const PATUnseenPlanes *unseen_planes,
+                     const PATWeights *pat, int dir, int lane_index,
+                     int nearest_idx, int run_length, int side,
+                     const PATMoveOverlay *overlay) {
+  int16_t *run_flex = &triple_lane->run_flexes[side > 0 ? 0 : 1][nearest_idx];
+  if (*run_flex != PAT_RUN_FLEX_UNKNOWN) {
+    return *run_flex;
+  }
+  const uint32_t run_bits =
+      ((1U << run_length) - 1)
+      << (side > 0 ? nearest_idx : nearest_idx - run_length + 1);
+  // See pat_scan_unit for what each case reads and why. A fresh tile implies
+  // an overlay; the check lets the analyzer see it.
+  uint64_t extension_set;
+  if ((triple_lane->fresh & run_bits) != 0 && overlay != NULL) {
+    if (overlay->run_kwg == NULL) {
+      *run_flex = overlay->hook_flex[get_unblanked_machine_letter(
+          triple_lane->letters[nearest_idx])];
+      return *run_flex;
+    }
+    if (overlay->woadwage) {
+      extension_set = TRIVIAL_CROSS_SET;
     } else {
-      if (empties >= max_reach) {
-        return position;
+      MachineLetter run_letters[BOARD_DIM] = {0};
+      for (int letter_idx = 0; letter_idx < run_length; letter_idx++) {
+        run_letters[letter_idx] = get_unblanked_machine_letter(
+            triple_lane->letters[nearest_idx + side * letter_idx]);
       }
-      const int flex = pat_score_hook_flex(
-          square_cache, lane, lane_index, position, dir,
-          pat_overlay_if_beside(overlay, reach, position), unseen_counts, ld);
-      if (flex < 0) {
-        return position;
-      }
-      hooks[empties] += flex;
+      extension_set = pat_fresh_run_extension_set(overlay->run_kwg, run_letters,
+                                                  run_length, side);
     }
-    remaining &= ~(1U << position);
+  } else {
+    const Square *lane = board_get_row_cache(lanes, lane_index, dir);
+    const int prev_empty_idx = nearest_idx - side;
+    if (pat->lexicon_floaters) {
+      extension_set = side > 0
+                          ? square_get_left_extension_set(&lane[prev_empty_idx])
+                          : square_get_right_extension_set(&lane[nearest_idx]);
+    } else {
+      extension_set =
+          side > 0 ? square_get_right_extension_set(&lane[prev_empty_idx])
+                   : square_get_left_extension_set(&lane[prev_empty_idx]);
+    }
   }
-  const int extent = premium_idx + side * (reach_limit + tiles_seen);
-  if (extent < 0) {
-    return 0;
-  }
-  return extent >= BOARD_DIM ? BOARD_DIM - 1 : extent;
+  *run_flex = (int16_t)pat_planes_flex(unseen_planes, extension_set);
+  return *run_flex;
 }
 
 // Scans one (premium square, dir) unit: walks outward from the empty premium
@@ -898,37 +1049,6 @@ void pat_scan_unit(const Square *lanes, const LetterDistribution *ld,
     // The TWS square is covered (by the board or by the move itself):
     // nothing along this lane can reach it. Covering a TWS is exactly the
     // blocking reward.
-    return;
-  }
-  if (!full_channels && !hook_letters_out && square_cache) {
-    const PATMoveOverlay *beside =
-        pat_overlay_if_beside(overlay, &reach, premium_idx);
-    if (beside ||
-        square_get_cross_set(&lane[premium_idx]) != TRIVIAL_CROSS_SET) {
-      const int flex =
-          pat_score_hook_flex(square_cache, lane, lane_index, premium_idx, dir,
-                              beside, unseen_counts, ld);
-      if (flex < 0) {
-        return;
-      }
-      features[hook_base] += flex;
-    }
-    const uint32_t stops =
-        pat_scan_stops(square_cache, lane, dir, lane_index, &reach);
-    const int left_extent = pat_scan_score_side(
-        lane, dir, lane_index, premium_idx, -1, max_reach, stops, &reach,
-        overlay, ld, unseen_counts, square_cache, features + hook_base,
-        features + float_score_base);
-    const int right_extent = pat_scan_score_side(
-        lane, dir, lane_index, premium_idx, 1, max_reach, stops, &reach,
-        overlay, ld, unseen_counts, square_cache, features + hook_base,
-        features + float_score_base);
-    if (extent_lo) {
-      *extent_lo = left_extent;
-    }
-    if (extent_hi) {
-      *extent_hi = right_extent;
-    }
     return;
   }
   const int premium_word_multiplier = bonus_square_get_word_multiplier(

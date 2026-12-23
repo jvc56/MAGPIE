@@ -22,13 +22,6 @@
 // Static evaluation with a PATWeights: the per-position context and the
 // per-move defense term.
 
-// Slots of a context's cache of cross rescans (see
-// PATEvalContext.cross_rescans).
-enum {
-  PAT_CROSS_RESCAN_CACHE_BITS = 9,
-  PAT_CROSS_RESCAN_CACHE_SIZE = 1 << PAT_CROSS_RESCAN_CACHE_BITS,
-};
-
 // The layout shared by a worker's rollout boards. Keep even covered
 // premiums here: the first board need not be empty, and the enumeration
 // cap applies only after removing the current board's covered squares.
@@ -45,6 +38,18 @@ typedef struct PATBoardLayout {
   uint8_t dd_his[PAT_MAX_DD];
   uint8_t dd_tiers[PAT_MAX_DD];
 } PATBoardLayout;
+
+// One scan unit: a premium square's walk along dir, or a window.
+typedef struct PATUnit {
+  uint8_t dir;
+  uint8_t lane;
+  // The lane squares of the premium, or of the window's two ends.
+  uint8_t lo;
+  uint8_t hi;
+  // The unit's group (see PAT_NUM_UNIT_GROUPS): the premium's class, or
+  // PAT_NUM_PREMIUM_CLASSES plus the window's tier.
+  uint8_t group;
+} PATUnit;
 
 // Per-position evaluation state, rebuilt by each movegen position load (and
 // on the stack for validated moves). Holds the position-constant part of the
@@ -86,9 +91,14 @@ typedef struct PATEvalContext {
   uint8_t dd_his[PAT_MAX_DD];
   // Which product tier each window's two multipliers put it in.
   uint8_t dd_tiers[PAT_MAX_DD];
-  // Units 2*i and 2*i+1 are premium i's horizontal and vertical walks; the
-  // num_dd units after those are the double-double windows in order.
+  // The units: each premium's horizontal and vertical walks, and the
+  // windows. Those with a penalty come first, from the most
+  // negative baseline up, ties in the order they were listed, then those
+  // without one; so a set of units, taken from its lowest bit, comes worst
+  // first, and the worst unit outside a set is its first clear bit.
   int num_units;
+  int num_penalized_units;
+  PATUnit units[PAT_MAX_SCAN_UNITS];
   // How many tiles of each letter the opponent could still be holding: the
   // full distribution less the board and less the evaluating player's own
   // rack. Hook flexibility is measured against this rather than by counting
@@ -97,26 +107,35 @@ typedef struct PATEvalContext {
   // either. The player's whole rack is excluded, not the leave the move
   // would keep, since the context is built once for the position.
   uint8_t unseen_counts[MAX_ALPHABET_SIZE];
+  PATUnseenPlanes unseen_planes;
   // Each unit's baseline contribution to pre_penalty (always <= 0), used
   // to bound a move's penalty from above without rescanning.
   Equity unit_penalty[PAT_MAX_SCAN_UNITS];
-  // Sum of every unit's baseline penalty, and the units that have one
-  // ordered from the most negative up: the first num_penalized_units
-  // entries of units_by_penalty, which are also the bits of
-  // penalized_units. A move's combination is then formed from the units it
-  // reaches alone: the unreached sum is the total less the reached
-  // baselines, and the unreached worst is the first unit in this order the
-  // move does not reach, or 0 when it reaches them all.
+  // Sum of every unit's baseline penalty. A move's combination is formed
+  // from the units it reaches alone: the unreached sum is the total less the
+  // reached baselines, and the unreached worst is the first penalized unit
+  // the move does not reach, or 0 when it reaches them all.
   int64_t total_unit_penalty;
-  int num_penalized_units;
-  uint16_t units_by_penalty[PAT_MAX_SCAN_UNITS];
-  uint64_t penalized_units[PAT_MASK_WORDS];
   // For each unit group (see PAT_NUM_UNIT_GROUPS), the features its scans
   // can write that carry a nonzero weight, and those weights, so a unit's
   // dot product visits only those; every other term is exactly zero.
   uint8_t group_feature_index[PAT_NUM_UNIT_GROUPS][PAT_NUM_FEATURES];
   Equity group_feature_weight[PAT_NUM_UNIT_GROUPS][PAT_NUM_FEATURES];
   uint8_t group_num_features[PAT_NUM_UNIT_GROUPS];
+  // Per premium class, what a walk over a PATLane multiplies a hook ([0]) or
+  // a tile ([1]) by when the word that takes it in fills that many empty
+  // squares nearer the premium, the premium included. Zero for a hook out of
+  // the opponent's reach.
+  Equity walk_weights[PAT_NUM_PREMIUM_CLASSES][2][RACK_SIZE + 1];
+  // Whether the units' penalties are read off their lanes, as they are unless
+  // the weights carry an own-asset discount: then every one comes from a scan's
+  // features. If so, the lanes of the board as it stands that have units, and
+  // which of them have triple word squares'.
+  bool has_walks;
+  uint32_t lanes_with_units[2];
+  uint32_t lanes_with_triples[2];
+  PATLane pat_lanes[2][BOARD_DIM];
+  PATTripleLane triple_lanes[2][BOARD_DIM];
   // Whether scans compute the hook-score channels: always for training
   // rows; at runtime only when a hook-score weight is nonzero.
   bool score_channels;
@@ -141,17 +160,6 @@ typedef struct PATEvalContext {
   // PATSquareInfoCache). Written through a const context: it is a cache, and
   // a context is only ever evaluated by the thread that loaded it.
   PATSquareInfoCache square_info;
-  // Rescans of a unit under a move that crosses its lane at one square,
-  // which depend only on the unit, that square and the tile placed there.
-  // An entry is live when its stamp is this load's (see
-  // pat_eval_move_penalty_scaled); written through a const context like
-  // square_info.
-  uint64_t cross_rescan_stamp;
-  struct {
-    uint64_t stamp;
-    uint32_t key;
-    Equity penalty;
-  } cross_rescans[PAT_CROSS_RESCAN_CACHE_SIZE];
   // lane_penalty_bound[dir][lane] is an upper bound on the defense term of
   // every tile placement along that lane (a row for horizontal moves, a
   // column for vertical ones): the baseline penalty less the baseline

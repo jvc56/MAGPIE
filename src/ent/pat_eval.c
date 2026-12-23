@@ -14,11 +14,11 @@
 #include "move.h"
 #include "pat.h"
 #include "pat_features.h"
+#include "pat_lexicon.h"
 #include "pat_utility.h"
 #include "rack.h"
 #include <assert.h>
 #include <math.h>
-#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -27,26 +27,11 @@
 static_assert(PAT_NUM_FEATURES <= UINT8_MAX + 1,
               "group feature indexes are bytes");
 
-// What multiplies a penalty in a unit's sort key (see
-// pat_eval_context_load_units), to leave room for the unit's index.
-enum { PAT_ORDER_KEY_UNITS = 1 << 16 };
-
-// The unit group of a context unit (see PAT_NUM_UNIT_GROUPS).
-static int pat_unit_group(const PATEvalContext *pat_eval_ctx, int unit_index) {
-  const int num_premium_units = pat_eval_ctx->num_premium * 2;
-  if (unit_index < num_premium_units) {
-    return pat_eval_ctx->premium_classes[unit_index / 2];
-  }
-  return PAT_NUM_PREMIUM_CLASSES +
-         pat_eval_ctx->dd_tiers[unit_index - num_premium_units];
-}
-
 // The weights' product with a unit's feature row, over only the weighted
 // features the unit's group can write; the row's other terms are zero.
-// Every path that has a context uses this one.
-static Equity pat_dot_unit(const PATEvalContext *pat_eval_ctx, int unit_index,
+// A context without walks (see PATEvalContext.has_walks) uses this one.
+static Equity pat_dot_unit(const PATEvalContext *pat_eval_ctx, int unit_group,
                            const int32_t *features) {
-  const int unit_group = pat_unit_group(pat_eval_ctx, unit_index);
   const uint8_t *feature_index = pat_eval_ctx->group_feature_index[unit_group];
   const Equity *feature_weight = pat_eval_ctx->group_feature_weight[unit_group];
   const int num_features = pat_eval_ctx->group_num_features[unit_group];
@@ -86,15 +71,6 @@ static inline void pat_mask_or_into(uint64_t *dst, const uint64_t *src) {
   }
 }
 
-static inline bool pat_mask_is_empty(const uint64_t *mask) {
-  for (int word = 0; word < PAT_MASK_WORDS; word++) {
-    if (mask[word] != 0) {
-      return false;
-    }
-  }
-  return true;
-}
-
 // Combines the per-unit penalties into the position's defense term. The
 // opponent plays one move next turn, so two open lanes are not two separate
 // losses: the worst route is charged in full and every other route at
@@ -115,18 +91,49 @@ static Equity pat_combine(int64_t worst, int64_t sum, double combine_gamma) {
   return (Equity)llround(combined);
 }
 
+// The bits of the units in the mask's word that have a baseline penalty.
+static inline uint64_t pat_penalized_mask(const PATEvalContext *pat_eval_ctx,
+                                          int word) {
+  const int num_below = pat_eval_ctx->num_penalized_units - word * 64;
+  if (num_below >= 64) {
+    return ~(uint64_t)0;
+  }
+  return num_below > 0 ? ((uint64_t)1 << num_below) - 1 : 0;
+}
+
 // The worst baseline penalty among the units not in reached_units, or 0 when
 // they have none.
 static int64_t pat_worst_unreached_penalty(const PATEvalContext *pat_eval_ctx,
                                            const uint64_t *reached_units) {
-  for (int order_idx = 0; order_idx < pat_eval_ctx->num_penalized_units;
-       order_idx++) {
-    const int unit_index = pat_eval_ctx->units_by_penalty[order_idx];
-    if (!pat_mask_test(reached_units, unit_index)) {
-      return pat_eval_ctx->unit_penalty[unit_index];
+  for (int word = 0; word * 64 < pat_eval_ctx->num_penalized_units; word++) {
+    const uint64_t unreached = ~reached_units[word];
+    // cppcheck follows a caller that reaches no unit of the word.
+    // cppcheck-suppress knownConditionTrueFalse
+    if (unreached != 0) {
+      const int unit_index = word * 64 + pat_ctz(unreached);
+      return unit_index < pat_eval_ctx->num_penalized_units
+                 ? pat_eval_ctx->unit_penalty[unit_index]
+                 : 0;
     }
   }
   return 0;
+}
+
+// The baseline penalties of the units not in reached_units, summed. Only the
+// reached units are visited, and a move reaches few. Of those, a unit with a
+// zero baseline takes nothing from the sum, so it is skipped.
+static int64_t pat_unreached_sum(const PATEvalContext *pat_eval_ctx,
+                                 const uint64_t *reached_units) {
+  int64_t sum = pat_eval_ctx->total_unit_penalty;
+  for (int word = 0; word * 64 < pat_eval_ctx->num_penalized_units; word++) {
+    uint64_t bits =
+        reached_units[word] & pat_penalized_mask(pat_eval_ctx, word);
+    while (bits != 0) {
+      sum -= pat_eval_ctx->unit_penalty[word * 64 + pat_ctz(bits)];
+      bits &= bits - 1;
+    }
+  }
+  return sum;
 }
 
 // The moves affecting the units can at best zero out each affected unit's (<=
@@ -138,20 +145,10 @@ static Equity pat_units_penalty_bound(const PATEvalContext *pat_eval_ctx,
   // bounds the term from above. A zeroed unit adds nothing to the sum and
   // can never be the worst, so it simply drops out of both: the sum is the
   // total less the reached baselines, and the worst is the first unit in
-  // penalty order the move does not reach. Only the reached units are
-  // visited, and a move reaches few. Of those, a unit with a zero baseline
-  // takes nothing from the sum, so it is skipped.
-  int64_t sum = pat_eval_ctx->total_unit_penalty;
-  for (int word = 0; word < PAT_MASK_WORDS; word++) {
-    uint64_t bits = affected_units[word] & pat_eval_ctx->penalized_units[word];
-    while (bits != 0) {
-      const int unit_index = word * 64 + pat_ctz(bits);
-      sum -= pat_eval_ctx->unit_penalty[unit_index];
-      bits &= bits - 1;
-    }
-  }
+  // penalty order the move does not reach.
   return pat_combine(pat_worst_unreached_penalty(pat_eval_ctx, affected_units),
-                     sum, pat_eval_ctx->weights->combine_gamma);
+                     pat_unreached_sum(pat_eval_ctx, affected_units),
+                     pat_eval_ctx->weights->combine_gamma);
 }
 
 // pat_units_penalty_bound, scaled, for units whose baseline penalties are
@@ -221,42 +218,329 @@ pat_eval_utility_adjustment(const PATEvalContext *pat_eval_ctx,
                                                      bag_after, margin)];
 }
 
-// Scans one of the context's units into `features`, reporting the lane it
-// walks and the span of lane squares that walk could read. Units 2*i and
-// 2*i+1 are premium i's horizontal and vertical walks; the units after those
-// are the double-double windows.
+// Scans a unit into `features`, reporting the span of lane squares that walk
+// could read.
 static void pat_scan_context_unit(const PATEvalContext *pat_eval_ctx,
-                                  int unit_index, const PATMoveOverlay *overlay,
-                                  int32_t *features, int *dir_out,
-                                  int *lane_out, int *extent_lo, int *extent_hi,
-                                  uint64_t *hook_letters_out) {
-  const int num_premium_units = pat_eval_ctx->num_premium * 2;
-  if (unit_index < num_premium_units) {
-    const int premium_idx = unit_index / 2;
-    const int dir = unit_index % 2;
-    const int premium_row = pat_eval_ctx->premium_rows[premium_idx];
-    const int premium_col = pat_eval_ctx->premium_cols[premium_idx];
-    *dir_out = dir;
-    *lane_out = (dir == BOARD_HORIZONTAL_DIRECTION) ? premium_row : premium_col;
+                                  const PATUnit *unit,
+                                  const PATMoveOverlay *overlay,
+                                  int32_t *features, int *extent_lo,
+                                  int *extent_hi, uint64_t *hook_letters_out) {
+  if (unit->group < PAT_NUM_PREMIUM_CLASSES) {
+    const bool horizontal = unit->dir == BOARD_HORIZONTAL_DIRECTION;
     pat_scan_unit(
         pat_eval_ctx->lanes, pat_eval_ctx->ld, pat_eval_ctx->unseen_counts,
-        pat_eval_ctx->weights, premium_row, premium_col,
-        pat_eval_ctx->premium_classes[premium_idx], dir, overlay, features,
-        extent_lo, extent_hi, pat_eval_ctx->opponent_rack_size,
+        pat_eval_ctx->weights, horizontal ? unit->lane : unit->lo,
+        horizontal ? unit->lo : unit->lane, unit->group, unit->dir, overlay,
+        features, extent_lo, extent_hi, pat_eval_ctx->opponent_rack_size,
         hook_letters_out, pat_eval_ctx->score_channels,
         (PATSquareInfoCache *)&pat_eval_ctx->square_info);
     return;
   }
-  const int dd_idx = unit_index - num_premium_units;
-  *dir_out = pat_eval_ctx->dd_dirs[dd_idx];
-  *lane_out = pat_eval_ctx->dd_lanes[dd_idx];
-  pat_scan_dd_unit(pat_eval_ctx->lanes, pat_eval_ctx->unseen_counts,
-                   pat_eval_ctx->dd_dirs[dd_idx],
-                   pat_eval_ctx->dd_lanes[dd_idx], pat_eval_ctx->dd_los[dd_idx],
-                   pat_eval_ctx->dd_his[dd_idx], pat_eval_ctx->dd_tiers[dd_idx],
-                   overlay, features, extent_lo, extent_hi,
-                   pat_eval_ctx->opponent_rack_size, hook_letters_out,
-                   (PATSquareInfoCache *)&pat_eval_ctx->square_info);
+  pat_scan_dd_unit(
+      pat_eval_ctx->lanes, pat_eval_ctx->unseen_counts, unit->dir, unit->lane,
+      unit->lo, unit->hi, unit->group - PAT_NUM_PREMIUM_CLASSES, overlay,
+      features, extent_lo, extent_hi, pat_eval_ctx->opponent_rack_size,
+      hook_letters_out, (PATSquareInfoCache *)&pat_eval_ctx->square_info);
+}
+
+// The most fresh tiles the opponent can play.
+static inline int pat_max_reach(const PATEvalContext *pat_eval_ctx) {
+  return pat_eval_ctx->opponent_rack_size < RACK_SIZE
+             ? pat_eval_ctx->opponent_rack_size
+             : RACK_SIZE;
+}
+
+// How many empty squares from the premium on, itself included, a walk
+// crosses before it stops. At zero reach it still visits adjacent tiles.
+static inline int pat_walk_limit(const PATEvalContext *pat_eval_ctx) {
+  const int max_reach = pat_max_reach(pat_eval_ctx);
+  return max_reach > 0 ? max_reach : 1;
+}
+
+// One side of a premium's walk over pat_lane: the weighted sum of the hooks
+// and tiles within reach before the first square that ends the walk, which
+// is the score channels' part of the dot product (see pat_scan_unit). Each
+// is weighted by the empty squares from the premium up to it. Sets
+// *tiles_seen_out to the tiles it passes.
+static inline int64_t pat_walk_up(const PATLane *pat_lane, int premium_idx,
+                                  int limit,
+                                  const Equity (*weights)[RACK_SIZE + 1],
+                                  int *tiles_seen_out) {
+  const uint32_t beyond = ~1U << premium_idx;
+  const uint32_t stops = pat_lane->stops & beyond;
+  // The squares below the lowest stop; all of them without one.
+  uint32_t remaining = pat_lane->items & beyond & ((stops & -stops) - 1);
+  int64_t penalty = 0;
+  int tiles_seen = 0;
+  while (remaining != 0) {
+    const int position = pat_ctz(remaining);
+    const int empties = position - premium_idx - tiles_seen;
+    if (empties > limit) {
+      break;
+    }
+    const int is_tile = (int)((pat_lane->tiles >> position) & 1);
+    penalty += (int64_t)weights[is_tile][empties] * pat_lane->values[position];
+    tiles_seen += is_tile;
+    remaining &= remaining - 1;
+  }
+  *tiles_seen_out = tiles_seen;
+  return penalty;
+}
+
+static inline int64_t pat_walk_down(const PATLane *pat_lane, int premium_idx,
+                                    int limit,
+                                    const Equity (*weights)[RACK_SIZE + 1],
+                                    int *tiles_seen_out) {
+  const uint32_t beyond = (1U << premium_idx) - 1;
+  const uint32_t stops = pat_lane->stops & beyond;
+  uint32_t remaining = pat_lane->items & beyond;
+  if (stops != 0) {
+    // The squares above the highest stop.
+    remaining &= ~1U << pat_highest_set_bit(stops);
+  }
+  int64_t penalty = 0;
+  int tiles_seen = 0;
+  while (remaining != 0) {
+    const int position = pat_highest_set_bit(remaining);
+    const int empties = premium_idx - position - tiles_seen;
+    if (empties > limit) {
+      break;
+    }
+    const int is_tile = (int)((pat_lane->tiles >> position) & 1);
+    penalty += (int64_t)weights[is_tile][empties] * pat_lane->values[position];
+    tiles_seen += is_tile;
+    remaining ^= 1U << position;
+  }
+  *tiles_seen_out = tiles_seen;
+  return penalty;
+}
+
+// The penalty of a premium square other than a triple word square, read off
+// its lane: the dot product of pat_scan_unit's features. tiles_seen gets the
+// tiles the walk passed below the premium and above it.
+static inline Equity pat_walk_premium(const PATEvalContext *pat_eval_ctx,
+                                      const PATUnit *unit,
+                                      const PATLane *pat_lane,
+                                      int *tiles_seen) {
+  const int premium_idx = unit->lo;
+  if ((((pat_lane->tiles | pat_lane->stops) >> premium_idx) & 1) != 0) {
+    return 0;
+  }
+  const Equity(*weights)[RACK_SIZE + 1] =
+      pat_eval_ctx->walk_weights[unit->group];
+  const int limit = pat_walk_limit(pat_eval_ctx);
+  int64_t penalty = 0;
+  if (((pat_lane->items >> premium_idx) & 1) != 0) {
+    penalty = (int64_t)weights[0][0] * pat_lane->values[premium_idx];
+  }
+  penalty +=
+      pat_walk_down(pat_lane, premium_idx, limit, weights, &tiles_seen[0]);
+  penalty += pat_walk_up(pat_lane, premium_idx, limit, weights, &tiles_seen[1]);
+  return pat_clamp_dot(penalty);
+}
+
+// The penalty of a window, read off its lane (see pat_scan_dd_unit).
+static inline Equity pat_walk_window(const PATEvalContext *pat_eval_ctx,
+                                     const PATUnit *unit,
+                                     const PATLane *pat_lane) {
+  const uint32_t ends = (1U << unit->lo) | (1U << unit->hi);
+  const uint32_t span = (2U << unit->hi) - (1U << unit->lo);
+  if (((pat_lane->tiles & ends) | (pat_lane->window_stops & span)) != 0) {
+    return 0;
+  }
+  const uint32_t tiles = pat_lane->tiles & span;
+  const int tiles_saved = pat_max_reach(pat_eval_ctx) -
+                          (unit->hi - unit->lo + 1 - kwg_bit_count_64(tiles));
+  if (tiles_saved < 0 || (tiles | (pat_lane->window_hooks & span)) == 0) {
+    return 0;
+  }
+  const int tier = unit->group - PAT_NUM_PREMIUM_CLASSES;
+  const Equity *weights =
+      &pat_eval_ctx->weights->weights[PAT_FEATURE_WINDOW_START +
+                                      (tier * PAT_WINDOW_FEATURES_PER_TIER)];
+  return pat_clamp_dot((int64_t)weights[tiles != 0 ? 0 : 1] +
+                       (int64_t)weights[2] * tiles_saved);
+}
+
+// The lanes a unit's walk reads: a triple word square's needs triple_lane,
+// which works out run flexibilities as they are asked for.
+typedef struct PATUnitLanes {
+  const PATLane *pat_lane;
+  PATTripleLane *triple_lane;
+  // The move the lanes follow, or NULL for the board as it stands.
+  const PATMoveOverlay *overlay;
+} PATUnitLanes;
+
+// What the through tables say of the words that reach a triple word square
+// through a run of tiles, by the letters of the run (see pat_scan_unit).
+static int64_t
+pat_run_through_penalty(const PATWeights *pat, const PATTripleLane *triple_lane,
+                        int nearest_idx, int run_length, int side, int empties,
+                        Equity score_weight, Equity count_weight) {
+  const int word_end = side > 0 ? 1 : 0;
+  const MachineLetter *letters = triple_lane->letters;
+  int through_score = 0;
+  int through_count = 0;
+  if (pat->run_through) {
+    const int key_len = run_length < PAT_RUN_THROUGH_MAX_KEY
+                            ? run_length
+                            : PAT_RUN_THROUGH_MAX_KEY;
+    // The run's far-end letters in word order, which is the lane's: they end
+    // at the last square of a run above the premium, and start at the first
+    // of one below it.
+    const int furthest_idx = nearest_idx + side * (run_length - 1);
+    const int key_start = side > 0 ? furthest_idx - key_len + 1 : furthest_idx;
+    MachineLetter key[PAT_RUN_THROUGH_MAX_KEY] = {0};
+    for (int key_idx = 0; key_idx < key_len; key_idx++) {
+      key[key_idx] = get_unblanked_machine_letter(letters[key_start + key_idx]);
+    }
+    const int word_length = empties + run_length;
+    through_score =
+        pat_get_run_through_score(pat, word_end, key, key_len, word_length);
+    through_count =
+        pat_get_run_through_count(pat, word_end, key, key_len, word_length);
+  } else {
+    const int span = empties + 1;
+    if (span >= PAT_MAX_THROUGH_LEN) {
+      return 0;
+    }
+    for (int letter_idx = 0; letter_idx < run_length; letter_idx++) {
+      const MachineLetter letter = get_unblanked_machine_letter(
+          letters[nearest_idx + side * letter_idx]);
+      through_score += pat->signed_through
+                           ? pat->through_score_end[word_end][letter][span]
+                           : pat->through_score[letter][span];
+      through_count += pat->signed_through
+                           ? pat->through_count_end[word_end][letter][span]
+                           : pat->through_count[letter][span];
+    }
+  }
+  return (int64_t)score_weight * through_score +
+         (int64_t)count_weight * through_count;
+}
+
+// One side of a triple word square's walk: pat_walk_up and pat_walk_down with
+// that class's further channels. side is 1 to walk up the lane, -1 down.
+static inline int64_t pat_walk_triple_side(const PATEvalContext *pat_eval_ctx,
+                                           const PATUnit *unit,
+                                           const PATUnitLanes *unit_lanes,
+                                           int side, bool premium_has_hook,
+                                           int *tiles_seen_out) {
+  const PATWeights *pat = pat_eval_ctx->weights;
+  const Equity *weights = pat->weights;
+  const PATLane *pat_lane = unit_lanes->pat_lane;
+  PATTripleLane *triple_lane = unit_lanes->triple_lane;
+  const Equity(*walk_weights)[RACK_SIZE + 1] =
+      pat_eval_ctx->walk_weights[PAT_PREMIUM_TWS];
+  const int premium_idx = unit->lo;
+  const int max_reach = pat_max_reach(pat_eval_ctx);
+  const int limit = pat_walk_limit(pat_eval_ctx);
+  const uint32_t beyond =
+      side > 0 ? ~1U << premium_idx : (1U << premium_idx) - 1;
+  uint32_t remaining =
+      (pat_lane->items | pat_lane->stops | triple_lane->triples) & beyond;
+  int64_t penalty = 0;
+  int tiles_seen = 0;
+  bool has_hook = premium_has_hook;
+  bool has_floater = false;
+  int floater_flex = 0;
+  while (remaining != 0) {
+    const int position =
+        side > 0 ? pat_ctz(remaining) : pat_highest_set_bit(remaining);
+    const int empties = (position - premium_idx) * side - tiles_seen;
+    if (empties > limit) {
+      break;
+    }
+    if (((pat_lane->tiles >> position) & 1) != 0) {
+      int run_length = 0;
+      int points = 0;
+      for (int idx = position; idx >= 0 && ((pat_lane->tiles >> idx) & 1) != 0;
+           idx += side) {
+        points += pat_lane->values[idx];
+        remaining &= ~(1U << idx);
+        run_length++;
+      }
+      const int run_flex = pat_get_run_flex(
+          triple_lane, pat_eval_ctx->lanes, &pat_eval_ctx->unseen_planes, pat,
+          unit->dir, unit->lane, position, run_length, side,
+          unit_lanes->overlay);
+      penalty += (int64_t)walk_weights[1][empties] * points +
+                 (int64_t)weights[PAT_FEATURE_FLOAT_FLEX_START + empties - 1] *
+                     run_flex;
+      const Equity score_weight =
+          weights[PAT_FEATURE_FLOAT_THROUGH_SCORE_START + empties - 1];
+      const Equity count_weight =
+          weights[PAT_FEATURE_FLOAT_THROUGH_COUNT_START + empties - 1];
+      if (score_weight != 0 || count_weight != 0) {
+        penalty +=
+            pat_run_through_penalty(pat, triple_lane, position, run_length,
+                                    side, empties, score_weight, count_weight);
+      }
+      tiles_seen += run_length;
+      has_floater = true;
+      floater_flex += run_flex;
+      continue;
+    }
+    if (empties >= max_reach || ((pat_lane->stops >> position) & 1) != 0) {
+      break;
+    }
+    if (((triple_lane->triples >> position) & 1) != 0) {
+      // A second empty triple word square within reach.
+      if (has_floater) {
+        penalty +=
+            (int64_t)weights[PAT_FEATURE_TT_FLOATER] * (1 + floater_flex);
+      } else if (has_hook) {
+        penalty += weights[PAT_FEATURE_TT_HOOK_ONLY];
+      }
+      break;
+    }
+    penalty += (int64_t)walk_weights[0][empties] * pat_lane->values[position] +
+               (int64_t)weights[PAT_FEATURE_HOOK_SCORE_START + empties] *
+                   triple_lane->exposures[position];
+    has_hook = true;
+    remaining &= ~(1U << position);
+  }
+  *tiles_seen_out = tiles_seen;
+  return penalty;
+}
+
+// pat_walk_premium for a triple word square.
+static Equity pat_walk_triple(const PATEvalContext *pat_eval_ctx,
+                              const PATUnit *unit,
+                              const PATUnitLanes *unit_lanes, int *tiles_seen) {
+  const PATLane *pat_lane = unit_lanes->pat_lane;
+  const int premium_idx = unit->lo;
+  if ((((pat_lane->tiles | pat_lane->stops) >> premium_idx) & 1) != 0) {
+    return 0;
+  }
+  const bool has_hook = ((pat_lane->items >> premium_idx) & 1) != 0;
+  int64_t penalty = 0;
+  if (has_hook) {
+    const Equity *weights = pat_eval_ctx->weights->weights;
+    penalty = (int64_t)weights[PAT_FEATURE_HOOK_START] *
+                  pat_lane->values[premium_idx] +
+              (int64_t)weights[PAT_FEATURE_HOOK_SCORE_START] *
+                  unit_lanes->triple_lane->exposures[premium_idx];
+  }
+  penalty += pat_walk_triple_side(pat_eval_ctx, unit, unit_lanes, -1, has_hook,
+                                  &tiles_seen[0]);
+  penalty += pat_walk_triple_side(pat_eval_ctx, unit, unit_lanes, 1, has_hook,
+                                  &tiles_seen[1]);
+  return pat_clamp_dot(penalty);
+}
+
+// A unit's penalty, read off its lane.
+static inline Equity pat_walk_unit(const PATEvalContext *pat_eval_ctx,
+                                   const PATUnit *unit,
+                                   const PATUnitLanes *unit_lanes,
+                                   int *tiles_seen) {
+  if (unit->group == PAT_PREMIUM_TWS) {
+    return pat_walk_triple(pat_eval_ctx, unit, unit_lanes, tiles_seen);
+  }
+  return unit->group < PAT_NUM_PREMIUM_CLASSES
+             ? pat_walk_premium(pat_eval_ctx, unit, unit_lanes->pat_lane,
+                                tiles_seen)
+             : pat_walk_window(pat_eval_ctx, unit, unit_lanes->pat_lane);
 }
 
 // Whether any channel a walk from this premium class can write carries a
@@ -329,11 +613,13 @@ static bool pat_tier_is_weighted(const PATWeights *weights, int tier,
 
 // A rollout worker can reuse the geometry across positions. Other callers
 // enumerate just the uncovered premiums directly into a temporary layout.
-// Pruning skips unweighted units and windows with a covered endpoint.
-static void pat_load_units(PATEvalContext *pat_eval_ctx,
-                           PATBoardLayout *cached_layout,
-                           bool prune_inactive_units,
-                           uint32_t enabled_classes_mask) {
+// Pruning skips unweighted units and windows with a covered endpoint. Lists
+// each premium's horizontal and vertical walks, then the windows, and returns
+// how many units there are.
+static int pat_load_units(PATEvalContext *pat_eval_ctx,
+                          PATBoardLayout *cached_layout,
+                          bool prune_inactive_units,
+                          uint32_t enabled_classes_mask, PATUnit *units) {
   PATBoardLayout temporary_layout;
   PATBoardLayout *layout = cached_layout ? cached_layout : &temporary_layout;
   if (!cached_layout || !layout->ready) {
@@ -348,6 +634,7 @@ static void pat_load_units(PATEvalContext *pat_eval_ctx,
 
   int uncovered = 0;
   int kept = 0;
+  int num_units = 0;
   for (int premium_idx = 0; premium_idx < layout->num_premium; premium_idx++) {
     const int row = layout->premium_rows[premium_idx];
     const int col = layout->premium_cols[premium_idx];
@@ -372,6 +659,16 @@ static void pat_load_units(PATEvalContext *pat_eval_ctx,
     pat_eval_ctx->premium_cols[kept] = (uint8_t)col;
     pat_eval_ctx->premium_classes[kept] = premium_class;
     kept++;
+    units[num_units++] = (PATUnit){.dir = BOARD_HORIZONTAL_DIRECTION,
+                                   .lane = (uint8_t)row,
+                                   .lo = (uint8_t)col,
+                                   .hi = (uint8_t)col,
+                                   .group = premium_class};
+    units[num_units++] = (PATUnit){.dir = BOARD_VERTICAL_DIRECTION,
+                                   .lane = (uint8_t)col,
+                                   .lo = (uint8_t)row,
+                                   .hi = (uint8_t)row,
+                                   .group = premium_class};
   }
   pat_eval_ctx->num_premium = kept;
 
@@ -403,8 +700,156 @@ static void pat_load_units(PATEvalContext *pat_eval_ctx,
     pat_eval_ctx->dd_his[kept] = window_end;
     pat_eval_ctx->dd_tiers[kept] = layout->dd_tiers[dd_idx];
     kept++;
+    units[num_units++] = (PATUnit){
+        .dir = layout->dd_dirs[dd_idx],
+        .lane = layout->dd_lanes[dd_idx],
+        .lo = window_start,
+        .hi = window_end,
+        .group = (uint8_t)(PAT_NUM_PREMIUM_CLASSES + layout->dd_tiers[dd_idx])};
   }
   pat_eval_ctx->num_dd = kept;
+  return num_units;
+}
+
+// The weights each unit group's dot products need (see
+// PATEvalContext.group_feature_index).
+static void pat_load_group_features(PATEvalContext *pat_eval_ctx) {
+  const PATWeights *weights = pat_eval_ctx->weights;
+  for (int unit_group = 0; unit_group < PAT_NUM_UNIT_GROUPS; unit_group++) {
+    uint8_t group_features[PAT_NUM_FEATURES];
+    const int num_group_features =
+        pat_unit_group_features(unit_group, group_features);
+    int num_weighted = 0;
+    for (int group_idx = 0; group_idx < num_group_features; group_idx++) {
+      const int feature_index = group_features[group_idx];
+      if (weights->weights[feature_index] != 0) {
+        pat_eval_ctx->group_feature_index[unit_group][num_weighted] =
+            (uint8_t)feature_index;
+        pat_eval_ctx->group_feature_weight[unit_group][num_weighted] =
+            weights->weights[feature_index];
+        num_weighted++;
+      }
+    }
+    pat_eval_ctx->group_num_features[unit_group] = (uint8_t)num_weighted;
+  }
+}
+
+// The weights and lanes that let the units be walked without filling in a
+// feature row (see pat_walk_unit).
+static void pat_load_walks(PATEvalContext *pat_eval_ctx, const PATUnit *units,
+                           int num_units) {
+  const PATWeights *weights = pat_eval_ctx->weights;
+  const int max_reach = pat_max_reach(pat_eval_ctx);
+  for (int premium_class = 0; premium_class < PAT_NUM_PREMIUM_CLASSES;
+       premium_class++) {
+    int hook_base = 0;
+    int float_score_base = 0;
+    pat_class_channel_bases(premium_class, &hook_base, &float_score_base);
+    Equity(*walk_weights)[RACK_SIZE + 1] =
+        pat_eval_ctx->walk_weights[premium_class];
+    walk_weights[0][0] = weights->weights[hook_base];
+    walk_weights[1][0] = 0;
+    for (int empties = 1; empties <= RACK_SIZE; empties++) {
+      walk_weights[0][empties] =
+          empties < max_reach ? weights->weights[hook_base + empties] : 0;
+      walk_weights[1][empties] =
+          weights->weights[float_score_base + empties - 1];
+    }
+  }
+  pat_eval_ctx->lanes_with_units[0] = 0;
+  pat_eval_ctx->lanes_with_units[1] = 0;
+  pat_eval_ctx->lanes_with_triples[0] = 0;
+  pat_eval_ctx->lanes_with_triples[1] = 0;
+  for (int unit_index = 0; unit_index < num_units; unit_index++) {
+    const PATUnit *unit = &units[unit_index];
+    pat_eval_ctx->lanes_with_units[unit->dir] |= 1U << unit->lane;
+    if (unit->group == PAT_PREMIUM_TWS) {
+      pat_eval_ctx->lanes_with_triples[unit->dir] |= 1U << unit->lane;
+    }
+  }
+  for (int dir = 0; dir < 2; dir++) {
+    uint32_t remaining = pat_eval_ctx->lanes_with_units[dir];
+    while (remaining != 0) {
+      const int lane = pat_ctz(remaining);
+      remaining &= remaining - 1;
+      const bool has_triples =
+          ((pat_eval_ctx->lanes_with_triples[dir] >> lane) & 1) != 0;
+      pat_load_lane(&pat_eval_ctx->pat_lanes[dir][lane],
+                    has_triples ? &pat_eval_ctx->triple_lanes[dir][lane] : NULL,
+                    pat_eval_ctx->lanes, pat_eval_ctx->ld,
+                    pat_eval_ctx->unseen_counts, &pat_eval_ctx->unseen_planes,
+                    dir, lane, pat_eval_ctx->score_channels);
+    }
+  }
+}
+
+// The span of lane squares a premium's walk over pat_lane could read: on each
+// side, up to the first square that ends the walk or the first empty one out
+// of reach. A second triple word square ends a triple word square's walk;
+// triples is empty for the others.
+static void pat_walk_extents(const PATLane *pat_lane, uint32_t triples,
+                             int premium_idx, int limit, int tiles_below,
+                             int tiles_above, int *extent_lo, int *extent_hi) {
+  *extent_lo = premium_idx;
+  *extent_hi = premium_idx;
+  if ((((pat_lane->tiles | pat_lane->stops) >> premium_idx) & 1) != 0) {
+    return;
+  }
+  const int lowest = premium_idx - limit - tiles_below;
+  const int highest = premium_idx + limit + tiles_above;
+  const uint32_t stops = pat_lane->stops | triples;
+  const uint32_t stops_below = stops & ((1U << premium_idx) - 1);
+  const uint32_t stops_above = stops & (~1U << premium_idx);
+  const int stop_below =
+      stops_below != 0 ? pat_highest_set_bit(stops_below) : 0;
+  const int stop_above =
+      stops_above != 0 ? pat_ctz(stops_above) : BOARD_DIM - 1;
+  *extent_lo = lowest > stop_below ? lowest : stop_below;
+  *extent_hi = highest < stop_above ? highest : stop_above;
+}
+
+#ifndef NDEBUG
+// Whether a walk's penalty, and its extents when given, are the ones a scan
+// of the same unit finds.
+static bool pat_walk_matches_scan(const PATEvalContext *pat_eval_ctx,
+                                  const PATUnit *unit,
+                                  const PATMoveOverlay *overlay, Equity penalty,
+                                  const int *extent_lo, const int *extent_hi) {
+  int32_t features[PAT_NUM_FEATURES] = {0};
+  int scan_extent_lo = 0;
+  int scan_extent_hi = 0;
+  pat_scan_context_unit(pat_eval_ctx, unit, overlay, features, &scan_extent_lo,
+                        &scan_extent_hi, NULL);
+  return penalty == pat_dot(pat_eval_ctx->weights, features) &&
+         (extent_lo == NULL || *extent_lo == scan_extent_lo) &&
+         (extent_hi == NULL || *extent_hi == scan_extent_hi);
+}
+#endif
+
+// Puts the units in the order of PATEvalContext.units and returns how many
+// have a penalty.
+static int pat_order_units(const Equity *penalties, int num_units,
+                           uint16_t *order) {
+  int num_penalized = 0;
+  for (int unit_index = 0; unit_index < num_units; unit_index++) {
+    const Equity penalty = penalties[unit_index];
+    if (penalty == 0) {
+      continue;
+    }
+    int order_idx = num_penalized++;
+    while (order_idx > 0 && penalties[order[order_idx - 1]] > penalty) {
+      order[order_idx] = order[order_idx - 1];
+      order_idx--;
+    }
+    order[order_idx] = (uint16_t)unit_index;
+  }
+  int order_idx = num_penalized;
+  for (int unit_index = 0; unit_index < num_units; unit_index++) {
+    if (penalties[unit_index] == 0) {
+      order[order_idx++] = (uint16_t)unit_index;
+    }
+  }
+  return num_penalized;
 }
 
 static void pat_eval_context_load_units(
@@ -422,12 +867,6 @@ static void pat_eval_context_load_units(
   }
   pat_eval_ctx->opponent_rack_size = opponent_rack_size;
   pat_square_info_cache_reset(&pat_eval_ctx->square_info);
-  // One counter for every thread: a context can be loaded by one thread and
-  // loaded again later by another, and the two loads must not share a stamp.
-  static _Atomic uint64_t cross_rescan_stamp;
-  pat_eval_ctx->cross_rescan_stamp =
-      atomic_fetch_add_explicit(&cross_rescan_stamp, 1, memory_order_relaxed) +
-      1;
   // Without a word list until pat_eval_context_set_kwg gives it one.
   pat_eval_ctx->kwg = NULL;
   pat_eval_ctx->woadwage = false;
@@ -442,14 +881,13 @@ static void pat_eval_context_load_units(
   pat_eval_ctx->lanes = lanes;
   pat_compute_unseen_counts(lanes, ld, player_rack,
                             pat_eval_ctx->unseen_counts);
-  pat_load_units(pat_eval_ctx, layout, prune_inactive_units,
-                 enabled_classes_mask);
-  pat_eval_ctx->num_units =
-      pat_eval_ctx->num_premium * 2 + pat_eval_ctx->num_dd;
-  memset(pat_eval_ctx->unit_mask_by_row, 0,
-         sizeof(pat_eval_ctx->unit_mask_by_row));
-  memset(pat_eval_ctx->unit_mask_by_col, 0,
-         sizeof(pat_eval_ctx->unit_mask_by_col));
+  pat_load_unseen_planes(&pat_eval_ctx->unseen_planes,
+                         pat_eval_ctx->unseen_counts);
+  PATUnit listed_units[PAT_MAX_SCAN_UNITS];
+  const int num_units =
+      pat_load_units(pat_eval_ctx, layout, prune_inactive_units,
+                     enabled_classes_mask, listed_units);
+  pat_eval_ctx->num_units = num_units;
   static_assert(PAT_MAX_SCAN_UNITS <= PAT_MASK_WORDS * 64,
                 "unit masks must cover every scan unit");
   static_assert(PAT_MAX_SCAN_UNITS <= UINT16_MAX,
@@ -483,74 +921,113 @@ static void pat_eval_context_load_units(
       pat_eval_ctx->score_channels = true;
     }
   }
-  for (int unit_group = 0; unit_group < PAT_NUM_UNIT_GROUPS; unit_group++) {
-    uint8_t group_features[PAT_NUM_FEATURES];
-    const int num_group_features =
-        pat_unit_group_features(unit_group, group_features);
-    int num_weighted = 0;
-    for (int group_idx = 0; group_idx < num_group_features; group_idx++) {
-      const int feature_index = group_features[group_idx];
-      if (weights->weights[feature_index] != 0) {
-        pat_eval_ctx->group_feature_index[unit_group][num_weighted] =
-            (uint8_t)feature_index;
-        pat_eval_ctx->group_feature_weight[unit_group][num_weighted] =
-            weights->weights[feature_index];
-        num_weighted++;
-      }
-    }
-    pat_eval_ctx->group_num_features[unit_group] = (uint8_t)num_weighted;
-  }
   // Only the leave credit reads the hook letters (see unit_hook_letters).
   const bool has_discount = weights->own_asset_discount > 0.0;
-  // For the lane bounds: the total baseline penalty of the units that a move in
-  // each row or column could affect, kept as differences from the lane before.
-  // A unit is affected from consecutive lanes, so its penalty is added at the
-  // first and taken off after the last.
+  // Walks leave out the hook letters the leave credit needs.
+  const bool has_walks = !has_discount;
+  pat_eval_ctx->has_walks = has_walks;
+  if (has_walks) {
+    pat_load_walks(pat_eval_ctx, listed_units, num_units);
+  } else {
+    pat_load_group_features(pat_eval_ctx);
+  }
+  Equity listed_penalties[PAT_MAX_SCAN_UNITS] = {0};
+  uint64_t listed_hook_letters[PAT_MAX_SCAN_UNITS];
+  uint8_t extents_lo[PAT_MAX_SCAN_UNITS];
+  uint8_t extents_hi[PAT_MAX_SCAN_UNITS];
+  int64_t total_unit_penalty = 0;
+  for (int listed_idx = 0; listed_idx < num_units; listed_idx++) {
+    const PATUnit *unit = &listed_units[listed_idx];
+    int extent_lo = unit->lo;
+    int extent_hi = unit->hi;
+    Equity penalty;
+    if (has_walks) {
+      const PATUnitLanes unit_lanes = {
+          .pat_lane = &pat_eval_ctx->pat_lanes[unit->dir][unit->lane],
+          .triple_lane = &pat_eval_ctx->triple_lanes[unit->dir][unit->lane],
+          .overlay = NULL};
+      int tiles_seen[2] = {0};
+      penalty = pat_walk_unit(pat_eval_ctx, unit, &unit_lanes, tiles_seen);
+      if (unit->group < PAT_NUM_PREMIUM_CLASSES) {
+        pat_walk_extents(unit_lanes.pat_lane,
+                         unit->group == PAT_PREMIUM_TWS
+                             ? unit_lanes.triple_lane->triples
+                             : 0,
+                         unit->lo, pat_walk_limit(pat_eval_ctx), tiles_seen[0],
+                         tiles_seen[1], &extent_lo, &extent_hi);
+      }
+    } else {
+      int32_t unit_features[PAT_NUM_FEATURES] = {0};
+      listed_hook_letters[listed_idx] = 0;
+      pat_scan_context_unit(pat_eval_ctx, unit, NULL, unit_features, &extent_lo,
+                            &extent_hi, &listed_hook_letters[listed_idx]);
+      penalty = pat_dot_unit(pat_eval_ctx, unit->group, unit_features);
+    }
+    assert(pat_walk_matches_scan(pat_eval_ctx, unit, NULL, penalty, &extent_lo,
+                                 &extent_hi));
+    listed_penalties[listed_idx] = penalty;
+    extents_lo[listed_idx] = (uint8_t)extent_lo;
+    extents_hi[listed_idx] = (uint8_t)extent_hi;
+    total_unit_penalty += penalty;
+  }
+  uint16_t order[PAT_MAX_SCAN_UNITS];
+  const int num_penalized = pat_order_units(listed_penalties, num_units, order);
+  // A move affects a unit only when it has a tile on or directly beside the
+  // lane (perpendicular halo of one) within the span of squares the baseline
+  // walk visited: squares beyond the walk's break point are unreachable
+  // within the empty-square budget either way. Farther effects (a move
+  // extending a distant perpendicular word into a lane square's cross set) are
+  // deliberately ignored in the per-move delta.
+  //
+  // So a unit is affected from consecutive rows and from consecutive columns.
+  // Its bit in their masks is flipped at the first and after the last, and
+  // its penalty, for the lane bounds, added and taken off there; the masks and
+  // the penalty each lane reaches are then the running totals.
+  uint64_t row_flips[BOARD_DIM + 1][PAT_MASK_WORDS] = {{0}};
+  uint64_t col_flips[BOARD_DIM + 1][PAT_MASK_WORDS] = {{0}};
   int64_t reached_by_row[BOARD_DIM + 1] = {0};
   int64_t reached_by_col[BOARD_DIM + 1] = {0};
-  for (int unit_index = 0; unit_index < pat_eval_ctx->num_units; unit_index++) {
-    int32_t unit_features[PAT_NUM_FEATURES];
-    memset(unit_features, 0, sizeof(unit_features));
-    int dir = 0;
-    int lane = 0;
-    int extent_lo = 0;
-    int extent_hi = 0;
-    pat_eval_ctx->unit_hook_letters[unit_index] = 0;
-    pat_scan_context_unit(
-        pat_eval_ctx, unit_index, NULL, unit_features, &dir, &lane, &extent_lo,
-        &extent_hi,
-        has_discount ? &pat_eval_ctx->unit_hook_letters[unit_index] : NULL);
-    pat_eval_ctx->unit_penalty[unit_index] =
-        pat_dot_unit(pat_eval_ctx, unit_index, unit_features);
-    // A move affects this unit only when it has a tile on or directly
-    // beside the lane (perpendicular halo of one) within the span of
-    // squares the baseline walk visited: squares beyond the walk's break
-    // point are unreachable within the empty-square budget either way.
-    // Farther effects (a move extending a distant perpendicular word
-    // into a lane square's cross set) are deliberately ignored in the
-    // per-move delta.
-    uint64_t (*halo_masks)[PAT_MASK_WORDS] =
-        (dir == BOARD_HORIZONTAL_DIRECTION) ? pat_eval_ctx->unit_mask_by_row
-                                            : pat_eval_ctx->unit_mask_by_col;
-    uint64_t (*extent_masks)[PAT_MASK_WORDS] =
-        (dir == BOARD_HORIZONTAL_DIRECTION) ? pat_eval_ctx->unit_mask_by_col
-                                            : pat_eval_ctx->unit_mask_by_row;
-    for (int halo = lane - 1; halo <= lane + 1; halo++) {
-      if (halo >= 0 && halo < BOARD_DIM) {
-        pat_mask_set(halo_masks[halo], unit_index);
-      }
+  for (int unit_index = 0; unit_index < num_units; unit_index++) {
+    const int listed_idx = order[unit_index];
+    const PATUnit *unit = &listed_units[listed_idx];
+    const Equity unit_penalty = listed_penalties[listed_idx];
+    pat_eval_ctx->units[unit_index] = *unit;
+    pat_eval_ctx->unit_penalty[unit_index] = unit_penalty;
+    if (has_discount) {
+      pat_eval_ctx->unit_hook_letters[unit_index] =
+          listed_hook_letters[listed_idx];
     }
-    for (int idx = extent_lo; idx <= extent_hi; idx++) {
-      pat_mask_set(extent_masks[idx], unit_index);
-    }
-    const bool horizontal = dir == BOARD_HORIZONTAL_DIRECTION;
+    const bool horizontal = unit->dir == BOARD_HORIZONTAL_DIRECTION;
+    uint64_t (*halo_flips)[PAT_MASK_WORDS] = horizontal ? row_flips : col_flips;
+    uint64_t (*extent_flips)[PAT_MASK_WORDS] =
+        horizontal ? col_flips : row_flips;
     int64_t *halo_sums = horizontal ? reached_by_row : reached_by_col;
     int64_t *extent_sums = horizontal ? reached_by_col : reached_by_row;
-    const Equity unit_penalty = pat_eval_ctx->unit_penalty[unit_index];
-    halo_sums[lane > 0 ? lane - 1 : 0] += unit_penalty;
-    halo_sums[lane + 2 < BOARD_DIM ? lane + 2 : BOARD_DIM] -= unit_penalty;
-    extent_sums[extent_lo] += unit_penalty;
-    extent_sums[extent_hi + 1] -= unit_penalty;
+    const int halo_start = unit->lane > 0 ? unit->lane - 1 : 0;
+    const int halo_end =
+        unit->lane + 2 < BOARD_DIM ? unit->lane + 2 : BOARD_DIM;
+    const int extent_start = extents_lo[listed_idx];
+    const int extent_end = extents_hi[listed_idx] + 1;
+    const int word = unit_index / 64;
+    const uint64_t unit_bit = (uint64_t)1 << (unit_index % 64);
+    halo_flips[halo_start][word] ^= unit_bit;
+    halo_flips[halo_end][word] ^= unit_bit;
+    extent_flips[extent_start][word] ^= unit_bit;
+    extent_flips[extent_end][word] ^= unit_bit;
+    halo_sums[halo_start] += unit_penalty;
+    halo_sums[halo_end] -= unit_penalty;
+    extent_sums[extent_start] += unit_penalty;
+    extent_sums[extent_end] -= unit_penalty;
+  }
+  for (int word = 0; word < PAT_MASK_WORDS; word++) {
+    uint64_t row_units = 0;
+    uint64_t col_units = 0;
+    for (int lane = 0; lane < BOARD_DIM; lane++) {
+      row_units ^= row_flips[lane][word];
+      col_units ^= col_flips[lane][word];
+      pat_eval_ctx->unit_mask_by_row[lane][word] = row_units;
+      pat_eval_ctx->unit_mask_by_col[lane][word] = col_units;
+    }
   }
   // Reverse index of unit_hook_letters: bit u of units_by_hook_letter[L] set
   // exactly when unit u's baseline scan found a live hook or floater route
@@ -572,44 +1049,11 @@ static void pat_eval_context_load_units(
                    unit_index);
     }
   }
-  // The total and the penalty order that let a move's combination be
-  // formed from the units it reaches alone (see pat_units_penalty_bound):
-  // the units with a penalty from the most negative up, ties in unit order.
-  // A unit without one adds nothing to the total and is never the worst, so
-  // it is left out of the order. Insertion sort: a few dozen units, once
-  // per position.
-  int64_t order_keys[PAT_MAX_SCAN_UNITS];
-  int64_t total_unit_penalty = 0;
-  int num_penalized = 0;
-  pat_mask_clear(pat_eval_ctx->penalized_units);
-  for (int unit_index = 0; unit_index < pat_eval_ctx->num_units; unit_index++) {
-    const Equity penalty = pat_eval_ctx->unit_penalty[unit_index];
-    if (penalty == 0) {
-      continue;
-    }
-    pat_mask_set(pat_eval_ctx->penalized_units, unit_index);
-    total_unit_penalty += penalty;
-    // The penalty above the unit's index: sorting these sorts by both.
-    const int64_t order_key =
-        (int64_t)penalty * PAT_ORDER_KEY_UNITS + unit_index;
-    int order_idx = num_penalized++;
-    while (order_idx > 0 && order_keys[order_idx - 1] > order_key) {
-      order_keys[order_idx] = order_keys[order_idx - 1];
-      order_idx--;
-    }
-    order_keys[order_idx] = order_key;
-  }
-  for (int order_idx = 0; order_idx < num_penalized; order_idx++) {
-    pat_eval_ctx->units_by_penalty[order_idx] =
-        (uint16_t)((uint64_t)order_keys[order_idx] % PAT_ORDER_KEY_UNITS);
-  }
   pat_eval_ctx->num_penalized_units = num_penalized;
   pat_eval_ctx->total_unit_penalty = total_unit_penalty;
-  pat_eval_ctx->pre_penalty = pat_combine(
-      num_penalized > 0
-          ? pat_eval_ctx->unit_penalty[pat_eval_ctx->units_by_penalty[0]]
-          : 0,
-      total_unit_penalty, weights->combine_gamma);
+  pat_eval_ctx->pre_penalty =
+      pat_combine(num_penalized > 0 ? pat_eval_ctx->unit_penalty[0] : 0,
+                  total_unit_penalty, weights->combine_gamma);
   // Every move's leave is some subset of the player's starting rack, so the
   // units ANY move from this position could earn leave credit for (see
   // pat_leave_affected_units) are a subset of the units reachable through
@@ -717,18 +1161,20 @@ static inline void pat_move_affected_units(const PATEvalContext *pat_eval_ctx,
                                            int row_start, int row_end,
                                            int col_start, int col_end,
                                            uint64_t *affected_units) {
-  uint64_t row_units[PAT_MASK_WORDS];
-  uint64_t col_units[PAT_MASK_WORDS];
-  pat_mask_clear(row_units);
-  pat_mask_clear(col_units);
-  for (int row = row_start; row <= row_end; row++) {
-    pat_mask_or_into(row_units, pat_eval_ctx->unit_mask_by_row[row]);
-  }
-  for (int col = col_start; col <= col_end; col++) {
-    pat_mask_or_into(col_units, pat_eval_ctx->unit_mask_by_col[col]);
-  }
+  // Few boards have units in more than the first words.
   for (int word = 0; word < PAT_MASK_WORDS; word++) {
-    affected_units[word] = row_units[word] & col_units[word];
+    affected_units[word] = 0;
+  }
+  for (int word = 0; word * 64 < pat_eval_ctx->num_units; word++) {
+    uint64_t row_units = 0;
+    uint64_t col_units = 0;
+    for (int row = row_start; row <= row_end; row++) {
+      row_units |= pat_eval_ctx->unit_mask_by_row[row][word];
+    }
+    for (int col = col_start; col <= col_end; col++) {
+      col_units |= pat_eval_ctx->unit_mask_by_col[col][word];
+    }
+    affected_units[word] = row_units & col_units;
   }
 }
 
@@ -893,10 +1339,185 @@ Equity pat_eval_move_penalty(const PATEvalContext *pat_eval_ctx,
                                       EQUITY_MIN_VALUE);
 }
 
-// The scaled term, rescanning the units the move reaches. Once an upper
-// bound on the term falls below scaled_floor, returns that bound instead
-// (see pat_eval_move_penalty_capped); EQUITY_MIN_VALUE never stops early,
-// since no combination falls below it.
+// Rescan only the units the move can reach (geometrically, or through
+// its own leave) and combine the whole set: the units in neither set
+// keep exactly the penalty they were loaded with, so the sum is the
+// unreached units' baselines plus each reached unit's new penalty, and
+// the worst is the lesser of the reached units' new penalties and the
+// first unreached unit in penalty order.
+//
+// A reached unit not rescanned yet counts as 0, the most the move can
+// gain there, so combining what is known bounds the term from above at
+// every step: pat_combine is nondecreasing in each unit, and scaling
+// keeps the order. The reached units are rescanned worst baseline first,
+// which lowers that bound fastest, and the rescans stop once it falls below
+// the floor. The sum and the worst do not depend on the order, so a finished
+// scan gives the same term either way.
+
+// The scaled term of the overlay's move, for a context whose units are walked
+// (see PATEvalContext.has_walks): the exact term, or an upper bound on it below
+// scaled_floor.
+static Equity pat_eval_walked_term(const PATEvalContext *pat_eval_ctx,
+                                   const PATMoveOverlay *overlay,
+                                   Equity scaled_floor) {
+  uint64_t reached_units[PAT_MASK_WORDS];
+  pat_move_affected_units(pat_eval_ctx, overlay->row_start, overlay->row_end,
+                          overlay->col_start, overlay->col_end, reached_units);
+  const double combine_gamma = pat_eval_ctx->weights->combine_gamma;
+  int64_t sum = pat_unreached_sum(pat_eval_ctx, reached_units);
+  int64_t worst = pat_worst_unreached_penalty(pat_eval_ctx, reached_units);
+  // With every reached unit at 0 (pat_eval_move_penalty_bound's bound).
+  Equity term =
+      pat_eval_scaled(pat_eval_ctx, pat_combine(worst, sum, combine_gamma));
+  if (term < scaled_floor) {
+    return term;
+  }
+  // The lanes the move reaches, as they are after it, each worked out when
+  // the first of its units needs it, and which of those it changes.
+  PATLane lanes_after[2][BOARD_DIM];
+  PATTripleLane triple_lanes_after[2][BOARD_DIM];
+  uint32_t lanes_after_loaded[2] = {0};
+  uint32_t lanes_changed[2] = {0};
+  for (int word = 0; word * 64 < pat_eval_ctx->num_units; word++) {
+    uint64_t bits = reached_units[word];
+    while (bits != 0) {
+      const int unit_index = word * 64 + pat_ctz(bits);
+      bits &= bits - 1;
+      const PATUnit *unit = &pat_eval_ctx->units[unit_index];
+      const int dir = unit->dir;
+      const int lane = unit->lane;
+      const PATUnitLanes unit_lanes = {.pat_lane = &lanes_after[dir][lane],
+                                       .triple_lane =
+                                           &triple_lanes_after[dir][lane],
+                                       .overlay = overlay};
+      if (((lanes_after_loaded[dir] >> lane) & 1) == 0) {
+        lanes_after_loaded[dir] |= 1U << lane;
+        const bool has_triples =
+            ((pat_eval_ctx->lanes_with_triples[dir] >> lane) & 1) != 0;
+        const bool changed = pat_load_lane_after_move(
+            &lanes_after[dir][lane],
+            has_triples ? unit_lanes.triple_lane : NULL,
+            &pat_eval_ctx->pat_lanes[dir][lane],
+            &pat_eval_ctx->triple_lanes[dir][lane], pat_eval_ctx->lanes,
+            pat_eval_ctx->ld, pat_eval_ctx->unseen_counts,
+            &pat_eval_ctx->unseen_planes, dir, lane,
+            pat_eval_ctx->score_channels, overlay);
+        lanes_changed[dir] |= (uint32_t)changed << lane;
+      }
+      Equity penalty = pat_eval_ctx->unit_penalty[unit_index];
+      if (((lanes_changed[dir] >> lane) & 1) != 0) {
+        int tiles_seen[2];
+        penalty = pat_walk_unit(pat_eval_ctx, unit, &unit_lanes, tiles_seen);
+      }
+      assert(pat_walk_matches_scan(pat_eval_ctx, unit, overlay, penalty, NULL,
+                                   NULL));
+      if (penalty == 0) {
+        continue;
+      }
+      sum += penalty;
+      if (penalty < worst) {
+        worst = penalty;
+      }
+      term =
+          pat_eval_scaled(pat_eval_ctx, pat_combine(worst, sum, combine_gamma));
+      if (term < scaled_floor) {
+        return term;
+      }
+    }
+  }
+  return term;
+}
+
+// The same for a context whose weights credit the move's leave (see
+// PATWeights.own_asset_discount), which needs the scans' hook letters.
+static Equity pat_eval_credited_term(const PATEvalContext *pat_eval_ctx,
+                                     const PATMoveOverlay *overlay,
+                                     const Rack *leave, Equity scaled_floor) {
+  uint64_t affected_units[PAT_MASK_WORDS];
+  pat_move_affected_units(pat_eval_ctx, overlay->row_start, overlay->row_end,
+                          overlay->col_start, overlay->col_end, affected_units);
+  // Units the move's own leave could exploit, whether or not its placement
+  // touches them (see unit_hook_letters). This uses the pre-move index, which
+  // is right for a unit the move does not touch; a touched unit may have
+  // gained or lost hook letters, so it is rechecked below against its overlay
+  // rescan.
+  const double discount = pat_eval_ctx->weights->own_asset_discount;
+  bool leave_has_blank = false;
+  const uint64_t leave_mask = pat_leave_letter_mask(leave, &leave_has_blank);
+  uint64_t leave_units[PAT_MASK_WORDS];
+  pat_leave_affected_units(pat_eval_ctx, leave, leave_units);
+  uint64_t combined_units[PAT_MASK_WORDS];
+  for (int word = 0; word < PAT_MASK_WORDS; word++) {
+    combined_units[word] = affected_units[word] | leave_units[word];
+  }
+  const double combine_gamma = pat_eval_ctx->weights->combine_gamma;
+  int64_t sum = pat_unreached_sum(pat_eval_ctx, combined_units);
+  int64_t worst = pat_worst_unreached_penalty(pat_eval_ctx, combined_units);
+  // With every reached unit at 0 (pat_eval_move_penalty_bound's bound).
+  Equity term =
+      pat_eval_scaled(pat_eval_ctx, pat_combine(worst, sum, combine_gamma));
+  if (term < scaled_floor) {
+    return term;
+  }
+  for (int word = 0; word * 64 < pat_eval_ctx->num_units; word++) {
+    uint64_t bits = combined_units[word];
+    while (bits != 0) {
+      const int unit_index = word * 64 + pat_ctz(bits);
+      bits &= bits - 1;
+      Equity penalty;
+      bool qualifies_for_credit;
+      if (pat_mask_test(affected_units, unit_index)) {
+        const PATUnit *unit = &pat_eval_ctx->units[unit_index];
+        int32_t overlay_features[PAT_NUM_FEATURES] = {0};
+        uint64_t fresh_hook_letters = 0;
+        // The same rack the training label was built against: whatever the
+        // player holds now, not the leave this move would keep. Training
+        // opens its observation after the mover has drawn back to full, so
+        // scoring a candidate against its leave would call every hook
+        // uncontested in proportion to how many tiles the move played,
+        // which is a penalty on bingos and nothing to do with hooks.
+        pat_scan_context_unit(pat_eval_ctx, unit, overlay, overlay_features,
+                              NULL, NULL, &fresh_hook_letters);
+        penalty = pat_dot_unit(pat_eval_ctx, unit->group, overlay_features);
+        // The move's own placement can create or destroy this unit's hook
+        // letters (a newly hooked square, or covering one that existed at
+        // baseline), so eligibility is re-checked against the fresh,
+        // overlay-aware scan rather than trusted from the baseline reverse
+        // index that built leave_units.
+        qualifies_for_credit = leave_has_blank
+                                   ? fresh_hook_letters != 0
+                                   : (fresh_hook_letters & leave_mask) != 0;
+      } else {
+        // Reached only through the leave: the move's placement never
+        // touched this unit, so its geometry (and hence its hook letters)
+        // is exactly what was loaded, and the baseline membership test is
+        // still correct.
+        penalty = pat_eval_ctx->unit_penalty[unit_index];
+        qualifies_for_credit = pat_mask_test(leave_units, unit_index);
+      }
+      if (qualifies_for_credit) {
+        // p <= 0 and discount in [0, 1], so p * (1 - discount) always
+        // lands in [p, 0]: the credit can shrink a penalty toward zero
+        // but never past it, so no new shadow-pruning bound is needed.
+        penalty = (Equity)lround((double)penalty * (1.0 - discount));
+      }
+      sum += penalty;
+      if (penalty < worst) {
+        worst = penalty;
+      }
+      term =
+          pat_eval_scaled(pat_eval_ctx, pat_combine(worst, sum, combine_gamma));
+      if (term < scaled_floor) {
+        return term;
+      }
+    }
+  }
+  return term;
+}
+
+// The scaled term. Once an upper bound on the term falls below scaled_floor,
+// returns that bound instead (see pat_eval_move_penalty_capped);
+// EQUITY_MIN_VALUE never stops early, since no combination falls below it.
 static Equity pat_eval_move_penalty_scaled(const PATEvalContext *pat_eval_ctx,
                                            const Move *move, const Rack *leave,
                                            Equity scaled_floor) {
@@ -910,217 +1531,22 @@ static Equity pat_eval_move_penalty_scaled(const PATEvalContext *pat_eval_ctx,
   const int row_start = move_get_row_start(move);
   const int col_start = move_get_col_start(move);
   const int tiles_length = move_get_tiles_length(move);
-  const int row_end = vertical ? row_start + tiles_length - 1 : row_start;
-  const int col_end = vertical ? col_start : col_start + tiles_length - 1;
-  uint64_t affected_units[PAT_MASK_WORDS];
-  pat_move_affected_units(pat_eval_ctx, row_start, row_end, col_start, col_end,
-                          affected_units);
-  // Units the move's own leave could exploit, whether or not its placement
-  // touches them (see unit_hook_letters); empty when the file carries no
-  // discount. This uses the pre-move index, which is right for a unit the
-  // move does not touch; a touched unit may have gained or lost hook letters,
-  // so it is rechecked below against its overlay rescan.
-  const double discount = pat_eval_ctx->weights->own_asset_discount;
-  bool leave_has_blank = false;
-  const uint64_t leave_mask =
-      (discount > 0.0) ? pat_leave_letter_mask(leave, &leave_has_blank) : 0;
-  uint64_t leave_units[PAT_MASK_WORDS];
-  pat_leave_affected_units(pat_eval_ctx, leave, leave_units);
-  uint64_t combined_units[PAT_MASK_WORDS];
-  for (int word = 0; word < PAT_MASK_WORDS; word++) {
-    combined_units[word] = affected_units[word] | leave_units[word];
-  }
-  if (pat_mask_is_empty(combined_units)) {
-    return pat_eval_scaled(pat_eval_ctx, pat_eval_ctx->pre_penalty);
-  }
+  const PATWeights *weights = pat_eval_ctx->weights;
   const PATMoveOverlay overlay = {
       .move = move,
       .row_start = row_start,
       .col_start = col_start,
-      .row_end = row_end,
-      .col_end = col_end,
+      .row_end = vertical ? row_start + tiles_length - 1 : row_start,
+      .col_end = vertical ? col_start : col_start + tiles_length - 1,
       .vertical = vertical,
-      .hook_flex = pat_eval_ctx->weights->hook_flex,
-      .kwg =
-          pat_eval_ctx->weights->exact_created_hooks ? pat_eval_ctx->kwg : NULL,
+      .hook_flex = weights->hook_flex,
+      .kwg = weights->exact_created_hooks ? pat_eval_ctx->kwg : NULL,
       .lanes = pat_eval_ctx->lanes,
-      .run_kwg =
-          pat_eval_ctx->weights->exact_fresh_runs ? pat_eval_ctx->kwg : NULL,
+      .run_kwg = weights->exact_fresh_runs ? pat_eval_ctx->kwg : NULL,
       .woadwage = pat_eval_ctx->woadwage,
   };
-  // Rescan only the units the move can reach (geometrically, or through
-  // its own leave) and combine the whole set: the units in neither set
-  // keep exactly the penalty they were loaded with, so the sum is the
-  // unreached units' baselines plus each reached unit's new penalty, and
-  // the worst is the lesser of the reached units' new penalties and the
-  // first unreached unit in penalty order.
-  //
-  // A reached unit not rescanned yet counts as 0, the most the move can
-  // gain there, so combining what is known bounds the term from above at
-  // every step: pat_combine is nondecreasing in each unit, and scaling
-  // keeps the order. With a floor, the reached units are rescanned worst
-  // baseline first, which lowers that bound fastest, and the rescans stop
-  // once it falls below the floor. The sum and the worst do not depend on
-  // the order, so a finished scan gives the same term either way.
-  const double combine_gamma = pat_eval_ctx->weights->combine_gamma;
-  int64_t sum = pat_eval_ctx->total_unit_penalty;
-  uint16_t reached_units[PAT_MAX_SCAN_UNITS];
-  int num_reached = 0;
-  for (int word = 0; word < PAT_MASK_WORDS; word++) {
-    uint64_t bits = combined_units[word];
-    while (bits != 0) {
-      const int unit_index = word * 64 + pat_ctz(bits);
-      bits &= bits - 1;
-      sum -= pat_eval_ctx->unit_penalty[unit_index];
-      reached_units[num_reached++] = (uint16_t)unit_index;
-    }
-  }
-  int64_t worst = 0;
-  for (int order_idx = 0; order_idx < pat_eval_ctx->num_penalized_units;
-       order_idx++) {
-    const int unit_index = pat_eval_ctx->units_by_penalty[order_idx];
-    if (!pat_mask_test(combined_units, unit_index)) {
-      worst = pat_eval_ctx->unit_penalty[unit_index];
-      break;
-    }
-  }
-  const bool has_floor = scaled_floor > EQUITY_MIN_VALUE;
-  if (has_floor) {
-    // Every reached unit at 0 (pat_eval_move_penalty_bound's bound).
-    const Equity bound =
-        pat_eval_scaled(pat_eval_ctx, pat_combine(worst, sum, combine_gamma));
-    if (bound < scaled_floor) {
-      return bound;
-    }
-    // Worst baseline first: the reached units with a penalty in penalty
-    // order, then those without one in unit order.
-    int num_ordered = 0;
-    for (int order_idx = 0; order_idx < pat_eval_ctx->num_penalized_units &&
-                            num_ordered < num_reached;
-         order_idx++) {
-      const int unit_index = pat_eval_ctx->units_by_penalty[order_idx];
-      if (pat_mask_test(combined_units, unit_index)) {
-        reached_units[num_ordered++] = (uint16_t)unit_index;
-      }
-    }
-    for (int word = 0; word < PAT_MASK_WORDS && num_ordered < num_reached;
-         word++) {
-      uint64_t bits =
-          combined_units[word] & ~pat_eval_ctx->penalized_units[word];
-      while (bits != 0) {
-        reached_units[num_ordered++] = (uint16_t)(word * 64 + pat_ctz(bits));
-        bits &= bits - 1;
-      }
-    }
-  }
-  for (int reached_idx = 0; reached_idx < num_reached; reached_idx++) {
-    const int unit_index = reached_units[reached_idx];
-    Equity penalty;
-    bool qualifies_for_credit;
-    // A unit whose lane the move crosses sees the move at one square only:
-    // no other square of its lane is covered or has a fresh tile beside it
-    // across the lane. Played through, that square changes nothing; with a
-    // fresh tile, the rescan depends on that tile and square alone.
-    int cross_slot = -1;
-    uint32_t cross_key = 0;
-    bool cross_known = false;
-    Equity cross_penalty = 0;
-    if (discount <= 0.0 && pat_mask_test(affected_units, unit_index)) {
-      const int num_premium_units = pat_eval_ctx->num_premium * 2;
-      int unit_dir;
-      int unit_lane;
-      if (unit_index < num_premium_units) {
-        unit_dir = unit_index % 2;
-        unit_lane = (unit_dir == BOARD_HORIZONTAL_DIRECTION)
-                        ? pat_eval_ctx->premium_rows[unit_index / 2]
-                        : pat_eval_ctx->premium_cols[unit_index / 2];
-      } else {
-        unit_dir = pat_eval_ctx->dd_dirs[unit_index - num_premium_units];
-        unit_lane = pat_eval_ctx->dd_lanes[unit_index - num_premium_units];
-      }
-      const bool unit_vertical = unit_dir != BOARD_HORIZONTAL_DIRECTION;
-      const int span_start = vertical ? row_start : col_start;
-      const int span_end = vertical ? row_end : col_end;
-      if (unit_vertical != vertical && unit_lane >= span_start &&
-          unit_lane <= span_end) {
-        const MachineLetter tile = move_get_tile(move, unit_lane - span_start);
-        if (tile == PLAYED_THROUGH_MARKER) {
-          cross_known = true;
-          cross_penalty = pat_eval_ctx->unit_penalty[unit_index];
-        } else {
-          const int cross_idx = vertical ? col_start : row_start;
-          cross_key = ((uint32_t)unit_index << 16) |
-                      ((uint32_t)cross_idx << 8) | (uint32_t)tile;
-          cross_slot = (int)((cross_key * 0x9E3779B1U) >>
-                             (32 - PAT_CROSS_RESCAN_CACHE_BITS));
-          if (pat_eval_ctx->cross_rescans[cross_slot].stamp ==
-                  pat_eval_ctx->cross_rescan_stamp &&
-              pat_eval_ctx->cross_rescans[cross_slot].key == cross_key) {
-            cross_known = true;
-            cross_penalty = pat_eval_ctx->cross_rescans[cross_slot].penalty;
-          }
-        }
-      }
-    }
-    if (cross_known) {
-      penalty = cross_penalty;
-      qualifies_for_credit = false;
-    } else if (pat_mask_test(affected_units, unit_index)) {
-      int32_t overlay_features[PAT_NUM_FEATURES] = {0};
-      int scan_dir = 0;
-      int scan_lane = 0;
-      uint64_t fresh_hook_letters = 0;
-      // The same rack the training label was built against: whatever the
-      // player holds now, not the leave this move would keep. Training
-      // opens its observation after the mover has drawn back to full, so
-      // scoring a candidate against its leave would call every hook
-      // uncontested in proportion to how many tiles the move played,
-      // which is a penalty on bingos and nothing to do with hooks.
-      pat_scan_context_unit(pat_eval_ctx, unit_index, &overlay,
-                            overlay_features, &scan_dir, &scan_lane, NULL, NULL,
-                            discount > 0.0 ? &fresh_hook_letters : NULL);
-      penalty = pat_dot_unit(pat_eval_ctx, unit_index, overlay_features);
-      if (cross_slot >= 0) {
-        PATEvalContext *mutable_ctx = (PATEvalContext *)pat_eval_ctx;
-        mutable_ctx->cross_rescans[cross_slot].stamp =
-            pat_eval_ctx->cross_rescan_stamp;
-        mutable_ctx->cross_rescans[cross_slot].key = cross_key;
-        mutable_ctx->cross_rescans[cross_slot].penalty = penalty;
-      }
-      // The move's own placement can create or destroy this unit's hook
-      // letters (a newly hooked square, or covering one that existed at
-      // baseline), so eligibility is re-checked against the fresh,
-      // overlay-aware scan rather than trusted from the baseline reverse
-      // index that built leave_units.
-      qualifies_for_credit =
-          discount > 0.0 &&
-          (leave_has_blank ? (fresh_hook_letters != 0)
-                           : (fresh_hook_letters & leave_mask) != 0);
-    } else {
-      // Reached only through the leave: the move's placement never
-      // touched this unit, so its geometry (and hence its hook letters)
-      // is exactly what was loaded, and the baseline membership test is
-      // still correct.
-      penalty = pat_eval_ctx->unit_penalty[unit_index];
-      qualifies_for_credit = pat_mask_test(leave_units, unit_index);
-    }
-    if (qualifies_for_credit) {
-      // p <= 0 and discount in [0, 1], so p * (1 - discount) always
-      // lands in [p, 0]: the credit can shrink a penalty toward zero
-      // but never past it, so no new shadow-pruning bound is needed.
-      penalty = (Equity)lround((double)penalty * (1.0 - discount));
-    }
-    sum += penalty;
-    if (penalty < worst) {
-      worst = penalty;
-    }
-    if (has_floor && reached_idx + 1 < num_reached) {
-      const Equity bound =
-          pat_eval_scaled(pat_eval_ctx, pat_combine(worst, sum, combine_gamma));
-      if (bound < scaled_floor) {
-        return bound;
-      }
-    }
-  }
-  return pat_eval_scaled(pat_eval_ctx, pat_combine(worst, sum, combine_gamma));
+  return pat_eval_ctx->has_walks
+             ? pat_eval_walked_term(pat_eval_ctx, &overlay, scaled_floor)
+             : pat_eval_credited_term(pat_eval_ctx, &overlay, leave,
+                                      scaled_floor);
 }
