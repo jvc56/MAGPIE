@@ -177,6 +177,8 @@ int player_get_pool_shift_weight(const Player *player) {
 
 void player_set_leaves(Player *player, const KLV *klv) { player->klv = klv; }
 
+void player_set_wmp(Player *player, const WMP *wmp) { player->wmp = wmp; }
+
 void player_set_pool_shift(Player *player, const PoolShiftTable *table,
                            int weight_milli) {
   player->pool_shift_table = table;

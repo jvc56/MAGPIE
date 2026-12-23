@@ -98,6 +98,7 @@
 #include "rack_value_table_test.h"
 #include "random_variable_test.h"
 #include "rlamc_test.h"
+#include "rollout_wmp_test.h"
 #include "shadow_test.h"
 #include "sim_benchmark_test.h"
 #include "sim_det_sweep_test.h"
@@ -199,6 +200,7 @@ static TestEntry test_table[] = {
     {"words", test_words},
     {"woadwage", test_woadwage},
     {"wordprune", test_word_prune},
+    {"rolloutwmp", test_rollout_wmp},
     {"dictionaryword", test_dictionary_word},
     {"kwgmaker", test_kwg_maker},
     {"cgp", test_cgp},

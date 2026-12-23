@@ -12,6 +12,7 @@
 #include "bai_logger.h"
 #include "inference.h"
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -26,6 +27,10 @@ typedef struct RandomVariables RandomVariables;
 // that steered their last sim: none once a sim goes without the census, which
 // releases it.
 uint64_t rv_sim_census_rollout_held_bytes(const RandomVariables *rvs);
+
+// Whether the rollouts of a sim's random variables look words up in a view of
+// the players' wordmap (see rollout_wmp.h).
+bool rv_sim_has_rollout_wmp_view(const RandomVariables *rvs);
 
 typedef enum {
   RANDOM_VARIABLES_UNIFORM,

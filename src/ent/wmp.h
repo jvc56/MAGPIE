@@ -154,6 +154,9 @@ typedef struct WMP {
   uint8_t board_dim;
   uint32_t max_word_lookup_bytes;
   WMPForLength wfls[BOARD_DIM + 1];
+  // 0 for a wordmap that owns its tables. A view of one (see
+  // wmp_filter_view.h) has a number no other view in the process has had.
+  uint64_t view_id;
 } WMP;
 
 static inline void read_byte_from_stream(uint8_t *byte, FILE *stream) {
@@ -324,24 +327,34 @@ static inline bool wmp_filter_may_contain(const uint64_t *filter,
   return (filter[hash >> filter_shift] & bits) == bits;
 }
 
-// Makes the miss filter of a map's entries and sets *filter_shift to the
-// shift that picks a hash's filter word.
-static inline uint64_t *wmp_filter_create(const WMPEntry *entries,
-                                          uint32_t num_entries,
-                                          uint32_t *filter_shift) {
+// Makes a miss filter with room for num_entries hashes and none in it, and
+// sets *filter_shift to the shift that picks a hash's filter word.
+static inline uint64_t *wmp_filter_create_empty(uint32_t num_entries,
+                                                uint32_t *filter_shift) {
   uint32_t num_filter_words = WMP_FILTER_MIN_WORDS;
   while ((uint64_t)num_filter_words * 64 <
          (uint64_t)num_entries * WMP_FILTER_BITS_PER_ENTRY) {
     num_filter_words <<= 1;
   }
-  uint64_t *filter = calloc_or_die(num_filter_words, sizeof(uint64_t));
-  const uint32_t shift = wmp_index_shift_for_power_of_2(num_filter_words);
+  *filter_shift = wmp_index_shift_for_power_of_2(num_filter_words);
+  return calloc_or_die(num_filter_words, sizeof(uint64_t));
+}
+
+static inline void wmp_filter_add(uint64_t *filter, uint32_t filter_shift,
+                                  uint64_t hash) {
+  filter[hash >> filter_shift] |= wmp_filter_word_bits(hash, filter_shift);
+}
+
+// Makes the miss filter of a map's entries and sets *filter_shift to the
+// shift that picks a hash's filter word.
+static inline uint64_t *wmp_filter_create(const WMPEntry *entries,
+                                          uint32_t num_entries,
+                                          uint32_t *filter_shift) {
+  uint64_t *filter = wmp_filter_create_empty(num_entries, filter_shift);
   for (uint32_t entry_idx = 0; entry_idx < num_entries; entry_idx++) {
     const BitRack key = wmp_entry_read_bit_rack(&entries[entry_idx]);
-    const uint64_t hash = wmp_index_hash(&key);
-    filter[hash >> shift] |= wmp_filter_word_bits(hash, shift);
+    wmp_filter_add(filter, *filter_shift, wmp_index_hash(&key));
   }
-  *filter_shift = shift;
   return filter;
 }
 
@@ -943,8 +956,12 @@ static inline const char *wmp_get_name(const WMP *wmp) { return wmp->name; }
 // WMP (e.g. the move_gen subrack cache) can detect that the WMP backing those
 // pointers has been replaced -- even when a new WMP is allocated at the same
 // struct address as a freed one (ABA), which a pointer comparison cannot see.
+//
+// A view shares the maps of the WMP it views but finds fewer words, so its id
+// is hashed too. Each step is a bijection of the running hash, so the
+// fingerprints of a WMP and all its views differ for certain.
 static inline uint64_t wmp_get_instance_fingerprint(const WMP *wmp) {
-  uint64_t hash = FNV_64_OFFSET_BASIS;
+  uint64_t hash = fnv64a_step(FNV_64_OFFSET_BASIS, wmp->view_id);
   // Only lengths 2..board_dim hold loaded map data (see read_wmp_for_length);
   // wfls[0]/wfls[1] are never populated and are indeterminate for WMPs built
   // with make_wmp_from_words (which mallocs the struct), so skip them rather
