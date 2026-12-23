@@ -250,6 +250,12 @@ typedef struct EndgameArgs {
   bool use_initial_window;
   int32_t initial_alpha;
   int32_t initial_beta;
+  // With use_initial_window, says that only how the value at `plies` relates to
+  // the window counts, not the move, nor an answer from a solve stopped early.
+  // A shallow solve then searches that depth straight away: the greedy sweep
+  // of the root moves and the iterations before it cost more than they save.
+  // False from endgame_args_fill.
+  bool window_answer_only;
   // Absolute monotonic-ns deadline (ctimer_monotonic_ns()-compatible). If
   // non-zero, workers bail out mid-search once now > deadline. Lets a
   // caller (e.g. PEG) impose a wall-clock budget that propagates through
@@ -334,6 +340,7 @@ static inline void endgame_args_fill(
   endgame_args->use_initial_window = use_initial_window;
   endgame_args->initial_alpha = initial_alpha;
   endgame_args->initial_beta = initial_beta;
+  endgame_args->window_answer_only = false;
   endgame_args->external_deadline_ns = external_deadline_ns;
   endgame_args->stop_fn = NULL;
   endgame_args->stop_data = NULL;

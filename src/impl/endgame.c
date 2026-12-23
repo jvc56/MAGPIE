@@ -107,6 +107,10 @@ enum {
   // Default cap on the depth-0 interrupt-fallback sweep when first_win_optim is
   // set: 0 = use this default, <0 = skip the sweep, >0 = explicit cap.
   FIRST_WIN_D0_FALLBACK_MOVES = 12,
+  // The deepest solve that EndgameArgs.window_answer_only searches at its full
+  // depth straight away. A deeper one keeps its shallow iterations, for the
+  // order they put the moves in.
+  WINDOW_ANSWER_MAX_DIRECT_PLIES = 6,
   // Most moves a greedy leaf playout plays; in practice the game ends first.
   EG_MAX_LEAF_PLAYOUT = MAX_SEARCH_DEPTH + 1,
   // Most moves on a worker's board at once: one per slot of its move_undos
@@ -189,6 +193,7 @@ struct EndgameCtx {
   // EndgameArgs.first_win_probe, when it applies to this solve.
   bool first_win_probe;
   bool initial_window_optim;
+  bool window_answer_only; // see EndgameArgs
   int32_t initial_window_alpha;
   int32_t initial_window_beta;
   bool transposition_table_optim;
@@ -1065,10 +1070,14 @@ void endgame_ctx_reset(EndgameCtx *es, EndgameResults *results,
   // so every downstream flag check sees a consistent state.
   es->initial_window_optim =
       endgame_args->use_initial_window && !endgame_args->first_win;
+  es->window_answer_only =
+      es->initial_window_optim && endgame_args->window_answer_only;
   es->initial_window_alpha = endgame_args->initial_alpha;
   es->initial_window_beta = endgame_args->initial_beta;
   es->transposition_table_optim = true;
-  es->iterative_deepening_optim = true;
+  es->iterative_deepening_optim =
+      !es->window_answer_only ||
+      endgame_args->plies > WINDOW_ANSWER_MAX_DIRECT_PLIES;
   es->negascout_optim = true;
   es->use_heuristics = endgame_args->use_heuristics;
   es->forced_pass_bypass = endgame_args->forced_pass_bypass;
@@ -5404,6 +5413,9 @@ static void publish_root_sweep(EndgameCtxWorker *worker,
 // table instead of playing it out again.
 static void root_greedy_sweep(EndgameCtxWorker *worker, uint64_t root_key) {
   EndgameCtx *solver = worker->solver;
+  if (solver->window_answer_only) {
+    return; // nobody wants an early stop's move
+  }
   // Other workers generate their own roots concurrently; wait for thread 0's
   // order, which is only a root generation away.
   int count;
