@@ -7,6 +7,7 @@
 #include "../ent/lamc_args.h"
 #include "../ent/move.h"
 #include "../ent/rlamc_args.h"
+#include "../ent/sim_results.h"
 #include "../ent/win_pct.h"
 #include "../util/io_util.h"
 #include <stdbool.h>
@@ -61,8 +62,13 @@ typedef struct PlayChooserStrategy {
   play_chooser_eval_t pre_endgame_eval;
   // Evaluation used once the bag is empty: STATIC or ENDGAME.
   play_chooser_eval_t endgame_eval;
-  int sim_plies;          // 0 = default
-  int sim_max_candidates; // 0 = default
+  // The sim's plies and the most candidates it takes. Zero, the default,
+  // leaves each to the sim's budget (see play_chooser_get_sim_size).
+  int sim_plies;
+  int sim_max_candidates;
+  // Rollouts each candidate gets before the sim focuses on the leaders;
+  // 0 = default.
+  int sim_min_play_iterations;
   // Maximum endgame solve depth in plies; 0 = solve as deep as the time
   // budget allows.
   int endgame_plies;
@@ -214,6 +220,9 @@ typedef struct ChallengeDecision {
 PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy);
 void play_chooser_destroy(PlayChooser *play_chooser);
 
+// The results of the chooser's last simulation, for tests and diagnostics.
+const SimResults *play_chooser_get_sim_results(const PlayChooser *play_chooser);
+
 // Enable/reset, snapshot, and disable the process-wide benchmark counters.
 // Counters are atomic because autoplay may run chooser games concurrently.
 // Collection is disabled by default and has only one predictable branch per
@@ -258,6 +267,21 @@ void play_chooser_start_new_game(PlayChooser *play_chooser);
 // is not enough safely spendable clock for a non-static search.
 double play_chooser_get_seconds_for_move(const PlayChooserStrategy *strategy,
                                          const Game *game);
+
+// How wide and how deep a sim looks.
+typedef struct PlayChooserSimSize {
+  int max_candidates;
+  int plies;
+} PlayChooserSimSize;
+
+// Returns the size of a sim that may run for budget_seconds on the strategy's
+// threads; a budget of zero is no time limit. A larger budget never makes the
+// sim narrower or shallower. An RLAMC sim has one size at every budget, and
+// sim_max_candidates and sim_plies, where the strategy sets them, hold at every
+// budget too.
+PlayChooserSimSize
+play_chooser_get_sim_size(const PlayChooserStrategy *strategy,
+                          double budget_seconds);
 
 // Decide whether opp_move, announced by the player on turn in
 // game_before_move, should be challenged off. game_before_move must be

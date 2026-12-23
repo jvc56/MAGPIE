@@ -18,6 +18,7 @@
 #include "../src/ent/move.h"
 #include "../src/ent/player.h"
 #include "../src/ent/rack.h"
+#include "../src/ent/sim_results.h"
 #include "../src/ent/thread_control.h"
 #include "../src/ent/validated_move.h"
 #include "../src/ent/win_pct.h"
@@ -40,6 +41,8 @@
 #include <stdlib.h>
 
 enum {
+  // Doublings of a 10 ms budget, up to nearly three hours.
+  SIM_SIZE_NUM_DOUBLINGS = 20,
   // The candidates of the sims a movegen budget cuts short, the seeds of
   // those that sample several candidates, and the threads of the one that
   // runs on several (see test_starved_sim_plays_top_static_candidate).
@@ -142,6 +145,102 @@ static void test_play_chooser_clock_budget(void) {
   // An explicit per-move budget remains independent of the game clock.
   strategy.fixed_seconds_per_move = 0.125;
   assert(play_chooser_get_seconds_for_move(&strategy, game) == 0.125);
+  config_destroy(config);
+}
+
+// A sim's plays and plies grow with the search its budget pays for: its seconds
+// times its threads. What the strategy sets holds at every budget.
+static void test_sim_size_scales_with_budget(void) {
+  PlayChooserStrategy strategy = {.num_threads = 1};
+  PlayChooserSimSize previous = play_chooser_get_sim_size(&strategy, 0.01);
+  assert(previous.max_candidates > 1);
+  assert(previous.plies >= 2);
+  const PlayChooserSimSize smallest = previous;
+  double budget_seconds = 0.01;
+  for (int doubling_idx = 0; doubling_idx < SIM_SIZE_NUM_DOUBLINGS;
+       doubling_idx++) {
+    budget_seconds *= 2.0;
+    strategy.num_threads = 1;
+    const PlayChooserSimSize size =
+        play_chooser_get_sim_size(&strategy, budget_seconds);
+    assert(size.max_candidates >= previous.max_candidates);
+    assert(size.plies >= previous.plies);
+    // Half the time on twice the threads pays for the same search.
+    strategy.num_threads = 2;
+    const PlayChooserSimSize threaded_size =
+        play_chooser_get_sim_size(&strategy, budget_seconds / 2.0);
+    assert(threaded_size.max_candidates == size.max_candidates);
+    assert(threaded_size.plies == size.plies);
+    previous = size;
+  }
+  assert(previous.max_candidates > smallest.max_candidates);
+  assert(previous.plies > smallest.plies);
+
+  // No time limit pays for the largest sim, and no thread count means one.
+  strategy.num_threads = 0;
+  const PlayChooserSimSize untimed = play_chooser_get_sim_size(&strategy, 0.0);
+  assert(untimed.max_candidates == previous.max_candidates);
+  assert(untimed.plies == previous.plies);
+
+  // An RLAMC sim does not grow.
+  strategy.sim_rlamc_args.enabled = true;
+  const PlayChooserSimSize rlamc_size =
+      play_chooser_get_sim_size(&strategy, 0.01);
+  const PlayChooserSimSize long_rlamc_size =
+      play_chooser_get_sim_size(&strategy, 10000.0);
+  assert(rlamc_size.max_candidates == 15 && rlamc_size.plies == 2);
+  assert(long_rlamc_size.max_candidates == 15 && long_rlamc_size.plies == 2);
+  strategy.sim_rlamc_args.enabled = false;
+
+  strategy.sim_plies = 3;
+  assert(play_chooser_get_sim_size(&strategy, 0.01).plies == 3);
+  assert(play_chooser_get_sim_size(&strategy, 0.01).max_candidates ==
+         smallest.max_candidates);
+  assert(play_chooser_get_sim_size(&strategy, 10000.0).plies == 3);
+  strategy.sim_max_candidates = 7;
+  assert(play_chooser_get_sim_size(&strategy, 0.01).max_candidates == 7);
+  assert(play_chooser_get_sim_size(&strategy, 10000.0).max_candidates == 7);
+}
+
+// The chooser's sims take the size its budget gives them.
+static void test_sim_uses_size_of_budget(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 "
+              "AEINRST/ 0/0 0 -lex CSW21;");
+  Game *game = config_get_game(config);
+  ErrorStack *error_stack = error_stack_create();
+  WinPct *win_pcts =
+      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  PlayChooserStrategy strategy = {
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_SIM,
+      .endgame_eval = PLAY_CHOOSER_EVAL_STATIC,
+      .win_pcts = win_pcts,
+      .num_threads = 1,
+      .fixed_seconds_per_move = 0.05,
+      .seed = 1,
+  };
+  for (int limit_idx = 0; limit_idx < 2; limit_idx++) {
+    // The second chooser's own settings replace the budget's.
+    if (limit_idx == 1) {
+      strategy.sim_max_candidates = 4;
+      strategy.sim_plies = 3;
+    }
+    PlayChooser *play_chooser = play_chooser_create(&strategy);
+    Move move;
+    play_chooser_choose_move(play_chooser, game, &move, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    const PlayChooserSimSize size =
+        play_chooser_get_sim_size(&strategy, strategy.fixed_seconds_per_move);
+    const SimResults *sim_results = play_chooser_get_sim_results(play_chooser);
+    assert(sim_results_get_number_of_plays(sim_results) == size.max_candidates);
+    assert(sim_results_get_num_plies(sim_results) == size.plies);
+    play_chooser_destroy(play_chooser);
+  }
+  win_pct_destroy(win_pcts);
+  error_stack_destroy(error_stack);
   config_destroy(config);
 }
 
@@ -1453,6 +1552,8 @@ static void test_challenge_stage_combinations(void) {
 void test_play_chooser(void) {
   test_game_timer();
   test_play_chooser_clock_budget();
+  test_sim_size_scales_with_budget();
+  test_sim_uses_size_of_budget();
   test_play_chooser_fixed_short_budget();
   test_sim_inference();
   test_starved_sim_plays_top_static_candidate();
