@@ -158,6 +158,7 @@ static TestEntry test_table[] = {
     {"movegen", test_move_gen},
     {"threats", test_threats},
     {"bestsmall", test_best_small},
+    {"endgamesharelexica", test_endgame_solves_share_lexica},
     {"eq", test_equity},
     {"eqadj", test_equity_adjustments},
     {"pegadjust", test_peg_adjust},

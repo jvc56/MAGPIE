@@ -48,11 +48,14 @@ enum {
   // The face weights checked: none (MOVE_RECORD_BEST_SMALL), the weight the
   // endgame's static leaf playouts use, and a larger one.
   FACE_WEIGHT_KINDS = 3,
+  // The going-out check: the endgame's face weight, and the most tiles kept.
+  OUT_BONUS_FACE_WEIGHT = 2,
+  OUT_BONUS_MAX_RACK_SIZE = 4,
   SELF_PLAY_BASE_SEED = 1000,
-  // The lane shadow cache check: its self-play games, and its caches' 2^16
-  // lanes (4 MB) and 2^16 anchor plays (2 MB) each, more than those games
-  // record.
-  LANE_SHADOW_TEST_GAMES = 4,
+  // The lane shadow cache check: its self-play games, enough of them for an
+  // out bonus to bring about a tie that a search left unsettled, and its
+  // cache's 2^16 lanes (4 MB) and 2^16 anchor plays (2 MB).
+  LANE_SHADOW_TEST_GAMES = 26,
   LANE_SHADOW_TEST_INDEX_BITS = 16,
 };
 
@@ -339,6 +342,8 @@ typedef struct LaneIncumbentStats {
   int incumbents_beaten;
   // Positions where a face weight changes the best play of all the lanes.
   int face_weight_changes;
+  // Times that the next out bonus changes it.
+  int out_bonus_changes;
 } LaneIncumbentStats;
 
 typedef struct TwinLaneStats {
@@ -548,14 +553,14 @@ static void check_twin_lane_boards(MoveList *best_small) {
 // most anchors out, the later, weaker incumbents find entries that must be
 // searched further, and only a tie beats an incumbent. Each generation
 // through the cache must give the play it gives without one. Plays rank by
-// small_move_rank with `face_weight` and no out bonus; the caller runs every
-// face weight through the same cache, which must keep their lanes apart.
+// small_move_rank with `face_weight` and `out_bonus`; the caller runs every
+// face weight and out bonus through the same cache, which must keep the
+// weights' lanes apart and restate a lane's play for the bonus.
 // Returns the best play of all the lanes, or a pass.
-static SmallMove check_lane_incumbents_position(const Game *game,
-                                                LaneShadowCache *cache,
-                                                MoveList *best_small,
-                                                int face_weight,
-                                                LaneIncumbentStats *stats) {
+static SmallMove
+check_lane_incumbents_position(const Game *game, LaneShadowCache *cache,
+                               MoveList *best_small, int face_weight,
+                               Equity out_bonus, LaneIncumbentStats *stats) {
   const LetterDistribution *ld = game_get_ld(game);
   const int rack_size = rack_get_total_letters(player_get_rack(
       game_get_player(game, game_get_player_on_turn_index(game))));
@@ -566,6 +571,7 @@ static SmallMove check_lane_incumbents_position(const Game *game,
                                            : MOVE_RECORD_BEST_SMALL_FACE,
       .move_sort_type = MOVE_SORT_SCORE,
       .target_equity = EQUITY_MAX_VALUE,
+      .best_small_out_bonus = out_bonus,
       .best_small_face_weight = face_weight,
       .best_small_canonical_ties = true,
   };
@@ -576,8 +582,8 @@ static SmallMove check_lane_incumbents_position(const Game *game,
     if (generate_best_small_move_in_lanes(&args, UINT64_C(1) << lane, NULL,
                                           0)) {
       lane_plays[lane] = *best_small->small_moves[0];
-      lane_ranks[lane] =
-          small_move_rank(&lane_plays[lane], ld, rack_size, 0, face_weight);
+      lane_ranks[lane] = small_move_rank(&lane_plays[lane], ld, rack_size,
+                                         out_bonus, face_weight);
       lanes_with_plays |= UINT64_C(1) << lane;
     }
   }
@@ -633,6 +639,38 @@ static SmallMove check_lane_incumbents_position(const Game *game,
   return best_of_all;
 }
 
+// An endgame playout's bonus for going out is twice the opponent's rack, so it
+// differs between solves and plies that share a lane and a rack. Each of a few
+// bonuses, rising and falling, must give the play it gives without a cache.
+// The rack is cut to a few tiles, as only then do plays often use all of it.
+static void check_lane_out_bonuses(const Game *game, LaneShadowCache *cache,
+                                   MoveList *best_small, uint64_t *rack_state,
+                                   LaneIncumbentStats *stats) {
+  static const int out_bonuses[] = {4, 60, 10, 28, 2, 16};
+  Rack *rack = player_get_rack(
+      game_get_player(game, game_get_player_on_turn_index(game)));
+  Rack full_rack;
+  rack_copy(&full_rack, rack);
+  const int num_kept =
+      1 + (int)(next_random(rack_state) % OUT_BONUS_MAX_RACK_SIZE);
+  while (rack_get_total_letters(rack) > num_kept) {
+    rack_take_tile_at(rack, (int)(next_random(rack_state) %
+                                  (uint64_t)rack_get_total_letters(rack)));
+  }
+  SmallMove previous;
+  small_move_set_as_pass(&previous);
+  for (size_t bonus_idx = 0;
+       bonus_idx < sizeof(out_bonuses) / sizeof(out_bonuses[0]); bonus_idx++) {
+    const SmallMove best = check_lane_incumbents_position(
+        game, cache, best_small, OUT_BONUS_FACE_WEIGHT,
+        int_to_equity(out_bonuses[bonus_idx]), stats);
+    stats->out_bonus_changes +=
+        bonus_idx > 0 && best.tiny_move != previous.tiny_move;
+    previous = best;
+  }
+  rack_copy(rack, &full_rack);
+}
+
 static void check_lane_incumbents(MoveList *best_small) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -wmp false -s1 equity -s2 equity -r1 all -r2 all "
@@ -650,6 +688,7 @@ static void check_lane_incumbents(MoveList *best_small) {
     game_seed(game, seed);
     draw_starting_racks(game);
     uint64_t choice_state = seed * 7919;
+    uint64_t rack_state = seed * 104729;
     for (int move_count = 0;
          move_count < SELF_PLAY_MAX_MOVES && !game_over(game); move_count++) {
       const int on_turn_idx = game_get_player_on_turn_index(game);
@@ -659,13 +698,15 @@ static void check_lane_incumbents(MoveList *best_small) {
         small_move_set_as_pass(&unweighted);
         for (int weight_idx = 0; weight_idx < FACE_WEIGHT_KINDS; weight_idx++) {
           const SmallMove best = check_lane_incumbents_position(
-              game, cache, best_small, face_weights[weight_idx], &stats);
+              game, cache, best_small, face_weights[weight_idx],
+              /*out_bonus=*/0, &stats);
           if (weight_idx == 0) {
             unweighted = best;
           } else if (best.tiny_move != unweighted.tiny_move) {
             stats.face_weight_changes++;
           }
         }
+        check_lane_out_bonuses(game, cache, best_small, &rack_state, &stats);
       }
       game_set_player_on_turn_index(game, on_turn_idx);
       const MoveGenArgs args = {
@@ -686,10 +727,12 @@ static void check_lane_incumbents(MoveList *best_small) {
   }
   printf("best_small: %d generations in lanes against an incumbent through a "
          "lane shadow cache, %d that beat it on a tie, %d best plays of all "
-         "the lanes that a face weight changes\n",
-         stats.checks, stats.incumbents_beaten, stats.face_weight_changes);
+         "the lanes that a face weight changes, %d that an out bonus changes\n",
+         stats.checks, stats.incumbents_beaten, stats.face_weight_changes,
+         stats.out_bonus_changes);
   assert(stats.incumbents_beaten > 0);
   assert(stats.face_weight_changes > 0);
+  assert(stats.out_bonus_changes > 0);
   move_list_destroy(candidates);
   lane_shadow_cache_destroy(cache);
   game_destroy(game);

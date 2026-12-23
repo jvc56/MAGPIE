@@ -129,6 +129,9 @@ typedef struct MoveGen {
   int last_anchor_col;
   int dir;
   int max_tiles_to_play;
+  // The most max_tiles_to_play of the anchors the small shadow has added since
+  // gen_search_lane_above_cutoff cleared it.
+  int lane_max_tiles_to_play;
   int tiles_played;
   int first_played_tile_col;
   int number_of_plays;

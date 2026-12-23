@@ -144,6 +144,9 @@ static_assert(sizeof(float) == sizeof(uint32_t),
               "a stuck fraction's bits fill half a key");
 // What each solve adds to a worker's stuck-tiles cache salt.
 static const uint64_t STUCK_TILES_SALT_STEP = 0xD1B54A32D192ED03ULL;
+// The salt of a worker's lane plays in every solve with
+// EndgameArgs.solves_share_lexica. No solve's own salt is 0.
+static const uint64_t SHARED_LANE_PLAY_SALT = 0;
 
 // Returns fraction of opponent's rack score that is stuck (0.0 = none, 1.0 =
 // all). A tile is "stuck" if no legal move plays that tile type.
@@ -191,6 +194,7 @@ struct EndgameCtx {
   bool use_heuristics;
   bool forced_pass_bypass;
   bool incremental_movegen;
+  bool solves_share_lexica; // see EndgameArgs
   // EndgameArgs.disable_best_reply_shortcuts, inverted.
   bool best_reply_shortcuts;
   PVLine principal_variation;
@@ -412,8 +416,9 @@ struct EndgameCtxWorker {
   // The rest of the stuck playouts that passed through a position, with keys
   // salted by stuck_tiles_salt too (see negamax_greedy_leaf_playout).
   PlayoutTailEntry *playout_tail_cache;
-  // The lane shadows of the worker's best-play generations, salted by
-  // stuck_tiles_salt too (see lane_shadow_cache.h).
+  // The lane shadows and plays of the worker's best-play generations, salted
+  // by stuck_tiles_salt too, but for the lanes' plays when solves share them
+  // (see set_lane_shadow_salts and lane_shadow_cache.h).
   LaneShadowCache *lane_shadow_cache;
   // The classic cross sets of the worker's game, salted by stuck_tiles_salt
   // too, since each solve prunes its own lexica (see cross_set_cache.h).
@@ -1066,6 +1071,7 @@ void endgame_ctx_reset(EndgameCtx *es, EndgameResults *results,
   es->use_heuristics = endgame_args->use_heuristics;
   es->forced_pass_bypass = endgame_args->forced_pass_bypass;
   es->incremental_movegen = endgame_args->incremental_movegen;
+  es->solves_share_lexica = endgame_args->solves_share_lexica;
   es->best_reply_shortcuts = !endgame_args->disable_best_reply_shortcuts;
   if (endgame_args->static_leaf_playouts) {
     es->playout_record_type = MOVE_RECORD_BEST_SMALL_FACE;
@@ -1505,6 +1511,15 @@ void endgame_ctx_destroy(EndgameCtx *ctx) {
   free(ctx);
 }
 
+static void set_lane_shadow_salts(const EndgameCtxWorker *worker) {
+  lane_shadow_cache_set_salt(worker->lane_shadow_cache,
+                             worker->stuck_tiles_salt);
+  if (worker->solver->solves_share_lexica) {
+    lane_shadow_cache_share_lane_plays(worker->lane_shadow_cache,
+                                       SHARED_LANE_PLAY_SALT);
+  }
+}
+
 // Create a new worker, duplicating the given game state.
 // Called only when growing the worker pool.
 static EndgameCtxWorker *endgame_ctx_create_worker(EndgameCtx *solver,
@@ -1547,8 +1562,7 @@ static EndgameCtxWorker *endgame_ctx_create_worker(EndgameCtx *solver,
   solver_worker->lane_shadow_cache =
       lane_shadow_cache_create(ENDGAME_LANE_SHADOW_CACHE_INDEX_BITS,
                                ENDGAME_ANCHOR_PLAY_CACHE_INDEX_BITS);
-  lane_shadow_cache_set_salt(solver_worker->lane_shadow_cache,
-                             solver_worker->stuck_tiles_salt);
+  set_lane_shadow_salts(solver_worker);
   solver_worker->cross_set_cache =
       cross_set_cache_create(CROSS_SET_CACHE_INDEX_BITS);
   cross_set_cache_set_salt(solver_worker->cross_set_cache,
@@ -1597,8 +1611,7 @@ static void endgame_ctx_reset_worker(EndgameCtxWorker *worker,
   worker->first_deferred_move = 0;
   memset(worker->occupancy_valid, 0, sizeof(worker->occupancy_valid));
   worker->stuck_tiles_salt += STUCK_TILES_SALT_STEP;
-  lane_shadow_cache_set_salt(worker->lane_shadow_cache,
-                             worker->stuck_tiles_salt);
+  set_lane_shadow_salts(worker);
   cross_set_cache_set_salt(worker->cross_set_cache, worker->stuck_tiles_salt);
   memset(worker->stuck_tiles_stamp, 0, sizeof(worker->stuck_tiles_stamp));
   prng_seed(worker->prng, base_seed + (uint64_t)worker->ordinal * 12345);
