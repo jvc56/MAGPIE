@@ -86,6 +86,7 @@
 #include "peg_speed_bench_test.h"
 #include "peg_test.h"
 #include "peg_validate_test.h"
+#include "play_chooser_oracle_test.h"
 #include "play_chooser_test.h"
 #include "players_data_test.h"
 #include "pool_leaves_bench_test.h"
@@ -309,6 +310,7 @@ static TestEntry on_demand_test_table[] = {
     {"simregretref", test_sim_regret_reference},
     {"simregret", test_sim_regret},
     {"pcbench", test_play_chooser_benchmark},
+    {"pcoracle", test_play_chooser_oracle},
     {"tablebench", test_table_bench},
     {"contributetables", test_contribute_tables},
     // Pre-endgame (PEG) solver

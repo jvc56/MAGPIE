@@ -44,8 +44,6 @@
 #include <stdlib.h>
 
 enum {
-  PLAY_CHOOSER_DEFAULT_SIM_PLIES = 2,
-  PLAY_CHOOSER_DEFAULT_SIM_MAX_CANDIDATES = 15,
   // Rollouts each candidate gets before BAI samples adaptively. One leaves
   // the candidate's empirical variance at zero, so top-two treats that single
   // rollout as its exact mean and may never sample it again.
@@ -53,6 +51,34 @@ enum {
   // Assume roughly four tiles per play across both players when splitting
   // the remaining clock into per-move budgets.
   PLAY_CHOOSER_TILES_PER_PLAY_PAIR = 8,
+};
+
+// How wide and how deep a sim looks when its strategy leaves that to the
+// budget, by the search the budget pays for: its seconds times its threads. A
+// level holds from its min_thread_seconds up to the next one's.
+//
+// The levels come from the on-demand test pcoracle on an i7-1250U (NWL23, bags
+// of 5 to 86): each size chose at the same positions within the same time, and
+// rollouts to the end of the game judged the choices. On a short budget many
+// plays or plies cost far more than they find; from about ten thread-seconds
+// four plies beat two. LAMC needs more plays than the static ones it always
+// keeps (LAMC_DEFAULT_STATIC_FINALISTS), or it does not search.
+typedef struct PlayChooserSimLevel {
+  double min_thread_seconds;
+  int max_candidates;
+  int plies;
+} PlayChooserSimLevel;
+
+static const PlayChooserSimLevel PLAY_CHOOSER_SIM_LEVELS[] = {
+    {0.0, 15, 2},
+    {10.0, 30, 4},
+    {30.0, 60, 4},
+    {60.0, 100, 5},
+};
+
+enum {
+  PLAY_CHOOSER_NUM_SIM_LEVELS =
+      sizeof(PLAY_CHOOSER_SIM_LEVELS) / sizeof(PLAY_CHOOSER_SIM_LEVELS[0]),
 };
 
 static const double PLAY_CHOOSER_DEFAULT_UNTIMED_MOVE_SECONDS = 5.0;
@@ -272,19 +298,70 @@ struct PlayChooser {
   Rack nontarget_known_rack;
 };
 
-static int
-play_chooser_get_sim_max_candidates(const PlayChooserStrategy *strategy) {
-  if (strategy->sim_max_candidates > 0) {
-    return strategy->sim_max_candidates;
-  }
-  return PLAY_CHOOSER_DEFAULT_SIM_MAX_CANDIDATES;
-}
-
 static int play_chooser_get_num_threads(const PlayChooserStrategy *strategy) {
   if (strategy->num_threads > 0) {
     return strategy->num_threads;
   }
   return 1;
+}
+
+PlayChooserSimSize
+play_chooser_get_sim_size(const PlayChooserStrategy *strategy,
+                          double budget_seconds) {
+  int level_idx = PLAY_CHOOSER_NUM_SIM_LEVELS - 1;
+  if (strategy->sim_rlamc_args.enabled) {
+    // The levels were measured on ordinary rollouts. RLAMC's are so much
+    // slower that the fewest rollouts of many plays could take the whole
+    // budget, so its sims stay at the smallest size.
+    level_idx = 0;
+  } else if (budget_seconds > 0.0) {
+    double thread_seconds =
+        budget_seconds * (double)play_chooser_get_num_threads(strategy);
+    if (strategy->sim_lamc_args.enabled) {
+      // The LAMC search takes its share before the sim starts.
+      thread_seconds *= 1.0 - strategy->sim_lamc_args.explore_share;
+    }
+    while (level_idx > 0 &&
+           thread_seconds <
+               PLAY_CHOOSER_SIM_LEVELS[level_idx].min_thread_seconds) {
+      level_idx--;
+    }
+  }
+  PlayChooserSimSize size = {
+      .max_candidates = PLAY_CHOOSER_SIM_LEVELS[level_idx].max_candidates,
+      .plies = PLAY_CHOOSER_SIM_LEVELS[level_idx].plies,
+  };
+  if (strategy->sim_max_candidates > 0) {
+    size.max_candidates = strategy->sim_max_candidates;
+  }
+  if (strategy->sim_plies > 0) {
+    size.plies = strategy->sim_plies;
+  }
+  return size;
+}
+
+// The most candidates any of the strategy's sims takes.
+static int
+play_chooser_get_move_list_capacity(const PlayChooserStrategy *strategy) {
+  if (strategy->sim_max_candidates > 0) {
+    return strategy->sim_max_candidates;
+  }
+  int capacity = 0;
+  for (int level_idx = 0; level_idx < PLAY_CHOOSER_NUM_SIM_LEVELS;
+       level_idx++) {
+    if (PLAY_CHOOSER_SIM_LEVELS[level_idx].max_candidates > capacity) {
+      capacity = PLAY_CHOOSER_SIM_LEVELS[level_idx].max_candidates;
+    }
+  }
+  return capacity;
+}
+
+static uint64_t
+play_chooser_get_sim_min_play_iterations(const PlayChooserStrategy *strategy) {
+  if (strategy->sim_min_play_iterations > 0) {
+    return (uint64_t)strategy->sim_min_play_iterations;
+  }
+  return PLAY_CHOOSER_SIM_MIN_PLAY_ITERATIONS;
 }
 
 PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {
@@ -309,7 +386,7 @@ PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {
   PlayChooser *play_chooser = (PlayChooser *)malloc_or_die(sizeof(PlayChooser));
   play_chooser->strategy = *strategy;
   play_chooser->move_list =
-      move_list_create(play_chooser_get_sim_max_candidates(strategy));
+      move_list_create(play_chooser_get_move_list_capacity(strategy));
   play_chooser->sim_results = sim_results_create(0.0);
   play_chooser->sim_ctx = NULL;
   play_chooser->endgame_results = endgame_results_create();
@@ -325,6 +402,11 @@ PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {
   play_chooser->game_before_previous_move = NULL;
   play_chooser->previous_move = NULL;
   return play_chooser;
+}
+
+const SimResults *
+play_chooser_get_sim_results(const PlayChooser *play_chooser) {
+  return play_chooser->sim_results;
 }
 
 void play_chooser_destroy(PlayChooser *play_chooser) {
@@ -617,19 +699,16 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   // choose, and the sim gives its candidates their first samples from the
   // best static candidate down.
   move_list_sort_moves(move_list);
-  const int num_candidates = move_list_get_count(move_list);
-  if (num_candidates == 0) {
+  const int num_plays = move_list_get_count(move_list);
+  if (num_plays == 0) {
     return false;
   }
-  if (num_candidates == 1) {
+  if (num_plays == 1) {
     move_copy(out_move, move_list_get_move(move_list, 0));
     return true;
   }
 
   const int num_threads = play_chooser_get_num_threads(strategy);
-  const int sim_plies = strategy->sim_plies > 0
-                            ? strategy->sim_plies
-                            : PLAY_CHOOSER_DEFAULT_SIM_PLIES;
   ThreadControl *thread_control = thread_control_create();
   thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
 
@@ -670,19 +749,24 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
     }
   }
 
+  // The sim takes the best of the list, as many as its time pays for.
+  const PlayChooserSimSize sim_size =
+      play_chooser_get_sim_size(strategy, sim_budget_seconds);
+  move_list_truncate(move_list, sim_size.max_candidates);
+  const int num_candidates = move_list_get_count(move_list);
   // The utility weights are the chooser's own, so the sim ranks by (and
   // records) the same win%+spread blend used as the branch's value below.
   SimArgs sim_args = {0};
   sim_args_fill(
-      sim_plies, move_list, num_candidates,
+      sim_size.plies, move_list, num_candidates,
       player_get_known_rack_from_phonies(opponent), strategy->win_pcts,
       play_chooser->inference_results, thread_control, game, sim_with_inference,
       /*use_heat_map=*/false, num_threads,
       /*print_interval=*/0,
       /*max_num_display_plays=*/num_candidates,
-      /*max_num_display_plies=*/sim_plies, strategy->seed,
+      /*max_num_display_plies=*/sim_size.plies, strategy->seed,
       /*max_iterations=*/(uint64_t)1e15,
-      /*min_play_iterations=*/PLAY_CHOOSER_SIM_MIN_PLAY_ITERATIONS,
+      play_chooser_get_sim_min_play_iterations(strategy),
       /*scond=*/0.0, BAI_THRESHOLD_NONE,
       /*time_limit_seconds=*/sim_budget_seconds, BAI_SAMPLING_RULE_TOP_TWO_IDS,
       /*cutoff=*/0.0, play_chooser_util_w_winpct(strategy),
