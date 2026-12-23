@@ -830,7 +830,7 @@ row. The `_super` distributions are for the 21x21 board. Setting a new lexicon
 with the `lexicon` setting will set a default letter distribution if the
 lexicon name has a known prefix:
 
-- CSW, NWL, TWL, OSPD, OSW, America, CEL -> english
+- CSW, NWL, TWL, OSPD, OSW, SOWPODS, America, CEL -> english
 - RD -> german
 - NSF -> norwegian
 - DISC -> catalan

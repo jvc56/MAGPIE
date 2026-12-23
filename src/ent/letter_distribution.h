@@ -727,6 +727,7 @@ static inline ld_t ld_get_type_from_lex_name(const char *full_lexicon_name,
   ld_t ld_type;
   if (has_iprefix("CSW", lexicon_name) || has_iprefix("NWL", lexicon_name) ||
       has_iprefix("OSPD", lexicon_name) || has_iprefix("OSW", lexicon_name) ||
+      has_iprefix("SOWPODS", lexicon_name) ||
       has_iprefix("TWL", lexicon_name) ||
       has_iprefix("America", lexicon_name) ||
       has_iprefix("CEL", lexicon_name)) {
