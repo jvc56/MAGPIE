@@ -365,7 +365,23 @@ static void test_a_row_past_what_magpie_holds_is_refused(void) {
   }
 }
 
+// Each combined British and American list is English, as its two parts are,
+// whatever the case of its name.
+static void test_combined_lexicon_names_are_english(void) {
+  const char *const lexicon_names[] = {"SOWPODS91", "SOWPODS99", "sowpods95",
+                                       "OSW3", "OSPD2"};
+  const int number_of_names = sizeof(lexicon_names) / sizeof(lexicon_names[0]);
+  for (int name_idx = 0; name_idx < number_of_names; name_idx++) {
+    ErrorStack *error_stack = error_stack_create();
+    assert(ld_get_type_from_lex_name(lexicon_names[name_idx], error_stack) ==
+           LD_TYPE_ENGLISH);
+    assert(error_stack_is_empty(error_stack));
+    error_stack_destroy(error_stack);
+  }
+}
+
 void test_ld(void) {
+  test_combined_lexicon_names_are_english();
   test_ld_score_order();
   test_a_row_past_what_magpie_holds_is_refused();
   test_a_distribution_past_the_alphabet_limit_is_refused();

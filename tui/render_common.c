@@ -97,8 +97,8 @@ const char *language_for_lexicon(const char *name) {
   }
   if (has_iprefix("CSW", name) || has_iprefix("NWL", name) ||
       has_iprefix("OSPD", name) || has_iprefix("OSW", name) ||
-      has_iprefix("TWL", name) || has_iprefix("America", name) ||
-      has_iprefix("CEL", name)) {
+      has_iprefix("SOWPODS", name) || has_iprefix("TWL", name) ||
+      has_iprefix("America", name) || has_iprefix("CEL", name)) {
     return "English";
   }
   if (has_iprefix("FRA", name)) {

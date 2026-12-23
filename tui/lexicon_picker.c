@@ -73,8 +73,8 @@ static bool has_iprefix(const char *str, const char *prefix) {
 static LexLang classify_lexicon(const char *name) {
   if (has_iprefix(name, "CSW") || has_iprefix(name, "NWL") ||
       has_iprefix(name, "OSPD") || has_iprefix(name, "OSW") ||
-      has_iprefix(name, "TWL") || has_iprefix(name, "America") ||
-      has_iprefix(name, "CEL")) {
+      has_iprefix(name, "SOWPODS") || has_iprefix(name, "TWL") ||
+      has_iprefix(name, "America") || has_iprefix(name, "CEL")) {
     return LEX_LANG_ENGLISH;
   }
   if (has_iprefix(name, "FRA")) {
@@ -115,7 +115,7 @@ typedef enum {
 typedef enum {
   LEX_FAMILY_CSW,
   LEX_FAMILY_NORTH_AMERICAN, // NWL, TWL, OSPD
-  LEX_FAMILY_OSW,            // OSW, OSWI: Collins's predecessors
+  LEX_FAMILY_OSW,            // OSW, OSWI, SOWPODS: Collins's predecessors
   LEX_FAMILY_OTHER,
 } LexFamily;
 
@@ -182,7 +182,7 @@ static LexFamily lexicon_family(const char *name) {
       has_iprefix(name, "OSPD")) {
     return LEX_FAMILY_NORTH_AMERICAN;
   }
-  if (has_iprefix(name, "OSW")) {
+  if (has_iprefix(name, "OSW") || has_iprefix(name, "SOWPODS")) {
     return LEX_FAMILY_OSW;
   }
   return LEX_FAMILY_OTHER;
@@ -230,7 +230,7 @@ static const LexiconEntry *variant_base(const LexiconEntry *entries, int count,
 // Sets each entry's family, edition year, and tier: variants of another
 // installed lexicon are variants (listed under their base's edition);
 // the newest edition of each family is current, except for English
-// families no longer played (OSW); other editions are legacy.
+// families no longer played (OSW, SOWPODS); other editions are legacy.
 static void rank_lexica(LexiconEntry *entries, int count) {
   for (int idx = 0; idx < count; idx++) {
     LexiconEntry *entry = &entries[idx];
