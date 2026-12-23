@@ -2496,6 +2496,10 @@ static void test_infer_steer(void) {
   assert(fit_steer_test_model(config, 12, 60, 1, 1e-9, models[1]) == 0);
   assert(fit_steer_test_model(config, 12, 60, 3, 3600, models[1]) > 0);
   assert_loss_models_are_equal(models[0], models[1]);
+  // It leaves the pool shift out, as the inference does.
+  load_and_exec_config_or_die(config, "set -poolshift 1.2");
+  assert(fit_steer_test_model(config, 12, 60, 1, 0, models[1]) > 0);
+  assert_loss_models_are_equal(models[0], models[1]);
   free(models[0]);
   free(models[1]);
   config_destroy(config);
