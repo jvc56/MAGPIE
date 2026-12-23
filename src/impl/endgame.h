@@ -221,6 +221,15 @@ typedef struct EndgameArgs {
   // sweep entirely, >0 = evaluate at most this many top moves. Ignored unless
   // first_win is set.
   int first_win_fallback_moves;
+  // In a first-win solve, search the first root move at the target depth
+  // before the shallower depths. If it wins there, that is the solve's answer,
+  // and the shallower depths, whose point is to find that move, are never
+  // searched. If not, the solve goes on as without the flag. The value has the
+  // same sign either way, but another winning move may be returned, so this is
+  // for callers that want only the sign. Ignored unless first_win is set, and
+  // in a solve to MAX_SEARCH_DEPTH, which has no target short of the end of
+  // the game. endgame_args_fill turns it off; a caller sets it afterwards.
+  bool first_win_probe;
   // Generalization of first_win: search every iterative-deepening pass
   // with the fixed window [initial_alpha, initial_beta] (in final-spread
   // units for the solving player, i.e. PVLine score plus the initial
@@ -312,6 +321,7 @@ static inline void endgame_args_fill(
   endgame_args->max_workers = max_workers;
   endgame_args->first_win = first_win;
   endgame_args->first_win_fallback_moves = first_win_fallback_moves;
+  endgame_args->first_win_probe = false;
   endgame_args->use_initial_window = use_initial_window;
   endgame_args->initial_alpha = initial_alpha;
   endgame_args->initial_beta = initial_beta;

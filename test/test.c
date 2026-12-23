@@ -227,6 +227,7 @@ static TestEntry test_table[] = {
     {"endgamepause", test_endgame_pause},
     {"endgameoutplay", test_endgame_outplay_zobrist_overflow},
     {"endgamefirstwin", test_endgame_first_win_sign},
+    {"endgamefirstwinprobe", test_endgame_first_win_probe},
     {"eldar_v", test_eldar_v_stick},
     {"zobrist", test_zobrist},
     {"tt", test_transposition_table},

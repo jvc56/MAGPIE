@@ -5,9 +5,11 @@
 #include "../src/compat/ctime.h"
 #include "../src/def/game_defs.h"
 #include "../src/def/thread_control_defs.h"
+#include "../src/ent/bag.h"
 #include "../src/ent/endgame_results.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
+#include "../src/ent/game_history.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
 #include "../src/ent/player.h"
@@ -815,6 +817,124 @@ void test_endgame_first_win_sign(void) {
     endgame_ctx_destroy(ctx);
     config_destroy(config);
   }
+}
+
+// Endgames that the player on turn wins, but not with the move of the best
+// static estimate: that loses the first, and only ties the others, whose scores
+// were adjusted for it.
+static const char *const FIRST_MOVE_FAILS_CGPS[] = {
+    "cgp 3Q3CADGIEST/FLOURY1AG2FEH1/E2O3NO3LAX/S2TO2NO6/T2AI2OD6/I3NETT"
+    "7/E3KAI8/R4VLY7/2DAME9/1JOBED9/1ARBS10/1GIEN10/HES1E4WAIVE1/OR1IsA"
+    "TINE5/I14 LNPUWZ?/CMPRRUU 363/386 0 -lex CSW24",
+    "cgp 2P4Q7/2U4U1DECAL1/2T3WAE1NIM2/2ZAIDA1G2R3/5EXHORTS3/2HOUF2T2O3"
+    "/8I2I3/4JARLs2D3/4I3ET5/4V4EF4/4E4AY4/V1GRRL3B1KUDO/A1OES1GERONIMO"
+    "1/INTI5W2EE1/N6PAlAY3 CILNOSS/BEENT 428/423 0 -lex CSW24",
+    "cgp 2UNCOWlS2V3/8OUGIYA1/6WEX2R3/11O2U/8ZAGS2N/9FREMIT/8BAO3O/3S3D"
+    "ORKY2L/3T2QIS4AD/3I1RIT5T1/2ELVEN6E1/3B3PRUNeLLE/2FE9I1/2EN9E1/2HE"
+    "ADMAN1ACARI EIIJOPT/ADEGHOT 390/390 0 -lex CSW24",
+};
+
+static int32_t first_win_probe_test_solve(EndgameCtx **ctx,
+                                          const Config *config, int plies,
+                                          bool first_win_probe,
+                                          uint64_t *nodes) {
+  EndgameResults *results = config_get_endgame_results(config);
+  EndgameArgs args = {0};
+  args.thread_control = config_get_thread_control(config);
+  args.game = config_get_game(config);
+  args.plies = plies;
+  args.tt_fraction_of_mem = 0.0001;
+  args.initial_small_move_arena_size = DEFAULT_INITIAL_SMALL_MOVE_ARENA_SIZE;
+  args.num_threads = 1;
+  args.max_workers = 1;
+  args.use_heuristics = true;
+  args.forced_pass_bypass = true;
+  args.num_top_moves = 1;
+  args.seed = 42;
+  args.incremental_movegen = true;
+  args.first_win = true;
+  args.first_win_probe = first_win_probe;
+  if (*ctx != NULL) {
+    // Each solve starts with nothing learned from the one before.
+    endgame_ctx_clear_transposition_table(*ctx);
+  }
+  endgame_results_reset(results);
+  endgame_solve_inline(ctx, &args, results);
+  assert(endgame_results_get_depth(results, ENDGAME_RESULT_BEST) == plies);
+  *nodes += endgame_ctx_get_nodes_searched(*ctx);
+  // The final spread, from the side of the player on turn.
+  const Game *game = config_get_game(config);
+  const int player_idx = game_get_player_on_turn_index(game);
+  const int32_t lead =
+      equity_to_int(player_get_score(game_get_player(game, player_idx)) -
+                    player_get_score(game_get_player(game, 1 - player_idx)));
+  return lead + endgame_results_get_value(results, ENDGAME_RESULT_BEST);
+}
+
+static int32_t sign_of(int32_t value) { return (value > 0) - (value < 0); }
+
+typedef struct FirstWinProbeStats {
+  int num_wins;
+  int num_losses;
+} FirstWinProbeStats;
+
+// A solve that tries the first root move at the full depth before anything
+// else (EndgameArgs.first_win_probe) says who wins as one without does, and
+// finds a win in fewer nodes.
+static void check_first_win_probe(EndgameCtx **ctx, const Config *config,
+                                  bool first_move_wins,
+                                  FirstWinProbeStats *stats) {
+  for (int plies = 2; plies <= 4; plies++) {
+    uint64_t nodes[2] = {0};
+    const int32_t without = first_win_probe_test_solve(
+        ctx, config, plies, /*first_win_probe=*/false, &nodes[0]);
+    const int32_t with = first_win_probe_test_solve(
+        ctx, config, plies, /*first_win_probe=*/true, &nodes[1]);
+    assert(sign_of(with) == sign_of(without));
+    // Three plies is the depth of PEG's complete solves by default. A deeper
+    // win is usually cheaper with the probe, but not always.
+    assert(plies != 3 || with <= 0 || !first_move_wins || nodes[1] < nodes[0]);
+    stats->num_wins += with > 0;
+    stats->num_losses += with < 0;
+  }
+}
+
+void test_endgame_first_win_probe(void) {
+  static const char *const gcgs[] = {"success_long_game", "success_standard",
+                                     "vs_jeremy"};
+  Config *config = config_create_or_die("set -s1 equity -s2 equity -threads 1");
+  EndgameCtx *ctx = NULL;
+  FirstWinProbeStats stats = {0};
+  load_and_exec_config_or_die(config, FIXED_DEPTH_CGP);
+  check_first_win_probe(&ctx, config, /*first_move_wins=*/false, &stats);
+  for (size_t cgp_idx = 0; cgp_idx < sizeof(FIRST_MOVE_FAILS_CGPS) /
+                                         sizeof(FIRST_MOVE_FAILS_CGPS[0]);
+       cgp_idx++) {
+    load_and_exec_config_or_die(config, FIRST_MOVE_FAILS_CGPS[cgp_idx]);
+    check_first_win_probe(&ctx, config, /*first_move_wins=*/false, &stats);
+  }
+  load_and_exec_config_or_die(config, "set -lex CSW21");
+  for (size_t gcg_idx = 0; gcg_idx < sizeof(gcgs) / sizeof(gcgs[0]);
+       gcg_idx++) {
+    char command[200];
+    (void)snprintf(command, sizeof(command), "load testdata/gcgs/%s.gcg",
+                   gcgs[gcg_idx]);
+    load_and_exec_config_or_die(config, command);
+    const int num_events =
+        game_history_get_num_events(config_get_game_history(config));
+    for (int event = 0; event < num_events; event++) {
+      (void)snprintf(command, sizeof(command), "goto %d", event);
+      load_and_exec_config_or_die(config, command);
+      const Game *game = config_get_game(config);
+      if (bag_is_empty(game_get_bag(game)) && !game_over(game)) {
+        check_first_win_probe(&ctx, config, /*first_move_wins=*/true, &stats);
+      }
+    }
+  }
+  assert(stats.num_wins > 0);
+  assert(stats.num_losses > 0);
+  endgame_ctx_destroy(ctx);
+  config_destroy(config);
 }
 
 void test_nonempty_bag(void) {
