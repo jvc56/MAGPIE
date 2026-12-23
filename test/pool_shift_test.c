@@ -701,7 +701,7 @@ static void test_pool_shift_auto(void) {
 
   // A settings file's lexicon is loaded before its pool shift. A player it
   // sets to 0 never has its table read, and one it leaves on auto has the
-  // table read, and said, once its settings are all loaded.
+  // table read, and said, by the first command that uses it.
   const char *settings = "setoptions -fileversion 3 -l1 CSW21_ab -l2 CSW21_ab "
                          "-ld english_ab -bb 45 -cb 5";
   char *settings_without =
@@ -717,7 +717,14 @@ static void test_pool_shift_auto(void) {
   config = config_create(&args, error_stack);
   assert(error_stack_is_empty(error_stack));
   load_settings_capturing_output(config, settings, output, sizeof(output));
-  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS);
+  assert(strstr(output, said) == NULL);
+  exec_capturing_output(config,
+                        "autoplay games 1 -seed 1 -s1 equity -s2 equity "
+                        "-r1 best -r2 best -numplays 1",
+                        output, sizeof(output));
+  assert(strstr(output, said) == NULL);
+  exec_capturing_output(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS, output,
+                        sizeof(output));
   assert_config_pool_shift(config, fallback, fallback);
   assert(count_said(output, said) == 1);
   config_destroy(config);

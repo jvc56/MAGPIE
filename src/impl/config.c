@@ -498,8 +498,8 @@ struct Config {
   // archive that inference alongside the sim's results. Cleared whenever
   // sim_results is invalidated.
   bool sim_used_valid_inference;
-  // Whether a settings file is being loaded, until whose end a player set to
-  // auto has no pool shift (see config_load_settings).
+  // Whether a settings file is being loaded, while which a player set to auto
+  // has no pool shift (see config_load_settings).
   bool pool_shift_auto_waits;
 };
 
@@ -10806,9 +10806,9 @@ static void config_destroy_exact_leave_values(Config *config) {
 // a player set to auto, and inftempfit, whose games are autoplay's: exact
 // leave values make static autoplay many times slower, so they are for whoever
 // asks for them, and what inftempfit fits does not depend on the tables the
-// data happens to hold. So does the load of a settings file, until its end
-// (see config_load_settings). Auto otherwise is the exact leave values, or a
-// weight without their table (see config_fall_back_from_exact_pool_shift).
+// data happens to hold. So does the load of a settings file (see
+// config_load_settings). Auto otherwise is the exact leave values, or a weight
+// without their table (see config_fall_back_from_exact_pool_shift).
 static int config_pool_shift_weight_for_command(const Config *config,
                                                 int player_idx) {
   if (config_exec_trains_static_values(config)) {
@@ -20398,9 +20398,11 @@ static void config_apply_settings(Config *config, const char *settings,
 }
 
 // The settings are loaded one command at a time, the lexicon's before the pool
-// shift's. A player set to auto therefore has no pool shift until all are
-// loaded, so that a rack value table is not read, and nothing is said of it,
-// for a player the file goes on to set to a weight.
+// shift's. A player set to auto therefore has no pool shift until the next
+// command, which applies it as every command does. So a rack value table is
+// not read, and nothing is said of it, for a player the file goes on to set to
+// a weight, or when that command is one that auto plays without it, such as
+// autoplay.
 void config_load_settings(Config *config, const char *settings_string,
                           StringList *warnings) {
   config->pool_shift_auto_waits = true;
@@ -20427,14 +20429,6 @@ void config_load_settings(Config *config, const char *settings_string,
   }
   string_splitter_destroy(lines);
   config->pool_shift_auto_waits = false;
-  ErrorStack *error_stack = error_stack_create();
-  config_update_pool_shift(config, error_stack);
-  if (!error_stack_is_empty(error_stack)) {
-    char *errors = error_stack_get_string_and_reset(error_stack);
-    string_list_add_string(warnings, errors);
-    free(errors);
-  }
-  error_stack_destroy(error_stack);
 }
 
 void save_config_settings(const Config *config, ErrorStack *error_stack) {
