@@ -56,6 +56,15 @@ dictionary_word_list_get_word(const DictionaryWordList *dictionary_word_list,
 void dictionary_word_list_sort(DictionaryWordList *dictionary_word_list);
 void dictionary_word_list_unique(DictionaryWordList *sorted,
                                  DictionaryWordList *unique);
+// Adds each different word of words, which need not be sorted, to unique once,
+// in order.
+void dictionary_word_list_add_sorted_unique(const DictionaryWordList *words,
+                                            DictionaryWordList *unique);
+// Adds the words of two lists to merged in order, one in both of them once.
+// Each list must be sorted and hold no word twice.
+void dictionary_word_list_add_merged(const DictionaryWordList *words_a,
+                                     const DictionaryWordList *words_b,
+                                     DictionaryWordList *merged);
 void dictionary_word_list_destroy(DictionaryWordList *dictionary_word_list);
 
 void dictionary_word_list_write_to_file(
