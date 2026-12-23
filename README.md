@@ -675,6 +675,7 @@ PlayChooser selects its evaluation mode from the position, using simulation,
 pre-endgame, or endgame analysis as appropriate. Its simulations grow with the
 search a move's time pays for, its seconds times its threads: from 15 plays and
 2 plies below 10 thread-seconds to 100 plays and 5 plies from 60 thread-seconds.
+A move generation budget limits them too, at 6,000 generations a thread-second.
 
 PlayChooser decides how to search by itself. Ordinary settings such as `-rlamc`,
 `-numplays`, `-sinfer` and `-scensus` do not change it, whether they are on or

@@ -93,6 +93,11 @@ enum {
 static const double PLAY_CHOOSER_DEFAULT_UNTIMED_MOVE_SECONDS = 5.0;
 static const double PLAY_CHOOSER_DEFAULT_CHALLENGE_SECONDS = 5.0;
 static const double PLAY_CHOOSER_MIN_MOVE_BUDGET_SECONDS = 0.05;
+
+// The move generations a sim makes in a thread-second, by which a budget of
+// generations takes its size from PLAY_CHOOSER_SIM_LEVELS. In the runs the
+// levels come from, sims of every size made 5,500 to 6,200 at 4 to 60 seconds.
+static const double PLAY_CHOOSER_SIM_MOVEGENS_PER_THREAD_SECOND = 6000.0;
 // What a sim is left of its budget when its inference took the rest: the sim
 // then stops at its minimum iterations.
 static const double PLAY_CHOOSER_MIN_SIM_SECONDS_AFTER_INFERENCE = 0.001;
@@ -325,19 +330,43 @@ static int play_chooser_get_num_threads(const PlayChooserStrategy *strategy) {
   return 1;
 }
 
+// The thread-seconds a sim's budgets of time and of move generations pay for,
+// whichever runs out first: infinite if it has neither.
+static double
+play_chooser_get_sim_thread_seconds(const PlayChooserStrategy *strategy,
+                                    double budget_seconds,
+                                    const MovegenBudget *movegen_budget) {
+  double thread_seconds = INFINITY;
+  if (budget_seconds > 0.0) {
+    thread_seconds =
+        budget_seconds * (double)play_chooser_get_num_threads(strategy);
+  }
+  if (movegen_budget != NULL && movegen_budget->limit > 0) {
+    const uint64_t spent = movegen_budget_get_spent(movegen_budget);
+    const uint64_t left =
+        spent < movegen_budget->limit ? movegen_budget->limit - spent : 0;
+    thread_seconds =
+        fmin(thread_seconds,
+             (double)left / PLAY_CHOOSER_SIM_MOVEGENS_PER_THREAD_SECOND);
+  }
+  return thread_seconds;
+}
+
 PlayChooserSimSize
-play_chooser_get_sim_size(const PlayChooserStrategy *strategy,
-                          double budget_seconds) {
+play_chooser_get_sim_size(const PlayChooserStrategy *strategy, int bag_letters,
+                          double budget_seconds,
+                          const MovegenBudget *movegen_budget) {
   int level_idx = PLAY_CHOOSER_NUM_SIM_LEVELS - 1;
   if (strategy->sim_rlamc_args.enabled) {
     // The levels were measured on ordinary rollouts. RLAMC's are so much
     // slower that the fewest rollouts of many plays could take the whole
     // budget, so its sims stay at the smallest size.
     level_idx = 0;
-  } else if (budget_seconds > 0.0) {
-    double thread_seconds =
-        budget_seconds * (double)play_chooser_get_num_threads(strategy);
-    if (strategy->sim_lamc_args.enabled) {
+  } else {
+    double thread_seconds = play_chooser_get_sim_thread_seconds(
+        strategy, budget_seconds, movegen_budget);
+    if (strategy->sim_lamc_args.enabled && bag_letters > 0 &&
+        bag_letters <= strategy->sim_lamc_args.max_bag) {
       // The LAMC search takes its share before the sim starts.
       thread_seconds *= 1.0 - strategy->sim_lamc_args.explore_share;
     }
@@ -918,7 +947,8 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
 
   // The sim takes the best of the list, as many as its time pays for.
   const PlayChooserSimSize sim_size =
-      play_chooser_get_sim_size(strategy, sim_budget_seconds);
+      play_chooser_get_sim_size(strategy, bag_get_letters(game_get_bag(game)),
+                                sim_budget_seconds, gen_get_movegen_budget());
   move_list_truncate(move_list, sim_size.max_candidates);
   const int num_candidates = move_list_get_count(move_list);
   // The utility weights are the chooser's own, so the sim ranks by (and

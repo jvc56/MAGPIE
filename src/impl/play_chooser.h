@@ -12,6 +12,7 @@
 #include "../ent/sim_results.h"
 #include "../ent/win_pct.h"
 #include "../util/io_util.h"
+#include "move_gen_base.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -320,14 +321,17 @@ typedef struct PlayChooserSimSize {
   int plies;
 } PlayChooserSimSize;
 
-// Returns the size of a sim that may run for budget_seconds on the strategy's
-// threads, its LAMC search included; a budget of zero is no time limit. A
-// larger budget never makes the sim narrower or shallower. An RLAMC sim has one
-// size at every budget, and sim_max_candidates and sim_plies, where the
-// strategy sets them, hold at every budget too.
+// Returns the size of a sim with bag_letters tiles in the bag that may run for
+// budget_seconds on the strategy's threads and make the generations left in
+// movegen_budget, its LAMC search included. A budget of zero seconds is no time
+// limit, and a NULL movegen_budget no limit on generations. A larger budget
+// never makes the sim narrower or shallower. An RLAMC sim has one size at every
+// budget, and sim_max_candidates and sim_plies, where the strategy sets them,
+// hold at every budget too.
 PlayChooserSimSize
-play_chooser_get_sim_size(const PlayChooserStrategy *strategy,
-                          double budget_seconds);
+play_chooser_get_sim_size(const PlayChooserStrategy *strategy, int bag_letters,
+                          double budget_seconds,
+                          const MovegenBudget *movegen_budget);
 
 // Decide whether opp_move, announced by the player on turn in
 // game_before_move, should be challenged off. game_before_move must be
