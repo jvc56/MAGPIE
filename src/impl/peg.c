@@ -107,7 +107,6 @@ typedef struct PegSharedEndgameTT {
   cpthread_mutex_t mutex;
   TranspositionTable *tt; // guarded by mutex until every worker has cached it
   double fraction;        // size of the table to create
-  int zero_threads;       // threads that zero it (the other workers wait)
   bool owned;             // created here (destroy at teardown)
 } PegSharedEndgameTT;
 
@@ -242,19 +241,16 @@ typedef struct PegWorker {
   PegNestFrame *nest_all;
 } PegWorker;
 
-// The greedy seed does not use an endgame transposition table. Allocate the
-// shared one only when a worker actually reaches an exact leaf so a
-// short-budget PEG does not spend most of its clock zeroing a table it will
-// never consult. Each worker takes the mutex once, then uses its cached copy.
-// The others are waiting for the table meanwhile, so it is zeroed on as many
-// threads as the solve has, rather than on the creator alone.
+// The greedy seed does not use an endgame transposition table, so the shared
+// one is allocated only when a worker reaches an exact leaf. Each worker takes
+// the mutex once, then uses its cached copy.
 static TranspositionTable *peg_worker_get_endgame_tt(PegWorker *worker) {
   if (worker->eg_tt == NULL && worker->shared_eg_tt->fraction > 0.0) {
     PegSharedEndgameTT *shared = worker->shared_eg_tt;
     cpthread_mutex_lock(&shared->mutex);
     if (shared->tt == NULL) {
-      shared->tt = transposition_table_create_with_threads(
-          shared->fraction, PEG_TT_MIN_SIZE_POWER, shared->zero_threads);
+      shared->tt = transposition_table_create_with_minimum(
+          shared->fraction, PEG_TT_MIN_SIZE_POWER);
     }
     worker->eg_tt = shared->tt;
     cpthread_mutex_unlock(&shared->mutex);
@@ -5143,7 +5139,6 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   shared_eg_tt.tt = args->shared_endgame_tt;
   shared_eg_tt.fraction = peg_endgame_table_fraction(args->tt_fraction_of_mem,
                                                      n_scratch, max_tables);
-  shared_eg_tt.zero_threads = n_threads;
   shared_eg_tt.owned = args->shared_endgame_tt == NULL;
   // One prune cache shared by every worker (cross-worker board reuse).
   PegPruneCache *prune_cache = peg_prune_cache_create();
