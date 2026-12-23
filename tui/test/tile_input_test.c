@@ -6,6 +6,7 @@
 #include "../../src/ent/letter_distribution.h"
 #include "../../src/util/io_util.h"
 #include "../tile_input.h"
+#include "console_test.h"
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -238,6 +239,7 @@ int main(void) {
   test_catalan_super(catalan_super);
   test_english(english);
   test_tokens();
+  failures += test_console();
   ld_destroy(catalan);
   ld_destroy(catalan_super);
   ld_destroy(english);

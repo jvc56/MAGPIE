@@ -1,5 +1,6 @@
 #include "input_mouse.h"
 
+#include "console.h"
 #include "game_state.h"
 #include "move_entry.h"
 #include "render_hit_test.h"
@@ -47,9 +48,19 @@ static bool history_press_is_double_click(int target) {
 // the panels. Returns true when the event was consumed.
 bool tui_input_mouse(TuiGameState *state, struct ncplane *std_plane,
                      TuiModalState modal, uint32_t key, ncinput input) {
-  // Scroll wheel anywhere on screen scrolls the Analysis panel
-  // (currently the only scrollable widget). 3 ranks per wheel
-  // notch matches common terminal feel.
+  // Scroll wheel over the Console scrolls its log, 3 lines per notch.
+  if ((key == NCKEY_BUTTON4 || key == NCKEY_BUTTON5) &&
+      modal == TUI_MODAL_NONE &&
+      tui_game_panel_at(std_plane, state, input.y, input.x) ==
+          TUI_FOCUS_CONSOLE) {
+    pthread_mutex_lock(&state->mutex);
+    tui_console_scroll(&state->console, key == NCKEY_BUTTON4 ? 3 : -3);
+    atomic_fetch_add(&state->render_version, 1);
+    pthread_mutex_unlock(&state->mutex);
+    return true;
+  }
+  // Scroll wheel anywhere else on screen scrolls the Analysis panel.
+  // 3 ranks per wheel notch matches common terminal feel.
   if ((key == NCKEY_BUTTON4 || key == NCKEY_BUTTON5) &&
       modal == TUI_MODAL_NONE) {
     pthread_mutex_lock(&state->mutex);
