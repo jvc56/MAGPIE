@@ -609,8 +609,10 @@ static void test_pool_shift_auto(void) {
   assert(!settings_have(config, "poolshift", true));
 
   // The table is found once the data has it.
-  const uint64_t klv_hash =
-      klv_get_hash(players_data_get_klv(config_get_players_data(config), 0));
+  const KLV *klv = players_data_get_klv(config_get_players_data(config), 0);
+  const uint64_t klv_hash = klv_get_hash(klv);
+  // The same leaves under another name, for a second player.
+  klv_write_or_die(klv, dir, "CSW21_ab_second");
   write_unvalued_rack_value_table(config, dir, "CSW21_ab", klv_hash);
   exec_capturing_output(config, "set -threads 1", output, sizeof(output));
   assert_config_pool_shift(config, exact, exact);
@@ -679,7 +681,7 @@ static void test_pool_shift_auto(void) {
   // Players with different leaves and tables that cannot be used: each table
   // is said once.
   char *second_rvt_path =
-      get_formatted_string("%s/CSW21_ab_gen_1.rvt", lexica_dir);
+      get_formatted_string("%s/CSW21_ab_second.rvt", lexica_dir);
   FILE *second_stream = cfile_open(second_rvt_path, "wbe", false);
   assert(second_stream);
   const int second_close_result = fclose(second_stream);
@@ -687,7 +689,7 @@ static void test_pool_shift_auto(void) {
   config = config_create(&args, error_stack);
   assert(error_stack_is_empty(error_stack));
   exec_capturing_output(config,
-                        "set -lex CSW21_ab -ld english_ab -k2 CSW21_ab_gen_1 "
+                        "set -lex CSW21_ab -ld english_ab -k2 CSW21_ab_second "
                         "-wmp false -threads 1 -savesettings false",
                         output, sizeof(output));
   load_and_exec_config_or_die(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS);
