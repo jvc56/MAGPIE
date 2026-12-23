@@ -461,8 +461,8 @@ typedef struct Simmer {
   CensusRollout *census_rollout;
   // The leaves of the pool of the tiles neither player has played, which
   // the sim's rollouts read when the mover's leave values are exact (see
-  // PoolLeaves), and a copy of the sim's game whose players have them, for
-  // the census: NULL for any other sim.
+  // PoolLeaves), and a copy of the sim's game whose players have them as the
+  // rollouts' do, for the census: NULL for any other sim.
   PoolLeaves *pool_leaves;
   Game *pool_leaves_game;
   // How SimArgs.rlamc_args's recursive rollouts are scored, and the args.
@@ -1086,12 +1086,18 @@ static uint64_t simmer_min_rollouts(const SimArgs *sim_args) {
   return samples;
 }
 
-// The game's players are changed through the game, as in the functions that
-// set a worker's rollout players above.
+// Gives the pool leaves built from table's leaves to the players of game that
+// have those leaves. A player with others keeps them, and gets no shift, as in
+// simmer_worker_set_rollout_pool_shift. The game's players are changed through
+// the game, as in the functions that set a worker's rollout players above.
 static void simmer_set_pool_leaves_players(const Simmer *simmer,
+                                           const PoolShiftTable *table,
                                            const Game *game) {
   for (int player_index = 0; player_index < 2; player_index++) {
     Player *player = game_get_player(game, player_index);
+    if (!pool_shift_table_matches_klv(table, player_get_klv(player))) {
+      continue;
+    }
     player_set_leaves(player, simmer->pool_leaves->klv);
     player_set_pool_shift(player, simmer->pool_leaves->table,
                           POOL_SHIFT_POOL_LEAVES_WEIGHT_MILLI);
@@ -1100,9 +1106,10 @@ static void simmer_set_pool_leaves_players(const Simmer *simmer,
 
 // At the start of a sim, after its workers have the sim's game: when the
 // mover's leave values are exact and the bag holds at least a rack, builds
-// the leaves of the pool of the bag and both racks and gives them to both
-// players of every worker's game, in place of the leaves and the pool shift
-// simmer_worker_set_rollout_pool_shift gave them.
+// the leaves of the pool of the bag and both racks and gives them to the
+// players of every worker's game that have the mover's leaves, in place of
+// those leaves and the pool shift simmer_worker_set_rollout_pool_shift gave
+// them.
 static void simmer_prepare_pool_leaves(Simmer *simmer,
                                        const SimArgs *sim_args) {
   game_destroy(simmer->pool_leaves_game);
@@ -1127,10 +1134,11 @@ static void simmer_prepare_pool_leaves(Simmer *simmer,
       player_get_rack(mover), simmer->num_threads);
   for (int thread_index = 0; thread_index < simmer->num_threads;
        thread_index++) {
-    simmer_set_pool_leaves_players(simmer, simmer->workers[thread_index]->game);
+    simmer_set_pool_leaves_players(simmer, table,
+                                   simmer->workers[thread_index]->game);
   }
   simmer->pool_leaves_game = game_duplicate(game);
-  simmer_set_pool_leaves_players(simmer, simmer->pool_leaves_game);
+  simmer_set_pool_leaves_players(simmer, table, simmer->pool_leaves_game);
 }
 
 // The game the census reads the leaves and the pool shift of: the rollouts'.

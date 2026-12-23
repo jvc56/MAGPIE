@@ -487,8 +487,14 @@ int inference_steer_fit(const InferenceSteerArgs *args,
     return 0;
   }
   // The position with only the other player's known tiles held, so that the
-  // target's racks are drawn from every tile they might hold.
+  // target's racks are drawn from every tile they might hold. It is played
+  // without the pool shift, as is the inference whose static losses the model
+  // reads. The exact leave values would also make the fit more than twice as
+  // slow.
   Game *base_game = game_duplicate(args->game);
+  for (int player_index = 0; player_index < 2; player_index++) {
+    player_set_pool_shift(game_get_player(base_game, player_index), NULL, 0);
+  }
   return_rack_to_bag(base_game, 0);
   return_rack_to_bag(base_game, 1);
   Rack target_fixed_tiles;

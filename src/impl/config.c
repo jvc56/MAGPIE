@@ -465,9 +465,9 @@ struct Config {
   // that trains static values runs (see config_update_pool_shift). A player
   // set to auto has no weight of its own: its entry is 0 and unread.
   int pool_shift_weights[2];
-  // What was last said of a rack value table auto could not use, so that it
-  // is said once and not with every command.
-  char *pool_shift_report;
+  // Per player, what was last said of a rack value table auto could not use,
+  // so that it is said once and not with every command.
+  char *pool_shift_reports[2];
   // The full racks' values a player's exact leave values read (-poolshift
   // exact): loaded by the name of the player's leaves. The second player's
   // is the first's when both read the same.
@@ -498,6 +498,9 @@ struct Config {
   // archive that inference alongside the sim's results. Cleared whenever
   // sim_results is invalidated.
   bool sim_used_valid_inference;
+  // Whether a settings file is being loaded, while which a player set to auto
+  // has no pool shift (see config_load_settings).
+  bool pool_shift_auto_waits;
 };
 
 void parsed_arg_create(Config *config, arg_token_t arg_token, const char *name,
@@ -2185,7 +2188,8 @@ static void add_player_solver_help_arg(arg_token_t arg_token,
             "rack of tiles, for leaves of up to two tiles fewer than a "
             "rack. 0 turns it off, and 1 adds the correction as computed. In a "
             "player's simulations, both sides' plies in "
-            "the rollouts use that player's weight. The table it reads is "
+            "the rollouts use that player's weight, but an opponent with "
+            "other leaves plays without it. The table it reads is "
             "built from the player's leaves when the weight is first set, "
             "which takes about a quarter of a second. The commands that "
             "train static values (leavegen, census, patgen and pegfit) and "
@@ -2205,8 +2209,8 @@ static void add_player_solver_help_arg(arg_token_t arg_token,
             "at weight 1.2. "
             "'auto', the default, is 'exact' for leaves with a rack value "
             "table and 1.2 for leaves without one, except that autoplay "
-            "plays without the pool shift: set a weight or 'exact' to "
-            "autoplay with it.";
+            "and inftempfit play without the pool shift: set a weight or "
+            "'exact' to have them play with it.";
     break;
   case ARG_TOKEN_P1_POOL_SHIFT:
   case ARG_TOKEN_P2_POOL_SHIFT:
@@ -10799,10 +10803,12 @@ static void config_destroy_exact_leave_values(Config *config) {
 // The weight the player's plays take for the command being executed. The
 // commands that train static values play without the pool shift for their
 // load, as they do without the pre-endgame adjustments. So does autoplay for
-// a player set to auto: exact leave values make static autoplay many times
-// slower, so they are for whoever asks for them. Auto otherwise is the exact
-// leave values, or a weight without their table (see
-// config_fall_back_from_exact_pool_shift).
+// a player set to auto, and inftempfit, whose games are autoplay's: exact
+// leave values make static autoplay many times slower, so they are for whoever
+// asks for them, and what inftempfit fits does not depend on the tables the
+// data happens to hold. So does the load of a settings file (see
+// config_load_settings). Auto otherwise is the exact leave values, or a weight
+// without their table (see config_fall_back_from_exact_pool_shift).
 static int config_pool_shift_weight_for_command(const Config *config,
                                                 int player_idx) {
   if (config_exec_trains_static_values(config)) {
@@ -10811,7 +10817,10 @@ static int config_pool_shift_weight_for_command(const Config *config,
   if (!config->pool_shift_auto[player_idx]) {
     return config->pool_shift_weights[player_idx];
   }
-  return config->exec_parg_token == ARG_TOKEN_AUTOPLAY
+  const bool plays_autoplay =
+      config->exec_parg_token == ARG_TOKEN_AUTOPLAY ||
+      config->exec_parg_token == ARG_TOKEN_INFERENCE_TEMPERATURE_FIT;
+  return plays_autoplay || config->pool_shift_auto_waits
              ? 0
              : POOL_SHIFT_EXACT_WEIGHT_MILLI;
 }
@@ -10832,13 +10841,13 @@ static void config_fall_back_from_exact_pool_shift(Config *config,
   }
   char *report = get_formatted_string(
       "playing without the rack value table %s: %s\n", leaves_name, why);
-  if (strings_equal(report, config->pool_shift_report)) {
-    free(report);
-    return;
+  // The other player's report counts too: both have it when they share leaves.
+  if (!strings_equal(report, config->pool_shift_reports[0]) &&
+      !strings_equal(report, config->pool_shift_reports[1])) {
+    thread_control_print_formatted(config->thread_control, "%s", report);
   }
-  thread_control_print_formatted(config->thread_control, "%s", report);
-  free(config->pool_shift_report);
-  config->pool_shift_report = report;
+  free(config->pool_shift_reports[player_idx]);
+  config->pool_shift_reports[player_idx] = report;
 }
 
 // Loads the full racks' values of each player whose leave values are exact
@@ -18890,7 +18899,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->pool_shift_starts_auto = config_args && config_args->auto_pool_shift;
   config->pool_shift_auto[0] = config->pool_shift_starts_auto;
   config->pool_shift_auto[1] = config->pool_shift_starts_auto;
-  config->pool_shift_report = NULL;
+  config->pool_shift_auto_waits = false;
+  config->pool_shift_reports[0] = NULL;
+  config->pool_shift_reports[1] = NULL;
   config->auto_table_report = NULL;
   memset(config->table_left_out, 0, sizeof(config->table_left_out));
   config->thread_control = thread_control_create();
@@ -18955,7 +18966,8 @@ void config_destroy(Config *config) {
   peg_poll_destroy(config->peg_poll);
   free(config->peg_last_set_str);
   free(config->auto_table_report);
-  free(config->pool_shift_report);
+  free(config->pool_shift_reports[0]);
+  free(config->pool_shift_reports[1]);
   for (int type = 0; type < NUMBER_OF_DATA; type++) {
     for (int player_idx = 0; player_idx < 2; player_idx++) {
       free(config->table_left_out[type][player_idx]);
@@ -20385,8 +20397,15 @@ static void config_apply_settings(Config *config, const char *settings,
   error_stack_destroy(error_stack);
 }
 
+// The settings are loaded one command at a time, the lexicon's before the pool
+// shift's. A player set to auto therefore has no pool shift until the next
+// command, which applies it as every command does. So a rack value table is
+// not read, and nothing is said of it, for a player the file goes on to set to
+// a weight, or when that command is one that auto plays without it, such as
+// autoplay.
 void config_load_settings(Config *config, const char *settings_string,
                           StringList *warnings) {
+  config->pool_shift_auto_waits = true;
   StringSplitter *lines = split_string_by_newline(settings_string, true);
   const int num_lines = string_splitter_get_number_of_items(lines);
   for (int line_idx = 0; line_idx < num_lines; line_idx++) {
@@ -20409,6 +20428,7 @@ void config_load_settings(Config *config, const char *settings_string,
     string_builder_destroy(lexicon_settings);
   }
   string_splitter_destroy(lines);
+  config->pool_shift_auto_waits = false;
 }
 
 void save_config_settings(const Config *config, ErrorStack *error_stack) {
