@@ -198,6 +198,12 @@ typedef struct PegWorker {
   bool disable_best_reply_shortcuts;
   // PegArgs.first_win, for every leaf endgame solve.
   bool first_win;
+  // EndgameArgs.first_win_probe for the leaf endgames. Set per stage, like
+  // first_win: only in the exhaustive stage, where nearly every solve is its
+  // position's first. A halving stage's shallower depths are mostly in the
+  // table from the stage before it, so there is little to skip, and a probe
+  // that fails at four or five plies costs more than it saves.
+  bool first_win_probe;
   // Opponent replies to the candidate this worker is evaluating.
   PegReplyCache *reply_cache;
 
@@ -2025,6 +2031,8 @@ static int32_t peg_nested_endgame_value(PegWorker *worker, Game *game,
       worker->first_win, /*first_win_fallback_moves=*/0,
       /*use_initial_window=*/false, /*initial_alpha=*/0, /*initial_beta=*/0,
       stop->deadline_ns, /*actual_move=*/NULL, &ea);
+  // A first-win value is read for its sign alone.
+  ea.first_win_probe = worker->first_win_probe;
   ea.stop_fn = peg_stop_cancelled;
   ea.stop_data = stop;
   // Leaf playouts rank plays by static equity, as PEG's greedy playouts do.
@@ -2975,6 +2983,8 @@ static int32_t peg_eval_leaf(PegEvalCtx *ctx, Game *game) {
       /*initial_alpha=*/0, /*initial_beta=*/0, ctx->deadline_ns,
       /*actual_move=*/NULL, &ea);
   const PegStop stop = {ctx->deadline_ns, ctx->cutoff, NULL, NULL};
+  // A first-win value is read for its sign alone.
+  ea.first_win_probe = ctx->worker->first_win_probe;
   ea.stop_fn = peg_stop_cancelled;
   ea.stop_data = &stop;
   // As in peg_nested_endgame_value.
@@ -5153,6 +5163,7 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
     workers[worker_idx].disable_best_reply_shortcuts =
         args->disable_best_reply_shortcuts;
     workers[worker_idx].first_win = args->first_win;
+    workers[worker_idx].first_win_probe = false;
     workers[worker_idx].reply_cache = calloc_or_die(1, sizeof(PegReplyCache));
     // Nested-PEG lookahead config + free-list scratch.
     workers[worker_idx].thread_control = args->thread_control;
@@ -5389,6 +5400,7 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
           (args->first_win_intermediate && !exhaustive && !last_stage);
       for (int worker_idx = 0; worker_idx < n_scratch; worker_idx++) {
         workers[worker_idx].first_win = stage_first_win;
+        workers[worker_idx].first_win_probe = stage_first_win && exhaustive;
       }
       int keep = live_count < counts[stage_idx - 1] ? live_count
                                                     : counts[stage_idx - 1];

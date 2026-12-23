@@ -183,6 +183,8 @@ struct EndgameCtx {
   // Cap on the first-win depth-0 interrupt fallback sweep (root moves greedy-
   // evaluated). 0 = built-in default, <0 = skip the sweep, >0 = explicit cap.
   int first_win_fallback_moves;
+  // EndgameArgs.first_win_probe, when it applies to this solve.
+  bool first_win_probe;
   bool initial_window_optim;
   int32_t initial_window_alpha;
   int32_t initial_window_beta;
@@ -1111,6 +1113,9 @@ void endgame_ctx_reset(EndgameCtx *es, EndgameResults *results,
   es->requested_plies = endgame_args->plies < MAX_SEARCH_DEPTH
                             ? endgame_args->plies
                             : MAX_SEARCH_DEPTH;
+  es->first_win_probe = endgame_args->first_win_probe &&
+                        endgame_args->first_win && es->requested_plies > 1 &&
+                        es->requested_plies < MAX_SEARCH_DEPTH;
   es->solving_player = game_get_player_on_turn_index(endgame_args->game);
   es->initial_small_move_arena_size =
       endgame_args->initial_small_move_arena_size;
@@ -5336,6 +5341,41 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
   return best_value;
 }
 
+// Shares worker 0's order of the root moves for root_greedy_sweep, which the
+// other workers wait for.
+//
+// first_win_optim only needs win/loss, not the best move, and its depth-1
+// search is cheap, so sweeping all root candidates (often 1000+ at a 7-tile
+// endgame root) is almost pure overhead. Cap it to the top few moves by
+// estimate (the moves are already sorted) so the interrupt fallback is still
+// present but ~100x cheaper. The result is unchanged whenever IDS completes
+// (the common case), since depth-1+ overwrites the depth-0 value.
+static void publish_root_sweep(EndgameCtxWorker *worker,
+                               int initial_move_count) {
+  EndgameCtx *solver = worker->solver;
+  // first_win_fallback_moves: 0 = use FIRST_WIN_D0_FALLBACK_MOVES default,
+  // <0 = skip the sweep, >0 = explicit cap.
+  int fw_fallback_cap = FIRST_WIN_D0_FALLBACK_MOVES;
+  if (solver->first_win_fallback_moves > 0) {
+    fw_fallback_cap = solver->first_win_fallback_moves;
+  } else if (solver->first_win_fallback_moves < 0) {
+    fw_fallback_cap = 0; // skip the sweep entirely
+  }
+  const int count = solver->first_win_optim
+                        ? MIN(initial_move_count, fw_fallback_cap)
+                        : initial_move_count;
+  if (count > solver->root_sweep_capacity) {
+    free(solver->root_sweep_moves);
+    solver->root_sweep_moves = malloc_or_die(sizeof(SmallMove) * (size_t)count);
+    solver->root_sweep_capacity = count;
+  }
+  if (count > 0) {
+    memcpy(solver->root_sweep_moves, worker->small_move_arena->memory,
+           sizeof(SmallMove) * (size_t)count);
+  }
+  atomic_store_explicit(&solver->root_sweep_count, count, memory_order_release);
+}
+
 // Depth-0 fallback: before the IDS loop runs depth 1, greedy-evaluate the
 // root moves in thread 0's static-estimate order and publish the best as a
 // depth-0 result. If the IDS is interrupted before depth 1 completes even
@@ -5349,41 +5389,8 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
 // valued by the same leaf evaluation (negamax_leaf_value), so a playout is
 // stored under the child's key: depth 1 then finds it in the transposition
 // table instead of playing it out again.
-//
-// first_win_optim only needs win/loss, not the best move, and its depth-1
-// search is cheap, so sweeping all root candidates (often 1000+ at a 7-tile
-// endgame root) is almost pure overhead. Cap it to the top few moves by
-// estimate (the moves are already sorted) so the interrupt fallback is still
-// present but ~100x cheaper. The result is unchanged whenever IDS completes
-// (the common case), since depth-1+ overwrites the depth-0 value.
-static void root_greedy_sweep(EndgameCtxWorker *worker, uint64_t root_key,
-                              int initial_move_count) {
+static void root_greedy_sweep(EndgameCtxWorker *worker, uint64_t root_key) {
   EndgameCtx *solver = worker->solver;
-  if (worker->ordinal == 0) {
-    // first_win_fallback_moves: 0 = use FIRST_WIN_D0_FALLBACK_MOVES default,
-    // <0 = skip the sweep, >0 = explicit cap.
-    int fw_fallback_cap = FIRST_WIN_D0_FALLBACK_MOVES;
-    if (solver->first_win_fallback_moves > 0) {
-      fw_fallback_cap = solver->first_win_fallback_moves;
-    } else if (solver->first_win_fallback_moves < 0) {
-      fw_fallback_cap = 0; // skip the sweep entirely
-    }
-    const int count = solver->first_win_optim
-                          ? MIN(initial_move_count, fw_fallback_cap)
-                          : initial_move_count;
-    if (count > solver->root_sweep_capacity) {
-      free(solver->root_sweep_moves);
-      solver->root_sweep_moves =
-          malloc_or_die(sizeof(SmallMove) * (size_t)count);
-      solver->root_sweep_capacity = count;
-    }
-    if (count > 0) {
-      memcpy(solver->root_sweep_moves, worker->small_move_arena->memory,
-             sizeof(SmallMove) * (size_t)count);
-    }
-    atomic_store_explicit(&solver->root_sweep_count, count,
-                          memory_order_release);
-  }
   // Other workers generate their own roots concurrently; wait for thread 0's
   // order, which is only a root generation away.
   int count;
@@ -5641,6 +5648,55 @@ static bool root_player_has_stuck_tile(const EndgameCtxWorker *worker,
   return false;
 }
 
+// Searches the first root move at the target depth of a first-win solve (see
+// EndgameArgs.first_win_probe), and if it wins, reports it as the result of
+// that depth and ends the solve. A win needs one good root move and an answer
+// to every reply to it, and the static order nearly always puts a good one
+// first, so most solves end here. The shallower depths would answer every reply
+// once each on the way. A move that does not win is usually refuted by an early
+// reply, and what its search stored is there when the target depth gets to it.
+static void run_first_win_probe(EndgameCtxWorker *worker, uint64_t root_key,
+                                int plies, int32_t beta, float opp_stuck_frac) {
+  EndgameCtx *solver = worker->solver;
+  const SmallMove root_move =
+      ((const SmallMove *)worker->small_move_arena->memory)[0];
+  worker->current_iterative_deepening_depth = plies;
+  worker->in_first_root_move = false;
+  atomic_store(&solver->current_depth, plies);
+  atomic_store_explicit(&worker->current_line[0], root_move.tiny_move,
+                        memory_order_relaxed);
+  atomic_store_explicit(&worker->current_line_len, 1, memory_order_release);
+  PVLine child_pv;
+  child_pv.game = worker->game_copy;
+  child_pv.num_moves = 0;
+  child_pv.negamax_depth = 0;
+  const uint64_t child_key = play_small_move_and_hash(
+      worker, &root_move, root_key, &worker->move_undos[0]);
+  // A null window: only whether the move reaches beta matters.
+  const int32_t child_value =
+      abdada_negamax(worker, child_key, plies - 1, -beta, -beta + 1, &child_pv,
+                     /*pv_node=*/false, /*exclusive_p=*/false, opp_stuck_frac);
+  unplay_played_move(worker, &worker->move_undos[0]);
+  if (worker->path_lists != NULL) {
+    path_move_lists_pop(worker->path_lists);
+  }
+  atomic_store_explicit(&worker->current_line_len, 0, memory_order_release);
+  if (child_value == ABDADA_INTERRUPTED || -child_value < beta) {
+    return;
+  }
+  PVLine pv;
+  pv.game = worker->game_copy;
+  pvline_clear(&pv);
+  const int32_t pv_value = -child_value - solver->initial_spread;
+  pvline_update(&pv, &child_pv, &root_move, pv_value);
+  pv.negamax_depth = child_pv.negamax_depth + 1;
+  worker->best_pv = pv;
+  worker->best_pv_value = pv_value;
+  worker->completed_depth = plies;
+  endgame_results_set_best_pvline(solver->results, &pv, pv_value, plies);
+  atomic_store(&solver->search_complete, 1);
+}
+
 void iterative_deepening(EndgameCtxWorker *worker, int plies) {
 
   int32_t alpha = -LARGE_VALUE;
@@ -5727,13 +5783,23 @@ void iterative_deepening(EndgameCtxWorker *worker, int plies) {
       root_player_has_stuck_tile(worker, initial_move_count);
   const bool skips_depths =
       solver_skips_depths(worker->solver, plies, player_has_stuck_tile);
+  if (worker->ordinal == 0) {
+    // Before the probe, so that no other worker waits for it to end.
+    publish_root_sweep(worker, initial_move_count);
+  }
+  // Once search_complete is set, the sweep and the depths below do nothing.
+  if (worker->solver->first_win_probe && worker->ordinal == 0 &&
+      initial_move_count > 0) {
+    run_first_win_probe(worker, initial_hash_key, plies, beta,
+                        initial_opp_stuck_frac);
+  }
   worker->current_iterative_deepening_depth = 1;
   int start = 1;
   if (!worker->solver->iterative_deepening_optim) {
     start = plies;
   }
 
-  root_greedy_sweep(worker, initial_hash_key, initial_move_count);
+  root_greedy_sweep(worker, initial_hash_key);
 
   // ABDADA depth jitter: spread threads across different starting depths
   // so they don't all compete on the same shallow levels simultaneously.
