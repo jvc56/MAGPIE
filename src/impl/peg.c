@@ -1863,55 +1863,66 @@ static void peg_generate_possible_words(const Game *game, const KWG *kwg,
   }
 }
 
-// Return the per-candidate pruned KWG for this leaf's board, building it once
-// (chained off the parent prune on the game) and caching it by board signature.
-// Builds run outside the lock; a rare insert race just discards the loser's
-// build. If the table is somehow full, fall back to the (looser but correct)
-// parent prune rather than caching.
-static const KWG *peg_prune_cache_get(PegPruneCache *cache, const Game *game,
-                                      int mover_idx) {
-  const uint64_t key = peg_board_signature(game);
+// Returns the slot of key in the cache, or the empty slot it would go in. The
+// cache always has one (see PEG_PRUNE_CACHE_MAX_BOARDS). Call with the mutex
+// held.
+static uint32_t peg_prune_cache_find(const PegPruneCache *cache, uint64_t key) {
   const uint32_t mask = (uint32_t)cache->capacity - 1;
-  cpthread_mutex_lock(&cache->mutex);
   uint32_t slot = (uint32_t)key & mask;
-  while (cache->keys[slot] != 0) {
-    if (cache->keys[slot] == key) {
-      const KWG *hit = cache->values[slot];
-      cpthread_mutex_unlock(&cache->mutex);
-      return hit;
-    }
+  while (cache->keys[slot] != 0 && cache->keys[slot] != key) {
     slot = (slot + 1) & mask;
   }
-  cpthread_mutex_unlock(&cache->mutex);
+  return slot;
+}
 
+// Returns the KWG for an exact endgame leaf to generate its moves from: the one
+// the game already uses (the root's prune, or the prune of a board before), or
+// a tighter prune of it to the words the leaf's own board allows. Both give the
+// same moves in the same order, so which it is only matters to speed.
+//
+// A tighter prune costs about as much to build as an endgame leaf takes to
+// solve, and saves that leaf little, so it is built when a second leaf asks for
+// the same board. Many boards have only one: a complete solve cuts most
+// candidates at their first loss. Builds run outside the lock; when two workers
+// build the same prune, the later one's is discarded.
+static const KWG *peg_prune_cache_get(PegPruneCache *cache, const Game *game,
+                                      int mover_idx) {
   const KWG *parent_kwg = game_get_effective_kwg(game, mover_idx);
+  const uint64_t key = peg_board_signature(game);
+  cpthread_mutex_lock(&cache->mutex);
+  uint32_t slot = peg_prune_cache_find(cache, key);
+  const bool is_new_board = cache->keys[slot] == 0;
+  if (is_new_board && cache->count < PEG_PRUNE_CACHE_MAX_BOARDS) {
+    cache->keys[slot] = key;
+    cache->count++;
+  }
+  const KWG *cached_kwg = cache->values[slot];
+  cpthread_mutex_unlock(&cache->mutex);
+  if (is_new_board) {
+    return parent_kwg;
+  }
+  if (cached_kwg != NULL) {
+    return cached_kwg;
+  }
+
   DictionaryWordList *word_list = dictionary_word_list_create();
   peg_generate_possible_words(game, parent_kwg, word_list);
-  KWG *built = make_kwg_from_words_small(word_list, KWG_MAKER_OUTPUT_GADDAG,
-                                         KWG_MAKER_MERGE_EXACT);
+  KWG *built_kwg = make_kwg_from_words_small(word_list, KWG_MAKER_OUTPUT_GADDAG,
+                                             KWG_MAKER_MERGE_EXACT);
   dictionary_word_list_destroy(word_list);
 
   cpthread_mutex_lock(&cache->mutex);
-  slot = (uint32_t)key & mask;
-  while (cache->keys[slot] != 0) {
-    if (cache->keys[slot] == key) { // another worker built it first
-      const KWG *other = cache->values[slot];
-      cpthread_mutex_unlock(&cache->mutex);
-      kwg_destroy(built);
-      return other;
-    }
-    slot = (slot + 1) & mask;
+  slot = peg_prune_cache_find(cache, key);
+  cached_kwg = cache->values[slot];
+  if (cached_kwg == NULL) {
+    cache->values[slot] = built_kwg;
   }
-  if (cache->count >= cache->capacity - 1) {
-    cpthread_mutex_unlock(&cache->mutex);
-    kwg_destroy(built);
-    return parent_kwg;
-  }
-  cache->keys[slot] = key;
-  cache->values[slot] = built;
-  cache->count++;
   cpthread_mutex_unlock(&cache->mutex);
-  return built;
+  if (cached_kwg != NULL) { // another worker built it first
+    kwg_destroy(built_kwg);
+    return cached_kwg;
+  }
+  return built_kwg;
 }
 
 // ----- Nested pre-endgame lookahead (PegArgs.nested_enabled) ----------------
@@ -2923,19 +2934,19 @@ static int32_t peg_eval_leaf(PegEvalCtx *ctx, Game *game) {
   // turn, so the solved value is from the on-turn player's perspective; fold
   // it into the mover lead accordingly.
   //
-  // Chained re-prune: install this candidate's tighter pruned KWG (built once
-  // per board, chained off the root prune already on the game) for the endgame
-  // to use. The existing (parent) cross-sets are kept as-is and NOT
-  // regenerated: narrowing the word list only removes words, and the parent
-  // cross-sets already agree with the leaf's on every rack-playable letter (any
-  // perpendicular word a rack tile forms is itself playable, hence in the leaf
-  // KWG too), so the looser parent cross-sets gate the exact same legal moves.
+  // Chained re-prune: install this candidate's tighter pruned KWG, when its
+  // board has come up before (see peg_prune_cache_get), for the endgame to use.
+  // It is chained off the root prune already on the game. The existing (parent)
+  // cross-sets are kept as-is and NOT regenerated: narrowing the word list only
+  // removes words, and the parent cross-sets already agree with the leaf's on
+  // every rack-playable letter (any perpendicular word a rack tile forms is
+  // itself playable, hence in the leaf KWG too), so the looser parent
+  // cross-sets gate the exact same legal moves.
   //
-  // Only worth it for >=2-ply searches: a tighter KWG speeds up move
-  // generation, so the gain scales with how many move-gens the endgame runs. At
-  // 1 ply there are too few to amortize the build. (The default cascade only
-  // ever uses 2..6-ply exact leaves, so this is a robustness guard for custom
-  // configs.)
+  // Only for >=2-ply searches: a tighter KWG speeds up move generation, so the
+  // gain scales with how many move-gens the endgame runs. At 1 ply there are
+  // too few to amortize the build. (The default cascade only ever uses 2..6-ply
+  // exact leaves, so this is a robustness guard for custom configs.)
   if (ctx->fidelity_plies >= 2 && peg_prunes_words(game)) {
     const KWG *leaf_kwg =
         peg_prune_cache_get(ctx->worker->prune_cache, game, ctx->mover_idx);

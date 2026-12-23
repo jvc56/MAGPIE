@@ -20,6 +20,7 @@
 #include "../src/util/io_util.h"
 #include "test_util.h"
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -176,11 +177,14 @@ static void assert_cross_check_pruning(Game *game, int plies,
   dictionary_word_list_destroy(plain);
 }
 
-// With static leaves the depth-limited search is exact, so pruning with cross
-// checks must reproduce the unpruned search's value and node count exactly.
+// Pruning with cross checks leaves the moves, and the order they are generated
+// in, as they were, so it must reproduce the unpruned search's value and node
+// count exactly: with static leaves, and with the heuristics (greedy playouts
+// at the leaves among them) that every solve outside the tests uses. The
+// pre-endgame solver relies on it, as it prunes only some of its leaves.
 static void
-assert_endgame_unchanged_by_cross_check_pruning(const Config *config,
-                                                Game *game, int plies) {
+assert_search_unchanged_by_cross_check_pruning(const Config *config, Game *game,
+                                               int plies, bool use_heuristics) {
   int values[2];
   uint64_t nodes[2];
   for (int mode = 0; mode < 2; mode++) {
@@ -195,7 +199,7 @@ assert_endgame_unchanged_by_cross_check_pruning(const Config *config,
                             DEFAULT_INITIAL_SMALL_MOVE_ARENA_SIZE,
                         .num_threads = 1,
                         .num_top_moves = 1,
-                        .use_heuristics = false,
+                        .use_heuristics = use_heuristics,
                         .skip_word_pruning = mode == 1,
                         .seed = 42};
     endgame_solve(&solver, &args, results, error_stack);
@@ -208,6 +212,13 @@ assert_endgame_unchanged_by_cross_check_pruning(const Config *config,
   }
   assert(values[0] == values[1]);
   assert(nodes[0] == nodes[1]);
+}
+
+static void
+assert_endgame_unchanged_by_cross_check_pruning(const Config *config,
+                                                Game *game, int plies) {
+  assert_search_unchanged_by_cross_check_pruning(config, game, plies, false);
+  assert_search_unchanged_by_cross_check_pruning(config, game, plies, true);
 }
 
 void test_possible_words_with_cross_checks(void) {
@@ -239,6 +250,8 @@ void test_possible_words_with_cross_checks(void) {
   load_cgp_or_die(game, full_racks);
   assert_cross_check_pruning(game, 1, 100);
   assert_endgame_unchanged_by_cross_check_pruning(config, game, 2);
+  // Deeper, with the heuristics alone: static leaves take far longer.
+  assert_search_unchanged_by_cross_check_pruning(config, game, 4, true);
 
   // The existing fixtures: the cross-check list is never larger.
   const char taurine[300] =
