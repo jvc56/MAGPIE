@@ -55,6 +55,11 @@ typedef struct ConfigArgs {
   // and so does -pegadjust, which gives each player its lexicon's own
   // pre-endgame adjustments where the data has them.
   bool auto_tables;
+  // -poolshift defaults to auto, the exact leave values where the leaves have
+  // a rack value table. The magpie executable does; the library, tests,
+  // browser games and contribute's task configurations start without the pool
+  // shift and state what they use.
+  bool auto_pool_shift;
 } ConfigArgs;
 
 // Constructors and Destructors

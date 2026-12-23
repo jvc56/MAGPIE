@@ -46,6 +46,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -502,6 +503,146 @@ static void test_pool_shift_config(void) {
   load_and_exec_config_or_die(config, "set -poolshift 0");
   assert_config_pool_shift(config, 0, 0);
   config_destroy(config);
+}
+
+// Runs a command and captures what it says.
+static void exec_capturing_output(Config *config, const char *command,
+                                  char *output, size_t size) {
+  FILE *captured = tmpfile();
+  assert(captured);
+  io_set_stream_out(captured);
+  load_and_exec_config_or_die(config, command);
+  io_reset_stream_out();
+  const int seek_result = fseek(captured, 0, SEEK_SET);
+  assert(seek_result == 0);
+  const size_t length = fread(output, 1, size - 1, captured);
+  output[length] = '\0';
+  (void)fclose(captured);
+}
+
+// Writes a rack value table of no values under the leaves' name in data_dir,
+// for leaves whose hash is klv_hash.
+static void write_unvalued_rack_value_table(const Config *config,
+                                            const char *data_dir,
+                                            const char *leaves_name,
+                                            uint64_t klv_hash) {
+  const LetterDistribution *ld = config_get_ld(config);
+  const int ld_size = ld_get_size(ld);
+  uint8_t letter_counts[MAX_ALPHABET_SIZE] = {0};
+  for (int ml = 0; ml < ld_size; ml++) {
+    letter_counts[ml] = (uint8_t)ld_get_dist(ld, (MachineLetter)ml);
+  }
+  RackValueTable *rvt =
+      rack_value_table_create_unvalued(letter_counts, ld_size, klv_hash);
+  ErrorStack *error_stack = error_stack_create();
+  rack_value_table_write(rvt, data_dir, leaves_name, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  rack_value_table_destroy(rvt);
+}
+
+// The command line program starts on -poolshift auto: the exact leave values
+// for leaves with a rack value table, a weight for leaves without one that can
+// be used, which is never an error, and no pool shift in autoplay. What a
+// player is set to stands in every command but those that train static values.
+static void test_pool_shift_auto(void) {
+  char *dir = test_platform_make_temporary_directory("magpie_poolshift_auto_");
+  char *lexica_dir = get_formatted_string("%s/lexica", dir);
+  assert(cfile_mkdir(lexica_dir) == 0);
+  char *data_paths = get_formatted_string("%s:%s", dir, DEFAULT_TEST_DATA_PATH);
+  const ConfigArgs args = {.data_paths = data_paths,
+                           .settings_filename = DEFAULT_TEST_SETTINGS_FILENAME,
+                           .auto_pool_shift = true};
+  ErrorStack *error_stack = error_stack_create();
+  Config *config = config_create(&args, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  const char *said = "without the rack value table";
+  const int exact = POOL_SHIFT_EXACT_WEIGHT_MILLI;
+  const int fallback = POOL_SHIFT_EXACT_ROLLOUT_WEIGHT_MILLI;
+  char output[4096];
+
+  // The data has no table for these leaves.
+  exec_capturing_output(config,
+                        "set -lex CSW21_ab -ld english_ab -wmp false "
+                        "-s1 equity -s2 equity -r1 best -r2 best -numplays 1 "
+                        "-threads 1 -savesettings false",
+                        output, sizeof(output));
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS);
+  assert_config_pool_shift(config, fallback, fallback);
+  assert(strstr(output, said) == NULL);
+  // The settings say auto, not what it came to, and a settings file leaves
+  // it out.
+  assert(settings_have(config, "-poolshift1 auto", false));
+  assert(settings_have(config, "-poolshift2 auto", false));
+  assert(!settings_have(config, "poolshift", true));
+
+  // The table is found once the data has it.
+  const uint64_t klv_hash =
+      klv_get_hash(players_data_get_klv(config_get_players_data(config), 0));
+  write_unvalued_rack_value_table(config, dir, "CSW21_ab", klv_hash);
+  exec_capturing_output(config, "set -threads 1", output, sizeof(output));
+  assert_config_pool_shift(config, exact, exact);
+  assert(strstr(output, said) == NULL);
+
+  // Autoplay goes without, but for a player set to a weight or to exact, and
+  // the next command has the pool shift back.
+  load_and_exec_config_or_die(config, "autoplay games 1 -seed 1");
+  assert_config_pool_shift(config, 0, 0);
+  load_and_exec_config_or_die(config, "set -threads 1");
+  assert_config_pool_shift(config, exact, exact);
+  load_and_exec_config_or_die(config,
+                              "autoplay games 1 -seed 1 -poolshift1 0.5");
+  assert_config_pool_shift(config, 500, 0);
+  load_and_exec_config_or_die(config,
+                              "autoplay games 1 -seed 1 -poolshift2 exact");
+  assert_config_pool_shift(config, 500, exact);
+
+  // A settings file keeps every choice but auto, 0 among them.
+  load_and_exec_config_or_die(config, "set -poolshift 0");
+  assert_config_pool_shift(config, 0, 0);
+  assert(settings_have(config, "-poolshift1 0.000", true));
+  assert(settings_have(config, "-poolshift2 0.000", true));
+  load_and_exec_config_or_die(config, "set -poolshift auto");
+  assert_config_pool_shift(config, exact, exact);
+  assert(!settings_have(config, "poolshift", true));
+  config_destroy(config);
+
+  // A table made with other leaves, and one cut short, are said once and are
+  // an error only for a player set to exact.
+  char *rvt_path = get_formatted_string("%s/CSW21_ab.rvt", lexica_dir);
+  for (int damage_idx = 0; damage_idx < 2; damage_idx++) {
+    config = config_create(&args, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    if (damage_idx == 1) {
+      FILE *stream = cfile_open(rvt_path, "wbe", false);
+      assert(stream);
+      const int close_result = fclose(stream);
+      assert(close_result == 0);
+    }
+    load_and_exec_config_or_die(config,
+                                "set -lex CSW21_ab -ld english_ab -wmp false "
+                                "-threads 1 -savesettings false -poolshift 0");
+    load_and_exec_config_or_die(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS);
+    if (damage_idx == 0) {
+      write_unvalued_rack_value_table(config, dir, "CSW21_ab", klv_hash + 1);
+    }
+    exec_capturing_output(config, "set -poolshift auto", output,
+                          sizeof(output));
+    assert_config_pool_shift(config, fallback, fallback);
+    const char *first_said = strstr(output, said);
+    assert(first_said != NULL);
+    assert(strstr(first_said + 1, said) == NULL);
+    exec_capturing_output(config, "set -threads 1", output, sizeof(output));
+    assert_config_pool_shift(config, fallback, fallback);
+    assert(strstr(output, said) == NULL);
+    config_destroy(config);
+  }
+  error_stack_destroy(error_stack);
+  free(rvt_path);
+  free(data_paths);
+  free(lexica_dir);
+  test_platform_remove_directory_tree(dir);
+  free(dir);
 }
 
 static MoveList *generate_moves_recorded(const Game *game, int capacity,
@@ -1372,6 +1513,7 @@ static void test_pool_shift_exact_made_up(void) {
 void test_pool_shift(void) {
   test_pool_shift_table();
   test_pool_shift_config();
+  test_pool_shift_auto();
   // The word map has its own leave bounds and its own cache of a rack's
   // subracks.
   test_pool_shift_movegen("set -lex CSW21 -wmp false -s1 equity -s2 equity "
