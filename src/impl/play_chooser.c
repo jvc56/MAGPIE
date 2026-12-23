@@ -3,7 +3,6 @@
 #include "../compat/cpthread.h"
 #include "../compat/cpthread_defs.h"
 #include "../compat/ctime.h"
-#include "../compat/memory_info.h"
 #include "../def/bai_defs.h"
 #include "../def/equity_defs.h"
 #include "../def/game_defs.h"
@@ -450,13 +449,12 @@ static void play_chooser_infer_previous_move(PlayChooser *play_chooser,
 
 // The chooser's shared transposition table, created on first use. Shared
 // across the branch evaluations and the move-choosing solves so search
-// results carry over between them. It is created before any solve starts, so
-// it is zeroed on as many threads as the solve will have.
+// results carry over between them.
 static TranspositionTable *
-play_chooser_get_endgame_tt(PlayChooser *play_chooser, int num_threads) {
+play_chooser_get_endgame_tt(PlayChooser *play_chooser) {
   if (play_chooser->endgame_tt == NULL) {
-    play_chooser->endgame_tt = transposition_table_create_with_threads(
-        PLAY_CHOOSER_ENDGAME_TT_FRACTION, TT_MIN_SIZE_POWER, num_threads);
+    play_chooser->endgame_tt =
+        transposition_table_create(PLAY_CHOOSER_ENDGAME_TT_FRACTION);
   }
   return play_chooser->endgame_tt;
 }
@@ -1038,9 +1036,8 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
   case PLAY_CHOOSER_EVAL_ENDGAME:
     chose_move = play_chooser_run_endgame(
         strategy, &play_chooser->endgame_ctx, play_chooser->endgame_results,
-        play_chooser_get_endgame_tt(play_chooser,
-                                    play_chooser_get_num_threads(strategy)),
-        game, play_chooser_get_num_threads(strategy), budget_seconds,
+        play_chooser_get_endgame_tt(play_chooser), game,
+        play_chooser_get_num_threads(strategy), budget_seconds,
         /*external_thread_control=*/NULL, /*use_window=*/false, 0, 0, out_move,
         NULL, error_stack);
     break;
@@ -1178,9 +1175,8 @@ play_chooser_evaluate_position(PlayChooser *play_chooser, Game *game,
     int32_t endgame_value = 0;
     if (!play_chooser_run_endgame(
             strategy, &play_chooser->endgame_ctx, play_chooser->endgame_results,
-            play_chooser_get_endgame_tt(play_chooser,
-                                        play_chooser_get_num_threads(strategy)),
-            game, play_chooser_get_num_threads(strategy), budget_seconds,
+            play_chooser_get_endgame_tt(play_chooser), game,
+            play_chooser_get_num_threads(strategy), budget_seconds,
             /*external_thread_control=*/NULL, /*use_window=*/false, 0, 0,
             /*out_move=*/NULL, &endgame_value, error_stack)) {
       return PLAY_CHOOSER_BRANCH_INVALID;
@@ -1281,8 +1277,7 @@ static void play_chooser_decide_challenge_endgame(PlayChooser *play_chooser,
   ctimer_start(&decision_timer);
   const PlayChooserStrategy *strategy = &play_chooser->strategy;
   const int total_threads = play_chooser_get_num_threads(strategy);
-  TranspositionTable *endgame_tt =
-      play_chooser_get_endgame_tt(play_chooser, total_threads);
+  TranspositionTable *endgame_tt = play_chooser_get_endgame_tt(play_chooser);
 
   bool keep_exact = game_over(keep_game);
   bool challenge_exact = game_over(challenge_game);
