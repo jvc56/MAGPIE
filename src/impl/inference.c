@@ -242,7 +242,7 @@ static void record_valid_leave_weighted(const Rack *rack,
 // full rack (current_target_leave): the highest KLV value, the first found in
 // this enumeration order on ties. Enumerates each multiset of tiles once.
 // node_index and word_index locate the leave so far in the KLV, which each
-// letter added walks one step further, as generate_exchange_moves does.
+// letter added walks one step further, as gen_look_up_leaves does.
 static void find_best_exchange_leave(const Inference *inference, Rack *leave,
                                      int start_ml, int remaining,
                                      uint32_t node_index, uint32_t word_index,

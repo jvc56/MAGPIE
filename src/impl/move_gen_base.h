@@ -42,6 +42,15 @@
 #define MOVEGEN_KLV_LEAVES_CACHE_SIZE 256
 #endif
 
+// The exchange of a rack with the greatest leave value.
+typedef struct BestExchange {
+  Equity leave_value;
+  // The leave's index in the leave map.
+  int map_index;
+  // Whether another exchange's leave has the same value.
+  bool is_tied;
+} BestExchange;
+
 typedef struct KlvLeavesCacheEntry {
   BitRack key;
   bool valid;
@@ -49,6 +58,7 @@ typedef struct KlvLeavesCacheEntry {
   Equity leave_values[1 << RACK_SIZE];
   // Per-leave-size max leave across canonical subsets.
   Equity best_leaves[RACK_SIZE + 1];
+  BestExchange best_exchange;
 } KlvLeavesCacheEntry;
 
 // Size of the per-thread cache of
@@ -71,6 +81,8 @@ typedef struct SubrackEnumCacheEntry {
   BitRack subracks[MOVEGEN_SUBRACK_CACHE_ENTRIES];
   Equity leave_values[MOVEGEN_SUBRACK_CACHE_ENTRIES];
   Equity tile_score_sums[MOVEGEN_SUBRACK_CACHE_ENTRIES];
+  Equity highest_tile_scores[MOVEGEN_SUBRACK_CACHE_ENTRIES];
+  Equity second_tile_scores[MOVEGEN_SUBRACK_CACHE_ENTRIES];
   // Lazily populated wmp_entry pointers per subrack, also rack-determined:
   // WMP_ENTRY_UNRESOLVED, a resolved miss (NULL), or a resolved entry.
   // Invalidated when the WMP pointer changes.
@@ -127,8 +139,6 @@ typedef struct MoveGen {
   // subrack can still beat the cutoff: only when the bag is not empty and
   // the sort is by equity.
   bool wmp_prune_subracks_by_leave;
-  // The sum of the rack's tile scores, for the WMP anchors' score bases.
-  Equity rack_tile_score_sum;
   int player_index;
   Equity bingo_bonus;
   // MOVE_RECORD_BEST_SMALL only: added to the ranking value (not the recorded
@@ -284,7 +294,7 @@ typedef struct MoveGen {
   // (purely rack-determined). Hit rate tracks rack-repeat rate in sims.
   SubrackEnumCacheEntry subrack_cache[MOVEGEN_SUBRACK_CACHE_SIZE];
   // Per-thread cached leave_values and best_leaves per full rack.
-  // Populated from the KLV walk (generate_exchange_moves) on first touch
+  // Populated from the KLV walk (gen_look_up_leaves) on first touch
   // for each rack; reused on subsequent movegen calls when the same rack
   // recurs, to amortize the KLV descent cost across the rollout.
   // Invalidated when the KLV pointer or its mutation_counter changes.
