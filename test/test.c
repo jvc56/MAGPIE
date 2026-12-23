@@ -37,6 +37,7 @@
 #include "cross_set_test.h"
 #include "data_fetch_test.h"
 #include "dawg_packed_test.h"
+#include "dictionary_word_test.h"
 #include "embedding_lifecycle_test.h"
 #include "endgame_test.h"
 #include "equity_adjustment_test.h"
@@ -195,6 +196,7 @@ static TestEntry test_table[] = {
     {"words", test_words},
     {"woadwage", test_woadwage},
     {"wordprune", test_word_prune},
+    {"dictionaryword", test_dictionary_word},
     {"kwgmaker", test_kwg_maker},
     {"cgp", test_cgp},
     {"census", test_census},
