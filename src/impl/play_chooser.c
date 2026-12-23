@@ -49,11 +49,6 @@ enum {
   // the candidate's empirical variance at zero, so top-two treats that single
   // rollout as its exact mean and may never sample it again.
   PLAY_CHOOSER_SIM_MIN_PLAY_ITERATIONS = 30,
-  // The size of an RLAMC sim at every budget. PLAY_CHOOSER_SIM_LEVELS was
-  // measured on ordinary rollouts; RLAMC's are so much slower that the fewest
-  // rollouts of that many plays could take its whole budget.
-  PLAY_CHOOSER_RLAMC_SIM_MAX_CANDIDATES = 15,
-  PLAY_CHOOSER_RLAMC_SIM_PLIES = 2,
   // Assume roughly four tiles per play across both players when splitting
   // the remaining clock into per-move budgets.
   PLAY_CHOOSER_TILES_PER_PLAY_PAIR = 8,
@@ -65,9 +60,10 @@ enum {
 //
 // The levels come from the on-demand test pcoracle on an i7-1250U (NWL23, bags
 // of 5 to 86): each size chose at the same positions within the same time, and
-// rollouts to the end of the game judged the choices. At a fraction of a
-// second many plays or plies cost far more than they find; from about ten
-// thread-seconds four plies beat two, and more plays start to pay.
+// rollouts to the end of the game judged the choices. On a short budget many
+// plays or plies cost far more than they find; from about ten thread-seconds
+// four plies beat two. LAMC needs more plays than the static ones it always
+// keeps (LAMC_DEFAULT_STATIC_FINALISTS), or it does not search.
 typedef struct PlayChooserSimLevel {
   double min_thread_seconds;
   int max_candidates;
@@ -75,8 +71,10 @@ typedef struct PlayChooserSimLevel {
 } PlayChooserSimLevel;
 
 static const PlayChooserSimLevel PLAY_CHOOSER_SIM_LEVELS[] = {
-    {0.0, 10, 2},  {1.0, 15, 2},  {3.0, 30, 2},
-    {10.0, 30, 4}, {30.0, 60, 4}, {60.0, 100, 5},
+    {0.0, 15, 2},
+    {10.0, 30, 4},
+    {30.0, 60, 4},
+    {60.0, 100, 5},
 };
 
 enum {
@@ -312,9 +310,18 @@ PlayChooserSimSize
 play_chooser_get_sim_size(const PlayChooserStrategy *strategy,
                           double budget_seconds) {
   int level_idx = PLAY_CHOOSER_NUM_SIM_LEVELS - 1;
-  if (budget_seconds > 0.0) {
-    const double thread_seconds =
+  if (strategy->sim_rlamc_args.enabled) {
+    // The levels were measured on ordinary rollouts. RLAMC's are so much
+    // slower that the fewest rollouts of many plays could take the whole
+    // budget, so its sims stay at the smallest size.
+    level_idx = 0;
+  } else if (budget_seconds > 0.0) {
+    double thread_seconds =
         budget_seconds * (double)play_chooser_get_num_threads(strategy);
+    if (strategy->sim_lamc_args.enabled) {
+      // The LAMC search takes its share before the sim starts.
+      thread_seconds *= 1.0 - strategy->sim_lamc_args.explore_share;
+    }
     while (level_idx > 0 &&
            thread_seconds <
                PLAY_CHOOSER_SIM_LEVELS[level_idx].min_thread_seconds) {
@@ -325,10 +332,6 @@ play_chooser_get_sim_size(const PlayChooserStrategy *strategy,
       .max_candidates = PLAY_CHOOSER_SIM_LEVELS[level_idx].max_candidates,
       .plies = PLAY_CHOOSER_SIM_LEVELS[level_idx].plies,
   };
-  if (strategy->sim_rlamc_args.enabled) {
-    size.max_candidates = PLAY_CHOOSER_RLAMC_SIM_MAX_CANDIDATES;
-    size.plies = PLAY_CHOOSER_RLAMC_SIM_PLIES;
-  }
   if (strategy->sim_max_candidates > 0) {
     size.max_candidates = strategy->sim_max_candidates;
   }

@@ -275,10 +275,10 @@ typedef struct PlayChooserSimSize {
 } PlayChooserSimSize;
 
 // Returns the size of a sim that may run for budget_seconds on the strategy's
-// threads; a budget of zero is no time limit. A larger budget never makes the
-// sim narrower or shallower. An RLAMC sim has one size at every budget, and
-// sim_max_candidates and sim_plies, where the strategy sets them, hold at every
-// budget too.
+// threads, its LAMC search included; a budget of zero is no time limit. A
+// larger budget never makes the sim narrower or shallower. An RLAMC sim has one
+// size at every budget, and sim_max_candidates and sim_plies, where the
+// strategy sets them, hold at every budget too.
 PlayChooserSimSize
 play_chooser_get_sim_size(const PlayChooserStrategy *strategy,
                           double budget_seconds);

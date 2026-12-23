@@ -14,6 +14,7 @@
 #include "../src/ent/game.h"
 #include "../src/ent/game_timer.h"
 #include "../src/ent/inference_args.h"
+#include "../src/ent/lamc_args.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
 #include "../src/ent/player.h"
@@ -25,6 +26,7 @@
 #include "../src/impl/config.h"
 #include "../src/impl/endgame.h"
 #include "../src/impl/gameplay.h"
+#include "../src/impl/lamc.h"
 #include "../src/impl/move_gen.h"
 #include "../src/impl/move_gen_base.h"
 #include "../src/impl/play_chooser.h"
@@ -191,6 +193,29 @@ static void test_sim_size_scales_with_budget(void) {
   assert(rlamc_size.max_candidates == 15 && rlamc_size.plies == 2);
   assert(long_rlamc_size.max_candidates == 15 && long_rlamc_size.plies == 2);
   strategy.sim_rlamc_args.enabled = false;
+
+  // The time a LAMC search takes does not count towards the sim's size.
+  // Every size leaves the search places to fill beside the static plays it
+  // always keeps, without which it would not search at all.
+  lamc_args_set_defaults(&strategy.sim_lamc_args);
+  strategy.sim_lamc_args.explore_share = 0.5;
+  budget_seconds = 0.01;
+  for (int doubling_idx = 0; doubling_idx < SIM_SIZE_NUM_DOUBLINGS;
+       doubling_idx++) {
+    strategy.sim_lamc_args.enabled = false;
+    const PlayChooserSimSize size =
+        play_chooser_get_sim_size(&strategy, budget_seconds);
+    budget_seconds *= 2.0;
+    strategy.sim_lamc_args.enabled = true;
+    const PlayChooserSimSize lamc_size =
+        play_chooser_get_sim_size(&strategy, budget_seconds);
+    assert(lamc_size.max_candidates == size.max_candidates);
+    assert(lamc_size.plies == size.plies);
+    assert(
+        lamc_num_handed_on(&strategy.sim_lamc_args, lamc_size.max_candidates) >
+        strategy.sim_lamc_args.static_finalists);
+  }
+  strategy.sim_lamc_args.enabled = false;
 
   strategy.sim_plies = 3;
   assert(play_chooser_get_sim_size(&strategy, 0.01).plies == 3);
