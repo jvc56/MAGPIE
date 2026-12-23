@@ -3420,6 +3420,105 @@ static void test_peg_outcomes_string(void) {
   assert_outcomes_eq(tie_majority, 5, "W: A, L: B, otherwise ties");
 }
 
+// The leading candidates of a solve, each with its win%, its mean spread when
+// that is known, and a c when it was cut.
+static char *solve_and_describe_candidates(Config *config, int max_cands) {
+  PegArgs args;
+  config_fill_peg_args(config, &args);
+  args.time_budget_seconds = 0;
+  PegResult result;
+  ErrorStack *error_stack = error_stack_create();
+  peg_solve(&args, &result, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  const Game *game = config_get_game(config);
+  StringBuilder *description = string_builder_create();
+  for (int cand_idx = 0; cand_idx < result.n_top_cands && cand_idx < max_cands;
+       cand_idx++) {
+    const PegRankedCand *cand = &result.top_cands[cand_idx];
+    if (cand_idx > 0) {
+      string_builder_add_string(description, " ");
+    }
+    string_builder_add_move(description, game_get_board(game), &cand->move,
+                            game_get_ld(game), false);
+    string_builder_add_formatted_string(description, "=%.4f", cand->win_pct);
+    if (!cand->spread_unknown) {
+      string_builder_add_formatted_string(description, "/%+.2f",
+                                          cand->mean_spread);
+    }
+    if (cand->cut) {
+      string_builder_add_string(description, "c");
+    }
+  }
+  peg_result_destroy(&result);
+  return string_builder_dump_and_destroy(description, NULL);
+}
+
+// Nested choices stop valuing a play once it cannot be the one chosen: at a
+// player's last stage in a complete solve, and among the opponent's replies in
+// a staged one. What is chosen, and what it is worth, must not change, so these
+// are the results of solves that valued every play in full.
+static void test_peg_nested_cutoffs_keep_results(void) {
+  static const char *const cgps[] = {
+      "7R7/1P3BROADAxES1/RIOJA2N5U1/1N1U1C1I5B1/1O1GIO1O5AW/1C1AMMON5HI/1"
+      "L2PE8T/1E1FARLS6I/1S2V2U6N/3FEZ1R1S4G/1QUEsO1TIT5/HING3ADO5/6AXEL5"
+      "/6WEEN5/6ED7 EEKLRTY/ADEIITT 378/403 0 -lex CSW24",
+      "DOGBANES7/I14/S14/H14/O9A4/UP8B3G/sI1ATAP1FOUER1E/EERY1DADAIsM2N/2"
+      "EE1ALAN1I3I/4OWLY2V2KI/1VIEWS3LEFTE1/2THO4U1URN1/9L1GOT1/9Z2N2/10C"
+      "ACTI EMOQRRT/DEINORS 372/379 0 -lex CSW24",
+      "7U3FE2/7NOWhENCE/6LI3RE1N/6UT3V2D/4ViZIRATE2M/7S1YON1PO/4F2E3T1IS/"
+      "3JOBED4SAT/3ALE6T2/4K7AB1/4WO6LI1/4AGA5L2/4YEX5EH1/1GUISE6DO1/QI3D"
+      "ROICH2N1 AGMNPRU/AEIIORT 403/442 0 -lex CSW24",
+      "14D/13QI/12O1A/12V1B/10KNELL/5PRIMY2R1E/2COOEE5F2/3HEADY1TOEIER/1V"
+      "IM3UNAU1T2/4PWNS7/2AGIO2AZOTED1/UNWISE2HAbITAN/2AN1SaLIGOT1D1/7U5O"
+      "1/7G7 ACEEIRS/BFJLRRX 255/368 0 -lex CSW24",
+  };
+  static const struct {
+    int cgp_idx;
+    bool staged;
+    const char *expected;
+  } cases[] = {
+      {0, false, "A8 YET=0.0000 A8 YER=0.0000 A8 YE=0.0000 M6 KELTY=0.0000"},
+      {0, true,
+       "A8 YET=0.0000/-1.00 A8 YE=0.0000/-6.00 A8 YER=0.0000/-8.00 A7 "
+       "EYER=0.0000/-10.00 K1 T(A)LKY=0.0000/-12.00"},
+      {1, false,
+       "G1 (E)RM=0.0000 H1 (S)TORM=0.0000 O14 Q(I)=0.0000 H1 (S)MORE=0"
+       ".0000"},
+      {1, true,
+       "H1 (S)TORM=0.0000/-48.00 G1 (E)RM=0.0000/-49.00 H1 (S)MORE=0.0"
+       "000/-61.00 H1 (S)MOTE=0.0000/-62.00 G1 (E)MOTE=0.0000/-63.00"},
+      {2, false,
+       "7G P(E)R=0.0000 F4 R(i)P=0.0000 7G R(E)P=0.0000 F4 P(i)R=0.000"
+       "0"},
+      {2, true,
+       "I1 G(O)PU(R)A=0.0000/-9.00 C13 R(U)N=0.0000/-9.00 L12 AR=0.000"
+       "0/-13.00 7G P(E)R=0.0000/-30.00 9C P(ALE)R=0.0000/-31.00"},
+      {3, false,
+       "15H (G)RAECISE=1.0000 14N (O)E=0.5000c 7L E(F)=0.5000c 7M (F)E"
+       "=0.5000c"},
+      {3, true,
+       "15H (G)RAECISE=1.0000/+2.00 B8 E(V)E=0.0000/-22.00 G5 E(RED)=0"
+       ".0000/-53.00 5G EA=0.0000/-83.00 7L E(F)=0.0000/-87.50"},
+  };
+  for (size_t case_idx = 0; case_idx < sizeof(cases) / sizeof(cases[0]);
+       case_idx++) {
+    Config *config = config_create_or_die(
+        cases[case_idx].staged
+            ? "set -lex CSW24 -threads 1 -pegoutcomes false -pegtopk 8,4,2"
+            : "set -lex CSW24 -threads 1 -pegoutcomes false");
+    char *command =
+        get_formatted_string("cgp %s", cgps[cases[case_idx].cgp_idx]);
+    load_and_exec_config_or_die(config, command);
+    free(command);
+    char *description =
+        solve_and_describe_candidates(config, cases[case_idx].staged ? 5 : 4);
+    assert_strings_equal(description, cases[case_idx].expected);
+    free(description);
+    config_destroy(config);
+  }
+}
+
 void test_peg(void) {
   log_set_level(LOG_FATAL);
   test_peg_outcomes_string();
@@ -3451,6 +3550,7 @@ void test_peg(void) {
   test_peg_main_cli();
   test_peg_complete_threads_match();
   test_peg_nested_lending_matches();
+  test_peg_nested_cutoffs_keep_results();
   test_peg_generate_all_moves();
   test_peg_table_fraction();
   test_peg_without_table();

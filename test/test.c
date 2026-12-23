@@ -79,6 +79,7 @@
 #include "peg_cascade_bench_test.h"
 #include "peg_embedding_test.h"
 #include "peg_fit_test.h"
+#include "peg_nest_cutoff_test.h"
 #include "peg_oracle_test.h"
 #include "peg_pess_test.h"
 #include "peg_poll_test.h"
@@ -235,6 +236,7 @@ static TestEntry test_table[] = {
     {"tt", test_transposition_table},
     {"load", test_load_gcg},
     {"pegpool", test_peg_pool},
+    {"pegnestcutoff", test_peg_nest_cutoff},
     {"peg", test_peg},
     {"pegpessdraw", test_peg_pessfull_draw_regression},
     {"pegtopkall", test_peg_pegtopk_all},
