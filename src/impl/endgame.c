@@ -528,31 +528,47 @@ static bool solver_has_movegen_budget(const EndgameCtx *solver) {
   return solver->movegen_budget != NULL && solver->movegen_budget->limit > 0;
 }
 
-// A solve with a real target depth, no clock and no movegen budget only needs
-// the target: iterations of the other parity are skipped (see
-// iterative_deepening_skips_ply). A solve asked for MAX_SEARCH_DEPTH is "as
-// deep as it can get", and one under a time limit or a movegen budget falls
-// back to its last completed depth, so all of them keep every iteration. So do
-// actual-move checks, per-root-move callbacks and the first-win and
-// initial-window modes. A per-ply callback does not: it is told about each
-// depth searched, 1, 2, 4 and 6 for six plies. Nor does a multi-PV solve,
-// whose ranked values all come from the target depth's search.
-static bool solver_steps_depth_by_two(const EndgameCtx *solver, int plies) {
-  return plies < MAX_SEARCH_DEPTH && solver->soft_time_limit <= 0.0 &&
-         solver->hard_time_limit <= 0.0 && !solver_has_movegen_budget(solver) &&
-         solver->actual_move == NULL &&
-         solver->per_root_move_callback == NULL && !solver->first_win_optim &&
-         !solver->initial_window_optim;
+// Whether iterative deepening may skip depths on its way (see
+// iterative_deepening_skips_ply). A solve with a real target depth only needs
+// the target. One under a time limit gets deeper in its time by skipping,
+// unless a player holds a stuck tile: the depths then don't cost the same in
+// pairs, and the time can run out on the deeper of two after the shallower
+// would have finished. A solve asked for MAX_SEARCH_DEPTH with no time limit is
+// "as deep as it can get", and one under a movegen budget falls back to its
+// last completed depth, so they keep every iteration. So do actual-move checks,
+// per-root-move callbacks and the first-win and initial-window modes. A per-ply
+// callback does not: it is told about each depth searched, 1, 2, 4 and 6 for
+// six plies. Nor does a multi-PV solve, whose ranked values all come from the
+// target depth's search.
+static bool solver_skips_depths(const EndgameCtx *solver, int plies,
+                                bool player_has_stuck_tile) {
+  if (solver_has_movegen_budget(solver) || solver->actual_move != NULL ||
+      solver->per_root_move_callback != NULL || solver->first_win_optim ||
+      solver->initial_window_optim) {
+    return false;
+  }
+  if (solver->soft_time_limit > 0.0 || solver->hard_time_limit > 0.0) {
+    return !player_has_stuck_tile;
+  }
+  return plies < MAX_SEARCH_DEPTH;
 }
 
 // Iterations cost in pairs: depth 2k+1 and 2k+2 search about the same number of
-// nodes, and each pair costs roughly ten times the one before. The iteration
-// that does not share the target's parity mostly seeds the transposition table
-// for the next one, so stepping by two from the target is cheaper overall and
-// returns the same value. Depth 1 is always searched; it is nearly free and
-// orders the root moves.
-static bool iterative_deepening_skips_ply(int ply, int plies) {
-  return ply > 1 && ply < plies && ((plies - ply) & 1) != 0;
+// nodes, and each pair costs roughly ten times the one before. So one iteration
+// of each pair is searched on the way to the target, which returns the same
+// value as searching them all. The deeper one, 2k+2, leaves the next iteration
+// better moves to try first, and an odd target then costs little more than the
+// iteration before it: five plies search 1, 2, 4 and 5. When either player
+// holds a stuck tile the pairs are not so even, and the extra iteration costs
+// more than its moves save, so the depths of the target's parity are searched
+// instead: 1, 3 and 5. The two are the same for an even target. Depth 1 is
+// always searched; it is nearly free and orders the root moves.
+static bool iterative_deepening_skips_ply(int ply, int plies,
+                                          bool player_has_stuck_tile) {
+  if (ply <= 1 || ply >= plies) {
+    return false;
+  }
+  return player_has_stuck_tile ? ((plies - ply) & 1) != 0 : (ply & 1) != 0;
 }
 
 // Insert a value into a sorted (descending) top-K array.
@@ -4472,19 +4488,22 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
         depth == 0 ? leaf_tt_key(worker, node_key) : node_key;
     TTEntry tt_entry = transposition_table_lookup(
         worker->solver->transposition_table, probe_key);
-    // A pass leaves the board and racks as they were, so a position can recur
-    // with fewer plies left: the moves A, Z, B and pass, Z, A, pass, B reach
-    // the same position, scoreless count included, the second with two fewer
-    // plies left. Helpers searching a shallower depth also meet the entries
-    // that threads searching deeper stored. An entry stored deeper than this
-    // node holds a deeper search's value, and which of those a search meets
-    // depends on what other threads stored first, so only its move is used. A
-    // pure entry is the game's value at any depth.
-    if (ttentry_valid(tt_entry) && ttentry_depth(tt_entry) > (uint8_t)depth &&
-        ttentry_depth(tt_entry) != TT_PURE_DEPTH) {
+    if (ttentry_valid(tt_entry)) {
+      // The entry's move is searched first whatever its depth. Most entries
+      // are an earlier iteration's, stored shallower than this node, and what
+      // refuted the position there usually refutes it here.
       tt_move = ttentry_move(tt_entry);
-    } else if (ttentry_valid(tt_entry) &&
-               ttentry_depth(tt_entry) >= (uint8_t)depth) {
+    }
+    // Its value is used only from this depth. A shallower search's does not
+    // answer this one. A deeper one's could: a pass leaves the board and racks
+    // as they were, so a position can recur with fewer plies left (the moves
+    // A, Z, B and pass, Z, A, pass, B reach the same position, scoreless count
+    // included, the second with two fewer plies left), and helpers searching a
+    // shallower depth meet the entries that threads searching deeper stored.
+    // But which of those a search meets depends on what other threads stored
+    // first. A pure entry is the game's value at any depth.
+    if (ttentry_valid(tt_entry) && (ttentry_depth(tt_entry) == (uint8_t)depth ||
+                                    ttentry_depth(tt_entry) == TT_PURE_DEPTH)) {
       if (ttentry_depth(tt_entry) != TT_PURE_DEPTH) {
         worker->impure_events++;
       }
@@ -4522,8 +4541,6 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
         return score;
       }
       assert(alpha < beta);
-      // search hash move first
-      tt_move = ttentry_move(tt_entry);
     }
   }
 
@@ -4950,10 +4967,18 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
           small_move->tiny_move == first_reply.tiny_move) {
         continue;
       }
+      // The two bounds below skip a move that cannot beat alpha. At a PV node
+      // no move has brought to alpha yet, a move that can only equal it is
+      // searched: when a stored bound put alpha at the position's value, that
+      // may be the move that reaches it, and the line would be left with a
+      // move worth less.
+      const int32_t skip_through =
+          (pv_node && best_value < alpha) ? alpha - 1 : alpha;
       if (keep_one_active && !small_move_is_pass(small_move) &&
           small_move_get_tiles_played(small_move) == keep_one.rack_size - 1) {
-        const int32_t bound = keep_one_bound(&keep_one, small_move, alpha);
-        if (bound <= alpha) {
+        const int32_t bound =
+            keep_one_bound(&keep_one, small_move, skip_through);
+        if (bound <= skip_through) {
           if (deferred != NULL) {
             deferred[idx] = false;
           }
@@ -4971,8 +4996,8 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
             (!small_move_is_pass(small_move) ||
              game_get_consecutive_scoreless_turns(worker->game_copy) == 0)) {
           const int32_t bound =
-              out_reply_bound(&out_reply, worker, small_move, alpha);
-          if (bound <= alpha) {
+              out_reply_bound(&out_reply, worker, small_move, skip_through);
+          if (bound <= skip_through) {
             if (deferred != NULL) {
               deferred[idx] = false;
             }
@@ -5590,6 +5615,32 @@ static int64_t solver_hard_deadline_ns(const EndgameCtx *solver) {
   return ctimer_monotonic_ns() + (int64_t)(remaining * 1e9);
 }
 
+// Whether either player holds a stuck tile at the root, whose moves are the
+// move_count moves in the arena: the opponent, by the solve's stuck fraction,
+// or the player on turn, a tile none of those moves places.
+static bool root_player_has_stuck_tile(const EndgameCtxWorker *worker,
+                                       int move_count) {
+  if (worker->solver->initial_opp_stuck_frac > 0.0F) {
+    return true;
+  }
+  const SmallMove *root_moves =
+      (const SmallMove *)worker->small_move_arena->memory;
+  uint64_t playable_tiles_bv = 0;
+  for (int move_idx = 0; move_idx < move_count; move_idx++) {
+    playable_tiles_bv |= small_move_tile_types_bv(&root_moves[move_idx]);
+  }
+  const Rack *rack = player_get_rack(game_get_player(
+      worker->game_copy, game_get_player_on_turn_index(worker->game_copy)));
+  const int dist_size = rack_get_dist_size(rack);
+  for (int ml = 0; ml < dist_size; ml++) {
+    if (rack_get_letter(rack, ml) > 0 &&
+        (playable_tiles_bv & ((uint64_t)1 << ml)) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void iterative_deepening(EndgameCtxWorker *worker, int plies) {
 
   int32_t alpha = -LARGE_VALUE;
@@ -5672,7 +5723,10 @@ void iterative_deepening(EndgameCtxWorker *worker, int plies) {
     }
   }
 
-  const bool steps_by_two = solver_steps_depth_by_two(worker->solver, plies);
+  const bool player_has_stuck_tile =
+      root_player_has_stuck_tile(worker, initial_move_count);
+  const bool skips_depths =
+      solver_skips_depths(worker->solver, plies, player_has_stuck_tile);
   worker->current_iterative_deepening_depth = 1;
   int start = 1;
   if (!worker->solver->iterative_deepening_optim) {
@@ -5699,7 +5753,8 @@ void iterative_deepening(EndgameCtxWorker *worker, int plies) {
   }
 
   for (int ply = start; ply <= plies; ply++) {
-    if (steps_by_two && iterative_deepening_skips_ply(ply, plies)) {
+    if (skips_depths &&
+        iterative_deepening_skips_ply(ply, plies, player_has_stuck_tile)) {
       continue;
     }
     // Check if another thread has completed the full search
@@ -5875,12 +5930,23 @@ void iterative_deepening(EndgameCtxWorker *worker, int plies) {
         }
         // Estimate time for next depth using 2-ply EBF: sqrt(t[d]/t[d-2]).
         // More stable than 1-ply EBF across odd/even ply alternation.
+        // When depths are skipped, depth d-2 is the one before d. The next is
+        // then two plies deeper and costs more than this one-ply estimate, but
+        // starting it is worth more than stopping: if it runs out of time, a
+        // root move it proved better still counts (see
+        // adopt_unfinished_depth_best).
         // Apply EMA smoothing: the cross-set precheck produces irregular search
         // trees at shallow depths (heavy pruning early, less so later), making
         // instantaneous EBF estimates volatile. EMA blends the current sample
         // with the historical estimate, smoothing out transient spikes.
-        if (prev_prev_depth_time > 0.01 && this_depth_time > 0.01) {
-          double ebf2 = this_depth_time / prev_prev_depth_time;
+        // The one before is timed however short it was: with half the depths
+        // to go by, the first estimate would otherwise come a pair too late.
+        const double two_plies_before_time =
+            skips_depths ? prev_depth_time : prev_prev_depth_time;
+        const double min_two_plies_before_time = skips_depths ? 0.001 : 0.01;
+        if (two_plies_before_time > min_two_plies_before_time &&
+            this_depth_time > 0.01) {
+          double ebf2 = this_depth_time / two_plies_before_time;
           double ebf_per_ply = sqrt(ebf2);
           const double ema_alpha = 0.4;
           if (ema_ebf_per_ply < 0.0) {
