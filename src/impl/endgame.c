@@ -316,15 +316,16 @@ struct EndgameCtx {
   cpthread_mutex_t add_mutex; // serializes add vs the close+snapshot in solve
 };
 
-// Which squares hold a tile, row by row (bit col of occupied_rows[row]), and
-// which cannot take one (holding a tile or bricked), for the scans of the
-// squares a single tile can drop on. Read from the letters on the board, or
+// Which squares hold a tile, row by row (bit col of occupied_rows[row]), for
+// the scans of the squares a single tile can drop on, and which cannot take
+// one (holding a tile or bricked), by row and then by column, as
+// path_move_lists_read_blocked has them. Read from the letters on the board, or
 // from the occupancy before the last move plus that move's tiles; the board's
 // own records of which squares hold cross words can be stale after an
 // unplay.
 typedef struct BoardOccupancy {
   uint32_t occupied_rows[BOARD_DIM];
-  uint32_t unavailable_rows[BOARD_DIM];
+  uint32_t unavailable_lanes[PATH_MOVE_LISTS_NUM_LANES];
 } BoardOccupancy;
 
 // A board and opponent rack, by stuck_tiles_key, and the tile types of that
@@ -820,17 +821,14 @@ static inline uint64_t small_move_tile_types_bv(const SmallMove *small_move) {
 static void board_occupancy_init(const Board *board, BoardOccupancy *occ) {
   for (int row = 0; row < BOARD_DIM; row++) {
     occ->occupied_rows[row] = 0;
-    occ->unavailable_rows[row] = 0;
     for (int col = 0; col < BOARD_DIM; col++) {
       const uint32_t square_bit = UINT32_C(1) << col;
       if (!board_is_empty(board, row, col)) {
         occ->occupied_rows[row] |= square_bit;
       }
-      if (board_is_nonempty_or_bricked(board, row, col)) {
-        occ->unavailable_rows[row] |= square_bit;
-      }
     }
   }
+  path_move_lists_read_blocked(board, occ->unavailable_lanes);
 }
 
 // The empty squares of row next to a tile, across (bits of *across) or down
@@ -842,7 +840,7 @@ static inline uint32_t board_occupancy_candidates(const BoardOccupancy *occ,
   *across = (occ->occupied_rows[row] << 1) | (occ->occupied_rows[row] >> 1);
   *down = (row > 0 ? occ->occupied_rows[row - 1] : 0) |
           (row < BOARD_DIM - 1 ? occ->occupied_rows[row + 1] : 0);
-  return (*across | *down) & ~occ->unavailable_rows[row] & row_mask;
+  return (*across | *down) & ~occ->unavailable_lanes[row] & row_mask;
 }
 
 // board_get_playable_tiles_bv over the squares occ lists as next to a tile,
@@ -1777,7 +1775,7 @@ static Equity drop_bound_beside_run(const Board *board,
                                     int row_step, int col_step,
                                     Equity run_score, Equity tile_value) {
   if (row < 0 || row >= BOARD_DIM || col < 0 || col >= BOARD_DIM ||
-      (occupancy->unavailable_rows[row] & (UINT32_C(1) << col)) != 0) {
+      (occupancy->unavailable_lanes[row] & (UINT32_C(1) << col)) != 0) {
     return 0;
   }
   const BonusSquare bonus_square = board_get_bonus_square(board, row, col);
@@ -2376,6 +2374,18 @@ static void push_played_move(EndgameCtxWorker *worker, MoveUndo *undo) {
   worker->occupancy_valid[worker->num_played_moves] = false;
 }
 
+#ifndef NDEBUG
+// Whether occ is what the board now holds. The occupancy is kept by the moves
+// push_played_move records, so a move played on the worker's game without it
+// would leave the occupancy, and the move lists that read it, wrong.
+static bool board_occupancy_matches(const BoardOccupancy *occ,
+                                    const Board *board) {
+  BoardOccupancy fresh;
+  board_occupancy_init(board, &fresh);
+  return memcmp(occ, &fresh, sizeof(fresh)) == 0;
+}
+#endif
+
 // The occupancy of the worker's board: the level's own when valid, else the
 // nearest valid level below's with the tiles of the moves played since added,
 // else read from the board.
@@ -2383,6 +2393,8 @@ static const BoardOccupancy *worker_board_occupancy(EndgameCtxWorker *worker) {
   const int level = worker->num_played_moves;
   BoardOccupancy *occupancy = &worker->occupancy_stack[level];
   if (worker->occupancy_valid[level]) {
+    assert(
+        board_occupancy_matches(occupancy, game_get_board(worker->game_copy)));
     return occupancy;
   }
   int base = level - 1;
@@ -2403,11 +2415,13 @@ static const BoardOccupancy *worker_board_occupancy(EndgameCtxWorker *worker) {
         const int row = undo->move_row_start + (vertical ? tile_idx : 0);
         const int col = undo->move_col_start + (vertical ? 0 : tile_idx);
         occupancy->occupied_rows[row] |= UINT32_C(1) << col;
-        occupancy->unavailable_rows[row] |= UINT32_C(1) << col;
+        occupancy->unavailable_lanes[row] |= UINT32_C(1) << col;
+        occupancy->unavailable_lanes[BOARD_DIM + col] |= UINT32_C(1) << row;
       }
     }
   }
   worker->occupancy_valid[level] = true;
+  assert(board_occupancy_matches(occupancy, game_get_board(worker->game_copy)));
   return occupancy;
 }
 
@@ -2482,7 +2496,8 @@ int generate_stm_plays(EndgameCtxWorker *worker, int depth,
   }
   generate_moves(&args);
   if (worker->path_lists != NULL && is_root) {
-    path_move_lists_set_root(worker->path_lists, 0, worker->move_list);
+    path_move_lists_set_root(worker->path_lists, 0, stm_rack,
+                             worker->move_list);
   }
 
   SmallMove *arena_small_moves = (SmallMove *)arena_alloc(
@@ -2518,7 +2533,7 @@ static void seed_opponent_root_list(EndgameCtxWorker *worker) {
   };
   generate_moves(&args);
   game_set_player_on_turn_index(game, on_turn_idx);
-  path_move_lists_set_root(worker->path_lists, 1, worker->move_list);
+  path_move_lists_set_root(worker->path_lists, 1, opp_rack, worker->move_list);
 }
 
 // Sum the face values (tile_face_values, by machine letter) of the rack tiles
@@ -2703,6 +2718,7 @@ static void out_reply_bound_init(OutReplyBound *bound, EndgameCtxWorker *worker,
 // is above alpha, where it decides nothing.
 static int32_t out_reply_bound(const OutReplyBound *bound,
                                const EndgameCtxWorker *worker,
+                               const BoardOccupancy *occupancy,
                                const SmallMove *play_sm, int32_t alpha) {
   const int32_t after_move =
       bound->base + (int32_t)small_move_get_score(play_sm) +
@@ -2711,11 +2727,8 @@ static int32_t out_reply_bound(const OutReplyBound *bound,
   if (after_move - bound->score[0] > alpha) {
     return LARGE_VALUE;
   }
-  const Board *board = game_get_board(worker->game_copy);
-  Move play;
-  small_move_to_move(&play, play_sm, board);
   uint32_t hits[PATH_MOVE_LISTS_NUM_LANES];
-  path_move_lists_move_hits(board, &play, hits);
+  path_move_lists_move_hits(occupancy->unavailable_lanes, play_sm, hits);
   for (int play_idx = 0; play_idx < bound->count; play_idx++) {
     const int32_t value = after_move - bound->score[play_idx];
     if (value > alpha) {
@@ -3778,7 +3791,7 @@ static int32_t negamax_greedy_leaf_playout(EndgameCtxWorker *worker,
     int undo_slot = plies + playout_depth;
     if (push_moves) {
       path_move_lists_push(worker->path_lists,
-                           game_get_board(worker->game_copy),
+                           worker_board_occupancy(worker)->unavailable_lanes,
                            worker->move_list->spare_move);
     }
     const int scoreless_before =
@@ -4273,7 +4286,8 @@ static void play_keyed_small_move(EndgameCtxWorker *worker,
       small_move_goes_out(small_move, rack_get_total_letters(stm_rack));
 
   if (worker->path_lists != NULL) {
-    path_move_lists_push(worker->path_lists, game_get_board(worker_game),
+    path_move_lists_push(worker->path_lists,
+                         worker_board_occupancy(worker)->unavailable_lanes,
                          worker->move_list->spare_move);
   }
 
@@ -4694,7 +4708,8 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
           game_get_consecutive_scoreless_turns(worker->game_copy);
 
       if (worker->path_lists != NULL) {
-        path_move_lists_push(worker->path_lists, board,
+        path_move_lists_push(worker->path_lists,
+                             worker_board_occupancy(worker)->unavailable_lanes,
                              worker->move_list->spare_move);
       }
       play_move_incremental(worker->move_list->spare_move, worker->game_copy,
@@ -5020,8 +5035,8 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
             small_move_get_tiles_played(small_move) != out_reply.rack_size &&
             (!small_move_is_pass(small_move) ||
              game_get_consecutive_scoreless_turns(worker->game_copy) == 0)) {
-          const int32_t bound =
-              out_reply_bound(&out_reply, worker, small_move, skip_through);
+          const int32_t bound = out_reply_bound(&out_reply, worker, occupancy,
+                                                small_move, skip_through);
           if (bound <= skip_through) {
             if (deferred != NULL) {
               deferred[idx] = false;

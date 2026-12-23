@@ -14,6 +14,7 @@
 #include "../ent/rack.h"
 #include "../util/io_util.h"
 #include "move_gen.h"
+#include "move_gen_base.h"
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -22,7 +23,9 @@
 
 static_assert(PATH_MOVE_LISTS_NUM_LANES <= 64,
               "lane masks are 64-bit; BOARD_DIM must be at most 32");
-static_assert(RACK_SIZE < 8, "packed counts hold at most 7 of a tile type");
+static_assert(RACK_SIZE <= 8, "a RackTileSet has a bit per tile of a rack");
+static_assert(RACK_SIZE <= SMALL_MOVE_MAX_TILES,
+              "a small move holds every tile of a rack");
 
 enum {
   PATH_MOVE_LISTS_INITIAL_CAPACITY = 1024,
@@ -31,66 +34,58 @@ enum {
   // A list's plays come from one rack, so they place at most this many
   // different multisets of tiles.
   PATH_MOVE_LISTS_MAX_GROUPS = 1 << RACK_SIZE,
-  // slot_group_by_tiles's hash table of them, a quarter full at most.
-  PATH_MOVE_LISTS_GROUP_TABLE_BITS = RACK_SIZE + 2,
-  PATH_MOVE_LISTS_GROUP_TABLE_SIZE = 1 << PATH_MOVE_LISTS_GROUP_TABLE_BITS,
 };
 
-// High bit of every 4-bit field: the borrow sentinel of counts_subset.
-static const uint64_t PACKED_COUNTS_HIGH_BITS = 0x8888888888888888ULL;
+// Every square of a lane.
+static const uint32_t LANE_SQUARES =
+    BOARD_DIM >= 32 ? ~(uint32_t)0 : ((uint32_t)1 << BOARD_DIM) - 1;
 
-static inline void packed_counts_add(PackedCounts *counts, MachineLetter ml) {
-  counts->words[ml / 16] += (uint64_t)1 << (4 * (ml % 16));
-}
-
-static PackedCounts pack_rack(const Rack *rack) {
-  PackedCounts counts;
-  memset(&counts, 0, sizeof(counts));
+static void rack_tile_bits_init(RackTileBits *tile_bits, const Rack *rack) {
+  memset(tile_bits, 0, sizeof(*tile_bits));
   const int dist_size = rack_get_dist_size(rack);
   for (int ml = 0; ml < dist_size; ml++) {
     const int number_of_ml = rack_get_letter(rack, (MachineLetter)ml);
     for (int copy_idx = 0; copy_idx < number_of_ml; copy_idx++) {
-      packed_counts_add(&counts, (MachineLetter)ml);
+      const int bit = tile_bits->count++;
+      assert(bit < RACK_SIZE);
+      tile_bits->of_letter[ml] |= (RackTileSet)(1U << bit);
+      tile_bits->letters[bit] = (MachineLetter)ml;
+      tile_bits->copy_idxs[bit] = (uint8_t)copy_idx;
     }
   }
-  return counts;
+}
+
+static RackTileSet rack_tile_set(const RackTileBits *tile_bits,
+                                 const Rack *rack) {
+  unsigned int tiles = 0;
+  for (int bit = 0; bit < tile_bits->count; bit++) {
+    const unsigned int held = rack_get_letter(rack, tile_bits->letters[bit]) >
+                              tile_bits->copy_idxs[bit];
+    tiles |= held << bit;
+  }
+  return (RackTileSet)tiles;
 }
 
 // The rack tiles a small move places: a blank-designated tile counts as a
 // blank.
-static PackedCounts pack_move_used(const SmallMove *small_move) {
-  PackedCounts counts;
-  memset(&counts, 0, sizeof(counts));
-  for (int tile_idx = 0; tile_idx < SMALL_MOVE_MAX_TILES; tile_idx++) {
-    const MachineLetter tile = small_move_get_tile(small_move, tile_idx);
-    if (tile == 0) {
-      break;
-    }
-    packed_counts_add(&counts, small_move_tile_is_blank(small_move, tile_idx)
-                                   ? BLANK_MACHINE_LETTER
-                                   : tile);
+static inline RackTileSet small_move_tile_set(const RackTileBits *tile_bits,
+                                              const SmallMove *small_move) {
+  unsigned int tiles = 0;
+  const int tiles_played = small_move_get_tiles_played(small_move);
+  for (int tile_idx = 0; tile_idx < tiles_played; tile_idx++) {
+    const MachineLetter ml = small_move_tile_is_blank(small_move, tile_idx)
+                                 ? BLANK_MACHINE_LETTER
+                                 : small_move_get_tile(small_move, tile_idx);
+    // The letter's copies not taken yet, of which the lowest is taken.
+    const unsigned int copies = tile_bits->of_letter[ml] & ~tiles;
+    assert(copies != 0);
+    tiles |= copies & (0U - copies);
   }
-  return counts;
+  return (RackTileSet)tiles;
 }
 
-// True iff `used` is a sub-multiset of `avail`: per 4-bit field, seeding the
-// high bit makes the subtraction borrow-free exactly when the field's avail
-// count covers its used count. Every word is checked, with no early exit, so
-// the check has no branch (clang subtracts the words as one vector).
-static inline bool counts_subset(const PackedCounts *used,
-                                 const PackedCounts *avail) {
-  uint64_t borrow_free = PACKED_COUNTS_HIGH_BITS;
-  for (int word_idx = 0; word_idx < PATH_MOVE_LISTS_COUNT_WORDS; word_idx++) {
-    borrow_free &= (avail->words[word_idx] | PACKED_COUNTS_HIGH_BITS) -
-                   used->words[word_idx];
-  }
-  return borrow_free == PACKED_COUNTS_HIGH_BITS;
-}
-
-static inline uint64_t lane_bit_row(int row) { return (uint64_t)1 << row; }
-
-static inline uint64_t lane_bit_col(int col) {
-  return (uint64_t)1 << (BOARD_DIM + col);
+static inline bool rack_tile_set_holds(RackTileSet avail, RackTileSet used) {
+  return (used & ~(unsigned int)avail) == 0;
 }
 
 // The lane of a small move in the generation order: horizontal plays live in
@@ -103,9 +98,42 @@ static inline int lane_of_small_move(const SmallMove *small_move) {
              : small_move_get_row_start(small_move);
 }
 
-// Per lane, the squares whose change can affect a play of that lane when
-// `move`'s tiles land on `board` (as it stands before the move), written to
-// `hits`; returns the lanes with any -- the lane-touch set.
+// The squares of a lane, and those next to them along it.
+static inline uint32_t with_neighbours(uint32_t squares) {
+  return (squares | (squares << 1) | (squares >> 1)) & LANE_SQUARES;
+}
+
+// Adds the square at `position` of `lane` to the hits.
+static inline void add_hit(uint32_t *hits, uint64_t *touched, int lane,
+                           int position) {
+  hits[lane] |= UINT32_C(1) << position;
+  *touched |= (uint64_t)1 << lane;
+}
+
+// Adds the hits of the walks both ways along a lane from the squares from
+// `lowest` to `highest`: each ends on the first square not in `blocked`, if
+// the lane has one, a hit at `position` of the lane that crosses it there,
+// `cross_lanes` being the first of those.
+static inline void add_walk_end_hits(uint32_t *hits, uint64_t *touched,
+                                     uint32_t blocked, int lowest, int highest,
+                                     int cross_lanes, int position) {
+  const uint32_t open = ~blocked & LANE_SQUARES;
+  const uint32_t open_below = open & ((UINT32_C(1) << lowest) - 1);
+  const uint32_t open_above = open & ~((UINT32_C(2) << highest) - 1);
+  if (open_below != 0) {
+    add_hit(hits, touched, cross_lanes + highest_set_bit_index(open_below),
+            position);
+  }
+  if (open_above != 0) {
+    add_hit(hits, touched, cross_lanes + lowest_set_bit_index(open_above),
+            position);
+  }
+}
+
+// Per lane, the squares whose change can affect a play of that lane when a
+// move's tiles land on the squares `placed` of `lane`, written to `hits`;
+// returns the lanes with any -- the lane-touch set. `blocked` holds, per lane,
+// the squares with a tile or a brick before the move.
 //
 // Derivation: a placed cell p affects exactly (a) plays whose span holds p or
 // ends next to p in p's row or column, where the word now runs into p, and
@@ -119,64 +147,46 @@ static inline int lane_of_small_move(const SmallMove *small_move) {
 // place on such a cell. A play spanning no hit keeps its squares, its ends,
 // its cross-words and its anchors, so it carries over verbatim, score
 // included.
-static uint64_t move_lane_hits(const Board *board, const Move *move,
-                               uint32_t *hits) {
+//
+// Along the move, a walk that meets another of its tiles ends on a square that
+// is a hit already, so only the walks off its two ends are left.
+static uint64_t move_lane_hits(const uint32_t *blocked, int lane,
+                               uint32_t placed, uint32_t *hits) {
   memset(hits, 0, PATH_MOVE_LISTS_NUM_LANES * sizeof(uint32_t));
-  if (move_get_type(move) != GAME_EVENT_TILE_PLACEMENT_MOVE) {
+  if (placed == 0) {
     return 0;
   }
-  static const int deltas[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
-  const uint32_t lane_squares =
-      BOARD_DIM >= 32 ? ~(uint32_t)0 : ((uint32_t)1 << BOARD_DIM) - 1;
-  const bool vertical = board_is_dir_vertical(move_get_dir(move));
-  const int row_start = move_get_row_start(move);
-  const int col_start = move_get_col_start(move);
-  const int tiles_length = move_get_tiles_length(move);
-  uint64_t touched = 0;
-  for (int tile_idx = 0; tile_idx < tiles_length; tile_idx++) {
-    if (move_get_tile(move, tile_idx) == PLAYED_THROUGH_MARKER) {
-      continue;
-    }
-    const int row = vertical ? row_start + tile_idx : row_start;
-    const int col = vertical ? col_start : col_start + tile_idx;
-    // The square and its two neighbours along the lane.
-    hits[row] |= (uint32_t)((((uint64_t)7 << col) >> 1) & lane_squares);
-    hits[BOARD_DIM + col] |=
-        (uint32_t)((((uint64_t)7 << row) >> 1) & lane_squares);
-    touched |= lane_bit_row(row) | lane_bit_col(col);
-    for (int delta_idx = 0; delta_idx < 4; delta_idx++) {
-      int walk_row = row + deltas[delta_idx][0];
-      int walk_col = col + deltas[delta_idx][1];
-      while (board_is_position_in_bounds(walk_row, walk_col) &&
-             board_is_nonempty_or_bricked(board, walk_row, walk_col)) {
-        walk_row += deltas[delta_idx][0];
-        walk_col += deltas[delta_idx][1];
-      }
-      if (!board_is_position_in_bounds(walk_row, walk_col)) {
-        continue;
-      }
-      if (deltas[delta_idx][0] != 0) {
-        // Walked along the column: the end's row sees its cross-word change.
-        hits[walk_row] |= (uint32_t)1 << walk_col;
-        touched |= lane_bit_row(walk_row);
-      } else {
-        hits[BOARD_DIM + walk_col] |= (uint32_t)1 << walk_row;
-        touched |= lane_bit_col(walk_col);
-      }
-    }
+  // The first of the lanes that run along the move, and of those across it.
+  const int along = lane < BOARD_DIM ? 0 : BOARD_DIM;
+  const int across = BOARD_DIM - along;
+  const int line = lane - along;
+  const uint32_t line_hits = with_neighbours(UINT32_C(1) << line);
+  uint64_t touched = ((uint64_t)1 << lane) | ((uint64_t)placed << across);
+  hits[lane] = with_neighbours(placed);
+  for (uint32_t rest = placed; rest != 0; rest &= rest - 1) {
+    const int position = lowest_set_bit_index(rest);
+    hits[across + position] = line_hits;
+    add_walk_end_hits(hits, &touched, blocked[across + position], line, line,
+                      along, position);
   }
+  add_walk_end_hits(hits, &touched, blocked[lane], lowest_set_bit_index(placed),
+                    highest_set_bit_index(placed), across, line);
   return touched;
+}
+
+// The `length` lane positions from `start` on.
+static inline uint32_t lane_span(int start, int length) {
+  const uint32_t squares =
+      length >= 32 ? ~(uint32_t)0 : ((uint32_t)1 << length) - 1;
+  return squares << start;
 }
 
 // The lane positions a small move spans, through tiles included.
 static inline uint32_t small_move_span(const SmallMove *small_move) {
-  const int start = small_move_is_vertical(small_move)
-                        ? small_move_get_row_start(small_move)
-                        : small_move_get_col_start(small_move);
-  const int length = small_move_get_play_length(small_move);
-  const uint32_t squares =
-      length >= 32 ? ~(uint32_t)0 : ((uint32_t)1 << length) - 1;
-  return squares << start;
+  return lane_span(small_move_is_vertical(small_move)
+                       ? small_move_get_row_start(small_move)
+                       : small_move_get_col_start(small_move),
+                   small_move_get_play_length(small_move));
 }
 
 // The anchor a play is generated from: the leftmost anchor in its span, the
@@ -210,7 +220,7 @@ static void slot_reserve(PathListSlot *slot, int needed) {
   slot->moves =
       realloc_or_die(slot->moves, (size_t)capacity * sizeof(SmallMove));
   slot->used =
-      realloc_or_die(slot->used, (size_t)capacity * sizeof(PackedCounts));
+      realloc_or_die(slot->used, (size_t)capacity * sizeof(RackTileSet));
   slot->capacity = capacity;
 }
 
@@ -220,21 +230,22 @@ static void slot_reserve(PathListSlot *slot, int needed) {
 // every play.
 typedef struct SlotWriter {
   SmallMove *moves;
-  PackedCounts *used;
+  RackTileSet *used;
   int count;
 } SlotWriter;
 
 static inline void writer_append(SlotWriter *writer,
                                  const SmallMove *small_move,
-                                 const PackedCounts *used) {
+                                 RackTileSet used) {
   writer->moves[writer->count] = *small_move;
-  writer->used[writer->count] = *used;
+  writer->used[writer->count] = used;
   writer->count++;
 }
 
 // Rebuild `slot` from `move_list`, a full generation in lane order ending in
 // its pass, which is dropped.
 static void slot_fill_from_move_list(PathListSlot *slot,
+                                     const RackTileBits *tile_bits,
                                      const MoveList *move_list) {
   int count = move_list->count;
   assert(count > 0 && small_move_is_pass(move_list->small_moves[count - 1]));
@@ -250,8 +261,8 @@ static void slot_fill_from_move_list(PathListSlot *slot,
     while (lane < move_lane) {
       slot->lane_begin[++lane] = move_idx;
     }
-    const PackedCounts used = pack_move_used(small_move);
-    writer_append(&writer, small_move, &used);
+    writer_append(&writer, small_move,
+                  small_move_tile_set(tile_bits, small_move));
   }
   slot->count = writer.count;
   slot->by_score_valid = false;
@@ -278,13 +289,14 @@ typedef struct RegenFlush {
 // stack. It takes the list's arrays and count, not its SlotWriter, so that the
 // writer stays in registers (see SlotWriter).
 static __attribute__((noinline)) RegenFlush append_regenerated_below(
-    SmallMove *moves, PackedCounts *used, int count, const MoveList *move_list,
-    int regen_idx, int regen_end, int anchor, uint32_t anchors) {
+    SmallMove *moves, RackTileSet *used, int count, const MoveList *move_list,
+    int regen_idx, int regen_end, int anchor, uint32_t anchors,
+    const RackTileBits *tile_bits) {
   int regen_anchor;
   do {
     const SmallMove *regenerated = move_list->small_moves[regen_idx];
     moves[count] = *regenerated;
-    used[count] = pack_move_used(regenerated);
+    used[count] = small_move_tile_set(tile_bits, regenerated);
     count++;
     regen_idx++;
     regen_anchor =
@@ -303,8 +315,8 @@ static __attribute__((noinline)) RegenFlush append_regenerated_below(
 // ascending anchor, so the merge is in generation order.
 static void slot_merge_lane(SlotWriter *out, const PathListSlot *parent,
                             int lane, uint32_t hit, uint32_t anchors,
-                            uint32_t generated, bool filter,
-                            const PackedCounts *avail,
+                            uint32_t generated, bool filter, RackTileSet avail,
+                            const RackTileBits *tile_bits,
                             const MoveList *move_list, int regen_begin,
                             int regen_end) {
   int regen_idx = regen_begin;
@@ -316,7 +328,7 @@ static void slot_merge_lane(SlotWriter *out, const PathListSlot *parent,
                           anchors)
             : BOARD_DIM;
     const SmallMove *parent_moves = parent->moves;
-    const PackedCounts *parent_used = parent->used;
+    const RackTileSet *parent_used = parent->used;
     const int lane_end = parent->lane_begin[lane + 1];
     for (int move_idx = parent->lane_begin[lane]; move_idx < lane_end;
          move_idx++) {
@@ -332,7 +344,7 @@ static void slot_merge_lane(SlotWriter *out, const PathListSlot *parent,
       if (regen_anchor < anchor) {
         const RegenFlush flush = append_regenerated_below(
             out->moves, out->used, out->count, move_list, regen_idx, regen_end,
-            anchor, anchors);
+            anchor, anchors, tile_bits);
         out->count = flush.count;
         regen_idx = flush.regen_idx;
         regen_anchor = flush.regen_anchor;
@@ -341,7 +353,7 @@ static void slot_merge_lane(SlotWriter *out, const PathListSlot *parent,
       // next free slot, which the reservation holds, and kept by counting it.
       const int keep =
           (((generated >> anchor) & 1) == 0) &
-          ((!filter) | counts_subset(&parent_used[move_idx], avail));
+          ((!filter) | rack_tile_set_holds(avail, parent_used[move_idx]));
       out->moves[out->count] = *small_move;
       out->used[out->count] = parent_used[move_idx];
       out->count += keep;
@@ -349,8 +361,8 @@ static void slot_merge_lane(SlotWriter *out, const PathListSlot *parent,
   }
   for (; regen_idx < regen_end; regen_idx++) {
     const SmallMove *regenerated = move_list->small_moves[regen_idx];
-    const PackedCounts used = pack_move_used(regenerated);
-    writer_append(out, regenerated, &used);
+    writer_append(out, regenerated,
+                  small_move_tile_set(tile_bits, regenerated));
   }
 }
 
@@ -359,13 +371,14 @@ static void slot_merge_lane(SlotWriter *out, const PathListSlot *parent,
 // (0 for L == 0), by `lists`'s lane scratch (see slot_merge_lane); the rest
 // carry over from `parent`. Filtered against `avail` iff `filter`.
 static void slot_rebuild(PathListSlot *out, const PathListSlot *parent,
-                         uint64_t touched, bool filter,
-                         const PackedCounts *avail, const MoveList *move_list,
+                         uint64_t touched, bool filter, RackTileSet avail,
+                         const RackTileBits *tile_bits,
+                         const MoveList *move_list,
                          const PathMoveLists *lists) {
   slot_reserve(out, parent->count + move_list->count);
   SlotWriter writer = {out->moves, out->used, 0};
   const SmallMove *parent_moves = parent->moves;
-  const PackedCounts *parent_used = parent->used;
+  const RackTileSet *parent_used = parent->used;
   int regen_begin = 0;
   for (int lane = 0; lane < PATH_MOVE_LISTS_NUM_LANES; lane++) {
     out->lane_begin[lane] = writer.count;
@@ -374,7 +387,7 @@ static void slot_rebuild(PathListSlot *out, const PathListSlot *parent,
     if ((touched >> lane) & 1) {
       slot_merge_lane(&writer, parent, lane, lists->lane_hits[lane],
                       lists->lane_anchors[lane], lists->lane_generated[lane],
-                      filter, avail, move_list, regen_begin,
+                      filter, avail, tile_bits, move_list, regen_begin,
                       lists->lane_end[lane]);
       regen_begin = lists->lane_end[lane];
     } else if (filter) {
@@ -383,13 +396,14 @@ static void slot_rebuild(PathListSlot *out, const PathListSlot *parent,
       for (int move_idx = begin; move_idx < end; move_idx++) {
         writer.moves[writer.count] = parent_moves[move_idx];
         writer.used[writer.count] = parent_used[move_idx];
-        writer.count += counts_subset(&parent_used[move_idx], avail) ? 1 : 0;
+        writer.count +=
+            rack_tile_set_holds(avail, parent_used[move_idx]) ? 1 : 0;
       }
     } else if (end > begin) {
       memcpy(writer.moves + writer.count, parent_moves + begin,
              (size_t)(end - begin) * sizeof(SmallMove));
       memcpy(writer.used + writer.count, parent_used + begin,
-             (size_t)(end - begin) * sizeof(PackedCounts));
+             (size_t)(end - begin) * sizeof(RackTileSet));
       writer.count += end - begin;
     }
   }
@@ -460,34 +474,13 @@ static void slot_order_by_score(PathListSlot *slot) {
   slot->by_score_valid = true;
 }
 
-static inline uint32_t packed_counts_hash(const PackedCounts *counts) {
-  uint64_t hash = 0;
-  for (int word_idx = 0; word_idx < PATH_MOVE_LISTS_COUNT_WORDS; word_idx++) {
-    hash = (hash ^ counts->words[word_idx]) * 0x9E3779B97F4A7C15ULL;
-  }
-  return (uint32_t)(hash >> (64 - PATH_MOVE_LISTS_GROUP_TABLE_BITS));
-}
-
-static inline bool packed_counts_equal(const PackedCounts *counts,
-                                       const PackedCounts *other) {
-  uint64_t difference = 0;
-  for (int word_idx = 0; word_idx < PATH_MOVE_LISTS_COUNT_WORDS; word_idx++) {
-    difference |= counts->words[word_idx] ^ other->words[word_idx];
-  }
-  return difference == 0;
-}
-
 // The sum of `tile_weights` over the tiles counted in `used`.
-static int packed_counts_weight(const PackedCounts *used,
+static int rack_tile_set_weight(const RackTileBits *tile_bits, RackTileSet used,
                                 const int *tile_weights) {
   int weight = 0;
-  for (int word_idx = 0; word_idx < PATH_MOVE_LISTS_COUNT_WORDS; word_idx++) {
-    uint64_t fields = used->words[word_idx];
-    while (fields != 0) {
-      const int field_idx = __builtin_ctzll(fields) / 4;
-      const int number_of_ml = (int)((fields >> (4 * field_idx)) & 0xF);
-      weight += number_of_ml * tile_weights[16 * word_idx + field_idx];
-      fields &= ~((uint64_t)0xF << (4 * field_idx));
+  for (int bit = 0; bit < tile_bits->count; bit++) {
+    if (((used >> bit) & 1) != 0) {
+      weight += tile_weights[tile_bits->letters[bit]];
     }
   }
   return weight;
@@ -513,7 +506,9 @@ static inline int small_move_weight(const SmallMove *small_move,
 // Builds slot->groups and slot->by_tiles: the plays grouped by the tiles they
 // place, the groups in the order the list first shows them, and each group's
 // plays by descending score and then list order.
-static void slot_group_by_tiles(PathListSlot *slot, const int *tile_weights) {
+static void slot_group_by_tiles(PathListSlot *slot,
+                                const RackTileBits *tile_bits,
+                                const int *tile_weights) {
   if (slot->by_tiles_capacity < slot->capacity) {
     slot->by_tiles = realloc_or_die(slot->by_tiles, 2 * (size_t)slot->capacity *
                                                         sizeof(uint64_t));
@@ -527,31 +522,27 @@ static void slot_group_by_tiles(PathListSlot *slot, const int *tile_weights) {
   }
   const int count = slot->count;
   const SmallMove *moves = slot->moves;
-  const PackedCounts *used = slot->used;
+  const RackTileSet *used = slot->used;
   uint64_t *by_tiles = slot->by_tiles;
   // A slot that never held a play has no buffer, and NULL + 0 is undefined.
   uint64_t *scratch =
       by_tiles == NULL ? NULL : by_tiles + slot->by_tiles_capacity;
   uint16_t *group_ids = slot->group_ids;
   PathPlayGroup *groups = slot->groups;
-  int16_t table[PATH_MOVE_LISTS_GROUP_TABLE_SIZE];
+  // The group of each set of tiles, or -1.
+  int16_t table[PATH_MOVE_LISTS_MAX_GROUPS];
   memset(table, -1, sizeof(table));
   int score_begin[PATH_MOVE_LISTS_SCORE_BUCKETS + 1] = {0};
   int group_count = 0;
   for (int move_idx = 0; move_idx < count; move_idx++) {
-    uint32_t place = packed_counts_hash(&used[move_idx]);
-    while (table[place] >= 0 &&
-           !packed_counts_equal(&groups[table[place]].used, &used[move_idx])) {
-      place = (place + 1) & (PATH_MOVE_LISTS_GROUP_TABLE_SIZE - 1);
-    }
-    if (table[place] < 0) {
-      assert(group_count < PATH_MOVE_LISTS_MAX_GROUPS);
-      table[place] = (int16_t)group_count;
-      groups[group_count].used = used[move_idx];
+    const RackTileSet tiles = used[move_idx];
+    if (table[tiles] < 0) {
+      table[tiles] = (int16_t)group_count;
+      groups[group_count].used = tiles;
       groups[group_count].end = 0;
       group_count++;
     }
-    const int group_idx = table[place];
+    const int group_idx = table[tiles];
     group_ids[move_idx] = (uint16_t)group_idx;
     // The group's size, until the groups are laid out below.
     groups[group_idx].end++;
@@ -593,7 +584,7 @@ static void slot_group_by_tiles(PathListSlot *slot, const int *tile_weights) {
     group->begin = group_begin;
     group_begin += group->end;
     group->end = group_begin;
-    group->weight = packed_counts_weight(&group->used, tile_weights);
+    group->weight = rack_tile_set_weight(tile_bits, group->used, tile_weights);
   }
   for (int key_idx = 0; key_idx < count; key_idx++) {
     const uint64_t key = scratch[key_idx];
@@ -636,31 +627,62 @@ void path_move_lists_destroy(PathMoveLists *lists) {
 
 void path_move_lists_reset(PathMoveLists *lists) { lists->length = 0; }
 
-void path_move_lists_set_root(PathMoveLists *lists, int side,
+void path_move_lists_set_root(PathMoveLists *lists, int side, const Rack *rack,
                               const MoveList *move_list) {
-  slot_fill_from_move_list(&lists->roots[side], move_list);
+  rack_tile_bits_init(&lists->tile_bits[side], rack);
+  slot_fill_from_move_list(&lists->roots[side], &lists->tile_bits[side],
+                           move_list);
   lists->root_stamp = ++lists->next_stamp;
 }
 
 void path_move_lists_set_current(PathMoveLists *lists,
                                  const MoveList *move_list) {
   assert(lists->length >= 1);
-  slot_fill_from_move_list(&lists->slots[lists->length], move_list);
+  slot_fill_from_move_list(&lists->slots[lists->length],
+                           &lists->tile_bits[lists->length & 1], move_list);
   lists->slot_stamps[lists->length] = lists->stamps[lists->length - 1];
 }
 
-uint64_t path_move_lists_move_hits(const Board *board, const Move *move,
-                                   uint32_t *hits) {
-  return move_lane_hits(board, move, hits);
+void path_move_lists_read_blocked(const Board *board, uint32_t *blocked) {
+  memset(blocked, 0, PATH_MOVE_LISTS_NUM_LANES * sizeof(uint32_t));
+  for (int row = 0; row < BOARD_DIM; row++) {
+    for (int col = 0; col < BOARD_DIM; col++) {
+      if (board_is_nonempty_or_bricked(board, row, col)) {
+        blocked[row] |= UINT32_C(1) << col;
+        blocked[BOARD_DIM + col] |= UINT32_C(1) << row;
+      }
+    }
+  }
 }
 
-void path_move_lists_push(PathMoveLists *lists, const Board *board,
+uint64_t path_move_lists_move_hits(const uint32_t *blocked,
+                                   const SmallMove *small_move,
+                                   uint32_t *hits) {
+  if (small_move_is_pass(small_move)) {
+    return move_lane_hits(blocked, 0, 0, hits);
+  }
+  const int lane = lane_of_small_move(small_move);
+  return move_lane_hits(blocked, lane,
+                        small_move_span(small_move) & ~blocked[lane], hits);
+}
+
+void path_move_lists_push(PathMoveLists *lists, const uint32_t *blocked,
                           const Move *move) {
   assert(lists->length < PATH_MOVE_LISTS_MAX_PATH);
+  const bool played = move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE;
+  int lane = 0;
+  uint32_t placed = 0;
+  if (played) {
+    const bool vertical = board_is_dir_vertical(move_get_dir(move));
+    const int row = move_get_row_start(move);
+    const int col = move_get_col_start(move);
+    lane = vertical ? BOARD_DIM + col : row;
+    placed = lane_span(vertical ? row : col, move_get_tiles_length(move)) &
+             ~blocked[lane];
+  }
   lists->masks[lists->length] =
-      move_lane_hits(board, move, lists->hits[lists->length]);
-  lists->played[lists->length] =
-      move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE;
+      move_lane_hits(blocked, lane, placed, lists->hits[lists->length]);
+  lists->played[lists->length] = played;
   lists->stamps[lists->length] = ++lists->next_stamp;
   lists->length++;
 }
@@ -702,9 +724,11 @@ int path_move_lists_moves_at(PathMoveLists *lists, const MoveGenArgs *args,
   const Game *game = args->game;
   const Rack *rack = player_get_rack(
       game_get_player(game, game_get_player_on_turn_index(game)));
-  const PackedCounts avail = pack_rack(rack);
+  const RackTileBits *tile_bits = &lists->tile_bits[length & 1];
+  const RackTileSet avail = rack_tile_set(tile_bits, rack);
   PathListSlot *out = &lists->slots[length];
-  slot_rebuild(out, parent, touched, filter, &avail, args->move_list, lists);
+  slot_rebuild(out, parent, touched, filter, avail, tile_bits, args->move_list,
+               lists);
   lists->slot_stamps[length] = lists->stamps[length - 1];
   *out_moves = out->moves;
   return out->count;
@@ -774,13 +798,14 @@ bool path_move_lists_penalized_best_play(PathMoveLists *lists,
       }
     }
   }
+  const RackTileBits *tile_bits = &lists->tile_bits[length & 1];
   if (!slot->by_tiles_valid || slot->by_tiles_weights != tile_weights) {
-    slot_group_by_tiles(slot, tile_weights);
+    slot_group_by_tiles(slot, tile_bits, tile_weights);
   }
   const Game *game = args->game;
   const Rack *rack = player_get_rack(
       game_get_player(game, game_get_player_on_turn_index(game)));
-  const PackedCounts avail = pack_rack(rack);
+  const RackTileSet avail = rack_tile_set(tile_bits, rack);
   const SmallMove *moves = slot->moves;
   const uint64_t *by_tiles = slot->by_tiles;
   // The best play of the list that stands: of the highest penalized score,
@@ -790,7 +815,7 @@ bool path_move_lists_penalized_best_play(PathMoveLists *lists,
   const int group_count = slot->group_count;
   for (int group_idx = 0; group_idx < group_count; group_idx++) {
     const PathPlayGroup *group = &slot->groups[group_idx];
-    if (!counts_subset(&group->used, &avail)) {
+    if (!rack_tile_set_holds(avail, group->used)) {
       continue;
     }
     const int penalty = (int)((float)group->weight * scale);
@@ -884,23 +909,21 @@ uint64_t path_move_lists_standing_tile_types(const PathMoveLists *lists,
       hits[lane] |= lists->hits[move_idx][lane];
     }
   }
-  // Every field of a wanted tile type, to pick out the plays that place one.
-  PackedCounts wanted_fields;
-  memset(&wanted_fields, 0, sizeof(wanted_fields));
-  for (uint64_t types = wanted; types != 0; types &= types - 1) {
-    const int ml = __builtin_ctzll(types);
-    wanted_fields.words[ml / 16] |= (uint64_t)0xF << (4 * (ml % 16));
-  }
-  const PackedCounts avail = pack_rack(rack);
-  uint64_t found = 0;
-  for (int move_idx = 0; move_idx < slot->count && found != wanted;
-       move_idx++) {
-    const PackedCounts *used = &slot->used[move_idx];
-    uint64_t any_wanted = 0;
-    for (int word_idx = 0; word_idx < PATH_MOVE_LISTS_COUNT_WORDS; word_idx++) {
-      any_wanted |= used->words[word_idx] & wanted_fields.words[word_idx];
+  // The side's tiles of the wanted types not found yet, to pick out the plays
+  // that place one.
+  const RackTileBits *tile_bits = &lists->tile_bits[nearest & 1];
+  RackTileSet wanted_tiles = 0;
+  for (int bit = 0; bit < tile_bits->count; bit++) {
+    if (((wanted >> tile_bits->letters[bit]) & 1) != 0) {
+      wanted_tiles |= (RackTileSet)(1U << bit);
     }
-    if (any_wanted == 0 || !counts_subset(used, &avail)) {
+  }
+  const RackTileSet avail = rack_tile_set(tile_bits, rack);
+  uint64_t found = 0;
+  for (int move_idx = 0; move_idx < slot->count && wanted_tiles != 0;
+       move_idx++) {
+    const RackTileSet used = slot->used[move_idx];
+    if ((used & wanted_tiles) == 0 || !rack_tile_set_holds(avail, used)) {
       continue;
     }
     const SmallMove *small_move = &slot->moves[move_idx];
@@ -908,14 +931,11 @@ uint64_t path_move_lists_standing_tile_types(const PathMoveLists *lists,
         0) {
       continue;
     }
-    for (int word_idx = 0; word_idx < PATH_MOVE_LISTS_COUNT_WORDS; word_idx++) {
-      uint64_t fields = used->words[word_idx] & wanted_fields.words[word_idx];
-      while (fields != 0) {
-        const int field = __builtin_ctzll(fields) / 4;
-        const uint64_t field_bits = (uint64_t)0xF << (4 * field);
-        fields &= ~field_bits;
-        wanted_fields.words[word_idx] &= ~field_bits;
-        found |= (uint64_t)1 << (16 * word_idx + field);
+    for (int bit = 0; bit < tile_bits->count; bit++) {
+      if ((((used & wanted_tiles) >> bit) & 1) != 0) {
+        const MachineLetter ml = tile_bits->letters[bit];
+        found |= (uint64_t)1 << ml;
+        wanted_tiles &= (RackTileSet)~tile_bits->of_letter[ml];
       }
     }
   }
@@ -1079,6 +1099,69 @@ lane_best_consider_ranked(LaneBestPlays *best, const SmallMove *small_move,
   }
 }
 
+static inline const SmallMove *lane_best_play(const LaneBestPlays *best,
+                                              bool whole_rack) {
+  return whole_rack ? &best->whole_rack : &best->partial;
+}
+
+// Inserts `lane`, whose best play of the order's kind is in `bests`, before
+// the first lane of `order` whose play it outranks: by the plain ranking, or by
+// the face ranking when `ranking` is not NULL, ties going to the larger
+// tiny_move.
+static inline __attribute__((always_inline)) void
+lane_order_insert(LaneOrder *order, const LaneBestPlays *bests, int lane,
+                  bool whole_rack, const FaceRanking *ranking) {
+  const SmallMove *play = lane_best_play(&bests[lane], whole_rack);
+  const int value = small_move_get_score(play) +
+                    (ranking == NULL ? 0 : face_ranking_bonus(ranking, play));
+  int order_idx = 0;
+  for (; order->lanes[order_idx] != PATH_MOVE_LISTS_NUM_LANES; order_idx++) {
+    const SmallMove *other =
+        lane_best_play(&bests[order->lanes[order_idx]], whole_rack);
+    const int other_value =
+        small_move_get_score(other) +
+        (ranking == NULL ? 0 : face_ranking_bonus(ranking, other));
+    if (value > other_value ||
+        (value == other_value && play->tiny_move > other->tiny_move)) {
+      break;
+    }
+  }
+  // Move the rest up one place, the end mark last.
+  uint8_t moved = (uint8_t)lane;
+  while (moved != PATH_MOVE_LISTS_NUM_LANES) {
+    const uint8_t next = order->lanes[order_idx];
+    order->lanes[order_idx++] = moved;
+    moved = next;
+  }
+  order->lanes[order_idx] = PATH_MOVE_LISTS_NUM_LANES;
+}
+
+// The first lane of `order` that is not in `skipped`, or
+// PATH_MOVE_LISTS_NUM_LANES when there is none.
+static inline int lane_order_first(const LaneOrder *order, uint64_t skipped) {
+  int order_idx = 0;
+  while (((skipped >> order->lanes[order_idx]) & 1) != 0) {
+    order_idx++;
+  }
+  return order->lanes[order_idx];
+}
+
+// Empties the sibling lanes of path length `length` unless they were filled
+// below the prefix stamped `prefix_stamp`.
+static inline void sibling_lanes_start(PathMoveLists *lists, int length,
+                                       uint64_t prefix_stamp) {
+  // A set root or a push gives every prefix a stamp above 0, so the first use
+  // of a length always empties it.
+  assert(prefix_stamp != 0);
+  if (lists->sibling_stamp[length] != prefix_stamp) {
+    lists->sibling_stamp[length] = prefix_stamp;
+    lists->sibling_valid[length] = 0;
+    lists->sibling_whole_rack_order[length].lanes[0] =
+        PATH_MOVE_LISTS_NUM_LANES;
+    lists->sibling_partial_order[length].lanes[0] = PATH_MOVE_LISTS_NUM_LANES;
+  }
+}
+
 // Finds the sibling-shared best plays of the lanes in `missing`, none of which
 // the current leaf's own move touched, so they stand as they did after the
 // side's own previous move. Lanes that move also left alone carry over from
@@ -1130,13 +1213,15 @@ fill_sibling_lanes_ranked(PathMoveLists *lists,
   }
   const PathListSlot *parent =
       length <= 2 ? &lists->roots[2 - length] : &lists->slots[length - 2];
-  const bool filter = length >= 2 && lists->played[length - 2];
-  PackedCounts avail;
-  if (filter) {
-    const Game *game = best_small_args->game;
-    avail = pack_rack(player_get_rack(
-        game_get_player(game, game_get_player_on_turn_index(game))));
-  }
+  const SmallMove *parent_moves = parent->moves;
+  const RackTileSet *parent_used = parent->used;
+  // The rack test drops no play when the side's previous move was a pass, so
+  // it is made in every case.
+  const Game *game = best_small_args->game;
+  const RackTileSet avail =
+      rack_tile_set(&lists->tile_bits[length & 1],
+                    player_get_rack(game_get_player(
+                        game, game_get_player_on_turn_index(game))));
   for (int lane = 0; lane < PATH_MOVE_LISTS_NUM_LANES; lane++) {
     if (((missing >> lane) & 1) == 0) {
       continue;
@@ -1149,20 +1234,52 @@ fill_sibling_lanes_ranked(PathMoveLists *lists,
       continue;
     }
     LaneBestPlays *best = &lists->sibling_lanes[length][lane];
-    for (int move_idx = parent->lane_begin[lane];
-         move_idx < parent->lane_begin[lane + 1]; move_idx++) {
+    // The best partial play carried over and its value. A play is compared
+    // with it before the costlier tests of whether the play stands.
+    const SmallMove *partial = NULL;
+    int partial_value = INT32_MIN;
+    const int lane_end = parent->lane_begin[lane + 1];
+    for (int move_idx = parent->lane_begin[lane]; move_idx < lane_end;
+         move_idx++) {
+      const SmallMove *small_move = &parent_moves[move_idx];
+      const RackTileSet used = parent_used[move_idx];
+      const int value =
+          small_move_get_score(small_move) +
+          (ranking == NULL ? 0 : face_ranking_bonus(ranking, small_move));
+      if (((value < partial_value) & (used != avail)) ||
+          !rack_tile_set_holds(avail, used)) {
+        continue;
+      }
       if (hit != 0) {
-        const uint32_t span = small_move_span(&parent->moves[move_idx]);
+        const uint32_t span = small_move_span(small_move);
         if ((span & hit) != 0 ||
             ((generated >> span_anchor(span, anchors)) & 1) != 0) {
           continue;
         }
       }
-      if (filter && !counts_subset(&parent->used[move_idx], &avail)) {
-        continue;
+      if (used == avail) {
+        lane_best_consider_ranked(best, small_move, side_to_move_tiles,
+                                  ranking);
+      } else if (partial == NULL || value > partial_value ||
+                 small_move->tiny_move > partial->tiny_move) {
+        partial = small_move;
+        partial_value = value;
       }
-      lane_best_consider_ranked(best, &parent->moves[move_idx],
-                                side_to_move_tiles, ranking);
+    }
+    if (partial != NULL) {
+      lane_best_consider_ranked(best, partial, side_to_move_tiles, ranking);
+    }
+  }
+  const LaneBestPlays *bests = lists->sibling_lanes[length];
+  LaneOrder *whole_rack_order = &lists->sibling_whole_rack_order[length];
+  LaneOrder *partial_order = &lists->sibling_partial_order[length];
+  for (uint64_t lanes = missing; lanes != 0; lanes &= lanes - 1) {
+    const int lane = __builtin_ctzll(lanes);
+    if (bests[lane].has_whole_rack) {
+      lane_order_insert(whole_rack_order, bests, lane, true, ranking);
+    }
+    if (bests[lane].has_partial) {
+      lane_order_insert(partial_order, bests, lane, false, ranking);
     }
   }
 }
@@ -1199,10 +1316,7 @@ path_move_lists_reply_lane_bests(PathMoveLists *lists,
   const uint64_t prefix_stamp =
       (length >= 2 ? lists->stamps[length - 2] : lists->root_stamp) |
       (face_ranked ? FACE_RANKED_SIBLING_STAMP : 0);
-  if (lists->sibling_stamp[length] != prefix_stamp) {
-    lists->sibling_stamp[length] = prefix_stamp;
-    lists->sibling_valid[length] = 0;
-  }
+  sibling_lanes_start(lists, length, prefix_stamp);
   const uint64_t missing = all_lanes_mask() & ~lists->sibling_valid[length];
   if (missing != 0) {
     // No move is made yet, so no lane is that move's own: fill them all as a
@@ -1257,10 +1371,7 @@ best_play_ranked(PathMoveLists *lists, const MoveGenArgs *best_small_args,
   const uint64_t prefix_stamp =
       (length >= 2 ? lists->stamps[length - 2] : lists->root_stamp) |
       (ranking == NULL ? 0 : FACE_RANKED_SIBLING_STAMP);
-  if (lists->sibling_stamp[length] != prefix_stamp) {
-    lists->sibling_stamp[length] = prefix_stamp;
-    lists->sibling_valid[length] = 0;
-  }
+  sibling_lanes_start(lists, length, prefix_stamp);
   const uint64_t own_lanes = lists->masks[length - 1];
   const uint64_t shared_lanes = all_lanes_mask() & ~own_lanes;
   const uint64_t missing = shared_lanes & ~lists->sibling_valid[length];
@@ -1281,17 +1392,19 @@ best_play_ranked(PathMoveLists *lists, const MoveGenArgs *best_small_args,
       .go_out_bonus = equity_to_int(best_small_args->best_small_out_bonus),
       .side_to_move_tiles = side_to_move_tiles,
   };
-  for (int lane = 0; lane < PATH_MOVE_LISTS_NUM_LANES; lane++) {
-    if (((shared_lanes >> lane) & 1) == 0) {
-      continue;
-    }
-    const LaneBestPlays *best = &lists->sibling_lanes[length][lane];
-    if (best->has_whole_rack) {
-      best_scan_consider_ranked(&scan, &best->whole_rack, ranking);
-    }
-    if (best->has_partial) {
-      best_scan_consider_ranked(&scan, &best->partial, ranking);
-    }
+  // Every lane outside own_lanes is valid now, so the first such lane of each
+  // order holds the shared lanes' best play of its kind.
+  const LaneBestPlays *bests = lists->sibling_lanes[length];
+  const int whole_rack_lane =
+      lane_order_first(&lists->sibling_whole_rack_order[length], own_lanes);
+  if (whole_rack_lane != PATH_MOVE_LISTS_NUM_LANES) {
+    best_scan_consider_ranked(&scan, &bests[whole_rack_lane].whole_rack,
+                              ranking);
+  }
+  const int partial_lane =
+      lane_order_first(&lists->sibling_partial_order[length], own_lanes);
+  if (partial_lane != PATH_MOVE_LISTS_NUM_LANES) {
+    best_scan_consider_ranked(&scan, &bests[partial_lane].partial, ranking);
   }
   if (own_lanes == 0) {
     if (scan.best_play == NULL) {
@@ -1367,7 +1480,8 @@ best_play_alone_ranked(PathMoveLists *lists, const MoveGenArgs *best_small_args,
   const Rack *rack = player_get_rack(
       game_get_player(game, game_get_player_on_turn_index(game)));
   const int side_to_move_tiles = rack_get_total_letters(rack);
-  const PackedCounts avail = pack_rack(rack);
+  const RackTileBits *tile_bits = &lists->tile_bits[length & 1];
+  const RackTileSet avail = rack_tile_set(tile_bits, rack);
   BestScan scan = {
       .best_adjusted = INT32_MIN,
       .best_tiny_move = 0,
@@ -1391,7 +1505,7 @@ best_play_alone_ranked(PathMoveLists *lists, const MoveGenArgs *best_small_args,
         break;
       }
       const uint32_t move_idx = (uint32_t)key;
-      if (filter && !counts_subset(&source->used[move_idx], &avail)) {
+      if (filter && !rack_tile_set_holds(avail, source->used[move_idx])) {
         continue;
       }
       const SmallMove *small_move = &source->moves[move_idx];

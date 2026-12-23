@@ -1376,62 +1376,49 @@ void go_on(MoveGen *gen, int current_col, MachineLetter L,
   }
 }
 
+// The tiles the rack can still place, a blank being any of them. Bit zero in
+// the graph is the separator and can never be played.
+static inline uint64_t gen_small_placeable_tiles(const MoveGen *gen) {
+  const uint64_t rack_mask = gen->rack_cross_set;
+  return ((rack_mask & 1) != 0 ? ~(uint64_t)0 : rack_mask) & ~(uint64_t)1;
+}
+
 // Inline the scoring step so each call site specializes it for either
 // a played-through tile or a fresh tile, without a second recursive frame.
 static inline __attribute__((always_inline)) void
 go_on_small(MoveGen *gen, int current_col, MachineLetter ml, bool fresh_tile,
             uint32_t new_node_index, bool accepts, int leftstrip,
-            int rightstrip, bool unique_play, Equity main_word_score,
-            int word_multiplier, Equity cross_score);
+            bool unique_play, Equity main_word_score, int word_multiplier,
+            Equity cross_score);
 
 // Small moves need no leave map. At each recursive call rack_cross_set
 // has one bit per distinct letter remaining, including bit zero for a blank.
-static inline void recursive_gen_small(MoveGen *gen, int col,
-                                       uint32_t node_index, int leftstrip,
-                                       int rightstrip, bool unique_play,
-                                       int main_word_score, int word_multiplier,
-                                       Equity cross_score) {
-  // Load the row Square once; every field read below goes through it,
-  // giving the compiler a single base for the col*sizeof(Square) arithmetic.
-  const Square *sq = &gen->row_squares[col];
-  const MachineLetter current_letter = square_get_letter(sq);
+//
+// Plays each of `tiles`, which the arcs at node_index have, on square `col` and
+// goes on from there; if the square has a tile, `tiles` is that tile. Not
+// inlined, so that the many squares recursive_gen_small finds no tile for don't
+// pay for this function's frame.
+static __attribute__((noinline)) void
+gen_small_play_tiles(MoveGen *gen, int col, uint32_t node_index, uint64_t tiles,
+                     int leftstrip, bool unique_play, Equity main_word_score,
+                     int word_multiplier, Equity cross_score) {
+  const uint64_t list_tiles = kwg_get_sibling_tiles(gen->kwg)[node_index];
+  const MachineLetter current_letter = gen_cache_get_letter(gen, col);
   if (current_letter != ALPHABET_EMPTY_SQUARE_MARKER) {
-    // A play through an existing tile must follow its arc.
-    const MachineLetter raw = get_unblanked_machine_letter(current_letter);
-    const uint64_t list_tiles = kwg_get_sibling_tiles(gen->kwg)[node_index];
-    const uint64_t raw_bit = (uint64_t)1 << raw;
-    if ((list_tiles & raw_bit) == 0) {
-      return;
-    }
     const uint32_t node =
-        kwg_list_node(gen->kwg, node_index, list_tiles, raw_bit);
+        kwg_list_node(gen->kwg, node_index, list_tiles, tiles);
     const uint32_t next_node_index =
         kwg_node_arc_index_prefetch(node, gen->kwg);
     const bool accepts = kwg_node_accepts(node);
     go_on_small(gen, col, current_letter, false, next_node_index, accepts,
-                leftstrip, rightstrip, unique_play, main_word_score,
-                word_multiplier, cross_score);
-  } else if (gen->rack_cross_set != 0) {
-    uint64_t possible_letters_here =
-        square_get_cross_set(sq) & square_get_left_extension_set(sq);
-    if ((gen->tiles_played == 0) && (col == gen->current_anchor_col + 1)) {
-      possible_letters_here &= gen->anchor_right_extension_set;
-    }
-
-    // Intersect with the remaining rack before visiting the arcs, unless a
-    // blank can supply any permitted letter. Bit zero in the graph is the
-    // separator and can never be played.
+                leftstrip, unique_play, main_word_score, word_multiplier,
+                cross_score);
+  } else {
     const uint64_t rack_mask = gen->rack_cross_set;
     const uint16_t num_blanks =
         rack_get_letter(&gen->player_rack, BLANK_MACHINE_LETTER);
-    const uint64_t list_tiles = kwg_get_sibling_tiles(gen->kwg)[node_index];
-    uint64_t placeable = possible_letters_here & list_tiles & ~(uint64_t)1;
-    if (num_blanks == 0) {
-      placeable &= rack_mask;
-    }
-    for (; placeable != 0; placeable &= placeable - 1) {
-      const MachineLetter ml =
-          (MachineLetter)lowest_set_bit_index_64(placeable);
+    for (; tiles != 0; tiles &= tiles - 1) {
+      const MachineLetter ml = (MachineLetter)lowest_set_bit_index_64(tiles);
       const uint16_t number_of_ml = rack_get_letter(&gen->player_rack, ml);
       const uint32_t node =
           kwg_list_node(gen->kwg, node_index, list_tiles, (uint64_t)1 << ml);
@@ -1446,8 +1433,7 @@ static inline void recursive_gen_small(MoveGen *gen, int col,
         rack_take_letter(&gen->player_rack, ml);
         gen->tiles_played++;
         go_on_small(gen, col, ml, true, next_node_index, accepts, leftstrip,
-                    rightstrip, unique_play, main_word_score, word_multiplier,
-                    cross_score);
+                    unique_play, main_word_score, word_multiplier, cross_score);
         gen->tiles_played--;
         rack_add_letter(&gen->player_rack, ml);
       }
@@ -1457,8 +1443,8 @@ static inline void recursive_gen_small(MoveGen *gen, int col,
         rack_take_letter(&gen->player_rack, BLANK_MACHINE_LETTER);
         gen->tiles_played++;
         go_on_small(gen, col, get_blanked_machine_letter(ml), true,
-                    next_node_index, accepts, leftstrip, rightstrip,
-                    unique_play, main_word_score, word_multiplier, cross_score);
+                    next_node_index, accepts, leftstrip, unique_play,
+                    main_word_score, word_multiplier, cross_score);
         gen->tiles_played--;
         rack_add_letter(&gen->player_rack, BLANK_MACHINE_LETTER);
       }
@@ -1467,12 +1453,45 @@ static inline void recursive_gen_small(MoveGen *gen, int col,
   }
 }
 
+// Continues the small-move search at square `col`: finds the tiles that can be
+// on it, and goes on if there are any. leftstrip is read only to the right of
+// the anchor.
+static inline __attribute__((always_inline)) void
+recursive_gen_small(MoveGen *gen, int col, uint32_t node_index, int leftstrip,
+                    bool unique_play, Equity main_word_score,
+                    int word_multiplier, Equity cross_score) {
+  // Load the row Square once; every field read below goes through it,
+  // giving the compiler a single base for the col*sizeof(Square) arithmetic.
+  const Square *sq = &gen->row_squares[col];
+  const MachineLetter current_letter = square_get_letter(sq);
+  uint64_t tiles;
+  if (current_letter != ALPHABET_EMPTY_SQUARE_MARKER) {
+    // A play through an existing tile must follow its arc.
+    tiles = (uint64_t)1 << get_unblanked_machine_letter(current_letter);
+  } else {
+    // Intersect with the remaining rack before visiting the arcs.
+    tiles = square_get_cross_set(sq) & square_get_left_extension_set(sq) &
+            gen_small_placeable_tiles(gen);
+    if (gen->tiles_played == 0 && col == gen->current_anchor_col + 1) {
+      tiles &= gen->anchor_right_extension_set;
+    }
+    if (tiles == 0) {
+      return;
+    }
+  }
+  tiles &= kwg_get_sibling_tiles(gen->kwg)[node_index];
+  if (tiles != 0) {
+    gen_small_play_tiles(gen, col, node_index, tiles, leftstrip, unique_play,
+                         main_word_score, word_multiplier, cross_score);
+  }
+}
+
 // Score this square and continue the small-move search.
 static inline __attribute__((always_inline)) void
 go_on_small(MoveGen *gen, int current_col, MachineLetter ml, bool fresh_tile,
             uint32_t new_node_index, bool accepts, int leftstrip,
-            int rightstrip, bool unique_play, Equity main_word_score,
-            int word_multiplier, Equity cross_score) {
+            bool unique_play, Equity main_word_score, int word_multiplier,
+            Equity cross_score) {
   uint8_t letter_multiplier = 1;
   uint8_t this_word_multiplier = 1;
   gen->strip[current_col] = fresh_tile ? ml : PLAYED_THROUGH_MARKER;
@@ -1498,13 +1517,12 @@ go_on_small(MoveGen *gen, int current_col, MachineLetter ml, bool fresh_tile,
         gen_cache_get_cross_set(gen, current_col) == TRIVIAL_CROSS_SET) {
       unique_play = true;
     }
-    leftstrip = current_col;
     bool no_letter_directly_left =
         (current_col == 0) || gen_cache_is_empty(gen, current_col - 1);
 
     if (accepts && no_letter_directly_left &&
         play_is_nonempty_and_nonduplicate(gen->tiles_played, unique_play)) {
-      record_tile_placement_move(gen, leftstrip, rightstrip,
+      record_tile_placement_move(gen, current_col, gen->current_anchor_col,
                                  inc_main_word_score, inc_word_multiplier,
                                  inc_cross_scores);
     }
@@ -1514,9 +1532,9 @@ go_on_small(MoveGen *gen, int current_col, MachineLetter ml, bool fresh_tile,
     }
 
     if (current_col > 0 && current_col - 1 != gen->last_anchor_col) {
-      recursive_gen_small(gen, current_col - 1, new_node_index, leftstrip,
-                          rightstrip, unique_play, inc_main_word_score,
-                          inc_word_multiplier, inc_cross_scores);
+      recursive_gen_small(gen, current_col - 1, new_node_index, current_col,
+                          unique_play, inc_main_word_score, inc_word_multiplier,
+                          inc_cross_scores);
     }
 
     if (no_letter_directly_left && gen->current_anchor_col < BOARD_DIM - 1 &&
@@ -1526,9 +1544,9 @@ go_on_small(MoveGen *gen, int current_col, MachineLetter ml, bool fresh_tile,
           gen->kwg, new_node_index, SEPARATION_MACHINE_LETTER);
       if (separation_node_index != 0) {
         recursive_gen_small(gen, gen->current_anchor_col + 1,
-                            separation_node_index, leftstrip, rightstrip,
-                            unique_play, inc_main_word_score,
-                            inc_word_multiplier, inc_cross_scores);
+                            separation_node_index, current_col, unique_play,
+                            inc_main_word_score, inc_word_multiplier,
+                            inc_cross_scores);
       }
     }
   } else {
@@ -1536,21 +1554,20 @@ go_on_small(MoveGen *gen, int current_col, MachineLetter ml, bool fresh_tile,
         gen_cache_get_cross_set(gen, current_col) == TRIVIAL_CROSS_SET) {
       unique_play = true;
     }
-    rightstrip = current_col;
     bool no_letter_directly_right = (current_col == BOARD_DIM - 1) ||
                                     gen_cache_is_empty(gen, current_col + 1);
 
     if (accepts && no_letter_directly_right &&
         play_is_nonempty_and_nonduplicate(gen->tiles_played, unique_play)) {
-      record_tile_placement_move(gen, leftstrip, rightstrip,
+      record_tile_placement_move(gen, leftstrip, current_col,
                                  inc_main_word_score, inc_word_multiplier,
                                  inc_cross_scores);
     }
 
     if (new_node_index != 0 && current_col < BOARD_DIM - 1) {
       recursive_gen_small(gen, current_col + 1, new_node_index, leftstrip,
-                          rightstrip, unique_play, inc_main_word_score,
-                          inc_word_multiplier, inc_cross_scores);
+                          unique_play, inc_main_word_score, inc_word_multiplier,
+                          inc_cross_scores);
     }
   }
 }
@@ -3892,7 +3909,7 @@ gen_record_lane_plays_unordered(MoveGen *gen, int row,
       if (gen->is_woadwage) {
         woadwage_gen_anchor(gen);
       } else if (record_small) {
-        recursive_gen_small(gen, col, kwg_root_node_index, col, col,
+        recursive_gen_small(gen, col, kwg_root_node_index, col,
                             gen->dir == BOARD_HORIZONTAL_DIRECTION, 0, 1, 0);
       } else {
         recursive_gen(gen, col, kwg_root_node_index, col, col,
@@ -3992,7 +4009,7 @@ static Equity gen_search_lane_above_cutoff(MoveGen *gen, uint32_t root,
     gen->anchor_right_extension_set =
         gen_cache_get_right_extension_set(gen, anchor->col);
     gen->current_anchor_highest_possible_score = anchor->highest_possible_score;
-    recursive_gen_small(gen, anchor->col, root, anchor->col, anchor->col,
+    recursive_gen_small(gen, anchor->col, root, anchor->col,
                         gen->dir == BOARD_HORIZONTAL_DIRECTION, 0, 1, 0);
   }
   // An equal bound could still hold a play with a larger tiny_move.
@@ -4050,8 +4067,7 @@ static void gen_search_and_remember_anchor_play(MoveGen *gen,
                                                 uint64_t key, bool held) {
   const BestSmallIncumbent incumbent = gen_set_aside_incumbent(gen);
   recursive_gen_small(gen, anchor->col, kwg_root_node_index, anchor->col,
-                      anchor->col, gen->dir == BOARD_HORIZONTAL_DIRECTION, 0, 1,
-                      0);
+                      gen->dir == BOARD_HORIZONTAL_DIRECTION, 0, 1, 0);
   const AnchorPlayEntry found = gen_best_small_entry(gen, key);
   gen_restore_incumbent(gen, &incumbent);
   assert(!held || (entry->tiny_move == found.tiny_move &&
@@ -4183,8 +4199,7 @@ gen_record_scoring_plays_impl(MoveGen *gen, bool lazy) {
                                           anchor_play_held);
     } else if (move_record_type_is_best_small(gen->move_record_type)) {
       recursive_gen_small(gen, anchor.col, kwg_root_node_index, anchor.col,
-                          anchor.col, gen->dir == BOARD_HORIZONTAL_DIRECTION, 0,
-                          1, 0);
+                          gen->dir == BOARD_HORIZONTAL_DIRECTION, 0, 1, 0);
     } else if (gen->is_wordsmog) {
       recursive_gen_alpha(gen, anchor.col, anchor.col, anchor.col,
                           gen->dir == BOARD_HORIZONTAL_DIRECTION, 0, 1, 0);
@@ -4260,28 +4275,27 @@ static void gen_record_lane_plays_reaching(MoveGen *gen, int row,
                                            uint32_t *anchors,
                                            uint32_t *generated) {
   gen_load_lane(gen, row);
-  const uint64_t rack_cross_set = gen->rack_cross_set;
   assert(rack_tiles >= 1 && rack_tiles <= RACK_SIZE);
+  const uint64_t placeable = gen_small_placeable_tiles(gen);
   uint32_t lane_anchors = 0;
   uint32_t empty = 0;
-  uint32_t blocked = 0;
+  uint32_t playable = 0;
   // Every column does the same work whatever it holds, so that the scan has
-  // no branch on the lane's squares.
-  for (int col = 0; col < BOARD_DIM; col++) {
-    const uint32_t is_anchor = gen_cache_get_is_anchor(gen, col) ? 1 : 0;
-    const uint32_t is_empty = gen_cache_is_empty(gen, col) ? 1 : 0;
-    // Read as recursive_gen_small reads it: a cross-set of bit 0 alone
-    // admits no tile.
-    uint64_t possible_letters_here = gen_cache_get_cross_set(gen, col);
-    if (possible_letters_here == 1) {
-      possible_letters_here = 0;
-    }
-    const uint32_t is_blocked =
-        is_empty & ((possible_letters_here & rack_cross_set) == 0 ? 1 : 0);
-    lane_anchors |= is_anchor << col;
-    empty |= is_empty << col;
-    blocked |= is_blocked << col;
+  // no branch on the lane's squares. The last column comes first, so that each
+  // one's bits shift into place.
+  for (int col = BOARD_DIM - 1; col >= 0; col--) {
+    const Square *sq = &gen->row_squares[col];
+    lane_anchors = (lane_anchors << 1) | (square_get_anchor(sq) ? 1 : 0);
+    empty = (empty << 1) |
+            (square_get_letter(sq) == ALPHABET_EMPTY_SQUARE_MARKER ? 1 : 0);
+    playable =
+        (playable << 1) | ((square_get_cross_set(sq) &
+                            square_get_left_extension_set(sq) & placeable) != 0
+                               ? 1
+                               : 0);
   }
+  // The empty squares no tile of the rack can be on.
+  const uint32_t blocked = empty & ~playable;
 
   uint32_t lane_generated = 0;
   int last_anchor_col = INITIAL_LAST_ANCHOR_COL;
@@ -4302,7 +4316,7 @@ static void gen_record_lane_plays_reaching(MoveGen *gen, int row,
       if (gen->is_woadwage) {
         woadwage_gen_anchor(gen);
       } else {
-        recursive_gen_small(gen, col, kwg_root_node_index, col, col,
+        recursive_gen_small(gen, col, kwg_root_node_index, col,
                             gen->dir == BOARD_HORIZONTAL_DIRECTION, 0, 1, 0);
       }
     }

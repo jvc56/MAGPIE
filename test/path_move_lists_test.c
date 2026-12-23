@@ -32,6 +32,70 @@
 #include <stdlib.h>
 #include <string.h>
 
+// The end of the walk from (row, col) through tiles and bricks, stepping
+// (row_step, col_step), added to the hits of the lane across the walk.
+static void add_walk_end(const Board *board, int row, int col, int row_step,
+                         int col_step, uint32_t *hits) {
+  do {
+    row += row_step;
+    col += col_step;
+  } while (board_is_position_in_bounds(row, col) &&
+           board_is_nonempty_or_bricked(board, row, col));
+  if (!board_is_position_in_bounds(row, col)) {
+    return;
+  }
+  if (row_step != 0) {
+    hits[row] |= UINT32_C(1) << col;
+  } else {
+    hits[BOARD_DIM + col] |= UINT32_C(1) << row;
+  }
+}
+
+// Compare path_move_lists_move_hits with the definition of the hits, tile by
+// tile and square by square: each tile's square and its neighbours in its row
+// and column, and the ends of the four walks from it.
+static void assert_move_hits(const Board *board, const SmallMove *small_move) {
+  uint32_t expected[PATH_MOVE_LISTS_NUM_LANES] = {0};
+  Move move;
+  small_move_to_move(&move, small_move, board);
+  const bool vertical = board_is_dir_vertical(move_get_dir(&move));
+  for (int tile_idx = 0; tile_idx < move_get_tiles_length(&move); tile_idx++) {
+    if (move_get_tile(&move, tile_idx) == PLAYED_THROUGH_MARKER) {
+      continue;
+    }
+    const int row = move_get_row_start(&move) + (vertical ? tile_idx : 0);
+    const int col = move_get_col_start(&move) + (vertical ? 0 : tile_idx);
+    for (int offset = -1; offset <= 1; offset++) {
+      if (board_is_position_in_bounds(row, col + offset)) {
+        expected[row] |= UINT32_C(1) << (col + offset);
+      }
+      if (board_is_position_in_bounds(row + offset, col)) {
+        expected[BOARD_DIM + col] |= UINT32_C(1) << (row + offset);
+      }
+    }
+    add_walk_end(board, row, col, -1, 0, expected);
+    add_walk_end(board, row, col, 1, 0, expected);
+    add_walk_end(board, row, col, 0, -1, expected);
+    add_walk_end(board, row, col, 0, 1, expected);
+  }
+  uint32_t blocked[PATH_MOVE_LISTS_NUM_LANES];
+  uint32_t hits[PATH_MOVE_LISTS_NUM_LANES];
+  path_move_lists_read_blocked(board, blocked);
+  const uint64_t lanes = path_move_lists_move_hits(blocked, small_move, hits);
+  for (int lane = 0; lane < PATH_MOVE_LISTS_NUM_LANES; lane++) {
+    assert(hits[lane] == expected[lane]);
+    assert(((lanes >> lane) & 1) == (expected[lane] != 0));
+  }
+}
+
+// Push `move`, about to be played on `board`, on the lists.
+static void push_move(PathMoveLists *lists, const Board *board,
+                      const Move *move) {
+  uint32_t blocked[PATH_MOVE_LISTS_NUM_LANES];
+  path_move_lists_read_blocked(board, blocked);
+  path_move_lists_push(lists, blocked, move);
+}
+
 // Compare the complete lists in generation order, excluding the trailing pass
 // that PathMoveLists deliberately leaves for its caller to append.
 static void assert_matches_scratch(const SmallMove *derived, int count,
@@ -48,6 +112,7 @@ static void assert_matches_scratch(const SmallMove *derived, int count,
            scratch->metadata.play_length);
     assert(derived[move_idx].metadata.tiles_played ==
            scratch->metadata.tiles_played);
+    assert_move_hits(game_get_board(args->game), scratch);
   }
 }
 
@@ -77,14 +142,15 @@ static void test_pass_path(int empty_side) {
     game_set_player_on_turn_index(game, side);
     generate_moves(&args);
     assert((move_list->count == 1) == (side == empty_side));
-    path_move_lists_set_root(lists, side, move_list);
+    path_move_lists_set_root(
+        lists, side, player_get_rack(game_get_player(game, side)), move_list);
   }
 
   game_set_player_on_turn_index(game, 0);
   Move pass;
   move_set_as_pass(&pass);
   for (int length = 1; length <= 4; length++) {
-    path_move_lists_push(lists, game_get_board(game), &pass);
+    push_move(lists, game_get_board(game), &pass);
     play_move(&pass, game, NULL);
     // The no-regeneration path must work with an empty scratch list too.
     small_move_list_reset(move_list);
@@ -110,7 +176,7 @@ static void assert_move_sequence(Game *game, PathMoveLists *lists,
       game, game_get_player_on_turn_index(game), *moves, false, false,
       ERROR_STATUS_SUCCESS);
   const Move *move = validated_moves_get_move(validated, 0);
-  path_move_lists_push(lists, game_get_board(game), move);
+  push_move(lists, game_get_board(game), move);
   MoveUndo undo;
   play_move_incremental(move, game, &undo);
   if (undo.move_tiles_length > 0) {
@@ -157,7 +223,8 @@ static void test_tile_placement_paths(void) {
     for (int side = 0; side < 2; side++) {
       game_set_player_on_turn_index(game, side);
       generate_moves(&args);
-      path_move_lists_set_root(lists, side, move_list);
+      path_move_lists_set_root(
+          lists, side, player_get_rack(game_get_player(game, side)), move_list);
     }
     game_set_player_on_turn_index(game, 0);
     // Using S versus a blank changes both the cross scores and the remaining
@@ -514,7 +581,7 @@ static void make_path_move(Game *game, PathMoveLists *lists,
                            MoveList *move_list, const SmallMove *chosen,
                            MoveUndo *undo) {
   small_move_to_move(move_list->spare_move, chosen, game_get_board(game));
-  path_move_lists_push(lists, game_get_board(game), move_list->spare_move);
+  push_move(lists, game_get_board(game), move_list->spare_move);
   play_move_incremental(move_list->spare_move, game, undo);
   if (undo->move_tiles_length > 0) {
     update_cross_set_for_move_from_undo(undo, game);
@@ -682,7 +749,9 @@ static void test_best_play_random_paths(void) {
       for (int side = 0; side < 2; side++) {
         game_set_player_on_turn_index(game, side);
         generate_moves(&args);
-        path_move_lists_set_root(lists, side, move_list);
+        path_move_lists_set_root(lists, side,
+                                 player_get_rack(game_get_player(game, side)),
+                                 move_list);
       }
       game_set_player_on_turn_index(game, 0);
       MoveUndo undos[BEST_PLAY_MAX_PATH_LENGTH];
@@ -920,7 +989,9 @@ static void test_tiles_played_in_lanes_random_paths(void) {
       for (int side = 0; side < 2; side++) {
         game_set_player_on_turn_index(game, side);
         generate_moves(&args);
-        path_move_lists_set_root(lists, side, move_list);
+        path_move_lists_set_root(lists, side,
+                                 player_get_rack(game_get_player(game, side)),
+                                 move_list);
       }
       game_set_player_on_turn_index(game, 0);
       MoveUndo undos[BEST_PLAY_MAX_PATH_LENGTH];
@@ -1017,13 +1088,14 @@ static void test_best_play_pass_path(int empty_side) {
   for (int side = 0; side < 2; side++) {
     game_set_player_on_turn_index(game, side);
     generate_moves(&args);
-    path_move_lists_set_root(lists, side, move_list);
+    path_move_lists_set_root(
+        lists, side, player_get_rack(game_get_player(game, side)), move_list);
   }
   game_set_player_on_turn_index(game, 0);
   Move pass;
   move_set_as_pass(&pass);
   for (int length = 1; length <= 4; length++) {
-    path_move_lists_push(lists, game_get_board(game), &pass);
+    push_move(lists, game_get_board(game), &pass);
     play_move(&pass, game, NULL);
     assert(path_move_lists_pending_lanes(lists) == 0);
     small_move_list_reset(move_list);
