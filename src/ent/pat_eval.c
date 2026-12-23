@@ -151,17 +151,16 @@ static Equity pat_units_penalty_bound(const PATEvalContext *pat_eval_ctx,
                      pat_eval_ctx->weights->combine_gamma);
 }
 
-// pat_units_penalty_bound, scaled, for units whose baseline penalties are
-// already known to sum to reached_penalty.
+// pat_units_penalty_bound, scaled, when the moves affecting reached_units are
+// already known to take at most lost_penalty off the sum.
 static Equity pat_reached_units_bound(const PATEvalContext *pat_eval_ctx,
                                       const uint64_t *reached_units,
-                                      int64_t reached_penalty) {
-  const Equity bound =
+                                      int64_t lost_penalty) {
+  return pat_eval_scaled(
+      pat_eval_ctx,
       pat_combine(pat_worst_unreached_penalty(pat_eval_ctx, reached_units),
-                  pat_eval_ctx->total_unit_penalty - reached_penalty,
-                  pat_eval_ctx->weights->combine_gamma);
-  assert(bound == pat_units_penalty_bound(pat_eval_ctx, reached_units));
-  return pat_eval_scaled(pat_eval_ctx, bound);
+                  pat_eval_ctx->total_unit_penalty - lost_penalty,
+                  pat_eval_ctx->weights->combine_gamma));
 }
 
 void pat_eval_context_disable(PATEvalContext *pat_eval_ctx) {
@@ -257,15 +256,34 @@ static inline int pat_walk_limit(const PATEvalContext *pat_eval_ctx) {
   return max_reach > 0 ? max_reach : 1;
 }
 
+// Records a term of the walk from premium_idx that a move across the lane may
+// take away when it crosses anywhere from the premium to furthest_idx. Such a
+// move changes only the square where it crosses, so the terms of the squares
+// nearer the premium, and of those on its other side, stay as they are. It may
+// take away the others, and at best puts nothing in their place, since no term
+// is positive.
+//
+// lost_steps holds a lane's losses by the crossing square, as differences from
+// the square before; NULL means they are not wanted.
+static inline void pat_add_lost_term(int64_t *lost_steps, int premium_idx,
+                                     int furthest_idx, int64_t term) {
+  if (lost_steps == NULL) {
+    return;
+  }
+  const bool above = furthest_idx > premium_idx;
+  lost_steps[above ? premium_idx : furthest_idx] += term;
+  lost_steps[(above ? furthest_idx : premium_idx) + 1] -= term;
+}
+
 // One side of a premium's walk over pat_lane: the weighted sum of the hooks
 // and tiles within reach before the first square that ends the walk, which
 // is the score channels' part of the dot product (see pat_scan_unit). Each
 // is weighted by the empty squares from the premium up to it. Sets
-// *tiles_seen_out to the tiles it passes.
+// *tiles_seen_out to the tiles it passes. See pat_add_lost_term for lost_steps.
 static inline int64_t pat_walk_up(const PATLane *pat_lane, int premium_idx,
                                   int limit,
                                   const Equity (*weights)[RACK_SIZE + 1],
-                                  int *tiles_seen_out) {
+                                  int *tiles_seen_out, int64_t *lost_steps) {
   const uint32_t beyond = ~1U << premium_idx;
   const uint32_t stops = pat_lane->stops & beyond;
   // The squares below the lowest stop; all of them without one.
@@ -279,7 +297,10 @@ static inline int64_t pat_walk_up(const PATLane *pat_lane, int premium_idx,
       break;
     }
     const int is_tile = (int)((pat_lane->tiles >> position) & 1);
-    penalty += (int64_t)weights[is_tile][empties] * pat_lane->values[position];
+    const int64_t term =
+        (int64_t)weights[is_tile][empties] * pat_lane->values[position];
+    penalty += term;
+    pat_add_lost_term(lost_steps, premium_idx, position, term);
     tiles_seen += is_tile;
     remaining &= remaining - 1;
   }
@@ -290,7 +311,7 @@ static inline int64_t pat_walk_up(const PATLane *pat_lane, int premium_idx,
 static inline int64_t pat_walk_down(const PATLane *pat_lane, int premium_idx,
                                     int limit,
                                     const Equity (*weights)[RACK_SIZE + 1],
-                                    int *tiles_seen_out) {
+                                    int *tiles_seen_out, int64_t *lost_steps) {
   const uint32_t beyond = (1U << premium_idx) - 1;
   const uint32_t stops = pat_lane->stops & beyond;
   uint32_t remaining = pat_lane->items & beyond;
@@ -307,7 +328,10 @@ static inline int64_t pat_walk_down(const PATLane *pat_lane, int premium_idx,
       break;
     }
     const int is_tile = (int)((pat_lane->tiles >> position) & 1);
-    penalty += (int64_t)weights[is_tile][empties] * pat_lane->values[position];
+    const int64_t term =
+        (int64_t)weights[is_tile][empties] * pat_lane->values[position];
+    penalty += term;
+    pat_add_lost_term(lost_steps, premium_idx, position, term);
     tiles_seen += is_tile;
     remaining ^= 1U << position;
   }
@@ -318,10 +342,9 @@ static inline int64_t pat_walk_down(const PATLane *pat_lane, int premium_idx,
 // The penalty of a premium square other than a triple word square, read off
 // its lane: the dot product of pat_scan_unit's features. tiles_seen gets the
 // tiles the walk passed below the premium and above it.
-static inline Equity pat_walk_premium(const PATEvalContext *pat_eval_ctx,
-                                      const PATUnit *unit,
-                                      const PATLane *pat_lane,
-                                      int *tiles_seen) {
+static inline __attribute__((always_inline)) Equity pat_walk_premium(
+    const PATEvalContext *pat_eval_ctx, const PATUnit *unit,
+    const PATLane *pat_lane, int *tiles_seen, int64_t *lost_steps) {
   const int premium_idx = unit->lo;
   if ((((pat_lane->tiles | pat_lane->stops) >> premium_idx) & 1) != 0) {
     return 0;
@@ -332,17 +355,20 @@ static inline Equity pat_walk_premium(const PATEvalContext *pat_eval_ctx,
   int64_t penalty = 0;
   if (((pat_lane->items >> premium_idx) & 1) != 0) {
     penalty = (int64_t)weights[0][0] * pat_lane->values[premium_idx];
+    pat_add_lost_term(lost_steps, premium_idx, premium_idx, penalty);
   }
-  penalty +=
-      pat_walk_down(pat_lane, premium_idx, limit, weights, &tiles_seen[0]);
-  penalty += pat_walk_up(pat_lane, premium_idx, limit, weights, &tiles_seen[1]);
+  penalty += pat_walk_down(pat_lane, premium_idx, limit, weights,
+                           &tiles_seen[0], lost_steps);
+  penalty += pat_walk_up(pat_lane, premium_idx, limit, weights, &tiles_seen[1],
+                         lost_steps);
   return pat_clamp_dot(penalty);
 }
 
 // The penalty of a window, read off its lane (see pat_scan_dd_unit).
 static inline Equity pat_walk_window(const PATEvalContext *pat_eval_ctx,
                                      const PATUnit *unit,
-                                     const PATLane *pat_lane) {
+                                     const PATLane *pat_lane,
+                                     int64_t *lost_steps) {
   const uint32_t ends = (1U << unit->lo) | (1U << unit->hi);
   const uint32_t span = (2U << unit->hi) - (1U << unit->lo);
   if (((pat_lane->tiles & ends) | (pat_lane->window_stops & span)) != 0) {
@@ -358,8 +384,11 @@ static inline Equity pat_walk_window(const PATEvalContext *pat_eval_ctx,
   const Equity *weights =
       &pat_eval_ctx->weights->weights[PAT_FEATURE_WINDOW_START +
                                       (tier * PAT_WINDOW_FEATURES_PER_TIER)];
-  return pat_clamp_dot((int64_t)weights[tiles != 0 ? 0 : 1] +
-                       (int64_t)weights[2] * tiles_saved);
+  const int64_t penalty =
+      (int64_t)weights[tiles != 0 ? 0 : 1] + (int64_t)weights[2] * tiles_saved;
+  // A move across any of its squares may close the window.
+  pat_add_lost_term(lost_steps, unit->lo, unit->hi, penalty);
+  return pat_clamp_dot(penalty);
 }
 
 // The lanes a unit's walk reads: a triple word square's needs triple_lane,
@@ -421,11 +450,10 @@ pat_run_through_penalty(const PATWeights *pat, const PATTripleLane *triple_lane,
 
 // One side of a triple word square's walk: pat_walk_up and pat_walk_down with
 // that class's further channels. side is 1 to walk up the lane, -1 down.
-static inline int64_t pat_walk_triple_side(const PATEvalContext *pat_eval_ctx,
-                                           const PATUnit *unit,
-                                           const PATUnitLanes *unit_lanes,
-                                           int side, bool premium_has_hook,
-                                           int *tiles_seen_out) {
+static inline __attribute__((always_inline)) int64_t pat_walk_triple_side(
+    const PATEvalContext *pat_eval_ctx, const PATUnit *unit,
+    const PATUnitLanes *unit_lanes, int side, bool premium_has_hook,
+    int *tiles_seen_out, int64_t *lost_steps) {
   const PATWeights *pat = pat_eval_ctx->weights;
   const Equity *weights = pat->weights;
   const PATLane *pat_lane = unit_lanes->pat_lane;
@@ -464,18 +492,26 @@ static inline int64_t pat_walk_triple_side(const PATEvalContext *pat_eval_ctx,
           triple_lane, pat_eval_ctx->lanes, &pat_eval_ctx->unseen_planes, pat,
           unit->dir, unit->lane, position, run_length, side,
           unit_lanes->overlay);
-      penalty += (int64_t)walk_weights[1][empties] * points +
-                 (int64_t)weights[PAT_FEATURE_FLOAT_FLEX_START + empties - 1] *
-                     run_flex;
+      int64_t term =
+          (int64_t)walk_weights[1][empties] * points +
+          (int64_t)weights[PAT_FEATURE_FLOAT_FLEX_START + empties - 1] *
+              run_flex;
       const Equity score_weight =
           weights[PAT_FEATURE_FLOAT_THROUGH_SCORE_START + empties - 1];
       const Equity count_weight =
           weights[PAT_FEATURE_FLOAT_THROUGH_COUNT_START + empties - 1];
       if (score_weight != 0 || count_weight != 0) {
-        penalty +=
+        term +=
             pat_run_through_penalty(pat, triple_lane, position, run_length,
                                     side, empties, score_weight, count_weight);
       }
+      penalty += term;
+      // A run is worth what its letters allow, so a move that lengthens it
+      // from its far end may take its term away too.
+      const int past_run_idx = position + side * run_length;
+      const bool run_at_edge = past_run_idx < 0 || past_run_idx == BOARD_DIM;
+      pat_add_lost_term(lost_steps, premium_idx,
+                        run_at_edge ? past_run_idx - side : past_run_idx, term);
       tiles_seen += run_length;
       has_floater = true;
       floater_flex += run_flex;
@@ -486,17 +522,22 @@ static inline int64_t pat_walk_triple_side(const PATEvalContext *pat_eval_ctx,
     }
     if (((triple_lane->triples >> position) & 1) != 0) {
       // A second empty triple word square within reach.
+      int64_t term = 0;
       if (has_floater) {
-        penalty +=
-            (int64_t)weights[PAT_FEATURE_TT_FLOATER] * (1 + floater_flex);
+        term = (int64_t)weights[PAT_FEATURE_TT_FLOATER] * (1 + floater_flex);
       } else if (has_hook) {
-        penalty += weights[PAT_FEATURE_TT_HOOK_ONLY];
+        term = weights[PAT_FEATURE_TT_HOOK_ONLY];
       }
+      penalty += term;
+      pat_add_lost_term(lost_steps, premium_idx, position, term);
       break;
     }
-    penalty += (int64_t)walk_weights[0][empties] * pat_lane->values[position] +
-               (int64_t)weights[PAT_FEATURE_HOOK_SCORE_START + empties] *
-                   triple_lane->exposures[position];
+    const int64_t term =
+        (int64_t)walk_weights[0][empties] * pat_lane->values[position] +
+        (int64_t)weights[PAT_FEATURE_HOOK_SCORE_START + empties] *
+            triple_lane->exposures[position];
+    penalty += term;
+    pat_add_lost_term(lost_steps, premium_idx, position, term);
     has_hook = true;
     remaining &= ~(1U << position);
   }
@@ -505,9 +546,9 @@ static inline int64_t pat_walk_triple_side(const PATEvalContext *pat_eval_ctx,
 }
 
 // pat_walk_premium for a triple word square.
-static Equity pat_walk_triple(const PATEvalContext *pat_eval_ctx,
-                              const PATUnit *unit,
-                              const PATUnitLanes *unit_lanes, int *tiles_seen) {
+static inline __attribute__((always_inline)) Equity pat_walk_triple(
+    const PATEvalContext *pat_eval_ctx, const PATUnit *unit,
+    const PATUnitLanes *unit_lanes, int *tiles_seen, int64_t *lost_steps) {
   const PATLane *pat_lane = unit_lanes->pat_lane;
   const int premium_idx = unit->lo;
   if ((((pat_lane->tiles | pat_lane->stops) >> premium_idx) & 1) != 0) {
@@ -521,26 +562,32 @@ static Equity pat_walk_triple(const PATEvalContext *pat_eval_ctx,
                   pat_lane->values[premium_idx] +
               (int64_t)weights[PAT_FEATURE_HOOK_SCORE_START] *
                   unit_lanes->triple_lane->exposures[premium_idx];
+    pat_add_lost_term(lost_steps, premium_idx, premium_idx, penalty);
   }
   penalty += pat_walk_triple_side(pat_eval_ctx, unit, unit_lanes, -1, has_hook,
-                                  &tiles_seen[0]);
+                                  &tiles_seen[0], lost_steps);
   penalty += pat_walk_triple_side(pat_eval_ctx, unit, unit_lanes, 1, has_hook,
-                                  &tiles_seen[1]);
+                                  &tiles_seen[1], lost_steps);
   return pat_clamp_dot(penalty);
 }
 
-// A unit's penalty, read off its lane.
-static inline Equity pat_walk_unit(const PATEvalContext *pat_eval_ctx,
-                                   const PATUnit *unit,
-                                   const PATUnitLanes *unit_lanes,
-                                   int *tiles_seen) {
+// A unit's penalty, read off its lane. lost_steps, NULL for the walks after a
+// move, gets what a move across the lane could take off it (see
+// pat_add_lost_term) and has BOARD_DIM + 1 entries. This and the walks it
+// calls are inlined at both of its uses, so that the walks after a move do not
+// test lost_steps.
+static inline __attribute__((always_inline)) Equity pat_walk_unit(
+    const PATEvalContext *pat_eval_ctx, const PATUnit *unit,
+    const PATUnitLanes *unit_lanes, int *tiles_seen, int64_t *lost_steps) {
   if (unit->group == PAT_PREMIUM_TWS) {
-    return pat_walk_triple(pat_eval_ctx, unit, unit_lanes, tiles_seen);
+    return pat_walk_triple(pat_eval_ctx, unit, unit_lanes, tiles_seen,
+                           lost_steps);
   }
   return unit->group < PAT_NUM_PREMIUM_CLASSES
              ? pat_walk_premium(pat_eval_ctx, unit, unit_lanes->pat_lane,
-                                tiles_seen)
-             : pat_walk_window(pat_eval_ctx, unit, unit_lanes->pat_lane);
+                                tiles_seen, lost_steps)
+             : pat_walk_window(pat_eval_ctx, unit, unit_lanes->pat_lane,
+                               lost_steps);
 }
 
 // Whether any channel a walk from this premium class can write carries a
@@ -931,6 +978,9 @@ static void pat_eval_context_load_units(
   } else {
     pat_load_group_features(pat_eval_ctx);
   }
+  // For the lane bounds, by the units' direction: the most a move in each lane
+  // across theirs could take off them, as differences from the lane before.
+  int64_t lost_steps[2][BOARD_DIM + 1] = {{0}};
   Equity listed_penalties[PAT_MAX_SCAN_UNITS] = {0};
   uint64_t listed_hook_letters[PAT_MAX_SCAN_UNITS];
   uint8_t extents_lo[PAT_MAX_SCAN_UNITS];
@@ -947,7 +997,8 @@ static void pat_eval_context_load_units(
           .triple_lane = &pat_eval_ctx->triple_lanes[unit->dir][unit->lane],
           .overlay = NULL};
       int tiles_seen[2] = {0};
-      penalty = pat_walk_unit(pat_eval_ctx, unit, &unit_lanes, tiles_seen);
+      penalty = pat_walk_unit(pat_eval_ctx, unit, &unit_lanes, tiles_seen,
+                              lost_steps[unit->dir]);
       if (unit->group < PAT_NUM_PREMIUM_CLASSES) {
         pat_walk_extents(unit_lanes.pat_lane,
                          unit->group == PAT_PREMIUM_TWS
@@ -980,13 +1031,13 @@ static void pat_eval_context_load_units(
   // deliberately ignored in the per-move delta.
   //
   // So a unit is affected from consecutive rows and from consecutive columns.
-  // Its bit in their masks is flipped at the first and after the last, and
-  // its penalty, for the lane bounds, added and taken off there; the masks and
-  // the penalty each lane reaches are then the running totals.
+  // Its bit in their masks is flipped at the first and after the last; the
+  // masks are then the running totals. A move along the unit's lane or beside
+  // it could take all of its penalty, so for the lane bounds beside_steps sums
+  // the penalties over those lanes the same way.
   uint64_t row_flips[BOARD_DIM + 1][PAT_MASK_WORDS] = {{0}};
   uint64_t col_flips[BOARD_DIM + 1][PAT_MASK_WORDS] = {{0}};
-  int64_t reached_by_row[BOARD_DIM + 1] = {0};
-  int64_t reached_by_col[BOARD_DIM + 1] = {0};
+  int64_t beside_steps[2][BOARD_DIM + 1] = {{0}};
   for (int unit_index = 0; unit_index < num_units; unit_index++) {
     const int listed_idx = order[unit_index];
     const PATUnit *unit = &listed_units[listed_idx];
@@ -1001,8 +1052,6 @@ static void pat_eval_context_load_units(
     uint64_t (*halo_flips)[PAT_MASK_WORDS] = horizontal ? row_flips : col_flips;
     uint64_t (*extent_flips)[PAT_MASK_WORDS] =
         horizontal ? col_flips : row_flips;
-    int64_t *halo_sums = horizontal ? reached_by_row : reached_by_col;
-    int64_t *extent_sums = horizontal ? reached_by_col : reached_by_row;
     const int halo_start = unit->lane > 0 ? unit->lane - 1 : 0;
     const int halo_end =
         unit->lane + 2 < BOARD_DIM ? unit->lane + 2 : BOARD_DIM;
@@ -1014,10 +1063,8 @@ static void pat_eval_context_load_units(
     halo_flips[halo_end][word] ^= unit_bit;
     extent_flips[extent_start][word] ^= unit_bit;
     extent_flips[extent_end][word] ^= unit_bit;
-    halo_sums[halo_start] += unit_penalty;
-    halo_sums[halo_end] -= unit_penalty;
-    extent_sums[extent_start] += unit_penalty;
-    extent_sums[extent_end] -= unit_penalty;
+    beside_steps[unit->dir][halo_start] += unit_penalty;
+    beside_steps[unit->dir][halo_end] -= unit_penalty;
   }
   for (int word = 0; word < PAT_MASK_WORDS; word++) {
     uint64_t row_units = 0;
@@ -1100,17 +1147,16 @@ static void pat_eval_context_load_units(
     }
   } else {
     // No leave widens what a lane reaches, so its units are the mask's.
-    int64_t row_penalty = 0;
-    int64_t col_penalty = 0;
-    for (int lane = 0; lane < BOARD_DIM; lane++) {
-      row_penalty += reached_by_row[lane];
-      col_penalty += reached_by_col[lane];
-      pat_eval_ctx->lane_penalty_bound[BOARD_HORIZONTAL_DIRECTION][lane] =
-          pat_reached_units_bound(
-              pat_eval_ctx, pat_eval_ctx->unit_mask_by_row[lane], row_penalty);
-      pat_eval_ctx->lane_penalty_bound[BOARD_VERTICAL_DIRECTION][lane] =
-          pat_reached_units_bound(
-              pat_eval_ctx, pat_eval_ctx->unit_mask_by_col[lane], col_penalty);
+    for (int dir = 0; dir < 2; dir++) {
+      uint64_t (*unit_masks)[PAT_MASK_WORDS] =
+          dir == BOARD_HORIZONTAL_DIRECTION ? pat_eval_ctx->unit_mask_by_row
+                                            : pat_eval_ctx->unit_mask_by_col;
+      int64_t lost_penalty = 0;
+      for (int lane = 0; lane < BOARD_DIM; lane++) {
+        lost_penalty += beside_steps[dir][lane] + lost_steps[1 - dir][lane];
+        pat_eval_ctx->lane_penalty_bound[dir][lane] = pat_reached_units_bound(
+            pat_eval_ctx, unit_masks[lane], lost_penalty);
+      }
     }
   }
 }
@@ -1407,7 +1453,8 @@ static Equity pat_eval_walked_term(const PATEvalContext *pat_eval_ctx,
       Equity penalty = pat_eval_ctx->unit_penalty[unit_index];
       if (((lanes_changed[dir] >> lane) & 1) != 0) {
         int tiles_seen[2];
-        penalty = pat_walk_unit(pat_eval_ctx, unit, &unit_lanes, tiles_seen);
+        penalty =
+            pat_walk_unit(pat_eval_ctx, unit, &unit_lanes, tiles_seen, NULL);
       }
       assert(pat_walk_matches_scan(pat_eval_ctx, unit, overlay, penalty, NULL,
                                    NULL));
@@ -1425,6 +1472,11 @@ static Equity pat_eval_walked_term(const PATEvalContext *pat_eval_ctx,
       }
     }
   }
+  // Movegen skips plays on the strength of the lane's bound.
+  assert(term <=
+         pat_eval_lane_defense_bound(pat_eval_ctx, move_get_dir(overlay->move),
+                                     overlay->vertical ? overlay->col_start
+                                                       : overlay->row_start));
   return term;
 }
 

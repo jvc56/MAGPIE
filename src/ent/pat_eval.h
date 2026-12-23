@@ -162,12 +162,14 @@ typedef struct PATEvalContext {
   PATSquareInfoCache square_info;
   // lane_penalty_bound[dir][lane] is an upper bound on the defense term of
   // every tile placement along that lane (a row for horizontal moves, a
-  // column for vertical ones): the baseline penalty less the baseline
-  // contribution of every unit a move in the lane could affect, each of
-  // which it can at best zero out. Shadow pruning adds it to its per-anchor
-  // equity bounds, which otherwise omit the term entirely; it is always
-  // <= 0, so the bounds stay valid, and it is a plain array lookup so the
-  // shadow hot path pays nothing for it.
+  // column for vertical ones): the baseline penalty less the most a move in
+  // the lane could take off each unit. That is all of a unit along the lane or
+  // beside it, and of a unit whose lane it crosses the terms from the crossing
+  // square outward (see pat_add_lost_term). With an own-asset discount it is
+  // all of every unit a move in the lane could affect. Shadow pruning adds it
+  // to its per-anchor equity bounds, which otherwise omit the term entirely;
+  // it is always <= 0, so the bounds stay valid, and it is a plain array
+  // lookup so the shadow hot path pays nothing for it.
   Equity lane_penalty_bound[2][BOARD_DIM];
   // Utility correction (see PAT_UTILITY_ADJUST_ROW_PREFIX), set per
   // position by pat_eval_context_set_utility; utility_row is NULL (and the

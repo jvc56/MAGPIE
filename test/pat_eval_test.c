@@ -43,7 +43,7 @@
 enum {
   // One point per unseen tile that fits a triple word hook one tile away.
   PAT_EVAL_TEST_HOOK_WEIGHT = -1000,
-  PAT_EVAL_TEST_MOVE_CAPACITY = 3000,
+  PAT_EVAL_TEST_MOVE_CAPACITY = 60000,
   PAT_EVAL_TEST_A8_ROW = 7,
   // One point per unseen tile that could extend a floater run toward a
   // triple word square.
@@ -57,6 +57,9 @@ enum {
   PAT_WALK_TEST_MOVES_PER_TURN = 60,
   PAT_WALK_TEST_MAX_WEIGHT = 3000,
   PAT_WALK_TEST_PLAY_CHOICES = 12,
+  // The lane bound check: the most a stage scales the terms by, in
+  // thousandths.
+  PAT_BOUND_TEST_MAX_STAGE_SCALE = 3000,
 };
 
 static MoveList *pat_eval_test_generate(const Game *game) {
@@ -518,12 +521,77 @@ static int assert_walks_match_scans(const Game *game, const MoveList *moves,
   return num_changed;
 }
 
+// Gives the features from first_feature up to end_feature random weights, about
+// a quarter of them zero, and the others none.
+static void pat_walk_test_set_weights(PATWeights *pat, XoshiroPRNG *prng,
+                                      int first_feature, int end_feature) {
+  for (int feature = 0; feature < PAT_NUM_FEATURES; feature++) {
+    Equity weight = 0;
+    if (feature >= first_feature && feature < end_feature &&
+        prng_get_random_number(prng, 4) != 0) {
+      weight = -(Equity)prng_get_random_number(prng, PAT_WALK_TEST_MAX_WEIGHT);
+    }
+    pat_set_weight(pat, feature, weight);
+  }
+}
+
+// Checks every play of one position, not a sample, against its lane's bound,
+// under weights of its own. Every other turn only one channel has any, since
+// the terms of the others can hide a bound that is too low for it. Returns how
+// many plays have a bound below the one that takes off all of every unit the
+// play reaches, which a bound that takes off all of every unit the lane reaches
+// never is.
+static int assert_lane_bounds_hold(const Game *game, const MoveList *moves,
+                                   PATWeights *pat,
+                                   PATEvalContext *pat_eval_ctx,
+                                   const PATWalkTestSettings *settings,
+                                   XoshiroPRNG *prng, bool one_channel) {
+  int first_feature = 0;
+  int end_feature = PAT_NUM_FEATURES;
+  if (one_channel) {
+    // Most channels have a feature per bin.
+    first_feature =
+        PAT_HOOK_BIN_COUNT * (int)prng_get_random_number(
+                                 prng, PAT_NUM_FEATURES / PAT_HOOK_BIN_COUNT);
+    end_feature = first_feature + PAT_HOOK_BIN_COUNT;
+  }
+  pat_walk_test_set_weights(pat, prng, first_feature, end_feature);
+  for (int stage = 0; stage < PAT_STAGE_COUNT; stage++) {
+    pat_set_stage_scale(
+        pat, stage,
+        (double)prng_get_random_number(prng, PAT_BOUND_TEST_MAX_STAGE_SCALE) /
+            1000.0);
+  }
+  pat_walk_test_apply_settings(pat, settings);
+  pat_walk_test_load(pat_eval_ctx, pat, game, settings->opponent_rack_size);
+  int num_tighter = 0;
+  const int num_moves = move_list_get_count(moves);
+  // A full list may have left plays out.
+  assert(num_moves < move_list_get_capacity(moves));
+  for (int move_idx = 0; move_idx < num_moves; move_idx++) {
+    const Move *move = move_list_get_move(moves, move_idx);
+    if (move_get_type(move) != GAME_EVENT_TILE_PLACEMENT_MOVE) {
+      continue;
+    }
+    const int dir = move_get_dir(move);
+    const int lane = board_is_dir_vertical(dir) ? move_get_col_start(move)
+                                                : move_get_row_start(move);
+    const Equity lane_bound =
+        pat_eval_lane_penalty_bound(pat_eval_ctx, dir, lane);
+    assert(pat_eval_move_penalty(pat_eval_ctx, move, NULL) <= lane_bound);
+    num_tighter +=
+        lane_bound < pat_eval_move_penalty_bound(pat_eval_ctx, move, NULL);
+  }
+  return num_tighter;
+}
+
 // A context reads its units' penalties off its lanes (see
 // PATEvalContext.has_walks) unless the weights have an own-asset discount, and
 // then it scans each unit. So the same weights with a discount too small to
 // change anything must give every move of a position the same term. Checked on
 // the boards of random games, with random weights in every channel and with
-// each setting that changes what a scan reads turned off in turn.
+// each setting that changes what a scan reads turned off in turn. The lanes'
+// bounds, which the walks yield too, are checked on the same boards.
 static void test_pat_eval_walks_match_scans(void) {
   static const PATWalkTestSettings settings[] = {
       {true, true, true, true, true, 0.5, RACK_SIZE},
@@ -547,17 +615,16 @@ static void test_pat_eval_walks_match_scans(void) {
     contexts[copy_idx] = malloc_or_die(sizeof(PATEvalContext));
   }
   pat_set_own_asset_discount(weights[1], 1e-12);
+  PATWeights *bound_weights = pat_test_create_prepared("eval_bounds", game);
+  PATEvalContext *bound_context = malloc_or_die(sizeof(PATEvalContext));
   XoshiroPRNG *prng = prng_create(11);
+  const int num_settings = (int)(sizeof(settings) / sizeof(settings[0]));
   int num_changed = 0;
+  int num_tighter = 0;
   for (int game_idx = 0; game_idx < PAT_WALK_TEST_GAMES; game_idx++) {
+    pat_walk_test_set_weights(weights[0], prng, 0, PAT_NUM_FEATURES);
     for (int feature = 0; feature < PAT_NUM_FEATURES; feature++) {
-      Equity weight = 0;
-      if (prng_get_random_number(prng, 4) != 0) {
-        weight =
-            -(Equity)prng_get_random_number(prng, PAT_WALK_TEST_MAX_WEIGHT);
-      }
-      pat_set_weight(weights[0], feature, weight);
-      pat_set_weight(weights[1], feature, weight);
+      pat_set_weight(weights[1], feature, pat_get_weight(weights[0], feature));
     }
     game_reset(game);
     game_seed(game, (uint64_t)game_idx + 1);
@@ -565,12 +632,14 @@ static void test_pat_eval_walks_match_scans(void) {
     for (int turn = 0; turn < PAT_WALK_TEST_MAX_TURNS && !game_over(game);
          turn++) {
       MoveList *moves = pat_eval_test_generate(game);
-      for (size_t settings_idx = 0;
-           settings_idx < sizeof(settings) / sizeof(settings[0]);
-           settings_idx++) {
+      for (int settings_idx = 0; settings_idx < num_settings; settings_idx++) {
         num_changed += assert_walks_match_scans(game, moves, weights, contexts,
                                                 &settings[settings_idx]);
       }
+      num_tighter += assert_lane_bounds_hold(
+          game, moves, bound_weights, bound_context,
+          &settings[prng_get_random_number(prng, (uint64_t)num_settings)], prng,
+          turn % 2 == 1);
       const int num_moves = move_list_get_count(moves);
       const int num_choices = num_moves < PAT_WALK_TEST_PLAY_CHOICES
                                   ? num_moves
@@ -583,7 +652,10 @@ static void test_pat_eval_walks_match_scans(void) {
     }
   }
   assert(num_changed > PAT_WALK_TEST_GAMES * PAT_WALK_TEST_MOVES_PER_TURN);
+  assert(num_tighter > PAT_WALK_TEST_GAMES * PAT_WALK_TEST_MOVES_PER_TURN);
   prng_destroy(prng);
+  free(bound_context);
+  pat_destroy(bound_weights);
   for (int copy_idx = 0; copy_idx < 2; copy_idx++) {
     free(contexts[copy_idx]);
     pat_destroy(weights[copy_idx]);
