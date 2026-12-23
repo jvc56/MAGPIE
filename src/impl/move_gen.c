@@ -2854,6 +2854,9 @@ void shadow_play_for_anchor_small(MoveGen *gen, int col) {
   if (gen->max_tiles_to_play == 0) {
     return;
   }
+  if (gen->max_tiles_to_play > gen->lane_max_tiles_to_play) {
+    gen->lane_max_tiles_to_play = gen->max_tiles_to_play;
+  }
 
   anchor_heap_add_unheaped_anchor(
       &gen->anchor_heap, gen->current_row_index, col, gen->last_anchor_col,
@@ -3719,6 +3722,21 @@ static uint64_t lane_shadow_context_key(const MoveGen *gen) {
   return lane_shadow_mix(key);
 }
 
+// The key of what a canonical lane result depends on besides the lane's
+// squares: as lane_shadow_context_key, but without the out bonus, which the
+// entry holds, or the lexicon's address, which differs between the pruned
+// lexica of two solves that share the cache's lane_play_salt.
+static uint64_t lane_play_context_key(const MoveGen *gen) {
+  uint64_t key = gen->lane_shadow_cache->lane_play_salt;
+  key = key * LANE_HASH_MULTIPLIER + (uint64_t)gen->cross_index;
+  for (int ml = 0; ml < ld_get_size(&gen->ld); ml++) {
+    key = key * LANE_HASH_MULTIPLIER +
+          (uint64_t)rack_get_letter(&gen->player_rack, ml);
+  }
+  key = key * LANE_HASH_MULTIPLIER + (uint64_t)gen->best_small_face_weight;
+  return lane_shadow_mix(key);
+}
+
 // Anchor idx of entry, in lane row of direction dir. Its other fields are
 // zero, which the small generator never reads.
 static inline Anchor lane_shadow_entry_anchor(const LaneShadowEntry *entry,
@@ -3954,6 +3972,7 @@ static inline void gen_offer_cached_play(MoveGen *gen,
 static Equity gen_search_lane_above_cutoff(MoveGen *gen, uint32_t root,
                                            Equity cutoff) {
   anchor_heap_reset(&gen->anchor_heap);
+  gen->lane_max_tiles_to_play = 0;
   shadow_lane_small(gen, gen->current_row_index);
   gen->tiles_played = 0;
   Equity skipped_bound = EQUITY_UNDEFINED_VALUE;
@@ -4404,12 +4423,51 @@ static void gen_assert_lane_play(MoveGen *gen, const AnchorPlayEntry *entry,
 }
 #endif
 
+// Restates `play`, a copy of a canonical lane result, for this generation's
+// out bonus, and returns whether it answers for its lane: no play it leaves
+// unaccounted for can reach the generation's best so far.
+//
+// The bonus moves every whole-rack play's value by the same amount and leaves
+// the other plays' values alone. So the best of either kind stays the best of
+// its kind, and the kind the bonus favors still holds the lane's best if it
+// did before. If the other kind held it, a play of the favored kind was worth
+// at most the best found, and is now worth at most that plus what the bonus
+// gave it: a bound like that of the anchors the search skipped.
+static inline bool gen_lane_play_answers(const MoveGen *gen,
+                                         AnchorPlayEntry *play) {
+  if (play->out_bonus != gen->best_small_out_bonus &&
+      play->out_bonus != LANE_PLAY_ANY_OUT_BONUS) {
+    const Equity bonus_change = gen->best_small_out_bonus - play->out_bonus;
+    const bool has_play = play->tiny_move != 0;
+    const bool goes_out =
+        has_play && play->tiles_played == gen->best_small_out_rack_size;
+    const Equity found_value = play->value;
+    Equity bound = play->skipped_bound;
+    if (bonus_change > 0 && bound != EQUITY_UNDEFINED_VALUE) {
+      bound += bonus_change;
+    }
+    if (goes_out) {
+      play->value += bonus_change;
+      if (bonus_change < 0 && found_value > bound) {
+        bound = found_value;
+      }
+    } else if (has_play && bonus_change > 0 &&
+               found_value + bonus_change > bound) {
+      bound = found_value + bonus_change;
+    }
+    // As in gen_search_lane_above_cutoff.
+    play->skipped_bound =
+        has_play && bound < play->value ? EQUITY_UNDEFINED_VALUE : bound;
+  }
+  return play->skipped_bound < gen->best_move_equity_or_score;
+}
+
 // A canonical lane result includes its row and direction: a cached move
 // names its board coordinates. Prefetch all the requested lanes' entries
 // before reading them, as for the lane shadows.
 static void gen_record_cached_lane_bests(MoveGen *gen, uint64_t lane_mask) {
   uint64_t lanes = lane_mask & ((UINT64_C(1) << (2 * BOARD_DIM)) - 1);
-  const uint64_t context_key = lane_shadow_context_key(gen);
+  const uint64_t context_key = lane_play_context_key(gen);
   const uint64_t field_mask = lane_shadow_field_mask();
   const uint32_t root = kwg_get_root_node_index(gen->kwg);
   uint64_t *keys = gen->lane_shadow_keys;
@@ -4436,22 +4494,28 @@ static void gen_record_cached_lane_bests(MoveGen *gen, uint64_t lane_mask) {
     const uint64_t key = keys[lane];
     AnchorPlayEntry *entry =
         lane_shadow_cache_anchor_play(gen->lane_shadow_cache, key);
-    if (entry->key != key ||
-        entry->skipped_bound >= gen->best_move_equity_or_score) {
+    // Restated for this generation's out bonus, so a copy.
+    AnchorPlayEntry lane_play = *entry;
+    if (lane_play.key != key || !gen_lane_play_answers(gen, &lane_play)) {
       gen->dir = lane / BOARD_DIM;
       gen->current_row_index = lane % BOARD_DIM;
       const BestSmallIncumbent incumbent = gen_set_aside_incumbent(gen);
       const Equity skipped_bound =
           gen_search_lane_above_cutoff(gen, root, incumbent.cutoff);
-      *entry = gen_best_small_entry(gen, key);
-      entry->skipped_bound = skipped_bound;
+      lane_play = gen_best_small_entry(gen, key);
+      lane_play.skipped_bound = skipped_bound;
+      lane_play.out_bonus =
+          gen->lane_max_tiles_to_play < gen->best_small_out_rack_size
+              ? LANE_PLAY_ANY_OUT_BONUS
+              : gen->best_small_out_bonus;
+      *entry = lane_play;
       gen_restore_incumbent(gen, &incumbent);
     } else {
 #ifndef NDEBUG
-      gen_assert_lane_play(gen, entry, lane, root);
+      gen_assert_lane_play(gen, &lane_play, lane, root);
 #endif
     }
-    gen_offer_cached_play(gen, entry);
+    gen_offer_cached_play(gen, &lane_play);
   }
 }
 

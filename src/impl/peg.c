@@ -2035,6 +2035,8 @@ static int32_t peg_nested_endgame_value(PegWorker *worker, Game *game,
   ea.first_win_probe = worker->first_win_probe;
   ea.stop_fn = peg_stop_cancelled;
   ea.stop_data = stop;
+  // Each worker's endgame context lasts one PEG solve.
+  ea.solves_share_lexica = true;
   // Leaf playouts rank plays by static equity, as PEG's greedy playouts do.
   ea.static_leaf_playouts = true;
   endgame_results_reset(worker->eg_results);
@@ -2989,6 +2991,7 @@ static int32_t peg_eval_leaf(PegEvalCtx *ctx, Game *game) {
   ea.stop_data = &stop;
   // As in peg_nested_endgame_value.
   ea.static_leaf_playouts = true;
+  ea.solves_share_lexica = true;
   endgame_results_reset(ctx->worker->eg_results);
   endgame_solve_inline(&ctx->worker->eg_ctx, &ea, ctx->worker->eg_results);
   // If the solver was interrupted before completing any search depth (depth

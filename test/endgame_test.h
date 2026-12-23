@@ -1,6 +1,7 @@
 #ifndef ENDGAME_TEST_H
 #define ENDGAME_TEST_H
 
+void test_endgame_solves_share_lexica(void);
 void test_endgame(void);
 void test_endgame_pause(void);
 void test_incremental_movegen_identical(void);

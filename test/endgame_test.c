@@ -4,6 +4,7 @@
 #include "../src/compat/cpthread_defs.h"
 #include "../src/compat/ctime.h"
 #include "../src/def/game_defs.h"
+#include "../src/def/letter_distribution_defs.h"
 #include "../src/def/thread_control_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/endgame_results.h"
@@ -3369,5 +3370,111 @@ void test_endgame_outplay_zobrist_overflow(void) {
 
   error_stack_destroy(error_stack);
   endgame_ctx_destroy(endgame_ctx);
+  config_destroy(config);
+}
+
+enum {
+  SHARED_LEXICA_TEST_NUM_CTXS = 2, // one that shares and one that does not
+  SHARED_LEXICA_TEST_PLIES = 3,
+};
+
+// Solves `game` in both contexts and requires the same search of each. Returns
+// the move found.
+static SmallMove shared_lexica_test_solve(const Config *config, Game *game,
+                                          EndgameCtx **ctxs) {
+  int32_t values[SHARED_LEXICA_TEST_NUM_CTXS];
+  uint64_t moves[SHARED_LEXICA_TEST_NUM_CTXS];
+  uint64_t nodes[SHARED_LEXICA_TEST_NUM_CTXS];
+  EndgameResults *results = config_get_endgame_results(config);
+  SmallMove best_move = {0};
+  for (int ctx_idx = 0; ctx_idx < SHARED_LEXICA_TEST_NUM_CTXS; ctx_idx++) {
+    EndgameArgs args = {0};
+    args.thread_control = config_get_thread_control(config);
+    args.game = game;
+    args.plies = SHARED_LEXICA_TEST_PLIES;
+    args.tt_fraction_of_mem = 0.0001;
+    args.initial_small_move_arena_size = DEFAULT_INITIAL_SMALL_MOVE_ARENA_SIZE;
+    args.num_threads = 1;
+    args.max_workers = 1;
+    args.use_heuristics = true;
+    args.forced_pass_bypass = true;
+    args.num_top_moves = 1;
+    args.seed = 42;
+    // As PEG's leaves are solved. Lanes' plays are remembered only when move
+    // generation is incremental.
+    args.static_leaf_playouts = true;
+    args.incremental_movegen = true;
+    args.solves_share_lexica = ctx_idx == 1;
+    if (ctxs[ctx_idx] != NULL) {
+      // The table is not what is tested, so neither context gets its help.
+      endgame_ctx_clear_transposition_table(ctxs[ctx_idx]);
+    }
+    endgame_results_reset(results);
+    endgame_solve_inline(&ctxs[ctx_idx], &args, results);
+    const PVLine *line =
+        endgame_results_get_pvline(results, ENDGAME_RESULT_BEST);
+    values[ctx_idx] = line->score;
+    best_move = line->moves[0];
+    moves[ctx_idx] = best_move.tiny_move;
+    nodes[ctx_idx] = endgame_ctx_get_nodes_searched(ctxs[ctx_idx]);
+  }
+  assert(values[0] == values[1]);
+  assert(moves[0] == moves[1]);
+  assert(nodes[0] == nodes[1]);
+  return best_move;
+}
+
+// A context whose solves share what they learn of the best plays in a lane
+// (EndgameArgs.solves_share_lexica) searches each of a run of related endgames
+// exactly as one that starts each afresh. These are the endgames of a
+// pre-endgame: the player on turn draws each of the tiles unseen in turn, which
+// leaves the opponent another rack, and so another bonus for going out. Each is
+// solved again after its best play, with fewer tiles left to prune the lexicon
+// to.
+void test_endgame_solves_share_lexica(void) {
+  const char *const cgps[] = {FIXED_DEPTH_CGP, FIXED_DEPTH_OPP_STUCK_CGP,
+                              FIXED_DEPTH_MOVER_STUCK_CGP};
+  Config *config = config_create_or_die("set -s1 equity -s2 equity -threads 1");
+  for (size_t cgp_idx = 0; cgp_idx < sizeof(cgps) / sizeof(cgps[0]);
+       cgp_idx++) {
+    load_and_exec_config_or_die(config, cgps[cgp_idx]);
+    // Fresh for each position, as their lexica differ.
+    EndgameCtx *ctxs[SHARED_LEXICA_TEST_NUM_CTXS] = {NULL};
+    const Game *start = config_get_game(config);
+    const int on_turn = game_get_player_on_turn_index(start);
+    const Rack *start_rack = player_get_rack(game_get_player(start, on_turn));
+    const Rack *start_opp_rack =
+        player_get_rack(game_get_player(start, 1 - on_turn));
+    const int ld_size = ld_get_size(game_get_ld(start));
+    // The tile the player on turn drew, to put back among the unseen.
+    MachineLetter given_ml = 0;
+    while (rack_get_letter(start_rack, given_ml) == 0) {
+      given_ml++;
+    }
+    for (int drawn_ml = 0; drawn_ml < ld_size; drawn_ml++) {
+      if (rack_get_letter(start_opp_rack, (MachineLetter)drawn_ml) == 0 &&
+          drawn_ml != given_ml) {
+        continue;
+      }
+      Game *game = game_duplicate(start);
+      Rack *rack = player_get_rack(game_get_player(game, on_turn));
+      Rack *opp_rack = player_get_rack(game_get_player(game, 1 - on_turn));
+      rack_take_letter(rack, given_ml);
+      rack_add_letter(opp_rack, given_ml);
+      rack_take_letter(opp_rack, (MachineLetter)drawn_ml);
+      rack_add_letter(rack, (MachineLetter)drawn_ml);
+      while (game_get_game_end_reason(game) == GAME_END_REASON_NONE) {
+        const SmallMove best_move =
+            shared_lexica_test_solve(config, game, ctxs);
+        Move move;
+        small_move_to_move(&move, &best_move, game_get_board(game));
+        play_move(&move, game, NULL);
+      }
+      game_destroy(game);
+    }
+    for (int ctx_idx = 0; ctx_idx < SHARED_LEXICA_TEST_NUM_CTXS; ctx_idx++) {
+      endgame_ctx_destroy(ctxs[ctx_idx]);
+    }
+  }
   config_destroy(config);
 }
