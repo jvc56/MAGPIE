@@ -680,12 +680,14 @@ static void dispatch_input(struct notcurses *nc, struct ncplane *std_plane,
   tui_input_game(state, ui, session, key, input);
 }
 
-// Auto-analyze: when the History cursor lands on a different turn while
-// reviewing (no computer game in progress), or the turn shows the other
-// kind of sim after Sim inference flips, stops the running analysis and
-// starts the setting's: kibitz, or a sim (a solve on endgame and
-// pre-endgame turns). `*last_cursor` and `*last_variant_version` track
-// the cursor and state->inference_variant_version between calls.
+// When the History cursor lands on a different turn, stops an analysis
+// running on another turn. Then auto-analyze: when the cursor lands on a
+// different turn while reviewing (no computer game in progress), or the
+// turn shows the other kind of sim after Sim inference flips, stops the
+// running analysis and starts the setting's: kibitz, or a sim (a solve
+// on endgame and pre-endgame turns). `*last_cursor` and
+// `*last_variant_version` track the cursor and
+// state->inference_variant_version between calls.
 static void auto_analyze_on_cursor_move(TuiGameState *state, int *last_cursor,
                                         int *last_variant_version) {
   pthread_mutex_lock(&state->mutex);
@@ -693,12 +695,18 @@ static void auto_analyze_on_cursor_move(TuiGameState *state, int *last_cursor,
   const int mode = state->auto_analyze;
   const bool reviewing = !state->bot_started || tui_game_state_play_over(state);
   const int variant_version = state->inference_variant_version;
+  const int analysis_turn_idx = state->analysis_resume_turn_idx;
   pthread_mutex_unlock(&state->mutex);
   if (cursor == *last_cursor && variant_version == *last_variant_version) {
     return;
   }
+  const bool cursor_moved = cursor != *last_cursor;
   *last_cursor = cursor;
   *last_variant_version = variant_version;
+  if (cursor_moved && cursor >= 0 && analysis_turn_idx != cursor &&
+      atomic_load(&state->analysis_running)) {
+    tui_analysis_worker_stop_and_join(state);
+  }
   if (mode == TUI_AUTO_ANALYZE_OFF || !reviewing || cursor < 0) {
     return;
   }
