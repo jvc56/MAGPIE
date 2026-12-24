@@ -57,7 +57,7 @@ Terms used below:
 | How the sim is going: how clear the best play is | Not used | Stop early when a clock is running |
 | How fast this position sims | Not used | Set the sim's size, if step 1 shows it transfers better than seconds |
 | First turn of the game, and an opening book for the lexicon | Autoplay's `-book` only, off by default | Use the book before any search |
-| Move generations left (`-movebudget`) | Not used for sizes; #1148 adds it | Sim size, with a corrected rate |
+| Move generations left (`-movebudget`) | Stops the search, but decides nothing; #1148 uses it for sim size | Everything that depends on time, alone or with a time limit (see "Budget-only mode") |
 | Free memory | Census (#1150) | Same |
 | The user's ordinary settings, such as `-rlamc` or `-np1` | Some change PlayChooser, others are ignored | None changes PlayChooser |
 | PlayChooser's own settings | None exist | `true`, `false` or `auto` for each output (see "PlayChooser's own settings") |
@@ -238,6 +238,34 @@ picks, not counting steering, which gets its own limit, also from step 3.
 Rollouts always keep at least 40% of the move. LAMC, then the census, are cut to
 fit. Steps 3 to 6 run with this rule on, so their results include it.
 
+### Budget-only mode
+
+`-movebudget` caps the move generations a player spends on each move in autoplay.
+Every search already stops when it is spent. PlayChooser still needs a time limit
+today: without a clock (`-pc1 0`) it takes 5 s a move, whatever the budget. On one
+thread, that is only about 30,000 generations in a sim.
+
+| Command | Today | Planned |
+|---|---|---|
+| `-pc1 0 -movebudget N` | 5 s or N generations, whichever ends first | N generations, with no time limit |
+| `-pc1 0` | 5 s | Same |
+| A clock and `-movebudget N` | Whichever ends first | Same, and both count in every choice |
+
+- **Choices:** PlayChooser converts the generations left to thread-seconds and uses
+  its usual rules. With a time limit too, it uses the smaller of the two.
+- **Conversion:** sims, pre-endgames and endgames make generations at different
+  rates, so each has its own, measured in step 1.
+- **Shares:** the limits for inference, steering, LAMC and the census are counted in
+  generations when there is no time limit.
+- **Why:** the amount of search no longer depends on how fast or busy the computer
+  is, which makes autoplay comparisons fairer. Games on several threads still do not
+  repeat exactly.
+- **Limits:** the budget is for each move, so there is nothing to save for later. The
+  rules are tuned with time limits, so the conversion is approximate.
+- MAGPIEdx always has a clock or a time limit, so it does not use this mode.
+
+### Stopping early and the census
+
 **Stopping early must not weaken the census.** With MAGPIE's usual stopping
 rule on, #1150 counts only a sim's minimum rollouts and would often leave the
 census off. PlayChooser has to tell it how many rollouts to expect separately.
@@ -285,13 +313,15 @@ Fixes that need no strength test, each with its own unit test:
 - Take the increment and the overtime at which the game is lost as inputs. Autoplay
   has neither, so it passes none.
 - Report what PlayChooser did on each move.
+- Add the budget-only mode.
 - Add PlayChooser's own settings and stop reading the ordinary ones. One test for
   each checks that `true` and `false` win, and that the ordinary setting changes
   nothing. Update the help and README.
 
 Measurements:
 
-- Rollouts and generations a second by bag, at the sizes in use.
+- Rollouts and generations a second by bag, at the sizes in use. Also generations a
+  second for the pre-endgame and endgame solvers.
 - 1 thread for 8 s against 8 threads for 1 s, for sims, pre-endgame and endgame.
 - How far pre-endgames get, and how long endgames take, by bag and ts.
 - How often a bag 1-4 position is close, meaning the best play wins 5 to 95%.
@@ -481,7 +511,7 @@ If the size changes where LAMC is on, LAMC is checked once more at that size.
 - **Unused time is reported for every rule.** The rule of Crab, another
   engine, was tested earlier. It left more of the clock unused than the even split and scored worse.
 
-### 9. Final check (about 7 hours)
+### 9. Final check (about 8 hours)
 
 This is the only test of everything together, so it is not cut to save time.
 
@@ -502,6 +532,7 @@ a clock nor stops early, so that test would miss step 8's changes.
 | Finished version against #1150's | 4 | Is the whole PR stronger? |
 | New clock split against the even split, only where the seconds differ | 2 | Does saving time help? |
 | Game pairs at 5 s a side | 1 | Overruns, unused time, large mistakes |
+| Budget-only mode against a time limit, with budgets equal to 4 and 60 ts | 1 | Does it make the same choices, and do its picks score about the same? |
 
 **What ships without a proven gain:**
 
@@ -545,7 +576,7 @@ Done on `gui-plan` in the companion PR, after step 9:
 
 ### Total
 
-About 39 hours of computer time, or up to 43 if steps 2 and 6 need their extra runs.
+About 40 hours of computer time, or up to 44 if steps 2 and 6 need their extra runs.
 This does not include writing the code, review or CI.
 
 ## Review comments on earlier PRs
