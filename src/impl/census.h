@@ -221,17 +221,17 @@ typedef struct CensusPlacedTile {
 // bingo bonus), so the drops are independent and add up; for each count of
 // blanks spent on one letter, the cheapest positions are blanked first.
 // unseen_tally[ml] is the pool's count of each letter, and num_blanks the
-// blanks the pool can spend on one play (at most rack_size). Sorts `placed`.
+// blanks the pool can spend on one play (at most rack_size).
 void census_record_blank_variants(const CensusLattice *lattice,
                                   Equity *play_scores, Equity real_score,
-                                  CensusPlacedTile *placed,
+                                  const CensusPlacedTile *placed,
                                   int number_of_placed,
                                   const uint8_t *unseen_tally, int num_blanks);
 // census_record_blank_variants into play scores that other threads raise
 // with it too, each raised by an atomic max (catomic_max_int32).
 void census_record_blank_variants_shared(const CensusLattice *lattice,
                                          Equity *play_scores, Equity real_score,
-                                         CensusPlacedTile *placed,
+                                         const CensusPlacedTile *placed,
                                          int number_of_placed,
                                          const uint8_t *unseen_tally,
                                          int num_blanks);
@@ -255,7 +255,7 @@ typedef struct CensusTouched {
 // resets only what it wrote.
 void census_record_blank_variants_touched(
     const CensusLattice *lattice, Equity *play_scores, CensusTouched *touched,
-    Equity real_score, CensusPlacedTile *placed, int number_of_placed,
+    Equity real_score, const CensusPlacedTile *placed, int number_of_placed,
     const uint8_t *unseen_tally, int num_blanks);
 
 // The max over subsets: dst[S] = the largest src[T] over every T within S.
