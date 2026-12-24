@@ -51,7 +51,7 @@ typedef struct BAIPruneOptions {
 
 // The settings' defaults, in percentage points as the user gives them.
 #define BAI_DEFAULT_CERTAIN_MARGIN_PCT 0.5
-#define BAI_DEFAULT_SIMILAR_MARGIN_PCT 0.25
+#define BAI_DEFAULT_SIMILAR_MARGIN_PCT 0.1
 
 enum {
   BAI_DEFAULT_SIMILAR_SAMPLES = 100,

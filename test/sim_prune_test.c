@@ -17,6 +17,9 @@
 // sim that stopped because its result was certain although the reference says
 // the play it chose is not that close to 0% or 100%.
 //
+// SIMPRUNE_PLAYS is how many plays each position has, up to 100. It must be the
+// same for the reference and the runs scored against it.
+//
 // The positions, candidates and seeds are the same for every build, and each
 // decision is printed, so builds can be compared decision by decision.
 // SIMPRUNE_SETTINGS runs one set of settings in place of the table's, and
@@ -26,9 +29,9 @@
 #include "sim_prune_test.h"
 
 #include "../src/compat/memory_info.h"
-#include "../src/def/board_defs.h"
 #include "../src/def/equity_defs.h"
 #include "../src/def/game_defs.h"
+#include "../src/def/game_history_defs.h"
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
 #include "../src/ent/bag.h"
@@ -36,6 +39,7 @@
 #include "../src/ent/board.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
+#include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
 #include "../src/ent/player.h"
 #include "../src/ent/rack.h"
@@ -44,6 +48,7 @@
 #include "../src/impl/cgp.h"
 #include "../src/impl/config.h"
 #include "../src/impl/gameplay.h"
+#include "../src/impl/move_gen.h"
 #include "../src/str/move_string.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
@@ -58,6 +63,7 @@
 
 enum {
   SIMPRUNE_NUM_PLAYS = 15,
+  SIMPRUNE_MAX_PLAYS = 100,
   SIMPRUNE_TOP_PLAYS = 5,
   SIMPRUNE_FREQUENCY_PLAYS = 300,
   SIMPRUNE_FREQUENCY_GAMES = 200,
@@ -143,7 +149,7 @@ typedef struct SimPrunePlay {
 typedef struct SimPrunePosition {
   sim_prune_kind_t kind;
   char cgp[SIMPRUNE_MAX_LINE];
-  SimPrunePlay plays[SIMPRUNE_NUM_PLAYS];
+  SimPrunePlay plays[SIMPRUNE_MAX_PLAYS];
   int num_plays;
 } SimPrunePosition;
 
@@ -226,12 +232,28 @@ static void simprune_generate(Game *game, MoveList *move_list) {
   generate_moves_for_game(&args);
 }
 
+// How many plays each position has.
+static int simprune_get_num_plays(void) {
+  const char *given = getenv("SIMPRUNE_PLAYS");
+  const int num_plays =
+      given != NULL ? (int)strtol(given, NULL, 10) : SIMPRUNE_NUM_PLAYS;
+  assert(num_plays > 1 && num_plays <= SIMPRUNE_MAX_PLAYS);
+  return num_plays;
+}
+
+// Whether the kind is one to measure.
+static bool simprune_kind_is_wanted(const sim_prune_kind_t kind) {
+  const char *given_kind = getenv("SIMPRUNE_KIND");
+  return given_kind == NULL ||
+         strings_equal(given_kind, simprune_kind_names[kind]);
+}
+
 static Config *simprune_create_config(void) {
   char *settings = get_formatted_string(
       "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
       "-numplays %d -plies 2 -threads %d -tlim 0 -savesettings false "
       "-autosavegcg false",
-      SIMPRUNE_NUM_PLAYS, get_num_cores());
+      simprune_get_num_plays(), get_num_cores());
   Config *config = config_create_or_die(settings);
   free(settings);
   return config;
@@ -411,7 +433,7 @@ static void simprune_write_reference(Config *config, FILE *file,
                                      const char *cgp) {
   char *settings = get_formatted_string(
       "-iterations %d -minplayiterations %d -scond none -sr rr",
-      SIMPRUNE_NUM_PLAYS * SIMPRUNE_REF_ITERS_PER_PLAY,
+      simprune_get_num_plays() * SIMPRUNE_REF_ITERS_PER_PLAY,
       SIMPRUNE_REF_ITERS_PER_PLAY);
   simprune_sim(config, simprune_kind_is_win_pct_only(kind), cgp, settings,
                SIMPRUNE_REF_SEED);
@@ -444,7 +466,9 @@ void test_sim_prune_reference(void) {
   int pos_idx = 0;
   const int num_reported =
       (int)(sizeof(simprune_reported) / sizeof(simprune_reported[0]));
-  for (int reported_idx = 0; reported_idx < num_reported; reported_idx++) {
+  for (int reported_idx = 0; reported_idx < num_reported &&
+                             simprune_kind_is_wanted(SIMPRUNE_KIND_REPORTED);
+       reported_idx++) {
     simprune_write_reference(config, file, pos_idx++, SIMPRUNE_KIND_REPORTED,
                              simprune_reported[reported_idx]);
   }
@@ -453,6 +477,9 @@ void test_sim_prune_reference(void) {
   int game_idx = 0;
   for (int kind_idx = 0; kind_idx < NUMBER_OF_SIMPRUNE_KINDS; kind_idx++) {
     const sim_prune_kind_t kind = (sim_prune_kind_t)kind_idx;
+    if (!simprune_kind_is_wanted(kind)) {
+      continue;
+    }
     int num_found = 0;
     while (num_found < simprune_kind_counts[kind_idx]) {
       assert(game_idx < SIMPRUNE_MAX_GAMES);
@@ -504,7 +531,7 @@ static int simprune_read_reference(SimPrunePosition *positions) {
     }
     assert(num_fields == 6 && num_positions > 0);
     SimPrunePosition *position = &positions[num_positions - 1];
-    assert(position->num_plays < SIMPRUNE_NUM_PLAYS);
+    assert(position->num_plays < SIMPRUNE_MAX_PLAYS);
     SimPrunePlay *play = &position->plays[position->num_plays++];
     (void)snprintf(play->move, sizeof(play->move), "%s", fields[1]);
     play->win_pct = strtod(fields[2], NULL);
@@ -680,17 +707,13 @@ void test_sim_prune(void) {
   // To try one set of settings, or one kind of position, in place of them all.
   const SimPruneVariant given_variant = {"given", getenv("SIMPRUNE_SETTINGS")};
   const bool has_given_variant = given_variant.settings != NULL;
-  const char *given_kind = getenv("SIMPRUNE_KIND");
-  const int num_variants =
-      has_given_variant ? 1 : (int)NUMBER_OF_SIMPRUNE_VARIANTS;
+  const int num_variants = has_given_variant ? 1 : NUMBER_OF_SIMPRUNE_VARIANTS;
   for (int variant_idx = 0; variant_idx < num_variants; variant_idx++) {
     const SimPruneVariant *variant =
         has_given_variant ? &given_variant : &simprune_variants[variant_idx];
     for (int pos_idx = 0; pos_idx < num_positions; pos_idx++) {
       outcomes[pos_idx] = (SimPruneOutcome){0};
-      if (given_kind != NULL &&
-          !strings_equal(given_kind,
-                         simprune_kind_names[positions[pos_idx].kind])) {
+      if (!simprune_kind_is_wanted(positions[pos_idx].kind)) {
         continue;
       }
       for (int seed = 1; seed <= SIMPRUNE_NUM_SEEDS; seed++) {

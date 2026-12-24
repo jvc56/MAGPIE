@@ -252,7 +252,7 @@ void test_sim_single_iteration(void) {
 // shuffle by RACK_SIZE until they wrap around, from an opening rack one per
 // RACK_SIZE of the other letters, rounded up. The budget and the iteration
 // count both count rollouts, so a budget of 40 cycles' rollouts runs exactly
-// 40 cycles. A minimum below two cycles still gives every play two.
+// 40 cycles. A minimum below one cycle still gives every play one.
 void test_sim_bag_cycle(void) {
   Config *config = config_create_or_die(
       "set -lex NWL20 -wmp true -s1 score -s2 score -r1 all -r2 all "
@@ -282,7 +282,7 @@ void test_sim_bag_cycle(void) {
   for (int play_idx = 0; play_idx < num_plays; play_idx++) {
     const uint64_t num_rollouts = simmed_play_get_num_rollouts(
         sim_results_get_simmed_play(sim_results, play_idx));
-    assert(num_rollouts >= 2 * (uint64_t)rotations);
+    assert(num_rollouts >= (uint64_t)rotations);
     play_rollouts += num_rollouts;
     if (num_rollouts < min_play_rollouts) {
       min_play_rollouts = num_rollouts;
@@ -472,7 +472,7 @@ static void test_sim_similar_plays(void) {
   load_and_exec_config_or_die(config, "rack AGGJRUW");
   load_and_exec_config_or_die(config, "addmoves 8F GJU,8F JUG");
   load_and_exec_config_or_die(config, "sim");
-  SimResults *sim_results = config_get_sim_results(config);
+  const SimResults *sim_results = config_get_sim_results(config);
   assert(bai_result_get_status(sim_results_get_bai_result(sim_results)) ==
          BAI_RESULT_STATUS_SAMPLE_LIMIT);
 
@@ -1149,10 +1149,11 @@ void test_sim_endgame(void) {
 // and 1 tile in the bag, a 1-ply rollout is one deterministic game: the
 // candidate, then static plays to the end. After the pass, the opponent's
 // reply (the last ply) empties the bag.
+// The minimum gives every play at least two bag cycles, which must agree.
 static void test_sim_finish_after_last_ply_empties_bag(void) {
   Config *config = config_create_or_die(
       "set -lex NWL20 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-threads 1 -plies 1 -numplays 6 -it 12 -minplayiterations 2 "
+      "-threads 1 -plies 1 -numplays 6 -it 200 -minplayiterations 28 "
       "-scond none -tlim 0 -seed 7 -sinfer false -sfinish true -lamc false "
       "-rlamc false -savesettings false -hr false");
   load_and_exec_config_or_die(

@@ -2445,6 +2445,99 @@ typedef struct HelpEntry {
   char hotkey_name[2];
 } HelpEntry;
 
+// The help for the options that decide when a sim stops and which plays it
+// stops sampling (see help_entry_fill, which is at the function size limit).
+static void add_sim_stop_help_arg(arg_token_t arg_token, const char **usages,
+                                  const char **examples, const char **text) {
+  switch (arg_token) {
+  case ARG_TOKEN_STOP_COND_PCT:
+    usages[0] = "<stop_cond_pct>";
+    examples[0] = "95";
+    examples[1] = "98.5";
+    examples[2] = "99";
+    examples[3] = "99.9999";
+    *text = "Specifies the statistical confidence level for the simulations, "
+            "ranging from 0 to 100 exclusive. A higher confidence level "
+            "improves the accuracy of the results, but takes longer to run.";
+    break;
+  case ARG_TOKEN_MIN_PLAY_ITERATIONS:
+    usages[0] = "<min_play_iterations>";
+    examples[0] = "100";
+    examples[1] = "500";
+    *text = "Specifies the minimum number of iterations a candidate move must "
+            "receive when running simulations. 500 by default, or 50 with "
+            "rlamc on.";
+    break;
+  case ARG_TOKEN_P1_STOP_COND_PCT:
+  case ARG_TOKEN_P2_STOP_COND_PCT:
+    usages[0] = "<stop_condition_pct>";
+    *text = "Specifies the stopping condition percentage for player 1 or 2 "
+            "during autoplay simulation.";
+    break;
+  case ARG_TOKEN_CUTOFF:
+    usages[0] = "<cutoff>";
+    examples[0] = "0.005";
+    examples[1] = "0";
+    *text = "Ranks simmed plays by equity when they all but surely win, or "
+            "lose. That is, plays that are both within this many percentage "
+            "points of 100%, or both of 0%. It matters with uspread 0, and "
+            "does not stop the simulation, which is up to certainmargin. "
+            "0.005 by default.";
+    break;
+  case ARG_TOKEN_CERTAIN_MARGIN:
+    usages[0] = "<percent>";
+    examples[0] = "0.5";
+    examples[1] = "0.1";
+    *text = "Stops a simulation once its best play is certain enough to win, "
+            "or every play to lose. That takes the samples to show, at the "
+            "confidence of scondition, that the best play wins within this "
+            "many percentage points of 100%, or every play within as many of "
+            "0%. Raise it if simulations of won games take too long. 0 never "
+            "stops for this reason. It matters with uspread 0, since otherwise "
+            "spread keeps the value plays are ranked by away from 0% and 100%. "
+            "0.5 by default.";
+    break;
+  case ARG_TOKEN_P1_CERTAIN_MARGIN:
+  case ARG_TOKEN_P2_CERTAIN_MARGIN:
+    usages[0] = "<percent>";
+    *text = "Specifies certainmargin for player 1 or 2 during autoplay.";
+    break;
+  case ARG_TOKEN_PRUNE_MARGIN:
+    usages[0] = "<percent>";
+    examples[0] = "0.1";
+    examples[1] = "0";
+    *text = "Specifies how much better a play similar to the best one may be "
+            "and still be ignored. Plays that put the same tiles in the same "
+            "place for the same score are similar, and often sim nearly "
+            "alike. A simulation stops sampling one, and marks it X, once the "
+            "samples show at the confidence of scondition that it is better by "
+            "no more than this many percentage points of the value plays are "
+            "ranked by. Raise it if simulations spend too long on similar "
+            "plays, and lower it to tell them apart. It does not apply to "
+            "opening plays. 0.1 by default.";
+    break;
+  case ARG_TOKEN_P1_PRUNE_MARGIN:
+  case ARG_TOKEN_P2_PRUNE_MARGIN:
+    usages[0] = "<percent>";
+    *text = "Specifies prunemargin for player 1 or 2 during autoplay.";
+    break;
+  case ARG_TOKEN_PRUNE_SAMPLES:
+    usages[0] = "<samples>";
+    examples[0] = "100";
+    *text = "Specifies the samples two plays must share before prunemargin "
+            "applies. A play with the same result as the best one on all of "
+            "them is ignored whatever the margin. 100 by default.";
+    break;
+  case ARG_TOKEN_P1_PRUNE_SAMPLES:
+  case ARG_TOKEN_P2_PRUNE_SAMPLES:
+    usages[0] = "<samples>";
+    *text = "Specifies prunesamples for player 1 or 2 during autoplay.";
+    break;
+  default:
+    break;
+  }
+}
+
 static void help_entry_fill(const Config *config, int token,
                             const bool is_async_command, HelpEntry *entry) {
   const char **usages = entry->usages;
@@ -3319,16 +3412,6 @@ static void help_entry_fill(const Config *config, int token,
       text = "Specifies the maximum total iterations across all simulated "
              "plays to perform before stopping.";
       break;
-    case ARG_TOKEN_STOP_COND_PCT:
-      usages[0] = "<stop_cond_pct>";
-      examples[0] = "95";
-      examples[1] = "98.5";
-      examples[2] = "99";
-      examples[3] = "99.9999";
-      text = "Specifies the statistical confidence level for the simulations, "
-             "ranging from 0 to 100 exclusive. A higher confidence level "
-             "improves the accuracy of the results, but takes longer to run.";
-      break;
     case ARG_TOKEN_INFERENCE_TEMP:
     case ARG_TOKEN_P1_INFERENCE_TEMP:
     case ARG_TOKEN_P2_INFERENCE_TEMP:
@@ -3352,14 +3435,6 @@ static void help_entry_fill(const Config *config, int token,
       examples[2] = "10.0";
       text =
           "Specifies the maximum equity loss for a move that can be generated.";
-      break;
-    case ARG_TOKEN_MIN_PLAY_ITERATIONS:
-      usages[0] = "<min_play_iterations>";
-      examples[0] = "100";
-      examples[1] = "500";
-      text = "Specifies the minimum number of iterations a candidate move must "
-             "receive when running simulations. 500 by default, or 50 with "
-             "rlamc on.";
       break;
     case ARG_TOKEN_USE_GAME_PAIRS:
       usages[0] = "<true_or_false>";
@@ -3411,7 +3486,7 @@ static void help_entry_fill(const Config *config, int token,
              "around, and their mean counts as one sample. Every unseen tile "
              "starts on the opponent's rack once per shuffle. Iterations and "
              "minimum iterations still count rollouts, and every play gets at "
-             "least two cycles. On by default.";
+             "least one cycle. On by default.";
       break;
     case ARG_TOKEN_SIM_CENSUS_ROLLOUT:
       usages[0] = "<auto_true_or_false>";
@@ -3548,64 +3623,6 @@ static void help_entry_fill(const Config *config, int token,
           "number of total iterations needed to find the best move. The none "
           "option will make the simulation run until it hits the max total "
           "iterations or time limit.";
-      break;
-    case ARG_TOKEN_CUTOFF:
-      usages[0] = "<cutoff>";
-      examples[0] = "0.005";
-      examples[1] = "0.01";
-      text =
-          "Specifies the cutoff threshold for determining when simmed plays "
-          "are equivalent. If both win percentages are within cutoff of 100.0 "
-          "or both are within cutoff of 0.0, they are considered equivalent "
-          "and tiebroken by equity. The default is 0.005.";
-      break;
-    case ARG_TOKEN_CERTAIN_MARGIN:
-      usages[0] = "<percent>";
-      examples[0] = "0.5";
-      examples[1] = "0.1";
-      text = "Stops a simulation once its result is certain: when the best "
-             "play is shown, at the confidence of scondition, to win within "
-             "this many percentage points of 100%, or every play to win "
-             "within as many of 0%. Raise it if simulations of won games take "
-             "too long. 0 never stops for this reason. It matters with "
-             "uspread 0, since otherwise spread keeps the simmed value away "
-             "from 0% and 100%. 0.5 by default.";
-      break;
-    case ARG_TOKEN_P1_CERTAIN_MARGIN:
-    case ARG_TOKEN_P2_CERTAIN_MARGIN:
-      usages[0] = "<percent>";
-      text = "Specifies certainmargin for player 1 or 2 during autoplay.";
-      break;
-    case ARG_TOKEN_PRUNE_MARGIN:
-      usages[0] = "<percent>";
-      examples[0] = "0.25";
-      examples[1] = "0";
-      text = "Plays that put the same tiles in the same place for the same "
-             "score are similar, and often sim nearly alike. A simulation "
-             "stops sampling a play that is similar to the best one, and "
-             "marks it X, once it is shown at the confidence of scondition to "
-             "be better by no more than this many percentage points of the "
-             "value that plays are ranked by. Raise it if simulations spend "
-             "too long on similar plays, and lower it to tell them apart. It "
-             "does not apply to opening plays. 0.25 by default.";
-      break;
-    case ARG_TOKEN_P1_PRUNE_MARGIN:
-    case ARG_TOKEN_P2_PRUNE_MARGIN:
-      usages[0] = "<percent>";
-      text = "Specifies prunemargin for player 1 or 2 during autoplay.";
-      break;
-    case ARG_TOKEN_PRUNE_SAMPLES:
-      usages[0] = "<samples>";
-      examples[0] = "100";
-      text = "Specifies how many samples a play and the best play must both "
-             "have before prunemargin can rule the play out. A play with "
-             "the same result as the best one on all of them is ruled out "
-             "whatever the margin. 100 by default.";
-      break;
-    case ARG_TOKEN_P1_PRUNE_SAMPLES:
-    case ARG_TOKEN_P2_PRUNE_SAMPLES:
-      usages[0] = "<samples>";
-      text = "Specifies prunesamples for player 1 or 2 during autoplay.";
       break;
     case ARG_TOKEN_UTILITY_W_WINPCT:
       usages[0] = "<weight>";
@@ -3768,12 +3785,6 @@ static void help_entry_fill(const Config *config, int token,
       text = "Specifies the number of top plays to evaluate during simulation "
              "for player 1 or 2 during autoplay.";
       break;
-    case ARG_TOKEN_P1_STOP_COND_PCT:
-    case ARG_TOKEN_P2_STOP_COND_PCT:
-      usages[0] = "<stop_condition_pct>";
-      text = "Specifies the stopping condition percentage for player 1 or 2 "
-             "during autoplay simulation.";
-      break;
     case ARG_TOKEN_P1_MAX_ITERATIONS:
     case ARG_TOKEN_P2_MAX_ITERATIONS:
       usages[0] = "<max_iterations>";
@@ -3812,6 +3823,22 @@ static void help_entry_fill(const Config *config, int token,
              "is the same work on any machine; it does not make games repeat "
              "exactly on several threads, and a move may run a little past "
              "it. 0, the default, is no budget.";
+      break;
+    case ARG_TOKEN_STOP_COND_PCT:
+    case ARG_TOKEN_P1_STOP_COND_PCT:
+    case ARG_TOKEN_P2_STOP_COND_PCT:
+    case ARG_TOKEN_MIN_PLAY_ITERATIONS:
+    case ARG_TOKEN_CUTOFF:
+    case ARG_TOKEN_CERTAIN_MARGIN:
+    case ARG_TOKEN_P1_CERTAIN_MARGIN:
+    case ARG_TOKEN_P2_CERTAIN_MARGIN:
+    case ARG_TOKEN_PRUNE_MARGIN:
+    case ARG_TOKEN_P1_PRUNE_MARGIN:
+    case ARG_TOKEN_P2_PRUNE_MARGIN:
+    case ARG_TOKEN_PRUNE_SAMPLES:
+    case ARG_TOKEN_P1_PRUNE_SAMPLES:
+    case ARG_TOKEN_P2_PRUNE_SAMPLES:
+      add_sim_stop_help_arg(arg_token, usages, examples, &text);
       break;
     case ARG_TOKEN_BOOK:
     case ARG_TOKEN_P1_BOOK:

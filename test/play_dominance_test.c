@@ -2,8 +2,6 @@
 
 #include "../src/def/equity_defs.h"
 #include "../src/def/game_defs.h"
-#include "../src/def/game_history_defs.h"
-#include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
 #include "../src/ent/bai_result.h"
 #include "../src/ent/equity.h"
@@ -15,8 +13,9 @@
 #include "../src/ent/xoshiro.h"
 #include "../src/impl/config.h"
 #include "../src/impl/gameplay.h"
+#include "../src/impl/move_gen.h"
 #include "../src/impl/play_dominance.h"
-#include "../src/util/string_util.h"
+#include "../src/util/io_util.h"
 #include "test_constants.h"
 #include "test_util.h"
 #include <assert.h>
@@ -242,7 +241,7 @@ static void test_play_dominance_sim(void) {
   load_and_exec_config_or_die(config, "sim");
   sim_results = config_get_sim_results(config);
   assert(sim_results_get_number_of_plays(sim_results) == 2);
-  const BAIResult *bai_result = sim_results_get_bai_result(sim_results);
+  BAIResult *bai_result = sim_results_get_bai_result(sim_results);
   assert(bai_result_get_status(bai_result) == BAI_RESULT_STATUS_THRESHOLD);
   assert(bai_result_get_num_samples(bai_result) == 20);
   const int best_idx = sim_results_get_best_move_index(sim_results);

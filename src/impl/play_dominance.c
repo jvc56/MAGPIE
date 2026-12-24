@@ -1,12 +1,15 @@
 #include "play_dominance.h"
 
 #include "../def/board_defs.h"
+#include "../def/cross_set_defs.h"
 #include "../def/game_defs.h"
 #include "../def/game_history_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../ent/board.h"
+#include "../ent/game.h"
 #include "../ent/kwg.h"
 #include "../ent/letter_distribution.h"
+#include "../ent/move.h"
 #include "../ent/player.h"
 #include <stdint.h>
 #include <string.h>
