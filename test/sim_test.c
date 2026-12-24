@@ -461,6 +461,43 @@ void test_all_plays_are_similar(void) {
   config_destroy(config);
 }
 
+// A play that is similar to the best one is ruled out when the samples show it
+// to be no better by more than the margin, and marked, but never on an empty
+// board.
+static void test_sim_similar_plays(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-plies 2 -minp 1 -threads 2 -it 4000 -scond 99 -seed 5 -prunemargin 5");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP);
+  load_and_exec_config_or_die(config, "rack AGGJRUW");
+  load_and_exec_config_or_die(config, "addmoves 8F GJU,8F JUG");
+  load_and_exec_config_or_die(config, "sim");
+  SimResults *sim_results = config_get_sim_results(config);
+  assert(bai_result_get_status(sim_results_get_bai_result(sim_results)) ==
+         BAI_RESULT_STATUS_SAMPLE_LIMIT);
+
+  for (int play_idx = 0; play_idx < 2; play_idx++) {
+    assert(!simmed_play_get_is_close_to_best(
+        sim_results_get_simmed_play(sim_results, play_idx)));
+  }
+
+  load_and_exec_config_or_die(
+      config,
+      "cgp 7V1GOMUTI/7R3A3/6ROLLERS2/7U2PI3/10EE3/7BIZES3/4JOKY7/"
+      "3BONIE7/2HOE10/15/15/15/15/15/15 AACDHII/ 193/141 0 -lex CSW21;");
+  load_and_exec_config_or_die(config, "addmoves 10A CHAI,10A CHIA");
+  load_and_exec_config_or_die(config, "sim");
+  sim_results = config_get_sim_results(config);
+  assert(bai_result_get_status(sim_results_get_bai_result(sim_results)) ==
+         BAI_RESULT_STATUS_THRESHOLD);
+  const int best_idx = sim_results_get_best_move_index(sim_results);
+  for (int play_idx = 0; play_idx < 2; play_idx++) {
+    assert(simmed_play_get_is_close_to_best(sim_results_get_simmed_play(
+               sim_results, play_idx)) == (play_idx != best_idx));
+  }
+  config_destroy(config);
+}
+
 void test_sim_round_robin_consistency(void) {
   Config *config =
       config_create_or_die("set -lex NWL20 -wmp true -s1 score -s2 score -r1 "
@@ -2378,6 +2415,7 @@ void test_sim(void) {
     test_sim_threshold();
     test_sim_time_limit();
     test_all_plays_are_similar();
+    test_sim_similar_plays();
     test_more_iterations();
     test_play_similarity();
     perf_test_multithread_sim();

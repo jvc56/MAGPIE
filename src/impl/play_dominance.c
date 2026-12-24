@@ -301,8 +301,33 @@ static void future_load(PlayFuture *future, const Game *game,
   }
 }
 
+// Whether both are passes, or exchanges of the same tiles, which are the same
+// play.
+static bool plays_are_same_non_placement(const Move *play_1,
+                                         const Move *play_2) {
+  if (move_get_type(play_1) == GAME_EVENT_TILE_PLACEMENT_MOVE ||
+      move_get_type(play_1) != move_get_type(play_2) ||
+      move_get_tiles_played(play_1) != move_get_tiles_played(play_2)) {
+    return false;
+  }
+  int balance[MAX_ALPHABET_SIZE] = {0};
+  for (int tile_idx = 0; tile_idx < move_get_tiles_played(play_1); tile_idx++) {
+    balance[move_get_tile(play_1, tile_idx)]++;
+    balance[move_get_tile(play_2, tile_idx)]--;
+  }
+  for (int ml = 0; ml < MAX_ALPHABET_SIZE; ml++) {
+    if (balance[ml] != 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool play_dominance_same_future(const Game *game, const Move *play_1,
                                 const Move *play_2) {
+  if (plays_are_same_non_placement(play_1, play_2)) {
+    return true;
+  }
   if (!plays_have_same_letters(play_1, play_2)) {
     return false;
   }

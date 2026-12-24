@@ -84,6 +84,8 @@ typedef struct RandomVariablesArgs {
   // RANDOM_VARIABLES_TABLE only: whether the samples stand for a sim's, which
   // lie in [0, 1] and share their luck between the arms at each ordinal.
   bool table_is_sim;
+  // RANDOM_VARIABLES_TABLE only: whether every arm is similar to every other.
+  bool table_arms_are_similar;
 } RandomVariablesArgs;
 
 RandomVariables *rvs_create(const RandomVariablesArgs *rvs_args);
@@ -121,6 +123,14 @@ bool rvs_are_similar(RandomVariables *rvs, int i, int j);
 // worth more, so that an arm is never dominated by one it dominates. The
 // random variables' results keep a true answer.
 bool rvs_is_dominated_by(RandomVariables *rvs, int k, int other);
+// Whether an arm similar to the best one may be ruled out for it. A sim's
+// opening plays may not: there is time to tell them apart, and nothing on the
+// board to make them alike.
+bool rvs_can_prune_similar(const RandomVariables *rvs);
+// Records in the results whether arm k was ruled out for being similar to the
+// best arm.
+void rvs_set_is_close_to_best(RandomVariables *rvs, int k,
+                              bool is_close_to_best);
 uint64_t rvs_get_num_rvs(const RandomVariables *rvs);
 uint64_t rvs_get_total_samples(const RandomVariables *rvs);
 int rvs_get_best_arm_index(const RandomVariables *rvs);

@@ -197,8 +197,8 @@ bool string_builder_add_sim_stats_with_display_lock(
         get_formatted_string("%d", equity_to_int(move_get_score(move))));
 
     if (simmed_play_get_is_dominated(sp) ||
-        (bai_result_status == BAI_RESULT_STATUS_THRESHOLD && i > 0 &&
-         sim_results_display_plays_are_similar(sim_results, 0, i))) {
+        (bai_result_status == BAI_RESULT_STATUS_THRESHOLD &&
+         simmed_play_get_is_close_to_best(sp))) {
       string_grid_set_cell(sg, curr_row, curr_col, string_duplicate("X"));
     } else if (use_ucgi_format) {
       // Always output a token for Ig in UCGI mode so field-splitting is stable.

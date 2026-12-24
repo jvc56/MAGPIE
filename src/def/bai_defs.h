@@ -42,14 +42,26 @@ typedef struct BAIPruneOptions {
   // The sim stops once the best arm is shown to be this close to 1, or every
   // arm to be this close to 0. It never does at 0.
   double certain_margin;
+  // An arm similar to the best one is ruled out once it is shown to be no more
+  // than this much better, from at least similar_samples samples that share
+  // their luck with the best arm's.
+  double similar_margin;
+  uint64_t similar_samples;
 } BAIPruneOptions;
 
 // The settings' defaults, in percentage points as the user gives them.
 #define BAI_DEFAULT_CERTAIN_MARGIN_PCT 0.5
+#define BAI_DEFAULT_SIMILAR_MARGIN_PCT 0.25
+
+enum {
+  BAI_DEFAULT_SIMILAR_SAMPLES = 100,
+};
 
 static inline BAIPruneOptions bai_prune_options_default(void) {
   const BAIPruneOptions prune_options = {
       .certain_margin = BAI_DEFAULT_CERTAIN_MARGIN_PCT / 100.0,
+      .similar_margin = BAI_DEFAULT_SIMILAR_MARGIN_PCT / 100.0,
+      .similar_samples = BAI_DEFAULT_SIMILAR_SAMPLES,
   };
   return prune_options;
 }

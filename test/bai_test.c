@@ -212,15 +212,23 @@ static double test_uniform_draw(XoshiroPRNG *prng) {
 // their luck as a sim's plays do, from one sample an arm. Counts the runs that
 // ended with each status, and those that ended early on an arm other than the
 // first.
+typedef struct SimTable {
+  const double *win_probs;
+  int num_arms;
+  // How much of an arm's luck is the same as the others'.
+  double shared_luck;
+  bool arms_are_similar;
+  BAIPruneOptions prune_options;
+} SimTable;
+
 typedef struct SimTableCounts {
   int num_certain;
   int num_threshold;
   int num_wrong_threshold;
 } SimTableCounts;
 
-static SimTableCounts run_sim_tables(const double *win_probs,
-                                     const int num_arms,
-                                     const double certain_margin) {
+static SimTableCounts run_sim_tables(const SimTable *table) {
+  const int num_arms = table->num_arms;
   double *samples =
       malloc_or_die(sizeof(double) * num_arms * BAI_SIM_TABLE_SAMPLES);
   XoshiroPRNG *prng = prng_create(7);
@@ -231,11 +239,11 @@ static SimTableCounts run_sim_tables(const double *win_probs,
     for (int sample_idx = 0; sample_idx < BAI_SIM_TABLE_SAMPLES; sample_idx++) {
       const double shared_luck = test_uniform_draw(prng);
       for (int arm_idx = 0; arm_idx < num_arms; arm_idx++) {
-        const double luck = test_uniform_draw(prng) < 0.8
+        const double luck = test_uniform_draw(prng) < table->shared_luck
                                 ? shared_luck
                                 : test_uniform_draw(prng);
         samples[arm_idx * BAI_SIM_TABLE_SAMPLES + sample_idx] =
-            luck < win_probs[arm_idx] ? 1.0 : 0.0;
+            luck < table->win_probs[arm_idx] ? 1.0 : 0.0;
       }
     }
     const RandomVariablesArgs rv_args = {
@@ -244,6 +252,7 @@ static SimTableCounts run_sim_tables(const double *win_probs,
         .samples = samples,
         .num_samples = BAI_SIM_TABLE_SAMPLES,
         .table_is_sim = true,
+        .table_arms_are_similar = table->arms_are_similar,
     };
     RandomVariables *rvs = rvs_create(&rv_args);
     BAIOptions bai_options = {
@@ -253,7 +262,7 @@ static SimTableCounts run_sim_tables(const double *win_probs,
         .sample_minimum = 1,
         .sample_limit = BAI_SIM_TABLE_SAMPLES,
         .num_threads = 1,
-        .prune_options = {.certain_margin = certain_margin},
+        .prune_options = table->prune_options,
     };
     bai_wrapper(&bai_options, rvs, thread_control, NULL, bai_result);
     const bai_result_status_t status = bai_result_get_status(bai_result);
@@ -285,7 +294,11 @@ static void test_bai_near_certain_wins(void) {
   };
   const int num_cases = sizeof(win_probs) / sizeof(win_probs[0]);
   for (int case_idx = 0; case_idx < num_cases; case_idx++) {
-    const SimTableCounts counts = run_sim_tables(win_probs[case_idx], 3, 0.005);
+    const SimTable table = {.win_probs = win_probs[case_idx],
+                            .num_arms = 3,
+                            .shared_luck = 0.8,
+                            .prune_options = bai_prune_options_default()};
+    const SimTableCounts counts = run_sim_tables(&table);
     // None of these is within the margin of 0% or 100%, except that 0.995 is
     // on the edge of it.
     assert(counts.num_certain <= BAI_SIM_TABLE_RUNS / 50);
@@ -297,10 +310,54 @@ static void test_bai_near_certain_wins(void) {
   // Plays that always win, or always lose, end the sim with samples to spare.
   const double all_win[] = {1.0, 1.0, 0.9};
   const double all_lose[] = {0.0, 0.0, 0.0};
-  assert(run_sim_tables(all_win, 3, 0.005).num_certain == BAI_SIM_TABLE_RUNS);
-  assert(run_sim_tables(all_lose, 3, 0.005).num_certain == BAI_SIM_TABLE_RUNS);
+  SimTable table = {.win_probs = all_win,
+                    .num_arms = 3,
+                    .shared_luck = 0.8,
+                    .prune_options = bai_prune_options_default()};
+  assert(run_sim_tables(&table).num_certain == BAI_SIM_TABLE_RUNS);
+  table.win_probs = all_lose;
+  assert(run_sim_tables(&table).num_certain == BAI_SIM_TABLE_RUNS);
   // A margin of 0 never ends it.
-  assert(run_sim_tables(all_win, 2, 0.0).num_certain == 0);
+  table.win_probs = all_win;
+  table.num_arms = 2;
+  table.prune_options.certain_margin = 0.0;
+  assert(run_sim_tables(&table).num_certain == 0);
+}
+
+// A similar arm is ruled out only when it is close to the best, or worse.
+static void test_bai_similar_arms(void) {
+  // The better of two similar arms is found if it is better by more than the
+  // margin, whichever led when the test began.
+  const double different[] = {0.55, 0.52};
+  SimTable table = {.win_probs = different,
+                    .num_arms = 2,
+                    .shared_luck = 0.95,
+                    .arms_are_similar = true,
+                    .prune_options = bai_prune_options_default()};
+  SimTableCounts counts = run_sim_tables(&table);
+  assert(counts.num_threshold > BAI_SIM_TABLE_RUNS / 2);
+  assert(counts.num_wrong_threshold <= BAI_SIM_TABLE_RUNS / 50);
+
+  // Arms that are nearly the same are not told apart, but the sim ends.
+  const double close[] = {0.55, 0.549};
+  table.win_probs = close;
+  table.shared_luck = 0.999;
+  table.prune_options.similar_margin = 0.01;
+  counts = run_sim_tables(&table);
+  assert(counts.num_threshold > BAI_SIM_TABLE_RUNS / 2);
+
+  // They are if every sample is the same, even with no margin.
+  const double identical[] = {0.55, 0.55};
+  table.win_probs = identical;
+  table.shared_luck = 1.0;
+  table.prune_options.similar_margin = 0.0;
+  assert(run_sim_tables(&table).num_threshold == BAI_SIM_TABLE_RUNS);
+
+  // That takes the arms being similar. Otherwise they are told apart only by
+  // the one wrong result in a hundred that the threshold allows, when one arm
+  // has more samples than the other.
+  table.arms_are_similar = false;
+  assert(run_sim_tables(&table).num_threshold <= BAI_SIM_TABLE_RUNS / 50);
 }
 
 typedef struct BAITestArgs {
@@ -961,6 +1018,7 @@ void test_bai(void) {
     test_bai_paired_z();
     test_bai_paired_z_correlated();
     test_bai_near_certain_wins();
+    test_bai_similar_arms();
     const int num_threads[] = {1, 11};
     const int num_thread_tests = sizeof(num_threads) / sizeof(int);
     for (int i = 0; i < num_thread_tests; i++) {

@@ -74,7 +74,7 @@ for 6a and 6d, that holds only for this round, against this leader.
 |---|---|---|---|
 | 6a | Was it already found to be dominated? (cached) | Out for good | **NEW** |
 | 6b | Is the leader better than it, at the stopping confidence? | Out: beaten | **CHANGED:** uses [honest error bars](#steps-5-and-6b-in-detail-honest-error-bars) |
-| 6c | Is it similar to the leader, is the board **not** empty, do the two share at least 100 samples (`-similarsamples`), **and** do those show it is not better by more than a small margin ε (`-similarmargin`)? | Out: close enough | **CHANGED** |
+| 6c | Is it similar to the leader, is the board **not** empty, do the two share at least 100 samples (`-prunesamples`), **and** do those show it is not better by more than a small margin ε (`-prunemargin`)? | Out: close enough | **CHANGED** |
 | 6d | First time it gets this far: does the dominance test find a play that dominates it? | Out for good | **NEW** |
 | | None of these | Still a contender | |
 
@@ -107,7 +107,7 @@ plays' sample counts even out, because only shared samples cancel luck.
 
 **Step 10. Return the play with the best mean.** **CHANGED:** never a dominated
 play. With `-uspread 0`, plays within `-cutoff` of 0% or 100% are still ranked by
-spread, but only those with at least `-similarsamples` samples. If the sim stopped at
+spread, but only those with at least `-prunesamples` samples. If the sim stopped at
 step 7, a similar play that was ruled out by 6c can be better than the returned one by
 at most ε, at the stopping confidence.
 
@@ -409,8 +409,8 @@ Names of new settings are proposals. Values are in percentage points, like
 
 | Setting | Status | Default today | Proposed | Used in | What it does |
 |---|---|---|---|---|---|
-| `-similarmargin` | **NEW** | | 0.25 | 6c, 8 | ε: how much better a similar play may be and still be ruled out |
-| `-similarsamples` | **NEW** | | 100 | 6c, 4, 10 | Shared samples needed before 6c can rule a play out |
+| `-prunemargin` | **NEW** | | 0.25 | 6c, 8 | ε: how much better a similar play may be and still be ruled out |
+| `-prunesamples` | **NEW** | | 100 | 6c, 4, 10 | Shared samples needed before 6c can rule a play out |
 | `-certainmargin` | **NEW** | | 0.5 | 5 | How close to 0% or 100% counts as certain |
 | `-similarplays` | **NEW**, only if the count limit ships | | off | 8 | X: the most similar plays that can be challengers |
 | `-minplayiterations` | **CHANGED** | 500; 50 with `-rlamc on` | 1 | 3 | Rollouts every play gets before any play is ruled out |
@@ -430,7 +430,7 @@ The dominance test has no setting. It is a proof, so there is no accuracy to tra
 
 ### New settings
 
-**`-similarmargin`** (0.25)
+**`-prunemargin`** (0.25)
 
 - *Setting the default:* run 0, 0.1, 0.25 and 0.5 (builds D1 to D4). Take the largest
   value whose regret is not worse than that of 0. Larger values only save time.
@@ -442,7 +442,7 @@ The dominance test has no setting. It is a proof, so there is no accuracy to tra
   0.25 win%. At the default `-uspread 0.5` it is 0.375 win% when spread is equal, or
   about 3 points of spread when win% is equal in a close game.
 
-**`-similarsamples`** (100)
+**`-prunesamples`** (100)
 
 - *Setting the default:* run 30, 100 and 300 at the chosen margin. Take the smallest
   value at which 6c wrongly drops a play no more often than `-scondition` allows. 100
@@ -509,7 +509,7 @@ The dominance test has no setting. It is a proof, so there is no accuracy to tra
 | You want | Change |
 |---|---|
 | A faster answer, slightly less accurate | Lower `-scondition`, then `-tlim` |
-| Never to drop a play for being similar | `-similarsamples` very high |
+| Never to drop a play for being similar | `-prunesamples` very high |
 | To choose between two particular plays | `snoprune` with both |
 | Recursive sims of won games to finish sooner | Raise `-certainmargin` |
 | Good numbers for every play | Raise `-minplayiterations`, or `-sr rr` |
@@ -544,7 +544,7 @@ is recorded here.
 | 1. Evaluation | `simprunefreq`, `simpruneref` and `simprune`. No engine change. | `test/sim_prune_test.c` | **Done:** [results](#stage-1-how-often-it-matters) |
 | 2. Honest error bars | Steps 5 and 6b, the variance in step 8, the shown error in step 11, `-certainmargin` | `bai.h`, `sim_results.c`, `sim_string.c`, `config.c` | **Done:** [results](#stage-2-honest-error-bars) |
 | 3. Dominated plays | Steps 4, 6a, 6d and 10, and their `X` in step 11 | new `src/impl/play_dominance.{c,h}`, `bai.h`, `random_variable.{c,h}`, `sim_results.c`, `sim_string.c` | **Done:** sound, but the case is rare: [results](#stage-3-dominated-plays) |
-| 4. Similar plays | Steps 6c, 8, 9 and their `X` in step 11, `-similarmargin`, `-similarsamples` | `bai.h`, `random_variable.{c,h}`, `sim_string.c`, `config.c` | Not started |
+| 4. Similar plays | Steps 6c, 8, 9 and their `X` in step 11, `-prunemargin`, `-prunesamples` | `bai.h`, `random_variable.{c,h}`, `sim_string.c`, `config.c` | Not started |
 | 5. Minimum of 1 | The defaults in step 3, and the floor of 2 samples in `simmer.c` | `config.c`, `rlamc_args.h`, `simmer.c` | Not started |
 
 Stage 5 depends on stage 2.
@@ -617,8 +617,8 @@ chosen play against a high-budget reference. Changes:
 | A (main) | | | | | 500 |
 | B | yes | | | | 500 |
 | C | yes | yes | | | 500 |
-| D1, D2, D3 | yes | yes | `-similarmargin` 0.1, 0.25, 0.5 | | 500 |
-| D4 | yes | yes | `-similarmargin` 0: exactly equal | | 500 |
+| D1, D2, D3 | yes | yes | `-prunemargin` 0.1, 0.25, 0.5 | | 500 |
+| D4 | yes | yes | `-prunemargin` 0: exactly equal | | 500 |
 | D5 | yes | yes | best ε, same hooks required | | 500 |
 | D6 | yes | yes | best ε, for every play | | 500 |
 | E1, E2 | yes | yes | best of D | X = 2, 3 | 500 |
@@ -626,7 +626,7 @@ chosen play against a high-budget reference. Changes:
 
 A minimum of 500 would use up a small budget on its own, so A to E run to the
 stopping threshold as well as at the small budget, where the minimum is 10. F is
-compared at equal time. The D builds use `-similarsamples 100`; the best of them is
+compared at equal time. The D builds use `-prunesamples 100`; the best of them is
 repeated at 30 and 300.
 
 Positions, not decisions, are the independent unit. Choose ε and X on half of

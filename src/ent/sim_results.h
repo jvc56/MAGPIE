@@ -65,6 +65,9 @@ double simmed_play_get_win_pct_sem(const SimmedPlay *simmed_play);
 // Whether the sim found another of its plays to be worth at least as much
 // whatever happens.
 bool simmed_play_get_is_dominated(const SimmedPlay *simmed_play);
+// Whether the sim stopped with this play ruled out for being similar to its
+// best play, and shown to be no better by more than the margin for that.
+bool simmed_play_get_is_close_to_best(const SimmedPlay *simmed_play);
 // The rollouts behind the play's samples: a bag-cycled sample stands for its
 // rotations' rollouts, so this can exceed the stats' sample counts.
 uint64_t simmed_play_get_num_rollouts(const SimmedPlay *simmed_play);
@@ -133,6 +136,9 @@ SimmedPlay *sim_results_get_simmed_play(const SimResults *sim_results,
                                         int index);
 void sim_results_set_play_is_dominated(const SimResults *sim_results,
                                        int play_index);
+void sim_results_set_play_is_close_to_best(const SimResults *sim_results,
+                                           int play_index,
+                                           bool is_close_to_best);
 const Rack *sim_results_get_rack(const SimResults *sim_results);
 const Rack *sim_results_get_known_opp_rack(const SimResults *sim_results);
 BAIResult *sim_results_get_bai_result(const SimResults *sim_results);
@@ -166,9 +172,6 @@ SimmedPlay *sim_results_get_display_simmed_play(const SimResults *sim_results,
                                                 int play_index);
 bool sim_results_plays_are_similar(const SimResults *sim_results, int sp1_index,
                                    int sp2_index);
-bool sim_results_display_plays_are_similar(const SimResults *sim_results,
-                                           const int sp1_index,
-                                           const int sp2_index);
 int sim_results_get_best_move_index(const SimResults *sim_results);
 // Whether every play has a sample. A sim stopped before that has no best play
 // to report: see the definition.

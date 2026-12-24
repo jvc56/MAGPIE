@@ -3576,6 +3576,37 @@ static void help_entry_fill(const Config *config, int token,
       usages[0] = "<percent>";
       text = "Specifies certainmargin for player 1 or 2 during autoplay.";
       break;
+    case ARG_TOKEN_PRUNE_MARGIN:
+      usages[0] = "<percent>";
+      examples[0] = "0.25";
+      examples[1] = "0";
+      text = "Plays that put the same tiles in the same place for the same "
+             "score are similar, and often sim nearly alike. A simulation "
+             "stops sampling a play that is similar to the best one, and "
+             "marks it X, once it is shown at the confidence of scondition to "
+             "be better by no more than this many percentage points of the "
+             "value that plays are ranked by. Raise it if simulations spend "
+             "too long on similar plays, and lower it to tell them apart. It "
+             "does not apply to opening plays. 0.25 by default.";
+      break;
+    case ARG_TOKEN_P1_PRUNE_MARGIN:
+    case ARG_TOKEN_P2_PRUNE_MARGIN:
+      usages[0] = "<percent>";
+      text = "Specifies prunemargin for player 1 or 2 during autoplay.";
+      break;
+    case ARG_TOKEN_PRUNE_SAMPLES:
+      usages[0] = "<samples>";
+      examples[0] = "100";
+      text = "Specifies how many samples a play and the best play must both "
+             "have before prunemargin can rule the play out. A play with "
+             "the same result as the best one on all of them is ruled out "
+             "whatever the margin. 100 by default.";
+      break;
+    case ARG_TOKEN_P1_PRUNE_SAMPLES:
+    case ARG_TOKEN_P2_PRUNE_SAMPLES:
+      usages[0] = "<samples>";
+      text = "Specifies prunesamples for player 1 or 2 during autoplay.";
+      break;
     case ARG_TOKEN_UTILITY_W_WINPCT:
       usages[0] = "<weight>";
       examples[0] = "1.0";
@@ -5735,21 +5766,47 @@ static void config_load_percent(const Config *config,
   }
 }
 
-// The shared setting overwrites both players' when given, and then each
-// player's own overrides it, as for the other sim settings.
+// The settings of BAIPruneOptions, for the shared options or one player's.
+typedef struct PruneOptionTokens {
+  arg_token_t certain_margin;
+  arg_token_t similar_margin;
+  arg_token_t similar_samples;
+} PruneOptionTokens;
+
+static const PruneOptionTokens config_prune_tokens = {
+    ARG_TOKEN_CERTAIN_MARGIN, ARG_TOKEN_PRUNE_MARGIN, ARG_TOKEN_PRUNE_SAMPLES};
+
+static const PruneOptionTokens config_player_prune_tokens[2] = {
+    {ARG_TOKEN_P1_CERTAIN_MARGIN, ARG_TOKEN_P1_PRUNE_MARGIN,
+     ARG_TOKEN_P1_PRUNE_SAMPLES},
+    {ARG_TOKEN_P2_CERTAIN_MARGIN, ARG_TOKEN_P2_PRUNE_MARGIN,
+     ARG_TOKEN_P2_PRUNE_SAMPLES}};
+
+static void config_load_prune_options_from(const Config *config,
+                                           const PruneOptionTokens *tokens,
+                                           BAIPruneOptions *prune_options,
+                                           ErrorStack *error_stack) {
+  config_load_percent(config, tokens->certain_margin,
+                      &prune_options->certain_margin, error_stack);
+  config_load_percent(config, tokens->similar_margin,
+                      &prune_options->similar_margin, error_stack);
+  config_load_uint64(config, tokens->similar_samples, 1,
+                     &prune_options->similar_samples, error_stack);
+}
+
+// The shared settings overwrite both players' when given, and then each
+// player's own override them, as for the other sim settings.
 static void config_load_prune_options(Config *config, ErrorStack *error_stack) {
-  config_load_percent(config, ARG_TOKEN_CERTAIN_MARGIN,
-                      &config->prune_options.certain_margin, error_stack);
+  config_load_prune_options_from(config, &config_prune_tokens,
+                                 &config->prune_options, error_stack);
   for (int player_index = 0; player_index < 2; player_index++) {
     BAIPruneOptions *player_options =
         &config->player_prune_options[player_index];
-    if (config_get_parg_value(config, ARG_TOKEN_CERTAIN_MARGIN, 0) != NULL) {
-      player_options->certain_margin = config->prune_options.certain_margin;
-    }
-    config_load_percent(config,
-                        player_index == 0 ? ARG_TOKEN_P1_CERTAIN_MARGIN
-                                          : ARG_TOKEN_P2_CERTAIN_MARGIN,
-                        &player_options->certain_margin, error_stack);
+    config_load_prune_options_from(config, &config_prune_tokens, player_options,
+                                   error_stack);
+    config_load_prune_options_from(config,
+                                   &config_player_prune_tokens[player_index],
+                                   player_options, error_stack);
   }
 }
 
@@ -18694,6 +18751,12 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_CERTAIN_MARGIN, "certainmargin", 1, 1);
   arg(ARG_TOKEN_P1_CERTAIN_MARGIN, "certainmargin1", 1, 1);
   arg(ARG_TOKEN_P2_CERTAIN_MARGIN, "certainmargin2", 1, 1);
+  arg(ARG_TOKEN_PRUNE_MARGIN, "prunemargin", 1, 1);
+  arg(ARG_TOKEN_P1_PRUNE_MARGIN, "prunemargin1", 1, 1);
+  arg(ARG_TOKEN_P2_PRUNE_MARGIN, "prunemargin2", 1, 1);
+  arg(ARG_TOKEN_PRUNE_SAMPLES, "prunesamples", 1, 1);
+  arg(ARG_TOKEN_P1_PRUNE_SAMPLES, "prunesamples1", 1, 1);
+  arg(ARG_TOKEN_P2_PRUNE_SAMPLES, "prunesamples2", 1, 1);
   arg(ARG_TOKEN_UTILITY_W_WINPCT, "uwin", 1, 1);
   arg(ARG_TOKEN_UTILITY_W_SPREAD, "uspread", 1, 1);
   arg(ARG_TOKEN_UTILITY_SPREAD_SCALE, "uspreadscale", 1, 1);
@@ -20113,6 +20176,34 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
       config_add_double_setting_to_string_builder(
           config, sb, arg_token,
           100.0 * config->player_prune_options[1].certain_margin);
+      break;
+    case ARG_TOKEN_PRUNE_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token, 100.0 * config->prune_options.similar_margin);
+      break;
+    case ARG_TOKEN_P1_PRUNE_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token,
+          100.0 * config->player_prune_options[0].similar_margin);
+      break;
+    case ARG_TOKEN_P2_PRUNE_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token,
+          100.0 * config->player_prune_options[1].similar_margin);
+      break;
+    case ARG_TOKEN_PRUNE_SAMPLES:
+      config_add_uint64_setting_to_string_builder(
+          config, sb, arg_token, config->prune_options.similar_samples);
+      break;
+    case ARG_TOKEN_P1_PRUNE_SAMPLES:
+      config_add_uint64_setting_to_string_builder(
+          config, sb, arg_token,
+          config->player_prune_options[0].similar_samples);
+      break;
+    case ARG_TOKEN_P2_PRUNE_SAMPLES:
+      config_add_uint64_setting_to_string_builder(
+          config, sb, arg_token,
+          config->player_prune_options[1].similar_samples);
       break;
     case ARG_TOKEN_UTILITY_W_WINPCT:
       config_add_double_setting_to_string_builder(config, sb, arg_token,

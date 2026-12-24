@@ -9,6 +9,7 @@
 #include "../ent/alias_method.h"
 #include "../ent/bag.h"
 #include "../ent/best_move_carry.h"
+#include "../ent/board.h"
 #include "../ent/cross_set_cache.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
@@ -73,6 +74,8 @@ typedef void (*rvs_apply_record_func_t)(const RandomVariables *, const uint64_t,
                                         const void *);
 
 typedef bool (*rvs_dominated_func_t)(RandomVariables *, const int, const int);
+typedef void (*rvs_close_to_best_func_t)(RandomVariables *, const int,
+                                         const bool);
 
 struct RandomVariables {
   uint64_t num_rvs;
@@ -81,6 +84,10 @@ struct RandomVariables {
   rvs_similar_func_t similar_func;
   // NULL when no arm can be known to be worth less than another.
   rvs_dominated_func_t dominated_func;
+  // NULL when the results don't keep which arms were close to the best.
+  rvs_close_to_best_func_t close_to_best_func;
+  // See rvs_can_prune_similar.
+  bool can_prune_similar;
   rvs_destroy_data_func_t destroy_data_func;
   rvs_get_best_arm_index_func_t get_best_arm_index_func;
   rvs_next_seed_func_t next_seed_func;
@@ -1070,6 +1077,13 @@ static bool rv_sim_is_dominated_by(RandomVariables *rvs, const int k,
   return true;
 }
 
+static void rv_sim_set_is_close_to_best(RandomVariables *rvs, const int k,
+                                        const bool is_close_to_best) {
+  const Simmer *simmer = (const Simmer *)rvs->data;
+  sim_results_set_play_is_close_to_best(simmer->sim_results, k,
+                                        is_close_to_best);
+}
+
 void rv_sim_destroy(RandomVariables *rvs) {
   Simmer *simmer = (Simmer *)rvs->data;
   rack_destroy(simmer->known_opp_rack);
@@ -1356,6 +1370,7 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
   rvs->sample_func = rv_sim_sample;
   rvs->similar_func = rv_sim_are_similar;
   rvs->dominated_func = rv_sim_is_dominated_by;
+  rvs->close_to_best_func = rv_sim_set_is_close_to_best;
   rvs->destroy_data_func = rv_sim_destroy;
   rvs->get_best_arm_index_func = rv_sim_get_best_arm_index;
   rvs->next_seed_func = rv_sim_next_seed;
@@ -1372,6 +1387,8 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
   ThreadControl *thread_control = sim_args->thread_control;
 
   simmer->root_game = sim_args->game;
+  rvs->can_prune_similar =
+      board_get_tiles_played(game_get_board(sim_args->game)) > 0;
   simmer->initial_player = game_get_player_on_turn_index(sim_args->game);
   const Player *player =
       game_get_player(sim_args->game, simmer->initial_player);
@@ -1447,6 +1464,8 @@ void rv_sim_reset(RandomVariables *rvs, const SimArgs *sim_args,
   rvs->num_rvs = move_list_get_count(sim_args->move_list);
 
   simmer->root_game = sim_args->game;
+  rvs->can_prune_similar =
+      board_get_tiles_played(game_get_board(sim_args->game)) > 0;
   simmer->initial_player = game_get_player_on_turn_index(sim_args->game);
   const Player *player =
       game_get_player(sim_args->game, simmer->initial_player);
@@ -1506,6 +1525,7 @@ typedef struct RVTable {
   uint64_t num_samples;
   double *samples;
   uint64_t *cursors;
+  bool arms_are_similar;
   cpthread_mutex_t mutex;
 } RVTable;
 
@@ -1526,10 +1546,10 @@ static double rv_table_sample(RandomVariables *rvs, const uint64_t k,
   return table->samples[k * table->num_samples + index];
 }
 
-static bool rv_table_are_similar(RandomVariables __attribute__((unused)) * rvs,
+static bool rv_table_are_similar(RandomVariables *rvs,
                                  const int __attribute__((unused)) i,
                                  const int __attribute__((unused)) j) {
-  return false;
+  return ((const RVTable *)rvs->data)->arms_are_similar;
 }
 
 static void rv_table_destroy(RandomVariables *rvs) {
@@ -1653,6 +1673,13 @@ static bool rv_subset_is_dominated_by(RandomVariables *rvs, const int k,
                              (int)rv_subset_base_arm(rvs, (uint64_t)other));
 }
 
+static void rv_subset_set_is_close_to_best(RandomVariables *rvs, const int k,
+                                           const bool is_close_to_best) {
+  rvs_set_is_close_to_best(((RVSubset *)rvs->data)->base,
+                           (int)rv_subset_base_arm(rvs, (uint64_t)k),
+                           is_close_to_best);
+}
+
 static void rv_subset_destroy(RandomVariables *rvs) { free(rvs->data); }
 
 static void rv_subset_point_at_base(RandomVariables *rvs,
@@ -1665,6 +1692,9 @@ static void rv_subset_point_at_base(RandomVariables *rvs,
   rvs->arms_share_seeds = base->arms_share_seeds;
   rvs->samples_are_unit = base->samples_are_unit;
   rvs->dominated_func = base->dominated_func ? rv_subset_is_dominated_by : NULL;
+  rvs->close_to_best_func =
+      base->close_to_best_func ? rv_subset_set_is_close_to_best : NULL;
+  rvs->can_prune_similar = base->can_prune_similar;
   rvs->next_seed_func = base->next_seed_func ? rv_subset_next_seed : NULL;
   rvs->peek_seed_func = base->peek_seed_func ? rv_subset_peek_seed : NULL;
   rvs->sample_into_record_func =
@@ -1687,6 +1717,8 @@ static void rv_subset_create(RandomVariables *rvs,
 RandomVariables *rvs_create(const RandomVariablesArgs *rvs_args) {
   RandomVariables *rvs = malloc_or_die(sizeof(RandomVariables));
   rvs->dominated_func = NULL;
+  rvs->close_to_best_func = NULL;
+  rvs->can_prune_similar = true;
   rvs->next_seed_func = NULL;
   rvs->peek_seed_func = NULL;
   rvs->arms_share_seeds = false;
@@ -1726,6 +1758,7 @@ RandomVariables *rvs_create(const RandomVariablesArgs *rvs_args) {
     rv_table_create(rvs, rvs_args->samples, rvs_args->num_samples);
     rvs->arms_share_seeds = rvs_args->table_is_sim;
     rvs->samples_are_unit = rvs_args->table_is_sim;
+    ((RVTable *)rvs->data)->arms_are_similar = rvs_args->table_arms_are_similar;
     break;
   }
   return rvs;
@@ -1835,6 +1868,17 @@ bool rvs_are_similar(RandomVariables *rvs, const int i, const int j) {
 
 bool rvs_is_dominated_by(RandomVariables *rvs, const int k, const int other) {
   return rvs->dominated_func != NULL && rvs->dominated_func(rvs, k, other);
+}
+
+bool rvs_can_prune_similar(const RandomVariables *rvs) {
+  return rvs->can_prune_similar;
+}
+
+void rvs_set_is_close_to_best(RandomVariables *rvs, const int k,
+                              const bool is_close_to_best) {
+  if (rvs->close_to_best_func != NULL) {
+    rvs->close_to_best_func(rvs, k, is_close_to_best);
+  }
 }
 
 uint64_t rvs_get_num_rvs(const RandomVariables *rvs) { return rvs->num_rvs; }

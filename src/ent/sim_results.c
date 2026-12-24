@@ -121,6 +121,9 @@ struct SimmedPlay {
   // Whether another play of the sim is worth at least as much whatever happens
   // (see rvs_is_dominated_by), so that this one is never the best.
   bool is_dominated;
+  // Whether the sim stopped having ruled this play out for being similar to
+  // its best play and no better by more than its margin.
+  bool is_close_to_best;
   int play_index_by_sort_type;
   XoshiroPRNG *prng;
   int num_alloc_plies;
@@ -203,6 +206,7 @@ SimmedPlay *simmed_play_create(const MoveList *move_list, int num_plies,
   }
   simmed_play->similarity_key = 0;
   simmed_play->is_dominated = false;
+  simmed_play->is_close_to_best = false;
   simmed_play->play_index_by_sort_type = i;
   simmed_play->cutoff = cutoff;
   simmed_play->utility_w_spread = 0.0;
@@ -237,6 +241,7 @@ SimmedPlay *simmed_play_reset(SimmedPlay *simmed_play,
   }
   simmed_play->similarity_key = 0;
   simmed_play->is_dominated = false;
+  simmed_play->is_close_to_best = false;
   simmed_play->play_index_by_sort_type = i;
   simmed_play->cutoff = cutoff;
   prng_seed(simmed_play->prng, seed);
@@ -334,6 +339,7 @@ void simmed_play_copy(SimmedPlay *dst, const SimmedPlay *src,
   dst->num_rollouts = src->num_rollouts;
   dst->similarity_key = src->similarity_key;
   dst->is_dominated = src->is_dominated;
+  dst->is_close_to_best = src->is_close_to_best;
   dst->play_index_by_sort_type = src->play_index_by_sort_type;
   for (int i = 0; i < num_plies; i++) {
     stat_copy(dst->ply_infos[i].score_stat, src->ply_infos[i].score_stat);
@@ -364,6 +370,7 @@ static SimmedPlay *simmed_play_duplicate(const SimmedPlay *src) {
   dst->num_rollouts = src->num_rollouts;
   dst->similarity_key = src->similarity_key;
   dst->is_dominated = src->is_dominated;
+  dst->is_close_to_best = src->is_close_to_best;
   dst->play_index_by_sort_type = src->play_index_by_sort_type;
   dst->num_alloc_plies = src->num_alloc_plies;
   dst->ply_infos = malloc_or_die(sizeof(PlyInfo) * src->num_alloc_plies);
@@ -1019,6 +1026,20 @@ void sim_results_set_play_is_dominated(const SimResults *sim_results,
   cpthread_mutex_unlock(&simmed_play->mutex);
 }
 
+bool simmed_play_get_is_close_to_best(const SimmedPlay *simmed_play) {
+  return simmed_play->is_close_to_best;
+}
+
+void sim_results_set_play_is_close_to_best(const SimResults *sim_results,
+                                           const int play_index,
+                                           const bool is_close_to_best) {
+  SimmedPlay *simmed_play =
+      sim_results_get_simmed_play(sim_results, play_index);
+  cpthread_mutex_lock(&simmed_play->mutex);
+  simmed_play->is_close_to_best = is_close_to_best;
+  cpthread_mutex_unlock(&simmed_play->mutex);
+}
+
 // Returns true if the sim results are ready and the display infos have been
 // updated and locked
 // Returns false otherwise
@@ -1062,14 +1083,6 @@ bool sim_results_simmed_plays_are_similar_internal(
         simmed_play_get_move(sp2), sim_results_get_rack(sim_results));
   }
   return sp1->similarity_key == sp2->similarity_key;
-}
-
-bool sim_results_display_plays_are_similar(const SimResults *sim_results,
-                                           const int sp1_index,
-                                           const int sp2_index) {
-  SimmedPlay *sp1 = sim_results_get_display_simmed_play(sim_results, sp1_index);
-  SimmedPlay *sp2 = sim_results_get_display_simmed_play(sim_results, sp2_index);
-  return sim_results_simmed_plays_are_similar_internal(sim_results, sp1, sp2);
 }
 
 bool sim_results_plays_are_similar(const SimResults *sim_results,
