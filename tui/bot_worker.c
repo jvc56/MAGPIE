@@ -65,12 +65,9 @@ enum {
   // this many leaves.
   INFERENCE_EQUITY_MARGIN = 5,
   INFERENCE_LEAVE_LIST_CAPACITY = 16,
-  // Rollouts every candidate gets before the sim may stop. BAI stops once
-  // the leader's mean win% is within the cutoff of 0 or 100%, and after
-  // one rollout per candidate some candidate often reads 100%: the sim
-  // then "finished" after that first round with meaningless numbers.
-  // The CLI's default (-minplayiterations).
-  SIM_MIN_PLAY_ITERATIONS = 500,
+  // Rollouts every candidate gets before BAI chooses which to sample. The
+  // CLI's default (-minplayiterations).
+  SIM_MIN_PLAY_ITERATIONS = 1,
   ENDGAME_PLIES = 25,
   // Effective "run until /stop" budget for resumed analysis. Large
   // enough to never fire in practice; the watchdog's interrupt (or
@@ -794,6 +791,7 @@ static bool run_sim(TuiGameState *state, double budget_sec, Move *out_move) {
   args.bai_options.time_limit_seconds = budget_sec;
   args.bai_options.num_threads = num_threads;
   args.bai_options.cutoff = 0.005;
+  args.bai_options.prune_options = bai_prune_options_default();
   args.bai_options.parent_worker_thread_index = 0;
   args.bai_options.arm_avoid_prune = NULL;
   args.bai_options.num_arm_avoid_prune = 0;
@@ -1747,6 +1745,7 @@ static void analysis_resume_sim(TuiGameState *state, TuiHistoryEntry *entry,
   args.bai_options.time_limit_seconds = analysis_time_limit(state);
   args.bai_options.num_threads = num_threads;
   args.bai_options.cutoff = 0.005;
+  args.bai_options.prune_options = bai_prune_options_default();
   args.bai_options.parent_worker_thread_index = 0;
   args.bai_options.arm_avoid_prune = NULL;
   args.bai_options.num_arm_avoid_prune = 0;

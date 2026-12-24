@@ -47,8 +47,8 @@ play with the best mean so far.
 needed and cached. No plays are compared yet.
 
 **Step 3. Give every play its minimum samples.** **CHANGED:** the default minimum
-becomes 1, down from 500 (50 for recursive sims). This comes last, once steps 5
-and 6b are shown to be safe with so few samples. Dominated plays get theirs too,
+becomes 1, down from 500 (50 for recursive sims), and a bag-cycled sim gives every play
+one cycle rather than two. Steps 5 and 6b are what make so few samples safe. Dominated plays get theirs too,
 so they still appear in the results.
 
 ### After each round of samples
@@ -107,7 +107,7 @@ plays' sample counts even out, because only shared samples cancel luck.
 
 **Step 10. Return the play with the best mean.** **CHANGED:** never a dominated
 play. With `-uspread 0`, plays within `-cutoff` of 0% or 100% are still ranked by
-spread, but only those with at least `-prunesamples` samples. If the sim stopped at
+spread, but only those with at least 30 samples. If the sim stopped at
 step 7, a similar play that was ruled out by 6c can be better than the returned one by
 at most ε, at the stopping confidence.
 
@@ -171,16 +171,15 @@ the same start square, direction, length, tiles used and score.
 | On an empty board | Same as any other turn | No effect |
 | Cost of calling two different plays similar | Unlimited: the better one may never be found | At most ε |
 
-**Should hooks count?** Not in the first version. The pilot suggests hooks do not say
+**Should hooks count?** No. The pilot suggests hooks do not say
 which similar plays are really close. JUG takes an A or an S behind it and GJU only an
 S, wherever they are played. Yet the gap between them is 0.03 win% at 8F, 0.02 at 8G
 and 0.53 at 8H. A hook rule would treat all three alike. When a hook matters, the
 samples show it, and 6c then keeps both plays in.
 
-That is one pair on one board, so the evaluation tests two other definitions:
-
-- *Stricter:* similar plays must also take the same hooks at each end.
-- *Looser:* every play gets the head start of ε, and similarity is not used at all.
+That is one pair on one board. The measured loss from choosing the wrong similar play
+leaves a hook rule nothing to gain: see the [results](#stage-4-similar-plays), which also
+cover the opposite change, giving every play the head start of ε.
 
 ## The dominance test in detail
 
@@ -379,11 +378,11 @@ Near-certain wins: the WEeP position with the mover 60 points ahead, `-uspread 0
   speed. A closer pair runs to the limit.
 - **`-uspread`** above 0 (the default is 0.5) mostly hides the third problem, because
   spread keeps the leader's value below 100%. The fix applies either way.
-- **A count limit** is a possible addition, not part of the process above. The
+- **A count limit** was a possible addition, and was [not needed](#stage-4-similar-plays). The
   report suggested pruning only when there are at least X similar plays. Few
   similar plays cost little to settle, so 6c covers most of that. A large class
-  (many anagrams of a bingo) under a short time limit may still need it, so it is
-  tested as: only the best X similar plays by mean can be challengers.
+  (many anagrams of a bingo) under a short time limit was the case that might have needed
+  it: only the best X similar plays by mean would be challengers.
 - **Duplicate exchanges and passes** are the same play, not just similar, so all but
   one are ruled out at once, on an empty board too.
 - **`-scondition none`** has no confidence level for steps 5, 6b or 6c. Step 5 uses
@@ -402,17 +401,15 @@ Near-certain wins: the WEeP position with the mover 60 points ahead, `-uspread 0
 
 ## Settings
 
-Names of new settings are proposals. Values are in percentage points, like
-`-cutoff`, so 0.25 means 0.25 out of 100.
+Values are in percentage points, like `-cutoff`, so 0.1 means 0.1 out of 100.
 
 ### At a glance
 
-| Setting | Status | Default today | Proposed | Used in | What it does |
+| Setting | Status | Default before | Default now | Used in | What it does |
 |---|---|---|---|---|---|
-| `-prunemargin` | **NEW** | | 0.25 | 6c, 8 | ε: how much better a similar play may be and still be ruled out |
-| `-prunesamples` | **NEW** | | 100 | 6c, 4, 10 | Shared samples needed before 6c can rule a play out |
+| `-prunemargin` | **NEW** | | 0.1 | 6c, 8 | ε: how much better a similar play may be and still be ruled out |
+| `-prunesamples` | **NEW** | | 100 | 6c | Shared samples needed before 6c can rule a play out |
 | `-certainmargin` | **NEW** | | 0.5 | 5 | How close to 0% or 100% counts as certain |
-| `-similarplays` | **NEW**, only if the count limit ships | | off | 8 | X: the most similar plays that can be challengers |
 | `-minplayiterations` | **CHANGED** | 500; 50 with `-rlamc on` | 1 | 3 | Rollouts every play gets before any play is ruled out |
 | `-cutoff` | **CHANGED** | 0.005 | 0.005 | 10 | Plays this close to 0% or 100% are ranked by spread. It no longer stops the sim |
 | `-scondition` | *Unchanged* | 99 | 99 | 5, 6b, 6c | Confidence needed to rule a play out or call the result certain |
@@ -430,23 +427,23 @@ The dominance test has no setting. It is a proof, so there is no accuracy to tra
 
 ### New settings
 
-**`-prunemargin`** (0.25)
+**`-prunemargin`** (0.1)
 
-- *Setting the default:* run 0, 0.1, 0.25 and 0.5 (builds D1 to D4). Take the largest
-  value whose regret is not worse than that of 0. Larger values only save time.
+- *How the default was set:* 0, 0.1, 0.25, 0.5 and 1 were run on the positions with similar
+  plays. 0.1 is the largest value that gave up no more than 0 did. Larger values only save
+  time.
 - *Raise it* when sims spend too long on near-identical plays and you don't mind which
   you get.
 - *Lower it* when you are studying the choice between similar plays. At 0, a similar
   play goes out only if it is beaten or gave the same result on every shared sample.
-- *Units:* it applies to the value plays are ranked by. With `-uspread 0`, 0.25 is
-  0.25 win%. At the default `-uspread 0.5` it is 0.375 win% when spread is equal, or
-  about 3 points of spread when win% is equal in a close game.
+- *Units:* it applies to the value plays are ranked by. With `-uspread 0`, 0.1 is
+  0.1 win%. At the default `-uspread 0.5` it is 0.15 win% when spread is equal, or
+  about 1 point of spread when win% is equal in a close game.
 
 **`-prunesamples`** (100)
 
-- *Setting the default:* run 30, 100 and 300 at the chosen margin. Take the smallest
-  value at which 6c wrongly drops a play no more often than `-scondition` allows. 100
-  is the figure from the report.
+- *How the default was set:* 30, 100 and 300 gave up about the same, and 30 saved almost
+  nothing, so it stays at 100, the figure from the report.
 - *Raise it* if similar plays marked `X` turn out better in a longer sim. A very large
   value means similar plays are never ruled out for being similar.
 - *Lower it* for slow recursive sims, where 100 samples of two plays is a large share of
@@ -471,18 +468,12 @@ The dominance test has no setting. It is a proof, so there is no accuracy to tra
 - It has no effect in practice unless `-uspread` is 0. Otherwise spread keeps the value
   below 100%, and there is still spread to play for.
 
-**`-similarplays`** (off)
-
-- *Setting the default:* run 2 and 3 (builds E1 and E2). Without a clear saving in
-  rollouts, the setting is not added.
-- *Set it* when a rack has many anagrams of one bingo and the time limit is short.
-
 ### Changed settings
 
 **`-minplayiterations`** (500 or 50, to 1)
 
-- *Setting the default:* run 1, 10 and 50 against today's default at equal time (builds
-  F1 to F3). Take the lowest value with no more regret and no more false stops.
+- *How the default was set:* 1, 10, 50 and 500 chose equally good plays, and 1 did it with
+  the fewest rollouts: see the [results](#stage-5-a-minimum-of-1).
 - *Raise it* when you want dependable numbers for every play, not only the best few. It
   should no longer be needed to prevent a false 100%.
 - *Units:* rollouts, rounded up to a whole bag cycle, so 1 can mean up to 14.
@@ -524,12 +515,12 @@ from the average variance. The error-bar tests set them, and users should not ne
 
 - Each new setting also gets a version per player (`1` and `2`), as `-scondition` has, so
   that game pairs can compare values directly.
-- A saved `settings.txt` would keep the old `-minplayiterations 500`. Add it to
-  `config_stale_settings` and raise `CONFIG_SETTINGS_VERSION` to 4.
-- Settings can be shortened to an unambiguous prefix. Check that the new names don't
-  break short forms people use.
-- Update the help text. The help for `-cutoff` does not mention today that it stops the
-  sim.
+- A saved `settings.txt` does not keep `-minplayiterations`, so everyone gets the new
+  default without a change to the file's version.
+- Settings can be shortened to an unambiguous prefix. The new names leave `sim` for
+  `simulate`, which is why they don't start with `-similar`. `-ce` no longer means
+  `-census`, since it could also be `-certainmargin`.
+- The TUI's sims fill in their own options, and take the same defaults.
 
 ## Implementation
 
@@ -544,8 +535,8 @@ is recorded here.
 | 1. Evaluation | `simprunefreq`, `simpruneref` and `simprune`. No engine change. | `test/sim_prune_test.c` | **Done:** [results](#stage-1-how-often-it-matters) |
 | 2. Honest error bars | Steps 5 and 6b, the variance in step 8, the shown error in step 11, `-certainmargin` | `bai.h`, `sim_results.c`, `sim_string.c`, `config.c` | **Done:** [results](#stage-2-honest-error-bars) |
 | 3. Dominated plays | Steps 4, 6a, 6d and 10, and their `X` in step 11 | new `src/impl/play_dominance.{c,h}`, `bai.h`, `random_variable.{c,h}`, `sim_results.c`, `sim_string.c` | **Done:** sound, but the case is rare: [results](#stage-3-dominated-plays) |
-| 4. Similar plays | Steps 6c, 8, 9 and their `X` in step 11, `-prunemargin`, `-prunesamples` | `bai.h`, `random_variable.{c,h}`, `sim_string.c`, `config.c` | Not started |
-| 5. Minimum of 1 | The defaults in step 3, and the floor of 2 samples in `simmer.c` | `config.c`, `rlamc_args.h`, `simmer.c` | Not started |
+| 4. Similar plays | Steps 6c, 8, 9 and their `X` in step 11, `-prunemargin`, `-prunesamples` | `bai.h`, `random_variable.{c,h}`, `sim_string.c`, `config.c` | **Done:** [results](#stage-4-similar-plays) |
+| 5. Minimum of 1 | The defaults in step 3, and the floor of 2 samples in `simmer.c` | `config.c`, `rlamc_args.h`, `simmer.c`, `tui/bot_worker.c` | In progress |
 
 Stage 5 depends on stage 2.
 
@@ -738,3 +729,47 @@ the two apart.
 
 No key for the letters is kept, since comparing a play directly with the others takes no
 time next to a rollout.
+
+### Stage 4: similar plays
+
+All to the stopping threshold, at most 30,000 rollouts:
+
+| Minimum | Build | Lost | Same class | Rollouts |
+|---|---|---|---|---|
+| 500 | main | 0.008 ± 0.005 | 0.0032 ± 0.0028 | 14,230 |
+| | stage 2 | 0.009 ± 0.006 | 0.0031 ± 0.0028 | 16,110 |
+| | stage 4 | 0.006 ± 0.006 | 0.0004 ± 0.0004 | 17,427 |
+| 1 | main | 0.094 ± 0.091 | 0.0120 ± 0.0080 | 8,665 |
+| | stage 2 | 0.014 ± 0.007 | 0.0091 ± 0.0065 | 13,214 |
+| | stage 4 | 0.005 ± 0.005 | 0.0006 ± 0.0007 | 14,309 |
+
+Almost nothing is lost to choosing the wrong similar play any more, for 8% more rollouts
+than stage 2. No sim stopped on a false certain result.
+
+**The margin**, on the 16 positions with similar plays near the top, at a minimum of 1:
+
+| `-prunemargin` | `-prunesamples` | Lost | Same class | Rollouts |
+|---|---|---|---|---|
+| 0 | 100 | 0.008 ± 0.010 | 0.0011 | 19,173 |
+| **0.1** | **100** | 0.004 ± 0.004 | 0.0011 | 15,230 |
+| 0.25 | 100 | 0.015 ± 0.012 | 0.0074 | 12,323 |
+| 0.5 | 100 | 0.009 ± 0.006 | 0.0059 | 11,956 |
+| 1 | 100 | 0.014 ± 0.010 | 0.0059 | 11,936 |
+| 0.25 | 30 | 0.017 ± 0.012 | 0.0096 | 11,969 |
+| 0.25 | 300 | 0.014 ± 0.012 | 0.0063 | 13,306 |
+
+The intervals overlap, so this is a cautious choice more than a proven one: 0.1 is the
+largest margin that lost no more than 0. These 16 positions are also among the 78 above, so
+the margin was not checked on positions it wasn't chosen from. The openings are the same
+at every margin, as they should be.
+
+**Not built, because there is nothing left for them to gain:**
+
+- *The count limit.* It would save part of the 8%, and only at positions with many similar
+  plays.
+- *Requiring the same hooks.* It could only lower the 0.0006 lost within a class.
+
+**Not adopted: the margin for every play.** Without the similarity condition, a sim at a
+margin of 0.1 lost the same 0.004 with 13,527 rollouts in place of 14,439 (0.25: 0.006 with
+11,400 in place of 13,662). That saves 6%, but any two plays that are close would then stop
+the sim early, which is a larger change than the reports ask for.

@@ -25,6 +25,7 @@
 // SIMPRUNE_SETTINGS runs one set of settings in place of the table's, and
 // SIMPRUNE_KIND only the positions of one kind. SIMPRUNE_WIN_PCT_ONLY sims
 // every position for win% alone, and not only the won and lost ones.
+// SIMPRUNE_SEEDS is how many seeds each position is simmed with, up to 4.
 
 #include "sim_prune_test.h"
 
@@ -72,7 +73,7 @@ enum {
   SIMPRUNE_GAME_SEED = 90001,
   SIMPRUNE_REF_ITERS_PER_PLAY = 8000,
   SIMPRUNE_REF_SEED = 1000003,
-  SIMPRUNE_NUM_SEEDS = 4,
+  SIMPRUNE_MAX_SEEDS = 4,
   SIMPRUNE_MAX_MOVE_STRING = 64,
   SIMPRUNE_MAX_LINE = 1024,
   SIMPRUNE_MAX_POSITIONS = 128,
@@ -239,6 +240,15 @@ static int simprune_get_num_plays(void) {
       given != NULL ? (int)strtol(given, NULL, 10) : SIMPRUNE_NUM_PLAYS;
   assert(num_plays > 1 && num_plays <= SIMPRUNE_MAX_PLAYS);
   return num_plays;
+}
+
+// How many seeds each position is simmed with.
+static int simprune_get_num_seeds(void) {
+  const char *given = getenv("SIMPRUNE_SEEDS");
+  const int num_seeds =
+      given != NULL ? (int)strtol(given, NULL, 10) : SIMPRUNE_MAX_SEEDS;
+  assert(num_seeds > 0 && num_seeds <= SIMPRUNE_MAX_SEEDS);
+  return num_seeds;
 }
 
 // Whether the kind is one to measure.
@@ -607,12 +617,13 @@ static void simprune_decide(Config *config, const SimPruneVariant *variant,
   const bool false_stop = certain &&
                           chosen->win_pct > SIMPRUNE_FALSE_STOP_MARGIN &&
                           chosen->win_pct < 1.0 - SIMPRUNE_FALSE_STOP_MARGIN;
+  const int num_seeds = simprune_get_num_seeds();
   const double regret = 100.0 * (best_utility - chosen_utility);
   const double class_regret = 100.0 * (best_class_utility - chosen_utility);
   const double rollouts = (double)sim_results_get_iteration_count(sim_results);
-  outcome->regret += regret / SIMPRUNE_NUM_SEEDS;
-  outcome->class_regret += class_regret / SIMPRUNE_NUM_SEEDS;
-  outcome->rollouts += rollouts / SIMPRUNE_NUM_SEEDS;
+  outcome->regret += regret / num_seeds;
+  outcome->class_regret += class_regret / num_seeds;
+  outcome->rollouts += rollouts / num_seeds;
   outcome->num_false_stops += false_stop;
   outcome->num_best += regret <= 0.0;
   printf("SIMPRUNE decision variant=%s pos=%d kind=%s seed=%d regret=%.6f "
@@ -683,7 +694,7 @@ static void simprune_print_summary(const SimPruneVariant *variant,
   if (regret.count == 0) {
     return;
   }
-  const int num_decisions = regret.count * SIMPRUNE_NUM_SEEDS;
+  const int num_decisions = regret.count * simprune_get_num_seeds();
   printf("SIMPRUNE %-14s %-9s positions=%-3d regret=%.4f+/-%.4f "
          "class_regret=%.4f+/-%.4f rollouts=%-6.0f best=%.0f%% "
          "false_stops=%d/%d\n",
@@ -716,7 +727,7 @@ void test_sim_prune(void) {
       if (!simprune_kind_is_wanted(positions[pos_idx].kind)) {
         continue;
       }
-      for (int seed = 1; seed <= SIMPRUNE_NUM_SEEDS; seed++) {
+      for (int seed = 1; seed <= simprune_get_num_seeds(); seed++) {
         simprune_decide(config, variant, &positions[pos_idx], pos_idx, seed,
                         &outcomes[pos_idx]);
         outcomes[pos_idx].num_sims++;

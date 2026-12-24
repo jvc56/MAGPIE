@@ -4142,7 +4142,7 @@ static void test_rlamc_sim_defaults(void) {
   double standard_time_limit = 0.0;
   rlamc_test_sim_defaults("-rlamc false", &standard_minimum,
                           &standard_time_limit);
-  assert(standard_minimum == 500 && standard_time_limit == 60.0);
+  assert(standard_minimum == 1 && standard_time_limit == 60.0);
   uint64_t sample_minimum = 0;
   double time_limit = 0.0;
   rlamc_test_sim_defaults("-rlamc true", &sample_minimum, &time_limit);

@@ -2462,11 +2462,11 @@ static void add_sim_stop_help_arg(arg_token_t arg_token, const char **usages,
     break;
   case ARG_TOKEN_MIN_PLAY_ITERATIONS:
     usages[0] = "<min_play_iterations>";
-    examples[0] = "100";
+    examples[0] = "1";
     examples[1] = "500";
     *text = "Specifies the minimum number of iterations a candidate move must "
-            "receive when running simulations. 500 by default, or 50 with "
-            "rlamc on.";
+            "receive when running simulations. 1 by default. Raise it for "
+            "dependable numbers on every move, and not only the best few.";
     break;
   case ARG_TOKEN_P1_STOP_COND_PCT:
   case ARG_TOKEN_P2_STOP_COND_PCT:
@@ -4985,7 +4985,7 @@ static void config_set_sim_args_autoplay_census(const Config *config,
 // Sets the sim's recursive search args, and with RLAMC on, RLAMC's own
 // defaults for the per-play minimum and the time limit where the user has
 // set neither (RLAMC_DEFAULT_SIM_*): the standard sim's defaults suit its
-// fast rollouts, and with RLAMC's slow ones its 500-rollout minimum would
+// fast rollouts, and with RLAMC's slow ones a larger minimum would
 // keep BAI in round robin for the whole time limit. Likewise for the depth 0
 // search's surrogate capacity, rounds and plays handed on
 // (RLAMC_DEFAULT_LAMC_*), measured only with RLAMC's rollouts. Call after
@@ -11791,7 +11791,9 @@ void string_builder_add_move_record_type(StringBuilder *sb,
 enum {
   CONFIG_DEFAULT_NUM_PLAYS = 300,
   CONFIG_DEFAULT_SHPLIES = 2,
-  CONFIG_DEFAULT_MIN_PLAY_ITERATIONS = 500,
+  // The error bars allow for results a play has not shown yet, so one rollout
+  // is enough to start from (docs/similar-play-pruning-plan.md).
+  CONFIG_DEFAULT_MIN_PLAY_ITERATIONS = 1,
   CONFIG_DEFAULT_STOP_COND_PCT = 99,
   CONFIG_DEFAULT_TIME_LIMIT_SECONDS = 60,
   CONFIG_DEFAULT_EQ_MARGIN = 5,
