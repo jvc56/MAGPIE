@@ -48,7 +48,7 @@ Terms used below:
 |---|---|---|
 | Total clock left | Split evenly | How much to spend now and how much to save |
 | Increment, and the overtime at which the game is lost (MAGPIEdx) | Not used | How much to save, counting time still to come |
-| Fixed time a move, instead of a clock | Used as is | Same; no reason to stop early |
+| Fixed time a move (`choose 15`), instead of a clock | Used as is | Same; no reason to stop early |
 | Threads | Sim size | Everything that depends on time, converted separately for each solver if they scale differently |
 | Tiles in the bag | Solver, plays left | Also clock split, inference, sim size, LAMC, RLAMC |
 | Whether the opponent's rack is known, and any tiles returned after a phony | Skips inference; given to the sim only | Also given to the pre-endgame solver |
@@ -163,7 +163,7 @@ is in two parts:
 | Bag count with the human's rack hidden | Already fixed there (#1112) | Main takes the same fix, so both agree |
 | Tiles seen in a phony | Reach the sim only | Main: they also reach the pre-endgame solver |
 | Saving time, stopping early | `choose` gets only the time used and the total | Pass the increment, and the overtime at which the game is lost, so that saving time counts them |
-| Seconds a move in untimed games | The app picks them by guessing sim, pre-endgame or endgame from the bag | Pass the seconds for each stage, so PlayChooser's own choice gets the right one (see "Untimed games") |
+| Untimed games | Each search gets a time limit from the analysis settings, by the app's guess at sim, pre-endgame or endgame | Play as if on a very large clock (see "Untimed games") |
 | The panel showing what MAGPIE is doing | Shows the app's guess | `choose` reports what PlayChooser really did: solver, sizes, LAMC, RLAMC, inference, book |
 | The user's control | "Deeper rollouts (RLAMC)" switch for MAGPIE's play | Automatic, On or Off for RLAMC, inference, belief network and opening book. The rest stay automatic |
 
@@ -173,23 +173,41 @@ is in two parts:
 
 #### Untimed games
 
-Games in MAGPIEdx are untimed unless the user turns clocks on. PlayChooser already
-picks the move there, within time limits from the analysis settings:
+Games in MAGPIEdx are untimed unless the user turns clocks on. PlayChooser will play
+them as if it had a very large clock: **60 minutes for its side of the game** by
+default. The analysis time limits no longer apply to it.
 
-| Stage | Limit by default |
-|---|---|
-| Sim, 15 or more tiles in the bag | 15 s |
-| Sim, 5-14 tiles in the bag | 180 s, with RLAMC on |
-| Pre-endgame | 10 minutes |
-| Endgame | 5 minutes |
+Why a large clock and not the limits used today:
 
-- **These limits stay,** and so does the user's control over them. PlayChooser
-  decides everything else.
-- **Late sims keep the longer limit** whether or not PlayChooser picks RLAMC. Today
-  the app gives it only when RLAMC is on, so a sim without RLAMC would drop to 15 s
-  and MAGPIE could play worse there than it does now.
-- **Saving time and stopping early do nothing,** because there is no clock to save.
-  All the other features apply.
+- **One way to manage time.** Saving time and stopping early work in untimed games
+  too. The app no longer has to guess which search PlayChooser will run, or give RLAMC
+  a time of its own.
+- **Time goes where it is needed.** Today every move of a kind gets the same limit:
+  15 s for a sim, 180 s for a late one with RLAMC, 10 minutes for a pre-endgame and 5
+  for an endgame.
+
+Why not unlimited time:
+
+- A sim never finishes by itself. Between two nearly equal plays, it would run
+  forever.
+- A person is waiting for MAGPIE's move.
+
+How it works:
+
+- **It is not a real clock.** The app keeps count of the time MAGPIE has used and
+  passes it to `choose`, but does not show it. MAGPIE cannot lose on time or get a
+  penalty.
+- **If the 60 minutes run out,** MAGPIE still gets 30 s a move. On a real clock it
+  would fall back to a static play.
+- **The 60 minutes are a limit, not a target.** Stopping early ends the clear moves
+  sooner, and "Play now" still ends any search. With an even split the first move
+  could take about 5 minutes. That is much longer than today's 15 s.
+- **A hard pre-endgame could get less than today's 10 minutes:** about 5 with an even
+  split and nothing saved earlier. Saving time and stopping early should raise that.
+- **The user can change it.** One setting, "MAGPIE's thinking time in untimed games",
+  replaces the separate limits for each kind of search.
+- **Elsewhere nothing changes.** Autoplay without a clock (`-pc1 0`) still takes 5 s a
+  move, and `choose 15` still takes 15 s.
 
 ### How RLAMC is decided
 
@@ -206,8 +224,8 @@ picks the move there, within time limits from the analysis settings:
   moves of ordinary length. `-pcrlamc true` still will.
 - At bags 6 and 7, RLAMC showed no gain even with 240 ts, so `auto` does not use it
   above 5 tiles on moves of ordinary length.
-- **Very long late sims are separate.** An untimed game in MAGPIEdx gives them 180 s,
-  about 2,000 ts on 11 threads, and uses RLAMC. Step 6 tests that too.
+- **Very long late sims are separate.** In untimed games they can get 2,000 ts or
+  more, and MAGPIEdx uses RLAMC for them today. Step 6 tests that too.
 
 ### Left alone on purpose
 
@@ -438,12 +456,13 @@ If the size changes where LAMC is on, LAMC is checked once more at that size.
   about once in 8 games.
 - The 60 ts run adds about 2 hours if it is needed.
 - **The 2,000 ts run** (about 5.5 hours) stands for late sims in MAGPIEdx's untimed
-  games. MAGPIEdx uses RLAMC there today, so that is the behavior that stays: from
-  1,500 ts, `auto` uses RLAMC at bags 5-14 unless this run shows the ordinary sim is
-  better. With 50 positions it can only show differences of about 0.9 win% or more.
-- The cutoff is 1,500 and not 2,000 because 180 s on 11 threads is 1,980 ts, less what
-  the inference takes. Slower computers get less. Between 240 and 1,500 ts nothing is
-  tested, so there `auto` uses RLAMC only at bag 5, and only if it won at 240.
+  games. Today those get 180 s, which is about 2,000 ts on 11 threads, with RLAMC on.
+  That behavior stays: from 1,500 ts, `auto` uses RLAMC at bags 5-14 unless this run
+  shows the ordinary sim is better. With 50 positions it can only show differences of
+  about 0.9 win% or more.
+- The cutoff is 1,500 and not 2,000 to leave room for the inference and for computers
+  with fewer threads. Between 240 and 1,500 ts nothing is tested, so there `auto`
+  uses RLAMC only at bag 5, and only if it won at 240.
 
 ### 7. Opening book (about half an hour)
 
@@ -474,7 +493,7 @@ If the size changes where LAMC is on, LAMC is checked once more at that size.
   saving helps there depends on whether hard pre-endgames gain from still more
   time. So: 10 close positions at bags 3-4, comparing the solver's pick after
   1,000 ts with its pick after 3,000. If the picks rarely change, the even split
-  stays for long clocks.
+  stays for long clocks. The answer also applies to the 60 minutes of untimed games.
 - **What to expect:** saving for bags 1-5 looks promising. Saving much for the
   empty bag does not: in seven 60 s games on 10 threads, 10 of 11 such moves took
   under 0.45 s. One thread on a short clock may differ.
@@ -526,7 +545,7 @@ them are set now:
 **If the finished version is not ahead of #1150's,** that is reported here and
 explained before this PR is marked ready.
 
-### 10. MAGPIEdx (about 1 hour)
+### 10. MAGPIEdx (about 2 hours)
 
 Done on `gui-plan` in the companion PR, after step 9:
 
@@ -538,14 +557,14 @@ Done on `gui-plan` in the companion PR, after step 9:
   and Off work.
 - **Whole games** at 3 and 25 minutes a side, with and without an increment: no
   overruns, and the reported decisions match the clock.
-- **Untimed games:** each stage gets its limit from the settings, and a late sim gets
-  the longer one with RLAMC on, off or automatic.
+- **Whole untimed games:** no static plays for lack of time, no penalty, and the
+  longest and average wait for a move are reported.
 - **Limit:** these check that the features run. They do not measure strength again,
   or against people.
 
 ### Total
 
-About 39 hours of computer time, or up to 43 if steps 2 and 6 need their extra runs.
+About 40 hours of computer time, or up to 44 if steps 2 and 6 need their extra runs.
 This does not include writing the code, review or CI.
 
 ## Review comments on earlier PRs
