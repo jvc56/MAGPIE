@@ -1175,6 +1175,8 @@ static void census_rollout_gather_runs(const CensusRolloutTable *table,
       gathered = 0;
     }
   }
+  // With no runs, gathered is 0 and nothing is read.
+  // cppcheck-suppress uninitvar
   census_rollout_raise_bests(units, values, gathered, bests);
 }
 
