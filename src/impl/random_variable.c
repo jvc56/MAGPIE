@@ -87,6 +87,8 @@ struct RandomVariables {
   // Whether every arm's n-th sample uses the same seed (see
   // rvs_arms_share_seeds).
   bool arms_share_seeds;
+  // Whether every sample lies in [0, 1].
+  bool samples_are_unit;
   void *data;
 };
 
@@ -1333,6 +1335,7 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
   rvs->next_seed_func = rv_sim_next_seed;
   rvs->peek_seed_func = rv_sim_peek_seed;
   rvs->arms_share_seeds = true;
+  rvs->samples_are_unit = true;
   rvs->sample_into_record_func = rv_sim_sample_into_record;
   rvs->apply_record_func = rv_sim_apply_record;
   rvs->sample_record_size = sizeof(SimmedPlaySampleRecord);
@@ -1625,6 +1628,7 @@ static void rv_subset_point_at_base(RandomVariables *rvs,
   subset->arm_indices = rvs_args->arm_indices;
   subset->stats = rvs_args->subset_stats;
   rvs->arms_share_seeds = base->arms_share_seeds;
+  rvs->samples_are_unit = base->samples_are_unit;
   rvs->next_seed_func = base->next_seed_func ? rv_subset_next_seed : NULL;
   rvs->peek_seed_func = base->peek_seed_func ? rv_subset_peek_seed : NULL;
   rvs->sample_into_record_func =
@@ -1649,6 +1653,7 @@ RandomVariables *rvs_create(const RandomVariablesArgs *rvs_args) {
   rvs->next_seed_func = NULL;
   rvs->peek_seed_func = NULL;
   rvs->arms_share_seeds = false;
+  rvs->samples_are_unit = false;
   rvs->sample_into_record_func = NULL;
   rvs->apply_record_func = NULL;
   rvs->sample_record_size = 0;
@@ -1682,6 +1687,8 @@ RandomVariables *rvs_create(const RandomVariablesArgs *rvs_args) {
     break;
   case RANDOM_VARIABLES_TABLE:
     rv_table_create(rvs, rvs_args->samples, rvs_args->num_samples);
+    rvs->arms_share_seeds = rvs_args->table_is_sim;
+    rvs->samples_are_unit = rvs_args->table_is_sim;
     break;
   }
   return rvs;
@@ -1772,6 +1779,10 @@ void rvs_apply_sample_record(const RandomVariables *rvs, const uint64_t k,
 
 bool rvs_arms_share_seeds(const RandomVariables *rvs) {
   return rvs->arms_share_seeds;
+}
+
+bool rvs_samples_are_unit(const RandomVariables *rvs) {
+  return rvs->samples_are_unit;
 }
 
 uint64_t rvs_next_seed(RandomVariables *rvs, const uint64_t k) {

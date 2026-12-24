@@ -36,6 +36,24 @@ typedef enum {
 #define BAI_SAMPLING_RULE_ROUND_ROBIN_STRING "rr"
 #define BAI_SAMPLING_RULE_TOP_TWO_IDS_STRING "tt"
 
+// How sure bai() must be of a result, beyond its delta, before it stops for
+// other reasons than every arm being beaten. Fractions of 1, not percentages.
+typedef struct BAIPruneOptions {
+  // The sim stops once the best arm is shown to be this close to 1, or every
+  // arm to be this close to 0. It never does at 0.
+  double certain_margin;
+} BAIPruneOptions;
+
+// The settings' defaults, in percentage points as the user gives them.
+#define BAI_DEFAULT_CERTAIN_MARGIN_PCT 0.5
+
+static inline BAIPruneOptions bai_prune_options_default(void) {
+  const BAIPruneOptions prune_options = {
+      .certain_margin = BAI_DEFAULT_CERTAIN_MARGIN_PCT / 100.0,
+  };
+  return prune_options;
+}
+
 typedef struct BAIOptions {
   bai_sampling_rule_t sampling_rule;
   bai_threshold_t threshold;
@@ -45,7 +63,10 @@ typedef struct BAIOptions {
   double time_limit_seconds;
   int num_threads;
   int parent_worker_thread_index;
+  // Plays whose win% are both this close to 0 or both this close to 1 rank by
+  // equity (see compare_simmed_plays). bai() does not read it.
   double cutoff;
+  BAIPruneOptions prune_options;
   // Array of arm indices to avoid pruning. NULL if none.
   // NOTE: bai() mutates this array in-place via swap-and-shrink during
   // sim_unpruned_to_winner. The caller must not rely on its contents

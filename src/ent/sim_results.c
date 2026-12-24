@@ -24,6 +24,16 @@
 #include <stdlib.h>
 #include <string.h>
 
+enum {
+  // The samples behind a win% within the cutoff of 0% or 100% for it to be
+  // trusted when plays are ranked.
+  SIM_RESULTS_MIN_PROVEN_SAMPLES = 30,
+};
+
+// A win% this close to 0 or 1 is too close for its samples' variance to be
+// trusted.
+#define SIM_RESULTS_LOW_WIN_PCT 0.05
+
 typedef struct PlyInfo {
   Stat *score_stat;
   Stat *bingo_stat;
@@ -908,6 +918,23 @@ static int compare_simmed_plays_pass_tiebreak(const SimmedPlay *play_a,
   return 0;
 }
 
+// Where a play's win% puts it when plays are ranked, higher being better:
+// within cutoff of 100%, between, or within cutoff of 0%. A play at either end
+// with too few samples to trust that ranks below the others there, so that one
+// that has won its only sample does not pass a proven one on its equity.
+static int simmed_play_win_pct_tier(const SimmedPlay *play,
+                                    const double win_pct_mean) {
+  const int is_proven =
+      play->exact_win_pct.num_samples >= SIM_RESULTS_MIN_PROVEN_SAMPLES ? 1 : 0;
+  if (is_win_pct_at_upper_extreme(win_pct_mean, play->cutoff)) {
+    return 3 + is_proven;
+  }
+  if (is_win_pct_at_lower_extreme(win_pct_mean, play->cutoff)) {
+    return is_proven;
+  }
+  return 2;
+}
+
 int compare_simmed_plays(const void *a, const void *b) {
   const SimmedPlay *play_a = *(SimmedPlay *const *)a;
   const SimmedPlay *play_b = *(SimmedPlay *const *)b;
@@ -929,9 +956,12 @@ int compare_simmed_plays(const void *a, const void *b) {
 
   const double win_pct_mean_a = exact_mean_get_unit(&play_a->exact_win_pct);
   const double win_pct_mean_b = exact_mean_get_unit(&play_b->exact_win_pct);
-  const double cutoff = play_a->cutoff;
-  if (are_win_pcts_within_cutoff_or_equal(win_pct_mean_a, win_pct_mean_b,
-                                          cutoff)) {
+  const int tier_a = simmed_play_win_pct_tier(play_a, win_pct_mean_a);
+  const int tier_b = simmed_play_win_pct_tier(play_b, win_pct_mean_b);
+  if (tier_a != tier_b) {
+    return tier_b - tier_a;
+  }
+  if (tier_a != 2 || win_pct_mean_a == win_pct_mean_b) {
     const double equity_mean_a = exact_mean_get_equity(&play_a->exact_equity);
     const double equity_mean_b = exact_mean_get_equity(&play_b->exact_equity);
     // Compare by equity_stat->mean
@@ -944,13 +974,24 @@ int compare_simmed_plays(const void *a, const void *b) {
     return compare_simmed_plays_pass_tiebreak(play_a, play_b);
   }
 
-  if (win_pct_mean_a > win_pct_mean_b) {
-    return -1;
+  return win_pct_mean_a > win_pct_mean_b ? -1 : 1;
+}
+
+// The standard error of the play's mean win%. Near 0% and 100% the samples
+// alone understate it, down to 0 for a play that has won them all, so there
+// it is worked out as if one more sample had gone the other way.
+double simmed_play_get_win_pct_sem(const SimmedPlay *simmed_play) {
+  const double sem = stat_get_sem(simmed_play->win_pct_stat);
+  const double mean = stat_get_mean(simmed_play->win_pct_stat);
+  const double num_samples =
+      (double)stat_get_num_samples(simmed_play->win_pct_stat);
+  if (num_samples < 1.0 || (mean > SIM_RESULTS_LOW_WIN_PCT &&
+                            mean < 1.0 - SIM_RESULTS_LOW_WIN_PCT)) {
+    return sem;
   }
-  if (win_pct_mean_a < win_pct_mean_b) {
-    return 1;
-  }
-  return 0;
+  const double distance =
+      (mean > 0.5 ? mean : 1.0 - mean) / (num_samples + 1.0);
+  return sqrt(sem * sem + distance * distance);
 }
 
 // Returns true if the sim results are ready and the display infos have been
@@ -1020,7 +1061,8 @@ bool sim_results_plays_are_similar(const SimResults *sim_results,
 // ZERO spread weight the sample utility is the raw 0/0.5/1 win outcome, which
 // loses its gradient whenever win% saturates (decided games: every arm's mean
 // is ~0 or ~1) or ties exactly; the comparator's win%-within-cutoff tiebreak on
-// mean equity recovers spread at no win% cost.
+// mean equity recovers spread at no win% cost, among the plays with enough
+// samples to trust a win% that extreme.
 // Not thread safe, assumes the sim is finished.
 int sim_results_get_best_move_index(const SimResults *sim_results) {
   const int num_simmed_plays = sim_results_get_number_of_plays(sim_results);

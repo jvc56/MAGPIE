@@ -19,6 +19,8 @@
 //
 // The positions, candidates and seeds are the same for every build, and each
 // decision is printed, so builds can be compared decision by decision.
+// SIMPRUNE_SETTINGS runs one set of settings in place of the table's, and
+// SIMPRUNE_KIND only the positions of one kind.
 
 #include "sim_prune_test.h"
 
@@ -523,6 +525,7 @@ static int simprune_find_play(const Config *config,
 }
 
 typedef struct SimPruneOutcome {
+  int num_sims;
   double regret;
   double class_regret;
   double rollouts;
@@ -630,6 +633,9 @@ static void simprune_print_summary(const SimPruneVariant *variant,
       continue;
     }
     const SimPruneOutcome *outcome = &outcomes[pos_idx];
+    if (outcome->num_sims == 0) {
+      continue;
+    }
     simprune_moments_add(&regret, outcome->regret);
     simprune_moments_add(&class_regret, outcome->class_regret);
     simprune_moments_add(&rollouts, outcome->rollouts);
@@ -660,14 +666,26 @@ void test_sim_prune(void) {
   SimPruneOutcome *outcomes =
       malloc_or_die(sizeof(SimPruneOutcome) * SIMPRUNE_MAX_POSITIONS);
   Config *config = simprune_create_config();
-  for (int variant_idx = 0; variant_idx < (int)NUMBER_OF_SIMPRUNE_VARIANTS;
-       variant_idx++) {
-    const SimPruneVariant *variant = &simprune_variants[variant_idx];
+  // To try one set of settings, or one kind of position, in place of them all.
+  const SimPruneVariant given_variant = {"given", getenv("SIMPRUNE_SETTINGS")};
+  const bool has_given_variant = given_variant.settings != NULL;
+  const char *given_kind = getenv("SIMPRUNE_KIND");
+  const int num_variants =
+      has_given_variant ? 1 : (int)NUMBER_OF_SIMPRUNE_VARIANTS;
+  for (int variant_idx = 0; variant_idx < num_variants; variant_idx++) {
+    const SimPruneVariant *variant =
+        has_given_variant ? &given_variant : &simprune_variants[variant_idx];
     for (int pos_idx = 0; pos_idx < num_positions; pos_idx++) {
       outcomes[pos_idx] = (SimPruneOutcome){0};
+      if (given_kind != NULL &&
+          !strings_equal(given_kind,
+                         simprune_kind_names[positions[pos_idx].kind])) {
+        continue;
+      }
       for (int seed = 1; seed <= SIMPRUNE_NUM_SEEDS; seed++) {
         simprune_decide(config, variant, &positions[pos_idx], pos_idx, seed,
                         &outcomes[pos_idx]);
+        outcomes[pos_idx].num_sims++;
       }
     }
     for (int kind_idx = 0; kind_idx <= NUMBER_OF_SIMPRUNE_KINDS; kind_idx++) {

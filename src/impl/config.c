@@ -203,6 +203,10 @@ struct Config {
   uint64_t min_play_iterations;
   double stop_cond_pct;
   double cutoff;
+  // When a sim may stop or drop a play before it is beaten: the shared
+  // settings, and each player's for autoplay.
+  BAIPruneOptions prune_options;
+  BAIPruneOptions player_prune_options[2];
   double utility_w_winpct;
   double utility_w_spread;
   double utility_spread_scale;
@@ -3555,6 +3559,23 @@ static void help_entry_fill(const Config *config, int token,
           "or both are within cutoff of 0.0, they are considered equivalent "
           "and tiebroken by equity. The default is 0.005.";
       break;
+    case ARG_TOKEN_CERTAIN_MARGIN:
+      usages[0] = "<percent>";
+      examples[0] = "0.5";
+      examples[1] = "0.1";
+      text = "Stops a simulation once its result is certain: when the best "
+             "play is shown, at the confidence of scondition, to win within "
+             "this many percentage points of 100%, or every play to win "
+             "within as many of 0%. Raise it if simulations of won games take "
+             "too long. 0 never stops for this reason. It matters with "
+             "uspread 0, since otherwise spread keeps the simmed value away "
+             "from 0% and 100%. 0.5 by default.";
+      break;
+    case ARG_TOKEN_P1_CERTAIN_MARGIN:
+    case ARG_TOKEN_P2_CERTAIN_MARGIN:
+      usages[0] = "<percent>";
+      text = "Specifies certainmargin for player 1 or 2 during autoplay.";
+      break;
     case ARG_TOKEN_UTILITY_W_WINPCT:
       usages[0] = "<weight>";
       examples[0] = "1.0";
@@ -4962,6 +4983,7 @@ void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
       config->sampling_rule, config->cutoff, config->utility_w_winpct,
       config->utility_w_spread, config->utility_spread_scale,
       config->sim_margin_forecast, &inference_args, sim_args);
+  sim_args->bai_options.prune_options = config->prune_options;
   sim_args->bag_cycle = config->sim_bag_cycle;
   sim_args->use_census_rollout = config->sim_census_rollout;
   config_set_sim_args_lamc(&config->lamc_args, config->sim_lamc, sim_args);
@@ -5699,6 +5721,38 @@ static int config_parse_int_list(const char *value, int min, int max_count,
 
 // The utility weights: the global ones, then each player's, which the global
 // ones set when given and the per-player ones then override.
+// Loads a setting given in percentage points as a fraction, if it was given.
+static void config_load_percent(const Config *config,
+                                const arg_token_t arg_token, double *fraction,
+                                ErrorStack *error_stack) {
+  if (config_get_parg_value(config, arg_token, 0) == NULL) {
+    return;
+  }
+  double percent = 0.0;
+  config_load_double(config, arg_token, 0, 100, &percent, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    *fraction = percent / 100.0;
+  }
+}
+
+// The shared setting overwrites both players' when given, and then each
+// player's own overrides it, as for the other sim settings.
+static void config_load_prune_options(Config *config, ErrorStack *error_stack) {
+  config_load_percent(config, ARG_TOKEN_CERTAIN_MARGIN,
+                      &config->prune_options.certain_margin, error_stack);
+  for (int player_index = 0; player_index < 2; player_index++) {
+    BAIPruneOptions *player_options =
+        &config->player_prune_options[player_index];
+    if (config_get_parg_value(config, ARG_TOKEN_CERTAIN_MARGIN, 0) != NULL) {
+      player_options->certain_margin = config->prune_options.certain_margin;
+    }
+    config_load_percent(config,
+                        player_index == 0 ? ARG_TOKEN_P1_CERTAIN_MARGIN
+                                          : ARG_TOKEN_P2_CERTAIN_MARGIN,
+                        &player_options->certain_margin, error_stack);
+  }
+}
+
 static void config_load_utility_weights(Config *config,
                                         ErrorStack *error_stack) {
   if (config_get_parg_value(config, ARG_TOKEN_UTILITY_W_WINPCT, 0)) {
@@ -6619,6 +6673,8 @@ void config_fill_autoplay_args(const Config *config,
       config->p1_utility_w_winpct, config->p1_utility_w_spread,
       config->p1_utility_spread_scale, config->p1_sim_margin_forecast,
       &p1_inference_args, &autoplay_args->p1_sim_args);
+  autoplay_args->p1_sim_args.bai_options.prune_options =
+      config->player_prune_options[0];
   autoplay_args->p1_sim_args.bag_cycle = config->p1_sim_bag_cycle;
   config_set_sim_args_lamc(&config->p1_lamc_args, config->p1_sim_lamc,
                            &autoplay_args->p1_sim_args);
@@ -6640,6 +6696,8 @@ void config_fill_autoplay_args(const Config *config,
       config->p2_utility_w_winpct, config->p2_utility_w_spread,
       config->p2_utility_spread_scale, config->p2_sim_margin_forecast,
       &p2_inference_args, &autoplay_args->p2_sim_args);
+  autoplay_args->p2_sim_args.bai_options.prune_options =
+      config->player_prune_options[1];
   autoplay_args->p2_sim_args.bag_cycle = config->p2_sim_bag_cycle;
   config_set_sim_args_lamc(&config->p2_lamc_args, config->p2_sim_lamc,
                            &autoplay_args->p2_sim_args);
@@ -12729,6 +12787,8 @@ static void config_contribute_reset_player_settings(Config *config,
   *(p1 ? &config->p1_min_play_iterations : &config->p2_min_play_iterations) =
       CONFIG_DEFAULT_MIN_PLAY_ITERATIONS;
   *(p1 ? &config->p1_threshold : &config->p2_threshold) = BAI_THRESHOLD_GK16;
+  // birdtest has no field for these.
+  config->player_prune_options[player_index] = bai_prune_options_default();
   *(p1 ? &config->p1_sampling_rule : &config->p2_sampling_rule) =
       BAI_SAMPLING_RULE_TOP_TWO_IDS;
   *(p1 ? &config->p1_eq_margin_inference : &config->p2_eq_margin_inference) =
@@ -13958,6 +14018,7 @@ void config_contribute_use_player_settings_for_analysis(Config *config,
   config->movegen_budget =
       p1 ? config->p1_movegen_budget : config->p2_movegen_budget;
   config->threshold = p1 ? config->p1_threshold : config->p2_threshold;
+  config->prune_options = config->player_prune_options[player_index];
   config->sampling_rule =
       p1 ? config->p1_sampling_rule : config->p2_sampling_rule;
   config->eq_margin_inference =
@@ -16362,6 +16423,11 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     config->cutoff = convert_user_cutoff_to_cutoff(user_cutoff);
   }
 
+  config_load_prune_options(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
   config_load_utility_weights(config, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
@@ -18625,6 +18691,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_SAMPLING_RULE, "sr", 1, 1);
   arg(ARG_TOKEN_THRESHOLD, "threshold", 1, 1);
   arg(ARG_TOKEN_CUTOFF, "cutoff", 1, 1);
+  arg(ARG_TOKEN_CERTAIN_MARGIN, "certainmargin", 1, 1);
+  arg(ARG_TOKEN_P1_CERTAIN_MARGIN, "certainmargin1", 1, 1);
+  arg(ARG_TOKEN_P2_CERTAIN_MARGIN, "certainmargin2", 1, 1);
   arg(ARG_TOKEN_UTILITY_W_WINPCT, "uwin", 1, 1);
   arg(ARG_TOKEN_UTILITY_W_SPREAD, "uspread", 1, 1);
   arg(ARG_TOKEN_UTILITY_SPREAD_SCALE, "uspreadscale", 1, 1);
@@ -18875,6 +18944,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->overtime_period_ms = 60000.0;
   config->p1_threshold = config->threshold;
   config->p2_threshold = config->threshold;
+  config->prune_options = bai_prune_options_default();
+  config->player_prune_options[0] = config->prune_options;
+  config->player_prune_options[1] = config->prune_options;
   config->p1_sampling_rule = config->sampling_rule;
   config->p2_sampling_rule = config->sampling_rule;
   config->p1_utility_w_winpct = config->utility_w_winpct;
@@ -20027,6 +20099,20 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_CUTOFF:
       config_add_double_setting_to_string_builder(
           config, sb, arg_token, convert_cutoff_to_user_cutoff(config->cutoff));
+      break;
+    case ARG_TOKEN_CERTAIN_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token, 100.0 * config->prune_options.certain_margin);
+      break;
+    case ARG_TOKEN_P1_CERTAIN_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token,
+          100.0 * config->player_prune_options[0].certain_margin);
+      break;
+    case ARG_TOKEN_P2_CERTAIN_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token,
+          100.0 * config->player_prune_options[1].certain_margin);
       break;
     case ARG_TOKEN_UTILITY_W_WINPCT:
       config_add_double_setting_to_string_builder(config, sb, arg_token,

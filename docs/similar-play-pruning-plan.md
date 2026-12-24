@@ -262,12 +262,17 @@ Two changes to the variance used in steps 5, 6b and 8:
 
 1. **Near 0% or 100%, allow for the result not seen yet.** For a play below 5% or
    above 95%, work out the variance as if one more sample had gone the other way,
-   and use that if it is larger than the measured one. After *n* straight wins the
-   error is then about 1/*n*: 5% after 20 samples, 1% after 100. When two plays are
-   compared on shared samples, the extra sample is one the leader loses and the
-   other play wins.
+   and add that to the measured one. The extra sample counts more as the threshold
+   rises (half of it), so that *n* straight wins show a win% above 1 − *c* only once
+   a play that wins 1 − *c* of the time would hardly ever have won them all. The error
+   shown to the user counts it once, which is about 1/*n* after *n* straight wins: 5%
+   after 20 samples, 1% after 100. When two plays are compared on shared samples, each
+   play that is near an end adds its own.
 2. **With very few samples, borrow from the other plays.** One sample has no
-   variance. Until a play has enough of its own, blend in the average variance of
+   variance, and two or three can lie close together by luck. The statistic allows for
+   a variance estimated from *n* samples, so that a play with one sample is never ruled
+   out and one with a few needs a very large gap. For choosing the challenger, blend in
+   the average variance of
    all plays in the sim, counted as a few extra samples.
 
 **The Bernoulli alternative.** The report suggests treating samples as weighted
@@ -278,9 +283,11 @@ p(1 − p) is about 500 times the measured variance, so the sim would need about
 500 times the samples. Change 1 uses the same idea only where the normal
 assumption fails. Both versions are evaluated.
 
-**What a certain result costs.** Being 99% sure that a play wins at least 99.5% of
-the time takes about 920 straight wins; for 99%, about 460. Only the leader needs
-them, not every play. Today's cutoff of 0.005% would take over 90,000, so step 5
+**What a certain result costs.** Showing that a play wins at least 99.5% of the time
+takes about 1,400 straight wins at the default confidence; for 99%, about 700. A single
+look would need a third fewer, but the sim looks after every round, and uses the
+stopping rule's threshold, which allows for that. When winning, only the leader needs
+them, not every play. Today's cutoff of 0.005% would take over 100,000, so step 5
 gets its own setting, `-certainmargin`, starting at 0.5%.
 
 ## The reports, worked through
@@ -455,13 +462,13 @@ The dominance test has no setting. It is a proof, so there is no accuracy to tra
   their time limit. No more than 1% of stops may be on a false 0% or 100%.
 - *Raise it* when recursive sims of won games take too long.
 - *Lower it* when the last fraction of a win% matters. At 0, step 5 never stops the sim.
-- *Cost:* straight wins the leader needs before the sim stops:
+- *Cost:* straight wins the leader needs before the sim stops, 30,000 samples in:
 
   | | `-scondition 95` | 99 | 99.9 |
   |---|---|---|---|
-  | `-certainmargin 1` | 300 | 460 | 690 |
-  | 0.5 | 600 | 920 | 1,380 |
-  | 0.1 | 3,000 | 4,600 | 6,900 |
+  | `-certainmargin 1` | 540 | 700 | 930 |
+  | 0.5 | 1,080 | 1,410 | 1,870 |
+  | 0.1 | 5,420 | 7,030 | 9,330 |
 
 - It has no effect in practice unless `-uspread` is 0. Otherwise spread keeps the value
   below 100%, and there is still spread to play for.
@@ -536,8 +543,8 @@ is recorded here.
 
 | Stage | Contents | Main files | Status |
 |---|---|---|---|
-| 1. Evaluation | Extend `simregret`; add the frequency count. No engine change. | `test/sim_regret_test.c` | Not started |
-| 2. Honest error bars | Steps 5 and 6b, the variance in step 8, the shown error in step 11, `-certainmargin` | `bai.h`, `sim_results.c`, `sim_string.c`, `config.c` | Not started |
+| 1. Evaluation | `simprunefreq`, `simpruneref` and `simprune`. No engine change. | `test/sim_prune_test.c` | **Done:** [results](#stage-1-how-often-it-matters) |
+| 2. Honest error bars | Steps 5 and 6b, the variance in step 8, the shown error in step 11, `-certainmargin` | `bai.h`, `sim_results.c`, `sim_string.c`, `config.c` | **Done:** [results](#stage-2-honest-error-bars) |
 | 3. Dominated plays | The letters key in step 2, steps 4, 6a, 6d and 10, and the `D` in step 11 | new `src/impl/play_dominance.{c,h}`, `bai.h`, `random_variable.{c,h}`, `sim_results.c`, `sim_string.c` | Not started |
 | 4. Similar plays | Steps 6c, 8, 9 and the `X` in step 11, `-similarmargin`, `-similarsamples` | `bai.h`, `random_variable.{c,h}`, `sim_string.c`, `config.c` | Not started |
 | 5. Minimum of 1 | The defaults in step 3, and the floor of 2 samples in `simmer.c` | `config.c`, `rlamc_args.h`, `simmer.c` | Not started |
@@ -666,3 +673,40 @@ arms are cheap. The reference is the largest run: 60 positions × 15 plays ×
 - **Wider error bars make sims longer** where many plays are close to 100%. `-certainmargin`
   is meant to pay for this. If it does not, `-uspread 0` sims of won
   positions will run to their limit.
+
+## Results
+
+All on CSW24 at 2 plies, 15 candidates, 78 positions and 4 seeds, against a reference
+of 8,000 rollouts a play. *Lost* is the win% given up against the reference's best play,
+in percentage points of the value the sim ranks by, with a 95% interval. *Same class* is
+the part lost to picking the wrong one of several similar plays. A *false stop* is a sim
+that called its result certain when the reference says otherwise.
+
+### Stage 1: how often it matters
+
+Over 3,633 turns of static self-play:
+
+| | No blank (3,105 turns) | Blank (528 turns) |
+|---|---|---|
+| Two similar plays in the top 5 | 14.0% | 40.5% |
+| A play similar to the best | 3.6% | 19.9% |
+| Same letters, blank placed differently, in the top 15 | none | 29.0% |
+| … and with different scores | none | 13.4% |
+
+### Stage 2: honest error bars
+
+| Sim | Build | Lost | Same class | Rollouts | False stops |
+|---|---|---|---|---|---|
+| Minimum 500, to the threshold | main | 0.008 ± 0.005 | 0.003 | 14,230 | 0 of 312 |
+| | stage 2 | 0.009 ± 0.006 | 0.003 | 16,110 | 0 of 312 |
+| Minimum 50, to the threshold | main | 0.017 ± 0.012 | 0.008 | 9,853 | 3 of 312 |
+| | stage 2 | 0.011 ± 0.006 | 0.006 | 13,095 | 0 of 312 |
+| Minimum 1, to the threshold | main | 0.094 ± 0.091 | 0.012 | 8,665 | 8 of 312 |
+| | stage 2 | 0.014 ± 0.007 | 0.009 | 13,214 | 0 of 312 |
+| Minimum 10, 1,500 rollouts | main | 0.110 ± 0.058 | 0.017 | 1,045 | 7 of 312 |
+| | stage 2 | 0.116 ± 0.082 | 0.018 | 1,419 | 0 of 312 |
+
+With a minimum of 1, a sim now gives up a seventh of what it did. It costs about as many
+rollouts as main does with a minimum of 500. Most of the added rollouts are in the
+positions simmed for win% alone where the mover is far ahead: main ended those on a false
+100%, or on a true one it had not yet shown.

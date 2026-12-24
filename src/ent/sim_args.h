@@ -161,7 +161,7 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->bai_options.sample_minimum = min_play_iterations;
   if (scond > 100 || threshold == BAI_THRESHOLD_NONE) {
     sim_args->bai_options.threshold = BAI_THRESHOLD_NONE;
-    // Unread while the threshold is NONE (only GK16 divides by it), but set
+    // Unread while the threshold is NONE (see BAI_DEFAULT_DELTA), but set
     // so no field is left to whatever the caller's storage happened to hold.
     sim_args->bai_options.delta = 1.0;
   } else {
@@ -172,6 +172,8 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->bai_options.sampling_rule = sampling_rule;
   sim_args->bai_options.num_threads = num_threads;
   sim_args->bai_options.cutoff = cutoff;
+  // The defaults; callers with settings of their own set them after.
+  sim_args->bai_options.prune_options = bai_prune_options_default();
   // This will be overwritten in autoplay
   sim_args->bai_options.parent_worker_thread_index = 0;
   sim_args->bai_options.arm_avoid_prune = NULL;

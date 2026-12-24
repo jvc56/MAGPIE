@@ -81,6 +81,9 @@ typedef struct RandomVariablesArgs {
   // RANDOM_VARIABLES_SUBSET only: where to accumulate the samples taken, or
   // NULL.
   RVSubsetStats *subset_stats;
+  // RANDOM_VARIABLES_TABLE only: whether the samples stand for a sim's, which
+  // lie in [0, 1] and share their luck between the arms at each ordinal.
+  bool table_is_sim;
 } RandomVariablesArgs;
 
 RandomVariables *rvs_create(const RandomVariablesArgs *rvs_args);
@@ -105,6 +108,8 @@ uint64_t rvs_next_seed(RandomVariables *rvs, uint64_t k);
 // different arms at one ordinal share their luck (common random numbers).
 // Sims' samples do; the test distributions' don't.
 bool rvs_arms_share_seeds(const RandomVariables *rvs);
+// True when every sample lies in [0, 1], as sims' do.
+bool rvs_samples_are_unit(const RandomVariables *rvs);
 // The seed rvs_next_seed would return for arm k after `ahead` more calls,
 // without advancing it, or RVS_SEED_UNRESERVED when this kind of random
 // variable does not draw from seeds. A sample drawn with a peeked seed is the

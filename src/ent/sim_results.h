@@ -59,6 +59,9 @@ uint64_t simmed_play_get_ply_info_count(const SimmedPlay *simmed_play,
                                         ply_info_count_t count_type);
 const Stat *simmed_play_get_equity_stat(const SimmedPlay *simmed_play);
 const Stat *simmed_play_get_win_pct_stat(const SimmedPlay *simmed_play);
+// The standard error of the mean win%, allowing near 0% and 100% for the
+// result the samples have not shown yet.
+double simmed_play_get_win_pct_sem(const SimmedPlay *simmed_play);
 // The rollouts behind the play's samples: a bag-cycled sample stands for its
 // rotations' rollouts, so this can exceed the stats' sample counts.
 uint64_t simmed_play_get_num_rollouts(const SimmedPlay *simmed_play);

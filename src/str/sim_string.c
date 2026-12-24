@@ -219,7 +219,7 @@ bool string_builder_add_sim_stats_with_display_lock(
     if (use_ucgi_format) {
       string_grid_set_cell(
           sg, curr_row, curr_col++,
-          get_formatted_string("%.4f", stat_get_sem(win_pct_stat) * 100));
+          get_formatted_string("%.4f", simmed_play_get_win_pct_sem(sp) * 100));
     }
 
     const Stat *equity_stat = simmed_play_get_equity_stat(sp);
