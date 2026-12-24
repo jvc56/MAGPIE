@@ -3,7 +3,9 @@
 
 #include "../def/equity_defs.h"
 #include "../util/io_util.h"
+#include "kwg.h"
 #include "pat_eval.h"
+#include "pat_features.h"
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -49,6 +51,8 @@ typedef struct PATBoardCache {
   PATBoardLayout layout;
   PATBoardCacheContext *contexts;
   PATBoardCacheTerm *terms;
+  // The hooks moves create, by lexicon: the players may have two.
+  PATHookSetCache *hook_sets[2];
 } PATBoardCache;
 
 static inline PATBoardCache *pat_board_cache_create(void) {
@@ -59,6 +63,10 @@ static inline PATBoardCache *pat_board_cache_create(void) {
       PAT_BOARD_CACHE_NUM_CONTEXTS, sizeof(PATBoardCacheContext));
   cache->terms = (PATBoardCacheTerm *)calloc_or_die(PAT_BOARD_CACHE_NUM_TERMS,
                                                     sizeof(PATBoardCacheTerm));
+  for (int lexicon_idx = 0; lexicon_idx < 2; lexicon_idx++) {
+    cache->hook_sets[lexicon_idx] =
+        (PATHookSetCache *)calloc_or_die(1, sizeof(PATHookSetCache));
+  }
   return cache;
 }
 
@@ -68,6 +76,8 @@ static inline void pat_board_cache_destroy(PATBoardCache *cache) {
   }
   free(cache->contexts);
   free(cache->terms);
+  free(cache->hook_sets[0]);
+  free(cache->hook_sets[1]);
   free(cache);
 }
 
@@ -76,6 +86,16 @@ static inline void pat_board_cache_destroy(PATBoardCache *cache) {
 static inline void pat_board_cache_reset(PATBoardCache *cache) {
   cache->salt++;
   cache->layout.ready = false;
+  cache->hook_sets[0]->kwg = NULL;
+  cache->hook_sets[1]->kwg = NULL;
+}
+
+// The hooks remembered for a lexicon: those already its own, or else the
+// first's while they are nobody's.
+static inline PATHookSetCache *
+pat_board_cache_get_hook_sets(const PATBoardCache *cache, const KWG *kwg) {
+  const KWG *first_kwg = cache->hook_sets[0]->kwg;
+  return cache->hook_sets[first_kwg == kwg || first_kwg == NULL ? 0 : 1];
 }
 
 #endif

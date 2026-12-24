@@ -214,6 +214,59 @@ static uint64_t pat_resolve_cross_set(const KWG *kwg,
   return cross_set;
 }
 
+static_assert(MAX_ALPHABET_SIZE <= 1 << PAT_HOOK_SET_LETTER_BITS &&
+                  (PAT_HOOK_SET_MAX_LETTERS + 1) * PAT_HOOK_SET_LETTER_BITS <
+                      64,
+              "a hook set's key must hold its letters");
+
+static inline int pat_hook_set_slot(uint64_t key) {
+  return (int)((key * UINT64_C(0x9E3779B97F4A7C15)) >>
+               (64 - PAT_HOOK_SET_CACHE_BITS));
+}
+
+// pat_resolve_cross_set under the words of either variant.
+static uint64_t pat_resolve_fresh_cross_set(const KWG *kwg, bool woadwage,
+                                            const MachineLetter *before,
+                                            int num_before,
+                                            const MachineLetter *after,
+                                            int num_after) {
+  if (woadwage) {
+    // before holds the tiles outward from the square; the cross set wants
+    // them in word order.
+    MachineLetter before_in_order[BOARD_DIM] = {0};
+    for (int before_idx = 0; before_idx < num_before; before_idx++) {
+      before_in_order[before_idx] = before[num_before - 1 - before_idx];
+    }
+    return kwg_compute_woadwage_cross_set(kwg, before_in_order, num_before,
+                                          after, num_after);
+  }
+  return pat_resolve_cross_set(kwg, before, num_before, after, num_after);
+}
+
+// pat_resolve_fresh_cross_set for no more letters than a key holds, by an
+// overlay that remembers its hooks.
+static __attribute__((noinline)) uint64_t pat_remembered_cross_set(
+    const KWG *kwg, const PATMoveOverlay *overlay, const MachineLetter *before,
+    int num_before, const MachineLetter *after, int num_after) {
+  // The letters outward from the square on each side, with a gap between the
+  // sides and a leading bit so that their number shows.
+  uint64_t key = 1;
+  for (int before_idx = 0; before_idx < num_before; before_idx++) {
+    key = (key << PAT_HOOK_SET_LETTER_BITS) | before[before_idx];
+  }
+  key <<= PAT_HOOK_SET_LETTER_BITS;
+  for (int after_idx = 0; after_idx < num_after; after_idx++) {
+    key = (key << PAT_HOOK_SET_LETTER_BITS) | after[after_idx];
+  }
+  const int slot = pat_hook_set_slot(key);
+  if (overlay->hook_sets->entries[slot].key != key) {
+    overlay->hook_sets->entries[slot].key = key;
+    overlay->hook_sets->entries[slot].cross_set = pat_resolve_fresh_cross_set(
+        kwg, overlay->woadwage, before, num_before, after, num_after);
+  }
+  return overlay->hook_sets->entries[slot].cross_set;
+}
+
 // The cross set of the empty square (row, col) on a dir lane after the
 // move, and the cross score to go with it: the perpendicular pattern
 // through the square, existing and fresh tiles alike. 0 means no letter fits
@@ -267,17 +320,68 @@ static uint64_t pat_fresh_cross_set(const KWG *kwg,
   if (num_before == 0 && num_after == 0) {
     return TRIVIAL_CROSS_SET;
   }
-  if (overlay->woadwage) {
-    // before holds the tiles outward from the square; the cross set wants
-    // them in word order.
-    MachineLetter before_in_order[BOARD_DIM] = {0};
-    for (int before_idx = 0; before_idx < num_before; before_idx++) {
-      before_in_order[before_idx] = before[num_before - 1 - before_idx];
-    }
-    return kwg_compute_woadwage_cross_set(kwg, before_in_order, num_before,
-                                          after, num_after);
+  if (overlay->hook_sets != NULL &&
+      num_before + num_after <= PAT_HOOK_SET_MAX_LETTERS) {
+    return pat_remembered_cross_set(kwg, overlay, before, num_before, after,
+                                    num_after);
   }
-  return pat_resolve_cross_set(kwg, before, num_before, after, num_after);
+  return pat_resolve_fresh_cross_set(kwg, overlay->woadwage, before, num_before,
+                                     after, num_after);
+}
+
+// The letters that fit a square with one tile beside it across the lane, just
+// before or just after it, and nothing beyond either. The overlay must
+// remember its hooks and not be woadwage's.
+static __attribute__((noinline)) uint64_t
+pat_lone_tile_cross_set(const PATMoveOverlay *overlay, MachineLetter letter,
+                        bool letter_is_before) {
+  uint64_t *known_set =
+      &overlay->hook_sets->lone_letter_sets[letter_is_before ? 1 : 0][letter];
+  if (*known_set == 0) {
+    *known_set = 1 | pat_resolve_cross_set(overlay->kwg, &letter,
+                                           letter_is_before ? 1 : 0, &letter,
+                                           letter_is_before ? 0 : 1);
+  }
+  return *known_set & ~(uint64_t)1;
+}
+
+// pat_fresh_cross_set for a square just past an end of the move's word, with
+// nothing on its other side, before it or after it: the word is all there is
+// across the lane. The overlay must remember its hooks, and the word must fit
+// their keys.
+static __attribute__((noinline)) uint64_t pat_word_end_cross_set(
+    const LetterDistribution *ld, const PATMoveOverlay *overlay,
+    bool word_is_before, int *cross_score_out) {
+  const int word_length = overlay->vertical
+                              ? overlay->row_end - overlay->row_start + 1
+                              : overlay->col_end - overlay->col_start + 1;
+  const Square *word_squares =
+      overlay->vertical
+          ? board_get_row_cache(overlay->lanes, overlay->col_start,
+                                BOARD_VERTICAL_DIRECTION) +
+                overlay->row_start
+          : board_get_row_cache(overlay->lanes, overlay->row_start,
+                                BOARD_HORIZONTAL_DIRECTION) +
+                overlay->col_start;
+  MachineLetter letters[PAT_HOOK_SET_MAX_LETTERS] = {0};
+  int cross_score = 0;
+  for (int letter_idx = 0; letter_idx < word_length; letter_idx++) {
+    // Outward from the square.
+    const int tile_idx =
+        word_is_before ? word_length - 1 - letter_idx : letter_idx;
+    MachineLetter letter = move_get_tile(overlay->move, tile_idx);
+    if (letter == PLAYED_THROUGH_MARKER) {
+      letter = square_get_letter(&word_squares[tile_idx]);
+    }
+    if (!get_is_blanked(letter)) {
+      cross_score += pat_letter_points(ld, letter);
+    }
+    letters[letter_idx] = get_unblanked_machine_letter(letter);
+  }
+  *cross_score_out = cross_score;
+  return pat_remembered_cross_set(overlay->kwg, overlay, letters,
+                                  word_is_before ? word_length : 0, letters,
+                                  word_is_before ? 0 : word_length);
 }
 
 // The extension set a floater run holding a fresh tile will have toward the
@@ -810,14 +914,17 @@ static inline void pat_lane_cover(PATLane *pat_lane, PATTripleLane *triple_lane,
   }
 }
 
-// Works out an empty square of a lane that a fresh tile comes beside, across
-// the lane.
-static void pat_lane_hook(PATLane *pat_lane, PATTripleLane *triple_lane,
-                          const Square *lane, const LetterDistribution *ld,
-                          const uint8_t *unseen_counts,
-                          const PATUnseenPlanes *unseen_planes, int dir,
-                          int lane_index, int position, bool score_channels,
-                          const PATMoveOverlay *overlay) {
+// Puts a fresh tile beside an empty square of a lane, across it. is_lone says
+// that across the lane the square has nothing on its other side, and beyond
+// the tile only the move's word, if that runs across the lane.
+// tile is read only then.
+static inline __attribute__((always_inline)) void
+pat_lane_hook(PATLane *pat_lane, PATTripleLane *triple_lane, const Square *lane,
+              const LetterDistribution *ld, const uint8_t *unseen_counts,
+              const PATUnseenPlanes *unseen_planes, int dir, int lane_index,
+              int position, MachineLetter tile, bool is_lone,
+              bool tile_is_before, bool score_channels,
+              const PATMoveOverlay *overlay) {
   bool dead;
   bool hooky;
   int flex;
@@ -826,8 +933,18 @@ static void pat_lane_hook(PATLane *pat_lane, PATTripleLane *triple_lane,
   const int col = pat_unit_col(dir, lane_index, position);
   if (overlay->kwg != NULL) {
     int cross_score = 0;
-    const uint64_t cross_set = pat_fresh_cross_set(
-        overlay->kwg, ld, overlay->lanes, dir, row, col, overlay, &cross_score);
+    uint64_t cross_set;
+    if (!is_lone) {
+      cross_set = pat_fresh_cross_set(overlay->kwg, ld, overlay->lanes, dir,
+                                      row, col, overlay, &cross_score);
+    } else if (overlay->vertical == (dir == BOARD_VERTICAL_DIRECTION)) {
+      cross_set = pat_lone_tile_cross_set(
+          overlay, get_unblanked_machine_letter(tile), tile_is_before);
+      cross_score = get_is_blanked(tile) ? 0 : pat_letter_points(ld, tile);
+    } else {
+      cross_set =
+          pat_word_end_cross_set(ld, overlay, tile_is_before, &cross_score);
+    }
     dead = cross_set == 0;
     hooky = !dead && cross_set != TRIVIAL_CROSS_SET;
     flex = hooky ? pat_planes_flex(unseen_planes, cross_set) : 0;
@@ -859,14 +976,12 @@ static void pat_lane_hook(PATLane *pat_lane, PATTripleLane *triple_lane,
   }
 }
 
-bool pat_load_lane_after_move(PATLane *pat_lane, PATTripleLane *triple_lane,
-                              const PATLane *lane_before,
-                              const PATTripleLane *triple_lane_before,
-                              const Square *lanes, const LetterDistribution *ld,
-                              const uint8_t *unseen_counts,
-                              const PATUnseenPlanes *unseen_planes, int dir,
-                              int lane_index, bool score_channels,
-                              const PATMoveOverlay *overlay) {
+bool pat_load_lane_after_move(
+    PATLane *pat_lane, PATTripleLane *triple_lane, const PATLane *lane_before,
+    const PATTripleLane *triple_lane_before, const PATLane *move_lane_before,
+    const Square *lanes, const LetterDistribution *ld,
+    const uint8_t *unseen_counts, const PATUnseenPlanes *unseen_planes, int dir,
+    int lane_index, bool score_channels, const PATMoveOverlay *overlay) {
   const int span_lo =
       overlay->vertical ? overlay->row_start : overlay->col_start;
   const int span_hi = overlay->vertical ? overlay->row_end : overlay->col_end;
@@ -930,11 +1045,41 @@ bool pat_load_lane_after_move(PATLane *pat_lane, PATTripleLane *triple_lane,
     }
     return true;
   }
+  if (overlay->hook_sets == NULL || overlay->woadwage) {
+    while (remaining != 0) {
+      const int position = pat_ctz(remaining);
+      remaining &= remaining - 1;
+      pat_lane_hook(pat_lane, triple_lane, lane, ld, unseen_counts,
+                    unseen_planes, dir, lane_index, position,
+                    ALPHABET_EMPTY_SQUARE_MARKER, false, false, score_channels,
+                    overlay);
+    }
+    return true;
+  }
+  // The squares where a tile of a move along the next lane, or the word of a
+  // move across this one, is all there is across: an unrestricted square has
+  // no tile on either side.
+  uint32_t lone_squares = 0;
+  if (!parallel) {
+    lone_squares = span_hi - span_lo < PAT_HOOK_SET_MAX_LETTERS
+                       ? ~(lane_before->items | lane_before->stops)
+                       : 0;
+  } else if (move_lane_before != NULL) {
+    lone_squares = ~(lane_before->items | lane_before->stops |
+                     move_lane_before->items | move_lane_before->stops);
+  }
+  const bool tile_is_before =
+      parallel ? move_lane < lane_index : span_hi < lane_index;
   while (remaining != 0) {
     const int position = pat_ctz(remaining);
     remaining &= remaining - 1;
+    const bool is_lone = ((lone_squares >> position) & 1) != 0;
     pat_lane_hook(pat_lane, triple_lane, lane, ld, unseen_counts, unseen_planes,
-                  dir, lane_index, position, score_channels, overlay);
+                  dir, lane_index, position,
+                  is_lone ? move_get_tile(overlay->move,
+                                          first_tile_idx + position - first)
+                          : ALPHABET_EMPTY_SQUARE_MARKER,
+                  is_lone, tile_is_before, score_channels, overlay);
   }
   return true;
 }
