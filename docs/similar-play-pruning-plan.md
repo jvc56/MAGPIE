@@ -515,8 +515,8 @@ from the average variance. The error-bar tests set them, and users should not ne
 - A saved `settings.txt` does not keep `-minplayiterations`, so everyone gets the new
   default without a change to the file's version.
 - Settings can be shortened to an unambiguous prefix. The new names leave `sim` for
-  `simulate`, which is why they don't start with `-similar`. `-ce` no longer means
-  `-census`, since it could also be `-certainmargin`.
+  `simulate`, which is why they don't start with `-similar`. `ce` is no longer
+  short for the `census` command, since it could also be `-certainmargin`.
 - The TUI's sims fill in their own options, and take the same defaults.
 
 ## Implementation
