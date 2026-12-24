@@ -74,6 +74,9 @@ typedef struct PATEvalContext {
   // Whether the game is woadwage, whose words may be two of kwg's run
   // together.
   bool woadwage;
+  // The hooks on kwg resolved so far, or NULL, the default after a load, to
+  // remember none. Set with pat_eval_context_set_hook_sets.
+  PATHookSetCache *hook_sets;
   Equity pre_penalty;
   // The premium squares walked, in row-major order within each class, and
   // which class each belongs to.
@@ -221,6 +224,12 @@ void pat_eval_context_set_utility(PATEvalContext *pat_eval_ctx, int margin,
 // words it spells.
 void pat_eval_context_set_kwg(PATEvalContext *pat_eval_ctx, const KWG *kwg,
                               game_variant_t variant);
+// Has the context remember the hooks it resolves in hook_sets, emptied first if
+// they are of another lexicon or variant than the context's, which
+// pat_eval_context_set_kwg must have set. The caller answers for the lexicon
+// staying alive and unchanged for as long as hook_sets names it.
+void pat_eval_context_set_hook_sets(PATEvalContext *pat_eval_ctx,
+                                    PATHookSetCache *hook_sets);
 // Builds the context static evaluation uses. Premium squares whose class has
 // no nonzero weight or that enabled_classes_mask excludes, and windows whose
 // tier has none or whose PAT_CLASS_MASK_WINDOWS bit is clear, are not walked:

@@ -13,10 +13,12 @@
 #include "../src/ent/board.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
+#include "../src/ent/kwg.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
 #include "../src/ent/pat.h"
 #include "../src/ent/pat_eval.h"
+#include "../src/ent/pat_features.h"
 #include "../src/ent/pat_lexicon.h"
 #include "../src/ent/player.h"
 #include "../src/ent/players_data.h"
@@ -53,6 +55,8 @@ enum {
   // how many moves of each turn, the most negative weight, and how many of the
   // best moves the games choose from.
   PAT_WALK_TEST_GAMES = 20,
+  // One game in this many has its boards scored with woadwage's words.
+  PAT_WALK_TEST_WOADWAGE_STRIDE = 5,
   PAT_WALK_TEST_MAX_TURNS = 40,
   PAT_WALK_TEST_MOVES_PER_TURN = 60,
   PAT_WALK_TEST_MAX_WEIGHT = 3000,
@@ -469,15 +473,22 @@ static void pat_walk_test_load(PATEvalContext *pat_eval_ctx,
 }
 
 // Checks the moves of one position under one set of settings, and returns how
-// many had another term than the position's.
+// many had another term than the position's. hook_sets has the hooks the games
+// so far have resolved: the terms must be the same with it and without, with
+// the words of either variant.
 static int assert_walks_match_scans(const Game *game, const MoveList *moves,
                                     PATWeights *const *weights,
                                     PATEvalContext *const *contexts,
-                                    const PATWalkTestSettings *settings) {
+                                    const PATWalkTestSettings *settings,
+                                    game_variant_t variant,
+                                    PATHookSetCache *hook_sets) {
+  const KWG *kwg = player_get_kwg(
+      game_get_player(game, game_get_player_on_turn_index(game)));
   for (int copy_idx = 0; copy_idx < 2; copy_idx++) {
     pat_walk_test_apply_settings(weights[copy_idx], settings);
     pat_walk_test_load(contexts[copy_idx], weights[copy_idx], game,
                        settings->opponent_rack_size);
+    pat_eval_context_set_kwg(contexts[copy_idx], kwg, variant);
   }
   const PATEvalContext *walked = contexts[0];
   const PATEvalContext *scanned = contexts[1];
@@ -503,11 +514,19 @@ static int assert_walks_match_scans(const Game *game, const MoveList *moves,
   int num_changed = 0;
   const int num_moves = move_list_get_count(moves);
   const int step = 1 + num_moves / PAT_WALK_TEST_MOVES_PER_TURN;
-  for (int move_idx = 0; move_idx < num_moves; move_idx += step) {
+  for (int move_idx = 0; move_idx < num_moves; move_idx++) {
     const Move *move = move_list_get_move(moves, move_idx);
+    // Every word too long for hook_sets, and a sample of the other plays.
+    if (move_idx % step != 0 &&
+        move_get_tiles_length(move) <= PAT_HOOK_SET_MAX_LETTERS) {
+      continue;
+    }
     Rack leave;
     get_leave_for_move(move, game, &leave);
     const Equity expected = pat_eval_move_penalty(scanned, move, &leave);
+    contexts[0]->hook_sets = NULL;
+    assert(pat_eval_move_penalty(walked, move, &leave) == expected);
+    pat_eval_context_set_hook_sets(contexts[0], hook_sets);
     assert(pat_eval_move_penalty(walked, move, &leave) == expected);
     pat_test_assert_capped_penalty(walked, move, &leave, expected);
     if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
@@ -618,10 +637,14 @@ static void test_pat_eval_walks_match_scans(void) {
   PATWeights *bound_weights = pat_test_create_prepared("eval_bounds", game);
   PATEvalContext *bound_context = malloc_or_die(sizeof(PATEvalContext));
   XoshiroPRNG *prng = prng_create(11);
+  PATHookSetCache *hook_sets = calloc_or_die(1, sizeof(PATHookSetCache));
   const int num_settings = (int)(sizeof(settings) / sizeof(settings[0]));
   int num_changed = 0;
   int num_tighter = 0;
   for (int game_idx = 0; game_idx < PAT_WALK_TEST_GAMES; game_idx++) {
+    const game_variant_t variant = game_idx % PAT_WALK_TEST_WOADWAGE_STRIDE == 1
+                                       ? GAME_VARIANT_WOADWAGE
+                                       : GAME_VARIANT_CLASSIC;
     pat_walk_test_set_weights(weights[0], prng, 0, PAT_NUM_FEATURES);
     for (int feature = 0; feature < PAT_NUM_FEATURES; feature++) {
       pat_set_weight(weights[1], feature, pat_get_weight(weights[0], feature));
@@ -634,7 +657,8 @@ static void test_pat_eval_walks_match_scans(void) {
       MoveList *moves = pat_eval_test_generate(game);
       for (int settings_idx = 0; settings_idx < num_settings; settings_idx++) {
         num_changed += assert_walks_match_scans(game, moves, weights, contexts,
-                                                &settings[settings_idx]);
+                                                &settings[settings_idx],
+                                                variant, hook_sets);
       }
       num_tighter += assert_lane_bounds_hold(
           game, moves, bound_weights, bound_context,
@@ -653,6 +677,15 @@ static void test_pat_eval_walks_match_scans(void) {
   }
   assert(num_changed > PAT_WALK_TEST_GAMES * PAT_WALK_TEST_MOVES_PER_TURN);
   assert(num_tighter > PAT_WALK_TEST_GAMES * PAT_WALK_TEST_MOVES_PER_TURN);
+  // Another lexicon's hooks are not this one's.
+  const KWG other_kwg = *player_get_kwg(game_get_player(game, 0));
+  pat_eval_context_set_kwg(contexts[0], &other_kwg, GAME_VARIANT_CLASSIC);
+  pat_eval_context_set_hook_sets(contexts[0], hook_sets);
+  assert(hook_sets->kwg == &other_kwg);
+  for (int slot = 0; slot < PAT_HOOK_SET_CACHE_SIZE; slot++) {
+    assert(hook_sets->entries[slot].key == 0);
+  }
+  free(hook_sets);
   prng_destroy(prng);
   free(bound_context);
   pat_destroy(bound_weights);

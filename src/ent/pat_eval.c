@@ -916,6 +916,7 @@ static void pat_eval_context_load_units(
   pat_square_info_cache_reset(&pat_eval_ctx->square_info);
   // Without a word list until pat_eval_context_set_kwg gives it one.
   pat_eval_ctx->kwg = NULL;
+  pat_eval_ctx->hook_sets = NULL;
   pat_eval_ctx->woadwage = false;
   pat_eval_ctx->active_classes_mask = 0;
   for (int premium_class = 0; premium_class < PAT_NUM_PREMIUM_CLASSES;
@@ -1165,6 +1166,17 @@ void pat_eval_context_set_kwg(PATEvalContext *pat_eval_ctx, const KWG *kwg,
                               game_variant_t variant) {
   pat_eval_ctx->kwg = kwg;
   pat_eval_ctx->woadwage = variant == GAME_VARIANT_WOADWAGE;
+}
+
+void pat_eval_context_set_hook_sets(PATEvalContext *pat_eval_ctx,
+                                    PATHookSetCache *hook_sets) {
+  if (hook_sets->kwg != pat_eval_ctx->kwg ||
+      hook_sets->woadwage != pat_eval_ctx->woadwage) {
+    memset(hook_sets, 0, sizeof(*hook_sets));
+    hook_sets->kwg = pat_eval_ctx->kwg;
+    hook_sets->woadwage = pat_eval_ctx->woadwage;
+  }
+  pat_eval_ctx->hook_sets = hook_sets;
 }
 
 void pat_eval_context_load(PATEvalContext *pat_eval_ctx,
@@ -1418,6 +1430,17 @@ static Equity pat_eval_walked_term(const PATEvalContext *pat_eval_ctx,
   if (term < scaled_floor) {
     return term;
   }
+  // Only remembered hooks use the move's own lane.
+  const PATLane *move_lane_before = NULL;
+  if (overlay->hook_sets != NULL) {
+    const int move_dir = overlay->vertical ? BOARD_VERTICAL_DIRECTION
+                                           : BOARD_HORIZONTAL_DIRECTION;
+    const int move_lane =
+        overlay->vertical ? overlay->col_start : overlay->row_start;
+    if (((pat_eval_ctx->lanes_with_units[move_dir] >> move_lane) & 1) != 0) {
+      move_lane_before = &pat_eval_ctx->pat_lanes[move_dir][move_lane];
+    }
+  }
   // The lanes the move reaches, as they are after it, each worked out when
   // the first of its units needs it, and which of those it changes.
   PATLane lanes_after[2][BOARD_DIM];
@@ -1444,8 +1467,8 @@ static Equity pat_eval_walked_term(const PATEvalContext *pat_eval_ctx,
             &lanes_after[dir][lane],
             has_triples ? unit_lanes.triple_lane : NULL,
             &pat_eval_ctx->pat_lanes[dir][lane],
-            &pat_eval_ctx->triple_lanes[dir][lane], pat_eval_ctx->lanes,
-            pat_eval_ctx->ld, pat_eval_ctx->unseen_counts,
+            &pat_eval_ctx->triple_lanes[dir][lane], move_lane_before,
+            pat_eval_ctx->lanes, pat_eval_ctx->ld, pat_eval_ctx->unseen_counts,
             &pat_eval_ctx->unseen_planes, dir, lane,
             pat_eval_ctx->score_channels, overlay);
         lanes_changed[dir] |= (uint32_t)changed << lane;
@@ -1594,6 +1617,7 @@ static Equity pat_eval_move_penalty_scaled(const PATEvalContext *pat_eval_ctx,
       .hook_flex = weights->hook_flex,
       .kwg = weights->exact_created_hooks ? pat_eval_ctx->kwg : NULL,
       .lanes = pat_eval_ctx->lanes,
+      .hook_sets = pat_eval_ctx->hook_sets,
       .run_kwg = weights->exact_fresh_runs ? pat_eval_ctx->kwg : NULL,
       .woadwage = pat_eval_ctx->woadwage,
   };

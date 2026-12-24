@@ -3353,6 +3353,8 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
                                 opponent_rack_size);
         pat_eval_context_set_kwg(gen->pat_ctx, gen->kwg,
                                  game_get_variant(game));
+        pat_eval_context_set_hook_sets(
+            gen->pat_ctx, pat_board_cache_get_hook_sets(board_cache, gen->kwg));
       }
     } else {
       pat_eval_context_disable(gen->pat_ctx);

@@ -45,6 +45,33 @@ static inline int pat_highest_set_bit(uint32_t bits) {
 #endif
 }
 
+enum {
+  PAT_HOOK_SET_CACHE_BITS = 12,
+  PAT_HOOK_SET_CACHE_SIZE = 1 << PAT_HOOK_SET_CACHE_BITS,
+  // A letter takes six bits of a PATHookSetCache key, which has room for
+  // this many and the gap between those before and after the square.
+  PAT_HOOK_SET_LETTER_BITS = 6,
+  PAT_HOOK_SET_MAX_LETTERS = 9,
+};
+
+// The letters that fit a square, by the letters on both sides of it across
+// the lane: the cross sets pat_fresh_cross_set resolves on the word graph,
+// remembered for as long as the graph is alive and the same. Belongs to one
+// thread.
+typedef struct PATHookSetCache {
+  // NULL when the cache is empty.
+  const KWG *kwg;
+  bool woadwage;
+  // For a single letter just before the square ([1]) or just after it ([0]):
+  // the cross set, with bit 0, which none has, set once it is known.
+  uint64_t lone_letter_sets[2][MAX_ALPHABET_SIZE];
+  struct {
+    // Never 0 for an entry in use.
+    uint64_t key;
+    uint64_t cross_set;
+  } entries[PAT_HOOK_SET_CACHE_SIZE];
+} PATHookSetCache;
+
 // Overlay describing the candidate move's fresh tiles on top of the
 // pre-move board. hook_flex approximates the flexibility of hooks and
 // floaters the move itself creates, whose real cross and extension sets do
@@ -61,6 +88,8 @@ typedef struct PATMoveOverlay {
   // pat_fresh_cross_set); the lane cache goes with it.
   const KWG *kwg;
   const Square *lanes;
+  // The hooks on kwg already resolved, or NULL to remember none.
+  PATHookSetCache *hook_sets;
   // Non-NULL when floater runs the move places a tile in are to be resolved
   // exactly (see PATWeights.exact_fresh_runs).
   const KWG *run_kwg;
@@ -173,15 +202,14 @@ void pat_load_lane(PATLane *pat_lane, PATTripleLane *triple_lane,
                    const PATUnseenPlanes *unseen_planes, int dir,
                    int lane_index, bool score_channels);
 // The same for the board after a move, from the lane as it stands. Returns
-// false, writing neither lane, when the move changes nothing on it.
-bool pat_load_lane_after_move(PATLane *pat_lane, PATTripleLane *triple_lane,
-                              const PATLane *lane_before,
-                              const PATTripleLane *triple_lane_before,
-                              const Square *lanes, const LetterDistribution *ld,
-                              const uint8_t *unseen_counts,
-                              const PATUnseenPlanes *unseen_planes, int dir,
-                              int lane_index, bool score_channels,
-                              const PATMoveOverlay *overlay);
+// false, writing neither lane, when the move changes nothing on it. The lane
+// the move lies on as it stood, if loaded, saves asking the board about it.
+bool pat_load_lane_after_move(
+    PATLane *pat_lane, PATTripleLane *triple_lane, const PATLane *lane_before,
+    const PATTripleLane *triple_lane_before, const PATLane *move_lane_before,
+    const Square *lanes, const LetterDistribution *ld,
+    const uint8_t *unseen_counts, const PATUnseenPlanes *unseen_planes, int dir,
+    int lane_index, bool score_channels, const PATMoveOverlay *overlay);
 // The flexibility of the run of run_length tiles whose square nearest the
 // premium is nearest_idx, for a premium below the run (side 1) or above it
 // (side -1): how many unseen tiles could extend it towards the premium.
