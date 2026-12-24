@@ -1108,6 +1108,44 @@ static uint64_t simmer_min_rollouts(const SimArgs *sim_args) {
   return samples;
 }
 
+// The move generations each of the sim's threads can make in the time limit and
+// what is left of the move's movegen budget: UINT64_MAX without either.
+static uint64_t simmer_max_thread_generations(const SimArgs *sim_args) {
+  uint64_t generations = UINT64_MAX;
+  const double time_limit_seconds = sim_args->bai_options.time_limit_seconds;
+  if (time_limit_seconds > 0) {
+    const double timed_generations =
+        time_limit_seconds * SIMMER_PLIES_PER_SECOND;
+    if (timed_generations < (double)generations) {
+      generations = (uint64_t)timed_generations;
+    }
+  }
+  const MovegenBudget *budget = gen_get_movegen_budget();
+  if (budget != NULL && budget->limit > 0) {
+    const uint64_t spent = movegen_budget_get_spent(budget);
+    const uint64_t left = budget->limit > spent ? budget->limit - spent : 0;
+    const uint64_t thread_left = left / (uint64_t)sim_args->num_threads;
+    if (thread_left < generations) {
+      generations = thread_left;
+    }
+  }
+  return generations;
+}
+
+// The rollouts the sim plays, at least, short of a stop, as many as fit in the
+// time limit and the move's movegen budget.
+static uint64_t simmer_min_timed_rollouts(const SimArgs *sim_args) {
+  const uint64_t rollouts = simmer_min_rollouts(sim_args);
+  const uint64_t thread_generations = simmer_max_thread_generations(sim_args);
+  if (thread_generations == UINT64_MAX || sim_args->num_plies < 1) {
+    return rollouts;
+  }
+  const uint64_t timed_rollouts = thread_generations *
+                                  (uint64_t)sim_args->num_threads /
+                                  (uint64_t)sim_args->num_plies;
+  return timed_rollouts < rollouts ? timed_rollouts : rollouts;
+}
+
 // Gives the pool leaves built from table's leaves to the players of game that
 // have those leaves. A player with others keeps them, and gets no shift, as in
 // simmer_worker_set_rollout_pool_shift. The game's players are changed through
@@ -1189,8 +1227,8 @@ static void simmer_prepare_census_rollout(Simmer *simmer,
   if (sim_args->census_rollout_auto) {
     simmer->use_census_rollout = census_rollout_prepare_if_it_pays(
         simmer->census_rollout, simmer_get_census_game(simmer, sim_args),
-        sim_args->move_list, simmer_min_rollouts(sim_args),
-        sim_args->num_plies);
+        sim_args->move_list, simmer_min_timed_rollouts(sim_args),
+        sim_args->num_plies, sim_args->bai_options.time_limit_seconds);
   } else {
     census_rollout_prepare(simmer->census_rollout,
                            simmer_get_census_game(simmer, sim_args),
@@ -1221,25 +1259,10 @@ static uint64_t simmer_min_thread_generations(const SimArgs *sim_args) {
     plies = sim_args->num_plies;
   }
   const uint64_t num_threads = (uint64_t)sim_args->num_threads;
-  uint64_t generations =
+  const uint64_t generations =
       simmer_min_rollouts(sim_args) / num_threads * (uint64_t)plies;
-  const double time_limit_seconds = sim_args->bai_options.time_limit_seconds;
-  if (time_limit_seconds > 0) {
-    const double timed_generations =
-        time_limit_seconds * SIMMER_PLIES_PER_SECOND;
-    if (timed_generations < (double)generations) {
-      generations = (uint64_t)timed_generations;
-    }
-  }
-  const MovegenBudget *budget = gen_get_movegen_budget();
-  if (budget != NULL && budget->limit > 0) {
-    const uint64_t spent = movegen_budget_get_spent(budget);
-    const uint64_t left = budget->limit > spent ? budget->limit - spent : 0;
-    if (left / num_threads < generations) {
-      generations = left / num_threads;
-    }
-  }
-  return generations;
+  const uint64_t max_generations = simmer_max_thread_generations(sim_args);
+  return generations < max_generations ? generations : max_generations;
 }
 
 // At the start of a sim, after its workers have the sim's game, and with it the

@@ -778,6 +778,12 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
       strategy->pat_rollout_disabled_classes_mask;
   sim_args.pat_rollout_exact = strategy->pat_rollout_exact;
   sim_args.bag_cycle = strategy->sim_bag_cycle;
+  sim_args.use_census_rollout = strategy->sim_use_census_rollout;
+  sim_args.census_rollout_auto = strategy->sim_census_rollout_auto;
+  if (strategy->sim_census_rollout_sims_at_once > 0) {
+    sim_args.census_rollout_sims_at_once =
+        strategy->sim_census_rollout_sims_at_once;
+  }
   sim_args.finish_endgame = strategy->sim_finish_endgame;
   if (strategy->sim_lamc_args.enabled) {
     sim_args.lamc_args = strategy->sim_lamc_args;

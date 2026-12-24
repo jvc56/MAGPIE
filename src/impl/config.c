@@ -3427,13 +3427,15 @@ static void help_entry_fill(const Config *config, int token,
              "a quarter of the physical memory, and what is available less "
              "1 GB), the sim's fewest rollouts (its iterations without a "
              "stopping condition, otherwise its minimum iterations for each "
-             "play) save more time than the build takes, the bag has "
+             "play, and no more than fit in its time limit) save more time "
+             "than the build takes, the bag has "
              "tiles, the players share a lexicon and leaves in a classic "
              "game, and the rollouts go without PAT or with board-only PAT "
              "(see 'patrolloutfast'); the sim's Census line says whether it "
              "did. true uses it for every sim it can steer, and needs "
              "patrolloutfast set to true or patrollout to false; false never "
-             "uses it. It applies to the sim command and to autoplay's sims, "
+             "uses it. The build counts against the sim's time limit. It "
+             "applies to the sim command and to autoplay's sims, "
              "where the games played at once share the memory and a player "
              "whose rollouts it cannot steer goes without it.";
       break;
@@ -4864,6 +4866,27 @@ static void config_set_sim_args_pat_rollout(const Config *config,
                                                          player_index);
   sim_args->pat_rollout_exact =
       players_data_get_pat_rollout_exact(config->players_data, player_index);
+}
+
+// How many of autoplay's sims may each hold a census at once. A thread's plain
+// sims share one, and each PlayChooser keeps its own for as long as its game
+// lasts, in both games of a pair.
+static int
+config_get_autoplay_census_holders(const AutoplayArgs *autoplay_args) {
+  const int games_at_once = autoplay_args->use_game_pairs ? 2 : 1;
+  const SimArgs *sim_args[2] = {&autoplay_args->p1_sim_args,
+                                &autoplay_args->p2_sim_args};
+  int choosers = 0;
+  bool plain_sims = false;
+  for (int player_index = 0; player_index < 2; player_index++) {
+    if (autoplay_args->use_play_chooser[player_index]) {
+      choosers++;
+    } else if (sim_args[player_index]->num_plies > 0) {
+      plain_sims = true;
+    }
+  }
+  const int holders = choosers * games_at_once + (plain_sims ? 1 : 0);
+  return autoplay_args->num_threads * (holders > 0 ? holders : 1);
 }
 
 // Gives an autoplay player's sims the -scensus setting, for sims_at_once of
@@ -6627,9 +6650,10 @@ void config_fill_autoplay_args(const Config *config,
 
   config_set_sim_args_pat_rollout(config, 0, &autoplay_args->p1_sim_args);
   config_set_sim_args_pat_rollout(config, 1, &autoplay_args->p2_sim_args);
-  config_set_sim_args_autoplay_census(config, autoplay_args->num_threads,
+  const int census_holders = config_get_autoplay_census_holders(autoplay_args);
+  config_set_sim_args_autoplay_census(config, census_holders,
                                       &autoplay_args->p1_sim_args);
-  config_set_sim_args_autoplay_census(config, autoplay_args->num_threads,
+  config_set_sim_args_autoplay_census(config, census_holders,
                                       &autoplay_args->p2_sim_args);
 
   autoplay_args->pat_label_plies = config->pat_label_plies;
@@ -6663,6 +6687,9 @@ void config_fill_autoplay_args(const Config *config,
                 config->players_data, player_index),
             .sim_bag_cycle = player_index == 0 ? config->p1_sim_bag_cycle
                                                : config->p2_sim_bag_cycle,
+            .sim_use_census_rollout = player_sim_args->use_census_rollout,
+            .sim_census_rollout_auto = player_sim_args->census_rollout_auto,
+            .sim_census_rollout_sims_at_once = census_holders,
             .sim_finish_endgame = player_sim_args->finish_endgame,
             .sim_lamc_args = player_sim_args->lamc_args,
             .sim_rlamc_args = player_sim_args->rlamc_args,

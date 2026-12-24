@@ -880,6 +880,34 @@ static bool census_rollout_sim_steers(Config *config, SimCtx **sim_ctx,
   return sim_results_get_census_rollout(sim_results);
 }
 
+// Whether auto steers a sim of the config's position that only its time limit
+// or its movegen budget stops.
+static bool census_rollout_limited_sim_steers(Config *config,
+                                              const char *settings,
+                                              uint64_t movegen_limit) {
+  char *command = get_formatted_string(
+      "set -scensus auto -it 1000000000 -minp 1 %s", settings);
+  load_and_exec_config_or_die(config, command);
+  free(command);
+  MovegenBudget movegen_budget;
+  movegen_budget_init(&movegen_budget, movegen_limit);
+  (void)gen_set_movegen_budget(&movegen_budget);
+  load_and_exec_config_or_die(config, "sim");
+  (void)gen_set_movegen_budget(NULL);
+  return sim_results_get_census_rollout(config_get_sim_results(config));
+}
+
+// Auto counts the rollouts that a time limit or a movegen budget leaves, not
+// the iterations asked for. The position has 10 tiles in the bag, where the
+// tables build in a few hundredths of a second.
+static void test_census_rollout_auto_time_limit(Config *config) {
+  load_and_exec_config_or_die(config, "set -patrolloutfast true");
+  assert(!census_rollout_limited_sim_steers(config, "-tlim 0.001", 0));
+  assert(!census_rollout_limited_sim_steers(config, "-tlim 0", 20));
+  assert(census_rollout_limited_sim_steers(config, "-tlim 3", 0));
+  load_and_exec_config_or_die(config, "set -tlim 0 -it 2000");
+}
+
 // -scensus auto: the memory it weighs, the builds it judges worth their
 // cost, the games it serves, and sims that give the plain results, PAT or
 // not, saved as auto.
@@ -915,6 +943,16 @@ static void test_census_rollout_auto(void) {
   // Candidates that change no anchor cost nothing to build.
   assert(census_rollout_build_pays(1000, 10, 0, 0, 2));
   assert(!census_rollout_build_pays(1000, 10, 100, paying_rollouts, 0));
+
+  // A position's table of 10 anchors in 0.01 s predicts 0.1 s for 100
+  // candidate anchors on one thread and half on two, which may take a set part
+  // of the sim's time limit.
+  const double parts = CENSUS_ROLLOUT_AUTO_TIME_PARTS;
+  assert(census_rollout_build_fits_time(0.01, 10, 100, 1, parts * 0.11));
+  assert(!census_rollout_build_fits_time(0.01, 10, 100, 1, parts * 0.09));
+  assert(census_rollout_build_fits_time(0.01, 10, 100, 2, parts * 0.06));
+  assert(!census_rollout_build_fits_time(0.01, 10, 100, 2, parts * 0.04));
+  assert(census_rollout_build_fits_time(0.01, 10, 0, 1, 0.001));
 
   if (BOARD_DIM != 15) {
     return;
@@ -971,6 +1009,8 @@ static void test_census_rollout_auto(void) {
   assert(!census_rollout_sim_steers(config, &sim_ctx, sim_results, "auto"));
   sim_ctx_destroy(sim_ctx);
   sim_results_destroy(sim_results);
+
+  test_census_rollout_auto_time_limit(config);
 
   // Saved as auto, not as what this machine decided.
   StringBuilder *sb = string_builder_create();
@@ -1153,6 +1193,14 @@ static void test_census_rollout_autoplay(void) {
   config_fill_autoplay_player_sim_args(config, 1, &sim_args);
   assert(sim_args.use_census_rollout && !sim_args.census_rollout_auto);
   assert(sim_args.census_rollout_sims_at_once == 1);
+  // A PlayChooser keeps a census of its own, in each game of a pair.
+  load_and_exec_config_or_die(config,
+                              "set -mtmode pgp -pc1 1000 -pc2 1000 -gp true");
+  config_fill_autoplay_player_sim_args(config, 1, &sim_args);
+  assert(sim_args.census_rollout_sims_at_once == 16);
+  load_and_exec_config_or_die(config, "set -pc1 -1 -gp false");
+  config_fill_autoplay_player_sim_args(config, 1, &sim_args);
+  assert(sim_args.census_rollout_sims_at_once == 8);
   load_and_exec_config_or_die(config, "set -scensus false");
   config_fill_autoplay_player_sim_args(config, 1, &sim_args);
   assert(!sim_args.use_census_rollout);
