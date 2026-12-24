@@ -4,6 +4,7 @@
 #include "../src/compat/ctime.h"
 #include "../src/def/board_defs.h"
 #include "../src/def/equity_defs.h"
+#include "../src/def/game_defs.h"
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
 #include "../src/def/players_data_defs.h"
@@ -189,6 +190,19 @@ static bool mover_is_pool_shifted(const Game *game) {
                             game_get_real_bag_size(game));
 }
 
+// Plays a rollout's candidate. With recorded, the rollout records the squares
+// it changes from then on, as a sim's do, and the census compares only those.
+static void play_candidate(const Move *candidate, Game *rollout,
+                           bool recorded) {
+  if (recorded) {
+    game_enable_rollout_board_undo(rollout);
+    game_set_backup_mode(rollout, BACKUP_MODE_SIMULATION);
+  }
+  play_move(candidate, rollout, NULL);
+  game_set_backup_mode(rollout, BACKUP_MODE_OFF);
+  assert((game_get_open_rollout_board_undo(rollout) != NULL) == recorded);
+}
+
 // Rollouts as a sim plays them: the opponent draws a random rack, the
 // candidate is played, and each ply plays the best move. Every census-steered
 // move must be the move a plain generation finds, from a census built on one
@@ -249,11 +263,11 @@ static void assert_census_rollout_moves_match_plain(
                   1000 + (uint64_t)((shared_racks ? 0 : candidate_idx * 100) +
                                     rollout_idx));
         set_random_rack(rollout, opponent_index, NULL);
-        play_move(candidate, rollout, NULL);
+        play_candidate(candidate, rollout, rollout_idx % 2 == 1);
         census_rollout_worker_set_candidate(serial_worker, serial_census,
-                                            candidate);
+                                            rollout, candidate);
         census_rollout_worker_set_candidate(threaded_worker, threaded_census,
-                                            candidate);
+                                            rollout, candidate);
         for (int ply = 0;
              ply < CENSUS_ROLLOUT_TEST_PLIES && !game_over(rollout); ply++) {
           move_copy(&census_move,
@@ -421,8 +435,8 @@ static void test_census_rollout_tells_tables_apart(void) {
         return_rack_to_bag(rollout, opponent_index);
         game_seed(rollout, 1000 + (uint64_t)rollout_idx);
         set_random_rack(rollout, opponent_index, NULL);
-        play_move(candidate, rollout, NULL);
-        census_rollout_worker_set_candidate(worker, census, candidate);
+        play_candidate(candidate, rollout, rollout_idx % 2 == 1);
+        census_rollout_worker_set_candidate(worker, census, rollout, candidate);
         for (int ply = 0; ply <= CENSUS_ROLLOUT_MAX_PLY && !game_over(rollout);
              ply++) {
           const int mover_index = game_get_player_on_turn_index(rollout);
@@ -539,7 +553,7 @@ static void test_census_rollout_steers_many_candidates(void) {
   play_to_bag_size(game, move_list, 100, census_rollout_test_bag_sizes[0]);
   generate_candidates(game, few_candidates);
   census_rollout_prepare(census, game, few_candidates);
-  census_rollout_worker_set_candidate(worker, census,
+  census_rollout_worker_set_candidate(worker, census, game,
                                       move_list_get_move(few_candidates, 0));
   generate_candidates(game, candidates);
   const int number_of_candidates = move_list_get_count(candidates);
@@ -558,8 +572,8 @@ static void test_census_rollout_steers_many_candidates(void) {
       return_rack_to_bag(rollout, opponent_index);
       game_seed(rollout, 1000 + (uint64_t)(candidate_idx * 100 + rollout_idx));
       set_random_rack(rollout, opponent_index, NULL);
-      play_move(candidate, rollout, NULL);
-      census_rollout_worker_set_candidate(worker, census, candidate);
+      play_candidate(candidate, rollout, rollout_idx % 2 == 1);
+      census_rollout_worker_set_candidate(worker, census, rollout, candidate);
       for (int ply = 0; ply < CENSUS_ROLLOUT_TEST_PLIES && !game_over(rollout);
            ply++) {
         move_copy(&census_move,

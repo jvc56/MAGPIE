@@ -15,6 +15,7 @@
 #include "../ent/klv.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
+#include "../ent/move_undo.h"
 #include "../ent/peg_adjust.h"
 #include "../ent/player.h"
 #include "../ent/pool_shift.h"
@@ -86,7 +87,6 @@ typedef struct CensusRolloutTable {
 
 typedef struct CensusRolloutBoard {
   Game *game;
-  uint64_t hashes[CENSUS_ROLLOUT_NUM_LANES];
   uint32_t anchor_cols[CENSUS_ROLLOUT_NUM_LANES];
   // For a full rack, the zone of each anchor (see
   // census_rollout_anchor_zones).
@@ -97,7 +97,7 @@ typedef struct CensusRolloutBoard {
   // The other anchors' scores, and the anchors they are built for.
   CensusRolloutTable table;
   uint32_t build_cols[CENSUS_ROLLOUT_NUM_LANES];
-  // Its place among the candidates, which index each worker's lane memo.
+  // Its place among the candidates.
   int index;
 } CensusRolloutBoard;
 
@@ -138,20 +138,12 @@ struct CensusRollout {
   uint64_t sim_number;
 };
 
-// The last changed version of a candidate's lane seen in a rollout (its hash
-// and the rack size its zones were for) and what it gave: the anchors it has,
-// and those whose plays are as they were on the candidate's board. A lane
-// that hashes the same holds the same squares.
-typedef struct CensusRolloutLaneMemo {
-  uint64_t hash;
-  int rack_tiles;
-  uint32_t anchors;
-  uint32_t known;
-} CensusRolloutLaneMemo;
-
 struct CensusRolloutWorker {
   // The census board of the rollout this worker is playing.
   const CensusRolloutBoard *current;
+  // The game of that rollout. If it records the squares it changes (see
+  // game_enable_rollout_board_undo), the record starts at the census's root.
+  const Game *recorded_game;
   // The sim_number of the census whose sim the worker remembers.
   uint64_t sim_number;
   // Each rack's bests in the root table's anchors, which hold for the whole
@@ -165,9 +157,6 @@ struct CensusRolloutWorker {
   Equity root_bests[CENSUS_ROLLOUT_MAX_UNITS];
   Equity candidate_bests[CENSUS_ROLLOUT_MAX_UNITS];
   PoolShiftRack rack_shift;
-  // By candidate, then lane, for memo_capacity candidates.
-  CensusRolloutLaneMemo (*memos)[CENSUS_ROLLOUT_NUM_LANES];
-  int memo_capacity;
   // Whether the last generation was served, and steered (see
   // census_rollout_worker_last_served).
   bool last_served;
@@ -220,22 +209,28 @@ static uint32_t census_rollout_anchor_cols(const Square *squares) {
   return anchor_cols;
 }
 
-// The squares of a lane whose letter, cross set, cross score, cross word flag
-// or anchor differ between the two boards: what decides which plays a lane
-// holds and what they score, square by square.
+// Whether a square's letter, cross set, cross score, cross word flag or anchor
+// differ between two boards: what decides which plays a lane holds and what
+// they score, square by square. Without a branch.
+static uint32_t census_rollout_square_differs(const Square *now,
+                                              const Square *then) {
+  const uint64_t difference =
+      (square_get_cross_set(now) ^ square_get_cross_set(then)) |
+      (uint64_t)(uint32_t)(square_get_cross_score(now) ^
+                           square_get_cross_score(then)) |
+      (uint64_t)(square_get_letter(now) ^ square_get_letter(then)) |
+      (uint64_t)(square_get_is_cross_word(now) !=
+                 square_get_is_cross_word(then)) |
+      (uint64_t)(square_get_anchor(now) != square_get_anchor(then));
+  return difference != 0;
+}
+
+// The columns of a lane whose squares differ between two boards.
 static uint32_t census_rollout_changed_cols(const Square *now,
                                             const Square *then) {
   uint32_t changed = 0;
   for (int col = 0; col < BOARD_DIM; col++) {
-    if (square_get_letter(&now[col]) != square_get_letter(&then[col]) ||
-        square_get_cross_set(&now[col]) != square_get_cross_set(&then[col]) ||
-        square_get_cross_score(&now[col]) !=
-            square_get_cross_score(&then[col]) ||
-        square_get_is_cross_word(&now[col]) !=
-            square_get_is_cross_word(&then[col]) ||
-        square_get_anchor(&now[col]) != square_get_anchor(&then[col])) {
-      changed |= (UINT32_C(1) << col);
-    }
+    changed |= census_rollout_square_differs(&now[col], &then[col]) << col;
   }
   return changed;
 }
@@ -368,14 +363,11 @@ uint64_t census_rollout_memory_bytes(const Game *game, int number_of_threads,
   // thread's sort.
   const uint64_t boards = lattice_size * (number_of_boards + build_threads) +
                           number_of_boards * sizeof(Board);
-  // Each worker's cache of a rack's bests in the position's anchors, and its
-  // memo of every candidate's lanes.
+  // Each worker's cache of a rack's bests in the position's anchors.
   const uint64_t worker_caches =
       (uint64_t)number_of_threads *
       (sizeof(CensusRolloutWorker) +
-       sizeof(Equity) * root_units * CENSUS_ROLLOUT_ROOT_SLOTS +
-       sizeof(CensusRolloutLaneMemo) * CENSUS_ROLLOUT_NUM_LANES *
-           (uint64_t)number_of_candidates);
+       sizeof(Equity) * root_units * CENSUS_ROLLOUT_ROOT_SLOTS);
   return lattice_tables + boards + worker_caches;
 }
 
@@ -731,7 +723,6 @@ static void census_rollout_board_load(CensusRolloutBoard *board,
   } else {
     game_copy(board->game, game);
   }
-  gen_hash_game_lanes(game, 0, board->hashes);
   for (int lane = 0; lane < CENSUS_ROLLOUT_NUM_LANES; lane++) {
     const Square *squares = census_rollout_lane_squares(game, lane);
     board->anchor_cols[lane] = census_rollout_anchor_cols(squares);
@@ -812,12 +803,12 @@ static void census_rollout_add_candidate(CensusRollout *census,
   census->signatures[board->index] = census_rollout_move_signature(candidate);
   for (int lane = 0; lane < CENSUS_ROLLOUT_NUM_LANES; lane++) {
     board->from_root[lane] = 0;
-    if (board->hashes[lane] == root->hashes[lane]) {
+    const uint32_t changed = census_rollout_changed_cols(
+        census_rollout_lane_squares(board_game, lane),
+        census_rollout_lane_squares(root->game, lane));
+    if (changed == 0) {
       board->from_root[lane] = board->anchor_cols[lane];
     } else {
-      const uint32_t changed = census_rollout_changed_cols(
-          census_rollout_lane_squares(board_game, lane),
-          census_rollout_lane_squares(root->game, lane));
       for (uint32_t remaining =
                board->anchor_cols[lane] & root->anchor_cols[lane];
            remaining != 0; remaining &= remaining - 1) {
@@ -1028,7 +1019,6 @@ void census_rollout_worker_destroy(CensusRolloutWorker *worker) {
     return;
   }
   free(worker->root_cache);
-  free(worker->memos);
   free(worker);
 }
 
@@ -1036,26 +1026,16 @@ uint64_t census_rollout_worker_held_bytes(const CensusRolloutWorker *worker) {
   if (worker == NULL) {
     return 0;
   }
-  return sizeof(CensusRolloutWorker) +
-         sizeof(*worker->memos) * (uint64_t)worker->memo_capacity +
-         sizeof(Equity) * (uint64_t)worker->root_cache_units *
-             CENSUS_ROLLOUT_ROOT_SLOTS;
+  return sizeof(CensusRolloutWorker) + sizeof(Equity) *
+                                           (uint64_t)worker->root_cache_units *
+                                           CENSUS_ROLLOUT_ROOT_SLOTS;
 }
 
-// Forgets the last sim's racks and lanes, which this sim's boards and pool
+// Forgets the last sim's racks, which this sim's boards and pool
 // may not share.
 static void census_rollout_worker_start_sim(CensusRolloutWorker *worker,
                                             const CensusRollout *census) {
   memset(worker->root_keys, 0, sizeof(worker->root_keys));
-  if (worker->memo_capacity < census->number_of_candidates) {
-    free(worker->memos);
-    worker->memo_capacity = census->number_of_candidates;
-    worker->memos =
-        malloc_or_die(sizeof(*worker->memos) * (size_t)worker->memo_capacity);
-  }
-  // A hash of 0 matches no lane (see census_rollout_skips).
-  memset(worker->memos, 0,
-         sizeof(*worker->memos) * (size_t)census->number_of_candidates);
   const int root_units = census->root.table.number_of_units;
   if (worker->root_cache_units < root_units) {
     free(worker->root_cache);
@@ -1068,12 +1048,14 @@ static void census_rollout_worker_start_sim(CensusRolloutWorker *worker,
 
 void census_rollout_worker_set_candidate(CensusRolloutWorker *worker,
                                          const CensusRollout *census,
+                                         const Game *game,
                                          const Move *candidate) {
   if (worker->sim_number != census->sim_number) {
     census_rollout_worker_start_sim(worker, census);
   }
   const uint64_t signature = census_rollout_move_signature(candidate);
   worker->current = NULL;
+  worker->recorded_game = game;
   for (int candidate_idx = 0; candidate_idx < census->number_of_candidates;
        candidate_idx++) {
     if (census->signatures[candidate_idx] == signature) {
@@ -1319,13 +1301,54 @@ static void census_rollout_gather_rack(CensusRolloutWorker *worker,
   }
 }
 
+// By lane, the columns whose squares differ between game's board and the
+// worker's census board. A rollout that records the squares it changes starts
+// from the census's root, as the census board's candidate does, so only those
+// squares can differ. Any other game's lanes are compared whole.
+static void census_rollout_find_changed(const CensusRolloutWorker *worker,
+                                        const Game *game,
+                                        uint32_t *changed_cols) {
+  const Game *census_game = worker->current->game;
+  const MoveUndo *record = game == worker->recorded_game
+                               ? game_get_open_rollout_board_undo(game)
+                               : NULL;
+  if (record == NULL) {
+    for (int lane = 0; lane < CENSUS_ROLLOUT_NUM_LANES; lane++) {
+      changed_cols[lane] = census_rollout_changed_cols(
+          census_rollout_lane_squares(game, lane),
+          census_rollout_lane_squares(census_game, lane));
+    }
+    return;
+  }
+  memset(changed_cols, 0, sizeof(uint32_t) * CENSUS_ROLLOUT_NUM_LANES);
+  const Square *squares = census_rollout_lane_squares(game, 0);
+  const Square *census_squares = census_rollout_lane_squares(census_game, 0);
+  for (int change_idx = 0; change_idx < record->num_square_changes;
+       change_idx++) {
+    // With one lexicon the squares written are all of the first cross index:
+    // index BOARD_DIM * lane + column.
+    const int index = record->square_changes[change_idx].index;
+    changed_cols[index / BOARD_DIM] |=
+        census_rollout_square_differs(&squares[index], &census_squares[index])
+        << (index % BOARD_DIM);
+  }
+#ifndef NDEBUG
+  for (int lane = 0; lane < CENSUS_ROLLOUT_NUM_LANES; lane++) {
+    assert(changed_cols[lane] ==
+           census_rollout_changed_cols(
+               census_rollout_lane_squares(game, lane),
+               census_rollout_lane_squares(census_game, lane)));
+  }
+#endif
+}
+
 // The skips the census gives a generation of game's player on turn on the
 // current board, whose census board is the worker's current one: every anchor
 // known to be below the best known anchor. Returns false if it knows no
 // anchor.
 static bool census_rollout_skips(CensusRolloutWorker *worker,
                                  const CensusRollout *census, const Game *game,
-                                 const uint64_t *hashes, uint64_t *skip_lanes,
+                                 uint64_t *skip_lanes,
                                  uint32_t *skip_anchor_cols,
                                  Equity *equity_caps,
                                  const PoolShiftRack *rack_shift) {
@@ -1334,29 +1357,21 @@ static bool census_rollout_skips(CensusRolloutWorker *worker,
       game_get_player(game, game_get_player_on_turn_index(game)));
   const int rack_tiles = rack_get_total_letters(rack);
   census_rollout_gather_rack(worker, census, game, rack, board, rack_shift);
+  uint32_t changed_cols[CENSUS_ROLLOUT_NUM_LANES];
+  census_rollout_find_changed(worker, game, changed_cols);
   uint32_t known[CENSUS_ROLLOUT_NUM_LANES];
   Equity values[CENSUS_ROLLOUT_NUM_LANES][BOARD_DIM];
   uint32_t anchors_now[CENSUS_ROLLOUT_NUM_LANES];
   Equity floor_equity = CENSUS_ROLLOUT_NO_PLAY;
   bool any_known = false;
   for (int lane = 0; lane < CENSUS_ROLLOUT_NUM_LANES; lane++) {
-    known[lane] = 0;
-    anchors_now[lane] = 0;
-    if (hashes[lane] == 0) {
-      continue;
-    }
-    if (hashes[lane] == board->hashes[lane]) {
-      anchors_now[lane] = board->anchor_cols[lane];
-      known[lane] = anchors_now[lane];
-    } else if (worker->memos[board->index][lane].hash == hashes[lane] &&
-               worker->memos[board->index][lane].rack_tiles == rack_tiles) {
-      anchors_now[lane] = worker->memos[board->index][lane].anchors;
-      known[lane] = worker->memos[board->index][lane].known;
-    } else {
+    const uint32_t changed = changed_cols[lane];
+    anchors_now[lane] = board->anchor_cols[lane];
+    known[lane] = board->anchor_cols[lane];
+    if (changed != 0) {
       const Square *squares = census_rollout_lane_squares(game, lane);
       anchors_now[lane] = census_rollout_anchor_cols(squares);
-      const uint32_t changed = census_rollout_changed_cols(
-          squares, census_rollout_lane_squares(board->game, lane));
+      known[lane] = 0;
       uint32_t zones_now[BOARD_DIM];
       census_rollout_anchor_zones(squares, anchors_now[lane], rack_tiles,
                                   zones_now);
@@ -1368,11 +1383,6 @@ static bool census_rollout_skips(CensusRolloutWorker *worker,
           known[lane] |= (UINT32_C(1) << col);
         }
       }
-      worker->memos[board->index][lane] =
-          (CensusRolloutLaneMemo){.hash = hashes[lane],
-                                  .rack_tiles = rack_tiles,
-                                  .anchors = anchors_now[lane],
-                                  .known = known[lane]};
     }
     for (uint32_t remaining = known[lane]; remaining != 0;
          remaining &= remaining - 1) {
@@ -1456,7 +1466,6 @@ const Move *census_rollout_get_best_move(CensusRolloutWorker *worker,
                       .eq_margin_movegen = 0,
                       .target_equity = EQUITY_MAX_VALUE};
   uint32_t skip_anchor_cols[CENSUS_ROLLOUT_NUM_LANES];
-  uint64_t hashes[CENSUS_ROLLOUT_NUM_LANES];
   // With PAT on: each known anchor's equity without the term, for the
   // generation to cap its bound with.
   Equity equity_cap_storage[CENSUS_ROLLOUT_NUM_LANES * BOARD_DIM];
@@ -1480,7 +1489,6 @@ const Move *census_rollout_get_best_move(CensusRolloutWorker *worker,
                            player_get_rack(mover), &worker->rack_shift);
       args.rack_shift = &worker->rack_shift;
     }
-    gen_hash_game_lanes(game, 0, hashes);
     uint64_t skip_lanes = 0;
     if (census_rollout_pat_is_on(game)) {
       equity_caps = equity_cap_storage;
@@ -1489,7 +1497,7 @@ const Move *census_rollout_get_best_move(CensusRolloutWorker *worker,
         equity_caps[cap_idx] = EQUITY_MAX_VALUE;
       }
     }
-    if (census_rollout_skips(worker, census, game, hashes, &skip_lanes,
+    if (census_rollout_skips(worker, census, game, &skip_lanes,
                              skip_anchor_cols, equity_caps, args.rack_shift)) {
       args.skip_lanes = skip_lanes;
       args.skip_anchor_cols = skip_anchor_cols;

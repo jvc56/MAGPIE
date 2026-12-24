@@ -717,7 +717,7 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
   play_move(simmed_play_get_move(simmed_play), game, NULL);
   if (simmer->use_census_rollout) {
     census_rollout_worker_set_candidate(simmer_worker->census_rollout_worker,
-                                        simmer->census_rollout,
+                                        simmer->census_rollout, game,
                                         simmed_play_get_move(simmed_play));
   }
   sim_results_increment_node_count(sim_results);

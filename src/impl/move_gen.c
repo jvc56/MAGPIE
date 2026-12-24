@@ -4881,25 +4881,6 @@ static void gen_skip_lanes(MoveGen *gen, uint64_t skip_lanes) {
   }
 }
 
-void gen_hash_game_lanes(const Game *game, int player_index,
-                         uint64_t *lane_hashes) {
-  const Board *board = game_get_board(game);
-  const int cross_index = board_get_cross_set_index(
-      game_get_data_is_shared(game, PLAYERS_DATA_TYPE_KWG), player_index);
-  uint8_t row_number_of_anchors[2 * BOARD_DIM];
-  board_load_number_of_row_anchors_cache(board, row_number_of_anchors);
-  const Square *lanes = board_get_readonly_lanes(board, cross_index);
-  for (int dir = 0; dir < 2; dir++) {
-    for (int row = 0; row < BOARD_DIM; row++) {
-      const int lane = BOARD_DIM * dir + row;
-      lane_hashes[lane] = 0;
-      if (row_number_of_anchors[lane] != 0) {
-        lane_hashes[lane] = gen_hash_lane(board_get_row_cache(lanes, row, dir));
-      }
-    }
-  }
-}
-
 typedef struct ShiftedSubrackPart {
   BitRack rack;
   SubrackTileScores tile_scores;
