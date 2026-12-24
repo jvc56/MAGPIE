@@ -3407,12 +3407,13 @@ static int gen_apply_pool_shift(MoveGen *gen) {
     if (leave_size == 0) {
       gen->empty_leave_value = value;
     }
-    if (value > gen->best_leaves[leave_size]) {
-      gen->best_leaves[leave_size] = value;
-    }
-    if (shift > gen->pool_shift_max_by_leave_size[leave_size]) {
-      gen->pool_shift_max_by_leave_size[leave_size] = shift;
-    }
+    // Which leaves raise a maximum is hard to predict, so every leave writes
+    // its size's two maxima, raised or not.
+    const Equity best_leave = gen->best_leaves[leave_size];
+    gen->best_leaves[leave_size] = value > best_leave ? value : best_leave;
+    const Equity max_shift = gen->pool_shift_max_by_leave_size[leave_size];
+    gen->pool_shift_max_by_leave_size[leave_size] =
+        shift > max_shift ? shift : max_shift;
     if (value > best_exchange_value) {
       best_exchange_value = value;
       best_exchange_idx = idx;

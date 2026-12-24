@@ -150,8 +150,8 @@ static void assert_pool_shift_weights(const PoolShiftTable *table,
                                       const LetterDistribution *ld,
                                       const Bag *bag,
                                       const Rack *opponent_rack) {
-  static const int weights_milli[] = {1, 500, POOL_SHIFT_TEST_WEIGHT, 1200,
-                                      3000};
+  static const int weights_milli[] = {1,    500,  POOL_SHIFT_TEST_WEIGHT,
+                                      1200, 3000, POOL_SHIFT_MAX_WEIGHT_MILLI};
   int unseen_counts[MAX_ALPHABET_SIZE] = {0};
   bag_increment_unseen_count(bag, unseen_counts);
   int64_t unseen_total = 0;
@@ -182,6 +182,32 @@ static void assert_pool_shift_weights(const PoolShiftTable *table,
       assert(weights[ml] == (int32_t)expected);
     }
   }
+}
+
+// The weights with the most tiles any distribution here has, down to an empty
+// bag: at the largest weight their sums no longer fit a double exactly, and
+// integers take over.
+static void test_pool_shift_weights_of_many_tiles(void) {
+  ErrorStack *error_stack = error_stack_create();
+  LetterDistribution *ld =
+      ld_create(DEFAULT_TEST_DATA_PATH, "english_super", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  // The weights need only the table's sizes.
+  const PoolShiftTable table = {
+      .ld_size = ld_get_size(ld),
+      .stride = (ld_get_size(ld) + 3) & ~3,
+  };
+  Bag *bag = bag_create(ld, 1);
+  Rack opponent_rack;
+  rack_set_dist_size_and_reset(&opponent_rack, ld_get_size(ld));
+  assert_pool_shift_weights(&table, ld, bag, &opponent_rack);
+  while (!bag_is_empty(bag)) {
+    bag_draw_random_letter(bag, 0);
+    assert_pool_shift_weights(&table, ld, bag, &opponent_rack);
+  }
+  bag_destroy(bag);
+  ld_destroy(ld);
 }
 
 // Each compact subset and its opposite must be the exact leave and play
@@ -1258,6 +1284,71 @@ static void assert_exact_rack_shifts(const Game *game) {
   free(subsets);
 }
 
+// Asserts that the shifts of all the leaves of a rack under a pool's leaves,
+// those of RACK_SIZE - 1 tiles among them, are the shifts each leave has
+// alone. The racks are of the bag and mover_rack: every run of a rack's tiles
+// in the order of the letters, which gives racks of few letters, and as many
+// drawn at random.
+static void assert_pool_leaves_rack_shifts(const Game *game,
+                                           const PoolLeaves *pool_leaves,
+                                           const Rack *opponent_rack,
+                                           const Rack *mover_rack) {
+  const LetterDistribution *ld = game_get_ld(game);
+  const int ld_size = ld_get_size(ld);
+  Bag *pool = bag_duplicate(game_get_bag(game));
+  for (int ml = 0; ml < ld_size; ml++) {
+    for (int copy = 0; copy < rack_get_letter(mover_rack, (MachineLetter)ml);
+         copy++) {
+      bag_add_letter(pool, (MachineLetter)ml, 0);
+    }
+  }
+  MachineLetter pool_tiles[MAX_BAG_SIZE];
+  int pool_size = 0;
+  for (int ml = 0; ml < ld_size; ml++) {
+    for (int copy = 0; copy < bag_get_letter(pool, (MachineLetter)ml); copy++) {
+      pool_tiles[pool_size++] = (MachineLetter)ml;
+    }
+  }
+  Bag *bag = bag_duplicate(pool);
+  PoolShiftRack *subsets = malloc_or_die(sizeof(PoolShiftRack));
+  const int number_of_runs = pool_size - RACK_SIZE + 1;
+  for (int rack_idx = 0; rack_idx < 2 * number_of_runs; rack_idx++) {
+    bag_copy(bag, pool);
+    Rack rack;
+    rack_set_dist_size_and_reset(&rack, ld_size);
+    for (int tile_idx = 0; tile_idx < RACK_SIZE; tile_idx++) {
+      if (rack_idx < number_of_runs) {
+        const MachineLetter ml = pool_tiles[rack_idx + tile_idx];
+        assert(bag_draw_letter(bag, ml, 0));
+        rack_add_letter(&rack, ml);
+      } else {
+        rack_add_letter(&rack, bag_draw_random_letter(bag, 0));
+      }
+    }
+    // Later racks are drawn from a bag shuffled differently.
+    bag_shuffle(pool);
+    pool_shift_fill_rack(pool_leaves->table, ld, bag, opponent_rack,
+                         POOL_SHIFT_POOL_LEAVES_WEIGHT_MILLI, &rack, subsets);
+    for (int idx = 0; idx < subsets->count - 1; idx++) {
+      Rack leave;
+      rack_set_dist_size_and_reset(&leave, ld_size);
+      for (int bit_idx = 0; bit_idx < RACK_SIZE; bit_idx++) {
+        if ((subsets->map_indices[idx] & (1 << bit_idx)) != 0) {
+          rack_add_letter(&leave, subsets->bit_tiles[bit_idx]);
+        }
+      }
+      assert(subsets->shifts[idx] ==
+             pool_shift_get_leave_shift(pool_leaves->table, pool_leaves->klv,
+                                        POOL_SHIFT_POOL_LEAVES_WEIGHT_MILLI, ld,
+                                        bag, opponent_rack, &leave, RACK_SIZE,
+                                        bag_get_letters(bag)));
+    }
+  }
+  free(subsets);
+  bag_destroy(bag);
+  bag_destroy(pool);
+}
+
 // The leaves of the mover's pool (see PoolLeaves) value every leave as the
 // exact leave values do, less one amount for all of them: checked on the
 // leaves of the mover's rack, pair by pair.
@@ -1321,6 +1412,7 @@ static void assert_pool_leaves(const Game *game) {
   }
   assert(pool_subsets->values[pool_subsets->count - 1] == 0);
   free(pool_subsets);
+  assert_pool_leaves_rack_shifts(game, public_leaves, opponent_rack, rack);
   // The racks change places on purpose: the pool is the same.
   // NOLINTNEXTLINE(readability-suspicious-call-argument)
   PoolLeaves *swapped_leaves = pool_leaves_create(
@@ -1626,6 +1718,7 @@ static void test_pool_shift_exact_made_up(void) {
 
 void test_pool_shift(void) {
   test_pool_shift_table();
+  test_pool_shift_weights_of_many_tiles();
   test_pool_shift_config();
   test_pool_shift_auto();
   // The word map has its own leave bounds and its own cache of a rack's
