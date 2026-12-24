@@ -62,6 +62,9 @@ const Stat *simmed_play_get_win_pct_stat(const SimmedPlay *simmed_play);
 // The standard error of the mean win%, allowing near 0% and 100% for the
 // result the samples have not shown yet.
 double simmed_play_get_win_pct_sem(const SimmedPlay *simmed_play);
+// Whether the sim found another of its plays to be worth at least as much
+// whatever happens.
+bool simmed_play_get_is_dominated(const SimmedPlay *simmed_play);
 // The rollouts behind the play's samples: a bag-cycled sample stands for its
 // rotations' rollouts, so this can exceed the stats' sample counts.
 uint64_t simmed_play_get_num_rollouts(const SimmedPlay *simmed_play);
@@ -128,6 +131,8 @@ void sim_results_increment_iteration_count(SimResults *sim_results);
 void sim_results_add_iteration_count(SimResults *sim_results, uint64_t count);
 SimmedPlay *sim_results_get_simmed_play(const SimResults *sim_results,
                                         int index);
+void sim_results_set_play_is_dominated(const SimResults *sim_results,
+                                       int play_index);
 const Rack *sim_results_get_rack(const SimResults *sim_results);
 const Rack *sim_results_get_known_opp_rack(const SimResults *sim_results);
 BAIResult *sim_results_get_bai_result(const SimResults *sim_results);

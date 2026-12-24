@@ -89,6 +89,7 @@
 #include "peg_validate_test.h"
 #include "play_chooser_oracle_test.h"
 #include "play_chooser_test.h"
+#include "play_dominance_test.h"
 #include "players_data_test.h"
 #include "pool_leaves_bench_test.h"
 #include "pool_leaves_equivalence_test.h"
@@ -182,6 +183,7 @@ static TestEntry test_table[] = {
     {"gzipreader", test_gzip_reader},
     {"datafetch", test_data_fetch},
     {"bai", test_bai},
+    {"dominance", test_play_dominance},
     {"lamc", test_lamc},
     {"rlamc", test_rlamc},
     {"baiutil", test_bai_utility},

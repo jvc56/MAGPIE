@@ -116,6 +116,11 @@ bool rvs_samples_are_unit(const RandomVariables *rvs);
 // sample the slot reserving that seed would produce.
 uint64_t rvs_peek_seed(RandomVariables *rvs, uint64_t k, uint64_t ahead);
 bool rvs_are_similar(RandomVariables *rvs, int i, int j);
+// Whether arm other is worth at least as much as arm k whatever is sampled. Of
+// two arms worth exactly the same, the one with the lower index counts as
+// worth more, so that an arm is never dominated by one it dominates. The
+// random variables' results keep a true answer.
+bool rvs_is_dominated_by(RandomVariables *rvs, int k, int other);
 uint64_t rvs_get_num_rvs(const RandomVariables *rvs);
 uint64_t rvs_get_total_samples(const RandomVariables *rvs);
 int rvs_get_best_arm_index(const RandomVariables *rvs);

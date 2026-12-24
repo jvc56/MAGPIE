@@ -35,6 +35,7 @@
 #include "gameplay.h"
 #include "move_gen.h"
 #include "move_gen_base.h"
+#include "play_dominance.h"
 #include "rlamc.h"
 #include "rollout_wmp.h"
 #include <math.h>
@@ -71,11 +72,15 @@ typedef double (*rvs_sample_into_record_func_t)(RandomVariables *,
 typedef void (*rvs_apply_record_func_t)(const RandomVariables *, const uint64_t,
                                         const void *);
 
+typedef bool (*rvs_dominated_func_t)(RandomVariables *, const int, const int);
+
 struct RandomVariables {
   uint64_t num_rvs;
   atomic_uint_fast64_t total_samples;
   rvs_sample_func_t sample_func;
   rvs_similar_func_t similar_func;
+  // NULL when no arm can be known to be worth less than another.
+  rvs_dominated_func_t dominated_func;
   rvs_destroy_data_func_t destroy_data_func;
   rvs_get_best_arm_index_func_t get_best_arm_index_func;
   rvs_next_seed_func_t next_seed_func;
@@ -470,6 +475,9 @@ typedef struct Simmer {
   double utility_spread_scale;
   ThreadControl *thread_control;
   SimResults *sim_results;
+  // The game the plays are made in, which does not change during the sim.
+  // Owned by the caller.
+  const Game *root_game;
   // The best moves the current simulation's playouts found, by rack, shared
   // by all of its workers.
   BestMoveCarry *best_move_carry;
@@ -1045,6 +1053,23 @@ bool rv_sim_are_similar(RandomVariables *rvs, const int i, const int j) {
   return sim_results_plays_are_similar(simmer->sim_results, i, j);
 }
 
+static bool rv_sim_is_dominated_by(RandomVariables *rvs, const int k,
+                                   const int other) {
+  const Simmer *simmer = (const Simmer *)rvs->data;
+  const Move *play =
+      simmed_play_get_move(sim_results_get_simmed_play(simmer->sim_results, k));
+  const Move *other_play = simmed_play_get_move(
+      sim_results_get_simmed_play(simmer->sim_results, other));
+  const Equity score = move_get_score(play);
+  const Equity other_score = move_get_score(other_play);
+  if (score > other_score || (score == other_score && k <= other) ||
+      !play_dominance_same_future(simmer->root_game, play, other_play)) {
+    return false;
+  }
+  sim_results_set_play_is_dominated(simmer->sim_results, k);
+  return true;
+}
+
 void rv_sim_destroy(RandomVariables *rvs) {
   Simmer *simmer = (Simmer *)rvs->data;
   rack_destroy(simmer->known_opp_rack);
@@ -1330,6 +1355,7 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
                                const Rack *results_known_opp_rack) {
   rvs->sample_func = rv_sim_sample;
   rvs->similar_func = rv_sim_are_similar;
+  rvs->dominated_func = rv_sim_is_dominated_by;
   rvs->destroy_data_func = rv_sim_destroy;
   rvs->get_best_arm_index_func = rv_sim_get_best_arm_index;
   rvs->next_seed_func = rv_sim_next_seed;
@@ -1345,6 +1371,7 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
   Simmer *simmer = malloc_or_die(sizeof(Simmer));
   ThreadControl *thread_control = sim_args->thread_control;
 
+  simmer->root_game = sim_args->game;
   simmer->initial_player = game_get_player_on_turn_index(sim_args->game);
   const Player *player =
       game_get_player(sim_args->game, simmer->initial_player);
@@ -1419,6 +1446,7 @@ void rv_sim_reset(RandomVariables *rvs, const SimArgs *sim_args,
   Simmer *simmer = (Simmer *)rvs->data;
   rvs->num_rvs = move_list_get_count(sim_args->move_list);
 
+  simmer->root_game = sim_args->game;
   simmer->initial_player = game_get_player_on_turn_index(sim_args->game);
   const Player *player =
       game_get_player(sim_args->game, simmer->initial_player);
@@ -1618,6 +1646,13 @@ static bool rv_subset_are_similar(RandomVariables *rvs, const int i,
                          (int)rv_subset_base_arm(rvs, (uint64_t)j));
 }
 
+static bool rv_subset_is_dominated_by(RandomVariables *rvs, const int k,
+                                      const int other) {
+  return rvs_is_dominated_by(((RVSubset *)rvs->data)->base,
+                             (int)rv_subset_base_arm(rvs, (uint64_t)k),
+                             (int)rv_subset_base_arm(rvs, (uint64_t)other));
+}
+
 static void rv_subset_destroy(RandomVariables *rvs) { free(rvs->data); }
 
 static void rv_subset_point_at_base(RandomVariables *rvs,
@@ -1629,6 +1664,7 @@ static void rv_subset_point_at_base(RandomVariables *rvs,
   subset->stats = rvs_args->subset_stats;
   rvs->arms_share_seeds = base->arms_share_seeds;
   rvs->samples_are_unit = base->samples_are_unit;
+  rvs->dominated_func = base->dominated_func ? rv_subset_is_dominated_by : NULL;
   rvs->next_seed_func = base->next_seed_func ? rv_subset_next_seed : NULL;
   rvs->peek_seed_func = base->peek_seed_func ? rv_subset_peek_seed : NULL;
   rvs->sample_into_record_func =
@@ -1650,6 +1686,7 @@ static void rv_subset_create(RandomVariables *rvs,
 
 RandomVariables *rvs_create(const RandomVariablesArgs *rvs_args) {
   RandomVariables *rvs = malloc_or_die(sizeof(RandomVariables));
+  rvs->dominated_func = NULL;
   rvs->next_seed_func = NULL;
   rvs->peek_seed_func = NULL;
   rvs->arms_share_seeds = false;
@@ -1794,6 +1831,10 @@ uint64_t rvs_next_seed(RandomVariables *rvs, const uint64_t k) {
 
 bool rvs_are_similar(RandomVariables *rvs, const int i, const int j) {
   return rvs->similar_func(rvs, i, j);
+}
+
+bool rvs_is_dominated_by(RandomVariables *rvs, const int k, const int other) {
+  return rvs->dominated_func != NULL && rvs->dominated_func(rvs, k, other);
 }
 
 uint64_t rvs_get_num_rvs(const RandomVariables *rvs) { return rvs->num_rvs; }

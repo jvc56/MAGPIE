@@ -20,7 +20,8 @@
 // The positions, candidates and seeds are the same for every build, and each
 // decision is printed, so builds can be compared decision by decision.
 // SIMPRUNE_SETTINGS runs one set of settings in place of the table's, and
-// SIMPRUNE_KIND only the positions of one kind.
+// SIMPRUNE_KIND only the positions of one kind. SIMPRUNE_WIN_PCT_ONLY sims
+// every position for win% alone, and not only the won and lost ones.
 
 #include "sim_prune_test.h"
 
@@ -357,18 +358,22 @@ static char *simprune_find_position(Game *game, MoveList *move_list,
 
 // Won and lost games are simmed for win% alone, the case in which a play can
 // reach 0% or 100%.
-static const char *simprune_spread_settings(const sim_prune_kind_t kind) {
-  return kind == SIMPRUNE_KIND_AHEAD || kind == SIMPRUNE_KIND_BEHIND
-             ? "-uwin 1 -uspread 0"
-             : "-uwin 1 -uspread 0.5 -uspreadscale 100";
+static bool simprune_kind_is_win_pct_only(const sim_prune_kind_t kind) {
+  return kind == SIMPRUNE_KIND_AHEAD || kind == SIMPRUNE_KIND_BEHIND;
+}
+
+static const char *simprune_spread_settings(const bool win_pct_only) {
+  return win_pct_only ? "-uwin 1 -uspread 0"
+                      : "-uwin 1 -uspread 0.5 -uspreadscale 100";
 }
 
 // Loads the position, generates the candidates and sims them.
-static void simprune_sim(Config *config, const sim_prune_kind_t kind,
+static void simprune_sim(Config *config, const bool win_pct_only,
                          const char *cgp, const char *settings,
                          const int seed) {
   char *set_command = get_formatted_string(
-      "set %s %s -seed %d", simprune_spread_settings(kind), settings, seed);
+      "set %s %s -seed %d", simprune_spread_settings(win_pct_only), settings,
+      seed);
   load_and_exec_config_or_die(config, set_command);
   free(set_command);
   char *cgp_command = get_formatted_string("cgp %s", cgp);
@@ -408,7 +413,8 @@ static void simprune_write_reference(Config *config, FILE *file,
       "-iterations %d -minplayiterations %d -scond none -sr rr",
       SIMPRUNE_NUM_PLAYS * SIMPRUNE_REF_ITERS_PER_PLAY,
       SIMPRUNE_REF_ITERS_PER_PLAY);
-  simprune_sim(config, kind, cgp, settings, SIMPRUNE_REF_SEED);
+  simprune_sim(config, simprune_kind_is_win_pct_only(kind), cgp, settings,
+               SIMPRUNE_REF_SEED);
   free(settings);
   fprintf_or_die(file, "P\t%d\t%s\n", (int)kind, cgp);
   const SimResults *sim_results = config_get_sim_results(config);
@@ -536,13 +542,16 @@ typedef struct SimPruneOutcome {
 static void simprune_decide(Config *config, const SimPruneVariant *variant,
                             const SimPrunePosition *position, const int pos_idx,
                             const int seed, SimPruneOutcome *outcome) {
+  const bool win_pct_only = getenv("SIMPRUNE_WIN_PCT_ONLY") != NULL ||
+                            simprune_kind_is_win_pct_only(position->kind);
   char *settings =
       get_formatted_string("-scond 99 -sr tt %s", variant->settings);
-  simprune_sim(config, position->kind, position->cgp, settings, seed);
+  simprune_sim(config, win_pct_only, position->cgp, settings, seed);
   free(settings);
   const SimResults *sim_results = config_get_sim_results(config);
   const int chosen_sim_idx = sim_results_get_best_move_index(sim_results);
   const SimPrunePlay *chosen = NULL;
+  double chosen_utility = 0.0;
   double best_utility = 0.0;
   double best_class_utility = 0.0;
   for (int play_idx = 0;
@@ -551,15 +560,17 @@ static void simprune_decide(Config *config, const SimPruneVariant *variant,
         config, position,
         simmed_play_get_move(
             sim_results_get_simmed_play(sim_results, play_idx)))];
+    const double utility = win_pct_only ? play->win_pct : play->utility;
     if (play_idx == chosen_sim_idx) {
       chosen = play;
+      chosen_utility = utility;
     }
-    if (play->utility > best_utility) {
-      best_utility = play->utility;
+    if (utility > best_utility) {
+      best_utility = utility;
     }
     if (sim_results_plays_are_similar(sim_results, chosen_sim_idx, play_idx) &&
-        play->utility > best_class_utility) {
-      best_class_utility = play->utility;
+        utility > best_class_utility) {
+      best_class_utility = utility;
     }
   }
   assert(chosen != NULL);
@@ -569,8 +580,8 @@ static void simprune_decide(Config *config, const SimPruneVariant *variant,
   const bool false_stop = certain &&
                           chosen->win_pct > SIMPRUNE_FALSE_STOP_MARGIN &&
                           chosen->win_pct < 1.0 - SIMPRUNE_FALSE_STOP_MARGIN;
-  const double regret = 100.0 * (best_utility - chosen->utility);
-  const double class_regret = 100.0 * (best_class_utility - chosen->utility);
+  const double regret = 100.0 * (best_utility - chosen_utility);
+  const double class_regret = 100.0 * (best_class_utility - chosen_utility);
   const double rollouts = (double)sim_results_get_iteration_count(sim_results);
   outcome->regret += regret / SIMPRUNE_NUM_SEEDS;
   outcome->class_regret += class_regret / SIMPRUNE_NUM_SEEDS;

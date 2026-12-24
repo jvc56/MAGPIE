@@ -43,10 +43,8 @@ play with the best mean so far.
 
 **Step 1. Generate the candidate plays.** *Unchanged.*
 
-**Step 2. Give each play two keys.** The *similarity key* is *unchanged*. The
-*letters key* is **NEW**: it is the same for two plays that put the same letters on
-the same squares and differ only in which tile is the blank. Keys are computed when
-first needed and cached, as the similarity key is today. No plays are compared yet.
+**Step 2. Give each play a similarity key.** *Unchanged.* It is computed when first
+needed and cached. No plays are compared yet.
 
 **Step 3. Give every play its minimum samples.** **CHANGED:** the default minimum
 becomes 1, down from 500 (50 for recursive sims). This comes last, once steps 5
@@ -113,9 +111,9 @@ spread, but only those with at least `-similarsamples` samples. If the sim stopp
 step 7, a similar play that was ruled out by 6c can be better than the returned one by
 at most ε, at the stopping confidence.
 
-**Step 11. Show the results.** **CHANGED:** the `Ig` column shows `D` for a
-play found to be dominated (one beaten first is never tested), and `X` only for a
-similar play ruled out by 6c. The win% error shown is the one steps 5 and 6b use, so 100% is never shown with an error of 0.
+**Step 11. Show the results.** **CHANGED:** the `Ig` column shows `X` for every
+ignored play: one found to be dominated (one beaten first is never tested), or a similar
+one ruled out by 6c. Plays that were beaten are not marked, as today. The win% error shown is the one steps 5 and 6b use, so 100% is never shown with an error of 0.
 
 ## How this fits the BAI stopping rule
 
@@ -188,10 +186,10 @@ That is one pair on one board, so the evaluation tests two other definitions:
 
 **When it runs.** Once per play at most, the first time the play leads (step 4) or is
 still in after 6b and 6c (6d), and the answer is cached. Most plays are beaten first
-and are never tested. With no blank on the rack it never runs.
+and are never tested. With no blank on the rack no other play gets past the first check.
 
-**What it compares.** Only plays with the same letters key, found by comparing cached
-keys. On 96 test positions with a blank on the rack (12 boards, 300 candidates each),
+**What it compares.** The play with each of the others, going past the first check only
+for those that put the same letters on the same squares with the same tiles. On 96 test positions with a blank on the rack (12 boards, 300 candidates each),
 there were 6 such pairs on average, a median of 2.5 and at most 77, out of 44,850
 possible pairs.
 
@@ -399,7 +397,7 @@ Near-certain wins: the WEeP position with the mover 60 points ahead, `-uspread 0
 - **Results must not depend on the thread count.** Every new decision reads only
   committed statistics, when a round folds. The dominance test depends only on the
   position. It runs while the scheduler holds its lock, so its time must be measured.
-  If it is too slow, run it before the sim on the few plays that share a letters key.
+  If it is too slow, run it before the sim on the few plays that can have the same letters.
 - **PEG and the endgame** are unchanged.
 
 ## Settings
@@ -545,8 +543,8 @@ is recorded here.
 |---|---|---|---|
 | 1. Evaluation | `simprunefreq`, `simpruneref` and `simprune`. No engine change. | `test/sim_prune_test.c` | **Done:** [results](#stage-1-how-often-it-matters) |
 | 2. Honest error bars | Steps 5 and 6b, the variance in step 8, the shown error in step 11, `-certainmargin` | `bai.h`, `sim_results.c`, `sim_string.c`, `config.c` | **Done:** [results](#stage-2-honest-error-bars) |
-| 3. Dominated plays | The letters key in step 2, steps 4, 6a, 6d and 10, and the `D` in step 11 | new `src/impl/play_dominance.{c,h}`, `bai.h`, `random_variable.{c,h}`, `sim_results.c`, `sim_string.c` | Not started |
-| 4. Similar plays | Steps 6c, 8, 9 and the `X` in step 11, `-similarmargin`, `-similarsamples` | `bai.h`, `random_variable.{c,h}`, `sim_string.c`, `config.c` | Not started |
+| 3. Dominated plays | Steps 4, 6a, 6d and 10, and their `X` in step 11 | new `src/impl/play_dominance.{c,h}`, `bai.h`, `random_variable.{c,h}`, `sim_results.c`, `sim_string.c` | **Done:** sound, but the case is rare: [results](#stage-3-dominated-plays) |
+| 4. Similar plays | Steps 6c, 8, 9 and their `X` in step 11, `-similarmargin`, `-similarsamples` | `bai.h`, `random_variable.{c,h}`, `sim_string.c`, `config.c` | Not started |
 | 5. Minimum of 1 | The defaults in step 3, and the floor of 2 samples in `simmer.c` | `config.c`, `rlamc_args.h`, `simmer.c` | Not started |
 
 Stage 5 depends on stage 2.
@@ -596,6 +594,10 @@ hooks and pairs with different hooks.
   must not use the cutoff.
 - Compare three versions: today's, p(1 − p) everywhere, and changes 1 and 2.
 - Compare `-certainmargin` 0.1, 0.5 and 1.
+- Repeat the minimums of 1, 50 and 500 with `-uspread 0` on the close positions too, not
+  only where the game is nearly decided.
+- Repeat them with many more candidate plays than 15, since the default is 300: that is
+  where a minimum of 1 saves the most, and where most good plays can be dropped by luck.
 - Repeat on about 10 of these positions with `-rlamc on`, the slow case in the
   report, at minimums of 1, 10 and 50.
 
@@ -710,3 +712,29 @@ With a minimum of 1, a sim now gives up a seventh of what it did. It costs about
 rollouts as main does with a minimum of 500. Most of the added rollouts are in the
 positions simmed for win% alone where the mover is far ahead: main ended those on a false
 100%, or on a true one it had not yet shown.
+
+### Stage 3: dominated plays
+
+**It is sound.** From 8 positions with plays proven to have the same future, 8 games each
+were played on from both plays with the same draws and a random play every turn. Every
+turn had the same legal plays for the same scores on both boards.
+
+**It is rare.** Over 200 games of random strong plays, with the player handed a blank
+whenever the bag had one:
+
+| | Count |
+|---|---|
+| Turns | 3,986 |
+| Pairs with the same letters among the top 300 plays | 16,192 |
+| … proven to have the same future | 10, on 6 turns |
+
+Almost any square of a play can still be crossed by some word. The reported play is one
+of the few that can't be, because it lies along the edge of the board.
+
+**It changes nothing in the benchmark.** All 1,248 decisions are identical to stage 2's,
+rollouts included: at none of the 78 positions did a sim get as far as testing a play that
+is dominated. Where it applies, as with WeEP and WEeP, the sim spends nothing on telling
+the two apart.
+
+No key for the letters is kept, since comparing a play directly with the others takes no
+time next to a rollout.
