@@ -1,5 +1,6 @@
 #include "census_rollout.h"
 
+#include "../compat/ctime.h"
 #include "../compat/memory_info.h"
 #include "../def/board_defs.h"
 #include "../def/equity_defs.h"
@@ -850,11 +851,9 @@ static void *census_rollout_build_thread(void *arg) {
   return NULL;
 }
 
-// Builds the tables of the boards from first_board (0 the root, then the
-// candidates), on up to number_of_build_threads threads.
-static void census_rollout_build_tables(CensusRollout *census,
-                                        int first_board) {
-  const int number_of_boards = 1 + census->number_of_candidates - first_board;
+// The threads that build number_of_boards tables.
+static int census_rollout_get_build_threads(const CensusRollout *census,
+                                            int number_of_boards) {
   int number_of_threads = census->number_of_build_threads;
   if (number_of_threads > number_of_boards) {
     number_of_threads = number_of_boards;
@@ -862,9 +861,15 @@ static void census_rollout_build_tables(CensusRollout *census,
   if (number_of_threads > CENSUS_ROLLOUT_MAX_BUILD_THREADS) {
     number_of_threads = CENSUS_ROLLOUT_MAX_BUILD_THREADS;
   }
-  if (number_of_threads < 1) {
-    number_of_threads = 1;
-  }
+  return number_of_threads < 1 ? 1 : number_of_threads;
+}
+
+// Builds the tables of the boards from first_board (0 the root, then the
+// candidates), on up to number_of_build_threads threads.
+static void census_rollout_build_tables(CensusRollout *census,
+                                        int first_board) {
+  const int number_of_threads = census_rollout_get_build_threads(
+      census, 1 + census->number_of_candidates - first_board);
   atomic_int next_board;
   atomic_init(&next_board, first_board);
   CensusRolloutBuildWork work[CENSUS_ROLLOUT_MAX_BUILD_THREADS];
@@ -954,6 +959,19 @@ bool census_rollout_build_may_pay(uint64_t full_racks, int candidate_anchors,
   return fewest_entries <= census_rollout_paid_entries(rollouts, plies);
 }
 
+bool census_rollout_build_fits_time(double root_seconds, int root_anchors,
+                                    int candidate_anchors,
+                                    int number_of_threads,
+                                    double time_limit_seconds) {
+  if (root_anchors <= 0 || candidate_anchors <= 0) {
+    return true;
+  }
+  const double predicted_seconds =
+      root_seconds * candidate_anchors / root_anchors / number_of_threads;
+  return predicted_seconds * CENSUS_ROLLOUT_AUTO_TIME_PARTS <=
+         time_limit_seconds;
+}
+
 // The distinct full racks that can be drawn from the letters the player on
 // turn has not seen.
 static uint64_t census_rollout_full_racks(const Game *game) {
@@ -974,7 +992,8 @@ static uint64_t census_rollout_full_racks(const Game *game) {
 
 bool census_rollout_prepare_if_it_pays(CensusRollout *census, const Game *game,
                                        const MoveList *candidates,
-                                       uint64_t rollouts, int plies) {
+                                       uint64_t rollouts, int plies,
+                                       double time_limit_seconds) {
   census_rollout_load_boards(census, game, candidates);
   int candidate_anchors = 0;
   for (int candidate_idx = 0; candidate_idx < census->number_of_candidates;
@@ -999,9 +1018,19 @@ bool census_rollout_prepare_if_it_pays(CensusRollout *census, const Game *game,
       .rollouts = rollouts,
       .plies = plies,
   };
+  Timer root_timer;
+  ctimer_start(&root_timer);
   if (!census_rollout_table_build(census, &census->builders[0],
                                   &census->root.table, census->root.game,
                                   census->root.build_cols, &trial)) {
+    return false;
+  }
+  if (time_limit_seconds > 0 &&
+      !census_rollout_build_fits_time(ctimer_elapsed_seconds(&root_timer),
+                                      trial.root_anchors, candidate_anchors,
+                                      census_rollout_get_build_threads(
+                                          census, census->number_of_candidates),
+                                      time_limit_seconds)) {
     return false;
   }
   census_rollout_ensure_leaves(census, game);

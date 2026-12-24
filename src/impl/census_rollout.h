@@ -52,6 +52,9 @@ enum {
   // make. On CSW24 the position's tables hold from 1 in 670 (mid-game) to 1
   // in 60 (an open early board).
   CENSUS_ROLLOUT_AUTO_FEWEST_ENTRIES_SHIFT = 10,
+  // For -scensus auto (see census_rollout_build_fits_time): the part of a sim's
+  // time limit its candidates' tables may take to build, one in this many.
+  CENSUS_ROLLOUT_AUTO_TIME_PARTS = 4,
 };
 
 // The memory -scensus auto leaves to the system and other programs, as the
@@ -108,6 +111,16 @@ bool census_rollout_build_pays(uint64_t root_entries, int root_anchors,
 bool census_rollout_build_may_pay(uint64_t full_racks, int candidate_anchors,
                                   uint64_t rollouts, int plies);
 
+// For -scensus auto, in a sim with a time limit: whether the candidates' tables
+// are likely to build in the part of time_limit_seconds they may take. The
+// position's table took root_seconds on one thread for its root_anchors, and
+// the candidates' are predicted to take as long an anchor, shared by
+// number_of_threads. Timing the position's table fits any machine.
+bool census_rollout_build_fits_time(double root_seconds, int root_anchors,
+                                    int candidate_anchors,
+                                    int number_of_threads,
+                                    double time_limit_seconds);
+
 // The census of one sim at a time: built by census_rollout_prepare, then only
 // read by the sim's workers.
 typedef struct CensusRollout CensusRollout;
@@ -126,13 +139,16 @@ void census_rollout_prepare(CensusRollout *census, const Game *game,
 // For -scensus auto: census_rollout_prepare when the build pays for itself.
 // For a sim of at least rollouts rollouts of plies plies, it builds the
 // position's table if census_rollout_build_may_pay holds, then the
-// candidates' if census_rollout_build_pays holds. The position's table is
-// built only as far as it takes to know that it does not hold. Returns
+// candidates' if census_rollout_build_pays holds, and if they are likely to
+// build in time (see census_rollout_build_fits_time) when time_limit_seconds,
+// the sim's time limit, is above 0. The position's table is built only as far
+// as it takes to know that it does not pay. Returns
 // whether it built them; if not, the census steers none of the sim's
 // rollouts.
 bool census_rollout_prepare_if_it_pays(CensusRollout *census, const Game *game,
                                        const MoveList *candidates,
-                                       uint64_t rollouts, int plies);
+                                       uint64_t rollouts, int plies,
+                                       double time_limit_seconds);
 
 // The memory, in bytes, that a census holds: what census_rollout_memory_bytes
 // estimates, as allocated.

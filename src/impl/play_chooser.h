@@ -129,6 +129,17 @@ typedef struct PlayChooserStrategy {
   bool pat_rollout_exact;
   // SimArgs.bag_cycle for the chooser's sims.
   bool sim_bag_cycle;
+  // SimArgs.use_census_rollout and census_rollout_auto for the chooser's
+  // sims (-scensus): whether the census steers their rollouts, or, auto,
+  // whether it does when it fits in memory, the rollouts' PAT allows it and
+  // the sim's time pays for it. Zero/unset: off.
+  bool sim_use_census_rollout;
+  bool sim_census_rollout_auto;
+  // SimArgs.census_rollout_sims_at_once: the sims, each with a census of its
+  // own, that share the memory auto allows. A chooser keeps its census from
+  // one sim to the next, so choosers in use at once count even if they take
+  // turns. Zero/unset: 1.
+  int sim_census_rollout_sims_at_once;
   // SimArgs.finish_endgame, lamc_args and rlamc_args for the chooser's sims.
   // Zero/unset: no finish, LAMC and RLAMC off. With RLAMC on, the chooser's
   // sims still keep its time budget and minimum iterations.

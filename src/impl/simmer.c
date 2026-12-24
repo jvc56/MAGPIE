@@ -45,6 +45,9 @@ enum {
 #define SIM_LAMC_SEED_SALT 0x9E3779B97F4A7C15ULL
 // The least time a sim of LAMC's candidates gets, in seconds.
 #define SIM_LAMC_MIN_TIME_LEFT 0.01
+// The least time a sim gets when what it builds first has taken the rest of its
+// time limit, in seconds: it then stops at its minimum iterations.
+#define SIM_MIN_TIME_LEFT_AFTER_BUILDS 0.001
 
 // The sim context allows zero-alloc autoplay sims by maintaining the
 // dynamically allocated sim structs in between sim calls. The following
@@ -400,10 +403,22 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
       .results_known_opp_rack = sim_args->known_opp_rack,
   };
 
+  // What the simmer builds before its first rollout, the census most of all,
+  // comes out of the sim's time limit.
+  Timer build_timer;
+  ctimer_start(&build_timer);
   if ((*sim_ctx)->rvs) {
     rvs_reset((*sim_ctx)->rvs, &rv_sim_args);
   } else {
     (*sim_ctx)->rvs = rvs_create(&rv_sim_args);
+  }
+  if (original_time_limit > 0) {
+    const double time_left = sim_args->bai_options.time_limit_seconds -
+                             ctimer_elapsed_seconds(&build_timer);
+    sim_args->bai_options.time_limit_seconds =
+        time_left > SIM_MIN_TIME_LEFT_AFTER_BUILDS
+            ? time_left
+            : SIM_MIN_TIME_LEFT_AFTER_BUILDS;
   }
 
   if (!sim_args->resume_results) {
@@ -421,6 +436,7 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
   sim_args->bai_options.sample_minimum = original_sample_minimum;
   sim_args->bai_options.draws_per_sample = original_draws_per_sample;
   sim_args->num_plies = original_num_plies;
+  sim_args->bai_options.time_limit_seconds = original_time_limit;
   if (searched) {
     lamc_note_choice((*sim_ctx)->lamc_ctx,
                      sim_results_get_best_move(sim_results), baseline_plays);
@@ -429,7 +445,6 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     sim_args->bai_options.num_arm_avoid_prune = original_num_arm_avoid_prune;
     sim_args->seed = original_seed;
     sim_args->bai_options.sample_limit = original_lamc_sample_limit;
-    sim_args->bai_options.time_limit_seconds = original_time_limit;
   }
 }
 
