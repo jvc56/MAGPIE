@@ -1,6 +1,7 @@
 #include "play_chooser_test.h"
 
 #include "../src/compat/ctime.h"
+#include "../src/def/board_defs.h"
 #include "../src/def/equity_defs.h"
 #include "../src/def/game_defs.h"
 #include "../src/def/game_history_defs.h"
