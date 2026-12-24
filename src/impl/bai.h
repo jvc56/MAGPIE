@@ -219,15 +219,6 @@ typedef enum {
   BAI_ARM_OUT,
 } bai_arm_standing_t;
 
-// Whether another arm is known to be worth at least as much as this one (see
-// rvs_is_dominated_by). Found once, the first time an arm leads or is about to
-// be sampled more, since few arms get that far.
-typedef enum {
-  BAI_ARM_DOMINANCE_UNKNOWN,
-  BAI_ARM_NOT_DOMINATED,
-  BAI_ARM_DOMINATED,
-} bai_arm_dominance_t;
-
 typedef struct BAIArmDatum {
   uint64_t num_samples;
   // Samples handed out to this arm so far: the committed num_samples plus
@@ -241,7 +232,9 @@ typedef struct BAIArmDatum {
   double mean;
   // The variance of the committed samples.
   double sample_var;
-  bai_arm_dominance_t dominance;
+  // Whether another arm is known to be worth at least as much as this one (see
+  // bai_find_dominated_arms).
+  bool is_dominated;
   // Whether the last stopping test ruled this arm out for being similar to
   // astar (see bai_arm_is_close_to_astar).
   bool is_close_to_astar;
@@ -967,7 +960,7 @@ static inline bool bai_result_is_certain(const BAISyncData *bai_sync_data,
     return false;
   }
   for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
-    if (arm_data[arm_index].dominance != BAI_ARM_DOMINATED &&
+    if (!arm_data[arm_index].is_dominated &&
         !bai_arm_is_beyond(bai_sync_data, &arm_data[arm_index], margin)) {
       return false;
     }
@@ -975,25 +968,24 @@ static inline bool bai_result_is_certain(const BAISyncData *bai_sync_data,
   return true;
 }
 
-// Assumes the caller has locked the bai sync data mutex, or is the only thread
-// running. Whether another arm is known to be worth at least as much as this
-// one, which is worked out the first time it is asked.
-static inline bool bai_arm_is_dominated(BAISyncData *bai_sync_data,
-                                        RandomVariables *rvs,
-                                        const int arm_index) {
-  BAIArmDatum *arm_datum = &bai_sync_data->arm_data[arm_index];
-  if (arm_datum->dominance == BAI_ARM_DOMINANCE_UNKNOWN) {
-    arm_datum->dominance = BAI_ARM_NOT_DOMINATED;
+// Finds the arms that another is known to be worth at least as much as. Runs
+// once, before any worker starts, so that what the sim does with them can't
+// depend on the threads.
+static inline void bai_find_dominated_arms(BAISyncData *bai_sync_data,
+                                           RandomVariables *rvs) {
+  if (!rvs_can_have_dominated_arms(rvs)) {
+    return;
+  }
+  for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
     for (int other_index = 0; other_index < bai_sync_data->num_arms;
          other_index++) {
       if (other_index != arm_index &&
           rvs_is_dominated_by(rvs, arm_index, other_index)) {
-        arm_datum->dominance = BAI_ARM_DOMINATED;
+        bai_sync_data->arm_data[arm_index].is_dominated = true;
         break;
       }
     }
   }
-  return arm_datum->dominance == BAI_ARM_DOMINATED;
 }
 
 // Assumes the caller has locked the bai sync data mutex, or is the only thread
@@ -1063,7 +1055,7 @@ static inline bool bai_arm_is_close_to_astar(const BAISampleArgs *args,
 }
 
 // Assumes the caller has locked the bai sync data mutex. Works out whether an
-// arm other than astar is still a contender: it is not known to be dominated,
+// arm other than astar is still a contender: it is not dominated,
 // the samples don't show it to be worse than astar, and it is not both similar
 // to astar and close to it. Notes in the arm whether that last was why it is
 // out.
@@ -1073,7 +1065,7 @@ static inline bool bai_find_arm_is_contender(const BAISampleArgs *args,
   const int astar_index = bai_sync_data->astar_index;
   BAIArmDatum *arm_datum = &bai_sync_data->arm_data[arm_index];
   arm_datum->is_close_to_astar = false;
-  if (arm_datum->dominance == BAI_ARM_DOMINATED) {
+  if (arm_datum->is_dominated) {
     return false;
   }
   if (args->threshold != BAI_THRESHOLD_NONE) {
@@ -1092,7 +1084,7 @@ static inline bool bai_find_arm_is_contender(const BAISampleArgs *args,
     arm_datum->is_close_to_astar = true;
     return false;
   }
-  return !bai_arm_is_dominated(bai_sync_data, args->rvs, arm_index);
+  return true;
 }
 
 // Assumes the caller has locked the bai sync data mutex. Whether an arm other
@@ -1190,7 +1182,7 @@ static inline double bai_get_challenger_value(const BAISampleArgs *args,
   BAISyncData *bai_sync_data = args->bai_sync_data;
   const int astar_index = bai_sync_data->astar_index;
   BAIArmDatum *arm_datum = &bai_sync_data->arm_data[arm_index];
-  if (arm_index == astar_index || arm_datum->dominance == BAI_ARM_DOMINATED) {
+  if (arm_index == astar_index || arm_datum->is_dominated) {
     return INFINITY;
   }
   const double num_scheduled = (double)arm_datum->num_scheduled;
@@ -1649,7 +1641,7 @@ static inline void bai_fold_slot_while_locked(BAISampleArgs *args,
 // highest committed mean. On a tie it is the arm with the most samples, so that
 // an arm that has won its only sample does not displace one that has won
 // hundreds, and then the lowest index. Arms with no committed sample are
-// skipped, as are those known to be dominated unless they are included, and -1
+// skipped, as are the dominated ones unless they are included, and -1
 // is returned if that leaves none.
 static inline int bai_find_highest_mean(const BAISyncData *bai_sync_data,
                                         const bool include_dominated) {
@@ -1658,7 +1650,7 @@ static inline int bai_find_highest_mean(const BAISyncData *bai_sync_data,
   for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
     const BAIArmDatum *arm_datum = &bai_sync_data->arm_data[arm_index];
     if (arm_datum->num_samples == 0 ||
-        (!include_dominated && arm_datum->dominance == BAI_ARM_DOMINATED)) {
+        (!include_dominated && arm_datum->is_dominated)) {
       continue;
     }
     if (astar_index < 0 || arm_datum->mean > astar_mean ||
@@ -1676,16 +1668,11 @@ static inline int bai_find_highest_mean(const BAISyncData *bai_sync_data,
 // with the highest committed mean that is not dominated. Before every arm has a
 // sample, the only ones that do may be dominated, and then it is one of them.
 // It stays -1 until some arm has a sample.
-static inline void bai_update_astar_while_locked(BAISyncData *bai_sync_data,
-                                                 RandomVariables *rvs) {
-  int astar_index = bai_find_highest_mean(bai_sync_data, false);
-  while (astar_index >= 0 &&
-         bai_arm_is_dominated(bai_sync_data, rvs, astar_index)) {
-    astar_index = bai_find_highest_mean(bai_sync_data, false);
+static inline void bai_update_astar_while_locked(BAISyncData *bai_sync_data) {
+  bai_sync_data->astar_index = bai_find_highest_mean(bai_sync_data, false);
+  if (bai_sync_data->astar_index < 0) {
+    bai_sync_data->astar_index = bai_find_highest_mean(bai_sync_data, true);
   }
-  bai_sync_data->astar_index = astar_index < 0
-                                   ? bai_find_highest_mean(bai_sync_data, true)
-                                   : astar_index;
 }
 
 // Assumes the caller has locked the bai sync data mutex. Folds one finished
@@ -1710,7 +1697,7 @@ static inline void bai_commit_round_while_locked_impl(BAISampleArgs *args,
   bai_sync_data->schedule_epoch++;
 
   bai_update_variances_while_locked(bai_sync_data, args->delta);
-  bai_update_astar_while_locked(bai_sync_data, args->rvs);
+  bai_update_astar_while_locked(bai_sync_data);
   bai_forget_standings_while_locked(bai_sync_data);
 
   if (bai_sync_data->initial_phase) {
@@ -1854,7 +1841,7 @@ static inline void bai_abandon_rounds_while_locked(BAISampleArgs *args) {
   }
   bai_sync_data->next_round_to_fold = bai_sync_data->next_round_to_schedule;
   if (folded) {
-    bai_update_astar_while_locked(bai_sync_data, args->rvs);
+    bai_update_astar_while_locked(bai_sync_data);
   }
   bai_sync_data->stopped = true;
   bai_sync_data->scheduling_finished = true;
@@ -2475,6 +2462,8 @@ static inline void bai(const BAIOptions *bai_options, RandomVariables *rvs,
     sync_data->avoid_prune_count = bai_options->num_arm_avoid_prune;
     sync_data->avoid_prune_next_idx = 0;
   }
+
+  bai_find_dominated_arms(sync_data, rvs);
 
   // The first rounds need no statistics, so the pipeline is filled before
   // any worker starts.

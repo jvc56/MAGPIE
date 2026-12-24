@@ -1866,6 +1866,10 @@ bool rvs_are_similar(RandomVariables *rvs, const int i, const int j) {
   return rvs->similar_func(rvs, i, j);
 }
 
+bool rvs_can_have_dominated_arms(const RandomVariables *rvs) {
+  return rvs->dominated_func != NULL;
+}
+
 bool rvs_is_dominated_by(RandomVariables *rvs, const int k, const int other) {
   return rvs->dominated_func != NULL && rvs->dominated_func(rvs, k, other);
 }

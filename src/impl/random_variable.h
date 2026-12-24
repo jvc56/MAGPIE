@@ -123,6 +123,8 @@ bool rvs_are_similar(RandomVariables *rvs, int i, int j);
 // worth more, so that an arm is never dominated by one it dominates. The
 // random variables' results keep a true answer.
 bool rvs_is_dominated_by(RandomVariables *rvs, int k, int other);
+// Whether rvs_is_dominated_by can be true for any arms.
+bool rvs_can_have_dominated_arms(const RandomVariables *rvs);
 // Whether an arm similar to the best one may be ruled out for it. A sim's
 // opening plays may not: there is time to tell them apart, and nothing on the
 // board to make them alike.
