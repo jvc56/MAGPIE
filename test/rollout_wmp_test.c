@@ -670,7 +670,10 @@ static void test_short_sims_have_no_view(void) {
 
 static void test_sims_match(void) {
   assert_sims_match("-threads 1 -plies 2 -it 5500 -scensus true");
-  assert_sims_match("-threads 2 -plies 5 -it 11000 -scensus false -pat CSW21");
+  // Round robin, because the other sampling rule picks the next play by the
+  // results so far, which two threads finish in no fixed order.
+  assert_sims_match(
+      "-threads 2 -sr rr -plies 5 -it 11000 -scensus false -pat CSW21");
 }
 
 void test_rollout_wmp(void) {
