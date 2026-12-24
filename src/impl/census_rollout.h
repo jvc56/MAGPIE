@@ -148,10 +148,14 @@ CensusRolloutWorker *census_rollout_worker_create(void);
 void census_rollout_worker_destroy(CensusRolloutWorker *worker);
 uint64_t census_rollout_worker_held_bytes(const CensusRolloutWorker *worker);
 
-// In a rollout, after its candidate is played: the census board the
-// rollout's generations are steered from.
+// In a rollout, after its candidate is played on game: the census board the
+// rollout's generations are steered from. The rollout must have started from
+// the position the census was prepared for: if game records the squares it
+// changes (see game_enable_rollout_board_undo), only those are compared with
+// the census board.
 void census_rollout_worker_set_candidate(CensusRolloutWorker *worker,
                                          const CensusRollout *census,
+                                         const Game *game,
                                          const Move *candidate);
 
 // In a rollout: the best move of the player on turn, ply 0 being the reply to

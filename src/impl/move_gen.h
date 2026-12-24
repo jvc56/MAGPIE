@@ -104,11 +104,6 @@ typedef struct MoveGenArgs {
   const PoolShiftRack *rack_shift;
 } MoveGenArgs;
 
-// The hash of each lane of the game's board as the best-move carry computes
-// it (0 for a lane without anchors), with player_index's cross sets.
-void gen_hash_game_lanes(const Game *game, int player_index,
-                         uint64_t *lane_hashes);
-
 void gen_destroy_cache(void);
 
 // The move generations made in this process so far, on every thread: each
