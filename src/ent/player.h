@@ -50,6 +50,9 @@ int player_get_pool_shift_weight(const Player *player);
 // Gives the player other leaves than its players' data holds, for the life
 // of a sim (see PoolLeaves in pool_shift.h).
 void player_set_leaves(Player *player, const KLV *klv);
+// Gives the player another wordmap than its players' data holds, for the life
+// of a sim: a view of that one (see wmp_filter_view.h).
+void player_set_wmp(Player *player, const WMP *wmp);
 void player_set_pool_shift(Player *player, const PoolShiftTable *table,
                            int weight_milli);
 

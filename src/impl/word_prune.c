@@ -589,15 +589,16 @@ static BoardRows *all_lanes_create(const Game *game) {
   return container;
 }
 
-void generate_possible_words_with_cross_checks(
-    const Game *game, const KWG *override_kwg,
-    DictionaryWordList *possible_word_list) {
+// Adds the words found in empty space to empty_space_words, in order and once
+// each, and then those found through tiles to playthrough_words, neither.
+static void
+find_words_with_cross_checks(const Game *game, const KWG *override_kwg,
+                             DictionaryWordList *empty_space_words,
+                             DictionaryWordList *playthrough_words) {
   const KWG *kwg = word_prune_get_kwg(game, override_kwg);
   TilePool pool;
   tile_pool_fill(&pool, game);
   BoardRows *lanes = all_lanes_create(game);
-  DictionaryWordList *empty_space_words = dictionary_word_list_create();
-  DictionaryWordList *playthrough_words = dictionary_word_list_create();
   add_words_without_playthrough(
       kwg, &pool, max_nonplaythrough_spaces_in_rows(lanes), empty_space_words);
 
@@ -631,7 +632,22 @@ void generate_possible_words_with_cross_checks(
     lane_add_words(&search);
   }
   board_rows_destroy(lanes);
+}
 
+void generate_possible_words_with_cross_checks(
+    const Game *game, const KWG *override_kwg,
+    DictionaryWordList *possible_word_list) {
+  DictionaryWordList *empty_space_words = dictionary_word_list_create();
+  DictionaryWordList *playthrough_words = dictionary_word_list_create();
+  find_words_with_cross_checks(game, override_kwg, empty_space_words,
+                               playthrough_words);
   word_prune_add_words(empty_space_words, playthrough_words,
                        possible_word_list);
+}
+
+void generate_unsorted_possible_words_with_cross_checks(
+    const Game *game, const KWG *override_kwg,
+    DictionaryWordList *possible_word_list) {
+  find_words_with_cross_checks(game, override_kwg, possible_word_list,
+                               possible_word_list);
 }

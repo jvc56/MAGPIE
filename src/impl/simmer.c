@@ -88,6 +88,11 @@ uint64_t sim_ctx_census_rollout_held_bytes(const SimCtx *sim_ctx) {
   return rv_sim_census_rollout_held_bytes(sim_ctx->rvs);
 }
 
+bool sim_ctx_has_rollout_wmp_view(const SimCtx *sim_ctx) {
+  return sim_ctx != NULL && sim_ctx->rvs != NULL &&
+         rv_sim_has_rollout_wmp_view(sim_ctx->rvs);
+}
+
 // A bag-cycled sample is a whole cycle of rollouts, but the sample limit
 // (-iterations) and minimum (-minplayiterations) count rollouts. Converts them
 // to this position's cycles, rounding up, and gives every play at least

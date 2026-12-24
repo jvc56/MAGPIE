@@ -25,15 +25,21 @@
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
 #include "../ent/win_pct.h"
+#include "../ent/wmp.h"
+#include "../ent/wmp_filter_view.h"
 #include "../ent/xoshiro.h"
 #include "../str/sim_string.h"
 #include "../util/io_util.h"
 #include "bai_logger.h"
 #include "census_rollout.h"
 #include "gameplay.h"
+#include "move_gen.h"
+#include "move_gen_base.h"
 #include "rlamc.h"
+#include "rollout_wmp.h"
 #include <math.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -437,6 +443,14 @@ typedef struct SimmerWorker {
 // at its horizon (see SimArgs.finish_endgame); the game ends well before.
 enum { SIM_FINISH_MAX_PLIES = 40 };
 
+// What a sim's length is estimated from (see simmer_min_thread_generations):
+// the tiles a ply plays, and the plies a thread plays in a second, fewer than
+// the 60,000 of a fast desktop core so that a slow one is not overrated.
+enum {
+  SIMMER_TILES_PER_PLY = 5,
+  SIMMER_PLIES_PER_SECOND = 25000,
+};
+
 // The step of a simulation worker's cross set salt: odd, so a worker's
 // salts do not repeat.
 static const uint64_t SIMMER_CROSS_SET_SALT_STEP = 0xD1B54A32D192ED03ULL;
@@ -465,6 +479,9 @@ typedef struct Simmer {
   // rollouts' do, for the census: NULL for any other sim.
   PoolLeaves *pool_leaves;
   Game *pool_leaves_game;
+  // The view of the players' wordmap that the workers' players have for this
+  // sim (see rollout_wmp.h): NULL when they have the wordmap itself.
+  WMPFilterView *rollout_wmp_view;
   // How SimArgs.rlamc_args's recursive rollouts are scored, and the args.
   RlamcEval rlamc_eval;
   RlamcArgs rlamc_args;
@@ -1038,6 +1055,7 @@ void rv_sim_destroy(RandomVariables *rvs) {
   census_rollout_destroy(simmer->census_rollout);
   game_destroy(simmer->pool_leaves_game);
   pool_leaves_destroy(simmer->pool_leaves);
+  wmp_filter_view_destroy(simmer->rollout_wmp_view);
   free(simmer);
 }
 
@@ -1063,6 +1081,10 @@ uint64_t rv_sim_census_rollout_held_bytes(const RandomVariables *rvs) {
         simmer->workers[thread_index]->census_rollout_worker);
   }
   return bytes;
+}
+
+bool rv_sim_has_rollout_wmp_view(const RandomVariables *rvs) {
+  return ((const Simmer *)rvs->data)->rollout_wmp_view != NULL;
 }
 
 // The fewest rollouts the sim plays, short of a time limit or a stop: its
@@ -1188,6 +1210,67 @@ static void simmer_prepare_census_rollout(Simmer *simmer,
   }
 }
 
+// The move generations from full racks each of the sim's threads makes, at
+// least, short of a stop: the plies of its share of the fewest rollouts, as
+// many as fit in the time limit and the move's movegen budget.
+static uint64_t simmer_min_thread_generations(const SimArgs *sim_args) {
+  // Once the bag is empty a rollout ends in a few plies, most of them quick,
+  // from few tiles: they count as two.
+  int plies = game_get_real_bag_size(sim_args->game) / SIMMER_TILES_PER_PLY + 2;
+  if (sim_args->num_plies < plies) {
+    plies = sim_args->num_plies;
+  }
+  const uint64_t num_threads = (uint64_t)sim_args->num_threads;
+  uint64_t generations =
+      simmer_min_rollouts(sim_args) / num_threads * (uint64_t)plies;
+  const double time_limit_seconds = sim_args->bai_options.time_limit_seconds;
+  if (time_limit_seconds > 0) {
+    const double timed_generations =
+        time_limit_seconds * SIMMER_PLIES_PER_SECOND;
+    if (timed_generations < (double)generations) {
+      generations = (uint64_t)timed_generations;
+    }
+  }
+  const MovegenBudget *budget = gen_get_movegen_budget();
+  if (budget != NULL && budget->limit > 0) {
+    const uint64_t spent = movegen_budget_get_spent(budget);
+    const uint64_t left = budget->limit > spent ? budget->limit - spent : 0;
+    if (left / num_threads < generations) {
+      generations = left / num_threads;
+    }
+  }
+  return generations;
+}
+
+// At the start of a sim, after its workers have the sim's game, and with it the
+// players' own wordmap: gives both players of every worker's game a view of it
+// if that pays for this sim (see rollout_wmp.h). The last sim's view goes: it
+// has the words of another position. A resumed sim makes its own again.
+//
+// Only the workers' games have the view, and so the copies of them that
+// recursive rollouts play from, whose positions a rollout can reach. The census
+// steers their generations by scores it reads off the word graph. The caller's
+// games keep the wordmap: the candidates, LAMC's universe and an inference are
+// generated from them, the last from an earlier position with more words.
+static void simmer_prepare_rollout_wmp(Simmer *simmer,
+                                       const SimArgs *sim_args) {
+  wmp_filter_view_destroy(simmer->rollout_wmp_view);
+  simmer->rollout_wmp_view =
+      rollout_wmp_create_view(simmer->workers[0]->game, sim_args->move_list,
+                              simmer_min_thread_generations(sim_args));
+  if (simmer->rollout_wmp_view == NULL) {
+    return;
+  }
+  const WMP *view_wmp = wmp_filter_view_get_wmp(simmer->rollout_wmp_view);
+  for (int thread_index = 0; thread_index < simmer->num_threads;
+       thread_index++) {
+    const Game *worker_game = simmer->workers[thread_index]->game;
+    for (int player_index = 0; player_index < 2; player_index++) {
+      player_set_wmp(game_get_player(worker_game, player_index), view_wmp);
+    }
+  }
+}
+
 // True when the sim args request a resume and the existing results are
 // compatible (same play and ply counts). The reset is skipped in that
 // case so sampling keeps accumulating onto the existing per-play stats
@@ -1295,7 +1378,9 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
   simmer->census_rollout = NULL;
   simmer->pool_leaves = NULL;
   simmer->pool_leaves_game = NULL;
+  simmer->rollout_wmp_view = NULL;
   simmer_prepare_pool_leaves(simmer, sim_args);
+  simmer_prepare_rollout_wmp(simmer, sim_args);
   simmer_prepare_census_rollout(simmer, sim_args);
 
   rvs->data = simmer;
@@ -1359,6 +1444,7 @@ void rv_sim_reset(RandomVariables *rvs, const SimArgs *sim_args,
                       results_known_opp_rack);
   }
   simmer_prepare_pool_leaves(simmer, sim_args);
+  simmer_prepare_rollout_wmp(simmer, sim_args);
   simmer_prepare_census_rollout(simmer, sim_args);
 }
 
