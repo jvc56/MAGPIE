@@ -163,15 +163,33 @@ is in two parts:
 | Bag count with the human's rack hidden | Already fixed there (#1112) | Main takes the same fix, so both agree |
 | Tiles seen in a phony | Reach the sim only | Main: they also reach the pre-endgame solver |
 | Saving time, stopping early | `choose` gets only the time used and the total | Pass the increment, and the overtime at which the game is lost, so that saving time counts them |
-| Seconds a move in untimed games | The app picks them by guessing sim, pre-endgame or endgame from the bag | Pass seconds for each, so PlayChooser's own choice gets the right one |
+| Seconds a move in untimed games | The app picks them by guessing sim, pre-endgame or endgame from the bag | Pass the seconds for each stage, so PlayChooser's own choice gets the right one (see "Untimed games") |
 | The panel showing what MAGPIE is doing | Shows the app's guess | `choose` reports what PlayChooser really did: solver, sizes, LAMC, RLAMC, inference, book |
 | The user's control | "Deeper rollouts (RLAMC)" switch for MAGPIE's play | Automatic, On or Off for RLAMC, inference, belief network and opening book. The rest stay automatic |
 
-- **In untimed games,** the default, saving time and stopping early do nothing,
-  because there is no clock to save. All the other features apply.
 - **In the browser** there are no opening books, and memory may rule out the census.
   Choices based on time follow the browser's speed if step 1 finds a rule that
   transfers.
+
+#### Untimed games
+
+Games in MAGPIEdx are untimed unless the user turns clocks on. PlayChooser already
+picks the move there, within time limits from the analysis settings:
+
+| Stage | Limit by default |
+|---|---|
+| Sim, 15 or more tiles in the bag | 15 s |
+| Sim, 5-14 tiles in the bag | 180 s, with RLAMC on |
+| Pre-endgame | 10 minutes |
+| Endgame | 5 minutes |
+
+- **These limits stay,** and so does the user's control over them. PlayChooser
+  decides everything else.
+- **Late sims keep the longer limit** whether or not PlayChooser picks RLAMC. Today
+  the app gives it only when RLAMC is on, so a sim without RLAMC would drop to 15 s
+  and MAGPIE could play worse there than it does now.
+- **Saving time and stopping early do nothing,** because there is no clock to save.
+  All the other features apply.
 
 ### How RLAMC is decided
 
@@ -184,10 +202,12 @@ is in two parts:
 - `auto` starts from #1148's rule, but step 6 has to confirm it. RLAMC's measured
   gain at bag 5 (+0.71 ± 0.21) may have come from the LAMC inside it: LAMC alone
   gained +0.83 ± 0.24 there. The two were never tested side by side.
-- **If RLAMC does not beat LAMC in step 6,** `auto` will not pick it anywhere, and
-  `-pcrlamc true` still will.
+- **If RLAMC does not beat LAMC at bag 5 in step 6,** `auto` will not pick it on
+  moves of ordinary length. `-pcrlamc true` still will.
 - At bags 6 and 7, RLAMC showed no gain even with 240 ts, so `auto` does not use it
-  above 5 tiles.
+  above 5 tiles on moves of ordinary length.
+- **Very long late sims are separate.** An untimed game in MAGPIEdx gives them 180 s,
+  about 2,000 ts on 11 threads, and uses RLAMC. Step 6 tests that too.
 
 ### Left alone on purpose
 
@@ -402,20 +422,28 @@ Everywhere else today's sizes stay: 15 x 2 below 10 ts, 30 x 4 from 10, 60 x 4 f
 
 If the size changes where LAMC is on, LAMC is checked once more at that size.
 
-### 6. RLAMC (about 4 hours)
+### 6. RLAMC (about 9.5 hours)
 
 | Bag | Time | Settings | Positions |
 |---|---|---|---|
 | 5 | 240 ts | The best sim from steps 4 and 5; RLAMC with LAMC inside it, 15 x 4 | 200 |
 | 5 | 60 ts | The same two, only if RLAMC wins at 240 ts | 300 |
+| 5-14 | 2,000 ts | The same two | 50 |
 
 - Inference is on for both, since that is how PlayChooser would run them. RLAMC's
   inner searches ignore the inferred rack, so its gain may be smaller than before.
 - `auto` uses RLAMC at bag 5 from the shortest time at which it wins.
-- **What this can show:** gains of about 0.7 win% a decision or more. Missing a
+- **What the bag 5 runs can show:** gains of about 0.7 win% a decision or more. Missing a
   smaller one costs under 0.1 win% a game, since a player has 5 tiles in the bag
   about once in 8 games.
 - The 60 ts run adds about 2 hours if it is needed.
+- **The 2,000 ts run** (about 5.5 hours) stands for late sims in MAGPIEdx's untimed
+  games. MAGPIEdx uses RLAMC there today, so that is the behavior that stays: from
+  1,500 ts, `auto` uses RLAMC at bags 5-14 unless this run shows the ordinary sim is
+  better. With 50 positions it can only show differences of about 0.9 win% or more.
+- The cutoff is 1,500 and not 2,000 because 180 s on 11 threads is 1,980 ts, less what
+  the inference takes. Slower computers get less. Between 240 and 1,500 ts nothing is
+  tested, so there `auto` uses RLAMC only at bag 5, and only if it won at 240.
 
 ### 7. Opening book (about half an hour)
 
@@ -489,6 +517,8 @@ them are set now:
 - **Early stopping:** on, if step 8 shows its loss is under 0.05 win% per stopped
   move. The time it frees goes to later moves.
 - **Opening book:** on, if it is at least as good as the sim. It also saves time.
+- **RLAMC in very long late sims:** on from 1,500 ts at bags 5-14, as in MAGPIEdx
+  today, unless step 6 shows the ordinary sim is better.
 - **Clocks between the tested lengths** use the rule of the nearest one. Clocks
   over 5 minutes on one thread also need step 8's long-clock test to have shown a
   use for more time.
@@ -508,12 +538,14 @@ Done on `gui-plan` in the companion PR, after step 9:
   and Off work.
 - **Whole games** at 3 and 25 minutes a side, with and without an increment: no
   overruns, and the reported decisions match the clock.
+- **Untimed games:** each stage gets its limit from the settings, and a late sim gets
+  the longer one with RLAMC on, off or automatic.
 - **Limit:** these check that the features run. They do not measure strength again,
   or against people.
 
 ### Total
 
-About 34 hours of computer time, or up to 38 if steps 2 and 6 need their extra runs.
+About 39 hours of computer time, or up to 43 if steps 2 and 6 need their extra runs.
 This does not include writing the code, review or CI.
 
 ## Review comments on earlier PRs
