@@ -1,6 +1,6 @@
 # Deciding which plays a sim can rule out: plan
 
-Status: in progress, see the [stages](#implementation). "Today" means the code as of
+Status: built and measured, see the [results](#results). "Today" means the code as of
 0a975d2fb, before this work.
 
 ## The problem
@@ -44,7 +44,11 @@ play with the best mean so far.
 **Step 1. Generate the candidate plays.** *Unchanged.*
 
 **Step 2. Give each play a similarity key.** *Unchanged.* It is computed when first
-needed and cached. No plays are compared yet.
+needed and cached.
+
+**Step 2b. Find the dominated plays.** **NEW:** each play gets the
+[dominance test](#the-dominance-test-in-detail) against the others, once, before the sim
+starts. Nearly every pair fails its first check, so it takes about 1 ms for 300 plays.
 
 **Step 3. Give every play its minimum samples.** **CHANGED:** the default minimum
 becomes 1, down from 500 (50 for recursive sims), and a bag-cycled sim gives every play
@@ -54,9 +58,7 @@ so they still appear in the results.
 ### After each round of samples
 
 **Step 4. Pick the leader:** the play with the highest mean. **CHANGED:** a
-dominated play can't be the leader. The first time a play leads, it gets the
-[dominance test](#the-dominance-test-in-detail). If it is dominated, the next best
-leads. Between equal means, the play with more samples leads, so one lucky win can't
+dominated play can't be the leader; the next best leads. Between equal means, the play with more samples leads, so one lucky win can't
 take the lead from a play that has won hundreds of samples and lost none.
 
 **Step 5. Stop if the result is certain.** **CHANGED:** today the leader's mean
@@ -68,21 +70,20 @@ alone decides. Now the samples must show it, at the stopping confidence:
 
 **Step 6. Decide which plays are still contenders.** Ask these questions of
 every other play, in order. The first "yes" rules the play out. Except
-for 6a and 6d, that holds only for this round, against this leader.
+for 6a, that holds only for this round, against this leader.
 
 | | Question | If yes | |
 |---|---|---|---|
-| 6a | Was it already found to be dominated? (cached) | Out for good | **NEW** |
+| 6a | Is it dominated? (from step 2b) | Out for good | **NEW** |
 | 6b | Is the leader better than it, at the stopping confidence? | Out: beaten | **CHANGED:** uses [honest error bars](#steps-5-and-6b-in-detail-honest-error-bars) |
 | 6c | Is it similar to the leader, is the board **not** empty, do the two share at least 100 samples (`-prunesamples`), **and** do those show it is not better by more than a small margin ε (`-prunemargin`)? | Out: close enough | **CHANGED** |
-| 6d | First time it gets this far: does the dominance test find a play that dominates it? | Out for good | **NEW** |
 | | None of these | Still a contender | |
 
 6c is the fix for the first report. Today the question is only "is it similar to
 the leader?", and a yes rules the play out with no look at the samples.
 
 **An opening play is never ruled out for being similar.** On an empty board, only
-6b can rule it out. 6d will not in practice, since squares around an opening play
+6b can rule it out. 6a will not in practice, since squares around an opening play
 are open and so not dead.
 
 "Similar" keeps its current definition. See [similarity](#does-similarity-change).
@@ -112,8 +113,7 @@ step 7, a similar play that was ruled out by 6c can be better than the returned 
 at most ε, at the stopping confidence.
 
 **Step 11. Show the results.** **CHANGED:** the `Ig` column shows `X` for every
-ignored play: one found to be dominated (one beaten first is never tested), or a similar
-one ruled out by 6c. Plays that were beaten are not marked, as today. The win% error shown is the one steps 5 and 6b use, so 100% is never shown with an error of 0.
+ignored play: a dominated one, or a similar one ruled out by 6c. Plays that were beaten are not marked, as today. The win% error shown is the one steps 5 and 6b use, so 100% is never shown with an error of 0.
 
 ## How this fits the BAI stopping rule
 
@@ -133,7 +133,7 @@ the play is out when the gap is about 3.7 standard errors.
 |---|---|---|
 | Not similar | Out when Z passes the threshold | Same rule, with honest error bars (6b) |
 | Similar | Always out, whatever Z is | Out when Z passes (6b), or when it passes with **gap + ε** in place of the gap (6c) |
-| Dominated | Treated like any other play | Out by proof, Z is not used (6a, 6d) |
+| Dominated | Treated like any other play | Out by proof, Z is not used (6a) |
 
 So 6c is the ordinary stopping rule with the leader given a head start of ε. It asks
 "is this play at most ε better?" instead of "is this play worse?"
@@ -183,9 +183,9 @@ cover the opposite change, giving every play the head start of ε.
 
 ## The dominance test in detail
 
-**When it runs.** Once per play at most, the first time the play leads (step 4) or is
-still in after 6b and 6c (6d), and the answer is cached. Most plays are beaten first
-and are never tested. With no blank on the rack no other play gets past the first check.
+**When it runs.** Once, before the sim's threads start (step 2b). It first ran only for a
+play that led or was about to be sampled more, but then which plays were tested depended on
+how the threads happened to interleave, and results must not.
 
 **What it compares.** The play with each of the others, going past the first check only
 for those that put the same letters on the same squares with the same tiles. On 96 test positions with a blank on the rack (12 boards, 300 candidates each),
@@ -298,8 +298,7 @@ gets its own setting, `-certainmargin`, starting at 0.5%.
   on top of YOOF, and no word contains ?YOOF. No tile fits, so O2 is dead.
 - *Swapped square O3:* its run across row 3 is OYE. The one end square is L3, and
   no word fits ?OYE or JA??OYE there. O3 is dead.
-- *Result:* WEeP is out for good the first time it leads or reaches 6d, and gets no
-  more samples. Until then it has only its minimum.
+- *Result:* WEeP is out for good, and gets only its minimum samples.
 
 **8F JUG while 8F GJU leads.**
 
@@ -395,8 +394,7 @@ Near-certain wins: the WEeP position with the mover 60 points ahead, `-uspread 0
   the new checks must map indices the same way.
 - **Results must not depend on the thread count.** Every new decision reads only
   committed statistics, when a round folds. The dominance test depends only on the
-  position. It runs while the scheduler holds its lock, so its time must be measured.
-  If it is too slow, run it before the sim on the few plays that can have the same letters.
+  position, and runs before the threads start.
 - **PEG and the endgame** are unchanged.
 
 ## Settings
@@ -452,9 +450,8 @@ The dominance test has no setting. It is a proof, so there is no accuracy to tra
 
 **`-certainmargin`** (0.5)
 
-- *Setting the default:* run 0.1, 0.5 and 1 on positions far ahead and far behind, with
-  `-uspread 0`. Take the smallest value at which `-rlamc on` sims usually stop before
-  their time limit. No more than 1% of stops may be on a false 0% or 100%.
+- *How the default was set:* 0.5 is the smallest value tried that ends sims early in won
+  games: see the [results](#the-certain-margin).
 - *Raise it* when recursive sims of won games take too long.
 - *Lower it* when the last fraction of a win% matters. At 0, step 5 never stops the sim.
 - *Cost:* straight wins the leader needs before the sim stops, 30,000 samples in:
@@ -534,9 +531,9 @@ is recorded here.
 |---|---|---|---|
 | 1. Evaluation | `simprunefreq`, `simpruneref` and `simprune`. No engine change. | `test/sim_prune_test.c` | **Done:** [results](#stage-1-how-often-it-matters) |
 | 2. Honest error bars | Steps 5 and 6b, the variance in step 8, the shown error in step 11, `-certainmargin` | `bai.h`, `sim_results.c`, `sim_string.c`, `config.c` | **Done:** [results](#stage-2-honest-error-bars) |
-| 3. Dominated plays | Steps 4, 6a, 6d and 10, and their `X` in step 11 | new `src/impl/play_dominance.{c,h}`, `bai.h`, `random_variable.{c,h}`, `sim_results.c`, `sim_string.c` | **Done:** sound, but the case is rare: [results](#stage-3-dominated-plays) |
+| 3. Dominated plays | Steps 2b, 4, 6a and 10, and their `X` in step 11 | new `src/impl/play_dominance.{c,h}`, `bai.h`, `random_variable.{c,h}`, `sim_results.c`, `sim_string.c` | **Done:** sound, but the case is rare: [results](#stage-3-dominated-plays) |
 | 4. Similar plays | Steps 6c, 8, 9 and their `X` in step 11, `-prunemargin`, `-prunesamples` | `bai.h`, `random_variable.{c,h}`, `sim_string.c`, `config.c` | **Done:** [results](#stage-4-similar-plays) |
-| 5. Minimum of 1 | The defaults in step 3, and the floor of 2 samples in `simmer.c` | `config.c`, `rlamc_args.h`, `simmer.c`, `tui/bot_worker.c` | In progress |
+| 5. Minimum of 1 | The defaults in step 3, and the floor of 2 samples in `simmer.c` | `config.c`, `rlamc_args.h`, `simmer.c`, `tui/bot_worker.c` | **Done:** [results](#stage-5-a-minimum-of-1) |
 
 Stage 5 depends on stage 2.
 
@@ -603,7 +600,7 @@ chosen play against a high-budget reference. Changes:
 - add a mode that runs to the stopping threshold and reports rollouts used;
 - score differences between plays with paired errors.
 
-| Build | Error bars | Dominated (6a, 6d) | Similar (6c) | Count limit | Minimum |
+| Build | Error bars | Dominated (6a) | Similar (6c) | Count limit | Minimum |
 |---|---|---|---|---|---|
 | A (main) | | | | | 500 |
 | B | yes | | | | 500 |
@@ -723,12 +720,11 @@ Almost any square of a play can still be crossed by some word. The reported play
 of the few that can't be, because it lies along the edge of the board.
 
 **It changes nothing in the benchmark.** All 1,248 decisions are identical to stage 2's,
-rollouts included: at none of the 78 positions did a sim get as far as testing a play that
-is dominated. Where it applies, as with WeEP and WEeP, the sim spends nothing on telling
+rollouts included: no play that mattered at any of the 78 positions is dominated. Where it applies, as with WeEP and WEeP, the sim spends nothing on telling
 the two apart.
 
-No key for the letters is kept, since comparing a play directly with the others takes no
-time next to a rollout.
+Testing every pair of plays before the sim takes about 0.01 ms for 15 plays, 0.13 ms for 100
+and 1.1 ms for 300, so nothing is cached for it.
 
 ### Stage 4: similar plays
 
@@ -773,3 +769,86 @@ at every margin, as they should be.
 margin of 0.1 lost the same 0.004 with 13,527 rollouts in place of 14,439 (0.25: 0.006 with
 11,400 in place of 13,662). That saves 6%, but any two plays that are close would then stop
 the sim early, which is a larger change than the reports ask for.
+
+### Stage 5: a minimum of 1
+
+All three stages before it are in every row. No sim stopped on a false certain result.
+
+| Sim | Minimum | Lost | Rollouts |
+|---|---|---|---|
+| To the threshold | 1 | 0.005 ± 0.005 | 14,309 |
+| | 10 | 0.004 ± 0.003 | 14,401 |
+| | 50 | 0.005 ± 0.004 | 14,431 |
+| | 500 | 0.006 ± 0.006 | 17,427 |
+| The same, `-uspread 0` at every position | 1 | 0.007 ± 0.006 | 15,213 |
+| | 50 | 0.005 ± 0.004 | 15,074 |
+| | 500 | 0.006 ± 0.005 | 17,894 |
+| 100 plays, 16 ordinary positions | 1 | 0.002 ± 0.005 | 28,650 |
+| | 50 | 0.002 ± 0.005 | 28,346 |
+| | 500 | 0.002 ± 0.005 | 63,281 |
+| 100 plays, 16 positions with a blank | 1 | 0.001 ± 0.001 | 25,607 |
+| | 50 | 0.001 ± 0.001 | 26,262 |
+| | 500 | 0.001 ± 0.001 | 60,947 |
+
+A minimum of 1 chooses as well as 500 and costs less, most of all with many plays: a
+minimum of 500 for 100 plays is 50,000 rollouts before any can be ruled out.
+
+**At small budgets** it makes no measurable difference either. This is what a minimum of 1
+lost beyond a larger one, over all 78 positions, with the 95% interval of the paired
+difference:
+
+| Rollouts | Beyond 10 | Beyond 20 | Beyond 50 |
+|---|---|---|---|
+| 750 | +0.002 ± 0.020 | +0.009 ± 0.037 | +0.007 ± 0.037 |
+| 1,500 | +0.006 ± 0.011 | +0.019 ± 0.036 | +0.006 ± 0.035 |
+| 3,000 | +0.009 ± 0.022 | −0.007 ± 0.010 | +0.007 ± 0.015 |
+| 6,000 | −0.006 ± 0.011 | +0.001 ± 0.007 | −0.001 ± 0.002 |
+
+**With `-rlamc on`**, at a time limit of 15 seconds, which is about 1,400 to 1,800 rollouts:
+
+| Positions | Minimum | Lost |
+|---|---|---|
+| 16 ordinary, 100 plays, 1 seed | 1 | 0.22 ± 0.21 |
+| | 10 | 0.31 ± 0.25 |
+| | 50 | 0.65 ± 0.64 |
+| 12 far ahead, 15 plays, 4 seeds | 1 | 0.26 ± 0.23 |
+| | 50 | 0.11 ± 0.08 |
+
+The two sets point in opposite directions and neither difference is significant: 1 lost
+0.42 ± 0.68 less than 50 on the first, and 0.15 ± 0.17 more on the second. Nearly all of the
+second comes from 3 positions with several close plays. The plain sims at the same budget
+show no such difference with many more positions, so 1 is the default here too. The limit
+was also a twelfth of the default 180 seconds. The reference is made of plain rollouts, which
+RLAMC's need not agree with.
+
+### The certain margin
+
+The 20 positions far ahead or behind, with the lead made 40 and 80 points larger still, 4
+seeds, `-uspread 0` and at most 30,000 rollouts:
+
+| `-certainmargin` | 40 more: stopped early | Rollouts | 80 more: stopped early | Rollouts |
+|---|---|---|---|---|
+| 0 or 0.1 | 0 of 48 | 30,000 | 0 of 48 | 30,000 |
+| **0.5** | 17 of 48 | 25,276 | 33 of 48 | 20,585 |
+| 1 | 32 of 48 | 17,105 | 47 of 48 | 10,554 |
+| 2 | 36 of 48 | 11,443 | 48 of 48 | 5,055 |
+
+That is for the player ahead. **A lost game is not cut short:** every play has to be shown
+to lose, which takes about 1,400 samples each, so those sims run to their limit at any of
+these margins but the largest. Main stopped as soon as the best play had lost all of its
+samples.
+
+At the original positions far ahead, where the best play wins 91% to 99.7% of the time, 0,
+0.1 and 0.5 made no difference and 1 saved 6%.
+
+### Speed and strength
+
+**Speed.** 8 ordinary positions, 100 plays, 60,000 rollouts each with nothing ruled out, 8
+threads, best of 3: 11.6 s for main and 11.6 s now. With a blank on the rack, 12.0 s and
+12.2 s. An earlier version of stage 4 was 12% slower. Choosing a challenger had become
+slower, and threads with nothing to do predict about 85 rounds at a time while holding the
+scheduler's lock. What a round's predictions share is now worked out once.
+
+**Strength.** 200 game pairs of `simquality` (sim against static, 1,000 rollouts, a minimum
+of 10): 237.5 of 400 won now and 236.5 on main, by 34.9 ± 13.8 and 36.9 ± 14.0 points a pair.
+As planned, this only rules out a serious regression.
