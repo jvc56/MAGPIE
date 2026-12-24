@@ -41,6 +41,10 @@ enum {
   // count of entries above them.
   CENSUS_ROLLOUT_RUN_COUNT_SHIFT = 24,
   CENSUS_ROLLOUT_RUN_MAX_COUNT = (1 << (32 - CENSUS_ROLLOUT_RUN_COUNT_SHIFT)),
+  // Entries a gather copies at a time, and the most it holds before it raises
+  // the bests with them.
+  CENSUS_ROLLOUT_ENTRY_CHUNK = 8,
+  CENSUS_ROLLOUT_GATHER_ENTRIES = 1024,
   // The radix sort of a table's entries by rank: two digits.
   CENSUS_ROLLOUT_RADIX_BITS = 12,
   CENSUS_ROLLOUT_RADIX_SIZE = 1 << CENSUS_ROLLOUT_RADIX_BITS,
@@ -48,6 +52,9 @@ enum {
 
 // An anchor or lane with no play: below every equity a move has.
 #define CENSUS_ROLLOUT_NO_PLAY EQUITY_MIN_VALUE
+
+static_assert(CENSUS_ROLLOUT_RUN_MAX_COUNT % CENSUS_ROLLOUT_ENTRY_CHUNK == 0,
+              "a gather holds the longest run in whole chunks");
 
 // A lane's anchor columns are bits of a uint32_t, and the lanes bits of a
 // uint64_t.
@@ -506,7 +513,9 @@ static void census_rollout_ensure_lattice(CensusRollout *census,
 static void census_rollout_table_append(CensusRolloutTable *table,
                                         uint32_t rank, int unit, Equity score,
                                         uint32_t **ranks) {
-  if (table->number_of_entries == table->entries_capacity) {
+  // Room past the last entry, for a gather to read a whole chunk from it.
+  if (table->number_of_entries + CENSUS_ROLLOUT_ENTRY_CHUNK >=
+      table->entries_capacity) {
     table->entries_capacity =
         table->entries_capacity ? table->entries_capacity * 2 : 1 << 16;
     table->units = realloc_or_die(table->units,
@@ -588,6 +597,14 @@ static void census_rollout_table_compact(CensusRolloutTable *table,
   free(sorted_scores);
   free(sorted_units);
   free(sorted_ranks);
+  // The room census_rollout_table_append leaves past the last entry: a gather
+  // reads it, though it uses none of it.
+  if (number_of_entries > 0) {
+    memset(&table->units[number_of_entries], 0,
+           sizeof(uint16_t) * CENSUS_ROLLOUT_ENTRY_CHUNK);
+    memset(&table->scores[number_of_entries], 0,
+           sizeof(Equity) * CENSUS_ROLLOUT_ENTRY_CHUNK);
+  }
   const uint32_t size = census_lattice_get_size(lattice);
   const uint32_t number_of_words = size / 64 + 1;
   if (table->present == NULL) {
@@ -1092,6 +1109,75 @@ static int census_rollout_rack_splits(const CensusRollout *census,
                                    split_played, split_kept, split_tiles, NULL);
 }
 
+// Raises the best of each entry's unit to the entry's value.
+static void census_rollout_raise_bests(const uint16_t *units,
+                                       const Equity *values, int count,
+                                       Equity *bests) {
+  for (int idx = 0; idx < count; idx++) {
+    raise_best(&bests[units[idx]], values[idx]);
+  }
+}
+
+// The runs of a table's entries that a rack's splits have, each with its
+// split's leave value.
+typedef struct CensusRolloutRuns {
+  int count;
+  uint32_t firsts[CENSUS_MAX_RACK_SPLITS];
+  uint32_t lasts[CENSUS_MAX_RACK_SPLITS];
+  Equity leave_values[CENSUS_MAX_RACK_SPLITS];
+} CensusRolloutRuns;
+
+// Adds the run of rank, if it has one: always stores it, and counts it only if
+// it has entries, so that there is no branch to mispredict.
+static void census_rollout_runs_add(CensusRolloutRuns *runs,
+                                    const CensusRolloutTable *table,
+                                    uint32_t rank, Equity leave_value) {
+  uint32_t first;
+  uint32_t last;
+  census_rollout_table_find(table, rank, &first, &last);
+  runs->firsts[runs->count] = first;
+  runs->lasts[runs->count] = last;
+  runs->leave_values[runs->count] = leave_value;
+  runs->count += last > first;
+}
+
+// Raises a table's bests with the runs' entries. Most runs have only a few, in
+// no order a branch predictor can learn, so a loop over each run would
+// mispredict its end nearly every time. Instead each run is copied a chunk at a
+// time, past its end, to where the next run overwrites what was too much, and
+// one loop goes over them all.
+static void census_rollout_gather_runs(const CensusRolloutTable *table,
+                                       const CensusRolloutRuns *runs,
+                                       Equity *bests) {
+  uint16_t units[CENSUS_ROLLOUT_GATHER_ENTRIES];
+  Equity values[CENSUS_ROLLOUT_GATHER_ENTRIES];
+  int gathered = 0;
+  for (int run_idx = 0; run_idx < runs->count; run_idx++) {
+    const Equity leave_value = runs->leave_values[run_idx];
+    const uint32_t first = runs->firsts[run_idx];
+    const uint32_t last = runs->lasts[run_idx];
+    int to = gathered;
+    for (uint32_t entry = first; entry < last;
+         entry += CENSUS_ROLLOUT_ENTRY_CHUNK) {
+      memcpy(&units[to], &table->units[entry],
+             sizeof(uint16_t) * CENSUS_ROLLOUT_ENTRY_CHUNK);
+      for (int chunk_idx = 0; chunk_idx < CENSUS_ROLLOUT_ENTRY_CHUNK;
+           chunk_idx++) {
+        values[to + chunk_idx] = table->scores[entry + chunk_idx] + leave_value;
+      }
+      to += CENSUS_ROLLOUT_ENTRY_CHUNK;
+    }
+    gathered += (int)(last - first);
+    // Room for the longest run, in whole chunks.
+    if (gathered >
+        CENSUS_ROLLOUT_GATHER_ENTRIES - CENSUS_ROLLOUT_RUN_MAX_COUNT) {
+      census_rollout_raise_bests(units, values, gathered, bests);
+      gathered = 0;
+    }
+  }
+  census_rollout_raise_bests(units, values, gathered, bests);
+}
+
 // The rack's best in each unit of the two tables: root_bests by the root's
 // units, candidate_bests by the candidate's, from every split of the rack
 // (CensusRackSplitter or the already ranked subsets of a shifted rack).
@@ -1122,54 +1208,37 @@ static void census_rollout_gather(const CensusRollout *census, const Rack *rack,
           ? census_rollout_rack_splits(census, rack, played_storage,
                                        kept_storage, tiles_storage)
           : rack_shift->count - 1;
-  uint32_t root_firsts[CENSUS_MAX_RACK_SPLITS];
-  uint32_t root_lasts[CENSUS_MAX_RACK_SPLITS];
-  uint32_t candidate_firsts[CENSUS_MAX_RACK_SPLITS];
-  uint32_t candidate_lasts[CENSUS_MAX_RACK_SPLITS];
-  Equity leave_values[CENSUS_MAX_RACK_SPLITS];
+  CensusRolloutRuns root_runs;
+  root_runs.count = 0;
+  CensusRolloutRuns candidate_runs;
+  candidate_runs.count = 0;
   for (int split_idx = 0; split_idx < number_of_splits; split_idx++) {
-    const uint32_t played_index =
-        rack_shift != NULL ? rack_shift->ranks[number_of_splits - split_idx]
-                           : played_storage[split_idx];
-    root_firsts[split_idx] = 0;
-    root_lasts[split_idx] = 0;
-    candidate_firsts[split_idx] = 0;
-    candidate_lasts[split_idx] = 0;
-    if (use_root) {
-      census_rollout_table_find(root_table, played_index,
-                                &root_firsts[split_idx],
-                                &root_lasts[split_idx]);
-    }
-    if (use_candidate) {
-      census_rollout_table_find(candidate_table, played_index,
-                                &candidate_firsts[split_idx],
-                                &candidate_lasts[split_idx]);
-    }
+    uint32_t played_index;
+    Equity leave_value;
     if (rack_shift != NULL) {
+      played_index = rack_shift->ranks[number_of_splits - split_idx];
       // The rack shift has each kept subset's value as a leave, from the
       // table that matches the census's KLV (see PoolShiftRack).
       const int kept_size = rack_shift->sizes[split_idx];
-      leave_values[split_idx] = rack_shift->values[split_idx] +
-                                peg_by_tiles_played[RACK_SIZE - kept_size] +
-                                rack_shift->shifts[split_idx];
+      leave_value = rack_shift->values[split_idx] +
+                    peg_by_tiles_played[RACK_SIZE - kept_size] +
+                    rack_shift->shifts[split_idx];
     } else {
-      leave_values[split_idx] = census->leave[kept_storage[split_idx]] +
-                                peg_by_tiles_played[tiles_storage[split_idx]];
+      played_index = played_storage[split_idx];
+      leave_value = census->leave[kept_storage[split_idx]] +
+                    peg_by_tiles_played[tiles_storage[split_idx]];
+    }
+    if (use_root) {
+      census_rollout_runs_add(&root_runs, root_table, played_index,
+                              leave_value);
+    }
+    if (use_candidate) {
+      census_rollout_runs_add(&candidate_runs, candidate_table, played_index,
+                              leave_value);
     }
   }
-  for (int split_idx = 0; split_idx < number_of_splits; split_idx++) {
-    const Equity leave_value = leave_values[split_idx];
-    for (uint32_t entry = root_firsts[split_idx]; entry < root_lasts[split_idx];
-         entry++) {
-      raise_best(&root_bests[root_table->units[entry]],
-                 root_table->scores[entry] + leave_value);
-    }
-    for (uint32_t entry = candidate_firsts[split_idx];
-         entry < candidate_lasts[split_idx]; entry++) {
-      raise_best(&candidate_bests[candidate_table->units[entry]],
-                 candidate_table->scores[entry] + leave_value);
-    }
-  }
+  census_rollout_gather_runs(root_table, &root_runs, root_bests);
+  census_rollout_gather_runs(candidate_table, &candidate_runs, candidate_bests);
 }
 
 void census_rollout_root_cache_key(const Equity *peg_by_tiles_played,
