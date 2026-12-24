@@ -102,6 +102,7 @@
 #include "shadow_test.h"
 #include "sim_benchmark_test.h"
 #include "sim_det_sweep_test.h"
+#include "sim_prune_test.h"
 #include "sim_quality_test.h"
 #include "sim_regret_test.h"
 #include "sim_test.h"
@@ -313,6 +314,9 @@ static TestEntry on_demand_test_table[] = {
     {"simquality", test_sim_quality},
     {"simregretref", test_sim_regret_reference},
     {"simregret", test_sim_regret},
+    {"simprunefreq", test_sim_prune_frequency},
+    {"simpruneref", test_sim_prune_reference},
+    {"simprune", test_sim_prune},
     {"pcbench", test_play_chooser_benchmark},
     {"pcoracle", test_play_chooser_oracle},
     {"tablebench", test_table_bench},
