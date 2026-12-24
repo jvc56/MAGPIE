@@ -457,10 +457,13 @@ typedef struct SimmerWorker {
 // at its horizon (see SimArgs.finish_endgame); the game ends well before.
 enum { SIM_FINISH_MAX_PLIES = 40 };
 
-// What a sim's length is estimated from (see simmer_min_thread_generations):
-// the tiles a ply plays, and the plies a thread plays in a second, fewer than
+// What a sim's length is estimated from (see
+// simmer_expected_thread_generations): the rollouts of a sim that stops once it
+// is sure, about the median of default sims whatever their number of plays, the
+// tiles a ply plays, and the plies a thread plays in a second, fewer than
 // the 60,000 of a fast desktop core so that a slow one is not overrated.
 enum {
+  SIMMER_ROLLOUTS_TO_THRESHOLD = 30000,
   SIMMER_TILES_PER_PLY = 5,
   SIMMER_PLIES_PER_SECOND = 25000,
 };
@@ -1128,25 +1131,30 @@ bool rv_sim_has_rollout_wmp_view(const RandomVariables *rvs) {
   return ((const Simmer *)rvs->data)->rollout_wmp_view != NULL;
 }
 
-// The fewest rollouts the sim plays, short of a time limit or a stop: its
-// sample limit without a stopping threshold, and otherwise its sample minimum
-// for every play, up to the limit. A bag-cycled sample is a cycle of
-// draws_per_sample rollouts.
-static uint64_t simmer_min_rollouts(const SimArgs *sim_args) {
+// The rollouts the sim is likely to play, short of a time limit: its sample
+// limit without a stopping threshold, and otherwise
+// SIMMER_ROLLOUTS_TO_THRESHOLD, or its sample minimum for every play if that is
+// more, up to the limit. A bag-cycled sample is a cycle of draws_per_sample
+// rollouts.
+static uint64_t simmer_expected_rollouts(const SimArgs *sim_args) {
   const BAIOptions *bai_options = &sim_args->bai_options;
+  const uint64_t draws_per_sample =
+      bai_options->draws_per_sample > 1 ? bai_options->draws_per_sample : 1;
   uint64_t samples = bai_options->sample_limit;
   if (bai_options->threshold != BAI_THRESHOLD_NONE) {
-    const uint64_t minimum_samples =
+    uint64_t expected_samples =
         (uint64_t)move_list_get_count(sim_args->move_list) *
         bai_options->sample_minimum;
-    if (minimum_samples < samples) {
-      samples = minimum_samples;
+    const uint64_t samples_to_threshold =
+        SIMMER_ROLLOUTS_TO_THRESHOLD / draws_per_sample;
+    if (expected_samples < samples_to_threshold) {
+      expected_samples = samples_to_threshold;
+    }
+    if (expected_samples < samples) {
+      samples = expected_samples;
     }
   }
-  if (bai_options->draws_per_sample > 1) {
-    samples *= bai_options->draws_per_sample;
-  }
-  return samples;
+  return samples * draws_per_sample;
 }
 
 // The move generations each of the sim's threads can make in the time limit and
@@ -1173,10 +1181,10 @@ static uint64_t simmer_max_thread_generations(const SimArgs *sim_args) {
   return generations;
 }
 
-// The rollouts the sim plays, at least, short of a stop, as many as fit in the
-// time limit and the move's movegen budget.
-static uint64_t simmer_min_timed_rollouts(const SimArgs *sim_args) {
-  const uint64_t rollouts = simmer_min_rollouts(sim_args);
+// The rollouts the sim is likely to play, as many as fit in the time limit and
+// the move's movegen budget.
+static uint64_t simmer_expected_timed_rollouts(const SimArgs *sim_args) {
+  const uint64_t rollouts = simmer_expected_rollouts(sim_args);
   const uint64_t thread_generations = simmer_max_thread_generations(sim_args);
   if (thread_generations == UINT64_MAX || sim_args->num_plies < 1) {
     return rollouts;
@@ -1251,9 +1259,10 @@ static const Game *simmer_get_census_game(const Simmer *simmer,
 
 // At the start of a sim steered by the census: the census of its position and
 // candidates, built on the sim's threads, and a census worker for each of its
-// workers. Under -scensus auto, the census steers the sim only when its
-// fewest rollouts pay for the candidates' tables; when they do not, it keeps
-// what it holds for a later sim. A sim without the census releases it.
+// workers. Under -scensus auto, the census steers the sim only when the
+// rollouts it is likely to play pay for the candidates' tables; when they do
+// not, it keeps what it holds for a later sim. A sim without the census
+// releases it.
 static void simmer_prepare_census_rollout(Simmer *simmer,
                                           const SimArgs *sim_args) {
   simmer->use_census_rollout = sim_args->use_census_rollout;
@@ -1268,7 +1277,7 @@ static void simmer_prepare_census_rollout(Simmer *simmer,
   if (sim_args->census_rollout_auto) {
     simmer->use_census_rollout = census_rollout_prepare_if_it_pays(
         simmer->census_rollout, simmer_get_census_game(simmer, sim_args),
-        sim_args->move_list, simmer_min_timed_rollouts(sim_args),
+        sim_args->move_list, simmer_expected_timed_rollouts(sim_args),
         sim_args->num_plies, sim_args->bai_options.time_limit_seconds);
   } else {
     census_rollout_prepare(simmer->census_rollout,
@@ -1289,10 +1298,10 @@ static void simmer_prepare_census_rollout(Simmer *simmer,
   }
 }
 
-// The move generations from full racks each of the sim's threads makes, at
-// least, short of a stop: the plies of its share of the fewest rollouts, as
-// many as fit in the time limit and the move's movegen budget.
-static uint64_t simmer_min_thread_generations(const SimArgs *sim_args) {
+// The move generations from full racks each of the sim's threads is likely to
+// make: the plies of its share of the expected rollouts, as many as fit in the
+// time limit and the move's movegen budget.
+static uint64_t simmer_expected_thread_generations(const SimArgs *sim_args) {
   // Once the bag is empty a rollout ends in a few plies, most of them quick,
   // from few tiles: they count as two.
   int plies = game_get_real_bag_size(sim_args->game) / SIMMER_TILES_PER_PLY + 2;
@@ -1301,7 +1310,7 @@ static uint64_t simmer_min_thread_generations(const SimArgs *sim_args) {
   }
   const uint64_t num_threads = (uint64_t)sim_args->num_threads;
   const uint64_t generations =
-      simmer_min_rollouts(sim_args) / num_threads * (uint64_t)plies;
+      simmer_expected_rollouts(sim_args) / num_threads * (uint64_t)plies;
   const uint64_t max_generations = simmer_max_thread_generations(sim_args);
   return generations < max_generations ? generations : max_generations;
 }
@@ -1321,7 +1330,7 @@ static void simmer_prepare_rollout_wmp(Simmer *simmer,
   wmp_filter_view_destroy(simmer->rollout_wmp_view);
   simmer->rollout_wmp_view =
       rollout_wmp_create_view(simmer->workers[0]->game, sim_args->move_list,
-                              simmer_min_thread_generations(sim_args));
+                              simmer_expected_thread_generations(sim_args));
   if (simmer->rollout_wmp_view == NULL) {
     return;
   }

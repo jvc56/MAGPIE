@@ -1746,7 +1746,7 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
         "holds 1 tile or none, every play and the finish are chosen that way "
         "(except a reply rlamcpeg chooses); rlamcdepth sets deeper levels. "
         "With RLAMC on, a simulation whose "
-        "minplayiterations and tlim are not set takes 50 and 180, and one "
+        "tlim is not set takes 180, one "
         "whose lamcevaluated and lamcrounds are not set takes 256 and 24, "
         "and one whose lamcfinal is not set is handed at most 20 plays. "
         "Off by default.";
@@ -2490,7 +2490,8 @@ static void add_sim_stop_help_arg(arg_token_t arg_token, const char **usages,
     examples[1] = "0.1";
     *text = "Stops a simulation once its best play is certain enough to win, "
             "or every play to lose. That takes the samples to show, at the "
-            "confidence of scondition, that the best play wins within this "
+            "confidence of scondition, or 99 without one, that the best play "
+            "wins within this "
             "many percentage points of 100%, or every play within as many of "
             "0%. Raise it if simulations of won games take too long. 0 never "
             "stops for this reason. It matters with uspread 0, since otherwise "
@@ -2510,7 +2511,8 @@ static void add_sim_stop_help_arg(arg_token_t arg_token, const char **usages,
             "and still be ignored. Plays that put the same tiles in the same "
             "place for the same score are similar, and often sim nearly "
             "alike. A simulation stops sampling one, and marks it X, once the "
-            "samples show at the confidence of scondition that it is better by "
+            "samples show at the confidence of scondition, or 99 without one, "
+            "that it is better by "
             "no more than this many percentage points of the value plays are "
             "ranked by. Raise it if simulations spend too long on similar "
             "plays, and lower it to tell them apart. It does not apply to "
@@ -5777,8 +5779,6 @@ static int config_parse_int_list(const char *value, int min, int max_count,
   return n;
 }
 
-// The utility weights: the global ones, then each player's, which the global
-// ones set when given and the per-player ones then override.
 // Loads a setting given in percentage points as a fraction, if it was given.
 static void config_load_percent(const Config *config,
                                 const arg_token_t arg_token, double *fraction,
@@ -5837,6 +5837,8 @@ static void config_load_prune_options(Config *config, ErrorStack *error_stack) {
   }
 }
 
+// The utility weights: the global ones, then each player's, which the global
+// ones set when given and the per-player ones then override.
 static void config_load_utility_weights(Config *config,
                                         ErrorStack *error_stack) {
   if (config_get_parg_value(config, ARG_TOKEN_UTILITY_W_WINPCT, 0)) {

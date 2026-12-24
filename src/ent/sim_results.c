@@ -34,6 +34,9 @@ enum {
 // trusted.
 #define SIM_RESULTS_LOW_WIN_PCT 0.05
 
+// The largest standard deviation that values between 0 and 1 can have.
+#define SIM_RESULTS_MAX_WIN_PCT_STDEV 0.5
+
 typedef struct PlyInfo {
   Stat *score_stat;
   Stat *bingo_stat;
@@ -672,6 +675,9 @@ double sim_results_get_cutoff(const SimResults *sim_results) {
 
 void sim_results_set_cutoff(SimResults *sim_results, double cutoff) {
   sim_results->cutoff = cutoff;
+  for (int i = 0; i < sim_results->num_simmed_plays; i++) {
+    sim_results->simmed_plays[i]->cutoff = cutoff;
+  }
 }
 
 void sim_results_set_utility_w_spread(SimResults *sim_results,
@@ -998,12 +1004,16 @@ int compare_simmed_plays(const void *a, const void *b) {
 
 // The standard error of the play's mean win%. Near 0% and 100% the samples
 // alone understate it, down to 0 for a play that has won them all, so there
-// it is worked out as if one more sample had gone the other way.
+// it is worked out as if one more sample had gone the other way. One sample
+// shows no variance, so it has the most a win% can have.
 double simmed_play_get_win_pct_sem(const SimmedPlay *simmed_play) {
   const double sem = stat_get_sem(simmed_play->win_pct_stat);
   const double mean = stat_get_mean(simmed_play->win_pct_stat);
   const double num_samples =
       (double)stat_get_num_samples(simmed_play->win_pct_stat);
+  if (num_samples == 1.0) {
+    return SIM_RESULTS_MAX_WIN_PCT_STDEV;
+  }
   if (num_samples < 1.0 || (mean > SIM_RESULTS_LOW_WIN_PCT &&
                             mean < 1.0 - SIM_RESULTS_LOW_WIN_PCT)) {
     return sem;

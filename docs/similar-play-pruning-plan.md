@@ -110,7 +110,8 @@ plays' sample counts even out, because only shared samples cancel luck.
 play. With `-uspread 0`, plays within `-cutoff` of 0% or 100% are still ranked by
 spread, but only those with at least 30 samples. If the sim stopped at
 step 7, a similar play that was ruled out by 6c can be better than the returned one by
-at most ε, at the stopping confidence.
+at most ε, at the stopping confidence, unless it went out for
+[identical results](#details).
 
 **Step 11. Show the results.** **CHANGED:** the `Ig` column shows `X` for every
 ignored play: a dominated one, or a similar one ruled out by 6c. Plays that were beaten are not marked, as today. The win% error shown is the one steps 5 and 6b use, so 100% is never shown with an error of 0.
@@ -367,9 +368,11 @@ Near-certain wins: the WEeP position with the mover 60 points ahead, `-uspread 0
 
 ## Details
 
-- **Identical results.** Two plays with the same result on all of their first 100
-  shared samples pass 6c at once, whatever the margin. This is the rule from the
-  report.
+- **Identical results.** Two plays with the same result on every sample they share, at
+  least 100, pass 6c at once, whatever the margin. This is the rule from the
+  report. It matters with `-uspread 0`, where samples are often exactly equal, and is
+  weaker evidence than the margin: plays that differ by half a win% can agree on their
+  first 100 samples.
 - **Shared samples** survive a minimum of 1. The *n*th sample of every play uses the
   same deal, so two plays share as many samples as the less-sampled one has.
 - **Openings** take longer, because near-ties there are never settled by 6c. The
@@ -384,12 +387,18 @@ Near-certain wins: the WEeP position with the mover 60 points ahead, `-uspread 0
   it: only the best X similar plays by mean would be challengers.
 - **Duplicate exchanges and passes** are the same play, not just similar, so all but
   one are ruled out at once, on an empty board too.
-- **`-scondition none`** has no confidence level for steps 5, 6b or 6c. Step 5 uses
-  99% there. Similar plays keep
-  today's behavior there, including the stop when every play is similar
-  (`test_all_plays_are_similar`). Dominated plays are still ruled out.
+- **`-scondition none`** has no confidence level for steps 5, 6b or 6c. Steps 5 and 6c use
+  99% there, and 6b never rules a play out. So similar plays are told apart by their
+  samples there too, which matters because the TUI's sims run this way: with a minimum of 1,
+  the old rule would drop a similar play after one rollout. A sim whose plays are all
+  similar still stops once 6c rules out all but one. Dominated plays are still ruled out.
 - **Plays the user added** are still topped up at the end (`arm_avoid_prune`),
-  even if dominated.
+  even if dominated. They are not marked `X` for being similar, and neither is the play
+  ranked first, which can differ from the one that led when the sim stopped.
+- **How long a sim is likely to be** decides whether it builds the census (`-scensus auto`)
+  and the late-game word map view. That was estimated from the minimum, which a minimum of 1
+  made far too low, so neither was built. It is now 30,000 rollouts, or the minimum for
+  every play if that is more: see the [results](#speed-and-strength).
 - **LAMC** runs the same steps on a subset of plays (`rv_subset_are_similar`), so
   the new checks must map indices the same way.
 - **Results must not depend on the thread count.** Every new decision reads only
@@ -486,8 +495,7 @@ The dominance test has no setting. It is a proof, so there is no accuracy to tra
 
 - **`-scondition`** is the main accuracy setting, and applies to every statistical rule
   here. Compared with 99, using 95 needs about 23% fewer samples to rule a play out, and
-  99.9 about 33% more. With `none`, steps 6b and 6c are off, and similar plays behave as
-  today.
+  99.9 about 33% more. With `none`, step 6b is off, and steps 5 and 6c use 99.
 - **`-uspread 0`** makes the sim care only about winning. It is the case where step 5 and
   the error bars near 0% and 100% matter.
 - **`-tlim`** matters more on openings, where close similar plays are never settled by 6c.
@@ -848,6 +856,15 @@ threads, best of 3: 11.6 s for main and 11.6 s now. With a blank on the rack, 12
 12.2 s. An earlier version of stage 4 was 12% slower. Choosing a challenger had become
 slower, and threads with nothing to do predict about 85 rounds at a time while holding the
 scheduler's lock. What a round's predictions share is now worked out once.
+
+That run had no stopping threshold, so it missed a cost of the lower minimum: with a
+threshold, a sim's length was estimated from its minimum, and default sims no longer built the
+census or the late-game word map view. The estimate is now 30,000 rollouts, about the median of
+8 default sims on CSW21 (300 plays, 2 plies, 14,000 to over 500,000). At those 8 positions, on 5 threads for
+at most 6 seconds, the census came back at 3. With 16 tiles in the bag the sim took 3.1 s in place of
+3.6 s, with 21 it got 24% more rollouts in the same time, and with 1 it got 6% fewer. The sims that
+stopped by themselves did so after exactly the same rollouts. Forcing the census on
+saved 10% to 27% at the 5 positions tried, so it could be used more often still.
 
 **Strength.** 200 game pairs of `simquality` (sim against static, 1,000 rollouts, a minimum
 of 10): 237.5 of 400 won now and 236.5 on main, by 34.9 ± 13.8 and 36.9 ± 14.0 points a pair.

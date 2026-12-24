@@ -1023,11 +1023,11 @@ static inline bool bai_arms_are_identical(const BAISyncData *bai_sync_data,
 // Assumes the caller has locked the bai sync data mutex. Whether an arm that is
 // similar to astar is shown to be no better than it by more than the margin
 // for that, so that it is not worth telling them apart. It takes enough
-// samples that share their luck. Arms that gave the same result on all of
-// those are the same in all but name, whatever the margin.
+// samples that share their luck. Arms that gave the same result on all the
+// samples they share are the same in all but name, whatever the margin.
 //
-// Without shared luck or a threshold, there is nothing to show it by, and
-// every similar arm counts as close.
+// Without shared luck there is nothing to show it by, and every similar arm
+// counts as close.
 static inline bool bai_arm_is_close_to_astar(const BAISampleArgs *args,
                                              const int arm_index) {
   BAISyncData *bai_sync_data = args->bai_sync_data;
@@ -1038,14 +1038,18 @@ static inline bool bai_arm_is_close_to_astar(const BAISampleArgs *args,
   if (bai_sync_data->paired_values == NULL) {
     return true;
   }
-  const uint64_t similar_samples = args->prune_options.similar_samples;
-  if (bai_sync_data->arm_data[arm_index].num_samples < similar_samples ||
-      bai_sync_data->arm_data[astar_index].num_samples < similar_samples ||
+  const uint64_t num_arm_samples =
+      bai_sync_data->arm_data[arm_index].num_samples;
+  const uint64_t num_astar_samples =
+      bai_sync_data->arm_data[astar_index].num_samples;
+  const uint64_t num_shared =
+      num_arm_samples < num_astar_samples ? num_arm_samples : num_astar_samples;
+  if (num_shared < args->prune_options.similar_samples ||
       !rvs_can_prune_similar(args->rvs)) {
     return false;
   }
-  const uint64_t num_ordinals = similar_samples < BAI_PAIRED_MAX_ORDINALS
-                                    ? similar_samples
+  const uint64_t num_ordinals = num_shared < BAI_PAIRED_MAX_ORDINALS
+                                    ? num_shared
                                     : BAI_PAIRED_MAX_ORDINALS;
   return bai_arms_are_identical(bai_sync_data, astar_index, arm_index,
                                 num_ordinals) ||
@@ -1112,11 +1116,11 @@ bai_forget_standings_while_locked(BAISyncData *bai_sync_data) {
 }
 
 // Assumes the caller has locked the bai sync data mutex. Stops the sim if no
-// arm other than astar is still a contender. With no threshold only similar and
-// dominated arms are not, so under the top-two rule a sim whose plays are all
-// similar to astar still stops; under round-robin it never does. The
-// challenger is not chosen here: scheduling picks it when it lays out a round
-// (see bai_schedule_challenger).
+// arm other than astar is still a contender. With no threshold only dominated
+// arms and those close to astar are not, so under the top-two rule a sim whose
+// plays are all similar to astar can still stop; under round-robin it never
+// does. The challenger is not chosen here: scheduling picks it when it lays out
+// a round (see bai_schedule_challenger).
 static inline void bai_update_threshold(const BAISampleArgs *args) {
   BAISyncData *bai_sync_data = args->bai_sync_data;
   if (args->threshold == BAI_THRESHOLD_NONE &&
@@ -2136,6 +2140,11 @@ static inline void bai_avoid_prune_prebroadcast(void *data) {
   BAISyncData *sync_data = bai_worker_args->sync_data;
   sync_data->avoid_prune_best_arm_idx =
       rvs_get_best_arm_index(bai_worker_args->rvs);
+  // These arms get as many samples as the best one, so none stays ruled out.
+  for (int idx = 0; idx < sync_data->avoid_prune_count; idx++) {
+    rvs_set_is_close_to_best(bai_worker_args->rvs,
+                             sync_data->avoid_prune_arms[idx], false);
+  }
 }
 
 // Selects the next arm to sample from the avoid-prune list. Modifies the
@@ -2447,9 +2456,10 @@ static inline void bai(const BAIOptions *bai_options, RandomVariables *rvs,
   sync_data->num_threads = bai_options->num_threads;
   sync_data->round_size = bai_round_size(bai_options->draws_per_sample);
   sync_data->unit_samples = rvs_samples_are_unit(rvs);
-  // Only a stopping test reads the paired statistics, and they only mean
-  // something when the arms share seeds.
-  if (bai_options->threshold != BAI_THRESHOLD_NONE &&
+  // Only the stopping test and the top-two rule read the paired statistics,
+  // and they only mean something when the arms share seeds.
+  if ((bai_options->threshold != BAI_THRESHOLD_NONE ||
+       bai_options->sampling_rule == BAI_SAMPLING_RULE_TOP_TWO_IDS) &&
       rvs_arms_share_seeds(rvs) && sync_data->num_arms > 1) {
     bai_sync_data_enable_paired(sync_data);
   }

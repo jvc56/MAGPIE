@@ -333,7 +333,8 @@ bool string_builder_add_sim_stats_with_display_lock(
         get_formatted_string("Finished (statistical threshold achieved)\n");
     break;
   case BAI_RESULT_STATUS_WIN_PCT_CUTOFF:
-    status_str = get_formatted_string("Finished (win percentage cutoff)\n");
+    status_str = get_formatted_string(
+        "Finished (win or loss certain to within certainmargin)\n");
     break;
   case BAI_RESULT_STATUS_SAMPLE_LIMIT:
     status_str = get_formatted_string("Finished (max iterations reached)\n");

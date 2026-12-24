@@ -640,7 +640,7 @@ static bool sim_has_view(Config *config, const char *options) {
   return has_view;
 }
 
-// A sim has a view when the rollouts it is sure to play are enough, however
+// A sim has a view when the rollouts it is likely to play are enough, however
 // it is limited.
 static void test_short_sims_have_no_view(void) {
   Config *config = config_create_or_die(
@@ -656,9 +656,11 @@ static void test_short_sims_have_no_view(void) {
   assert(!sim_has_view(config, "set -it 5500 -tlim 0.01"));
   // Two threads play half of the rollouts each.
   assert(!sim_has_view(config, "set -it 5500 -tlim 0 -threads 2"));
-  // One that stops once it is sure may stop at each play's fewest rollouts.
-  assert(!sim_has_view(config, "set -threads 1 -scond 95 -minp 100"));
-  assert(sim_has_view(config, "set -scond 95 -minp 1100"));
+  // One that stops once it is sure plays many more rollouts than each play's
+  // fewest, but no more than its limit.
+  assert(sim_has_view(config, "set -threads 1 -scond 95 -minp 1"));
+  assert(!sim_has_view(config, "set -it 1000"));
+  assert(sim_has_view(config, "set -it 5500 -minp 1100"));
   MovegenBudget budget;
   movegen_budget_init(&budget, 1000);
   MovegenBudget *previous = gen_set_movegen_budget(&budget);

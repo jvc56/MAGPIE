@@ -202,6 +202,10 @@ void test_bai_certain_result(int num_threads) {
 enum {
   BAI_SIM_TABLE_SAMPLES = 6000,
   BAI_SIM_TABLE_RUNS = 200,
+  // For test_bai_similar_arms_that_differ_later.
+  BAI_LATE_ARMS = 2,
+  BAI_LATE_SAME = 100,
+  BAI_LATE_SAMPLES = 500,
 };
 
 static double test_uniform_draw(XoshiroPRNG *prng) {
@@ -358,6 +362,43 @@ static void test_bai_similar_arms(void) {
   // has more samples than the other.
   table.arms_are_similar = false;
   assert(run_sim_tables(&table).num_threshold <= BAI_SIM_TABLE_RUNS / 50);
+}
+
+// Two similar arms whose samples begin to differ only after enough of them to
+// rule one out: that takes all they share to be the same.
+static void test_bai_similar_arms_that_differ_later(void) {
+  double samples[BAI_LATE_ARMS * BAI_LATE_SAMPLES];
+  for (int arm_idx = 0; arm_idx < BAI_LATE_ARMS; arm_idx++) {
+    for (int sample_idx = 0; sample_idx < BAI_LATE_SAMPLES; sample_idx++) {
+      samples[arm_idx * BAI_LATE_SAMPLES + sample_idx] =
+          sample_idx >= BAI_LATE_SAME && sample_idx % 10 == arm_idx ? 0.0 : 1.0;
+    }
+  }
+  const RandomVariablesArgs rv_args = {
+      .type = RANDOM_VARIABLES_TABLE,
+      .num_rvs = BAI_LATE_ARMS,
+      .samples = samples,
+      .num_samples = BAI_LATE_SAMPLES,
+      .table_is_sim = true,
+      .table_arms_are_similar = true,
+  };
+  RandomVariables *rvs = rvs_create(&rv_args);
+  BAIOptions bai_options = {
+      .sampling_rule = BAI_SAMPLING_RULE_TOP_TWO_IDS,
+      .threshold = BAI_THRESHOLD_GK16,
+      .delta = 0.01,
+      .sample_minimum = BAI_LATE_SAMPLES / 2,
+      .sample_limit = BAI_LATE_ARMS * BAI_LATE_SAMPLES,
+      .num_threads = 1,
+      .prune_options = {.similar_samples = BAI_LATE_SAME},
+  };
+  ThreadControl *thread_control = thread_control_create();
+  BAIResult *bai_result = bai_result_create();
+  bai_wrapper(&bai_options, rvs, thread_control, NULL, bai_result);
+  assert(bai_result_get_status(bai_result) == BAI_RESULT_STATUS_SAMPLE_LIMIT);
+  bai_result_destroy(bai_result);
+  thread_control_destroy(thread_control);
+  rvs_destroy(rvs);
 }
 
 typedef struct BAITestArgs {
@@ -1019,6 +1060,7 @@ void test_bai(void) {
     test_bai_paired_z_correlated();
     test_bai_near_certain_wins();
     test_bai_similar_arms();
+    test_bai_similar_arms_that_differ_later();
     const int num_threads[] = {1, 11};
     const int num_thread_tests = sizeof(num_threads) / sizeof(int);
     for (int i = 0; i < num_thread_tests; i++) {

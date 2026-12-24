@@ -423,6 +423,12 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
   bai(&sim_args->bai_options, (*sim_ctx)->rvs, sim_args->thread_control, NULL,
       sim_results_get_bai_result(sim_results));
 
+  // The results may rank another play first than the one the sim stopped with:
+  // plays that all but surely win are ranked by equity, and plays protected
+  // from pruning were sampled since.
+  sim_results_set_play_is_close_to_best(
+      sim_results, sim_results_get_best_move_index(sim_results), false);
+
   // Reset the sim args to their original values in case they were modified for
   // endgame or bag-cycled sims
   sim_args->bai_options.sample_limit = original_sample_limit;
