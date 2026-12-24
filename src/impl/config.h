@@ -81,6 +81,7 @@ bool config_get_sim_finish(const Config *config);
 bool config_get_player_sim_lamc(const Config *config, int player_index);
 bool config_get_sim_lamc(const Config *config);
 bool config_get_player_sim_rlamc(const Config *config, int player_index);
+bool config_get_player_sim_search_set(const Config *config, int player_index);
 bool config_get_sim_rlamc(const Config *config);
 // The RLAMC settings of a sim (-rlamc and the -rlamc* options).
 const RlamcArgs *config_get_rlamc_args(const Config *config);

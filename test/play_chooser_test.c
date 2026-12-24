@@ -31,6 +31,7 @@
 #include "../src/impl/move_gen_base.h"
 #include "../src/impl/play_chooser.h"
 #include "../src/impl/random_variable.h"
+#include "../src/impl/rlamc.h"
 #include "../src/util/io_util.h"
 #include "test_util.h"
 #include <assert.h>
@@ -325,6 +326,97 @@ static void test_sim_uses_size_of_budget(void) {
     assert(sim_results_get_num_plies(sim_results) == expected.plies);
     play_chooser_destroy(play_chooser);
   }
+  win_pct_destroy(win_pcts);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
+// The chooser turns RLAMC on by itself with 5 tiles in the bag and a long
+// budget, unless the strategy says how its sims search.
+static void test_turns_on_rlamc(void) {
+  PlayChooserStrategy strategy = {.num_threads = 1};
+  assert(play_chooser_turns_on_rlamc(&strategy, 5, 1000.0, NULL));
+  assert(!play_chooser_turns_on_rlamc(&strategy, 5, 10.0, NULL));
+  assert(!play_chooser_turns_on_rlamc(&strategy, 6, 1000.0, NULL));
+  assert(!play_chooser_turns_on_rlamc(&strategy, 4, 1000.0, NULL));
+  // Its threads count towards the budget.
+  strategy.num_threads = 100;
+  assert(play_chooser_turns_on_rlamc(&strategy, 5, 10.0, NULL));
+  strategy.num_threads = 1;
+
+  MovegenBudget movegen_budget;
+  movegen_budget_init(&movegen_budget, 1000000000);
+  assert(!play_chooser_turns_on_rlamc(&strategy, 5, 1000.0, &movegen_budget));
+  movegen_budget_init(&movegen_budget, 0);
+  assert(play_chooser_turns_on_rlamc(&strategy, 5, 1000.0, &movegen_budget));
+
+  strategy.sim_search_fixed = true;
+  assert(!play_chooser_turns_on_rlamc(&strategy, 5, 1000.0, NULL));
+  strategy.sim_search_fixed = false;
+  strategy.sim_lamc_args.enabled = true;
+  assert(!play_chooser_turns_on_rlamc(&strategy, 5, 1000.0, NULL));
+  strategy.sim_lamc_args.enabled = false;
+  strategy.sim_rlamc_args.enabled = true;
+  assert(!play_chooser_turns_on_rlamc(&strategy, 5, 1000.0, NULL));
+
+  // Autoplay's choosers decide for the players whose LAMC and RLAMC the user
+  // has not set.
+  Config *config = config_create_or_die("set -savesettings false -hr false");
+  assert(!config_get_player_sim_search_set(config, 0));
+  assert(!config_get_player_sim_search_set(config, 1));
+  load_and_exec_config_or_die(config, "set -rlamcsamples 3 -rlamc2 false");
+  assert(!config_get_player_sim_search_set(config, 0));
+  assert(config_get_player_sim_search_set(config, 1));
+  // A refused command sets nothing.
+  assert(get_config_exec_status(config, "set -lamc false -rlamcpool 1") !=
+         ERROR_STATUS_SUCCESS);
+  assert(!config_get_player_sim_search_set(config, 0));
+  load_and_exec_config_or_die(config, "set -lamc false");
+  assert(config_get_player_sim_search_set(config, 0));
+  config_destroy(config);
+}
+
+// The chooser's sim with 5 tiles in the bag and the budget for it is RLAMC's,
+// which has fewer plays and plies than the ordinary sim of that budget.
+static void test_sim_with_rlamc_turned_on(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW24 -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  load_and_exec_config_or_die(
+      config, "cgp CUMIN1OXO6/W4TRUEING3/MANATIS4L3/3J6NA3/2DIRT3GODS2/"
+              "2U5DIV1T2/2E3Q3A1A2/6IFF1T1R2/2POA2LI1E1K2/1ZA1BYGONEs1E2/"
+              "2HOYA1BA3R2/3DEEV1L1WUS2/15/15/15 CEINORS/ 344/376 0 "
+              "-lex CSW24;");
+  Game *game = config_get_game(config);
+  draw_to_full_rack(game, 1 - game_get_player_on_turn_index(game));
+  assert(bag_get_letters(game_get_bag(game)) == 5);
+  ErrorStack *error_stack = error_stack_create();
+  WinPct *win_pcts =
+      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  // Threads enough to pay for RLAMC in two seconds.
+  const PlayChooserStrategy strategy = {
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_SIM,
+      .endgame_eval = PLAY_CHOOSER_EVAL_STATIC,
+      .win_pcts = win_pcts,
+      .num_threads = SIM_SIZE_MANY_THREADS,
+      .fixed_seconds_per_move = 2.0,
+      .sim_finish_endgame = true,
+      .seed = 1,
+  };
+  assert(play_chooser_turns_on_rlamc(&strategy, 5, 2.0, NULL));
+  rlamc_totals_reset();
+  PlayChooser *play_chooser = play_chooser_create(&strategy);
+  Move move;
+  play_chooser_choose_move(play_chooser, game, &move, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(rlamc_get_totals().searches > 0);
+  const SimResults *sim_results = play_chooser_get_sim_results(play_chooser);
+  const PlayChooserSimSize ordinary_size =
+      play_chooser_get_sim_size(&strategy, 5, 2.0, NULL);
+  assert(sim_results_get_number_of_plays(sim_results) <
+         ordinary_size.max_candidates);
+  assert(sim_results_get_num_plies(sim_results) < ordinary_size.plies);
+  play_chooser_destroy(play_chooser);
   win_pct_destroy(win_pcts);
   error_stack_destroy(error_stack);
   config_destroy(config);
@@ -1640,6 +1732,8 @@ void test_play_chooser(void) {
   test_play_chooser_clock_budget();
   test_sim_size_scales_with_budget();
   test_sim_uses_size_of_budget();
+  test_turns_on_rlamc();
+  test_sim_with_rlamc_turned_on();
   test_play_chooser_fixed_short_budget();
   test_sim_inference();
   test_starved_sim_plays_top_static_candidate();

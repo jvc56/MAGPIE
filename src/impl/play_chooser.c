@@ -10,6 +10,7 @@
 #include "../def/letter_distribution_defs.h"
 #include "../def/move_defs.h"
 #include "../def/peg_defs.h"
+#include "../def/play_feature_defs.h"
 #include "../def/thread_control_defs.h"
 #include "../ent/bag.h"
 #include "../ent/bai_result.h"
@@ -20,10 +21,12 @@
 #include "../ent/inference_args.h"
 #include "../ent/inference_carry.h"
 #include "../ent/inference_results.h"
+#include "../ent/lamc_args.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
 #include "../ent/player.h"
 #include "../ent/rack.h"
+#include "../ent/rlamc_args.h"
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
@@ -36,6 +39,7 @@
 #include "move_gen.h"
 #include "move_gen_base.h"
 #include "peg.h"
+#include "play_feature_registry.h"
 #include "simmer.h"
 #include <math.h>
 #include <stdatomic.h>
@@ -80,6 +84,20 @@ enum {
   PLAY_CHOOSER_NUM_SIM_LEVELS =
       sizeof(PLAY_CHOOSER_SIM_LEVELS) / sizeof(PLAY_CHOOSER_SIM_LEVELS[0]),
 };
+
+// Where the chooser turns RLAMC on by itself, and the sim it then runs. The
+// on-demand test rlamccr compared the choices of such a sim, at 60 and 240
+// thread-seconds, with those of an ordinary one of 100 plays and 5 plies in
+// the same time (NWL23). With 5 tiles in the bag RLAMC's were worth more win%
+// at both; with 6 or 7 they were not, even at 240. With fewer tiles the choice
+// is the pre-endgame solver's, and RLAMC was not measured.
+enum {
+  PLAY_CHOOSER_RLAMC_BAG = 5,
+  PLAY_CHOOSER_RLAMC_MAX_CANDIDATES = 15,
+  PLAY_CHOOSER_RLAMC_PLIES = 4,
+  PLAY_CHOOSER_RLAMC_MIN_PLAY_ITERATIONS = 15,
+};
+static const double PLAY_CHOOSER_RLAMC_MIN_THREAD_SECONDS = 60.0;
 
 static const double PLAY_CHOOSER_DEFAULT_UNTIMED_MOVE_SECONDS = 5.0;
 static const double PLAY_CHOOSER_DEFAULT_CHALLENGE_SECONDS = 5.0;
@@ -332,6 +350,19 @@ play_chooser_get_sim_thread_seconds(const PlayChooserStrategy *strategy,
   return thread_seconds;
 }
 
+// The size of a sim with these plays and plies, less what the strategy sets
+// itself.
+static PlayChooserSimSize
+play_chooser_apply_set_sim_size(const PlayChooserStrategy *strategy,
+                                int max_candidates, int plies) {
+  return (PlayChooserSimSize){
+      .max_candidates = strategy->sim_max_candidates > 0
+                            ? strategy->sim_max_candidates
+                            : max_candidates,
+      .plies = strategy->sim_plies > 0 ? strategy->sim_plies : plies,
+  };
+}
+
 PlayChooserSimSize
 play_chooser_get_sim_size(const PlayChooserStrategy *strategy, int bag_letters,
                           double budget_seconds,
@@ -356,17 +387,16 @@ play_chooser_get_sim_size(const PlayChooserStrategy *strategy, int bag_letters,
       level_idx--;
     }
   }
-  PlayChooserSimSize size = {
-      .max_candidates = PLAY_CHOOSER_SIM_LEVELS[level_idx].max_candidates,
-      .plies = PLAY_CHOOSER_SIM_LEVELS[level_idx].plies,
-  };
-  if (strategy->sim_max_candidates > 0) {
-    size.max_candidates = strategy->sim_max_candidates;
-  }
-  if (strategy->sim_plies > 0) {
-    size.plies = strategy->sim_plies;
-  }
-  return size;
+  return play_chooser_apply_set_sim_size(
+      strategy, PLAY_CHOOSER_SIM_LEVELS[level_idx].max_candidates,
+      PLAY_CHOOSER_SIM_LEVELS[level_idx].plies);
+}
+
+// The size of a sim the chooser turns RLAMC on for.
+static PlayChooserSimSize
+play_chooser_get_rlamc_sim_size(const PlayChooserStrategy *strategy) {
+  return play_chooser_apply_set_sim_size(
+      strategy, PLAY_CHOOSER_RLAMC_MAX_CANDIDATES, PLAY_CHOOSER_RLAMC_PLIES);
 }
 
 // The most candidates any of the strategy's sims takes.
@@ -385,12 +415,50 @@ play_chooser_get_move_list_capacity(const PlayChooserStrategy *strategy) {
   return capacity;
 }
 
+bool play_chooser_turns_on_rlamc(const PlayChooserStrategy *strategy,
+                                 int bag_letters, double budget_seconds,
+                                 const MovegenBudget *movegen_budget) {
+  if (strategy->sim_search_fixed || strategy->sim_lamc_args.enabled ||
+      strategy->sim_rlamc_args.enabled ||
+      bag_letters != PLAY_CHOOSER_RLAMC_BAG) {
+    return false;
+  }
+  // RLAMC was measured by time only, and it makes its move generations at
+  // another rate than the sims PLAY_CHOOSER_SIM_MOVEGENS_PER_THREAD_SECOND
+  // comes from.
+  if (movegen_budget != NULL && movegen_budget->limit > 0) {
+    return false;
+  }
+  return play_chooser_get_sim_thread_seconds(strategy, budget_seconds,
+                                             movegen_budget) >=
+         PLAY_CHOOSER_RLAMC_MIN_THREAD_SECONDS;
+}
+
+// Fills in the settings of a sim the chooser turns RLAMC on for, those that
+// RLAMC was measured with: LAMC's and RLAMC's defaults, and LAMC's own for a
+// sim with RLAMC.
+static void play_chooser_set_own_rlamc_args(LamcArgs *lamc_args,
+                                            RlamcArgs *rlamc_args,
+                                            ErrorStack *error_stack) {
+  lamc_args_set_defaults(lamc_args);
+  play_feature_parse_set(PLAY_FEATURE_DEFAULT_SET, lamc_args->features,
+                         error_stack);
+  lamc_args->enabled = true;
+  lamc_args->max_evaluated = RLAMC_DEFAULT_LAMC_MAX_EVALUATED;
+  lamc_args->max_rounds = RLAMC_DEFAULT_LAMC_MAX_ROUNDS;
+  lamc_args->max_finalists = RLAMC_DEFAULT_LAMC_MAX_FINALISTS;
+  rlamc_args_set_defaults(rlamc_args);
+  rlamc_args->enabled = true;
+}
+
 static uint64_t
-play_chooser_get_sim_min_play_iterations(const PlayChooserStrategy *strategy) {
+play_chooser_get_sim_min_play_iterations(const PlayChooserStrategy *strategy,
+                                         bool turns_on_rlamc) {
   if (strategy->sim_min_play_iterations > 0) {
     return (uint64_t)strategy->sim_min_play_iterations;
   }
-  return PLAY_CHOOSER_SIM_MIN_PLAY_ITERATIONS;
+  return turns_on_rlamc ? PLAY_CHOOSER_RLAMC_MIN_PLAY_ITERATIONS
+                        : PLAY_CHOOSER_SIM_MIN_PLAY_ITERATIONS;
 }
 
 PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {
@@ -692,15 +760,15 @@ play_chooser_util_spread_scale(const PlayChooserStrategy *strategy);
 // out_move. out_simulated (optional) reports whether a sim actually ran: a
 // single-candidate position is short-circuited to that move WITHOUT simming, so
 // sim_results is left untouched and callers that read it must not use it.
-// With infer_previous_move, the sim infers from the opponent's play first
+// A sim that is choosing_play may have RLAMC turned on (see
+// play_chooser_turns_on_rlamc) and infers from the opponent's play first
 // (see play_chooser_sim_infers), and out_inferred (optional) reports whether
 // it did. A sim stopped before every candidate had a sample chooses nothing,
 // and out_move is then the top static candidate.
 static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
-                                 double budget_seconds,
-                                 bool infer_previous_move, Move *out_move,
-                                 bool *out_simulated, bool *out_inferred,
-                                 ErrorStack *error_stack) {
+                                 double budget_seconds, bool choosing_play,
+                                 Move *out_move, bool *out_simulated,
+                                 bool *out_inferred, ErrorStack *error_stack) {
   if (out_simulated != NULL) {
     *out_simulated = false;
   }
@@ -751,7 +819,7 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   const Rack *known_opponent_rack =
       player_get_known_rack_from_phonies(opponent);
   const bool sim_with_inference =
-      infer_previous_move && play_chooser_sim_infers(play_chooser) &&
+      choosing_play && play_chooser_sim_infers(play_chooser) &&
       (known_opponent_rack == NULL || rack_is_empty(known_opponent_rack));
   double sim_budget_seconds = budget_seconds;
   if (sim_with_inference) {
@@ -778,10 +846,19 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
     }
   }
 
-  // The sim takes the best of the list, as many as its time pays for.
+  // The sim takes the best of the list, as many as its time pays for. RLAMC is
+  // not turned on for the values of a challenge decision's two branches, whose
+  // bags differ: its values and an ordinary sim's do not compare.
+  const int bag_letters = bag_get_letters(game_get_bag(game));
+  const bool turns_on_rlamc =
+      choosing_play &&
+      play_chooser_turns_on_rlamc(strategy, bag_letters, sim_budget_seconds,
+                                  gen_get_movegen_budget());
   const PlayChooserSimSize sim_size =
-      play_chooser_get_sim_size(strategy, bag_get_letters(game_get_bag(game)),
-                                sim_budget_seconds, gen_get_movegen_budget());
+      turns_on_rlamc
+          ? play_chooser_get_rlamc_sim_size(strategy)
+          : play_chooser_get_sim_size(strategy, bag_letters, sim_budget_seconds,
+                                      gen_get_movegen_budget());
   move_list_truncate(move_list, sim_size.max_candidates);
   const int num_candidates = move_list_get_count(move_list);
   // The utility weights are the chooser's own, so the sim ranks by (and
@@ -796,7 +873,7 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
       /*max_num_display_plays=*/num_candidates,
       /*max_num_display_plies=*/sim_size.plies, strategy->seed,
       /*max_iterations=*/(uint64_t)1e15,
-      play_chooser_get_sim_min_play_iterations(strategy),
+      play_chooser_get_sim_min_play_iterations(strategy, turns_on_rlamc),
       /*scond=*/0.0, BAI_THRESHOLD_NONE,
       /*time_limit_seconds=*/sim_budget_seconds, BAI_SAMPLING_RULE_TOP_TWO_IDS,
       /*cutoff=*/0.0, play_chooser_util_w_winpct(strategy),
@@ -814,6 +891,10 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   }
   if (strategy->sim_rlamc_args.enabled) {
     sim_args.rlamc_args = strategy->sim_rlamc_args;
+  }
+  if (turns_on_rlamc) {
+    play_chooser_set_own_rlamc_args(&sim_args.lamc_args, &sim_args.rlamc_args,
+                                    error_stack);
   }
 
   // The persistent SimCtx recycles the simmer's allocations across calls
@@ -1144,8 +1225,8 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
     break;
   case PLAY_CHOOSER_EVAL_SIM:
     chose_move = play_chooser_run_sim(
-        play_chooser, game, budget_seconds, /*infer_previous_move=*/true,
-        out_move, /*out_simulated=*/NULL, &inferred, error_stack);
+        play_chooser, game, budget_seconds, /*choosing_play=*/true, out_move,
+        /*out_simulated=*/NULL, &inferred, error_stack);
     break;
   case PLAY_CHOOSER_EVAL_ENDGAME:
     chose_move = play_chooser_run_endgame(
@@ -1261,8 +1342,8 @@ play_chooser_evaluate_position(PlayChooser *play_chooser, Game *game,
     Move best_move;
     bool simulated = false;
     if (!play_chooser_run_sim(play_chooser, game, budget_seconds,
-                              /*infer_previous_move=*/false, &best_move,
-                              &simulated, /*out_inferred=*/NULL, error_stack)) {
+                              /*choosing_play=*/false, &best_move, &simulated,
+                              /*out_inferred=*/NULL, error_stack)) {
       return PLAY_CHOOSER_BRANCH_INVALID;
     }
     if (!simulated) {

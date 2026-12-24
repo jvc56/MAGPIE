@@ -131,11 +131,17 @@ typedef struct PlayChooserStrategy {
   // SimArgs.bag_cycle for the chooser's sims.
   bool sim_bag_cycle;
   // SimArgs.finish_endgame, lamc_args and rlamc_args for the chooser's sims.
-  // Zero/unset: no finish, LAMC and RLAMC off. With RLAMC on, the chooser's
-  // sims still keep its time budget and minimum iterations.
+  // Zero/unset: no finish, LAMC and RLAMC on only where the chooser turns them
+  // on. With RLAMC on, the chooser's sims still keep its time budget and
+  // minimum iterations.
   bool sim_finish_endgame;
   LamcArgs sim_lamc_args;
   RlamcArgs sim_rlamc_args;
+  // Set: every sim uses LAMC and RLAMC just as sim_lamc_args and
+  // sim_rlamc_args say. Zero/unset: where neither is enabled, the chooser
+  // turns both on, with settings of its own, for the sims that
+  // play_chooser_turns_on_rlamc gives them.
+  bool sim_search_fixed;
   // Inference for the sims that choose a play. With sim_use_inference set,
   // such a sim first infers the tiles the opponent kept from the play given
   // to play_chooser_set_previous_move, and draws the opponent's racks from
@@ -286,6 +292,15 @@ PlayChooserSimSize
 play_chooser_get_sim_size(const PlayChooserStrategy *strategy, int bag_letters,
                           double budget_seconds,
                           const MovegenBudget *movegen_budget);
+
+// Returns whether the chooser turns RLAMC on by itself, with LAMC, for a sim
+// that chooses a play with bag_letters tiles in the bag, budget_seconds to run
+// and movegen_budget's generations: where it was measured to choose better
+// plays than the ordinary sim of the same time. Never for a strategy that
+// fixes its search (see sim_search_fixed) or enables LAMC or RLAMC itself.
+bool play_chooser_turns_on_rlamc(const PlayChooserStrategy *strategy,
+                                 int bag_letters, double budget_seconds,
+                                 const MovegenBudget *movegen_budget);
 
 // Decide whether opp_move, announced by the player on turn in
 // game_before_move, should be challenged off. game_before_move must be

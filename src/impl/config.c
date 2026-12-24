@@ -440,6 +440,12 @@ struct Config {
   RlamcArgs sim_rlamc;
   RlamcArgs p1_sim_rlamc;
   RlamcArgs p2_sim_rlamc;
+  // Whether the user has said, for either or both players, if autoplay's sims
+  // use LAMC or RLAMC (-lamc, -rlamc and their per-player options): a
+  // PlayChooser then does not turn them on itself
+  // (PlayChooserStrategy.sim_search_fixed).
+  bool p1_sim_search_set;
+  bool p2_sim_search_set;
   // -apstaticbag (see AutoplayArgs.static_until_bag).
   int autoplay_static_bag;
   // -sfinish (see SimArgs.finish_endgame), and the per-player -sfinish1 and
@@ -1190,6 +1196,11 @@ bool config_get_player_sim_rlamc(const Config *config, int player_index) {
                            : config->p2_sim_rlamc.enabled;
 }
 
+bool config_get_player_sim_search_set(const Config *config, int player_index) {
+  return player_index == 0 ? config->p1_sim_search_set
+                           : config->p2_sim_search_set;
+}
+
 const RlamcArgs *config_get_rlamc_args(const Config *config) {
   return &config->sim_rlamc;
 }
@@ -1745,7 +1756,8 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
         "minplayiterations and tlim are not set takes 50 and 180, and one "
         "whose lamcevaluated and lamcrounds are not set takes 256 and 24, "
         "and one whose lamcfinal is not set is handed at most 20 plays. "
-        "Off by default.";
+        "Off by default, but unless rlamc or lamc is set, a PlayChooser (see "
+        "pc1) turns RLAMC on by itself where it was measured to help.";
     break;
   case ARG_TOKEN_P1_RLAMC:
   case ARG_TOKEN_P2_RLAMC:
@@ -6666,6 +6678,8 @@ void config_fill_autoplay_args(const Config *config,
             .sim_finish_endgame = player_sim_args->finish_endgame,
             .sim_lamc_args = player_sim_args->lamc_args,
             .sim_rlamc_args = player_sim_args->rlamc_args,
+            .sim_search_fixed =
+                config_get_player_sim_search_set(config, player_index),
             .sim_use_inference = player_sim_args->use_inference,
             .sim_inference_carry = config->inference_carry,
             .sim_inference_args = player_sim_args->inference_args,
@@ -15639,6 +15653,19 @@ static void config_load_rollout_search(Config *config,
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
+  if (config_get_parg_value(config, ARG_TOKEN_LAMC, 0) != NULL ||
+      config_get_parg_value(config, ARG_TOKEN_RLAMC, 0) != NULL) {
+    config->p1_sim_search_set = true;
+    config->p2_sim_search_set = true;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_P1_LAMC, 0) != NULL ||
+      config_get_parg_value(config, ARG_TOKEN_P1_RLAMC, 0) != NULL) {
+    config->p1_sim_search_set = true;
+  }
+  if (config_get_parg_value(config, ARG_TOKEN_P2_LAMC, 0) != NULL ||
+      config_get_parg_value(config, ARG_TOKEN_P2_RLAMC, 0) != NULL) {
+    config->p2_sim_search_set = true;
+  }
   config_load_int(config, ARG_TOKEN_AUTOPLAY_STATIC_BAG, 0,
                   CONFIG_MAX_AUTOPLAY_STATIC_BAG, &config->autoplay_static_bag,
                   error_stack);
@@ -16985,6 +17012,8 @@ typedef struct ConfigRolloutState {
   RlamcArgs sim_rlamc;
   RlamcArgs p1_sim_rlamc;
   RlamcArgs p2_sim_rlamc;
+  bool p1_sim_search_set;
+  bool p2_sim_search_set;
   bool sim_finish;
   bool p1_sim_finish;
   bool p2_sim_finish;
@@ -17017,6 +17046,8 @@ static void config_rollout_state_save(const Config *config,
   state->sim_rlamc = config->sim_rlamc;
   state->p1_sim_rlamc = config->p1_sim_rlamc;
   state->p2_sim_rlamc = config->p2_sim_rlamc;
+  state->p1_sim_search_set = config->p1_sim_search_set;
+  state->p2_sim_search_set = config->p2_sim_search_set;
   state->sim_finish = config->sim_finish;
   state->p1_sim_finish = config->p1_sim_finish;
   state->p2_sim_finish = config->p2_sim_finish;
@@ -17049,6 +17080,8 @@ static void config_rollout_state_restore(Config *config,
   config->sim_rlamc = state->sim_rlamc;
   config->p1_sim_rlamc = state->p1_sim_rlamc;
   config->p2_sim_rlamc = state->p2_sim_rlamc;
+  config->p1_sim_search_set = state->p1_sim_search_set;
+  config->p2_sim_search_set = state->p2_sim_search_set;
   config->sim_finish = state->sim_finish;
   config->p1_sim_finish = state->p1_sim_finish;
   config->p2_sim_finish = state->p2_sim_finish;
@@ -18796,6 +18829,8 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->p2_min_play_iterations_set = false;
   config->p1_time_limit_set = false;
   config->p2_time_limit_set = false;
+  config->p1_sim_search_set = false;
+  config->p2_sim_search_set = false;
   config->lamc_max_evaluated_set = false;
   config->lamc_max_rounds_set = false;
   config->lamc_num_finalists_set = false;
