@@ -4303,8 +4303,9 @@ impl AppState {
     /// Commits the top choice, as the command line's `tcommit` (`t`) does:
     /// the first of the choices shown, as the last generate, sim or solve
     /// ranked them; with none, the best static play for the rack.
+    /// Once the game is over there is nothing to commit.
     pub fn commit_top(self) {
-        if !self.can_act() || self.engine_busy() {
+        if !self.can_act() || self.engine_busy() || self.game_over_here() {
             return;
         }
         // The most thorough ranking there is, whatever tab is shown: the

@@ -1554,6 +1554,23 @@ mod tests {
         });
     }
 
+    /// Both players' random racks can have a letter's last tile. Once one
+    /// played it, the other, having kept theirs, was dealt it again, for the
+    /// engine to refuse ("rack 'AEEKNQX' is not available in the bag").
+    #[test]
+    fn a_random_rack_drops_a_kept_tile_the_other_player_played() {
+        with_state(|_| {
+            let position = super::Position::from_cgp("NYNYEA/6/6/6/6/6 / 0/0 0", 0, None);
+            let position = position.unwrap();
+            let letters = |text: &str| super::split_letters(text);
+            let on_board: Vec<String> = position.board_letters().map(str::to_string).collect();
+            assert!(on_board.iter().any(|letter| letter == "E"), "{on_board:?}");
+            let (leave, pool) = super::rack_pool(&catalan(), &position, letters("AEE?"), &[]);
+            assert_eq!(leave, ["A", "E", "?"]);
+            assert!(!pool.iter().any(|letter| letter == "A" || letter == "E"));
+        });
+    }
+
     /// The selected play's tiles come off the rack, but not a threat's,
     /// which are the opponent's.
     #[test]

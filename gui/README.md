@@ -170,7 +170,7 @@ start when Settings ▸ Session says to; its banner's Update now downloads
 the installer for this system to Downloads with its progress shown, then
 opens it (on Windows, MAGPIE quits so it can install), and What's new
 opens the release's notes. Help ▸ About gives the version,
-with links to MAGPIE on GitHub and to this README.
+with a link to MAGPIE on GitHub.
 
 There are two tabs, each in a box of its own until dragged together:
 History, the game's moves and its analysis; and Engine, the analyses of the
@@ -852,7 +852,8 @@ Follow the top game follows the game being played whose players' ratings
 add up to the most, in the lexicon Top game in names (any lexicon at
 first), and with Keep following the top game ticked (off at first) a game
 that ends gives way at once to the top game being played then, and so on,
-"· top game" in the Live chip; a game that can't be followed (one in a
+"· top game" in the Live chip ("· then top game" while the game followed is
+one you picked, not the top game); a game that can't be followed (one in a
 lexicon not installed, say) is passed over for the next, and with no other
 game being played the lobby is read again every 30 seconds. A game
 followed is shown in a tab of its own, brought to the front from any other

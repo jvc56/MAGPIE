@@ -69,6 +69,9 @@ pub struct LiveStatus {
     pub lobby_loading: bool,
     /// Looking for the top game being played, to follow it.
     pub searching: bool,
+    /// The lexicon the game followed was found as the top game in (empty
+    /// for any); `None` for a game picked by its link or from the lobby.
+    pub top_in: Option<String>,
     /// The games the search for the top game passes over: those that ended
     /// while followed, and those that couldn't be followed.
     pub passed_over: Vec<String>,
@@ -89,6 +92,23 @@ pub fn top_game<'a>(
         .filter(|game| !passed_over.contains(&game.id))
         .filter(|game| lexicon.is_empty() || game.lexicon.eq_ignore_ascii_case(lexicon))
         .min_by_key(|game| std::cmp::Reverse(game.combined_rating()))
+}
+
+/// What the Live chip says of Keep following the top game, in `lexicon`
+/// (empty for any): that the game followed is the top game, when it was
+/// found as that (`top_in`), else that the top game comes after it, as a
+/// game picked can be in any lexicon.
+fn top_label(top_in: Option<&str>, lexicon: &str) -> String {
+    let game = if lexicon.is_empty() {
+        "top game".to_string()
+    } else {
+        format!("top {lexicon} game")
+    };
+    if top_in == Some(lexicon) {
+        format!("· {game}")
+    } else {
+        format!("· then {game}")
+    }
 }
 
 /// The games being played on woogles.io now, the strongest first.
@@ -144,8 +164,14 @@ pub fn woogles_game_id(text: &str) -> Option<String> {
 }
 
 impl AppState {
-    /// Follows a woogles.io game, by its link or id.
-    pub fn follow_woogles(mut self, link: &str) {
+    /// Follows a woogles.io game picked, by its link or id.
+    pub fn follow_woogles(self, link: &str) {
+        self.follow_woogles_game(link, None);
+    }
+
+    /// Follows a woogles.io game: one picked, or the top game found in the
+    /// lexicon `top_in`.
+    fn follow_woogles_game(mut self, link: &str, top_in: Option<String>) {
         let Some(id) = woogles_game_id(link) else {
             self.report("That isn't a woogles.io game's link or id.");
             return;
@@ -159,6 +185,7 @@ impl AppState {
             let mut status = self.live.write();
             status.generation += 1;
             status.game = Some(id.clone());
+            status.top_in = top_in;
             status.contribution = false;
             status.tab = Some(self.game_tabs.peek().live);
             status.message = "Joining the game…".into();
@@ -277,6 +304,7 @@ impl AppState {
         let mut status = self.live.write();
         status.generation += 1;
         status.game = None;
+        status.top_in = None;
         status.contribution = false;
         status.rule = None;
         status.message.clear();
@@ -310,7 +338,7 @@ impl AppState {
                             .map(|game| game.id.clone());
                         self.live.write().lobby = Some(games);
                         if let Some(id) = top {
-                            self.follow_woogles(&id);
+                            self.follow_woogles_game(&id, Some(lexicon));
                             return;
                         }
                         let which = if lexicon.is_empty() {
@@ -427,11 +455,7 @@ pub fn LiveChip() -> Element {
             settings.follow_top_lexicon.clone(),
         )
     };
-    let top_label = if top_lexicon.is_empty() {
-        "· top game".to_string()
-    } else {
-        format!("· top {top_lexicon} game")
-    };
+    let top_label = top_label(status.top_in.as_deref(), &top_lexicon);
     let end = state
         .record
         .read()
@@ -697,6 +721,17 @@ mod tests {
         assert_eq!(top(&["high"]).as_deref(), Some("tie"));
         assert_eq!(top(&["high", "tie", "low"]), None);
         assert_eq!(top_game(&[], &[], ""), None);
+    }
+
+    /// An NWL23 game picked was called the "top CSW24 game".
+    #[test]
+    fn a_game_picked_is_not_called_the_top_game() {
+        assert_eq!(top_label(Some("CSW24"), "CSW24"), "· top CSW24 game");
+        assert_eq!(top_label(None, "CSW24"), "· then top CSW24 game");
+        assert_eq!(top_label(Some(""), ""), "· top game");
+        assert_eq!(top_label(None, ""), "· then top game");
+        // The lexicon changed while the top game in another was followed.
+        assert_eq!(top_label(Some("NWL23"), "CSW24"), "· then top CSW24 game");
     }
 
     #[test]

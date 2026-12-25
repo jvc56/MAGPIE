@@ -4,9 +4,8 @@ use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 use magpie_client::types::{ChallengeRule, ShareKind};
 
-/// MAGPIE's repository, and the app's README in it, for About.
+/// MAGPIE's repository, for About.
 const REPO_URL: &str = "https://github.com/jvc56/MAGPIE";
-const README_URL: &str = "https://github.com/jvc56/MAGPIE/blob/main/gui/README.md";
 
 /// The challenge rule's choices: the lexicon's default (double challenge
 /// for NWL and TWL, the challenge bonus for the rest) until one is picked.
@@ -1424,9 +1423,6 @@ fn AboutDialog() -> Element {
         ul { class: "about-links",
             li {
                 a { href: "{REPO_URL}", target: "_blank", rel: "noopener", "MAGPIE on GitHub" }
-            }
-            li {
-                a { href: "{README_URL}", target: "_blank", rel: "noopener", "README" }
             }
         }
         div { class: "actions",
