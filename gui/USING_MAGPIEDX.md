@@ -81,8 +81,9 @@ arrangement of columns that gives the board the most room in your window.
 ### Starting or importing a game
 
 **A new game.** Choose **MAGPIEdx ▸ New game…** (Ctrl+N), or New game in
-new tab… (Ctrl+Shift+N). Pick the lexicon, the challenge rule, the
-opponent (another player, or MAGPIE) and the players' names.
+new tab… (Ctrl+Shift+N). Pick the lexicon, the board (see
+[Board layouts](#board-layouts)), the challenge rule, the opponent (another
+player, or MAGPIE) and the players' names.
 
 **A GCG file.** Drop GCG files anywhere on the window, or choose
 **MAGPIEdx ▸ Open GCG…** (Ctrl+O) and drop files on its drop zone or
@@ -756,6 +757,40 @@ bag is empty.
   challenges every phony.
 - The Notes panel is for your own notes on the game; they aren't saved in
   the GCG.
+
+### Board layouts
+
+**MAGPIEdx ▸ Board layouts…** makes and changes the boards a game can be
+played on. Your layouts are listed down the left, after the standard one.
+
+- **Start one:** pick the standard board or one of yours to change, or
+  **+ New blank board** for a board of plain squares.
+- **Paint it:** pick a square (plain, double, triple or quadruple letter,
+  double, triple or quadruple word, or a brick) and click or drag on the
+  board. **Each click paints** paints a square's mirror images too. **Start
+  square** moves the ★, which the first play must cover. Undo (Ctrl+Z)
+  takes back a stroke, and Clear makes every square plain.
+- **By keyboard:** on the board, the arrow keys move, Space paints, and 0
+  to 8 pick what to paint.
+- **Save it:** type a name (letters, digits, - and \_) and click **Save**.
+  Under another name, **Save as new** keeps the old one too. The standard
+  board can't be replaced: save your changes to it under a name of their
+  own.
+- **Play on it:** **New game on it…**, or pick it as the Board in New
+  game…. New games stay on the board picked last.
+
+No tile goes on a brick, and a word ends at one as it does at the edge of
+the board.
+
+A game's GCG names its layout but doesn't hold its squares. If you change a
+layout, its saved games open on the board as it now is, their moves scored
+by it; if you delete it, they won't open until a layout has that name
+again. To open such a game on another computer, make the same layout there.
+Share links are for the standard board only.
+
+On desktop, layouts are text files in the `layouts` folder of the app's data,
+and removing the downloaded lexica keeps them. In a browser, they are kept
+with your settings.
 
 ### Clocks
 

@@ -53,6 +53,8 @@ pub enum Dialog {
     /// Anagram Search: a word checked, and the words letters spell
     /// (words.rs).
     Words,
+    /// The board layouts, and the one being edited (board_layouts.rs).
+    BoardLayouts,
     /// Every setting, a section at a time (components/settings.rs).
     Settings(SettingsSection),
     /// Follow a woogles.io game as it is played (live.rs).
@@ -144,6 +146,7 @@ impl Dialog {
             Dialog::Lexicons => "Lexicons",
             Dialog::Shortcuts => "Keyboard shortcuts",
             Dialog::Words => "Anagram Search",
+            Dialog::BoardLayouts => "Board layouts",
             Dialog::Settings(_) => "Settings",
             Dialog::FollowWoogles => "Follow a Woogles game",
             Dialog::Contribute => "Contribute to birdtest",
@@ -589,6 +592,8 @@ pub struct Settings {
     pub version: u32,
     pub theme: Theme,
     pub lexicon: String,
+    /// The board layout new games are on; empty for the standard one.
+    pub board_layout: String,
     pub plies: u32,
     /// The one count of plays before they went by the bag's stage, kept to
     /// bring older settings up to date.
@@ -1411,6 +1416,7 @@ impl Default for Settings {
             version: SETTINGS_VERSION,
             theme: Theme::Dark,
             lexicon: "CSW24".into(),
+            board_layout: String::new(),
             plies: 5,
             num_plays: 300,
             play_stages: default_play_stages(),
@@ -2146,6 +2152,10 @@ pub struct AppState {
     pub update: Signal<Option<crate::update::Update>>,
     pub busy: Signal<bool>,
     pub lexica: Signal<Vec<LexiconInfo>>,
+    /// The board layouts, the standard one first (board_layouts.rs).
+    pub board_layouts: Signal<Vec<magpie_client::types::LayoutInfo>>,
+    /// The one being edited, kept while its window is closed.
+    pub layout_draft: Signal<Option<crate::board_layouts::LayoutDraft>>,
     /// The lexicon download running, if any (desktop).
     pub download: Signal<Option<crate::lexicons::Download>>,
     /// The word map build running, if any (desktop).
@@ -2394,6 +2404,8 @@ impl AppState {
             update: Signal::new(None),
             busy: Signal::new(false),
             lexica: Signal::new(Vec::new()),
+            board_layouts: Signal::new(Vec::new()),
+            layout_draft: Signal::new(None),
             download: Signal::new(None),
             wordmap_build: Signal::new(None),
             wordmap_pending: Signal::new(None),
@@ -2574,7 +2586,7 @@ impl AppState {
         let record = self.record.read();
         let record = record.as_ref()?;
         let cgp = &record.positions.get(at)?.cgp;
-        Some(format!("{}|{cgp}", record.lexicon))
+        Some(format!("{}|{cgp}", record.rules_key()))
     }
 
     /// The rack typed at event `at`: in the rack box when the cursor is
@@ -2764,6 +2776,7 @@ impl AppState {
             match Engine::connect(self.engine_config()).await {
                 Ok(engine) => {
                     self.engine.set(Some(engine.clone()));
+                    self.load_board_layouts(&engine).await;
                     match engine.lexica().await {
                         Ok(lexica) => {
                             let preferred = self.settings.read().lexicon.clone();
@@ -2814,12 +2827,16 @@ impl AppState {
         self.busy.set(true);
         spawn_forever(async move {
             let players = [settings.players[0].as_str(), settings.players[1].as_str()];
-            match engine.new_game(&settings.lexicon, players).await {
+            let layout = self.new_game_layout();
+            match engine
+                .new_game_on(&settings.lexicon, players, &layout)
+                .await
+            {
                 Ok(record) => {
                     // Every new game's start is the same position: what
                     // was typed at an earlier game's start isn't this one's.
                     if let Some(start) = record.positions.first() {
-                        let key = format!("{}|{}", record.lexicon, start.cgp);
+                        let key = format!("{}|{}", record.rules_key(), start.cgp);
                         self.typed_racks.write().remove(&key);
                         self.opponent_racks.write().remove(&key);
                     }
@@ -4147,7 +4164,7 @@ impl AppState {
         let record = self.record.peek();
         let record = record.as_ref()?;
         let cgp = &record.positions.get(*self.cursor.peek())?.cgp;
-        Some(format!("{}|{cgp}|{ucgi}", record.lexicon))
+        Some(format!("{}|{cgp}|{ucgi}", record.rules_key()))
     }
 
     /// Whether a move of the turn shown forms a phony, as typed.
@@ -4999,6 +5016,7 @@ mod tests {
             players: ["Josh C".into(), "Ann B".into()],
             ended: false,
             played_out: false,
+            layout: None,
             positions: Vec::new(),
         };
         let swapped = with_names_swapped(record.clone());
@@ -5387,6 +5405,7 @@ mod tests {
             players: ["Player 1".into(), "Player 2".into()],
             ended: false,
             played_out: false,
+            layout: None,
             positions: Vec::new(),
         };
         let renamed = with_player_name(record.clone(), 0, "Ann Lee");

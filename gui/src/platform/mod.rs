@@ -112,6 +112,7 @@ pub async fn fetch_page_text(url: &str, timeout_ms: u64) -> Result<String, Strin
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub struct BoardPicture {
     pub position: magpie_client::types::Position,
+    pub layout: magpie_client::types::BoardLayout,
     pub last: Vec<(usize, usize)>,
     pub distribution: Option<magpie_client::types::Distribution>,
     pub look: crate::appearance::BoardLook,

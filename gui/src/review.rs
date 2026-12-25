@@ -156,7 +156,7 @@ impl AppState {
         };
         Some(format!(
             "{}|{cgp}|{rack}|{slot}|{hidden}{opponent}{scores}",
-            record.lexicon
+            record.rules_key()
         ))
     }
 

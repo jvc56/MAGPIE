@@ -1,5 +1,6 @@
 pub mod analysis;
 pub mod board;
+pub mod board_layouts;
 pub mod choices;
 pub mod dialogs;
 pub mod game_analysis;
@@ -38,6 +39,9 @@ pub fn StatusBar() -> Element {
     let mut parts: Vec<String> = Vec::new();
     if let Some(record) = record.as_ref() {
         parts.push(record.lexicon.clone());
+        if let Some(layout) = &record.layout {
+            parts.push(format!("Board: {}", layout.name));
+        }
         parts.push(format!(
             "Turn {} of {}",
             cursor + 1,

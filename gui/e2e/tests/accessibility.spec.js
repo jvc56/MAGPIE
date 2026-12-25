@@ -50,7 +50,7 @@ test("a sim", async ({ page }) => {
 for (const [menu, name] of [
   ["MAGPIEdx", "New game…"], ["MAGPIEdx", "Open GCG…"],
   ["MAGPIEdx", "Share…"],
-  ["MAGPIEdx", "Lexicons…"], ["Help", "Keyboard shortcuts"], ["Help", "About MAGPIE"],
+  ["MAGPIEdx", "Lexicons…"], ["MAGPIEdx", "Board layouts…"], ["Help", "Keyboard shortcuts"], ["Help", "About MAGPIE"],
 ]) {
   test(`the ${name.replace("…", "")} dialog`, async ({ page }) => {
     await pickMenuItem(page, menu, name);

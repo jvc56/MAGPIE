@@ -376,6 +376,9 @@ void config_parse_gcg(Config *config, const char *gcg_filename,
 // Caller owns the returned warning string. Does not autosave.
 char *config_commit_move(Config *config, const char *move_text,
                          const Rack *exchange_rack, ErrorStack *error_stack);
+// Unloads a board layout that isn't the default one, whose file may have
+// changed: the default takes its place, and everything found on it is dropped.
+void config_forget_board_layout(Config *config, ErrorStack *error_stack);
 void config_parse_gcg_string(Config *config, const char *gcg_string,
                              GameHistory *game_history,
                              ErrorStack *error_stack);

@@ -19,6 +19,11 @@
 //              book, when the lexicon has one)
 //   lexica     -> lexica: [{name, distribution, hasWordmap, wordmapSupported,
 //              hasRackInfoTable, hasOpeningBook}]
+//   layouts    -> layouts: [{name, start: [row, column], rows: a string of
+//              squares for each (the characters of bonus_square.h), builtIn}]
+//   saveLayout name, text (a layout file's): writes it to the first data
+//              path's layouts/, in place of any of that name
+//   deleteLayout name: deletes it from there
 //   loadedLexica -> lexica: those the game context and the analysis handle
 //              both hold, KWG and KLV for both players; neither reads those
 //              files again until it loads another lexicon
@@ -33,7 +38,8 @@
 //              liveChallenge, liveMoveUnchallenged: a live move whose phony
 //              stays on the board), gcg, lexicon, eventIndex, rack, move, note,
 //              cgp, seed, player, challengeRule -> result (the game's record,
-//              positions and players, as the wasm page's game actions return)
+//              positions and players, as the wasm page's game actions return,
+//              and its layout's fields when it isn't the standard board's)
 //   gcgHeader  gcg, fallbackLexicon -> lexicon, lexiconFromHeader, players
 //   fetchGcg   source (as `load` takes: a cross-tables or woogles.io id or
 //              URL, a GCG's URL, or a file) -> gcg

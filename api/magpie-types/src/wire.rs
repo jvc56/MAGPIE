@@ -12,6 +12,7 @@ use crate::analysis::{
 use crate::error::EngineError;
 use crate::game::{GameRecord, GameUpdate, PositionSnapshot};
 use crate::moves::Move;
+use crate::position::BoardLayout;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -49,6 +50,16 @@ pub enum Request {
         pool_shift: String,
     },
     Lexica,
+    /// The board layouts in the data.
+    Layouts,
+    /// Writes a board layout of the user's: `text` is the layout file's.
+    SaveLayout {
+        name: String,
+        text: String,
+    },
+    DeleteLayout {
+        name: String,
+    },
     Distribution {
         lexicon: String,
     },
@@ -190,6 +201,9 @@ pub enum Request {
     SolveLine {
         lexicon: String,
         cgp: String,
+        /// The board's layout, when it isn't the standard one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        layout: Option<String>,
         seconds: u32,
     },
     /// The words of `lexicon` that `letters` (`?` a blank) spell, by
@@ -486,6 +500,8 @@ struct WireGameResult {
     played_out: bool,
     #[serde(default)]
     positions: Vec<PositionSnapshot>,
+    #[serde(default)]
+    layout: Option<BoardLayout>,
 }
 
 /// Reads a game reply's `result` into the updated record.
@@ -505,6 +521,7 @@ pub fn game_update(body: &Value, lexicon: &str) -> Result<GameUpdate, EngineErro
         ended: result.ended,
         played_out: result.played_out,
         positions: result.positions,
+        layout: result.layout,
     };
     Ok(GameUpdate {
         record,

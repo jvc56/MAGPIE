@@ -22,6 +22,7 @@
 #include "../ent/bag.h"
 #include "../ent/bit_rack.h"
 #include "../ent/board.h"
+#include "../ent/board_layout.h"
 #include "../ent/conversion_results.h"
 #include "../ent/data_filepaths.h"
 #include "../ent/endgame_results.h"
@@ -60,6 +61,7 @@
 #include "../util/json.h"
 #include "../util/string_util.h"
 #include "belief_sim.h"
+#include "board_layout_files.h"
 #include "browser_game.h"
 #include "cmd_api.h"
 #include "cmd_api_internal.h"
@@ -326,6 +328,9 @@ struct MagpieEngine {
   char *words_lexicon;
   KWG *words_kwg;
   LetterDistribution *words_ld;
+  // A board layout was saved or deleted since the analysis handle last
+  // started: it drops the one it holds before the next analysis.
+  bool layouts_changed;
 };
 
 void magpie_engine_process_setup(void) {
@@ -372,6 +377,7 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->words_lexicon = NULL;
   engine->words_kwg = NULL;
   engine->words_ld = NULL;
+  engine->layouts_changed = false;
   engine->sim_inference_key = NULL;
   engine->running_sim_inference_key = NULL;
   engine->inference_summary = NULL;
@@ -1705,6 +1711,62 @@ static void request_lexica(const MagpieEngine *engine, StringBuilder *reply,
   error_stack_destroy(errors);
 }
 
+// "layouts" -> {layouts}: the board layouts in the data folders.
+static void request_layouts(const MagpieEngine *engine, StringBuilder *reply,
+                            int64_t id) {
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_raw_key(reply, "layouts", &first);
+  board_layout_write_json_list(reply, engine->data_paths);
+  json_write_object_end(reply);
+}
+
+// Drops the board layout a configuration holds, if any but the default.
+static void forget_board_layout(Config *config) {
+  if (!config) {
+    return;
+  }
+  ErrorStack *errors = error_stack_create();
+  config_forget_board_layout(config, errors);
+  // Left as it was, the next game says what is wrong with the data.
+  error_stack_destroy(errors);
+}
+
+// "saveLayout" {name, text}, "deleteLayout" {name} -> {}: writes or removes a
+// layout of the user's. The games on it take it as it now is from their next
+// request, and the analyses from the next one started.
+static void request_change_layout(MagpieEngine *engine,
+                                  const JsonValue *request, bool deletes,
+                                  StringBuilder *reply, int64_t id) {
+  const char *name = json_get_string_or_null(request, "name");
+  const char *text = json_get_string_or_null(request, "text");
+  ErrorStack *errors = error_stack_create();
+  if (deletes) {
+    board_layout_delete(engine->data_paths, name ? name : "", errors);
+  } else {
+    board_layout_save(engine->data_paths, name ? name : "", text ? text : "",
+                      errors);
+  }
+  if (!error_stack_is_empty(errors)) {
+    char *message = error_stack_get_string_and_reset(errors);
+    write_error_reply(reply, id, message);
+    free(message);
+    error_stack_destroy(errors);
+    return;
+  }
+  error_stack_destroy(errors);
+  forget_board_layout(browser_game_context_get_config(engine->game));
+  if (engine->line_solver) {
+    forget_board_layout(cmd_api_get_config(engine->line_solver));
+  }
+  engine->layouts_changed = true;
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_object_end(reply);
+}
+
 // Whether the config holds `name`'s KWG and KLV for both players, so it
 // needs neither file again until it loads another lexicon.
 static bool config_holds_lexicon(const Config *config, const char *name) {
@@ -2894,6 +2956,10 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   if (!config) {
     reply_with_handle_error(engine, reply, id, "The engine failed to start.");
     return;
+  }
+  if (engine->layouts_changed) {
+    forget_board_layout(config);
+    engine->layouts_changed = false;
   }
   const analysis_kind_t kind =
       analysis_kind_from_name(string_or_empty(request, "kind"));
@@ -4215,9 +4281,12 @@ static void request_solve_line(MagpieEngine *engine, const JsonValue *request,
                                StringBuilder *reply, int64_t id) {
   const char *lexicon = string_or_empty(request, "lexicon");
   const char *cgp = string_or_empty(request, "cgp");
+  // The board's layout, when it isn't the standard one.
+  const char *layout = json_get_string_or_null(request, "layout");
   const int64_t seconds = json_get_int64_or(request, "seconds", 10);
   if (!lexicon_name_is_safe(lexicon) || !cgp_text_is_safe(cgp) || seconds < 1 ||
-      seconds > MAGPIE_ENGINE_MAX_LINE_SECONDS) {
+      seconds > MAGPIE_ENGINE_MAX_LINE_SECONDS ||
+      (layout && !data_filepaths_is_safe_name(layout))) {
     write_error_reply(reply, id, "Invalid line to solve.");
     return;
   }
@@ -4225,10 +4294,13 @@ static void request_solve_line(MagpieEngine *engine, const JsonValue *request,
     engine->line_solver =
         magpie_create_with_options(engine->data_paths, NULL, false);
   }
+  char *default_layout = board_layout_get_default_name();
   char *settings = get_formatted_string(
-      "set -lex %s -wmp false -rit false -threads %d -ttfraction 0.02 "
+      "set -lex %s -bdn %s -wmp false -rit false -threads %d -ttfraction 0.02 "
       "-eplies %d -etopk 1 -etlim %lld",
-      lexicon, engine->threads, MAX_SEARCH_DEPTH, (long long)seconds);
+      lexicon, layout ? layout : default_layout, engine->threads,
+      MAX_SEARCH_DEPTH, (long long)seconds);
+  free(default_layout);
   char *load = get_formatted_string("cgp %s", cgp);
   const char *commands[] = {settings, load, "endgame"};
   cmd_exit_code code = MAGPIE_SUCCESS;
@@ -4568,6 +4640,12 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_configure(engine, request, reply, id);
     } else if (strings_equal(type, "lexica")) {
       request_lexica(engine, reply, id);
+    } else if (strings_equal(type, "layouts")) {
+      request_layouts(engine, reply, id);
+    } else if (strings_equal(type, "saveLayout")) {
+      request_change_layout(engine, request, false, reply, id);
+    } else if (strings_equal(type, "deleteLayout")) {
+      request_change_layout(engine, request, true, reply, id);
     } else if (strings_equal(type, "loadedLexica")) {
       request_loaded_lexica(engine, reply, id);
     } else if (strings_equal(type, "checkReleases")) {

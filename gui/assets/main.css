@@ -48,6 +48,12 @@
   --tl-text: #93bbf5;
   --dl: #213e4b;
   --dl-text: #8ad0ea;
+  --qw: #4d3a1e;
+  --qw-text: #f2c27a;
+  --ql: #312b57;
+  --ql-text: #b9adff;
+  --brick: #0d0f13;
+  --brick-line: #20242d;
   /* A player's tiles (a line's, a threat's, or Who played each tile's
      tile color): a light tint of their color. */
   --tile-owner-0: color-mix(in srgb, var(--owner-0) 40%, #ffffff);
@@ -91,6 +97,12 @@
   --tl-text: #1f4a88;
   --dl: #d5e8ef;
   --dl-text: #1f5368;
+  --qw: #f7e4c4;
+  --qw-text: #7a5310;
+  --ql: #e1dcf8;
+  --ql-text: #46389c;
+  --brick: #8b93a3;
+  --brick-line: #767e8f;
   --coord: #5b6270;
   --win: #1f7a3a;
   --loss: #b3261e;
@@ -123,6 +135,12 @@
     --tl-text: #1f4a88;
     --dl: #d5e8ef;
     --dl-text: #1f5368;
+    --qw: #f7e4c4;
+    --qw-text: #7a5310;
+    --ql: #e1dcf8;
+    --ql-text: #46389c;
+    --brick: #8b93a3;
+    --brick-line: #767e8f;
     --coord: #5b6270;
     --win: #1f7a3a;
     --loss: #b3261e;
@@ -1035,6 +1053,8 @@ table.report-table tr.report-pending td {
 .rb-sq.dw { background: var(--dw); }
 .rb-sq.tl { background: var(--tl); }
 .rb-sq.dl { background: var(--dl); }
+.rb-sq.qw { background: var(--qw); }
+.rb-sq.ql { background: var(--ql); }
 
 .rb-sq.tile {
   background: var(--tile);
@@ -3179,6 +3199,22 @@ tbody tr.played td:first-child {
   color: var(--dl-text);
 }
 
+.square.qw {
+  background: var(--qw);
+  color: var(--qw-text);
+}
+
+.square.ql {
+  background: var(--ql);
+  color: var(--ql-text);
+}
+
+/* A brick (Board layouts…): no tile goes on it. */
+.square.brick,
+.rb-sq.brick {
+  background: repeating-linear-gradient(135deg, var(--brick) 0 3px, var(--brick-line) 3px 5px);
+}
+
 .square.start {
   font-size: max(9px, 2.6cqi);
 }
@@ -3186,7 +3222,7 @@ tbody tr.played td:first-child {
 /* Premium squares plain (Settings ▸ Appearance, appearance.rs
    PremiumStyle), always or while the heat map shows: the other squares'
    fill, their labels and the star muted. */
-.board.premium-plain .square:is(.tw, .dw, .tl, .dl) {
+.board.premium-plain .square:is(.tw, .dw, .tl, .dl, .qw, .ql) {
   background: var(--square);
   color: var(--muted);
 }
@@ -7425,4 +7461,158 @@ table.history tr.time-loss-row td {
    lexica with its weights): greyed out, its note saying why. */
 .setting-row.unavailable .setting-label {
   opacity: 0.6;
+}
+
+/* Board layouts… (components/board_layouts.rs): the layouts down the left,
+   the one being edited beside them. */
+.dialog.layouts-dialog {
+  width: min(980px, 96vw);
+}
+
+.layouts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.layouts-window {
+  display: flex;
+  gap: 16px;
+  min-height: 0;
+}
+
+.layouts-list {
+  flex: 0 0 170px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 640px;
+  overflow: auto;
+}
+
+.layouts-list button {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.layout-item.chosen,
+.layout-brush.chosen {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.layouts-edit {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 12px 16px;
+}
+
+.layout-tools,
+.layout-brushes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.layout-tools {
+  gap: 12px;
+}
+
+.layout-brush {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+
+.layout-brush .square {
+  flex: 0 0 24px;
+  height: 24px;
+  font-size: 10px;
+}
+
+.layout-symmetry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.layout-undo {
+  display: flex;
+  gap: 8px;
+}
+
+.layout-board {
+  display: grid;
+  grid-template-columns: 18px repeat(var(--dim), minmax(0, 1fr));
+  gap: 2px;
+  align-self: start;
+  max-width: 560px;
+  touch-action: none;
+  user-select: none;
+}
+
+.layout-board .square {
+  aspect-ratio: 1;
+  font-size: 10px;
+  cursor: crosshair;
+}
+
+.layout-board .square.here {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.layout-save,
+.layout-ask,
+.layouts-edit > p:not(.visually-hidden) {
+  grid-column: 1 / -1;
+}
+
+.layout-save,
+.layout-ask {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* As tall as the question's buttons that take its place. */
+.layout-ask,
+.layout-message {
+  min-height: 36px;
+}
+
+.layout-save label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 200px;
+}
+
+.layout-save input {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .layouts-window {
+    flex-direction: column;
+  }
+
+  .layouts-list {
+    flex: none;
+    max-height: 140px;
+  }
+
+  .layouts-edit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .layout-brushes {
+    flex-flow: row wrap;
+  }
 }

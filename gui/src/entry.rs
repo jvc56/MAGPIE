@@ -364,6 +364,16 @@ impl AppState {
         self.shown_places(&letters).get(shown).copied()
     }
 
+    /// Whether the square is a brick, which ends a word as the board's edge
+    /// does.
+    fn is_brick(&self, row: usize, col: usize) -> bool {
+        self.record
+            .read()
+            .as_ref()
+            .and_then(|record| Some(record.layout.as_ref()?.is_open(row, col)))
+            .is_some_and(|open| !open)
+    }
+
     fn square_is_open(&self, row: usize, col: usize) -> bool {
         let Some(position) = self.position() else {
             return false;
@@ -371,6 +381,7 @@ impl AppState {
         row < position.dim()
             && col < position.dim()
             && position.tile(row, col).is_none()
+            && !self.is_brick(row, col)
             && !self
                 .draft
                 .read()
@@ -981,7 +992,7 @@ impl AppState {
                 Direction::Horizontal => next_col += 1,
                 Direction::Vertical => next_row += 1,
             }
-            if next_row >= dim || next_col >= dim {
+            if next_row >= dim || next_col >= dim || self.is_brick(next_row, next_col) {
                 self.typing.set(None);
                 return;
             }
@@ -1034,6 +1045,9 @@ impl AppState {
                 return;
             };
             (row, col) = (back_row, back_col);
+            if self.is_brick(row, col) {
+                return;
+            }
             if self.square_is_open(row, col) {
                 self.typing.set(Some(TypingCursor { row, col, ..cursor }));
                 return;

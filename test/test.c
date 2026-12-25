@@ -19,6 +19,7 @@
 #include "bingo_odds_test.h"
 #include "bit_rack_test.h"
 #include "board_layout_default_test.h"
+#include "board_layout_files_test.h"
 #include "board_layout_super_test.h"
 #include "board_test.h"
 #include "browser_game_test.h"
@@ -170,6 +171,7 @@ static TestEntry test_table[] = {
     {"eqadj", test_equity_adjustments},
     {"pegadjust", test_peg_adjust},
     {"poolshift", test_pool_shift},
+    {"layoutfiles", test_board_layout_files},
     {"poolleavesequiv", test_pool_leaves_equivalence},
     {"gameplay", test_gameplay},
     {"stats", test_stats},

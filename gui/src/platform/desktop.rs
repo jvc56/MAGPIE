@@ -214,6 +214,10 @@ pub fn remove_downloaded_data() -> Result<(), String> {
         return Ok(());
     };
     for entry in entries.filter_map(Result::ok) {
+        // The user's own board layouts, which can't be downloaded again.
+        if entry.file_name() == "layouts" {
+            continue;
+        }
         let path = entry.path();
         let removed = if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             std::fs::remove_dir_all(&path)

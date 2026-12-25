@@ -52,6 +52,13 @@ impl AppState {
                 record.lexicon
             ));
         }
+        // A link has the standard board, whose scores it gives.
+        if let Some(layout) = &record.layout {
+            return Err(format!(
+                "Share links are for the standard board only, not {}. Save the GCG to share the game.",
+                layout.name
+            ));
+        }
         self.stop_analysis();
         let text = match kind {
             ShareKind::Position => {

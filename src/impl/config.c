@@ -12334,8 +12334,9 @@ void config_load_lexicon_dependent_data(
 // Loads a new board layout by name. If the layout name changes and the load
 // succeeds, invalidates all derived results (sim, inference, endgame) and
 // resets the game history, since board geometry affects move generation and
-// scoring.
+// scoring. A game history being loaded, which named the layout, is kept.
 void config_load_board_layout(Config *config, const char *new_board_layout_name,
+                              const bool is_loading_game_history,
                               ErrorStack *error_stack) {
   if (new_board_layout_name &&
       !strings_equal(board_layout_get_name(config->board_layout),
@@ -12348,9 +12349,18 @@ void config_load_board_layout(Config *config, const char *new_board_layout_name,
           string_duplicate("encountered an error loading the board layout"));
       return;
     }
-    config_invalidate_everything(config, false);
+    config_invalidate_everything(config, is_loading_game_history);
     config_clear_endgame_tt(config);
   }
+}
+
+// Puts the default board layout in place of the one loaded, unless it is that
+// one, so that the next game to name the other reads its file again: a layout
+// is otherwise loaded again only when its name changes.
+void config_forget_board_layout(Config *config, ErrorStack *error_stack) {
+  char *default_name = board_layout_get_default_name();
+  config_load_board_layout(config, default_name, false, error_stack);
+  free(default_name);
 }
 
 // Sets a new game variant. If the variant changes successfully, invalidates all
@@ -12392,7 +12402,7 @@ void config_load_game_history(Config *config, const GameHistory *game_history,
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  config_load_board_layout(config, board_layout_name, error_stack);
+  config_load_board_layout(config, board_layout_name, true, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -12548,7 +12558,7 @@ config_restore_after_failed_load(Config *config,
       settings->ld_name, false, false, false, false, false, false, false, false,
       false, restore_error_stack);
   if (error_stack_is_empty(restore_error_stack)) {
-    config_load_board_layout(config, settings->board_layout_name,
+    config_load_board_layout(config, settings->board_layout_name, false,
                              restore_error_stack);
   }
   config->game_variant = settings->game_variant;
@@ -14054,7 +14064,7 @@ void config_contribute_load_lexicon_and_variant(
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  config_load_board_layout(config, board_layout, error_stack);
+  config_load_board_layout(config, board_layout, false, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -17849,7 +17859,7 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   // Board layout
   const char *new_board_layout_name =
       config_get_parg_value(config, ARG_TOKEN_BOARD_LAYOUT, 0);
-  config_load_board_layout(config, new_board_layout_name, error_stack);
+  config_load_board_layout(config, new_board_layout_name, false, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }

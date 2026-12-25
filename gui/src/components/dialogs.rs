@@ -47,6 +47,42 @@ pub fn ChallengeRuleSelect(lexicon: String) -> Element {
     }
 }
 
+/// The board layouts a new game can be on, and the way to make another.
+#[component]
+pub fn BoardLayoutSelect() -> Element {
+    let state = use_context::<AppState>();
+    let mut settings = state.settings;
+    let mut dialog = state.dialog;
+    let chosen = settings.read().board_layout.clone();
+    let layouts = state.board_layouts.read().clone();
+    rsx! {
+        span { class: "setting-pair",
+            select {
+                "aria-label": "Board",
+                onchange: move |event| settings.write().board_layout = event.value(),
+                option { value: "", selected: true, "Standard" }
+                for info in layouts.into_iter().filter(|info| !info.built_in) {
+                    option {
+                        key: "{info.layout.name}",
+                        value: "{info.layout.name}",
+                        selected: info.layout.name == chosen,
+                        "{info.layout.name}"
+                    }
+                }
+            }
+            button {
+                r#type: "button",
+                title: "Make a board layout, or change one of yours",
+                onclick: move |event| {
+                    event.prevent_default();
+                    dialog.set(Some(Dialog::BoardLayouts));
+                },
+                "Edit layouts…"
+            }
+        }
+    }
+}
+
 /// What the challenge rule in effect for new games in `lexicon` does: the
 /// one picked, else the lexicon's own. Shown under the rule's select.
 pub fn challenge_rule_note(settings: &crate::state::Settings, lexicon: &str) -> String {
@@ -142,6 +178,7 @@ pub fn Dialogs() -> Element {
                     Dialog::Settings(_) => "dialog wide",
                     Dialog::Lexicons => "dialog lexicons-dialog",
                     Dialog::Words => "dialog words-dialog",
+                    Dialog::BoardLayouts => "dialog layouts-dialog",
                     Dialog::Guide => "dialog guide-dialog",
                     _ => "dialog",
                 },
@@ -166,6 +203,7 @@ pub fn Dialogs() -> Element {
                     Dialog::Lexicons => rsx! { super::lexicons::LexiconsDialog {} },
                     Dialog::Shortcuts => rsx! { ShortcutsDialog {} },
                     Dialog::Words => rsx! { crate::words::WordsDialog {} },
+                    Dialog::BoardLayouts => rsx! { super::board_layouts::BoardLayoutsDialog {} },
                     Dialog::FollowWoogles => rsx! { crate::live::FollowWooglesDialog {} },
                     Dialog::Contribute => rsx! { crate::contribute::ContributeDialog {} },
                     Dialog::Settings(section) => rsx! { super::settings::SettingsDialog { section } },
@@ -693,6 +731,10 @@ fn NewGameDialog() -> Element {
                         selected: current.lexicon.clone(),
                     }
                 }
+            }
+            label {
+                "Board"
+                BoardLayoutSelect {}
             }
             label {
                 "Challenge rule"

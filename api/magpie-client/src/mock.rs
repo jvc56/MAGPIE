@@ -560,6 +560,8 @@ impl MockTransport {
         let body = match request["type"].as_str().unwrap_or("") {
             "hello" => json!({"protocol": magpie_types::PROTOCOL_VERSION, "version": "mock"}),
             "configure" | "pause" => json!({}),
+            "layouts" => json!({"layouts": []}),
+            "saveLayout" | "deleteLayout" => json!({}),
             "pegOutcomes" => json!({"outcomes": null}),
             // A logistic curve in the spread, a point worth more as the bag
             // empties.
