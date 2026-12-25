@@ -110,7 +110,7 @@ Terms used below:
 | Pre-endgame: which plays to consider | All; the `peg` command only takes those that leave at most 1 tile | Bag, ts | 2 |
 | Endgame: settle win or loss first, then spread | Spread only | Ts; only when choosing a move | 2 |
 | Inference: on or off, and its time limit | On, no limit | Predicted cost as a share of the move, last play, carry-over | 3 |
-| Steering of the inference | On if 20 or fewer tiles were in the bag before the opponent's play | Ts, bag | 3 |
+| Steering of the inference | On if 20 or fewer tiles were in the bag before the opponent's play | Bag, and whether it can finish in its share of the move: about 100 ts or more | 1 |
 | Search: ordinary or LAMC | Ordinary | Ts, bag | 4 |
 | Plays and plies | By ts: 15 x 2, 30 x 4, 60 x 4, 100 x 5 | Ts, bag, and whether LAMC is on | 5 |
 | Search: RLAMC | Only if the user turns it on | Ts, bag, and in an untimed game what MAGPIEdx asks for | 6 |
