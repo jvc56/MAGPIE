@@ -1725,8 +1725,12 @@ static Game *play_chooser_copy_with_known_rack(const Game *game) {
 }
 
 // Whether more time could well change the play of a pre-endgame solve that ran
-// out of it: the last stage it finished did, or it finished none.
+// out of it: the last stage it finished did, or it finished none. A solve cut
+// short before it scored any play has nothing to resume, and starts over.
 static bool play_chooser_peg_is_hard(const PegResult *peg_result) {
+  if (peg_result->last_full_stage < 0) {
+    return true;
+  }
   return peg_result->can_resume && (peg_result->last_full_stage < 1 ||
                                     peg_result->last_full_stage_changed_best);
 }

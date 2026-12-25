@@ -5440,6 +5440,7 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
     while (n_real < n_cands && ranked[n_real].win_pct >= 0.0) {
       n_real++;
     }
+    const bool seed_partial = n_real < n_cands;
     if (n_real == 0) {
       n_real = n_cands; // nothing finished in budget; keep what we have
     }
@@ -5449,7 +5450,7 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
     // copy in the unscanned tail.
     int live_count = peg_select_survivors(ranked, n_real, num_kept_after_stage0,
                                           protect_moves, n_protect);
-    peg_publish(out, ranked, live_count, /*stage=*/0, /*partial=*/false);
+    peg_publish(out, ranked, live_count, /*stage=*/0, seed_partial);
     peg_poll_replace(args->poll, ranked, live_count, /*stage=*/0,
                      /*fidelity_plies=*/0, live_count);
 

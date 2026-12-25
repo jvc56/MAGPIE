@@ -2757,6 +2757,7 @@ void test_peg_resumed_solve_chooses_the_same(void) {
       "F1I2p1TRAIK3/O1L2T4E4/ABy1PIT2BRIG2/ME1MOZELLE5/1GRADE1O1NOH3/"
       "WE3R1V7/AT5E7/G6D7 ENOSTXY/ACEISUY 356/378 0 -lex NWL20");
   ErrorStack *error_stack = error_stack_create();
+  // The first limit is over before any play is scored.
   static const int stage_top_k[] = {6, 4, 2};
   static const int thread_counts[] = {1, 4};
   for (int count_idx = 0; count_idx < 2; count_idx++) {
@@ -2774,12 +2775,12 @@ void test_peg_resumed_solve_chooses_the_same(void) {
 
     // The limit grows, so that a slow machine gets there too.
     args.checkpoint = peg_checkpoint_create();
-    args.time_budget_seconds = 0.01;
+    args.time_budget_seconds = 0.001;
     PegResult resumed = {0};
     int num_solves = 1;
     peg_solve(&args, &resumed, error_stack);
     args.resume = true;
-    while (resumed.can_resume) {
+    while (resumed.last_full_stage < 3) {
       assert(error_stack_is_empty(error_stack));
       peg_result_destroy(&resumed);
       args.time_budget_seconds *= 1.1;
