@@ -4,13 +4,13 @@ Written 2026-12-24.
 
 ## Status
 
-**Not started.** The plan is final, but work begins only when the owner of the PR says so.
-To build it, read all of this file first, then start from
+**In progress** since 2026-12-24, when the owner of the PR gave the go-ahead. To go on with it,
+read all of this file first, then start from
 [Guide for whoever builds this](#guide-for-whoever-builds-this).
 
 | Step | State | Result |
 |---|---|---|
-| 1. Fixes, tools and speed | Not started | |
+| 1. Fixes, tools and speed | Done | Fixes and tools in. [What was measured](#what-step-1-measured). Steering could not finish on moves under about 100 ts and took a quarter of them; it now runs only if it can |
 | 2. Pre-endgame and endgame | Not started | |
 | 3. Inference | Not started | |
 | 4. LAMC | Not started | |
@@ -450,6 +450,68 @@ Measurements:
 `pcoracle` also needs the pre-endgame and endgame solvers, and an arm where
 PlayChooser decides everything.
 
+#### What step 1 measured
+
+On the i7-1250U with 12 threads busy, one position a thread, at commit `2e3dc55c`; sims and
+exchanges at `c7106297`.
+
+**A thread-second here is a slow one.** One thread with the machine to itself made 3 to 4
+times as many rollouts a second as each of 12 did (about 16,000 against 3,700 to 5,500
+at 15 x 2). So a real game on one thread gets the search of 3 to 4 times its seconds in these
+tests, and settings that go by thread-seconds may change over later there than they should.
+
+**Sims.** Medians over 120 positions. The census is why late sims are quicker.
+
+| Bag | 15 x 2, rollouts a ts | 100 x 5 | Generations a ts, 15 x 2 | 100 x 5 |
+|---|---|---|---|---|
+| 1-4 | 5,200 | 5,100 | 15,900 | 14,900 |
+| 5-12 | 4,300 | 2,600 | 14,500 | 12,200 |
+| 13-30 | 5,500 | 1,200 | 12,000 | 7,200 |
+| 31-60 | 4,900 | 1,300 | 10,000 | 6,600 |
+| 61-86 | 3,700 | 1,300 | 7,400 | 6,700 |
+
+The endgame solver makes about 150,000 a ts, and the pre-endgame solver 15,000 to 130,000: the
+fewer tiles in the bag and the longer it runs, the more of them are in endgames.
+PlayChooser took 6,000 everywhere; for sims it now goes by the bag.
+
+**Inference.** Median ts without steering, on 2,962 plays and 48 exchanges. What it costs
+depends on the bag as much as on the tiles kept, so the prediction now uses both.
+
+| Bag | Kept 2 | Kept 3 | Kept 4 | Kept 5 | Exchange |
+|---|---|---|---|---|---|
+| 12 | 0.01 | 0.03 | 0.03 | 0.02 | 0.09 |
+| 30 | 0.02 | 0.12 | 0.10 | 0.18 | 0.7 |
+| 60 | 0.02 | 0.17 | 0.20 | 0.43 | 6.3 |
+| 86 | 0.01 | 0.08 | 0.23 | 0.71 | 16 |
+
+**Steering** samples 500 racks and keeps nothing with fewer than half of them. Half took about
+25 ts. It may take a quarter of a move, so on any move under about 100 ts at 20 tiles or fewer
+it used up its quarter and was thrown away. PlayChooser now starts it only if it can finish.
+
+**8 threads for 1 s against 1 for 8 s:** half the rollouts (0.38 to 0.57 of them), 0.47 to
+0.64 of a pre-endgame's generations. Endgames and inferences finished about 4 times as fast.
+
+**Pre-endgames** get less far than was assumed. How many of today's solves had finished the
+quick first pass, and at least one stage of endgames:
+
+| Bag | Positions | 4 ts | 16 ts | 60 ts |
+|---|---|---|---|---|
+| 1 | 9 | 7, 1 | 9, 5 | 9, 8 |
+| 2 | 20 | 11, 0 | 19, 2 | 20, 15 |
+| 3 | 14 | 1, 0 | 6, 1 | 10, 4 |
+| 4 | 5 | 0, 0 | 0, 0 | 2, 0 |
+
+**Endgames:** 32 of 60 solved within 0.25 ts, 41 within 1, 52 within 4 and 54 within 16.
+
+**Close positions** (the best play wins 5 to 95%): 17% at bag 1, 30% at 2, 39% at 3 and 40% at 4.
+
+**Planned against real time:** within 0.05 s on every move, except for an inference that has
+no limit, as today's, which ran up to 2.5 s over on 0.05 s moves. Overruns in whole games
+are left to step 9's games at 5 s a side.
+
+**Against the starting commit:** with today's settings, no inference and no census, six games
+on a budget of 9,000 generations a move came out the same to the last point.
+
 ### 2. Pre-endgame and endgame (about 11.5 hours)
 
 | Setting | What it is |
@@ -545,8 +607,9 @@ one thread, in a small trial:
 | 5 | 0.26 s | 0.54 s |
 | Exchange | - | 16.6 s |
 
-With 5 to 20 tiles in the bag, steering adds to this. It uses nearly its whole
-limit, 25% of the move, almost every time. The two share one limit from now on.
+With 5 to 20 tiles in the bag, steering added to this: its whole limit, 25% of the move,
+almost every time. [Step 1](#what-step-1-measured) found why, and measured the times again by
+bag. The two share one limit from now on.
 
 So one on-or-off answer for each time would be wrong: in 0.3 s some inferences are
 free and others take the whole move. The test compares limits instead.
@@ -555,16 +618,15 @@ free and others take the whole move. The test compares limits instead.
 |---|---|---|
 | 0.3 and 1 ts | Off; on; skip if predicted over 25% of the move; skip if over 50% | 2,000 each |
 | 4 ts | Off; skip if over 50% | 1,500 |
-| 1 and 4 ts, bag 5-20 | Skip if over 50%, with and without steering | 1,000 each |
 
-- The first two rows run without steering, so that they measure only the inference.
+- **Steering is not tested.** A row for it at 1 and 4 ts was dropped after step 1: it cannot
+  finish on moves that short, so with and without are the same but for the time it wasted.
 - **What ships:** inference stays on, skipping one predicted to take over half the
-  move. A 25% limit, no inference or no steering has to prove itself against that first. Today's
+  move. A 25% limit or no inference has to prove itself against that first. Today's
   "on" is not held to the move's time, so it can win by using more. If it does, that is
   reported, and the limit stays.
 - Each of these is decided separately at each time. The results on inference cover up to
-  0.5 ts, 0.5 to 2, and 2 up. Those on steering cover up to 2 ts, and 2 to 8. Longer moves
-  steer as today.
+  0.5 ts, 0.5 to 2, and 2 up.
 - Longer moves are not tested. There an inference is a small part of the move, so
   they use the result at 4 ts.
 - Bags 5-20 are reported apart from 21 and up.
@@ -1001,7 +1063,7 @@ results they affect are seen.
 |---|---|
 | The sims that play the 4 turns before a position | 15 x 2, 1,000 rollouts |
 | Rollouts a play for the ordinary judge | 3,000, to the end of the game, on shared draws; 20,000 where step 8 says so |
-| A close pre-endgame | The best play wins 5 to 95% by the solver's quick first pass, so that no setting under test picks the positions |
+| A close pre-endgame | The best play wins 5 to 95% by the solver's quick first pass over the 32 best static plays, on every 7th ordering of the tiles at bags 3-4, so that no setting under test picks the positions. The full pass took minutes at bag 4 |
 | The very short sim inside step 2's playouts | 15 x 2, 300 rollouts |
 | The endgame at the end of those playouts | Exact spread, up to 0.25 ts, then the best depth finished |
 | The nested solves used as judges | One level deep over 8, 8, then 8 replies, #569's judge |
