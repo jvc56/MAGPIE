@@ -6,7 +6,9 @@
 use crate::state::{AppState, Dialog};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use magpie_client::types::{join_letters, placement_text, split_letters, Direction, Distribution};
+use magpie_client::types::{
+    join_letters, placement_text, split_letters, Direction, Distribution, Position,
+};
 use serde::Deserialize;
 
 /// The tiles a rack holds.
@@ -163,6 +165,34 @@ pub fn rack_characters(text: &str, distribution: Option<&Distribution>) -> Strin
                 || allowed.contains(letter)
         })
         .collect()
+}
+
+/// What a random rack is drawn from: the tiles of `leave` the player can
+/// hold, and the tiles left to fill the rack with. Neither has the tiles
+/// `known` to be on the opponent's rack, which the engine keeps there.
+fn rack_pool(
+    distribution: &Distribution,
+    position: &Position,
+    leave: Vec<String>,
+    known: &[String],
+) -> (Vec<String>, Vec<String>) {
+    let mut pool: Vec<String> = distribution
+        .unseen(position, known)
+        .into_iter()
+        .flat_map(|(letter, count)| std::iter::repeat_n(letter, count as usize))
+        .collect();
+    let mut kept = leave;
+    kept.retain(|letter| {
+        let shown = magpie_client::types::display_letter(letter).to_uppercase();
+        match pool.iter().position(|unseen| *unseen == shown) {
+            Some(index) => {
+                pool.remove(index);
+                true
+            }
+            None => false,
+        }
+    });
+    (kept, pool)
 }
 
 /// `count` different indices below `len` (all of them, when there are
@@ -323,7 +353,8 @@ impl AppState {
 
     /// The tiles the rack shows: those still to play, and with nothing put
     /// down, less the tiles of the selected move the board shows, which
-    /// come from the rack as tiles put down do.
+    /// come from the rack as tiles put down do. A threat's tiles are the
+    /// opponent's, so the rack keeps its own.
     pub fn rack_shown(&self) -> Vec<String> {
         let letters = self.rack_letters();
         self.shown_places(&letters)
@@ -336,7 +367,8 @@ impl AppState {
     /// shows, in order (rack_shown).
     fn shown_places(&self, letters: &[String]) -> Vec<usize> {
         let mut shown = self.remaining_places(letters);
-        if !self.draft.read().is_empty() || !self.rack_known() {
+        let threats_shown = *self.analysis_tab.read() == crate::tabs::EngineTab::Threats;
+        if threats_shown || !self.draft.read().is_empty() || !self.rack_known() {
             return shown;
         }
         let Some(choice) = self.selected_choice() else {
@@ -549,7 +581,8 @@ impl AppState {
     }
 
     /// Draws a random rack from the tiles not on the board (the bag and the
-    /// other rack), in alphabetical order; the shown tab then analyzes it.
+    /// other rack, less the tiles the opponent is known to hold from a phony
+    /// they took back), in alphabetical order; the shown tab then analyzes it.
     pub fn draw_random_rack(self) {
         self.draw_rack_keeping(false);
     }
@@ -581,11 +614,8 @@ impl AppState {
         } else {
             Vec::new()
         };
-        let pool: Vec<String> = distribution
-            .unseen(&position, &leave)
-            .into_iter()
-            .flat_map(|(letter, count)| std::iter::repeat_n(letter, count as usize))
-            .collect();
+        let known = split_letters(&self.known_opponent_rack());
+        let (leave, pool) = rack_pool(&distribution, &position, leave, &known);
         let seed = u64::from(crate::platform::random_seed());
         let wanted = RACK_TILES.saturating_sub(leave.len());
         let mut tiles = leave;
@@ -1491,6 +1521,55 @@ mod tests {
             state.play.set(None);
             state.edit_rack("UGRAUPE");
             assert_eq!(*state.rack.peek(), "UGRAUPE");
+        });
+    }
+
+    /// Drawn with a tile the opponent is known to hold, the rack was refused
+    /// by the engine ("rack 'FGIILRS' is not available in the bag").
+    #[test]
+    fn a_random_rack_leaves_the_opponent_the_tiles_they_showed() {
+        with_state(|mut state| {
+            // Two of each letter: 24 tiles, 22 of them not the opponent's.
+            state.distribution.set(Some(catalan()));
+            let mut record = crate::score_edit::tests::record(&[[0, 0]]);
+            record.positions[0].known = [String::new(), "AA".into()];
+            state.record.set(Some(record));
+            for _ in 0..50 {
+                state.draw_random_rack();
+                let rack = state.rack.peek().clone();
+                assert_eq!(super::split_letters(&rack).len(), 7, "{rack}");
+                assert!(!rack.contains('A'), "{rack}");
+            }
+            // What was kept stays, less what can't be.
+            let position = state.position().unwrap();
+            let letters = |text: &str| super::split_letters(text);
+            let (leave, pool) =
+                super::rack_pool(&catalan(), &position, letters("AEE?"), &letters("A"));
+            assert_eq!(leave, ["A", "E", "E", "?"]);
+            assert!(!pool.iter().any(|letter| letter == "A" || letter == "E"));
+            assert_eq!(pool.len(), 24 - 1 - 4);
+            let (leave, _) =
+                super::rack_pool(&catalan(), &position, letters("AE"), &letters("AA"));
+            assert_eq!(leave, ["E"]);
+        });
+    }
+
+    /// The selected play's tiles come off the rack, but not a threat's,
+    /// which are the opponent's.
+    #[test]
+    fn a_threat_leaves_the_rack_whole() {
+        with_state(|mut state| {
+            state
+                .record
+                .set(Some(crate::score_edit::tests::record(&[[0, 0]])));
+            state.rack.set("AET".into());
+            let mut threat = crate::annotation::tests::sim_play("8H AT", 4, 0.5, 4.0, 1);
+            threat.mv.tiles = vec!["A".into(), "T".into()];
+            state.choices.set(vec![threat]);
+            state.selected.set(Some(0));
+            assert_eq!(state.rack_shown(), ["E"]);
+            state.analysis_tab.set(crate::tabs::EngineTab::Threats);
+            assert_eq!(state.rack_shown(), ["A", "E", "T"]);
         });
     }
 

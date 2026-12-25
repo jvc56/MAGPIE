@@ -570,7 +570,7 @@ impl AppState {
                     }
                     drop(tabs);
                     self.report(format!(
-                        "Couldn't open this tab's game again: {error}. The tab keeps it."
+                        "Couldn't open this tab's game again: {error}."
                     ));
                     return;
                 }

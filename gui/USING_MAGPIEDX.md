@@ -512,7 +512,7 @@ nearly won or lost. The table lists the plays in that order by default.
   to.
 - **Heat map.** With a play selected, the board shows where its rollouts
   put tiles. **Ply** chooses which turn after the play, and **Bingos
-  only** counts only bingos.
+  only** counts only bingos. Its colors are in Settings ▸ Simulation.
 - **Opening book** (desktop). For a game's first move, a sim shows results
   simulated ahead of time when the lexicon's opening book is downloaded
   (the **Book** badge in Lexicons). **Simulate** runs a fresh sim instead.

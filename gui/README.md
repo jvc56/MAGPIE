@@ -643,7 +643,8 @@ dice beside the rack (Ctrl+Shift+R) draws a random rack from the tiles not on th
 board (and with Settings ▸ Game setup ▸ Draw a random rack after each
 commit on, each commit draws the next player's, when the record has none:
 what they kept from their last move, when the record has the rack they
-played it from, and random tiles for the rest),
+played it from, and random tiles for the rest; neither draw takes the tiles
+the opponent is known to hold from a phony they took back),
 and the pencil (Ctrl+R) opens the box to type the rack in,
 its letters selected. Load, in the top row right of Help (first in it on macOS), loads the game in the box beside it (or Enter there) as the
 command line's `load` does, from a cross-tables or Woogles game's id or
@@ -786,8 +787,8 @@ under it at first, a shade apart, unless set to go plain and unlabelled
 under it), and a shown bonus label stays as it is, in black or white to
 read on it. Ply says which turn after the
 play (1, the reply), and Bingos only counts only the bingos played at
-that ply, not every move. Its settings choose the
-ramp's two colors (Settings ▸ Appearance ▸ Colors has them too) and give
+that ply, not every move. Settings ▸ Simulation has the
+ramp's two colors, and the heat map's settings give
 the hottest square's share of the rollouts at that ply. The Infer tab heads its inference with the move inferred as the history
 writes it, "13C FEE · 26" (exch 3 for an exchange), and how many racks
 were found that it could have come from, "14,950 racks found". Its Letters kept table gives each letter the chance it was kept, the chance for a random draw, and a Diff column, the chance kept less a

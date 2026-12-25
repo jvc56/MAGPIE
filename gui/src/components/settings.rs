@@ -1154,10 +1154,6 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             "The accent, blue at first, colors outlines, the tab shown, buttons and links; the text on it turns black or white, whichever reads better. Each player's color, blue and green at first, colors their score box (with a wash over it while they are to move), fills their tiles in an endgame line or a threat, and marks who played each tile."
         }
         {color_rows(settings, current, &ColorSlot::APP)}
-        p { class: "grid-note muted",
-            "The heat map blends each square it marks from its low color, for the squares the rollouts rarely put tiles on, to its high, for the one they put tiles on the most."
-        }
-        {color_rows(settings, current, &ColorSlot::HEAT)}
         button {
             class: "grid-button",
             r#type: "button",
@@ -2956,6 +2952,10 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             checked: current.sim_heat_map,
             onchange: move |checked| settings.write().sim_heat_map = checked,
         }
+        p { class: "grid-note muted",
+            "The heat map blends each square it marks from its low color, for the squares the rollouts rarely put tiles on, to its high, for the one they put tiles on the most."
+        }
+        {color_rows(settings, current, &ColorSlot::HEAT)}
         CheckSetting {
             label: "Play out the game from an empty bag",
             checked: current.sim_finish,

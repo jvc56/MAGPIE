@@ -355,6 +355,16 @@ void test_browser_game(void) {
   assert(has_substring(challenged, "\"known\":[\"\",\"\"]"));
   assert(has_substring(challenged, "\"known\":[\"II\",\"\"]"));
   assert_success(challenged);
+  // A later rack recorded whole says which of them are still held: after
+  // playing all of a rack with one I, its player has neither.
+  char *replaced = get_formatted_string(
+      "%s>A: II -- -4 0\n>B: AEINRST - +0 0\n>A: AEINRST %d%c RETAINS +66 66\n",
+      phony, center_row, center_col);
+  char *played_out_rack = browser_game_import_gcg(replaced, "CSW24");
+  assert(has_substring(played_out_rack, "\"known\":[\"II\",\"\"]"));
+  assert(!has_substring(played_out_rack, "\"known\":[\"I\",\"\"]"));
+  assert_success(played_out_rack);
+  free(replaced);
   const char *bad_moves[] = {"8H TRAIN -lex NWL23", "pass -threads 32",
                              "ex AE -lex NWL23"};
   for (int move_idx = 0;

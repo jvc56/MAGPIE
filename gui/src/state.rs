@@ -2909,7 +2909,7 @@ impl AppState {
                     // Kept by its tab now, so not added again next time.
                     crate::persist::forget_autosave();
                     self.report(format!(
-                        "Couldn't open the game left open last time: {error}. Its tab keeps it."
+                        "Couldn't open the game left open last time: {error}."
                     ));
                     self.new_game();
                 }
@@ -4006,6 +4006,8 @@ impl AppState {
             );
             return;
         }
+        // The list shows, also where the History was in its place.
+        self.select_tab(Tab::Engine);
         self.show_tab(EngineTab::Moves);
         self.select_move(&move_key, &typed);
     }

@@ -112,11 +112,14 @@ void test_board_layout_files(void) {
   const char *open_on_mine =
       "{\"id\":5,\"type\":\"game\",\"action\":\"import\",\"lexicon\":\"CSW21\","
       "\"gcg\":\"#character-encoding UTF-8\\n#lexicon CSW21\\n"
-      "#board-layout mine\\n#player1 ann Ann Lee\\n#player2 bob Bob Ray\\n\"}";
+      "#board-layout mine\\n#player1 ann Ann Lee\\n#player2 bob Bob Ray\\n"
+      ">ann: AAAAAIQ 8G QI +56 56\\n\"}";
   assert_reply(engine, on_standard, "\"score\":22", true);
   assert_reply(engine, open_on_mine, "Ann Lee", true);
   assert_reply(engine, on_standard, "\"score\":22", true);
   assert_reply(engine, open_on_mine, "#board-layout mine", true);
+  assert_reply(engine, on_standard, "\"score\":22", true);
+  assert_reply(engine, open_on_mine, "unrecognized player", false);
 
   // Edited, the games on it take it as it now is.
   assert_reply(engine, on_mine, "\"score\":56", true);

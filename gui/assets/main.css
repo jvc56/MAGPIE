@@ -5233,6 +5233,11 @@ pre.log {
   white-space: nowrap;
 }
 
+/* The + Defs button that opens a menu fills its place, as the others do. */
+.definitions-choice {
+  display: grid;
+}
+
 .lexicon-badge.ok {
   color: var(--win);
   background: color-mix(in srgb, var(--win) 13%, transparent);
@@ -6103,20 +6108,6 @@ th button.sort-header:hover,
 
 table.choices:focus {
   outline: none;
-}
-
-.heat-legend {
-  display: inline-block;
-  width: 72px;
-  height: 10px;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-}
-
-input[type="color"].heat-end {
-  width: 28px;
-  height: 22px;
-  padding: 0;
 }
 
 .square .letter {
