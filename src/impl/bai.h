@@ -23,7 +23,6 @@
 #include "../ent/bai_sched_stats.h"
 #include "../ent/checkpoint.h"
 #include "../ent/thread_control.h"
-#include "../ent/win_pct.h"
 #include "../util/io_util.h"
 #include "bai_logger.h"
 #include "move_gen.h"
@@ -37,6 +36,24 @@
 #include <string.h>
 
 #define MINIMUM_VARIANCE 1e-10
+
+// The confidence a result must reach to count as certain when the sim has no
+// stopping threshold, and so no confidence level of its own.
+#define BAI_DEFAULT_DELTA 0.01
+
+// What rounding can add to the paired variance of two arms, in units of
+// 1 / BAI_FIXED_POINT_SCALE over the samples of each (see
+// bai_paired_z_with_head_start).
+#define BAI_PAIRED_ROUNDING_UNITS 4.0
+
+// A mean of samples in [0, 1] beyond these is too close to the end of the
+// range for its samples' variance to be trusted (see bai_arm_unit_variance).
+#define BAI_UNIT_LOW_MEAN 0.05
+#define BAI_UNIT_HIGH_MEAN 0.95
+
+// The most variance samples in [0, 1] can have, which stands in for the
+// variance of a sim's plays until one of them has two samples.
+#define BAI_UNIT_MAX_VARIANCE 0.25
 
 enum {
   // Sample values are accumulated in the fixed-point domain described with
@@ -129,6 +146,12 @@ enum {
 };
 
 enum {
+  // The samples that the average variance of all the arms counts for in one
+  // arm's variance, so that an arm with one or two samples has a usable one.
+  BAI_POOLED_VARIANCE_SAMPLES = 2,
+};
+
+enum {
   // When a sim's arms share seeds, the stopping test estimates how each pair
   // of arms' samples covary from at most this many of the ordinals both
   // have (see bai_paired_z). Replaying sims at 2 ply, the test stopped just
@@ -193,6 +216,14 @@ typedef struct BAIRound {
 #endif
 } BAIRound;
 
+// Whether an arm is still a contender after the last fold (see
+// bai_arm_is_contender).
+typedef enum {
+  BAI_ARM_STANDING_UNKNOWN,
+  BAI_ARM_CONTENDER,
+  BAI_ARM_OUT,
+} bai_arm_standing_t;
+
 typedef struct BAIArmDatum {
   uint64_t num_samples;
   // Samples handed out to this arm so far: the committed num_samples plus
@@ -204,6 +235,32 @@ typedef struct BAIArmDatum {
   int64_t samples_sum;
   int64_t samples_squared_sum;
   double mean;
+  // The variance of the committed samples.
+  double sample_var;
+  // Whether another arm is known to be worth at least as much as this one (see
+  // bai_find_dominated_arms).
+  bool is_dominated;
+  // Whether the last stopping test ruled this arm out for being similar to
+  // astar (see bai_arm_is_close_to_astar).
+  bool is_close_to_astar;
+  // What scheduling asks of every arm for each round it lays out or predicts.
+  // It depends only on the committed statistics, so it is worked out once, when
+  // first asked after a fold (see bai_forget_standings_while_locked).
+  bai_arm_standing_t standing;
+  bool has_paired_z;
+  double paired_z;
+  // Whether the arm is similar to the arm similar_astar_index, or -1 if that
+  // has not been asked.
+  int similar_astar_index;
+  bool is_similar_to_astar;
+  // log(num_scheduled) for num_scheduled = log_num_scheduled_of, 0 for none.
+  uint64_t log_num_scheduled_of;
+  double log_num_scheduled;
+  // var / num_scheduled for num_scheduled = scheduled_mean_var_of, 0 for none.
+  uint64_t scheduled_mean_var_of;
+  double scheduled_mean_var;
+  // The variance the statistics use: sample_var, or for samples in [0, 1] the
+  // one bai_arm_unit_variance makes of it.
   double var;
 } BAIArmDatum;
 
@@ -242,11 +299,23 @@ typedef struct BAISyncData {
   // any statistics are read.
   uint64_t initial_limit;
   int astar_index;
+  // Whether every sample lies in [0, 1], as a sim's do.
+  bool unit_samples;
+  // Whether every sample is a win% alone, as a sim's are when it gives spread
+  // no weight. An arm can then win every sample and show no variance. With
+  // spread in the samples it shows how they vary however often it wins.
+  bool win_pct_samples;
+  // How far one rollout's win or loss moves a sample, as a share of the whole
+  // way from 0 to 1. Only read when win_pct_samples is false.
+  double unseen_result_size;
+  // What a statistic must exceed, at the samples committed so far, for one arm
+  // to be shown better than another or a result to be certain.
+  double z_threshold;
   // True until the round holding the last initial-phase sample has folded.
   bool initial_phase;
   BAIArmDatum *arm_data;
   // The stopping test's paired statistics (see bai_paired_z), or NULL when
-  // the sim has no stopping threshold or its arms don't share seeds. Each arm
+  // nothing reads them or the sim's arms don't share seeds. Each arm
   // keeps its first BAI_PAIRED_MAX_ORDINALS committed samples by ordinal,
   // with fixed-point prefix sums of them and of their squares, and each pair
   // of arms (row the lower index) the fixed-point sum of their products at
@@ -424,11 +493,18 @@ static inline BAISyncData *bai_sync_data_create(BAIResult *bai_result,
   bai_sync_data->initial_limit = 0;
   bai_sync_data->astar_index = -1;
   bai_sync_data->avoid_prune_best_arm_idx = -1;
+  bai_sync_data->unit_samples = false;
+  bai_sync_data->win_pct_samples = false;
+  bai_sync_data->unseen_result_size = 0.0;
+  bai_sync_data->z_threshold = INFINITY;
   bai_sync_data->initial_phase = true;
   // bai() sets it from the options.
   bai_sync_data->round_size = BAI_SCHEDULE_ROUND_SIZE;
   bai_sync_data->arm_data =
       calloc_or_die(num_initial_arms, sizeof(BAIArmDatum));
+  for (int arm_index = 0; arm_index < num_initial_arms; arm_index++) {
+    bai_sync_data->arm_data[arm_index].similar_astar_index = -1;
+  }
   // bai() allocates them when the stopping test uses them.
   bai_sync_data->paired_values = NULL;
   bai_sync_data->paired_prefix = NULL;
@@ -511,7 +587,7 @@ typedef struct BAISampleArgs {
   uint64_t sample_limit;
   bai_sampling_rule_t sampling_rule;
   bai_threshold_t threshold;
-  double cutoff;
+  BAIPruneOptions prune_options;
 } BAISampleArgs;
 
 // Quantizes a value into the fixed-point integer domain the arm accumulators
@@ -560,12 +636,117 @@ bai_arm_datum_recompute_mean_and_var(BAIArmDatum *arm_datum) {
   const double num_samples = (double)arm_datum->num_samples;
   arm_datum->mean =
       (double)arm_datum->samples_sum * inverse_scale / num_samples;
-  arm_datum->var =
+  arm_datum->sample_var =
       (double)arm_datum->samples_squared_sum * inverse_scale / num_samples -
       arm_datum->mean * arm_datum->mean;
-  if (arm_datum->var < MINIMUM_VARIANCE) {
-    arm_datum->var = MINIMUM_VARIANCE;
+  if (arm_datum->sample_var < MINIMUM_VARIANCE) {
+    arm_datum->sample_var = MINIMUM_VARIANCE;
   }
+  arm_datum->var = arm_datum->sample_var;
+}
+
+// What the results an arm has not shown yet add to the variance of its mean,
+// for samples in [0, 1] whose mean is near 0 or 1: as if num_unseen more
+// samples had gone the other way, each by result_size of the whole way. A play
+// that wins 98% of the time often wins its first 20 samples, which then have no
+// variance at all.
+static inline double bai_unseen_variance(const BAIArmDatum *arm_datum,
+                                         const double num_unseen,
+                                         const double result_size) {
+  double unseen_value;
+  if (arm_datum->mean > BAI_UNIT_HIGH_MEAN) {
+    unseen_value = 0.0;
+  } else if (arm_datum->mean < BAI_UNIT_LOW_MEAN) {
+    unseen_value = 1.0;
+  } else {
+    return 0.0;
+  }
+  const double distance = result_size * (arm_datum->mean - unseen_value) /
+                          ((double)arm_datum->num_samples + 1.0);
+  return num_unseen * distance * distance;
+}
+
+// The same, as it takes to be certain of a win or a loss: a whole sample,
+// counted z_threshold / 2 times. With that count, an arm that has won all of
+// its n samples is shown to win more than 1 - c of the time once n * c exceeds
+// the threshold, which is when a play that wins only 1 - c of the time would
+// have done so with a probability of about exp(-z_threshold), as the threshold
+// means it to.
+static inline double
+bai_arm_uncertain_variance(const BAISyncData *bai_sync_data,
+                           const BAIArmDatum *arm_datum) {
+  return bai_unseen_variance(arm_datum, 0.5 * bai_sync_data->z_threshold, 1.0);
+}
+
+// The same, as it takes to tell the arm from another. When win% is all there
+// is, that is the same as being certain. With spread in the samples it is one
+// result, of one rollout: arms are then told apart mostly by results they all
+// show, and allowing for more made lopsided games much longer for no better
+// choices.
+static inline double bai_arm_unseen_variance(const BAISyncData *bai_sync_data,
+                                             const BAIArmDatum *arm_datum) {
+  return bai_sync_data->win_pct_samples
+             ? bai_arm_uncertain_variance(bai_sync_data, arm_datum)
+             : bai_unseen_variance(arm_datum, 1.0,
+                                   bai_sync_data->unseen_result_size);
+}
+
+// The variance to use for an arm whose samples lie in [0, 1]: its samples'
+// variance, with pooled_var, the average over every arm, counted as
+// BAI_POOLED_VARIANCE_SAMPLES more samples, and what it has not shown yet.
+static inline double bai_arm_unit_variance(const BAISyncData *bai_sync_data,
+                                           const BAIArmDatum *arm_datum,
+                                           const double pooled_var) {
+  const double num_samples = (double)arm_datum->num_samples;
+  return (num_samples * arm_datum->sample_var +
+          BAI_POOLED_VARIANCE_SAMPLES * pooled_var) /
+             (num_samples - 1.0 + BAI_POOLED_VARIANCE_SAMPLES) +
+         num_samples * bai_arm_unseen_variance(bai_sync_data, arm_datum);
+}
+
+// Assumes the caller has locked the bai sync data mutex. Updates the threshold
+// for the samples committed so far, and the variance of every arm with
+// samples in [0, 1], which depends on it and on the other arms.
+static inline void bai_update_variances_while_locked(BAISyncData *bai_sync_data,
+                                                     const double delta) {
+  bai_sync_data->z_threshold = log(
+      (log((double)bai_sync_data->num_total_samples_completed) + 1) / delta);
+  if (!bai_sync_data->unit_samples) {
+    return;
+  }
+  double sum_squares = 0.0;
+  double degrees_of_freedom = 0.0;
+  for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
+    const BAIArmDatum *arm_datum = &bai_sync_data->arm_data[arm_index];
+    if (arm_datum->num_samples > 1) {
+      sum_squares += (double)arm_datum->num_samples * arm_datum->sample_var;
+      degrees_of_freedom += (double)(arm_datum->num_samples - 1);
+    }
+  }
+  const double pooled_var = degrees_of_freedom > 0.0
+                                ? sum_squares / degrees_of_freedom
+                                : BAI_UNIT_MAX_VARIANCE;
+  for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
+    BAIArmDatum *arm_datum = &bai_sync_data->arm_data[arm_index];
+    if (arm_datum->num_samples > 0) {
+      arm_datum->var =
+          bai_arm_unit_variance(bai_sync_data, arm_datum, pooled_var);
+    }
+  }
+}
+
+// Allows for a variance estimated from few samples. z is a squared gap over
+// twice its variance, which means little when the samples behind the variance
+// happen to lie close together. This is the likelihood ratio statistic when
+// the variance is unknown: near z for many samples, and never large for two
+// or three. An arm with one sample is never shown to be worse than another.
+static inline double bai_unknown_variance_z(const double z,
+                                            const double num_samples) {
+  const double degrees_of_freedom = num_samples - 1.0;
+  if (degrees_of_freedom <= 0.0) {
+    return 0.0;
+  }
+  return 0.5 * degrees_of_freedom * log1p(2.0 * z / degrees_of_freedom);
 }
 
 static inline double bai_alt_lambda(const double mu1, const double sigma21,
@@ -605,6 +786,23 @@ bai_arm_z_with_counts(const BAIArmDatum *astar_arm_data,
   const double d_a =
       bai_d(challenger_arm_data->mean, challenger_arm_data->var, alt_lambda);
   return astar_num_samples * d_astar + challenger_num_samples * d_a;
+}
+
+// bai_arm_z_with_counts, allowing for few samples when they lie in [0, 1].
+static inline double bai_unpaired_z(const BAISyncData *bai_sync_data,
+                                    const BAIArmDatum *astar_arm_data,
+                                    const double astar_num_samples,
+                                    const BAIArmDatum *challenger_arm_data,
+                                    const double challenger_num_samples) {
+  const double z =
+      bai_arm_z_with_counts(astar_arm_data, astar_num_samples,
+                            challenger_arm_data, challenger_num_samples);
+  if (!bai_sync_data->unit_samples) {
+    return z;
+  }
+  return bai_unknown_variance_z(z, astar_num_samples < challenger_num_samples
+                                       ? astar_num_samples
+                                       : challenger_num_samples);
 }
 
 // Allocates the paired statistics, which makes the stopping test use
@@ -689,11 +887,20 @@ static inline double bai_paired_prefix_sum(const int64_t *prefix_array,
 // they are a valid covariance, and since m is at most n_a and n_b, the
 // variance above can't be negative. Mixing in variances from more samples
 // than the covariance saw could make it negative for strongly correlated
-// arms. If the estimate still isn't positive (too few pairs, or a difference
-// that never varied), this falls back to bai_arm_z_with_counts, which
-// ignores the shared luck and so never overstates the evidence.
-static inline double bai_paired_z(const BAISyncData *bai_sync_data,
-                                  const int astar_index, const int arm_index) {
+// arms. If the estimate still isn't positive, or with few pairs isn't more than
+// the rounding of the sums could make it, this falls back
+// to bai_unpaired_z, which ignores the shared luck and so never overstates the
+// evidence.
+//
+// For samples in [0, 1], the variance also has what each arm has not shown yet
+// (see bai_arm_unseen_variance), and Z allows for how few pairs there are.
+//
+// With a head_start, the statistic is for "arm is not better than astar by
+// head_start", which is as if astar's mean were that much higher.
+static inline double
+bai_paired_z_with_head_start(const BAISyncData *bai_sync_data,
+                             const int astar_index, const int arm_index,
+                             const double head_start) {
   const BAIArmDatum *astar_arm_datum = &bai_sync_data->arm_data[astar_index];
   const BAIArmDatum *arm_datum = &bai_sync_data->arm_data[arm_index];
   const double astar_num_samples = (double)astar_arm_datum->num_samples;
@@ -737,98 +944,429 @@ static inline double bai_paired_z(const BAISyncData *bai_sync_data,
                2.0 * covariance * (double)common_ordinals /
                    (astar_num_samples * arm_num_samples);
   }
-  if (!(variance > 0.0)) {
-    return bai_arm_z_with_counts(astar_arm_datum, astar_num_samples, arm_datum,
-                                 arm_num_samples);
+  // Each sum is off by at most half a unit a pair, so each variance above and
+  // the covariance are by under two units. That matters while there are few
+  // pairs, which are often all equal. Plays that differ only now and then, and
+  // by little, really do have variances this small, and with more pairs it is
+  // what shows them to be close.
+  const double rounding =
+      num_pairs < BAI_MIN_PROVEN_SAMPLES
+          ? BAI_PAIRED_ROUNDING_UNITS / (double)BAI_FIXED_POINT_SCALE *
+                (1.0 / astar_num_samples + 1.0 / arm_num_samples)
+          : 0.0;
+  if (!(variance > rounding)) {
+    BAIArmDatum raised_astar_datum = *astar_arm_datum;
+    raised_astar_datum.mean += head_start;
+    return bai_unpaired_z(bai_sync_data, &raised_astar_datum, astar_num_samples,
+                          arm_datum, arm_num_samples);
   }
-  const double gap = astar_arm_datum->mean - arm_datum->mean;
-  return gap * gap / (2.0 * variance);
+  const double gap = astar_arm_datum->mean + head_start - arm_datum->mean;
+  if (!bai_sync_data->unit_samples) {
+    return gap * gap / (2.0 * variance);
+  }
+  // With spread in the samples, only what would count against ruling arm out:
+  // losses that astar has not shown, and wins that arm has not.
+  if (bai_sync_data->win_pct_samples ||
+      astar_arm_datum->mean > BAI_UNIT_HIGH_MEAN) {
+    variance += bai_arm_unseen_variance(bai_sync_data, astar_arm_datum);
+  }
+  if (bai_sync_data->win_pct_samples || arm_datum->mean < BAI_UNIT_LOW_MEAN) {
+    variance += bai_arm_unseen_variance(bai_sync_data, arm_datum);
+  }
+  return bai_unknown_variance_z(gap * gap / (2.0 * variance),
+                                (double)num_pairs);
 }
 
-// Assumes the caller has locked the bai sync data mutex. Checks the stopping
-// threshold against the committed statistics: every arm other than astar must
-// either be similar to it or have a Z statistic above the GK16 threshold.
-// With no threshold, only the first condition can hold, so under the top-two
-// rule a sim whose plays are all similar to astar still stops; under
-// round-robin it never does. The challenger is not chosen here: scheduling
-// picks it when it lays out a round (see bai_schedule_challenger).
-static inline void bai_update_threshold(BAISyncData *bai_sync_data,
-                                        RandomVariables *rvs,
-                                        const bai_threshold_t threshold,
-                                        const bai_sampling_rule_t sampling_rule,
-                                        const double delta) {
-  if (threshold == BAI_THRESHOLD_NONE &&
-      sampling_rule == BAI_SAMPLING_RULE_ROUND_ROBIN) {
+static inline double bai_paired_z(const BAISyncData *bai_sync_data,
+                                  const int astar_index, const int arm_index) {
+  return bai_paired_z_with_head_start(bai_sync_data, astar_index, arm_index,
+                                      0.0);
+}
+
+// Assumes the caller has locked the bai sync data mutex. Whether the arm's
+// samples show, at the threshold, that its true mean is beyond bound, on the
+// side its mean is on.
+static inline bool bai_arm_is_beyond(const BAISyncData *bai_sync_data,
+                                     const BAIArmDatum *arm_datum,
+                                     const double bound) {
+  const double num_samples = (double)arm_datum->num_samples;
+  const double gap = arm_datum->mean - bound;
+  double variance = arm_datum->var;
+  if (bai_sync_data->unit_samples && !bai_sync_data->win_pct_samples) {
+    // The variance has only what it takes to tell arms apart.
+    variance +=
+        num_samples * bai_arm_uncertain_variance(bai_sync_data, arm_datum);
+  }
+  double z = num_samples * gap * gap / (2.0 * variance);
+  if (bai_sync_data->unit_samples) {
+    z = bai_unknown_variance_z(z, num_samples);
+  }
+  return z > bai_sync_data->z_threshold;
+}
+
+// Assumes the caller has locked the bai sync data mutex. Whether the result is
+// certain enough that no other choice could matter by more than margin: astar
+// is shown to be within margin of 1, so that no arm can be better by more, or
+// every arm is shown to be within margin of 0.
+static inline bool bai_result_is_certain(const BAISyncData *bai_sync_data,
+                                         const double margin) {
+  const BAIArmDatum *arm_data = bai_sync_data->arm_data;
+  const BAIArmDatum *astar_arm_datum = &arm_data[bai_sync_data->astar_index];
+  if (astar_arm_datum->mean > 1.0 - margin) {
+    return bai_arm_is_beyond(bai_sync_data, astar_arm_datum, 1.0 - margin);
+  }
+  if (astar_arm_datum->mean >= margin) {
+    return false;
+  }
+  for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
+    if (!arm_data[arm_index].is_dominated &&
+        !bai_arm_is_beyond(bai_sync_data, &arm_data[arm_index], margin)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Finds the arms that another is known to be worth at least as much as. Runs
+// once, before any worker starts, so that what the sim does with them can't
+// depend on the threads.
+static inline void bai_find_dominated_arms(BAISyncData *bai_sync_data,
+                                           RandomVariables *rvs) {
+  if (!rvs_can_have_dominated_arms(rvs)) {
     return;
   }
-  const double bai_threshold = log(
-      (log((double)bai_sync_data->num_total_samples_completed) + 1) / delta);
-  const int astar_index = bai_sync_data->astar_index;
-  const BAIArmDatum *astar_arm_datum = &bai_sync_data->arm_data[astar_index];
   for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
-    if (arm_index == astar_index ||
-        rvs_are_similar(rvs, astar_index, arm_index)) {
-      continue;
+    for (int other_index = 0; other_index < bai_sync_data->num_arms;
+         other_index++) {
+      if (other_index != arm_index &&
+          rvs_is_dominated_by(rvs, arm_index, other_index)) {
+        bai_sync_data->arm_data[arm_index].is_dominated = true;
+        break;
+      }
     }
-    if (threshold == BAI_THRESHOLD_NONE) {
-      return;
+  }
+}
+
+// Assumes the caller has locked the bai sync data mutex, or is the only thread
+// running. Whether the arm is similar to astar.
+static inline bool bai_arm_is_similar_to_astar(BAISyncData *bai_sync_data,
+                                               RandomVariables *rvs,
+                                               const int arm_index) {
+  BAIArmDatum *arm_datum = &bai_sync_data->arm_data[arm_index];
+  if (arm_datum->similar_astar_index != bai_sync_data->astar_index) {
+    arm_datum->similar_astar_index = bai_sync_data->astar_index;
+    arm_datum->is_similar_to_astar =
+        rvs_are_similar(rvs, bai_sync_data->astar_index, arm_index);
+  }
+  return arm_datum->is_similar_to_astar;
+}
+
+// Assumes the caller has locked the bai sync data mutex. Whether two arms gave
+// the same result on each of their first num_ordinals samples.
+static inline bool bai_arms_are_identical(const BAISyncData *bai_sync_data,
+                                          const int arm_index,
+                                          const int other_index,
+                                          const uint64_t num_ordinals) {
+  const double *values = bai_sync_data->paired_values +
+                         (size_t)arm_index * BAI_PAIRED_MAX_ORDINALS;
+  const double *other_values = bai_sync_data->paired_values +
+                               (size_t)other_index * BAI_PAIRED_MAX_ORDINALS;
+  for (uint64_t ordinal = 0; ordinal < num_ordinals; ordinal++) {
+    if (values[ordinal] != other_values[ordinal]) {
+      return false;
     }
-    const BAIArmDatum *arm_datum = &bai_sync_data->arm_data[arm_index];
+  }
+  return true;
+}
+
+// Assumes the caller has locked the bai sync data mutex. Whether an arm that is
+// similar to astar is shown to be no better than it by more than the margin
+// for that, so that it is not worth telling them apart. It takes enough
+// samples that share their luck. Arms that gave the same result on all the
+// samples they share, up to BAI_PAIRED_MAX_ORDINALS, are the same in all but
+// name, whatever the margin.
+//
+// Without shared luck there is nothing to show it by, and every similar arm
+// counts as close.
+static inline bool bai_arm_is_close_to_astar(const BAISampleArgs *args,
+                                             const int arm_index) {
+  BAISyncData *bai_sync_data = args->bai_sync_data;
+  const int astar_index = bai_sync_data->astar_index;
+  if (!bai_arm_is_similar_to_astar(bai_sync_data, args->rvs, arm_index)) {
+    return false;
+  }
+  if (bai_sync_data->paired_values == NULL) {
+    return true;
+  }
+  const uint64_t num_arm_samples =
+      bai_sync_data->arm_data[arm_index].num_samples;
+  const uint64_t num_astar_samples =
+      bai_sync_data->arm_data[astar_index].num_samples;
+  const uint64_t num_shared =
+      num_arm_samples < num_astar_samples ? num_arm_samples : num_astar_samples;
+  if (num_shared < args->prune_options.similar_samples ||
+      !rvs_can_prune_similar(args->rvs)) {
+    return false;
+  }
+  const uint64_t num_ordinals = num_shared < BAI_PAIRED_MAX_ORDINALS
+                                    ? num_shared
+                                    : BAI_PAIRED_MAX_ORDINALS;
+  return bai_arms_are_identical(bai_sync_data, astar_index, arm_index,
+                                num_ordinals) ||
+         bai_paired_z_with_head_start(bai_sync_data, astar_index, arm_index,
+                                      args->prune_options.similar_margin) >
+             bai_sync_data->z_threshold;
+}
+
+// Assumes the caller has locked the bai sync data mutex. Works out whether an
+// arm other than astar is still a contender: it is not dominated,
+// the samples don't show it to be worse than astar, and it is not both similar
+// to astar and close to it. Notes in the arm whether that last was why it is
+// out.
+static inline bool bai_find_arm_is_contender(const BAISampleArgs *args,
+                                             const int arm_index) {
+  BAISyncData *bai_sync_data = args->bai_sync_data;
+  const int astar_index = bai_sync_data->astar_index;
+  BAIArmDatum *arm_datum = &bai_sync_data->arm_data[arm_index];
+  arm_datum->is_close_to_astar = false;
+  if (arm_datum->is_dominated) {
+    return false;
+  }
+  if (args->threshold != BAI_THRESHOLD_NONE) {
+    const BAIArmDatum *astar_arm_datum = &bai_sync_data->arm_data[astar_index];
     const double arm_z =
         bai_sync_data->paired_values != NULL
             ? bai_paired_z(bai_sync_data, astar_index, arm_index)
-            : bai_arm_z_with_counts(astar_arm_datum,
-                                    (double)astar_arm_datum->num_samples,
-                                    arm_datum, (double)arm_datum->num_samples);
-    if (!(arm_z > bai_threshold)) {
+            : bai_unpaired_z(bai_sync_data, astar_arm_datum,
+                             (double)astar_arm_datum->num_samples, arm_datum,
+                             (double)arm_datum->num_samples);
+    if (arm_z > bai_sync_data->z_threshold) {
+      return false;
+    }
+  }
+  if (bai_arm_is_close_to_astar(args, arm_index)) {
+    arm_datum->is_close_to_astar = true;
+    return false;
+  }
+  return true;
+}
+
+// Assumes the caller has locked the bai sync data mutex. Whether an arm other
+// than astar is still a contender (see bai_find_arm_is_contender).
+static inline bool bai_arm_is_contender(const BAISampleArgs *args,
+                                        const int arm_index) {
+  BAIArmDatum *arm_datum = &args->bai_sync_data->arm_data[arm_index];
+  if (arm_datum->standing == BAI_ARM_STANDING_UNKNOWN) {
+    arm_datum->standing = bai_find_arm_is_contender(args, arm_index)
+                              ? BAI_ARM_CONTENDER
+                              : BAI_ARM_OUT;
+  }
+  return arm_datum->standing == BAI_ARM_CONTENDER;
+}
+
+// Assumes the caller has locked the bai sync data mutex, and that astar is
+// certain to be within margin of 1 or every arm within margin of 0. Whether
+// every contender that also looks to be within margin of 1 has the samples to
+// be ranked beside astar. Plays that win as often are ranked by their equity,
+// and one with fewer samples would be passed over however good it is.
+static inline bool bai_tied_arms_are_proven(const BAISampleArgs *args,
+                                            const double margin) {
+  const BAISyncData *bai_sync_data = args->bai_sync_data;
+  if (!bai_sync_data->win_pct_samples) {
+    return true;
+  }
+  for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
+    const BAIArmDatum *arm_datum = &bai_sync_data->arm_data[arm_index];
+    if (arm_index != bai_sync_data->astar_index &&
+        arm_datum->mean > 1.0 - margin &&
+        arm_datum->num_samples < BAI_MIN_PROVEN_SAMPLES &&
+        bai_arm_is_contender(args, arm_index)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Assumes the caller has locked the bai sync data mutex. Runs once a fold has
+// updated the arms' statistics and astar, which the standings depend on.
+static inline void
+bai_forget_standings_while_locked(BAISyncData *bai_sync_data) {
+  for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
+    bai_sync_data->arm_data[arm_index].standing = BAI_ARM_STANDING_UNKNOWN;
+    bai_sync_data->arm_data[arm_index].has_paired_z = false;
+    bai_sync_data->arm_data[arm_index].scheduled_mean_var_of = 0;
+  }
+}
+
+// Assumes the caller has locked the bai sync data mutex. Stops the sim if no
+// arm other than astar is still a contender. With no threshold only dominated
+// arms and those close to astar are not, so under the top-two rule a sim whose
+// plays are all similar to astar can still stop; under round-robin it never
+// does. The challenger is not chosen here: scheduling picks it when it lays out
+// a round (see bai_schedule_challenger).
+//
+// A sim's best play is reported with its win%, so it needs enough samples for
+// that even when there is nothing left to compare it with.
+static inline void bai_update_threshold(const BAISampleArgs *args) {
+  BAISyncData *bai_sync_data = args->bai_sync_data;
+  if (args->threshold == BAI_THRESHOLD_NONE &&
+      args->sampling_rule == BAI_SAMPLING_RULE_ROUND_ROBIN) {
+    return;
+  }
+  if (bai_sync_data->unit_samples &&
+      bai_sync_data->arm_data[bai_sync_data->astar_index].num_samples <
+          BAI_MIN_PROVEN_SAMPLES) {
+    return;
+  }
+  for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
+    if (arm_index != bai_sync_data->astar_index &&
+        bai_arm_is_contender(args, arm_index)) {
       return;
     }
+  }
+  for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
+    rvs_set_is_close_to_best(
+        args->rvs, arm_index,
+        arm_index != bai_sync_data->astar_index &&
+            bai_sync_data->arm_data[arm_index].is_close_to_astar);
   }
   bai_result_set_status(bai_sync_data->bai_result, BAI_RESULT_STATUS_THRESHOLD);
 }
 
+// Whether an arm is similar to astar and their samples share their luck, so
+// that the two are told apart by their paired samples.
+static inline bool bai_arm_is_paired_with_astar(const BAISampleArgs *args,
+                                                const int arm_index) {
+  return args->bai_sync_data->paired_values != NULL &&
+         bai_arm_is_similar_to_astar(args->bai_sync_data, args->rvs, arm_index);
+}
+
+// At most bai_unknown_variance_z, without the logarithm: log1p(x) is at least
+// 2x / (2 + x).
+static inline double bai_unknown_variance_z_floor(const double z,
+                                                  const double num_samples) {
+  const double degrees_of_freedom = num_samples - 1.0;
+  if (degrees_of_freedom <= 0.0) {
+    return 0.0;
+  }
+  return degrees_of_freedom * z / (degrees_of_freedom + z);
+}
+
+// The variance the mean of the arm's samples would have, were every sample
+// handed out to it committed.
+static inline double bai_arm_scheduled_mean_var(BAIArmDatum *arm_datum) {
+  if (arm_datum->scheduled_mean_var_of != arm_datum->num_scheduled) {
+    arm_datum->scheduled_mean_var_of = arm_datum->num_scheduled;
+    arm_datum->scheduled_mean_var =
+        arm_datum->var / (double)arm_datum->num_scheduled;
+  }
+  return arm_datum->scheduled_mean_var;
+}
+
 // Assumes the caller has locked the bai sync data mutex, or is the only
-// thread running. The top-two challenger: the arm minimizing Z + log(N)
-// against astar, as in the sequential rule, but with every arm weighted by the
-// samples handed out to it (num_scheduled) rather than only those committed.
-// Returns astar when every other arm is similar to it.
-static inline int bai_schedule_challenger(const BAISyncData *bai_sync_data,
-                                          RandomVariables *rvs,
-                                          const int astar_index) {
-  const BAIArmDatum *astar_arm_datum = &bai_sync_data->arm_data[astar_index];
+// thread running. How hard an arm is to tell from astar, lower being harder:
+// Z + log(N), as in the sequential top-two rule, but with every arm weighted by
+// the samples handed out to it (num_scheduled) rather than only those
+// committed. An arm that is similar to astar shares nearly all of its luck, so
+// its Z is that of the samples they share, with the head start that would rule
+// it out. INFINITY for an arm that can't be the challenger, or whose value is
+// not below limit.
+static inline double bai_get_challenger_value(const BAISampleArgs *args,
+                                              const int arm_index,
+                                              const double limit) {
+  BAISyncData *bai_sync_data = args->bai_sync_data;
+  const int astar_index = bai_sync_data->astar_index;
+  BAIArmDatum *arm_datum = &bai_sync_data->arm_data[arm_index];
+  if (arm_index == astar_index || arm_datum->is_dominated) {
+    return INFINITY;
+  }
+  const double num_scheduled = (double)arm_datum->num_scheduled;
+  if (arm_datum->log_num_scheduled_of != arm_datum->num_scheduled) {
+    arm_datum->log_num_scheduled_of = arm_datum->num_scheduled;
+    arm_datum->log_num_scheduled = log(num_scheduled);
+  }
+  if (bai_arm_is_paired_with_astar(args, arm_index)) {
+    if (!arm_datum->has_paired_z) {
+      const double head_start = rvs_can_prune_similar(args->rvs)
+                                    ? args->prune_options.similar_margin
+                                    : 0.0;
+      arm_datum->paired_z = bai_paired_z_with_head_start(
+          bai_sync_data, astar_index, arm_index, head_start);
+      arm_datum->has_paired_z = true;
+    }
+    return arm_datum->paired_z + arm_datum->log_num_scheduled;
+  }
+  if (bai_arm_is_similar_to_astar(bai_sync_data, args->rvs, arm_index)) {
+    return INFINITY;
+  }
+  // bai_arm_z_with_counts, with fewer divisions.
+  BAIArmDatum *astar_arm_datum = &bai_sync_data->arm_data[astar_index];
   const double astar_num_scheduled = (double)astar_arm_datum->num_scheduled;
-  int challenger_index = -1;
-  double challenger_value = 0.0;
+  const double gap = astar_arm_datum->mean - arm_datum->mean;
+  const double z = gap * gap /
+                   (2.0 * (bai_arm_scheduled_mean_var(astar_arm_datum) +
+                           bai_arm_scheduled_mean_var(arm_datum)));
+  if (!bai_sync_data->unit_samples) {
+    return z + arm_datum->log_num_scheduled;
+  }
+  const double fewer_samples =
+      astar_num_scheduled < num_scheduled ? astar_num_scheduled : num_scheduled;
+  if (bai_unknown_variance_z_floor(z, fewer_samples) +
+          arm_datum->log_num_scheduled >=
+      limit) {
+    return INFINITY;
+  }
+  return bai_unknown_variance_z(z, fewer_samples) +
+         arm_datum->log_num_scheduled;
+}
+
+// Assumes the caller has locked the bai sync data mutex, or is the only
+// thread running. The top-two challenger: the contender that is hardest to
+// tell from astar. Rounds are laid out ahead of the stopping test, so there may
+// be no contender left; it is then the hardest to tell of the others, or astar
+// when every other arm is dominated or can't be told apart.
+//
+// Speculation predicts many rounds at a time with it, and a round can hold only
+// a few samples, so it looks only at what could change the choice.
+static inline int bai_schedule_challenger(const BAISampleArgs *args) {
+  const BAISyncData *bai_sync_data = args->bai_sync_data;
+  int challenger_index = bai_sync_data->astar_index;
+  double challenger_value = INFINITY;
   for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
-    if (arm_index == astar_index ||
-        rvs_are_similar(rvs, astar_index, arm_index)) {
+    if (bai_sync_data->arm_data[arm_index].standing == BAI_ARM_OUT) {
       continue;
     }
-    const BAIArmDatum *arm_datum = &bai_sync_data->arm_data[arm_index];
-    const double num_scheduled = (double)arm_datum->num_scheduled;
     const double value =
-        bai_arm_z_with_counts(astar_arm_datum, astar_num_scheduled, arm_datum,
-                              num_scheduled) +
-        log(num_scheduled);
-    if (challenger_index < 0 || value < challenger_value) {
+        bai_get_challenger_value(args, arm_index, challenger_value);
+    if (value < challenger_value && bai_arm_is_contender(args, arm_index)) {
       challenger_index = arm_index;
       challenger_value = value;
     }
   }
-  return challenger_index < 0 ? astar_index : challenger_index;
+  if (challenger_index != bai_sync_data->astar_index) {
+    return challenger_index;
+  }
+  for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
+    const double value =
+        bai_get_challenger_value(args, arm_index, challenger_value);
+    if (value < challenger_value) {
+      challenger_index = arm_index;
+      challenger_value = value;
+    }
+  }
+  return challenger_index;
 }
 
 // Assumes the caller has locked the bai sync data mutex, or is the only
 // thread running. Lays out num_samples slots of a top-two round: the samples
 // are split between astar and the challenger by rounding the top-two IDS
-// proportion.
+// proportion, or to even out their samples when the two are similar.
 static inline void bai_schedule_top_two_arms(const BAISampleArgs *args,
                                              const int num_samples,
                                              int *arm_indices) {
   const BAISyncData *bai_sync_data = args->bai_sync_data;
   const int astar_arm_index = bai_sync_data->astar_index;
-  const int challenger_arm_index =
-      bai_schedule_challenger(bai_sync_data, args->rvs, astar_arm_index);
+  const int challenger_arm_index = bai_schedule_challenger(args);
   const BAIArmDatum *astar_arm_datum =
       &bai_sync_data->arm_data[astar_arm_index];
   const BAIArmDatum *challenger_arm_datum =
@@ -854,6 +1392,11 @@ static inline void bai_schedule_top_two_arms(const BAISampleArgs *args,
   // shared rng stream from scheduling entirely. Equal means make both terms
   // zero; the coin fell through to the challenger there, so a degenerate
   // proportion allocates the round to the challenger too.
+  //
+  // Near 1 it is split evenly instead. Many arms may have won every sample, and
+  // the sim stops once astar alone is shown to be certain, so astar must not
+  // wait for all of them to catch up with it. Once it is, the rest go to those
+  // that need them to be ranked (see bai_tied_arms_are_proven).
   double astar_share = 0.0;
   if (denominator > 0.0) {
     astar_share = numerator / denominator;
@@ -864,6 +1407,26 @@ static inline void bai_schedule_top_two_arms(const BAISampleArgs *args,
     }
   }
   int astar_count = (int)llround(astar_share * (double)num_samples);
+  if (!(denominator > 0.0) && challenger_arm_index != astar_arm_index &&
+      bai_sync_data->win_pct_samples &&
+      astar_arm_datum->mean > BAI_UNIT_HIGH_MEAN) {
+    if (bai_arm_is_beyond(bai_sync_data, astar_arm_datum,
+                          1.0 - args->prune_options.certain_margin)) {
+      astar_count = 0;
+    } else {
+      // An odd sample goes to each in turn.
+      const uint64_t num_scheduled =
+          astar_arm_datum->num_scheduled + challenger_arm_datum->num_scheduled;
+      astar_count = (num_samples + (int)(num_scheduled % 2)) / 2;
+    }
+  }
+  if (challenger_arm_index != astar_arm_index &&
+      bai_arm_is_paired_with_astar(args, challenger_arm_index)) {
+    // Only the samples both arms have cancel their luck, so even them out.
+    astar_count = (int)llround(
+        (challenger_num_samples - astar_num_samples + (double)num_samples) /
+        2.0);
+  }
   if (astar_count < 0) {
     astar_count = 0;
   } else if (astar_count > num_samples) {
@@ -1187,25 +1750,42 @@ static inline void bai_fold_slot_while_locked(BAISampleArgs *args,
   }
 }
 
-// Assumes the caller has locked the bai sync data mutex. Makes astar the arm
-// with the highest committed mean, the lowest index on a tie, and returns that
-// mean. Arms with no committed sample are skipped, so astar stays -1 until
-// some arm has one.
-static inline double bai_update_astar_while_locked(BAISyncData *bai_sync_data) {
+// Assumes the caller has locked the bai sync data mutex. The arm with the
+// highest committed mean. On a tie it is the arm with the most samples, so that
+// an arm that has won its only sample does not displace one that has won
+// hundreds, and then the lowest index. Arms with no committed sample are
+// skipped, as are the dominated ones unless they are included, and -1
+// is returned if that leaves none.
+static inline int bai_find_highest_mean(const BAISyncData *bai_sync_data,
+                                        const bool include_dominated) {
   int astar_index = -1;
   double astar_mean = 0.0;
   for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
     const BAIArmDatum *arm_datum = &bai_sync_data->arm_data[arm_index];
-    if (arm_datum->num_samples == 0) {
+    if (arm_datum->num_samples == 0 ||
+        (!include_dominated && arm_datum->is_dominated)) {
       continue;
     }
-    if (astar_index < 0 || arm_datum->mean > astar_mean) {
+    if (astar_index < 0 || arm_datum->mean > astar_mean ||
+        (arm_datum->mean == astar_mean &&
+         arm_datum->num_samples >
+             bai_sync_data->arm_data[astar_index].num_samples)) {
       astar_index = arm_index;
       astar_mean = arm_datum->mean;
     }
   }
-  bai_sync_data->astar_index = astar_index;
-  return astar_mean;
+  return astar_index;
+}
+
+// Assumes the caller has locked the bai sync data mutex. Makes astar the arm
+// with the highest committed mean that is not dominated. Before every arm has a
+// sample, the only ones that do may be dominated, and then it is one of them.
+// It stays -1 until some arm has a sample.
+static inline void bai_update_astar_while_locked(BAISyncData *bai_sync_data) {
+  bai_sync_data->astar_index = bai_find_highest_mean(bai_sync_data, false);
+  if (bai_sync_data->astar_index < 0) {
+    bai_sync_data->astar_index = bai_find_highest_mean(bai_sync_data, true);
+  }
 }
 
 // Assumes the caller has locked the bai sync data mutex. Folds one finished
@@ -1229,7 +1809,9 @@ static inline void bai_commit_round_while_locked_impl(BAISampleArgs *args,
   bai_sync_data->num_total_samples_completed += (uint64_t)round->num_samples;
   bai_sync_data->schedule_epoch++;
 
-  const double astar_mean = bai_update_astar_while_locked(bai_sync_data);
+  bai_update_variances_while_locked(bai_sync_data, args->delta);
+  bai_update_astar_while_locked(bai_sync_data);
+  bai_forget_standings_while_locked(bai_sync_data);
 
   if (bai_sync_data->initial_phase) {
     if (bai_sync_data->num_total_samples_completed <
@@ -1246,13 +1828,14 @@ static inline void bai_commit_round_while_locked_impl(BAISampleArgs *args,
   if (args->sample_limit <= bai_sync_data->initial_limit) {
     return;
   }
-  if (is_win_pct_within_cutoff(astar_mean, args->cutoff)) {
+  if (bai_result_is_certain(bai_sync_data,
+                            args->prune_options.certain_margin) &&
+      bai_tied_arms_are_proven(args, args->prune_options.certain_margin)) {
     bai_result_set_status(bai_sync_data->bai_result,
                           BAI_RESULT_STATUS_WIN_PCT_CUTOFF);
     return;
   }
-  bai_update_threshold(bai_sync_data, args->rvs, args->threshold,
-                       args->sampling_rule, args->delta);
+  bai_update_threshold(args);
 }
 
 static inline void bai_commit_round_while_locked(BAISampleArgs *args,
@@ -1651,11 +2234,13 @@ bai_sample_args_create(BAISyncData *sync_data, RandomVariables *rvs,
   BAISampleArgs sample_args = {
       .bai_sync_data = sync_data,
       .rvs = rvs,
-      .delta = bai_options->delta,
+      .delta = bai_options->threshold == BAI_THRESHOLD_NONE
+                   ? BAI_DEFAULT_DELTA
+                   : bai_options->delta,
       .sample_limit = bai_options->sample_limit,
       .sampling_rule = bai_options->sampling_rule,
       .threshold = bai_options->threshold,
-      .cutoff = bai_options->cutoff,
+      .prune_options = bai_options->prune_options,
   };
   return sample_args;
 }
@@ -1665,6 +2250,11 @@ static inline void bai_avoid_prune_prebroadcast(void *data) {
   BAISyncData *sync_data = bai_worker_args->sync_data;
   sync_data->avoid_prune_best_arm_idx =
       rvs_get_best_arm_index(bai_worker_args->rvs);
+  // These arms get as many samples as the best one, so none stays ruled out.
+  for (int idx = 0; idx < sync_data->avoid_prune_count; idx++) {
+    rvs_set_is_close_to_best(bai_worker_args->rvs,
+                             sync_data->avoid_prune_arms[idx], false);
+  }
 }
 
 // Selects the next arm to sample from the avoid-prune list. Modifies the
@@ -1985,9 +2575,17 @@ static inline void bai(const BAIOptions *bai_options, RandomVariables *rvs,
   sync_data->record_size = rvs_get_sample_record_size(rvs);
   sync_data->num_threads = bai_options->num_threads;
   sync_data->round_size = bai_round_size(bai_options->draws_per_sample);
-  // Only a stopping test reads the paired statistics, and they only mean
-  // something when the arms share seeds.
-  if (bai_options->threshold != BAI_THRESHOLD_NONE &&
+  sync_data->unit_samples = rvs_samples_are_unit(rvs);
+  const double win_pct_weight = rvs_get_win_pct_weight(rvs);
+  sync_data->win_pct_samples = win_pct_weight >= 1.0;
+  sync_data->unseen_result_size =
+      sync_data->win_pct_samples || bai_options->draws_per_sample <= 1
+          ? win_pct_weight
+          : win_pct_weight / (double)bai_options->draws_per_sample;
+  // Only the stopping test and the top-two rule read the paired statistics,
+  // and they only mean something when the arms share seeds.
+  if ((bai_options->threshold != BAI_THRESHOLD_NONE ||
+       bai_options->sampling_rule == BAI_SAMPLING_RULE_TOP_TWO_IDS) &&
       rvs_arms_share_seeds(rvs) && sync_data->num_arms > 1) {
     bai_sync_data_enable_paired(sync_data);
   }
@@ -2000,6 +2598,8 @@ static inline void bai(const BAIOptions *bai_options, RandomVariables *rvs,
     sync_data->avoid_prune_count = bai_options->num_arm_avoid_prune;
     sync_data->avoid_prune_next_idx = 0;
   }
+
+  bai_find_dominated_arms(sync_data, rvs);
 
   // The first rounds need no statistics, so the pipeline is filled before
   // any worker starts.

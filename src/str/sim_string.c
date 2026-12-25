@@ -196,8 +196,9 @@ bool string_builder_add_sim_stats_with_display_lock(
         sg, curr_row, curr_col++,
         get_formatted_string("%d", equity_to_int(move_get_score(move))));
 
-    if (bai_result_status == BAI_RESULT_STATUS_THRESHOLD && i > 0 &&
-        sim_results_display_plays_are_similar(sim_results, 0, i)) {
+    if (simmed_play_get_is_dominated(sp) ||
+        (bai_result_status == BAI_RESULT_STATUS_THRESHOLD &&
+         simmed_play_get_is_close_to_best(sp))) {
       string_grid_set_cell(sg, curr_row, curr_col, string_duplicate("X"));
     } else if (use_ucgi_format) {
       // Always output a token for Ig in UCGI mode so field-splitting is stable.
@@ -219,7 +220,10 @@ bool string_builder_add_sim_stats_with_display_lock(
     if (use_ucgi_format) {
       string_grid_set_cell(
           sg, curr_row, curr_col++,
-          get_formatted_string("%.4f", stat_get_sem(win_pct_stat) * 100));
+          get_formatted_string("%.4f",
+                               sim_results_get_is_exact(sim_results)
+                                   ? 0.0
+                                   : simmed_play_get_win_pct_sem(sp) * 100));
     }
 
     const Stat *equity_stat = simmed_play_get_equity_stat(sp);
@@ -332,7 +336,8 @@ bool string_builder_add_sim_stats_with_display_lock(
         get_formatted_string("Finished (statistical threshold achieved)\n");
     break;
   case BAI_RESULT_STATUS_WIN_PCT_CUTOFF:
-    status_str = get_formatted_string("Finished (win percentage cutoff)\n");
+    status_str = get_formatted_string(
+        "Finished (win or loss certain to within certainmargin)\n");
     break;
   case BAI_RESULT_STATUS_SAMPLE_LIMIT:
     status_str = get_formatted_string("Finished (max iterations reached)\n");

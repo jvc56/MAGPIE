@@ -242,7 +242,7 @@ static void record_valid_leave_weighted(const Rack *rack,
 // full rack (current_target_leave): the highest KLV value, the first found in
 // this enumeration order on ties. Enumerates each multiset of tiles once.
 // node_index and word_index locate the leave so far in the KLV, which each
-// letter added walks one step further, as generate_exchange_moves does.
+// letter added walks one step further, as gen_look_up_leaves does.
 static void find_best_exchange_leave(const Inference *inference, Rack *leave,
                                      int start_ml, int remaining,
                                      uint32_t node_index, uint32_t word_index,
@@ -815,21 +815,20 @@ void complete_inference_setup(Inference *inference, const InferenceArgs *args) {
 
   // MoveGen reads only the count of tiles in game->bag (not their identities)
   // and checks bag_get_letters(bag) + rack_get_total_letters(&opponent_rack) >=
-  // 2 * RACK_SIZE for exchange legality. After drawing temp_target_rack and
+  // 2 * RACK_SIZE for exchange legality, which counts the opponent's tiles
+  // that are not on its rack as bag tiles. After drawing temp_target_rack and
   // nontarget_known_rack, total_unseen_count is the number of tiles unseen to
-  // the observer (the target's rack plus the bag). Adjust game->bag so MoveGen
-  // sees the true pre-move bag count (0 when all unseen tiles are on the
-  // target's rack, and total_unseen_count - nontarget_known_count when the
-  // observer's rack is known).
+  // the observer: the target's full rack, the real bag and the unknown tiles
+  // of the nontarget's rack. Leave in game->bag all of them but the target's
+  // rack, so that the bag is empty only when the real bag and the nontarget's
+  // unknown tiles are, and the exchange test above passes only when the real
+  // bag holds at least RACK_SIZE tiles.
   const int target_known_and_played =
       rack_get_total_letters(inference->current_target_rack);
   const int current_bag_count = bag_get_letters(bag);
   const int total_unseen_count = target_known_and_played + current_bag_count;
-  const int nontarget_known_count =
-      rack_get_total_letters(args->nontarget_known_rack);
-  const int target_bag_count = total_unseen_count > RACK_SIZE
-                                   ? total_unseen_count - nontarget_known_count
-                                   : 0;
+  const int target_bag_count =
+      total_unseen_count > RACK_SIZE ? total_unseen_count - RACK_SIZE : 0;
   for (int draw_idx = current_bag_count; draw_idx > target_bag_count;
        draw_idx--) {
     bag_draw_random_letter(bag, args->target_index);
@@ -1218,12 +1217,18 @@ void verify_inference_args(const InferenceArgs *args, const Game *game_dup,
     return;
   }
 
-  if (args->target_num_exch != 0 && total_unseen_count < (RACK_SIZE) * 2) {
-    error_stack_push(error_stack, ERROR_STATUS_INFERENCE_EXCHANGE_NOT_ALLOWED,
-                     get_formatted_string(
-                         "cannot infer an exchange where there are fewer "
-                         "than %d unseen tiles from the player's perspective",
-                         (RACK_SIZE) * 2));
+  // The unseen tiles are the target's rack, the bag and the tiles of the
+  // nontarget's rack that are not known, so with both racks full the bag holds
+  // the unseen and known nontarget tiles less 2 * RACK_SIZE.
+  const int real_bag_count =
+      total_unseen_count + rack_get_total_letters(args->nontarget_known_rack) -
+      2 * (RACK_SIZE);
+  if (args->target_num_exch != 0 && real_bag_count < (RACK_SIZE)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_INFERENCE_EXCHANGE_NOT_ALLOWED,
+        get_formatted_string("cannot infer an exchange where there are fewer "
+                             "than %d tiles in the bag",
+                             RACK_SIZE));
     return;
   }
 

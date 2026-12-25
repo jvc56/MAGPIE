@@ -73,6 +73,15 @@ uint64_t simmed_play_get_ply_info_count(const SimmedPlay *simmed_play,
                                         ply_info_count_t count_type);
 const Stat *simmed_play_get_equity_stat(const SimmedPlay *simmed_play);
 const Stat *simmed_play_get_win_pct_stat(const SimmedPlay *simmed_play);
+// The standard error of the mean win%, allowing near 0% and 100% for the
+// result the samples have not shown yet.
+double simmed_play_get_win_pct_sem(const SimmedPlay *simmed_play);
+// Whether the sim found another of its plays to be worth at least as much
+// whatever happens.
+bool simmed_play_get_is_dominated(const SimmedPlay *simmed_play);
+// Whether the sim stopped with this play ruled out for being similar to its
+// best play, and shown to be no better by more than the margin for that.
+bool simmed_play_get_is_close_to_best(const SimmedPlay *simmed_play);
 // The rollouts behind the play's samples: a bag-cycled sample stands for its
 // rotations' rollouts, so this can exceed the stats' sample counts.
 uint64_t simmed_play_get_num_rollouts(const SimmedPlay *simmed_play);
@@ -143,6 +152,11 @@ void sim_results_increment_iteration_count(SimResults *sim_results);
 void sim_results_add_iteration_count(SimResults *sim_results, uint64_t count);
 SimmedPlay *sim_results_get_simmed_play(const SimResults *sim_results,
                                         int index);
+void sim_results_set_play_is_dominated(const SimResults *sim_results,
+                                       int play_index);
+void sim_results_set_play_is_close_to_best(const SimResults *sim_results,
+                                           int play_index,
+                                           bool is_close_to_best);
 const Rack *sim_results_get_rack(const SimResults *sim_results);
 const Rack *sim_results_get_known_opp_rack(const SimResults *sim_results);
 BAIResult *sim_results_get_bai_result(const SimResults *sim_results);
@@ -159,6 +173,10 @@ double sim_results_get_utility_w_spread(const SimResults *sim_results);
 uint64_t sim_results_get_num_infer_leaves(const SimResults *sim_results);
 void sim_results_set_num_infer_leaves(SimResults *sim_results,
                                       uint64_t num_infer_leaves);
+// Whether every rollout of a play is the same, as when the bag is empty, so
+// that the results have no error.
+bool sim_results_get_is_exact(const SimResults *sim_results);
+void sim_results_set_is_exact(SimResults *sim_results, bool is_exact);
 // Whether the census steered the last sim's rollouts (see -scensus).
 bool sim_results_get_census_rollout(const SimResults *sim_results);
 void sim_results_set_census_rollout(SimResults *sim_results,
@@ -176,9 +194,6 @@ SimmedPlay *sim_results_get_display_simmed_play(const SimResults *sim_results,
                                                 int play_index);
 bool sim_results_plays_are_similar(const SimResults *sim_results, int sp1_index,
                                    int sp2_index);
-bool sim_results_display_plays_are_similar(const SimResults *sim_results,
-                                           const int sp1_index,
-                                           const int sp2_index);
 int sim_results_get_best_move_index(const SimResults *sim_results);
 // Whether every play has a sample. A sim stopped before that has no best play
 // to report: see the definition.

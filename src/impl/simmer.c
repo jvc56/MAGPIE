@@ -34,18 +34,15 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-enum {
-  // The fewest cycles a bag-cycled sim gives each play (see
-  // sim_args_set_bag_cycle_bai_options).
-  SIM_BAG_CYCLE_MIN_CYCLES = 2,
-};
-
 // After a LAMC search, the sim of its candidates draws from seeds this far
 // from the search's, so that the plays the search favored for lucky draws do
 // not get the same draws again.
 #define SIM_LAMC_SEED_SALT 0x9E3779B97F4A7C15ULL
 // The least time a sim of LAMC's candidates gets, in seconds.
 #define SIM_LAMC_MIN_TIME_LEFT 0.01
+// The least time a sim gets when what it builds first has taken the rest of its
+// time limit, in seconds: it then stops at its minimum iterations.
+#define SIM_MIN_TIME_LEFT_AFTER_BUILDS 0.001
 
 // The sim context allows zero-alloc autoplay sims by maintaining the
 // dynamically allocated sim structs in between sim calls. The following
@@ -89,12 +86,16 @@ uint64_t sim_ctx_census_rollout_held_bytes(const SimCtx *sim_ctx) {
   return rv_sim_census_rollout_held_bytes(sim_ctx->rvs);
 }
 
+bool sim_ctx_has_rollout_wmp_view(const SimCtx *sim_ctx) {
+  return sim_ctx != NULL && sim_ctx->rvs != NULL &&
+         rv_sim_has_rollout_wmp_view(sim_ctx->rvs);
+}
+
 // A bag-cycled sample is a whole cycle of rollouts, but the sample limit
 // (-iterations) and minimum (-minplayiterations) count rollouts. Converts them
-// to this position's cycles, rounding up, and gives every play at least
-// SIM_BAG_CYCLE_MIN_CYCLES, so that BAI never estimates a play's variance from
-// one sample. Also tells BAI how many rollouts a cycle averages, so that its
-// rounds hold about as many rollouts as a plain sim's.
+// to this position's cycles, rounding up, so that every play gets at least one.
+// Also tells BAI how many rollouts a cycle averages, so that its rounds hold
+// about as many rollouts as a plain sim's.
 static void sim_args_set_bag_cycle_bai_options(SimArgs *sim_args) {
   const uint64_t rotations =
       (uint64_t)rv_sim_bag_cycle_rotations(sim_args->game);
@@ -102,8 +103,8 @@ static void sim_args_set_bag_cycle_bai_options(SimArgs *sim_args) {
   const uint64_t minimum = sim_args->bai_options.sample_minimum;
   uint64_t minimum_cycles =
       minimum / rotations + (minimum % rotations != 0 ? 1 : 0);
-  if (minimum_cycles < SIM_BAG_CYCLE_MIN_CYCLES) {
-    minimum_cycles = SIM_BAG_CYCLE_MIN_CYCLES;
+  if (minimum_cycles == 0) {
+    minimum_cycles = 1;
   }
   sim_args->bai_options.sample_limit =
       limit / rotations + (limit % rotations != 0 ? 1 : 0);
@@ -298,7 +299,13 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
         !bag_is_empty(game_get_bag(sim_args->game)) &&
         census_rollout_auto_fits(sim_args->game, sim_args->num_threads,
                                  move_list_get_count(sim_args->move_list),
-                                 held_bytes);
+                                 held_bytes,
+                                 sim_args->census_rollout_sims_at_once);
+  } else if (sim_args->use_census_rollout &&
+             !census_rollout_supports(sim_args->game)) {
+    // The census reads the first player's words and leaves, so steering a game
+    // whose players do not share them would change its moves.
+    sim_args->use_census_rollout = false;
   }
   if (sim_args->use_census_rollout &&
       sim_rollout_pat_excludes_census(sim_args)) {
@@ -488,18 +495,38 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
       .results_known_opp_rack = sim_args->known_opp_rack,
   };
 
+  // What the simmer builds before its first rollout, the census most of all,
+  // comes out of the sim's time limit.
+  Timer build_timer;
+  ctimer_start(&build_timer);
   if ((*sim_ctx)->rvs) {
     rvs_reset((*sim_ctx)->rvs, &rv_sim_args);
   } else {
     (*sim_ctx)->rvs = rvs_create(&rv_sim_args);
   }
+  if (original_time_limit > 0) {
+    const double time_left = sim_args->bai_options.time_limit_seconds -
+                             ctimer_elapsed_seconds(&build_timer);
+    sim_args->bai_options.time_limit_seconds =
+        time_left > SIM_MIN_TIME_LEFT_AFTER_BUILDS
+            ? time_left
+            : SIM_MIN_TIME_LEFT_AFTER_BUILDS;
+  }
   sim_apply_candidate_adjustments(sim_args, sim_results);
 
+  sim_results_set_is_exact(sim_results,
+                           bag_is_empty(game_get_bag(sim_args->game)));
   sim_results_set_cutoff(sim_results, sim_args->bai_options.cutoff);
   sim_results_set_utility_w_spread(sim_results, sim_args->utility_w_spread);
 
   bai(&sim_args->bai_options, (*sim_ctx)->rvs, sim_args->thread_control, NULL,
       sim_results_get_bai_result(sim_results));
+
+  // The results may rank another play first than the one the sim stopped with:
+  // plays that all but surely win are ranked by equity, and plays protected
+  // from pruning were sampled since.
+  sim_results_set_play_is_close_to_best(
+      sim_results, sim_results_get_best_move_index(sim_results), false);
 
   // Reset the sim args to their original values in case they were modified for
   // endgame or bag-cycled sims
@@ -507,6 +534,7 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
   sim_args->bai_options.sample_minimum = original_sample_minimum;
   sim_args->bai_options.draws_per_sample = original_draws_per_sample;
   sim_args->num_plies = original_num_plies;
+  sim_args->bai_options.time_limit_seconds = original_time_limit;
   if (searched) {
     lamc_note_choice((*sim_ctx)->lamc_ctx,
                      sim_results_get_best_move(sim_results), baseline_plays);

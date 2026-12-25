@@ -334,7 +334,19 @@ void test_infer_exchange_not_board_is_letter_allowed_in_cross_set(void) {
   assert(status == ERROR_STATUS_INFERENCE_EXCHANGE_NOT_ALLOWED);
 
   bag_add_letter(bag, BLANK_MACHINE_LETTER, 0);
-  // There should now be 14 tiles in the bag
+  // The 14 unseen tiles now fill both racks and leave the bag empty
+  status = infer_for_test(NULL, config, 0, 3, 1, "", "", "", inference_results);
+  assert(status == ERROR_STATUS_INFERENCE_EXCHANGE_NOT_ALLOWED);
+
+  for (int tile_idx = 0; tile_idx < RACK_SIZE - 1; tile_idx++) {
+    bag_add_letter(bag, BLANK_MACHINE_LETTER, 0);
+  }
+  // 20 unseen tiles leave 6 in the bag
+  status = infer_for_test(NULL, config, 0, 3, 1, "", "", "", inference_results);
+  assert(status == ERROR_STATUS_INFERENCE_EXCHANGE_NOT_ALLOWED);
+
+  bag_add_letter(bag, BLANK_MACHINE_LETTER, 0);
+  // 21 unseen tiles leave 7 in the bag
   status = infer_for_test(NULL, config, 0, 3, 1, "", "", "", inference_results);
   assert(status == ERROR_STATUS_INFERENCE_EXCHANGE_SCORE_NOT_ZERO);
 
@@ -344,7 +356,7 @@ void test_infer_exchange_not_board_is_letter_allowed_in_cross_set(void) {
       "AEEIJNX/ILOOPQR 437/289 0";
   load_cgp_or_die(game, cgp_16_unseen);
   load_and_exec_config_or_die(config, "s");
-  // The bag has 16, exchanges should be allowed
+  // 16 unseen tiles leave 9 in the bag, exchanges should be allowed
   status = infer_for_test(NULL, config, 1, 0, 5, "", "", "AEEIJNX",
                           inference_results);
   assert(status == ERROR_STATUS_SUCCESS);
@@ -355,9 +367,16 @@ void test_infer_exchange_not_board_is_letter_allowed_in_cross_set(void) {
       "ILOOPQR/EEINTTX 289/456 0";
   load_cgp_or_die(game, cgp_14_unseen);
   load_and_exec_config_or_die(config, "s");
-  // The bag has 14, exchanges should be allowed
+  // 14 unseen tiles leave 7 in the bag, exchanges should be allowed
   status = infer_for_test(NULL, config, 1, 0, 5, "", "", "ILOOPQR",
                           inference_results);
+  assert(status == ERROR_STATUS_SUCCESS);
+  // The unknown tiles of the other player's rack are not in the bag, which
+  // still has 7
+  status =
+      infer_for_test(NULL, config, 1, 0, 5, "", "", "ILO", inference_results);
+  assert(status == ERROR_STATUS_SUCCESS);
+  status = infer_for_test(NULL, config, 1, 0, 5, "", "", "", inference_results);
   assert(status == ERROR_STATUS_SUCCESS);
 
   const char *cgp_13_unseen =
@@ -366,9 +385,15 @@ void test_infer_exchange_not_board_is_letter_allowed_in_cross_set(void) {
       "15/15/15 EEINTTX/ILOOQRU 456/297 0";
   load_cgp_or_die(game, cgp_13_unseen);
   load_and_exec_config_or_die(config, "s");
-  // The bag has 13, exchanges should not be allowed
+  // 13 unseen tiles leave 6 in the bag, exchanges should not be allowed
   status = infer_for_test(NULL, config, 1, 0, 5, "", "", "EEINTTX",
                           inference_results);
+  assert(status == ERROR_STATUS_INFERENCE_EXCHANGE_NOT_ALLOWED);
+  // However much of the other player's rack is known
+  status =
+      infer_for_test(NULL, config, 1, 0, 5, "", "", "EEI", inference_results);
+  assert(status == ERROR_STATUS_INFERENCE_EXCHANGE_NOT_ALLOWED);
+  status = infer_for_test(NULL, config, 1, 0, 5, "", "", "", inference_results);
   assert(status == ERROR_STATUS_INFERENCE_EXCHANGE_NOT_ALLOWED);
 
   inference_results_destroy(inference_results);
@@ -1163,6 +1188,15 @@ void test_infer_nonerror_cases(const int number_of_threads,
     bag_add_letter(bag, ld_hl_to_ml(ld, "W"), 0);
     bag_add_letter(bag, ld_hl_to_ml(ld, "V"), 0);
     bag_add_letter(bag, ld_hl_to_ml(ld, "V"), 0);
+    // With 14 unseen tiles both racks would hold all of them, leaving no bag
+    // to exchange with. These 7 leave 7 in the bag.
+    bag_add_letter(bag, ld_hl_to_ml(ld, "D"), 0);
+    bag_add_letter(bag, ld_hl_to_ml(ld, "H"), 0);
+    bag_add_letter(bag, ld_hl_to_ml(ld, "L"), 0);
+    bag_add_letter(bag, ld_hl_to_ml(ld, "R"), 0);
+    bag_add_letter(bag, ld_hl_to_ml(ld, "S"), 0);
+    bag_add_letter(bag, ld_hl_to_ml(ld, "V"), 0);
+    bag_add_letter(bag, ld_hl_to_ml(ld, "W"), 0);
 
     status =
         infer_for_test(&ctx, config, 0, 0, 6, "", "", "", inference_results);
@@ -2611,6 +2645,10 @@ static void test_infer_steer(void) {
   // sampled, and a limit it keeps within changes nothing.
   assert(fit_steer_test_model(config, 12, 60, 1, 1e-9, models[1]) == 0);
   assert(fit_steer_test_model(config, 12, 60, 3, 3600, models[1]) > 0);
+  assert_loss_models_are_equal(models[0], models[1]);
+  // It leaves the pool shift out, as the inference does.
+  load_and_exec_config_or_die(config, "set -poolshift 1.2");
+  assert(fit_steer_test_model(config, 12, 60, 1, 0, models[1]) > 0);
   assert_loss_models_are_equal(models[0], models[1]);
   free(models[0]);
   free(models[1]);

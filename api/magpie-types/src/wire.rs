@@ -36,11 +36,6 @@ pub enum Request {
     #[serde(rename_all = "camelCase")]
     Configure {
         wmp: String,
-        /// Always "false" (`TablePolicy::Off`): MAGPIEdx never uses a rack
-        /// info table. Kept for engines that still have them, which default
-        /// to "auto" and would otherwise build one on first use; an engine
-        /// without them ignores the key.
-        rit: String,
         threads: u32,
         inference: bool,
         census: bool,

@@ -19,7 +19,7 @@
 // milliseconds.
 //
 // **These are not arbitrary constants to update when the test goes red.** A
-// wordmap and a rack info table are built on every contributor's own machine
+// wordmap is built on every contributor's own machine
 // and are far too large to ship, so birdtest checks them by building its own
 // copy on the server and comparing hashes (see birdtest's README.md, "MAGPIE
 // on the server"). That only works while a hash means something, and a hash
@@ -29,7 +29,7 @@
 // the builder changed and the format did not have to.
 //
 // So when this test fails, the builder's output has changed. The fix is to
-// bump WMP_BUILDER_VERSION, RIT_BUILDER_VERSION or KLV_BUILDER_VERSION in
+// bump WMP_BUILDER_VERSION or KLV_BUILDER_VERSION in
 // src/def/builder_defs.h *and* update the hash here. Updating the hash alone
 // leaves every server in the world publishing old hashes under a builder name
 // that no longer produces them, and every worker declining every job with
@@ -39,8 +39,6 @@
 // testdata/letterdistributions/english_ab.csv.
 #define PINNED_WMP_SHA256                                                      \
   "7bb854bf2bf30cd0cb9bdc280bf5ebe9a5b7968f198bba9cad5b4e113b9af47f"
-#define PINNED_RIT_SHA256                                                      \
-  "f9382a5ba2c8bb761ee83766e2e733f4126290e919ff08c5461a1ddba6383e26"
 
 // The KLV builders: `createdata klv` (every leave zero, a leave-generation
 // job's generation 0) and `convert rackequity2klv` (each later generation, from
@@ -59,7 +57,6 @@
 // a pair that has moved apart is a server and a fleet that disagree.
 enum {
   PINNED_WMP_BUILDER_VERSION = 1,
-  PINNED_RIT_BUILDER_VERSION = 2,
   PINNED_KLV_BUILDER_VERSION = 1,
 };
 
@@ -114,8 +111,8 @@ static void assert_built_file_hash(const char *data_paths, const char *name,
 // other conversion tests: data_filepaths resolves writable names within the
 // data path search list, and the two outputs are deleted afterwards.
 static void test_derived_builders_match_their_pinned_hashes(void) {
-  Config *config = config_create_or_die(
-      "set -lex CSW21_ab -ld english_ab -wmp false -rit false");
+  Config *config =
+      config_create_or_die("set -lex CSW21_ab -ld english_ab -wmp false");
   const char *data_paths = config_get_data_paths(config);
   ConversionResults *results = conversion_results_create();
   ErrorStack *error_stack = error_stack_create();
@@ -124,7 +121,7 @@ static void test_derived_builders_match_their_pinned_hashes(void) {
   // not of how many cores the machine running the test happens to have. That
   // it is a property of the inputs is what the design depends on and what was
   // measured: one and eight threads produce byte-identical output for CSW24's
-  // wordmap and rack info table.
+  // wordmap.
   const ConversionArgs wmp_args = {
       .conversion_type_string = "dawg2wordmap",
       .data_paths = data_paths,
@@ -141,32 +138,11 @@ static void test_derived_builders_match_their_pinned_hashes(void) {
                          PINNED_WMP_SHA256, "WMP", WMP_BUILDER_VERSION,
                          PINNED_WMP_BUILDER_VERSION);
 
-  const ConversionArgs rit_args = {
-      .conversion_type_string = "klvwmp2rit",
-      .data_paths = data_paths,
-      .input_and_output_name = "CSW21_ab",
-      .ld_name = "english_ab",
-      .num_threads = 1,
-  };
-  convert(&rit_args, results, error_stack);
-  if (!error_stack_is_empty(error_stack)) {
-    error_stack_print_and_reset(error_stack);
-    log_fatal("klvwmp2rit failed");
-  }
-  assert_built_file_hash(data_paths, "CSW21_ab",
-                         DATA_FILEPATH_TYPE_RACK_INFO_TABLE, PINNED_RIT_SHA256,
-                         "RIT", RIT_BUILDER_VERSION,
-                         PINNED_RIT_BUILDER_VERSION);
-
   char *wmp_path = data_filepaths_get_readable_filename(
       data_paths, "CSW21_ab", DATA_FILEPATH_TYPE_WORDMAP, error_stack);
-  char *rit_path = data_filepaths_get_readable_filename(
-      data_paths, "CSW21_ab", DATA_FILEPATH_TYPE_RACK_INFO_TABLE, error_stack);
   error_stack_reset(error_stack);
   delete_file(wmp_path);
-  delete_file(rit_path);
   free(wmp_path);
-  free(rit_path);
 
   error_stack_destroy(error_stack);
   conversion_results_destroy(results);
@@ -216,8 +192,8 @@ static void delete_data_file(const char *data_paths, const char *name,
 // The KLV builders against their pinned hashes, run through the commands
 // birdtest's server runs, so that a changed argument breaks this too.
 static void test_klv_builders_match_their_pinned_hashes(void) {
-  Config *config = config_create_or_die(
-      "set -lex CSW21_ab -ld english_ab -wmp false -rit false");
+  Config *config =
+      config_create_or_die("set -lex CSW21_ab -ld english_ab -wmp false");
   const char *data_paths = config_get_data_paths(config);
 
   load_and_exec_config_or_die(config,
@@ -249,8 +225,8 @@ static void test_klv_builders_match_their_pinned_hashes(void) {
 // Measured for CSW24 at one and eight threads before anything depended on it;
 // this keeps it true.
 static void test_a_builder_does_not_depend_on_thread_count(void) {
-  Config *config = config_create_or_die(
-      "set -lex CSW21_ab -ld english_ab -wmp false -rit false");
+  Config *config =
+      config_create_or_die("set -lex CSW21_ab -ld english_ab -wmp false");
   const char *data_paths = config_get_data_paths(config);
   ConversionResults *results = conversion_results_create();
   ErrorStack *error_stack = error_stack_create();

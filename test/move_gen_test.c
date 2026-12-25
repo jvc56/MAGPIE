@@ -6,6 +6,7 @@
 #include "../src/def/game_history_defs.h"
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
+#include "../src/def/rack_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/best_move_carry.h"
 #include "../src/ent/bit_rack.h"
@@ -13,6 +14,7 @@
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
 #include "../src/ent/klv.h"
+#include "../src/ent/leave_map.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
 #include "../src/ent/player.h"
@@ -35,6 +37,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+enum {
+  // leaves_and_best_exchange_test: racks drawn, room for all the moves of one
+  // on an empty board, and fewer best exchanges than the racks give.
+  BEST_EXCHANGE_TEST_RACKS = 300,
+  BEST_EXCHANGE_TEST_MAX_MOVES = 100000,
+  BEST_EXCHANGE_TEST_MIN_EXCHANGES = 10,
+  // The points its leave values are rounded to, to have exchanges tie.
+  BEST_EXCHANGE_TEST_TIE_STEP = 8,
+};
 
 // Expose internal helper from move_gen.c to use in tests
 void get_blank_possibilities(const MoveGen *gen,
@@ -1842,8 +1854,8 @@ void test_move_gen_instance_fingerprint(void) {
 // Regression: an alphabet too large for a BitRack (Polish has more than
 // BIT_RACK_MAX_ALPHABET_SIZE letters) must not build a BitRack cache key during
 // move generation -- doing so shifts a uint64_t by >= 64 (undefined behavior).
-// With a full rack and equity sort the generator takes its RIT / KLV-leaves
-// cache path, which is where the BitRack key was built; this drives that path
+// With a full rack and equity sort the generator takes its KLV-leaves cache
+// path, which is where the BitRack key was built; this drives that path
 // for such an alphabet and asserts it completes and produces moves (under the
 // sanitizer build, a reintroduced shift would be caught here).
 void large_alphabet_movegen_test(void) {
@@ -1977,6 +1989,119 @@ static void best_move_carry_test(const char *config_str, bool skips_lanes,
   config_destroy(config);
 }
 
+// Checks the generator's leave map of the rack it last generated for: the value
+// at each leave's index is the KLV's.
+static void assert_leave_map_matches_klv(const Rack *rack, const KLV *klv) {
+  const LeaveMap *leave_map = &get_movegen()->leave_map;
+  const int ld_size = rack_get_dist_size(rack);
+  MachineLetter bit_tiles[RACK_SIZE] = {0};
+  int num_tiles = 0;
+  for (int ml = 0; ml < ld_size; ml++) {
+    for (int copy = 0; copy < rack_get_letter(rack, ml); copy++) {
+      bit_tiles[num_tiles++] = (MachineLetter)ml;
+    }
+  }
+  Rack leave;
+  rack_set_dist_size(&leave, ld_size);
+  // The whole rack is no leave of a play or an exchange.
+  for (int map_idx = 0; map_idx < (1 << num_tiles) - 1; map_idx++) {
+    rack_reset(&leave);
+    bool is_canonical = true;
+    for (int bit_idx = 0; bit_idx < num_tiles; bit_idx++) {
+      if ((map_idx & (1 << bit_idx)) == 0) {
+        continue;
+      }
+      rack_add_letter(&leave, bit_tiles[bit_idx]);
+      // Of equal tiles, a leave keeps the first.
+      is_canonical =
+          is_canonical &&
+          (bit_idx == 0 || bit_tiles[bit_idx - 1] != bit_tiles[bit_idx] ||
+           (map_idx & (1 << (bit_idx - 1))) != 0);
+    }
+    if (is_canonical) {
+      assert(leave_map->leave_values[map_idx] ==
+             klv_get_leave_value(klv, &leave));
+    }
+  }
+}
+
+// The leaves of random racks are looked up as the KLV has them, and the best
+// move, often the one exchange recorded, is the best of the full list, when the
+// rack is new to the generator and when it has its leaves cached. With
+// ties_leaves, the leave values are rounded so that exchanges often tie.
+static void leaves_and_best_exchange_test(const char *config_str,
+                                          bool ties_leaves) {
+  Config *config = config_create_or_die(config_str);
+  Game *game = config_game_create(config);
+  const KLV *klv = player_get_klv(game_get_player(game, 0));
+  if (ties_leaves) {
+    const Equity step = int_to_equity(BEST_EXCHANGE_TEST_TIE_STEP);
+    for (uint32_t leave_idx = 0; leave_idx < klv->number_of_leaves;
+         leave_idx++) {
+      klv->leave_values[leave_idx] -= klv->leave_values[leave_idx] % step;
+    }
+  }
+  MoveList *all_moves = move_list_create(BEST_EXCHANGE_TEST_MAX_MOVES);
+  MoveList *best_moves = move_list_create(1);
+  // An empty rack has no exchange.
+  const MoveGenArgs empty_rack_args = {
+      .game = game,
+      .move_list = best_moves,
+      .move_record_type = MOVE_RECORD_BEST,
+      .move_sort_type = MOVE_SORT_EQUITY,
+      .override_kwg = NULL,
+      .eq_margin_movegen = 0,
+      .target_equity = EQUITY_MAX_VALUE,
+  };
+  generate_moves(&empty_rack_args);
+  assert(move_get_type(move_list_get_move(best_moves, 0)) == GAME_EVENT_PASS);
+  int num_best_exchanges = 0;
+  for (int rack_idx = 0; rack_idx < BEST_EXCHANGE_TEST_RACKS; rack_idx++) {
+    game_reset(game);
+    game_seed(game, (uint64_t)rack_idx);
+    draw_to_full_rack(game, 0);
+    const Rack *rack = player_get_rack(game_get_player(game, 0));
+    MoveGenArgs args = {
+        .game = game,
+        .move_list = all_moves,
+        .move_record_type = MOVE_RECORD_ALL,
+        .move_sort_type = MOVE_SORT_EQUITY,
+        .override_kwg = NULL,
+        .eq_margin_movegen = 0,
+        .target_equity = EQUITY_MAX_VALUE,
+    };
+    gen_destroy_cache();
+    generate_moves(&args);
+    assert_leave_map_matches_klv(rack, klv);
+    const Move *best_of_all = move_list_get_move(all_moves, 0);
+    for (int move_idx = 1; move_idx < move_list_get_count(all_moves);
+         move_idx++) {
+      const Move *move = move_list_get_move(all_moves, move_idx);
+      if (compare_moves(move, best_of_all, false) == 1) {
+        best_of_all = move;
+      }
+    }
+    args.move_list = best_moves;
+    args.move_record_type = MOVE_RECORD_BEST;
+    for (int is_cached = 0; is_cached <= 1; is_cached++) {
+      if (is_cached == 0) {
+        gen_destroy_cache();
+      }
+      generate_moves(&args);
+      assert_leave_map_matches_klv(rack, klv);
+      const Move *best_move = move_list_get_move(best_moves, 0);
+      assert(move_get_equity(best_move) == move_get_equity(best_of_all));
+      assert(compare_moves_without_equity(best_move, best_of_all, true) == -1);
+    }
+    num_best_exchanges += move_get_type(best_of_all) == GAME_EVENT_EXCHANGE;
+  }
+  assert(num_best_exchanges >= BEST_EXCHANGE_TEST_MIN_EXCHANGES);
+  move_list_destroy(all_moves);
+  move_list_destroy(best_moves);
+  game_destroy(game);
+  config_destroy(config);
+}
+
 void test_move_gen(void) {
   test_move_gen_instance_fingerprint();
   leave_lookup_test();
@@ -2013,6 +2138,13 @@ void test_move_gen(void) {
   wmp_blank_possibilities_bananas_4();
   wmp_blank_possibilities_bananas_5();
   large_alphabet_movegen_test();
+  for (int ties_leaves = 0; ties_leaves <= 1; ties_leaves++) {
+    leaves_and_best_exchange_test(
+        "set -lex CSW21 -wmp true -s1 equity -s2 equity", ties_leaves != 0);
+    leaves_and_best_exchange_test(
+        "set -lex CSW21 -wmp false -s1 equity -s2 equity -pat CSW21",
+        ties_leaves != 0);
+  }
   for (int skips_lanes = 0; skips_lanes <= 1; skips_lanes++) {
     best_move_carry_test("set -lex CSW21 -wmp true -s1 equity -s2 equity",
                          skips_lanes, skips_lanes);

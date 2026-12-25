@@ -22,24 +22,31 @@ enum {
   // path is full (see negamax_greedy_leaf_playout). The total is at most
   // 2 * MAX_SEARCH_DEPTH + 1; the rest is slack.
   PATH_MOVE_LISTS_MAX_PATH = 2 * MAX_SEARCH_DEPTH + 4,
-  // Per-tile-type counts in 4-bit fields (the blank at index 0), packed into
-  // 64-bit words.
-  PATH_MOVE_LISTS_COUNT_WORDS = (MAX_ALPHABET_SIZE + 15) / 16,
 };
 
-// Per-tile-type counts of a rack or of a move's placed tiles. Neither exceeds
-// RACK_SIZE, so every field's high bit is free to act as the borrow sentinel
-// of the O(1) sub-multiset test in path_move_lists.c.
-typedef struct PackedCounts {
-  uint64_t words[PATH_MOVE_LISTS_COUNT_WORDS];
-} PackedCounts;
+// A multiset of tiles taken from one side's root rack, a bit per tile of that
+// rack. The copies of a letter are taken lowest bit first, so each multiset
+// has one set, and one multiset holds another exactly when its set does. A
+// side draws no tiles during the search, so its racks and the tiles of its
+// plays all have one.
+typedef uint8_t RackTileSet;
+
+// The numbering of a side's root rack's tiles behind its RackTileSets.
+typedef struct RackTileBits {
+  // The bits of each machine letter's copies, 0 for a letter not on the rack.
+  RackTileSet of_letter[MAX_ALPHABET_SIZE];
+  int count;
+  // Per bit, its letter and how many copies of the letter have lower bits.
+  MachineLetter letters[RACK_SIZE];
+  uint8_t copy_idxs[RACK_SIZE];
+} RackTileBits;
 
 // The plays of a list that place one multiset of tiles (see
 // path_move_lists_penalized_best_play): [begin, end) of by_tiles, by
 // descending score. weight is the sum of their tiles' weights and top_score
 // the score of the first.
 typedef struct PathPlayGroup {
-  PackedCounts used;
+  RackTileSet used;
   int begin;
   int end;
   int weight;
@@ -47,12 +54,12 @@ typedef struct PathPlayGroup {
 } PathPlayGroup;
 
 // One materialized list: plays partitioned by lane (lane L spans
-// [lane_begin[L], lane_begin[L + 1])), each play's placed-tile multiset packed
-// alongside for the rack filter. The trailing pass of a generation is not
+// [lane_begin[L], lane_begin[L + 1])), each play's placed tiles alongside as a
+// set for the rack filter. The trailing pass of a generation is not
 // stored; the consumer appends it.
 typedef struct PathListSlot {
   SmallMove *moves;
-  PackedCounts *used;
+  RackTileSet *used;
   int count;
   int capacity;
   int lane_begin[PATH_MOVE_LISTS_NUM_LANES + 1];
@@ -115,7 +122,16 @@ typedef struct LaneBestPlays {
   bool has_partial;
 } LaneBestPlays;
 
+// The lanes that have a best play of one kind (whole-rack or partial), the
+// highest-ranked play's first, ended by PATH_MOVE_LISTS_NUM_LANES, which is in
+// no lane mask.
+typedef struct LaneOrder {
+  uint8_t lanes[PATH_MOVE_LISTS_NUM_LANES + 1];
+} LaneOrder;
+
 typedef struct PathMoveLists {
+  // The numbering of each side's tiles (side 0 moves first at the root).
+  RackTileBits tile_bits[2];
   PathListSlot roots[2];
   PathListSlot slots[PATH_MOVE_LISTS_MAX_PATH];
   // Lane-influence mask and PLAY-ness of the move made at each path index.
@@ -145,9 +161,12 @@ typedef struct PathMoveLists {
   // Per-lane best plays shared by sibling positions, one cache per path
   // length (so a node and its children keep theirs): at length L they are
   // valid below the prefix stamped sibling_stamp[L], for the lanes in
-  // sibling_valid[L].
+  // sibling_valid[L]. The orders hold those lanes, so that a leaf finds its
+  // best shared play at the first lane its own move left alone.
   LaneBestPlays sibling_lanes[PATH_MOVE_LISTS_MAX_PATH]
                              [PATH_MOVE_LISTS_NUM_LANES];
+  LaneOrder sibling_whole_rack_order[PATH_MOVE_LISTS_MAX_PATH];
+  LaneOrder sibling_partial_order[PATH_MOVE_LISTS_MAX_PATH];
   uint64_t sibling_valid[PATH_MOVE_LISTS_MAX_PATH];
   uint64_t sibling_stamp[PATH_MOVE_LISTS_MAX_PATH];
 } PathMoveLists;
@@ -159,13 +178,20 @@ void path_move_lists_destroy(PathMoveLists *lists);
 void path_move_lists_reset(PathMoveLists *lists);
 
 // Seed side `side`'s list on the root board (side 0 moves first at the root)
-// from `move_list`, a MOVE_RECORD_ALL_SMALL generation ending in its pass.
-void path_move_lists_set_root(PathMoveLists *lists, int side,
+// from `move_list`, a MOVE_RECORD_ALL_SMALL generation for `rack`, the side's
+// rack there, ending in its pass. The lists tell the side's tiles apart by this
+// rack, so every rack it holds later on the path must be part of it.
+void path_move_lists_set_root(PathMoveLists *lists, int side, const Rack *rack,
                               const MoveList *move_list);
 
-// Record `move` as the next move along the path. `board` must still be in
-// its pre-move state.
-void path_move_lists_push(PathMoveLists *lists, const Board *board,
+// Per lane, the squares of `board` that hold a tile or a brick, written to the
+// PATH_MOVE_LISTS_NUM_LANES entries of `blocked` (bit c: column c of a row,
+// row c of a column).
+void path_move_lists_read_blocked(const Board *board, uint32_t *blocked);
+
+// Record `move` as the next move along the path. `blocked` is what
+// path_move_lists_read_blocked gives for the board before the move.
+void path_move_lists_push(PathMoveLists *lists, const uint32_t *blocked,
                           const Move *move);
 void path_move_lists_pop(PathMoveLists *lists);
 
@@ -233,21 +259,21 @@ path_move_lists_pending_lanes(const PathMoveLists *lists) {
 // move) share every lane that last move leaves alone, along with the rack of
 // the side to move, so those lanes' best plays are found once per parent and
 // kept in sibling_lanes: their plays are scanned in place in the side's list
-// two moves up (through the rack sub-multiset filter when the side's own
-// previous move placed tiles), except in the lanes that move touched, whose
-// anchors that can reach a square it changed are regenerated instead, as in
-// moves_at. Their best play is the incumbent that a MOVE_RECORD_BEST_SMALL
-// generation over the last move's lanes is shadow-pruned against
-// (generate_best_small_move_in_lanes), so most of those lanes' plays are never
-// enumerated. A play ranks by score plus the go-out bonus when it uses the
-// whole rack, ties going to the larger tiny_move, as in MOVE_RECORD_BEST_SMALL.
-// `best_small_args` is the MOVE_RECORD_BEST_SMALL generation a scratch path
-// would run here (its best_small_out_bonus is the go-out bonus; its move_list
-// is scratch space, large enough for every play of the regenerated lanes).
-// Returns false iff the side has no play, where the caller plays the pass.
-// Nothing is stored in the slot of the current length, so a later call at
-// length + 2 must not rely on it (use moves_at where that happens); every
-// shallower slot is read, under the same discipline as moves_at.
+// two moves up (through the rack sub-multiset filter), except in the lanes that
+// move touched, whose anchors that can reach a square it changed are
+// regenerated instead, as in moves_at. Their best play is the incumbent that a
+// MOVE_RECORD_BEST_SMALL generation over the last move's lanes is shadow-pruned
+// against (generate_best_small_move_in_lanes), so most of those lanes' plays
+// are never enumerated. A play ranks by score plus the go-out bonus when it
+// uses the whole rack, ties going to the larger tiny_move, as in
+// MOVE_RECORD_BEST_SMALL. `best_small_args` is the MOVE_RECORD_BEST_SMALL
+// generation a scratch path would run here (its best_small_out_bonus is the
+// go-out bonus; its move_list is scratch space, large enough for every play of
+// the regenerated lanes). Returns false iff the side has no play, where the
+// caller plays the pass. Nothing is stored in the slot of the current length,
+// so a later call at length + 2 must not rely on it (use moves_at where that
+// happens); every shallower slot is read, under the same discipline as
+// moves_at.
 bool path_move_lists_best_play(PathMoveLists *lists,
                                const MoveGenArgs *best_small_args,
                                SmallMove *out_best);
@@ -300,13 +326,14 @@ uint64_t path_move_lists_standing_tile_types(const PathMoveLists *lists,
                                              const Rack *rack, uint64_t wanted,
                                              uint64_t *touched, uint32_t *hits);
 
-// Per lane, the squares `move` would change for the lane's plays if played on
-// `board` (see move_lane_hits in path_move_lists.c), written to the
+// Per lane, the squares `small_move` would change for the lane's plays if
+// played on the board that `blocked` (see path_move_lists_read_blocked)
+// describes (see move_lane_hits in path_move_lists.c), written to the
 // PATH_MOVE_LISTS_NUM_LANES entries of `hits`: a play spanning none of its
 // lane's is a play after the move too, score included. Returns the lanes with
 // any.
-uint64_t path_move_lists_move_hits(const Board *board, const Move *move,
-                                   uint32_t *hits);
+uint64_t path_move_lists_move_hits(const uint32_t *blocked,
+                                   const SmallMove *small_move, uint32_t *hits);
 
 // The best plays of every lane for the side that replies to the side to move,
 // on the current board: what path_move_lists_best_play shares among the

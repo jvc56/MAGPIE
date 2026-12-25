@@ -97,7 +97,6 @@ pub fn browser_is_mobile() -> bool {
 fn configure_request(config: &EngineConfig) -> Request {
     Request::Configure {
         wmp: config.budget.wordmap.wire_value().into(),
-        rit: magpie_types::TablePolicy::Off.wire_value().into(),
         threads: config.budget.threads.max(1),
         inference: config.budget.inference,
         census: config.budget.census,
@@ -1248,24 +1247,6 @@ fn replace_lexicon_line(gcg: &str, lexicon: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn configure_never_turns_on_a_rack_info_table() {
-        // An engine that still has rack info tables defaults to auto, which
-        // builds one on first use; MAGPIEdx turns them off.
-        for budget in [desktop_budget(), web_budget(WebDevice::default())] {
-            let config = EngineConfig {
-                budget,
-                data_paths: Vec::new(),
-                engine_executable: None,
-                web_root: None,
-            };
-            let Request::Configure { rit, .. } = configure_request(&config) else {
-                panic!("not a configure request");
-            };
-            assert_eq!(rit, "false");
-        }
-    }
 
     #[test]
     fn suggests_another_lexicon_of_the_language() {

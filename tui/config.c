@@ -387,15 +387,9 @@ bool tui_config_load(TuiConfig *config) {
         config->rack_sort = TUI_RACK_SORT_VOWELS;
         config->rack_sort_set = true;
       }
-    } else if (strcmp(trimmed, "load_rit") == 0) {
-      if (strcmp(value, "true") == 0 || strcmp(value, "1") == 0) {
-        config->load_rit = true;
-        config->load_rit_set = true;
-      } else if (strcmp(value, "false") == 0 || strcmp(value, "0") == 0) {
-        config->load_rit = false;
-        config->load_rit_set = true;
-      }
     }
+    // Any other key, such as the load_rit that files from before the rack
+    // info table was removed hold, is ignored.
   }
 
   (void)fclose(file);
@@ -570,9 +564,6 @@ bool tui_config_save(const TuiConfig *config) {
       break;
     }
     (void)fprintf(file, "rack_sort = \"%s\"\n", value);
-  }
-  if (config->load_rit_set) {
-    (void)fprintf(file, "load_rit = %s\n", config->load_rit ? "true" : "false");
   }
   if (config->auto_analyze_set) {
     (void)fprintf(file, "auto_analyze = %d\n", config->auto_analyze);

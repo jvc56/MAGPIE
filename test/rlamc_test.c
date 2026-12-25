@@ -68,11 +68,8 @@
 //                   actual rack, and the CGP, the opponent's rack unseen
 //   RCR_ONLY        only these positions, by index, comma-separated
 //   RCR_SHOW        the number of the sim's top plays to print per choice
-//   RCR_TABLES      the lexical tables every config loads (default
-//                   RCR_DEFAULT_TABLES: the rack info table, mapped so
-//                   processes share it; every config loads the wordmap
-//                   besides); a lexicon without a RIT, such as CSW21, needs
-//                   "-rit false"
+//   RCR_TABLES      further table settings every config loads (default
+//                   none; every config loads the wordmap)
 //   RCR_CHOOSE      A, B, C or D: only that arm chooses, nothing is played
 //                   out, and the summary has a hash of its choices, for
 //                   timing and for checking that a speedup is exact (not
@@ -247,7 +244,7 @@ static const char *rcr_env_string(const char *name, const char *fallback) {
   return value ? value : fallback;
 }
 
-#define RCR_DEFAULT_TABLES "-rit true -ritmmap true"
+#define RCR_DEFAULT_TABLES ""
 
 // A config that starts from the command line program's defaults (as
 // exec.c makes it: auto tables, and each lexicon's own PAT weights,
@@ -4145,7 +4142,7 @@ static void test_rlamc_sim_defaults(void) {
   double standard_time_limit = 0.0;
   rlamc_test_sim_defaults("-rlamc false", &standard_minimum,
                           &standard_time_limit);
-  assert(standard_minimum == 500 && standard_time_limit == 60.0);
+  assert(standard_minimum == 1 && standard_time_limit == 60.0);
   uint64_t sample_minimum = 0;
   double time_limit = 0.0;
   rlamc_test_sim_defaults("-rlamc true", &sample_minimum, &time_limit);

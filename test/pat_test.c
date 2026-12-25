@@ -3015,27 +3015,23 @@ enum {
 // mask, and again when it resolves a lazy filter miss. The PAT bound carries
 // the utility correction's largest value, which is positive, so leaving it
 // out of any of those skips subracks that hold plays above the cutoff. This
-// checks WMP recording with the speed table in `tables` (RIT: lazily
-// resolved subracks and their filter misses) against exhaustive recording
-// without WMP, on positions from seeded self-play, with a strong utility
-// correction: the best move, a full PAT_WMP_PARITY_TOP-move list (whose skip
-// reads the utility bound), and the within-margin list, which must hold exactly
-// the exhaustive list's moves within the margin. With defense_weights every
-// channel is weighted too; without them the defense term is zero, so the PAT
-// bound is the utility correction's alone and positive, the case where dropping
-// it from a prune changes the moves found. Returns the positions checked.
-static int pat_wmp_table_parity_run(const char *lexicon, const char *tables,
-                                    bool defense_weights) {
+// checks WMP recording against exhaustive recording without WMP, on positions
+// from seeded self-play, with a strong utility correction: the best move, a
+// full PAT_WMP_PARITY_TOP-move list (whose skip reads the utility bound), and
+// the within-margin list, which must hold exactly the exhaustive list's moves
+// within the margin. With defense_weights every channel is weighted too;
+// without them the defense term is zero, so the PAT bound is the utility
+// correction's alone and positive, the case where dropping it from a prune
+// changes the moves found. Returns the positions checked.
+static int pat_wmp_table_parity_run(const char *lexicon, bool defense_weights) {
   char *base_cmd = get_formatted_string(
       "set -lex %s -s1 equity -s2 equity -r1 all -r2 all -numplays 1 "
       "-winpct winpct_english",
       lexicon);
-  char *wmp_cmd = get_formatted_string("set -wmp true %s", tables);
   Config *config_wmp = config_create_or_die(base_cmd);
-  load_and_exec_config_or_die(config_wmp, wmp_cmd);
+  load_and_exec_config_or_die(config_wmp, "set -wmp true");
   Config *config_oracle = config_create_or_die(base_cmd);
   load_and_exec_config_or_die(config_oracle, "set -wmp false");
-  free(wmp_cmd);
   free(base_cmd);
   Config *configs[2] = {config_wmp, config_oracle};
   PATWeights *pats[2];
@@ -3164,37 +3160,22 @@ static int pat_wmp_table_parity_run(const char *lexicon, const char *tables,
   return positions_checked;
 }
 
-// pat_wmp_table_parity_run without a rack info table and, when the lexicon
-// has one in the data directory, with it. CI builds a RIT only for TWL98, in
-// the ap_rit shard, which runs this as patwmp.
+// pat_wmp_table_parity_run for a lexicon whose wordmap is in the data
+// directory. CI runs this as patwmp.
 static void pat_wmp_table_parity_lexicon(const char *lexicon) {
   char *wmp_path = get_formatted_string("./data/lexica/%s.wmp", lexicon);
-  char *rit_path = get_formatted_string("./data/lexica/%s.rit", lexicon);
   const bool have_wmp = cfile_access(wmp_path, CFILE_ACCESS_READ);
-  const bool have_rit = cfile_access(rit_path, CFILE_ACCESS_READ);
   free(wmp_path);
-  free(rit_path);
   if (!have_wmp) {
     printf("PAT WMP parity %s: no WMP, skipped\n", lexicon);
     return;
   }
-  for (int uses_rit = 0; uses_rit <= 1; uses_rit++) {
-    if (uses_rit && !have_rit) {
-      continue;
-    }
-    char *tables =
-        get_formatted_string("-rit %s %s", uses_rit ? "true" : "false",
-                             uses_rit ? "-ritmmap true" : "");
-    for (int defense_weights = 0; defense_weights <= 1; defense_weights++) {
-      const int positions =
-          pat_wmp_table_parity_run(lexicon, tables, defense_weights);
-      printf("PAT WMP parity %s (RIT %s, %s): %d positions\n", lexicon,
-             uses_rit ? "on" : "off",
-             defense_weights ? "every channel weighted" : "utility only",
-             positions);
-      assert(positions >= PAT_WMP_PARITY_MIN_POSITIONS);
-    }
-    free(tables);
+  for (int defense_weights = 0; defense_weights <= 1; defense_weights++) {
+    const int positions = pat_wmp_table_parity_run(lexicon, defense_weights);
+    printf("PAT WMP parity %s (%s): %d positions\n", lexicon,
+           defense_weights ? "every channel weighted" : "utility only",
+           positions);
+    assert(positions >= PAT_WMP_PARITY_MIN_POSITIONS);
   }
 }
 

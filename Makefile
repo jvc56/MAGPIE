@@ -32,8 +32,8 @@ endif
 # instruction set is fixed instead of being whatever the building machine
 # happens to have.
 #
-# This exists because a wordmap's and a rack info table's bytes have to be a
-# function of their inputs alone. birdtest's server builds a reference copy of
+# This exists because a wordmap's bytes have to be a function of its inputs
+# alone. birdtest's server builds a reference copy of
 # each derived file and sends its SHA-256 to workers, which build their own and
 # refuse to use one whose hash differs (see birdtest's README.md, "MAGPIE on
 # the server").
@@ -156,6 +156,14 @@ PGO_TRAIN_SECONDS ?= 0.05
 PGO_TRAIN_THREADS ?= $(NPROCS)
 PGO_LEAVEGEN_TARGET ?= 100
 PGO_LEAVEGEN_DATA_DIR ?= $(abspath $(PGO_DIR)/leavegen-data)
+# The workloads the release is trained on, each with the weight its counts get
+# in the merged profile. A simulated game runs move generation, static play and
+# rollouts; endgame solves, which pre-endgame solves are mostly made of, run
+# code it never reaches. Endgames weigh more because their training runs about
+# a fourteenth as much code: unweighted, the compiler takes it for cold.
+PGO_RELEASE_WORKLOADS ?= sim:1 eg:20
+# The parts of a workload, as workload:weight: itself, or the release's.
+pgo_workload_parts = $(if $(filter release,$(1)),$(PGO_RELEASE_WORKLOADS),$(1):1)
 # Prefer the llvm-profdata matching a versioned clang (clang-18 pairs with
 # llvm-profdata-18), then the unversioned one, then any versioned one; on macOS
 # Xcode provides it through xcrun.
@@ -487,14 +495,14 @@ TUI_CFLAGS := $(TUI_OPT) $(TUI_LTO) -march=native -g $(TUI_NDEBUG) -Wall -Wno-tr
 TUI_LDFLAGS := -pthread $(TUI_LTO) $(if $(TUI_LTO),$(TUI_ALIGN_LDFLAGS)) $(TUI_SAN)
 
 # The release TUI is profile-guided like `make release`: magpie_tui trains
-# magpie_pgo_train on TUI_PGO_WORKLOAD (static, the release's workload) and
+# magpie_pgo_train on TUI_PGO_WORKLOAD (the release's workloads) and
 # compiles the engine's sources against that profile. The TUI's own sources
 # take none, since training never runs them. The profile has a file of its
 # own, which the pgo_* targets leave alone, and is retrained only when an
 # engine source or the trainer changes. TUI_PGO=0 builds the release without
 # it, which is quicker; without a usable clang it is built without it too.
 TUI_PGO ?= 1
-TUI_PGO_WORKLOAD ?= static
+TUI_PGO_WORKLOAD ?= release
 TUI_PGO_PROFILE ?= $(abspath $(PGO_DIR)/tui-$(TUI_PGO_WORKLOAD).profdata)
 TUI_PGO_RAW_DIR ?= $(PGO_DIR)/tui-raw
 ifeq ($(TUI_FLAVOR),pgo)
@@ -509,7 +517,7 @@ endif
 
 .PHONY: all clean iwyu release core_lib core_lib_path leavegen_pgo_release pgo pgo_sim pgo_peg word_frequencies \
 	pgo_toolchain_check \
-	pgo_eg peg_eg pgo_workload prepare_data libmagpie examples magpie_tui \
+	pgo_eg peg_eg pgo_workload libmagpie examples magpie_tui \
 	magpie_tui_test
 
 all: magpie magpie_test
@@ -593,24 +601,36 @@ else
 endif
 endif
 
+# Runs the instrumented trainer on each part of a workload and merges their
+# profiles by weight: $(call pgo_train,workload,raw directory,profile).
+define pgo_train
+	set -e; set --; \
+	for part in $(call pgo_workload_parts,$(1)); do \
+		workload="$${part%%:*}"; weight="$${part##*:}"; \
+		LLVM_PROFILE_FILE="$(2)/$$workload-%p.profraw" \
+			./$(BIN_DIR)/magpie_pgo_train \
+				"$$workload" \
+				"$(PGO_TRAIN_GAMES)" \
+				"$(PGO_TRAIN_TIME_MS)" \
+				"$(PGO_TRAIN_SECONDS)" \
+				"$(PGO_TRAIN_THREADS)" \
+				"$(PGO_LEAVEGEN_DATA_DIR):./data" \
+				"$(PGO_LEAVEGEN_TARGET)"; \
+		for raw in "$(2)/$$workload"-*.profraw; do \
+			set -- "$$@" "-weighted-input=$$weight,$$raw"; \
+		done; \
+	done; \
+	$(LLVM_PROFDATA) merge -sparse -o "$(3)" "$$@"
+endef
+
 # Trains the TUI's profile as pgo_workload trains magpie's, into its own raw
 # directory and profile.
 $(TUI_PGO_PROFILE): $(SRC) $(shell find $(SRC_DIR) -name '*.h') $(TOOLS_DIR)/pgo_train.c
 	$(MAKE) pgo_toolchain_check
-	$(MAKE) prepare_data CC="$(PGO_CC)" LDFLAGS="-pthread -flto $(PGO_LDFLAGS)"
 	$(RM) -r $(TUI_PGO_RAW_DIR) $@
 	mkdir -p $(TUI_PGO_RAW_DIR)
 	$(MAKE) magpie_pgo_train BUILD=pgo_generate CC="$(PGO_CC)"
-	LLVM_PROFILE_FILE="$(abspath $(TUI_PGO_RAW_DIR))/magpie-%p.profraw" \
-		./$(BIN_DIR)/magpie_pgo_train \
-			"$(TUI_PGO_WORKLOAD)" \
-			"$(PGO_TRAIN_GAMES)" \
-			"$(PGO_TRAIN_TIME_MS)" \
-			"$(PGO_TRAIN_SECONDS)" \
-			"$(PGO_TRAIN_THREADS)" \
-			"$(PGO_LEAVEGEN_DATA_DIR):./data" \
-			"$(PGO_LEAVEGEN_TARGET)"
-	$(LLVM_PROFDATA) merge -sparse -o $@ $(TUI_PGO_RAW_DIR)/*.profraw
+	$(call pgo_train,$(TUI_PGO_WORKLOAD),$(abspath $(TUI_PGO_RAW_DIR)),$@)
 
 # Unit tests for the TUI's notcurses-free modules. Run from the repo root.
 TUI_TEST_SRC := $(wildcard $(TUI_DIR)/test/*.c)
@@ -729,12 +749,13 @@ windows_wine_test: windows_test
 		-v "$(CURDIR)":/src -w /src $(WINDOWS_IMAGE) \
 		sh -c 'mkdir -p "$$HOME" && wine bin/magpie_test.exe $(TESTS)'
 
-# The production release is trained on static autoplay, the best general
-# profile in the measured workload matrix. Without clang there is nothing to
-# train with, so build the plain optimized release rather than fail.
+# The production release is trained on simulated games and endgame solves
+# (PGO_RELEASE_WORKLOADS), the best general profile in the measured workload
+# matrix. Without clang there is nothing to train with, so build the plain
+# optimized release rather than fail.
 release:
 	@if test -n "$(PGO_CC_USABLE)"; then \
-		$(MAKE) pgo_workload PGO_WORKLOAD=static; \
+		$(MAKE) pgo_workload PGO_WORKLOAD=release; \
 	else \
 		if test -n "$(PGO_CC_FOUND_MAJOR)"; then \
 			echo '*** $(PGO_CC_FOUND) is clang $(PGO_CC_FOUND_MAJOR); the profile-guided release needs clang $(PGO_MIN_CLANG_MAJOR) or newer. Building the plain optimized release instead.'; \
@@ -792,40 +813,11 @@ pgo_toolchain_check:
 		echo '*** PGO needs llvm-profdata (llvm-profdata, llvm-profdata-20 .. -15, or xcrun on macOS); pass LLVM_PROFDATA=<path>.'; exit 1; \
 	fi
 
-# Create the production RIT with the native C converter when it is missing,
-# or when the CSW24 word graph or leaves changed since it was built (a new
-# MAGPIE-DATA download): training loads it with -rit true, which refuses a
-# table built from other leaves. The engine loads CSW24.CSW24.rit, the table's
-# paired name, before CSW24.rit, so a rebuilt table takes the name it had.
-# RIT_INPUTS records the checksums of what it was built from. This separate
-# uninstrumented executable does not go through engine configuration, and a
-# conversion error exits nonzero before training begins.
-RIT_DIR := data/lexica
-RIT_INPUTS := $(RIT_DIR)/CSW24.rit.inputs
-prepare_data:
-	$(MAKE) magpie_convert BUILD=no_pgo_release
-	@inputs="$$(cat $(RIT_DIR)/CSW24.kwg $(RIT_DIR)/CSW24.klv2 | cksum)" || exit 1; \
-	rit=$(RIT_DIR)/CSW24.CSW24.rit; \
-	test -f $$rit || rit=$(RIT_DIR)/CSW24.rit; \
-	if test -f $$rit && test "$$(cat $(RIT_INPUTS) 2>/dev/null)" = "$$inputs"; then \
-		echo "Using existing $$rit"; \
-	else \
-		if test -f $$rit; then \
-			echo "Rebuilding $$rit: CSW24's word graph or leaves changed since it was built"; \
-		fi; \
-		./$(BIN_DIR)/magpie_convert klvwmp2rit CSW24 ./data || exit 1; \
-		if test "$$rit" != $(RIT_DIR)/CSW24.rit; then \
-			mv -f $(RIT_DIR)/CSW24.rit $$rit || exit 1; \
-		fi; \
-		echo "$$inputs" > $(RIT_INPUTS); \
-	fi
-
-# Prepare the production RIT, discard all previous profile data,
-# train a freshly instrumented production engine, and replace bin/magpie with
-# the profile-guided native build. The dedicated driver contains no benchmark
-# harness; it invokes real engine workloads directly.
+# Discard all previous profile data, train a freshly instrumented production
+# engine, and replace bin/magpie with the profile-guided native build. The
+# dedicated driver contains no benchmark harness; it invokes real engine
+# workloads directly.
 pgo_workload: pgo_toolchain_check
-	$(MAKE) prepare_data CC="$(PGO_CC)" LDFLAGS="-pthread -flto $(PGO_LDFLAGS)"
 	$(RM) -r $(PGO_RAW_DIR) $(PGO_PROFILE)
 	mkdir -p $(PGO_RAW_DIR)
 	@if test "$(PGO_WORKLOAD)" = leavegen; then \
@@ -833,16 +825,7 @@ pgo_workload: pgo_toolchain_check
 		mkdir -p "$(PGO_LEAVEGEN_DATA_DIR)/lexica"; \
 	fi
 	$(MAKE) -B magpie_pgo_train BUILD=pgo_generate PGO_PROFILE=$(PGO_PROFILE) CC="$(PGO_CC)"
-	LLVM_PROFILE_FILE="$(abspath $(PGO_RAW_DIR))/magpie-%p.profraw" \
-		./$(BIN_DIR)/magpie_pgo_train \
-			"$(PGO_WORKLOAD)" \
-			"$(PGO_TRAIN_GAMES)" \
-			"$(PGO_TRAIN_TIME_MS)" \
-			"$(PGO_TRAIN_SECONDS)" \
-			"$(PGO_TRAIN_THREADS)" \
-			"$(PGO_LEAVEGEN_DATA_DIR):./data" \
-			"$(PGO_LEAVEGEN_TARGET)"
-	$(LLVM_PROFDATA) merge -sparse -o $(PGO_PROFILE) $(PGO_RAW_DIR)/*.profraw
+	$(call pgo_train,$(PGO_WORKLOAD),$(abspath $(PGO_RAW_DIR)),$(PGO_PROFILE))
 	$(MAKE) -B magpie \
 		BUILD=pgo_use \
 		PGO_PROFILE="$(PGO_PROFILE)" \

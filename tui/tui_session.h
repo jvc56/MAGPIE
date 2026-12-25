@@ -5,7 +5,7 @@
 #include "tui_ui_state.h"
 #include <stdbool.h>
 
-// Re-create the game state when the pending lexicon or RIT setting differs
+// Re-create the game state when the pending lexicon differs
 // from the active one, keeping this session's sim plies / candidates. If the
 // new lexicon fails to load, falls back to the session's current lexicon.
 // *reinitialized reports whether a re-create happened. Returns false only

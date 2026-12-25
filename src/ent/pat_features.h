@@ -10,7 +10,9 @@
 #include "pat.h"
 #include "rack.h"
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 // Feature extraction: the lane walks that measure the opponent's access to
 // premium squares, shared by evaluation (pat_eval.h) and training
@@ -29,6 +31,47 @@ static inline int pat_ctz(uint64_t bits) {
 #endif
 }
 
+// Index of the highest set bit in a nonzero lane mask.
+static inline int pat_highest_set_bit(uint32_t bits) {
+#if defined(__has_builtin) && __has_builtin(__builtin_clz)
+  return 31 - __builtin_clz(bits);
+#else
+  int index = 0;
+  while (bits > 1) {
+    bits >>= 1;
+    index++;
+  }
+  return index;
+#endif
+}
+
+enum {
+  PAT_HOOK_SET_CACHE_BITS = 12,
+  PAT_HOOK_SET_CACHE_SIZE = 1 << PAT_HOOK_SET_CACHE_BITS,
+  // A letter takes six bits of a PATHookSetCache key, which has room for
+  // this many and the gap between those before and after the square.
+  PAT_HOOK_SET_LETTER_BITS = 6,
+  PAT_HOOK_SET_MAX_LETTERS = 9,
+};
+
+// The letters that fit a square, by the letters on both sides of it across
+// the lane: the cross sets pat_fresh_cross_set resolves on the word graph,
+// remembered for as long as the graph is alive and the same. Belongs to one
+// thread.
+typedef struct PATHookSetCache {
+  // NULL when the cache is empty.
+  const KWG *kwg;
+  bool woadwage;
+  // For a single letter just before the square ([1]) or just after it ([0]):
+  // the cross set, with bit 0, which none has, set once it is known.
+  uint64_t lone_letter_sets[2][MAX_ALPHABET_SIZE];
+  struct {
+    // Never 0 for an entry in use.
+    uint64_t key;
+    uint64_t cross_set;
+  } entries[PAT_HOOK_SET_CACHE_SIZE];
+} PATHookSetCache;
+
 // Overlay describing the candidate move's fresh tiles on top of the
 // pre-move board. hook_flex approximates the flexibility of hooks and
 // floaters the move itself creates, whose real cross and extension sets do
@@ -45,6 +88,8 @@ typedef struct PATMoveOverlay {
   // pat_fresh_cross_set); the lane cache goes with it.
   const KWG *kwg;
   const Square *lanes;
+  // The hooks on kwg already resolved, or NULL to remember none.
+  PATHookSetCache *hook_sets;
   // Non-NULL when floater runs the move places a tile in are to be resolved
   // exactly (see PATWeights.exact_fresh_runs).
   const KWG *run_kwg;
@@ -77,10 +122,10 @@ void pat_class_channel_bases(int premium_class, int *hook_base,
 // of the unit's row stays zero, so a dot product over the group's features
 // alone equals the full one.
 int pat_unit_group_features(int unit_group, uint8_t *feature_indexes);
+
 // What a board square offers a scan before any move is laid on it (see
 // pat_effective_cross_info), remembered per position so that the many scans
-// that walk the same square work it out once. Clear states and lane_stops
-// when loading a new position.
+// that walk the same square work it out once.
 enum {
   PAT_SQUARE_INFO_KNOWN = 1,
   PAT_SQUARE_INFO_DEAD = 2,
@@ -94,8 +139,85 @@ typedef struct PATSquareInfoCache {
   int32_t flexes[2][BOARD_DIM][BOARD_DIM];
   int32_t score_exposures[2][BOARD_DIM][BOARD_DIM];
   uint64_t letter_sets[2][BOARD_DIM][BOARD_DIM];
-  uint32_t lane_stops[2][BOARD_DIM];
 } PATSquareInfoCache;
+
+// Reset whenever the board or unseen tile counts change.
+static inline void pat_square_info_cache_reset(PATSquareInfoCache *cache) {
+  memset(cache->states, 0, sizeof(cache->states));
+}
+
+// Unseen counts are bytes.
+enum { PAT_MAX_UNSEEN_PLANES = 8 };
+
+// The unseen counts by bit: bit L of plane k is bit k of the count of letter
+// L, so that the unseen tiles of a set are counted a plane at a time.
+typedef struct PATUnseenPlanes {
+  int num_planes;
+  uint64_t planes[PAT_MAX_UNSEEN_PLANES];
+} PATUnseenPlanes;
+
+void pat_load_unseen_planes(PATUnseenPlanes *unseen_planes,
+                            const uint8_t *unseen_counts);
+
+// What one lane's squares give the walks of its units, so that a unit's
+// penalty can be summed from them without filling in a feature row. Bit i of a
+// mask is lane square i.
+typedef struct PATLane {
+  uint32_t tiles;
+  // Where a walk ends: bricks, and empty squares no letter fits.
+  uint32_t stops;
+  // The squares a walk adds something for: tiles, and hooks. values holds a
+  // tile's points (0 for a blank) or a hook's flexibility.
+  uint32_t items;
+  // A window does not resolve the hooks a move creates (see
+  // pat_scan_dd_unit), so it has its own stops and hooks.
+  uint32_t window_stops;
+  uint32_t window_hooks;
+  int16_t values[BOARD_DIM];
+} PATLane;
+
+// What the walks from triple word squares read besides.
+typedef struct PATTripleLane {
+  // The empty triple word squares.
+  uint32_t triples;
+  // The tiles the move places.
+  uint32_t fresh;
+  MachineLetter letters[BOARD_DIM];
+  // Each hook's score exposure (see PAT_FEATURE_HOOK_SCORE_START).
+  int32_t exposures[BOARD_DIM];
+  // The flexibility of each run of tiles towards a premium below it ([0]) or
+  // above it ([1]), at the run's square nearest that premium;
+  // PAT_RUN_FLEX_UNKNOWN until pat_get_run_flex works it out.
+  int16_t run_flexes[2][BOARD_DIM];
+} PATTripleLane;
+
+enum { PAT_RUN_FLEX_UNKNOWN = -1 };
+
+// Reads a lane of the board as it stands, and with triple_lane what the walks
+// from its triple word squares need. Exposures are worked out only when
+// score_channels says so (see pat_scan_unit).
+void pat_load_lane(PATLane *pat_lane, PATTripleLane *triple_lane,
+                   const Square *lanes, const LetterDistribution *ld,
+                   const uint8_t *unseen_counts,
+                   const PATUnseenPlanes *unseen_planes, int dir,
+                   int lane_index, bool score_channels);
+// The same for the board after a move, from the lane as it stands. Returns
+// false, writing neither lane, when the move changes nothing on it. The lane
+// the move lies on as it stood, if loaded, saves asking the board about it.
+bool pat_load_lane_after_move(
+    PATLane *pat_lane, PATTripleLane *triple_lane, const PATLane *lane_before,
+    const PATTripleLane *triple_lane_before, const PATLane *move_lane_before,
+    const Square *lanes, const LetterDistribution *ld,
+    const uint8_t *unseen_counts, const PATUnseenPlanes *unseen_planes, int dir,
+    int lane_index, bool score_channels, const PATMoveOverlay *overlay);
+// The flexibility of the run of run_length tiles whose square nearest the
+// premium is nearest_idx, for a premium below the run (side 1) or above it
+// (side -1): how many unseen tiles could extend it towards the premium.
+int pat_get_run_flex(PATTripleLane *triple_lane, const Square *lanes,
+                     const PATUnseenPlanes *unseen_planes,
+                     const PATWeights *pat, int dir, int lane_index,
+                     int nearest_idx, int run_length, int side,
+                     const PATMoveOverlay *overlay);
 
 // Scans one premium square's walk along dir, or one window, adding its
 // features to features; see the definitions for the parameters.

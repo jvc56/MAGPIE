@@ -297,7 +297,7 @@ typedef enum {
   ERROR_STATUS_CONTRIBUTE_SETTINGS_MISSING,
   ERROR_STATUS_CONTRIBUTE_SETTINGS_MALFORMED,
   ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
-  // A wordmap or rack info table built here does not have the SHA-256 the
+  // A wordmap built here does not have the SHA-256 the
   // claimed job pins for it. Handled by handing the claim back with reason
   // "derived_mismatch" rather than by submitting a failed result: the task is
   // fine, this build cannot reproduce the file, and the server needs to see
@@ -327,11 +327,6 @@ typedef enum {
   ERROR_STATUS_PEG_RESUME_TAKES_NO_MOVES,
   ERROR_STATUS_PEG_EXCHANGE_IN_MOVE_LIST,
   ERROR_STATUS_PEG_NOPRUNE_REMOVED,
-  // A rack info table set to true was built from another lexicon or other
-  // leaves than the player's.
-  ERROR_STATUS_RIT_INPUTS_MISMATCH,
-  // A player's rack info table holds leave values other than their KLV's.
-  ERROR_STATUS_RIT_KLV_MISMATCH,
   // Census errors
   ERROR_STATUS_CENSUS_INVALID_LATTICE,
   ERROR_STATUS_CENSUS_MALFORMED_RECIPE,

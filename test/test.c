@@ -39,6 +39,7 @@
 #include "cross_set_test.h"
 #include "data_fetch_test.h"
 #include "dawg_packed_test.h"
+#include "dictionary_word_test.h"
 #include "embedding_lifecycle_test.h"
 #include "endgame_test.h"
 #include "engine_dispatch_test.h"
@@ -83,6 +84,7 @@
 #include "peg_cascade_bench_test.h"
 #include "peg_embedding_test.h"
 #include "peg_fit_test.h"
+#include "peg_nest_cutoff_test.h"
 #include "peg_oracle_test.h"
 #include "peg_pess_test.h"
 #include "peg_poll_test.h"
@@ -91,20 +93,23 @@
 #include "peg_test.h"
 #include "peg_validate_test.h"
 #include "peg_weights_test.h"
+#include "play_chooser_oracle_test.h"
 #include "play_chooser_test.h"
+#include "play_dominance_test.h"
 #include "players_data_test.h"
 #include "pool_leaves_bench_test.h"
 #include "pool_leaves_equivalence_test.h"
 #include "pool_shift_test.h"
-#include "rack_info_table_test.h"
 #include "rack_list_test.h"
 #include "rack_test.h"
 #include "rack_value_table_test.h"
 #include "random_variable_test.h"
 #include "rlamc_test.h"
+#include "rollout_wmp_test.h"
 #include "shadow_test.h"
 #include "sim_benchmark_test.h"
 #include "sim_det_sweep_test.h"
+#include "sim_prune_test.h"
 #include "sim_quality_test.h"
 #include "sim_regret_test.h"
 #include "sim_test.h"
@@ -149,7 +154,6 @@ static TestEntry test_table[] = {
     {"ld", test_ld},
     {"l", test_leaves},
     {"leavemap", test_leave_map},
-    {"rit", test_rack_info_table},
     {"openingbook", test_opening_book},
     {"rvt", test_rack_value_table},
     {"passinfer", test_pass_inference},
@@ -167,6 +171,7 @@ static TestEntry test_table[] = {
     {"movegen", test_move_gen},
     {"threats", test_threats},
     {"bestsmall", test_best_small},
+    {"endgamesharelexica", test_endgame_solves_share_lexica},
     {"eq", test_equity},
     {"eqadj", test_equity_adjustments},
     {"pegadjust", test_peg_adjust},
@@ -187,6 +192,7 @@ static TestEntry test_table[] = {
     {"gzipreader", test_gzip_reader},
     {"datafetch", test_data_fetch},
     {"bai", test_bai},
+    {"dominance", test_play_dominance},
     {"lamc", test_lamc},
     {"rlamc", test_rlamc},
     {"baiutil", test_bai_utility},
@@ -211,6 +217,8 @@ static TestEntry test_table[] = {
     {"wordlookup", test_word_lookup},
     {"woadwage", test_woadwage},
     {"wordprune", test_word_prune},
+    {"rolloutwmp", test_rollout_wmp},
+    {"dictionaryword", test_dictionary_word},
     {"kwgmaker", test_kwg_maker},
     {"cgp", test_cgp},
     {"census", test_census},
@@ -241,11 +249,13 @@ static TestEntry test_table[] = {
     {"endgamepause", test_endgame_pause},
     {"endgameoutplay", test_endgame_outplay_zobrist_overflow},
     {"endgamefirstwin", test_endgame_first_win_sign},
+    {"endgamefirstwinprobe", test_endgame_first_win_probe},
     {"eldar_v", test_eldar_v_stick},
     {"zobrist", test_zobrist},
     {"tt", test_transposition_table},
     {"load", test_load_gcg},
     {"pegpool", test_peg_pool},
+    {"pegnestcutoff", test_peg_nest_cutoff},
     {"peg", test_peg},
     {"pegweights", test_peg_weights},
     {"pegpessdraw", test_peg_pessfull_draw_regression},
@@ -322,8 +332,11 @@ static TestEntry on_demand_test_table[] = {
     {"simquality", test_sim_quality},
     {"simregretref", test_sim_regret_reference},
     {"simregret", test_sim_regret},
+    {"simprunefreq", test_sim_prune_frequency},
+    {"simpruneref", test_sim_prune_reference},
+    {"simprune", test_sim_prune},
     {"pcbench", test_play_chooser_benchmark},
-    {"ap_rit", test_autoplay_rit_correctness},
+    {"pcoracle", test_play_chooser_oracle},
     {"tablebench", test_table_bench},
     {"contributetables", test_contribute_tables},
     // Pre-endgame (PEG) solver

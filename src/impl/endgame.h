@@ -182,6 +182,14 @@ typedef struct EndgameArgs {
   // counting twice the opponent's rack. A leaf's value depends on which, so
   // solves that share a transposition table must agree on it.
   bool static_leaf_playouts;
+  // If true, every solve that sets this in the same EndgameCtx is of a game
+  // with the same lexica, letter distribution, bingo bonus and variant, so
+  // what a worker remembers of the best plays in a lane stands from one such
+  // solve to the next. The lexica may be pruned differently for each. A caller
+  // that solves many related positions, as PEG does, solves them faster with
+  // it; the results are the same. If false (the default, also from
+  // endgame_args_fill), each solve starts afresh.
+  bool solves_share_lexica;
   bool enable_pv_display; // Whether to prepare PVLine data for display
                           // (default: false)
   // IDS time management (0 = no limit, rely on external timer only):
@@ -221,6 +229,15 @@ typedef struct EndgameArgs {
   // sweep entirely, >0 = evaluate at most this many top moves. Ignored unless
   // first_win is set.
   int first_win_fallback_moves;
+  // In a first-win solve, search the first root move at the target depth
+  // before the shallower depths. If it wins there, that is the solve's answer,
+  // and the shallower depths, whose point is to find that move, are never
+  // searched. If not, the solve goes on as without the flag. The value has the
+  // same sign either way, but another winning move may be returned, so this is
+  // for callers that want only the sign. Ignored unless first_win is set, and
+  // in a solve to MAX_SEARCH_DEPTH, which has no target short of the end of
+  // the game. endgame_args_fill turns it off; a caller sets it afterwards.
+  bool first_win_probe;
   // Generalization of first_win: search every iterative-deepening pass
   // with the fixed window [initial_alpha, initial_beta] (in final-spread
   // units for the solving player, i.e. PVLine score plus the initial
@@ -233,6 +250,12 @@ typedef struct EndgameArgs {
   bool use_initial_window;
   int32_t initial_alpha;
   int32_t initial_beta;
+  // With use_initial_window, says that only how the value at `plies` relates to
+  // the window counts, not the move, nor an answer from a solve stopped early.
+  // A shallow solve then searches that depth straight away: the greedy sweep
+  // of the root moves and the iterations before it cost more than they save.
+  // False from endgame_args_fill.
+  bool window_answer_only;
   // Absolute monotonic-ns deadline (ctimer_monotonic_ns()-compatible). If
   // non-zero, workers bail out mid-search once now > deadline. Lets a
   // caller (e.g. PEG) impose a wall-clock budget that propagates through
@@ -313,6 +336,7 @@ static inline void endgame_args_fill(
   endgame_args->incremental_movegen = incremental_movegen;
   endgame_args->disable_best_reply_shortcuts = disable_best_reply_shortcuts;
   endgame_args->static_leaf_playouts = false;
+  endgame_args->solves_share_lexica = false;
   endgame_args->enable_pv_display = enable_pv_display;
   endgame_args->soft_time_limit = soft_time_limit;
   endgame_args->hard_time_limit = hard_time_limit;
@@ -322,9 +346,11 @@ static inline void endgame_args_fill(
   endgame_args->max_workers = max_workers;
   endgame_args->first_win = first_win;
   endgame_args->first_win_fallback_moves = first_win_fallback_moves;
+  endgame_args->first_win_probe = false;
   endgame_args->use_initial_window = use_initial_window;
   endgame_args->initial_alpha = initial_alpha;
   endgame_args->initial_beta = initial_beta;
+  endgame_args->window_answer_only = false;
   endgame_args->external_deadline_ns = external_deadline_ns;
   endgame_args->stop_fn = NULL;
   endgame_args->stop_data = NULL;

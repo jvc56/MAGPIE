@@ -55,7 +55,7 @@ static inline uint64_t klv_get_instance_id(const KLV *klv) {
 static inline const KWG *klv_get_kwg(const KLV *klv) { return klv->kwg; }
 
 // FNV-1a over the leave values and the graph that indexes them: identifies
-// the leaves a derived table (a rack info table) was built from, as
+// the leaves a derived file was built from, as
 // kwg_get_hash identifies a word graph. Unlike the instance fingerprint, two
 // loads of the same file hash the same.
 static inline uint64_t klv_get_hash(const KLV *klv) {

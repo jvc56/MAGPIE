@@ -15,11 +15,12 @@ instead and says so. Run:
 make release
 ```
 
-This always discards old profile data, reuses `data/lexica/CSW24.rit` when it is
-already present (and creates it otherwise), and replaces `bin/magpie` with a
-profile-guided native build. The release profile comes from short static
-autoplay games using production WMP and RIT data. This was the fastest general
-profile across simulation, PlayChooser, endgame, and full PEG measurements.
+This always discards old profile data and replaces `bin/magpie` with a
+profile-guided native build. The release profile comes from short games using
+production WMP data: some simulate every play until the bag is empty, others
+solve the endgame. Their profiles are merged by weight
+(`PGO_RELEASE_WORKLOADS` in the Makefile). This was the fastest general profile
+across static autoplay, simulation, endgame, and PEG measurements.
 
 To build the optimized release without PGO:
 
@@ -88,14 +89,14 @@ Identical to `no_pgo_release` except that the instruction set is fixed
 have. The published executables are portable builds. Use it whenever a build's
 *output bytes* have to match another build's.
 
-That matters for one thing in particular. A wordmap and a rack info table are
-built on each machine that needs one and are far too large to ship, so [birdtest](https://github.com/jvc56/birdtest) checks them by
+That matters for one thing in particular. A wordmap is built on each machine
+that needs one and are far too large to ship, so [birdtest](https://github.com/jvc56/birdtest) checks them by
 building its own reference copy on the server and comparing SHA-256s.
 `-march=native` makes the binary's instruction set a property of whatever
 compiled it, and two builds of one commit could then vectorize the same
 floating-point reduction differently. Measurement says they do not —
-`-march=native` and `-march=nehalem` produce byte-identical wordmaps and rack
-info tables on x86-64 with GCC 10 — but being right by construction beats being right by measurement, so birdtest's server image and
+`-march=native` and `-march=nehalem` produced byte-identical wordmaps and rack
+info tables (since removed) on x86-64 with GCC 10 — but being right by construction beats being right by measurement, so birdtest's server image and
 the released contributor binaries both use this flavor.
 
 `PORTABLE_MARCH` overrides the target for a non-x86 host. `nehalem` rather than

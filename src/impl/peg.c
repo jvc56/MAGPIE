@@ -41,6 +41,7 @@
 #include "peg_combinatorics.h"
 #include "peg_memory.h"
 #include "peg_move_gen.h"
+#include "peg_nest_cutoff.h"
 #include "peg_pool.h"
 #include "word_prune.h"
 #include <assert.h>
@@ -63,6 +64,9 @@
 // there is no fixed cap, so a caller may pass a longer schedule via
 // PegArgs.stage_top_k.
 static const int PEG_DEFAULT_HALVING_COUNTS[] = {32, 16, 8, 4, 2};
+
+// Passed as a nested value's `enough` when only the exact value will do.
+#define PEG_VALUE_NEEDED_EXACTLY INT32_MAX
 
 // Two win%s closer than this are tied: floating-point noise, not a result.
 #define PEG_WIN_PCT_TIE_TOLERANCE 1e-9
@@ -147,7 +151,6 @@ typedef struct PegSharedEndgameTT {
   cpthread_mutex_t mutex;
   TranspositionTable *tt; // guarded by mutex until every worker has cached it
   double fraction;        // size of the table to create
-  int zero_threads;       // threads that zero it (the other workers wait)
   bool owned;             // created here (destroy at teardown)
 } PegSharedEndgameTT;
 
@@ -240,6 +243,12 @@ typedef struct PegWorker {
   bool first_win;
   // PegArgs.exact_spread, for the candidates this worker scores.
   bool exact_spread;
+  // EndgameArgs.first_win_probe for the leaf endgames. Set per stage, like
+  // first_win: only in the exhaustive stage, where nearly every solve is its
+  // position's first. A halving stage's shallower depths are mostly in the
+  // table from the stage before it, so there is little to skip, and a probe
+  // that fails at four or five plies costs more than it saves.
+  bool first_win_probe;
   // Opponent replies to the candidate this worker is evaluating.
   PegReplyCache *reply_cache;
 
@@ -281,19 +290,16 @@ typedef struct PegWorker {
   PegNestFrame *nest_all;
 } PegWorker;
 
-// The greedy seed does not use an endgame transposition table. Allocate the
-// shared one only when a worker actually reaches an exact leaf so a
-// short-budget PEG does not spend most of its clock zeroing a table it will
-// never consult. Each worker takes the mutex once, then uses its cached copy.
-// The others are waiting for the table meanwhile, so it is zeroed on as many
-// threads as the solve has, rather than on the creator alone.
+// The greedy seed does not use an endgame transposition table, so the shared
+// one is allocated only when a worker reaches an exact leaf. Each worker takes
+// the mutex once, then uses its cached copy.
 static TranspositionTable *peg_worker_get_endgame_tt(PegWorker *worker) {
   if (worker->eg_tt == NULL && worker->shared_eg_tt->fraction > 0.0) {
     PegSharedEndgameTT *shared = worker->shared_eg_tt;
     cpthread_mutex_lock(&shared->mutex);
     if (shared->tt == NULL) {
-      shared->tt = transposition_table_create_with_threads(
-          shared->fraction, PEG_TT_MIN_SIZE_POWER, shared->zero_threads);
+      shared->tt = transposition_table_create_with_minimum(
+          shared->fraction, PEG_TT_MIN_SIZE_POWER);
     }
     worker->eg_tt = shared->tt;
     cpthread_mutex_unlock(&shared->mutex);
@@ -1981,55 +1987,66 @@ static void peg_generate_possible_words(const Game *game, const KWG *kwg,
   }
 }
 
-// Return the per-candidate pruned KWG for this leaf's board, building it once
-// (chained off the parent prune on the game) and caching it by board signature.
-// Builds run outside the lock; a rare insert race just discards the loser's
-// build. If the table is somehow full, fall back to the (looser but correct)
-// parent prune rather than caching.
-static const KWG *peg_prune_cache_get(PegPruneCache *cache, const Game *game,
-                                      int mover_idx) {
-  const uint64_t key = peg_board_signature(game);
+// Returns the slot of key in the cache, or the empty slot it would go in. The
+// cache always has one (see PEG_PRUNE_CACHE_MAX_BOARDS). Call with the mutex
+// held.
+static uint32_t peg_prune_cache_find(const PegPruneCache *cache, uint64_t key) {
   const uint32_t mask = (uint32_t)cache->capacity - 1;
-  cpthread_mutex_lock(&cache->mutex);
   uint32_t slot = (uint32_t)key & mask;
-  while (cache->keys[slot] != 0) {
-    if (cache->keys[slot] == key) {
-      const KWG *hit = cache->values[slot];
-      cpthread_mutex_unlock(&cache->mutex);
-      return hit;
-    }
+  while (cache->keys[slot] != 0 && cache->keys[slot] != key) {
     slot = (slot + 1) & mask;
   }
-  cpthread_mutex_unlock(&cache->mutex);
+  return slot;
+}
 
+// Returns the KWG for an exact endgame leaf to generate its moves from: the one
+// the game already uses (the root's prune, or the prune of a board before), or
+// a tighter prune of it to the words the leaf's own board allows. Both give the
+// same moves in the same order, so which it is only matters to speed.
+//
+// A tighter prune costs about as much to build as an endgame leaf takes to
+// solve, and saves that leaf little, so it is built when a second leaf asks for
+// the same board. Many boards have only one: a complete solve cuts most
+// candidates at their first loss. Builds run outside the lock; when two workers
+// build the same prune, the later one's is discarded.
+static const KWG *peg_prune_cache_get(PegPruneCache *cache, const Game *game,
+                                      int mover_idx) {
   const KWG *parent_kwg = game_get_effective_kwg(game, mover_idx);
+  const uint64_t key = peg_board_signature(game);
+  cpthread_mutex_lock(&cache->mutex);
+  uint32_t slot = peg_prune_cache_find(cache, key);
+  const bool is_new_board = cache->keys[slot] == 0;
+  if (is_new_board && cache->count < PEG_PRUNE_CACHE_MAX_BOARDS) {
+    cache->keys[slot] = key;
+    cache->count++;
+  }
+  const KWG *cached_kwg = cache->values[slot];
+  cpthread_mutex_unlock(&cache->mutex);
+  if (is_new_board) {
+    return parent_kwg;
+  }
+  if (cached_kwg != NULL) {
+    return cached_kwg;
+  }
+
   DictionaryWordList *word_list = dictionary_word_list_create();
   peg_generate_possible_words(game, parent_kwg, word_list);
-  KWG *built = make_kwg_from_words_small(word_list, KWG_MAKER_OUTPUT_GADDAG,
-                                         KWG_MAKER_MERGE_EXACT);
+  KWG *built_kwg = make_kwg_from_words_small(word_list, KWG_MAKER_OUTPUT_GADDAG,
+                                             KWG_MAKER_MERGE_EXACT);
   dictionary_word_list_destroy(word_list);
 
   cpthread_mutex_lock(&cache->mutex);
-  slot = (uint32_t)key & mask;
-  while (cache->keys[slot] != 0) {
-    if (cache->keys[slot] == key) { // another worker built it first
-      const KWG *other = cache->values[slot];
-      cpthread_mutex_unlock(&cache->mutex);
-      kwg_destroy(built);
-      return other;
-    }
-    slot = (slot + 1) & mask;
+  slot = peg_prune_cache_find(cache, key);
+  cached_kwg = cache->values[slot];
+  if (cached_kwg == NULL) {
+    cache->values[slot] = built_kwg;
   }
-  if (cache->count >= cache->capacity - 1) {
-    cpthread_mutex_unlock(&cache->mutex);
-    kwg_destroy(built);
-    return parent_kwg;
-  }
-  cache->keys[slot] = key;
-  cache->values[slot] = built;
-  cache->count++;
   cpthread_mutex_unlock(&cache->mutex);
-  return built;
+  if (cached_kwg != NULL) { // another worker built it first
+    kwg_destroy(built_kwg);
+    return cached_kwg;
+  }
+  return built_kwg;
 }
 
 // ----- Nested pre-endgame lookahead (PegArgs.nested_enabled) ----------------
@@ -2049,7 +2066,7 @@ static const KWG *peg_prune_cache_get(PegPruneCache *cache, const Game *game,
 static double peg_inner_cascade(PegWorker *worker, Game *game, int depth,
                                 int outer_fidelity, const PegStop *stop);
 static double peg_inner_leaf(PegWorker *worker, Game *game, int stage_fidelity,
-                             int depth, int outer_fidelity,
+                             int depth, int outer_fidelity, int32_t enough,
                              const PegStop *stop);
 static double peg_nested_best_reply(PegWorker *worker, Game *game,
                                     int stage_fidelity, int depth,
@@ -2099,9 +2116,14 @@ static int32_t peg_nested_floor(PegWorker *worker, const Game *game,
 // deep forced outplay is searched in full -- while 0 ties the depth to the
 // per-stage lookahead, which is cheaper but understates the spread of any
 // outplay deeper than that lookahead.
+//
+// A value of `enough` (PEG_VALUE_NEEDED_EXACTLY = none) or more need not be
+// exact: the caller only needs to know that it is at least that. A null window
+// answers that for a fraction of what the value costs, and a value below
+// `enough` is then searched for in full, as if it had not been asked.
 static int32_t peg_nested_endgame_value(PegWorker *worker, Game *game,
                                         int on_turn, int lookahead,
-                                        const PegStop *stop) {
+                                        int32_t enough, const PegStop *stop) {
   int plies = worker->nested_emptier_ply_cap > 0
                   ? worker->nested_emptier_ply_cap
                   : lookahead;
@@ -2132,10 +2154,36 @@ static int32_t peg_nested_endgame_value(PegWorker *worker, Game *game,
       worker->first_win, /*first_win_fallback_moves=*/0,
       /*use_initial_window=*/false, /*initial_alpha=*/0, /*initial_beta=*/0,
       stop->deadline_ns, /*actual_move=*/NULL, &ea);
+  // A first-win value is read for its sign alone.
+  ea.first_win_probe = worker->first_win_probe;
   ea.stop_fn = peg_stop_cancelled;
   ea.stop_data = stop;
+  // Each worker's endgame context lasts one PEG solve.
+  ea.solves_share_lexica = true;
   // Leaf playouts rank plays by static equity, as PEG's greedy playouts do.
   ea.static_leaf_playouts = true;
+  const Player *me = game_get_player(game, on_turn);
+  const Player *op = game_get_player(game, 1 - on_turn);
+  const int32_t lead =
+      equity_to_int(player_get_score(me) - player_get_score(op));
+  if (enough != PEG_VALUE_NEEDED_EXACTLY && !worker->first_win) {
+    ea.use_initial_window = true;
+    ea.initial_alpha = enough - 1;
+    ea.initial_beta = enough;
+    ea.window_answer_only = true;
+    endgame_results_reset(worker->eg_results);
+    endgame_solve_inline(&worker->eg_ctx, &ea, worker->eg_results);
+    if (endgame_results_get_depth(worker->eg_results, ENDGAME_RESULT_BEST) >=
+        plies) {
+      const int32_t bound = lead + endgame_results_get_value(
+                                       worker->eg_results, ENDGAME_RESULT_BEST);
+      if (bound >= enough) {
+        return bound;
+      }
+    }
+    ea.use_initial_window = false;
+    ea.window_answer_only = false;
+  }
   endgame_results_reset(worker->eg_results);
   endgame_solve_inline(&worker->eg_ctx, &ea, worker->eg_results);
   if (endgame_results_get_depth(worker->eg_results, ENDGAME_RESULT_BEST) < 0) {
@@ -2145,10 +2193,6 @@ static int32_t peg_nested_endgame_value(PegWorker *worker, Game *game,
   }
   const int32_t eg_val =
       endgame_results_get_value(worker->eg_results, ENDGAME_RESULT_BEST);
-  const Player *me = game_get_player(game, on_turn);
-  const Player *op = game_get_player(game, 1 - on_turn);
-  const int32_t lead =
-      equity_to_int(player_get_score(me) - player_get_score(op));
   return lead + eg_val; // on_turn is on move, so eg_val is its future delta
 }
 
@@ -2172,11 +2216,15 @@ typedef struct PegNestScenarioJob {
   int depth;
   int outer_fidelity;
   const PegStop *stop;
-  double mover_spread; // result (mover-perspective leaf value)
+  PegNestCutoff *cutoff; // the candidate's (NULL = none)
+  double mover_spread;   // result (mover-perspective leaf value)
 } PegNestScenarioJob;
 
 static void peg_nest_scenario_worker_fn(void *arg, int worker_idx) {
   PegNestScenarioJob *job = (PegNestScenarioJob *)arg;
+  if (job->cutoff != NULL && peg_nest_cutoff_is_cut(job->cutoff)) {
+    return;
+  }
   PegWorker *worker = &job->workers[worker_idx];
   PegNestFrame *frame = peg_nest_acquire(worker);
   Game *sub = peg_make_post_cand_game_into(
@@ -2185,10 +2233,13 @@ static void peg_nest_scenario_worker_fn(void *arg, int worker_idx) {
       job->bag_remaining, /*known_opp=*/NULL);
   const double child =
       peg_inner_leaf(worker, sub, job->stage_fidelity, job->depth,
-                     job->outer_fidelity, job->stop);
+                     job->outer_fidelity, PEG_VALUE_NEEDED_EXACTLY, job->stop);
   const int child_turn = game_get_player_on_turn_index(sub);
   job->mover_spread = (child_turn == job->mover_idx) ? child : -child;
   peg_nest_release(worker, frame);
+  if (job->cutoff != NULL) {
+    peg_nest_cutoff_add(job->cutoff, job->weight, job->mover_spread);
+  }
 }
 
 // Collects one inner candidate's scenarios as a growable job array, to be run
@@ -2238,6 +2289,7 @@ static void peg_nest_push_job(PegNestCtx *nc, const MachineLetter *mover_drawn,
   job->depth = nc->depth;
   job->outer_fidelity = nc->outer_fidelity;
   job->stop = nc->stop;
+  job->cutoff = NULL;
   job->mover_spread = 0.0;
 }
 
@@ -2317,12 +2369,18 @@ static int peg_nested_stride_for_bag(const PegWorker *worker, int bag) {
 // Collects the scenarios as jobs, runs them across the pool (or inline when
 // there is no pool / a single scenario), and reduces the weighted average:
 // rounded to whole points for exact spreads, unrounded under first-win, where
-// the scenario values are -1, 0 and +1.
+// the scenario values are -1, 0 and +1. With `best` (NULL = always score it in
+// full), a candidate that cannot win stops early, for a value below every
+// other.
 static double peg_nested_cand_value(PegWorker *worker, const Game *parent_game,
                                     int mover_idx, const Move *cand,
                                     const uint8_t *unseen, int ld_size,
                                     int stage_fidelity, int depth,
-                                    int outer_fidelity, const PegStop *stop) {
+                                    int outer_fidelity, PegNestBest *best,
+                                    int cand_idx, const PegStop *stop) {
+  if (best != NULL && peg_nest_best_beats(best, 1.0, cand_idx)) {
+    return PEG_NEST_CUT_VALUE;
+  }
   const int bag = bag_get_letters(game_get_bag(parent_game));
   const int tiles_played = move_get_tiles_played(cand);
   const int k_drawn = tiles_played < bag ? tiles_played : bag;
@@ -2357,6 +2415,22 @@ static double peg_nested_cand_value(PegWorker *worker, const Game *parent_game,
   MachineLetter bag_remaining[PEG_MAX_BAG + 1];
   peg_nest_enum_splits(&nc, 0, k_drawn, bag_rem, 1, mover_drawn, 0,
                        bag_remaining, 0);
+  int64_t weight_sum = 0;
+  for (int job_idx = 0; job_idx < nc.n_jobs; job_idx++) {
+    weight_sum += nc.jobs[job_idx].weight;
+  }
+  PegNestCutoff cutoff;
+  peg_nest_cutoff_init(&cutoff, best, cand_idx, weight_sum);
+  const PegStop cand_stop = {.deadline_ns = stop->deadline_ns,
+                             .cutoff = NULL,
+                             .finished = &cutoff.cut,
+                             .parent = stop};
+  if (best != NULL) {
+    for (int job_idx = 0; job_idx < nc.n_jobs; job_idx++) {
+      nc.jobs[job_idx].cutoff = &cutoff;
+      nc.jobs[job_idx].stop = &cand_stop;
+    }
+  }
   if (worker->nest_pool != NULL && nc.n_jobs > 1) {
     void **ptrs = malloc_or_die((size_t)nc.n_jobs * sizeof(void *));
     for (int job_idx = 0; job_idx < nc.n_jobs; job_idx++) {
@@ -2376,10 +2450,8 @@ static double peg_nested_cand_value(PegWorker *worker, const Game *parent_game,
       peg_nest_scenario_worker_fn(&nc.jobs[job_idx], worker->nest_worker_idx);
     }
   }
-  int64_t weight_sum = 0;
   double value_weight = 0.0;
   for (int job_idx = 0; job_idx < nc.n_jobs; job_idx++) {
-    weight_sum += nc.jobs[job_idx].weight;
     value_weight +=
         (double)nc.jobs[job_idx].weight * nc.jobs[job_idx].mover_spread;
   }
@@ -2389,7 +2461,13 @@ static double peg_nested_cand_value(PegWorker *worker, const Game *parent_game,
     return peg_nested_result(
         worker, peg_nested_floor(worker, parent_game, mover_idx, stop));
   }
+  if (peg_nest_cutoff_is_cut(&cutoff)) {
+    return PEG_NEST_CUT_VALUE;
+  }
   const double avg = value_weight / (double)weight_sum;
+  if (best != NULL) {
+    peg_nest_best_add(best, avg, cand_idx);
+  }
   if (worker->first_win) {
     return avg;
   }
@@ -2399,8 +2477,9 @@ static double peg_nested_cand_value(PegWorker *worker, const Game *parent_game,
 // Score one scenario's fully-resolved game (on-turn perspective): terminal
 // score; stop/seed -> greedy floor; emptier -> exact endgame at stage_fidelity;
 // non-emptier -> a deeper inner peg if recursion depth remains, else greedy.
+// `enough` is as in peg_nested_endgame_value.
 static double peg_inner_leaf(PegWorker *worker, Game *game, int stage_fidelity,
-                             int depth, int outer_fidelity,
+                             int depth, int outer_fidelity, int32_t enough,
                              const PegStop *stop) {
   const int on_turn = game_get_player_on_turn_index(game);
   if (game_get_game_end_reason(game) != GAME_END_REASON_NONE) {
@@ -2415,8 +2494,8 @@ static double peg_inner_leaf(PegWorker *worker, Game *game, int stage_fidelity,
   }
   if (bag_get_letters(game_get_bag(game)) == 0) {
     return peg_nested_result(
-        worker,
-        peg_nested_endgame_value(worker, game, on_turn, stage_fidelity, stop));
+        worker, peg_nested_endgame_value(worker, game, on_turn, stage_fidelity,
+                                         enough, stop));
   }
   if (worker->nested_pessimistic && on_turn != worker->root_mover_idx) {
     return peg_nested_best_reply(worker, game, stage_fidelity, depth,
@@ -2431,10 +2510,12 @@ static double peg_inner_leaf(PegWorker *worker, Game *game, int stage_fidelity,
 
 // The on-turn player's value of `cand` on this scenario's actual racks and
 // bag: the play is made, its draw taken from the bag in order, and the
-// position after it valued as any nested leaf.
+// position after it valued as any nested leaf. The value is exact unless it is
+// at most *to_beat (NULL = always exact), when all it says is that it is.
 static double peg_nested_play_actual(PegWorker *worker, const Game *game,
                                      const Move *cand, int stage_fidelity,
                                      int depth, int outer_fidelity,
+                                     const double *to_beat,
                                      const PegStop *stop) {
   const int chooser = game_get_player_on_turn_index(game);
   PegNestFrame *frame = peg_nest_acquire(worker);
@@ -2444,9 +2525,12 @@ static double peg_nested_play_actual(PegWorker *worker, const Game *game,
     game_copy(frame->game, game);
   }
   play_move(cand, frame->game, NULL);
-  const double value = peg_inner_leaf(worker, frame->game, stage_fidelity,
-                                      depth, outer_fidelity, stop);
   const int next = game_get_player_on_turn_index(frame->game);
+  const int32_t enough = to_beat != NULL && next != chooser
+                             ? -(int32_t)*to_beat
+                             : PEG_VALUE_NEEDED_EXACTLY;
+  const double value = peg_inner_leaf(worker, frame->game, stage_fidelity,
+                                      depth, outer_fidelity, enough, stop);
   peg_nest_release(worker, frame);
   return next == chooser ? value : -value;
 }
@@ -2603,10 +2687,16 @@ typedef struct PegNestReplies {
 static void peg_nest_reply_item_fn(PegNestLoop *loop, PegWorker *worker,
                                    int reply_idx) {
   PegNestReplies *search = (PegNestReplies *)loop->data;
+  // Only the best value counts, so a reply no better than one already valued
+  // need only be shown to be that.
+  cpthread_mutex_lock(&search->best_mutex);
+  const bool any = search->any;
+  const double to_beat = search->best;
+  cpthread_mutex_unlock(&search->best_mutex);
   const double value = peg_nested_play_actual(
       worker, search->game, move_list_get_move(search->replies, reply_idx),
       search->stage_fidelity, search->depth, search->outer_fidelity,
-      &loop->item_stop);
+      any ? &to_beat : NULL, &loop->item_stop);
   cpthread_mutex_lock(&search->best_mutex);
   if (!search->any || value > search->best) {
     search->best = value;
@@ -2686,6 +2776,7 @@ typedef struct PegNestStage {
   int stage_fidelity;
   int depth;
   int outer_fidelity;
+  PegNestBest *best; // see peg_nested_cand_value
 } PegNestStage;
 
 static void peg_nest_stage_item_fn(PegNestLoop *loop, PegWorker *worker,
@@ -2695,8 +2786,8 @@ static void peg_nest_stage_item_fn(PegNestLoop *loop, PegWorker *worker,
       move_list_get_move(stage->cand_moves, stage->idx[cand_idx]);
   stage->val[cand_idx] = peg_nested_cand_value(
       worker, stage->game, stage->on_turn, cand, stage->unseen, stage->ld_size,
-      stage->stage_fidelity, stage->depth, stage->outer_fidelity,
-      &loop->item_stop);
+      stage->stage_fidelity, stage->depth, stage->outer_fidelity, stage->best,
+      cand_idx, &loop->item_stop);
 }
 
 // Staged cascade over the on-turn player's candidates: seed the field by static
@@ -2789,6 +2880,8 @@ static bool peg_inner_cascade_choose(PegWorker *worker, Game *game, int depth,
       break;
     }
     const int stage_fidelity = 2 + stage_idx; // rising endgame fidelity / stage
+    PegNestBest best;
+    peg_nest_best_init(&best);
     PegNestStage stage = {
         .game = game,
         .on_turn = on_turn,
@@ -2800,6 +2893,10 @@ static bool peg_inner_cascade_choose(PegWorker *worker, Game *game, int depth,
         .stage_fidelity = stage_fidelity,
         .depth = depth,
         .outer_fidelity = outer_fidelity,
+        .best = worker->first_win && worker->nested_score_actual &&
+                        stage_idx + 1 == n_stages
+                    ? &best
+                    : NULL,
     };
     field_n = peg_nest_loop_run(peg_nest_stage_item_fn, &stage, worker, field_n,
                                 /*reentrant=*/true, stop);
@@ -2853,7 +2950,7 @@ static double peg_inner_cascade(PegWorker *worker, Game *game, int depth,
     // The choice was made from what this player can see; its value is what it
     // does on the scenario at hand.
     return peg_nested_play_actual(worker, game, &choice, 1 + n_stages, depth,
-                                  outer_fidelity, stop);
+                                  outer_fidelity, /*to_beat=*/NULL, stop);
   }
   return best_val;
 }
@@ -2976,7 +3073,7 @@ static double peg_hoisted_reply(PegWorker *worker, PegChoiceCache *cache,
     return best_val;
   }
   return peg_nested_play_actual(worker, game, &choice, 1 + n_stages, depth,
-                                outer_fidelity, stop);
+                                outer_fidelity, /*to_beat=*/NULL, stop);
 }
 
 // Evaluate the leaf of one fully-resolved scenario (a specific post-cand game).
@@ -3043,19 +3140,19 @@ static int32_t peg_eval_leaf(PegEvalCtx *ctx, Game *game) {
   // turn, so the solved value is from the on-turn player's perspective; fold
   // it into the mover lead accordingly.
   //
-  // Chained re-prune: install this candidate's tighter pruned KWG (built once
-  // per board, chained off the root prune already on the game) for the endgame
-  // to use. The existing (parent) cross-sets are kept as-is and NOT
-  // regenerated: narrowing the word list only removes words, and the parent
-  // cross-sets already agree with the leaf's on every rack-playable letter (any
-  // perpendicular word a rack tile forms is itself playable, hence in the leaf
-  // KWG too), so the looser parent cross-sets gate the exact same legal moves.
+  // Chained re-prune: install this candidate's tighter pruned KWG, when its
+  // board has come up before (see peg_prune_cache_get), for the endgame to use.
+  // It is chained off the root prune already on the game. The existing (parent)
+  // cross-sets are kept as-is and NOT regenerated: narrowing the word list only
+  // removes words, and the parent cross-sets already agree with the leaf's on
+  // every rack-playable letter (any perpendicular word a rack tile forms is
+  // itself playable, hence in the leaf KWG too), so the looser parent
+  // cross-sets gate the exact same legal moves.
   //
-  // Only worth it for >=2-ply searches: a tighter KWG speeds up move
-  // generation, so the gain scales with how many move-gens the endgame runs. At
-  // 1 ply there are too few to amortize the build. (The default cascade only
-  // ever uses 2..6-ply exact leaves, so this is a robustness guard for custom
-  // configs.)
+  // Only for >=2-ply searches: a tighter KWG speeds up move generation, so the
+  // gain scales with how many move-gens the endgame runs. At 1 ply there are
+  // too few to amortize the build. (The default cascade only ever uses 2..6-ply
+  // exact leaves, so this is a robustness guard for custom configs.)
   if (ctx->fidelity_plies >= 2 && peg_prunes_words(game)) {
     const KWG *leaf_kwg =
         peg_prune_cache_get(ctx->worker->prune_cache, game, ctx->mover_idx);
@@ -3084,10 +3181,13 @@ static int32_t peg_eval_leaf(PegEvalCtx *ctx, Game *game) {
       /*initial_alpha=*/0, /*initial_beta=*/0, ctx->deadline_ns,
       /*actual_move=*/NULL, &ea);
   const PegStop stop = {ctx->deadline_ns, ctx->cutoff, NULL, NULL};
+  // A first-win value is read for its sign alone.
+  ea.first_win_probe = ctx->worker->first_win_probe;
   ea.stop_fn = peg_stop_cancelled;
   ea.stop_data = &stop;
   // As in peg_nested_endgame_value.
   ea.static_leaf_playouts = true;
+  ea.solves_share_lexica = true;
   endgame_results_reset(ctx->worker->eg_results);
   endgame_solve_inline(&ctx->worker->eg_ctx, &ea, ctx->worker->eg_results);
   // If the solver was interrupted before completing any search depth (depth
@@ -5480,7 +5580,6 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   shared_eg_tt.tt = args->shared_endgame_tt;
   shared_eg_tt.fraction = peg_endgame_table_fraction(args->tt_fraction_of_mem,
                                                      n_scratch, max_tables);
-  shared_eg_tt.zero_threads = n_threads;
   shared_eg_tt.owned = args->shared_endgame_tt == NULL;
   // One prune cache shared by every worker (cross-worker board reuse).
   PegPruneCache *prune_cache = peg_prune_cache_create();
@@ -5504,6 +5603,7 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
         args->disable_best_reply_shortcuts;
     workers[worker_idx].first_win = args->first_win;
     workers[worker_idx].exact_spread = args->exact_spread;
+    workers[worker_idx].first_win_probe = false;
     workers[worker_idx].reply_cache = calloc_or_die(1, sizeof(PegReplyCache));
     // Nested-PEG lookahead config + free-list scratch.
     workers[worker_idx].thread_control = args->thread_control;
@@ -5742,6 +5842,7 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
           (args->first_win_intermediate && !exhaustive && !last_stage);
       for (int worker_idx = 0; worker_idx < n_scratch; worker_idx++) {
         workers[worker_idx].first_win = stage_first_win;
+        workers[worker_idx].first_win_probe = stage_first_win && exhaustive;
       }
       int keep = live_count < counts[stage_idx - 1] ? live_count
                                                     : counts[stage_idx - 1];

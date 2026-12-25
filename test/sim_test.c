@@ -252,7 +252,7 @@ void test_sim_single_iteration(void) {
 // shuffle by RACK_SIZE until they wrap around, from an opening rack one per
 // RACK_SIZE of the other letters, rounded up. The budget and the iteration
 // count both count rollouts, so a budget of 40 cycles' rollouts runs exactly
-// 40 cycles. A minimum below two cycles still gives every play two.
+// 40 cycles. A minimum below one cycle still gives every play one.
 void test_sim_bag_cycle(void) {
   Config *config = config_create_or_die(
       "set -lex NWL20 -wmp true -s1 score -s2 score -r1 all -r2 all "
@@ -282,7 +282,7 @@ void test_sim_bag_cycle(void) {
   for (int play_idx = 0; play_idx < num_plays; play_idx++) {
     const uint64_t num_rollouts = simmed_play_get_num_rollouts(
         sim_results_get_simmed_play(sim_results, play_idx));
-    assert(num_rollouts >= 2 * (uint64_t)rotations);
+    assert(num_rollouts >= (uint64_t)rotations);
     play_rollouts += num_rollouts;
     if (num_rollouts < min_play_rollouts) {
       min_play_rollouts = num_rollouts;
@@ -425,6 +425,8 @@ void test_sim_time_limit(void) {
   config_destroy(config);
 }
 
+// A sim whose plays are all similar ends, with no stopping threshold. On an
+// empty board it tells them apart until it reaches its limit.
 void test_all_plays_are_similar(void) {
   Config *config = config_create_or_die(
       "set -lex NWL20 -wmp true -s1 score -s2 score -r1 all -r2 all "
@@ -456,8 +458,267 @@ void test_all_plays_are_similar(void) {
   cpthread_join(thread);
 
   assert(status == ERROR_STATUS_SUCCESS);
-  assert(bai_result_get_status(sim_results_get_bai_result(
-             config_get_sim_results(config))) == BAI_RESULT_STATUS_THRESHOLD);
+  assert(bai_result_get_status(
+             sim_results_get_bai_result(config_get_sim_results(config))) ==
+         BAI_RESULT_STATUS_SAMPLE_LIMIT);
+  config_destroy(config);
+}
+
+// Without a stopping threshold, similar plays are still told apart by their
+// samples, however few each play gets to start with: neither is left at its
+// minimum.
+static void test_sim_similar_plays_without_threshold(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-plies 2 -minp 1 -threads 2 -it 4000 -scond none -sbagcycle false");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP);
+  load_and_exec_config_or_die(config, "rack AGGJRUW");
+  load_and_exec_config_or_die(config, "addmoves 8F GJU,8F JUG,8G JUG");
+  for (int seed = 1; seed <= 8; seed++) {
+    char *set_seed = get_formatted_string("set -seed %d", seed);
+    load_and_exec_config_or_die(config, set_seed);
+    free(set_seed);
+    load_and_exec_config_or_die(config, "sim");
+    const SimResults *sim_results = config_get_sim_results(config);
+    for (int play_idx = 0; play_idx < 3; play_idx++) {
+      const SimmedPlay *simmed_play =
+          sim_results_get_simmed_play(sim_results, play_idx);
+      if (move_get_col_start(simmed_play_get_move(simmed_play)) == 5) {
+        assert(simmed_play_get_num_rollouts(simmed_play) >= 100);
+      }
+    }
+  }
+  config_destroy(config);
+}
+
+// A sim with no stopping threshold ends once its plays are all similar and the
+// samples show them to be close.
+static void test_sim_close_plays_without_threshold(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-plies 2 -minp 1 -threads 2 -it 20000 -scond none -seed 5 "
+      "-prunemargin 5");
+  load_and_exec_config_or_die(
+      config,
+      "cgp 7V1GOMUTI/7R3A3/6ROLLERS2/7U2PI3/10EE3/7BIZES3/4JOKY7/"
+      "3BONIE7/2HOE10/15/15/15/15/15/15 AACDHII/ 193/141 0 -lex CSW21;");
+  load_and_exec_config_or_die(config, "addmoves 10A CHAI,10A CHIA");
+  load_and_exec_config_or_die(config, "sim");
+  const SimResults *sim_results = config_get_sim_results(config);
+  assert(bai_result_get_status(sim_results_get_bai_result(sim_results)) ==
+         BAI_RESULT_STATUS_THRESHOLD);
+  for (int play_idx = 0; play_idx < 2; play_idx++) {
+    assert(simmed_play_get_num_rollouts(
+               sim_results_get_simmed_play(sim_results, play_idx)) >= 100);
+  }
+  config_destroy(config);
+}
+
+// The play a sim ranks first is never marked as ruled out, nor is one it was
+// told not to prune, though the sim stopped with another play in the lead.
+static void test_sim_best_play_is_not_ruled_out(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-plies 2 -minp 1 -threads 2 -it 20000 -scond 99 -prunemargin 5");
+  load_and_exec_config_or_die(
+      config,
+      "cgp 7V1GOMUTI/7R3A3/6ROLLERS2/7U2PI3/10EE3/7BIZES3/4JOKY7/"
+      "3BONIE7/2HOE10/15/15/15/15/15/15 AACDHII/ 193/141 0 -lex CSW21;");
+  load_and_exec_config_or_die(config, "addmoves 10A CHAI,10A CHIA");
+  for (int seed = 1; seed <= 20; seed++) {
+    char *set_seed = get_formatted_string("set -seed %d", seed);
+    load_and_exec_config_or_die(config, set_seed);
+    free(set_seed);
+    load_and_exec_config_or_die(config, "snoprune -, 10A CHAI, 10A CHIA");
+    const SimResults *sim_results = config_get_sim_results(config);
+    assert(bai_result_get_status(sim_results_get_bai_result(sim_results)) ==
+           BAI_RESULT_STATUS_THRESHOLD);
+    for (int play_idx = 0; play_idx < 2; play_idx++) {
+      assert(!simmed_play_get_is_close_to_best(
+          sim_results_get_simmed_play(sim_results, play_idx)));
+    }
+  }
+  // A player so far ahead that every play wins: the plays rank by equity.
+  load_and_exec_config_or_die(
+      config,
+      "cgp 7V1GOMUTI/7R3A3/6ROLLERS2/7U2PI3/10EE3/7BIZES3/4JOKY7/"
+      "3BONIE7/2HOE10/15/15/15/15/15/15 AACDHII/ 893/141 0 -lex CSW21;");
+  load_and_exec_config_or_die(config, "addmoves 10A CHAI,10A CHIA");
+  for (int seed = 1; seed <= 8; seed++) {
+    char *set_seed =
+        get_formatted_string("set -uspread 0 -certainmargin 0 -seed %d", seed);
+    load_and_exec_config_or_die(config, set_seed);
+    free(set_seed);
+    load_and_exec_config_or_die(config, "sim");
+    const SimResults *sim_results = config_get_sim_results(config);
+    assert(bai_result_get_status(sim_results_get_bai_result(sim_results)) ==
+           BAI_RESULT_STATUS_THRESHOLD);
+    assert(!simmed_play_get_is_close_to_best(sim_results_get_simmed_play(
+        sim_results, sim_results_get_best_move_index(sim_results))));
+  }
+  config_destroy(config);
+}
+
+// A big lead or deficit, with spread counted, puts every play's value near 1 or
+// 0. The plays still differ, and take no more telling apart than in a close
+// game.
+static void test_sim_lopsided_game_with_spread(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-plies 2 -threads 2 -it 20000 -tlim 0 -scond 99 -numplays 15 -seed 3");
+  const char *scores[] = {"460/240", "240/460"};
+  for (int score_idx = 0; score_idx < 2; score_idx++) {
+    char *cgp =
+        get_formatted_string("cgp "
+                             "15/15/15/15/15/15/12BOA/6VOX1ATONY/7FIVER3/11E3/"
+                             "8MOANED1/7QI2C3/8MU1H3/15/15 AAIRSSU/ %s 0",
+                             scores[score_idx]);
+    load_and_exec_config_or_die(config, cgp);
+    free(cgp);
+    load_and_exec_config_or_die(config, "gen");
+    load_and_exec_config_or_die(config, "sim");
+    assert(bai_result_get_status(sim_results_get_bai_result(
+               config_get_sim_results(config))) == BAI_RESULT_STATUS_THRESHOLD);
+  }
+  config_destroy(config);
+}
+
+// Once a win is certain, every play that also always wins has enough samples to
+// be ranked by its equity, however many there are.
+static void test_sim_certain_win_ranks_every_play(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-plies 2 -threads 2 -it 1000000 -tlim 0 -scond 99 -numplays 200 "
+      "-uspread 0 -seed 3");
+  load_and_exec_config_or_die(
+      config,
+      "cgp "
+      "15/4EN9/4NONVIRILE2/3ADO9/3WOK9/3AW10/4E10/3CRAAlED5/4S1XI7/5YEP1GOR3/"
+      "2JIBE1EUOI4/1SAFE10/2IF2ACErBER2/GUL1TUM8/2STERILE6 ADDIPYZ/ 800/200 0");
+  load_and_exec_config_or_die(config, "gen");
+  load_and_exec_config_or_die(config, "sim");
+  const SimResults *sim_results = config_get_sim_results(config);
+  assert(bai_result_get_status(sim_results_get_bai_result(sim_results)) ==
+         BAI_RESULT_STATUS_WIN_PCT_CUTOFF);
+  int num_winning = 0;
+  for (int play_idx = 0;
+       play_idx < sim_results_get_number_of_plays(sim_results); play_idx++) {
+    const SimmedPlay *simmed_play =
+        sim_results_get_simmed_play(sim_results, play_idx);
+    if (simmed_play_get_is_dominated(simmed_play) ||
+        simmed_play_get_exact_win_pct_mean(simmed_play) < 1.0) {
+      continue;
+    }
+    num_winning++;
+    assert(stat_get_num_samples(simmed_play_get_win_pct_stat(simmed_play)) >=
+           BAI_MIN_PROVEN_SAMPLES);
+  }
+  // Too many for the samples that show the best one to win to cover them all.
+  assert(num_winning > 100);
+  config_destroy(config);
+}
+
+// With nothing to compare it to, a play is still sampled enough to report.
+static void test_sim_only_play_is_sampled(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-plies 2 -threads 2 -it 20000 -tlim 0 -scond 99 -numplays 1");
+  load_and_exec_config_or_die(
+      config, "cgp "
+              "15/15/15/15/15/15/12BOA/6VOX1ATONY/7FIVER3/11E3/8MOANED1/7QI2C3/"
+              "8MU1H3/15/15 AAIRSSU/ 240/240 0");
+  load_and_exec_config_or_die(config, "gen");
+  load_and_exec_config_or_die(config, "sim");
+  const SimResults *sim_results = config_get_sim_results(config);
+  assert(sim_results_get_number_of_plays(sim_results) == 1);
+  assert(bai_result_get_status(sim_results_get_bai_result(sim_results)) ==
+         BAI_RESULT_STATUS_THRESHOLD);
+  assert(stat_get_num_samples(simmed_play_get_win_pct_stat(
+             sim_results_get_simmed_play(sim_results, 0))) >=
+         BAI_MIN_PROVEN_SAMPLES);
+  config_destroy(config);
+}
+
+static void assert_prune_options(const BAIPruneOptions *prune_options,
+                                 const double certain_pct,
+                                 const double similar_pct,
+                                 const uint64_t similar_samples) {
+  assert(within_epsilon(100.0 * prune_options->certain_margin, certain_pct));
+  assert(within_epsilon(100.0 * prune_options->similar_margin, similar_pct));
+  assert(prune_options->similar_samples == similar_samples);
+}
+
+// Asserts what a sim's options and each autoplay player's are.
+static void assert_config_prune_options(const Config *config,
+                                        const double expected[3][3]) {
+  SimArgs sim_args[3];
+  config_fill_sim_args(config, NULL, NULL, NULL, NULL, &sim_args[0]);
+  config_fill_autoplay_player_sim_args(config, 0, &sim_args[1]);
+  config_fill_autoplay_player_sim_args(config, 1, &sim_args[2]);
+  for (int args_idx = 0; args_idx < 3; args_idx++) {
+    assert_prune_options(&sim_args[args_idx].bai_options.prune_options,
+                         expected[args_idx][0], expected[args_idx][1],
+                         (uint64_t)expected[args_idx][2]);
+  }
+}
+
+// The pruning settings reach sims and each autoplay player: the shared ones
+// set all three, and each player's own then override them.
+static void test_sim_prune_settings(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp false -s1 equity -s2 equity -r1 all -r2 all");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP);
+  load_and_exec_config_or_die(config, "rack AGGJRUW");
+  load_and_exec_config_or_die(config, "gen");
+  const double defaults[3][3] = {
+      {0.5, 0.1, 100}, {0.5, 0.1, 100}, {0.5, 0.1, 100}};
+  assert_config_prune_options(config, defaults);
+  load_and_exec_config_or_die(
+      config, "set -certainmargin 1 -prunemargin 0 -prunesamples 7 "
+              "-certainmargin1 2 -prunemargin2 100 -prunesamples2 9");
+  const double given[3][3] = {{1, 0, 7}, {2, 0, 7}, {1, 100, 9}};
+  assert_config_prune_options(config, given);
+  load_and_exec_config_or_die(
+      config, "set -certainmargin2 3 -prunemargin1 4 -prunesamples1 5");
+  const double per_player[3][3] = {{1, 0, 7}, {2, 4, 5}, {3, 100, 9}};
+  assert_config_prune_options(config, per_player);
+  config_destroy(config);
+}
+
+// A play that is similar to the best one is ruled out when the samples show it
+// to be no better by more than the margin, and marked, but never on an empty
+// board.
+static void test_sim_similar_plays(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-plies 2 -minp 1 -threads 2 -it 4000 -scond 99 -seed 5 -prunemargin 5");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP);
+  load_and_exec_config_or_die(config, "rack AGGJRUW");
+  load_and_exec_config_or_die(config, "addmoves 8F GJU,8F JUG");
+  load_and_exec_config_or_die(config, "sim");
+  const SimResults *sim_results = config_get_sim_results(config);
+  assert(bai_result_get_status(sim_results_get_bai_result(sim_results)) ==
+         BAI_RESULT_STATUS_SAMPLE_LIMIT);
+
+  for (int play_idx = 0; play_idx < 2; play_idx++) {
+    assert(!simmed_play_get_is_close_to_best(
+        sim_results_get_simmed_play(sim_results, play_idx)));
+  }
+
+  load_and_exec_config_or_die(
+      config,
+      "cgp 7V1GOMUTI/7R3A3/6ROLLERS2/7U2PI3/10EE3/7BIZES3/4JOKY7/"
+      "3BONIE7/2HOE10/15/15/15/15/15/15 AACDHII/ 193/141 0 -lex CSW21;");
+  load_and_exec_config_or_die(config, "addmoves 10A CHAI,10A CHIA");
+  load_and_exec_config_or_die(config, "sim");
+  sim_results = config_get_sim_results(config);
+  assert(bai_result_get_status(sim_results_get_bai_result(sim_results)) ==
+         BAI_RESULT_STATUS_THRESHOLD);
+  const int best_idx = sim_results_get_best_move_index(sim_results);
+  for (int play_idx = 0; play_idx < 2; play_idx++) {
+    assert(simmed_play_get_is_close_to_best(sim_results_get_simmed_play(
+               sim_results, play_idx)) == (play_idx != best_idx));
+  }
   config_destroy(config);
 }
 
@@ -1141,10 +1402,11 @@ void test_sim_endgame(void) {
 // and 1 tile in the bag, a 1-ply rollout is one deterministic game: the
 // candidate, then static plays to the end. After the pass, the opponent's
 // reply (the last ply) empties the bag.
+// The minimum gives every play at least two bag cycles, which must agree.
 static void test_sim_finish_after_last_ply_empties_bag(void) {
   Config *config = config_create_or_die(
       "set -lex NWL20 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-threads 1 -plies 1 -numplays 6 -it 12 -minplayiterations 2 "
+      "-threads 1 -plies 1 -numplays 6 -it 200 -minplayiterations 28 "
       "-scond none -tlim 0 -seed 7 -sinfer false -sfinish true -lamc false "
       "-rlamc false -savesettings false -hr false");
   load_and_exec_config_or_die(
@@ -2422,6 +2684,14 @@ void test_sim(void) {
     test_sim_threshold();
     test_sim_time_limit();
     test_all_plays_are_similar();
+    test_sim_prune_settings();
+    test_sim_similar_plays();
+    test_sim_similar_plays_without_threshold();
+    test_sim_close_plays_without_threshold();
+    test_sim_best_play_is_not_ruled_out();
+    test_sim_lopsided_game_with_spread();
+    test_sim_certain_win_ranks_every_play();
+    test_sim_only_play_is_sampled();
     test_more_iterations();
     test_play_similarity();
     perf_test_multithread_sim();

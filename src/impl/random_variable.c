@@ -10,6 +10,7 @@
 #include "../ent/alias_method.h"
 #include "../ent/bag.h"
 #include "../ent/best_move_carry.h"
+#include "../ent/board.h"
 #include "../ent/cross_set_cache.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
@@ -26,15 +27,22 @@
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
 #include "../ent/win_pct.h"
+#include "../ent/wmp.h"
+#include "../ent/wmp_filter_view.h"
 #include "../ent/xoshiro.h"
 #include "../str/sim_string.h"
 #include "../util/io_util.h"
 #include "bai_logger.h"
 #include "census_rollout.h"
 #include "gameplay.h"
+#include "move_gen.h"
+#include "move_gen_base.h"
+#include "play_dominance.h"
 #include "rlamc.h"
+#include "rollout_wmp.h"
 #include <math.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -66,11 +74,21 @@ typedef double (*rvs_sample_into_record_func_t)(RandomVariables *,
 typedef void (*rvs_apply_record_func_t)(const RandomVariables *, const uint64_t,
                                         const void *);
 
+typedef bool (*rvs_dominated_func_t)(RandomVariables *, const int, const int);
+typedef void (*rvs_close_to_best_func_t)(RandomVariables *, const int,
+                                         const bool);
+
 struct RandomVariables {
   uint64_t num_rvs;
   atomic_uint_fast64_t total_samples;
   rvs_sample_func_t sample_func;
   rvs_similar_func_t similar_func;
+  // NULL when no arm can be known to be worth less than another.
+  rvs_dominated_func_t dominated_func;
+  // NULL when the results don't keep which arms were close to the best.
+  rvs_close_to_best_func_t close_to_best_func;
+  // See rvs_can_prune_similar.
+  bool can_prune_similar;
   rvs_destroy_data_func_t destroy_data_func;
   rvs_get_best_arm_index_func_t get_best_arm_index_func;
   rvs_next_seed_func_t next_seed_func;
@@ -82,8 +100,20 @@ struct RandomVariables {
   // Whether every arm's n-th sample uses the same seed (see
   // rvs_arms_share_seeds).
   bool arms_share_seeds;
+  // Whether every sample lies in [0, 1].
+  bool samples_are_unit;
+  // The share of every sample that is its win%, 1 when that is all it is. 0
+  // for samples that have none.
+  double win_pct_weight;
   void *data;
 };
+
+// The share of a sample that is its win%, given the weights of the win% and the
+// spread in it.
+static double win_pct_weight_with_spread(const double w_win_pct,
+                                         const double w_spread) {
+  return w_spread > 0.0 ? w_win_pct / (w_win_pct + w_spread) : 1.0;
+}
 
 // Draws a uniform value in [0, 1) from prng. Caller must hold whatever mutex
 // guards prng (see uniform_sample for the self-locking variant).
@@ -438,6 +468,17 @@ typedef struct SimmerWorker {
 // at its horizon (see SimArgs.finish_endgame); the game ends well before.
 enum { SIM_FINISH_MAX_PLIES = 40 };
 
+// What a sim's length is estimated from (see
+// simmer_expected_thread_generations): the rollouts of a sim that stops once it
+// is sure, about the median of default sims, the tiles a ply plays, and the
+// plies a thread plays in a second, fewer than the 60,000 of a fast desktop
+// core so that a slow one is not overrated.
+enum {
+  SIMMER_ROLLOUTS_TO_THRESHOLD = 30000,
+  SIMMER_TILES_PER_PLY = 5,
+  SIMMER_PLIES_PER_SECOND = 25000,
+};
+
 // The step of a simulation worker's cross set salt: odd, so a worker's
 // salts do not repeat.
 static const uint64_t SIMMER_CROSS_SET_SALT_STEP = 0xD1B54A32D192ED03ULL;
@@ -455,6 +496,9 @@ typedef struct Simmer {
   double utility_spread_scale;
   ThreadControl *thread_control;
   SimResults *sim_results;
+  // The game the plays are made in, which does not change during the sim.
+  // Owned by the caller.
+  const Game *root_game;
   // The best moves the current simulation's playouts found, by rack, shared
   // by all of its workers.
   BestMoveCarry *best_move_carry;
@@ -462,10 +506,13 @@ typedef struct Simmer {
   CensusRollout *census_rollout;
   // The leaves of the pool of the tiles neither player has played, which
   // the sim's rollouts read when the mover's leave values are exact (see
-  // PoolLeaves), and a copy of the sim's game whose players have them, for
-  // the census: NULL for any other sim.
+  // PoolLeaves), and a copy of the sim's game whose players have them as the
+  // rollouts' do, for the census: NULL for any other sim.
   PoolLeaves *pool_leaves;
   Game *pool_leaves_game;
+  // The view of the players' wordmap that the workers' players have for this
+  // sim (see rollout_wmp.h): NULL when they have the wordmap itself.
+  WMPFilterView *rollout_wmp_view;
   // How SimArgs.rlamc_args's recursive rollouts are scored, and the args.
   RlamcEval rlamc_eval;
   RlamcArgs rlamc_args;
@@ -745,7 +792,7 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
   }
   if (simmer->use_census_rollout) {
     census_rollout_worker_set_candidate(simmer_worker->census_rollout_worker,
-                                        simmer->census_rollout, candidate);
+                                        simmer->census_rollout, game, candidate);
   }
   sim_results_increment_node_count(sim_results);
   game_set_backup_mode(game, BACKUP_MODE_OFF);
@@ -1073,6 +1120,30 @@ bool rv_sim_are_similar(RandomVariables *rvs, const int i, const int j) {
   return sim_results_plays_are_similar(simmer->sim_results, i, j);
 }
 
+static bool rv_sim_is_dominated_by(RandomVariables *rvs, const int k,
+                                   const int other) {
+  const Simmer *simmer = (const Simmer *)rvs->data;
+  const Move *play =
+      simmed_play_get_move(sim_results_get_simmed_play(simmer->sim_results, k));
+  const Move *other_play = simmed_play_get_move(
+      sim_results_get_simmed_play(simmer->sim_results, other));
+  const Equity score = move_get_score(play);
+  const Equity other_score = move_get_score(other_play);
+  if (score > other_score || (score == other_score && k <= other) ||
+      !play_dominance_same_future(simmer->root_game, play, other_play)) {
+    return false;
+  }
+  sim_results_set_play_is_dominated(simmer->sim_results, k);
+  return true;
+}
+
+static void rv_sim_set_is_close_to_best(RandomVariables *rvs, const int k,
+                                        const bool is_close_to_best) {
+  const Simmer *simmer = (const Simmer *)rvs->data;
+  sim_results_set_play_is_close_to_best(simmer->sim_results, k,
+                                        is_close_to_best);
+}
+
 void rv_sim_destroy(RandomVariables *rvs) {
   Simmer *simmer = (Simmer *)rvs->data;
   rack_destroy(simmer->known_opp_rack);
@@ -1085,6 +1156,7 @@ void rv_sim_destroy(RandomVariables *rvs) {
   census_rollout_destroy(simmer->census_rollout);
   game_destroy(simmer->pool_leaves_game);
   pool_leaves_destroy(simmer->pool_leaves);
+  wmp_filter_view_destroy(simmer->rollout_wmp_view);
   free(simmer);
 }
 
@@ -1112,33 +1184,86 @@ uint64_t rv_sim_census_rollout_held_bytes(const RandomVariables *rvs) {
   return bytes;
 }
 
-// The fewest rollouts the sim plays, short of a time limit or a stop: its
-// sample limit without a stopping threshold, and otherwise its sample minimum
-// for every play, up to the limit. A bag-cycled sample is a cycle of
-// draws_per_sample rollouts.
-static uint64_t simmer_min_rollouts(const SimArgs *sim_args) {
-  const BAIOptions *bai_options = &sim_args->bai_options;
-  uint64_t samples = bai_options->sample_limit;
-  if (bai_options->threshold != BAI_THRESHOLD_NONE) {
-    const uint64_t minimum_samples =
-        (uint64_t)move_list_get_count(sim_args->move_list) *
-        bai_options->sample_minimum;
-    if (minimum_samples < samples) {
-      samples = minimum_samples;
-    }
-  }
-  if (bai_options->draws_per_sample > 1) {
-    samples *= bai_options->draws_per_sample;
-  }
-  return samples;
+bool rv_sim_has_rollout_wmp_view(const RandomVariables *rvs) {
+  return ((const Simmer *)rvs->data)->rollout_wmp_view != NULL;
 }
 
-// The game's players are changed through the game, as in the functions that
-// set a worker's rollout players above.
+// The rollouts the sim is likely to play, short of a time limit: its sample
+// limit without a stopping threshold, and otherwise
+// SIMMER_ROLLOUTS_TO_THRESHOLD, or its sample minimum for every play if that is
+// more, up to the limit. A bag-cycled sample is a cycle of draws_per_sample
+// rollouts.
+static uint64_t simmer_expected_rollouts(const SimArgs *sim_args) {
+  const BAIOptions *bai_options = &sim_args->bai_options;
+  const uint64_t draws_per_sample =
+      bai_options->draws_per_sample > 1 ? bai_options->draws_per_sample : 1;
+  uint64_t samples = bai_options->sample_limit;
+  if (bai_options->threshold != BAI_THRESHOLD_NONE) {
+    uint64_t expected_samples =
+        (uint64_t)move_list_get_count(sim_args->move_list) *
+        bai_options->sample_minimum;
+    const uint64_t samples_to_threshold =
+        SIMMER_ROLLOUTS_TO_THRESHOLD / draws_per_sample;
+    if (expected_samples < samples_to_threshold) {
+      expected_samples = samples_to_threshold;
+    }
+    if (expected_samples < samples) {
+      samples = expected_samples;
+    }
+  }
+  return samples * draws_per_sample;
+}
+
+// The move generations each of the sim's threads can make in the time limit and
+// what is left of the move's movegen budget: UINT64_MAX without either.
+static uint64_t simmer_max_thread_generations(const SimArgs *sim_args) {
+  uint64_t generations = UINT64_MAX;
+  const double time_limit_seconds = sim_args->bai_options.time_limit_seconds;
+  if (time_limit_seconds > 0) {
+    const double timed_generations =
+        time_limit_seconds * SIMMER_PLIES_PER_SECOND;
+    if (timed_generations < (double)generations) {
+      generations = (uint64_t)timed_generations;
+    }
+  }
+  const MovegenBudget *budget = gen_get_movegen_budget();
+  if (budget != NULL && budget->limit > 0) {
+    const uint64_t spent = movegen_budget_get_spent(budget);
+    const uint64_t left = budget->limit > spent ? budget->limit - spent : 0;
+    const uint64_t thread_left = left / (uint64_t)sim_args->num_threads;
+    if (thread_left < generations) {
+      generations = thread_left;
+    }
+  }
+  return generations;
+}
+
+// The rollouts the sim is likely to play, as many as fit in the time limit and
+// the move's movegen budget.
+static uint64_t simmer_expected_timed_rollouts(const SimArgs *sim_args) {
+  const uint64_t rollouts = simmer_expected_rollouts(sim_args);
+  const uint64_t thread_generations = simmer_max_thread_generations(sim_args);
+  if (thread_generations == UINT64_MAX || sim_args->num_plies < 1) {
+    return rollouts;
+  }
+  const uint64_t timed_rollouts = thread_generations *
+                                  (uint64_t)sim_args->num_threads /
+                                  (uint64_t)sim_args->num_plies;
+  return timed_rollouts < rollouts ? timed_rollouts : rollouts;
+}
+
+// Gives the pool leaves built from table's leaves to the players of game that
+// have those leaves. A player with others keeps them, and gets no shift, as in
+// simmer_worker_set_rollout_pool_shift. The game's players are changed through
+// the game, as in the functions that set a worker's rollout players above.
 static void simmer_set_pool_leaves_players(const Simmer *simmer,
+                                           const PoolShiftTable *table,
                                            const Game *game) {
   for (int player_index = 0; player_index < 2; player_index++) {
     Player *player = game_get_player(game, player_index);
+    if (!pool_shift_table_matches_klv(table, player_get_klv(player))) {
+      continue;
+    }
     player_set_leaves(player, simmer->pool_leaves->klv);
     player_set_pool_shift(player, simmer->pool_leaves->table,
                           POOL_SHIFT_POOL_LEAVES_WEIGHT_MILLI);
@@ -1147,9 +1272,10 @@ static void simmer_set_pool_leaves_players(const Simmer *simmer,
 
 // At the start of a sim, after its workers have the sim's game: when the
 // mover's leave values are exact and the bag holds at least a rack, builds
-// the leaves of the pool of the bag and both racks and gives them to both
-// players of every worker's game, in place of the leaves and the pool shift
-// simmer_worker_set_rollout_pool_shift gave them.
+// the leaves of the pool of the bag and both racks and gives them to the
+// players of every worker's game that have the mover's leaves, in place of
+// those leaves and the pool shift simmer_worker_set_rollout_pool_shift gave
+// them.
 static void simmer_prepare_pool_leaves(Simmer *simmer,
                                        const SimArgs *sim_args) {
   game_destroy(simmer->pool_leaves_game);
@@ -1174,10 +1300,11 @@ static void simmer_prepare_pool_leaves(Simmer *simmer,
       player_get_rack(mover), simmer->num_threads);
   for (int thread_index = 0; thread_index < simmer->num_threads;
        thread_index++) {
-    simmer_set_pool_leaves_players(simmer, simmer->workers[thread_index]->game);
+    simmer_set_pool_leaves_players(simmer, table,
+                                   simmer->workers[thread_index]->game);
   }
   simmer->pool_leaves_game = game_duplicate(game);
-  simmer_set_pool_leaves_players(simmer, simmer->pool_leaves_game);
+  simmer_set_pool_leaves_players(simmer, table, simmer->pool_leaves_game);
 }
 
 // The game the census reads the leaves and the pool shift of: the rollouts'.
@@ -1189,9 +1316,10 @@ static const Game *simmer_get_census_game(const Simmer *simmer,
 
 // At the start of a sim steered by the census: the census of its position and
 // candidates, built on the sim's threads, and a census worker for each of its
-// workers. Under -scensus auto, the census steers the sim only when its
-// fewest rollouts pay for the candidates' tables; when they do not, it keeps
-// what it holds for a later sim. A sim without the census releases it.
+// workers. Under -scensus auto, the census steers the sim only when the
+// rollouts it is likely to play pay for the candidates' tables; when they do
+// not, it keeps what it holds for a later sim. A sim without the census
+// releases it.
 static void simmer_prepare_census_rollout(Simmer *simmer,
                                           const SimArgs *sim_args) {
   simmer->use_census_rollout = sim_args->use_census_rollout;
@@ -1206,8 +1334,8 @@ static void simmer_prepare_census_rollout(Simmer *simmer,
   if (sim_args->census_rollout_auto) {
     simmer->use_census_rollout = census_rollout_prepare_if_it_pays(
         simmer->census_rollout, simmer_get_census_game(simmer, sim_args),
-        sim_args->move_list, simmer_min_rollouts(sim_args),
-        sim_args->num_plies);
+        sim_args->move_list, simmer_expected_timed_rollouts(sim_args),
+        sim_args->num_plies, sim_args->bai_options.time_limit_seconds);
   } else {
     census_rollout_prepare(simmer->census_rollout,
                            simmer_get_census_game(simmer, sim_args),
@@ -1223,6 +1351,52 @@ static void simmer_prepare_census_rollout(Simmer *simmer,
     SimmerWorker *simmer_worker = simmer->workers[thread_index];
     if (simmer_worker->census_rollout_worker == NULL) {
       simmer_worker->census_rollout_worker = census_rollout_worker_create();
+    }
+  }
+}
+
+// The move generations from full racks each of the sim's threads is likely to
+// make: the plies of its share of the expected rollouts, as many as fit in the
+// time limit and the move's movegen budget.
+static uint64_t simmer_expected_thread_generations(const SimArgs *sim_args) {
+  // Once the bag is empty a rollout ends in a few plies, most of them quick,
+  // from few tiles: they count as two.
+  int plies = game_get_real_bag_size(sim_args->game) / SIMMER_TILES_PER_PLY + 2;
+  if (sim_args->num_plies < plies) {
+    plies = sim_args->num_plies;
+  }
+  const uint64_t num_threads = (uint64_t)sim_args->num_threads;
+  const uint64_t generations =
+      simmer_expected_rollouts(sim_args) / num_threads * (uint64_t)plies;
+  const uint64_t max_generations = simmer_max_thread_generations(sim_args);
+  return generations < max_generations ? generations : max_generations;
+}
+
+// At the start of a sim, after its workers have the sim's game, and with it the
+// players' own wordmap: gives both players of every worker's game a view of it
+// if that pays for this sim (see rollout_wmp.h). The last sim's view goes: it
+// has the words of another position. A resumed sim makes its own again.
+//
+// Only the workers' games have the view, and so the copies of them that
+// recursive rollouts play from, whose positions a rollout can reach. The census
+// steers their generations by scores it reads off the word graph. The caller's
+// games keep the wordmap: the candidates, LAMC's universe and an inference are
+// generated from them, the last from an earlier position with more words.
+static void simmer_prepare_rollout_wmp(Simmer *simmer,
+                                       const SimArgs *sim_args) {
+  wmp_filter_view_destroy(simmer->rollout_wmp_view);
+  simmer->rollout_wmp_view =
+      rollout_wmp_create_view(simmer->workers[0]->game, sim_args->move_list,
+                              simmer_expected_thread_generations(sim_args));
+  if (simmer->rollout_wmp_view == NULL) {
+    return;
+  }
+  const WMP *view_wmp = wmp_filter_view_get_wmp(simmer->rollout_wmp_view);
+  for (int thread_index = 0; thread_index < simmer->num_threads;
+       thread_index++) {
+    const Game *worker_game = simmer->workers[thread_index]->game;
+    for (int player_index = 0; player_index < 2; player_index++) {
+      player_set_wmp(game_get_player(worker_game, player_index), view_wmp);
     }
   }
 }
@@ -1261,11 +1435,14 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
                                const Rack *results_known_opp_rack) {
   rvs->sample_func = rv_sim_sample;
   rvs->similar_func = rv_sim_are_similar;
+  rvs->dominated_func = rv_sim_is_dominated_by;
+  rvs->close_to_best_func = rv_sim_set_is_close_to_best;
   rvs->destroy_data_func = rv_sim_destroy;
   rvs->get_best_arm_index_func = rv_sim_get_best_arm_index;
   rvs->next_seed_func = rv_sim_next_seed;
   rvs->peek_seed_func = rv_sim_peek_seed;
   rvs->arms_share_seeds = true;
+  rvs->samples_are_unit = true;
   rvs->sample_into_record_func = rv_sim_sample_into_record;
   rvs->apply_record_func = rv_sim_apply_record;
   rvs->sample_record_size = sizeof(SimmedPlaySampleRecord);
@@ -1275,6 +1452,9 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
   Simmer *simmer = malloc_or_die(sizeof(Simmer));
   ThreadControl *thread_control = sim_args->thread_control;
 
+  simmer->root_game = sim_args->game;
+  rvs->can_prune_similar =
+      board_get_tiles_played(game_get_board(sim_args->game)) > 0;
   simmer->initial_player = game_get_player_on_turn_index(sim_args->game);
   const Player *player =
       game_get_player(sim_args->game, simmer->initial_player);
@@ -1319,6 +1499,8 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
 
   simmer->utility_w_winpct = sim_args->utility_w_winpct;
   simmer->utility_w_spread = sim_args->utility_w_spread;
+  rvs->win_pct_weight = win_pct_weight_with_spread(sim_args->utility_w_winpct,
+                                                   sim_args->utility_w_spread);
   simmer->utility_spread_scale = sim_args->utility_spread_scale;
   simmer->use_margin_forecast = sim_args->use_margin_forecast;
   simmer->bag_cycle = sim_args->bag_cycle;
@@ -1335,7 +1517,9 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
   simmer->census_rollout = NULL;
   simmer->pool_leaves = NULL;
   simmer->pool_leaves_game = NULL;
+  simmer->rollout_wmp_view = NULL;
   simmer_prepare_pool_leaves(simmer, sim_args);
+  simmer_prepare_rollout_wmp(simmer, sim_args);
   simmer_prepare_census_rollout(simmer, sim_args);
 
   rvs->data = simmer;
@@ -1348,6 +1532,9 @@ void rv_sim_reset(RandomVariables *rvs, const SimArgs *sim_args,
   Simmer *simmer = (Simmer *)rvs->data;
   rvs->num_rvs = move_list_get_count(sim_args->move_list);
 
+  simmer->root_game = sim_args->game;
+  rvs->can_prune_similar =
+      board_get_tiles_played(game_get_board(sim_args->game)) > 0;
   simmer->initial_player = game_get_player_on_turn_index(sim_args->game);
   const Player *player =
       game_get_player(sim_args->game, simmer->initial_player);
@@ -1388,6 +1575,8 @@ void rv_sim_reset(RandomVariables *rvs, const SimArgs *sim_args,
 
   simmer->utility_w_winpct = sim_args->utility_w_winpct;
   simmer->utility_w_spread = sim_args->utility_w_spread;
+  rvs->win_pct_weight = win_pct_weight_with_spread(sim_args->utility_w_winpct,
+                                                   sim_args->utility_w_spread);
   simmer->utility_spread_scale = sim_args->utility_spread_scale;
   simmer->use_margin_forecast = sim_args->use_margin_forecast;
   simmer->bag_cycle = sim_args->bag_cycle;
@@ -1400,6 +1589,7 @@ void rv_sim_reset(RandomVariables *rvs, const SimArgs *sim_args,
                       results_known_opp_rack);
   }
   simmer_prepare_pool_leaves(simmer, sim_args);
+  simmer_prepare_rollout_wmp(simmer, sim_args);
   simmer_prepare_census_rollout(simmer, sim_args);
 }
 
@@ -1407,6 +1597,7 @@ typedef struct RVTable {
   uint64_t num_samples;
   double *samples;
   uint64_t *cursors;
+  bool arms_are_similar;
   cpthread_mutex_t mutex;
 } RVTable;
 
@@ -1427,10 +1618,10 @@ static double rv_table_sample(RandomVariables *rvs, const uint64_t k,
   return table->samples[k * table->num_samples + index];
 }
 
-static bool rv_table_are_similar(RandomVariables __attribute__((unused)) * rvs,
+static bool rv_table_are_similar(RandomVariables *rvs,
                                  const int __attribute__((unused)) i,
                                  const int __attribute__((unused)) j) {
-  return false;
+  return ((const RVTable *)rvs->data)->arms_are_similar;
 }
 
 static void rv_table_destroy(RandomVariables *rvs) {
@@ -1547,6 +1738,20 @@ static bool rv_subset_are_similar(RandomVariables *rvs, const int i,
                          (int)rv_subset_base_arm(rvs, (uint64_t)j));
 }
 
+static bool rv_subset_is_dominated_by(RandomVariables *rvs, const int k,
+                                      const int other) {
+  return rvs_is_dominated_by(((RVSubset *)rvs->data)->base,
+                             (int)rv_subset_base_arm(rvs, (uint64_t)k),
+                             (int)rv_subset_base_arm(rvs, (uint64_t)other));
+}
+
+static void rv_subset_set_is_close_to_best(RandomVariables *rvs, const int k,
+                                           const bool is_close_to_best) {
+  rvs_set_is_close_to_best(((RVSubset *)rvs->data)->base,
+                           (int)rv_subset_base_arm(rvs, (uint64_t)k),
+                           is_close_to_best);
+}
+
 static void rv_subset_destroy(RandomVariables *rvs) { free(rvs->data); }
 
 static void rv_subset_point_at_base(RandomVariables *rvs,
@@ -1557,6 +1762,12 @@ static void rv_subset_point_at_base(RandomVariables *rvs,
   subset->arm_indices = rvs_args->arm_indices;
   subset->stats = rvs_args->subset_stats;
   rvs->arms_share_seeds = base->arms_share_seeds;
+  rvs->samples_are_unit = base->samples_are_unit;
+  rvs->win_pct_weight = base->win_pct_weight;
+  rvs->dominated_func = base->dominated_func ? rv_subset_is_dominated_by : NULL;
+  rvs->close_to_best_func =
+      base->close_to_best_func ? rv_subset_set_is_close_to_best : NULL;
+  rvs->can_prune_similar = base->can_prune_similar;
   rvs->next_seed_func = base->next_seed_func ? rv_subset_next_seed : NULL;
   rvs->peek_seed_func = base->peek_seed_func ? rv_subset_peek_seed : NULL;
   rvs->sample_into_record_func =
@@ -1578,9 +1789,14 @@ static void rv_subset_create(RandomVariables *rvs,
 
 RandomVariables *rvs_create(const RandomVariablesArgs *rvs_args) {
   RandomVariables *rvs = malloc_or_die(sizeof(RandomVariables));
+  rvs->dominated_func = NULL;
+  rvs->close_to_best_func = NULL;
+  rvs->can_prune_similar = true;
   rvs->next_seed_func = NULL;
   rvs->peek_seed_func = NULL;
   rvs->arms_share_seeds = false;
+  rvs->samples_are_unit = false;
+  rvs->win_pct_weight = 0.0;
   rvs->sample_into_record_func = NULL;
   rvs->apply_record_func = NULL;
   rvs->sample_record_size = 0;
@@ -1614,6 +1830,13 @@ RandomVariables *rvs_create(const RandomVariablesArgs *rvs_args) {
     break;
   case RANDOM_VARIABLES_TABLE:
     rv_table_create(rvs, rvs_args->samples, rvs_args->num_samples);
+    rvs->arms_share_seeds = rvs_args->table_is_sim;
+    rvs->samples_are_unit = rvs_args->table_is_sim;
+    rvs->win_pct_weight =
+        rvs_args->table_is_sim
+            ? win_pct_weight_with_spread(1.0, rvs_args->table_spread_weight)
+            : 0.0;
+    ((RVTable *)rvs->data)->arms_are_similar = rvs_args->table_arms_are_similar;
     break;
   }
   return rvs;
@@ -1706,6 +1929,14 @@ bool rvs_arms_share_seeds(const RandomVariables *rvs) {
   return rvs->arms_share_seeds;
 }
 
+bool rvs_samples_are_unit(const RandomVariables *rvs) {
+  return rvs->samples_are_unit;
+}
+
+double rvs_get_win_pct_weight(const RandomVariables *rvs) {
+  return rvs->win_pct_weight;
+}
+
 uint64_t rvs_next_seed(RandomVariables *rvs, const uint64_t k) {
   if (rvs->next_seed_func == NULL) {
     return RVS_SEED_UNRESERVED;
@@ -1715,6 +1946,25 @@ uint64_t rvs_next_seed(RandomVariables *rvs, const uint64_t k) {
 
 bool rvs_are_similar(RandomVariables *rvs, const int i, const int j) {
   return rvs->similar_func(rvs, i, j);
+}
+
+bool rvs_can_have_dominated_arms(const RandomVariables *rvs) {
+  return rvs->dominated_func != NULL;
+}
+
+bool rvs_is_dominated_by(RandomVariables *rvs, const int k, const int other) {
+  return rvs->dominated_func != NULL && rvs->dominated_func(rvs, k, other);
+}
+
+bool rvs_can_prune_similar(const RandomVariables *rvs) {
+  return rvs->can_prune_similar;
+}
+
+void rvs_set_is_close_to_best(RandomVariables *rvs, const int k,
+                              const bool is_close_to_best) {
+  if (rvs->close_to_best_func != NULL) {
+    rvs->close_to_best_func(rvs, k, is_close_to_best);
+  }
 }
 
 uint64_t rvs_get_num_rvs(const RandomVariables *rvs) { return rvs->num_rvs; }

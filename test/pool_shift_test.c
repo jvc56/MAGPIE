@@ -47,6 +47,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -150,8 +151,8 @@ static void assert_pool_shift_weights(const PoolShiftTable *table,
                                       const LetterDistribution *ld,
                                       const Bag *bag,
                                       const Rack *opponent_rack) {
-  static const int weights_milli[] = {1, 500, POOL_SHIFT_TEST_WEIGHT, 1200,
-                                      3000};
+  static const int weights_milli[] = {1,    500,  POOL_SHIFT_TEST_WEIGHT,
+                                      1200, 3000, POOL_SHIFT_MAX_WEIGHT_MILLI};
   int unseen_counts[MAX_ALPHABET_SIZE] = {0};
   bag_increment_unseen_count(bag, unseen_counts);
   int64_t unseen_total = 0;
@@ -182,6 +183,32 @@ static void assert_pool_shift_weights(const PoolShiftTable *table,
       assert(weights[ml] == (int32_t)expected);
     }
   }
+}
+
+// The weights with the most tiles any distribution here has, down to an empty
+// bag: at the largest weight their sums no longer fit a double exactly, and
+// integers take over.
+static void test_pool_shift_weights_of_many_tiles(void) {
+  ErrorStack *error_stack = error_stack_create();
+  LetterDistribution *ld =
+      ld_create(DEFAULT_TEST_DATA_PATH, "english_super", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  // The weights need only the table's sizes.
+  const PoolShiftTable table = {
+      .ld_size = ld_get_size(ld),
+      .stride = (ld_get_size(ld) + 3) & ~3,
+  };
+  Bag *bag = bag_create(ld, 1);
+  Rack opponent_rack;
+  rack_set_dist_size_and_reset(&opponent_rack, ld_get_size(ld));
+  assert_pool_shift_weights(&table, ld, bag, &opponent_rack);
+  while (!bag_is_empty(bag)) {
+    bag_draw_random_letter(bag, 0);
+    assert_pool_shift_weights(&table, ld, bag, &opponent_rack);
+  }
+  bag_destroy(bag);
+  ld_destroy(ld);
 }
 
 // Each compact subset and its opposite must be the exact leave and play
@@ -271,15 +298,19 @@ static void assert_pool_shift_subrack_order(const PoolShiftTable *table,
         subracks_get_combination_offset(size) + count_by_size[size]++;
     const int mask = subsets.map_indices[played];
     BitRack subrack = bit_rack_create_empty();
-    Equity tile_score_sum = 0;
+    SubrackTileScores tile_scores = {0};
     for (int bit = 0; bit < RACK_SIZE; bit++) {
       if ((mask & (1 << bit)) != 0) {
         bit_rack_add_letter(&subrack, subsets.bit_tiles[bit]);
-        tile_score_sum += ld_get_score(ld, subsets.bit_tiles[bit]);
+        tile_scores = subrack_tile_scores_add(
+            tile_scores, ld_get_score(ld, subsets.bit_tiles[bit]), 1);
       }
     }
     assert(bit_rack_equals(&wmg->nonplaythrough_infos[slot].subrack, &subrack));
-    assert(wmg->nonplaythrough_tile_score_sums[slot] == tile_score_sum);
+    assert(wmg->nonplaythrough_tile_score_sums[slot] == tile_scores.sum);
+    assert(wmg->nonplaythrough_highest_tile_scores[slot] ==
+           tile_scores.highest);
+    assert(wmg->nonplaythrough_second_tile_scores[slot] == tile_scores.second);
     assert(wmg->nonplaythrough_leave_values[slot] ==
            int_to_equity(subsets.map_indices[subsets.count - 1 - played]));
   }
@@ -501,6 +532,241 @@ static void test_pool_shift_config(void) {
   config_destroy(config);
 }
 
+// Runs a command and captures what it says.
+static void exec_capturing_output(Config *config, const char *command,
+                                  char *output, size_t size) {
+  FILE *captured = tmpfile();
+  assert(captured);
+  io_set_stream_out(captured);
+  load_and_exec_config_or_die(config, command);
+  io_reset_stream_out();
+  const int seek_result = fseek(captured, 0, SEEK_SET);
+  assert(seek_result == 0);
+  const size_t length = fread(output, 1, size - 1, captured);
+  output[length] = '\0';
+  (void)fclose(captured);
+}
+
+// Loads settings as a settings file does, which must give no warning, and
+// captures what it says.
+static void load_settings_capturing_output(Config *config, const char *settings,
+                                           char *output, size_t size) {
+  StringList *warnings = string_list_create();
+  FILE *captured = tmpfile();
+  assert(captured);
+  io_set_stream_out(captured);
+  config_load_settings(config, settings, warnings);
+  io_reset_stream_out();
+  const int seek_result = fseek(captured, 0, SEEK_SET);
+  assert(seek_result == 0);
+  const size_t length = fread(output, 1, size - 1, captured);
+  output[length] = '\0';
+  (void)fclose(captured);
+  assert(string_list_get_count(warnings) == 0);
+  string_list_destroy(warnings);
+}
+
+// The number of times text says something.
+static int count_said(const char *text, const char *said) {
+  int count = 0;
+  for (const char *found = strstr(text, said); found != NULL;
+       found = strstr(found + 1, said)) {
+    count++;
+  }
+  return count;
+}
+
+// Writes a rack value table of no values under the leaves' name in data_dir,
+// for leaves whose hash is klv_hash.
+static void write_unvalued_rack_value_table(const Config *config,
+                                            const char *data_dir,
+                                            const char *leaves_name,
+                                            uint64_t klv_hash) {
+  const LetterDistribution *ld = config_get_ld(config);
+  const int ld_size = ld_get_size(ld);
+  uint8_t letter_counts[MAX_ALPHABET_SIZE] = {0};
+  for (int ml = 0; ml < ld_size; ml++) {
+    letter_counts[ml] = (uint8_t)ld_get_dist(ld, (MachineLetter)ml);
+  }
+  RackValueTable *rvt =
+      rack_value_table_create_unvalued(letter_counts, ld_size, klv_hash);
+  ErrorStack *error_stack = error_stack_create();
+  rack_value_table_write(rvt, data_dir, leaves_name, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  rack_value_table_destroy(rvt);
+}
+
+// The command line program starts on -poolshift auto: the exact leave values
+// for leaves with a rack value table, a weight for leaves without one that can
+// be used, which is never an error, and no pool shift in autoplay. What a
+// player is set to stands in every command but those that train static values.
+static void test_pool_shift_auto(void) {
+  char *dir = test_platform_make_temporary_directory("magpie_poolshift_auto_");
+  char *lexica_dir = get_formatted_string("%s/lexica", dir);
+  assert(cfile_mkdir(lexica_dir) == 0);
+  // For the tables inftempfit writes.
+  char *strategy_dir = get_formatted_string("%s/strategy", dir);
+  assert(cfile_mkdir(strategy_dir) == 0);
+  char *data_paths = get_formatted_string("%s:%s", dir, DEFAULT_TEST_DATA_PATH);
+  const ConfigArgs args = {.data_paths = data_paths,
+                           .settings_filename = DEFAULT_TEST_SETTINGS_FILENAME,
+                           .auto_pool_shift = true};
+  ErrorStack *error_stack = error_stack_create();
+  Config *config = config_create(&args, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  const char *said = "without the rack value table";
+  const int exact = POOL_SHIFT_EXACT_WEIGHT_MILLI;
+  const int fallback = POOL_SHIFT_EXACT_ROLLOUT_WEIGHT_MILLI;
+  char output[4096];
+
+  // The data has no table for these leaves.
+  exec_capturing_output(config,
+                        "set -lex CSW21_ab -ld english_ab -wmp false "
+                        "-s1 equity -s2 equity -r1 best -r2 best -numplays 1 "
+                        "-threads 1 -savesettings false",
+                        output, sizeof(output));
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS);
+  assert_config_pool_shift(config, fallback, fallback);
+  assert(strstr(output, said) == NULL);
+  // The settings say auto, not what it came to, and a settings file leaves
+  // it out.
+  assert(settings_have(config, "-poolshift1 auto", false));
+  assert(settings_have(config, "-poolshift2 auto", false));
+  assert(!settings_have(config, "poolshift", true));
+
+  // The table is found once the data has it.
+  const KLV *klv = players_data_get_klv(config_get_players_data(config), 0);
+  const uint64_t klv_hash = klv_get_hash(klv);
+  // The same leaves under another name, for a second player.
+  klv_write_or_die(klv, dir, "CSW21_ab_second");
+  write_unvalued_rack_value_table(config, dir, "CSW21_ab", klv_hash);
+  exec_capturing_output(config, "set -threads 1", output, sizeof(output));
+  assert_config_pool_shift(config, exact, exact);
+  assert(strstr(output, said) == NULL);
+
+  // Autoplay goes without, but for a player set to a weight or to exact, and
+  // the next command has the pool shift back.
+  load_and_exec_config_or_die(config, "autoplay games 1 -seed 1");
+  assert_config_pool_shift(config, 0, 0);
+  load_and_exec_config_or_die(config, "set -threads 1");
+  assert_config_pool_shift(config, exact, exact);
+  load_and_exec_config_or_die(config,
+                              "autoplay games 1 -seed 1 -poolshift1 0.5");
+  assert_config_pool_shift(config, 500, 0);
+  load_and_exec_config_or_die(config,
+                              "autoplay games 1 -seed 1 -poolshift2 exact");
+  assert_config_pool_shift(config, 500, exact);
+
+  // The self-play inftempfit fits to is autoplay's.
+  load_and_exec_config_or_die(config, "set -poolshift auto");
+  load_and_exec_config_or_die(config, "inftempfit 1 poolshift_auto_test");
+  assert_config_pool_shift(config, 0, 0);
+  load_and_exec_config_or_die(
+      config, "inftempfit 1 poolshift_auto_test -poolshift1 0.5");
+  assert_config_pool_shift(config, 500, 0);
+
+  // A settings file keeps every choice but auto, 0 among them.
+  load_and_exec_config_or_die(config, "set -poolshift 0");
+  assert_config_pool_shift(config, 0, 0);
+  assert(settings_have(config, "-poolshift1 0.000", true));
+  assert(settings_have(config, "-poolshift2 0.000", true));
+  load_and_exec_config_or_die(config, "set -poolshift auto");
+  assert_config_pool_shift(config, exact, exact);
+  assert(!settings_have(config, "poolshift", true));
+  config_destroy(config);
+
+  // A table made with other leaves, and one cut short, are said once and are
+  // an error only for a player set to exact.
+  char *rvt_path = get_formatted_string("%s/CSW21_ab.rvt", lexica_dir);
+  for (int damage_idx = 0; damage_idx < 2; damage_idx++) {
+    config = config_create(&args, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    if (damage_idx == 1) {
+      FILE *stream = cfile_open(rvt_path, "wbe", false);
+      assert(stream);
+      const int close_result = fclose(stream);
+      assert(close_result == 0);
+    }
+    load_and_exec_config_or_die(config,
+                                "set -lex CSW21_ab -ld english_ab -wmp false "
+                                "-threads 1 -savesettings false -poolshift 0");
+    load_and_exec_config_or_die(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS);
+    if (damage_idx == 0) {
+      write_unvalued_rack_value_table(config, dir, "CSW21_ab", klv_hash + 1);
+    }
+    exec_capturing_output(config, "set -poolshift auto", output,
+                          sizeof(output));
+    assert_config_pool_shift(config, fallback, fallback);
+    assert(count_said(output, said) == 1);
+    exec_capturing_output(config, "set -threads 1", output, sizeof(output));
+    assert_config_pool_shift(config, fallback, fallback);
+    assert(strstr(output, said) == NULL);
+    config_destroy(config);
+  }
+
+  // Players with different leaves and tables that cannot be used: each table
+  // is said once.
+  char *second_rvt_path =
+      get_formatted_string("%s/CSW21_ab_second.rvt", lexica_dir);
+  FILE *second_stream = cfile_open(second_rvt_path, "wbe", false);
+  assert(second_stream);
+  const int second_close_result = fclose(second_stream);
+  assert(second_close_result == 0);
+  config = config_create(&args, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  exec_capturing_output(config,
+                        "set -lex CSW21_ab -ld english_ab -k2 CSW21_ab_second "
+                        "-wmp false -threads 1 -savesettings false",
+                        output, sizeof(output));
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS);
+  assert_config_pool_shift(config, fallback, fallback);
+  assert(count_said(output, said) == 2);
+  exec_capturing_output(config, "set -threads 1", output, sizeof(output));
+  assert(strstr(output, said) == NULL);
+  config_destroy(config);
+
+  // A settings file's lexicon is loaded before its pool shift. A player it
+  // sets to 0 never has its table read, and one it leaves on auto has the
+  // table read, and said, by the first command that uses it.
+  const char *settings = "setoptions -fileversion 3 -l1 CSW21_ab -l2 CSW21_ab "
+                         "-ld english_ab -bb 45 -cb 5";
+  char *settings_without =
+      get_formatted_string("%s -poolshift1 0.000 -poolshift2 0.000", settings);
+  config = config_create(&args, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  load_settings_capturing_output(config, settings_without, output,
+                                 sizeof(output));
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS);
+  assert_config_pool_shift(config, 0, 0);
+  assert(strstr(output, said) == NULL);
+  config_destroy(config);
+  config = config_create(&args, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  load_settings_capturing_output(config, settings, output, sizeof(output));
+  assert(strstr(output, said) == NULL);
+  exec_capturing_output(config,
+                        "autoplay games 1 -seed 1 -s1 equity -s2 equity "
+                        "-r1 best -r2 best -numplays 1",
+                        output, sizeof(output));
+  assert(strstr(output, said) == NULL);
+  exec_capturing_output(config, "cgp " EMPTY_CGP_WITHOUT_OPTIONS, output,
+                        sizeof(output));
+  assert_config_pool_shift(config, fallback, fallback);
+  assert(count_said(output, said) == 1);
+  config_destroy(config);
+
+  error_stack_destroy(error_stack);
+  free(settings_without);
+  free(second_rvt_path);
+  free(rvt_path);
+  free(data_paths);
+  free(strategy_dir);
+  free(lexica_dir);
+  test_platform_remove_directory_tree(dir);
+  free(dir);
+}
+
 static MoveList *generate_moves_recorded(const Game *game, int capacity,
                                          move_record_t move_record_type,
                                          Equity eq_margin_movegen) {
@@ -611,7 +877,7 @@ static Equity get_expected_shift(const Game *game, const PoolShiftTable *table,
 // - every play's and exchange's equity is its equity without the pool shift
 //   plus the shift of its leave, and a pass's is unchanged;
 // - the best move recorded is the best of all moves, which checks that the
-//   shadow, WMP and rack info table bounds still bound every move, and that
+//   shadow and WMP bounds still bound every move, and that
 //   the best exchange is found among shifted leaves;
 // - a top-n recording holds the n best equities of all moves;
 // - a within-x-of-best recording holds every move within x of the best;
@@ -1019,6 +1285,71 @@ static void assert_exact_rack_shifts(const Game *game) {
   free(subsets);
 }
 
+// Asserts that the shifts of all the leaves of a rack under a pool's leaves,
+// those of RACK_SIZE - 1 tiles among them, are the shifts each leave has
+// alone. The racks are of the bag and mover_rack: every run of a rack's tiles
+// in the order of the letters, which gives racks of few letters, and as many
+// drawn at random.
+static void assert_pool_leaves_rack_shifts(const Game *game,
+                                           const PoolLeaves *pool_leaves,
+                                           const Rack *opponent_rack,
+                                           const Rack *mover_rack) {
+  const LetterDistribution *ld = game_get_ld(game);
+  const int ld_size = ld_get_size(ld);
+  Bag *pool = bag_duplicate(game_get_bag(game));
+  for (int ml = 0; ml < ld_size; ml++) {
+    for (int copy = 0; copy < rack_get_letter(mover_rack, (MachineLetter)ml);
+         copy++) {
+      bag_add_letter(pool, (MachineLetter)ml, 0);
+    }
+  }
+  MachineLetter pool_tiles[MAX_BAG_SIZE];
+  int pool_size = 0;
+  for (int ml = 0; ml < ld_size; ml++) {
+    for (int copy = 0; copy < bag_get_letter(pool, (MachineLetter)ml); copy++) {
+      pool_tiles[pool_size++] = (MachineLetter)ml;
+    }
+  }
+  Bag *bag = bag_duplicate(pool);
+  PoolShiftRack *subsets = malloc_or_die(sizeof(PoolShiftRack));
+  const int number_of_runs = pool_size - RACK_SIZE + 1;
+  for (int rack_idx = 0; rack_idx < 2 * number_of_runs; rack_idx++) {
+    bag_copy(bag, pool);
+    Rack rack;
+    rack_set_dist_size_and_reset(&rack, ld_size);
+    for (int tile_idx = 0; tile_idx < RACK_SIZE; tile_idx++) {
+      if (rack_idx < number_of_runs) {
+        const MachineLetter ml = pool_tiles[rack_idx + tile_idx];
+        assert(bag_draw_letter(bag, ml, 0));
+        rack_add_letter(&rack, ml);
+      } else {
+        rack_add_letter(&rack, bag_draw_random_letter(bag, 0));
+      }
+    }
+    // Later racks are drawn from a bag shuffled differently.
+    bag_shuffle(pool);
+    pool_shift_fill_rack(pool_leaves->table, ld, bag, opponent_rack,
+                         POOL_SHIFT_POOL_LEAVES_WEIGHT_MILLI, &rack, subsets);
+    for (int idx = 0; idx < subsets->count - 1; idx++) {
+      Rack leave;
+      rack_set_dist_size_and_reset(&leave, ld_size);
+      for (int bit_idx = 0; bit_idx < RACK_SIZE; bit_idx++) {
+        if ((subsets->map_indices[idx] & (1 << bit_idx)) != 0) {
+          rack_add_letter(&leave, subsets->bit_tiles[bit_idx]);
+        }
+      }
+      assert(subsets->shifts[idx] ==
+             pool_shift_get_leave_shift(pool_leaves->table, pool_leaves->klv,
+                                        POOL_SHIFT_POOL_LEAVES_WEIGHT_MILLI, ld,
+                                        bag, opponent_rack, &leave, RACK_SIZE,
+                                        bag_get_letters(bag)));
+    }
+  }
+  free(subsets);
+  bag_destroy(bag);
+  bag_destroy(pool);
+}
+
 // The leaves of the mover's pool (see PoolLeaves) value every leave as the
 // exact leave values do, less one amount for all of them: checked on the
 // leaves of the mover's rack, pair by pair.
@@ -1082,6 +1413,7 @@ static void assert_pool_leaves(const Game *game) {
   }
   assert(pool_subsets->values[pool_subsets->count - 1] == 0);
   free(pool_subsets);
+  assert_pool_leaves_rack_shifts(game, public_leaves, opponent_rack, rack);
   // The racks change places on purpose: the pool is the same.
   // NOLINTNEXTLINE(readability-suspicious-call-argument)
   PoolLeaves *swapped_leaves = pool_leaves_create(
@@ -1235,19 +1567,28 @@ static void get_exact_sim_equities(Config *config, const char *opponent_rack,
 }
 
 // A sim of a player with -poolshift exact, from a bag of at least a rack,
-// builds the leaves of its pool (see PoolLeaves) and gives them to both
-// players of its rollouts, shifted at POOL_SHIFT_POOL_LEAVES_WEIGHT_MILLI.
+// builds the leaves of its pool (see PoolLeaves) and gives them to the
+// players of its rollouts who have its leaves, shifted at
+// POOL_SHIFT_POOL_LEAVES_WEIGHT_MILLI. An opponent with leaves of their own
+// (opponent_leaves, or NULL) keeps them, unshifted.
 // With one ply and the opponent's rack known, every rollout of a play is the
 // play and then the opponent's best reply, so the play's mean equity is its
 // score and the value of what it keeps less the reply's equity, all three
 // with those leaves. The census's rollouts read the same leaves.
-static void test_pool_shift_exact_sim(const char *set_cmd) {
+static void test_pool_shift_exact_sim(const char *set_cmd,
+                                      const char *opponent_leaves) {
   enum { EXACT_SIM_PLAYS = 5 };
   static const char *const opponent_rack_string = "AEINRST";
   Config *config = config_create_or_die(set_cmd);
   load_and_exec_config_or_die(
       config, "set -poolshift exact -numplays 5 -plies 1 -threads 1 -iter 20 "
               "-minp 4 -scond none -pat none -sinfer false -seed 7");
+  if (opponent_leaves != NULL) {
+    char *leaves_cmd =
+        get_formatted_string("set -poolshift2 0 -k2 %s", opponent_leaves);
+    load_and_exec_config_or_die(config, leaves_cmd);
+    free(leaves_cmd);
+  }
   load_and_exec_config_or_die(
       config, "cgp 15/15/15/15/8FOO4/7GAUNTER1/2MEDALeD6/3HOMIE7/4L10/4I10/"
               "4A10/15/15/15/15 CEIOQVZ/AEINRST 150/65 0");
@@ -1268,12 +1609,17 @@ static void test_pool_shift_exact_sim(const char *set_cmd) {
   const SimResults *sim_results = config_get_sim_results(config);
   MoveList *reply_list = move_list_create(1);
   bool any_leave_differs = false;
+  assert(opponent_leaves == NULL || mover_idx == 0);
   for (int play_idx = 0; play_idx < EXACT_SIM_PLAYS; play_idx++) {
     const Move *move = simmed_play_get_move(
         sim_results_get_simmed_play(sim_results, play_idx));
     Game *game = game_duplicate(root);
     for (int player_idx = 0; player_idx < 2; player_idx++) {
       Player *player = game_get_player(game, player_idx);
+      if (opponent_leaves != NULL && player_idx != mover_idx) {
+        player_set_pool_shift(player, NULL, 0);
+        continue;
+      }
       player_set_leaves(player, pool_leaves->klv);
       player_set_pool_shift(player, pool_leaves->table,
                             POOL_SHIFT_POOL_LEAVES_WEIGHT_MILLI);
@@ -1304,7 +1650,11 @@ static void test_pool_shift_exact_sim(const char *set_cmd) {
   pool_leaves_destroy(pool_leaves);
 
   // Two plies, without the census and with it, from the same seed: each
-  // command takes the next one.
+  // command takes the next one. The census needs players with the same leaves.
+  if (opponent_leaves != NULL) {
+    config_destroy(config);
+    return;
+  }
   double plain_equities[EXACT_SIM_PLAYS];
   double census_equities[EXACT_SIM_PLAYS];
   load_and_exec_config_or_die(config, "set -plies 2 -scensus false -seed 11");
@@ -1382,7 +1732,8 @@ static void test_pool_shift_exact_made_up(void) {
   rack_value_table_destroy(rvt);
   config_destroy(config);
   test_pool_shift_exact(set_cmd);
-  test_pool_shift_exact_sim(set_cmd);
+  test_pool_shift_exact_sim(set_cmd, NULL);
+  test_pool_shift_exact_sim(set_cmd, "NWL20");
   free(set_cmd);
   free(lexica_dir);
   test_platform_remove_directory_tree(tmp_dir);
@@ -1440,9 +1791,11 @@ static void test_pool_shift_ignored_by_history(void) {
 
 void test_pool_shift(void) {
   test_pool_shift_table();
+  test_pool_shift_weights_of_many_tiles();
   test_pool_shift_config();
   test_pool_shift_ignored_by_history();
   test_pool_shift_exact_unavailable();
+  test_pool_shift_auto();
   // The word map has its own leave bounds and its own cache of a rack's
   // subracks.
   test_pool_shift_movegen("set -lex CSW21 -wmp false -s1 equity -s2 equity "
@@ -1453,23 +1806,10 @@ void test_pool_shift(void) {
                         "-r1 best -r2 best -numplays 1");
   test_pool_shift_inference("set -lex CSW21 -wmp true -s1 equity -s2 equity "
                             "-r1 all -r2 all -numplays 1");
-  // The rack info table has leave values, best leaves and a best exchange of
-  // its own, all without the shift. It is in the data directory where make
-  // prepare_data has built it, for the standard board. (DEFAULT_BOARD_DIM is
-  // an enum constant, which a preprocessor #if reads as 0.)
+  // (DEFAULT_BOARD_DIM is an enum constant, which a preprocessor #if reads as
+  // 0.)
   // NOLINTNEXTLINE(misc-redundant-expression)
   const bool is_standard_board = BOARD_DIM == DEFAULT_BOARD_DIM;
-  const bool have_table =
-      is_standard_board &&
-      cfile_access("./data/lexica/CSW24.rit", CFILE_ACCESS_READ);
-  if (have_table) {
-    test_pool_shift_movegen(
-        "set -lex CSW24 -wmp true -rit true -s1 equity -s2 equity "
-        "-r1 all -r2 all -numplays 1");
-    test_pool_shift_carry(
-        "set -lex CSW24 -wmp true -rit true -s1 equity -s2 equity "
-        "-r1 best -r2 best -numplays 1");
-  }
   if (RACK_SIZE == POOL_SHIFT_EXACT_TEST_RACK_SIZE) {
     test_pool_shift_exact_made_up();
   }
@@ -1479,6 +1819,7 @@ void test_pool_shift(void) {
     test_pool_shift_exact("set -lex CSW24 -wmp true -s1 equity -s2 equity "
                           "-r1 all -r2 all -numplays 1");
     test_pool_shift_exact_sim("set -lex CSW24 -wmp true -s1 equity -s2 "
-                              "equity -r1 all -r2 all -numplays 1");
+                              "equity -r1 all -r2 all -numplays 1",
+                              NULL);
   }
 }

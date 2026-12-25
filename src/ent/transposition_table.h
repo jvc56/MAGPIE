@@ -1,10 +1,6 @@
 #ifndef TRANSPOSITION_TABLE_H
 #define TRANSPOSITION_TABLE_H
 
-#include "../compat/cpthread.h"
-#include "../compat/cpthread_defs.h"
-#include "../compat/ctime.h"
-#include "../compat/malloc.h"
 #include "../compat/memory_info.h"
 #include "zobrist.h"
 #include <assert.h>
@@ -45,10 +41,13 @@ enum {
   NPROC_SIZE_POWER = 18, // 2^18 = 256K entries
   NPROC_SIZE = (1 << NPROC_SIZE_POWER),
   NPROC_MASK = (NPROC_SIZE - 1),
-  // A table is zeroed in slices of at least this many bytes, one per thread.
-  // Page-faulting gigabytes in on one thread stalls its creator for a
-  // noticeable fraction of a second; small tables zero on the caller alone.
-  TT_ZERO_MIN_SLICE_BYTES = 64 * 1024 * 1024,
+  // A table starts with at most this many buckets in use (2^21, 128 MB) and
+  // doubles them as it fills, up to its full size (see
+  // transposition_table_grow).
+  TT_START_INDEX_BITS = 21,
+  // One in 2^TT_FILL_SAMPLE_POWER stores is counted toward how full the
+  // buckets in use are, so that threads sharing a table seldom write the count.
+  TT_FILL_SAMPLE_POWER = 10,
 };
 
 typedef struct TTEntry {
@@ -85,9 +84,17 @@ inline static void ttentry_reset(TTEntry *t) {
 typedef struct TranspositionTable {
   _Atomic uint64_t *table; // Pairs of uint64_t for lockless hashing
   atomic_uchar *nproc; // ABDADA: small table for tracking concurrent searches
-  int size_power_of_2; // log2 of the number of entries
-  int index_bits;      // log2 of the number of buckets
-  uint64_t bucket_mask;
+  void *table_allocation; // what to free; table is aligned within it
+  int size_power_of_2;    // log2 of the number of entries, once fully grown
+  int index_bits;         // log2 of the number of buckets, once fully grown
+  // The low hash_shift bits of a hash are in no entry: they always pick the
+  // bucket. An entry stores the 40 bits above them.
+  int hash_shift;
+  // The buckets in use less one: 2^hash_shift of them at first.
+  _Atomic uint64_t bucket_mask;
+  // Entries stored to an empty slot, one in 2^TT_FILL_SAMPLE_POWER counted.
+  _Atomic uint64_t sampled_fills;
+  atomic_bool growing;
   Zobrist *zobrist;
   // Diagnostic counters, maintained only when NDEBUG is not defined (see
   // TT_STAT).
@@ -97,49 +104,13 @@ typedef struct TranspositionTable {
   atomic_int t2_collisions;
 } TranspositionTable;
 
-typedef struct TTZeroSlice {
-  unsigned char *start;
-  size_t bytes;
-} TTZeroSlice;
-
-static inline void *tt_zero_slice(void *arg) {
-  const TTZeroSlice *slice = arg;
-  memset(slice->start, 0, slice->bytes);
-  return NULL;
-}
-
-// Zero `bytes` at `table` on up to num_threads threads (the caller is one).
-static inline void tt_zero_table(void *table, size_t bytes, int num_threads) {
-  size_t num_slices = bytes / TT_ZERO_MIN_SLICE_BYTES;
-  if (num_threads < 1) {
-    num_threads = 1;
-  }
-  if (num_slices > (size_t)num_threads) {
-    num_slices = (size_t)num_threads;
-  }
-  if (num_slices <= 1) {
-    memset(table, 0, bytes);
-    return;
-  }
-  TTZeroSlice *slices = malloc_or_die(num_slices * sizeof(TTZeroSlice));
-  cpthread_t *threads = malloc_or_die(num_slices * sizeof(cpthread_t));
-  const size_t slice_bytes = bytes / num_slices;
-  for (size_t slice_idx = 0; slice_idx < num_slices; slice_idx++) {
-    slices[slice_idx].start =
-        (unsigned char *)table + (slice_idx * slice_bytes);
-    slices[slice_idx].bytes = slice_idx + 1 == num_slices
-                                  ? bytes - (slice_idx * slice_bytes)
-                                  : slice_bytes;
-  }
-  for (size_t slice_idx = 1; slice_idx < num_slices; slice_idx++) {
-    cpthread_create(&threads[slice_idx], tt_zero_slice, &slices[slice_idx]);
-  }
-  tt_zero_slice(&slices[0]);
-  for (size_t slice_idx = 1; slice_idx < num_slices; slice_idx++) {
-    cpthread_join(threads[slice_idx]);
-  }
-  free(threads);
-  free(slices);
+// Puts the first buckets in use, with nothing in them.
+static inline void tt_start_small(TranspositionTable *tt) {
+  tt->hash_shift = tt->index_bits < TT_START_INDEX_BITS ? tt->index_bits
+                                                        : TT_START_INDEX_BITS;
+  atomic_init(&tt->bucket_mask, ((uint64_t)1 << tt->hash_shift) - 1);
+  atomic_init(&tt->sampled_fills, 0);
+  atomic_init(&tt->growing, false);
 }
 
 // The power of two of the entries a table of fraction_of_memory of the
@@ -168,10 +139,9 @@ static inline uint64_t transposition_table_bytes(double fraction_of_memory) {
          << transposition_table_size_power(fraction_of_memory);
 }
 
-// Like transposition_table_create_with_minimum, but zeroes a large table on up
-// to zero_threads threads.
-static inline TranspositionTable *transposition_table_create_with_threads(
-    double fraction_of_memory, int minimum_size_power, int zero_threads) {
+static inline TranspositionTable *
+transposition_table_create_with_minimum(double fraction_of_memory,
+                                        int minimum_size_power) {
   TranspositionTable *tt = malloc_or_die(sizeof(TranspositionTable));
 
   uint64_t total_memory = get_search_memory_budget_base();
@@ -191,14 +161,16 @@ static inline TranspositionTable *transposition_table_create_with_threads(
            (unsigned long long)total_memory, tt->size_power_of_2, num_elems,
            memory_mb);
   tt->index_bits = tt->size_power_of_2 - TT_BUCKET_POWER;
-  tt->bucket_mask = ((uint64_t)1 << tt->index_bits) - 1;
-  void *table_memory;
-  if (portable_aligned_alloc(&table_memory, TT_BUCKET_SIZE * TTENTRY_SIZE_BYTES,
-                             (size_t)TTENTRY_SIZE_BYTES * num_elems) != 0) {
-    log_fatal("failed to allocate transposition table");
-  }
-  tt->table = (_Atomic uint64_t *)table_memory;
-  tt_zero_table(table_memory, sizeof(uint64_t) * 2 * num_elems, zero_threads);
+  tt_start_small(tt);
+  // The whole table is reserved here, so that growing it moves nothing, but a
+  // large calloc is zero pages the system fills in as they are first touched:
+  // a short solve pays for the buckets it uses, not for gigabytes it does not.
+  const size_t alignment = TT_BUCKET_SIZE * TTENTRY_SIZE_BYTES;
+  tt->table_allocation = calloc_or_die(
+      ((size_t)TTENTRY_SIZE_BYTES * num_elems) + alignment, sizeof(char));
+  tt->table =
+      (_Atomic uint64_t *)(((uintptr_t)tt->table_allocation + alignment - 1) &
+                           ~(uintptr_t)(alignment - 1));
   // ABDADA: allocate smaller nproc table for tracking concurrent searches
   // Using a smaller table (256K vs millions) improves cache locality
   tt->nproc = (atomic_uchar *)malloc_or_die(sizeof(atomic_uchar) * NPROC_SIZE);
@@ -214,13 +186,6 @@ static inline TranspositionTable *transposition_table_create_with_threads(
 }
 
 static inline TranspositionTable *
-transposition_table_create_with_minimum(double fraction_of_memory,
-                                        int minimum_size_power) {
-  return transposition_table_create_with_threads(fraction_of_memory,
-                                                 minimum_size_power, 1);
-}
-
-static inline TranspositionTable *
 transposition_table_create(double fraction_of_memory) {
   return transposition_table_create_with_minimum(fraction_of_memory,
                                                  TT_MIN_SIZE_POWER);
@@ -229,8 +194,12 @@ transposition_table_create(double fraction_of_memory) {
 static inline void transposition_table_reset(TranspositionTable *tt) {
   // This function resets the transposition table. If you want to reallocate
   // space for it, destroy and recreate it with the new space.
-  const uint64_t num_elems = (uint64_t)1 << tt->size_power_of_2;
-  memset(tt->table, 0, sizeof(uint64_t) * 2 * num_elems);
+  // Only the buckets in use have ever been written.
+  const uint64_t num_buckets =
+      atomic_load_explicit(&tt->bucket_mask, memory_order_relaxed) + 1;
+  memset(tt->table, 0,
+         (size_t)num_buckets * TT_BUCKET_SIZE * TTENTRY_SIZE_BYTES);
+  tt_start_small(tt);
   // ABDADA: reset nproc counters (smaller table)
   for (int i = 0; i < NPROC_SIZE; i++) {
     atomic_store_explicit(&tt->nproc[i], 0, memory_order_relaxed);
@@ -265,7 +234,8 @@ inline static uint64_t ttentry_stored_hash(TTEntry t) {
 static inline void transposition_table_prefetch(const TranspositionTable *tt,
                                                 uint64_t zval) {
 #if defined(__has_builtin) && __has_builtin(__builtin_prefetch)
-  const uint64_t bucket = zval & tt->bucket_mask;
+  const uint64_t bucket =
+      zval & atomic_load_explicit(&tt->bucket_mask, memory_order_relaxed);
   __builtin_prefetch(&tt->table[bucket * TT_BUCKET_SIZE * 2]);
 #else
   (void)tt;
@@ -275,8 +245,9 @@ static inline void transposition_table_prefetch(const TranspositionTable *tt,
 
 static inline TTEntry transposition_table_lookup(TranspositionTable *tt,
                                                  uint64_t zval) {
-  const uint64_t bucket = zval & tt->bucket_mask;
-  const uint64_t want = (zval >> tt->index_bits) & TT_STORED_HASH_MASK;
+  const uint64_t bucket =
+      zval & atomic_load_explicit(&tt->bucket_mask, memory_order_relaxed);
+  const uint64_t want = (zval >> tt->hash_shift) & TT_STORED_HASH_MASK;
   TT_STAT(atomic_fetch_add(&tt->lookups, 1));
 
   const _Atomic uint64_t *slots = &tt->table[bucket * TT_BUCKET_SIZE * 2];
@@ -302,11 +273,69 @@ static inline TTEntry transposition_table_lookup(TranspositionTable *tt,
   return e;
 }
 
+// Doubles the buckets in use. An entry's bucket is the low bits of its hash,
+// so with one more bit in the index it either stays or moves up by the old
+// number of buckets, and the hash bits it stores say which.
+//
+// Other threads keep reading and writing the table meanwhile, by the old mask
+// until the new one is set. An entry they store to a bucket this has already
+// passed may be left where the new mask does not look, and one read halfway
+// through its move fails the lockless check: either is a miss, never a wrong
+// entry.
+static inline void transposition_table_grow(TranspositionTable *tt) {
+  const uint64_t old_mask =
+      atomic_load_explicit(&tt->bucket_mask, memory_order_relaxed);
+  const uint64_t num_old_buckets = old_mask + 1;
+  const uint64_t moves_bit = num_old_buckets >> tt->hash_shift;
+  const uint64_t num_old_slots = num_old_buckets * TT_BUCKET_SIZE;
+  _Atomic uint64_t *upper_half = &tt->table[num_old_slots * 2];
+  for (uint64_t slot_idx = 0; slot_idx < num_old_slots; slot_idx++) {
+    _Atomic uint64_t *slot = &tt->table[slot_idx * 2];
+    const TTEntry entry = tt_load_slot(slot);
+    if (!ttentry_valid(entry) ||
+        (ttentry_stored_hash(entry) & moves_bit) == 0) {
+      continue;
+    }
+    uint64_t key_half;
+    memcpy(&key_half, &entry, 8);
+    _Atomic uint64_t *moved = &upper_half[slot_idx * 2];
+    atomic_store_explicit(&moved[0], key_half ^ entry.tiny_move,
+                          memory_order_relaxed);
+    atomic_store_explicit(&moved[1], entry.tiny_move, memory_order_relaxed);
+    atomic_store_explicit(&slot[0], 0, memory_order_relaxed);
+    atomic_store_explicit(&slot[1], 0, memory_order_relaxed);
+  }
+  atomic_store(&tt->bucket_mask, old_mask + num_old_buckets);
+}
+
+// Counts an entry stored to an empty slot, and grows the table once half the
+// slots in use are full: fuller, buckets overflow and lose entries. One thread
+// grows it while the others go on.
+static inline void transposition_table_count_fill(TranspositionTable *tt) {
+  const uint64_t fills =
+      atomic_fetch_add_explicit(&tt->sampled_fills, 1, memory_order_relaxed) +
+      1;
+  const uint64_t mask =
+      atomic_load_explicit(&tt->bucket_mask, memory_order_relaxed);
+  if (mask + 1 >= (uint64_t)1 << tt->index_bits ||
+      (fills << TT_FILL_SAMPLE_POWER) < (mask + 1) * (TT_BUCKET_SIZE / 2)) {
+    return;
+  }
+  if (!atomic_exchange(&tt->growing, true)) {
+    // Another thread may have grown it since the mask was read.
+    if (atomic_load(&tt->bucket_mask) == mask) {
+      transposition_table_grow(tt);
+    }
+    atomic_store(&tt->growing, false);
+  }
+}
+
 static inline void transposition_table_store(TranspositionTable *tt,
                                              uint64_t zval, TTEntry tentry) {
-  const uint64_t bucket = zval & tt->bucket_mask;
-  // Store the low 40 bits of the hash that remains after removing the index.
-  const uint64_t stored_hash = (zval >> tt->index_bits) & TT_STORED_HASH_MASK;
+  const uint64_t bucket =
+      zval & atomic_load_explicit(&tt->bucket_mask, memory_order_relaxed);
+  // Store the 40 bits of the hash above those that always pick the bucket.
+  const uint64_t stored_hash = (zval >> tt->hash_shift) & TT_STORED_HASH_MASK;
   tentry.top_4_bytes = (uint32_t)(stored_hash >> 8);
   tentry.fifth_byte = (uint8_t)(stored_hash & 0xFF);
   TT_STAT(atomic_fetch_add(&tt->created, 1));
@@ -346,6 +375,9 @@ static inline void transposition_table_store(TranspositionTable *tt,
   atomic_store_explicit(&slot[0], key_half ^ tentry.tiny_move,
                         memory_order_relaxed);
   atomic_store_explicit(&slot[1], tentry.tiny_move, memory_order_relaxed);
+  if (victim_rank == 0 && zval >> (64 - TT_FILL_SAMPLE_POWER) == 0) {
+    transposition_table_count_fill(tt);
+  }
 }
 
 static inline void transposition_table_destroy(TranspositionTable *tt) {
@@ -353,7 +385,7 @@ static inline void transposition_table_destroy(TranspositionTable *tt) {
     return;
   }
   zobrist_destroy(tt->zobrist);
-  portable_aligned_free(tt->table);
+  free(tt->table_allocation);
   free(tt->nproc);
   free(tt);
 }

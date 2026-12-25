@@ -30,14 +30,12 @@ enum {
 #define MANIFEST_MODIFIED_PREFIX "modified:"
 
 static const contribute_table_role_t contribute_table_priority[] = {
-    CONTRIBUTE_TABLE_WMP, CONTRIBUTE_TABLE_RIT};
+    CONTRIBUTE_TABLE_WMP};
 
 const char *contribute_table_role_name(contribute_table_role_t role) {
   switch (role) {
   case CONTRIBUTE_TABLE_WMP:
     return "wmp";
-  case CONTRIBUTE_TABLE_RIT:
-    return "rit";
   case NUMBER_OF_CONTRIBUTE_TABLE_ROLES:
     break;
   }
@@ -48,8 +46,6 @@ const char *contribute_table_role_description(contribute_table_role_t role) {
   switch (role) {
   case CONTRIBUTE_TABLE_WMP:
     return "wordmap";
-  case CONTRIBUTE_TABLE_RIT:
-    return "rack info table";
   case NUMBER_OF_CONTRIBUTE_TABLE_ROLES:
     break;
   }
@@ -339,42 +335,18 @@ int64_t contribute_table_manifest_evictable_bytes(
 // The choice
 // ---------------------------------------------------------------------------
 
-// The wordmap for `lexicon` among `tables`, or -1.
-static int find_wordmap(const ContributeTable *tables, int count,
-                        const char *lexicon) {
-  for (int table_idx = 0; table_idx < count; table_idx++) {
-    if (tables[table_idx].role == CONTRIBUTE_TABLE_WMP &&
-        strings_equal(tables[table_idx].name, lexicon)) {
-      return table_idx;
-    }
-  }
-  return -1;
-}
-
-static int64_t assumed_bytes(contribute_table_role_t role) {
-  switch (role) {
-  case CONTRIBUTE_TABLE_RIT:
-    return CONTRIBUTE_RIT_ASSUMED_BYTES;
-  case CONTRIBUTE_TABLE_WMP:
-  case NUMBER_OF_CONTRIBUTE_TABLE_ROLES:
-    break;
-  }
-  return CONTRIBUTE_WMP_ASSUMED_BYTES;
-}
-
 int64_t contribute_table_build_memory(contribute_table_role_t role,
                                       int64_t bytes) {
-  int64_t permille = CONTRIBUTE_WMP_BUILD_PERMILLE;
-  if (role == CONTRIBUTE_TABLE_RIT) {
-    permille = CONTRIBUTE_RIT_BUILD_PERMILLE;
-  }
-  const int64_t size = bytes < 0 ? assumed_bytes(role) : bytes;
+  (void)role;
+  const int64_t permille = CONTRIBUTE_WMP_BUILD_PERMILLE;
+  const int64_t size = bytes < 0 ? CONTRIBUTE_WMP_ASSUMED_BYTES : bytes;
   return size / 1000 * permille + size % 1000 * permille / 1000;
 }
 
 int64_t contribute_table_hold_memory(contribute_table_role_t role,
                                      int64_t bytes) {
-  return bytes < 0 ? assumed_bytes(role) : bytes;
+  (void)role;
+  return bytes < 0 ? CONTRIBUTE_WMP_ASSUMED_BYTES : bytes;
 }
 
 // The disk a table takes that it does not take already; unknown is 0 here,
@@ -451,32 +423,10 @@ int contribute_choose_tables(ContributeTable *tables, int count,
         order[chosen++] = table_idx;
         continue;
       }
-      // A wordmap no player loads is built only for a rack info table, and
-      // is decided with it.
-      if (role == CONTRIBUTE_TABLE_WMP && !table->requested) {
-        continue;
-      }
-      const int wordmap = role == CONTRIBUTE_TABLE_WMP
-                              ? -1
-                              : find_wordmap(tables, count, table->lexicon);
-      const bool wordmap_skipped =
-          wordmap >= 0 && !tables[wordmap].chosen && tables[wordmap].requested;
-      ContributeTable *dependency = NULL;
-      if (role == CONTRIBUTE_TABLE_RIT) {
-        if (wordmap < 0 || wordmap_skipped) {
-          skip_table(table, CONTRIBUTE_TABLE_NO_WORDMAP, 0, 0);
-          continue;
-        }
-        if (!tables[wordmap].chosen) {
-          dependency = &tables[wordmap];
-        }
-      }
       // Disk. A table on disk takes nothing, and fits whatever is left; one
       // of unknown size fits while there is anything left after the rest.
-      const int64_t cost =
-          table_cost(table) + (dependency ? table_cost(dependency) : 0);
-      const bool unknown = table_size_unknown(table) ||
-                           (dependency && table_size_unknown(dependency));
+      const int64_t cost = table_cost(table);
+      const bool unknown = table_size_unknown(table);
       bool disk_fits = cost <= disk_left;
       if (unknown) {
         disk_fits = cost < disk_left;
@@ -488,10 +438,7 @@ int contribute_choose_tables(ContributeTable *tables, int count,
         continue;
       }
       // Memory to build: one build at a time, so each on its own.
-      int64_t build = table_build_memory(table);
-      if (dependency && table_build_memory(dependency) > build) {
-        build = table_build_memory(dependency);
-      }
+      const int64_t build = table_build_memory(table);
       if (build > 0 && build > build_memory) {
         skip_table(table, CONTRIBUTE_TABLE_NO_MEMORY_TO_BUILD, build,
                    build_memory);
@@ -506,10 +453,6 @@ int contribute_choose_tables(ContributeTable *tables, int count,
       }
       disk_left -= cost;
       memory_left -= hold;
-      if (dependency) {
-        dependency->chosen = true;
-        order[chosen++] = wordmap;
-      }
       table->chosen = true;
       order[chosen++] = table_idx;
     }

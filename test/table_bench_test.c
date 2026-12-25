@@ -26,9 +26,8 @@ typedef struct TableBenchSet {
 } TableBenchSet;
 
 static const TableBenchSet table_bench_sets[] = {
-    {"none", "-wmp false -rit false"},
-    {"WMP", "-wmp true -rit false"},
-    {"WMP+RIT", "-wmp true -rit true"},
+    {"none", "-wmp false"},
+    {"WMP", "-wmp true"},
 };
 
 static int table_bench_env_int(const char *name, int fallback) {
@@ -45,8 +44,7 @@ static int table_bench_env_int(const char *name, int fallback) {
 static void table_bench_row(const char *player, const char *player_flags,
                             const TableBenchSet *set, int games) {
   char *set_command = get_formatted_string(
-      "set -lex CSW24 -threads 4 -ritmmap true -gp false %s %s", player_flags,
-      set->flags);
+      "set -lex CSW24 -threads 4 -gp false %s %s", player_flags, set->flags);
   Config *config = config_create_or_die(set_command);
   free(set_command);
   char *autoplay_command =

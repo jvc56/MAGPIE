@@ -443,161 +443,179 @@ void census_add_table_destroy(CensusAddTable *add_table) {
 
 // Blank variants
 
-typedef struct BlankRun {
-  uint8_t ml;
-  uint8_t start;
-  uint8_t count;
-  // how many of the run must be blanks, for want of real copies
-  uint8_t forced;
-} BlankRun;
+// A multiset's rank terms (see CensusLattice) are also a sum over its tiles in
+// letter order: each adds the term of one copy of its letter, set by how many
+// tiles are at it or after it. Blanks sort before every letter, so blanking a
+// tile leaves the terms of the tiles after it alone, and takes one from the
+// count of each tile before it.
 
 typedef struct BlankVariantContext {
-  const CensusLattice *lattice;
   Equity *play_scores;
   // Whether other threads raise play_scores too.
   bool shared;
-  Equity real_score;
-  const CensusPlacedTile *placed;
-  int number_of_placed;
-  const BlankRun *runs;
-  int number_of_runs;
+  // The start of the ranks of the play's size, plus the terms of the forced
+  // blanks and of this many more.
+  uint32_t blank_ranks[CENSUS_MAX_LETTERS + 1];
+  // blank_steps[blanked][tile_idx]: what blanking a tile adds to the letters'
+  // terms (modulo 2^32, as it lowers them) when `blanked` tiles after it are
+  // blanked already.
+  uint32_t blank_steps[CENSUS_MAX_LETTERS][CENSUS_MAX_LETTERS];
+  Equity blank_drops[CENSUS_MAX_LETTERS];
   // If set, the ranks of the play scores this build raises from
   // CENSUS_UNPLAYABLE, so that a sparse build resets only what it wrote.
   CensusTouched *touched;
 } BlankVariantContext;
 
-// Chooses the blanks of runs run_idx and before; the runs after are chosen.
-// The blank sorts before every letter, so the tiles at or after a run's letter
-// are the real copies of it and of the runs after it, real_after of them, and
-// the rank terms (see CensusLattice) of those runs sum to rank_terms.
-static void record_blank_variants_recursive(BlankVariantContext *context,
-                                            int run_idx, int leftover,
-                                            int blanks_total, Equity drop_total,
-                                            int real_after,
-                                            uint32_t rank_terms) {
-  if (run_idx < 0) {
-    const int size = blanks_total + real_after;
-    const uint32_t rank =
-        (uint32_t)context->lattice->size_offsets[size] + rank_terms +
-        lattice_rank_term(context->lattice, BLANK_MACHINE_LETTER, size,
-                          blanks_total);
-    const Equity value = context->real_score - drop_total;
-    if (context->shared) {
-      catomic_max_int32(&context->play_scores[rank], value);
-    } else if (value > context->play_scores[rank]) {
-      CensusTouched *touched = context->touched;
-      if (touched != NULL && context->play_scores[rank] == CENSUS_UNPLAYABLE) {
-        if (touched->count == touched->capacity) {
-          touched->capacity = touched->capacity ? touched->capacity * 2 : 4096;
-          touched->ranks = realloc_or_die(touched->ranks,
-                                          sizeof(uint32_t) * touched->capacity);
-        }
-        touched->ranks[touched->count++] = rank;
-      }
-      context->play_scores[rank] = value;
+static inline void raise_play_score(const BlankVariantContext *context,
+                                    uint32_t rank, Equity score) {
+  Equity *play_score = &context->play_scores[rank];
+  if (context->shared) {
+    catomic_max_int32(play_score, score);
+    return;
+  }
+  // Without a branch on the scores: whether a spelling beats the best so far
+  // is close to a coin flip.
+  const Equity current = *play_score;
+  CensusTouched *touched = context->touched;
+  if (touched != NULL) {
+    if (touched->count == touched->capacity) {
+      touched->capacity = touched->capacity ? touched->capacity * 2 : 4096;
+      touched->ranks =
+          realloc_or_die(touched->ranks, sizeof(uint32_t) * touched->capacity);
+    }
+    touched->ranks[touched->count] = rank;
+    touched->count +=
+        (uint32_t)(current == CENSUS_UNPLAYABLE) & (uint32_t)(score > current);
+  }
+  *play_score = score > current ? score : current;
+}
+
+// Records the spelling with the tiles blanked so far, and every one that also
+// blanks up to `leftover` of the first number_of_tiles tiles. Of two copies of
+// a letter it may blank the dearer one alone, which only repeats a rank with a
+// score no better.
+static void record_blank_variants_recursive(const BlankVariantContext *context,
+                                            int number_of_tiles, int blanked,
+                                            int leftover, Equity score,
+                                            uint32_t terms) {
+  raise_play_score(context, context->blank_ranks[blanked] + terms, score);
+  const uint32_t *steps = context->blank_steps[blanked];
+  if (leftover == 1) {
+    // As below, without a call for each spelling of the last blank.
+    const uint32_t first_rank = context->blank_ranks[blanked + 1] + terms;
+    for (int tile_idx = 0; tile_idx < number_of_tiles; tile_idx++) {
+      raise_play_score(context, first_rank + steps[tile_idx],
+                       score - context->blank_drops[tile_idx]);
     }
     return;
   }
-  const BlankRun *run = &context->runs[run_idx];
-  int max_extra = run->count - run->forced;
-  if (max_extra > leftover) {
-    max_extra = leftover;
+  if (leftover == 0) {
+    return;
   }
-  Equity run_drop = 0;
-  for (int placed_idx = run->start; placed_idx < run->start + run->forced;
-       placed_idx++) {
-    run_drop += context->placed[placed_idx].blank_drop;
-  }
-  for (int extra = 0; extra <= max_extra; extra++) {
-    if (extra > 0) {
-      run_drop +=
-          context->placed[run->start + run->forced + extra - 1].blank_drop;
-    }
-    const int blanks_in_run = run->forced + extra;
-    const int real = run->count - blanks_in_run;
+  for (int tile_idx = number_of_tiles - 1; tile_idx >= 0; tile_idx--) {
     record_blank_variants_recursive(
-        context, run_idx - 1, leftover - extra, blanks_total + blanks_in_run,
-        drop_total + run_drop, real_after + real,
-        rank_terms + lattice_rank_term(context->lattice, run->ml,
-                                       real_after + real, real));
+        context, tile_idx, blanked + 1, leftover - 1,
+        score - context->blank_drops[tile_idx], terms + steps[tile_idx]);
   }
 }
 
-static inline bool placed_tile_precedes(const CensusPlacedTile *first,
-                                        const CensusPlacedTile *second) {
-  if (first->ml != second->ml) {
-    return first->ml < second->ml;
-  }
-  return first->blank_drop < second->blank_drop;
-}
-
-// Sorts the placed tiles by letter, then by blank drop. There are at most
-// rack_size of them, too few for qsort's calls to pay.
-static void sort_placed_tiles(CensusPlacedTile *placed, int number_of_placed) {
-  for (int placed_idx = 1; placed_idx < number_of_placed; placed_idx++) {
-    const CensusPlacedTile tile = placed[placed_idx];
-    int insert_idx = placed_idx;
-    while (insert_idx > 0 &&
-           placed_tile_precedes(&tile, &placed[insert_idx - 1])) {
-      placed[insert_idx] = placed[insert_idx - 1];
-      insert_idx--;
+// Sorts the placed tiles by letter, then by blank drop, into sorted. Each
+// tile's place is the number of tiles before it, counted without branches:
+// which of two tiles comes first can't be predicted.
+static void sort_placed_tiles(const CensusPlacedTile *placed,
+                              int number_of_placed, CensusPlacedTile *sorted) {
+  int64_t keys[CENSUS_MAX_LETTERS];
+  int places[CENSUS_MAX_LETTERS];
+  for (int placed_idx = 0; placed_idx < number_of_placed; placed_idx++) {
+    const int64_t key =
+        ((int64_t)placed[placed_idx].ml << 32) + placed[placed_idx].blank_drop;
+    int place = 0;
+    for (int other_idx = 0; other_idx < placed_idx; other_idx++) {
+      const int precedes = key < keys[other_idx];
+      places[other_idx] += precedes;
+      place += 1 - precedes;
     }
-    placed[insert_idx] = tile;
+    keys[placed_idx] = key;
+    places[placed_idx] = place;
+  }
+  for (int placed_idx = 0; placed_idx < number_of_placed; placed_idx++) {
+    sorted[places[placed_idx]] = placed[placed_idx];
   }
 }
 
 static void record_blank_variants(const CensusLattice *lattice,
                                   Equity *play_scores, bool shared,
                                   CensusTouched *touched, Equity real_score,
-                                  CensusPlacedTile *placed,
+                                  const CensusPlacedTile *placed,
                                   int number_of_placed,
                                   const uint8_t *unseen_tally, int num_blanks) {
-  const int rack_size = lattice->rack_size;
-  if (number_of_placed == 0 || number_of_placed > rack_size) {
+  if (number_of_placed <= 0 || number_of_placed > lattice->rack_size) {
     return;
   }
-  sort_placed_tiles(placed, number_of_placed);
-  BlankRun runs[CENSUS_MAX_LETTERS];
-  int number_of_runs = 0;
-  int total_forced = 0;
-  int placed_idx = 0;
-  while (placed_idx < number_of_placed) {
-    const uint8_t ml = placed[placed_idx].ml;
-    const int start = placed_idx;
-    while (placed_idx < number_of_placed && placed[placed_idx].ml == ml) {
-      placed_idx++;
+  CensusPlacedTile sorted[CENSUS_MAX_LETTERS];
+  sort_placed_tiles(placed, number_of_placed, sorted);
+  BlankVariantContext context;
+  context.play_scores = play_scores;
+  context.shared = shared;
+  context.touched = touched;
+  // Of the copies of a letter the pool lacks, the cheapest to blank must be
+  // blanks. The rest are the tiles that may be.
+  uint8_t letters[CENSUS_MAX_LETTERS];
+  int number_of_tiles = 0;
+  Equity score = real_score;
+  for (int placed_idx = 0; placed_idx < number_of_placed; placed_idx++) {
+    const CensusPlacedTile *tile = &sorted[placed_idx];
+    const int last_real_idx = placed_idx + unseen_tally[tile->ml];
+    if (last_real_idx < number_of_placed &&
+        sorted[last_real_idx].ml == tile->ml) {
+      score -= tile->blank_drop;
+      continue;
     }
-    const int count = placed_idx - start;
-    int real_available = unseen_tally[ml];
-    if (real_available > rack_size) {
-      real_available = rack_size;
-    }
-    const int forced = count > real_available ? count - real_available : 0;
-    total_forced += forced;
-    runs[number_of_runs++] = (BlankRun){.ml = ml,
-                                        .start = (uint8_t)start,
-                                        .count = (uint8_t)count,
-                                        .forced = (uint8_t)forced};
+    letters[number_of_tiles] = tile->ml;
+    context.blank_drops[number_of_tiles] = tile->blank_drop;
+    number_of_tiles++;
   }
-  if (total_forced > num_blanks) {
+  const int number_of_forced = number_of_placed - number_of_tiles;
+  if (number_of_forced > num_blanks) {
     return;
   }
-  BlankVariantContext context = {.lattice = lattice,
-                                 .play_scores = play_scores,
-                                 .shared = shared,
-                                 .real_score = real_score,
-                                 .placed = placed,
-                                 .number_of_placed = number_of_placed,
-                                 .runs = runs,
-                                 .number_of_runs = number_of_runs,
-                                 .touched = touched};
-  record_blank_variants_recursive(&context, number_of_runs - 1,
-                                  num_blanks - total_forced, 0, 0, 0, 0);
+  int leftover = num_blanks - number_of_forced;
+  if (leftover > number_of_tiles) {
+    leftover = number_of_tiles;
+  }
+  for (int blanked = 0; blanked <= leftover; blanked++) {
+    context.blank_ranks[blanked] =
+        (uint32_t)lattice->size_offsets[number_of_placed] +
+        lattice_rank_term(lattice, BLANK_MACHINE_LETTER, number_of_placed,
+                          number_of_forced + blanked);
+  }
+  uint32_t terms = 0;
+  for (int tile_idx = 0; tile_idx < number_of_tiles; tile_idx++) {
+    terms += lattice_rank_term(lattice, letters[tile_idx],
+                               number_of_tiles - tile_idx, 1);
+  }
+  for (int blanked = 0; blanked < leftover; blanked++) {
+    // the tiles at or after the first, but for the blanked ones
+    const int unplaced = number_of_tiles - blanked;
+    uint32_t step = 0;
+    for (int tile_idx = 0; tile_idx < unplaced; tile_idx++) {
+      const uint32_t term =
+          lattice_rank_term(lattice, letters[tile_idx], unplaced - tile_idx, 1);
+      // Blanking this tile drops its term ...
+      context.blank_steps[blanked][tile_idx] = step - term;
+      // ... and blanking a later one lowers it.
+      step += lattice_rank_term(lattice, letters[tile_idx],
+                                unplaced - tile_idx - 1, 1) -
+              term;
+    }
+  }
+  record_blank_variants_recursive(&context, number_of_tiles, 0, leftover, score,
+                                  terms);
 }
 
 void census_record_blank_variants(const CensusLattice *lattice,
                                   Equity *play_scores, Equity real_score,
-                                  CensusPlacedTile *placed,
+                                  const CensusPlacedTile *placed,
                                   int number_of_placed,
                                   const uint8_t *unseen_tally, int num_blanks) {
   record_blank_variants(lattice, play_scores, false, NULL, real_score, placed,
@@ -606,7 +624,7 @@ void census_record_blank_variants(const CensusLattice *lattice,
 
 void census_record_blank_variants_touched(
     const CensusLattice *lattice, Equity *play_scores, CensusTouched *touched,
-    Equity real_score, CensusPlacedTile *placed, int number_of_placed,
+    Equity real_score, const CensusPlacedTile *placed, int number_of_placed,
     const uint8_t *unseen_tally, int num_blanks) {
   record_blank_variants(lattice, play_scores, false, touched, real_score,
                         placed, number_of_placed, unseen_tally, num_blanks);
@@ -614,7 +632,7 @@ void census_record_blank_variants_touched(
 
 void census_record_blank_variants_shared(const CensusLattice *lattice,
                                          Equity *play_scores, Equity real_score,
-                                         CensusPlacedTile *placed,
+                                         const CensusPlacedTile *placed,
                                          int number_of_placed,
                                          const uint8_t *unseen_tally,
                                          int num_blanks) {

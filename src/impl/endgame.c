@@ -107,6 +107,10 @@ enum {
   // Default cap on the depth-0 interrupt-fallback sweep when first_win_optim is
   // set: 0 = use this default, <0 = skip the sweep, >0 = explicit cap.
   FIRST_WIN_D0_FALLBACK_MOVES = 12,
+  // The deepest solve that EndgameArgs.window_answer_only searches at its full
+  // depth straight away. A deeper one keeps its shallow iterations, for the
+  // order they put the moves in.
+  WINDOW_ANSWER_MAX_DIRECT_PLIES = 6,
   // Most moves a greedy leaf playout plays; in practice the game ends first.
   EG_MAX_LEAF_PLAYOUT = MAX_SEARCH_DEPTH + 1,
   // Most moves on a worker's board at once: one per slot of its move_undos
@@ -144,6 +148,9 @@ static_assert(sizeof(float) == sizeof(uint32_t),
               "a stuck fraction's bits fill half a key");
 // What each solve adds to a worker's stuck-tiles cache salt.
 static const uint64_t STUCK_TILES_SALT_STEP = 0xD1B54A32D192ED03ULL;
+// The salt of a worker's lane plays in every solve with
+// EndgameArgs.solves_share_lexica. No solve's own salt is 0.
+static const uint64_t SHARED_LANE_PLAY_SALT = 0;
 
 // Returns fraction of opponent's rack score that is stuck (0.0 = none, 1.0 =
 // all). A tile is "stuck" if no legal move plays that tile type.
@@ -183,7 +190,10 @@ struct EndgameCtx {
   // Cap on the first-win depth-0 interrupt fallback sweep (root moves greedy-
   // evaluated). 0 = built-in default, <0 = skip the sweep, >0 = explicit cap.
   int first_win_fallback_moves;
+  // EndgameArgs.first_win_probe, when it applies to this solve.
+  bool first_win_probe;
   bool initial_window_optim;
+  bool window_answer_only; // see EndgameArgs
   int32_t initial_window_alpha;
   int32_t initial_window_beta;
   bool transposition_table_optim;
@@ -191,6 +201,7 @@ struct EndgameCtx {
   bool use_heuristics;
   bool forced_pass_bypass;
   bool incremental_movegen;
+  bool solves_share_lexica; // see EndgameArgs
   // EndgameArgs.disable_best_reply_shortcuts, inverted.
   bool best_reply_shortcuts;
   PVLine principal_variation;
@@ -309,15 +320,16 @@ struct EndgameCtx {
   cpthread_mutex_t add_mutex; // serializes add vs the close+snapshot in solve
 };
 
-// Which squares hold a tile, row by row (bit col of occupied_rows[row]), and
-// which cannot take one (holding a tile or bricked), for the scans of the
-// squares a single tile can drop on. Read from the letters on the board, or
+// Which squares hold a tile, row by row (bit col of occupied_rows[row]), for
+// the scans of the squares a single tile can drop on, and which cannot take
+// one (holding a tile or bricked), by row and then by column, as
+// path_move_lists_read_blocked has them. Read from the letters on the board, or
 // from the occupancy before the last move plus that move's tiles; the board's
 // own records of which squares hold cross words can be stale after an
 // unplay.
 typedef struct BoardOccupancy {
   uint32_t occupied_rows[BOARD_DIM];
-  uint32_t unavailable_rows[BOARD_DIM];
+  uint32_t unavailable_lanes[PATH_MOVE_LISTS_NUM_LANES];
 } BoardOccupancy;
 
 // A board and opponent rack, by stuck_tiles_key, and the tile types of that
@@ -416,8 +428,9 @@ struct EndgameCtxWorker {
   // The rest of the stuck playouts that passed through a position, with keys
   // salted by stuck_tiles_salt too (see negamax_greedy_leaf_playout).
   PlayoutTailEntry *playout_tail_cache;
-  // The lane shadows of the worker's best-play generations, salted by
-  // stuck_tiles_salt too (see lane_shadow_cache.h).
+  // The lane shadows and plays of the worker's best-play generations, salted
+  // by stuck_tiles_salt too, but for the lanes' plays when solves share them
+  // (see set_lane_shadow_salts and lane_shadow_cache.h).
   LaneShadowCache *lane_shadow_cache;
   // The classic cross sets of the worker's game, salted by stuck_tiles_salt
   // too, since each solve prunes its own lexica (see cross_set_cache.h).
@@ -532,31 +545,47 @@ static bool solver_has_movegen_budget(const EndgameCtx *solver) {
   return solver->movegen_budget != NULL && solver->movegen_budget->limit > 0;
 }
 
-// A solve with a real target depth, no clock and no movegen budget only needs
-// the target: iterations of the other parity are skipped (see
-// iterative_deepening_skips_ply). A solve asked for MAX_SEARCH_DEPTH is "as
-// deep as it can get", and one under a time limit or a movegen budget falls
-// back to its last completed depth, so all of them keep every iteration. So do
-// actual-move checks, per-root-move callbacks and the first-win and
-// initial-window modes. A per-ply callback does not: it is told about each
-// depth searched, 1, 2, 4 and 6 for six plies. Nor does a multi-PV solve,
-// whose ranked values all come from the target depth's search.
-static bool solver_steps_depth_by_two(const EndgameCtx *solver, int plies) {
-  return plies < MAX_SEARCH_DEPTH && solver->soft_time_limit <= 0.0 &&
-         solver->hard_time_limit <= 0.0 && !solver_has_movegen_budget(solver) &&
-         solver->actual_move == NULL &&
-         solver->per_root_move_callback == NULL && !solver->first_win_optim &&
-         !solver->initial_window_optim;
+// Whether iterative deepening may skip depths on its way (see
+// iterative_deepening_skips_ply). A solve with a real target depth only needs
+// the target. One under a time limit gets deeper in its time by skipping,
+// unless a player holds a stuck tile: the depths then don't cost the same in
+// pairs, and the time can run out on the deeper of two after the shallower
+// would have finished. A solve asked for MAX_SEARCH_DEPTH with no time limit is
+// "as deep as it can get", and one under a movegen budget falls back to its
+// last completed depth, so they keep every iteration. So do actual-move checks,
+// per-root-move callbacks and the first-win and initial-window modes. A per-ply
+// callback does not: it is told about each depth searched, 1, 2, 4 and 6 for
+// six plies. Nor does a multi-PV solve, whose ranked values all come from the
+// target depth's search.
+static bool solver_skips_depths(const EndgameCtx *solver, int plies,
+                                bool player_has_stuck_tile) {
+  if (solver_has_movegen_budget(solver) || solver->actual_move != NULL ||
+      solver->per_root_move_callback != NULL || solver->first_win_optim ||
+      solver->initial_window_optim) {
+    return false;
+  }
+  if (solver->soft_time_limit > 0.0 || solver->hard_time_limit > 0.0) {
+    return !player_has_stuck_tile;
+  }
+  return plies < MAX_SEARCH_DEPTH;
 }
 
 // Iterations cost in pairs: depth 2k+1 and 2k+2 search about the same number of
-// nodes, and each pair costs roughly ten times the one before. The iteration
-// that does not share the target's parity mostly seeds the transposition table
-// for the next one, so stepping by two from the target is cheaper overall and
-// returns the same value. Depth 1 is always searched; it is nearly free and
-// orders the root moves.
-static bool iterative_deepening_skips_ply(int ply, int plies) {
-  return ply > 1 && ply < plies && ((plies - ply) & 1) != 0;
+// nodes, and each pair costs roughly ten times the one before. So one iteration
+// of each pair is searched on the way to the target, which returns the same
+// value as searching them all. The deeper one, 2k+2, leaves the next iteration
+// better moves to try first, and an odd target then costs little more than the
+// iteration before it: five plies search 1, 2, 4 and 5. When either player
+// holds a stuck tile the pairs are not so even, and the extra iteration costs
+// more than its moves save, so the depths of the target's parity are searched
+// instead: 1, 3 and 5. The two are the same for an even target. Depth 1 is
+// always searched; it is nearly free and orders the root moves.
+static bool iterative_deepening_skips_ply(int ply, int plies,
+                                          bool player_has_stuck_tile) {
+  if (ply <= 1 || ply >= plies) {
+    return false;
+  }
+  return player_has_stuck_tile ? ((plies - ply) & 1) != 0 : (ply & 1) != 0;
 }
 
 // Insert a value into a sorted (descending) top-K array.
@@ -803,17 +832,14 @@ static inline uint64_t small_move_tile_types_bv(const SmallMove *small_move) {
 static void board_occupancy_init(const Board *board, BoardOccupancy *occ) {
   for (int row = 0; row < BOARD_DIM; row++) {
     occ->occupied_rows[row] = 0;
-    occ->unavailable_rows[row] = 0;
     for (int col = 0; col < BOARD_DIM; col++) {
       const uint32_t square_bit = UINT32_C(1) << col;
       if (!board_is_empty(board, row, col)) {
         occ->occupied_rows[row] |= square_bit;
       }
-      if (board_is_nonempty_or_bricked(board, row, col)) {
-        occ->unavailable_rows[row] |= square_bit;
-      }
     }
   }
+  path_move_lists_read_blocked(board, occ->unavailable_lanes);
 }
 
 // The empty squares of row next to a tile, across (bits of *across) or down
@@ -825,7 +851,7 @@ static inline uint32_t board_occupancy_candidates(const BoardOccupancy *occ,
   *across = (occ->occupied_rows[row] << 1) | (occ->occupied_rows[row] >> 1);
   *down = (row > 0 ? occ->occupied_rows[row - 1] : 0) |
           (row < BOARD_DIM - 1 ? occ->occupied_rows[row + 1] : 0);
-  return (*across | *down) & ~occ->unavailable_rows[row] & row_mask;
+  return (*across | *down) & ~occ->unavailable_lanes[row] & row_mask;
 }
 
 // board_get_playable_tiles_bv over the squares occ lists as next to a tile,
@@ -1053,14 +1079,19 @@ void endgame_ctx_reset(EndgameCtx *es, EndgameResults *results,
   // so every downstream flag check sees a consistent state.
   es->initial_window_optim =
       endgame_args->use_initial_window && !endgame_args->first_win;
+  es->window_answer_only =
+      es->initial_window_optim && endgame_args->window_answer_only;
   es->initial_window_alpha = endgame_args->initial_alpha;
   es->initial_window_beta = endgame_args->initial_beta;
   es->transposition_table_optim = true;
-  es->iterative_deepening_optim = true;
+  es->iterative_deepening_optim =
+      !es->window_answer_only ||
+      endgame_args->plies > WINDOW_ANSWER_MAX_DIRECT_PLIES;
   es->negascout_optim = true;
   es->use_heuristics = endgame_args->use_heuristics;
   es->forced_pass_bypass = endgame_args->forced_pass_bypass;
   es->incremental_movegen = endgame_args->incremental_movegen;
+  es->solves_share_lexica = endgame_args->solves_share_lexica;
   es->best_reply_shortcuts = !endgame_args->disable_best_reply_shortcuts;
   if (endgame_args->static_leaf_playouts) {
     es->playout_record_type = MOVE_RECORD_BEST_SMALL_FACE;
@@ -1106,6 +1137,9 @@ void endgame_ctx_reset(EndgameCtx *es, EndgameResults *results,
   es->requested_plies = endgame_args->plies < MAX_SEARCH_DEPTH
                             ? endgame_args->plies
                             : MAX_SEARCH_DEPTH;
+  es->first_win_probe = endgame_args->first_win_probe &&
+                        endgame_args->first_win && es->requested_plies > 1 &&
+                        es->requested_plies < MAX_SEARCH_DEPTH;
   es->solving_player = game_get_player_on_turn_index(endgame_args->game);
   es->initial_small_move_arena_size =
       endgame_args->initial_small_move_arena_size;
@@ -1218,17 +1252,15 @@ void endgame_ctx_reset(EndgameCtx *es, EndgameResults *results,
         es->transposition_table = NULL;
       } else if (es->tt_fraction_of_mem != endgame_args->tt_fraction_of_mem) {
         transposition_table_destroy(es->transposition_table);
-        es->transposition_table = transposition_table_create_with_threads(
-            endgame_args->tt_fraction_of_mem, TT_MIN_SIZE_POWER,
-            endgame_args->num_threads);
+        es->transposition_table =
+            transposition_table_create(endgame_args->tt_fraction_of_mem);
       }
     } else {
       // Transitioning from external to owned. Don't destroy the external TT.
       es->transposition_table = NULL;
       if (endgame_args->tt_fraction_of_mem > 0) {
-        es->transposition_table = transposition_table_create_with_threads(
-            endgame_args->tt_fraction_of_mem, TT_MIN_SIZE_POWER,
-            endgame_args->num_threads);
+        es->transposition_table =
+            transposition_table_create(endgame_args->tt_fraction_of_mem);
       }
     }
     es->tt_fraction_of_mem = endgame_args->tt_fraction_of_mem;
@@ -1502,6 +1534,15 @@ void endgame_ctx_destroy(EndgameCtx *ctx) {
   free(ctx);
 }
 
+static void set_lane_shadow_salts(const EndgameCtxWorker *worker) {
+  lane_shadow_cache_set_salt(worker->lane_shadow_cache,
+                             worker->stuck_tiles_salt);
+  if (worker->solver->solves_share_lexica) {
+    lane_shadow_cache_share_lane_plays(worker->lane_shadow_cache,
+                                       SHARED_LANE_PLAY_SALT);
+  }
+}
+
 // Create a new worker, duplicating the given game state.
 // Called only when growing the worker pool.
 static EndgameCtxWorker *endgame_ctx_create_worker(EndgameCtx *solver,
@@ -1544,8 +1585,7 @@ static EndgameCtxWorker *endgame_ctx_create_worker(EndgameCtx *solver,
   solver_worker->lane_shadow_cache =
       lane_shadow_cache_create(ENDGAME_LANE_SHADOW_CACHE_INDEX_BITS,
                                ENDGAME_ANCHOR_PLAY_CACHE_INDEX_BITS);
-  lane_shadow_cache_set_salt(solver_worker->lane_shadow_cache,
-                             solver_worker->stuck_tiles_salt);
+  set_lane_shadow_salts(solver_worker);
   solver_worker->cross_set_cache =
       cross_set_cache_create(CROSS_SET_CACHE_INDEX_BITS);
   cross_set_cache_set_salt(solver_worker->cross_set_cache,
@@ -1594,8 +1634,7 @@ static void endgame_ctx_reset_worker(EndgameCtxWorker *worker,
   worker->first_deferred_move = 0;
   memset(worker->occupancy_valid, 0, sizeof(worker->occupancy_valid));
   worker->stuck_tiles_salt += STUCK_TILES_SALT_STEP;
-  lane_shadow_cache_set_salt(worker->lane_shadow_cache,
-                             worker->stuck_tiles_salt);
+  set_lane_shadow_salts(worker);
   cross_set_cache_set_salt(worker->cross_set_cache, worker->stuck_tiles_salt);
   memset(worker->stuck_tiles_stamp, 0, sizeof(worker->stuck_tiles_stamp));
   prng_seed(worker->prng, base_seed + (uint64_t)worker->ordinal * 12345);
@@ -1749,7 +1788,7 @@ static Equity drop_bound_beside_run(const Board *board,
                                     int row_step, int col_step,
                                     Equity run_score, Equity tile_value) {
   if (row < 0 || row >= BOARD_DIM || col < 0 || col >= BOARD_DIM ||
-      (occupancy->unavailable_rows[row] & (UINT32_C(1) << col)) != 0) {
+      (occupancy->unavailable_lanes[row] & (UINT32_C(1) << col)) != 0) {
     return 0;
   }
   const BonusSquare bonus_square = board_get_bonus_square(board, row, col);
@@ -2348,6 +2387,18 @@ static void push_played_move(EndgameCtxWorker *worker, MoveUndo *undo) {
   worker->occupancy_valid[worker->num_played_moves] = false;
 }
 
+#ifndef NDEBUG
+// Whether occ is what the board now holds. The occupancy is kept by the moves
+// push_played_move records, so a move played on the worker's game without it
+// would leave the occupancy, and the move lists that read it, wrong.
+static bool board_occupancy_matches(const BoardOccupancy *occ,
+                                    const Board *board) {
+  BoardOccupancy fresh;
+  board_occupancy_init(board, &fresh);
+  return memcmp(occ, &fresh, sizeof(fresh)) == 0;
+}
+#endif
+
 // The occupancy of the worker's board: the level's own when valid, else the
 // nearest valid level below's with the tiles of the moves played since added,
 // else read from the board.
@@ -2355,6 +2406,8 @@ static const BoardOccupancy *worker_board_occupancy(EndgameCtxWorker *worker) {
   const int level = worker->num_played_moves;
   BoardOccupancy *occupancy = &worker->occupancy_stack[level];
   if (worker->occupancy_valid[level]) {
+    assert(
+        board_occupancy_matches(occupancy, game_get_board(worker->game_copy)));
     return occupancy;
   }
   int base = level - 1;
@@ -2375,11 +2428,13 @@ static const BoardOccupancy *worker_board_occupancy(EndgameCtxWorker *worker) {
         const int row = undo->move_row_start + (vertical ? tile_idx : 0);
         const int col = undo->move_col_start + (vertical ? 0 : tile_idx);
         occupancy->occupied_rows[row] |= UINT32_C(1) << col;
-        occupancy->unavailable_rows[row] |= UINT32_C(1) << col;
+        occupancy->unavailable_lanes[row] |= UINT32_C(1) << col;
+        occupancy->unavailable_lanes[BOARD_DIM + col] |= UINT32_C(1) << row;
       }
     }
   }
   worker->occupancy_valid[level] = true;
+  assert(board_occupancy_matches(occupancy, game_get_board(worker->game_copy)));
   return occupancy;
 }
 
@@ -2454,7 +2509,8 @@ int generate_stm_plays(EndgameCtxWorker *worker, int depth,
   }
   generate_moves(&args);
   if (worker->path_lists != NULL && is_root) {
-    path_move_lists_set_root(worker->path_lists, 0, worker->move_list);
+    path_move_lists_set_root(worker->path_lists, 0, stm_rack,
+                             worker->move_list);
   }
 
   SmallMove *arena_small_moves = (SmallMove *)arena_alloc(
@@ -2490,7 +2546,7 @@ static void seed_opponent_root_list(EndgameCtxWorker *worker) {
   };
   generate_moves(&args);
   game_set_player_on_turn_index(game, on_turn_idx);
-  path_move_lists_set_root(worker->path_lists, 1, worker->move_list);
+  path_move_lists_set_root(worker->path_lists, 1, opp_rack, worker->move_list);
 }
 
 // Sum the face values (tile_face_values, by machine letter) of the rack tiles
@@ -2675,6 +2731,7 @@ static void out_reply_bound_init(OutReplyBound *bound, EndgameCtxWorker *worker,
 // is above alpha, where it decides nothing.
 static int32_t out_reply_bound(const OutReplyBound *bound,
                                const EndgameCtxWorker *worker,
+                               const BoardOccupancy *occupancy,
                                const SmallMove *play_sm, int32_t alpha) {
   const int32_t after_move =
       bound->base + (int32_t)small_move_get_score(play_sm) +
@@ -2683,11 +2740,8 @@ static int32_t out_reply_bound(const OutReplyBound *bound,
   if (after_move - bound->score[0] > alpha) {
     return LARGE_VALUE;
   }
-  const Board *board = game_get_board(worker->game_copy);
-  Move play;
-  small_move_to_move(&play, play_sm, board);
   uint32_t hits[PATH_MOVE_LISTS_NUM_LANES];
-  path_move_lists_move_hits(board, &play, hits);
+  path_move_lists_move_hits(occupancy->unavailable_lanes, play_sm, hits);
   for (int play_idx = 0; play_idx < bound->count; play_idx++) {
     const int32_t value = after_move - bound->score[play_idx];
     if (value > alpha) {
@@ -3750,7 +3804,7 @@ static int32_t negamax_greedy_leaf_playout(EndgameCtxWorker *worker,
     int undo_slot = plies + playout_depth;
     if (push_moves) {
       path_move_lists_push(worker->path_lists,
-                           game_get_board(worker->game_copy),
+                           worker_board_occupancy(worker)->unavailable_lanes,
                            worker->move_list->spare_move);
     }
     const int scoreless_before =
@@ -4245,7 +4299,8 @@ static void play_keyed_small_move(EndgameCtxWorker *worker,
       small_move_goes_out(small_move, rack_get_total_letters(stm_rack));
 
   if (worker->path_lists != NULL) {
-    path_move_lists_push(worker->path_lists, game_get_board(worker_game),
+    path_move_lists_push(worker->path_lists,
+                         worker_board_occupancy(worker)->unavailable_lanes,
                          worker->move_list->spare_move);
   }
 
@@ -4485,19 +4540,22 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
         depth == 0 ? leaf_tt_key(worker, node_key) : node_key;
     TTEntry tt_entry = transposition_table_lookup(
         worker->solver->transposition_table, probe_key);
-    // A pass leaves the board and racks as they were, so a position can recur
-    // with fewer plies left: the moves A, Z, B and pass, Z, A, pass, B reach
-    // the same position, scoreless count included, the second with two fewer
-    // plies left. Helpers searching a shallower depth also meet the entries
-    // that threads searching deeper stored. An entry stored deeper than this
-    // node holds a deeper search's value, and which of those a search meets
-    // depends on what other threads stored first, so only its move is used. A
-    // pure entry is the game's value at any depth.
-    if (ttentry_valid(tt_entry) && ttentry_depth(tt_entry) > (uint8_t)depth &&
-        ttentry_depth(tt_entry) != TT_PURE_DEPTH) {
+    if (ttentry_valid(tt_entry)) {
+      // The entry's move is searched first whatever its depth. Most entries
+      // are an earlier iteration's, stored shallower than this node, and what
+      // refuted the position there usually refutes it here.
       tt_move = ttentry_move(tt_entry);
-    } else if (ttentry_valid(tt_entry) &&
-               ttentry_depth(tt_entry) >= (uint8_t)depth) {
+    }
+    // Its value is used only from this depth. A shallower search's does not
+    // answer this one. A deeper one's could: a pass leaves the board and racks
+    // as they were, so a position can recur with fewer plies left (the moves
+    // A, Z, B and pass, Z, A, pass, B reach the same position, scoreless count
+    // included, the second with two fewer plies left), and helpers searching a
+    // shallower depth meet the entries that threads searching deeper stored.
+    // But which of those a search meets depends on what other threads stored
+    // first. A pure entry is the game's value at any depth.
+    if (ttentry_valid(tt_entry) && (ttentry_depth(tt_entry) == (uint8_t)depth ||
+                                    ttentry_depth(tt_entry) == TT_PURE_DEPTH)) {
       if (ttentry_depth(tt_entry) != TT_PURE_DEPTH) {
         worker->impure_events++;
       }
@@ -4535,8 +4593,6 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
         return score;
       }
       assert(alpha < beta);
-      // search hash move first
-      tt_move = ttentry_move(tt_entry);
     }
   }
 
@@ -4665,7 +4721,8 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
           game_get_consecutive_scoreless_turns(worker->game_copy);
 
       if (worker->path_lists != NULL) {
-        path_move_lists_push(worker->path_lists, board,
+        path_move_lists_push(worker->path_lists,
+                             worker_board_occupancy(worker)->unavailable_lanes,
                              worker->move_list->spare_move);
       }
       play_move_incremental(worker->move_list->spare_move, worker->game_copy,
@@ -4963,10 +5020,18 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
           small_move->tiny_move == first_reply.tiny_move) {
         continue;
       }
+      // The two bounds below skip a move that cannot beat alpha. At a PV node
+      // no move has brought to alpha yet, a move that can only equal it is
+      // searched: when a stored bound put alpha at the position's value, that
+      // may be the move that reaches it, and the line would be left with a
+      // move worth less.
+      const int32_t skip_through =
+          (pv_node && best_value < alpha) ? alpha - 1 : alpha;
       if (keep_one_active && !small_move_is_pass(small_move) &&
           small_move_get_tiles_played(small_move) == keep_one.rack_size - 1) {
-        const int32_t bound = keep_one_bound(&keep_one, small_move, alpha);
-        if (bound <= alpha) {
+        const int32_t bound =
+            keep_one_bound(&keep_one, small_move, skip_through);
+        if (bound <= skip_through) {
           if (deferred != NULL) {
             deferred[idx] = false;
           }
@@ -4983,9 +5048,9 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
             small_move_get_tiles_played(small_move) != out_reply.rack_size &&
             (!small_move_is_pass(small_move) ||
              game_get_consecutive_scoreless_turns(worker->game_copy) == 0)) {
-          const int32_t bound =
-              out_reply_bound(&out_reply, worker, small_move, alpha);
-          if (bound <= alpha) {
+          const int32_t bound = out_reply_bound(&out_reply, worker, occupancy,
+                                                small_move, skip_through);
+          if (bound <= skip_through) {
             if (deferred != NULL) {
               deferred[idx] = false;
             }
@@ -5324,6 +5389,41 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
   return best_value;
 }
 
+// Shares worker 0's order of the root moves for root_greedy_sweep, which the
+// other workers wait for.
+//
+// first_win_optim only needs win/loss, not the best move, and its depth-1
+// search is cheap, so sweeping all root candidates (often 1000+ at a 7-tile
+// endgame root) is almost pure overhead. Cap it to the top few moves by
+// estimate (the moves are already sorted) so the interrupt fallback is still
+// present but ~100x cheaper. The result is unchanged whenever IDS completes
+// (the common case), since depth-1+ overwrites the depth-0 value.
+static void publish_root_sweep(EndgameCtxWorker *worker,
+                               int initial_move_count) {
+  EndgameCtx *solver = worker->solver;
+  // first_win_fallback_moves: 0 = use FIRST_WIN_D0_FALLBACK_MOVES default,
+  // <0 = skip the sweep, >0 = explicit cap.
+  int fw_fallback_cap = FIRST_WIN_D0_FALLBACK_MOVES;
+  if (solver->first_win_fallback_moves > 0) {
+    fw_fallback_cap = solver->first_win_fallback_moves;
+  } else if (solver->first_win_fallback_moves < 0) {
+    fw_fallback_cap = 0; // skip the sweep entirely
+  }
+  const int count = solver->first_win_optim
+                        ? MIN(initial_move_count, fw_fallback_cap)
+                        : initial_move_count;
+  if (count > solver->root_sweep_capacity) {
+    free(solver->root_sweep_moves);
+    solver->root_sweep_moves = malloc_or_die(sizeof(SmallMove) * (size_t)count);
+    solver->root_sweep_capacity = count;
+  }
+  if (count > 0) {
+    memcpy(solver->root_sweep_moves, worker->small_move_arena->memory,
+           sizeof(SmallMove) * (size_t)count);
+  }
+  atomic_store_explicit(&solver->root_sweep_count, count, memory_order_release);
+}
+
 // Depth-0 fallback: before the IDS loop runs depth 1, greedy-evaluate the
 // root moves in thread 0's static-estimate order and publish the best as a
 // depth-0 result. If the IDS is interrupted before depth 1 completes even
@@ -5337,40 +5437,10 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
 // valued by the same leaf evaluation (negamax_leaf_value), so a playout is
 // stored under the child's key: depth 1 then finds it in the transposition
 // table instead of playing it out again.
-//
-// first_win_optim only needs win/loss, not the best move, and its depth-1
-// search is cheap, so sweeping all root candidates (often 1000+ at a 7-tile
-// endgame root) is almost pure overhead. Cap it to the top few moves by
-// estimate (the moves are already sorted) so the interrupt fallback is still
-// present but ~100x cheaper. The result is unchanged whenever IDS completes
-// (the common case), since depth-1+ overwrites the depth-0 value.
-static void root_greedy_sweep(EndgameCtxWorker *worker, uint64_t root_key,
-                              int initial_move_count) {
+static void root_greedy_sweep(EndgameCtxWorker *worker, uint64_t root_key) {
   EndgameCtx *solver = worker->solver;
-  if (worker->ordinal == 0) {
-    // first_win_fallback_moves: 0 = use FIRST_WIN_D0_FALLBACK_MOVES default,
-    // <0 = skip the sweep, >0 = explicit cap.
-    int fw_fallback_cap = FIRST_WIN_D0_FALLBACK_MOVES;
-    if (solver->first_win_fallback_moves > 0) {
-      fw_fallback_cap = solver->first_win_fallback_moves;
-    } else if (solver->first_win_fallback_moves < 0) {
-      fw_fallback_cap = 0; // skip the sweep entirely
-    }
-    const int count = solver->first_win_optim
-                          ? MIN(initial_move_count, fw_fallback_cap)
-                          : initial_move_count;
-    if (count > solver->root_sweep_capacity) {
-      free(solver->root_sweep_moves);
-      solver->root_sweep_moves =
-          malloc_or_die(sizeof(SmallMove) * (size_t)count);
-      solver->root_sweep_capacity = count;
-    }
-    if (count > 0) {
-      memcpy(solver->root_sweep_moves, worker->small_move_arena->memory,
-             sizeof(SmallMove) * (size_t)count);
-    }
-    atomic_store_explicit(&solver->root_sweep_count, count,
-                          memory_order_release);
+  if (solver->window_answer_only) {
+    return; // nobody wants an early stop's move
   }
   // Other workers generate their own roots concurrently; wait for thread 0's
   // order, which is only a root generation away.
@@ -5636,6 +5706,81 @@ static int64_t solver_hard_deadline_ns(const EndgameCtx *solver) {
   return ctimer_monotonic_ns() + (int64_t)(remaining * 1e9);
 }
 
+// Whether either player holds a stuck tile at the root, whose moves are the
+// move_count moves in the arena: the opponent, by the solve's stuck fraction,
+// or the player on turn, a tile none of those moves places.
+static bool root_player_has_stuck_tile(const EndgameCtxWorker *worker,
+                                       int move_count) {
+  if (worker->solver->initial_opp_stuck_frac > 0.0F) {
+    return true;
+  }
+  const SmallMove *root_moves =
+      (const SmallMove *)worker->small_move_arena->memory;
+  uint64_t playable_tiles_bv = 0;
+  for (int move_idx = 0; move_idx < move_count; move_idx++) {
+    playable_tiles_bv |= small_move_tile_types_bv(&root_moves[move_idx]);
+  }
+  const Rack *rack = player_get_rack(game_get_player(
+      worker->game_copy, game_get_player_on_turn_index(worker->game_copy)));
+  const int dist_size = rack_get_dist_size(rack);
+  for (int ml = 0; ml < dist_size; ml++) {
+    if (rack_get_letter(rack, ml) > 0 &&
+        (playable_tiles_bv & ((uint64_t)1 << ml)) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Searches the first root move at the target depth of a first-win solve (see
+// EndgameArgs.first_win_probe), and if it wins, reports it as the result of
+// that depth and ends the solve. A win needs one good root move and an answer
+// to every reply to it, and the static order nearly always puts a good one
+// first, so most solves end here. The shallower depths would answer every reply
+// once each on the way. A move that does not win is usually refuted by an early
+// reply, and what its search stored is there when the target depth gets to it.
+static void run_first_win_probe(EndgameCtxWorker *worker, uint64_t root_key,
+                                int plies, int32_t beta, float opp_stuck_frac) {
+  EndgameCtx *solver = worker->solver;
+  const SmallMove root_move =
+      ((const SmallMove *)worker->small_move_arena->memory)[0];
+  worker->current_iterative_deepening_depth = plies;
+  worker->in_first_root_move = false;
+  atomic_store(&solver->current_depth, plies);
+  atomic_store_explicit(&worker->current_line[0], root_move.tiny_move,
+                        memory_order_relaxed);
+  atomic_store_explicit(&worker->current_line_len, 1, memory_order_release);
+  PVLine child_pv;
+  child_pv.game = worker->game_copy;
+  child_pv.num_moves = 0;
+  child_pv.negamax_depth = 0;
+  const uint64_t child_key = play_small_move_and_hash(
+      worker, &root_move, root_key, &worker->move_undos[0]);
+  // A null window: only whether the move reaches beta matters.
+  const int32_t child_value =
+      abdada_negamax(worker, child_key, plies - 1, -beta, -beta + 1, &child_pv,
+                     /*pv_node=*/false, /*exclusive_p=*/false, opp_stuck_frac);
+  unplay_played_move(worker, &worker->move_undos[0]);
+  if (worker->path_lists != NULL) {
+    path_move_lists_pop(worker->path_lists);
+  }
+  atomic_store_explicit(&worker->current_line_len, 0, memory_order_release);
+  if (child_value == ABDADA_INTERRUPTED || -child_value < beta) {
+    return;
+  }
+  PVLine pv;
+  pv.game = worker->game_copy;
+  pvline_clear(&pv);
+  const int32_t pv_value = -child_value - solver->initial_spread;
+  pvline_update(&pv, &child_pv, &root_move, pv_value);
+  pv.negamax_depth = child_pv.negamax_depth + 1;
+  worker->best_pv = pv;
+  worker->best_pv_value = pv_value;
+  worker->completed_depth = plies;
+  endgame_results_set_best_pvline(solver->results, &pv, pv_value, plies);
+  atomic_store(&solver->search_complete, 1);
+}
+
 void iterative_deepening(EndgameCtxWorker *worker, int plies) {
 
   int32_t alpha = -LARGE_VALUE;
@@ -5719,14 +5864,27 @@ void iterative_deepening(EndgameCtxWorker *worker, int plies) {
     }
   }
 
-  const bool steps_by_two = solver_steps_depth_by_two(worker->solver, plies);
+  const bool player_has_stuck_tile =
+      root_player_has_stuck_tile(worker, initial_move_count);
+  const bool skips_depths =
+      solver_skips_depths(worker->solver, plies, player_has_stuck_tile);
+  if (worker->ordinal == 0) {
+    // Before the probe, so that no other worker waits for it to end.
+    publish_root_sweep(worker, initial_move_count);
+  }
+  // Once search_complete is set, the sweep and the depths below do nothing.
+  if (worker->solver->first_win_probe && worker->ordinal == 0 &&
+      initial_move_count > 0) {
+    run_first_win_probe(worker, initial_hash_key, plies, beta,
+                        initial_opp_stuck_frac);
+  }
   worker->current_iterative_deepening_depth = 1;
   int start = 1;
   if (!worker->solver->iterative_deepening_optim) {
     start = plies;
   }
 
-  root_greedy_sweep(worker, initial_hash_key, initial_move_count);
+  root_greedy_sweep(worker, initial_hash_key);
 
   // ABDADA depth jitter: spread threads across different starting depths
   // so they don't all compete on the same shallow levels simultaneously.
@@ -5746,7 +5904,8 @@ void iterative_deepening(EndgameCtxWorker *worker, int plies) {
   }
 
   for (int ply = start; ply <= plies; ply++) {
-    if (steps_by_two && iterative_deepening_skips_ply(ply, plies)) {
+    if (skips_depths &&
+        iterative_deepening_skips_ply(ply, plies, player_has_stuck_tile)) {
       continue;
     }
     // Check if another thread has completed the full search
@@ -5922,12 +6081,23 @@ void iterative_deepening(EndgameCtxWorker *worker, int plies) {
         }
         // Estimate time for next depth using 2-ply EBF: sqrt(t[d]/t[d-2]).
         // More stable than 1-ply EBF across odd/even ply alternation.
+        // When depths are skipped, depth d-2 is the one before d. The next is
+        // then two plies deeper and costs more than this one-ply estimate, but
+        // starting it is worth more than stopping: if it runs out of time, a
+        // root move it proved better still counts (see
+        // adopt_unfinished_depth_best).
         // Apply EMA smoothing: the cross-set precheck produces irregular search
         // trees at shallow depths (heavy pruning early, less so later), making
         // instantaneous EBF estimates volatile. EMA blends the current sample
         // with the historical estimate, smoothing out transient spikes.
-        if (prev_prev_depth_time > 0.01 && this_depth_time > 0.01) {
-          double ebf2 = this_depth_time / prev_prev_depth_time;
+        // The one before is timed however short it was: with half the depths
+        // to go by, the first estimate would otherwise come a pair too late.
+        const double two_plies_before_time =
+            skips_depths ? prev_depth_time : prev_prev_depth_time;
+        const double min_two_plies_before_time = skips_depths ? 0.001 : 0.01;
+        if (two_plies_before_time > min_two_plies_before_time &&
+            this_depth_time > 0.01) {
+          double ebf2 = this_depth_time / two_plies_before_time;
           double ebf_per_ply = sqrt(ebf2);
           const double ema_alpha = 0.4;
           if (ema_ebf_per_ply < 0.0) {

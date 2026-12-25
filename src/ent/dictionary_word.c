@@ -6,6 +6,7 @@
 #include "../ent/letter_distribution.h"
 #include "../util/io_util.h"
 #include "../util/string_util.h"
+#include <assert.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -63,103 +64,164 @@ static inline int dictionary_word_compare(const DictionaryWord *word_a,
   return len_a - len_b;
 }
 
-// LSD Radix Sort for DictionaryWordList
-// Optimized for machine letters (small integers)
-// Uses stable counting sort at each position, processing right to left
-// Variable-length strings are handled by treating positions past the end as -1
+// Sorting moves only a small key for each word: the word's index and the next
+// WORD_SORT_KEY_LETTERS of its letters, packed so that keys order as the
+// letters do. Words that agree on all of them are then sorted by the letters
+// after those.
+enum {
+  WORD_SORT_KEY_LETTERS = 10,
+  WORD_SORT_LETTER_BITS = 6,
+  WORD_SORT_KEY_BITS = WORD_SORT_KEY_LETTERS * WORD_SORT_LETTER_BITS,
+  // A radix pass sorts by one letter of the keys or, for enough words to pay
+  // for the counts, by two.
+  WORD_SORT_WIDE_DIGIT_BITS = 2 * WORD_SORT_LETTER_BITS,
+  WORD_SORT_MIN_WIDE_DIGIT_COUNT = 2048,
+  // The most words sorted by insertion.
+  WORD_SORT_MAX_INSERTION_COUNT = 24,
+};
 
-// Alphabet size for radix sort - must cover all machine letters (0 to
-// MAX_ALPHABET_SIZE) For most languages: 27 (English), 33 (Polish), etc. We use
-// MAX_ALPHABET_SIZE + 1 to cover separator (0) and all letters (1 to 50).
-#define RADIX_SIZE (MAX_ALPHABET_SIZE + 1)
+static_assert(MAX_ALPHABET_SIZE + 1 < (1 << WORD_SORT_LETTER_BITS),
+              "a letter, or the end of a word, must fit in its bits of a key");
+static_assert(WORD_SORT_KEY_BITS <= 64, "a key's letters must fit in it");
 
-// Get the sort key for a character at a given position
-// Returns 0 for positions past the string end (sorts before all letters)
-// Returns letter + 1 for actual letters (so they sort after end-of-string)
-static inline int get_radix_key(const DictionaryWord *word, int pos) {
-  if (pos >= word->length) {
-    return 0; // End-of-string marker, sorts first
+typedef struct WordSortKey {
+  uint64_t letters;
+  uint32_t word_index;
+} WordSortKey;
+
+// The key letters of a word from first_letter on. The end of the word is 0 and
+// a letter is one more than its machine letter, so that the end comes before
+// the separator, which is 0.
+static inline uint64_t word_sort_get_letters(const DictionaryWord *word,
+                                             int first_letter) {
+  uint64_t letters = 0;
+  int shift = WORD_SORT_KEY_BITS;
+  for (int letter_idx = first_letter; letter_idx < word->length && shift > 0;
+       letter_idx++) {
+    shift -= WORD_SORT_LETTER_BITS;
+    letters |= (uint64_t)(word->word[letter_idx] + 1) << shift;
   }
-  return word->word[pos] + 1;
+  return letters;
 }
 
-// Single pass of counting sort on position 'pos'
-// Uses double buffering: reads from src, writes to dst
-static inline void radix_sort_pass(const DictionaryWord *src,
-                                   DictionaryWord *dst, int n, int pos,
-                                   int *count) {
-  // Count phase - count occurrences of each key
-  memset(count, 0, (RADIX_SIZE + 2) * sizeof(int));
-  for (int word_idx = 0; word_idx < n; word_idx++) {
-    int key = get_radix_key(&src[word_idx], pos);
-    count[key + 1]++;
-  }
-
-  // Prefix sum - convert counts to starting positions
-  for (int radix = 0; radix < RADIX_SIZE; radix++) {
-    count[radix + 1] += count[radix];
-  }
-
-  // Distribute phase - place elements in sorted order
-  for (int word_idx = 0; word_idx < n; word_idx++) {
-    int key = get_radix_key(&src[word_idx], pos);
-    dst[count[key]++] = src[word_idx];
-  }
-}
-
-// LSD Radix Sort - O(n * max_length) time complexity
-// Much faster than O(n * log(n) * avg_length) comparison sort for small
-// alphabets
-static inline void radix_sort(DictionaryWord *arr, int n) {
-  if (n <= 1) {
-    return;
-  }
-
-  // Find maximum string length
-  int max_len = 0;
-  for (int word_idx = 0; word_idx < n; word_idx++) {
-    if (arr[word_idx].length > max_len) {
-      max_len = arr[word_idx].length;
+static void word_sort_keys_by_insertion(WordSortKey *keys, int count) {
+  for (int key_idx = 1; key_idx < count; key_idx++) {
+    const WordSortKey key = keys[key_idx];
+    int hole_idx = key_idx;
+    while (hole_idx > 0 && keys[hole_idx - 1].letters > key.letters) {
+      keys[hole_idx] = keys[hole_idx - 1];
+      hole_idx--;
     }
+    keys[hole_idx] = key;
   }
+}
 
-  if (max_len == 0) {
-    return;
+// Sorts the keys by their letters, lowest digit first. temp_keys has room for
+// as many.
+static void word_sort_keys_by_radix(WordSortKey *keys, WordSortKey *temp_keys,
+                                    int count) {
+  const int digit_bits = count >= WORD_SORT_MIN_WIDE_DIGIT_COUNT
+                             ? WORD_SORT_WIDE_DIGIT_BITS
+                             : WORD_SORT_LETTER_BITS;
+  const int number_of_digits = 1 << digit_bits;
+  const uint64_t digit_mask = (uint64_t)number_of_digits - 1;
+  int starts[1 << WORD_SORT_WIDE_DIGIT_BITS];
+  WordSortKey *source = keys;
+  WordSortKey *target = temp_keys;
+  for (int shift = 0; shift < WORD_SORT_KEY_BITS; shift += digit_bits) {
+    memset(starts, 0, sizeof(int) * (size_t)number_of_digits);
+    for (int key_idx = 0; key_idx < count; key_idx++) {
+      starts[(source[key_idx].letters >> shift) & digit_mask]++;
+    }
+    if (starts[(source[0].letters >> shift) & digit_mask] == count) {
+      // They all have the same digit: often none is this long.
+      continue;
+    }
+    int start = 0;
+    for (int digit = 0; digit < number_of_digits; digit++) {
+      const int digit_count = starts[digit];
+      starts[digit] = start;
+      start += digit_count;
+    }
+    for (int key_idx = 0; key_idx < count; key_idx++) {
+      target[starts[(source[key_idx].letters >> shift) & digit_mask]++] =
+          source[key_idx];
+    }
+    WordSortKey *swap = source;
+    source = target;
+    target = swap;
   }
-
-  // Allocate temp array for double buffering
-  DictionaryWord *temp = malloc_or_die(sizeof(DictionaryWord) * (size_t)n);
-  // Need RADIX_SIZE + 2 because count phase uses count[key + 1] and max key is
-  // RADIX_SIZE
-  int count[RADIX_SIZE + 2];
-
-  // LSD: process from rightmost position to leftmost
-  // Double buffering: alternate between arr and temp to avoid copying
-  DictionaryWord *src = arr;
-  DictionaryWord *dst = temp;
-
-  for (int pos = max_len - 1; pos >= 0; pos--) {
-    radix_sort_pass(src, dst, n, pos, count);
-    // Swap buffers for next pass
-    DictionaryWord *swap = src;
-    src = dst;
-    dst = swap;
+  if (source != keys) {
+    memcpy(keys, source, sizeof(WordSortKey) * (size_t)count);
   }
+}
 
-  // If final result is in temp, copy back to arr
-  if (src != arr) {
-    memcpy(arr, src, sizeof(DictionaryWord) * (size_t)n);
+// Sorts the keys of words that agree on every letter before first_letter, by
+// the letters from there on.
+static void word_sort_keys(const DictionaryWord *words, WordSortKey *keys,
+                           WordSortKey *temp_keys, int count,
+                           int first_letter) {
+  for (int key_idx = 0; key_idx < count; key_idx++) {
+    keys[key_idx].letters =
+        word_sort_get_letters(&words[keys[key_idx].word_index], first_letter);
   }
+  if (count <= WORD_SORT_MAX_INSERTION_COUNT) {
+    word_sort_keys_by_insertion(keys, count);
+  } else {
+    word_sort_keys_by_radix(keys, temp_keys, count);
+  }
+  const uint64_t last_letter_mask = (UINT64_C(1) << WORD_SORT_LETTER_BITS) - 1;
+  int run_start = 0;
+  while (run_start < count) {
+    const uint64_t letters = keys[run_start].letters;
+    int run_end = run_start + 1;
+    while (run_end < count && keys[run_end].letters == letters) {
+      run_end++;
+    }
+    // Words that ended within the key are the same word.
+    if (run_end - run_start > 1 && (letters & last_letter_mask) != 0) {
+      word_sort_keys(words, keys + run_start, temp_keys, run_end - run_start,
+                     first_letter + WORD_SORT_KEY_LETTERS);
+      // Only their order was wanted.
+      for (int key_idx = run_start; key_idx < run_end; key_idx++) {
+        keys[key_idx].letters = letters;
+      }
+    }
+    run_start = run_end;
+  }
+}
 
-  free(temp);
+// The keys of the list's words, in the words' order. The caller frees them.
+static WordSortKey *
+word_sort_keys_create(const DictionaryWordList *dictionary_word_list) {
+  const int count = dictionary_word_list->count;
+  WordSortKey *keys = malloc_or_die(sizeof(WordSortKey) * (size_t)count);
+  WordSortKey *temp_keys = malloc_or_die(sizeof(WordSortKey) * (size_t)count);
+  for (int key_idx = 0; key_idx < count; key_idx++) {
+    keys[key_idx].word_index = (uint32_t)key_idx;
+  }
+  word_sort_keys(dictionary_word_list->dictionary_words, keys, temp_keys, count,
+                 0);
+  free(temp_keys);
+  return keys;
 }
 
 void dictionary_word_list_sort(DictionaryWordList *dictionary_word_list) {
-  if (dictionary_word_list->count <= 1) {
+  const int count = dictionary_word_list->count;
+  if (count <= 1) {
     return;
   }
-  radix_sort(dictionary_word_list->dictionary_words,
-             dictionary_word_list->count);
+  WordSortKey *keys = word_sort_keys_create(dictionary_word_list);
+  DictionaryWord *sorted_words =
+      malloc_or_die(sizeof(DictionaryWord) * (size_t)count);
+  for (int key_idx = 0; key_idx < count; key_idx++) {
+    sorted_words[key_idx] =
+        dictionary_word_list->dictionary_words[keys[key_idx].word_index];
+  }
+  free(keys);
+  free(dictionary_word_list->dictionary_words);
+  dictionary_word_list->dictionary_words = sorted_words;
+  dictionary_word_list->capacity = count;
 }
 
 void dictionary_word_list_unique(DictionaryWordList *sorted,
@@ -170,6 +232,53 @@ void dictionary_word_list_unique(DictionaryWordList *sorted,
                                 &sorted->dictionary_words[i - 1]) != 0) {
       dictionary_word_list_add_word(unique, sorted->dictionary_words[i].word,
                                     sorted->dictionary_words[i].length);
+    }
+  }
+}
+
+void dictionary_word_list_add_sorted_unique(const DictionaryWordList *words,
+                                            DictionaryWordList *unique) {
+  const int count = words->count;
+  if (count == 0) {
+    return;
+  }
+  WordSortKey *keys = word_sort_keys_create(words);
+  const DictionaryWord *previous_word = NULL;
+  for (int key_idx = 0; key_idx < count; key_idx++) {
+    const DictionaryWord *word =
+        &words->dictionary_words[keys[key_idx].word_index];
+    if (key_idx == 0 || keys[key_idx].letters != keys[key_idx - 1].letters ||
+        dictionary_word_compare(word, previous_word) != 0) {
+      dictionary_word_list_add_word(unique, word->word, word->length);
+      previous_word = word;
+    }
+  }
+  free(keys);
+}
+
+void dictionary_word_list_add_merged(const DictionaryWordList *words_a,
+                                     const DictionaryWordList *words_b,
+                                     DictionaryWordList *merged) {
+  int idx_a = 0;
+  int idx_b = 0;
+  while (idx_a < words_a->count || idx_b < words_b->count) {
+    int order = 0;
+    if (idx_a == words_a->count) {
+      order = 1;
+    } else if (idx_b == words_b->count) {
+      order = -1;
+    } else {
+      order = dictionary_word_compare(&words_a->dictionary_words[idx_a],
+                                      &words_b->dictionary_words[idx_b]);
+    }
+    const DictionaryWord *word = order <= 0 ? &words_a->dictionary_words[idx_a]
+                                            : &words_b->dictionary_words[idx_b];
+    dictionary_word_list_add_word(merged, word->word, word->length);
+    if (order <= 0) {
+      idx_a++;
+    }
+    if (order >= 0) {
+      idx_b++;
     }
   }
 }

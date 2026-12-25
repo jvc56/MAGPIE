@@ -8,7 +8,6 @@
 #define DAWG_PACKED_EXTENSION ".pdawg"
 #define WORDMAP_EXTENSION ".wmp"
 #define KLV_EXTENSION ".klv2"
-#define RACK_INFO_TABLE_EXTENSION ".rit"
 #define RACK_VALUE_TABLE_EXTENSION ".rvt"
 #define PAT_EXTENSION ".pat"
 #define TXT_EXTENSION ".txt"
@@ -31,7 +30,6 @@ typedef enum {
   DATA_FILEPATH_TYPE_LEAVES,
   DATA_FILEPATH_TYPE_LEXICON,
   DATA_FILEPATH_TYPE_WORDMAP,
-  DATA_FILEPATH_TYPE_RACK_INFO_TABLE,
   DATA_FILEPATH_TYPE_DAWG_PACKED,
   DATA_FILEPATH_TYPE_PAT,
   DATA_FILEPATH_TYPE_PEG_ADJUST,
@@ -66,7 +64,7 @@ StringList *data_filepaths_get_all_data_path_names(const char *data_paths,
 
 // True if a data name from an untrusted source (a birdtest task request) is
 // safe to join into a path: one or two runs of [A-Za-z0-9_-], joined by a
-// single '.' (a rack info table is named after its lexicon and its leaves,
+// single '.' (birdtest names some files after a lexicon and its leaves,
 // "NWL23.CSW21"). Nothing that could climb out of a data directory or name an
 // absolute path passes.
 bool data_filepaths_is_safe_name(const char *name);

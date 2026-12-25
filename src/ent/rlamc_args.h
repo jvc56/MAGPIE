@@ -109,10 +109,10 @@ enum {
   // docs/lamc-plan.md, "Sim defaults with RLAMC".
   RLAMC_DEFAULT_LAMC_MAX_FINALISTS = 20,
   // The sim's own defaults while RLAMC is on, for the values the user has
-  // not set: a per-play minimum of 50 rollouts (the standard sim's 500 would
-  // take RLAMC's whole time in round robin) and a 180 s time limit (the
-  // standard sim's 60). docs/lamc-plan.md, "Sim defaults with RLAMC".
-  RLAMC_DEFAULT_SIM_MIN_PLAY_ITERATIONS = 50,
+  // not set: a per-play minimum of 1 rollout (a larger one can take RLAMC's
+  // whole time in round robin) and a 180 s time limit (the standard sim's
+  // 60). docs/lamc-plan.md, "Sim defaults with RLAMC".
+  RLAMC_DEFAULT_SIM_MIN_PLAY_ITERATIONS = 1,
   RLAMC_DEFAULT_SIM_TIME_LIMIT_SECONDS = 180,
   RLAMC_DEFAULT_CANDIDATES = 6,
   RLAMC_DEFAULT_SAMPLES = 4,

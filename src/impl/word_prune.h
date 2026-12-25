@@ -38,4 +38,12 @@ void generate_possible_words_with_cross_checks(
     const Game *game, const KWG *override_kwg,
     DictionaryWordList *possible_word_list);
 
+// Adds the same words as generate_possible_words_with_cross_checks, as they
+// are found: in no order, and a word that can be played in several places up to
+// once for each. Sorting them and dropping the repeats is a fifth of that
+// function's work.
+void generate_unsorted_possible_words_with_cross_checks(
+    const Game *game, const KWG *override_kwg,
+    DictionaryWordList *possible_word_list);
+
 #endif // WORD_PRUNE_H

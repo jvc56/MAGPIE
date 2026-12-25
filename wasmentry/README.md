@@ -399,7 +399,8 @@ storage is origin-specific and may be evicted. The checkbox controls new
 writes; existing cached WMPs remain reusable. Cache failures (including quota
 limits) are shown without failing analysis.
 
-The browser uses no RIT. Earlier releases cached a word info table (WIT),
+The browser never used a rack info table (RIT), which MAGPIE has since
+removed. Earlier releases cached a word info table (WIT),
 since retired, beside each WMP; listing the cache deletes those files and
 keeps the WMPs. Only one lexicon's WMP is resident in
 the engine at a time. Cached files are checked against their SHA-256 and the

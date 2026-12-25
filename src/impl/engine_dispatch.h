@@ -14,11 +14,11 @@
 //
 // Requests:
 //   hello      -> protocol, version
-//   configure  wmp, rit ("auto", "true" or "false"), threads, inference,
-//              census, book (sims at the first move answer from the opening
+//   configure  wmp ("auto", "true" or "false"), threads, inference, census,
+//              book (sims at the first move answer from the opening
 //              book, when the lexicon has one)
 //   lexica     -> lexica: [{name, distribution, hasWordmap, wordmapSupported,
-//              hasRackInfoTable, hasOpeningBook}]
+//              hasOpeningBook}]
 //   layouts    -> layouts: [{name, start: [row, column], rows: a string of
 //              squares for each (the characters of bonus_square.h), builtIn}]
 //   saveLayout name, text (a layout file's): writes it to the first data
@@ -112,13 +112,10 @@
 //   downloadStatus -> filesDone, files, bytesDone, bytes, finished,
 //              downloadError? (nothing when there has been no download)
 //   cancelDownload -> {}: the download stops before its next file
-//   buildWordmap lexicon, table? -> started: builds the lexicon's word map
+//   buildWordmap lexicon -> started: builds the lexicon's word map
 //              from its KWG on its own thread and saves it in the first data
-//              path's lexica/, where -wmp auto finds it. With table "rit",
-//              the rack info table "<lexicon>.<lexicon>" instead, from the
-//              leaves and the word map, with no progress and no cancel, after
-//              a free-space check. One at a time.
-//   wordmapStatus -> lexicon, table, stage, completed, total, finished,
+//              path's lexica/, where -wmp auto finds it. One at a time.
+//   wordmapStatus -> lexicon, stage, completed, total, finished,
 //              buildError? (nothing when there has been no build)
 //   cancelWordmap -> {}
 //   checkReleases url -> started: fetches the release list at url (GitHub's

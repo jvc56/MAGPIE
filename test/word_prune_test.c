@@ -20,6 +20,7 @@
 #include "../src/util/io_util.h"
 #include "test_util.h"
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -151,13 +152,17 @@ static int assert_reachable_words_are_kept(Game *game,
   return moves_played;
 }
 
+// num_words_expected pins how much is left out, which the other checks leave
+// open: a list that keeps too much only makes solves slower.
 static void assert_cross_check_pruning(Game *game, int plies,
-                                       int min_moves_expected) {
+                                       int min_moves_expected,
+                                       int num_words_expected) {
   const KWG *kwg = player_get_kwg(game_get_player(game, 0));
   DictionaryWordList *plain = dictionary_word_list_create();
   DictionaryWordList *pruned = dictionary_word_list_create();
   generate_possible_words(game, kwg, plain);
   generate_possible_words_with_cross_checks(game, kwg, pruned);
+  assert(dictionary_word_list_get_count(pruned) == num_words_expected);
   // A subset of the plain list.
   assert(dictionary_word_list_get_count(pruned) <=
          dictionary_word_list_get_count(plain));
@@ -176,11 +181,14 @@ static void assert_cross_check_pruning(Game *game, int plies,
   dictionary_word_list_destroy(plain);
 }
 
-// With static leaves the depth-limited search is exact, so pruning with cross
-// checks must reproduce the unpruned search's value and node count exactly.
+// Pruning with cross checks leaves the moves, and the order they are generated
+// in, as they were, so it must reproduce the unpruned search's value and node
+// count exactly: with static leaves, and with the heuristics (greedy playouts
+// at the leaves among them) that every solve outside the tests uses. The
+// pre-endgame solver relies on it, as it prunes only some of its leaves.
 static void
-assert_endgame_unchanged_by_cross_check_pruning(const Config *config,
-                                                Game *game, int plies) {
+assert_search_unchanged_by_cross_check_pruning(const Config *config, Game *game,
+                                               int plies, bool use_heuristics) {
   int values[2];
   uint64_t nodes[2];
   for (int mode = 0; mode < 2; mode++) {
@@ -195,7 +203,7 @@ assert_endgame_unchanged_by_cross_check_pruning(const Config *config,
                             DEFAULT_INITIAL_SMALL_MOVE_ARENA_SIZE,
                         .num_threads = 1,
                         .num_top_moves = 1,
-                        .use_heuristics = false,
+                        .use_heuristics = use_heuristics,
                         .skip_word_pruning = mode == 1,
                         .seed = 42};
     endgame_solve(&solver, &args, results, error_stack);
@@ -210,6 +218,13 @@ assert_endgame_unchanged_by_cross_check_pruning(const Config *config,
   assert(nodes[0] == nodes[1]);
 }
 
+static void
+assert_endgame_unchanged_by_cross_check_pruning(const Config *config,
+                                                Game *game, int plies) {
+  assert_search_unchanged_by_cross_check_pruning(config, game, plies, false);
+  assert_search_unchanged_by_cross_check_pruning(config, game, plies, true);
+}
+
 void test_possible_words_with_cross_checks(void) {
   Config *config = config_create_or_die("set -lex CSW21 -threads 1");
   Game *game = config_game_create(config);
@@ -220,7 +235,7 @@ void test_possible_words_with_cross_checks(void) {
       "T4ARChERY1EF/I5A3I2R1/FORAGING2DANS1/T2HUNDO2OMA2/1JAIL1S3TON2/6I3EWE2/"
       "COMPEER4T3/7ZATIS3 N/L 380/528 0 lex CSW21;";
   load_cgp_or_die(game, tiny_a);
-  assert_cross_check_pruning(game, 24, 10);
+  assert_cross_check_pruning(game, 24, 10, 18);
   assert_endgame_unchanged_by_cross_check_pruning(config, game, 24);
 
   const char tiny_b[400] =
@@ -228,7 +243,7 @@ void test_possible_words_with_cross_checks(void) {
       "6HUP2PETS/5DIRE1QI1R1/1JURA2O3E1O1/3ELVaNITEs1L1/MINX2DIF2T1L1/E6C5E1/"
       "ZO9KARA/EW7COYISH ES/OO 494/436 0 lex CSW21;";
   load_cgp_or_die(game, tiny_b);
-  assert_cross_check_pruning(game, 24, 10);
+  assert_cross_check_pruning(game, 24, 10, 72);
   assert_endgame_unchanged_by_cross_check_pruning(config, game, 24);
 
   // Every first move of a fourteen-tile endgame, and a depth-two exact search.
@@ -237,8 +252,10 @@ void test_possible_words_with_cross_checks(void) {
       "OD6R3WEN/EL5RUNTY2S/1E6N2U3/1Y5AKA1C3/ES1VAgUIsH1C3/X2I7A3/I2G11/"
       "LOOING9/E2A11 ADLRSTZ/EIINPW 451/296 0 lex CSW21;";
   load_cgp_or_die(game, full_racks);
-  assert_cross_check_pruning(game, 1, 100);
+  assert_cross_check_pruning(game, 1, 100, 5534);
   assert_endgame_unchanged_by_cross_check_pruning(config, game, 2);
+  // Deeper, with the heuristics alone: static leaves take far longer.
+  assert_search_unchanged_by_cross_check_pruning(config, game, 4, true);
 
   // The existing fixtures: the cross-check list is never larger.
   const char taurine[300] =
@@ -246,7 +263,7 @@ void test_possible_words_with_cross_checks(void) {
       "F1I2p1TRAIK3/O1L2T4E4/ABy1PIT2BRIG2/ME1MOZELLE5/1GRADE1O1NOH3/WE3R1V7/"
       "AT5E7/G6D7 ENOSTXY/ACEISUY 356/378 0 lex CSW21;";
   load_cgp_or_die(game, taurine);
-  assert_cross_check_pruning(game, 1, 50);
+  assert_cross_check_pruning(game, 1, 50, 3777);
 
   game_destroy(game);
   config_destroy(config);

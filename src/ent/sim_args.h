@@ -104,7 +104,7 @@ typedef struct SimArgs {
   // Whether each sample plays every rotation of its shuffled bag by RACK_SIZE
   // letters until the rotations wrap around, and counts their mean as the
   // sample (see rv_sim_sample). The sample limit and minimum still count
-  // rollouts; simulate converts them to cycles, with at least two per play
+  // rollouts; simulate converts them to cycles, with at least one per play
   // (see sim_args_set_bag_cycle_bai_options). sim_args_fill clears it; the
   // config turns it on by default.
   bool bag_cycle;
@@ -130,9 +130,12 @@ typedef struct SimArgs {
   // Whether use_census_rollout is auto (-scensus auto): simulate sets it for
   // each sim, to whether the census supports the game and fits in this
   // machine's memory while rollout PAT is off (census_rollout_auto_fits), and
-  // the census then steers the sim only if its fewest rollouts pay for the
+  // the census then steers the sim only if its likely rollouts pay for the
   // build (census_rollout_prepare_if_it_pays). sim_args_fill clears it.
   bool census_rollout_auto;
+  // How many sims like this one may run at once, each with a census of its own,
+  // which share the memory census_rollout_auto allows. sim_args_fill sets 1.
+  int census_rollout_sims_at_once;
   // Indices into move_list of the plays the user added to it (addmoves).
   // After a LAMC search they are simulated with its candidates and never
   // pruned, as bai_options.arm_avoid_prune's plays are; without one they are
@@ -193,7 +196,7 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->bai_options.sample_minimum = min_play_iterations;
   if (scond > 100 || threshold == BAI_THRESHOLD_NONE) {
     sim_args->bai_options.threshold = BAI_THRESHOLD_NONE;
-    // Unread while the threshold is NONE (only GK16 divides by it), but set
+    // Unread while the threshold is NONE (see BAI_DEFAULT_DELTA), but set
     // so no field is left to whatever the caller's storage happened to hold.
     sim_args->bai_options.delta = 1.0;
   } else {
@@ -204,6 +207,8 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->bai_options.sampling_rule = sampling_rule;
   sim_args->bai_options.num_threads = num_threads;
   sim_args->bai_options.cutoff = cutoff;
+  // The defaults; callers with settings of their own set them after.
+  sim_args->bai_options.prune_options = bai_prune_options_default();
   // This will be overwritten in autoplay
   sim_args->bai_options.parent_worker_thread_index = 0;
   sim_args->bai_options.arm_avoid_prune = NULL;
@@ -225,6 +230,7 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   rlamc_args_set_defaults(&sim_args->rlamc_args);
   sim_args->finish_endgame = false;
   sim_args->census_rollout_auto = false;
+  sim_args->census_rollout_sims_at_once = 1;
   sim_args->added_play_indices = NULL;
   sim_args->num_added_plays = 0;
   sim_args->num_new_added_plays = 0;

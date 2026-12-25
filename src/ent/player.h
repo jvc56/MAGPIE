@@ -10,7 +10,6 @@
 #include "players_data.h"
 #include "pool_shift.h"
 #include "rack.h"
-#include "rack_info_table.h"
 #include "wmp.h"
 #include <stdbool.h>
 
@@ -29,7 +28,6 @@ move_record_t player_get_move_record_type(const Player *player);
 const KWG *player_get_kwg(const Player *player);
 const KLV *player_get_klv(const Player *player);
 const WMP *player_get_wmp(const Player *player);
-const RackInfoTable *player_get_rack_info_table(const Player *player);
 const PATWeights *player_get_pat(const Player *player);
 uint32_t player_get_pat_disabled_classes_mask(const Player *player);
 // Whether this player's move generation leaves PAT out.
@@ -50,9 +48,11 @@ int player_get_pool_shift_weight(const Player *player);
 // player_update. An inference turns it off (NULL and 0) on its copy of the
 // game, as it does the pre-endgame adjustments.
 // Gives the player other leaves than its players' data holds, for the life
-// of a sim (see PoolLeaves in pool_shift.h). The rack info table, which holds
-// the values of the leaves it was built from, goes.
+// of a sim (see PoolLeaves in pool_shift.h).
 void player_set_leaves(Player *player, const KLV *klv);
+// Gives the player another wordmap than its players' data holds, for the life
+// of a sim: a view of that one (see wmp_filter_view.h).
+void player_set_wmp(Player *player, const WMP *wmp);
 void player_set_pool_shift(Player *player, const PoolShiftTable *table,
                            int weight_milli);
 
