@@ -425,7 +425,7 @@ Measurements:
 `pcoracle` also needs the pre-endgame and endgame solvers, and an arm where
 PlayChooser decides everything.
 
-### 2. Pre-endgame and endgame (about 13 hours)
+### 2. Pre-endgame and endgame (about 11.5 hours)
 
 | Setting | What it is |
 |---|---|
@@ -447,6 +447,11 @@ that bundle lost, we could not tell whether nesting was to blame.
   gain at 240 ts. Long and untimed games give a move more than either. The 600 ts runs take
   about 2.2 hours, on a few threads a position rather than one, because 12 long solves at
   once would not fit in memory.
+- **One solve covers every time.** The time limit is only a deadline to the pre-endgame solver
+  and does not change what it does before then. So each setting solves a position once, at
+  the longest time in its row, and its picks at the shorter times are read off on the way.
+  That saves about 1.5 hours. The timing below also stops a few solves early, to check that
+  they give the picks read off. A sim is run at each time, because its size depends on it.
 - **Time 5 positions a bag first,** both judges included, and set the final counts from
   that. The hours above assume the picks differ in about 60 to 70% of positions.
 - **What decides on nesting.** Two tests, named in advance: Nested against Today, averaged
@@ -460,11 +465,10 @@ that bundle lost, we could not tell whether nesting was to blame.
   than it is. The results at 4, 16 and 60 ts cover 2 to 8, 8 to 30 and 30 to 120 ts. Longer
   than that is between Today and Nested. Shorter stays as today.
 - **Each solve also records its best play as it goes,** as it would stand if stopped there: at
-  0.4, 1, 2, 4 and 8 ts within the 16 ts solves, at 1 and 2 within the 4 ts ones, and at 23,
-  29 and 35 within the 60 ts ones. A partly finished stage counts only where the solver
+  0.4, 1, 2, 4, 8, 23, 29 and 35 ts, besides the times in the table. A partly finished stage counts only where the solver
   itself would have kept it. Step 8 needs these, because a 1 minute clock gives a move only
-  about 4.6 ts, and a 5 minute one about 23. They decide nothing in this step. Only plays not
-  judged already are added. If the timing above shows that the full judges cost too much
+  about 4.6 ts, and a 5 minute one about 23. The extra times decide nothing in this step.
+  Only plays not judged already are added. If the timing above shows that the full judges cost too much
   for them, playouts alone judge them, and step 8 then compares all the picks at that
   position by playouts alone.
 - **Two judges count, equally.** Each scores only the plays that were picked:
@@ -492,7 +496,7 @@ that bundle lost, we could not tell whether nesting was to blame.
   If a setting looks better but is not proven, add up to 2 hours of positions. If it
   is still not proven, today's setting stays.
 - Report how often a play was dropped unfinished at the time limit.
-- **Endgame (1 hour of the 13):** spread only, against win or loss first, at 0.25,
+- **Endgame (1 hour of the 11.5):** spread only, against win or loss first, at 0.25,
   1, 4 and 16 ts, on the same positions that do not finish in the time. A long
   solve of the position after each pick is the judge, and positions it cannot
   finish are reported. What decides is the value sims rank by, which counts both win% and
@@ -642,7 +646,7 @@ behind. If it is, LAMC is off around that time and the new size stays.
   A turn after a pass or an exchange does not count: the book was not made for it.
 - Each time is decided separately. The results cover up to 2 ts, 2 to 8, and 8 up.
 
-### 8. Clock: stopping early, running on and saving time (about 5 hours)
+### 8. Clock: stopping early, running on and saving time (about 4 hours)
 
 These three are tested together, because each depends on the others. Time saved by stopping
 early is worth only what later moves gain from it.
@@ -677,16 +681,16 @@ early is worth only what later moves gain from it.
 - **One rule for every clock.** It is chosen by its average over the 1 and 5 minute clocks on
   one thread, which are also step 9's. The others show whether it does harm elsewhere:
   if it is more than 1 standard error behind the even split on one of them, that clock keeps
-  the even split. So do shorter ones, if it was shorter than the two that chose the rule, or longer
-  ones, if it was longer, going by thread-seconds.
+  the even split. So do shorter ones, if it was shorter than the two that chose the rule, or
+  longer ones, if it was longer, going by thread-seconds.
   Harm on the clock with an increment counts only for clocks with one.
 - **Live check of stopping (1 hour).** Run sims on fresh positions, a third each at 1, 4 and
   16 ts, until the stopping choice has stopped 300 at bags 5-12 and 300 at 13-86. Each
   sim notes its pick where stopping would end it, then runs its slice out, so one sim gives
   both picks. If the clock rule and the even split use different stopping choices, the same
   sims check both, and each needs its own stops. If the hour gives fewer than 300, those there
-  are must do: the limit below gets stricter by itself. Changed picks are judged by 20,000 rollouts a play. Also check that the
-  census still runs as often.
+  are must do: the limit below gets stricter by itself. Changed picks are judged by 20,000
+  rollouts a play. Also check that the census still runs as often.
 - **How stopping passes:** the loss per stopped move must be shown to be under 0.02 win%:
   the upper end of its one-sided 95% range, not the average. There are about 9 stops a
   game, so that is at most about 0.2 win% a game before counting what the freed time gains.
@@ -700,7 +704,8 @@ early is worth only what later moves gain from it.
   stop early at those bags.
 - **Limits of what was recorded:** sims are not recorded past 60 ts, so from slices of
   20 ts, the longest a sim runs on is to 60 ts, or not at all from 60 ts up.
-- **Long clocks (1 hour).** MAGPIEdx's clocks start at 25 minutes a side, on every
+- **Long clocks (1 hour, only if the clock rule passes step 9).** Without it, long clocks
+  keep the even split anyway, so this test would decide nothing. MAGPIEdx's clocks start at 25 minutes a side, on every
   core but one. That is about 16,500 ts here, or over 1,000 ts a move. Whether
   saving helps there depends on whether hard pre-endgames gain from still more
   time. So: 16 of step 2's close positions at bags 3-4, comparing the solver's pick after
@@ -788,7 +793,8 @@ Done on `gui-plan` in the companion PR, after step 9:
 
 ### Total
 
-About 42.5 hours of computer time, or up to 46 if steps 2, 5 and 6 need their extra runs.
+About 40 hours of computer time, or up to 44.5 if steps 2, 5 and 6 need their extra runs and
+the clock rule passes, which adds step 8's long-clock test.
 This does not include writing the code, review or CI.
 
 ## Review comments on earlier PRs
