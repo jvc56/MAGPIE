@@ -48,6 +48,15 @@ class Position:
                 key = (fields["arm"], float(fields["ts"]), float(fields["prior"]))
                 self.choices[key] = fields
 
+    def inference_share(self, ts):
+        """The share of a move of ts that the inference was predicted to take."""
+        predicted = [
+            float(fields.get("predicted", 0))
+            for (_, choice_ts, _), fields in self.choices.items()
+            if choice_ts == ts
+        ]
+        return max(predicted, default=0.0) / ts
+
     def gain(self, arm, base, ts, metric, judges, base_ts=None):
         """The mean over the judges of the arm's gain, or None if unknown."""
         chosen = self.choices.get((arm, ts, 0.0))
@@ -154,6 +163,24 @@ def parse_ranges(text):
     return ranges
 
 
+def split_by_share(positions, times, edges):
+    """(label, positions) for the predicted shares between each pair of edges."""
+    ends = [float(edge) for edge in edges.split(",")] if edges else []
+    if not ends:
+        return [("", positions)]
+    # Where several times are taken together the shortest sets the share.
+    shares = [(position.inference_share(min(times)), position) for position in positions]
+    lows = [-math.inf] + ends
+    highs = ends + [math.inf]
+    return [
+        (
+            f"share {max(low, 0):g}-{high:g} ",
+            [position for share, position in shares if low < share <= high],
+        )
+        for low, high in zip(lows, highs)
+    ]
+
+
 def report(positions, options):
     judges = options.judges.split(",") if options.judges else None
     if options.preendgame:
@@ -178,8 +205,12 @@ def report(positions, options):
     metric = {"win": "jwin", "value": "jvalue", "spread": "jspread"}[options.metric]
     bags = parse_ranges(options.bags) if options.bags else [(0, 100)]
     for low, high in bags:
-        chosen = [p for p in positions if low <= p.bag <= high]
-        for label, group in groups:
+        in_bags = [p for p in positions if low <= p.bag <= high]
+        for share_label, chosen, label, group in (
+            (share_label, chosen, label, group)
+            for label, group in groups
+            for share_label, chosen in split_by_share(in_bags, group, options.shares)
+        ):
             for arm in arms:
                 if arm == options.base:
                     continue
@@ -187,7 +218,7 @@ def report(positions, options):
                 if result.positions + result.unknown == 0:
                     continue
                 print(
-                    f"bag {low}-{high}  {label:14} {arm:24} "
+                    f"bag {low}-{high}  {share_label}{label:14} {arm:24} "
                     + format_result(result, options.bar, options.changed)
                 )
                 if options.each_judge:
@@ -257,6 +288,14 @@ def selftest():
     assert verdict(both, 2.5, 10) == "GAIN"
     assert verdict(Result(0.1, 0.01, 100, 9, 0), 2.5, 10) == ""
     assert verdict(Result(-0.1, 0.01, 100, 10, 0), 2.5, 10) == "LOSS"
+    inferring = [
+        Position(f"PCO index={index} bag=9 | arm=a ts=4 prior=0 play=0 predicted={index}")
+        for index in range(5)
+    ]
+    assert [
+        [position.index for position in chosen]
+        for _, chosen in split_by_share(inferring, [4.0], "0.25,0.5")
+    ] == [[0, 1], [2], [3, 4]]
     assert parse_ranges("1-2,5") == [(1, 2), (5, 5)]
     assert not re.search("nan", format_result(both, 2.5, 10))
     print("selftest passed")
@@ -277,6 +316,11 @@ def main():
     parser.add_argument("--ts", help="these thread-seconds only")
     parser.add_argument("--pool", help="average each position over these")
     parser.add_argument("--bags", help="such as 1-2,3-4")
+    parser.add_argument(
+        "--shares",
+        help="split by the share of the move the inference was predicted to take,"
+        " at these edges, such as 0.25,0.5",
+    )
     parser.add_argument("--bar", type=float, default=2.5)
     parser.add_argument("--changed", type=int, default=10)
     parser.add_argument("--selftest", action="store_true")
