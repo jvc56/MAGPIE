@@ -111,6 +111,7 @@
 #include "stats_test.h"
 #include "string_util_test.h"
 #include "table_bench_test.h"
+#include "task_watch_test.h"
 #include "threats_test.h"
 #include "transposition_table_test.h"
 #include "validated_move_test.h"
@@ -203,6 +204,7 @@ static TestEntry test_table[] = {
     {"autoplay", test_autoplay},
     {"apsolvers", test_autoplay_solvers},
     {"contribute", test_contribute},
+    {"taskwatch", test_task_watch},
     {"words", test_words},
     {"wordlookup", test_word_lookup},
     {"woadwage", test_woadwage},

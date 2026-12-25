@@ -269,6 +269,38 @@ pub fn save_text(name: &str, text: &str) {
     }
 }
 
+/// Replaces a file under the root folder whole, as `save_text` does, with
+/// one only you can read: its full path.
+pub fn save_private_text(name: &str, text: &str) -> Result<String, String> {
+    use std::io::Write;
+    let path = root_dir()
+        .map(|root| root.join(name))
+        .ok_or("The app has no folder to keep it in.")?;
+    let mut temporary = path.clone().into_os_string();
+    temporary.push(".tmp");
+    // A leftover would keep the permissions it had.
+    let _ = std::fs::remove_file(&temporary);
+    let written = (|| {
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(&temporary)?.write_all(text.as_bytes())?;
+        std::fs::rename(&temporary, &path)
+    })();
+    written.map_err(|error: std::io::Error| {
+        let _ = std::fs::remove_file(&temporary);
+        format!("Couldn't save {}: {error}", path.display())
+    })?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 /// A store's records (saved analysis, D45): the files of its folder under
 /// the root folder. Each record's text carries its own key.
 pub async fn load_records(store: &str) -> Vec<String> {

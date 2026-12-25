@@ -10,6 +10,7 @@ mod carry_chart;
 mod challenge_cost;
 mod components;
 mod continuation;
+mod contribute;
 mod definitions;
 mod diagnostics;
 mod editor;

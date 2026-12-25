@@ -26,8 +26,8 @@ use connection::{Connection, Transport};
 use magpie_types::wire::{game_update, reply_field, Request};
 use magpie_types::{share_profile, valid_share_token};
 use magpie_types::{
-    AnalysisEvent, AnalysisRequest, BookDownload, ChallengeRule, CommandStatus, DataFile,
-    Distribution, DownloadStatus, EngineConfig, EngineError, GameAction, GameRecord, GameUpdate,
+    AnalysisEvent, AnalysisRequest, BookDownload, ChallengeRule, CommandStatus,
+    ContributeStatus, DataFile, Distribution, DownloadStatus, EngineConfig, EngineError, GameAction, GameRecord, GameUpdate,
     GcgHeader, GenOpts, HeatMap, LexiconInfo, Move, PegOutcomes, ShareKind, SharedLink, SolvedLine,
     TypedMove, WordLookup, WordmapStatus, PROTOCOL_VERSION,
 };
@@ -770,6 +770,35 @@ impl Engine {
 
     pub async fn stop_command(&self) -> Result<(), EngineError> {
         self.call(Request::CommandStop).await.map(|_| ())
+    }
+
+    /// Contributes to birdtest in the background, by the settings file at
+    /// `settings` (contribute.txt's format), until it is stopped or the
+    /// server ends the run. The run has the engine process's word on
+    /// `diagnostics`.
+    pub async fn start_contributing(&self, settings: &str) -> Result<(), EngineError> {
+        self.call(Request::ContributeStart {
+            settings: settings.into(),
+        })
+        .await
+        .map(|_| ())
+    }
+
+    /// How the contribute run stands. With `seen`, the id of the work
+    /// followed last (0 for none yet), the next game, pair or opening rack
+    /// to start is followed in its place.
+    pub async fn contribute_status(
+        &self,
+        seen: Option<u64>,
+    ) -> Result<ContributeStatus, EngineError> {
+        let reply = self.call(Request::ContributeStatus { seen }).await?;
+        serde_json::from_value(reply).map_err(|error| EngineError::Protocol(error.to_string()))
+    }
+
+    /// Stops the contribute run, whose task goes back to the server;
+    /// `contribute_status` says when it has ended.
+    pub async fn stop_contributing(&self) -> Result<(), EngineError> {
+        self.call(Request::ContributeStop).await.map(|_| ())
     }
 
     /// How the last word map build is going; `None` when there was none.

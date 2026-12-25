@@ -19,6 +19,10 @@ async-channel.workspace = true
 futures.workspace = true
 serde_json.workspace = true
 
+# The data digests a stand-in for birdtest's server pins (tests/native.rs).
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+sha2 = "0.10"
+
 # The web backend's run of the suite (tests/web.rs), in a browser through
 # wasm-bindgen-test, whose runner must be wasm-bindgen's exact version.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

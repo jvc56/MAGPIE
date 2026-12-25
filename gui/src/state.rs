@@ -57,6 +57,8 @@ pub enum Dialog {
     Settings(SettingsSection),
     /// Follow a woogles.io game as it is played (live.rs).
     FollowWoogles,
+    /// Contribute to birdtest (contribute.rs).
+    Contribute,
     /// The positions a file or paste of several CGPs holds, to open one.
     Positions(Vec<String>),
     /// A play forming a phony, being listed in Moves or committed: was it
@@ -144,6 +146,7 @@ impl Dialog {
             Dialog::Words => "Anagram Search",
             Dialog::Settings(_) => "Settings",
             Dialog::FollowWoogles => "Follow a Woogles game",
+            Dialog::Contribute => "Contribute to birdtest",
             Dialog::Positions(_) => "Choose a position",
             Dialog::Phony(_) => "A word not in the lexicon",
             Dialog::CloseTab(..) => "Close the tab",
@@ -732,6 +735,9 @@ pub struct Settings {
     pub follow_top_woogles: bool,
     /// The lexicon the top game followed is in; empty for any.
     pub follow_top_lexicon: String,
+    /// The least time a turn takes, in seconds, when the board follows what
+    /// MAGPIE works on for birdtest.
+    pub contribute_turn_seconds: f64,
     /// How a played tile shows who played it.
     pub tile_owner: TileOwner,
     /// Whether a sim at a game's first move shows the opening book's
@@ -1465,6 +1471,7 @@ impl Default for Settings {
             zen_against_magpie: false,
             follow_top_woogles: false,
             follow_top_lexicon: String::new(),
+            contribute_turn_seconds: 1.0,
             tile_owner: TileOwner::None,
             opening_book: true,
             pool_shift: magpie_client::types::PoolShift::Exact,
@@ -2336,6 +2343,10 @@ pub struct AppState {
     /// The woogles.io game followed, if any, and the lobby (live.rs).
     pub live: Signal<crate::live::LiveStatus>,
     pub live_follow: Signal<Option<std::rc::Rc<crate::platform::woogles::FollowHandle>>>,
+    /// Contributing to birdtest, and the engine that does it, apart from the
+    /// app's own (contribute.rs).
+    pub contributing: Signal<crate::contribute::Contributing>,
+    pub contribute_engine: Signal<Option<Engine>>,
     /// The game tabs (game_tabs.rs), and the one Analyze game runs in.
     pub game_tabs: Signal<crate::game_tabs::GameTabs>,
     pub review_tab: Signal<Option<crate::game_tabs::TabId>>,
@@ -2445,6 +2456,8 @@ impl AppState {
             annotation: Signal::new(Default::default()),
             live: Signal::new(Default::default()),
             live_follow: Signal::new(None),
+            contributing: Signal::new(Default::default()),
+            contribute_engine: Signal::new(None),
             game_tabs: Signal::new(Default::default()),
             review_tab: Signal::new(None),
             peg_resumable: Signal::new(None),

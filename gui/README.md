@@ -955,6 +955,16 @@ over, or during it too, as Settings ▸ Game setup ▸ Show definitions says
 (or never). Escape or a click elsewhere closes it; the row's ⋯ forgets
 the definitions.
 
+On desktop, MAGPIEdx ▸ Contribute to birdtest… runs the command line's
+`contribute` in an engine process of its own (contribute.rs), so the app's
+engine, its analysis and a crash in either stay apart. It is given a
+contribute.txt in the app's folder, which holds the API key and the threads;
+the key goes nowhere else. The engine records a game, a pair or an opening
+rack only when the board asks for the next (`contributeStatus` with `seen`,
+src/impl/task_watch.h), whole, so the board can show it at a pace to watch
+while the run goes on. Following uses the Live chip and its tab, as a
+woogles.io game does.
+
 MAGPIEdx ▸ Anagram Search… (Ctrl+D) lists the words the letters typed (?
 or . a blank) spell in the game's lexicon, or another picked beside the
 box, in alphabetical order: Anagrams with every letter, or Subanagrams with

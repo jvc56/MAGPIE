@@ -32,6 +32,7 @@
 #include "belief_sim.h"
 #include "endgame.h"
 #include "peg.h"
+#include "task_watch.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -412,6 +413,12 @@ void config_load_settings(Config *config, const char *settings_string,
 // the caller.
 Config *config_create_for_contribute(Config *parent, ErrorStack *error_stack);
 void config_destroy_for_contribute(Config *task_config);
+
+// Has the contribute command tell `watch` (NULL for no one) what it is doing,
+// and read `settings_path` when it names no settings file: a path in a command
+// line can't hold spaces. Both stay the caller's, to outlive the command.
+void config_set_contribute_run(Config *config, TaskWatch *watch,
+                               const char *settings_path);
 
 struct ContributeState;
 // Runs one claimed contribute task of `job_type` in `task_config` (see
