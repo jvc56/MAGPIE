@@ -1,4 +1,4 @@
-use crate::position::{Position, PositionError};
+use crate::position::{BoardLayout, Position, PositionError};
 use serde::{Deserialize, Serialize};
 
 /// The position after one event of a game, as the engine reports it.
@@ -42,9 +42,61 @@ pub struct GameRecord {
     pub played_out: bool,
     /// `positions[0]` is the start; `positions[n]` follows the n-th event.
     pub positions: Vec<PositionSnapshot>,
+    /// The board, when it isn't the standard one ([`GameRecord::board`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<BoardLayout>,
 }
 
 impl GameRecord {
+    /// The board the game is played on.
+    pub fn board(&self) -> BoardLayout {
+        self.layout.clone().unwrap_or_else(BoardLayout::standard)
+    }
+
+    /// What a position's analysis depends on besides the position: the
+    /// lexicon, and a board that isn't the standard one, by its squares, so
+    /// that one edited since is another.
+    pub fn rules_key(&self) -> String {
+        let Some(layout) = &self.layout else {
+            return self.lexicon.clone();
+        };
+        // FNV-1a, the same in every version and on every platform.
+        let hash = layout
+            .to_text()
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+            });
+        format!("{}@{hash:016x}", self.lexicon)
+    }
+
+    /// A game's GCG text with the board it is played on named, the standard
+    /// one when `layout` is empty.
+    pub fn gcg_on_layout(gcg: &str, layout: &str) -> String {
+        let mut lines: Vec<&str> = gcg
+            .lines()
+            .filter(|line| !line.starts_with("#board-layout"))
+            .collect();
+        let named = format!("#board-layout {layout}");
+        if !layout.is_empty() {
+            // Before the players, among the game's other settings.
+            let at = lines
+                .iter()
+                .position(|line| line.starts_with("#player1"))
+                .unwrap_or(0);
+            lines.insert(at, &named);
+        }
+        lines.join("\n") + "\n"
+    }
+
+    /// The board a GCG names, if it names one.
+    pub fn gcg_layout(gcg: &str) -> Option<String> {
+        gcg.lines()
+            .find_map(|line| line.strip_prefix("#board-layout"))
+            .map(|name| name.trim().to_string())
+            .filter(|name| !name.is_empty())
+    }
+
     /// An empty game between two players.
     pub fn new_gcg(lexicon: &str, players: [&str; 2]) -> String {
         let mut gcg = format!("#character-encoding UTF-8\n#lexicon {lexicon}\n");
@@ -616,6 +668,7 @@ mod tests {
             players: ["Alice".into(), "Bob".into()],
             ended: false,
             played_out: false,
+            layout: None,
             positions: vec![
                 snapshot(format!("{empty} ADEIR/ 0/0 0"), 0),
                 snapshot(format!("{played} BC/ 0/10 0"), 1),
@@ -661,6 +714,7 @@ mod tests {
             players: ["Alice".into(), "Bob".into()],
             ended: false,
             played_out: false,
+            layout: None,
             positions: vec![
                 snapshot(format!("{empty} ADEIRS?/ 0/0 0"), 0),
                 snapshot(format!("{played} BCEFGHO/ 0/10 0"), 1),
@@ -704,6 +758,7 @@ mod tests {
             players: ["Alice".into(), "Bob".into()],
             ended: false,
             played_out: false,
+            layout: None,
             positions: vec![
                 snapshot(format!("{empty} AEINRST/ 0/0 0"), 0),
                 snapshot(format!("{after} / 0/66 0"), 1),
@@ -747,6 +802,7 @@ mod tests {
             players: ["Alice".into(), "Bob".into()],
             ended: false,
             played_out: false,
+            layout: None,
             positions: vec![
                 snapshot(0, ""),
                 snapshot(1, ""),
@@ -794,6 +850,7 @@ mod tests {
             players: ["Alice".into(), "MAGPIE".into()],
             ended: false,
             played_out: false,
+            layout: None,
             positions: vec![snapshot(0), snapshot(1), snapshot(1), snapshot(0)],
         };
         let players: Vec<usize> = record.events().iter().map(|event| event.player).collect();

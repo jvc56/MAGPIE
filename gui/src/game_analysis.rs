@@ -700,7 +700,7 @@ impl AppState {
         };
         let key = format!(
             "{}|{cgp}|{}|{slot}|{stayed_phony}",
-            record.lexicon,
+            record.rules_key(),
             letters.concat()
         );
         let played = played_text(kind, text, phony);

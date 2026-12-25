@@ -167,6 +167,12 @@ pub fn TopBar() -> Element {
         true,
         act(Command::Lexicons),
     )));
+    game_items.push(Entry::Item(item(
+        "Board layouts…",
+        String::new(),
+        true,
+        act(Command::BoardLayouts),
+    )));
     if !crate::platform::WEB {
         game_items.push(Entry::Item(item(
             "Check for updates…",

@@ -7,6 +7,7 @@
 #include "../def/rack_defs.h"
 #include "../ent/bag.h"
 #include "../ent/board.h"
+#include "../ent/board_layout.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
@@ -26,6 +27,7 @@
 #include "../str/validated_moves_string.h"
 #include "../util/io_util.h"
 #include "../util/string_util.h"
+#include "board_layout_files.h"
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -319,6 +321,14 @@ static void write_game_result(const Config *config, Game *live_game,
   string_builder_add_formatted_string(result, ",\"score\":%d,\"gcg\":", score);
   string_builder_add_json_string(result, string_builder_peek(gcg));
   string_builder_destroy(gcg);
+  // The board, when it isn't the standard one.
+  const BoardLayout *layout = config_get_board_layout(config);
+  if (!board_layout_is_name_default(board_layout_get_name(layout))) {
+    string_builder_add_string(result, ",\"layout\":{");
+    bool first = true;
+    board_layout_write_json_fields(result, layout, &first);
+    string_builder_add_char(result, '}');
+  }
   string_builder_add_string(result, ",\"players\":[");
   string_builder_add_json_string(result,
                                  game_history_player_get_name(game_history, 0));

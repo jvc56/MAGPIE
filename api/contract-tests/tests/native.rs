@@ -311,6 +311,23 @@ fn downloads_a_lexicon() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// Board layouts, kept in an empty data folder ahead of the repository's.
+#[test]
+fn layouts_are_saved_and_played_on() {
+    let folder = std::env::temp_dir().join(format!("magpie-layouts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut config = desktop_config(vec![
+        folder.to_string_lossy().into_owned(),
+        format!("{}/data", repo()),
+    ]);
+    config.engine_executable = Some(contract_engine());
+    config.budget.threads = 2;
+    let engine = block_on(Engine::connect(config)).expect("the engine starts");
+    block_on(suite::layouts_are_saved_and_played_on(&engine));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// Builds a word map into an empty data folder ahead of the repository's,
 /// where the lexica then report it, and cancels a second build.
 #[test]

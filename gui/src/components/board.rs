@@ -1,6 +1,6 @@
 use crate::state::AppState;
 use dioxus::prelude::*;
-use magpie_client::types::{BoardLayout, Bonus, Direction, Position};
+use magpie_client::types::{Bonus, Direction, Position};
 
 /// A tile the board shows ahead of play: of the selected move, or of an
 /// endgame line, with who plays it and at which of its moves.
@@ -103,7 +103,7 @@ pub fn Board() -> Element {
             .ok()?;
         Some((text, typed.ok()?.mv.score))
     });
-    let layout = BoardLayout::standard();
+    let layout = state.board();
     let position = state.position();
     let cursor = *state.cursor.read();
     let previous = if cursor > 0 {
@@ -466,20 +466,23 @@ pub fn Board() -> Element {
                     badge,
                 }
             } else {
-                let (text, class, spoken) = if dim == layout.dim() {
-                    match layout.bonus(row, col) {
-                        Bonus::TripleWord => ("TW", "square tw", ", triple word"),
-                        Bonus::DoubleWord if (row, col) == layout.start => {
-                            ("★", "square dw start", ", start, double word")
-                        }
-                        Bonus::DoubleWord => ("DW", "square dw", ", double word"),
-                        Bonus::TripleLetter => ("TL", "square tl", ", triple letter"),
-                        Bonus::DoubleLetter => ("DL", "square dl", ", double letter"),
-                        Bonus::None => ("", "square", ""),
-                    }
+                let on_layout = dim == layout.dim();
+                let bonus = if on_layout {
+                    layout.bonus(row, col)
                 } else {
-                    ("", "square", "")
+                    Bonus::None
                 };
+                let start = on_layout && (row, col) == layout.start;
+                let text = if start { "★" } else { bonus.label() };
+                let mut class = format!("square {}", bonus.class());
+                let mut spoken = String::new();
+                if start {
+                    class.push_str(" start");
+                    spoken.push_str(", start");
+                }
+                if bonus != Bonus::None {
+                    spoken.push_str(&format!(", {}", bonus.name()));
+                }
                 // Without labels the color says it (when premium squares are
                 // filled), and the spoken name always does.
                 let shown = if premium_labels || text == "★" {
@@ -493,7 +496,7 @@ pub fn Board() -> Element {
                     class: if arrow.is_some() {
                         format!("{class} typing")
                     } else {
-                        class.to_string()
+                        class
                     },
                     label: match arrow {
                         Some("↓") => format!("{name}{spoken}, typing down"),

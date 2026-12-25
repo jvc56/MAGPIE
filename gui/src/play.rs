@@ -473,7 +473,11 @@ impl AppState {
         spawn_forever(async move {
             let dealt = async {
                 let record = engine
-                    .new_game(&settings.lexicon, [names[0].as_str(), names[1].as_str()])
+                    .new_game_on(
+                        &settings.lexicon,
+                        [names[0].as_str(), names[1].as_str()],
+                        &self.new_game_layout(),
+                    )
                     .await?;
                 let seed = crate::platform::random_seed();
                 engine

@@ -5,9 +5,9 @@
 //! testdata/gcgs/success.gcg where it needs one.
 
 use magpie_client::types::{
-    move_key, read_shared_link, AnalysisEvent, AnalysisRequest, ChallengeRule, EndgameParams,
-    EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams, InferenceSource,
-    MoveKind, PegParams, ShareKind, SharedLink, SimParams,
+    move_key, read_shared_link, AnalysisEvent, AnalysisRequest, BoardLayout, Bonus, ChallengeRule,
+    EndgameParams, EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams,
+    InferenceSource, LayoutInfo, MoveKind, PegParams, ShareKind, SharedLink, SimParams,
 };
 use magpie_client::Engine;
 use std::future::Future;
@@ -437,7 +437,7 @@ pub async fn pre_endgame_solves(engine: &Engine, platform: &impl Platform, gcg: 
         .all(|row| row.pv.is_empty() || row.start_cgp.is_some()));
     if let Some(row) = outcomes.rows.iter().find(|row| row.start_cgp.is_some()) {
         let cgp = row.start_cgp.as_deref().unwrap_or_default();
-        let solved = engine.solve_line("CSW21", cgp, 10).await.unwrap();
+        let solved = engine.solve_line("CSW21", cgp, None, 10).await.unwrap();
         assert!(!solved.lines.is_empty());
         assert!(!row.start_mover_to_move);
     }
@@ -811,4 +811,66 @@ pub async fn share_links_round_trip(engine: &Engine, gcg: &str) {
         })
         .await
         .is_err());
+}
+
+/// A board layout saved, listed, played on, changed and deleted. `engine`
+/// is one whose first data folder is the test's own.
+pub async fn layouts_are_saved_and_played_on(engine: &Engine) {
+    const NAME: &str = "contract-test";
+    let mut layout = BoardLayout::blank(NAME, 15);
+    layout.start = (7, 6);
+    layout.set_bonus(7, 6, Bonus::QuadrupleLetter);
+    layout.set_bonus(7, 0, Bonus::Brick);
+    engine.save_layout(&layout).await.unwrap();
+    let saved = |layouts: Vec<LayoutInfo>| layouts.into_iter().find(|i| i.layout.name == NAME);
+    let info = saved(engine.layouts().await.unwrap()).expect("the layout is listed");
+    assert!(!info.built_in);
+    assert_eq!(info.layout, layout);
+
+    let record = engine
+        .new_game_on("CSW21", ["Me", "You"], NAME)
+        .await
+        .unwrap();
+    assert_eq!(record.board(), layout);
+    let standard = engine.new_game("CSW21", ["Me", "You"]).await.unwrap();
+    assert_eq!(standard.layout, None);
+    assert_ne!(record.rules_key(), standard.rules_key());
+    let commit = |record: GameRecord| async move {
+        let action = GameAction::Commit {
+            at: 0,
+            rack: "QIAAAAA".into(),
+            mv: "8G QI".into(),
+            note: String::new(),
+        };
+        engine.apply(&record, &action).await.unwrap().record
+    };
+    // The Q counts four times.
+    let played = commit(record.clone()).await;
+    assert_eq!(played.position(1).unwrap().scores[0], 41);
+    // Opened again from its GCG, it is on the same board.
+    let opened = engine
+        .import_gcg(&played.gcg, "CSW21", Some("CSW21"))
+        .await
+        .unwrap();
+    assert_eq!(opened.board(), layout);
+
+    // Changed under the same name, the next play is scored by it.
+    layout.set_bonus(7, 6, Bonus::QuadrupleWord);
+    engine.save_layout(&layout).await.unwrap();
+    let played = commit(record).await;
+    assert_eq!(played.position(1).unwrap().scores[0], 44);
+    assert_eq!(played.board(), layout);
+
+    // MAGPIE's own can't be replaced, nor a start be a brick.
+    assert!(engine.save_layout(&BoardLayout::standard()).await.is_err());
+    layout.set_bonus(7, 6, Bonus::Brick);
+    assert!(engine.save_layout(&layout).await.is_err());
+
+    engine.delete_layout(NAME).await.unwrap();
+    assert!(saved(engine.layouts().await.unwrap()).is_none());
+    let error = engine
+        .import_gcg(&played.gcg, "CSW21", Some("CSW21"))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains(NAME), "{error}");
 }

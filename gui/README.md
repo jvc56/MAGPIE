@@ -152,7 +152,7 @@ Game, Save and share, Analysis (where Reopen summary has the last closed,
 and Older summaries the others) and MAGPIE. On macOS the menus are in the
 menu bar at the top of the screen instead, and the top row starts at Load
 (src/menus.rs, src/platform/native_menu.rs): the MAGPIEdx menu has About
-MAGPIE, Check for updates…, Settings… (⌘,), Lexicons…, Reset…, the system's
+MAGPIE, Check for updates…, Settings… (⌘,), Lexicons…, Board layouts…, Reset…, the system's
 Services, Hide and Show All, and Quit MAGPIEdx; File has the Game, Save and
 share and Analysis items; Edit the system's Undo, Redo, Cut, Copy, Paste and
 Select All, for text boxes; View Anagram Search… and Zen mode (checked while
@@ -886,7 +886,14 @@ many as Settings ▸ Streaming ▸ Results image says (5 at first), with a
 sim's mean score, or score and bingo %, at each ply under each play if
 asked, and the endgame plays' lines and the pre-endgame's best play's
 draws unless turned off; with nothing to show (or the scores edited) it
-is a blank strip. The Lexicons window
+is a blank strip. MAGPIEdx ▸ Board layouts… (`src/board_layouts.rs`) makes
+and changes the boards games are played on: each square plain, a double,
+triple or quadruple letter or word, or a brick, and which is the start.
+The engine keeps them as layout files (`layouts` in the first data folder,
+which the command line's `-bdn` reads too), and in a browser the app keeps
+them and hands them to the engine as it starts. New game… picks one. A
+game's GCG names its layout, and the engine sends that board with the game,
+which the board, its picture and the kept analyses go by. The Lexicons window
 lists the lexica by language, the newest editions first and the older ones
 after them. The round button by a downloaded lexicon's name chooses the
 default lexicon, the one new games use, and games and positions
