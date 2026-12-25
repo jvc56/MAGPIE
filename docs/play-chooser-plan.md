@@ -243,7 +243,7 @@ picks the move there, within time limits from the analysis settings:
 | #1148 (open, not merged) | PlayChooser, at exactly 5 tiles in the bag with at least 60 ts, unless the user set `-lamc` or `-rlamc` |
 | This plan | PlayChooser, from the bag and the time, unless the user sets `-pcrlamc` |
 
-- `auto` starts from #1148's rule, but step 6 has to confirm it. RLAMC's measured
+- On a clock, `auto` leaves RLAMC off until step 6 has tested #1148's rule. RLAMC's measured
   gain at bag 5 (+0.71 ± 0.21) may have come from the LAMC inside it: LAMC alone
   gained +0.83 ± 0.24 there. The two were never tested side by side.
 - **If RLAMC does not beat LAMC at bag 5 in step 6,** `auto` will not pick it on
@@ -401,10 +401,11 @@ rollouts that fit in the slice, cut by how early such sims usually stop.
   meets that kind of move. Bags 5-8 come up about 0.5 times a player a game.
 - **Stopping a test early:** it may stop halfway if the answer is clear. A gain
   then needs 3 standard errors, not 2.5.
-- **The census must run as it would in one PlayChooser.** The test divides memory
-  among all its sims, which turned the census off everywhere in one trial. Each
-  run sets this and reports how often the census ran. A run that does not match
-  is thrown away.
+- **The census must run as it would in one PlayChooser.** Counting every sim of the test at
+  once divides the memory among them, which turned the census off everywhere in one trial.
+  So each arm says it is the only one (`sim_census_rollout_sims_at_once` of 1), and few
+  enough positions run at once for all their censuses to fit. Each run reports how
+  often the census ran. A run in which it was refused for lack of memory is thrown away.
 - **Long runs are split** into parts of under an hour that can be resumed, each under a
   memory cap. The laptop has run out of memory in earlier work.
 
@@ -438,6 +439,8 @@ Measurements:
 
 - Rollouts and generations a second by bag, at the sizes in use. Also generations a
   second for the pre-endgame and endgame solvers.
+- How long an inference takes, by tiles kept, size of exchange, bag and threads. The
+  prediction of its cost is fitted to this before step 3.
 - 1 thread for 8 s against 8 threads for 1 s, for sims, pre-endgame and endgame.
 - How far pre-endgames get, and how long endgames take, by bag and ts.
 - How often a bag 1-4 position is close, meaning the best play wins 5 to 95%.
@@ -662,10 +665,11 @@ behind. If it is, LAMC is off around that time and the new size stays.
 
 ### 7. Opening book (about half an hour)
 
-- The book's play against the sim's at 1, 4 and 16 ts, on opening racks. CSW24,
+- The book's play against the sim's at 1, 4 and 16 ts, on 300 random opening racks. CSW24,
   the only lexicon with a book.
-- Where it is at least as good, PlayChooser uses it on the first turn of the game
-  whenever a matching book is loaded, and saves that move's share of the clock.
+- Where it is at least as good, meaning its average gain is not below zero, PlayChooser
+  uses it on the first turn of the game whenever a matching book is loaded, and saves that
+  move's share of the clock.
   A turn after a pass or an exchange does not count: the book was not made for it.
 - Each time is decided separately. The results cover up to 2 ts, 2 to 8, and 8 up.
 
@@ -846,6 +850,9 @@ This does not include writing the code, review or CI.
 - **A companion PR** into `gui-plan` carries step 10. It has to be separate, because
   `choose` and MAGPIEdx do not exist on main. It can only be finished once the main
   PR is merged.
+- **#716** is open and adds `-pcplies` and `-pccands`, which overlap with `-pcplies` and
+  `-pcplays` here. What happens to it is the owner's choice and is not decided. Leave it as
+  it is, and ask before merging this PR.
 - **[#1151](https://github.com/jvc56/MAGPIE/pull/1151)** is merged, and this branch has it.
   Step 8's early stopping is built on its rules for which plays a sim can rule out.
 
@@ -875,28 +882,40 @@ project's rules for building, style and CI.
 
 ### First moves
 
-1. Check out `play-chooser-decisions`, in a worktree of its own. Merge main if it has moved.
+1. Check out `play-chooser-decisions`, in a worktree of its own. If git says another worktree
+   has it, use that one or remove it first. Merge main if it has moved.
    If that changes sims, solvers or inference, note the new commit under "Starting point".
 2. Fetch the data (see "Data" below).
-3. Close #1148 with a reply saying where each of its points went (see "Pull requests").
+3. Close #1148 with a reply saying where each of its points went (see "Pull requests"). Keep
+   its branch, because step 1 takes code from it.
 4. Do step 1 in the order below, a commit or more for each line, with tests.
 5. Work through the steps in order. Each one's settings feed the next.
 
 ### Order inside step 1
 
-Each line works on its own and changes no choice PlayChooser makes unless it says so.
+Each line works on its own and changes no choice PlayChooser makes unless it says so. Each
+adds PlayChooser's own settings for what it builds, with their tests.
 
 1. One function that fills in a `PlayChooserStrategy`, used by autoplay.
-2. PlayChooser's own settings. Ordinary ones stop counting. **Changes choices** for commands
-   that set those.
-3. The fixes for the bag, phony tiles and the inference limit, and the opening book moved
-   inside with `-pcbook` off until step 7. **The first three change choices.**
-4. From #1148: sizes that follow the generations left, and LAMC's share taken off only where
+2. PlayChooser's own settings for what it can already do. Ordinary ones stop counting.
+   **Changes choices** for commands that set those.
+3. The fixes for the bag, phony tiles and the inference limit. **The inference limit changes
+   choices.** The other two can't show in autoplay, which always deals the real rack and has
+   no challenged phonies, so only their unit tests see them.
+4. The opening book, moved inside, with `-pcbook` off until step 7. **Changes choices** for
+   `-pc1` with `-book true`, which now needs `-pcbook true`.
+5. From #1148: sizes that follow the generations left, and LAMC's share taken off only where
    LAMC searches. **Changes choices** with `-movebudget` or LAMC.
-5. Budget-only mode, and the increment as an input.
-6. The report of what PlayChooser did.
-7. Soft and hard limits, the margin for every play, and resuming a pre-endgame. All off.
-8. The test tools, then the measurements.
+6. The shared time limit, and the RLAMC sim from #1148. **Changes choices** with LAMC or RLAMC
+   on.
+7. The options step 2 compares: nesting, first-win early stages, the opponent model, the limit
+   on tiles left, and win or loss first in the endgame. All off.
+8. Budget-only mode, and the increment as an input. **Changes choices** for `-pc1 0` with
+   `-movebudget`, which loses its 5 s limit.
+9. The report of what PlayChooser did.
+10. Soft and hard limits, the margin for every play, resuming a pre-endgame, and the clock
+    rules of step 8. All off.
+11. The test tools, then the measurements.
 
 ### Where the code is
 
@@ -910,26 +929,27 @@ Each line works on its own and changes no choice PlayChooser makes unless it say
 | Pre-endgame and endgame calls | `play_chooser_run_peg`, `play_chooser_run_endgame` |
 | Challenge decisions, which keep today's searches | `play_chooser_decide_challenge`, `play_chooser_evaluate_position` |
 | Every PlayChooser input | `PlayChooserStrategy` in `src/impl/play_chooser.h` |
-| Filling it in for autoplay | the `play_chooser_strategies` loop in `src/impl/config.c`; clocks and threads in `game_runner_create_play_choosers` in `src/impl/autoplay.c` |
+| Filling it in for autoplay | the `play_chooser_strategies` loop in `src/impl/config.c`; threads from `num_worker_threads_per_sim` there; the clock, overtime and seed in `game_runner_create_play_choosers` in `src/impl/autoplay.c` |
 | A setting with a form for each player | follow `-poolshift`, `-poolshift1` and `-poolshift2` in `src/impl/config.c`, and add the help and the save to `settings.txt` |
 | When a sim stops | `bai_update_threshold`, `bai_find_arm_is_contender`, `bai_arm_is_close_to_astar` (the margin for similar plays) and `bai_paired_z_with_head_start` in `src/impl/bai.h`; `BAIPruneOptions` in `src/def/bai_defs.h` |
 | Expected rollouts, for the census | `simmer_expected_rollouts` in `src/impl/random_variable.c` |
 | Pre-endgame options | `PegArgs` in `src/impl/peg.h`. The `peg` command's own values, which "Nested" copies, are in the last `peg_args_fill` call before `config_peg` in `src/impl/config.c`, with `PEG_NESTED_DEFAULT_CAND_CAPS` |
 | Real bag count | `peg_compute_bag_size` in `src/impl/peg.h` |
 | Opening book in autoplay | `game_runner->books` in `src/impl/autoplay.c`; `opening_book_matches_game` and `opening_book_lookup` in `src/ent/opening_book.h` |
-| Counters a test can read | `play_chooser_benchmark_get` |
+| Counters a test can read | `play_chooser_benchmark_get`. They count for the whole process, so they can't say what one arm did. The report from step 1 can |
 | Unit tests | `playchooser` and `playchooserfixed`, in `test/play_chooser_test.c` |
 
 ### What to take from other branches
 
 | From | Take | Leave |
 |---|---|---|
-| `835c95662` on `gui-plan` (#1112) | Only `play_chooser_get_eval_for_phase`, which uses the real bag, and its test | The rest of that large commit |
+| `835c95662` on `gui-plan` (#1112) | Only the use of `peg_compute_bag_size` in `play_chooser_get_eval_for_phase` and in `play_chooser_run_peg`, and the test `test_peg_by_real_bag`. With the first alone, PlayChooser would pick the solver, be refused by it, and play a static move | The rest of that large commit |
 | `f19352120` on `play-chooser-rlamc` (#1148) | All of it: sizes by generations left, LAMC's share, and the test with 40 threads and with 15,000 generations | |
 | `63da2d0ba` on the same branch | The RLAMC sim: 15 x 4, 15 rollouts a play, and LAMC's and RLAMC's defaults (`play_chooser_set_own_rlamc_args`) | Turning it on by itself at 60 ts, which step 6 decides, and `sim_search_fixed`, which `-pcrlamc` replaces |
 | `timemanager-spend-down` (#637) | The stopping rule below, as an idea | The code |
 
-These touch the same lines as #1150 and #1151, so expect conflicts in `play_chooser.c`.
+`f19352120` merges cleanly with this branch as of 2026-12-24. `63da2d0ba` conflicts only in
+`test/play_chooser_test.c`.
 
 #### #637's stopping rule
 
@@ -944,11 +964,28 @@ the two-sided 99% range of the best. Checks came every 256 rollouts. It is descr
 only plays, plies and minimum rollouts, all on one thread, with bags of 5 to 86, static play
 before each position and no inference. It needs:
 
-- **Arms that set any of PlayChooser's own settings,** and one where it decides everything.
+- **Arms that set any field of `PlayChooserStrategy`,** and one where PlayChooser decides
+  everything.
+- **Fields that only tests set,** for what has no setting of its own: the share of the move an
+  inference may take, an inference not held to the move's time, the split, how far a sim
+  may run on, the decided-game rule, #637's rule, and the sizes of the endgame and
+  pre-endgame tables. The endgame's table is fixed at 20% of memory for each PlayChooser
+  now, and the pre-endgame solver makes its own.
+- **A `today` preset** of those fields, which chooses as 68652cbb9 does: its table of sizes,
+  no limit on inference, and its shares for steering and LAMC. Check it against a build of
+  that commit before step 2. Steps 2 to 9 all compare with it.
+- **The settings a real player has.** Fill arms in with step 1's shared function, so that they
+  have the census, and create the config with `.auto_pool_shift = true`, as the command line
+  does. `pcoracle` has neither today.
 - **Bags 0 to 86,** with the pre-endgame and endgame solvers, and several threads an arm.
 - **Positions with a past:** the last 4 turns played by a sim, and each arm told all of the
-  opponent's plays in them.
-- **The two judges of step 2,** the worst-case one, and the endgame one.
+  opponent's plays in them. PlayChooser can be told only one play before it chooses, so
+  add a call that makes an arm's inference at each earlier turn, under that arm's limit.
+- **The ordinary judge must know the tiles kept.** `pco_judge` passes no known rack today. Its
+  `known_opp_rack` is the place.
+- **The two judges of step 2,** the worst-case one, and the endgame one. They score only the
+  plays picked (`only_moves`), with `early_cutoff` off, because it leaves a bound in place of
+  a value.
 - **Recording:** the best play and how close the others are as a search goes on.
 - **One line a position,** with everything needed to work out the result again: position,
   bag, spread, and for each arm its play, value, time planned and used, time left for the
@@ -966,6 +1003,10 @@ results they affect are seen.
 | Rollouts a play for the ordinary judge | 3,000, to the end of the game, on shared draws; 20,000 where step 8 says so |
 | A close pre-endgame | The best play wins 5 to 95% by the solver's quick first pass, so that no setting under test picks the positions |
 | The very short sim inside step 2's playouts | 15 x 2, 300 rollouts |
+| The endgame at the end of those playouts | Exact spread, up to 0.25 ts, then the best depth finished |
+| The nested solves used as judges | One level deep over 8, 8, then 8 replies, #569's judge |
+| The long solve that judges endgames | Up to 120 ts a pick, with one table for all the picks at a position |
+| Win or loss first, then spread, in the endgame | Up to a third of the time finds out whether the position is won. If it is, the rest looks for the winning play with the most spread, and the first winning play stands if that does not finish. If it is lost, tied or not settled, the rest is an ordinary spread solve |
 | Checks while recording a sim | 20 a slice, evenly spaced |
 | Recorded games, for step 8's replay and for how often each kind of move comes up | 500 games of sims of 15 x 2 and 1,000 rollouts against themselves |
 | Positions for each step | Its own range, so that no step reuses another's by accident: `PCO_FIRST` starts at 100,000 times the step number. Extra runs carry on from where the first ended |
@@ -976,7 +1017,8 @@ results they affect are seen.
   arms of a comparison, and note its commit.
 - **Data:** `./download_data.sh`, then `./convert_lexica.sh`. `NWL23.wmp` must exist, because
   without it sims are much slower. Step 7 also needs `./download_data.sh --book` (1.3 GB). A
-  worktree has no `data/` or `testdata/` of its own; link both to the main checkout's.
+  worktree has no `data/` or `testdata/` of its own; link both to the main checkout's before
+  running the script.
 - **A sim run,** as it works today:
 
   ```bash
@@ -1005,6 +1047,9 @@ results they affect are seen.
    update the PR's description.
 5. Go on to the next step. Stop for the owner only if a result breaks an assumption that
    later steps rest on, or if step 9 does not come out ahead.
+6. After step 9, mark this PR ready. Step 10 starts by merging this branch into the
+   companion's, and can be built and checked that way. The companion waits for the owner to
+   merge this PR.
 
 ### MAGPIEdx, for step 10
 
