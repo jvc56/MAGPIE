@@ -269,8 +269,8 @@ is a forecast, not a cap. In the plan:
 **Which time each choice goes by.** LAMC and RLAMC are turned on or off by the time left after
 the inference, because that is all that is known then. The sim's size goes by the time left
 after LAMC too, as today. Steps 4 to 6 record both, and their results are applied that way.
-Time past the slice never counts, and goes only to more rollouts. Steps 3 to 6 run with these rules
-on, so their results include them.
+Time past the slice never counts, and goes only to more rollouts. Steps 3 to 6 run with
+these rules on, so their results include them.
 
 ### Budget-only mode
 
@@ -734,8 +734,9 @@ them are set now:
   rest of the move would be too short for a good sim.
 - **Clock rule** (stopping, running on and the split together): on, if it is at least 2
   standard errors ahead when this test and the scoring half of step 8's replay are combined,
-  each weighted by its precision. It is one verdict, from the 1 and 5 minute clocks together. That can show a gain of about 1 win% a game. The real gain
-  is probably smaller, so the even split may well stay.
+  each weighted by its precision. It is one verdict, from the 1 and 5 minute
+  clocks together. That can show a gain of about 1 win% a game. The real gain is probably
+  smaller, so the even split may well stay.
 - **Early stopping** needs a loss per stopped move under 0.02 win% in step 8, at bags 5-12 and
   at 13-86 separately. If the clock rule fails, stopping is used with the even split, but
   only if that pair is at least level with today's in the scoring half of the replay.
