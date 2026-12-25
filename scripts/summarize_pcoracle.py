@@ -22,6 +22,11 @@ import re
 import sys
 
 
+# The judges of a pre-endgame test (--preendgame): a complete solve decides alone
+# with one tile in the bag, and two judges count equally above that.
+PREENDGAME = "preendgame"
+
+
 def parse_fields(text):
     return dict(field.split("=", 1) for field in text.split() if "=" in field)
 
@@ -51,6 +56,8 @@ class Position:
             return None
         if chosen["play"] == reference["play"]:
             return 0.0
+        if judges == PREENDGAME:
+            judges = ["solve"] if self.bag == 1 else ["solve", "playout"]
         present = [name for name in judges or self.judges if name in self.judges]
         if not present:
             return None
@@ -149,6 +156,8 @@ def parse_ranges(text):
 
 def report(positions, options):
     judges = options.judges.split(",") if options.judges else None
+    if options.preendgame:
+        judges = PREENDGAME
     arms = []
     times = set()
     judge_names = set()
@@ -225,6 +234,16 @@ def selftest():
     only_x = compare(positions, "b", "a", [4.0], "jwin", ["x"])
     only_y = compare(positions, "b", "a", [4.0], "jwin", ["y"])
     assert abs(only_x.mean - only_y.mean - 0.01) < 1e-9
+    # With one tile in the bag only the solve counts, and above that both do.
+    solved = [
+        Position(line.replace("judge=x", "judge=solve").replace("judge=y", "judge=playout"))
+        for line in lines
+    ]
+    for bag, names in ((1, ["solve"]), (3, ["solve", "playout"])):
+        at_bag = [position for position in solved if position.bag == bag]
+        assert compare(at_bag, "b", "a", [4.0], "jwin", PREENDGAME) == compare(
+            at_bag, "b", "a", [4.0], "jwin", names
+        )
     # Taken with a time at which nothing changes, the gain halves, and so does
     # its error: the positions are still the units.
     pooled = compare(positions, "b", "a", [4.0, 16.0], "jwin", None)
@@ -249,6 +268,11 @@ def main():
     parser.add_argument("--base", default="today")
     parser.add_argument("--metric", default="value", choices=["win", "value", "spread"])
     parser.add_argument("--judges", help="average these only (default: all)")
+    parser.add_argument(
+        "--preendgame",
+        action="store_true",
+        help="judge bag 1 by the solve alone, and more by the solve and playouts",
+    )
     parser.add_argument("--each-judge", action="store_true")
     parser.add_argument("--ts", help="these thread-seconds only")
     parser.add_argument("--pool", help="average each position over these")
