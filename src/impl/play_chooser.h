@@ -430,10 +430,11 @@ void play_chooser_infer_without_choosing(PlayChooser *play_chooser, Game *game,
 // game.
 void play_chooser_start_new_game(PlayChooser *play_chooser);
 
-// The seconds an inference from move, on num_threads threads, is expected to
-// take without steering. A play that keeps more tiles has more racks to weigh,
-// and an exchange has the most.
-double play_chooser_predict_inference_seconds(const Move *move,
+// The seconds an inference from move, which left bag_letters tiles in the bag,
+// is expected to take on num_threads threads without steering. A play that
+// keeps more tiles has more racks to weigh, and an exchange has the most, but
+// late in the game even those are few.
+double play_chooser_predict_inference_seconds(const Move *move, int bag_letters,
                                               int num_threads);
 
 // The time for a move.
@@ -480,9 +481,11 @@ typedef struct PlayChooserSimPlan {
 
 // Returns the thread-seconds that budget_seconds on the strategy's threads and
 // the generations left in movegen_budget pay a sim for, whichever run out
-// first. A budget of zero seconds is no time limit, and a NULL movegen_budget
-// no limit on generations: INFINITY without either.
+// first: generations go by at a rate that depends on the bag. A budget of zero
+// seconds is no time limit, and a NULL movegen_budget no limit on generations:
+// INFINITY without either.
 double play_chooser_get_sim_thread_seconds(const PlayChooserStrategy *strategy,
+                                           int bag_letters,
                                            double budget_seconds,
                                            const MovegenBudget *movegen_budget);
 

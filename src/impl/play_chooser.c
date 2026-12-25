@@ -111,21 +111,36 @@ static const double PLAY_CHOOSER_DEFAULT_UNTIMED_MOVE_SECONDS = 5.0;
 static const double PLAY_CHOOSER_DEFAULT_CHALLENGE_SECONDS = 5.0;
 static const double PLAY_CHOOSER_MIN_MOVE_BUDGET_SECONDS = 0.05;
 
+// The bags the figures below were measured at, on an i7-1250U with all 12 of
+// its threads busy. Between two of them they are interpolated.
+enum { PLAY_CHOOSER_NUM_RATE_BAGS = 8 };
+static const int PLAY_CHOOSER_RATE_BAGS[PLAY_CHOOSER_NUM_RATE_BAGS] = {
+    4, 12, 20, 30, 45, 60, 73, 86};
 // The move generations a sim makes in a thread-second, by which a budget of
-// generations takes its size from PLAY_CHOOSER_SIM_LEVELS. In the runs the
-// levels come from, sims of every size made 5,500 to 6,200 at 4 to 60 seconds.
-static const double PLAY_CHOOSER_SIM_MOVEGENS_PER_THREAD_SECOND = 6000.0;
+// generations takes its size from PLAY_CHOOSER_SIM_LEVELS. The census makes
+// them quicker late in the game.
+static const double
+    PLAY_CHOOSER_SIM_MOVEGENS_PER_THREAD_SECOND[PLAY_CHOOSER_NUM_RATE_BAGS] = {
+        16000, 12500, 9500, 8000, 7000, 6700, 6700, 6700};
 // What a sim is left of its budget when its inference took the rest: the sim
 // then stops at its minimum iterations.
 static const double PLAY_CHOOSER_MIN_SIM_SECONDS_AFTER_INFERENCE = 0.001;
 // The share of a sim's budget its inference and steering may take together.
 static const double PLAY_CHOOSER_DEFAULT_INFERENCE_SHARE = 0.5;
-// The thread-seconds an inference takes, by the tiles the play kept: medians on
-// an i7-1250U. An exchange is taken at the longest one seen.
-static const double PLAY_CHOOSER_INFERENCE_SECONDS_BY_KEPT[RACK_SIZE] = {
-    [3] = 0.08, [4] = 0.12, [5] = 0.26, [6] = 0.26};
+// The median thread-seconds an inference takes, by the tiles a play kept, for
+// those that take longer than PLAY_CHOOSER_SMALL_INFERENCE_SECONDS, and of an
+// exchange, whose cost hardly depends on the tiles kept.
+static const double PLAY_CHOOSER_INFERENCE_SECONDS_BY_KEPT
+    [RACK_SIZE][PLAY_CHOOSER_NUM_RATE_BAGS] = {
+        [2] = {0.007, 0.011, 0.016, 0.018, 0.022, 0.024, 0.024, 0.024},
+        [3] = {0.011, 0.034, 0.060, 0.122, 0.147, 0.165, 0.165, 0.165},
+        [4] = {0.015, 0.026, 0.057, 0.100, 0.146, 0.203, 0.274, 0.274},
+        [5] = {0.015, 0.030, 0.086, 0.179, 0.275, 0.434, 0.647, 0.708},
+        [6] = {0.016, 0.046, 0.120, 0.400, 0.865, 1.288, 1.500, 1.700}};
+static const double
+    PLAY_CHOOSER_EXCHANGE_INFERENCE_SECONDS[PLAY_CHOOSER_NUM_RATE_BAGS] = {
+        0.09, 0.09, 0.23, 0.68, 3.4, 6.3, 13.5, 16.0};
 static const double PLAY_CHOOSER_SMALL_INFERENCE_SECONDS = 0.01;
-static const double PLAY_CHOOSER_EXCHANGE_INFERENCE_SECONDS = 16.6;
 // The share of a sim's budget that the steering of its inference may take.
 static const double PLAY_CHOOSER_STEER_BUDGET_FRACTION = 0.25;
 // Steering with less time than this could value no racks.
@@ -381,9 +396,33 @@ static int play_chooser_get_num_threads(const PlayChooserStrategy *strategy) {
   return 1;
 }
 
+// The figure for a bag, from those for each of PLAY_CHOOSER_RATE_BAGS.
+static double play_chooser_interpolate_by_bag(const double *figures,
+                                              int bag_letters) {
+  if (bag_letters <= PLAY_CHOOSER_RATE_BAGS[0]) {
+    return figures[0];
+  }
+  for (int bag_idx = 1; bag_idx < PLAY_CHOOSER_NUM_RATE_BAGS; bag_idx++) {
+    const int bag_above = PLAY_CHOOSER_RATE_BAGS[bag_idx];
+    if (bag_letters <= bag_above) {
+      const int bag_below = PLAY_CHOOSER_RATE_BAGS[bag_idx - 1];
+      const double share =
+          (double)(bag_letters - bag_below) / (double)(bag_above - bag_below);
+      return figures[bag_idx - 1] +
+             share * (figures[bag_idx] - figures[bag_idx - 1]);
+    }
+  }
+  return figures[PLAY_CHOOSER_NUM_RATE_BAGS - 1];
+}
+
+static double play_chooser_get_sim_movegen_rate(int bag_letters) {
+  return play_chooser_interpolate_by_bag(
+      PLAY_CHOOSER_SIM_MOVEGENS_PER_THREAD_SECOND, bag_letters);
+}
+
 double
 play_chooser_get_sim_thread_seconds(const PlayChooserStrategy *strategy,
-                                    double budget_seconds,
+                                    int bag_letters, double budget_seconds,
                                     const MovegenBudget *movegen_budget) {
   double thread_seconds = INFINITY;
   if (budget_seconds > 0.0) {
@@ -392,9 +431,9 @@ play_chooser_get_sim_thread_seconds(const PlayChooserStrategy *strategy,
   }
   const uint64_t movegens_left = movegen_budget_get_left(movegen_budget);
   if (movegens_left != UINT64_MAX) {
-    thread_seconds =
-        fmin(thread_seconds, (double)movegens_left /
-                                 PLAY_CHOOSER_SIM_MOVEGENS_PER_THREAD_SECOND);
+    thread_seconds = fmin(thread_seconds,
+                          (double)movegens_left /
+                              play_chooser_get_sim_movegen_rate(bag_letters));
   }
   return thread_seconds;
 }
@@ -717,14 +756,17 @@ static bool play_chooser_sim_infers(const PlayChooser *play_chooser) {
          move_get_type(play_chooser->previous_move) != GAME_EVENT_PASS;
 }
 
-double play_chooser_predict_inference_seconds(const Move *move,
+double play_chooser_predict_inference_seconds(const Move *move, int bag_letters,
                                               int num_threads) {
-  double thread_seconds = PLAY_CHOOSER_EXCHANGE_INFERENCE_SECONDS;
+  double thread_seconds = play_chooser_interpolate_by_bag(
+      PLAY_CHOOSER_EXCHANGE_INFERENCE_SECONDS, bag_letters);
   if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
     const int tiles_kept = RACK_SIZE - move_get_tiles_played(move);
     thread_seconds =
         tiles_kept >= 0 && tiles_kept < RACK_SIZE
-            ? fmax(PLAY_CHOOSER_INFERENCE_SECONDS_BY_KEPT[tiles_kept],
+            ? fmax(play_chooser_interpolate_by_bag(
+                       PLAY_CHOOSER_INFERENCE_SECONDS_BY_KEPT[tiles_kept],
+                       bag_letters),
                    PLAY_CHOOSER_SMALL_INFERENCE_SECONDS)
             : PLAY_CHOOSER_SMALL_INFERENCE_SECONDS;
   }
@@ -744,8 +786,10 @@ play_chooser_get_inference_share(const PlayChooserStrategy *strategy) {
 // a slice.
 static bool play_chooser_inference_fits(const PlayChooserStrategy *strategy,
                                         const Move *previous_move,
+                                        int bag_letters,
                                         double slice_thread_seconds) {
-  return play_chooser_predict_inference_seconds(previous_move, 1) <=
+  return play_chooser_predict_inference_seconds(previous_move, bag_letters,
+                                                1) <=
          slice_thread_seconds * play_chooser_get_inference_share(strategy);
 }
 
@@ -762,12 +806,12 @@ static double play_chooser_get_least_steer_rollouts(const InferenceArgs *args) {
 // expected to leave, and does not run if that is too little for it.
 static void play_chooser_limit_inference(const PlayChooserStrategy *strategy,
                                          const Move *previous_move,
-                                         double budget_seconds,
+                                         int bag_letters, double budget_seconds,
                                          uint64_t movegens_left,
                                          InferenceArgs *args) {
   const double share = play_chooser_get_inference_share(strategy);
-  const double predicted_seconds =
-      play_chooser_predict_inference_seconds(previous_move, args->num_threads);
+  const double predicted_seconds = play_chooser_predict_inference_seconds(
+      previous_move, bag_letters, args->num_threads);
   const double least_steer_rollouts =
       play_chooser_get_least_steer_rollouts(args);
   if (budget_seconds > 0.0) {
@@ -791,10 +835,11 @@ static void play_chooser_limit_inference(const PlayChooserStrategy *strategy,
     double steer_movegens =
         (double)movegens_left * PLAY_CHOOSER_STEER_BUDGET_FRACTION;
     if (!isinf(share)) {
-      steer_movegens = fmin(
-          steer_movegens, (double)movegens_left * share -
-                              predicted_seconds * (double)args->num_threads *
-                                  PLAY_CHOOSER_SIM_MOVEGENS_PER_THREAD_SECOND);
+      steer_movegens =
+          fmin(steer_movegens,
+               (double)movegens_left * share -
+                   predicted_seconds * (double)args->num_threads *
+                       play_chooser_get_sim_movegen_rate(bag_letters));
     }
     if (steer_movegens < 1.0 ||
         (!isinf(share) && steer_movegens < least_steer_rollouts *
@@ -857,7 +902,8 @@ static bool play_chooser_infer_previous_move(PlayChooser *play_chooser,
   args->steer_max_bag = settings->steer_max_bag;
   const uint64_t movegens_left =
       movegen_budget_get_left(gen_get_movegen_budget());
-  play_chooser_limit_inference(strategy, previous_move, budget_seconds,
+  play_chooser_limit_inference(strategy, previous_move,
+                               game_get_real_bag_size(game), budget_seconds,
                                movegens_left, args);
   if (is_tile_placement) {
     args->target_move = previous_move;
@@ -1185,10 +1231,11 @@ static bool play_chooser_infer_for_sim(PlayChooser *play_chooser, Game *game,
       (known_opponent_rack != NULL && !rack_is_empty(known_opponent_rack))) {
     return false;
   }
+  const int bag_letters = game_get_real_bag_size(game);
   report->predicted_inference_seconds = play_chooser_predict_inference_seconds(
-      play_chooser->previous_move, num_threads);
+      play_chooser->previous_move, bag_letters, num_threads);
   if (!play_chooser_inference_fits(strategy, play_chooser->previous_move,
-                                   slice_thread_seconds)) {
+                                   bag_letters, slice_thread_seconds)) {
     report->inference_skipped = true;
     return false;
   }
@@ -1242,7 +1289,7 @@ play_chooser_set_sim_clock_rules(const PlayChooserClockRules *clock_rules,
     if (!isinf(thread_seconds)) {
       sim_args->expected_rollouts =
           (uint64_t)(thread_seconds *
-                     PLAY_CHOOSER_SIM_MOVEGENS_PER_THREAD_SECOND /
+                     play_chooser_get_sim_movegen_rate(bag_letters) /
                      (double)sim_args->num_plies *
                      PLAY_CHOOSER_STOPPED_SIM_ROLLOUT_SHARE) +
           1;
@@ -1328,8 +1375,9 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   const int player_on_turn_index = game_get_player_on_turn_index(game);
   const Player *opponent = game_get_player(game, 1 - player_on_turn_index);
 
+  const int bag_letters = game_get_real_bag_size(game);
   const double slice_thread_seconds = play_chooser_get_sim_thread_seconds(
-      strategy, budget_seconds, gen_get_movegen_budget());
+      strategy, bag_letters, budget_seconds, gen_get_movegen_budget());
   // The inference is made here and handed to the sim, so that its time comes
   // out of the sim's budget.
   const bool sim_with_inference =
@@ -1351,10 +1399,10 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
 
   // The sim takes the best of the list, as many as its time pays for.
   report->sim_thread_seconds = play_chooser_get_sim_thread_seconds(
-      strategy, sim_budget_seconds, gen_get_movegen_budget());
-  const PlayChooserSimPlan sim_plan = play_chooser_plan_sim(
-      strategy, game_get_real_bag_size(game), slice_thread_seconds,
-      report->sim_thread_seconds, choosing_play);
+      strategy, bag_letters, sim_budget_seconds, gen_get_movegen_budget());
+  const PlayChooserSimPlan sim_plan =
+      play_chooser_plan_sim(strategy, bag_letters, slice_thread_seconds,
+                            report->sim_thread_seconds, choosing_play);
   const PlayChooserSimSize sim_size = sim_plan.size;
   move_list_truncate(move_list, sim_size.max_candidates);
   const int num_candidates = move_list_get_count(move_list);
@@ -2051,8 +2099,9 @@ void play_chooser_infer_without_choosing(PlayChooser *play_chooser, Game *game,
     thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
     inferred = play_chooser_infer_for_sim(
         play_chooser, game, budget_seconds,
-        play_chooser_get_sim_thread_seconds(strategy, budget_seconds,
-                                            gen_get_movegen_budget()),
+        play_chooser_get_sim_thread_seconds(
+            strategy, game_get_real_bag_size(game), budget_seconds,
+            gen_get_movegen_budget()),
         thread_control, error_stack);
     thread_control_destroy(thread_control);
   }

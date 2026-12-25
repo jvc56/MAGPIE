@@ -254,7 +254,7 @@ static PlayChooserSimSize get_sim_size(const PlayChooserStrategy *strategy,
                                        double budget_seconds,
                                        const MovegenBudget *movegen_budget) {
   const double thread_seconds = play_chooser_get_sim_thread_seconds(
-      strategy, budget_seconds, movegen_budget);
+      strategy, SIM_SIZE_BAG, budget_seconds, movegen_budget);
   return play_chooser_plan_sim(strategy, SIM_SIZE_BAG, thread_seconds,
                                thread_seconds, /*choosing_play=*/true)
       .size;
@@ -574,7 +574,7 @@ strategy_with_options(Config *config, const char *options, int player_index) {
 
 enum {
   // The generations of the moves below that have no time limit.
-  REPORT_MOVEGENS = 12000,
+  REPORT_MOVEGENS = 13400,
   PEG_REPORT_MOVEGENS = 100000,
   ENDGAME_REPORT_MOVEGENS = 16000,
 };
@@ -2783,10 +2783,28 @@ static void test_sim_inference_limit(void) {
   move_copy(&short_play, get_top_equity_move(game, move_list));
   move_copy(&exchange, &short_play);
   move_set_type(&exchange, GAME_EVENT_EXCHANGE);
-  assert(play_chooser_predict_inference_seconds(&exchange, 1) >
-         play_chooser_predict_inference_seconds(&short_play, 1));
-  assert(play_chooser_predict_inference_seconds(&exchange, 4) * 4 ==
-         play_chooser_predict_inference_seconds(&exchange, 1));
+  // A play that kept more tiles takes longer, an exchange longest, and any less
+  // with fewer tiles in the bag.
+  Move long_play;
+  move_copy(&long_play, &short_play);
+  move_set_tiles_played(&long_play, 6);
+  move_set_tiles_played(&short_play, 2);
+  double previous_seconds = 0.0;
+  for (int bag_letters = 0; bag_letters <= 90; bag_letters += 10) {
+    const double seconds =
+        play_chooser_predict_inference_seconds(&short_play, bag_letters, 1);
+    assert(seconds >= previous_seconds);
+    assert(seconds >=
+           play_chooser_predict_inference_seconds(&long_play, bag_letters, 1));
+    const double exchange_seconds =
+        play_chooser_predict_inference_seconds(&exchange, bag_letters, 1);
+    assert(exchange_seconds > seconds);
+    assert(play_chooser_predict_inference_seconds(&exchange, bag_letters, 4) *
+               4 ==
+           exchange_seconds);
+    previous_seconds = seconds;
+  }
+  move_copy(&short_play, get_top_equity_move(game, move_list));
   play_move(&short_play, game, NULL);
 
   PlayChooserStrategy strategy = {
@@ -2804,8 +2822,8 @@ static void test_sim_inference_limit(void) {
   infer_args_fill(&strategy.sim_inference_args, 0, int_to_equity(20), NULL,
                   NULL, 1, 0, 0, NULL, false, true, 0, 0, 0, NULL, NULL, NULL);
   strategy.sim_inference_args.temperature = int_to_equity(2);
-  const double predicted =
-      play_chooser_predict_inference_seconds(&short_play, 1);
+  const double predicted = play_chooser_predict_inference_seconds(
+      &short_play, game_get_real_bag_size(game), 1);
   // Its share too small for the prediction; large enough; and no limit.
   const double shares[] = {predicted / 0.2 * 0.5, 1.0, INFINITY};
   for (int share_idx = 0; share_idx < 3; share_idx++) {

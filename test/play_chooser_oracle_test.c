@@ -39,6 +39,7 @@
 //   PCO_CLOSE      1 to skip pre-endgames whose best play wins less than 5% or
 //                  more than 95% by the solver's quick first pass over the 32
 //                  best static plays, and to count only the others
+//   PCO_EXCHANGES  1 for only positions whose last turn was an exchange
 //   PCO_AT         also judge the plays a pre-endgame solve would have made
 //                  had it stopped at these thread-seconds, separated by commas
 //   PCO_PRIORS     also judge what each arm's sim would choose if a play's
@@ -181,6 +182,7 @@ typedef struct PcoShared {
   int judge_threads;
   double judge_scale;
   bool only_close;
+  bool only_exchanges;
   double times[PCO_MAX_TIMES];
   int num_times;
   int num_past;
@@ -343,10 +345,31 @@ static void pco_find_kept_tiles(PcoPosition *position) {
   }
 }
 
+// Plays move and records the turn as the position's last.
+static void pco_play_turn(const PcoShared *shared, PcoPosition *position,
+                          const Move *move) {
+  if (shared->num_past > 0) {
+    if (position->num_turns == shared->num_past) {
+      const PcoTurn oldest = position->turns[0];
+      for (int turn_idx = 1; turn_idx < shared->num_past; turn_idx++) {
+        position->turns[turn_idx - 1] = position->turns[turn_idx];
+      }
+      position->turns[shared->num_past - 1] = oldest;
+      position->num_turns--;
+    }
+    PcoTurn *turn = &position->turns[position->num_turns++];
+    game_copy(turn->game, position->game);
+    move_copy(&turn->move, move);
+  }
+  play_move(move, position->game, NULL);
+}
+
 // Position position_index of the set: a game stopped once the bag holds at most
 // a target drawn evenly from the range asked for. Top static plays start it,
 // and short sims take over soon enough to have played the last num_past turns
-// of most games.
+// of most games. A game stopped there never has an exchange for its last turn,
+// since that leaves the bag as it was, so where one comes next, half of the
+// positions are the one after it.
 static void pco_load_position(const PcoShared *shared, PcoSim *sim,
                               int position_index, PcoPosition *position) {
   Game *game = position->game;
@@ -356,37 +379,36 @@ static void pco_load_position(const PcoShared *shared, PcoSim *sim,
   bool found = false;
   for (uint64_t attempt = 0; !found; attempt++) {
     const uint64_t seed =
-        pco_mix(((uint64_t)position_index << 16) + attempt + 1);
+        pco_mix(((uint64_t)position_index << 24) + attempt + 1);
     game_reset(game);
     game_seed(game, seed);
     draw_starting_racks(game);
     position->num_turns = 0;
     const int target = shared->min_bag + (int)(pco_mix(seed) % span);
     const int sim_from = target + shared->num_past * PCO_TILES_PER_TURN;
-    while (!game_over(game) && bag_get_letters(game_get_bag(game)) > target) {
-      if (shared->num_past > 0 && position->num_turns == shared->num_past) {
-        const PcoTurn oldest = position->turns[0];
-        for (int turn_idx = 1; turn_idx < shared->num_past; turn_idx++) {
-          position->turns[turn_idx - 1] = position->turns[turn_idx];
-        }
-        position->turns[shared->num_past - 1] = oldest;
-        position->num_turns--;
-      }
+    bool at_target = false;
+    while (!at_target && !game_over(game)) {
       const int bag_letters = bag_get_letters(game_get_bag(game));
-      Move move;
+      at_target = bag_letters <= target;
+      if (at_target && (bag_letters < (RACK_SIZE) ||
+                        (!shared->only_exchanges && pco_mix(~seed) % 2 == 0))) {
+        break;
+      }
       const bool with_sim = shared->num_past > 0 && bag_letters <= sim_from;
+      Move move;
       pco_choose_quick_play(shared, sim, game, move_list,
                             with_sim ? PCO_PAST_ROLLOUTS : 0,
                             pco_mix(seed + (uint64_t)bag_letters), &move);
-      if (shared->num_past > 0) {
-        PcoTurn *turn = &position->turns[position->num_turns++];
-        game_copy(turn->game, game);
-        move_copy(&turn->move, &move);
+      if (!at_target || move_get_type(&move) == GAME_EVENT_EXCHANGE) {
+        pco_play_turn(shared, position, &move);
       }
-      play_move(&move, game, NULL);
     }
     found = !game_over(game) &&
-            bag_get_letters(game_get_bag(game)) >= shared->min_bag;
+            bag_get_letters(game_get_bag(game)) >= shared->min_bag &&
+            (!shared->only_exchanges ||
+             (position->num_turns > 0 &&
+              move_get_type(&position->turns[position->num_turns - 1].move) ==
+                  GAME_EVENT_EXCHANGE));
   }
   if (position->num_turns > 0) {
     pco_find_kept_tiles(position);
@@ -1073,7 +1095,6 @@ static void *pco_worker(void *arg) {
   PcoSim sim = {.thread_control = thread_control_create(),
                 .results = sim_results_create(0.0),
                 .endgame_results = endgame_results_create()};
-  PlayChooser *choosers[PCO_MAX_ARMS] = {NULL};
   PcoPegRecord record = {0};
   cpthread_mutex_init(&record.mutex);
   while (shared->deadline_ns == 0 ||
@@ -1106,10 +1127,7 @@ static void *pco_worker(void *arg) {
     pco_shuffle_arms(shared->num_arms, position_index, order);
     for (int order_idx = 0; order_idx < shared->num_arms; order_idx++) {
       const int arm_idx = order[order_idx];
-      if (choosers[arm_idx] == NULL) {
-        choosers[arm_idx] = pco_create_chooser(shared, arm_idx, &record);
-      }
-      PlayChooser *chooser = choosers[arm_idx];
+      PlayChooser *chooser = pco_create_chooser(shared, arm_idx, &record);
       pco_tell_past(chooser, &position, error_stack);
       // Counts the generations, without a limit.
       MovegenBudget movegen_budget;
@@ -1162,11 +1180,8 @@ static void *pco_worker(void *arg) {
         choices[num_choices++] = (PcoChoice){
             shared->priors[prior_idx], 0.0, arm_idx, pco_add_play(plays, move)};
       }
-      if (run->report.eval != PLAY_CHOOSER_EVAL_SIM) {
-        // Its table would keep its memory for as long as the chooser lives.
-        play_chooser_destroy(chooser);
-        choosers[arm_idx] = NULL;
-      }
+      // Kept, the arms' tables and censuses would take up the memory.
+      play_chooser_destroy(chooser);
     }
     StringBuilder *line = string_builder_create();
     pco_add_position(line, &position, position_index);
@@ -1195,9 +1210,6 @@ static void *pco_worker(void *arg) {
     (void)fflush(stdout);
     cpthread_mutex_unlock(&shared->print_mutex);
     string_builder_destroy(line);
-  }
-  for (int arm_idx = 0; arm_idx < shared->num_arms; arm_idx++) {
-    play_chooser_destroy(choosers[arm_idx]);
   }
   for (int turn_idx = 0; turn_idx < shared->num_past; turn_idx++) {
     game_destroy(position.turns[turn_idx].game);
@@ -1362,6 +1374,7 @@ void test_play_chooser_oracle(void) {
                          ? strtod(getenv("PCO_JUDGE_SCALE"), NULL)
                          : 1.0,
       .only_close = pco_env_int("PCO_CLOSE", 0) != 0,
+      .only_exchanges = pco_env_int("PCO_EXCHANGES", 0) != 0,
       .num_past = pco_env_int("PCO_PAST", 4),
   };
   assert(shared.num_past <= PCO_MAX_PAST);
