@@ -1584,6 +1584,10 @@ static void inference_ctx_set_carry(InferenceCtx *ctx,
   }
 }
 
+bool inference_ctx_was_steered(const InferenceCtx *ctx) {
+  return ctx->num_workers > 0 && ctx->worker_inferences[0]->loss_model != NULL;
+}
+
 // Whether the inference the workers just ran was cut short.
 static bool inference_was_stopped(const InferenceCtx *ctx,
                                   const InferenceArgs *args) {

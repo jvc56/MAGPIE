@@ -897,7 +897,10 @@ double play_chooser_get_seconds_for_move(const PlayChooserStrategy *strategy,
   const int player_on_turn_index = game_get_player_on_turn_index(game);
   if (game_timer == NULL ||
       game_timer_player_is_untimed(game_timer, player_on_turn_index)) {
-    return PLAY_CHOOSER_DEFAULT_UNTIMED_MOVE_SECONDS;
+    // A move generation budget is limit enough.
+    return movegen_budget_get_left(gen_get_movegen_budget()) == UINT64_MAX
+               ? PLAY_CHOOSER_DEFAULT_UNTIMED_MOVE_SECONDS
+               : INFINITY;
   }
   const int plays_remaining_for_player =
       play_chooser_estimated_plays_remaining(game);
@@ -919,8 +922,16 @@ double play_chooser_get_seconds_for_move(const PlayChooserStrategy *strategy,
   if (spendable_window_seconds <= reserve_seconds) {
     return 0.0;
   }
-  const double budget_seconds = (spendable_window_seconds - reserve_seconds) /
-                                (double)plays_remaining_for_player;
+  const double spendable_seconds = spendable_window_seconds - reserve_seconds;
+  // Every play left but the last also brings an increment, but no play may
+  // spend one that is still to come.
+  const double increment_seconds =
+      in_overtime ? 0.0
+                  : strategy->increment_seconds *
+                        (double)(plays_remaining_for_player - 1);
+  const double budget_seconds =
+      fmin(spendable_seconds, (spendable_seconds + increment_seconds) /
+                                  (double)plays_remaining_for_player);
   if (budget_seconds < PLAY_CHOOSER_MIN_MOVE_BUDGET_SECONDS) {
     return 0.0;
   }
@@ -1011,9 +1022,21 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
       strategy, budget_seconds, gen_get_movegen_budget());
   bool sim_with_inference =
       choosing_play && play_chooser_sim_infers(play_chooser) &&
-      (known_opponent_rack == NULL || rack_is_empty(known_opponent_rack)) &&
-      play_chooser_inference_fits(strategy, play_chooser->previous_move,
-                                  slice_thread_seconds);
+      (known_opponent_rack == NULL || rack_is_empty(known_opponent_rack));
+  // A branch of a challenge decision chooses no play, and is not reported.
+  PlayChooserReport branch_report = {0};
+  PlayChooserReport *report =
+      choosing_play ? &play_chooser->report : &branch_report;
+  if (sim_with_inference) {
+    report->predicted_inference_seconds =
+        play_chooser_predict_inference_seconds(play_chooser->previous_move,
+                                               num_threads);
+    if (!play_chooser_inference_fits(strategy, play_chooser->previous_move,
+                                     slice_thread_seconds)) {
+      sim_with_inference = false;
+      report->inference_skipped = true;
+    }
+  }
   double sim_budget_seconds = budget_seconds;
   if (sim_with_inference) {
     Timer inference_timer;
@@ -1028,23 +1051,26 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
     if (out_inferred != NULL) {
       *out_inferred = sim_with_inference;
     }
+    report->inferred = sim_with_inference;
+    report->inference_stopped = !sim_with_inference;
+    report->inference_seconds = ctimer_elapsed_seconds(&inference_timer);
+    report->steered = inference_ctx_was_steered(play_chooser->inference_ctx);
     if (sim_with_inference && play_chooser_benchmark_is_enabled()) {
       play_chooser_benchmark_add(&play_chooser_benchmark_stats.sim_inferences,
                                  1);
     }
     if (budget_seconds > 0.0) {
-      sim_budget_seconds =
-          fmax(budget_seconds - ctimer_elapsed_seconds(&inference_timer),
-               PLAY_CHOOSER_MIN_SIM_SECONDS_AFTER_INFERENCE);
+      sim_budget_seconds = fmax(budget_seconds - report->inference_seconds,
+                                PLAY_CHOOSER_MIN_SIM_SECONDS_AFTER_INFERENCE);
     }
   }
 
   // The sim takes the best of the list, as many as its time pays for.
+  report->sim_thread_seconds = play_chooser_get_sim_thread_seconds(
+      strategy, sim_budget_seconds, gen_get_movegen_budget());
   const PlayChooserSimPlan sim_plan = play_chooser_plan_sim(
       strategy, game_get_real_bag_size(game), slice_thread_seconds,
-      play_chooser_get_sim_thread_seconds(strategy, sim_budget_seconds,
-                                          gen_get_movegen_budget()),
-      choosing_play);
+      report->sim_thread_seconds, choosing_play);
   const PlayChooserSimSize sim_size = sim_plan.size;
   move_list_truncate(move_list, sim_size.max_candidates);
   const int num_candidates = move_list_get_count(move_list);
@@ -1103,6 +1129,20 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   if (!error_stack_is_empty(error_stack)) {
     return false;
   }
+  report->sim_plays =
+      sim_results_get_number_of_plays(play_chooser->sim_results);
+  report->sim_plies = sim_size.plies;
+  report->sim_rollouts =
+      sim_results_get_iteration_count(play_chooser->sim_results);
+  const LamcReport *lamc_report =
+      sim_ctx_get_lamc_report(play_chooser->sim_ctx);
+  if (lamc_report != NULL) {
+    report->used_lamc = true;
+    report->lamc_seconds = lamc_report->explore_seconds;
+  }
+  report->used_rlamc = sim_plan.use_rlamc;
+  report->used_census =
+      sim_results_get_census_rollout(play_chooser->sim_results);
 
   // A sim that its time budget or the move's movegen budget stopped before
   // every candidate had a sample has not chosen among them (see
@@ -1287,6 +1327,7 @@ static bool play_chooser_choose_endgame_move(PlayChooser *play_chooser,
   const bool chose = play_chooser_run_move_endgame(
       play_chooser, game, seconds_left, /*only_winner=*/false, out_move,
       /*out_value=*/NULL, error_stack);
+  play_chooser->report.endgame_won_first = won;
   if (won && error_stack_is_empty(error_stack) &&
       !(chose && play_chooser_endgame_is_solved(play_chooser))) {
     move_copy(out_move, &winning_move);
@@ -1484,6 +1525,13 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
     }
   }
   thread_control_destroy(thread_control);
+  if (!greedy_only) {
+    PlayChooserReport *report = &play_chooser->report;
+    report->peg_stages = peg_result.last_completed_stage;
+    report->peg_partial = peg_result.last_stage_partial;
+    report->peg_candidates = peg_result.n_top_cands;
+    report->peg_win_pct = peg_result.best_win;
+  }
   bool chose = false;
   if (error_stack_is_empty(error_stack) && peg_result.n_top_cands > 0 &&
       peg_result.best_win >= 0.0) {
@@ -1510,22 +1558,28 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
   bool inferred = false;
   *out_inferred = false;
   const PlayChooserStrategy *strategy = &play_chooser->strategy;
-  play_chooser->report = (PlayChooserReport){0};
+  PlayChooserReport *report = &play_chooser->report;
   if (strategy->use_book && strategy->opening_book != NULL &&
       book_play_is_first_turn(game) &&
       book_play_get_best(strategy->opening_book, game, out_move)) {
-    play_chooser->report.used_book = true;
+    report->used_book = true;
     return;
   }
   const play_chooser_eval_t eval =
       play_chooser_get_eval_for_phase(strategy, game);
-  const double budget_seconds =
+  const double planned_seconds =
       play_chooser_get_seconds_for_move(strategy, game);
+  report->eval = eval;
+  report->planned_seconds = planned_seconds;
+  // To the searches, zero seconds are no limit.
+  const double budget_seconds = isinf(planned_seconds) ? 0.0 : planned_seconds;
   // Clock-derived budgets reserve enough time for a static fallback. An
   // explicit fixed budget must still reach the requested evaluator.
   if (strategy->fixed_seconds_per_move <= 0.0 &&
       eval != PLAY_CHOOSER_EVAL_STATIC &&
-      budget_seconds < play_chooser_get_min_budget_for_eval(eval)) {
+      planned_seconds < play_chooser_get_min_budget_for_eval(eval)) {
+    report->eval = PLAY_CHOOSER_EVAL_STATIC;
+    report->fell_back = true;
     play_chooser_benchmark_record_static(/*fallback=*/true);
     play_chooser_choose_static_move(play_chooser, game, out_move);
     return;
@@ -1543,6 +1597,9 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
   case PLAY_CHOOSER_EVAL_ENDGAME:
     chose_move = play_chooser_choose_endgame_move(
         play_chooser, game, budget_seconds, out_move, error_stack);
+    report->endgame_depth = endgame_results_get_depth(
+        play_chooser->endgame_results, ENDGAME_RESULT_BEST);
+    report->endgame_solved = play_chooser_endgame_is_solved(play_chooser);
     break;
   case PLAY_CHOOSER_EVAL_PEG:
     // Selecting the actual play: run the full cascade so the halving stages'
@@ -1560,7 +1617,9 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
   if (!chose_move) {
     if (eval != PLAY_CHOOSER_EVAL_STATIC) {
       play_chooser_benchmark_record_static(/*fallback=*/true);
+      report->fell_back = true;
     }
+    report->eval = PLAY_CHOOSER_EVAL_STATIC;
     play_chooser_choose_static_move(play_chooser, game, out_move);
   }
 }
@@ -1568,8 +1627,12 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
 void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
                               Move *out_move, ErrorStack *error_stack) {
   bool inferred = false;
+  Timer timer;
+  ctimer_start(&timer);
+  play_chooser->report = (PlayChooserReport){0};
   play_chooser_choose_move_for_game(play_chooser, game, out_move, &inferred,
                                     error_stack);
+  play_chooser->report.used_seconds = ctimer_elapsed_seconds(&timer);
   // A play of the opponent's that went by without an inference leaves their
   // carried-over table a play behind, and so does one the chooser was not
   // told of, which might be any play. A pass leaves the table as it is.

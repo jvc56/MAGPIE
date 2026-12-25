@@ -82,6 +82,8 @@ typedef struct PlayChooserStrategy {
   // evaluation ignores the budget.
   double fixed_seconds_per_move;
   GameTimer *game_timer; // not owned; may be NULL
+  // The seconds the clock gains after each play, which are shared out with it.
+  double increment_seconds;
   // Length of an overtime penalty period. Once the main clock expires,
   // PlayChooser may spend time already covered by the current started period,
   // while reserving enough time to avoid starting the next one. Zero disables
@@ -268,6 +270,49 @@ typedef struct ChallengeDecision {
 typedef struct PlayChooserReport {
   // The play came from the opening book, with no search.
   bool used_book;
+  // How the play was chosen: static also when a search was due and there was no
+  // time for it or it chose nothing (fell_back).
+  play_chooser_eval_t eval;
+  bool fell_back;
+  // The seconds the move was given, INFINITY without a time limit, and those it
+  // took.
+  double planned_seconds;
+  double used_seconds;
+
+  // The inference before a sim, if there was a play to infer from: whether it
+  // ran and served the sim, was left out because it was expected to take more
+  // than its share, or was stopped at that share and thrown away.
+  bool inferred;
+  bool steered;
+  bool inference_skipped;
+  bool inference_stopped;
+  double predicted_inference_seconds;
+  double inference_seconds;
+
+  // A sim: the thread-seconds left for it after the inference, INFINITY without
+  // a limit, its size, its rollouts, and what it ran with.
+  double sim_thread_seconds;
+  int sim_plays;
+  int sim_plies;
+  uint64_t sim_rollouts;
+  bool used_lamc;
+  double lamc_seconds;
+  bool used_rlamc;
+  bool used_census;
+
+  // A pre-endgame solve: the stages it finished after the quick first pass, -1
+  // if not even that, whether the next was cut short, and the best play's win%
+  // from 0 to 1.
+  int peg_stages;
+  bool peg_partial;
+  int peg_candidates;
+  double peg_win_pct;
+
+  // An endgame solve: its depth, whether that proved the value, and whether it
+  // found the position won first (see endgame_win_first).
+  int endgame_depth;
+  bool endgame_solved;
+  bool endgame_won_first;
 } PlayChooserReport;
 
 PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy);

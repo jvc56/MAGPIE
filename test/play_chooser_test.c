@@ -133,6 +133,19 @@ static void test_play_chooser_clock_budget(void) {
       play_chooser_get_seconds_for_move(&strategy, game);
   assert(initial_budget >= 0.05 && initial_budget < 0.1);
 
+  // An increment is shared out for every play left but the last. No play may
+  // spend one still to come.
+  strategy.increment_seconds = 0.2;
+  const double increment_budget =
+      play_chooser_get_seconds_for_move(&strategy, game);
+  assert(increment_budget > initial_budget + 0.15);
+  assert(increment_budget < initial_budget + 0.2);
+  strategy.increment_seconds = 60.0;
+  const double capped_budget =
+      play_chooser_get_seconds_for_move(&strategy, game);
+  assert(capped_budget > 0.8 && capped_budget < 1.0);
+  strategy.increment_seconds = 0.0;
+
   // Once flag fall starts the first penalty period, its remaining paid-for
   // time can be budgeted. Near the next boundary, search stops so static move
   // generation has enough reserve not to start another penalty period.
@@ -486,6 +499,194 @@ strategy_with_options(Config *config, const char *options, int player_index) {
   PlayChooserStrategy strategy;
   config_fill_player_play_chooser_strategy(config, player_index, &strategy);
   return strategy;
+}
+
+enum {
+  // The generations of the moves below that have no time limit.
+  REPORT_MOVEGENS = 12000,
+  PEG_REPORT_MOVEGENS = 100000,
+  ENDGAME_REPORT_MOVEGENS = 16000,
+};
+
+// Chooses a play by strategy within a budget of move generations, 0 for none,
+// and returns what the chooser reports. The generations it made go to spent,
+// if that is not NULL.
+static PlayChooserReport choose_and_report(const PlayChooserStrategy *strategy,
+                                           Game *game, uint64_t movegen_limit,
+                                           Move *move, uint64_t *spent) {
+  ErrorStack *error_stack = error_stack_create();
+  PlayChooser *play_chooser = play_chooser_create(strategy);
+  MovegenBudget movegen_budget;
+  movegen_budget_init(&movegen_budget, movegen_limit);
+  (void)gen_set_movegen_budget(movegen_limit > 0 ? &movegen_budget : NULL);
+  play_chooser_choose_move(play_chooser, game, move, error_stack);
+  (void)gen_set_movegen_budget(NULL);
+  assert(error_stack_is_empty(error_stack));
+  if (spent != NULL) {
+    *spent = movegen_budget_get_spent(&movegen_budget);
+  }
+  const PlayChooserReport report = *play_chooser_get_report(play_chooser);
+  play_chooser_destroy(play_chooser);
+  error_stack_destroy(error_stack);
+  return report;
+}
+
+// The chooser reports how each sim searched. Without a clock, a budget of move
+// generations is the only limit, and LAMC's search keeps to its share of it.
+static void test_report_of_sims(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/7FOLD4/15/15/15/15/15/15/15 "
+              "AEINRST/DEGUUVW 0/0 0 -lex CSW21;");
+  Game *game = config_get_game(config);
+  PlayChooserStrategy strategy =
+      strategy_with_options(config, "-pccensus false", 0);
+  ErrorStack *error_stack = error_stack_create();
+  WinPct *win_pcts =
+      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  GameTimer game_timer;
+  game_timer_reset(&game_timer, 0.0);
+  strategy.game_timer = &game_timer;
+  strategy.num_threads = 1;
+  strategy.win_pcts = win_pcts;
+  assert(play_chooser_get_seconds_for_move(&strategy, game) == 5.0);
+
+  Move move;
+  uint64_t spent = 0;
+  PlayChooserReport report =
+      choose_and_report(&strategy, game, REPORT_MOVEGENS, &move, &spent);
+  assert(report.eval == PLAY_CHOOSER_EVAL_SIM && !report.fell_back);
+  assert(isinf(report.planned_seconds) && report.used_seconds > 0.0);
+  assert(spent >= REPORT_MOVEGENS && spent < REPORT_MOVEGENS * 11 / 10);
+  assert(report.sim_plays == 15 && report.sim_plies == 2);
+  assert(report.sim_rollouts > 0 && is_near(report.sim_thread_seconds, 2.0));
+  assert(!report.used_lamc && !report.used_rlamc && !report.used_census);
+  assert(!report.inferred && !report.inference_skipped);
+  const uint64_t ordinary_rollouts = report.sim_rollouts;
+
+  strategy = strategy_with_options(config, "-pclamc true -pccensus true", 0);
+  strategy.num_threads = 1;
+  strategy.win_pcts = win_pcts;
+  strategy.game_timer = &game_timer;
+  report = choose_and_report(&strategy, game, REPORT_MOVEGENS, &move, &spent);
+  printf("rollouts: %llu without LAMC, %llu after it\n",
+         (unsigned long long)ordinary_rollouts,
+         (unsigned long long)report.sim_rollouts);
+  assert(report.used_lamc && report.lamc_seconds > 0.0);
+  assert(report.used_census && !report.used_rlamc);
+  assert(spent >= REPORT_MOVEGENS && spent < REPORT_MOVEGENS * 11 / 10);
+  // The search takes 30% of the budget, and may run a round past it.
+  assert(report.sim_rollouts * 2 > ordinary_rollouts);
+
+  strategy = strategy_with_options(
+      config, "-pcrlamc true -pclamc false -pccensus false", 0);
+  strategy.num_threads = 1;
+  strategy.win_pcts = win_pcts;
+  strategy.game_timer = &game_timer;
+  report = choose_and_report(&strategy, game, REPORT_MOVEGENS, &move, &spent);
+  assert(report.used_rlamc && !report.used_lamc);
+  assert(report.sim_plays == 15 && report.sim_plies == 4);
+
+  // With time to spend, the plan is the time.
+  strategy = strategy_with_options(config, "-pcrlamc auto -pclamc auto", 0);
+  strategy.fixed_seconds_per_move = 0.1;
+  strategy.win_pcts = win_pcts;
+  report = choose_and_report(&strategy, game, 0, &move, NULL);
+  assert(is_near(report.planned_seconds, 0.1) && report.used_seconds >= 0.1);
+  win_pct_destroy(win_pcts);
+  config_destroy(config);
+}
+
+static const char *const PEG_OPTIONS_CGP =
+    "cgp 1T13/1W3Q9/VERB1U9/1E1OPIUM5C1/1LAWIN1I5O1/1Y3A1E5R1/7V4NO1/"
+    "NOTArIZE1C2UN1/6ODAH2LA1/3TAHA2I2LED/2JUT4R2A1O/3G5P4D/3R3BrIEFING/"
+    "3I5L4E/3K2DESYNES1M AEFGSTX/EEIOOST 370/341 0 -lex CSW21;";
+
+// The chooser reports how far its pre-endgame solves got, and each option of
+// the solver reaches it: on one thread the same budget of generations gives the
+// same solve, and each option another.
+static void test_report_of_pre_endgames(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  Config *config = config_create_or_die(
+      "set -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  load_and_exec_config_or_die(config, PEG_OPTIONS_CGP);
+  Game *game = config_get_game(config);
+  assert(peg_compute_bag_size(game) == 2);
+  static const char *const options[] = {
+      "-pcpegnested auto", "-pcpegnested true", "-pcpegfirstwin true",
+      "-pcpegpess true",   "-pcpegall false",
+  };
+  PlayChooserReport reports[5];
+  uint64_t completions[5];
+  GameTimer game_timer;
+  game_timer_reset(&game_timer, 0.0);
+  for (int option_idx = 0; option_idx < 5; option_idx++) {
+    load_and_exec_config_or_die(
+        config, "set -pcpegnested auto -pcpegfirstwin auto -pcpegpess auto "
+                "-pcpegall auto");
+    PlayChooserStrategy strategy =
+        strategy_with_options(config, options[option_idx], 0);
+    strategy.num_threads = 1;
+    strategy.game_timer = &game_timer;
+    Move move;
+    uint64_t spent = 0;
+    play_chooser_benchmark_reset();
+    reports[option_idx] =
+        choose_and_report(&strategy, game, PEG_REPORT_MOVEGENS, &move, &spent);
+    PlayChooserBenchmarkStats stats;
+    play_chooser_benchmark_get(&stats);
+    play_chooser_benchmark_stop();
+    completions[option_idx] = stats.peg_candidate_completions;
+    const PlayChooserReport *report = &reports[option_idx];
+    assert(spent >= PEG_REPORT_MOVEGENS);
+    assert(report->eval == PLAY_CHOOSER_EVAL_PEG && !report->fell_back);
+    assert(isinf(report->planned_seconds));
+    assert(report->peg_win_pct > 0.0 && report->peg_win_pct <= 1.0);
+    assert(report->peg_candidates >= 2);
+    if (option_idx == 0) {
+      // The quick first pass and one stage, with the next cut short.
+      assert(report->peg_stages >= 1);
+      continue;
+    }
+    assert(report->peg_stages != reports[0].peg_stages ||
+           report->peg_candidates != reports[0].peg_candidates ||
+           completions[option_idx] != completions[0]);
+  }
+  config_destroy(config);
+}
+
+// Where no play leaves as few tiles as -pcpegall false asks for, the solver
+// considers them all.
+static void test_peg_all_plays_where_none_leaves_few(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  Config *config = config_create_or_die(
+      "set -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  load_and_exec_config_or_die(
+      config,
+      "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
+      "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
+      "12NaM/12ATE/13ST/14H AIIIIOO/CDEEPPS 361/397 0 -lex CSW24;");
+  Game *game = config_get_game(config);
+  assert(peg_compute_bag_size(game) == 4);
+  PlayChooserStrategy strategy =
+      strategy_with_options(config, "-pcpegall false", 0);
+  strategy.num_threads = 1;
+  GameTimer game_timer;
+  game_timer_reset(&game_timer, 0.0);
+  strategy.game_timer = &game_timer;
+  Move move;
+  const PlayChooserReport report =
+      choose_and_report(&strategy, game, PEG_REPORT_MOVEGENS, &move, NULL);
+  assert(report.eval == PLAY_CHOOSER_EVAL_PEG && !report.fell_back);
+  assert(move_get_tiles_played(&move) <= 2);
+  config_destroy(config);
 }
 
 // How a strategy searches, by the fields PlayChooser's own settings control.
@@ -1627,6 +1828,76 @@ static void test_endgame_initial_window(void) {
   check_endgame_initial_window("250/300", -50);
 }
 
+// The chooser reports whether an endgame was solved. Finding out who wins
+// first proves this one won long before a solve for spread ends, and the play
+// chosen then wins.
+static void test_report_of_endgames(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  Config *config = config_create_or_die(
+      "set -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  // The player on turn is 41 behind and wins by 14 at best.
+  load_and_exec_config_or_die(
+      config,
+      "cgp AIDER2U7/b1E1E2N1Z5/AWN1T2M1ATT3/LI1COBLE2OW3/OP2U2E2AA3/"
+      "NE2CUSTARDS1Q1/ER1OH5I2U1/S2K2FOB1ERGOT/5HEXYLS2I1/4JIN6N1/"
+      "2GOOP2NAIVEsT/1DIRE10/2GAY10/15/15 AEFILMR/DIV 371/412 0 -lex NWL20;");
+  Game *game = config_get_game(config);
+  GameTimer game_timer;
+  game_timer_reset(&game_timer, 0.0);
+  for (int win_first = 0; win_first <= 1; win_first++) {
+    PlayChooserStrategy strategy = strategy_with_options(
+        config, win_first ? "-pcwinfirst true" : "-pcwinfirst false", 0);
+    strategy.num_threads = 1;
+    strategy.game_timer = &game_timer;
+    Move move;
+    const PlayChooserReport report =
+        choose_and_report(&strategy, game, ENDGAME_REPORT_MOVEGENS, &move,
+                          /*spent=*/NULL);
+    assert(report.eval == PLAY_CHOOSER_EVAL_ENDGAME && !report.fell_back);
+    assert(report.endgame_depth >= 1 && !report.endgame_solved);
+    assert(report.endgame_won_first == (win_first == 1));
+    if (win_first == 0) {
+      continue;
+    }
+    Game *game_after = game_duplicate(game);
+    play_move(&move, game_after, NULL);
+    EndgameCtx *endgame_ctx = endgame_ctx_create();
+    EndgameResults *endgame_results = endgame_results_create();
+    const int32_t opponent_value = solve_endgame_with_window(
+        game_after, &endgame_ctx, endgame_results, true, -1, 1);
+    const int32_t opponent_spread =
+        equity_to_int(player_get_score(game_get_player(game_after, 1)) -
+                      player_get_score(game_get_player(game_after, 0)));
+    assert(opponent_spread + opponent_value < 0);
+    endgame_results_destroy(endgame_results);
+    endgame_ctx_destroy(endgame_ctx);
+    game_destroy(game_after);
+  }
+
+  // One small enough to finish gives the same score either way.
+  load_and_exec_config_or_die(
+      config, "cgp 15/7A7/15/15/5VMV7/6Y8/15/15/15/15/15/15/15/15/15 ZC/QC "
+              "300/300 0 -lex CSW21;");
+  game = config_get_game(config);
+  drain_bag(game);
+  Equity scores[2];
+  for (int win_first = 0; win_first <= 1; win_first++) {
+    PlayChooserStrategy strategy = strategy_with_options(
+        config, win_first ? "-pcwinfirst true" : "-pcwinfirst false", 0);
+    strategy.num_threads = 1;
+    strategy.fixed_seconds_per_move = 60.0;
+    Move move;
+    const PlayChooserReport report =
+        choose_and_report(&strategy, game, 0, &move, /*spent=*/NULL);
+    assert(report.endgame_solved);
+    scores[win_first] = move_get_score(&move);
+  }
+  assert(scores[0] == scores[1]);
+  config_destroy(config);
+}
+
 // Pre-endgame challenge decisions driven by the PEG solver. In a real
 // 4-in-bag CSW24 position the chooser (DEIINOS, ahead by 36) faces a
 // phony hook on BEATY announced by the opponent (ACEINOP). With
@@ -2238,6 +2509,9 @@ void test_play_chooser(void) {
   test_sim_uses_size_of_budget();
   test_sim_census_setting();
   test_own_settings();
+  test_report_of_sims();
+  test_report_of_pre_endgames();
+  test_peg_all_plays_where_none_leaves_few();
   test_play_chooser_fixed_short_budget();
   test_sim_inference();
   test_sim_inference_limit();
@@ -2250,6 +2524,7 @@ void test_play_chooser(void) {
   test_endgame_challenge_off_phony();
   test_endgame_keep_phony_to_deny_better_replay();
   test_endgame_initial_window();
+  test_report_of_endgames();
   test_peg_challenge_decision();
   test_challenge_stage_combinations();
 }

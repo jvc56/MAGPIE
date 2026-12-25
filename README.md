@@ -678,6 +678,9 @@ search a move's time pays for, its seconds times its threads: from 15 plays and
 A move generation budget limits them too, at 6,000 generations a thread-second.
 With RLAMC they are 15 plays and 4 plies whatever the time.
 
+Without a clock (`-pc1 0`) PlayChooser takes 5 seconds a move, or with
+`-movebudget` as long as its generations last.
+
 PlayChooser decides how to search by itself. Ordinary settings such as `-rlamc`,
 `-numplays`, `-sinfer` and `-scensus` do not change it, whether they are on or
 off. Its own settings do, and each takes `auto` (the default) to leave the choice

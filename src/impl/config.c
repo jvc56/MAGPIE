@@ -3925,7 +3925,8 @@ static void help_entry_fill(const Config *config, int token,
              "simulation's minimum iterations. Unlike a time limit, a budget "
              "is the same work on any machine; it does not make games repeat "
              "exactly on several threads, and a move may run a little past "
-             "it. 0, the default, is no budget.";
+             "it. A PlayChooser without a clock (pc1 or pc2 0) then has no "
+             "time limit either. 0, the default, is no budget.";
       break;
     case ARG_TOKEN_STOP_COND_PCT:
     case ARG_TOKEN_P1_STOP_COND_PCT:
