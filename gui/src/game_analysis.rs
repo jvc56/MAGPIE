@@ -10,7 +10,7 @@
 //! (`src/impl/analyze.c`, `compute_mistake_size`), with best, strong and
 //! brilliant added.
 
-use crate::review::{analysis_slot, SavedAnalysis, SPOILERS_HIDDEN};
+use crate::review::{analysis_slot, peg_spread_key, SavedAnalysis, SPOILERS_HIDDEN};
 use crate::state::{snapshot_choices, AnalysisKind, AppState, Choice, SimStatus};
 use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
@@ -42,6 +42,29 @@ fn takes_kept(analysis: &SavedAnalysis, reuses: bool, played: &MoveKey) -> bool 
         phony: false,
     };
     reuses && grade_turn(&analysis.choices, played, rules).is_some()
+}
+
+/// The keys the turn's own analyses are kept under that Analyze game can
+/// take for `key`, its own, best first, and whether each must have run to
+/// its end: one run with spoilers hidden, and a pre-endgame solve for
+/// spreads, which ranks by win % too. That solve can start by itself on
+/// going to the turn, and one left unfinished has most plays unsolved.
+fn own_analysis_keys(key: &str) -> Vec<(String, bool)> {
+    let mut keys = vec![(format!("{key}{SPOILERS_HIDDEN}"), false)];
+    if let Some(spread) = peg_spread_key(key) {
+        keys.push((spread.clone(), true));
+        keys.push((format!("{spread}{SPOILERS_HIDDEN}"), true));
+    }
+    keys
+}
+
+/// Whether the analysis ran to its end, its time limit included, rather
+/// than being stopped.
+fn ran_to_its_end(status: &SimStatus) -> bool {
+    status
+        .ended
+        .as_ref()
+        .is_some_and(|ended| ended.ends_with("finished"))
 }
 
 /// Macondo's mistake scale (domino14/macondo, gameanalysis), as the
@@ -710,9 +733,9 @@ impl AppState {
     /// The key of the kept analysis Analyze game takes for event `at`
     /// rather than searching the turn: its own from before, or the turn's
     /// own, run by the user, when Settings ▸ Analysis reuses that kind and
-    /// it values the move played (it can grade it). One run with spoilers
-    /// hidden is kept under Analyze game's key too. `None`: the turn is to
-    /// be searched.
+    /// it values the move played (it can grade it). One kept under another
+    /// key (`own_analysis_keys`) is kept under Analyze game's too, with a
+    /// pre-endgame solve's draws. `None`: the turn is to be searched.
     fn reusable_analysis(mut self, record: &GameRecord, at: usize) -> Option<String> {
         let (kind, key, played, _) = self.turn_slot(record, at)?;
         let reuses = {
@@ -732,9 +755,17 @@ impl AppState {
         if key.contains(PHONY_OFF) {
             return None;
         }
-        let analysis = self
-            .saved_analysis(&format!("{key}{SPOILERS_HIDDEN}"))
-            .filter(|analysis| analysis.own && takes_kept(analysis, reuses, &played))?;
+        let (own_key, analysis) =
+            own_analysis_keys(&key)
+                .into_iter()
+                .find_map(|(own_key, to_its_end)| {
+                    let analysis = self.saved_analysis(&own_key)?;
+                    let taken = analysis.own
+                        && (!to_its_end || ran_to_its_end(&analysis.status))
+                        && takes_kept(&analysis, reuses, &played);
+                    taken.then_some((own_key, analysis))
+                })?;
+        self.draw_cache.write().keep_as(&own_key, &key);
         crate::persist::save_analysis(&key, &analysis);
         self.saved.write().insert(key.clone(), analysis);
         Some(key)
@@ -1084,11 +1115,13 @@ impl AppState {
                         // The engine's heat maps are this turn's sim's now.
                         let keeps_heat = matches!(&turn.request, AnalysisRequest::Sim(params) if params.heat_map);
                         self.heat_source.set(keeps_heat.then(|| turn.key.clone()));
+                        // And its pre-endgame's draws, this turn's solve's.
+                        if turn.kind == AnalysisKind::Peg {
+                            self.peg_resumable.set(Some(turn.key.clone()));
+                        }
                         let handle = std::rc::Rc::new(engine.analyze(record, at, &turn.request));
                         self.review_handle.set(Some(std::rc::Rc::clone(&handle)));
-                        let result = self
-                            .follow_turn(handle, tab_id, at, turn.kind, &turn.request)
-                            .await;
+                        let result = self.follow_turn(handle, tab_id, at, &turn).await;
                         self.review_handle.set(None);
                         match result {
                             Some((choices, status, inference)) if !choices.is_empty() => {
@@ -1148,6 +1181,15 @@ impl AppState {
                                     own: false,
                                 }
                                 .trimmed(Some(&turn.played));
+                                // It replaces the turn's own solve for
+                                // spreads, which wasn't taken (one started
+                                // by going to the turn and left, say) and
+                                // would show in its place.
+                                if let Some(spread) = peg_spread_key(&turn.key)
+                                    .filter(|spread| self.saved_analysis(spread).is_some())
+                                {
+                                    self.forget_analysis(&spread);
+                                }
                                 crate::persist::save_analysis(&turn.key, &analysis);
                                 self.ran_analyses.write().insert(turn.key.clone());
                                 self.saved.write().insert(turn.key, analysis);
@@ -1300,9 +1342,12 @@ impl AppState {
         handle: std::rc::Rc<AnalysisHandle>,
         tab_id: crate::game_tabs::TabId,
         at: usize,
-        kind: AnalysisKind,
-        request: &AnalysisRequest,
+        turn: &TurnRequest,
     ) -> Option<(Vec<Choice>, SimStatus, Option<Inference>)> {
+        let TurnRequest {
+            kind, key, request, ..
+        } = turn;
+        let kind = *kind;
         let tab = EngineTab::of(kind);
         let (limit_seconds, infers, limit_after_inference) = match request {
             AnalysisRequest::Sim(params) => {
@@ -1337,6 +1382,7 @@ impl AppState {
                             limit_seconds,
                             infers,
                             limit_after_inference,
+                            kept_key: Some(key.clone()),
                             meter_seconds,
                             meter_iterations,
                             ..SimStatus::default()
@@ -1384,6 +1430,30 @@ mod tests {
     use super::*;
     use crate::state::{EndgameChoice, PegChoice};
     use magpie_client::types::{Direction, Move, MoveKind};
+
+    #[test]
+    fn a_turns_own_spread_solve_is_taken_once_it_ran_to_its_end() {
+        let keys = own_analysis_keys("CSW24|cgp|AEINRST|peg|");
+        assert_eq!(
+            keys,
+            [
+                ("CSW24|cgp|AEINRST|peg|hidden".to_string(), false),
+                ("CSW24|cgp|AEINRST|pegspread|".to_string(), true),
+                ("CSW24|cgp|AEINRST|pegspread|hidden".to_string(), true),
+            ]
+        );
+        // Only a pre-endgame has one.
+        assert_eq!(own_analysis_keys("CSW24|cgp|AEINRST|sim2|").len(), 1);
+        let ended = |ended: Option<&str>| SimStatus {
+            ended: ended.map(String::from),
+            ..SimStatus::default()
+        };
+        // As the tab's own analyses say it, and as Analyze game's do.
+        assert!(ran_to_its_end(&ended(Some("PEG finished"))));
+        assert!(ran_to_its_end(&ended(Some("finished"))));
+        assert!(!ran_to_its_end(&ended(Some("PEG stopped"))));
+        assert!(!ran_to_its_end(&ended(None)));
+    }
 
     fn play(text: &str, equity: f64, win: f64, rank: usize) -> Choice {
         Choice {

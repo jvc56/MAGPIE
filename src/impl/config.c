@@ -9380,9 +9380,9 @@ void parse_commit(Config *config, StringBuilder *move_string_builder,
     }
     string_builder_add_formatted_string(move_string_builder, "%s %s",
                                         commit_pos_arg_1, commit_pos_arg_2);
-    *vms = validated_moves_create(config->game, player_on_turn_index,
-                                  string_builder_peek(move_string_builder),
-                                  true, true, error_stack);
+    *vms = game_history_validate_move(
+        config->game_history, config->game, player_on_turn_index,
+        string_builder_peek(move_string_builder), true, error_stack);
     if (!error_stack_is_empty(error_stack)) {
       return;
     }

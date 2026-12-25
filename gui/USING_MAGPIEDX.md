@@ -668,7 +668,8 @@ game.
   pre-endgame or endgame you solved, as you went through the game, is
   graded by your analysis rather than analyzed again, as long as it has
   the move played (spoilers hidden or not). Your sim must be at the plies
-  Settings ▸ Simulation sets, and your pre-endgame solve by win %.
+  Settings ▸ Simulation sets, and your pre-endgame solve, with Ignore
+  spread off, must have run to its end.
   **Reuse my sims**, **Reuse my pre-endgame solves** and **Reuse my
   endgame solves** turn this off for each kind: Analyze game then
   analyzes those turns itself, and its analysis replaces yours.

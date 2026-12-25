@@ -135,6 +135,14 @@ void game_history_set_board_layout_name(GameHistory *history,
                                         const char *board_layout);
 const char *game_history_get_board_layout_name(const GameHistory *history);
 
+// Whether the equities of the history's moves leave out the pool shift, for a
+// history whose moves' equities nothing reads. An exact shift visits every
+// draw from the bag, some 100 ms for a play that keeps few tiles early in the
+// game, and each move is valued again whenever the game is replayed. It
+// outlives game_history_reset, as a setting of the history and not the game.
+void game_history_set_ignores_pool_shift(GameHistory *game_history,
+                                         bool ignores_pool_shift);
+bool game_history_get_ignores_pool_shift(const GameHistory *game_history);
 void game_history_set_waiting_for_final_pass_or_challenge(
     GameHistory *game_history, bool waiting_for_final_pass_or_challenge);
 bool game_history_get_waiting_for_final_pass_or_challenge(
