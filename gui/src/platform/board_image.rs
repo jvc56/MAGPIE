@@ -42,6 +42,11 @@ static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(|| {
     })
 });
 
+/// The tiles' letters' and values' faces, by the family names their files
+/// have: each weight is a family of its own there. As "Inter" only the
+/// labels' face is found, which is lighter and has no digits.
+const TILE_FAMILY: &str = "'Inter ExtraBold'";
+const VALUE_FAMILY: &str = "'Inter SemiBold'";
 const FONT_FAMILY: &str =
     "Inter, 'Helvetica Neue', Arial, 'Liberation Sans', Arimo, 'DejaVu Sans', sans-serif";
 
@@ -361,7 +366,7 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
             }
             let _ = write!(
                 svg,
-                r##"<text x="{}" y="{}" text-anchor="middle" font-size="{letter_size}" font-weight="800" fill="{letter_color}">{}</text>"##,
+                r##"<text x="{}" y="{}" text-anchor="middle" font-family="{TILE_FAMILY}, {FONT_FAMILY}" font-size="{letter_size}" font-weight="800" fill="{letter_color}">{}</text>"##,
                 square / 2.0,
                 middle + BASELINE_BELOW_MIDDLE * letter_size,
                 escaped(&letter)
@@ -376,7 +381,7 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
                 let foot = if marked(TileOwner::Strip) { 5.0 } else { 3.0 };
                 let _ = write!(
                     svg,
-                    r##"<text x="{}" y="{}" text-anchor="end" font-size="{value_size}" font-weight="600" fill="{tile_value}">{score}</text>"##,
+                    r##"<text x="{}" y="{}" text-anchor="end" font-family="{VALUE_FAMILY}, {FONT_FAMILY}" font-size="{value_size}" font-weight="600" fill="{tile_value}">{score}</text>"##,
                     square - right,
                     square - foot - BASELINE_ABOVE_FOOT * value_size
                 );
@@ -512,6 +517,58 @@ mod tests {
             &usvg::Resolvers::default(),
         )
         .unwrap();
+    }
+
+    /// The font files `text` is drawn from, wherever the picture has it as
+    /// a text of its own.
+    fn faces_of(group: &usvg::Group, text: &str, faces: &mut Vec<Vec<u8>>) {
+        use usvg::FontResolver;
+        for node in group.children() {
+            match node {
+                usvg::Node::Group(inner) => faces_of(inner, text, faces),
+                usvg::Node::Text(node)
+                    if node.chunks().iter().any(|chunk| chunk.text() == text) =>
+                {
+                    let glyphs = node
+                        .layouted()
+                        .iter()
+                        .flat_map(|span| &span.positioned_glyphs);
+                    faces.extend(
+                        glyphs.map(|glyph| FONTS.load(glyph.font).unwrap().as_bytes().to_vec()),
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn the_tiles_letters_and_values_are_in_the_apps_faces() {
+        let svg = board_svg(&picture(BoardLook::default()), 800);
+        let resolvers = usvg::Resolvers {
+            font: &*FONTS,
+            ..usvg::Resolvers::default()
+        };
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default(), &resolvers).unwrap();
+        let face =
+            |woff: &[u8]| woff2_patched::decode::convert_woff2_to_ttf(&mut &woff[..]).unwrap();
+        let tiles = face(include_bytes!("../../assets/fonts/inter-tiles-800.woff2"));
+        let values = face(include_bytes!("../../assets/fonts/inter-values-600.woff2"));
+        // C is column C's label too, which is not a tile: the first.
+        for (text, skipped, expected) in [("C", 1, &tiles), ("t", 0, &tiles)] {
+            let mut faces = Vec::new();
+            faces_of(tree.root(), text, &mut faces);
+            assert_eq!(faces.len(), skipped + 1, "{text}");
+            assert!(
+                &faces[skipped] == expected,
+                "{text} is not in the tiles' face"
+            );
+        }
+        // The C's 3, after row 3's label.
+        let mut faces = Vec::new();
+        faces_of(tree.root(), "3", &mut faces);
+        assert_eq!(faces.len(), 2);
+        assert!(faces[1] == values, "3 is not in the values' face");
     }
 
     #[test]
