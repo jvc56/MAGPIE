@@ -887,8 +887,8 @@ static inline double bai_paired_prefix_sum(const int64_t *prefix_array,
 // they are a valid covariance, and since m is at most n_a and n_b, the
 // variance above can't be negative. Mixing in variances from more samples
 // than the covariance saw could make it negative for strongly correlated
-// arms. If the estimate still isn't more than the rounding of the sums could
-// make it (too few pairs, or a difference that never varied), this falls back
+// arms. If the estimate still isn't positive, or with few pairs isn't more than
+// the rounding of the sums could make it, this falls back
 // to bai_unpaired_z, which ignores the shared luck and so never overstates the
 // evidence.
 //
@@ -945,10 +945,15 @@ bai_paired_z_with_head_start(const BAISyncData *bai_sync_data,
                    (astar_num_samples * arm_num_samples);
   }
   // Each sum is off by at most half a unit a pair, so each variance above and
-  // the covariance are by under two units.
-  const double rounding = BAI_PAIRED_ROUNDING_UNITS /
-                          (double)BAI_FIXED_POINT_SCALE *
-                          (1.0 / astar_num_samples + 1.0 / arm_num_samples);
+  // the covariance are by under two units. That matters while there are few
+  // pairs, which are often all equal. Plays that differ only now and then, and
+  // by little, really do have variances this small, and with more pairs it is
+  // what shows them to be close.
+  const double rounding =
+      num_pairs < BAI_MIN_PROVEN_SAMPLES
+          ? BAI_PAIRED_ROUNDING_UNITS / (double)BAI_FIXED_POINT_SCALE *
+                (1.0 / astar_num_samples + 1.0 / arm_num_samples)
+          : 0.0;
   if (!(variance > rounding)) {
     BAIArmDatum raised_astar_datum = *astar_arm_datum;
     raised_astar_datum.mean += head_start;

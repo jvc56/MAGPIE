@@ -207,7 +207,10 @@ enum {
   // For test_bai_similar_arms_that_differ_later.
   BAI_LATE_ARMS = 2,
   // For test_bai_paired_z_equal_samples.
-  BAI_EQUAL_SAMPLES = 40,
+  BAI_EQUAL_SAMPLES = BAI_MIN_PROVEN_SAMPLES - 1,
+  // For test_bai_paired_z_rare_difference.
+  BAI_RARE_SAMPLES = 200,
+  BAI_RARE_INTERVAL = 100,
   BAI_LATE_SAME = 100,
   BAI_LATE_SAMPLES = 500,
 };
@@ -866,6 +869,34 @@ static void test_bai_paired_z_equal_samples(void) {
   thread_control_destroy(thread_control);
 }
 
+// Two plays that differ in few samples, and by little, are shown to be close
+// by the samples they share, however small the variance of their difference.
+static void test_bai_paired_z_rare_difference(void) {
+  ThreadControl *thread_control = thread_control_create();
+  BAIResult *bai_result = bai_result_create();
+  BAISyncData *sync_data = bai_sync_data_create(bai_result, thread_control, 2);
+  bai_sync_data_enable_paired(sync_data);
+  sync_data->unit_samples = true;
+  XoshiroPRNG *prng = prng_create(11);
+  double folded[BAI_RARE_SAMPLES];
+  for (int sample_idx = 0; sample_idx < BAI_RARE_SAMPLES; sample_idx++) {
+    const double value = 0.3 + 0.4 * test_uniform_draw(prng);
+    const double difference =
+        sample_idx % BAI_RARE_INTERVAL == BAI_RARE_INTERVAL / 2 ? 2e-4 : 0.0;
+    paired_test_fold(sync_data, 0, value + difference, folded);
+    paired_test_fold(sync_data, 1, value, folded);
+  }
+  sync_data->num_total_samples_completed = 2 * (uint64_t)BAI_RARE_SAMPLES;
+  bai_update_variances_while_locked(sync_data, 0.01);
+  // Not better by a tenth of a percentage point, the default margin.
+  assert(bai_paired_z_with_head_start(sync_data, 0, 1, 0.001) >
+         sync_data->z_threshold);
+  prng_destroy(prng);
+  bai_sync_data_destroy(sync_data);
+  bai_result_destroy(bai_result);
+  thread_control_destroy(thread_control);
+}
+
 // Two arms that share nearly all of their luck, with more samples each than
 // the paired statistics keep, and a true gap of 0.00002, far too small to
 // resolve. Taking the variances from every sample and the covariance from
@@ -1134,6 +1165,7 @@ void test_bai(void) {
     test_bai_paired_z();
     test_bai_paired_z_correlated();
     test_bai_paired_z_equal_samples();
+    test_bai_paired_z_rare_difference();
     test_bai_near_certain_wins();
     test_bai_similar_arms();
     test_bai_similar_arms_that_differ_later();

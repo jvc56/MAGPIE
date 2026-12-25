@@ -2516,7 +2516,8 @@ static void add_sim_stop_help_arg(arg_token_t arg_token, const char **usages,
             "no more than this many percentage points of the value plays are "
             "ranked by. Raise it if simulations spend too long on similar "
             "plays, and lower it to tell them apart. It does not apply to "
-            "opening plays. 0.1 by default.";
+            "opening plays. 0.1 by default. A play that another is sure to be "
+            "at least as good as is marked X too, whatever this is.";
     break;
   case ARG_TOKEN_P1_PRUNE_MARGIN:
   case ARG_TOKEN_P2_PRUNE_MARGIN:
@@ -13889,8 +13890,8 @@ void config_contribute_apply_player_settings(Config *config,
 // - the bingo bonus is part of every play's score, so it moves every game's
 //   result and every move's equity;
 // - the movegen margin decides which plays an 'equity' recorder keeps;
-// - the cutoff decides when a simulation treats two plays as equivalent and
-//   stops distinguishing them;
+// - the cutoff decides when a simulation ranks plays that nearly always win, or
+//   lose, by their equity;
 // - intra-game parallelism hands a simming player's simulations every thread
 //   rather than one, which changes what a sampled simulation plays (a games
 //   or game_pairs request states its mode, applied after this by
