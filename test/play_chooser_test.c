@@ -24,6 +24,7 @@
 #include "../src/ent/player.h"
 #include "../src/ent/rack.h"
 #include "../src/ent/sim_results.h"
+#include "../src/ent/stats.h"
 #include "../src/ent/thread_control.h"
 #include "../src/ent/validated_move.h"
 #include "../src/ent/win_pct.h"
@@ -1362,6 +1363,96 @@ static void test_keep_phony_for_triple_triple(void) {
 
   play_chooser_destroy(play_chooser);
   validated_moves_destroy(vms);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
+enum { CHOSE, INFERRED, NOT_TOLD, NUM_CHOOSERS };
+
+// A chooser that takes over a game underway is told of the opponent's earlier
+// play and infers from it without choosing. It then sims as one that chose a
+// play that turn, and not as one that was never told.
+static void test_infer_without_choosing(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/7FOLD4/15/15/15/15/15/15/15 "
+              "DEGUUVW/AEINRST 0/0 0 -lex CSW21;");
+  Game *game = config_get_game(config);
+  game_seed(game, 42);
+  ErrorStack *error_stack = error_stack_create();
+  WinPct *win_pcts =
+      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  PlayChooserStrategy strategy =
+      strategy_with_options(config, "-pcsteer false -pccensus false", 0);
+  strategy.num_threads = 1;
+  // Only inferences with a temperature carry over.
+  strategy.sim_inference_args.equity_margin = int_to_equity(20);
+  strategy.sim_inference_args.temperature = int_to_equity(2);
+  strategy.win_pcts = win_pcts;
+  GameTimer game_timer;
+  game_timer_reset(&game_timer, 0.0);
+  strategy.game_timer = &game_timer;
+  PlayChooser *choosers[NUM_CHOOSERS];
+  for (int idx = 0; idx < NUM_CHOOSERS; idx++) {
+    choosers[idx] = play_chooser_create(&strategy);
+  }
+  MoveList *move_list = move_list_create(1);
+  Game *game_before_move = game_duplicate(game);
+  Move previous_move;
+  Move move;
+  double utilities[NUM_CHOOSERS];
+  uint64_t rollouts[NUM_CHOOSERS];
+  for (int turn_idx = 0; turn_idx < 3; turn_idx++) {
+    game_copy(game_before_move, game);
+    move_copy(&previous_move, get_top_equity_move(game, move_list));
+    assert(move_get_type(&previous_move) == GAME_EVENT_TILE_PLACEMENT_MOVE);
+    play_move(&previous_move, game, NULL);
+    if (turn_idx == 1) {
+      continue;
+    }
+    for (int idx = 0; idx < NUM_CHOOSERS; idx++) {
+      if (turn_idx == 0 && idx == NOT_TOLD) {
+        continue;
+      }
+      play_chooser_set_previous_move(choosers[idx], game_before_move,
+                                     &previous_move);
+      MovegenBudget movegen_budget;
+      movegen_budget_init(&movegen_budget, REPORT_MOVEGENS);
+      (void)gen_set_movegen_budget(&movegen_budget);
+      if (turn_idx == 0 && idx == INFERRED) {
+        play_chooser_infer_without_choosing(choosers[idx], game, error_stack);
+      } else {
+        play_chooser_choose_move(choosers[idx], game, &move, error_stack);
+      }
+      (void)gen_set_movegen_budget(NULL);
+      assert(error_stack_is_empty(error_stack));
+      const PlayChooserReport *report = play_chooser_get_report(choosers[idx]);
+      assert(report->inferred && report->inference_seconds > 0.0);
+      assert((report->sim_rollouts == 0) == (turn_idx == 0 && idx == INFERRED));
+      if (turn_idx == 0) {
+        continue;
+      }
+      const SimResults *results = play_chooser_get_sim_results(choosers[idx]);
+      rollouts[idx] = sim_results_get_iteration_count(results);
+      utilities[idx] = 0.0;
+      for (int play_idx = 0;
+           play_idx < sim_results_get_number_of_plays(results); play_idx++) {
+        utilities[idx] += stat_get_mean(simmed_play_get_utility_stat(
+            sim_results_get_simmed_play(results, play_idx)));
+      }
+    }
+  }
+  assert(rollouts[CHOSE] == rollouts[INFERRED]);
+  assert(utilities[CHOSE] == utilities[INFERRED]);
+  assert(utilities[CHOSE] != utilities[NOT_TOLD]);
+  for (int idx = 0; idx < NUM_CHOOSERS; idx++) {
+    play_chooser_destroy(choosers[idx]);
+  }
+  game_destroy(game_before_move);
+  move_list_destroy(move_list);
+  win_pct_destroy(win_pcts);
   error_stack_destroy(error_stack);
   config_destroy(config);
 }
@@ -2758,6 +2849,7 @@ void test_play_chooser(void) {
   test_peg_all_plays_where_none_leaves_few();
   test_play_chooser_fixed_short_budget();
   test_sim_inference();
+  test_infer_without_choosing();
   test_sim_inference_limit();
   test_peg_by_real_bag();
   test_peg_knows_only_returned_tiles();

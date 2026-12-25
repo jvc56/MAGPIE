@@ -1514,8 +1514,8 @@ static void add_play_chooser_setting_help_arg(arg_token_t arg_token,
                                               const char **usages,
                                               const char **examples,
                                               const char **text) {
-  const int setting = ((int)arg_token - (int)ARG_TOKEN_PC_RLAMC) /
-                      PLAY_CHOOSER_FORMS_PER_SETTING;
+  const int setting =
+      ((int)arg_token - ARG_TOKEN_PC_RLAMC) / PLAY_CHOOSER_FORMS_PER_SETTING;
 #define PLAY_CHOOSER_SETTING_USAGE(token, name, kind, least, most)             \
   PLAY_CHOOSER_USAGE_##kind,
 #define PLAY_CHOOSER_USAGE_SWITCH "<true_false_or_auto>"
@@ -6116,7 +6116,7 @@ static const PlayChooserSettingInfo
 static arg_token_t
 config_get_play_chooser_setting_token(play_chooser_setting_t setting,
                                       int player_index) {
-  return (arg_token_t)((int)ARG_TOKEN_PC_RLAMC +
+  return (arg_token_t)(ARG_TOKEN_PC_RLAMC +
                        (int)setting * PLAY_CHOOSER_FORMS_PER_SETTING +
                        player_index + 1);
 }
@@ -19639,7 +19639,7 @@ static const arg_token_t config_saved_settings[] = {
 // is left out: the two players' own say all it does.
 static void config_add_play_chooser_setting_to_string_builder(
     const Config *config, StringBuilder *sb, arg_token_t arg_token) {
-  const int offset = (int)arg_token - (int)ARG_TOKEN_PC_RLAMC;
+  const int offset = (int)arg_token - ARG_TOKEN_PC_RLAMC;
   const int player_index = offset % PLAY_CHOOSER_FORMS_PER_SETTING - 1;
   if (player_index < 0) {
     return;

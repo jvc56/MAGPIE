@@ -1149,6 +1149,49 @@ static double play_chooser_util_w_winpct(const PlayChooserStrategy *strategy);
 static double
 play_chooser_util_spread_scale(const PlayChooserStrategy *strategy);
 
+// Infers from the opponent's play as a sim with budget_seconds would before it
+// starts, and reports it. Returns whether the inference is one to sim with.
+static bool play_chooser_infer_for_sim(PlayChooser *play_chooser, Game *game,
+                                       double budget_seconds,
+                                       double slice_thread_seconds,
+                                       ThreadControl *thread_control,
+                                       ErrorStack *error_stack) {
+  const PlayChooserStrategy *strategy = &play_chooser->strategy;
+  PlayChooserReport *report = &play_chooser->report;
+  const int num_threads = play_chooser_get_num_threads(strategy);
+  // A sim that knows tiles of the opponent's rack does not draw from an
+  // inference (see rv_sim_reset), so none is made for it.
+  const Rack *known_opponent_rack = player_get_known_rack_from_phonies(
+      game_get_player(game, 1 - game_get_player_on_turn_index(game)));
+  if (!play_chooser_sim_infers(play_chooser) ||
+      (known_opponent_rack != NULL && !rack_is_empty(known_opponent_rack))) {
+    return false;
+  }
+  report->predicted_inference_seconds = play_chooser_predict_inference_seconds(
+      play_chooser->previous_move, num_threads);
+  if (!play_chooser_inference_fits(strategy, play_chooser->previous_move,
+                                   slice_thread_seconds)) {
+    report->inference_skipped = true;
+    return false;
+  }
+  Timer inference_timer;
+  ctimer_start(&inference_timer);
+  const bool inferred = play_chooser_infer_previous_move(
+      play_chooser, game, num_threads, budget_seconds, thread_control,
+      error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return false;
+  }
+  report->inferred = inferred;
+  report->inference_stopped = !inferred;
+  report->inference_seconds = ctimer_elapsed_seconds(&inference_timer);
+  report->steered = inference_ctx_was_steered(play_chooser->inference_ctx);
+  if (inferred && play_chooser_benchmark_is_enabled()) {
+    play_chooser_benchmark_add(&play_chooser_benchmark_stats.sim_inferences, 1);
+  }
+  return inferred;
+}
+
 // Whether anything goes by play_chooser_game_is_decided.
 static bool
 play_chooser_decides_by_game(const PlayChooserClockRules *clock_rules) {
@@ -1267,53 +1310,25 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   const int player_on_turn_index = game_get_player_on_turn_index(game);
   const Player *opponent = game_get_player(game, 1 - player_on_turn_index);
 
-  // The inference is made here and handed to the sim, so that its time comes
-  // out of the sim's budget.
-  // A sim that knows tiles of the opponent's rack does not draw from an
-  // inference (see rv_sim_reset), so none is made for it.
-  const Rack *known_opponent_rack =
-      player_get_known_rack_from_phonies(opponent);
   const double slice_thread_seconds = play_chooser_get_sim_thread_seconds(
       strategy, budget_seconds, gen_get_movegen_budget());
-  bool sim_with_inference =
-      choosing_play && play_chooser_sim_infers(play_chooser) &&
-      (known_opponent_rack == NULL || rack_is_empty(known_opponent_rack));
-  if (sim_with_inference) {
-    report->predicted_inference_seconds =
-        play_chooser_predict_inference_seconds(play_chooser->previous_move,
-                                               num_threads);
-    if (!play_chooser_inference_fits(strategy, play_chooser->previous_move,
-                                     slice_thread_seconds)) {
-      sim_with_inference = false;
-      report->inference_skipped = true;
-    }
+  // The inference is made here and handed to the sim, so that its time comes
+  // out of the sim's budget.
+  const bool sim_with_inference =
+      choosing_play && play_chooser_infer_for_sim(
+                           play_chooser, game, budget_seconds,
+                           slice_thread_seconds, thread_control, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    thread_control_destroy(thread_control);
+    return false;
+  }
+  if (out_inferred != NULL) {
+    *out_inferred = sim_with_inference;
   }
   double sim_budget_seconds = budget_seconds;
-  if (sim_with_inference) {
-    Timer inference_timer;
-    ctimer_start(&inference_timer);
-    sim_with_inference = play_chooser_infer_previous_move(
-        play_chooser, game, num_threads, budget_seconds, thread_control,
-        error_stack);
-    if (!error_stack_is_empty(error_stack)) {
-      thread_control_destroy(thread_control);
-      return false;
-    }
-    if (out_inferred != NULL) {
-      *out_inferred = sim_with_inference;
-    }
-    report->inferred = sim_with_inference;
-    report->inference_stopped = !sim_with_inference;
-    report->inference_seconds = ctimer_elapsed_seconds(&inference_timer);
-    report->steered = inference_ctx_was_steered(play_chooser->inference_ctx);
-    if (sim_with_inference && play_chooser_benchmark_is_enabled()) {
-      play_chooser_benchmark_add(&play_chooser_benchmark_stats.sim_inferences,
-                                 1);
-    }
-    if (budget_seconds > 0.0) {
-      sim_budget_seconds = fmax(budget_seconds - report->inference_seconds,
-                                PLAY_CHOOSER_MIN_SIM_SECONDS_AFTER_INFERENCE);
-    }
+  if (budget_seconds > 0.0 && report->inference_seconds > 0.0) {
+    sim_budget_seconds = fmax(budget_seconds - report->inference_seconds,
+                              PLAY_CHOOSER_MIN_SIM_SECONDS_AFTER_INFERENCE);
   }
 
   // The sim takes the best of the list, as many as its time pays for.
@@ -1968,15 +1983,9 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
   }
 }
 
-void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
-                              Move *out_move, ErrorStack *error_stack) {
-  bool inferred = false;
-  Timer timer;
-  ctimer_start(&timer);
-  play_chooser->report = (PlayChooserReport){0};
-  play_chooser_choose_move_for_game(play_chooser, game, out_move, &inferred,
-                                    error_stack);
-  play_chooser->report.used_seconds = ctimer_elapsed_seconds(&timer);
+// Forgets the opponent's play once its turn is dealt with.
+static void play_chooser_finish_turn(PlayChooser *play_chooser,
+                                     const Game *game, bool inferred) {
   // A play of the opponent's that went by without an inference leaves their
   // carried-over table a play behind, and so does one the chooser was not
   // told of, which might be any play. A pass leaves the table as it is.
@@ -1989,6 +1998,41 @@ void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
   }
   play_chooser->game_before_previous_move = NULL;
   play_chooser->previous_move = NULL;
+}
+
+void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
+                              Move *out_move, ErrorStack *error_stack) {
+  bool inferred = false;
+  Timer timer;
+  ctimer_start(&timer);
+  play_chooser->report = (PlayChooserReport){0};
+  play_chooser_choose_move_for_game(play_chooser, game, out_move, &inferred,
+                                    error_stack);
+  play_chooser->report.used_seconds = ctimer_elapsed_seconds(&timer);
+  play_chooser_finish_turn(play_chooser, game, inferred);
+}
+
+void play_chooser_infer_without_choosing(PlayChooser *play_chooser, Game *game,
+                                         ErrorStack *error_stack) {
+  const PlayChooserStrategy *strategy = &play_chooser->strategy;
+  play_chooser->report = (PlayChooserReport){0};
+  bool inferred = false;
+  if (play_chooser_get_eval_for_phase(strategy, game) ==
+      PLAY_CHOOSER_EVAL_SIM) {
+    const double planned_seconds =
+        play_chooser_get_seconds_for_move(strategy, game);
+    const double budget_seconds =
+        isinf(planned_seconds) ? 0.0 : planned_seconds;
+    ThreadControl *thread_control = thread_control_create();
+    thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
+    inferred = play_chooser_infer_for_sim(
+        play_chooser, game, budget_seconds,
+        play_chooser_get_sim_thread_seconds(strategy, budget_seconds,
+                                            gen_get_movegen_budget()),
+        thread_control, error_stack);
+    thread_control_destroy(thread_control);
+  }
+  play_chooser_finish_turn(play_chooser, game, inferred);
 }
 
 // Spread for the player on turn, in points.

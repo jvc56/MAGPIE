@@ -408,6 +408,13 @@ void play_chooser_set_previous_move(PlayChooser *play_chooser,
                                     const Game *game_before_move,
                                     const Move *move);
 
+// Does what play_chooser_choose_move does with the opponent's play before a
+// sim, and no more: infers from it as a move in game would, within the same
+// limits, and carries the result over. For a chooser that takes over a game
+// underway, once for each of its turns gone by, in order.
+void play_chooser_infer_without_choosing(PlayChooser *play_chooser, Game *game,
+                                         ErrorStack *error_stack);
+
 // Forgets what the chooser carried over from the opponent's plays. A chooser
 // whose sims infer with carry-over must be told when it is used for another
 // game.
