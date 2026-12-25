@@ -68,6 +68,9 @@ enum {
   // Rollouts every candidate gets before BAI chooses which to sample. The
   // CLI's default (-minplayiterations).
   SIM_MIN_PLAY_ITERATIONS = 1,
+  // The same for an analysis, which shows every candidate's win% with no
+  // error, the played move's among them, and so needs it to be dependable.
+  ANALYSIS_MIN_PLAY_ITERATIONS = 500,
   ENDGAME_PLIES = 25,
   // Effective "run until /stop" budget for resumed analysis. Large
   // enough to never fire in practice; the watchdog's interrupt (or
@@ -1741,7 +1744,7 @@ static void analysis_resume_sim(TuiGameState *state, TuiHistoryEntry *entry,
   args.bai_options.sampling_rule = BAI_SAMPLING_RULE_TOP_TWO_IDS;
   args.bai_options.threshold = BAI_THRESHOLD_NONE;
   args.bai_options.sample_limit = (uint64_t)1e15;
-  args.bai_options.sample_minimum = SIM_MIN_PLAY_ITERATIONS;
+  args.bai_options.sample_minimum = ANALYSIS_MIN_PLAY_ITERATIONS;
   args.bai_options.time_limit_seconds = analysis_time_limit(state);
   args.bai_options.num_threads = num_threads;
   args.bai_options.cutoff = 0.005;

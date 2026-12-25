@@ -285,7 +285,8 @@ assumption fails. Both versions are evaluated.
 takes about 1,400 straight wins at the default confidence; for 99%, about 700. A single
 look would need a third fewer, but the sim looks after every round, and uses the
 stopping rule's threshold, which allows for that. When winning, only the leader needs
-them, not every play. Today's cutoff of 0.005% would take over 100,000, so step 5
+them, not every play, so a round between plays that have won all of their samples is split
+evenly between the leader and the challenger. Today's cutoff of 0.005% would take over 100,000, so step 5
 gets its own setting, `-certainmargin`, starting at 0.5%.
 
 ## The reports, worked through
@@ -420,7 +421,7 @@ Values are in percentage points, like `-cutoff`, so 0.1 means 0.1 out of 100.
 | `-minplayiterations` | **CHANGED** | 500; 50 with `-rlamc on` | 1 | 3 | Rollouts every play gets before any play is ruled out |
 | `-cutoff` | **CHANGED** | 0.005 | 0.005 | 10 | Plays this close to 0% or 100% are ranked by spread. It no longer stops the sim |
 | `-scondition` | *Unchanged* | 99 | 99 | 5, 6b, 6c | Confidence needed to rule a play out or call the result certain |
-| `-threshold` | *Unchanged* | gk16 | gk16 | 6b, 6c | `none` turns statistical stopping off |
+| `-threshold` | *Unchanged* | gk16 | gk16 | 6b, 6c | `none` turns 6b off, and leaves 5 and 6c at 99% confidence |
 | `-sr` | *Unchanged* | tt | tt | 8, 9 | `rr` samples every play equally, so there is no challenger |
 | `-uspread` | *Unchanged* | 0.5 | 0.5 | all | Weight of spread, against 1 for win%, in the value plays are ranked by |
 | `-numplays` | *Unchanged* | 300 | 300 | 1 | How many candidate plays there are |
@@ -525,7 +526,8 @@ from the average variance. The error-bar tests set them, and users should not ne
 - Settings can be shortened to an unambiguous prefix. The new names leave `sim` for
   `simulate`, which is why they don't start with `-similar`. `ce` is no longer
   short for the `census` command, since it could also be `-certainmargin`.
-- The TUI's sims fill in their own options, and take the same defaults.
+- The TUI's sims fill in their own options, and take the same defaults, except that an
+  analysis keeps a minimum of 500: it shows the played move's win% with no error.
 
 ## Implementation
 
@@ -837,9 +839,15 @@ seeds, `-uspread 0` and at most 30,000 rollouts:
 | `-certainmargin` | 40 more: stopped early | Rollouts | 80 more: stopped early | Rollouts |
 |---|---|---|---|---|
 | 0 or 0.1 | 0 of 48 | 30,000 | 0 of 48 | 30,000 |
-| **0.5** | 17 of 48 | 25,276 | 33 of 48 | 20,585 |
-| 1 | 32 of 48 | 17,105 | 47 of 48 | 10,554 |
-| 2 | 36 of 48 | 11,443 | 48 of 48 | 5,055 |
+| **0.5** | 23 of 48 | 22,719 | 33 of 48 | 18,993 |
+| 1 | 32 of 48 | 15,556 | 44 of 48 | 10,751 |
+| 2 | 43 of 48 | 11,000 | 48 of 48 | 5,496 |
+
+The rows from 0.5 up were measured again once a round between plays that have won all of
+their samples was split evenly. Before, all of it went to the challenger, so every such play
+needed as many samples as the leader. That took 3% to 6% more rollouts here, where
+few of the 15 plays tie exactly. A model of 300 plays that always win needs about 3,000 samples in
+place of 430,000.
 
 That is for the player ahead. **A lost game is not cut short:** every play has to be shown
 to lose, which takes about 1,400 samples each, so those sims run to their limit at any of

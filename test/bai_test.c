@@ -202,6 +202,8 @@ void test_bai_certain_result(int num_threads) {
 enum {
   BAI_SIM_TABLE_SAMPLES = 6000,
   BAI_SIM_TABLE_RUNS = 200,
+  // Enough that BAI_SIM_TABLE_SAMPLES would not show each of them to win.
+  BAI_MANY_WINNING_ARMS = 15,
   // For test_bai_similar_arms_that_differ_later.
   BAI_LATE_ARMS = 2,
   BAI_LATE_SAME = 100,
@@ -321,6 +323,14 @@ static void test_bai_near_certain_wins(void) {
   assert(run_sim_tables(&table).num_certain == BAI_SIM_TABLE_RUNS);
   table.win_probs = all_lose;
   assert(run_sim_tables(&table).num_certain == BAI_SIM_TABLE_RUNS);
+  // However many plays always win, only the best has to be shown to.
+  double many_win[BAI_MANY_WINNING_ARMS];
+  for (int arm_idx = 0; arm_idx < BAI_MANY_WINNING_ARMS; arm_idx++) {
+    many_win[arm_idx] = 1.0;
+  }
+  table.win_probs = many_win;
+  table.num_arms = BAI_MANY_WINNING_ARMS;
+  assert(run_sim_tables(&table).num_certain == BAI_SIM_TABLE_RUNS);
   // A margin of 0 never ends it.
   table.win_probs = all_win;
   table.num_arms = 2;
@@ -388,7 +398,7 @@ static void test_bai_similar_arms_that_differ_later(void) {
       .threshold = BAI_THRESHOLD_GK16,
       .delta = 0.01,
       .sample_minimum = BAI_LATE_SAMPLES / 2,
-      .sample_limit = BAI_LATE_ARMS * BAI_LATE_SAMPLES,
+      .sample_limit = (uint64_t)BAI_LATE_ARMS * BAI_LATE_SAMPLES,
       .num_threads = 1,
       .prune_options = {.similar_samples = BAI_LATE_SAME},
   };

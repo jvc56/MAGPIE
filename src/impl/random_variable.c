@@ -459,9 +459,9 @@ enum { SIM_FINISH_MAX_PLIES = 40 };
 
 // What a sim's length is estimated from (see
 // simmer_expected_thread_generations): the rollouts of a sim that stops once it
-// is sure, about the median of default sims whatever their number of plays, the
-// tiles a ply plays, and the plies a thread plays in a second, fewer than
-// the 60,000 of a fast desktop core so that a slow one is not overrated.
+// is sure, about the median of default sims, the tiles a ply plays, and the
+// plies a thread plays in a second, fewer than the 60,000 of a fast desktop
+// core so that a slow one is not overrated.
 enum {
   SIMMER_ROLLOUTS_TO_THRESHOLD = 30000,
   SIMMER_TILES_PER_PLY = 5,

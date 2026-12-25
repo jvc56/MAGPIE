@@ -303,7 +303,7 @@ typedef struct BAISyncData {
   bool initial_phase;
   BAIArmDatum *arm_data;
   // The stopping test's paired statistics (see bai_paired_z), or NULL when
-  // the sim has no stopping threshold or its arms don't share seeds. Each arm
+  // nothing reads them or the sim's arms don't share seeds. Each arm
   // keeps its first BAI_PAIRED_MAX_ORDINALS committed samples by ordinal,
   // with fixed-point prefix sums of them and of their squares, and each pair
   // of arms (row the lower index) the fixed-point sum of their products at
@@ -1024,7 +1024,8 @@ static inline bool bai_arms_are_identical(const BAISyncData *bai_sync_data,
 // similar to astar is shown to be no better than it by more than the margin
 // for that, so that it is not worth telling them apart. It takes enough
 // samples that share their luck. Arms that gave the same result on all the
-// samples they share are the same in all but name, whatever the margin.
+// samples they share, up to BAI_PAIRED_MAX_ORDINALS, are the same in all but
+// name, whatever the margin.
 //
 // Without shared luck there is nothing to show it by, and every similar arm
 // counts as close.
@@ -1301,6 +1302,10 @@ static inline void bai_schedule_top_two_arms(const BAISampleArgs *args,
   // shared rng stream from scheduling entirely. Equal means make both terms
   // zero; the coin fell through to the challenger there, so a degenerate
   // proportion allocates the round to the challenger too.
+  //
+  // Near 1 it is split evenly instead. Many arms may have won every sample, and
+  // the sim stops once astar alone is shown to be certain, so astar must not
+  // wait for all of them to catch up with it.
   double astar_share = 0.0;
   if (denominator > 0.0) {
     astar_share = numerator / denominator;
@@ -1311,6 +1316,14 @@ static inline void bai_schedule_top_two_arms(const BAISampleArgs *args,
     }
   }
   int astar_count = (int)llround(astar_share * (double)num_samples);
+  if (!(denominator > 0.0) && challenger_arm_index != astar_arm_index &&
+      bai_sync_data->unit_samples &&
+      astar_arm_datum->mean > BAI_UNIT_HIGH_MEAN) {
+    // An odd sample goes to each in turn.
+    const uint64_t num_scheduled =
+        astar_arm_datum->num_scheduled + challenger_arm_datum->num_scheduled;
+    astar_count = (num_samples + (int)(num_scheduled % 2)) / 2;
+  }
   if (challenger_arm_index != astar_arm_index &&
       bai_arm_is_paired_with_astar(args, challenger_arm_index)) {
     // Only the samples both arms have cancel their luck, so even them out.

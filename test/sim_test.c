@@ -491,6 +491,29 @@ static void test_sim_similar_plays_without_threshold(void) {
   config_destroy(config);
 }
 
+// A sim with no stopping threshold ends once its plays are all similar and the
+// samples show them to be close.
+static void test_sim_close_plays_without_threshold(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-plies 2 -minp 1 -threads 2 -it 20000 -scond none -seed 5 "
+      "-prunemargin 5");
+  load_and_exec_config_or_die(
+      config,
+      "cgp 7V1GOMUTI/7R3A3/6ROLLERS2/7U2PI3/10EE3/7BIZES3/4JOKY7/"
+      "3BONIE7/2HOE10/15/15/15/15/15/15 AACDHII/ 193/141 0 -lex CSW21;");
+  load_and_exec_config_or_die(config, "addmoves 10A CHAI,10A CHIA");
+  load_and_exec_config_or_die(config, "sim");
+  const SimResults *sim_results = config_get_sim_results(config);
+  assert(bai_result_get_status(sim_results_get_bai_result(sim_results)) ==
+         BAI_RESULT_STATUS_THRESHOLD);
+  for (int play_idx = 0; play_idx < 2; play_idx++) {
+    assert(simmed_play_get_num_rollouts(
+               sim_results_get_simmed_play(sim_results, play_idx)) >= 100);
+  }
+  config_destroy(config);
+}
+
 // The play a sim ranks first is never marked as ruled out, nor is one it was
 // told not to prune, though the sim stopped with another play in the lead.
 static void test_sim_best_play_is_not_ruled_out(void) {
@@ -2540,6 +2563,7 @@ void test_sim(void) {
     test_sim_prune_settings();
     test_sim_similar_plays();
     test_sim_similar_plays_without_threshold();
+    test_sim_close_plays_without_threshold();
     test_sim_best_play_is_not_ruled_out();
     test_more_iterations();
     test_play_similarity();

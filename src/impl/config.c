@@ -3624,7 +3624,8 @@ static void help_entry_fill(const Config *config, int token,
           "option implements the GK16 threshold which attempts to minimize the "
           "number of total iterations needed to find the best move. The none "
           "option will make the simulation run until it hits the max total "
-          "iterations or time limit.";
+          "iterations or time limit, unless the result is certain (see "
+          "certainmargin) or only similar plays are left (see prunemargin).";
       break;
     case ARG_TOKEN_UTILITY_W_WINPCT:
       usages[0] = "<weight>";

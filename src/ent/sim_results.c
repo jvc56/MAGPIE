@@ -160,6 +160,9 @@ struct SimResults {
   uint64_t num_infer_leaves;
   // Whether the census steered the last sim's rollouts.
   bool census_rollout;
+  // Whether every rollout of a play is the same, so that one shows its result
+  // exactly.
+  bool is_exact;
 };
 
 void ply_info_init(PlyInfo *ply_info, bool use_heat_map) {
@@ -486,6 +489,7 @@ SimResults *sim_results_create(const double cutoff) {
   sim_results->utility_w_spread = 0.0;
   sim_results->num_infer_leaves = 0;
   sim_results->census_rollout = false;
+  sim_results->is_exact = false;
   rack_set_dist_size_and_reset(&sim_results->rack, 0);
   rack_set_dist_size_and_reset(&sim_results->known_opp_rack, 0);
   return sim_results;
@@ -542,6 +546,7 @@ SimResults *sim_results_duplicate(SimResults *sim_results) {
   new_sim_results->utility_w_spread = sim_results->utility_w_spread;
   new_sim_results->num_infer_leaves = sim_results->num_infer_leaves;
   new_sim_results->census_rollout = sim_results->census_rollout;
+  new_sim_results->is_exact = sim_results->is_exact;
   cpthread_mutex_unlock(&sim_results->display_mutex);
   cpthread_mutex_unlock(&sim_results->simmed_plays_mutex);
   return new_sim_results;
@@ -699,6 +704,14 @@ uint64_t sim_results_get_num_infer_leaves(const SimResults *sim_results) {
 void sim_results_set_num_infer_leaves(SimResults *sim_results,
                                       uint64_t num_infer_leaves) {
   sim_results->num_infer_leaves = num_infer_leaves;
+}
+
+bool sim_results_get_is_exact(const SimResults *sim_results) {
+  return sim_results->is_exact;
+}
+
+void sim_results_set_is_exact(SimResults *sim_results, bool is_exact) {
+  sim_results->is_exact = is_exact;
 }
 
 bool sim_results_get_census_rollout(const SimResults *sim_results) {
