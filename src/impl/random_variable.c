@@ -101,10 +101,18 @@ struct RandomVariables {
   bool arms_share_seeds;
   // Whether every sample lies in [0, 1].
   bool samples_are_unit;
-  // Whether every sample is a win% alone.
-  bool samples_are_win_pcts;
+  // The share of every sample that is its win%, 1 when that is all it is. 0
+  // for samples that have none.
+  double win_pct_weight;
   void *data;
 };
+
+// The share of a sample that is its win%, given the weights of the win% and the
+// spread in it.
+static double win_pct_weight_with_spread(const double w_win_pct,
+                                         const double w_spread) {
+  return w_spread > 0.0 ? w_win_pct / (w_win_pct + w_spread) : 1.0;
+}
 
 // Draws a uniform value in [0, 1) from prng. Caller must hold whatever mutex
 // guards prng (see uniform_sample for the self-locking variant).
@@ -1443,7 +1451,8 @@ RandomVariables *rv_sim_create(RandomVariables *rvs, const SimArgs *sim_args,
 
   simmer->utility_w_winpct = sim_args->utility_w_winpct;
   simmer->utility_w_spread = sim_args->utility_w_spread;
-  rvs->samples_are_win_pcts = !(sim_args->utility_w_spread > 0.0);
+  rvs->win_pct_weight = win_pct_weight_with_spread(sim_args->utility_w_winpct,
+                                                   sim_args->utility_w_spread);
   simmer->utility_spread_scale = sim_args->utility_spread_scale;
   simmer->use_margin_forecast = sim_args->use_margin_forecast;
   simmer->bag_cycle = sim_args->bag_cycle;
@@ -1517,7 +1526,8 @@ void rv_sim_reset(RandomVariables *rvs, const SimArgs *sim_args,
 
   simmer->utility_w_winpct = sim_args->utility_w_winpct;
   simmer->utility_w_spread = sim_args->utility_w_spread;
-  rvs->samples_are_win_pcts = !(sim_args->utility_w_spread > 0.0);
+  rvs->win_pct_weight = win_pct_weight_with_spread(sim_args->utility_w_winpct,
+                                                   sim_args->utility_w_spread);
   simmer->utility_spread_scale = sim_args->utility_spread_scale;
   simmer->use_margin_forecast = sim_args->use_margin_forecast;
   simmer->bag_cycle = sim_args->bag_cycle;
@@ -1704,7 +1714,7 @@ static void rv_subset_point_at_base(RandomVariables *rvs,
   subset->stats = rvs_args->subset_stats;
   rvs->arms_share_seeds = base->arms_share_seeds;
   rvs->samples_are_unit = base->samples_are_unit;
-  rvs->samples_are_win_pcts = base->samples_are_win_pcts;
+  rvs->win_pct_weight = base->win_pct_weight;
   rvs->dominated_func = base->dominated_func ? rv_subset_is_dominated_by : NULL;
   rvs->close_to_best_func =
       base->close_to_best_func ? rv_subset_set_is_close_to_best : NULL;
@@ -1737,7 +1747,7 @@ RandomVariables *rvs_create(const RandomVariablesArgs *rvs_args) {
   rvs->peek_seed_func = NULL;
   rvs->arms_share_seeds = false;
   rvs->samples_are_unit = false;
-  rvs->samples_are_win_pcts = false;
+  rvs->win_pct_weight = 0.0;
   rvs->sample_into_record_func = NULL;
   rvs->apply_record_func = NULL;
   rvs->sample_record_size = 0;
@@ -1773,7 +1783,10 @@ RandomVariables *rvs_create(const RandomVariablesArgs *rvs_args) {
     rv_table_create(rvs, rvs_args->samples, rvs_args->num_samples);
     rvs->arms_share_seeds = rvs_args->table_is_sim;
     rvs->samples_are_unit = rvs_args->table_is_sim;
-    rvs->samples_are_win_pcts = rvs_args->table_is_sim;
+    rvs->win_pct_weight =
+        rvs_args->table_is_sim
+            ? win_pct_weight_with_spread(1.0, rvs_args->table_spread_weight)
+            : 0.0;
     ((RVTable *)rvs->data)->arms_are_similar = rvs_args->table_arms_are_similar;
     break;
   }
@@ -1871,8 +1884,8 @@ bool rvs_samples_are_unit(const RandomVariables *rvs) {
   return rvs->samples_are_unit;
 }
 
-bool rvs_samples_are_win_pcts(const RandomVariables *rvs) {
-  return rvs->samples_are_win_pcts;
+double rvs_get_win_pct_weight(const RandomVariables *rvs) {
+  return rvs->win_pct_weight;
 }
 
 uint64_t rvs_next_seed(RandomVariables *rvs, const uint64_t k) {

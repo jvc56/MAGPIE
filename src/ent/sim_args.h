@@ -77,7 +77,7 @@ typedef struct SimArgs {
   // Whether each sample plays every rotation of its shuffled bag by RACK_SIZE
   // letters until the rotations wrap around, and counts their mean as the
   // sample (see rv_sim_sample). The sample limit and minimum still count
-  // rollouts; simulate converts them to cycles, with at least two per play
+  // rollouts; simulate converts them to cycles, with at least one per play
   // (see sim_args_set_bag_cycle_bai_options). sim_args_fill clears it; the
   // config turns it on by default.
   bool bag_cycle;

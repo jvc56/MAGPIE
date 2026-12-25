@@ -155,11 +155,11 @@ double sim_results_get_utility_w_spread(const SimResults *sim_results);
 uint64_t sim_results_get_num_infer_leaves(const SimResults *sim_results);
 void sim_results_set_num_infer_leaves(SimResults *sim_results,
                                       uint64_t num_infer_leaves);
-// Whether the census steered the last sim's rollouts (see -scensus).
 // Whether every rollout of a play is the same, as when the bag is empty, so
 // that the results have no error.
 bool sim_results_get_is_exact(const SimResults *sim_results);
 void sim_results_set_is_exact(SimResults *sim_results, bool is_exact);
+// Whether the census steered the last sim's rollouts (see -scensus).
 bool sim_results_get_census_rollout(const SimResults *sim_results);
 void sim_results_set_census_rollout(SimResults *sim_results,
                                     bool census_rollout);

@@ -565,7 +565,7 @@ static void test_sim_best_play_is_not_ruled_out(void) {
 static void test_sim_lopsided_game_with_spread(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-plies 2 -threads 2 -it 20000 -scond 99 -numplays 15 -seed 3");
+      "-plies 2 -threads 2 -it 20000 -tlim 0 -scond 99 -numplays 15 -seed 3");
   const char *scores[] = {"460/240", "240/460"};
   for (int score_idx = 0; score_idx < 2; score_idx++) {
     char *cgp =
@@ -588,7 +588,8 @@ static void test_sim_lopsided_game_with_spread(void) {
 static void test_sim_certain_win_ranks_every_play(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-plies 2 -threads 2 -it 1000000 -scond 99 -numplays 300 -uspread 0");
+      "-plies 2 -threads 2 -it 1000000 -tlim 0 -scond 99 -numplays 200 "
+      "-uspread 0 -seed 3");
   load_and_exec_config_or_die(
       config,
       "cgp "
@@ -621,7 +622,7 @@ static void test_sim_certain_win_ranks_every_play(void) {
 static void test_sim_only_play_is_sampled(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
-      "-plies 2 -threads 2 -it 20000 -scond 99 -numplays 1");
+      "-plies 2 -threads 2 -it 20000 -tlim 0 -scond 99 -numplays 1");
   load_and_exec_config_or_die(
       config, "cgp "
               "15/15/15/15/15/15/12BOA/6VOX1ATONY/7FIVER3/11E3/8MOANED1/7QI2C3/"

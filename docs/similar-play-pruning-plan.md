@@ -275,10 +275,13 @@ Two changes to the variance used in steps 5, 6b and 8:
    the average variance of
    all plays in the sim, counted as a few extra samples.
 
-**Change 1 applies only with `-uspread 0`,** except to step 5. With spread counted, a play
-that wins every game still shows how its results vary, and with a lead of about 175 or more
-every play is near an end. Adding the extra sample there made those sims about twice as
-long: see the [results](#lopsided-games-with-spread-counted).
+**Change 1 is smaller when spread is counted,** except in step 5. With a lead or deficit of
+about 175 or more every play is near an end, but the plays still show how they differ in
+spread. There the extra sample counts once, moves by only what one rollout's win or loss
+is worth in it, and is added only where it could change the answer: a loss the leader has not
+shown, or a win the other play has not. Without it, a play that is worth more for a rare win
+goes out before it has won. The full sample made these sims about twice as long: see the
+[results](#lopsided-games-with-spread-counted).
 
 **The Bernoulli alternative.** The report suggests treating samples as weighted
 win/loss trials, with variance p(1 − p). This is simpler, and exact when every
@@ -872,8 +875,9 @@ plays, the default `-uspread 0.5`, 3 seeds and at most 40,000 rollouts:
 | Engine | Ahead: lost | Rollouts | Behind: lost | Rollouts |
 |---|---|---|---|---|
 | Main, a minimum of 500 | 0.001 ± 0.001 | 22,450 | 0.000 ± 0.000 | 17,957 |
-| The extra sample counted here too | 0.001 ± 0.001 | 39,558 | 0.006 ± 0.009 | 35,411 |
-| **Now** | 0.001 ± 0.001 | 18,875 | 0.005 ± 0.009 | 12,422 |
+| The full extra sample | 0.001 ± 0.001 | 39,558 | 0.006 ± 0.009 | 35,411 |
+| No extra sample | 0.001 ± 0.001 | 18,875 | 0.005 ± 0.009 | 12,422 |
+| **One result of one rollout** | 0.001 ± 0.001 | 23,608 | 0.000 ± 0.000 | 19,219 |
 
 The 30 samples the leader needs added 20 to 90 rollouts a sim, on average, at the ordinary
 positions with 15 plays.

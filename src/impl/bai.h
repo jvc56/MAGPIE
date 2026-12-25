@@ -300,6 +300,9 @@ typedef struct BAISyncData {
   // no weight. An arm can then win every sample and show no variance. With
   // spread in the samples it shows how they vary however often it wins.
   bool win_pct_samples;
+  // How far one rollout's win or loss moves a sample, as a share of the whole
+  // way from 0 to 1. Only read when win_pct_samples is false.
+  double unseen_result_size;
   // What a statistic must exceed, at the samples committed so far, for one arm
   // to be shown better than another or a result to be certain.
   double z_threshold;
@@ -487,6 +490,7 @@ static inline BAISyncData *bai_sync_data_create(BAIResult *bai_result,
   bai_sync_data->avoid_prune_best_arm_idx = -1;
   bai_sync_data->unit_samples = false;
   bai_sync_data->win_pct_samples = false;
+  bai_sync_data->unseen_result_size = 0.0;
   bai_sync_data->z_threshold = INFINITY;
   bai_sync_data->initial_phase = true;
   // bai() sets it from the options.
@@ -637,16 +641,13 @@ bai_arm_datum_recompute_mean_and_var(BAIArmDatum *arm_datum) {
 }
 
 // What the results an arm has not shown yet add to the variance of its mean,
-// for samples in [0, 1] whose mean is near 0 or 1. A play that wins 98% of the
-// time often wins its first 20 samples, which then have no variance at all.
-//
-// It is as if one more sample had gone the other way, counted z_threshold / 2
-// times. With that count, an arm that has won all of its n samples is shown to
-// win more than 1 - c of the time once n * c exceeds the threshold, which is
-// when a play that wins only 1 - c of the time would have done so with a
-// probability of about exp(-z_threshold), as the threshold means it to.
-static inline double bai_arm_unseen_variance(const BAIArmDatum *arm_datum,
-                                             const double z_threshold) {
+// for samples in [0, 1] whose mean is near 0 or 1: as if num_unseen more
+// samples had gone the other way, each by result_size of the whole way. A play
+// that wins 98% of the time often wins its first 20 samples, which then have no
+// variance at all.
+static inline double bai_unseen_variance(const BAIArmDatum *arm_datum,
+                                         const double num_unseen,
+                                         const double result_size) {
   double unseen_value;
   if (arm_datum->mean > BAI_UNIT_HIGH_MEAN) {
     unseen_value = 0.0;
@@ -655,9 +656,34 @@ static inline double bai_arm_unseen_variance(const BAIArmDatum *arm_datum,
   } else {
     return 0.0;
   }
-  const double distance =
-      (arm_datum->mean - unseen_value) / ((double)arm_datum->num_samples + 1.0);
-  return 0.5 * z_threshold * distance * distance;
+  const double distance = result_size * (arm_datum->mean - unseen_value) /
+                          ((double)arm_datum->num_samples + 1.0);
+  return num_unseen * distance * distance;
+}
+
+// The same, as it takes to be certain of a win or a loss: a whole sample,
+// counted z_threshold / 2 times. With that count, an arm that has won all of
+// its n samples is shown to win more than 1 - c of the time once n * c exceeds
+// the threshold, which is when a play that wins only 1 - c of the time would
+// have done so with a probability of about exp(-z_threshold), as the threshold
+// means it to.
+static inline double
+bai_arm_uncertain_variance(const BAISyncData *bai_sync_data,
+                           const BAIArmDatum *arm_datum) {
+  return bai_unseen_variance(arm_datum, 0.5 * bai_sync_data->z_threshold, 1.0);
+}
+
+// The same, as it takes to tell the arm from another. When win% is all there
+// is, that is the same as being certain. With spread in the samples it is one
+// result, of one rollout: arms are then told apart mostly by results they all
+// show, and allowing for more made lopsided games much longer for no better
+// choices.
+static inline double bai_arm_unseen_variance(const BAISyncData *bai_sync_data,
+                                             const BAIArmDatum *arm_datum) {
+  return bai_sync_data->win_pct_samples
+             ? bai_arm_uncertain_variance(bai_sync_data, arm_datum)
+             : bai_unseen_variance(arm_datum, 1.0,
+                                   bai_sync_data->unseen_result_size);
 }
 
 // The variance to use for an arm whose samples lie in [0, 1]: its samples'
@@ -670,10 +696,7 @@ static inline double bai_arm_unit_variance(const BAISyncData *bai_sync_data,
   return (num_samples * arm_datum->sample_var +
           BAI_POOLED_VARIANCE_SAMPLES * pooled_var) /
              (num_samples - 1.0 + BAI_POOLED_VARIANCE_SAMPLES) +
-         num_samples * (bai_sync_data->win_pct_samples
-                            ? bai_arm_unseen_variance(
-                                  arm_datum, bai_sync_data->z_threshold)
-                            : 0.0);
+         num_samples * bai_arm_unseen_variance(bai_sync_data, arm_datum);
 }
 
 // Assumes the caller has locked the bai sync data mutex. Updates the threshold
@@ -863,9 +886,8 @@ static inline double bai_paired_prefix_sum(const int64_t *prefix_array,
 // that never varied), this falls back to bai_unpaired_z, which ignores the
 // shared luck and so never overstates the evidence.
 //
-// For samples in [0, 1], Z allows for how few pairs there are, and for those
-// that are a win% alone, the variance also has what each arm has not shown yet
-// (see bai_arm_unseen_variance).
+// For samples in [0, 1], the variance also has what each arm has not shown yet
+// (see bai_arm_unseen_variance), and Z allows for how few pairs there are.
 //
 // With a head_start, the statistic is for "arm is not better than astar by
 // head_start", which is as if astar's mean were that much higher.
@@ -926,10 +948,14 @@ bai_paired_z_with_head_start(const BAISyncData *bai_sync_data,
   if (!bai_sync_data->unit_samples) {
     return gap * gap / (2.0 * variance);
   }
-  if (bai_sync_data->win_pct_samples) {
-    variance +=
-        bai_arm_unseen_variance(astar_arm_datum, bai_sync_data->z_threshold) +
-        bai_arm_unseen_variance(arm_datum, bai_sync_data->z_threshold);
+  // With spread in the samples, only what would count against ruling arm out:
+  // losses that astar has not shown, and wins that arm has not.
+  if (bai_sync_data->win_pct_samples ||
+      astar_arm_datum->mean > BAI_UNIT_HIGH_MEAN) {
+    variance += bai_arm_unseen_variance(bai_sync_data, astar_arm_datum);
+  }
+  if (bai_sync_data->win_pct_samples || arm_datum->mean < BAI_UNIT_LOW_MEAN) {
+    variance += bai_arm_unseen_variance(bai_sync_data, arm_datum);
   }
   return bai_unknown_variance_z(gap * gap / (2.0 * variance),
                                 (double)num_pairs);
@@ -951,9 +977,9 @@ static inline bool bai_arm_is_beyond(const BAISyncData *bai_sync_data,
   const double gap = arm_datum->mean - bound;
   double variance = arm_datum->var;
   if (bai_sync_data->unit_samples && !bai_sync_data->win_pct_samples) {
-    // Certainty is about the results not shown yet, whatever the samples are.
-    variance += num_samples *
-                bai_arm_unseen_variance(arm_datum, bai_sync_data->z_threshold);
+    // The variance has only what it takes to tell arms apart.
+    variance +=
+        num_samples * bai_arm_uncertain_variance(bai_sync_data, arm_datum);
   }
   double z = num_samples * gap * gap / (2.0 * variance);
   if (bai_sync_data->unit_samples) {
@@ -2524,7 +2550,12 @@ static inline void bai(const BAIOptions *bai_options, RandomVariables *rvs,
   sync_data->num_threads = bai_options->num_threads;
   sync_data->round_size = bai_round_size(bai_options->draws_per_sample);
   sync_data->unit_samples = rvs_samples_are_unit(rvs);
-  sync_data->win_pct_samples = rvs_samples_are_win_pcts(rvs);
+  const double win_pct_weight = rvs_get_win_pct_weight(rvs);
+  sync_data->win_pct_samples = win_pct_weight >= 1.0;
+  sync_data->unseen_result_size =
+      sync_data->win_pct_samples || bai_options->draws_per_sample <= 1
+          ? win_pct_weight
+          : win_pct_weight / (double)bai_options->draws_per_sample;
   // Only the stopping test and the top-two rule read the paired statistics,
   // and they only mean something when the arms share seeds.
   if ((bai_options->threshold != BAI_THRESHOLD_NONE ||

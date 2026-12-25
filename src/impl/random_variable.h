@@ -84,6 +84,8 @@ typedef struct RandomVariablesArgs {
   // RANDOM_VARIABLES_TABLE only: whether the samples stand for a sim's, which
   // lie in [0, 1] and share their luck between the arms at each ordinal.
   bool table_is_sim;
+  // With table_is_sim: the weight of spread in the samples, against 1 for win%.
+  double table_spread_weight;
   // RANDOM_VARIABLES_TABLE only: whether every arm is similar to every other.
   bool table_arms_are_similar;
 } RandomVariablesArgs;
@@ -112,9 +114,9 @@ uint64_t rvs_next_seed(RandomVariables *rvs, uint64_t k);
 bool rvs_arms_share_seeds(const RandomVariables *rvs);
 // True when every sample lies in [0, 1], as sims' do.
 bool rvs_samples_are_unit(const RandomVariables *rvs);
-// True when every sample is a win% alone, as sims' are when they give spread no
-// weight.
-bool rvs_samples_are_win_pcts(const RandomVariables *rvs);
+// The share of every sample that is its win%: 1 when that is all it is, as for
+// sims that give spread no weight, and 0 when it has none.
+double rvs_get_win_pct_weight(const RandomVariables *rvs);
 // The seed rvs_next_seed would return for arm k after `ahead` more calls,
 // without advancing it, or RVS_SEED_UNRESERVED when this kind of random
 // variable does not draw from seeds. A sample drawn with a peeked seed is the

@@ -224,6 +224,12 @@ typedef struct SimTable {
   // How much of an arm's luck is the same as the others'.
   double shared_luck;
   bool arms_are_similar;
+  // The spread's weight against 1 for the win%, and each arm's spread as a
+  // value in [0, 1], which varies by up to spread_noise either way. NULL for
+  // samples that are only won or lost.
+  double spread_weight;
+  const double *spreads;
+  double spread_noise;
   BAIPruneOptions prune_options;
 } SimTable;
 
@@ -248,8 +254,15 @@ static SimTableCounts run_sim_tables(const SimTable *table) {
         const double luck = test_uniform_draw(prng) < table->shared_luck
                                 ? shared_luck
                                 : test_uniform_draw(prng);
-        samples[arm_idx * BAI_SIM_TABLE_SAMPLES + sample_idx] =
-            luck < table->win_probs[arm_idx] ? 1.0 : 0.0;
+        double sample = luck < table->win_probs[arm_idx] ? 1.0 : 0.0;
+        if (table->spreads != NULL) {
+          const double spread =
+              table->spreads[arm_idx] +
+              table->spread_noise * (2.0 * test_uniform_draw(prng) - 1.0);
+          sample = (sample + table->spread_weight * spread) /
+                   (1.0 + table->spread_weight);
+        }
+        samples[arm_idx * BAI_SIM_TABLE_SAMPLES + sample_idx] = sample;
       }
     }
     const RandomVariablesArgs rv_args = {
@@ -258,6 +271,7 @@ static SimTableCounts run_sim_tables(const SimTable *table) {
         .samples = samples,
         .num_samples = BAI_SIM_TABLE_SAMPLES,
         .table_is_sim = true,
+        .table_spread_weight = table->spread_weight,
         .table_arms_are_similar = table->arms_are_similar,
     };
     RandomVariables *rvs = rvs_create(&rv_args);
@@ -331,6 +345,19 @@ static void test_bai_near_certain_wins(void) {
   table.win_probs = many_win;
   table.num_arms = BAI_MANY_WINNING_ARMS;
   assert(run_sim_tables(&table).num_certain == BAI_SIM_TABLE_RUNS);
+  // The first play loses by more but wins now and then, which is worth more. It
+  // is not ruled out on its spread before it has had the time to.
+  const double rare_wins[] = {0.02, 0.0};
+  const double spreads[] = {0.10, 0.12};
+  table.win_probs = rare_wins;
+  table.num_arms = 2;
+  table.spread_weight = 0.5;
+  table.spreads = spreads;
+  table.spread_noise = 0.03;
+  const SimTableCounts rare_win_counts = run_sim_tables(&table);
+  assert(rare_win_counts.num_wrong_threshold <= BAI_SIM_TABLE_RUNS / 50);
+  table.spread_weight = 0.0;
+  table.spreads = NULL;
   // A margin of 0 never ends it.
   table.win_probs = all_win;
   table.num_arms = 2;
