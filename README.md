@@ -676,6 +676,7 @@ pre-endgame, or endgame analysis as appropriate. Its simulations grow with the
 search a move's time pays for, its seconds times its threads: from 15 plays and
 2 plies below 10 thread-seconds to 100 plays and 5 plies from 60 thread-seconds.
 A move generation budget limits them too, at 6,000 generations a thread-second.
+With RLAMC they are 15 plays and 4 plies whatever the time.
 
 PlayChooser decides how to search by itself. Ordinary settings such as `-rlamc`,
 `-numplays`, `-sinfer` and `-scensus` do not change it, whether they are on or
@@ -686,7 +687,7 @@ to PlayChooser:
 | --- | --- | --- |
 | `-pcrlamc` | `true`, `false` | RLAMC in its simulations, with LAMC |
 | `-pclamc` | `true`, `false` | LAMC in its simulations |
-| `-pclamcshare` | 0.01 to 0.9 | LAMC's share of a simulation's time |
+| `-pclamcshare` | 0.01 to 0.6 | LAMC's share of the time left after inferring; the rollouts always keep 40% of the move's |
 | `-pcinfer` | `true`, `false` | Inference of the opponent's rack |
 | `-pcsteer` | `true`, `false` | Steering of that inference with short simulations |
 | `-pccensus` | `true`, `false` | The census in its rollouts |

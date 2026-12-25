@@ -1712,9 +1712,12 @@ static void inference_ctx_set_loss_model(InferenceCtx *ctx,
         .time_limit_seconds = args->steer_time_limit_seconds,
         .thread_control = args->thread_control,
     };
+    MovegenBudgetShare steer_budget;
+    gen_start_movegen_budget_share(&steer_budget, args->steer_movegen_limit);
     if (inference_steer_fit(&steer_args, ctx->loss_model) > 0) {
       loss_model = ctx->loss_model;
     }
+    gen_end_movegen_budget_share(&steer_budget);
   }
   for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
     ctx->worker_inferences[thread_index]->loss_model = loss_model;

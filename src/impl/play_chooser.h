@@ -66,7 +66,7 @@ typedef struct PlayChooserStrategy {
   // Evaluation used once the bag is empty: STATIC or ENDGAME.
   play_chooser_eval_t endgame_eval;
   // The sim's plies and the most candidates it takes. Zero, the default,
-  // leaves each to the sim's budget (see play_chooser_get_sim_size).
+  // leaves each to the sim's budget (see play_chooser_plan_sim).
   int sim_plies;
   int sim_max_candidates;
   // Rollouts each candidate gets before the sim focuses on the leaders;
@@ -321,17 +321,40 @@ typedef struct PlayChooserSimSize {
   int plies;
 } PlayChooserSimSize;
 
-// Returns the size of a sim with bag_letters tiles in the bag that may run for
-// budget_seconds on the strategy's threads and make the generations left in
-// movegen_budget, its LAMC search included. A budget of zero seconds is no time
-// limit, and a NULL movegen_budget no limit on generations. A larger budget
-// never makes the sim narrower or shallower. An RLAMC sim has one size at every
-// budget, and sim_max_candidates and sim_plies, where the strategy sets them,
-// hold at every budget too.
-PlayChooserSimSize
-play_chooser_get_sim_size(const PlayChooserStrategy *strategy, int bag_letters,
-                          double budget_seconds,
-                          const MovegenBudget *movegen_budget);
+// How a sim searches.
+typedef struct PlayChooserSimPlan {
+  PlayChooserSimSize size;
+  // The rollouts each candidate gets before the sim samples adaptively.
+  int min_play_iterations;
+  // The share of what the sim has left that LAMC's search takes; 0: the sim
+  // goes without LAMC.
+  double lamc_share;
+  bool use_rlamc;
+} PlayChooserSimPlan;
+
+// Returns the thread-seconds that budget_seconds on the strategy's threads and
+// the generations left in movegen_budget pay a sim for, whichever run out
+// first. A budget of zero seconds is no time limit, and a NULL movegen_budget
+// no limit on generations: INFINITY without either.
+double play_chooser_get_sim_thread_seconds(const PlayChooserStrategy *strategy,
+                                           double budget_seconds,
+                                           const MovegenBudget *movegen_budget);
+
+// Returns how a sim with bag_letters tiles in the bag searches, when the move
+// began with slice_thread_seconds and has thread_seconds_left of them.
+// LAMC's search is cut so that the rollouts keep their share of the slice, and
+// left out if little is then left for it. The size follows the time left after
+// that search: more time never makes the sim narrower or shallower. An RLAMC
+// sim has one size at every budget. What the strategy sets itself
+// (sim_max_candidates, sim_plies, sim_min_play_iterations) holds at every
+// budget. A sim that is not choosing_play, but valuing a branch of a challenge
+// decision, goes without LAMC and RLAMC: the branches' bags differ, and with
+// them the values of the two would not compare.
+PlayChooserSimPlan play_chooser_plan_sim(const PlayChooserStrategy *strategy,
+                                         int bag_letters,
+                                         double slice_thread_seconds,
+                                         double thread_seconds_left,
+                                         bool choosing_play);
 
 // Decide whether opp_move, announced by the player on turn in
 // game_before_move, should be challenged off. game_before_move must be

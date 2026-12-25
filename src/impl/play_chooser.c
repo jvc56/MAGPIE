@@ -90,6 +90,21 @@ enum {
       sizeof(PLAY_CHOOSER_SIM_LEVELS) / sizeof(PLAY_CHOOSER_SIM_LEVELS[0]),
 };
 
+// The size of a sim with RLAMC, which was measured with this one.
+enum {
+  PLAY_CHOOSER_RLAMC_MAX_CANDIDATES = 15,
+  PLAY_CHOOSER_RLAMC_PLIES = 4,
+  PLAY_CHOOSER_RLAMC_MIN_PLAY_ITERATIONS = 15,
+};
+
+// The parts of a move's slice when it is a sim's: the inference and steering
+// come first (PLAY_CHOOSER_DEFAULT_INFERENCE_SHARE), then LAMC's search, which
+// takes its own share of what is left but leaves the rollouts and their census
+// PLAY_CHOOSER_ROLLOUTS_LEAST_SHARE of the slice. A search cut to under
+// PLAY_CHOOSER_LAMC_LEAST_SHARE of the slice is left out.
+static const double PLAY_CHOOSER_ROLLOUTS_LEAST_SHARE = 0.4;
+static const double PLAY_CHOOSER_LAMC_LEAST_SHARE = 0.1;
+
 static const double PLAY_CHOOSER_DEFAULT_UNTIMED_MOVE_SECONDS = 5.0;
 static const double PLAY_CHOOSER_DEFAULT_CHALLENGE_SECONDS = 5.0;
 static const double PLAY_CHOOSER_MIN_MOVE_BUDGET_SECONDS = 0.05;
@@ -330,9 +345,7 @@ static int play_chooser_get_num_threads(const PlayChooserStrategy *strategy) {
   return 1;
 }
 
-// The thread-seconds a sim's budgets of time and of move generations pay for,
-// whichever runs out first: infinite if it has neither.
-static double
+double
 play_chooser_get_sim_thread_seconds(const PlayChooserStrategy *strategy,
                                     double budget_seconds,
                                     const MovegenBudget *movegen_budget) {
@@ -341,52 +354,86 @@ play_chooser_get_sim_thread_seconds(const PlayChooserStrategy *strategy,
     thread_seconds =
         budget_seconds * (double)play_chooser_get_num_threads(strategy);
   }
-  if (movegen_budget != NULL && movegen_budget->limit > 0) {
-    const uint64_t spent = movegen_budget_get_spent(movegen_budget);
-    const uint64_t left =
-        spent < movegen_budget->limit ? movegen_budget->limit - spent : 0;
+  const uint64_t movegens_left = movegen_budget_get_left(movegen_budget);
+  if (movegens_left != UINT64_MAX) {
     thread_seconds =
-        fmin(thread_seconds,
-             (double)left / PLAY_CHOOSER_SIM_MOVEGENS_PER_THREAD_SECOND);
+        fmin(thread_seconds, (double)movegens_left /
+                                 PLAY_CHOOSER_SIM_MOVEGENS_PER_THREAD_SECOND);
   }
   return thread_seconds;
 }
 
-PlayChooserSimSize
-play_chooser_get_sim_size(const PlayChooserStrategy *strategy, int bag_letters,
-                          double budget_seconds,
-                          const MovegenBudget *movegen_budget) {
-  int level_idx = PLAY_CHOOSER_NUM_SIM_LEVELS - 1;
-  if (strategy->sim_rlamc_args.enabled) {
+// The share of the thread_seconds_left that LAMC's search may take, 0 for no
+// search (see play_chooser_plan_sim).
+static double play_chooser_get_lamc_share(const PlayChooserStrategy *strategy,
+                                          double slice_thread_seconds,
+                                          double thread_seconds_left) {
+  const double share = strategy->sim_lamc_args.explore_share;
+  if (isinf(slice_thread_seconds) || isinf(thread_seconds_left)) {
+    return share;
+  }
+  const double most_thread_seconds =
+      thread_seconds_left -
+      slice_thread_seconds * PLAY_CHOOSER_ROLLOUTS_LEAST_SHARE;
+  if (share * thread_seconds_left <= most_thread_seconds) {
+    return share;
+  }
+  if (most_thread_seconds <
+      slice_thread_seconds * PLAY_CHOOSER_LAMC_LEAST_SHARE) {
+    return 0.0;
+  }
+  return most_thread_seconds / thread_seconds_left;
+}
+
+PlayChooserSimPlan play_chooser_plan_sim(const PlayChooserStrategy *strategy,
+                                         int bag_letters,
+                                         double slice_thread_seconds,
+                                         double thread_seconds_left,
+                                         bool choosing_play) {
+  PlayChooserSimPlan plan = {
+      .min_play_iterations = PLAY_CHOOSER_SIM_MIN_PLAY_ITERATIONS,
+      .lamc_share = 0.0,
+      .use_rlamc = choosing_play && strategy->sim_rlamc_args.enabled,
+  };
+  if (choosing_play && strategy->sim_lamc_args.enabled && bag_letters > 0 &&
+      bag_letters <= strategy->sim_lamc_args.max_bag) {
+    plan.lamc_share = play_chooser_get_lamc_share(
+        strategy, slice_thread_seconds, thread_seconds_left);
+  }
+  if (plan.use_rlamc) {
     // The levels were measured on ordinary rollouts. RLAMC's are so much
     // slower that the fewest rollouts of many plays could take the whole
-    // budget, so its sims stay at the smallest size.
-    level_idx = 0;
+    // budget, so its sims have a size of their own.
+    plan.size = (PlayChooserSimSize){
+        .max_candidates = PLAY_CHOOSER_RLAMC_MAX_CANDIDATES,
+        .plies = PLAY_CHOOSER_RLAMC_PLIES,
+    };
+    plan.min_play_iterations = PLAY_CHOOSER_RLAMC_MIN_PLAY_ITERATIONS;
   } else {
-    double thread_seconds = play_chooser_get_sim_thread_seconds(
-        strategy, budget_seconds, movegen_budget);
-    if (strategy->sim_lamc_args.enabled && bag_letters > 0 &&
-        bag_letters <= strategy->sim_lamc_args.max_bag) {
-      // The LAMC search takes its share before the sim starts.
-      thread_seconds *= 1.0 - strategy->sim_lamc_args.explore_share;
-    }
+    // The LAMC search takes its share before the sim starts.
+    const double sim_thread_seconds =
+        thread_seconds_left * (1.0 - plan.lamc_share);
+    int level_idx = PLAY_CHOOSER_NUM_SIM_LEVELS - 1;
     while (level_idx > 0 &&
-           thread_seconds <
+           sim_thread_seconds <
                PLAY_CHOOSER_SIM_LEVELS[level_idx].min_thread_seconds) {
       level_idx--;
     }
+    plan.size = (PlayChooserSimSize){
+        .max_candidates = PLAY_CHOOSER_SIM_LEVELS[level_idx].max_candidates,
+        .plies = PLAY_CHOOSER_SIM_LEVELS[level_idx].plies,
+    };
   }
-  PlayChooserSimSize size = {
-      .max_candidates = PLAY_CHOOSER_SIM_LEVELS[level_idx].max_candidates,
-      .plies = PLAY_CHOOSER_SIM_LEVELS[level_idx].plies,
-  };
   if (strategy->sim_max_candidates > 0) {
-    size.max_candidates = strategy->sim_max_candidates;
+    plan.size.max_candidates = strategy->sim_max_candidates;
   }
   if (strategy->sim_plies > 0) {
-    size.plies = strategy->sim_plies;
+    plan.size.plies = strategy->sim_plies;
   }
-  return size;
+  if (strategy->sim_min_play_iterations > 0) {
+    plan.min_play_iterations = strategy->sim_min_play_iterations;
+  }
+  return plan;
 }
 
 // The most candidates any of the strategy's sims takes.
@@ -405,14 +452,6 @@ play_chooser_get_move_list_capacity(const PlayChooserStrategy *strategy) {
   return capacity;
 }
 
-static uint64_t
-play_chooser_get_sim_min_play_iterations(const PlayChooserStrategy *strategy) {
-  if (strategy->sim_min_play_iterations > 0) {
-    return (uint64_t)strategy->sim_min_play_iterations;
-  }
-  return PLAY_CHOOSER_SIM_MIN_PLAY_ITERATIONS;
-}
-
 // LAMC and RLAMC take their defaults, never the options of ordinary sims.
 static void
 play_chooser_apply_search_settings(PlayChooserStrategy *strategy,
@@ -421,6 +460,7 @@ play_chooser_apply_search_settings(PlayChooserStrategy *strategy,
       settings, PLAY_CHOOSER_SETTING_PC_RLAMC, /*auto_value=*/false);
   LamcArgs *lamc_args = &strategy->sim_lamc_args;
   lamc_args_set_defaults(lamc_args);
+  lamc_args->share_movegen_budget = true;
   ErrorStack *error_stack = error_stack_create();
   play_feature_parse_set(PLAY_FEATURE_DEFAULT_SET, lamc_args->features,
                          error_stack);
@@ -624,18 +664,65 @@ double play_chooser_predict_inference_seconds(const Move *move,
   return thread_seconds / (double)(num_threads > 0 ? num_threads : 1);
 }
 
-// The seconds the inference before a sim of budget_seconds may take, or 0 for
+// The share of a sim's slice its inference and steering may take: INFINITY for
 // no limit.
 static double
-play_chooser_get_inference_limit(const PlayChooserStrategy *strategy,
-                                 double budget_seconds) {
-  const double share = strategy->sim_inference_share > 0.0
-                           ? strategy->sim_inference_share
-                           : PLAY_CHOOSER_DEFAULT_INFERENCE_SHARE;
-  if (budget_seconds <= 0.0 || isinf(share)) {
-    return 0.0;
+play_chooser_get_inference_share(const PlayChooserStrategy *strategy) {
+  return strategy->sim_inference_share > 0.0
+             ? strategy->sim_inference_share
+             : PLAY_CHOOSER_DEFAULT_INFERENCE_SHARE;
+}
+
+// Whether the inference from previous_move is expected to fit in its share of
+// a slice.
+static bool play_chooser_inference_fits(const PlayChooserStrategy *strategy,
+                                        const Move *previous_move,
+                                        double slice_thread_seconds) {
+  return play_chooser_predict_inference_seconds(previous_move, 1) <=
+         slice_thread_seconds * play_chooser_get_inference_share(strategy);
+}
+
+// Limits the inference and the steering that args are for to their share of a
+// slice of budget_seconds, zero for no time limit, and of what is left of the
+// move's movegen budget. Steering is cut first: it gets what the inference is
+// expected to leave.
+static void play_chooser_limit_inference(const PlayChooserStrategy *strategy,
+                                         const Move *previous_move,
+                                         double budget_seconds,
+                                         uint64_t movegens_left,
+                                         InferenceArgs *args) {
+  const double share = play_chooser_get_inference_share(strategy);
+  const double predicted_seconds =
+      play_chooser_predict_inference_seconds(previous_move, args->num_threads);
+  if (budget_seconds > 0.0) {
+    args->steer_time_limit_seconds =
+        budget_seconds * PLAY_CHOOSER_STEER_BUDGET_FRACTION;
+    if (!isinf(share)) {
+      args->time_limit_seconds = budget_seconds * share;
+      const double left_seconds = args->time_limit_seconds - predicted_seconds;
+      if (left_seconds < PLAY_CHOOSER_MIN_STEER_SECONDS) {
+        args->steer_racks = 0;
+      } else {
+        args->steer_time_limit_seconds =
+            fmin(args->steer_time_limit_seconds, left_seconds);
+      }
+    }
   }
-  return budget_seconds * share;
+  if (movegens_left != UINT64_MAX) {
+    double steer_movegens =
+        (double)movegens_left * PLAY_CHOOSER_STEER_BUDGET_FRACTION;
+    if (!isinf(share)) {
+      steer_movegens = fmin(
+          steer_movegens, (double)movegens_left * share -
+                              predicted_seconds * (double)args->num_threads *
+                                  PLAY_CHOOSER_SIM_MOVEGENS_PER_THREAD_SECOND);
+    }
+    if (steer_movegens < 1.0) {
+      args->steer_racks = 0;
+    } else {
+      args->steer_movegen_limit = (uint64_t)steer_movegens;
+    }
+  }
 }
 
 // Infers the tiles the opponent of the player on turn in game kept from the
@@ -687,29 +774,22 @@ static bool play_chooser_infer_previous_move(PlayChooser *play_chooser,
   args->steer_racks = settings->steer_racks;
   args->steer_rollouts = settings->steer_rollouts;
   args->steer_max_bag = settings->steer_max_bag;
-  if (budget_seconds > 0.0) {
-    args->steer_time_limit_seconds =
-        budget_seconds * PLAY_CHOOSER_STEER_BUDGET_FRACTION;
-  }
-  args->time_limit_seconds =
-      play_chooser_get_inference_limit(strategy, budget_seconds);
-  if (args->time_limit_seconds > 0.0) {
-    // Steering is cut first: it gets what the inference is expected to leave.
-    const double left_seconds =
-        args->time_limit_seconds -
-        play_chooser_predict_inference_seconds(previous_move, num_threads);
-    if (left_seconds < PLAY_CHOOSER_MIN_STEER_SECONDS) {
-      args->steer_racks = 0;
-    } else {
-      args->steer_time_limit_seconds =
-          fmin(args->steer_time_limit_seconds, left_seconds);
-    }
-  }
+  const uint64_t movegens_left =
+      movegen_budget_get_left(gen_get_movegen_budget());
+  play_chooser_limit_inference(strategy, previous_move, budget_seconds,
+                               movegens_left, args);
   if (is_tile_placement) {
     args->target_move = previous_move;
   }
+  const double share = play_chooser_get_inference_share(strategy);
+  MovegenBudgetShare movegen_share;
+  gen_start_movegen_budget_share(
+      &movegen_share, movegens_left == UINT64_MAX || isinf(share)
+                          ? 0
+                          : (uint64_t)((double)movegens_left * share) + 1);
   infer(args, &play_chooser->inference_ctx, play_chooser->inference_results,
         error_stack);
+  gen_end_movegen_budget_share(&movegen_share);
   return !inference_results_get_interrupted(play_chooser->inference_results);
 }
 
@@ -854,15 +934,14 @@ play_chooser_util_spread_scale(const PlayChooserStrategy *strategy);
 // out_move. out_simulated (optional) reports whether a sim actually ran: a
 // single-candidate position is short-circuited to that move WITHOUT simming, so
 // sim_results is left untouched and callers that read it must not use it.
-// With infer_previous_move, the sim infers from the opponent's play first
-// (see play_chooser_sim_infers), and out_inferred (optional) reports whether
-// it did. A sim stopped before every candidate had a sample chooses nothing,
-// and out_move is then the top static candidate.
+// A sim that is choosing_play may use LAMC and RLAMC and infers from the
+// opponent's play first (see play_chooser_sim_infers), and out_inferred
+// (optional) reports whether it did. A sim stopped before every candidate had a
+// sample chooses nothing, and out_move is then the top static candidate.
 static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
-                                 double budget_seconds,
-                                 bool infer_previous_move, Move *out_move,
-                                 bool *out_simulated, bool *out_inferred,
-                                 ErrorStack *error_stack) {
+                                 double budget_seconds, bool choosing_play,
+                                 Move *out_move, bool *out_simulated,
+                                 bool *out_inferred, ErrorStack *error_stack) {
   if (out_simulated != NULL) {
     *out_simulated = false;
   }
@@ -912,14 +991,13 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   // inference (see rv_sim_reset), so none is made for it.
   const Rack *known_opponent_rack =
       player_get_known_rack_from_phonies(opponent);
-  const double inference_limit =
-      play_chooser_get_inference_limit(strategy, budget_seconds);
+  const double slice_thread_seconds = play_chooser_get_sim_thread_seconds(
+      strategy, budget_seconds, gen_get_movegen_budget());
   bool sim_with_inference =
-      infer_previous_move && play_chooser_sim_infers(play_chooser) &&
+      choosing_play && play_chooser_sim_infers(play_chooser) &&
       (known_opponent_rack == NULL || rack_is_empty(known_opponent_rack)) &&
-      (inference_limit <= 0.0 ||
-       play_chooser_predict_inference_seconds(play_chooser->previous_move,
-                                              num_threads) <= inference_limit);
+      play_chooser_inference_fits(strategy, play_chooser->previous_move,
+                                  slice_thread_seconds);
   double sim_budget_seconds = budget_seconds;
   if (sim_with_inference) {
     Timer inference_timer;
@@ -946,9 +1024,12 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   }
 
   // The sim takes the best of the list, as many as its time pays for.
-  const PlayChooserSimSize sim_size =
-      play_chooser_get_sim_size(strategy, bag_get_letters(game_get_bag(game)),
-                                sim_budget_seconds, gen_get_movegen_budget());
+  const PlayChooserSimPlan sim_plan = play_chooser_plan_sim(
+      strategy, game_get_real_bag_size(game), slice_thread_seconds,
+      play_chooser_get_sim_thread_seconds(strategy, sim_budget_seconds,
+                                          gen_get_movegen_budget()),
+      choosing_play);
+  const PlayChooserSimSize sim_size = sim_plan.size;
   move_list_truncate(move_list, sim_size.max_candidates);
   const int num_candidates = move_list_get_count(move_list);
   // The utility weights are the chooser's own, so the sim ranks by (and
@@ -962,8 +1043,7 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
       /*print_interval=*/0,
       /*max_num_display_plays=*/num_candidates,
       /*max_num_display_plies=*/sim_size.plies, strategy->seed,
-      /*max_iterations=*/(uint64_t)1e15,
-      play_chooser_get_sim_min_play_iterations(strategy),
+      /*max_iterations=*/(uint64_t)1e15, (uint64_t)sim_plan.min_play_iterations,
       /*scond=*/0.0, BAI_THRESHOLD_NONE,
       /*time_limit_seconds=*/sim_budget_seconds, BAI_SAMPLING_RULE_TOP_TWO_IDS,
       /*cutoff=*/0.0, play_chooser_util_w_winpct(strategy),
@@ -982,10 +1062,11 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
         strategy->sim_census_rollout_sims_at_once;
   }
   sim_args.finish_endgame = strategy->sim_finish_endgame;
-  if (strategy->sim_lamc_args.enabled) {
+  if (sim_plan.lamc_share > 0.0) {
     sim_args.lamc_args = strategy->sim_lamc_args;
+    sim_args.lamc_args.explore_share = sim_plan.lamc_share;
   }
-  if (strategy->sim_rlamc_args.enabled) {
+  if (sim_plan.use_rlamc) {
     sim_args.rlamc_args = strategy->sim_rlamc_args;
   }
 
@@ -1348,8 +1429,8 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
     break;
   case PLAY_CHOOSER_EVAL_SIM:
     chose_move = play_chooser_run_sim(
-        play_chooser, game, budget_seconds, /*infer_previous_move=*/true,
-        out_move, /*out_simulated=*/NULL, &inferred, error_stack);
+        play_chooser, game, budget_seconds, /*choosing_play=*/true, out_move,
+        /*out_simulated=*/NULL, &inferred, error_stack);
     break;
   case PLAY_CHOOSER_EVAL_ENDGAME:
     chose_move = play_chooser_run_endgame(
@@ -1465,8 +1546,8 @@ play_chooser_evaluate_position(PlayChooser *play_chooser, Game *game,
     Move best_move;
     bool simulated = false;
     if (!play_chooser_run_sim(play_chooser, game, budget_seconds,
-                              /*infer_previous_move=*/false, &best_move,
-                              &simulated, /*out_inferred=*/NULL, error_stack)) {
+                              /*choosing_play=*/false, &best_move, &simulated,
+                              /*out_inferred=*/NULL, error_stack)) {
       return PLAY_CHOOSER_BRANCH_INVALID;
     }
     if (!simulated) {

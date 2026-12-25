@@ -162,10 +162,19 @@ static void test_play_chooser_clock_budget(void) {
   config_destroy(config);
 }
 
+static PlayChooserSimSize get_sim_size(const PlayChooserStrategy *strategy,
+                                       double budget_seconds,
+                                       const MovegenBudget *movegen_budget) {
+  const double thread_seconds = play_chooser_get_sim_thread_seconds(
+      strategy, budget_seconds, movegen_budget);
+  return play_chooser_plan_sim(strategy, SIM_SIZE_BAG, thread_seconds,
+                               thread_seconds, /*choosing_play=*/true)
+      .size;
+}
+
 static PlayChooserSimSize
 get_timed_sim_size(const PlayChooserStrategy *strategy, double budget_seconds) {
-  return play_chooser_get_sim_size(strategy, SIM_SIZE_BAG, budget_seconds,
-                                   /*movegen_budget=*/NULL);
+  return get_sim_size(strategy, budget_seconds, /*movegen_budget=*/NULL);
 }
 
 // A sim's plays and plies grow with the search its budget pays for: its seconds
@@ -207,8 +216,8 @@ static void test_sim_size_scales_with_budget(void) {
   const PlayChooserSimSize rlamc_size = get_timed_sim_size(&strategy, 0.01);
   const PlayChooserSimSize long_rlamc_size =
       get_timed_sim_size(&strategy, 10000.0);
-  assert(rlamc_size.max_candidates == 15 && rlamc_size.plies == 2);
-  assert(long_rlamc_size.max_candidates == 15 && long_rlamc_size.plies == 2);
+  assert(rlamc_size.max_candidates == 15 && rlamc_size.plies == 4);
+  assert(long_rlamc_size.max_candidates == 15 && long_rlamc_size.plies == 4);
   strategy.sim_rlamc_args.enabled = false;
 
   // The time a LAMC search takes does not count towards the sim's size.
@@ -251,23 +260,17 @@ static void test_sim_size_scales_with_budget(void) {
   // generations it has left.
   MovegenBudget movegen_budget;
   movegen_budget_init(&movegen_budget, 15000);
-  assert(play_chooser_get_sim_size(&strategy, SIM_SIZE_BAG, 10000.0,
-                                   &movegen_budget)
-             .max_candidates == smallest.max_candidates);
-  assert(
-      play_chooser_get_sim_size(&strategy, SIM_SIZE_BAG, 0.0, &movegen_budget)
-          .plies == smallest.plies);
+  assert(get_sim_size(&strategy, 10000.0, &movegen_budget).max_candidates ==
+         smallest.max_candidates);
+  assert(get_sim_size(&strategy, 0.0, &movegen_budget).plies == smallest.plies);
   movegen_budget_init(&movegen_budget, 10000000);
-  assert(
-      play_chooser_get_sim_size(&strategy, SIM_SIZE_BAG, 0.0, &movegen_budget)
-          .max_candidates == untimed.max_candidates);
-  assert(
-      play_chooser_get_sim_size(&strategy, SIM_SIZE_BAG, 0.01, &movegen_budget)
-          .max_candidates == smallest.max_candidates);
+  assert(get_sim_size(&strategy, 0.0, &movegen_budget).max_candidates ==
+         untimed.max_candidates);
+  assert(get_sim_size(&strategy, 0.01, &movegen_budget).max_candidates ==
+         smallest.max_candidates);
   atomic_store(&movegen_budget.spent, 9999000);
-  assert(
-      play_chooser_get_sim_size(&strategy, SIM_SIZE_BAG, 0.0, &movegen_budget)
-          .max_candidates == smallest.max_candidates);
+  assert(get_sim_size(&strategy, 0.0, &movegen_budget).max_candidates ==
+         smallest.max_candidates);
 
   strategy.sim_plies = 3;
   assert(get_timed_sim_size(&strategy, 0.01).plies == 3);
@@ -277,6 +280,97 @@ static void test_sim_size_scales_with_budget(void) {
   strategy.sim_max_candidates = 7;
   assert(get_timed_sim_size(&strategy, 0.01).max_candidates == 7);
   assert(get_timed_sim_size(&strategy, 10000.0).max_candidates == 7);
+}
+
+static bool is_near(double value, double expected) {
+  return fabs(value - expected) < 1e-9;
+}
+
+// LAMC's search takes its share of what the inference left of the slice, cut so
+// that the rollouts keep 40% of the slice, and is left out if it is then under
+// 10% of it. The branches of a challenge decision go without LAMC and RLAMC.
+static void test_sim_plan_shares_the_slice(void) {
+  PlayChooserStrategy strategy = {.num_threads = 1};
+  strategy.sim_lamc_args.enabled = true;
+  strategy.sim_lamc_args.explore_share = 0.3;
+  strategy.sim_lamc_args.max_bag = SIM_SIZE_BAG;
+  const double left[] = {10.0, 6.0, 5.5, 5.0, 4.5, 1.0};
+  const double shares[] = {0.3, 0.3, 1.5 / 5.5, 0.2, 0.0, 0.0};
+  for (size_t left_idx = 0; left_idx < sizeof(left) / sizeof(left[0]);
+       left_idx++) {
+    const PlayChooserSimPlan plan =
+        play_chooser_plan_sim(&strategy, SIM_SIZE_BAG, 10.0, left[left_idx],
+                              /*choosing_play=*/true);
+    assert(is_near(plan.lamc_share, shares[left_idx]));
+    assert(!plan.use_rlamc && plan.min_play_iterations == 30);
+  }
+  // A small share that was not cut is kept.
+  strategy.sim_lamc_args.explore_share = 0.05;
+  assert(is_near(play_chooser_plan_sim(&strategy, SIM_SIZE_BAG, 10.0, 10.0,
+                                       /*choosing_play=*/true)
+                     .lamc_share,
+                 0.05));
+  strategy.sim_lamc_args.explore_share = 0.3;
+  assert(is_near(play_chooser_plan_sim(&strategy, SIM_SIZE_BAG, INFINITY,
+                                       INFINITY, /*choosing_play=*/true)
+                     .lamc_share,
+                 0.3));
+  assert(is_near(play_chooser_plan_sim(&strategy, SIM_SIZE_BAG + 1, 10.0, 10.0,
+                                       /*choosing_play=*/true)
+                     .lamc_share,
+                 0.0));
+
+  strategy.sim_rlamc_args.enabled = true;
+  const PlayChooserSimPlan rlamc_plan = play_chooser_plan_sim(
+      &strategy, SIM_SIZE_BAG, 10.0, 10.0, /*choosing_play=*/true);
+  assert(rlamc_plan.use_rlamc && rlamc_plan.min_play_iterations == 15);
+  const PlayChooserSimPlan branch_plan = play_chooser_plan_sim(
+      &strategy, SIM_SIZE_BAG, 10.0, 10.0, /*choosing_play=*/false);
+  assert(!branch_plan.use_rlamc && is_near(branch_plan.lamc_share, 0.0));
+  assert(branch_plan.min_play_iterations == 30);
+  assert(branch_plan.size.max_candidates == 30 && branch_plan.size.plies == 4);
+  strategy.sim_min_play_iterations = 7;
+  assert(play_chooser_plan_sim(&strategy, SIM_SIZE_BAG, 10.0, 10.0,
+                               /*choosing_play=*/true)
+             .min_play_iterations == 7);
+}
+
+// A share of a movegen budget is spent on its own, and then counts against the
+// whole.
+static void test_movegen_budget_share(void) {
+  MovegenBudget whole;
+  movegen_budget_init(&whole, 100);
+  MovegenBudgetShare share;
+  // Without a budget there is nothing to share.
+  gen_start_movegen_budget_share(&share, 10);
+  assert(gen_get_movegen_budget() == NULL);
+  gen_end_movegen_budget_share(&share);
+
+  (void)gen_set_movegen_budget(&whole);
+  gen_start_movegen_budget_share(&share, 30);
+  assert(gen_get_movegen_budget() == &share.budget);
+  assert(movegen_budget_get_left(gen_get_movegen_budget()) == 30);
+  atomic_store(&share.budget.spent, 31);
+  assert(gen_movegen_budget_spent());
+  gen_end_movegen_budget_share(&share);
+  assert(gen_get_movegen_budget() == &whole);
+  assert(!gen_movegen_budget_spent());
+  assert(movegen_budget_get_left(&whole) == 69);
+  // A share is never more than what is left, nor unlimited when that is none.
+  gen_start_movegen_budget_share(&share, 1000);
+  assert(movegen_budget_get_left(gen_get_movegen_budget()) == 69);
+  gen_end_movegen_budget_share(&share);
+  atomic_store(&whole.spent, 100);
+  gen_start_movegen_budget_share(&share, 1000);
+  assert(share.budget.limit == 1);
+  gen_end_movegen_budget_share(&share);
+  // A limit of 0 leaves the whole budget in place.
+  gen_start_movegen_budget_share(&share, 0);
+  assert(gen_get_movegen_budget() == &whole);
+  gen_end_movegen_budget_share(&share);
+  (void)gen_set_movegen_budget(NULL);
+  movegen_budget_init(&whole, 0);
+  assert(movegen_budget_get_left(&whole) == UINT64_MAX);
 }
 
 // The chooser's sims take the size its budget gives them.
@@ -2122,6 +2216,8 @@ void test_play_chooser(void) {
   test_game_timer();
   test_play_chooser_clock_budget();
   test_sim_size_scales_with_budget();
+  test_sim_plan_shares_the_slice();
+  test_movegen_budget_share();
   test_sim_uses_size_of_budget();
   test_sim_census_setting();
   test_own_settings();

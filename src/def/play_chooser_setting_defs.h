@@ -10,7 +10,7 @@
 #define PLAY_CHOOSER_SETTINGS(X)                                               \
   X(PC_RLAMC, "pcrlamc", SWITCH, 0, 0)                                         \
   X(PC_LAMC, "pclamc", SWITCH, 0, 0)                                           \
-  X(PC_LAMC_SHARE, "pclamcshare", DOUBLE, 0.01, 0.9)                           \
+  X(PC_LAMC_SHARE, "pclamcshare", DOUBLE, 0.01, 0.6)                           \
   X(PC_INFER, "pcinfer", SWITCH, 0, 0)                                         \
   X(PC_STEER, "pcsteer", SWITCH, 0, 0)                                         \
   X(PC_CENSUS, "pccensus", SWITCH, 0, 0)                                       \

@@ -290,6 +290,42 @@ bool gen_movegen_budget_spent(void) {
          atomic_load(&budget->spent) >= budget->limit;
 }
 
+uint64_t movegen_budget_get_left(const MovegenBudget *budget) {
+  if (budget == NULL || budget->limit == 0) {
+    return UINT64_MAX;
+  }
+  const uint64_t spent = movegen_budget_get_spent(budget);
+  return spent < budget->limit ? budget->limit - spent : 0;
+}
+
+void gen_start_movegen_budget_share(MovegenBudgetShare *share, uint64_t limit) {
+  MovegenBudget *whole = gen_get_movegen_budget();
+  share->whole = NULL;
+  if (limit == 0 || whole == NULL || whole->limit == 0) {
+    return;
+  }
+  // Charges the whole with what this thread made before the share.
+  (void)gen_set_movegen_budget(&share->budget);
+  const uint64_t left = movegen_budget_get_left(whole);
+  uint64_t share_limit = limit < left ? limit : left;
+  if (share_limit == 0) {
+    // A limit of 0 would be no limit.
+    share_limit = 1;
+  }
+  movegen_budget_init(&share->budget, share_limit);
+  share->whole = whole;
+}
+
+void gen_end_movegen_budget_share(MovegenBudgetShare *share) {
+  if (share->whole == NULL) {
+    return;
+  }
+  (void)gen_set_movegen_budget(share->whole);
+  atomic_fetch_add(&share->whole->spent,
+                   movegen_budget_get_spent(&share->budget));
+  share->whole = NULL;
+}
+
 // Counts one generation, and against the running command's limit and the
 // move's budget, if any. Off the hot path: see gen_count_movegen.
 __attribute__((noinline)) static void gen_account_movegen(MoveGen *gen) {
