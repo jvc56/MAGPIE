@@ -460,10 +460,13 @@ that bundle lost, we could not tell whether nesting was to blame.
   than it is. The results at 4, 16 and 60 ts cover 2 to 8, 8 to 30 and 30 to 120 ts. Longer
   than that is between Today and Nested. Shorter stays as today.
 - **Each solve also records its best play as it goes,** as it would stand if stopped there: at
-  0.4, 1, 2, 4 and 8 ts within the 16 ts solves, and at 1 and 2 within the 4 ts ones. Step 8
-  needs these, because a 1 minute clock gives a move only about 4.6 ts. They decide nothing
-  in this step. Only plays not judged already are added, by playouts alone if the timing
-  above shows that the full judges cost too much.
+  0.4, 1, 2, 4 and 8 ts within the 16 ts solves, at 1 and 2 within the 4 ts ones, and at 23,
+  29 and 35 within the 60 ts ones. A partly finished stage counts only where the solver
+  itself would have kept it. Step 8 needs these, because a 1 minute clock gives a move only
+  about 4.6 ts, and a 5 minute one about 23. They decide nothing in this step. Only plays not
+  judged already are added. If the timing above shows that the full judges cost too much
+  for them, playouts alone judge them, and step 8 then compares all the picks at that
+  position by playouts alone.
 - **Two judges count, equally.** Each scores only the plays that were picked:
 
   | Judge | How it works | Which setting it may favor |
@@ -674,13 +677,15 @@ early is worth only what later moves gain from it.
 - **One rule for every clock.** It is chosen by its average over the 1 and 5 minute clocks on
   one thread, which are also step 9's. The others show whether it does harm elsewhere:
   if it is more than 1 standard error behind the even split on one of them, that clock keeps
-  the even split. So do those still further, in thread-seconds, from the two that chose it.
+  the even split. So do shorter ones, if it was shorter than the two that chose the rule, or longer
+  ones, if it was longer, going by thread-seconds.
   Harm on the clock with an increment counts only for clocks with one.
 - **Live check of stopping (1 hour).** Run sims on fresh positions, a third each at 1, 4 and
   16 ts, until the stopping choice has stopped 300 at bags 5-12 and 300 at 13-86. Each
   sim notes its pick where stopping would end it, then runs its slice out, so one sim gives
   both picks. If the clock rule and the even split use different stopping choices, the same
-  sims check both. Changed picks are judged by 20,000 rollouts a play. Also check that the
+  sims check both, and each needs its own stops. If the hour gives fewer than 300, those there
+  are must do: the limit below gets stricter by itself. Changed picks are judged by 20,000 rollouts a play. Also check that the
   census still runs as often.
 - **How stopping passes:** the loss per stopped move must be shown to be under 0.02 win%:
   the upper end of its one-sided 95% range, not the average. There are about 9 stops a
