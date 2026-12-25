@@ -112,6 +112,7 @@
 #include "rack_draw.h"
 #include "rack_info_table_maker.h"
 #include "simmer.h"
+#include "task_watch.h"
 #include <assert.h>
 #include <ctype.h>
 #include <float.h>
@@ -513,6 +514,11 @@ struct Config {
   // A config contribute's tasks run in (config_create_for_contribute): its
   // autoplay prints no results, which go to the server instead.
   bool contribute_task;
+  // What contribute tells someone watching it of its tasks, and the settings
+  // file it reads when its command names none (config_set_contribute_run). Both
+  // are the caller's; NULL, and nothing is told, for a run no one watches.
+  TaskWatch *task_watch;
+  const char *contribute_settings_path;
   bool print_on_finish;
   bool show_game_with_moves;
   bool show_prompt;
@@ -6955,8 +6961,9 @@ void config_fill_autoplay_args(const Config *config,
   autoplay_args->num_forced_racks = num_forced_racks;
   autoplay_args->leavegen_max_games = config->leavegen_max_games;
   autoplay_args->leavegen_write_files = config->leavegen_write_files;
-  autoplay_args->move_observer = NULL;
-  autoplay_args->move_observer_data = NULL;
+  autoplay_args->move_observer =
+      config->task_watch ? task_watch_observe_move : NULL;
+  autoplay_args->move_observer_data = config->task_watch;
   // A seat with no cap of its own keeps -numplays' display count.
   for (int player_index = 0; player_index < 2; player_index++) {
     autoplay_args->position_play_caps[player_index] =
@@ -7159,6 +7166,39 @@ void config_fill_autoplay_args(const Config *config,
   }
 }
 
+void config_set_contribute_run(Config *config, TaskWatch *watch,
+                               const char *settings_path) {
+  config->task_watch = watch;
+  config->contribute_settings_path = settings_path;
+}
+
+// Tells whoever watches a contribute run what the task's games are played
+// with, once the task's settings are loaded.
+static void config_tell_watch_rules(const Config *config) {
+  if (!config->task_watch) {
+    return;
+  }
+  const int plies[2] = {config->p1_sim_plies, config->p2_sim_plies};
+  char *players[2];
+  for (int player_index = 0; player_index < 2; player_index++) {
+    players[player_index] =
+        plies[player_index] > 0
+            ? get_formatted_string("%d-ply sim", plies[player_index])
+            : string_duplicate("static");
+  }
+  StringBuilder *variant = string_builder_create();
+  string_builder_add_game_variant(variant, config->game_variant);
+  task_watch_set_rules(config->task_watch,
+                       players_data_get_data_name(config->players_data,
+                                                  PLAYERS_DATA_TYPE_KWG, 0),
+                       board_layout_get_name(config->board_layout),
+                       ld_get_name(config->ld), string_builder_peek(variant),
+                       players[0], players[1]);
+  string_builder_destroy(variant);
+  free(players[0]);
+  free(players[1]);
+}
+
 void config_autoplay(const Config *config, AutoplayResults *autoplay_results,
                      autoplay_t autoplay_type,
                      const char *num_games_or_min_rack_targets,
@@ -7172,6 +7212,7 @@ void config_autoplay(const Config *config, AutoplayResults *autoplay_results,
       config, &args, autoplay_type, num_games_or_min_rack_targets,
       games_before_force_draw_start, forced_racks, num_forced_racks);
   args.pat_gen_output_name = pat_gen_output_name;
+  config_tell_watch_rules(config);
   autoplay(&args, autoplay_results, error_stack);
 }
 
@@ -15830,6 +15871,17 @@ config_contribute_analyze_rack(Config *config, const char *rack_str,
   return ok;
 }
 
+// Tells whoever watches the run the best plays of the rack just analyzed.
+static void config_tell_watch_ranked_plays(const Config *config, bool simming) {
+  StringBuilder *plays = string_builder_create();
+  bool first = true;
+  autoplay_results_write_ranked_plays_json(
+      plays, &first, config->game, config->move_list,
+      simming ? config->sim_results : NULL, CONTRIBUTE_WATCHED_PLAYS, 0);
+  task_watch_finish_rack(config->task_watch, string_builder_peek(plays));
+  string_builder_destroy(plays);
+}
+
 // A task covers a *batch* of racks. One rack per task would spend a
 // claim/submit round trip on each, and the rack space runs to millions -- the
 // per-worker rate limit alone would cap a worker at well under a rack a second.
@@ -15959,6 +16011,7 @@ static char *config_contribute_opening_rack(Config *config,
     }
   }
 
+  config_tell_watch_rules(config);
   StringBuilder *sb = string_builder_create();
   bool first = true;
   json_write_object_start(sb);
@@ -15976,12 +16029,18 @@ static char *config_contribute_opening_rack(Config *config,
     if (i > 0) {
       string_builder_add_string(sb, ",");
     }
+    const bool watched =
+        config->task_watch &&
+        task_watch_start_rack(config->task_watch, rack_str, i, rack_count);
     if (!config_contribute_analyze_rack(
             config, rack_str, seed + (uint64_t)i, player, simming,
             candidates ? json_array_get(candidates, i) : NULL, sb,
             error_stack)) {
       string_builder_destroy(sb);
       return NULL;
+    }
+    if (watched) {
+      config_tell_watch_ranked_plays(config, simming);
     }
   }
 
@@ -16334,6 +16393,7 @@ Config *config_create_for_contribute(Config *parent, ErrorStack *error_stack) {
   }
   task_config->save_settings = false;
   task_config->contribute_task = true;
+  task_config->task_watch = parent->task_watch;
   // How this machine reads a rack info table, not what a task computes: the
   // bytes are the same either way. A contributor maps it unless its own
   // command says `-ritmmap false`: mapped, workers sharing a data directory
@@ -16445,6 +16505,9 @@ void impl_contribute(Config *config, const char *settings_path,
   ThreadControl *thread_control = config_get_thread_control(config);
   while (!contribute_should_stop(state) &&
          !contribute_interrupted(thread_control)) {
+    if (config->task_watch) {
+      task_watch_end_task(config->task_watch, contribute_get_completed(state));
+    }
     const char *job_type = NULL;
     const JsonValue *request = NULL;
     const contribute_claim_outcome_t outcome = contribute_claim_task(
@@ -16464,6 +16527,11 @@ void impl_contribute(Config *config, const char *settings_path,
       continue;
     }
 
+    if (config->task_watch) {
+      task_watch_start_task(config->task_watch,
+                            contribute_get_task_number(state),
+                            contribute_get_job_name(state), job_type);
+    }
     const char *task_data_paths = contribute_get_task_data_paths(state);
     config_contribute_use_data_paths(
         task_config,
@@ -16548,6 +16616,9 @@ void impl_contribute(Config *config, const char *settings_path,
   // the stop, not a failure to report.
   if (contribute_interrupted(thread_control)) {
     error_stack_reset(error_stack);
+  }
+  if (config->task_watch) {
+    task_watch_end_task(config->task_watch, contribute_get_completed(state));
   }
   contribute_state_destroy(state);
   config_destroy_for_contribute(task_config);
@@ -18993,9 +19064,11 @@ char *str_api_autoplay(Config *config, ErrorStack *error_stack) {
 }
 
 void execute_contribute(Config *config, ErrorStack *error_stack) {
-  impl_contribute(config,
-                  config_get_parg_value(config, ARG_TOKEN_CONTRIBUTE, 0),
-                  error_stack);
+  const char *settings_path =
+      config_get_parg_value(config, ARG_TOKEN_CONTRIBUTE, 0);
+  impl_contribute(
+      config, settings_path ? settings_path : config->contribute_settings_path,
+      error_stack);
 }
 
 char *str_api_contribute(Config *config, ErrorStack *error_stack) {

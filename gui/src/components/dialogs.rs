@@ -205,6 +205,7 @@ pub fn Dialogs() -> Element {
                     Dialog::Words => rsx! { crate::words::WordsDialog {} },
                     Dialog::BoardLayouts => rsx! { super::board_layouts::BoardLayoutsDialog {} },
                     Dialog::FollowWoogles => rsx! { crate::live::FollowWooglesDialog {} },
+                    Dialog::Contribute => rsx! { crate::contribute::ContributeDialog {} },
                     Dialog::Settings(section) => rsx! { super::settings::SettingsDialog { section } },
                     Dialog::Positions(ref positions) => rsx! { PositionsDialog { positions: positions.clone() } },
                     Dialog::Phony(ref phony) => rsx! { PhonyDialog { phony: (**phony).clone() } },

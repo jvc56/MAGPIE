@@ -19,6 +19,7 @@ pub enum Command {
     SaveAs,
     Share,
     Streaming,
+    Contribute,
     Analyze,
     ReopenSummary(RunId),
     Words,
@@ -42,7 +43,7 @@ pub enum Command {
 const REOPEN_SUMMARY: &str = "reopenSummary:";
 
 /// The commands with no data, by the id a native item has.
-const COMMAND_IDS: [(Command, &str); 23] = [
+const COMMAND_IDS: [(Command, &str); 24] = [
     (Command::NewGame, "newGame"),
     (Command::NewGameTab, "newGameTab"),
     (Command::OpenGcg, "openGcg"),
@@ -52,6 +53,7 @@ const COMMAND_IDS: [(Command, &str); 23] = [
     (Command::SaveAs, "saveAs"),
     (Command::Share, "share"),
     (Command::Streaming, "streaming"),
+    (Command::Contribute, "contribute"),
     (Command::Analyze, "analyze"),
     (Command::Words, "words"),
     (Command::Zen, "zen"),
@@ -108,6 +110,7 @@ impl AppState {
             Command::SaveAs => self.save_gcg_as(),
             Command::Share => show(Dialog::Share),
             Command::Streaming => show(Dialog::Settings(SettingsSection::Annotation)),
+            Command::Contribute => show(Dialog::Contribute),
             Command::Analyze => self.analyze_folder(),
             Command::ReopenSummary(run) => self.reopen_summary(Some(run)),
             Command::Words => show(Dialog::Words),
@@ -293,6 +296,14 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
     ]);
     if crate::platform::ANNOTATION {
         file.push(item(Command::Streaming, "Streaming mode…", None, true));
+    }
+    if crate::platform::CONTRIBUTE {
+        file.push(item(
+            Command::Contribute,
+            "Contribute to birdtest…",
+            None,
+            true,
+        ));
     }
     if !crate::platform::WEB {
         file.push(NativeEntry::Separator);

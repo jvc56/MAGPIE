@@ -27,7 +27,8 @@ alone between the comments "mac" and "/mac", or "not-mac" and "/not-mac"
 The menus are in the menu bar at the top of the screen. The **MAGPIEdx**
 menu has About MAGPIE, Check for updates…, Settings…, Lexicons…, Reset…
 and Quit; **File** has New game…, Open GCG…, Follow Woogles game…, Save
-GCG, Share…, Streaming mode…, Analyze… and Reopen summary; **View** has
+GCG, Share…, Streaming mode…, Contribute to birdtest…, Analyze… and Reopen
+summary; **View** has
 Anagram Search… and Zen mode; **Help** has Using MAGPIEdx and Keyboard
 shortcuts. **Settings ▸ Appearance** means MAGPIEdx ▸ Settings… and then
 Appearance.
@@ -342,6 +343,44 @@ The game opens in a tab of its own and updates as moves are played. A
 **Live** chip at the left of the status bar shows the follow; if you go
 back to an earlier turn, it offers the new turns, and × stops following.
 You can analyze a followed game as it is played.
+
+### Contributing to birdtest (desktop)
+
+[Birdtest](https://birdtest.org) tries out changes to MAGPIE by having
+many computers play games and analyze positions. Yours can help:
+
+1. Choose **MAGPIEdx ▸ Contribute to birdtest…**.
+2. Paste your **API key**, if you have a birdtest account and want the work
+   credited to you. Leave it empty to contribute anonymously.
+3. Choose how many **Threads** to give it. All but one of the computer's are
+   suggested, as for MAGPIEdx's own analysis. Give it fewer to leave more
+   for your own analysis and other programs.
+4. Click **Start contributing**.
+
+MAGPIE works through birdtest's tasks until you stop it or quit, downloading
+what a task needs. You can go on using MAGPIEdx. A **Contributing** chip at
+the left of the status bar shows that it is on; click it to see the task,
+to stop, or to follow along. Stopping hands the unfinished task back.
+
+**Follow on the board** shows the work in a tab of its own:
+
+- **Games** play out turn by turn, no faster than **Seconds a turn when
+  following**.
+- **Game pairs** show the first game and then the second, which is played
+  with the same tiles and the seats swapped. **Other game**, in the status
+  bar, switches between them.
+- **Opening racks** show the rack, then MAGPIE's best play, with its best
+  five plays in the Notes.
+
+When one is over, the next to start takes its place, so you see some of the
+work rather than all of it. Go back to an earlier turn and the board stays
+with that game until you return to its latest turn. × stops following;
+contributing goes on. Games in a lexicon you haven't installed can't be
+shown until you add it in **MAGPIEdx ▸ Lexicons…**.
+
+Your key is kept on this computer in `contribute.txt`, in the app's own
+folder, readable only by you. It isn't among the settings that **Export…**
+writes. To remove it, empty the box and start contributing again.
 
 ### Saving and sharing
 

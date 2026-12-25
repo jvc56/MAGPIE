@@ -140,6 +140,17 @@
 //              line's status prints it), and once it is done, output and
 //              error?
 //   commandStop -> {}: the command running stops
+//   contributeStart settings (the path of a contribute settings file) -> {}:
+//              claims and runs birdtest's tasks (contribute.h) in the
+//              background, on a handle of its own, until it is stopped or the
+//              server ends the run. What it says goes to the process's error
+//              stream, as the command line's does to the terminal.
+//   contributeStatus seen? -> running, error? (why the run ended), and once
+//              one has started, task {number, name, type}?, completed and
+//              follow?: the game, pair of games or opening rack followed
+//              (task_watch_add_json). With seen, the id of what was followed
+//              last (0 for nothing yet), the next to start is followed.
+//   contributeStop -> {}: the run stops, handing its task back
 //   pause      paused -> paused (false when nothing runs). A sim, endgame,
 //              pre-endgame solve or inference pauses in place: its workers
 //              stop at their next checkpoint and keep their results; a stop or

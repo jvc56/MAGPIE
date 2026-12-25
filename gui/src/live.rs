@@ -55,6 +55,8 @@ impl LiveGame {
 pub struct LiveStatus {
     /// The id of the game followed.
     pub game: Option<String>,
+    /// It is a contribution's to birdtest (contribute.rs), not woogles.io's.
+    pub contribution: bool,
     /// Bumped each time a follow starts or stops.
     pub generation: u64,
     pub message: String,
@@ -148,43 +150,16 @@ impl AppState {
             self.report("That isn't a woogles.io game's link or id.");
             return;
         };
-        // The game followed has a tab of its own, which it is shown in: the
-        // last game followed's, or an empty one, else a new one. A game of
-        // your own, one against MAGPIE or one Analyze game is going through
-        // keeps its tab. The new tab opens before the follow starts:
-        // leaving a tab stops its follow.
-        let live_tab = self.game_tabs.peek().live;
-        let followed_here = self.live.peek().tab == Some(live_tab);
-        let empty = self
-            .record
-            .peek()
-            .as_ref()
-            .is_none_or(|record| record.event_count() == 0);
-        let new_tab = self.playing_magpie() || self.reviewing_live() || !(followed_here || empty);
-        if new_tab && !self.can_change_tabs() {
-            self.note("Wait for the game to load, or MAGPIE to move, before following a game.");
+        if !self.follow_in_a_tab() {
             return;
         }
-        self.stop_following();
-        if new_tab {
-            self.new_game_tab_now();
-        }
-        // Out of a Summary tab's report, to the game.
-        {
-            let mut tabs = self.game_tabs.write();
-            let live = tabs.live;
-            tabs.shown = live;
-            tabs.touch(live);
-        }
-        // The clocks and Stop playing of a game against MAGPIE over here
-        // are no longer the game shown's.
-        self.play.set(None);
         let (mut updates, handle) = crate::platform::woogles::follow(Some(id.clone()));
         self.live_follow.set(Some(Rc::new(handle)));
         let generation = {
             let mut status = self.live.write();
             status.generation += 1;
             status.game = Some(id.clone());
+            status.contribution = false;
             status.tab = Some(self.game_tabs.peek().live);
             status.message = "Joining the game…".into();
             status.failed = false;
@@ -259,6 +234,41 @@ impl AppState {
         });
     }
 
+    /// Goes to the tab that a game followed is shown in, ending any follow:
+    /// whether it could. That is the last game followed's, or an empty one,
+    /// else a new one: a game of your own, one against MAGPIE or one Analyze
+    /// game is going through keeps its tab. The new tab opens before the
+    /// follow starts, as leaving a tab stops its follow.
+    pub(crate) fn follow_in_a_tab(mut self) -> bool {
+        let live_tab = self.game_tabs.peek().live;
+        let followed_here = self.live.peek().tab == Some(live_tab);
+        let empty = self
+            .record
+            .peek()
+            .as_ref()
+            .is_none_or(|record| record.event_count() == 0);
+        let new_tab = self.playing_magpie() || self.reviewing_live() || !(followed_here || empty);
+        if new_tab && !self.can_change_tabs() {
+            self.note("Wait for the game to load, or MAGPIE to move, before following a game.");
+            return false;
+        }
+        self.stop_following();
+        if new_tab {
+            self.new_game_tab_now();
+        }
+        // Out of a Summary tab's report, to the game.
+        {
+            let mut tabs = self.game_tabs.write();
+            let live = tabs.live;
+            tabs.shown = live;
+            tabs.touch(live);
+        }
+        // The clocks and Stop playing of a game against MAGPIE over here
+        // are no longer the game shown's.
+        self.play.set(None);
+        true
+    }
+
     /// Stops following; the game stays as it was.
     pub fn stop_following(mut self) {
         if let Some(handle) = self.live_follow.write().take() {
@@ -267,6 +277,7 @@ impl AppState {
         let mut status = self.live.write();
         status.generation += 1;
         status.game = None;
+        status.contribution = false;
         status.rule = None;
         status.message.clear();
         status.failed = false;
@@ -428,10 +439,25 @@ pub fn LiveChip() -> Element {
         .map_or(0, |record| record.event_count());
     let cursor = *state.cursor.read();
     let ahead = end.saturating_sub(cursor);
+    // A contribution's: which game or rack it is, and for a pair, its other
+    // game.
+    let (pair, shown_game) = {
+        let contributing = state.contributing.read();
+        let pair = status.contribution
+            && !status.failed
+            && contributing
+                .status
+                .follow
+                .as_ref()
+                .is_some_and(|work| work.games.len() == 2);
+        (pair, contributing.game)
+    };
     let label = if status.searching {
         "Finding the top game…".to_string()
-    } else if status.failed {
+    } else if status.failed && !status.contribution {
         "Live: error".to_string()
+    } else if status.ended && status.contribution {
+        "No longer contributing".to_string()
     } else if status.ended {
         "Game over".to_string()
     } else {
@@ -441,7 +467,21 @@ pub fn LiveChip() -> Element {
         div { class: "live-chip", role: "status",
             span { class: if status.ended || status.searching { "live-dot ended" } else { "live-dot" }, "aria-hidden": "true" }
             span { title: "{status.message}", "{label}" }
-            if follow_top && !status.searching {
+            if status.contribution && !status.ended {
+                span { class: "muted small", "· {status.message}" }
+            }
+            if pair {
+                button {
+                    class: "quiet",
+                    title: "Show the pair's other game: the same tiles, with the players' seats swapped",
+                    onclick: move |_| {
+                        let mut contributing = state.contributing;
+                        contributing.write().game = 1 - shown_game.min(1);
+                    },
+                    "Other game"
+                }
+            }
+            if follow_top && !status.searching && !status.contribution {
                 span { class: "muted small", title: "When this game ends, the top game being played then is followed", "{top_label}" }
             }
             if ahead > 0 {

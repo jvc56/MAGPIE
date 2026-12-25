@@ -578,7 +578,9 @@ impl MockTransport {
             "downloadStatus" => {
                 json!({"filesDone": 0, "files": 0, "bytesDone": 0, "bytes": 0, "finished": true})
             }
-            "cancelDownload" | "cancelWordmap" | "releaseTables" | "commandStop" => json!({}),
+            "cancelDownload" | "cancelWordmap" | "releaseTables" | "commandStop"
+            | "contributeStart" | "contributeStop" => json!({}),
+            "contributeStatus" => json!({"running": false, "completed": 0}),
             "command" if request["background"].as_bool() == Some(true) => json!({"started": true}),
             "command" => json!({"output": ""}),
             "commandStatus" => json!({"running": false, "status": "", "output": ""}),

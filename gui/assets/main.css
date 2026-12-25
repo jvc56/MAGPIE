@@ -5833,6 +5833,58 @@ th button.sort-header:hover,
   background: var(--loss);
 }
 
+/* Contributing to birdtest (contribute.rs). */
+.contribute-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.contribute-form {
+  display: grid;
+  gap: 10px;
+  width: min(560px, 100%);
+  margin-top: 14px;
+}
+
+.contribute-row {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+.contribute-row > input[type="number"] {
+  width: 80px;
+}
+
+.contribute-key,
+.contribute-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.contribute-key input {
+  flex: 1;
+  min-width: 0;
+}
+
+.contribute-form .contribute-hint {
+  margin: -4px 0 4px 212px;
+}
+
+.contribute-status {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.contribute-status p {
+  margin: 2px 0;
+}
+
 /* A woogles.io game followed live (live.rs). */
 /* As tall as the menus beside it, so it doesn't grow the top bar. */
 .status .live-chip {

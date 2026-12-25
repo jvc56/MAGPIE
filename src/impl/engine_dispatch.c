@@ -78,6 +78,7 @@
 #include "plain_static.h"
 #include "rack_draw.h"
 #include "rack_info_table_maker.h"
+#include "task_watch.h"
 #include "wmp_maker.h"
 #include "word_lookup.h"
 #include "xs_game.h"
@@ -318,6 +319,11 @@ struct MagpieEngine {
   // The rest of a line solved exactly (the solveLine request), on a handle of
   // its own, made on first use, so that the analysis keeps its results.
   Magpie *line_solver;
+  // A contribute run (the contributeStart request), on a handle of its own,
+  // what it is doing, and the path of its settings file.
+  Magpie *contribute;
+  TaskWatch *task_watch;
+  char *contribute_settings;
   // The lexicon a words request looked up last, when the game context
   // didn't hold it: its word graph and letter distribution, loaded once.
   char *words_lexicon;
@@ -366,6 +372,9 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->manifest_fetch = NULL;
   engine->command = NULL;
   engine->line_solver = NULL;
+  engine->contribute = NULL;
+  engine->task_watch = NULL;
+  engine->contribute_settings = NULL;
   engine->words_lexicon = NULL;
   engine->words_kwg = NULL;
   engine->words_ld = NULL;
@@ -440,6 +449,14 @@ void magpie_engine_destroy(MagpieEngine *engine) {
     magpie_await(engine->command);
     magpie_destroy(engine->command);
   }
+  if (engine->contribute) {
+    // The task under way is handed back to the server first.
+    magpie_stop_current_command(engine->contribute);
+    magpie_await(engine->contribute);
+    magpie_destroy(engine->contribute);
+  }
+  task_watch_destroy(engine->task_watch);
+  free(engine->contribute_settings);
   magpie_destroy(engine->line_solver);
   free(engine->words_lexicon);
   kwg_destroy(engine->words_kwg);
@@ -4510,6 +4527,94 @@ static void request_command_status(MagpieEngine *engine, StringBuilder *reply,
   json_write_object_end(reply);
 }
 
+// --- Contributing to birdtest ---------------------------------------------
+
+static bool contribute_is_running(const MagpieEngine *engine) {
+  return engine->contribute && magpie_get_thread_status(engine->contribute) ==
+                                   MAGPIE_THREAD_STATUS_STARTED;
+}
+
+static void request_contribute_start(MagpieEngine *engine,
+                                     const JsonValue *request,
+                                     StringBuilder *reply, int64_t id) {
+  if (contribute_is_running(engine)) {
+    write_error_reply(reply, id, "MAGPIE is contributing already.");
+    return;
+  }
+  const char *settings = json_get_string_or_null(request, "settings");
+  if (!settings || settings[0] == '\0') {
+    write_error_reply(reply, id, "No settings file was named.");
+    return;
+  }
+  if (engine->contribute) {
+    // A run's messages and results aren't the next one's.
+    magpie_await(engine->contribute);
+    magpie_destroy(engine->contribute);
+  }
+  engine->contribute =
+      magpie_create_with_options(engine->data_paths, NULL, false);
+  task_watch_destroy(engine->task_watch);
+  engine->task_watch = task_watch_create();
+  free(engine->contribute_settings);
+  engine->contribute_settings = string_duplicate(settings);
+  Config *config = cmd_api_get_config(engine->contribute);
+  if (config) {
+    config_set_contribute_run(config, engine->task_watch,
+                              engine->contribute_settings);
+  }
+  if (magpie_run_async_human_readable(engine->contribute, "contribute") !=
+      MAGPIE_SUCCESS) {
+    char *error = magpie_get_and_clear_error(engine->contribute);
+    write_error_reply(reply, id,
+                      error && error[0] != '\0' ? error
+                                                : "The run did not start.");
+    free(error);
+    return;
+  }
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_object_end(reply);
+}
+
+static void request_contribute_status(MagpieEngine *engine,
+                                      const JsonValue *request,
+                                      StringBuilder *reply, int64_t id) {
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  const bool running = contribute_is_running(engine);
+  json_write_raw_key(reply, "running", &first);
+  string_builder_add_string(reply, running ? "true" : "false");
+  if (engine->contribute && !running) {
+    const cmd_exit_code code = magpie_await(engine->contribute);
+    if (code != MAGPIE_SUCCESS && magpie_has_error(engine->contribute)) {
+      char *error = magpie_get_and_clear_error(engine->contribute);
+      json_write_string_field(reply, "error", error, &first);
+      free(error);
+    }
+  }
+  if (engine->task_watch) {
+    const int64_t seen = json_get_int64_or(request, "seen", -1);
+    if (seen >= 0) {
+      task_watch_want_next(engine->task_watch, seen);
+    }
+    task_watch_add_json(engine->task_watch, reply, &first);
+  }
+  json_write_object_end(reply);
+}
+
+static void request_contribute_stop(const MagpieEngine *engine,
+                                    StringBuilder *reply, int64_t id) {
+  if (contribute_is_running(engine)) {
+    magpie_stop_current_command(engine->contribute);
+  }
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_object_end(reply);
+}
+
 static void request_command_stop(const MagpieEngine *engine,
                                  StringBuilder *reply, int64_t id) {
   if (command_is_running(engine)) {
@@ -4607,6 +4712,12 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_command_status(engine, reply, id);
     } else if (strings_equal(type, "commandStop")) {
       request_command_stop(engine, reply, id);
+    } else if (strings_equal(type, "contributeStart")) {
+      request_contribute_start(engine, request, reply, id);
+    } else if (strings_equal(type, "contributeStatus")) {
+      request_contribute_status(engine, request, reply, id);
+    } else if (strings_equal(type, "contributeStop")) {
+      request_contribute_stop(engine, reply, id);
     } else {
       write_error_reply(reply, id, "Unknown request type.");
     }

@@ -106,6 +106,7 @@ pub fn StatusBar() -> Element {
                     "Streaming"
                 }
             }
+            crate::contribute::ContributeChip {}
             // MAGPIE's search for its move, in short: the Engine panel's
             // MAGPIE tab has the whole.
             if let Some(thinking) = magpie {

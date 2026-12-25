@@ -524,3 +524,182 @@ fn checks_for_a_newer_release() {
     assert!(refused.check_error.is_some(), "{refused:?}");
     assert!(refused.releases.is_none());
 }
+
+/// A stand-in for birdtest's server at 127.0.0.1: pairs of static games and
+/// opening racks by turns, for as long as they are asked for. Its URL, and
+/// the paths posted to it.
+fn serve_tasks(data: &str) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use sha2::{Digest, Sha256};
+    use std::io::{BufRead, BufReader, Read, Write};
+    let files: Vec<serde_json::Value> = [
+        ("kwg", "CSW21", "lexica/CSW21.kwg"),
+        ("klv", "CSW21", "lexica/CSW21.klv2"),
+        ("letterdist", "english", "letterdistributions/english.csv"),
+        ("layout", "standard15", "layouts/standard15.txt"),
+    ]
+    .iter()
+    .map(|(role, name, path)| {
+        let bytes = std::fs::read(format!("{data}/{path}")).expect("the data is there");
+        let digest: String = Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        serde_json::json!({"role": role, "name": name, "path": path, "sha256": digest,
+            "tarball_date": "20260925", "bytes": bytes.len(), "sources": []})
+    })
+    .collect();
+    let player = serde_json::json!({"name": "static", "lexicon": "CSW21", "leaves": "CSW21",
+        "recorder_type": "all", "sort_strategy": "equity", "num_plies": 0, "num_plays": 100,
+        "num_plies_recorded": 2, "num_plays_recorded": 10, "movegens_per_move": null,
+        "movegen_margin": 5.0, "use_wordmap": false, "use_rit": false, "use_wit": false,
+        "endgame_plies": 0, "peg_max_bag": 0});
+    let assignment = move |claims: usize| {
+        let mut request = serde_json::json!({"variant": "classic",
+            "letter_distribution": "english", "board_layout": "standard15",
+            "seed": claims.to_string(), "bingo_bonus": 50, "sim_cutoff": 0.005});
+        let more = if claims % 2 == 0 {
+            serde_json::json!({"job_type": "game_pairs", "num_games": 2,
+                "capture_positions": false, "capture_first_divergence": false,
+                "autoplay_static_bag": 0, "threading_mode": "igp",
+                "player1": player, "player2": player})
+        } else {
+            serde_json::json!({"job_type": "opening_rack", "racks": ["AEINRST", "QI"],
+                "player": player})
+        };
+        for (key, value) in more.as_object().unwrap() {
+            request[key] = value.clone();
+        }
+        serde_json::json!({"claim_token": format!("token-{claims}"), "job_id": "job",
+            "job_name": "a job", "max_task_seconds": 600, "min_magpie_version": "0.0.1",
+            "worker_uuid": "15f965d6-8be9-49cd-8942-78d3908fb51b",
+            "expected_data": {"algorithm": "sha256", "files": files, "derived": []},
+            "task_request": request})
+        .to_string()
+    };
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let posted = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = posted.clone();
+    std::thread::spawn(move || {
+        let mut claims = 0;
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request_line = String::new();
+            if reader.read_line(&mut request_line).is_err() {
+                continue;
+            }
+            let mut length = 0;
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).is_err() || header.trim().is_empty() {
+                    break;
+                }
+                if let Some((name, value)) = header.split_once(':') {
+                    if name.eq_ignore_ascii_case("content-length") {
+                        length = value.trim().parse().unwrap_or(0);
+                    }
+                }
+            }
+            let mut body = vec![0; length];
+            let _ = reader.read_exact(&mut body);
+            let path = request_line.split(' ').nth(1).unwrap_or("").to_string();
+            let reply = if path == "/api/worker/task" {
+                claims += 1;
+                assignment(claims)
+            } else {
+                r#"{"accepted": true, "status": "ok"}"#.to_string()
+            };
+            log.lock().unwrap().push(path);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            );
+        }
+    });
+    (url, posted)
+}
+
+/// Contributes to a stand-in for birdtest's server, following a pair of
+/// games and an opening rack, whose GCGs open as games, until it is stopped.
+#[test]
+fn contributing_is_followed_and_stops() {
+    let repo = repo();
+    let (url, posted) = serve_tasks(&format!("{repo}/data"));
+    // A folder with a space, which a command line would split.
+    let folder = std::env::temp_dir().join(format!("magpie contribute-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let settings = folder.join("contribute.txt");
+    std::fs::write(&settings, format!("server {url}\nthreads 1\n")).unwrap();
+    let mut config = desktop_config(vec![
+        folder.to_string_lossy().into_owned(),
+        format!("{repo}/data"),
+    ]);
+    config.engine_executable = Some(contract_engine());
+    let engine = block_on(Engine::connect(config)).expect("the engine starts");
+    assert_eq!(
+        block_on(engine.contribute_status(None)).unwrap(),
+        Default::default()
+    );
+    block_on(engine.start_contributing(&settings.to_string_lossy())).unwrap();
+    assert!(block_on(engine.start_contributing(&settings.to_string_lossy())).is_err());
+
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut seen = 0;
+    let (mut pairs, mut racks) = (0, 0);
+    while pairs == 0 || racks == 0 {
+        assert!(Instant::now() < deadline, "{:?}", engine.diagnostics());
+        let status = block_on(engine.contribute_status(Some(seen))).unwrap();
+        assert!(status.running, "{status:?} {:?}", engine.diagnostics());
+        let followed = status.follow.filter(|work| work.id != seen && work.over);
+        let Some(work) = followed else {
+            std::thread::sleep(Duration::from_millis(20));
+            continue;
+        };
+        seen = work.id;
+        if let Some(rack) = &work.rack {
+            assert!(["AEINRST", "QI"].contains(&rack.as_str()));
+            assert_eq!(work.count, 2);
+            assert!(!work.moves.is_empty());
+            let record = block_on(engine.import_gcg(&work.gcg, "CSW21", None)).unwrap();
+            assert_eq!(record.event_count(), 0);
+            racks += 1;
+        } else {
+            assert_eq!(work.games.len(), 2);
+            for game in &work.games {
+                assert!(game.over);
+                let record = block_on(engine.import_gcg(&game.gcg, "CSW21", None)).unwrap();
+                assert!(record.ended);
+                assert!(record.players[0].ends_with(" static"));
+            }
+            pairs += 1;
+        }
+    }
+
+    block_on(engine.stop_contributing()).unwrap();
+    let status = loop {
+        let status = block_on(engine.contribute_status(None)).unwrap();
+        if !status.running {
+            break status;
+        }
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(status.error, None);
+    assert_eq!(status.task, None);
+    assert!(status.completed > 0);
+    // What was claimed was all submitted or handed back.
+    let posted = posted.lock().unwrap();
+    let count = |path: &str| posted.iter().filter(|posted| *posted == path).count();
+    assert_eq!(count("/api/worker/result"), status.completed as usize);
+    assert_eq!(
+        count("/api/worker/task"),
+        count("/api/worker/result") + count("/api/worker/decline"),
+        "{posted:?}"
+    );
+    // The identity the server gave is kept for the next run.
+    assert!(std::fs::read_to_string(&settings).unwrap().contains("uuid 15f965d6"));
+    let _ = std::fs::remove_dir_all(&folder);
+}

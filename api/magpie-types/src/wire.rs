@@ -268,6 +268,18 @@ pub enum Request {
     },
     CommandStatus,
     CommandStop,
+    /// Runs birdtest's tasks in the background, with the contribute settings
+    /// file at `settings`.
+    ContributeStart {
+        settings: String,
+    },
+    /// How that run stands. `seen` is the id of the work followed last (0
+    /// for none yet), once the next to start is to be followed in its place.
+    ContributeStatus {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        seen: Option<u64>,
+    },
+    ContributeStop,
     Stop,
     Pause {
         paused: bool,

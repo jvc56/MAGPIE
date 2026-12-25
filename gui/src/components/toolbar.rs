@@ -111,6 +111,14 @@ pub fn TopBar() -> Element {
             act(Command::Streaming),
         )));
     }
+    if crate::platform::CONTRIBUTE {
+        game_items.push(Entry::Item(item(
+            "Contribute to birdtest…",
+            String::new(),
+            true,
+            act(Command::Contribute),
+        )));
+    }
     if !crate::platform::WEB {
         game_items.push(Entry::Heading("Analysis"));
         game_items.push(Entry::Item(item(

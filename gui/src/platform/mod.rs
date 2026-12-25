@@ -27,7 +27,7 @@ pub use desktop::{
     downloaded_data_bytes, engine_config, existing_file, file_created_ms, file_modified_ms,
     folder_files, forget_startup_link, has_text, launch, load_record, load_records, load_text,
     mobile_device, now_ms, quit, random_seed, read_file, remove_downloaded_data, remove_store,
-    remove_text, save_record, save_text, save_text_file, set_window_title, startup_link,
+    remove_text, save_private_text, save_record, save_text, save_text_file, set_window_title, startup_link,
     text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
 };
 #[cfg(target_arch = "wasm32")]
@@ -35,7 +35,7 @@ pub use web::{
     downloaded_data_bytes, engine_config, existing_file, file_created_ms, file_modified_ms,
     folder_files, forget_startup_link, has_text, launch, load_record, load_records, load_text,
     mobile_device, now_ms, quit, random_seed, read_file, remove_downloaded_data, remove_store,
-    remove_text, save_record, save_text, save_text_file, set_window_title, startup_link,
+    remove_text, save_private_text, save_record, save_text, save_text_file, set_window_title, startup_link,
     text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
 };
 
@@ -237,6 +237,10 @@ pub enum LiveUpdate {
 /// Whether this build can follow woogles.io games: desktop alone, since
 /// Woogles gives its socket token to no page on another site.
 pub const FOLLOW_WOOGLES: bool = cfg!(not(target_arch = "wasm32"));
+
+/// Whether the app can contribute to birdtest (contribute.rs): the engine's
+/// client for it isn't in the browser's build.
+pub const CONTRIBUTE: bool = cfg!(not(target_arch = "wasm32"));
 
 /// A lexicon's files in the user data folder (platform/lexicon_files.rs);
 /// the web keeps none of its own.
