@@ -14,7 +14,7 @@ use whatever comes next when you start.
 
 | Piece | Where people get it | Published by | When |
 | --- | --- | --- | --- |
-| Web app | https://magpie.birdtest.org | **Deploy web** workflow, run by hand from main with a new `web-vX.Y.Z` tag | Whenever you run it, independent of releases |
+| Web app | https://magpiedx.birdtest.org | **Deploy web** workflow, run by hand from main with a new `web-vX.Y.Z` tag | Whenever you run it, independent of releases |
 | Desktop app (installers) | The GitHub release `vX.Y.Z` | **Release GUI** workflow, started by pushing the tag | Hours after the tag is pushed |
 | Download page | https://jvc56.github.io/MAGPIE/ (beta testers: https://jvc56.github.io/MAGPIE/?beta) | **Download page** workflow, on any push to main that changes the page | Reads the releases live: never needs redeploying for a release |
 | Command line | The same GitHub release `vX.Y.Z` | **Release Windows/macOS/Linux** workflows, on the same tag | With the desktop app |
@@ -28,6 +28,10 @@ pre-release instead. To see it before a release has installers, run
 `python3 gui/download/preview.py --open`: it shows the page with sample
 releases, and a bar for picking the visitor's system and the release
 situation.
+
+The first browser version of MAGPIE (`wasmentry/`) stays up at
+https://magpie.birdtest.org, beside the new web app. The launch changes
+nothing there; it is [retired later](#worth-doing-later).
 
 ## How the beta works
 
@@ -65,10 +69,9 @@ update check, as long as its version is newer than theirs.
   `magpiedx`), and the
   repository has the secrets `CLOUDFLARE_API_TOKEN` and
   `CLOUDFLARE_ACCOUNT_ID` (Settings ▸ Secrets and variables ▸ Actions).
-- [ ] **Whoever runs birdtest.org's DNS is ready** to move
-  magpie.birdtest.org to the web app in step 2. It serves the first
-  browser version of MAGPIE (`wasmentry/`, from Birdtest's own hosting)
-  until then.
+- [ ] **Whoever runs birdtest.org's DNS is ready** to add a record for
+  magpiedx.birdtest.org in step 2. magpie.birdtest.org's record stays as
+  it is.
 - [ ] **GitHub Pages is on for the download page:** Settings ▸ Pages ▸
   Build and deployment ▸ Source: **GitHub Actions**.
 - [ ] **Immutable releases are off** (Settings ▸ General ▸ Releases). The
@@ -90,14 +93,15 @@ Merge #1090 into main once CI passes. Two things follow by themselves:
 
 - The **Download page** workflow publishes the page at
   https://jvc56.github.io/MAGPIE/. Until a release has installers, it says
-  no version has been released yet.
+  no version has been released yet. Its links to the web app work once
+  step 2 is done.
 - Nothing else goes live: the web app and the releases each wait for you.
 
 ## 2. Put the web app live
 
 The web app deploys to its Cloudflare Pages project, where you check it at
-the project's own address before magpie.birdtest.org, which people
-already use for the first browser version, moves to it.
+the project's own address before giving it its own,
+magpiedx.birdtest.org.
 
 1. **Optionally, check the build before deploying.** Every **Deploy web**
    run on a pull request uploads the site it built as the `web-site`
@@ -115,22 +119,17 @@ already use for the first browser version, moves to it.
    browser tests, deploys to Cloudflare Pages, and tags the commit.
 3. **Look it over at https://magpiedx.pages.dev** (the project's name, if
    you gave it another): it loads, and a sim runs.
-4. **Move magpie.birdtest.org to it.** In Cloudflare, open the Pages
+4. **Point magpiedx.birdtest.org at it.** In Cloudflare, open the Pages
    project ▸ **Custom domains** ▸ **Set up a custom domain**, and add
-   `magpie.birdtest.org`. Whoever runs birdtest.org's DNS then changes
-   its record (now Birdtest's CloudFront) to a CNAME to
-   `magpiedx.pages.dev`. Cloudflare shows the domain as **Active** once
-   it sees it, and the first browser version is gone from there.
+   `magpiedx.birdtest.org`. Whoever runs birdtest.org's DNS then adds a
+   CNAME record for `magpiedx`, to `magpiedx.pages.dev`. Cloudflare shows
+   the domain as **Active** once it sees it. Leave magpie.birdtest.org's
+   record alone.
 
 ### ⏸ Pause: check the web app
 
-At https://magpie.birdtest.org, in Chrome, Firefox and Safari, and on
+At https://magpiedx.birdtest.org, in Chrome, Firefox and Safari, and on
 a phone:
-
-- [ ] An old share link from the first browser version, such as
-  `https://magpie.birdtest.org/wasmentry/?xsp=…` or
-  `https://magpie.birdtest.org/releases/wasm-preview-v0.1.3/wasmentry/?xsp=…`,
-  opens its position in MAGPIEdx.
 
 - [ ] It loads, and the engine works: Moves lists plays, a sim runs and
   gets faster with threads (a missing cross-origin header shows as a very
@@ -139,9 +138,12 @@ a phone:
 - [ ] A game loads from the Load box (a Woogles or cross-tables id), and a
   GCG opens with Open GCG….
 - [ ] Analyze game runs and grades a few turns.
-- [ ] Share makes a link, and the link opens the position in a new window.
+- [ ] Share makes a link to magpiedx.birdtest.org, and the link opens the
+  position in a new window.
 - [ ] Reloading keeps the game and the settings.
 - [ ] Help ▸ Using MAGPIEdx opens, and its links work.
+- [ ] https://magpie.birdtest.org still opens the first browser version,
+  and one of its share links still opens there.
 
 A web fix doesn't wait for anything: merge it to main and run Deploy web
 again with the next version (`web-v0.1.1`).
@@ -243,7 +245,7 @@ Pick one:
 
 Either way, the release notes should point people at
 https://jvc56.github.io/MAGPIE/ for the app and
-https://magpie.birdtest.org for the web version.
+https://magpiedx.birdtest.org for the web version.
 
 ### ⏸ Pause: check the launch
 
@@ -256,9 +258,10 @@ https://magpie.birdtest.org for the web version.
 
 ## 7. Announce
 
-- Link the download page and the web app from the README (its
-  **Browser** badge and "In the browser" section already point at
-  magpie.birdtest.org, which now has MAGPIEdx).
+- Link the download page and the web app from the README: its
+  **Browser** badge and "In the browser" section point at
+  magpie.birdtest.org, the first browser version, so change them to
+  magpiedx.birdtest.org.
 - Tell people: the download page for the app, the web address for the
   browser, and where to report problems.
 - Later fixes: web fixes through Deploy web at any time; app fixes through
@@ -270,6 +273,16 @@ https://magpie.birdtest.org for the web version.
 
 None of these block the launch:
 
+- **Retiring the first browser version** at magpie.birdtest.org. Say so
+  there first, and point people at magpiedx.birdtest.org. Then add
+  `magpie.birdtest.org` to the same Pages project as a second custom
+  domain, and change its DNS record (now Birdtest's CloudFront) to a CNAME
+  to `magpiedx.pages.dev`. Its old share links, such as
+  `https://magpie.birdtest.org/wasmentry/?xsp=…` and
+  `https://magpie.birdtest.org/releases/wasm-preview-v0.1.3/wasmentry/?xsp=…`,
+  then open in MAGPIEdx: the web app already has the redirects
+  (`gui/public/_redirects`). Check one of each. What people saved in the
+  first version stays in their browser and doesn't move over.
 - **A `--prerelease` option for `scripts/release.py`**, so betas get the
   same checks, drafted notes and version bump as real releases, instead of
   steps 3 and 5 by hand.

@@ -62,7 +62,7 @@ SAMPLE_NOTES = """MAGPIE {version} for Windows, macOS and Linux: sample notes, m
 
 ## MAGPIEdx
 
-- **MAGPIEdx**, the desktop app, is new: download it for Windows, macOS or Linux, or use it in the browser at https://magpie.birdtest.org.
+- **MAGPIEdx**, the desktop app, is new: download it for Windows, macOS or Linux, or use it in the browser at https://magpiedx.birdtest.org.
 - Play MAGPIE as at a tournament, with clocks and challenges (#1090).
 - Analyze game grades every turn of a GCG, and Share makes a link to a position.
 
