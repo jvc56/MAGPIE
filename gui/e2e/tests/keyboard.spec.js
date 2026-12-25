@@ -62,6 +62,27 @@ test("Enter lists a typed move and Ctrl+Enter commits it", async ({ page }) => {
   await expect(page.locator("footer.status")).toContainText("Turn 2 of 2");
 });
 
+test("Return tiles takes back an entered play's tiles", async ({ page }) => {
+  const tiles = page.getByRole("group", { name: "Rack tiles" }).locator(".rack-tile");
+  await typeRack(page, "TSRNIEA");
+  await tabTo(page, "Move");
+  await page.keyboard.type("8H AT");
+  await page.keyboard.press("Enter");
+  const row = page.locator("table.choices tbody tr").filter({ hasText: "8H AT" }).first();
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  // The board shows the play, with its tiles gone from the rack.
+  await expect(tiles).toHaveCount(5);
+  await page.getByRole("button", { name: /^Return the tiles to the rack/ }).click();
+  await expect(tiles).toHaveCount(7);
+  await expect(row).not.toHaveAttribute("aria-selected", "true");
+  await expect(tiles.locator(".letter")).toHaveText(["A", "E", "I", "N", "R", "S", "T"]);
+  // Picked tiles aren't numbered.
+  await tiles.nth(0).click();
+  await tiles.nth(1).click();
+  await expect(page.locator(".rack-tile.held")).toHaveCount(2);
+  await expect(page.locator(".rack-tile .pick-order")).toHaveCount(0);
+});
+
 test("Enter lists a move the list doesn't have, at its rank", async ({ page }) => {
   // Plays: 15, from its chip under Moves, which opens a field to type in.
   await tabTo(page, /^Plays: /);

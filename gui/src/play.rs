@@ -313,16 +313,21 @@ impl GameClock {
     }
 }
 
-/// A clock's time: `24:59`, or in overtime `−0:42`. Time left shows the
-/// seconds begun (24:59 until a full 25 minutes have gone), overtime the
-/// seconds used.
+/// A clock's time: `24:59`, with an hour or more `9:59:32`, or in overtime
+/// `−0:42`. Time left shows the seconds begun (24:59 until a full 25
+/// minutes have gone), overtime the seconds used.
 pub fn clock_text(seconds: f64) -> String {
     let (sign, whole) = if seconds < 0.0 {
         ("\u{2212}", (-seconds).ceil() as u64)
     } else {
         ("", seconds.floor() as u64)
     };
-    format!("{sign}{}:{:02}", whole / 60, whole % 60)
+    let (hours, minutes, seconds) = (whole / 3600, whole / 60 % 60, whole % 60);
+    if hours > 0 {
+        format!("{sign}{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{sign}{minutes}:{seconds:02}")
+    }
 }
 
 /// `gcg` with a time penalty line for each player whose `penalties` is
@@ -1008,6 +1013,10 @@ mod tests {
         assert_eq!(clock_text(0.0), "0:00");
         assert_eq!(clock_text(-0.3), "\u{2212}0:01");
         assert_eq!(clock_text(-61.0), "\u{2212}1:01");
+        assert_eq!(clock_text(3599.9), "59:59");
+        assert_eq!(clock_text(3600.0), "1:00:00");
+        assert_eq!(clock_text(35_972.0), "9:59:32");
+        assert_eq!(clock_text(-3725.0), "\u{2212}1:02:05");
     }
 
     #[test]
