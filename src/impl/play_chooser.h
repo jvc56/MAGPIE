@@ -162,8 +162,8 @@ typedef struct PlayChooserStrategy {
   bool peg_nested;
   // PegArgs.first_win_intermediate.
   bool peg_first_win;
-  // Use either one, though not set above, where it was measured to help: with
-  // PLAY_CHOOSER_NESTING_MAX_BAG tiles in the bag or fewer and enough time.
+  // Use either one, though not set above, where it was measured to help (see
+  // play_chooser_nesting_helps).
   bool peg_nested_auto;
   bool peg_first_win_auto;
   // Assume the opponent's most harmful reply (PEG_OPP_PESSIMISTIC).
@@ -443,6 +443,11 @@ void play_chooser_start_new_game(PlayChooser *play_chooser);
 // late in the game even those are few.
 double play_chooser_predict_inference_seconds(const Move *move, int bag_letters,
                                               int num_threads);
+
+// Whether nesting and first-win early stages were measured to help a
+// pre-endgame solve with bag_letters tiles in the bag that may take this many
+// thread-seconds, INFINITY for no limit.
+bool play_chooser_nesting_helps(int bag_letters, double thread_seconds);
 
 // The time for a move.
 typedef struct PlayChooserMoveTime {

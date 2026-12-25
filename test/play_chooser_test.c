@@ -825,6 +825,13 @@ static void test_report_of_pre_endgames(void) {
 // On auto a pre-endgame nests, with first-win early stages, given little in the
 // bag and enough time. Each setting controls only its own.
 static void test_pre_endgame_nests_on_auto(void) {
+  for (int bag_letters = PEG_MIN_BAG; bag_letters <= PEG_MAX_BAG;
+       bag_letters++) {
+    const double least_seconds = bag_letters <= 2 ? 2.0 : 120.0;
+    assert(!play_chooser_nesting_helps(bag_letters, 0.99 * least_seconds));
+    assert(play_chooser_nesting_helps(bag_letters, least_seconds));
+    assert(play_chooser_nesting_helps(bag_letters, INFINITY));
+  }
   if (BOARD_DIM != 15) {
     return;
   }

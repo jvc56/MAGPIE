@@ -11,7 +11,7 @@ read all of this file first, then start from
 | Step | State | Result |
 |---|---|---|
 | 1. Fixes, tools and speed | Done | Fixes and tools in. [What was measured](#what-step-1-measured). Steering could not finish on moves under about 100 ts and took a quarter of them; it now runs only if it can |
-| 2. Pre-endgame and endgame | Not started | |
+| 2. Pre-endgame and endgame | Done | [What was measured](#what-step-2-measured). Nesting and first-win early stages are on: at bags 1-2 from 2 ts (+0.94 ± 0.30 win% in close positions, 3.1 standard errors) and at bags 3-4 from 120 ts (+1.49 ± 0.53, 2.8). No sims at bags 1-4 (never better, and 4.0 ± 1.0 worse at bags 1-2). Endgames keep solving for spread |
 | 3. Inference | Not started | |
 | 4. LAMC | Not started | |
 | 5. Sim size | Not started | |
@@ -104,8 +104,8 @@ Terms used below:
 | Run past the slice, and how far | Never | How likely more time is to change the pick, time set aside for later moves | 8 |
 | Opening book | Only if the user turns on autoplay's `-book`, which plays before PlayChooser is asked | First turn, book loaded | 7 |
 | Solver: static, sim, pre-endgame, endgame | Pre-endgame at every bag of 1-4 | Bag, ts | 2 |
-| Pre-endgame: nesting, and its schedule | Off | Bag, ts | 2 |
-| Pre-endgame: first-win early stages | Off | Bag, ts | 2 |
+| Pre-endgame: nesting, and its schedule | Off; since step 2 on from 2 ts at bags 1-2 and 120 ts at 3-4 | Bag, ts | 2 |
+| Pre-endgame: first-win early stages | Off; since step 2 on with nesting | Bag, ts | 2 |
 | Pre-endgame: opponent model | Best reply on what they can see; the `peg` command assumes the worst case | Bag, ts | 2 |
 | Pre-endgame: which plays to consider | All; the `peg` command only takes those that leave at most 1 tile | Bag, ts | 2 |
 | Endgame: settle win or loss first, then spread | Spread only | Ts; only when choosing a move | 2 |
@@ -595,6 +595,73 @@ that bundle lost, we could not tell whether nesting was to blame.
   Challenge decisions keep exact spreads.
 - **Memory:** a bag-4 solve has run out of memory on the test laptop (15 GB). Use small
   tables and fewer positions at once.
+
+#### What step 2 measured
+
+On the i7-1250U with 12 threads busy, one position a thread, at commit `f8ee7f60`. Win% in
+close positions, with standard errors.
+
+**Nesting and first-win early stages, against today's:**
+
+| Bag | Time | Positions | Gain | Standard errors | Changed |
+|---|---|---|---|---|---|
+| 1-2 | 1 ts | 200 | +0.95 ± 0.47 | 2.0 | 8 |
+| 1-2 | 2 ts | 200 | +0.74 ± 0.36 | 2.1 | 9 |
+| 1-2 | 4 ts | 200 | +0.72 ± 0.41 | 1.7 | 11 |
+| **1-2** | **16 and 60 ts** | **200** | **+0.94 ± 0.30** | **3.1** | **37** |
+| 3-4 | 16 ts | 80 | +0.27 ± 0.19 | 1.5 | 5 |
+| 3-4 | 60 ts | 80 | +0.15 ± 0.34 | 0.5 | 12 |
+| 3-4 | 240 ts | 116 | +1.24 ± 0.54 | 2.3 | 44 |
+| 3-4 | 600 ts | 116 | +1.75 ± 0.56 | 3.1 | 50 |
+| **3-4** | **240 and 600 ts** | **116** | **+1.49 ± 0.53** | **2.8** | **51** |
+
+- **Bags 1-2** pass, so both are on from 8 ts, and 4 ts is far enough ahead to take in 2 to 8.
+  8 of the positions at bag 1 had a complete solve that did not finish. Without
+  them the gain is +0.72 ± 0.26, or 2.8 standard errors.
+- **Bags 3-4** pass, so both are on from 120 ts. 60 ts is not 1 standard error ahead, so shorter
+  moves stay as they were. At 80 positions the gain was +1.26 ± 0.60, or 2.1, so 36 were
+  added. Adding positions only after a promising result makes a chance pass a little more
+  likely than 2.8 suggests. The 36 alone gave +2.01 ± 1.05.
+- **The judges agree at bags 3-4:** +1.67 ± 0.51 by the solve and +1.32 ± 0.58 by playouts. The
+  worst-case opponent gave +1.62 ± 0.66. Most of the gain is at bag 3: +2.46 ± 0.97, against
+  +0.52 ± 0.37 at bag 4.
+- **Per game** this is worth about 0.05 win% at bags 1-2 and 0.15 at 3-4, taking each bag size
+  to come up 0.125 times a player a game, as at 5-8.
+- **At 600 ts most nested solves were still in a stage** when the time ran out: 44 of 58 at bag 3
+  and 48 of 58 at bag 4, against 13 and 12 of today's.
+
+**The other two, against today's:**
+
+| Bag | Time | `peg` command | Sim |
+|---|---|---|---|
+| 1-2 | 4 ts | +0.29 ± 0.47 | -2.95 ± 0.94 |
+| 1-2 | 16 ts | +0.68 ± 0.47 | -3.76 ± 1.01 |
+| 1-2 | 60 ts | +0.10 ± 0.44 | -4.33 ± 1.02 |
+| 3-4 | 16 ts | -0.40 ± 0.60 | -0.29 ± 0.41 |
+| 3-4 | 60 ts | -1.41 ± 0.77 | -1.25 ± 0.39 |
+
+Neither comes near the 3 standard errors it needed, so pre-endgames are always solved, over
+every play and against a best-reply opponent.
+
+**Endgames, win or loss first against spread only,** on those of 1,000 positions that did not
+finish in the time:
+
+| Time | Positions | Spread | Value, in standard errors |
+|---|---|---|---|
+| 0.25 ts | 556 | -1.47 ± 0.21 | -7.0 |
+| 1 ts | 414 | -2.04 ± 0.30 | -6.6 |
+| 4 ts | 279 | -2.50 ± 0.41 | -5.8 |
+| 16 ts | 165 | -2.73 ± 0.56 | -4.6 |
+
+It never changed who won and lost points, so endgames keep solving for spread. The judge did not
+finish at 4 positions, which changes nothing here.
+
+**Picks read off a longer solve** matched 281 of 288 solves really stopped at 4 or 16 ts. Two
+solves stopped at the same time differ about as often, 6 in 288.
+
+**Memory:** 8 and 12 bag-3 positions at once ran out at a cap of 10 GB. One position took 0.7
+to 1 GB as a rule and up to 2.5 GB, late in its playouts. What takes it was not found. One
+process a position, at most 10 at once, stayed within 15 GB.
 
 ### 3. Inference (about 3 hours)
 

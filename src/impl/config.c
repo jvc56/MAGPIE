@@ -1480,8 +1480,8 @@ static const char
         [PLAY_CHOOSER_SETTING_PC_PEG_NESTED] =
             "Sets whether PlayChooser's pre-endgame solver nests. It then "
             "looks ahead again after plays that leave tiles in the bag. Auto "
-            "is on with 1 or 2 tiles in the bag and at least 2 seconds on one "
-            "thread, or as much on more.",
+            "is on from 2 seconds on one thread, or as much on more, with 1 or "
+            "2 tiles in the bag, and from 120 with 3 or 4.",
         [PLAY_CHOOSER_SETTING_PC_PEG_FIRST_WIN] =
             "Sets whether PlayChooser's early pre-endgame stages are "
             "first-win. They then find out who wins, and not by how much. "

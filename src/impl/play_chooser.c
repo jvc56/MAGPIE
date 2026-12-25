@@ -152,11 +152,13 @@ static const double PLAY_CHOOSER_MIN_ENDGAME_BUDGET_SECONDS = 0.25;
 // With PlayChooserStrategy.peg_limit_tiles_left, the most tiles a play may
 // leave in the bag, as for the peg command.
 enum { PLAY_CHOOSER_PEG_MAX_TILES_LEFT = 1 };
-// With PlayChooserStrategy.peg_nested_auto and peg_first_win_auto, the most
-// tiles in the bag for either, the fewest thread-seconds, and the movegens a
-// pre-endgame solve makes in one of those.
-enum { PLAY_CHOOSER_NESTING_MAX_BAG = 2 };
-static const double PLAY_CHOOSER_NESTING_MIN_THREAD_SECONDS = 2.0;
+// With PlayChooserStrategy.peg_nested_auto and peg_first_win_auto, the fewest
+// thread-seconds for either: with up to PLAY_CHOOSER_NESTING_SMALL_BAG tiles in
+// the bag, and with more.
+enum { PLAY_CHOOSER_NESTING_SMALL_BAG = 2 };
+static const double PLAY_CHOOSER_NESTING_SECONDS_SMALL_BAG = 2.0;
+static const double PLAY_CHOOSER_NESTING_SECONDS_LARGE_BAG = 120.0;
+// The movegens a pre-endgame solve makes in a thread-second.
 static const double PLAY_CHOOSER_PEG_MOVEGENS_PER_THREAD_SECOND = 1.2e5;
 // The share of an endgame's time that finds out whether it is won, with
 // PlayChooserStrategy.endgame_win_first.
@@ -1845,14 +1847,17 @@ static void play_chooser_resume_peg(PegArgs *peg_args, double seconds,
   peg_result_destroy(&resumed_result);
 }
 
-// Whether nesting and first-win early stages were measured to help a
-// pre-endgame solve with this much in the bag and budget_seconds, zero for no
-// limit.
-static bool play_chooser_nesting_helps(const PlayChooserStrategy *strategy,
-                                       int bag_letters, double budget_seconds) {
-  if (bag_letters > PLAY_CHOOSER_NESTING_MAX_BAG) {
-    return false;
-  }
+bool play_chooser_nesting_helps(int bag_letters, double thread_seconds) {
+  return thread_seconds >= (bag_letters <= PLAY_CHOOSER_NESTING_SMALL_BAG
+                                ? PLAY_CHOOSER_NESTING_SECONDS_SMALL_BAG
+                                : PLAY_CHOOSER_NESTING_SECONDS_LARGE_BAG);
+}
+
+// The thread-seconds a pre-endgame solve of budget_seconds, zero for no limit,
+// may take within what is left of the move's movegen budget.
+static double
+play_chooser_get_peg_thread_seconds(const PlayChooserStrategy *strategy,
+                                    double budget_seconds) {
   double thread_seconds = INFINITY;
   if (budget_seconds > 0.0) {
     thread_seconds =
@@ -1865,7 +1870,7 @@ static bool play_chooser_nesting_helps(const PlayChooserStrategy *strategy,
                           (double)movegens_left /
                               PLAY_CHOOSER_PEG_MOVEGENS_PER_THREAD_SECOND);
   }
-  return thread_seconds >= PLAY_CHOOSER_NESTING_MIN_THREAD_SECONDS;
+  return thread_seconds;
 }
 
 // Solve the pre-endgame for the player on turn within the time budget,
@@ -1899,8 +1904,9 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
   thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
   const bool nesting_helps =
       !greedy_only &&
-      play_chooser_nesting_helps(strategy, peg_compute_bag_size(game),
-                                 budget_seconds);
+      play_chooser_nesting_helps(
+          peg_compute_bag_size(game),
+          play_chooser_get_peg_thread_seconds(strategy, budget_seconds));
   const bool nested =
       !greedy_only && (strategy->peg_nested ||
                        (strategy->peg_nested_auto && nesting_helps));
