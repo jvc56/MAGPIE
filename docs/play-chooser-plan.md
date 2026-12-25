@@ -8,8 +8,12 @@ think and whether to sim or to solve the position. Autoplay uses it for timed ga
 and MAGPIEdx uses it when someone plays against MAGPIE.
 
 **Goal:** PlayChooser should use everything MAGPIE knows about the position and the
-clock to set everything that affects strength. All tests start from main with
-[#1150](https://github.com/jvc56/MAGPIE/pull/1150), so they include its speedups.
+clock to set everything that affects strength.
+
+**Starting point:** main at 68652cbb9, called "today" below. It has
+[#1150](https://github.com/jvc56/MAGPIE/pull/1150), which made PlayChooser's sims
+faster, and [#1151](https://github.com/jvc56/MAGPIE/pull/1151), which changed which plays
+a sim can rule out and when it can stop. All tests are run on it.
 
 **Rule for every change:** if a test does not show that a change helps, today's
 behavior stays. The few exceptions are listed under "What ships without a proven
@@ -26,6 +30,9 @@ Terms used below:
 - **Steering:** a short sim that makes an inference more accurate (`-isteer`).
 - **Nesting:** in the pre-endgame solver, looking ahead again after plays that leave
   tiles in the bag.
+- **Slice:** the time PlayChooser plans to spend on a move.
+- **Decided game:** one where the score and the tiles left make every play a near-certain
+  win, or every play a near-certain loss.
 - **±:** one standard error.
 
 ## What is wrong today
@@ -36,9 +43,11 @@ Terms used below:
 | **Short pre-endgames stop at a quick first pass** | At 60 s on 10 threads, most bag 3-4 solves finished only that pass. A sim might choose better |
 | **The bag is miscounted when the opponent's rack is hidden,** as in MAGPIEdx: the count includes their 7 tiles | #1112 found every bag 1-4 move of two matches simmed instead of solved. Fixed only on the GUI branch; autoplay is not affected |
 | **Inference has no time limit** | One opening exchange took 16.6 s on a 1 s move |
-| **Sims never stop early,** even when one play is clearly best | Code. The time could go to harder moves |
+| **Sims almost never stop early,** even when one play is clearly best | PlayChooser turns the stopping rule off. Since #1151 a sim still ends if every other play is dominated, or similar to the best one and shown to be close to it, which is rare |
+| **A hard move gets no more time than an easy one** | Code. Every sim ends at its slice |
 | **The clock is split evenly** over the plays expected to be left; nothing is saved on purpose | Code |
-| **Sizes, LAMC and RLAMC were tuned before the census** and with inference off | #1150: with PAT, sims of 2 s gain 33-39% at bag 5-12, 52-82% at 13-30, 24-76% at 31-60 |
+| **The score plays no part** in how long to think | Code. In a decided game a sim runs to its limit to separate plays that win equally often |
+| **Sizes, LAMC and RLAMC were tuned before the census and #1151,** with inference off | #1150: with PAT, sims of 2 s gain 33-39% at bag 5-12, 52-82% at 13-30, 24-76% at 31-60. #1151: similar plays now get rollouts too |
 
 ## Inputs and outputs
 
@@ -50,11 +59,12 @@ Terms used below:
 | Increment, and the overtime at which the game is lost (MAGPIEdx) | Not used | How much to save, counting time still to come |
 | Fixed time a move, instead of a clock | Used as is | Same; no reason to stop early |
 | Threads | Sim size | Everything that depends on time, converted separately for each solver if they scale differently |
+| Score | Only inside the sims and solvers | How soon a sim may stop, and how large a slice the move gets |
 | Tiles in the bag | Solver, plays left | Also clock split, inference, sim size, LAMC, RLAMC |
 | Whether the opponent's rack is known, and any tiles returned after a phony | Skips inference; given to the sim only | Also given to the pre-endgame solver |
 | Opponent's last play: type and tiles kept | Infer unless it was a pass | Predict what the inference costs, and skip it if that is too much of the move |
 | What earlier inferences carried over | Used, but lost whenever an inference is skipped | Count that loss before skipping |
-| How the sim is going: how clear the best play is | Not used | Stop early when a clock is running |
+| How the sim is going: how clear the best play is, and how much better any other could still be | Almost not used (see "What is wrong today") | Stop early, or run past the slice, when a clock is running |
 | How fast this position sims | Not used | Set the sim's size, if step 1 shows it transfers better than seconds |
 | First turn of the game, and an opening book for the lexicon | Autoplay's `-book` only, off by default | Use the book before any search |
 | Move generations left (`-movebudget`) | Stops the search, but decides nothing; #1148 uses it for sim size | Everything that depends on time, alone or with a time limit (see "Budget-only mode") |
@@ -66,8 +76,9 @@ Terms used below:
 
 | Output | Today (#1150) | Inputs that will decide it | Step |
 |---|---|---|---|
-| Seconds for this move, and time saved for later | Clock left / plays left | Total clock, bag, threads | 8 |
-| Stop early | Never | How clear the best play is, clock running | 8 |
+| Slice: seconds for this move, and time saved for later | Clock left / plays left | Total clock, bag, score, threads | 8 |
+| Stop early | Almost never | How clear the best play is, how much better another could be, score, bag, clock running | 8 |
+| Run past the slice, and how far | Never | How likely more time is to change the pick, time set aside for later moves | 8 |
 | Opening book | Only if the user turns on autoplay's `-book`, which plays before PlayChooser is asked | First turn, book loaded | 7 |
 | Solver: static, sim, pre-endgame, endgame | Pre-endgame at every bag of 1-4 | Bag, ts | 2 |
 | Pre-endgame: nesting, and its schedule | Off | Bag, ts | 2 |
@@ -81,7 +92,7 @@ Terms used below:
 | Plays and plies | By ts: 15 x 2, 30 x 4, 60 x 4, 100 x 5 | Ts, bag, and whether LAMC is on | 5 |
 | Search: RLAMC | Only if the user turns it on | Ts, bag | 6 |
 | LAMC's share of the time | 30% if the user turns LAMC on | Stays at 30% | - |
-| Minimum rollouts a play | 30 | Stays at 30 | - |
+| Minimum rollouts a play | 30 | Stays at 30; 15 with RLAMC, as #1148 measured. #1151's new default of 1 is for ordinary sims | - |
 | Census | #1150's automatic rule | Same rule | - |
 
 ### PlayChooser's own settings
@@ -120,7 +131,9 @@ player, such as `-pcrlamc1` and `-pcrlamc2`, so autoplay can compare two version
 | Minimum rollouts a play | `-pcminrollouts` (number) | `-minplayiterations`, `-mi1` |
 | Opening book | `-pcbook` | `-book` |
 | Saving time for later | `-pcsave`; `false` is the even split | None |
-| Stopping early | `-pcstop` | `-scondition`, `-sc1` |
+| Stopping early | `-pcstop` | `-scondition`, `-sc1`, `-threshold` |
+| How much better another play may still be when a sim stops | `-pcstopmargin` (number) | `-prunemargin`, `-certainmargin` |
+| Running past the slice | `-pcoverrun` | None |
 | Pre-endgame solver instead of a sim | `-pcpeg` | `-pegbag1` |
 | Pre-endgame: nesting | `-pcpegnested` | `-pegnested` |
 | Pre-endgame: first-win early stages | `-pcpegfirstwin` | None |
@@ -139,6 +152,8 @@ player, such as `-pcrlamc1` and `-pcrlamc2`, so autoplay can compare two version
 - **Still shared with ordinary play,** because they describe the player or what
   counts as a good result, not how to search: the lexicon, leaves, PAT, win% and
   spread weights, and the inference margin and temperatures.
+- **#1151's other limits stay at their defaults** in PlayChooser, as today, whatever
+  `-prunesamples` and `-cutoff` say.
 - **This changes existing commands.** `-pc1 60000 -rlamc true` no longer gives an
   RLAMC player; `-pc1 60000 -pcrlamc1 true` does. The help and README will say so.
 - **In MAGPIEdx** every one is `auto` unless the user changes it there.
@@ -162,7 +177,7 @@ is in two parts:
 | Belief network | Follows its own switch | Add `-pcbelief`. `auto` uses the network where it fits, since it guesses people better than MAGPIE's own inference does |
 | Bag count with the human's rack hidden | Already fixed there (#1112) | Main takes the same fix, so both agree |
 | Tiles seen in a phony | Reach the sim only | Main: they also reach the pre-endgame solver |
-| Saving time, stopping early | `choose` gets only the time used and the total | Pass the increment, and the overtime at which the game is lost, so that saving time counts them |
+| Saving time, stopping early, running past the slice | `choose` gets only the time used and the total | Pass the increment, and the overtime at which the game is lost, so that saving time counts them |
 | Seconds a move in untimed games | The app picks them by guessing sim, pre-endgame or endgame from the bag | Pass the seconds for each stage, so PlayChooser's own choice gets the right one (see "Untimed games") |
 | The panel showing what MAGPIE is doing | Shows the app's guess | `choose` reports what PlayChooser really did: solver, sizes, LAMC, RLAMC, inference, book |
 | The user's control | "Deeper rollouts (RLAMC)" switch for MAGPIE's play | Automatic, On or Off for RLAMC, inference, belief network and opening book. The rest stay automatic |
@@ -188,8 +203,9 @@ picks the move there, within time limits from the analysis settings:
 - **Late sims keep the longer limit** whether or not PlayChooser picks RLAMC. Today
   the app gives it only when RLAMC is on, so a sim without RLAMC would drop to 15 s
   and MAGPIE could play worse there than it does now.
-- **Saving time and stopping early do nothing,** because there is no clock to save.
-  All the other features apply.
+- **Saving time, stopping early and running past the slice do nothing,** because there
+  is no clock to save. The limits above are never exceeded. All the other features
+  apply.
 
 ### How RLAMC is decided
 
@@ -207,7 +223,8 @@ picks the move there, within time limits from the analysis settings:
 - At bags 6 and 7, RLAMC showed no gain even with 240 ts, so `auto` does not use it
   above 5 tiles on moves of ordinary length.
 - **Very long late sims are separate.** An untimed game in MAGPIEdx gives them 180 s,
-  about 2,000 ts on 11 threads, and uses RLAMC. Step 6 tests that too.
+  about 2,000 ts on 11 threads, and uses RLAMC. That stays as it is, and is not tested
+  (see step 6).
 
 ### Left alone on purpose
 
@@ -224,19 +241,23 @@ picks the move there, within time limits from the analysis settings:
 ### Order of the decisions
 
 1. On the first turn of the game, use the opening book if it has this rack.
-2. Decide the seconds for this move from the clock.
+2. Decide the slice for this move from the clock, the bag and the score, and the most it
+   may run to.
 3. Pick the solver from the bag and the time, before starting any of them.
 4. For a sim: infer, or skip it if the predicted cost does not fit.
 5. Pick ordinary, LAMC or RLAMC, then plays and plies, from the time left.
 6. Run LAMC's search and build the census.
-7. Roll out until the time is up or the answer is clear.
+7. Roll out until nothing left to learn matters, or the slice is over. A hard move may
+   go on past its slice, up to its limit.
 
 **One shared time limit.** Steering, LAMC and the census each have their own
 limit today (25%, 30% and 25% of what is left at the time), and the census figure
 is a forecast, not a cap. In the plan, inference may use the share that step 3
 picks, not counting steering, which gets its own limit, also from step 3.
 Rollouts always keep at least 40% of the move. LAMC, then the census, are cut to
-fit. Steps 3 to 6 run with this rule on, so their results include it.
+fit. Steps 3 to 6 run with this rule on, so their results include it. All these shares,
+and the sim's size, are worked out from the slice. Time past the slice goes only to more
+rollouts.
 
 ### Budget-only mode
 
@@ -260,15 +281,49 @@ thread, that is only about 30,000 generations in a sim.
 - **Why:** the amount of search no longer depends on how fast or busy the computer
   is, which makes autoplay comparisons fairer. Games on several threads still do not
   repeat exactly.
-- **Limits:** the budget is for each move, so there is nothing to save for later. The
+- **Limits:** the budget is for each move, so there is nothing to save for later, and no
+  move runs past its budget. The
   rules are tuned with time limits, so the conversion is approximate.
 - MAGPIEdx always has a clock or a time limit, so it does not use this mode.
 
-### Stopping early and the census
+### When a sim stops, and when it runs on
 
-**Stopping early must not weaken the census.** With MAGPIE's usual stopping
-rule on, #1150 counts only a sim's minimum rollouts and would often leave the
-census off. PlayChooser has to tell it how many rollouts to expect separately.
+Only for moves on a clock. With a fixed time, a budget alone or an untimed game, a sim
+runs to its limit as it does today.
+
+**It stops early** when every other play is out. A play is out if, at the stopping
+confidence, the sim shows either of these:
+
+- **It is worse** than the best play. This is MAGPIE's usual rule, as #1151 left it.
+- **It can't be better by enough to matter.** #1151 has this test for similar plays, with
+  a margin of 0.1. Here it applies to every play. #1151 tried that for ordinary sims: it
+  saved 6% of the rollouts at 0.1 and 17% at 0.25, with no loss that showed. It was left
+  out there because saving time was not the aim. On a clock it is.
+
+**The score sets the margin.** In a decided game all the plays tie on win%, so waiting for
+one to be clearly best could take the whole slice every time. What is left to gain is
+spread, so a larger margin is allowed. PlayChooser calls a game decided when its win%
+table, given the score and the tiles left, puts even the best candidate under 1% or the
+worst over 99%. Step 8 picks both margins, and may find that one is enough.
+
+**It runs past the slice** when the move is hard: it could not stop, and the recorded sims
+of step 8 say that more time is likely enough to change the pick. A move in a decided game
+is never hard.
+
+- **The cap** is 2 or 3 slices, whichever step 8 supports, and never more than the slice
+  plus a quarter of the time set aside for later moves. So later moves always keep at
+  least three quarters of what was planned for them.
+- **Why:** time saved is worth nothing unless a later move uses it. #637's time manager
+  ended its games with 28 s unspent on average, against 21 s for the even split.
+- **Solvers:** the pre-endgame solver may run on under the same cap if its last finished
+  stage changed the best play, or none finished. The endgame solver does the same with its
+  depths.
+
+**The census must know how long to expect the sim to be.** With a stopping rule on, MAGPIE
+now assumes 30,000 rollouts, or as many as fit in the time if that is fewer. Before #1151
+it counted only the minimum. That is still too low for PlayChooser from about 3 ts up, and
+could leave the census off where it pays. So PlayChooser passes its own figure: the
+rollouts that fit in the slice, cut by how early such sims usually stop.
 
 ## Steps
 
@@ -294,6 +349,8 @@ census off. PlayChooser has to tell it how many rollouts to expect separately.
   among all its sims, which turned the census off everywhere in one trial. Each
   run sets this and reports how often the census ran. A run that does not match
   is thrown away.
+- **Long runs are split** into parts of under an hour that can be resumed, each under a
+  memory cap. The laptop has run out of memory in earlier work.
 
 ### 1. Fixes, tools and speed (about 2 hours)
 
@@ -314,6 +371,8 @@ Fixes that need no strength test, each with its own unit test:
   has neither, so it passes none.
 - Report what PlayChooser did on each move.
 - Add the budget-only mode.
+- Let a sim stop on a margin for every play, and take a soft and a hard time limit.
+  Both are off until step 8.
 - Add PlayChooser's own settings and stop reading the ordinary ones. One test for
   each checks that `true` and `false` win, and that the ordinary setting changes
   nothing. Update the help and README.
@@ -331,7 +390,7 @@ Measurements:
 `pcoracle` also needs the pre-endgame and endgame solvers, and an arm where
 PlayChooser decides everything.
 
-### 2. Pre-endgame and endgame (about 8 hours)
+### 2. Pre-endgame and endgame (about 12 hours)
 
 | Setting | What it is |
 |---|---|
@@ -347,33 +406,40 @@ that bundle lost, we could not tell whether nesting was to blame.
 |---|---|---|---|
 | 1-2 | 4, 16 and 60 ts | All four | 100 a bag |
 | 3-4 | 16 and 60 ts | All four | 40 a bag |
-| 3-4 | 240 ts | Today, Nested | The same 40 a bag |
+| 3-4 | 240 and 600 ts | Today, Nested | The same 40 a bag |
 
+- **600 ts is the time at which nesting is known to work:** #569's 3.3 win% at bag 3 came
+  from 60 s on 8 to 10 threads. Long and untimed games give a move more than that. These
+  runs take about 2.2 hours, on a few threads a position rather than one, because 12
+  long solves at once would not fit in memory.
 - **Time 5 positions a bag first,** judges included, and set the final counts from
-  that. The hours above assume the picks differ in about 60% of positions.
-- A setting is not dropped at longer times because it did nothing at short ones.
-- **Judges.** Each scores only the plays that were picked, against both kinds of
-  opponent:
+  that. The hours above assume the picks differ in about 60 to 70% of positions.
+- A setting is not dropped at longer times because it did nothing at short ones. Nesting
+  is used from the shortest time from which it wins at every longer time tested.
+- **Two judges count, equally.** Each scores only the plays that were picked:
 
-| Bag | Worst-case opponent | Best-reply opponent |
-|---|---|---|
-| 1 | Complete solve | Complete solve |
-| 2 | Complete solve | Nested solve of up to 600 ts |
-| 3-4 | Nested solve of up to 1,200 ts | Nested solve of up to 1,200 ts |
+  | Judge | How it works | Which setting it may favor |
+  |---|---|---|
+  | Solve | The best-reply solver. At bag 1, a complete solve. At bag 2, nested, up to 600 ts. At bags 3-4, nested, up to 2,400 ts | Nested, which shares its assumptions |
+  | Playouts | 200 deals of the unseen tiles, the same ones for every play. Both sides choose by a very short sim of what they can see until the bag is empty, then the endgame is solved | Sim, which plans the same way |
 
+- **At bags 2-4, a gain counts** if the average of the two judges passes the usual bar of
+  2.5 standard errors and neither judge alone puts the setting behind. At bag 1 the
+  complete solve decides alone.
+- **The worst-case opponent is reported, but cannot veto a setting.** It assumes an opponent
+  who always finds the reply that hurts most, which real ones do not. It is a complete
+  solve at bags 1 and 2, and a nested solve of up to 300 ts at 3 and 4.
 - **Every judge is given the tiles the opponent really kept,** as in the sim tests.
   Otherwise the sim would be marked down for inferring correctly.
-- Complete solves are not possible in the other cells. At bag 2 the best-reply
-  opponent took 43 to 65 times as long, and one solve ran over 95 minutes.
-- A gain counts only if it holds against both opponents. Because the judges favor
-  nesting, part of the set is also checked with playouts that do not use it.
-  Unresolved positions are reported.
+- Complete best-reply solves are not possible above bag 1. At bag 2 that opponent took 43
+  to 65 times as long as the worst-case one, and one solve ran over 95 minutes.
+- Positions that a judge could not settle are reported.
 - **What this can show:** at bags 3-4, only gains of about 3 win% or more in
   close positions. Nesting gained 3.3 to 4.0 in #569, so this could be borderline.
   If a setting looks better but is not proven, add up to 2 hours of positions. If it
   is still not proven, today's setting stays.
 - Report how often a play was dropped unfinished at the time limit.
-- **Endgame (1 hour of the 8):** spread only, against win or loss first, at 0.25,
+- **Endgame (1 hour of the 12):** spread only, against win or loss first, at 0.25,
   1, 4 and 16 ts, on the same positions that do not finish in the time. A long
   solve of the position after each pick is the judge, and positions it cannot
   finish are reported. This also gives step 8 its figures for the empty bag.
@@ -418,7 +484,7 @@ free and others take the whole move. The test compares limits instead.
 - Exchanges are about 1 play in 70, too few to judge separately. They are only
   timed.
 
-### 4. LAMC (about 2 hours)
+### 4. LAMC (about 2.5 hours)
 
 Before the census, LAMC at a 30% share gained this much:
 
@@ -428,49 +494,73 @@ Before the census, LAMC at a 30% share gained this much:
 | 9-12 | +0.05 ± 0.05 | +0.05 ± 0.06 | +0.07 ± 0.04 | +0.08 ± 0.07 |
 | 13-20 | -0.01 ± 0.02 | +0.06 ± 0.03 | +0.04 ± 0.02 | -0.01 ± 0.03 |
 
-- **Test:** with and without LAMC, with today's sizes. Most of the time goes to bags
-  5-8, at 1, 4, 16 and 60 ts. Bags 9-12 get a smaller run at 4 and 16 ts.
+- **Test:** with and without LAMC. Most of the time goes to bags 5-8, at 1, 4, 16 and
+  60 ts. Bags 9-12 get a smaller run at 4 and 16 ts.
+- **Both sides use the same size,** so that only LAMC differs. Its 30% share takes time from
+  the sim, which at 60 ts would drop from 100 x 5 to 60 x 4. The table above has that flaw.
+
+  | Time | Size on both sides |
+  |---|---|
+  | 1 and 4 ts | 15 x 2 |
+  | 16 ts | 30 x 4 |
+  | 60 ts | 60 x 4 |
+
+- **At 60 ts a third setting runs too:** no LAMC, at today's 100 x 5. To be used there, LAMC
+  has to beat both. The first comparison shows it helps, and the second that the whole
+  sim is better than today's.
 - LAMC stays off from bag 13 up. Its gain there is too small to prove in the time
   available.
 
-### 5. Sim size (about 1.5 hours)
+### 5. Sim size (about 2.5 hours)
 
 This comes after LAMC because the best size may differ with it on: more plays
 help an ordinary sim by widening the choice, which LAMC already does. Each row
 runs with LAMC wherever step 4 turned it on.
 
-Old logs suggest the bag matters. At 4 s, 30 x 4 against 15 x 2 was +0.48 ± 0.22
-at bag 5-12 and -0.01 ± 0.03 at 31-60.
+Old results leave open whether plays or plies matter, and where:
 
-| Bag | Time | Sizes |
-|---|---|---|
-| 5-12 | 4 ts | 15 x 2, 30 x 4, 100 x 5 |
-| 5-12 | 16 ts | 15 x 4, 30 x 4, 100 x 5 |
+- In #1136's fresh checks 15 x 4 did as well as 30 x 4 and 60 x 4, so the gain there came from
+  the plies.
+- At 4 s, 30 x 4 against 15 x 2 was +0.48 ± 0.22 at bag 5-12 and -0.01 ± 0.03 at 31-60.
+
+| Bag | Time | Sizes | Positions |
+|---|---|---|---|
+| 5-12 | 4 and 16 ts | 15 x 2, 15 x 4, 15 x 6, 30 x 4 | 500 at each time |
+| 13-30 | 4 and 16 ts | The same four | 500 at each time |
+
+- **Plies:** 15 x 2, 15 x 4 and 15 x 6 differ in nothing else.
+- **Plays:** 15 x 4 and 30 x 4 differ in nothing else.
+- **Bags 13-30 are included** because the census speeds sims up most there, so deeper ones may
+  now pay.
+- **A size replaces today's only if it beats it:** 15 x 2 at 4 ts, 30 x 4 at 16 ts. The best
+  of three rivals looks better than it is, so it needs 3 standard errors here, not 2.5.
+- **What this can show:** gains of about 0.3 win% a decision at bags 5-12, and 0.1 at 13-30.
+- The result at 4 ts is used from 2 to 10 ts, and the one at 16 ts from 10 to 30.
 
 Everywhere else today's sizes stay: 15 x 2 below 10 ts, 30 x 4 from 10, 60 x 4 from
 30 and 100 x 5 from 60.
 
 If the size changes where LAMC is on, LAMC is checked once more at that size.
 
-### 6. RLAMC (about 9.5 hours)
+### 6. RLAMC (about 4 hours)
 
 | Bag | Time | Settings | Positions |
 |---|---|---|---|
 | 5 | 240 ts | The best sim from steps 4 and 5; RLAMC with LAMC inside it, 15 x 4 | 200 |
 | 5 | 60 ts | The same two, only if RLAMC wins at 240 ts | 300 |
-| 5-14 | 2,000 ts | The same two | 50 |
 
 - Inference is on for both, since that is how PlayChooser would run them. RLAMC's
   inner searches ignore the inferred rack, so its gain may be smaller than before.
 - `auto` uses RLAMC at bag 5 from the shortest time at which it wins.
-- **What the bag 5 runs can show:** gains of about 0.7 win% a decision or more. Missing a
+- **What these runs can show:** gains of about 0.7 win% a decision or more. Missing a
   smaller one costs under 0.1 win% a game, since a player has 5 tiles in the bag
   about once in 8 games.
 - The 60 ts run adds about 2 hours if it is needed.
-- **The 2,000 ts run** (about 5.5 hours) stands for late sims in MAGPIEdx's untimed
-  games. MAGPIEdx uses RLAMC there today, so that is the behavior that stays: from
-  1,500 ts, `auto` uses RLAMC at bags 5-14 unless this run shows the ordinary sim is
-  better. With 50 positions it can only show differences of about 0.9 win% or more.
+- **Very long late sims are not tested.** They come up only in MAGPIEdx's untimed games,
+  which use RLAMC today, so that stays: from 1,500 ts, `auto` uses RLAMC at bags 5-14. A
+  test of 50 positions at 2,000 ts would take 5.5 hours and show only differences of about
+  0.9 win% or more, so it was unlikely to change this. Step 2's 600 ts runs use that time
+  instead.
 - The cutoff is 1,500 and not 2,000 because 180 s on 11 threads is 1,980 ts, less what
   the inference takes. Slower computers get less. Between 240 and 1,500 ts nothing is
   tested, so there `auto` uses RLAMC only at bag 5, and only if it won at 240.
@@ -483,40 +573,62 @@ If the size changes where LAMC is on, LAMC is checked once more at that size.
   whenever a matching book is loaded, and saves that move's share of the clock.
   A turn after a pass or an exchange does not count: the book was not made for it.
 
-### 8. Clock: stopping early and saving time (about 4.5 hours)
+### 8. Clock: stopping early, running on and saving time (about 5 hours)
 
-- **Strength against time (1.5 hours).** The same setting plays the same 750
-  positions at 1, 4, 16 and 60 ts, judged together. Earlier steps cannot supply
-  this, because each compares settings within one time. Step 2 does the same for
-  the solvers by using the same positions at every time.
-- **Stopping early (1 hour).** Apply each rule to recorded sims, then run the
-  best one live to check the census still works. Rules: never stop, MAGPIE's 99%
-  rule, and #637's rule. #637's was built for sims far longer than most moves
-  here, so it may only matter from about 16 ts. The best one is also judged on moves
-  where it stops, against not stopping.
-- **Splitting the clock (1 hour).** Play whole clock rules through recorded
-  games, using only what is known at each turn, with clocks of 5 s, 25 s, 1, 5 and
-  25 minutes a side on 1 and 8 threads. Rules: the even split; more for sims; more
-  for the pre-endgame; a small reserve for one hard endgame, with most of what is
-  left going to the first endgame move.
+These three are tested together, because each depends on the others. Time saved by stopping
+early is worth only what later moves gain from it.
+
+- **Recorded sims (2.5 hours).** The same setting plays the same 750 positions, 300 of them
+  at bags 5-12, with slices of 1, 4, 16 and 60 ts. The first three run on to 3 times their
+  slice. Each sim records its best play and how close the others are as it goes, and one
+  judge scores every play that was ever best. This gives strength against time, and what
+  any rule for stopping or running on would have picked. Step 2 does the same for the
+  solvers by using the same positions at every time.
+- **Whole clock rules (half an hour).** Play each combination below through recorded games,
+  using only what is known at each turn, with clocks of 5 s, 25 s, 1, 5 and 25 minutes a
+  side on 1 and 8 threads. The score is the win% lost over the whole game. Choose the best
+  on half of the games and check it on the other half.
+
+  | Part | Choices |
+  |---|---|
+  | Stopping | Never; when the rest are shown to be worse; also when they can't be better by more than 0.1, or 0.25; #637's rule |
+  | Decided games | The same margin; or 0.5, and a smaller slice |
+  | Running on | Never; up to 2 slices; up to 3 |
+  | Split | Even; more for sims; more for the pre-endgame; a small reserve for one hard endgame, with most of what is left going to the first endgame move |
+
+- **Live check of stopping (1 hour).** Run the chosen rule on fresh positions until it has
+  stopped 300 sims at bags 5-12 and 300 at 13-86. Each sim notes its pick where the rule
+  would stop, then runs its slice out, so one sim gives both picks. Also check that
+  the census still runs as often.
+- **How stopping passes:** the loss per stopped move must be shown to be under 0.02 win%:
+  the upper end of its one-sided 95% range, not the average. There are about 9 stops a
+  game, so that is at most about 0.2 win% a game before counting what the freed time gains.
+  If fewer than 10 picks change, the range is worked out from how often picks could
+  change times what a changed pick costs in the recorded sims.
+- **Bags 5-12 are stricter,** because mistakes cost more there. A sim needs 99.9% confidence
+  to stop, not 99%, and the 300 positions there must pass on their own. If they do not,
+  sims never stop early at those bags.
+- **Limits of what was recorded:** sims are not recorded past 60 ts, so from slices of
+  20 ts, the longest a sim runs on is to 60 ts, or not at all from 60 ts up.
 - **Long clocks (1 hour).** MAGPIEdx's clocks start at 25 minutes a side, on every
   core but one. That is about 16,500 ts here, or over 1,000 ts a move. Whether
   saving helps there depends on whether hard pre-endgames gain from still more
-  time. So: 10 close positions at bags 3-4, comparing the solver's pick after
-  1,000 ts with its pick after 3,000. If the picks rarely change, the even split
-  stays for long clocks.
+  time. So: 16 of step 2's close positions at bags 3-4, comparing the solver's pick after
+  600 ts, which step 2 has, with its pick after 2,400. If the picks rarely change, the
+  even split stays for long clocks.
 - **What to expect:** saving for bags 1-5 looks promising. Saving much for the
   empty bag does not: in seven 60 s games on 10 threads, 10 of 11 such moves took
   under 0.45 s. One thread on a short clock may differ.
-- **Unused time is reported for every rule.** The rule of Crab, another
-  engine, was tested earlier. It left more of the clock unused than the even split and scored worse.
+- **Unused time is reported for every rule,** and the chosen one may not leave more of the
+  clock unused than the even split does. Two earlier rules did: #637's, and that of Crab,
+  another engine, which also scored worse.
 
-### 9. Final check (about 8 hours)
+### 9. Final check (about 9 hours)
 
 This is the only test of everything together, so it is not cut to save time.
 
 This runs on clocks, not fixed times. With a fixed time PlayChooser neither splits
-a clock nor stops early, so that test would miss step 8's changes.
+a clock, stops early nor runs on, so that test would miss step 8's changes.
 
 - **Clocks:** 1 and 5 minutes a side, one thread.
 - **First, each version's clock.** Each one plays through the same recorded games,
@@ -529,8 +641,8 @@ a clock nor stops early, so that test would miss step 8's changes.
 
 | Test | Hours | Question |
 |---|---|---|
-| Finished version against #1150's | 4 | Is the whole PR stronger? |
-| New clock split against the even split, only where the seconds differ | 2 | Does saving time help? |
+| Finished version against today's | 4 | Is the whole PR stronger? |
+| Step 8's clock rule against the even split with no early stops, only where the time spent differs | 3 | Do stopping, running on and saving time help together? |
 | Game pairs at 5 s a side | 1 | Overruns, unused time, large mistakes |
 | Budget-only mode against a time limit, with budgets equal to 4 and 60 ts | 1 | Does it make the same choices, and do its picks score about the same? |
 
@@ -541,20 +653,21 @@ them are set now:
 
 - **Inference limit:** skip an inference predicted to take over half the move. The
   rest of the move would be too short for a good sim.
-- **Clock split:** the new one, if it is ahead in step 8's replay and at least one
-  standard error ahead here. Otherwise the even split. This bar is lower than the
-  usual 2.5 because these hours could only prove a gain of about 0.7 to 1.5 win% a
-  game, which is more than expected.
-- **Early stopping:** on, if step 8 shows its loss is under 0.05 win% per stopped
-  move. The time it frees goes to later moves.
+- **Clock rule** (the split and running on): the new one, if it is ahead in step 8's replay
+  and at least 2 standard errors ahead here. Otherwise the even split, with no running on.
+  These hours can show a gain of about 0.5 to 1 win% a game at that bar. A smaller one
+  would be missed, and the even split would stay.
+- **Early stopping:** on where step 8 shows the loss per stopped move is under 0.02 win%, at
+  bags 5-12 and at 13-86 separately. It does not depend on the clock rule: with the even
+  split, the time it frees is spread over the later moves.
 - **Opening book:** on, if it is at least as good as the sim. It also saves time.
 - **RLAMC in very long late sims:** on from 1,500 ts at bags 5-14, as in MAGPIEdx
-  today, unless step 6 shows the ordinary sim is better.
+  today. Not tested.
 - **Clocks between the tested lengths** use the rule of the nearest one. Clocks
   over 5 minutes on one thread also need step 8's long-clock test to have shown a
   use for more time.
 
-**If the finished version is not ahead of #1150's,** that is reported here and
+**If the finished version is not ahead of today's,** that is reported here and
 explained before this PR is marked ready.
 
 ### 10. MAGPIEdx (about 1 hour)
@@ -576,7 +689,7 @@ Done on `gui-plan` in the companion PR, after step 9:
 
 ### Total
 
-About 40 hours of computer time, or up to 44 if steps 2 and 6 need their extra runs.
+About 41.5 hours of computer time, or up to 45.5 if steps 2 and 6 need their extra runs.
 This does not include writing the code, review or CI.
 
 ## Review comments on earlier PRs
@@ -604,9 +717,8 @@ This does not include writing the code, review or CI.
 - **A companion PR** into `gui-plan` carries step 10. It has to be separate, because
   `choose` and MAGPIEdx do not exist on main. It can only be finished once the main
   PR is merged.
-- **[#1151](https://github.com/jvc56/MAGPIE/pull/1151)** (draft) changes which plays a
-  sim can rule out and when it can stop. If it merges before step 3, the tests start
-  from it. If it merges later, step 8's early stopping has to be checked again.
+- **[#1151](https://github.com/jvc56/MAGPIE/pull/1151)** is merged, and this branch has it.
+  Step 8's early stopping is built on its rules for which plays a sim can rule out.
 
 ## Not in this PR
 
@@ -623,5 +735,6 @@ This does not include writing the code, review or CI.
 - The opponent in the tests is MAGPIE. Inference may gain less against people.
 - Clocks above about 60 ts a move rest on the pre-endgame runs and on assuming
   sims gain little more.
+- RLAMC in very long late sims was never measured against an ordinary sim.
 - Later steps build on earlier ones. Step 9 would show a bad combination but not
   which part caused it.
