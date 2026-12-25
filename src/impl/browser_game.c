@@ -600,6 +600,12 @@ char *browser_game_context_action(
   if (first_use) {
     context->config = config_create(&args, error_stack);
     context->lexicon = string_duplicate(lexicon);
+    if (error_stack_is_empty(error_stack)) {
+      // The record gives each move's score, never its equity, and every
+      // action replays the game: a commit is to feel instant.
+      game_history_set_ignores_pool_shift(
+          config_get_game_history(context->config), true);
+    }
   }
   Config *config = context->config;
   StringBuilder *result = string_builder_create();
@@ -673,11 +679,11 @@ char *browser_game_context_action(
           // opponent tiles. Sampled opponent tiles never enter the record.
           draw_to_full_rack(live_game, 1 - on_turn);
         }
-        ValidatedMoves *moves =
-            validated_moves_create(live_game, on_turn, move,
-                                   action == BROWSER_GAME_COMMIT ||
-                                       challenge_rule != BROWSER_CHALLENGE_VOID,
-                                   true, error_stack);
+        ValidatedMoves *moves = game_history_validate_move(
+            config_get_game_history(config), live_game, on_turn, move,
+            action == BROWSER_GAME_COMMIT ||
+                challenge_rule != BROWSER_CHALLENGE_VOID,
+            error_stack);
         if (error_stack_is_empty(error_stack)) {
           live_phony = validated_moves_is_phony(moves, 0);
           if (live_phony && action == BROWSER_GAME_LIVE_MOVE && !phony_stays) {

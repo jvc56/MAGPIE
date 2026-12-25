@@ -83,11 +83,21 @@ const SCORES_MARK: &str = "|scores=";
 /// What ends a turn's analysis key when it was made with spoilers hidden.
 pub(crate) const SPOILERS_HIDDEN: &str = "hidden";
 
+/// The slot of a pre-endgame solve for exact spreads.
+const PEG_SPREAD_SLOT: &str = "pegspread";
+
+/// The key a turn's pre-endgame solve for exact spreads is kept under, from
+/// `key`, the one its solve by win % is.
+pub(crate) fn peg_spread_key(key: &str) -> Option<String> {
+    let turn = key.strip_suffix("|peg|")?;
+    Some(format!("{turn}|{PEG_SPREAD_SLOT}|"))
+}
+
 /// The slot an analysis of `kind` is kept in: a sim's depends on its
 /// plies, and a pre-endgame solve's on whether it solves for exact spreads.
 pub fn slot(kind: AnalysisKind, settings: &Settings) -> String {
     match kind {
-        AnalysisKind::Peg if !settings.peg_ignore_spread => "pegspread".into(),
+        AnalysisKind::Peg if !settings.peg_ignore_spread => PEG_SPREAD_SLOT.into(),
         _ => slot_name(kind, settings.plies),
     }
 }
@@ -138,7 +148,7 @@ impl AppState {
         };
         // The opponent's tiles, when typed in place of those the record
         // knows, for a sim or pre-endgame solve.
-        let opponent = if slot.starts_with("sim") || slot == "peg" {
+        let opponent = if slot.starts_with("sim") || slot.starts_with("peg") {
             self.opponent_rack_override()
                 .map(|rack| format!("|opp={rack}"))
                 .unwrap_or_default()
@@ -239,11 +249,16 @@ impl AppState {
         // The key holds the position, so only the solve its bag calls for
         // can be kept; trying each needs no letter distribution, which a
         // reload shows the turn before it has. A sim at the plies set comes
-        // first, then one at any other.
+        // first, then one at any other; and a pre-endgame solve as Ignore
+        // spread has it first, then Analyze game's, by win %.
         let settings = self.settings.read().clone();
         let mut slots = vec![
             (EngineTab::Solve, slot(AnalysisKind::Endgame, &settings)),
             (EngineTab::Solve, slot(AnalysisKind::Peg, &settings)),
+            (
+                EngineTab::Solve,
+                analysis_slot(AnalysisKind::Peg, &settings),
+            ),
             (EngineTab::Sim, slot(AnalysisKind::Sim, &settings)),
         ];
         slots.extend(
@@ -269,7 +284,10 @@ impl AppState {
                     self.choices.set(saved.choices);
                     self.selected.set(None);
                     self.picked.set(Vec::new());
-                    self.sim.set(saved.status);
+                    self.sim.set(SimStatus {
+                        kept_key: Some(key),
+                        ..saved.status
+                    });
                 });
                 restored.push(tab);
             }

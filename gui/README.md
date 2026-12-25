@@ -83,7 +83,8 @@ out (EEEEEEE), each letter with its count (E 7), or the whole tile set,
 the tiles seen greyed out. Hide the unseen tiles (Settings ▸ Appearance,
 off at first) takes their panel out of the window, for tracking them
 yourself (and a column that held nothing else). The rack has four buttons either side: Start,
-Back, Shuffle and Return tiles (which also puts the rack in order, so it
+Back, Shuffle and Return tiles (which takes back the tiles put down, or
+an entered play's, and puts the rack in order, so it
 is there with no tiles on the board too), then Type the rack, Random rack, Forward
 and End. In a game against MAGPIE the rack is the one dealt, and neither
 types nor draws another. With its panel right over or under the board, the rack is
@@ -812,7 +813,7 @@ in the order Settings ▸ Appearance ▸ Rack order gives (alphabetical at
 first; or vowels, or consonants, first, each alphabetical), with blanks
 last or first as Blanks on the rack says. A new rack shows in that order;
 one shuffled, sorted or dragged keeps its order until the rack changes.
-Clicking rack tiles picks them, numbered when there are several: each
+Clicking rack tiles picks them, in the order clicked: each
 square clicked then takes the next, and the ⇄ button that takes Type the
 rack's place while tiles are picked (Ctrl+X) puts their exchange in
 the Moves list; its tooltip says what the exchange keeps, and with fewer

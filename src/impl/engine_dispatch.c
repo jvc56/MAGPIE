@@ -28,6 +28,7 @@
 #include "../ent/endgame_results.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
+#include "../ent/game_history.h"
 #include "../ent/heat_map.h"
 #include "../ent/inference_results.h"
 #include "../ent/inference_summary.h"
@@ -2566,6 +2567,9 @@ static const char *analysis_wordmap_setting(const MagpieEngine *engine,
 static void load_analysis_position(Config *config, const JsonValue *request,
                                    const char *rack, bool infer,
                                    ErrorStack *errors) {
+  // No analysis reads the equity of a move already played, and valuing each
+  // one anew would hold up the start of every analysis.
+  game_history_set_ignores_pool_shift(config_get_game_history(config), true);
   config_parse_gcg_string(config, string_or_empty(request, "gcg"),
                           config_get_game_history(config), errors);
   if (error_stack_is_empty(errors)) {

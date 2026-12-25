@@ -282,6 +282,14 @@ impl DrawCache {
         }
     }
 
+    /// Keeps the draws kept under `key`, if any, under `also` too: another
+    /// key the same solve is kept under.
+    pub fn keep_as(&mut self, key: &str, also: &str) {
+        if let Some(draws) = self.draws.get(key).cloned() {
+            self.keep(also.to_string(), draws);
+        }
+    }
+
     pub fn get(&self, key: &str, play: &str) -> Option<&PegOutcomes> {
         self.draws.get(key)?.get(play)
     }
@@ -650,30 +658,39 @@ pub fn PegOutcomesView(
     // number at once.
     let open_draws = use_signal(std::collections::HashSet::<String>::new);
     let mut open_draws_signal = open_draws;
-    // Fetched again as the solve deepens or ends.
-    let progress = use_memo(move || {
-        let sim = state.sim.read();
-        (sim.depth, sim.stage, sim.searched_out, sim.running)
-    });
     // The caller keys this view by move, so the move never changes here.
     let query = move_text.clone();
+    // Fetched again as the solve deepens or ends, and as this play is
+    // solved (its depth changes): the engine has its draws from then.
+    let progress = {
+        let play = move_text.clone();
+        use_memo(move || {
+            let solved = state
+                .choices
+                .read()
+                .iter()
+                .find(|choice| choice.mv.text == play)
+                .and_then(|choice| choice.peg.as_ref().map(|peg| peg.depth));
+            let sim = state.sim.read();
+            (sim.depth, sim.stage, sim.searched_out, sim.running, solved)
+        })
+    };
+    // The key of the solve shown, and whether the engine holds it: a memo,
+    // as the status it reads changes with each of the engine's reports.
+    let source = use_memo(move || {
+        (
+            state.engine_holds_peg_shown(),
+            state.sim.read().kept_key.clone(),
+        )
+    });
     let outcomes = use_resource(move || {
         let _ = progress();
         // The engine keeps only its last solve's draws: those of the solve
-        // shown, unless another (with other scores, say) came after it.
-        let engines = state.engine_holds_peg_shown();
-        // Else those kept when the solve finished: the tab's own solve's,
-        // or Analyze game's.
-        let kept = {
-            let settings = state.settings.peek().clone();
-            [
-                crate::review::slot(crate::state::AnalysisKind::Peg, &settings),
-                crate::review::analysis_slot(crate::state::AnalysisKind::Peg, &settings),
-            ]
-            .iter()
-            .filter_map(|slot| state.analysis_key(slot))
-            .find_map(|key| state.draw_cache.peek().get(&key, &query).cloned())
-        };
+        // shown, the PEG tab's or Analyze game's, running or not, unless
+        // another (with other scores, say) came after it.
+        let (engines, key) = source();
+        // Else those kept when the solve finished.
+        let kept = key.and_then(|key| state.draw_cache.peek().get(&key, &query).cloned());
         let query = query.clone();
         let engine = state.engine.peek().clone();
         async move {
@@ -1116,6 +1133,22 @@ mod tests {
             depth,
             rows: rows.to_vec(),
         }
+    }
+
+    #[test]
+    fn draws_are_kept_under_another_key_of_the_same_solve() {
+        let mut cache = DrawCache::default();
+        let kept = outcomes(3, &[outcome("A", "", 5)]);
+        cache.keep(
+            "own".into(),
+            std::collections::HashMap::from([("8D CAT".to_string(), kept.clone())]),
+        );
+        cache.keep_as("own", "game");
+        assert_eq!(cache.get("game", "8D CAT"), Some(&kept));
+        assert_eq!(cache.get("own", "8D CAT"), Some(&kept));
+        // Nothing kept: nothing copied.
+        cache.keep_as("none", "other");
+        assert_eq!(cache.get("other", "8D CAT"), None);
     }
 
     #[test]

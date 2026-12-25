@@ -1727,7 +1727,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
         }
         CheckSetting {
             label: "Reuse my pre-endgame solves",
-            title: "A turn whose pre-endgame you solved yourself, by win % (Ignore spread on), is graded by your solve rather than solved again, if it has the move played. Off, Analyze game solves it, and its solve replaces yours",
+            title: "A turn whose pre-endgame you solved yourself is graded by your solve rather than solved again, if it has the move played (and, with Ignore spread off, ran to its end). Off, Analyze game solves it, and its solve replaces yours",
             checked: current.analysis_reuse_peg,
             onchange: move |on| settings.write().analysis_reuse_peg = on,
         }

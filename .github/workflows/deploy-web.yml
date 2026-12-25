@@ -10,9 +10,10 @@ name: Deploy web
 # Needs, from the owner's Cloudflare account (D55): the repository secrets
 # CLOUDFLARE_API_TOKEN (Pages: Edit) and CLOUDFLARE_ACCOUNT_ID, and the Pages
 # project, named by the repository variable CLOUDFLARE_PAGES_PROJECT
-# (magpiedx when unset), with magpie.birdtest.org as its domain. The
-# bundle's _redirects and old-link.html send the first browser version's
-# addresses there (wasmentry/), and its share links, to the app.
+# (magpiedx when unset), with magpiedx.birdtest.org as its domain. The first
+# browser version (wasmentry/) stays at magpie.birdtest.org; the bundle's
+# _redirects and old-link.html open its share links in the app, for when
+# that address moves here too.
 #
 # Run by hand from main: Actions, Deploy web, Run workflow, with a version
 # never used before. A pull request that changes this file runs the build
@@ -175,7 +176,7 @@ jobs:
       contents: write
     environment:
       name: web
-      url: https://magpie.birdtest.org
+      url: https://magpiedx.birdtest.org
     steps:
       - uses: actions/download-artifact@v4
         with:

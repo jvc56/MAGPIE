@@ -425,14 +425,24 @@ impl AppState {
             self.return_tiles();
             return true;
         }
-        let previewed = self
-            .selected_choice()
-            .is_some_and(|choice| !choice.mv.placed_tiles().is_empty());
+        let previewed = self.previews_tiles();
         if previewed {
             self.selected.set(None);
             self.picked.set(Vec::new());
         }
         previewed
+    }
+
+    /// Whether the board shows the selected play's tiles, as one entered in
+    /// the Moves list.
+    fn previews_tiles(&self) -> bool {
+        self.selected_choice()
+            .is_some_and(|choice| !choice.mv.placed_tiles().is_empty())
+    }
+
+    /// Whether there are tiles on the board for `recall_tiles` to take back.
+    pub fn has_tiles_to_recall(&self) -> bool {
+        !self.draft.read().is_empty() || self.previews_tiles()
     }
 
     /// Takes every tile put down back to the rack, and empties the move

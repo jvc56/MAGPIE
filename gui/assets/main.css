@@ -4544,25 +4544,6 @@ button.rack-tile {
   box-shadow: 0 0 0 3px var(--accent);
 }
 
-/* With two or more tiles picked, each one's turn to go down. */
-/* Inside the tile's corner: a lifted tile has no room above it. */
-.rack-tile .pick-order {
-  position: absolute;
-  top: calc(var(--rack-tile, 44px) * 0.05);
-  left: calc(var(--rack-tile, 44px) * 0.05);
-  min-width: 1.45em;
-  height: 1.45em;
-  padding: 0 0.2em;
-  box-sizing: border-box;
-  border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
-  font-size: max(10px, calc(var(--rack-tile, 44px) * 0.22));
-  font-weight: 700;
-  line-height: 1.45em;
-  text-align: center;
-}
-
 /* Exchange, in Type the rack's place while tiles are picked. */
 .icon-button.exchange {
   position: relative;

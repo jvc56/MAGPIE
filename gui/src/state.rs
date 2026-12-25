@@ -414,6 +414,10 @@ pub struct SimStatus {
     /// The challenge bonuses and challenged-off phonies a sim's plays were
     /// simmed with: when the Moves tab's marks differ, the sim is stale.
     pub adjustments: Vec<SimAdjustment>,
+    /// The key these results are kept under, or will be (review.rs): what
+    /// tells whether the engine holds a pre-endgame solve's draws.
+    #[serde(skip)]
+    pub kept_key: Option<String>,
     /// A sim stopped by leaving its game tab, which Continue carries on.
     #[serde(skip)]
     pub left_paused: bool,
@@ -2214,7 +2218,9 @@ pub struct AppState {
     /// A sim of the plays picked to a number of iterations each, run by
     /// rounds (continuation.rs): what is left of it after the running one.
     pub sim_target: Signal<Option<crate::continuation::SimTarget>>,
-    /// The key of the turn whose pre-endgame solve the engine can resume.
+    /// The key of the pre-endgame solve the engine holds, running or its
+    /// last, the PEG tab's or Analyze game's: the one whose draws it has,
+    /// and which it can resume.
     pub peg_resumable: Signal<Option<String>>,
     /// Whether the inferences of the plays carried over into the one shown
     /// are being run (carry_chart.rs).
@@ -3558,17 +3564,19 @@ impl AppState {
             return false;
         }
         drop(sim);
-        self.engine_holds_peg_shown()
+        // As the settings have it now: resuming one solved for spread, or
+        // not, the other way would start again.
+        let slot = crate::review::slot(AnalysisKind::Peg, &self.settings.read());
+        self.engine_holds_peg_shown() && self.analysis_key(&slot) == *self.peg_resumable.read()
     }
 
-    /// Whether the engine's last pre-endgame solve, whose draws it keeps,
-    /// is the one shown: for this position, rack, opponent's tiles and
-    /// scores (edited or not). Another solve after it, or a solve shown
-    /// from before (kept for other scores, or from disk), has none here.
+    /// Whether the engine's pre-endgame solve, running or its last, whose
+    /// draws it keeps, is the one shown, the PEG tab's or Analyze game's.
+    /// Another solve after it, or a solve shown from before (kept for other
+    /// scores, or from disk), has none here.
     pub fn engine_holds_peg_shown(&self) -> bool {
-        let slot = crate::review::slot(AnalysisKind::Peg, &self.settings.read());
-        let key = self.analysis_key(&slot);
-        key.is_some() && *self.peg_resumable.read() == key
+        let sim = self.sim.read();
+        sim.kept_key.is_some() && sim.kept_key == *self.peg_resumable.read()
     }
 
     /// Carries the last pre-endgame solve on from where it stopped, for
@@ -3655,7 +3663,7 @@ impl AppState {
         // The engine's heat maps are this sim's now, or nobody's.
         let keeps_heat = matches!(&request, AnalysisRequest::Sim(params) if params.heat_map);
         self.heat_source.set(key.clone().filter(|_| keeps_heat));
-        self.analysis_key.set(key);
+        self.analysis_key.set(key.clone());
         let tab = EngineTab::of(kind);
         self.show_tab(tab);
         self.running_tab.set(Some(tab));
@@ -3679,6 +3687,7 @@ impl AppState {
             infers,
             limit_after_inference,
             adjustments,
+            kept_key: key,
             meter_seconds,
             meter_iterations,
             ..SimStatus::default()

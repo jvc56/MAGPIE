@@ -9,8 +9,12 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 /// How often the relay polls the dispatcher for events, as the web worker
-/// does (§5.3).
+/// does (§5.3): at most this long after the last poll, and first this soon
+/// after a request or an event, doubling from there. An analysis that takes
+/// milliseconds, as MAGPIE's decision to challenge a play does, is then
+/// reported in about as many.
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
+const FIRST_POLL_INTERVAL: Duration = Duration::from_millis(5);
 /// Engine work recurses deeply (PEG, the endgame, BAI): the relay's thread
 /// gets the stack a command line's main thread has (§7.1).
 const ENGINE_STACK_BYTES: usize = 8 * 1024 * 1024;
@@ -96,10 +100,12 @@ fn relay(data_paths: &str) {
         })
         .expect("the stdin thread starts");
     let stdout = std::io::stdout();
+    let mut interval = POLL_INTERVAL;
     loop {
         let mut out = stdout.lock();
-        match requests.recv_timeout(POLL_INTERVAL) {
+        match requests.recv_timeout(interval) {
             Ok(line) => {
+                interval = FIRST_POLL_INTERVAL;
                 if !line.trim().is_empty() {
                     let reply = dispatcher.call(&line);
                     if writeln!(out, "{reply}").is_err() {
@@ -107,12 +113,13 @@ fn relay(data_paths: &str) {
                     }
                 }
             }
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => interval = (interval * 2).min(POLL_INTERVAL),
             // The app closed stdin: the engine stops.
             Err(RecvTimeoutError::Disconnected) => return,
         }
         let events = dispatcher.poll();
         if events != "[]" {
+            interval = FIRST_POLL_INTERVAL;
             if let Ok(serde_json::Value::Array(events)) = serde_json::from_str(&events) {
                 for event in events {
                     if writeln!(out, "{event}").is_err() {
