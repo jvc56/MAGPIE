@@ -6631,6 +6631,51 @@ char *status_peg(Config *config) {
 
 // Autoplay
 
+// Sets up the PlayChooser of player_index: every setting of its strategy that
+// comes from the config, on num_threads threads, with sims_at_once sims, each
+// with a census of its own, running at the same time. Its sims take their
+// inference, LAMC, RLAMC, census and finish from sim_args. The caller sets
+// what depends on the game: the clock or fixed time, the overtime period, the
+// challenges and the seed.
+static void config_fill_play_chooser_strategy(const Config *config,
+                                              int player_index,
+                                              const SimArgs *sim_args,
+                                              int num_threads, int sims_at_once,
+                                              PlayChooserStrategy *strategy) {
+  const bool is_player_one = player_index == 0;
+  *strategy = (PlayChooserStrategy){
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_PEG,
+      .endgame_eval = PLAY_CHOOSER_EVAL_ENDGAME,
+      .win_pcts = config->win_pcts,
+      .num_threads = num_threads,
+      .peg_scenario_stride = config->peg_scenario_stride,
+      .utility_w_winpct = is_player_one ? config->p1_utility_w_winpct
+                                        : config->p2_utility_w_winpct,
+      .utility_w_spread = is_player_one ? config->p1_utility_w_spread
+                                        : config->p2_utility_w_spread,
+      .utility_spread_scale = is_player_one ? config->p1_utility_spread_scale
+                                            : config->p2_utility_spread_scale,
+      .pat_rollout_disabled = players_data_get_pat_rollout_disabled(
+          config->players_data, player_index),
+      .pat_rollout_disabled_classes_mask =
+          players_data_get_pat_rollout_disabled_classes_mask(
+              config->players_data, player_index),
+      .pat_rollout_exact = players_data_get_pat_rollout_exact(
+          config->players_data, player_index),
+      .sim_bag_cycle =
+          is_player_one ? config->p1_sim_bag_cycle : config->p2_sim_bag_cycle,
+      .sim_use_census_rollout = sim_args->use_census_rollout,
+      .sim_census_rollout_auto = sim_args->census_rollout_auto,
+      .sim_census_rollout_sims_at_once = sims_at_once,
+      .sim_finish_endgame = sim_args->finish_endgame,
+      .sim_lamc_args = sim_args->lamc_args,
+      .sim_rlamc_args = sim_args->rlamc_args,
+      .sim_use_inference = sim_args->use_inference,
+      .sim_inference_carry = config->inference_carry,
+      .sim_inference_args = sim_args->inference_args,
+  };
+}
+
 void config_fill_autoplay_args(const Config *config,
                                AutoplayArgs *autoplay_args,
                                autoplay_t autoplay_type,
@@ -6815,45 +6860,13 @@ void config_fill_autoplay_args(const Config *config,
 
   autoplay_args->pat_label_plies = config->pat_label_plies;
 
-  const double utility_win_pct[2] = {config->p1_utility_w_winpct,
-                                     config->p2_utility_w_winpct};
-  const double utility_spread[2] = {config->p1_utility_w_spread,
-                                    config->p2_utility_w_spread};
-  const double utility_spread_scale[2] = {config->p1_utility_spread_scale,
-                                          config->p2_utility_spread_scale};
   for (int player_index = 0; player_index < 2; player_index++) {
-    const SimArgs *player_sim_args = player_index == 0
-                                         ? &autoplay_args->p1_sim_args
-                                         : &autoplay_args->p2_sim_args;
-    autoplay_args->play_chooser_strategies[player_index] =
-        (PlayChooserStrategy){
-            .pre_endgame_eval = PLAY_CHOOSER_EVAL_PEG,
-            .endgame_eval = PLAY_CHOOSER_EVAL_ENDGAME,
-            .win_pcts = config->win_pcts,
-            .num_threads = num_worker_threads_per_sim,
-            .peg_scenario_stride = config->peg_scenario_stride,
-            .utility_w_winpct = utility_win_pct[player_index],
-            .utility_w_spread = utility_spread[player_index],
-            .utility_spread_scale = utility_spread_scale[player_index],
-            .pat_rollout_disabled = players_data_get_pat_rollout_disabled(
-                config->players_data, player_index),
-            .pat_rollout_disabled_classes_mask =
-                players_data_get_pat_rollout_disabled_classes_mask(
-                    config->players_data, player_index),
-            .pat_rollout_exact = players_data_get_pat_rollout_exact(
-                config->players_data, player_index),
-            .sim_bag_cycle = player_index == 0 ? config->p1_sim_bag_cycle
-                                               : config->p2_sim_bag_cycle,
-            .sim_use_census_rollout = player_sim_args->use_census_rollout,
-            .sim_census_rollout_auto = player_sim_args->census_rollout_auto,
-            .sim_census_rollout_sims_at_once = census_holders,
-            .sim_finish_endgame = player_sim_args->finish_endgame,
-            .sim_lamc_args = player_sim_args->lamc_args,
-            .sim_rlamc_args = player_sim_args->rlamc_args,
-            .sim_use_inference = player_sim_args->use_inference,
-            .sim_inference_carry = config->inference_carry,
-            .sim_inference_args = player_sim_args->inference_args,
-        };
+    config_fill_play_chooser_strategy(
+        config, player_index,
+        player_index == 0 ? &autoplay_args->p1_sim_args
+                          : &autoplay_args->p2_sim_args,
+        num_worker_threads_per_sim, census_holders,
+        &autoplay_args->play_chooser_strategies[player_index]);
   }
 }
 
