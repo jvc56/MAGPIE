@@ -3,9 +3,9 @@ import AxeBuilder from "@axe-core/playwright";
 
 // Settings a test starts from, as the app saves them: word maps aren't
 // built by themselves, as each test's fresh browser would build CSW24's
-// again, minutes of work no test is about. Version 20 is the settings
+// again, minutes of work no test is about. Version 21 is the settings
 // version they are written in, so no upgrade for an older one runs on them.
-const TEST_SETTINGS = JSON.stringify({ version: 20, buildWordmaps: false });
+const TEST_SETTINGS = JSON.stringify({ version: 21, buildWordmaps: false });
 
 // Opens the app and waits for the engine's first game. Settings a test
 // saved stay as they are when it reloads.

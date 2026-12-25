@@ -1092,7 +1092,7 @@ impl TurnSearch {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 20;
+pub const SETTINGS_VERSION: u32 = 21;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -1256,6 +1256,11 @@ impl Settings {
         // where they were off by default.
         if self.version < 20 {
             self.web_wordmaps = crate::platform::WEB && !crate::platform::mobile_device();
+        }
+        // The History and Engine tabs share a box by default, where the
+        // window's size picked where each went.
+        if self.version < 21 {
+            self.layout.replace_old_default();
         }
         self.version = SETTINGS_VERSION;
         self
@@ -5181,15 +5186,41 @@ mod tests {
             version: 13,
             ..Default::default()
         };
-        split.layout.columns[3].slots[0].size = Some(447.0);
-        split.layout.columns[3].slots[1].size = Some(422.0);
+        split.layout.columns[2].slots[0].size = Some(447.0);
+        split.layout.columns[2].slots[1].size = Some(422.0);
         let split = split.upgraded();
-        assert_eq!(split.layout.columns[3].slots[0].size, None);
-        assert_eq!(split.layout.columns[3].slots[1].size, None);
+        assert_eq!(split.layout.columns[2].slots[0].size, None);
+        assert_eq!(split.layout.columns[2].slots[1].size, None);
         let peg: Settings = serde_json::from_str(r#"{"version": 1, "pegSeconds": 60}"#).unwrap();
         assert_eq!(peg.upgraded().peg_seconds, 0);
         let peg: Settings = serde_json::from_str(r#"{"version": 1, "pegSeconds": 30}"#).unwrap();
         assert_eq!(peg.upgraded().peg_seconds, 30);
+        // Version 21: the tabs share a box, where the window's size placed
+        // them apart; a layout chosen since stays.
+        let apart = |version: u32| -> Settings {
+            let column = |panels: &[&str]| {
+                let slots: Vec<_> = panels
+                    .iter()
+                    .map(|panel| serde_json::json!({"panels": [panel]}))
+                    .collect();
+                serde_json::json!({"size": 300.0, "slots": slots})
+            };
+            let columns = [
+                column(&["scores", "history"]),
+                column(&["engine"]),
+                column(&["board", "rack"]),
+                column(&["unseen", "notes"]),
+            ];
+            serde_json::from_value(serde_json::json!({
+                "version": version,
+                "layout": {"columns": columns, "fit": true, "hidden": []},
+            }))
+            .unwrap()
+        };
+        let combined = crate::layout::Layout::default();
+        assert_ne!(apart(20).layout, combined);
+        assert_eq!(apart(20).upgraded().layout, combined);
+        assert_eq!(apart(SETTINGS_VERSION).upgraded().layout, apart(20).layout);
         // Version 3: endgames 8 moves deep, not 25.
         let endgame: Settings =
             serde_json::from_str(r#"{"version": 2, "endgamePlies": 25}"#).unwrap();

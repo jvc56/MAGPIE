@@ -236,14 +236,7 @@ fn Fonts() -> Element {
 fn Dock() -> Element {
     let state = use_context::<AppState>();
     let layout = state.settings.read().layout.clone().sanitized();
-    // While the layout follows the window in one of the default's shapes,
-    // assets/dock.js may change it to another; the Engine's columns need
-    // this much width.
-    let arrangement = if layout.fit {
-        layout.arrangement().map_or("", |each| each.key())
-    } else {
-        ""
-    };
+    // The width the Engine's columns need (assets/dock.js).
     let engine_want = crate::layout::engine_need(&state.settings.read());
     // Settings ▸ Appearance ▸ Hide the unseen tiles takes their panel out,
     // and a column that holds nothing else, with the divider beside it.
@@ -263,7 +256,7 @@ fn Dock() -> Element {
         hidden(after_idx) || (after_idx == 1 && hidden(0))
     };
     rsx! {
-        main { class: "dock", "data-fit": layout.fit, "data-arrangement": arrangement, "data-engine-want": engine_want,
+        main { class: "dock", "data-fit": layout.fit, "data-engine-want": engine_want,
             for (column_idx, column) in layout.columns.iter().enumerate() {
                 Fragment { key: "column-{column_idx}",
                     if column_idx > 0 {

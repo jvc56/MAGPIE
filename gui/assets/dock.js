@@ -301,8 +301,6 @@ function installDock(report) {
         const top = `${Math.round(stack.getBoundingClientRect().top)}px`;
         if (dockNow.style.getPropertyValue("--stack-top") !== top) dockNow.style.setProperty("--stack-top", top);
       }
-      // A better arrangement first: the app shows it, and the fit runs then.
-      if (arrange()) return;
       fold();
       for (let round = 0; round < MAX_FITS && fit(); round += 1) { /* again */ }
       centerRack();
@@ -345,10 +343,6 @@ function installDock(report) {
     return "other";
   }
   const engineWant = (dock) => Number(dock.dataset.engineWant) || 0;
-  function contentWidth(dock) {
-    const style = getComputedStyle(dock);
-    return dock.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-  }
   // The board's measures: its panel's height and width besides the square,
   // the rack's height for a board of a given side (one row from
   // ONE_ROW_ROOM up, two below, scaled as the rack is now), and the
@@ -383,56 +377,6 @@ function installDock(report) {
     const room = height - metrics.chromeH - SPLIT - below;
     const one = room - metrics.rackOne;
     return one >= ONE_ROW_ROOM ? one : Math.min(ONE_ROW_ROOM - 1, room - metrics.rackTwo);
-  }
-  // The board each arrangement (src/layout.rs, Arrangement) would give the
-  // window, the Engine keeping its need; one that can't give MIN_BOARD is
-  // left out.
-  const LEAST = {history: 260, unseen: 150, engine: 360};
-  function arrangementBoards(dock, metrics) {
-    const room = contentWidth(dock);
-    const need = Math.max(LEAST.engine, engineWant(dock));
-    const full = boardSide(metrics, metrics.height, 0);
-    const boards = {};
-    const four = Math.min(full, room - 3 * SPLIT - LEAST.history - need - LEAST.unseen - metrics.chromeW);
-    if (four >= MIN_BOARD) boards.four = four;
-    const stacked = Math.min(full, room - 2 * SPLIT - LEAST.history - need - metrics.chromeW);
-    if (stacked >= MIN_BOARD) boards.stacked = stacked;
-    const underColumn = room - SPLIT - LEAST.history;
-    if (underColumn >= need) {
-      const under = Math.min(underColumn - metrics.chromeW, boardSide(metrics, metrics.height, ENGINE_LEAST_HEIGHT + SPLIT));
-      if (under >= MIN_BOARD) boards.under = under;
-    }
-    return boards;
-  }
-  // The arrangement with the biggest board: four columns win a near tie
-  // (FOUR_SLACK), and the one shown wins a closer one (STAY_SLACK), so a
-  // window resized across the line doesn't flicker between them. The app
-  // changes the layout to it (src/layout.rs, rearrange) only while the
-  // layout follows the window in one of them (.dock's data-arrangement).
-  const FOUR_SLACK = 24, STAY_SLACK = 16, ARRANGE_SETTLE_MS = 600;
-  let arrangedAt = -Infinity;
-  function arrange() {
-    const dock = document.querySelector(".dock");
-    const current = dock && dock.dataset.arrangement;
-    if (!current || active || dock.dataset.fit !== "true") return false;
-    if (window.matchMedia("(max-width: 760px)").matches) return false;
-    // The app hasn't shown the last one asked for yet.
-    if (performance.now() - arrangedAt < ARRANGE_SETTLE_MS) return true;
-    const metrics = boardMetrics(dock);
-    if (!metrics) return false;
-    const boards = arrangementBoards(dock, metrics);
-    let best = null, bestScore = -Infinity;
-    for (const [key, board] of Object.entries(boards)) {
-      const score = board + (key === "four" ? FOUR_SLACK : 0) + (key === current ? STAY_SLACK : 0);
-      if (score > bestScore) {
-        best = key;
-        bestScore = score;
-      }
-    }
-    if (!best || best === current) return false;
-    arrangedAt = performance.now();
-    report({kind: "arrange", arrangement: best});
-    return true;
   }
   // The other columns' widths from `rest`: each its least, the Engine's to
   // its need, the history's and unseen tiles' to PREFER, then SHARE of

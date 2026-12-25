@@ -1773,10 +1773,15 @@ body.dock-moving * {
   display: contents;
 }
 
-.setting-row .setting-pair {
+.setting-pair {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+/* A long name in it gives way to the button beside it. */
+.setting-pair select {
+  min-width: 0;
 }
 
 .setting-row .setting-label {

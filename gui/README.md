@@ -29,15 +29,9 @@ The window opens maximized (restored, 1440 by 960), its title the game's
 file and players, with * while it has changes not saved; on Linux under
 Wayland the title bar GTK draws is kept in step too.
 
-The panels start in one of three arrangements, whichever gives the board
-the most room in the window (four columns winning a near tie): four
-columns, from the left the scores over the history, the engine, the board
-over the rack, and the unseen tiles over the note; three, with the unseen
-tiles and the note under the history (the column split 55/25/20); or, in
-a narrow, tall window, two, with the engine under the board and the rack,
-at least 280 pixels tall. While the layout is one of these and follows the
-window, resizing the window moves it to another as the board's room
-changes. The panels
+The panels start in three columns, whatever the window's size: from the
+left the scores over one box with the History and Engine tabs, the board
+over the rack, and the unseen tiles over the note. The panels
 can be dragged by the grip in their corner (⠿) to another place and resized
 by the dividers between them (the rack's panel stays as tall as the rack
 and its arrows, whatever its divider is dragged to); Settings ▸ Appearance ▸
@@ -56,7 +50,7 @@ joins them, where the line shows; a box dragged by its grip onto another
 box's tabs, or onto the middle of a box of one tab, joins them too. A box
 of one tab shows no tab, only its grip. Each box shows the one of its tabs
 selected last.
-When the window is too narrow for every column of a layout of your own
+When the window is too narrow for every column
 beside the board (about 400
 pixels of squares, and for each other column the least its panels need:
 360 for the engine, 260 for the history, 200 for the note), the columns

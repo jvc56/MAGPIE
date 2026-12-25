@@ -26,7 +26,7 @@ The GUI's own: not MAGPIE settings.
 | Grade marks | — | Yes | Settings ▸ History | Grade marks | analyzed | Analyzed shows a move's grade (!!, ?, ...) only for the players Analyze game last analyzed in the game (those it ran for here, else those its report graded); all, for both players on every play graded; off, for neither. |
 | Hiding the moves to come | — | Yes | Settings ▸ History | Hide upcoming moves | off | |
 | History scores | — | Yes | Settings ▸ History | Scores and running totals | Off | Each play's score and its player's total after it. |
-| Panel layout | — | Yes | Settings | Reset layout, Hide the notes | Scores over History; Engine; Board over Rack; Unseen tiles over Notes | Panels are moved and resized in place (the rack's panel is as tall as the rack and its arrows, whatever its divider is dragged to); Hide the notes hides the Notes panel (shown again, it goes back under the unseen tiles; dragged by its title, it goes anywhere); and the History and Engine tabs dragged into boxes of their own or together; Reset layout puts them back, each tab in a box of its own. A layout saved with the Analysis tab, now part of History, loses it; one saved before the unseen tiles and the note had panels of their own is replaced by the default. Which columns fold into rails on a narrow window isn't kept. |
+| Panel layout | — | Yes | Settings | Reset layout, Hide the notes | Scores over the History and Engine tabs; Board over Rack; Unseen tiles over Notes; at every window size | Panels are moved and resized in place (the rack's panel is as tall as the rack and its arrows, whatever its divider is dragged to); Hide the notes hides the Notes panel (shown again, it goes back under the unseen tiles; dragged by its title, it goes anywhere); and the History and Engine tabs dragged into boxes of their own or together; Reset layout puts them back, the two tabs in one box. Settings saved when the window's size picked among layouts with the tabs apart, and still following the window, take the default. A layout saved with the Analysis tab, now part of History, loses it; one saved before the unseen tiles and the note had panels of their own is replaced by the default. Which columns fold into rails on a narrow window isn't kept. |
 | History racks | — | Yes | Settings ▸ History | Racks under the plays | Off | Off, a play's rack shows on pointing at it. |
 | MAGPIE's racks | — | Yes | Settings ▸ History | MAGPIE's racks, while playing it | Off | Off, a game against MAGPIE shows none of its racks in the history, on a line or on pointing. |
 | Text sizes | — | Yes | Settings ▸ History, Settings ▸ Appearance | History text, Engine text, Score boxes' text, Note text | 100% | 70% to 160%; Ctrl+=, Ctrl+− and Ctrl+0 change the panel clicked last (on the board or the rack, the tiles' letters; on the unseen tiles, their head's). |
@@ -116,7 +116,7 @@ The GUI's own, on desktop: WatchGCG's settings, for a stream. While streaming mo
 |---|---|---|---|---|---|---|
 | `-plies`, `-pl1`, `-pl2` | 5 | Yes | Settings, and the Sim tab | Sim plies | 5 | |
 | `-iterations`, `-i1`, `-i2` | 10^12 (no limit) | Yes | Settings | Iterations | 0 (no limit) | |
-| `-minplayiterations`, `-mi1`, `-mi2` | 500 (50 with rlamc) | Yes | Settings | Minimum iterations per play | 500 | With RLAMC on, RLAMC's own Minimum iterations per play (50) is sent instead. |
+| `-minplayiterations`, `-mi1`, `-mi2` | 1 | Yes | Settings | Minimum iterations per play | 500 | With RLAMC on, RLAMC's own Minimum iterations per play (50) is sent instead. |
 | `-scondition`, `-sc1`, `-sc2` | 99 | Yes | Settings | Stop at confidence (%) | 99 | 0 sends none. |
 | ± margins | — (the GUI's own) | Yes | Settings | Confidence of the ± margins | 95 | The confidence of the interval whose half-width shows beside a sim's win %, equity and each ply's score and bingo %, from each figure's standard error; 0 hides them. |
 | `-tlim`, `-tl1`, `-tl2` | 60 (180 with rlamc) | Yes | Settings, and the Sim tab | Time limit | 0 (no limit) | The GUI's time limit starts after the inference before the sim, unless Settings ▸ Simulation ▸ Count the inference in the time limit is on (-tliminfer). |
@@ -174,7 +174,7 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 | `-rlamcsearch` | lamc | Yes | Settings | Search (each level) | lamc | LAMC or Top k. |
 | `-rlamck` | 6 | Yes | Settings | Top-k plays (each level) | 6 |  |
 | `-rlamcmargin` | 30 | Yes | Settings | Top-k margin (points) (each level) | 30 |  |
-| Minimum iterations per play (RLAMC) | — | Yes | Settings | Minimum iterations per play | 50 | Sent as `-minplayiterations` with RLAMC on: RLAMC's own default. |
+| Minimum iterations per play (RLAMC) | — | Yes | Settings | Minimum iterations per play | 50 | Sent as `-minplayiterations` with RLAMC on, where MAGPIE's default is 1. |
 
 ## Inference options
 
@@ -188,7 +188,7 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 | `-isteerracks` | 500 | Yes | Settings | Steered racks | 500 | A sim's inference uses it too. |
 | `-isteerrollouts` | 60 | Yes | Settings | Steered rollouts per play | 60 | A sim's inference uses it too. |
 | `-isteerbag` | 20 | Yes | Settings | Steer with the bag at most | 20 | A sim's inference uses it too. |
-| `-ibelief` | false | Yes | Settings ▸ Inference, and the Infer tab | Infer with the belief network (the tab's Belief network) | false | Zeroberry's belief network (a C port of int3/zeroberry's, weights MIT, Jez Ng) in place of MAGPIE's own inference, for Infer, a sim's inference and MAGPIE's own moves. Only lexica whose MAGPIE-DATA files include `lexica/<lexicon>.belief` and `.beliefobs` have it: NWL23, once a MAGPIE-DATA release has its weights (the current one has none); in another the box is greyed out and says why, and the engine says why it fell back when it is sent anyway. Infer sends the rack shown, which the network needs and the record lacks at its last turn. |
+| `-ibelief` | auto (false in the browser) | Yes | Settings ▸ Inference, and the Infer tab | Infer with the belief network (the tab's Belief network) | false | Zeroberry's belief network (a C port of int3/zeroberry's, weights MIT, Jez Ng) in place of MAGPIE's own inference, for Infer, a sim's inference and MAGPIE's own moves. Only lexica whose MAGPIE-DATA files include `lexica/<lexicon>.belief` and `.beliefobs` have it: NWL23, once a MAGPIE-DATA release has its weights (the current one has none); in another the box is greyed out and says why, and the engine says why it fell back when it is sent anyway. Infer sends the rack shown, which the network needs and the record lacks at its last turn. |
 
 ## Endgame options
 
