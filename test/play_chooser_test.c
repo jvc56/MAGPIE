@@ -576,6 +576,8 @@ enum {
   // The generations of the moves below that have no time limit.
   REPORT_MOVEGENS = 13400,
   PEG_REPORT_MOVEGENS = 100000,
+  // Enough to steer an inference by 100 racks and 2 rollouts, in a quarter.
+  STEER_MOVEGENS = 30000,
   ENDGAME_REPORT_MOVEGENS = 16000,
 };
 
@@ -622,7 +624,8 @@ choose_on_clock(PlayChooserStrategy *strategy, Game *game, double seconds,
 static void test_sims_by_clock_rules(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -threads 1");
-  PlayChooserStrategy strategy = strategy_with_options(config, "", 0);
+  PlayChooserStrategy strategy =
+      strategy_with_options(config, "-pccensus false", 0);
   ErrorStack *error_stack = error_stack_create();
   WinPct *win_pcts =
       win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
@@ -630,6 +633,9 @@ static void test_sims_by_clock_rules(void) {
   error_stack_destroy(error_stack);
   strategy.num_threads = 1;
   strategy.win_pcts = win_pcts;
+  // A sim is hard until every play has a few rollouts. Many of them, or a
+  // census, could take a slow build past its slice.
+  strategy.sim_min_play_iterations = 50;
   load_and_exec_config_or_die(
       config, "cgp 15/15/15/15/15/15/15/7FOLD4/15/15/15/15/15/15/15 "
               "AEINRST/DEGUUVW 0/0 0 -lex CSW21;");
@@ -647,9 +653,10 @@ static void test_sims_by_clock_rules(void) {
   assert(report.sim_stopped_early && !report.ran_on);
   assert(report.used_seconds < report.planned_seconds / 2.0);
 
-  // Nor is the choice hard then, or once any lead is enough.
+  // Nor is the choice hard if the margin is wider than any difference, or once
+  // any lead is enough.
   PlayChooserClockRules clock_rules = {
-      .overrun_slices = 2.0, .sim_hard_z = 1000.0, .stop_margin = 0.5};
+      .overrun_slices = 2.0, .sim_hard_z = 1000.0, .stop_margin = 100.0};
   report = choose_on_clock(&strategy, game, 24.0, &clock_rules, &move);
   assert(report.overrun_seconds > 0.0 && !report.ran_on);
   clock_rules.stop_margin = 0.0;
@@ -1564,7 +1571,7 @@ static void test_sim_inference(void) {
   assert(stats.sim_calls == 6);
 
   // Held to a share of the move, steering runs only if it can finish: not the
-  // usual 500 racks in 2 seconds, which would use up its quarter of them.
+  // usual 500 racks, which would use up its quarter of the budget for nothing.
   // A play that keeps no tiles is not steered.
   game_copy(game_before_move, game);
   move_copy(&previous_move, get_top_equity_move(game_before_move, move_list));
@@ -1576,7 +1583,7 @@ static void test_sim_inference(void) {
   for (int steers = 0; steers < 2; steers++) {
     PlayChooserStrategy limited_strategy = strategy;
     limited_strategy.sim_inference_share = 0.0;
-    limited_strategy.fixed_seconds_per_move = 2.0;
+    limited_strategy.fixed_seconds_per_move = 0.0;
     if (steers) {
       limited_strategy.sim_inference_args.steer_racks = 100;
     } else {
@@ -1590,13 +1597,22 @@ static void test_sim_inference(void) {
                                    &previous_move);
     Game *game_after_move = game_duplicate(game_before_move);
     play_move(&previous_move, game_after_move, NULL);
+    MovegenBudget budget;
+    movegen_budget_init(&budget, STEER_MOVEGENS);
+    (void)gen_set_movegen_budget(&budget);
     play_chooser_choose_move(limited_chooser, game_after_move, &our_move,
                              error_stack);
+    (void)gen_set_movegen_budget(NULL);
     assert(error_stack_is_empty(error_stack));
+    MovegenBudget whole_budget;
+    movegen_budget_init(&whole_budget, STEER_MOVEGENS);
     const PlayChooserReport *report = play_chooser_get_report(limited_chooser);
     assert(report->inferred);
     assert(report->steered == (steers == 1));
-    assert(steers || report->inference_seconds < 0.4);
+    const double whole_thread_seconds = play_chooser_get_sim_thread_seconds(
+        &limited_strategy, game_get_real_bag_size(game_after_move), 0.0,
+        &whole_budget);
+    assert(steers || report->sim_thread_seconds > 0.95 * whole_thread_seconds);
     game_destroy(game_after_move);
     play_chooser_destroy(limited_chooser);
   }
