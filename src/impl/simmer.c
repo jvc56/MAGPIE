@@ -33,12 +33,6 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-enum {
-  // The fewest cycles a bag-cycled sim gives each play (see
-  // sim_args_set_bag_cycle_bai_options).
-  SIM_BAG_CYCLE_MIN_CYCLES = 2,
-};
-
 // After a LAMC search, the sim of its candidates draws from seeds this far
 // from the search's, so that the plays the search favored for lucky draws do
 // not get the same draws again.
@@ -98,10 +92,9 @@ bool sim_ctx_has_rollout_wmp_view(const SimCtx *sim_ctx) {
 
 // A bag-cycled sample is a whole cycle of rollouts, but the sample limit
 // (-iterations) and minimum (-minplayiterations) count rollouts. Converts them
-// to this position's cycles, rounding up, and gives every play at least
-// SIM_BAG_CYCLE_MIN_CYCLES, so that BAI never estimates a play's variance from
-// one sample. Also tells BAI how many rollouts a cycle averages, so that its
-// rounds hold about as many rollouts as a plain sim's.
+// to this position's cycles, rounding up, so that every play gets at least one.
+// Also tells BAI how many rollouts a cycle averages, so that its rounds hold
+// about as many rollouts as a plain sim's.
 static void sim_args_set_bag_cycle_bai_options(SimArgs *sim_args) {
   const uint64_t rotations =
       (uint64_t)rv_sim_bag_cycle_rotations(sim_args->game);
@@ -109,8 +102,8 @@ static void sim_args_set_bag_cycle_bai_options(SimArgs *sim_args) {
   const uint64_t minimum = sim_args->bai_options.sample_minimum;
   uint64_t minimum_cycles =
       minimum / rotations + (minimum % rotations != 0 ? 1 : 0);
-  if (minimum_cycles < SIM_BAG_CYCLE_MIN_CYCLES) {
-    minimum_cycles = SIM_BAG_CYCLE_MIN_CYCLES;
+  if (minimum_cycles == 0) {
+    minimum_cycles = 1;
   }
   sim_args->bai_options.sample_limit =
       limit / rotations + (limit % rotations != 0 ? 1 : 0);
@@ -424,11 +417,19 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
   if (!sim_args->resume_results) {
     sim_results_set_num_infer_leaves(sim_results, num_infer_leaves);
   }
+  sim_results_set_is_exact(sim_results,
+                           bag_is_empty(game_get_bag(sim_args->game)));
   sim_results_set_cutoff(sim_results, sim_args->bai_options.cutoff);
   sim_results_set_utility_w_spread(sim_results, sim_args->utility_w_spread);
 
   bai(&sim_args->bai_options, (*sim_ctx)->rvs, sim_args->thread_control, NULL,
       sim_results_get_bai_result(sim_results));
+
+  // The results may rank another play first than the one the sim stopped with:
+  // plays that all but surely win are ranked by equity, and plays protected
+  // from pruning were sampled since.
+  sim_results_set_play_is_close_to_best(
+      sim_results, sim_results_get_best_move_index(sim_results), false);
 
   // Reset the sim args to their original values in case they were modified for
   // endgame or bag-cycled sims

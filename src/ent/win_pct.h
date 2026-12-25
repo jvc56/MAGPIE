@@ -28,9 +28,8 @@ float win_pct_get(const WinPct *wp, int spread_plus_leftover,
 Equity win_pct_get_expected_swing(const WinPct *wp, unsigned int bag_tiles,
                                   unsigned int on_turn_rack_tiles,
                                   unsigned int off_turn_rack_tiles);
-bool is_win_pct_within_cutoff(const double win_pct, const double cutoff);
-bool are_win_pcts_within_cutoff_or_equal(const double wp1, const double wp2,
-                                         const double cutoff);
+bool is_win_pct_at_upper_extreme(const double wp, const double cutoff);
+bool is_win_pct_at_lower_extreme(const double wp, const double cutoff);
 double convert_cutoff_to_user_cutoff(const double cutoff);
 double convert_user_cutoff_to_cutoff(const double user_cutoff);
 

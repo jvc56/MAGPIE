@@ -89,6 +89,7 @@
 #include "peg_validate_test.h"
 #include "play_chooser_oracle_test.h"
 #include "play_chooser_test.h"
+#include "play_dominance_test.h"
 #include "players_data_test.h"
 #include "pool_leaves_bench_test.h"
 #include "pool_leaves_equivalence_test.h"
@@ -102,6 +103,7 @@
 #include "shadow_test.h"
 #include "sim_benchmark_test.h"
 #include "sim_det_sweep_test.h"
+#include "sim_prune_test.h"
 #include "sim_quality_test.h"
 #include "sim_regret_test.h"
 #include "sim_test.h"
@@ -181,6 +183,7 @@ static TestEntry test_table[] = {
     {"gzipreader", test_gzip_reader},
     {"datafetch", test_data_fetch},
     {"bai", test_bai},
+    {"dominance", test_play_dominance},
     {"lamc", test_lamc},
     {"rlamc", test_rlamc},
     {"baiutil", test_bai_utility},
@@ -313,6 +316,9 @@ static TestEntry on_demand_test_table[] = {
     {"simquality", test_sim_quality},
     {"simregretref", test_sim_regret_reference},
     {"simregret", test_sim_regret},
+    {"simprunefreq", test_sim_prune_frequency},
+    {"simpruneref", test_sim_prune_reference},
+    {"simprune", test_sim_prune},
     {"pcbench", test_play_chooser_benchmark},
     {"pcoracle", test_play_chooser_oracle},
     {"tablebench", test_table_bench},

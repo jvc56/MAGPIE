@@ -1645,11 +1645,13 @@ by default (`-rlamc false`); `-sfinish`, built with them, is on.
 
 ### Sim defaults with RLAMC
 
-With `-rlamc` on, a sim whose per-play minimum (`-minplayiterations`) and
-time limit (`-tlim`) the user has not set takes 50 and 180 s instead of the
-standard sim's 500 and 60 s; `-it` keeps its default (no cap), and a value
-the user sets always wins (also per player in autoplay). The standard
-sim's minimum keeps BAI in round robin until every play has 500 rollouts,
+With `-rlamc` on, a sim whose time limit (`-tlim`) the user has not set takes
+180 s instead of the standard sim's 60 s; `-it` keeps its default (no cap),
+and a value the user sets always wins (also per player in autoplay). The
+per-play minimum (`-minplayiterations`) is 1 for both sims since
+[similar-play-pruning-plan.md](similar-play-pruning-plan.md); it was 50 with
+RLAMC and 500 for the standard sim, for the reason below. The standard
+sim's minimum of 500 kept BAI in round robin until every play had 500 rollouts,
 50,000 for 100 plays, which the standard sim reaches easily. RLAMC gets
 about 18,000-28,000 rollouts a minute, so with the standard defaults every
 play got about the same 160-290 rollouts and the choice was the best of 100

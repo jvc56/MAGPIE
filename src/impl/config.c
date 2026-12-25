@@ -203,6 +203,10 @@ struct Config {
   uint64_t min_play_iterations;
   double stop_cond_pct;
   double cutoff;
+  // When a sim may stop or drop a play before it is beaten: the shared
+  // settings, and each player's for autoplay.
+  BAIPruneOptions prune_options;
+  BAIPruneOptions player_prune_options[2];
   double utility_w_winpct;
   double utility_w_spread;
   double utility_spread_scale;
@@ -1742,7 +1746,7 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
         "holds 1 tile or none, every play and the finish are chosen that way "
         "(except a reply rlamcpeg chooses); rlamcdepth sets deeper levels. "
         "With RLAMC on, a simulation whose "
-        "minplayiterations and tlim are not set takes 50 and 180, and one "
+        "tlim is not set takes 180, one "
         "whose lamcevaluated and lamcrounds are not set takes 256 and 24, "
         "and one whose lamcfinal is not set is handed at most 20 plays. "
         "Off by default.";
@@ -2440,6 +2444,102 @@ typedef struct HelpEntry {
   // Holds short_name when that is a hotkey.
   char hotkey_name[2];
 } HelpEntry;
+
+// The help for the options that decide when a sim stops and which plays it
+// stops sampling (see help_entry_fill, which is at the function size limit).
+static void add_sim_stop_help_arg(arg_token_t arg_token, const char **usages,
+                                  const char **examples, const char **text) {
+  switch (arg_token) {
+  case ARG_TOKEN_STOP_COND_PCT:
+    usages[0] = "<stop_cond_pct>";
+    examples[0] = "95";
+    examples[1] = "98.5";
+    examples[2] = "99";
+    examples[3] = "99.9999";
+    *text = "Specifies the statistical confidence level for the simulations, "
+            "ranging from 0 to 100 exclusive. A higher confidence level "
+            "improves the accuracy of the results, but takes longer to run.";
+    break;
+  case ARG_TOKEN_MIN_PLAY_ITERATIONS:
+    usages[0] = "<min_play_iterations>";
+    examples[0] = "1";
+    examples[1] = "500";
+    *text = "Specifies the minimum number of iterations a candidate move must "
+            "receive when running simulations. 1 by default. Raise it for "
+            "dependable numbers on every move, and not only the best few.";
+    break;
+  case ARG_TOKEN_P1_STOP_COND_PCT:
+  case ARG_TOKEN_P2_STOP_COND_PCT:
+    usages[0] = "<stop_condition_pct>";
+    *text = "Specifies the stopping condition percentage for player 1 or 2 "
+            "during autoplay simulation.";
+    break;
+  case ARG_TOKEN_CUTOFF:
+    usages[0] = "<cutoff>";
+    examples[0] = "0.005";
+    examples[1] = "0";
+    *text = "Ranks simmed plays by equity when they all but surely win, or "
+            "lose. That is, plays that are both within this many percentage "
+            "points of 100%, or both of 0%. It matters with uspread 0, and "
+            "does not stop the simulation, which is up to certainmargin. "
+            "0.005 by default.";
+    break;
+  case ARG_TOKEN_CERTAIN_MARGIN:
+    usages[0] = "<percent>";
+    examples[0] = "0.5";
+    examples[1] = "0.1";
+    *text = "Stops a simulation once its best play is certain enough to win, "
+            "or every play to lose. That takes the samples to show, at the "
+            "confidence of scondition, or 99 without one, that the best play "
+            "wins within this "
+            "many percentage points of 100%, or every play within as many of "
+            "0%. Raise it if simulations of won games take too long. 0 never "
+            "stops for this reason. It matters with uspread 0, since otherwise "
+            "spread keeps the value plays are ranked by away from 0% and 100%. "
+            "0.5 by default.";
+    break;
+  case ARG_TOKEN_P1_CERTAIN_MARGIN:
+  case ARG_TOKEN_P2_CERTAIN_MARGIN:
+    usages[0] = "<percent>";
+    *text = "Specifies certainmargin for player 1 or 2 during autoplay.";
+    break;
+  case ARG_TOKEN_PRUNE_MARGIN:
+    usages[0] = "<percent>";
+    examples[0] = "0.1";
+    examples[1] = "0";
+    *text = "Specifies how much better a play similar to the best one may be "
+            "and still be ignored. Plays that put the same tiles in the same "
+            "place for the same score are similar, and often sim nearly "
+            "alike. A simulation stops sampling one, and marks it X, once the "
+            "samples show at the confidence of scondition, or 99 without one, "
+            "that it is better by "
+            "no more than this many percentage points of the value plays are "
+            "ranked by. Raise it if simulations spend too long on similar "
+            "plays, and lower it to tell them apart. It does not apply to "
+            "opening plays. 0.1 by default. A play that another is sure to be "
+            "at least as good as is marked X too, whatever this is.";
+    break;
+  case ARG_TOKEN_P1_PRUNE_MARGIN:
+  case ARG_TOKEN_P2_PRUNE_MARGIN:
+    usages[0] = "<percent>";
+    *text = "Specifies prunemargin for player 1 or 2 during autoplay.";
+    break;
+  case ARG_TOKEN_PRUNE_SAMPLES:
+    usages[0] = "<samples>";
+    examples[0] = "100";
+    *text = "Specifies the samples two plays must share before prunemargin "
+            "applies. A play with the same result as the best one on all of "
+            "them is ignored whatever the margin. 100 by default.";
+    break;
+  case ARG_TOKEN_P1_PRUNE_SAMPLES:
+  case ARG_TOKEN_P2_PRUNE_SAMPLES:
+    usages[0] = "<samples>";
+    *text = "Specifies prunesamples for player 1 or 2 during autoplay.";
+    break;
+  default:
+    break;
+  }
+}
 
 static void help_entry_fill(const Config *config, int token,
                             const bool is_async_command, HelpEntry *entry) {
@@ -3315,16 +3415,6 @@ static void help_entry_fill(const Config *config, int token,
       text = "Specifies the maximum total iterations across all simulated "
              "plays to perform before stopping.";
       break;
-    case ARG_TOKEN_STOP_COND_PCT:
-      usages[0] = "<stop_cond_pct>";
-      examples[0] = "95";
-      examples[1] = "98.5";
-      examples[2] = "99";
-      examples[3] = "99.9999";
-      text = "Specifies the statistical confidence level for the simulations, "
-             "ranging from 0 to 100 exclusive. A higher confidence level "
-             "improves the accuracy of the results, but takes longer to run.";
-      break;
     case ARG_TOKEN_INFERENCE_TEMP:
     case ARG_TOKEN_P1_INFERENCE_TEMP:
     case ARG_TOKEN_P2_INFERENCE_TEMP:
@@ -3348,14 +3438,6 @@ static void help_entry_fill(const Config *config, int token,
       examples[2] = "10.0";
       text =
           "Specifies the maximum equity loss for a move that can be generated.";
-      break;
-    case ARG_TOKEN_MIN_PLAY_ITERATIONS:
-      usages[0] = "<min_play_iterations>";
-      examples[0] = "100";
-      examples[1] = "500";
-      text = "Specifies the minimum number of iterations a candidate move must "
-             "receive when running simulations. 500 by default, or 50 with "
-             "rlamc on.";
       break;
     case ARG_TOKEN_USE_GAME_PAIRS:
       usages[0] = "<true_or_false>";
@@ -3407,7 +3489,7 @@ static void help_entry_fill(const Config *config, int token,
              "around, and their mean counts as one sample. Every unseen tile "
              "starts on the opponent's rack once per shuffle. Iterations and "
              "minimum iterations still count rollouts, and every play gets at "
-             "least two cycles. On by default.";
+             "least one cycle. On by default.";
       break;
     case ARG_TOKEN_SIM_CENSUS_ROLLOUT:
       usages[0] = "<auto_true_or_false>";
@@ -3425,9 +3507,10 @@ static void help_entry_fill(const Config *config, int token,
              "default for the command line program and the library) uses "
              "it for a sim when this machine has the memory for it (within "
              "a quarter of the physical memory, and what is available less "
-             "1 GB), the sim's fewest rollouts (its iterations without a "
-             "stopping condition, otherwise its minimum iterations for each "
-             "play, and no more than fit in its time limit) save more time "
+             "1 GB), the rollouts the sim is likely to play (its iterations "
+             "without a stopping condition, otherwise about 30,000, or its "
+             "minimum iterations for each play if that is more, and no more "
+             "than fit in its time limit) save more time "
              "than the build takes, the bag has "
              "tiles, the players share a lexicon and leaves in a classic "
              "game, and the rollouts go without PAT or with board-only PAT "
@@ -3543,17 +3626,8 @@ static void help_entry_fill(const Config *config, int token,
           "option implements the GK16 threshold which attempts to minimize the "
           "number of total iterations needed to find the best move. The none "
           "option will make the simulation run until it hits the max total "
-          "iterations or time limit.";
-      break;
-    case ARG_TOKEN_CUTOFF:
-      usages[0] = "<cutoff>";
-      examples[0] = "0.005";
-      examples[1] = "0.01";
-      text =
-          "Specifies the cutoff threshold for determining when simmed plays "
-          "are equivalent. If both win percentages are within cutoff of 100.0 "
-          "or both are within cutoff of 0.0, they are considered equivalent "
-          "and tiebroken by equity. The default is 0.005.";
+          "iterations or time limit, unless the result is certain (see "
+          "certainmargin) or only similar plays are left (see prunemargin).";
       break;
     case ARG_TOKEN_UTILITY_W_WINPCT:
       usages[0] = "<weight>";
@@ -3716,12 +3790,6 @@ static void help_entry_fill(const Config *config, int token,
       text = "Specifies the number of top plays to evaluate during simulation "
              "for player 1 or 2 during autoplay.";
       break;
-    case ARG_TOKEN_P1_STOP_COND_PCT:
-    case ARG_TOKEN_P2_STOP_COND_PCT:
-      usages[0] = "<stop_condition_pct>";
-      text = "Specifies the stopping condition percentage for player 1 or 2 "
-             "during autoplay simulation.";
-      break;
     case ARG_TOKEN_P1_MAX_ITERATIONS:
     case ARG_TOKEN_P2_MAX_ITERATIONS:
       usages[0] = "<max_iterations>";
@@ -3760,6 +3828,22 @@ static void help_entry_fill(const Config *config, int token,
              "is the same work on any machine; it does not make games repeat "
              "exactly on several threads, and a move may run a little past "
              "it. 0, the default, is no budget.";
+      break;
+    case ARG_TOKEN_STOP_COND_PCT:
+    case ARG_TOKEN_P1_STOP_COND_PCT:
+    case ARG_TOKEN_P2_STOP_COND_PCT:
+    case ARG_TOKEN_MIN_PLAY_ITERATIONS:
+    case ARG_TOKEN_CUTOFF:
+    case ARG_TOKEN_CERTAIN_MARGIN:
+    case ARG_TOKEN_P1_CERTAIN_MARGIN:
+    case ARG_TOKEN_P2_CERTAIN_MARGIN:
+    case ARG_TOKEN_PRUNE_MARGIN:
+    case ARG_TOKEN_P1_PRUNE_MARGIN:
+    case ARG_TOKEN_P2_PRUNE_MARGIN:
+    case ARG_TOKEN_PRUNE_SAMPLES:
+    case ARG_TOKEN_P1_PRUNE_SAMPLES:
+    case ARG_TOKEN_P2_PRUNE_SAMPLES:
+      add_sim_stop_help_arg(arg_token, usages, examples, &text);
       break;
     case ARG_TOKEN_BOOK:
     case ARG_TOKEN_P1_BOOK:
@@ -4906,7 +4990,7 @@ static void config_set_sim_args_autoplay_census(const Config *config,
 // Sets the sim's recursive search args, and with RLAMC on, RLAMC's own
 // defaults for the per-play minimum and the time limit where the user has
 // set neither (RLAMC_DEFAULT_SIM_*): the standard sim's defaults suit its
-// fast rollouts, and with RLAMC's slow ones its 500-rollout minimum would
+// fast rollouts, and with RLAMC's slow ones a larger minimum would
 // keep BAI in round robin for the whole time limit. Likewise for the depth 0
 // search's surrogate capacity, rounds and plays handed on
 // (RLAMC_DEFAULT_LAMC_*), measured only with RLAMC's rollouts. Call after
@@ -4962,6 +5046,7 @@ void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
       config->sampling_rule, config->cutoff, config->utility_w_winpct,
       config->utility_w_spread, config->utility_spread_scale,
       config->sim_margin_forecast, &inference_args, sim_args);
+  sim_args->bai_options.prune_options = config->prune_options;
   sim_args->bag_cycle = config->sim_bag_cycle;
   sim_args->use_census_rollout = config->sim_census_rollout;
   config_set_sim_args_lamc(&config->lamc_args, config->sim_lamc, sim_args);
@@ -5695,6 +5780,74 @@ static int config_parse_int_list(const char *value, int min, int max_count,
   }
   string_splitter_destroy(split);
   return n;
+}
+
+// Loads a setting given in percentage points as a fraction, if it was given.
+static void config_load_percent(const Config *config,
+                                const arg_token_t arg_token, double *fraction,
+                                ErrorStack *error_stack) {
+  if (config_get_parg_value(config, arg_token, 0) == NULL) {
+    return;
+  }
+  double percent = 0.0;
+  config_load_double(config, arg_token, 0, 100, &percent, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    *fraction = percent / 100.0;
+  }
+}
+
+// The settings of BAIPruneOptions, for the shared options or one player's.
+typedef struct PruneOptionTokens {
+  arg_token_t certain_margin;
+  arg_token_t similar_margin;
+  arg_token_t similar_samples;
+} PruneOptionTokens;
+
+static const PruneOptionTokens config_prune_tokens = {
+    ARG_TOKEN_CERTAIN_MARGIN, ARG_TOKEN_PRUNE_MARGIN, ARG_TOKEN_PRUNE_SAMPLES};
+
+static const PruneOptionTokens config_player_prune_tokens[2] = {
+    {ARG_TOKEN_P1_CERTAIN_MARGIN, ARG_TOKEN_P1_PRUNE_MARGIN,
+     ARG_TOKEN_P1_PRUNE_SAMPLES},
+    {ARG_TOKEN_P2_CERTAIN_MARGIN, ARG_TOKEN_P2_PRUNE_MARGIN,
+     ARG_TOKEN_P2_PRUNE_SAMPLES}};
+
+static void config_load_prune_options_from(const Config *config,
+                                           const PruneOptionTokens *tokens,
+                                           BAIPruneOptions *prune_options,
+                                           ErrorStack *error_stack) {
+  config_load_percent(config, tokens->certain_margin,
+                      &prune_options->certain_margin, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_percent(config, tokens->similar_margin,
+                      &prune_options->similar_margin, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_uint64(config, tokens->similar_samples, 1,
+                     &prune_options->similar_samples, error_stack);
+}
+
+// The shared settings overwrite both players' when given, and then each
+// player's own override them, as for the other sim settings.
+static void config_load_prune_options(Config *config, ErrorStack *error_stack) {
+  config_load_prune_options_from(config, &config_prune_tokens,
+                                 &config->prune_options, error_stack);
+  for (int player_index = 0;
+       player_index < 2 && error_stack_is_empty(error_stack); player_index++) {
+    BAIPruneOptions *player_options =
+        &config->player_prune_options[player_index];
+    config_load_prune_options_from(config, &config_prune_tokens, player_options,
+                                   error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      return;
+    }
+    config_load_prune_options_from(config,
+                                   &config_player_prune_tokens[player_index],
+                                   player_options, error_stack);
+  }
 }
 
 // The utility weights: the global ones, then each player's, which the global
@@ -6619,6 +6772,8 @@ void config_fill_autoplay_args(const Config *config,
       config->p1_utility_w_winpct, config->p1_utility_w_spread,
       config->p1_utility_spread_scale, config->p1_sim_margin_forecast,
       &p1_inference_args, &autoplay_args->p1_sim_args);
+  autoplay_args->p1_sim_args.bai_options.prune_options =
+      config->player_prune_options[0];
   autoplay_args->p1_sim_args.bag_cycle = config->p1_sim_bag_cycle;
   config_set_sim_args_lamc(&config->p1_lamc_args, config->p1_sim_lamc,
                            &autoplay_args->p1_sim_args);
@@ -6640,6 +6795,8 @@ void config_fill_autoplay_args(const Config *config,
       config->p2_utility_w_winpct, config->p2_utility_w_spread,
       config->p2_utility_spread_scale, config->p2_sim_margin_forecast,
       &p2_inference_args, &autoplay_args->p2_sim_args);
+  autoplay_args->p2_sim_args.bai_options.prune_options =
+      config->player_prune_options[1];
   autoplay_args->p2_sim_args.bag_cycle = config->p2_sim_bag_cycle;
   config_set_sim_args_lamc(&config->p2_lamc_args, config->p2_sim_lamc,
                            &autoplay_args->p2_sim_args);
@@ -11649,7 +11806,9 @@ void string_builder_add_move_record_type(StringBuilder *sb,
 enum {
   CONFIG_DEFAULT_NUM_PLAYS = 300,
   CONFIG_DEFAULT_SHPLIES = 2,
-  CONFIG_DEFAULT_MIN_PLAY_ITERATIONS = 500,
+  // The error bars allow for results a play has not shown yet, so one rollout
+  // is enough to start from (docs/similar-play-pruning-plan.md).
+  CONFIG_DEFAULT_MIN_PLAY_ITERATIONS = 1,
   CONFIG_DEFAULT_STOP_COND_PCT = 99,
   CONFIG_DEFAULT_TIME_LIMIT_SECONDS = 60,
   CONFIG_DEFAULT_EQ_MARGIN = 5,
@@ -12729,6 +12888,8 @@ static void config_contribute_reset_player_settings(Config *config,
   *(p1 ? &config->p1_min_play_iterations : &config->p2_min_play_iterations) =
       CONFIG_DEFAULT_MIN_PLAY_ITERATIONS;
   *(p1 ? &config->p1_threshold : &config->p2_threshold) = BAI_THRESHOLD_GK16;
+  // birdtest has no field for these.
+  config->player_prune_options[player_index] = bai_prune_options_default();
   *(p1 ? &config->p1_sampling_rule : &config->p2_sampling_rule) =
       BAI_SAMPLING_RULE_TOP_TWO_IDS;
   *(p1 ? &config->p1_eq_margin_inference : &config->p2_eq_margin_inference) =
@@ -13730,8 +13891,8 @@ void config_contribute_apply_player_settings(Config *config,
 // - the bingo bonus is part of every play's score, so it moves every game's
 //   result and every move's equity;
 // - the movegen margin decides which plays an 'equity' recorder keeps;
-// - the cutoff decides when a simulation treats two plays as equivalent and
-//   stops distinguishing them;
+// - the cutoff decides when a simulation ranks plays that nearly always win, or
+//   lose, by their equity;
 // - intra-game parallelism hands a simming player's simulations every thread
 //   rather than one, which changes what a sampled simulation plays (a games
 //   or game_pairs request states its mode, applied after this by
@@ -13958,6 +14119,7 @@ void config_contribute_use_player_settings_for_analysis(Config *config,
   config->movegen_budget =
       p1 ? config->p1_movegen_budget : config->p2_movegen_budget;
   config->threshold = p1 ? config->p1_threshold : config->p2_threshold;
+  config->prune_options = config->player_prune_options[player_index];
   config->sampling_rule =
       p1 ? config->p1_sampling_rule : config->p2_sampling_rule;
   config->eq_margin_inference =
@@ -16362,6 +16524,11 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     config->cutoff = convert_user_cutoff_to_cutoff(user_cutoff);
   }
 
+  config_load_prune_options(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
   config_load_utility_weights(config, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
@@ -18625,6 +18792,15 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_SAMPLING_RULE, "sr", 1, 1);
   arg(ARG_TOKEN_THRESHOLD, "threshold", 1, 1);
   arg(ARG_TOKEN_CUTOFF, "cutoff", 1, 1);
+  arg(ARG_TOKEN_CERTAIN_MARGIN, "certainmargin", 1, 1);
+  arg(ARG_TOKEN_P1_CERTAIN_MARGIN, "certainmargin1", 1, 1);
+  arg(ARG_TOKEN_P2_CERTAIN_MARGIN, "certainmargin2", 1, 1);
+  arg(ARG_TOKEN_PRUNE_MARGIN, "prunemargin", 1, 1);
+  arg(ARG_TOKEN_P1_PRUNE_MARGIN, "prunemargin1", 1, 1);
+  arg(ARG_TOKEN_P2_PRUNE_MARGIN, "prunemargin2", 1, 1);
+  arg(ARG_TOKEN_PRUNE_SAMPLES, "prunesamples", 1, 1);
+  arg(ARG_TOKEN_P1_PRUNE_SAMPLES, "prunesamples1", 1, 1);
+  arg(ARG_TOKEN_P2_PRUNE_SAMPLES, "prunesamples2", 1, 1);
   arg(ARG_TOKEN_UTILITY_W_WINPCT, "uwin", 1, 1);
   arg(ARG_TOKEN_UTILITY_W_SPREAD, "uspread", 1, 1);
   arg(ARG_TOKEN_UTILITY_SPREAD_SCALE, "uspreadscale", 1, 1);
@@ -18875,6 +19051,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->overtime_period_ms = 60000.0;
   config->p1_threshold = config->threshold;
   config->p2_threshold = config->threshold;
+  config->prune_options = bai_prune_options_default();
+  config->player_prune_options[0] = config->prune_options;
+  config->player_prune_options[1] = config->prune_options;
   config->p1_sampling_rule = config->sampling_rule;
   config->p2_sampling_rule = config->sampling_rule;
   config->p1_utility_w_winpct = config->utility_w_winpct;
@@ -20027,6 +20206,48 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_CUTOFF:
       config_add_double_setting_to_string_builder(
           config, sb, arg_token, convert_cutoff_to_user_cutoff(config->cutoff));
+      break;
+    case ARG_TOKEN_CERTAIN_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token, 100.0 * config->prune_options.certain_margin);
+      break;
+    case ARG_TOKEN_P1_CERTAIN_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token,
+          100.0 * config->player_prune_options[0].certain_margin);
+      break;
+    case ARG_TOKEN_P2_CERTAIN_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token,
+          100.0 * config->player_prune_options[1].certain_margin);
+      break;
+    case ARG_TOKEN_PRUNE_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token, 100.0 * config->prune_options.similar_margin);
+      break;
+    case ARG_TOKEN_P1_PRUNE_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token,
+          100.0 * config->player_prune_options[0].similar_margin);
+      break;
+    case ARG_TOKEN_P2_PRUNE_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token,
+          100.0 * config->player_prune_options[1].similar_margin);
+      break;
+    case ARG_TOKEN_PRUNE_SAMPLES:
+      config_add_uint64_setting_to_string_builder(
+          config, sb, arg_token, config->prune_options.similar_samples);
+      break;
+    case ARG_TOKEN_P1_PRUNE_SAMPLES:
+      config_add_uint64_setting_to_string_builder(
+          config, sb, arg_token,
+          config->player_prune_options[0].similar_samples);
+      break;
+    case ARG_TOKEN_P2_PRUNE_SAMPLES:
+      config_add_uint64_setting_to_string_builder(
+          config, sb, arg_token,
+          config->player_prune_options[1].similar_samples);
       break;
     case ARG_TOKEN_UTILITY_W_WINPCT:
       config_add_double_setting_to_string_builder(config, sb, arg_token,
