@@ -15,6 +15,7 @@
 #include "../ent/inference_results.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
+#include "../ent/play_chooser_settings.h"
 #include "../ent/players_data.h"
 #include "../ent/rack.h"
 #include "../ent/rlamc_args.h"
@@ -28,6 +29,7 @@
 #include "../util/string_util.h"
 #include "endgame.h"
 #include "peg.h"
+#include "play_chooser.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -78,6 +80,15 @@ bool config_get_player_sim_bag_cycle(const Config *config, int player_index);
 bool config_get_sim_bag_cycle(const Config *config);
 bool config_get_player_sim_finish(const Config *config, int player_index);
 bool config_get_sim_finish(const Config *config);
+const PlayChooserSettings *
+config_get_play_chooser_settings(const Config *config, int player_index);
+// Sets up a PlayChooser for player_index as autoplay does, on the config's
+// threads and as the only one running. The caller sets what depends on the
+// game: the clock or fixed time, the overtime period, the challenges and the
+// seed.
+void config_fill_player_play_chooser_strategy(const Config *config,
+                                              int player_index,
+                                              PlayChooserStrategy *strategy);
 bool config_get_player_sim_lamc(const Config *config, int player_index);
 bool config_get_sim_lamc(const Config *config);
 bool config_get_player_sim_rlamc(const Config *config, int player_index);

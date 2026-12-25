@@ -7,9 +7,13 @@
 #include "../def/equity_defs.h"
 #include "../def/game_defs.h"
 #include "../def/game_history_defs.h"
+#include "../def/inference_defs.h"
+#include "../def/lamc_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../def/move_defs.h"
 #include "../def/peg_defs.h"
+#include "../def/play_chooser_setting_defs.h"
+#include "../def/play_feature_defs.h"
 #include "../def/thread_control_defs.h"
 #include "../ent/bag.h"
 #include "../ent/bai_result.h"
@@ -20,10 +24,13 @@
 #include "../ent/inference_args.h"
 #include "../ent/inference_carry.h"
 #include "../ent/inference_results.h"
+#include "../ent/lamc_args.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
+#include "../ent/play_chooser_settings.h"
 #include "../ent/player.h"
 #include "../ent/rack.h"
+#include "../ent/rlamc_args.h"
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
@@ -36,6 +43,7 @@
 #include "move_gen.h"
 #include "move_gen_base.h"
 #include "peg.h"
+#include "play_feature_registry.h"
 #include "simmer.h"
 #include <math.h>
 #include <stdatomic.h>
@@ -361,6 +369,88 @@ play_chooser_get_sim_min_play_iterations(const PlayChooserStrategy *strategy) {
     return (uint64_t)strategy->sim_min_play_iterations;
   }
   return PLAY_CHOOSER_SIM_MIN_PLAY_ITERATIONS;
+}
+
+// LAMC and RLAMC take their defaults, never the options of ordinary sims.
+static void
+play_chooser_apply_search_settings(PlayChooserStrategy *strategy,
+                                   const PlayChooserSettings *settings) {
+  const bool use_rlamc = play_chooser_settings_get_switch(
+      settings, PLAY_CHOOSER_SETTING_PC_RLAMC, /*auto_value=*/false);
+  LamcArgs *lamc_args = &strategy->sim_lamc_args;
+  lamc_args_set_defaults(lamc_args);
+  ErrorStack *error_stack = error_stack_create();
+  play_feature_parse_set(PLAY_FEATURE_DEFAULT_SET, lamc_args->features,
+                         error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    log_fatal("the default play feature set does not parse");
+  }
+  error_stack_destroy(error_stack);
+  // RLAMC goes with LAMC, which it was measured with.
+  lamc_args->enabled = play_chooser_settings_get_switch(
+      settings, PLAY_CHOOSER_SETTING_PC_LAMC, /*auto_value=*/use_rlamc);
+  if (!play_chooser_settings_is_auto(settings,
+                                     PLAY_CHOOSER_SETTING_PC_LAMC_SHARE)) {
+    lamc_args->explore_share =
+        settings->values[PLAY_CHOOSER_SETTING_PC_LAMC_SHARE];
+  }
+  rlamc_args_set_defaults(&strategy->sim_rlamc_args);
+  strategy->sim_rlamc_args.enabled = use_rlamc;
+  if (use_rlamc) {
+    lamc_args->max_evaluated = RLAMC_DEFAULT_LAMC_MAX_EVALUATED;
+    lamc_args->max_rounds = RLAMC_DEFAULT_LAMC_MAX_ROUNDS;
+    lamc_args->max_finalists = RLAMC_DEFAULT_LAMC_MAX_FINALISTS;
+  }
+}
+
+static void
+play_chooser_apply_inference_settings(PlayChooserStrategy *strategy,
+                                      const PlayChooserSettings *settings) {
+  strategy->sim_use_inference = play_chooser_settings_get_switch(
+      settings, PLAY_CHOOSER_SETTING_PC_INFER, /*auto_value=*/true);
+  strategy->sim_inference_carry = true;
+  const bool steer = play_chooser_settings_get_switch(
+      settings, PLAY_CHOOSER_SETTING_PC_STEER, /*auto_value=*/true);
+  InferenceArgs *inference_args = &strategy->sim_inference_args;
+  inference_args->steer_racks = steer ? INFERENCE_STEER_DEFAULT_RACKS : 0;
+  inference_args->steer_rollouts = INFERENCE_STEER_DEFAULT_ROLLOUTS;
+  // True steers wherever it can, auto only where it was measured to help.
+  inference_args->steer_max_bag =
+      play_chooser_settings_is_auto(settings, PLAY_CHOOSER_SETTING_PC_STEER)
+          ? INFERENCE_STEER_DEFAULT_MAX_BAG
+          : INFERENCE_STEER_MAX_MAX_BAG;
+}
+
+void play_chooser_strategy_apply_settings(PlayChooserStrategy *strategy,
+                                          const PlayChooserSettings *settings) {
+  strategy->pre_endgame_eval =
+      play_chooser_settings_get_switch(settings, PLAY_CHOOSER_SETTING_PC_PEG,
+                                       /*auto_value=*/true)
+          ? PLAY_CHOOSER_EVAL_PEG
+          : PLAY_CHOOSER_EVAL_SIM;
+  strategy->endgame_eval = PLAY_CHOOSER_EVAL_ENDGAME;
+  strategy->endgame_plies = play_chooser_settings_get_int(
+      settings, PLAY_CHOOSER_SETTING_PC_ENDGAME_PLIES);
+  strategy->peg_scenario_stride = 0;
+  strategy->sim_max_candidates =
+      play_chooser_settings_get_int(settings, PLAY_CHOOSER_SETTING_PC_PLAYS);
+  strategy->sim_plies =
+      play_chooser_settings_get_int(settings, PLAY_CHOOSER_SETTING_PC_PLIES);
+  strategy->sim_min_play_iterations = play_chooser_settings_get_int(
+      settings, PLAY_CHOOSER_SETTING_PC_MIN_ROLLOUTS);
+  strategy->sim_bag_cycle = play_chooser_settings_get_switch(
+      settings, PLAY_CHOOSER_SETTING_PC_BAG_CYCLE, /*auto_value=*/true);
+  strategy->sim_finish_endgame = play_chooser_settings_get_switch(
+      settings, PLAY_CHOOSER_SETTING_PC_FINISH, /*auto_value=*/true);
+  // The census cannot steer rollouts with the exact PAT term.
+  strategy->sim_use_census_rollout =
+      (strategy->pat_rollout_disabled || !strategy->pat_rollout_exact) &&
+      play_chooser_settings_get_switch(settings, PLAY_CHOOSER_SETTING_PC_CENSUS,
+                                       /*auto_value=*/true);
+  strategy->sim_census_rollout_auto =
+      play_chooser_settings_is_auto(settings, PLAY_CHOOSER_SETTING_PC_CENSUS);
+  play_chooser_apply_search_settings(strategy, settings);
+  play_chooser_apply_inference_settings(strategy, settings);
 }
 
 PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {

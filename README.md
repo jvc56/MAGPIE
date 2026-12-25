@@ -676,6 +676,36 @@ pre-endgame, or endgame analysis as appropriate. Its simulations grow with the
 search a move's time pays for, its seconds times its threads: from 15 plays and
 2 plies below 10 thread-seconds to 100 plays and 5 plies from 60 thread-seconds.
 
+PlayChooser decides how to search by itself. Ordinary settings such as `-rlamc`,
+`-numplays`, `-sinfer` and `-scensus` do not change it, whether they are on or
+off. Its own settings do, and each takes `auto` (the default) to leave the choice
+to PlayChooser:
+
+| Setting | Values | Controls |
+| --- | --- | --- |
+| `-pcrlamc` | `true`, `false` | RLAMC in its simulations, with LAMC |
+| `-pclamc` | `true`, `false` | LAMC in its simulations |
+| `-pclamcshare` | 0.01 to 0.9 | LAMC's share of a simulation's time |
+| `-pcinfer` | `true`, `false` | Inference of the opponent's rack |
+| `-pcsteer` | `true`, `false` | Steering of that inference with short simulations |
+| `-pccensus` | `true`, `false` | The census in its rollouts |
+| `-pcplays`, `-pcplies` | a number | The size of its simulations |
+| `-pcminrollouts` | a number | The fewest rollouts of each play |
+| `-pcpeg` | `true`, `false` | Pre-endgame solver, or a simulation instead |
+| `-pceplies` | a number | How deep it solves endgames |
+| `-pcbagcycle`, `-pcfinish` | `true`, `false` | Bag cycling, and the exact finish of rollouts |
+
+Each has a form for one player, such as `-pcrlamc1` and `-pcrlamc2`, to compare
+two versions:
+
+```
+magpie> autoplay games 100 -gp true -pc1 60000 -pc2 60000 -pcrlamc1 true -hr true
+```
+
+Settings that describe the player rather than the search still apply: the
+lexicon, leaves, PAT, the win percentage and spread weights, and the inference
+margin and temperatures.
+
 Timed games deduct 10 points per started minute of overtime by default. The
 penalty and period are configurable independently, so blitz runs can deduct one
 point per started second:

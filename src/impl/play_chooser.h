@@ -6,6 +6,7 @@
 #include "../ent/inference_args.h"
 #include "../ent/lamc_args.h"
 #include "../ent/move.h"
+#include "../ent/play_chooser_settings.h"
 #include "../ent/rlamc_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/win_pct.h"
@@ -161,6 +162,14 @@ typedef struct PlayChooserStrategy {
   InferenceArgs sim_inference_args;
   uint64_t seed;
 } PlayChooserStrategy;
+
+// Sets every field of strategy that one of PlayChooser's own settings controls:
+// to the player's value, or to PlayChooser's own choice where it is auto. Call
+// it last, once the fields that are not settings hold their values: a census
+// is left out where the rollouts' PAT does not allow it, and of
+// sim_inference_args only the steering is set.
+void play_chooser_strategy_apply_settings(PlayChooserStrategy *strategy,
+                                          const PlayChooserSettings *settings);
 
 typedef struct PlayChooser PlayChooser;
 

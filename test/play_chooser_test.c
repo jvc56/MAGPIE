@@ -33,6 +33,7 @@
 #include "../src/impl/play_chooser.h"
 #include "../src/impl/random_variable.h"
 #include "../src/util/io_util.h"
+#include "../src/util/string_util.h"
 #include "test_util.h"
 #include <assert.h>
 #include <math.h>
@@ -312,6 +313,163 @@ static void test_sim_census_setting(void) {
   }
   win_pct_destroy(win_pcts);
   error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
+// Fills in player_index's strategy after the options in settings are set.
+static PlayChooserStrategy
+strategy_with_options(Config *config, const char *options, int player_index) {
+  char *command = get_formatted_string("set %s", options);
+  load_and_exec_config_or_die(config, command);
+  free(command);
+  PlayChooserStrategy strategy;
+  config_fill_player_play_chooser_strategy(config, player_index, &strategy);
+  return strategy;
+}
+
+// How a strategy searches, by the fields PlayChooser's own settings control.
+static void assert_same_search(const PlayChooserStrategy *left,
+                               const PlayChooserStrategy *right) {
+  assert(left->pre_endgame_eval == right->pre_endgame_eval);
+  assert(left->endgame_eval == right->endgame_eval);
+  assert(left->endgame_plies == right->endgame_plies);
+  assert(left->peg_scenario_stride == right->peg_scenario_stride);
+  assert(left->sim_plies == right->sim_plies);
+  assert(left->sim_max_candidates == right->sim_max_candidates);
+  assert(left->sim_min_play_iterations == right->sim_min_play_iterations);
+  assert(left->sim_bag_cycle == right->sim_bag_cycle);
+  assert(left->sim_finish_endgame == right->sim_finish_endgame);
+  assert(left->sim_use_census_rollout == right->sim_use_census_rollout);
+  assert(left->sim_census_rollout_auto == right->sim_census_rollout_auto);
+  assert(left->sim_use_inference == right->sim_use_inference);
+  assert(left->sim_inference_carry == right->sim_inference_carry);
+  assert(left->sim_inference_args.steer_racks ==
+         right->sim_inference_args.steer_racks);
+  assert(left->sim_inference_args.steer_rollouts ==
+         right->sim_inference_args.steer_rollouts);
+  assert(left->sim_inference_args.steer_max_bag ==
+         right->sim_inference_args.steer_max_bag);
+  assert(left->sim_lamc_args.enabled == right->sim_lamc_args.enabled);
+  assert(left->sim_lamc_args.explore_share ==
+         right->sim_lamc_args.explore_share);
+  assert(left->sim_lamc_args.max_bag == right->sim_lamc_args.max_bag);
+  assert(left->sim_lamc_args.max_rounds == right->sim_lamc_args.max_rounds);
+  assert(left->sim_rlamc_args.enabled == right->sim_rlamc_args.enabled);
+}
+
+// PlayChooser searches by its own settings, each of which holds whether it is
+// true, false or a number, and by no ordinary one.
+static void test_own_settings(void) {
+  Config *config = config_create_or_die("set -lex CSW21 -threads 1");
+  const PlayChooserStrategy automatic = strategy_with_options(config, "", 0);
+  assert(automatic.pre_endgame_eval == PLAY_CHOOSER_EVAL_PEG);
+  assert(automatic.endgame_eval == PLAY_CHOOSER_EVAL_ENDGAME);
+  assert(automatic.endgame_plies == 0 && automatic.sim_plies == 0);
+  assert(automatic.sim_max_candidates == 0);
+  assert(automatic.sim_min_play_iterations == 0);
+  assert(automatic.sim_bag_cycle && automatic.sim_finish_endgame);
+  assert(automatic.sim_use_inference && automatic.sim_inference_carry);
+  assert(automatic.sim_inference_args.steer_racks > 0);
+  assert(automatic.sim_inference_args.steer_max_bag == 20);
+  assert(automatic.sim_use_census_rollout && automatic.sim_census_rollout_auto);
+  assert(!automatic.sim_lamc_args.enabled && !automatic.sim_rlamc_args.enabled);
+
+  // Each ordinary option, away from its default, leaves the search as it was.
+  static const char *const ordinary_options[] = {
+      "-rlamc true",      "-lamc true",
+      "-lamcexplore 0.6", "-lamcrounds 3",
+      "-sinfer false",    "-icarry false",
+      "-isteer false",    "-isteerbag 3",
+      "-isteerracks 20",  "-isteerrollouts 2",
+      "-scensus false",   "-numplays 3",
+      "-np1 4",           "-plies 7",
+      "-pl1 6",           "-minplayiterations 9",
+      "-mi1 11",          "-eplies 3",
+      "-eplies1 2",       "-pegstride 5",
+      "-sbagcycle false", "-sfinish false",
+  };
+  const int num_ordinary =
+      (int)(sizeof(ordinary_options) / sizeof(ordinary_options[0]));
+  for (int option_idx = 0; option_idx < num_ordinary; option_idx++) {
+    const PlayChooserStrategy strategy =
+        strategy_with_options(config, ordinary_options[option_idx], 0);
+    assert_same_search(&strategy, &automatic);
+  }
+
+  // The ordinary options above are all still set, and PlayChooser's own win.
+  PlayChooserStrategy on = strategy_with_options(
+      config,
+      "-pcrlamc true -pclamc true -pcinfer true -pcsteer true -pccensus true "
+      "-pcpeg true -pcbagcycle true -pcfinish true",
+      0);
+  assert(on.sim_rlamc_args.enabled && on.sim_lamc_args.enabled);
+  assert(on.sim_use_inference && on.sim_inference_args.steer_racks > 0);
+  assert(on.sim_inference_args.steer_max_bag > 86);
+  assert(on.sim_use_census_rollout && !on.sim_census_rollout_auto);
+  assert(on.pre_endgame_eval == PLAY_CHOOSER_EVAL_PEG);
+  assert(on.sim_bag_cycle && on.sim_finish_endgame);
+  PlayChooserStrategy off = strategy_with_options(
+      config,
+      "-pcrlamc false -pclamc false -pcinfer false -pcsteer false "
+      "-pccensus false -pcpeg false -pcbagcycle false -pcfinish false",
+      0);
+  assert(!off.sim_rlamc_args.enabled && !off.sim_lamc_args.enabled);
+  assert(!off.sim_use_inference && off.sim_inference_args.steer_racks == 0);
+  assert(!off.sim_use_census_rollout && !off.sim_census_rollout_auto);
+  assert(off.pre_endgame_eval == PLAY_CHOOSER_EVAL_SIM);
+  assert(!off.sim_bag_cycle && !off.sim_finish_endgame);
+  const PlayChooserStrategy numbers = strategy_with_options(
+      config,
+      "-pclamcshare 0.45 -pcplays 12 -pcplies 6 -pcminrollouts 40 "
+      "-pceplies 5",
+      0);
+  assert(numbers.sim_lamc_args.explore_share == 0.45);
+  assert(numbers.sim_max_candidates == 12 && numbers.sim_plies == 6);
+  assert(numbers.sim_min_play_iterations == 40 && numbers.endgame_plies == 5);
+
+  // RLAMC brings LAMC, unless the player turned that off.
+  strategy_with_options(config, "-pcrlamc true -pclamc auto", 0);
+  const PlayChooserStrategy rlamc = strategy_with_options(config, "", 0);
+  assert(rlamc.sim_rlamc_args.enabled && rlamc.sim_lamc_args.enabled);
+  const PlayChooserStrategy only_rlamc =
+      strategy_with_options(config, "-pclamc false", 0);
+  assert(only_rlamc.sim_rlamc_args.enabled);
+  assert(!only_rlamc.sim_lamc_args.enabled);
+
+  // A player's own form sets that player alone, over the form for both.
+  const PlayChooserStrategy second =
+      strategy_with_options(config, "-pcplies 3 -pcplies2 9", 1);
+  const PlayChooserStrategy first = strategy_with_options(config, "", 0);
+  assert(first.sim_plies == 3 && second.sim_plies == 9);
+
+  // Auto undoes all of it.
+  const PlayChooserStrategy again = strategy_with_options(
+      config,
+      "-pcrlamc auto -pclamc auto -pclamcshare auto -pcinfer auto "
+      "-pcsteer auto -pccensus auto -pcplays auto -pcplies auto "
+      "-pcminrollouts auto -pcpeg auto -pceplies auto -pcbagcycle auto "
+      "-pcfinish auto",
+      0);
+  assert_same_search(&again, &automatic);
+
+  // A refused value changes neither player.
+  assert_config_exec_status(config, "set -pcplies 4 -pcplies2 99",
+                            ERROR_STATUS_CONFIG_LOAD_INT_ARG_OUT_OF_BOUNDS);
+  assert_config_exec_status(config, "set -pcrlamc maybe",
+                            ERROR_STATUS_CONFIG_LOAD_MALFORMED_BOOL_ARG);
+  const PlayChooserStrategy refused = strategy_with_options(config, "", 0);
+  assert_same_search(&refused, &automatic);
+
+  // They are saved for each player, as they were given.
+  load_and_exec_config_or_die(
+      config, "set -pcrlamc2 false -pcplays1 25 -pclamcshare1 0.25");
+  StringBuilder *saved = string_builder_create();
+  config_add_saved_settings_to_string_builder(config, saved);
+  assert(has_substring(string_builder_peek(saved), " -pcrlamc1 auto"));
+  assert(has_substring(string_builder_peek(saved), " -pcrlamc2 false"));
+  assert(has_substring(string_builder_peek(saved), " -pcplays1 25"));
+  assert(has_substring(string_builder_peek(saved), " -pclamcshare1 0.25"));
+  string_builder_destroy(saved);
   config_destroy(config);
 }
 
@@ -1626,6 +1784,7 @@ void test_play_chooser(void) {
   test_sim_size_scales_with_budget();
   test_sim_uses_size_of_budget();
   test_sim_census_setting();
+  test_own_settings();
   test_play_chooser_fixed_short_budget();
   test_sim_inference();
   test_starved_sim_plays_top_static_candidate();
