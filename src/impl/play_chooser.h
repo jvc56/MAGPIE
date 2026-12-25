@@ -169,6 +169,11 @@ typedef struct PlayChooserStrategy {
   // Find out first whether an endgame is won, and only then look for the most
   // spread. Only for a strategy without a limit on endgame_plies.
   bool endgame_win_first;
+  // The shares of memory the chooser's endgame table and each pre-endgame
+  // solve's tables take. Zero/unset: PLAY_CHOOSER_ENDGAME_TT_FRACTION and the
+  // solver's own default (PegArgs.tt_fraction_of_mem).
+  double endgame_tt_fraction;
+  double peg_tt_fraction;
   // Score+win utility for valuing a branch, identical to the simmer's
   // sim_utility_blend (see sim_args.h): the branch value is
   //   (w_winpct * win% + w_spread * sigmoid(spread / spread_scale))

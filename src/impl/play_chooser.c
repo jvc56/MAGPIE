@@ -863,8 +863,9 @@ static bool play_chooser_infer_previous_move(PlayChooser *play_chooser,
 static TranspositionTable *
 play_chooser_get_endgame_tt(PlayChooser *play_chooser) {
   if (play_chooser->endgame_tt == NULL) {
-    play_chooser->endgame_tt =
-        transposition_table_create(PLAY_CHOOSER_ENDGAME_TT_FRACTION);
+    const double fraction = play_chooser->strategy.endgame_tt_fraction;
+    play_chooser->endgame_tt = transposition_table_create(
+        fraction > 0.0 ? fraction : PLAY_CHOOSER_ENDGAME_TT_FRACTION);
   }
   return play_chooser->endgame_tt;
 }
@@ -1837,6 +1838,7 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
       /*poll=*/NULL, /*shared_endgame_tt=*/NULL,
       /*checkpoint=*/overrun_seconds > 0.0 ? peg_checkpoint_create() : NULL,
       /*resume=*/false, &peg_args);
+  peg_args.tt_fraction_of_mem = strategy->peg_tt_fraction;
   PegResult peg_result = {0};
   peg_solve(&peg_args, &peg_result, error_stack);
   if (peg_args.limit_tiles_left &&
