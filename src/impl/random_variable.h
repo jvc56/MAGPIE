@@ -112,6 +112,9 @@ uint64_t rvs_next_seed(RandomVariables *rvs, uint64_t k);
 bool rvs_arms_share_seeds(const RandomVariables *rvs);
 // True when every sample lies in [0, 1], as sims' do.
 bool rvs_samples_are_unit(const RandomVariables *rvs);
+// True when every sample is a win% alone, as sims' are when they give spread no
+// weight.
+bool rvs_samples_are_win_pcts(const RandomVariables *rvs);
 // The seed rvs_next_seed would return for arm k after `ahead` more calls,
 // without advancing it, or RVS_SEED_UNRESERVED when this kind of random
 // variable does not draw from seeds. A sample drawn with a peeked seed is the

@@ -1,5 +1,6 @@
 #include "play_dominance_test.h"
 
+#include "../src/def/bai_defs.h"
 #include "../src/def/equity_defs.h"
 #include "../src/def/game_defs.h"
 #include "../src/def/move_defs.h"
@@ -233,8 +234,9 @@ static void test_play_dominance_sim(void) {
   }
   sim_results_unlock_display_infos(sim_results);
 
-  // With no other plays, the sim is over once each has its minimum: nothing is
-  // spent on telling them apart.
+  // With no other plays, the sim is over once the better one has enough samples
+  // to report. Nothing is spent on telling them apart, beyond the two rounds of
+  // 32 that are laid out before there are results to go by.
   load_and_exec_config_or_die(config, "set -scond 99 -sbagcycle false");
   load_and_exec_config_or_die(config, "cgp " REPORTED_CGP);
   load_and_exec_config_or_die(config, "addmoves O1 WEeP,O1 WeEP");
@@ -243,8 +245,10 @@ static void test_play_dominance_sim(void) {
   assert(sim_results_get_number_of_plays(sim_results) == 2);
   BAIResult *bai_result = sim_results_get_bai_result(sim_results);
   assert(bai_result_get_status(bai_result) == BAI_RESULT_STATUS_THRESHOLD);
-  assert(bai_result_get_num_samples(bai_result) == 20);
   const int best_idx = sim_results_get_best_move_index(sim_results);
+  assert(simmed_play_get_num_rollouts(sim_results_get_simmed_play(
+             sim_results, best_idx)) >= BAI_MIN_PROVEN_SAMPLES);
+  assert(bai_result_get_num_samples(bai_result) <= 20 + 2 * 32);
   assert(best_idx == bai_result_get_best_arm(bai_result));
   assert(move_get_score(simmed_play_get_move(sim_results_get_simmed_play(
              sim_results, best_idx))) == int_to_equity(47));

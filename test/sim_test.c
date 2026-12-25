@@ -559,6 +559,85 @@ static void test_sim_best_play_is_not_ruled_out(void) {
   config_destroy(config);
 }
 
+// A big lead or deficit, with spread counted, puts every play's value near 1 or
+// 0. The plays still differ, and take no more telling apart than in a close
+// game.
+static void test_sim_lopsided_game_with_spread(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-plies 2 -threads 2 -it 20000 -scond 99 -numplays 15 -seed 3");
+  const char *scores[] = {"460/240", "240/460"};
+  for (int score_idx = 0; score_idx < 2; score_idx++) {
+    char *cgp =
+        get_formatted_string("cgp "
+                             "15/15/15/15/15/15/12BOA/6VOX1ATONY/7FIVER3/11E3/"
+                             "8MOANED1/7QI2C3/8MU1H3/15/15 AAIRSSU/ %s 0",
+                             scores[score_idx]);
+    load_and_exec_config_or_die(config, cgp);
+    free(cgp);
+    load_and_exec_config_or_die(config, "gen");
+    load_and_exec_config_or_die(config, "sim");
+    assert(bai_result_get_status(sim_results_get_bai_result(
+               config_get_sim_results(config))) == BAI_RESULT_STATUS_THRESHOLD);
+  }
+  config_destroy(config);
+}
+
+// Once a win is certain, every play that also always wins has enough samples to
+// be ranked by its equity, however many there are.
+static void test_sim_certain_win_ranks_every_play(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-plies 2 -threads 2 -it 1000000 -scond 99 -numplays 300 -uspread 0");
+  load_and_exec_config_or_die(
+      config,
+      "cgp "
+      "15/4EN9/4NONVIRILE2/3ADO9/3WOK9/3AW10/4E10/3CRAAlED5/4S1XI7/5YEP1GOR3/"
+      "2JIBE1EUOI4/1SAFE10/2IF2ACErBER2/GUL1TUM8/2STERILE6 ADDIPYZ/ 800/200 0");
+  load_and_exec_config_or_die(config, "gen");
+  load_and_exec_config_or_die(config, "sim");
+  const SimResults *sim_results = config_get_sim_results(config);
+  assert(bai_result_get_status(sim_results_get_bai_result(sim_results)) ==
+         BAI_RESULT_STATUS_WIN_PCT_CUTOFF);
+  int num_winning = 0;
+  for (int play_idx = 0;
+       play_idx < sim_results_get_number_of_plays(sim_results); play_idx++) {
+    const SimmedPlay *simmed_play =
+        sim_results_get_simmed_play(sim_results, play_idx);
+    if (simmed_play_get_is_dominated(simmed_play) ||
+        simmed_play_get_exact_win_pct_mean(simmed_play) < 1.0) {
+      continue;
+    }
+    num_winning++;
+    assert(stat_get_num_samples(simmed_play_get_win_pct_stat(simmed_play)) >=
+           BAI_MIN_PROVEN_SAMPLES);
+  }
+  // Too many for the samples that show the best one to win to cover them all.
+  assert(num_winning > 100);
+  config_destroy(config);
+}
+
+// With nothing to compare it to, a play is still sampled enough to report.
+static void test_sim_only_play_is_sampled(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-plies 2 -threads 2 -it 20000 -scond 99 -numplays 1");
+  load_and_exec_config_or_die(
+      config, "cgp "
+              "15/15/15/15/15/15/12BOA/6VOX1ATONY/7FIVER3/11E3/8MOANED1/7QI2C3/"
+              "8MU1H3/15/15 AAIRSSU/ 240/240 0");
+  load_and_exec_config_or_die(config, "gen");
+  load_and_exec_config_or_die(config, "sim");
+  const SimResults *sim_results = config_get_sim_results(config);
+  assert(sim_results_get_number_of_plays(sim_results) == 1);
+  assert(bai_result_get_status(sim_results_get_bai_result(sim_results)) ==
+         BAI_RESULT_STATUS_THRESHOLD);
+  assert(stat_get_num_samples(simmed_play_get_win_pct_stat(
+             sim_results_get_simmed_play(sim_results, 0))) >=
+         BAI_MIN_PROVEN_SAMPLES);
+  config_destroy(config);
+}
+
 static void assert_prune_options(const BAIPruneOptions *prune_options,
                                  const double certain_pct,
                                  const double similar_pct,
@@ -2565,6 +2644,9 @@ void test_sim(void) {
     test_sim_similar_plays_without_threshold();
     test_sim_close_plays_without_threshold();
     test_sim_best_play_is_not_ruled_out();
+    test_sim_lopsided_game_with_spread();
+    test_sim_certain_win_ranks_every_play();
+    test_sim_only_play_is_sampled();
     test_more_iterations();
     test_play_similarity();
     perf_test_multithread_sim();

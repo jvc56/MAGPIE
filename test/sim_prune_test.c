@@ -26,6 +26,10 @@
 // SIMPRUNE_KIND only the positions of one kind. SIMPRUNE_WIN_PCT_ONLY sims
 // every position for win% alone, and not only the won and lost ones.
 // SIMPRUNE_SEEDS is how many seeds each position is simmed with, up to 4.
+//
+// Two more apply to the reference and the runs scored against it alike.
+// SIMPRUNE_WITH_SPREAD counts spread in the won and lost games too, and
+// SIMPRUNE_LEAD is how far ahead or behind those are at least.
 
 #include "sim_prune_test.h"
 
@@ -251,6 +255,12 @@ static int simprune_get_num_seeds(void) {
   return num_seeds;
 }
 
+// How far ahead or behind the won and lost games are at least.
+static int simprune_get_decided_spread(void) {
+  const char *given = getenv("SIMPRUNE_LEAD");
+  return given != NULL ? (int)strtol(given, NULL, 10) : SIMPRUNE_DECIDED_SPREAD;
+}
+
 // Whether the kind is one to measure.
 static bool simprune_kind_is_wanted(const sim_prune_kind_t kind) {
   const char *given_kind = getenv("SIMPRUNE_KIND");
@@ -345,10 +355,10 @@ static bool simprune_position_is_kind(const Game *game,
   case SIMPRUNE_KIND_BLANK:
     return pairs.same_letters_score_differs;
   case SIMPRUNE_KIND_AHEAD:
-    return spread >= SIMPRUNE_DECIDED_SPREAD &&
+    return spread >= simprune_get_decided_spread() &&
            bag_letters <= SIMPRUNE_DECIDED_MAX_BAG;
   case SIMPRUNE_KIND_BEHIND:
-    return spread <= -SIMPRUNE_DECIDED_SPREAD &&
+    return spread <= -simprune_get_decided_spread() &&
            bag_letters <= SIMPRUNE_DECIDED_MAX_BAG;
   case SIMPRUNE_KIND_GENERAL:
     return !is_opening;
@@ -389,9 +399,10 @@ static char *simprune_find_position(Game *game, MoveList *move_list,
 }
 
 // Won and lost games are simmed for win% alone, the case in which a play can
-// reach 0% or 100%.
+// reach 0% or 100%, unless SIMPRUNE_WITH_SPREAD is set.
 static bool simprune_kind_is_win_pct_only(const sim_prune_kind_t kind) {
-  return kind == SIMPRUNE_KIND_AHEAD || kind == SIMPRUNE_KIND_BEHIND;
+  return getenv("SIMPRUNE_WITH_SPREAD") == NULL &&
+         (kind == SIMPRUNE_KIND_AHEAD || kind == SIMPRUNE_KIND_BEHIND);
 }
 
 static const char *simprune_spread_settings(const bool win_pct_only) {

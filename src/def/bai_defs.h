@@ -16,6 +16,9 @@ enum {
   // for the same play are bit-identical and a near-tie breaks the same way in
   // both.
   BAI_FIXED_POINT_SHIFT = 30,
+  // The samples an arm needs before its win% is worth reporting, and before
+  // having won all of them, or none, counts for anything when plays are ranked.
+  BAI_MIN_PROVEN_SAMPLES = 30,
 };
 
 #define BAI_FIXED_POINT_SCALE ((int64_t)1 << BAI_FIXED_POINT_SHIFT)

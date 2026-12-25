@@ -24,12 +24,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum {
-  // The samples behind a win% within the cutoff of 0% or 100% for it to be
-  // trusted when plays are ranked.
-  SIM_RESULTS_MIN_PROVEN_SAMPLES = 30,
-};
-
 // A win% this close to 0 or 1 is too close for its samples' variance to be
 // trusted.
 #define SIM_RESULTS_LOW_WIN_PCT 0.05
@@ -958,7 +952,7 @@ static int compare_simmed_plays_pass_tiebreak(const SimmedPlay *play_a,
 static int simmed_play_win_pct_tier(const SimmedPlay *play,
                                     const double win_pct_mean) {
   const int is_proven =
-      play->exact_win_pct.num_samples >= SIM_RESULTS_MIN_PROVEN_SAMPLES ? 1 : 0;
+      play->exact_win_pct.num_samples >= BAI_MIN_PROVEN_SAMPLES ? 1 : 0;
   if (is_win_pct_at_upper_extreme(win_pct_mean, play->cutoff)) {
     return 3 + is_proven;
   }

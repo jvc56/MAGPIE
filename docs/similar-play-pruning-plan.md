@@ -65,7 +65,8 @@ take the lead from a play that has won hundreds of samples and lost none.
 alone decides. Now the samples must show it, at the stopping confidence:
 
 - *Winning:* the leader's true win% is within `-certainmargin` of 100%. No other play
-  can then be better by more than that margin.
+  can then be better by more than that margin. The other plays still in contention that
+  have won as often then get 30 samples each, so that step 10 can rank them by spread.
 - *Losing:* every play's true win% is within `-certainmargin` of 0%.
 
 **Step 6. Decide which plays are still contenders.** Ask these questions of
@@ -88,7 +89,8 @@ are open and so not dead.
 
 "Similar" keeps its current definition. See [similarity](#does-similarity-change).
 
-**Step 7. If no contenders are left, stop.** *Unchanged.*
+**Step 7. If no contenders are left, stop.** **CHANGED:** the leader needs 30 samples
+first, so that its win% means something even when there was nothing to compare it with.
 
 **Step 8. Otherwise pick a challenger:** the contender that is hardest to tell
 from the leader. **CHANGED** in three ways:
@@ -272,6 +274,11 @@ Two changes to the variance used in steps 5, 6b and 8:
    out and one with a few needs a very large gap. For choosing the challenger, blend in
    the average variance of
    all plays in the sim, counted as a few extra samples.
+
+**Change 1 applies only with `-uspread 0`,** except to step 5. With spread counted, a play
+that wins every game still shows how its results vary, and with a lead of about 175 or more
+every play is near an end. Adding the extra sample there made those sims about twice as
+long: see the [results](#lopsided-games-with-spread-counted).
 
 **The Bernoulli alternative.** The report suggests treating samples as weighted
 win/loss trials, with variance p(1 − p). This is simpler, and exact when every
@@ -856,6 +863,20 @@ samples.
 
 At the original positions far ahead, where the best play wins 91% to 99.7% of the time, 0,
 0.1 and 0.5 made no difference and 1 saved 6%.
+
+### Lopsided games with spread counted
+
+20 positions with a lead or deficit of at least 175 and at most 30 tiles in the bag, 15
+plays, the default `-uspread 0.5`, 3 seeds and at most 40,000 rollouts:
+
+| Engine | Ahead: lost | Rollouts | Behind: lost | Rollouts |
+|---|---|---|---|---|
+| Main, a minimum of 500 | 0.001 ± 0.001 | 22,450 | 0.000 ± 0.000 | 17,957 |
+| The extra sample counted here too | 0.001 ± 0.001 | 39,558 | 0.006 ± 0.009 | 35,411 |
+| **Now** | 0.001 ± 0.001 | 18,875 | 0.005 ± 0.009 | 12,422 |
+
+The 30 samples the leader needs added 20 to 90 rollouts a sim, on average, at the ordinary
+positions with 15 plays.
 
 ### Speed and strength
 
