@@ -689,6 +689,7 @@ to PlayChooser:
 | `-pcinfer` | `true`, `false` | Inference of the opponent's rack |
 | `-pcsteer` | `true`, `false` | Steering of that inference with short simulations |
 | `-pccensus` | `true`, `false` | The census in its rollouts |
+| `-pcbook` | `true`, `false` | The opening book (`-obook`) on the first turn |
 | `-pcplays`, `-pcplies` | a number | The size of its simulations |
 | `-pcminrollouts` | a number | The fewest rollouts of each play |
 | `-pcpeg` | `true`, `false` | Pre-endgame solver, or a simulation instead |

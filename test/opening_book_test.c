@@ -788,6 +788,46 @@ static void test_autoplay_plays_the_book(const OpeningsDir *openings_dir) {
   }
 }
 
+// A PlayChooser plays the book by its own setting, not by -book, and only on
+// the first turn of a game: the second player, after a pass, plays its own
+// move on the still empty board. A book made for another game is not played.
+// The book is test_autoplay_plays_the_book's.
+static void test_play_chooser_plays_the_book(const OpeningsDir *openings_dir) {
+  const char *settings =
+      "-obook CSW21_ab -s1 equity -s2 equity -r1 all -r2 all -numplays 1 "
+      "-threads 1 -gp false -printboards true -pc1 1 -pc2 1 -winpct "
+      "winpct_english";
+  const char *book_settings[] = {"-book true", "-pcbook true",
+                                 "-pcbook true -pcbook1 false -pcbook2 false",
+                                 "-pcbook true -bb 40"};
+  const bool plays_book[] = {false, true, false, false};
+  for (size_t setting_idx = 0; setting_idx < 4; setting_idx++) {
+    char *extra =
+        get_formatted_string("%s %s", settings, book_settings[setting_idx]);
+    Config *config = opening_fixture_config_create(openings_dir, extra);
+    free(extra);
+    char *command =
+        get_formatted_string("autoplay games %d -seed 11", BOOK_GAMES);
+    char *output = opening_fixture_exec(config, command);
+    free(command);
+    char *first_moves[BOOK_GAMES];
+    char *second_moves[BOOK_GAMES];
+    assert(printed_moves_of_turn(output, 1, first_moves, BOOK_GAMES) ==
+           BOOK_GAMES);
+    assert(printed_moves_of_turn(output, 2, second_moves, BOOK_GAMES) ==
+           BOOK_GAMES);
+    for (int game_idx = 0; game_idx < BOOK_GAMES; game_idx++) {
+      assert(strings_equal(first_moves[game_idx], "pass") ==
+             plays_book[setting_idx]);
+      assert(!strings_equal(second_moves[game_idx], "pass"));
+      free(first_moves[game_idx]);
+      free(second_moves[game_idx]);
+    }
+    free(output);
+    config_destroy(config);
+  }
+}
+
 // The players of a contribute games request, each opening with `book1` or
 // `book2` (NULL for none).
 static JsonValue *book_players(const char *book1, const char *book2) {
@@ -926,6 +966,7 @@ void test_opening_book(void) {
   test_convert(&openings_dir, game);
   test_rgs_shows_the_book(&openings_dir, game);
   test_autoplay_plays_the_book(&openings_dir);
+  test_play_chooser_plays_the_book(&openings_dir);
   test_contribute_opens_with_the_book(&openings_dir);
   game_destroy(game);
   config_destroy(config);

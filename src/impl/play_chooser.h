@@ -6,6 +6,7 @@
 #include "../ent/inference_args.h"
 #include "../ent/lamc_args.h"
 #include "../ent/move.h"
+#include "../ent/opening_book.h"
 #include "../ent/play_chooser_settings.h"
 #include "../ent/rlamc_args.h"
 #include "../ent/sim_results.h"
@@ -165,6 +166,10 @@ typedef struct PlayChooserStrategy {
   // does take more is thrown away; the sim then infers nothing. Zero/unset:
   // half. INFINITY: no limit.
   double sim_inference_share;
+  // The opening book, made for the chooser's game, or NULL; not owned. With
+  // use_book, its best play is the chooser's on the first turn of a game.
+  const OpeningBook *opening_book;
+  bool use_book;
   uint64_t seed;
 } PlayChooserStrategy;
 
@@ -242,8 +247,18 @@ typedef struct ChallengeDecision {
   bool resolve_completed;
 } ChallengeDecision;
 
+// What the chooser did to choose its last play.
+typedef struct PlayChooserReport {
+  // The play came from the opening book, with no search.
+  bool used_book;
+} PlayChooserReport;
+
 PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy);
 void play_chooser_destroy(PlayChooser *play_chooser);
+
+// What the chooser's last play_chooser_choose_move did; all zero before one.
+const PlayChooserReport *
+play_chooser_get_report(const PlayChooser *play_chooser);
 
 // The results of the chooser's last simulation, for tests and diagnostics.
 const SimResults *play_chooser_get_sim_results(const PlayChooser *play_chooser);

@@ -37,6 +37,7 @@
 #include "../ent/transposition_table.h"
 #include "../ent/words.h"
 #include "../util/io_util.h"
+#include "book_play.h"
 #include "endgame.h"
 #include "gameplay.h"
 #include "inference.h"
@@ -284,6 +285,7 @@ static void play_chooser_benchmark_peg_candidate_done(
 
 struct PlayChooser {
   PlayChooserStrategy strategy;
+  PlayChooserReport report;
   MoveList *move_list;
   SimResults *sim_results;
   SimCtx *sim_ctx;
@@ -449,6 +451,9 @@ void play_chooser_strategy_apply_settings(PlayChooserStrategy *strategy,
       play_chooser_settings_get_int(settings, PLAY_CHOOSER_SETTING_PC_PLIES);
   strategy->sim_min_play_iterations = play_chooser_settings_get_int(
       settings, PLAY_CHOOSER_SETTING_PC_MIN_ROLLOUTS);
+  // Off until its plays are measured against the sims'.
+  strategy->use_book = play_chooser_settings_get_switch(
+      settings, PLAY_CHOOSER_SETTING_PC_BOOK, /*auto_value=*/false);
   strategy->sim_bag_cycle = play_chooser_settings_get_switch(
       settings, PLAY_CHOOSER_SETTING_PC_BAG_CYCLE, /*auto_value=*/true);
   strategy->sim_finish_endgame = play_chooser_settings_get_switch(
@@ -485,6 +490,7 @@ PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {
   }
   PlayChooser *play_chooser = (PlayChooser *)malloc_or_die(sizeof(PlayChooser));
   play_chooser->strategy = *strategy;
+  play_chooser->report = (PlayChooserReport){0};
   play_chooser->move_list =
       move_list_create(play_chooser_get_move_list_capacity(strategy));
   play_chooser->sim_results = sim_results_create(0.0);
@@ -502,6 +508,11 @@ PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {
   play_chooser->game_before_previous_move = NULL;
   play_chooser->previous_move = NULL;
   return play_chooser;
+}
+
+const PlayChooserReport *
+play_chooser_get_report(const PlayChooser *play_chooser) {
+  return &play_chooser->report;
 }
 
 const SimResults *
@@ -1280,6 +1291,13 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
   bool inferred = false;
   *out_inferred = false;
   const PlayChooserStrategy *strategy = &play_chooser->strategy;
+  play_chooser->report = (PlayChooserReport){0};
+  if (strategy->use_book && strategy->opening_book != NULL &&
+      book_play_is_first_turn(game) &&
+      book_play_get_best(strategy->opening_book, game, out_move)) {
+    play_chooser->report.used_book = true;
+    return;
+  }
   const play_chooser_eval_t eval =
       play_chooser_get_eval_for_phase(strategy, game);
   const double budget_seconds =

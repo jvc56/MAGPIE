@@ -14,6 +14,7 @@
   X(PC_INFER, "pcinfer", SWITCH, 0, 0)                                         \
   X(PC_STEER, "pcsteer", SWITCH, 0, 0)                                         \
   X(PC_CENSUS, "pccensus", SWITCH, 0, 0)                                       \
+  X(PC_BOOK, "pcbook", SWITCH, 0, 0)                                           \
   X(PC_PLAYS, "pcplays", INT, 1, 100000)                                       \
   X(PC_PLIES, "pcplies", INT, 1, 25)                                           \
   X(PC_MIN_ROLLOUTS, "pcminrollouts", INT, 1, 1000000000)                      \

@@ -1445,6 +1445,10 @@ static const char
             "Sets whether the census steers PlayChooser's rollouts. Auto uses "
             "it for a sim if it fits in memory and saves more time than it "
             "takes.",
+        [PLAY_CHOOSER_SETTING_PC_BOOK] =
+            "Sets whether PlayChooser opens the game with the opening book's "
+            "play. It needs a book made for the game (see obook). Auto is "
+            "off.",
         [PLAY_CHOOSER_SETTING_PC_PLAYS] =
             "Sets the most plays a PlayChooser sim compares. Auto goes by the "
             "time the sim has.",
@@ -6859,6 +6863,16 @@ static void config_fill_play_chooser_strategy(const Config *config,
   config_set_inference_temperatures(config, inference_args);
   play_chooser_strategy_apply_settings(
       strategy, &config->play_chooser_settings[player_index]);
+  if (strategy->use_book && config->opening_book != NULL) {
+    // Checked once here: the check hashes the lexicon's word graph.
+    GameArgs game_args;
+    config_fill_game_args(config, &game_args);
+    Game *game = game_create(&game_args);
+    if (opening_book_matches_game(config->opening_book, game, player_index)) {
+      strategy->opening_book = config->opening_book;
+    }
+    game_destroy(game);
+  }
 }
 
 void config_fill_player_play_chooser_strategy(const Config *config,

@@ -347,6 +347,7 @@ static void assert_same_search(const PlayChooserStrategy *left,
   assert(left->sim_finish_endgame == right->sim_finish_endgame);
   assert(left->sim_use_census_rollout == right->sim_use_census_rollout);
   assert(left->sim_census_rollout_auto == right->sim_census_rollout_auto);
+  assert(left->use_book == right->use_book);
   assert(left->sim_use_inference == right->sim_use_inference);
   assert(left->sim_inference_carry == right->sim_inference_carry);
   assert(left->sim_inference_args.steer_racks ==
@@ -393,6 +394,7 @@ static void test_own_settings(void) {
       "-mi1 11",          "-eplies 3",
       "-eplies1 2",       "-pegstride 5",
       "-sbagcycle false", "-sfinish false",
+      "-book true",
   };
   const int num_ordinary =
       (int)(sizeof(ordinary_options) / sizeof(ordinary_options[0]));
@@ -406,24 +408,25 @@ static void test_own_settings(void) {
   PlayChooserStrategy on = strategy_with_options(
       config,
       "-pcrlamc true -pclamc true -pcinfer true -pcsteer true -pccensus true "
-      "-pcpeg true -pcbagcycle true -pcfinish true",
+      "-pcpeg true -pcbagcycle true -pcfinish true -pcbook true",
       0);
   assert(on.sim_rlamc_args.enabled && on.sim_lamc_args.enabled);
   assert(on.sim_use_inference && on.sim_inference_args.steer_racks > 0);
   assert(on.sim_inference_args.steer_max_bag > 86);
   assert(on.sim_use_census_rollout && !on.sim_census_rollout_auto);
   assert(on.pre_endgame_eval == PLAY_CHOOSER_EVAL_PEG);
-  assert(on.sim_bag_cycle && on.sim_finish_endgame);
+  assert(on.sim_bag_cycle && on.sim_finish_endgame && on.use_book);
   PlayChooserStrategy off = strategy_with_options(
       config,
       "-pcrlamc false -pclamc false -pcinfer false -pcsteer false "
-      "-pccensus false -pcpeg false -pcbagcycle false -pcfinish false",
+      "-pccensus false -pcpeg false -pcbagcycle false -pcfinish false "
+      "-pcbook false",
       0);
   assert(!off.sim_rlamc_args.enabled && !off.sim_lamc_args.enabled);
   assert(!off.sim_use_inference && off.sim_inference_args.steer_racks == 0);
   assert(!off.sim_use_census_rollout && !off.sim_census_rollout_auto);
   assert(off.pre_endgame_eval == PLAY_CHOOSER_EVAL_SIM);
-  assert(!off.sim_bag_cycle && !off.sim_finish_endgame);
+  assert(!off.sim_bag_cycle && !off.sim_finish_endgame && !off.use_book);
   const PlayChooserStrategy numbers = strategy_with_options(
       config,
       "-pclamcshare 0.45 -pcplays 12 -pcplies 6 -pcminrollouts 40 "
@@ -454,7 +457,7 @@ static void test_own_settings(void) {
       "-pcrlamc auto -pclamc auto -pclamcshare auto -pcinfer auto "
       "-pcsteer auto -pccensus auto -pcplays auto -pcplies auto "
       "-pcminrollouts auto -pcpeg auto -pceplies auto -pcbagcycle auto "
-      "-pcfinish auto",
+      "-pcfinish auto -pcbook auto",
       0);
   assert_same_search(&again, &automatic);
 
