@@ -13,6 +13,7 @@
 #include "../ent/win_pct.h"
 #include "../util/io_util.h"
 #include "move_gen_base.h"
+#include "peg.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -174,6 +175,10 @@ typedef struct PlayChooserStrategy {
   // solver's own default (PegArgs.tt_fraction_of_mem).
   double endgame_tt_fraction;
   double peg_tt_fraction;
+  // Optional: told of each candidate a pre-endgame solve finishes (see
+  // PegArgs.on_cand_done), except in benchmark mode, which takes the callback.
+  PegOnCandDone peg_on_cand_done;
+  void *peg_on_cand_done_data;
   // Score+win utility for valuing a branch, identical to the simmer's
   // sim_utility_blend (see sim_args.h): the branch value is
   //   (w_winpct * win% + w_spread * sigmoid(spread / spread_scale))

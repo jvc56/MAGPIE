@@ -6,6 +6,13 @@
 // measure. It draws the opponent's rack around the tiles they really kept, so
 // that inferring them counts. Positions are the independent units.
 //
+// With 1 to 4 tiles in the bag, other judges take its place, given the same
+// tiles: solve, a pre-endgame solve with a best-reply opponent (complete with 1
+// tile, nested one deep over 8, 8, then 8 replies above); worst, the same with
+// an opponent who finds the reply that hurts most (complete up to 2 tiles); and
+// playout, deals of the unseen tiles that both sides play out by very short
+// sims, then endgame solves. With an empty bag it is a long endgame solve.
+//
 // Settings come from the environment:
 //   PCO_LEX        lexicon (default NWL23)
 //   PCO_ARMS       the arms, separated by commas (default "15:2,15:4"). An arm
@@ -25,13 +32,23 @@
 //                  plays, and the arms are told of (default 4). The turns
 //                  before them are top static plays
 //   PCO_JUDGE      the judge's rollouts of each play (default 3000), 0 for none
+//   PCO_JUDGES     which of solve, worst and playout judge (default all)
+//   PCO_DEALS      the playout judge's deals (default 200)
+//   PCO_JUDGE_SCALE    times the time limits of the solving judges (default 1)
+//   PCO_JUDGE_THREADS  the threads of a solving judge (default 1)
+//   PCO_CLOSE      1 to skip pre-endgames whose best play wins less than 5% or
+//                  more than 95% by the solver's quick first pass over the 32
+//                  best static plays, and to count only the others
+//   PCO_AT         also judge the plays a pre-endgame solve would have made
+//                  had it stopped at these thread-seconds, separated by commas
 //   PCO_PRIORS     also judge what each arm's sim would choose if a play's
 //                  static equity counted as this many rollouts (default none)
 //   PCO_SECONDS    start no position after this long (default: no limit)
 //   PCO_THREADS    positions at once, one thread each (default: every core)
 //
 // Each position prints a line that starts with PCO and holds KEY=VALUE pairs:
-// first the position's, then after each " | " one choice's.
+// first the position's, then after each " | " either an arm's choice (arm=) or
+// a judge's value of one play (judge=).
 #include "play_chooser_oracle_test.h"
 
 #include "../src/compat/cpthread.h"
@@ -42,11 +59,13 @@
 #include "../src/def/game_history_defs.h"
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
+#include "../src/def/peg_defs.h"
 #include "../src/def/play_chooser_setting_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/def/sim_defs.h"
 #include "../src/def/thread_control_defs.h"
 #include "../src/ent/bag.h"
+#include "../src/ent/endgame_results.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
 #include "../src/ent/inference_temperatures.h"
@@ -59,19 +78,24 @@
 #include "../src/ent/sim_results.h"
 #include "../src/ent/stats.h"
 #include "../src/ent/thread_control.h"
+#include "../src/ent/transposition_table.h"
 #include "../src/ent/win_pct.h"
 #include "../src/impl/cgp.h"
 #include "../src/impl/config.h"
+#include "../src/impl/endgame.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/move_gen.h"
 #include "../src/impl/move_gen_base.h"
+#include "../src/impl/peg.h"
 #include "../src/impl/play_chooser.h"
+#include "../src/impl/rack_draw.h"
 #include "../src/impl/simmer.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
 #include "test_constants.h"
 #include "test_util.h"
 #include <assert.h>
+#include <limits.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -84,7 +108,8 @@
 enum {
   PCO_MAX_ARMS = 16,
   PCO_MAX_PRIORS = 8,
-  PCO_MAX_CHOICES = PCO_MAX_ARMS * (PCO_MAX_PRIORS + 1),
+  PCO_MAX_TIMES = 16,
+  PCO_MAX_CHOICES = PCO_MAX_ARMS * (PCO_MAX_PRIORS + PCO_MAX_TIMES + 1),
   PCO_MAX_THREADS = 64,
   PCO_LINE_SIZE = 65536,
   PCO_NAME_SIZE = 128,
@@ -95,7 +120,26 @@ enum {
   PCO_PAST_ROLLOUTS = 1000,
   // About how many tiles a turn takes from the bag.
   PCO_TILES_PER_TURN = 6,
+  // The sims that play out the playout judge's deals.
+  PCO_PLAYOUT_ROLLOUTS = 300,
+  // The stages of a timed pre-endgame solve after its quick first pass, the
+  // last of which solves for exact spreads.
+  PCO_PEG_STAGES = 5,
+  // The plays that tell whether a pre-endgame is close, and the share of the
+  // orderings of the unseen tiles they are tried on with 3 or 4 in the bag.
+  PCO_CLOSE_PLAYS = 32,
+  PCO_CLOSE_STRIDE = 7,
 };
+
+// The thread-seconds of the solving judges.
+static const double PCO_SOLVE_SECONDS = 600.0;
+static const double PCO_SOLVE_SECONDS_LARGE_BAG = 2400.0;
+static const double PCO_WORST_SECONDS = 300.0;
+static const double PCO_ENDGAME_SECONDS = 120.0;
+static const double PCO_PLAYOUT_ENDGAME_SECONDS = 0.25;
+// The share of memory of a worker's endgame table, for the judges.
+static const double PCO_JUDGE_TT_FRACTION = 0.02;
+static const double PCO_CLOSE_MARGIN = 0.05;
 
 typedef struct PcoArm {
   char name[PCO_NAME_SIZE];
@@ -132,14 +176,25 @@ typedef struct PcoShared {
   int min_bag;
   int max_bag;
   int judge_rollouts;
+  const char *judges;
+  int judge_deals;
+  int judge_threads;
+  double judge_scale;
+  bool only_close;
+  double times[PCO_MAX_TIMES];
+  int num_times;
   int num_past;
   int64_t deadline_ns;
   atomic_int next_position;
+  atomic_int num_judged_close;
   cpthread_mutex_t print_mutex;
 } PcoShared;
 
+// A play picked: by an arm, or by its sim with a prior, or by its pre-endgame
+// solve had it stopped at at_seconds (0: at the end).
 typedef struct PcoChoice {
   double prior;
+  double at_seconds;
   int arm;
   int play_index;
 } PcoChoice;
@@ -147,6 +202,20 @@ typedef struct PcoChoice {
 static int pco_env_int(const char *name, int fallback) {
   const char *value = getenv(name);
   return value ? (int)strtol(value, NULL, 10) : fallback;
+}
+
+// Reads numbers separated by commas, and returns how many.
+static int pco_env_doubles(const char *name, int most, double *numbers) {
+  const char *value = getenv(name);
+  const char *cursor = value ? value : "";
+  int count = 0;
+  while (*cursor != '\0') {
+    char *end = NULL;
+    assert(count < most);
+    numbers[count++] = strtod(cursor, &end);
+    cursor = *end == ',' ? end + 1 : end;
+  }
+  return count;
 }
 
 static uint64_t pco_mix(uint64_t value) {
@@ -171,11 +240,14 @@ typedef struct PcoPosition {
   Rack kept;
 } PcoPosition;
 
-// What a worker sims with, besides the arms' choosers.
+// What a worker sims and solves with, besides the arms' choosers.
 typedef struct PcoSim {
   ThreadControl *thread_control;
   SimResults *results;
   SimCtx *ctx;
+  EndgameCtx *endgame_ctx;
+  EndgameResults *endgame_results;
+  TranspositionTable *endgame_tt;
 } PcoSim;
 
 // Sims plays with a fixed number of rollouts, for each of them or, adaptively,
@@ -211,16 +283,8 @@ static void pco_simulate(const PcoShared *shared, PcoSim *sim, const Game *game,
   error_stack_destroy(error_stack);
 }
 
-// The play of a turn before a position: the best static play, or by a short
-// sim.
-static void pco_choose_past_play(const PcoShared *shared, PcoSim *sim,
-                                 Game *game, MoveList *move_list, bool with_sim,
-                                 uint64_t seed, Move *move) {
-  if (!with_sim) {
-    move_copy(move, get_top_equity_move(game, move_list));
-    return;
-  }
-  MoveList *candidates = move_list_create(PCO_PAST_PLAYS);
+// Fills plays with the best static plays, the best first.
+static void pco_generate_best_plays(const Game *game, MoveList *plays) {
   const MoveGenArgs gen_args = {
       .game = game,
       .move_record_type = MOVE_RECORD_ALL,
@@ -228,17 +292,31 @@ static void pco_choose_past_play(const PcoShared *shared, PcoSim *sim,
       .override_kwg = NULL,
       .eq_margin_movegen = 0,
       .target_equity = EQUITY_MAX_VALUE,
-      .move_list = candidates,
+      .move_list = plays,
       .tiles_played_bv = NULL,
       .initial_tiles_bv = 0,
   };
   generate_moves(&gen_args);
-  move_list_sort_moves(candidates);
+  move_list_sort_moves(plays);
+}
+
+// The play of a turn before a position or of a playout: by a short sim, or with
+// no rollouts the best static play.
+static void pco_choose_quick_play(const PcoShared *shared, PcoSim *sim,
+                                  Game *game, MoveList *move_list,
+                                  uint64_t rollouts, uint64_t seed,
+                                  Move *move) {
+  if (rollouts == 0) {
+    move_copy(move, get_top_equity_move(game, move_list));
+    return;
+  }
+  MoveList *candidates = move_list_create(PCO_PAST_PLAYS);
+  pco_generate_best_plays(game, candidates);
   if (move_list_get_count(candidates) == 1) {
     move_copy(move, move_list_get_move(candidates, 0));
   } else {
     pco_simulate(shared, sim, game, candidates, /*known_rack=*/NULL,
-                 PCO_PAST_PLIES, PCO_PAST_ROLLOUTS, /*for_each=*/false, seed);
+                 PCO_PAST_PLIES, rollouts, /*for_each=*/false, seed);
     move_copy(move, sim_results_get_best_move(sim->results));
   }
   move_list_destroy(candidates);
@@ -296,9 +374,10 @@ static void pco_load_position(const PcoShared *shared, PcoSim *sim,
       }
       const int bag_letters = bag_get_letters(game_get_bag(game));
       Move move;
-      pco_choose_past_play(shared, sim, game, move_list,
-                           shared->num_past > 0 && bag_letters <= sim_from,
-                           pco_mix(seed + (uint64_t)bag_letters), &move);
+      const bool with_sim = shared->num_past > 0 && bag_letters <= sim_from;
+      pco_choose_quick_play(shared, sim, game, move_list,
+                            with_sim ? PCO_PAST_ROLLOUTS : 0,
+                            pco_mix(seed + (uint64_t)bag_letters), &move);
       if (shared->num_past > 0) {
         PcoTurn *turn = &position->turns[position->num_turns++];
         game_copy(turn->game, game);
@@ -398,6 +477,383 @@ static int pco_add_play(MoveList *plays, const Move *move) {
   return count;
 }
 
+// A candidate of a pre-endgame solve, when it was finished at a stage.
+typedef struct PcoPegEvent {
+  Move move;
+  double win_pct;
+  double mean_spread;
+  int64_t completed_ns;
+  int stage;
+  int order;
+} PcoPegEvent;
+
+typedef struct PcoPegRecord {
+  cpthread_mutex_t mutex;
+  PcoPegEvent *events;
+  int count;
+  int capacity;
+} PcoPegRecord;
+
+static void pco_peg_record_event(int stage_idx, int cand_rank, const Move *cand,
+                                 double win_pct, double mean_spread,
+                                 int scen_done __attribute__((unused)),
+                                 int64_t completed_ns,
+                                 bool reordered __attribute__((unused)),
+                                 void *user_data) {
+  PcoPegRecord *record = user_data;
+  cpthread_mutex_lock(&record->mutex);
+  if (record->count == record->capacity) {
+    record->capacity = record->capacity > 0 ? 2 * record->capacity : 1024;
+    record->events = realloc_or_die(
+        record->events, sizeof(PcoPegEvent) * (size_t)record->capacity);
+  }
+  PcoPegEvent *event = &record->events[record->count++];
+  move_copy(&event->move, cand);
+  event->win_pct = win_pct;
+  event->mean_spread = mean_spread;
+  event->completed_ns = completed_ns;
+  event->stage = stage_idx;
+  event->order = cand_rank;
+  cpthread_mutex_unlock(&record->mutex);
+}
+
+// Whether the solver ranks one candidate of a stage above another: by win%,
+// then by spread where the stage knows it, then by the order they came in.
+static bool pco_peg_event_is_better(const PcoPegEvent *event,
+                                    const PcoPegEvent *other,
+                                    bool knows_spreads) {
+  const double tolerance = 1e-9;
+  if (fabs(event->win_pct - other->win_pct) > tolerance) {
+    return event->win_pct > other->win_pct;
+  }
+  if (knows_spreads && event->mean_spread != other->mean_spread) {
+    return event->mean_spread > other->mean_spread;
+  }
+  return event->order < other->order;
+}
+
+// The play the recorded solve would have made had it stopped at stop_ns, or
+// NULL if it had scored none. It keeps a stage it did not finish if that scored
+// two candidates or more, and from the second stage of endgames on only if the
+// play that led the stage before is one of them.
+static const Move *pco_peg_get_play_at(const PcoPegRecord *record,
+                                       bool first_win_stages, int64_t stop_ns) {
+  const Move *leader = NULL;
+  for (int stage = 0; stage <= PCO_PEG_STAGES; stage++) {
+    const PcoPegEvent *best = NULL;
+    int num_scored = 0;
+    bool leader_scored = false;
+    for (int event_idx = 0; event_idx < record->count; event_idx++) {
+      const PcoPegEvent *event = &record->events[event_idx];
+      if (event->stage != stage || event->completed_ns > stop_ns) {
+        continue;
+      }
+      num_scored++;
+      if (leader != NULL &&
+          compare_moves_without_equity(&event->move, leader, true) == -1) {
+        leader_scored = true;
+      }
+      if (best == NULL ||
+          pco_peg_event_is_better(event, best,
+                                  stage == 0 || stage == PCO_PEG_STAGES ||
+                                      !first_win_stages)) {
+        best = event;
+      }
+    }
+    if (best == NULL || (stage > 0 && num_scored < 2) ||
+        (stage > 1 && !leader_scored)) {
+      break;
+    }
+    leader = &best->move;
+  }
+  return leader;
+}
+
+// A judge's value of one play, for the player on turn.
+typedef struct PcoValue {
+  bool known;
+  double win;
+  double utility;
+  // Points, NAN if the judge does not work it out.
+  double spread;
+  // Whether the judge finished rather than ran out of time, and the stage or
+  // depth it got to.
+  bool settled;
+  int depth;
+} PcoValue;
+
+static double pco_get_utility(const PcoShared *shared, double win,
+                              double spread) {
+  return sim_utility_blend(win, double_to_equity(spread),
+                           config_get_utility_w_winpct(shared->config),
+                           config_get_utility_w_spread(shared->config),
+                           config_get_utility_spread_scale(shared->config));
+}
+
+static PcoValue pco_get_final_value(const PcoShared *shared, double spread) {
+  const double win = spread > 0.0 ? 1.0 : (spread < 0.0 ? 0.0 : 0.5);
+  return (PcoValue){.known = true,
+                    .win = win,
+                    .utility = pco_get_utility(shared, win, spread),
+                    .spread = spread,
+                    .settled = true};
+}
+
+static double pco_get_spread(const Game *game, int player_index) {
+  return equity_to_double(
+             player_get_score(game_get_player(game, player_index))) -
+         equity_to_double(
+             player_get_score(game_get_player(game, 1 - player_index)));
+}
+
+// The value to the player of a game that is over or whose bag is empty.
+static PcoValue pco_solve_endgame(const PcoShared *shared, PcoSim *sim,
+                                  const Game *game, int player_index,
+                                  double seconds, int num_threads) {
+  if (game_over(game)) {
+    return pco_get_final_value(shared, pco_get_spread(game, player_index));
+  }
+  if (sim->endgame_tt == NULL) {
+    sim->endgame_tt = transposition_table_create(PCO_JUDGE_TT_FRACTION);
+  }
+  thread_control_set_status(sim->thread_control, THREAD_CONTROL_STATUS_STARTED);
+  EndgameArgs endgame_args = {0};
+  endgame_args_fill(
+      sim->thread_control, game, /*tt_fraction_of_mem=*/0.0, MAX_VARIANT_LENGTH,
+      DEFAULT_INITIAL_SMALL_MOVE_ARENA_SIZE, num_threads,
+      /*use_heuristics=*/true, /*num_top_moves=*/1,
+      /*per_ply_callback=*/NULL, /*per_ply_callback_data=*/NULL,
+      /*before_search_callback=*/NULL, /*before_search_callback_data=*/NULL,
+      /*per_root_move_callback=*/NULL, /*per_root_move_callback_data=*/NULL,
+      DUAL_LEXICON_MODE_IGNORANT, /*forced_pass_bypass=*/true,
+      /*incremental_movegen=*/true, /*disable_best_reply_shortcuts=*/false,
+      /*enable_pv_display=*/false, /*soft_time_limit=*/seconds,
+      /*hard_time_limit=*/seconds, /*seed=*/1,
+      /*skip_word_pruning=*/false, sim->endgame_tt, /*max_workers=*/0,
+      /*first_win=*/false, /*first_win_fallback_moves=*/0,
+      /*use_initial_window=*/false, /*initial_alpha=*/0, /*initial_beta=*/0,
+      ctimer_monotonic_ns() + (int64_t)(seconds * 1.0e9),
+      /*actual_move=*/NULL, &endgame_args);
+  ErrorStack *error_stack = error_stack_create();
+  endgame_solve(&sim->endgame_ctx, &endgame_args, sim->endgame_results,
+                error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  const int depth =
+      endgame_results_get_depth(sim->endgame_results, ENDGAME_RESULT_BEST);
+  const int player_on_turn_index = game_get_player_on_turn_index(game);
+  const double spread_on_turn =
+      pco_get_spread(game, player_on_turn_index) +
+      (depth > 0 ? (double)endgame_results_get_value(sim->endgame_results,
+                                                     ENDGAME_RESULT_BEST)
+                 : 0.0);
+  PcoValue value = pco_get_final_value(
+      shared,
+      player_on_turn_index == player_index ? spread_on_turn : -spread_on_turn);
+  value.settled = depth >= MAX_VARIANT_LENGTH;
+  value.depth = depth;
+  return value;
+}
+
+static void pco_judge_by_endgame(const PcoShared *shared, PcoSim *sim,
+                                 const Game *game, const MoveList *plays,
+                                 PcoValue *values) {
+  const int player_index = game_get_player_on_turn_index(game);
+  for (int play_idx = 0; play_idx < move_list_get_count(plays); play_idx++) {
+    Game *after = game_duplicate(game);
+    play_move(move_list_get_move(plays, play_idx), after, NULL);
+    values[play_idx] = pco_solve_endgame(
+        shared, sim, after, player_index,
+        PCO_ENDGAME_SECONDS * shared->judge_scale / shared->judge_threads,
+        shared->judge_threads);
+    game_destroy(after);
+  }
+}
+
+// Plays every play out over the same deals of the tiles the player on turn does
+// not know.
+static void pco_judge_by_playouts(const PcoShared *shared, PcoSim *sim,
+                                  const PcoPosition *position,
+                                  const MoveList *plays, uint64_t seed,
+                                  PcoValue *values) {
+  const int player_index = game_get_player_on_turn_index(position->game);
+  const int num_plays = move_list_get_count(plays);
+  MoveList *move_list = move_list_create(1);
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    values[play_idx] = (PcoValue){.known = true, .settled = true};
+  }
+  for (int deal_idx = 0; deal_idx < shared->judge_deals; deal_idx++) {
+    const uint64_t deal_seed = pco_mix(seed + (uint64_t)deal_idx);
+    for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+      Game *game = game_duplicate(position->game);
+      return_rack_to_bag(game, 1 - player_index);
+      game_seed(game, deal_seed);
+      const bool dealt =
+          draw_rack_from_bag(game, 1 - player_index, &position->kept);
+      assert(dealt);
+      draw_to_full_rack(game, 1 - player_index);
+      play_move(move_list_get_move(plays, play_idx), game, NULL);
+      for (uint64_t turn = 1;
+           !game_over(game) && !bag_is_empty(game_get_bag(game)); turn++) {
+        Move move;
+        pco_choose_quick_play(shared, sim, game, move_list,
+                              PCO_PLAYOUT_ROLLOUTS, pco_mix(deal_seed + turn),
+                              &move);
+        play_move(&move, game, NULL);
+      }
+      const PcoValue value =
+          pco_solve_endgame(shared, sim, game, player_index,
+                            PCO_PLAYOUT_ENDGAME_SECONDS, /*num_threads=*/1);
+      values[play_idx].win += value.win / shared->judge_deals;
+      values[play_idx].utility += value.utility / shared->judge_deals;
+      values[play_idx].spread += value.spread / shared->judge_deals;
+      // Here depth counts the endgames solved to the end.
+      values[play_idx].depth += value.settled;
+      game_destroy(game);
+    }
+  }
+  move_list_destroy(move_list);
+}
+
+// A copy of the position in which the opponent holds only the tiles they kept,
+// the rest of theirs back in the bag, as a pre-endgame solve told of them wants
+// it.
+static Game *pco_copy_with_kept_tiles(const PcoPosition *position) {
+  Game *game = game_duplicate(position->game);
+  const int opponent_index = 1 - game_get_player_on_turn_index(game);
+  return_rack_to_bag(game, opponent_index);
+  const bool drawn = draw_rack_from_bag(game, opponent_index, &position->kept);
+  assert(drawn);
+  return game;
+}
+
+// Values the plays by a pre-endgame solve of them alone, from the deepest stage
+// that scored them all.
+static void pco_judge_by_solve(const PcoShared *shared, PcoSim *sim,
+                               const PcoPosition *position,
+                               const MoveList *plays, bool worst_case,
+                               PcoValue *values) {
+  static const int complete_stages[] = {INT_MAX};
+  static const int full_stages[PCO_PEG_STAGES] = {INT_MAX, INT_MAX, INT_MAX,
+                                                  INT_MAX, INT_MAX};
+  static const int nested_caps[] = {8, 8, 8};
+  const int num_plays = move_list_get_count(plays);
+  const int bag = bag_get_letters(game_get_bag(position->game));
+  const bool complete = bag == 1 || (worst_case && bag == 2);
+  double seconds = PCO_SOLVE_SECONDS;
+  if (worst_case) {
+    seconds = PCO_WORST_SECONDS;
+  } else if (bag > 2) {
+    seconds = PCO_SOLVE_SECONDS_LARGE_BAG;
+  }
+  if (sim->endgame_tt == NULL) {
+    sim->endgame_tt = transposition_table_create(PCO_JUDGE_TT_FRACTION);
+  }
+  Game *game = pco_copy_with_kept_tiles(position);
+  const Move *moves[PCO_MAX_CHOICES];
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    moves[play_idx] = move_list_get_move(plays, play_idx);
+  }
+  thread_control_set_status(sim->thread_control, THREAD_CONTROL_STATUS_STARTED);
+  PcoPegRecord record = {0};
+  cpthread_mutex_init(&record.mutex);
+  PegArgs peg_args = {0};
+  peg_args_fill(
+      game, sim->thread_control, shared->judge_threads,
+      seconds * shared->judge_scale / shared->judge_threads,
+      /*max_stage=*/0, /*greedy_seed_only=*/false,
+      complete ? complete_stages : full_stages, complete ? 1 : PCO_PEG_STAGES,
+      /*inner_top_k=*/0, worst_case ? PEG_OPP_PESSIMISTIC : PEG_OPP_RATIONAL,
+      /*scenario_stride=*/1, /*nested_enabled=*/true, /*nested_cand_cap=*/0,
+      complete ? NULL : nested_caps, complete ? 0 : 3,
+      /*nested_stride=*/complete ? 1 : 0, /*nested_strides_by_bag=*/NULL,
+      /*nested_n_strides_by_bag=*/0,
+      /*nested_emptier_ply_cap=*/complete ? PEG_EXHAUSTIVE_PLIES : 0,
+      complete ? PEG_MAX_NEST_DEPTH : PEG_NESTED_DEFAULT_DEPTH,
+      /*nested_score_actual=*/true, /*nested_pessimistic=*/worst_case,
+      /*disable_best_reply_shortcuts=*/false, /*first_win=*/true,
+      /*early_cutoff=*/false, /*opp_rack_known=*/true,
+      /*first_win_intermediate=*/false, /*skip_noncutting_stages=*/false,
+      /*final_stage_cutoff=*/false, /*eval_bag_order=*/NULL,
+      /*eval_bag_order_len=*/0, /*limit_tiles_left=*/false,
+      /*max_tiles_left=*/0, moves, num_plays, /*protect_moves=*/NULL,
+      /*n_protect_moves=*/0, /*include_per_scenario=*/false,
+      /*on_stage_start=*/NULL, pco_peg_record_event,
+      /*on_scenario_done=*/NULL, &record, /*poll=*/NULL, sim->endgame_tt,
+      /*checkpoint=*/NULL, /*resume=*/false, &peg_args);
+  PegResult result = {0};
+  ErrorStack *error_stack = error_stack_create();
+  peg_solve(&peg_args, &result, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  peg_result_destroy(&result);
+  game_destroy(game);
+
+  const int last_stage = complete ? 1 : PCO_PEG_STAGES;
+  for (int stage = last_stage; stage >= 0 && !values[0].known; stage--) {
+    PcoValue stage_values[PCO_MAX_CHOICES] = {0};
+    int num_scored = 0;
+    for (int event_idx = 0; event_idx < record.count; event_idx++) {
+      const PcoPegEvent *event = &record.events[event_idx];
+      for (int play_idx = 0; event->stage == stage && play_idx < num_plays;
+           play_idx++) {
+        if (compare_moves_without_equity(&event->move, moves[play_idx], true) ==
+            -1) {
+          stage_values[play_idx] = (PcoValue){.known = true,
+                                              .win = event->win_pct,
+                                              .utility = NAN,
+                                              .spread = NAN,
+                                              .settled = stage > 0,
+                                              .depth = stage};
+          num_scored++;
+        }
+      }
+    }
+    if (num_scored == num_plays) {
+      for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+        values[play_idx] = stage_values[play_idx];
+      }
+    }
+  }
+  free(record.events);
+}
+
+// Whether the best play wins neither almost never nor almost always, by the
+// solver's quick first pass over the best static plays, which sets best_win.
+static bool pco_is_close(PcoSim *sim, const PcoPosition *position,
+                         double *best_win) {
+  // Every play over every ordering would take minutes with 4 tiles in the bag.
+  Game *game = pco_copy_with_kept_tiles(position);
+  MoveList *best_plays = move_list_create(PCO_CLOSE_PLAYS);
+  pco_generate_best_plays(game, best_plays);
+  const Move *moves[PCO_CLOSE_PLAYS];
+  const int num_moves = move_list_get_count(best_plays);
+  for (int move_idx = 0; move_idx < num_moves; move_idx++) {
+    moves[move_idx] = move_list_get_move(best_plays, move_idx);
+  }
+  thread_control_set_status(sim->thread_control, THREAD_CONTROL_STATUS_STARTED);
+  const int bag = bag_get_letters(game_get_bag(position->game));
+  const PegArgs peg_args = {.game = game,
+                            .scenario_stride = bag > 2 ? PCO_CLOSE_STRIDE : 1,
+                            .only_moves = moves,
+                            .n_only_moves = num_moves,
+                            .thread_control = sim->thread_control,
+                            .num_threads = 1,
+                            .tt_fraction_of_mem = PEG_TT_FRACTION_NO_TABLE,
+                            .greedy_seed_only = true,
+                            .opp_rack_known = true};
+  PegResult result = {0};
+  ErrorStack *error_stack = error_stack_create();
+  peg_solve(&peg_args, &result, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  *best_win = result.best_win;
+  peg_result_destroy(&result);
+  move_list_destroy(best_plays);
+  game_destroy(game);
+  return *best_win >= PCO_CLOSE_MARGIN && *best_win <= 1.0 - PCO_CLOSE_MARGIN;
+}
+
 // Has an arm's chooser take part in the turns before the position, as one that
 // played the whole game would have.
 static void pco_tell_past(PlayChooser *chooser, PcoPosition *position,
@@ -422,19 +878,24 @@ static double pco_get_budget(const PcoShared *shared, const PcoArm *arm) {
   return arm->budget > 0.0 ? arm->budget : shared->budget;
 }
 
-static PlayChooser *pco_create_chooser(const PcoShared *shared, int arm_idx) {
+static PlayChooser *pco_create_chooser(const PcoShared *shared, int arm_idx,
+                                       PcoPegRecord *record) {
   const PcoArm *arm = &shared->arms[arm_idx];
   PlayChooserStrategy strategy = arm->strategy;
   strategy.num_threads = strategy.num_threads > 0 ? strategy.num_threads : 1;
   strategy.fixed_seconds_per_move =
       pco_get_budget(shared, arm) / (double)strategy.num_threads;
   strategy.seed = 1 + (uint64_t)arm_idx;
+  strategy.peg_on_cand_done = pco_peg_record_event;
+  strategy.peg_on_cand_done_data = record;
   return play_chooser_create(&strategy);
 }
 
 typedef struct PcoArmRun {
   PlayChooserReport report;
   uint64_t movegens;
+  // Whether the record of a pre-endgame solve gives the play it chose.
+  bool replayed;
 } PcoArmRun;
 
 static void pco_shuffle_arms(int num_arms, int position_index, int *order) {
@@ -507,12 +968,95 @@ static void pco_add_report(StringBuilder *line, const PcoArmRun *run) {
         report->used_census);
   } else if (report->eval == PLAY_CHOOSER_EVAL_PEG) {
     string_builder_add_formatted_string(
-        line, " stage=%d partial=%d cands=%d win=%.4f", report->peg_stages,
-        report->peg_partial, report->peg_candidates, report->peg_win_pct);
+        line, " stage=%d partial=%d cands=%d win=%.4f replayed=%d",
+        report->peg_stages, report->peg_partial, report->peg_candidates,
+        report->peg_win_pct, run->replayed);
   } else if (report->eval == PLAY_CHOOSER_EVAL_ENDGAME) {
     string_builder_add_formatted_string(
         line, " depth=%d solved=%d wonfirst=%d", report->endgame_depth,
         report->endgame_solved, report->endgame_won_first);
+  }
+}
+
+typedef enum {
+  PCO_JUDGE_SIM,
+  PCO_JUDGE_SOLVE,
+  PCO_JUDGE_WORST,
+  PCO_JUDGE_PLAYOUT,
+  PCO_JUDGE_ENDGAME,
+  NUMBER_OF_PCO_JUDGES,
+} pco_judge_t;
+
+static const char *const PCO_JUDGE_NAMES[NUMBER_OF_PCO_JUDGES] = {
+    [PCO_JUDGE_SIM] = "sim",         [PCO_JUDGE_SOLVE] = "solve",
+    [PCO_JUDGE_WORST] = "worst",     [PCO_JUDGE_PLAYOUT] = "playout",
+    [PCO_JUDGE_ENDGAME] = "endgame",
+};
+
+static bool pco_judge_applies(const PcoShared *shared, const Game *game,
+                              pco_judge_t judge) {
+  const int bag = bag_get_letters(game_get_bag(game));
+  if (shared->judge_rollouts == 0) {
+    return false;
+  }
+  if (bag == 0) {
+    return judge == PCO_JUDGE_ENDGAME;
+  }
+  if (bag > PEG_MAX_BAG) {
+    return judge == PCO_JUDGE_SIM;
+  }
+  return strstr(shared->judges, PCO_JUDGE_NAMES[judge]) != NULL;
+}
+
+// Runs one judge and adds its values to the line.
+static void pco_judge(const PcoShared *shared, PcoSim *sim,
+                      const PcoPosition *position, int position_index,
+                      MoveList *plays, pco_judge_t judge, StringBuilder *line) {
+  const int num_plays = move_list_get_count(plays);
+  const uint64_t seed = pco_mix(~(uint64_t)position_index);
+  PcoValue values[PCO_MAX_CHOICES] = {0};
+  Timer timer;
+  ctimer_start(&timer);
+  switch (judge) {
+  case PCO_JUDGE_SIM:
+    pco_simulate(shared, sim, position->game, plays, &position->kept, MAX_PLIES,
+                 (uint64_t)shared->judge_rollouts, /*for_each=*/true, seed);
+    for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+      const SimmedPlay *play =
+          sim_results_get_simmed_play(sim->results, play_idx);
+      const int plays_idx = pco_add_play(plays, simmed_play_get_move(play));
+      assert(move_list_get_count(plays) == num_plays);
+      values[plays_idx] = (PcoValue){
+          .known = true,
+          .win = stat_get_mean(simmed_play_get_win_pct_stat(play)),
+          .utility = stat_get_mean(simmed_play_get_utility_stat(play)),
+          .spread = stat_get_mean(simmed_play_get_equity_stat(play)),
+          .settled = true};
+    }
+    break;
+  case PCO_JUDGE_SOLVE:
+  case PCO_JUDGE_WORST:
+    pco_judge_by_solve(shared, sim, position, plays, judge == PCO_JUDGE_WORST,
+                       values);
+    break;
+  case PCO_JUDGE_PLAYOUT:
+    pco_judge_by_playouts(shared, sim, position, plays, seed, values);
+    break;
+  case PCO_JUDGE_ENDGAME:
+    pco_judge_by_endgame(shared, sim, position->game, plays, values);
+    break;
+  case NUMBER_OF_PCO_JUDGES:
+    break;
+  }
+  const double seconds = ctimer_elapsed_seconds(&timer);
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    const PcoValue *value = &values[play_idx];
+    string_builder_add_formatted_string(
+        line,
+        " | judge=%s play=%d known=%d jwin=%.6f jvalue=%.6f jspread=%.3f "
+        "settled=%d depth=%d seconds=%.1f",
+        PCO_JUDGE_NAMES[judge], play_idx, value->known, value->win,
+        value->utility, value->spread, value->settled, value->depth, seconds);
   }
 }
 
@@ -527,17 +1071,33 @@ static void *pco_worker(void *arg) {
   }
   MoveList *plays = move_list_create(PCO_MAX_CHOICES);
   PcoSim sim = {.thread_control = thread_control_create(),
-                .results = sim_results_create(0.0)};
+                .results = sim_results_create(0.0),
+                .endgame_results = endgame_results_create()};
   PlayChooser *choosers[PCO_MAX_ARMS] = {NULL};
+  PcoPegRecord record = {0};
+  cpthread_mutex_init(&record.mutex);
   while (shared->deadline_ns == 0 ||
          ctimer_monotonic_ns() < shared->deadline_ns) {
     const int position_index =
         shared->first + atomic_fetch_add(&shared->next_position, 1);
-    if (position_index >= shared->first + shared->num_positions) {
+    if (shared->only_close
+            ? atomic_load(&shared->num_judged_close) >= shared->num_positions
+            : position_index >= shared->first + shared->num_positions) {
       break;
     }
     pco_load_position(shared, &sim, position_index, &position);
     Game *game = position.game;
+    if (shared->only_close) {
+      double best_win = 0.0;
+      if (!pco_is_close(&sim, &position, &best_win)) {
+        cpthread_mutex_lock(&shared->print_mutex);
+        printf("PCOSKIP index=%d bag=%d win=%.4f\n", position_index,
+               bag_get_letters(game_get_bag(game)), best_win);
+        cpthread_mutex_unlock(&shared->print_mutex);
+        continue;
+      }
+      atomic_fetch_add(&shared->num_judged_close, 1);
+    }
     PcoChoice choices[PCO_MAX_CHOICES];
     PcoArmRun runs[PCO_MAX_ARMS];
     int num_choices = 0;
@@ -547,7 +1107,7 @@ static void *pco_worker(void *arg) {
     for (int order_idx = 0; order_idx < shared->num_arms; order_idx++) {
       const int arm_idx = order[order_idx];
       if (choosers[arm_idx] == NULL) {
-        choosers[arm_idx] = pco_create_chooser(shared, arm_idx);
+        choosers[arm_idx] = pco_create_chooser(shared, arm_idx, &record);
       }
       PlayChooser *chooser = choosers[arm_idx];
       pco_tell_past(chooser, &position, error_stack);
@@ -556,6 +1116,8 @@ static void *pco_worker(void *arg) {
       movegen_budget_init(&movegen_budget, 0);
       (void)gen_set_movegen_budget(&movegen_budget);
       Move chosen;
+      record.count = 0;
+      const int64_t start_ns = ctimer_monotonic_ns();
       play_chooser_choose_move(chooser, game, &chosen, error_stack);
       (void)gen_set_movegen_budget(NULL);
       assert(error_stack_is_empty(error_stack));
@@ -563,7 +1125,33 @@ static void *pco_worker(void *arg) {
       run->report = *play_chooser_get_report(chooser);
       run->movegens = movegen_budget_get_spent(&movegen_budget);
       choices[num_choices++] =
-          (PcoChoice){0.0, arm_idx, pco_add_play(plays, &chosen)};
+          (PcoChoice){0.0, 0.0, arm_idx, pco_add_play(plays, &chosen)};
+      const PlayChooserStrategy *strategy = &shared->arms[arm_idx].strategy;
+      if (run->report.eval == PLAY_CHOOSER_EVAL_PEG && !run->report.fell_back) {
+        const Move *final_play =
+            pco_peg_get_play_at(&record, strategy->peg_first_win, INT64_MAX);
+        run->replayed =
+            final_play != NULL &&
+            compare_moves_without_equity(final_play, &chosen, true) == -1;
+        const double num_threads =
+            strategy->num_threads > 0 ? strategy->num_threads : 1.0;
+        for (int time_idx = 0; time_idx < shared->num_times; time_idx++) {
+          const double at_seconds = shared->times[time_idx];
+          if (at_seconds >= pco_get_budget(shared, &shared->arms[arm_idx])) {
+            continue;
+          }
+          const Move *play = pco_peg_get_play_at(
+              &record, strategy->peg_first_win,
+              start_ns + (int64_t)(at_seconds / num_threads * 1.0e9));
+          MoveList *static_list = move_list_create(1);
+          choices[num_choices++] = (PcoChoice){
+              0.0, at_seconds, arm_idx,
+              pco_add_play(plays, play != NULL ? play
+                                               : get_top_equity_move(
+                                                     game, static_list))};
+          move_list_destroy(static_list);
+        }
+      }
       const bool simmed = run->report.eval == PLAY_CHOOSER_EVAL_SIM &&
                           run->report.sim_rollouts > 0;
       for (int prior_idx = 0; simmed && prior_idx < shared->num_priors;
@@ -571,8 +1159,8 @@ static void *pco_worker(void *arg) {
         const Move *move = pco_choose_with_prior(
             shared, game, play_chooser_get_sim_results(chooser),
             shared->priors[prior_idx]);
-        choices[num_choices++] = (PcoChoice){shared->priors[prior_idx], arm_idx,
-                                             pco_add_play(plays, move)};
+        choices[num_choices++] = (PcoChoice){
+            shared->priors[prior_idx], 0.0, arm_idx, pco_add_play(plays, move)};
       }
       if (run->report.eval != PLAY_CHOOSER_EVAL_SIM) {
         // Its table would keep its memory for as long as the chooser lives.
@@ -580,35 +1168,26 @@ static void *pco_worker(void *arg) {
         choosers[arm_idx] = NULL;
       }
     }
-    const int num_plays = move_list_get_count(plays);
-    double wins[PCO_MAX_CHOICES] = {0};
-    double utilities[PCO_MAX_CHOICES] = {0};
-    const bool judged = num_plays > 1 && shared->judge_rollouts > 0;
-    if (judged) {
-      pco_simulate(shared, &sim, game, plays, &position.kept, MAX_PLIES,
-                   (uint64_t)shared->judge_rollouts, /*for_each=*/true,
-                   pco_mix(~(uint64_t)position_index));
-      for (int play_idx = 0; play_idx < num_plays; play_idx++) {
-        const SimmedPlay *play =
-            sim_results_get_simmed_play(sim.results, play_idx);
-        const int plays_idx = pco_add_play(plays, simmed_play_get_move(play));
-        assert(move_list_get_count(plays) == num_plays);
-        wins[plays_idx] = stat_get_mean(simmed_play_get_win_pct_stat(play));
-        utilities[plays_idx] =
-            stat_get_mean(simmed_play_get_utility_stat(play));
-      }
-    }
     StringBuilder *line = string_builder_create();
     pco_add_position(line, &position, position_index);
-    string_builder_add_formatted_string(line, " judged=%d", judged);
     for (int choice_idx = 0; choice_idx < num_choices; choice_idx++) {
       const PcoChoice *choice = &choices[choice_idx];
+      const PcoArm *arm = &shared->arms[choice->arm];
       string_builder_add_formatted_string(
-          line, " | arm=%s prior=%g play=%d jwin=%.6f jvalue=%.6f",
-          shared->arms[choice->arm].name, choice->prior, choice->play_index,
-          wins[choice->play_index], utilities[choice->play_index]);
-      if (choice->prior == 0.0) {
+          line, " | arm=%s ts=%g prior=%g play=%d", arm->name,
+          choice->at_seconds > 0.0 ? choice->at_seconds
+                                   : pco_get_budget(shared, arm),
+          choice->prior, choice->play_index);
+      if (choice->prior == 0.0 && choice->at_seconds == 0.0) {
         pco_add_report(line, &runs[choice->arm]);
+      }
+    }
+    for (int judge = 0;
+         move_list_get_count(plays) > 1 && judge < NUMBER_OF_PCO_JUDGES;
+         judge++) {
+      if (pco_judge_applies(shared, game, (pco_judge_t)judge)) {
+        pco_judge(shared, &sim, &position, position_index, plays,
+                  (pco_judge_t)judge, line);
       }
     }
     cpthread_mutex_lock(&shared->print_mutex);
@@ -623,6 +1202,10 @@ static void *pco_worker(void *arg) {
   for (int turn_idx = 0; turn_idx < shared->num_past; turn_idx++) {
     game_destroy(position.turns[turn_idx].game);
   }
+  free(record.events);
+  transposition_table_destroy(sim.endgame_tt);
+  endgame_results_destroy(sim.endgame_results);
+  endgame_ctx_destroy(sim.endgame_ctx);
   sim_ctx_destroy(sim.ctx);
   sim_results_destroy(sim.results);
   thread_control_destroy(sim.thread_control);
@@ -771,6 +1354,14 @@ void test_play_chooser_oracle(void) {
       .min_bag = pco_env_int("PCO_MIN_BAG", 5),
       .max_bag = pco_env_int("PCO_MAX_BAG", 86),
       .judge_rollouts = pco_env_int("PCO_JUDGE", 3000),
+      .judges =
+          getenv("PCO_JUDGES") ? getenv("PCO_JUDGES") : "solve,worst,playout",
+      .judge_deals = pco_env_int("PCO_DEALS", 200),
+      .judge_threads = pco_env_int("PCO_JUDGE_THREADS", 1),
+      .judge_scale = getenv("PCO_JUDGE_SCALE")
+                         ? strtod(getenv("PCO_JUDGE_SCALE"), NULL)
+                         : 1.0,
+      .only_close = pco_env_int("PCO_CLOSE", 0) != 0,
       .num_past = pco_env_int("PCO_PAST", 4),
   };
   assert(shared.num_past <= PCO_MAX_PAST);
@@ -784,19 +1375,15 @@ void test_play_chooser_oracle(void) {
                  &shared.arms[arm_idx]);
   }
   string_splitter_destroy(arm_texts);
-  const char *priors = getenv("PCO_PRIORS");
-  const char *cursor = priors ? priors : "";
-  while (*cursor != '\0') {
-    char *end = NULL;
-    assert(shared.num_priors < PCO_MAX_PRIORS);
-    shared.priors[shared.num_priors++] = strtod(cursor, &end);
-    cursor = *end == ',' ? end + 1 : end;
-  }
+  shared.num_priors =
+      pco_env_doubles("PCO_PRIORS", PCO_MAX_PRIORS, shared.priors);
+  shared.num_times = pco_env_doubles("PCO_AT", PCO_MAX_TIMES, shared.times);
   const int seconds = pco_env_int("PCO_SECONDS", 0);
   if (seconds > 0) {
     shared.deadline_ns = ctimer_monotonic_ns() + (int64_t)seconds * 1000000000;
   }
   atomic_init(&shared.next_position, 0);
+  atomic_init(&shared.num_judged_close, 0);
   cpthread_mutex_init(&shared.print_mutex);
   const int num_threads = pco_env_int("PCO_THREADS", get_num_cores());
   assert(num_threads <= PCO_MAX_THREADS);

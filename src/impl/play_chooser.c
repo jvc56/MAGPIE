@@ -130,6 +130,9 @@ static const double PLAY_CHOOSER_EXCHANGE_INFERENCE_SECONDS = 16.6;
 static const double PLAY_CHOOSER_STEER_BUDGET_FRACTION = 0.25;
 // Steering with less time than this could value no racks.
 static const double PLAY_CHOOSER_MIN_STEER_SECONDS = 0.001;
+// The thread-seconds of one rollout of steering, on an i7-1250U with all its
+// threads busy.
+static const double PLAY_CHOOSER_STEER_ROLLOUT_SECONDS = 1.4e-4;
 static const double PLAY_CHOOSER_MIN_ENDGAME_BUDGET_SECONDS = 0.25;
 // With PlayChooserStrategy.peg_limit_tiles_left, the most tiles a play may
 // leave in the bag, as for the peg command.
@@ -746,10 +749,17 @@ static bool play_chooser_inference_fits(const PlayChooserStrategy *strategy,
          slice_thread_seconds * play_chooser_get_inference_share(strategy);
 }
 
+// The rollouts that steering needs to come to anything: it is thrown away with
+// fewer than half of its racks sampled (see inference_steer_fit).
+static double play_chooser_get_least_steer_rollouts(const InferenceArgs *args) {
+  return 0.5 * (double)args->steer_racks * (double)args->steer_rollouts *
+         (double)INFERENCE_STEER_MAX_PLAYS;
+}
+
 // Limits the inference and the steering that args are for to their share of a
 // slice of budget_seconds, zero for no time limit, and of what is left of the
 // move's movegen budget. Steering is cut first: it gets what the inference is
-// expected to leave.
+// expected to leave, and does not run if that is too little for it.
 static void play_chooser_limit_inference(const PlayChooserStrategy *strategy,
                                          const Move *previous_move,
                                          double budget_seconds,
@@ -758,17 +768,22 @@ static void play_chooser_limit_inference(const PlayChooserStrategy *strategy,
   const double share = play_chooser_get_inference_share(strategy);
   const double predicted_seconds =
       play_chooser_predict_inference_seconds(previous_move, args->num_threads);
+  const double least_steer_rollouts =
+      play_chooser_get_least_steer_rollouts(args);
   if (budget_seconds > 0.0) {
     args->steer_time_limit_seconds =
         budget_seconds * PLAY_CHOOSER_STEER_BUDGET_FRACTION;
     if (!isinf(share)) {
       args->time_limit_seconds = budget_seconds * share;
-      const double left_seconds = args->time_limit_seconds - predicted_seconds;
-      if (left_seconds < PLAY_CHOOSER_MIN_STEER_SECONDS) {
+      args->steer_time_limit_seconds =
+          fmin(args->steer_time_limit_seconds,
+               args->time_limit_seconds - predicted_seconds);
+      if (args->steer_time_limit_seconds <
+          fmax(PLAY_CHOOSER_MIN_STEER_SECONDS,
+               least_steer_rollouts * PLAY_CHOOSER_STEER_ROLLOUT_SECONDS /
+                   (double)args->num_threads)) {
         args->steer_racks = 0;
-      } else {
-        args->steer_time_limit_seconds =
-            fmin(args->steer_time_limit_seconds, left_seconds);
+        args->steer_time_limit_seconds = 0.0;
       }
     }
   }
@@ -781,7 +796,9 @@ static void play_chooser_limit_inference(const PlayChooserStrategy *strategy,
                               predicted_seconds * (double)args->num_threads *
                                   PLAY_CHOOSER_SIM_MOVEGENS_PER_THREAD_SECOND);
     }
-    if (steer_movegens < 1.0) {
+    if (steer_movegens < 1.0 ||
+        (!isinf(share) && steer_movegens < least_steer_rollouts *
+                                               (double)INFERENCE_STEER_PLIES)) {
       args->steer_racks = 0;
     } else {
       args->steer_movegen_limit = (uint64_t)steer_movegens;
@@ -1832,9 +1849,13 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
       /*protect_moves=*/NULL, /*n_protect_moves=*/0,
       /*include_per_scenario=*/false, /*on_stage_start=*/NULL,
       /*on_cand_done=*/
-      benchmarking ? play_chooser_benchmark_peg_candidate_done : NULL,
+      benchmarking  ? play_chooser_benchmark_peg_candidate_done
+      : greedy_only ? NULL
+                    : strategy->peg_on_cand_done,
       /*on_scenario_done=*/NULL,
-      /*user_data=*/benchmarking ? &benchmark_context : NULL,
+      /*user_data=*/
+      benchmarking ? (void *)&benchmark_context
+                   : strategy->peg_on_cand_done_data,
       /*poll=*/NULL, /*shared_endgame_tt=*/NULL,
       /*checkpoint=*/overrun_seconds > 0.0 ? peg_checkpoint_create() : NULL,
       /*resume=*/false, &peg_args);
@@ -1886,7 +1907,8 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
   if (!greedy_only) {
     PlayChooserReport *report = &play_chooser->report;
     report->peg_stages = peg_result.last_completed_stage;
-    report->peg_partial = peg_result.last_stage_partial;
+    report->peg_partial =
+        peg_result.last_full_stage < peg_result.last_completed_stage;
     report->peg_candidates = peg_result.n_top_cands;
     report->peg_win_pct = peg_result.best_win;
   }

@@ -1563,6 +1563,44 @@ static void test_sim_inference(void) {
   assert(stats.sim_inferences == 3);
   assert(stats.sim_calls == 6);
 
+  // Held to a share of the move, steering runs only if it can finish: not the
+  // usual 500 racks in 2 seconds, which would use up its quarter of them.
+  // A play that keeps no tiles is not steered.
+  game_copy(game_before_move, game);
+  move_copy(&previous_move, get_top_equity_move(game_before_move, move_list));
+  while (move_get_tiles_played(&previous_move) == (RACK_SIZE)) {
+    play_move(&previous_move, game_before_move, NULL);
+    move_copy(&previous_move, get_top_equity_move(game_before_move, move_list));
+  }
+  assert(move_get_type(&previous_move) == GAME_EVENT_TILE_PLACEMENT_MOVE);
+  for (int steers = 0; steers < 2; steers++) {
+    PlayChooserStrategy limited_strategy = strategy;
+    limited_strategy.sim_inference_share = 0.0;
+    limited_strategy.fixed_seconds_per_move = 2.0;
+    if (steers) {
+      limited_strategy.sim_inference_args.steer_racks = 100;
+    } else {
+      limited_strategy.sim_inference_args.steer_racks =
+          INFERENCE_STEER_DEFAULT_RACKS;
+      limited_strategy.sim_inference_args.steer_rollouts =
+          INFERENCE_STEER_DEFAULT_ROLLOUTS;
+    }
+    PlayChooser *limited_chooser = play_chooser_create(&limited_strategy);
+    play_chooser_set_previous_move(limited_chooser, game_before_move,
+                                   &previous_move);
+    Game *game_after_move = game_duplicate(game_before_move);
+    play_move(&previous_move, game_after_move, NULL);
+    play_chooser_choose_move(limited_chooser, game_after_move, &our_move,
+                             error_stack);
+    assert(error_stack_is_empty(error_stack));
+    const PlayChooserReport *report = play_chooser_get_report(limited_chooser);
+    assert(report->inferred);
+    assert(report->steered == (steers == 1));
+    assert(steers || report->inference_seconds < 0.4);
+    game_destroy(game_after_move);
+    play_chooser_destroy(limited_chooser);
+  }
+
   play_chooser_benchmark_stop();
   game_destroy(game_before_move);
   move_list_destroy(move_list);
