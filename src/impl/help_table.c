@@ -1,6 +1,7 @@
 #include "help_table.h"
 
 #include "../def/config_defs.h"
+#include "../def/play_chooser_setting_defs.h"
 #include "../util/io_util.h"
 #include <stdbool.h>
 #include <stddef.h>
