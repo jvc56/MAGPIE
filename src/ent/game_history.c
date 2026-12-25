@@ -278,6 +278,7 @@ struct GameHistory {
   game_variant_t game_variant;
   GameHistoryPlayer *players[2];
   bool waiting_for_final_pass_or_challenge;
+  bool ignores_pool_shift;
   int num_events;
   GameEvent *events;
 };
@@ -401,6 +402,15 @@ void game_history_set_waiting_for_final_pass_or_challenge(
     GameHistory *game_history, const bool waiting_for_final_pass_or_challenge) {
   game_history->waiting_for_final_pass_or_challenge =
       waiting_for_final_pass_or_challenge;
+}
+
+void game_history_set_ignores_pool_shift(GameHistory *game_history,
+                                         bool ignores_pool_shift) {
+  game_history->ignores_pool_shift = ignores_pool_shift;
+}
+
+bool game_history_get_ignores_pool_shift(const GameHistory *game_history) {
+  return game_history->ignores_pool_shift;
 }
 
 bool game_history_get_waiting_for_final_pass_or_challenge(
@@ -622,6 +632,7 @@ GameHistory *game_history_duplicate(const GameHistory *gh_orig) {
   gh_copy->num_played_events = gh_orig->num_played_events;
   gh_copy->waiting_for_final_pass_or_challenge =
       gh_orig->waiting_for_final_pass_or_challenge;
+  gh_copy->ignores_pool_shift = gh_orig->ignores_pool_shift;
   for (int i = 0; i < 2; i++) {
     gh_copy->players[i] = malloc_or_die(sizeof(GameHistoryPlayer));
     gh_copy->players[i]->name =

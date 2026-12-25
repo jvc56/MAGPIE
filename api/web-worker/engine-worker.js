@@ -18,6 +18,7 @@
 
 const PROTOCOL_VERSION = 1;
 const POLL_INTERVAL_MS = 100;
+const FIRST_POLL_INTERVAL_MS = 5;
 const FETCH_TIMEOUT_MS = 30000;
 const DATA_ROOT = "data";
 // The engine's threads, plus the pool's spare workers for helpers
@@ -33,6 +34,7 @@ let threads = 1;
 let fatal = false;
 let chain = Promise.resolve();
 let requestRunning = false;
+let soonPoll;
 const loadedFiles = new Set();
 const lexiconLoads = new Map();
 // Lexica whose KWG and KLV2 files were dropped from the file system once the
@@ -537,6 +539,7 @@ async function handle(line) {
       }
     } finally {
       requestRunning = false;
+      pollSoon();
     }
     if (request.type === "wordmapStatus") {
       // Requests after this one wait for the save, so a lexica request the
@@ -561,9 +564,27 @@ function poll() {
     for (const event of events) {
       postLine(JSON.stringify(event));
     }
+    if (events.length > 0) {
+      pollSoon();
+    }
   } catch (error) {
     failEngine(error.message);
   }
+}
+
+// Polls again FIRST_POLL_INTERVAL_MS from now, then at doubling intervals
+// until the regular ones take over, as the desktop's relay does: an analysis
+// that takes milliseconds, as MAGPIE's decision to challenge a play does, is
+// then reported in about as many.
+function pollSoon(interval = FIRST_POLL_INTERVAL_MS) {
+  clearTimeout(soonPoll);
+  if (interval >= POLL_INTERVAL_MS) {
+    return;
+  }
+  soonPoll = setTimeout(() => {
+    pollSoon(2 * interval);
+    poll();
+  }, interval);
 }
 
 async function start(handshake) {

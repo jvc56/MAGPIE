@@ -14,6 +14,7 @@
 #include "../src/ent/bit_rack.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
+#include "../src/ent/game_history.h"
 #include "../src/ent/inference_args.h"
 #include "../src/ent/inference_results.h"
 #include "../src/ent/klv.h"
@@ -1388,9 +1389,59 @@ static void test_pool_shift_exact_made_up(void) {
   free(tmp_dir);
 }
 
+// The equity a move of the config's game gets as a move of its history.
+static Equity get_history_move_equity(const Config *config,
+                                      const char *move_string) {
+  Game *game = config_get_game(config);
+  const int player_index = game_get_player_on_turn_index(game);
+  const Player *player = game_get_player(game, player_index);
+  const PoolShiftTable *table = player_get_pool_shift_table(player);
+  const int weight = player_get_pool_shift_weight(player);
+  ErrorStack *error_stack = error_stack_create();
+  ValidatedMoves *vms =
+      game_history_validate_move(config_get_game_history(config), game,
+                                 player_index, move_string, true, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  const Equity equity = move_get_equity(validated_moves_get_move(vms, 0));
+  // The player keeps their shift, for the moves generated next.
+  assert(player_get_pool_shift_table(player) == table);
+  assert(player_get_pool_shift_weight(player) == weight);
+  validated_moves_destroy(vms);
+  error_stack_destroy(error_stack);
+  return equity;
+}
+
+// A history can leave the pool shift out of its moves' equities, and only out
+// of those.
+static void test_pool_shift_ignored_by_history(void) {
+  const char *move_string = "8G VAV";
+  Config *config =
+      config_create_or_die("set -lex CSW21 -s1 equity -s2 equity -poolshift 0");
+  load_and_exec_config_or_die(config, "cgp " EMPTY_CGP);
+  load_and_exec_config_or_die(config, "rack AEINSVV");
+  const Equity unshifted = get_history_move_equity(config, move_string);
+  load_and_exec_config_or_die(config, "set -poolshift 1.2");
+  const Equity shifted = get_history_move_equity(config, move_string);
+  assert(shifted != unshifted);
+  GameHistory *game_history = config_get_game_history(config);
+  assert(!game_history_get_ignores_pool_shift(game_history));
+  game_history_set_ignores_pool_shift(game_history, true);
+  assert(get_history_move_equity(config, move_string) == unshifted);
+  // The next game loaded keeps it, and so does a copy.
+  game_history_reset(game_history);
+  assert(game_history_get_ignores_pool_shift(game_history));
+  GameHistory *copy = game_history_duplicate(game_history);
+  assert(game_history_get_ignores_pool_shift(copy));
+  game_history_destroy(copy);
+  game_history_set_ignores_pool_shift(game_history, false);
+  assert(get_history_move_equity(config, move_string) == shifted);
+  config_destroy(config);
+}
+
 void test_pool_shift(void) {
   test_pool_shift_table();
   test_pool_shift_config();
+  test_pool_shift_ignored_by_history();
   test_pool_shift_exact_unavailable();
   // The word map has its own leave bounds and its own cache of a rack's
   // subracks.

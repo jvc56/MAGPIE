@@ -1462,6 +1462,23 @@ static int get_event_rack_to_draw(const GameEvent *game_event, const Game *game,
   return num_unknown_tiles - num_unknown_taken;
 }
 
+ValidatedMoves *game_history_validate_move(const GameHistory *game_history,
+                                           Game *game, int player_index,
+                                           const char *move_string,
+                                           bool allow_phonies,
+                                           ErrorStack *error_stack) {
+  Player *player = game_get_player(game, player_index);
+  const PoolShiftTable *pool_shift_table = player_get_pool_shift_table(player);
+  const int pool_shift_weight = player_get_pool_shift_weight(player);
+  if (game_history_get_ignores_pool_shift(game_history)) {
+    player_set_pool_shift(player, NULL, 0);
+  }
+  ValidatedMoves *vms = validated_moves_create(
+      game, player_index, move_string, allow_phonies, true, error_stack);
+  player_set_pool_shift(player, pool_shift_table, pool_shift_weight);
+  return vms;
+}
+
 void play_game_history_turn(const GameHistory *game_history, Game *game,
                             int game_event_index, bool validate,
                             PlayEventsData *play_events_data,
@@ -1560,8 +1577,9 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
                   unknown_exchange_count, num_rack_tiles));
         }
       } else {
-        vms = validated_moves_create(game, game_event_player_index,
-                                     cgp_move_string, true, true, error_stack);
+        vms = game_history_validate_move(game_history, game,
+                                         game_event_player_index,
+                                         cgp_move_string, true, error_stack);
       }
       // Set the validated move in the game event immediately so
       // that the game event can take ownership of the vms.
