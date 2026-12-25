@@ -50,7 +50,26 @@ typedef struct BAIPruneOptions {
   // their luck with the best arm's.
   double similar_margin;
   uint64_t similar_samples;
+  // Whether that goes for every arm, not only for those similar to the best.
+  // Only where the samples share their luck.
+  bool margin_for_all;
 } BAIPruneOptions;
+
+// Whether bai() may run past its time limit, which is then the time at which it
+// begins to ask, after every fold, whether the choice is still hard: whether
+// the best arm leads one that is not ruled out by less than hard_z. It stops
+// once it is not. A choice is never hard once every other arm is ruled out,
+// each shown at this delta to be worse than the best or no more than margin
+// better (see BAIPruneOptions.similar_margin). That is asked only here, so
+// that a sim that may not stop early may still run on.
+typedef struct BAIOverrunOptions {
+  // The most it may run past the time limit. 0: it never does.
+  double seconds;
+  // In the units of the stopping test's statistic (see bai_paired_z).
+  double hard_z;
+  double delta;
+  double margin;
+} BAIOverrunOptions;
 
 // The settings' defaults, in percentage points as the user gives them.
 #define BAI_DEFAULT_CERTAIN_MARGIN_PCT 0.5
@@ -76,6 +95,7 @@ typedef struct BAIOptions {
   uint64_t sample_limit;
   uint64_t sample_minimum;
   double time_limit_seconds;
+  BAIOverrunOptions overrun;
   int num_threads;
   int parent_worker_thread_index;
   // Plays whose win% are both this close to 0 or both this close to 1 rank by

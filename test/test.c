@@ -262,6 +262,7 @@ static TestEntry on_demand_test_table[] = {
     {"pegspeedbench1", test_peg_speed_bench_1},
     {"pegspeedbench2", test_peg_speed_bench_2},
     {"peginterrupt", test_peg_interrupted_candidate_outcomes},
+    {"pegresume", test_peg_resumed_solve_chooses_the_same},
     {"pegstatus", test_peg_status_output},
     {"playchooserfixed", test_play_chooser_fixed_short_budget},
     {"analyze_sim", test_analyze_sim},

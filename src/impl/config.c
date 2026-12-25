@@ -1458,6 +1458,22 @@ static const char
         [PLAY_CHOOSER_SETTING_PC_MIN_ROLLOUTS] =
             "Sets the fewest rollouts a PlayChooser sim gives each play. Auto "
             "is 30.",
+        [PLAY_CHOOSER_SETTING_PC_SAVE] =
+            "Sets whether PlayChooser saves clock time for the moves that "
+            "gain most from it. False splits the clock evenly. Auto is off.",
+        [PLAY_CHOOSER_SETTING_PC_STOP] =
+            "Sets whether PlayChooser's sims stop early on a clock. They stop "
+            "once no other play can be better by enough to matter (see "
+            "pcstopmargin). Auto is off.",
+        [PLAY_CHOOSER_SETTING_PC_STOP_MARGIN] =
+            "Sets how much better another play may still be when a sim stops. "
+            "It is in percentage points, and at 0 a play unlike the best must "
+            "be shown to be worse. Auto is 0.1. It counts only where "
+            "PlayChooser's sims may stop early or run on.",
+        [PLAY_CHOOSER_SETTING_PC_OVERRUN] =
+            "Sets whether PlayChooser may take longer over a hard move. It "
+            "then takes time set aside for later moves. This is only on a "
+            "clock. Auto is off.",
         [PLAY_CHOOSER_SETTING_PC_PEG] =
             "Sets whether PlayChooser solves pre-endgames. False sims them "
             "instead.",

@@ -53,6 +53,45 @@ typedef enum {
   PLAY_CHOOSER_CHALLENGE_ORDER_CHALLENGE_FIRST,
 } play_chooser_challenge_order_t;
 
+// How a chooser spends its clock, for moves on one: with a flat or a
+// generation budget alone, or no clock, none of this applies. Zero/unset, the
+// clock is split evenly, and every search runs to the end of its slice and no
+// further. Challenge decisions never use it.
+typedef struct PlayChooserClockRules {
+  // Whether a sim stops once every other play is out: shown to be worse than
+  // the best, or no better by more than stop_margin (see
+  // BAIPruneOptions.similar_margin). At 0, only plays like the best are ruled
+  // out by a margin, by the default one.
+  bool stop_early;
+  double stop_margin;
+  // In a decided game, one that the win% table gives to the same side whichever
+  // of the best static plays is played: the margin in place of stop_margin, and
+  // the share of its slice a sim gets. 0: as in any other game.
+  double decided_margin;
+  double decided_share;
+  // A move that is still hard at the end of its slice may run on, to this many
+  // slices, on time set aside for later moves. 0: none may. A sim is hard while
+  // the best play's lead over its closest rival is under this figure (see
+  // BAIOverrunOptions.hard_z), with up to PLAY_CHOOSER_LATE_SIM_MAX_BAG tiles
+  // in the bag or with more. A solver's move is, if the last stage or depth it
+  // finished changed the best play or it finished none.
+  double overrun_slices;
+  double late_sim_hard_z;
+  double sim_hard_z;
+  // How large the slices of late sims and of pre-endgame solves are, next to
+  // those of other moves. 0: the same.
+  double late_sim_weight;
+  double pre_endgame_weight;
+  // The share of the whole clock that is kept for the endgame. The first
+  // endgame move then takes most of what is left.
+  double endgame_share;
+} PlayChooserClockRules;
+
+enum {
+  // The most tiles in the bag at a late sim.
+  PLAY_CHOOSER_LATE_SIM_MAX_BAG = 12,
+};
+
 // Describes how a computer player delegates its decisions. Examples:
 //   static always:          pre_endgame_eval=STATIC, endgame_eval=STATIC
 //   static until endgame:   pre_endgame_eval=STATIC, endgame_eval=ENDGAME
@@ -82,6 +121,7 @@ typedef struct PlayChooserStrategy {
   // evaluation ignores the budget.
   double fixed_seconds_per_move;
   GameTimer *game_timer; // not owned; may be NULL
+  PlayChooserClockRules clock_rules;
   // The seconds the clock gains after each play, which are shared out with it.
   double increment_seconds;
   // Length of an overtime penalty period. Once the main clock expires,
@@ -278,6 +318,10 @@ typedef struct PlayChooserReport {
   // took.
   double planned_seconds;
   double used_seconds;
+  // How much longer it could have taken if hard, and whether it ran on (see
+  // PlayChooserClockRules).
+  double overrun_seconds;
+  bool ran_on;
 
   // The inference before a sim, if there was a play to infer from: whether it
   // ran and served the sim, was left out because it was expected to take more
@@ -295,6 +339,10 @@ typedef struct PlayChooserReport {
   int sim_plays;
   int sim_plies;
   uint64_t sim_rollouts;
+  // Whether it stopped with every other play ruled out, and whether the game
+  // was decided, which is only asked where the clock rules need it.
+  bool sim_stopped_early;
+  bool sim_decided_game;
   bool used_lamc;
   double lamc_seconds;
   bool used_rlamc;
@@ -371,10 +419,30 @@ void play_chooser_start_new_game(PlayChooser *play_chooser);
 double play_chooser_predict_inference_seconds(const Move *move,
                                               int num_threads);
 
-// Returns the current search budget for the player on turn. Zero means there
-// is not enough safely spendable clock for a non-static search.
+// The time for a move.
+typedef struct PlayChooserMoveTime {
+  // The search budget. Zero means there is not enough safely spendable clock
+  // for a non-static search, INFINITY that there is no time limit.
+  double seconds;
+  // Whether the budget is a slice of the player's own clock.
+  bool on_clock;
+  // How much longer the search may run if the move is hard.
+  double overrun_seconds;
+} PlayChooserMoveTime;
+
+// Returns the time for the current move of the player on turn.
+PlayChooserMoveTime
+play_chooser_get_move_time(const PlayChooserStrategy *strategy,
+                           const Game *game);
+
+// Returns the seconds of play_chooser_get_move_time.
 double play_chooser_get_seconds_for_move(const PlayChooserStrategy *strategy,
                                          const Game *game);
+
+// Whether the win% table gives the game to the same side whichever of the best
+// static plays in move_list, best first, is played.
+bool play_chooser_game_is_decided(const PlayChooserStrategy *strategy,
+                                  const Game *game, const MoveList *move_list);
 
 // How wide and how deep a sim looks.
 typedef struct PlayChooserSimSize {

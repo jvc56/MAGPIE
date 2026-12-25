@@ -514,6 +514,10 @@ typedef struct PegResult {
   // scoring only some of its candidates (a partial tier), so it was reached but
   // not completed. False when every stage shown ran to completion.
   bool last_stage_partial;
+  // The deepest stage that ran to completion, 0 for the quick first pass, and
+  // whether it put another play first than the stage before it did.
+  int last_full_stage;
+  bool last_full_stage_changed_best;
   bool can_resume;
 
   // Wall-clock timer: started at the top of peg_solve (is_running == true

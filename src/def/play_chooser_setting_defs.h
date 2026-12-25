@@ -18,6 +18,10 @@
   X(PC_PLAYS, "pcplays", INT, 1, 100000)                                       \
   X(PC_PLIES, "pcplies", INT, 1, 25)                                           \
   X(PC_MIN_ROLLOUTS, "pcminrollouts", INT, 1, 1000000000)                      \
+  X(PC_SAVE, "pcsave", SWITCH, 0, 0)                                           \
+  X(PC_STOP, "pcstop", SWITCH, 0, 0)                                           \
+  X(PC_STOP_MARGIN, "pcstopmargin", DOUBLE, 0, 100)                            \
+  X(PC_OVERRUN, "pcoverrun", SWITCH, 0, 0)                                     \
   X(PC_PEG, "pcpeg", SWITCH, 0, 0)                                             \
   X(PC_PEG_NESTED, "pcpegnested", SWITCH, 0, 0)                                \
   X(PC_PEG_FIRST_WIN, "pcpegfirstwin", SWITCH, 0, 0)                           \

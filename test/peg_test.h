@@ -27,5 +27,6 @@ void test_peg_3bag_pah_pessimistic(void);
 void test_peg_4bag_pond_pessimistic(void);
 
 void test_peg_interrupted_candidate_outcomes(void);
+void test_peg_resumed_solve_chooses_the_same(void);
 
 #endif

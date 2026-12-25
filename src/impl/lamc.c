@@ -897,6 +897,7 @@ static void lamc_fill_explore_args(const LamcCtx *ctx, const SimArgs *sim_args,
           ? (uint64_t)(args->explore_share * (double)options->sample_limit)
           : (uint64_t)args->pool_size * (uint64_t)args->shallow_samples;
   options->time_limit_seconds *= args->explore_share;
+  options->overrun.seconds = 0.0;
 }
 
 int lamc_num_handed_on(const LamcArgs *args, const int baseline_plays) {

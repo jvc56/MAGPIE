@@ -35,6 +35,7 @@
 #include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
 #include "../ent/transposition_table.h"
+#include "../ent/win_pct.h"
 #include "../ent/words.h"
 #include "../util/io_util.h"
 #include "book_play.h"
@@ -141,6 +142,31 @@ static const double PLAY_CHOOSER_WIN_FIRST_SHARE = 1.0 / 3.0;
 static const double PLAY_CHOOSER_CLOCK_RESERVE_SECONDS = 0.05;
 static const double PLAY_CHOOSER_OVERTIME_RESERVE_FRACTION = 0.01;
 static const double PLAY_CHOOSER_RESERVE_PER_PLAY_SECONDS = 0.002;
+// How a sim on a clock stops early, and when a sim is settled, by the most
+// tiles in the bag: a mistake costs more in a late one.
+static const double PLAY_CHOOSER_STOP_DELTA = 0.01;
+static const double PLAY_CHOOSER_LATE_SIM_STOP_DELTA = 0.001;
+// -pcstopmargin's default, as a fraction.
+static const double PLAY_CHOOSER_DEFAULT_STOP_MARGIN = 0.001;
+// The part of the rollouts that fit in its slice that a sim which may stop
+// early is expected to play.
+static const double PLAY_CHOOSER_STOPPED_SIM_ROLLOUT_SHARE = 0.5;
+// A game is decided if this many of the best static plays all win less often
+// than this, or all lose less often.
+enum { PLAY_CHOOSER_DECIDED_PLAYS = 15 };
+static const double PLAY_CHOOSER_DECIDED_WIN_PCT = 0.01;
+// The clock rules of -pcoverrun and -pcsave. They are off until step 8 of
+// docs/play-chooser-plan.md sets them.
+static const double PLAY_CHOOSER_OVERRUN_SLICES = 2.0;
+static const double PLAY_CHOOSER_SIM_HARD_Z = 1.0;
+static const double PLAY_CHOOSER_LATE_SIM_WEIGHT = 1.25;
+// The most a move that runs on may take of the time set aside for later ones.
+static const double PLAY_CHOOSER_OVERRUN_MOST_OF_LATER = 0.25;
+// No sim runs on past this many thread-seconds.
+static const double PLAY_CHOOSER_OVERRUN_MOST_SIM_THREAD_SECONDS = 60.0;
+// With a share of the clock kept for the endgame, what each endgame move but
+// the last takes of the time left.
+static const double PLAY_CHOOSER_ENDGAME_MOVE_SHARE = 0.75;
 // Minimum budget for the null-window solve that resolves a challenge
 // decision after the sibling branch produced an exact value; the warm
 // shared transposition table makes these solves cheap.
@@ -536,6 +562,27 @@ void play_chooser_strategy_apply_settings(PlayChooserStrategy *strategy,
       play_chooser_settings_get_int(settings, PLAY_CHOOSER_SETTING_PC_PLIES);
   strategy->sim_min_play_iterations = play_chooser_settings_get_int(
       settings, PLAY_CHOOSER_SETTING_PC_MIN_ROLLOUTS);
+  // The clock is split evenly, and used up, until the clock rules are measured.
+  PlayChooserClockRules *clock_rules = &strategy->clock_rules;
+  *clock_rules = (PlayChooserClockRules){0};
+  clock_rules->stop_early = play_chooser_settings_get_switch(
+      settings, PLAY_CHOOSER_SETTING_PC_STOP, /*auto_value=*/false);
+  clock_rules->stop_margin =
+      play_chooser_settings_is_auto(settings,
+                                    PLAY_CHOOSER_SETTING_PC_STOP_MARGIN)
+          ? PLAY_CHOOSER_DEFAULT_STOP_MARGIN
+          : settings->values[PLAY_CHOOSER_SETTING_PC_STOP_MARGIN] / 100.0;
+  if (play_chooser_settings_get_switch(settings,
+                                       PLAY_CHOOSER_SETTING_PC_OVERRUN,
+                                       /*auto_value=*/false)) {
+    clock_rules->overrun_slices = PLAY_CHOOSER_OVERRUN_SLICES;
+    clock_rules->late_sim_hard_z = PLAY_CHOOSER_SIM_HARD_Z;
+    clock_rules->sim_hard_z = PLAY_CHOOSER_SIM_HARD_Z;
+  }
+  if (play_chooser_settings_get_switch(settings, PLAY_CHOOSER_SETTING_PC_SAVE,
+                                       /*auto_value=*/false)) {
+    clock_rules->late_sim_weight = PLAY_CHOOSER_LATE_SIM_WEIGHT;
+  }
   // Off until its plays are measured against the sims'.
   strategy->use_book = play_chooser_settings_get_switch(
       settings, PLAY_CHOOSER_SETTING_PC_BOOK, /*auto_value=*/false);
@@ -885,22 +932,120 @@ play_chooser_get_overtime_window(const PlayChooserStrategy *strategy,
   return window_seconds > 0.0 ? window_seconds : 0.0;
 }
 
+// The tiles left in the bag when the player on turn has made num_plays more
+// plays, going by PLAY_CHOOSER_TILES_PER_PLAY_PAIR.
+static int play_chooser_estimated_bag(int bag_letters, int num_plays) {
+  const int letters_left =
+      bag_letters - num_plays * PLAY_CHOOSER_TILES_PER_PLAY_PAIR;
+  return letters_left > 0 ? letters_left : 0;
+}
+
+static bool play_chooser_bag_is_simmed(const PlayChooserStrategy *strategy,
+                                       int bag_letters) {
+  return bag_letters > (strategy->pre_endgame_eval == PLAY_CHOOSER_EVAL_PEG
+                            ? PEG_MAX_BAG
+                            : 0);
+}
+
+// How large the slice of a move with bag_letters in the bag is, next to 1 for
+// most moves.
+static double play_chooser_get_slice_weight(const PlayChooserStrategy *strategy,
+                                            int bag_letters) {
+  const PlayChooserClockRules *clock_rules = &strategy->clock_rules;
+  double weight = 0.0;
+  if (bag_letters > PLAY_CHOOSER_LATE_SIM_MAX_BAG || bag_letters == 0) {
+    return 1.0;
+  }
+  if (play_chooser_bag_is_simmed(strategy, bag_letters)) {
+    weight = clock_rules->late_sim_weight;
+  } else {
+    weight = clock_rules->pre_endgame_weight;
+  }
+  return weight > 0.0 ? weight : 1.0;
+}
+
+// Splits the seconds the player on turn can spend on their plays left, and
+// notes what the current one may take of the later ones' if it is hard: a sim
+// from other sims alone, so that it takes nothing from the solvers.
+static PlayChooserMoveTime
+play_chooser_split_clock(const PlayChooserStrategy *strategy, const Game *game,
+                         double spendable_seconds, bool in_overtime) {
+  const PlayChooserClockRules *clock_rules = &strategy->clock_rules;
+  const int bag_letters = game_get_real_bag_size(game);
+  const int num_plays = play_chooser_estimated_plays_remaining(game);
+  double kept_seconds = 0.0;
+  if (clock_rules->endgame_share > 0.0 && !in_overtime && bag_letters > 0) {
+    const int player_index = game_get_player_on_turn_index(game);
+    kept_seconds =
+        fmin(clock_rules->endgame_share *
+                 strategy->game_timer->time_per_player_seconds[player_index],
+             spendable_seconds / 2.0);
+  }
+  const double split_seconds = spendable_seconds - kept_seconds;
+  const double weight = play_chooser_get_slice_weight(strategy, bag_letters);
+  double total_weight = weight;
+  double later_sims_weight = 0.0;
+  for (int play_idx = 1; play_idx < num_plays; play_idx++) {
+    const int later_bag = play_chooser_estimated_bag(bag_letters, play_idx);
+    const double later_weight =
+        play_chooser_get_slice_weight(strategy, later_bag);
+    total_weight += later_weight;
+    if (play_chooser_bag_is_simmed(strategy, later_bag)) {
+      later_sims_weight += later_weight;
+    }
+  }
+  // Every play left but the last also brings an increment, but no play may
+  // spend one that is still to come.
+  const double increment_seconds =
+      in_overtime ? 0.0 : strategy->increment_seconds * (double)(num_plays - 1);
+  PlayChooserMoveTime move_time = {.on_clock = true};
+  move_time.seconds = fmin(split_seconds, (split_seconds + increment_seconds) *
+                                              weight / total_weight);
+  if (clock_rules->endgame_share > 0.0 && !in_overtime && bag_letters == 0 &&
+      num_plays > 1) {
+    move_time.seconds = spendable_seconds * PLAY_CHOOSER_ENDGAME_MOVE_SHARE;
+  }
+  if (in_overtime || clock_rules->overrun_slices <= 1.0) {
+    return move_time;
+  }
+  const bool is_sim = play_chooser_bag_is_simmed(strategy, bag_letters);
+  const double later_seconds =
+      is_sim ? split_seconds * later_sims_weight / total_weight
+             : spendable_seconds;
+  move_time.overrun_seconds =
+      fmin((clock_rules->overrun_slices - 1.0) * move_time.seconds,
+           PLAY_CHOOSER_OVERRUN_MOST_OF_LATER *
+               fmin(later_seconds, spendable_seconds - move_time.seconds));
+  if (is_sim) {
+    const double most_seconds = PLAY_CHOOSER_OVERRUN_MOST_SIM_THREAD_SECONDS /
+                                (double)play_chooser_get_num_threads(strategy);
+    move_time.overrun_seconds = fmax(
+        0.0, fmin(move_time.overrun_seconds, most_seconds - move_time.seconds));
+  }
+  return move_time;
+}
+
 // Budget for the on-turn player's current move: a flat budget when
 // configured, otherwise the safely spendable part of the player's remaining
 // clock (or current overtime period) split across their estimated plays.
-double play_chooser_get_seconds_for_move(const PlayChooserStrategy *strategy,
-                                         const Game *game) {
+PlayChooserMoveTime
+play_chooser_get_move_time(const PlayChooserStrategy *strategy,
+                           const Game *game) {
+  PlayChooserMoveTime move_time = {0};
   if (strategy->fixed_seconds_per_move > 0.0) {
-    return strategy->fixed_seconds_per_move;
+    move_time.seconds = strategy->fixed_seconds_per_move;
+    return move_time;
   }
   const GameTimer *game_timer = strategy->game_timer;
   const int player_on_turn_index = game_get_player_on_turn_index(game);
   if (game_timer == NULL ||
       game_timer_player_is_untimed(game_timer, player_on_turn_index)) {
     // A move generation budget is limit enough.
-    return movegen_budget_get_left(gen_get_movegen_budget()) == UINT64_MAX
-               ? PLAY_CHOOSER_DEFAULT_UNTIMED_MOVE_SECONDS
-               : INFINITY;
+    move_time.seconds =
+        movegen_budget_get_left(gen_get_movegen_budget()) == UINT64_MAX
+            ? PLAY_CHOOSER_DEFAULT_UNTIMED_MOVE_SECONDS
+            : INFINITY;
+    return move_time;
   }
   const int plays_remaining_for_player =
       play_chooser_estimated_plays_remaining(game);
@@ -919,23 +1064,69 @@ double play_chooser_get_seconds_for_move(const PlayChooserStrategy *strategy,
   }
   reserve_seconds += (double)plays_remaining_for_player *
                      PLAY_CHOOSER_RESERVE_PER_PLAY_SECONDS;
-  if (spendable_window_seconds <= reserve_seconds) {
-    return 0.0;
+  if (spendable_window_seconds > reserve_seconds) {
+    const PlayChooserMoveTime slice = play_chooser_split_clock(
+        strategy, game, spendable_window_seconds - reserve_seconds,
+        in_overtime);
+    if (slice.seconds >= PLAY_CHOOSER_MIN_MOVE_BUDGET_SECONDS) {
+      return slice;
+    }
   }
-  const double spendable_seconds = spendable_window_seconds - reserve_seconds;
-  // Every play left but the last also brings an increment, but no play may
-  // spend one that is still to come.
-  const double increment_seconds =
-      in_overtime ? 0.0
-                  : strategy->increment_seconds *
-                        (double)(plays_remaining_for_player - 1);
-  const double budget_seconds =
-      fmin(spendable_seconds, (spendable_seconds + increment_seconds) /
-                                  (double)plays_remaining_for_player);
-  if (budget_seconds < PLAY_CHOOSER_MIN_MOVE_BUDGET_SECONDS) {
-    return 0.0;
+  move_time.on_clock = true;
+  return move_time;
+}
+
+double play_chooser_get_seconds_for_move(const PlayChooserStrategy *strategy,
+                                         const Game *game) {
+  return play_chooser_get_move_time(strategy, game).seconds;
+}
+
+// The mover's chances once move is played, by the win% table: with the spread
+// after it, and the leave that its equity counts, against a full rack.
+static double play_chooser_get_static_win_pct(const WinPct *win_pcts,
+                                              const Game *game,
+                                              const Move *move) {
+  const int player_index = game_get_player_on_turn_index(game);
+  const Player *player = game_get_player(game, player_index);
+  const Player *opponent = game_get_player(game, 1 - player_index);
+  const int bag_letters = game_get_real_bag_size(game);
+  int kept_letters = rack_get_total_letters(player_get_rack(player));
+  int bag_after = bag_letters;
+  if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+    const int tiles_played = move_get_tiles_played(move);
+    const int tiles_drawn =
+        tiles_played < bag_letters ? tiles_played : bag_letters;
+    kept_letters += tiles_drawn - tiles_played;
+    bag_after -= tiles_drawn;
   }
-  return budget_seconds;
+  const Equity opponent_lead = player_get_score(opponent) -
+                               player_get_score(player) - move_get_equity(move);
+  return 1.0 - (double)win_pct_get(win_pcts,
+                                   (int)lround(equity_to_double(opponent_lead)),
+                                   (unsigned int)bag_after, RACK_SIZE,
+                                   (unsigned int)kept_letters);
+}
+
+bool play_chooser_game_is_decided(const PlayChooserStrategy *strategy,
+                                  const Game *game, const MoveList *move_list) {
+  if (strategy->win_pcts == NULL ||
+      (unsigned int)game_get_real_bag_size(game) >
+          win_pct_get_max_bag(strategy->win_pcts)) {
+    return false;
+  }
+  int num_plays = move_list_get_count(move_list);
+  if (num_plays > PLAY_CHOOSER_DECIDED_PLAYS) {
+    num_plays = PLAY_CHOOSER_DECIDED_PLAYS;
+  }
+  int num_won = 0;
+  int num_lost = 0;
+  for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+    const double win_pct = play_chooser_get_static_win_pct(
+        strategy->win_pcts, game, move_list_get_move(move_list, play_idx));
+    num_won += win_pct > 1.0 - PLAY_CHOOSER_DECIDED_WIN_PCT ? 1 : 0;
+    num_lost += win_pct < PLAY_CHOOSER_DECIDED_WIN_PCT ? 1 : 0;
+  }
+  return num_plays > 0 && (num_won == num_plays || num_lost == num_plays);
 }
 
 static double play_chooser_get_min_budget_for_eval(play_chooser_eval_t eval) {
@@ -957,6 +1148,53 @@ static double play_chooser_util_w_winpct(const PlayChooserStrategy *strategy);
 static double
 play_chooser_util_spread_scale(const PlayChooserStrategy *strategy);
 
+// Whether anything goes by play_chooser_game_is_decided.
+static bool
+play_chooser_decides_by_game(const PlayChooserClockRules *clock_rules) {
+  return clock_rules->decided_margin > 0.0 ||
+         clock_rules->decided_share > 0.0 || clock_rules->overrun_slices > 1.0;
+}
+
+// Sets how a sim that chooses a play on a clock may stop early or run on. It
+// has thread_seconds for its rollouts.
+static void
+play_chooser_set_sim_clock_rules(const PlayChooserClockRules *clock_rules,
+                                 int bag_letters, bool game_is_decided,
+                                 double overrun_seconds, double thread_seconds,
+                                 SimArgs *sim_args) {
+  BAIOptions *bai_options = &sim_args->bai_options;
+  const bool is_late = bag_letters <= PLAY_CHOOSER_LATE_SIM_MAX_BAG;
+  const double delta =
+      is_late ? PLAY_CHOOSER_LATE_SIM_STOP_DELTA : PLAY_CHOOSER_STOP_DELTA;
+  const double margin = game_is_decided && clock_rules->decided_margin > 0.0
+                            ? clock_rules->decided_margin
+                            : clock_rules->stop_margin;
+  if (clock_rules->stop_early) {
+    bai_options->threshold = BAI_THRESHOLD_GK16;
+    bai_options->delta = delta;
+    if (margin > 0.0) {
+      bai_options->prune_options.similar_margin = margin;
+      bai_options->prune_options.margin_for_all = true;
+    }
+    // The census is only built for enough rollouts.
+    if (!isinf(thread_seconds)) {
+      sim_args->expected_rollouts =
+          (uint64_t)(thread_seconds *
+                     PLAY_CHOOSER_SIM_MOVEGENS_PER_THREAD_SECOND /
+                     (double)sim_args->num_plies *
+                     PLAY_CHOOSER_STOPPED_SIM_ROLLOUT_SHARE) +
+          1;
+    }
+  }
+  bai_options->overrun = (BAIOverrunOptions){
+      .seconds = overrun_seconds,
+      .hard_z =
+          is_late ? clock_rules->late_sim_hard_z : clock_rules->sim_hard_z,
+      .delta = delta,
+      .margin = margin,
+  };
+}
+
 // Chooses the on-turn player's best move by simulation, returning it in
 // out_move. out_simulated (optional) reports whether a sim actually ran: a
 // single-candidate position is short-circuited to that move WITHOUT simming, so
@@ -966,9 +1204,10 @@ play_chooser_util_spread_scale(const PlayChooserStrategy *strategy);
 // (optional) reports whether it did. A sim stopped before every candidate had a
 // sample chooses nothing, and out_move is then the top static candidate.
 static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
-                                 double budget_seconds, bool choosing_play,
-                                 Move *out_move, bool *out_simulated,
-                                 bool *out_inferred, ErrorStack *error_stack) {
+                                 PlayChooserMoveTime move_time,
+                                 bool choosing_play, Move *out_move,
+                                 bool *out_simulated, bool *out_inferred,
+                                 ErrorStack *error_stack) {
   if (out_simulated != NULL) {
     *out_simulated = false;
   }
@@ -1005,6 +1244,21 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
     return true;
   }
 
+  // A branch of a challenge decision chooses no play, and is not reported.
+  PlayChooserReport branch_report = {0};
+  PlayChooserReport *report =
+      choosing_play ? &play_chooser->report : &branch_report;
+  const bool on_clock = choosing_play && move_time.on_clock;
+  if (on_clock && play_chooser_decides_by_game(&strategy->clock_rules) &&
+      play_chooser_game_is_decided(strategy, game, move_list)) {
+    report->sim_decided_game = true;
+    // Nothing but spread is left to gain.
+    move_time.overrun_seconds = 0.0;
+    if (strategy->clock_rules.decided_share > 0.0) {
+      move_time.seconds *= strategy->clock_rules.decided_share;
+    }
+  }
+  const double budget_seconds = move_time.seconds;
   const int num_threads = play_chooser_get_num_threads(strategy);
   ThreadControl *thread_control = thread_control_create();
   thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
@@ -1023,10 +1277,6 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   bool sim_with_inference =
       choosing_play && play_chooser_sim_infers(play_chooser) &&
       (known_opponent_rack == NULL || rack_is_empty(known_opponent_rack));
-  // A branch of a challenge decision chooses no play, and is not reported.
-  PlayChooserReport branch_report = {0};
-  PlayChooserReport *report =
-      choosing_play ? &play_chooser->report : &branch_report;
   if (sim_with_inference) {
     report->predicted_inference_seconds =
         play_chooser_predict_inference_seconds(play_chooser->previous_move,
@@ -1111,6 +1361,12 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   if (sim_plan.use_rlamc) {
     sim_args.rlamc_args = strategy->sim_rlamc_args;
   }
+  if (on_clock) {
+    play_chooser_set_sim_clock_rules(
+        &strategy->clock_rules, game_get_real_bag_size(game),
+        report->sim_decided_game, move_time.overrun_seconds,
+        report->sim_thread_seconds * (1.0 - sim_plan.lamc_share), &sim_args);
+  }
 
   // The persistent SimCtx recycles the simmer's allocations across calls
   // (samples themselves are reset per simulation by the engine).
@@ -1134,6 +1390,11 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   report->sim_plies = sim_size.plies;
   report->sim_rollouts =
       sim_results_get_iteration_count(play_chooser->sim_results);
+  // sim_results only lends its BAI results out unlocked, and the sim is over.
+  BAIResult *bai_result = sim_results_get_bai_result(play_chooser->sim_results);
+  report->sim_stopped_early =
+      bai_result_get_status(bai_result) == BAI_RESULT_STATUS_THRESHOLD;
+  report->ran_on = bai_result_get_ran_past_limit(bai_result);
   const LamcReport *lamc_report =
       sim_ctx_get_lamc_report(play_chooser->sim_ctx);
   if (lamc_report != NULL) {
@@ -1280,22 +1541,62 @@ static bool play_chooser_run_move_endgame(PlayChooser *play_chooser,
       /*window_alpha=*/-1, /*window_beta=*/1, out_move, out_value, error_stack);
 }
 
-// Chooses the endgame play in game within budget_seconds, zero for no limit.
-// With endgame_win_first, part of the time finds out whether the position is
-// won. If it is, a solve for the most spread takes the rest, and the winning
-// play stands unless that finishes: until then it might prefer a play that
-// does not win. Otherwise the rest is an ordinary solve.
-static bool play_chooser_choose_endgame_move(PlayChooser *play_chooser,
-                                             const Game *game,
-                                             double budget_seconds,
-                                             Move *out_move,
-                                             ErrorStack *error_stack) {
+// Solves the endgame in game for the play with the most spread within
+// budget_seconds, zero for no limit, and for overrun_seconds more if the last
+// depth finished changed the best play or none was finished. The second solve
+// takes what the first left in the table, and counts if it got as deep.
+static bool play_chooser_choose_best_endgame_move(
+    PlayChooser *play_chooser, const Game *game, double budget_seconds,
+    double overrun_seconds, Move *out_move, ErrorStack *error_stack) {
+  Timer timer;
+  ctimer_start(&timer);
+  const bool chose = play_chooser_run_move_endgame(
+      play_chooser, game, budget_seconds, /*only_winner=*/false, out_move,
+      /*out_value=*/NULL, error_stack);
+  const EndgameResults *results = play_chooser->endgame_results;
+  const int depth = endgame_results_get_depth(results, ENDGAME_RESULT_BEST);
+  if (overrun_seconds <= 0.0 || !error_stack_is_empty(error_stack) ||
+      play_chooser_endgame_is_solved(play_chooser) ||
+      play_chooser_get_endgame_plies(&play_chooser->strategy) <= depth ||
+      (chose && depth >= 1 &&
+       !endgame_results_get_best_play_changed(results))) {
+    return chose;
+  }
+  play_chooser->report.ran_on = true;
+  const double seconds_left =
+      fmax(budget_seconds - ctimer_elapsed_seconds(&timer), 0.0) +
+      overrun_seconds;
+  Move later_move;
+  const bool chose_later = play_chooser_run_move_endgame(
+      play_chooser, game, seconds_left, /*only_winner=*/false, &later_move,
+      /*out_value=*/NULL, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return false;
+  }
+  if (chose_later && (!chose || endgame_results_get_depth(
+                                    results, ENDGAME_RESULT_BEST) >= depth)) {
+    move_copy(out_move, &later_move);
+    return true;
+  }
+  return chose;
+}
+
+// Chooses the endgame play in game within budget_seconds, zero for no limit,
+// or overrun_seconds more if it is hard. With endgame_win_first, part of the
+// time finds out whether the position is won. If it is, a solve for the most
+// spread takes the rest, and the winning play stands unless that finishes:
+// until then it might prefer a play that does not win. Otherwise the rest is an
+// ordinary solve.
+static bool
+play_chooser_choose_endgame_move(PlayChooser *play_chooser, const Game *game,
+                                 double budget_seconds, double overrun_seconds,
+                                 Move *out_move, ErrorStack *error_stack) {
   const PlayChooserStrategy *strategy = &play_chooser->strategy;
   if (!strategy->endgame_win_first ||
       play_chooser_get_endgame_plies(strategy) < MAX_VARIANT_LENGTH) {
-    return play_chooser_run_move_endgame(play_chooser, game, budget_seconds,
-                                         /*only_winner=*/false, out_move,
-                                         /*out_value=*/NULL, error_stack);
+    return play_chooser_choose_best_endgame_move(
+        play_chooser, game, budget_seconds, overrun_seconds, out_move,
+        error_stack);
   }
   Timer timer;
   ctimer_start(&timer);
@@ -1324,9 +1625,8 @@ static bool play_chooser_choose_endgame_move(PlayChooser *play_chooser,
           ? fmax(budget_seconds - ctimer_elapsed_seconds(&timer),
                  PLAY_CHOOSER_MIN_MOVE_BUDGET_SECONDS)
           : 0.0;
-  const bool chose = play_chooser_run_move_endgame(
-      play_chooser, game, seconds_left, /*only_winner=*/false, out_move,
-      /*out_value=*/NULL, error_stack);
+  const bool chose = play_chooser_choose_best_endgame_move(
+      play_chooser, game, seconds_left, overrun_seconds, out_move, error_stack);
   play_chooser->report.endgame_won_first = won;
   if (won && error_stack_is_empty(error_stack) &&
       !(chose && play_chooser_endgame_is_solved(play_chooser))) {
@@ -1423,16 +1723,44 @@ static Game *play_chooser_copy_with_known_rack(const Game *game) {
   return known_game;
 }
 
+// Whether more time could well change the play of a pre-endgame solve that ran
+// out of it: the last stage it finished did, or it finished none.
+static bool play_chooser_peg_is_hard(const PegResult *peg_result) {
+  return peg_result->can_resume && (peg_result->last_full_stage < 1 ||
+                                    peg_result->last_full_stage_changed_best);
+}
+
+// Goes on for seconds with the solve that peg_result came from. It repeats the
+// preparations but no candidate that was finished, and should even that not
+// get it as far, the result stands.
+static void play_chooser_resume_peg(PegArgs *peg_args, double seconds,
+                                    PegResult *peg_result,
+                                    ErrorStack *error_stack) {
+  peg_args->resume = true;
+  peg_args->time_budget_seconds = seconds;
+  PegResult resumed_result = {0};
+  peg_solve(peg_args, &resumed_result, error_stack);
+  if (error_stack_is_empty(error_stack) &&
+      resumed_result.last_completed_stage >= peg_result->last_completed_stage) {
+    const PegResult first_result = *peg_result;
+    *peg_result = resumed_result;
+    resumed_result = first_result;
+  }
+  peg_result_destroy(&resumed_result);
+}
+
 // Solve the pre-endgame for the player on turn within the time budget,
 // reporting their best move and the score+win utility of the resulting
 // position. Requires the bag size to be in [PEG_MIN_BAG, PEG_MAX_BAG];
 // returns false otherwise, or when the solve produced no usable evaluation
 // (no candidate finished within the budget, leaving a negative-win% sentinel),
-// so the caller can fall back.
+// so the caller can fall back. A solve that is still hard then runs on for
+// overrun_seconds more.
 static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
-                                 double budget_seconds, int num_threads,
-                                 bool greedy_only, Move *out_move,
-                                 double *out_value, ErrorStack *error_stack) {
+                                 double budget_seconds, double overrun_seconds,
+                                 int num_threads, bool greedy_only,
+                                 Move *out_move, double *out_value,
+                                 ErrorStack *error_stack) {
   if (!play_chooser_bag_suits_peg(game)) {
     return false;
   }
@@ -1486,7 +1814,8 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
       benchmarking ? play_chooser_benchmark_peg_candidate_done : NULL,
       /*on_scenario_done=*/NULL,
       /*user_data=*/benchmarking ? &benchmark_context : NULL,
-      /*poll=*/NULL, /*shared_endgame_tt=*/NULL, /*checkpoint=*/NULL,
+      /*poll=*/NULL, /*shared_endgame_tt=*/NULL,
+      /*checkpoint=*/overrun_seconds > 0.0 ? peg_checkpoint_create() : NULL,
       /*resume=*/false, &peg_args);
   PegResult peg_result = {0};
   peg_solve(&peg_args, &peg_result, error_stack);
@@ -1499,6 +1828,13 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
     peg_args.limit_tiles_left = false;
     peg_solve(&peg_args, &peg_result, error_stack);
   }
+  if (peg_args.checkpoint != NULL && error_stack_is_empty(error_stack) &&
+      play_chooser_peg_is_hard(&peg_result)) {
+    play_chooser->report.ran_on = true;
+    play_chooser_resume_peg(&peg_args, overrun_seconds, &peg_result,
+                            error_stack);
+  }
+  peg_checkpoint_destroy(peg_args.checkpoint);
   if (benchmarking) {
     uint64_t final_scenarios = 0;
     for (int cand_idx = 0; cand_idx < peg_result.n_top_cands; cand_idx++) {
@@ -1567,12 +1903,14 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
   }
   const play_chooser_eval_t eval =
       play_chooser_get_eval_for_phase(strategy, game);
-  const double planned_seconds =
-      play_chooser_get_seconds_for_move(strategy, game);
+  PlayChooserMoveTime move_time = play_chooser_get_move_time(strategy, game);
+  const double planned_seconds = move_time.seconds;
   report->eval = eval;
   report->planned_seconds = planned_seconds;
+  report->overrun_seconds = move_time.overrun_seconds;
   // To the searches, zero seconds are no limit.
   const double budget_seconds = isinf(planned_seconds) ? 0.0 : planned_seconds;
+  move_time.seconds = budget_seconds;
   // Clock-derived budgets reserve enough time for a static fallback. An
   // explicit fixed budget must still reach the requested evaluator.
   if (strategy->fixed_seconds_per_move <= 0.0 &&
@@ -1591,12 +1929,13 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
     break;
   case PLAY_CHOOSER_EVAL_SIM:
     chose_move = play_chooser_run_sim(
-        play_chooser, game, budget_seconds, /*choosing_play=*/true, out_move,
+        play_chooser, game, move_time, /*choosing_play=*/true, out_move,
         /*out_simulated=*/NULL, &inferred, error_stack);
     break;
   case PLAY_CHOOSER_EVAL_ENDGAME:
     chose_move = play_chooser_choose_endgame_move(
-        play_chooser, game, budget_seconds, out_move, error_stack);
+        play_chooser, game, budget_seconds, move_time.overrun_seconds, out_move,
+        error_stack);
     report->endgame_depth = endgame_results_get_depth(
         play_chooser->endgame_results, ENDGAME_RESULT_BEST);
     report->endgame_solved = play_chooser_endgame_is_solved(play_chooser);
@@ -1604,10 +1943,10 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
   case PLAY_CHOOSER_EVAL_PEG:
     // Selecting the actual play: run the full cascade so the halving stages'
     // exact endgame refinement picks between the top candidates.
-    chose_move = play_chooser_run_peg(play_chooser, game, budget_seconds,
-                                      play_chooser_get_num_threads(strategy),
-                                      /*greedy_only=*/false, out_move,
-                                      /*out_value=*/NULL, error_stack);
+    chose_move = play_chooser_run_peg(
+        play_chooser, game, budget_seconds, move_time.overrun_seconds,
+        play_chooser_get_num_threads(strategy), /*greedy_only=*/false, out_move,
+        /*out_value=*/NULL, error_stack);
     break;
   }
   *out_inferred = inferred;
@@ -1712,7 +2051,8 @@ play_chooser_evaluate_position(PlayChooser *play_chooser, Game *game,
   case PLAY_CHOOSER_EVAL_SIM: {
     Move best_move;
     bool simulated = false;
-    if (!play_chooser_run_sim(play_chooser, game, budget_seconds,
+    if (!play_chooser_run_sim(play_chooser, game,
+                              (PlayChooserMoveTime){.seconds = budget_seconds},
                               /*choosing_play=*/false, &best_move, &simulated,
                               /*out_inferred=*/NULL, error_stack)) {
       return PLAY_CHOOSER_BRANCH_INVALID;
@@ -1755,6 +2095,7 @@ play_chooser_evaluate_position(PlayChooser *play_chooser, Game *game,
     // the full scenario field.
     double branch_utility = 0.0;
     if (!play_chooser_run_peg(play_chooser, game, budget_seconds,
+                              /*overrun_seconds=*/0.0,
                               play_chooser_get_num_threads(strategy),
                               /*greedy_only=*/true, /*out_move=*/NULL,
                               &branch_utility, error_stack)) {

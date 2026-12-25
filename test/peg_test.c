@@ -2747,6 +2747,68 @@ void test_peg_interrupted_candidate_outcomes(void) {
   config_destroy(config);
 }
 
+// A solve stopped by its time limit over and over, and resumed each time,
+// chooses as one that never was.
+void test_peg_resumed_solve_chooses_the_same(void) {
+  Config *config = config_create_or_die("set -threads 1 -s1 score -s2 score");
+  load_and_exec_config_or_die(
+      config,
+      "cgp 15/3Q7U3/3U2TAURINE2/1CHANSONS2W3/2AI6JO3/DIRL1PO3IN3/E1D2EF3V4/"
+      "F1I2p1TRAIK3/O1L2T4E4/ABy1PIT2BRIG2/ME1MOZELLE5/1GRADE1O1NOH3/"
+      "WE3R1V7/AT5E7/G6D7 ENOSTXY/ACEISUY 356/378 0 -lex NWL20");
+  ErrorStack *error_stack = error_stack_create();
+  static const int stage_top_k[] = {6, 4, 2};
+  static const int thread_counts[] = {1, 4};
+  for (int count_idx = 0; count_idx < 2; count_idx++) {
+    PegArgs args = {0};
+    args.game = config_get_game(config);
+    args.thread_control = config_get_thread_control(config);
+    args.num_threads = thread_counts[count_idx];
+    args.stage_top_k = stage_top_k;
+    args.num_stages = 3;
+    PegResult whole = {0};
+    peg_solve(&args, &whole, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    assert(!whole.can_resume && whole.last_full_stage == 3);
+    assert(!whole.last_stage_partial);
+
+    // The limit grows, so that a slow machine gets there too.
+    args.checkpoint = peg_checkpoint_create();
+    args.time_budget_seconds = 0.01;
+    PegResult resumed = {0};
+    int num_solves = 1;
+    peg_solve(&args, &resumed, error_stack);
+    args.resume = true;
+    while (resumed.can_resume) {
+      assert(error_stack_is_empty(error_stack));
+      peg_result_destroy(&resumed);
+      args.time_budget_seconds *= 1.1;
+      peg_solve(&args, &resumed, error_stack);
+      num_solves++;
+    }
+    printf("solved in %d parts\n", num_solves);
+    assert(error_stack_is_empty(error_stack));
+    assert(num_solves > 1);
+    assert(resumed.last_full_stage == 3);
+    assert(resumed.last_full_stage_changed_best ==
+           whole.last_full_stage_changed_best);
+    assert(compare_moves_without_equity(&resumed.best_move, &whole.best_move,
+                                        true) == -1);
+    assert(resumed.n_top_cands == whole.n_top_cands);
+    for (int cand_idx = 0; cand_idx < whole.n_top_cands; cand_idx++) {
+      assert(resumed.top_cands[cand_idx].win_pct ==
+             whole.top_cands[cand_idx].win_pct);
+      assert(resumed.top_cands[cand_idx].mean_spread ==
+             whole.top_cands[cand_idx].mean_spread);
+    }
+    peg_checkpoint_destroy(args.checkpoint);
+    peg_result_destroy(&resumed);
+    peg_result_destroy(&whole);
+  }
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
 // Exercises PegArgs.inner_top_k. On a 2-in-bag board (so non-emptying cands
 // leave the opponent tiles to draw, where the model and its cap actually bite),
 // solve one candidate pessimistically with the cap off (k=0, the unbounded
@@ -3538,6 +3600,7 @@ void test_peg(void) {
   test_peg_main_progress_detail();
   test_peg_discarded_stage_outcomes();
   test_peg_interrupted_candidate_outcomes();
+  test_peg_resumed_solve_chooses_the_same();
   test_peg_main_inner_top_k();
   test_peg_shared_nested_choices();
   // Cases drawn from the macondo codebase + pre-endgame manual.

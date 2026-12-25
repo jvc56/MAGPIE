@@ -697,6 +697,10 @@ to PlayChooser:
 | `-pcbook` | `true`, `false` | The opening book (`-obook`) on the first turn |
 | `-pcplays`, `-pcplies` | a number | The size of its simulations |
 | `-pcminrollouts` | a number | The fewest rollouts of each play |
+| `-pcsave` | `true`, `false` | On a clock, more time for late simulations, or an even split |
+| `-pcstop` | `true`, `false` | On a clock, whether simulations stop once no other play can be better by enough to matter |
+| `-pcstopmargin` | 0 to 100 | How much that is, in percentage points |
+| `-pcoverrun` | `true`, `false` | On a clock, whether a hard move may take time set aside for later ones |
 | `-pcpeg` | `true`, `false` | Pre-endgame solver, or a simulation instead |
 | `-pcpegnested` | `true`, `false` | Whether that solver looks ahead again after plays that leave tiles in the bag |
 | `-pcpegfirstwin` | `true`, `false` | Whether its early stages only find out who wins |
