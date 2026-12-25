@@ -727,15 +727,14 @@ behind. If it is, LAMC is off around that time and the new size stays.
   0.21 ± 0.17 at 8-11, which is not proof. It had 507 and 1,188 s a choice there, and the
   ordinary sim 14 and 20 s. The two were never compared at an equal time that long.
 
-### 7. Opening book (about half an hour)
+### 7. Opening book (no runs)
 
-- The book's play against the sim's at 1, 4 and 16 ts, on 300 random opening racks. CSW24,
-  the only lexicon with a book.
-- Where it is at least as good, meaning its average gain is not below zero, PlayChooser
-  uses it on the first turn of the game whenever a matching book is loaded, and saves that
-  move's share of the clock.
-  A turn after a pass or an exchange does not count: the book was not made for it.
-- Each time is decided separately. The results cover up to 2 ts, 2 to 8, and 8 up.
+- **The book is taken to be right.** The owner decided on 2026-12-25 not to compare its plays
+  with the sim's.
+- PlayChooser uses it on the first turn of the game whenever a matching book is loaded and
+  has the rack, whatever the time, and saves that move's share of the clock. Only CSW24 has a
+  book.
+- A turn after a pass or an exchange does not count: the book was not made for it.
 
 ### 8. Clock: stopping early, running on and saving time (about 4 hours)
 
@@ -855,8 +854,8 @@ them are set now:
   only if that pair is at least level with today's in the scoring half of the replay.
 - **Nesting at shorter times** than its main tests: on where it is 1 standard error ahead.
 - **LAMC above 60 ts:** on if it is on at 60 ts. Not tested.
-- **Opening book:** on at the times where it is at least as good as the sim. It also saves
-  time.
+- **Opening book:** on at every time, as [step 7](#7-opening-book-no-runs) says. It also
+  saves time.
 - **RLAMC in late sims of untimed games:** on, as in MAGPIEdx today. Not tested at that
   time.
 - **Clocks step 9 does not test** follow its verdict, except where step 8's replay showed
@@ -1080,7 +1079,7 @@ results they affect are seen.
 - **Build:** `make magpie_test BUILD=no_pgo_release -j 2`. Use the same binary for all the
   arms of a comparison, and note its commit.
 - **Data:** `./download_data.sh`, then `./convert_lexica.sh`. `NWL23.wmp` must exist, because
-  without it sims are much slower. Step 7 also needs `./download_data.sh --book` (1.3 GB). A
+  without it sims are much slower. A
   worktree has no `data/` or `testdata/` of its own; link both to the main checkout's before
   running the script.
 - **A sim run,** as it works today:
