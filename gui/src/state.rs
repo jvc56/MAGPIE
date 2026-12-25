@@ -874,6 +874,9 @@ pub struct Settings {
     pub sim_iterations: u64,
     pub sim_confidence: f64,
     pub sim_min_iterations: u32,
+    /// Whether a sim's samples each play every rotation of a shuffled bag
+    /// (-sbagcycle).
+    pub sim_bag_cycle: bool,
     pub sim_infer: bool,
     /// Whether going to the Sim, PEG and Endgame tabs starts their analysis
     /// of the turn shown at once, when it has none.
@@ -960,7 +963,8 @@ pub struct Settings {
     pub steer_bag: u32,
     /// Whether Infer and a sim's inference use Zeroberry's belief network
     /// (-ibelief) in place of MAGPIE's own inference, in a lexicon it has
-    /// weights for (`crate::lexicons::has_belief_network`).
+    /// weights for (`crate::lexicons::has_belief_network`): on at first, as
+    /// the engine's own "auto".
     pub infer_belief: bool,
     /// The endgame solver (-eplies, -etopk, -etlim; 0: no limit).
     pub endgame_plies: u32,
@@ -1261,6 +1265,16 @@ impl Settings {
         // window's size picked where each went.
         if self.version < 21 {
             self.layout.replace_old_default();
+            // A sim's plays went from at least 500 iterations each to 1, and
+            // with RLAMC from 50, as the engine's own defaults did; and the
+            // belief network infers where the lexicon has one.
+            if self.sim_min_iterations == 500 {
+                self.sim_min_iterations = 1;
+            }
+            if self.rlamc_min_iterations == 50 {
+                self.rlamc_min_iterations = 1;
+            }
+            self.infer_belief = true;
         }
         self.version = SETTINGS_VERSION;
         self
@@ -1535,7 +1549,8 @@ impl Default for Settings {
             definitions_fetched: Vec::new(),
             sim_iterations: 0,
             sim_confidence: 99.0,
-            sim_min_iterations: 500,
+            sim_min_iterations: 1,
+            sim_bag_cycle: true,
             sim_infer: true,
             peg_progress_open: true,
             auto_sim: true,
@@ -1568,14 +1583,14 @@ impl Default for Settings {
             rlamc_depth: 1,
             rlamc_levels: [RlamcLevel::default(); RLAMC_LEVELS],
             rlamc_peg: true,
-            rlamc_min_iterations: 50,
+            rlamc_min_iterations: 1,
             infer_margin: 5.0,
             infer_carry: true,
             infer_steer: true,
             steer_racks: 500,
             steer_rollouts: 60,
             steer_bag: 20,
-            infer_belief: false,
+            infer_belief: true,
             endgame_plies: 8,
             endgame_lines: 5,
             endgame_seconds: 0,
@@ -1948,9 +1963,12 @@ impl Settings {
                 self.steer_rollouts.max(1).to_string(),
             ),
             ("isteerbag".into(), self.steer_bag.to_string()),
-            // Sent as set: the engine says why when the lexicon has no
-            // belief network, and infers with MAGPIE's own.
-            ("ibelief".into(), self.infer_belief.to_string()),
+            // On is auto: in a lexicon without a belief network the engine
+            // infers with MAGPIE's own, and says nothing of it.
+            (
+                "ibelief".into(),
+                if self.infer_belief { "auto" } else { "false" }.into(),
+            ),
         ])
     }
 
@@ -1988,6 +2006,7 @@ impl Settings {
                         "minplayiterations".into(),
                         min_iterations.max(1).to_string(),
                     ),
+                    ("sbagcycle".into(), self.sim_bag_cycle.to_string()),
                     ("sfinish".into(), self.sim_finish.to_string()),
                     ("lamc".into(), self.sim_lamc.to_string()),
                     ("cutoff".into(), number(self.sim_cutoff.max(0.0))),
@@ -5221,6 +5240,16 @@ mod tests {
         assert_ne!(apart(20).layout, combined);
         assert_eq!(apart(20).upgraded().layout, combined);
         assert_eq!(apart(SETTINGS_VERSION).upgraded().layout, apart(20).layout);
+        // And a sim's least iterations a play follow the engine's, but for
+        // ones chosen.
+        let least = |json: &str| {
+            let settings = serde_json::from_str::<Settings>(json).unwrap().upgraded();
+            (settings.sim_min_iterations, settings.rlamc_min_iterations)
+        };
+        let old = r#"{"version": 20, "simMinIterations": 500, "rlamcMinIterations": 50}"#;
+        assert_eq!(least(old), (1, 1));
+        let chosen = r#"{"version": 20, "simMinIterations": 200, "rlamcMinIterations": 10}"#;
+        assert_eq!(least(chosen), (200, 10));
         // Version 3: endgames 8 moves deep, not 25.
         let endgame: Settings =
             serde_json::from_str(r#"{"version": 2, "endgamePlies": 25}"#).unwrap();
@@ -5315,26 +5344,38 @@ mod tests {
     }
 
     #[test]
-    fn the_belief_network_is_off_until_turned_on_and_sent_to_infer_and_sims() {
+    fn the_belief_network_is_on_until_turned_off_and_sent_to_infer_and_sims() {
         let mut settings = Settings::default();
-        assert!(!settings.infer_belief);
+        assert!(settings.infer_belief);
         for kind in [AnalysisKind::Infer, AnalysisKind::Sim] {
             let options = settings.engine_options(kind);
-            assert_eq!(options.get("ibelief").map(String::as_str), Some("false"));
+            assert_eq!(options.get("ibelief").map(String::as_str), Some("auto"));
         }
         // Not for a solve, which doesn't infer.
         assert!(!settings
             .engine_options(AnalysisKind::Peg)
             .contains_key("ibelief"));
-        settings.infer_belief = true;
+        settings.infer_belief = false;
         let options = settings.engine_options(AnalysisKind::Infer);
-        assert_eq!(options.get("ibelief").map(String::as_str), Some("true"));
-        // Saved, and read back; settings saved before it read it as off.
+        assert_eq!(options.get("ibelief").map(String::as_str), Some("false"));
+        // Saved, and read back; settings from before it was on by default
+        // turn it on.
         let saved: Settings =
             serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
-        assert!(saved.infer_belief);
-        let older: Settings = serde_json::from_str(r#"{"numPlays": 40}"#).unwrap();
-        assert!(!older.infer_belief);
+        assert!(!saved.upgraded().infer_belief);
+        let older: Settings =
+            serde_json::from_str(r#"{"version": 20, "inferBelief": false}"#).unwrap();
+        assert!(older.upgraded().infer_belief);
+    }
+
+    #[test]
+    fn a_sim_cycles_the_bag_unless_told_not_to() {
+        let mut settings = Settings::default();
+        let options = settings.engine_options(AnalysisKind::Sim);
+        assert_eq!(options.get("sbagcycle").map(String::as_str), Some("true"));
+        settings.sim_bag_cycle = false;
+        let options = settings.engine_options(AnalysisKind::Sim);
+        assert_eq!(options.get("sbagcycle").map(String::as_str), Some("false"));
     }
 
     #[test]
@@ -5345,7 +5386,7 @@ mod tests {
         assert!(!off.contains_key("rlamcplies"));
         assert_eq!(
             off.get("minplayiterations").map(String::as_str),
-            Some("500")
+            Some("1")
         );
         settings.sim_rlamc = true;
         settings.rlamc_depth = 2;
@@ -5359,7 +5400,7 @@ mod tests {
         assert_eq!(option("rlamcplies"), Some("1,0"));
         assert_eq!(option("rlamcsearch"), Some("lamc,topk"));
         assert_eq!(option("rlamcpeg"), Some("true"));
-        assert_eq!(option("minplayiterations"), Some("50"));
+        assert_eq!(option("minplayiterations"), Some("1"));
         // Settings saved before RLAMC had any take its defaults.
         let older: Settings = serde_json::from_str(r#"{"numPlays": 40}"#).unwrap();
         assert!(!older.sim_rlamc);

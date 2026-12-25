@@ -17,7 +17,9 @@ use dioxus::prelude::*;
 const MAIN_CSS: Asset = asset!("/assets/main.css");
 /// The tiles' letters and values: Inter Extra Bold and Semi Bold, cut down
 /// to the Latin letters and digits (assets/fonts/Inter-LICENSE.txt), so a
-/// tile looks the same on every system.
+/// tile looks the same on every system. The tiles' l is Inter's own with a
+/// tail (its cv05 alternate, l.ss02 in Inter 4.1, in l's place in the file),
+/// as its plain one, a blank's on the board, looks like an I.
 const TILE_FONT: Asset = asset!("/assets/fonts/inter-tiles-800.woff2");
 const VALUE_FONT: Asset = asset!("/assets/fonts/inter-values-600.woff2");
 /// The panels' tab names: Inter Semi Bold, cut down to the Latin letters,

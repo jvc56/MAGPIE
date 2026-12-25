@@ -2892,12 +2892,18 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
         }
         NumberSetting {
             label: "Minimum iterations per play",
-            title: "Each play gets at least this many iterations before it can be dropped",
+            title: "Each play gets at least this many iterations before it can be dropped. Raise it for dependable numbers on every play, not only the best few",
             value: current.sim_min_iterations as f64,
             min: 1.0,
             max: 1e6,
             step: 50.0,
             onchange: move |count: f64| settings.write().sim_min_iterations = count as u32,
+        }
+        CheckSetting {
+            label: "Cycle the bag",
+            title: "Each sample shuffles the unseen tiles once and plays out every rotation of them, so that every unseen tile starts on the opponent's rack once, and counts their average. The luck of the draw evens out sooner. Off, every iteration is a shuffle of its own. Iterations are counted the same way.",
+            checked: current.sim_bag_cycle,
+            onchange: move |checked| settings.write().sim_bag_cycle = checked,
         }
         NumberSetting {
             label: "Sure-result margin (%)",
@@ -3017,7 +3023,7 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
 }
 
 /// Zeroberry's belief network in place of MAGPIE's own inference
-/// (-ibelief), for Infer and a sim's inference: off at first. In a lexicon
+/// (-ibelief), for Infer and a sim's inference: on at first. In a lexicon
 /// it has no weights for, the box is greyed out and says why.
 fn belief_setting(state: AppState, current: &Settings) -> Element {
     let mut settings = state.settings;
@@ -3036,7 +3042,7 @@ fn belief_setting(state: AppState, current: &Settings) -> Element {
             input {
                 title: if available { title.to_string() } else { unavailable.clone() },
                 r#type: "checkbox",
-                checked: current.infer_belief,
+                checked: current.infer_belief && available,
                 disabled: !available,
                 "aria-describedby": "belief-setting-note",
                 onchange: move |event| settings.write().infer_belief = event.checked(),

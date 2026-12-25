@@ -443,7 +443,8 @@ static void test_engine_sim(MagpieEngine *engine) {
       "{\"id\":26,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
       "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,\"numPlays\":5,"
       "\"iterations\":200,\"seed\":3,\"options\":{\"scondition\":\"99\","
-      "\"sfinish\":\"true\",\"lamc\":\"false\",\"imargin\":\"5\","
+      "\"sbagcycle\":\"true\",\"sfinish\":\"true\","
+      "\"lamc\":\"false\",\"imargin\":\"5\","
       // RLAMC's settings take a value per level, comma-separated.
       "\"rlamc\":\"false\",\"rlamcdepth\":\"2\",\"rlamcplies\":\"1,0\"}",
       "}");

@@ -485,7 +485,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         .map(|[first, second]| format!("Scores {first} – {second}"));
     // With the belief network on, a sim says which inference drew the
     // opponent's racks: the network, or MAGPIE's own when it wasn't used.
-    let inferred_by = (tab == EngineTab::Sim && sim.kind == AnalysisKind::Sim && sim.infers && settings.infer_belief)
+    let inferred_by = (tab == EngineTab::Sim && sim.kind == AnalysisKind::Sim && sim.infers && settings.infer_belief
+        && crate::lexicons::has_belief_network(&state.game_lexicon()))
         .then(|| state.inference.read().clone())
         .flatten()
         .map(|inference| match (inference.by_belief(), inference.fallback) {

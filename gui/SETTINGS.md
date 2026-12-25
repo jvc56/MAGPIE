@@ -116,7 +116,7 @@ The GUI's own, on desktop: WatchGCG's settings, for a stream. While streaming mo
 |---|---|---|---|---|---|---|
 | `-plies`, `-pl1`, `-pl2` | 5 | Yes | Settings, and the Sim tab | Sim plies | 5 | |
 | `-iterations`, `-i1`, `-i2` | 10^12 (no limit) | Yes | Settings | Iterations | 0 (no limit) | |
-| `-minplayiterations`, `-mi1`, `-mi2` | 1 | Yes | Settings | Minimum iterations per play | 500 | With RLAMC on, RLAMC's own Minimum iterations per play (50) is sent instead. |
+| `-minplayiterations`, `-mi1`, `-mi2` | 1 | Yes | Settings | Minimum iterations per play | 1 | With RLAMC on, RLAMC's own Minimum iterations per play is sent instead. |
 | `-scondition`, `-sc1`, `-sc2` | 99 | Yes | Settings | Stop at confidence (%) | 99 | 0 sends none. |
 | ± margins | — (the GUI's own) | Yes | Settings | Confidence of the ± margins | 95 | The confidence of the interval whose half-width shows beside a sim's win %, equity and each ply's score and bingo %, from each figure's standard error; 0 hides them. |
 | `-tlim`, `-tl1`, `-tl2` | 60 (180 with rlamc) | Yes | Settings, and the Sim tab | Time limit | 0 (no limit) | The GUI's time limit starts after the inference before the sim, unless Settings ▸ Simulation ▸ Count the inference in the time limit is on (-tliminfer). |
@@ -125,7 +125,7 @@ The GUI's own, on desktop: WatchGCG's settings, for a stream. While streaming mo
 | `-sr`, `-sa1`, `-sa2` | tt | Set by the GUI | — | — | tt | rr when simming selected plays to a number of iterations each. |
 | `-sinfer`, `-si1`, `-si2` | true | Yes | Settings | Infer the opponent's rack first | true | Not with the bag empty, when the opponent's rack is the tiles unseen. |
 | `-smargin`, `-sm1`, `-sm2` | false | No | — | — | — | For development and tuning. |
-| `-sbagcycle`, `-sbc1`, `-sbc2` | true | No | — | — | — | For development and tuning. |
+| `-sbagcycle`, `-sbc1`, `-sbc2` | true | Yes | Settings ▸ Simulation | Cycle the bag | true | Each sample plays every rotation of its shuffled bag, and counts their mean. Every sim the GUI runs, Analyze game's and MAGPIE's own moves' included. |
 | `-tliminfer` | false | Yes | Settings ▸ Simulation | Count the inference in the time limit | false | Every sim the GUI runs, Analyze game's included. |
 | `-lamc`, `-lamc1`, `-lamc2` | false | Yes | Settings | Pick the plays by LAMC | false | |
 | `-lamcpool` | 16 | No | — | — | — | For development and tuning. |
@@ -174,7 +174,7 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 | `-rlamcsearch` | lamc | Yes | Settings | Search (each level) | lamc | LAMC or Top k. |
 | `-rlamck` | 6 | Yes | Settings | Top-k plays (each level) | 6 |  |
 | `-rlamcmargin` | 30 | Yes | Settings | Top-k margin (points) (each level) | 30 |  |
-| Minimum iterations per play (RLAMC) | — | Yes | Settings | Minimum iterations per play | 50 | Sent as `-minplayiterations` with RLAMC on, where MAGPIE's default is 1. |
+| Minimum iterations per play (RLAMC) | — | Yes | Settings | Minimum iterations per play | 1 | Sent as `-minplayiterations` with RLAMC on, where MAGPIE's default is 1. |
 
 ## Inference options
 
@@ -188,7 +188,7 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 | `-isteerracks` | 500 | Yes | Settings | Steered racks | 500 | A sim's inference uses it too. |
 | `-isteerrollouts` | 60 | Yes | Settings | Steered rollouts per play | 60 | A sim's inference uses it too. |
 | `-isteerbag` | 20 | Yes | Settings | Steer with the bag at most | 20 | A sim's inference uses it too. |
-| `-ibelief` | auto (false in the browser) | Yes | Settings ▸ Inference, and the Infer tab | Infer with the belief network (the tab's Belief network) | false | Zeroberry's belief network (a C port of int3/zeroberry's, weights MIT, Jez Ng) in place of MAGPIE's own inference, for Infer, a sim's inference and MAGPIE's own moves. Only lexica whose MAGPIE-DATA files include `lexica/<lexicon>.belief` and `.beliefobs` have it: NWL23, once a MAGPIE-DATA release has its weights (the current one has none); in another the box is greyed out and says why, and the engine says why it fell back when it is sent anyway. Infer sends the rack shown, which the network needs and the record lacks at its last turn. |
+| `-ibelief` | auto (false in the browser) | Yes | Settings ▸ Inference, and the Infer tab | Infer with the belief network (the tab's Belief network) | auto | Zeroberry's belief network (a C port of int3/zeroberry's, weights MIT, Jez Ng) in place of MAGPIE's own inference, for Infer, a sim's inference and MAGPIE's own moves. Only lexica whose MAGPIE-DATA files include `lexica/<lexicon>.belief` and `.beliefobs` have it: NWL23, once a MAGPIE-DATA release has its weights (the current one has none); in another the box is greyed out and says why, and MAGPIE's own inference is used. On sends auto, off false. Infer sends the rack shown, which the network needs and the record lacks at its last turn. |
 
 ## Endgame options
 

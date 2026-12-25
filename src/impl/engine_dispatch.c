@@ -2690,6 +2690,7 @@ static const AnalysisOption analysis_options[] = {
     {"sr", true, false, false, false},
     {"scondition", true, false, false, false},
     {"minplayiterations", true, false, false, false},
+    {"sbagcycle", true, false, false, false},
     {"sfinish", true, false, false, false},
     {"lamc", true, false, false, false},
     {"rlamc", true, false, false, false},
