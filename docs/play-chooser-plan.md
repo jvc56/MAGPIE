@@ -464,13 +464,14 @@ that bundle lost, we could not tell whether nesting was to blame.
   they beat both by 3 standard errors, because the best of several rivals looks better
   than it is. The results at 4, 16 and 60 ts cover 2 to 8, 8 to 30 and 30 to 120 ts. Longer
   than that is between Today and Nested. Shorter stays as today.
-- **Each solve also records its best play as it goes,** as it would stand if stopped there: at
-  0.4, 1, 2, 4, 8, 23, 29 and 35 ts, besides the times in the table. A partly finished stage counts only where the solver
-  itself would have kept it. Step 8 needs these, because a 1 minute clock gives a move only
-  about 4.6 ts, and a 5 minute one about 23. The extra times decide nothing in this step.
-  Only plays not judged already are added. If the timing above shows that the full judges cost too much
-  for them, playouts alone judge them, and step 8 then compares all the picks at that
-  position by playouts alone.
+- **Each solve also records its best play as it goes,** as it would stand if stopped
+  there: at 0.4, 1, 2, 4, 8, 23, 29 and 35 ts, besides the times in the table. A partly
+  finished stage counts only where the solver itself would have kept it. Step 8 needs
+  these, because a 1 minute clock gives a move only about 4.6 ts, and a 5 minute one about
+  23. The extra times decide nothing in this step. Only plays not judged already are
+  added. If the timing above shows that the full judges cost too much for them, playouts
+  alone judge them, and step 8 then compares all the picks at that position by playouts
+  alone.
 - **Two judges count, equally.** Each scores only the plays that were picked:
 
   | Judge | How it works | Which setting it may favor |
@@ -705,13 +706,14 @@ early is worth only what later moves gain from it.
 - **Limits of what was recorded:** sims are not recorded past 60 ts, so from slices of
   20 ts, the longest a sim runs on is to 60 ts, or not at all from 60 ts up.
 - **Long clocks (1 hour, only if the clock rule passes step 9).** Without it, long clocks
-  keep the even split anyway, so this test would decide nothing. MAGPIEdx's clocks start at 25 minutes a side, on every
-  core but one. That is about 16,500 ts here, or over 1,000 ts a move. Whether
-  saving helps there depends on whether hard pre-endgames gain from still more
-  time. So: 16 of step 2's close positions at bags 3-4, comparing the solver's pick after
-  600 ts, which step 2 has, with its pick after 2,400. If at most 2 picks change, long clocks
-  keep the even split. If more do, playouts judge those picks, and long clocks get the clock
-  rule only if the later picks are at least 1 standard error ahead.
+  keep the even split anyway, so this test would decide nothing. MAGPIEdx's clocks start
+  at 25 minutes a side, on every core but one. That is about 16,500 ts here, or over 1,000
+  ts a move. Whether saving helps there depends on whether hard pre-endgames gain from
+  still more time. So: 16 of step 2's close positions at bags 3-4, comparing the solver's
+  pick after 600 ts, which step 2 has, with its pick after 2,400. If at most 2 picks
+  change, long clocks keep the even split. If more do, playouts judge those picks, and
+  long clocks get the clock rule only if the later picks are at least 1 standard error
+  ahead.
 - **What to expect:** saving for bags 1-5 looks promising. Saving much for the
   empty bag does not: in seven 60 s games on 10 threads, 10 of 11 such moves took
   under 0.45 s. One thread on a short clock may differ.
