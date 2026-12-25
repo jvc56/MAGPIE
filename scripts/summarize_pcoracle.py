@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""Turns the output of `magpie_test pcoracle` into gains with standard errors.
+
+Every arm is compared with a base arm at each position: the judge's value of the
+arm's play less that of the base's, or 0 where they chose the same play. The
+positions are the independent units, so where several times are taken together
+(--pool) each position's gains are averaged first.
+
+    summarize_pcoracle.py --base today --ts 16 --bags 1-2,3-4 run*.log
+    summarize_pcoracle.py --base today --pool 240,600 --metric win run*.log
+    summarize_pcoracle.py --selftest
+
+A gain of an arm over the base passes when it is at least --bar standard errors
+and at least --changed positions gave a different result.
+"""
+
+import argparse
+import collections
+import math
+import random
+import re
+import sys
+
+
+def parse_fields(text):
+    return dict(field.split("=", 1) for field in text.split() if "=" in field)
+
+
+class Position:
+    def __init__(self, line):
+        sections = line.strip().split(" | ")
+        self.fields = parse_fields(sections[0])
+        self.index = int(self.fields["index"])
+        self.bag = int(self.fields["bag"])
+        # (arm, thread-seconds, prior) -> fields; judge -> play -> fields.
+        self.choices = {}
+        self.judges = collections.defaultdict(dict)
+        for section in sections[1:]:
+            fields = parse_fields(section)
+            if "judge" in fields:
+                self.judges[fields["judge"]][int(fields["play"])] = fields
+            else:
+                key = (fields["arm"], float(fields["ts"]), float(fields["prior"]))
+                self.choices[key] = fields
+
+    def gain(self, arm, base, ts, metric, judges, base_ts=None):
+        """The mean over the judges of the arm's gain, or None if unknown."""
+        chosen = self.choices.get((arm, ts, 0.0))
+        reference = self.choices.get((base, base_ts or ts, 0.0))
+        if chosen is None or reference is None:
+            return None
+        if chosen["play"] == reference["play"]:
+            return 0.0
+        present = [name for name in judges or self.judges if name in self.judges]
+        if not present:
+            return None
+        gains = []
+        for name in present:
+            values = self.judges[name]
+            play = values[int(chosen["play"])]
+            other = values[int(reference["play"])]
+            if play["known"] != "1" or other["known"] != "1":
+                return None
+            gains.append(float(play[metric]) - float(other[metric]))
+        mean = sum(gains) / len(gains)
+        return None if math.isnan(mean) else mean
+
+
+def read_positions(paths):
+    positions = {}
+    skipped = 0
+    for path in paths:
+        with open(path, encoding="utf-8") as log:
+            for line in log:
+                if line.startswith("PCO index="):
+                    position = Position(line)
+                    if position.index in positions:
+                        sys.exit(f"{path}: position {position.index} twice")
+                    positions[position.index] = position
+                elif line.startswith("PCOSKIP"):
+                    skipped += 1
+    return list(positions.values()), skipped
+
+
+Result = collections.namedtuple("Result", "mean error positions changed unknown")
+
+
+def summarize(gains):
+    known = [gain for gain in gains if gain is not None]
+    count = len(known)
+    if count < 2:
+        return Result(math.nan, math.nan, count, 0, len(gains) - count)
+    mean = sum(known) / count
+    variance = sum((gain - mean) ** 2 for gain in known) / (count - 1)
+    changed = sum(1 for gain in known if gain != 0.0)
+    return Result(
+        mean, math.sqrt(variance / count), count, changed, len(gains) - count
+    )
+
+
+def pooled_gain(position, arm, base, times, metric, judges):
+    gains = [position.gain(arm, base, ts, metric, judges) for ts in times]
+    known = [gain for gain in gains if gain is not None]
+    return sum(known) / len(known) if known else None
+
+
+def compare(positions, arm, base, times, metric, judges):
+    applicable = [
+        position
+        for position in positions
+        if any((arm, ts, 0.0) in position.choices for ts in times)
+    ]
+    return summarize(
+        [
+            pooled_gain(position, arm, base, times, metric, judges)
+            for position in applicable
+        ]
+    )
+
+
+def verdict(result, bar, changed):
+    if result.positions < 2 or not result.error > 0:
+        return ""
+    ratio = result.mean / result.error
+    if ratio >= bar and result.changed >= changed:
+        return "GAIN"
+    if ratio <= -bar and result.changed >= changed:
+        return "LOSS"
+    return ""
+
+
+def format_result(result, bar, changed):
+    ratio = result.mean / result.error if result.error else 0.0
+    return (
+        f"{100 * result.mean:+7.3f} +- {100 * result.error:.3f}  "
+        f"{ratio:+5.1f} se  n={result.positions} changed={result.changed}"
+        + (f" unknown={result.unknown}" if result.unknown else "")
+        + f"  {verdict(result, bar, changed)}"
+    )
+
+
+def parse_ranges(text):
+    ranges = []
+    for part in text.split(","):
+        ends = part.split("-")
+        ranges.append((int(ends[0]), int(ends[-1])))
+    return ranges
+
+
+def report(positions, options):
+    judges = options.judges.split(",") if options.judges else None
+    arms = []
+    times = set()
+    judge_names = set()
+    for position in positions:
+        judge_names.update(position.judges)
+        for arm, ts, prior in position.choices:
+            if prior == 0.0:
+                times.add(ts)
+                if arm not in arms:
+                    arms.append(arm)
+    if options.base not in arms:
+        sys.exit(f"no arm named {options.base}; there are {', '.join(arms)}")
+    wanted = [float(ts) for ts in options.ts.split(",")] if options.ts else sorted(times)
+    groups = [(f"{ts:g} ts", [ts]) for ts in wanted]
+    if options.pool:
+        pool = [float(ts) for ts in options.pool.split(",")]
+        groups = [(" and ".join(f"{ts:g}" for ts in pool) + " ts", pool)]
+    metric = {"win": "jwin", "value": "jvalue", "spread": "jspread"}[options.metric]
+    bags = parse_ranges(options.bags) if options.bags else [(0, 100)]
+    for low, high in bags:
+        chosen = [p for p in positions if low <= p.bag <= high]
+        for label, group in groups:
+            for arm in arms:
+                if arm == options.base:
+                    continue
+                result = compare(chosen, arm, options.base, group, metric, judges)
+                if result.positions + result.unknown == 0:
+                    continue
+                print(
+                    f"bag {low}-{high}  {label:14} {arm:24} "
+                    + format_result(result, options.bar, options.changed)
+                )
+                if options.each_judge:
+                    for name in sorted(judge_names):
+                        single = compare(
+                            chosen, arm, options.base, group, metric, [name]
+                        )
+                        print(
+                            f"    {name:10} "
+                            + format_result(single, options.bar, options.changed)
+                        )
+
+
+def selftest():
+    """Made-up results with known answers."""
+    generator = random.Random(1)
+    lines = []
+    for index in range(4000):
+        # arm b makes another play in half of the positions, worth 0.04 more on
+        # average by one judge and 0.02 by the other; arm c always plays as a.
+        differs = index % 2 == 0
+        gain = 0.04 + generator.gauss(0, 0.2)
+        lines.append(
+            f"PCO index={index} bag={index % 4 + 1} cgp=x"
+            " | arm=a ts=4 prior=0 play=0 eval=sim | arm=a ts=16 prior=0 play=0"
+            f" | arm=b ts=4 prior=0 play={int(differs)} | arm=b ts=16 prior=0 play=0"
+            " | arm=c ts=4 prior=0 play=0"
+            + (
+                f" | judge=x play=0 known=1 jwin=0.5 jvalue=nan"
+                f" | judge=x play=1 known=1 jwin={0.5 + gain} jvalue=nan"
+                f" | judge=y play=0 known=1 jwin=0.5 jvalue=0.5"
+                f" | judge=y play=1 known=1 jwin={0.52 + gain - 0.04} jvalue=0.6"
+                if differs
+                else ""
+            )
+        )
+    positions = [Position(line) for line in lines]
+    both = compare(positions, "b", "a", [4.0], "jwin", None)
+    # Half of the positions gain 0.03 with a deviation of 0.2.
+    expected_error = math.sqrt((0.5 * (0.04 + 0.0009) - 0.015**2) / 4000)
+    assert abs(both.mean - 0.015) < 3 * expected_error, both
+    assert abs(both.error / expected_error - 1) < 0.1, (both, expected_error)
+    assert both.positions == 4000 and both.changed == 2000
+    only_x = compare(positions, "b", "a", [4.0], "jwin", ["x"])
+    only_y = compare(positions, "b", "a", [4.0], "jwin", ["y"])
+    assert abs(only_x.mean - only_y.mean - 0.01) < 1e-9
+    # Taken with a time at which nothing changes, the gain halves, and so does
+    # its error: the positions are still the units.
+    pooled = compare(positions, "b", "a", [4.0, 16.0], "jwin", None)
+    assert abs(pooled.mean - both.mean / 2) < 1e-12
+    assert abs(pooled.error - both.error / 2) < 1e-12
+    same = compare(positions, "c", "a", [4.0], "jwin", None)
+    assert same.mean == 0 and same.changed == 0 and verdict(same, 2.5, 10) == ""
+    # A judge that does not know a metric leaves the position out.
+    unknown = compare(positions, "b", "a", [4.0], "jvalue", ["x"])
+    assert unknown.unknown == 2000 and unknown.positions == 2000
+    assert verdict(both, 2.5, 10) == "GAIN"
+    assert verdict(Result(0.1, 0.01, 100, 9, 0), 2.5, 10) == ""
+    assert verdict(Result(-0.1, 0.01, 100, 10, 0), 2.5, 10) == "LOSS"
+    assert parse_ranges("1-2,5") == [(1, 2), (5, 5)]
+    assert not re.search("nan", format_result(both, 2.5, 10))
+    print("selftest passed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    parser.add_argument("logs", nargs="*")
+    parser.add_argument("--base", default="today")
+    parser.add_argument("--metric", default="value", choices=["win", "value", "spread"])
+    parser.add_argument("--judges", help="average these only (default: all)")
+    parser.add_argument("--each-judge", action="store_true")
+    parser.add_argument("--ts", help="these thread-seconds only")
+    parser.add_argument("--pool", help="average each position over these")
+    parser.add_argument("--bags", help="such as 1-2,3-4")
+    parser.add_argument("--bar", type=float, default=2.5)
+    parser.add_argument("--changed", type=int, default=10)
+    parser.add_argument("--selftest", action="store_true")
+    options = parser.parse_args()
+    if options.selftest:
+        selftest()
+        return
+    positions, skipped = read_positions(options.logs)
+    print(f"{len(positions)} positions, {skipped} skipped as not close")
+    report(positions, options)
+
+
+if __name__ == "__main__":
+    main()
