@@ -44,9 +44,8 @@
 #include <stdlib.h>
 
 enum {
-  // Rollouts each candidate gets before BAI samples adaptively. One leaves
-  // the candidate's empirical variance at zero, so top-two treats that single
-  // rollout as its exact mean and may never sample it again.
+  // Rollouts each candidate gets before BAI samples adaptively: the chooser
+  // compares the best one's mean with the other ways to pick a play.
   PLAY_CHOOSER_SIM_MIN_PLAY_ITERATIONS = 30,
   // Assume roughly four tiles per play across both players when splitting
   // the remaining clock into per-move budgets.

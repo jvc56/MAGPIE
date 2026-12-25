@@ -63,11 +63,8 @@ void bai_wrapper(BAIOptions *bai_options, RandomVariables *rvs,
 }
 
 void test_bai_top_two(int num_threads) {
-  // The winning arm's spread is kept small so its empirical mean cannot drift
-  // to >= 1.0, which (with cutoff == 0) would trip an early WIN_PCT_CUTOFF stop
-  // before the GK16 threshold is reached. A variance of 1 here leaves the
-  // initial-phase mean of a 0.9 arm above 1.0 for a meaningful fraction of
-  // sample sequences.
+  // The winning arm's spread is kept small so that the initial phase shows it
+  // to be the best.
   const double means_and_vars[] = {0.1, 1, 0.9, 0.05};
   const int num_rvs = (sizeof(means_and_vars)) / (sizeof(double) * 2);
   RandomVariablesArgs rv_args = {
@@ -86,7 +83,6 @@ void test_bai_top_two(int num_threads) {
       .sample_limit = 200,
       .time_limit_seconds = 0,
       .num_threads = num_threads,
-      .cutoff = 0,
   };
 
   ThreadControl *thread_control = thread_control_create();
@@ -117,7 +113,6 @@ void test_bai_sample_limit(int num_threads) {
       .sample_limit = 200,
       .time_limit_seconds = 0,
       .num_threads = num_threads,
-      .cutoff = 0,
   };
   ThreadControl *thread_control = thread_control_create();
   BAIResult *bai_result = bai_result_create();
@@ -143,7 +138,7 @@ void test_bai_sample_limit(int num_threads) {
   rvs_destroy(rvs);
 }
 
-void test_bai_win_pct_cutoff_helper(int num_threads,
+void test_bai_certain_result_helper(int num_threads,
                                     const double *means_and_vars,
                                     const uint64_t num_rvs) {
   RandomVariablesArgs rv_args = {
@@ -161,7 +156,7 @@ void test_bai_win_pct_cutoff_helper(int num_threads,
       .sample_limit = 2000,
       .time_limit_seconds = 0,
       .num_threads = num_threads,
-      .cutoff = 0.0005,
+      .prune_options = {.certain_margin = 0.1},
   };
   ThreadControl *thread_control = thread_control_create();
   BAIResult *bai_result = bai_result_create();
@@ -172,8 +167,8 @@ void test_bai_win_pct_cutoff_helper(int num_threads,
     assert(bai_result_get_status(bai_result) ==
            BAI_RESULT_STATUS_WIN_PCT_CUTOFF);
     assert(bai_result_get_best_arm(bai_result) == 1);
-    // The cutoff stops the sim as soon as the initial phase has folded, so
-    // the results hold exactly the initial phase. With several threads,
+    // The result is certain as soon as the initial phase has folded, so the
+    // results hold exactly the initial phase. With several threads,
     // later rounds may already be in flight when that fold runs; they are
     // computed but discarded, so only the committed count is exact.
     const uint64_t expected_num_samples = num_rvs * bai_options.sample_minimum;
@@ -192,16 +187,260 @@ void test_bai_win_pct_cutoff_helper(int num_threads,
   rvs_destroy(rvs);
 }
 
-void test_bai_win_pct_cutoff(int num_threads) {
+void test_bai_certain_result(int num_threads) {
   const double means_and_vars1[] = {0.2, 1, 1, 0.001, 0.3, 1};
   const uint64_t num_rvs1 = (sizeof(means_and_vars1)) / (sizeof(double) * 2);
-  test_bai_win_pct_cutoff_helper(num_threads, means_and_vars1, num_rvs1);
+  test_bai_certain_result_helper(num_threads, means_and_vars1, num_rvs1);
 
   const double means_and_vars2[] = {
       0, 0.0000001, 0.00001, 0.000001, 0, 0.0000001,
   };
   const uint64_t num_rvs2 = (sizeof(means_and_vars2)) / (sizeof(double) * 2);
-  test_bai_win_pct_cutoff_helper(num_threads, means_and_vars2, num_rvs2);
+  test_bai_certain_result_helper(num_threads, means_and_vars2, num_rvs2);
+}
+
+enum {
+  BAI_SIM_TABLE_SAMPLES = 6000,
+  BAI_SIM_TABLE_RUNS = 200,
+  // Enough that BAI_SIM_TABLE_SAMPLES would not show each of them to win.
+  BAI_MANY_WINNING_ARMS = 15,
+  // For test_bai_similar_arms_that_differ_later.
+  BAI_LATE_ARMS = 2,
+  // For test_bai_paired_z_equal_samples.
+  BAI_EQUAL_SAMPLES = BAI_MIN_PROVEN_SAMPLES - 1,
+  // For test_bai_paired_z_rare_difference.
+  BAI_RARE_SAMPLES = 200,
+  BAI_RARE_INTERVAL = 100,
+  BAI_LATE_SAME = 100,
+  BAI_LATE_SAMPLES = 500,
+};
+
+static double test_uniform_draw(XoshiroPRNG *prng) {
+  return (double)prng_next(prng) / (double)UINT64_MAX;
+}
+
+// Runs bai() on arms that win with the given probabilities, sharing most of
+// their luck as a sim's plays do, from one sample an arm. Counts the runs that
+// ended with each status, and those that ended early on an arm other than the
+// first.
+typedef struct SimTable {
+  const double *win_probs;
+  int num_arms;
+  // How much of an arm's luck is the same as the others'.
+  double shared_luck;
+  bool arms_are_similar;
+  // The spread's weight against 1 for the win%, and each arm's spread as a
+  // value in [0, 1], which varies by up to spread_noise either way. NULL for
+  // samples that are only won or lost.
+  double spread_weight;
+  const double *spreads;
+  double spread_noise;
+  BAIPruneOptions prune_options;
+} SimTable;
+
+typedef struct SimTableCounts {
+  int num_certain;
+  int num_threshold;
+  int num_wrong_threshold;
+} SimTableCounts;
+
+static SimTableCounts run_sim_tables(const SimTable *table) {
+  const int num_arms = table->num_arms;
+  double *samples =
+      malloc_or_die(sizeof(double) * num_arms * BAI_SIM_TABLE_SAMPLES);
+  XoshiroPRNG *prng = prng_create(7);
+  ThreadControl *thread_control = thread_control_create();
+  BAIResult *bai_result = bai_result_create();
+  SimTableCounts counts = {0};
+  for (int run_idx = 0; run_idx < BAI_SIM_TABLE_RUNS; run_idx++) {
+    for (int sample_idx = 0; sample_idx < BAI_SIM_TABLE_SAMPLES; sample_idx++) {
+      const double shared_luck = test_uniform_draw(prng);
+      for (int arm_idx = 0; arm_idx < num_arms; arm_idx++) {
+        const double luck = test_uniform_draw(prng) < table->shared_luck
+                                ? shared_luck
+                                : test_uniform_draw(prng);
+        double sample = luck < table->win_probs[arm_idx] ? 1.0 : 0.0;
+        if (table->spreads != NULL) {
+          const double spread =
+              table->spreads[arm_idx] +
+              table->spread_noise * (2.0 * test_uniform_draw(prng) - 1.0);
+          sample = (sample + table->spread_weight * spread) /
+                   (1.0 + table->spread_weight);
+        }
+        samples[arm_idx * BAI_SIM_TABLE_SAMPLES + sample_idx] = sample;
+      }
+    }
+    const RandomVariablesArgs rv_args = {
+        .type = RANDOM_VARIABLES_TABLE,
+        .num_rvs = (uint64_t)num_arms,
+        .samples = samples,
+        .num_samples = BAI_SIM_TABLE_SAMPLES,
+        .table_is_sim = true,
+        .table_spread_weight = table->spread_weight,
+        .table_arms_are_similar = table->arms_are_similar,
+    };
+    RandomVariables *rvs = rvs_create(&rv_args);
+    BAIOptions bai_options = {
+        .sampling_rule = BAI_SAMPLING_RULE_TOP_TWO_IDS,
+        .threshold = BAI_THRESHOLD_GK16,
+        .delta = 0.01,
+        .sample_minimum = 1,
+        .sample_limit = BAI_SIM_TABLE_SAMPLES,
+        .num_threads = 1,
+        .prune_options = table->prune_options,
+    };
+    bai_wrapper(&bai_options, rvs, thread_control, NULL, bai_result);
+    const bai_result_status_t status = bai_result_get_status(bai_result);
+    if (status == BAI_RESULT_STATUS_WIN_PCT_CUTOFF) {
+      counts.num_certain++;
+    } else if (status == BAI_RESULT_STATUS_THRESHOLD) {
+      counts.num_threshold++;
+      if (bai_result_get_best_arm(bai_result) != 0) {
+        counts.num_wrong_threshold++;
+      }
+    }
+    rvs_destroy(rvs);
+  }
+  bai_result_destroy(bai_result);
+  thread_control_destroy(thread_control);
+  prng_destroy(prng);
+  free(samples);
+  return counts;
+}
+
+// With one sample a play to start from, a sim must not take a play that has
+// won all it has for a certain winner, nor rule out a better one, however near
+// 100% they are.
+static void test_bai_near_certain_wins(void) {
+  // The first play is the best by one to ten points of win%.
+  const double win_probs[][3] = {
+      {0.55, 0.45, 0.45},  {0.90, 0.85, 0.80}, {0.98, 0.95, 0.95},
+      {0.995, 0.98, 0.97}, {0.05, 0.02, 0.01},
+  };
+  const int num_cases = sizeof(win_probs) / sizeof(win_probs[0]);
+  for (int case_idx = 0; case_idx < num_cases; case_idx++) {
+    const SimTable table = {.win_probs = win_probs[case_idx],
+                            .num_arms = 3,
+                            .shared_luck = 0.8,
+                            .prune_options = bai_prune_options_default()};
+    const SimTableCounts counts = run_sim_tables(&table);
+    // None of these is within the margin of 0% or 100%, except that 0.995 is
+    // on the edge of it.
+    assert(counts.num_certain <= BAI_SIM_TABLE_RUNS / 50);
+    // The threshold allows one wrong result in a hundred.
+    assert(counts.num_wrong_threshold <= BAI_SIM_TABLE_RUNS / 50);
+    // The plays differ by enough to be told apart in the samples there are.
+    assert(counts.num_threshold > BAI_SIM_TABLE_RUNS / 2);
+  }
+  // Plays that always win, or always lose, end the sim with samples to spare.
+  const double all_win[] = {1.0, 1.0, 0.9};
+  const double all_lose[] = {0.0, 0.0, 0.0};
+  SimTable table = {.win_probs = all_win,
+                    .num_arms = 3,
+                    .shared_luck = 0.8,
+                    .prune_options = bai_prune_options_default()};
+  assert(run_sim_tables(&table).num_certain == BAI_SIM_TABLE_RUNS);
+  table.win_probs = all_lose;
+  assert(run_sim_tables(&table).num_certain == BAI_SIM_TABLE_RUNS);
+  // However many plays always win, only the best has to be shown to.
+  double many_win[BAI_MANY_WINNING_ARMS];
+  for (int arm_idx = 0; arm_idx < BAI_MANY_WINNING_ARMS; arm_idx++) {
+    many_win[arm_idx] = 1.0;
+  }
+  table.win_probs = many_win;
+  table.num_arms = BAI_MANY_WINNING_ARMS;
+  assert(run_sim_tables(&table).num_certain == BAI_SIM_TABLE_RUNS);
+  // The first play loses by more but wins now and then, which is worth more. It
+  // is not ruled out on its spread before it has had the time to.
+  const double rare_wins[] = {0.02, 0.0};
+  const double spreads[] = {0.10, 0.12};
+  table.win_probs = rare_wins;
+  table.num_arms = 2;
+  table.spread_weight = 0.5;
+  table.spreads = spreads;
+  table.spread_noise = 0.03;
+  const SimTableCounts rare_win_counts = run_sim_tables(&table);
+  assert(rare_win_counts.num_wrong_threshold <= BAI_SIM_TABLE_RUNS / 50);
+  table.spread_weight = 0.0;
+  table.spreads = NULL;
+  // A margin of 0 never ends it.
+  table.win_probs = all_win;
+  table.num_arms = 2;
+  table.prune_options.certain_margin = 0.0;
+  assert(run_sim_tables(&table).num_certain == 0);
+}
+
+// A similar arm is ruled out only when it is close to the best, or worse.
+static void test_bai_similar_arms(void) {
+  // The better of two similar arms is found if it is better by more than the
+  // margin, whichever led when the test began.
+  const double different[] = {0.55, 0.52};
+  SimTable table = {.win_probs = different,
+                    .num_arms = 2,
+                    .shared_luck = 0.95,
+                    .arms_are_similar = true,
+                    .prune_options = bai_prune_options_default()};
+  SimTableCounts counts = run_sim_tables(&table);
+  assert(counts.num_threshold > BAI_SIM_TABLE_RUNS / 2);
+  assert(counts.num_wrong_threshold <= BAI_SIM_TABLE_RUNS / 50);
+
+  // Arms that are nearly the same are not told apart, but the sim ends.
+  const double close[] = {0.55, 0.549};
+  table.win_probs = close;
+  table.shared_luck = 0.999;
+  table.prune_options.similar_margin = 0.01;
+  counts = run_sim_tables(&table);
+  assert(counts.num_threshold > BAI_SIM_TABLE_RUNS / 2);
+
+  // They are if every sample is the same, even with no margin.
+  const double identical[] = {0.55, 0.55};
+  table.win_probs = identical;
+  table.shared_luck = 1.0;
+  table.prune_options.similar_margin = 0.0;
+  assert(run_sim_tables(&table).num_threshold == BAI_SIM_TABLE_RUNS);
+
+  // That takes the arms being similar. Otherwise they are told apart only by
+  // the one wrong result in a hundred that the threshold allows, when one arm
+  // has more samples than the other.
+  table.arms_are_similar = false;
+  assert(run_sim_tables(&table).num_threshold <= BAI_SIM_TABLE_RUNS / 50);
+}
+
+// Two similar arms whose samples begin to differ only after enough of them to
+// rule one out: that takes all they share to be the same.
+static void test_bai_similar_arms_that_differ_later(void) {
+  double samples[BAI_LATE_ARMS * BAI_LATE_SAMPLES];
+  for (int arm_idx = 0; arm_idx < BAI_LATE_ARMS; arm_idx++) {
+    for (int sample_idx = 0; sample_idx < BAI_LATE_SAMPLES; sample_idx++) {
+      samples[arm_idx * BAI_LATE_SAMPLES + sample_idx] =
+          sample_idx >= BAI_LATE_SAME && sample_idx % 10 == arm_idx ? 0.0 : 1.0;
+    }
+  }
+  const RandomVariablesArgs rv_args = {
+      .type = RANDOM_VARIABLES_TABLE,
+      .num_rvs = BAI_LATE_ARMS,
+      .samples = samples,
+      .num_samples = BAI_LATE_SAMPLES,
+      .table_is_sim = true,
+      .table_arms_are_similar = true,
+  };
+  RandomVariables *rvs = rvs_create(&rv_args);
+  BAIOptions bai_options = {
+      .sampling_rule = BAI_SAMPLING_RULE_TOP_TWO_IDS,
+      .threshold = BAI_THRESHOLD_GK16,
+      .delta = 0.01,
+      .sample_minimum = BAI_LATE_SAMPLES / 2,
+      .sample_limit = (uint64_t)BAI_LATE_ARMS * BAI_LATE_SAMPLES,
+      .num_threads = 1,
+      .prune_options = {.similar_samples = BAI_LATE_SAME},
+  };
+  ThreadControl *thread_control = thread_control_create();
+  BAIResult *bai_result = bai_result_create();
+  bai_wrapper(&bai_options, rvs, thread_control, NULL, bai_result);
+  assert(bai_result_get_status(bai_result) == BAI_RESULT_STATUS_SAMPLE_LIMIT);
+  bai_result_destroy(bai_result);
+  thread_control_destroy(thread_control);
+  rvs_destroy(rvs);
 }
 
 typedef struct BAITestArgs {
@@ -246,7 +485,6 @@ void test_bai_time_limit(int num_threads) {
       .sample_limit = 100000000,
       .time_limit_seconds = 2,
       .num_threads = num_threads,
-      .cutoff = 0,
   };
 
   ThreadControl *thread_control = thread_control_create();
@@ -368,7 +606,6 @@ void test_bai_interrupt(int num_threads) {
       .sample_limit = 100000000,
       .time_limit_seconds = 20,
       .num_threads = num_threads,
-      .cutoff = 0,
   };
 
   ThreadControl *thread_control = thread_control_create();
@@ -596,6 +833,72 @@ void test_bai_paired_z(void) {
   thread_control_destroy(thread_control);
 }
 
+// Samples that are all equal have no variance, though the rounding of their
+// sums can leave a trace of one. Two or three of them are never enough to rule
+// an arm out.
+static void test_bai_paired_z_equal_samples(void) {
+  const double values[] = {0.0, 1.0 / 3.0, 0.5, 2.0 / 3.0, 0.1, 0.7, 1.0};
+  const int num_values = sizeof(values) / sizeof(values[0]);
+  ThreadControl *thread_control = thread_control_create();
+  BAIResult *bai_result = bai_result_create();
+  double folded[BAI_EQUAL_SAMPLES];
+  for (int astar_idx = 0; astar_idx < num_values; astar_idx++) {
+    for (int arm_idx = 0; arm_idx < num_values; arm_idx++) {
+      for (int num_samples = 2; num_samples <= BAI_EQUAL_SAMPLES;
+           num_samples++) {
+        BAISyncData *sync_data =
+            bai_sync_data_create(bai_result, thread_control, 2);
+        bai_sync_data_enable_paired(sync_data);
+        sync_data->unit_samples = true;
+        for (int sample_idx = 0; sample_idx < num_samples; sample_idx++) {
+          paired_test_fold(sync_data, 0, values[astar_idx], folded);
+          paired_test_fold(sync_data, 1, values[arm_idx], folded);
+        }
+        sync_data->num_total_samples_completed = 2 * (uint64_t)num_samples;
+        // Other arms' samples give the variance to go by.
+        sync_data->arm_data[0].var = 0.1;
+        sync_data->arm_data[1].var = 0.1;
+        const double paired_z = bai_paired_z(sync_data, 0, 1);
+        const double unpaired_z =
+            bai_unpaired_z(sync_data, &sync_data->arm_data[0], num_samples,
+                           &sync_data->arm_data[1], num_samples);
+        assert(paired_z == unpaired_z);
+        bai_sync_data_destroy(sync_data);
+      }
+    }
+  }
+  bai_result_destroy(bai_result);
+  thread_control_destroy(thread_control);
+}
+
+// Two plays that differ in few samples, and by little, are shown to be close
+// by the samples they share, however small the variance of their difference.
+static void test_bai_paired_z_rare_difference(void) {
+  ThreadControl *thread_control = thread_control_create();
+  BAIResult *bai_result = bai_result_create();
+  BAISyncData *sync_data = bai_sync_data_create(bai_result, thread_control, 2);
+  bai_sync_data_enable_paired(sync_data);
+  sync_data->unit_samples = true;
+  XoshiroPRNG *prng = prng_create(11);
+  double folded[BAI_RARE_SAMPLES];
+  for (int sample_idx = 0; sample_idx < BAI_RARE_SAMPLES; sample_idx++) {
+    const double value = 0.3 + 0.4 * test_uniform_draw(prng);
+    const double difference =
+        sample_idx % BAI_RARE_INTERVAL == BAI_RARE_INTERVAL / 2 ? 2e-4 : 0.0;
+    paired_test_fold(sync_data, 0, value + difference, folded);
+    paired_test_fold(sync_data, 1, value, folded);
+  }
+  sync_data->num_total_samples_completed = 2 * (uint64_t)BAI_RARE_SAMPLES;
+  bai_update_variances_while_locked(sync_data, 0.01);
+  // Not better by a tenth of a percentage point, the default margin.
+  const double close_z = bai_paired_z_with_head_start(sync_data, 0, 1, 0.001);
+  assert(close_z > sync_data->z_threshold);
+  prng_destroy(prng);
+  bai_sync_data_destroy(sync_data);
+  bai_result_destroy(bai_result);
+  thread_control_destroy(thread_control);
+}
+
 // Two arms that share nearly all of their luck, with more samples each than
 // the paired statistics keep, and a true gap of 0.00002, far too small to
 // resolve. Taking the variances from every sample and the covariance from
@@ -728,7 +1031,6 @@ void test_bai_similarity(int num_threads) {
       .sample_limit = num_samples,
       .time_limit_seconds = 0,
       .num_threads = num_threads,
-      .cutoff = 0,
   };
 
   ThreadControl *thread_control = thread_control_create();
@@ -824,7 +1126,6 @@ void test_bai_from_seed(const char *bai_seed) {
       .sample_limit = 100000,
       .time_limit_seconds = 0,
       .num_threads = 1,
-      .cutoff = 0,
   };
   ThreadControl *thread_control = thread_control_create();
   BAIResult *bai_result = bai_result_create();
@@ -865,12 +1166,17 @@ void test_bai(void) {
     test_bai_round_size();
     test_bai_paired_z();
     test_bai_paired_z_correlated();
+    test_bai_paired_z_equal_samples();
+    test_bai_paired_z_rare_difference();
+    test_bai_near_certain_wins();
+    test_bai_similar_arms();
+    test_bai_similar_arms_that_differ_later();
     const int num_threads[] = {1, 11};
     const int num_thread_tests = sizeof(num_threads) / sizeof(int);
     for (int i = 0; i < num_thread_tests; i++) {
       const int num_threads_i = num_threads[i];
       test_bai_sample_limit(num_threads_i);
-      test_bai_win_pct_cutoff(num_threads_i);
+      test_bai_certain_result(num_threads_i);
       test_bai_time_limit(num_threads_i);
       test_bai_interrupt(num_threads_i);
       test_bai_top_two(num_threads_i);

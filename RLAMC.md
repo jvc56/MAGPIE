@@ -90,7 +90,7 @@ been gated since.
 | `-sfinish1`, `-sfinish2` | `-sfinish` for one player in autoplay | `-sfinish`'s value | |
 | `-apstaticbag N` | Autoplay only: while the bag holds more than N tiles, both players play their top static equity play without simulating (checked before the player's play chooser). It makes RLAMC autoplay affordable: games reach the late game quickly, and the sim's cost is spent where RLAMC matters. Both players play statically until then, so game pairs stay paired | 0 (off) | |
 | `-it N` (main) | Depth 0 rollouts. Shared: with `-lamc`, the depth 0 search spends up to `-lamcexplore` of them and BAI gets the rest | the sim's | 8,000 (about 100 s per choice on one thread at bag 4–7) |
-| `-minplayiterations N` (main) | BAI's per-play minimum before it leaves round robin. With `-rlamc` on and the value not set by the user, 50 instead of the standard sim's 500 (decision 2.8, 11-29): with RLAMC's slow rollouts 500 a play kept BAI in round robin for the whole minute. A value the user sets wins | 500; 50 with `-rlamc` on | 50 |
+| `-minplayiterations N` (main) | BAI's per-play minimum before it leaves round robin. 1 for every sim since docs/similar-play-pruning-plan.md. Before, 50 with `-rlamc` on instead of the standard sim's 500 (decision 2.8, 11-29): with RLAMC's slow rollouts 500 a play kept BAI in round robin for the whole minute | 1 | 1 |
 | `-tlim S` (main) | The sim's time limit. With `-rlamc` on and the value not set by the user, 180 s instead of 60 s (decision 2.8). `-it` keeps the standard sim's default, no cap | 60; 180 with `-rlamc` on | 180 |
 | `-plies N` (main) | Plies of a depth 0 rollout. `-rlamcplies` searches only plies below it | the sim's | 5 |
 | `-numplays N` (main) | Plays the sim keeps. With `-lamc`, how many plays the depth 0 search hands BAI, unless `-lamcfinal` says otherwise; if the position has no more plays than this, the search is skipped | the sim's | 100 |
@@ -179,7 +179,7 @@ no longer hold. Each is a candidate for a head-to-head at equal time
 | `RLAMC_LENGTH_SCALE` | 1.5 | Set by hand; each fit chooses 0.5, 1 or 2 times it | Choosing 4 times as well (`ls4`) was picked at 2 of 64 seeds of one position |
 | `RLAMC_LOW_BAG` | 1 | Josh's choice to stop exploitation near the end | 1 to 4 and 7 the same on AEELLNT; level with `0+1+2` at bag 4-7 at 1.11x its time |
 | `RLAMC_PEG_SCREEN`, `RLAMC_PEG_FINAL` | 8, 48 (bag 2; every play exact at bag 1) | Measured on one position and six racks, then 100 greedy-game positions (16 finalists missed the exact best in 15, 48 in 3; RLAMC_REVIEW.md L2.2.1) | 8/16 and 4/8 both 0.84-0.85 on AEELLNT; 8/16 missed slightly on 2 of the 6 racks |
-| Depth 0 with RLAMC: `-lamcevaluated`, `-lamcrounds`, `-minplayiterations`, `-tlim` | 256, 24, 50, 180 s | Chosen in screens with RLAMC's rollouts, not head-to-head on their own | 256 plays handed on the best play at 77 of 80 positions against 75; 50 lets BAI leave round robin |
+| Depth 0 with RLAMC: `-lamcevaluated`, `-lamcrounds`, `-minplayiterations`, `-tlim` | 256, 24, 1 (50 before 12-24), 180 s | Chosen in screens with RLAMC's rollouts, not head-to-head on their own | 256 plays handed on the best play at 77 of 80 positions against 75; 50 lets BAI leave round robin |
 
 ### Constants
 
