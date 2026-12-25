@@ -329,11 +329,12 @@ at a lead of 200. So the margin has to stay small in decided games too, and step
 the points they lose.
 
 **It runs past the slice** when the move is hard. How hard is measured at the end of the
-slice by how clearly the best play leads its closest rival on the samples they share, the
-same figure the stopping rule uses. The move is hard if that is under a cutoff. Step 8 sets
-one for bags 5-12 and one for 13-86, from how often more time changed the pick in its
-recorded sims. A move the stopping rule calls settled is never hard, even at bags where sims
-may not stop early, and neither is a move in a decided game.
+slice by how clearly the best play leads its closest rival on the samples they share,
+the same figure the stopping rule uses. The move is hard if that is under a cutoff. Step
+8 sets one for bags 5-12 and one for 13-86: the ones that score best on the half of its
+positions that chooses the rule. A sim running on stops as soon as it is settled or no
+longer hard. A move the stopping rule calls settled is never hard, even at bags where
+sims may not stop early, and neither is a move in a decided game.
 
 - **The cap** is 2 or 3 slices, whichever step 8 supports. A sim may take at most a
   quarter of the time set aside for later sims, and nothing from the pre-endgame's or
@@ -458,6 +459,11 @@ that bundle lost, we could not tell whether nesting was to blame.
   they beat both by 3 standard errors, because the best of several rivals looks better
   than it is. The results at 4, 16 and 60 ts cover 2 to 8, 8 to 30 and 30 to 120 ts. Longer
   than that is between Today and Nested. Shorter stays as today.
+- **Each solve also records its best play as it goes,** as it would stand if stopped there: at
+  0.4, 1, 2, 4 and 8 ts within the 16 ts solves, and at 1 and 2 within the 4 ts ones. Step 8
+  needs these, because a 1 minute clock gives a move only about 4.6 ts. They decide nothing
+  in this step. Only plays not judged already are added, by playouts alone if the timing
+  above shows that the full judges cost too much.
 - **Two judges count, equally.** Each scores only the plays that were picked:
 
   | Judge | How it works | Which setting it may favor |
@@ -520,12 +526,14 @@ free and others take the whole move. The test compares limits instead.
 
 - The first two rows run without steering, so that they measure only the inference.
 - **What ships:** inference stays on, skipping one predicted to take over half the
-  move. A 25% limit, no inference or no steering has to prove itself against that first. If
-  today's "on" without a limit beats the 50% limit, there is no limit.
-- Each of these is decided separately at each time. The results cover up to 0.5 ts, 0.5 to
-  2, and 2 up.
+  move. A 25% limit, no inference or no steering has to prove itself against that first. Today's
+  "on" is not held to the move's time, so it can win by using more. If it does, that is
+  reported, and the limit stays.
+- Each of these is decided separately at each time. The results on inference cover up to
+  0.5 ts, 0.5 to 2, and 2 up. Those on steering cover up to 2 ts, and 2 to 8. Longer moves
+  steer as today.
 - Longer moves are not tested. There an inference is a small part of the move, so
-  they use the result at 4 ts, with steering as today.
+  they use the result at 4 ts.
 - Bags 5-20 are reported apart from 21 and up.
 - Each setting is also applied to the opponent's earlier plays, so what a skip
   loses in carry-over is counted.
@@ -659,19 +667,21 @@ early is worth only what later moves gain from it.
   games, so points and the value sims rank by are reported too, and a rule may not lose more
   than 1 point a game on average in decided games.
 - **Three rules come out of this:** the best one, called the clock rule below; the even
-  split as today; and the even split with early stopping. If the live check below then
-  rules out stopping at some bags, it is turned off there in all three. They are scored
-  again on the scoring half, and those are the rules and scores step 9 uses.
+  split as today; and the even split with the stopping choice that scores best with it, other
+  than never. If the live check below rules out a stopping choice at some bags, it is turned
+  off there. The rules are then scored again on the scoring half, and those are the rules
+  and scores step 9 uses.
 - **One rule for every clock.** It is chosen by its average over the 1 and 5 minute clocks on
   one thread, which are also step 9's. The others show whether it does harm elsewhere:
-  if it is more than 1 standard error behind the even split on one of them, that clock and
-  any beyond it keep the even split.
-- **Live check of stopping (1 hour).** Run the chosen stopping rule on fresh positions, a third
-  each at 1, 4 and 16 ts, until it has stopped 300 sims at bags 5-12 and 300 at 13-86. Each
-  sim notes its pick where the rule would stop, then runs its slice out, so one sim gives
-  both picks. Stops in the recorded sims of the half that did not choose the rule are added
-  in. Changed picks are judged by 20,000 rollouts a play. Also check that the census still
-  runs as often.
+  if it is more than 1 standard error behind the even split on one of them, that clock keeps
+  the even split. So do those still further, in thread-seconds, from the two that chose it.
+  Harm on the clock with an increment counts only for clocks with one.
+- **Live check of stopping (1 hour).** Run sims on fresh positions, a third each at 1, 4 and
+  16 ts, until the stopping choice has stopped 300 at bags 5-12 and 300 at 13-86. Each
+  sim notes its pick where stopping would end it, then runs its slice out, so one sim gives
+  both picks. If the clock rule and the even split use different stopping choices, the same
+  sims check both. Changed picks are judged by 20,000 rollouts a play. Also check that the
+  census still runs as often.
 - **How stopping passes:** the loss per stopped move must be shown to be under 0.02 win%:
   the upper end of its one-sided 95% range, not the average. There are about 9 stops a
   game, so that is at most about 0.2 win% a game before counting what the freed time gains.
@@ -723,7 +733,8 @@ a clock, stops early nor runs on, so that test would miss step 8's changes.
 | Budget-only mode against a time limit, with budgets equal to 4 and 60 ts | 1 | Does it make the same choices, and do its picks score about the same? |
 
 The first test comes first because it settles which clock rule ships. The finished version
-in the others has that one.
+in the others has that one. The second test uses other positions than the first, so that the
+luck that helped the clock rule pass does not count twice.
 
 **What ships without a proven gain:**
 
