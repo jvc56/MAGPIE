@@ -582,7 +582,9 @@ that bundle lost, we could not tell whether nesting was to blame.
   close positions, as the average of both judges. Nesting gained 3.3 to 4.0 in #569, but by
   a nested judge alone. If playouts see less, the average may fall short.
   If a setting looks better but is not proven, add up to 2 hours of positions. If it
-  is still not proven, today's setting stays.
+  is still not proven, today's setting stays. The owner decided, at 65 of the 80 positions,
+  to add them only if Nested is close to its bar at 80. That was set then as 2 standard
+  errors or more.
 - Report how often a play was dropped unfinished at the time limit.
 - **Endgame (1 hour of the 11.5):** spread only, against win or loss first, at 0.25,
   1, 4 and 16 ts, on the same positions that do not finish in the time. A long
