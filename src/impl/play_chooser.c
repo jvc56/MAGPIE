@@ -44,6 +44,7 @@
 #include "move_gen_base.h"
 #include "peg.h"
 #include "play_feature_registry.h"
+#include "rack_draw.h"
 #include "simmer.h"
 #include <math.h>
 #include <stdatomic.h>
@@ -94,8 +95,18 @@ static const double PLAY_CHOOSER_MIN_MOVE_BUDGET_SECONDS = 0.05;
 // What a sim is left of its budget when its inference took the rest: the sim
 // then stops at its minimum iterations.
 static const double PLAY_CHOOSER_MIN_SIM_SECONDS_AFTER_INFERENCE = 0.001;
+// The share of a sim's budget its inference and steering may take together.
+static const double PLAY_CHOOSER_DEFAULT_INFERENCE_SHARE = 0.5;
+// The thread-seconds an inference takes, by the tiles the play kept: medians on
+// an i7-1250U. An exchange is taken at the longest one seen.
+static const double PLAY_CHOOSER_INFERENCE_SECONDS_BY_KEPT[RACK_SIZE] = {
+    [3] = 0.08, [4] = 0.12, [5] = 0.26, [6] = 0.26};
+static const double PLAY_CHOOSER_SMALL_INFERENCE_SECONDS = 0.01;
+static const double PLAY_CHOOSER_EXCHANGE_INFERENCE_SECONDS = 16.6;
 // The share of a sim's budget that the steering of its inference may take.
 static const double PLAY_CHOOSER_STEER_BUDGET_FRACTION = 0.25;
+// Steering with less time than this could value no racks.
+static const double PLAY_CHOOSER_MIN_STEER_SECONDS = 0.001;
 static const double PLAY_CHOOSER_MIN_ENDGAME_BUDGET_SECONDS = 0.25;
 // Hold back enough clock for static fallbacks and solver teardown. During
 // overtime, also reserve one percent of the penalty period so normal timing
@@ -559,9 +570,38 @@ static bool play_chooser_sim_infers(const PlayChooser *play_chooser) {
          move_get_type(play_chooser->previous_move) != GAME_EVENT_PASS;
 }
 
+double play_chooser_predict_inference_seconds(const Move *move,
+                                              int num_threads) {
+  double thread_seconds = PLAY_CHOOSER_EXCHANGE_INFERENCE_SECONDS;
+  if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+    const int tiles_kept = RACK_SIZE - move_get_tiles_played(move);
+    thread_seconds =
+        tiles_kept >= 0 && tiles_kept < RACK_SIZE
+            ? fmax(PLAY_CHOOSER_INFERENCE_SECONDS_BY_KEPT[tiles_kept],
+                   PLAY_CHOOSER_SMALL_INFERENCE_SECONDS)
+            : PLAY_CHOOSER_SMALL_INFERENCE_SECONDS;
+  }
+  return thread_seconds / (double)(num_threads > 0 ? num_threads : 1);
+}
+
+// The seconds the inference before a sim of budget_seconds may take, or 0 for
+// no limit.
+static double
+play_chooser_get_inference_limit(const PlayChooserStrategy *strategy,
+                                 double budget_seconds) {
+  const double share = strategy->sim_inference_share > 0.0
+                           ? strategy->sim_inference_share
+                           : PLAY_CHOOSER_DEFAULT_INFERENCE_SHARE;
+  if (budget_seconds <= 0.0 || isinf(share)) {
+    return 0.0;
+  }
+  return budget_seconds * share;
+}
+
 // Infers the tiles the opponent of the player on turn in game kept from the
-// play the chooser was told of, into the chooser's inference results.
-static void play_chooser_infer_previous_move(PlayChooser *play_chooser,
+// play the chooser was told of, into the chooser's inference results. Returns
+// false, with results that must not be used, if it ran out of time.
+static bool play_chooser_infer_previous_move(PlayChooser *play_chooser,
                                              const Game *game, int num_threads,
                                              double budget_seconds,
                                              ThreadControl *thread_control,
@@ -611,11 +651,26 @@ static void play_chooser_infer_previous_move(PlayChooser *play_chooser,
     args->steer_time_limit_seconds =
         budget_seconds * PLAY_CHOOSER_STEER_BUDGET_FRACTION;
   }
+  args->time_limit_seconds =
+      play_chooser_get_inference_limit(strategy, budget_seconds);
+  if (args->time_limit_seconds > 0.0) {
+    // Steering is cut first: it gets what the inference is expected to leave.
+    const double left_seconds =
+        args->time_limit_seconds -
+        play_chooser_predict_inference_seconds(previous_move, num_threads);
+    if (left_seconds < PLAY_CHOOSER_MIN_STEER_SECONDS) {
+      args->steer_racks = 0;
+    } else {
+      args->steer_time_limit_seconds =
+          fmin(args->steer_time_limit_seconds, left_seconds);
+    }
+  }
   if (is_tile_placement) {
     args->target_move = previous_move;
   }
   infer(args, &play_chooser->inference_ctx, play_chooser->inference_results,
         error_stack);
+  return !inference_results_get_interrupted(play_chooser->inference_results);
 }
 
 // The chooser's shared transposition table, created on first use. Shared
@@ -634,16 +689,23 @@ static bool play_chooser_game_is_in_endgame(const Game *game) {
   return bag_get_letters(game_get_bag(game)) == 0;
 }
 
+// Whether the pre-endgame solver can solve game, by the tiles really in the
+// bag: the game's bag also holds the opponent's when their rack is hidden.
+static bool play_chooser_bag_suits_peg(const Game *game) {
+  const int bag_letters = peg_compute_bag_size(game);
+  return bag_letters >= PEG_MIN_BAG && bag_letters <= PEG_MAX_BAG;
+}
+
 static play_chooser_eval_t
 play_chooser_get_eval_for_phase(const PlayChooserStrategy *strategy,
                                 const Game *game) {
   if (play_chooser_game_is_in_endgame(game)) {
     return strategy->endgame_eval;
   }
-  // PEG only applies in the low-bag pre-endgame; above PEG_MAX_BAG it cannot
-  // run, so fall back to SIM (when win_pcts are available) or STATIC.
+  // PEG only applies in the low-bag pre-endgame; outside it, it cannot run, so
+  // fall back to SIM (when win_pcts are available) or STATIC.
   if (strategy->pre_endgame_eval == PLAY_CHOOSER_EVAL_PEG &&
-      bag_get_letters(game_get_bag(game)) > PEG_MAX_BAG) {
+      !play_chooser_bag_suits_peg(game)) {
     return strategy->win_pcts != NULL ? PLAY_CHOOSER_EVAL_SIM
                                       : PLAY_CHOOSER_EVAL_STATIC;
   }
@@ -810,24 +872,29 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   // inference (see rv_sim_reset), so none is made for it.
   const Rack *known_opponent_rack =
       player_get_known_rack_from_phonies(opponent);
-  const bool sim_with_inference =
+  const double inference_limit =
+      play_chooser_get_inference_limit(strategy, budget_seconds);
+  bool sim_with_inference =
       infer_previous_move && play_chooser_sim_infers(play_chooser) &&
-      (known_opponent_rack == NULL || rack_is_empty(known_opponent_rack));
+      (known_opponent_rack == NULL || rack_is_empty(known_opponent_rack)) &&
+      (inference_limit <= 0.0 ||
+       play_chooser_predict_inference_seconds(play_chooser->previous_move,
+                                              num_threads) <= inference_limit);
   double sim_budget_seconds = budget_seconds;
   if (sim_with_inference) {
     Timer inference_timer;
     ctimer_start(&inference_timer);
-    play_chooser_infer_previous_move(play_chooser, game, num_threads,
-                                     budget_seconds, thread_control,
-                                     error_stack);
+    sim_with_inference = play_chooser_infer_previous_move(
+        play_chooser, game, num_threads, budget_seconds, thread_control,
+        error_stack);
     if (!error_stack_is_empty(error_stack)) {
       thread_control_destroy(thread_control);
       return false;
     }
     if (out_inferred != NULL) {
-      *out_inferred = true;
+      *out_inferred = sim_with_inference;
     }
-    if (play_chooser_benchmark_is_enabled()) {
+    if (sim_with_inference && play_chooser_benchmark_is_enabled()) {
       play_chooser_benchmark_add(&play_chooser_benchmark_stats.sim_inferences,
                                  1);
     }
@@ -1081,6 +1148,25 @@ static double play_chooser_peg_decided_utility(const PlayChooserStrategy *s,
   return play_chooser_peg_utility(s, win_pct, final_spread);
 }
 
+// A copy of game in which the opponent's rack holds only the tiles returned to
+// it after a phony, with the rest of it back in the bag, or NULL if none are
+// known. The solver may then be told it knows that rack.
+static Game *play_chooser_copy_with_known_rack(const Game *game) {
+  const int opponent_index = 1 - game_get_player_on_turn_index(game);
+  const Rack *known_rack =
+      player_get_known_rack_from_phonies(game_get_player(game, opponent_index));
+  if (known_rack == NULL || rack_is_empty(known_rack)) {
+    return NULL;
+  }
+  Game *known_game = game_duplicate(game);
+  return_rack_to_bag(known_game, opponent_index);
+  if (!draw_rack_from_bag(known_game, opponent_index, known_rack)) {
+    game_destroy(known_game);
+    return NULL;
+  }
+  return known_game;
+}
+
 // Solve the pre-endgame for the player on turn within the time budget,
 // reporting their best move and the score+win utility of the resulting
 // position. Requires the bag size to be in [PEG_MIN_BAG, PEG_MAX_BAG];
@@ -1091,8 +1177,7 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
                                  double budget_seconds, int num_threads,
                                  bool greedy_only, Move *out_move,
                                  double *out_value, ErrorStack *error_stack) {
-  const int bag_letters = bag_get_letters(game_get_bag(game));
-  if (bag_letters < PEG_MIN_BAG || bag_letters > PEG_MAX_BAG) {
+  if (!play_chooser_bag_suits_peg(game)) {
     return false;
   }
   const PlayChooserStrategy *strategy = &play_chooser->strategy;
@@ -1103,10 +1188,15 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
         &play_chooser_benchmark_stats.peg_calls, 1, memory_order_relaxed);
     benchmark_context.start_ns = ctimer_monotonic_ns();
   }
+  // A challenge decision's quick valuations go without the known tiles: its
+  // two branches would not know the same ones.
+  Game *known_game =
+      greedy_only ? NULL : play_chooser_copy_with_known_rack(game);
   ThreadControl *thread_control = thread_control_create();
   thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
   PegArgs peg_args = {0};
-  peg_args_fill(game, thread_control, /*num_threads=*/
+  peg_args_fill(known_game != NULL ? known_game : game,
+                thread_control, /*num_threads=*/
                 num_threads > 0 ? num_threads : 1,
                 /*time_budget_seconds=*/budget_seconds, /*max_stage=*/0,
                 greedy_only, /*stage_top_k=*/NULL, /*num_stages=*/0,
@@ -1121,7 +1211,7 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
                 /*nested_pessimistic=*/false,
                 /*disable_best_reply_shortcuts=*/false, /*first_win=*/false,
                 /*early_cutoff=*/false,
-                /*opp_rack_known=*/false,
+                /*opp_rack_known=*/known_game != NULL,
                 /*first_win_intermediate=*/false,
                 /*skip_noncutting_stages=*/false,
                 /*final_stage_cutoff=*/false,
@@ -1177,6 +1267,7 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
     chose = true;
   }
   peg_result_destroy(&peg_result);
+  game_destroy(known_game);
   return chose;
 }
 

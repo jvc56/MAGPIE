@@ -47,6 +47,11 @@ typedef struct InferenceArgs {
   int steer_rollouts;
   int steer_max_bag;
   double steer_time_limit_seconds;
+  // The most time the inference may take, its steering included, or 0 for no
+  // limit. One that runs out stops, and its results say it was interrupted.
+  // Steering that runs past its own limit is never the reason: the rest still
+  // gets the time that limit left it.
+  double time_limit_seconds;
   const Move *target_move;
   Rack *target_played_tiles;
   Rack *target_known_rack;
@@ -80,6 +85,7 @@ infer_args_fill(InferenceArgs *args, int leave_list_capacity, Equity eq_margin,
   args->steer_rollouts = 0;
   args->steer_max_bag = 0;
   args->steer_time_limit_seconds = 0;
+  args->time_limit_seconds = 0;
   args->target_move = NULL;
   args->target_played_tiles = target_played_tiles;
   args->target_known_rack = target_known_rack;

@@ -6,8 +6,10 @@
 #include "../src/def/game_defs.h"
 #include "../src/def/game_history_defs.h"
 #include "../src/def/inference_defs.h"
+#include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
 #include "../src/def/peg_defs.h"
+#include "../src/def/rack_defs.h"
 #include "../src/def/thread_control_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/endgame_results.h"
@@ -15,6 +17,7 @@
 #include "../src/ent/game.h"
 #include "../src/ent/game_timer.h"
 #include "../src/ent/inference_args.h"
+#include "../src/ent/inference_results.h"
 #include "../src/ent/lamc_args.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
@@ -27,10 +30,13 @@
 #include "../src/impl/config.h"
 #include "../src/impl/endgame.h"
 #include "../src/impl/gameplay.h"
+#include "../src/impl/inference.h"
 #include "../src/impl/lamc.h"
 #include "../src/impl/move_gen.h"
 #include "../src/impl/move_gen_base.h"
+#include "../src/impl/peg.h"
 #include "../src/impl/play_chooser.h"
+#include "../src/impl/rack_draw.h"
 #include "../src/impl/random_variable.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
@@ -790,6 +796,7 @@ static void test_sim_inference(void) {
       .num_threads = 1,
       .sim_use_inference = true,
       .sim_inference_carry = true,
+      .sim_inference_share = INFINITY,
       .seed = 42,
   };
   infer_args_fill(&strategy.sim_inference_args, 0, int_to_equity(20), NULL,
@@ -1778,6 +1785,275 @@ static void test_challenge_stage_combinations(void) {
   config_destroy(config);
 }
 
+// The chooser picks PEG by the bag PEG solves (peg_compute_bag_size), not by
+// the game's bag. With the opponent's rack unknown, as after loading a game
+// or setting the rack of the player on turn, the game's bag also holds the
+// opponent's RACK_SIZE tiles: here 11 tiles, of which 4 are really in the
+// bag. The chooser used to count all 11, so it simmed a position its
+// strategy solves with PEG.
+static void test_peg_by_real_bag(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW24 -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  ErrorStack *error_stack = error_stack_create();
+  WinPct *win_pcts =
+      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  const PlayChooserStrategy strategy = {
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_PEG,
+      .endgame_eval = PLAY_CHOOSER_EVAL_ENDGAME,
+      .fixed_seconds_per_move = 1.0,
+      .win_pcts = win_pcts,
+      .num_threads = 2,
+      .utility_w_winpct = 1.0,
+      .seed = 42,
+  };
+  // The same tiles as test_peg_challenge_decision's position, without the
+  // opponent's rack, and with both racks.
+  const char *const positions[] = {
+      "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
+      "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
+      "12NaM/12ATE/13ST/14H ACEINOP/ 361/397 0 -lex CSW24;",
+      "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
+      "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
+      "12NaM/12ATE/13ST/14H ACEINOP/DEIINOS 361/397 0 -lex CSW24;",
+  };
+  const int game_bags[] = {4 + RACK_SIZE, 4};
+  for (int position_idx = 0; position_idx < 2; position_idx++) {
+    load_and_exec_config_or_die(config, positions[position_idx]);
+    Game *game = config_get_game(config);
+    assert(bag_get_letters(game_get_bag(game)) == game_bags[position_idx]);
+    assert(peg_compute_bag_size(game) == 4);
+    PlayChooser *play_chooser = play_chooser_create(&strategy);
+    play_chooser_benchmark_reset();
+    Move chosen;
+    play_chooser_choose_move(play_chooser, game, &chosen, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    PlayChooserBenchmarkStats stats;
+    play_chooser_benchmark_get(&stats);
+    play_chooser_benchmark_stop();
+    assert(stats.peg_calls == 1);
+    assert(stats.sim_calls == 0);
+    play_chooser_destroy(play_chooser);
+  }
+  win_pct_destroy(win_pcts);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
+enum {
+  // Enough for the solver to finish several stages at one tile in the bag.
+  KNOWN_RACK_MOVEGEN_LIMIT = 60000,
+  KNOWN_RACK_NUM_DEALS = 3,
+};
+
+// Moves one tile between the opponent's rack and the bag, so that the bag's
+// one tile is the deal_idx'th kind of unseen tile that is not known.
+static void deal_hidden_tiles(const Game *game, const Rack *known_rack,
+                              int deal_idx) {
+  return_rack_to_bag(game, 1);
+  assert(draw_rack_from_bag(game, 1, known_rack));
+  Bag *bag = game_get_bag(game);
+  int kinds_left = deal_idx;
+  int kept_ml = -1;
+  const int ld_size = ld_get_size(game_get_ld(game));
+  for (int ml = 0; ml < ld_size && kept_ml < 0; ml++) {
+    if (bag_get_letter(bag, ml) > 0 && kinds_left-- == 0) {
+      kept_ml = ml;
+    }
+  }
+  assert(kept_ml >= 0);
+  Rack *rack = player_get_rack(game_get_player(game, 1));
+  for (int ml = 0; ml < ld_size; ml++) {
+    while (bag_get_letter(bag, ml) > (ml == kept_ml ? 1 : 0)) {
+      assert(bag_draw_letter(bag, (MachineLetter)ml, 1));
+      rack_add_letter(rack, (MachineLetter)ml);
+    }
+  }
+  assert(bag_get_letters(bag) == 1);
+  assert(rack_get_total_letters(rack) == RACK_SIZE);
+}
+
+// The tiles returned after a phony reach the pre-endgame solver, and the rest
+// of the opponent's rack, which autoplay deals for real, never does.
+static void test_peg_knows_only_returned_tiles(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  Config *config = config_create_or_die(
+      "set -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  load_and_exec_config_or_die(
+      config,
+      "cgp 15/3Q7U3/3U2TAURINE2/1CHANSONS2W3/2AI6JO3/DIRL1PO3IN3/E1D2EF3V4/"
+      "F1I2p1TRAIK3/O1L2T4E4/ABy1PIT2BRIG2/ME1MOZELLE5/1GRADE1O1NOH3/"
+      "WE3R1V7/AT5E7/G6D7 ENOSTXY/ACEISUY 356/378 0 -lex NWL20;");
+  Game *game = config_get_game(config);
+  assert(peg_compute_bag_size(game) == 1);
+  ErrorStack *error_stack = error_stack_create();
+  const PlayChooserStrategy strategy = {
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_PEG,
+      .endgame_eval = PLAY_CHOOSER_EVAL_ENDGAME,
+      .fixed_seconds_per_move = 600.0,
+      .num_threads = 1,
+      .utility_w_winpct = 1.0,
+      .seed = 42,
+  };
+  Rack *known_rack =
+      player_get_known_rack_from_phonies(game_get_player(game, 1));
+  uint64_t scenarios[2] = {0};
+  uint64_t candidates[2] = {0};
+  for (int is_known = 0; is_known < 2; is_known++) {
+    rack_reset(known_rack);
+    if (is_known) {
+      // Two of the opponent's tiles, whichever they are.
+      const Rack *rack = player_get_rack(game_get_player(game, 1));
+      for (int ml = 0; rack_get_total_letters(known_rack) < 2; ml++) {
+        if (rack_get_letter(rack, ml) > 0) {
+          rack_add_letter(known_rack, (MachineLetter)ml);
+        }
+      }
+    }
+    Move first_move;
+    for (int deal_idx = 0; deal_idx < KNOWN_RACK_NUM_DEALS; deal_idx++) {
+      deal_hidden_tiles(game, known_rack, deal_idx);
+      PlayChooser *play_chooser = play_chooser_create(&strategy);
+      // A budget of generations, not time, makes the solves alike.
+      MovegenBudget budget = {.limit = KNOWN_RACK_MOVEGEN_LIMIT};
+      (void)gen_set_movegen_budget(&budget);
+      play_chooser_benchmark_reset();
+      Move move;
+      play_chooser_choose_move(play_chooser, game, &move, error_stack);
+      (void)gen_set_movegen_budget(NULL);
+      assert(error_stack_is_empty(error_stack));
+      PlayChooserBenchmarkStats stats;
+      play_chooser_benchmark_get(&stats);
+      play_chooser_benchmark_stop();
+      assert(stats.peg_calls == 1 && stats.fallback_moves == 0);
+      if (deal_idx == 0) {
+        move_copy(&first_move, &move);
+        scenarios[is_known] = stats.peg_final_scenarios;
+        candidates[is_known] = stats.peg_final_candidates;
+      } else {
+        assert(compare_moves_without_equity(&first_move, &move, true) == -1);
+        assert(stats.peg_final_scenarios == scenarios[is_known]);
+        assert(stats.peg_final_candidates == candidates[is_known]);
+      }
+      play_chooser_destroy(play_chooser);
+    }
+  }
+  // Each play is solved over fewer deals of the unseen tiles once two of them
+  // are known.
+  assert(scenarios[1] * candidates[0] < scenarios[0] * candidates[1]);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
+// An inference expected to take more of the move than its share is skipped, and
+// one that turns out to is stopped and thrown away. The sim then goes without.
+static void test_sim_inference_limit(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/7FOLD4/15/15/15/15/15/15/15 "
+              "AEINRST/DEGUUVW 0/0 0 -lex CSW21;");
+  Game *game = config_get_game(config);
+  game_seed(game, 42);
+  ErrorStack *error_stack = error_stack_create();
+  WinPct *win_pcts =
+      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  Move short_play;
+  Move exchange;
+  MoveList *move_list = move_list_create(1);
+  Game *game_before_move = game_duplicate(game);
+  move_copy(&short_play, get_top_equity_move(game, move_list));
+  move_copy(&exchange, &short_play);
+  move_set_type(&exchange, GAME_EVENT_EXCHANGE);
+  assert(play_chooser_predict_inference_seconds(&exchange, 1) >
+         play_chooser_predict_inference_seconds(&short_play, 1));
+  assert(play_chooser_predict_inference_seconds(&exchange, 4) * 4 ==
+         play_chooser_predict_inference_seconds(&exchange, 1));
+  play_move(&short_play, game, NULL);
+
+  PlayChooserStrategy strategy = {
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_SIM,
+      .endgame_eval = PLAY_CHOOSER_EVAL_STATIC,
+      .sim_plies = 2,
+      .sim_max_candidates = 5,
+      .fixed_seconds_per_move = 0.2,
+      .win_pcts = win_pcts,
+      .num_threads = 1,
+      .sim_use_inference = true,
+      .sim_inference_carry = true,
+      .seed = 42,
+  };
+  infer_args_fill(&strategy.sim_inference_args, 0, int_to_equity(20), NULL,
+                  NULL, 1, 0, 0, NULL, false, true, 0, 0, 0, NULL, NULL, NULL);
+  strategy.sim_inference_args.temperature = int_to_equity(2);
+  const double predicted =
+      play_chooser_predict_inference_seconds(&short_play, 1);
+  // Its share too small for the prediction; large enough; and no limit.
+  const double shares[] = {predicted / 0.2 * 0.5, 1.0, INFINITY};
+  for (int share_idx = 0; share_idx < 3; share_idx++) {
+    strategy.sim_inference_share = shares[share_idx];
+    PlayChooser *play_chooser = play_chooser_create(&strategy);
+    play_chooser_benchmark_reset();
+    play_chooser_set_previous_move(play_chooser, game_before_move, &short_play);
+    Move move;
+    play_chooser_choose_move(play_chooser, game, &move, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    PlayChooserBenchmarkStats stats;
+    play_chooser_benchmark_get(&stats);
+    play_chooser_benchmark_stop();
+    assert(stats.sim_calls == 1);
+    assert(stats.sim_inferences == (share_idx == 0 ? 0 : 1));
+    play_chooser_destroy(play_chooser);
+  }
+
+  // A wrong prediction: this inference stops as soon as it starts.
+  InferenceArgs args = strategy.sim_inference_args;
+  Rack target_played_tiles;
+  Rack target_known_rack;
+  Rack nontarget_known_rack;
+  const int ld_size = ld_get_size(game_get_ld(game));
+  rack_set_dist_size_and_reset(&target_played_tiles, ld_size);
+  rack_set_dist_size_and_reset(&target_known_rack, ld_size);
+  rack_set_dist_size_and_reset(&nontarget_known_rack, ld_size);
+  for (int tile_idx = 0; tile_idx < move_get_tiles_length(&short_play);
+       tile_idx++) {
+    const MachineLetter ml = move_get_tile(&short_play, tile_idx);
+    if (ml != PLAYED_THROUGH_MARKER) {
+      rack_add_letter(&target_played_tiles,
+                      get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml);
+    }
+  }
+  ThreadControl *thread_control = thread_control_create();
+  thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
+  infer_args_fill(&args, 0, int_to_equity(20), NULL, game_before_move, 2, 0, 0,
+                  thread_control, false, true, 0, move_get_score(&short_play),
+                  0, &target_played_tiles, &target_known_rack,
+                  &nontarget_known_rack);
+  args.temperature = int_to_equity(2);
+  InferenceResults *results = inference_results_create(NULL);
+  InferenceCtx *ctx = NULL;
+  args.time_limit_seconds = 1e-9;
+  infer(&args, &ctx, results, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(inference_results_get_interrupted(results));
+  // The same context then infers in full.
+  args.time_limit_seconds = 0;
+  infer(&args, &ctx, results, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(!inference_results_get_interrupted(results));
+  inference_ctx_destroy(ctx);
+  inference_results_destroy(results);
+  thread_control_destroy(thread_control);
+  game_destroy(game_before_move);
+  move_list_destroy(move_list);
+  win_pct_destroy(win_pcts);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
 void test_play_chooser(void) {
   test_game_timer();
   test_play_chooser_clock_budget();
@@ -1787,6 +2063,9 @@ void test_play_chooser(void) {
   test_own_settings();
   test_play_chooser_fixed_short_budget();
   test_sim_inference();
+  test_sim_inference_limit();
+  test_peg_by_real_bag();
+  test_peg_knows_only_returned_tiles();
   test_starved_sim_plays_top_static_candidate();
   test_keep_phony_for_triple_triple();
   test_challenge_off_blocks_bingo();

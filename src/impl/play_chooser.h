@@ -160,6 +160,11 @@ typedef struct PlayChooserStrategy {
   bool sim_use_inference;
   bool sim_inference_carry;
   InferenceArgs sim_inference_args;
+  // The share of the sim's budget its inference and steering may take
+  // together. An inference predicted to take more is skipped, and one that
+  // does take more is thrown away; the sim then infers nothing. Zero/unset:
+  // half. INFINITY: no limit.
+  double sim_inference_share;
   uint64_t seed;
 } PlayChooserStrategy;
 
@@ -282,6 +287,12 @@ void play_chooser_set_previous_move(PlayChooser *play_chooser,
 // whose sims infer with carry-over must be told when it is used for another
 // game.
 void play_chooser_start_new_game(PlayChooser *play_chooser);
+
+// The seconds an inference from move, on num_threads threads, is expected to
+// take without steering. A play that keeps more tiles has more racks to weigh,
+// and an exchange has the most.
+double play_chooser_predict_inference_seconds(const Move *move,
+                                              int num_threads);
 
 // Returns the current search budget for the player on turn. Zero means there
 // is not enough safely spendable clock for a non-static search.
