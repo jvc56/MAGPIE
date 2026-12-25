@@ -1104,7 +1104,8 @@ results they affect are seen.
 
 1. Work out the verdict with the step's own rule, and set the default it decides.
 2. Update the status table above, and the sections the result changes.
-3. Run `python3 format.py --write`, the tests named above, and the checks in `AGENTS.md`.
+3. Run the tests named above. The owner asked for no cppcheck, clang-tidy or `format.py` in
+   this work.
 4. Push, post a comment on the PR with the results, those that showed no gain included, and
    update the PR's description.
 5. Go on to the next step. Stop for the owner only if a result breaks an assumption that
