@@ -858,9 +858,11 @@ static void test_bai_paired_z_equal_samples(void) {
         // Other arms' samples give the variance to go by.
         sync_data->arm_data[0].var = 0.1;
         sync_data->arm_data[1].var = 0.1;
-        assert(bai_paired_z(sync_data, 0, 1) ==
-               bai_unpaired_z(sync_data, &sync_data->arm_data[0], num_samples,
-                              &sync_data->arm_data[1], num_samples));
+        const double paired_z = bai_paired_z(sync_data, 0, 1);
+        const double unpaired_z =
+            bai_unpaired_z(sync_data, &sync_data->arm_data[0], num_samples,
+                           &sync_data->arm_data[1], num_samples);
+        assert(paired_z == unpaired_z);
         bai_sync_data_destroy(sync_data);
       }
     }
@@ -889,8 +891,8 @@ static void test_bai_paired_z_rare_difference(void) {
   sync_data->num_total_samples_completed = 2 * (uint64_t)BAI_RARE_SAMPLES;
   bai_update_variances_while_locked(sync_data, 0.01);
   // Not better by a tenth of a percentage point, the default margin.
-  assert(bai_paired_z_with_head_start(sync_data, 0, 1, 0.001) >
-         sync_data->z_threshold);
+  const double close_z = bai_paired_z_with_head_start(sync_data, 0, 1, 0.001);
+  assert(close_z > sync_data->z_threshold);
   prng_destroy(prng);
   bai_sync_data_destroy(sync_data);
   bai_result_destroy(bai_result);
