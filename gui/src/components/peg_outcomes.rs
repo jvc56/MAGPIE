@@ -80,9 +80,15 @@ pub enum ExactSolve {
 /// How long a draw's endgame is solved for, at most, in seconds.
 const SOLVE_DRAW_SECONDS: u32 = 10;
 
-/// Where a draw's exact solve is kept: by the lexicon and the position.
-fn solve_key(lexicon: &str, cgp: &str) -> String {
-    format!("{lexicon} {cgp}")
+/// Where a draw's exact solve is kept: by the lexicon, the board and the
+/// position.
+fn solve_key(state: AppState, lexicon: &str, cgp: &str) -> String {
+    let rules = state
+        .record
+        .peek()
+        .as_ref()
+        .map_or_else(|| lexicon.to_string(), |record| record.rules_key());
+    format!("{rules} {cgp}")
 }
 
 /// A move of a line as the solver writes it, "8D WORD 30" (a placement
@@ -517,12 +523,17 @@ pub(crate) fn line_rows_from_moves(
 fn solve_draw(state: AppState, start: DrawStart, lexicon: String) {
     let mut solved = state.solved_lines;
     let engine = state.engine.peek().clone();
-    let key = solve_key(&lexicon, &start.cgp);
+    let key = solve_key(state, &lexicon, &start.cgp);
+    let layout = state
+        .record
+        .peek()
+        .as_ref()
+        .and_then(|record| Some(record.layout.as_ref()?.name.clone()));
     solved.write().insert(key.clone(), ExactSolve::Solving);
     dioxus::core::spawn_forever(async move {
         let result = match engine {
             Some(engine) => engine
-                .solve_line(&lexicon, &start.cgp, SOLVE_DRAW_SECONDS)
+                .solve_line(&lexicon, &start.cgp, layout.as_deref(), SOLVE_DRAW_SECONDS)
                 .await
                 .map_err(|error| error.to_string()),
             None => Err("The engine isn't ready.".to_string()),
@@ -723,7 +734,7 @@ pub fn PegOutcomesView(
                 .start
                 .as_ref()
                 .filter(|_| row.solves_when_opened())
-                .and_then(|start| solved_lines.get(&solve_key(&lexicon, &start.cgp)).cloned());
+                .and_then(|start| solved_lines.get(&solve_key(state, &lexicon, &start.cgp)).cloned());
             let moves = match &solve {
                 _ if !row.pv.is_empty() => line_moves(&row.pv),
                 Some(ExactSolve::Solved { moves, .. }) => moves.clone(),

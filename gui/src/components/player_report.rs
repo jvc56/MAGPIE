@@ -13,7 +13,7 @@ use crate::report::{ReportMove, ReportTurn};
 use crate::state::{AnalysisKind, AppState};
 use dioxus::prelude::*;
 use magpie_client::types::{
-    split_letters, typed_placement_squares, BoardLayout, Bonus, GameRecord,
+    split_letters, typed_placement_squares, GameRecord,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -1391,7 +1391,7 @@ fn MiniBoard(record: GameRecord, event: usize, play: String, made: bool) -> Elem
             p { class: "muted small report-no-board", "The board isn't available for this turn." }
         };
     };
-    let layout = BoardLayout::standard();
+    let layout = record.board();
     let dim = position.dim();
     let placed: HashMap<(usize, usize), String> = typed_placement_squares(&position, &play)
         .unwrap_or_default()
@@ -1415,13 +1415,10 @@ fn MiniBoard(record: GameRecord, event: usize, play: String, made: bool) -> Elem
                 for col in 0..dim {
                     {
                         let tile = position.tile(row, col).cloned();
-                        let bonus = if dim == 15 { layout.bonus(row, col) } else { Bonus::None };
-                        let bonus_class = match bonus {
-                            Bonus::TripleWord => "tw",
-                            Bonus::DoubleWord => "dw",
-                            Bonus::TripleLetter => "tl",
-                            Bonus::DoubleLetter => "dl",
-                            Bonus::None => "",
+                        let bonus_class = if dim == layout.dim() {
+                            layout.bonus(row, col).class()
+                        } else {
+                            ""
                         };
                         let (class, letter) = if let Some(tile) = tile {
                             ("rb-sq tile".to_string(), tile.letter.clone())

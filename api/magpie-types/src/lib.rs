@@ -40,7 +40,9 @@ pub use moves::{
     display_move_text, engine_move_text, move_key, placement_text, typed_placement_squares,
     typed_placement_tiles, Direction, GenOpts, Move, MoveKey, MoveKind, TypedMove,
 };
-pub use position::{BoardLayout, Bonus, Position, PositionError, Tile};
+pub use position::{
+    BoardLayout, Bonus, LayoutInfo, Position, PositionError, Tile, MAX_LAYOUT_NAME, STANDARD_LAYOUT,
+};
 pub use share::{
     read_shared_link, share_profile, shareable_distribution, valid_share_token, ShareKind,
     SharedLink, MAX_SHARE_TOKEN, SHARE_SITE,

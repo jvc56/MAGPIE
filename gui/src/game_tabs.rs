@@ -1032,11 +1032,11 @@ impl AppState {
                     _ => None,
                 })
                 .flat_map(|record| {
-                    let lexicon = record.lexicon.clone();
+                    let rules = record.rules_key();
                     record
                         .positions
                         .iter()
-                        .map(|position| format!("{lexicon}|{}|", position.cgp))
+                        .map(|position| format!("{rules}|{}|", position.cgp))
                         .collect::<Vec<_>>()
                 })
                 .collect()

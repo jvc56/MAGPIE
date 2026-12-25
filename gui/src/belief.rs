@@ -293,6 +293,7 @@ mod tests {
             players: ["Alice".into(), "Bob".into()],
             ended: false,
             played_out: false,
+            layout: None,
             positions: vec![
                 snapshot(board(&[]), 0, "", ""),
                 snapshot(board(&ant), 1, "", ""),

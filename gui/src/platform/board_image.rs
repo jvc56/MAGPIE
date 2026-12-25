@@ -6,7 +6,7 @@
 use super::BoardPicture;
 use crate::appearance::{channels, BlankMark, ColorSlot, PremiumStyle, TileStyle};
 use crate::state::TileOwner;
-use magpie_client::types::{BoardLayout, Bonus};
+use magpie_client::types::Bonus;
 use resvg::{tiny_skia, usvg};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -62,8 +62,9 @@ pub(super) fn escaped(text: &str) -> String {
 struct Palette {
     panel: &'static str,
     muted: &'static str,
-    /// Each bonus's fill and its label's color: none, TW, DW, TL, DL.
-    squares: [(&'static str, &'static str); 5],
+    /// Each bonus's fill and its label's color: none, TW, DW, TL, DL, QW,
+    /// QL, and a brick's.
+    squares: [(&'static str, &'static str); 8],
 }
 
 const DARK: Palette = Palette {
@@ -75,6 +76,9 @@ const DARK: Palette = Palette {
         ("#43283b", "#f0a6c6"),
         ("#22344f", "#93bbf5"),
         ("#213e4b", "#8ad0ea"),
+        ("#4d3a1e", "#f2c27a"),
+        ("#312b57", "#b9adff"),
+        ("#0d0f13", "#a3a9b7"),
     ],
 };
 
@@ -87,6 +91,9 @@ const LIGHT: Palette = Palette {
         ("#f2dbe5", "#7a2e4c"),
         ("#d9e4f5", "#1f4a88"),
         ("#d5e8ef", "#1f5368"),
+        ("#f7e4c4", "#7a5310"),
+        ("#e1dcf8", "#46389c"),
+        ("#8b93a3", "#5b6270"),
     ],
 };
 
@@ -118,7 +125,7 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
     let palette = if look.light { &LIGHT } else { &DARK };
     let position = &picture.position;
     let dim = position.dim().max(1);
-    let layout = BoardLayout::standard();
+    let layout = &picture.layout;
     let gutter = if look.coordinates { GUTTER + GAP } else { 0.0 };
     let square = (BOARD_WIDTH - gutter - GAP * (dim as f64 - 1.0)) / dim as f64;
     let total = BOARD_WIDTH + 2.0 * MARGIN;
@@ -197,17 +204,25 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
                 } else {
                     Bonus::None
                 };
-                let (index, label) = match bonus {
-                    Bonus::None => (0, ""),
-                    Bonus::TripleWord => (1, "TW"),
-                    Bonus::DoubleWord if (row, col) == layout.start => (2, "★"),
-                    Bonus::DoubleWord => (2, "DW"),
-                    Bonus::TripleLetter => (3, "TL"),
-                    Bonus::DoubleLetter => (4, "DL"),
+                let index = match bonus {
+                    Bonus::None => 0,
+                    Bonus::TripleWord => 1,
+                    Bonus::DoubleWord => 2,
+                    Bonus::TripleLetter => 3,
+                    Bonus::DoubleLetter => 4,
+                    Bonus::QuadrupleWord => 5,
+                    Bonus::QuadrupleLetter => 6,
+                    Bonus::Brick => 7,
+                };
+                let label = if dim == layout.dim() && (row, col) == layout.start {
+                    "★"
+                } else {
+                    bonus.label()
                 };
                 // Plain premium squares take the plain square's fill and
-                // its muted label.
-                let (fill, text) = if look.premium_style == PremiumStyle::Plain {
+                // its muted label; a brick is no premium square.
+                let plain = look.premium_style == PremiumStyle::Plain && bonus != Bonus::Brick;
+                let (fill, text) = if plain {
                     palette.squares[0]
                 } else {
                     palette.squares[index]
@@ -468,6 +483,7 @@ mod tests {
         };
         BoardPicture {
             position,
+            layout: magpie_client::types::BoardLayout::standard(),
             last: vec![(7, 5), (7, 6)],
             distribution: Some(Distribution {
                 name: "english".into(),

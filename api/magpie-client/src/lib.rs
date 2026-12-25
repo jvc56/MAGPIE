@@ -26,10 +26,10 @@ use connection::{Connection, Transport};
 use magpie_types::wire::{game_update, reply_field, Request};
 use magpie_types::{share_profile, valid_share_token};
 use magpie_types::{
-    AnalysisEvent, AnalysisRequest, BookDownload, ChallengeRule, CommandStatus, DataFile,
-    Distribution, DownloadStatus, EngineConfig, EngineError, GameAction, GameRecord, GameUpdate,
-    GcgHeader, GenOpts, HeatMap, LexiconInfo, Move, PegOutcomes, ShareKind, SharedLink, SolvedLine,
-    TypedMove, WordLookup, WordmapStatus, PROTOCOL_VERSION,
+    AnalysisEvent, AnalysisRequest, BoardLayout, BookDownload, ChallengeRule, CommandStatus,
+    DataFile, Distribution, DownloadStatus, EngineConfig, EngineError, GameAction, GameRecord,
+    GameUpdate, GcgHeader, GenOpts, HeatMap, LayoutInfo, LexiconInfo, Move, PegOutcomes, ShareKind,
+    SharedLink, SolvedLine, TypedMove, WordLookup, WordmapStatus, PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -252,6 +252,30 @@ impl Engine {
         Ok(lexica)
     }
 
+    /// The board layouts in the data, MAGPIE's own and the user's.
+    pub async fn layouts(&self) -> Result<Vec<LayoutInfo>, EngineError> {
+        let reply = self.call(Request::Layouts).await?;
+        reply_field(&reply, "layouts")
+    }
+
+    /// Saves a board layout under its name, in place of one of the user's
+    /// that has it. Games on it take it as it now is from their next request.
+    pub async fn save_layout(&self, layout: &BoardLayout) -> Result<(), EngineError> {
+        self.call(Request::SaveLayout {
+            name: layout.name.clone(),
+            text: layout.to_text(),
+        })
+        .await
+        .map(|_| ())
+    }
+
+    /// Deletes one of the user's board layouts.
+    pub async fn delete_layout(&self, name: &str) -> Result<(), EngineError> {
+        self.call(Request::DeleteLayout { name: name.into() })
+            .await
+            .map(|_| ())
+    }
+
     /// A lexicon's letters, counts and scores.
     pub async fn distribution(&self, lexicon: &str) -> Result<Distribution, EngineError> {
         if let Some(cached) = self.inner.distributions.lock().unwrap().get(lexicon) {
@@ -382,19 +406,43 @@ impl Engine {
         } else {
             gcg.to_string()
         };
-        Ok(self
-            .game("import", &text, &lexicon, 0, "", "", "")
-            .await?
-            .record)
+        match self.game("import", &text, &lexicon, 0, "", "", "").await {
+            Ok(update) => Ok(update.record),
+            Err(error) => Err(self.missing_layout(&text).await.unwrap_or(error)),
+        }
     }
 
-    /// A new, empty game.
+    /// What is wrong with a GCG on a board layout this engine doesn't have.
+    async fn missing_layout(&self, gcg: &str) -> Option<EngineError> {
+        let name = GameRecord::gcg_layout(gcg)?;
+        let layouts = self.layouts().await.ok()?;
+        let known = matches!(name.as_str(), "CrosswordGame" | "standard15")
+            || layouts.iter().any(|known| known.layout.name == name);
+        (!known).then(|| {
+            EngineError::Engine(format!(
+                "The game is on the board layout {name}, which isn't here. Make a layout of that name in Board layouts to open it."
+            ))
+        })
+    }
+
+    /// A new, empty game on the standard board.
     pub async fn new_game(
         &self,
         lexicon: &str,
         players: [&str; 2],
     ) -> Result<GameRecord, EngineError> {
-        let gcg = GameRecord::new_gcg(lexicon, players);
+        self.new_game_on(lexicon, players, "").await
+    }
+
+    /// A new, empty game on the board `layout` names, the standard one when
+    /// it is empty.
+    pub async fn new_game_on(
+        &self,
+        lexicon: &str,
+        players: [&str; 2],
+        layout: &str,
+    ) -> Result<GameRecord, EngineError> {
+        let gcg = GameRecord::gcg_on_layout(&GameRecord::new_gcg(lexicon, players), layout);
         Ok(self
             .game("import", &gcg, lexicon, 0, "", "", "")
             .await?
@@ -580,17 +628,19 @@ impl Engine {
     /// The endgame at `cgp` (a pre-endgame draw's `start_cgp`, or its
     /// line's `stop_cgp`) solved exactly within `seconds`, apart from the
     /// analysis, whose results stay: its best line, from the player to move
-    /// there.
+    /// there. `layout` names the board when it isn't the standard one.
     pub async fn solve_line(
         &self,
         lexicon: &str,
         cgp: &str,
+        layout: Option<&str>,
         seconds: u32,
     ) -> Result<SolvedLine, EngineError> {
         let reply = self
             .call(Request::SolveLine {
                 lexicon: lexicon.to_string(),
                 cgp: cgp.to_string(),
+                layout: layout.map(str::to_string),
                 seconds,
             })
             .await?;

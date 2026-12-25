@@ -5,6 +5,7 @@ mod annotation;
 mod app;
 mod appearance;
 mod belief;
+mod board_layouts;
 mod bonus;
 mod carry_chart;
 mod challenge_cost;

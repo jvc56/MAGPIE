@@ -147,7 +147,8 @@ pub fn challenge_key(record: &GameRecord, bonus_at: usize) -> Option<String> {
     let last = &record.positions.last()?.cgp;
     Some(format!(
         "{}|{after}|{points}|{}|{last}",
-        record.lexicon, record.ended
+        record.rules_key(),
+        record.ended
     ))
 }
 

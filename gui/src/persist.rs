@@ -9,7 +9,7 @@ use crate::play::PlaySession;
 use crate::review::SavedAnalysis;
 use crate::state::Settings;
 use dioxus::prelude::*;
-use magpie_client::types::GameRecord;
+use magpie_client::types::{BoardLayout, GameRecord};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -17,6 +17,8 @@ const SETTINGS: &str = "settings.json";
 const AUTOSAVE: &str = "autosave/current.json";
 /// The game tabs (game_tabs.rs): the live one's game is the autosave's.
 const TABS: &str = "autosave/tabs.json";
+/// The user's board layouts, in a browser (board_layouts.rs).
+const LAYOUTS: &str = "board-layouts.json";
 /// The store saved analysis lives in: `analysis/` on desktop (D45).
 const ANALYSIS: &str = "analysis";
 /// Saved analysis of another version is left unread: bump it when a change
@@ -68,6 +70,20 @@ pub fn load_settings() -> Settings {
 pub fn save_settings(settings: &Settings) {
     if let Ok(text) = serde_json::to_string_pretty(settings) {
         platform::save_text(SETTINGS, &text);
+    }
+}
+
+/// The user's board layouts kept in this browser; on desktop they are files
+/// in the data folder, which the engine reads.
+pub fn load_layouts() -> Vec<BoardLayout> {
+    platform::load_text(LAYOUTS)
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_layouts(layouts: &[BoardLayout]) {
+    if let Ok(text) = serde_json::to_string(layouts) {
+        platform::save_text(LAYOUTS, &text);
     }
 }
 

@@ -242,6 +242,7 @@ impl AppState {
         Some(BoardPicture {
             last: crate::components::board::last_move_squares(previous.as_ref(), &position),
             position,
+            layout: record.board(),
             distribution: self.distribution.peek().clone(),
             look,
         })

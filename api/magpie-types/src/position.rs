@@ -248,60 +248,197 @@ fn push_letters(
     }
 }
 
-/// A premium square.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// What a square of the board does to the tiles played on it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Bonus {
+    #[default]
     None,
     DoubleLetter,
     TripleLetter,
+    QuadrupleLetter,
     DoubleWord,
     TripleWord,
+    QuadrupleWord,
+    /// No tile goes here, and words end at it as at the board's edge.
+    Brick,
 }
 
-/// The board's premium squares.
-#[derive(Clone, Debug, PartialEq, Eq)]
+impl Bonus {
+    pub const ALL: [Bonus; 8] = [
+        Bonus::None,
+        Bonus::DoubleLetter,
+        Bonus::TripleLetter,
+        Bonus::QuadrupleLetter,
+        Bonus::DoubleWord,
+        Bonus::TripleWord,
+        Bonus::QuadrupleWord,
+        Bonus::Brick,
+    ];
+
+    /// The square in a layout file (the engine's `bonus_square.h`).
+    pub fn character(self) -> char {
+        match self {
+            Bonus::None => ' ',
+            Bonus::DoubleLetter => '\'',
+            Bonus::TripleLetter => '"',
+            Bonus::QuadrupleLetter => '^',
+            Bonus::DoubleWord => '-',
+            Bonus::TripleWord => '=',
+            Bonus::QuadrupleWord => '~',
+            Bonus::Brick => '#',
+        }
+    }
+
+    pub fn from_character(character: char) -> Option<Bonus> {
+        Bonus::ALL
+            .into_iter()
+            .find(|bonus| bonus.character() == character)
+    }
+
+    /// Its label on the board; none for a plain square or a brick.
+    pub fn label(self) -> &'static str {
+        match self {
+            Bonus::None | Bonus::Brick => "",
+            Bonus::DoubleLetter => "DL",
+            Bonus::TripleLetter => "TL",
+            Bonus::QuadrupleLetter => "QL",
+            Bonus::DoubleWord => "DW",
+            Bonus::TripleWord => "TW",
+            Bonus::QuadrupleWord => "QW",
+        }
+    }
+
+    /// Its name in words, in lower case; none for a plain square.
+    pub fn name(self) -> &'static str {
+        match self {
+            Bonus::None => "",
+            Bonus::DoubleLetter => "double letter",
+            Bonus::TripleLetter => "triple letter",
+            Bonus::QuadrupleLetter => "quadruple letter",
+            Bonus::DoubleWord => "double word",
+            Bonus::TripleWord => "triple word",
+            Bonus::QuadrupleWord => "quadruple word",
+            Bonus::Brick => "brick",
+        }
+    }
+
+    /// The style class of its squares; none for a plain square.
+    pub fn class(self) -> &'static str {
+        match self {
+            Bonus::None => "",
+            Bonus::DoubleLetter => "dl",
+            Bonus::TripleLetter => "tl",
+            Bonus::QuadrupleLetter => "ql",
+            Bonus::DoubleWord => "dw",
+            Bonus::TripleWord => "tw",
+            Bonus::QuadrupleWord => "qw",
+            Bonus::Brick => "brick",
+        }
+    }
+}
+
+/// The standard layout's name to the engine.
+pub const STANDARD_LAYOUT: &str = "standard15";
+
+/// The most characters a layout's name has (the engine's
+/// `BOARD_LAYOUT_MAX_NAME_LENGTH`).
+pub const MAX_LAYOUT_NAME: usize = 40;
+
+/// A board: its name, its squares, and the one the first word covers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "WireLayout", into = "WireLayout")]
 pub struct BoardLayout {
+    pub name: String,
     squares: Vec<Vec<Bonus>>,
     pub start: (usize, usize),
 }
 
+/// A layout as the engine writes one: its rows a character a square, as a
+/// layout file has them.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct WireLayout {
+    name: String,
+    start: (usize, usize),
+    rows: Vec<String>,
+}
+
+impl TryFrom<WireLayout> for BoardLayout {
+    type Error = PositionError;
+
+    fn try_from(wire: WireLayout) -> Result<BoardLayout, PositionError> {
+        let squares: Vec<Vec<Bonus>> = wire
+            .rows
+            .iter()
+            .map(|row| row.chars().map(Bonus::from_character).collect())
+            .collect::<Option<_>>()
+            .ok_or_else(|| PositionError("a board square isn't known".into()))?;
+        let dim = squares.len();
+        if dim == 0
+            || squares.iter().any(|row| row.len() != dim)
+            || wire.start.0 >= dim
+            || wire.start.1 >= dim
+        {
+            return Err(PositionError("the board layout isn't square".into()));
+        }
+        Ok(BoardLayout {
+            name: wire.name,
+            squares,
+            start: wire.start,
+        })
+    }
+}
+
+impl From<BoardLayout> for WireLayout {
+    fn from(layout: BoardLayout) -> WireLayout {
+        WireLayout {
+            rows: layout.rows(),
+            name: layout.name,
+            start: layout.start,
+        }
+    }
+}
+
 impl BoardLayout {
-    /// The standard 15×15 board (the engine's `CrosswordGame` layout).
+    /// The standard 15×15 board (the engine's `standard15`).
     pub fn standard() -> BoardLayout {
         const ROWS: [&str; 15] = [
-            "W..l...W...l..W",
-            ".w...L...L...w.",
-            "..w...l.l...w..",
-            "l..w...l...w..l",
-            "....w.....w....",
-            ".L...L...L...L.",
-            "..l...l.l...l..",
-            "W..l...w...l..W",
-            "..l...l.l...l..",
-            ".L...L...L...L.",
-            "....w.....w....",
-            "l..w...l...w..l",
-            "..w...l.l...w..",
-            ".w...L...L...w.",
-            "W..l...W...l..W",
+            "=  '   =   '  =",
+            " -   \"   \"   - ",
+            "  -   ' '   -  ",
+            "'  -   '   -  '",
+            "    -     -    ",
+            " \"   \"   \"   \" ",
+            "  '   ' '   '  ",
+            "=  '   -   '  =",
+            "  '   ' '   '  ",
+            " \"   \"   \"   \" ",
+            "    -     -    ",
+            "'  -   '   -  '",
+            "  -   ' '   -  ",
+            " -   \"   \"   - ",
+            "=  '   =   '  =",
         ];
         let squares = ROWS
             .iter()
             .map(|row| {
                 row.chars()
-                    .map(|square| match square {
-                        'W' => Bonus::TripleWord,
-                        'w' => Bonus::DoubleWord,
-                        'L' => Bonus::TripleLetter,
-                        'l' => Bonus::DoubleLetter,
-                        _ => Bonus::None,
-                    })
+                    .map(|square| Bonus::from_character(square).unwrap_or_default())
                     .collect()
             })
             .collect();
         BoardLayout {
+            name: STANDARD_LAYOUT.into(),
             squares,
             start: (7, 7),
+        }
+    }
+
+    /// A board of plain squares, its start in the middle.
+    pub fn blank(name: &str, dim: usize) -> BoardLayout {
+        BoardLayout {
+            name: name.into(),
+            squares: vec![vec![Bonus::None; dim]; dim],
+            start: (dim / 2, dim / 2),
         }
     }
 
@@ -312,11 +449,105 @@ impl BoardLayout {
     pub fn bonus(&self, row: usize, col: usize) -> Bonus {
         self.squares[row][col]
     }
+
+    pub fn set_bonus(&mut self, row: usize, col: usize, bonus: Bonus) {
+        self.squares[row][col] = bonus;
+    }
+
+    /// Whether the two are the same board, whatever they are called.
+    pub fn squares_match(&self, other: &BoardLayout) -> bool {
+        self.squares == other.squares && self.start == other.start
+    }
+
+    /// Whether tiles can go on the square: it is on the board, and isn't a
+    /// brick.
+    pub fn is_open(&self, row: usize, col: usize) -> bool {
+        self.squares
+            .get(row)
+            .and_then(|squares| squares.get(col))
+            .is_some_and(|bonus| *bonus != Bonus::Brick)
+    }
+
+    /// Whether a word can be played on the start square.
+    pub fn can_be_started(&self) -> bool {
+        let (row, col) = self.start;
+        self.is_open(row, col)
+            && (self.is_open(row + 1, col)
+                || self.is_open(row, col + 1)
+                || (row > 0 && self.is_open(row - 1, col))
+                || (col > 0 && self.is_open(row, col - 1)))
+    }
+
+    /// Each row, a character a square.
+    pub fn rows(&self) -> Vec<String> {
+        self.squares
+            .iter()
+            .map(|row| row.iter().map(|bonus| bonus.character()).collect())
+            .collect()
+    }
+
+    /// The layout file's text.
+    pub fn to_text(&self) -> String {
+        format!(
+            "{}, {}\n{}",
+            self.start.0,
+            self.start.1,
+            self.rows().join("\n")
+        )
+    }
+}
+
+/// A layout the engine has.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutInfo {
+    #[serde(flatten)]
+    pub layout: BoardLayout,
+    /// MAGPIE's own, which can't be changed or deleted.
+    pub built_in: bool,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layouts_go_through_the_engines_json() {
+        let mut layout = BoardLayout::standard();
+        assert_eq!(layout.bonus(0, 0), Bonus::TripleWord);
+        for (col, bonus) in Bonus::ALL.into_iter().enumerate() {
+            layout.set_bonus(1, col, bonus);
+        }
+        layout.start = (3, 9);
+        let text = serde_json::to_string(&layout).unwrap();
+        assert!(text.contains(r##"" '\"^-=~#"##), "{text}");
+        assert_eq!(serde_json::from_str::<BoardLayout>(&text).unwrap(), layout);
+        let info: LayoutInfo =
+            serde_json::from_str(&text.replacen('{', r#"{"builtIn":true,"#, 1)).unwrap();
+        assert!(info.built_in);
+        assert_eq!(info.layout, layout);
+        for bad in [
+            r#"{"name":"a","start":[0,0],"rows":["  "," "]}"#,
+            r#"{"name":"a","start":[0,2],"rows":["  ","  "]}"#,
+            r#"{"name":"a","start":[0,0],"rows":["x ","  "]}"#,
+        ] {
+            assert!(serde_json::from_str::<BoardLayout>(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_walled_in_start_cannot_be_played() {
+        let mut layout = BoardLayout::blank("mine", 15);
+        assert!(layout.can_be_started());
+        layout.start = (0, 0);
+        layout.set_bonus(0, 1, Bonus::Brick);
+        assert!(layout.can_be_started());
+        layout.set_bonus(1, 0, Bonus::Brick);
+        assert!(!layout.can_be_started());
+        layout.start = (0, 1);
+        assert!(!layout.can_be_started());
+        assert!(!layout.is_open(0, 1) && !layout.is_open(15, 0));
+    }
 
     #[test]
     fn reads_a_cgp() {
