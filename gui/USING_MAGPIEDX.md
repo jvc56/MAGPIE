@@ -351,9 +351,9 @@ many computers play games and analyze positions. Yours can help:
 1. Choose **MAGPIEdx ▸ Contribute to birdtest…**.
 2. Paste your **API key**, if you have a birdtest account and want the work
    credited to you. Leave it empty to contribute anonymously.
-3. Choose how many **Threads** to give it. Half of the computer's is
-   suggested, which leaves the rest for your own analysis and other
-   programs.
+3. Choose how many **Threads** to give it. All but one of the computer's are
+   suggested, as for MAGPIEdx's own analysis. Give it fewer to leave more
+   for your own analysis and other programs.
 4. Click **Start contributing**.
 
 MAGPIE works through birdtest's tasks until you stop it or quit, downloading

@@ -114,16 +114,20 @@ pub fn is_api_key(text: &str) -> bool {
     })
 }
 
-/// How many threads this computer runs, and how many of them contribute
-/// unless you say: half.
+/// How many threads this computer runs.
 fn cores() -> u32 {
     std::thread::available_parallelism()
         .map_or(1, |cores| cores.get() as u32)
         .min(MOST_THREADS)
 }
 
+/// How many threads contribute unless you say: as many as the engine's own
+/// automatic number, every core but one.
 fn default_threads() -> u32 {
-    (cores() / 2).max(1)
+    crate::platform::engine_config()
+        .budget
+        .threads
+        .min(MOST_THREADS)
 }
 
 /// What a kind of task is called.
