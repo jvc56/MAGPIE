@@ -152,6 +152,12 @@ static const double PLAY_CHOOSER_MIN_ENDGAME_BUDGET_SECONDS = 0.25;
 // With PlayChooserStrategy.peg_limit_tiles_left, the most tiles a play may
 // leave in the bag, as for the peg command.
 enum { PLAY_CHOOSER_PEG_MAX_TILES_LEFT = 1 };
+// With PlayChooserStrategy.peg_nested_auto and peg_first_win_auto, the most
+// tiles in the bag for either, the fewest thread-seconds, and the movegens a
+// pre-endgame solve makes in one of those.
+enum { PLAY_CHOOSER_NESTING_MAX_BAG = 2 };
+static const double PLAY_CHOOSER_NESTING_MIN_THREAD_SECONDS = 2.0;
+static const double PLAY_CHOOSER_PEG_MOVEGENS_PER_THREAD_SECOND = 1.2e5;
 // The share of an endgame's time that finds out whether it is won, with
 // PlayChooserStrategy.endgame_win_first.
 static const double PLAY_CHOOSER_WIN_FIRST_SHARE = 1.0 / 3.0;
@@ -593,6 +599,10 @@ void play_chooser_strategy_apply_settings(PlayChooserStrategy *strategy,
       settings, PLAY_CHOOSER_SETTING_PC_PEG_NESTED, /*auto_value=*/false);
   strategy->peg_first_win = play_chooser_settings_get_switch(
       settings, PLAY_CHOOSER_SETTING_PC_PEG_FIRST_WIN, /*auto_value=*/false);
+  strategy->peg_nested_auto = play_chooser_settings_is_auto(
+      settings, PLAY_CHOOSER_SETTING_PC_PEG_NESTED);
+  strategy->peg_first_win_auto = play_chooser_settings_is_auto(
+      settings, PLAY_CHOOSER_SETTING_PC_PEG_FIRST_WIN);
   strategy->peg_pessimistic = play_chooser_settings_get_switch(
       settings, PLAY_CHOOSER_SETTING_PC_PEG_PESS, /*auto_value=*/false);
   strategy->peg_limit_tiles_left = !play_chooser_settings_get_switch(
@@ -1835,6 +1845,29 @@ static void play_chooser_resume_peg(PegArgs *peg_args, double seconds,
   peg_result_destroy(&resumed_result);
 }
 
+// Whether nesting and first-win early stages were measured to help a
+// pre-endgame solve with this much in the bag and budget_seconds, zero for no
+// limit.
+static bool play_chooser_nesting_helps(const PlayChooserStrategy *strategy,
+                                       int bag_letters, double budget_seconds) {
+  if (bag_letters > PLAY_CHOOSER_NESTING_MAX_BAG) {
+    return false;
+  }
+  double thread_seconds = INFINITY;
+  if (budget_seconds > 0.0) {
+    thread_seconds =
+        budget_seconds * (double)play_chooser_get_num_threads(strategy);
+  }
+  const uint64_t movegens_left =
+      movegen_budget_get_left(gen_get_movegen_budget());
+  if (movegens_left != UINT64_MAX) {
+    thread_seconds = fmin(thread_seconds,
+                          (double)movegens_left /
+                              PLAY_CHOOSER_PEG_MOVEGENS_PER_THREAD_SECOND);
+  }
+  return thread_seconds >= PLAY_CHOOSER_NESTING_MIN_THREAD_SECONDS;
+}
+
 // Solve the pre-endgame for the player on turn within the time budget,
 // reporting their best move and the score+win utility of the resulting
 // position. Requires the bag size to be in [PEG_MIN_BAG, PEG_MAX_BAG];
@@ -1864,7 +1897,16 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
       greedy_only ? NULL : play_chooser_copy_with_known_rack(game);
   ThreadControl *thread_control = thread_control_create();
   thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
-  const bool nested = !greedy_only && strategy->peg_nested;
+  const bool nesting_helps =
+      !greedy_only &&
+      play_chooser_nesting_helps(strategy, peg_compute_bag_size(game),
+                                 budget_seconds);
+  const bool nested =
+      !greedy_only && (strategy->peg_nested ||
+                       (strategy->peg_nested_auto && nesting_helps));
+  const bool first_win =
+      !greedy_only && (strategy->peg_first_win ||
+                       (strategy->peg_first_win_auto && nesting_helps));
   const bool pessimistic = !greedy_only && strategy->peg_pessimistic;
   const PegOnCandDone on_cand_done =
       greedy_only ? NULL : strategy->peg_on_cand_done;
@@ -1889,7 +1931,7 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
       /*disable_best_reply_shortcuts=*/false, /*first_win=*/false,
       /*early_cutoff=*/false,
       /*opp_rack_known=*/known_game != NULL,
-      /*first_win_intermediate=*/!greedy_only && strategy->peg_first_win,
+      /*first_win_intermediate=*/first_win,
       /*skip_noncutting_stages=*/false,
       /*final_stage_cutoff=*/false,
       /*eval_bag_order=*/NULL, /*eval_bag_order_len=*/0,
@@ -1959,6 +2001,8 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
         peg_result.last_full_stage < peg_result.last_completed_stage;
     report->peg_candidates = peg_result.n_top_cands;
     report->peg_win_pct = peg_result.best_win;
+    report->peg_nested = nested;
+    report->peg_first_win = first_win;
   }
   bool chose = false;
   if (error_stack_is_empty(error_stack) && peg_result.n_top_cands > 0 &&

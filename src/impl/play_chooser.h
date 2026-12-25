@@ -162,6 +162,10 @@ typedef struct PlayChooserStrategy {
   bool peg_nested;
   // PegArgs.first_win_intermediate.
   bool peg_first_win;
+  // Use either one, though not set above, where it was measured to help: with
+  // PLAY_CHOOSER_NESTING_MAX_BAG tiles in the bag or fewer and enough time.
+  bool peg_nested_auto;
+  bool peg_first_win_auto;
   // Assume the opponent's most harmful reply (PEG_OPP_PESSIMISTIC).
   bool peg_pessimistic;
   // Consider only the plays that leave at most
@@ -365,6 +369,9 @@ typedef struct PlayChooserReport {
   bool peg_partial;
   int peg_candidates;
   double peg_win_pct;
+  // Whether it nested, and whether its early stages were first-win.
+  bool peg_nested;
+  bool peg_first_win;
 
   // An endgame solve: its depth, whether that proved the value, and whether it
   // found the position won first (see endgame_win_first).

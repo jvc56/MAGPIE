@@ -576,6 +576,8 @@ enum {
   // The generations of the moves below that have no time limit.
   REPORT_MOVEGENS = 13400,
   PEG_REPORT_MOVEGENS = 100000,
+  // Enough for a pre-endgame with little in the bag to nest.
+  NESTING_MOVEGENS = 260000,
   // Enough to steer an inference by 100 racks and 2 rollouts, in a quarter.
   STEER_MOVEGENS = 30000,
   ENDGAME_REPORT_MOVEGENS = 16000,
@@ -760,6 +762,11 @@ static const char *const PEG_OPTIONS_CGP =
     "NOTArIZE1C2UN1/6ODAH2LA1/3TAHA2I2LED/2JUT4R2A1O/3G5P4D/3R3BrIEFING/"
     "3I5L4E/3K2DESYNES1M AEFGSTX/EEIOOST 370/341 0 -lex CSW21;";
 
+static const char *const PEG_FOUR_IN_BAG_CGP =
+    "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
+    "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
+    "12NaM/12ATE/13ST/14H AIIIIOO/CDEEPPS 361/397 0 -lex CSW24;";
+
 // The chooser reports how far its pre-endgame solves got, and each option of
 // the solver reaches it: on one thread the same budget of generations gives the
 // same solve, and each option another.
@@ -811,6 +818,54 @@ static void test_report_of_pre_endgames(void) {
     assert(report->peg_stages != reports[0].peg_stages ||
            report->peg_candidates != reports[0].peg_candidates ||
            completions[option_idx] != completions[0]);
+  }
+  config_destroy(config);
+}
+
+// On auto a pre-endgame nests, with first-win early stages, given little in the
+// bag and enough time. Each setting controls only its own.
+static void test_pre_endgame_nests_on_auto(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  Config *config = config_create_or_die(
+      "set -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  static const struct {
+    const char *cgp;
+    const char *options;
+    int bag_letters;
+    uint64_t movegens;
+    bool nested;
+    bool first_win;
+  } cases[] = {
+      {PEG_OPTIONS_CGP, "-pcpegnested auto -pcpegfirstwin auto", 2,
+       NESTING_MOVEGENS, true, true},
+      {PEG_OPTIONS_CGP, "-pcpegnested false -pcpegfirstwin auto", 2,
+       NESTING_MOVEGENS, false, true},
+      {PEG_OPTIONS_CGP, "-pcpegnested auto -pcpegfirstwin false", 2,
+       NESTING_MOVEGENS, true, false},
+      {PEG_OPTIONS_CGP, "-pcpegnested auto -pcpegfirstwin auto", 2,
+       PEG_REPORT_MOVEGENS, false, false},
+      {PEG_FOUR_IN_BAG_CGP, "-pcpegnested auto -pcpegfirstwin auto", 4,
+       NESTING_MOVEGENS, false, false},
+  };
+  GameTimer game_timer;
+  game_timer_reset(&game_timer, 0.0);
+  for (size_t case_idx = 0; case_idx < sizeof(cases) / sizeof(cases[0]);
+       case_idx++) {
+    load_and_exec_config_or_die(config, cases[case_idx].cgp);
+    Game *game = config_get_game(config);
+    assert(peg_compute_bag_size(game) == cases[case_idx].bag_letters);
+    PlayChooserStrategy strategy =
+        strategy_with_options(config, cases[case_idx].options, 0);
+    strategy.num_threads = 1;
+    strategy.game_timer = &game_timer;
+    Move move;
+    const PlayChooserReport report = choose_and_report(
+        &strategy, game, cases[case_idx].movegens, &move, NULL);
+    assert(report.eval == PLAY_CHOOSER_EVAL_PEG && !report.fell_back);
+    assert(report.peg_nested == cases[case_idx].nested);
+    assert(report.peg_first_win == cases[case_idx].first_win);
   }
   config_destroy(config);
 }
@@ -877,11 +932,7 @@ static void test_peg_all_plays_where_none_leaves_few(void) {
   }
   Config *config = config_create_or_die(
       "set -s1 equity -s2 equity -r1 all -r2 all -threads 1");
-  load_and_exec_config_or_die(
-      config,
-      "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
-      "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
-      "12NaM/12ATE/13ST/14H AIIIIOO/CDEEPPS 361/397 0 -lex CSW24;");
+  load_and_exec_config_or_die(config, PEG_FOUR_IN_BAG_CGP);
   Game *game = config_get_game(config);
   assert(peg_compute_bag_size(game) == 4);
   PlayChooserStrategy strategy =
@@ -907,6 +958,8 @@ static void assert_same_search(const PlayChooserStrategy *left,
   assert(left->peg_scenario_stride == right->peg_scenario_stride);
   assert(left->peg_nested == right->peg_nested);
   assert(left->peg_first_win == right->peg_first_win);
+  assert(left->peg_nested_auto == right->peg_nested_auto);
+  assert(left->peg_first_win_auto == right->peg_first_win_auto);
   assert(left->peg_pessimistic == right->peg_pessimistic);
   assert(left->peg_limit_tiles_left == right->peg_limit_tiles_left);
   assert(left->endgame_win_first == right->endgame_win_first);
@@ -956,6 +1009,7 @@ static void test_own_settings(void) {
   assert(automatic.sim_use_census_rollout && automatic.sim_census_rollout_auto);
   assert(!automatic.sim_lamc_args.enabled && !automatic.sim_rlamc_args.enabled);
   assert(!automatic.peg_nested && !automatic.peg_first_win);
+  assert(automatic.peg_nested_auto && automatic.peg_first_win_auto);
   assert(!automatic.peg_pessimistic && !automatic.peg_limit_tiles_left);
   assert(!automatic.endgame_win_first);
   assert(!automatic.clock_rules.stop_early);
@@ -1007,6 +1061,7 @@ static void test_own_settings(void) {
   assert(on.pre_endgame_eval == PLAY_CHOOSER_EVAL_PEG);
   assert(on.sim_bag_cycle && on.sim_finish_endgame && on.use_book);
   assert(on.peg_nested && on.peg_first_win && on.peg_pessimistic);
+  assert(!on.peg_nested_auto && !on.peg_first_win_auto);
   assert(!on.peg_limit_tiles_left && on.endgame_win_first);
   PlayChooserStrategy off = strategy_with_options(
       config,
@@ -1025,6 +1080,7 @@ static void test_own_settings(void) {
   assert(off.pre_endgame_eval == PLAY_CHOOSER_EVAL_SIM);
   assert(!off.sim_bag_cycle && !off.sim_finish_endgame && !off.use_book);
   assert(!off.peg_nested && !off.peg_first_win && !off.peg_pessimistic);
+  assert(!off.peg_nested_auto && !off.peg_first_win_auto);
   assert(off.peg_limit_tiles_left && !off.endgame_win_first);
   const PlayChooserStrategy numbers = strategy_with_options(
       config,
@@ -2916,6 +2972,7 @@ void test_play_chooser(void) {
   test_report_of_sims();
   test_sims_by_clock_rules();
   test_report_of_pre_endgames();
+  test_pre_endgame_nests_on_auto();
   test_pre_endgame_runs_on();
   test_endgame_best_play_changed();
   test_peg_all_plays_where_none_leaves_few();

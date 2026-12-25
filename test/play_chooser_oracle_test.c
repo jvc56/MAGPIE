@@ -1163,7 +1163,7 @@ static void *pco_worker(void *arg) {
       const PlayChooserStrategy *strategy = &shared->arms[arm_idx].strategy;
       if (run->report.eval == PLAY_CHOOSER_EVAL_PEG && !run->report.fell_back) {
         const Move *final_play =
-            pco_peg_get_play_at(&record, strategy->peg_first_win, INT64_MAX);
+            pco_peg_get_play_at(&record, run->report.peg_first_win, INT64_MAX);
         run->replayed =
             final_play != NULL &&
             compare_moves_without_equity(final_play, &chosen, true) == -1;
@@ -1175,7 +1175,7 @@ static void *pco_worker(void *arg) {
             continue;
           }
           const Move *play = pco_peg_get_play_at(
-              &record, strategy->peg_first_win,
+              &record, run->report.peg_first_win,
               start_ns + (int64_t)(at_seconds / num_threads * 1.0e9));
           MoveList *static_list = move_list_create(1);
           choices[num_choices++] = (PcoChoice){
