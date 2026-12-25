@@ -1,7 +1,29 @@
 # Plan: make PlayChooser as strong as possible
 
-Written 2026-12-24. Nothing in this plan has been built, and none of its strength
-tests have been run.
+Written 2026-12-24.
+
+## Status
+
+**Not started.** The plan is final, but work begins only when the owner of the PR says so.
+To build it, read all of this file first, then start from
+[Guide for whoever builds this](#guide-for-whoever-builds-this).
+
+| Step | State | Result |
+|---|---|---|
+| 1. Fixes, tools and speed | Not started | |
+| 2. Pre-endgame and endgame | Not started | |
+| 3. Inference | Not started | |
+| 4. LAMC | Not started | |
+| 5. Sim size | Not started | |
+| 6. RLAMC | Not started | |
+| 7. Opening book | Not started | |
+| 8. Clock | Not started | |
+| 9. Final check | Not started | |
+| 10. MAGPIEdx | Not started | |
+
+Update this table in the same commit as each step's work, with the numbers that decided it.
+
+## What this is for
 
 PlayChooser picks a computer player's move. For each move it decides how long to
 think and whether to sim or to solve the position. Autoplay uses it for timed games,
@@ -666,7 +688,7 @@ early is worth only what later moves gain from it.
 
   | Part | Choices |
   |---|---|
-  | Stopping | Never; when the rest are shown to be worse; also when they can't be better by more than 0.1, or 0.25; #637's rule |
+  | Stopping | Never; when the rest are shown to be worse; also when they can't be better by more than 0.1, or 0.25; [#637's rule](#637s-stopping-rule) |
   | Decided games | As the others; or a margin of 0.25; or half a slice; or both |
   | Running on | Never; up to 2 slices; up to 3 |
   | Split | Even; 1.25 or 1.5 times as much for sims at bags 5-12; the same for the pre-endgame; or 5% of the clock kept for one hard endgame, with three quarters of what is left at the first endgame move going to that move |
@@ -835,6 +857,162 @@ This does not include writing the code, review or CI.
 | Measuring the belief network's strength | It exists only on the GUI branch, and the tests here have no human opponents. It guesses people better (+0.38 to +0.62 bits) and MAGPIE worse |
 | Weighting the pre-endgame solver by MAGPIE's own inference | On main the solver treats all unseen tiles as equally likely and has no input for this. The GUI branch has one, used only with the belief network. It could help at bags 1-4, but its strength would need its own test |
 | MAGPIEdx's time limit for challenge decisions | It is a fixed 5 s, only spent on phonies |
+
+## Guide for whoever builds this
+
+This section holds what the rest of the plan takes for granted. `AGENTS.md` has the
+project's rules for building, style and CI.
+
+### Settled, not to be reopened
+
+- **Everything stays in this one PR,** apart from the companion for `gui-plan`.
+- **The full set of tests is wanted,** at about 40 hours. Shorter versions were offered and
+  turned down.
+- **A review's items 1 to 7** ([comment](https://github.com/jvc56/MAGPIE/pull/1152#issuecomment-8046269606))
+  are built into steps 2, 4, 5 and 8. Its item 8, splitting the PR, was declined.
+- **The bars and rules in each step** were set before any result. Change one only before that
+  step's results are seen, and say so here.
+
+### First moves
+
+1. Check out `play-chooser-decisions`, in a worktree of its own. Merge main if it has moved.
+   If that changes sims, solvers or inference, note the new commit under "Starting point".
+2. Fetch the data (see "Data" below).
+3. Close #1148 with a reply saying where each of its points went (see "Pull requests").
+4. Do step 1 in the order below, a commit or more for each line, with tests.
+5. Work through the steps in order. Each one's settings feed the next.
+
+### Order inside step 1
+
+Each line works on its own and changes no choice PlayChooser makes unless it says so.
+
+1. One function that fills in a `PlayChooserStrategy`, used by autoplay.
+2. PlayChooser's own settings. Ordinary ones stop counting. **Changes choices** for commands
+   that set those.
+3. The fixes for the bag, phony tiles and the inference limit, and the opening book moved
+   inside with `-pcbook` off until step 7. **The first three change choices.**
+4. From #1148: sizes that follow the generations left, and LAMC's share taken off only where
+   LAMC searches. **Changes choices** with `-movebudget` or LAMC.
+5. Budget-only mode, and the increment as an input.
+6. The report of what PlayChooser did.
+7. Soft and hard limits, the margin for every play, and resuming a pre-endgame. All off.
+8. The test tools, then the measurements.
+
+### Where the code is
+
+| What | Where |
+|---|---|
+| Choosing a move, from start to end | `play_chooser_choose_move_for_game` in `src/impl/play_chooser.c` |
+| Even split | `play_chooser_get_seconds_for_move`, `play_chooser_estimated_plays_remaining` |
+| Solver by bag | `play_chooser_get_eval_for_phase` |
+| Sim, inference and steering | `play_chooser_run_sim`, `play_chooser_infer_previous_move`, `PLAY_CHOOSER_STEER_BUDGET_FRACTION` |
+| Sim sizes | `PLAY_CHOOSER_SIM_LEVELS`, `play_chooser_get_sim_size` |
+| Pre-endgame and endgame calls | `play_chooser_run_peg`, `play_chooser_run_endgame` |
+| Challenge decisions, which keep today's searches | `play_chooser_decide_challenge`, `play_chooser_evaluate_position` |
+| Every PlayChooser input | `PlayChooserStrategy` in `src/impl/play_chooser.h` |
+| Filling it in for autoplay | the `play_chooser_strategies` loop in `src/impl/config.c`; clocks and threads in `game_runner_create_play_choosers` in `src/impl/autoplay.c` |
+| A setting with a form for each player | follow `-poolshift`, `-poolshift1` and `-poolshift2` in `src/impl/config.c`, and add the help and the save to `settings.txt` |
+| When a sim stops | `bai_update_threshold`, `bai_find_arm_is_contender`, `bai_arm_is_close_to_astar` (the margin for similar plays) and `bai_paired_z_with_head_start` in `src/impl/bai.h`; `BAIPruneOptions` in `src/def/bai_defs.h` |
+| Expected rollouts, for the census | `simmer_expected_rollouts` in `src/impl/random_variable.c` |
+| Pre-endgame options | `PegArgs` in `src/impl/peg.h`. The `peg` command's own values, which "Nested" copies, are in the last `peg_args_fill` call before `config_peg` in `src/impl/config.c`, with `PEG_NESTED_DEFAULT_CAND_CAPS` |
+| Real bag count | `peg_compute_bag_size` in `src/impl/peg.h` |
+| Opening book in autoplay | `game_runner->books` in `src/impl/autoplay.c`; `opening_book_matches_game` and `opening_book_lookup` in `src/ent/opening_book.h` |
+| Counters a test can read | `play_chooser_benchmark_get` |
+| Unit tests | `playchooser` and `playchooserfixed`, in `test/play_chooser_test.c` |
+
+### What to take from other branches
+
+| From | Take | Leave |
+|---|---|---|
+| `835c95662` on `gui-plan` (#1112) | Only `play_chooser_get_eval_for_phase`, which uses the real bag, and its test | The rest of that large commit |
+| `f19352120` on `play-chooser-rlamc` (#1148) | All of it: sizes by generations left, LAMC's share, and the test with 40 threads and with 15,000 generations | |
+| `63da2d0ba` on the same branch | The RLAMC sim: 15 x 4, 15 rollouts a play, and LAMC's and RLAMC's defaults (`play_chooser_set_own_rlamc_args`) | Turning it on by itself at 60 ts, which step 6 decides, and `sim_search_fixed`, which `-pcrlamc` replaces |
+| `timemanager-spend-down` (#637) | The stopping rule below, as an idea | The code |
+
+These touch the same lines as #1150 and #1151, so expect conflicts in `play_chooser.c`.
+
+#### #637's stopping rule
+
+A sim stops at the first check at which all three hold: it has made at least 100,000 move
+generations, its best play was the same at the last two checks, and no other play is within
+the two-sided 99% range of the best. Checks came every 256 rollouts. It is described under
+"Rule of Zero" in `notes/TIME_MANAGER.md` on its branch.
+
+### Test tools to build
+
+`pcoracle` (`test/play_chooser_oracle_test.c`, on demand) is the base. Today its arms set
+only plays, plies and minimum rollouts, all on one thread, with bags of 5 to 86, static play
+before each position and no inference. It needs:
+
+- **Arms that set any of PlayChooser's own settings,** and one where it decides everything.
+- **Bags 0 to 86,** with the pre-endgame and endgame solvers, and several threads an arm.
+- **Positions with a past:** the last 4 turns played by a sim, and each arm told all of the
+  opponent's plays in them.
+- **The two judges of step 2,** the worst-case one, and the endgame one.
+- **Recording:** the best play and how close the others are as a search goes on.
+- **One line a position,** with everything needed to work out the result again: position,
+  bag, spread, and for each arm its play, value, time planned and used, time left for the
+  sim, rollouts, and whether LAMC, RLAMC, the inference, steering and the census ran.
+- **A script** in `scripts/` that turns those lines into gains, errors by position and the
+  step's verdict, and that replays clock rules for step 8. Test it on made-up results with a
+  known answer before using it.
+
+**Details the steps leave open.** These are defaults. The pilots may change them, before the
+results they affect are seen.
+
+| Detail | Value |
+|---|---|
+| The sims that play the 4 turns before a position | 15 x 2, 1,000 rollouts |
+| Rollouts a play for the ordinary judge | 3,000, to the end of the game, on shared draws; 20,000 where step 8 says so |
+| A close pre-endgame | The best play wins 5 to 95% by the solver's quick first pass, so that no setting under test picks the positions |
+| The very short sim inside step 2's playouts | 15 x 2, 300 rollouts |
+| Checks while recording a sim | 20 a slice, evenly spaced |
+| Recorded games, for step 8's replay and for how often each kind of move comes up | 500 games of sims of 15 x 2 and 1,000 rollouts against themselves |
+| Positions for each step | Its own range, so that no step reuses another's by accident: `PCO_FIRST` starts at 100,000 times the step number. Extra runs carry on from where the first ended |
+
+### Running the tests
+
+- **Build:** `make magpie_test BUILD=no_pgo_release -j 2`. Use the same binary for all the
+  arms of a comparison, and note its commit.
+- **Data:** `./download_data.sh`, then `./convert_lexica.sh`. `NWL23.wmp` must exist, because
+  without it sims are much slower. Step 7 also needs `./download_data.sh --book` (1.3 GB). A
+  worktree has no `data/` or `testdata/` of its own; link both to the main checkout's.
+- **A sim run,** as it works today:
+
+  ```bash
+  PCO_ARMS=15:2,30:4 PCO_BUDGET=4 PCO_MIN_BAG=5 PCO_MAX_BAG=12 \
+    PCO_FIRST=500000 PCO_POSITIONS=500 PCO_JUDGE=3000 PCO_SECONDS=3000 \
+    ./bin/magpie_test pcoracle > step5-bag5-12-4ts-part1.txt
+  ```
+
+- **Under an hour a part.** `PCO_SECONDS` stops new positions from starting. Go on from the
+  first position not done. Before each long run, time a few positions and work out how long
+  the rest will take.
+- **Memory:** the laptop has 15 GB, with an editor open. Check `free -g`, then cap the run
+  well below what is available, so that only the test dies:
+  `systemd-run --user --scope -p MemoryMax=5G -p MemorySwapMax=0 <command>`. Run one heavy job
+  at a time. If 12 positions at once do not fit, lower `PCO_THREADS`.
+- **Nothing else running:** times are part of the result. Don't build or test during a run.
+- **Logs:** keep every raw log outside `/tmp`, and say in the step's comment which commit made
+  it. Earlier figures here can't be checked because their logs were lost.
+
+### Finishing a step
+
+1. Work out the verdict with the step's own rule, and set the default it decides.
+2. Update the status table above, and the sections the result changes.
+3. Run `python3 format.py --write`, the tests named above, and the checks in `AGENTS.md`.
+4. Push, post a comment on the PR with the results, those that showed no gain included, and
+   update the PR's description.
+5. Go on to the next step. Stop for the owner only if a result breaks an assumption that
+   later steps rest on, or if step 9 does not come out ahead.
+
+### MAGPIEdx, for step 10
+
+On `gui-plan`: `impl_choose` and `config_fill_play_chooser_strategy` in `src/impl/config.c`
+are the `choose` command. The app builds its request in `gui/src/play.rs`
+(`AnalysisRequest::Choose`), where it also guesses the search and fakes the increment by
+raising the clock's total. Its limits and settings are in `gui/src/state.rs`. Changing what a
+saved setting means needs a new `SETTINGS_VERSION` there.
 
 ## Limits
 
