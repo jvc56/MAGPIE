@@ -206,6 +206,8 @@ enum {
   BAI_MANY_WINNING_ARMS = 15,
   // For test_bai_similar_arms_that_differ_later.
   BAI_LATE_ARMS = 2,
+  // For test_bai_paired_z_equal_samples.
+  BAI_EQUAL_SAMPLES = 40,
   BAI_LATE_SAME = 100,
   BAI_LATE_SAMPLES = 500,
 };
@@ -828,6 +830,42 @@ void test_bai_paired_z(void) {
   thread_control_destroy(thread_control);
 }
 
+// Samples that are all equal have no variance, though the rounding of their
+// sums can leave a trace of one. Two or three of them are never enough to rule
+// an arm out.
+static void test_bai_paired_z_equal_samples(void) {
+  const double values[] = {0.0, 1.0 / 3.0, 0.5, 2.0 / 3.0, 0.1, 0.7, 1.0};
+  const int num_values = sizeof(values) / sizeof(values[0]);
+  ThreadControl *thread_control = thread_control_create();
+  BAIResult *bai_result = bai_result_create();
+  double folded[BAI_EQUAL_SAMPLES];
+  for (int astar_idx = 0; astar_idx < num_values; astar_idx++) {
+    for (int arm_idx = 0; arm_idx < num_values; arm_idx++) {
+      for (int num_samples = 2; num_samples <= BAI_EQUAL_SAMPLES;
+           num_samples++) {
+        BAISyncData *sync_data =
+            bai_sync_data_create(bai_result, thread_control, 2);
+        bai_sync_data_enable_paired(sync_data);
+        sync_data->unit_samples = true;
+        for (int sample_idx = 0; sample_idx < num_samples; sample_idx++) {
+          paired_test_fold(sync_data, 0, values[astar_idx], folded);
+          paired_test_fold(sync_data, 1, values[arm_idx], folded);
+        }
+        sync_data->num_total_samples_completed = 2 * (uint64_t)num_samples;
+        // Other arms' samples give the variance to go by.
+        sync_data->arm_data[0].var = 0.1;
+        sync_data->arm_data[1].var = 0.1;
+        assert(bai_paired_z(sync_data, 0, 1) ==
+               bai_unpaired_z(sync_data, &sync_data->arm_data[0], num_samples,
+                              &sync_data->arm_data[1], num_samples));
+        bai_sync_data_destroy(sync_data);
+      }
+    }
+  }
+  bai_result_destroy(bai_result);
+  thread_control_destroy(thread_control);
+}
+
 // Two arms that share nearly all of their luck, with more samples each than
 // the paired statistics keep, and a true gap of 0.00002, far too small to
 // resolve. Taking the variances from every sample and the covariance from
@@ -1095,6 +1133,7 @@ void test_bai(void) {
     test_bai_round_size();
     test_bai_paired_z();
     test_bai_paired_z_correlated();
+    test_bai_paired_z_equal_samples();
     test_bai_near_certain_wins();
     test_bai_similar_arms();
     test_bai_similar_arms_that_differ_later();

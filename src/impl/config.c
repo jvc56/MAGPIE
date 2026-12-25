@@ -5816,8 +5816,14 @@ static void config_load_prune_options_from(const Config *config,
                                            ErrorStack *error_stack) {
   config_load_percent(config, tokens->certain_margin,
                       &prune_options->certain_margin, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
   config_load_percent(config, tokens->similar_margin,
                       &prune_options->similar_margin, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
   config_load_uint64(config, tokens->similar_samples, 1,
                      &prune_options->similar_samples, error_stack);
 }
@@ -5827,11 +5833,15 @@ static void config_load_prune_options_from(const Config *config,
 static void config_load_prune_options(Config *config, ErrorStack *error_stack) {
   config_load_prune_options_from(config, &config_prune_tokens,
                                  &config->prune_options, error_stack);
-  for (int player_index = 0; player_index < 2; player_index++) {
+  for (int player_index = 0;
+       player_index < 2 && error_stack_is_empty(error_stack); player_index++) {
     BAIPruneOptions *player_options =
         &config->player_prune_options[player_index];
     config_load_prune_options_from(config, &config_prune_tokens, player_options,
                                    error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      return;
+    }
     config_load_prune_options_from(config,
                                    &config_player_prune_tokens[player_index],
                                    player_options, error_stack);

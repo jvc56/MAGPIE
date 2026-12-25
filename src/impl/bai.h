@@ -41,6 +41,11 @@
 // stopping threshold, and so no confidence level of its own.
 #define BAI_DEFAULT_DELTA 0.01
 
+// What rounding can add to the paired variance of two arms, in units of
+// 1 / BAI_FIXED_POINT_SCALE over the samples of each (see
+// bai_paired_z_with_head_start).
+#define BAI_PAIRED_ROUNDING_UNITS 4.0
+
 // A mean of samples in [0, 1] beyond these is too close to the end of the
 // range for its samples' variance to be trusted (see bai_arm_unit_variance).
 #define BAI_UNIT_LOW_MEAN 0.05
@@ -882,9 +887,10 @@ static inline double bai_paired_prefix_sum(const int64_t *prefix_array,
 // they are a valid covariance, and since m is at most n_a and n_b, the
 // variance above can't be negative. Mixing in variances from more samples
 // than the covariance saw could make it negative for strongly correlated
-// arms. If the estimate still isn't positive (too few pairs, or a difference
-// that never varied), this falls back to bai_unpaired_z, which ignores the
-// shared luck and so never overstates the evidence.
+// arms. If the estimate still isn't more than the rounding of the sums could
+// make it (too few pairs, or a difference that never varied), this falls back
+// to bai_unpaired_z, which ignores the shared luck and so never overstates the
+// evidence.
 //
 // For samples in [0, 1], the variance also has what each arm has not shown yet
 // (see bai_arm_unseen_variance), and Z allows for how few pairs there are.
@@ -938,7 +944,12 @@ bai_paired_z_with_head_start(const BAISyncData *bai_sync_data,
                2.0 * covariance * (double)common_ordinals /
                    (astar_num_samples * arm_num_samples);
   }
-  if (!(variance > 0.0)) {
+  // Each sum is off by at most half a unit a pair, so each variance above and
+  // the covariance are by under two units.
+  const double rounding = BAI_PAIRED_ROUNDING_UNITS /
+                          (double)BAI_FIXED_POINT_SCALE *
+                          (1.0 / astar_num_samples + 1.0 / arm_num_samples);
+  if (!(variance > rounding)) {
     BAIArmDatum raised_astar_datum = *astar_arm_datum;
     raised_astar_datum.mean += head_start;
     return bai_unpaired_z(bai_sync_data, &raised_astar_datum, astar_num_samples,
