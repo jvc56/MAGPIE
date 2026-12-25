@@ -779,6 +779,10 @@ void peg_cand_outcomes_destroy_array(PegCandOutcomes *arr, int n);
 // will compute, rather than the raw (unadjusted) bag_get_letters count.
 int peg_compute_bag_size(const Game *game);
 
+// The default PegArgs.nested_cand_caps of a timed solve with nesting on, and
+// how many there are.
+const int *peg_get_default_nested_cand_caps(int *num_caps);
+
 // The fraction of get_search_memory_budget_base() for the endgame table of a
 // solve with n_workers scratch workers, given PegArgs.tt_fraction_of_mem, where
 // at most max_tables minimum-size tables fit a bounded budget. 0 for no table.

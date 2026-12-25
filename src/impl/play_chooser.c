@@ -129,6 +129,12 @@ static const double PLAY_CHOOSER_STEER_BUDGET_FRACTION = 0.25;
 // Steering with less time than this could value no racks.
 static const double PLAY_CHOOSER_MIN_STEER_SECONDS = 0.001;
 static const double PLAY_CHOOSER_MIN_ENDGAME_BUDGET_SECONDS = 0.25;
+// With PlayChooserStrategy.peg_limit_tiles_left, the most tiles a play may
+// leave in the bag, as for the peg command.
+enum { PLAY_CHOOSER_PEG_MAX_TILES_LEFT = 1 };
+// The share of an endgame's time that finds out whether it is won, with
+// PlayChooserStrategy.endgame_win_first.
+static const double PLAY_CHOOSER_WIN_FIRST_SHARE = 1.0 / 3.0;
 // Hold back enough clock for static fallbacks and solver teardown. During
 // overtime, also reserve one percent of the penalty period so normal timing
 // jitter cannot start the next period.
@@ -514,6 +520,16 @@ void play_chooser_strategy_apply_settings(PlayChooserStrategy *strategy,
   strategy->endgame_plies = play_chooser_settings_get_int(
       settings, PLAY_CHOOSER_SETTING_PC_ENDGAME_PLIES);
   strategy->peg_scenario_stride = 0;
+  strategy->peg_nested = play_chooser_settings_get_switch(
+      settings, PLAY_CHOOSER_SETTING_PC_PEG_NESTED, /*auto_value=*/false);
+  strategy->peg_first_win = play_chooser_settings_get_switch(
+      settings, PLAY_CHOOSER_SETTING_PC_PEG_FIRST_WIN, /*auto_value=*/false);
+  strategy->peg_pessimistic = play_chooser_settings_get_switch(
+      settings, PLAY_CHOOSER_SETTING_PC_PEG_PESS, /*auto_value=*/false);
+  strategy->peg_limit_tiles_left = !play_chooser_settings_get_switch(
+      settings, PLAY_CHOOSER_SETTING_PC_PEG_ALL, /*auto_value=*/true);
+  strategy->endgame_win_first = play_chooser_settings_get_switch(
+      settings, PLAY_CHOOSER_SETTING_PC_WIN_FIRST, /*auto_value=*/false);
   strategy->sim_max_candidates =
       play_chooser_settings_get_int(settings, PLAY_CHOOSER_SETTING_PC_PLAYS);
   strategy->sim_plies =
@@ -1202,6 +1218,83 @@ static bool play_chooser_run_endgame(
 static double play_chooser_get_spread(const Game *game);
 static double play_chooser_get_final_spread(const Game *game);
 
+// Whether the endgame solve that filled in the chooser's results proved its
+// value, rather than stop at a depth.
+static bool play_chooser_endgame_is_solved(const PlayChooser *play_chooser) {
+  return endgame_results_get_depth(play_chooser->endgame_results,
+                                   ENDGAME_RESULT_BEST) >= MAX_VARIANT_LENGTH;
+}
+
+static bool play_chooser_run_move_endgame(PlayChooser *play_chooser,
+                                          const Game *game,
+                                          double budget_seconds,
+                                          bool only_winner, Move *out_move,
+                                          int32_t *out_value,
+                                          ErrorStack *error_stack) {
+  const PlayChooserStrategy *strategy = &play_chooser->strategy;
+  return play_chooser_run_endgame(
+      strategy, &play_chooser->endgame_ctx, play_chooser->endgame_results,
+      play_chooser_get_endgame_tt(play_chooser), game,
+      play_chooser_get_num_threads(strategy), budget_seconds,
+      /*external_thread_control=*/NULL, /*use_window=*/only_winner,
+      /*window_alpha=*/-1, /*window_beta=*/1, out_move, out_value, error_stack);
+}
+
+// Chooses the endgame play in game within budget_seconds, zero for no limit.
+// With endgame_win_first, part of the time finds out whether the position is
+// won. If it is, a solve for the most spread takes the rest, and the winning
+// play stands unless that finishes: until then it might prefer a play that
+// does not win. Otherwise the rest is an ordinary solve.
+static bool play_chooser_choose_endgame_move(PlayChooser *play_chooser,
+                                             const Game *game,
+                                             double budget_seconds,
+                                             Move *out_move,
+                                             ErrorStack *error_stack) {
+  const PlayChooserStrategy *strategy = &play_chooser->strategy;
+  if (!strategy->endgame_win_first ||
+      play_chooser_get_endgame_plies(strategy) < MAX_VARIANT_LENGTH) {
+    return play_chooser_run_move_endgame(play_chooser, game, budget_seconds,
+                                         /*only_winner=*/false, out_move,
+                                         /*out_value=*/NULL, error_stack);
+  }
+  Timer timer;
+  ctimer_start(&timer);
+  const uint64_t movegens_left =
+      movegen_budget_get_left(gen_get_movegen_budget());
+  MovegenBudgetShare movegen_share;
+  gen_start_movegen_budget_share(
+      &movegen_share,
+      movegens_left == UINT64_MAX
+          ? 0
+          : (uint64_t)((double)movegens_left * PLAY_CHOOSER_WIN_FIRST_SHARE) +
+                1);
+  Move winning_move;
+  int32_t value = 0;
+  const bool searched = play_chooser_run_move_endgame(
+      play_chooser, game, budget_seconds * PLAY_CHOOSER_WIN_FIRST_SHARE,
+      /*only_winner=*/true, &winning_move, &value, error_stack);
+  gen_end_movegen_budget_share(&movegen_share);
+  if (!error_stack_is_empty(error_stack)) {
+    return false;
+  }
+  const bool won = searched && play_chooser_endgame_is_solved(play_chooser) &&
+                   play_chooser_get_spread(game) + (double)value > 0.0;
+  const double seconds_left =
+      budget_seconds > 0.0
+          ? fmax(budget_seconds - ctimer_elapsed_seconds(&timer),
+                 PLAY_CHOOSER_MIN_MOVE_BUDGET_SECONDS)
+          : 0.0;
+  const bool chose = play_chooser_run_move_endgame(
+      play_chooser, game, seconds_left, /*only_winner=*/false, out_move,
+      /*out_value=*/NULL, error_stack);
+  if (won && error_stack_is_empty(error_stack) &&
+      !(chose && play_chooser_endgame_is_solved(play_chooser))) {
+    move_copy(out_move, &winning_move);
+    return true;
+  }
+  return chose;
+}
+
 // The value of one challenge branch. `valid` distinguishes a genuine
 // evaluation from one that could not be produced (e.g. a PEG solve that
 // finished no candidate before a severe deadline) -- an explicit signal
@@ -1316,40 +1409,55 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
       greedy_only ? NULL : play_chooser_copy_with_known_rack(game);
   ThreadControl *thread_control = thread_control_create();
   thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
+  const bool nested = !greedy_only && strategy->peg_nested;
+  const bool pessimistic = !greedy_only && strategy->peg_pessimistic;
+  int num_nested_cand_caps = 0;
+  const int *nested_cand_caps =
+      peg_get_default_nested_cand_caps(&num_nested_cand_caps);
   PegArgs peg_args = {0};
-  peg_args_fill(known_game != NULL ? known_game : game,
-                thread_control, /*num_threads=*/
-                num_threads > 0 ? num_threads : 1,
-                /*time_budget_seconds=*/budget_seconds, /*max_stage=*/0,
-                greedy_only, /*stage_top_k=*/NULL, /*num_stages=*/0,
-                /*inner_top_k=*/0, PEG_OPP_RATIONAL,
-                strategy->peg_scenario_stride, /*nested_enabled=*/false,
-                /*nested_cand_cap=*/0, /*nested_cand_caps=*/NULL,
-                /*nested_n_cand_caps=*/0, /*nested_stride=*/0,
-                /*nested_strides_by_bag=*/NULL,
-                /*nested_n_strides_by_bag=*/0,
-                /*nested_emptier_ply_cap=*/0, /*nested_max_depth=*/0,
-                /*nested_score_actual=*/false,
-                /*nested_pessimistic=*/false,
-                /*disable_best_reply_shortcuts=*/false, /*first_win=*/false,
-                /*early_cutoff=*/false,
-                /*opp_rack_known=*/known_game != NULL,
-                /*first_win_intermediate=*/false,
-                /*skip_noncutting_stages=*/false,
-                /*final_stage_cutoff=*/false,
-                /*eval_bag_order=*/NULL, /*eval_bag_order_len=*/0,
-                /*limit_tiles_left=*/false, /*max_tiles_left=*/0,
-                /*only_moves=*/NULL, /*n_only_moves=*/0,
-                /*protect_moves=*/NULL, /*n_protect_moves=*/0,
-                /*include_per_scenario=*/false, /*on_stage_start=*/NULL,
-                /*on_cand_done=*/
-                benchmarking ? play_chooser_benchmark_peg_candidate_done : NULL,
-                /*on_scenario_done=*/NULL,
-                /*user_data=*/benchmarking ? &benchmark_context : NULL,
-                /*poll=*/NULL, /*shared_endgame_tt=*/NULL, /*checkpoint=*/NULL,
-                /*resume=*/false, &peg_args);
+  peg_args_fill(
+      known_game != NULL ? known_game : game, thread_control, /*num_threads=*/
+      num_threads > 0 ? num_threads : 1,
+      /*time_budget_seconds=*/budget_seconds, /*max_stage=*/0, greedy_only,
+      /*stage_top_k=*/NULL, /*num_stages=*/0,
+      /*inner_top_k=*/0, pessimistic ? PEG_OPP_PESSIMISTIC : PEG_OPP_RATIONAL,
+      strategy->peg_scenario_stride, /*nested_enabled=*/nested,
+      /*nested_cand_cap=*/0, nested ? nested_cand_caps : NULL,
+      nested ? num_nested_cand_caps : 0, /*nested_stride=*/0,
+      /*nested_strides_by_bag=*/NULL,
+      /*nested_n_strides_by_bag=*/0,
+      /*nested_emptier_ply_cap=*/0, nested ? PEG_NESTED_DEFAULT_DEPTH : 0,
+      /*nested_score_actual=*/nested,
+      /*nested_pessimistic=*/nested && pessimistic,
+      /*disable_best_reply_shortcuts=*/false, /*first_win=*/false,
+      /*early_cutoff=*/false,
+      /*opp_rack_known=*/known_game != NULL,
+      /*first_win_intermediate=*/!greedy_only && strategy->peg_first_win,
+      /*skip_noncutting_stages=*/false,
+      /*final_stage_cutoff=*/false,
+      /*eval_bag_order=*/NULL, /*eval_bag_order_len=*/0,
+      /*limit_tiles_left=*/!greedy_only && strategy->peg_limit_tiles_left,
+      PLAY_CHOOSER_PEG_MAX_TILES_LEFT,
+      /*only_moves=*/NULL, /*n_only_moves=*/0,
+      /*protect_moves=*/NULL, /*n_protect_moves=*/0,
+      /*include_per_scenario=*/false, /*on_stage_start=*/NULL,
+      /*on_cand_done=*/
+      benchmarking ? play_chooser_benchmark_peg_candidate_done : NULL,
+      /*on_scenario_done=*/NULL,
+      /*user_data=*/benchmarking ? &benchmark_context : NULL,
+      /*poll=*/NULL, /*shared_endgame_tt=*/NULL, /*checkpoint=*/NULL,
+      /*resume=*/false, &peg_args);
   PegResult peg_result = {0};
   peg_solve(&peg_args, &peg_result, error_stack);
+  if (peg_args.limit_tiles_left &&
+      error_stack_top(error_stack) == ERROR_STATUS_PEG_EMPTY_NO_MOVES) {
+    // No play leaves that few tiles, which the solver finds out at once.
+    error_stack_reset(error_stack);
+    peg_result_destroy(&peg_result);
+    peg_result = (PegResult){0};
+    peg_args.limit_tiles_left = false;
+    peg_solve(&peg_args, &peg_result, error_stack);
+  }
   if (benchmarking) {
     uint64_t final_scenarios = 0;
     for (int cand_idx = 0; cand_idx < peg_result.n_top_cands; cand_idx++) {
@@ -1433,12 +1541,8 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
         /*out_simulated=*/NULL, &inferred, error_stack);
     break;
   case PLAY_CHOOSER_EVAL_ENDGAME:
-    chose_move = play_chooser_run_endgame(
-        strategy, &play_chooser->endgame_ctx, play_chooser->endgame_results,
-        play_chooser_get_endgame_tt(play_chooser), game,
-        play_chooser_get_num_threads(strategy), budget_seconds,
-        /*external_thread_control=*/NULL, /*use_window=*/false, 0, 0, out_move,
-        NULL, error_stack);
+    chose_move = play_chooser_choose_endgame_move(
+        play_chooser, game, budget_seconds, out_move, error_stack);
     break;
   case PLAY_CHOOSER_EVAL_PEG:
     // Selecting the actual play: run the full cascade so the halving stages'

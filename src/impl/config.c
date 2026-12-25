@@ -1461,6 +1461,27 @@ static const char
         [PLAY_CHOOSER_SETTING_PC_PEG] =
             "Sets whether PlayChooser solves pre-endgames. False sims them "
             "instead.",
+        [PLAY_CHOOSER_SETTING_PC_PEG_NESTED] =
+            "Sets whether PlayChooser's pre-endgame solver nests. It then "
+            "looks ahead again after plays that leave tiles in the bag. Auto "
+            "is off.",
+        [PLAY_CHOOSER_SETTING_PC_PEG_FIRST_WIN] =
+            "Sets whether PlayChooser's early pre-endgame stages are "
+            "first-win. They then find out who wins, and not by how much. "
+            "Auto is off.",
+        [PLAY_CHOOSER_SETTING_PC_PEG_PESS] =
+            "Sets whether PlayChooser's pre-endgame solver is pessimistic. It "
+            "then assumes the reply that hurts most, rather than the "
+            "opponent's best. Auto is off.",
+        [PLAY_CHOOSER_SETTING_PC_PEG_ALL] =
+            "Sets whether PlayChooser's pre-endgames consider every play. "
+            "False leaves out those that leave more than one tile in the "
+            "bag, if there are others. Auto is on.",
+        [PLAY_CHOOSER_SETTING_PC_WIN_FIRST] =
+            "Sets whether PlayChooser first finds out if an endgame is won. "
+            "It then looks for the most spread. This needs pceplies to be "
+            "auto. "
+            "Auto is off.",
         [PLAY_CHOOSER_SETTING_PC_ENDGAME_PLIES] =
             "Sets how deep PlayChooser solves endgames, in plies. Auto goes "
             "as deep as the time allows.",
@@ -6412,12 +6433,6 @@ static void config_load_peg_plies(Config *config, ErrorStack *error_stack) {
                   &config->peg_plies, error_stack);
 }
 
-// Default inner-peg stage schedule of a timed solve when nesting is on: the
-// inner cascade keeps 8 candidates at its first stage, then 4, then 2 --
-// enough lookahead to sharpen the non-emptier leaf decision without paying for
-// a wide inner field.
-static const int PEG_NESTED_DEFAULT_CAND_CAPS[] = {8, 4, 2};
-
 // The one stage of a complete solve: every candidate, solved in full.
 static const int PEG_COMPLETE_STAGE_COUNTS[] = {INT_MAX};
 
@@ -6447,9 +6462,8 @@ void config_fill_peg_args(Config *config, PegArgs *peg_args) {
   // keeps the cheaper schedule. Either way -pegncaps, -pegndepth and
   // -pegnstrides, once given, decide.
   const AutoplaySolverSettings *given = &config->solver_settings[0];
-  const int *nested_caps = PEG_NESTED_DEFAULT_CAND_CAPS;
-  int nested_n_caps = (int)(sizeof(PEG_NESTED_DEFAULT_CAND_CAPS) /
-                            sizeof(PEG_NESTED_DEFAULT_CAND_CAPS[0]));
+  int nested_n_caps = 0;
+  const int *nested_caps = peg_get_default_nested_cand_caps(&nested_n_caps);
   if (config->peg_nested_cand_caps_set) {
     nested_caps = given->peg_nested_cand_caps;
     nested_n_caps = given->peg_nested_num_cand_caps;

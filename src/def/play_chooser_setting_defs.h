@@ -19,6 +19,11 @@
   X(PC_PLIES, "pcplies", INT, 1, 25)                                           \
   X(PC_MIN_ROLLOUTS, "pcminrollouts", INT, 1, 1000000000)                      \
   X(PC_PEG, "pcpeg", SWITCH, 0, 0)                                             \
+  X(PC_PEG_NESTED, "pcpegnested", SWITCH, 0, 0)                                \
+  X(PC_PEG_FIRST_WIN, "pcpegfirstwin", SWITCH, 0, 0)                           \
+  X(PC_PEG_PESS, "pcpegpess", SWITCH, 0, 0)                                    \
+  X(PC_PEG_ALL, "pcpegall", SWITCH, 0, 0)                                      \
+  X(PC_WIN_FIRST, "pcwinfirst", SWITCH, 0, 0)                                  \
   X(PC_ENDGAME_PLIES, "pceplies", INT, 1, 25)                                  \
   X(PC_BAG_CYCLE, "pcbagcycle", SWITCH, 0, 0)                                  \
   X(PC_FINISH, "pcfinish", SWITCH, 0, 0)

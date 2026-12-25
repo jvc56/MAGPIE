@@ -695,6 +695,11 @@ to PlayChooser:
 | `-pcplays`, `-pcplies` | a number | The size of its simulations |
 | `-pcminrollouts` | a number | The fewest rollouts of each play |
 | `-pcpeg` | `true`, `false` | Pre-endgame solver, or a simulation instead |
+| `-pcpegnested` | `true`, `false` | Whether that solver looks ahead again after plays that leave tiles in the bag |
+| `-pcpegfirstwin` | `true`, `false` | Whether its early stages only find out who wins |
+| `-pcpegpess` | `true`, `false` | Whether it assumes the most harmful reply |
+| `-pcpegall` | `true`, `false` | Whether it considers plays that leave more than one tile in the bag |
+| `-pcwinfirst` | `true`, `false` | Whether an endgame is first solved for who wins, then for spread |
 | `-pceplies` | a number | How deep it solves endgames |
 | `-pcbagcycle`, `-pcfinish` | `true`, `false` | Bag cycling, and the exact finish of rollouts |
 

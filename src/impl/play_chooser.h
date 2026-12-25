@@ -111,6 +111,22 @@ typedef struct PlayChooserStrategy {
   // sampling (faster, approximate), 0 = the solver's per-bag default. Only
   // used by PLAY_CHOOSER_EVAL_PEG.
   int peg_scenario_stride;
+  // Options of the solves that choose a pre-endgame play; a challenge
+  // decision's go without them. Zero/unset: none.
+  // Look ahead again after a play that leaves tiles in the bag, one level deep
+  // with the default schedule (PegArgs.nested_enabled), scoring what the other
+  // side then chooses on the actual racks.
+  bool peg_nested;
+  // PegArgs.first_win_intermediate.
+  bool peg_first_win;
+  // Assume the opponent's most harmful reply (PEG_OPP_PESSIMISTIC).
+  bool peg_pessimistic;
+  // Consider only the plays that leave at most
+  // PLAY_CHOOSER_PEG_MAX_TILES_LEFT tiles in the bag, where there are any.
+  bool peg_limit_tiles_left;
+  // Find out first whether an endgame is won, and only then look for the most
+  // spread. Only for a strategy without a limit on endgame_plies.
+  bool endgame_win_first;
   // Score+win utility for valuing a branch, identical to the simmer's
   // sim_utility_blend (see sim_args.h): the branch value is
   //   (w_winpct * win% + w_spread * sigmoid(spread / spread_scale))

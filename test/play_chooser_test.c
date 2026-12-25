@@ -495,6 +495,11 @@ static void assert_same_search(const PlayChooserStrategy *left,
   assert(left->endgame_eval == right->endgame_eval);
   assert(left->endgame_plies == right->endgame_plies);
   assert(left->peg_scenario_stride == right->peg_scenario_stride);
+  assert(left->peg_nested == right->peg_nested);
+  assert(left->peg_first_win == right->peg_first_win);
+  assert(left->peg_pessimistic == right->peg_pessimistic);
+  assert(left->peg_limit_tiles_left == right->peg_limit_tiles_left);
+  assert(left->endgame_win_first == right->endgame_win_first);
   assert(left->sim_plies == right->sim_plies);
   assert(left->sim_max_candidates == right->sim_max_candidates);
   assert(left->sim_min_play_iterations == right->sim_min_play_iterations);
@@ -535,6 +540,9 @@ static void test_own_settings(void) {
   assert(automatic.sim_inference_args.steer_max_bag == 20);
   assert(automatic.sim_use_census_rollout && automatic.sim_census_rollout_auto);
   assert(!automatic.sim_lamc_args.enabled && !automatic.sim_rlamc_args.enabled);
+  assert(!automatic.peg_nested && !automatic.peg_first_win);
+  assert(!automatic.peg_pessimistic && !automatic.peg_limit_tiles_left);
+  assert(!automatic.endgame_win_first);
 
   // Each ordinary option, away from its default, leaves the search as it was.
   static const char *const ordinary_options[] = {
@@ -549,7 +557,8 @@ static void test_own_settings(void) {
       "-mi1 11",          "-eplies 3",
       "-eplies1 2",       "-pegstride 5",
       "-sbagcycle false", "-sfinish false",
-      "-book true",
+      "-book true",       "-pegnested false",
+      "-pegpess true",    "-pegbag1 0",
   };
   const int num_ordinary =
       (int)(sizeof(ordinary_options) / sizeof(ordinary_options[0]));
@@ -563,7 +572,9 @@ static void test_own_settings(void) {
   PlayChooserStrategy on = strategy_with_options(
       config,
       "-pcrlamc true -pclamc true -pcinfer true -pcsteer true -pccensus true "
-      "-pcpeg true -pcbagcycle true -pcfinish true -pcbook true",
+      "-pcpeg true -pcbagcycle true -pcfinish true -pcbook true "
+      "-pcpegnested true -pcpegfirstwin true -pcpegpess true -pcpegall true "
+      "-pcwinfirst true",
       0);
   assert(on.sim_rlamc_args.enabled && on.sim_lamc_args.enabled);
   assert(on.sim_use_inference && on.sim_inference_args.steer_racks > 0);
@@ -571,17 +582,22 @@ static void test_own_settings(void) {
   assert(on.sim_use_census_rollout && !on.sim_census_rollout_auto);
   assert(on.pre_endgame_eval == PLAY_CHOOSER_EVAL_PEG);
   assert(on.sim_bag_cycle && on.sim_finish_endgame && on.use_book);
+  assert(on.peg_nested && on.peg_first_win && on.peg_pessimistic);
+  assert(!on.peg_limit_tiles_left && on.endgame_win_first);
   PlayChooserStrategy off = strategy_with_options(
       config,
       "-pcrlamc false -pclamc false -pcinfer false -pcsteer false "
       "-pccensus false -pcpeg false -pcbagcycle false -pcfinish false "
-      "-pcbook false",
+      "-pcbook false -pcpegnested false -pcpegfirstwin false "
+      "-pcpegpess false -pcpegall false -pcwinfirst false",
       0);
   assert(!off.sim_rlamc_args.enabled && !off.sim_lamc_args.enabled);
   assert(!off.sim_use_inference && off.sim_inference_args.steer_racks == 0);
   assert(!off.sim_use_census_rollout && !off.sim_census_rollout_auto);
   assert(off.pre_endgame_eval == PLAY_CHOOSER_EVAL_SIM);
   assert(!off.sim_bag_cycle && !off.sim_finish_endgame && !off.use_book);
+  assert(!off.peg_nested && !off.peg_first_win && !off.peg_pessimistic);
+  assert(off.peg_limit_tiles_left && !off.endgame_win_first);
   const PlayChooserStrategy numbers = strategy_with_options(
       config,
       "-pclamcshare 0.45 -pcplays 12 -pcplies 6 -pcminrollouts 40 "
@@ -612,7 +628,8 @@ static void test_own_settings(void) {
       "-pcrlamc auto -pclamc auto -pclamcshare auto -pcinfer auto "
       "-pcsteer auto -pccensus auto -pcplays auto -pcplies auto "
       "-pcminrollouts auto -pcpeg auto -pceplies auto -pcbagcycle auto "
-      "-pcfinish auto -pcbook auto",
+      "-pcfinish auto -pcbook auto -pcpegnested auto -pcpegfirstwin auto "
+      "-pcpegpess auto -pcpegall auto -pcwinfirst auto",
       0);
   assert_same_search(&again, &automatic);
 

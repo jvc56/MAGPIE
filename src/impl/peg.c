@@ -4926,6 +4926,17 @@ int peg_compute_bag_size(const Game *game) {
   return raw_bag_size - opp_unknown;
 }
 
+// The inner cascade keeps 8 candidates at its first stage, then 4, then 2:
+// enough lookahead to sharpen the choice at a leaf with tiles in the bag
+// without paying for a wide inner field.
+static const int PEG_NESTED_DEFAULT_CAND_CAPS[] = {8, 4, 2};
+
+const int *peg_get_default_nested_cand_caps(int *num_caps) {
+  *num_caps = (int)(sizeof(PEG_NESTED_DEFAULT_CAND_CAPS) /
+                    sizeof(PEG_NESTED_DEFAULT_CAND_CAPS[0]));
+  return PEG_NESTED_DEFAULT_CAND_CAPS;
+}
+
 // See peg.h for the contract.
 int peg_move_bag_after(const Move *move, int bag_size) {
   if (move_get_type(move) != GAME_EVENT_TILE_PLACEMENT_MOVE) {
