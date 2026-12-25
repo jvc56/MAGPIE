@@ -57,6 +57,8 @@
 #include "../src/compat/ctime.h"
 #include "../src/compat/memory_info.h"
 #include "../src/def/bai_defs.h"
+#include "../src/def/equity_defs.h"
+#include "../src/def/game_defs.h"
 #include "../src/def/game_history_defs.h"
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
@@ -206,6 +208,11 @@ static int pco_env_int(const char *name, int fallback) {
   return value ? (int)strtol(value, NULL, 10) : fallback;
 }
 
+static double pco_env_double(const char *name, double fallback) {
+  const char *value = getenv(name);
+  return value ? strtod(value, NULL) : fallback;
+}
+
 // Reads numbers separated by commas, and returns how many.
 static int pco_env_doubles(const char *name, int most, double *numbers) {
   const char *value = getenv(name);
@@ -265,6 +272,7 @@ static void pco_simulate(const PcoShared *shared, PcoSim *sim, const Game *game,
     rack_copy(&known_opp_rack, known_rack);
   }
   SimArgs sim_args = {0};
+  // NOLINTNEXTLINE(readability-suspicious-call-argument)
   sim_args_fill(
       plies, plays, num_plays, known_rack != NULL ? &known_opp_rack : NULL,
       config_get_win_pcts(shared->config), NULL, sim->thread_control, game,
@@ -593,15 +601,15 @@ static const Move *pco_peg_get_play_at(const PcoPegRecord *record,
 
 // A judge's value of one play, for the player on turn.
 typedef struct PcoValue {
-  bool known;
   double win;
   double utility;
   // Points, NAN if the judge does not work it out.
   double spread;
-  // Whether the judge finished rather than ran out of time, and the stage or
-  // depth it got to.
-  bool settled;
+  // The stage or depth the judge got to, and whether it finished rather than
+  // ran out of time.
   int depth;
+  bool settled;
+  bool known;
 } PcoValue;
 
 static double pco_get_utility(const PcoShared *shared, double win,
@@ -613,7 +621,10 @@ static double pco_get_utility(const PcoShared *shared, double win,
 }
 
 static PcoValue pco_get_final_value(const PcoShared *shared, double spread) {
-  const double win = spread > 0.0 ? 1.0 : (spread < 0.0 ? 0.0 : 0.5);
+  double win = 0.5;
+  if (spread != 0.0) {
+    win = spread > 0.0 ? 1.0 : 0.0;
+  }
   return (PcoValue){.known = true,
                     .win = win,
                     .utility = pco_get_utility(shared, win, spread),
@@ -945,12 +956,17 @@ static void pco_add_position(StringBuilder *line, const PcoPosition *position,
                     player_get_score(game_get_player(game, 1 - player_index))),
       position->num_turns);
   if (position->num_turns > 0) {
-    const Move *last_move = &position->turns[position->num_turns - 1].move;
-    string_builder_add_formatted_string(
-        line, " kept=%d last=%s", rack_get_total_letters(&position->kept),
-        move_get_type(last_move) == GAME_EVENT_TILE_PLACEMENT_MOVE ? "play"
-        : move_get_type(last_move) == GAME_EVENT_EXCHANGE          ? "exchange"
-                                                                   : "pass");
+    const game_event_t last_type =
+        move_get_type(&position->turns[position->num_turns - 1].move);
+    const char *last_name = "pass";
+    if (last_type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+      last_name = "play";
+    } else if (last_type == GAME_EVENT_EXCHANGE) {
+      last_name = "exchange";
+    }
+    string_builder_add_formatted_string(line, " kept=%d last=%s",
+                                        rack_get_total_letters(&position->kept),
+                                        last_name);
   }
   char *cgp = game_get_cgp(game, true);
   for (char *cursor = cgp; *cursor != '\0'; cursor++) {
@@ -1068,7 +1084,7 @@ static void pco_judge(const PcoShared *shared, PcoSim *sim,
     pco_judge_by_endgame(shared, sim, position->game, plays, values);
     break;
   case NUMBER_OF_PCO_JUDGES:
-    break;
+    return;
   }
   const double seconds = ctimer_elapsed_seconds(&timer);
   for (int play_idx = 0; play_idx < num_plays; play_idx++) {
@@ -1356,23 +1372,20 @@ void test_play_chooser_oracle(void) {
   assert(error_stack_is_empty(error_stack));
   error_stack_destroy(error_stack);
 
-  const char *budget = getenv("PCO_BUDGET");
+  const char *judges = getenv("PCO_JUDGES");
   PcoShared shared = {
       .config = config,
       .base = config_get_game(config),
-      .budget = budget ? strtod(budget, NULL) : 1.0,
+      .budget = pco_env_double("PCO_BUDGET", 1.0),
       .num_positions = pco_env_int("PCO_POSITIONS", 120),
       .first = pco_env_int("PCO_FIRST", 0),
       .min_bag = pco_env_int("PCO_MIN_BAG", 5),
       .max_bag = pco_env_int("PCO_MAX_BAG", 86),
       .judge_rollouts = pco_env_int("PCO_JUDGE", 3000),
-      .judges =
-          getenv("PCO_JUDGES") ? getenv("PCO_JUDGES") : "solve,worst,playout",
+      .judges = judges ? judges : "solve,worst,playout",
       .judge_deals = pco_env_int("PCO_DEALS", 200),
       .judge_threads = pco_env_int("PCO_JUDGE_THREADS", 1),
-      .judge_scale = getenv("PCO_JUDGE_SCALE")
-                         ? strtod(getenv("PCO_JUDGE_SCALE"), NULL)
-                         : 1.0,
+      .judge_scale = pco_env_double("PCO_JUDGE_SCALE", 1.0),
       .only_close = pco_env_int("PCO_CLOSE", 0) != 0,
       .only_exchanges = pco_env_int("PCO_EXCHANGES", 0) != 0,
       .num_past = pco_env_int("PCO_PAST", 4),

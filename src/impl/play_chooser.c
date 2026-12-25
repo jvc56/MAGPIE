@@ -1866,6 +1866,8 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
   thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
   const bool nested = !greedy_only && strategy->peg_nested;
   const bool pessimistic = !greedy_only && strategy->peg_pessimistic;
+  const PegOnCandDone on_cand_done =
+      greedy_only ? NULL : strategy->peg_on_cand_done;
   int num_nested_cand_caps = 0;
   const int *nested_cand_caps =
       peg_get_default_nested_cand_caps(&num_nested_cand_caps);
@@ -1897,9 +1899,7 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
       /*protect_moves=*/NULL, /*n_protect_moves=*/0,
       /*include_per_scenario=*/false, /*on_stage_start=*/NULL,
       /*on_cand_done=*/
-      benchmarking  ? play_chooser_benchmark_peg_candidate_done
-      : greedy_only ? NULL
-                    : strategy->peg_on_cand_done,
+      benchmarking ? play_chooser_benchmark_peg_candidate_done : on_cand_done,
       /*on_scenario_done=*/NULL,
       /*user_data=*/
       benchmarking ? (void *)&benchmark_context
