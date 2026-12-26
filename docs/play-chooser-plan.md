@@ -968,6 +968,11 @@ early is worth only what later moves gain from it.
   changed pick at those bags in all the recorded sims, with changes for the better counted
   as no cost. With no change in 300 stops, that passes if a change costs under 2 win%. With 3,
   under 0.8.
+- **The live check uses its whole hour,** not just 300 stops. This was settled on 2026-12-26 before
+  any live result was seen. In the recorded sims a changed pick costs 5.69 win% at bags 5-12 and
+  2.02 at 13-86, counting every look at which a pick differed from that at the slice's end. At
+  that cost, 300 stops at bags 5-12 could not pass even with no change: it takes 850, or 1,350
+  with one change. So 2,880 positions are run at bags 5-12 and 1,710 at 13-86, a third at each time.
 - **Bags 5-12 are stricter,** because mistakes cost more there. A sim needs 99.9% confidence
   to stop, not 99%, and the stops there must pass on their own. If they do not, sims never
   stop early at those bags.
