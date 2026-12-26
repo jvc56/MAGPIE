@@ -64,6 +64,9 @@ struct SimCtx {
   int *protected_sources;
   int *protected_indices;
   int protected_capacity;
+  // The last sim's LAMC search, if it had one.
+  bool searched;
+  LamcReport lamc_report;
 };
 
 void sim_ctx_destroy(SimCtx *sim_ctx) {
@@ -327,6 +330,7 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     (*sim_ctx)->protected_indices = NULL;
     (*sim_ctx)->protected_capacity = 0;
   }
+  (*sim_ctx)->searched = false;
 
   // With -tliminfer, the inference spends the time limit first; the sim
   // gets what is left, and at least a moment (D47).
@@ -438,6 +442,8 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
         sim_args, &(*sim_ctx)->lamc_ctx, baseline_plays, &lamc_report);
     if (candidates != NULL) {
       searched = true;
+      (*sim_ctx)->searched = true;
+      (*sim_ctx)->lamc_report = lamc_report;
       sim_args->move_list =
           sim_protect_plays(sim_args, *sim_ctx, original_move_list, candidates);
       sim_args->seed = original_seed ^ SIM_LAMC_SEED_SALT;
@@ -566,6 +572,10 @@ void simulate_without_ctx(SimArgs *sim_args, SimResults *sim_results,
 // Leaves move_list best first by the player's sort type. Its first play, the
 // top static play, is the play returned when no simulation ran, and when one
 // was stopped before every play had a sample.
+const LamcReport *sim_ctx_get_lamc_report(const SimCtx *sim_ctx) {
+  return sim_ctx != NULL && sim_ctx->searched ? &sim_ctx->lamc_report : NULL;
+}
+
 const Move *get_top_simming_move(Game *game, MoveList *move_list,
                                  SimArgs *sim_args, SimCtx **sim_ctx,
                                  SimResults *sim_results, bool *simulated,

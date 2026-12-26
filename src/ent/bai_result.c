@@ -16,6 +16,7 @@ struct BAIResult {
   uint64_t num_samples;
   Timer timer;
   double time_limit_seconds;
+  bool ran_past_limit;
   cpthread_mutex_t mutex;
 };
 
@@ -24,6 +25,7 @@ void bai_result_reset(BAIResult *bai_result, double time_limit_seconds) {
   bai_result->best_arm = -1;
   bai_result->num_samples = 0;
   bai_result->time_limit_seconds = time_limit_seconds;
+  bai_result->ran_past_limit = false;
   ctimer_start(&bai_result->timer);
 }
 
@@ -77,6 +79,16 @@ double bai_result_get_elapsed_seconds(const BAIResult *bai_result) {
 
 void bai_result_stop_timer(BAIResult *bai_result) {
   ctimer_stop(&bai_result->timer);
+}
+
+// Written under the mutex of BAI's schedule, and read once its workers are
+// done.
+void bai_result_set_ran_past_limit(BAIResult *bai_result) {
+  bai_result->ran_past_limit = true;
+}
+
+bool bai_result_get_ran_past_limit(const BAIResult *bai_result) {
+  return bai_result->ran_past_limit;
 }
 
 double bai_result_get_time_limit_seconds(const BAIResult *bai_result) {

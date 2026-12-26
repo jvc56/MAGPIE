@@ -404,6 +404,20 @@ static void test_bai_similar_arms(void) {
   // has more samples than the other.
   table.arms_are_similar = false;
   assert(run_sim_tables(&table).num_threshold <= BAI_SIM_TABLE_RUNS / 50);
+
+  // Or a margin that goes for all arms. It takes one that is not better by
+  // more.
+  table.prune_options.margin_for_all = true;
+  assert(run_sim_tables(&table).num_threshold == BAI_SIM_TABLE_RUNS);
+  table.win_probs = close;
+  table.shared_luck = 0.999;
+  table.prune_options.similar_margin = 0.01;
+  counts = run_sim_tables(&table);
+  assert(counts.num_threshold > BAI_SIM_TABLE_RUNS / 2);
+  table.win_probs = different;
+  table.shared_luck = 0.95;
+  counts = run_sim_tables(&table);
+  assert(counts.num_wrong_threshold <= BAI_SIM_TABLE_RUNS / 50);
 }
 
 // Two similar arms whose samples begin to differ only after enough of them to
@@ -514,6 +528,67 @@ void test_bai_time_limit(int num_threads) {
   bai_result_destroy(bai_result);
   thread_control_destroy(thread_control);
   rvs_destroy(rvs);
+}
+
+// Runs bai() on two arms whose means are gap apart, with the given time limit
+// and overrun. Returns the seconds it took.
+static double run_overrun(const double gap, const double time_limit_seconds,
+                          const BAIOverrunOptions *overrun,
+                          const int num_threads, BAIResult *bai_result) {
+  const double means_and_vars[] = {0.4 + gap, 0.01, 0.4, 0.01};
+  const RandomVariablesArgs rv_args = {
+      .type = RANDOM_VARIABLES_NORMAL,
+      .num_rvs = 2,
+      .means_and_vars = means_and_vars,
+      .seed = 10,
+  };
+  RandomVariables *rvs = rvs_create(&rv_args);
+  BAIOptions bai_options = {
+      .sampling_rule = BAI_SAMPLING_RULE_TOP_TWO_IDS,
+      .threshold = BAI_THRESHOLD_NONE,
+      .delta = 1.0,
+      .sample_minimum = 50,
+      .sample_limit = UINT64_MAX / 2,
+      .time_limit_seconds = time_limit_seconds,
+      .overrun = *overrun,
+      .num_threads = num_threads,
+  };
+  ThreadControl *thread_control = thread_control_create();
+  bai_wrapper(&bai_options, rvs, thread_control, NULL, bai_result);
+  thread_control_destroy(thread_control);
+  rvs_destroy(rvs);
+  assert(bai_result_get_status(bai_result) == BAI_RESULT_STATUS_TIMEOUT);
+  return bai_result_get_elapsed_seconds(bai_result);
+}
+
+// A sim whose choice is hard at its time limit runs on until it is not, or to
+// the end of the overrun.
+static void test_bai_overrun(const int num_threads) {
+  BAIResult *bai_result = bai_result_create();
+  // Arms that are nearly the same stay hard to tell apart.
+  BAIOverrunOptions overrun = {
+      .seconds = 0.2, .hard_z = 1000.0, .delta = 1e-300, .margin = 0.0};
+  assert(run_overrun(1e-4, 0.1, &overrun, num_threads, bai_result) >= 0.3);
+  assert(bai_result_get_ran_past_limit(bai_result));
+  // Any lead is enough.
+  overrun.seconds = 60.0;
+  overrun.hard_z = 0.0;
+  assert(run_overrun(1e-4, 0.1, &overrun, num_threads, bai_result) < 30.0);
+  assert(!bai_result_get_ran_past_limit(bai_result));
+  // One arm is soon shown to be better, well before the limit or, when the
+  // limit comes with the first samples, soon after it.
+  overrun.hard_z = 1000.0;
+  overrun.delta = 0.01;
+  assert(run_overrun(0.2, 0.1, &overrun, num_threads, bai_result) < 30.0);
+  assert(!bai_result_get_ran_past_limit(bai_result));
+  assert(run_overrun(0.2, 1e-9, &overrun, num_threads, bai_result) < 30.0);
+  assert(bai_result_get_ran_past_limit(bai_result));
+  // Without an overrun, the limit holds for a hard choice.
+  overrun.seconds = 0.0;
+  overrun.delta = 1e-300;
+  assert(run_overrun(1e-4, 0.1, &overrun, num_threads, bai_result) >= 0.1);
+  assert(!bai_result_get_ran_past_limit(bai_result));
+  bai_result_destroy(bai_result);
 }
 
 // A round-robin claim holds a batch of slots. Once the clock has run out, a
@@ -1178,6 +1253,7 @@ void test_bai(void) {
       test_bai_sample_limit(num_threads_i);
       test_bai_certain_result(num_threads_i);
       test_bai_time_limit(num_threads_i);
+      test_bai_overrun(num_threads_i);
       test_bai_interrupt(num_threads_i);
       test_bai_top_two(num_threads_i);
       test_bai_similarity(num_threads_i);
