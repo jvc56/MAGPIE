@@ -40,10 +40,14 @@ class Position:
         # (arm, thread-seconds, prior) -> fields; judge -> play -> fields.
         self.choices = {}
         self.judges = collections.defaultdict(dict)
+        # What recorded sims would have picked by a stopping rule (PCO_STOPS).
+        self.stops = []
         for section in sections[1:]:
             fields = parse_fields(section)
             if "judge" in fields:
                 self.judges[fields["judge"]][int(fields["play"])] = fields
+            elif "stop" in fields:
+                self.stops.append(fields)
             elif "arm" in fields:
                 key = (fields["arm"], float(fields["ts"]), float(fields["prior"]))
                 self.choices[key] = fields
@@ -179,6 +183,64 @@ def split_by_share(positions, times, edges):
         )
         for low, high in zip(lows, highs)
     ]
+
+
+def most_likely_share(changed, count, confidence=0.95):
+    """The largest share that gives this few changes with a chance over 5%."""
+    low, high = 0.0, 1.0
+    for _ in range(60):
+        share = (low + high) / 2
+        chance = sum(
+            math.comb(count, k) * share**k * (1 - share) ** (count - k)
+            for k in range(changed + 1)
+        )
+        low, high = (share, high) if chance > 1 - confidence else (low, share)
+    return high
+
+
+def stopped_loss(positions, stop, metric, change_cost):
+    """(stops, changed picks, mean loss a stop, its error, the most it may be):
+    the upper end of the one-sided 95% range, or with under 10 changes the most
+    often that picks could change times change_cost."""
+    losses = []
+    changed = 0
+    for position in positions:
+        for fields in position.stops:
+            # One at the last look, as the slice ends, saves nothing.
+            if (
+                fields["stop"] != stop
+                or not 0 < float(fields["at"]) < 0.975 * float(fields["ts"])
+            ):
+                continue
+            final = position.choices[(fields["by"], float(fields["ts"]), 0.0)]["play"]
+            loss = 0.0
+            if final != fields["play"]:
+                changed += 1
+                values = position.judges["sim"]
+                loss = float(values[int(final)][metric]) - float(
+                    values[int(fields["play"])][metric]
+                )
+            losses.append(loss)
+    result = summarize(losses)
+    if changed < 10:
+        most = most_likely_share(changed, max(len(losses), 1)) * change_cost
+    else:
+        most = result.mean + 1.645 * result.error
+    return len(losses), changed, result.mean, result.error, most
+
+
+def report_stops(positions, options):
+    metric = {"win": "jwin", "value": "jvalue", "spread": "jspread"}[options.metric]
+    costs = [float(cost) / 100 for cost in options.stopped.split(",")]
+    for stop in sorted({fields["stop"] for p in positions for fields in p.stops}):
+        for (low, high), cost in zip(parse_ranges(options.bags or "5-12,13-86"), costs):
+            chosen = [p for p in positions if low <= p.bag <= high]
+            count, changed, mean, error, most = stopped_loss(chosen, stop, metric, cost)
+            print(
+                f"stop {stop} bag {low}-{high}: {count} of {len(chosen)} stopped,"
+                f" {changed} picks changed, {100 * mean:.4f} +- {100 * error:.4f}"
+                f" lost a stop, at most {100 * most:.4f}"
+            )
 
 
 def count_turns(paths, stages):
@@ -371,6 +433,20 @@ def selftest():
         [position.index for position in chosen]
         for _, chosen in split_by_share(inferring, [4.0], "0.25,0.5")
     ] == [[0, 1], [2], [3, 4]]
+    # No change in 300 stops: at most 1% change. One of two sims stops, and
+    # every second stop costs 0.02.
+    assert abs(most_likely_share(0, 300) - 0.00994) < 1e-4
+    stopping = [
+        Position(
+            f"PCO index={index} bag=9 | arm=a ts=4 prior=0 play=0"
+            f" | stop=10 by=a ts=4 decided=0 at={index % 2} play={index % 4 // 2}"
+            " | judge=sim play=0 known=1 jwin=0.5 | judge=sim play=1 known=1 jwin=0.48"
+        )
+        for index in range(400)
+    ]
+    count, changed, mean, error, most = stopped_loss(stopping, "10", "jwin", 0.01)
+    assert (count, changed) == (200, 100) and abs(mean - 0.01) < 1e-12
+    assert abs(error - 0.01 / math.sqrt(199)) < 1e-9 and most > mean
     # Two stages: 2 turns that gain 0.01 where close, half the time, and 10
     # turns that gain 0.002.
     mean, error = total_gain(
@@ -411,6 +487,11 @@ def main():
         help="logs of whole games (PCO_GAMES), separated by commas: gives the gain"
         " a side and game, from each stage's gain and how often it comes up",
     )
+    parser.add_argument(
+        "--stopped",
+        help="the loss a stop by PCO_STOPS's rules; give the mean cost of a changed"
+        " pick in points of 100 for each range of bags, such as 0.3,0.2",
+    )
     parser.add_argument("--bar", type=float, default=2.5)
     parser.add_argument("--changed", type=int, default=10)
     parser.add_argument("--selftest", action="store_true")
@@ -420,6 +501,9 @@ def main():
         return
     positions, skipped = read_positions(options.logs)
     print(f"{len(positions)} positions, {len(skipped)} skipped as not close")
+    if options.stopped:
+        report_stops(positions, options)
+        return
     if options.turns:
         report_total(positions, skipped, options)
         return

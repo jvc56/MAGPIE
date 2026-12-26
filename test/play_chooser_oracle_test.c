@@ -44,6 +44,10 @@
 //                  recording what they show as they go, and every play that
 //                  was the best along the way is judged. The arm's own choice
 //                  is then the one at the end
+//   PCO_STOPS      judge only a recorded sim's own choice and those it had when
+//                  each of these rules for stopping would have ended it,
+//                  separated by commas: 10 times the margin, by its place in
+//                  PCO_RECORDED_MARGINS, plus the one for decided games
 //   PCO_AT         also judge the plays a pre-endgame solve would have made
 //                  had it stopped at these thread-seconds, separated by commas
 //   PCO_PRIORS     also judge what each arm's sim would choose if a play's
@@ -127,6 +131,9 @@ enum {
   PCO_MAX_ARMS = 16,
   PCO_MAX_PRIORS = 8,
   PCO_MAX_TIMES = 16,
+  PCO_MAX_STOPS = 4,
+  // How PCO_STOPS holds two margins in a number.
+  PCO_STOP_BASE = 10,
   PCO_MAX_CHOICES = PCO_MAX_ARMS * (PCO_MAX_PRIORS + PCO_MAX_TIMES + 1),
   PCO_MAX_THREADS = 64,
   PCO_LINE_SIZE = 65536,
@@ -241,6 +248,8 @@ typedef struct PcoShared {
   bool only_exchanges;
   double times[PCO_MAX_TIMES];
   int num_times;
+  double stops[PCO_MAX_STOPS];
+  int num_stops;
   int num_past;
   // From PCO_CLOCKS. The sequences are numbered from 0.
   PcoClockTurn *clock_turns;
@@ -1086,6 +1095,44 @@ static void pco_add_checks(StringBuilder *line, const BAIRecorder *recorder,
   }
 }
 
+// Adds what an arm's sim would have chosen by each of PCO_STOPS to the line,
+// and those plays to plays: "at=" the thread-seconds it would have stopped at,
+// 0 if it would not have.
+static void pco_add_stops(const PcoShared *shared, StringBuilder *line,
+                          const PcoArm *arm, const BAIRecorder *recorder,
+                          const SimResults *sim_results, bool is_late,
+                          bool is_decided, int64_t start_ns, double num_threads,
+                          MoveList *plays) {
+  const double delta = PCO_RECORDED_DELTAS[is_late ? 1 : 0];
+  for (int stop_idx = 0; stop_idx < shared->num_stops; stop_idx++) {
+    const int margins = (int)shared->stops[stop_idx];
+    const int margin_idx =
+        is_decided ? margins % PCO_STOP_BASE : margins / PCO_STOP_BASE;
+    assert(margin_idx < BAI_RECORDER_NUM_MARGINS);
+    const BAICheck *stopped = NULL;
+    for (int check_idx = 0; stopped == NULL && check_idx < recorder->num_checks;
+         check_idx++) {
+      const BAICheck *check = &recorder->checks[check_idx];
+      if (check->settled_z[margin_idx] > check->log_term - log(delta)) {
+        stopped = check;
+      }
+    }
+    string_builder_add_formatted_string(
+        line, " | stop=%02d by=%s ts=%g decided=%d", margins, arm->name,
+        pco_get_budget(shared, arm), is_decided);
+    if (stopped == NULL) {
+      string_builder_add_string(line, " at=0");
+      continue;
+    }
+    const SimmedPlay *best =
+        sim_results_get_simmed_play(sim_results, stopped->best_arm);
+    string_builder_add_formatted_string(
+        line, " at=%.3f play=%d",
+        (double)(stopped->time_ns - start_ns) * 1.0e-9 * num_threads,
+        pco_add_play(plays, simmed_play_get_move(best)));
+  }
+}
+
 // Whether the game is decided by the win% table (see
 // play_chooser_game_is_decided).
 static bool pco_game_is_decided(const PlayChooserStrategy *strategy,
@@ -1375,7 +1422,14 @@ static void *pco_worker(void *arg) {
       }
       const bool simmed = run->report.eval == PLAY_CHOOSER_EVAL_SIM &&
                           run->report.sim_rollouts > 0;
-      if (simmed && arm->recorded_slices > 0.0) {
+      if (simmed && arm->recorded_slices > 0.0 && shared->num_stops > 0) {
+        pco_add_stops(shared, traces, arm, &recorder,
+                      play_chooser_get_sim_results(chooser),
+                      bag_get_letters(game_get_bag(game)) <=
+                          PLAY_CHOOSER_LATE_SIM_MAX_BAG,
+                      pco_game_is_decided(&arm->strategy, game), start_ns,
+                      num_threads, plays);
+      } else if (simmed && arm->recorded_slices > 0.0) {
         string_builder_add_formatted_string(
             traces, " | trace=%s ts=%g decided=%d", arm->name,
             pco_get_budget(shared, arm),
@@ -1783,6 +1837,7 @@ void test_play_chooser_oracle(void) {
   shared.num_priors =
       pco_env_doubles("PCO_PRIORS", PCO_MAX_PRIORS, shared.priors);
   shared.num_times = pco_env_doubles("PCO_AT", PCO_MAX_TIMES, shared.times);
+  shared.num_stops = pco_env_doubles("PCO_STOPS", PCO_MAX_STOPS, shared.stops);
   const char *clocks = getenv("PCO_CLOCKS");
   if (clocks != NULL) {
     pco_read_clocks(&shared, clocks);
