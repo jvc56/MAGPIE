@@ -797,11 +797,14 @@ static void test_play_chooser_plays_the_book(const OpeningsDir *openings_dir) {
       "-obook CSW21_ab -s1 equity -s2 equity -r1 all -r2 all -numplays 1 "
       "-threads 1 -gp false -printboards true -pc1 1 -pc2 1 -winpct "
       "winpct_english";
-  const char *book_settings[] = {"-book true", "-pcbook true",
+  const char *book_settings[] = {"", "-pcbook true",
+                                 "-book true -pcbook false",
                                  "-pcbook true -pcbook1 false -pcbook2 false",
-                                 "-pcbook true -bb 40"};
-  const bool plays_book[] = {false, true, false, false};
-  for (size_t setting_idx = 0; setting_idx < 4; setting_idx++) {
+                                 "-bb 40", "-pcbook true -bb 40"};
+  const bool plays_book[] = {true, true, false, false, false, false};
+  for (size_t setting_idx = 0;
+       setting_idx < sizeof(plays_book) / sizeof(plays_book[0]);
+       setting_idx++) {
     char *extra =
         get_formatted_string("%s %s", settings, book_settings[setting_idx]);
     Config *config = opening_fixture_config_create(openings_dir, extra);

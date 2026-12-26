@@ -695,7 +695,7 @@ to PlayChooser:
 | `-pcinfer` | `true`, `false` | Inference of the opponent's rack |
 | `-pcsteer` | `true`, `false` | Steering of that inference with short simulations |
 | `-pccensus` | `true`, `false` | The census in its rollouts |
-| `-pcbook` | `true`, `false` | The opening book (`-obook`) on the first turn |
+| `-pcbook` | `true`, `false` | The opening book (`-obook`) on the first turn. `auto` uses it if it was made for the game |
 | `-pcplays`, `-pcplies` | a number | The size of its simulations |
 | `-pcminrollouts` | a number | The fewest rollouts of each play |
 | `-pcsave` | `true`, `false` | On a clock, more time for late simulations, or an even split |

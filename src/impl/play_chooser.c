@@ -638,9 +638,8 @@ void play_chooser_strategy_apply_settings(PlayChooserStrategy *strategy,
                                        /*auto_value=*/false)) {
     clock_rules->late_sim_weight = PLAY_CHOOSER_LATE_SIM_WEIGHT;
   }
-  // Off until its plays are measured against the sims'.
   strategy->use_book = play_chooser_settings_get_switch(
-      settings, PLAY_CHOOSER_SETTING_PC_BOOK, /*auto_value=*/false);
+      settings, PLAY_CHOOSER_SETTING_PC_BOOK, /*auto_value=*/true);
   strategy->sim_bag_cycle = play_chooser_settings_get_switch(
       settings, PLAY_CHOOSER_SETTING_PC_BAG_CYCLE, /*auto_value=*/true);
   strategy->sim_finish_endgame = play_chooser_settings_get_switch(

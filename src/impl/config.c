@@ -1448,7 +1448,7 @@ static const char
         [PLAY_CHOOSER_SETTING_PC_BOOK] =
             "Sets whether PlayChooser opens the game with the opening book's "
             "play. It needs a book made for the game (see obook). Auto is "
-            "off.",
+            "on.",
         [PLAY_CHOOSER_SETTING_PC_PLAYS] =
             "Sets the most plays a PlayChooser sim compares. Auto goes by the "
             "time the sim has.",
