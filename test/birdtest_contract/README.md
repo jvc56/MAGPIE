@@ -122,7 +122,8 @@ request.
   `utility_w_spread`, `utility_spread_scale` and `inference_margin`;
   `endgame_plies` and `peg_max_bag` are 0; and every other simulation, LAMC,
   RLAMC and `opening_book` key is null, since PlayChooser makes those choices.
-  Its job's `threading_mode` is `"igp"`. **The book is not pinned**: no
+  Its job's `threading_mode` is `"igp"`. Its simulations do not read the
+  request's `sim_cutoff`, which is for the other player's. **The book is not pinned**: no
   `expected_data` entry names it, and a worker without it takes the task and
   simulates the first move.
 - `inference_steer`: `{"enabled": true, "racks": 500, "rollouts": 60,
@@ -141,7 +142,9 @@ In a result, each entry of an `inference`'s `leaves` may state a `share`, from
 it when the inference used temperatures, on every leave of it or on none; the
 leaves are then in order of `share`, highest first, and their `draws` in any
 order. A PlayChooser player's positions may have any `analysis`, and an
-`inference` before any `sim`.
+`inference` before any `sim`. A move of its `peg` positions leaves `mean_spread`
+out where the solve ranked it only on who wins and projected no spread; every
+other solved move states one.
 
 A decline's `reason` is one of `missing_data`, `magpie_version`,
 `unknown_job_type`, `derived_mismatch`, `task_failed` and `time_limit`;
