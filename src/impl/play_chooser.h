@@ -1,17 +1,21 @@
 #ifndef PLAY_CHOOSER_H
 #define PLAY_CHOOSER_H
 
+#include "../ent/endgame_results.h"
 #include "../ent/game.h"
 #include "../ent/game_timer.h"
 #include "../ent/inference_args.h"
+#include "../ent/inference_results.h"
 #include "../ent/lamc_args.h"
 #include "../ent/move.h"
 #include "../ent/opening_book.h"
 #include "../ent/play_chooser_settings.h"
 #include "../ent/rlamc_args.h"
 #include "../ent/sim_results.h"
+#include "../ent/thread_control.h"
 #include "../ent/win_pct.h"
 #include "../util/io_util.h"
+#include "endgame.h"
 #include "move_gen_base.h"
 #include "peg.h"
 #include <stdbool.h>
@@ -250,6 +254,14 @@ typedef struct PlayChooserStrategy {
   const OpeningBook *opening_book;
   bool use_book;
   uint64_t seed;
+  // Optional: the thread control of the run the chooser plays in, not owned.
+  // A stop requested on it stops the search underway, and that move and every
+  // later one is then the best static play. NULL: nothing stops a search early
+  // but its budget.
+  ThreadControl *run_thread_control;
+  // Keep what the search behind each play found, for
+  // play_chooser_get_analysis.
+  bool keep_analysis;
   // For tests: records the sims that choose a play, which then run on for this
   // many seconds after their budget. NULL: none; not owned.
   BAIRecorder *sim_recorder;
@@ -400,6 +412,25 @@ play_chooser_get_report(const PlayChooser *play_chooser);
 
 // The results of the chooser's last simulation, for tests and diagnostics.
 const SimResults *play_chooser_get_sim_results(const PlayChooser *play_chooser);
+
+// What the search that chose the chooser's last play found. At most one of
+// sim_results, peg_result and endgame_results is set, the one that chose it;
+// none is when no search did: the play came from the book, was the only one, or
+// is the best static play. Results a search left behind that did not choose the
+// play, or from an earlier turn, are never here.
+typedef struct PlayChooserAnalysis {
+  SimResults *sim_results;
+  // The inference the sim drew from, or NULL if it had none.
+  InferenceResults *inference_results;
+  const PegResult *peg_result;
+  const EndgameResults *endgame_results;
+  // Of the endgame solve.
+  const EndgameCtx *endgame_ctx;
+} PlayChooserAnalysis;
+
+// Only for a chooser with the strategy's keep_analysis. The results are the
+// chooser's, and hold until its next play_chooser_choose_move.
+PlayChooserAnalysis play_chooser_get_analysis(const PlayChooser *play_chooser);
 
 // Enable/reset, snapshot, and disable the process-wide benchmark counters.
 // Counters are atomic because autoplay may run chooser games concurrently.

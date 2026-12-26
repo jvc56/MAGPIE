@@ -201,6 +201,38 @@ static double autoplay_solver_current_spread(const Game *game) {
          equity_to_double(player_get_score(game_get_player(game, 1 - on_turn)));
 }
 
+void autoplay_solver_record_endgame(AutoplaySolverCtx *ctx, Game *game,
+                                    const Move *move,
+                                    const EndgameCtx *endgame_ctx,
+                                    const EndgameResults *endgame_results) {
+  int depth = 0;
+  int root_moves_completed = 0;
+  int root_moves_total = 0;
+  int ply2_completed = 0;
+  int ply2_total = 0;
+  endgame_ctx_get_progress(endgame_ctx, &depth, &root_moves_completed,
+                           &root_moves_total, &ply2_completed, &ply2_total);
+  autoplay_solver_reserve_plays(ctx, 1);
+  SolverRankedPlay *play = &ctx->plays[0];
+  play->move = *move;
+  autoplay_solver_set_static_equity(ctx, game, &play->move);
+  play->has_win_percentage = false;
+  play->win_percentage = 0.0;
+  // The solve's value is the spread the rest of the game nets the mover, so
+  // the projected final spread is that on top of the spread now.
+  play->mean_spread =
+      autoplay_solver_current_spread(game) +
+      (double)endgame_results_get_value(endgame_results, ENDGAME_RESULT_BEST);
+  play->fidelity_plies =
+      endgame_results_get_depth(endgame_results, ENDGAME_RESULT_BEST);
+  ctx->analysis = (SolverAnalysis){
+      .type = POSITION_ANALYSIS_ENDGAME,
+      .num_moves = root_moves_total > 0 ? root_moves_total : 1,
+      .plays = ctx->plays,
+      .num_plays = 1,
+  };
+}
+
 static const Move *autoplay_solver_solve_endgame(
     AutoplaySolverCtx *ctx, const AutoplaySolverSettings *settings, Game *game,
     TranspositionTable *shared_tt, int num_threads, uint64_t seed,
@@ -247,32 +279,10 @@ static const Move *autoplay_solver_solve_endgame(
   }
   small_move_to_move(&ctx->move, &pv_line->moves[0], game_get_board(game));
   if (record) {
-    autoplay_solver_set_static_equity(ctx, game, &ctx->move);
-    int depth = 0;
-    int root_moves_completed = 0;
-    int root_moves_total = 0;
-    int ply2_completed = 0;
-    int ply2_total = 0;
-    endgame_ctx_get_progress(ctx->endgame_ctx, &depth, &root_moves_completed,
-                             &root_moves_total, &ply2_completed, &ply2_total);
-    autoplay_solver_reserve_plays(ctx, 1);
-    SolverRankedPlay *play = &ctx->plays[0];
-    play->move = ctx->move;
-    play->has_win_percentage = false;
-    play->win_percentage = 0.0;
-    // The solve's value is the spread the rest of the game nets the mover, so
-    // the projected final spread is that on top of the spread now.
-    play->mean_spread = autoplay_solver_current_spread(game) +
-                        (double)endgame_results_get_value(ctx->endgame_results,
-                                                          ENDGAME_RESULT_BEST);
-    play->fidelity_plies =
-        endgame_results_get_depth(ctx->endgame_results, ENDGAME_RESULT_BEST);
-    ctx->analysis = (SolverAnalysis){
-        .type = POSITION_ANALYSIS_ENDGAME,
-        .num_moves = root_moves_total > 0 ? root_moves_total : 1,
-        .plays = ctx->plays,
-        .num_plays = 1,
-    };
+    autoplay_solver_record_endgame(ctx, game, &ctx->move, ctx->endgame_ctx,
+                                   ctx->endgame_results);
+    // With its static equity, which the solve does not give it.
+    ctx->move = ctx->plays[0].move;
   }
   return &ctx->move;
 }
@@ -292,8 +302,8 @@ static void autoplay_solver_add_peg_play(AutoplaySolverCtx *ctx, int index,
 // the best-first ranking is the tiers in reverse with each kept in order. It
 // holds only the plays a halving stage kept; the plays ranked at all are every
 // play the position has, which is what PEG's greedy seed scores.
-static void autoplay_solver_record_peg(AutoplaySolverCtx *ctx, Game *game,
-                                       const PegResult *result) {
+void autoplay_solver_record_peg(AutoplaySolverCtx *ctx, Game *game,
+                                const PegResult *result) {
   int num_plays = 0;
   if (result->n_graded > 0) {
     autoplay_solver_reserve_plays(ctx, result->n_graded);

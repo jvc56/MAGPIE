@@ -1,0 +1,216 @@
+{
+  "claim_token": "7a5e2c94-61d8-4b0f-a3c7-9e84d2f1b635",
+  "job_id": "2f90b7d3-8c46-4e1a-b5d2-6a07c3e9f814",
+  "job_name": "playchooser-CSW24 vs steered-CSW24",
+  "max_task_seconds": 3600,
+  "min_magpie_version": "0.3.0",
+  "expected_data": {
+    "algorithm": "sha256",
+    "files": [
+      {
+        "role": "inftemp",
+        "name": "CSW24_inftemp",
+        "path": "strategy/CSW24_inftemp.csv",
+        "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+        "tarball_date": "20260925",
+        "bytes": 447,
+        "sources": [
+          "/api/worker/input?sha256=51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41"
+        ]
+      },
+      {
+        "role": "klv",
+        "name": "CSW24",
+        "path": "lexica/CSW24.klv2",
+        "sha256": "1937df3fd5dc1882e6c283bdc0c8870ecf25b38645cb214fd4802d302ad34dea",
+        "tarball_date": "20260925",
+        "bytes": 3667340,
+        "sources": [
+          "/api/worker/input?sha256=1937df3fd5dc1882e6c283bdc0c8870ecf25b38645cb214fd4802d302ad34dea"
+        ]
+      },
+      {
+        "role": "kwg",
+        "name": "CSW24",
+        "path": "lexica/CSW24.kwg",
+        "sha256": "62ca7a84f07429a9976f77a4f74b94911aca5d49cce050dce72dd0e032c0566f",
+        "tarball_date": "20260925",
+        "bytes": 5970396,
+        "sources": [
+          "/api/worker/input?sha256=62ca7a84f07429a9976f77a4f74b94911aca5d49cce050dce72dd0e032c0566f"
+        ]
+      },
+      {
+        "role": "layout",
+        "name": "standard15",
+        "path": "layouts/standard15.txt",
+        "sha256": "c1a81c35a7730f64abcca23c8c56cc872e892a68f95289a4189b373c8cc5a01f",
+        "tarball_date": "20260925",
+        "bytes": 244,
+        "sources": [
+          "/api/worker/input?sha256=c1a81c35a7730f64abcca23c8c56cc872e892a68f95289a4189b373c8cc5a01f"
+        ]
+      },
+      {
+        "role": "letterdist",
+        "name": "english",
+        "path": "letterdistributions/english.csv",
+        "sha256": "e698ce0b93e025daccd3390107a914d74581c4603de38df65131768b1c6f9102",
+        "tarball_date": "20260925",
+        "bytes": 489,
+        "sources": [
+          "/api/worker/input?sha256=e698ce0b93e025daccd3390107a914d74581c4603de38df65131768b1c6f9102"
+        ]
+      },
+      {
+        "role": "pat",
+        "name": "CSW24",
+        "path": "strategy/CSW24.pat",
+        "sha256": "222d37ae5057fa0a091992c1a0a1a9f46d2086a5d772369cc316529ed6630e03",
+        "tarball_date": "20260925",
+        "bytes": 2870,
+        "sources": [
+          "/api/worker/input?sha256=222d37ae5057fa0a091992c1a0a1a9f46d2086a5d772369cc316529ed6630e03"
+        ]
+      },
+      {
+        "role": "pegadjust",
+        "name": "CSW24_pegadjust",
+        "path": "strategy/CSW24_pegadjust.csv",
+        "sha256": "114f1f0a5978a9afcc4db64ced77ebdb99c88082f3e77b9069f747f1fd7b2c30",
+        "tarball_date": "20260925",
+        "bytes": 292,
+        "sources": [
+          "/api/worker/input?sha256=114f1f0a5978a9afcc4db64ced77ebdb99c88082f3e77b9069f747f1fd7b2c30"
+        ]
+      },
+      {
+        "role": "winpct",
+        "name": "winpct_english",
+        "path": "strategy/winpct_english.csv",
+        "sha256": "34c072d285e64973cfa0bd044f4d70f128677578c30993a35d85a5c607bc0417",
+        "tarball_date": "20260925",
+        "bytes": 397459,
+        "sources": [
+          "/api/worker/input?sha256=34c072d285e64973cfa0bd044f4d70f128677578c30993a35d85a5c607bc0417"
+        ]
+      }
+    ],
+    "derived": []
+  },
+  "task_request": {
+    "job_type": "games",
+    "variant": "classic",
+    "letter_distribution": "english",
+    "board_layout": "standard15",
+    "seed": "1",
+    "num_games": 2,
+    "capture_positions": true,
+    "capture_first_divergence": false,
+    "bingo_bonus": 50,
+    "sim_cutoff": 0.005,
+    "threading_mode": "igp",
+    "autoplay_static_bag": 0,
+    "player1": {
+      "name": "playchooser-CSW24@20260925",
+      "recorder_type": "best",
+      "sort_strategy": "equity",
+      "lexicon": "CSW24",
+      "leaves": "CSW24",
+      "win_pct_model": "winpct_english",
+      "max_iterations": null,
+      "num_plies": 0,
+      "num_plies_recorded": 2,
+      "num_plays": 100,
+      "num_plays_recorded": 5,
+      "stopping_pct": null,
+      "use_inference": null,
+      "time_limit_secs": null,
+      "movegens_per_move": 200000,
+      "use_wordmap": false,
+      "use_rit": false,
+      "rit_name": null,
+      "use_wit": false,
+      "min_play_iterations": null,
+      "threshold": null,
+      "sampling_rule": null,
+      "inference_margin": 5.0,
+      "utility_w_winpct": 1.0,
+      "utility_w_spread": 0.5,
+      "utility_spread_scale": 100.0,
+      "movegen_margin": 5.0,
+      "endgame_plies": 0,
+      "peg_max_bag": 0,
+      "peg_stage_top_k": null,
+      "peg_scenario_stride": null,
+      "peg_opp_model": null,
+      "peg_nested": null,
+      "peg_nested_cand_caps": null,
+      "peg_nested_max_depth": null,
+      "peg_nested_strides": null,
+      "sim_finish": null,
+      "lamc": null,
+      "rlamc": null,
+      "opening_book": null,
+      "play_chooser": {
+        "book": "CSW24"
+      },
+      "pat": "CSW24",
+      "inference_temperatures": "CSW24_inftemp",
+      "peg_adjust": "CSW24_pegadjust"
+    },
+    "player2": {
+      "name": "steered-CSW24-2ply@20260925",
+      "recorder_type": "best",
+      "sort_strategy": "equity",
+      "lexicon": "CSW24",
+      "leaves": "CSW24",
+      "win_pct_model": "winpct_english",
+      "max_iterations": 100,
+      "num_plies": 2,
+      "num_plies_recorded": 2,
+      "num_plays": 5,
+      "num_plays_recorded": 5,
+      "stopping_pct": 99.0,
+      "use_inference": true,
+      "time_limit_secs": 0,
+      "movegens_per_move": 2640000,
+      "use_wordmap": false,
+      "use_rit": false,
+      "rit_name": null,
+      "use_wit": false,
+      "min_play_iterations": 10,
+      "threshold": "gk16",
+      "sampling_rule": "top_two_ids",
+      "inference_margin": 5.0,
+      "utility_w_winpct": 1.0,
+      "utility_w_spread": 0.5,
+      "utility_spread_scale": 100.0,
+      "movegen_margin": 5.0,
+      "endgame_plies": 0,
+      "peg_max_bag": 0,
+      "peg_stage_top_k": null,
+      "peg_scenario_stride": null,
+      "peg_opp_model": null,
+      "peg_nested": null,
+      "peg_nested_cand_caps": null,
+      "peg_nested_max_depth": null,
+      "peg_nested_strides": null,
+      "sim_finish": false,
+      "lamc": {
+        "enabled": false
+      },
+      "rlamc": {
+        "enabled": false
+      },
+      "opening_book": null,
+      "inference_steer": {
+        "enabled": true,
+        "racks": 500,
+        "rollouts": 60,
+        "max_bag": 20
+      },
+      "inference_temperatures": "CSW24_inftemp"
+    }
+  }
+}

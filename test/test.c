@@ -30,6 +30,7 @@
 #include "command_test.h"
 #include "compat_test.h"
 #include "config_test.h"
+#include "contribute_players_test.h"
 #include "contribute_tables_test.h"
 #include "contribute_test.h"
 #include "convert_test.h"
@@ -200,6 +201,7 @@ static TestEntry test_table[] = {
     {"autoplay", test_autoplay},
     {"apsolvers", test_autoplay_solvers},
     {"contribute", test_contribute},
+    {"contributeplayers", test_contribute_players},
     {"words", test_words},
     {"woadwage", test_woadwage},
     {"wordprune", test_word_prune},
