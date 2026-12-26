@@ -1856,7 +1856,7 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
         }
         AutoSwitchSetting {
             label: "MAGPIE's opening book:",
-            title: "Whether MAGPIE plays a game's first move from the lexicon's opening book, when it is installed. Automatic: whenever the book was made for the game",
+            title: "Whether MAGPIE plays a game's first move from the lexicon's opening book, when it is installed. Automatic: when Settings has opening books on",
             value: current.magpie_book,
             onchange: move |value| settings.write().magpie_book = value,
         }
@@ -1867,12 +1867,6 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
             onchange: move |value| settings.write().magpie_rlamc = value,
         }
         MagpieSearchSelect {}
-        CheckSetting {
-            label: "Count the inference in MAGPIE's sim time",
-            title: "The same setting as Settings ▸ Sim's. On, MAGPIE's time limit for a sim includes inferring your rack first; off, it infers and then sims for its whole time limit",
-            checked: current.sim_time_includes_inference,
-            onchange: move |checked| settings.write().sim_time_includes_inference = checked,
-        }
         if current.magpie_own_search {
             NumberSetting {
                 label: "MAGPIE's seconds a sim",

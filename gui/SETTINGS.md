@@ -258,7 +258,7 @@ Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their 
 | `-pcrlamc` | auto | Yes | Settings ▸ Analysis ▸ Playing against MAGPIE | RLAMC in MAGPIE's sims | Automatic | Automatic sends true for an untimed sim where the search's method has RLAMC, and auto otherwise, with which the play chooser never uses it. |
 | `-pcinfer` | auto | Yes | Settings ▸ Analysis ▸ Playing against MAGPIE | MAGPIE infers your rack | Automatic | |
 | `-pcbelief` | auto | Yes | Settings ▸ Analysis ▸ Playing against MAGPIE | MAGPIE's belief network | Automatic | In sims and in the pre-endgame. auto is on where the lexicon has a network and the game is one it fits. |
-| `-pcbook` | auto | Yes | Settings ▸ Analysis ▸ Playing against MAGPIE | MAGPIE's opening book | Automatic | The lexicon's book, when it is installed. |
+| `-pcbook` | auto | Yes | Settings ▸ Analysis ▸ Playing against MAGPIE | MAGPIE's opening book | Automatic | The lexicon's book, when it is installed. Automatic follows Use opening books; On uses the book even so. |
 | `-pccensus` | auto | No | — | — | — | Off when the app's memory budget leaves the census out. |
 | The play chooser's other settings (`-pclamc`, `-pcplays`, ...) | auto | No | — | — | — | MAGPIE's own choices. |
 | Settings file | — (the GUI's own) | Yes | The Settings window's Import… and Export… | — | — | Export saves every setting as JSON; Import takes them, but for this computer's own (definitions fetched, browser word maps, Build word maps automatically, compatible graphics) and a default lexicon it doesn't have. |

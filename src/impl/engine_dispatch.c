@@ -2781,6 +2781,17 @@ static bool option_value_is_plain(const char *value) {
   return true;
 }
 
+// Whether the options turn on the play chooser's opening book themselves,
+// which "auto" leaves to the engine's setting for books.
+static bool request_turns_on_book(const JsonValue *request) {
+  const JsonValue *options = json_object_get(request, "options");
+  if (!options || !json_is_object(options)) {
+    return false;
+  }
+  const char *value = json_get_string_or_null(options, "pcbook");
+  return value && strings_equal(value, "true");
+}
+
 // The request's "options" as `set` arguments (" -name value" each), or NULL
 // when one isn't allowed for `kind` or its value isn't plain. An absent or
 // null "options" gives an empty string.
@@ -3050,7 +3061,10 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     // The book, cached by name, when there is one for this lexicon. The play
     // chooser only opens a game from it.
     ErrorStack *book_errors = error_stack_create();
-    char *book_path = engine->book
+    const bool wants_book =
+        engine->book ||
+        (kind == ANALYSIS_KIND_CHOOSE && request_turns_on_book(request));
+    char *book_path = wants_book
                           ? data_filepaths_get_readable_filename(
                                 engine->data_paths, lexicon,
                                 DATA_FILEPATH_TYPE_OPENING_BOOK, book_errors)

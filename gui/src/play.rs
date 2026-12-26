@@ -49,10 +49,7 @@ pub struct Thinking {
     pub iterations: u64,
     /// Whether it budgets its time from its clock, which it doesn't say.
     pub on_clock: bool,
-    /// Whether its time limit starts once the inference is done (the
-    /// setting not to count the inference in it), and how long the
-    /// inference took, once it has.
-    pub limit_after_inference: bool,
+    /// How long the inference took, once it is done.
     pub inference_seconds: Option<f64>,
     /// A PEG or endgame's depth searched, and a PEG stage's plays solved,
     /// of how many, and which stage (from 1) that is.
@@ -76,47 +73,17 @@ impl Thinking {
         self.infers && self.inference_seconds.is_none() && self.iterations == 0
     }
 
-    /// The seconds its time limit has used: all of them, or, with a limit
-    /// that starts after the inference, those since the inference.
-    fn limited(&self) -> f64 {
-        if self.limit_after_inference && self.infers {
-            match self.inference_seconds {
-                Some(inference) => (self.elapsed - inference).max(0.0),
-                None => 0.0,
-            }
-        } else {
-            self.elapsed
-        }
-    }
-
     /// The share of its time limit used, from 0 to 1; none with no limit.
     pub fn share(&self) -> Option<f64> {
-        (self.budget > 0).then(|| (self.limited() / self.budget as f64).clamp(0.0, 1.0))
+        (self.budget > 0).then(|| (self.elapsed / self.budget as f64).clamp(0.0, 1.0))
     }
 
-    /// Its time so far against its limit: "4.2s of up to 10s". A limit that
-    /// doesn't count the inference says the two apart: "3.1s inferring your
-    /// rack, then up to 10s simming", then "4.2s of up to 10s, after 3.1s
-    /// inferring".
+    /// Its time so far against its limit: "4.2s of up to 10s".
     pub fn clock(&self) -> String {
-        let budget = self.budget;
-        if budget == 0 {
-            return format!("{:.1}s", self.elapsed);
+        match self.budget {
+            0 => format!("{:.1}s", self.elapsed),
+            budget => format!("{:.1}s of up to {budget}s", self.elapsed),
         }
-        if self.limit_after_inference && self.infers {
-            return match self.inference_seconds {
-                Some(inference) if inference >= 0.05 => format!(
-                    "{:.1}s of up to {budget}s, after {inference:.1}s inferring",
-                    self.limited()
-                ),
-                Some(_) => format!("{:.1}s of up to {budget}s", self.limited()),
-                None => format!(
-                    "{:.1}s inferring your rack, then up to {budget}s simming",
-                    self.elapsed
-                ),
-            };
-        }
-        format!("{:.1}s of up to {budget}s", self.elapsed)
     }
 
     /// Takes in a snapshot's progress.
@@ -905,9 +872,11 @@ impl AppState {
         let clock = session.clock.map(|clock| {
             let left = clock.remaining(session.computer(), session.computer(), now);
             let total = (clock.minutes[session.computer().min(1)] * 60.0).max(left);
+            // Rounded against it, so that it never counts on time it lacks.
+            let total = total.floor();
             ChooseClock {
-                used: (total - left).max(0.0).round() as u64,
-                total: total.round() as u64,
+                used: (total - left).max(0.0).ceil() as u64,
+                total: total as u64,
                 increment: u64::from(clock.increment),
             }
         });
@@ -929,7 +898,6 @@ impl AppState {
             rack: Some(rack.clone()),
             options: settings.magpie_options(bag_or_full, clock.is_some()),
         });
-        let limit_after_inference = false;
         self.thinking.set(true);
         self.magpie_thinking.set(Some(Thinking {
             kind,
@@ -940,7 +908,6 @@ impl AppState {
             infers,
             on_clock: clock.is_some(),
             iterations: 0,
-            limit_after_inference,
             inference_seconds: None,
             depth: None,
             solved: None,
