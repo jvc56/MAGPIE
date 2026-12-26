@@ -179,17 +179,6 @@ impl PlaySession {
 /// The least time a side a game on clocks has, in minutes: 30 seconds.
 pub const MIN_CLOCK_MINUTES: f64 = 0.5;
 
-/// A clock's time as people say it: "30 seconds", "1 minute", "2.5
-/// minutes".
-pub fn clock_time_text(minutes: f64) -> String {
-    if minutes < 1.0 {
-        let seconds = (minutes * 60.0).round();
-        return format!("{seconds} second{}", if seconds == 1.0 { "" } else { "s" });
-    }
-    let rounded = (minutes * 10.0).round() / 10.0;
-    format!("{rounded} minute{}", if rounded == 1.0 { "" } else { "s" })
-}
-
 /// The clocks of a game against MAGPIE: each player's time and the
 /// overtime rules, and the time each has used.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -1056,10 +1045,6 @@ mod tests {
         let clock = GameClock::from_settings(&settings, 0);
         assert_eq!(clock.minutes, [MIN_CLOCK_MINUTES; 2]);
         assert_eq!(clock.remaining(0, 1, 0.0), 30.0);
-        assert_eq!(clock_time_text(0.5), "30 seconds");
-        assert_eq!(clock_time_text(1.0), "1 minute");
-        assert_eq!(clock_time_text(2.5), "2.5 minutes");
-        assert_eq!(clock_time_text(25.0), "25 minutes");
         // A clock saved in whole minutes still reads.
         let saved: GameClock = serde_json::from_str(
             r#"{"minutes":25,"penalty":10,"maxOvertime":10,"used":[0.0,0.0]}"#,

@@ -145,8 +145,19 @@ impl SimPlan {
     /// Those that go to RLAMC late in the game.
     pub const LATE_RLAMC: [SimPlan; 2] = [SimPlan::McThenRlamc, SimPlan::LamcThenRlamc];
 
+    /// That of `method`, going to RLAMC late in the game or not.
+    pub fn of(method: SimMethod, late: bool) -> SimPlan {
+        match (method, late) {
+            (SimMethod::Mc, false) => SimPlan::Mc,
+            (SimMethod::Mc, true) => SimPlan::McThenRlamc,
+            (SimMethod::Lamc, false) => SimPlan::Lamc,
+            (SimMethod::Lamc, true) => SimPlan::LamcThenRlamc,
+            (SimMethod::Rlamc, _) => SimPlan::Rlamc,
+        }
+    }
+
     /// The method before the late game.
-    fn early(self) -> SimMethod {
+    pub fn early(self) -> SimMethod {
         match self {
             SimPlan::Mc | SimPlan::McThenRlamc => SimMethod::Mc,
             SimPlan::Lamc | SimPlan::LamcThenRlamc => SimMethod::Lamc,
@@ -1989,6 +2000,7 @@ mod tests {
         assert_eq!(SimPlan::Mc.at(0, 14), SimMethod::Mc);
         for plan in SimPlan::THROUGHOUT.into_iter().chain(SimPlan::LATE_RLAMC) {
             assert_eq!(SimPlan::from_key(plan.key()), Some(plan));
+            assert_eq!(SimPlan::of(plan.early(), plan.turns_late()), plan);
         }
     }
 }

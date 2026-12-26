@@ -6432,11 +6432,6 @@ table.choices:focus {
   border-top: 1px solid var(--border);
 }
 
-/* What the field above it does, as the New game dialog's challenge rule. */
-.dialog-form .field-note {
-  margin: -4px 0 0;
-}
-
 /* The definitions of the words through a clicked tile (definitions.rs): a
    card beside the square, pointing at it, the words outlined. */
 .square.tile.defined {
@@ -7208,21 +7203,116 @@ tr.report-turn.graph-hover > td {
   white-space: nowrap;
 }
 
-/* New game ▸ On clocks: the clocks' rules, a label and its field a row. */
-.dialog-form .clock-rules {
+/* The New game dialog: a row for each choice, its name at the left, and
+   what a choice opens in a panel under it. */
+.dialog-form hr {
+  width: 100%;
+  height: 1px;
+  margin: 0;
+  border: 0;
+  background: var(--border);
+}
+
+.dialog-form .form-row {
+  --form-name: 118px;
   display: grid;
-  grid-template-columns: auto auto;
-  justify-content: start;
+  grid-template-columns: 118px minmax(0, 1fr);
   align-items: center;
-  gap: 6px 12px;
+  gap: 14px;
+  color: var(--muted);
+  font-size: 13px;
 }
 
-.dialog-form .clock-rules label.setting-row {
-  display: contents;
+.dialog-form .form-row > select,
+.dialog-form .form-row > input {
+  width: 100%;
+  min-width: 0;
 }
 
-.dialog-form .clock-rules input[type="number"] {
-  margin-right: 0;
+.dialog-form .form-row .setting-pair select {
+  flex: 1;
+}
+
+.dialog-form .form-indent {
+  margin-left: 132px;
+}
+
+.dialog-form p.form-indent,
+.form-panel p {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.dialog-form .segmented {
+  grid-auto-columns: auto;
+}
+
+.dialog-form .segmented button {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.form-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.form-sentence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.form-sentence input[type="number"] {
+  width: 64px;
+  padding: 0 4px 0 9px;
+}
+
+.form-sentence input:disabled {
+  opacity: 0.5;
+}
+
+.form-sentence .segmented {
+  flex: 1;
+}
+
+.form-lead {
+  width: 78px;
+}
+
+.form-times {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 16px;
+}
+
+.form-time-name {
+  flex: 1;
+}
+
+/* On a phone, each name over its field. */
+@media (max-width: 520px) {
+  .dialog-form .form-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .dialog-form .form-indent {
+    margin-left: 0;
+  }
+
+  .form-times {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* A time penalty, shown on its player's last turn in the history. */

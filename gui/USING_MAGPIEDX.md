@@ -281,10 +281,12 @@ settings as Analyze game (Settings ▸ Analysis). See
 ### Playing against MAGPIE
 
 1. Choose **New game…**, and set **Opponent** to **MAGPIE**.
-2. Choose who moves first, and whether to play **timed**: the start time
-   for both of you (or, by ticking **MAGPIE starts with a different
-   time**, a different one for MAGPIE, to give one side an advantage),
-   and an optional increment. See [Clocks](#clocks).
+2. Choose who goes first, and under **Clocks** whether to play **Timed**:
+   the start time for both of you (or, by ticking **MAGPIE starts with a
+   different time**, a different one for MAGPIE, to give one side an
+   advantage), and an optional increment. See [Clocks](#clocks). **MAGPIE
+   uses** says how it searches for its moves: as your Analysis settings
+   have it, or with custom settings, shown there.
 3. MAGPIE deals your rack. Put your play down on the board and press
    Ctrl+Enter (or Enter, then Enter again). To exchange, pick the tiles
    and press the ⇄ button (Ctrl+X), then commit, as in
@@ -302,9 +304,9 @@ whether to challenge it.
 
 By default MAGPIE searches for its moves the way Analyze game analyzes a
 turn, with the analysis settings. To change how MAGPIE plays without
-changing how your games are analyzed, set **MAGPIE searches its moves**
-(Settings ▸ Analysis ▸ Playing against MAGPIE) to **Custom
-settings**. See
+changing how your games are analyzed, set **MAGPIE uses** in New game to
+**Custom settings** (in Settings ▸ Analysis ▸ Playing against MAGPIE it is
+**MAGPIE searches its moves**). See
 [Playing against MAGPIE](#playing-against-magpie-1) for how MAGPIE chooses
 its moves.
 
@@ -772,7 +774,9 @@ bag is empty.
   take their other settings (plies, plays, inference) from Settings ▸
   Simulation.
 - **Untimed**, each search takes as long as those settings say.
-- **Timed**, MAGPIE budgets each move's time from its own clock.
+- **Timed**, MAGPIE budgets each move's time from its own clock, and of
+  those settings only the sim method, and when it goes to RLAMC, still
+  counts.
 - **Phonies.** With **Don't mark my phonies** on, MAGPIE decides whether
   to challenge your phonies, judging from the tiles you played; it lets a
   phony stand when that is worth more to it. Turn the setting off and it

@@ -2081,6 +2081,15 @@ impl Settings {
         }
     }
 
+    /// Gives MAGPIE a start time of its own, or not: it starts as the
+    /// human's, and from then on is its own.
+    pub fn set_clock_differs(&mut self, differs: bool) {
+        self.magpie_clock_differs = differs;
+        if differs && self.magpie_own_clock_minutes.is_none() {
+            self.magpie_own_clock_minutes = Some(self.human_start_minutes());
+        }
+    }
+
     /// The human's time on a new game's clock, in minutes.
     pub fn human_start_minutes(&self) -> f64 {
         self.magpie_clock_minutes

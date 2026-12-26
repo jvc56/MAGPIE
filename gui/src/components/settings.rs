@@ -46,6 +46,8 @@ pub fn NumberInput(
     max: f64,
     #[props(default = 1.0)] step: f64,
     #[props(default)] title: String,
+    #[props(default)] label: Option<String>,
+    #[props(default)] disabled: bool,
     onchange: EventHandler<f64>,
 ) -> Element {
     let mut typed = use_signal(|| None::<String>);
@@ -59,6 +61,8 @@ pub fn NumberInput(
     rsx! {
         input {
             title: "{title}",
+            "aria-label": label,
+            disabled,
             r#type: "number",
             min: "{min}",
             max: "{max}",
@@ -1758,9 +1762,9 @@ fn magpie_clock_settings(mut settings: Signal<Settings>, current: &Settings) -> 
 }
 
 /// The clocks' rules, a row each: the time a side, the increment, the
-/// overtime penalty and its unit, and the overtime that loses. Settings and
-/// the New game dialog both have them.
-pub fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> Element {
+/// overtime penalty and its unit, and the overtime that loses. The New game
+/// dialog has them too, laid out its own way (new_game.rs).
+fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> Element {
     let unit = if current.magpie_penalty_per_second {
         "second"
     } else {
@@ -1782,14 +1786,7 @@ pub fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> El
             label: "MAGPIE starts with a different time",
             title: "Give MAGPIE a start time of its own, as a handicap for either side; off, both players start with the same time",
             checked: current.magpie_clock_differs,
-            onchange: move |checked: bool| {
-                let mut settings = settings.write();
-                settings.magpie_clock_differs = checked;
-                // MAGPIE's starts as yours, and from then on is its own.
-                if checked && settings.magpie_own_clock_minutes.is_none() {
-                    settings.magpie_own_clock_minutes = Some(settings.human_start_minutes());
-                }
-            },
+            onchange: move |checked: bool| settings.write().set_clock_differs(checked),
         }
         if current.magpie_clock_differs {
             NumberSetting {
@@ -1900,9 +1897,9 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
 }
 
 /// Whether MAGPIE, playing a game, searches as Analyze game does or with
-/// custom settings: in Settings ▸ Analysis and the New game dialog.
+/// custom settings.
 #[component]
-pub fn MagpieSearchSelect() -> Element {
+fn MagpieSearchSelect() -> Element {
     let state = use_context::<AppState>();
     let mut settings = state.settings;
     let own = settings.read().magpie_own_search;
@@ -2605,7 +2602,7 @@ fn sim_time_setting(mut settings: Signal<Settings>, current: &Settings) -> Eleme
 }
 
 /// What each sim method does, for its choices' titles.
-const SIM_METHOD_TITLE: &str = "MC (Monte Carlo) sims the best plays by static equity, and its rollouts make the top static play each turn. LAMC (Locally Adaptive Monte Carlo) first searches every play for the ones worth simming. RLAMC (Recursive LAMC) does that too, and its rollouts choose their plays by small searches of their own: slower, and stronger late in the game.";
+pub const SIM_METHOD_TITLE: &str = "MC (Monte Carlo) sims the best plays by static equity, and its rollouts make the top static play each turn. LAMC (Locally Adaptive Monte Carlo) first searches every play for the ones worth simming. RLAMC (Recursive LAMC) does that too, and its rollouts choose their plays by small searches of their own: slower, and stronger late in the game.";
 
 /// The choice of a sim's method (`SimPlan`): one throughout, or RLAMC late
 /// in the game.
