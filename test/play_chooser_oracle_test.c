@@ -55,6 +55,8 @@
 //                  side, sets its own time for each move, and starts from what
 //                  it had left at a like point of a game in PCO_CLOCKS. Fields
 //                  that start with rule. are its clock's rules
+//   generations=1  (a field of an arm) has no time limit, but as many move
+//                  generations as PlayChooser counts for its thread-seconds
 //   PCO_CLOCKS     the file of PCOCLOCK lines that arms with a clock start from
 //   PCO_GAMES      play this many whole games by short sims instead, and print
 //                  a line that starts with PCOTURN for each of their turns.
@@ -158,8 +160,12 @@ enum {
   PCO_DECIDED_PLAYS = 15,
   // More turns than any game has.
   PCO_MAX_GAME_TURNS = 256,
+  // A budget to read a sim's rate of move generations from.
+  PCO_COUNTED_MOVEGENS = 1000000,
 };
 
+// PlayChooser's own rate for a pre-endgame solve.
+static const double PCO_PEG_MOVEGENS_PER_THREAD_SECOND = 1.2e5;
 // The thread-seconds of the solving judges.
 static const double PCO_SOLVE_SECONDS = 600.0;
 static const double PCO_SOLVE_SECONDS_LARGE_BAG = 2400.0;
@@ -184,6 +190,9 @@ typedef struct PcoArm {
   double recorded_slices;
   // The seconds a side of the clock it plays on, in place of a budget; 0: none.
   double clock_seconds;
+  // If not 0, its budget is a limit of move generations, as many as PlayChooser
+  // counts for its thread-seconds, and it has no time limit.
+  double by_generations;
   PlayChooserStrategy strategy;
 } PcoArm;
 
@@ -201,6 +210,7 @@ static const PcoField PCO_FIELDS[] = {
     PCO_FIELD("egtable", strategy.endgame_tt_fraction),
     PCO_FIELD("pegtable", strategy.peg_tt_fraction),
     PCO_FIELD("clock", clock_seconds),
+    PCO_FIELD("generations", by_generations),
     PCO_FIELD("rule.stopmargin", strategy.clock_rules.stop_margin),
     PCO_FIELD("rule.slices", strategy.clock_rules.overrun_slices),
     PCO_FIELD("rule.hard", strategy.clock_rules.sim_hard_z),
@@ -971,6 +981,23 @@ static double pco_get_budget(const PcoShared *shared, const PcoArm *arm) {
   return arm->budget > 0.0 ? arm->budget : shared->budget;
 }
 
+// The most move generations an arm may make on a turn, 0 for no limit.
+static uint64_t pco_get_movegen_limit(const PcoShared *shared,
+                                      const PcoArm *arm, int bag_letters) {
+  if (arm->by_generations == 0.0) {
+    return 0;
+  }
+  double rate = PCO_PEG_MOVEGENS_PER_THREAD_SECOND;
+  if (bag_letters > PEG_MAX_BAG) {
+    MovegenBudget counted;
+    movegen_budget_init(&counted, PCO_COUNTED_MOVEGENS);
+    rate = (double)PCO_COUNTED_MOVEGENS /
+           play_chooser_get_sim_thread_seconds(&arm->strategy, bag_letters, 0.0,
+                                               &counted);
+  }
+  return (uint64_t)(pco_get_budget(shared, arm) * rate);
+}
+
 // Starts the clock of the player on turn with what the arm had left at the turn
 // of a recorded game whose bag was the most like the game's. Every arm gets the
 // same recorded game.
@@ -1010,6 +1037,10 @@ static PlayChooser *pco_create_chooser(const PcoShared *shared, int arm_idx,
   if (arm->clock_seconds > 0.0) {
     strategy.fixed_seconds_per_move = 0.0;
     strategy.game_timer = game_timer;
+  }
+  if (arm->by_generations != 0.0) {
+    assert(arm->clock_seconds <= 0.0 && arm->recorded_slices <= 0.0);
+    strategy.fixed_seconds_per_move = 0.0;
   }
   strategy.seed = 1 + (uint64_t)arm_idx;
   strategy.peg_on_cand_done = pco_peg_record_event;
@@ -1341,9 +1372,12 @@ static void *pco_worker(void *arg) {
       PlayChooser *chooser = pco_create_chooser(shared, arm_idx, &record,
                                                 &recorder, &game_timer);
       pco_tell_past(chooser, &position, error_stack);
-      // Counts the generations, without a limit.
+      // Counts the generations, and limits them if the arm says so.
       MovegenBudget movegen_budget;
-      movegen_budget_init(&movegen_budget, 0);
+      movegen_budget_init(
+          &movegen_budget,
+          pco_get_movegen_limit(shared, &shared->arms[arm_idx],
+                                bag_get_letters(game_get_bag(game))));
       (void)gen_set_movegen_budget(&movegen_budget);
       Move chosen;
       record.count = 0;
