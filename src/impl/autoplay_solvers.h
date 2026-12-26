@@ -3,11 +3,14 @@
 
 #include "../ent/autoplay_results.h"
 #include "../ent/autoplay_solver_settings.h"
+#include "../ent/endgame_results.h"
 #include "../ent/game.h"
 #include "../ent/move.h"
 #include "../ent/thread_control.h"
 #include "../ent/transposition_table.h"
 #include "../util/io_util.h"
+#include "endgame.h"
+#include "peg.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -55,8 +58,20 @@ const Move *autoplay_solver_solve(AutoplaySolverCtx *ctx,
                                   ThreadControl *run_thread_control,
                                   bool record, ErrorStack *error_stack);
 
+// Keeps a solve made elsewhere (PlayChooser's) for the positions recorder, as
+// autoplay_solver_solve keeps its own with `record` set. `game` is the position
+// solved. An endgame solve is kept with `move`, the play it chose for the
+// player on turn.
+void autoplay_solver_record_endgame(AutoplaySolverCtx *ctx, Game *game,
+                                    const Move *move,
+                                    const EndgameCtx *endgame_ctx,
+                                    const EndgameResults *endgame_results);
+void autoplay_solver_record_peg(AutoplaySolverCtx *ctx, Game *game,
+                                const PegResult *result);
+
 // The ranking behind the last solve, for the positions recorder. Valid until
-// the next solve, and only after one made with `record` set.
+// the next solve, and only after one made with `record` set or kept by one of
+// the two functions above.
 const SolverAnalysis *
 autoplay_solver_get_analysis(const AutoplaySolverCtx *ctx);
 

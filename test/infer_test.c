@@ -1974,6 +1974,94 @@ static double get_divergence_from_leave_list(const InferenceResults *results,
   return divergence;
 }
 
+// An exchange's leaves, each once: the draws and the weight of the leave list's
+// every entry for it, that list having room for every rack, and the value the
+// target's leave file gives it. A short list has the first of a long one's.
+static void test_infer_exchange_leaves(void) {
+  enum { MAX_LEAVES = 10000, FEW_LEAVES = 2 };
+  for (int weighted = 0; weighted < 2; weighted++) {
+    Config *config = create_config_for_threads_test(3);
+    load_and_exec_config_or_die(
+        config, weighted ? "set -inftemp 2 -ima 10 -numplays 10000"
+                         : "set -inftemp 0 -ima 10 -numplays 10000");
+    InferenceResults *results = inference_results_create(NULL);
+    infer_for_threads_test(NULL, config, true, results);
+    const LeaveRackList *list = inference_results_get_leave_rack_list(results);
+    const int num_racks = leave_rack_list_get_count(list);
+    assert((uint32_t)num_racks ==
+           inference_results_get_alias_method(results)->num_items);
+    const KLV *klv =
+        player_get_klv(game_get_player(config_get_game(config), 0));
+    const int ld_size = ld_get_size(config_get_ld(config));
+    double total_weight = 0.0;
+    for (int rack_idx = 0; rack_idx < num_racks; rack_idx++) {
+      const LeaveRack *entry = leave_rack_list_get_rack(list, rack_idx);
+      total_weight += leave_rack_get_weight(entry);
+      Rack leave;
+      rack_set_dist_size_and_reset(&leave, ld_size);
+      leave_rack_get_leave(entry, &leave);
+      assert(leave_rack_get_equity(entry) == klv_get_leave_value(klv, &leave));
+    }
+
+    InferredExchangeLeave *leaves =
+        malloc_or_die(sizeof(InferredExchangeLeave) * MAX_LEAVES);
+    uint64_t num_distinct = 0;
+    const int num_leaves = inference_results_get_exchange_leaves(
+        results, MAX_LEAVES, leaves, &num_distinct);
+    assert(num_leaves > FEW_LEAVES && num_leaves < MAX_LEAVES);
+    assert(num_distinct == (uint64_t)num_leaves);
+    // Some leave was kept from several racks.
+    assert(num_leaves < num_racks);
+    int racks_seen = 0;
+    double total_probability = 0.0;
+    for (int leave_idx = 0; leave_idx < num_leaves; leave_idx++) {
+      Rack leave;
+      rack_set_dist_size_and_reset(&leave, ld_size);
+      rack_decode(&leaves[leave_idx].leave, &leave);
+      uint64_t draws = 0;
+      double weight = 0.0;
+      for (int rack_idx = 0; rack_idx < num_racks; rack_idx++) {
+        const LeaveRack *entry = leave_rack_list_get_rack(list, rack_idx);
+        Rack entry_leave;
+        rack_set_dist_size_and_reset(&entry_leave, ld_size);
+        leave_rack_get_leave(entry, &entry_leave);
+        if (racks_are_equal(&leave, &entry_leave)) {
+          draws += (uint64_t)leave_rack_get_draws(entry);
+          weight += leave_rack_get_weight(entry);
+          racks_seen++;
+        }
+      }
+      assert(leaves[leave_idx].draws == draws);
+      assert(
+          within_epsilon(leaves[leave_idx].probability, weight / total_weight));
+      assert(leave_idx == 0 || leaves[leave_idx].probability <=
+                                   leaves[leave_idx - 1].probability);
+      total_probability += leaves[leave_idx].probability;
+    }
+    // Every rack is in one leave, so no leave is listed twice.
+    assert(racks_seen == num_racks);
+    assert(within_epsilon(total_probability, 1.0));
+
+    InferredExchangeLeave few_leaves[FEW_LEAVES];
+    assert(inference_results_get_exchange_leaves(
+               results, FEW_LEAVES, few_leaves, &num_distinct) == FEW_LEAVES);
+    assert(num_distinct == (uint64_t)num_leaves);
+    for (int leave_idx = 0; leave_idx < FEW_LEAVES; leave_idx++) {
+      assert(memcmp(&few_leaves[leave_idx].leave, &leaves[leave_idx].leave,
+                    sizeof(EncodedRack)) == 0);
+    }
+    free(leaves);
+
+    // A placement has none.
+    infer_for_threads_test(NULL, config, false, results);
+    assert(inference_results_get_exchange_leaves(
+               results, FEW_LEAVES, few_leaves, &num_distinct) == 0);
+    assert(num_distinct == 0);
+    inference_results_destroy(results);
+    config_destroy(config);
+  }
+}
+
 // The divergence of an inference from the draw prior, for a placement and for
 // an exchange by a rack with known tiles: none when every rack is admitted,
 // the log of the share of draws admitted under a hard margin, and what the
@@ -2174,6 +2262,14 @@ static float *get_carry_table(const InferenceCarry *tables, int target_index,
   return values;
 }
 
+// The play chooser's own settings for the tests of the choose command's
+// carry-over: MAGPIE's own inference, unsteered as the infer command's here,
+// whose largest bag to steer at is the chooser's too, as the carry-over's key
+// has it even so.
+static const char *const CHOOSE_CARRY_SETTINGS =
+    "set -pcinfer true -pcsteer false -pcbelief false -pcplays 5 -pcplies 2 "
+    "-isteerbag 1000";
+
 // The choose command's play chooser lasts one play, but its inference of the
 // opponent's last play carries over from their earlier plays, as the infer
 // command's does, in the tables the config keeps. After 12 events of
@@ -2183,54 +2279,46 @@ static void test_choose_infer_carry(void) {
   if (BOARD_DIM != 15) {
     return;
   }
-  for (int carry_idx = 0; carry_idx < 2; carry_idx++) {
-    const bool inference_carry = carry_idx == 1;
-    Config *config = create_carry_test_config(inference_carry);
-    load_and_exec_config_or_die(config, "set -sinfer true -plies 2");
-    load_and_exec_config_or_die(config, "goto 12");
-    const GameHistory *game_history = config_get_game_history(config);
-    const int josh_index =
-        game_event_get_player_index(game_history_get_event(game_history, 11));
-    const InferenceCarry *tables = config_get_inference_carry_tables(config);
-    assert(inference_carry_get_key(tables, josh_index) == 0);
-    load_and_exec_config_or_die(config, "choose 1");
-    assert(config_get_chosen_move(config) != NULL);
-    if (!inference_carry) {
-      // Without carry-over the tables are left alone.
-      assert(inference_carry_get_key(tables, josh_index) == 0);
-      config_destroy(config);
-      continue;
-    }
-    // The chooser left Josh's table up to date with LIDO.
-    const uint64_t chosen_key = inference_carry_get_key(tables, josh_index);
-    assert(chosen_key != 0);
-    const uint32_t number_of_leaves = klv_get_number_of_leaves(
-        player_get_klv(game_get_player(config_get_game(config), josh_index)));
-    int chosen_tiles_kept = 0;
-    float *chosen_table = get_carry_table(tables, josh_index, number_of_leaves,
-                                          &chosen_tiles_kept);
-    assert(chosen_table != NULL);
+  // The chooser carries over by itself, whatever -icarry says.
+  Config *config = create_carry_test_config(true);
+  load_and_exec_config_or_die(config, CHOOSE_CARRY_SETTINGS);
+  load_and_exec_config_or_die(config, "goto 12");
+  const GameHistory *game_history = config_get_game_history(config);
+  const int josh_index =
+      game_event_get_player_index(game_history_get_event(game_history, 11));
+  const InferenceCarry *tables = config_get_inference_carry_tables(config);
+  assert(inference_carry_get_key(tables, josh_index) == 0);
+  load_and_exec_config_or_die(config, "choose 4");
+  assert(config_get_chosen_move(config) != NULL);
+  // The chooser left Josh's table up to date with LIDO.
+  const uint64_t chosen_key = inference_carry_get_key(tables, josh_index);
+  assert(chosen_key != 0);
+  const uint32_t number_of_leaves = klv_get_number_of_leaves(
+      player_get_klv(game_get_player(config_get_game(config), josh_index)));
+  int chosen_tiles_kept = 0;
+  float *chosen_table = get_carry_table(tables, josh_index, number_of_leaves,
+                                        &chosen_tiles_kept);
+  assert(chosen_table != NULL);
 
-    // The infer command's inference of LIDO finds the table a play ahead of
-    // the one it needs, so it infers OI and N..H again first, and leaves the
-    // same table: the chooser's carried over from them too.
-    InferenceResults *inference_results = inference_results_create(NULL);
-    const error_code_t status =
-        infer_for_test_with_history(config, inference_results, 12, NULL);
-    assert(status == ERROR_STATUS_SUCCESS);
-    assert(inference_carry_get_key(tables, josh_index) == chosen_key);
-    int inferred_tiles_kept = 0;
-    float *inferred_table = get_carry_table(
-        tables, josh_index, number_of_leaves, &inferred_tiles_kept);
-    assert(inferred_table != NULL);
-    assert(inferred_tiles_kept == chosen_tiles_kept);
-    assert(memcmp(chosen_table, inferred_table,
-                  number_of_leaves * sizeof(float)) == 0);
-    free(inferred_table);
-    free(chosen_table);
-    inference_results_destroy(inference_results);
-    config_destroy(config);
-  }
+  // The infer command's inference of LIDO finds the table a play ahead of
+  // the one it needs, so it infers OI and N..H again first, and leaves the
+  // same table: the chooser's carried over from them too.
+  InferenceResults *inference_results = inference_results_create(NULL);
+  const error_code_t status =
+      infer_for_test_with_history(config, inference_results, 12, NULL);
+  assert(status == ERROR_STATUS_SUCCESS);
+  assert(inference_carry_get_key(tables, josh_index) == chosen_key);
+  int inferred_tiles_kept = 0;
+  float *inferred_table = get_carry_table(
+      tables, josh_index, number_of_leaves, &inferred_tiles_kept);
+  assert(inferred_table != NULL);
+  assert(inferred_tiles_kept == chosen_tiles_kept);
+  assert(memcmp(chosen_table, inferred_table,
+                number_of_leaves * sizeof(float)) == 0);
+  free(inferred_table);
+  free(chosen_table);
+  inference_results_destroy(inference_results);
+  config_destroy(config);
 }
 
 // The first num_events events of the GCG text gcg, with its header lines:
@@ -2276,7 +2364,7 @@ static uint64_t choose_after_events(Config *config, const char *gcg,
   char *rack_command = get_formatted_string("rack %s", rack);
   load_and_exec_config_or_die(config, rack_command);
   free(rack_command);
-  load_and_exec_config_or_die(config, "choose 1");
+  load_and_exec_config_or_die(config, "choose 4");
   assert(config_get_chosen_move(config) != NULL);
   return inference_carry_get_plays_inferred(tables, opponent_index) -
          inferred_before;
@@ -2291,7 +2379,7 @@ static void test_choose_keeps_carry_between_moves(void) {
     return;
   }
   Config *config = create_carry_test_config(true);
-  load_and_exec_config_or_die(config, "set -sinfer true -plies 2");
+  load_and_exec_config_or_die(config, CHOOSE_CARRY_SETTINGS);
   const int josh_index = game_event_get_player_index(
       game_history_get_event(config_get_game_history(config), 11));
   ErrorStack *error_stack = error_stack_create();
@@ -2745,6 +2833,7 @@ void test_infer(void) {
   test_inference_loss_model();
   test_infer_steer();
   test_softmax_weights();
+  test_infer_exchange_leaves();
   test_infer_divergence_from_draws();
   test_infer_movegen_accounting();
   test_leave_rack_reset();
