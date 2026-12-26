@@ -9,12 +9,11 @@ use crate::components::summary::{player_games, state_text, PlayerGame};
 use crate::folder_run::{FolderRun, RunGameState};
 use crate::game_analysis::Grade;
 use crate::game_tabs::{RunId, TabId, TabKind};
+use crate::notation::Notation;
 use crate::report::{ReportMove, ReportTurn};
 use crate::state::{AnalysisKind, AppState};
 use dioxus::prelude::*;
-use magpie_client::types::{
-    split_letters, typed_placement_squares, GameRecord,
-};
+use magpie_client::types::{split_letters, typed_placement_squares, GameRecord};
 use std::collections::{HashMap, HashSet};
 
 /// How many mistakes the Biggest mistakes list has, at most.
@@ -46,17 +45,17 @@ fn sort_mistakes<T>(mistakes: &mut [T], by: MistakeSort, turn: impl Fn(&T) -> &R
 const LISTED_BRILLIANCIES: usize = 10;
 
 /// How a brilliancy is found, behind the Brilliancies heading's ?.
-const BRILLIANCY_RULE: &str = "A brilliancy is a play the analysis found optimal (a sim's or pre-endgame solve's best, or within 0.25% win of it; an endgame's best, losing no spread) that scoring and leave alone put well behind: 10 or more equity behind the best play by plain static equity (score and leave, without PAT or dynamic leaves; in an endgame, score and going out's bonus) is great (!), 20 or more brilliant (!!).";
+const BRILLIANCY_RULE: &str = n!("A brilliancy is a play the analysis found optimal (a sim's or pre-endgame solve's best, or within 0.25% win of it; an endgame's best, losing no spread) that scoring and leave alone put well behind: 10 or more equity behind the best play by plain static equity (score and leave, without PAT or dynamic leaves; in an endgame, score and going out's bonus) is great (!), 20 or more brilliant (!!).");
 
 /// How many of a turn's plays its detail lists, best first; the play made
 /// is listed too when it ranks lower.
 const SHOWN_PLAYS: usize = 10;
 
 /// A phony's word and its *, as the history marks them.
-const PHONY_TITLE: &str = "A phony, challenged off: it scored nothing";
+const PHONY_TITLE: &str = n!("A phony, challenged off: it scored nothing");
 
 /// What a table's Eq lost is: analyze.c's adjusted equity lost.
-const ADJUSTED_ABOUT: &str = "Equity lost against the best play (in an endgame, the spread lost), or where a sim's play kept more equity than the best but less win %, the win % it lost at 2.26 points a percent";
+const ADJUSTED_ABOUT: &str = n!("Equity lost against the best play (in an endgame, the spread lost), or where a sim's play kept more equity than the best but less win %, the win % it lost at 2.26 points a percent");
 
 /// One of the player's games: its place in the run, their seat, their part,
 /// and their turns.
@@ -400,9 +399,17 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
     let records: Signal<HashMap<usize, GameRecord>> = use_signal(HashMap::new);
     // The turn a game's win % graph points at: its game and event.
     let graph_hover = use_signal(|| None::<(usize, usize)>);
-    let shows_graph = use_context::<AppState>().settings.read().win_graph_report;
+    let state = use_context::<AppState>();
+    let shows_graph = state.settings.read().win_graph_report;
     let run_id = run.id;
     let (mut games, pending) = report_games(&run, &player);
+    // Each game's moves in its own lexicon's notation, by its place in the
+    // run.
+    let notations: HashMap<usize, Notation> = games
+        .iter()
+        .map(|game| (game.index, state.notation_for(&game.lexicon)))
+        .collect();
+    let notation_of = |index: usize| notations.get(&index).copied().unwrap_or_default();
     let (sort_column, descending) = *game_sort.read();
     sort_games(&mut games, sort_column, descending);
     if games.is_empty() {
@@ -410,7 +417,7 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
             return rsx! {};
         }
         return rsx! {
-            p { class: "muted report-empty", "No game of {player}'s is analyzed yet." }
+            p { class: "muted report-empty", {tr!("No game of {player}'s is analyzed yet.", player)} }
         };
     }
     let open_now = open.read().clone();
@@ -429,11 +436,12 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
     let games_count = games.len();
     // The banner's columns: each figure a game, a turn and in all, the
     // mistake index last.
+    let decimal = crate::i18n::decimal;
     let figures: Vec<(&str, String, String, String, &str)> = vec![
-        ("Win % lost", format!("{:.2}", wpl / count), format!("{:.2}", per_turn(wpl)), format!("{wpl:.2}"), "Win % lost against the best play"),
-        ("Equity lost", format!("{:.2}", aeql / count), format!("{:.2}", per_turn(aeql)), format!("{aeql:.1}"), "Equity lost against the best play (in an endgame, the spread lost), or where a sim's play kept more equity than the best but less win %, the win % it lost at 2.26 points a percent"),
-        ("Bingos missed", format!("{:.2}", missed / count), format!("{:.1}%", per_turn(missed) * 100.0), format!("{missed:.0}"), "Turns where the best play was a bingo and no bingo was played: per game, the share of turns, and in all"),
-        ("Mistake index", format!("{:.2}", mi / count), format!("{:.2}", per_turn(mi)), format!("{mi:.2}"), "Mistake index: 0.2 for an inaccuracy, 0.5 for a mistake, 1 for a blunder"),
+        (tr!("Win % lost"), decimal(wpl / count, 2), decimal(per_turn(wpl), 2), decimal(wpl, 2), tr!("Win % lost against the best play")),
+        (tr!("Equity lost"), decimal(aeql / count, 2), decimal(per_turn(aeql), 2), decimal(aeql, 1), crate::i18n::text(ADJUSTED_ABOUT)),
+        (tr!("Bingos missed"), decimal(missed / count, 2), crate::i18n::percent(&format!("{:.1}", per_turn(missed) * 100.0)), decimal(missed, 0), tr!("Turns where the best play was a bingo and no bingo was played: per game, the share of turns, and in all")),
+        (tr!("Mistake index"), decimal(mi / count, 2), decimal(per_turn(mi), 2), decimal(mi, 2), tr!("Mistake index: 0.2 for an inaccuracy, 0.5 for a mistake, 1 for a blunder")),
     ];
 
     // The table's count of turns listed.
@@ -468,9 +476,19 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
         Vec::new()
     };
     let count_text = if only {
-        format!("{listed} of {} mistakes listed", shown_turns.len())
+        trn!(
+            "{listed} of {n} mistake listed",
+            "{listed} of {n} mistakes listed",
+            shown_turns.len(),
+            listed
+        )
     } else {
-        format!("{listed} of {} turns listed", all_turns.len())
+        trn!(
+            "{listed} of {n} turn listed",
+            "{listed} of {n} turns listed",
+            all_turns.len(),
+            listed
+        )
     };
 
     // The lists at the end.
@@ -531,61 +549,64 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
         .count();
 
     rsx! {
-        section { class: "report-figs", "aria-label": "{player}'s totals, per game and per turn",
+        section { class: "report-figs", "aria-label": tr!("{player}'s totals, per game and per turn", player),
             span { class: "report-fig-head report-fig-corner" }
             for (label, _, _, _, about) in figures.iter() {
                 span { key: "head-{label}", class: "report-fig-head", title: "{about}", "{label}" }
             }
-            span { class: "report-fig-row", title: "Each figure's average over the games",
-                "per Game"
-                small { if games_count == 1 { "1 game" } else { "{games_count} games" } }
+            span { class: "report-fig-row", title: tr!("Each figure's average over the games"),
+                // i18n: A row heading: each figure's average a game.
+                {tr!("per Game")}
+                small { {trn!("{n} game", "{n} games", games_count)} }
             }
             for (label, game, _, _, about) in figures.iter() {
                 b { key: "game-{label}", class: "report-fig-value", title: "{about}", "{game}" }
             }
-            span { class: "report-fig-row turn", title: "Each figure's average over the turns",
-                "per Turn"
-                small { if turns == 1 { "1 turn" } else { "{turns} turns" } }
+            span { class: "report-fig-row turn", title: tr!("Each figure's average over the turns"),
+                // i18n: A row heading: each figure's average a turn.
+                {tr!("per Turn")}
+                small { {trn!("{n} turn", "{n} turns", turns)} }
             }
             for (label, _, turn, _, about) in figures.iter() {
                 b { key: "turn-{label}", class: "report-fig-value turn", title: "{about}", "{turn}" }
             }
-            span { class: "report-fig-row total", title: "Each figure over all the games",
-                "Total"
-                small { if games_count == 1 { "1 game" } else { "{games_count} games" } }
+            span { class: "report-fig-row total", title: tr!("Each figure over all the games"),
+                // i18n: A row heading: each figure over all the games.
+                {trc!("row heading", "Total")}
+                small { {trn!("{n} game", "{n} games", games_count)} }
             }
             for (label, _, _, total, about) in figures.iter() {
                 b { key: "total-{label}", class: "report-fig-value total", title: "{about}", "{total}" }
             }
         }
         section { class: "summary-section report-games",
-            h3 { if one_list { "Turns" } else { "Games" } }
+            h3 { if one_list { {tr!("Turns")} } else { {tr!("Games")} } }
             div { class: "report-bar",
-                div { class: "segmented", role: "group", "aria-label": "How the turns are listed",
+                div { class: "segmented", role: "group", "aria-label": tr!("How the turns are listed"),
                     button {
                         r#type: "button",
                         class: if !one_list { "active" } else { "" },
                         "aria-pressed": !one_list,
-                        title: "A row a game, each opening to its turns",
+                        title: tr!("A row a game, each opening to its turns"),
                         onclick: move |_| flat.set(false),
-                        "By game"
+                        {tr!("By game")}
                     }
                     button {
                         r#type: "button",
                         class: if one_list { "active" } else { "" },
                         "aria-pressed": one_list,
-                        title: "Every game's turns in one table, to sort them all by a column",
+                        title: tr!("Every game's turns in one table, to sort them all by a column"),
                         onclick: move |_| flat.set(true),
-                        "One list"
+                        {tr!("One list")}
                     }
                 }
-                div { class: "segmented", role: "group", "aria-label": "Turns listed",
+                div { class: "segmented", role: "group", "aria-label": tr!("Turns listed"),
                     button {
                         r#type: "button",
                         class: if !only { "active" } else { "" },
                         "aria-pressed": !only,
                         onclick: move |_| mistakes_only.set(false),
-                        "All turns"
+                        {tr!("All turns")}
                     }
                     button {
                         r#type: "button",
@@ -605,10 +626,10 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                 }
                             }
                         },
-                        "Mistakes only"
+                        {tr!("Mistakes only")}
                     }
                 }
-                button { r#type: "button", onclick: move |_| open.write().clear(), "Collapse all" }
+                button { r#type: "button", onclick: move |_| open.write().clear(), {tr!("Collapse all")} }
                 span { class: "muted report-count", "aria-live": "polite", "{count_text}" }
             }
             if one_list {
@@ -618,17 +639,21 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                 thead {
                     tr {
                         th { class: "caret-cell" }
-                        SortHeader { label: "#", column: GameSort::Order, sort: game_sort, class: "number", title: "The games in the order their files were made, oldest first" }
-                        SortHeader { label: "Game", column: GameSort::Game, sort: game_sort, class: "", title: "" }
-                        SortHeader { label: "Lexicon", column: GameSort::Lexicon, sort: game_sort, class: "", title: "" }
-                        SortHeader { label: "Opponent", column: GameSort::Opponent, sort: game_sort, class: "", title: "" }
-                        SortHeader { label: "Turns", column: GameSort::Turns, sort: game_sort, class: "number", title: "", high_first: true }
-                        SortHeader { label: "MI", column: GameSort::Mi, sort: game_sort, class: "number", title: "Mistake index", high_first: true }
-                        SortHeader { label: "W% lost", column: GameSort::Wpl, sort: game_sort, class: "number", title: "", high_first: true }
-                        SortHeader { label: "per turn", column: GameSort::WplTurn, sort: game_sort, class: "number", title: "Win % lost per turn", high_first: true }
-                        SortHeader { label: "Eq lost", column: GameSort::Eql, sort: game_sort, class: "number", title: ADJUSTED_ABOUT, high_first: true }
-                        SortHeader { label: "per turn", column: GameSort::EqlTurn, sort: game_sort, class: "number", title: "Equity lost per turn", high_first: true }
-                        SortHeader { label: "Bingos missed", column: GameSort::Missed, sort: game_sort, class: "number", title: "Turns where the best play was a bingo and no bingo was played", high_first: true }
+                        SortHeader { label: "#", column: GameSort::Order, sort: game_sort, class: "number", title: tr!("The games in the order their files were made, oldest first") }
+                        SortHeader { label: trc!("column heading", "Game"), column: GameSort::Game, sort: game_sort, class: "", title: "" }
+                        SortHeader { label: trc!("column heading", "Lexicon"), column: GameSort::Lexicon, sort: game_sort, class: "", title: "" }
+                        SortHeader { label: trc!("column heading", "Opponent"), column: GameSort::Opponent, sort: game_sort, class: "", title: "" }
+                        SortHeader { label: trc!("column heading", "Turns"), column: GameSort::Turns, sort: game_sort, class: "number", title: "", high_first: true }
+                        // i18n: Short for "Mistake index".
+                        SortHeader { label: trc!("column heading", "MI"), column: GameSort::Mi, sort: game_sort, class: "number", title: tr!("Mistake index"), high_first: true }
+                        // i18n: Short for "Win % lost".
+                        SortHeader { label: trc!("column heading", "W% lost"), column: GameSort::Wpl, sort: game_sort, class: "number", title: "", high_first: true }
+                        // i18n: Under a total: its average a turn.
+                        SortHeader { label: trc!("column heading", "per turn"), column: GameSort::WplTurn, sort: game_sort, class: "number", title: tr!("Win % lost per turn"), high_first: true }
+                        // i18n: Short for "Equity lost".
+                        SortHeader { label: trc!("column heading", "Eq lost"), column: GameSort::Eql, sort: game_sort, class: "number", title: crate::i18n::text(ADJUSTED_ABOUT), high_first: true }
+                        SortHeader { label: trc!("column heading", "per turn"), column: GameSort::EqlTurn, sort: game_sort, class: "number", title: tr!("Equity lost per turn"), high_first: true }
+                        SortHeader { label: trc!("column heading", "Bingos missed"), column: GameSort::Missed, sort: game_sort, class: "number", title: tr!("Turns where the best play was a bingo and no bingo was played"), high_first: true }
                     }
                 }
                 tbody {
@@ -669,7 +694,7 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                             class: "report-caret",
                                             r#type: "button",
                                             "aria-expanded": is_open,
-                                            "aria-label": if is_open { "Close {game.name}" } else { "Open {game.name}" },
+                                            "aria-label": if is_open { tr!("Close {game}", game = game.name) } else { tr!("Open {game}", game = game.name) },
                                             onclick: move |event| {
                                                 event.stop_propagation();
                                                 toggle();
@@ -682,11 +707,11 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                     td { class: "muted", "{game.lexicon}" }
                                     td { "{game.opponent}" }
                                     td { class: "number", "{part.turns}" }
-                                    td { class: "number", "{part.mi:.1}" }
-                                    td { class: "number", "{part.wpl:.2}" }
-                                    td { class: "number muted", "{part.wpl / part.turns.max(1) as f64:.2}" }
-                                    td { class: "number", "{part.aeql:.1}" }
-                                    td { class: "number muted", "{part.aeql / part.turns.max(1) as f64:.2}" }
+                                    td { class: "number", {crate::i18n::decimal(part.mi, 1)} }
+                                    td { class: "number", {crate::i18n::decimal(part.wpl, 2)} }
+                                    td { class: "number muted", {crate::i18n::decimal(part.wpl / part.turns.max(1) as f64, 2)} }
+                                    td { class: "number", {crate::i18n::decimal(part.aeql, 1)} }
+                                    td { class: "number muted", {crate::i18n::decimal(part.aeql / part.turns.max(1) as f64, 2)} }
                                     td { class: "number", "{part.missed_bingos}" }
                                 }
                                 if is_open {
@@ -738,20 +763,20 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
         }
         div { class: "report-lists",
             section { class: "summary-section",
-                h3 { "Biggest mistakes" }
+                h3 { {tr!("Biggest mistakes")} }
                 if mistakes.is_empty() {
-                    p { class: "muted report-none", "No mistakes." }
+                    p { class: "muted report-none", {tr!("No mistakes.")} }
                 } else {
                     // Its order, by the equity lost or the win %: the
                     // figure's heading, its arrow on the one it goes by.
                     div { class: "report-list-head",
                         span { "aria-hidden": "true" }
                         span { "aria-hidden": "true" }
-                        span { "aria-hidden": "true", "Mistake" }
-                        span { "aria-hidden": "true", "Best play" }
+                        span { "aria-hidden": "true", {trc!("column heading", "Mistake")} }
+                        span { "aria-hidden": "true", {trc!("column heading", "Best play")} }
                         for (column, label, about) in [
-                            (MistakeSort::Win, "W% lost", "Biggest by win % lost"),
-                            (MistakeSort::Equity, "Eq lost", "Biggest by equity lost"),
+                            (MistakeSort::Win, trc!("column heading", "W% lost"), tr!("Biggest by win % lost")),
+                            (MistakeSort::Equity, trc!("column heading", "Eq lost"), tr!("Biggest by equity lost")),
                         ]
                         {
                             span { key: "{label}", class: "number",
@@ -775,19 +800,19 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                     li { key: "{index}-{turn.event}",
                                         button {
                                             r#type: "button",
-                                            title: "Open this turn in the table",
+                                            title: tr!("Open this turn in the table"),
                                             onclick: move |_| show_turn(open, mistakes_only, index, &shown),
                                             span { class: "muted number", "{rank + 1}" }
                                             GradeMark { grade }
                                             span { class: "report-list-play",
-                                                PlayText { play: turn.played.clone() }
-                                                span { class: "muted small", if single { "Turn {turn.turn}" } else { "{name}, turn {turn.turn}" } }
+                                                PlayText { play: turn.played.clone(), notation: notation_of(index) }
+                                                span { class: "muted small", if single { {tr!("Turn {turn}", turn = turn.turn)} } else { {tr!("{game}, turn {turn}", game = name, turn = turn.turn)} } }
                                             }
                                             span { class: "report-list-alt",
-                                                PlayText { play: turn.best.clone() }
+                                                PlayText { play: turn.best.clone(), notation: notation_of(index) }
                                             }
-                                            span { class: "number", "{turn.wpl:.2}" }
-                                            span { class: "number", "{turn.aeql:.1}" }
+                                            span { class: "number", {crate::i18n::decimal(turn.wpl, 2)} }
+                                            span { class: "number", {crate::i18n::decimal(turn.aeql, 1)} }
                                         }
                                     }
                                 }
@@ -797,17 +822,17 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                 }
             }
             section { class: "summary-section",
-                h3 { "Missed bingos" }
+                h3 { {tr!("Missed bingos")} }
                 if missed_bingos.is_empty() {
-                    p { class: "muted report-none", "No bingos missed." }
+                    p { class: "muted report-none", {tr!("No bingos missed.")} }
                 } else {
                     div { class: "report-list-head", "aria-hidden": "true",
                         span {}
                         span {}
-                        span { "Played" }
-                        span { "Bingo missed" }
-                        span { class: "number", "W% lost" }
-                        span { class: "number", "Eq lost" }
+                        span { {trc!("column heading", "Played")} }
+                        span { {trc!("column heading", "Bingo missed")} }
+                        span { class: "number", {trc!("column heading", "W% lost")} }
+                        span { class: "number", {trc!("column heading", "Eq lost")} }
                     }
                     ol { class: "report-list",
                         for (rank, (index, name, turn)) in missed_bingos.into_iter().enumerate() {
@@ -818,19 +843,19 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                     li { key: "{index}-{turn.event}",
                                         button {
                                             r#type: "button",
-                                            title: "Open this turn in the table",
+                                            title: tr!("Open this turn in the table"),
                                             onclick: move |_| show_turn(open, mistakes_only, index, &shown),
                                             span { class: "muted number", "{rank + 1}" }
                                             GradeMark { grade }
                                             span { class: "report-list-play",
-                                                PlayText { play: turn.played.clone() }
-                                                span { class: "muted small", if single { "Turn {turn.turn}" } else { "{name}, turn {turn.turn}" } }
+                                                PlayText { play: turn.played.clone(), notation: notation_of(index) }
+                                                span { class: "muted small", if single { {tr!("Turn {turn}", turn = turn.turn)} } else { {tr!("{game}, turn {turn}", game = name, turn = turn.turn)} } }
                                             }
                                             span { class: "report-list-alt",
-                                                PlayText { play: turn.best.clone() }
+                                                PlayText { play: turn.best.clone(), notation: notation_of(index) }
                                             }
-                                            span { class: "number", "{turn.wpl:.2}" }
-                                            span { class: "number", "{turn.aeql:.1}" }
+                                            span { class: "number", {crate::i18n::decimal(turn.wpl, 2)} }
+                                            span { class: "number", {crate::i18n::decimal(turn.aeql, 1)} }
                                         }
                                     }
                                 }
@@ -841,34 +866,35 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
             }
             section { class: "summary-section",
                 h3 { class: "with-info",
-                    "Brilliancies"
+                    {tr!("Brilliancies")}
                     button {
                         r#type: "button",
                         class: if *brilliancy_help.read() { "info-tip open" } else { "info-tip" },
-                        "aria-label": "How brilliancies are found",
+                        "aria-label": tr!("How brilliancies are found"),
                         "aria-expanded": if *brilliancy_help.read() { "true" } else { "false" },
-                        title: "{BRILLIANCY_RULE}",
+                        title: crate::i18n::text(BRILLIANCY_RULE),
                         onclick: move |_| brilliancy_help.toggle(),
                         "?"
                     }
                 }
                 if *brilliancy_help.read() {
-                    p { class: "muted report-hint", "{BRILLIANCY_RULE}" }
+                    p { class: "muted report-hint", {crate::i18n::text(BRILLIANCY_RULE)} }
                 }
                 if !brilliancies.is_empty() && brilliant_count == 0 {
-                    p { class: "muted report-hint", "No brilliancies were found; these plays came closest." }
+                    p { class: "muted report-hint", {tr!("No brilliancies were found; these plays came closest.")} }
                 } else if !brilliancies.is_empty() && brilliant_count < brilliancies.len() {
-                    p { class: "muted report-hint", "The plays without a mark came close." }
+                    p { class: "muted report-hint", {tr!("The plays without a mark came close.")} }
                 }
                 if brilliancies.is_empty() {
-                    p { class: "muted report-none", "No brilliancies." }
+                    p { class: "muted report-none", {tr!("No brilliancies.")} }
                 } else {
                     div { class: "report-list-head brilliancy-list", "aria-hidden": "true",
                         span {}
                         span {}
-                        span { "Play" }
-                        span { "Next best play" }
-                        span { class: "number", title: "How far behind the best static play it was, in static equity (score and leave)", "Eq behind" }
+                        span { {trc!("column heading", "Play")} }
+                        span { {trc!("column heading", "Next best play")} }
+                        // i18n: Short for "Equity behind".
+                        span { class: "number", title: tr!("How far behind the best static play it was, in static equity (score and leave)"), {trc!("column heading", "Eq behind")} }
                     }
                     ol { class: "report-list brilliancy-list",
                         for (rank, (index, name, turn, next)) in brilliancies.into_iter().enumerate() {
@@ -880,21 +906,21 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
                                     li { key: "{index}-{turn.event}",
                                         button {
                                             r#type: "button",
-                                            title: "Open this turn in the table",
+                                            title: tr!("Open this turn in the table"),
                                             onclick: move |_| show_turn(open, mistakes_only, index, &shown),
                                             span { class: "muted number", "{rank + 1}" }
                                             GradeMark { grade }
                                             span { class: "report-list-play",
-                                                PlayText { play: turn.played.clone() }
-                                                span { class: "muted small", if single { "Turn {turn.turn}" } else { "{name}, turn {turn.turn}" } }
+                                                PlayText { play: turn.played.clone(), notation: notation_of(index) }
+                                                span { class: "muted small", if single { {tr!("Turn {turn}", turn = turn.turn)} } else { {tr!("{game}, turn {turn}", game = name, turn = turn.turn)} } }
                                             }
                                             span { class: "report-list-alt",
                                                 if let Some(next) = next {
-                                                    PlayText { play: next }
+                                                    PlayText { play: next, notation: notation_of(index) }
                                                 }
                                             }
                                             span { class: if grade.is_some() { "number" } else { "number muted" },
-                                                if let Some(gap) = gap { "{gap:.1}" } else { "—" }
+                                                if let Some(gap) = gap { {crate::i18n::decimal(gap, 1)} } else { "—" }
                                             }
                                         }
                                     }
@@ -914,18 +940,20 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
 #[component]
 fn PlayText(
     play: ReportMove,
+    /// The notation of its game's coordinates.
+    notation: Notation,
     /// Leaves the score out, for a table that has it in a column.
     #[props(default)]
     no_score: bool,
 ) -> Element {
-    let text = play.shown_text().to_string();
+    let text = notation.move_text(play.shown_text());
     let score = play.shown_score().filter(|_| !no_score);
     let phony = play.is_phony();
     rsx! {
         span { class: "mono report-play-text",
             if phony {
-                span { class: "phony-word", title: "{PHONY_TITLE}", "{text}" }
-                span { class: "report-phony-star", title: "{PHONY_TITLE}", "*" }
+                span { class: "phony-word", title: crate::i18n::text(PHONY_TITLE), "{text}" }
+                span { class: "report-phony-star", title: crate::i18n::text(PHONY_TITLE), "*" }
             } else {
                 "{text}"
             }
@@ -958,6 +986,7 @@ fn TurnTable(
     show_game: bool,
     hovered: Signal<Option<(usize, usize)>>,
 ) -> Element {
+    let state = use_context::<AppState>();
     let open_now = open.read().clone();
     let pointed = *hovered.read();
     let columns = if show_game { "10" } else { "9" };
@@ -967,35 +996,37 @@ fn TurnTable(
                 tr {
                     th { class: "caret-cell" }
                     if show_game {
-                        SortHeader { label: "Game", column: TurnSort::Game, sort, class: "", title: "" }
+                        SortHeader { label: trc!("column heading", "Game"), column: TurnSort::Game, sort, class: "", title: "" }
                     }
-                    SortHeader { label: "Turn", column: TurnSort::Turn, sort, class: "number", title: "" }
-                    SortHeader { label: "Bag", column: TurnSort::Bag, sort, class: "number", title: "Tiles in the bag", high_first: true }
-                    SortHeader { label: "Rack", column: TurnSort::Rack, sort, class: "", title: "" }
-                    SortHeader { label: "Played", column: TurnSort::Played, sort, class: "", title: "" }
-                    SortHeader { label: "Best", column: TurnSort::Best, sort, class: "", title: "" }
-                    SortHeader { label: "Grade", column: TurnSort::Grade, sort, class: "", title: "" }
-                    SortHeader { label: "W% lost", column: TurnSort::Wpl, sort, class: "number", title: "", high_first: true }
-                    SortHeader { label: "Eq lost", column: TurnSort::Eql, sort, class: "number", title: ADJUSTED_ABOUT, high_first: true }
+                    SortHeader { label: trc!("column heading", "Turn"), column: TurnSort::Turn, sort, class: "number", title: "" }
+                    SortHeader { label: trc!("column heading", "Bag"), column: TurnSort::Bag, sort, class: "number", title: tr!("Tiles in the bag"), high_first: true }
+                    SortHeader { label: trc!("column heading", "Rack"), column: TurnSort::Rack, sort, class: "", title: "" }
+                    SortHeader { label: trc!("column heading", "Played"), column: TurnSort::Played, sort, class: "", title: "" }
+                    // i18n: The best play.
+                    SortHeader { label: trc!("column heading", "Best"), column: TurnSort::Best, sort, class: "", title: "" }
+                    SortHeader { label: trc!("column heading", "Grade"), column: TurnSort::Grade, sort, class: "", title: "" }
+                    SortHeader { label: trc!("column heading", "W% lost"), column: TurnSort::Wpl, sort, class: "number", title: "", high_first: true }
+                    SortHeader { label: trc!("column heading", "Eq lost"), column: TurnSort::Eql, sort, class: "number", title: crate::i18n::text(ADJUSTED_ABOUT), high_first: true }
                 }
             }
             tbody {
                 if rows.is_empty() {
                     tr {
                         td { colspan: columns, class: "muted",
-                            if show_game { "No mistakes." } else { "No mistakes in this game." }
+                            if show_game { {tr!("No mistakes.")} } else { {tr!("No mistakes in this game.")} }
                         }
                     }
                 }
                 for (game, turn) in rows {
                     {
                         let key = turn_key(game.index, turn.event);
+                        let notation = state.notation_for(&game.lexicon);
                         let is_open = open_now.contains(&key);
                         let grade = grade_of(&turn);
                         // An endgame's spread lost is its equity lost, and
                         // the result it loses its win % lost.
                         let endgame = turn.kind == "endgame";
-                        let loss_title = if endgame { "In an endgame: the result lost (a win 100%, a tie 50%), and the spread lost as equity lost" } else { "" };
+                        let loss_title = if endgame { tr!("In an endgame: the result lost (a win 100%, a tie 50%), and the spread lost as equity lost") } else { "" };
                         let none_lost = turn.wpl < 0.005 && turn.aeql < 0.005;
                         let toggle_key = key.clone();
                         let mut toggle = move || {
@@ -1022,7 +1053,7 @@ fn TurnTable(
                                         class: "report-caret",
                                         r#type: "button",
                                         "aria-expanded": is_open,
-                                        "aria-label": if is_open { "Close turn {turn.turn}" } else { "Open turn {turn.turn}" },
+                                        "aria-label": if is_open { tr!("Close turn {turn}", turn = turn.turn) } else { tr!("Open turn {turn}", turn = turn.turn) },
                                         onclick: move |event| {
                                             event.stop_propagation();
                                             toggle();
@@ -1037,21 +1068,22 @@ fn TurnTable(
                                 td { class: "number", "{turn.bag}" }
                                 td { class: "mono", "{turn.rack}" }
                                 td {
-                                    PlayText { play: turn.played.clone(), no_score: true }
+                                    PlayText { play: turn.played.clone(), notation, no_score: true }
                                 }
                                 td { class: "mono",
                                     if !turn.best.is_play_made(&turn.played) {
-                                        "{turn.best.text}"
+                                        {notation.move_text(&turn.best.text)}
                                     }
                                 }
                                 td {
                                     GradeMark { grade }
                                     span { class: "muted small",
-                                        " {grade.map(|grade| grade.name()).unwrap_or(\"Not graded\")}"
+                                        " "
+                                        {grade.map(|grade| grade.name()).unwrap_or(tr!("Not graded"))}
                                     }
                                 }
-                                td { class: if none_lost { "number muted" } else { "number" }, title: "{loss_title}", "{turn.wpl:.2}" }
-                                td { class: if none_lost { "number muted" } else { "number" }, title: "{loss_title}", "{turn.aeql:.1}" }
+                                td { class: if none_lost { "number muted" } else { "number" }, title: "{loss_title}", {crate::i18n::decimal(turn.wpl, 2)} }
+                                td { class: if none_lost { "number muted" } else { "number" }, title: "{loss_title}", {crate::i18n::decimal(turn.aeql, 1)} }
                             }
                             if is_open {
                                 tr { key: "{key}-detail", class: "report-detail",
@@ -1143,6 +1175,7 @@ fn ReportGraph(
         ),
         None => crate::win_graph::report_turns(&all_turns),
     };
+    let turns = crate::win_graph::in_notation(turns, state.notation_for(&game.lexicon));
     if turns.is_empty() {
         return rsx! {};
     }
@@ -1172,6 +1205,7 @@ fn TurnDetail(
 ) -> Element {
     let state = use_context::<AppState>();
     let index = game.index;
+    let notation = state.notation_for(&game.lexicon);
     // Its tab, unless that was closed.
     let tab = game.tab.filter(|tab| {
         let tabs = state.game_tabs.read();
@@ -1202,7 +1236,7 @@ fn TurnDetail(
     let event = turn.event;
     let summary = turn
         .grade()
-        .map(|grade| grade.summary())
+        .map(|grade| grade.summary(notation))
         .unwrap_or_default();
     let missed = turn.is_missed_bingo();
     let value = |play: &ReportMove| -> String {
@@ -1211,7 +1245,9 @@ fn TurnDetail(
                 .map(|spread| format!("{spread:+}"))
                 .unwrap_or_default()
         } else {
-            play.win.map(|win| format!("{win:.2}%")).unwrap_or_default()
+            play.win
+                .map(|win| crate::i18n::percent(&format!("{win:.2}")))
+                .unwrap_or_default()
         }
     };
     rsx! {
@@ -1227,36 +1263,36 @@ fn TurnDetail(
                         ReportUnseen { record: record.clone(), event, rack: turn.rack.clone() }
                     },
                     None if failed => rsx! {
-                        p { class: "muted small report-no-board", "The board isn't available: the game couldn't be read." }
+                        p { class: "muted small report-no-board", {tr!("The board isn't available: the game couldn't be read.")} }
                     },
                     None => rsx! {
-                        p { class: "muted small report-no-board", "Reading the game…" }
+                        p { class: "muted small report-no-board", {tr!("Reading the game…")} }
                     },
                 }
             }
             div { class: "report-turn-info",
                 div { class: "report-moves",
-                    span { class: "muted", "Played" }
+                    span { class: "muted", {trc!("column heading", "Played")} }
                     span { class: "strong",
-                        PlayText { play: turn.played.clone(), no_score: true }
+                        PlayText { play: turn.played.clone(), notation, no_score: true }
                     }
                     span { class: "mono strong",
                         if let Some(score) = turn.played.shown_score() { "{score}" }
                     }
                     span { class: "number", "{value(&turn.played)}" }
-                    span { class: "muted", "Best" }
-                    span { class: "mono strong", "{turn.best.text}" }
+                    span { class: "muted", {trc!("column heading", "Best")} }
+                    span { class: "mono strong", {notation.move_text(&turn.best.text)} }
                     span { class: "mono strong",
                         if let Some(score) = turn.best.shown_score() { "{score}" }
                     }
                     span { class: "number", "{value(&turn.best)}" }
                 }
                 div { class: "report-losses",
-                    span { b { "{turn.wpl:.2}" } " W% lost" }
-                    span { title: ADJUSTED_ABOUT, b { "{turn.aeql:.1}" } " Eq lost" }
-                    span { b { "{turn.mi:.1}" } " MI" }
+                    span { b { {crate::i18n::decimal(turn.wpl, 2)} } " " {trc!("column heading", "W% lost")} }
+                    span { title: crate::i18n::text(ADJUSTED_ABOUT), b { {crate::i18n::decimal(turn.aeql, 1)} } " " {trc!("column heading", "Eq lost")} }
+                    span { b { {crate::i18n::decimal(turn.mi, 1)} } " " {trc!("column heading", "MI")} }
                     if missed {
-                        span { class: "muted", "missed bingo" }
+                        span { class: "muted", {tr!("missed bingo")} }
                     }
                     if let Some(grade) = grade {
                         span { class: "muted", title: "{summary}",
@@ -1270,10 +1306,10 @@ fn TurnDetail(
                         thead {
                             tr {
                                 th { class: "number", "#" }
-                                th { "Move" }
-                                th { class: "number", "Score" }
-                                th { class: "number", if endgame { "Spread" } else { "Win %" } }
-                                th { class: "number", "Equity" }
+                                th { {trc!("column heading", "Move")} }
+                                th { class: "number", {trc!("column heading", "Score")} }
+                                th { class: "number", if endgame { {trc!("column heading", "Spread")} } else { {trc!("column heading", "Win %")} } }
+                                th { class: "number", {trc!("column heading", "Equity")} }
                             }
                         }
                         tbody {
@@ -1297,10 +1333,10 @@ fn TurnDetail(
                                     rsx! {
                                         tr { key: "{at}", class: "{class} report-play-row",
                                             title: match (is_chosen, endgame, is_open) {
-                                                (true, true, _) => "Click to show the play made on the board",
-                                                (true, false, _) => "Click to close its plies and show the play made on the board",
-                                                (false, false, false) => "Click to see it on the board, with its plies",
-                                                (false, _, _) => "Click to see it on the board",
+                                                (true, true, _) => tr!("Click to show the play made on the board"),
+                                                (true, false, _) => tr!("Click to close its plies and show the play made on the board"),
+                                                (false, false, false) => tr!("Click to see it on the board, with its plies"),
+                                                (false, _, _) => tr!("Click to see it on the board"),
                                             },
                                             // Chosen, it opens; clicked again, it closes
                                             // and the board shows the play made. The plays
@@ -1317,42 +1353,44 @@ fn TurnDetail(
                                             td { class: "number muted", "{play.rank.unwrap_or(at + 1)}" }
                                             td { class: "mono",
                                                 if phony {
-                                                    span { class: "phony-word", title: "{PHONY_TITLE}", "{play.shown_text()}" }
-                                                    span { class: "report-phony-star", title: "{PHONY_TITLE}", "*" }
+                                                    span { class: "phony-word", title: crate::i18n::text(PHONY_TITLE), {notation.move_text(play.shown_text())} }
+                                                    span { class: "report-phony-star", title: crate::i18n::text(PHONY_TITLE), "*" }
                                                 } else {
-                                                    "{play.shown_text()}"
+                                                    {notation.move_text(play.shown_text())}
                                                 }
                                                 if is_played {
-                                                    span { class: "report-played-tag", "played" }
+                                                    // i18n: Tags the play that was made, in a list of plays.
+                                                    span { class: "report-played-tag", {tr!("played")} }
                                                 }
                                             }
                                             td { class: "number", "{score}" }
                                             td { class: "number", "{value(play)}" }
                                             td { class: "number",
-                                                if let Some(equity) = play.equity { "{equity:.1}" }
+                                                if let Some(equity) = play.equity { {crate::i18n::decimal(equity, 1)} }
                                             }
                                         }
                                         if is_open {
                                             tr { key: "{at}-plies", class: "report-ply-row",
                                                 td { colspan: "5",
                                                     if play.plies.is_empty() {
-                                                        span { class: "muted small", "No plies kept for this play: the report is from before they were." }
+                                                        span { class: "muted small", {tr!("No plies kept for this play: the report is from before they were.")} }
                                                     } else {
                                                         div { class: "ply-detail", style: "--plies: {num_plies};",
                                                             span { class: "muted ply-head" }
                                                             for ply in 0..num_plies {
-                                                                span { key: "h{ply}", class: "ply-head num ply-owner-{ply_owner(ply, mover)}", title: "Ply {ply + 1}: {ply_title(ply)}", "P{ply + 1}" }
+                                                                // i18n: {title} says whose turn the ply is ("Your next turn"); P is short for Ply.
+                                                                span { key: "h{ply}", class: "ply-head num ply-owner-{ply_owner(ply, mover)}", title: tr!("Ply {ply}: {title}", ply = ply + 1, title = ply_title(ply)), {trc!("column heading", "P{ply}", ply = ply + 1)} }
                                                             }
-                                                            span { class: "muted ply-label", "Score" }
+                                                            span { class: "muted ply-label", {trc!("column heading", "Score")} }
                                                             for ply in 0..num_plies {
-                                                                span { key: "s{ply}", class: "num", title: "Ply {ply + 1}: {ply_title(ply)}, average score",
-                                                                    if let Some(stat) = play.plies.get(ply) { "{stat.score:.1}" }
+                                                                span { key: "s{ply}", class: "num", title: tr!("Ply {ply}: {title}, average score", ply = ply + 1, title = ply_title(ply)),
+                                                                    if let Some(stat) = play.plies.get(ply) { {crate::i18n::decimal(stat.score, 1)} }
                                                                 }
                                                             }
-                                                            span { class: "muted ply-label", "Bingo" }
+                                                            span { class: "muted ply-label", {trc!("column heading", "Bingo")} }
                                                             for ply in 0..num_plies {
-                                                                span { key: "b{ply}", class: "num muted", title: "Ply {ply + 1}: {ply_title(ply)}, average bingo percentage",
-                                                                    if let Some(stat) = play.plies.get(ply) { "{stat.bingo:.1}%" }
+                                                                span { key: "b{ply}", class: "num muted", title: tr!("Ply {ply}: {title}, average bingo percentage", ply = ply + 1, title = ply_title(ply)),
+                                                                    if let Some(stat) = play.plies.get(ply) { {crate::i18n::percent(&format!("{:.1}", stat.bingo))} }
                                                                 }
                                                             }
                                                         }
@@ -1371,9 +1409,9 @@ fn TurnDetail(
                         button {
                             class: "link-button",
                             r#type: "button",
-                            title: "Open the game at this turn, with its analysis",
+                            title: tr!("Open the game at this turn, with its analysis"),
                             onclick: move |_| state.open_run_turn(run, index, Some((event, engine_tab))),
-                            "Open at this turn ›"
+                            {tr!("Open at this turn ›")}
                         }
                     }
                 }
@@ -1386,9 +1424,12 @@ fn TurnDetail(
 /// play made in amber or another of the turn's plays in green.
 #[component]
 fn MiniBoard(record: GameRecord, event: usize, play: String, made: bool) -> Element {
+    let shown_play = use_context::<AppState>()
+        .notation_for(&record.lexicon)
+        .move_text(&play);
     let Ok(position) = record.position(event) else {
         return rsx! {
-            p { class: "muted small report-no-board", "The board isn't available for this turn." }
+            p { class: "muted small report-no-board", {tr!("The board isn't available for this turn.")} }
         };
     };
     let layout = record.board();
@@ -1401,12 +1442,18 @@ fn MiniBoard(record: GameRecord, event: usize, play: String, made: bool) -> Elem
     let (placed_class, label) = if made {
         (
             "rb-sq tile played",
-            format!("Board before the turn, with {play} as played"),
+            tr!(
+                "Board before the turn, with {play} as played",
+                play = shown_play
+            ),
         )
     } else {
         (
             "rb-sq tile other",
-            format!("Board before the turn, with {play} instead of the play made"),
+            tr!(
+                "Board before the turn, with {play} instead of the play made",
+                play = shown_play
+            ),
         )
     };
     rsx! {
@@ -1491,10 +1538,20 @@ fn ReportUnseen(record: GameRecord, event: usize, rack: String) -> Element {
     let consonants = unseen - vowels - blanks;
     let in_bag = unseen.saturating_sub(7);
     rsx! {
-        div { class: "report-unseen", "aria-label": "Tiles unseen by the player at this turn",
+        div { class: "report-unseen", "aria-label": tr!("Tiles unseen by the player at this turn"),
             p { class: "report-unseen-head muted small",
-                span { class: "strong", "{unseen} unseen" }
-                " · {in_bag} in the bag · {vowels} V · {consonants} C · {blanks} ?"
+                // i18n: {n} tiles unseen.
+                span { class: "strong", {trn!("{n} unseen", "{n} unseen", unseen)} }
+                " · "
+                // i18n: {n} tiles in the bag.
+                {trn!("{n} in the bag", "{n} in the bag", in_bag)}
+                " · "
+                // i18n: V is short for vowels.
+                {trc!("vowels, abbreviated", "{count} V", count = vowels)}
+                " · "
+                // i18n: C is short for consonants.
+                {trc!("consonants, abbreviated", "{count} C", count = consonants)}
+                " · {blanks} ?"
             }
             {unseen_body(&letters, view, &font_class, "")}
         }

@@ -22,17 +22,17 @@ pub enum PegSort {
 /// A tier's heading in words.
 pub fn tier_heading(depth: i32, current_depth: Option<i32>) -> String {
     let solved = if depth <= 0 {
-        "Quick first search".to_string()
+        tr!("Quick first search").to_string()
     } else if depth >= EXHAUSTIVE_PLIES {
-        "Solved to the end".to_string()
-    } else if depth == 1 {
-        "Solved 1 move deep".to_string()
+        tr!("Solved to the end").to_string()
     } else {
-        format!("Solved {depth} moves deep")
+        // i18n: a pre-endgame table's tier: its plays' endgames were searched this many moves deep.
+        trn!("Solved {n} move deep", "Solved {n} moves deep", depth)
     };
     match current_depth {
         Some(current) if current > depth => {
-            format!("{solved}; not yet solved {current} deep")
+            // i18n: {solved} is a tier's heading ("Solved 2 moves deep"); {current} the depth, in moves, the search is at now.
+            tr!("{solved}; not yet solved {current} deep", solved, current)
         }
         _ => solved,
     }

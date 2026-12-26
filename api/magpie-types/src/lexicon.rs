@@ -153,9 +153,9 @@ impl Distribution {
         })
     }
 
-    /// What tile_keys says, for people: "Q types QU, W types L·L, …";
-    /// None when the distribution has none.
-    pub fn tile_keys_note(&self) -> Option<String> {
+    /// What tile_keys says by tile: each tile and the keys that type it,
+    /// in tile_keys' order.
+    pub fn keys_by_tile(&self) -> Vec<(String, Vec<char>)> {
         let mut by_tile: Vec<(String, Vec<char>)> = Vec::new();
         for (key, tile) in self.tile_keys() {
             match by_tile.iter_mut().find(|(each, _)| *each == tile) {
@@ -163,17 +163,7 @@ impl Distribution {
                 None => by_tile.push((tile, vec![key])),
             }
         }
-        if by_tile.is_empty() {
-            return None;
-        }
-        let parts: Vec<String> = by_tile
-            .iter()
-            .map(|(tile, keys)| {
-                let keys: Vec<String> = keys.iter().map(char::to_string).collect();
-                format!("{} types {tile}", keys.join(" or "))
-            })
-            .collect();
-        Some(parts.join(", "))
+        by_tile
     }
 
     /// The distribution's letters that an English keyboard has no key
@@ -315,8 +305,9 @@ mod tests {
         assert_eq!(catalan.key_tile('K'), Some("Ç".into()));
         assert_eq!(catalan.key_tile('A'), None);
         assert_eq!(
-            catalan.tile_keys_note().as_deref(),
-            Some("Q types QU, W types L·L, Y types NY, K types Ç")
+            catalan.keys_by_tile(),
+            [("QU", 'Q'), ("L·L", 'W'), ("NY", 'Y'), ("Ç", 'K')]
+                .map(|(tile, key)| (tile.to_string(), vec![key]))
         );
         // A tile typed out stays itself; a key alone is its tile.
         assert_eq!(catalan.read_typed_keys("QUAY"), "[QU]A[NY]");
@@ -332,7 +323,7 @@ mod tests {
                 .collect(),
         };
         assert!(english.tile_keys().is_empty());
-        assert_eq!(english.tile_keys_note(), None);
+        assert_eq!(english.keys_by_tile(), []);
         assert_eq!(english.read_typed_keys("QUWAY"), "QUWAY");
         assert!(!english.has_unusual_letters());
         let german = Distribution {
@@ -340,7 +331,7 @@ mod tests {
             letters: ["?", "A", "Ä", "U", "Ü"].into_iter().map(letter).collect(),
         };
         assert!(german.has_unusual_letters());
-        assert_eq!(german.tile_keys_note(), None);
+        assert_eq!(german.keys_by_tile(), []);
     }
 
     #[test]

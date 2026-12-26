@@ -700,6 +700,8 @@ fn contributing_is_followed_and_stops() {
         "{posted:?}"
     );
     // The identity the server gave is kept for the next run.
-    assert!(std::fs::read_to_string(&settings).unwrap().contains("uuid 15f965d6"));
+    assert!(std::fs::read_to_string(&settings)
+        .unwrap()
+        .contains("uuid 15f965d6"));
     let _ = std::fs::remove_dir_all(&folder);
 }

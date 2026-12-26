@@ -277,10 +277,10 @@ impl History {
     /// tiles' `#tile` lines are left out.
     fn gcg(&self) -> Result<String, String> {
         if !self.starting_cgp.is_empty() {
-            return Err("This game starts from a position, which a GCG can't hold.".into());
+            return Err(tr!("This game starts from a position, which a GCG can't hold.").into());
         }
         if self.players.len() < 2 {
-            return Err("The game has no players yet.".into());
+            return Err(tr!("The game has no players yet.").into());
         }
         let mut gcg = String::from("#character-encoding UTF-8\n");
         let mut line = |text: String| {
@@ -333,7 +333,7 @@ impl History {
             let nick = &self
                 .players
                 .get(event.player_index)
-                .ok_or("An event names a player the game doesn't have.")?
+                .ok_or(tr!("An event names a player the game doesn't have."))?
                 .nickname;
             let rack = &event.rack;
             let total = event.cumulative;
@@ -530,8 +530,11 @@ fn run(game: Option<String>, sender: &UnboundedSender<LiveUpdate>, stop: &Atomic
                 return;
             }
             Err(error) => {
-                let _ = sender.unbounded_send(LiveUpdate::Status(format!(
-                    "Connection lost ({error}); joining again in {wait} s…"
+                // i18n: {error} is why the connection to Woogles was lost; {wait} is a number of seconds.
+                let _ = sender.unbounded_send(LiveUpdate::Status(tr!(
+                    "Connection lost ({error}); joining again in {wait} s…",
+                    error,
+                    wait
                 )));
             }
         }
@@ -573,7 +576,7 @@ fn session(
     }
     if game.is_some() {
         let _ = sender.unbounded_send(LiveUpdate::Status(
-            "Connected; waiting for the game…".into(),
+            tr!("Connected; waiting for the game…").into(),
         ));
     }
     let mut history: Option<History> = None;
@@ -604,7 +607,7 @@ fn session(
             match kind {
                 GAME_HISTORY_REFRESHER => {
                     let Some(refreshed) = history_in(payload, 1) else {
-                        return Err("the game's history couldn't be read".into());
+                        return Err(tr!("the game's history couldn't be read").into());
                     };
                     send_game(sender, &refreshed)?;
                     let ended = refreshed.ended();
@@ -639,7 +642,7 @@ fn session(
                 }
                 OMGWORDS_GAMEDOCUMENT => {
                     let _ = sender.unbounded_send(LiveUpdate::Failed(
-                        "This game is an annotated game, which can't be followed yet.".into(),
+                        tr!("This game is an annotated game, which can't be followed yet.").into(),
                     ));
                     let _ = socket.close(None);
                     return Ok(true);
@@ -648,7 +651,7 @@ fn session(
                     let message = fields(payload)
                         .and_then(|found| found.into_iter().find(|(field, _)| *field == 1))
                         .map(|(_, value)| text(&value))
-                        .unwrap_or_else(|| "Woogles reported an error.".into());
+                        .unwrap_or_else(|| tr!("Woogles reported an error.").into());
                     let _ = sender.unbounded_send(LiveUpdate::Failed(message));
                     let _ = socket.close(None);
                     return Ok(true);
@@ -670,7 +673,7 @@ fn send_game(sender: &UnboundedSender<LiveUpdate>, history: &History) -> Result<
     };
     sender
         .unbounded_send(update)
-        .map_err(|_| "the app stopped listening".to_string())
+        .map_err(|_| tr!("the app stopped listening").to_string())
 }
 
 /// An anonymous socket token, from Woogles' `GetSocketToken`.
@@ -681,7 +684,7 @@ fn socket_token() -> Result<String, String> {
     reply["token"]
         .as_str()
         .map(str::to_string)
-        .ok_or_else(|| "Woogles gave no socket token".to_string())
+        .ok_or_else(|| tr!("Woogles gave no socket token").to_string())
 }
 
 /// What Woogles' `GetMetadata` says of game `id` (its players, ratings,
@@ -698,7 +701,7 @@ pub async fn game_metadata(id: String) -> Result<String, String> {
     });
     receiver
         .await
-        .unwrap_or_else(|_| Err("the lookup stopped".to_string()))
+        .unwrap_or_else(|_| Err(tr!("the lookup stopped").to_string()))
 }
 
 /// Posts JSON `body` to Woogles' API at `path`; the reply's body.
@@ -730,12 +733,13 @@ fn http_body(response: &[u8]) -> Result<Vec<u8>, String> {
     let split = response
         .windows(4)
         .position(|window| window == b"\r\n\r\n")
-        .ok_or("Woogles' reply was cut short")?;
+        .ok_or(tr!("Woogles' reply was cut short"))?;
     let head = String::from_utf8_lossy(&response[..split]).to_lowercase();
     let body = &response[split + 4..];
     let status = head.split_whitespace().nth(1).unwrap_or("");
     if status != "200" {
-        return Err(format!("Woogles answered {status}"));
+        // i18n: {status} is an HTTP status code, such as 404.
+        return Err(tr!("Woogles answered {status}", status));
     }
     if !head.contains("transfer-encoding: chunked") {
         return Ok(body.to_vec());
@@ -745,14 +749,14 @@ fn http_body(response: &[u8]) -> Result<Vec<u8>, String> {
     loop {
         let line_end = body
             .get(at..)
-            .ok_or("Woogles' reply was cut short")?
+            .ok_or(tr!("Woogles' reply was cut short"))?
             .windows(2)
             .position(|window| window == b"\r\n")
-            .ok_or("Woogles' reply was cut short")?
+            .ok_or(tr!("Woogles' reply was cut short"))?
             + at;
         let size_text = String::from_utf8_lossy(&body[at..line_end]);
         let size = usize::from_str_radix(size_text.split(';').next().unwrap_or("").trim(), 16)
-            .map_err(|_| "Woogles' reply was garbled")?;
+            .map_err(|_| tr!("Woogles' reply was garbled"))?;
         at = line_end + 2;
         if size == 0 {
             return Ok(unchunked);
@@ -760,7 +764,7 @@ fn http_body(response: &[u8]) -> Result<Vec<u8>, String> {
         let end = at
             .checked_add(size)
             .filter(|end| *end <= body.len())
-            .ok_or("Woogles' reply was cut short")?;
+            .ok_or(tr!("Woogles' reply was cut short"))?;
         unchunked.extend_from_slice(&body[at..end]);
         at = end + 2;
     }

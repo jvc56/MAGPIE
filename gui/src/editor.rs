@@ -56,9 +56,16 @@ pub fn cgp_summary(cgp: &str) -> String {
     let scores = fields.next().unwrap_or_default().replace('/', "–");
     let (mine, theirs) = racks.split_once('/').unwrap_or((racks, ""));
     if theirs.is_empty() {
-        format!("{mine} to play, {scores}")
+        // i18n: {rack} is the rack on turn (letters); {scores} the two scores, as "312–280".
+        tr!("{rack} to play, {scores}", rack = mine, scores)
     } else {
-        format!("{mine} to play against {theirs}, {scores}")
+        // i18n: {rack} is the rack on turn, {other} the other player's rack (letters); {scores} the two scores, as "312–280".
+        tr!(
+            "{rack} to play against {other}, {scores}",
+            rack = mine,
+            other = theirs,
+            scores
+        )
     }
 }
 

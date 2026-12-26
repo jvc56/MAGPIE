@@ -34,11 +34,11 @@ pub enum Symmetry {
 
 impl Symmetry {
     pub const ALL: [(Symmetry, &'static str, &'static str); 5] = [
-        (Symmetry::None, "none", "That square only"),
-        (Symmetry::LeftRight, "leftRight", "Left and right"),
-        (Symmetry::TopBottom, "topBottom", "Top and bottom"),
-        (Symmetry::Quarters, "quarters", "All four quarters"),
-        (Symmetry::Eighths, "eighths", "All eight ways"),
+        (Symmetry::None, "none", n!("That square only")),
+        (Symmetry::LeftRight, "leftRight", n!("Left and right")),
+        (Symmetry::TopBottom, "topBottom", n!("Top and bottom")),
+        (Symmetry::Quarters, "quarters", n!("All four quarters")),
+        (Symmetry::Eighths, "eighths", n!("All eight ways")),
     ];
 
     /// The square and its images, each once.
@@ -63,6 +63,41 @@ impl Symmetry {
         squares.sort_unstable();
         squares.dedup();
         squares
+    }
+}
+
+/// A square's label on the board, in the language spoken: TW, DW…;
+/// none for a plain square or a brick.
+pub fn bonus_label(bonus: Bonus) -> &'static str {
+    match bonus {
+        // i18n: a premium square's label on the board, short for quadruple word (score).
+        Bonus::QuadrupleWord => trc!("premium square", "QW"),
+        // i18n: a premium square's label on the board, short for quadruple letter (score).
+        Bonus::QuadrupleLetter => trc!("premium square", "QL"),
+        // i18n: a premium square's label on the board, short for triple word (score).
+        Bonus::TripleWord => trc!("premium square", "TW"),
+        // i18n: a premium square's label on the board, short for double word (score).
+        Bonus::DoubleWord => trc!("premium square", "DW"),
+        // i18n: a premium square's label on the board, short for triple letter (score).
+        Bonus::TripleLetter => trc!("premium square", "TL"),
+        // i18n: a premium square's label on the board, short for double letter (score).
+        Bonus::DoubleLetter => trc!("premium square", "DL"),
+        Bonus::None | Bonus::Brick => bonus.label(),
+    }
+}
+
+/// What a square is called when said aloud: "triple word", "brick".
+pub fn bonus_name(bonus: Bonus) -> &'static str {
+    match bonus {
+        Bonus::QuadrupleWord => tr!("quadruple word"),
+        Bonus::QuadrupleLetter => tr!("quadruple letter"),
+        Bonus::TripleWord => tr!("triple word"),
+        Bonus::DoubleWord => tr!("double word"),
+        Bonus::TripleLetter => tr!("triple letter"),
+        Bonus::DoubleLetter => tr!("double letter"),
+        // i18n: said aloud of a square no tile can go on.
+        Bonus::Brick => tr!("brick"),
+        Bonus::None => tr!("no bonus"),
     }
 }
 
@@ -197,7 +232,7 @@ impl LayoutDraft {
     pub fn problem(&self) -> Option<String> {
         if !self.layout.can_be_started() {
             return Some(
-                "The first word has nowhere to go: the start square (★) can't be a brick, and needs an open square beside it."
+                tr!("The first word has nowhere to go: the start square (★) can't be a brick, and needs an open square beside it.")
                     .into(),
             );
         }
@@ -221,21 +256,28 @@ fn is_built_in(name: &str) -> bool {
 /// rules (src/impl/board_layout_files.c), said before it is asked.
 pub fn name_problem(name: &str) -> Option<String> {
     if name.is_empty() {
-        return Some("Give the layout a name to save it.".into());
+        return Some(tr!("Give the layout a name to save it.").into());
     }
     let letter = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
     if !name.chars().all(letter) || name.len() > MAX_LAYOUT_NAME {
-        return Some(format!(
-            "A layout's name is letters, digits, - and _, at most {MAX_LAYOUT_NAME} of them."
+        return Some(tr!(
+            "A layout's name is letters, digits, - and _, at most {most} of them.",
+            most = MAX_LAYOUT_NAME
         ));
     }
-    is_built_in(name).then(|| format!("{name} is MAGPIE's own layout. Give yours another name."))
+    is_built_in(name).then(|| {
+        tr!(
+            "{name} is MAGPIE's own layout. Give yours another name.",
+            name
+        )
+    })
 }
 
 /// What a layout is called in the app's lists.
 pub fn display_name(name: &str) -> &str {
     if name.is_empty() || is_built_in(name) {
-        "Standard"
+        // i18n: the standard board, in a list of board layouts.
+        trc!("board layout", "Standard")
     } else {
         name
     }
@@ -256,16 +298,17 @@ impl AppState {
         if crate::platform::WEB {
             for layout in crate::persist::load_layouts() {
                 if let Err(error) = engine.save_layout(&layout).await {
-                    self.report(format!(
-                        "Couldn't load the board layout {}: {error}",
-                        layout.name
+                    self.report(tr!(
+                        "Couldn't load the board layout {name}: {error}",
+                        name = layout.name,
+                        error
                     ));
                 }
             }
         }
         match engine.layouts().await {
             Ok(layouts) => self.board_layouts.set(in_order(layouts)),
-            Err(error) => self.report(format!("Couldn't read the board layouts: {error}")),
+            Err(error) => self.report(tr!("Couldn't read the board layouts: {error}", error)),
         }
     }
 
@@ -321,15 +364,15 @@ impl AppState {
         // A game against MAGPIE under way is scored by the board it started
         // on, both players having seen it.
         if self.layout_in_use(&layout.name).1 {
-            self.report(format!(
-                "You are playing MAGPIE on {}. Finish the game first, or save the layout under another name.",
-                layout.name
+            self.report(tr!(
+                "You are playing MAGPIE on {name}. Finish the game first, or save the layout under another name.",
+                name = layout.name
             ));
             return;
         }
         spawn_forever(async move {
             if let Err(error) = engine.save_layout(&layout).await {
-                self.report(format!("Couldn't save the board layout: {error}"));
+                self.report(tr!("Couldn't save the board layout: {error}", error));
                 return;
             }
             {
@@ -382,14 +425,15 @@ impl AppState {
     pub fn delete_board_layout(mut self, name: String) {
         let Some(engine) = self.engine() else { return };
         if self.layout_in_use(&name).0 {
-            self.report(format!(
-                "A game open in a tab is on {name}. Close it before deleting the layout."
+            self.report(tr!(
+                "A game open in a tab is on {name}. Close it before deleting the layout.",
+                name
             ));
             return;
         }
         spawn_forever(async move {
             if let Err(error) = engine.delete_layout(&name).await {
-                self.report(format!("Couldn't delete the board layout: {error}"));
+                self.report(tr!("Couldn't delete the board layout: {error}", error));
                 return;
             }
             self.board_layouts

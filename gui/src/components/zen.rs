@@ -51,15 +51,17 @@ pub fn ZenView() -> Element {
     }
     let class = classes.join(" ");
     let leave_label = match &key {
-        Some(key) => format!("Leave zen mode ({key})"),
-        None => "Leave zen mode".to_string(),
+        // i18n: {key} is the shortcut, as Ctrl+Shift+Z.
+        Some(key) => tr!("Leave zen mode ({key})", key),
+        None => tr!("Leave zen mode").to_string(),
     };
     rsx! {
-        main { class: "{class}", "aria-label": "Zen mode",
+        main { class: "{class}", "aria-label": tr!("Zen mode"),
             button {
                 class: "zen-leave",
                 r#type: "button",
-                title: "{leave_label}: the menus and panels again",
+                // i18n: {leave} is "Leave zen mode", with its key.
+                title: tr!("{leave}: the menus and panels again", leave = leave_label),
                 "aria-label": "{leave_label}",
                 onclick: move |_| state.set_zen(false),
                 svg {
@@ -74,7 +76,8 @@ pub fn ZenView() -> Element {
                     "aria-hidden": "true",
                     path { d: "M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" }
                 }
-                "Leave zen"
+                // i18n: a small button in zen mode's corner.
+                {tr!("Leave zen")}
                 if let Some(key) = key {
                     kbd { class: "zen-key", "{key}" }
                 }
@@ -88,7 +91,7 @@ pub fn ZenView() -> Element {
                 super::rack::LetterHelp {}
                 if let Some(bag) = bag {
                     p { class: "zen-bag",
-                        if bag == 1 { "1 tile in the bag" } else { "{bag} tiles in the bag" }
+                        {trn!("{n} tile in the bag", "{n} tiles in the bag", bag)}
                     }
                 }
                 if settings.zen_unseen {

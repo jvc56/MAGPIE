@@ -18,11 +18,8 @@ pub fn ChallengeRuleSelect(lexicon: String) -> Element {
     let chosen = current.challenge_rule_chosen
         && CHALLENGE_RULES
             .iter()
-            .any(|(rule, _, _, _)| *rule == current.challenge_rule);
-    let default_text = CHALLENGE_RULES
-        .iter()
-        .find(|(rule, _, _, _)| *rule == default_rule)
-        .map_or("", |(_, _, name, _)| name);
+            .any(|(rule, _, _)| *rule == current.challenge_rule);
+    let default_text = challenge_rule_name(default_rule);
     rsx! {
         select {
             onchange: move |event| {
@@ -30,16 +27,16 @@ pub fn ChallengeRuleSelect(lexicon: String) -> Element {
                 let mut settings = settings.write();
                 if value == "default" {
                     settings.challenge_rule_chosen = false;
-                } else if let Some((rule, _, _, _)) = CHALLENGE_RULES.iter().find(|(_, name, _, _)| *name == value) {
+                } else if let Some((rule, _, _)) = CHALLENGE_RULES.iter().find(|(_, value_of, _)| *value_of == value) {
                     settings.challenge_rule = *rule;
                     settings.challenge_rule_chosen = true;
                 }
             },
             option { value: "default", selected: !chosen,
-                "Default for lexicon ({lexicon}: {default_text})"
+                {tr!("Default for lexicon ({lexicon}: {rule})", lexicon, rule = default_text)}
             }
-            for (rule, value, name, _) in CHALLENGE_RULES {
-                option { value: value, selected: chosen && rule == current.challenge_rule, "{name}" }
+            for (rule, value, _) in CHALLENGE_RULES {
+                option { value: value, selected: chosen && rule == current.challenge_rule, {challenge_rule_name(rule)} }
             }
         }
     }
@@ -56,9 +53,9 @@ pub fn BoardLayoutSelect() -> Element {
     rsx! {
         span { class: "setting-pair",
             select {
-                "aria-label": "Board",
+                "aria-label": tr!("Board"),
                 onchange: move |event| settings.write().board_layout = event.value(),
-                option { value: "", selected: true, "Standard" }
+                option { value: "", selected: true, {trc!("board layout", "Standard")} }
                 for info in layouts.into_iter().filter(|info| !info.built_in) {
                     option {
                         key: "{info.layout.name}",
@@ -70,12 +67,12 @@ pub fn BoardLayoutSelect() -> Element {
             }
             button {
                 r#type: "button",
-                title: "Make a board layout, or change one of yours",
+                title: tr!("Make a board layout, or change one of yours"),
                 onclick: move |event| {
                     event.prevent_default();
                     dialog.set(Some(Dialog::BoardLayouts));
                 },
-                "Edit layouts…"
+                {tr!("Edit layouts…")}
             }
         }
     }
@@ -87,7 +84,7 @@ pub fn challenge_rule_note(settings: &crate::state::Settings, lexicon: &str) -> 
     let rule = if settings.challenge_rule_chosen
         && CHALLENGE_RULES
             .iter()
-            .any(|(rule, _, _, _)| *rule == settings.challenge_rule)
+            .any(|(rule, _, _)| *rule == settings.challenge_rule)
     {
         settings.challenge_rule
     } else {
@@ -95,34 +92,51 @@ pub fn challenge_rule_note(settings: &crate::state::Settings, lexicon: &str) -> 
     };
     CHALLENGE_RULES
         .iter()
-        .find(|(known, _, _, _)| *known == rule)
-        .map_or(String::new(), |(_, _, _, about)| {
-            about.replace("{lexicon}", lexicon)
+        .find(|(known, _, _)| *known == rule)
+        .map_or(String::new(), |(_, _, about)| {
+            crate::i18n::fill(
+                crate::i18n::text(about),
+                &[("lexicon", lexicon.to_string())],
+            )
         })
 }
 
 /// The challenge rules, as the New game dialog offers them: the rule, its
-/// value, its name, and what it does (`{lexicon}` the game's lexicon).
-const CHALLENGE_RULES: [(ChallengeRule, &str, &str, &str); 3] = [
+/// value, and what it does (`{lexicon}` the game's lexicon).
+const CHALLENGE_RULES: [(ChallengeRule, &str, &str); 3] = [
     (
         ChallengeRule::Void,
         "void",
-        "Void",
-        "Words not in {lexicon} can't be played.",
+        // i18n: {lexicon} is the lexicon's name, as CSW24.
+        n!("Words not in {lexicon} can't be played."),
     ),
     (
         ChallengeRule::Single,
         "single",
-        "Challenge bonus",
-        "A play forming a word not in {lexicon} comes off; a valid play stands, with the challenge bonus.",
+        n!("A play forming a word not in {lexicon} comes off; a valid play stands, with the challenge bonus."),
     ),
     (
         ChallengeRule::Double,
         "double",
-        "Double challenge",
-        "A play forming a word not in {lexicon} comes off; a valid play stands, and the challenger loses their turn. Challenging a play that ends the game costs no turn.",
+        n!("A play forming a word not in {lexicon} comes off; a valid play stands, and the challenger loses their turn. Challenging a play that ends the game costs no turn."),
     ),
 ];
+
+/// A challenge rule's name, for the rules offered (CHALLENGE_RULES).
+/// "Challenge bonus" names the rule here, and the points elsewhere, which
+/// some languages say differently.
+fn challenge_rule_name(rule: ChallengeRule) -> &'static str {
+    match rule {
+        // i18n: a challenge rule: a phony can't be played at all.
+        ChallengeRule::Void => tr!("Void"),
+        // i18n: a challenge rule: a valid play challenged gets bonus points.
+        ChallengeRule::Single => trc!("challenge rule", "Challenge bonus"),
+        // i18n: a challenge rule: a wrong challenge costs the challenger a turn.
+        ChallengeRule::Double => tr!("Double challenge"),
+        // Rules the dialog doesn't offer.
+        _ => "",
+    }
+}
 
 /// Focuses a dialog's first field once the dialog has taken focus, its
 /// text selected to be typed over.
@@ -244,21 +258,21 @@ fn ResetDialog() -> Element {
         }
     };
     rsx! {
-        h2 { "Reset MAGPIE" }
-        p { "Restore to defaults:" }
+        h2 { {tr!("Reset MAGPIE")} }
+        p { {tr!("Restore to defaults:")} }
         div { class: "reset-rows",
-            {row("Settings", "Every setting restored to default, including the layout, colors, and shortcuts.", picked.settings, |choice, on| choice.settings = on)}
-            {row("Games and tabs", "Close every game and tab, leaving a new game. Games saved to files stay.", picked.games, |choice, on| choice.games = on)}
-            {row("Analyses", "Forget the analyses kept for turns, and the reports of games not saved to a file. Reports beside GCG files stay.", picked.analyses, |choice, on| choice.analyses = on)}
+            {row(tr!("Settings"), tr!("Every setting restored to default, including the layout, colors, and shortcuts."), picked.settings, |choice, on| choice.settings = on)}
+            {row(tr!("Games and tabs"), tr!("Close every game and tab, leaving a new game. Games saved to files stay."), picked.games, |choice, on| choice.games = on)}
+            {row(tr!("Analyses"), tr!("Forget the analyses kept for turns, and the reports of games not saved to a file. Reports beside GCG files stay."), picked.analyses, |choice, on| choice.analyses = on)}
             if !web {
-                {row("Downloaded lexica", "Remove downloaded lexica and the tables built for them. Lexica that came with MAGPIE stay.", picked.downloads, |choice, on| choice.downloads = on)}
+                {row(tr!("Downloaded lexica"), tr!("Remove downloaded lexica and the tables built for them. Lexica that came with MAGPIE stay."), picked.downloads, |choice, on| choice.downloads = on)}
             }
         }
         if *sure.read() {
-            p { class: "notice", "This can't be undone. Reset what is selected?" }
+            p { class: "notice", {tr!("This can't be undone. Reset what is selected?")} }
         }
         div { class: "actions",
-            button { onclick: move |_| dialog.set(None), "Cancel" }
+            button { onclick: move |_| dialog.set(None), {tr!("Cancel")} }
             button {
                 class: if *sure.read() { "danger" } else { "primary" },
                 disabled: !any,
@@ -271,7 +285,7 @@ fn ResetDialog() -> Element {
                     dialog.set(None);
                     state.reset_data(picked);
                 },
-                if *sure.read() { "Reset" } else { "Reset…" }
+                if *sure.read() { {trc!("verb", "Reset")} } else { {tr!("Reset…")} }
             }
         }
     }
@@ -310,7 +324,6 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
     };
     let current = found.read().clone();
     let count = current.count();
-    let games = if count == 1 { "game" } else { "games" };
     let picked = player.read().clone();
     let looked = !current.folder.is_empty();
     let open_tabs = !current.tabs.is_empty();
@@ -318,8 +331,8 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
     let open_games = state.open_games_choice();
     let open_count = open_games.count();
     rsx! {
-        h2 { "Analyze games" }
-        p { "Each game opens in a tab, several games open under a summary tab, and a game report is saved next to its GCG. A game that was already analyzed with these settings isn't analyzed again." }
+        h2 { {tr!("Analyze games")} }
+        p { {tr!("Each game opens in a tab, several games open under a summary tab, and a game report is saved next to its GCG. A game that was already analyzed with these settings isn't analyzed again.")} }
         label {
             class: if *dragging.read() { "drop-zone dragging" } else { "drop-zone" },
             ondragover: move |event| {
@@ -339,7 +352,7 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
                 r#type: "file",
                 multiple: true,
                 accept: ".gcg",
-                "aria-label": "GCG files",
+                "aria-label": tr!("GCG files"),
                 onchange: move |event| look_files(event.files()),
             }
             svg {
@@ -351,29 +364,30 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
                 path { d: "M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" }
             }
             span { class: "drop-title",
-                if *dragging.read() { "Drop to select them" } else { "Drop GCG files or a folder here" }
+                if *dragging.read() { {tr!("Drop to select them")} } else { {tr!("Drop GCG files or a folder here")} }
             }
-            span { class: "muted small", "or click to choose games" }
+            span { class: "muted small", {tr!("or click to choose games")} }
         }
-        div { class: "or-rule muted small", span {} "or" span {} }
+        // i18n: between two ways of choosing games, as a divider.
+        div { class: "or-rule muted small", span {} {tr!("or")} span {} }
         button {
             r#type: "button",
             class: if open_tabs { "open-games picked" } else { "open-games" },
             disabled: open_count == 0,
-            title: "Analyze the game of every open tab",
+            title: tr!("Analyze the game of every open tab"),
             onclick: move |_| {
                 folder.set(String::new());
                 player.set(Vec::new());
                 found.set(state.open_games_choice());
             },
-            "All open games"
+            {tr!("All open games")}
         }
-        div { class: "or-rule muted small", span {} "or" span {} }
+        div { class: "or-rule muted small", span {} {tr!("or")} span {} }
         div { class: "folder-path",
             input {
                 r#type: "text",
-                placeholder: "A folder's or a GCG file's path",
-                "aria-label": "Folder or GCG file",
+                placeholder: tr!("A folder's or a GCG file's path"),
+                "aria-label": tr!("Folder or GCG file"),
                 value: "{folder}",
                 oninput: move |event| folder.set(event.value()),
                 onchange: move |event| look(vec![event.value()]),
@@ -392,7 +406,7 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
                         look(vec![path]);
                     }
                 },
-                "Choose a folder…"
+                {tr!("Choose a folder…")}
             }
         }
         if open_tabs {
@@ -400,21 +414,21 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
                 {current.tabs.iter().map(|(_, name)| name.clone()).collect::<Vec<_>>().join(" · ")}
             }
         } else if looked && count == 0 {
-            p { class: "muted", "No GCG files there." }
+            p { class: "muted", {tr!("No GCG files there.")} }
         } else if count == 1 {
             p { class: "muted small", "{crate::folder_run::file_name(&current.files[0])}" }
         }
         if count > 0 {
             fieldset { class: "folder-players",
-                legend { "Select the moves to analyze in {count} {games}" }
-                p { class: "muted small", "Tick one player or several: a game between two of them has both analyzed, and a game with none of them is skipped." }
+                legend { {trn!("Select the moves to analyze in {n} game", "Select the moves to analyze in {n} games", count)} }
+                p { class: "muted small", {tr!("Tick one player or several: a game between two of them has both analyzed, and a game with none of them is skipped.")} }
                 label {
                     input {
                         r#type: "checkbox",
                         checked: picked.is_empty(),
                         onchange: move |_| player.set(Vec::new()),
                     }
-                    "Both players of each game"
+                    {tr!("Both players of each game")}
                 }
                 for (name, played) in current.names.clone() {
                     label { key: "{name}",
@@ -440,13 +454,13 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
                             },
                         }
                         "{name}"
-                        span { class: "muted", " · {played}" }
+                        span { class: "muted", " · {crate::i18n::count(played as u64)}" }
                     }
                 }
             }
         }
         div { class: "actions",
-            button { onclick: move |_| dialog.set(None), "Cancel" }
+            button { onclick: move |_| dialog.set(None), {tr!("Cancel")} }
             button {
                 class: "primary",
                 disabled: count == 0,
@@ -456,7 +470,8 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
                     dialog.set(None);
                     state.start_folder_run(choice, picked);
                 },
-                "Analyze"
+                // i18n: a button: analyze the games chosen.
+                {trc!("verb", "Analyze")}
             }
         }
     }
@@ -470,17 +485,18 @@ fn CloseTabDialog(id: crate::game_tabs::TabId, name: String) -> Element {
     let mut dialog = state.dialog;
     let live = state.game_tabs.read().live == id;
     rsx! {
-        h2 { "Close {name}?" }
-        p { "This game has changes that aren't saved to a file. They are lost when its tab closes." }
+        // i18n: {name} is the game tab's name.
+        h2 { {tr!("Close {name}?", name)} }
+        p { {tr!("This game has changes that aren't saved to a file. They are lost when its tab closes.")} }
         div { class: "actions",
-            button { onclick: move |_| dialog.set(None), "Keep it" }
+            button { onclick: move |_| dialog.set(None), {tr!("Keep it")} }
             if live {
                 button {
                     onclick: move |_| {
                         dialog.set(None);
                         state.save_gcg();
                     },
-                    "Save…"
+                    {tr!("Save…")}
                 }
             }
             button {
@@ -489,7 +505,7 @@ fn CloseTabDialog(id: crate::game_tabs::TabId, name: String) -> Element {
                     dialog.set(None);
                     state.close_tab(id, true);
                 },
-                "Close without saving"
+                {tr!("Close without saving")}
             }
         }
     }
@@ -501,11 +517,6 @@ fn CloseTabDialog(id: crate::game_tabs::TabId, name: String) -> Element {
 fn LostTurnCutsDialog(index: usize, cuts: usize) -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
-    let moves = if cuts == 1 {
-        "the move".to_string()
-    } else {
-        format!("the {cuts} moves")
-    };
     // The play challenged, by its move.
     let play = state
         .record
@@ -515,23 +526,24 @@ fn LostTurnCutsDialog(index: usize, cuts: usize) -> Element {
             record
                 .events()
                 .get(index)
-                .map(|event| event.description.clone())
+                .map(|event| state.notation().move_text(&event.description))
         })
-        .unwrap_or_else(|| "the play".into());
+        .unwrap_or_else(|| tr!("the play").into());
     rsx! {
-        h2 { "Delete the moves after {play}?" }
+        // i18n: {play} is the move challenged, as "8D QUIZ" (or "the play").
+        h2 { {tr!("Delete the moves after {play}?", play)} }
         p {
-            "The challenger's lost turn is a pass right after {play}, so {moves} after it are deleted. This can't be undone, except by reopening the saved file."
+            {trn!("The challenger's lost turn is a pass right after {play}, so the move after it is deleted. This can't be undone, except by reopening the saved file.", "The challenger's lost turn is a pass right after {play}, so the {n} moves after it are deleted. This can't be undone, except by reopening the saved file.", cuts, play)}
         }
         div { class: "actions",
-            button { onclick: move |_| dialog.set(None), "Cancel" }
+            button { onclick: move |_| dialog.set(None), {tr!("Cancel")} }
             button {
                 class: "primary",
                 onclick: move |_| {
                     dialog.set(None);
                     state.set_lost_turn_confirmed(index, true, true);
                 },
-                "Delete them and mark the lost turn"
+                {tr!("Delete them and mark the lost turn")}
             }
         }
     }
@@ -543,19 +555,19 @@ fn StopPlayingDialog() -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
     rsx! {
-        h2 { "Stop playing MAGPIE?" }
+        h2 { {tr!("Stop playing MAGPIE?")} }
         p {
-            "If you stop playing MAGPIE, you can analyze the game, edit it, or add new events, with MAGPIE's racks shown. However, you won't be able to resume the game."
+            {tr!("If you stop playing MAGPIE, you can analyze the game, edit it, or add new events, with MAGPIE's racks shown. However, you won't be able to resume the game.")}
         }
         div { class: "actions",
-            button { onclick: move |_| dialog.set(None), "Cancel" }
+            button { onclick: move |_| dialog.set(None), {tr!("Cancel")} }
             button {
                 class: "primary",
                 onclick: move |_| {
                     dialog.set(None);
                     state.stop_playing();
                 },
-                "Stop playing"
+                {tr!("Stop playing")}
             }
         }
     }
@@ -570,8 +582,8 @@ fn PositionsDialog(positions: Vec<String>) -> Element {
     let busy = *state.busy.read();
     let error = state.gcg_error.read().clone();
     rsx! {
-        h2 { "Choose a position" }
-        p { class: "muted small", "{positions.len()} positions, one a line." }
+        h2 { {tr!("Choose a position")} }
+        p { class: "muted small", {trn!("{n} position, one a line.", "{n} positions, one a line.", positions.len())} }
         if let Some(error) = error.as_ref() {
             p { class: "error", role: "alert", "{error}" }
         }
@@ -582,14 +594,14 @@ fn PositionsDialog(positions: Vec<String>) -> Element {
                         class: "library-item",
                         disabled: busy,
                         onclick: move |_| state.open_gcg(cgp.clone(), format!("position {}", index + 1)),
-                        span { class: "strong", "Position {index + 1}" }
+                        span { class: "strong", {tr!("Position {number}", number = index + 1)} }
                         span { class: "muted small mono", "{crate::editor::cgp_summary(&cgp)}" }
                     }
                 }
             }
         }
         div { class: "actions",
-            button { onclick: move |_| dialog.set(None), "Cancel" }
+            button { onclick: move |_| dialog.set(None), {tr!("Cancel")} }
         }
     }
 }
@@ -609,40 +621,44 @@ fn PhonyDialog(phony: crate::state::PhonyCommit) -> Element {
         .unwrap_or_default();
     let words = match phony.words.as_slice() {
         [one] => one.clone(),
-        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+        // i18n: the last of several words, as "QI, ZA and XU": {words} is the others, joined by ", ".
+        [first @ .., last] => tr!("{words} and {last}", words = first.join(", "), last),
         [] => String::new(),
     };
-    let heading = if phony.words.len() == 1 {
-        format!("{words} is not in {lexicon}")
-    } else {
-        format!("{words} are not in {lexicon}")
-    };
+    // i18n: {words} is one word or several ("QI, ZA and XU"); {lexicon} as CSW24.
+    let heading = trn!(
+        "{words} is not in {lexicon}",
+        "{words} are not in {lexicon}",
+        phony.words.len(),
+        words,
+        lexicon
+    );
     let listing = phony.listing.is_some();
     let (stayed_title, off_title) = if listing {
         (
-            "This play stayed on the board",
-            "List the play as challenged off: it acts as a pass, except the opponent knows the played tiles",
+            tr!("This play stayed on the board"),
+            tr!("List the play as challenged off: it acts as a pass, except the opponent knows the played tiles"),
         )
     } else {
         (
-            "This play stayed on the board",
-            "Commit the play, then take it back as challenged off: the player keeps the tiles and loses their turn",
+            tr!("This play stayed on the board"),
+            tr!("Commit the play, then take it back as challenged off: the player keeps the tiles and loses their turn"),
         )
     };
     let stayed = phony.clone();
     let off = phony.clone();
     rsx! {
         h2 { "{heading}" }
-        p { "Was it challenged off, or did it stay on the board?" }
+        p { {tr!("Was it challenged off, or did it stay on the board?")} }
         div { class: "actions",
-            button { onclick: move |_| dialog.set(None), "Cancel" }
+            button { onclick: move |_| dialog.set(None), {tr!("Cancel")} }
             button {
                 title: stayed_title,
                 onclick: move |_| {
                     dialog.set(None);
                     state.decide_phony(stayed.clone(), false);
                 },
-                "It stayed"
+                {tr!("It stayed")}
             }
             button {
                 class: "primary",
@@ -651,7 +667,7 @@ fn PhonyDialog(phony: crate::state::PhonyCommit) -> Element {
                     dialog.set(None);
                     state.decide_phony(off.clone(), true);
                 },
-                "Challenged off"
+                {tr!("Challenged off")}
             }
         }
     }
@@ -713,7 +729,8 @@ fn OpenGcgDialog() -> Element {
                 Err(failure) => {
                     let message = failure.to_string();
                     state.log_gcg("file.error", serde_json::json!({ "message": message }));
-                    failed.push(format!("Couldn't read {name}: {message}"));
+                    // i18n: {name} is a file's name; {error} the system's reason, as it gives it.
+                    failed.push(tr!("Couldn't read {name}: {error}", name, error = message));
                 }
             }
         }
@@ -745,7 +762,7 @@ fn OpenGcgDialog() -> Element {
     };
     let typed_lines = text.read().lines().count().clamp(1, 6);
     rsx! {
-        h2 { if state.game_tabs.read().dialog_new_tab { "Open a game in a new tab" } else { "Open a game" } }
+        h2 { if state.game_tabs.read().dialog_new_tab { {tr!("Open a game in a new tab")} } else { {tr!("Open a game")} } }
         label {
             class: if *dragging.read() { "drop-zone dragging" } else { "drop-zone" },
             ondragover: move |event| {
@@ -765,7 +782,7 @@ fn OpenGcgDialog() -> Element {
                 r#type: "file",
                 multiple: true,
                 accept: ".gcg,.cgp,text/plain",
-                "aria-label": "GCG files",
+                "aria-label": tr!("GCG files"),
                 disabled: busy,
                 onchange: move |event| async move {
                     open_files(event.files()).await;
@@ -780,16 +797,16 @@ fn OpenGcgDialog() -> Element {
                 path { d: "M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" }
             }
             span { class: "drop-title",
-                if *dragging.read() { "Drop to open the games" } else { "Drop GCG files here" }
+                if *dragging.read() { {tr!("Drop to open the games")} } else { {tr!("Drop GCG files here")} }
             }
-            span { class: "muted small", "or click to choose them: each game after the first opens in a new tab" }
+            span { class: "muted small", {tr!("or click to choose them: each game after the first opens in a new tab")} }
         }
-        div { class: "or-rule muted small", span {} "or" span {} }
+        div { class: "or-rule muted small", span {} {tr!("or")} span {} }
         textarea {
             class: "open-text",
             rows: "{typed_lines}",
-            placeholder: "A link, a game id, or a pasted GCG or CGP",
-            "aria-label": "A link, a game id, or GCG or CGP text",
+            placeholder: tr!("A link, a game id, or a pasted GCG or CGP"),
+            "aria-label": tr!("A link, a game id, or GCG or CGP text"),
             spellcheck: "false",
             value: "{text}",
             oninput: move |event| text.set(event.value()),
@@ -804,15 +821,15 @@ fn OpenGcgDialog() -> Element {
         if let Some(error) = error.as_ref() {
             p { class: "error", role: "alert", "{error}" }
         } else if busy {
-            p { class: "muted small", role: "status", "Opening…" }
+            p { class: "muted small", role: "status", {tr!("Opening…")} }
         }
         div { class: "actions",
-            button { onclick: move |_| dialog.set(None), "Cancel" }
+            button { onclick: move |_| dialog.set(None), {tr!("Cancel")} }
             button {
                 class: "primary",
                 disabled: text.read().trim().is_empty() || busy,
                 onclick: move |_| open_text(),
-                "Open"
+                {trc!("verb", "Open")}
             }
         }
     }
@@ -855,14 +872,14 @@ fn ShareDialog() -> Element {
         spawn(async move {
             status.set(String::new());
             if !crate::toasts::copy_marking(text, what, copied).await {
-                status.set("Couldn't copy: select the text and copy it.".into());
+                status.set(tr!("Couldn't copy: select the text and copy it.").into());
             }
         });
     };
     let copied_now = *copied.read();
     let label = move |what: &'static str, text: &'static str| {
         if copied_now == Some(what) {
-            "Copied ✓"
+            tr!("Copied ✓")
         } else {
             text
         }
@@ -872,37 +889,47 @@ fn ShareDialog() -> Element {
         let record = state.record.read();
         let cursor = *state.cursor.read();
         match (record.as_ref(), *kind.read()) {
-            (Some(record), ShareKind::Game) => format!(
-                "{} vs {}, {} moves. Opens anywhere, without an account.",
-                record.players[0],
-                record.players[1],
-                record.event_count()
+            // i18n: {first} and {second} are the players' names.
+            (Some(record), ShareKind::Game) => trn!(
+                "{first} vs {second}, {n} move. Opens anywhere, without an account.",
+                "{first} vs {second}, {n} moves. Opens anywhere, without an account.",
+                record.event_count(),
+                first = record.players[0],
+                second = record.players[1]
             ),
             (Some(record), _) => {
                 let on_turn = state
                     .position()
                     .map_or(0, |position| position.on_turn.min(1));
                 let rack = state.rack.read().clone();
-                let with = if rack.is_empty() {
-                    String::new()
+                let turn = cursor + 1;
+                let player = &record.players[on_turn];
+                if rack.is_empty() {
+                    // i18n: {player} is the name of the player to move.
+                    tr!(
+                        "Turn {turn}, {player} to move. Opens anywhere, without an account.",
+                        turn,
+                        player
+                    )
                 } else {
-                    format!(" with {rack}")
-                };
-                format!(
-                    "Turn {}, {} to move{with}. Opens anywhere, without an account.",
-                    cursor + 1,
-                    record.players[on_turn]
-                )
+                    // i18n: {player} is the name of the player to move; {rack} their tiles, as AEINRST.
+                    tr!(
+                        "Turn {turn}, {player} to move with {rack}. Opens anywhere, without an account.",
+                        turn,
+                        player,
+                        rack
+                    )
+                }
             }
-            (None, _) => "Opens anywhere, without an account.".to_string(),
+            (None, _) => tr!("Opens anywhere, without an account.").to_string(),
         }
     };
     let shown_link = link.read().clone();
     rsx! {
-        h2 { "Share" }
+        h2 { {trc!("verb", "Share")} }
         if can_share {
-            div { class: "segmented", role: "radiogroup", "aria-label": "What to share",
-                for (choice, label) in [(ShareKind::Position, "This position"), (ShareKind::Game, "Whole game")] {
+            div { class: "segmented", role: "radiogroup", "aria-label": tr!("What to share"),
+                for (choice, label) in [(ShareKind::Position, tr!("This position")), (ShareKind::Game, tr!("Whole game"))] {
                     button {
                         key: "{label}",
                         r#type: "button",
@@ -918,8 +945,8 @@ fn ShareDialog() -> Element {
                 input {
                     class: "mono grow",
                     readonly: true,
-                    "aria-label": "Share link",
-                    placeholder: if *making.read() { "Making the link…" } else { "" },
+                    "aria-label": tr!("Share link"),
+                    placeholder: if *making.read() { tr!("Making the link…") } else { "" },
                     value: "{shown_link}",
                     onfocus: move |_| {
                         document::eval("document.activeElement?.select?.()");
@@ -929,17 +956,18 @@ fn ShareDialog() -> Element {
                     class: "primary",
                     disabled: shown_link.is_empty(),
                     onclick: move |_| copy(link.read().clone(), "Link"),
-                    {label("Link", "Copy link")}
+                    {label("Link", tr!("Copy link"))}
                 }
             }
             p { class: "muted small", "{about}" }
         } else {
-            p { class: "muted small", "Share links work for English lexica only." }
+            p { class: "muted small", {tr!("Share links work for English lexica only.")} }
         }
         div { class: "share-formats",
-            span { class: "muted small", "Copy as" }
+            // i18n: before the buttons CGP and GCG: copy the position or game as that text.
+            span { class: "muted small", {tr!("Copy as")} }
             button {
-                title: "The position as CGP text",
+                title: tr!("The position as CGP text"),
                 disabled: !has_game,
                 onclick: move |_| {
                     let Some(mut position) = state.position() else { return };
@@ -958,7 +986,7 @@ fn ShareDialog() -> Element {
                 {label("CGP", "CGP")}
             }
             button {
-                title: "The whole game as GCG text",
+                title: tr!("The whole game as GCG text"),
                 disabled: !has_game,
                 onclick: move |_| {
                     let Some(gcg) = state.record.read().as_ref().map(|record| record.gcg.clone()) else {
@@ -971,7 +999,7 @@ fn ShareDialog() -> Element {
             button {
                 disabled: !has_game,
                 onclick: move |_| state.save_gcg_as(),
-                "Save GCG…"
+                {tr!("Save GCG…")}
             }
         }
         p { class: "muted small", role: "status", "{status}" }
@@ -989,22 +1017,23 @@ fn ShareDialog() -> Element {
                 },
                 input {
                     class: "mono grow",
-                    "aria-label": "Link to open",
-                    placeholder: "https://…?xsp=… or ?xsg=…",
+                    "aria-label": tr!("Link to open"),
+                    // i18n: the shape of a share link; only "or" is words.
+                    placeholder: tr!("https://…?xsp=… or ?xsg=…"),
                     value: "{pasted}",
                     onmounted: move |element| async move {
                         let _ = element.data().set_focus(true).await;
                     },
                     oninput: move |event| pasted.set(event.value()),
                 }
-                button { r#type: "submit", disabled: busy || pasted.read().trim().is_empty(), "Open" }
+                button { r#type: "submit", disabled: busy || pasted.read().trim().is_empty(), {trc!("verb", "Open")} }
             }
         }
         div { class: "actions",
             if !*opening.read() {
-                button { class: "link share-open", onclick: move |_| opening.set(true), "Open a link…" }
+                button { class: "link share-open", onclick: move |_| opening.set(true), {tr!("Open a link…")} }
             }
-            button { class: "primary", onclick: move |_| dialog.set(None), "Done" }
+            button { class: "primary", onclick: move |_| dialog.set(None), {tr!("Done")} }
         }
     }
 }
@@ -1022,12 +1051,12 @@ fn ShortcutsDialog() -> Element {
     let mut choosing = use_signal(|| None::<&'static str>);
     let customized = !current.shortcuts.is_empty();
     rsx! {
-        h2 { "Keyboard shortcuts" }
+        h2 { {tr!("Keyboard shortcuts")} }
         p { class: "muted small",
             if crate::platform::MAC {
-                "Click a key to add another key to the shortcut: press it, with ⌘, ⌃ or ⌥ (or a function key alone); Delete for none, Escape to keep the current key."
+                {tr!("Click a key to add another key to the shortcut: press it, with ⌘, ⌃ or ⌥ (or a function key alone); Delete for none, Escape to keep the current key.")}
             } else {
-                "Click a key to add another key to the shortcut: press it, with Ctrl or Alt (or a function key alone); Backspace for none, Escape to keep the current key."
+                {tr!("Click a key to add another key to the shortcut: press it, with Ctrl or Alt (or a function key alone); Backspace for none, Escape to keep the current key.")}
             }
         }
         table { class: "shortcuts",
@@ -1035,8 +1064,13 @@ fn ShortcutsDialog() -> Element {
                 for binding in crate::shortcuts::BINDINGS.iter().copied().filter(|binding| binding.action != "quit" || !crate::platform::WEB) {
                     {
                         let key = current.shortcut_key(binding.action);
-                        let shown = key.as_deref().map(crate::shortcuts::display_key).unwrap_or_else(|| "none".to_string());
-                        let clashes = current.shortcut_clashes(binding.action);
+                        // i18n: in place of a shortcut's key, when it has none.
+                        let shown = key.as_deref().map(crate::shortcuts::display_key).unwrap_or_else(|| trc!("shortcut key", "none").to_string());
+                        let clashes: Vec<String> = current
+                            .shortcut_clashes(binding.action)
+                            .into_iter()
+                            .map(|about| crate::shortcuts::keys_in_text(crate::i18n::text(about)))
+                            .collect();
                         let chosen = current.shortcuts.contains_key(binding.action);
                         let is_choosing = *choosing.read() == Some(binding.action);
                         rsx! {
@@ -1045,7 +1079,7 @@ fn ShortcutsDialog() -> Element {
                                     button {
                                         r#type: "button",
                                         class: if is_choosing { "shortcut-key mono choosing" } else if chosen { "shortcut-key mono chosen" } else { "shortcut-key mono" },
-                                        title: "Click, then press the key this shortcut should have",
+                                        title: tr!("Click, then press the key this shortcut should have"),
                                         onclick: move |_| choosing.set(Some(binding.action)),
                                         onblur: move |_| {
                                             if *choosing.peek() == Some(binding.action) {
@@ -1104,13 +1138,14 @@ fn ShortcutsDialog() -> Element {
                                                 choosing.set(None);
                                             }
                                         },
-                                        if is_choosing { "Press a key…" } else { "{shown}" }
+                                        if is_choosing { {tr!("Press a key…")} } else { "{shown}" }
                                     }
                                 }
                                 td {
-                                    {crate::shortcuts::keys_in_text(binding.about)}
+                                    {crate::shortcuts::keys_in_text(crate::i18n::text(binding.about))}
                                     if !clashes.is_empty() {
-                                        span { class: "shortcut-clash small", " Same key as: {clashes.join(\", \")}" }
+                                        // i18n: {shortcuts} lists what the other shortcuts with this key do, joined by ", ".
+                                        span { class: "shortcut-clash small", " " {tr!("Same key as: {shortcuts}", shortcuts = clashes.join(", "))} }
                                     }
                                 }
                                 td {
@@ -1118,11 +1153,13 @@ fn ShortcutsDialog() -> Element {
                                         button {
                                             r#type: "button",
                                             class: "link small",
-                                            title: format!("Back to {}", crate::shortcuts::normalize_key(binding.default_key()).as_deref().map_or_else(String::new, crate::shortcuts::display_key)),
+                                            // i18n: {key} is the shortcut's first key, as Ctrl+S.
+                                            title: tr!("Back to {key}", key = crate::shortcuts::normalize_key(binding.default_key()).as_deref().map_or_else(String::new, crate::shortcuts::display_key)),
                                             onclick: move |_| {
                                                 settings.write().shortcuts.remove(binding.action);
                                             },
-                                            "Default"
+                                            // i18n: a button: give the shortcut its first key again.
+                                            {trc!("shortcut key", "Default")}
                                         }
                                     }
                                 }
@@ -1133,7 +1170,7 @@ fn ShortcutsDialog() -> Element {
                 for (keys, action) in crate::shortcuts::FIXED_KEYS {
                     tr { key: "{keys}",
                         td { class: "mono fixed-key", {crate::shortcuts::keys_in_text(keys)} }
-                        td { colspan: "2", {crate::shortcuts::keys_in_text(action)} }
+                        td { colspan: "2", {crate::shortcuts::keys_in_text(crate::i18n::text(action))} }
                     }
                 }
             }
@@ -1142,11 +1179,11 @@ fn ShortcutsDialog() -> Element {
             button {
                 r#type: "button",
                 disabled: !customized,
-                title: "Every shortcut back to its first key",
+                title: tr!("Every shortcut back to its first key"),
                 onclick: move |_| settings.write().shortcuts.clear(),
-                "Default keys"
+                {tr!("Default keys")}
             }
-            button { class: "primary", onclick: move |_| dialog.set(None), "Close" }
+            button { class: "primary", onclick: move |_| dialog.set(None), {trc!("verb", "Close")} }
         }
     }
 }
@@ -1166,17 +1203,19 @@ fn AboutDialog() -> Element {
         h2 { "MAGPIE" }
         p { class: "muted small",
             if let Some(version) = version {
-                "Version {version}. "
+                // i18n: {version} is MAGPIE's version number, as 0.9.2.
+                {tr!("Version {version}.", version)}
+                " "
             }
-            "Free software under the GNU GPL, version 3."
+            {tr!("Free software under the GNU GPL, version 3.")}
         }
         ul { class: "about-links",
             li {
-                a { href: "{REPO_URL}", target: "_blank", rel: "noopener", "MAGPIE on GitHub" }
+                a { href: "{REPO_URL}", target: "_blank", rel: "noopener", {tr!("MAGPIE on GitHub")} }
             }
         }
         div { class: "actions",
-            button { class: "primary", onclick: move |_| dialog.set(None), "Close" }
+            button { class: "primary", onclick: move |_| dialog.set(None), {trc!("verb", "Close")} }
         }
     }
 }
@@ -1193,14 +1232,15 @@ fn BlankPickerDialog() -> Element {
     let blank = pending.read().is_none_or(|pending| pending.blank);
     let (heading, explanation, tile_class) = if blank {
         (
-            "Blank",
-            "Choose the letter it stands for.",
+            // i18n: the blank tile, as a heading.
+            trc!("tile", "Blank"),
+            tr!("Choose the letter it stands for."),
             "rack-tile blank",
         )
     } else {
         (
-            "Letter",
-            "Choose the letter to put on the board: the rack's tile, or its blank when it has none.",
+            tr!("Letter"),
+            tr!("Choose the letter to put on the board: the rack's tile, or its blank when it has none."),
             "rack-tile",
         )
     };
@@ -1229,7 +1269,7 @@ fn BlankPickerDialog() -> Element {
                     pending.set(None);
                     dialog.set(None);
                 },
-                "Cancel"
+                {tr!("Cancel")}
             }
         }
     }
