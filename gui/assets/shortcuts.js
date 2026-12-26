@@ -79,7 +79,7 @@ function installShortcuts(report) {
     if (key === "enter" && !event.altKey && (event.shiftKey || event.ctrlKey || event.metaKey)) {
       if (target instanceof HTMLElement && target.matches("textarea")) return;
       // Ctrl+Shift+Enter in the load box loads in a new tab (toolbar.rs).
-      const loadBox = target instanceof HTMLElement && target.matches("input[aria-label='Game to load']");
+      const loadBox = target instanceof HTMLElement && target.matches("input[data-load-box]");
       if (loadBox && event.shiftKey && (event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
       report("commit");

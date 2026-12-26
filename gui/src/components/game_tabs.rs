@@ -74,10 +74,10 @@ struct RunLine {
 fn run_game_label(players: &[String; 2], common: Option<&str>) -> String {
     match common {
         Some(name) if players[0] == name && !players[1].is_empty() => {
-            format!("vs {}", players[1])
+            tr!("vs {player}", player = players[1])
         }
         Some(name) if players[1] == name && !players[0].is_empty() => {
-            format!("vs {}", players[0])
+            tr!("vs {player}", player = players[0])
         }
         _ => tab_label(players),
     }
@@ -86,13 +86,20 @@ fn run_game_label(players: &[String; 2], common: Option<&str>) -> String {
 /// How a run's game stands, as its menu line says it.
 fn run_game_status(game: &RunGame, player: Option<&str>) -> String {
     match &game.state {
-        RunGameState::Waiting => "waiting".into(),
-        RunGameState::Running => "analyzing…".into(),
-        RunGameState::Skipped => "not playing".into(),
-        RunGameState::Failed(_) => "failed".into(),
+        RunGameState::Waiting => tr!("waiting").into(),
+        RunGameState::Running => tr!("analyzing…").into(),
+        RunGameState::Skipped => tr!("not playing").into(),
+        RunGameState::Failed(_) => tr!("failed").into(),
         RunGameState::Done | RunGameState::Reused => {
-            crate::components::summary::game_win_lost(game, player)
-                .map_or_else(|| "analyzed".into(), |lost| format!("{lost:.2}% win lost"))
+            crate::components::summary::game_win_lost(game, player).map_or_else(
+                || tr!("analyzed").into(),
+                |lost| {
+                    tr!(
+                        "{percent} win lost",
+                        percent = crate::i18n::percent(&format!("{lost:.2}"))
+                    )
+                },
+            )
         }
     }
 }
@@ -158,12 +165,15 @@ pub fn TabStrip() -> Element {
             .saved_path
             .read()
             .clone()
-            .unwrap_or_else(|| "Not saved to a file".into());
+            .unwrap_or_else(|| tr!("Not saved to a file").into());
         format!(
-            "{file}\n{} · turn {} of {}",
+            "{file}\n{} · {}",
             record.lexicon,
-            *state.cursor.read() + 1,
-            record.event_count() + 1
+            tr!(
+                "turn {turn} of {turns}",
+                turn = *state.cursor.read() + 1,
+                turns = record.event_count() + 1
+            )
         )
     });
     let live_unsaved = state.unsaved();
@@ -178,7 +188,7 @@ pub fn TabStrip() -> Element {
             ShownTab {
                 id: tab.id,
                 label: if live {
-                    live_label.clone().unwrap_or_else(|| "New game".into())
+                    live_label.clone().unwrap_or_else(|| tr!("New game").into())
                 } else {
                     tab.label.clone()
                 },
@@ -238,7 +248,7 @@ pub fn TabStrip() -> Element {
                     .map(|mut game| {
                         if let Some(players) = tabs_players(&state, &tabs, game.id) {
                             let label = run_game_label(&players, common.as_deref());
-                            if label.starts_with("vs ") {
+                            if label != tab_label(&players) {
                                 game.label = label;
                             }
                         }
@@ -308,7 +318,7 @@ pub fn TabStrip() -> Element {
                     }
                 }
             },
-            div { class: "game-tab-strip", role: "tablist", "aria-label": "Games",
+            div { class: "game-tab-strip", role: "tablist", "aria-label": tr!("Games"),
             for unit in strip {
                 match unit {
                     Unit::Tab(tab) => rsx! {
@@ -328,7 +338,11 @@ pub fn TabStrip() -> Element {
                             None => summary.label.clone(),
                         };
                         let progress = found.map(|run| {
-                            let mut text = format!("{} of {} analyzed", run.finished(), run.games.len());
+                            let mut text = tr!(
+                                "{done} of {games} analyzed",
+                                done = run.finished(),
+                                games = run.games.len()
+                            );
                             if let Some(seconds) = run.seconds {
                                 text.push_str(&format!(" · {}", duration_text(seconds)));
                             }
@@ -349,9 +363,9 @@ pub fn TabStrip() -> Element {
                                     r#type: "button",
                                     "aria-haspopup": "menu",
                                     "aria-expanded": is_open,
-                                    title: "This run's games",
+                                    title: tr!("This run's games"),
                                     onclick: move |_| run_open.set(if is_open { None } else { Some(run) }),
-                                    if count == 1 { "1 game ▾" } else { "{count} games ▾" }
+                                    {trn!("{n} game ▾", "{n} games ▾", count)}
                                 }
                                 if let Some(game) = game {
                                     TabButton { tab: game, shown: shown_id, menu, dragged }
@@ -367,7 +381,7 @@ pub fn TabStrip() -> Element {
                                                 run_open.set(None);
                                                 state.switch_tab(summary_id);
                                             },
-                                            span { span { class: "tab-sigma", "Σ" } " Summary" }
+                                            span { span { class: "tab-sigma", "Σ" } " " {tr!("Summary")} }
                                             if let Some(progress) = progress {
                                                 span { class: "menu-keys", "{progress}" }
                                             }
@@ -392,12 +406,12 @@ pub fn TabStrip() -> Element {
                                         div { class: "menu-divider", role: "separator" }
                                         button {
                                             role: "menuitem",
-                                            title: "Close the summary and every game tab of this run; a game with changes not saved stays open",
+                                            title: tr!("Close the summary and every game tab of this run; a game with changes not saved stays open"),
                                             onclick: move |_| {
                                                 run_open.set(None);
                                                 state.close_tab_group(run);
                                             },
-                                            span { "Close the summary and its games" }
+                                            span { {tr!("Close the summary and its games")} }
                                         }
                                     }
                                 }
@@ -414,7 +428,7 @@ pub fn TabStrip() -> Element {
                         r#type: "button",
                         "aria-haspopup": "menu",
                         "aria-expanded": *list_open.read(),
-                        title: "Tabs with no room in the bar",
+                        title: tr!("Tabs with no room in the bar"),
                         onclick: move |_| {
                             let was = *list_open.read();
                             list_open.set(!was);
@@ -423,7 +437,7 @@ pub fn TabStrip() -> Element {
                     }
                     if *list_open.read() {
                         div { class: "menu-scrim", onclick: move |_| list_open.set(false) }
-                        div { class: "menu-list tab-list", role: "menu", "aria-label": "Tabs with no room in the bar",
+                        div { class: "menu-list tab-list", role: "menu", "aria-label": tr!("Tabs with no room in the bar"),
                             for tab in hidden.clone() {
                                 button {
                                     key: "{tab.id}",
@@ -438,7 +452,7 @@ pub fn TabStrip() -> Element {
                                         "{tab.label}"
                                     }
                                     if tab.unsaved && !tab.summary {
-                                        span { class: "menu-keys", "not saved" }
+                                        span { class: "menu-keys", {tr!("not saved")} }
                                     }
                                 }
                             }
@@ -449,8 +463,8 @@ pub fn TabStrip() -> Element {
             button {
                 class: "tab-new",
                 r#type: "button",
-                title: "New game in a new tab",
-                "aria-label": "New game in a new tab",
+                title: tr!("New game in a new tab"),
+                "aria-label": tr!("New game in a new tab"),
                 onclick: move |_| state.open_game_dialog(Dialog::NewGame, true),
                 ondragover: move |event| event.prevent_default(),
                 ondrop: move |event| {
@@ -474,7 +488,7 @@ pub fn TabStrip() -> Element {
                             menu.set(None);
                             state.close_tab(id, false);
                         },
-                        span { "Close" }
+                        span { {trc!("verb", "Close")} }
                         span { class: "menu-keys", {crate::shortcuts::keys_in_text("Ctrl+W")} }
                     }
                     button {
@@ -484,17 +498,17 @@ pub fn TabStrip() -> Element {
                             menu.set(None);
                             state.close_other_tabs(id);
                         },
-                        span { "Close the others" }
+                        span { {tr!("Close the others")} }
                     }
                     if let Some(run) = state.run_of_tab(id) {
                         button {
                             role: "menuitem",
-                            title: "Close the summary and every game tab of its run; a game with changes not saved stays open",
+                            title: tr!("Close the summary and every game tab of its run; a game with changes not saved stays open"),
                             onclick: move |_| {
                                 menu.set(None);
                                 state.close_tab_group(run);
                             },
-                            span { "Close the summary and its games" }
+                            span { {tr!("Close the summary and its games")} }
                         }
                     }
                 }
@@ -587,9 +601,9 @@ fn TabButton(
                 }
             },
             if tab.analyzing {
-                span { class: "tab-dot", title: "Analyze game is running here", "aria-label": "Analyzing" }
+                span { class: "tab-dot", title: tr!("Analyze game is running here"), "aria-label": tr!("Analyzing") }
             } else if tab.unsaved && !tab.summary {
-                span { class: "tab-unsaved", title: "Changes not saved", "aria-label": "Not saved", "●" }
+                span { class: "tab-unsaved", title: tr!("Changes not saved"), "aria-label": tr!("Not saved"), "●" }
             }
             if tab.summary {
                 span { class: "tab-sigma", "aria-hidden": "true", "Σ" }
@@ -599,8 +613,8 @@ fn TabButton(
                 button {
                     class: "tab-close",
                     r#type: "button",
-                    title: crate::shortcuts::keys_in_text("Close this tab (Ctrl+W)"),
-                    "aria-label": "Close {tab.label}",
+                    title: crate::shortcuts::keys_in_text(tr!("Close this tab (Ctrl+W)")),
+                    "aria-label": tr!("Close {tab}", tab = tab.label),
                     onclick: move |event| {
                         event.stop_propagation();
                         state.close_tab(id, false);

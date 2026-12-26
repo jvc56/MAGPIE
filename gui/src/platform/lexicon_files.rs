@@ -120,9 +120,10 @@ fn remove_in(data: &Path, lexicon: &str, kind: LexiconFile) -> Result<(), String
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
-                return Err(format!(
-                    "Couldn't delete {}: {error}. Close what uses it (or restart MAGPIE) and try again.",
-                    path.display()
+                return Err(tr!(
+                    "Couldn't delete {file}: {error}. Close what uses it (or restart MAGPIE) and try again.",
+                    file = path.display(),
+                    error
                 ))
             }
         }

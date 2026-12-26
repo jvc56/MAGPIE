@@ -40,23 +40,23 @@ impl AppState {
     /// A link to the position shown or the whole game. A running analysis
     /// stops first: the codecs generate moves.
     pub async fn make_share_link(self, kind: ShareKind) -> Result<String, String> {
-        let engine = self.engine().ok_or("The engine isn't ready.")?;
+        let engine = self.engine().ok_or(tr!("The engine isn't ready."))?;
         let record = self
             .record
             .read()
             .clone()
-            .ok_or("There's no game to share.")?;
+            .ok_or(tr!("There's no game to share."))?;
         if !self.can_share() {
-            return Err(format!(
-                "Share links work for English lexica only, not {}.",
-                record.lexicon
+            return Err(tr!(
+                "Share links work for English lexica only, not {lexicon}.",
+                lexicon = record.lexicon
             ));
         }
         // A link has the standard board, whose scores it gives.
         if let Some(layout) = &record.layout {
-            return Err(format!(
-                "Share links are for the standard board only, not {}. Save the GCG to share the game.",
-                layout.name
+            return Err(tr!(
+                "Share links are for the standard board only, not {layout}. Save the GCG to share the game.",
+                layout = layout.name
             ));
         }
         self.stop_analysis();
@@ -66,7 +66,7 @@ impl AppState {
                     .positions
                     .get(*self.cursor.read())
                     .map(|position| position.cgp.clone())
-                    .ok_or("There's no position to share.")?;
+                    .ok_or(tr!("There's no position to share."))?;
                 with_rack(&cgp, &self.rack.read())
             }
             ShareKind::Game => record.gcg.clone(),
@@ -85,7 +85,8 @@ impl AppState {
                 self.open_shared_link(link, false);
                 Ok(())
             }
-            None => Err("That isn't a MAGPIE share link: it has no xsp or xsg part.".into()),
+            // i18n: xsp and xsg are the names of a share link's parts, as the link has them.
+            None => Err(tr!("That isn't a MAGPIE share link: it has no xsp or xsg part.").into()),
         }
     }
 
@@ -102,7 +103,7 @@ impl AppState {
             }
             Ok(None) => false,
             Err(error) => {
-                self.report(format!("Couldn't open the shared link: {error}"));
+                self.report(tr!("Couldn't open the shared link: {error}", error));
                 false
             }
         }
@@ -144,7 +145,7 @@ impl AppState {
                     self.show_new_record(record, 0);
                 }
                 Err(error) => {
-                    self.report(format!("Couldn't open the shared link: {error}"));
+                    self.report(tr!("Couldn't open the shared link: {error}", error));
                     if at_startup {
                         self.restore_or_new_game();
                     }

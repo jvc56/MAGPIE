@@ -7,6 +7,7 @@ use crate::appearance::{BlankMark, ColorSlot, PremiumStyle, TileStyle, UnseenFon
 use crate::definitions::ShowDefinitions;
 use crate::game_analysis::SimPlan;
 use crate::layout::NotesPlace;
+use crate::notation::CoordinateStyle;
 use crate::output_format::OutputFile;
 use crate::review::AutoAnalyze;
 use crate::state::{
@@ -20,20 +21,26 @@ use dioxus::prelude::*;
 /// A number setting on one row: "Label: [input]".
 #[component]
 fn NumberSetting(
-    label: String,
+    #[props(into)] label: String,
     value: f64,
     min: f64,
     max: f64,
     #[props(default = 1.0)] step: f64,
-    #[props(default)] title: String,
+    #[props(default, into)] title: String,
     onchange: EventHandler<f64>,
 ) -> Element {
     rsx! {
         label { class: "setting-row",
-            span { class: "setting-label", title: "{title}", "{label}:" }
+            span { class: "setting-label", title: "{title}", {label_colon(&label)} }
             NumberInput { value, min, max, step, title: title.clone(), onchange }
         }
     }
+}
+
+/// A setting's label as its row shows it, before its control: "Rack size:".
+fn label_colon(label: &str) -> String {
+    // i18n: a setting's label, before its control: "Rack size:"
+    tr!("{label}:", label)
 }
 
 /// A number field: a number in range is taken as it is typed, and one out
@@ -89,16 +96,16 @@ pub fn NumberInput(
 /// A file or folder's path, typed or chosen.
 #[component]
 fn PathSetting(
-    label: String,
+    #[props(into)] label: String,
     value: String,
     #[props(default)] folder: bool,
     #[props(default)] extensions: Vec<&'static str>,
-    #[props(default)] title: String,
+    #[props(default, into)] title: String,
     onchange: EventHandler<String>,
 ) -> Element {
     rsx! {
         div { class: "setting-row path-setting",
-            span { class: "setting-label", title: "{title}", "{label}:" }
+            span { class: "setting-label", title: "{title}", {label_colon(&label)} }
             span { class: "path-controls",
                 input {
                     r#type: "text",
@@ -119,7 +126,7 @@ fn PathSetting(
                             }
                         }
                     },
-                    "Choose…"
+                    {tr!("Choose…")}
                 }
             }
         }
@@ -149,12 +156,12 @@ fn AnnotationSettingsView() -> Element {
                 role: "switch",
                 "aria-checked": current.on && has_folder,
                 disabled: !has_folder && !current.on,
-                title: if has_folder { "While on, the game open in the app writes the stream's files" } else { "Name an output folder below first: streaming mode writes there" },
+                title: if has_folder { tr!("While on, the game open in the app writes the stream's files") } else { tr!("Name an output folder below first: streaming mode writes there") },
                 onclick: move |_| {
                     let on = settings.read().annotation.on;
                     settings.write().annotation.on = !on && has_folder;
                 },
-                "Streaming mode"
+                {tr!("Streaming mode")}
                 span { class: "switch-track", "aria-hidden": "true",
                     span { class: "switch-knob" }
                 }
@@ -162,39 +169,40 @@ fn AnnotationSettingsView() -> Element {
             span {
                 class: if status.failed { "annotation-status failed" } else { "annotation-status muted small" },
                 role: "status",
-                if has_folder { "{status.message}" } else { "Name an output folder to turn on Streaming mode." }
+                if has_folder { "{status.message}" } else { {tr!("Name an output folder to turn on Streaming mode.")} }
             }
         }
-        h4 { class: "settings-subhead", "Publish" }
+        // i18n: a heading: when the stream's files are written
+        h4 { class: "settings-subhead", {trc!("verb", "Publish")} }
         CheckSetting {
-            label: "After each commit",
-            title: "Update the output files when a move is committed.",
+            label: tr!("After each commit"),
+            title: tr!("Update the output files when a move is committed."),
             checked: current.publish_commit,
             onchange: move |on: bool| settings.write().annotation.publish_commit = on,
         }
         CheckSetting {
-            label: "After each save",
-            title: "Update the output files when the game is saved.",
+            label: tr!("After each save"),
+            title: tr!("Update the output files when the game is saved."),
             checked: current.publish_save,
             onchange: move |on: bool| settings.write().annotation.publish_save = on,
         }
         CheckSetting {
-            label: "After setting a rack",
-            title: "Update the output files when the rack is set.",
+            label: tr!("After setting a rack"),
+            title: tr!("Update the output files when the rack is set."),
             checked: current.publish_rack,
             onchange: move |on: bool| settings.write().annotation.publish_rack = on,
         }
         if !(current.publish_commit || current.publish_save || current.publish_rack) {
             p { class: "grid-note muted", role: "status",
-                "With all three off, the game isn't written (the analysis still is)."
+                {tr!("With all three off, the game isn't written (the analysis still is).")}
             }
         }
         p { class: "grid-note muted",
-            "The last play's definition comes from the game's lexicon's definitions, imported in Lexicons ▸ Import definitions…."
+            {tr!("The last play's definition comes from the game's lexicon's definitions, imported in Lexicons ▸ Import definitions….")}
         }
         PathSetting {
-            label: "Output folder",
-            title: "Where the game's GCG and the files below go, unless a path is absolute. Streaming mode needs one",
+            label: tr!("Output folder"),
+            title: tr!("Where the game's GCG and the files below go, unless a path is absolute. Streaming mode needs one"),
             value: current.folder.clone(),
             folder: true,
             onchange: move |path: String| {
@@ -206,24 +214,25 @@ fn AnnotationSettingsView() -> Element {
             },
         }
         label { class: "setting-row",
-            span { class: "setting-label", "Score layout:" }
+            span { class: "setting-label", {tr!("Score layout:")} }
             select {
-                title: "One file with both scores, or a file for each player's score",
+                title: tr!("One file with both scores, or a file for each player's score"),
                 onchange: move |event| settings.write().annotation.australian = event.value() == "two",
-                option { value: "one", selected: !current.australian, "Single file" }
-                option { value: "two", selected: current.australian, "Two files" }
+                option { value: "one", selected: !current.australian, {tr!("Single file")} }
+                option { value: "two", selected: current.australian, {tr!("Two files")} }
             }
         }
-        h4 { class: "settings-subhead", "Files" }
+        h4 { class: "settings-subhead", {tr!("Files")} }
         p { class: "grid-note muted",
-            "Each file's name, and the format it is written in: fields in braces, {{p1:03}} padding with zeros to three characters, \\n a new line. Leave a name empty to write no such file."
+            // i18n: {p1:03} and \n are examples of a format's fields, written as they are, not values filled in
+            {tr!("Each file's name, and the format it is written in: fields in braces, {p1:03} padding with zeros to three characters, \\n a new line. Leave a name empty to write no such file.")}
         }
         // A file a row: its name, and its format, each in a column of its own.
-        div { class: "output-files", role: "table", "aria-label": "Files",
+        div { class: "output-files", role: "table", "aria-label": tr!("Files"),
             div { class: "output-files-head", role: "row",
-                span { role: "columnheader", "File" }
-                span { role: "columnheader", "Name" }
-                span { role: "columnheader", "Format" }
+                span { role: "columnheader", {tr!("File")} }
+                span { role: "columnheader", {tr!("Name")} }
+                span { role: "columnheader", {trc!("noun", "Format")} }
             }
             for file in files {
                 div { class: "output-file", role: "row", key: "{file.key()}",
@@ -231,7 +240,7 @@ fn AnnotationSettingsView() -> Element {
                     input {
                         r#type: "text",
                         class: "path-input output-name",
-                        "aria-label": "{file.label()} file",
+                        "aria-label": tr!("{file} file", file = file.label()),
                         title: "{file.about()}",
                         spellcheck: "false",
                         value: "{file.name(&current)}",
@@ -240,8 +249,8 @@ fn AnnotationSettingsView() -> Element {
                     input {
                         r#type: "text",
                         class: "mono output-format",
-                        "aria-label": "{file.label()} format",
-                        title: "Fields: {file.fields()}",
+                        "aria-label": tr!("{file} format", file = file.label()),
+                        title: tr!("Fields: {fields}", fields = file.fields()),
                         spellcheck: "false",
                         value: "{file.format(&current)}",
                         onchange: move |event| file.set_format(&mut settings.write().annotation, &event.value()),
@@ -249,55 +258,56 @@ fn AnnotationSettingsView() -> Element {
                 }
             }
         }
-        h4 { class: "settings-subhead", "Analysis" }
+        h4 { class: "settings-subhead", {tr!("Analysis")} }
         NumberSetting {
-            label: "Write it every (seconds)",
-            title: "How often the analysis file is written with what the engine is working on: the sim, pre-endgame or endgame running, else the one shown",
+            label: tr!("Write it every (seconds)"),
+            title: tr!("How often the analysis file is written with what the engine is working on: the sim, pre-endgame or endgame running, else the one shown"),
             value: current.analysis_seconds as f64,
             min: 1.0,
             max: 3600.0,
             onchange: move |seconds: f64| settings.write().annotation.analysis_seconds = seconds as u64,
         }
         p { class: "grid-note muted",
-            "The analysis file's heading, and each column of its plays, for each kind of analysis: fields in braces, as the files' formats have them, the columns a space apart. Empty a column to leave it out; Default puts one back."
+            {tr!("The analysis file's heading, and each column of its plays, for each kind of analysis: fields in braces, as the files' formats have them, the columns a space apart. Empty a column to leave it out; Default puts one back.")}
         }
         for output in crate::output_format::AnalysisOutput::ALL {
-            div { key: "{output.key()}", class: "output-files analysis-columns", role: "table", "aria-label": "{output.label()} columns",
+            div { key: "{output.key()}", class: "output-files analysis-columns", role: "table", "aria-label": tr!("{analysis} columns", analysis = output.label()),
                 div { class: "output-files-head", role: "row",
                     span { role: "columnheader", "{output.label()}" }
-                    span { role: "columnheader", "Format" }
+                    span { role: "columnheader", {trc!("noun", "Format")} }
                     span { role: "columnheader" }
                 }
                 for column in output.columns() {
                     div { class: "output-file", role: "row", key: "{column.key}",
-                        span { class: "setting-label", role: "rowheader", title: "Fields: {column.fields}", "{column.label}" }
+                        span { class: "setting-label", role: "rowheader", title: tr!("Fields: {fields}", fields = column.fields), "{column.label}" }
                         input {
                             r#type: "text",
                             class: "mono output-format",
-                            "aria-label": "{output.label()} {column.label} format",
-                            title: "Fields: {column.fields}. Empty leaves it out.",
+                            "aria-label": tr!("{analysis} {column} format", analysis = output.label(), column = column.label),
+                            title: tr!("Fields: {fields}. Empty leaves it out.", fields = column.fields),
                             spellcheck: "false",
-                            placeholder: "left out",
+                            placeholder: tr!("left out"),
                             value: "{output.format(&current, column)}",
                             onchange: move |event| output.set_format(&mut settings.write().annotation, column, &event.value()),
                         }
                         button {
                             class: "link",
                             disabled: output.format(&current, column) == column.default,
-                            title: "Back to {column.default}",
+                            // i18n: {default} is a column's default format, such as {score}
+                            title: tr!("Back to {default}", default = column.default),
                             onclick: move |_| output.set_format(&mut settings.write().annotation, column, column.default),
-                            "Default"
+                            {tr!("Default")}
                         }
                     }
                 }
             }
         }
-        h4 { class: "settings-subhead", "Board image" }
+        h4 { class: "settings-subhead", {tr!("Board image")} }
         p { class: "grid-note muted",
-            "A picture of the board after the last move, saved in the output folder: a PNG, or a JPEG when the name ends .jpg. Leave the name empty to save none."
+            {tr!("A picture of the board after the last move, saved in the output folder: a PNG, or a JPEG when the name ends .jpg. Leave the name empty to save none.")}
         }
         label { class: "setting-row",
-            span { class: "setting-label", "File:" }
+            span { class: "setting-label", {tr!("File:")} }
             input {
                 r#type: "text",
                 class: "path-input output-name",
@@ -307,7 +317,7 @@ fn AnnotationSettingsView() -> Element {
             }
         }
         NumberSetting {
-            label: "Width (pixels)",
+            label: tr!("Width (pixels)"),
             value: f64::from(current.image_size),
             min: 100.0,
             max: 8000.0,
@@ -315,7 +325,7 @@ fn AnnotationSettingsView() -> Element {
             onchange: move |size: f64| settings.write().annotation.image_size = size as u32,
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "The board as you see it in the app, or a custom style", "Look:" }
+            span { class: "setting-label", title: tr!("The board as you see it in the app, or a custom style"), {tr!("Look:")} }
             select {
                 onchange: move |event| {
                     let own = event.value() == "own";
@@ -327,19 +337,20 @@ fn AnnotationSettingsView() -> Element {
                     }
                     settings.annotation.image_own_look = own;
                 },
-                option { value: "app", selected: !current.image_own_look, "Same as the app" }
-                option { value: "own", selected: current.image_own_look, "Its own" }
+                option { value: "app", selected: !current.image_own_look, {tr!("Same as the app")} }
+                // i18n: the board image's own look, set below, rather than the app's
+                option { value: "own", selected: current.image_own_look, {tr!("Its own")} }
             }
         }
         if current.image_own_look {
             {image_look_settings(settings, &current.image_look)}
         }
-        h4 { class: "settings-subhead", "Results image" }
+        h4 { class: "settings-subhead", {tr!("Results image")} }
         p { class: "grid-note muted",
-            "A picture of the Engine tab shown, Moves, Threats, Sim or Solve: its best plays as a table, written as often as the analysis file, in the board image's theme. A PNG, or a JPEG when the name ends .jpg. Leave the name empty to save none."
+            {tr!("A picture of the Engine tab shown, Moves, Threats, Sim or Solve: its best plays as a table, written as often as the analysis file, in the board image's theme. A PNG, or a JPEG when the name ends .jpg. Leave the name empty to save none.")}
         }
         label { class: "setting-row",
-            span { class: "setting-label", "File:" }
+            span { class: "setting-label", {tr!("File:")} }
             input {
                 r#type: "text",
                 class: "path-input output-name",
@@ -349,7 +360,7 @@ fn AnnotationSettingsView() -> Element {
             }
         }
         NumberSetting {
-            label: "Width (pixels)",
+            label: tr!("Width (pixels)"),
             value: f64::from(current.results_width),
             min: 100.0,
             max: 8000.0,
@@ -357,15 +368,15 @@ fn AnnotationSettingsView() -> Element {
             onchange: move |width: f64| settings.write().annotation.results_width = width as u32,
         }
         NumberSetting {
-            label: "Plays",
-            title: "How many of the best plays the image lists",
+            label: trc!("noun", "Plays"),
+            title: tr!("How many of the best plays the image lists"),
             value: f64::from(current.results_plays),
             min: 1.0,
             max: 20.0,
             onchange: move |plays: f64| settings.write().annotation.results_plays = plays as u32,
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "What a sim's image shows of each ply under each play", "Ply info:" }
+            span { class: "setting-label", title: tr!("What a sim's image shows of each ply under each play"), {tr!("Ply info:")} }
             select {
                 onchange: move |event| {
                     let chosen = PlyInfo::ALL.into_iter().find(|info| info.key() == event.value());
@@ -379,8 +390,8 @@ fn AnnotationSettingsView() -> Element {
             }
         }
         CheckSetting {
-            label: "Endgame and pre-endgame lines",
-            title: "An endgame play's line under it, and the pre-endgame's best play's draws, each with its line",
+            label: tr!("Endgame and pre-endgame lines"),
+            title: tr!("An endgame play's line under it, and the pre-endgame's best play's draws, each with its line"),
             checked: current.results_lines,
             onchange: move |on: bool| settings.write().annotation.results_lines = on,
         }
@@ -398,23 +409,24 @@ fn image_look_settings(
     };
     rsx! {
         label { class: "setting-row",
-            span { class: "setting-label", "Theme:" }
+            span { class: "setting-label", {tr!("Theme:")} }
             select {
                 onchange: move |event| {
                     let light = event.value() == "light";
                     edit(&|look| look.light = light);
                 },
-                option { value: "dark", selected: !look.light, "Dark" }
-                option { value: "light", selected: look.light, "Light" }
+                option { value: "dark", selected: !look.light, {trc!("theme", "Dark")} }
+                option { value: "light", selected: look.light, {trc!("theme", "Light")} }
             }
         }
         CheckSetting {
-            label: "Label premium squares (TW, DW, TL, DL)",
+            // i18n: TW, DW, TL, DL: the board's labels for triple word, double word, triple letter and double letter squares
+            label: tr!("Label premium squares (TW, DW, TL, DL)"),
             checked: look.premium_labels,
             onchange: move |on: bool| edit(&|look| look.premium_labels = on),
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "How empty premium squares look: plain, as the other squares, or colored", "Premium squares:" }
+            span { class: "setting-label", title: tr!("How empty premium squares look: plain, as the other squares, or colored"), {tr!("Premium squares:")} }
             select {
                 onchange: move |event| {
                     let value = event.value();
@@ -434,18 +446,18 @@ fn image_look_settings(
             }
         }
         CheckSetting {
-            label: "Row numbers and column letters",
+            label: tr!("Row numbers and column letters"),
             checked: look.coordinates,
             onchange: move |on: bool| edit(&|look| look.coordinates = on),
         }
         CheckSetting {
-            label: "Label rows with letters and columns with numbers",
-            title: "Rows A, B, C… down the side and columns 1, 2, 3… across the top, rather than the other way round",
+            label: tr!("Label rows with letters and columns with numbers"),
+            title: tr!("Rows A, B, C… down the side and columns 1, 2, 3… across the top, rather than the other way round"),
             checked: look.letter_rows,
             onchange: move |on: bool| edit(&|look| look.letter_rows = on),
         }
         label { class: "setting-row",
-            span { class: "setting-label", "Tiles:" }
+            span { class: "setting-label", {tr!("Tiles:")} }
             select {
                 onchange: move |event| {
                     let value = event.value();
@@ -465,14 +477,14 @@ fn image_look_settings(
             }
         }
         {percent_select(
-            "Tile letters' size",
-            "The size of the tiles' letters",
+            tr!("Tile letters' size"),
+            tr!("The size of the tiles' letters"),
             &TILE_TEXT_SIZES,
             look.tile_text_size,
             move |size| edit(&|look| look.tile_text_size = size),
         )}
         label { class: "setting-row",
-            span { class: "setting-label", "Who played each tile:" }
+            span { class: "setting-label", {tr!("Who played each tile:")} }
             select {
                 onchange: move |event| {
                     let value = event.value();
@@ -492,18 +504,18 @@ fn image_look_settings(
             }
         }
         label { class: "setting-row",
-            span { class: "setting-label", "Blank letters:" }
+            span { class: "setting-label", {tr!("Blank letters:")} }
             select {
                 onchange: move |event| {
                     let lower = event.value() == "lower";
                     edit(&|look| look.blank_lowercase = lower);
                 },
-                option { value: "lower", selected: look.blank_lowercase, "Lower case (e)" }
-                option { value: "upper", selected: !look.blank_lowercase, "Upper case (E)" }
+                option { value: "lower", selected: look.blank_lowercase, {tr!("Lower case (e)")} }
+                option { value: "upper", selected: !look.blank_lowercase, {tr!("Upper case (E)")} }
             }
         }
         label { class: "setting-row",
-            span { class: "setting-label", "Blanks marked:" }
+            span { class: "setting-label", {tr!("Blanks marked:")} }
             select {
                 onchange: move |event| {
                     let value = event.value();
@@ -524,8 +536,8 @@ fn image_look_settings(
         }
         if matches!(look.blank_mark, BlankMark::InsetSquare | BlankMark::ThinCircle) {
             {percent_select(
-                "Blank mark thickness",
-                "How thick the line of a blank's inset square or circle is",
+                tr!("Blank mark thickness"),
+                tr!("How thick the line of a blank's inset square or circle is"),
                 &BLANK_MARK_WIDTHS,
                 look.blank_mark_width,
                 move |width| edit(&|look| look.blank_mark_width = width),
@@ -538,7 +550,7 @@ fn image_look_settings(
                 let shown = look.color(slot).unwrap_or_else(|| slot.theme_default(look.light).to_string());
                 rsx! {
                     div { class: "setting-row", key: "{slot.key()}",
-                        span { class: "setting-label", title: "{slot.about()}", "{slot.label()}:" }
+                        span { class: "setting-label", title: "{slot.about()}", {label_colon(slot.label())} }
                         span { class: "color-controls",
                             input {
                                 r#type: "color",
@@ -555,11 +567,11 @@ fn image_look_settings(
                             button {
                                 r#type: "button",
                                 disabled: chosen.is_none(),
-                                title: if slot.none_by_default() { "No border" } else { "Back to the theme's color" },
+                                title: if slot.none_by_default() { tr!("No border") } else { tr!("Back to the theme's color") },
                                 onclick: move |_| edit(&|look| {
                                     look.colors.remove(slot.key());
                                 }),
-                                if slot.none_by_default() { "None" } else { "Default" }
+                                if slot.none_by_default() { {trc!("border", "None")} } else { {tr!("Default")} }
                             }
                         }
                     }
@@ -577,48 +589,61 @@ fn play_columns_setting(mut settings: Signal<Settings>, current: &Settings) -> E
     type ColumnField = fn(&mut Settings) -> &mut bool;
     type Column = (&'static str, &'static str, ColumnField);
     let columns: [Column; 12] = [
-        ("#", "Rank: each play's place in the list", |settings| &mut settings.play_columns.rank),
-        ("Sc", "Score", |settings| &mut settings.play_columns.score),
-        ("Lv", "Leave: the tiles the play keeps", |settings| &mut settings.play_columns.leave),
-        ("Val", "Leave value: what the tiles kept are worth, with its pool shift, if any", |settings| {
+        // i18n: the rank column's heading: each play's place in the list
+        (trc!("column heading", "#"), tr!("Rank: each play's place in the list"), |settings| &mut settings.play_columns.rank),
+        // i18n: short for Score
+        (trc!("column heading", "Sc"), trc!("noun", "Score"), |settings| &mut settings.play_columns.score),
+        // i18n: short for Leave: the tiles the play keeps
+        (trc!("column heading", "Lv"), tr!("Leave: the tiles the play keeps"), |settings| &mut settings.play_columns.leave),
+        // i18n: short for Leave value
+        (trc!("column heading", "Val"), tr!("Leave value: what the tiles kept are worth, with its pool shift, if any"), |settings| {
             &mut settings.play_columns.leave_value
         }),
-        ("PAT", "PAT: the positional adjustment for what the play opens or blocks on the board", |settings| {
+        // i18n: short for Positional Adjustment Term: what the play opens or blocks on the board
+        (trc!("column heading", "PAT"), tr!("PAT: the positional adjustment for what the play opens or blocks on the board"), |settings| {
             &mut settings.play_columns.pat
         }),
-        ("Raw", "Raw equity: each play's score and its leave's own value, without pool shift or PAT. Hidden at first", |settings| {
+        // i18n: Raw equity: the score plus the leave's own value
+        (trc!("column heading", "Raw"), tr!("Raw equity: each play's score and its leave's own value, without pool shift or PAT. Hidden at first"), |settings| {
             &mut settings.raw_equity_column
         }),
-        ("Eq", "Equity: the play's score and leave value, with PAT; a sim's own, once it has one", |settings| {
+        // i18n: short for Equity
+        (trc!("column heading", "Eq"), tr!("Equity: the play's score and leave value, with PAT; a sim's own, once it has one"), |settings| {
             &mut settings.play_columns.equity
         }),
-        ("W%", "Win percentage, from a sim", |settings| &mut settings.play_columns.win),
-        ("BU", "Blended utility: win % blended with spread, which a sim ranks the plays by. Hidden at first", |settings| {
+        // i18n: short for Win percentage
+        (trc!("column heading", "W%"), tr!("Win percentage, from a sim"), |settings| &mut settings.play_columns.win),
+        // i18n: short for Blended Utility: win % blended with spread
+        (trc!("column heading", "BU"), tr!("Blended utility: win % blended with spread, which a sim ranks the plays by. Hidden at first"), |settings| {
             &mut settings.show_utility
         }),
-        ("It", "Iterations: how many rollouts each play got in a sim", |settings| &mut settings.show_iterations),
-        ("PnS", "Each ply's mean score in a sim (P1S, P2S, …), for as many plies as Settings ▸ Simulation shows", |settings| {
+        // i18n: short for Iterations: how many rollouts each play got
+        (trc!("column heading", "It"), tr!("Iterations: how many rollouts each play got in a sim"), |settings| &mut settings.show_iterations),
+        // i18n: Ply n's mean Score, standing for the columns P1S, P2S, … (P for ply, S for score)
+        (trc!("column heading", "PnS"), tr!("Each ply's mean score in a sim (P1S, P2S, …), for as many plies as Settings ▸ Simulation shows"), |settings| {
             &mut settings.play_columns.ply_scores
         }),
-        ("PnB", "Each ply's bingo chance in a sim (P1B, P2B, …), for as many plies as Settings ▸ Simulation shows", |settings| {
+        // i18n: Ply n's Bingo chance, standing for the columns P1B, P2B, … (P for ply, B for bingo)
+        (trc!("column heading", "PnB"), tr!("Each ply's bingo chance in a sim (P1B, P2B, …), for as many plies as Settings ▸ Simulation shows"), |settings| {
             &mut settings.play_columns.ply_bingos
         }),
     ];
     let mut snapshot = current.clone();
-    let rows: Vec<(&str, &str, ColumnField, bool)> = columns
+    let rows: Vec<(usize, &str, &str, ColumnField, bool)> = columns
         .into_iter()
-        .map(|(label, title, field)| (label, title, field, *field(&mut snapshot)))
+        .enumerate()
+        .map(|(index, (label, title, field))| (index, label, title, field, *field(&mut snapshot)))
         .collect();
     rsx! {
         div { class: "setting-row column-choices",
             span {
                 class: "setting-label",
-                title: "The columns the Moves and Sim lists show, beside each play. How many plies have columns is in Settings ▸ Simulation",
-                "Columns shown:"
+                title: tr!("The columns the Moves and Sim lists show, beside each play. How many plies have columns is in Settings ▸ Simulation"),
+                {tr!("Columns shown:")}
             }
-            div { class: "column-checks", role: "group", "aria-label": "Columns shown",
-                for (label, title, field, checked) in rows {
-                    label { key: "{label}", class: "column-check", title: "{title}",
+            div { class: "column-checks", role: "group", "aria-label": tr!("Columns shown"),
+                for (index, label, title, field, checked) in rows {
+                    label { key: "{index}", class: "column-check", title: "{title}",
                         input {
                             r#type: "checkbox",
                             checked,
@@ -635,14 +660,14 @@ fn play_columns_setting(mut settings: Signal<Settings>, current: &Settings) -> E
 /// An on-or-off setting on one row.
 #[component]
 fn CheckSetting(
-    label: String,
+    #[props(into)] label: String,
     checked: bool,
-    #[props(default)] title: String,
+    #[props(default, into)] title: String,
     onchange: EventHandler<bool>,
 ) -> Element {
     rsx! {
         label { class: "setting-row check",
-            span { class: "setting-label", title: "{title}", "{label}:" }
+            span { class: "setting-label", title: "{title}", {label_colon(&label)} }
             input {
                 title: "{title}",
                 r#type: "checkbox",
@@ -729,12 +754,12 @@ pub fn SettingsDialog(section: SettingsSection) -> Element {
     rsx! {
         div { class: "settings-window",
             div { class: "settings-head",
-                h2 { "Settings" }
+                h2 { {tr!("Settings")} }
                 input {
                     class: "settings-search",
                     r#type: "search",
-                    placeholder: "Search settings",
-                    "aria-label": "Search settings",
+                    placeholder: tr!("Search settings"),
+                    "aria-label": tr!("Search settings"),
                     // The box keeps what is typed: set from the search, it
                     // could lose a letter typed while the results redraw.
                     oninput: move |event| query.set(event.value()),
@@ -750,35 +775,35 @@ pub fn SettingsDialog(section: SettingsSection) -> Element {
                     // A file Export saved, chosen to take its settings.
                     label {
                         class: "button-like",
-                        title: "Take the settings from a file Export saved, here or on another computer",
-                        "Import…"
+                        title: tr!("Take the settings from a file Export saved, here or on another computer"),
+                        {tr!("Import…")}
                         input {
                             class: "visually-hidden",
                             r#type: "file",
                             accept: ".json,application/json",
-                            "aria-label": "Settings file",
+                            "aria-label": tr!("Settings file"),
                             onchange: move |event| async move {
                                 let Some(file) = event.files().into_iter().next() else {
                                     return;
                                 };
                                 match file.read_string().await {
                                     Ok(text) => state.import_settings(&text),
-                                    Err(error) => state.report(format!("Couldn't read {}: {error}", file.name())),
+                                    Err(error) => state.report(tr!("Couldn't read {file}: {error}", file = file.name(), error)),
                                 }
                             },
                         }
                     }
                     button {
                         r#type: "button",
-                        title: "Save these settings to a file, to import here later or on another computer",
+                        title: tr!("Save these settings to a file, to import here later or on another computer"),
                         onclick: move |_| state.export_settings(),
-                        "Export…"
+                        {tr!("Export…")}
                     }
-                    button { r#type: "button", class: "primary", onclick: move |_| dialog.set(None), "Done" }
+                    button { r#type: "button", class: "primary", onclick: move |_| dialog.set(None), {tr!("Done")} }
                 }
             }
             div { class: "settings-body",
-                nav { class: "settings-nav", "aria-label": "Settings sections",
+                nav { class: "settings-nav", "aria-label": tr!("Settings sections"),
                     for shown in sections.iter().copied() {
                         button {
                             key: "{shown:?}",
@@ -794,14 +819,14 @@ pub fn SettingsDialog(section: SettingsSection) -> Element {
                     }
                 }
                 if searching {
-                    section { class: "settings-pane settings-results", "aria-label": "Settings matching {searched}",
+                    section { class: "settings-pane settings-results", "aria-label": tr!("Settings matching {search}", search = searched),
                         for shown in sections.iter().copied() {
                             div { key: "{shown:?}", class: "settings-group",
                                 h3 { "{shown.name()}" }
                                 div { class: "settings-grid", {section_settings(state, shown)} }
                             }
                         }
-                        p { class: "muted settings-empty", hidden: true, "No settings match." }
+                        p { class: "muted settings-empty", hidden: true, {tr!("No settings match.")} }
                     }
                 } else {
                     section { class: "settings-pane", "aria-label": "{section.name()}",
@@ -833,8 +858,8 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
         },
         SettingsSection::Simulation => rsx! {
             CheckSetting {
-                label: "Sim when the Sim tab opens",
-                title: "Going to the Sim tab sims the turn shown at once, when it has no sim yet; off, Sim starts it",
+                label: tr!("Sim when the Sim tab opens"),
+                title: tr!("Going to the Sim tab sims the turn shown at once, when it has no sim yet; off, Sim starts it"),
                 checked: current.auto_sim,
                 onchange: move |checked| settings.write().auto_sim = checked,
             }
@@ -846,8 +871,8 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
         SettingsSection::Rlamc => rlamc_settings(settings, &current),
         SettingsSection::Inference => rsx! {
             CheckSetting {
-                label: "Infer when the Infer tab opens",
-                title: "Going to the Infer tab infers the turn shown at once, when it has nothing yet; off, Infer starts it",
+                label: tr!("Infer when the Infer tab opens"),
+                title: tr!("Going to the Infer tab infers the turn shown at once, when it has nothing yet; off, Infer starts it"),
                 checked: current.auto_infer,
                 onchange: move |checked| settings.write().auto_infer = checked,
             }
@@ -856,27 +881,29 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
             {infer_more_settings(settings, &current)}
         },
         SettingsSection::EndgamePeg => rsx! {
-            h4 { class: "settings-subhead", "Endgame" }
+            h4 { class: "settings-subhead", {tr!("Endgame")} }
             CheckSetting {
-                label: "Solve when the Endgame tab opens",
-                title: "Going to the Endgame tab solves the turn shown at once, when it has no solve yet; off, Solve starts it",
+                label: tr!("Solve when the Endgame tab opens"),
+                title: tr!("Going to the Endgame tab solves the turn shown at once, when it has no solve yet; off, Solve starts it"),
                 checked: current.auto_endgame,
                 onchange: move |checked| settings.write().auto_endgame = checked,
             }
             {endgame_settings(settings, &current)}
-            h4 { class: "settings-subhead", "PEG" }
+            // i18n: PEG: the pre-endgame solver
+            h4 { class: "settings-subhead", {tr!("PEG")} }
             CheckSetting {
-                label: "Solve when the PEG tab opens",
-                title: "Going to the PEG tab solves the pre-endgame shown at once, when it has no solve yet; off, Solve starts it",
+                label: tr!("Solve when the PEG tab opens"),
+                title: tr!("Going to the PEG tab solves the pre-endgame shown at once, when it has no solve yet; off, Solve starts it"),
                 checked: current.auto_peg,
                 onchange: move |checked| settings.write().auto_peg = checked,
             }
             {peg_settings(settings, &current)}
             {peg_more_settings(settings, &current)}
-            h4 { class: "settings-subhead", "Both" }
+            // i18n: a heading: settings of both the endgame and the pre-endgame solvers
+            h4 { class: "settings-subhead", {tr!("Both")} }
             NumberSetting {
-                label: "Solver memory share",
-                title: "The share of memory the endgame and pre-endgame solvers' transposition table takes, at most 0.5",
+                label: tr!("Solver memory share"),
+                title: tr!("The share of memory the endgame and pre-endgame solvers' transposition table takes, at most 0.5"),
                 value: current.tt_fraction,
                 min: 0.01,
                 max: 0.5,
@@ -903,7 +930,7 @@ fn color_rows(mut settings: Signal<Settings>, current: &Settings, slots: &[Color
                 let unset = chosen.is_none() && slot.none_by_default();
                 rsx! {
                     div { class: "setting-row", key: "{slot.key()}",
-                        span { class: "setting-label", title: "{slot.about()}", "{slot.label()}:" }
+                        span { class: "setting-label", title: "{slot.about()}", {label_colon(slot.label())} }
                         span { class: "color-controls",
                             input {
                                 r#type: "color",
@@ -918,17 +945,28 @@ fn color_rows(mut settings: Signal<Settings>, current: &Settings, slots: &[Color
                             button {
                                 r#type: "button",
                                 disabled: chosen.is_none(),
-                                title: if slot.none_by_default() { "No border" } else { "Back to the theme's color" },
+                                title: if slot.none_by_default() { tr!("No border") } else { tr!("Back to the theme's color") },
                                 onclick: move |_| {
                                     settings.write().colors.remove(slot.key());
                                 },
-                                if slot.none_by_default() { "None" } else { "Default" }
+                                if slot.none_by_default() { {trc!("border", "None")} } else { {tr!("Default")} }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/// A size in percent as a choice shows it: "90%", "100% (normal)".
+fn size_percent(size: u32) -> String {
+    let percent = crate::i18n::percent(&size.to_string());
+    if size == 100 {
+        // i18n: {percent} is "100%": the size things have at first
+        tr!("{percent} (normal)", percent)
+    } else {
+        percent
     }
 }
 
@@ -943,7 +981,7 @@ fn percent_select(
     let sizes = sizes.to_vec();
     rsx! {
         label { class: "setting-row",
-            span { class: "setting-label", title: "{title}", "{label}:" }
+            span { class: "setting-label", title: "{title}", {label_colon(label)} }
             select {
                 title: "{title}",
                 onchange: move |event| {
@@ -955,7 +993,7 @@ fn percent_select(
                     option {
                         value: "{size}",
                         selected: size == value,
-                        if size == 100 { "100% (normal)" } else { "{size}%" }
+                        {size_percent(size)}
                     }
                 }
             }
@@ -968,7 +1006,30 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
     let notes_place = current.layout.clone().sanitized().notes_place();
     rsx! {
         label { class: "setting-row",
-            span { class: "setting-label", "Theme:" }
+            span { class: "setting-label", {tr!("Language:")} }
+            select {
+                onchange: move |event| {
+                    let value = event.value();
+                    settings.write().language = (value != "system").then_some(value);
+                },
+                option {
+                    value: "system",
+                    selected: current.language.is_none(),
+                    // i18n: The Language setting's choice that follows the
+                    // system's language.
+                    {tr!("The system's")}
+                }
+                for language in crate::i18n::Language::ALL {
+                    option {
+                        value: language.code(),
+                        selected: current.language.as_deref() == Some(language.code()),
+                        "{language.name()}"
+                    }
+                }
+            }
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", {tr!("Theme:")} }
             select {
                 onchange: move |event| {
                     settings.write().theme = match event.value().as_str() {
@@ -978,9 +1039,9 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                     };
                 },
                 for (theme, name) in [
-                    (Theme::Dark, "Dark"),
-                    (Theme::Light, "Light"),
-                    (Theme::System, "Follow the system"),
+                    (Theme::Dark, trc!("theme", "Dark")),
+                    (Theme::Light, trc!("theme", "Light")),
+                    (Theme::System, tr!("Follow the system")),
                 ]
                 {
                     option {
@@ -992,7 +1053,7 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             }
         }
         label { class: "setting-row",
-            span { class: "setting-label", "Who played each tile:" }
+            span { class: "setting-label", {tr!("Who played each tile:")} }
             select {
                 onchange: move |event| {
                     let value = event.value();
@@ -1011,24 +1072,50 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             }
         }
         CheckSetting {
-            label: "Label premium squares (TW, DW, TL, DL)",
+            // i18n: TW, DW, TL, DL: the board's labels for triple word, double word, triple letter and double letter squares
+            label: tr!("Label premium squares (TW, DW, TL, DL)"),
             checked: current.premium_labels,
             onchange: move |checked| settings.write().premium_labels = checked,
         }
+        label { class: "setting-row",
+            span {
+                class: "setting-label",
+                // i18n: Keep the examples' coordinates (8D, D8, H4, 4H) as they are.
+                title: tr!("How the board's edges, moves and squares are written, and how typed moves are read: Standard numbers the rows and letters the columns (8D across, D8 down); French letters the rows and numbers the columns (H4 across, 4H down). Automatic is French for games in a French word list, Standard for the others. Saved games, positions and share links are always standard."),
+                {tr!("Coordinates:")}
+            }
+            select {
+                onchange: move |event| {
+                    let value = event.value();
+                    settings.write().coordinates = CoordinateStyle::ALL
+                        .into_iter()
+                        .find(|style| style.attribute() == value)
+                        .unwrap_or_default();
+                },
+                for style in CoordinateStyle::ALL {
+                    option {
+                        value: style.attribute(),
+                        selected: style == current.coordinates,
+                        "{style.name()}"
+                    }
+                }
+            }
+        }
         CheckSetting {
-            label: "Label rows with letters and columns with numbers",
-            title: "Rows A, B, C… down the side of the board and columns 1, 2, 3… across the top, rather than the other way round. Moves keep their usual coordinates (8D across, D8 down).",
+            label: tr!("Label rows with letters and columns with numbers"),
+            // i18n: Keep "8D" and "D8" as they are.
+            title: tr!("Rows A, B, C… down the side of the board and columns 1, 2, 3… across the top, rather than the other way round, with standard coordinates too (French coordinates label them so anyway). Moves keep their standard coordinates (8D across, D8 down)."),
             checked: current.letter_rows,
             onchange: move |checked| settings.write().letter_rows = checked,
         }
         CheckSetting {
-            label: "Show a play's score on the board",
-            title: "A bubble with the score of the play put down, or picked in a list, on its first tile",
+            label: tr!("Show a play's score on the board"),
+            title: tr!("A bubble with the score of the play put down, or picked in a list, on its first tile"),
             checked: current.score_badges,
             onchange: move |checked| settings.write().score_badges = checked,
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "How empty premium squares look: filled with their bonuses' colors, or plain, as the other squares, always or only while the heat map shows (then without their labels too)", "Premium squares:" }
+            span { class: "setting-label", title: tr!("How empty premium squares look: filled with their bonuses' colors, or plain, as the other squares, always or only while the heat map shows (then without their labels too)"), {tr!("Premium squares:")} }
             select {
                 onchange: move |event| {
                     let value = event.value();
@@ -1047,9 +1134,9 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                 }
             }
         }
-        h4 { class: "settings-subhead", "Tiles" }
+        h4 { class: "settings-subhead", {tr!("Tiles")} }
         label { class: "setting-row",
-            span { class: "setting-label", "Tiles:" }
+            span { class: "setting-label", {tr!("Tiles:")} }
             select {
                 onchange: move |event| {
                     let value = event.value();
@@ -1075,28 +1162,28 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             }
         }
         CheckSetting {
-            label: "Letter scores (subscripts) on the tiles",
-            title: "Each tile's letter score, small in its corner, on the board and the rack",
+            label: tr!("Letter scores (subscripts) on the tiles"),
+            title: tr!("Each tile's letter score, small in its corner, on the board and the rack"),
             checked: current.tile_values,
             onchange: move |checked| settings.write().tile_values = checked,
         }
         {color_rows(settings, current, &ColorSlot::TILES)}
         {percent_select(
-            "Tile letters' size",
-            "The size of the letters on the tiles, on the board and the rack",
+            tr!("Tile letters' size"),
+            tr!("The size of the letters on the tiles, on the board and the rack"),
             &TILE_TEXT_SIZES,
             current.tile_text_size,
             move |size| settings.write().tile_text_size = size,
         )}
         {percent_select(
-            "Rack size",
-            "The size of the rack's tiles, the field the rack is typed in, and the buttons beside them",
+            tr!("Rack size"),
+            tr!("The size of the rack's tiles, the field the rack is typed in, and the buttons beside them"),
             &RACK_SIZES,
             current.rack_size,
             move |size| settings.write().rack_size = size,
         )}
         label { class: "setting-row",
-            span { class: "setting-label", title: crate::shortcuts::keys_in_text("The order a new rack's tiles show in, and the one Sort (Ctrl+K) puts them in; each group is alphabetical"), "Rack order:" }
+            span { class: "setting-label", title: crate::shortcuts::keys_in_text(tr!("The order a new rack's tiles show in, and the one Sort (Ctrl+K) puts them in; each group is alphabetical")), {tr!("Rack order:")} }
             select {
                 onchange: move |event| {
                     let value = event.value();
@@ -1111,23 +1198,23 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             }
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "Where the rack's blanks go when it is sorted", "Blanks on the rack:" }
+            span { class: "setting-label", title: tr!("Where the rack's blanks go when it is sorted"), {tr!("Blanks on the rack:")} }
             select {
                 onchange: move |event| settings.write().rack_blanks_first = event.value() == "first",
-                option { value: "last", selected: !current.rack_blanks_first, "Last" }
-                option { value: "first", selected: current.rack_blanks_first, "First" }
+                option { value: "last", selected: !current.rack_blanks_first, {trc!("place on the rack", "Last")} }
+                option { value: "first", selected: current.rack_blanks_first, {trc!("place on the rack", "First")} }
             }
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "How a blank's letter shows on the board", "Blanks' letters:" }
+            span { class: "setting-label", title: tr!("How a blank's letter shows on the board"), {tr!("Blanks' letters:")} }
             select {
                 onchange: move |event| settings.write().blank_lowercase = event.value() == "lower",
-                option { value: "lower", selected: current.blank_lowercase, "Lower case (e)" }
-                option { value: "upper", selected: !current.blank_lowercase, "Upper case (E)" }
+                option { value: "lower", selected: current.blank_lowercase, {tr!("Lower case (e)")} }
+                option { value: "upper", selected: !current.blank_lowercase, {tr!("Upper case (E)")} }
             }
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "How a blank on the board is marked: in the colors of Blank letters and Blank mark, below", "Blanks marked:" }
+            span { class: "setting-label", title: tr!("How a blank on the board is marked: in the colors of Blank letters and Blank mark, below"), {tr!("Blanks marked:")} }
             select {
                 onchange: move |event| {
                     let value = event.value();
@@ -1147,34 +1234,34 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
         }
         if matches!(current.blank_mark, BlankMark::InsetSquare | BlankMark::ThinCircle) {
             {percent_select(
-                "Blank mark thickness",
-                "How thick the line of a blank's inset square or circle is",
+                tr!("Blank mark thickness"),
+                tr!("How thick the line of a blank's inset square or circle is"),
                 &BLANK_MARK_WIDTHS,
                 current.blank_mark_width,
                 move |width| settings.write().blank_mark_width = width,
             )}
         }
-        h4 { class: "settings-subhead", "Colors" }
+        h4 { class: "settings-subhead", {tr!("Colors")} }
         p { class: "grid-note muted",
-            "The accent, blue at first, colors outlines, the tab shown, buttons and links; the text on it turns black or white, whichever reads better. Each player's color, blue and green at first, colors their score box (with a wash over it while they are to move), fills their tiles in an endgame line or a threat, and marks who played each tile."
+            {tr!("The accent, blue at first, colors outlines, the tab shown, buttons and links; the text on it turns black or white, whichever reads better. Each player's color, blue and green at first, colors their score box (with a wash over it while they are to move), fills their tiles in an endgame line or a threat, and marks who played each tile.")}
         }
         {color_rows(settings, current, &ColorSlot::APP)}
         button {
             class: "grid-button",
             r#type: "button",
             disabled: !ColorSlot::ALL.iter().any(|slot| current.colors.contains_key(slot.key())),
-            title: "Every color back to the theme's, the tiles' and the heat map's too",
+            title: tr!("Every color back to the theme's, the tiles' and the heat map's too"),
             onclick: move |_| settings.write().colors.clear(),
-            "Default colors"
+            {tr!("Default colors")}
         }
-        h4 { class: "settings-subhead", "Text and panels" }
-        {text_size_select(settings, current, crate::layout::PanelId::Engine, "Engine text")}
-        {text_size_select(settings, current, crate::layout::PanelId::Scores, "Score boxes' text")}
-        {text_size_select(settings, current, crate::layout::PanelId::Notes, "Note text")}
+        h4 { class: "settings-subhead", {tr!("Text and panels")} }
+        {text_size_select(settings, current, crate::layout::PanelId::Engine, tr!("Engine text"))}
+        {text_size_select(settings, current, crate::layout::PanelId::Scores, tr!("Score boxes' text"))}
+        {text_size_select(settings, current, crate::layout::PanelId::Notes, tr!("Note text"))}
         label { class: "setting-row",
-            span { class: "setting-label", "Anagram Search text:" }
+            span { class: "setting-label", {tr!("Anagram Search text:")} }
             select {
-                title: crate::shortcuts::keys_in_text("In Anagram Search, Ctrl+= and Ctrl+− change it too, and Ctrl+0 puts it back"),
+                title: crate::shortcuts::keys_in_text(tr!("In Anagram Search, Ctrl+= and Ctrl+− change it too, and Ctrl+0 puts it back")),
                 onchange: move |event| {
                     if let Ok(size) = event.value().parse::<u32>() {
                         settings.write().set_anagram_text_size(size);
@@ -1184,21 +1271,21 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                     option {
                         value: "{size}",
                         selected: size == current.anagram_text_size,
-                        if size == 100 { "100% (normal)" } else { "{size}%" }
+                        {size_percent(size)}
                     }
                 }
             }
         }
         CheckSetting {
-            label: "Hide the unseen tiles",
-            title: "Take the unseen tiles' panel out of the window, to track them yourself",
+            label: tr!("Hide the unseen tiles"),
+            title: tr!("Take the unseen tiles' panel out of the window, to track them yourself"),
             checked: current.hide_unseen,
             onchange: move |checked| settings.write().hide_unseen = checked,
         }
         label { class: "setting-row",
-            span { class: "setting-label", "Unseen tiles show as:" }
+            span { class: "setting-label", {tr!("Unseen tiles show as:")} }
             select {
-                title: "The unseen tiles written out as letters, each letter with its count, or the whole tile set with the tiles seen greyed out",
+                title: tr!("The unseen tiles written out as letters, each letter with its count, or the whole tile set with the tiles seen greyed out"),
                 onchange: move |event| {
                     let value = event.value();
                     settings.write().unseen_view = UnseenView::ALL
@@ -1216,9 +1303,9 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             }
         }
         label { class: "setting-row",
-            span { class: "setting-label", "Unseen tiles:" }
+            span { class: "setting-label", {tr!("Unseen tiles:")} }
             select {
-                title: "The size of the unseen tiles' letters",
+                title: tr!("The size of the unseen tiles' letters"),
                 onchange: move |event| {
                     if let Ok(size) = event.value().parse::<u32>() {
                         settings.write().unseen_text_size = size;
@@ -1228,14 +1315,14 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                     option {
                         value: "{size}",
                         selected: size == current.unseen_text_size,
-                        if size == 100 { "100% (normal)" } else { "{size}%" }
+                        {size_percent(size)}
                     }
                 }
             }
         }
         NumberSetting {
-            label: "Unseen tiles' minimum size (px)",
-            title: "The unseen tiles shrink to fit their panel down to this size, and scroll past it",
+            label: tr!("Unseen tiles' minimum size (px)"),
+            title: tr!("The unseen tiles shrink to fit their panel down to this size, and scroll past it"),
             value: current.unseen_min_px as f64,
             min: crate::state::UNSEEN_PX_RANGE.0 as f64,
             max: crate::state::UNSEEN_PX_RANGE.1 as f64,
@@ -1246,8 +1333,8 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             },
         }
         NumberSetting {
-            label: "Unseen tiles' maximum size (px)",
-            title: "The unseen tiles grow to fill their panel up to this size, as the bag empties",
+            label: tr!("Unseen tiles' maximum size (px)"),
+            title: tr!("The unseen tiles grow to fill their panel up to this size, as the bag empties"),
             value: current.unseen_max_px as f64,
             min: crate::state::UNSEEN_PX_RANGE.0 as f64,
             max: crate::state::UNSEEN_PX_RANGE.1 as f64,
@@ -1258,15 +1345,15 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             },
         }
         CheckSetting {
-            label: "Blanks first in the unseen tiles",
-            title: "The unseen blanks before the letters, rather than after them",
+            label: tr!("Blanks first in the unseen tiles"),
+            title: tr!("The unseen blanks before the letters, rather than after them"),
             checked: current.unseen_blanks_first,
             onchange: move |checked| settings.write().unseen_blanks_first = checked,
         }
         label { class: "setting-row",
-            span { class: "setting-label", "Unseen tiles' font:" }
+            span { class: "setting-label", {tr!("Unseen tiles' font:")} }
             select {
-                title: "The typeface of the unseen tiles' letters",
+                title: tr!("The typeface of the unseen tiles' letters"),
                 onchange: move |event| {
                     let value = event.value();
                     settings.write().unseen_font = UnseenFont::ALL
@@ -1284,14 +1371,14 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             }
         }
         CheckSetting {
-            label: "Unseen tiles in bold",
+            label: tr!("Unseen tiles in bold"),
             checked: current.unseen_bold,
             onchange: move |checked| settings.write().unseen_bold = checked,
         }
         label { class: "setting-row",
-            span { class: "setting-label", "Column spacing:" }
+            span { class: "setting-label", {tr!("Column spacing:")} }
             select {
-                title: "The room between the columns of the Moves, Sim, Infer and PEG tables",
+                title: tr!("The room between the columns of the Moves, Sim, Infer and PEG tables"),
                 onchange: move |event| {
                     if let Ok(spacing) = event.value().parse::<u32>() {
                         settings.write().column_spacing = spacing;
@@ -1301,15 +1388,15 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                     option {
                         value: "{spacing}",
                         selected: spacing == current.column_spacing,
-                        if spacing == DEFAULT_COLUMN_SPACING { "{spacing} px (normal)" } else { "{spacing} px" }
+                        {pixels(spacing, spacing == DEFAULT_COLUMN_SPACING)}
                     }
                 }
             }
         }
         label { class: "setting-row",
-            span { class: "setting-label", "Report width:" }
+            span { class: "setting-label", {tr!("Report width:")} }
             select {
-                title: "How wide a Summary tab and a player's report are: wider only where a table needs more to show all it holds",
+                title: tr!("How wide a Summary tab and a player's report are: wider only where a table needs more to show all it holds"),
                 onchange: move |event| {
                     if let Ok(width) = event.value().parse::<u32>() {
                         settings.write().report_width = width;
@@ -1319,14 +1406,14 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                     option {
                         value: "{width}",
                         selected: width == current.report_width,
-                        if width == DEFAULT_REPORT_WIDTH { "{width} px (normal)" } else { "{width} px" }
+                        {pixels(width, width == DEFAULT_REPORT_WIDTH)}
                     }
                 }
             }
         }
         CheckSetting {
-            label: "Hide the notes",
-            title: "Hide the Notes panel. Shown again, it goes back under the unseen tiles; drag it by its title to put it anywhere else.",
+            label: tr!("Hide the notes"),
+            title: tr!("Hide the Notes panel. Shown again, it goes back under the unseen tiles; drag it by its title to put it anywhere else."),
             checked: notes_place == NotesPlace::Hidden,
             onchange: move |hide: bool| {
                 let mut layout = settings.read().layout.clone().sanitized();
@@ -1337,59 +1424,70 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
         button {
             class: "grid-button",
             r#type: "button",
-            title: "The panels back where they were at first, at their first sizes",
+            title: tr!("The panels back where they were at first, at their first sizes"),
             onclick: move |_| settings.write().layout = crate::layout::Layout::default(),
-            "Reset layout"
+            {tr!("Reset layout")}
         }
-        h4 { class: "settings-subhead", "Zen mode" }
+        h4 { class: "settings-subhead", {tr!("Zen mode")} }
         CheckSetting {
-            label: "Zen mode",
-            title: crate::shortcuts::keys_in_text("The board, the rack and the scores alone, without the menus, the analysis and the other panels (Ctrl+Shift+Z, or Leave zen in its corner, brings them back). In zen, Enter on the board plays the move put down."),
+            label: tr!("Zen mode"),
+            title: crate::shortcuts::keys_in_text(tr!("The board, the rack and the scores alone, without the menus, the analysis and the other panels (Ctrl+Shift+Z, or Leave zen in its corner, brings them back). In zen, Enter on the board plays the move put down.")),
             checked: current.zen,
             onchange: move |checked| state.set_zen(checked),
         }
         CheckSetting {
-            label: "In zen, show the scores",
-            title: "Each player's name and score, and whose turn it is",
+            label: tr!("In zen, show the scores"),
+            title: tr!("Each player's name and score, and whose turn it is"),
             checked: current.zen_scores,
             onchange: move |checked| settings.write().zen_scores = checked,
         }
         CheckSetting {
-            label: "In zen, show the clocks",
-            title: "In a game on clocks, each player's time left, under their score",
+            label: tr!("In zen, show the clocks"),
+            title: tr!("In a game on clocks, each player's time left, under their score"),
             checked: current.zen_clocks,
             onchange: move |checked| settings.write().zen_clocks = checked,
         }
         CheckSetting {
-            label: "In zen, show the tiles in the bag",
-            title: "How many tiles are left to draw, under the rack",
+            label: tr!("In zen, show the tiles in the bag"),
+            title: tr!("How many tiles are left to draw, under the rack"),
             checked: current.zen_bag,
             onchange: move |checked| settings.write().zen_bag = checked,
         }
         CheckSetting {
-            label: "In zen, light the last move",
-            title: "The last move's tiles in their own color, as outside zen",
+            label: tr!("In zen, light the last move"),
+            title: tr!("The last move's tiles in their own color, as outside zen"),
             checked: current.zen_last_move,
             onchange: move |checked| settings.write().zen_last_move = checked,
         }
         CheckSetting {
-            label: "In zen, show the board's labels",
-            title: "The letters and numbers along the board's edges",
+            label: tr!("In zen, show the board's labels"),
+            title: tr!("The letters and numbers along the board's edges"),
             checked: current.zen_coordinates,
             onchange: move |checked| settings.write().zen_coordinates = checked,
         }
         CheckSetting {
-            label: "In zen, show the unseen tiles",
-            title: "The tiles you can't see, under the rack",
+            label: tr!("In zen, show the unseen tiles"),
+            title: tr!("The tiles you can't see, under the rack"),
             checked: current.zen_unseen,
             onchange: move |checked| settings.write().zen_unseen = checked,
         }
         CheckSetting {
-            label: "Zen in games against MAGPIE",
-            title: "Turn zen mode on as each game against MAGPIE starts",
+            label: tr!("Zen in games against MAGPIE"),
+            title: tr!("Turn zen mode on as each game against MAGPIE starts"),
             checked: current.zen_against_magpie,
             onchange: move |checked| settings.write().zen_against_magpie = checked,
         }
+    }
+}
+
+/// A size in pixels as a choice shows it: "12 px", "16 px (normal)".
+fn pixels(size: u32, normal: bool) -> String {
+    if normal {
+        // i18n: {size} is a number of pixels, the size things have at first
+        tr!("{size} px (normal)", size)
+    } else {
+        // i18n: {size} is a number of pixels
+        tr!("{size} px", size)
     }
 }
 
@@ -1403,9 +1501,9 @@ fn text_size_select(
     let shown = current.panel_text_size(panel);
     rsx! {
         label { class: "setting-row",
-            span { class: "setting-label", "{name}:" }
+            span { class: "setting-label", {label_colon(name)} }
             select {
-                title: crate::shortcuts::keys_in_text("Ctrl+= and Ctrl+− change the size of the panel clicked last, Ctrl+0 puts it back"),
+                title: crate::shortcuts::keys_in_text(tr!("Ctrl+= and Ctrl+− change the size of the panel clicked last, Ctrl+0 puts it back")),
                 onchange: move |event| {
                     if let Ok(size) = event.value().parse::<u32>() {
                         settings.write().set_panel_text_size(panel, size);
@@ -1415,7 +1513,7 @@ fn text_size_select(
                     option {
                         value: "{size}",
                         selected: size == shown,
-                        if size == 100 { "100% (normal)" } else { "{size}%" }
+                        {size_percent(size)}
                     }
                 }
             }
@@ -1427,18 +1525,18 @@ fn text_size_select(
 fn history_settings(state: AppState, current: &Settings) -> Element {
     let mut settings = state.settings;
     rsx! {
-        {text_size_select(settings, current, crate::layout::PanelId::History, "History text")}
+        {text_size_select(settings, current, crate::layout::PanelId::History, tr!("History text"))}
         CheckSetting {
-            label: "Scores and running totals",
-            title: "Each play's score, and each player's total after it, beside the play",
+            label: tr!("Scores and running totals"),
+            title: tr!("Each play's score, and each player's total after it, beside the play"),
             checked: current.history_scores,
             onchange: move |checked| settings.write().history_scores = checked,
         }
         label { class: "setting-row",
             span {
                 class: "setting-label",
-                title: "The grade marks beside the plays: ?? a blunder, ? a mistake, ?! an inaccuracy, ! and !! brilliancies",
-                "Grade marks:"
+                title: tr!("The grade marks beside the plays: ?? a blunder, ? a mistake, ?! an inaccuracy, ! and !! brilliancies"),
+                {tr!("Grade marks:")}
             }
             select {
                 onchange: move |event| {
@@ -1449,9 +1547,9 @@ fn history_settings(state: AppState, current: &Settings) -> Element {
                     };
                 },
                 for (mode, value, name) in [
-                    (crate::state::HistoryGrades::Analyzed, "analyzed", "Only for the players Analyze game analyzed"),
-                    (crate::state::HistoryGrades::All, "all", "On every play graded"),
-                    (crate::state::HistoryGrades::Off, "off", "Off"),
+                    (crate::state::HistoryGrades::Analyzed, "analyzed", tr!("Only for the players Analyze game analyzed")),
+                    (crate::state::HistoryGrades::All, "all", tr!("On every play graded")),
+                    (crate::state::HistoryGrades::Off, "off", trc!("setting", "Off")),
                 ]
                 {
                     option { value, selected: mode == current.grade_marks, "{name}" }
@@ -1459,20 +1557,20 @@ fn history_settings(state: AppState, current: &Settings) -> Element {
             }
         }
         CheckSetting {
-            label: "Racks under the plays",
-            title: "Each play's rack on a line under it; off, the history is more compact",
+            label: tr!("Racks under the plays"),
+            title: tr!("Each play's rack on a line under it; off, the history is more compact"),
             checked: current.history_racks,
             onchange: move |checked| settings.write().history_racks = checked,
         }
         CheckSetting {
-            label: "Show MAGPIE's racks in games against it",
-            title: "In a game against MAGPIE, the history shows the racks MAGPIE played from and the tiles it exchanged; off, they stay hidden, as across a board",
+            label: tr!("Show MAGPIE's racks in games against it"),
+            title: tr!("In a game against MAGPIE, the history shows the racks MAGPIE played from and the tiles it exchanged; off, they stay hidden, as across a board"),
             checked: current.magpie_racks,
             onchange: move |checked| settings.write().magpie_racks = checked,
         }
         CheckSetting {
-            label: "Hide upcoming moves",
-            title: "Hide the moves after the position shown, and the racks after them",
+            label: tr!("Hide upcoming moves"),
+            title: tr!("Hide the moves after the position shown, and the racks after them"),
             checked: current.hide_spoilers,
             onchange: move |checked| {
                 settings.write().hide_spoilers = checked;
@@ -1490,22 +1588,22 @@ fn game_settings(state: AppState, current: &Settings) -> Element {
     rsx! {
         // The default lexicon is chosen in Lexicons.
         div { class: "setting-row",
-            span { class: "setting-label", title: "New games use this lexicon, as well as games and positions that don't specify a lexicon", "Default lexicon:" }
+            span { class: "setting-label", title: tr!("New games use this lexicon, as well as games and positions that don't specify a lexicon"), {tr!("Default lexicon:")} }
             // One cell for the name and its button, so the rows after
             // keep their columns.
             span { class: "setting-pair",
                 span { class: "strong", "{current.lexicon}" }
                 button {
                     r#type: "button",
-                    title: "Choose the default lexicon in the Lexicons window",
+                    title: tr!("Choose the default lexicon in the Lexicons window"),
                     onclick: move |_| state.open_lexicons(),
-                    "Change in Lexicons…"
+                    {tr!("Change in Lexicons…")}
                 }
             }
         }
         for seat in 0..2 {
             label { key: "{seat}", class: "setting-row",
-                span { class: "setting-label", "Player {seat + 1}:" }
+                span { class: "setting-label", {tr!("Player {number}:", number = seat + 1)} }
                 input {
                     value: "{current.players[seat]}",
                     "aria-invalid": same_names,
@@ -1514,32 +1612,32 @@ fn game_settings(state: AppState, current: &Settings) -> Element {
             }
         }
         if same_names {
-            p { class: "grid-note error", role: "alert", "The players need different names." }
+            p { class: "grid-note error", role: "alert", {tr!("The players need different names.")} }
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "The game's rule decides what a play challenged that stood records: under double challenge (NWL), the challenger losing their turn (✗ turn, on the game's last play); under challenge bonus (CSW), the bonus. Games against MAGPIE keep the rule they started with.", "Challenge rule:" }
+            span { class: "setting-label", title: tr!("The game's rule decides what a play challenged that stood records: under double challenge (NWL), the challenger losing their turn (✗ turn, on the game's last play); under challenge bonus (CSW), the bonus. Games against MAGPIE keep the rule they started with."), {tr!("Challenge rule:")} }
             crate::components::dialogs::ChallengeRuleSelect { lexicon: current.lexicon.clone() }
         }
         p { class: "grid-note muted small", "{crate::components::dialogs::challenge_rule_note(current, &current.lexicon)}" }
         NumberSetting {
-            label: "Challenge bonus",
-            title: "The points a play challenged unsuccessfully gets under a bonus rule: the chip on the play shown in the history, and a play's right-click menu, in the history and in Moves; 0 turns the bonus off. Double challenge gives none: the challenger loses a turn instead.",
+            label: tr!("Challenge bonus"),
+            title: tr!("The points a play challenged unsuccessfully gets under a bonus rule: the chip on the play shown in the history, and a play's right-click menu, in the history and in Moves; 0 turns the bonus off. Double challenge gives none: the challenger loses a turn instead."),
             value: current.challenge_bonus as f64,
             min: 0.0,
             max: 100.0,
             onchange: move |points: f64| settings.write().challenge_bonus = points as u32,
         }
         CheckSetting {
-            label: "Draw a random rack after each commit",
-            title: "Once a move is committed, the next player gets a random rack from the unseen tiles, as Random rack draws, when the record has none for them; not in a game against MAGPIE, which deals its own",
+            label: tr!("Draw a random rack after each commit"),
+            title: tr!("Once a move is committed, the next player gets a random rack from the unseen tiles, as Random rack draws, when the record has none for them; not in a game against MAGPIE, which deals its own"),
             checked: current.random_rack_after_commit,
             onchange: move |checked| settings.write().random_rack_after_commit = checked,
         }
         label { class: "setting-row",
             span {
                 class: "setting-label",
-                title: "Clicking a played tile shows the definitions of the words through it, across and down. Import a lexicon's definitions in Lexicons.",
-                "Show definitions:"
+                title: tr!("Clicking a played tile shows the definitions of the words through it, across and down. Import a lexicon's definitions in Lexicons."),
+                {tr!("Show definitions:")}
             }
             select {
                 onchange: move |event| {
@@ -1566,14 +1664,14 @@ fn lookup_settings(state: AppState, current: &Settings) -> Element {
     rsx! {
         if !crate::platform::WEB {
             CheckSetting {
-                label: "Use word maps",
-                title: "Faster move generation, for a few hundred MB of disk and memory per lexicon: a lexicon's word map is used whenever it is built. Lexicons builds or deletes them.",
+                label: tr!("Use word maps"),
+                title: tr!("Faster move generation, for a few hundred MB of disk and memory per lexicon: a lexicon's word map is used whenever it is built. Lexicons builds or deletes them."),
                 checked: current.wordmaps,
                 onchange: move |checked| state.set_wordmaps(checked),
             }
             CheckSetting {
-                label: "Build word maps automatically",
-                title: "While word maps are used, a game started or opened in a lexicon without one (or whose word map was deleted) builds it, saying so: move generation and sims about 3 times as fast, for about 50 to 520 MB of disk per lexicon.",
+                label: tr!("Build word maps automatically"),
+                title: tr!("While word maps are used, a game started or opened in a lexicon without one (or whose word map was deleted) builds it, saying so: move generation and sims about 3 times as fast, for about 50 to 520 MB of disk per lexicon."),
                 checked: current.build_wordmaps,
                 onchange: move |checked| state.set_build_wordmaps(checked),
             }
@@ -1586,14 +1684,14 @@ fn lookup_settings(state: AppState, current: &Settings) -> Element {
         }
         if crate::platform::WEB {
             CheckSetting {
-                label: "Use word maps",
-                title: "Faster move generation in English lexica. Each is built in this browser and kept in its storage, about 50 to 180 MB. Build them in Lexicons.",
+                label: tr!("Use word maps"),
+                title: tr!("Faster move generation in English lexica. Each is built in this browser and kept in its storage, about 50 to 180 MB. Build them in Lexicons."),
                 checked: current.web_wordmaps,
                 onchange: move |checked| state.set_web_wordmaps(checked),
             }
             CheckSetting {
-                label: "Build word maps automatically",
-                title: "While word maps are used, a game shown in an English lexicon without one builds it, saying so: move generation and sims about 3 times as fast, for about 50 to 180 MB of this browser's storage. Off by default on a phone or tablet.",
+                label: tr!("Build word maps automatically"),
+                title: tr!("While word maps are used, a game shown in an English lexicon without one builds it, saying so: move generation and sims about 3 times as fast, for about 50 to 180 MB of this browser's storage. Off by default on a phone or tablet."),
                 checked: current.build_wordmaps,
                 onchange: move |checked| state.set_build_wordmaps(checked),
             }
@@ -1603,12 +1701,12 @@ fn lookup_settings(state: AppState, current: &Settings) -> Element {
 
 fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
     rsx! {
-        h4 { class: "settings-subhead", "Going through a game" }
+        h4 { class: "settings-subhead", {tr!("Going through a game")} }
         label { class: "setting-row",
             span {
                 class: "setting-label",
-                title: "What happens by itself when you step to a turn of a game (with the arrows, or by clicking the history) that no analysis has been run on yet",
-                "On stepping to a turn not yet analyzed:"
+                title: tr!("What happens by itself when you step to a turn of a game (with the arrows, or by clicking the history) that no analysis has been run on yet"),
+                {tr!("On stepping to a turn not yet analyzed:")}
             }
             select {
                 onchange: move |event| {
@@ -1619,25 +1717,25 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
                     };
                 },
                 for (mode, value, name) in [
-                    (AutoAnalyze::Off, "off", "Nothing: analyze it yourself"),
-                    (AutoAnalyze::Generate, "generate", "List its moves"),
-                    (AutoAnalyze::Search, "search", "Simulate it, or solve its endgame or pre-endgame"),
+                    (AutoAnalyze::Off, "off", tr!("Nothing: analyze it yourself")),
+                    (AutoAnalyze::Generate, "generate", tr!("List its moves")),
+                    (AutoAnalyze::Search, "search", tr!("Simulate it, or solve its endgame or pre-endgame")),
                 ]
                 {
                     option { value, selected: mode == current.auto_analyze, "{name}" }
                 }
             }
         }
-        h4 { class: "settings-subhead", "Analyze game" }
+        h4 { class: "settings-subhead", {tr!("Analyze game")} }
         CheckSetting {
-            label: "Show each turn as it is analyzed",
-            title: "Go to each turn as Analyze game reaches it, with its sim or solve in the Engine panel, while you stay on the turn it last showed. Off, the board stays where you leave it",
+            label: tr!("Show each turn as it is analyzed"),
+            title: tr!("Go to each turn as Analyze game reaches it, with its sim or solve in the Engine panel, while you stay on the turn it last showed. Off, the board stays where you leave it"),
             checked: current.analysis_follow,
             onchange: move |on| settings.write().analysis_follow = on,
         }
         NumberSetting {
-            label: "Seconds a simulated turn",
-            title: "The sim's time for each turn that uses simulation, without RLAMC",
+            label: tr!("Seconds a simulated turn"),
+            title: tr!("The sim's time for each turn that uses simulation, without RLAMC"),
             value: current.review_seconds as f64,
             min: 1.0,
             max: 3600.0,
@@ -1645,98 +1743,98 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
         }
         NumberSetting {
             label: "Seconds a simulated turn with RLAMC",
-            title: "The sim's time for each turn that uses RLAMC, which needs longer than MC or LAMC",
+            title: tr!("The sim's time for each turn that uses RLAMC, which needs longer than MC or LAMC"),
             value: current.analysis_rlamc_seconds as f64,
             min: 1.0,
             max: 86400.0,
             onchange: move |seconds: f64| settings.write().analysis_rlamc_seconds = seconds as u64,
         }
         NumberSetting {
-            label: "Seconds a pre-endgame",
-            title: "The pre-endgame solver's time for each turn it solves",
+            label: tr!("Seconds a pre-endgame"),
+            title: tr!("The pre-endgame solver's time for each turn it solves"),
             value: current.analysis_peg_seconds as f64,
             min: 1.0,
             max: 86400.0,
             onchange: move |seconds: f64| settings.write().analysis_peg_seconds = seconds as u64,
         }
         NumberSetting {
-            label: "Seconds an endgame",
-            title: "The endgame solver's time for each turn with the bag empty; 0 means unlimited",
+            label: tr!("Seconds an endgame"),
+            title: tr!("The endgame solver's time for each turn with the bag empty; 0 means unlimited"),
             value: current.analysis_endgame_seconds as f64,
             min: 0.0,
             max: 86400.0,
             onchange: move |seconds: f64| settings.write().analysis_endgame_seconds = seconds as u64,
         }
         NumberSetting {
-            label: "Solve pre-endgames up to (tiles in the bag)",
-            title: "Bigger bags are simulated. Each tile more makes a solve slower; 0 simulates every pre-endgame",
+            label: tr!("Solve pre-endgames up to (tiles in the bag)"),
+            title: tr!("Bigger bags are simulated. Each tile more makes a solve slower; 0 simulates every pre-endgame"),
             value: current.analysis_peg_max_bag as f64,
             min: 0.0,
             max: crate::game_analysis::PEG_MAX_BAG as f64,
             onchange: move |tiles: f64| settings.write().analysis_peg_max_bag = tiles as u32,
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "Win or loss: a move that keeps the result is optimal however many points it costs, and one that loses it is a blunder. Exact spread also sizes a mistake that keeps the result by the points it costs, as the win % scale at 2.26 points a percent: up to 7 an inaccuracy, up to 16 a mistake, more a blunder", "Grade endgames on:" }
+            span { class: "setting-label", title: tr!("Win or loss: a move that keeps the result is optimal however many points it costs, and one that loses it is a blunder. Exact spread also sizes a mistake that keeps the result by the points it costs, as the win % scale at 2.26 points a percent: up to 7 an inaccuracy, up to 16 a mistake, more a blunder"), {tr!("Grade endgames on:")} }
             select {
                 onchange: move |event| settings.write().analysis_endgame_spread = event.value() == "spread",
-                option { value: "result", selected: !current.analysis_endgame_spread, "Win or loss" }
-                option { value: "spread", selected: current.analysis_endgame_spread, "Exact spread" }
+                option { value: "result", selected: !current.analysis_endgame_spread, {tr!("Win or loss")} }
+                option { value: "spread", selected: current.analysis_endgame_spread, {tr!("Exact spread")} }
             }
         }
         SimMethodSetting {
-            label: "Sim method",
-            title: "{SIM_METHOD_TITLE} RLAMC's settings are in Settings ▸ RLAMC",
+            label: tr!("Sim method"),
+            title: format!("{} {}", sim_method_title(), tr!("RLAMC's settings are in Settings ▸ RLAMC")),
             plan: current.analysis_method,
             bag: current.analysis_rlamc_bag,
             onplan: move |plan| settings.write().analysis_method = plan,
             onbag: move |tiles| settings.write().analysis_rlamc_bag = tiles,
         }
         CheckSetting {
-            label: "Size each mistake: inaccuracy, mistake, blunder",
-            title: "Macondo's scale: up to 3% win lost is an inaccuracy, up to 7% a mistake, more a blunder; the summary adds the mistake index. Off, each is just a mistake",
+            label: tr!("Size each mistake: inaccuracy, mistake, blunder"),
+            title: tr!("Macondo's scale: up to 3% win lost is an inaccuracy, up to 7% a mistake, more a blunder; the summary adds the mistake index. Off, each is just a mistake"),
             checked: current.analysis_sized,
             onchange: move |on| settings.write().analysis_sized = on,
         }
         CheckSetting {
-            label: "Reuse my sims",
-            title: "A turn you simulated yourself, at the plies Simulation sets, is graded by your sim rather than simulated again, if your sim has the move played (spoilers hidden or not). Off, Analyze game simulates it, and its sim replaces yours",
+            label: tr!("Reuse my sims"),
+            title: tr!("A turn you simulated yourself, at the plies Simulation sets, is graded by your sim rather than simulated again, if your sim has the move played (spoilers hidden or not). Off, Analyze game simulates it, and its sim replaces yours"),
             checked: current.analysis_reuse_sim,
             onchange: move |on| settings.write().analysis_reuse_sim = on,
         }
         CheckSetting {
             label: "Reuse my pre-endgame solves",
-            title: "A turn whose pre-endgame you solved yourself is graded by your solve rather than solved again, if it has the move played (and, with Ignore spread off, ran to its end). Off, Analyze game solves it, and its solve replaces yours",
+            title: tr!("A turn whose pre-endgame you solved yourself is graded by your solve rather than solved again, if it has the move played (and, with Ignore spread off, ran to its end). Off, Analyze game solves it, and its solve replaces yours"),
             checked: current.analysis_reuse_peg,
             onchange: move |on| settings.write().analysis_reuse_peg = on,
         }
         CheckSetting {
-            label: "Reuse my endgame solves",
-            title: "A turn whose endgame you solved yourself is graded by your solve rather than solved again, if it has the move played. Off, Analyze game solves it, and its solve replaces yours",
+            label: tr!("Reuse my endgame solves"),
+            title: tr!("A turn whose endgame you solved yourself is graded by your solve rather than solved again, if it has the move played. Off, Analyze game solves it, and its solve replaces yours"),
             checked: current.analysis_reuse_endgame,
             onchange: move |on| settings.write().analysis_reuse_endgame = on,
         }
         CheckSetting {
-            label: "Win % graph under the history's summary",
-            title: "The first player's win % after each turn, under the history's analysis summary; hidden, the graph's heading has Show",
+            label: tr!("Win % graph under the history's summary"),
+            title: tr!("The first player's win % after each turn, under the history's analysis summary; hidden, the graph's heading has Show"),
             checked: current.win_graph_history,
             onchange: move |on| settings.write().win_graph_history = on,
         }
         CheckSetting {
-            label: "Win % graph in reports",
-            title: "The first player's win % after each turn, under a game's turns in an analysis report; hidden, the graph's heading has Show",
+            label: tr!("Win % graph in reports"),
+            title: tr!("The first player's win % after each turn, under a game's turns in an analysis report; hidden, the graph's heading has Show"),
             checked: current.win_graph_report,
             onchange: move |on| settings.write().win_graph_report = on,
         }
-        h4 { class: "settings-subhead", "Playing against MAGPIE" }
+        h4 { class: "settings-subhead", {tr!("Playing against MAGPIE")} }
         CheckSetting {
-            label: "Allow user phonies: MAGPIE decides whether to challenge",
+            label: tr!("Allow user phonies: MAGPIE decides whether to challenge"),
             title: "Nothing says a play of yours is a phony before MAGPIE has had its say, and MAGPIE challenges one off only when that is worth more to it than letting it stand, as its play chooser judges; off, MAGPIE challenges every phony. The void rule refuses phonies either way",
             checked: current.magpie_hidden_phonies,
             onchange: move |checked| settings.write().magpie_hidden_phonies = checked,
         }
         CheckSetting {
-            label: "Hide the plays' scores in the Moves tab",
-            title: "In a game against MAGPIE, the Moves tab leaves out the plays' scores, to count them yourself; the score on the board has its own setting (Appearance)",
+            label: tr!("Hide the plays' scores in the Moves tab"),
+            title: tr!("In a game against MAGPIE, the Moves tab leaves out the plays' scores, to count them yourself; the score on the board has its own setting (Appearance)"),
             checked: current.magpie_hide_scores,
             onchange: move |checked| settings.write().magpie_hide_scores = checked,
         }
@@ -1750,8 +1848,8 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
 fn magpie_clock_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
     rsx! {
         CheckSetting {
-            label: "Play on clocks",
-            title: "Each player has a clock that runs on their turns; MAGPIE budgets its time from its own. Off, games are untimed and MAGPIE takes the time its search settings give",
+            label: tr!("Play on clocks"),
+            title: tr!("Each player has a clock that runs on their turns; MAGPIE budgets its time from its own. Off, games are untimed and MAGPIE takes the time its search settings give"),
             checked: current.magpie_clock,
             onchange: move |checked| settings.write().magpie_clock = checked,
         }
@@ -1765,15 +1863,15 @@ fn magpie_clock_settings(mut settings: Signal<Settings>, current: &Settings) -> 
 /// overtime penalty and its unit, and the overtime that loses. The New game
 /// dialog has them too, laid out its own way (new_game.rs).
 fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> Element {
-    let unit = if current.magpie_penalty_per_second {
-        "second"
+    let penalty_title = if current.magpie_penalty_per_second {
+        tr!("At the end of the game, a player over their time on the clock loses this many points for each second, or part of one, over")
     } else {
-        "minute"
+        tr!("At the end of the game, a player over their time on the clock loses this many points for each minute, or part of one, over")
     };
     rsx! {
         NumberSetting {
-            label: "Start time (minutes)",
-            title: "Each player's time on the clock at the start of the game, in minutes: half a minute (30 seconds) at the least. With MAGPIE starting with a different time, this is yours alone.",
+            label: tr!("Start time (minutes)"),
+            title: tr!("Each player's time on the clock at the start of the game, in minutes: half a minute (30 seconds) at the least. With MAGPIE starting with a different time, this is yours alone."),
             value: current.human_start_minutes(),
             min: crate::play::MIN_CLOCK_MINUTES,
             max: 600.0,
@@ -1783,15 +1881,15 @@ fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> Elemen
             },
         }
         CheckSetting {
-            label: "MAGPIE starts with a different time",
-            title: "Give MAGPIE a start time of its own, as a handicap for either side; off, both players start with the same time",
+            label: tr!("MAGPIE starts with a different time"),
+            title: tr!("Give MAGPIE a start time of its own, as a handicap for either side; off, both players start with the same time"),
             checked: current.magpie_clock_differs,
             onchange: move |checked: bool| settings.write().set_clock_differs(checked),
         }
         if current.magpie_clock_differs {
             NumberSetting {
-                label: "MAGPIE's start time (minutes)",
-                title: "MAGPIE's time on the clock at the start of the game, in minutes: half a minute (30 seconds) at the least. It doesn't change with yours, nor yours with it.",
+                label: tr!("MAGPIE's start time (minutes)"),
+                title: tr!("MAGPIE's time on the clock at the start of the game, in minutes: half a minute (30 seconds) at the least. It doesn't change with yours, nor yours with it."),
                 value: current.magpie_start_minutes(),
                 min: crate::play::MIN_CLOCK_MINUTES,
                 max: 600.0,
@@ -1803,32 +1901,32 @@ fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> Elemen
             }
         }
         NumberSetting {
-            label: "Increment",
-            title: "Seconds added after each move",
+            label: tr!("Increment"),
+            title: tr!("Seconds added after each move"),
             value: current.magpie_increment as f64,
             min: 0.0,
             max: 600.0,
             onchange: move |seconds: f64| settings.write().magpie_increment = seconds as u32,
         }
         NumberSetting {
-            label: "Overtime penalty (points)",
-            title: "At the end of the game, a player over their time on the clock loses this many points for each {unit}, or part of one, over",
+            label: tr!("Overtime penalty (points)"),
+            title: penalty_title,
             value: current.magpie_overtime_penalty as f64,
             min: 0.0,
             max: 1000.0,
             onchange: move |points: f64| settings.write().magpie_overtime_penalty = points as u32,
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "Whether the overtime penalty is for each minute over, or part of one, or for each second", "Overtime penalty for each:" }
+            span { class: "setting-label", title: tr!("Whether the overtime penalty is for each minute over, or part of one, or for each second"), {tr!("Overtime penalty for each:")} }
             select {
                 onchange: move |event| settings.write().magpie_penalty_per_second = event.value() == "second",
-                option { value: "minute", selected: !current.magpie_penalty_per_second, "Minute, or part of one" }
-                option { value: "second", selected: current.magpie_penalty_per_second, "Second" }
+                option { value: "minute", selected: !current.magpie_penalty_per_second, {tr!("Minute, or part of one")} }
+                option { value: "second", selected: current.magpie_penalty_per_second, {trc!("unit of time", "Second")} }
             }
         }
         NumberSetting {
-            label: "Minutes over that lose the game",
-            title: "A player this many minutes over their time on the clock loses the game there; with 0, a clock that reaches 0:00 loses",
+            label: tr!("Minutes over that lose the game"),
+            title: tr!("A player this many minutes over their time on the clock loses the game there; with 0, a clock that reaches 0:00 loses"),
             value: current.magpie_max_overtime as f64,
             min: 0.0,
             max: 600.0,
@@ -1844,23 +1942,23 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
     rsx! {
         MagpieSearchSelect {}
         CheckSetting {
-            label: "Count the inference in MAGPIE's sim time",
-            title: "The same setting as Settings ▸ Sim's. On, MAGPIE's time limit for a sim includes inferring your rack first; off, it infers and then sims for its whole time limit",
+            label: tr!("Count the inference in MAGPIE's sim time"),
+            title: tr!("The same setting as Settings ▸ Sim's. On, MAGPIE's time limit for a sim includes inferring your rack first; off, it infers and then sims for its whole time limit"),
             checked: current.sim_time_includes_inference,
             onchange: move |checked| settings.write().sim_time_includes_inference = checked,
         }
         if current.magpie_own_search {
             NumberSetting {
-                label: "MAGPIE's seconds a sim",
-                title: "MAGPIE's time to sim each move, without RLAMC",
+                label: tr!("MAGPIE's seconds a sim"),
+                title: tr!("MAGPIE's time to sim each move, without RLAMC"),
                 value: own.sim_seconds as f64,
                 min: 1.0,
                 max: 3600.0,
                 onchange: move |seconds: f64| settings.write().magpie_search.sim_seconds = seconds as u64,
             }
             SimMethodSetting {
-                label: "MAGPIE's sim method",
-                title: "{SIM_METHOD_TITLE}",
+                label: tr!("MAGPIE's sim method"),
+                title: sim_method_title(),
                 plan: own.method,
                 bag: own.rlamc_bag,
                 onplan: move |plan| settings.write().magpie_search.method = plan,
@@ -1869,7 +1967,7 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
             if own.method.has_rlamc() {
                 NumberSetting {
                     label: "MAGPIE's seconds a sim with RLAMC",
-                    title: "MAGPIE's time for a sim that uses RLAMC, which needs longer than MC or LAMC",
+                    title: tr!("MAGPIE's time for a sim that uses RLAMC, which needs longer than MC or LAMC"),
                     value: own.rlamc_seconds as f64,
                     min: 1.0,
                     max: 86400.0,
@@ -1877,16 +1975,16 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
                 }
             }
             NumberSetting {
-                label: "MAGPIE's seconds a pre-endgame",
-                title: "MAGPIE's time to solve a pre-endgame, which it does with 4 tiles or fewer in the bag",
+                label: tr!("MAGPIE's seconds a pre-endgame"),
+                title: tr!("MAGPIE's time to solve a pre-endgame, which it does with 4 tiles or fewer in the bag"),
                 value: own.peg_seconds as f64,
                 min: 1.0,
                 max: 86400.0,
                 onchange: move |seconds: f64| settings.write().magpie_search.peg_seconds = seconds as u64,
             }
             NumberSetting {
-                label: "MAGPIE's seconds an endgame",
-                title: "MAGPIE's time to solve an endgame; 0 means unlimited",
+                label: tr!("MAGPIE's seconds an endgame"),
+                title: tr!("MAGPIE's time to solve an endgame; 0 means unlimited"),
                 value: own.endgame_seconds as f64,
                 min: 0.0,
                 max: 86400.0,
@@ -1907,13 +2005,13 @@ fn MagpieSearchSelect() -> Element {
         label { class: "setting-row",
             span {
                 class: "setting-label",
-                title: "Its sims always take the Simulation settings (plies, plays, inference, ...); this sets their time and method, and when it solves the pre-endgame and the endgame instead, and in how long",
+                title: tr!("Its sims always take the Simulation settings (plies, plays, inference, ...); this sets their time and method, and when it solves the pre-endgame and the endgame instead, and in how long"),
                 "MAGPIE searches its moves:"
             }
             select {
                 onchange: move |event| settings.write().magpie_own_search = event.value() == "own",
-                option { value: "analysis", selected: !own, "Same as Analysis settings" }
-                option { value: "own", selected: own, "Custom settings" }
+                option { value: "analysis", selected: !own, {tr!("Same as Analysis settings")} }
+                option { value: "own", selected: own, {tr!("Custom settings")} }
             }
         }
     }
@@ -1930,8 +2028,8 @@ fn session_settings(state: AppState, current: &Settings) -> Element {
     rsx! {
         if crate::platform::RECORDS_ON_DEMAND {
             NumberSetting {
-                label: "Game tabs whose analyses stay in memory",
-                title: "The game tabs shown last keep their turns' analyses in memory, so going back to them is instant; the other tabs' are read from disk as their turns are shown",
+                label: tr!("Game tabs whose analyses stay in memory"),
+                title: tr!("The game tabs shown last keep their turns' analyses in memory, so going back to them is instant; the other tabs' are read from disk as their turns are shown"),
                 value: current.tabs_in_memory as f64,
                 min: 1.0,
                 max: 50.0,
@@ -1939,15 +2037,16 @@ fn session_settings(state: AppState, current: &Settings) -> Element {
             }
         }
         label { class: "setting-row",
-            span { class: "setting-label", "Threads:" }
+            span { class: "setting-label", {tr!("Threads:")} }
             select {
-                title: "How many threads the engine's sims, inferences and solvers use. More is faster, and leaves less of the computer for other programs.",
+                title: tr!("How many threads the engine's sims, inferences and solvers use. More is faster, and leaves less of the computer for other programs."),
                 onchange: move |event| {
                     if let Ok(threads) = event.value().parse::<u32>() {
                         state.set_threads(threads);
                     }
                 },
-                option { value: "0", selected: current.threads == 0, "Automatic ({automatic})" }
+                // i18n: {threads} is the number of threads the engine picks by itself
+                option { value: "0", selected: current.threads == 0, {tr!("Automatic ({threads})", threads = automatic)} }
                 for threads in 1..=cores {
                     option {
                         value: "{threads}",
@@ -1958,9 +2057,9 @@ fn session_settings(state: AppState, current: &Settings) -> Element {
             }
         }
         label { class: "setting-row",
-            span { class: "setting-label", "Redraw a running analysis:" }
+            span { class: "setting-label", {tr!("Redraw a running analysis:")} }
             select {
-                title: "How often a running sim, endgame, PEG or inference redraws its plays and status. The engine reports every 200 ms; redrawing less often keeps the window quick to answer on a slower computer.",
+                title: tr!("How often a running sim, endgame, PEG or inference redraws its plays and status. The engine reports every 200 ms; redrawing less often keeps the window quick to answer on a slower computer."),
                 onchange: move |event| {
                     if let Ok(every) = event.value().parse::<u32>() {
                         settings.write().analysis_redraw_ms = every;
@@ -1971,11 +2070,11 @@ fn session_settings(state: AppState, current: &Settings) -> Element {
                         value: "{every}",
                         selected: current.analysis_redraw_ms == every,
                         if every == crate::state::DEFAULT_ANALYSIS_REDRAW_MS {
-                            "Every {every} ms (default)"
+                            {tr!("Every {ms} ms (default)", ms = every)}
                         } else if every == 200 {
-                            "Every {every} ms (as the engine reports)"
+                            {tr!("Every {ms} ms (as the engine reports)", ms = every)}
                         } else {
-                            "Every {every} ms"
+                            {tr!("Every {ms} ms", ms = every)}
                         }
                     }
                 }
@@ -1983,21 +2082,21 @@ fn session_settings(state: AppState, current: &Settings) -> Element {
         }
         if crate::platform::LINUX && !crate::platform::WEB {
             CheckSetting {
-                label: "Compatible graphics (takes effect when MAGPIE starts again)",
-                title: "Draw the window through XWayland, without GPU buffers: slower, and animations, resizing and pointing at plays lag. For a window that stays blank or flickers. Always on with NVIDIA's own driver.",
+                label: tr!("Compatible graphics (takes effect when MAGPIE starts again)"),
+                title: tr!("Draw the window through XWayland, without GPU buffers: slower, and animations, resizing and pointing at plays lag. For a window that stays blank or flickers. Always on with NVIDIA's own driver."),
                 checked: current.compatible_graphics,
                 onchange: move |on: bool| settings.write().compatible_graphics = on,
             }
         }
         if crate::platform::WEB {
             CheckSetting {
-                label: "Pause analysis while this tab is hidden",
+                label: tr!("Pause analysis while this tab is hidden"),
                 checked: pause_when_hidden,
                 onchange: move |checked| settings.write().pause_when_hidden = Some(checked),
             }
         } else {
             CheckSetting {
-                label: "Check for a new version at startup",
+                label: tr!("Check for a new version at startup"),
                 checked: current.check_updates,
                 onchange: move |checked| settings.write().check_updates = checked,
             }
@@ -2024,10 +2123,12 @@ pub fn TabSettings(tab: EngineTab) -> Element {
     };
     // How late the late game is, which the Method chip leaves out.
     let late_note = if current.sim_method.turns_late() {
-        format!(
-            "{}: RLAMC once the bag has {} tiles or fewer, set in Settings ▸ Simulation. ",
-            current.sim_method.name(),
-            current.sim_rlamc_bag
+        // i18n: {method} is "MC, RLAMC" or "LAMC, RLAMC"; the space at the end is kept.
+        trn!(
+            "{method}: RLAMC once the bag has {n} tile or fewer, set in Settings ▸ Simulation. ",
+            "{method}: RLAMC once the bag has {n} tiles or fewer, set in Settings ▸ Simulation. ",
+            current.sim_rlamc_bag,
+            method = current.sim_method.name()
         )
     } else {
         String::new()
@@ -2038,29 +2139,32 @@ pub fn TabSettings(tab: EngineTab) -> Element {
         },
         EngineTab::Sim => rsx! {
             ValueChip {
-                name: "Plies",
-                title: "Sim plies: the turns each rollout plays after the play",
+                name: tr!("Plies"),
+                title: tr!("Sim plies: the turns each rollout plays after the play"),
                 value: current.plies as f64,
-                unit: ("ply", "plies"),
+                counted: trn!("{n} ply", "{n} plies", current.plies),
                 min: 1.0,
                 max: 10.0,
                 onset: move |plies: f64| settings.write().plies = plies as u32,
             }
             {plays_chip(state, &current)}
             ValueChip {
-                name: "Time limit",
-                title: "The sim's time limit, in seconds; 0 means unlimited",
+                name: tr!("Time limit"),
+                title: tr!("The sim's time limit, in seconds; 0 means unlimited"),
                 value: current.sim_seconds as f64,
-                unit: ("s limit", "s limit"),
-                zero: ("No", "limit"),
+                // i18n: a time limit in seconds, on a chip
+                counted: trn!("{n} s limit", "{n} s limit", current.sim_seconds),
+                // i18n: a chip's words for no time limit: the first word shows in bold
+                zero: tr!("No limit"),
                 min: 0.0,
                 max: 86400.0,
                 onset: move |seconds: f64| settings.write().sim_seconds = seconds as u64,
             }
             label {
                 class: if current.sim_method == SimPlan::Mc { "value-chip method-chip" } else { "value-chip method-chip chosen" },
-                title: "{late_note}{SIM_METHOD_TITLE} Settings ▸ RLAMC has RLAMC's own settings",
-                span { class: "chip-unit", "Method" }
+                title: format!("{late_note}{} {}", sim_method_title(), tr!("Settings ▸ RLAMC has RLAMC's own settings")),
+                // i18n: a sim's method: MC, LAMC or RLAMC.
+                span { class: "chip-unit", {tr!("Method")} }
                 // The method's name gives the chip its width: a select is as
                 // wide as its longest choice, so it lies unseen over the chip.
                 span { class: "chip-value", "aria-hidden": "true", "{current.sim_method.name()}" }
@@ -2073,11 +2177,12 @@ pub fn TabSettings(tab: EngineTab) -> Element {
             // Plies shown under the play clicked have no columns to count.
             if !current.plies_on_click {
                 ValueChip {
-                    name: "Plies shown",
-                    title: "How many of the sim's plies the table shows, two columns each, the mean score (P1S) and bingo chance (P1B) of whoever moves for that ply",
+                    name: tr!("Plies shown"),
+                    title: tr!("How many of the sim's plies the table shows, two columns each, the mean score (P1S) and bingo chance (P1B) of whoever moves for that ply"),
                     value: current.show_plies as f64,
-                    unit: ("ply shown", "plies shown"),
-                    zero: ("No", "plies shown"),
+                    counted: trn!("{n} ply shown", "{n} plies shown", current.show_plies),
+                    // i18n: a chip's words for showing none of the sim's plies: the first word shows in bold
+                    zero: tr!("No plies shown"),
                     min: 0.0,
                     max: 10.0,
                     onset: move |plies: f64| settings.write().show_plies = plies as u32,
@@ -2090,9 +2195,9 @@ pub fn TabSettings(tab: EngineTab) -> Element {
         EngineTab::Infer => rsx! {
             if crate::lexicons::has_belief_network(&state.game_lexicon()) {
                 PillToggle {
-                    label: "Belief network",
+                    label: tr!("Belief network"),
                     on: current.infer_belief,
-                    title: "Infer with Zeroberry's belief network (a C port of int3/zeroberry's network, by Jez Ng, weights MIT) instead of MAGPIE's own inference. A sim's inference uses it too.",
+                    title: tr!("Infer with Zeroberry's belief network (a C port of int3/zeroberry's network, by Jez Ng, weights MIT) instead of MAGPIE's own inference. A sim's inference uses it too."),
                     onclick: move |_| {
                         let now = settings.read().infer_belief;
                         settings.write().infer_belief = !now;
@@ -2102,10 +2207,10 @@ pub fn TabSettings(tab: EngineTab) -> Element {
         },
         EngineTab::Threats => rsx! {
             ValueChip {
-                name: "Threats shown",
-                title: "How many of the opponent's highest-scoring plays the Threats tab lists",
+                name: tr!("Threats shown"),
+                title: tr!("How many of the opponent's highest-scoring plays the Threats tab lists"),
                 value: current.threat_count as f64,
-                unit: ("threat", "threats"),
+                counted: trn!("{n} threat", "{n} threats", current.threat_count),
                 min: 1.0,
                 max: 300.0,
                 onset: move |count: f64| {
@@ -2116,29 +2221,30 @@ pub fn TabSettings(tab: EngineTab) -> Element {
         },
         EngineTab::Solve if endgame => rsx! {
             ValueChip {
-                name: "Depth",
-                title: "How many moves deep the endgame search goes",
+                name: tr!("Depth"),
+                title: tr!("How many moves deep the endgame search goes"),
                 value: current.endgame_plies as f64,
-                unit: ("depth", "depth"),
+                // i18n: an endgame search's depth in moves, on a chip
+                counted: trn!("{n} depth", "{n} depth", current.endgame_plies),
                 min: 1.0,
                 max: 25.0,
                 onset: move |plies: f64| settings.write().endgame_plies = plies as u32,
             }
             ValueChip {
-                name: "Lines shown",
-                title: "How many of the best lines the solve finds and lists",
+                name: tr!("Lines shown"),
+                title: tr!("How many of the best lines the solve finds and lists"),
                 value: current.endgame_lines as f64,
-                unit: ("line", "lines"),
+                counted: trn!("{n} line", "{n} lines", current.endgame_lines),
                 min: 1.0,
                 max: f64::from(crate::state::ENDGAME_MAX_LINES),
                 onset: move |lines: f64| settings.write().endgame_lines = lines as u32,
             }
             ValueChip {
-                name: "Time limit",
-                title: "The solve's time limit, in seconds; 0 means unlimited",
+                name: tr!("Time limit"),
+                title: tr!("The solve's time limit, in seconds; 0 means unlimited"),
                 value: current.endgame_seconds as f64,
-                unit: ("s limit", "s limit"),
-                zero: ("No", "limit"),
+                counted: trn!("{n} s limit", "{n} s limit", current.endgame_seconds),
+                zero: tr!("No limit"),
                 min: 0.0,
                 max: 86400.0,
                 onset: move |seconds: f64| settings.write().endgame_seconds = seconds as u64,
@@ -2146,21 +2252,23 @@ pub fn TabSettings(tab: EngineTab) -> Element {
         },
         EngineTab::Solve => rsx! {
             ValueChip {
-                name: "Time limit",
-                title: "The solve's time limit, in seconds; 0 means solve completely, which can take many minutes with more than one tile in the bag",
+                name: tr!("Time limit"),
+                title: tr!("The solve's time limit, in seconds; 0 means solve completely, which can take many minutes with more than one tile in the bag"),
                 value: current.peg_seconds as f64,
-                unit: ("s limit", "s limit"),
-                zero: ("No", "limit"),
+                counted: trn!("{n} s limit", "{n} s limit", current.peg_seconds),
+                zero: tr!("No limit"),
                 min: 0.0,
                 max: 86400.0,
                 onset: move |seconds: f64| settings.write().peg_seconds = seconds as u64,
             }
             ValueChip {
-                name: "Endgame depth",
-                title: "The depth of the endgames a solve searches; 0 is to the end",
+                name: tr!("Endgame depth"),
+                title: tr!("The depth of the endgames a solve searches; 0 is to the end"),
                 value: current.peg_plies as f64,
-                unit: ("move endgames", "move endgames"),
-                zero: ("Full", "endgames"),
+                // i18n: the pre-endgame solver's endgames, searched this many moves deep
+                counted: trn!("{n} move endgames", "{n} move endgames", current.peg_plies),
+                // i18n: the pre-endgame solver's endgames searched to the end: the first word shows in bold
+                zero: tr!("Full endgames"),
                 min: 0.0,
                 max: 25.0,
                 onset: move |plies: f64| settings.write().peg_plies = plies as u32,
@@ -2169,19 +2277,19 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 class: "value-chip",
                 r#type: "button",
                 "aria-pressed": current.peg_ignore_spread,
-                title: if current.peg_ignore_spread { "The solve looks only for wins and ranks the plays by win %: click to also solve for exact spreads, which break ties in win %" } else { "The solve ranks the plays by win %, their exact average spreads breaking ties: click to look only for wins, which is faster" },
+                title: if current.peg_ignore_spread { tr!("The solve looks only for wins and ranks the plays by win %: click to also solve for exact spreads, which break ties in win %") } else { tr!("The solve ranks the plays by win %, their exact average spreads breaking ties: click to look only for wins, which is faster") },
                 onclick: move |_| {
                     let now = settings.read().peg_ignore_spread;
                     settings.write().peg_ignore_spread = !now;
                 },
-                span { class: "chip-unit", "Ignore spread" }
-                span { class: "chip-value", if current.peg_ignore_spread { "on" } else { "off" } }
+                span { class: "chip-unit", {tr!("Ignore spread")} }
+                span { class: "chip-value", {on_off(current.peg_ignore_spread)} }
             }
             OpponentRackChip {}
         },
     };
     rsx! {
-        div { class: "setting-chips", role: "group", "aria-label": "{section.name()} settings",
+        div { class: "setting-chips", role: "group", "aria-label": tr!("{section} settings", section = section.name()),
             {chips}
             if matches!(tab, EngineTab::Moves | EngineTab::Sim) {
                 crate::play_columns::HiddenColumns { tab }
@@ -2191,9 +2299,10 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                     class: "more-settings",
                     r#type: "button",
                     "aria-haspopup": "dialog",
-                    title: "Every {section.name()} setting, in the Settings window",
+                    // i18n: {section} is a section of the Settings window: Simulation, Inference…
+                    title: tr!("Every {section} setting, in the Settings window", section = section.name()),
                     onclick: move |_| dialog.set(Some(Dialog::Settings(section))),
-                    "More"
+                    {tr!("More")}
                 }
                 if matches!(tab, EngineTab::Moves | EngineTab::Sim | EngineTab::Solve) {
                     {
@@ -2203,9 +2312,9 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                                 class: "quiet filter-chip",
                                 r#type: "button",
                                 "aria-pressed": open,
-                                title: if open { "Clear the filter and hide it (Escape in the filter)".to_string() } else { filter_title(&state.settings.read()) },
+                                title: if open { tr!("Clear the filter and hide it (Escape in the filter)").to_string() } else { filter_title(&state.settings.read()) },
                                 onclick: move |_| if open { state.close_filter() } else { state.open_filter() },
-                                "Filter"
+                                {trc!("noun", "Filter")}
                             }
                         }
                     }
@@ -2215,9 +2324,9 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                         class: "quiet clear-list",
                         r#type: "button",
                         disabled: state.choices.read().is_empty(),
-                        title: crate::shortcuts::keys_in_text("Empty the move list; Generate (Ctrl+G) lists the moves again"),
+                        title: crate::shortcuts::keys_in_text(tr!("Empty the move list; Generate (Ctrl+G) lists the moves again")),
                         onclick: move |_| state.clear_moves(),
-                        "Clear list"
+                        {tr!("Clear list")}
                     }
                 }
             }
@@ -2232,19 +2341,25 @@ fn plays_chip(state: AppState, current: &Settings) -> Element {
     let stages = current.play_stages();
     let index = current.play_stage_index(state.bag_tiles());
     let stage = stages[index];
-    let when = if stages.len() == 1 {
-        "at every stage of the game".to_string()
+    let title = if stages.len() == 1 {
+        tr!("How many plays, best by static equity, Moves lists and a sim simulates at every stage of the game; Settings ▸ Move generation sets them for each stage").to_string()
     } else if stage.bag == 0 {
-        format!("while the bag holds under {} tiles", stages[index - 1].bag)
+        tr!(
+            "How many plays, best by static equity, Moves lists and a sim simulates while the bag holds under {tiles} tiles; Settings ▸ Move generation sets them for each stage",
+            tiles = stages[index - 1].bag
+        )
     } else {
-        format!("while the bag holds {} tiles or more", stage.bag)
+        tr!(
+            "How many plays, best by static equity, Moves lists and a sim simulates while the bag holds {tiles} tiles or more; Settings ▸ Move generation sets them for each stage",
+            tiles = stage.bag
+        )
     };
     rsx! {
         ValueChip {
-            name: "Plays",
-            title: "How many plays, best by static equity, Moves lists and a sim simulates {when}; Settings ▸ Move generation sets them for each stage",
+            name: trc!("noun", "Plays"),
+            title,
             value: stage.plays as f64,
-            unit: ("play", "plays"),
+            counted: trn!("{n} play", "{n} plays", stage.plays),
             min: 1.0,
             max: 1000.0,
             onset: move |count: f64| {
@@ -2257,34 +2372,84 @@ fn plays_chip(state: AppState, current: &Settings) -> Element {
     }
 }
 
+/// A chip's "on" or "off".
+fn on_off(on: bool) -> &'static str {
+    if on {
+        trc!("setting", "on")
+    } else {
+        trc!("setting", "off")
+    }
+}
+
 /// A chip's number: whole, or with its decimals and no trailing zeros.
 fn chip_number(value: f64) -> String {
     let text = format!("{value:.2}");
     text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-/// A number setting as a chip, its value then its unit ("5 plies", the
-/// first unit after 1, the second after any other number, `zero`'s words
-/// at 0); a click edits the value in place, kept on Enter or when the field
-/// is left (clamped to its range), Escape putting it back.
+/// A chip's number as it shows: whole, with its thousands set apart, or
+/// with its decimals, as the language writes them.
+fn chip_text(value: f64) -> String {
+    if value.fract() == 0.0 && value >= 0.0 {
+        crate::i18n::count(value as u64)
+    } else {
+        crate::i18n::number_text(&chip_number(value))
+    }
+}
+
+/// A number setting as a chip, its value with its unit ("5 plies", as
+/// `counted` has it, or else `unit`'s first after 1 and its second after
+/// any other number; `zero`'s words at 0); a click edits the value in
+/// place, kept on Enter or when the field is left (clamped to its range),
+/// Escape putting it back.
 #[component]
 pub fn ValueChip(
     /// The setting's name, for screen readers.
     name: &'static str,
     #[props(default)] title: String,
     value: f64,
-    unit: (&'static str, &'static str),
-    #[props(default)] zero: Option<(&'static str, &'static str)>,
+    #[props(default)] unit: (&'static str, &'static str),
+    /// The value with its unit, as `trn!` fills it in ("5 plies"): the
+    /// number shows in bold where it stands, the words around it as the
+    /// unit.
+    #[props(default)]
+    counted: Option<String>,
+    /// What the chip says at 0, if not the number: a phrase whose first
+    /// word shows in bold ("No limit").
+    #[props(default)]
+    zero: Option<&'static str>,
     min: f64,
     max: f64,
     #[props(default = 1.0)] step: f64,
     onset: EventHandler<f64>,
 ) -> Element {
     let mut draft = use_signal(|| None::<String>);
-    let (shown, words) = match zero {
-        Some((shown, words)) if value == 0.0 => (shown.to_string(), words),
-        _ if value == 1.0 => (chip_number(value), unit.0),
-        _ => (chip_number(value), unit.1),
+    let number = chip_text(value);
+    // The unit's words before the number and after it.
+    let (before, after) = match &counted {
+        Some(text) => match text.split_once(number.as_str()) {
+            Some((before, after)) => (before.trim().to_string(), after.trim().to_string()),
+            None => (String::new(), text.clone()),
+        },
+        None if value == 1.0 => (String::new(), unit.0.to_string()),
+        None => (String::new(), unit.1.to_string()),
+    };
+    let (lead, shown, words, said) = match zero {
+        Some(phrase) if value == 0.0 => {
+            let (first, rest) = phrase.split_once(' ').unwrap_or((phrase, ""));
+            (
+                String::new(),
+                first.to_string(),
+                rest.to_string(),
+                phrase.to_string(),
+            )
+        }
+        _ => {
+            let said = counted
+                .clone()
+                .unwrap_or_else(|| format!("{number} {after}"));
+            (before.clone(), number.clone(), after.clone(), said)
+        }
     };
     let mut commit = move || {
         let Some(typed) = draft.peek().clone() else {
@@ -2302,6 +2467,9 @@ pub fn ValueChip(
     rsx! {
         if let Some(typed) = editing {
             span { class: "value-chip editing", title: "{title}",
+                if !before.is_empty() {
+                    span { class: "chip-unit", "{before}" }
+                }
                 input {
                     r#type: "number",
                     "aria-label": "{name}",
@@ -2330,17 +2498,19 @@ pub fn ValueChip(
                         event.stop_propagation();
                     },
                 }
-                span { class: "chip-unit", "{unit.1}" }
+                span { class: "chip-unit", "{after}" }
             }
         } else {
             button {
                 class: "value-chip",
                 r#type: "button",
                 title: "{title}",
-                "aria-label": "{name}: {shown} {words}",
+                // i18n: a setting's chip, for screen readers: "Sim plies: 5 plies"
+                "aria-label": tr!("{setting}: {value}", setting = name, value = said),
                 onclick: move |_| draft.set(Some(chip_number(value))),
-                // The space between makes the text read "100 plays", which
-                // the name must hold, as it does.
+                if !lead.is_empty() {
+                    span { class: "chip-unit", "{lead}" }
+                }
                 span { class: "chip-value", "{shown}" }
                 " "
                 span { class: "chip-unit", "{words}" }
@@ -2391,18 +2561,24 @@ fn OpponentRackChip() -> Element {
         state.set_opponent_rack(Some(typed));
     };
     let title = if known.is_empty() {
-        format!("Tiles {name} is known to have")
+        // i18n: {player} is the opponent's name
+        tr!("Tiles {player} is known to have", player = name)
     } else {
-        format!("Tiles {name} is known to have, those of plays challenged off ({known} here), or that the player has seen")
+        // i18n: {player} is the opponent's name; {tiles} the tiles of their phonies taken back, such as AEQ
+        tr!(
+            "Tiles {player} is known to have, those of plays challenged off ({tiles} here), or that the player has seen",
+            player = name,
+            tiles = known
+        )
     };
     rsx! {
         label {
             class: if typed { "value-chip rack-chip typed" } else { "value-chip rack-chip" },
             title: "{title}",
-            span { class: "chip-unit", "Known rack:" }
+            span { class: "chip-unit", {tr!("Known rack:")} }
             input {
                 r#type: "text",
-                "aria-label": "Tiles known on {name}'s rack",
+                "aria-label": tr!("Tiles known on {player}'s rack", player = name),
                 placeholder: "-",
                 spellcheck: "false",
                 autocomplete: "off",
@@ -2432,7 +2608,7 @@ fn OpponentRackChip() -> Element {
 fn plies_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
     rsx! {
         NumberSetting {
-            label: "Sim plies",
+            label: tr!("Sim plies"),
             value: current.plies as f64,
             min: 1.0,
             max: 10.0,
@@ -2460,47 +2636,54 @@ fn num_plays_setting(mut settings: Signal<Settings>, current: &Settings) -> Elem
         div { class: "setting-row play-stages",
             span {
                 class: "setting-label",
-                title: "How many plays Moves lists and a sim simulates, by how many tiles the bag holds",
-                "Plays:"
+                title: tr!("How many plays Moves lists and a sim simulates, by how many tiles the bag holds"),
+                {trc!("noun", "Plays:")}
             }
             div { class: "play-stage-list",
                 for (index, stage) in stages.iter().copied().enumerate() {
                     div { key: "{index}-{stage.bag}", class: "play-stage",
-                        input {
-                            r#type: "number",
-                            "aria-label": "Plays",
-                            min: "1",
-                            max: "1000",
-                            value: "{stage.plays}",
-                            onchange: move |event| {
-                                if let Ok(plays) = event.value().trim().parse::<u32>() {
-                                    change(index, &|stage| stage.plays = plays.clamp(1, 1000));
-                                }
-                            },
-                        }
-                        if index + 1 == count && count > 1 {
-                            span { class: "muted", "plays otherwise" }
-                        } else if index + 1 == count {
-                            span { class: "muted", "plays" }
-                        } else {
-                            span { class: "muted", "plays while the bag holds" }
-                            input {
-                                r#type: "number",
-                                "aria-label": "Tiles in the bag",
-                                min: "1",
-                                max: "200",
-                                value: "{stage.bag}",
-                                onchange: move |event| {
-                                    if let Ok(bag) = event.value().trim().parse::<u32>() {
-                                        change(index, &|stage| stage.bag = bag.clamp(1, 200));
+                        for (at, piece) in sentence_pieces(stage_sentence(index, count)).into_iter().enumerate() {
+                            match piece {
+                                SentencePiece::Words(words) => rsx! {
+                                    span { key: "{at}", class: "muted", "{words}" }
+                                },
+                                SentencePiece::Field(field) if field == "plays" => rsx! {
+                                    input {
+                                        key: "{at}",
+                                        r#type: "number",
+                                        "aria-label": trc!("noun", "Plays"),
+                                        min: "1",
+                                        max: "1000",
+                                        value: "{stage.plays}",
+                                        onchange: move |event| {
+                                            if let Ok(plays) = event.value().trim().parse::<u32>() {
+                                                change(index, &|stage| stage.plays = plays.clamp(1, 1000));
+                                            }
+                                        },
+                                    }
+                                },
+                                SentencePiece::Field(_) => rsx! {
+                                    input {
+                                        key: "{at}",
+                                        r#type: "number",
+                                        "aria-label": tr!("Tiles in the bag"),
+                                        min: "1",
+                                        max: "200",
+                                        value: "{stage.bag}",
+                                        onchange: move |event| {
+                                            if let Ok(bag) = event.value().trim().parse::<u32>() {
+                                                change(index, &|stage| stage.bag = bag.clamp(1, 200));
+                                            }
+                                        },
                                     }
                                 },
                             }
-                            span { class: "muted", "tiles or more" }
+                        }
+                        if index + 1 < count {
                             button {
                                 class: "stage-remove",
-                                title: "Remove this stage",
-                                "aria-label": "Remove this stage",
+                                title: tr!("Remove this stage"),
+                                "aria-label": tr!("Remove this stage"),
                                 onclick: move |_| {
                                     let mut current = settings.write();
                                     let mut stages = current.play_stages();
@@ -2514,7 +2697,7 @@ fn num_plays_setting(mut settings: Signal<Settings>, current: &Settings) -> Elem
                 }
                 div { class: "play-stage-actions",
                     button {
-                        title: "Add a stage, for a fuller bag than the first",
+                        title: tr!("Add a stage, for a fuller bag than the first"),
                         onclick: move |_| {
                             let mut current = settings.write();
                             let mut stages = current.play_stages();
@@ -2523,16 +2706,60 @@ fn num_plays_setting(mut settings: Signal<Settings>, current: &Settings) -> Elem
                             stages.insert(0, crate::state::PlayStage { bag, plays: first.plays });
                             current.play_stages = stages;
                         },
-                        "Add a stage"
+                        {tr!("Add a stage")}
                     }
                     button {
-                        title: "100 plays while the bag holds 50 tiles or more, 300 after",
+                        title: tr!("100 plays while the bag holds 50 tiles or more, 300 after"),
                         onclick: move |_| settings.write().play_stages = crate::state::default_play_stages(),
-                        "Default"
+                        {tr!("Default")}
                     }
                 }
             }
         }
+    }
+}
+
+/// A piece of a sentence with fields in it.
+enum SentencePiece {
+    Words(String),
+    /// The field a `{name}` stands for.
+    Field(String),
+}
+
+/// A translated sentence's words and fields, in its order: "{plays} plays
+/// while the bag holds {tiles} tiles or more".
+fn sentence_pieces(sentence: &str) -> Vec<SentencePiece> {
+    let mut pieces = Vec::new();
+    let mut rest = sentence;
+    while let Some(open) = rest.find('{') {
+        let Some(close) = rest[open..].find('}').map(|close| open + close) else {
+            break;
+        };
+        let words = rest[..open].trim();
+        if !words.is_empty() {
+            pieces.push(SentencePiece::Words(words.to_string()));
+        }
+        pieces.push(SentencePiece::Field(rest[open + 1..close].to_string()));
+        rest = &rest[close + 1..];
+    }
+    if !rest.trim().is_empty() {
+        pieces.push(SentencePiece::Words(rest.trim().to_string()));
+    }
+    pieces
+}
+
+/// A play stage's row as a sentence, its fields `{plays}` and `{tiles}`:
+/// the last stage's has no tiles.
+fn stage_sentence(index: usize, count: usize) -> &'static str {
+    if index + 1 == count && count > 1 {
+        // i18n: {plays} is a field to type a number of plays in: the words can't change with it
+        tr!("{plays} plays otherwise")
+    } else if index + 1 == count {
+        // i18n: {plays} is a field to type a number of plays in: the words can't change with it
+        tr!("{plays} plays")
+    } else {
+        // i18n: {plays} and {tiles} are fields to type numbers in: the words can't change with them
+        tr!("{plays} plays while the bag holds {tiles} tiles or more")
     }
 }
 
@@ -2545,8 +2772,8 @@ fn threat_count_setting(
 ) -> Element {
     rsx! {
         NumberSetting {
-            label: "Threats shown",
-            title: "How many of the opponent's highest-scoring plays the Threats tab lists",
+            label: tr!("Threats shown"),
+            title: tr!("How many of the opponent's highest-scoring plays the Threats tab lists"),
             value: current.threat_count as f64,
             min: 1.0,
             max: 300.0,
@@ -2569,8 +2796,8 @@ fn pool_shift_setting(state: AppState, current: &Settings) -> Element {
         label { class: "setting-row",
             span {
                 class: "setting-label",
-                title: "A leave's value is an average over the tiles a typical game leaves unseen; the pool shift values it for the tiles unseen now. Exact: the mean value of the full racks the leave can become from them, for Moves and a sim's candidates, with the sim's rollouts shifting the exact values of its own pool linearly; a lexicon whose leaves have no table of full racks' values (a .rvt file) gets Linear instead. Linear: a first-order correction, at weight 1.2. Off: the leave values as they are. It applies while the bag holds at least a rack, to plays from a full rack.",
-                "Pool shift:"
+                title: tr!("A leave's value is an average over the tiles a typical game leaves unseen; the pool shift values it for the tiles unseen now. Exact: the mean value of the full racks the leave can become from them, for Moves and a sim's candidates, with the sim's rollouts shifting the exact values of its own pool linearly; a lexicon whose leaves have no table of full racks' values (a .rvt file) gets Linear instead. Linear: a first-order correction, at weight 1.2. Off: the leave values as they are. It applies while the bag holds at least a rack, to plays from a full rack."),
+                {tr!("Pool shift:")}
             }
             select {
                 onchange: move |event| {
@@ -2580,9 +2807,9 @@ fn pool_shift_setting(state: AppState, current: &Settings) -> Element {
                         _ => PoolShift::Exact,
                     });
                 },
-                option { value: "exact", selected: current.pool_shift == PoolShift::Exact, "Exact" }
-                option { value: "linear", selected: current.pool_shift == PoolShift::Linear, "Linear" }
-                option { value: "off", selected: current.pool_shift == PoolShift::Off, "Off" }
+                option { value: "exact", selected: current.pool_shift == PoolShift::Exact, {trc!("pool shift", "Exact")} }
+                option { value: "linear", selected: current.pool_shift == PoolShift::Linear, {trc!("pool shift", "Linear")} }
+                option { value: "off", selected: current.pool_shift == PoolShift::Off, {trc!("setting", "Off")} }
             }
         }
     }
@@ -2591,8 +2818,8 @@ fn pool_shift_setting(state: AppState, current: &Settings) -> Element {
 fn sim_time_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
     rsx! {
         NumberSetting {
-            label: "Time limit",
-            title: "In seconds; 0 means unlimited",
+            label: tr!("Time limit"),
+            title: tr!("In seconds; 0 means unlimited"),
             value: current.sim_seconds as f64,
             min: 0.0,
             max: 86400.0,
@@ -2602,7 +2829,12 @@ fn sim_time_setting(mut settings: Signal<Settings>, current: &Settings) -> Eleme
 }
 
 /// What each sim method does, for its choices' titles.
-pub const SIM_METHOD_TITLE: &str = "MC (Monte Carlo) sims the best plays by static equity, and its rollouts make the top static play each turn. LAMC (Locally Adaptive Monte Carlo) first searches every play for the ones worth simming. RLAMC (Recursive LAMC) does that too, and its rollouts choose their plays by small searches of their own: slower, and stronger late in the game.";
+const SIM_METHOD_TITLE: &str = n!("MC (Monte Carlo) sims the best plays by static equity, and its rollouts make the top static play each turn. LAMC (Locally Adaptive Monte Carlo) first searches every play for the ones worth simming. RLAMC (Recursive LAMC) does that too, and its rollouts choose their plays by small searches of their own: slower, and stronger late in the game.");
+
+/// `SIM_METHOD_TITLE` in the language spoken.
+pub fn sim_method_title() -> &'static str {
+    crate::i18n::text(SIM_METHOD_TITLE)
+}
 
 /// The choice of a sim's method (`SimPlan`): one throughout, or RLAMC late
 /// in the game.
@@ -2618,7 +2850,7 @@ fn SimMethodSelect(plan: SimPlan, onplan: EventHandler<SimPlan>) -> Element {
             for each in SimPlan::THROUGHOUT {
                 option { key: "{each.key()}", value: "{each.key()}", selected: each == plan, "{each.name()}" }
             }
-            optgroup { label: "RLAMC late in the game",
+            optgroup { label: tr!("RLAMC late in the game"),
                 for each in SimPlan::LATE_RLAMC {
                     option { key: "{each.key()}", value: "{each.key()}", selected: each == plan, "{each.name()}" }
                 }
@@ -2646,7 +2878,7 @@ fn SimMethodSetting(
         if plan.turns_late() {
             NumberSetting {
                 label: "Late game: tiles in the bag at most",
-                title: "The most tiles in the bag at which these sims use RLAMC",
+                title: tr!("The most tiles in the bag at which these sims use RLAMC"),
                 value: bag as f64,
                 min: 0.0,
                 max: 100.0,
@@ -2660,8 +2892,8 @@ fn SimMethodSetting(
 fn sim_method_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
     rsx! {
         SimMethodSetting {
-            label: "Sim method",
-            title: "{SIM_METHOD_TITLE} RLAMC's settings are in Settings ▸ RLAMC. Analyze game has its own method, in Settings ▸ Analysis.",
+            label: tr!("Sim method"),
+            title: format!("{} {}", sim_method_title(), tr!("RLAMC's settings are in Settings ▸ RLAMC. Analyze game has its own method, in Settings ▸ Analysis.")),
             plan: current.sim_method,
             bag: current.sim_rlamc_bag,
             onplan: move |plan| settings.write().sim_method = plan,
@@ -2683,50 +2915,50 @@ fn rlamc_settings(mut settings: Signal<Settings>, current: &Settings) -> Element
     let levels = current.rlamc_levels;
     let numbers: [(&str, &str, f64, f64, LevelNumber); 7] = [
         (
-            "Last ply searched",
-            "The last rollout ply whose play this level searches for: 0 is the reply to the candidate, 1 the reply and the next play",
+            tr!("Last ply searched"),
+            tr!("The last rollout ply whose play this level searches for: 0 is the reply to the candidate, 1 the reply and the next play"),
             0.0,
             31.0,
             (|level| level.plies, |level, value| level.plies = value),
         ),
         (
-            "Rollouts per play a round",
-            "A search's own rollouts of each play, each round",
+            tr!("Rollouts per play a round"),
+            tr!("A search's own rollouts of each play, each round"),
             1.0,
             4096.0,
             (|level| level.samples, |level, value| level.samples = value),
         ),
         (
-            "Static plies after a play",
-            "How many plies a search's rollout plays by static equity after its play",
+            tr!("Static plies after a play"),
+            tr!("How many plies a search's rollout plays by static equity after its play"),
             0.0,
             16.0,
             (|level| level.horizon, |level, value| level.horizon = value),
         ),
         (
-            "LAMC plays a round",
-            "The plays in each round of a LAMC search",
+            tr!("LAMC plays a round"),
+            tr!("The plays in each round of a LAMC search"),
             2.0,
             64.0,
             (|level| level.pool, |level, value| level.pool = value),
         ),
         (
-            "LAMC rounds",
-            "The rounds of a LAMC search",
+            tr!("LAMC rounds"),
+            tr!("The rounds of a LAMC search"),
             1.0,
             32.0,
             (|level| level.rounds, |level, value| level.rounds = value),
         ),
         (
-            "Top-k plays",
-            "A top-k search: the most plays it considers, best by static equity",
+            tr!("Top-k plays"),
+            tr!("A top-k search: the most plays it considers, best by static equity"),
             1.0,
             64.0,
             (|level| level.k, |level, value| level.k = value),
         ),
         (
-            "Top-k margin (points)",
-            "A top-k search: how far below the best by static equity its plays may be",
+            tr!("Top-k margin (points)"),
+            tr!("A top-k search: how far below the best by static equity its plays may be"),
             0.0,
             1000.0,
             (|level| level.margin, |level, value| level.margin = value),
@@ -2734,37 +2966,37 @@ fn rlamc_settings(mut settings: Signal<Settings>, current: &Settings) -> Element
     ];
     let flags: [(&str, &str, LevelFlag); 2] = [
         (
-            "Cache decisions",
-            "A decision met again in another rollout is the same, and free",
+            tr!("Cache decisions"),
+            tr!("A decision met again in another rollout is the same, and free"),
             (|level| level.cache, |level, value| level.cache = value),
         ),
         (
-            "Play the game out",
-            "A search's rollouts play the game out from an empty bag",
+            tr!("Play the game out"),
+            tr!("A search's rollouts play the game out from an empty bag"),
             (|level| level.finish, |level, value| level.finish = value),
         ),
     ];
     rsx! {
         p { class: "grid-note muted",
-            "Settings ▸ Simulation ▸ Sim method sets when your sims use RLAMC, and Settings ▸ Analysis when Analyze game's do."
+            {tr!("Settings ▸ Simulation ▸ Sim method sets when your sims use RLAMC, and Settings ▸ Analysis when Analyze game's do.")}
         }
         NumberSetting {
-            label: "Levels of search",
-            title: "A level's rollouts choose their plays by a search of the next level, 1 to 4",
+            label: tr!("Levels of search"),
+            title: tr!("A level's rollouts choose their plays by a search of the next level, 1 to 4"),
             value: depth as f64,
             min: 1.0,
             max: RLAMC_LEVELS as f64,
             onchange: move |count: f64| settings.write().rlamc_depth = count as u32,
         }
         CheckSetting {
-            label: "Reply by the pre-endgame rule",
-            title: "With 1 or 2 tiles in the bag, the first level's reply to the candidate is the play with the best win chance over every way the unseen tiles could lie. Only in sims that start with 7 or more tiles in the bag.",
+            label: tr!("Reply by the pre-endgame rule"),
+            title: tr!("With 1 or 2 tiles in the bag, the first level's reply to the candidate is the play with the best win chance over every way the unseen tiles could lie. Only in sims that start with 7 or more tiles in the bag."),
             checked: current.rlamc_peg,
             onchange: move |checked| settings.write().rlamc_peg = checked,
         }
         NumberSetting {
-            label: "Minimum iterations per play",
-            title: "With RLAMC on, each play gets at least this many iterations before it can be dropped (RLAMC's rollouts are slower)",
+            label: tr!("Minimum iterations per play"),
+            title: tr!("With RLAMC on, each play gets at least this many iterations before it can be dropped (RLAMC's rollouts are slower)"),
             value: current.rlamc_min_iterations as f64,
             min: 1.0,
             max: 1e6,
@@ -2774,24 +3006,25 @@ fn rlamc_settings(mut settings: Signal<Settings>, current: &Settings) -> Element
         table { class: "rlamc-levels",
             thead {
                 tr {
-                    th { "Each level" }
+                    th { {tr!("Each level")} }
                     for level_idx in 0..depth {
-                        th { key: "{level_idx}", class: "num", "Level {level_idx + 1}" }
+                        th { key: "{level_idx}", class: "num", {tr!("Level {level}", level = level_idx + 1)} }
                     }
                 }
             }
             tbody {
                 tr {
-                    th { scope: "row", title: "LAMC searches every play; top-k the best few by static equity", "Search" }
+                    th { scope: "row", title: tr!("LAMC searches every play; top-k the best few by static equity"), {trc!("noun", "Search")} }
                     for level_idx in 0..depth {
                         td { key: "{level_idx}",
                             select {
-                                "aria-label": "Level {level_idx + 1}: search",
+                                "aria-label": tr!("Level {level}: search", level = level_idx + 1),
                                 onchange: move |event| {
                                     settings.write().rlamc_levels[level_idx].top_k = event.value() == "topk";
                                 },
-                                option { value: "lamc", selected: !levels[level_idx].top_k, "LAMC" }
-                                option { value: "topk", selected: levels[level_idx].top_k, "Top k" }
+                                // i18n: LAMC: Locally Adaptive Monte Carlo, a search over every play; top k: a search of the k best plays by static equity
+                                option { value: "lamc", selected: !levels[level_idx].top_k, {tr!("LAMC")} }
+                                option { value: "topk", selected: levels[level_idx].top_k, {tr!("Top k")} }
                             }
                         }
                     }
@@ -2803,7 +3036,8 @@ fn rlamc_settings(mut settings: Signal<Settings>, current: &Settings) -> Element
                             td { key: "{level_idx}",
                                 input {
                                     r#type: "number",
-                                    "aria-label": "Level {level_idx + 1}: {label}",
+                                    // i18n: {setting} is one of a level's settings: "Level 2: LAMC rounds"
+                                    "aria-label": tr!("Level {level}: {setting}", level = level_idx + 1, setting = label),
                                     title: "{title}",
                                     min: "{min}",
                                     max: "{max}",
@@ -2827,7 +3061,8 @@ fn rlamc_settings(mut settings: Signal<Settings>, current: &Settings) -> Element
                             td { key: "{level_idx}",
                                 input {
                                     r#type: "checkbox",
-                                    "aria-label": "Level {level_idx + 1}: {label}",
+                                    // i18n: {setting} is one of a level's settings: "Level 2: LAMC rounds"
+                                    "aria-label": tr!("Level {level}: {setting}", level = level_idx + 1, setting = label),
                                     title: "{title}",
                                     checked: get(&levels[level_idx]),
                                     onchange: move |event| set(&mut settings.write().rlamc_levels[level_idx], event.checked()),
@@ -2839,10 +3074,10 @@ fn rlamc_settings(mut settings: Signal<Settings>, current: &Settings) -> Element
             }
         }
         p { class: "grid-note muted",
-            "RLAMC runs with LAMC's own search sizes unless they are set, and needs more time than MC or LAMC: give it a time limit of a few minutes."
+            {tr!("RLAMC runs with LAMC's own search sizes unless they are set, and needs more time than MC or LAMC: give it a time limit of a few minutes.")}
         }
         p { class: "grid-note muted",
-            "Each level searches inside the one above, so a second level can take minutes for one rollout. The time limit and Stop wait for the rollouts running to finish."
+            {tr!("Each level searches inside the one above, so a second level can take minutes for one rollout. The time limit and Stop wait for the rollouts running to finish.")}
         }
     }
 }
@@ -2850,8 +3085,8 @@ fn rlamc_settings(mut settings: Signal<Settings>, current: &Settings) -> Element
 fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
     rsx! {
         NumberSetting {
-            label: "Iterations",
-            title: "Stop after this many iterations in all; 0 means unlimited",
+            label: tr!("Iterations"),
+            title: tr!("Stop after this many iterations in all; 0 means unlimited"),
             value: current.sim_iterations as f64,
             min: 0.0,
             max: 1e12,
@@ -2859,8 +3094,8 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             onchange: move |count: f64| settings.write().sim_iterations = count as u64,
         }
         NumberSetting {
-            label: "Sim selected plays to",
-            title: "The Sim to button sims each play selected to this many iterations, or to the least multiple of it past the most any of them has",
+            label: tr!("Sim selected plays to"),
+            title: tr!("The Sim to button sims each play selected to this many iterations, or to the least multiple of it past the most any of them has"),
             value: current.sim_to_iterations as f64,
             min: 1.0,
             max: 1e12,
@@ -2868,8 +3103,8 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             onchange: move |count: f64| settings.write().sim_to_iterations = (count as u64).max(1),
         }
         NumberSetting {
-            label: "Stop at confidence (%)",
-            title: "Stop once the best play is this sure to be best; 0 means never stop based on confidence",
+            label: tr!("Stop at confidence (%)"),
+            title: tr!("Stop once the best play is this sure to be best; 0 means never stop based on confidence"),
             value: current.sim_confidence,
             min: 0.0,
             max: 99.99,
@@ -2877,7 +3112,7 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
         }
         NumberSetting {
             label: "Minimum iterations per play",
-            title: "Each play gets at least this many iterations before it can be dropped. Raise it for dependable numbers on every play, not only the best few",
+            title: tr!("Each play gets at least this many iterations before it can be dropped. Raise it for dependable numbers on every play, not only the best few"),
             value: current.sim_min_iterations as f64,
             min: 1.0,
             max: 1e6,
@@ -2885,14 +3120,14 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             onchange: move |count: f64| settings.write().sim_min_iterations = count as u32,
         }
         CheckSetting {
-            label: "Cycle the bag",
-            title: "Each sample shuffles the unseen tiles once and plays out every rotation of them, so that every unseen tile starts on the opponent's rack once, and counts their average. The luck of the draw evens out sooner. Off, every iteration is a shuffle of its own. Iterations are counted the same way.",
+            label: tr!("Cycle the bag"),
+            title: tr!("Each sample shuffles the unseen tiles once and plays out every rotation of them, so that every unseen tile starts on the opponent's rack once, and counts their average. The luck of the draw evens out sooner. Off, every iteration is a shuffle of its own. Iterations are counted the same way."),
             checked: current.sim_bag_cycle,
             onchange: move |checked| settings.write().sim_bag_cycle = checked,
         }
         NumberSetting {
-            label: "Sure-result margin (%)",
-            title: "Plays whose win chances are both within this of 100% or of 0% count as equal, and are ranked by equity",
+            label: tr!("Sure-result margin (%)"),
+            title: tr!("Plays whose win chances are both within this of 100% or of 0% count as equal, and are ranked by equity"),
             value: current.sim_cutoff,
             min: 0.0,
             max: 1.0,
@@ -2900,8 +3135,8 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             onchange: move |cutoff| settings.write().sim_cutoff = cutoff,
         }
         NumberSetting {
-            label: "Blended utility: win % weight",
-            title: "A sim ranks its plays, and decides when to stop, by their blended utility: win % and spread weighted together. This is win %'s weight.",
+            label: tr!("Blended utility: win % weight"),
+            title: tr!("A sim ranks its plays, and decides when to stop, by their blended utility: win % and spread weighted together. This is win %'s weight."),
             value: current.utility_win_weight,
             min: 0.0,
             max: 1e6,
@@ -2909,8 +3144,8 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             onchange: move |weight: f64| settings.write().utility_win_weight = weight.max(0.0),
         }
         NumberSetting {
-            label: "Blended utility: spread weight",
-            title: "The spread's weight in the blended utility a sim ranks its plays by. 0 ranks them by win % alone.",
+            label: tr!("Blended utility: spread weight"),
+            title: tr!("The spread's weight in the blended utility a sim ranks its plays by. 0 ranks them by win % alone."),
             value: current.utility_spread_weight,
             min: 0.0,
             max: 1e6,
@@ -2918,8 +3153,8 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             onchange: move |weight: f64| settings.write().utility_spread_weight = weight.max(0.0),
         }
         NumberSetting {
-            label: "Blended utility: spread scale (points)",
-            title: "How many points of spread count for much in the blended utility: the spread goes through a logistic curve of this scale, so a spread this big counts about 73% of the way to a sure win, and much bigger spreads add little more.",
+            label: tr!("Blended utility: spread scale (points)"),
+            title: tr!("How many points of spread count for much in the blended utility: the spread goes through a logistic curve of this scale, so a spread this big counts about 73% of the way to a sure win, and much bigger spreads add little more."),
             value: current.utility_spread_scale,
             min: 1.0,
             max: 1e6,
@@ -2927,28 +3162,28 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             onchange: move |scale: f64| settings.write().utility_spread_scale = scale.max(1.0),
         }
         CheckSetting {
-            label: "Infer the opponent's rack first",
+            label: tr!("Infer the opponent's rack first"),
             checked: current.sim_infer,
             onchange: move |checked| settings.write().sim_infer = checked,
         }
         CheckSetting {
-            label: "Count the inference in the time limit",
-            title: "On, a sim's time limit includes inferring the opponent's rack first. Off (the default), the sim gets its whole time limit after the inference",
+            label: tr!("Count the inference in the time limit"),
+            title: tr!("On, a sim's time limit includes inferring the opponent's rack first. Off (the default), the sim gets its whole time limit after the inference"),
             checked: current.sim_time_includes_inference,
             onchange: move |checked| settings.write().sim_time_includes_inference = checked,
         }
         CheckSetting {
-            label: "Keep heat maps",
-            title: "Count where each play's rollouts put tiles, for the board's heat map; it costs the sim about 2% of its speed",
+            label: tr!("Keep heat maps"),
+            title: tr!("Count where each play's rollouts put tiles, for the board's heat map; it costs the sim about 2% of its speed"),
             checked: current.sim_heat_map,
             onchange: move |checked| settings.write().sim_heat_map = checked,
         }
         p { class: "grid-note muted",
-            "The heat map blends each square it marks from its low color, for the squares the rollouts rarely put tiles on, to its high, for the one they put tiles on the most."
+            {tr!("The heat map blends each square it marks from its low color, for the squares the rollouts rarely put tiles on, to its high, for the one they put tiles on the most.")}
         }
         {color_rows(settings, current, &ColorSlot::HEAT)}
         CheckSetting {
-            label: "Play out the game from an empty bag",
+            label: tr!("Play out the game from an empty bag"),
             checked: current.sim_finish,
             onchange: move |checked| settings.write().sim_finish = checked,
         }
@@ -2959,8 +3194,8 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             onchange: move |checked| settings.write().show_margins = checked,
         }
         NumberSetting {
-            label: "Confidence of the ± margins",
-            title: "The plays' table shows a sim's win %, equity, and each ply's score and bingo percentage ± a margin of error: the range the true value is in with this confidence, in percent. 0 shows no margins.",
+            label: tr!("Confidence of the ± margins"),
+            title: tr!("The plays' table shows a sim's win %, equity, and each ply's score and bingo percentage ± a margin of error: the range the true value is in with this confidence, in percent. 0 shows no margins."),
             value: current.margin_confidence,
             min: 0.0,
             max: 99.9,
@@ -2968,7 +3203,7 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             onchange: move |percent: f64| settings.write().margin_confidence = percent.clamp(0.0, 99.9),
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "The order the Sim tab lists its plays in at first; a column's heading orders them by it too", "Order the plays by:" }
+            span { class: "setting-label", title: tr!("The order the Sim tab lists its plays in at first; a column's heading orders them by it too"), {tr!("Order the plays by:")} }
             select {
                 onchange: move |event| {
                     settings.write().sim_sort = match event.value().as_str() {
@@ -2977,25 +3212,25 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
                         _ => SimSort::Utility,
                     };
                 },
-                option { value: "utility", selected: current.sim_sort == SimSort::Utility, "Blended utility (the sim's ranking)" }
-                option { value: "win", selected: current.sim_sort == SimSort::Win, "Win %" }
-                option { value: "equity", selected: current.sim_sort == SimSort::Equity, "Equity" }
+                option { value: "utility", selected: current.sim_sort == SimSort::Utility, {tr!("Blended utility (the sim's ranking)")} }
+                option { value: "win", selected: current.sim_sort == SimSort::Win, {tr!("Win %")} }
+                option { value: "equity", selected: current.sim_sort == SimSort::Equity, {tr!("Equity")} }
             }
         }
         NumberSetting {
-            label: "Plies shown in the table",
-            title: "How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of that play. Settings ▸ Move generation ▸ Columns shown hides either column, and BU and It",
+            label: tr!("Plies shown in the table"),
+            title: tr!("How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of that play. Settings ▸ Move generation ▸ Columns shown hides either column, and BU and It"),
             value: current.show_plies as f64,
             min: 0.0,
             max: 10.0,
             onchange: move |plies: f64| settings.write().show_plies = plies as u32,
         }
         label { class: "setting-row",
-            span { class: "setting-label", title: "Each ply's mean score and bingo chance", "Plies' statistics:" }
+            span { class: "setting-label", title: tr!("Each ply's mean score and bingo chance"), {tr!("Plies' statistics:")} }
             select {
                 onchange: move |event| settings.write().plies_on_click = event.value() == "click",
-                option { value: "columns", selected: !current.plies_on_click, "In their own columns" }
-                option { value: "click", selected: current.plies_on_click, "Under the play clicked" }
+                option { value: "columns", selected: !current.plies_on_click, {tr!("In their own columns")} }
+                option { value: "click", selected: current.plies_on_click, {tr!("Under the play clicked")} }
             }
         }
     }
@@ -3009,15 +3244,19 @@ fn belief_setting(state: AppState, current: &Settings) -> Element {
     let lexicon = state.game_lexicon();
     let available = crate::lexicons::has_belief_network(&lexicon);
     let with_weights = crate::lexicons::belief_lexica().join(", ");
-    let title = "Guess the tiles the opponent kept with Zeroberry's belief network, a neural network trained by self-play, instead of MAGPIE's own inference. It also infers after a phony, and while the opponent holds tiles a phony they took back showed. A sim's inference and MAGPIE's own moves use it too. The Infer tab says which made each guess.";
+    let title = tr!("Guess the tiles the opponent kept with Zeroberry's belief network, a neural network trained by self-play, instead of MAGPIE's own inference. It also infers after a phony, and while the opponent holds tiles a phony they took back showed. A sim's inference and MAGPIE's own moves use it too. The Infer tab says which made each guess.");
     let unavailable = if with_weights.is_empty() {
-        format!("No belief network for {lexicon}: none is downloaded with any lexicon.")
+        tr!(
+            "No belief network for {lexicon}: none is downloaded with any lexicon.",
+            lexicon
+        )
     } else {
-        format!("No belief network for {lexicon}: Zeroberry's weights are for {with_weights} only, so MAGPIE's own inference is used.")
+        // i18n: {lexica} is a word list, or several with commas between.
+        tr!("No belief network for {lexicon}: Zeroberry's weights are for {lexica} only, so MAGPIE's own inference is used.", lexicon, lexica = with_weights)
     };
     rsx! {
         label { class: if available { "setting-row check" } else { "setting-row check unavailable" },
-            span { class: "setting-label", title: "{title}", "Infer with the belief network:" }
+            span { class: "setting-label", title: "{title}", {tr!("Infer with the belief network:")} }
             input {
                 title: if available { title.to_string() } else { unavailable.clone() },
                 r#type: "checkbox",
@@ -3029,7 +3268,8 @@ fn belief_setting(state: AppState, current: &Settings) -> Element {
         }
         p { id: "belief-setting-note", class: "grid-note muted",
             if available {
-                "{crate::belief::BELIEF_CREDIT}. Off: MAGPIE's own inference."
+                // i18n: {network} is "Zeroberry's belief network: …".
+                {tr!("{network}. Off: MAGPIE's own inference.", network = crate::belief::belief_credit())}
             } else {
                 "{unavailable}"
             }
@@ -3040,8 +3280,8 @@ fn belief_setting(state: AppState, current: &Settings) -> Element {
 fn infer_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
     rsx! {
         NumberSetting {
-            label: "Equity margin",
-            title: "The most equity the play may have given up to the best, with each rack inferred",
+            label: tr!("Equity margin"),
+            title: tr!("The most equity the play may have given up to the best, with each rack inferred"),
             value: current.infer_margin,
             min: 0.0,
             max: 100.0,
@@ -3054,33 +3294,33 @@ fn infer_settings(mut settings: Signal<Settings>, current: &Settings) -> Element
 fn infer_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
     rsx! {
         CheckSetting {
-            label: "Carry over earlier plays",
-            title: "Inference for the opponent's earlier plays is used in the current inference",
+            label: tr!("Carry over earlier plays"),
+            title: tr!("Inference for the opponent's earlier plays is used in the current inference"),
             checked: current.infer_carry,
             onchange: move |checked| settings.write().infer_carry = checked,
         }
         CheckSetting {
-            label: "Steer by a short sim",
+            label: tr!("Steer by a short sim"),
             checked: current.infer_steer,
             onchange: move |checked| settings.write().infer_steer = checked,
         }
         NumberSetting {
-            label: "Steered racks",
+            label: tr!("Steered racks"),
             value: current.steer_racks as f64,
             min: 1.0,
             max: 100000.0,
             onchange: move |count: f64| settings.write().steer_racks = count as u32,
         }
         NumberSetting {
-            label: "Steered rollouts per play",
+            label: tr!("Steered rollouts per play"),
             value: current.steer_rollouts as f64,
             min: 1.0,
             max: 100000.0,
             onchange: move |count: f64| settings.write().steer_rollouts = count as u32,
         }
         NumberSetting {
-            label: "Steer with the bag at most",
-            title: "Steer only when the bag held at most this many tiles before the play",
+            label: tr!("Steer with the bag at most"),
+            title: tr!("Steer only when the bag held at most this many tiles before the play"),
             value: current.steer_bag as f64,
             min: 0.0,
             max: 100.0,
@@ -3092,30 +3332,30 @@ fn infer_more_settings(mut settings: Signal<Settings>, current: &Settings) -> El
 fn endgame_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
     rsx! {
         NumberSetting {
-            label: "Depth (moves)",
+            label: tr!("Depth (moves)"),
             value: current.endgame_plies as f64,
             min: 1.0,
             max: 25.0,
             onchange: move |plies: f64| settings.write().endgame_plies = plies as u32,
         }
         NumberSetting {
-            label: "Lines shown",
+            label: tr!("Lines shown"),
             value: current.endgame_lines as f64,
             min: 1.0,
             max: f64::from(crate::state::ENDGAME_MAX_LINES),
             onchange: move |lines: f64| settings.write().endgame_lines = lines as u32,
         }
         NumberSetting {
-            label: "Time limit",
-            title: "In seconds; 0 means unlimited",
+            label: tr!("Time limit"),
+            title: tr!("In seconds; 0 means unlimited"),
             value: current.endgame_seconds as f64,
             min: 0.0,
             max: 86400.0,
             onchange: move |seconds: f64| settings.write().endgame_seconds = seconds as u64,
         }
         CheckSetting {
-            label: "Line column",
-            title: "Each line's moves in columns of the table; clicking a play shows its line under it either way",
+            label: tr!("Line column"),
+            title: tr!("Each line's moves in columns of the table; clicking a play shows its line under it either way"),
             checked: current.show_endgame_line,
             onchange: move |checked| settings.write().show_endgame_line = checked,
         }
@@ -3125,24 +3365,24 @@ fn endgame_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
 fn peg_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
     rsx! {
         NumberSetting {
-            label: "Time limit",
-            title: "In seconds; 0: solve completely, which can take many minutes with more than one tile in the bag",
+            label: tr!("Time limit"),
+            title: tr!("In seconds; 0: solve completely, which can take many minutes with more than one tile in the bag"),
             value: current.peg_seconds as f64,
             min: 0.0,
             max: 86400.0,
             onchange: move |seconds: f64| settings.write().peg_seconds = seconds as u64,
         }
         NumberSetting {
-            label: "Endgame depth",
-            title: "The depth of the endgames a solve searches; 0 is to the end",
+            label: tr!("Endgame depth"),
+            title: tr!("The depth of the endgames a solve searches; 0 is to the end"),
             value: current.peg_plies as f64,
             min: 0.0,
             max: 25.0,
             onchange: move |plies: f64| settings.write().peg_plies = plies as u32,
         }
         CheckSetting {
-            label: "Ignore spread",
-            title: "Look only for wins (on at first): the plays rank by win %. Off, every endgame is solved for its exact spread too, and the plays rank by win % with their average spreads breaking ties, as in a game too far gone for win % to tell the plays apart; it is slower. Analyze game always ignores spread.",
+            label: tr!("Ignore spread"),
+            title: tr!("Look only for wins (on at first): the plays rank by win %. Off, every endgame is solved for its exact spread too, and the plays rank by win % with their average spreads breaking ties, as in a game too far gone for win % to tell the plays apart; it is slower. Analyze game always ignores spread."),
             checked: current.peg_ignore_spread,
             onchange: move |checked| settings.write().peg_ignore_spread = checked,
         }
@@ -3152,14 +3392,14 @@ fn peg_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
 fn peg_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
     rsx! {
         CheckSetting {
-            label: "Pessimistic opponent",
-            title: "The opponent replies as if it could see your rack and the bag order, so a win chance is a guaranteed lower bound",
+            label: tr!("Pessimistic opponent"),
+            title: tr!("The opponent replies as if it could see your rack and the bag order, so a win chance is a guaranteed lower bound"),
             checked: current.peg_pessimistic,
             onchange: move |checked| settings.write().peg_pessimistic = checked,
         }
         CheckSetting {
-            label: "Nested lookahead",
-            title: "Solve the opponent's own pre-endgames at the leaves: better decisions, slower solves",
+            label: tr!("Nested lookahead"),
+            title: tr!("Solve the opponent's own pre-endgames at the leaves: better decisions, slower solves"),
             checked: current.peg_nested,
             onchange: move |checked| settings.write().peg_nested = checked,
         }
@@ -3168,7 +3408,7 @@ fn peg_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
 
 /// The Filter chip's tooltip, with the filter's key if it has one.
 fn filter_title(settings: &Settings) -> String {
-    let about = "Filter the list: by a square, a word's start, exchanges or how many";
+    let about = tr!("Filter the list: by a square, a word's start, exchanges or how many");
     match settings.shortcut_key("filter") {
         Some(key) => format!("{about} ({})", crate::shortcuts::display_key(&key)),
         None => about.to_string(),

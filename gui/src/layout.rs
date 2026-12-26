@@ -56,14 +56,15 @@ impl PanelId {
     }
 
     pub fn title(self) -> &'static str {
+        // i18n: The names of the window's panels, on their tabs and rails.
         match self {
-            PanelId::Scores => "Scores",
-            PanelId::History => "History",
-            PanelId::Engine => "Engine",
-            PanelId::Board => "Board",
-            PanelId::Rack => "Rack",
-            PanelId::Unseen => "Unseen tiles",
-            PanelId::Notes => "Notes",
+            PanelId::Scores => trc!("panel", "Scores"),
+            PanelId::History => trc!("panel", "History"),
+            PanelId::Engine => trc!("panel", "Engine"),
+            PanelId::Board => trc!("panel", "Board"),
+            PanelId::Rack => trc!("panel", "Rack"),
+            PanelId::Unseen => trc!("panel", "Unseen tiles"),
+            PanelId::Notes => trc!("panel", "Notes"),
         }
     }
 
@@ -213,6 +214,12 @@ pub fn engine_need(settings: &crate::state::Settings) -> u32 {
     // Settings ▸ Move generation ▸ Columns shown: each hidden gives its
     // room back.
     let shown = settings.play_columns;
+    // Some languages put a space before the percent sign.
+    let win = if crate::i18n::percent("0").contains('\u{a0}') {
+        56.0
+    } else {
+        52.0
+    };
     let widths = [
         (shown.rank, 15.0),
         (shown.score, 26.0),
@@ -220,7 +227,7 @@ pub fn engine_need(settings: &crate::state::Settings) -> u32 {
         (shown.leave_value, 44.0),
         (shown.pat, 44.0),
         (shown.equity, if margins { 40.0 + 31.0 } else { 40.0 }),
-        (shown.win, if margins { 52.0 + 38.0 } else { 52.0 }),
+        (shown.win, if margins { win + 38.0 } else { win }),
     ];
     // The play's column always shows.
     let mut text = 92.0;
@@ -954,7 +961,8 @@ mod tests {
 
     #[test]
     fn hidden_notes_give_their_share_to_the_unseen_tiles_and_take_it_back() {
-        let mut stacked = columns_of(&[&[Scores, History, Unseen, Notes], &[Engine], &[Board, Rack]]);
+        let mut stacked =
+            columns_of(&[&[Scores, History, Unseen, Notes], &[Engine], &[Board, Rack]]);
         for (slot_idx, size) in [(1, 55.0), (2, 25.0), (3, 20.0)] {
             stacked.columns[0].slots[slot_idx].size = Some(size);
         }

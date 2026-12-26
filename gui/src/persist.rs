@@ -99,7 +99,7 @@ impl crate::state::AppState {
         };
         dioxus::core::spawn_forever(async move {
             match platform::save_text_file(EXPORTED_SETTINGS, "json", text).await {
-                Ok(Some(path)) => self.note(format!("Settings exported to {path}.")),
+                Ok(Some(path)) => self.note(tr!("Settings exported to {path}.", path)),
                 Ok(None) => {}
                 Err(error) => self.report(error),
             }
@@ -114,7 +114,8 @@ impl crate::state::AppState {
     pub fn import_settings(mut self, text: &str) {
         let Some(imported) = parse_settings(text) else {
             self.report(
-                "That file doesn't hold MAGPIE's settings: choose one Export settings saved.",
+                // i18n: "Export settings" is the name of the command that saves them.
+                tr!("That file doesn't hold MAGPIE's settings: choose one Export settings saved."),
             );
             return;
         };
@@ -135,7 +136,7 @@ impl crate::state::AppState {
         self.settings.set(imported);
         // The engine's threads, tables and books as they say.
         self.reconfigure();
-        self.note("Settings imported.");
+        self.note(tr!("Settings imported."));
     }
 }
 

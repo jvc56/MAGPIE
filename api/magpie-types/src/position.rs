@@ -94,6 +94,12 @@ impl Position {
         self.board.get(row)?.get(col)?.as_ref()
     }
 
+    /// `player`'s rack as the engine reads it, letters of several characters
+    /// in brackets ("AE[NY]"); empty when unknown.
+    pub fn rack_text(&self, player: usize) -> String {
+        join_letters(&self.racks[player])
+    }
+
     pub fn is_empty(&self) -> bool {
         self.board.iter().flatten().all(Option::is_none)
     }
@@ -146,8 +152,8 @@ impl Position {
         format!(
             "{} {}/{} {}/{} {}",
             rows.join("/"),
-            join_letters(&self.racks[on_turn]),
-            join_letters(&self.racks[other]),
+            self.rack_text(on_turn),
+            self.rack_text(other),
             self.scores[on_turn],
             self.scores[other],
             self.zero_turns
@@ -580,6 +586,9 @@ mod tests {
         assert_eq!(position.tile(0, 2).unwrap().letter, "L·L");
         assert!(position.tile(0, 2).unwrap().blank);
         assert_eq!(position.racks[0], vec!["QU", "A", "?"]);
+        // Back as text, the tile stays one tile.
+        assert_eq!(position.rack_text(0), "[QU]A?");
+        assert_eq!(position.rack_text(1), "");
         assert_eq!(position.scores, [1, 2]);
     }
 
