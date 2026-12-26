@@ -174,6 +174,14 @@ typedef struct ParsedArg {
   bool is_command;
 } ParsedArg;
 
+// How one player's inferences are steered (see -isteer).
+typedef struct ConfigInferenceSteer {
+  bool enabled;
+  int racks;
+  int rollouts;
+  int max_bag;
+} ConfigInferenceSteer;
+
 struct Config {
   char *data_paths;
   // See ConfigArgs.
@@ -314,6 +322,9 @@ struct Config {
   int inference_steer_racks;
   int inference_steer_rollouts;
   int inference_steer_max_bag;
+  // The same for each autoplay player's own inferences. The -isteer options set
+  // both players; a contribute task states each player's.
+  ConfigInferenceSteer player_inference_steer[2];
   InferenceCarry *inference_carry_tables;
   EndgameResults *endgame_results;
   PegPoll *peg_poll;
@@ -655,6 +666,13 @@ uint64_t config_get_max_iterations(const Config *config) {
 
 double config_get_stop_cond_pct(const Config *config) {
   return config->stop_cond_pct;
+}
+
+int config_get_player_inference_steer_racks(const Config *config,
+                                            int player_index) {
+  const ConfigInferenceSteer *steer =
+      &config->player_inference_steer[player_index];
+  return steer->enabled ? steer->racks : 0;
 }
 
 uint64_t config_get_seed(const Config *config) { return config->seed; }
@@ -1150,8 +1168,17 @@ char *str_api_fatal(Config *config,
 // (`opening_book`, its bytes a `book` file of the claim's expected data),
 // which an earlier build cannot check; and inference carry-over (-icarry),
 // on by default in MAGPIE since it was added, is off in every task, as it was
-// before it existed, until birdtest can state it.
-#define MAGPIE_VERSION "0.2.0"
+// before it existed, until birdtest can state it. 0.3.0: a games or game_pairs
+// player may have PlayChooser choose its plays, on its movegen budget alone
+// (`play_chooser`, with the book it opens with if this contributor has it);
+// states the small tables it plays with, each pinned by the claim (`pat`,
+// `inference_temperatures`, `peg_adjust`), and has no other; and states
+// whether its inferences are steered (`inference_steer`), which they are
+// otherwise not, though this build steers by default where there are
+// temperatures. An earlier build ignores all five and would play such a player
+// as a plain static or simulating one, so a job that states any of them needs
+// this build. A weighted inference reports each leave's `share`.
+#define MAGPIE_VERSION "0.3.0"
 
 const char *config_get_magpie_version(void) { return MAGPIE_VERSION; }
 
@@ -4743,6 +4770,18 @@ void impl_rack_and_gen(Config *config, ErrorStack *error_stack) {
 
 // Inference
 
+// Gives both autoplay players the run-wide -isteer settings.
+static void config_steer_both_players(Config *config) {
+  for (int player_index = 0; player_index < 2; player_index++) {
+    config->player_inference_steer[player_index] = (ConfigInferenceSteer){
+        .enabled = config->inference_steer,
+        .racks = config->inference_steer_racks,
+        .rollouts = config->inference_steer_rollouts,
+        .max_bag = config->inference_steer_max_bag,
+    };
+  }
+}
+
 // Gives args each player's inference temperatures by bag, if any.
 static void config_set_inference_temperatures(const Config *config,
                                               InferenceArgs *args) {
@@ -6941,10 +6980,14 @@ void config_fill_autoplay_args(const Config *config,
   }
   autoplay_args->use_game_pairs = config_get_use_game_pairs(config);
   autoplay_args->inference_carry = config->inference_carry;
-  autoplay_args->inference_steer_racks =
-      config->inference_steer ? config->inference_steer_racks : 0;
-  autoplay_args->inference_steer_rollouts = config->inference_steer_rollouts;
-  autoplay_args->inference_steer_max_bag = config->inference_steer_max_bag;
+  for (int player_index = 0; player_index < 2; player_index++) {
+    const ConfigInferenceSteer *steer =
+        &config->player_inference_steer[player_index];
+    autoplay_args->inference_steer_racks[player_index] =
+        config_get_player_inference_steer_racks(config, player_index);
+    autoplay_args->inference_steer_rollouts[player_index] = steer->rollouts;
+    autoplay_args->inference_steer_max_bag[player_index] = steer->max_bag;
+  }
   autoplay_args->human_readable = config_get_human_readable(config);
   autoplay_args->print_boards = config->print_boards;
   autoplay_args->print_results = !config->contribute_task;
@@ -7016,9 +7059,10 @@ void config_fill_autoplay_args(const Config *config,
                     NULL);
     p1_inference_args.temperature = config->p1_inference_temperature;
     config_set_inference_temperatures(config, &p1_inference_args);
-    p1_inference_args.steer_racks = autoplay_args->inference_steer_racks;
-    p1_inference_args.steer_rollouts = autoplay_args->inference_steer_rollouts;
-    p1_inference_args.steer_max_bag = autoplay_args->inference_steer_max_bag;
+    p1_inference_args.steer_racks = autoplay_args->inference_steer_racks[0];
+    p1_inference_args.steer_rollouts =
+        autoplay_args->inference_steer_rollouts[0];
+    p1_inference_args.steer_max_bag = autoplay_args->inference_steer_max_bag[0];
   }
   InferenceArgs p2_inference_args = {0};
   if (config->p2_sim_with_inference) {
@@ -7028,9 +7072,10 @@ void config_fill_autoplay_args(const Config *config,
                     NULL);
     p2_inference_args.temperature = config->p2_inference_temperature;
     config_set_inference_temperatures(config, &p2_inference_args);
-    p2_inference_args.steer_racks = autoplay_args->inference_steer_racks;
-    p2_inference_args.steer_rollouts = autoplay_args->inference_steer_rollouts;
-    p2_inference_args.steer_max_bag = autoplay_args->inference_steer_max_bag;
+    p2_inference_args.steer_racks = autoplay_args->inference_steer_racks[1];
+    p2_inference_args.steer_rollouts =
+        autoplay_args->inference_steer_rollouts[1];
+    p2_inference_args.steer_max_bag = autoplay_args->inference_steer_max_bag[1];
   }
 
   // Autoplay with sims must populate the following SimArgs fields that are left
@@ -11107,6 +11152,55 @@ static void config_load_lexicon_dependent_data_internal(
   free(updated_ld_name);
 }
 
+// Prepares the loaded PAT weights for the lexica the players have now. Weights
+// that are loaded and not prepared play without an error, but not as the player
+// they were fitted for.
+static void config_prepare_pat_weights(Config *config,
+                                       ErrorStack *error_stack) {
+  // The PAT's lexicon tables (hook flexibility, floater extension sets,
+  // through tables) belong to the lexicon, so rebuild them from each
+  // player's own KWG whenever data may have changed (cheap: one walk).
+  // One weights object cannot serve two lexica: its tables would be
+  // whichever player's was prepared last, silently wrong for the other,
+  // so that combination is refused rather than approximated.
+  if (config->ld) {
+    const PATWeights *p1_pat = players_data_get_pat(config->players_data, 0);
+    const PATWeights *p2_pat = players_data_get_pat(config->players_data, 1);
+    const KWG *p1_kwg = players_data_get_kwg(config->players_data, 0);
+    const KWG *p2_kwg = players_data_get_kwg(config->players_data, 1);
+    if (p1_pat && p1_pat == p2_pat && p1_kwg != p2_kwg) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_PAT_INVALID_ROW,
+          get_formatted_string(
+              "PAT '%s' is shared by both players but the players use "
+              "different lexicons; a PAT's lexicon tables belong to one "
+              "lexicon, so give each player their own copy (e.g. the same "
+              "file under two names) or use one lexicon",
+              pat_get_name(p1_pat)));
+      return;
+    }
+    for (int player_index = 0; player_index < 2; player_index++) {
+      PATWeights *player_pat =
+          players_data_get_pat(config->players_data, player_index);
+      // Weights the players share, which are of one lexicon (see above),
+      // were prepared for the first player.
+      const bool prepared_for_first_player =
+          player_index == 1 && player_pat == p1_pat;
+      if (player_pat && !prepared_for_first_player) {
+        pat_prepare_hook_flex(
+            player_pat,
+            players_data_get_kwg(config->players_data, player_index),
+            config->ld);
+        pat_prepare_utility(player_pat, config->data_paths, config->ld,
+                            error_stack);
+        if (!error_stack_is_empty(error_stack)) {
+          return;
+        }
+      }
+    }
+  }
+}
+
 // ----- Pre-endgame adjustments (-pegadjust) -----
 
 // Applies the pre-endgame adjustment options of the command being loaded. A
@@ -13055,6 +13149,123 @@ void config_contribute_load_lexicon_and_variant(
   config_contribute_record_loaded_data(config);
 }
 
+// The small tables a player plays with: the key it names one by, the role the
+// claim pins it under, and the data it is loaded as.
+typedef struct ContributePlayerTable {
+  const char *key;
+  const char *role;
+  players_data_t type;
+} ContributePlayerTable;
+static const ContributePlayerTable contribute_player_tables[] = {
+    {CONTRIBUTE_KEY_PAT, "pat", PLAYERS_DATA_TYPE_PAT},
+    {CONTRIBUTE_KEY_INFERENCE_TEMPERATURES, "inftemp",
+     PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES},
+    {CONTRIBUTE_KEY_PEG_ADJUST, "pegadjust", PLAYERS_DATA_TYPE_PEG_ADJUST},
+};
+
+// Reads the table each player names under `table->key` into names, NULL for
+// none. A name becomes a path, and a table the claim does not pin is one
+// nothing checked: it would come from this contributor's own data. Returns
+// false, with an error pushed, for either.
+static bool contribute_read_player_table(const ContributePlayerTable *table,
+                                         const JsonValue *const players[2],
+                                         const ContributeState *state,
+                                         const char *names[2],
+                                         ErrorStack *error_stack) {
+  for (int player_index = 0; player_index < 2; player_index++) {
+    names[player_index] = NULL;
+    const JsonValue *value = json_object_get(players[player_index], table->key);
+    if (value == NULL || json_is_null(value)) {
+      continue;
+    }
+    const char *name =
+        json_get_string_or_null(players[player_index], table->key);
+    if (!name || !data_filepaths_is_safe_name(name)) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+          get_formatted_string("server sent an invalid %s", table->key));
+      return false;
+    }
+    if (!contribute_expects_file(state, table->role, name)) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+          get_formatted_string("server sent the %s %.40s without pinning its "
+                               "bytes in expected_data",
+                               table->key, name));
+      return false;
+    }
+    names[player_index] = name;
+  }
+  return true;
+}
+
+// Gives each player the tables it names, and no other: a table an earlier task
+// loaded is dropped, and so is the choice this build otherwise makes for a
+// player (PAT weights are on auto even here, and would come from whatever this
+// contributor has). The tables are a few kilobytes, so they are read again for
+// every task, which also takes up a file replaced under its name and prepares
+// the PAT weights with the win% table as it is now.
+//
+// After the lexicon's load, which the PAT weights are prepared for. `state` may
+// be NULL only when no player names a table.
+void config_contribute_load_player_tables(Config *config,
+                                          const JsonValue *player1,
+                                          const JsonValue *player2,
+                                          const ContributeState *state,
+                                          ErrorStack *error_stack) {
+  const JsonValue *const players[2] = {player1, player2};
+  bool any_changed = false;
+  bool any_pat = false;
+  for (size_t table_idx = 0;
+       table_idx <
+       sizeof(contribute_player_tables) / sizeof(contribute_player_tables[0]);
+       table_idx++) {
+    const ContributePlayerTable *table = &contribute_player_tables[table_idx];
+    config->table_auto[table->type][0] = false;
+    config->table_auto[table->type][1] = false;
+    const char *names[2];
+    if (!contribute_read_player_table(table, players, state, names,
+                                      error_stack)) {
+      break;
+    }
+    const bool any_named = names[0] != NULL || names[1] != NULL;
+    if (!any_named &&
+        !players_data_get_data(config->players_data, table->type, 0) &&
+        !players_data_get_data(config->players_data, table->type, 1)) {
+      continue;
+    }
+    any_changed = true;
+    any_pat = any_pat || (any_named && table->type == PLAYERS_DATA_TYPE_PAT);
+    players_data_evict(config->players_data, table->type);
+    if (any_named) {
+      players_data_set(config->players_data, table->type, config->data_paths,
+                       names[0], names[1], error_stack);
+    }
+    if (!error_stack_is_empty(error_stack)) {
+      break;
+    }
+  }
+  if (any_pat && error_stack_is_empty(error_stack)) {
+    // Their utility correction is built from the distribution's own win% table,
+    // whichever the player simulates with.
+    char *win_pct_name = win_pct_get_default_name(ld_get_name(config->ld));
+    if (contribute_expects_file(state, "winpct", win_pct_name)) {
+      config_prepare_pat_weights(config, error_stack);
+    } else {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+          get_formatted_string("server sent PAT weights without pinning %s, "
+                               "which they need, in expected_data",
+                               win_pct_name));
+    }
+    free(win_pct_name);
+  }
+  if (any_changed) {
+    // They still borrow the tables just dropped.
+    config_rebuild_lexical_games(config);
+  }
+}
+
 // Parses a threshold/sampling-rule name the same way the CLI's th1/th2/
 // sa1/sa2 args do (see the ARG_TOKEN_P1_THRESHOLD/ARG_TOKEN_P1_SAMPLING_RULE
 // handling below), without going through a parsed CLI arg.
@@ -13111,10 +13322,9 @@ static void config_contribute_parse_sampling_rule(const char *value,
 // simulated every move, because a null num_plies left the previous job's
 // plies in place.
 //
-// PlayChooser is reset for the same reason: birdtest has no field for -pcN
-// (it is a different move-selection algorithm from everything else here), so
-// a PlayChooser left on from an earlier manual session would otherwise govern
-// how this player plays.
+// PlayChooser is reset for the same reason, and stays off for a player that
+// does not state play_chooser: one left on from an earlier task would
+// otherwise govern how this player plays.
 static void config_contribute_reset_player_settings(Config *config,
                                                     int player_index,
                                                     ErrorStack *error_stack) {
@@ -13156,6 +13366,9 @@ static void config_contribute_reset_player_settings(Config *config,
   *(p1 ? &config->p1_play_chooser_time_ms : &config->p2_play_chooser_time_ms) =
       -1.0;
   config->play_chooser_settings[player_index] = (PlayChooserSettings){0};
+  // Steering off until a simulating player's inference_steer turns it on: this
+  // build steers by default wherever an inference has temperatures.
+  config->player_inference_steer[player_index] = (ConfigInferenceSteer){0};
   // Margin forecast off: birdtest has no field for it (-sm1/-sm2), and it
   // changes a simmed play's equity and utility, so it is reset rather than
   // left to the build's default or a contributor's -smargin.
@@ -13264,9 +13477,35 @@ static const char *const contribute_required_simmer_keys[] = {
     CONTRIBUTE_KEY_RLAMC,
 };
 
-// The key only a games or game_pairs player may state.
-static const char *const contribute_no_book_keys[] = {
-    CONTRIBUTE_KEY_OPENING_BOOK,
+// The keys only a games or game_pairs player may state. The tables would change
+// what the leaves and books made by the other job types are measured with.
+static const char *const contribute_games_only_keys[] = {
+    CONTRIBUTE_KEY_OPENING_BOOK, CONTRIBUTE_KEY_PLAY_CHOOSER,
+    CONTRIBUTE_KEY_PAT,          CONTRIBUTE_KEY_INFERENCE_TEMPERATURES,
+    CONTRIBUTE_KEY_PEG_ADJUST,   CONTRIBUTE_KEY_INFERENCE_STEER,
+};
+enum {
+  CONTRIBUTE_NUM_GAMES_ONLY_KEYS =
+      sizeof(contribute_games_only_keys) / sizeof(contribute_games_only_keys[0])
+};
+
+// The keys a player whose plays PlayChooser chooses must state: its budget,
+// what it values, and the margin it infers with where it has no temperatures.
+static const char *const contribute_required_chooser_keys[] = {
+    CONTRIBUTE_KEY_MOVEGENS_PER_MOVE,    CONTRIBUTE_KEY_WIN_PCT_MODEL,
+    CONTRIBUTE_KEY_UTILITY_W_WINPCT,     CONTRIBUTE_KEY_UTILITY_W_SPREAD,
+    CONTRIBUTE_KEY_UTILITY_SPREAD_SCALE, CONTRIBUTE_KEY_INFERENCE_MARGIN,
+};
+
+// The keys it must not, since PlayChooser decides each of them itself: a server
+// that states one thinks it does something.
+static const char *const contribute_refused_chooser_keys[] = {
+    CONTRIBUTE_KEY_MAX_ITERATIONS,  CONTRIBUTE_KEY_STOPPING_PCT,
+    CONTRIBUTE_KEY_USE_INFERENCE,   CONTRIBUTE_KEY_TIME_LIMIT_SECS,
+    CONTRIBUTE_KEY_THRESHOLD,       CONTRIBUTE_KEY_SAMPLING_RULE,
+    CONTRIBUTE_KEY_SIM_FINISH,      CONTRIBUTE_KEY_LAMC,
+    CONTRIBUTE_KEY_RLAMC,           CONTRIBUTE_KEY_MIN_PLAY_ITERATIONS,
+    CONTRIBUTE_KEY_INFERENCE_STEER, CONTRIBUTE_KEY_OPENING_BOOK,
 };
 
 // Pushes an error naming the first of `keys` that `object` leaves absent or
@@ -13875,11 +14114,135 @@ static void config_contribute_apply_solver_settings(Config *config,
   }
 }
 
+static bool contribute_states(const JsonValue *object, const char *key) {
+  const JsonValue *value = json_object_get(object, key);
+  return value != NULL && !json_is_null(value);
+}
+
+// Applies a player's inference_steer, on top of the reset's "off", which is
+// also what absent means. Each setting has the range of its -isteer option. A
+// player that turns steering on has something to steer: it simulates, infers,
+// and has inference temperatures.
+static void config_contribute_apply_inference_steer(Config *config,
+                                                    const JsonValue *player,
+                                                    int player_index,
+                                                    ErrorStack *error_stack) {
+  if (!contribute_states(player, CONTRIBUTE_KEY_INFERENCE_STEER)) {
+    return;
+  }
+  const JsonValue *steer =
+      json_object_get(player, CONTRIBUTE_KEY_INFERENCE_STEER);
+  static const char *const keys[] = {
+      CONTRIBUTE_KEY_ENABLED,
+      CONTRIBUTE_KEY_STEER_RACKS,
+      CONTRIBUTE_KEY_STEER_ROLLOUTS,
+      CONTRIBUTE_KEY_STEER_MAX_BAG,
+  };
+  static const char *const prefix = CONTRIBUTE_KEY_INFERENCE_STEER ".";
+  ConfigInferenceSteer settings = {0};
+  if (!contribute_read_enabled(steer, CONTRIBUTE_KEY_INFERENCE_STEER,
+                               &settings.enabled, error_stack) ||
+      !settings.enabled) {
+    return;
+  }
+  if (!contribute_exact_keys(steer, keys, sizeof(keys) / sizeof(keys[0]),
+                             CONTRIBUTE_KEY_INFERENCE_STEER, error_stack) ||
+      !contribute_read_int(steer, CONTRIBUTE_KEY_STEER_RACKS, prefix,
+                           INFERENCE_STEER_MIN_RACKS, INFERENCE_STEER_MAX_RACKS,
+                           &settings.racks, error_stack) ||
+      !contribute_read_int(steer, CONTRIBUTE_KEY_STEER_ROLLOUTS, prefix, 1,
+                           INFERENCE_STEER_MAX_ROLLOUTS, &settings.rollouts,
+                           error_stack) ||
+      !contribute_read_int(steer, CONTRIBUTE_KEY_STEER_MAX_BAG, prefix, 1,
+                           INFERENCE_STEER_MAX_MAX_BAG, &settings.max_bag,
+                           error_stack)) {
+    return;
+  }
+  const bool p1 = player_index == 0;
+  if ((p1 ? config->p1_sim_plies : config->p2_sim_plies) == 0 ||
+      !(p1 ? config->p1_sim_with_inference : config->p2_sim_with_inference) ||
+      !contribute_states(player, CONTRIBUTE_KEY_INFERENCE_TEMPERATURES)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+        string_duplicate("server sent a player that steers its inferences but "
+                         "has none with temperatures to steer"));
+    return;
+  }
+  config->player_inference_steer[player_index] = settings;
+}
+
+// Reads whether a player states play_chooser into *uses_play_chooser, and
+// checks that it states what such a player must and nothing PlayChooser would
+// ignore: a server that sends more thinks it does something. Returns false,
+// with an error pushed, if not.
+static bool contribute_read_play_chooser(const JsonValue *player,
+                                         bool *uses_play_chooser,
+                                         ErrorStack *error_stack) {
+  static const char *const what = "PlayChooser player";
+  *uses_play_chooser = contribute_states(player, CONTRIBUTE_KEY_PLAY_CHOOSER);
+  const bool simulates =
+      json_get_int_or(player, CONTRIBUTE_KEY_NUM_PLIES, 0) > 0;
+  if (!*uses_play_chooser) {
+    // What a server that does not know play_chooser sends for a player that has
+    // it. Played as it reads, it would be a static player.
+    if (!simulates && contribute_states(player, CONTRIBUTE_KEY_WIN_PCT_MODEL)) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+          string_duplicate("server sent a player with a win% model that "
+                           "neither simulates nor uses PlayChooser"));
+      return false;
+    }
+    return true;
+  }
+  const JsonValue *play_chooser =
+      json_object_get(player, CONTRIBUTE_KEY_PLAY_CHOOSER);
+  if (!json_is_object(play_chooser)) {
+    contribute_push_invalid("", CONTRIBUTE_KEY_PLAY_CHOOSER, error_stack);
+    return false;
+  }
+  const int size = json_object_size(play_chooser);
+  for (int member_idx = 0; member_idx < size; member_idx++) {
+    const char *key = json_object_key_at(play_chooser, member_idx);
+    if (!strings_equal(key, CONTRIBUTE_KEY_BOOK)) {
+      error_stack_push(error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+                       get_formatted_string(
+                           "server sent a %s with an unknown %s", what, key));
+      return false;
+    }
+  }
+  if (json_object_get(play_chooser, CONTRIBUTE_KEY_BOOK) == NULL) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+        get_formatted_string("server sent a %s that does not say which book",
+                             what));
+    return false;
+  }
+  if (simulates ||
+      json_get_int_or(player, CONTRIBUTE_KEY_ENDGAME_PLIES, 0) != 0 ||
+      json_get_int_or(player, CONTRIBUTE_KEY_PEG_MAX_BAG, 0) != 0) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+        get_formatted_string("server sent a %s with plies or solving of its "
+                             "own",
+                             what));
+    return false;
+  }
+  return contribute_require_keys(
+             player, contribute_required_chooser_keys,
+             sizeof(contribute_required_chooser_keys) /
+                 sizeof(contribute_required_chooser_keys[0]),
+             what, error_stack) &&
+         contribute_refuse_keys(player, contribute_refused_chooser_keys,
+                                sizeof(contribute_refused_chooser_keys) /
+                                    sizeof(contribute_refused_chooser_keys[0]),
+                                what, error_stack);
+}
+
 // Applies one player's settings from a task request's "player1"/"player2"/
 // "player" object, on top of config_contribute_reset_player_settings. Every
 // setting that can change a result must be stated (see
-// contribute_required_player_keys); the reset still runs first, so a setting
-// no request carries at all -- the PlayChooser -- is never inherited.
+// contribute_required_player_keys); the reset still runs first, so a setting a
+// request leaves out is never inherited.
 void config_contribute_apply_player_settings(Config *config,
                                              const JsonValue *player,
                                              int player_index,
@@ -13933,6 +14296,15 @@ void config_contribute_apply_player_settings(Config *config,
                                    sizeof(contribute_required_simmer_keys[0]),
                                "simulating player", error_stack)) {
     return;
+  }
+  bool uses_play_chooser = false;
+  if (!contribute_read_play_chooser(player, &uses_play_chooser, error_stack)) {
+    return;
+  }
+  if (uses_play_chooser) {
+    // No clock: the movegen budget alone limits each move.
+    *(player_index == 0 ? &config->p1_play_chooser_time_ms
+                        : &config->p2_play_chooser_time_ms) = 0.0;
   }
 
   const char *recorder =
@@ -14127,6 +14499,11 @@ void config_contribute_apply_player_settings(Config *config,
     }
   }
 
+  config_contribute_apply_inference_steer(config, player, player_index,
+                                          error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
   config_contribute_apply_solver_settings(config, player, player_index,
                                           error_stack);
 }
@@ -14191,6 +14568,9 @@ void config_contribute_reset_shared_settings(Config *config) {
   // that carried over would play the same task differently from the rest of
   // the fleet. Off until birdtest states it.
   config->inference_carry = false;
+  // As is the steering of the run-wide inferences. A player's own is its
+  // inference_steer (config_contribute_apply_inference_steer).
+  config->inference_steer = false;
 }
 
 // Applies the run-wide settings a task request states, on top of
@@ -14251,34 +14631,67 @@ void config_contribute_apply_autoplay_static_bag(Config *config,
   config->autoplay_static_bag = static_bag;
 }
 
+// Reads the opening book a games or game_pairs player names into *name, or NULL
+// for none: `opening_book`, or the `book` of its play_chooser, which is then
+// *optional. Returns false, with an error pushed, for a name that is no name.
+static bool contribute_read_book(const JsonValue *player, const char **name,
+                                 bool *optional, ErrorStack *error_stack) {
+  *name = NULL;
+  *optional = contribute_states(player, CONTRIBUTE_KEY_PLAY_CHOOSER);
+  const JsonValue *object =
+      *optional ? json_object_get(player, CONTRIBUTE_KEY_PLAY_CHOOSER) : player;
+  const char *key =
+      *optional ? CONTRIBUTE_KEY_BOOK : CONTRIBUTE_KEY_OPENING_BOOK;
+  if (!contribute_states(object, key)) {
+    return true;
+  }
+  *name = json_get_string_or_null(object, key);
+  if (!*name || !data_filepaths_is_safe_name(*name)) {
+    contribute_push_invalid(*optional ? CONTRIBUTE_KEY_PLAY_CHOOSER "." : "",
+                            key, error_stack);
+    return false;
+  }
+  return true;
+}
+
 // Applies a games or game_pairs request's opening books, after both players'
 // resets, each of which unloads the book and turns its player's off. Each
-// player may state `opening_book`, the book it opens each game with; null or
-// absent is none. The claim must pin the book's bytes (expected_data, role
-// "book"), which were checked before the task started: a book it does not pin
-// is one nothing checked, and the task is refused. MAGPIE loads one book, so
+// player may name the book it opens each game with. MAGPIE loads one book, so
 // two players with a book name the same one. Whether it was made for the
-// task's game, autoplay checks when it starts.
+// task's game is checked when autoplay starts.
+//
+// The book of a player's `opening_book` must have its bytes pinned by the claim
+// (expected_data, role "book"), which were checked before the task started: a
+// book it does not pin is one nothing checked, and the task is refused.
+//
+// PlayChooser's book is one it plays from if this contributor has it, and
+// nothing pins it: a book is too large to ask of everyone or to send. Without
+// it, or with one that cannot be read, PlayChooser simulates its first move.
 void config_contribute_apply_opening_books(Config *config,
                                            const JsonValue *player1,
                                            const JsonValue *player2,
-                                           const ContributeState *state,
+                                           ContributeState *state,
                                            ErrorStack *error_stack) {
   const JsonValue *players[2] = {player1, player2};
   bool use_book[2] = {false, false};
   const char *name = NULL;
+  bool all_optional = true;
   for (int player_index = 0; player_index < 2; player_index++) {
-    const JsonValue *value =
-        json_object_get(players[player_index], CONTRIBUTE_KEY_OPENING_BOOK);
-    if (!value || json_is_null(value)) {
-      continue;
-    }
-    const char *book = json_get_string_or_null(players[player_index],
-                                               CONTRIBUTE_KEY_OPENING_BOOK);
-    if (!book || !data_filepaths_is_safe_name(book)) {
-      error_stack_push(error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
-                       string_duplicate("server sent an invalid opening_book"));
+    const char *book = NULL;
+    bool optional = false;
+    if (!contribute_read_book(players[player_index], &book, &optional,
+                              error_stack)) {
       return;
+    }
+    if (optional) {
+      // Off for a PlayChooser without a book, which would otherwise play from
+      // the other player's.
+      config->play_chooser_settings[player_index]
+          .values[PLAY_CHOOSER_SETTING_PC_BOOK] =
+          book ? PLAY_CHOOSER_SWITCH_TRUE : PLAY_CHOOSER_SWITCH_FALSE;
+    }
+    if (!book) {
+      continue;
     }
     if (name && !strings_equal(name, book)) {
       error_stack_push(
@@ -14288,7 +14701,7 @@ void config_contribute_apply_opening_books(Config *config,
                                name, book));
       return;
     }
-    if (!contribute_expects_file(state, "book", book)) {
+    if (!optional && !contribute_expects_file(state, "book", book)) {
       error_stack_push(
           error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
           get_formatted_string("server sent the opening book %.40s without "
@@ -14297,16 +14710,30 @@ void config_contribute_apply_opening_books(Config *config,
       return;
     }
     name = book;
-    use_book[player_index] = true;
+    use_book[player_index] = !optional;
+    all_optional = all_optional && optional;
   }
   if (name) {
-    OpeningBook *book =
-        opening_book_create(config->data_paths, name, error_stack);
-    if (!book) {
+    ErrorStack *book_errors = error_stack_create();
+    OpeningBook *book = opening_book_create(
+        config->data_paths, name, all_optional ? book_errors : error_stack);
+    error_stack_destroy(book_errors);
+    if (book) {
+      config_unload_opening_book(config);
+      config->opening_book = book;
+    } else if (all_optional) {
+      char *key = get_formatted_string("book|%s", name);
+      if (contribute_first_mention(state, key)) {
+        thread_control_print_formatted(
+            config->thread_control,
+            "PlayChooser will simulate its first moves: the opening book %s is "
+            "not installed ('magpie data fetch book %s' installs it)\n",
+            name, name);
+      }
+      free(key);
+    } else {
       return;
     }
-    config_unload_opening_book(config);
-    config->opening_book = book;
   }
   config->p1_use_book = use_book[0];
   config->p2_use_book = use_book[1];
@@ -14498,6 +14925,11 @@ static char *config_contribute_games(Config *config, const JsonValue *request,
   if (!error_stack_is_empty(error_stack)) {
     return NULL;
   }
+  config_contribute_load_player_tables(config, player1, player2, state,
+                                       error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return NULL;
+  }
 
   config->seed = seed;
   config->num_threads = threads;
@@ -14532,6 +14964,19 @@ static char *config_contribute_games(Config *config, const JsonValue *request,
   if (!error_stack_is_empty(error_stack)) {
     return NULL;
   }
+  const bool uses_play_chooser = config->p1_play_chooser_time_ms >= 0.0 ||
+                                 config->p2_play_chooser_time_ms >= 0.0;
+  if (uses_play_chooser && config->multi_threading_mode !=
+                               MULTI_THREADING_MODE_INTRA_GAME_PARALLELISM) {
+    // A game per thread would hold two PlayChoosers per thread, each with
+    // tables of its own.
+    error_stack_push(error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+                     get_formatted_string(
+                         "server sent a PlayChooser player without %s %s",
+                         CONTRIBUTE_KEY_THREADING_MODE,
+                         MULTI_THREADING_MODE_INTRA_GAME_PARALLELISM_STRING));
+    return NULL;
+  }
   config_contribute_apply_autoplay_static_bag(config, request, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return NULL;
@@ -14551,7 +14996,8 @@ static char *config_contribute_games(Config *config, const JsonValue *request,
                      string_duplicate("cannot autoplay without lexicon"));
     return NULL;
   }
-  if (config->p1_sim_plies > 0 || config->p2_sim_plies > 0) {
+  if (config->p1_sim_plies > 0 || config->p2_sim_plies > 0 ||
+      uses_play_chooser) {
     config_contribute_use_win_pct(config, win_pct_model, error_stack);
     if (!error_stack_is_empty(error_stack)) {
       return NULL;
@@ -14897,7 +15343,8 @@ static char *config_contribute_opening_rack(Config *config,
   // A book would answer the racks instead of analysing them, and books are
   // made from these analyses: birdtest refuses a player with one for this job
   // type, and so does this, before loading anything.
-  if (!contribute_refuse_keys(player, contribute_no_book_keys, 1,
+  if (!contribute_refuse_keys(player, contribute_games_only_keys,
+                              CONTRIBUTE_NUM_GAMES_ONLY_KEYS,
                               "opening-rack player", error_stack)) {
     return NULL;
   }
@@ -14922,6 +15369,11 @@ static char *config_contribute_opening_rack(Config *config,
       config, contribute_shared_lexicon(lexicon, p1_lexicon), variant,
       letter_distribution, board_layout, p1_lexicon, NULL, leaves, leaves,
       table_player.use_wordmap, table_player.use_wordmap, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return NULL;
+  }
+  // This job type's player has none: refused above.
+  config_contribute_load_player_tables(config, NULL, NULL, state, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return NULL;
   }
@@ -15090,7 +15542,8 @@ static char *config_contribute_leave_gen(Config *config,
   // Nor does a leave bot open with a book, which would put the book's plays
   // in place of the ones whose leaves are measured: refused before anything
   // loads, as birdtest refuses it.
-  if (!contribute_refuse_keys(player, contribute_no_book_keys, 1,
+  if (!contribute_refuse_keys(player, contribute_games_only_keys,
+                              CONTRIBUTE_NUM_GAMES_ONLY_KEYS,
                               "leave_generation player", error_stack)) {
     return NULL;
   }
@@ -15218,6 +15671,11 @@ static char *config_contribute_leave_gen(Config *config,
       config, lexicon, variant, letter_distribution, board_layout, NULL, NULL,
       leaves_name, leaves_name, use_wordmap, use_wordmap, error_stack);
   free(leaves_name);
+  if (!error_stack_is_empty(error_stack)) {
+    return NULL;
+  }
+  // This job type's player has none: refused above.
+  config_contribute_load_player_tables(config, NULL, NULL, state, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return NULL;
   }
@@ -16531,6 +16989,7 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
+  config_steer_both_players(config);
 
   const char *new_eq_margin_movegen =
       config_get_parg_value(config, ARG_TOKEN_MOVEGEN_MARGIN, 0);
@@ -17372,48 +17831,7 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     }
   }
 
-  // The PAT's lexicon tables (hook flexibility, floater extension sets,
-  // through tables) belong to the lexicon, so rebuild them from each
-  // player's own KWG whenever data may have changed (cheap: one walk).
-  // One weights object cannot serve two lexica: its tables would be
-  // whichever player's was prepared last, silently wrong for the other,
-  // so that combination is refused rather than approximated.
-  if (config->ld) {
-    const PATWeights *p1_pat = players_data_get_pat(config->players_data, 0);
-    const PATWeights *p2_pat = players_data_get_pat(config->players_data, 1);
-    const KWG *p1_kwg = players_data_get_kwg(config->players_data, 0);
-    const KWG *p2_kwg = players_data_get_kwg(config->players_data, 1);
-    if (p1_pat && p1_pat == p2_pat && p1_kwg != p2_kwg) {
-      error_stack_push(
-          error_stack, ERROR_STATUS_PAT_INVALID_ROW,
-          get_formatted_string(
-              "PAT '%s' is shared by both players but the players use "
-              "different lexicons; a PAT's lexicon tables belong to one "
-              "lexicon, so give each player their own copy (e.g. the same "
-              "file under two names) or use one lexicon",
-              pat_get_name(p1_pat)));
-      return;
-    }
-    for (int player_index = 0; player_index < 2; player_index++) {
-      PATWeights *player_pat =
-          players_data_get_pat(config->players_data, player_index);
-      // Weights the players share, which are of one lexicon (see above),
-      // were prepared for the first player.
-      const bool prepared_for_first_player =
-          player_index == 1 && player_pat == p1_pat;
-      if (player_pat && !prepared_for_first_player) {
-        pat_prepare_hook_flex(
-            player_pat,
-            players_data_get_kwg(config->players_data, player_index),
-            config->ld);
-        pat_prepare_utility(player_pat, config->data_paths, config->ld,
-                            error_stack);
-        if (!error_stack_is_empty(error_stack)) {
-          return;
-        }
-      }
-    }
-  }
+  config_prepare_pat_weights(config, error_stack);
 }
 
 // The settings that decide how a sim's rollouts search (-lamc*, -rlamc*,
@@ -19238,6 +19656,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->inference_steer_racks = INFERENCE_STEER_DEFAULT_RACKS;
   config->inference_steer_rollouts = INFERENCE_STEER_DEFAULT_ROLLOUTS;
   config->inference_steer_max_bag = INFERENCE_STEER_DEFAULT_MAX_BAG;
+  config_steer_both_players(config);
   config->eq_margin_movegen = int_to_equity(CONFIG_DEFAULT_EQ_MARGIN);
   config->min_play_iterations = CONFIG_DEFAULT_MIN_PLAY_ITERATIONS;
   config->max_iterations = CONFIG_DEFAULT_MAX_ITERATIONS;

@@ -81,6 +81,8 @@ uint64_t stat_get_num_unique_samples(const Stat *stat) {
 
 uint64_t stat_get_num_samples(const Stat *stat) { return stat->num_samples; }
 
+bool stat_has_weights(const Stat *stat) { return stat->has_weights; }
+
 double stat_get_total_weight(const Stat *stat) {
   return stat->has_weights ? stat->total_weight : (double)stat->num_samples;
 }
