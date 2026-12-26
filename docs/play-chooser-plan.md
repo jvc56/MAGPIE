@@ -19,7 +19,7 @@ read all of this file first, then start from
 | 7. Opening book | Done | On whenever a matching book is loaded. No runs, by the owner's decision |
 | 8. Clock | Done | [What was measured](#what-step-8-measured). The even split stays, and sims now stop early with 13 or more tiles in the bag: +0.245 ± 0.066 win% a game in the replay, 3.7 standard errors, for at most 0.0015 win% lost a stop. Running on and saving time for late sims gained nothing and stay off |
 | 9. Final check | Done | [What was measured](#what-step-9-measured). The finished version is 0.410 ± 0.131 win% a side and game ahead of today's at 1 and 5 minutes a side, 3.1 standard errors. It never ran over at 5 s a side, where main did on a fifth of its clocks. A budget of generations chooses as a time limit does |
-| 10. MAGPIEdx | Not started | |
+| 10. MAGPIEdx | Done, in a draft PR into `gui-plan` | [What was checked](#what-step-10-checked). `choose` decides as autoplay does, the app's four controls reach it, and four whole games at 3 and 25 minutes a side had no overruns |
 
 Update this table in the same commit as each step's work, with the numbers that decided it.
 
@@ -1186,6 +1186,32 @@ Done on `gui-plan` in the companion PR, after step 9:
   the longer one with RLAMC on, off or automatic.
 - **Limit:** these check that the features run. They do not measure strength again,
   or against people.
+
+#### What step 10 checked
+
+The branch is `play-chooser-magpiedx`. All of this ran on one machine, through the desktop app's
+interface to the engine. The app itself was not opened, and nothing ran in a browser.
+
+**Whole games,** MAGPIE against itself in real time, CSW24, 5 threads a game, one game each:
+
+| Minutes a side | Increment | Least left at any time | Left at the end |
+|---|---|---|---|
+| 3 | none | 50.6 s | 64.7 s and 50.6 s |
+| 3 | 3 s | 49.6 s | 82.7 s and 55.5 s |
+| 25 | none | 715 s | 973 s and 715 s |
+| 25 | 10 s | 761 s | 781 s and 995 s |
+
+- **The reported decisions match the clock and the bag:** the opening book first, early stopping
+  only from 13 tiles up, LAMC at bags 5-8, nesting in the pre-endgames, and no search more than
+  0.3 s past its budget.
+- **The time goes to the late moves.** At 25 minutes most sims with 13 or more tiles in the bag
+  stopped within 15 s, and those with 5-12 took 6 to 9 minutes. About half the clock was unused at
+  the end. Step 8 measured this rule against an even split at 1 and 5 minutes, not at 25.
+- **Same choices:** at three positions, by a fixed time and on a clock, `choose` and autoplay's
+  PlayChooser give the same time and pick the same search, size and methods.
+- **Every control reaches the engine:** the contract tests check the report with RLAMC, inference,
+  the belief network and the opening book on and off, each stage's own time limit, and the
+  increment.
 
 ### Total
 
