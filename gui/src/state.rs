@@ -6,6 +6,7 @@
 //! closes.
 
 use crate::entry::{DraftTile, HeldTile, PendingBlank, TypingCursor};
+use crate::game_analysis::{SimMethod, SimPlan};
 use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -682,7 +683,8 @@ pub struct Settings {
     pub analysis_endgame_seconds: u64,
     pub analysis_peg_max_bag: u32,
     pub analysis_endgame_spread: bool,
-    pub analysis_rlamc: crate::game_analysis::AnalysisRlamc,
+    #[serde(alias = "analysisRlamc")]
+    pub analysis_method: SimPlan,
     pub analysis_rlamc_bag: u32,
     pub analysis_sized: bool,
     /// Whether Analyze game takes a turn's own sim, pre-endgame solve and
@@ -869,8 +871,7 @@ pub struct Settings {
     /// The sim's other settings (SETTINGS.md): its iteration limit (0: none),
     /// the confidence it stops at (-scondition), each play's least
     /// iterations (-minplayiterations), whether it infers first (-sinfer),
-    /// plays out the game (-sfinish) and picks its plays by LAMC (-lamc),
-    /// and when plays count as equal (-cutoff).
+    /// plays out the game (-sfinish), and when plays count as equal (-cutoff).
     pub sim_iterations: u64,
     pub sim_confidence: f64,
     pub sim_min_iterations: u32,
@@ -891,7 +892,6 @@ pub struct Settings {
     /// (-tliminfer); off, the sim gets its whole limit after inferring.
     pub sim_time_includes_inference: bool,
     pub sim_finish: bool,
-    pub sim_lamc: bool,
     pub sim_cutoff: f64,
     /// The blended utility a sim ranks its plays by and stops on: win %
     /// and the rollouts' spread (through a logistic curve of
@@ -939,15 +939,18 @@ pub struct Settings {
     /// its own settings; the first level's reply by the pre-endgame rule
     /// (-rlamcpeg); and each play's least iterations with it on, RLAMC's
     /// own default (-minplayiterations).
-    /// Whether this sim uses RLAMC: not saved, but set for each sim from
-    /// `sim_rlamc_when` and the bag (`for_sim`), or by Analyze game.
-    /// Settings saved when it was a switch of its own read it, to bring
-    /// them up to date.
+    /// Whether this sim picks its plays by LAMC (-lamc) and uses RLAMC: not
+    /// saved, but set for each sim (`use_method`) from `sim_method` and the
+    /// bag (`for_sim`), or by Analyze game. Settings saved when each was a
+    /// switch of its own read them, to bring them up to date.
+    #[serde(skip_serializing)]
+    pub sim_lamc: bool,
     #[serde(skip_serializing)]
     pub sim_rlamc: bool,
-    /// When a sim of the user's own uses RLAMC: never, with
-    /// `sim_rlamc_bag` tiles in the bag or fewer, or always.
-    pub sim_rlamc_when: crate::game_analysis::AnalysisRlamc,
+    /// The method of the user's own sims: Monte Carlo, LAMC or RLAMC, or
+    /// RLAMC only with `sim_rlamc_bag` tiles in the bag or fewer.
+    #[serde(alias = "simRlamcWhen")]
+    pub sim_method: SimPlan,
     pub sim_rlamc_bag: u32,
     pub rlamc_depth: u32,
     pub rlamc_levels: [RlamcLevel; RLAMC_LEVELS],
@@ -1033,15 +1036,16 @@ impl Default for RlamcLevel {
 }
 
 /// How a turn is searched, by Analyze game or by MAGPIE for its move: a
-/// sim's time, with RLAMC when the bag is small enough (`rlamc`, up to
-/// `rlamc_bag` tiles) and its own longer time; up to how many tiles in the
+/// sim's method (`method`, whose late game has `rlamc_bag` tiles in the bag
+/// at most) and time, RLAMC's its own and longer; up to how many tiles in the
 /// bag the pre-endgame is solved rather than simulated, and the
 /// pre-endgame's and the endgame's time (0: no limit).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TurnSearch {
     pub sim_seconds: u64,
-    pub rlamc: crate::game_analysis::AnalysisRlamc,
+    #[serde(alias = "rlamc")]
+    pub method: SimPlan,
     pub rlamc_bag: u32,
     pub rlamc_seconds: u64,
     pub peg_max_bag: u32,
@@ -1055,7 +1059,7 @@ impl Default for TurnSearch {
     fn default() -> Self {
         TurnSearch {
             sim_seconds: 10,
-            rlamc: crate::game_analysis::AnalysisRlamc::Off,
+            method: SimPlan::Mc,
             rlamc_bag: 14,
             rlamc_seconds: 60,
             peg_max_bag: 2,
@@ -1078,9 +1082,9 @@ impl TurnSearch {
         }
     }
 
-    /// Whether a sim with `bag` tiles in the bag uses RLAMC.
-    pub fn rlamc_at(&self, bag: u32) -> bool {
-        self.rlamc.uses(bag, self.rlamc_bag)
+    /// The method of a sim with `bag` tiles in the bag.
+    pub fn method_at(&self, bag: u32) -> SimMethod {
+        self.method.at(bag, self.rlamc_bag)
     }
 
     /// The time limit of a search of `kind` with `bag` tiles in the bag, in
@@ -1089,14 +1093,14 @@ impl TurnSearch {
         match kind {
             AnalysisKind::Endgame => self.endgame_seconds,
             AnalysisKind::Peg => self.peg_seconds.max(1),
-            _ if self.rlamc_at(bag) => self.rlamc_seconds.max(1),
+            _ if self.method_at(bag) == SimMethod::Rlamc => self.rlamc_seconds.max(1),
             _ => self.sim_seconds.max(1),
         }
     }
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 21;
+pub const SETTINGS_VERSION: u32 = 22;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -1223,7 +1227,7 @@ impl Settings {
             }
             // RLAMC on for sims was a switch: on, it is on always.
             if self.sim_rlamc {
-                self.sim_rlamc_when = crate::game_analysis::AnalysisRlamc::Always;
+                self.sim_method = SimPlan::Rlamc;
             }
         }
         // The heat map shows by default, Analyze game's sims' too, and
@@ -1252,7 +1256,7 @@ impl Settings {
                 self.review_seconds = 15;
             }
             if self.analysis_rlamc_bag == 14 {
-                self.analysis_rlamc = crate::game_analysis::AnalysisRlamc::Late;
+                self.analysis_method = SimPlan::McThenRlamc;
                 self.analysis_rlamc_bag = 11;
             }
         }
@@ -1275,6 +1279,16 @@ impl Settings {
                 self.rlamc_min_iterations = 1;
             }
             self.infer_belief = true;
+        }
+        // A sim's method is one choice, where LAMC was a switch of every
+        // sim's beside when each used RLAMC.
+        if self.version < 22 {
+            if self.sim_lamc {
+                self.sim_method = self.sim_method.with_lamc();
+                self.analysis_method = self.analysis_method.with_lamc();
+                self.magpie_search.method = self.magpie_search.method.with_lamc();
+            }
+            self.use_method(SimMethod::Mc);
         }
         self.version = SETTINGS_VERSION;
         self
@@ -1473,7 +1487,7 @@ impl Default for Settings {
             analysis_endgame_seconds: 300,
             analysis_peg_max_bag: 2,
             analysis_endgame_spread: true,
-            analysis_rlamc: crate::game_analysis::AnalysisRlamc::Late,
+            analysis_method: SimPlan::McThenRlamc,
             analysis_rlamc_bag: 11,
             analysis_sized: true,
             analysis_reuse_sim: true,
@@ -1578,7 +1592,7 @@ impl Default for Settings {
             plies_on_click: true,
             sim_to_iterations: DEFAULT_SIM_TO,
             sim_rlamc: false,
-            sim_rlamc_when: crate::game_analysis::AnalysisRlamc::Off,
+            sim_method: SimPlan::Mc,
             sim_rlamc_bag: 14,
             rlamc_depth: 1,
             rlamc_levels: [RlamcLevel::default(); RLAMC_LEVELS],
@@ -2050,7 +2064,7 @@ impl Settings {
     pub fn analysis_search(&self) -> TurnSearch {
         TurnSearch {
             sim_seconds: self.review_seconds,
-            rlamc: self.analysis_rlamc,
+            method: self.analysis_method,
             rlamc_bag: self.analysis_rlamc_bag,
             rlamc_seconds: self.analysis_rlamc_seconds,
             peg_max_bag: self.analysis_peg_max_bag,
@@ -2084,21 +2098,31 @@ impl Settings {
     }
 
     /// These settings for a sim of the user's own with `bag` tiles in the
-    /// bag (unknown: a full bag's worth): RLAMC on when Settings ▸
-    /// Simulation says it is, for that bag.
+    /// bag (unknown: a full bag's worth), by the method Settings ▸
+    /// Simulation has for that bag.
     pub fn for_sim(&self, bag: Option<u32>) -> Settings {
         let mut settings = self.clone();
-        settings.sim_rlamc = self
-            .sim_rlamc_when
-            .uses(bag.unwrap_or(u32::MAX), self.sim_rlamc_bag);
+        settings.use_method(
+            self.sim_method
+                .at(bag.unwrap_or(u32::MAX), self.sim_rlamc_bag),
+        );
         settings
     }
 
+    /// Has a sim with these settings use `method`: RLAMC is LAMC's choice
+    /// of the plays to sim, with rollouts that choose theirs alike.
+    pub fn use_method(&mut self, method: SimMethod) {
+        self.sim_lamc = method != SimMethod::Mc;
+        self.sim_rlamc = method == SimMethod::Rlamc;
+    }
+
     /// A sim's options for simming plays named, as a continuation or Sim
-    /// to does: never the opening book, which would replace them.
+    /// to does: never the opening book, which would replace them, nor
+    /// LAMC's search for others.
     pub fn sim_plays_options(&self) -> EngineOptions {
         let mut options = self.engine_options(AnalysisKind::Sim);
         options.insert("sbook".into(), "false".into());
+        options.insert("lamc".into(), "false".into());
         options
     }
 
@@ -5409,7 +5433,7 @@ mod tests {
 
     #[test]
     fn magpie_searches_as_analyze_game_does_unless_told_otherwise() {
-        use crate::game_analysis::{search_request, AnalysisRlamc, TurnSearchOf};
+        use crate::game_analysis::{search_request, TurnSearchOf};
         let mut settings = Settings::default();
         assert_eq!(settings.magpie_turn_search(), settings.analysis_search());
         let search = settings.magpie_turn_search();
@@ -5447,15 +5471,17 @@ mod tests {
             early.options.get("rlamc").map(String::as_str),
             Some("false")
         );
+        assert_eq!(early.options.get("lamc").map(String::as_str), Some("false"));
         let AnalysisRequest::Sim(late) =
             search_request(&settings, &search, turn(AnalysisKind::Sim, 10))
         else {
             panic!("a sim");
         };
         assert_eq!(late.options.get("rlamc").map(String::as_str), Some("true"));
+        assert_eq!(late.options.get("lamc").map(String::as_str), Some("true"));
         // Its own settings, once chosen.
         settings.magpie_own_search = true;
-        settings.magpie_search.rlamc = AnalysisRlamc::Off;
+        settings.magpie_search.method = SimPlan::Mc;
         settings.magpie_search.peg_max_bag = 0;
         let own = settings.magpie_turn_search();
         assert_eq!(own.kind(2), AnalysisKind::Sim);
@@ -5463,22 +5489,66 @@ mod tests {
     }
 
     #[test]
-    fn a_sims_rlamc_goes_by_the_bag() {
-        use crate::game_analysis::AnalysisRlamc;
+    fn a_sims_method_goes_by_the_bag() {
         let mut settings = Settings::default();
-        assert!(!settings.for_sim(Some(5)).sim_rlamc);
-        settings.sim_rlamc_when = AnalysisRlamc::Late;
+        let sent = |settings: &Settings, bag| {
+            let options = settings
+                .for_sim(bag)
+                .engine_options(AnalysisKind::Sim);
+            (options["lamc"].clone(), options["rlamc"].clone())
+        };
+        let on_off = |lamc: bool, rlamc: bool| (lamc.to_string(), rlamc.to_string());
+        assert_eq!(sent(&settings, Some(5)), on_off(false, false));
+        settings.sim_method = SimPlan::Lamc;
+        assert_eq!(sent(&settings, Some(5)), on_off(true, false));
+        settings.sim_method = SimPlan::Rlamc;
+        assert_eq!(sent(&settings, None), on_off(true, true));
+        // Plays named are simmed as they are: no search for others.
+        let named = settings.for_sim(None).sim_plays_options();
+        assert_eq!(named["lamc"], "false");
+        assert_eq!(named["rlamc"], "true");
         settings.sim_rlamc_bag = 14;
-        assert!(settings.for_sim(Some(14)).sim_rlamc);
-        assert!(!settings.for_sim(Some(15)).sim_rlamc);
-        assert!(!settings.for_sim(None).sim_rlamc);
-        settings.sim_rlamc_when = AnalysisRlamc::Always;
-        assert!(settings.for_sim(None).sim_rlamc);
-        // The switch it was, on, is on always; the switch isn't saved.
-        let older: Settings = serde_json::from_str(r#"{"version": 14, "simRlamc": true}"#).unwrap();
-        assert_eq!(older.upgraded().sim_rlamc_when, AnalysisRlamc::Always);
-        let saved = serde_json::to_string(&settings.for_sim(None)).unwrap();
-        assert!(!saved.contains("\"simRlamc\""));
+        settings.sim_method = SimPlan::McThenRlamc;
+        assert_eq!(sent(&settings, Some(14)), on_off(true, true));
+        assert_eq!(sent(&settings, Some(15)), on_off(false, false));
+        assert_eq!(sent(&settings, None), on_off(false, false));
+        settings.sim_method = SimPlan::LamcThenRlamc;
+        assert_eq!(sent(&settings, Some(15)), on_off(true, false));
+        // What each sim uses isn't saved, only the choice.
+        let saved = serde_json::to_string(&settings.for_sim(Some(5))).unwrap();
+        assert!(saved.contains("\"simMethod\":\"lamcThenRlamc\""));
+        assert!(!saved.contains("\"simRlamc\"") && !saved.contains("\"simLamc\""));
+    }
+
+    #[test]
+    fn older_settings_keep_when_they_used_lamc_and_rlamc() {
+        let methods = |json: &str| {
+            let settings = serde_json::from_str::<Settings>(json).unwrap().upgraded();
+            assert!(!settings.sim_lamc && !settings.sim_rlamc);
+            (
+                settings.sim_method,
+                settings.analysis_method,
+                settings.magpie_search.method,
+            )
+        };
+        // RLAMC when it was a switch: on, it is on always.
+        let switch = methods(r#"{"version": 14, "simRlamc": true}"#);
+        assert_eq!(switch.0, SimPlan::Rlamc);
+        // Then off, late in the game or always, with LAMC every sim's.
+        let plain = r#"{"version": 21, "simRlamcWhen": "late", "analysisRlamc": "always", "magpieSearch": {"rlamc": "off"}}"#;
+        assert_eq!(
+            methods(plain),
+            (SimPlan::McThenRlamc, SimPlan::Rlamc, SimPlan::Mc)
+        );
+        let lamc = plain.replace("21,", "21, \"simLamc\": true,");
+        assert_eq!(
+            methods(&lamc),
+            (SimPlan::LamcThenRlamc, SimPlan::Rlamc, SimPlan::Lamc)
+        );
+        assert_eq!(
+            methods(r#"{"version": 21}"#),
+            (SimPlan::Mc, SimPlan::McThenRlamc, SimPlan::Mc)
+        );
     }
 
     #[test]

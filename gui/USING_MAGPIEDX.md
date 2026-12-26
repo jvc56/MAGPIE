@@ -246,8 +246,8 @@ See [Features](#features) for how to read each tab.
    pre-endgame solves near the end, and endgame solves once the bag is
    empty. You can look at other turns while it runs.
 4. **Change how it analyzes.** Settings ▸ Analysis has Analyze game's own
-   settings: how long it sims each turn, when it uses RLAMC and for how
-   long, up to how many tiles in the bag it solves the pre-endgame, how
+   settings: how long it sims each turn, its sim method, how long it sims
+   with RLAMC, up to how many tiles in the bag it solves the pre-endgame, how
    long it spends on a pre-endgame and an endgame, and how endgames are
    graded. The sims take the rest of their settings (plies, plays,
    inference) from Settings ▸ Simulation. See [Game analysis](#game-analysis).
@@ -497,7 +497,8 @@ nearly won or lost. The table lists the plays in that order by default.
 - **Plays:** how many of the top plays are simmed.
 - **Time limit:** in seconds, or none. With no limit, the sim stops on
   its own once it is confident which play is best, or when you stop it.
-- **RLAMC:** this setting turns on deeper rollouts. See [RLAMC](#rlamc).
+- **Method:** how the sim works: MC, LAMC or RLAMC. See
+  [Sim methods](#sim-methods-mc-lamc-and-rlamc).
 
 **More**
 
@@ -517,25 +518,36 @@ nearly won or lost. The table lists the plays in that order by default.
   simulated ahead of time when the lexicon's opening book is downloaded
   (the **Book** badge in Lexicons). **Simulate** runs a fresh sim instead.
 
-### RLAMC
+### Sim methods: MC, LAMC and RLAMC
 
-**RLAMC** (recursive LAMC) is a recursive sim design to be used for the late game.
-It is a new, experimental feature with many inputs, whose defaults are
+**Method**, under the Sim tab's table (and Settings ▸ Simulation ▸ Sim
+method), chooses how a sim works:
+
+- **MC** (Monte Carlo) is the standard sim, and the default. It sims the
+  best plays by static equity, and in its rollouts each player simply makes
+  the top play by static equity.
+- **LAMC** (Locally Adaptive Monte Carlo) first searches every play for the
+  ones worth simming, so it can find a good play that static equity ranks
+  too low to be simmed. Its rollouts are MC's.
+- **RLAMC** (Recursive Locally Adaptive Monte Carlo) chooses the plays to
+  sim as LAMC does, and also makes each player's choice inside a rollout a
+  small search of its own, done from that player's point of view, with only
+  the tiles they could know about. Late in the game the top static play is
+  often incorrect, so MC's rollouts can misjudge a candidate; RLAMC is
+  slower, but its results are on average more reliable near the end of the
+  game.
+
+RLAMC is a new, experimental feature with many inputs, whose defaults are
 tuned to try and give the best performance across a variety of positions.
 
-In a standard sim's rollouts, each player simply makes the top play by
-static equity. Late in the game the top static play is often incorrect, so the rollouts can misjudge a candidate. RLAMC makes each player's
-choice inside a rollout a small search of its own, done from that player's
-point of view, with only the tiles they could know about. It is slower,
-but its results are on average more reliable near the end of the game.
-
-- **When it's used:** the Sim tab's RLAMC setting (and Settings ▸
-  Simulation ▸ Deeper rollouts) goes from **off** to **the late game**
-  (once the bag has as few tiles as you set) to **always**.
-- **Time:** RLAMC needs more time than a standard sim to settle; it gets a
-  longer time limit of its own.
-- **Analyze game** and **MAGPIE's play** have their own RLAMC settings
-  (Settings ▸ Analysis), used late in the game at first.
+- **RLAMC only late in the game:** the last two choices, such as **MC, RLAMC
+  at bag ≤ 14**, sim with MC or LAMC until the bag has as few tiles as you
+  set, and with RLAMC from then on.
+- **Time:** RLAMC needs more time than the others to settle: in the Sim tab,
+  give it a limit of a few minutes, or none. Analyze game and MAGPIE's play
+  have a longer time limit of its own for it.
+- **Analyze game** and **MAGPIE's play** have their own method (Settings ▸
+  Analysis): MC, then RLAMC late in the game, at first.
 - **Settings ▸ RLAMC** has the detailed settings, a column for each level
   of search. Most people never need to change them.
 
@@ -742,10 +754,10 @@ pre-endgame with only a few tiles left, and solves the endgame once the
 bag is empty.
 
 - **Its settings.** By default it searches with the analysis settings
-  (Settings ▸ Analysis): the same time a turn, the same RLAMC use, and
+  (Settings ▸ Analysis): the same time a turn, the same sim method, and
   the same pre-endgame and endgame solves. **MAGPIE searches its moves ▸
   With its own settings** (Settings ▸ Analysis ▸ Playing against MAGPIE)
-  gives it its own: its time a sim, with and without RLAMC, when it uses
+  gives it its own: its sim method, its time a sim, with and without
   RLAMC, and its time for a pre-endgame and an endgame. That changes how
   MAGPIE plays without changing how games are analyzed. Its sims always
   take their other settings (plies, plays, inference) from Settings ▸

@@ -5,7 +5,7 @@
 
 use crate::appearance::{BlankMark, ColorSlot, PremiumStyle, TileStyle, UnseenFont, UnseenView};
 use crate::definitions::ShowDefinitions;
-use crate::game_analysis::AnalysisRlamc;
+use crate::game_analysis::SimPlan;
 use crate::layout::NotesPlace;
 use crate::output_format::OutputFile;
 use crate::review::AutoAnalyze;
@@ -834,6 +834,7 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
                 checked: current.auto_sim,
                 onchange: move |checked| settings.write().auto_sim = checked,
             }
+            {sim_method_setting(settings, &current)}
             {plies_setting(settings, &current)}
             {sim_time_setting(settings, &current)}
             {sim_more_settings(settings, &current)}
@@ -1597,14 +1598,6 @@ fn lookup_settings(state: AppState, current: &Settings) -> Element {
 }
 
 fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
-    let rlamc_bag = current.analysis_rlamc_bag;
-    let rlamc_modes: Vec<(AnalysisRlamc, String)> = AnalysisRlamc::ALL
-        .into_iter()
-        .map(|mode| match mode {
-            AnalysisRlamc::Late => (mode, format!("Late game (bag ≤ {rlamc_bag})")),
-            _ => (mode, mode.name().to_string()),
-        })
-        .collect();
     rsx! {
         h4 { class: "settings-subhead", "Going through a game" }
         label { class: "setting-row",
@@ -1648,7 +1641,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
         }
         NumberSetting {
             label: "Seconds a simulated turn with RLAMC",
-            title: "The sim's time for each turn that uses RLAMC, which needs longer than a plain sim",
+            title: "The sim's time for each turn that uses RLAMC, which needs longer than MC or LAMC",
             value: current.analysis_rlamc_seconds as f64,
             min: 1.0,
             max: 86400.0,
@@ -1686,28 +1679,13 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
                 option { value: "spread", selected: current.analysis_endgame_spread, "Exact spread" }
             }
         }
-        label { class: "setting-row",
-            span { class: "setting-label", title: "RLAMC chooses the plays in a sim's rollouts by small searches of their own: slower, and more accurate late in the game. Its settings are in Settings ▸ RLAMC", "Deeper rollouts (RLAMC):" }
-            select {
-                onchange: move |event| {
-                    if let Some(mode) = AnalysisRlamc::ALL.into_iter().find(|mode| mode.name() == event.value()) {
-                        settings.write().analysis_rlamc = mode;
-                    }
-                },
-                for (mode, text) in rlamc_modes {
-                    option { value: "{mode.name()}", selected: mode == current.analysis_rlamc, "{text}" }
-                }
-            }
-        }
-        if current.analysis_rlamc == AnalysisRlamc::Late {
-            NumberSetting {
-                label: "Late game: tiles in the bag at most",
-                title: "The most tiles in the bag at which Analyze game's sims use RLAMC",
-                value: current.analysis_rlamc_bag as f64,
-                min: 0.0,
-                max: 100.0,
-                onchange: move |tiles: f64| settings.write().analysis_rlamc_bag = tiles as u32,
-            }
+        SimMethodSetting {
+            label: "Sim method",
+            title: "{SIM_METHOD_TITLE} RLAMC's settings are in Settings ▸ RLAMC",
+            plan: current.analysis_method,
+            bag: current.analysis_rlamc_bag,
+            onplan: move |plan| settings.write().analysis_method = plan,
+            onbag: move |tiles| settings.write().analysis_rlamc_bag = tiles,
         }
         CheckSetting {
             label: "Size each mistake: inaccuracy, mistake, blunder",
@@ -1866,14 +1844,6 @@ pub fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> El
 /// searches a turn, or with settings of its own, shown under the choice.
 fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
     let own = current.magpie_search.clone();
-    let rlamc_bag = own.rlamc_bag;
-    let rlamc_modes: Vec<(AnalysisRlamc, String)> = AnalysisRlamc::ALL
-        .into_iter()
-        .map(|mode| match mode {
-            AnalysisRlamc::Late => (mode, format!("Late game (bag ≤ {rlamc_bag})")),
-            _ => (mode, mode.name().to_string()),
-        })
-        .collect();
     rsx! {
         MagpieSearchSelect {}
         CheckSetting {
@@ -1891,33 +1861,18 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
                 max: 3600.0,
                 onchange: move |seconds: f64| settings.write().magpie_search.sim_seconds = seconds as u64,
             }
-            label { class: "setting-row",
-                span { class: "setting-label", title: "RLAMC chooses the plays in a sim's rollouts by small searches of their own: slower, and stronger late in the game", "MAGPIE's deeper rollouts (RLAMC):" }
-                select {
-                    onchange: move |event| {
-                        if let Some(mode) = AnalysisRlamc::ALL.into_iter().find(|mode| mode.name() == event.value()) {
-                            settings.write().magpie_search.rlamc = mode;
-                        }
-                    },
-                    for (mode, text) in rlamc_modes {
-                        option { value: "{mode.name()}", selected: mode == own.rlamc, "{text}" }
-                    }
-                }
+            SimMethodSetting {
+                label: "MAGPIE's sim method",
+                title: "{SIM_METHOD_TITLE}",
+                plan: own.method,
+                bag: own.rlamc_bag,
+                onplan: move |plan| settings.write().magpie_search.method = plan,
+                onbag: move |tiles| settings.write().magpie_search.rlamc_bag = tiles,
             }
-            if own.rlamc == AnalysisRlamc::Late {
-                NumberSetting {
-                    label: "Late game: tiles in the bag at most",
-                    title: "The most tiles in the bag at which MAGPIE's sims use RLAMC",
-                    value: own.rlamc_bag as f64,
-                    min: 0.0,
-                    max: 100.0,
-                    onchange: move |tiles: f64| settings.write().magpie_search.rlamc_bag = tiles as u32,
-                }
-            }
-            if own.rlamc != AnalysisRlamc::Off {
+            if own.method.has_rlamc() {
                 NumberSetting {
                     label: "MAGPIE's seconds a sim with RLAMC",
-                    title: "MAGPIE's time for a sim that uses RLAMC, which needs longer than a plain sim",
+                    title: "MAGPIE's time for a sim that uses RLAMC, which needs longer than MC or LAMC",
                     value: own.rlamc_seconds as f64,
                     min: 1.0,
                     max: 86400.0,
@@ -1955,7 +1910,7 @@ pub fn MagpieSearchSelect() -> Element {
         label { class: "setting-row",
             span {
                 class: "setting-label",
-                title: "Its sims always take the Simulation settings (plies, plays, inference, ...); this sets their time and RLAMC, and when it solves the pre-endgame and the endgame instead, and in how long",
+                title: "Its sims always take the Simulation settings (plies, plays, inference, ...); this sets their time and method, and when it solves the pre-endgame and the endgame instead, and in how long",
                 "MAGPIE searches its moves:"
             }
             select {
@@ -2107,22 +2062,15 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 max: 86400.0,
                 onset: move |seconds: f64| settings.write().sim_seconds = seconds as u64,
             }
-            PillToggle {
-                label: match current.sim_rlamc_when {
-                    AnalysisRlamc::Off => "RLAMC".to_string(),
-                    AnalysisRlamc::Late => format!("RLAMC bag ≤ {}", current.sim_rlamc_bag),
-                    AnalysisRlamc::Always => "RLAMC always".to_string(),
-                },
-                on: current.sim_rlamc_when != AnalysisRlamc::Off,
-                title: "Recursive LAMC: the plays in the sim's rollouts are chosen by small searches of their own, not by static equity. Slower, and stronger late in the game. A click goes from off to the late game (Settings ▸ Simulation sets how late) to always. Its settings are in Settings ▸ RLAMC.",
-                onclick: move |_| {
-                    let next = match settings.read().sim_rlamc_when {
-                        AnalysisRlamc::Off => AnalysisRlamc::Late,
-                        AnalysisRlamc::Late => AnalysisRlamc::Always,
-                        AnalysisRlamc::Always => AnalysisRlamc::Off,
-                    };
-                    settings.write().sim_rlamc_when = next;
-                },
+            label {
+                class: if current.sim_method == SimPlan::Mc { "value-chip method-chip" } else { "value-chip method-chip chosen" },
+                title: "{SIM_METHOD_TITLE} Settings ▸ Simulation sets how late the late game is, and Settings ▸ RLAMC has RLAMC's own settings",
+                span { class: "chip-unit", "Method" }
+                SimMethodSelect {
+                    plan: current.sim_method,
+                    bag: current.sim_rlamc_bag,
+                    onplan: move |plan| settings.write().sim_method = plan,
+                }
             }
             crate::heat_map::HeatMapChips {}
             // Plies shown under the play clicked have no columns to count.
@@ -2651,38 +2599,71 @@ fn sim_time_setting(mut settings: Signal<Settings>, current: &Settings) -> Eleme
     }
 }
 
-fn rlamc_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
-    let rlamc_bag = current.sim_rlamc_bag;
-    let rlamc_modes: Vec<(AnalysisRlamc, String)> = AnalysisRlamc::ALL
-        .into_iter()
-        .map(|mode| match mode {
-            AnalysisRlamc::Late => (mode, format!("Late game (bag ≤ {rlamc_bag})")),
-            _ => (mode, mode.name().to_string()),
-        })
-        .collect();
+/// What each sim method does, for its choices' titles.
+const SIM_METHOD_TITLE: &str = "MC (Monte Carlo) sims the best plays by static equity, and its rollouts make the top static play each turn. LAMC (Locally Adaptive Monte Carlo) first searches every play for the ones worth simming. RLAMC (Recursive LAMC) does that too, and its rollouts choose their plays by small searches of their own: slower, and stronger late in the game.";
+
+/// The choice of a sim's method (`SimPlan`): one throughout, or RLAMC once
+/// the bag has `bag` tiles or fewer.
+#[component]
+fn SimMethodSelect(plan: SimPlan, bag: u32, onplan: EventHandler<SimPlan>) -> Element {
     rsx! {
-        label { class: "setting-row",
-            span { class: "setting-label", title: "Recursive LAMC: the plays in the sim's rollouts are chosen by small searches of their own, not by static equity. Slower, and stronger late in the game. Its settings are in Settings ▸ RLAMC. Analyze game has its own, in Settings ▸ Analysis.", "Deeper rollouts (RLAMC):" }
-            select {
-                onchange: move |event| {
-                    if let Some(mode) = AnalysisRlamc::ALL.into_iter().find(|mode| mode.name() == event.value()) {
-                        settings.write().sim_rlamc_when = mode;
-                    }
-                },
-                for (mode, text) in rlamc_modes {
-                    option { value: "{mode.name()}", selected: mode == current.sim_rlamc_when, "{text}" }
+        select {
+            onchange: move |event| {
+                if let Some(plan) = SimPlan::from_key(&event.value()) {
+                    onplan.call(plan);
+                }
+            },
+            for each in SimPlan::THROUGHOUT {
+                option { key: "{each.key()}", value: "{each.key()}", selected: each == plan, "{each.name(bag)}" }
+            }
+            optgroup { label: "RLAMC late in the game",
+                for each in SimPlan::LATE_RLAMC {
+                    option { key: "{each.key()}", value: "{each.key()}", selected: each == plan, "{each.name(bag)}" }
                 }
             }
         }
-        if current.sim_rlamc_when == AnalysisRlamc::Late {
+    }
+}
+
+/// A sim's method, and under it, when it changes late in the game, how
+/// late that is.
+#[component]
+fn SimMethodSetting(
+    label: String,
+    title: String,
+    plan: SimPlan,
+    bag: u32,
+    onplan: EventHandler<SimPlan>,
+    onbag: EventHandler<u32>,
+) -> Element {
+    rsx! {
+        label { class: "setting-row",
+            span { class: "setting-label", title: "{title}", "{label}:" }
+            SimMethodSelect { plan, bag, onplan }
+        }
+        if plan.turns_late() {
             NumberSetting {
                 label: "Late game: tiles in the bag at most",
-                title: "The most tiles in the bag at which a sim uses RLAMC",
-                value: current.sim_rlamc_bag as f64,
+                title: "The most tiles in the bag at which these sims use RLAMC",
+                value: bag as f64,
                 min: 0.0,
                 max: 100.0,
-                onchange: move |tiles: f64| settings.write().sim_rlamc_bag = tiles as u32,
+                onchange: move |tiles: f64| onbag.call(tiles as u32),
             }
+        }
+    }
+}
+
+/// The user's own sims' method, in Settings ▸ Simulation.
+fn sim_method_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
+    rsx! {
+        SimMethodSetting {
+            label: "Sim method",
+            title: "{SIM_METHOD_TITLE} RLAMC's settings are in Settings ▸ RLAMC. Analyze game has its own method, in Settings ▸ Analysis.",
+            plan: current.sim_method,
+            bag: current.sim_rlamc_bag,
+            onplan: move |plan| settings.write().sim_method = plan,
+            onbag: move |tiles| settings.write().sim_rlamc_bag = tiles,
         }
     }
 }
@@ -2693,7 +2674,7 @@ type LevelNumber = (fn(&RlamcLevel) -> u32, fn(&mut RlamcLevel, u32));
 /// An on-or-off RLAMC setting per level.
 type LevelFlag = (fn(&RlamcLevel) -> bool, fn(&mut RlamcLevel, bool));
 
-/// RLAMC's settings: on or off, its levels of search, the settings of the
+/// RLAMC's settings: its levels of search, the settings of the
 /// whole search, then each level's in a column of its own.
 fn rlamc_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
     let depth = (current.rlamc_depth as usize).clamp(1, RLAMC_LEVELS);
@@ -2762,7 +2743,9 @@ fn rlamc_settings(mut settings: Signal<Settings>, current: &Settings) -> Element
         ),
     ];
     rsx! {
-        {rlamc_setting(settings, current)}
+        p { class: "grid-note muted",
+            "Settings ▸ Simulation ▸ Sim method sets when your sims use RLAMC, and Settings ▸ Analysis when Analyze game's do."
+        }
         NumberSetting {
             label: "Levels of search",
             title: "A level's rollouts choose their plays by a search of the next level, 1 to 4",
@@ -2854,7 +2837,7 @@ fn rlamc_settings(mut settings: Signal<Settings>, current: &Settings) -> Element
             }
         }
         p { class: "grid-note muted",
-            "RLAMC runs with LAMC's own search sizes unless they are set, and needs more time than a plain sim: give it a time limit of a few minutes."
+            "RLAMC runs with LAMC's own search sizes unless they are set, and needs more time than MC or LAMC: give it a time limit of a few minutes."
         }
         p { class: "grid-note muted",
             "Each level searches inside the one above, so a second level can take minutes for one rollout. The time limit and Stop wait for the rollouts running to finish."
@@ -2966,12 +2949,6 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             label: "Play out the game from an empty bag",
             checked: current.sim_finish,
             onchange: move |checked| settings.write().sim_finish = checked,
-        }
-        CheckSetting {
-            label: "Select the plays by LAMC",
-            title: "Locally Adaptive Monte Carlo searches for the plays to simulate, beyond the best by static equity",
-            checked: current.sim_lamc,
-            onchange: move |checked| settings.write().sim_lamc = checked,
         }
         CheckSetting {
             label: "Show the ± margins",

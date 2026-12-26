@@ -448,7 +448,7 @@ pub fn settings_fingerprint(settings: &Settings) -> String {
         settings.analysis_peg_seconds,
         settings.analysis_endgame_seconds,
         settings.analysis_endgame_spread,
-        settings.analysis_rlamc.name(),
+        settings.analysis_method.key(),
         settings.analysis_rlamc_bag,
         settings.analysis_rlamc_seconds,
         settings.analysis_sized,

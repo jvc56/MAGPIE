@@ -98,39 +98,118 @@ pub const PEG_MAX_BAG: u32 = 4;
 /// solves only the plays that leave few enough (the engine's peg.h).
 pub const PEG_MAX_SOLVE_BAG: u32 = 7;
 
-/// When Analyze game's sims use RLAMC.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum AnalysisRlamc {
-    Off,
-    /// With `Settings::analysis_rlamc_bag` tiles or fewer in the bag.
+/// How a sim works: Monte Carlo, simming the best plays by static equity
+/// with rollouts that make the top static play; LAMC, which searches every
+/// play for the ones to sim (-lamc); or RLAMC, recursive LAMC, whose
+/// rollouts choose their plays by such searches too (-lamc and -rlamc:
+/// docs/RLAMC.md).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SimMethod {
     #[default]
-    Late,
-    Always,
+    Mc,
+    Lamc,
+    Rlamc,
 }
 
-impl AnalysisRlamc {
-    pub const ALL: [AnalysisRlamc; 3] = [
-        AnalysisRlamc::Off,
-        AnalysisRlamc::Late,
-        AnalysisRlamc::Always,
-    ];
-
+impl SimMethod {
     pub fn name(self) -> &'static str {
         match self {
-            AnalysisRlamc::Off => "Off",
-            AnalysisRlamc::Late => "Late game",
-            AnalysisRlamc::Always => "Always",
+            SimMethod::Mc => "MC",
+            SimMethod::Lamc => "LAMC",
+            SimMethod::Rlamc => "RLAMC",
+        }
+    }
+}
+
+/// The method sims use through a game: one throughout, or RLAMC late in
+/// the game, with a setting's number of tiles in the bag or fewer, and
+/// another before. It was RLAMC off, late in the game or always, whose
+/// names it reads too, with LAMC a switch of its own (Settings::upgraded).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SimPlan {
+    #[serde(alias = "off")]
+    Mc,
+    Lamc,
+    #[serde(alias = "always")]
+    Rlamc,
+    #[default]
+    #[serde(alias = "late")]
+    McThenRlamc,
+    LamcThenRlamc,
+}
+
+impl SimPlan {
+    /// Those of one method throughout.
+    pub const THROUGHOUT: [SimPlan; 3] = [SimPlan::Mc, SimPlan::Lamc, SimPlan::Rlamc];
+    /// Those that go to RLAMC late in the game.
+    pub const LATE_RLAMC: [SimPlan; 2] = [SimPlan::McThenRlamc, SimPlan::LamcThenRlamc];
+
+    /// The method before the late game.
+    fn early(self) -> SimMethod {
+        match self {
+            SimPlan::Mc | SimPlan::McThenRlamc => SimMethod::Mc,
+            SimPlan::Lamc | SimPlan::LamcThenRlamc => SimMethod::Lamc,
+            SimPlan::Rlamc => SimMethod::Rlamc,
         }
     }
 
-    /// Whether a sim with `bag` tiles in the bag uses RLAMC, with `late` the
-    /// most a late game has.
-    pub fn uses(self, bag: u32, late: u32) -> bool {
+    /// Whether it goes to RLAMC late in the game.
+    pub fn turns_late(self) -> bool {
+        SimPlan::LATE_RLAMC.contains(&self)
+    }
+
+    /// Whether any of its sims use RLAMC.
+    pub fn has_rlamc(self) -> bool {
+        self == SimPlan::Rlamc || self.turns_late()
+    }
+
+    /// A short name with `late` the most tiles a late game's bag has:
+    /// "LAMC", or "MC, RLAMC at bag ≤ 14".
+    pub fn name(self, late: u32) -> String {
+        if self.turns_late() {
+            format!("{}, RLAMC at bag ≤ {late}", self.early().name())
+        } else {
+            self.early().name().to_string()
+        }
+    }
+
+    /// Its value in a select, and in a report's settings, where those from
+    /// before LAMC was a choice keep the names they had, so that a report
+    /// made with plain Monte Carlo alone still counts.
+    pub fn key(self) -> &'static str {
         match self {
-            AnalysisRlamc::Off => false,
-            AnalysisRlamc::Late => bag <= late,
-            AnalysisRlamc::Always => true,
+            SimPlan::Mc => "Off",
+            SimPlan::Lamc => "LAMC",
+            SimPlan::Rlamc => "RLAMC",
+            SimPlan::McThenRlamc => "MC then RLAMC",
+            SimPlan::LamcThenRlamc => "LAMC then RLAMC",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<SimPlan> {
+        SimPlan::THROUGHOUT
+            .into_iter()
+            .chain(SimPlan::LATE_RLAMC)
+            .find(|plan| plan.key() == key)
+    }
+
+    /// The method of a sim with `bag` tiles in the bag, with `late` the
+    /// most a late game has.
+    pub fn at(self, bag: u32, late: u32) -> SimMethod {
+        if self.turns_late() && bag <= late {
+            SimMethod::Rlamc
+        } else {
+            self.early()
+        }
+    }
+
+    /// The same, with LAMC where it had Monte Carlo.
+    pub fn with_lamc(self) -> SimPlan {
+        match self {
+            SimPlan::Mc => SimPlan::Lamc,
+            SimPlan::McThenRlamc => SimPlan::LamcThenRlamc,
+            other => other,
         }
     }
 }
@@ -151,7 +230,7 @@ pub(crate) struct TurnSearchOf {
 
 /// The search of a turn as `search` says, Analyze game's or MAGPIE's: an
 /// endgame, a pre-endgame solve, or a sim with the Simulation settings,
-/// RLAMC when the bag is small enough (with its own longer time), and
+/// by the method `search` has for the bag (RLAMC with its own longer time), and
 /// inference unless the bag is empty or there is nothing to infer.
 pub(crate) fn search_request(
     settings: &crate::state::Settings,
@@ -168,7 +247,7 @@ pub(crate) fn search_request(
         seed,
     } = turn;
     let mut settings = settings.clone();
-    settings.sim_rlamc = search.rlamc_at(bag);
+    settings.use_method(search.method_at(bag));
     let seconds = search.seconds(kind, bag);
     match kind {
         AnalysisKind::Endgame => AnalysisRequest::Endgame(EndgameParams {
@@ -1900,9 +1979,14 @@ mod tests {
 
     #[test]
     fn late_game_rlamc_follows_the_bag() {
-        assert!(AnalysisRlamc::Late.uses(14, 14));
-        assert!(!AnalysisRlamc::Late.uses(15, 14));
-        assert!(AnalysisRlamc::Always.uses(80, 14));
-        assert!(!AnalysisRlamc::Off.uses(0, 14));
+        assert_eq!(SimPlan::McThenRlamc.at(14, 14), SimMethod::Rlamc);
+        assert_eq!(SimPlan::McThenRlamc.at(15, 14), SimMethod::Mc);
+        assert_eq!(SimPlan::LamcThenRlamc.at(15, 14), SimMethod::Lamc);
+        assert_eq!(SimPlan::Rlamc.at(80, 14), SimMethod::Rlamc);
+        assert_eq!(SimPlan::Lamc.at(0, 14), SimMethod::Lamc);
+        assert_eq!(SimPlan::Mc.at(0, 14), SimMethod::Mc);
+        for plan in SimPlan::THROUGHOUT.into_iter().chain(SimPlan::LATE_RLAMC) {
+            assert_eq!(SimPlan::from_key(plan.key()), Some(plan));
+        }
     }
 }

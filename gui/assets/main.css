@@ -2394,6 +2394,54 @@ button.value-chip:hover {
   border-color: var(--accent);
 }
 
+/* The sim's method: a select in the chip, in the accent when not plain MC. */
+.value-chip.method-chip {
+  position: relative;
+  align-items: center;
+  gap: 0;
+  padding: 0 4px 0 10px;
+}
+
+.value-chip.method-chip::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  top: calc(50% - 5px);
+  width: 5px;
+  height: 5px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+.value-chip.method-chip select {
+  -webkit-appearance: none;
+  appearance: none;
+  min-height: 24px;
+  max-width: 100%;
+  padding: 0 20px 0 6px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.value-chip.method-chip option,
+.value-chip.method-chip optgroup {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.value-chip.method-chip.chosen,
+.value-chip.method-chip:hover,
+.value-chip.method-chip:focus-within {
+  border-color: var(--accent);
+}
+
 .pill-toggle {
   min-height: 26px;
   padding: 0 11px;

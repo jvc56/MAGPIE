@@ -5,6 +5,7 @@
 //! for as long as it budgets from its time left. It decides whether to
 //! challenge the human's phonies too, unless it challenges every one.
 
+use crate::game_analysis::SimMethod;
 use crate::state::{AnalysisKind, AppState};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -43,10 +44,10 @@ pub struct Thinking {
     pub budget: u64,
     /// Tiles in the bag, when known.
     pub bag: Option<u32>,
-    /// Whether a sim infers the opponent's rack first and uses RLAMC, and
-    /// its iterations so far.
+    /// Whether a sim infers the opponent's rack first, its method, and its
+    /// iterations so far.
     pub infers: bool,
-    pub rlamc: bool,
+    pub method: SimMethod,
     pub iterations: u64,
     /// Whether it budgets its time from its clock, which it doesn't say.
     pub on_clock: bool,
@@ -890,10 +891,10 @@ impl AppState {
             clock,
             rack: Some(rack.clone()),
             inference: Some(infers),
-            // A sim's settings, RLAMC late in the game as the search says.
+            // A sim's settings, by the method the search has for the bag.
             options: {
                 let mut sim_settings = settings.clone();
-                sim_settings.sim_rlamc = search.rlamc_at(bag_or_full);
+                sim_settings.use_method(search.method_at(bag_or_full));
                 sim_settings.engine_options(AnalysisKind::Sim)
             },
         });
@@ -907,7 +908,7 @@ impl AppState {
             bag,
             infers,
             on_clock: clock.is_some(),
-            rlamc: kind == AnalysisKind::Sim && search.rlamc_at(bag_or_full),
+            method: search.method_at(bag_or_full),
             iterations: 0,
             limit_after_inference,
             inference_seconds: None,

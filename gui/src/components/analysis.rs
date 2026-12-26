@@ -218,8 +218,8 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
                 }
                 .to_string(),
             );
-            if thinking.rlamc {
-                chips.push("RLAMC".to_string());
+            if thinking.method != crate::game_analysis::SimMethod::Mc {
+                chips.push(thinking.method.name().to_string());
             }
         }
     }

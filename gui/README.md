@@ -429,8 +429,9 @@ counted, and Ctrl+T commits the top play: the endgame or PEG solve's, else
 the sim's, else the move list's. A candidate's score shows on the first square of its word.
 Moves' and Sim's settings are small fields under the results
 (Plies, Plays, and the time limit in seconds, 0 for none), each kept on
-Enter or when left, with Escape putting it back; RLAMC is a pill, green
-when on, that goes from off to the late game (bag ≤ 14 at first) to always. Clear list empties the move list until Generate (Ctrl+G) lists it
+Enter or when left, with Escape putting it back; Method chooses how a sim
+works: MC, LAMC, RLAMC, or MC or LAMC with RLAMC late in the game (bag ≤ 14
+at first). Clear list empties the move list until Generate (Ctrl+G) lists it
 again. Filter, beside More in Moves, Sim and Endgame or PEG, or Ctrl+H
 (⌃H on a Mac, where ⌘H hides the app),
 opens a box over the list, hidden until then, that keeps the plays its
@@ -648,9 +649,10 @@ sites read its files), or a GCG or CGP file's path (desktop only); a CGP pasted 
 of the window, one at a time, until closed (OK, Enter or Escape), and the
 keyboard then goes back where it was. The Settings window's RLAMC section has
 every RLAMC setting, a column per level of search; Settings ▸ Simulation ▸
-Deeper rollouts (RLAMC) has a sim use it never, in the late game (with
-up to so many tiles in the bag) or always, and the Sim tab's pill does the
-same. Analyze game has its own (Settings ▸ Analysis). [SETTINGS.md](SETTINGS.md) lists every MAGPIE setting and where the GUI
+Sim method has a sim use MC, LAMC or RLAMC, or RLAMC only in the late game
+(with up to so many tiles in the bag), and the Sim tab's Method does the
+same. RLAMC turns on both the engine's `-lamc` and `-rlamc`. Analyze game and
+MAGPIE's play have their own (Settings ▸ Analysis). [SETTINGS.md](SETTINGS.md) lists every MAGPIE setting and where the GUI
 has it.
 
 The Endgame tab lists as many lines as Lines shown asks for, while the

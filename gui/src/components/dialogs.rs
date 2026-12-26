@@ -1,3 +1,4 @@
+use crate::game_analysis::SimPlan;
 use crate::play::Seat;
 use crate::state::{AppState, Dialog};
 use dioxus::html::HasFileData;
@@ -879,15 +880,20 @@ fn magpie_search_note(settings: &crate::state::Settings) -> String {
     } else {
         format!("the endgame in up to {} s", search.endgame_seconds)
     };
-    let rlamc = match search.rlamc {
-        crate::game_analysis::AnalysisRlamc::Off => String::new(),
-        crate::game_analysis::AnalysisRlamc::Late => format!(
-            ", with RLAMC in {} s once {} tiles or fewer are in the bag",
-            search.rlamc_seconds, search.rlamc_bag
+    let method = match search.method {
+        SimPlan::Mc => String::new(),
+        SimPlan::Lamc => " with LAMC".to_string(),
+        SimPlan::Rlamc => " with RLAMC".to_string(),
+        SimPlan::McThenRlamc | SimPlan::LamcThenRlamc => format!(
+            "{}, and with RLAMC for {} s once {} tiles or fewer are in the bag",
+            if search.method == SimPlan::LamcThenRlamc {
+                " with LAMC"
+            } else {
+                ""
+            },
+            search.rlamc_seconds.max(1),
+            search.rlamc_bag
         ),
-        crate::game_analysis::AnalysisRlamc::Always => {
-            format!(", with RLAMC in {} s", search.rlamc_seconds)
-        }
     };
     let peg = format!(
         "the pre-endgame with up to {} in the bag in {} s, ",
@@ -897,13 +903,23 @@ fn magpie_search_note(settings: &crate::state::Settings) -> String {
     if settings.magpie_clock {
         return format!(
             "On clocks MAGPIE budgets each move's time from its own clock: it sims{}, and solves the pre-endgame with up to {} in the bag and the endgame.",
-            if rlamc.is_empty() { "" } else { ", with RLAMC late in the game" },
+            match search.method {
+                SimPlan::Mc => "",
+                SimPlan::Lamc => " with LAMC",
+                SimPlan::Rlamc => " with RLAMC",
+                SimPlan::McThenRlamc => ", with RLAMC late in the game",
+                SimPlan::LamcThenRlamc => " with LAMC, then RLAMC late in the game",
+            },
             crate::play::CHOOSER_PEG_MAX_BAG
         );
     }
     format!(
-        "It sims for {} s a move{rlamc}, and solves {peg}{endgame}. Change these in Settings ▸ Analysis.",
-        search.sim_seconds.max(1)
+        "It sims for {} s a move{method}, and solves {peg}{endgame}. Change these in Settings ▸ Analysis.",
+        if search.method == SimPlan::Rlamc {
+            search.rlamc_seconds.max(1)
+        } else {
+            search.sim_seconds.max(1)
+        }
     )
 }
 
