@@ -7699,6 +7699,12 @@ table.history tr.time-loss-row td {
   overflow: auto;
 }
 
+.layouts-names {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 .layouts-list button {
   width: 100%;
   text-align: left;

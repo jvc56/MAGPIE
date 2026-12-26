@@ -20,8 +20,11 @@ test("generate, choose and commit a move", async ({ page }) => {
   await page.keyboard.press("Control+Enter");
   await expect(page.locator("footer.status")).toContainText("Turn 2 of 2");
 
-  // Back through the history: a move goes to the position it was played
-  // from, with its rack. (Its notes' box is named after it too.)
+  // Back through the history, whose tab shares the engine's box: a move
+  // goes to the position it was played from, with its rack. (Its notes' box
+  // is named after it too.)
+  await tabTo(page, "History");
+  await page.keyboard.press("Enter");
   await tabTo(page, /^8D ANESTRI/);
   await page.keyboard.press("Enter");
   await expect(page.locator("footer.status")).toContainText("Turn 1 of 2");

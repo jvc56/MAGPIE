@@ -960,128 +960,128 @@ msgctxt "verb"
 msgid "Close"
 msgstr "Sluit"
 
-#: src/components/board_layouts.rs:171
+#: src/components/board_layouts.rs:172
 msgid "Layouts"
 msgstr "Bordindelingen"
 
-#: src/components/board_layouts.rs:186
+#: src/components/board_layouts.rs:187
 msgid "The standard board: change it and save it under a name of your own"
 msgstr "Het standaardbord: wijzig het en bewaar het onder een eigen naam"
 
-#: src/components/board_layouts.rs:186
+#: src/components/board_layouts.rs:187
 msgid "Open this layout to edit it"
 msgstr "Open deze bordindeling om haar te bewerken"
 
 #. after a layout's name: it has changes not saved.
-#: src/components/board_layouts.rs:195
+#: src/components/board_layouts.rs:196
 msgid "edited"
 msgstr "bewerkt"
 
-#: src/components/board_layouts.rs:202
+#: src/components/board_layouts.rs:205
 msgid "Start from a board of plain squares"
 msgstr "Begin met een bord van gewone vakjes"
 
-#: src/components/board_layouts.rs:202
+#: src/components/board_layouts.rs:205
 msgid "New blank board"
 msgstr "Nieuw leeg bord"
 
-#: src/components/board_layouts.rs:206
+#: src/components/board_layouts.rs:209
 msgid "Paint squares with"
 msgstr "Kleur vakjes met"
 
 #. then a choice: "That square only", "Left and right"…
-#: src/components/board_layouts.rs:229
+#: src/components/board_layouts.rs:232
 msgid "Each click paints"
 msgstr "Elke klik kleurt"
 
-#: src/components/board_layouts.rs:243
+#: src/components/board_layouts.rs:246
 msgid "Take back the last stroke (Ctrl+Z)"
 msgstr "Maak de laatste streek ongedaan (Ctrl+Z)"
 
-#: src/components/board_layouts.rs:243
+#: src/components/board_layouts.rs:246
 msgid "Undo"
 msgstr "Herstel"
 
-#: src/components/board_layouts.rs:246
+#: src/components/board_layouts.rs:249
 msgid "Make every square plain"
 msgstr "Maak elk vakje gewoon"
 
-#: src/components/board_layouts.rs:252 src/components/choices.rs:846 src/components/choices.rs:1494
+#: src/components/board_layouts.rs:255 src/components/choices.rs:846 src/components/choices.rs:1494
 msgctxt "verb"
 msgid "Clear"
 msgstr "Wis"
 
-#: src/components/board_layouts.rs:260
+#: src/components/board_layouts.rs:263
 msgid "Board layout: click or drag to paint squares, or use the arrow keys and Space; 0 to 8 choose what to paint"
 msgstr "Bordindeling: klik of sleep om vakjes te kleuren, of gebruik de pijltoetsen en spatie; 0 tot 8 kiezen waarmee je kleurt"
 
 #. a board layout's name.
-#: src/components/board_layouts.rs:362
+#: src/components/board_layouts.rs:365
 msgctxt "board layout"
 msgid "Name"
 msgstr "Naam"
 
-#: src/components/board_layouts.rs:369
+#: src/components/board_layouts.rs:372
 msgid "my-board"
 msgstr "mijn-bord"
 
-#: src/components/board_layouts.rs:388
+#: src/components/board_layouts.rs:391
 msgid "Delete the layout {name}"
 msgstr "Verwijder de bordindeling {name}"
 
-#: src/components/board_layouts.rs:390
+#: src/components/board_layouts.rs:393
 msgid "Delete…"
 msgstr "Verwijder…"
 
-#: src/components/board_layouts.rs:396
+#: src/components/board_layouts.rs:399
 msgid "Start a new game on this board"
 msgstr "Begin een nieuwe partij op dit bord"
 
-#: src/components/board_layouts.rs:396
+#: src/components/board_layouts.rs:399
 msgid "Save the layout to play on it"
 msgstr "Bewaar de bordindeling om erop te spelen"
 
-#: src/components/board_layouts.rs:402
+#: src/components/board_layouts.rs:405
 msgid "New game on it…"
 msgstr "Nieuwe partij erop…"
 
-#: src/components/board_layouts.rs:408
+#: src/components/board_layouts.rs:411
 msgid "This layout has changes that aren't saved."
 msgstr "Deze bordindeling heeft wijzigingen die niet bewaard zijn."
 
-#: src/components/board_layouts.rs:408
+#: src/components/board_layouts.rs:411
 msgid "Discard them"
 msgstr "Gooi ze weg"
 
-#: src/components/board_layouts.rs:409
+#: src/components/board_layouts.rs:412
 msgid "Delete {name}? Saved games on it won't open without it."
 msgstr "{name} verwijderen? Bewaarde partijen erop gaan zonder deze indeling niet open."
 
-#: src/components/board_layouts.rs:409 src/components/lexicons.rs:864
+#: src/components/board_layouts.rs:412 src/components/lexicons.rs:864
 msgid "Delete"
 msgstr "Verwijder"
 
-#: src/components/board_layouts.rs:410
+#: src/components/board_layouts.rs:413
 msgid "You already have a layout named {name}."
 msgstr "Je hebt al een bordindeling met de naam {name}."
 
-#: src/components/board_layouts.rs:410
+#: src/components/board_layouts.rs:413
 msgid "Replace it"
 msgstr "Vervang haar"
 
-#: src/components/board_layouts.rs:415 src/components/dialogs.rs:275 src/components/dialogs.rs:463 src/components/dialogs.rs:539 src/components/dialogs.rs:563 src/components/dialogs.rs:604 src/components/dialogs.rs:654 src/components/dialogs.rs:827 src/components/dialogs.rs:1272 src/components/lexicons.rs:108 src/components/lexicons.rs:1022 src/components/new_game.rs:211
+#: src/components/board_layouts.rs:418 src/components/dialogs.rs:275 src/components/dialogs.rs:463 src/components/dialogs.rs:539 src/components/dialogs.rs:563 src/components/dialogs.rs:604 src/components/dialogs.rs:654 src/components/dialogs.rs:827 src/components/dialogs.rs:1272 src/components/lexicons.rs:108 src/components/lexicons.rs:1022 src/components/new_game.rs:211
 msgid "Cancel"
 msgstr "Annuleer"
 
-#: src/components/board_layouts.rs:440
+#: src/components/board_layouts.rs:443
 msgid "Saved {name}."
 msgstr "{name} bewaard."
 
-#: src/components/board_layouts.rs:443
+#: src/components/board_layouts.rs:446
 msgid "You are playing MAGPIE on {name}: save changes to it under another name."
 msgstr "Je speelt tegen MAGPIE op {name}: bewaar wijzigingen onder een andere naam."
 
-#: src/components/board_layouts.rs:444
+#: src/components/board_layouts.rs:447
 msgid "A game open in a tab is on {name}: saved changes show on its board, and its next move is scored by them."
 msgstr "Een partij in een open tabblad is op {name}: bewaarde wijzigingen verschijnen op het bord ervan, en de volgende zet wordt ermee geteld."
 
@@ -9087,28 +9087,33 @@ msgstr "Naar rechts"
 msgid "Hide column"
 msgstr "Verberg kolom"
 
-#: src/play_columns.rs:459
-msgid "Hidden columns"
-msgstr "Verborgen kolommen"
-
-#: src/play_columns.rs:460
-msgid "Hidden columns:"
-msgstr "Verborgen kolommen:"
-
 #. {column} is a column's name: Score, Equity…
-#: src/play_columns.rs:467
+#: src/play_columns.rs:450
 msgid "Show the {column} column"
 msgstr "Toon de kolom {column}"
 
-#: src/play_columns.rs:468
+#. {label} is a column's heading, as BU, and {column} its name in full, as "Blended utility".
+#: src/play_columns.rs:453
+msgid "Show the {label} column ({column})"
+msgstr "Toon de kolom {label} ({column})"
+
+#: src/play_columns.rs:475
+msgid "Hidden columns"
+msgstr "Verborgen kolommen"
+
+#: src/play_columns.rs:476
+msgid "Hidden columns:"
+msgstr "Verborgen kolommen:"
+
+#: src/play_columns.rs:483
 msgid "{column}: click to show its column. Right-click a heading to hide one, or drag it to move it"
 msgstr "{column}: klik om de kolom te tonen. Rechtsklik op een kop om een kolom te verbergen, of sleep hem om haar te verplaatsen"
 
-#: src/play_columns.rs:480
+#: src/play_columns.rs:495
 msgid "Put the Moves and Sim lists' columns back in their first order, with the ones shown at first"
 msgstr "Zet de kolommen van de lijsten Zetten en Sim terug in hun eerste volgorde, met de kolommen die eerst getoond werden"
 
-#: src/play_columns.rs:482
+#: src/play_columns.rs:497
 msgid "Reset columns"
 msgstr "Herstel kolommen"
 
