@@ -663,9 +663,10 @@ finish at 4 positions, which changes nothing here.
 solves stopped at the same time differ about as often, 6 in 288.
 
 **Memory:** 8 and 12 bag-3 positions at once ran out at a cap of 10 GB. One position took 0.7
-to 1 GB as a rule and up to 2.5 GB, late in its playouts. #1158 later traced most of it to the solver's cache of
-pruned word graphs, which had no limit in bytes, and removes it with the same results. One
-process a position, at most 10 at once, stayed within 15 GB.
+to 1 GB as a rule and up to 2.5 GB, late in its playouts. One process a position, at most 10 at
+once, stayed within 15 GB. #1158 later traced most of the memory to the solver's cache of pruned
+word graphs, which had no limit in bytes, and removed it with the same results. It was merged on
+2026-12-26 and is in this branch; steps 1-8 ran without it.
 
 ### 3. Inference (about 3 hours)
 
@@ -1116,8 +1117,8 @@ explained before this PR is marked ready.
 Done on `gui-plan` in the companion PR, after step 9:
 
 - Bring main in, and close the gaps listed in "Making it all work in MAGPIEdx".
-- **#1158 first.** Nesting fills a cache that can outgrow the browser's 1 GB, so the companion PR
-  waits for #1158, or says that it must be merged after it.
+- **#1158 comes in with main.** Without it, nesting fills a cache that can outgrow the browser's
+  1 GB.
 - **Same choices:** at the same positions, with the same settings and time,
   `choose` and autoplay's PlayChooser must make the same decisions.
 - **Every feature reaches the app:** through the app's own interface to the engine,
