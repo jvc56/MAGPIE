@@ -4,9 +4,7 @@
 #include "contribute_players_test.h"
 
 #include "../src/compat/ctime.h"
-#include "../src/def/autoplay_defs.h"
 #include "../src/def/contribute_defs.h"
-#include "../src/def/inference_defs.h"
 #include "../src/def/play_chooser_setting_defs.h"
 #include "../src/def/players_data_defs.h"
 #include "../src/def/thread_control_defs.h"
@@ -143,7 +141,7 @@ static char *task_run_games(TaskRun *run, const char *run_settings,
       "\"sim_cutoff\": 0.005, \"autoplay_static_bag\": 0, "
       "\"player1\": %s, \"player2\": %s}",
       run_settings, player1, player2);
-  JsonValue *request = json_parse(text, run->error_stack);
+  const JsonValue *request = json_parse(text, run->error_stack);
   free(text);
   assert(error_stack_is_empty(run->error_stack));
   char *result = NULL;
@@ -217,7 +215,7 @@ static void test_play_chooser_plays_as_the_command_line_does(void) {
   assert_strings_equal(result, cli_result);
   free(cli_result);
 
-  JsonValue *parsed = json_parse(result, run.error_stack);
+  const JsonValue *parsed = json_parse(result, run.error_stack);
   assert(error_stack_is_empty(run.error_stack));
   const JsonValue *positions =
       json_object_get(parsed, CONTRIBUTE_KEY_POSITIONS);
@@ -350,7 +348,7 @@ static void test_only_games_players_have_these_settings(void) {
           "\"bingo_bonus\": 50, \"sim_cutoff\": 0.005, "
           "\"racks\": [\"AEINRST\"], \"player\": {%s%s}",
           settings[setting_idx], &STATIC_PLAYER("")[1]);
-      JsonValue *request = json_parse(text, run.error_stack);
+      const JsonValue *request = json_parse(text, run.error_stack);
       free(text);
       assert(error_stack_is_empty(run.error_stack));
       char *result = NULL;

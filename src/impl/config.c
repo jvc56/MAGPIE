@@ -11155,7 +11155,7 @@ static void config_load_lexicon_dependent_data_internal(
 // Prepares the loaded PAT weights for the lexica the players have now. Weights
 // that are loaded and not prepared play without an error, but not as the player
 // they were fitted for.
-static void config_prepare_pat_weights(Config *config,
+static void config_prepare_pat_weights(const Config *config,
                                        ErrorStack *error_stack) {
   // The PAT's lexicon tables (hook flexibility, floater extension sets,
   // through tables) belong to the lexicon, so rebuild them from each
