@@ -298,7 +298,7 @@ settings as Analyze game (Settings ▸ Analysis). See
    edit, with MAGPIE's racks shown, but you won't be able to resume playing.
 
 During the game, MAGPIE's racks stay hidden, and the Moves tab hides the
-plays' ranks and equity. With **Don't mark my phonies**
+plays' ranks and equity. With **Allow user phonies**
 on (the default), nothing tells you a play is a phony: MAGPIE decides
 whether to challenge it.
 
@@ -777,7 +777,7 @@ bag is empty.
 - **Timed**, MAGPIE budgets each move's time from its own clock, and of
   those settings only the sim method, and when it goes to RLAMC, still
   counts.
-- **Phonies.** With **Don't mark my phonies** on, MAGPIE decides whether
+- **Phonies.** With **Allow user phonies** on, MAGPIE decides whether
   to challenge your phonies, judging from the tiles you played; it lets a
   phony stand when that is worth more to it. Turn the setting off and it
   challenges every phony.

@@ -1729,7 +1729,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
         }
         h4 { class: "settings-subhead", "Playing against MAGPIE" }
         CheckSetting {
-            label: "Don't mark my phonies: MAGPIE decides whether to challenge",
+            label: "Allow user phonies: MAGPIE decides whether to challenge",
             title: "Nothing says a play of yours is a phony before MAGPIE has had its say, and MAGPIE challenges one off only when that is worth more to it than letting it stand, as its play chooser judges; off, MAGPIE challenges every phony. The void rule refuses phonies either way",
             checked: current.magpie_hidden_phonies,
             onchange: move |checked| settings.write().magpie_hidden_phonies = checked,

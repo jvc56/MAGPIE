@@ -560,7 +560,7 @@ a clock that reaches 0:00 loses). New game sets these, as Settings does.
 A game lost on time ends with a row across the history (Ann lost on
 time, −10:00 on the clock), and its score cards say Winner and Lost on
 time whatever the scores; a finished game's cards keep its clocks as
-they stopped. With Don't mark my phonies (on at first; not under the
+they stopped. With Allow user phonies (on at first; not under the
 void rule, which refuses phonies) nothing says a play of yours is a
 phony, not the Moves tab either: MAGPIE decides whether to challenge it,
 as its play chooser judges, knowing only the tiles you played, and lets

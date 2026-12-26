@@ -165,6 +165,7 @@ pub fn Dialogs() -> Element {
             },
             div {
                 class: match dialog {
+                    Dialog::NewGame => "dialog new-game-dialog",
                     Dialog::Settings(_) => "dialog wide",
                     Dialog::Lexicons => "dialog lexicons-dialog",
                     Dialog::Words => "dialog words-dialog",

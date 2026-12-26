@@ -7205,6 +7205,17 @@ tr.report-turn.graph-hover > td {
 
 /* The New game dialog: a row for each choice, its name at the left, and
    what a choice opens in a panel under it. */
+.dialog.new-game-dialog {
+  /* Its top 5% down, whatever its height (at most 90%): it grows only
+     downward. The scrim pads 16px of that. */
+  align-self: flex-start;
+  margin-top: max(0px, 5vh - 16px);
+}
+
+.new-game-dialog .dialog-form {
+  flex: none;
+}
+
 .dialog-form hr {
   width: 100%;
   height: 1px;

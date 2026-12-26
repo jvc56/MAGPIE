@@ -1,5 +1,7 @@
 //! The New game dialog: the game, the players and, against MAGPIE, the
 //! clocks and how MAGPIE plays, with only the settings that apply shown.
+//! What a choice shows or hides is always below it, and the dialog's top
+//! stays put, so a button just clicked is still under the pointer.
 
 use crate::components::dialogs::{
     challenge_rule_note, focus_after_dialog, BoardLayoutSelect, ChallengeRuleSelect,
@@ -84,6 +86,9 @@ pub fn NewGameDialog() -> Element {
         h2 { if state.game_tabs.read().dialog_new_tab { "New game in a new tab" } else { "New game" } }
         form {
             class: "dialog-form",
+            onmounted: move |_| {
+                document::eval(concat!(include_str!("../../assets/new-game.js"), "\nholdNewGameDialog();"));
+            },
             onsubmit: move |event| {
                 event.prevent_default();
                 started.set(true);
@@ -108,17 +113,6 @@ pub fn NewGameDialog() -> Element {
             label { class: "form-row", title: "{challenge_rule_note(&current, &current.lexicon)}",
                 "Challenge rule"
                 ChallengeRuleSelect { lexicon: current.lexicon.clone() }
-            }
-            if current.against_magpie {
-                label { class: "check-row form-indent",
-                    title: "MAGPIE decides whether to challenge a phony, knowing only the tiles you played. Off, the Moves tab marks your phonies and MAGPIE challenges every one.",
-                    input {
-                        r#type: "checkbox",
-                        checked: current.magpie_hidden_phonies,
-                        onchange: move |event| settings.write().magpie_hidden_phonies = event.checked(),
-                    }
-                    span { "Don't mark my phonies" }
-                }
             }
             hr {}
             div { class: "form-row",
@@ -148,6 +142,15 @@ pub fn NewGameDialog() -> Element {
                         chosen: current.seat,
                         onchoose: move |seat| settings.write().seat = seat,
                     }
+                }
+                label { class: "check-row form-indent",
+                    title: "On, nothing says a play of yours is a phony, and MAGPIE decides whether to challenge it, knowing only the tiles you played. Off, the Moves tab marks your phonies and MAGPIE challenges every one.",
+                    input {
+                        r#type: "checkbox",
+                        checked: current.magpie_hidden_phonies,
+                        onchange: move |event| settings.write().magpie_hidden_phonies = event.checked(),
+                    }
+                    span { "Allow user phonies" }
                 }
                 hr {}
                 div { class: "form-row",
