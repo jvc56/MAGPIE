@@ -85,7 +85,7 @@ pub fn Board() -> Element {
         if !state.settings.read().score_badges || state.draft.read().is_empty() {
             return None;
         }
-        let text = state.move_text.read().trim().to_string();
+        let text = state.typed_move_text();
         if text.is_empty() || state.known_score(&text).is_some() {
             return None;
         }
@@ -118,9 +118,10 @@ pub fn Board() -> Element {
     let distribution = state.distribution.read().clone();
     let premium_labels = state.settings.read().premium_labels;
     let premium_style = state.settings.read().premium_style;
-    // Rows lettered and columns numbered (Settings ▸ Appearance), or the
-    // usual way round.
-    let letter_rows = state.settings.read().letter_rows;
+    // Rows lettered and columns numbered (French coordinates, or Settings
+    // ▸ Appearance ▸ Label rows with letters), or the usual way round.
+    let notation = state.notation();
+    let letter_rows = notation.letter_rows(state.settings.read().letter_rows);
     let label = move |index: usize, is_row: bool| {
         crate::appearance::board_label(index, is_row, letter_rows)
     };
@@ -223,7 +224,7 @@ pub fn Board() -> Element {
     // badge covers an earlier one's on the same square.
     let badges: Vec<((usize, usize), i32)> = if !draft.is_empty() {
         let tiles: Vec<(usize, usize)> = draft.iter().map(|tile| (tile.row, tile.col)).collect();
-        let text = state.move_text.read().trim().to_string();
+        let text = state.typed_move_text();
         let scored = draft_score
             .read()
             .clone()
@@ -359,8 +360,13 @@ pub fn Board() -> Element {
     let mut squares: Vec<Square> = Vec::with_capacity(dim * dim);
     for row in 0..dim {
         for col in 0..dim {
-            // Named as its labels say: H8, or 8H with lettered rows.
-            let name = format!("{}{}", label(col, false), label(row, true));
+            // Named as its labels say: H8, or 8H with lettered rows; in
+            // French coordinates row first, as its play across: H8.
+            let name = if notation == crate::notation::Notation::French {
+                format!("{}{}", label(row, true), label(col, false))
+            } else {
+                format!("{}{}", label(col, false), label(row, true))
+            };
             let placed = position
                 .as_ref()
                 .and_then(|position| position.tile(row, col));
@@ -393,23 +399,27 @@ pub fn Board() -> Element {
                 }
                 let played_by = owner
                     .and_then(|owner| players.get(owner))
-                    .map(|player| format!(", played by {player}"))
+                    // i18n: said aloud of a tile on the board; {player} is a player's name.
+                    .map(|player| format!(", {}", tr!("played by {player}", player)))
                     .unwrap_or_default();
                 // A move's word can start on a tile already down, which
                 // then carries its score.
                 let badge = badge_at(row, col);
                 let scores = badge
-                    .map(|score| format!(", a move from here scores {score}"))
+                    // i18n: said aloud of a square; {score} is the points a move starting there scores.
+                    .map(|score| format!(", {}", tr!("a move from here scores {score}", score)))
                     .unwrap_or_default();
+                let letter = if tile.blank {
+                    // i18n: said aloud: a blank tile on the board, as the letter {letter}.
+                    tr!("{letter} (blank)", letter = tile.letter)
+                } else {
+                    tile.letter.clone()
+                };
                 Square {
                     letter: shown_letter(&tile.letter, tile.blank),
                     value: score_of(&tile.letter, tile.blank),
                     class,
-                    label: format!(
-                        "{name}: {}{}{played_by}{scores}",
-                        tile.letter,
-                        if tile.blank { " (blank)" } else { "" }
-                    ),
+                    label: format!("{name}: {letter}{played_by}{scores}"),
                     arrow: None,
                     badge,
                 }
@@ -418,11 +428,19 @@ pub fn Board() -> Element {
                 let upper = tile.letter.to_uppercase();
                 let badge = badge_at(row, col);
                 let scores = badge
-                    .map(|score| format!(", the move scores {score}"))
+                    .map(|score| format!(", {}", tr!("the move scores {score}", score)))
                     .unwrap_or_default();
                 Square {
                     value: score_of(&upper, blank),
-                    label: format!("{name}: {upper}, being placed; tap to take back{scores}"),
+                    // i18n: said aloud of a square: {square} as H8, {letter} the tile put down on it.
+                    label: format!(
+                        "{}{scores}",
+                        tr!(
+                            "{square}: {letter}, being placed; tap to take back",
+                            square = name,
+                            letter = upper
+                        )
+                    ),
                     letter: shown_letter(&upper, blank),
                     class: if blank {
                         "square tile draft blank".into()
@@ -443,18 +461,37 @@ pub fn Board() -> Element {
                     (Some(step), Some(player)) => {
                         class.push_str(&format!(" line owner-{player}"));
                         let who = players.get(player).cloned().unwrap_or_default();
-                        format!("{name}: {upper}, move {step} of the line, by {who}")
+                        // i18n: said aloud of a square: {square} as H8; {letter} a tile of a line of moves shown; {step} which move of it; {player} a player's name.
+                        tr!(
+                            "{square}: {letter}, move {step} of the line, by {player}",
+                            square = name,
+                            letter = upper,
+                            step,
+                            player = who
+                        )
                     }
                     (None, Some(player)) => {
                         class.push_str(&format!(" line owner-{player}"));
                         let who = players.get(player).cloned().unwrap_or_default();
-                        format!("{name}: {upper}, proposed for {who}")
+                        // i18n: said aloud of a square: {square} as H8; {letter} a tile of a play shown; {player} a player's name.
+                        tr!(
+                            "{square}: {letter}, proposed for {player}",
+                            square = name,
+                            letter = upper,
+                            player = who
+                        )
                     }
-                    _ => format!("{name}: {upper}, proposed"),
+                    // i18n: said aloud of a square: {square} as H8; {letter} a tile of a play shown.
+                    _ => tr!(
+                        "{square}: {letter}, proposed",
+                        square = name,
+                        letter = upper
+                    ),
                 };
                 let badge = badge_at(row, col);
                 let label = match badge {
-                    Some(score) => format!("{label}, the move scores {score}"),
+                    // i18n: said aloud of a square; {score} is the points the move scores.
+                    Some(score) => format!("{label}, {}", tr!("the move scores {score}", score)),
                     None => label,
                 };
                 Square {
@@ -473,23 +510,24 @@ pub fn Board() -> Element {
                     Bonus::None
                 };
                 let start = on_layout && (row, col) == layout.start;
-                let text = if start { "★" } else { bonus.label() };
+                let text = if start {
+                    "★"
+                } else {
+                    crate::board_layouts::bonus_label(bonus)
+                };
                 let mut class = format!("square {}", bonus.class());
                 let mut spoken = String::new();
                 if start {
                     class.push_str(" start");
-                    spoken.push_str(", start");
+                    // i18n: said aloud of the board's start square.
+                    spoken.push_str(&format!(", {}", tr!("start")));
                 }
                 if bonus != Bonus::None {
-                    spoken.push_str(&format!(", {}", bonus.name()));
+                    spoken.push_str(&format!(", {}", crate::board_layouts::bonus_name(bonus)));
                 }
                 // Without labels the color says it (when premium squares are
                 // filled), and the spoken name always does.
-                let shown = if premium_labels || text == "★" {
-                    text
-                } else {
-                    ""
-                };
+                let shown = if premium_labels || start { text } else { "" };
                 Square {
                     letter: shown.to_string(),
                     value: String::new(),
@@ -499,8 +537,10 @@ pub fn Board() -> Element {
                         class
                     },
                     label: match arrow {
-                        Some("↓") => format!("{name}{spoken}, typing down"),
-                        Some(_) => format!("{name}{spoken}, typing across"),
+                        // i18n: said aloud of the square typed on: the word goes down.
+                        Some("↓") => format!("{name}{spoken}, {}", tr!("typing down")),
+                        // i18n: said aloud of the square typed on: the word goes across.
+                        Some(_) => format!("{name}{spoken}, {}", tr!("typing across")),
                         None => format!("{name}{spoken}"),
                     },
                     arrow,
@@ -509,16 +549,24 @@ pub fn Board() -> Element {
             };
             let mut square = square;
             if let Some(Some(square_heat)) = heat.get(row * dim + col) {
-                let what = if heat_view.bingo {
-                    "a bingo"
+                let ply = heat_view.ply + 1;
+                let percent = crate::i18n::percent(&format!("{:.0}", square_heat.share * 100.0));
+                let heat_text = if heat_view.bingo {
+                    // i18n: said aloud of a square of the heat map; {ply} is a ply of the sim's rollouts, {percent} as "45%".
+                    tr!(
+                        "a bingo at ply {ply} put a tile here in {percent} of the rollouts",
+                        ply,
+                        percent
+                    )
                 } else {
-                    "the move"
+                    // i18n: said aloud of a square of the heat map; {ply} is a ply of the sim's rollouts, {percent} as "45%".
+                    tr!(
+                        "the move at ply {ply} put a tile here in {percent} of the rollouts",
+                        ply,
+                        percent
+                    )
                 };
-                square.label.push_str(&format!(
-                    ", {what} at ply {} put a tile here in {:.0}% of the rollouts",
-                    heat_view.ply + 1,
-                    square_heat.share * 100.0
-                ));
+                square.label.push_str(&format!(", {heat_text}"));
             }
             squares.push(square);
         }
@@ -559,11 +607,11 @@ pub fn Board() -> Element {
                 }
             },
             crate::heat_map::HeatMapFetcher {}
-            div { class: "board owners-{tile_owner} turn-{on_turn}{premium_class}", style: "{style}", role: "grid", "aria-label": "Board",
+            div { class: "board owners-{tile_owner} turn-{on_turn}{premium_class}", style: "{style}", role: "grid", "aria-label": tr!("Board"),
                 // Rows for assistive technology; display: contents leaves the
                 // squares in the board's own grid.
                 div { class: "board-row", role: "row",
-                    div { class: "coord corner", role: "columnheader", "aria-label": "Rows and columns" }
+                    div { class: "coord corner", role: "columnheader", "aria-label": tr!("Rows and columns") }
                     for col in 0..dim {
                         div { class: "coord col-label", key: "c{col}", role: "columnheader", {label(col, false)} }
                     }

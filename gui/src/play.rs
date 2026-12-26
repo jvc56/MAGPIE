@@ -62,9 +62,10 @@ impl Thinking {
     /// What it does, in a word: "simming", "pre-endgame", "endgame".
     pub fn doing(&self) -> &'static str {
         match self.kind {
-            AnalysisKind::Endgame => "endgame",
-            AnalysisKind::Peg => "pre-endgame",
-            _ => "simming",
+            // i18n: What MAGPIE is doing while it thinks, as "MAGPIE: endgame, 4.2s of up to 10s".
+            AnalysisKind::Endgame => trc!("MAGPIE thinking", "endgame"),
+            AnalysisKind::Peg => trc!("MAGPIE thinking", "pre-endgame"),
+            _ => trc!("MAGPIE thinking", "simming"),
         }
     }
 
@@ -80,9 +81,12 @@ impl Thinking {
 
     /// Its time so far against its limit: "4.2s of up to 10s".
     pub fn clock(&self) -> String {
+        let seconds = crate::i18n::decimal(self.elapsed, 1);
         match self.budget {
-            0 => format!("{:.1}s", self.elapsed),
-            budget => format!("{:.1}s of up to {budget}s", self.elapsed),
+            // i18n: Seconds, as "4.2s".
+            0 => tr!("{seconds}s", seconds),
+            // i18n: Seconds used of a time limit in seconds, as "4.2s of up to 10s".
+            budget => tr!("{seconds}s of up to {budget}s", seconds, budget),
         }
     }
 
@@ -107,45 +111,44 @@ impl Thinking {
 /// How MAGPIE chose a move, in a line: "a sim of 40 plays, 5 plies deep, with
 /// LAMC and your rack inferred, in 12.3s".
 pub fn describe_report(report: &ChooseReport) -> String {
-    let mut with: Vec<&str> = Vec::new();
-    let search = match report.search.as_str() {
-        "book" => "from the opening book".to_string(),
+    let mut said: Vec<String> = Vec::new();
+    match report.search.as_str() {
+        "book" => said.push(tr!("from the opening book").to_string()),
         "peg" => {
+            said.push(tr!("pre-endgame solver").to_string());
             if report.nested {
-                with.push("a second look ahead");
+                said.push(tr!("with a second look ahead").to_string());
             }
-            "the pre-endgame solver".to_string()
         }
-        "endgame" if report.solved => "the endgame, solved to the end".to_string(),
-        "endgame" => format!(
-            "the endgame, {} move{} deep",
-            report.depth,
-            if report.depth == 1 { "" } else { "s" }
-        ),
+        "endgame" if report.solved => said.push(tr!("endgame solved to the end").to_string()),
+        "endgame" => said.push(trn!(
+            "endgame solver, {n} move deep",
+            "endgame solver, {n} moves deep",
+            report.depth.max(0) as u64
+        )),
         "sim" => {
+            // i18n: A simulation of that many candidate plays, each played on for that many turns.
+            said.push(tr!(
+                "sim of {plays} plays, {plies} plies deep",
+                plays = report.plays,
+                plies = report.plies
+            ));
             if report.rlamc {
-                with.push("RLAMC");
+                said.push("RLAMC".to_string());
             } else if report.lamc {
-                with.push("LAMC");
+                said.push("LAMC".to_string());
             }
-            format!(
-                "a sim of {} plays, {} plies deep",
-                report.plays, report.plies
-            )
         }
-        _ => "by static equity, with no time to search".to_string(),
-    };
-    if report.belief {
-        with.push("your rack guessed by the belief network");
-    } else if report.inferred {
-        with.push("your rack inferred");
+        _ => said.push(tr!("by static equity, with no time to search").to_string()),
     }
-    let with = if with.is_empty() {
-        String::new()
-    } else {
-        format!(", with {}", with.join(" and "))
-    };
-    format!("{search}{with}, in {:.1}s", report.seconds)
+    if report.belief {
+        said.push(tr!("your rack guessed by the belief network").to_string());
+    } else if report.inferred {
+        said.push(tr!("your rack inferred").to_string());
+    }
+    let seconds = crate::i18n::decimal(report.seconds, 1);
+    said.push(tr!("{seconds}s", seconds));
+    said.join(", ")
 }
 
 /// A game against MAGPIE: who the human is, the challenge rule, whether
@@ -448,12 +451,15 @@ impl AppState {
         };
         self.settings.write().seat = next;
         let human_name = if settings.players[0].trim().is_empty() {
-            "You".to_string()
+            // i18n: The name of the player against MAGPIE when they give none.
+            tr!("You").to_string()
         } else {
             settings.players[0].trim().to_string()
         };
         if crate::state::same_player_names(&human_name, "MAGPIE") {
-            self.report("MAGPIE is the computer's name: choose another name for yourself.");
+            self.report(tr!(
+                "MAGPIE is the computer's name: choose another name for yourself."
+            ));
             return;
         }
         let mut names = [human_name.as_str(), "MAGPIE"];
@@ -527,9 +533,10 @@ impl AppState {
                 .as_ref()
                 .is_some_and(|record| *self.cursor.read() == record.event_count());
             self.report(if at_end {
-                "It's MAGPIE's turn."
+                tr!("It's MAGPIE's turn.")
             } else {
-                "Go to the current turn (End) to play."
+                // i18n: End is the key that goes to the current turn.
+                tr!("Go to the current turn (End) to play.")
             });
             return;
         }
@@ -558,7 +565,7 @@ impl AppState {
         let request = AnalysisRequest::Challenge(ChallengeParams {
             mv: mv.clone(),
             seconds: 0,
-            rack: Some(position.racks[session.human].concat()),
+            rack: Some(position.rack_text(session.human)),
             options: Default::default(),
         });
         self.stop_analysis();
@@ -612,7 +619,7 @@ impl AppState {
                     // A phony MAGPIE challenged comes off.
                     let mut warning = update.warning.trim().to_string();
                     if player == session.human && !warning.is_empty() {
-                        warning = format!("MAGPIE challenged your play off. {warning}");
+                        warning = tr!("MAGPIE challenged your play off. {warning}", warning);
                     }
                     // The game's last move earns no increment.
                     let ended = update.record.ended;
@@ -720,7 +727,7 @@ impl AppState {
                         self.set_record(penalized, end);
                     }
                 }
-                Err(error) => self.report(format!("The time penalties weren't added: {error}")),
+                Err(error) => self.report(tr!("The time penalties weren't added: {error}", error)),
             }
         });
     }
@@ -784,7 +791,7 @@ impl AppState {
             .as_ref()
             .and_then(|record| record.players.get(player).cloned())
             .unwrap_or_default();
-        self.warn(format!("{name} lost on time."));
+        self.warn(tr!("{player} lost on time.", player = name));
         let at = *self.cursor.peek();
         self.go_to(at);
     }
@@ -837,7 +844,7 @@ impl AppState {
         let Ok(position) = record.position(at) else {
             return;
         };
-        let rack = position.racks[session.computer()].concat();
+        let rack = position.rack_text(session.computer());
         let bag = self.distribution.read().as_ref().map(|distribution| {
             let unseen: u32 = distribution
                 .unseen(&position, &split_letters(&rack))
@@ -990,7 +997,7 @@ impl AppState {
                     self.live_move(session.computer(), mv, false, crate::platform::now_ms())
                 }
                 Some(_) => {}
-                None => self.report("MAGPIE couldn't find a move."),
+                None => self.report(tr!("MAGPIE couldn't find a move.")),
             }
         });
     }
@@ -1013,7 +1020,7 @@ mod tests {
         };
         assert_eq!(
             describe_report(&sim),
-            "a sim of 40 plays, 5 plies deep, with LAMC and your rack inferred, in 14.3s"
+            "sim of 40 plays, 5 plies deep, LAMC, your rack inferred, 14.3s"
         );
         let peg = ChooseReport {
             search: "peg".into(),
@@ -1023,19 +1030,19 @@ mod tests {
         };
         assert_eq!(
             describe_report(&peg),
-            "the pre-endgame solver, with your rack guessed by the belief network, in 9.0s"
+            "pre-endgame solver, your rack guessed by the belief network, 9.0s"
         );
         let endgame = ChooseReport {
             search: "endgame".into(),
             depth: 1,
             ..ChooseReport::default()
         };
-        assert_eq!(describe_report(&endgame), "the endgame, 1 move deep, in 0.0s");
+        assert_eq!(describe_report(&endgame), "endgame solver, 1 move deep, 0.0s");
         let book = ChooseReport {
             search: "book".into(),
             ..ChooseReport::default()
         };
-        assert_eq!(describe_report(&book), "from the opening book, in 0.0s");
+        assert_eq!(describe_report(&book), "from the opening book, 0.0s");
     }
 
     #[test]

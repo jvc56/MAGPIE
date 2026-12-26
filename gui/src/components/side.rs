@@ -78,8 +78,8 @@ pub fn ScoresPanel() -> Element {
                 class: "swap-names",
                 r#type: "button",
                 disabled: playing,
-                title: if playing { "A game against MAGPIE keeps its seats" } else { "Swap names: give each player the other's name; the moves stay where they are" },
-                "aria-label": "Swap names",
+                title: if playing { tr!("A game against MAGPIE keeps its seats") } else { tr!("Swap names: give each player the other's name; the moves stay where they are") },
+                "aria-label": tr!("Swap names"),
                 onclick: move |_| state.swap_player_names(),
                 "⇄"
             }
@@ -181,18 +181,30 @@ fn ScoreCard(
         "card score owner-{player}{turn}{}",
         if edited.is_some() { " edited" } else { "" }
     );
+    let number = player + 1;
     let score_label = match edited {
-        Some(edited) => format!(
-            "Player {}'s score, {edited}, edited from the game's {score}; click to change it",
-            player + 1
+        // i18n: {number} is 1 or 2; {score} the score edited, {game} the game's.
+        Some(edited) => tr!(
+            "Player {number}'s score, {score}, edited from the game's {game}; click to change it",
+            number,
+            score = edited,
+            game = score
         ),
-        None => format!("Player {}'s score, {score}; click to change it", player + 1),
+        // i18n: {number} is 1 or 2.
+        None => tr!(
+            "Player {number}'s score, {score}; click to change it",
+            number,
+            score
+        ),
     };
     let result_label = match result {
-        Some(GameResult::Won) => "Winner".to_string(),
-        Some(GameResult::Tie) => "Tie".to_string(),
-        Some(GameResult::Lost(by)) => format!("Lost by {by}"),
-        Some(GameResult::LostOnTime) => "Lost on time".to_string(),
+        // i18n: over the winner's name, once the game is over.
+        Some(GameResult::Won) => tr!("Winner").to_string(),
+        // i18n: over both names, when the game ends in a tie.
+        Some(GameResult::Tie) => trc!("game result", "Tie").to_string(),
+        // i18n: over the loser's name; {points} is the spread.
+        Some(GameResult::Lost(by)) => tr!("Lost by {points}", points = by),
+        Some(GameResult::LostOnTime) => tr!("Lost on time").to_string(),
         None => String::new(),
     };
     rsx! {
@@ -210,7 +222,8 @@ fn ScoreCard(
                     },
                     input {
                         class: "player-name",
-                        "aria-label": "Player {player + 1}'s name",
+                        // i18n: {number} is 1 or 2.
+                        "aria-label": tr!("Player {number}'s name", number),
                         value: "{draft}",
                         onmounted: move |element| async move {
                             let _ = element.data().set_focus(true).await;
@@ -233,7 +246,7 @@ fn ScoreCard(
             } else {
                 button {
                     class: "player-name",
-                    title: "Click to rename",
+                    title: tr!("Click to rename"),
                     onclick: {
                         let name = name.clone();
                         move |_| {
@@ -243,7 +256,8 @@ fn ScoreCard(
                     },
                     "{name}"
                     if to_move {
-                        span { class: "visually-hidden", ", to move" }
+                        // i18n: said aloud after the player's name: theirs is the move.
+                        span { class: "visually-hidden", {tr!(", to move")} }
                     }
                 }
             }
@@ -256,7 +270,7 @@ fn ScoreCard(
                     },
                     input {
                         class: "score-value score-input",
-                        "aria-label": "Player {player + 1}'s score",
+                        "aria-label": tr!("Player {number}'s score", number),
                         inputmode: "numeric",
                         value: "{score_draft}",
                         onmounted: move |element| async move {
@@ -280,7 +294,7 @@ fn ScoreCard(
                 button {
                     class: "score-value",
                     r#type: "button",
-                    title: "Click to set another score, for a sim, endgame or pre-endgame solve with it; the game keeps its own",
+                    title: tr!("Click to set another score, for a sim, endgame or pre-endgame solve with it; the game keeps its own"),
                     "aria-label": "{score_label}",
                     onclick: move |_| {
                         score_draft.set(shown.to_string());
@@ -301,19 +315,21 @@ fn ScoreCard(
             if let Some((left, running)) = clock {
                 div {
                     class: if left < 0.0 { "score-clock overtime" } else if running { "score-clock running" } else { "score-clock" },
-                    title: if left < 0.0 { "In overtime: points off for each minute, or part of one, at the end of the game" } else { "Time left on the clock" },
+                    title: if left < 0.0 { tr!("In overtime: points off for each minute, or part of one, at the end of the game") } else { tr!("Time left on the clock") },
                     "{crate::play::clock_text(left)}"
                 }
             }
             if edited.is_some() {
                 div { class: "score-was",
-                    span { "was {score}" }
+                    // i18n: under a score edited: the game's own score.
+                    span { {tr!("was {score}", score)} }
                     if can_edit {
                         button {
                             class: "score-reset",
                             r#type: "button",
-                            title: "Back to the game's score, {score}",
-                            "aria-label": "Back to Player {player + 1}'s score in the game, {score}",
+                            title: tr!("Back to the game's score, {score}", score),
+                            // i18n: {number} is 1 or 2.
+                            "aria-label": tr!("Back to Player {number}'s score in the game, {score}", number, score),
                             onclick: move |_| state.set_score_edit(player, None),
                             "↺"
                         }
@@ -406,7 +422,7 @@ pub fn UnseenStrip() -> Element {
     rsx! {
         aside {
             class: "unseen-strip",
-            "aria-label": "Unseen tiles",
+            "aria-label": tr!("Unseen tiles"),
             style: "--unseen-head-scale: {head_scale};",
             "data-min-px": "{min_px}",
             "data-max-px": "{max_px}",
@@ -433,26 +449,31 @@ fn unseen_head(letters: &[SetLetter]) -> Element {
         .map(|(_, left, ..)| left)
         .sum();
     let consonants = unseen_total - vowels - blanks;
-    let split = format!(
-        "{vowels} {} · {consonants} {} · {blanks} {}",
-        if vowels == 1 { "vowel" } else { "vowels" },
-        if consonants == 1 {
-            "consonant"
-        } else {
-            "consonants"
-        },
-        if blanks == 1 { "blank" } else { "blanks" },
+    let split = [
+        trn!("{n} vowel", "{n} vowels", vowels),
+        trn!("{n} consonant", "{n} consonants", consonants),
+        // i18n: blank tiles.
+        trn!("{n} blank", "{n} blanks", blanks),
+    ]
+    .join(" · ");
+    // i18n: short for the vowels, consonants and blanks unseen, in a narrow panel: V vowels, C consonants, ? blanks.
+    let short = tr!(
+        "{vowels} V · {consonants} C · {blanks} ?",
+        vowels,
+        consonants,
+        blanks
     );
-    let short = format!("{vowels} V · {consonants} C · {blanks} ?");
+    let bag = trn!("{n} in the bag", "{n} in the bag", in_bag);
     rsx! {
         div { class: "unseen-head",
-            span { class: "strong", "{unseen_total} unseen" }
+            // i18n: tiles not seen: not on the board nor on the rack.
+            span { class: "strong", {trn!("{n} unseen", "{n} unseen", unseen_total)} }
             // Narrow, each on a line of its own and short, the full words
             // on hover (main.css).
-            span { class: "muted", title: "{in_bag} in the bag",
-                "{in_bag} in "
-                span { class: "unseen-long", "the " }
-                "bag"
+            span { class: "muted", title: "{bag}",
+                span { class: "unseen-long", "{bag}" }
+                // i18n: tiles in the bag, short, in a narrow panel.
+                span { class: "unseen-short", {trn!("{n} in bag", "{n} in bag", in_bag)} }
             }
             span { class: "muted unseen-split unseen-long", "{split}" }
             span { class: "muted unseen-split unseen-short", title: "{split}", "{short}" }
@@ -494,7 +515,8 @@ pub(crate) fn unseen_body(
             div { class: "unseen unseen-tiles unseen-set {font_class}", "data-measure": "{measure}",
                 for (letter, left, count, _) in letters.iter().filter(|(_, _, count, _)| *count > 0) {
                     span { key: "{letter}", class: "unseen-group set-letter",
-                        span { class: "visually-hidden", "{letter}: {left} of {count} unseen" }
+                        // i18n: said aloud: {letter} is a tile's letter; {left} of its {count} tiles are unseen.
+                        span { class: "visually-hidden", {tr!("{letter}: {left} of {count} unseen", letter, left, count)} }
                         for tile_idx in 0..*count {
                             span {
                                 key: "{tile_idx}",

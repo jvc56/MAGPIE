@@ -51,7 +51,7 @@ pub fn load_text(name: &str) -> Option<String> {
 /// The browser keeps nothing private (desktop.rs): contributing, which would
 /// need it, isn't in the web app.
 pub fn save_private_text(_: &str, _: &str) -> Result<String, String> {
-    Err("Contributing is only available on the desktop app.".into())
+    Err(tr!("Contributing is only available on the desktop app.").into())
 }
 
 /// Whether local storage holds anything under a name.
@@ -148,7 +148,7 @@ pub fn existing_file(_: &str) -> Option<String> {
 
 /// The web saves no file to write over again.
 pub fn write_text_file(_: &str, _: &str) -> Result<(), String> {
-    Err("Saving over a file needs the desktop app.".into())
+    Err(tr!("Saving over a file needs the desktop app.").into())
 }
 
 /// Opens the site's IndexedDB database for a store of records.
@@ -269,6 +269,20 @@ pub fn save_record(store: &str, key: &str, text: &str) {
         "#
     ));
     let _ = eval.send((store, key, text));
+}
+
+/// The browser's languages, in the user's order of preference.
+pub fn system_languages() -> Vec<String> {
+    web_sys::window()
+        .map(|window| {
+            window
+                .navigator()
+                .languages()
+                .iter()
+                .filter_map(|language| language.as_string())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The time, in milliseconds since the Unix epoch.

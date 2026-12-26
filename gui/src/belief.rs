@@ -13,8 +13,13 @@ use dioxus::prelude::*;
 use magpie_client::types::{display_move_text, split_letters, GameRecord, Inference, LetterOdds};
 
 /// Who made the belief network, for the setting and the inferences it makes.
-pub const BELIEF_CREDIT: &str =
-    "Zeroberry's belief network: a C port of int3/zeroberry's network, by Jez Ng (weights MIT)";
+const BELIEF_CREDIT: &str =
+    n!("Zeroberry's belief network: a C port of int3/zeroberry's network, by Jez Ng (weights MIT)");
+
+/// `BELIEF_CREDIT` in the language spoken.
+pub fn belief_credit() -> &'static str {
+    crate::i18n::text(BELIEF_CREDIT)
+}
 
 /// A phony taken back that showed tiles its player still holds.
 #[derive(Clone, Debug, PartialEq)]
@@ -51,17 +56,22 @@ impl PhonyNote {
                 if phony.just_now {
                     phony.word.clone()
                 } else {
-                    format!("{} on turn {}", phony.word, phony.turn)
+                    phony_on_turn(&phony.word, phony.turn)
                 }
             })
             .collect();
         if names.is_empty() {
-            format!("{} took back a phony; they still hold", self.who)
+            // i18n: {player} is a player's name; the tiles follow, drawn as tiles, then " from it" or nothing, and a full stop.
+            tr!(
+                "{player} took back a phony; they still hold",
+                player = self.who
+            )
         } else {
-            format!(
-                "{} took back {}; they still hold",
-                self.who,
-                names.join(" and ")
+            // i18n: {player} is a player's name, {phonies} words that aren't in the lexicon; the tiles follow, drawn as tiles, then " from it", " from them" or nothing, and a full stop.
+            tr!(
+                "{player} took back {phonies}; they still hold",
+                player = self.who,
+                phonies = and_list(&names)
             )
         }
     }
@@ -71,9 +81,11 @@ impl PhonyNote {
     pub fn tail(&self) -> &'static str {
         match self.phonies.as_slice() {
             [only] if only.just_now => "",
-            [_] => " from it",
+            // i18n: after tiles: from the phony named before; the space first is kept.
+            [_] => tr!(" from it"),
             [] => "",
-            _ => " from them",
+            // i18n: after tiles: from the phonies named before; the space first is kept.
+            _ => tr!(" from them"),
         }
     }
 
@@ -128,10 +140,27 @@ pub fn phony_note_in(record: &GameRecord, at: usize) -> Option<PhonyNote> {
             .get(player)
             .cloned()
             .filter(|name| !name.trim().is_empty())
-            .unwrap_or_else(|| "They".to_string()),
+            // i18n: a player with no name, as "They took back GOATI".
+            .unwrap_or_else(|| tr!("They").to_string()),
         phonies,
         tiles: held.tiles,
     })
+}
+
+/// "GOATI on turn 5": a phony, or its play, with the history's turn.
+pub fn phony_on_turn(phony: &str, turn: usize) -> String {
+    // i18n: {phony} is a word, or a play as 9D GOATI, not in the lexicon.
+    tr!("{phony} on turn {turn}", phony, turn)
+}
+
+/// "FN", "FN and UO", "FN, UO and FUTE".
+fn and_list(words: &[String]) -> String {
+    match words.split_last() {
+        None => String::new(),
+        Some((last, [])) => last.clone(),
+        // i18n: a list of words: {words} all but the last, with commas between, and {last} the last.
+        Some((last, rest)) => tr!("{words} and {last}", words = rest.join(", "), last),
+    }
 }
 
 /// The phony words the last play before event `at` formed, when it stands
@@ -150,18 +179,16 @@ pub fn unchallenged_phony_in(record: &GameRecord, at: usize) -> Option<String> {
     if taken_back || !record.formed_phony(index) {
         return None;
     }
-    let words: Vec<&str> = record
+    let words: Vec<String> = record
         .positions
         .get(index + 1)?
         .phonies
         .split(',')
         .map(str::trim)
         .filter(|word| !word.is_empty())
+        .map(str::to_string)
         .collect();
-    match words.split_last()? {
-        (last, []) => Some(last.to_string()),
-        (last, rest) => Some(format!("{} and {last}", rest.join(", "))),
-    }
+    (!words.is_empty()).then(|| and_list(&words))
 }
 
 /// A whole rack the belief network guessed, split into the tiles known

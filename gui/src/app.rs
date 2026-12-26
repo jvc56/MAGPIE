@@ -23,7 +23,9 @@ const MAIN_CSS: Asset = asset!("/assets/main.css");
 const TILE_FONT: Asset = asset!("/assets/fonts/inter-tiles-800.woff2");
 const VALUE_FONT: Asset = asset!("/assets/fonts/inter-values-600.woff2");
 /// The panels' tab names: Inter Semi Bold, cut down to the Latin letters,
-/// whose i no system font at that size can mistake for an I.
+/// accented ones too (Latin-1 and Latin Extended-A, for the languages the
+/// app speaks, and the middle dot of Catalan's L·L), whose i no system
+/// font at that size can mistake for an I.
 const LABEL_FONT: Asset = asset!("/assets/fonts/inter-labels-600.woff2");
 
 /// The Quackle-style layout (D58): the menus and analysis buttons in one
@@ -77,8 +79,29 @@ pub fn App() -> Element {
             crate::persist::save_autosave(record, cursor, play, scratch, start_owners, saved_path);
         }
     });
+    // The move box's text keeps meaning the move it did when the notation
+    // changes (Settings ▸ Appearance ▸ Coordinates, or the word list's).
+    let mut box_notation = use_signal(|| None::<crate::notation::Notation>);
+    use_effect(move || {
+        let now = state.notation();
+        let before = box_notation.peek().unwrap_or(now);
+        box_notation.set(Some(now));
+        if before != now {
+            let mut move_text = state.move_text;
+            let rewritten = before.rewritten_in(now, &move_text.peek());
+            move_text.set(rewritten);
+        }
+    });
     // The game tabs, kept for the next run (T5).
     use_effect(move || crate::persist::save_tabs(&state.stored_tabs()));
+    // The page's language, for its hyphenation and its screen readers.
+    use_effect(move || {
+        let language = crate::i18n::chosen_language(state.settings.read().language.as_deref());
+        document::eval(&format!(
+            "document.documentElement.lang = {:?};",
+            language.code()
+        ));
+    });
     use_effect(move || {
         let theme = state.settings.read().theme.attribute();
         document::eval(&format!(
@@ -99,6 +122,10 @@ pub fn App() -> Element {
              sheet.textContent = {style:?};"
         ));
     });
+    // The language spoken (i18n.rs): everything under the window is drawn
+    // anew when it changes, its text read again. Set before the title is
+    // made, so the title speaks it too.
+    let language = crate::i18n::speak_chosen(state.settings.read().language.as_deref());
     // The players, and `*` while the game has changes not saved.
     let title = state.window_title();
     // The window's own title bar too, which on Wayland doesn't follow the
@@ -161,18 +188,25 @@ pub fn App() -> Element {
                 let (read, failed) = read_dropped_files(files).await;
                 state.open_dropped_files(read, failed);
             },
-            // Zen mode (components/zen.rs) in place of the menus and panels.
-            if zen {
-                crate::components::zen::ZenView {}
-            } else {
-                TopBar {}
-                crate::update::UpdateBanner {}
-                Dock {}
-                crate::components::summary::SummaryView {}
-                StatusBar {}
+            // Keyed by the language, so that a new one draws everything
+            // anew: a list of one, as Dioxus heeds a key only in a list
+            // (language_tests::a_key_redraws_only_in_a_list).
+            for language in [language] {
+                Fragment { key: "{language.code()}",
+                    // Zen mode (components/zen.rs) in place of the menus and panels.
+                    if zen {
+                        crate::components::zen::ZenView {}
+                    } else {
+                        TopBar {}
+                        crate::update::UpdateBanner {}
+                        Dock {}
+                        crate::components::summary::SummaryView {}
+                        StatusBar {}
+                    }
+                    crate::toasts::Toasts {}
+                    Dialogs {}
+                }
             }
-            crate::toasts::Toasts {}
-            Dialogs {}
         }
     }
 }
@@ -189,7 +223,7 @@ async fn read_dropped_files(
     for file in files {
         let name = file.name();
         if !is_game_file(&name) {
-            failed.push(format!("{name}: not a GCG file."));
+            failed.push(tr!("{name}: not a GCG file.", name));
             continue;
         }
         match file.read_string().await {
@@ -282,8 +316,8 @@ fn Dock() -> Element {
                         DockRail { panels: column.slots.iter().filter(|slot| !slot_hidden(slot)).flat_map(|slot| slot.panels.clone()).collect::<Vec<_>>() }
                         button {
                             class: "dock-fold",
-                            title: "Fold this column into a rail again",
-                            "Fold"
+                            title: tr!("Fold this column into a rail again"),
+                            {trc!("verb", "Fold")}
                         }
                         div { class: "dock-stack",
                             for (slot_idx, (slot, flex)) in column.slots.iter().zip(Layout::slot_flex(column)).enumerate() {
@@ -321,7 +355,8 @@ fn DockRail(panels: Vec<PanelId>) -> Element {
                     key: "{panel.key()}",
                     class: "rail-item",
                     "data-panel": panel.key(),
-                    title: "Show {panel.title()}",
+                    // i18n: {panel} is a panel's name, such as History.
+                    title: tr!("Show {panel}", panel = panel.title()),
                     onclick: move |_| {
                         if let Some(tab) = panel.tab() {
                             state.select_tab(tab);
@@ -332,8 +367,8 @@ fn DockRail(panels: Vec<PanelId>) -> Element {
             }
             button {
                 class: "rail-item rail-pin",
-                title: "Keep this column open, making the board smaller",
-                span { class: "rail-label", "Keep open" }
+                title: tr!("Keep this column open, making the board smaller"),
+                span { class: "rail-label", {tr!("Keep open")} }
             }
         }
     }
@@ -410,7 +445,7 @@ fn DockPanel(slot: Slot, flex: String, #[props(default)] hidden: bool) -> Elemen
             // or into another's.
             if header {
                 div { class: "panel-header",
-                    span { class: "grip", title: "Drag to move this panel", "aria-hidden": "true", "⠿" }
+                    span { class: "grip", title: tr!("Drag to move this panel"), "aria-hidden": "true", "⠿" }
                     div { class: "tabs", role: "tablist",
                         for panel in slot.panels.clone() {
                             if let Some(id) = panel.tab() {
@@ -420,7 +455,7 @@ fn DockPanel(slot: Slot, flex: String, #[props(default)] hidden: bool) -> Elemen
                                     class: if shown == Some(id) { "tab active" } else { "tab" },
                                     "data-tab": panel.key(),
                                     "aria-selected": shown == Some(id),
-                                    title: "Drag to move this tab",
+                                    title: tr!("Drag to move this tab"),
                                     onclick: move |_| state.select_tab(id),
                                     "{panel.title()}"
                                 }
@@ -429,7 +464,7 @@ fn DockPanel(slot: Slot, flex: String, #[props(default)] hidden: bool) -> Elemen
                     }
                 }
             } else {
-                span { class: "grip corner-grip", title: "Drag to move this panel", "aria-hidden": "true", "⠿" }
+                span { class: "grip corner-grip", title: tr!("Drag to move this panel"), "aria-hidden": "true", "⠿" }
             }
             div {
                 class: "dock-body",
@@ -472,5 +507,50 @@ mod tests {
         ] {
             assert!(!is_game_file(name), "{name}");
         }
+    }
+}
+
+#[cfg(test)]
+mod language_tests {
+    use dioxus::prelude::*;
+    use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
+
+    static KEY: AtomicU8 = AtomicU8::new(0);
+    static PLAIN: AtomicUsize = AtomicUsize::new(0);
+    static LISTED: AtomicUsize = AtomicUsize::new(0);
+
+    #[component]
+    fn Plain() -> Element {
+        PLAIN.fetch_add(1, Ordering::SeqCst);
+        rsx! { div {} }
+    }
+
+    #[component]
+    fn Listed() -> Element {
+        LISTED.fetch_add(1, Ordering::SeqCst);
+        rsx! { div {} }
+    }
+
+    fn keyed() -> Element {
+        let key = KEY.load(Ordering::SeqCst);
+        rsx! {
+            Fragment { key: "{key}", Plain {} }
+            for key in [key] {
+                Fragment { key: "{key}", Listed {} }
+            }
+        }
+    }
+
+    /// Why App keys its contents by the language in a list of one: a new
+    /// key there draws them anew, which a key alone doesn't.
+    #[test]
+    fn a_key_redraws_only_in_a_list() {
+        let mut dom = VirtualDom::new(keyed);
+        dom.rebuild_in_place();
+        KEY.store(1, Ordering::SeqCst);
+        dom.mark_dirty(ScopeId::APP);
+        dom.render_immediate(&mut dioxus::dioxus_core::NoOpMutations);
+        assert_eq!(LISTED.load(Ordering::SeqCst), 2);
+        assert_eq!(PLAIN.load(Ordering::SeqCst), 1);
     }
 }

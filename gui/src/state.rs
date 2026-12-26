@@ -137,27 +137,27 @@ impl Dialog {
     /// The dialog's name, as a screen reader announces it.
     pub fn label(&self) -> &'static str {
         match self {
-            Dialog::NewGame => "New game",
-            Dialog::OpenGcg => "Open GCG",
-            Dialog::About => "About MAGPIE",
-            Dialog::Guide => "Using MAGPIEdx",
-            Dialog::Share => "Share",
-            Dialog::BlankPicker => "Choose the blank's letter",
-            Dialog::LetterPicker => "Choose a letter",
-            Dialog::Lexicons => "Lexicons",
-            Dialog::Shortcuts => "Keyboard shortcuts",
-            Dialog::Words => "Anagram Search",
-            Dialog::BoardLayouts => "Board layouts",
-            Dialog::Settings(_) => "Settings",
-            Dialog::FollowWoogles => "Follow a Woogles game",
-            Dialog::Contribute => "Contribute to birdtest",
-            Dialog::Positions(_) => "Choose a position",
-            Dialog::Phony(_) => "A word not in the lexicon",
-            Dialog::CloseTab(..) => "Close the tab",
-            Dialog::AnalyzeFolder(_) => "Analyze games",
-            Dialog::Reset => "Reset MAGPIE",
-            Dialog::LostTurnCuts { .. } => "Mark the lost turn",
-            Dialog::StopPlaying => "Stop playing MAGPIE",
+            Dialog::NewGame => tr!("New game"),
+            Dialog::OpenGcg => tr!("Open GCG"),
+            Dialog::About => tr!("About MAGPIE"),
+            Dialog::Guide => tr!("Using MAGPIEdx"),
+            Dialog::Share => tr!("Share"),
+            Dialog::BlankPicker => tr!("Choose the blank's letter"),
+            Dialog::LetterPicker => tr!("Choose a letter"),
+            Dialog::Lexicons => tr!("Lexicons"),
+            Dialog::Shortcuts => tr!("Keyboard shortcuts"),
+            Dialog::Words => tr!("Anagram Search"),
+            Dialog::BoardLayouts => tr!("Board layouts"),
+            Dialog::Settings(_) => tr!("Settings"),
+            Dialog::FollowWoogles => tr!("Follow a Woogles game"),
+            Dialog::Contribute => tr!("Contribute to birdtest"),
+            Dialog::Positions(_) => tr!("Choose a position"),
+            Dialog::Phony(_) => tr!("A word not in the lexicon"),
+            Dialog::CloseTab(..) => tr!("Close the tab"),
+            Dialog::AnalyzeFolder(_) => tr!("Analyze games"),
+            Dialog::Reset => tr!("Reset MAGPIE"),
+            Dialog::LostTurnCuts { .. } => tr!("Mark the lost turn"),
+            Dialog::StopPlaying => tr!("Stop playing MAGPIE"),
         }
     }
 }
@@ -214,18 +214,19 @@ impl SettingsSection {
 
     pub fn name(self) -> &'static str {
         match self {
-            SettingsSection::Appearance => "Appearance",
-            SettingsSection::History => "History",
-            SettingsSection::GameSetup => "Game setup",
-            SettingsSection::LookupTables => "Lookup tables",
-            SettingsSection::MoveGeneration => "Move generation",
-            SettingsSection::Simulation => "Simulation",
-            SettingsSection::Rlamc => "RLAMC",
-            SettingsSection::Inference => "Inference",
-            SettingsSection::EndgamePeg => "Endgame and PEG",
-            SettingsSection::Analyze => "Analysis",
-            SettingsSection::Annotation => "Streaming",
-            SettingsSection::Session => "Session",
+            SettingsSection::Appearance => tr!("Appearance"),
+            SettingsSection::History => trc!("settings section", "History"),
+            SettingsSection::GameSetup => tr!("Game setup"),
+            SettingsSection::LookupTables => tr!("Lookup tables"),
+            SettingsSection::MoveGeneration => tr!("Move generation"),
+            SettingsSection::Simulation => tr!("Simulation"),
+            // i18n: Recursive LAMC, a kind of search a sim makes; a settings section.
+            SettingsSection::Rlamc => tr!("RLAMC"),
+            SettingsSection::Inference => tr!("Inference"),
+            SettingsSection::EndgamePeg => tr!("Endgame and PEG"),
+            SettingsSection::Analyze => tr!("Analysis"),
+            SettingsSection::Annotation => trc!("settings section", "Streaming"),
+            SettingsSection::Session => trc!("settings section", "Session"),
         }
     }
 
@@ -234,32 +235,36 @@ impl SettingsSection {
         match self {
             SettingsSection::Appearance => "",
             SettingsSection::History => {
-                "What the game's history shows of each move, and the text's size."
+                tr!("What the game's history shows of each move, and the text's size.")
             }
-            SettingsSection::GameSetup => "What a new game starts with.",
+            SettingsSection::GameSetup => tr!("What a new game starts with."),
             SettingsSection::LookupTables => {
-                "Tables that make analysis faster, for disk and memory."
+                tr!("Tables that make analysis faster, for disk and memory.")
             }
             SettingsSection::MoveGeneration => {
-                "How many plays Moves lists, and a sim starts from."
+                tr!("How many plays Moves lists, and a sim starts from.")
             }
             SettingsSection::Simulation => {
-                "The Sim tab's sims: how deep, how long, and when to stop."
+                tr!("The Sim tab's sims: how deep, how long, and when to stop.")
             }
             SettingsSection::Rlamc => {
-                "Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their own, a level of search inside another."
+                tr!("Recursive LAMC: the plays in a sim's rollouts chosen by small searches of their own, a level of search inside another.")
             }
-            SettingsSection::Inference => "The Infer tab, and the inference a sim makes first.",
+            SettingsSection::Inference => {
+                tr!("The Infer tab, and the inference a sim makes first.")
+            }
             SettingsSection::EndgamePeg => {
-                "The Endgame tab, with the bag empty, the PEG tab, with 1 to 7 tiles in the bag, and what their solvers share."
+                tr!("The Endgame tab, with the bag empty, the PEG tab, with 1 to 7 tiles in the bag, and what their solvers share.")
             }
             SettingsSection::Analyze => {
-                "Going through a game's turns; Analyze game: whose moves, how much time per turn, and how it grades them; and how MAGPIE searches its moves when you play it."
+                tr!("Going through a game's turns; Analyze game: whose moves, how much time per turn, and how it grades them; and how MAGPIE searches its moves when you play it.")
             }
             SettingsSection::Annotation => {
-                "Streaming mode: write the game's scores, unseen tiles, a picture of the board and the engine's analysis to files for a stream, as the game is entered."
+                tr!("Streaming mode: write the game's scores, unseen tiles, a picture of the board and the engine's analysis to files for a stream, as the game is entered.")
             }
-            SettingsSection::Session => "The app itself, and how much of the computer the engine uses.",
+            SettingsSection::Session => {
+                tr!("The app itself, and how much of the computer the engine uses.")
+            }
         }
     }
 }
@@ -365,6 +370,17 @@ pub enum AnalysisKind {
 impl AnalysisKind {
     pub fn name(self) -> &'static str {
         match self {
+            AnalysisKind::Sim => tr!("Simulation"),
+            AnalysisKind::Endgame => tr!("Endgame"),
+            // i18n: The pre-endgame solver.
+            AnalysisKind::Peg => tr!("PEG"),
+            AnalysisKind::Infer => tr!("Inference"),
+        }
+    }
+
+    /// Its name in English, as `SimStatus::ended` keeps it.
+    fn english(self) -> &'static str {
+        match self {
             AnalysisKind::Sim => "Simulation",
             AnalysisKind::Endgame => "Endgame",
             AnalysisKind::Peg => "PEG",
@@ -372,6 +388,10 @@ impl AnalysisKind {
         }
     }
 }
+
+/// How a sim was left when its game's tab was left, as
+/// `SimStatus::ended` keeps it.
+pub const PAUSED_ELSEWHERE: &str = n!("Paused when you went to another game");
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -400,7 +420,8 @@ pub struct SimStatus {
     /// Whether the engine has said every worker stopped: until then a pause
     /// shows as pausing (a sim's LAMC search or table build runs to its end).
     pub pause_settled: bool,
-    /// How the last sim ended, when it has.
+    /// How the last sim ended, when it has, in English, as it is kept:
+    /// "Simulation finished"; `ended_text` says it in the language spoken.
     pub ended: Option<String>,
     /// A sim's time limit when it counts its inference, and how long the
     /// inference took (D47).
@@ -431,6 +452,56 @@ pub struct SimStatus {
     pub meter_seconds: u64,
     #[serde(default)]
     pub meter_iterations: u64,
+}
+
+impl SimStatus {
+    /// How the last sim ended, when it has, as it is shown.
+    pub fn ended_text(&self) -> Option<String> {
+        let ended = self.ended.as_deref()?;
+        if ended == PAUSED_ELSEWHERE {
+            return Some(crate::i18n::text(PAUSED_ELSEWHERE).to_string());
+        }
+        let Some(outcome) = ended.strip_prefix(self.kind.english()).map(str::trim_start) else {
+            // Kept by Analyze game, the outcome alone.
+            return Some(
+                match ended {
+                    "finished" => trc!("analysis", "finished"),
+                    "stopped" => trc!("analysis", "stopped"),
+                    other => other,
+                }
+                .to_string(),
+            );
+        };
+        let text = match (self.kind, outcome) {
+            (AnalysisKind::Sim, "finished") => tr!("Simulation finished"),
+            (AnalysisKind::Sim, "stopped") => tr!("Simulation stopped"),
+            (AnalysisKind::Sim, "stopped before it had results") => {
+                tr!("Simulation stopped before it had results")
+            }
+            (AnalysisKind::Sim, "failed") => tr!("Simulation failed"),
+            (AnalysisKind::Endgame, "finished") => tr!("Endgame finished"),
+            (AnalysisKind::Endgame, "stopped") => tr!("Endgame stopped"),
+            (AnalysisKind::Endgame, "stopped before it had results") => {
+                tr!("Endgame stopped before it had results")
+            }
+            (AnalysisKind::Endgame, "failed") => tr!("Endgame failed"),
+            // i18n: PEG is the pre-endgame solver.
+            (AnalysisKind::Peg, "finished") => tr!("PEG finished"),
+            (AnalysisKind::Peg, "stopped") => tr!("PEG stopped"),
+            (AnalysisKind::Peg, "stopped before it had results") => {
+                tr!("PEG stopped before it had results")
+            }
+            (AnalysisKind::Peg, "failed") => tr!("PEG failed"),
+            (AnalysisKind::Infer, "finished") => tr!("Inference finished"),
+            (AnalysisKind::Infer, "stopped") => tr!("Inference stopped"),
+            (AnalysisKind::Infer, "stopped before it had results") => {
+                tr!("Inference stopped before it had results")
+            }
+            (AnalysisKind::Infer, "failed") => tr!("Inference failed"),
+            _ => ended,
+        };
+        Some(text.to_string())
+    }
 }
 
 /// How often a running analysis's results are redrawn at first, at most,
@@ -528,12 +599,13 @@ impl TileOwner {
 
     pub fn name(self) -> &'static str {
         match self {
-            TileOwner::None => "Not shown",
-            TileOwner::Strip => "Strip along the foot",
-            TileOwner::Top => "Strip along the top",
-            TileOwner::Corner => "Corner tab",
-            TileOwner::Tint => "Tile color",
-            TileOwner::Ring => "Ring",
+            // i18n: How the board shows whose tile a tile is.
+            TileOwner::None => tr!("Not shown"),
+            TileOwner::Strip => tr!("Strip along the foot"),
+            TileOwner::Top => tr!("Strip along the top"),
+            TileOwner::Corner => tr!("Corner tab"),
+            TileOwner::Tint => tr!("Tile color"),
+            TileOwner::Ring => tr!("Ring"),
         }
     }
 }
@@ -596,6 +668,9 @@ pub struct Settings {
     #[serde(default)]
     pub version: u32,
     pub theme: Theme,
+    /// The language the app speaks, by its code ("fr"); unset, the
+    /// system's (i18n.rs).
+    pub language: Option<String>,
     pub lexicon: String,
     /// The board layout new games are on; empty for the standard one.
     pub board_layout: String,
@@ -722,8 +797,13 @@ pub struct Settings {
     pub premium_style: crate::appearance::PremiumStyle,
     /// Whether the board's rows are labeled with letters and its columns
     /// with numbers, rather than the rows with numbers and the columns with
-    /// letters. Only the labels: moves keep their usual coordinates.
+    /// letters. Only the labels: moves keep their standard coordinates.
+    /// French coordinates label them so whatever this says.
     pub letter_rows: bool,
+    /// How coordinates are written where the app shows a square or a move
+    /// and read where one is typed (notation.rs): standard (8D), French
+    /// (H4), or as the game's word list goes.
+    pub coordinates: crate::notation::CoordinateStyle,
     /// Whether a play put down or picked shows its score in a bubble on
     /// the board.
     pub score_badges: bool,
@@ -1125,12 +1205,12 @@ pub enum AutoSwitch {
 impl AutoSwitch {
     pub const ALL: [AutoSwitch; 3] = [AutoSwitch::Auto, AutoSwitch::On, AutoSwitch::Off];
 
-    /// Its name in Settings.
+    /// Its name in Settings, in the app's language.
     pub fn name(self) -> &'static str {
         match self {
-            AutoSwitch::Auto => "Automatic",
-            AutoSwitch::On => "On",
-            AutoSwitch::Off => "Off",
+            AutoSwitch::Auto => trc!("setting", "Automatic"),
+            AutoSwitch::On => trc!("setting", "On"),
+            AutoSwitch::Off => trc!("setting", "Off"),
         }
     }
 
@@ -1376,9 +1456,10 @@ impl PlyInfo {
 
     pub fn label(self) -> &'static str {
         match self {
-            PlyInfo::None => "None",
-            PlyInfo::Scores => "Mean scores",
-            PlyInfo::ScoresAndBingos => "Mean scores and bingo %",
+            // i18n: What a sim's results show of each ply after a play.
+            PlyInfo::None => trc!("ply info", "None"),
+            PlyInfo::Scores => tr!("Mean scores"),
+            PlyInfo::ScoresAndBingos => tr!("Mean scores and bingo %"),
         }
     }
 }
@@ -1497,6 +1578,7 @@ impl Default for Settings {
         Settings {
             version: SETTINGS_VERSION,
             theme: Theme::Dark,
+            language: None,
             lexicon: "CSW24".into(),
             board_layout: String::new(),
             plies: 5,
@@ -1550,6 +1632,7 @@ impl Default for Settings {
             premium_labels: true,
             premium_style: crate::appearance::PremiumStyle::default(),
             letter_rows: false,
+            coordinates: crate::notation::CoordinateStyle::Automatic,
             score_badges: true,
             tile_values: true,
             hide_unseen: false,
@@ -1800,7 +1883,12 @@ fn placed_tile_count(text: &str) -> Option<u32> {
 /// for a game with no file.
 pub fn window_title(file: Option<&str>, players: &[String; 2], unsaved: bool) -> String {
     let mark = if unsaved { "*" } else { "" };
-    let players = format!("{} vs. {}", players[0], players[1]);
+    // i18n: The window's title: the two players' names.
+    let players = tr!(
+        "{player} vs. {opponent}",
+        player = players[0],
+        opponent = players[1]
+    );
     match file {
         Some(file) if !file.is_empty() => format!("{file} - {players}{mark}"),
         _ => format!("{players}{mark}"),
@@ -2647,6 +2735,38 @@ impl AppState {
         record.as_ref()?.position(*self.cursor.read()).ok()
     }
 
+    /// The notation coordinates are shown and typed in for the game shown
+    /// (or, with none, a game in the lexicon Settings names).
+    pub fn notation(&self) -> crate::notation::Notation {
+        let record = self.record.read();
+        match record.as_ref() {
+            Some(record) => self.notation_for(&record.lexicon),
+            None => self.notation_for(&self.settings.read().lexicon),
+        }
+    }
+
+    /// The notation for a game in `lexicon` (Settings ▸ Appearance ▸
+    /// Coordinates), by the distribution the engine, else the data
+    /// manifest, gives the lexicon.
+    pub fn notation_for(&self, lexicon: &str) -> crate::notation::Notation {
+        let style = self.settings.read().coordinates;
+        if style != crate::notation::CoordinateStyle::Automatic {
+            return style.notation(None);
+        }
+        let distribution = self
+            .lexica
+            .read()
+            .iter()
+            .find(|known| known.name == lexicon)
+            .map(|known| known.distribution.clone())
+            .or_else(|| {
+                crate::lexicons::manifest()
+                    .lexicon(lexicon)
+                    .map(|listed| listed.distribution.clone())
+            });
+        style.notation(distribution.as_deref())
+    }
+
     pub(crate) fn engine(&self) -> Option<Engine> {
         self.engine.read().clone()
     }
@@ -2697,7 +2817,7 @@ impl AppState {
                 return rack;
             }
         }
-        position.racks[player].concat()
+        position.rack_text(player)
     }
 
     /// The rack `player`'s next play, exchange or pass after the cursor
@@ -2765,7 +2885,7 @@ impl AppState {
     pub fn opponent_name(&self) -> String {
         let record = self.record.read();
         let Some(record) = record.as_ref() else {
-            return "The opponent".into();
+            return tr!("The opponent").into();
         };
         let on_turn = record
             .positions
@@ -2964,7 +3084,7 @@ impl AppState {
             return;
         }
         if same_player_names(&settings.players[0], &settings.players[1]) {
-            self.report("The players need different names.");
+            self.report(tr!("The players need different names."));
             return;
         }
         self.play.set(None);
@@ -3046,8 +3166,9 @@ impl AppState {
                     self.keep_unopened_game(saved);
                     // Kept by its tab now, so not added again next time.
                     crate::persist::forget_autosave();
-                    self.report(format!(
-                        "Couldn't open the game left open last time: {error}."
+                    self.report(tr!(
+                        "Couldn't open the game left open last time: {error}.",
+                        error
                     ));
                     self.new_game();
                 }
@@ -3077,7 +3198,7 @@ impl AppState {
             // The box is one line: positions pasted together run into one.
             if crate::editor::board_count(&source) > 1 {
                 self.gcg_error.set(Some(
-                    "That's several positions run together: the Import box takes one. Type the file's path here, or paste them into MAGPIEdx ▸ Open GCG…".into(),
+                    tr!("That's several positions run together: the Import box takes one. Type the file's path here, or paste them into MAGPIEdx ▸ Open GCG…").into(),
                 ));
                 return;
             }
@@ -3086,7 +3207,7 @@ impl AppState {
         }
         let Some(engine) = self.engine() else {
             self.gcg_error.set(Some(
-                "The engine isn't ready yet. Try again in a moment.".into(),
+                tr!("The engine isn't ready yet. Try again in a moment.").into(),
             ));
             return;
         };
@@ -3111,8 +3232,11 @@ impl AppState {
                         "import.failed",
                         serde_json::json!({ "message": error.to_string() }),
                     );
-                    self.gcg_error
-                        .set(Some(format!("Couldn't import {source}: {error}")));
+                    self.gcg_error.set(Some(tr!(
+                        "Couldn't import {source}: {error}",
+                        source,
+                        error
+                    )));
                 }
             }
         });
@@ -3172,7 +3296,7 @@ impl AppState {
         let Some(engine) = self.engine() else {
             self.log_gcg("load.no-engine", serde_json::Value::Null);
             self.gcg_error.set(Some(
-                "The engine isn't ready yet. Try again in a moment.".into(),
+                tr!("The engine isn't ready yet. Try again in a moment.").into(),
             ));
             return;
         };
@@ -3201,7 +3325,7 @@ impl AppState {
         }
         let Some(engine) = self.engine() else {
             self.gcg_error.set(Some(
-                "The engine isn't ready yet. Try again in a moment.".into(),
+                tr!("The engine isn't ready yet. Try again in a moment.").into(),
             ));
             return;
         };
@@ -3214,9 +3338,9 @@ impl AppState {
                 let list = failed.join("\n");
                 if opened == 0 {
                     self.gcg_error
-                        .set(Some(format!("Couldn't open these games:\n{list}")));
+                        .set(Some(tr!("Couldn't open these games:\n{list}", list)));
                 } else {
-                    self.report(format!("Couldn't open these games:\n{list}"));
+                    self.report(tr!("Couldn't open these games:\n{list}", list));
                 }
             }
         });
@@ -3235,7 +3359,7 @@ impl AppState {
         for path in paths {
             match crate::platform::read_file(&path) {
                 Some(text) => files.push((text, path)),
-                None => failed.push(format!("{path}: the file can't be read.")),
+                None => failed.push(tr!("{path}: the file can't be read.", path)),
             }
         }
         self.open_files_from_outside(files, failed);
@@ -3249,9 +3373,9 @@ impl AppState {
             return;
         }
         if !self.ready_for_files() {
-            self.report(
-                "A game is loading or MAGPIE is choosing its move: drop the games again when it's done.",
-            );
+            self.report(tr!(
+                "A game is loading or MAGPIE is choosing its move: drop the games again when it's done."
+            ));
             return;
         }
         self.open_files_from_outside(files, failed);
@@ -3280,7 +3404,7 @@ impl AppState {
             }
             if !failed.is_empty() {
                 let list = failed.join("\n");
-                self.report(format!("Couldn't open these games:\n{list}"));
+                self.report(tr!("Couldn't open these games:\n{list}", list));
             }
             return;
         };
@@ -3292,7 +3416,7 @@ impl AppState {
             failed.extend(more);
             if !failed.is_empty() {
                 let list = failed.join("\n");
-                self.report(format!("Couldn't open these games:\n{list}"));
+                self.report(tr!("Couldn't open these games:\n{list}", list));
             }
         });
     }
@@ -3348,7 +3472,8 @@ impl AppState {
                 .await
             {
                 Ok(()) => opened += 1,
-                Err(error) => failed.push(format!("{source}: {error}")),
+                // i18n: A file that didn't open, and why.
+                Err(error) => failed.push(tr!("{file}: {error}", file = source, error)),
             }
         }
         (opened, failed)
@@ -4006,7 +4131,7 @@ impl AppState {
             }
             sim.from_book = snapshot.from_book;
         }
-        let name = self.sim.read().kind.name();
+        let name = self.sim.read().kind.english();
         let ended = match event {
             AnalysisEvent::Finished(_) => Some(format!("{name} finished")),
             AnalysisEvent::Stopped(Some(_)) => Some(format!("{name} stopped")),
@@ -4016,7 +4141,9 @@ impl AppState {
                     // The engine restarts with the next request, and the
                     // game is in the record, so nothing is lost but this
                     // analysis.
-                    self.report("The engine stopped. It restarts when you next use it; your game is intact.");
+                    self.report(tr!(
+                        "The engine stopped. It restarts when you next use it; your game is intact."
+                    ));
                 } else {
                     self.report(error);
                 }
@@ -4090,7 +4217,7 @@ impl AppState {
                 {
                     let mut sim = self.sim.write();
                     sim.running = false;
-                    sim.ended = Some(format!("{} stopped", sim.kind.name()));
+                    sim.ended = Some(format!("{} stopped", sim.kind.english()));
                 }
                 // What it found so far is kept for the turn.
                 if let Some(key) = self.analysis_key.take() {
@@ -4107,9 +4234,11 @@ impl AppState {
     /// the game's multi-character letters (Catalan's QU, NY and L·L)
     /// bracketed when typed without.
     /// Its tiles may use the keys for tiles a keyboard lacks (Catalan's Y
-    /// for NY); its coordinates are read as they are (K is a column).
+    /// for NY); its coordinates are read in the notation shown, H4 in
+    /// French as 8D, and as they are (K is a column).
     pub fn read_typed_move(&self, typed: &str) -> String {
         let typed = normalize_typed_move(typed);
+        let typed = self.notation().read_move(&typed);
         let Some(distribution) = self.distribution.peek().clone() else {
             return typed;
         };
@@ -4122,8 +4251,15 @@ impl AppState {
         }
     }
 
+    /// The move box's text, trimmed, with its coordinate read in the
+    /// notation shown: standard, as the engine and `move_key` read it.
+    pub fn typed_move_text(&self) -> String {
+        self.notation().read_move(self.move_text.read().trim())
+    }
+
     pub fn add_typed_move(self) {
-        let typed = self.read_typed_move(self.move_text.read().trim());
+        let shown = self.move_text.read().trim().to_string();
+        let typed = self.read_typed_move(&shown);
         if typed.is_empty() || !self.can_act() || self.engine_busy() {
             return;
         }
@@ -4133,14 +4269,15 @@ impl AppState {
         else {
             self.report_about(
                 crate::toasts::ToastTag::TypedMove,
-                format!("{typed} isn't a move."),
+                // i18n: {play} is the move as typed, as "8D QI".
+                tr!("{play} isn't a move.", play = shown),
             );
             return;
         };
         if self.rack.read().is_empty() {
             self.report_about(
                 crate::toasts::ToastTag::TypedMove,
-                "Cannot generate or add moves for an empty rack.",
+                tr!("Cannot generate or add moves for an empty rack."),
             );
             return;
         }
@@ -4186,7 +4323,10 @@ impl AppState {
                 Err(_) => {
                     self.report_about(
                         crate::toasts::ToastTag::TypedMove,
-                        format!("{text} isn't a move this rack can make."),
+                        tr!(
+                            "{play} isn't a move this rack can make.",
+                            play = self.notation().move_text(&text)
+                        ),
                     );
                     return;
                 }
@@ -4388,7 +4528,7 @@ impl AppState {
                 None => {
                     self.report_about(
                         crate::toasts::ToastTag::TypedMove,
-                        "Type a move, or select one of the choices.",
+                        tr!("Type a move, or select one of the choices."),
                     );
                     return;
                 }
@@ -4461,7 +4601,7 @@ impl AppState {
         };
         let rack = self.rack.read().clone();
         if rack.is_empty() {
-            self.report("Cannot generate or add moves for an empty rack.");
+            self.report(tr!("Cannot generate or add moves for an empty rack."));
             return;
         }
         let at = *self.cursor.read();
@@ -4477,7 +4617,7 @@ impl AppState {
             match best {
                 Ok(moves) => match moves.into_iter().next() {
                     Some(best) => self.commit_move(best.ucgi),
-                    None => self.report("There is no play with this rack."),
+                    None => self.report(tr!("There is no play with this rack.")),
                 },
                 Err(error) => self.report(error),
             }
@@ -4543,7 +4683,7 @@ impl AppState {
                 result = match engine.apply(&update.record, &challenge).await {
                     Ok(challenged) => Ok(challenged),
                     Err(error) => {
-                        self.report(format!("The play wasn't challenged off: {error}"));
+                        self.report(tr!("The play wasn't challenged off: {error}", error));
                         result
                     }
                 };
@@ -4557,7 +4697,7 @@ impl AppState {
                 result = match engine.apply(&update.record, &challenge).await {
                     Ok(challenged) => Ok(challenged),
                     Err(error) => {
-                        self.report(format!("The challenge bonus wasn't added: {error}"));
+                        self.report(tr!("The challenge bonus wasn't added: {error}", error));
                         result
                     }
                 };
@@ -4575,7 +4715,7 @@ impl AppState {
                     result = match engine.apply(&update.record, &end).await {
                         Ok(ended) => Ok(ended),
                         Err(error) => {
-                            self.report(format!("The game wasn't ended: {error}"));
+                            self.report(tr!("The game wasn't ended: {error}", error));
                             result
                         }
                     };
@@ -4624,8 +4764,9 @@ impl AppState {
         }
         let other = &record.players[1 - player];
         if same_player_names(name, other) {
-            self.report(format!(
-                "The other player is already {other}: the players need different names."
+            self.report(tr!(
+                "The other player is already {other}: the players need different names.",
+                other
             ));
             return;
         }
@@ -4803,9 +4944,9 @@ impl RackSort {
 
     pub fn label(self) -> &'static str {
         match self {
-            RackSort::Alphabetical => "Alphabetical",
-            RackSort::VowelsFirst => "Vowels, then consonants",
-            RackSort::ConsonantsFirst => "Consonants, then vowels",
+            RackSort::Alphabetical => tr!("Alphabetical"),
+            RackSort::VowelsFirst => tr!("Vowels, then consonants"),
+            RackSort::ConsonantsFirst => tr!("Consonants, then vowels"),
         }
     }
 }
@@ -5533,10 +5674,7 @@ mod tests {
         let off = settings.engine_options(AnalysisKind::Sim);
         assert_eq!(off.get("rlamc").map(String::as_str), Some("false"));
         assert!(!off.contains_key("rlamcplies"));
-        assert_eq!(
-            off.get("minplayiterations").map(String::as_str),
-            Some("1")
-        );
+        assert_eq!(off.get("minplayiterations").map(String::as_str), Some("1"));
         settings.sim_rlamc = true;
         settings.rlamc_depth = 2;
         settings.rlamc_levels[1].plies = 0;
@@ -5617,9 +5755,7 @@ mod tests {
     fn a_sims_method_goes_by_the_bag() {
         let mut settings = Settings::default();
         let sent = |settings: &Settings, bag| {
-            let options = settings
-                .for_sim(bag)
-                .engine_options(AnalysisKind::Sim);
+            let options = settings.for_sim(bag).engine_options(AnalysisKind::Sim);
             (options["lamc"].clone(), options["rlamc"].clone())
         };
         let on_off = |lamc: bool, rlamc: bool| (lamc.to_string(), rlamc.to_string());

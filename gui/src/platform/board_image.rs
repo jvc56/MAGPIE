@@ -217,7 +217,7 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
                 let label = if dim == layout.dim() && (row, col) == layout.start {
                     "★"
                 } else {
-                    bonus.label()
+                    crate::board_layouts::bonus_label(bonus)
                 };
                 // Plain premium squares take the plain square's fill and
                 // its muted label; a brick is no premium square.
@@ -420,16 +420,22 @@ pub fn save_board_image(picture: &BoardPicture, size: u32, path: &Path) -> Resul
 /// beside the file and moved over it, so a scene reading it never gets
 /// half a picture.
 pub(super) fn save_svg(svg: &str, width: u32, height: u32, path: &Path) -> Result<(), String> {
-    let failed =
-        |error: &dyn std::fmt::Display| format!("Couldn't write {}: {error}", path.display());
+    let failed = |error: &dyn std::fmt::Display| {
+        tr!(
+            "Couldn't write {file}: {error}",
+            file = path.display(),
+            error
+        )
+    };
     let resolvers = usvg::Resolvers {
         font: &*FONTS,
         ..usvg::Resolvers::default()
     };
     let tree = usvg::Tree::from_str(svg, &usvg::Options::default(), &resolvers)
         .map_err(|error| failed(&error))?;
-    let mut pixmap =
-        tiny_skia::Pixmap::new(width, height).ok_or_else(|| failed(&"no room for it"))?;
+    // i18n: why a picture couldn't be written: it is too big to make.
+    let too_big = tr!("no room for it");
+    let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or_else(|| failed(&too_big))?;
     resvg::render(
         &tree,
         tiny_skia::Transform::identity(),

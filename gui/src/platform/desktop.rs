@@ -224,7 +224,13 @@ pub fn remove_downloaded_data() -> Result<(), String> {
         } else {
             std::fs::remove_file(&path)
         };
-        removed.map_err(|error| format!("Couldn't remove {}: {error}", path.display()))?;
+        removed.map_err(|error| {
+            tr!(
+                "Couldn't remove {file}: {error}",
+                file = path.display(),
+                error
+            )
+        })?;
     }
     Ok(())
 }
@@ -279,7 +285,7 @@ pub fn save_private_text(name: &str, text: &str) -> Result<String, String> {
     use std::io::Write;
     let path = root_dir()
         .map(|root| root.join(name))
-        .ok_or("The app has no folder to keep it in.")?;
+        .ok_or(tr!("The app has no folder to keep it in."))?;
     let mut temporary = path.clone().into_os_string();
     temporary.push(".tmp");
     // A leftover would keep the permissions it had.
@@ -300,7 +306,11 @@ pub fn save_private_text(name: &str, text: &str) -> Result<String, String> {
     })();
     written.map_err(|error: std::io::Error| {
         let _ = std::fs::remove_file(&temporary);
-        format!("Couldn't save {}: {error}", path.display())
+        tr!(
+            "Couldn't save {path}: {error}",
+            path = path.display(),
+            error
+        )
     })?;
     Ok(path.to_string_lossy().into_owned())
 }
@@ -423,8 +433,13 @@ pub async fn save_text_file(
     let Some(handle) = chooser.save_file().await else {
         return Ok(None);
     };
-    std::fs::write(handle.path(), contents)
-        .map_err(|error| format!("Couldn't save {}: {error}", handle.path().display()))?;
+    std::fs::write(handle.path(), contents).map_err(|error| {
+        tr!(
+            "Couldn't save {file}: {error}",
+            file = handle.path().display(),
+            error
+        )
+    })?;
     if let Some(folder) = handle.path().parent() {
         save_text(LAST_SAVE_FOLDER, &folder.to_string_lossy());
     }
@@ -441,7 +456,7 @@ pub fn write_text_file(path: &str, contents: &str) -> Result<(), String> {
         std::fs::write(&temporary, contents).and_then(|()| std::fs::rename(&temporary, path));
     written.map_err(|error| {
         let _ = std::fs::remove_file(&temporary);
-        format!("Couldn't save {path}: {error}")
+        tr!("Couldn't save {file}: {error}", file = path, error)
     })
 }
 
@@ -501,6 +516,15 @@ pub fn existing_file(path: &str) -> Option<String> {
 
 /// Where the folder files were last saved to is kept, under the root.
 const LAST_SAVE_FOLDER: &str = "last-save-folder.txt";
+
+/// The system's languages, in its order of preference ("fr-FR", "en-US"):
+/// on macOS the app's own, where System Settings gives it one.
+/// `MAGPIEDX_LANGUAGE` puts one first, for trying a language out.
+pub fn system_languages() -> Vec<String> {
+    let mut languages: Vec<String> = std::env::var("MAGPIEDX_LANGUAGE").into_iter().collect();
+    languages.extend(sys_locale::get_locales());
+    languages
+}
 
 /// The time, in milliseconds since the Unix epoch.
 pub fn now_ms() -> f64 {

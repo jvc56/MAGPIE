@@ -132,9 +132,9 @@ impl GroupedOutcome {
             return signed(self.margin);
         }
         match self.margin.signum() {
-            1 => "win".into(),
-            0 => "tie".into(),
-            _ => "loss".into(),
+            1 => tr!("win").into(),
+            0 => tr!("tie").into(),
+            _ => tr!("loss").into(),
         }
     }
 
@@ -510,10 +510,11 @@ pub(crate) fn line_rows_from_moves(
         let rest = final_spread - (base + value);
         if rest != 0 {
             rows.push(LineRow {
+                // i18n: in a draw's endgame line, after its last move: the points the tiles left on both racks (or on a rack) give at the game's end.
                 text: if ends_passing(moves) {
-                    "(both racks)".to_string()
+                    tr!("(both racks)").to_string()
                 } else {
-                    "(tiles left)".to_string()
+                    tr!("(tiles left)").to_string()
                 },
                 score: Some(rest.abs()),
                 by_mover: rest > 0,
@@ -544,7 +545,7 @@ fn solve_draw(state: AppState, start: DrawStart, lexicon: String) {
                 .solve_line(&lexicon, &start.cgp, layout.as_deref(), SOLVE_DRAW_SECONDS)
                 .await
                 .map_err(|error| error.to_string()),
-            None => Err("The engine isn't ready.".to_string()),
+            None => Err(tr!("The engine isn't ready.").to_string()),
         };
         let solve = match result {
             Ok(found) => match found.lines.first() {
@@ -560,7 +561,7 @@ fn solve_draw(state: AppState, start: DrawStart, lexicon: String) {
                     finished: found.status == "finished",
                     line: line.clone(),
                 },
-                None => ExactSolve::Failed("The solve found no line.".into()),
+                None => ExactSolve::Failed(tr!("The solve found no line.").into()),
             },
             Err(error) => ExactSolve::Failed(error),
         };
@@ -575,7 +576,7 @@ fn SolveNote(solve: Option<ExactSolve>, start: DrawStart, lexicon: String) -> El
     let state = use_context::<AppState>();
     match solve {
         None | Some(ExactSolve::Solving) => rsx! {
-            div { class: "solve-note small", role: "status", "Solving this draw's endgame exactly…" }
+            div { class: "solve-note small", role: "status", {tr!("Solving this draw's endgame exactly…")} }
         },
         Some(ExactSolve::Solved {
             spread,
@@ -583,8 +584,9 @@ fn SolveNote(solve: Option<ExactSolve>, start: DrawStart, lexicon: String) -> El
             ..
         }) => rsx! {
             div { class: "solve-note solved small",
-                title: "This draw's endgame solved exactly, from the position after the play and the draw: its best line, for both players",
-                "Solved exactly: ends {signed(spread)}"
+                title: tr!("This draw's endgame solved exactly, from the position after the play and the draw: its best line, for both players"),
+                // i18n: {spread} is the final spread (score difference) the line ends with, "+12".
+                {tr!("Solved exactly: ends {spread}", spread = signed(spread))}
             }
         },
         Some(ExactSolve::Solved {
@@ -593,13 +595,14 @@ fn SolveNote(solve: Option<ExactSolve>, start: DrawStart, lexicon: String) -> El
             ..
         }) => rsx! {
             div { class: "solve-note small",
-                title: "The endgame ran out of time before it finished: the line is the best it found, not proven best",
-                "Not proven: the best line found in {SOLVE_DRAW_SECONDS} s ends {signed(spread)}"
+                title: tr!("The endgame ran out of time before it finished: the line is the best it found, not proven best"),
+                {tr!("Not proven: the best line found in {seconds} s ends {spread}", seconds = SOLVE_DRAW_SECONDS, spread = signed(spread))}
             }
         },
         Some(ExactSolve::Failed(error)) => rsx! {
             div { class: "solve-note small",
-                "Couldn't solve this draw exactly: {error} "
+                {tr!("Couldn't solve this draw exactly: {error}", error)}
+                " "
                 button {
                     class: "quiet small",
                     onclick: move |event: MouseEvent| {
@@ -607,7 +610,7 @@ fn SolveNote(solve: Option<ExactSolve>, start: DrawStart, lexicon: String) -> El
                         solve_draw(state, start.clone(), lexicon.clone());
                     },
                     onkeydown: move |event: KeyboardEvent| event.stop_propagation(),
-                    "Try again"
+                    {tr!("Try again")}
                 }
             }
         },
@@ -648,6 +651,7 @@ pub fn PegOutcomesView(
     exact: bool,
 ) -> Element {
     let state = use_context::<AppState>();
+    let notation = state.notation();
     let mut peg_line = state.peg_line;
     let shown_line = peg_line
         .read()
@@ -703,7 +707,7 @@ pub fn PegOutcomesView(
     let fetched = outcomes.read().clone();
     let Some(fetched) = fetched else {
         return rsx! {
-            div { class: "peg-outcomes muted small", role: "status", "Finding the draws…" }
+            div { class: "peg-outcomes muted small", role: "status", {tr!("Finding the draws…")} }
         };
     };
     let fetched = fetched.unwrap_or(PegOutcomes {
@@ -712,11 +716,11 @@ pub fn PegOutcomesView(
     });
     if fetched.rows.is_empty() {
         let why = if cut {
-            "No draws for this play: the solve cut it short before counting them."
+            tr!("No draws for this play: the solve cut it short before counting them.")
         } else if state.sim.read().running {
-            "No draws for this play yet: the solve hasn't reached it."
+            tr!("No draws for this play yet: the solve hasn't reached it.")
         } else {
-            "No draws for this play: these results are from an earlier solve. Run again to count them."
+            tr!("No draws for this play: these results are from an earlier solve. Run again to count them.")
         };
         return rsx! {
             div { class: "peg-outcomes muted small", role: "status", "{why}" }
@@ -751,7 +755,11 @@ pub fn PegOutcomesView(
                 .start
                 .as_ref()
                 .filter(|_| row.solves_when_opened())
-                .and_then(|start| solved_lines.get(&solve_key(state, &lexicon, &start.cgp)).cloned());
+                .and_then(|start| {
+                    solved_lines
+                        .get(&solve_key(state, &lexicon, &start.cgp))
+                        .cloned()
+                });
             let moves = match &solve {
                 _ if !row.pv.is_empty() => line_moves(&row.pv),
                 Some(ExactSolve::Solved { moves, .. }) => moves.clone(),
@@ -787,32 +795,35 @@ pub fn PegOutcomesView(
     };
     let open_draws = open_draws.read().clone();
     let spread_title = if !exact {
-        "Spread: the final spread for the player to move, once a draw is solved exactly; until then the result, whether they win, tie or lose. With Settings ▸ Pre-endgame ▸ Ignore spread on, the solve proves who wins each draw and not by how much, nor how: click a draw to solve its endgame exactly".to_string()
+        tr!("Spread: the final spread for the player to move, once a draw is solved exactly; until then the result, whether they win, tie or lose. With Settings ▸ Pre-endgame ▸ Ignore spread on, the solve proves who wins each draw and not by how much, nor how: click a draw to solve its endgame exactly").to_string()
     } else if !deep {
-        format!("Spread: the final spread for the player to move from {depth}-move endgames, which value the positions past their depth by playing them out, so it can differ from the exact spread: click a draw to solve its endgame exactly")
+        // i18n: {depth} is a number of moves: "from 3-move endgames".
+        tr!("Spread: the final spread for the player to move from {depth}-move endgames, which value the positions past their depth by playing them out, so it can differ from the exact spread: click a draw to solve its endgame exactly", depth)
     } else {
-        "Spread: the final spread for the player to move".to_string()
+        tr!("Spread: the final spread for the player to move").to_string()
     };
     // The depth of the solve's own endgames: to the game's end, or so many
     // moves.
     let solve_depth = if deep {
-        "end".to_string()
+        // i18n: in the draws' Depth column: searched to the game's end.
+        tr!("end").to_string()
     } else {
         depth.to_string()
     };
     rsx! {
         div { class: "peg-outcomes",
-            table { "aria-label": "Draws",
+            table { "aria-label": trc!("noun", "Draws"),
                 thead {
                     tr {
-                        th { class: "col-status", "aria-label": "Exact", title: "✓: the spread is exact, from an endgame searched to the game's end. ≈: it is from endgames that stop short of the end, or from a search that ran out of time" }
-                        th { title: "The tiles drawn, in order. Click a draw for its line", "Draw" }
-                        th { class: "num", title: "Weight: how many of the possible draws go this way", "W" }
-                        th { title: "The other player's reply after the draw, the line's first move: click it to show the board through it", "Play" }
-                        th { class: "num", "Score" }
-                        th { class: "num", title: "{spread_title}", "Spread" }
-                        th { class: "num", title: "The points of spread the player to move gains from the draw's endgame, after the play and the draw, by the end of the line", "Value" }
-                        th { class: "num", title: "How many moves deep the search that valued the draw went: end, to the game's end", "Depth" }
+                        th { class: "col-status", "aria-label": tr!("Exact"), title: tr!("✓: the spread is exact, from an endgame searched to the game's end. ≈: it is from endgames that stop short of the end, or from a search that ran out of time") }
+                        th { title: tr!("The tiles drawn, in order. Click a draw for its line"), {trc!("noun", "Draw")} }
+                        // i18n: W: Weight, how many of the possible draws go this way; at most ~2 characters.
+                        th { class: "num", title: tr!("Weight: how many of the possible draws go this way"), {trc!("column heading", "W")} }
+                        th { title: tr!("The other player's reply after the draw, the line's first move: click it to show the board through it"), {trc!("noun", "Play")} }
+                        th { class: "num", {trc!("noun", "Score")} }
+                        th { class: "num", title: "{spread_title}", {tr!("Spread")} }
+                        th { class: "num", title: tr!("The points of spread the player to move gains from the draw's endgame, after the play and the draw, by the end of the line"), {tr!("Value")} }
+                        th { class: "num", title: tr!("How many moves deep the search that valued the draw went: end, to the game's end"), {tr!("Depth")} }
                     }
                 }
                 tbody {
@@ -870,40 +881,42 @@ pub fn PegOutcomesView(
                             // An exact solve that finished searched to the
                             // game's end; one out of time, as deep as it got.
                             let depth_shown = match &solved {
-                                Some((_, _, true)) => "end".to_string(),
+                                Some((_, _, true)) => tr!("end").to_string(),
                                 Some((line, _, false)) if line.depth > 0 => line.depth.to_string(),
                                 Some(_) => String::new(),
                                 None => solve_depth.clone(),
                             };
                             let exact_spread = solved_spread.is_some() || (row.exact && row.deep);
                             let (status, status_title) = if exact_spread {
-                                ("✓", "Exact: from an endgame searched to the game's end")
+                                ("✓", tr!("Exact: from an endgame searched to the game's end"))
                             } else if row.exact || solved.is_some() {
-                                ("≈", "Not exact: from endgames that stop short of the game's end, or a search that ran out of time")
+                                ("≈", tr!("Not exact: from endgames that stop short of the game's end, or a search that ran out of time"))
                             } else {
                                 ("", "")
                             };
                             let result_title = if solved_spread.is_some() {
-                                "The final spread for the player to move, with this draw's endgame solved exactly".to_string()
+                                tr!("The final spread for the player to move, with this draw's endgame solved exactly").to_string()
                             } else if !row.exact {
-                                format!(
-                                    "The result for the player to move: the solve proved who wins this draw, not by how much{}",
-                                    if solves { ". Click it to solve its endgame exactly" } else { "" }
-                                )
+                                if solves {
+                                    tr!("The result for the player to move: the solve proved who wins this draw, not by how much. Click it to solve its endgame exactly").to_string()
+                                } else {
+                                    tr!("The result for the player to move: the solve proved who wins this draw, not by how much").to_string()
+                                }
                             } else if !row.deep {
-                                format!(
-                                    "The final spread for the player to move from {depth}-move endgames, which can differ from the exact spread{}",
-                                    if solves { ". Click the draw to solve its endgame exactly" } else { "" }
-                                )
+                                if solves {
+                                    tr!("The final spread for the player to move from {depth}-move endgames, which can differ from the exact spread. Click the draw to solve its endgame exactly", depth)
+                                } else {
+                                    tr!("The final spread for the player to move from {depth}-move endgames, which can differ from the exact spread", depth)
+                                }
                             } else {
-                                "The final spread for the player to move".to_string()
+                                tr!("The final spread for the player to move").to_string()
                             };
                             let row_title = if open {
-                                "Hide this draw's line"
+                                tr!("Hide this draw's line")
                             } else if !moves.is_empty() {
-                                "Show this draw's line"
+                                tr!("Show this draw's line")
                             } else if solves {
-                                "Solve this draw's endgame exactly, for its final spread and best line"
+                                tr!("Solve this draw's endgame exactly, for its final spread and best line")
                             } else {
                                 ""
                             };
@@ -955,17 +968,22 @@ pub fn PegOutcomesView(
                                         }
                                     },
                                     td { class: if exact_spread { "col-status solved-mark" } else { "col-status muted" }, title: "{status_title}", "{status}" }
-                                    td { class: "mono", title: "The tiles drawn, in order: / separates the draws, and letters together are drawn in any order",
+                                    td { class: "mono", title: tr!("The tiles drawn, in order: / separates the draws, and letters together are drawn in any order"),
                                         if row.sequence.is_empty() { "—" } else { "{row.sequence}" }
                                     }
-                                    td { class: "num", title: "How many of the possible draws go this way",
-                                        "{row.weight} / {total} ({100.0 * row.weight as f64 / total as f64:.1}%)"
+                                    td { class: "num", title: tr!("How many of the possible draws go this way"),
+                                        {format!(
+                                            "{} / {} ({})",
+                                            crate::i18n::count(row.weight.max(0) as u64),
+                                            crate::i18n::count(total as u64),
+                                            crate::i18n::percent(&format!("{:.1}", 100.0 * row.weight as f64 / total as f64))
+                                        )}
                                     }
                                     if let Some(step) = first_move.clone() {
                                         td {
                                             class: if first_shown { "mono line-move shown-step" } else { "mono line-move" },
                                             tabindex: "0",
-                                            title: "Show the board through this move, after the play",
+                                            title: tr!("Show the board through this move, after the play"),
                                             "aria-current": if first_shown { "step" } else { "false" },
                                             onclick: {
                                                 let mut show_first = show_first.clone();
@@ -981,7 +999,7 @@ pub fn PegOutcomesView(
                                                     show_first();
                                                 }
                                             },
-                                            "{step.text}"
+                                            {notation.move_text(&step.text)}
                                         }
                                         td { class: "num", if let Some(score) = step.score { "{score}" } }
                                     } else {
@@ -1054,7 +1072,7 @@ pub fn PegOutcomesView(
                                                         _ => "step-row rack-left-row",
                                                     },
                                                     tabindex: if through.is_some() { "0" } else { "-1" },
-                                                    title: if through.is_some() { "Show the board through this move" } else { "The tiles left on a rack when the game ends, and the points they give" },
+                                                    title: if through.is_some() { tr!("Show the board through this move") } else { tr!("The tiles left on a rack when the game ends, and the points they give") },
                                                     "aria-current": if shown { "step" } else { "false" },
                                                     onclick: {
                                                         let mut show = show.clone();
@@ -1077,7 +1095,7 @@ pub fn PegOutcomesView(
                                                         if let Some(through) = through {
                                                             span { class: "muted step-number", "{through + 1}." }
                                                         }
-                                                        "{step.text}"
+                                                        {notation.move_text(&step.text)}
                                                     }
                                                     td { class: "num", if let Some(score) = step.score { "{score}" } }
                                                     td { class: "num", "{spread}" }
@@ -1098,7 +1116,7 @@ pub fn PegOutcomesView(
                     button {
                         class: "quiet",
                         onclick: move |_| show_all.toggle(),
-                        if show_all() { "Show fewer" } else { "Show all" }
+                        if show_all() { {tr!("Show fewer")} } else { {tr!("Show all")} }
                     }
                 }
             }
