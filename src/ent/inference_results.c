@@ -7,7 +7,6 @@
 #include "../util/io_util.h"
 #include "../util/math_util.h"
 #include "alias_method.h"
-#include "encoded_rack.h"
 #include "leave_rack.h"
 #include "rack.h"
 #include "stats.h"
