@@ -54,8 +54,6 @@ pub struct Contributing {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ContributeSettings {
     pub api_key: String,
-    /// 0 when the file doesn't say.
-    pub threads: u32,
     pub server: String,
 }
 
@@ -79,7 +77,6 @@ pub fn read_settings(text: &str) -> ContributeSettings {
     for (name, value) in text.lines().filter_map(setting) {
         match name {
             "apikey" => read.api_key = value.into(),
-            "threads" => read.threads = value.parse().unwrap_or(0),
             "server" => read.server = value.into(),
             _ => {}
         }
@@ -118,15 +115,6 @@ pub fn is_api_key(text: &str) -> bool {
 fn cores() -> u32 {
     std::thread::available_parallelism()
         .map_or(1, |cores| cores.get() as u32)
-        .min(MOST_THREADS)
-}
-
-/// How many threads contribute unless you say: as many as the engine's own
-/// automatic number, every core but one.
-fn default_threads() -> u32 {
-    crate::platform::engine_config()
-        .budget
-        .threads
         .min(MOST_THREADS)
 }
 
@@ -253,8 +241,23 @@ pub fn with_best_play(gcg: &str, rack: &str, moves: &[FollowedPlay]) -> String {
 }
 
 impl AppState {
-    /// Starts contributing, with this key (none when empty) and this many
-    /// threads, both kept for the next time.
+    /// How many threads contribute unless you say: as many as the engine
+    /// uses here, every core but one unless Settings ▸ Session says.
+    fn automatic_contribute_threads(&self) -> u32 {
+        self.engine_config().budget.threads.clamp(1, MOST_THREADS)
+    }
+
+    /// How many threads to contribute with: the number chosen, or the
+    /// automatic one.
+    fn contribute_threads(&self) -> u32 {
+        match self.settings.read().contribute_threads {
+            0 => self.automatic_contribute_threads(),
+            threads => threads.min(MOST_THREADS),
+        }
+    }
+
+    /// Starts contributing, with this key (none when empty), kept for the
+    /// next time, and this many threads.
     pub fn start_contributing(mut self, api_key: &str, threads: u32) {
         if self.contributing.peek().running {
             return;
@@ -702,15 +705,12 @@ pub fn ContributeDialog() -> Element {
     let saved = use_hook(|| {
         read_settings(&crate::platform::load_text(SETTINGS_FILE).unwrap_or_default())
     });
-    let initial_threads = if saved.threads == 0 {
-        default_threads()
-    } else {
-        saved.threads.min(MOST_THREADS)
-    };
-    let most = cores().max(initial_threads);
+    let mut settings = state.settings;
+    let chosen_threads = settings.read().contribute_threads;
+    let automatic_threads = state.automatic_contribute_threads();
+    let most = cores().max(automatic_threads).max(chosen_threads.min(MOST_THREADS));
     let initial_key = saved.api_key.clone();
     let mut api_key = use_signal(move || initial_key.clone());
-    let mut threads = use_signal(move || initial_threads);
     let mut show_key = use_signal(|| false);
     let contributing = state.contributing.read().clone();
     let running = contributing.running;
@@ -742,7 +742,7 @@ pub fn ContributeDialog() -> Element {
             onsubmit: move |event| {
                 event.prevent_default();
                 if !running && key_fits {
-                    state.start_contributing(api_key.read().trim(), *threads.read());
+                    state.start_contributing(api_key.read().trim(), state.contribute_threads());
                 }
             },
             label { class: "contribute-row",
@@ -779,15 +779,16 @@ pub fn ContributeDialog() -> Element {
                 span { "Threads" }
                 span { class: "contribute-value",
                 select {
-                    title: "How many threads contribute. More is faster, and leaves less of the computer for your own analysis and other programs.",
+                    title: "How many threads contribute. More is faster, and leaves less of the computer for your own analysis and other programs. Automatic is as many as MAGPIEdx's own analysis uses: all but one, unless Settings ▸ Session sets another number.",
                     disabled: running,
                     onchange: move |event| {
                         if let Ok(count) = event.value().parse::<u32>() {
-                            threads.set(count);
+                            settings.write().contribute_threads = count;
                         }
                     },
+                    option { value: "0", selected: chosen_threads == 0, "Automatic ({automatic_threads})" }
                     for count in 1..=most {
-                        option { key: "{count}", value: "{count}", selected: *threads.read() == count, "{count}" }
+                        option { key: "{count}", value: "{count}", selected: chosen_threads == count, "{count}" }
                     }
                 }
                 span { class: "muted small", "of this computer's {cores()}" }
@@ -870,7 +871,6 @@ mod tests {
             read_settings(&changed),
             ContributeSettings {
                 api_key: "bt_new".into(),
-                threads: 6,
                 server: "http://localhost:1".into()
             }
         );
@@ -878,6 +878,20 @@ mod tests {
         assert!(!with_settings(&changed, "", 6).contains("apikey"));
         assert_eq!(read_settings("").server, DEFAULT_SERVER);
         assert_eq!(read_settings("# apikey bt_x\n").api_key, "");
+    }
+
+    #[test]
+    fn it_contributes_with_the_engines_threads_unless_told() {
+        crate::score_edit::tests::with_state(|mut state| {
+            // Other tests' settings stay out of it.
+            state.settings.set(crate::state::Settings::default());
+            let engines = crate::platform::engine_config().budget.threads;
+            assert_eq!(state.contribute_threads(), engines);
+            state.settings.write().threads = 3;
+            assert_eq!(state.contribute_threads(), 3);
+            state.settings.write().contribute_threads = 2;
+            assert_eq!(state.contribute_threads(), 2);
+        });
     }
 
     #[test]

@@ -1900,7 +1900,7 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
 }
 
 /// Whether MAGPIE, playing a game, searches as Analyze game does or with
-/// settings of its own: in Settings ▸ Analysis and the New game dialog.
+/// custom settings: in Settings ▸ Analysis and the New game dialog.
 #[component]
 pub fn MagpieSearchSelect() -> Element {
     let state = use_context::<AppState>();
@@ -1915,8 +1915,8 @@ pub fn MagpieSearchSelect() -> Element {
             }
             select {
                 onchange: move |event| settings.write().magpie_own_search = event.value() == "own",
-                option { value: "analysis", selected: !own, "As Analyze game does" }
-                option { value: "own", selected: own, "With its own settings" }
+                option { value: "analysis", selected: !own, "Same as Analysis settings" }
+                option { value: "own", selected: own, "Custom settings" }
             }
         }
     }
@@ -2025,6 +2025,16 @@ pub fn TabSettings(tab: EngineTab) -> Element {
         EngineTab::Infer => SettingsSection::Inference,
         EngineTab::Solve => SettingsSection::EndgamePeg,
     };
+    // How late the late game is, which the Method chip leaves out.
+    let late_note = if current.sim_method.turns_late() {
+        format!(
+            "{}: RLAMC once the bag has {} tiles or fewer, set in Settings ▸ Simulation. ",
+            current.sim_method.name(),
+            current.sim_rlamc_bag
+        )
+    } else {
+        String::new()
+    };
     let chips = match tab {
         EngineTab::Moves => rsx! {
             {plays_chip(state, &current)}
@@ -2052,11 +2062,13 @@ pub fn TabSettings(tab: EngineTab) -> Element {
             }
             label {
                 class: if current.sim_method == SimPlan::Mc { "value-chip method-chip" } else { "value-chip method-chip chosen" },
-                title: "{SIM_METHOD_TITLE} Settings ▸ Simulation sets how late the late game is, and Settings ▸ RLAMC has RLAMC's own settings",
+                title: "{late_note}{SIM_METHOD_TITLE} Settings ▸ RLAMC has RLAMC's own settings",
                 span { class: "chip-unit", "Method" }
+                // The method's name gives the chip its width: a select is as
+                // wide as its longest choice, so it lies unseen over the chip.
+                span { class: "chip-value", "aria-hidden": "true", "{current.sim_method.name()}" }
                 SimMethodSelect {
                     plan: current.sim_method,
-                    bag: current.sim_rlamc_bag,
                     onplan: move |plan| settings.write().sim_method = plan,
                 }
             }
@@ -2595,10 +2607,10 @@ fn sim_time_setting(mut settings: Signal<Settings>, current: &Settings) -> Eleme
 /// What each sim method does, for its choices' titles.
 const SIM_METHOD_TITLE: &str = "MC (Monte Carlo) sims the best plays by static equity, and its rollouts make the top static play each turn. LAMC (Locally Adaptive Monte Carlo) first searches every play for the ones worth simming. RLAMC (Recursive LAMC) does that too, and its rollouts choose their plays by small searches of their own: slower, and stronger late in the game.";
 
-/// The choice of a sim's method (`SimPlan`): one throughout, or RLAMC once
-/// the bag has `bag` tiles or fewer.
+/// The choice of a sim's method (`SimPlan`): one throughout, or RLAMC late
+/// in the game.
 #[component]
-fn SimMethodSelect(plan: SimPlan, bag: u32, onplan: EventHandler<SimPlan>) -> Element {
+fn SimMethodSelect(plan: SimPlan, onplan: EventHandler<SimPlan>) -> Element {
     rsx! {
         select {
             onchange: move |event| {
@@ -2607,11 +2619,11 @@ fn SimMethodSelect(plan: SimPlan, bag: u32, onplan: EventHandler<SimPlan>) -> El
                 }
             },
             for each in SimPlan::THROUGHOUT {
-                option { key: "{each.key()}", value: "{each.key()}", selected: each == plan, "{each.name(bag)}" }
+                option { key: "{each.key()}", value: "{each.key()}", selected: each == plan, "{each.name()}" }
             }
             optgroup { label: "RLAMC late in the game",
                 for each in SimPlan::LATE_RLAMC {
-                    option { key: "{each.key()}", value: "{each.key()}", selected: each == plan, "{each.name(bag)}" }
+                    option { key: "{each.key()}", value: "{each.key()}", selected: each == plan, "{each.name()}" }
                 }
             }
         }
@@ -2632,7 +2644,7 @@ fn SimMethodSetting(
     rsx! {
         label { class: "setting-row",
             span { class: "setting-label", title: "{title}", "{label}:" }
-            SimMethodSelect { plan, bag, onplan }
+            SimMethodSelect { plan, onplan }
         }
         if plan.turns_late() {
             NumberSetting {

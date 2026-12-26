@@ -968,7 +968,8 @@ the definitions.
 On desktop, MAGPIEdx ▸ Contribute to birdtest… runs the command line's
 `contribute` in an engine process of its own (contribute.rs), so the app's
 engine, its analysis and a crash in either stay apart. It is given a
-contribute.txt in the app's folder, which holds the API key and the threads;
+contribute.txt in the app's folder, which holds the API key and the threads
+(as many as the app's engine uses, unless its dialog says another number);
 the key goes nowhere else. The engine records a game, a pair or an opening
 rack only when the board asks for the next (`contributeStatus` with `seen`,
 src/impl/task_watch.h), whole, so the board can show it at a pace to watch

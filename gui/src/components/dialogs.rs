@@ -777,8 +777,8 @@ fn NewGameDialog() -> Element {
                     "MAGPIE searches its moves"
                     select {
                         onchange: move |event| settings.write().magpie_own_search = event.value() == "own",
-                        option { value: "analysis", selected: !current.magpie_own_search, "As Analyze game does" }
-                        option { value: "own", selected: current.magpie_own_search, "With its own settings" }
+                        option { value: "analysis", selected: !current.magpie_own_search, "Same as Analysis settings" }
+                        option { value: "own", selected: current.magpie_own_search, "Custom settings" }
                     }
                 }
                 p { class: "muted small field-note", "{magpie_search_note(&current)}" }

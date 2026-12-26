@@ -2398,8 +2398,7 @@ button.value-chip:hover {
 .value-chip.method-chip {
   position: relative;
   align-items: center;
-  gap: 0;
-  padding: 0 4px 0 10px;
+  padding-right: 24px;
 }
 
 .value-chip.method-chip::after {
@@ -2415,18 +2414,17 @@ button.value-chip:hover {
   pointer-events: none;
 }
 
+/* Over the whole chip, whose text is the method chosen. */
 .value-chip.method-chip select {
-  -webkit-appearance: none;
-  appearance: none;
-  min-height: 24px;
-  max-width: 100%;
-  padding: 0 20px 0 6px;
-  border: none;
-  background: transparent;
-  color: var(--text);
-  font-family: inherit;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  opacity: 0;
   font-size: 12px;
-  font-weight: 600;
   cursor: pointer;
 }
 

@@ -164,13 +164,15 @@ impl SimPlan {
         self == SimPlan::Rlamc || self.turns_late()
     }
 
-    /// A short name with `late` the most tiles a late game's bag has:
-    /// "LAMC", or "MC, RLAMC at bag ≤ 14".
-    pub fn name(self, late: u32) -> String {
-        if self.turns_late() {
-            format!("{}, RLAMC at bag ≤ {late}", self.early().name())
-        } else {
-            self.early().name().to_string()
+    /// Its methods in turn: "LAMC", or "MC, RLAMC" for one that goes to
+    /// RLAMC late in the game.
+    pub fn name(self) -> &'static str {
+        match self {
+            SimPlan::Mc => "MC",
+            SimPlan::Lamc => "LAMC",
+            SimPlan::Rlamc => "RLAMC",
+            SimPlan::McThenRlamc => "MC, RLAMC",
+            SimPlan::LamcThenRlamc => "LAMC, RLAMC",
         }
     }
 

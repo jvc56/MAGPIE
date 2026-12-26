@@ -303,7 +303,7 @@ whether to challenge it.
 By default MAGPIE searches for its moves the way Analyze game analyzes a
 turn, with the analysis settings. To change how MAGPIE plays without
 changing how your games are analyzed, set **MAGPIE searches its moves**
-(Settings ▸ Analysis ▸ Playing against MAGPIE) to **With its own
+(Settings ▸ Analysis ▸ Playing against MAGPIE) to **Custom
 settings**. See
 [Playing against MAGPIE](#playing-against-magpie-1) for how MAGPIE chooses
 its moves.
@@ -353,7 +353,7 @@ many computers play games and analyze positions. Yours can help:
 2. Paste your **API key**, if you have a birdtest account and want the work
    credited to you. Leave it empty to contribute anonymously.
 3. Choose how many **Threads** to give it. All but one of the computer's are
-   suggested, as for MAGPIEdx's own analysis. Give it fewer to leave more
+   used unless you choose, as for MAGPIEdx's own analysis. Give it fewer to leave more
    for your own analysis and other programs.
 4. Click **Start contributing**.
 
@@ -549,8 +549,8 @@ method), chooses how a sim works:
 RLAMC is a new, experimental feature with many inputs, whose defaults are
 tuned to try and give the best performance across a variety of positions.
 
-- **RLAMC only late in the game:** the last two choices, such as **MC, RLAMC
-  at bag ≤ 14**, sim with MC or LAMC until the bag has as few tiles as you
+- **RLAMC only late in the game:** the last two choices, **MC, RLAMC** and
+  **LAMC, RLAMC**, sim with MC or LAMC until the bag has as few tiles as you
   set, and with RLAMC from then on.
 - **Time:** RLAMC needs more time than the others to settle: in the Sim tab,
   give it a limit of a few minutes, or none. Analyze game and MAGPIE's play
@@ -765,7 +765,7 @@ bag is empty.
 - **Its settings.** By default it searches with the analysis settings
   (Settings ▸ Analysis): the same time a turn, the same sim method, and
   the same pre-endgame and endgame solves. **MAGPIE searches its moves ▸
-  With its own settings** (Settings ▸ Analysis ▸ Playing against MAGPIE)
+  Custom settings** (Settings ▸ Analysis ▸ Playing against MAGPIE)
   gives it its own: its sim method, its time a sim, with and without
   RLAMC, and its time for a pre-endgame and an endgame. That changes how
   MAGPIE plays without changing how games are analyzed. Its sims always

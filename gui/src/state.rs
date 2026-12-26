@@ -749,6 +749,9 @@ pub struct Settings {
     /// The least time a turn takes, in seconds, when the board follows what
     /// MAGPIE works on for birdtest.
     pub contribute_turn_seconds: f64,
+    /// How many threads contribute to birdtest; 0 for as many as the
+    /// engine uses here (`threads`).
+    pub contribute_threads: u32,
     /// How a played tile shows who played it.
     pub tile_owner: TileOwner,
     /// Whether a sim at a game's first move shows the opening book's
@@ -1518,6 +1521,7 @@ impl Default for Settings {
             follow_top_woogles: false,
             follow_top_lexicon: String::new(),
             contribute_turn_seconds: 1.0,
+            contribute_threads: 0,
             tile_owner: TileOwner::None,
             opening_book: true,
             pool_shift: magpie_client::types::PoolShift::Exact,
