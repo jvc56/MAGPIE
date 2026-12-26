@@ -428,6 +428,17 @@ pub fn ColumnMenu(
     }
 }
 
+/// What the button that shows a hidden column is called aloud. The name must
+/// hold the text the button shows, for those who speak it to press it, so a
+/// label the column's name doesn't hold (BU, for blended utility) is said too.
+fn show_column_name(name: &str, label: &str) -> String {
+    if name.split(' ').any(|word| word.eq_ignore_ascii_case(label)) {
+        format!("Show the {name} column")
+    } else {
+        format!("Show the {label} column ({name})")
+    }
+}
+
 /// The columns hidden, in the settings under the Moves and Sim lists: a
 /// click shows one again, where it was. Then, once the columns are other
 /// than they start, a button to put them back.
@@ -453,7 +464,7 @@ pub fn HiddenColumns(tab: EngineTab) -> Element {
                         key: "{column.key()}",
                         class: "value-chip",
                         r#type: "button",
-                        "aria-label": "Show the {column.name()} column",
+                        "aria-label": show_column_name(column.name(), column.label()),
                         title: "{column.name()}: click to show its column. Right-click a heading to hide one, or drag it to move it",
                         onclick: move |_| settings.write().show_play_column(column, true),
                         span { class: "chip-unit", "+" }
@@ -478,6 +489,16 @@ pub fn HiddenColumns(tab: EngineTab) -> Element {
 mod tests {
     use super::PlayColumn::*;
     use super::*;
+
+    #[test]
+    fn a_hidden_columns_button_is_named_with_the_text_it_shows() {
+        let name = |column: PlayColumn| show_column_name(column.name(), column.label());
+        assert_eq!(name(RawEquity), "Show the Raw equity column");
+        assert_eq!(name(Utility), "Show the BU column (Blended utility)");
+        for column in PlayColumn::ALL {
+            assert!(name(column).contains(column.label()), "{}", name(column));
+        }
+    }
 
     #[test]
     fn a_column_goes_beside_the_one_it_is_dropped_by() {
