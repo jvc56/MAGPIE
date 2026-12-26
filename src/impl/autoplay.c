@@ -1420,6 +1420,16 @@ const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
       simmed_this_turn && sim_args_for_player->use_inference &&
       game_runner->turn_number > 0 &&
       move_get_type(&game_runner->previous_move) != GAME_EVENT_PASS;
+  // One that the player's movegen budget cut short saw only the leaves that
+  // come first in the alphabet, and nothing was left to simulate with, so it
+  // chose nothing: the turn is recorded without it.
+  InferenceResults *inference_results =
+      inferred_this_turn ? autoplay_worker->inference_results
+                         : autoplay_worker->play_chooser_inference_results;
+  if (inference_results != NULL &&
+      inference_results_get_interrupted(inference_results)) {
+    inference_results = NULL;
+  }
   if (game_runner->inference_carry && !inferred_this_turn &&
       game_runner->turn_number > 0 &&
       move_get_type(&game_runner->previous_move) != GAME_EVENT_PASS) {
@@ -1442,8 +1452,7 @@ const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
                 ->move_lists[game_get_player_on_turn_index(game_runner->game)],
       simmed_this_turn ? autoplay_worker->sim_results
                        : autoplay_worker->play_chooser_sim_results,
-      inferred_this_turn ? autoplay_worker->inference_results
-                         : autoplay_worker->play_chooser_inference_results,
+      inference_results,
       autoplay_worker->turn_was_solved
           ? autoplay_solver_get_analysis(autoplay_worker->solver_ctx)
           : NULL,

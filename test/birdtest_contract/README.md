@@ -141,10 +141,14 @@ In a result, each entry of an `inference`'s `leaves` may state a `share`, from
 0 to 1: the leave's part of the likelihood of every leave found. MAGPIE sends
 it when the inference used temperatures, on every leave of it or on none; the
 leaves are then in order of `share`, highest first, and their `draws` in any
-order. A PlayChooser player's positions may have any `analysis`, and an
-`inference` before any `sim`. A move of its `peg` positions leaves `mean_spread`
-out where the solve ranked it only on who wins and projected no spread; every
-other solved move states one.
+order. After an exchange, `leaves` has each leave the opponent may have kept
+once, with the draws and the likelihood of every rack it was kept from, and
+`num_leaves` counts them; before 0.3.0 it had an entry for each rack, with an
+`equity` of 0. A position whose inference the player's `movegens_per_move` cut
+short has no `inference`. A PlayChooser player's positions may have any
+`analysis`, and an `inference` before any `sim`. A move of its `peg` positions
+leaves `mean_spread` out where the solve ranked it only on who wins and
+projected no spread; every other solved move states one.
 
 A decline's `reason` is one of `missing_data`, `magpie_version`,
 `unknown_job_type`, `derived_mismatch`, `task_failed` and `time_limit`;

@@ -7,6 +7,7 @@
 #include "../util/io_util.h"
 #include "../util/math_util.h"
 #include "alias_method.h"
+#include "encoded_rack.h"
 #include "leave_rack.h"
 #include "rack.h"
 #include "stats.h"
@@ -479,6 +480,72 @@ inference_results_get_divergence_from_draws(const InferenceResults *results) {
   }
   // Rounding can leave a divergence of 0 slightly below it.
   return divergence > 0.0 ? divergence : 0.0;
+}
+
+// Whether an exchange's leave is listed before another: the likelier first,
+// and of two as likely the one drawn more. Leaves equal in both stay in the
+// order of the alias method's items, which is no accident of the threads.
+static bool exchange_leave_is_before(const InferredExchangeLeave *leave,
+                                     const InferredExchangeLeave *other) {
+  if (leave->probability != other->probability) {
+    return leave->probability > other->probability;
+  }
+  return leave->draws > other->draws;
+}
+
+int inference_results_get_exchange_leaves(const InferenceResults *results,
+                                          int max_leaves,
+                                          InferredExchangeLeave *leaves,
+                                          uint64_t *num_distinct_leaves) {
+  *num_distinct_leaves = 0;
+  const AliasMethod *am = results->alias_method;
+  if (am == NULL || !alias_method_has_exchanged_racks(am) ||
+      am->num_items == 0 || am->total_item_count == 0) {
+    return 0;
+  }
+  // Generating the tables replaced the items' weights, which the tables give
+  // back. Without weights the draws are the likelihood, and are exact.
+  double *probabilities = NULL;
+  if (am->use_weights) {
+    probabilities = malloc_or_die(sizeof(double) * am->num_items);
+    alias_method_get_sample_probabilities(am, probabilities);
+  }
+  int num_leaves = 0;
+  uint32_t item_idx = 0;
+  while (item_idx < am->num_items) {
+    // It also sorted the items by leave, so a leave's are together.
+    InferredExchangeLeave next = {.leave = am->items[item_idx].rack};
+    for (; item_idx < am->num_items &&
+           memcmp(&am->items[item_idx].rack, &next.leave, sizeof(next.leave)) ==
+               0;
+         item_idx++) {
+      next.draws += am->items[item_idx].count;
+      if (probabilities != NULL) {
+        next.probability += probabilities[item_idx];
+      }
+    }
+    if (probabilities == NULL) {
+      next.probability = (double)next.draws / (double)am->total_item_count;
+    }
+    (*num_distinct_leaves)++;
+    int insert_idx = num_leaves;
+    while (insert_idx > 0 &&
+           exchange_leave_is_before(&next, &leaves[insert_idx - 1])) {
+      insert_idx--;
+    }
+    if (insert_idx >= max_leaves) {
+      continue;
+    }
+    if (num_leaves < max_leaves) {
+      num_leaves++;
+    }
+    memmove(&leaves[insert_idx + 1], &leaves[insert_idx],
+            sizeof(InferredExchangeLeave) *
+                (size_t)(num_leaves - 1 - insert_idx));
+    leaves[insert_idx] = next;
+  }
+  free(probabilities);
+  return num_leaves;
 }
 
 // Gets the probability that the target has at least

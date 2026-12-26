@@ -673,7 +673,9 @@ void evaluate_possible_leave(Inference *inference) {
       if (lrl) {
         leave_rack_list_insert_weighted_rack(
             best_exchange_leave, inference->current_target_exchanged,
-            (int)number_of_draws_for_leave, current_leave_value, weight, lrl);
+            (int)number_of_draws_for_leave,
+            inference_get_leave_value(inference, best_exchange_leave), weight,
+            lrl);
       }
       alias_method_add_weighted_exchange(
           inference_results_get_alias_method(inference->results),
@@ -724,7 +726,8 @@ void evaluate_possible_leave(Inference *inference) {
     if (lrl) {
       leave_rack_list_insert_rack(
           best_exchange_leave, inference->current_target_exchanged,
-          (int)number_of_draws_for_leave, current_leave_value, lrl);
+          (int)number_of_draws_for_leave,
+          inference_get_leave_value(inference, best_exchange_leave), lrl);
     }
     alias_method_add_exchange(
         inference_results_get_alias_method(inference->results),

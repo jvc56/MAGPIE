@@ -620,6 +620,94 @@ static void test_a_simulating_player_plays_as_the_command_line_does(void) {
   task_run_destroy(&run);
 }
 
+// The position of a one-game result at a turn.
+static const JsonValue *get_turn(const JsonValue *result, int turn_number) {
+  const JsonValue *positions = json_object_get(result, "positions");
+  assert(json_array_length(positions) > turn_number);
+  return json_array_get(positions, turn_number);
+}
+
+// After an exchange a position lists each leave the opponent may have kept
+// once, with the value of those tiles, not of the rack it came from. The first
+// play of either game here exchanges four, so what was kept is three tiles.
+static void test_an_exchanges_leaves_are_each_listed_once(void) {
+  TaskRun run = task_run_create("contribute_players_test_exchange.txt");
+  task_run_pin(&run, every_table_pinned);
+  const char *const players[] = {SIMMING_PLAYER(""),
+                                 SIMMING_PLAYER(ALL_TABLES)};
+  for (int weighted = 0; weighted < 2; weighted++) {
+    char *text = task_run_games_or_die(&run, "\"seed\": \"1\", ",
+                                       players[weighted], players[weighted]);
+    const JsonValue *result = json_parse(text, run.error_stack);
+    free(text);
+    const JsonValue *position = get_turn(result, 1);
+    const char *previous_move =
+        json_get_string_or_null(position, CONTRIBUTE_KEY_PREVIOUS_MOVE);
+    assert(has_substring(previous_move, "(exch "));
+    assert(string_length(previous_move) == string_length("(exch ABCD)"));
+    const JsonValue *inference =
+        json_object_get(position, CONTRIBUTE_KEY_INFERENCE);
+    const JsonValue *leaves = json_object_get(inference, CONTRIBUTE_KEY_LEAVES);
+    const int listed = json_array_length(leaves);
+    assert(listed == AUTOPLAY_CAPTURED_INFERENCE_LEAVES);
+    const int64_t num_leaves =
+        json_get_int(inference, CONTRIBUTE_KEY_NUM_LEAVES, run.error_stack);
+    // Fewer than the ways to keep three of the 27 tiles, repeats and all.
+    assert(num_leaves > listed && num_leaves < 27 * 28 * 29 / 6);
+    int64_t draws = 0;
+    double share = 0.0;
+    for (int leave_idx = 0; leave_idx < listed; leave_idx++) {
+      const JsonValue *leave = json_array_get(leaves, leave_idx);
+      const char *tiles = json_get_string_or_null(leave, CONTRIBUTE_KEY_LEAVE);
+      assert(string_length(tiles) == 3);
+      for (int other_idx = 0; other_idx < leave_idx; other_idx++) {
+        assert(!strings_equal(
+            tiles, json_get_string_or_null(json_array_get(leaves, other_idx),
+                                           CONTRIBUTE_KEY_LEAVE)));
+      }
+      assert(json_get_double(leave, CONTRIBUTE_KEY_EQUITY, run.error_stack) !=
+             0.0);
+      draws += json_get_int(leave, CONTRIBUTE_KEY_DRAWS, run.error_stack);
+      if (weighted) {
+        share += json_get_double(leave, CONTRIBUTE_KEY_SHARE, run.error_stack);
+      } else {
+        assert(!json_object_get(leave, CONTRIBUTE_KEY_SHARE));
+      }
+    }
+    const int64_t total_draws =
+        json_get_int(inference, CONTRIBUTE_KEY_TOTAL_DRAWS, run.error_stack);
+    assert(draws < total_draws);
+    assert(!weighted || (share > 0.0 && share < 1.0));
+    assert(error_stack_is_empty(run.error_stack));
+    json_destroy(result);
+  }
+  task_run_destroy(&run);
+}
+
+// A simulating player whose budget its inference spends has nothing left to
+// simulate with and plays its static move. What the inference had got to is not
+// reported as what the opponent kept. One that finished still is: with most of
+// the tiles unseen it generates no moves, so no budget is too small for it.
+static void test_an_inference_cut_short_is_not_reported(void) {
+  TaskRun run = task_run_create("contribute_players_test_cut_short.txt");
+  task_run_pin(&run, every_table_pinned);
+  const char *const players[] = {SIMMING_PLAYER(""),
+                                 SIMMING_PLAYER("\"movegens_per_move\": 20, ")};
+  for (int cut_short = 0; cut_short < 2; cut_short++) {
+    char *text =
+        task_run_games_or_die(&run, "", players[cut_short], players[cut_short]);
+    const JsonValue *result = json_parse(text, run.error_stack);
+    free(text);
+    assert(json_object_get(get_turn(result, 1), CONTRIBUTE_KEY_INFERENCE));
+    const JsonValue *position = get_turn(result, 3);
+    assert(json_object_get(position, CONTRIBUTE_KEY_PREVIOUS_MOVE));
+    assert((json_object_get(position, CONTRIBUTE_KEY_INFERENCE) == NULL) ==
+           (cut_short == 1));
+    json_destroy(result);
+  }
+  task_run_destroy(&run);
+}
+
 // A PlayChooser player names a book it plays from if the contributor has it.
 // This one does not: the games are those of a player without a book.
 static void test_play_chooser_goes_on_without_its_book(void) {
@@ -682,6 +770,8 @@ void test_contribute_players(void) {
   test_a_player_has_the_tables_it_names();
   test_a_player_states_its_steering();
   test_a_simulating_player_plays_as_the_command_line_does();
+  test_an_exchanges_leaves_are_each_listed_once();
+  test_an_inference_cut_short_is_not_reported();
   test_play_chooser_goes_on_without_its_book();
   test_play_chooser_plays_as_the_command_line_does();
   test_a_play_chooser_task_stops_at_its_time_limit();

@@ -3,6 +3,7 @@
 
 #include "../def/inference_defs.h"
 #include "alias_method.h"
+#include "encoded_rack.h"
 #include "leave_rack.h"
 #include "rack.h"
 #include "stats.h"
@@ -89,6 +90,25 @@ void inference_results_set_stat_for_letter(InferenceResults *inference_results,
 // results have no alias method (a duplicate).
 double
 inference_results_get_divergence_from_draws(const InferenceResults *results);
+
+// A leave an exchange may have kept, over every rack that would have kept it.
+typedef struct InferredExchangeLeave {
+  EncodedRack leave;
+  uint64_t draws;
+  // Its part of the inference's likelihood of every leave together.
+  double probability;
+} InferredExchangeLeave;
+
+// The likeliest leaves of a finished inference of an exchange, likeliest
+// first: at most max_leaves of them, written to leaves. Returns how many it
+// wrote and sets num_distinct_leaves to how many there are. The leave rack
+// list instead has an entry for each rack inferred, so a leave kept from
+// several is in it several times. Zero of both for the results of a tile
+// placement, and for a duplicate, which has no alias method.
+int inference_results_get_exchange_leaves(const InferenceResults *results,
+                                          int max_leaves,
+                                          InferredExchangeLeave *leaves,
+                                          uint64_t *num_distinct_leaves);
 double get_probability_for_random_minimum_draw(
     const Rack *bag_as_rack, const Rack *target_rack, MachineLetter this_letter,
     int minimum, int number_of_target_played_tiles);
