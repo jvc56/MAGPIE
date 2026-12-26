@@ -493,11 +493,11 @@ statischer Equity: die Punkte des Zugs plus der Wert der Steine, die er behält
 Wortliste, die gewichten, was der Zug auf dem Brett öffnet oder zumacht, und
 gegen Ende der Partie durch Vorendspiel-Korrekturen. PAT ist standardmäßig
 eingeschaltet für die Wortlisten, die diese Tabellen haben, auf dem
-Standardbrett. Die Spalten sind der Rang (#), der Zug, seine Punkte (Pkt.),
+Standardbrett. Die Spalten sind der Rang (#), der Zug, seine Punkte (Pkt),
 seine Restbank (Rest), der Wert der Restbank (RW, mit ihrer Poolanpassung,
-falls vorhanden), die Positionskorrektur (Pos.) und seine Equity (Eq.).
-Punkte, RW und Pos. ergeben zusammen Eq., abgesehen von einer Eröffnungs- oder
-Vorendspiel-Korrektur. RW und Pos. erscheinen auch im Tab Sim und bei den
+falls vorhanden), die Positionskorrektur (Pos) und seine Equity (Eq).
+Punkte, RW und Pos ergeben zusammen Eq, abgesehen von einer Eröffnungs- oder
+Vorendspiel-Korrektur. RW und Pos erscheinen auch im Tab Sim und bei den
 Zügen des Eröffnungsbuchs; sie fehlen in einer Partie gegen MAGPIE, die die
 Equity verbirgt, und im Endspiel, wo die Endspiel-Korrektur ihren Platz
 einnimmt. Klicke auf eine Spaltenüberschrift, um danach zu sortieren, von hoch
@@ -564,7 +564,7 @@ Reihenfolge.
 
 **Die Tabelle lesen**
 
-- **G%** und **Eq.** sind die Gewinnchance und die mittlere Equity des Zugs
+- **G%** und **Eq** sind die Gewinnchance und die mittlere Equity des Zugs
   über seine Rollouts. Das blasse ± daneben ist die Fehlermarge (ihr
   Konfidenzniveau steht in Einstellungen ▸ Simulation).
 - **GN**, angezeigt, wenn es in **Angezeigte Spalten** (Einstellungen ▸
@@ -577,7 +577,7 @@ Reihenfolge.
   Gewicht der Differenz von 0 ordnet nur nach Gewinnchance; die Skala der
   Differenz ist die Differenz in Punkten, bei der die Differenz etwa drei
   Viertel ihres Gewichts zählt.
-- **It.** ist die Anzahl der Iterationen, die der Zug bekommen hat.
+- **It** ist die Anzahl der Iterationen, die der Zug bekommen hat.
 - **Folgezüge.** Jeder Folgezug nach dem Zug (Z1 ist die Antwort des
   Gegners, Z2 dein nächster Zug usw.) hat die mittleren Punkte und die
   Bingo-Chance dessen, der dann am Zug ist. Klicke auf einen Zug, um sie zu
@@ -736,7 +736,7 @@ Zügen machbar.
 - Klicke auf einen Zug, um seine Ziehungen zu sehen, in den Spalten des Tabs
   Endspiel: ✓, wenn die Differenz der Ziehung exakt ist, oder ≈, wenn sie
   eine Schätzung ist, die gezogenen Steine, wie viele der möglichen
-  Ziehungen so verlaufen (Anz.), die Antwort des Gegners und ihre Punkte,
+  Ziehungen so verlaufen (Anz), die Antwort des Gegners und ihre Punkte,
   wenn die Lösung die beste Zugfolge gefunden hat, die Enddifferenz (oder
   das Ergebnis), der Wert (wie viel Differenz das Endspiel der Ziehung
   gewinnt oder verliert) und die Tiefe, bis zu der gesucht wurde.

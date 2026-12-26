@@ -17,7 +17,7 @@ msgstr ""
 # glossary: bingo = scrabble (m., lower case, pl. scrabbles; l'scrabble, d'scrabbles); missed bingo = scrabble no vist
 # glossary: turn = torn (m.); ply = torn (m.); P1S/P1B/P1 headings = T1P/T1S/T1
 # glossary: opponent = contrincant
-# glossary: exchange = canvi (m.) / canviar; pass = passada (f.) / passar
+# glossary: exchange = canvi (m.) / canviar; pass = passada (f.) / passar; before its tiles in a list of moves: canv
 # glossary: challenge = impugnació (f.) / impugnar; challenged off = retirada per impugnació; double challenge = impugnació doble; challenge bonus = bonificació per impugnació; void = sense impugnació
 # glossary: lexicon, lexica = diccionari (m.), diccionaris; word list = llista de paraules
 # glossary: score = puntuació (f.); points = punts; running total = acumulat (m.)
@@ -52,6 +52,7 @@ msgstr ""
 # glossary: macOS menus = Arxiu / Edita / Mostra / Finestra / Ajuda; Windows/web menus = Fitxer / Edita / Visualitza / Finestra / Ajuda
 # glossary: key names (key context only) = Ctrl, Control, Alt, Maj (Shift), Inici (Home), Fi (End)
 # glossary: percent = 45,3 % with a no-break space
+# glossary: abbreviations in labels, headings and units take no period, as in English; months and words within sentences keep their usual one
 
 #: src/annotation.rs:61
 msgid "On: writing the game as it changes."
@@ -1656,7 +1657,7 @@ msgstr[1] "torns"
 #: src/components/choices.rs:1833
 msgctxt "unit, plies"
 msgid "pl"
-msgstr "t."
+msgstr "tor"
 
 #: src/components/choices.rs:1840 src/components/choices.rs:1841
 msgctxt "unit"
@@ -4407,12 +4408,12 @@ msgstr "Segona millor jugada"
 msgid "How far behind the best static play it was, in static equity (score and leave)"
 msgstr "Quant per sota de la millor jugada estàtica era, en valoració estàtica (puntuació i romanent)"
 
-# check: "Eq behind" heading as "Dif. Val": coined abbreviation
+# check: "Eq behind" heading as "Dif Val": coined abbreviation
 #. Short for "Equity behind".
 #: src/components/player_report.rs:897
 msgctxt "column heading"
 msgid "Eq behind"
-msgstr "Dif. Val"
+msgstr "Dif Val"
 
 #: src/components/player_report.rs:1001
 msgctxt "column heading"
@@ -4484,7 +4485,7 @@ msgstr "Jugada"
 #: src/components/player_report.rs:1311
 msgctxt "column heading"
 msgid "Spread"
-msgstr "Dif."
+msgstr "Dif"
 
 #: src/components/player_report.rs:1311
 msgctxt "column heading"
@@ -8412,7 +8413,7 @@ msgstr "Francesa (H4 horitzontal, 4H vertical)"
 #. an exchange in a list of moves and as typed in the move box, before the tiles or how many: "exch AEI", "exch 3". One word, without spaces; short, as it's in a narrow column.
 #: src/notation.rs:210
 msgid "exch"
-msgstr "canvi"
+msgstr "canv"
 
 #: src/notes.rs:81
 msgid "The note wasn't saved: {error}"
@@ -8562,7 +8563,7 @@ msgstr "{count}, {vowels}, {consonants}, i {count_word}, {vowels_word}, {consona
 #. the names in braces are the fields a format can name: keep them as they are. "8H QI" and "exch ABC" are plays as written in the file; "pass" as the file writes a pass.
 #: src/output_format.rs:132
 msgid "{player}; {play}: 8H QI, exch ABC or pass; {score}: +22; {total}; {definition}; {gloss}: \" | \" and the definition, after a word played. Empty before the first play."
-msgstr "{player}; {play}: 8H QI, canvi ABC o passada; {score}: +22; {total}; {definition}; {gloss}: \" | \" i la definició, després d'una paraula jugada. Buit abans de la primera jugada."
+msgstr "{player}; {play}: 8H QI, canv ABC o passada; {score}: +22; {total}; {definition}; {gloss}: \" | \" i la definició, després d'una paraula jugada. Buit abans de la primera jugada."
 
 #. the names in braces are the fields a format can name: keep them as they are.
 #: src/output_format.rs:136

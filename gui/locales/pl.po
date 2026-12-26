@@ -10,7 +10,7 @@ msgstr ""
 # glossary: unseen tiles = niewidoczne płytki; board = plansza (f.); square = pole (n.); premium squares = pola premiowe
 # glossary: TW / DW / TL / DL (board labels) = 3S / 2S / 3L / 2L (potrójna/podwójna premia słowna/literowa)
 # glossary: bingo = skrabel (m., gen. skrabla, pl. skrable); bingo % = procent skrabli
-# glossary: exchange = wymiana (f.), button Wymień; pass = pauza (f.); sim's pause = Wstrzymaj
+# glossary: exchange = wymiana (f.), button Wymień; pass = pauza (f.); sim's pause = Wstrzymaj; before its tiles in a list of moves: wym
 # glossary: challenge = sprawdzenie (n.), sprawdzać; challenger = sprawdzający; challenged off = zdjęty po sprawdzeniu (chip: zdjęty)
 # glossary: phony = kit (m., pl. kity); invalid = niedopuszczalny; lost turn = strata kolejki; challenge bonus = premia za sprawdzenie
 # glossary: double challenge = sprawdzanie z utratą kolejki; void = bez kitów; challenge rule = zasada sprawdzania
@@ -30,6 +30,7 @@ msgstr ""
 # glossary: commit = zatwierdzić, button Zatwierdź; Analyze game = „Analizuj partię”; streaming mode = tryb transmisji
 # glossary: Save = Zapisz (Windows/web), Zachowaj (macOS menu bar); Settings = Ustawienia; Lexicons = Słowniki
 # glossary: address the user with "ty" and imperatives, capitalized Twój/Ciebie; no gendered 2nd-person past tense
+# glossary: abbreviations in labels, headings and units take no period, as in English; months and words within sentences keep their usual one
 #: src/annotation.rs:61
 msgid "On: writing the game as it changes."
 msgstr "Włączone: partia zapisywana na bieżąco."
@@ -1598,7 +1599,7 @@ msgstr "ruchów"
 #: src/components/choices.rs:1782
 msgctxt "unit"
 msgid "pl"
-msgstr "r."
+msgstr "r"
 
 #: src/components/choices.rs:1788
 msgctxt "unit"
@@ -1608,7 +1609,7 @@ msgstr "w głąb"
 #: src/components/choices.rs:1789 src/components/choices.rs:1818
 msgctxt "unit"
 msgid "dp"
-msgstr "gł."
+msgstr "gł"
 
 #: src/components/choices.rs:1796
 msgid "best line in"
@@ -1621,7 +1622,7 @@ msgstr "Przeszukano do końca"
 #: src/components/choices.rs:1817
 msgctxt "unit"
 msgid "depth"
-msgstr "głęb."
+msgstr "głęb"
 
 #: src/components/choices.rs:1823
 msgid "Starting"
@@ -1637,12 +1638,12 @@ msgstr[2] "półruchów"
 #: src/components/choices.rs:1833
 msgctxt "unit, plies"
 msgid "pl"
-msgstr "półr."
+msgstr "półr"
 
 #: src/components/choices.rs:1840 src/components/choices.rs:1841
 msgctxt "unit"
 msgid "it"
-msgstr "iter."
+msgstr "iter"
 
 #: src/components/choices.rs:1849
 msgid "{n} iteration a second"
@@ -2686,7 +2687,7 @@ msgstr "Utracona szansa na wygraną w całej partii"
 #: src/components/game_analysis.rs:299 src/components/game_analysis.rs:320 src/components/player_report.rs:652 src/components/player_report.rs:655
 msgctxt "column heading"
 msgid "per turn"
-msgstr "/kol."
+msgstr "/kol"
 
 #: src/components/game_analysis.rs:301
 msgid "Win % lost a turn"
@@ -3163,7 +3164,7 @@ msgstr "Ma definicje: kliknij położoną płytkę, aby je zobaczyć"
 #. a small badge, short for definitions.
 #: src/components/lexicons.rs:231 src/components/lexicons.rs:248 src/components/lexicons.rs:340
 msgid "Defs"
-msgstr "Def."
+msgstr "Def"
 
 #. a small badge, short for definitions: downloading them.
 #: src/components/lexicons.rs:234
@@ -3173,12 +3174,12 @@ msgstr "Pobieranie definicji"
 #. a small badge, short for definitions: downloading them.
 #: src/components/lexicons.rs:234
 msgid "Defs…"
-msgstr "Def.…"
+msgstr "Def…"
 
 #. a small badge, short for no definitions.
 #: src/components/lexicons.rs:239
 msgid "No defs"
-msgstr "Bez def."
+msgstr "Bez def"
 
 #: src/components/lexicons.rs:243
 msgid "Import definitions: a TSV file with a word and its definition a line, with a tab between them. Clicking a played tile then shows the definitions of the words through it."
@@ -3915,7 +3916,7 @@ msgstr "Dobrania"
 
 #: src/components/peg_outcomes.rs:818
 msgid "Exact"
-msgstr "Dokł."
+msgstr "Dokł"
 
 #: src/components/peg_outcomes.rs:818
 msgid "✓: the spread is exact, from an endgame searched to the game's end. ≈: it is from endgames that stop short of the end, or from a search that ran out of time"
@@ -4590,13 +4591,13 @@ msgstr[2] "{n} w worku"
 #: src/components/player_report.rs:1550
 msgctxt "vowels, abbreviated"
 msgid "{count} V"
-msgstr "{count} sam."
+msgstr "{count} sam"
 
 #. C is short for consonants.
 #: src/components/player_report.rs:1553
 msgctxt "consonants, abbreviated"
 msgid "{count} C"
-msgstr "{count} spół."
+msgstr "{count} spół"
 
 #: src/components/rack.rs:71 src/components/rack.rs:478 src/shortcuts.rs:136
 msgid "Type the rack"
@@ -6817,7 +6818,7 @@ msgstr[2] "{n} blanków"
 #. short for the vowels, consonants and blanks unseen, in a narrow panel: V vowels, C consonants, ? blanks.
 #: src/components/side.rs:460
 msgid "{vowels} V · {consonants} C · {blanks} ?"
-msgstr "{vowels} sam. · {consonants} spół. · {blanks} ?"
+msgstr "{vowels} sam · {consonants} spół · {blanks} ?"
 
 #. tiles in the bag, short, in a narrow panel.
 #: src/components/side.rs:476
@@ -6878,25 +6879,25 @@ msgstr "Partie"
 #: src/components/summary.rs:280
 msgctxt "column heading"
 msgid "W% lost/turn"
-msgstr "−W%/kol."
+msgstr "−W%/kol"
 
 #. Equity lost a turn.
 #: src/components/summary.rs:282
 msgctxt "column heading"
 msgid "Eq lost/turn"
-msgstr "−Oc/kol."
+msgstr "−Oc/kol"
 
 #. Win % lost a game.
 #: src/components/summary.rs:284
 msgctxt "column heading"
 msgid "W% lost/game"
-msgstr "−W%/part."
+msgstr "−W%/part"
 
 #. Equity lost a game.
 #: src/components/summary.rs:286
 msgctxt "column heading"
 msgid "Eq lost/game"
-msgstr "−Oc/part."
+msgstr "−Oc/part"
 
 #. The mistakes counted by size: inaccuracies, mistakes and blunders.
 #: src/components/summary.rs:288
@@ -8446,7 +8447,7 @@ msgstr "Francuskie (H4 poziomo, 4H pionowo)"
 #. an exchange in a list of moves and as typed in the move box, before the tiles or how many: "exch AEI", "exch 3". One word, without spaces; short, as it's in a narrow column.
 #: src/notation.rs:210
 msgid "exch"
-msgstr "wymiana"
+msgstr "wym"
 
 #: src/notes.rs:81
 msgid "The note wasn't saved: {error}"
@@ -8594,7 +8595,7 @@ msgstr "{count}, {vowels}, {consonants} oraz {count_word}, {vowels_word}, {conso
 #. the names in braces are the fields a format can name: keep them as they are. "8H QI" and "exch ABC" are plays as written in the file; "pass" as the file writes a pass.
 #: src/output_format.rs:132
 msgid "{player}; {play}: 8H QI, exch ABC or pass; {score}: +22; {total}; {definition}; {gloss}: \" | \" and the definition, after a word played. Empty before the first play."
-msgstr "{player}; {play}: 8H QI, wymiana ABC lub pauza; {score}: +22; {total}; {definition}; {gloss}: \" | \" i definicja, po zagranym słowie. Puste przed pierwszym ruchem."
+msgstr "{player}; {play}: 8H QI, wym ABC lub pauza; {score}: +22; {total}; {definition}; {gloss}: \" | \" i definicja, po zagranym słowie. Puste przed pierwszym ruchem."
 
 #. the names in braces are the fields a format can name: keep them as they are.
 #: src/output_format.rs:136
@@ -8628,7 +8629,7 @@ msgstr "Nagłówek"
 #. the analysis file's heading for a sim: keep the fields in braces as they are. {seconds} is a number of seconds; {done} is ", done" (translated as it is elsewhere) once the sim ends.
 #: src/output_format.rs:297
 msgid "SIM: {iterations} iterations, {seconds}s{done}"
-msgstr "SYMULACJA: {iterations} it., {seconds} s{done}"
+msgstr "SYMULACJA: {iterations} it, {seconds} s{done}"
 
 #. the names in braces are the fields a format can name: keep them as they are; ", done" is what {done} writes (translated as it is elsewhere).
 #: src/output_format.rs:299

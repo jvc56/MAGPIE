@@ -236,6 +236,10 @@ fn spoken_move(language: Language, text: &str) -> Option<String> {
     Some(format!("{open}{} {tiles}", exchange_word(language)))
 }
 
+/// Other words an exchange may be typed with, as "exchange" is in English:
+/// each language's in full, and the French one without its accent.
+const EXCHANGE_WORDS: [&str; 6] = ["ech", "échange", "change", "tausch", "canvi", "wymiana"];
+
 /// An exchange or a pass typed as spoken_move writes it in any of the
 /// languages (the one spoken may have changed since the box was filled),
 /// as the engine reads it; `None` for anything else.
@@ -252,7 +256,8 @@ fn read_spoken_move(typed: &str) -> Option<String> {
             .any(|language| word(language).to_lowercase() == first)
     };
     match tiles {
-        Some(tiles) => is(exchange_word).then(|| format!("ex {tiles}")),
+        Some(tiles) => (is(exchange_word) || EXCHANGE_WORDS.contains(&first.as_str()))
+            .then(|| format!("ex {tiles}")),
         None => is(pass_word).then(|| "pass".to_string()),
     }
 }
@@ -265,11 +270,11 @@ mod tests {
     fn exchanges_and_passes_are_in_the_language_spoken_and_read_back() {
         let shown = |language, text| Notation::Standard.move_text_in(language, text);
         assert_eq!(shown(Language::English, "(exch AEI)"), "(exch AEI)");
-        assert_eq!(shown(Language::French, "(exch AEI)"), "(change AEI)");
-        assert_eq!(shown(Language::German, "exch 3"), "Tausch 3");
+        assert_eq!(shown(Language::French, "(exch AEI)"), "(éch AEI)");
+        assert_eq!(shown(Language::German, "exch 3"), "tau 3");
         assert_eq!(shown(Language::Dutch, "ex A[NY]"), "ruil A[NY]");
-        assert_eq!(shown(Language::Catalan, "(exch 3)"), "(canvi 3)");
-        assert_eq!(shown(Language::Polish, "(exch ĄĆ)"), "(wymiana ĄĆ)");
+        assert_eq!(shown(Language::Catalan, "(exch 3)"), "(canv 3)");
+        assert_eq!(shown(Language::Polish, "(exch ĄĆ)"), "(wym ĄĆ)");
         assert_eq!(shown(Language::Polish, "(Pass)"), "(pauza)");
         for language in Language::ALL {
             for notation in [Notation::Standard, Notation::French] {
@@ -287,7 +292,9 @@ mod tests {
             }
         }
         // Typed in any case; the filter looks for the word itself.
-        assert_eq!(Notation::Standard.read_move("tausch AEI"), "ex AEI");
+        assert_eq!(Notation::Standard.read_move("TAU AEI"), "ex AEI");
+        assert_eq!(Notation::Standard.read_move("Tausch AEI"), "ex AEI");
+        assert_eq!(Notation::Standard.read_move("ech AEI"), "ex AEI");
         assert_eq!(Notation::Standard.read_square("CANVI"), "CANVI");
     }
 

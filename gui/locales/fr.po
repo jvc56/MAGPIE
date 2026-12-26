@@ -15,7 +15,7 @@ msgstr ""
 # glossary: play, move (noun) = coup (m.); to play = jouer; Play button = Jouer
 # glossary: commit (a move) = valider
 # glossary: bingo = scrabble (m., lower case; pl. scrabbles); missed bingo = scrabble manqué
-# glossary: exchange = changer (verb, button Changer); échange (m., noun)
+# glossary: exchange = changer (verb, button Changer); échange (m., noun); before its tiles in a list of moves: éch
 # glossary: pass = passer; noun: passe (f.) / tour passé (m.)
 # glossary: spread = écart (m.); running total = cumul (m.)
 # glossary: turn = tour (m.); player to move = « à X de jouer » / le joueur dont c'est le tour
@@ -57,6 +57,7 @@ msgstr ""
 # glossary: summary (tab) = Synthèse (f.); report = rapport (m.); run (of games) = série (f.)
 # glossary: Settings (menu, window, paths) = Paramètres; macOS menu = Réglages…
 # glossary: column headings: Sc Pts, Lv Rel, Val Val, PAT AjP, Raw Brut, Eq Éq, W% %V, BU UC, It Itér, P1S C1P, P1B C1S, P1 C1, W (weight) Pds, Rand Aléa, W–T–L V–N–D, # N°
+# glossary: abbreviations in labels, headings and units take no period, as in English; months and words within sentences keep their usual one
 
 #: src/annotation.rs:61
 msgid "On: writing the game as it changes."
@@ -1658,12 +1659,12 @@ msgstr[1] "tours"
 #: src/components/choices.rs:1833
 msgctxt "unit, plies"
 msgid "pl"
-msgstr "t."
+msgstr "trs"
 
 #: src/components/choices.rs:1840 src/components/choices.rs:1841
 msgctxt "unit"
 msgid "it"
-msgstr "it."
+msgstr "it"
 
 #: src/components/choices.rs:1849
 msgid "{n} iteration a second"
@@ -3169,7 +3170,7 @@ msgstr "Possède des définitions : cliquez sur une lettre jouée pour les voir
 #. a small badge, short for definitions.
 #: src/components/lexicons.rs:231 src/components/lexicons.rs:248 src/components/lexicons.rs:340
 msgid "Defs"
-msgstr "Déf."
+msgstr "Déf"
 
 #. a small badge, short for definitions: downloading them.
 #: src/components/lexicons.rs:234
@@ -3179,12 +3180,12 @@ msgstr "Téléchargement des définitions"
 #. a small badge, short for definitions: downloading them.
 #: src/components/lexicons.rs:234
 msgid "Defs…"
-msgstr "Déf.…"
+msgstr "Déf…"
 
 #. a small badge, short for no definitions.
 #: src/components/lexicons.rs:239
 msgid "No defs"
-msgstr "Sans déf."
+msgstr "Sans déf"
 
 #: src/components/lexicons.rs:243
 msgid "Import definitions: a TSV file with a word and its definition a line, with a tab between them. Clicking a played tile then shows the definitions of the words through it."
@@ -4294,7 +4295,7 @@ msgstr "Partie"
 #: src/components/player_report.rs:644
 msgctxt "column heading"
 msgid "Lexicon"
-msgstr "Dict."
+msgstr "Dict"
 
 #: src/components/player_report.rs:645
 msgctxt "column heading"
@@ -4432,7 +4433,7 @@ msgstr "Lettres dans le sac"
 #: src/components/player_report.rs:1003
 msgctxt "column heading"
 msgid "Rack"
-msgstr "Chev."
+msgstr "Chev"
 
 # check: "top" avoided (Duplicate meaning); "Meilleur" is longer than the heading limit
 #. The best play.
@@ -4535,7 +4536,7 @@ msgstr "Coup {ply} : {title}, score moyen"
 #: src/components/player_report.rs:1390
 msgctxt "column heading"
 msgid "Bingo"
-msgstr "Scr."
+msgstr "Scr"
 
 #: src/components/player_report.rs:1392
 msgid "Ply {ply}: {title}, average bingo percentage"
@@ -8409,7 +8410,7 @@ msgstr "Français (H4 horizontal, 4H vertical)"
 #. an exchange in a list of moves and as typed in the move box, before the tiles or how many: "exch AEI", "exch 3". One word, without spaces; short, as it's in a narrow column.
 #: src/notation.rs:210
 msgid "exch"
-msgstr "change"
+msgstr "éch"
 
 #: src/notes.rs:81
 msgid "The note wasn't saved: {error}"
@@ -8558,7 +8559,7 @@ msgstr "{count}, {vowels}, {consonants}, et {count_word}, {vowels_word}, {conson
 #. the names in braces are the fields a format can name: keep them as they are. "8H QI" and "exch ABC" are plays as written in the file; "pass" as the file writes a pass.
 #: src/output_format.rs:132
 msgid "{player}; {play}: 8H QI, exch ABC or pass; {score}: +22; {total}; {definition}; {gloss}: \" | \" and the definition, after a word played. Empty before the first play."
-msgstr "{player} ; {play} : 8H QI, change ABC ou passe ; {score} : +22 ; {total} ; {definition} ; {gloss} : \" | \" et la définition, après un mot joué. Vide avant le premier coup."
+msgstr "{player} ; {play} : 8H QI, éch ABC ou passe ; {score} : +22 ; {total} ; {definition} ; {gloss} : \" | \" et la définition, après un mot joué. Vide avant le premier coup."
 
 #. the names in braces are the fields a format can name: keep them as they are.
 #: src/output_format.rs:136

@@ -963,7 +963,7 @@ cliquer sur un badge manquant construit ou télécharge le fichier.
   défaut.
 - **Bibliothèque d'ouvertures** : des simulations précalculées des premiers
   coups.
-- **Définitions** (Déf.) : les définitions des mots, utilisées par la Recherche
+- **Définitions** (Déf) : les définitions des mots, utilisées par la Recherche
   d'anagrammes, le mode diffusion et la grille (cliquez sur une lettre jouée pour
   voir les mots qui la traversent). CSW24, NWL23 et WOW24 téléchargent les leurs
   automatiquement sur ordinateur.
@@ -1063,7 +1063,7 @@ Plusieurs peuvent être activés en même temps. Seuls les fichiers ci-dessous s
 **Paramètres ▸ Diffusion** règle aussi le nom de chaque fichier et le format dans
 lequel il est écrit, à partir de champs entre accolades ; un fichier dont le nom
 est vide n'est pas écrit. La définition du dernier coup provient des définitions
-du dictionnaire (son badge **Déf.** dans Dictionnaires).
+du dictionnaire (son badge **Déf** dans Dictionnaires).
 
 ### Raccourcis clavier
 

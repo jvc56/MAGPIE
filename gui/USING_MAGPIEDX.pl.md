@@ -941,7 +941,7 @@ brakującej buduje lub pobiera dany plik.
 - **Mapa słów**: znacznie przyspiesza generowanie ruchów i symulacje
   kosztem nieco miejsca na dysku. Domyślnie budowana automatycznie.
 - **Księga otwarć**: wcześniej obliczone symulacje pierwszych ruchów.
-- **Definicje** (Def.): definicje słów, używane przez Wyszukiwanie
+- **Definicje** (Def): definicje słów, używane przez Wyszukiwanie
   anagramów, tryb transmisji i planszę (kliknij położoną płytkę, aby
   zobaczyć słowa, które przez nią przechodzą). CSW24, NWL23 i WOW24
   pobierają swoje automatycznie na komputerze.
@@ -1041,7 +1041,7 @@ poniższe pliki; sama partia jest zapisywana tylko tam, gdzie ją zapiszesz.
 **Ustawienia ▸ Transmisja** ustalają też nazwę każdego pliku i format, w
 jakim jest zapisywany, z pól w nawiasach klamrowych; plik z pustą nazwą
 nie jest zapisywany. Definicja ostatniego ruchu pochodzi z definicji
-słownika (jego plakietka **Def.** w oknie Słowniki).
+słownika (jego plakietka **Def** w oknie Słowniki).
 
 ### Skróty klawiszowe
 

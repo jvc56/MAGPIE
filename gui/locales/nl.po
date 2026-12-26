@@ -29,6 +29,7 @@ msgstr ""
 # glossary: macOS menu bar (Apple): Archief, Wijzig, Weergave, Venster, Help; Bewaar, Herstel, Opnieuw, Knip, Kopieer, Plak, Stop, Instellingen…, Verberg, Minimaliseer
 # glossary: Windows/Linux/web menu (Microsoft): Bestand, Bewerken, Beeld; GCG openen…, GCG opslaan, Opslaan als…, Afsluiten, Delen…
 # glossary: keys stay English: Ctrl, Shift, Alt, Home, End; Ctrl+klik
+# glossary: abbreviations in labels, headings and units take no period, as in English; months and words within sentences keep their usual one
 #: src/annotation.rs:61
 msgid "On: writing the game as it changes."
 msgstr "Aan: de partij wordt bijgewerkt terwijl ze verandert."
@@ -2658,7 +2659,7 @@ msgstr "Verloren waarde ten opzichte van de beste zet, of, waar de zet meer waar
 #: src/components/game_analysis.rs:288 src/components/player_report.rs:650 src/components/player_report.rs:778 src/components/player_report.rs:834 src/components/player_report.rs:1008 src/components/player_report.rs:1291
 msgctxt "column heading"
 msgid "W% lost"
-msgstr "W% verl."
+msgstr "W% verl"
 
 #: src/components/game_analysis.rs:290
 msgid "Win % lost, over the game"
@@ -2678,7 +2679,7 @@ msgstr "Verloren winkans per beurt"
 #: src/components/game_analysis.rs:310 src/components/player_report.rs:654 src/components/player_report.rs:779 src/components/player_report.rs:835 src/components/player_report.rs:1009 src/components/player_report.rs:1292
 msgctxt "column heading"
 msgid "Eq lost"
-msgstr "Wrd verl."
+msgstr "Wrd verl"
 
 #: src/components/game_analysis.rs:322
 msgid "Equity lost a turn"
@@ -3144,7 +3145,7 @@ msgstr "Heeft betekenissen: klik op een gelegde letter om ze te zien"
 #. a small badge, short for definitions.
 #: src/components/lexicons.rs:231 src/components/lexicons.rs:248 src/components/lexicons.rs:340
 msgid "Defs"
-msgstr "Bet."
+msgstr "Bet"
 
 #. a small badge, short for definitions: downloading them.
 #: src/components/lexicons.rs:234
@@ -3154,12 +3155,12 @@ msgstr "Downloadt de betekenissen"
 #. a small badge, short for definitions: downloading them.
 #: src/components/lexicons.rs:234
 msgid "Defs…"
-msgstr "Bet.…"
+msgstr "Bet…"
 
 #. a small badge, short for no definitions.
 #: src/components/lexicons.rs:239
 msgid "No defs"
-msgstr "Geen bet."
+msgstr "Geen bet"
 
 #: src/components/lexicons.rs:243
 msgid "Import definitions: a TSV file with a word and its definition a line, with a tab between them. Clicking a played tile then shows the definitions of the words through it."
@@ -6834,25 +6835,25 @@ msgstr "Partijen"
 #: src/components/summary.rs:280
 msgctxt "column heading"
 msgid "W% lost/turn"
-msgstr "W% verl./beurt"
+msgstr "W% verl/beurt"
 
 #. Equity lost a turn.
 #: src/components/summary.rs:282
 msgctxt "column heading"
 msgid "Eq lost/turn"
-msgstr "Wrd verl./beurt"
+msgstr "Wrd verl/beurt"
 
 #. Win % lost a game.
 #: src/components/summary.rs:284
 msgctxt "column heading"
 msgid "W% lost/game"
-msgstr "W% verl./partij"
+msgstr "W% verl/partij"
 
 #. Equity lost a game.
 #: src/components/summary.rs:286
 msgctxt "column heading"
 msgid "Eq lost/game"
-msgstr "Wrd verl./partij"
+msgstr "Wrd verl/partij"
 
 #. The mistakes counted by size: inaccuracies, mistakes and blunders.
 #: src/components/summary.rs:288

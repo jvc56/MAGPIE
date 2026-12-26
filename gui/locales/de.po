@@ -18,27 +18,28 @@ msgstr ""
 # glossary: position = Stellung (f.); game = Partie (f.); game record = Partie / GCG-Datei
 # glossary: main word = gelegtes Wort; cross-word = Querwort; hook = Hook (m.); front/back hook = Fronthook/Backhook
 # glossary: bingo = Bingo (n., pl. Bingos); missed bingo = verpasstes Bingo; bingo percentage = Bingo-Quote
-# glossary: exchange = Tausch (m.) / tauschen; pass = Passen / passen
-# glossary: score = Punkte / Punktstand (player's total); spread = Differenz (f.), column Diff.
+# glossary: exchange = Tausch (m.) / tauschen; pass = Passen / passen; before its tiles in a list of moves: tau
+# glossary: score = Punkte / Punktstand (player's total); spread = Differenz (f.), column Diff
 # glossary: going out = ausspielen; opponent = Gegner
 # glossary: challenge = Anfechtung / anfechten; challenger = der Anfechtende; challenged off = nach Anfechtung zurückgenommen
 # glossary: challenge bonus = Anfechtungsbonus; double challenge = Double Challenge / Zugverlust (Double Challenge); void = Nur gültige Wörter (Void)
 # glossary: phony = ungültiges Wort; lexicon = Wortliste (f.)
 # glossary: clock = Uhr; time on the clock = Bedenkzeit; overtime = Zeitüberschreitung; overtime penalty = Zeitstrafe; timed/untimed = mit Uhr / ohne Uhr
 # glossary: leave = Restbank (f.), column Rest; leave value = Restwert, column RW
-# glossary: equity = Equity (f.), column Eq.; raw equity = Roh-Equity, column Roh; static equity = statische Equity
-# glossary: positional adjustment (PAT) = Positionskorrektur, column Pos.; pool shift = Poolanpassung
+# glossary: equity = Equity (f.), column Eq; raw equity = Roh-Equity, column Roh; static equity = statische Equity
+# glossary: positional adjustment (PAT) = Positionskorrektur, column Pos; pool shift = Poolanpassung
 # glossary: win % = Gewinnchance, column G%; blended utility = Gesamtnutzen, column GN
-# glossary: sim = Simulation (f.) / simulieren; tab and short form "Sim"; iterations = Iterationen, column It.; rollouts = Rollouts
+# glossary: sim = Simulation (f.) / simulieren; tab and short form "Sim"; iterations = Iterationen, column It; rollouts = Rollouts
 # glossary: ply = Zug (pl. Züge), "Folgezug" where it would clash with a play or is counted beside plays ("5 Folgezüge", "100 Züge"); Plies setting = Vorausschau; P1S/P1B = Z1P/Z1B
 # glossary: inference = Rückschluss (m.); to infer = erschließen; threats = Drohungen
 # glossary: endgame = Endspiel; pre-endgame (PEG) = Vorendspiel; solve/solver = lösen/Löser; line = Zugfolge (f.)
-# glossary: draw (tiles drawn) = Ziehung (f.); draw order = Ziehfolge; W–T–L = S–U–N; weight column = Anz.; Rand = Zuf.
+# glossary: draw (tiles drawn) = Ziehung (f.); draw order = Ziehfolge; W–T–L = S–U–N; weight column = Anz; Rand = Zuf
 # glossary: depth = Tiefe; opening book = Eröffnungsbuch; word map = Wortkarte; rack info table = Bänkchen-Infotabelle; lookup tables = Nachschlagetabellen
 # glossary: mistake = Fehler; blunder = Patzer; inaccuracy = Ungenauigkeit; brilliancy = Glanzzug; grade = Bewertung / bewerten, column Bew.; mistake index = Fehlerindex, column FI
 # glossary: anagram = Anagramm; subanagram = Subanagramm; Anagram Search = Anagrammsuche; definition = Bedeutung (f.)
 # glossary: rank = Rang; best play = bester Zug; top game = Top-Partie
 # glossary: Analyze game = „Partie analysieren“; summary = Übersicht; history = Verlauf; panel = Bereich; tab = Tab (m.); Appearance = Erscheinungsbild
+# glossary: abbreviations in labels, headings and units take no period, as in English; months and words within sentences keep their usual one
 
 #: src/annotation.rs:61
 msgid "On: writing the game as it changes."
@@ -129,7 +130,7 @@ msgstr "Rest"
 #: src/annotation.rs:619 src/annotation.rs:700 src/components/player_report.rs:1310 src/components/player_report.rs:1384
 msgctxt "column heading"
 msgid "Score"
-msgstr "Pkt."
+msgstr "Pkt"
 
 #: src/annotation.rs:620 src/components/choices.rs:889 src/components/choices.rs:1086 src/components/settings.rs:3216 src/output_format.rs:284 src/win_graph.rs:587 src/win_graph.rs:653
 msgid "Win %"
@@ -1161,7 +1162,7 @@ msgstr "Restwert: was die behaltenen Steine wert sind, mit ihrer Poolanpassung, 
 #. short for Positional Adjustment Term: what the play opens or blocks on the board
 #: src/components/choices.rs:431 src/components/settings.rs:603
 msgid "PAT: the positional adjustment for what the play opens or blocks on the board"
-msgstr "Pos.: die Positionskorrektur für das, was der Zug auf dem Brett öffnet oder zumacht"
+msgstr "Pos: die Positionskorrektur für das, was der Zug auf dem Brett öffnet oder zumacht"
 
 #: src/components/choices.rs:437
 msgid "Raw equity: the score and the leave's own value, without pool shift or PAT"
@@ -1604,7 +1605,7 @@ msgstr "Züge"
 #: src/components/choices.rs:1782
 msgctxt "unit"
 msgid "pl"
-msgstr "Z."
+msgstr "Z"
 
 #: src/components/choices.rs:1788
 msgctxt "unit"
@@ -1614,7 +1615,7 @@ msgstr "tief"
 #: src/components/choices.rs:1789 src/components/choices.rs:1818
 msgctxt "unit"
 msgid "dp"
-msgstr "t."
+msgstr "tf"
 
 #: src/components/choices.rs:1796
 msgid "best line in"
@@ -1642,12 +1643,12 @@ msgstr[1] "Folgezüge"
 #: src/components/choices.rs:1833
 msgctxt "unit, plies"
 msgid "pl"
-msgstr "Fz."
+msgstr "Fz"
 
 #: src/components/choices.rs:1840 src/components/choices.rs:1841
 msgctxt "unit"
 msgid "it"
-msgstr "It."
+msgstr "It"
 
 #: src/components/choices.rs:1849
 msgid "{n} iteration a second"
@@ -1880,7 +1881,7 @@ msgstr "Ihre mittlere Anzahl Vokale. In Klammern derselbe Wert für ebenso viele
 #. Top ±: the letter most likelier kept than at random. "Kept" and "Rand" are the Infer tab's column headings.
 #: src/components/choices.rs:2522
 msgid "The letter they most likelier kept than a random draw would have: Kept less Rand"
-msgstr "Der Buchstabe, den sie deutlich öfter behalten haben, als eine zufällige Ziehung es täte: Behalten minus Zuf."
+msgstr "Der Buchstabe, den sie deutlich öfter behalten haben, als eine zufällige Ziehung es täte: Behalten minus Zuf"
 
 #. Top ±: the letter most likelier kept than at random. "Kept" and "Rand" are the Infer tab's column headings.
 #: src/components/choices.rs:2522
@@ -2049,7 +2050,7 @@ msgstr "Der Buchstabe"
 #: src/components/choices.rs:2891
 msgctxt "column heading"
 msgid "Rand"
-msgstr "Zuf."
+msgstr "Zuf"
 
 #. Rand: Random, the same chance for a random draw; at most ~4 characters.
 #: src/components/choices.rs:2891
@@ -2058,7 +2059,7 @@ msgstr "Zufällig: dieselbe Wahrscheinlichkeit bei einer zufälligen Ziehung"
 
 #: src/components/choices.rs:2892
 msgid "Kept less Rand: how much likelier they kept one than a random draw would"
-msgstr "Behalten minus Zuf.: wie viel wahrscheinlicher sie einen behalten haben als bei einer zufälligen Ziehung"
+msgstr "Behalten minus Zuf: wie viel wahrscheinlicher sie einen behalten haben als bei einer zufälligen Ziehung"
 
 #. Threw: the tiles an exchange threw back into the bag.
 #: src/components/choices.rs:2895 src/components/choices.rs:2930
@@ -2682,12 +2683,12 @@ msgstr "pro Zug"
 msgid "Win % lost a turn"
 msgstr "Verlorene Gewinnchance pro Zug"
 
-# check: 'Eq lost' heading as '−Eq.'
+# check: 'Eq lost' heading as '−Eq'
 #. Short for "Equity lost".
 #: src/components/game_analysis.rs:310 src/components/player_report.rs:654 src/components/player_report.rs:779 src/components/player_report.rs:835 src/components/player_report.rs:1009 src/components/player_report.rs:1292
 msgctxt "column heading"
 msgid "Eq lost"
-msgstr "−Eq."
+msgstr "−Eq"
 
 #: src/components/game_analysis.rs:322
 msgid "Equity lost a turn"
@@ -3154,7 +3155,7 @@ msgstr "Hat Bedeutungen: Klicke auf einen gelegten Stein, um sie zu sehen"
 #. a small badge, short for definitions.
 #: src/components/lexicons.rs:231 src/components/lexicons.rs:248 src/components/lexicons.rs:340
 msgid "Defs"
-msgstr "Bed."
+msgstr "Bed"
 
 #. a small badge, short for definitions: downloading them.
 #: src/components/lexicons.rs:234
@@ -3164,12 +3165,12 @@ msgstr "Bedeutungen werden heruntergeladen"
 #. a small badge, short for definitions: downloading them.
 #: src/components/lexicons.rs:234
 msgid "Defs…"
-msgstr "Bed.…"
+msgstr "Bed…"
 
 #. a small badge, short for no definitions.
 #: src/components/lexicons.rs:239
 msgid "No defs"
-msgstr "Keine Bed."
+msgstr "Keine Bed"
 
 #: src/components/lexicons.rs:243
 msgid "Import definitions: a TSV file with a word and its definition a line, with a tab between them. Clicking a played tile then shows the definitions of the words through it."
@@ -3928,7 +3929,7 @@ msgstr "Anzahl: wie viele der möglichen Ziehungen so ausgehen"
 #: src/components/peg_outcomes.rs:821
 msgctxt "column heading"
 msgid "W"
-msgstr "Anz."
+msgstr "Anz"
 
 #: src/components/peg_outcomes.rs:822
 msgid "The other player's reply after the draw, the line's first move: click it to show the board through it"
@@ -4396,12 +4397,12 @@ msgstr "Nächstbester Zug"
 msgid "How far behind the best static play it was, in static equity (score and leave)"
 msgstr "Wie weit er hinter dem besten statischen Zug lag, in statischer Equity (Punkte und Restbank)"
 
-# check: 'Eq behind' heading as 'Eq. zurück'
+# check: 'Eq behind' heading as 'Eq zurück'
 #. Short for "Equity behind".
 #: src/components/player_report.rs:897
 msgctxt "column heading"
 msgid "Eq behind"
-msgstr "Eq. zurück"
+msgstr "Eq zurück"
 
 #: src/components/player_report.rs:1001
 msgctxt "column heading"
@@ -4433,7 +4434,7 @@ msgstr "Bester"
 #: src/components/player_report.rs:1007
 msgctxt "column heading"
 msgid "Grade"
-msgstr "Bew."
+msgstr "Bew"
 
 #: src/components/player_report.rs:1016
 msgid "No mistakes in this game."
@@ -4475,7 +4476,7 @@ msgstr "Zug"
 #: src/components/player_report.rs:1311
 msgctxt "column heading"
 msgid "Spread"
-msgstr "Diff."
+msgstr "Diff"
 
 #: src/components/player_report.rs:1311
 msgctxt "column heading"
@@ -4485,7 +4486,7 @@ msgstr "G%"
 #: src/components/player_report.rs:1312
 msgctxt "column heading"
 msgid "Equity"
-msgstr "Eq."
+msgstr "Eq"
 
 #: src/components/player_report.rs:1336
 msgid "Click to show the play made on the board"
@@ -5041,7 +5042,7 @@ msgstr "Rang: der Platz jedes Zugs in der Liste"
 #: src/components/settings.rs:595 src/play_columns.rs:71
 msgctxt "column heading"
 msgid "Sc"
-msgstr "Pkt."
+msgstr "Pkt"
 
 #. short for Leave: the tiles the play keeps
 #. Lv: Leave, the tiles the play keeps on the rack; at most ~4 characters.
@@ -5067,7 +5068,7 @@ msgstr "RW"
 #: src/components/settings.rs:603 src/play_columns.rs:77 src/play_columns.rs:99
 msgctxt "column heading"
 msgid "PAT"
-msgstr "Pos."
+msgstr "Pos"
 
 #. Raw equity: the score plus the leave's own value
 #. Raw: Raw equity, the score and the leave's own value; at most ~4 characters.
@@ -5086,7 +5087,7 @@ msgstr "Roh-Equity: die Punkte jedes Zugs plus der eigene Wert seiner Restbank, 
 #: src/components/settings.rs:611 src/play_columns.rs:81
 msgctxt "column heading"
 msgid "Eq"
-msgstr "Eq."
+msgstr "Eq"
 
 #. short for Equity
 #: src/components/settings.rs:611
@@ -5122,7 +5123,7 @@ msgstr "Gesamtnutzen: die Gewinnchance kombiniert mit der Differenz; danach ordn
 #: src/components/settings.rs:621 src/play_columns.rs:87
 msgctxt "column heading"
 msgid "It"
-msgstr "It."
+msgstr "It"
 
 #. short for Iterations: how many rollouts each play got
 #: src/components/settings.rs:621
@@ -6559,7 +6560,7 @@ msgstr "In der Tabelle angezeigte Folgezüge"
 
 #: src/components/settings.rs:3222
 msgid "How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of that play. Settings ▸ Move generation ▸ Columns shown hides either column, and BU and It"
-msgstr "Wie viele Folgezüge einer Simulation die Zugtabelle zeigt, mit je zwei Spalten: die mittleren Punkte und die Bingo-Chance dieses Zugs. Einstellungen ▸ Zuggenerierung ▸ Angezeigte Spalten blendet eine der beiden Spalten aus, ebenso GN und It."
+msgstr "Wie viele Folgezüge einer Simulation die Zugtabelle zeigt, mit je zwei Spalten: die mittleren Punkte und die Bingo-Chance dieses Zugs. Einstellungen ▸ Zuggenerierung ▸ Angezeigte Spalten blendet eine der beiden Spalten aus, ebenso GN und It"
 
 #: src/components/settings.rs:3229
 msgid "Each ply's mean score and bingo chance"
@@ -6854,7 +6855,7 @@ msgstr "−G%/Zug"
 #: src/components/summary.rs:282
 msgctxt "column heading"
 msgid "Eq lost/turn"
-msgstr "−Eq./Zug"
+msgstr "−Eq/Zug"
 
 #. Win % lost a game.
 #: src/components/summary.rs:284
@@ -6866,7 +6867,7 @@ msgstr "−G%/Partie"
 #: src/components/summary.rs:286
 msgctxt "column heading"
 msgid "Eq lost/game"
-msgstr "−Eq./Partie"
+msgstr "−Eq/Partie"
 
 # check: I/M/B = Ungenauigkeit/Fehler/Patzer -> U/F/P
 #. The mistakes counted by size: inaccuracies, mistakes and blunders.
@@ -8402,7 +8403,7 @@ msgstr "Französisch (H4 waagerecht, 4H senkrecht)"
 #. an exchange in a list of moves and as typed in the move box, before the tiles or how many: "exch AEI", "exch 3". One word, without spaces; short, as it's in a narrow column.
 #: src/notation.rs:210
 msgid "exch"
-msgstr "Tausch"
+msgstr "tau"
 
 #: src/notes.rs:81
 msgid "The note wasn't saved: {error}"
@@ -8551,7 +8552,7 @@ msgstr "{count}, {vowels}, {consonants} und {count_word}, {vowels_word}, {conson
 #. the names in braces are the fields a format can name: keep them as they are. "8H QI" and "exch ABC" are plays as written in the file; "pass" as the file writes a pass.
 #: src/output_format.rs:132
 msgid "{player}; {play}: 8H QI, exch ABC or pass; {score}: +22; {total}; {definition}; {gloss}: \" | \" and the definition, after a word played. Empty before the first play."
-msgstr "{player}; {play}: 8H QI, Tausch ABC oder Passen; {score}: +22; {total}; {definition}; {gloss}: \" | \" und die Bedeutung, nach einem gelegten Wort. Leer vor dem ersten Zug."
+msgstr "{player}; {play}: 8H QI, tau ABC oder Passen; {score}: +22; {total}; {definition}; {gloss}: \" | \" und die Bedeutung, nach einem gelegten Wort. Leer vor dem ersten Zug."
 
 #. the names in braces are the fields a format can name: keep them as they are.
 #: src/output_format.rs:136

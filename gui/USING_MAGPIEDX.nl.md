@@ -975,7 +975,7 @@ op een ontbrekend label bouwt of downloadt het bestand.
 - **Woordindex**: maakt zetgeneratie en simulaties veel sneller, voor wat
   schijfruimte. Wordt standaard automatisch gebouwd.
 - **Openingsboek**: vooraf berekende simulaties van eerste zetten.
-- **Betekenissen** (Bet.): betekenissen van woorden, gebruikt door
+- **Betekenissen** (Bet): betekenissen van woorden, gebruikt door
   Anagrammen zoeken, de streammodus en het bord (klik op een gelegde
   letter om de woorden erdoorheen te zien). CSW24, NWL23 en WOW24
   downloaden de hunne op de desktop automatisch.
@@ -1078,7 +1078,7 @@ wordt alleen bewaard waar jij hem bewaart.
 formaat waarin het wordt geschreven, uit velden tussen accolades; een
 bestand met een lege naam wordt niet geschreven. De betekenis van de
 laatste zet komt uit de betekenissen van de woordenlijst (het label
-**Bet.** in Woordenlijsten).
+**Bet** in Woordenlijsten).
 
 ### Sneltoetsen
 
