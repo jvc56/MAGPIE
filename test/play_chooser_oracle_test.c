@@ -40,6 +40,10 @@
 //                  more than 95% by the solver's quick first pass over the 32
 //                  best static plays, and to count only the others
 //   PCO_EXCHANGES  1 for only positions whose last turn was an exchange
+//   record=SLICES  (a field of an arm) sims run for this many times their time,
+//                  recording what they show as they go, and every play that
+//                  was the best along the way is judged. The arm's own choice
+//                  is then the one at the end
 //   PCO_AT         also judge the plays a pre-endgame solve would have made
 //                  had it stopped at these thread-seconds, separated by commas
 //   PCO_PRIORS     also judge what each arm's sim would choose if a play's
@@ -132,6 +136,12 @@ enum {
   // orderings of the unseen tiles they are tried on with 3 or 4 in the bag.
   PCO_CLOSE_PLAYS = 32,
   PCO_CLOSE_STRIDE = 7,
+  // The looks a recorded sim gets in a slice, and the most slices.
+  PCO_CHECKS_PER_SLICE = 20,
+  PCO_MAX_RECORDED_SLICES = 4,
+  PCO_MAX_CHECKS = PCO_CHECKS_PER_SLICE * PCO_MAX_RECORDED_SLICES,
+  // The plays that tell whether a game is decided.
+  PCO_DECIDED_PLAYS = 15,
 };
 
 // The thread-seconds of the solving judges.
@@ -143,11 +153,19 @@ static const double PCO_PLAYOUT_ENDGAME_SECONDS = 0.25;
 // The share of memory of a worker's endgame table, for the judges.
 static const double PCO_JUDGE_TT_FRACTION = 0.02;
 static const double PCO_CLOSE_MARGIN = 0.05;
+// The margins and deltas of the stopping rules that a recorded sim is asked
+// about.
+static const double PCO_RECORDED_MARGINS[BAI_RECORDER_NUM_MARGINS] = {
+    0.0, 0.001, 0.0025};
+static const double PCO_RECORDED_DELTAS[BAI_RECORDER_NUM_DELTAS] = {0.01,
+                                                                    0.001};
 
 typedef struct PcoArm {
   char name[PCO_NAME_SIZE];
   // Its own thread-seconds a play and threads; 0 for the run's and for one.
   double budget;
+  // The slices its sims are recorded for; 0: they are not.
+  double recorded_slices;
   PlayChooserStrategy strategy;
 } PcoArm;
 
@@ -160,6 +178,7 @@ typedef struct PcoField {
 #define PCO_FIELD(key, field) {key, offsetof(PcoArm, field)}
 static const PcoField PCO_FIELDS[] = {
     PCO_FIELD("ts", budget),
+    PCO_FIELD("record", recorded_slices),
     PCO_FIELD("infershare", strategy.sim_inference_share),
     PCO_FIELD("egtable", strategy.endgame_tt_fraction),
     PCO_FIELD("pegtable", strategy.peg_tt_fraction),
@@ -912,7 +931,8 @@ static double pco_get_budget(const PcoShared *shared, const PcoArm *arm) {
 }
 
 static PlayChooser *pco_create_chooser(const PcoShared *shared, int arm_idx,
-                                       PcoPegRecord *record) {
+                                       PcoPegRecord *record,
+                                       BAIRecorder *recorder) {
   const PcoArm *arm = &shared->arms[arm_idx];
   PlayChooserStrategy strategy = arm->strategy;
   strategy.num_threads = strategy.num_threads > 0 ? strategy.num_threads : 1;
@@ -921,6 +941,14 @@ static PlayChooser *pco_create_chooser(const PcoShared *shared, int arm_idx,
   strategy.seed = 1 + (uint64_t)arm_idx;
   strategy.peg_on_cand_done = pco_peg_record_event;
   strategy.peg_on_cand_done_data = record;
+  if (arm->recorded_slices > 0.0) {
+    assert(arm->recorded_slices <= PCO_MAX_RECORDED_SLICES);
+    strategy.sim_recorder = recorder;
+    // The sim is only recorded if it may run on, if only for a moment.
+    strategy.sim_recorder_extra_seconds =
+        fmax((arm->recorded_slices - 1.0) * strategy.fixed_seconds_per_move,
+             0.001);
+  }
   return play_chooser_create(&strategy);
 }
 
@@ -930,6 +958,68 @@ typedef struct PcoArmRun {
   // Whether the record of a pre-endgame solve gives the play it chose.
   bool replayed;
 } PcoArmRun;
+
+// Starts a recorder's looks, evenly spaced from start_ns.
+static void pco_start_recorder(BAIRecorder *recorder, BAICheck *checks,
+                               int64_t start_ns, double slice_seconds) {
+  *recorder = (BAIRecorder){
+      .interval_ns =
+          (int64_t)(slice_seconds / (double)PCO_CHECKS_PER_SLICE * 1.0e9),
+      .checks = checks,
+      .max_checks = PCO_MAX_CHECKS,
+  };
+  recorder->next_ns = start_ns + recorder->interval_ns;
+  memcpy(recorder->margins, PCO_RECORDED_MARGINS, sizeof(recorder->margins));
+  memcpy(recorder->deltas, PCO_RECORDED_DELTAS, sizeof(recorder->deltas));
+}
+
+// Adds what an arm's sim showed as it went to the line, and its best plays to
+// plays: "checks=" and, for each look and separated by semicolons, the
+// thread-seconds since the move began, the samples, the best play, the
+// threshold's term, the least statistic by each margin, the lead over the
+// closest rival by each margin and delta, and the least lead in errors.
+static void pco_add_checks(StringBuilder *line, const BAIRecorder *recorder,
+                           const SimResults *sim_results, int64_t start_ns,
+                           double num_threads, MoveList *plays) {
+  string_builder_add_string(line, " checks=");
+  for (int check_idx = 0; check_idx < recorder->num_checks; check_idx++) {
+    const BAICheck *check = &recorder->checks[check_idx];
+    const SimmedPlay *best =
+        sim_results_get_simmed_play(sim_results, check->best_arm);
+    string_builder_add_formatted_string(
+        line, "%s%.3f,%llu,%d,%.3f", check_idx > 0 ? ";" : "",
+        (double)(check->time_ns - start_ns) * 1.0e-9 * num_threads,
+        (unsigned long long)check->num_samples,
+        pco_add_play(plays, simmed_play_get_move(best)), check->log_term);
+    for (int margin_idx = 0; margin_idx < BAI_RECORDER_NUM_MARGINS;
+         margin_idx++) {
+      string_builder_add_formatted_string(line, ",%.3g",
+                                          check->settled_z[margin_idx]);
+    }
+    for (int margin_idx = 0; margin_idx < BAI_RECORDER_NUM_MARGINS;
+         margin_idx++) {
+      for (int delta_idx = 0; delta_idx < BAI_RECORDER_NUM_DELTAS;
+           delta_idx++) {
+        string_builder_add_formatted_string(
+            line, ",%.3g", check->hard_z[margin_idx][delta_idx]);
+      }
+    }
+    string_builder_add_formatted_string(line, ",%.3g",
+                                        check->least_lead_errors);
+  }
+}
+
+// Whether the game is decided by the win% table (see
+// play_chooser_game_is_decided).
+static bool pco_game_is_decided(const PlayChooserStrategy *strategy,
+                                const Game *game) {
+  MoveList *best_plays = move_list_create(PCO_DECIDED_PLAYS);
+  pco_generate_best_plays(game, best_plays);
+  const bool is_decided =
+      play_chooser_game_is_decided(strategy, game, best_plays);
+  move_list_destroy(best_plays);
+  return is_decided;
+}
 
 static void pco_shuffle_arms(int num_arms, int position_index, int *order) {
   for (int arm_idx = 0; arm_idx < num_arms; arm_idx++) {
@@ -1113,6 +1203,7 @@ static void *pco_worker(void *arg) {
                 .endgame_results = endgame_results_create()};
   PcoPegRecord record = {0};
   cpthread_mutex_init(&record.mutex);
+  BAICheck checks[PCO_MAX_CHECKS];
   while (shared->deadline_ns == 0 ||
          ctimer_monotonic_ns() < shared->deadline_ns) {
     const int position_index =
@@ -1141,9 +1232,12 @@ static void *pco_worker(void *arg) {
     plays->count = 0;
     int order[PCO_MAX_ARMS];
     pco_shuffle_arms(shared->num_arms, position_index, order);
+    StringBuilder *traces = string_builder_create();
     for (int order_idx = 0; order_idx < shared->num_arms; order_idx++) {
       const int arm_idx = order[order_idx];
-      PlayChooser *chooser = pco_create_chooser(shared, arm_idx, &record);
+      BAIRecorder recorder;
+      PlayChooser *chooser =
+          pco_create_chooser(shared, arm_idx, &record, &recorder);
       pco_tell_past(chooser, &position, error_stack);
       // Counts the generations, without a limit.
       MovegenBudget movegen_budget;
@@ -1151,7 +1245,12 @@ static void *pco_worker(void *arg) {
       (void)gen_set_movegen_budget(&movegen_budget);
       Move chosen;
       record.count = 0;
+      const PcoArm *arm = &shared->arms[arm_idx];
+      const double num_threads =
+          arm->strategy.num_threads > 0 ? arm->strategy.num_threads : 1.0;
       const int64_t start_ns = ctimer_monotonic_ns();
+      pco_start_recorder(&recorder, checks, start_ns,
+                         pco_get_budget(shared, arm) / num_threads);
       play_chooser_choose_move(chooser, game, &chosen, error_stack);
       (void)gen_set_movegen_budget(NULL);
       assert(error_stack_is_empty(error_stack));
@@ -1160,18 +1259,15 @@ static void *pco_worker(void *arg) {
       run->movegens = movegen_budget_get_spent(&movegen_budget);
       choices[num_choices++] =
           (PcoChoice){0.0, 0.0, arm_idx, pco_add_play(plays, &chosen)};
-      const PlayChooserStrategy *strategy = &shared->arms[arm_idx].strategy;
       if (run->report.eval == PLAY_CHOOSER_EVAL_PEG && !run->report.fell_back) {
         const Move *final_play =
             pco_peg_get_play_at(&record, run->report.peg_first_win, INT64_MAX);
         run->replayed =
             final_play != NULL &&
             compare_moves_without_equity(final_play, &chosen, true) == -1;
-        const double num_threads =
-            strategy->num_threads > 0 ? strategy->num_threads : 1.0;
         for (int time_idx = 0; time_idx < shared->num_times; time_idx++) {
           const double at_seconds = shared->times[time_idx];
-          if (at_seconds >= pco_get_budget(shared, &shared->arms[arm_idx])) {
+          if (at_seconds >= pco_get_budget(shared, arm)) {
             continue;
           }
           const Move *play = pco_peg_get_play_at(
@@ -1188,6 +1284,15 @@ static void *pco_worker(void *arg) {
       }
       const bool simmed = run->report.eval == PLAY_CHOOSER_EVAL_SIM &&
                           run->report.sim_rollouts > 0;
+      if (simmed && arm->recorded_slices > 0.0) {
+        string_builder_add_formatted_string(
+            traces, " | trace=%s ts=%g decided=%d", arm->name,
+            pco_get_budget(shared, arm),
+            pco_game_is_decided(&arm->strategy, game));
+        pco_add_checks(traces, &recorder,
+                       play_chooser_get_sim_results(chooser), start_ns,
+                       num_threads, plays);
+      }
       for (int prior_idx = 0; simmed && prior_idx < shared->num_priors;
            prior_idx++) {
         const Move *move = pco_choose_with_prior(
@@ -1213,6 +1318,8 @@ static void *pco_worker(void *arg) {
         pco_add_report(line, &runs[choice->arm]);
       }
     }
+    string_builder_add_string(line, string_builder_peek(traces));
+    string_builder_destroy(traces);
     for (int judge = 0;
          move_list_get_count(plays) > 1 && judge < NUMBER_OF_PCO_JUDGES;
          judge++) {

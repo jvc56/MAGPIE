@@ -247,6 +247,10 @@ typedef struct PlayChooserStrategy {
   const OpeningBook *opening_book;
   bool use_book;
   uint64_t seed;
+  // For tests: records the sims that choose a play, which then run on for this
+  // many seconds after their budget. NULL: none; not owned.
+  BAIRecorder *sim_recorder;
+  double sim_recorder_extra_seconds;
 } PlayChooserStrategy;
 
 // Sets every field of strategy that one of PlayChooser's own settings controls:

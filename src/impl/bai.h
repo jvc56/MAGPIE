@@ -1090,29 +1090,28 @@ static inline bool bai_arms_are_identical(const BAISyncData *bai_sync_data,
   return true;
 }
 
-// Assumes the caller has locked the bai sync data mutex. Whether an arm that is
-// similar to astar, or any arm with margin_for_all, is shown beyond z_threshold
-// to be no better than astar by more than margin, so that it is not worth
-// telling them apart. It takes enough samples that share their luck. Arms that
-// gave the same result on all the samples they share, up to
-// BAI_PAIRED_MAX_ORDINALS, are the same in all but name, whatever the margin.
+// Assumes the caller has locked the bai sync data mutex. The statistic for "an
+// arm that is similar to astar, or any arm with margin_for_all, is no better
+// than astar by more than margin", so that it is not worth telling them apart:
+// 0 where that can't be shown, INFINITY where it is certain. It takes enough
+// samples that share their luck. Arms that gave the same result on all the
+// samples they share, up to BAI_PAIRED_MAX_ORDINALS, are the same in all but
+// name, whatever the margin.
 //
 // Without shared luck there is nothing to show it by, and every similar arm
 // counts as close, but no other.
-static inline bool bai_arm_is_close_to_astar(const BAISampleArgs *args,
-                                             const int arm_index,
-                                             const double margin,
-                                             const bool margin_for_all,
-                                             const double z_threshold) {
+static inline double bai_arm_close_z(const BAISampleArgs *args,
+                                     const int arm_index, const double margin,
+                                     const bool margin_for_all) {
   BAISyncData *bai_sync_data = args->bai_sync_data;
   const int astar_index = bai_sync_data->astar_index;
   const bool is_similar =
       bai_arm_is_similar_to_astar(bai_sync_data, args->rvs, arm_index);
   if (!is_similar && !margin_for_all) {
-    return false;
+    return 0.0;
   }
   if (bai_sync_data->paired_values == NULL) {
-    return is_similar;
+    return is_similar ? INFINITY : 0.0;
   }
   const uint64_t num_arm_samples =
       bai_sync_data->arm_data[arm_index].num_samples;
@@ -1122,15 +1121,28 @@ static inline bool bai_arm_is_close_to_astar(const BAISampleArgs *args,
       num_arm_samples < num_astar_samples ? num_arm_samples : num_astar_samples;
   if (num_shared < args->prune_options.similar_samples ||
       !rvs_can_prune_similar(args->rvs)) {
-    return false;
+    return 0.0;
   }
   const uint64_t num_ordinals = num_shared < BAI_PAIRED_MAX_ORDINALS
                                     ? num_shared
                                     : BAI_PAIRED_MAX_ORDINALS;
-  return bai_arms_are_identical(bai_sync_data, astar_index, arm_index,
-                                num_ordinals) ||
-         bai_paired_z_with_head_start(bai_sync_data, astar_index, arm_index,
-                                      margin) > z_threshold;
+  if (bai_arms_are_identical(bai_sync_data, astar_index, arm_index,
+                             num_ordinals)) {
+    return INFINITY;
+  }
+  return bai_paired_z_with_head_start(bai_sync_data, astar_index, arm_index,
+                                      margin);
+}
+
+// Assumes the caller has locked the bai sync data mutex. Whether an arm is
+// shown beyond z_threshold to be close to astar (see bai_arm_close_z).
+static inline bool bai_arm_is_close_to_astar(const BAISampleArgs *args,
+                                             const int arm_index,
+                                             const double margin,
+                                             const bool margin_for_all,
+                                             const double z_threshold) {
+  return bai_arm_close_z(args, arm_index, margin, margin_for_all) >
+         z_threshold;
 }
 
 // Assumes the caller has locked the bai sync data mutex. The statistic for "arm
@@ -1281,14 +1293,86 @@ static inline bool bai_choice_is_hard(const BAISampleArgs *args) {
   return false;
 }
 
+// Assumes the caller has locked the bai sync data mutex. Takes the recorder's
+// next look at the sim, if it is due.
+static inline void bai_record_check_while_locked(const BAISampleArgs *args) {
+  const BAISyncData *bai_sync_data = args->bai_sync_data;
+  BAIRecorder *recorder = args->overrun.recorder;
+  const int64_t now_ns = ctimer_monotonic_ns();
+  const int astar_index = bai_sync_data->astar_index;
+  if (now_ns < recorder->next_ns || astar_index < 0 ||
+      recorder->num_checks >= recorder->max_checks) {
+    return;
+  }
+  recorder->next_ns = now_ns + recorder->interval_ns;
+  BAICheck *check = &recorder->checks[recorder->num_checks++];
+  *check = (BAICheck){
+      .time_ns = now_ns,
+      .num_samples = bai_sync_data->num_total_samples_completed,
+      .best_arm = astar_index,
+      .log_term = bai_get_z_threshold(bai_sync_data, 1.0),
+  };
+  if (bai_sync_data->initial_phase) {
+    return;
+  }
+  check->least_lead_errors = INFINITY;
+  for (int margin_idx = 0; margin_idx < BAI_RECORDER_NUM_MARGINS;
+       margin_idx++) {
+    check->settled_z[margin_idx] = INFINITY;
+    for (int delta_idx = 0; delta_idx < BAI_RECORDER_NUM_DELTAS; delta_idx++) {
+      check->hard_z[margin_idx][delta_idx] = INFINITY;
+    }
+  }
+  const BAIArmDatum *astar_arm_datum = &bai_sync_data->arm_data[astar_index];
+  for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
+    const BAIArmDatum *arm_datum = &bai_sync_data->arm_data[arm_index];
+    if (arm_index == astar_index || arm_datum->is_dominated) {
+      continue;
+    }
+    check->least_lead_errors =
+        fmin(check->least_lead_errors,
+             (astar_arm_datum->mean - arm_datum->mean) /
+                 sqrt(astar_arm_datum->var /
+                          (double)astar_arm_datum->num_samples +
+                      arm_datum->var / (double)arm_datum->num_samples));
+    const double arm_z = bai_arm_z(bai_sync_data, arm_index);
+    for (int margin_idx = 0; margin_idx < BAI_RECORDER_NUM_MARGINS;
+         margin_idx++) {
+      const double margin = recorder->margins[margin_idx];
+      const bool margin_for_all = margin > 0.0;
+      const double out_z =
+          fmax(arm_z,
+               bai_arm_close_z(args, arm_index,
+                               margin_for_all
+                                   ? margin
+                                   : args->prune_options.similar_margin,
+                               margin_for_all));
+      check->settled_z[margin_idx] = fmin(check->settled_z[margin_idx], out_z);
+      for (int delta_idx = 0; delta_idx < BAI_RECORDER_NUM_DELTAS;
+           delta_idx++) {
+        if (out_z <= check->log_term - log(recorder->deltas[delta_idx])) {
+          check->hard_z[margin_idx][delta_idx] =
+              fmin(check->hard_z[margin_idx][delta_idx], arm_z);
+        }
+      }
+    }
+  }
+}
+
 // Assumes the caller has locked the bai sync data mutex. Whether a sim that may
 // run past its time limit has reached it with a choice that is not hard, or no
 // longer. It is then stopped, as by the clock.
 static inline bool bai_overrun_is_over_while_locked(const BAISampleArgs *args) {
   BAISyncData *bai_sync_data = args->bai_sync_data;
   if (args->overrun.seconds <= 0.0 || args->time_limit_seconds <= 0.0 ||
-      bai_sync_data->stopped ||
-      bai_result_get_elapsed_seconds(bai_sync_data->bai_result) <
+      bai_sync_data->stopped) {
+    return false;
+  }
+  if (args->overrun.recorder != NULL) {
+    bai_record_check_while_locked(args);
+    return false;
+  }
+  if (bai_result_get_elapsed_seconds(bai_sync_data->bai_result) <
           args->time_limit_seconds ||
       bai_sync_data->hard_at_samples ==
           bai_sync_data->num_total_samples_completed) {

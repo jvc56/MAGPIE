@@ -44,7 +44,7 @@ class Position:
             fields = parse_fields(section)
             if "judge" in fields:
                 self.judges[fields["judge"]][int(fields["play"])] = fields
-            else:
+            elif "arm" in fields:
                 key = (fields["arm"], float(fields["ts"]), float(fields["prior"]))
                 self.choices[key] = fields
 

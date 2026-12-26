@@ -1474,6 +1474,12 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
         report->sim_thread_seconds * (1.0 - sim_plan.lamc_share), &sim_args);
   }
 
+  if (choosing_play && strategy->sim_recorder != NULL) {
+    sim_args.bai_options.overrun =
+        (BAIOverrunOptions){.seconds = strategy->sim_recorder_extra_seconds,
+                            .recorder = strategy->sim_recorder};
+  }
+
   // The persistent SimCtx recycles the simmer's allocations across calls
   // (samples themselves are reset per simulation by the engine).
   simulate(&sim_args, &play_chooser->sim_ctx, play_chooser->sim_results,
