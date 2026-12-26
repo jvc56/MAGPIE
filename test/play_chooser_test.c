@@ -398,9 +398,8 @@ static void test_sim_plan_shares_the_slice(void) {
     double left;
     double share;
   } auto_cases[] = {
-      {4, 10.0, 0.0},       {5, 10.0, 0.3}, {8, 10.0, 0.3},
-      {9, 10.0, 0.0},       {5, 1.99, 0.0}, {5, 2.0, 0.3},
-      {5, INFINITY, 0.3},   {9, INFINITY, 0.0},
+      {4, 10.0, 0.0}, {5, 10.0, 0.3}, {8, 10.0, 0.3},     {9, 10.0, 0.0},
+      {5, 1.99, 0.0}, {5, 2.0, 0.3},  {5, INFINITY, 0.3}, {9, INFINITY, 0.0},
   };
   for (size_t case_idx = 0;
        case_idx < sizeof(auto_cases) / sizeof(auto_cases[0]); case_idx++) {
@@ -1714,7 +1713,9 @@ static void test_sim_inference(void) {
   assert(stats.sim_calls == 6);
 
   // Held to a share of the move, steering runs only if it can finish: not the
-  // usual 500 racks, which would use up its quarter of the budget for nothing.
+  // usual 500 racks, which would use up its quarter of the budget for nothing,
+  // nor 100 racks whose rollouts fit only in part: out of generations, a
+  // steering cut short is thrown away.
   // A play that keeps no tiles is not steered.
   game_copy(game_before_move, game);
   move_copy(&previous_move, get_top_equity_move(game_before_move, move_list));
@@ -1723,18 +1724,26 @@ static void test_sim_inference(void) {
     move_copy(&previous_move, get_top_equity_move(game_before_move, move_list));
   }
   assert(move_get_type(&previous_move) == GAME_EVENT_TILE_PLACEMENT_MOVE);
-  for (int steers = 0; steers < 2; steers++) {
+  const struct {
+    int racks;
+    int rollouts;
+    bool steers;
+  } limited_cases[] = {
+      {INFERENCE_STEER_DEFAULT_RACKS, INFERENCE_STEER_DEFAULT_ROLLOUTS, false},
+      {100, 4, false},
+      {100, 2, true},
+  };
+  for (size_t case_idx = 0;
+       case_idx < sizeof(limited_cases) / sizeof(limited_cases[0]);
+       case_idx++) {
+    const bool steers = limited_cases[case_idx].steers;
     PlayChooserStrategy limited_strategy = strategy;
     limited_strategy.sim_inference_share = 0.0;
     limited_strategy.fixed_seconds_per_move = 0.0;
-    if (steers) {
-      limited_strategy.sim_inference_args.steer_racks = 100;
-    } else {
-      limited_strategy.sim_inference_args.steer_racks =
-          INFERENCE_STEER_DEFAULT_RACKS;
-      limited_strategy.sim_inference_args.steer_rollouts =
-          INFERENCE_STEER_DEFAULT_ROLLOUTS;
-    }
+    limited_strategy.sim_inference_args.steer_racks =
+        limited_cases[case_idx].racks;
+    limited_strategy.sim_inference_args.steer_rollouts =
+        limited_cases[case_idx].rollouts;
     PlayChooser *limited_chooser = play_chooser_create(&limited_strategy);
     play_chooser_set_previous_move(limited_chooser, game_before_move,
                                    &previous_move);
@@ -1751,7 +1760,7 @@ static void test_sim_inference(void) {
     movegen_budget_init(&whole_budget, STEER_MOVEGENS);
     const PlayChooserReport *report = play_chooser_get_report(limited_chooser);
     assert(report->inferred);
-    assert(report->steered == (steers == 1));
+    assert(report->steered == steers);
     const double whole_thread_seconds = play_chooser_get_sim_thread_seconds(
         &limited_strategy, game_get_real_bag_size(game_after_move), 0.0,
         &whole_budget);

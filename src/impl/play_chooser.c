@@ -387,6 +387,12 @@ struct PlayChooser {
   SimCtx *sim_ctx;
   EndgameResults *endgame_results;
   EndgameCtx *endgame_ctx;
+  // With the strategy's keep_analysis, the result of the last pre-endgame solve
+  // that chose a play; zeroed otherwise. Owned.
+  PegResult peg_result;
+  // Whether every play of the last sim that chose a play had a sample, so that
+  // the sim chose it and not static equity.
+  bool sim_chose_play;
   // Contexts and results for the keep/challenge branch evaluations of a
   // challenge decision, which run concurrently on separate threads. Each
   // branch needs its own, but all solves share endgame_tt.
@@ -729,6 +735,8 @@ PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {
   play_chooser->sim_ctx = NULL;
   play_chooser->endgame_results = endgame_results_create();
   play_chooser->endgame_ctx = endgame_ctx_create();
+  play_chooser->peg_result = (PegResult){0};
+  play_chooser->sim_chose_play = false;
   play_chooser->keep_endgame_results = endgame_results_create();
   play_chooser->keep_endgame_ctx = endgame_ctx_create();
   play_chooser->challenge_endgame_results = endgame_results_create();
@@ -752,6 +760,35 @@ play_chooser_get_sim_results(const PlayChooser *play_chooser) {
   return play_chooser->sim_results;
 }
 
+PlayChooserAnalysis play_chooser_get_analysis(const PlayChooser *play_chooser) {
+  const PlayChooserReport *report = &play_chooser->report;
+  PlayChooserAnalysis analysis = {0};
+  if (report->used_book || report->fell_back) {
+    return analysis;
+  }
+  switch (report->eval) {
+  case PLAY_CHOOSER_EVAL_STATIC:
+    break;
+  case PLAY_CHOOSER_EVAL_SIM:
+    if (play_chooser->sim_chose_play) {
+      analysis.sim_results = play_chooser->sim_results;
+      analysis.inference_results =
+          report->inferred ? play_chooser->inference_results : NULL;
+    }
+    break;
+  case PLAY_CHOOSER_EVAL_PEG:
+    if (play_chooser->peg_result.n_top_cands > 0) {
+      analysis.peg_result = &play_chooser->peg_result;
+    }
+    break;
+  case PLAY_CHOOSER_EVAL_ENDGAME:
+    analysis.endgame_results = play_chooser->endgame_results;
+    analysis.endgame_ctx = play_chooser->endgame_ctx;
+    break;
+  }
+  return analysis;
+}
+
 void play_chooser_destroy(PlayChooser *play_chooser) {
   if (play_chooser == NULL) {
     return;
@@ -761,6 +798,7 @@ void play_chooser_destroy(PlayChooser *play_chooser) {
   sim_ctx_destroy(play_chooser->sim_ctx);
   endgame_results_destroy(play_chooser->endgame_results);
   endgame_ctx_destroy(play_chooser->endgame_ctx);
+  peg_result_destroy(&play_chooser->peg_result);
   endgame_results_destroy(play_chooser->keep_endgame_results);
   endgame_ctx_destroy(play_chooser->keep_endgame_ctx);
   endgame_results_destroy(play_chooser->challenge_endgame_results);
@@ -785,6 +823,23 @@ void play_chooser_set_previous_move(PlayChooser *play_chooser,
                                     const Move *move) {
   play_chooser->game_before_previous_move = game_before_move;
   play_chooser->previous_move = move;
+}
+
+// Whether the run the chooser plays in was asked to stop.
+static bool play_chooser_run_was_stopped(const PlayChooserStrategy *strategy) {
+  return strategy->run_thread_control != NULL &&
+         thread_control_get_status(strategy->run_thread_control) ==
+             THREAD_CONTROL_STATUS_USER_INTERRUPT;
+}
+
+// A search's own thread control, which the search sets and reads as it likes,
+// linked to the run's so that a stop of the run stops the search.
+static ThreadControl *
+play_chooser_thread_control_create(const PlayChooserStrategy *strategy) {
+  ThreadControl *thread_control = thread_control_create();
+  thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
+  thread_control_set_parent(thread_control, strategy->run_thread_control);
+  return thread_control;
 }
 
 // Adds the letters a tile placement move takes from the player's rack
@@ -855,17 +910,19 @@ static bool play_chooser_inference_fits(const PlayChooserStrategy *strategy,
          slice_thread_seconds * play_chooser_get_inference_share(strategy);
 }
 
-// The rollouts that steering needs to come to anything: it is thrown away with
-// fewer than half of its racks sampled (see inference_steer_fit).
-static double play_chooser_get_least_steer_rollouts(const InferenceArgs *args) {
-  return 0.5 * (double)args->steer_racks * (double)args->steer_rollouts *
+// The most rollouts that steering makes.
+static double play_chooser_get_most_steer_rollouts(const InferenceArgs *args) {
+  return (double)args->steer_racks * (double)args->steer_rollouts *
          (double)INFERENCE_STEER_MAX_PLAYS;
 }
 
 // Limits the inference and the steering that args are for to their share of a
 // slice of budget_seconds, zero for no time limit, and of what is left of the
 // move's movegen budget. Steering is cut first: it gets what the inference is
-// expected to leave, and does not run if that is too little for it.
+// expected to leave, and does not run if that is too little for it. Out of
+// time, steering still counts with half of its racks sampled. Out of
+// generations it is thrown away (see inference_steer_fit), so it needs enough
+// of them for every rack.
 static void play_chooser_limit_inference(const PlayChooserStrategy *strategy,
                                          const Move *previous_move,
                                          int bag_letters, double budget_seconds,
@@ -874,8 +931,7 @@ static void play_chooser_limit_inference(const PlayChooserStrategy *strategy,
   const double share = play_chooser_get_inference_share(strategy);
   const double predicted_seconds = play_chooser_predict_inference_seconds(
       previous_move, bag_letters, args->num_threads);
-  const double least_steer_rollouts =
-      play_chooser_get_least_steer_rollouts(args);
+  const double most_steer_rollouts = play_chooser_get_most_steer_rollouts(args);
   if (budget_seconds > 0.0) {
     args->steer_time_limit_seconds =
         budget_seconds * PLAY_CHOOSER_STEER_BUDGET_FRACTION;
@@ -886,7 +942,7 @@ static void play_chooser_limit_inference(const PlayChooserStrategy *strategy,
                args->time_limit_seconds - predicted_seconds);
       if (args->steer_time_limit_seconds <
           fmax(PLAY_CHOOSER_MIN_STEER_SECONDS,
-               least_steer_rollouts * PLAY_CHOOSER_STEER_ROLLOUT_SECONDS /
+               0.5 * most_steer_rollouts * PLAY_CHOOSER_STEER_ROLLOUT_SECONDS /
                    (double)args->num_threads)) {
         args->steer_racks = 0;
         args->steer_time_limit_seconds = 0.0;
@@ -903,9 +959,12 @@ static void play_chooser_limit_inference(const PlayChooserStrategy *strategy,
                    predicted_seconds * (double)args->num_threads *
                        play_chooser_get_sim_movegen_rate(bag_letters));
     }
+    // Each rack's plays are ranked once before their rollouts.
+    const double most_steer_movegens =
+        most_steer_rollouts * (double)INFERENCE_STEER_PLIES +
+        (double)args->steer_racks;
     if (steer_movegens < 1.0 ||
-        (!isinf(share) && steer_movegens < least_steer_rollouts *
-                                               (double)INFERENCE_STEER_PLIES)) {
+        (!isinf(share) && steer_movegens < most_steer_movegens)) {
       args->steer_racks = 0;
     } else {
       args->steer_movegen_limit = (uint64_t)steer_movegens;
@@ -1433,8 +1492,7 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   }
   const double budget_seconds = move_time.seconds;
   const int num_threads = play_chooser_get_num_threads(strategy);
-  ThreadControl *thread_control = thread_control_create();
-  thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
+  ThreadControl *thread_control = play_chooser_thread_control_create(strategy);
 
   const int player_on_turn_index = game_get_player_on_turn_index(game);
   const Player *opponent = game_get_player(game, 1 - player_on_turn_index);
@@ -1525,6 +1583,13 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   // (samples themselves are reset per simulation by the engine).
   simulate(&sim_args, &play_chooser->sim_ctx, play_chooser->sim_results,
            error_stack);
+  if (error_stack_is_empty(error_stack) &&
+      play_chooser_run_was_stopped(strategy)) {
+    // A stop between the inference and the sim leaves the results of an earlier
+    // sim, whose best play may not even be on this rack.
+    thread_control_destroy(thread_control);
+    return false;
+  }
   if (play_chooser_benchmark_is_enabled()) {
     play_chooser_benchmark_add(&play_chooser_benchmark_stats.sim_calls, 1);
     play_chooser_benchmark_add(
@@ -1564,6 +1629,9 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   const Move *best_move = NULL;
   if (sim_results_all_plays_sampled(play_chooser->sim_results)) {
     best_move = sim_results_get_best_move(play_chooser->sim_results);
+  }
+  if (choosing_play) {
+    play_chooser->sim_chose_play = best_move != NULL;
   }
   if (best_move == NULL) {
     // The sim could not pick a winner; fall back to the top equity move
@@ -1606,8 +1674,7 @@ static bool play_chooser_run_endgame(
           : 0;
   ThreadControl *thread_control = external_thread_control;
   if (thread_control == NULL) {
-    thread_control = thread_control_create();
-    thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
+    thread_control = play_chooser_thread_control_create(strategy);
   }
   EndgameArgs endgame_args = {0};
   endgame_args_fill(
@@ -1959,8 +2026,7 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
   // two branches would not know the same ones.
   Game *known_game =
       greedy_only ? NULL : play_chooser_copy_with_known_rack(game);
-  ThreadControl *thread_control = thread_control_create();
-  thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
+  ThreadControl *thread_control = play_chooser_thread_control_create(strategy);
   const bool nesting_helps =
       !greedy_only &&
       play_chooser_nesting_helps(
@@ -2081,6 +2147,10 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
     }
     chose = true;
   }
+  if (chose && !greedy_only && strategy->keep_analysis) {
+    play_chooser->peg_result = peg_result;
+    peg_result = (PegResult){0};
+  }
   peg_result_destroy(&peg_result);
   game_destroy(known_game);
   return chose;
@@ -2100,6 +2170,15 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
       book_play_is_first_turn(game) &&
       book_play_get_best(strategy->opening_book, game, out_move)) {
     report->used_book = true;
+    return;
+  }
+  if (play_chooser_run_was_stopped(strategy)) {
+    // The run is being abandoned, so its games end on static plays, as an
+    // ordinary simulating player's do.
+    report->eval = PLAY_CHOOSER_EVAL_STATIC;
+    report->fell_back = true;
+    play_chooser_benchmark_record_static(/*fallback=*/true);
+    play_chooser_choose_static_move(play_chooser, game, out_move);
     return;
   }
   const play_chooser_eval_t eval =
@@ -2154,7 +2233,7 @@ static void play_chooser_choose_move_for_game(PlayChooser *play_chooser,
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  if (!chose_move) {
+  if (!chose_move || play_chooser_run_was_stopped(strategy)) {
     if (eval != PLAY_CHOOSER_EVAL_STATIC) {
       play_chooser_benchmark_record_static(/*fallback=*/true);
       report->fell_back = true;
@@ -2187,6 +2266,9 @@ void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
   Timer timer;
   ctimer_start(&timer);
   play_chooser->report = (PlayChooserReport){0};
+  play_chooser->sim_chose_play = false;
+  peg_result_destroy(&play_chooser->peg_result);
+  play_chooser->peg_result = (PegResult){0};
   play_chooser_choose_move_for_game(play_chooser, game, out_move, &inferred,
                                     error_stack);
   play_chooser->report.used_seconds = ctimer_elapsed_seconds(&timer);
@@ -2204,8 +2286,8 @@ void play_chooser_infer_without_choosing(PlayChooser *play_chooser, Game *game,
         play_chooser_get_seconds_for_move(strategy, game);
     const double budget_seconds =
         isinf(planned_seconds) ? 0.0 : planned_seconds;
-    ThreadControl *thread_control = thread_control_create();
-    thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
+    ThreadControl *thread_control =
+        play_chooser_thread_control_create(strategy);
     inferred = play_chooser_infer_for_sim(
         play_chooser, game, budget_seconds,
         play_chooser_get_sim_thread_seconds(
