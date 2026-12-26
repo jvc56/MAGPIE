@@ -292,6 +292,7 @@ static void test_a_play_chooser_player_is_validated(void) {
       CHOOSER_PLAYER("\"play_chooser\": {\"book\": \"../CSW21\"}, "),
       CHOOSER_PLAYER("\"play_chooser\": {\"book\": null, \"time\": 1}, "),
       CHOOSER_PLAYER("\"num_plies\": 2, "),
+      SIMMING_PLAYER("\"play_chooser\": {\"book\": null}, "),
       CHOOSER_PLAYER("\"endgame_plies\": 2, "),
       CHOOSER_PLAYER("\"peg_max_bag\": 2, "),
       CHOOSER_PLAYER("\"movegens_per_move\": null, "),
@@ -328,26 +329,36 @@ static void test_a_play_chooser_player_is_validated(void) {
 static void test_only_games_players_have_these_settings(void) {
   TaskRun run = task_run_create("contribute_players_test_other_jobs.txt");
   task_run_pin(&run, every_table_pinned);
-  const char *const settings[] = {
-      "\"play_chooser\": {\"book\": null}, ",
-      "\"pat\": \"CSW21\", ",
-      "\"inference_temperatures\": \"CSW21_inftemp\", ",
-      "\"peg_adjust\": \"CSW21_pegadjust\", ",
-      "\"inference_steer\": {\"enabled\": false}, ",
-      "",
+  static const struct {
+    const char *key;
+    const char *member;
+  } settings[] = {
+      {"play_chooser", "\"play_chooser\": {\"book\": null}, "},
+      {"pat", "\"pat\": \"CSW21\", "},
+      {"inference_temperatures",
+       "\"inference_temperatures\": \"CSW21_inftemp\", "},
+      {"peg_adjust", "\"peg_adjust\": \"CSW21_pegadjust\", "},
+      {"inference_steer", "\"inference_steer\": {\"enabled\": false}, "},
+      {NULL, ""},
   };
   const int num_settings = (int)(sizeof(settings) / sizeof(settings[0]));
   const char *const job_types[] = {"opening_rack", "leave_generation"};
   for (int job_type_idx = 0; job_type_idx < 2; job_type_idx++) {
-    // The last, which adds nothing, is accepted, so the others are refused for
-    // what they add. A leave task without its leaves is refused either way.
     for (int setting_idx = 0; setting_idx < num_settings; setting_idx++) {
+      const char *key = settings[setting_idx].key;
+      // Without any of them an opening rack is accepted. A leave task would go
+      // on to fetch its leaves.
+      if (key == NULL && job_type_idx == 1) {
+        continue;
+      }
       char *text = get_formatted_string(
           "{\"variant\": \"classic\", \"letter_distribution\": \"english\", "
           "\"board_layout\": \"standard15\", \"seed\": \"7\", "
           "\"bingo_bonus\": 50, \"sim_cutoff\": 0.005, "
-          "\"racks\": [\"AEINRST\"], \"player\": {%s%s}",
-          settings[setting_idx], &STATIC_PLAYER("")[1]);
+          "\"racks\": [\"AEINRST\"], \"forced_racks\": [\"AEINRST\"], "
+          "\"num_games\": 1, \"previous_artifact_key\": \"none\", "
+          "\"previous_artifact_sha256\": \"none\", \"player\": {%s%s}",
+          settings[setting_idx].member, &STATIC_PLAYER("")[1]);
       const JsonValue *request = json_parse(text, run.error_stack);
       free(text);
       assert(error_stack_is_empty(run.error_stack));
@@ -358,14 +369,14 @@ static void test_only_games_players_have_these_settings(void) {
                                        &movegens, run.error_stack));
       json_destroy(request);
       char *message = error_stack_get_string_and_reset(run.error_stack);
-      const bool names_setting = settings[setting_idx][0] != '\0' &&
-                                 has_substring(message, "server sent") &&
-                                 !result;
-      const bool accepted = result != NULL;
-      if (settings[setting_idx][0] != '\0') {
-        assert(names_setting);
+      if (key == NULL) {
+        assert(result);
       } else {
-        assert(accepted == (job_type_idx == 0));
+        // Refused for that setting, and not for what else the task lacks.
+        char *refusal = get_formatted_string("player with a %s", key);
+        assert(!result);
+        assert(has_substring(message, refusal));
+        free(refusal);
       }
       free(message);
       free(result);

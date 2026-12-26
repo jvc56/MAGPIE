@@ -98,7 +98,8 @@ typedef struct Inference {
   uint64_t claim_size;
   int num_threads;
   int print_interval;
-  // When the walk must stop, or 0 for never, and whether it did.
+  // When the walk must stop, or 0 for never, and whether it was cut short, by
+  // that or by the end of its movegen budget.
   int64_t deadline_ns;
   bool out_of_time;
   _Atomic uint64_t *shared_next_rack_index;
@@ -1035,7 +1036,13 @@ void iterate_through_all_possible_leaves(Inference *inference,
                                          int tiles_to_infer, int start_letter) {
   if (thread_control_get_status(inference->thread_control) ==
           THREAD_CONTROL_STATUS_USER_INTERRUPT ||
-      inference->out_of_time || gen_movegen_budget_spent()) {
+      inference->out_of_time) {
+    return;
+  }
+  // Out of move generations with some of the walk to go: cut short, as by the
+  // clock. The walk goes in letter order, so what it has is no fair sample.
+  if (gen_movegen_budget_spent()) {
+    inference->out_of_time = true;
     return;
   }
   if (tiles_to_infer == 0) {
