@@ -71,22 +71,6 @@ static const int PEG_DEFAULT_HALVING_COUNTS[] = {32, 16, 8, 4, 2};
 // Two win%s closer than this are tied: floating-point noise, not a result.
 #define PEG_WIN_PCT_TIE_TOLERANCE 1e-9
 
-// Solve-scoped cache mapping a post-candidate board signature to its
-// per-candidate pruned KWG. At an emptier (0-in-bag) endgame leaf the pruned
-// KWG depends only on the post-cand board and the union of both racks (all
-// remaining tiles) -- both fixed per candidate across every scenario AND stage
-// -- so one build is reused by every leaf of that candidate. Built lazily by
-// chaining off the parent (root) prune already on the game, which is correct
-// because the parent is a superset of any descendant's playable words. Shared
-// across workers: lookups hold the lock briefly, builds run outside it.
-typedef struct PegPruneCache {
-  cpthread_mutex_t mutex;
-  uint64_t *keys; // 0 marks an empty slot
-  KWG **values;   // owned; destroyed with the cache
-  int capacity;   // power of two
-  int count;
-} PegPruneCache;
-
 // A reusable scratch frame for the nested recursion: one game (a candidate
 // template or a per-scenario sub-game) and one candidate move list. Acquired
 // from / released to the owning worker's free-list. Each worker is touched by
@@ -195,8 +179,6 @@ typedef struct PegWorker {
   // cross-scenario reuse is the dominant endgame speedup.
   TranspositionTable *eg_tt;
   PegSharedEndgameTT *shared_eg_tt;
-  // Shared per-solve cache of per-candidate leaf prunes (see PegPruneCache).
-  PegPruneCache *prune_cache;
   // PegArgs.disable_best_reply_shortcuts, for every leaf endgame solve.
   bool disable_best_reply_shortcuts;
   // PegArgs.first_win, for every leaf endgame solve.
@@ -1815,40 +1797,6 @@ static void peg_scenario_joblist_push(PegScenarioJobList *list,
   list->jobs[list->count++] = *job;
 }
 
-static PegPruneCache *peg_prune_cache_create(void) {
-  PegPruneCache *cache = malloc_or_die(sizeof(*cache));
-  cpthread_mutex_init(&cache->mutex);
-  cache->capacity = PEG_PRUNE_CACHE_CAPACITY;
-  cache->count = 0;
-  cache->keys = calloc_or_die((size_t)cache->capacity, sizeof(uint64_t));
-  cache->values = calloc_or_die((size_t)cache->capacity, sizeof(KWG *));
-  return cache;
-}
-
-static void peg_prune_cache_destroy(PegPruneCache *cache) {
-  if (cache == NULL) {
-    return;
-  }
-  for (int slot = 0; slot < cache->capacity; slot++) {
-    kwg_destroy(cache->values[slot]);
-  }
-  free(cache->keys);
-  free(cache->values);
-  // No cpthread_mutex_destroy: project mutexes don't dynamically allocate.
-  free(cache);
-}
-
-static uint64_t peg_board_signature(const Game *game) {
-  const Board *board = game_get_board(game);
-  uint64_t hash = FNV_64_OFFSET_BASIS; // FNV-1a over the board letters
-  for (int row = 0; row < BOARD_DIM; row++) {
-    for (int col = 0; col < BOARD_DIM; col++) {
-      hash = fnv64a_step(hash, (uint64_t)board_get_letter(board, row, col));
-    }
-  }
-  return hash == 0 ? 1 : hash; // reserve 0 as the empty-slot sentinel
-}
-
 // Whether solves prune the lexicon to the words a position can play. Woadwage
 // solves read the whole lexicon: pruning leaves out words of the lexicon that
 // a woadwage word joins to another.
@@ -1867,68 +1815,6 @@ static void peg_generate_possible_words(const Game *game, const KWG *kwg,
   } else {
     generate_possible_words(game, kwg, word_list);
   }
-}
-
-// Returns the slot of key in the cache, or the empty slot it would go in. The
-// cache always has one (see PEG_PRUNE_CACHE_MAX_BOARDS). Call with the mutex
-// held.
-static uint32_t peg_prune_cache_find(const PegPruneCache *cache, uint64_t key) {
-  const uint32_t mask = (uint32_t)cache->capacity - 1;
-  uint32_t slot = (uint32_t)key & mask;
-  while (cache->keys[slot] != 0 && cache->keys[slot] != key) {
-    slot = (slot + 1) & mask;
-  }
-  return slot;
-}
-
-// Returns the KWG for an exact endgame leaf to generate its moves from: the one
-// the game already uses (the root's prune, or the prune of a board before), or
-// a tighter prune of it to the words the leaf's own board allows. Both give the
-// same moves in the same order, so which it is only matters to speed.
-//
-// A tighter prune costs about as much to build as an endgame leaf takes to
-// solve, and saves that leaf little, so it is built when a second leaf asks for
-// the same board. Many boards have only one: a complete solve cuts most
-// candidates at their first loss. Builds run outside the lock; when two workers
-// build the same prune, the later one's is discarded.
-static const KWG *peg_prune_cache_get(PegPruneCache *cache, const Game *game,
-                                      int mover_idx) {
-  const KWG *parent_kwg = game_get_effective_kwg(game, mover_idx);
-  const uint64_t key = peg_board_signature(game);
-  cpthread_mutex_lock(&cache->mutex);
-  uint32_t slot = peg_prune_cache_find(cache, key);
-  const bool is_new_board = cache->keys[slot] == 0;
-  if (is_new_board && cache->count < PEG_PRUNE_CACHE_MAX_BOARDS) {
-    cache->keys[slot] = key;
-    cache->count++;
-  }
-  const KWG *cached_kwg = cache->values[slot];
-  cpthread_mutex_unlock(&cache->mutex);
-  if (is_new_board) {
-    return parent_kwg;
-  }
-  if (cached_kwg != NULL) {
-    return cached_kwg;
-  }
-
-  DictionaryWordList *word_list = dictionary_word_list_create();
-  peg_generate_possible_words(game, parent_kwg, word_list);
-  KWG *built_kwg = make_kwg_from_words_small(word_list, KWG_MAKER_OUTPUT_GADDAG,
-                                             KWG_MAKER_MERGE_EXACT);
-  dictionary_word_list_destroy(word_list);
-
-  cpthread_mutex_lock(&cache->mutex);
-  slot = peg_prune_cache_find(cache, key);
-  cached_kwg = cache->values[slot];
-  if (cached_kwg == NULL) {
-    cache->values[slot] = built_kwg;
-  }
-  cpthread_mutex_unlock(&cache->mutex);
-  if (cached_kwg != NULL) { // another worker built it first
-    kwg_destroy(built_kwg);
-    return cached_kwg;
-  }
-  return built_kwg;
 }
 
 // ----- Nested pre-endgame lookahead (PegArgs.nested_enabled) ----------------
@@ -2011,11 +1897,6 @@ static int32_t peg_nested_endgame_value(PegWorker *worker, Game *game,
                   : lookahead;
   if (plies < 1) {
     plies = 1;
-  }
-  if (plies >= 2 && peg_prunes_words(game)) {
-    const KWG *leaf_kwg =
-        peg_prune_cache_get(worker->prune_cache, game, on_turn);
-    game_set_override_kwgs(game, leaf_kwg, NULL, DUAL_LEXICON_MODE_IGNORANT);
   }
   EndgameArgs ea;
   endgame_args_fill(
@@ -3019,25 +2900,6 @@ static int32_t peg_eval_leaf(PegEvalCtx *ctx, Game *game) {
   // Exact endgame leaf. After the mover plays and draws it is the opponent's
   // turn, so the solved value is from the on-turn player's perspective; fold
   // it into the mover lead accordingly.
-  //
-  // Chained re-prune: install this candidate's tighter pruned KWG, when its
-  // board has come up before (see peg_prune_cache_get), for the endgame to use.
-  // It is chained off the root prune already on the game. The existing (parent)
-  // cross-sets are kept as-is and NOT regenerated: narrowing the word list only
-  // removes words, and the parent cross-sets already agree with the leaf's on
-  // every rack-playable letter (any perpendicular word a rack tile forms is
-  // itself playable, hence in the leaf KWG too), so the looser parent
-  // cross-sets gate the exact same legal moves.
-  //
-  // Only for >=2-ply searches: a tighter KWG speeds up move generation, so the
-  // gain scales with how many move-gens the endgame runs. At 1 ply there are
-  // too few to amortize the build. (The default cascade only ever uses 2..6-ply
-  // exact leaves, so this is a robustness guard for custom configs.)
-  if (ctx->fidelity_plies >= 2 && peg_prunes_words(game)) {
-    const KWG *leaf_kwg =
-        peg_prune_cache_get(ctx->worker->prune_cache, game, ctx->mover_idx);
-    game_set_override_kwgs(game, leaf_kwg, NULL, DUAL_LEXICON_MODE_IGNORANT);
-  }
   if (peg_eval_should_stop(ctx)) {
     return 0;
   }
@@ -5220,8 +5082,6 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   shared_eg_tt.fraction = peg_endgame_table_fraction(args->tt_fraction_of_mem,
                                                      n_scratch, max_tables);
   shared_eg_tt.owned = args->shared_endgame_tt == NULL;
-  // One prune cache shared by every worker (cross-worker board reuse).
-  PegPruneCache *prune_cache = peg_prune_cache_create();
   atomic_int n_lends;
   atomic_init(&n_lends, 0);
   atomic_int n_shared_nested_choices;
@@ -5237,7 +5097,6 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
     workers[worker_idx].scratch_game = NULL;
     workers[worker_idx].eg_tt = args->shared_endgame_tt;
     workers[worker_idx].shared_eg_tt = &shared_eg_tt;
-    workers[worker_idx].prune_cache = prune_cache;
     workers[worker_idx].disable_best_reply_shortcuts =
         args->disable_best_reply_shortcuts;
     workers[worker_idx].first_win = args->first_win;
@@ -5950,9 +5809,6 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   if (shared_eg_tt.owned) {
     transposition_table_destroy(shared_eg_tt.tt);
   }
-  // Safe now that every worker's scratch game (which referenced cached KWGs via
-  // its override pointer) has been destroyed.
-  peg_prune_cache_destroy(prune_cache);
   if (pool) {
     peg_pool_destroy(pool);
   }
