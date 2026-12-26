@@ -100,10 +100,10 @@ XSRanker *xs_ranker_create(const char *paths, unsigned profile,
     const char *name =
         profile == 1 ? "../xs/english-v1/CSW24" : "../xs/english-v1/NWL23";
     players_data_set(ranker->players, PLAYERS_DATA_TYPE_KWG, roots[0], name,
-                     name, false, errors);
+                     name, errors);
     if (error_stack_is_empty(errors)) {
       players_data_set(ranker->players, PLAYERS_DATA_TYPE_KLV, roots[1], name,
-                       name, false, errors);
+                       name, errors);
     }
     ranker->distribution = calloc_or_die(1, sizeof(*ranker->distribution));
     StringSplitter *lines = split_string_by_newline(xs_distribution, true);

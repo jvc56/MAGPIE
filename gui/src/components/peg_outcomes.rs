@@ -80,9 +80,15 @@ pub enum ExactSolve {
 /// How long a draw's endgame is solved for, at most, in seconds.
 const SOLVE_DRAW_SECONDS: u32 = 10;
 
-/// Where a draw's exact solve is kept: by the lexicon and the position.
-fn solve_key(lexicon: &str, cgp: &str) -> String {
-    format!("{lexicon} {cgp}")
+/// Where a draw's exact solve is kept: by the lexicon, the board and the
+/// position.
+fn solve_key(state: AppState, lexicon: &str, cgp: &str) -> String {
+    let rules = state
+        .record
+        .peek()
+        .as_ref()
+        .map_or_else(|| lexicon.to_string(), |record| record.rules_key());
+    format!("{rules} {cgp}")
 }
 
 /// A move of a line as the solver writes it, "8D WORD 30" (a placement
@@ -273,6 +279,14 @@ impl DrawCache {
             if let Some(oldest) = self.order.pop_front() {
                 self.draws.remove(&oldest);
             }
+        }
+    }
+
+    /// Keeps the draws kept under `key`, if any, under `also` too: another
+    /// key the same solve is kept under.
+    pub fn keep_as(&mut self, key: &str, also: &str) {
+        if let Some(draws) = self.draws.get(key).cloned() {
+            self.keep(also.to_string(), draws);
         }
     }
 
@@ -518,12 +532,17 @@ pub(crate) fn line_rows_from_moves(
 fn solve_draw(state: AppState, start: DrawStart, lexicon: String) {
     let mut solved = state.solved_lines;
     let engine = state.engine.peek().clone();
-    let key = solve_key(&lexicon, &start.cgp);
+    let key = solve_key(state, &lexicon, &start.cgp);
+    let layout = state
+        .record
+        .peek()
+        .as_ref()
+        .and_then(|record| Some(record.layout.as_ref()?.name.clone()));
     solved.write().insert(key.clone(), ExactSolve::Solving);
     dioxus::core::spawn_forever(async move {
         let result = match engine {
             Some(engine) => engine
-                .solve_line(&lexicon, &start.cgp, SOLVE_DRAW_SECONDS)
+                .solve_line(&lexicon, &start.cgp, layout.as_deref(), SOLVE_DRAW_SECONDS)
                 .await
                 .map_err(|error| error.to_string()),
             None => Err(tr!("The engine isn't ready.").to_string()),
@@ -643,30 +662,39 @@ pub fn PegOutcomesView(
     // number at once.
     let open_draws = use_signal(std::collections::HashSet::<String>::new);
     let mut open_draws_signal = open_draws;
-    // Fetched again as the solve deepens or ends.
-    let progress = use_memo(move || {
-        let sim = state.sim.read();
-        (sim.depth, sim.stage, sim.searched_out, sim.running)
-    });
     // The caller keys this view by move, so the move never changes here.
     let query = move_text.clone();
+    // Fetched again as the solve deepens or ends, and as this play is
+    // solved (its depth changes): the engine has its draws from then.
+    let progress = {
+        let play = move_text.clone();
+        use_memo(move || {
+            let solved = state
+                .choices
+                .read()
+                .iter()
+                .find(|choice| choice.mv.text == play)
+                .and_then(|choice| choice.peg.as_ref().map(|peg| peg.depth));
+            let sim = state.sim.read();
+            (sim.depth, sim.stage, sim.searched_out, sim.running, solved)
+        })
+    };
+    // The key of the solve shown, and whether the engine holds it: a memo,
+    // as the status it reads changes with each of the engine's reports.
+    let source = use_memo(move || {
+        (
+            state.engine_holds_peg_shown(),
+            state.sim.read().kept_key.clone(),
+        )
+    });
     let outcomes = use_resource(move || {
         let _ = progress();
         // The engine keeps only its last solve's draws: those of the solve
-        // shown, unless another (with other scores, say) came after it.
-        let engines = state.engine_holds_peg_shown();
-        // Else those kept when the solve finished: the tab's own solve's,
-        // or Analyze game's.
-        let kept = {
-            let settings = state.settings.peek().clone();
-            [
-                crate::review::slot(crate::state::AnalysisKind::Peg, &settings),
-                crate::review::analysis_slot(crate::state::AnalysisKind::Peg, &settings),
-            ]
-            .iter()
-            .filter_map(|slot| state.analysis_key(slot))
-            .find_map(|key| state.draw_cache.peek().get(&key, &query).cloned())
-        };
+        // shown, the PEG tab's or Analyze game's, running or not, unless
+        // another (with other scores, say) came after it.
+        let (engines, key) = source();
+        // Else those kept when the solve finished.
+        let kept = key.and_then(|key| state.draw_cache.peek().get(&key, &query).cloned());
         let query = query.clone();
         let engine = state.engine.peek().clone();
         async move {
@@ -727,7 +755,11 @@ pub fn PegOutcomesView(
                 .start
                 .as_ref()
                 .filter(|_| row.solves_when_opened())
-                .and_then(|start| solved_lines.get(&solve_key(&lexicon, &start.cgp)).cloned());
+                .and_then(|start| {
+                    solved_lines
+                        .get(&solve_key(state, &lexicon, &start.cgp))
+                        .cloned()
+                });
             let moves = match &solve {
                 _ if !row.pv.is_empty() => line_moves(&row.pv),
                 Some(ExactSolve::Solved { moves, .. }) => moves.clone(),
@@ -1119,6 +1151,22 @@ mod tests {
             depth,
             rows: rows.to_vec(),
         }
+    }
+
+    #[test]
+    fn draws_are_kept_under_another_key_of_the_same_solve() {
+        let mut cache = DrawCache::default();
+        let kept = outcomes(3, &[outcome("A", "", 5)]);
+        cache.keep(
+            "own".into(),
+            std::collections::HashMap::from([("8D CAT".to_string(), kept.clone())]),
+        );
+        cache.keep_as("own", "game");
+        assert_eq!(cache.get("game", "8D CAT"), Some(&kept));
+        assert_eq!(cache.get("own", "8D CAT"), Some(&kept));
+        // Nothing kept: nothing copied.
+        cache.keep_as("none", "other");
+        assert_eq!(cache.get("other", "8D CAT"), None);
     }
 
     #[test]

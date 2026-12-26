@@ -526,11 +526,11 @@ jobs:
           - shard: analyze_sim
             tests: "analyze_sim"
           - shard: config
-            tests: "config movegen gameplay players string stablesort compat gzipreader datafetch alpha ld l leavemap kwg bag rack bitrack board layout cs move game vm shadow eq eqadj stats infer rv am"
+            tests: "config movegen gameplay players string stablesort compat gzipreader datafetch alpha ld l leavemap kwg bag rack bitrack board layout layoutfiles cs move game vm shadow eq eqadj stats infer rv am"
           - shard: rest
-            tests: "endgamepause browsergame embedding fileproxy historyreplay peg_embedding pegpoll wordmapapi hm math bai command cmdapi gcg words wordprune kwgmaker cgp rl ch cv cd wmp wmpmaker wmg winpct zobrist tt load contribute builderhash pat patfile patlexicon patutility patfeatures pateval"
-          - shard: ap_rit
-            tests: "ap_rit patwmp"
+            tests: "endgamepause browsergame embedding fileproxy historyreplay peg_embedding pegpoll wordmapapi hm math bai command cmdapi gcg words wordprune dictionaryword kwgmaker cgp rl ch cv cd wmp wmpmaker wmg winpct zobrist tt load contribute taskwatch builderhash pat patfile patlexicon patutility patfeatures pateval"
+          - shard: patwmp
+            tests: "patwmp"
           - shard: simdet
             tests: "simdetigp"
     steps:
@@ -555,16 +555,12 @@ jobs:
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
         run: ./download_data.sh && ./convert_lexica.sh
 
-      - name: Build no-PGO release binary for RIT construction
-        if: matrix.shard == 'ap_rit'
+      - name: Build no-PGO release binary for data fetch
+        if: matrix.shard == 'patwmp'
         run: make magpie BUILD=no_pgo_release
 
-      - name: Build RIT for TWL98
-        if: matrix.shard == 'ap_rit'
-        run: echo "convert klvwmp2rit TWL98" | ./bin/magpie "set -lex TWL98 -wmp true -rit false"
-
       - name: Fetch the data into an empty directory with data fetch
-        if: matrix.shard == 'ap_rit'
+        if: matrix.shard == 'patwmp'
         run: |
           mkdir -p fetch-test
           cd fetch-test

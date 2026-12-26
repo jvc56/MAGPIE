@@ -5,7 +5,7 @@
 
 use crate::appearance::{BlankMark, ColorSlot, PremiumStyle, TileStyle, UnseenFont, UnseenView};
 use crate::definitions::ShowDefinitions;
-use crate::game_analysis::AnalysisRlamc;
+use crate::game_analysis::SimPlan;
 use crate::layout::NotesPlace;
 use crate::notation::CoordinateStyle;
 use crate::output_format::OutputFile;
@@ -53,6 +53,8 @@ pub fn NumberInput(
     max: f64,
     #[props(default = 1.0)] step: f64,
     #[props(default)] title: String,
+    #[props(default)] label: Option<String>,
+    #[props(default)] disabled: bool,
     onchange: EventHandler<f64>,
 ) -> Element {
     let mut typed = use_signal(|| None::<String>);
@@ -66,6 +68,8 @@ pub fn NumberInput(
     rsx! {
         input {
             title: "{title}",
+            "aria-label": label,
+            disabled,
             r#type: "number",
             min: "{min}",
             max: "{max}",
@@ -859,6 +863,7 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
                 checked: current.auto_sim,
                 onchange: move |checked| settings.write().auto_sim = checked,
             }
+            {sim_method_setting(settings, &current)}
             {plies_setting(settings, &current)}
             {sim_time_setting(settings, &current)}
             {sim_more_settings(settings, &current)}
@@ -871,6 +876,7 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
                 checked: current.auto_infer,
                 onchange: move |checked| settings.write().auto_infer = checked,
             }
+            {belief_setting(state, &current)}
             {infer_settings(settings, &current)}
             {infer_more_settings(settings, &current)}
         },
@@ -1240,10 +1246,6 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             {tr!("The accent, blue at first, colors outlines, the tab shown, buttons and links; the text on it turns black or white, whichever reads better. Each player's color, blue and green at first, colors their score box (with a wash over it while they are to move), fills their tiles in an endgame line or a threat, and marks who played each tile.")}
         }
         {color_rows(settings, current, &ColorSlot::APP)}
-        p { class: "grid-note muted",
-            {tr!("The heat map blends each square it marks from its low color, for the squares the rollouts rarely put tiles on, to its high, for the one they put tiles on the most.")}
-        }
-        {color_rows(settings, current, &ColorSlot::HEAT)}
         button {
             class: "grid-button",
             r#type: "button",
@@ -1674,14 +1676,8 @@ fn lookup_settings(state: AppState, current: &Settings) -> Element {
                 onchange: move |checked| state.set_build_wordmaps(checked),
             }
             CheckSetting {
-                label: tr!("Use rack info tables"),
-                title: tr!("Faster analysis, for about 1.9 GB of disk and memory per lexicon. Build them in Lexicons."),
-                checked: current.rack_info_table,
-                onchange: move |checked| state.set_rack_info_table(checked),
-            }
-            CheckSetting {
-                label: tr!("Use opening books"),
-                title: tr!("A sim of a position the lexicon's opening book has (a game's first move) shows the results simulated ahead of time, when the book is downloaded and was made for the game's lexicon, board and rules. Download books in Lexicons (CSW24, about 1.3 GB)."),
+                label: "Use opening books",
+                title: "A sim of a position the lexicon's opening book has (a game's first move) shows the results simulated ahead of time, when the book is downloaded and was made for the game's lexicon, board and rules. Download books in Lexicons (CSW24, about 1.3 GB).",
                 checked: current.opening_book,
                 onchange: move |checked| state.set_opening_book(checked),
             }
@@ -1703,25 +1699,7 @@ fn lookup_settings(state: AppState, current: &Settings) -> Element {
     }
 }
 
-/// RLAMC's choices as its menus show them, the late game with the most
-/// tiles in its bag. A choice's value is its mode's name.
-fn rlamc_choices(bag: u32) -> Vec<(AnalysisRlamc, String)> {
-    AnalysisRlamc::ALL
-        .into_iter()
-        .map(|mode| {
-            let text = match mode {
-                AnalysisRlamc::Off => trc!("setting", "Off").to_string(),
-                // i18n: {bag} is a number of tiles in the bag
-                AnalysisRlamc::Late => tr!("Late game (bag ≤ {bag})", bag),
-                AnalysisRlamc::Always => tr!("Always").to_string(),
-            };
-            (mode, text)
-        })
-        .collect()
-}
-
 fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
-    let rlamc_modes = rlamc_choices(current.analysis_rlamc_bag);
     rsx! {
         h4 { class: "settings-subhead", {tr!("Going through a game")} }
         label { class: "setting-row",
@@ -1764,8 +1742,8 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             onchange: move |seconds: f64| settings.write().review_seconds = seconds as u64,
         }
         NumberSetting {
-            label: tr!("Seconds a simulated turn with RLAMC"),
-            title: tr!("The sim's time for each turn that uses RLAMC, which needs longer than a plain sim"),
+            label: "Seconds a simulated turn with RLAMC",
+            title: tr!("The sim's time for each turn that uses RLAMC, which needs longer than MC or LAMC"),
             value: current.analysis_rlamc_seconds as f64,
             min: 1.0,
             max: 86400.0,
@@ -1803,28 +1781,13 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
                 option { value: "spread", selected: current.analysis_endgame_spread, {tr!("Exact spread")} }
             }
         }
-        label { class: "setting-row",
-            span { class: "setting-label", title: tr!("RLAMC chooses the plays in a sim's rollouts by small searches of their own: slower, and more accurate late in the game. Its settings are in Settings ▸ RLAMC"), {tr!("Deeper rollouts (RLAMC):")} }
-            select {
-                onchange: move |event| {
-                    if let Some(mode) = AnalysisRlamc::ALL.into_iter().find(|mode| mode.name() == event.value()) {
-                        settings.write().analysis_rlamc = mode;
-                    }
-                },
-                for (mode, text) in rlamc_modes {
-                    option { value: "{mode.name()}", selected: mode == current.analysis_rlamc, "{text}" }
-                }
-            }
-        }
-        if current.analysis_rlamc == AnalysisRlamc::Late {
-            NumberSetting {
-                label: tr!("Late game: tiles in the bag at most"),
-                title: tr!("The most tiles in the bag at which Analyze game's sims use RLAMC"),
-                value: current.analysis_rlamc_bag as f64,
-                min: 0.0,
-                max: 100.0,
-                onchange: move |tiles: f64| settings.write().analysis_rlamc_bag = tiles as u32,
-            }
+        SimMethodSetting {
+            label: tr!("Sim method"),
+            title: format!("{} {}", sim_method_title(), tr!("RLAMC's settings are in Settings ▸ RLAMC")),
+            plan: current.analysis_method,
+            bag: current.analysis_rlamc_bag,
+            onplan: move |plan| settings.write().analysis_method = plan,
+            onbag: move |tiles| settings.write().analysis_rlamc_bag = tiles,
         }
         CheckSetting {
             label: tr!("Size each mistake: inaccuracy, mistake, blunder"),
@@ -1839,8 +1802,8 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             onchange: move |on| settings.write().analysis_reuse_sim = on,
         }
         CheckSetting {
-            label: tr!("Reuse my pre-endgame solves"),
-            title: tr!("A turn whose pre-endgame you solved yourself, by win % (Ignore spread on), is graded by your solve rather than solved again, if it has the move played. Off, Analyze game solves it, and its solve replaces yours"),
+            label: "Reuse my pre-endgame solves",
+            title: tr!("A turn whose pre-endgame you solved yourself is graded by your solve rather than solved again, if it has the move played (and, with Ignore spread off, ran to its end). Off, Analyze game solves it, and its solve replaces yours"),
             checked: current.analysis_reuse_peg,
             onchange: move |on| settings.write().analysis_reuse_peg = on,
         }
@@ -1864,8 +1827,8 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
         }
         h4 { class: "settings-subhead", {tr!("Playing against MAGPIE")} }
         CheckSetting {
-            label: tr!("Don't mark my phonies: MAGPIE decides whether to challenge"),
-            title: tr!("Nothing says a play of yours is a phony before MAGPIE has had its say, and MAGPIE challenges one off only when that is worth more to it than letting it stand, as its play chooser judges; off, MAGPIE challenges every phony. The void rule refuses phonies either way"),
+            label: tr!("Allow user phonies: MAGPIE decides whether to challenge"),
+            title: "Nothing says a play of yours is a phony before MAGPIE has had its say, and MAGPIE challenges one off only when that is worth more to it than letting it stand, as its play chooser judges; off, MAGPIE challenges every phony. The void rule refuses phonies either way",
             checked: current.magpie_hidden_phonies,
             onchange: move |checked| settings.write().magpie_hidden_phonies = checked,
         }
@@ -1897,9 +1860,9 @@ fn magpie_clock_settings(mut settings: Signal<Settings>, current: &Settings) -> 
 }
 
 /// The clocks' rules, a row each: the time a side, the increment, the
-/// overtime penalty and its unit, and the overtime that loses. Settings and
-/// the New game dialog both have them.
-pub fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> Element {
+/// overtime penalty and its unit, and the overtime that loses. The New game
+/// dialog has them too, laid out its own way (new_game.rs).
+fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> Element {
     let penalty_title = if current.magpie_penalty_per_second {
         tr!("At the end of the game, a player over their time on the clock loses this many points for each second, or part of one, over")
     } else {
@@ -1921,14 +1884,7 @@ pub fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> El
             label: tr!("MAGPIE starts with a different time"),
             title: tr!("Give MAGPIE a start time of its own, as a handicap for either side; off, both players start with the same time"),
             checked: current.magpie_clock_differs,
-            onchange: move |checked: bool| {
-                let mut settings = settings.write();
-                settings.magpie_clock_differs = checked;
-                // MAGPIE's starts as yours, and from then on is its own.
-                if checked && settings.magpie_own_clock_minutes.is_none() {
-                    settings.magpie_own_clock_minutes = Some(settings.human_start_minutes());
-                }
-            },
+            onchange: move |checked: bool| settings.write().set_clock_differs(checked),
         }
         if current.magpie_clock_differs {
             NumberSetting {
@@ -1983,7 +1939,6 @@ pub fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> El
 /// searches a turn, or with settings of its own, shown under the choice.
 fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
     let own = current.magpie_search.clone();
-    let rlamc_modes = rlamc_choices(own.rlamc_bag);
     rsx! {
         MagpieSearchSelect {}
         CheckSetting {
@@ -2001,33 +1956,18 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
                 max: 3600.0,
                 onchange: move |seconds: f64| settings.write().magpie_search.sim_seconds = seconds as u64,
             }
-            label { class: "setting-row",
-                span { class: "setting-label", title: tr!("RLAMC chooses the plays in a sim's rollouts by small searches of their own: slower, and stronger late in the game"), {tr!("MAGPIE's deeper rollouts (RLAMC):")} }
-                select {
-                    onchange: move |event| {
-                        if let Some(mode) = AnalysisRlamc::ALL.into_iter().find(|mode| mode.name() == event.value()) {
-                            settings.write().magpie_search.rlamc = mode;
-                        }
-                    },
-                    for (mode, text) in rlamc_modes {
-                        option { value: "{mode.name()}", selected: mode == own.rlamc, "{text}" }
-                    }
-                }
+            SimMethodSetting {
+                label: tr!("MAGPIE's sim method"),
+                title: sim_method_title(),
+                plan: own.method,
+                bag: own.rlamc_bag,
+                onplan: move |plan| settings.write().magpie_search.method = plan,
+                onbag: move |tiles| settings.write().magpie_search.rlamc_bag = tiles,
             }
-            if own.rlamc == AnalysisRlamc::Late {
+            if own.method.has_rlamc() {
                 NumberSetting {
-                    label: tr!("Late game: tiles in the bag at most"),
-                    title: tr!("The most tiles in the bag at which MAGPIE's sims use RLAMC"),
-                    value: own.rlamc_bag as f64,
-                    min: 0.0,
-                    max: 100.0,
-                    onchange: move |tiles: f64| settings.write().magpie_search.rlamc_bag = tiles as u32,
-                }
-            }
-            if own.rlamc != AnalysisRlamc::Off {
-                NumberSetting {
-                    label: tr!("MAGPIE's seconds a sim with RLAMC"),
-                    title: tr!("MAGPIE's time for a sim that uses RLAMC, which needs longer than a plain sim"),
+                    label: "MAGPIE's seconds a sim with RLAMC",
+                    title: tr!("MAGPIE's time for a sim that uses RLAMC, which needs longer than MC or LAMC"),
                     value: own.rlamc_seconds as f64,
                     min: 1.0,
                     max: 86400.0,
@@ -2055,9 +1995,9 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
 }
 
 /// Whether MAGPIE, playing a game, searches as Analyze game does or with
-/// settings of its own: in Settings ▸ Analysis and the New game dialog.
+/// custom settings.
 #[component]
-pub fn MagpieSearchSelect() -> Element {
+fn MagpieSearchSelect() -> Element {
     let state = use_context::<AppState>();
     let mut settings = state.settings;
     let own = settings.read().magpie_own_search;
@@ -2065,13 +2005,13 @@ pub fn MagpieSearchSelect() -> Element {
         label { class: "setting-row",
             span {
                 class: "setting-label",
-                title: tr!("Its sims always take the Simulation settings (plies, plays, inference, ...); this sets their time and RLAMC, and when it solves the pre-endgame and the endgame instead, and in how long"),
-                {tr!("MAGPIE searches its moves:")}
+                title: tr!("Its sims always take the Simulation settings (plies, plays, inference, ...); this sets their time and method, and when it solves the pre-endgame and the endgame instead, and in how long"),
+                "MAGPIE searches its moves:"
             }
             select {
                 onchange: move |event| settings.write().magpie_own_search = event.value() == "own",
-                option { value: "analysis", selected: !own, {tr!("As Analyze game does")} }
-                option { value: "own", selected: own, {tr!("With its own settings")} }
+                option { value: "analysis", selected: !own, {tr!("Same as Analysis settings")} }
+                option { value: "own", selected: own, {tr!("Custom settings")} }
             }
         }
     }
@@ -2181,21 +2121,21 @@ pub fn TabSettings(tab: EngineTab) -> Element {
         EngineTab::Infer => SettingsSection::Inference,
         EngineTab::Solve => SettingsSection::EndgamePeg,
     };
+    // How late the late game is, which the Method chip leaves out.
+    let late_note = if current.sim_method.turns_late() {
+        // i18n: {method} is "MC, RLAMC" or "LAMC, RLAMC"; the space at the end is kept.
+        trn!(
+            "{method}: RLAMC once the bag has {n} tile or fewer, set in Settings ▸ Simulation. ",
+            "{method}: RLAMC once the bag has {n} tiles or fewer, set in Settings ▸ Simulation. ",
+            current.sim_rlamc_bag,
+            method = current.sim_method.name()
+        )
+    } else {
+        String::new()
+    };
     let chips = match tab {
         EngineTab::Moves => rsx! {
             {plays_chip(state, &current)}
-            button {
-                class: "value-chip",
-                r#type: "button",
-                "aria-pressed": current.raw_equity_column,
-                title: if current.raw_equity_column { tr!("The Raw column shows each play's score and its leave's own value, without pool shift or PAT: click to hide it") } else { tr!("Click to show a Raw column: each play's score and its leave's own value, without pool shift or PAT") },
-                onclick: move |_| {
-                    let now = settings.read().raw_equity_column;
-                    settings.write().raw_equity_column = !now;
-                },
-                span { class: "chip-unit", {tr!("Raw equity")} }
-                span { class: "chip-value", {on_off(current.raw_equity_column)} }
-            }
         },
         EngineTab::Sim => rsx! {
             ValueChip {
@@ -2220,23 +2160,18 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 max: 86400.0,
                 onset: move |seconds: f64| settings.write().sim_seconds = seconds as u64,
             }
-            PillToggle {
-                label: match current.sim_rlamc_when {
-                    AnalysisRlamc::Off => "RLAMC".to_string(),
-                    // i18n: RLAMC on while the bag holds {bag} tiles or fewer
-                    AnalysisRlamc::Late => tr!("RLAMC bag ≤ {bag}", bag = current.sim_rlamc_bag),
-                    AnalysisRlamc::Always => tr!("RLAMC always").to_string(),
-                },
-                on: current.sim_rlamc_when != AnalysisRlamc::Off,
-                title: tr!("Recursive LAMC: the plays in the sim's rollouts are chosen by small searches of their own, not by static equity. Slower, and stronger late in the game. A click goes from off to the late game (Settings ▸ Simulation sets how late) to always. Its settings are in Settings ▸ RLAMC."),
-                onclick: move |_| {
-                    let next = match settings.read().sim_rlamc_when {
-                        AnalysisRlamc::Off => AnalysisRlamc::Late,
-                        AnalysisRlamc::Late => AnalysisRlamc::Always,
-                        AnalysisRlamc::Always => AnalysisRlamc::Off,
-                    };
-                    settings.write().sim_rlamc_when = next;
-                },
+            label {
+                class: if current.sim_method == SimPlan::Mc { "value-chip method-chip" } else { "value-chip method-chip chosen" },
+                title: format!("{late_note}{} {}", sim_method_title(), tr!("Settings ▸ RLAMC has RLAMC's own settings")),
+                // i18n: a sim's method: MC, LAMC or RLAMC.
+                span { class: "chip-unit", {tr!("Method")} }
+                // The method's name gives the chip its width: a select is as
+                // wide as its longest choice, so it lies unseen over the chip.
+                span { class: "chip-value", "aria-hidden": "true", "{current.sim_method.name()}" }
+                SimMethodSelect {
+                    plan: current.sim_method,
+                    onplan: move |plan| settings.write().sim_method = plan,
+                }
             }
             crate::heat_map::HeatMapChips {}
             // Plies shown under the play clicked have no columns to count.
@@ -2255,8 +2190,21 @@ pub fn TabSettings(tab: EngineTab) -> Element {
             }
             OpponentRackChip {}
         },
-        // The equity margin is in the Settings window (More).
-        EngineTab::Infer => rsx! {},
+        // The equity margin is in the Settings window (More); the belief
+        // network a click away, in a lexicon that has one.
+        EngineTab::Infer => rsx! {
+            if crate::lexicons::has_belief_network(&state.game_lexicon()) {
+                PillToggle {
+                    label: tr!("Belief network"),
+                    on: current.infer_belief,
+                    title: tr!("Infer with Zeroberry's belief network (a C port of int3/zeroberry's network, by Jez Ng, weights MIT) instead of MAGPIE's own inference. A sim's inference uses it too."),
+                    onclick: move |_| {
+                        let now = settings.read().infer_belief;
+                        settings.write().infer_belief = !now;
+                    },
+                }
+            }
+        },
         EngineTab::Threats => rsx! {
             ValueChip {
                 name: tr!("Threats shown"),
@@ -2288,7 +2236,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 value: current.endgame_lines as f64,
                 counted: trn!("{n} line", "{n} lines", current.endgame_lines),
                 min: 1.0,
-                max: 10.0,
+                max: f64::from(crate::state::ENDGAME_MAX_LINES),
                 onset: move |lines: f64| settings.write().endgame_lines = lines as u32,
             }
             ValueChip {
@@ -2343,38 +2291,43 @@ pub fn TabSettings(tab: EngineTab) -> Element {
     rsx! {
         div { class: "setting-chips", role: "group", "aria-label": tr!("{section} settings", section = section.name()),
             {chips}
-            button {
-                class: "more-settings",
-                r#type: "button",
-                "aria-haspopup": "dialog",
-                // i18n: {section} is a section of the Settings window: Simulation, Inference…
-                title: tr!("Every {section} setting, in the Settings window", section = section.name()),
-                onclick: move |_| dialog.set(Some(Dialog::Settings(section))),
-                {tr!("More")}
+            if matches!(tab, EngineTab::Moves | EngineTab::Sim) {
+                crate::play_columns::HiddenColumns { tab }
             }
-            if matches!(tab, EngineTab::Moves | EngineTab::Sim | EngineTab::Solve) {
-                {
-                    let open = *state.filter_shown.read() || !state.move_filter.read().trim().is_empty();
-                    rsx! {
-                        button {
-                            class: "quiet filter-chip",
-                            r#type: "button",
-                            "aria-pressed": open,
-                            title: if open { tr!("Clear the filter and hide it (Escape in the filter)").to_string() } else { filter_title(&state.settings.read()) },
-                            onclick: move |_| if open { state.close_filter() } else { state.open_filter() },
-                            {trc!("noun", "Filter")}
+            span { class: "chips-end",
+                button {
+                    class: "more-settings",
+                    r#type: "button",
+                    "aria-haspopup": "dialog",
+                    // i18n: {section} is a section of the Settings window: Simulation, Inference…
+                    title: tr!("Every {section} setting, in the Settings window", section = section.name()),
+                    onclick: move |_| dialog.set(Some(Dialog::Settings(section))),
+                    {tr!("More")}
+                }
+                if matches!(tab, EngineTab::Moves | EngineTab::Sim | EngineTab::Solve) {
+                    {
+                        let open = *state.filter_shown.read() || !state.move_filter.read().trim().is_empty();
+                        rsx! {
+                            button {
+                                class: "quiet filter-chip",
+                                r#type: "button",
+                                "aria-pressed": open,
+                                title: if open { tr!("Clear the filter and hide it (Escape in the filter)").to_string() } else { filter_title(&state.settings.read()) },
+                                onclick: move |_| if open { state.close_filter() } else { state.open_filter() },
+                                {trc!("noun", "Filter")}
+                            }
                         }
                     }
                 }
-            }
-            if tab == EngineTab::Moves {
-                button {
-                    class: "quiet clear-list",
-                    r#type: "button",
-                    disabled: state.choices.read().is_empty(),
-                    title: crate::shortcuts::keys_in_text(tr!("Empty the move list; Generate (Ctrl+G) lists the moves again")),
-                    onclick: move |_| state.clear_moves(),
-                    {tr!("Clear list")}
+                if tab == EngineTab::Moves {
+                    button {
+                        class: "quiet clear-list",
+                        r#type: "button",
+                        disabled: state.choices.read().is_empty(),
+                        title: crate::shortcuts::keys_in_text(tr!("Empty the move list; Generate (Ctrl+G) lists the moves again")),
+                        onclick: move |_| state.clear_moves(),
+                        {tr!("Clear list")}
+                    }
                 }
             }
         }
@@ -2875,31 +2828,76 @@ fn sim_time_setting(mut settings: Signal<Settings>, current: &Settings) -> Eleme
     }
 }
 
-fn rlamc_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
-    let rlamc_modes = rlamc_choices(current.sim_rlamc_bag);
+/// What each sim method does, for its choices' titles.
+const SIM_METHOD_TITLE: &str = n!("MC (Monte Carlo) sims the best plays by static equity, and its rollouts make the top static play each turn. LAMC (Locally Adaptive Monte Carlo) first searches every play for the ones worth simming. RLAMC (Recursive LAMC) does that too, and its rollouts choose their plays by small searches of their own: slower, and stronger late in the game.");
+
+/// `SIM_METHOD_TITLE` in the language spoken.
+pub fn sim_method_title() -> &'static str {
+    crate::i18n::text(SIM_METHOD_TITLE)
+}
+
+/// The choice of a sim's method (`SimPlan`): one throughout, or RLAMC late
+/// in the game.
+#[component]
+fn SimMethodSelect(plan: SimPlan, onplan: EventHandler<SimPlan>) -> Element {
     rsx! {
-        label { class: "setting-row",
-            span { class: "setting-label", title: tr!("Recursive LAMC: the plays in the sim's rollouts are chosen by small searches of their own, not by static equity. Slower, and stronger late in the game. Its settings are in Settings ▸ RLAMC. Analyze game has its own, in Settings ▸ Analysis."), {tr!("Deeper rollouts (RLAMC):")} }
-            select {
-                onchange: move |event| {
-                    if let Some(mode) = AnalysisRlamc::ALL.into_iter().find(|mode| mode.name() == event.value()) {
-                        settings.write().sim_rlamc_when = mode;
-                    }
-                },
-                for (mode, text) in rlamc_modes {
-                    option { value: "{mode.name()}", selected: mode == current.sim_rlamc_when, "{text}" }
+        select {
+            onchange: move |event| {
+                if let Some(plan) = SimPlan::from_key(&event.value()) {
+                    onplan.call(plan);
+                }
+            },
+            for each in SimPlan::THROUGHOUT {
+                option { key: "{each.key()}", value: "{each.key()}", selected: each == plan, "{each.name()}" }
+            }
+            optgroup { label: tr!("RLAMC late in the game"),
+                for each in SimPlan::LATE_RLAMC {
+                    option { key: "{each.key()}", value: "{each.key()}", selected: each == plan, "{each.name()}" }
                 }
             }
         }
-        if current.sim_rlamc_when == AnalysisRlamc::Late {
+    }
+}
+
+/// A sim's method, and under it, when it changes late in the game, how
+/// late that is.
+#[component]
+fn SimMethodSetting(
+    label: String,
+    title: String,
+    plan: SimPlan,
+    bag: u32,
+    onplan: EventHandler<SimPlan>,
+    onbag: EventHandler<u32>,
+) -> Element {
+    rsx! {
+        label { class: "setting-row",
+            span { class: "setting-label", title: "{title}", "{label}:" }
+            SimMethodSelect { plan, onplan }
+        }
+        if plan.turns_late() {
             NumberSetting {
-                label: tr!("Late game: tiles in the bag at most"),
-                title: tr!("The most tiles in the bag at which a sim uses RLAMC"),
-                value: current.sim_rlamc_bag as f64,
+                label: "Late game: tiles in the bag at most",
+                title: tr!("The most tiles in the bag at which these sims use RLAMC"),
+                value: bag as f64,
                 min: 0.0,
                 max: 100.0,
-                onchange: move |tiles: f64| settings.write().sim_rlamc_bag = tiles as u32,
+                onchange: move |tiles: f64| onbag.call(tiles as u32),
             }
+        }
+    }
+}
+
+/// The user's own sims' method, in Settings ▸ Simulation.
+fn sim_method_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
+    rsx! {
+        SimMethodSetting {
+            label: tr!("Sim method"),
+            title: format!("{} {}", sim_method_title(), tr!("RLAMC's settings are in Settings ▸ RLAMC. Analyze game has its own method, in Settings ▸ Analysis.")),
+            plan: current.sim_method,
+            bag: current.sim_rlamc_bag,
+            onplan: move |plan| settings.write().sim_method = plan,
+            onbag: move |tiles| settings.write().sim_rlamc_bag = tiles,
         }
     }
 }
@@ -2910,7 +2908,7 @@ type LevelNumber = (fn(&RlamcLevel) -> u32, fn(&mut RlamcLevel, u32));
 /// An on-or-off RLAMC setting per level.
 type LevelFlag = (fn(&RlamcLevel) -> bool, fn(&mut RlamcLevel, bool));
 
-/// RLAMC's settings: on or off, its levels of search, the settings of the
+/// RLAMC's settings: its levels of search, the settings of the
 /// whole search, then each level's in a column of its own.
 fn rlamc_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
     let depth = (current.rlamc_depth as usize).clamp(1, RLAMC_LEVELS);
@@ -2979,7 +2977,9 @@ fn rlamc_settings(mut settings: Signal<Settings>, current: &Settings) -> Element
         ),
     ];
     rsx! {
-        {rlamc_setting(settings, current)}
+        p { class: "grid-note muted",
+            {tr!("Settings ▸ Simulation ▸ Sim method sets when your sims use RLAMC, and Settings ▸ Analysis when Analyze game's do.")}
+        }
         NumberSetting {
             label: tr!("Levels of search"),
             title: tr!("A level's rollouts choose their plays by a search of the next level, 1 to 4"),
@@ -3074,7 +3074,7 @@ fn rlamc_settings(mut settings: Signal<Settings>, current: &Settings) -> Element
             }
         }
         p { class: "grid-note muted",
-            {tr!("RLAMC runs with LAMC's own search sizes unless they are set, and needs more time than a plain sim: give it a time limit of a few minutes.")}
+            {tr!("RLAMC runs with LAMC's own search sizes unless they are set, and needs more time than MC or LAMC: give it a time limit of a few minutes.")}
         }
         p { class: "grid-note muted",
             {tr!("Each level searches inside the one above, so a second level can take minutes for one rollout. The time limit and Stop wait for the rollouts running to finish.")}
@@ -3111,13 +3111,19 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             onchange: move |percent| settings.write().sim_confidence = percent,
         }
         NumberSetting {
-            label: tr!("Minimum iterations per play"),
-            title: tr!("Each play gets at least this many iterations before it can be dropped"),
+            label: "Minimum iterations per play",
+            title: tr!("Each play gets at least this many iterations before it can be dropped. Raise it for dependable numbers on every play, not only the best few"),
             value: current.sim_min_iterations as f64,
             min: 1.0,
             max: 1e6,
             step: 50.0,
             onchange: move |count: f64| settings.write().sim_min_iterations = count as u32,
+        }
+        CheckSetting {
+            label: tr!("Cycle the bag"),
+            title: tr!("Each sample shuffles the unseen tiles once and plays out every rotation of them, so that every unseen tile starts on the opponent's rack once, and counts their average. The luck of the draw evens out sooner. Off, every iteration is a shuffle of its own. Iterations are counted the same way."),
+            checked: current.sim_bag_cycle,
+            onchange: move |checked| settings.write().sim_bag_cycle = checked,
         }
         NumberSetting {
             label: tr!("Sure-result margin (%)"),
@@ -3172,20 +3178,18 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
             checked: current.sim_heat_map,
             onchange: move |checked| settings.write().sim_heat_map = checked,
         }
+        p { class: "grid-note muted",
+            {tr!("The heat map blends each square it marks from its low color, for the squares the rollouts rarely put tiles on, to its high, for the one they put tiles on the most.")}
+        }
+        {color_rows(settings, current, &ColorSlot::HEAT)}
         CheckSetting {
             label: tr!("Play out the game from an empty bag"),
             checked: current.sim_finish,
             onchange: move |checked| settings.write().sim_finish = checked,
         }
         CheckSetting {
-            label: tr!("Select the plays by LAMC"),
-            title: tr!("Locally Adaptive Monte Carlo searches for the plays to simulate, beyond the best by static equity"),
-            checked: current.sim_lamc,
-            onchange: move |checked| settings.write().sim_lamc = checked,
-        }
-        CheckSetting {
-            label: tr!("Show the ± margins"),
-            title: tr!("Each sim result's margin of error beside it in the plays' table: win %, equity, and each ply's score and bingo percentage; off, the figures alone"),
+            label: "Show the ± margins",
+            title: "Each sim result's margin of error beside it in the plays' table: win %, equity, and each ply's score and bingo percentage; off, the figures alone",
             checked: current.show_margins,
             onchange: move |checked| settings.write().show_margins = checked,
         }
@@ -3227,6 +3231,47 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
                 onchange: move |event| settings.write().plies_on_click = event.value() == "click",
                 option { value: "columns", selected: !current.plies_on_click, {tr!("In their own columns")} }
                 option { value: "click", selected: current.plies_on_click, {tr!("Under the play clicked")} }
+            }
+        }
+    }
+}
+
+/// Zeroberry's belief network in place of MAGPIE's own inference
+/// (-ibelief), for Infer and a sim's inference: on at first. In a lexicon
+/// it has no weights for, the box is greyed out and says why.
+fn belief_setting(state: AppState, current: &Settings) -> Element {
+    let mut settings = state.settings;
+    let lexicon = state.game_lexicon();
+    let available = crate::lexicons::has_belief_network(&lexicon);
+    let with_weights = crate::lexicons::belief_lexica().join(", ");
+    let title = tr!("Guess the tiles the opponent kept with Zeroberry's belief network, a neural network trained by self-play, instead of MAGPIE's own inference. It also infers after a phony, and while the opponent holds tiles a phony they took back showed. A sim's inference and MAGPIE's own moves use it too. The Infer tab says which made each guess.");
+    let unavailable = if with_weights.is_empty() {
+        tr!(
+            "No belief network for {lexicon}: none is downloaded with any lexicon.",
+            lexicon
+        )
+    } else {
+        // i18n: {lexica} is a word list, or several with commas between.
+        tr!("No belief network for {lexicon}: Zeroberry's weights are for {lexica} only, so MAGPIE's own inference is used.", lexicon, lexica = with_weights)
+    };
+    rsx! {
+        label { class: if available { "setting-row check" } else { "setting-row check unavailable" },
+            span { class: "setting-label", title: "{title}", {tr!("Infer with the belief network:")} }
+            input {
+                title: if available { title.to_string() } else { unavailable.clone() },
+                r#type: "checkbox",
+                checked: current.infer_belief && available,
+                disabled: !available,
+                "aria-describedby": "belief-setting-note",
+                onchange: move |event| settings.write().infer_belief = event.checked(),
+            }
+        }
+        p { id: "belief-setting-note", class: "grid-note muted",
+            if available {
+                // i18n: {network} is "Zeroberry's belief network: …".
+                {tr!("{network}. Off: MAGPIE's own inference.", network = crate::belief::belief_credit())}
+            } else {
+                "{unavailable}"
             }
         }
     }
@@ -3297,7 +3342,7 @@ fn endgame_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             label: tr!("Lines shown"),
             value: current.endgame_lines as f64,
             min: 1.0,
-            max: 10.0,
+            max: f64::from(crate::state::ENDGAME_MAX_LINES),
             onchange: move |lines: f64| settings.write().endgame_lines = lines as u32,
         }
         NumberSetting {

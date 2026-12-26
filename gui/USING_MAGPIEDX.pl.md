@@ -26,14 +26,14 @@ przeglądarce), jak poniżej; aplikacja pomija fragmenty drugiego systemu
 -->
 
 <!--mac-->
-Menu znajdują się na pasku menu u góry ekranu. Menu **MAGPIEdx** zawiera
-O programie MAGPIE, Sprawdź uaktualnienia…, Ustawienia…, Słowniki…,
-Resetuj… i Zakończ MAGPIEdx; **Plik** zawiera Nowa partia…, Otwórz GCG…,
-Obserwuj partię z Woogles…, Zachowaj GCG, Udostępnij…, Tryb transmisji…,
+Menu znajdują się na pasku menu u góry ekranu. Menu **MAGPIEdx** zawiera O
+programie MAGPIE, Sprawdź uaktualnienia…, Ustawienia…, Słowniki…, Resetuj… i
+Zakończ MAGPIEdx; **Plik** zawiera Nowa partia…, Otwórz GCG…, Obserwuj partię
+z Woogles…, Zachowaj GCG, Udostępnij…, Tryb transmisji…, Wspomóż birdtest…,
 Analizuj… i Otwórz ponownie podsumowanie; **Widok** zawiera Wyszukiwanie
-anagramów… i Tryb zen; **Pomoc** zawiera Jak korzystać z MAGPIEdx i
-Skróty klawiszowe. **Ustawienia ▸ Wygląd** oznacza MAGPIEdx ▸
-Ustawienia…, a następnie Wygląd.
+anagramów… i Tryb zen; **Pomoc** zawiera Jak korzystać z MAGPIEdx i Skróty
+klawiszowe. **Ustawienia ▸ Wygląd** oznacza MAGPIEdx ▸ Ustawienia…, a
+następnie Wygląd.
 <!--/mac-->
 
 ---
@@ -85,9 +85,10 @@ taki układ kolumn, który daje planszy najwięcej miejsca w Twoim oknie.
 
 ### Nowa partia lub import partii
 
-**Nowa partia.** Wybierz **MAGPIEdx ▸ Nowa partia…** (Ctrl+N) lub Nowa
-partia w nowej karcie… (Ctrl+Shift+N). Wybierz słownik, zasadę
-sprawdzania, przeciwnika (innego gracza lub MAGPIE) i imiona graczy.
+**Nowa partia.** Wybierz **MAGPIEdx ▸ Nowa partia…** (Ctrl+N) lub Nowa partia
+w nowej karcie… (Ctrl+Shift+N). Wybierz słownik, planszę (zobacz [Układy
+planszy](#układy-planszy)), zasadę sprawdzania, przeciwnika (innego gracza lub
+MAGPIE) i imiona graczy.
 
 **Plik GCG.** Upuść pliki GCG w dowolnym miejscu okna albo wybierz
 **MAGPIEdx ▸ Otwórz GCG…** (Ctrl+O) i upuść pliki na jego pole
@@ -270,8 +271,8 @@ Zobacz [Funkcje](#funkcje), aby dowiedzieć się, jak czytać każdą kartę.
    płytki, rozwiązuje przedkońcówki pod koniec, a końcówki, gdy worek jest
    pusty. W trakcie możesz przeglądać inne kolejki.
 4. **Zmiana sposobu analizy.** Ustawienia ▸ Analiza zawierają własne
-   ustawienia „Analizuj partię”: jak długo symuluje każdą kolejkę, kiedy
-   i jak długo używa RLAMC, do ilu płytek w worku rozwiązuje
+   ustawienia „Analizuj partię”: jak długo symuluje każdą kolejkę, jego metodę
+   symulacji, jak długo symuluje z RLAMC, do ilu płytek w worku rozwiązuje
    przedkońcówkę, ile czasu poświęca na przedkońcówkę i końcówkę oraz jak
    oceniane są końcówki. Pozostałe ustawienia symulacji (półruchy, ruchy,
    wnioskowanie) pochodzą z Ustawienia ▸ Symulacja. Zobacz [Analiza
@@ -308,10 +309,12 @@ Zobacz [Raporty i podsumowania](#raporty-i-podsumowania).
 ### Gra z MAGPIE
 
 1. Wybierz **Nowa partia…** i w polu **Przeciwnik** wybierz **MAGPIE**.
-2. Wybierz, kto zaczyna, i czy grać **z limitem czasu**: czas początkowy
-   dla Was obu (lub – po zaznaczeniu **MAGPIE zaczyna z innym czasem** –
-   inny dla MAGPIE, aby dać jednej stronie przewagę) oraz opcjonalny
-   dodatek czasu. Zobacz [Zegary](#zegary).
+2. Wybierz, kto zaczyna, a w **Zegary**, czy grać **Z limitem czasu**: czas
+   początkowy dla Was obu (lub – po zaznaczeniu **MAGPIE zaczyna z innym
+   czasem** – inny dla MAGPIE, aby dać jednej stronie przewagę) oraz
+   opcjonalny dodatek czasu. Zobacz [Zegary](#zegary). **MAGPIE używa**
+   określa, jak szuka swoich ruchów: według Twoich ustawień analizy albo z
+   własnymi ustawieniami, które się tam pojawiają.
 3. MAGPIE rozdaje Ci stojak. Połóż swój ruch na planszy i naciśnij
    Ctrl+Enter (lub Enter, a potem jeszcze raz Enter). Aby wymienić,
    wybierz płytki i naciśnij przycisk ⇄ (Ctrl+X), a następnie zatwierdź,
@@ -324,17 +327,16 @@ Zobacz [Raporty i podsumowania](#raporty-i-podsumowania).
    analizować lub edytować, z widocznymi stojakami MAGPIE, ale nie da się
    już wznowić gry.
 
-W trakcie partii stojaki MAGPIE pozostają ukryte, a karta Ruchy ukrywa
-miejsca i oceny ruchów. Gdy opcja **Nie oznaczaj moich kitów** jest
-włączona (domyślnie), nic nie zdradza, że ruch jest kitem: MAGPIE
-decyduje, czy go sprawdzić.
+W trakcie partii stojaki MAGPIE pozostają ukryte, a karta Ruchy ukrywa miejsca
+i oceny ruchów. Gdy opcja **Zezwalaj na moje kity** jest włączona (domyślnie),
+nic nie zdradza, że ruch jest kitem: MAGPIE decyduje, czy go sprawdzić.
 
-Domyślnie MAGPIE szuka swoich ruchów tak, jak „Analizuj partię”
-analizuje kolejkę, z ustawieniami analizy. Aby zmienić sposób gry MAGPIE
-bez zmiany sposobu analizy Twoich partii, ustaw **Wyszukiwanie ruchów
-MAGPIE** (Ustawienia ▸ Analiza ▸ Gra z MAGPIE) na **Z własnymi
-ustawieniami**. Zobacz [Gra z MAGPIE](#gra-z-magpie-1), aby dowiedzieć
-się, jak MAGPIE wybiera ruchy.
+Domyślnie MAGPIE szuka swoich ruchów tak, jak „Analizuj partię” analizuje
+kolejkę, z ustawieniami analizy. Aby zmienić sposób gry MAGPIE bez zmiany
+sposobu analizy Twoich partii, ustaw **MAGPIE używa** w oknie Nowa partia na
+**Własnych ustawień** (w Ustawienia ▸ Analiza ▸ Gra z MAGPIE to **Wyszukiwanie
+ruchów MAGPIE**). Zobacz [Gra z MAGPIE](#gra-z-magpie-1), aby dowiedzieć się,
+jak MAGPIE wybiera ruchy.
 
 ### Transmisja partii (na komputerze)
 
@@ -373,6 +375,46 @@ miarę jak padają ruchy. Plakietka **Na żywo** po lewej stronie paska
 stanu pokazuje obserwację; jeśli cofniesz się do wcześniejszej kolejki,
 proponuje przejście do nowych kolejek, a × kończy obserwowanie.
 Obserwowaną partię możesz analizować w trakcie gry.
+
+### Wspomaganie birdtest (komputer)
+
+[Birdtest](https://birdtest.org) wypróbowuje zmiany w MAGPIE, zlecając wielu
+komputerom rozgrywanie partii i analizowanie pozycji. Twój może pomóc:
+
+1. Wybierz **MAGPIEdx ▸ Wspomóż birdtest…**.
+2. Wklej swój **Klucz API**, jeśli masz konto birdtest i chcesz, aby praca
+   była przypisana Tobie. Zostaw pole puste, aby pomagać anonimowo.
+3. Wybierz, ile **Wątków** mu dać. Bez wyboru używane są wszystkie wątki
+   komputera oprócz jednego, tak jak do analizy w MAGPIEdx. Daj mniej, aby
+   zostawić więcej dla swojej analizy i innych programów.
+4. Kliknij **Zacznij pracę dla birdtest**.
+
+MAGPIE wykonuje zadania birdtest, dopóki go nie zatrzymasz lub nie zakończysz
+programu, i pobiera to, czego zadanie potrzebuje. Możesz dalej korzystać z
+MAGPIEdx. Etykieta **Praca dla birdtest** po lewej stronie paska stanu
+pokazuje, że to działa; kliknij ją, aby zobaczyć zadanie, zatrzymać je lub
+obserwować. Zatrzymanie zwraca niedokończone zadanie.
+
+**Obserwuj na planszy** pokazuje pracę w osobnej karcie:
+
+- **Partie** toczą się kolejka po kolejce, nie szybciej niż **Sekundy na
+  kolejkę przy obserwowaniu**.
+- **Pary partii** pokazują pierwszą partię, a potem drugą, rozgrywaną tymi
+  samymi płytkami przez graczy zamienionych miejscami. **Druga partia** na
+  pasku stanu przełącza między nimi.
+- **Stojaki początkowe** pokazują stojak, a potem najlepszy ruch MAGPIE, z
+  pięcioma najlepszymi ruchami w Notatkach.
+
+Gdy coś się skończy, jego miejsce zajmuje następna rozpoczynana praca, więc
+widać część pracy, a nie całość. Wróć do wcześniejszej kolejki, a plansza
+zostanie przy tej partii, dopóki nie wrócisz do jej ostatniej kolejki. ×
+kończy obserwowanie; praca trwa dalej. Partii w słowniku, którego nie masz,
+nie można pokazać, dopóki nie dodasz go w **MAGPIEdx ▸ Słowniki…**.
+
+Twój klucz jest przechowywany na tym komputerze w pliku `contribute.txt`, we
+własnym folderze aplikacji, i tylko Ty możesz go odczytać. Nie ma go wśród
+ustawień, które zapisuje **Eksportuj…**. Aby go usunąć, wyczyść pole i zacznij
+pracę ponownie.
 
 ### Zapisywanie i udostępnianie
 
@@ -418,26 +460,33 @@ otwiera, a **Co nowego** pokazuje informacje o wydaniu.
 
 ### Generowanie ruchów (Ruchy)
 
-Karta **Ruchy** wyświetla najlepsze ruchy dla stojaka, uszeregowane
-według oceny statycznej: punktów ruchu plus wartości płytek, które
-zostawia (jego zostawki), skorygowanych przez tabele korekt pozycyjnych
-słownika (PAT), które ważą, co ruch otwiera lub blokuje na planszy, a pod
-koniec partii – przez korekty przedkońcówki. PAT jest domyślnie włączone
-dla słowników, które mają te tabele, na standardowej planszy. Kolumny to
-miejsce (#), ruch, jego punkty (Pkt), zostawka (Zost), wartość zostawki
-(Wart, z korektą puli, jeśli jest), korekta pozycyjna (Kor) i ocena (Oc).
-Punkty, Wart i Kor sumują się do Oc, z wyjątkiem korekt otwarcia lub
-przedkońcówki. Wart i Kor są widoczne także na karcie Symulacja oraz dla
-ruchów z księgi otwarć; są pomijane w partii z MAGPIE, która ukrywa
-oceny, oraz w końcówce, gdzie ich miejsce zajmuje korekta końcówki.
-Kliknij nagłówek kolumny, aby sortować według niej, od najwyższych do
-najniższych wartości; kliknij ponownie, aby odwrócić kolejność.
-**Ustawienia ▸ Generowanie ruchów ▸ Wyświetlane kolumny** ukrywa dowolną
-z nich oprócz ruchu, zarówno na liście Ruchy, jak i Symulacja, i pokazuje
-Sur (punkty i własną wartość zostawki, bez korekty puli i korekty
-pozycyjnej). Zawiera też kolumny listy Symulacja: UŁ, Iter oraz punkty
-(Pnpk) i szansę na skrabla (Pnsk) w każdym półruchu, które ukrywa
-osobno.
+Karta **Ruchy** wyświetla najlepsze ruchy dla stojaka, uszeregowane według
+oceny statycznej: punktów ruchu plus wartości płytek, które zostawia (jego
+zostawki), skorygowanych przez tabele korekt pozycyjnych słownika (PAT), które
+ważą, co ruch otwiera lub blokuje na planszy, a pod koniec partii – przez
+korekty przedkońcówki. PAT jest domyślnie włączone dla słowników, które mają
+te tabele, na standardowej planszy. Kolumny to miejsce (#), ruch, jego punkty
+(Pkt), zostawka (Zost), wartość zostawki (Wart, z korektą puli, jeśli jest),
+korekta pozycyjna (Kor) i ocena (Oc). Punkty, Wart i Kor sumują się do Oc, z
+wyjątkiem korekt otwarcia lub przedkońcówki. Wart i Kor są widoczne także na
+karcie Symulacja oraz dla ruchów z księgi otwarć; są pomijane w partii z
+MAGPIE, która ukrywa oceny, oraz w końcówce, gdzie ich miejsce zajmuje korekta
+końcówki. Kliknij nagłówek kolumny, aby sortować według niej, od najwyższych
+do najniższych wartości; kliknij ponownie, aby odwrócić kolejność.
+
+**Układanie kolumn.** Przeciągnij nagłówek kolumny, aby ją przenieść: linia
+pokazuje, gdzie trafi, a Escape przywraca ją na miejsce. Kliknij nagłówek
+prawym przyciskiem, aby przenieść kolumnę w lewo lub w prawo albo ją ukryć.
+Gdy nagłówek jest aktywny, ← i → przenoszą jego kolumnę, a Delete ją ukrywa.
+Listy Ruchy i Symulacja mają wspólną kolejność. Kolumnę ruchu można przenosić,
+ale jest zawsze widoczna, a kolumny półruchów symulacji przenoszą się i
+ukrywają razem. **Ukryte kolumny** pod listą mają przycisk dla każdej ukrytej
+kolumny, który pokazuje ją znowu tam, gdzie była; Sur (punkty i własna wartość
+zostawki, bez korekty puli i korekty pozycyjnej) jest tam na początku.
+**Przywróć kolumny**, widoczne po każdej zmianie, przywraca początkową
+kolejność i kolumny widoczne na początku. **Ustawienia ▸ Generowanie ruchów ▸
+Wyświetlane kolumny** też ma pole dla każdej kolumny i może osobno ukryć
+punkty (Pnpk) i szanse na skrabla (Pnsk) półruchów.
 
 - **Ruchy** ustala, ile ruchów jest wyświetlanych. Ustawienia ▸
   Generowanie ruchów mogą wyświetlać inną liczbę zależnie od liczby płytek
@@ -509,8 +558,8 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 - **Limit czasu:** w sekundach lub brak. Bez limitu symulacja zatrzymuje
   się sama, gdy jest pewna, który ruch jest najlepszy, albo gdy ją
   zatrzymasz.
-- **RLAMC:** to ustawienie włącza głębsze rozegrania. Zobacz
-  [RLAMC](#rlamc).
+- **Metoda:** jak działa symulacja: MC, LAMC lub RLAMC. Zobacz [Metody
+  symulacji](#metody-symulacji-mc-lamc-i-rlamc).
 
 **Więcej**
 
@@ -523,38 +572,47 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 - **Symuluj do.** Zaznacz ruchy i kliknij **Symuluj do**, aby
   zasymulować każdy z nich do liczby iteracji ustawionej w Ustawienia ▸
   Symulacja ▸ Symuluj zaznaczone ruchy do.
-- **Mapa cieplna.** Gdy ruch jest zaznaczony, plansza pokazuje, gdzie
-  jego rozegrania kładą płytki. **Półruch** wybiera, której kolejki po
-  ruchu to dotyczy, a **Tylko skrable** liczy tylko skrable.
+- **Mapa cieplna.** Gdy ruch jest zaznaczony, plansza pokazuje, gdzie jego
+  rozegrania kładą płytki. **Półruch** wybiera, której kolejki po ruchu to
+  dotyczy, a **Tylko skrable** liczy tylko skrable. Kolory mapy są w
+  Ustawienia ▸ Symulacja.
 - **Księga otwarć** (na komputerze). Dla pierwszego ruchu partii
   symulacja pokazuje wyniki zasymulowane wcześniej, gdy księga otwarć
   słownika jest pobrana (plakietka **Księga** w oknie Słowniki).
   **Symuluj mimo to** uruchamia zamiast tego nową symulację.
 
-### RLAMC
+### Metody symulacji: MC, LAMC i RLAMC
 
-**RLAMC** (rekurencyjne LAMC) to rekurencyjny rodzaj symulacji
-przeznaczony na późną fazę partii.
-To nowa, eksperymentalna funkcja z wieloma parametrami, których wartości
+**Metoda** pod tabelą na karcie Symulacja (oraz Ustawienia ▸ Symulacja ▸
+Metoda symulacji) wybiera, jak działa symulacja:
+
+- **MC** (Monte Carlo) to zwykła symulacja, używana domyślnie. Symuluje
+  najlepsze ruchy według oceny statycznej, a w jej rozegraniach każdy gracz po
+  prostu wykonuje najlepszy ruch według oceny statycznej.
+- **LAMC** (Locally Adaptive Monte Carlo) najpierw przeszukuje wszystkie
+  ruchy, aby znaleźć te warte symulacji, więc może znaleźć dobry ruch, który
+  ocena statyczna stawia za nisko, aby go symulować. Jego rozegrania są takie
+  jak w MC.
+- **RLAMC** (Recursive Locally Adaptive Monte Carlo) wybiera ruchy do
+  symulacji tak jak LAMC, a do tego każdy wybór gracza w rozegraniu jest
+  osobnym małym wyszukiwaniem, prowadzonym z punktu widzenia tego gracza,
+  tylko z płytkami, o których mógłby wiedzieć. Pod koniec partii najlepszy
+  ruch statyczny często jest błędny, więc rozegrania MC mogą źle ocenić
+  kandydata; RLAMC jest wolniejsze, ale jego wyniki są pod koniec partii
+  średnio bardziej wiarygodne.
+
+RLAMC to nowa, eksperymentalna funkcja z wieloma parametrami, których wartości
 domyślne dobrano tak, aby dawały jak najlepsze wyniki w różnorodnych
 pozycjach.
 
-W rozegraniach zwykłej symulacji każdy gracz po prostu wykonuje
-najlepszy ruch według oceny statycznej. Pod koniec partii najlepszy ruch
-statyczny często jest błędny, więc rozegrania mogą źle ocenić kandydata.
-RLAMC sprawia, że każdy wybór gracza w rozegraniu jest osobnym małym
-wyszukiwaniem, prowadzonym z punktu widzenia tego gracza, tylko z
-płytkami, o których mógłby wiedzieć. Jest wolniejsze, ale jego wyniki są
-pod koniec partii średnio bardziej wiarygodne.
-
-- **Kiedy jest używane:** ustawienie RLAMC na karcie Symulacja (oraz
-  Ustawienia ▸ Symulacja ▸ Głębsze rozegrania) ma wartości od
-  **Wyłączone**, przez **Późna faza partii** (gdy w worku jest najwyżej
-  tyle płytek, ile ustawisz), do **Zawsze**.
-- **Czas:** RLAMC potrzebuje więcej czasu niż zwykła symulacja, aby
-  wyniki się ustabilizowały; dostaje własny, dłuższy limit czasu.
-- **Analizuj partię** i **gra MAGPIE** mają własne ustawienia RLAMC
-  (Ustawienia ▸ Analiza), początkowo używane w późnej fazie partii.
+- **RLAMC tylko pod koniec partii:** dwie ostatnie możliwości, **MC, RLAMC** i
+  **LAMC, RLAMC**, symulują metodą MC lub LAMC, dopóki w worku nie zostanie
+  najwyżej tyle płytek, ile ustawisz, a od tej chwili metodą RLAMC.
+- **Czas:** RLAMC potrzebuje więcej czasu niż pozostałe, aby wyniki się
+  ustabilizowały: na karcie Symulacja daj mu limit kilku minut albo żaden.
+  „Analizuj partię” i gra MAGPIE mają dla niego własny, dłuższy limit czasu.
+- **Analizuj partię** i **gra MAGPIE** mają własną metodę (Ustawienia ▸
+  Analiza): początkowo MC, a w późnej fazie partii RLAMC.
 - **Ustawienia ▸ RLAMC** zawierają szczegółowe ustawienia, w osobnej
   kolumnie dla każdego poziomu wyszukiwania. Większość osób nigdy nie
   musi ich zmieniać.
@@ -577,6 +635,20 @@ mieć, dla którego jego ruch był rozsądnym wyborem.
   tylko przycisk Wnioskuj.
 - Symulacje używają wnioskowania do losowania stojaków przeciwnika, więc
   dobre wnioskowanie zwiększa dokładność symulacji.
+- **Wnioskuj siecią przekonań** (Ustawienia ▸ Wnioskowanie albo przełącznik
+  **Sieć przekonań** na karcie; początkowo wyłączone) zgaduje siecią przekonań
+  Zeroberry, portem w C sieci int3/zeroberry autorstwa Jeza Nga (wagi na
+  licencji MIT), zamiast własnym wnioskowaniem MAGPIE. Jej wagi są tylko dla
+  NWL23 i przychodzą z danymi słownika, gdy zawiera je wydanie danych; do tego
+  czasu pole jest wyszarzone i podaje powód. Etykieta obok ruchu mówi, skąd
+  pochodzi oszacowanie i dlaczego sieć nie została użyta, choć była włączona.
+- Po cofniętym kicie karta podaje go oraz pokazane przez niego płytki, które
+  przeciwnik nadal ma, narysowane jako płytki; stojaki pokazują te płytki jako
+  pełne, a zgadywane jako same litery. Zaraz po kicie nic nie jest zgadywane o
+  reszcie stojaka: to losowe dobranie (własne wnioskowanie MAGPIE, przy
+  wyłączonej sieci przekonań, wnioskuje z kitu, jakby został na planszy, i o
+  tym informuje). Kit pozostawiony na planszy jest podany, bo własne
+  wnioskowanie MAGPIE traktuje go jak dopuszczalny ruch.
 
 ### Zagrożenia
 
@@ -683,17 +755,16 @@ partii.
   tyle płytek, ile ustawisz, a przy większej liczbie – symulowana.
 - Przy pustym worku rozwiązywana jest końcówka.
 - Kit jest analizowany tak, jakby został zdjęty po sprawdzeniu.
-- **Twoje własne analizy się liczą.** Kolejka, dla której podczas
-  przeglądania partii już uruchomiono Twoją symulację albo Twoje
-  rozwiązanie przedkońcówki lub końcówki, jest oceniana według Twojej
-  analizy, a nie analizowana ponownie, o ile analiza ta zawiera zagrany
-  ruch (niezależnie od tego, czy spoilery są ukryte). Twoja symulacja
-  musi mieć liczbę półruchów ustawioną w Ustawienia ▸ Symulacja, a Twoje
-  rozwiązanie przedkońcówki – szukać według szansy na wygraną.
-  **Używaj moich symulacji**, **Używaj moich rozwiązań przedkońcówek** i
-  **Używaj moich rozwiązań końcówek** wyłączają to dla każdego rodzaju
-  analizy: „Analizuj partię” analizuje wtedy te kolejki sama, a jej
-  analiza zastępuje Twoją.
+- **Twoje własne analizy się liczą.** Kolejka, dla której podczas przeglądania
+  partii już uruchomiono Twoją symulację albo Twoje rozwiązanie przedkońcówki
+  lub końcówki, jest oceniana według Twojej analizy, a nie analizowana
+  ponownie, o ile analiza ta zawiera zagrany ruch (niezależnie od tego, czy
+  spoilery są ukryte). Twoja symulacja musi mieć liczbę półruchów ustawioną w
+  Ustawienia ▸ Symulacja, a Twoje rozwiązanie przedkońcówki – przy wyłączonym
+  „Ignoruj różnicę punktów” – musi dobiec do końca. **Używaj moich
+  symulacji**, **Używaj moich rozwiązań przedkońcówek** i **Używaj moich
+  rozwiązań końcówek** wyłączają to dla każdego rodzaju analizy: „Analizuj
+  partię” analizuje wtedy te kolejki sama, a jej analiza zastępuje Twoją.
 
 **Noty** korzystają ze skali Macondo, według tego, ile szansy na wygraną
 ruch stracił względem najlepszego znalezionego ruchu, od najmniejszej do
@@ -772,25 +843,60 @@ symuluje, dopóki w worku są płytki (korzystając z wnioskowania o Twoim
 stojaku), rozwiązuje przedkońcówkę, gdy zostało tylko kilka płytek, i
 rozwiązuje końcówkę, gdy worek jest pusty.
 
-- **Jego ustawienia.** Domyślnie szuka z ustawieniami analizy
-  (Ustawienia ▸ Analiza): ten sam czas na kolejkę, to samo użycie RLAMC
-  i te same rozwiązania przedkońcówki i końcówki. **Wyszukiwanie ruchów
-  MAGPIE ▸ Z własnymi ustawieniami** (Ustawienia ▸ Analiza ▸ Gra z
-  MAGPIE) daje mu własne: czas na symulację, z RLAMC i bez, kiedy używa
-  RLAMC oraz czas na przedkońcówkę i końcówkę. To zmienia sposób gry
-  MAGPIE bez zmiany sposobu analizy partii. Jego symulacje zawsze biorą
-  pozostałe ustawienia (półruchy, ruchy, wnioskowanie) z Ustawienia ▸
-  Symulacja.
+- **Jego ustawienia.** Domyślnie szuka z ustawieniami analizy (Ustawienia ▸
+  Analiza): ten sam czas na kolejkę, ta sama metoda symulacji i te same
+  rozwiązania przedkońcówki i końcówki. **Wyszukiwanie ruchów MAGPIE ▸
+  Własnych ustawień** (Ustawienia ▸ Analiza ▸ Gra z MAGPIE) daje mu własne:
+  metodę symulacji, czas na symulację, z RLAMC i bez, oraz czas na
+  przedkońcówkę i końcówkę. To zmienia sposób gry MAGPIE bez zmiany sposobu
+  analizy partii. Jego symulacje zawsze biorą pozostałe ustawienia (półruchy,
+  ruchy, wnioskowanie) z Ustawienia ▸ Symulacja.
 - **Bez limitu czasu** każde wyszukiwanie trwa tyle, ile mówią te
   ustawienia.
-- **Z limitem czasu** MAGPIE rozdziela czas na każdy ruch według
-  własnego zegara.
-- **Kity.** Gdy **Nie oznaczaj moich kitów** jest włączone, MAGPIE
-  decyduje, czy sprawdzić Twoje kity, oceniając je na podstawie
-  położonych płytek; pozostawia kit na planszy, gdy bardziej mu się to
-  opłaca. Wyłącz to ustawienie, a MAGPIE sprawdzi każdy kit.
+- **Z limitem czasu** MAGPIE rozdziela czas na każdy ruch według własnego
+  zegara, a z tych ustawień liczą się wtedy tylko metoda symulacji i to, kiedy
+  przechodzi na RLAMC.
+- **Kity.** Gdy **Zezwalaj na moje kity** jest włączone, MAGPIE decyduje, czy
+  sprawdzić Twoje kity, oceniając je na podstawie położonych płytek;
+  pozostawia kit na planszy, gdy bardziej mu się to opłaca. Wyłącz to
+  ustawienie, a MAGPIE sprawdzi każdy kit.
 - Panel Notatki służy do Twoich własnych notatek o partii; nie są one
   zapisywane w pliku GCG.
+
+### Układy planszy
+
+**MAGPIEdx ▸ Układy planszy…** tworzy i zmienia plansze, na których można
+rozegrać partię. Twoje układy są wymienione po lewej stronie, za standardowym.
+
+- **Zacznij układ:** wybierz planszę standardową lub jedną ze swoich do zmiany
+  albo **+ Nowa pusta plansza**, czyli planszę ze zwykłych pól.
+- **Maluj:** wybierz pole (zwykłe, podwójna, potrójna lub poczwórna premia
+  literowa, podwójna, potrójna lub poczwórna premia słowna albo zablokowane) i
+  klikaj lub przeciągaj po planszy. **Każde kliknięcie maluje** maluje też
+  lustrzane odbicia pola. **Pole startowe** przenosi ★, którą musi zakryć
+  pierwszy ruch. Cofnij (Ctrl+Z) wycofuje pociągnięcie, a Wyczyść zamienia
+  wszystkie pola na zwykłe.
+- **Z klawiatury:** na planszy strzałki przesuwają, spacja maluje, a klawisze
+  od 0 do 8 wybierają, co malować.
+- **Zapisz:** wpisz nazwę (litery, cyfry, - i \_) i kliknij **Zapisz**. Pod
+  inną nazwą **Zapisz jako nowy** zachowuje też stary układ. Planszy
+  standardowej nie można zastąpić: zapisz jej zmiany pod własną nazwą.
+- **Zagraj na nim:** **Nowa partia na tej planszy…** albo wybierz go jako
+  Planszę w Nowa partia…. Nowe partie pozostają na ostatnio wybranej planszy.
+
+Na zablokowane pole nie można położyć płytki, a słowo kończy się przy nim tak
+jak na brzegu planszy.
+
+Plik GCG partii podaje nazwę układu, ale nie zawiera jego pól. Po zmianie
+układu zapisane na nim partie otwierają się na planszy takiej, jaka jest
+teraz, a ich ruchy są według niej liczone; po usunięciu nie otworzą się,
+dopóki jakiś układ znów nie będzie miał tej nazwy. Aby otworzyć taką partię na
+innym komputerze, utwórz tam ten sam układ. Linki do udostępniania działają
+tylko dla planszy standardowej.
+
+Na komputerze układy to pliki tekstowe w folderze `layouts` danych aplikacji,
+a usunięcie pobranych słowników ich nie usuwa. W przeglądarce są przechowywane
+razem z ustawieniami.
 
 ### Zegary
 
@@ -834,9 +940,6 @@ brakującej buduje lub pobiera dany plik.
 
 - **Mapa słów**: znacznie przyspiesza generowanie ruchów i symulacje
   kosztem nieco miejsca na dysku. Domyślnie budowana automatycznie.
-- **Tabela stojaków**: w niektórych sytuacjach nieco przyspiesza
-  analizę. Jej budowa trwa kilka minut, a zajmuje ona dużo miejsca na
-  dysku.
 - **Księga otwarć**: wcześniej obliczone symulacje pierwszych ruchów.
 - **Definicje** (Def.): definicje słów, używane przez Wyszukiwanie
   anagramów, tryb transmisji i planszę (kliknij położoną płytkę, aby

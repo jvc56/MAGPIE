@@ -25,14 +25,13 @@ andere systeem weg (components/guide.rs).
 -->
 
 <!--mac-->
-De menu's staan in de menubalk boven aan het scherm. Het menu
-**MAGPIEdx** bevat Over MAGPIE, Zoek naar updates…, Instellingen…,
-Woordenlijsten…, Reset… en Stop MAGPIEdx; **Archief** bevat Nieuwe
-partij…, Open GCG…, Volg Woogles-partij…, Bewaar GCG, Deel…,
-Streammodus…, Analyseer… en Heropen overzicht; **Weergave** bevat
-Anagrammen zoeken… en Zenmodus; **Help** bevat MAGPIEdx gebruiken en
-Sneltoetsen. **Instellingen ▸ Uiterlijk** betekent MAGPIEdx ▸
-Instellingen… en dan Uiterlijk.
+De menu's staan in de menubalk boven aan het scherm. Het menu **MAGPIEdx**
+bevat Over MAGPIE, Zoek naar updates…, Instellingen…, Woordenlijsten…, Reset…
+en Stop MAGPIEdx; **Archief** bevat Nieuwe partij…, Open GCG…, Volg
+Woogles-partij…, Bewaar GCG, Deel…, Streammodus…, Bijdragen aan birdtest…,
+Analyseer… en Heropen overzicht; **Weergave** bevat Anagrammen zoeken… en
+Zenmodus; **Help** bevat MAGPIEdx gebruiken en Sneltoetsen. **Instellingen ▸
+Uiterlijk** betekent MAGPIEdx ▸ Instellingen… en dan Uiterlijk.
 <!--/mac-->
 
 ---
@@ -86,10 +85,10 @@ meeste ruimte geeft.
 
 ### Een partij beginnen of importeren
 
-**Een nieuwe partij.** Kies **MAGPIEdx ▸ Nieuwe partij…** (Ctrl+N), of
-Nieuwe partij in nieuw tabblad… (Ctrl+Shift+N). Kies de woordenlijst, de
-aanvechtregel, de tegenstander (een andere speler, of MAGPIE) en de namen
-van de spelers.
+**Een nieuwe partij.** Kies **MAGPIEdx ▸ Nieuwe partij…** (Ctrl+N), of Nieuwe
+partij in nieuw tabblad… (Ctrl+Shift+N). Kies de woordenlijst, het bord (zie
+[Bordindelingen](#bordindelingen)), de aanvechtregel, de tegenstander (een
+andere speler, of MAGPIE) en de namen van de spelers.
 
 **Een GCG-bestand.** Sleep GCG-bestanden ergens op het venster, of kies
 **MAGPIEdx ▸ GCG openen…** (Ctrl+O) en sleep bestanden naar het
@@ -283,12 +282,12 @@ Zie [Functies](#functies) voor hoe je elk tabblad leest.
    en eindspeloplossingen zodra het zakje leeg is. Je kunt intussen andere
    beurten bekijken.
 4. **Verander hoe er geanalyseerd wordt.** Instellingen ▸ Analyse heeft de
-   eigen instellingen van Analyseer partij: hoe lang het elke beurt
-   simuleert, wanneer en hoe lang het RLAMC gebruikt, tot hoeveel letters
-   in het zakje het het voor-eindspel oplost, hoeveel tijd het aan een
+   eigen instellingen van Analyseer partij: hoe lang het elke beurt simuleert,
+   met welke methode, hoe lang het met RLAMC simuleert, tot hoeveel letters in
+   het zakje het het voor-eindspel oplost, hoeveel tijd het aan een
    voor-eindspel en een eindspel besteedt, en hoe eindspelen worden
-   beoordeeld. De simulaties halen hun andere instellingen (beurten,
-   zetten, inschatting) uit Instellingen ▸ Simulatie. Zie
+   beoordeeld. De simulaties halen hun andere instellingen (beurten, zetten,
+   inschatting) uit Instellingen ▸ Simulatie. Zie
    [Partijanalyse](#partijanalyse).
 5. Zodra een beurt klaar is, krijgt de zet een beoordeling in de
    Geschiedenis (✓, ?!, ?, ??, ! of !!). Wijs een beoordeling aan om de
@@ -324,10 +323,12 @@ partij (Instellingen ▸ Analyse). Zie
 ### Spelen tegen MAGPIE
 
 1. Kies **Nieuwe partij…** en zet **Tegenstander** op **MAGPIE**.
-2. Kies wie begint, en of je **met klok** speelt: de starttijd voor jullie
-   allebei (of, door **MAGPIE begint met een andere tijd** aan te vinken,
-   een andere voor MAGPIE, om een van beide een voordeel te geven), en
-   eventueel een increment. Zie [Klokken](#klokken).
+2. Kies wie begint, en onder **Klokken** of je **Met klok** speelt: de
+   starttijd voor jullie allebei (of, door **MAGPIE begint met een andere
+   tijd** aan te vinken, een andere voor MAGPIE, om een van beide een voordeel
+   te geven), en eventueel toegevoegde tijd. Zie [Klokken](#klokken). **MAGPIE
+   gebruikt** zegt hoe het zijn zetten zoekt: zoals je analyse-instellingen
+   het hebben, of met eigen instellingen, die daar getoond worden.
 3. MAGPIE deelt je plankje. Leg je zet op het bord en druk op Ctrl+Enter
    (of Enter, en dan nog eens Enter). Om te ruilen pak je de letters en
    druk je op de knop ⇄ (Ctrl+X), en dan leg je de ruil, zoals in
@@ -340,16 +341,16 @@ partij (Instellingen ▸ Analyse). Zie
    analyseren of bewerken, met de plankjes van MAGPIE zichtbaar, maar je
    kunt niet verder spelen.
 
-Tijdens de partij blijven de plankjes van MAGPIE verborgen, en verbergt
-het tabblad Zetten de rang en waarde van de zetten. Met **Markeer mijn
-foutieve woorden niet** aan (de standaard) vertelt niets je dat een zet
-een foutief woord is: MAGPIE beslist of het hem aanvecht.
+Tijdens de partij blijven de plankjes van MAGPIE verborgen, en verbergt het
+tabblad Zetten de rang en waarde van de zetten. Met **Sta mijn foutieve
+woorden toe** aan (de standaard) vertelt niets je dat een zet een foutief
+woord is: MAGPIE beslist of het hem aanvecht.
 
 Standaard zoekt MAGPIE zijn zetten zoals Analyseer partij een beurt
-analyseert, met de analyse-instellingen. Om te veranderen hoe MAGPIE
-speelt zonder te veranderen hoe je partijen worden geanalyseerd, zet je
-**MAGPIE zoekt zijn zetten** (Instellingen ▸ Analyse ▸ Spelen tegen
-MAGPIE) op **Met eigen instellingen**. Zie
+analyseert, met de analyse-instellingen. Om te veranderen hoe MAGPIE speelt
+zonder te veranderen hoe je partijen worden geanalyseerd, zet je **MAGPIE
+gebruikt** in Nieuwe partij op **Eigen instellingen** (in Instellingen ▸
+Analyse ▸ Spelen tegen MAGPIE heet het **MAGPIE zoekt zijn zetten**). Zie
 [Spelen tegen MAGPIE](#spelen-tegen-magpie-1) voor hoe MAGPIE zijn zetten
 kiest.
 
@@ -391,6 +392,48 @@ gelegd wordt. Een label **Live** links in de statusbalk toont dat je
 volgt; ga je terug naar een eerdere beurt, dan biedt het de nieuwe beurten
 aan, en × stopt het volgen. Je kunt een gevolgde partij analyseren terwijl
 hij gespeeld wordt.
+
+### Bijdragen aan birdtest (desktop)
+
+[Birdtest](https://birdtest.org) probeert wijzigingen aan MAGPIE uit door veel
+computers partijen te laten spelen en stellingen te laten analyseren. De jouwe
+kan helpen:
+
+1. Kies **MAGPIEdx ▸ Bijdragen aan birdtest…**.
+2. Plak je **API-sleutel**, als je een birdtest-account hebt en het werk op
+   jouw naam wilt. Laat het vak leeg om anoniem bij te dragen.
+3. Kies hoeveel **Threads** het krijgt. Als je niets kiest, worden ze op één
+   na allemaal gebruikt, net als voor de analyse van MAGPIEdx. Geef het er
+   minder om meer over te laten voor je eigen analyse en andere programma's.
+4. Klik op **Begin met bijdragen**.
+
+MAGPIE werkt de taken van birdtest af tot je het stopt of afsluit, en
+downloadt wat een taak nodig heeft. Je kunt MAGPIEdx blijven gebruiken. Een
+chip **Draagt bij** links in de statusbalk laat zien dat het aan staat; klik
+erop om de taak te zien, te stoppen of mee te kijken. Bij het stoppen wordt de
+onafgemaakte taak teruggegeven.
+
+**Volg op het bord** toont het werk in een eigen tabblad:
+
+- **Partijen** worden beurt voor beurt afgespeeld, niet sneller dan **Seconden
+  per beurt bij het volgen**.
+- **Partijparen** tonen de eerste partij en dan de tweede, die met dezelfde
+  letters en omgewisselde plaatsen wordt gespeeld. **Andere partij**, in de
+  statusbalk, wisselt ertussen.
+- **Openingsplankjes** tonen het plankje, dan de beste zet van MAGPIE, met de
+  vijf beste zetten in de Notities.
+
+Als er een klaar is, neemt de volgende die begint de plaats in, dus je ziet
+een deel van het werk en niet alles. Ga terug naar een eerdere beurt en het
+bord blijft bij die partij tot je terugkeert naar de laatste beurt. × stopt
+het volgen; het bijdragen gaat door. Partijen in een woordenlijst die je niet
+hebt geïnstalleerd, kunnen pas getoond worden als je die toevoegt in
+**MAGPIEdx ▸ Woordenlijsten…**.
+
+Je sleutel wordt op deze computer bewaard in `contribute.txt`, in de eigen map
+van de app, alleen door jou te lezen. Hij hoort niet bij de instellingen die
+**Exporteer…** wegschrijft. Om hem te verwijderen maak je het vak leeg en
+begin je opnieuw met bijdragen.
 
 ### Bewaren en delen
 
@@ -437,26 +480,36 @@ releasenotes.
 
 ### Zetgeneratie (Zetten)
 
-Het tabblad **Zetten** toont de beste zetten voor het plankje, gerangschikt
-op statische waarde: de score van de zet plus de waarde van de letters die
-hij houdt (de rest), gecorrigeerd met de positiecorrectietabellen (PAT) van
-de woordenlijst, die wegen wat de zet op het bord openlegt of blokkeert, en
-tegen het einde van de partij met correcties voor het voor-eindspel. PAT
-staat standaard aan voor de woordenlijsten die de tabellen hebben, op het
-standaardbord. De kolommen zijn de rang (#), de zet, de score (Pt), de
-rest (Rest), de restwaarde (RW, met eventuele poolcorrectie), de
-positiecorrectie (Pos) en de waarde (Wrd). De score, RW en Pos tellen op
-tot Wrd, op een eventuele correctie voor de opening of het voor-eindspel
-na. RW en Pos staan ook in het tabblad Sim, en bij de zetten uit het
-openingsboek; ze ontbreken in een partij tegen MAGPIE, die de waarden
-verbergt, en in het eindspel, waar de eindspelcorrectie hun plaats
-inneemt. Klik op een kolomkop om erop te sorteren, van hoog naar laag;
-klik er nog eens op om de volgorde om te draaien. **Instellingen ▸
-Zetgeneratie ▸ Getoonde kolommen** verbergt elk van deze behalve de zet,
-in de lijsten Zetten en Sim allebei, en toont Ruw (de score en de eigen
-waarde van de rest, zonder poolcorrectie of positiecorrectie). Het heeft
-ook de eigen kolommen van de lijst Sim: GW, It, en de score (BnP) en
-scrabblekans (BnS) per beurt, die het apart verbergt.
+Het tabblad **Zetten** toont de beste zetten voor het plankje, gerangschikt op
+statische waarde: de score van de zet plus de waarde van de letters die hij
+houdt (de rest), gecorrigeerd met de positiecorrectietabellen (PAT) van de
+woordenlijst, die wegen wat de zet op het bord openlegt of blokkeert, en tegen
+het einde van de partij met correcties voor het voor-eindspel. PAT staat
+standaard aan voor de woordenlijsten die de tabellen hebben, op het
+standaardbord. De kolommen zijn de rang (#), de zet, de score (Pt), de rest
+(Rest), de restwaarde (RW, met eventuele poolcorrectie), de positiecorrectie
+(Pos) en de waarde (Wrd). De score, RW en Pos tellen op tot Wrd, op een
+eventuele correctie voor de opening of het voor-eindspel na. RW en Pos staan
+ook in het tabblad Sim, en bij de zetten uit het openingsboek; ze ontbreken in
+een partij tegen MAGPIE, die de waarden verbergt, en in het eindspel, waar de
+eindspelcorrectie hun plaats inneemt. Klik op een kolomkop om erop te
+sorteren, van hoog naar laag; klik er nog eens op om de volgorde om te
+draaien.
+
+**De kolommen ordenen.** Sleep de kop van een kolom om de kolom te
+verplaatsen: een lijn toont waar hij komt, en Escape zet hem terug. Rechtsklik
+op een kop om de kolom naar links of rechts te verplaatsen of te verbergen.
+Met de focus op een kop verplaatsen ← en → de kolom en verbergt Delete hem. De
+lijsten Zetten en Sim delen één volgorde. De kolom van de zet kan verplaatst
+worden maar is altijd te zien, en de beurtkolommen van een simulatie worden
+samen verplaatst en verborgen. **Verborgen kolommen**, onder de lijst, heeft
+een knop voor elke verborgen kolom, die hem weer toont waar hij stond; Ruw (de
+score en de eigen waarde van de rest, zonder poolcorrectie of
+positiecorrectie) staat daar in het begin. **Herstel kolommen**, te zien zodra
+je iets verandert, zet de eerste volgorde en de eerst getoonde kolommen terug.
+**Instellingen ▸ Zetgeneratie ▸ Getoonde kolommen** heeft ook een vakje voor
+elke kolom, en kan de scores (BnP) en scrabblekansen (BnS) per beurt apart
+verbergen.
 
 - **Zetten** bepaalt hoeveel zetten er getoond worden. Instellingen ▸
   Zetgeneratie kan een ander aantal tonen afhankelijk van hoeveel letters
@@ -529,7 +582,8 @@ zetten standaard in die volgorde.
 - **Tijdslimiet:** in seconden, of geen. Zonder limiet stopt de simulatie
   vanzelf zodra hij zeker weet welke zet de beste is, of als jij hem
   stopt.
-- **RLAMC:** deze instelling zet diepere rollouts aan. Zie [RLAMC](#rlamc).
+- **Methode:** hoe de simulatie werkt: MC, LAMC of RLAMC. Zie
+  [Simulatiemethodes](#simulatiemethodes-mc-lamc-en-rlamc).
 
 **Meer**
 
@@ -543,40 +597,47 @@ zetten standaard in die volgorde.
 - **Simuleer tot.** Selecteer zetten en klik op **Simuleer tot** om elk
   ervan te simuleren tot het aantal iteraties dat is ingesteld in
   Instellingen ▸ Simulatie ▸ Simuleer geselecteerde zetten tot.
-- **Heatmap.** Met een zet geselecteerd toont het bord waar de rollouts
-  ervan letters legden. **Beurt** kiest welke beurt na de zet, en
-  **Alleen scrabbles** telt alleen scrabbles.
+- **Heatmap.** Met een zet geselecteerd toont het bord waar de rollouts ervan
+  letters legden. **Beurt** kiest welke beurt na de zet, en **Alleen
+  scrabbles** telt alleen scrabbles. De kleuren staan in Instellingen ▸
+  Simulatie.
 - **Openingsboek** (desktop). Voor de eerste zet van een partij toont een
   simulatie vooraf gesimuleerde resultaten als het openingsboek van de
   woordenlijst is gedownload (het label **Boek** in Woordenlijsten).
   **Simuleer toch** start in plaats daarvan een nieuwe simulatie.
 
-### RLAMC
+### Simulatiemethodes: MC, LAMC en RLAMC
 
-**RLAMC** (recursieve LAMC) is een recursieve simulatieopzet, bedoeld voor
-de late fase van de partij.
-Het is een nieuwe, experimentele functie met veel invoerwaarden, waarvan
-de standaardwaarden zo zijn afgesteld dat ze over allerlei posities de
-beste prestaties proberen te geven.
+**Methode**, onder de tabel van het tabblad Sim (en Instellingen ▸ Simulatie ▸
+Simulatiemethode), kiest hoe een simulatie werkt:
 
-In de rollouts van een standaardsimulatie legt elke speler gewoon de beste
-zet op statische waarde. Laat in de partij is de beste statische zet
-vaak niet de juiste, zodat de rollouts een kandidaat verkeerd kunnen
-beoordelen. RLAMC maakt van elke keuze van een speler binnen een rollout
-een eigen kleine zoektocht, gedaan vanuit het gezichtspunt van die speler,
-met alleen de letters die hij kan kennen. Het is trager, maar de
-resultaten zijn tegen het einde van de partij gemiddeld betrouwbaarder.
+- **MC** (Monte Carlo) is de standaardsimulatie. Die simuleert de beste zetten
+  op statische waarde, en in de rollouts legt elke speler gewoon de beste zet
+  op statische waarde.
+- **LAMC** (Locally Adaptive Monte Carlo) doorzoekt eerst alle zetten op wat
+  het simuleren waard is, en kan zo een goede zet vinden die op statische
+  waarde te laag staat om gesimuleerd te worden. De rollouts zijn die van MC.
+- **RLAMC** (Recursive Locally Adaptive Monte Carlo) kiest de zetten om te
+  simuleren zoals LAMC, en maakt ook van elke keuze van een speler binnen een
+  rollout een eigen kleine zoektocht, gedaan vanuit het gezichtspunt van die
+  speler, met alleen de letters die hij kan kennen. Laat in de partij is de
+  beste statische zet vaak niet de juiste, zodat de rollouts van MC een
+  kandidaat verkeerd kunnen beoordelen; RLAMC is trager, maar de resultaten
+  zijn tegen het einde van de partij gemiddeld betrouwbaarder.
 
-- **Wanneer het gebruikt wordt:** de RLAMC-instelling van het tabblad Sim
-  (en Instellingen ▸ Simulatie ▸ Diepere rollouts) gaat van **uit** via
-  **laat in de partij** (zodra het zakje zo weinig letters heeft als je
-  instelt) naar **altijd**.
-- **Tijd:** RLAMC heeft meer tijd nodig dan een standaardsimulatie om tot
-  een stabiel resultaat te komen; het krijgt een eigen, langere
-  tijdslimiet.
-- **Analyseer partij** en **de zetten van MAGPIE** hebben eigen
-  RLAMC-instellingen (Instellingen ▸ Analyse), die eerst laat in de partij
-  worden gebruikt.
+RLAMC is een nieuwe, experimentele functie met veel invoerwaarden, waarvan de
+standaardwaarden zo zijn afgesteld dat ze over allerlei posities de beste
+prestaties proberen te geven.
+
+- **RLAMC alleen laat in de partij:** de laatste twee keuzes, **MC, RLAMC** en
+  **LAMC, RLAMC**, simuleren met MC of LAMC tot het zakje zo weinig letters
+  heeft als je instelt, en vanaf dan met RLAMC.
+- **Tijd:** RLAMC heeft meer tijd nodig dan de andere om tot een stabiel
+  resultaat te komen: geef het in het tabblad Sim een limiet van een paar
+  minuten, of geen. Analyseer partij en de zetten van MAGPIE hebben er een
+  eigen, langere tijdslimiet voor.
+- **Analyseer partij** en **de zetten van MAGPIE** hebben een eigen methode
+  (Instellingen ▸ Analyse): eerst MC, en laat in de partij RLAMC.
 - **Instellingen ▸ RLAMC** heeft de gedetailleerde instellingen, een kolom
   per zoekniveau. De meeste mensen hoeven ze nooit te veranderen.
 
@@ -596,6 +657,23 @@ hij kan hebben gehad waarvoor zijn zet een redelijke keuze was.
   dan alleen de knop Schat in.
 - Simulaties gebruiken de inschatting om de plankjes van de tegenstander
   te trekken, dus een goede inschatting maakt simulaties nauwkeuriger.
+- **Schat in met het belief-netwerk** (Instellingen ▸ Inschatting, of de
+  schakelaar **Belief-netwerk** van het tabblad; eerst uit) schat met
+  Zeroberry's belief-netwerk, een C-port van het netwerk van int3/zeroberry
+  door Jez Ng (gewichten MIT), in plaats van met MAGPIE's eigen inschatting.
+  De gewichten zijn alleen voor NWL23, en komen mee met de gegevens van de
+  woordenlijst zodra een gegevensversie ze heeft; tot dan is het vakje grijs
+  en staat erbij waarom. Een label naast de zet zegt waar de schatting vandaan
+  komt, en waarom het netwerk niet is gebruikt terwijl het aan stond.
+- Na een teruggenomen foutief woord noemt het tabblad het woord en de getoonde
+  letters die de tegenstander nog heeft, getekend als stenen; de plankjes
+  tonen die letters als volle stenen en de geschatte als gewone letters.
+  Direct na het foutieve woord wordt niets geschat over de rest van het
+  plankje: dat is een lukrake trekking (MAGPIE's eigen inschatting, met het
+  belief-netwerk uit, schat in op basis van het foutieve woord alsof het was
+  blijven staan, en zegt dat ook). Een foutief woord dat op het bord bleef,
+  wordt genoemd, omdat MAGPIE's eigen inschatting het als een geldige zet
+  behandelt.
 
 ### Dreigingen
 
@@ -705,16 +783,16 @@ elke zet.
 - Met een leeg zakje wordt het eindspel opgelost.
 - Een foutief woord wordt geanalyseerd alsof het na aanvechten is
   teruggenomen.
-- **Je eigen analyses tellen mee.** Een beurt die je al hebt gesimuleerd,
-  of waarvan je het voor-eindspel of eindspel al hebt opgelost terwijl je
-  door de partij ging, wordt beoordeeld met jouw analyse in plaats van
-  opnieuw te worden geanalyseerd, zolang die de gelegde zet bevat (met of
-  zonder verborgen spoilers). Je simulatie moet het aantal beurten hebben
-  dat Instellingen ▸ Simulatie instelt, en je voor-eindspeloplossing moet
-  op winkans zijn. **Hergebruik mijn simulaties**, **Hergebruik mijn
-  voor-eindspeloplossingen** en **Hergebruik mijn eindspeloplossingen**
-  zetten dit per soort uit: Analyseer partij analyseert die beurten dan
-  zelf, en zijn analyse vervangt de jouwe.
+- **Je eigen analyses tellen mee.** Een beurt die je al hebt gesimuleerd, of
+  waarvan je het voor-eindspel of eindspel al hebt opgelost terwijl je door de
+  partij ging, wordt beoordeeld met jouw analyse in plaats van opnieuw te
+  worden geanalyseerd, zolang die de gelegde zet bevat (met of zonder
+  verborgen spoilers). Je simulatie moet het aantal beurten hebben dat
+  Instellingen ▸ Simulatie instelt, en je voor-eindspeloplossing moet, met
+  Negeer puntenverschil uit, tot het einde gelopen hebben. **Hergebruik mijn
+  simulaties**, **Hergebruik mijn voor-eindspeloplossingen** en **Hergebruik
+  mijn eindspeloplossingen** zetten dit per soort uit: Analyseer partij
+  analyseert die beurten dan zelf, en zijn analyse vervangt de jouwe.
 
 **Beoordelingen** gebruiken de schaal van Macondo, naar hoeveel winkans
 een zet verloor ten opzichte van de beste gevonden zet, van minst tot
@@ -794,25 +872,63 @@ jouw plankje), lost het voor-eindspel op als er nog maar een paar letters
 over zijn, en lost het eindspel op zodra het zakje leeg is.
 
 - **De instellingen.** Standaard zoekt het met de analyse-instellingen
-  (Instellingen ▸ Analyse): dezelfde tijd per beurt, hetzelfde gebruik van
-  RLAMC, en dezelfde oplossingen van voor-eindspel en eindspel. **MAGPIE
-  zoekt zijn zetten ▸ Met eigen instellingen** (Instellingen ▸ Analyse ▸
-  Spelen tegen MAGPIE) geeft het eigen instellingen: de tijd per
-  simulatie, met en zonder RLAMC, wanneer het RLAMC gebruikt, en de tijd
-  voor een voor-eindspel en een eindspel. Dat verandert hoe MAGPIE speelt
-  zonder te veranderen hoe partijen worden geanalyseerd. De simulaties
-  halen hun andere instellingen (beurten, zetten, inschatting) altijd uit
-  Instellingen ▸ Simulatie.
+  (Instellingen ▸ Analyse): dezelfde tijd per beurt, dezelfde
+  simulatiemethode, en dezelfde oplossingen van voor-eindspel en eindspel.
+  **MAGPIE zoekt zijn zetten ▸ Eigen instellingen** (Instellingen ▸ Analyse ▸
+  Spelen tegen MAGPIE) geeft het eigen instellingen: de simulatiemethode, de
+  tijd per simulatie, met en zonder RLAMC, en de tijd voor een voor-eindspel
+  en een eindspel. Dat verandert hoe MAGPIE speelt zonder te veranderen hoe
+  partijen worden geanalyseerd. De simulaties halen hun andere instellingen
+  (beurten, zetten, inschatting) altijd uit Instellingen ▸ Simulatie.
 - **Zonder klok** duurt elke zoektocht zo lang als die instellingen
   zeggen.
-- **Met klok** verdeelt MAGPIE de tijd voor elke zet over zijn eigen klok.
-- **Foutieve woorden.** Met **Markeer mijn foutieve woorden niet** aan
-  beslist MAGPIE of het je foutieve woorden aanvecht, op basis van de
-  letters die je hebt gelegd; het laat een foutief woord liggen als dat
-  meer voor het waard is. Zet de instelling uit en het vecht elk foutief
-  woord aan.
+- **Met klok** verdeelt MAGPIE de tijd voor elke zet over zijn eigen klok, en
+  van die instellingen tellen alleen nog de simulatiemethode en wanneer die
+  overgaat op RLAMC.
+- **Foutieve woorden.** Met **Sta mijn foutieve woorden toe** aan beslist
+  MAGPIE of het je foutieve woorden aanvecht, op basis van de letters die je
+  hebt gelegd; het laat een foutief woord liggen als dat meer voor het waard
+  is. Zet de instelling uit en het vecht elk foutief woord aan.
 - Het paneel Notities is voor je eigen notities over de partij; die
   worden niet in het GCG-bestand bewaard.
+
+### Bordindelingen
+
+**MAGPIEdx ▸ Bordindelingen…** maakt en wijzigt de borden waarop een partij
+gespeeld kan worden. Je bordindelingen staan links in een lijst, na de
+standaardindeling.
+
+- **Begin er een:** kies het standaardbord of een van de jouwe om te wijzigen,
+  of **+ Nieuw leeg bord** voor een bord van gewone vakjes.
+- **Kleur het:** kies een vakje (gewoon, dubbele, driedubbele of vierdubbele
+  letterwaarde, dubbele, driedubbele of vierdubbele woordwaarde, of
+  geblokkeerd) en klik of sleep op het bord. **Elke klik kleurt** kleurt ook
+  de spiegelbeelden van een vakje. **Startvakje** verplaatst de ★, die de
+  eerste zet moet bedekken. Herstel (Ctrl+Z) neemt een streek terug, en Wis
+  maakt elk vakje gewoon.
+- **Met het toetsenbord:** op het bord verplaatsen de pijltoetsen, kleurt
+  spatie, en kiezen 0 tot 8 waarmee je kleurt.
+- **Bewaar het:** typ een naam (letters, cijfers, - en \_) en klik op
+  **Bewaar**. Onder een andere naam houdt **Bewaar als nieuw** ook de oude.
+  Het standaardbord kan niet vervangen worden: bewaar je wijzigingen eraan
+  onder een eigen naam.
+- **Speel erop:** **Nieuwe partij erop…**, of kies het als Bord in Nieuwe
+  partij…. Nieuwe partijen blijven op het laatst gekozen bord.
+
+Op een geblokkeerd vakje komt geen letter, en een woord eindigt er zoals aan
+de rand van het bord.
+
+De GCG van een partij noemt de bordindeling maar bevat de vakjes niet. Als je
+een bordindeling wijzigt, gaan de bewaarde partijen open op het bord zoals het
+nu is, met de zetten daarop geteld; als je haar verwijdert, gaan ze niet open
+tot een bordindeling weer die naam heeft. Om zo'n partij op een andere
+computer te openen maak je daar dezelfde bordindeling. Deellinks zijn er
+alleen voor het standaardbord.
+
+Op de desktop zijn bordindelingen tekstbestanden in de map `layouts` van de
+gegevens van de app, en ze blijven bewaard als je de gedownloade
+woordenlijsten verwijdert. In een browser worden ze bij je instellingen
+bewaard.
 
 ### Klokken
 
@@ -858,8 +974,6 @@ op een ontbrekend label bouwt of downloadt het bestand.
 
 - **Woordindex**: maakt zetgeneratie en simulaties veel sneller, voor wat
   schijfruimte. Wordt standaard automatisch gebouwd.
-- **Plankinfotabel**: maakt analyse in sommige situaties iets sneller. Het
-  bouwen duurt een paar minuten en kost veel schijfruimte.
 - **Openingsboek**: vooraf berekende simulaties van eerste zetten.
 - **Betekenissen** (Bet.): betekenissen van woorden, gebruikt door
   Anagrammen zoeken, de streammodus en het bord (klik op een gelegde

@@ -73,8 +73,8 @@ static bool has_iprefix(const char *str, const char *prefix) {
 static LexLang classify_lexicon(const char *name) {
   if (has_iprefix(name, "CSW") || has_iprefix(name, "NWL") ||
       has_iprefix(name, "OSPD") || has_iprefix(name, "OSW") ||
-      has_iprefix(name, "TWL") || has_iprefix(name, "America") ||
-      has_iprefix(name, "CEL")) {
+      has_iprefix(name, "SOWPODS") || has_iprefix(name, "TWL") ||
+      has_iprefix(name, "America") || has_iprefix(name, "CEL")) {
     return LEX_LANG_ENGLISH;
   }
   if (has_iprefix(name, "FRA")) {
@@ -115,7 +115,7 @@ typedef enum {
 typedef enum {
   LEX_FAMILY_CSW,
   LEX_FAMILY_NORTH_AMERICAN, // NWL, TWL, OSPD
-  LEX_FAMILY_OSW,            // OSW, OSWI: Collins's predecessors
+  LEX_FAMILY_OSW,            // OSW, OSWI, SOWPODS: Collins's predecessors
   LEX_FAMILY_OTHER,
 } LexFamily;
 
@@ -127,7 +127,6 @@ typedef struct {
   int year;       // edition year (2024 for CSW24); 0 when the name has none
   int word_count; // -1 if the .txt sibling could not be read
   bool has_wmp;   // sibling .wmp file present
-  bool has_rit;   // sibling .rit file present
 } LexiconEntry;
 
 static int count_lines_in_file(const char *path) {
@@ -183,7 +182,7 @@ static LexFamily lexicon_family(const char *name) {
       has_iprefix(name, "OSPD")) {
     return LEX_FAMILY_NORTH_AMERICAN;
   }
-  if (has_iprefix(name, "OSW")) {
+  if (has_iprefix(name, "OSW") || has_iprefix(name, "SOWPODS")) {
     return LEX_FAMILY_OSW;
   }
   return LEX_FAMILY_OTHER;
@@ -231,7 +230,7 @@ static const LexiconEntry *variant_base(const LexiconEntry *entries, int count,
 // Sets each entry's family, edition year, and tier: variants of another
 // installed lexicon are variants (listed under their base's edition);
 // the newest edition of each family is current, except for English
-// families no longer played (OSW); other editions are legacy.
+// families no longer played (OSW, SOWPODS); other editions are legacy.
 static void rank_lexica(LexiconEntry *entries, int count) {
   for (int idx = 0; idx < count; idx++) {
     LexiconEntry *entry = &entries[idx];
@@ -338,21 +337,13 @@ static bool scan_lexica_dir(const char *dir_path, LexiconList *list) {
     } else {
       out->word_count = -1;
     }
-    // Stat the optional .wmp / .rit siblings. fopen-and-close avoids
-    // pulling in <sys/stat.h>; both files are small headers so the
-    // cost is negligible and lexica/ is small anyway.
+    // Stat the optional .wmp sibling. fopen-and-close avoids pulling in
+    // <sys/stat.h>; lexica/ is small anyway.
     char side_path[512];
     (void)snprintf(side_path, sizeof(side_path), "%s/%s.wmp", dir_path,
                    out->name);
     FILE *f = fopen(side_path, "rbe");
     out->has_wmp = (f != NULL);
-    if (f != NULL) {
-      (void)fclose(f);
-    }
-    (void)snprintf(side_path, sizeof(side_path), "%s/%s.rit", dir_path,
-                   out->name);
-    f = fopen(side_path, "rbe");
-    out->has_rit = (f != NULL);
     if (f != NULL) {
       (void)fclose(f);
     }
@@ -463,18 +454,13 @@ static void render_picker(struct ncplane *plane, const Theme *theme,
         theme_apply_fg(plane, theme->dim_fg);
         ncplane_putstr_yx(plane, screen_row, count_col, count_line);
       }
-      // WMP / RIT availability flags. The label always renders;
-      // accent_fg when present (lexicon ships the data table) and
-      // dim_fg when missing. Two narrow columns right of the word
-      // count.
+      // WMP availability flag. The label always renders; accent_fg
+      // when present (lexicon ships the data table) and dim_fg when
+      // missing. A narrow column right of the word count.
       const int wmp_col = 36;
-      const int rit_col = 42;
       theme_apply_fg(plane, list->entries[idx].has_wmp ? theme->accent_fg
                                                        : theme->dim_fg);
       ncplane_putstr_yx(plane, screen_row, wmp_col, "wmp");
-      theme_apply_fg(plane, list->entries[idx].has_rit ? theme->accent_fg
-                                                       : theme->dim_fg);
-      ncplane_putstr_yx(plane, screen_row, rit_col, "rit");
     }
     display_row++;
   }

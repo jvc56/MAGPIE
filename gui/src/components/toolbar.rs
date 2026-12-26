@@ -117,6 +117,14 @@ pub fn TopBar() -> Element {
             act(Command::Streaming),
         )));
     }
+    if crate::platform::CONTRIBUTE {
+        game_items.push(Entry::Item(item(
+            tr!("Contribute to birdtest…"),
+            String::new(),
+            true,
+            act(Command::Contribute),
+        )));
+    }
     if !crate::platform::WEB {
         game_items.push(Entry::Heading(tr!("Analysis")));
         game_items.push(Entry::Item(item(
@@ -172,6 +180,12 @@ pub fn TopBar() -> Element {
         String::new(),
         true,
         act(Command::Lexicons),
+    )));
+    game_items.push(Entry::Item(item(
+        tr!("Board layouts…"),
+        String::new(),
+        true,
+        act(Command::BoardLayouts),
     )));
     if !crate::platform::WEB {
         game_items.push(Entry::Item(item(
@@ -483,11 +497,37 @@ fn ImportBox() -> Element {
     let shown = preview.read().clone().filter(|preview| {
         preview.text == typed && !*dismissed.read() && failed.is_none() && !importing
     });
+    // An error under the box (the load's, or the lookup's "No game
+    // found") goes away with a click elsewhere, Escape, or the focus
+    // leaving the box, as well as with the text changing.
+    let shows_error = failed.is_some()
+        || shown
+            .as_ref()
+            .is_some_and(|shown| matches!(shown.status, PreviewStatus::Failed(_)));
+    let dismiss_error = move || {
+        if sent.peek().is_some() && gcg_error.peek().is_some() {
+            sent.set(None);
+            gcg_error.set(None);
+        }
+        if preview
+            .peek()
+            .as_ref()
+            .is_some_and(|preview| matches!(preview.status, PreviewStatus::Failed(_)))
+        {
+            dismissed.set(true);
+        }
+    };
     rsx! {
         form {
             class: "import-box",
             role: "search",
             "aria-label": tr!("Load a game"),
+            onfocusout: move |_| {
+                if shows_error {
+                    let mut dismiss_error = dismiss_error;
+                    dismiss_error();
+                }
+            },
             onsubmit: move |event| {
                 event.prevent_default();
                 let mut load = load;
@@ -526,6 +566,9 @@ fn ImportBox() -> Element {
                         load(source.read().trim().to_string(), true);
                     } else if event.key() == Key::Escape && preview.peek().is_some() {
                         dismissed.set(true);
+                    } else if event.key() == Key::Escape && shows_error {
+                        let mut dismiss_error = dismiss_error;
+                        dismiss_error();
                     }
                 },
                 placeholder: tr!("Enter a game ID, URL, or CGP"),
@@ -541,6 +584,14 @@ fn ImportBox() -> Element {
                     let mut look_up = look_up;
                     look_up(value);
                 },
+            }
+            if shows_error {
+                DismissOnClickElsewhere {
+                    ondismiss: move |_| {
+                        let mut dismiss_error = dismiss_error;
+                        dismiss_error();
+                    },
+                }
             }
             if let Some(error) = failed {
                 p { class: "import-error error", role: "alert", "{error}" }
@@ -577,6 +628,47 @@ fn ImportBox() -> Element {
             }
         }
     }
+}
+
+/// Waits for a press anywhere outside the Load box, which still acts, and
+/// reports it.
+const IMPORT_PRESS_ELSEWHERE: &str = r#"
+    if (window.magpieImportPress) {
+        window.removeEventListener("pointerdown", window.magpieImportPress, true);
+    }
+    window.magpieImportPress = (event) => {
+        if (event.target instanceof Element && event.target.closest(".import-box")) return;
+        window.removeEventListener("pointerdown", window.magpieImportPress, true);
+        window.magpieImportPress = null;
+        dioxus.send(true);
+    };
+    window.addEventListener("pointerdown", window.magpieImportPress, true);
+"#;
+
+/// Stops waiting for a press elsewhere, the error gone otherwise.
+const FORGET_IMPORT_PRESS: &str = r#"
+    if (window.magpieImportPress) {
+        window.removeEventListener("pointerdown", window.magpieImportPress, true);
+        window.magpieImportPress = null;
+    }
+"#;
+
+/// While the Load box shows an error: calls `ondismiss` on a press
+/// anywhere outside the box (which it lets act).
+#[component]
+fn DismissOnClickElsewhere(ondismiss: EventHandler<()>) -> Element {
+    use_hook(move || {
+        spawn(async move {
+            let mut eval = document::eval(IMPORT_PRESS_ELSEWHERE);
+            if eval.recv::<bool>().await.is_ok() {
+                ondismiss.call(());
+            }
+        });
+    });
+    use_drop(|| {
+        document::eval(FORGET_IMPORT_PRESS);
+    });
+    rsx! {}
 }
 
 /// How long the typing pauses before the Load box looks the game up: a

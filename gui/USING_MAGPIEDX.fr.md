@@ -29,10 +29,10 @@ Les menus se trouvent dans la barre des menus, en haut de l'écran. Le menu
 **MAGPIEdx** contient À propos de MAGPIE, Rechercher les mises à jour…,
 Réglages…, Dictionnaires…, Réinitialiser… et Quitter ; **Fichier** contient
 Nouvelle partie…, Ouvrir un GCG…, Suivre une partie Woogles…, Enregistrer le
-GCG, Partager…, Mode diffusion…, Analyser… et Rouvrir la synthèse ;
-**Présentation** contient Recherche d'anagrammes… et Mode zen ; **Aide**
-contient Utiliser MAGPIEdx et Raccourcis clavier. **Paramètres ▸ Apparence**
-désigne MAGPIEdx ▸ Réglages…, puis Apparence.
+GCG, Partager…, Mode diffusion…, Contribuer à birdtest…, Analyser… et Rouvrir
+la synthèse ; **Présentation** contient Recherche d'anagrammes… et Mode zen ;
+**Aide** contient Utiliser MAGPIEdx et Raccourcis clavier. **Paramètres ▸
+Apparence** désigne MAGPIEdx ▸ Réglages…, puis Apparence.
 <!--/mac-->
 
 ---
@@ -86,10 +86,11 @@ votre fenêtre.
 
 ### Commencer ou importer une partie
 
-**Une nouvelle partie.** Choisissez **MAGPIEdx ▸ Nouvelle partie…** (Ctrl+N), ou
-Nouvelle partie dans un nouvel onglet… (Ctrl+Shift+N). Choisissez le dictionnaire,
-la règle de contestation, l'adversaire (un autre joueur, ou MAGPIE) et les noms
-des joueurs.
+**Une nouvelle partie.** Choisissez **MAGPIEdx ▸ Nouvelle partie…** (Ctrl+N),
+ou Nouvelle partie dans un nouvel onglet… (Ctrl+Shift+N). Choisissez le
+dictionnaire, la grille (voir [Dispositions de
+grille](#dispositions-de-grille)), la règle de contestation, l'adversaire (un
+autre joueur, ou MAGPIE) et les noms des joueurs.
 
 **Un fichier GCG.** Déposez des fichiers GCG n'importe où sur la fenêtre, ou
 choisissez **MAGPIEdx ▸ Ouvrir un GCG…** (Ctrl+O), puis déposez des fichiers sur
@@ -275,13 +276,14 @@ Voir [Fonctionnalités](#fonctionnalités) pour savoir comment lire chaque ongle
    contient des lettres, des résolutions d'avant-fin de partie vers la fin, et des
    résolutions de fin de partie une fois le sac vide. Vous pouvez consulter
    d'autres tours pendant l'analyse.
-4. **Modifier la façon d'analyser.** Paramètres ▸ Analyse contient les réglages
-   propres à Analyser la partie : combien de temps simuler chaque tour, quand
-   utiliser RLAMC et pendant combien de temps, jusqu'à combien de lettres dans le
-   sac résoudre l'avant-fin de partie, combien de temps consacrer à une avant-fin
-   et à une fin de partie, et comment noter les fins de partie. Les simulations
-   prennent le reste de leurs réglages (profondeur, nombre de coups, inférence)
-   dans Paramètres ▸ Simulation. Voir [Analyse de partie](#analyse-de-partie).
+4. **Modifier la façon d'analyser.** Paramètres ▸ Analyse contient les
+   réglages propres à Analyser la partie : combien de temps simuler chaque
+   tour, sa méthode de simulation, combien de temps simuler avec RLAMC,
+   jusqu'à combien de lettres dans le sac résoudre l'avant-fin de partie,
+   combien de temps consacrer à une avant-fin et à une fin de partie, et
+   comment noter les fins de partie. Les simulations prennent le reste de
+   leurs réglages (profondeur, nombre de coups, inférence) dans Paramètres ▸
+   Simulation. Voir [Analyse de partie](#analyse-de-partie).
 5. À mesure que chaque tour se termine, son coup reçoit une note dans l'Historique
    (✓, ?!, ?, ??, ! ou !!). Pointez sur une note pour voir le meilleur coup.
 6. Une fois l'analyse terminée, le pied de l'Historique affiche les totaux de
@@ -314,10 +316,13 @@ les mêmes réglages qu'Analyser la partie (Paramètres ▸ Analyse). Voir
 ### Jouer contre MAGPIE
 
 1. Choisissez **Nouvelle partie…**, et réglez **Adversaire** sur **MAGPIE**.
-2. Choisissez qui commence, et si vous jouez **avec pendule** : le temps de départ
-   de chacun (ou, en cochant **MAGPIE commence avec un temps différent**, un temps
-   différent pour MAGPIE, pour avantager l'un des deux camps), et un incrément
-   facultatif. Voir [Pendules](#pendules).
+2. Choisissez qui commence, et sous **Pendules** si vous jouez **Avec
+   pendule** : le temps de départ de chacun (ou, en cochant **MAGPIE commence
+   avec un temps différent**, un temps différent pour MAGPIE, pour avantager
+   l'un des deux camps), et un incrément facultatif. Voir
+   [Pendules](#pendules). **MAGPIE utilise** indique comment il cherche ses
+   coups : selon vos réglages d'analyse, ou avec des réglages personnalisés,
+   affichés là.
 3. MAGPIE vous distribue votre tirage. Posez votre coup sur la grille et
    appuyez sur Ctrl+Enter (ou Enter, puis de nouveau Enter). Pour changer des
    lettres, sélectionnez-les et appuyez sur le bouton ⇄ (Ctrl+X), puis validez,
@@ -331,17 +336,17 @@ les mêmes réglages qu'Analyser la partie (Paramètres ▸ Analyse). Voir
    pourrez pas reprendre le jeu.
 
 Pendant la partie, les tirages de MAGPIE restent cachés, et l'onglet Coups
-masque le rang et l'équité des coups. Avec **Ne pas signaler mes mots non
-admis** activé (par défaut), rien ne vous indique qu'un coup forme un mot non
-admis : c'est MAGPIE qui décide s'il le conteste.
+masque le rang et l'équité des coups. Avec **Autoriser mes mots non admis**
+activé (par défaut), rien ne vous indique qu'un coup forme un mot non admis :
+c'est MAGPIE qui décide s'il le conteste.
 
 Par défaut, MAGPIE cherche ses coups comme Analyser la partie analyse un tour,
 avec les réglages d'analyse. Pour changer la façon de jouer de MAGPIE sans
-changer la façon dont vos parties sont analysées, réglez **MAGPIE cherche ses
-coups** (Paramètres ▸ Analyse ▸ Jouer contre MAGPIE) sur **Avec ses propres
-réglages**. Voir
-[Jouer contre MAGPIE](#jouer-contre-magpie-1) pour savoir comment MAGPIE choisit
-ses coups.
+changer la façon dont vos parties sont analysées, réglez **MAGPIE utilise**,
+dans Nouvelle partie, sur **Réglages personnalisés** (dans Paramètres ▸
+Analyse ▸ Jouer contre MAGPIE, c'est **MAGPIE cherche ses coups**). Voir
+[Jouer contre MAGPIE](#jouer-contre-magpie-1) pour savoir comment MAGPIE
+choisit ses coups.
 
 ### Diffuser une partie (sur ordinateur)
 
@@ -380,6 +385,49 @@ La partie s'ouvre dans son propre onglet et se met à jour à mesure que les cou
 sont joués. Une pastille **En direct** à gauche de la barre d'état indique le
 suivi ; si vous revenez à un tour antérieur, elle propose les nouveaux tours, et ×
 arrête le suivi. Vous pouvez analyser une partie suivie pendant qu'elle se joue.
+
+### Contribuer à birdtest (bureau)
+
+[Birdtest](https://birdtest.org) met à l'essai les changements de MAGPIE en
+faisant jouer des parties et analyser des positions par de nombreux
+ordinateurs. Le vôtre peut aider :
+
+1. Choisissez **MAGPIEdx ▸ Contribuer à birdtest…**.
+2. Collez votre **Clé d'API**, si vous avez un compte birdtest et voulez que
+   le travail vous soit attribué. Laissez-la vide pour contribuer anonymement.
+3. Choisissez combien de **Threads** lui donner. Tous ceux de l'ordinateur
+   sauf un sont utilisés si vous ne choisissez pas, comme pour l'analyse de
+   MAGPIEdx. Donnez-en moins pour en laisser davantage à vos propres analyses
+   et aux autres programmes.
+4. Cliquez sur **Commencer à contribuer**.
+
+MAGPIE exécute les tâches de birdtest jusqu'à ce que vous l'arrêtiez ou
+quittiez, en téléchargeant ce dont une tâche a besoin. Vous pouvez continuer à
+utiliser MAGPIEdx. Une puce **Contribution** à gauche de la barre d'état
+montre que c'est en cours ; cliquez dessus pour voir la tâche, arrêter ou
+suivre le travail. L'arrêt rend la tâche inachevée.
+
+**Suivre sur la grille** montre le travail dans un onglet à part :
+
+- Les **parties** se jouent tour par tour, pas plus vite que **Secondes par
+  tour en suivant**.
+- Les **paires de parties** montrent la première partie puis la seconde, jouée
+  avec les mêmes lettres et les places échangées. **Autre partie**, dans la
+  barre d'état, passe de l'une à l'autre.
+- Les **tirages d'ouverture** montrent le tirage, puis le meilleur coup de
+  MAGPIE, avec ses cinq meilleurs coups dans les Notes.
+
+Quand l'un d'eux est terminé, le prochain à commencer prend sa place : vous
+voyez donc une partie du travail plutôt que tout. Revenez à un tour précédent,
+et la grille reste sur cette partie jusqu'à ce que vous reveniez à son dernier
+tour. × arrête le suivi ; la contribution continue. Les parties dans un
+dictionnaire que vous n'avez pas installé ne peuvent pas être montrées avant
+que vous l'ajoutiez dans **MAGPIEdx ▸ Dictionnaires…**.
+
+Votre clé est conservée sur cet ordinateur dans `contribute.txt`, dans le
+dossier de l'application, lisible par vous seul. Elle ne figure pas parmi les
+réglages qu'écrit **Exporter…**. Pour la supprimer, videz la case et
+recommencez à contribuer.
 
 ### Enregistrer et partager
 
@@ -426,28 +474,39 @@ version.
 
 ### Génération des coups (Coups)
 
-L'onglet **Coups** liste les meilleurs coups pour le tirage, classés par équité
-statique : le score du coup plus la valeur des lettres qu'il garde (son
+L'onglet **Coups** liste les meilleurs coups pour le tirage, classés par
+équité statique : le score du coup plus la valeur des lettres qu'il garde (son
 reliquat), corrigés par les tables d'ajustement positionnel (PAT) du
-dictionnaire, qui pèsent ce que le coup ouvre ou ferme sur la grille, et, vers la
-fin de la partie, par des ajustements d'avant-fin de partie. L'ajustement
-positionnel est activé par défaut pour les dictionnaires qui ont ces tables, sur
-la grille standard. Les colonnes sont le rang (N°), le coup, son score (Pts), son
-reliquat (Rel), la valeur du reliquat (Val, avec son ajustement aux lettres
-non vues, s'il y en a un), l'ajustement positionnel (AjP) et son équité (Éq).
-Le score, Val et AjP s'additionnent pour donner Éq, à l'exception de tout
-ajustement d'ouverture ou d'avant-fin de partie. Val et AjP s'affichent aussi
-dans l'onglet Simulation, et pour les coups de la bibliothèque d'ouvertures ;
-ils sont omis dans une partie contre MAGPIE, qui masque les équités, et en fin de
-partie, où l'ajustement de fin de partie prend leur place. Cliquez sur l'en-tête
-d'une colonne pour trier selon elle, de la plus haute à la plus basse valeur ;
-cliquez de nouveau pour inverser l'ordre. **Paramètres ▸ Génération des coups ▸
-Colonnes affichées** masque n'importe laquelle de ces colonnes sauf le coup, dans
-les listes Coups et Simulation à la fois, et affiche Brut (le score et la valeur
-propre du reliquat, sans ajustement aux lettres non vues ni AjP). Il contient
-aussi les colonnes propres à la liste Simulation : UC, Itér, et le score (CnP)
-et la probabilité de scrabble (CnS) de chaque coup d'anticipation, qu'il masque
-séparément.
+dictionnaire, qui pèsent ce que le coup ouvre ou ferme sur la grille, et, vers
+la fin de la partie, par des ajustements d'avant-fin de partie. L'ajustement
+positionnel est activé par défaut pour les dictionnaires qui ont ces tables,
+sur la grille standard. Les colonnes sont le rang (N°), le coup, son score
+(Pts), son reliquat (Rel), la valeur du reliquat (Val, avec son ajustement aux
+lettres non vues, s'il y en a un), l'ajustement positionnel (AjP) et son
+équité (Éq). Le score, Val et AjP s'additionnent pour donner Éq, à l'exception
+de tout ajustement d'ouverture ou d'avant-fin de partie. Val et AjP
+s'affichent aussi dans l'onglet Simulation, et pour les coups de la
+bibliothèque d'ouvertures ; ils sont omis dans une partie contre MAGPIE, qui
+masque les équités, et en fin de partie, où l'ajustement de fin de partie
+prend leur place. Cliquez sur l'en-tête d'une colonne pour trier selon elle,
+de la plus haute à la plus basse valeur ; cliquez de nouveau pour inverser
+l'ordre.
+
+**Disposer les colonnes.** Glissez l'en-tête d'une colonne pour la déplacer :
+une ligne montre où elle ira, et Échap la remet en place. Faites un clic droit
+sur un en-tête pour déplacer sa colonne à gauche ou à droite, ou pour la
+masquer. Quand un en-tête a le focus, ← et → déplacent sa colonne et Suppr la
+masque. Les listes Coups et Simulation partagent le même ordre. La colonne du
+coup peut se déplacer mais s'affiche toujours, et les colonnes des coups
+d'anticipation d'une simulation se déplacent et se masquent ensemble.
+**Colonnes masquées**, sous la liste, a un bouton pour chaque colonne masquée,
+qui la réaffiche où elle était ; Brut (le score et la valeur propre du
+reliquat, sans ajustement aux lettres non vues ni AjP) s'y trouve au départ.
+**Réinitialiser les colonnes**, présent dès que vous changez quelque chose,
+rétablit l'ordre initial et les colonnes affichées au départ. **Paramètres ▸
+Génération des coups ▸ Colonnes affichées** a aussi une case pour chaque
+colonne, et peut masquer séparément les scores (CnP) et les probabilités de
+scrabble (CnS) des coups d'anticipation.
 
 - **Coups** règle le nombre de coups listés. Paramètres ▸ Génération des coups
   peut en lister un nombre différent selon le nombre de lettres dans le sac.
@@ -513,8 +572,8 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 - **Coups :** combien des meilleurs coups sont simulés.
 - **Limite de temps :** en secondes, ou aucune. Sans limite, la simulation
   s'arrête d'elle-même une fois sûre du meilleur coup, ou quand vous l'arrêtez.
-- **RLAMC :** ce réglage active des parties simulées plus profondes. Voir
-  [RLAMC](#rlamc).
+- **Méthode :** comment fonctionne la simulation : MC, LAMC ou RLAMC. Voir
+  [Méthodes de simulation](#méthodes-de-simulation-mc-lamc-et-rlamc).
 
 **Plus**
 
@@ -528,38 +587,49 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
   chacun d'eux jusqu'au nombre d'itérations réglé dans Paramètres ▸ Simulation ▸
   Simuler les coups sélectionnés jusqu'à.
 - **Carte de chaleur.** Quand un coup est sélectionné, la grille montre où ses
-  parties simulées posent des lettres. **Coup** choisit le tour après le coup, et
-  **Scrabbles seulement** ne compte que les scrabbles.
+  parties simulées posent des lettres. **Coup** choisit le tour après le coup,
+  et **Scrabbles seulement** ne compte que les scrabbles. Ses couleurs sont
+  dans Paramètres ▸ Simulation.
 - **Bibliothèque d'ouvertures** (sur ordinateur). Pour le premier coup d'une
   partie, une simulation affiche des résultats simulés à l'avance quand la
   bibliothèque d'ouvertures du dictionnaire est téléchargée (le badge **Biblio**
   dans Dictionnaires). **Simuler plutôt** lance une nouvelle simulation à la
   place.
 
-### RLAMC
+### Méthodes de simulation (MC, LAMC et RLAMC)
 
-**RLAMC** (LAMC récursif) est une simulation récursive conçue pour être utilisée
-tard dans la partie.
-C'est une fonctionnalité nouvelle et expérimentale, avec de nombreux paramètres,
-dont les valeurs par défaut sont réglées pour donner les meilleures performances
-sur des positions variées.
+**Méthode**, sous le tableau de l'onglet Simulation (et Paramètres ▸
+Simulation ▸ Méthode de simulation), choisit comment fonctionne une
+simulation :
 
-Dans les parties simulées d'une simulation standard, chaque joueur joue
-simplement le meilleur coup en équité statique. Tard dans la partie, le meilleur
-coup statique est souvent mauvais, si bien que les parties simulées peuvent mal
-juger un candidat. RLAMC fait du choix de chaque joueur dans une partie simulée
-une petite recherche à part entière, menée du point de vue de ce joueur, avec les
-seules lettres qu'il peut connaître. C'est plus lent, mais ses résultats sont en
-moyenne plus fiables vers la fin de la partie.
+- **MC** (Monte Carlo) est la simulation standard, et celle par défaut. Elle
+  simule les meilleurs coups en équité statique, et dans ses parties simulées
+  chaque joueur joue simplement le meilleur coup en équité statique.
+- **LAMC** (Monte Carlo localement adaptatif) cherche d'abord parmi tous les
+  coups ceux qui méritent d'être simulés : il peut donc trouver un bon coup
+  que l'équité statique classe trop bas pour être simulé. Ses parties simulées
+  sont celles de MC.
+- **RLAMC** (Monte Carlo localement adaptatif récursif) choisit les coups à
+  simuler comme LAMC, et fait aussi du choix de chaque joueur dans une partie
+  simulée une petite recherche à part entière, menée du point de vue de ce
+  joueur, avec les seules lettres qu'il peut connaître. Tard dans la partie,
+  le meilleur coup statique est souvent mauvais, si bien que les parties
+  simulées de MC peuvent mal juger un candidat ; RLAMC est plus lent, mais ses
+  résultats sont en moyenne plus fiables vers la fin de la partie.
 
-- **Quand il est utilisé :** le réglage RLAMC de l'onglet Simulation (et
-  Paramètres ▸ Simulation ▸ Parties simulées plus profondes) va de
-  **désactivé** à **tard dans la partie** (une fois que le sac contient aussi peu
-  de lettres que vous l'avez réglé) puis à **toujours**.
-- **Temps :** RLAMC a besoin de plus de temps qu'une simulation standard pour se
-  stabiliser ; il dispose d'une limite de temps plus longue, qui lui est propre.
-- **Analyser la partie** et **le jeu de MAGPIE** ont leurs propres réglages RLAMC
-  (Paramètres ▸ Analyse), utilisés au départ tard dans la partie.
+RLAMC est une fonctionnalité nouvelle et expérimentale, avec de nombreux
+paramètres, dont les valeurs par défaut sont réglées pour donner les
+meilleures performances sur des positions variées.
+
+- **RLAMC seulement tard dans la partie :** les deux derniers choix, **MC,
+  RLAMC** et **LAMC, RLAMC**, simulent avec MC ou LAMC jusqu'à ce que le sac
+  contienne aussi peu de lettres que vous l'avez réglé, puis avec RLAMC.
+- **Temps :** RLAMC a besoin de plus de temps que les autres pour se
+  stabiliser : dans l'onglet Simulation, donnez-lui une limite de quelques
+  minutes, ou aucune. Analyser la partie et le jeu de MAGPIE ont pour lui une
+  limite de temps plus longue, qui lui est propre.
+- **Analyser la partie** et **le jeu de MAGPIE** ont leur propre méthode
+  (Paramètres ▸ Analyse) : au départ MC, puis RLAMC tard dans la partie.
 - **Paramètres ▸ RLAMC** contient les réglages détaillés, avec une colonne par
   niveau de recherche. La plupart des gens n'ont jamais besoin de les modifier.
 
@@ -579,6 +649,23 @@ lesquels son coup était un choix raisonnable.
   Inférer.
 - Les simulations utilisent l'inférence pour faire les tirages de
   l'adversaire : une bonne inférence rend donc les simulations plus précises.
+- **Inférer avec le réseau de croyances** (Paramètres ▸ Inférence, ou
+  l'interrupteur **Réseau de croyances** de l'onglet ; désactivé au départ)
+  estime avec le réseau de croyances de Zeroberry, un portage en C du réseau
+  d'int3/zeroberry par Jez Ng (poids sous licence MIT), au lieu de l'inférence
+  propre de MAGPIE. Ses poids sont pour NWL23 seulement, et viennent avec les
+  données du dictionnaire dès qu'une version des données les contient ; d'ici
+  là, la case est grisée et dit pourquoi. Une étiquette à côté du coup indique
+  qui a fait l'estimation, et pourquoi le réseau n'a pas été utilisé alors
+  qu'il était activé.
+- Après un mot non admis repris, l'onglet le nomme et montre les lettres qu'il
+  a révélées et que l'adversaire a encore, dessinées en jetons ; les tirages
+  affichent ces lettres en jetons pleins et celles qui sont supposées en
+  lettres simples. Juste après le mot non admis, rien n'est estimé sur le
+  reste du tirage : c'est une pioche au hasard (l'inférence propre de MAGPIE,
+  sans le réseau de croyances, infère à partir du mot non admis comme s'il
+  avait été accepté, et le dit). Un mot non admis resté sur la grille est
+  nommé, car l'inférence propre de MAGPIE le traite comme un coup valable.
 
 ### Menaces
 
@@ -682,16 +769,16 @@ jusqu'à la fin de la partie.
   de lettres que vous l'avez réglé, et simulée au-delà.
 - Avec le sac vide, la fin de partie est résolue.
 - Un mot non admis est analysé comme s'il avait été annulé après contestation.
-- **Vos propres analyses comptent.** Un tour que vous avez déjà simulé, ou dont
-  vous avez résolu l'avant-fin ou la fin de partie, en parcourant la partie, est
-  noté d'après votre analyse au lieu d'être analysé de nouveau, pourvu qu'elle
-  contienne le coup joué (révélations masquées ou non). Votre simulation doit être
-  à la profondeur que règle Paramètres ▸ Simulation, et votre résolution
-  d'avant-fin de partie au % de victoire.
-  **Réutiliser mes simulations**, **Réutiliser mes résolutions d'avant-fin de
-  partie** et **Réutiliser mes résolutions de fin de partie** désactivent cela
-  pour chaque type : Analyser la partie analyse alors ces tours lui-même, et son
-  analyse remplace la vôtre.
+- **Vos propres analyses comptent.** Un tour que vous avez déjà simulé, ou
+  dont vous avez résolu l'avant-fin ou la fin de partie, en parcourant la
+  partie, est noté d'après votre analyse au lieu d'être analysé de nouveau,
+  pourvu qu'elle contienne le coup joué (révélations masquées ou non). Votre
+  simulation doit être à la profondeur que règle Paramètres ▸ Simulation, et
+  votre résolution d'avant-fin de partie, avec Ignorer l'écart désactivé, doit
+  être allée à son terme. **Réutiliser mes simulations**, **Réutiliser mes
+  résolutions d'avant-fin de partie** et **Réutiliser mes résolutions de fin
+  de partie** désactivent cela pour chaque type : Analyser la partie analyse
+  alors ces tours lui-même, et son analyse remplace la vôtre.
 
 Les **notes** suivent l'échelle de Macondo, selon le % de victoire qu'un coup a
 perdu par rapport au meilleur coup trouvé, de la moins grave à la plus grave :
@@ -767,24 +854,68 @@ tirage), résout l'avant-fin de partie quand il ne reste que quelques lettres,
 et résout la fin de partie une fois le sac vide.
 
 - **Ses réglages.** Par défaut, il cherche avec les réglages d'analyse
-  (Paramètres ▸ Analyse) : le même temps par tour, le même usage de RLAMC, et les
-  mêmes résolutions d'avant-fin et de fin de partie. **MAGPIE cherche ses coups ▸
-  Avec ses propres réglages** (Paramètres ▸ Analyse ▸ Jouer contre MAGPIE) lui
-  donne les siens : son temps par simulation, avec et sans RLAMC, quand il utilise
-  RLAMC, et son temps pour une avant-fin et une fin de partie. Cela change la
-  façon de jouer de MAGPIE sans changer la façon dont les parties sont analysées.
-  Ses simulations prennent toujours leurs autres réglages (profondeur, nombre de
-  coups, inférence) dans Paramètres ▸ Simulation.
+  (Paramètres ▸ Analyse) : le même temps par tour, la même méthode de
+  simulation, et les mêmes résolutions d'avant-fin et de fin de partie.
+  **MAGPIE cherche ses coups ▸ Réglages personnalisés** (Paramètres ▸
+  Analyse ▸ Jouer contre MAGPIE) lui donne les siens : sa méthode de
+  simulation, son temps par simulation, avec et sans RLAMC, et son temps pour
+  une avant-fin et une fin de partie. Cela change la façon de jouer de MAGPIE
+  sans changer la façon dont les parties sont analysées. Ses simulations
+  prennent toujours leurs autres réglages (profondeur, nombre de coups,
+  inférence) dans Paramètres ▸ Simulation.
 - **Sans pendule**, chaque recherche dure aussi longtemps que ces réglages
   l'indiquent.
 - **Avec pendule**, MAGPIE répartit le temps de chaque coup sur sa propre
-  pendule.
-- **Mots non admis.** Avec **Ne pas signaler mes mots non admis** activé, MAGPIE
-  décide s'il conteste vos mots non admis, en jugeant d'après les lettres que vous
-  avez jouées ; il laisse un mot non admis sur la grille quand cela lui rapporte
-  davantage. Désactivez le réglage et il conteste tous les mots non admis.
+  pendule, et de ces réglages seuls comptent encore la méthode de simulation
+  et le moment où elle passe à RLAMC.
+- **Mots non admis.** Avec **Autoriser mes mots non admis** activé, MAGPIE
+  décide s'il conteste vos mots non admis, en jugeant d'après les lettres que
+  vous avez jouées ; il laisse un mot non admis sur la grille quand cela lui
+  rapporte davantage. Désactivez le réglage et il conteste tous les mots non
+  admis.
 - Le panneau Notes sert à vos propres notes sur la partie ; elles ne sont pas
   enregistrées dans le GCG.
+
+### Dispositions de grille
+
+**MAGPIEdx ▸ Dispositions de grille…** crée et modifie les grilles sur
+lesquelles une partie peut se jouer. Vos dispositions sont listées à gauche,
+après la standard.
+
+- **En commencer une :** choisissez la grille standard ou une des vôtres à
+  modifier, ou **+ Nouvelle grille vierge** pour une grille de cases
+  ordinaires.
+- **La peindre :** choisissez une case (ordinaire, lettre double, triple ou
+  quadruple, mot double, triple ou quadruple, ou bloquée) et cliquez ou
+  glissez sur la grille. **Chaque clic peint** peint aussi les images miroir
+  d'une case. **Case de départ** déplace l'★, que le premier coup doit
+  couvrir. Annuler (Ctrl+Z) retire un trait, et Effacer rend toutes les cases
+  ordinaires.
+- **Au clavier :** sur la grille, les flèches déplacent, Espace peint, et 0 à
+  8 choisissent quoi peindre.
+- **L'enregistrer :** tapez un nom (lettres, chiffres, - et \_) et cliquez sur
+  **Enregistrer**. Sous un autre nom, **Enregistrer comme nouvelle** garde
+  aussi l'ancienne. La grille standard ne peut pas être remplacée :
+  enregistrez vos modifications sous un nom à elles.
+- **Y jouer :** **Nouvelle partie dessus…**, ou choisissez-la comme Grille
+  dans Nouvelle partie…. Les nouvelles parties gardent la dernière grille
+  choisie.
+
+Aucune lettre ne va sur une case bloquée, et un mot s'y arrête comme au bord
+de la grille.
+
+Le GCG d'une partie nomme sa disposition mais ne contient pas ses cases. Si
+vous modifiez une disposition, ses parties enregistrées s'ouvrent sur la
+grille telle qu'elle est maintenant, leurs coups comptés avec elle ; si vous
+la supprimez, elles ne s'ouvriront plus tant qu'une disposition ne portera pas
+de nouveau ce nom. Pour ouvrir une telle partie sur un autre ordinateur,
+créez-y la même disposition. Les liens de partage ne valent que pour la grille
+standard.
+
+Sur ordinateur, les dispositions sont des fichiers texte dans le dossier
+`layouts` des données de l'application, et supprimer les dictionnaires
+téléchargés les conserve. Dans un navigateur, elles sont gardées avec vos
+réglages.
 
 ### Pendules
 
@@ -830,8 +961,6 @@ cliquer sur un badge manquant construit ou télécharge le fichier.
 - **Carte de mots** : rend la génération des coups et les simulations beaucoup
   plus rapides, pour un peu d'espace disque. Construite automatiquement par
   défaut.
-- **Table d'infos de tirage** : rend l'analyse un peu plus rapide dans certains
-  cas. Elle prend quelques minutes à construire et beaucoup d'espace disque.
 - **Bibliothèque d'ouvertures** : des simulations précalculées des premiers
   coups.
 - **Définitions** (Déf.) : les définitions des mots, utilisées par la Recherche

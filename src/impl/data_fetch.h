@@ -155,9 +155,12 @@ typedef bool (*data_fetch_files_progress_t)(void *context, int files_done,
                                             int64_t bytes_done);
 
 // Downloads each of `files` from `base_url` into `data_dir`, creating its
-// folders, unless the file there already has the expected SHA-256. Each is
-// checked against its size and SHA-256 and written in one step, so a failed
-// or cancelled download leaves no partial file. Pushes onto `error_stack` and
+// folders, unless the file there already has the expected SHA-256. A file
+// whose contents the data already holds, in another file of its folder or
+// one this download placed, is not downloaded: it is made a hard link to
+// that file, or a copy where hard links can't be made. Each is checked
+// against its size and SHA-256 and written in one step, so a failed or
+// cancelled download leaves no partial file. Pushes onto `error_stack` and
 // stops at the first failure or a cancel.
 void data_fetch_files(const char *base_url, const char *data_dir,
                       const DataFetchFile *files, int count,

@@ -31,6 +31,8 @@ BAIResult *bai_result_create(void) {
   BAIResult *bai_result = malloc_or_die(sizeof(BAIResult));
   cpthread_mutex_init(&bai_result->mutex);
   bai_result_reset(bai_result, 0);
+  // Nothing has run: the time stands at zero until a reset starts it.
+  ctimer_reset(&bai_result->timer);
   return bai_result;
 }
 

@@ -55,6 +55,8 @@ impl LiveGame {
 pub struct LiveStatus {
     /// The id of the game followed.
     pub game: Option<String>,
+    /// It is a contribution's to birdtest (contribute.rs), not woogles.io's.
+    pub contribution: bool,
     /// Bumped each time a follow starts or stops.
     pub generation: u64,
     pub message: String,
@@ -67,6 +69,9 @@ pub struct LiveStatus {
     pub lobby_loading: bool,
     /// Looking for the top game being played, to follow it.
     pub searching: bool,
+    /// The lexicon the game followed was found as the top game in (empty
+    /// for any); `None` for a game picked by its link or from the lobby.
+    pub top_in: Option<String>,
     /// The games the search for the top game passes over: those that ended
     /// while followed, and those that couldn't be followed.
     pub passed_over: Vec<String>,
@@ -87,6 +92,24 @@ pub fn top_game<'a>(
         .filter(|game| !passed_over.contains(&game.id))
         .filter(|game| lexicon.is_empty() || game.lexicon.eq_ignore_ascii_case(lexicon))
         .min_by_key(|game| std::cmp::Reverse(game.combined_rating()))
+}
+
+/// What the Live chip says of Keep following the top game, in `lexicon`
+/// (empty for any): that the game followed is the top game, when it was
+/// found as that (`top_in`), else that the top game comes after it, as a
+/// game picked can be in any lexicon.
+fn top_label(top_in: Option<&str>, lexicon: &str) -> String {
+    let game = if lexicon.is_empty() {
+        tr!("top game").to_string()
+    } else {
+        tr!("top {lexicon} game", lexicon)
+    };
+    if top_in == Some(lexicon) {
+        format!("· {game}")
+    } else {
+        // i18n: {game} is "top game" or "top CSW24 game", followed once the game shown ends.
+        format!("· {}", tr!("then {game}", game))
+    }
 }
 
 /// The games being played on woogles.io now, the strongest first.
@@ -142,51 +165,29 @@ pub fn woogles_game_id(text: &str) -> Option<String> {
 }
 
 impl AppState {
-    /// Follows a woogles.io game, by its link or id.
-    pub fn follow_woogles(mut self, link: &str) {
+    /// Follows a woogles.io game picked, by its link or id.
+    pub fn follow_woogles(self, link: &str) {
+        self.follow_woogles_game(link, None);
+    }
+
+    /// Follows a woogles.io game: one picked, or the top game found in the
+    /// lexicon `top_in`.
+    fn follow_woogles_game(mut self, link: &str, top_in: Option<String>) {
         let Some(id) = woogles_game_id(link) else {
             self.report(tr!("That isn't a woogles.io game's link or id."));
             return;
         };
-        // The game followed has a tab of its own, which it is shown in: the
-        // last game followed's, or an empty one, else a new one. A game of
-        // your own, one against MAGPIE or one Analyze game is going through
-        // keeps its tab. The new tab opens before the follow starts:
-        // leaving a tab stops its follow.
-        let live_tab = self.game_tabs.peek().live;
-        let followed_here = self.live.peek().tab == Some(live_tab);
-        let empty = self
-            .record
-            .peek()
-            .as_ref()
-            .is_none_or(|record| record.event_count() == 0);
-        let new_tab = self.playing_magpie() || self.reviewing_live() || !(followed_here || empty);
-        if new_tab && !self.can_change_tabs() {
-            self.note(tr!(
-                "Wait for the game to load, or MAGPIE to move, before following a game."
-            ));
+        if !self.follow_in_a_tab() {
             return;
         }
-        self.stop_following();
-        if new_tab {
-            self.new_game_tab_now();
-        }
-        // Out of a Summary tab's report, to the game.
-        {
-            let mut tabs = self.game_tabs.write();
-            let live = tabs.live;
-            tabs.shown = live;
-            tabs.touch(live);
-        }
-        // The clocks and Stop playing of a game against MAGPIE over here
-        // are no longer the game shown's.
-        self.play.set(None);
         let (mut updates, handle) = crate::platform::woogles::follow(Some(id.clone()));
         self.live_follow.set(Some(Rc::new(handle)));
         let generation = {
             let mut status = self.live.write();
             status.generation += 1;
             status.game = Some(id.clone());
+            status.top_in = top_in;
+            status.contribution = false;
             status.tab = Some(self.game_tabs.peek().live);
             status.message = tr!("Joining the game…").into();
             status.failed = false;
@@ -264,6 +265,43 @@ impl AppState {
         });
     }
 
+    /// Goes to the tab that a game followed is shown in, ending any follow:
+    /// whether it could. That is the last game followed's, or an empty one,
+    /// else a new one: a game of your own, one against MAGPIE or one Analyze
+    /// game is going through keeps its tab. The new tab opens before the
+    /// follow starts, as leaving a tab stops its follow.
+    pub(crate) fn follow_in_a_tab(mut self) -> bool {
+        let live_tab = self.game_tabs.peek().live;
+        let followed_here = self.live.peek().tab == Some(live_tab);
+        let empty = self
+            .record
+            .peek()
+            .as_ref()
+            .is_none_or(|record| record.event_count() == 0);
+        let new_tab = self.playing_magpie() || self.reviewing_live() || !(followed_here || empty);
+        if new_tab && !self.can_change_tabs() {
+            self.note(tr!(
+                "Wait for the game to load, or MAGPIE to move, before following a game."
+            ));
+            return false;
+        }
+        self.stop_following();
+        if new_tab {
+            self.new_game_tab_now();
+        }
+        // Out of a Summary tab's report, to the game.
+        {
+            let mut tabs = self.game_tabs.write();
+            let live = tabs.live;
+            tabs.shown = live;
+            tabs.touch(live);
+        }
+        // The clocks and Stop playing of a game against MAGPIE over here
+        // are no longer the game shown's.
+        self.play.set(None);
+        true
+    }
+
     /// Stops following; the game stays as it was.
     pub fn stop_following(mut self) {
         if let Some(handle) = self.live_follow.write().take() {
@@ -272,6 +310,8 @@ impl AppState {
         let mut status = self.live.write();
         status.generation += 1;
         status.game = None;
+        status.top_in = None;
+        status.contribution = false;
         status.rule = None;
         status.message.clear();
         status.failed = false;
@@ -304,7 +344,7 @@ impl AppState {
                             .map(|game| game.id.clone());
                         self.live.write().lobby = Some(games);
                         if let Some(id) = top {
-                            self.follow_woogles(&id);
+                            self.follow_woogles_game(&id, Some(lexicon));
                             return;
                         }
                         if lexicon.is_empty() {
@@ -429,11 +469,7 @@ pub fn LiveChip() -> Element {
             settings.follow_top_lexicon.clone(),
         )
     };
-    let top_label = if top_lexicon.is_empty() {
-        format!("· {}", tr!("top game"))
-    } else {
-        format!("· {}", tr!("top {lexicon} game", lexicon = top_lexicon))
-    };
+    let top_label = top_label(status.top_in.as_deref(), &top_lexicon);
     let end = state
         .record
         .read()
@@ -441,10 +477,25 @@ pub fn LiveChip() -> Element {
         .map_or(0, |record| record.event_count());
     let cursor = *state.cursor.read();
     let ahead = end.saturating_sub(cursor);
+    // A contribution's: which game or rack it is, and for a pair, its other
+    // game.
+    let (pair, shown_game) = {
+        let contributing = state.contributing.read();
+        let pair = status.contribution
+            && !status.failed
+            && contributing
+                .status
+                .follow
+                .as_ref()
+                .is_some_and(|work| work.games.len() == 2);
+        (pair, contributing.game)
+    };
     let label = if status.searching {
         tr!("Finding the top game…")
-    } else if status.failed {
+    } else if status.failed && !status.contribution {
         tr!("Live: error")
+    } else if status.ended && status.contribution {
+        tr!("No longer contributing")
     } else if status.ended {
         tr!("Game over")
     } else {
@@ -455,7 +506,22 @@ pub fn LiveChip() -> Element {
         div { class: "live-chip", role: "status",
             span { class: if status.ended || status.searching { "live-dot ended" } else { "live-dot" }, "aria-hidden": "true" }
             span { title: "{status.message}", "{label}" }
-            if follow_top && !status.searching {
+            if status.contribution && !status.ended {
+                span { class: "muted small", "· {status.message}" }
+            }
+            if pair {
+                button {
+                    class: "quiet",
+                    title: tr!("Show the pair's other game: the same tiles, with the players' seats swapped"),
+                    onclick: move |_| {
+                        let mut contributing = state.contributing;
+                        contributing.write().game = 1 - shown_game.min(1);
+                    },
+                    // i18n: a button: the other of a pair of games played with the same tiles.
+                    {tr!("Other game")}
+                }
+            }
+            if follow_top && !status.searching && !status.contribution {
                 span { class: "muted small", title: tr!("When this game ends, the top game being played then is followed"), "{top_label}" }
             }
             if ahead > 0 {
@@ -686,6 +752,17 @@ mod tests {
         assert_eq!(top(&["high"]).as_deref(), Some("tie"));
         assert_eq!(top(&["high", "tie", "low"]), None);
         assert_eq!(top_game(&[], &[], ""), None);
+    }
+
+    /// An NWL23 game picked was called the "top CSW24 game".
+    #[test]
+    fn a_game_picked_is_not_called_the_top_game() {
+        assert_eq!(top_label(Some("CSW24"), "CSW24"), "· top CSW24 game");
+        assert_eq!(top_label(None, "CSW24"), "· then top CSW24 game");
+        assert_eq!(top_label(Some(""), ""), "· top game");
+        assert_eq!(top_label(None, ""), "· then top game");
+        // The lexicon changed while the top game in another was followed.
+        assert_eq!(top_label(Some("NWL23"), "CSW24"), "· then top CSW24 game");
     }
 
     #[test]

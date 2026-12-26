@@ -199,44 +199,6 @@ fn sized(panel: PanelId, size: f64) -> Slot {
     }
 }
 
-/// The default layout's three shapes, which assets/dock.js picks among
-/// to suit the window while the layout follows it: whichever gives the
-/// board the most room with the Engine wide enough for its columns.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Arrangement {
-    /// Wide windows: the scores over the history, the Engine, the board
-    /// over the rack, and the unseen tiles over the notes.
-    Four,
-    /// Most laptops: the unseen tiles and the notes under the history,
-    /// in its column, which leaves the board and the Engine the width a
-    /// fourth column took.
-    Stacked,
-    /// Narrow, tall windows (one snapped to half the screen): the history,
-    /// unseen tiles and notes in one column, and the board, its rack and
-    /// the Engine under them in the other.
-    EngineUnder,
-}
-
-impl Arrangement {
-    pub const ALL: [Arrangement; 3] = [
-        Arrangement::Four,
-        Arrangement::Stacked,
-        Arrangement::EngineUnder,
-    ];
-
-    pub fn key(self) -> &'static str {
-        match self {
-            Arrangement::Four => "four",
-            Arrangement::Stacked => "stacked",
-            Arrangement::EngineUnder => "under",
-        }
-    }
-
-    pub fn from_key(key: &str) -> Option<Arrangement> {
-        Arrangement::ALL.into_iter().find(|each| each.key() == key)
-    }
-}
-
 /// The width the Engine panel needs for the Sim tab's default columns
 /// (#, Play, Sc, Lv, Eq, W%, and It and the plies' as the settings show
 /// them), at its text size and the column spacing, in pixels:
@@ -292,38 +254,21 @@ pub fn engine_need(settings: &crate::state::Settings) -> u32 {
 }
 
 impl Default for Layout {
-    /// From the left: the scores over the history, the engine, the board
-    /// over the rack, and the unseen tiles over the note; assets/dock.js
-    /// then picks the arrangement that suits the window.
+    /// From the left: the scores over a box of the History and Engine tabs,
+    /// the board over the rack, and the unseen tiles over the note, whatever
+    /// the window's size.
     fn default() -> Self {
-        Layout::arranged(Arrangement::Four)
-    }
-}
-
-impl Layout {
-    /// The default layout in `arrangement`, following the window.
-    pub fn arranged(arrangement: Arrangement) -> Layout {
-        // The history's column, holding the unseen tiles and the notes
-        // too: the history takes 55% of what the scores leave, the unseen
-        // tiles 25% and the notes 20%.
-        let stacked_left = Column {
-            size: 300.0,
-            slots: vec![
-                slot(PanelId::Scores),
-                sized(PanelId::History, 55.0),
-                sized(PanelId::Unseen, 25.0),
-                sized(PanelId::Notes, 20.0),
-            ],
-        };
-        let columns = match arrangement {
-            Arrangement::Four => vec![
+        Layout {
+            columns: vec![
                 Column {
-                    size: 300.0,
-                    slots: vec![slot(PanelId::Scores), slot(PanelId::History)],
-                },
-                Column {
-                    size: 440.0,
-                    slots: vec![slot(PanelId::Engine)],
+                    size: 500.0,
+                    slots: vec![
+                        slot(PanelId::Scores),
+                        Slot {
+                            panels: vec![PanelId::History, PanelId::Engine],
+                            size: None,
+                        },
+                    ],
                 },
                 Column {
                     size: 800.0,
@@ -334,73 +279,53 @@ impl Layout {
                     slots: vec![slot(PanelId::Unseen), slot(PanelId::Notes)],
                 },
             ],
-            Arrangement::Stacked => vec![
-                stacked_left,
-                Column {
-                    size: 440.0,
-                    slots: vec![slot(PanelId::Engine)],
-                },
-                Column {
-                    size: 800.0,
-                    slots: vec![slot(PanelId::Board), slot(PanelId::Rack)],
-                },
-            ],
-            Arrangement::EngineUnder => vec![
-                stacked_left,
-                Column {
-                    size: 800.0,
-                    slots: vec![
-                        slot(PanelId::Board),
-                        slot(PanelId::Rack),
-                        slot(PanelId::Engine),
-                    ],
-                },
-            ],
-        };
-        Layout {
-            columns,
             fit: true,
             hidden: Vec::new(),
         }
     }
+}
 
-    /// Which arrangement this layout is, while it still has one's shape
-    /// (its sizes and the notes' place aside): moving a panel ends that, as
-    /// dragging a divider ends following the window.
-    pub fn arrangement(&self) -> Option<Arrangement> {
-        let shape = |layout: &Layout| -> Vec<Vec<Vec<PanelId>>> {
-            layout
-                .columns
-                .iter()
-                .map(|column| {
-                    column
-                        .slots
-                        .iter()
-                        .map(|slot| slot.panels.clone())
-                        .filter(|panels| panels != &[PanelId::Notes])
-                        .collect()
-                })
-                .collect()
-        };
-        let mine = shape(self);
-        Arrangement::ALL
-            .into_iter()
-            .find(|each| shape(&Layout::arranged(*each)) == mine)
+impl Layout {
+    /// Whether this is a default from before the History and Engine tabs
+    /// shared a box, still following the window: one of the three shapes the
+    /// window's size picked among, its sizes and the notes' place aside.
+    fn is_old_default(&self) -> bool {
+        use PanelId::*;
+        let old_shapes: [&[&[PanelId]]; 3] = [
+            &[&[Scores, History], &[Engine], &[Board, Rack], &[Unseen]],
+            &[&[Scores, History, Unseen], &[Engine], &[Board, Rack]],
+            &[&[Scores, History, Unseen], &[Board, Rack, Engine]],
+        ];
+        let shape: Vec<Vec<PanelId>> = self
+            .columns
+            .iter()
+            .map(|column| {
+                column
+                    .slots
+                    .iter()
+                    .flat_map(|slot| slot.panels.iter().copied())
+                    .filter(|panel| *panel != Notes)
+                    .collect()
+            })
+            .collect();
+        let apart = self
+            .columns
+            .iter()
+            .all(|column| column.slots.iter().all(|slot| slot.panels.len() == 1));
+        self.fit && apart && old_shapes.iter().any(|old| shape == *old)
     }
 
-    /// Changes to `arrangement`, if this layout follows the window in
-    /// another: the notes stay hidden if they were. Returns whether it
-    /// changed.
-    pub fn rearrange(&mut self, arrangement: Arrangement) -> bool {
-        if !self.fit || self.arrangement().is_none_or(|each| each == arrangement) {
-            return false;
+    /// Changes a default from before the tabs shared a box to the default,
+    /// the notes staying hidden if they were. A layout of the user's own
+    /// stays.
+    pub fn replace_old_default(&mut self) {
+        if self.is_old_default() {
+            let hidden = self.notes_place() == NotesPlace::Hidden;
+            *self = Layout::default();
+            if hidden {
+                self.place_notes(NotesPlace::Hidden);
+            }
         }
-        let hidden = self.notes_place() == NotesPlace::Hidden;
-        *self = Layout::arranged(arrangement);
-        if hidden {
-            self.place_notes(NotesPlace::Hidden);
-        }
-        true
     }
 }
 
@@ -499,6 +424,8 @@ impl Layout {
                     let above = slot
                         .checked_sub(1)
                         .map(|above| &mut self.columns[column].slots[above]);
+                    // The rack's size is its height, not a share.
+                    let above = above.filter(|above| above.panels != [PanelId::Rack]);
                     if let (Some(share), Some(above)) = (share, above) {
                         if let Some(size) = above.size.as_mut() {
                             *size += share;
@@ -745,15 +672,23 @@ impl Layout {
         true
     }
 
+    /// The height the rack's divider was last dragged to, in pixels: the
+    /// least its panel is (app.rs), its tiles growing into it, in two rows
+    /// once it is tall enough for them (assets/dock.js, centerRack). It is
+    /// never shorter than its tiles need.
+    pub fn rack_height(slot: &Slot) -> Option<f64> {
+        slot.size.filter(|_| slot.panels == [PanelId::Rack])
+    }
+
     /// Each slot's CSS `flex` in its column. The rack is as tall as its
-    /// content. Another panel sized by the user keeps its weight; an unsized one that fills takes the mean of the
+    /// content, or its divider's height (rack_height). Another panel sized by the user keeps its weight; an unsized one that fills takes the mean of the
     /// sized ones' weights (or 1), and the rest are as tall as their
     /// content. A column with nothing to fill lets its last panel take the
     /// room left.
     pub fn slot_flex(column: &Column) -> Vec<String> {
-        // The rack is as tall as its tiles and arrows, whatever its divider
-        // was dragged to: shorter, it cut them off, and taller it only
-        // padded them.
+        // The rack is as tall as its tiles and arrows, or as its divider
+        // was dragged to (rack_height): it takes no share of the column,
+        // which would cut them off when the window is short.
         let rack = |slot: &Slot| slot.panels == [PanelId::Rack];
         let sized: Vec<f64> = column
             .slots
@@ -897,10 +832,6 @@ enum DockEvent {
         column: usize,
         sizes: Vec<f64>,
     },
-    /// The arrangement that suits the window better than the one shown.
-    Arrange {
-        arrangement: String,
-    },
 }
 
 /// Starts the dock module; its drags arrive here for as long as the app
@@ -937,9 +868,6 @@ pub fn run_dock(state: AppState) {
                 DockEvent::Columns { sizes } => layout.resize_columns(&sizes),
                 DockEvent::Fit { sizes } => layout.fit_columns(&sizes),
                 DockEvent::Slots { column, sizes } => layout.resize_slots(column, &sizes),
-                DockEvent::Arrange { arrangement } => {
-                    Arrangement::from_key(&arrangement).is_some_and(|each| layout.rearrange(each))
-                }
             };
             if changed {
                 settings.write().layout = layout;
@@ -971,38 +899,33 @@ mod tests {
         layout.move_panel(panel, false, target, zone, 0)
     }
 
-    /// The scores over a box of both tabs, the board over the rack, and the
-    /// unseen tiles over the note.
-    fn combined() -> Layout {
+    fn columns_of(columns: &[&[PanelId]]) -> Layout {
         Layout {
-            columns: vec![
-                Column {
-                    size: 500.0,
-                    slots: vec![
-                        slot(Scores),
-                        Slot {
-                            panels: vec![History, Engine],
-                            size: None,
-                        },
-                    ],
-                },
-                Column {
-                    size: 800.0,
-                    slots: vec![slot(Board), slot(Rack)],
-                },
-                Column {
-                    size: 200.0,
-                    slots: vec![slot(Unseen), slot(Notes)],
-                },
-            ],
+            columns: columns
+                .iter()
+                .map(|panels| Column {
+                    size: 100.0,
+                    slots: panels.iter().copied().map(slot).collect(),
+                })
+                .collect(),
             fit: true,
             hidden: Vec::new(),
         }
     }
 
+    /// The History and Engine tabs in columns of their own.
+    fn apart() -> Layout {
+        columns_of(&[
+            &[Scores, History],
+            &[Engine],
+            &[Board, Rack],
+            &[Unseen, Notes],
+        ])
+    }
+
     #[test]
     fn the_notes_go_under_the_history_or_hide_and_come_back() {
-        let mut layout = Layout::default();
+        let mut layout = apart();
         assert_eq!(layout.notes_place(), NotesPlace::UnderUnseen);
         layout.place_notes(NotesPlace::UnderHistory);
         assert_eq!(layout.notes_place(), NotesPlace::UnderHistory);
@@ -1022,9 +945,9 @@ mod tests {
         assert_eq!(kept, layout);
         assert!(layout.find(Notes).is_none());
         layout.place_notes(NotesPlace::UnderUnseen);
-        assert_eq!(layout, Layout::default());
+        assert_eq!(layout, apart());
         // With the History tab in a box with the Engine's, under that box.
-        let mut layout = combined();
+        let mut layout = Layout::default();
         layout.place_notes(NotesPlace::UnderHistory);
         assert_eq!(layout.notes_place(), NotesPlace::UnderHistory);
         assert_eq!(layout.clone().sanitized(), layout);
@@ -1032,7 +955,11 @@ mod tests {
 
     #[test]
     fn hidden_notes_give_their_share_to_the_unseen_tiles_and_take_it_back() {
-        let stacked = Layout::arranged(Arrangement::Stacked);
+        let mut stacked =
+            columns_of(&[&[Scores, History, Unseen, Notes], &[Engine], &[Board, Rack]]);
+        for (slot_idx, size) in [(1, 55.0), (2, 25.0), (3, 20.0)] {
+            stacked.columns[0].slots[slot_idx].size = Some(size);
+        }
         let sizes = |layout: &Layout| -> Vec<Option<f64>> {
             layout.columns[0]
                 .slots
@@ -1053,33 +980,33 @@ mod tests {
     }
 
     #[test]
-    fn the_default_shows_every_panel_once_with_the_tabs_apart() {
+    fn the_default_shows_every_panel_once_with_the_tabs_in_one_box() {
         let layout = Layout::default();
         assert_eq!(layout.clone().sanitized(), layout);
         assert_eq!(
             panels(&layout),
             vec![
-                vec![vec![Scores], vec![History]],
-                vec![vec![Engine]],
+                vec![vec![Scores], vec![History, Engine]],
                 vec![vec![Board], vec![Rack]],
                 vec![vec![Unseen], vec![Notes]],
             ]
         );
-        assert!(layout.tabs_apart());
-        assert!(!combined().tabs_apart());
-        assert_eq!(combined().sanitized(), combined());
+        assert!(layout.fit);
+        assert!(!layout.tabs_apart());
+        assert!(apart().tabs_apart());
+        assert_eq!(apart().sanitized(), apart());
     }
 
     #[test]
     fn a_layout_missing_a_panel_is_replaced_by_the_default() {
-        let mut layout = combined();
+        let mut layout = Layout::default();
         layout.columns[0].slots.pop();
         assert_eq!(layout.sanitized(), Layout::default());
-        let mut doubled = combined();
+        let mut doubled = Layout::default();
         doubled.columns[1].slots.push(slot(Board));
         assert_eq!(doubled.sanitized(), Layout::default());
         // Only tabs share a box.
-        let mut mixed = combined();
+        let mut mixed = Layout::default();
         mixed.columns[1].slots.pop();
         mixed.columns[0].slots[1].panels.push(Rack);
         assert_eq!(mixed.sanitized(), Layout::default());
@@ -1116,7 +1043,7 @@ mod tests {
 
     #[test]
     fn panels_move_above_and_below_others() {
-        let mut layout = combined();
+        let mut layout = Layout::default();
         assert!(moved(&mut layout, Rack, Scores, Zone::Above));
         assert_eq!(
             panels(&layout)[..2],
@@ -1137,7 +1064,7 @@ mod tests {
 
     #[test]
     fn a_panel_dropped_at_a_side_makes_a_column_and_empty_columns_go() {
-        let mut layout = combined();
+        let mut layout = Layout::default();
         assert!(moved(&mut layout, Rack, Board, Zone::Left));
         assert_eq!(
             panels(&layout)[..3],
@@ -1163,7 +1090,7 @@ mod tests {
 
     #[test]
     fn a_tab_dragged_out_makes_a_box_of_its_own() {
-        let mut layout = combined();
+        let mut layout = Layout::default();
         // Engine to a new column right of the board.
         assert!(layout.move_panel(Engine, true, Board, Zone::Right, 0));
         assert_eq!(
@@ -1190,7 +1117,7 @@ mod tests {
 
     #[test]
     fn a_tab_splits_off_its_own_box() {
-        let mut layout = combined();
+        let mut layout = Layout::default();
         assert!(layout.move_panel(History, true, History, Zone::Below, 0));
         assert_eq!(
             panels(&layout)[0],
@@ -1202,7 +1129,7 @@ mod tests {
 
     #[test]
     fn tabs_join_other_boxes_and_reorder() {
-        let mut layout = combined();
+        let mut layout = Layout::default();
         assert!(layout.move_panel(Engine, true, Board, Zone::Right, 0));
         // Back beside History, first.
         assert!(layout.move_panel(Engine, true, History, Zone::Tabs, 0));
@@ -1223,9 +1150,9 @@ mod tests {
         assert!(!moved(&mut layout, History, Board, Zone::Tabs));
         assert!(!moved(&mut layout, Notes, History, Zone::Tabs));
         assert_eq!(layout.clone().sanitized(), layout);
-        // The default's lone boxes join, the one dropped on the other's
-        // middle going after its tab.
-        let mut apart = Layout::default();
+        // Lone boxes join, the one dropped on the other's middle going
+        // after its tab.
+        let mut apart = apart();
         assert!(apart.move_panel(Engine, false, History, Zone::Tabs, 1));
         assert_eq!(panels(&apart)[0], vec![vec![Scores], vec![History, Engine]]);
         assert_eq!(apart.columns.len(), 3);
@@ -1270,7 +1197,7 @@ mod tests {
 
     #[test]
     fn a_layout_saved_with_boxes_reads_back() {
-        let mut layout = combined();
+        let mut layout = Layout::default();
         assert!(layout.move_panel(Engine, true, Board, Zone::Right, 0));
         #[derive(Deserialize)]
         struct Saved {
@@ -1287,7 +1214,7 @@ mod tests {
 
     #[test]
     fn a_lone_panel_dropped_beside_itself_stays() {
-        let mut layout = combined();
+        let mut layout = Layout::default();
         assert!(moved(&mut layout, Rack, Board, Zone::Right));
         let before = layout.clone();
         assert!(!moved(&mut layout, Rack, Board, Zone::Right));
@@ -1297,7 +1224,7 @@ mod tests {
 
     #[test]
     fn resizing_sets_every_size_or_none() {
-        let mut layout = combined();
+        let mut layout = Layout::default();
         assert!(layout.resize_slots(0, &[120.0, 600.0]));
         assert_eq!(layout.columns[0].slots[0].size, Some(120.0));
         assert!(!layout.resize_slots(0, &[120.0]));
@@ -1308,7 +1235,7 @@ mod tests {
 
     #[test]
     fn columns_follow_the_window_until_a_divider_is_dragged() {
-        let mut layout = combined();
+        let mut layout = Layout::default();
         assert!(layout.fit);
         assert!(layout.fit_columns(&[640.0, 900.0, 200.0]));
         assert_eq!(layout.columns[1].size, 900.0);
@@ -1335,7 +1262,7 @@ mod tests {
         // The unseen tiles reach halfway down the window, whatever tiles
         // are left; the note takes the rest.
         assert_eq!(
-            Layout::slot_flex(&layout.columns[3]),
+            Layout::slot_flex(&layout.columns[2]),
             vec![
                 "0 0 max(80px, calc(50vh - var(--stack-top, 0px) - 4px))",
                 "1 1 0px"
@@ -1368,50 +1295,41 @@ mod tests {
     }
 
     #[test]
-    fn each_arrangement_shows_every_panel_and_is_known_by_its_shape() {
-        for arrangement in Arrangement::ALL {
-            let layout = Layout::arranged(arrangement);
-            assert_eq!(layout.clone().sanitized(), layout);
-            assert_eq!(layout.arrangement(), Some(arrangement));
-            assert!(layout.fit);
+    fn an_old_default_becomes_the_default_and_a_layout_of_ones_own_stays() {
+        let stacked: &[PanelId] = &[Scores, History, Unseen, Notes];
+        let old = [
+            apart(),
+            columns_of(&[stacked, &[Engine], &[Board, Rack]]),
+            columns_of(&[stacked, &[Board, Rack, Engine]]),
+        ];
+        for mut layout in old {
+            let mut hidden = layout.clone();
+            // As the window sized it.
+            assert!(layout.fit_columns(&vec![321.0; layout.columns.len()]));
+            layout.replace_old_default();
+            assert_eq!(layout, Layout::default());
+            // The notes stay hidden.
+            hidden.place_notes(NotesPlace::Hidden);
+            hidden.replace_old_default();
+            assert_eq!(hidden.notes_place(), NotesPlace::Hidden);
+            assert!(!hidden.tabs_apart());
+            assert_eq!(hidden.clone().sanitized(), hidden);
         }
-        // Sizes and the notes' place aside.
-        let mut resized = Layout::arranged(Arrangement::Stacked);
-        resized.columns[0].size = 412.0;
-        resized.place_notes(NotesPlace::Hidden);
-        assert_eq!(resized.arrangement(), Some(Arrangement::Stacked));
-        // A panel moved is the user's layout.
-        let mut moved = Layout::default();
+        // A divider dragged, or a panel moved: the user's own.
+        let mut resized = apart();
+        assert!(resized.resize_columns(&[300.0, 400.0, 900.0, 200.0]));
+        let mut moved = apart();
         assert!(moved.move_panel(Unseen, false, Engine, Zone::Below, 0));
-        assert_eq!(moved.arrangement(), None);
+        for own in [resized, moved] {
+            let mut kept = own.clone();
+            kept.replace_old_default();
+            assert_eq!(kept, own);
+        }
     }
 
     #[test]
-    fn the_layout_changes_arrangement_only_while_it_follows_the_window() {
-        let mut layout = Layout::default();
-        layout.place_notes(NotesPlace::Hidden);
-        assert!(layout.rearrange(Arrangement::EngineUnder));
-        assert_eq!(layout.arrangement(), Some(Arrangement::EngineUnder));
-        // The notes stay hidden.
-        assert_eq!(layout.notes_place(), NotesPlace::Hidden);
-        assert!(!layout.rearrange(Arrangement::EngineUnder));
-        // A divider dragged: it stays as set.
-        assert!(layout.resize_columns(&[300.0, 900.0]));
-        assert!(!layout.rearrange(Arrangement::Four));
-        // A panel moved: so does it.
-        let mut moved = Layout::default();
-        assert!(moved.move_panel(Unseen, false, Engine, Zone::Below, 0));
-        assert!(!moved.rearrange(Arrangement::Stacked));
-    }
-
-    #[test]
-    fn the_history_column_splits_and_the_board_tops_the_engine() {
-        let stacked = Layout::arranged(Arrangement::Stacked);
-        assert_eq!(
-            Layout::slot_flex(&stacked.columns[0]),
-            vec!["0 1 auto", "55 55 0px", "25 25 0px", "20 20 0px"]
-        );
-        let under = Layout::arranged(Arrangement::EngineUnder);
+    fn the_board_tops_an_engine_under_it() {
+        let under = columns_of(&[&[Scores, History], &[Board, Rack, Engine]]);
         assert_eq!(
             Layout::slot_flex(&under.columns[1]),
             vec!["0 0 var(--board-panel-h, 60%)", "0 0 auto", "1 1 0px"]

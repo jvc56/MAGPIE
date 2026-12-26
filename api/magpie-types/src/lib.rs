@@ -19,20 +19,21 @@ pub use analysis::{
     AnalysisEvent, AnalysisRequest, AnalysisResult, AnalysisSnapshot, BagMeasures, ChallengeParams,
     ChallengeVerdict, ChooseClock, ChooseParams, ChosenMove, EndgameLine, EndgameMove,
     EndgameParams, EndgameStatus, EngineOptions, HeatMap, HeatMapPly, InferParams, Inference,
-    InferenceSummary, InferredLeave, InferredTiles, LetterOdds, PegDrawProgress, PegOutcome,
-    PegOutcomes, PegParams, PegPlay, PegPlayProgress, PegStatus, PegWorking, PlyStat,
+    InferenceSource, InferenceSummary, InferredLeave, InferredTiles, LetterOdds, PegDrawProgress,
+    PegOutcome, PegOutcomes, PegParams, PegPlay, PegPlayProgress, PegStatus, PegWorking, PlyStat,
     SimAdjustment, SimParams, SimPlay, SolvedLine,
 };
 pub use config::{EngineBudget, EngineConfig, PoolShift, TablePolicy};
 pub use data::{
-    BookDownload, CommandStatus, DataFile, DataManifest, DownloadStatus, ManifestBook,
-    ManifestError, ManifestLexicon, ManifestStatus, Tarball, WordmapStatus, DATA_MANIFEST_FORMAT,
+    BookDownload, CommandStatus, ContributeStatus, ContributeTask, DataFile, DataManifest,
+    DownloadStatus, FollowedGame, FollowedPlay, FollowedWork, ManifestBook, ManifestError,
+    ManifestLexicon, ManifestStatus, Tarball, WordmapStatus, DATA_MANIFEST_FORMAT,
     DATA_RELEASES_URL, LATEST_DATA_MANIFEST_URL,
 };
 pub use error::EngineError;
 pub use game::{
     ChallengeRule, EventSummary, GameAction, GameRecord, GameUpdate, GcgHeader, HeaderPlayer,
-    PositionSnapshot,
+    PhonyTilesHeld, PositionSnapshot,
 };
 pub use letters::{display_letter, join_letters, split_letters};
 pub use lexicon::{Distribution, DistributionLetter, LexiconInfo, LookedUpWord, WordLookup};
@@ -40,7 +41,9 @@ pub use moves::{
     display_move_text, engine_move_text, move_key, placement_text, typed_placement_squares,
     typed_placement_tiles, Direction, GenOpts, Move, MoveKey, MoveKind, TypedMove,
 };
-pub use position::{BoardLayout, Bonus, Position, PositionError, Tile};
+pub use position::{
+    BoardLayout, Bonus, LayoutInfo, Position, PositionError, Tile, MAX_LAYOUT_NAME, STANDARD_LAYOUT,
+};
 pub use share::{
     read_shared_link, share_profile, shareable_distribution, valid_share_token, ShareKind,
     SharedLink, MAX_SHARE_TOKEN, SHARE_SITE,

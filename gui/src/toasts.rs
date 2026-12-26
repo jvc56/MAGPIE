@@ -383,7 +383,7 @@ fn BuildMeter(progress: BuildProgress) -> Element {
         .wordmap_build
         .read()
         .as_ref()
-        .filter(|status| status.lexicon == build.lexicon && status.table != "rit")
+        .filter(|status| status.lexicon == build.lexicon)
         .map(|status| status.fraction());
     let label = tr!("Building the {lexicon} word map", lexicon = build.lexicon);
     match build.ended {

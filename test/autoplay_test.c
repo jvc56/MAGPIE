@@ -3,7 +3,6 @@
 #include "../src/compat/cfile.h"
 #include "../src/def/autoplay_defs.h"
 #include "../src/def/pat_defs.h"
-#include "../src/def/players_data_defs.h"
 #include "../src/ent/autoplay_results.h"
 #include "../src/ent/bai_sched_stats.h"
 #include "../src/ent/data_filepaths.h"
@@ -12,7 +11,6 @@
 #include "../src/ent/klv.h"
 #include "../src/ent/pat.h"
 #include "../src/ent/pat_file.h"
-#include "../src/ent/players_data.h"
 #include "../src/impl/autoplay.h"
 #include "../src/impl/config.h"
 #include "../src/impl/move_gen.h"
@@ -24,7 +22,6 @@
 #include "test_constants.h"
 #include "test_platform.h"
 #include "test_util.h"
-#include "wmp_move_gen_test.h"
 #include <assert.h>
 #include <inttypes.h>
 #include <stdint.h>
@@ -138,24 +135,10 @@ void test_autoplay_leavegen(void) {
       config_create_or_die("set -lex CSW21_ab -ld english_ab -wmp false -s1 "
                            "equity -s2 equity -r1 best -r2 "
                            "best -numplays 1 -threads 1");
-  PlayersData *players_data = config_get_players_data(ab_config);
 
   // The minimum leave count should be achieved quickly, so if this takes too
   // long, we know it failed.
-  // CSW21_ab has no RIT. Pretend one was enabled by an earlier command and
-  // verify that leavegen goes without it rather than attempting to load it.
-  // The setting itself stands for later commands.
-  players_data_set_use_when_available(players_data, PLAYERS_DATA_TYPE_RIT, 0,
-                                      true);
-  players_data_set_use_when_available(players_data, PLAYERS_DATA_TYPE_RIT, 1,
-                                      true);
   load_and_exec_config_or_die_timed(ab_config, "leavegen 1 0 -seed 3", 60);
-  assert(!players_data_get_rack_info_table(players_data, 0));
-  assert(!players_data_get_rack_info_table(players_data, 1));
-
-  // Explicit shared and per-player RIT options are also ignored by leavegen.
-  load_and_exec_config_or_die_timed(ab_config, "leavegen 1 0 -seed 3 -rit true",
-                                    60);
 
   // Load known-good later-generation outputs. This exercises the full
   // generation boundary: generation 1 primes MoveGen's leave caches,
@@ -168,8 +151,7 @@ void test_autoplay_leavegen(void) {
   char *expected_gen_3_csv = get_string_from_file_or_die(
       "./test/fixtures/leavegen_CSW21_ab_gen_3.csv");
 
-  load_and_exec_config_or_die_timed(
-      ab_config, "leavegen 1,2,1 0 -seed 3 -rit1 true -rit2 true", 60);
+  load_and_exec_config_or_die_timed(ab_config, "leavegen 1,2,1 0 -seed 3", 60);
 
   char *actual_gen_2_csv = get_string_from_file_or_die(gen_2_csv_filename);
   char *actual_gen_3_csv = get_string_from_file_or_die(gen_3_csv_filename);
@@ -179,9 +161,6 @@ void test_autoplay_leavegen(void) {
   free(actual_gen_3_csv);
   free(expected_gen_2_csv);
   free(expected_gen_3_csv);
-
-  assert(!players_data_get_rack_info_table(players_data, 0));
-  assert(!players_data_get_rack_info_table(players_data, 1));
 
   config_destroy(ab_config);
 }
@@ -502,54 +481,6 @@ void test_autoplay_wmp_correctness(void) {
   string_list_destroy(wmp_files);
   string_list_destroy(lex_names);
   error_stack_destroy(error_stack);
-}
-
-void test_autoplay_rit_correctness(void) {
-  // Fast, exact check first: the RIT-backed and plain move generators must
-  // produce identical move lists. Runs here because this shard is where the
-  // TWL98 RIT exists, and it must run before the cleanup below removes it.
-  test_rit_movegen_equality();
-  test_rit_toggle_subrack_cache();
-
-  // Build a RIT for TWL98 using the release binary (fast), then run
-  // game pairs under ASAN where player 1 uses RIT and player 2 does not.
-  // Any divergence means the RIT changed move selection.
-  const char *lex = "TWL98";
-  const int num_pairs = 5000;
-
-  // The RIT must be pre-built before running this test. On CI, the
-  // release binary builds it. Locally: run
-  //   echo "convert klvwmp2rit TWL98" | ./bin/magpie "set -lex TWL98 -wmp true
-  //   -rit false"
-  printf("Running %d game pairs with RIT correctness check for %s...\n",
-         num_pairs, lex);
-  (void)fflush(stdout);
-
-  // Run game pairs: player 1 uses RIT, player 2 does not.
-  Config *c = config_create_or_die(
-      "set -lex TWL98 -s1 equity -s2 equity -r1 all -r2 all "
-      "-numplays 1 -gp true -w1 true -w2 true "
-      "-rit1 true -rit2 false -threads 4");
-  load_and_exec_config_or_die(c, "autoplay games 5000 -seed 42 -gp true");
-
-  char *res =
-      autoplay_results_to_string(config_get_autoplay_results(c), false, true);
-  const char *expected_zero = "autoplay games 0";
-  if (!has_substring(res, expected_zero)) {
-    (void)fprintf(stderr, "RIT autoplay divergence detected for %s:\n%s\n", lex,
-                  res ? res : "(no output)");
-    assert(false);
-  }
-  free(res);
-  config_destroy(c);
-
-  // Clean up the RIT file.
-  char *rit_path =
-      get_formatted_string("%s/lexica/%s.rit", DEFAULT_TEST_DATA_PATH, lex);
-  (void)remove(rit_path);
-  free(rit_path);
-
-  printf("RIT correctness: PASSED (%d game pairs, 0 divergent)\n", num_pairs);
 }
 
 void test_autoplay_sim(void) {

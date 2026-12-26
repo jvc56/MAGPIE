@@ -29,15 +29,9 @@ The window opens maximized (restored, 1440 by 960), its title the game's
 file and players, with * while it has changes not saved; on Linux under
 Wayland the title bar GTK draws is kept in step too.
 
-The panels start in one of three arrangements, whichever gives the board
-the most room in the window (four columns winning a near tie): four
-columns, from the left the scores over the history, the engine, the board
-over the rack, and the unseen tiles over the note; three, with the unseen
-tiles and the note under the history (the column split 55/25/20); or, in
-a narrow, tall window, two, with the engine under the board and the rack,
-at least 280 pixels tall. While the layout is one of these and follows the
-window, resizing the window moves it to another as the board's room
-changes. The panels
+The panels start in three columns, whatever the window's size: from the
+left the scores over one box with the History and Engine tabs, the board
+over the rack, and the unseen tiles over the note. The panels
 can be dragged by the grip in their corner (⠿) to another place and resized
 by the dividers between them (the rack's panel stays as tall as the rack
 and its arrows, whatever its divider is dragged to); Settings ▸ Appearance ▸
@@ -56,7 +50,7 @@ joins them, where the line shows; a box dragged by its grip onto another
 box's tabs, or onto the middle of a box of one tab, joins them too. A box
 of one tab shows no tab, only its grip. Each box shows the one of its tabs
 selected last.
-When the window is too narrow for every column of a layout of your own
+When the window is too narrow for every column
 beside the board (about 400
 pixels of squares, and for each other column the least its panels need:
 360 for the engine, 260 for the history, 200 for the note), the columns
@@ -83,7 +77,8 @@ out (EEEEEEE), each letter with its count (E 7), or the whole tile set,
 the tiles seen greyed out. Hide the unseen tiles (Settings ▸ Appearance,
 off at first) takes their panel out of the window, for tracking them
 yourself (and a column that held nothing else). The rack has four buttons either side: Start,
-Back, Shuffle and Return tiles (which also puts the rack in order, so it
+Back, Shuffle and Return tiles (which takes back the tiles put down, or
+an entered play's, and puts the rack in order, so it
 is there with no tiles on the board too), then Type the rack, Random rack, Forward
 and End. In a game against MAGPIE the rack is the one dealt, and neither
 types nor draws another. With its panel right over or under the board, the rack is
@@ -152,7 +147,7 @@ Game, Save and share, Analysis (where Reopen summary has the last closed,
 and Older summaries the others) and MAGPIE. On macOS the menus are in the
 menu bar at the top of the screen instead, and the top row starts at Load
 (src/menus.rs, src/platform/native_menu.rs): the MAGPIEdx menu has About
-MAGPIE, Check for updates…, Settings… (⌘,), Lexicons…, Reset…, the system's
+MAGPIE, Check for updates…, Settings… (⌘,), Lexicons…, Board layouts…, Reset…, the system's
 Services, Hide and Show All, and Quit MAGPIEdx; File has the Game, Save and
 share and Analysis items; Edit the system's Undo, Redo, Cut, Copy, Paste and
 Select All, for text boxes; View Anagram Search… and Zen mode (checked while
@@ -169,7 +164,7 @@ start when Settings ▸ Session says to; its banner's Update now downloads
 the installer for this system to Downloads with its progress shown, then
 opens it (on Windows, MAGPIE quits so it can install), and What's new
 opens the release's notes. Help ▸ About gives the version,
-with links to MAGPIE on GitHub and to this README.
+with a link to MAGPIE on GitHub.
 
 There are two tabs, each in a box of its own until dragged together:
 History, the game's moves and its analysis; and Engine, the analyses of the
@@ -434,8 +429,9 @@ counted, and Ctrl+T commits the top play: the endgame or PEG solve's, else
 the sim's, else the move list's. A candidate's score shows on the first square of its word.
 Moves' and Sim's settings are small fields under the results
 (Plies, Plays, and the time limit in seconds, 0 for none), each kept on
-Enter or when left, with Escape putting it back; RLAMC is a pill, green
-when on, that goes from off to the late game (bag ≤ 14 at first) to always. Clear list empties the move list until Generate (Ctrl+G) lists it
+Enter or when left, with Escape putting it back; Method chooses how a sim
+works: MC, LAMC, RLAMC, or MC or LAMC with RLAMC late in the game (bag ≤ 14
+at first). Clear list empties the move list until Generate (Ctrl+G) lists it
 again. Filter, beside More in Moves, Sim and Endgame or PEG, or Ctrl+H
 (⌃H on a Mac, where ⌘H hides the app),
 opens a box over the list, hidden until then, that keeps the plays its
@@ -477,7 +473,11 @@ Simulation ▸ Order the plays by orders them by win % or equity instead,
 and BU in Settings ▸ Move generation ▸ Columns shown (off at first) adds
 it as a column, a percentage with its margin. Columns shown has every
 column of the Sim list but the play's: It, and each ply's score (PnS)
-and bingo chance (PnB), which it hides apart, among them. Its bar's Sim to button
+and bingo chance (PnB), which it hides apart, among them. A heading
+dragged (assets/column-drag.js) or its right-click menu moves a column of
+the Moves and Sim lists, which share one order, or hides it; the hidden
+ones are listed under the lists, to show again (src/play_columns.rs).
+Under the Sim tab, the plays picked have a bar whose Sim to button
 sims the plays selected on to the iterations a play Settings ▸ Simulation
 ▸ Sim selected plays to says (10,000), taking them in turn; when one of
 them has that many already, the button offers the least multiple of it past
@@ -560,7 +560,7 @@ a clock that reaches 0:00 loses). New game sets these, as Settings does.
 A game lost on time ends with a row across the history (Ann lost on
 time, −10:00 on the clock), and its score cards say Winner and Lost on
 time whatever the scores; a finished game's cards keep its clocks as
-they stopped. With Don't mark my phonies (on at first; not under the
+they stopped. With Allow user phonies (on at first; not under the
 void rule, which refuses phonies) nothing says a play of yours is a
 phony, not the Moves tab either: MAGPIE decides whether to challenge it,
 as its play chooser judges, knowing only the tiles you played, and lets
@@ -642,7 +642,8 @@ dice beside the rack (Ctrl+Shift+R) draws a random rack from the tiles not on th
 board (and with Settings ▸ Game setup ▸ Draw a random rack after each
 commit on, each commit draws the next player's, when the record has none:
 what they kept from their last move, when the record has the rack they
-played it from, and random tiles for the rest),
+played it from, and random tiles for the rest; neither draw takes the tiles
+the opponent is known to hold from a phony they took back),
 and the pencil (Ctrl+R) opens the box to type the rack in,
 its letters selected. Load, in the top row right of Help (first in it on macOS), loads the game in the box beside it (or Enter there) as the
 command line's `load` does, from a cross-tables or Woogles game's id or
@@ -652,9 +653,10 @@ sites read its files), or a GCG or CGP file's path (desktop only); a CGP pasted 
 of the window, one at a time, until closed (OK, Enter or Escape), and the
 keyboard then goes back where it was. The Settings window's RLAMC section has
 every RLAMC setting, a column per level of search; Settings ▸ Simulation ▸
-Deeper rollouts (RLAMC) has a sim use it never, in the late game (with
-up to so many tiles in the bag) or always, and the Sim tab's pill does the
-same. Analyze game has its own (Settings ▸ Analysis). [SETTINGS.md](SETTINGS.md) lists every MAGPIE setting and where the GUI
+Sim method has a sim use MC, LAMC or RLAMC, or RLAMC only in the late game
+(with up to so many tiles in the bag), and the Sim tab's Method does the
+same. RLAMC turns on both the engine's `-lamc` and `-rlamc`. Analyze game and
+MAGPIE's play have their own (Settings ▸ Analysis). [SETTINGS.md](SETTINGS.md) lists every MAGPIE setting and where the GUI
 has it.
 
 The Endgame tab lists as many lines as Lines shown asks for, while the
@@ -785,8 +787,8 @@ under it at first, a shade apart, unless set to go plain and unlabelled
 under it), and a shown bonus label stays as it is, in black or white to
 read on it. Ply says which turn after the
 play (1, the reply), and Bingos only counts only the bingos played at
-that ply, not every move. Its settings choose the
-ramp's two colors (Settings ▸ Appearance ▸ Colors has them too) and give
+that ply, not every move. Settings ▸ Simulation has the
+ramp's two colors, and the heat map's settings give
 the hottest square's share of the rollouts at that ply. The Infer tab heads its inference with the move inferred as the history
 writes it, "13C FEE · 26" (exch 3 for an exchange), and how many racks
 were found that it could have come from, "14,950 racks found". Its Letters kept table gives each letter the chance it was kept, the chance for a random draw, and a Diff column, the chance kept less a
@@ -812,7 +814,7 @@ in the order Settings ▸ Appearance ▸ Rack order gives (alphabetical at
 first; or vowels, or consonants, first, each alphabetical), with blanks
 last or first as Blanks on the rack says. A new rack shows in that order;
 one shuffled, sorted or dragged keeps its order until the rack changes.
-Clicking rack tiles picks them, numbered when there are several: each
+Clicking rack tiles picks them, in the order clicked: each
 square clicked then takes the next, and the ⇄ button that takes Type the
 rack's place while tiles are picked (Ctrl+X) puts their exchange in
 the Moves list; its tooltip says what the exchange keeps, and with fewer
@@ -850,7 +852,8 @@ Follow the top game follows the game being played whose players' ratings
 add up to the most, in the lexicon Top game in names (any lexicon at
 first), and with Keep following the top game ticked (off at first) a game
 that ends gives way at once to the top game being played then, and so on,
-"· top game" in the Live chip; a game that can't be followed (one in a
+"· top game" in the Live chip ("· then top game" while the game followed is
+one you picked, not the top game); a game that can't be followed (one in a
 lexicon not installed, say) is passed over for the next, and with no other
 game being played the lobby is read again every 30 seconds. A game
 followed is shown in a tab of its own, brought to the front from any other
@@ -886,14 +889,21 @@ many as Settings ▸ Streaming ▸ Results image says (5 at first), with a
 sim's mean score, or score and bingo %, at each ply under each play if
 asked, and the endgame plays' lines and the pre-endgame's best play's
 draws unless turned off; with nothing to show (or the scores edited) it
-is a blank strip. The Lexicons window
+is a blank strip. MAGPIEdx ▸ Board layouts… (`src/board_layouts.rs`) makes
+and changes the boards games are played on: each square plain, a double,
+triple or quadruple letter or word, or a brick, and which is the start.
+The engine keeps them as layout files (`layouts` in the first data folder,
+which the command line's `-bdn` reads too), and in a browser the app keeps
+them and hands them to the engine as it starts. New game… picks one. A
+game's GCG names its layout, and the engine sends that board with the game,
+which the board, its picture and the kept analyses go by. The Lexicons window
 lists the lexica by language, the newest editions first and the older ones
 after them. The round button by a downloaded lexicon's name chooses the
 default lexicon, the one new games use, and games and positions
 opened without a lexicon of their own; the default's row says Default, and
 Settings ▸ Game names it, with Change in Lexicons…. A lexicon not yet downloaded has its download
-button and size; a downloaded one has four badges: Word map, Rack info,
-Book and Defs. A badge is green when its file is there, a dashed button
+button and size; a downloaded one has three badges: Word map, Book and
+Defs. A badge is green when its file is there, a dashed button
 that builds, downloads or imports it when not, amber when out of date,
 and filled as it builds or downloads, with × to stop that. The lexica,
 which edition of each list is the newest, their files and their books are
@@ -910,8 +920,8 @@ the new one in its place. The web app reads the manifest of the data its
 site serves, so it has a new release's lexica once the site is deployed
 again. The ⋯ at a
 row's end lists the lexicon's files in your data folder with their sizes,
-each with Delete and the space it frees: word map, rack info table,
-opening book, definitions; what came with MAGPIE isn't listed, since it
+each with Delete and the space it frees: word map, opening book,
+definitions; what came with MAGPIE isn't listed, since it
 stays. The engine lets go of a file before it is deleted, so its space
 comes back at once. Under them, Delete all of these (and with them the
 lexicon itself, when you downloaded it) takes a second click to confirm,
@@ -937,8 +947,8 @@ another build runs has its lexicon's built after it. In a browser, Use word maps
 a phone or tablet, and builds and uses them for English lexica. Import a word list… builds a lexicon from a text file of a
 word a line (anything after a line's first word is left out): it is given
 a name, a language, and the lexicon of that language whose leaves it plays
-with, and then has a row like any lexicon's, to build its word map and
-rack info table. On desktop CSW24, NWL23 and WOW24 come with
+with, and then has a row like any lexicon's, to build its word map. On
+desktop CSW24, NWL23 and WOW24 come with
 definitions: MAGPIE-DATA's (its defs folder, github.com/jvc56/MAGPIE-DATA;
 about 18, 11 and 10 MB) download by themselves, once, when MAGPIE first
 finds the lexicon (tried again at the next start if it couldn't). An older
@@ -954,6 +964,17 @@ shows their definitions in a popover at that square, once the game is
 over, or during it too, as Settings ▸ Game setup ▸ Show definitions says
 (or never). Escape or a click elsewhere closes it; the row's ⋯ forgets
 the definitions.
+
+On desktop, MAGPIEdx ▸ Contribute to birdtest… runs the command line's
+`contribute` in an engine process of its own (contribute.rs), so the app's
+engine, its analysis and a crash in either stay apart. It is given a
+contribute.txt in the app's folder, which holds the API key and the threads
+(as many as the app's engine uses, unless its dialog says another number);
+the key goes nowhere else. The engine records a game, a pair or an opening
+rack only when the board asks for the next (`contributeStatus` with `seen`,
+src/impl/task_watch.h), whole, so the board can show it at a pace to watch
+while the run goes on. Following uses the Live chip and its tab, as a
+woogles.io game does.
 
 MAGPIEdx ▸ Anagram Search… (Ctrl+D) lists the words the letters typed (?
 or . a blank) spell in the game's lexicon, or another picked beside the

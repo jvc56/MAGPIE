@@ -6,10 +6,10 @@
 #include "../compat/cpthread.h"
 #include "../compat/cpthread_defs.h"
 #include "../compat/ctime.h"
-#include "../compat/endian_conv.h"
 #include "../compat/memory_info.h"
 #include "../def/autoplay_defs.h"
 #include "../def/bai_defs.h"
+#include "../def/belief_defs.h"
 #include "../def/board_defs.h"
 #include "../def/builder_defs.h"
 #include "../def/config_defs.h"
@@ -86,6 +86,7 @@
 #include "../util/string_util.h"
 #include "analyze.h"
 #include "autoplay.h"
+#include "belief_sim.h"
 #include "census_gen.h"
 #include "cgp.h"
 #include "contribute.h"
@@ -108,8 +109,8 @@
 #include "play_chooser.h"
 #include "play_feature_registry.h"
 #include "rack_draw.h"
-#include "rack_info_table_maker.h"
 #include "simmer.h"
+#include "task_watch.h"
 #include <assert.h>
 #include <ctype.h>
 #include <float.h>
@@ -157,11 +158,10 @@ enum {
   // default that settings files record changes, and list the setting in
   // config_stale_settings.
   CONFIG_SETTINGS_VERSION = 3,
-  // The table types that can be auto (WMP, RIT), and the most tables a load
-  // weighs: two of each, and a wordmap each player's rack info table needs and
-  // neither player loads.
-  CONFIG_AUTO_TABLE_ROLES = 2,
-  CONFIG_AUTO_TABLE_MAX = 6,
+  // The table types that can be auto (the WMP), and the most tables a load
+  // weighs: one of each for each player.
+  CONFIG_AUTO_TABLE_ROLES = 1,
+  CONFIG_AUTO_TABLE_MAX = 2,
   // The largest -apstaticbag, and autoplay_static_bag a task may state.
   CONFIG_MAX_AUTOPLAY_STATIC_BAG = 1000,
 };
@@ -190,12 +190,15 @@ struct Config {
   bool build_missing_wordmaps;
   // See ConfigArgs.
   bool auto_tables;
-  // Per table type and player: set to auto. A wordmap or rack info table
-  // (-wmp, -rit auto) is then used when this machine has room for it, and the
-  // PAT weights (-pat auto) and the pre-endgame adjustments (-pegadjust auto)
-  // are the player's lexicon's own where the data has them. Only these four
+  // Per table type and player: set to auto. A wordmap (-wmp auto) is then
+  // used when this machine has room for it, and the PAT weights (-pat auto),
+  // the pre-endgame adjustments (-pegadjust auto) and the inference
+  // temperatures are the player's own where the data has them. Only these
   // types' entries are used.
   bool table_auto[NUMBER_OF_DATA][2];
+  // Per player: the pool shift is set to auto (-poolshift auto), the exact
+  // leave values where the leaves have a rack value table.
+  bool pool_shift_auto[2];
   int64_t auto_table_cap_bytes;
   // What config_choose_auto_tables last said it decided, so it says it again
   // only when that changes, not with every move in the memory free.
@@ -204,10 +207,6 @@ struct Config {
   // (config_table_left_out_key), so it is passed over, unread and unsaid,
   // until something about it changes.
   char *table_left_out[NUMBER_OF_DATA][2];
-  // Per table type and player, the key of the table last checked against the
-  // player's lexicon and leaves (config_table_check_key), since hashing them
-  // on every command is the cost of a whole lexicon load.
-  char *table_checked[NUMBER_OF_DATA][2];
   // The last peg solve's positionals (the candidate set and the move list,
   // NULL when not given), so that `peg resume` repeats them.
   char *peg_last_set_str;
@@ -218,6 +217,10 @@ struct Config {
   uint64_t min_play_iterations;
   double stop_cond_pct;
   double cutoff;
+  // When a sim may stop or drop a play before it is beaten: the shared
+  // settings, and each player's for autoplay.
+  BAIPruneOptions prune_options;
+  BAIPruneOptions player_prune_options[2];
   double utility_w_winpct;
   double utility_w_spread;
   double utility_spread_scale;
@@ -325,6 +328,25 @@ struct Config {
   // earlier plays said about the tiles they kept (see inference_carry.h),
   // and the tables of the game history's inferences.
   bool inference_carry;
+  // -ibelief: whether a sim infers the opponent's last tile placement or
+  // exchange with the belief networks of the players' lexicon
+  // (belief_sim.h) instead of the inference of inference.h. belief_sim is
+  // the networks, or NULL while the option is off or they cannot be used,
+  // and belief_sim_key names what they were last looked for with, so that
+  // they are looked for, and their absence said, once.
+  // With inference_belief_auto (-ibelief auto), only where the lexicon has
+  // networks that fit the game, without a line that says so elsewhere.
+  bool inference_belief;
+  bool inference_belief_auto;
+  BeliefSim *belief_sim;
+  char *belief_sim_key;
+  // Why there are no networks for belief_sim_key, or NULL.
+  char *belief_sim_unavailable;
+  // What the networks made of the inference last written to
+  // inference_results by infer or a sim, for the engine's report: whether
+  // -ibelief was on for it, and when it was, what they said.
+  bool belief_report_on;
+  BeliefSimReport belief_report;
   // -isteer: whether a softmax inference of a tile placement is steered by a
   // simulation of a sample of the racks (see inference_steer.h), with
   // -isteerracks racks and -isteerrollouts rollouts of each play, when the
@@ -492,27 +514,26 @@ struct Config {
   // A config contribute's tasks run in (config_create_for_contribute): its
   // autoplay prints no results, which go to the server instead.
   bool contribute_task;
+  // What contribute tells someone watching it of its tasks, and the settings
+  // file it reads when its command names none (config_set_contribute_run). Both
+  // are the caller's; NULL, and nothing is told, for a run no one watches.
+  TaskWatch *task_watch;
+  const char *contribute_settings_path;
   bool print_on_finish;
   bool show_game_with_moves;
   bool show_prompt;
   bool save_settings;
-  bool use_mmap_for_rit;
-  // The names to load each player's rack info table under, in place of that
-  // player's lexicon name. Set only on the contribute path; NULL everywhere
-  // else, which keeps the CLI's "a table is named after its lexicon" rule.
-  //
-  // A table belongs to a (.kwg, .klv2) pair, not to a lexicon: it stores
-  // precomputed leave values, so CSW24 with CSW_quackle_leaves and CSW24 with
-  // its own leaves need different tables. Found by lexicon name alone they
-  // would silently share one, and every full-rack position in one of the two
-  // jobs would be ranked on the other's leaves. birdtest names the file it
-  // pinned a hash for, and these carry that name to the load.
-  char *p1_rit_name_override;
-  char *p2_rit_name_override;
+  // Whether the players start on -poolshift auto (see
+  // ConfigArgs.auto_pool_shift).
+  bool pool_shift_starts_auto;
   // Each player's pool shift weight (-poolshift, -poolshift1, -poolshift2),
   // in thousandths: what the players' data is given, except while a command
-  // that trains static values runs (see config_update_pool_shift).
+  // that trains static values runs (see config_update_pool_shift). A player
+  // set to auto has no weight of its own: its entry is 0 and unread.
   int pool_shift_weights[2];
+  // Per player, what was last said of a rack value table auto could not use,
+  // so that it is said once and not with every command.
+  char *pool_shift_reports[2];
   // The full racks' values a player's exact leave values read (-poolshift
   // exact): loaded by the name of the player's leaves. The second player's
   // is the first's when both read the same.
@@ -548,6 +569,9 @@ struct Config {
   // those results are a finished sim inference of the same position with the
   // same inference settings (engine_dispatch.c, a sim run again).
   bool sim_reuse_inference;
+  // Whether a settings file is being loaded, while which a player set to auto
+  // has no pool shift (see config_load_settings).
+  bool pool_shift_auto_waits;
 };
 
 void parsed_arg_create(Config *config, arg_token_t arg_token, const char *name,
@@ -782,10 +806,6 @@ bool config_get_save_settings(const Config *config) {
   return config->save_settings;
 }
 
-bool config_get_use_mmap_for_rit(const Config *config) {
-  return config->use_mmap_for_rit;
-}
-
 bool config_get_fg_required(const Config *config) {
   return config->fg_required;
 }
@@ -816,6 +836,24 @@ MoveList *config_get_move_list(const Config *config) {
 
 SimResults *config_get_sim_results(const Config *config) {
   return config->sim_results;
+}
+
+bool config_get_belief_report(const Config *config,
+                              const BeliefSimReport **report,
+                              const char **unavailable) {
+  *report = NULL;
+  *unavailable = NULL;
+  if (!config->belief_report_on) {
+    return false;
+  }
+  if (config->belief_sim == NULL) {
+    *unavailable = config->belief_sim_unavailable != NULL
+                       ? config->belief_sim_unavailable
+                       : "the belief networks are not loaded";
+  } else {
+    *report = &config->belief_report;
+  }
+  return true;
 }
 
 InferenceResults *config_get_inference_results(const Config *config) {
@@ -1400,12 +1438,12 @@ char *str_api_data(Config *config, ErrorStack *error_stack) {
 
 // The identity of every builder in this binary, as one JSON object.
 //
-// birdtest's server runs a pinned MAGPIE to build a reference wordmap, rack
-// info table or leave-generation KLV, and records the builder that produced
-// each hash alongside it. It reads that identity from here rather than being
-// told it in configuration, so the recorded builder is always the one that did
-// the work. The server also requires wit_builder_version, for a table MAGPIE
-// no longer builds. See src/def/builder_defs.h.
+// birdtest's server runs a pinned MAGPIE to build a reference wordmap or
+// leave-generation KLV, and records the builder that produced each hash
+// alongside it. It reads that identity from here rather than being told it in
+// configuration, so the recorded builder is always the one that did the work.
+// The server also requires rit_builder_version and wit_builder_version, for
+// tables MAGPIE no longer builds. See src/def/builder_defs.h.
 static char *builders_json(void) {
   return get_formatted_string("{\"magpie_version\":\"%s\","
                               "\"build_target\":\"%s\","
@@ -1477,8 +1515,8 @@ arg_token_t get_token_from_string(Config *config, const char *arg_name,
       return k;
     }
     // Exact matches always win, even when the name is a prefix of another
-    // (e.g. "rit" is a prefix of "rit1"/"rit2", but typing "rit" should
-    // resolve to the rit token itself).
+    // (e.g. "pat" is a prefix of "pat1"/"pat2", but typing "pat" should
+    // resolve to the pat token itself).
     if (strings_equal(arg_name, config->pargs[k]->name)) {
       if (config->pargs[k]->is_command == prefer_command) {
         return k;
@@ -1547,42 +1585,8 @@ static void add_analyze_and_settings_help_arg(arg_token_t arg_token,
             "library's magpie_create()) uses one when this machine has the "
             "disk and memory for it, building a missing one on first use for "
             "data from 'data fetch', and otherwise plays without; true "
-            "requires one; false never uses one. The wordmap and rack info "
-            "table share the room, wordmaps first. Off for the browser build "
+            "requires one; false never uses one. Off for the browser build "
             "and browser games.";
-    break;
-  case ARG_TOKEN_USE_RIT:
-    usages[0] = "<auto_true_or_false>";
-    examples[0] = "auto";
-    examples[1] = "false";
-    *text = "Specifies whether to use the precomputed rack info table when "
-            "generating moves. The table stores leave values for every "
-            "possible full rack, so a single hash lookup replaces repeated "
-            "KLV traversal: about 17% faster simulation with a wordmap. It "
-            "belongs to a lexicon played with a set of leaves, and is the "
-            "file <lexicon>.<leaves>.rit (or <lexicon>.rit for the lexicon's "
-            "own leaves), built with 'convert klvwmp2rit'. auto (the default "
-            "for the command line program and the library) uses one when "
-            "this machine has the disk and memory for it, building a missing "
-            "one on first use for data from 'data fetch' as it does the "
-            "wordmap, and otherwise plays without: it is 1.9 GB for English. "
-            "A table built from another lexicon or other leaves is left out "
-            "under auto. Tables built on first use are listed in "
-            "auto_tables.txt in the data directory and are the only ones "
-            "deleted: the least recently used, when a build needs the room "
-            "or they pass 8 GB together. true requires one, built from the "
-            "player's lexicon and leaves; false never uses one.";
-    break;
-  case ARG_TOKEN_USE_MMAP_FOR_RIT:
-    usages[0] = "<true_or_false>";
-    examples[0] = "true";
-    examples[1] = "false";
-    *text = "When true, the rack info table is memory-mapped instead of read "
-            "into allocated memory. This eliminates the startup cost of "
-            "loading the file and lets processes using the same data share "
-            "one copy, but pages are faulted on demand during play. Only "
-            "supported on little-endian architectures, where it is the "
-            "default for the command line program and the library.";
     break;
   case ARG_TOKEN_ANALYZE_ENDGAME_SPREAD:
     usages[0] = "<true_or_false>";
@@ -1904,7 +1908,7 @@ static void add_lamc_rlamc_help_arg(arg_token_t arg_token, const char **usages,
         "holds 1 tile or none, every play and the finish are chosen that way "
         "(except a reply rlamcpeg chooses); rlamcdepth sets deeper levels. "
         "With RLAMC on, a simulation whose "
-        "minplayiterations and tlim are not set takes 50 and 180, and one "
+        "tlim is not set takes 180, one "
         "whose lamcevaluated and lamcrounds are not set takes 256 and 24, "
         "and one whose lamcfinal is not set is handed at most 20 plays. "
         "Off by default.";
@@ -2107,6 +2111,25 @@ static void add_inference_help_arg(arg_token_t arg_token, const char **usages,
             "from a game history infers the earlier plays it has not yet "
             "inferred; one given the play directly carries nothing over. On "
             "by default.";
+    break;
+  case ARG_TOKEN_INFERENCE_BELIEF:
+    usages[0] = "<auto_true_or_false>";
+    examples[0] = "auto";
+    examples[1] = "false";
+    *text = "Specifies whether ZeroBerry's belief networks infer what an "
+            "opponent kept. With it on, a sim, autoplay's sims, the play "
+            "chooser and 'infer' infer the tiles kept after a tile placement "
+            "or an exchange with "
+            "the belief networks of the lexicon, ported from ZeroBerry, "
+            "instead of from the equities of the racks the opponent could "
+            "have held. Needs the lexicon's network files "
+            "(<lexicon>.belief and <lexicon>.beliefobs, beside its word "
+            "graph), a classic English game on the standard board, and the "
+            "game's moves from its start, with tiles left in the bag after "
+            "the move; a sim of any other position infers as it does with "
+            "this off. auto (the default for the command line program and the "
+            "library) uses the networks wherever they fit and says nothing "
+            "where they do not; true says why.";
     break;
   case ARG_TOKEN_INFERENCE_STEER:
     usages[0] = "<true_or_false>";
@@ -2339,9 +2362,11 @@ static void add_player_solver_help_arg(arg_token_t arg_token,
   case ARG_TOKEN_POOL_SHIFT:
     usages[0] = "<weight>";
     usages[1] = "exact";
+    usages[2] = "auto";
     examples[0] = "1.2";
     examples[1] = "0";
     examples[2] = "exact";
+    examples[3] = "auto";
     *text = "Specifies the weight of the pool shift for both players. The "
             "'poolshift1' and 'poolshift2' options override it. A leave's "
             "value is an average over the tiles a typical game leaves "
@@ -2355,9 +2380,10 @@ static void add_player_solver_help_arg(arg_token_t arg_token,
             "pool holds the tiles that go with it. It applies to plays and "
             "exchanges made from a full rack while the bag holds at least a "
             "rack of tiles, for leaves of up to two tiles fewer than a "
-            "rack. 0 (the default) turns it off, and 1 adds the correction "
-            "as computed. In a player's simulations, both sides' plies in "
-            "the rollouts use that player's weight. The table it reads is "
+            "rack. 0 turns it off, and 1 adds the correction as computed. In a "
+            "player's simulations, both sides' plies in "
+            "the rollouts use that player's weight, but an opponent with "
+            "other leaves plays without it. The table it reads is "
             "built from the player's leaves when the weight is first set, "
             "which takes about a quarter of a second. The commands that "
             "train static values (leavegen, census, patgen and pegfit) and "
@@ -2374,7 +2400,11 @@ static void add_player_solver_help_arg(arg_token_t arg_token,
             "leave values of its own unseen tiles once, and the plies of "
             "its rollouts read those with the pool shift from them at "
             "weight 1. Any other simulation's rollouts take the pool shift "
-            "at weight 1.2.";
+            "at weight 1.2. "
+            "'auto', the default, is 'exact' for leaves with a rack value "
+            "table and 1.2 for leaves without one, except that autoplay "
+            "and inftempfit play without the pool shift: set a weight or "
+            "'exact' to have them play with it.";
     break;
   case ARG_TOKEN_P1_POOL_SHIFT:
   case ARG_TOKEN_P2_POOL_SHIFT:
@@ -2383,7 +2413,8 @@ static void add_player_solver_help_arg(arg_token_t arg_token,
     examples[1] = "0";
     *text = "Specifies the weight of the pool shift for the given player. "
             "This can be used with the autoplay command to compare two "
-            "weights, or a weight with none. See 'poolshift'.";
+            "weights, or a weight with none. See 'poolshift' for exact and "
+            "auto.";
     break;
   default:
     // The LAMC, recursive search, rollout finish and autoplay static bag
@@ -2566,10 +2597,8 @@ static const char *contribute_help(const char **usages, const char **examples) {
          "(a file given by path must exist): with none, MAGPIE contributes "
          "anonymously to " CONTRIBUTE_DEFAULT_SERVER " on all but one core, "
          "and creates contribute.txt to save the identity the server "
-         "issues. Rack info tables are "
-         "memory-mapped unless -ritmmap false is given here, so workers "
-         "sharing a data directory share one copy. The wordmaps and word and "
-         "rack info tables a job's players use are built only into the disk "
+         "issues. The wordmaps a job's players use are built only into the "
+         "disk "
          "space beyond diskreserve GB (default 2), deleting those built for "
          "other jobs first, least recently used first, and built and held "
          "only in the memory beyond memreserve GB (default 1); one that does "
@@ -2684,24 +2713,18 @@ static const char *census_leave_blend_or_peg_fit_help(int token,
 }
 
 static const char *convert_help(const char **usages, const char **examples) {
-  usages[0] = "<type> <name_without_extension> [<letter_distribution>] "
-              "[<klv_name>] [<wmp_name>]";
+  usages[0] = "<type> <name_without_extension> [<letter_distribution>]";
   examples[0] = "klv2csv CSW21";
   examples[1] = "dawg2wordmap NWL20 english";
-  examples[2] = "klvwmp2rit CSW24.CSW_quackle_leaves english "
-                "CSW_quackle_leaves CSW24";
-  examples[3] = "rackequity2klv gen1 english";
-  examples[4] = "text2wordmap NWL20";
-  examples[5] = "winpct CSW24_winpct_record CSW24_winpct";
+  examples[2] = "rackequity2klv gen1 english";
+  examples[3] = "text2wordmap NWL20";
+  examples[4] = "winpct CSW24_winpct_record CSW24_winpct";
   return "Converts a data file to another format. The type picks the "
          "conversion, and the input and output share the given name with "
          "different file extensions. The letter "
          "distribution defaults to the lexicon's distribution. Types include "
          "text2kwg, text2wordmap, dawg2wordmap, dawg2text, csv2klv, klv2csv, "
-         "klvwmp2rit, pooled2book, rackequity2klv and winpct. klvwmp2rit "
-         "optionally takes the KLV's and the wordmap's names separately, since "
-         "a rack info table stores precomputed leave values and so belongs to "
-         "a (lexicon, leaves) pair rather than to either input. pooled2book "
+         "pooled2book, rackequity2klv and winpct. pooled2book "
          "builds the opening book books/<name>.obk, which shows sim results "
          "for the game's first move, from books/<name>.pooled.jsonl. "
          "rackequity2klv "
@@ -2763,6 +2786,102 @@ typedef struct HelpEntry {
   // Holds short_name when that is a hotkey.
   char hotkey_name[2];
 } HelpEntry;
+
+// The help for the options that decide when a sim stops and which plays it
+// stops sampling (see help_entry_fill, which is at the function size limit).
+static void add_sim_stop_help_arg(arg_token_t arg_token, const char **usages,
+                                  const char **examples, const char **text) {
+  switch (arg_token) {
+  case ARG_TOKEN_STOP_COND_PCT:
+    usages[0] = "<stop_cond_pct>";
+    examples[0] = "95";
+    examples[1] = "98.5";
+    examples[2] = "99";
+    examples[3] = "99.9999";
+    *text = "Specifies the statistical confidence level for the simulations, "
+            "ranging from 0 to 100 exclusive. A higher confidence level "
+            "improves the accuracy of the results, but takes longer to run.";
+    break;
+  case ARG_TOKEN_MIN_PLAY_ITERATIONS:
+    usages[0] = "<min_play_iterations>";
+    examples[0] = "1";
+    examples[1] = "500";
+    *text = "Specifies the minimum number of iterations a candidate move must "
+            "receive when running simulations. 1 by default. Raise it for "
+            "dependable numbers on every move, and not only the best few.";
+    break;
+  case ARG_TOKEN_P1_STOP_COND_PCT:
+  case ARG_TOKEN_P2_STOP_COND_PCT:
+    usages[0] = "<stop_condition_pct>";
+    *text = "Specifies the stopping condition percentage for player 1 or 2 "
+            "during autoplay simulation.";
+    break;
+  case ARG_TOKEN_CUTOFF:
+    usages[0] = "<cutoff>";
+    examples[0] = "0.005";
+    examples[1] = "0";
+    *text = "Ranks simmed plays by equity when they all but surely win, or "
+            "lose. That is, plays that are both within this many percentage "
+            "points of 100%, or both of 0%. It matters with uspread 0, and "
+            "does not stop the simulation, which is up to certainmargin. "
+            "0.005 by default.";
+    break;
+  case ARG_TOKEN_CERTAIN_MARGIN:
+    usages[0] = "<percent>";
+    examples[0] = "0.5";
+    examples[1] = "0.1";
+    *text = "Stops a simulation once its best play is certain enough to win, "
+            "or every play to lose. That takes the samples to show, at the "
+            "confidence of scondition, or 99 without one, that the best play "
+            "wins within this "
+            "many percentage points of 100%, or every play within as many of "
+            "0%. Raise it if simulations of won games take too long. 0 never "
+            "stops for this reason. It matters with uspread 0, since otherwise "
+            "spread keeps the value plays are ranked by away from 0% and 100%. "
+            "0.5 by default.";
+    break;
+  case ARG_TOKEN_P1_CERTAIN_MARGIN:
+  case ARG_TOKEN_P2_CERTAIN_MARGIN:
+    usages[0] = "<percent>";
+    *text = "Specifies certainmargin for player 1 or 2 during autoplay.";
+    break;
+  case ARG_TOKEN_PRUNE_MARGIN:
+    usages[0] = "<percent>";
+    examples[0] = "0.1";
+    examples[1] = "0";
+    *text = "Specifies how much better a play similar to the best one may be "
+            "and still be ignored. Plays that put the same tiles in the same "
+            "place for the same score are similar, and often sim nearly "
+            "alike. A simulation stops sampling one, and marks it X, once the "
+            "samples show at the confidence of scondition, or 99 without one, "
+            "that it is better by "
+            "no more than this many percentage points of the value plays are "
+            "ranked by. Raise it if simulations spend too long on similar "
+            "plays, and lower it to tell them apart. It does not apply to "
+            "opening plays. 0.1 by default. A play that another is sure to be "
+            "at least as good as is marked X too, whatever this is.";
+    break;
+  case ARG_TOKEN_P1_PRUNE_MARGIN:
+  case ARG_TOKEN_P2_PRUNE_MARGIN:
+    usages[0] = "<percent>";
+    *text = "Specifies prunemargin for player 1 or 2 during autoplay.";
+    break;
+  case ARG_TOKEN_PRUNE_SAMPLES:
+    usages[0] = "<samples>";
+    examples[0] = "100";
+    *text = "Specifies the samples two plays must share before prunemargin "
+            "applies. A play with the same result as the best one on all of "
+            "them is ignored whatever the margin. 100 by default.";
+    break;
+  case ARG_TOKEN_P1_PRUNE_SAMPLES:
+  case ARG_TOKEN_P2_PRUNE_SAMPLES:
+    usages[0] = "<samples>";
+    *text = "Specifies prunesamples for player 1 or 2 during autoplay.";
+    break;
+  default:
+    break;
+  }
+}
 
 static void help_entry_fill(const Config *config, int token,
                             const bool is_async_command, HelpEntry *entry) {
@@ -3054,9 +3173,7 @@ static void help_entry_fill(const Config *config, int token,
           "last generation, otherwise the leavegen command will start over at "
           "the first generation. It is recommended to use the autoplay command "
           "with game pairs to evaluate the resulting leaves. Depending on your "
-          "hardware, this command could take days or weeks. Rack info tables "
-          "are automatically disabled because they cache leave values that "
-          "become stale during generation.";
+          "hardware, this command could take days or weeks.";
       break;
     case ARG_TOKEN_CENSUS:
     case ARG_TOKEN_LEAVE_BLEND:
@@ -3393,8 +3510,6 @@ static void help_entry_fill(const Config *config, int token,
              "'l1' or 'l2' options.";
       break;
     case ARG_TOKEN_USE_WMP:
-    case ARG_TOKEN_USE_RIT:
-    case ARG_TOKEN_USE_MMAP_FOR_RIT:
       add_analyze_and_settings_help_arg(arg_token, usages, examples, &text);
       break;
     case ARG_TOKEN_LEAVES:
@@ -3419,14 +3534,6 @@ static void help_entry_fill(const Config *config, int token,
       examples[0] = "auto";
       examples[1] = "false";
       text = "Specifies whether to use word maps as opposed to KWGs when "
-             "generating moves for the given player.";
-      break;
-    case ARG_TOKEN_P1_USE_RIT:
-    case ARG_TOKEN_P2_USE_RIT:
-      usages[0] = "<auto_true_or_false>";
-      examples[0] = "auto";
-      examples[1] = "false";
-      text = "Specifies whether to use the precomputed rack info table when "
              "generating moves for the given player.";
       break;
     case ARG_TOKEN_P1_LEAVES:
@@ -3575,16 +3682,6 @@ static void help_entry_fill(const Config *config, int token,
       text = "Specifies the maximum total iterations across all simulated "
              "plays to perform before stopping.";
       break;
-    case ARG_TOKEN_STOP_COND_PCT:
-      usages[0] = "<stop_cond_pct>";
-      examples[0] = "95";
-      examples[1] = "98.5";
-      examples[2] = "99";
-      examples[3] = "99.9999";
-      text = "Specifies the statistical confidence level for the simulations, "
-             "ranging from 0 to 100 exclusive. A higher confidence level "
-             "improves the accuracy of the results, but takes longer to run.";
-      break;
     case ARG_TOKEN_INFERENCE_TEMP:
     case ARG_TOKEN_P1_INFERENCE_TEMP:
     case ARG_TOKEN_P2_INFERENCE_TEMP:
@@ -3593,6 +3690,7 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_P2_INFERENCE_TEMPERATURES:
     case ARG_TOKEN_INFERENCE_MARGIN:
     case ARG_TOKEN_INFERENCE_CARRY:
+    case ARG_TOKEN_INFERENCE_BELIEF:
     case ARG_TOKEN_INFERENCE_STEER:
     case ARG_TOKEN_INFERENCE_STEER_RACKS:
     case ARG_TOKEN_INFERENCE_STEER_ROLLOUTS:
@@ -3608,14 +3706,6 @@ static void help_entry_fill(const Config *config, int token,
       examples[2] = "10.0";
       text =
           "Specifies the maximum equity loss for a move that can be generated.";
-      break;
-    case ARG_TOKEN_MIN_PLAY_ITERATIONS:
-      usages[0] = "<min_play_iterations>";
-      examples[0] = "100";
-      examples[1] = "500";
-      text = "Specifies the minimum number of iterations a candidate move must "
-             "receive when running simulations. 500 by default, or 50 with "
-             "rlamc on.";
       break;
     case ARG_TOKEN_USE_GAME_PAIRS:
       usages[0] = "<true_or_false>";
@@ -3678,7 +3768,7 @@ static void help_entry_fill(const Config *config, int token,
              "around, and their mean counts as one sample. Every unseen tile "
              "starts on the opponent's rack once per shuffle. Iterations and "
              "minimum iterations still count rollouts, and every play gets at "
-             "least two cycles. On by default.";
+             "least one cycle. On by default.";
       break;
     case ARG_TOKEN_SIM_CENSUS_ROLLOUT:
       usages[0] = "<auto_true_or_false>";
@@ -3696,14 +3786,20 @@ static void help_entry_fill(const Config *config, int token,
              "default for the command line program and the library) uses "
              "it for a sim when this machine has the memory for it (within "
              "a quarter of the physical memory, and what is available less "
-             "1 GB), the sim's fewest rollouts (its iterations without a "
-             "stopping condition, otherwise its minimum iterations for each "
-             "play) save more time than the build takes, the bag has "
+             "1 GB), the rollouts the sim is likely to play (its iterations "
+             "without a stopping condition, otherwise about 30,000, or its "
+             "minimum iterations for each play if that is more, and no more "
+             "than fit in its time limit) save more time "
+             "than the build takes, the bag has "
              "tiles, the players share a lexicon and leaves in a classic "
              "game, and the rollouts go without PAT or with board-only PAT "
              "(see 'patrolloutfast'); the sim's Census line says whether it "
-             "did. true always uses it, and needs patrolloutfast set to "
-             "true or patrollout to false; false never uses it.";
+             "did. true uses it for every sim it can steer, and needs "
+             "patrolloutfast set to true or patrollout to false; false never "
+             "uses it. The build counts against the sim's time limit. It "
+             "applies to the sim command and to autoplay's sims, "
+             "where the games played at once share the memory and a player "
+             "whose rollouts it cannot steer goes without it.";
       break;
     case ARG_TOKEN_USE_HEAT_MAP:
       usages[0] = "<true_or_false>";
@@ -3820,17 +3916,8 @@ static void help_entry_fill(const Config *config, int token,
           "option implements the GK16 threshold which attempts to minimize the "
           "number of total iterations needed to find the best move. The none "
           "option will make the simulation run until it hits the max total "
-          "iterations or time limit.";
-      break;
-    case ARG_TOKEN_CUTOFF:
-      usages[0] = "<cutoff>";
-      examples[0] = "0.005";
-      examples[1] = "0.01";
-      text =
-          "Specifies the cutoff threshold for determining when simmed plays "
-          "are equivalent. If both win percentages are within cutoff of 100.0 "
-          "or both are within cutoff of 0.0, they are considered equivalent "
-          "and tiebroken by equity. The default is 0.005.";
+          "iterations or time limit, unless the result is certain (see "
+          "certainmargin) or only similar plays are left (see prunemargin).";
       break;
     case ARG_TOKEN_UTILITY_W_WINPCT:
       usages[0] = "<weight>";
@@ -3993,12 +4080,6 @@ static void help_entry_fill(const Config *config, int token,
       text = "Specifies the number of top plays to evaluate during simulation "
              "for player 1 or 2 during autoplay.";
       break;
-    case ARG_TOKEN_P1_STOP_COND_PCT:
-    case ARG_TOKEN_P2_STOP_COND_PCT:
-      usages[0] = "<stop_condition_pct>";
-      text = "Specifies the stopping condition percentage for player 1 or 2 "
-             "during autoplay simulation.";
-      break;
     case ARG_TOKEN_P1_MAX_ITERATIONS:
     case ARG_TOKEN_P2_MAX_ITERATIONS:
       usages[0] = "<max_iterations>";
@@ -4037,6 +4118,22 @@ static void help_entry_fill(const Config *config, int token,
              "is the same work on any machine; it does not make games repeat "
              "exactly on several threads, and a move may run a little past "
              "it. 0, the default, is no budget.";
+      break;
+    case ARG_TOKEN_STOP_COND_PCT:
+    case ARG_TOKEN_P1_STOP_COND_PCT:
+    case ARG_TOKEN_P2_STOP_COND_PCT:
+    case ARG_TOKEN_MIN_PLAY_ITERATIONS:
+    case ARG_TOKEN_CUTOFF:
+    case ARG_TOKEN_CERTAIN_MARGIN:
+    case ARG_TOKEN_P1_CERTAIN_MARGIN:
+    case ARG_TOKEN_P2_CERTAIN_MARGIN:
+    case ARG_TOKEN_PRUNE_MARGIN:
+    case ARG_TOKEN_P1_PRUNE_MARGIN:
+    case ARG_TOKEN_P2_PRUNE_MARGIN:
+    case ARG_TOKEN_PRUNE_SAMPLES:
+    case ARG_TOKEN_P1_PRUNE_SAMPLES:
+    case ARG_TOKEN_P2_PRUNE_SAMPLES:
+      add_sim_stop_help_arg(arg_token, usages, examples, &text);
       break;
     case ARG_TOKEN_BOOK:
     case ARG_TOKEN_P1_BOOK:
@@ -4219,7 +4316,7 @@ static void help_entry_fill(const Config *config, int token,
       usages[0] = "";
       text = "Prints, as JSON, this binary's builder versions and "
              "instruction-set target. The builders derive one data file from "
-             "another (wordmap, rack info table, KLV). A "
+             "another (wordmap, KLV). A "
              "derived file's bytes are only comparable between two builds "
              "that agree on these.";
       break;
@@ -4874,6 +4971,47 @@ void config_infer(const Config *config, bool use_game_history, int target_index,
                                                      true);
 }
 
+// Whether an inference says what the belief networks made of the move. With
+// -ibelief auto, a game they do not fit is inferred without a word of them.
+static bool config_reports_belief(const Config *config) {
+  return config->inference_belief &&
+         (config->belief_sim != NULL || !config->inference_belief_auto);
+}
+
+// With -ibelief, infers the opponent's last move from the game history with
+// the belief networks, as a sim would (belief_sim.h), into the inference
+// results: conditioned on the tiles the opponent holds from a phony taken
+// off, and, for the turn right after one, their rack as those tiles and a
+// random draw. Returns false, with the results untouched, when they cannot:
+// MAGPIE's own inference then infers. config->belief_report says what they
+// made of it.
+static bool config_infer_with_belief(Config *config) {
+  memset(&config->belief_report, 0, sizeof(config->belief_report));
+  if (!config->inference_belief || config->belief_sim == NULL) {
+    return false;
+  }
+  const Game *game = config->game;
+  const Rack *known = player_get_known_rack_from_phonies(
+      game_get_player(game, 1 - game_get_player_on_turn_index(game)));
+  bool filled =
+      belief_sim_infer(config->belief_sim, config->game_history, game, known,
+                       config->num_threads, config->seed, config->num_plays,
+                       config->inference_results, &config->belief_report);
+  if (!filled && config->belief_report.status == BELIEF_SIM_STATUS_PHONY) {
+    filled = belief_sim_infer_after_phony(
+        config->belief_sim, config->game_history, game, known, config->seed,
+        config->num_plays, config->inference_results, &config->belief_report);
+  }
+  if (!filled) {
+    return false;
+  }
+  inference_results_set_elapsed_seconds(config->inference_results,
+                                        config->belief_report.seconds);
+  inference_results_set_valid_for_current_game_state(config->inference_results,
+                                                     true);
+  return true;
+}
+
 void impl_infer(Config *config, ErrorStack *error_stack) {
   if (!config_has_game_data(config)) {
     error_stack_push(error_stack, ERROR_STATUS_CONFIG_LOAD_GAME_DATA_MISSING,
@@ -4891,7 +5029,12 @@ void impl_infer(Config *config, ErrorStack *error_stack) {
   Rack nontarget_known_rack;
   rack_set_dist_size_and_reset(&nontarget_known_rack, ld_size);
 
+  config->belief_report_on = false;
   if (config_get_parg_num_set_values(config, ARG_TOKEN_INFER) == 0) {
+    config->belief_report_on = config_reports_belief(config);
+    if (config_infer_with_belief(config)) {
+      return;
+    }
     config_infer(config, true, 0, 0, 0, &target_played_tiles,
                  &target_known_rack, &nontarget_known_rack, true,
                  config->inference_results, error_stack);
@@ -5155,10 +5298,45 @@ static void config_set_sim_args_pat_rollout(const Config *config,
       players_data_get_pat_rollout_exact(config->players_data, player_index);
 }
 
+// How many of autoplay's sims may each hold a census at once. A thread's plain
+// sims share one, and each PlayChooser keeps its own for as long as its game
+// lasts, in both games of a pair.
+static int
+config_get_autoplay_census_holders(const AutoplayArgs *autoplay_args) {
+  const int games_at_once = autoplay_args->use_game_pairs ? 2 : 1;
+  const SimArgs *sim_args[2] = {&autoplay_args->p1_sim_args,
+                                &autoplay_args->p2_sim_args};
+  int choosers = 0;
+  bool plain_sims = false;
+  for (int player_index = 0; player_index < 2; player_index++) {
+    if (autoplay_args->use_play_chooser[player_index]) {
+      choosers++;
+    } else if (sim_args[player_index]->num_plies > 0) {
+      plain_sims = true;
+    }
+  }
+  const int holders = choosers * games_at_once + (plain_sims ? 1 : 0);
+  return autoplay_args->num_threads * (holders > 0 ? holders : 1);
+}
+
+// Gives an autoplay player's sims the -scensus setting, for sims_at_once of
+// them running at once. Call after config_set_sim_args_pat_rollout: a player
+// whose rollouts have a PAT term the census cannot steer goes without it, as
+// auto does, since the sims would refuse it in the middle of the run.
+static void config_set_sim_args_autoplay_census(const Config *config,
+                                                int sims_at_once,
+                                                SimArgs *sim_args) {
+  sim_args->census_rollout_auto = config->sim_census_rollout_auto;
+  sim_args->use_census_rollout =
+      config->sim_census_rollout &&
+      (sim_args->pat_rollout_disabled || !sim_args->pat_rollout_exact);
+  sim_args->census_rollout_sims_at_once = sims_at_once;
+}
+
 // Sets the sim's recursive search args, and with RLAMC on, RLAMC's own
 // defaults for the per-play minimum and the time limit where the user has
 // set neither (RLAMC_DEFAULT_SIM_*): the standard sim's defaults suit its
-// fast rollouts, and with RLAMC's slow ones its 500-rollout minimum would
+// fast rollouts, and with RLAMC's slow ones a larger minimum would
 // keep BAI in round robin for the whole time limit. Likewise for the depth 0
 // search's surrogate capacity, rounds and plays handed on
 // (RLAMC_DEFAULT_LAMC_*), measured only with RLAMC's rollouts. Call after
@@ -5214,7 +5392,9 @@ void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
       config->sampling_rule, config->cutoff, config->utility_w_winpct,
       config->utility_w_spread, config->utility_spread_scale,
       config->sim_margin_forecast, &inference_args, sim_args);
+  sim_args->bai_options.prune_options = config->prune_options;
   sim_args->bag_cycle = config->sim_bag_cycle;
+  sim_args->belief_sim = config->inference_belief ? config->belief_sim : NULL;
   sim_args->time_limit_includes_inference =
       config->sim_time_limit_includes_inference;
   // A time limit that counts the inference bounds its steering too, which
@@ -5405,6 +5585,19 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
     // from it without inferring, so it took no time of this sim's.
     args.use_precomputed_inference = true;
     inference_results_set_elapsed_seconds(config->inference_results, 0.0);
+    // A belief conditioned on the opponent's known tiles holds them in
+    // every rack (config_infer_with_belief).
+    args.inference_holds_known_opp_rack =
+        config->belief_report_on && config->belief_sim != NULL &&
+        config->belief_report.status == BELIEF_SIM_STATUS_USED &&
+        config->belief_report.num_known > 0;
+  }
+  if (args.use_inference && !args.use_precomputed_inference) {
+    // The sim infers: what the belief networks make of it is its report.
+    config->belief_report_on = config_reports_belief(config);
+    memset(&config->belief_report, 0, sizeof(config->belief_report));
+    config->belief_report.status = BELIEF_SIM_STATUS_NOT_ASKED;
+    args.belief_report = &config->belief_report;
   }
   if (sim_ctx) {
     simulate(&args, sim_ctx, sim_results, error_stack);
@@ -6066,6 +6259,74 @@ static int config_parse_int_list(const char *value, int min, int max_count,
   }
   string_splitter_destroy(split);
   return n;
+}
+
+// Loads a setting given in percentage points as a fraction, if it was given.
+static void config_load_percent(const Config *config,
+                                const arg_token_t arg_token, double *fraction,
+                                ErrorStack *error_stack) {
+  if (config_get_parg_value(config, arg_token, 0) == NULL) {
+    return;
+  }
+  double percent = 0.0;
+  config_load_double(config, arg_token, 0, 100, &percent, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    *fraction = percent / 100.0;
+  }
+}
+
+// The settings of BAIPruneOptions, for the shared options or one player's.
+typedef struct PruneOptionTokens {
+  arg_token_t certain_margin;
+  arg_token_t similar_margin;
+  arg_token_t similar_samples;
+} PruneOptionTokens;
+
+static const PruneOptionTokens config_prune_tokens = {
+    ARG_TOKEN_CERTAIN_MARGIN, ARG_TOKEN_PRUNE_MARGIN, ARG_TOKEN_PRUNE_SAMPLES};
+
+static const PruneOptionTokens config_player_prune_tokens[2] = {
+    {ARG_TOKEN_P1_CERTAIN_MARGIN, ARG_TOKEN_P1_PRUNE_MARGIN,
+     ARG_TOKEN_P1_PRUNE_SAMPLES},
+    {ARG_TOKEN_P2_CERTAIN_MARGIN, ARG_TOKEN_P2_PRUNE_MARGIN,
+     ARG_TOKEN_P2_PRUNE_SAMPLES}};
+
+static void config_load_prune_options_from(const Config *config,
+                                           const PruneOptionTokens *tokens,
+                                           BAIPruneOptions *prune_options,
+                                           ErrorStack *error_stack) {
+  config_load_percent(config, tokens->certain_margin,
+                      &prune_options->certain_margin, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_percent(config, tokens->similar_margin,
+                      &prune_options->similar_margin, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_uint64(config, tokens->similar_samples, 1,
+                     &prune_options->similar_samples, error_stack);
+}
+
+// The shared settings overwrite both players' when given, and then each
+// player's own override them, as for the other sim settings.
+static void config_load_prune_options(Config *config, ErrorStack *error_stack) {
+  config_load_prune_options_from(config, &config_prune_tokens,
+                                 &config->prune_options, error_stack);
+  for (int player_index = 0;
+       player_index < 2 && error_stack_is_empty(error_stack); player_index++) {
+    BAIPruneOptions *player_options =
+        &config->player_prune_options[player_index];
+    config_load_prune_options_from(config, &config_prune_tokens, player_options,
+                                   error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      return;
+    }
+    config_load_prune_options_from(config,
+                                   &config_player_prune_tokens[player_index],
+                                   player_options, error_stack);
+  }
 }
 
 // The utility weights: the global ones, then each player's, which the global
@@ -6836,8 +7097,9 @@ void config_fill_autoplay_args(const Config *config,
   autoplay_args->num_forced_racks = num_forced_racks;
   autoplay_args->leavegen_max_games = config->leavegen_max_games;
   autoplay_args->leavegen_write_files = config->leavegen_write_files;
-  autoplay_args->move_observer = NULL;
-  autoplay_args->move_observer_data = NULL;
+  autoplay_args->move_observer =
+      config->task_watch ? task_watch_observe_move : NULL;
+  autoplay_args->move_observer_data = config->task_watch;
   // A seat with no cap of its own keeps -numplays' display count.
   for (int player_index = 0; player_index < 2; player_index++) {
     autoplay_args->position_play_caps[player_index] =
@@ -6963,6 +7225,8 @@ void config_fill_autoplay_args(const Config *config,
       config->p1_utility_w_winpct, config->p1_utility_w_spread,
       config->p1_utility_spread_scale, config->p1_sim_margin_forecast,
       &p1_inference_args, &autoplay_args->p1_sim_args);
+  autoplay_args->p1_sim_args.bai_options.prune_options =
+      config->player_prune_options[0];
   autoplay_args->p1_sim_args.bag_cycle = config->p1_sim_bag_cycle;
   config_set_sim_args_lamc(&config->p1_lamc_args, config->p1_sim_lamc,
                            &autoplay_args->p1_sim_args);
@@ -6970,6 +7234,8 @@ void config_fill_autoplay_args(const Config *config,
       config, &config->p1_sim_rlamc, config->p1_min_play_iterations_set,
       config->p1_time_limit_set, &autoplay_args->p1_sim_args);
   autoplay_args->p1_sim_args.finish_endgame = config->p1_sim_finish;
+  autoplay_args->p1_sim_args.belief_sim =
+      config->inference_belief ? config->belief_sim : NULL;
 
   sim_args_fill(
       config->p2_sim_plies, /*move_list=*/NULL, config->p2_num_plays,
@@ -6984,6 +7250,8 @@ void config_fill_autoplay_args(const Config *config,
       config->p2_utility_w_winpct, config->p2_utility_w_spread,
       config->p2_utility_spread_scale, config->p2_sim_margin_forecast,
       &p2_inference_args, &autoplay_args->p2_sim_args);
+  autoplay_args->p2_sim_args.bai_options.prune_options =
+      config->player_prune_options[1];
   autoplay_args->p2_sim_args.bag_cycle = config->p2_sim_bag_cycle;
   config_set_sim_args_lamc(&config->p2_lamc_args, config->p2_sim_lamc,
                            &autoplay_args->p2_sim_args);
@@ -6991,9 +7259,16 @@ void config_fill_autoplay_args(const Config *config,
       config, &config->p2_sim_rlamc, config->p2_min_play_iterations_set,
       config->p2_time_limit_set, &autoplay_args->p2_sim_args);
   autoplay_args->p2_sim_args.finish_endgame = config->p2_sim_finish;
+  autoplay_args->p2_sim_args.belief_sim =
+      config->inference_belief ? config->belief_sim : NULL;
 
   config_set_sim_args_pat_rollout(config, 0, &autoplay_args->p1_sim_args);
   config_set_sim_args_pat_rollout(config, 1, &autoplay_args->p2_sim_args);
+  const int census_holders = config_get_autoplay_census_holders(autoplay_args);
+  config_set_sim_args_autoplay_census(config, census_holders,
+                                      &autoplay_args->p1_sim_args);
+  config_set_sim_args_autoplay_census(config, census_holders,
+                                      &autoplay_args->p2_sim_args);
 
   autoplay_args->pat_label_plies = config->pat_label_plies;
 
@@ -7026,6 +7301,9 @@ void config_fill_autoplay_args(const Config *config,
                 config->players_data, player_index),
             .sim_bag_cycle = player_index == 0 ? config->p1_sim_bag_cycle
                                                : config->p2_sim_bag_cycle,
+            .sim_use_census_rollout = player_sim_args->use_census_rollout,
+            .sim_census_rollout_auto = player_sim_args->census_rollout_auto,
+            .sim_census_rollout_sims_at_once = census_holders,
             .sim_finish_endgame = player_sim_args->finish_endgame,
             .sim_lamc_args = player_sim_args->lamc_args,
             .sim_rlamc_args = player_sim_args->rlamc_args,
@@ -7034,6 +7312,39 @@ void config_fill_autoplay_args(const Config *config,
             .sim_inference_args = player_sim_args->inference_args,
         };
   }
+}
+
+void config_set_contribute_run(Config *config, TaskWatch *watch,
+                               const char *settings_path) {
+  config->task_watch = watch;
+  config->contribute_settings_path = settings_path;
+}
+
+// Tells whoever watches a contribute run what the task's games are played
+// with, once the task's settings are loaded.
+static void config_tell_watch_rules(const Config *config) {
+  if (!config->task_watch) {
+    return;
+  }
+  const int plies[2] = {config->p1_sim_plies, config->p2_sim_plies};
+  char *players[2];
+  for (int player_index = 0; player_index < 2; player_index++) {
+    players[player_index] =
+        plies[player_index] > 0
+            ? get_formatted_string("%d-ply sim", plies[player_index])
+            : string_duplicate("static");
+  }
+  StringBuilder *variant = string_builder_create();
+  string_builder_add_game_variant(variant, config->game_variant);
+  task_watch_set_rules(config->task_watch,
+                       players_data_get_data_name(config->players_data,
+                                                  PLAYERS_DATA_TYPE_KWG, 0),
+                       board_layout_get_name(config->board_layout),
+                       ld_get_name(config->ld), string_builder_peek(variant),
+                       players[0], players[1]);
+  string_builder_destroy(variant);
+  free(players[0]);
+  free(players[1]);
 }
 
 void config_autoplay(const Config *config, AutoplayResults *autoplay_results,
@@ -7049,6 +7360,7 @@ void config_autoplay(const Config *config, AutoplayResults *autoplay_results,
       config, &args, autoplay_type, num_games_or_min_rack_targets,
       games_before_force_draw_start, forced_racks, num_forced_racks);
   args.pat_gen_output_name = pat_gen_output_name;
+  config_tell_watch_rules(config);
   autoplay(&args, autoplay_results, error_stack);
 }
 
@@ -7115,6 +7427,7 @@ static void config_fill_play_chooser_strategy(const Config *config,
       .sim_rlamc_args = sim_args.rlamc_args,
       .sim_use_inference = sim_args.use_inference,
       .sim_inference_args = sim_args.inference_args,
+      .sim_belief = sim_args.belief_sim,
       .seed = config->seed,
       .thread_control = config->thread_control,
   };
@@ -7403,9 +7716,8 @@ void config_fill_conversion_args(const Config *config, ConversionArgs *args) {
   args->input_and_output_name =
       config_get_parg_value(config, ARG_TOKEN_CONVERT, 1);
   args->ld_name = config_get_parg_value(config, ARG_TOKEN_CONVERT, 2);
-  // klvwmp2rit's optional third and fourth names: the KLV and the wordmap to
-  // build the table from, when the table is not named after either of them.
-  // NULL for every other conversion and for `convert klvwmp2rit CSW24`.
+  // The XS conversions' third and fourth arguments (see xs_convert); NULL
+  // for every other conversion.
   args->klv_name = config_get_parg_value(config, ARG_TOKEN_CONVERT, 3);
   args->wmp_name = config_get_parg_value(config, ARG_TOKEN_CONVERT, 4);
   args->num_threads = config_get_num_threads(config);
@@ -9215,9 +9527,9 @@ void parse_commit(Config *config, StringBuilder *move_string_builder,
     }
     string_builder_add_formatted_string(move_string_builder, "%s %s",
                                         commit_pos_arg_1, commit_pos_arg_2);
-    *vms = validated_moves_create(config->game, player_on_turn_index,
-                                  string_builder_peek(move_string_builder),
-                                  true, true, error_stack);
+    *vms = game_history_validate_move(
+        config->game_history, config->game, player_on_turn_index,
+        string_builder_peek(move_string_builder), true, error_stack);
     if (!error_stack_is_empty(error_stack)) {
       return;
     }
@@ -10340,8 +10652,8 @@ static char *config_default_pat_name(const Config *config, int player_index) {
   return string_duplicate(lexicon_name);
 }
 
-// What a table type (WMP or RIT) is on disk, to contribute's chooser,
-// and to the player. The pre-endgame adjustments have a file and a name
+// What a table type (the WMP) is on disk, to contribute's chooser, and to
+// the player. The pre-endgame adjustments have a file and a name
 // only, to be left out by: nothing chooses them, and they speed nothing up.
 typedef struct ConfigTableKind {
   data_filepath_t file_type;
@@ -10364,9 +10676,9 @@ static ConfigTableKind config_table_kind(players_data_t type) {
                              NUMBER_OF_CONTRIBUTE_TABLE_ROLES, NULL,
                              "inference temperatures"};
   default:
-    return (ConfigTableKind){DATA_FILEPATH_TYPE_RACK_INFO_TABLE,
-                             CONTRIBUTE_TABLE_RIT,
-                             "simulation about 17% faster", "rack info table"};
+    log_fatal("no table kind for players data type %d", (int)type);
+    return (ConfigTableKind){DATA_FILEPATH_TYPE_WORDMAP,
+                             NUMBER_OF_CONTRIBUTE_TABLE_ROLES, NULL, NULL};
   }
 }
 
@@ -10474,32 +10786,19 @@ static int64_t config_lexicon_word_count(const Config *config,
   return words;
 }
 
-// The bytes a table of `type` (WMP or RIT) named `name`, for `lexicon`, takes
-// on disk: its file's, or an estimate when it is not built yet. A wordmap runs
-// to about 700 bytes a word (640-700 for the English and German lexica,
-// 420-520 for Catalan and French), and a rack info table to exactly what one
-// for the letter distribution `ld_name` writes. -1 when it cannot be told.
-static int64_t config_table_bytes(const Config *config, players_data_t type,
-                                  const char *name, const char *lexicon,
-                                  const char *ld_name) {
+// The bytes the wordmap named `name`, for `lexicon`, takes on disk: its
+// file's, or an estimate when it is not built yet. A wordmap runs to about 700
+// bytes a word (640-700 for the English and German lexica, 420-520 for Catalan
+// and French). -1 when it cannot be told.
+static int64_t config_table_bytes(const Config *config, const char *name,
+                                  const char *lexicon) {
   const int64_t bytes =
-      config_table_file_bytes(config, name, config_table_kind(type).file_type);
+      config_table_file_bytes(config, name, DATA_FILEPATH_TYPE_WORDMAP);
   if (bytes >= 0) {
     return bytes;
   }
-  if (type == PLAYERS_DATA_TYPE_WMP) {
-    const int64_t words = config_lexicon_word_count(config, lexicon);
-    return words < 0 ? -1 : words * 700;
-  }
-  ErrorStack *errors = error_stack_create();
-  LetterDistribution *ld = ld_create(config->data_paths, ld_name, errors);
-  int64_t rit_bytes = -1;
-  if (error_stack_is_empty(errors)) {
-    rit_bytes = rack_info_table_file_bytes(ld);
-  }
-  ld_destroy(ld);
-  error_stack_destroy(errors);
-  return rit_bytes;
+  const int64_t words = config_lexicon_word_count(config, lexicon);
+  return words < 0 ? -1 : words * 700;
 }
 
 // Whether the filesystem `built_path` is written to lacks room for a table of
@@ -10541,38 +10840,28 @@ static int64_t config_auto_table_disk_reserve(const char *directory,
 // its own, so neither deletes what the other built.
 #define CONFIG_AUTO_TABLE_MANIFEST_FILENAME "auto_tables.txt"
 // The disk the tables built on first use may take together. Past it, the
-// least recently used go (and are built again if a lexicon needs them): a
-// user who tries several lexicons would otherwise keep a 1.9 GB rack info
-// table for each.
+// least recently used go (and are built again if a lexicon needs them).
 #define CONFIG_AUTO_TABLE_CAP_BYTES 8000000000LL
 
 // The tables a lexicon load uses, which making room for a build never
-// deletes: each player's wordmap and rack info table.
+// deletes: each player's wordmap.
 typedef struct ConfigTablesInUse {
-  ContributeTable tables[4];
+  ContributeTable tables[2];
   int count;
 } ConfigTablesInUse;
 
 static void config_tables_in_use_init(ConfigTablesInUse *in_use,
-                                      const char *const lexicons[2],
-                                      // cppcheck-suppress constParameter ;
-                                      // the caller's strings are not const
-                                      char *const rit_names[2]) {
+                                      const char *const lexicons[2]) {
   memset(in_use, 0, sizeof(*in_use));
   for (int player_idx = 0; player_idx < 2; player_idx++) {
-    const contribute_table_role_t roles[2] = {CONTRIBUTE_TABLE_WMP,
-                                              CONTRIBUTE_TABLE_RIT};
-    const char *names[2] = {lexicons[player_idx], rit_names[player_idx]};
-    for (int role_idx = 0; role_idx < 2; role_idx++) {
-      if (!names[role_idx]) {
-        continue;
-      }
-      ContributeTable *table = &in_use->tables[in_use->count++];
-      table->role = roles[role_idx];
-      table->name = names[role_idx];
-      table->lexicon = lexicons[player_idx];
-      table->bytes = -1;
+    if (!lexicons[player_idx]) {
+      continue;
     }
+    ContributeTable *table = &in_use->tables[in_use->count++];
+    table->role = CONTRIBUTE_TABLE_WMP;
+    table->name = lexicons[player_idx];
+    table->lexicon = lexicons[player_idx];
+    table->bytes = -1;
   }
 }
 
@@ -10649,26 +10938,19 @@ static void config_record_first_use_build(const Config *config,
 }
 
 // Says a table is about to be built on first use: what it is, for which
-// lexicon (and, for a rack info table, which leaves), and the disk it will
-// take and the memory its build peaks at.
+// lexicon, and the disk it will take and the memory its build peaks at.
 static void config_announce_table_build(const Config *config,
                                         players_data_t type, const char *name,
-                                        const char *lexicon, const char *leaves,
-                                        const char *ld_name) {
+                                        const char *lexicon) {
   const ConfigTableKind kind = config_table_kind(type);
   const contribute_table_role_t role = kind.role;
-  char *what_for =
-      leaves ? get_formatted_string("%s with the leaves %s", lexicon, leaves)
-             : string_duplicate(lexicon);
-  const int64_t bytes =
-      config_table_bytes(config, type, name, lexicon, ld_name);
+  const int64_t bytes = config_table_bytes(config, name, lexicon);
   if (bytes < 0) {
     thread_control_print_formatted(
         config->thread_control,
         "building the %s for %s, which makes %s (once; this can take a few "
         "minutes)\n",
-        contribute_table_role_description(role), what_for, kind.speedup);
-    free(what_for);
+        contribute_table_role_description(role), lexicon, kind.speedup);
     return;
   }
   char *disk = contribute_size_text(bytes);
@@ -10678,11 +10960,10 @@ static void config_announce_table_build(const Config *config,
       config->thread_control,
       "building the %s for %s, which makes %s: about %s on disk, and up to %s "
       "of memory while it builds (once; this can take a few minutes)\n",
-      contribute_table_role_description(role), what_for, kind.speedup, disk,
+      contribute_table_role_description(role), lexicon, kind.speedup, disk,
       memory);
   free(disk);
   free(memory);
-  free(what_for);
 }
 
 // Makes the wordmap for player `player_index`'s lexicon `lexicon` available
@@ -10730,14 +11011,12 @@ config_wordmap_for_first_use(Config *config, int player_index,
   }
   if (!why_not && !config_make_room_for_build(
                       config, built_path,
-                      config_table_bytes(config, PLAYERS_DATA_TYPE_WMP, lexicon,
-                                         lexicon, ld_name),
-                      in_use)) {
+                      config_table_bytes(config, lexicon, lexicon), in_use)) {
     why_not = "there is not enough disk space for it";
   }
   if (!why_not) {
-    config_announce_table_build(config, PLAYERS_DATA_TYPE_WMP, lexicon, lexicon,
-                                NULL, ld_name);
+    config_announce_table_build(config, PLAYERS_DATA_TYPE_WMP, lexicon,
+                                lexicon);
     const ConversionArgs args = {
         .conversion_type_string = "dawg2wordmap",
         .data_paths = config->data_paths,
@@ -10789,32 +11068,7 @@ static void config_load_table_setting(const Config *config,
   }
 }
 
-// ----- Tables used when this machine has room (-wmp, -rit auto) -----
-
-// The rack info table for `lexicon` played with `leaves`. A rack info table
-// caches leave values, so it belongs to a (lexicon, leaves) pair, and is
-// named "<lexicon>.<leaves>" as contribute names it. The older name
-// "<lexicon>" (make prepare_data's CSW24.rit) still counts when the leaves
-// are the lexicon's default ones, which it was built from. The caller frees.
-static char *config_rack_info_table_name(const Config *config,
-                                         const char *lexicon,
-                                         const char *leaves) {
-  char *paired = get_formatted_string("%s.%s", lexicon, leaves);
-  if (config_table_file_bytes(config, paired,
-                              DATA_FILEPATH_TYPE_RACK_INFO_TABLE) >= 0) {
-    return paired;
-  }
-  char *default_leaves = get_default_klv_name(lexicon);
-  const bool default_pair = strings_equal(default_leaves, leaves);
-  free(default_leaves);
-  if (default_pair &&
-      config_table_file_bytes(config, lexicon,
-                              DATA_FILEPATH_TYPE_RACK_INFO_TABLE) >= 0) {
-    free(paired);
-    return string_duplicate(lexicon);
-  }
-  return paired;
-}
+// ----- Tables used when this machine has room (-wmp auto) -----
 
 // The memory the tables never take: the system's and other programs' share.
 #define CONFIG_AUTO_TABLE_MEMORY_RESERVE_BYTES 1000000000LL
@@ -10822,7 +11076,7 @@ static char *config_rack_info_table_name(const Config *config,
 // Which tables set to auto this machine has room for: the disk to store (or
 // build) each, and the memory to hold them beside the search table a solve
 // allocates. It is contribute's decision (contribute_choose_tables), by value
-// per byte -- wordmaps, then rack info tables -- with this machine's budget:
+// per byte with this machine's budget:
 // - disk: what is free on the data directory's filesystem, less the larger
 //   of 10 GB and 1% of it;
 // - memory: what is available, less a 1 GB reserve and the search table
@@ -10833,30 +11087,22 @@ static char *config_rack_info_table_name(const Config *config,
 //   build is over before a solve allocates it, and one allocated already is
 //   not in what is available.
 // A table that is not on disk is built only where missing wordmaps are (the
-// command line program with fetched data); a rack info table is built from
-// its lexicon's wordmap, so it costs that wordmap's disk too when the
-// wordmap is missing. Clears the use flag of each auto table left out, and
-// writes a line saying what each player's lexicon got to *report and what was
-// decided, without the sizes that move from load to load, to *decision (both
-// NULL when no table is auto). rit_names hold each player's rack info table
-// name, and ld_name is the letter distribution the lexicons are loaded with.
+// command line program with fetched data). Clears the use flag of each auto
+// table left out, and writes a line saying what each player's lexicon got to
+// *report and what was decided, without the sizes that move from load to
+// load, to *decision (both NULL when no table is auto).
 static void config_choose_auto_tables(Config *config,
                                       const char *const lexicons[2],
-                                      char *const rit_names[2],
-                                      const char *ld_name,
                                       bool use[NUMBER_OF_DATA][2],
                                       char **report, char **decision) {
   *report = NULL;
   *decision = NULL;
-  const players_data_t types[] = {PLAYERS_DATA_TYPE_WMP, PLAYERS_DATA_TYPE_RIT};
-  const contribute_table_role_t roles[] = {CONTRIBUTE_TABLE_WMP,
-                                           CONTRIBUTE_TABLE_RIT};
-  const data_filepath_t file_types[] = {DATA_FILEPATH_TYPE_WORDMAP,
-                                        DATA_FILEPATH_TYPE_RACK_INFO_TABLE};
+  const players_data_t types[] = {PLAYERS_DATA_TYPE_WMP};
+  const contribute_table_role_t roles[] = {CONTRIBUTE_TABLE_WMP};
+  const data_filepath_t file_types[] = {DATA_FILEPATH_TYPE_WORDMAP};
   ContributeTable tables[CONFIG_AUTO_TABLE_MAX];
   int table_of[CONFIG_AUTO_TABLE_ROLES][2];
-  // Auto and wanted by this load (leave generation goes without a rack info
-  // table).
+  // Auto and wanted by this load.
   bool wanted[CONFIG_AUTO_TABLE_ROLES][2];
   int count = 0;
   bool any_auto = false;
@@ -10867,9 +11113,7 @@ static void config_choose_auto_tables(Config *config,
       // A table left out as unusable has been reported, and takes no room.
       if (config->table_auto[type][player_idx] && use[type][player_idx] &&
           config_table_is_left_out(config, type, player_idx,
-                                   type == PLAYERS_DATA_TYPE_RIT
-                                       ? rit_names[player_idx]
-                                       : lexicons[player_idx])) {
+                                   lexicons[player_idx])) {
         use[type][player_idx] = false;
       }
       wanted[role_idx][player_idx] =
@@ -10878,8 +11122,7 @@ static void config_choose_auto_tables(Config *config,
         continue;
       }
       any_auto = true;
-      const char *name = type == PLAYERS_DATA_TYPE_RIT ? rit_names[player_idx]
-                                                       : lexicons[player_idx];
+      const char *name = lexicons[player_idx];
       // Players with the same table share it.
       for (int table_idx = 0; table_idx < count; table_idx++) {
         if (tables[table_idx].role == roles[role_idx] &&
@@ -10892,7 +11135,6 @@ static void config_choose_auto_tables(Config *config,
       }
       const int64_t bytes =
           config_table_file_bytes(config, name, file_types[role_idx]);
-      // A rack info table is built from its lexicon's wordmap.
       const bool can_build =
           config->build_missing_wordmaps &&
           !config_wordmap_unsupported_reason(lexicons[player_idx]);
@@ -10908,10 +11150,9 @@ static void config_choose_auto_tables(Config *config,
       table->lexicon = lexicons[player_idx];
       table->present = bytes >= 0;
       table->requested = true;
-      table->bytes = bytes >= 0
-                         ? bytes
-                         : config_table_bytes(config, type, name,
-                                              lexicons[player_idx], ld_name);
+      table->bytes =
+          bytes >= 0 ? bytes
+                     : config_table_bytes(config, name, lexicons[player_idx]);
       const char *loaded_name =
           players_data_get_data_name(config->players_data, type, player_idx);
       table->loaded = loaded_name && strings_equal(loaded_name, name);
@@ -10920,37 +11161,6 @@ static void config_choose_auto_tables(Config *config,
   }
   if (!any_auto) {
     return;
-  }
-  // The chooser takes a rack info table only with its lexicon's wordmap. One
-  // whose wordmap is not auto gets that wordmap added, unrequested: a missing
-  // table is built from it, so it is charged for when missing; a table on
-  // disk needs none, so it costs nothing.
-  const int rit_tables = count;
-  for (int table_idx = 0; table_idx < rit_tables; table_idx++) {
-    const ContributeTable *rit = &tables[table_idx];
-    if (rit->role != CONTRIBUTE_TABLE_RIT) {
-      continue;
-    }
-    bool has_wordmap = false;
-    for (int other_idx = 0; other_idx < count; other_idx++) {
-      if (tables[other_idx].role == CONTRIBUTE_TABLE_WMP &&
-          strings_equal(tables[other_idx].name, rit->lexicon)) {
-        has_wordmap = true;
-      }
-    }
-    if (has_wordmap) {
-      continue;
-    }
-    ContributeTable *wordmap = &tables[count++];
-    memset(wordmap, 0, sizeof(*wordmap));
-    wordmap->role = CONTRIBUTE_TABLE_WMP;
-    wordmap->name = rit->lexicon;
-    wordmap->lexicon = rit->lexicon;
-    wordmap->bytes = config_table_bytes(config, PLAYERS_DATA_TYPE_WMP,
-                                        rit->lexicon, rit->lexicon, ld_name);
-    wordmap->present = rit->present ||
-                       config_table_file_bytes(config, rit->lexicon,
-                                               DATA_FILEPATH_TYPE_WORDMAP) >= 0;
   }
   ErrorStack *errors = error_stack_create();
   char *probe = data_filepaths_get_writable_filename(
@@ -11024,44 +11234,29 @@ static void config_choose_auto_tables(Config *config,
 
   StringBuilder *line = string_builder_create();
   for (int player_idx = 0; player_idx < 2; player_idx++) {
-    if (player_idx == 1 && strings_equal(lexicons[0], lexicons[1]) &&
-        strings_equal(rit_names[0], rit_names[1])) {
+    if (player_idx == 1 && strings_equal(lexicons[0], lexicons[1])) {
       break;
     }
     StringBuilder *used = string_builder_create();
     StringBuilder *skipped = string_builder_create();
     for (int role_idx = 0; role_idx < CONFIG_AUTO_TABLE_ROLES; role_idx++) {
-      const players_data_t type = types[role_idx];
       if (!wanted[role_idx][player_idx]) {
         continue;
       }
       const int table_idx = table_of[role_idx][player_idx];
       const char *what = contribute_table_role_description(roles[role_idx]);
-      // A rack info table is built from a wordmap, so a lexicon with no
-      // wordmap support has neither.
       const char *unsupported =
           config_wordmap_unsupported_reason(lexicons[player_idx]);
       if (table_idx < 0 && unsupported) {
         string_builder_add_formatted_string(
-            skipped, "%sno %s (%s%s)",
-            string_builder_length(skipped) > 0 ? "; " : "", what,
-            type == PLAYERS_DATA_TYPE_RIT ? "it is built from a wordmap, and "
-                                          : "",
-            unsupported);
+            skipped, "%sno %s (%s)",
+            string_builder_length(skipped) > 0 ? "; " : "", what, unsupported);
         continue;
       }
       if (table_idx < 0) {
         // Not on disk, and not built by itself here: say what builds it.
-        const char *leaves = players_data_get_data_name(
-            config->players_data, PLAYERS_DATA_TYPE_KLV, player_idx);
-        char *command =
-            type == PLAYERS_DATA_TYPE_RIT
-                ? get_formatted_string("convert klvwmp2rit %s %s %s %s",
-                                       rit_names[player_idx], ld_name,
-                                       leaves ? leaves : lexicons[player_idx],
-                                       lexicons[player_idx])
-                : get_formatted_string("convert dawg2wordmap %s",
-                                       lexicons[player_idx]);
+        char *command = get_formatted_string("convert dawg2wordmap %s",
+                                             lexicons[player_idx]);
         string_builder_add_formatted_string(
             skipped, "%sno %s ('%s' builds one)",
             string_builder_length(skipped) > 0 ? "; " : "", what, command);
@@ -11073,13 +11268,6 @@ static void config_choose_auto_tables(Config *config,
         string_builder_add_formatted_string(
             used, "%susing %s", string_builder_length(used) > 0 ? ", " : "",
             what);
-        continue;
-      }
-      if (table->skip == CONTRIBUTE_TABLE_NO_WORDMAP) {
-        // Taken only with the wordmap, which was skipped for want of room.
-        string_builder_add_formatted_string(
-            skipped, "%s%s not built (it requires a wordmap)",
-            string_builder_length(skipped) > 0 ? "; " : "", what);
         continue;
       }
       char *needed = contribute_size_text(table->needed_bytes);
@@ -11113,88 +11301,6 @@ static void config_choose_auto_tables(Config *config,
   *report = string_builder_dump_and_destroy(line, NULL);
 }
 
-// Makes the rack info table `rit_name` for player `player_index`'s lexicon
-// `lexicon` and leaves `leaves` available to load, building it from the
-// lexicon's wordmap and the leaves if it is not on disk, as
-// config_wordmap_for_first_use does for the wordmap: once, and about 1.9 GB
-// for English. Builds the wordmap first if that is missing too. Returns
-// `rit_name` when the table is there to load, or NULL when the player plays
-// without one, having said why in one line. A NULL `rit_name` is returned as
-// is.
-static const char *config_rack_info_table_for_first_use(
-    Config *config, int player_index, const char *rit_name, const char *lexicon,
-    const char *leaves, const char *ld_name, const ConfigTablesInUse *in_use) {
-  if (!rit_name) {
-    return NULL;
-  }
-  const char *loaded = players_data_get_data_name(
-      config->players_data, PLAYERS_DATA_TYPE_RIT, player_index);
-  if (loaded && strings_equal(loaded, rit_name)) {
-    return rit_name;
-  }
-  if (config_table_file_bytes(config, rit_name,
-                              DATA_FILEPATH_TYPE_RACK_INFO_TABLE) >= 0) {
-    return rit_name;
-  }
-  ErrorStack *errors = error_stack_create();
-  const char *why_not = NULL;
-  char *built_path = data_filepaths_get_writable_filename(
-      config->data_paths, rit_name, DATA_FILEPATH_TYPE_RACK_INFO_TABLE, errors);
-  if (!error_stack_is_empty(errors)) {
-    why_not = "its data directory cannot be written";
-  }
-  error_stack_reset(errors);
-  if (!why_not && !leaves) {
-    why_not = "there are no leaves to build it from";
-  }
-  if (!why_not && !config_make_room_for_build(
-                      config, built_path,
-                      config_table_bytes(config, PLAYERS_DATA_TYPE_RIT,
-                                         rit_name, lexicon, ld_name),
-                      in_use)) {
-    why_not = "there is not enough disk space for it";
-  }
-  if (!why_not &&
-      config_table_file_bytes(config, lexicon, DATA_FILEPATH_TYPE_WORDMAP) <
-          0 &&
-      !config_wordmap_for_first_use(config, player_index, lexicon, ld_name,
-                                    in_use)) {
-    why_not = "its wordmap could not be built";
-    config_remember_failed_build(config, PLAYERS_DATA_TYPE_RIT, rit_name);
-  }
-  if (!why_not) {
-    config_announce_table_build(config, PLAYERS_DATA_TYPE_RIT, rit_name,
-                                lexicon, leaves, ld_name);
-    const ConversionArgs args = {
-        .conversion_type_string = "klvwmp2rit",
-        .data_paths = config->data_paths,
-        .input_and_output_name = rit_name,
-        .ld_name = ld_name,
-        .klv_name = leaves,
-        .wmp_name = lexicon,
-        .num_threads = config_get_num_threads(config),
-    };
-    convert(&args, config->conversion_results, errors);
-    if (!error_stack_is_empty(errors)) {
-      why_not = "it could not be built";
-      error_stack_print_and_reset(errors);
-      config_remember_failed_build(config, PLAYERS_DATA_TYPE_RIT, rit_name);
-    } else {
-      config_record_first_use_build(config, PLAYERS_DATA_TYPE_RIT, rit_name,
-                                    built_path, in_use);
-    }
-  }
-  free(built_path);
-  error_stack_destroy(errors);
-  if (why_not) {
-    thread_control_print_formatted(config->thread_control,
-                                   "playing %s without a rack info table: %s\n",
-                                   lexicon, why_not);
-    return NULL;
-  }
-  return rit_name;
-}
-
 // Says why `*names[player_idx]` goes unused, and clears it, and the other
 // player's if they share it under auto, remembering each so the next load
 // passes it over.
@@ -11223,8 +11329,7 @@ static void config_leave_out_table(Config *config, players_data_t type,
 // The player whose auto table cannot be loaded, tried alone, or -1, with why
 // in *why, which the caller frees.
 static int config_failing_auto_table(Config *config, players_data_t type,
-                                     const char **names[2], bool use_mmap,
-                                     char **why) {
+                                     const char **names[2], char **why) {
   for (int player_idx = 0; player_idx < 2; player_idx++) {
     if (!*names[player_idx] || !config->table_auto[type][player_idx]) {
       continue;
@@ -11232,7 +11337,7 @@ static int config_failing_auto_table(Config *config, players_data_t type,
     ErrorStack *errors = error_stack_create();
     players_data_set(config->players_data, type, config->data_paths,
                      player_idx == 0 ? *names[0] : NULL,
-                     player_idx == 1 ? *names[1] : NULL, use_mmap, errors);
+                     player_idx == 1 ? *names[1] : NULL, errors);
     const bool failed = !error_stack_is_empty(errors);
     if (failed) {
       *why = error_stack_get_string_and_reset(errors);
@@ -11250,115 +11355,21 @@ static int config_failing_auto_table(Config *config, players_data_t type,
 // like one this machine has no room for; any other failure is an error.
 static void config_load_tables_or_leave_out(Config *config, players_data_t type,
                                             const char **names[2],
-                                            bool use_mmap,
                                             ErrorStack *error_stack) {
   while (true) {
     players_data_set(config->players_data, type, config->data_paths, *names[0],
-                     *names[1], use_mmap, error_stack);
+                     *names[1], error_stack);
     if (error_stack_is_empty(error_stack)) {
       return;
     }
     char *why = NULL;
-    const int failing =
-        config_failing_auto_table(config, type, names, use_mmap, &why);
+    const int failing = config_failing_auto_table(config, type, names, &why);
     if (failing < 0) {
       return;
     }
     error_stack_reset(error_stack);
     config_leave_out_table(config, type, names, failing, trim(why));
     free(why);
-  }
-}
-
-// What a table was checked with: the table loaded, and the player's lexicon
-// and leaves. The caller frees.
-static char *config_table_check_key(const Config *config, players_data_t type,
-                                    int player_idx) {
-  char *inputs = config_player_inputs_text(config, player_idx);
-  char *key = get_formatted_string(
-      "%p %s", players_data_get_data(config->players_data, type, player_idx),
-      inputs);
-  free(inputs);
-  return key;
-}
-
-static bool config_table_check_is_current(const Config *config,
-                                          players_data_t type, int player_idx) {
-  const char *checked = config->table_checked[type][player_idx];
-  if (!checked) {
-    return false;
-  }
-  char *key = config_table_check_key(config, type, player_idx);
-  const bool current = strings_equal(key, checked);
-  free(key);
-  return current;
-}
-
-static void config_record_table_check(Config *config, players_data_t type,
-                                      int player_idx) {
-  free(config->table_checked[type][player_idx]);
-  config->table_checked[type][player_idx] =
-      config_table_check_key(config, type, player_idx);
-}
-
-// A rack info table built from another lexicon or other leaves than its
-// player's holds other words and leave values, whether it records that or only
-// its values show it. One set to auto is dropped, said in a line, and its name
-// in rit_names cleared; one set to true is an error.
-static void config_drop_mismatched_rack_info_tables(Config *config,
-                                                    const char **rit_names[2],
-                                                    ErrorStack *error_stack) {
-  bool dropped = false;
-  for (int player_idx = 0; player_idx < 2; player_idx++) {
-    if (config_table_check_is_current(config, PLAYERS_DATA_TYPE_RIT,
-                                      player_idx)) {
-      continue;
-    }
-    const bool inputs_match =
-        players_data_rit_matches_inputs(config->players_data, player_idx);
-    if (inputs_match &&
-        players_data_rit_matches_klv(config->players_data, player_idx)) {
-      config_record_table_check(config, PLAYERS_DATA_TYPE_RIT, player_idx);
-      continue;
-    }
-    const char *name = *rit_names[player_idx];
-    if (!name) {
-      continue;
-    }
-    if (!config->table_auto[PLAYERS_DATA_TYPE_RIT][player_idx] &&
-        inputs_match) {
-      const char *leaves = players_data_get_data_name(
-          config->players_data, PLAYERS_DATA_TYPE_KLV, player_idx);
-      error_stack_push(
-          error_stack, ERROR_STATUS_RIT_KLV_MISMATCH,
-          get_formatted_string(
-              "rack info table '%s' was not built from leaves '%s' (player "
-              "%d); rebuild it with 'convert klvwmp2rit %s <letter "
-              "distribution> %s <lexicon>'\n",
-              name, leaves, player_idx + 1, name, leaves));
-      return;
-    }
-    if (!config->table_auto[PLAYERS_DATA_TYPE_RIT][player_idx]) {
-      error_stack_push(
-          error_stack, ERROR_STATUS_RIT_INPUTS_MISMATCH,
-          get_formatted_string(
-              "rack info table '%s' was not built from the lexicon and leaves "
-              "of player %d; delete the .rit file and rebuild it with "
-              "'convert klvwmp2rit'\n",
-              name, player_idx + 1));
-      return;
-    }
-    config_leave_out_table(
-        config, PLAYERS_DATA_TYPE_RIT, rit_names, player_idx,
-        "it was built from another lexicon or other leaves (delete the .rit "
-        "file to build it again)");
-    dropped = true;
-  }
-  if (dropped) {
-    // The other player's table, if any, is loaded already and kept.
-    players_data_set(config->players_data, PLAYERS_DATA_TYPE_RIT,
-                     config->data_paths, *rit_names[0], *rit_names[1],
-                     config->use_mmap_for_rit, error_stack);
   }
 }
 
@@ -11402,10 +11413,8 @@ static void config_load_lexicon_dependent_data_internal(
     const char *new_leaves_name, const char *new_p1_leaves_name,
     const char *new_p2_leaves_name, const char *new_ld_name,
     const bool use_wmp_has_value, const bool p1_use_wmp_has_value,
-    const bool p2_use_wmp_has_value, const bool use_rit_has_value,
-    const bool p1_use_rit_has_value, const bool p2_use_rit_has_value,
-    const bool use_mmap_for_rit_has_value, const bool disable_rit,
-    const bool is_loading_game_history, ErrorStack *error_stack) {
+    const bool p2_use_wmp_has_value, const bool is_loading_game_history,
+    ErrorStack *error_stack) {
   // Lexical player data
 
   // For both the kwg and klv, we disallow any non-NULL -> NULL transitions.
@@ -11457,20 +11466,16 @@ static void config_load_lexicon_dependent_data_internal(
   }
 
   // Each player's setting for each table: true, false, or auto -- use it
-  // when this machine has room (config->table_auto). wmp / w1 / w2 and rit /
-  // rit1 / rit2 follow one pattern: the per-player arg overrides the shared
-  // one. The settings persist; what a load uses is decided below, from them,
-  // every time.
-  const players_data_t table_types[] = {PLAYERS_DATA_TYPE_WMP,
-                                        PLAYERS_DATA_TYPE_RIT};
-  const arg_token_t shared_tokens[] = {ARG_TOKEN_USE_WMP, ARG_TOKEN_USE_RIT};
+  // when this machine has room (config->table_auto). wmp / w1 / w2: the
+  // per-player arg overrides the shared one. The settings persist; what a
+  // load uses is decided below, from them, every time.
+  const players_data_t table_types[] = {PLAYERS_DATA_TYPE_WMP};
+  const arg_token_t shared_tokens[] = {ARG_TOKEN_USE_WMP};
   const arg_token_t player_tokens[][2] = {
-      {ARG_TOKEN_P1_USE_WMP, ARG_TOKEN_P2_USE_WMP},
-      {ARG_TOKEN_P1_USE_RIT, ARG_TOKEN_P2_USE_RIT}};
-  const bool shared_has_value[] = {use_wmp_has_value, use_rit_has_value};
+      {ARG_TOKEN_P1_USE_WMP, ARG_TOKEN_P2_USE_WMP}};
+  const bool shared_has_value[] = {use_wmp_has_value};
   const bool player_has_value[][2] = {
-      {p1_use_wmp_has_value, p2_use_wmp_has_value},
-      {p1_use_rit_has_value, p2_use_rit_has_value}};
+      {p1_use_wmp_has_value, p2_use_wmp_has_value}};
   bool use[NUMBER_OF_DATA][2] = {{false}};
   for (int table_idx = 0; table_idx < CONFIG_AUTO_TABLE_ROLES; table_idx++) {
     const players_data_t type = table_types[table_idx];
@@ -11503,22 +11508,6 @@ static void config_load_lexicon_dependent_data_internal(
                                           player_idx, player_use[player_idx]);
       config->table_auto[type][player_idx] = player_auto[player_idx];
       use[type][player_idx] = player_use[player_idx];
-    }
-  }
-
-  // Rack info tables cache KLV-derived leave values. Leave generation updates
-  // the KLV after every generation, so an RIT would become stale immediately.
-  // Only this load goes without: the settings stand.
-  if (disable_rit) {
-    use[PLAYERS_DATA_TYPE_RIT][0] = false;
-    use[PLAYERS_DATA_TYPE_RIT][1] = false;
-  }
-
-  if (use_mmap_for_rit_has_value) {
-    config_load_bool(config, ARG_TOKEN_USE_MMAP_FOR_RIT,
-                     &config->use_mmap_for_rit, error_stack);
-    if (!error_stack_is_empty(error_stack)) {
-      return;
     }
   }
 
@@ -11564,7 +11553,7 @@ static void config_load_lexicon_dependent_data_internal(
   // Load lexica
   players_data_set(config->players_data, PLAYERS_DATA_TYPE_KWG,
                    config->data_paths, updated_p1_lexicon_name,
-                   updated_p2_lexicon_name, false, error_stack);
+                   updated_p2_lexicon_name, error_stack);
 
   if (!error_stack_is_empty(error_stack)) {
     config_add_lexicon_fetch_hint(config, error_stack);
@@ -11610,7 +11599,7 @@ static void config_load_lexicon_dependent_data_internal(
     } else {
       players_data_set(config->players_data, PLAYERS_DATA_TYPE_KLV,
                        config->data_paths, updated_p1_leaves_name,
-                       updated_p2_leaves_name, false, error_stack);
+                       updated_p2_leaves_name, error_stack);
       autoplay_results_set_klv(config->autoplay_results,
                                players_data_get_data(config->players_data,
                                                      PLAYERS_DATA_TYPE_KLV, 0));
@@ -11624,39 +11613,22 @@ static void config_load_lexicon_dependent_data_internal(
     return;
   }
 
-  // The tables. A rack info table is named for its (lexicon, leaves) pair
-  // (config_rack_info_table_name), unless a contribute task names it. Those
-  // set to auto are used if this machine has room for them, as
-  // config_choose_auto_tables decides, which says so in a line when what it
-  // decided changes.
+  // The tables. Those set to auto are used if this machine has room for
+  // them, as config_choose_auto_tables decides, which says so in a line when
+  // what it decided changes.
   const char *lexicons[2] = {updated_p1_lexicon_name, updated_p2_lexicon_name};
-  char *rit_names[2];
-  for (int player_idx = 0; player_idx < 2; player_idx++) {
-    const char *override = player_idx == 0 ? config->p1_rit_name_override
-                                           : config->p2_rit_name_override;
-    rit_names[player_idx] =
-        override
-            ? string_duplicate(override)
-            : config_rack_info_table_name(
-                  config, lexicons[player_idx],
-                  players_data_get_data_name(
-                      config->players_data, PLAYERS_DATA_TYPE_KLV, player_idx));
-  }
   // The tables are built for the letter distribution loaded below.
   char *table_ld_name = config_updated_ld_name(
       config, new_ld_name, use_default, updated_p1_lexicon_name, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     free(table_ld_name);
-    free(rit_names[0]);
-    free(rit_names[1]);
     return;
   }
   char *report = NULL;
   char *decision = NULL;
-  config_choose_auto_tables(config, lexicons, rit_names, table_ld_name, use,
-                            &report, &decision);
+  config_choose_auto_tables(config, lexicons, use, &report, &decision);
   ConfigTablesInUse in_use;
-  config_tables_in_use_init(&in_use, lexicons, rit_names);
+  config_tables_in_use_init(&in_use, lexicons);
   if (report && !strings_equal(decision, config->auto_table_report)) {
     thread_control_print_formatted(config->thread_control, "%s", report);
     free(config->auto_table_report);
@@ -11685,47 +11657,8 @@ static void config_load_lexicon_dependent_data_internal(
   }
   const char **wmp_names[2] = {&p1_wmp_name, &p2_wmp_name};
   config_load_tables_or_leave_out(config, PLAYERS_DATA_TYPE_WMP, wmp_names,
-                                  false, error_stack);
-  if (!error_stack_is_empty(error_stack)) {
-    free(table_ld_name);
-    free(rit_names[0]);
-    free(rit_names[1]);
-    return;
-  }
-
-  // Load rack info tables (if enabled). Non-NULL -> NULL transitions are
-  // allowed; like the wordmap, one is built on first use where missing
-  // wordmaps are.
-  const char *p1_rit_name = use[PLAYERS_DATA_TYPE_RIT][0] ? rit_names[0] : NULL;
-  const char *p2_rit_name = use[PLAYERS_DATA_TYPE_RIT][1] ? rit_names[1] : NULL;
-  if (config->build_missing_wordmaps) {
-    const bool same_table =
-        p1_rit_name && p2_rit_name && strings_equal(p1_rit_name, p2_rit_name);
-    p1_rit_name = config_rack_info_table_for_first_use(
-        config, 0, p1_rit_name, updated_p1_lexicon_name,
-        players_data_get_data_name(config->players_data, PLAYERS_DATA_TYPE_KLV,
-                                   0),
-        table_ld_name, &in_use);
-    p2_rit_name =
-        same_table ? p1_rit_name
-                   : config_rack_info_table_for_first_use(
-                         config, 1, p2_rit_name, updated_p2_lexicon_name,
-                         players_data_get_data_name(config->players_data,
-                                                    PLAYERS_DATA_TYPE_KLV, 1),
-                         table_ld_name, &in_use);
-  }
-  const char **loaded_rit_names[2] = {&p1_rit_name, &p2_rit_name};
-  config_load_tables_or_leave_out(config, PLAYERS_DATA_TYPE_RIT,
-                                  loaded_rit_names, config->use_mmap_for_rit,
                                   error_stack);
-  if (error_stack_is_empty(error_stack)) {
-    config_drop_mismatched_rack_info_tables(config, loaded_rit_names,
-                                            error_stack);
-  }
-  // The tables in use name the rack info tables until here.
   free(table_ld_name);
-  free(rit_names[0]);
-  free(rit_names[1]);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -11811,7 +11744,7 @@ static void config_load_named_table_options(Config *config, players_data_t type,
   }
   if (any_set) {
     players_data_set(config->players_data, type, config->data_paths, names[0],
-                     names[1], false, error_stack);
+                     names[1], error_stack);
     if (error_stack_is_empty(error_stack)) {
       config->table_auto[type][0] = player_auto[0];
       config->table_auto[type][1] = player_auto[1];
@@ -11843,8 +11776,10 @@ static void config_load_peg_adjust_options(Config *config,
 static void config_load_pool_shift_options(Config *config,
                                            ErrorStack *error_stack) {
   int weights[2];
+  bool is_auto[2];
   for (int player_idx = 0; player_idx < 2; player_idx++) {
     weights[player_idx] = config->pool_shift_weights[player_idx];
+    is_auto[player_idx] = config->pool_shift_auto[player_idx];
     const arg_token_t player_token =
         player_idx == 0 ? ARG_TOKEN_P1_POOL_SHIFT : ARG_TOKEN_P2_POOL_SHIFT;
     const arg_token_t token =
@@ -11852,6 +11787,12 @@ static void config_load_pool_shift_options(Config *config,
             ? player_token
             : ARG_TOKEN_POOL_SHIFT;
     if (!config_get_parg_value(config, token, 0)) {
+      continue;
+    }
+    is_auto[player_idx] =
+        config_arg_value_is_auto(config_get_parg_value(config, token, 0));
+    if (is_auto[player_idx]) {
+      weights[player_idx] = 0;
       continue;
     }
     if (strings_iequal(config_get_parg_value(config, token, 0), "exact")) {
@@ -11869,6 +11810,8 @@ static void config_load_pool_shift_options(Config *config,
   }
   config->pool_shift_weights[0] = weights[0];
   config->pool_shift_weights[1] = weights[1];
+  config->pool_shift_auto[0] = is_auto[0];
+  config->pool_shift_auto[1] = is_auto[1];
 }
 
 // Whether the command being executed trains static values: the leaves
@@ -11881,11 +11824,6 @@ static bool config_exec_trains_static_values(const Config *config) {
          config->exec_parg_token == ARG_TOKEN_PEG_FIT;
 }
 
-// Gives the players' data the pool shift weights and has it build or free
-// the pool shift tables to match them and the leaves now loaded. The commands
-// that train static values play without the pool shift for their load, as
-// they do without the pre-endgame adjustments. The live game's players are
-// given the result here, since a table they read may just have been freed.
 static void config_destroy_exact_leave_values(Config *config) {
   if (config->exact_leave_values[1] != config->exact_leave_values[0]) {
     rack_value_table_destroy(config->exact_leave_values[1]);
@@ -11895,9 +11833,61 @@ static void config_destroy_exact_leave_values(Config *config) {
   config->exact_leave_values[1] = NULL;
 }
 
+// The weight the player's plays take for the command being executed. The
+// commands that train static values play without the pool shift for their
+// load, as they do without the pre-endgame adjustments. So does autoplay for
+// a player set to auto, and inftempfit, whose games are autoplay's: exact
+// leave values make static autoplay many times slower, so they are for whoever
+// asks for them, and what inftempfit fits does not depend on the tables the
+// data happens to hold. So does the load of a settings file (see
+// config_load_settings). Auto otherwise is the exact leave values, or a weight
+// without their table (see config_fall_back_from_exact_pool_shift).
+static int config_pool_shift_weight_for_command(const Config *config,
+                                                int player_idx) {
+  if (config_exec_trains_static_values(config)) {
+    return 0;
+  }
+  if (!config->pool_shift_auto[player_idx]) {
+    return config->pool_shift_weights[player_idx];
+  }
+  const bool plays_autoplay =
+      config->exec_parg_token == ARG_TOKEN_AUTOPLAY ||
+      config->exec_parg_token == ARG_TOKEN_INFERENCE_TEMPERATURE_FIT;
+  return plays_autoplay || config->pool_shift_auto_waits
+             ? 0
+             : POOL_SHIFT_EXACT_WEIGHT_MILLI;
+}
+
+// Has a player set to auto, whose leaves have no rack value table that can be
+// used, take the pool shift at the weight that scored best in static play.
+// Leaves without a table are played so unsaid, as a lexicon without its own
+// adjustments is; a table that is there and cannot be used is said once.
+static void config_fall_back_from_exact_pool_shift(Config *config,
+                                                   int player_idx,
+                                                   const char *leaves_name,
+                                                   const char *why) {
+  players_data_set_pool_shift_weight(config->players_data, player_idx,
+                                     POOL_SHIFT_EXACT_ROLLOUT_WEIGHT_MILLI);
+  if (config_table_file_bytes(config, leaves_name,
+                              DATA_FILEPATH_TYPE_RACK_VALUE_TABLE) < 0) {
+    return;
+  }
+  char *report = get_formatted_string(
+      "playing without the rack value table %s: %s\n", leaves_name, why);
+  // The other player's report counts too: both have it when they share leaves.
+  if (!strings_equal(report, config->pool_shift_reports[0]) &&
+      !strings_equal(report, config->pool_shift_reports[1])) {
+    thread_control_print_formatted(config->thread_control, "%s", report);
+  }
+  free(config->pool_shift_reports[player_idx]);
+  config->pool_shift_reports[player_idx] = report;
+}
+
 // Loads the full racks' values of each player whose leave values are exact
-// (-poolshift exact), keeping those already loaded under the same name, and
-// gives them to the players' pool shift tables.
+// (-poolshift exact, or auto), keeping those already loaded under the same
+// name, and gives them to the players' pool shift tables. Values that cannot
+// be used are an error for a player set to exact, and leave one set to auto
+// with a weight instead.
 static void config_update_exact_leave_values(Config *config,
                                              ErrorStack *error_stack) {
   RackValueTable *old_values[2] = {config->exact_leave_values[0],
@@ -11927,8 +11917,17 @@ static void config_update_exact_leave_values(Config *config,
       }
     }
     if (new_values[player_idx] == NULL) {
+      ErrorStack *load_errors = error_stack_create();
       new_values[player_idx] = rack_value_table_create(
-          config_get_data_paths(config), leaves_name, false, error_stack);
+          config_get_data_paths(config), leaves_name, false,
+          config->pool_shift_auto[player_idx] ? load_errors : error_stack);
+      if (!error_stack_is_empty(load_errors)) {
+        char *why = error_stack_get_string_and_reset(load_errors);
+        config_fall_back_from_exact_pool_shift(config, player_idx, leaves_name,
+                                               why);
+        free(why);
+      }
+      error_stack_destroy(load_errors);
     }
   }
   const RackValueTable *const given_values[2] = {new_values[0], new_values[1]};
@@ -11938,10 +11937,19 @@ static void config_update_exact_leave_values(Config *config,
   for (int player_idx = 0; player_idx < 2; player_idx++) {
     const PoolShiftTable *table =
         players_data_get_pool_shift_table(config->players_data, player_idx);
-    if (players_data_get_pool_shift_weight(config->players_data, player_idx) ==
-            POOL_SHIFT_EXACT_WEIGHT_MILLI &&
-        (table == NULL || table->exact_values == NULL)) {
+    if (players_data_get_pool_shift_weight(config->players_data, player_idx) !=
+            POOL_SHIFT_EXACT_WEIGHT_MILLI ||
+        (table != NULL && table->exact_values != NULL)) {
+      continue;
+    }
+    const char *leaves_name = players_data_get_data_name(
+        config->players_data, PLAYERS_DATA_TYPE_KLV, player_idx);
+    if (!config->pool_shift_auto[player_idx]) {
       all_set = false;
+    } else if (leaves_name != NULL) {
+      config_fall_back_from_exact_pool_shift(
+          config, player_idx, leaves_name,
+          "it was made with other leaves or another letter distribution");
     }
   }
   for (int old_idx = 0; old_idx < 2; old_idx++) {
@@ -11963,12 +11971,15 @@ static void config_update_exact_leave_values(Config *config,
   }
 }
 
+// Gives the players' data the pool shift weights and has it build or free
+// the pool shift tables to match them and the leaves now loaded. The live
+// game's players are given the result here, since a table they read may just
+// have been freed.
 static void config_update_pool_shift(Config *config, ErrorStack *error_stack) {
-  const bool plays_without = config_exec_trains_static_values(config);
   for (int player_idx = 0; player_idx < 2; player_idx++) {
     players_data_set_pool_shift_weight(
         config->players_data, player_idx,
-        plays_without ? 0 : config->pool_shift_weights[player_idx]);
+        config_pool_shift_weight_for_command(config, player_idx));
   }
   players_data_update_pool_shift(config->players_data, config->ld);
   config_update_exact_leave_values(config, error_stack);
@@ -12029,8 +12040,7 @@ static void config_load_auto_named_table(Config *config, players_data_t type,
     const char *p1_name = names[0];
     const char *p2_name = names[1];
     const char **names_to_load[2] = {&p1_name, &p2_name};
-    config_load_tables_or_leave_out(config, type, names_to_load,
-                                    /*use_mmap=*/false, error_stack);
+    config_load_tables_or_leave_out(config, type, names_to_load, error_stack);
   }
   free(names[0]);
   free(names[1]);
@@ -12125,10 +12135,8 @@ void config_load_lexicon_dependent_data(
     const char *new_leaves_name, const char *new_p1_leaves_name,
     const char *new_p2_leaves_name, const char *new_ld_name,
     const bool use_wmp_has_value, const bool p1_use_wmp_has_value,
-    const bool p2_use_wmp_has_value, const bool use_rit_has_value,
-    const bool p1_use_rit_has_value, const bool p2_use_rit_has_value,
-    const bool use_mmap_for_rit_has_value, const bool disable_rit,
-    const bool is_loading_game_history, ErrorStack *error_stack) {
+    const bool p2_use_wmp_has_value, const bool is_loading_game_history,
+    ErrorStack *error_stack) {
   LexicalDataIdentity identity_before;
   lexical_data_identity_capture(config->players_data, &identity_before);
   config->ld_changed = false;
@@ -12136,9 +12144,7 @@ void config_load_lexicon_dependent_data(
       config, new_lexicon_name, new_p1_lexicon_name, new_p2_lexicon_name,
       new_leaves_name, new_p1_leaves_name, new_p2_leaves_name, new_ld_name,
       use_wmp_has_value, p1_use_wmp_has_value, p2_use_wmp_has_value,
-      use_rit_has_value, p1_use_rit_has_value, p2_use_rit_has_value,
-      use_mmap_for_rit_has_value, disable_rit, is_loading_game_history,
-      error_stack);
+      is_loading_game_history, error_stack);
   if (error_stack_is_empty(error_stack)) {
     config_load_auto_named_table(
         config, PLAYERS_DATA_TYPE_PEG_ADJUST, PLAYERS_DATA_TYPE_KWG,
@@ -12169,8 +12175,9 @@ void config_load_lexicon_dependent_data(
 // Loads a new board layout by name. If the layout name changes and the load
 // succeeds, invalidates all derived results (sim, inference, endgame) and
 // resets the game history, since board geometry affects move generation and
-// scoring.
+// scoring. A game history being loaded, which named the layout, is kept.
 void config_load_board_layout(Config *config, const char *new_board_layout_name,
+                              const bool is_loading_game_history,
                               ErrorStack *error_stack) {
   if (new_board_layout_name &&
       !strings_equal(board_layout_get_name(config->board_layout),
@@ -12183,9 +12190,18 @@ void config_load_board_layout(Config *config, const char *new_board_layout_name,
           string_duplicate("encountered an error loading the board layout"));
       return;
     }
-    config_invalidate_everything(config, false);
+    config_invalidate_everything(config, is_loading_game_history);
     config_clear_endgame_tt(config);
   }
+}
+
+// Puts the default board layout in place of the one loaded, unless it is that
+// one, so that the next game to name the other reads its file again: a layout
+// is otherwise loaded again only when its name changes.
+void config_forget_board_layout(Config *config, ErrorStack *error_stack) {
+  char *default_name = board_layout_get_default_name();
+  config_load_board_layout(config, default_name, false, error_stack);
+  free(default_name);
 }
 
 // Sets a new game variant. If the variant changes successfully, invalidates all
@@ -12221,13 +12237,13 @@ void config_load_game_history(Config *config, const GameHistory *game_history,
       game_history_get_board_layout_name(game_history);
   const game_variant_t game_variant =
       game_history_get_game_variant(game_history);
-  config_load_lexicon_dependent_data(
-      config, lexicon, NULL, NULL, NULL, NULL, NULL, ld_name, false, false,
-      false, false, false, false, false, false, true, error_stack);
+  config_load_lexicon_dependent_data(config, lexicon, NULL, NULL, NULL, NULL,
+                                     NULL, ld_name, false, false, false, true,
+                                     error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  config_load_board_layout(config, board_layout_name, error_stack);
+  config_load_board_layout(config, board_layout_name, true, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -12380,10 +12396,9 @@ config_restore_after_failed_load(Config *config,
   config_load_lexicon_dependent_data(
       config, NULL, settings->lexicon_names[0], settings->lexicon_names[1],
       NULL, settings->leaves_names[0], settings->leaves_names[1],
-      settings->ld_name, false, false, false, false, false, false, false, false,
-      false, restore_error_stack);
+      settings->ld_name, false, false, false, false, restore_error_stack);
   if (error_stack_is_empty(restore_error_stack)) {
-    config_load_board_layout(config, settings->board_layout_name,
+    config_load_board_layout(config, settings->board_layout_name, false,
                              restore_error_stack);
   }
   config->game_variant = settings->game_variant;
@@ -12650,7 +12665,9 @@ void string_builder_add_move_record_type(StringBuilder *sb,
 enum {
   CONFIG_DEFAULT_NUM_PLAYS = 300,
   CONFIG_DEFAULT_SHPLIES = 2,
-  CONFIG_DEFAULT_MIN_PLAY_ITERATIONS = 500,
+  // The error bars allow for results a play has not shown yet, so one rollout
+  // is enough to start from (docs/similar-play-pruning-plan.md).
+  CONFIG_DEFAULT_MIN_PLAY_ITERATIONS = 1,
   CONFIG_DEFAULT_STOP_COND_PCT = 99,
   CONFIG_DEFAULT_TIME_LIMIT_SECONDS = 60,
   CONFIG_DEFAULT_EQ_MARGIN = 5,
@@ -12735,14 +12752,12 @@ bool config_contribute_validate_common(const JsonValue *request,
     return false;
   }
   // Every other name a request carries becomes a path too: each player's
-  // lexicon, leaves and win percentage model, and the rack info table a
-  // player pins, which this worker may be asked to *build* -- 1.9 GB written
-  // wherever the name points.
+  // lexicon, leaves and win percentage model.
   static const char *const player_keys[] = {
       CONTRIBUTE_KEY_PLAYER, CONTRIBUTE_KEY_PLAYER1, CONTRIBUTE_KEY_PLAYER2};
-  static const char *const name_keys[] = {
-      CONTRIBUTE_KEY_PLAYER_LEXICON, CONTRIBUTE_KEY_LEAVES,
-      CONTRIBUTE_KEY_WIN_PCT_MODEL, CONTRIBUTE_KEY_RIT_NAME};
+  static const char *const name_keys[] = {CONTRIBUTE_KEY_PLAYER_LEXICON,
+                                          CONTRIBUTE_KEY_LEAVES,
+                                          CONTRIBUTE_KEY_WIN_PCT_MODEL};
   for (size_t p = 0; p < sizeof(player_keys) / sizeof(player_keys[0]); p++) {
     const JsonValue *player = json_object_get(request, player_keys[p]);
     for (size_t k = 0; player && k < sizeof(name_keys) / sizeof(name_keys[0]);
@@ -12791,23 +12806,6 @@ static const char *contribute_shared_lexicon(const char *lexicon,
 // each of the tables below.
 static bool contribute_wants_wordmap(const JsonValue *settings) {
   return json_get_bool_or(settings, CONTRIBUTE_KEY_USE_WORDMAP, false);
-}
-
-// True if the settings ask for a rack info table. Read the same way as
-// use_wordmap, and absent means no -- a contributor's settings.txt must never
-// be able to switch one on for a job that did not ask.
-static bool contribute_wants_rit(const JsonValue *settings) {
-  return json_get_bool_or(settings, CONTRIBUTE_KEY_USE_RIT, false);
-}
-
-// The name the server pinned this task's rack info table under, or NULL.
-//
-// A table belongs to a (.kwg, .klv2) pair rather than to a lexicon, so its
-// name is the server's to choose and not something to infer here: inferring it
-// is how two jobs on one lexicon with different leaves end up sharing a table
-// built from only one of them.
-static const char *contribute_rit_name(const JsonValue *settings) {
-  return json_get_string_or_null(settings, CONTRIBUTE_KEY_RIT_NAME);
 }
 
 // The SHA-256 of the derived file `name` of type `type`, or NULL if it is not
@@ -12876,39 +12874,29 @@ static int config_contribute_lock_build(Config *config, const char *name,
   return lock_fd;
 }
 
-// The derived tables a task's players use, and the wordmaps their rack info
-// tables are built from: the most two players can name, each with a wordmap,
-// a rack info table and that table's wordmap.
+// The derived tables a task's players use: the most two players can name, a
+// wordmap each.
 enum {
-  CONTRIBUTE_MAX_TASK_TABLES = 6,
+  CONTRIBUTE_MAX_TASK_TABLES = 2,
 };
 
 typedef struct ContributeTaskTables {
   ContributeTable tables[CONTRIBUTE_MAX_TASK_TABLES];
-  // The leaves a rack info table is built from; NULL for the other roles.
-  const char *leaves[CONTRIBUTE_MAX_TASK_TABLES];
   int count;
 } ContributeTaskTables;
 
 static data_filepath_t
 contribute_table_filepath_type(contribute_table_role_t role) {
-  switch (role) {
-  case CONTRIBUTE_TABLE_RIT:
-    return DATA_FILEPATH_TYPE_RACK_INFO_TABLE;
-  case CONTRIBUTE_TABLE_WMP:
-  case NUMBER_OF_CONTRIBUTE_TABLE_ROLES:
-    break;
-  }
+  (void)role;
   return DATA_FILEPATH_TYPE_WORDMAP;
 }
 
-// "the wordmap for CSW24", "the rack info table CSW24.CSW24": how the build
-// lines have always named each. The caller frees.
+// "the wordmap for CSW24": how the build lines have always named each. The
+// caller frees.
 static char *contribute_table_label(contribute_table_role_t role,
                                     const char *name) {
-  return get_formatted_string("the %s %s%s",
-                              contribute_table_role_description(role),
-                              role == CONTRIBUTE_TABLE_RIT ? "" : "for ", name);
+  return get_formatted_string("the %s for %s",
+                              contribute_table_role_description(role), name);
 }
 
 // "1.89 GB", "710 MB", "4.6 kB": a size as a skip line says it. The caller
@@ -13037,14 +13025,6 @@ static bool config_contribute_room_for(Config *config, ContributeState *state,
   char *directory = get_dirpath_from_filepath(path);
   free(path);
   const int64_t reserve = contribute_get_disk_reserve_bytes(state);
-  int64_t free_bytes = 0;
-  if (bytes >= 0 && cfile_free_bytes(directory, &free_bytes) &&
-      free_bytes - reserve < bytes) {
-    // A rack info table this process has mapped holds its disk space even
-    // once deleted, so none stays mapped while room is made. The task's own
-    // is mapped again when it loads.
-    players_data_evict(config->players_data, PLAYERS_DATA_TYPE_RIT);
-  }
   char *manifest_path = contribute_tables_manifest_path(config->data_paths);
   StringList *evicted = string_list_create();
   int64_t available = 0;
@@ -13150,9 +13130,8 @@ config_contribute_build_pinned_wordmap(Config *config, ContributeState *state,
 // The claim pins the wordmap's SHA-256, and that is the check: build if the
 // file on disk does not have that hash, and if the rebuilt file still does
 // not, record the mismatch and give up rather than playing with bytes the
-// server did not mean. Like a rack info table, a wordmap the claim
-// pins no hash for is refused: birdtest pins one for every player that asks
-// for a wordmap (or a rack info table, which is built from one), so a claim
+// server did not mean. A wordmap the claim pins no hash for is refused:
+// birdtest pins one for every player that asks for a wordmap, so a claim
 // without it is a server bug, and a wordmap nothing checked could describe a
 // lexicon that is no longer on this disk -- download_data.sh replaces a .kwg
 // in place and leaves the old .wmp beside it.
@@ -13203,155 +13182,22 @@ config_contribute_ensure_wordmap(Config *config, ContributeState *state,
   return available;
 }
 
-// Makes the rack info table `table_name` available, building it if what is on
-// disk is absent or does not match. Returns whether it is there to use, as
-// config_contribute_ensure_wordmap does.
-//
-// Like a wordmap, only ever against a pinned hash. A table is 1.9 GB and
-// stores precomputed leave values that move generation uses in place of the
-// loaded KLV, so a wrong one silently reranks every full-rack position; with
-// nothing to check it against, the only safe answer is not to load one.
-//
-// The table is built from the player's .klv2 and the wordmap for its lexicon,
-// so `config_contribute_ensure_wordmap` must have run first -- which also
-// means a player that asks for a table and no wordmap still builds one, since
-// the table cannot be made without it. A wordmap skipped for space skips the
-// table with it.
-static bool config_contribute_ensure_rack_info_table(
-    Config *config, ContributeState *state,
-    const ContributeTaskTables *task_tables, const char *table_name,
-    const char *lexicon, const char *leaves, const char *ld_name,
-    ErrorStack *error_stack) {
-  if (!leaves) {
-    error_stack_push(
-        error_stack, ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
-        get_formatted_string("a player asking for the rack info table %s "
-                             "states no leaves to build it from",
-                             table_name));
-    return false;
-  }
-  ContributeDerived pinned;
-  if (!contribute_find_derived(state, "rit", table_name, &pinned)) {
-    error_stack_push(
-        error_stack, ERROR_STATUS_CONTRIBUTE_DERIVED_MISMATCH,
-        get_formatted_string(
-            "this job asks for the rack info table %s but pins no hash for "
-            "it; a table that cannot be checked would rank every full rack on "
-            "leave values nothing verified",
-            table_name));
-    return false;
-  }
-
-  if (config_contribute_derived_matches(config, state, table_name,
-                                        DATA_FILEPATH_TYPE_RACK_INFO_TABLE,
-                                        pinned.sha256)) {
-    return true;
-  }
-
-  // The wordmap the table is built from has to be the right one, and a player
-  // that asked for a table but no wordmap has not had one checked yet.
-  if (!config_contribute_ensure_wordmap(config, state, task_tables, lexicon,
-                                        ld_name, error_stack)) {
-    return false;
-  }
-
-  // Held for the build, and the table checked again once it is: a worker
-  // sharing this data directory has usually just built it.
-  char *what = get_formatted_string("the rack info table %s", table_name);
-  const int lock_fd = config_contribute_lock_build(
-      config, table_name, DATA_FILEPATH_TYPE_RACK_INFO_TABLE, what,
-      error_stack);
-  free(what);
-  if (!error_stack_is_empty(error_stack)) {
-    return false;
-  }
-  if (config_contribute_derived_matches(config, state, table_name,
-                                        DATA_FILEPATH_TYPE_RACK_INFO_TABLE,
-                                        pinned.sha256)) {
-    contribute_unlock_build(lock_fd);
-    return true;
-  }
-  if (!config_contribute_room_for(config, state, task_tables,
-                                  CONTRIBUTE_TABLE_RIT, table_name,
-                                  pinned.bytes)) {
-    contribute_unlock_build(lock_fd);
-    return false;
-  }
-
-  // One to three minutes and about 2.4 GB of memory, once per (.kwg, .klv2)
-  // pair. The heartbeat is already running by the time a task executes, which
-  // is why this can take that long without the claim lapsing.
-  //
-  // Any table already loaded goes first. The load would evict a table whose
-  // file changed anyway, but only after this build -- the old 1.9 GB table
-  // and the build's 2.4 GB at once, which is more than many contributors'
-  // machines have.
-  thread_control_print_formatted(
-      config->thread_control,
-      "building the rack info table %s: one to three minutes and about 2.4 GB "
-      "of memory, once\n",
-      table_name);
-  players_data_evict(config->players_data, PLAYERS_DATA_TYPE_RIT);
-  contribute_convert(config, "klvwmp2rit", table_name, ld_name, leaves, lexicon,
-                     error_stack);
-  if (contribute_build_hit_storage(error_stack)) {
-    contribute_unlock_build(lock_fd);
-    config_contribute_skip_for_storage(config, state, CONTRIBUTE_TABLE_RIT,
-                                       table_name, error_stack);
-    return false;
-  }
-  if (!error_stack_is_empty(error_stack)) {
-    contribute_unlock_build(lock_fd);
-    return false;
-  }
-  char *built = contribute_derived_digest(config, state, table_name,
-                                          DATA_FILEPATH_TYPE_RACK_INFO_TABLE);
-  contribute_unlock_build(lock_fd);
-  if (built && strings_equal(built, pinned.sha256)) {
-    thread_control_print_formatted(
-        config->thread_control, "built the rack info table %s\n", table_name);
-    free(built);
-    config_contribute_record_built(config, CONTRIBUTE_TABLE_RIT, table_name);
-    return true;
-  }
-  contribute_record_derived_mismatch(state, "rit", table_name, pinned.sha256,
-                                     built);
-  free(built);
-  error_stack_push(
-      error_stack, ERROR_STATUS_CONTRIBUTE_DERIVED_MISMATCH,
-      get_formatted_string(
-          "the rack info table built here for %s is not the one this job pins "
-          "(builder %s, target %s)",
-          table_name, pinned.builder ? pinned.builder : "unstated",
-          pinned.build_target ? pinned.build_target : "unstated"));
-  return false;
-}
-
 // What one player of a task asks of the derived tables, and, once
 // config_contribute_prepare_tables has run, what it gets: the flags it loads
 // with, each off for a table skipped for lack of space.
 typedef struct ContributeTablePlayer {
   const char *lexicon;
-  const char *leaves;
   bool use_wordmap;
-  // NULL for no rack info table.
-  const char *rit_name;
 } ContributeTablePlayer;
 
-// The player's use_wordmap and use_rit (with its rit_name), from its
-// settings object. `rit_allowed` is false for leave generation, which
-// plays without a rack info table whatever its player says: its KLV changes
-// every generation.
+// The player's use_wordmap, from its settings object. Its use_rit and
+// rit_name, which older servers send, are not read: the rack info table was
+// retired.
 static ContributeTablePlayer contribute_table_player(const JsonValue *settings,
-                                                     const char *lexicon,
-                                                     bool rit_allowed) {
+                                                     const char *lexicon) {
   ContributeTablePlayer player = {
       .lexicon = lexicon,
-      .leaves = json_get_string_or_null(settings, CONTRIBUTE_KEY_LEAVES),
       .use_wordmap = contribute_wants_wordmap(settings),
-      .rit_name = rit_allowed && contribute_wants_rit(settings)
-                      ? contribute_rit_name(settings)
-                      : NULL,
   };
   return player;
 }
@@ -13361,7 +13207,7 @@ static ContributeTablePlayer contribute_table_player(const JsonValue *settings,
 static int contribute_task_tables_add(ContributeTaskTables *task_tables,
                                       contribute_table_role_t role,
                                       const char *name, const char *lexicon,
-                                      const char *leaves, bool requested) {
+                                      bool requested) {
   for (int table_idx = 0; table_idx < task_tables->count; table_idx++) {
     ContributeTable *table = &task_tables->tables[table_idx];
     if (table->role == role && strings_equal(table->name, name)) {
@@ -13377,7 +13223,6 @@ static int contribute_task_tables_add(ContributeTaskTables *task_tables,
   table->lexicon = lexicon;
   table->bytes = -1;
   table->requested = requested;
-  task_tables->leaves[index] = leaves;
   return index;
 }
 
@@ -13401,21 +13246,6 @@ contribute_task_table_chosen(const ContributeTaskTables *task_tables,
   return found >= 0 && task_tables->tables[found].chosen;
 }
 
-// Whether the table at `table_idx` has lost the wordmap it goes with since
-// it was chosen, its build having found no room: a rack info table, which is
-// built from it.
-static bool
-contribute_task_table_lost_wordmap(const ContributeTaskTables *task_tables,
-                                   int table_idx) {
-  const ContributeTable *table = &task_tables->tables[table_idx];
-  if (table->role == CONTRIBUTE_TABLE_WMP || table->unpinned) {
-    return false;
-  }
-  const int wordmap = contribute_task_table_find(
-      task_tables, CONTRIBUTE_TABLE_WMP, table->lexicon);
-  return wordmap >= 0 && !task_tables->tables[wordmap].chosen;
-}
-
 // Builds, or finds, the one table of the task's list at `table_idx`.
 static bool config_contribute_ensure_table(Config *config,
                                            ContributeState *state,
@@ -13427,10 +13257,6 @@ static bool config_contribute_ensure_table(Config *config,
   case CONTRIBUTE_TABLE_WMP:
     return config_contribute_ensure_wordmap(config, state, tables, table->name,
                                             ld_name, error_stack);
-  case CONTRIBUTE_TABLE_RIT:
-    return config_contribute_ensure_rack_info_table(
-        config, state, tables, table->name, table->lexicon,
-        tables->leaves[table_idx], ld_name, error_stack);
   case NUMBER_OF_CONTRIBUTE_TABLE_ROLES:
     break;
   }
@@ -13439,13 +13265,7 @@ static bool config_contribute_ensure_table(Config *config,
 
 static players_data_t
 contribute_table_players_data_type(contribute_table_role_t role) {
-  switch (role) {
-  case CONTRIBUTE_TABLE_RIT:
-    return PLAYERS_DATA_TYPE_RIT;
-  case CONTRIBUTE_TABLE_WMP:
-  case NUMBER_OF_CONTRIBUTE_TABLE_ROLES:
-    break;
-  }
+  (void)role;
   return PLAYERS_DATA_TYPE_WMP;
 }
 
@@ -13480,10 +13300,6 @@ static void config_contribute_say_not_chosen(Config *config,
     reason =
         contribute_memory_reason(state, "hold it while playing",
                                  table->needed_bytes, table->available_bytes);
-  } else if (table->role == CONTRIBUTE_TABLE_RIT) {
-    reason = get_formatted_string(
-        "it is built from the wordmap for %s, which was skipped",
-        table->lexicon);
   } else {
     reason = get_formatted_string(
         "it does nothing without the wordmap for %s, which was skipped",
@@ -13512,14 +13328,7 @@ static void config_contribute_prepare_tables(
     const ContributeTablePlayer *player = &players[player_idx];
     if (player->use_wordmap) {
       contribute_task_tables_add(&task_tables, CONTRIBUTE_TABLE_WMP,
-                                 player->lexicon, player->lexicon, NULL, true);
-    }
-    if (player->rit_name) {
-      contribute_task_tables_add(&task_tables, CONTRIBUTE_TABLE_RIT,
-                                 player->rit_name, player->lexicon,
-                                 player->leaves, true);
-      contribute_task_tables_add(&task_tables, CONTRIBUTE_TABLE_WMP,
-                                 player->lexicon, player->lexicon, NULL, false);
+                                 player->lexicon, player->lexicon, true);
     }
   }
   if (task_tables.count == 0) {
@@ -13588,12 +13397,6 @@ static void config_contribute_prepare_tables(
   for (int rank = 0; rank < num_chosen; rank++) {
     const int table_idx = order[rank];
     ContributeTable *table = &task_tables.tables[table_idx];
-    // A wordmap skipped at its build takes what depends on it along.
-    if (contribute_task_table_lost_wordmap(&task_tables, table_idx)) {
-      table->chosen = false;
-      config_contribute_say_not_chosen(config, state, table);
-      continue;
-    }
     table->chosen = config_contribute_ensure_table(
         config, state, &task_tables, table_idx, ld_name, error_stack);
     if (!error_stack_is_empty(error_stack)) {
@@ -13618,32 +13421,13 @@ static void config_contribute_prepare_tables(
         player->use_wordmap &&
         contribute_task_table_chosen(&task_tables, CONTRIBUTE_TABLE_WMP,
                                      player->lexicon);
-    if (player->rit_name &&
-        !contribute_task_table_chosen(&task_tables, CONTRIBUTE_TABLE_RIT,
-                                      player->rit_name)) {
-      player->rit_name = NULL;
-    }
   }
-}
-
-// Sets the rack info table names the next lexicon load should use, or clears
-// them with two NULLs. Duplicated rather than borrowed: the JSON they come
-// from is the claim's, and the load happens while it is still alive, but a
-// table name that outlived its assignment would be the kind of bug that only
-// shows up on the task after the one that caused it.
-static void config_contribute_set_rit_names(Config *config, const char *p1,
-                                            const char *p2) {
-  free(config->p1_rit_name_override);
-  free(config->p2_rit_name_override);
-  config->p1_rit_name_override = p1 ? string_duplicate(p1) : NULL;
-  config->p2_rit_name_override = p2 ? string_duplicate(p2) : NULL;
 }
 
 // The lexical data a contribute load can find already in memory, and the
 // file each is read from.
 static const players_data_t contribute_cached_types[] = {
-    PLAYERS_DATA_TYPE_KWG, PLAYERS_DATA_TYPE_KLV, PLAYERS_DATA_TYPE_WMP,
-    PLAYERS_DATA_TYPE_RIT};
+    PLAYERS_DATA_TYPE_KWG, PLAYERS_DATA_TYPE_KLV, PLAYERS_DATA_TYPE_WMP};
 
 static data_filepath_t
 contribute_cached_filepath_type(players_data_t players_data_type) {
@@ -13652,8 +13436,6 @@ contribute_cached_filepath_type(players_data_t players_data_type) {
     return DATA_FILEPATH_TYPE_KLV;
   case PLAYERS_DATA_TYPE_WMP:
     return DATA_FILEPATH_TYPE_WORDMAP;
-  case PLAYERS_DATA_TYPE_RIT:
-    return DATA_FILEPATH_TYPE_RACK_INFO_TABLE;
   default:
     return DATA_FILEPATH_TYPE_KWG;
   }
@@ -13767,15 +13549,13 @@ config_contribute_reload_changed_ld_and_layout(Config *config,
   }
 }
 
-// Forgets every table check and left-out table, for when the data they were
-// made against changes under the same name.
+// Forgets every left-out table, for when the data they were made against
+// changes under the same name.
 static void config_forget_table_verdicts(Config *config) {
   for (int type = 0; type < NUMBER_OF_DATA; type++) {
     for (int player_idx = 0; player_idx < 2; player_idx++) {
       free(config->table_left_out[type][player_idx]);
       config->table_left_out[type][player_idx] = NULL;
-      free(config->table_checked[type][player_idx]);
-      config->table_checked[type][player_idx] = NULL;
     }
   }
 }
@@ -13846,50 +13626,29 @@ static void config_contribute_record_loaded_data(Config *config) {
 // verify standard15.txt and play every game on the other board.
 //
 // Every one of these flags is stated here, *before* the lexical data loads:
-// config_load_lexicon_dependent_data decides whether to load a wordmap or a
-// rack info table from them as it loads, and players pick up whatever it
-// leaves behind. Setting them after the load, as the executors used to,
-// applied each task's settings to the next task's load. A task that asked for
-// no wordmap then got one if the task before it had asked -- for its own
-// lexicon, whose wordmap nothing had checked against the .kwg on disk -- and a
-// rack info table switched on by the contributor's settings or an earlier task
-// stayed on.
-//
-// p1_rit_name/p2_rit_name are the names the server pinned a hash for, or NULL
-// for a player that asked for no table. They are names rather than booleans
-// because a table belongs to a (.kwg, .klv2) pair: a player on CSW24 with
-// CSW_quackle_leaves and one on CSW24 with its own leaves need different
-// tables, and both would be called CSW24.rit if the table were found by
-// lexicon name the way the CLI finds it.
-//
-// Until birdtest could pin a table's hash, the table was switched off here
-// unconditionally. It is not an exact accelerator the way a wordmap is -- each
-// entry stores precomputed leave values that move generation uses in place of
-// the loaded leaves -- so a table nothing had checked would silently rerank
-// every full-rack position. What changed is that there is now something to
-// check it against; the caller has verified the file's bytes against the hash
-// the job pins before reaching here.
+// config_load_lexicon_dependent_data decides whether to load a wordmap from
+// them as it loads, and players pick up whatever it leaves behind. Setting
+// them after the load, as the executors used to, applied each task's settings
+// to the next task's load. A task that asked for no wordmap then got one if
+// the task before it had asked -- for its own lexicon, whose wordmap nothing
+// had checked against the .kwg on disk.
 void config_contribute_load_lexicon_and_variant(
     Config *config, const char *lexicon, const char *variant,
     const char *letter_distribution, const char *board_layout,
     const char *p1_lexicon, const char *p2_lexicon, const char *p1_leaves,
     const char *p2_leaves, bool p1_use_wordmap, bool p2_use_wordmap,
-    const char *p1_rit_name, const char *p2_rit_name, ErrorStack *error_stack) {
+    ErrorStack *error_stack) {
   config_contribute_evict_changed_data(config);
-  config_contribute_set_rit_names(config, p1_rit_name, p2_rit_name);
   for (int player_index = 0; player_index < 2; player_index++) {
     players_data_set_use_when_available(
         config->players_data, PLAYERS_DATA_TYPE_WMP, player_index,
         player_index == 0 ? p1_use_wordmap : p2_use_wordmap);
-    players_data_set_use_when_available(
-        config->players_data, PLAYERS_DATA_TYPE_RIT, player_index,
-        (player_index == 0 ? p1_rit_name : p2_rit_name) != NULL);
   }
   config_load_game_variant(config, variant, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  config_load_board_layout(config, board_layout, error_stack);
+  config_load_board_layout(config, board_layout, false, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -13897,10 +13656,8 @@ void config_contribute_load_lexicon_and_variant(
       config, lexicon, p1_lexicon, p2_lexicon, NULL, p1_leaves, p2_leaves,
       letter_distribution, /*use_wmp_has_value=*/false,
       /*p1_use_wmp_has_value=*/false,
-      /*p2_use_wmp_has_value=*/false, /*use_rit_has_value=*/false,
-      /*p1_use_rit_has_value=*/false, /*p2_use_rit_has_value=*/false,
-      /*use_mmap_for_rit_has_value=*/false,
-      /*disable_rit=*/false, /*is_loading_game_history=*/false, error_stack);
+      /*p2_use_wmp_has_value=*/false, /*is_loading_game_history=*/false,
+      error_stack);
   if (error_stack_is_empty(error_stack)) {
     config_contribute_reload_changed_ld_and_layout(config, error_stack);
   }
@@ -13990,6 +13747,8 @@ static void config_contribute_reset_player_settings(Config *config,
   *(p1 ? &config->p1_min_play_iterations : &config->p2_min_play_iterations) =
       CONFIG_DEFAULT_MIN_PLAY_ITERATIONS;
   *(p1 ? &config->p1_threshold : &config->p2_threshold) = BAI_THRESHOLD_GK16;
+  // birdtest has no field for these.
+  config->player_prune_options[player_index] = bai_prune_options_default();
   *(p1 ? &config->p1_sampling_rule : &config->p2_sampling_rule) =
       BAI_SAMPLING_RULE_TOP_TWO_IDS;
   *(p1 ? &config->p1_eq_margin_inference : &config->p2_eq_margin_inference) =
@@ -14991,8 +14750,8 @@ void config_contribute_apply_player_settings(Config *config,
 // - the bingo bonus is part of every play's score, so it moves every game's
 //   result and every move's equity;
 // - the movegen margin decides which plays an 'equity' recorder keeps;
-// - the cutoff decides when a simulation treats two plays as equivalent and
-//   stops distinguishing them;
+// - the cutoff decides when a simulation ranks plays that nearly always win, or
+//   lose, by their equity;
 // - intra-game parallelism hands a simming player's simulations every thread
 //   rather than one, which changes what a sampled simulation plays (a games
 //   or game_pairs request states its mode, applied after this by
@@ -15040,6 +14799,10 @@ void config_contribute_reset_shared_settings(Config *config) {
   // that carried over would play the same task differently from the rest of
   // the fleet. Off until birdtest states it.
   config->inference_carry = false;
+  // Nor does any request state the belief networks, which would infer the
+  // rest of the fleet's tasks differently.
+  config->inference_belief = false;
+  config->inference_belief_auto = false;
 }
 
 // Applies the run-wide settings a task request states, on top of
@@ -15219,6 +14982,7 @@ void config_contribute_use_player_settings_for_analysis(Config *config,
   config->movegen_budget =
       p1 ? config->p1_movegen_budget : config->p2_movegen_budget;
   config->threshold = p1 ? config->p1_threshold : config->p2_threshold;
+  config->prune_options = config->player_prune_options[player_index];
   config->sampling_rule =
       p1 ? config->p1_sampling_rule : config->p2_sampling_rule;
   config->eq_margin_inference =
@@ -15322,15 +15086,14 @@ static char *config_contribute_games(Config *config, const JsonValue *request,
   // plays with, which is its own p*_lexicon when it has one and the job's
   // shared lexicon otherwise -- so two players on the same lexicon only need
   // it built once, and a player that did not ask for one never triggers a
-  // build. Likewise a rack info table, which belongs to the player's (.kwg,
-  // .klv2) pair and is named by the server. Each is used if this machine has
-  // room for it, and skipped otherwise.
+  // build. It is used if this machine has room for it, and skipped
+  // otherwise.
   const char *shared_lexicon = contribute_shared_lexicon(lexicon, p1_lexicon);
   ContributeTablePlayer table_players[2] = {
-      contribute_table_player(player1, p1_lexicon ? p1_lexicon : shared_lexicon,
-                              /*rit_allowed=*/true),
-      contribute_table_player(player2, p2_lexicon ? p2_lexicon : shared_lexicon,
-                              /*rit_allowed=*/true),
+      contribute_table_player(player1,
+                              p1_lexicon ? p1_lexicon : shared_lexicon),
+      contribute_table_player(player2,
+                              p2_lexicon ? p2_lexicon : shared_lexicon),
   };
   config_contribute_prepare_tables(config, state, table_players, 2,
                                    letter_distribution, error_stack);
@@ -15343,8 +15106,7 @@ static char *config_contribute_games(Config *config, const JsonValue *request,
       p1_lexicon, p2_lexicon,
       json_get_string_or_null(player1, CONTRIBUTE_KEY_LEAVES),
       json_get_string_or_null(player2, CONTRIBUTE_KEY_LEAVES),
-      table_players[0].use_wordmap, table_players[1].use_wordmap,
-      table_players[0].rit_name, table_players[1].rit_name, error_stack);
+      table_players[0].use_wordmap, table_players[1].use_wordmap, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return NULL;
   }
@@ -15692,6 +15454,17 @@ config_contribute_analyze_rack(Config *config, const char *rack_str,
   return ok;
 }
 
+// Tells whoever watches the run the best plays of the rack just analyzed.
+static void config_tell_watch_ranked_plays(const Config *config, bool simming) {
+  StringBuilder *plays = string_builder_create();
+  bool first = true;
+  autoplay_results_write_ranked_plays_json(
+      plays, &first, config->game, config->move_list,
+      simming ? config->sim_results : NULL, CONTRIBUTE_WATCHED_PLAYS, 0);
+  task_watch_finish_rack(config->task_watch, string_builder_peek(plays));
+  string_builder_destroy(plays);
+}
+
 // A task covers a *batch* of racks. One rack per task would spend a
 // claim/submit round trip on each, and the rack space runs to millions -- the
 // per-worker rate limit alone would cap a worker at well under a rack a second.
@@ -15761,8 +15534,7 @@ static char *config_contribute_opening_rack(Config *config,
   // verified. Its tables, as far as this machine has room for them, are the
   // player's too.
   ContributeTablePlayer table_player = contribute_table_player(
-      player, contribute_shared_lexicon(lexicon, p1_lexicon),
-      /*rit_allowed=*/true);
+      player, contribute_shared_lexicon(lexicon, p1_lexicon));
   config_contribute_prepare_tables(config, state, &table_player, 1,
                                    letter_distribution, error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -15772,8 +15544,7 @@ static char *config_contribute_opening_rack(Config *config,
   config_contribute_load_lexicon_and_variant(
       config, contribute_shared_lexicon(lexicon, p1_lexicon), variant,
       letter_distribution, board_layout, p1_lexicon, NULL, leaves, leaves,
-      table_player.use_wordmap, table_player.use_wordmap, table_player.rit_name,
-      table_player.rit_name, error_stack);
+      table_player.use_wordmap, table_player.use_wordmap, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return NULL;
   }
@@ -15821,6 +15592,7 @@ static char *config_contribute_opening_rack(Config *config,
     }
   }
 
+  config_tell_watch_rules(config);
   StringBuilder *sb = string_builder_create();
   bool first = true;
   json_write_object_start(sb);
@@ -15838,12 +15610,18 @@ static char *config_contribute_opening_rack(Config *config,
     if (i > 0) {
       string_builder_add_string(sb, ",");
     }
+    const bool watched =
+        config->task_watch &&
+        task_watch_start_rack(config->task_watch, rack_str, i, rack_count);
     if (!config_contribute_analyze_rack(
             config, rack_str, seed + (uint64_t)i, player, simming,
             candidates ? json_array_get(candidates, i) : NULL, sb,
             error_stack)) {
       string_builder_destroy(sb);
       return NULL;
+    }
+    if (watched) {
+      config_tell_watch_ranked_plays(config, simming);
     }
   }
 
@@ -15947,8 +15725,7 @@ static char *config_contribute_leave_gen(Config *config,
     return NULL;
   }
   // The wordmap is used as far as this machine has room.
-  ContributeTablePlayer table_player =
-      contribute_table_player(player, lexicon, /*rit_allowed=*/false);
+  ContributeTablePlayer table_player = contribute_table_player(player, lexicon);
   config_contribute_prepare_tables(config, state, &table_player, 1,
                                    letter_distribution, error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -16067,15 +15844,9 @@ static char *config_contribute_leave_gen(Config *config,
     return NULL;
   }
 
-  // No rack info table, ever, for leave generation. Every generation plays
-  // with a different KLV -- the one fetched above -- and a table caches leave
-  // values, so a table would have to be rebuilt per generation at 1.9 GB and
-  // several minutes per worker, to replace exactly the values being generated.
-  // The server pins none for this job type for the same reason.
   config_contribute_load_lexicon_and_variant(
       config, lexicon, variant, letter_distribution, board_layout, NULL, NULL,
-      leaves_name, leaves_name, use_wordmap, use_wordmap, /*p1_rit_name=*/NULL,
-      /*p2_rit_name=*/NULL, error_stack);
+      leaves_name, leaves_name, use_wordmap, use_wordmap, error_stack);
   free(leaves_name);
   if (!error_stack_is_empty(error_stack)) {
     return NULL;
@@ -16084,7 +15855,7 @@ static char *config_contribute_leave_gen(Config *config,
   // executor applies its one: on top of the reset, so nothing an earlier task
   // left -- a simming games task's plies, say -- plays a leavegen game.
   // birdtest only accepts a static player sorting on equity for this job type;
-  // its leaves, rack info table and movegen margin are not read here.
+  // its leaves and movegen margin are not read here.
   for (int player_index = 0; player_index < 2; player_index++) {
     config_contribute_apply_player_settings(config, player, player_index,
                                             error_stack);
@@ -16196,18 +15967,7 @@ Config *config_create_for_contribute(Config *parent, ErrorStack *error_stack) {
   }
   task_config->save_settings = false;
   task_config->contribute_task = true;
-  // How this machine reads a rack info table, not what a task computes: the
-  // bytes are the same either way. A contributor maps it unless its own
-  // command says `-ritmmap false`: mapped, workers sharing a data directory
-  // share one copy of a 1.9 GB table in the page cache instead of holding
-  // one each, and under memory pressure its pages are dropped and read again
-  // rather than swapped. Only the contribute command's own argument counts:
-  // a saved settings file always records `-ritmmap false`, and would turn it
-  // off for everyone who had ever saved one. (Mapping is little-endian only.)
-  task_config->use_mmap_for_rit =
-      config_get_parg_value(parent, ARG_TOKEN_USE_MMAP_FOR_RIT, 0)
-          ? parent->use_mmap_for_rit
-          : IS_LITTLE_ENDIAN;
+  task_config->task_watch = parent->task_watch;
   thread_control_destroy(task_config->thread_control);
   task_config->thread_control = parent->thread_control;
   return task_config;
@@ -16307,6 +16067,9 @@ void impl_contribute(Config *config, const char *settings_path,
   ThreadControl *thread_control = config_get_thread_control(config);
   while (!contribute_should_stop(state) &&
          !contribute_interrupted(thread_control)) {
+    if (config->task_watch) {
+      task_watch_end_task(config->task_watch, contribute_get_completed(state));
+    }
     const char *job_type = NULL;
     const JsonValue *request = NULL;
     const contribute_claim_outcome_t outcome = contribute_claim_task(
@@ -16326,6 +16089,11 @@ void impl_contribute(Config *config, const char *settings_path,
       continue;
     }
 
+    if (config->task_watch) {
+      task_watch_start_task(config->task_watch,
+                            contribute_get_task_number(state),
+                            contribute_get_job_name(state), job_type);
+    }
     const char *task_data_paths = contribute_get_task_data_paths(state);
     config_contribute_use_data_paths(
         task_config,
@@ -16410,6 +16178,9 @@ void impl_contribute(Config *config, const char *settings_path,
   // the stop, not a failure to report.
   if (contribute_interrupted(thread_control)) {
     error_stack_reset(error_stack);
+  }
+  if (config->task_watch) {
+    task_watch_end_task(config->task_watch, contribute_get_completed(state));
   }
   contribute_state_destroy(state);
   config_destroy_for_contribute(task_config);
@@ -17403,6 +17174,13 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
     return;
   }
 
+  config_load_table_setting(config, ARG_TOKEN_INFERENCE_BELIEF,
+                            &config->inference_belief,
+                            &config->inference_belief_auto, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
   config_load_bool(config, ARG_TOKEN_INFERENCE_STEER, &config->inference_steer,
                    error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -17643,7 +17421,7 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   // Board layout
   const char *new_board_layout_name =
       config_get_parg_value(config, ARG_TOKEN_BOARD_LAYOUT, 0);
-  config_load_board_layout(config, new_board_layout_name, error_stack);
+  config_load_board_layout(config, new_board_layout_name, false, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -17674,6 +17452,11 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
       return;
     }
     config->cutoff = convert_user_cutoff_to_cutoff(user_cutoff);
+  }
+
+  config_load_prune_options(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
   }
 
   config_load_utility_weights(config, error_stack);
@@ -18138,15 +17921,6 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   const bool p2_use_wmp =
       config_get_parg_value(config, ARG_TOKEN_P2_USE_WMP, 0);
 
-  // RIT settings
-  const bool use_rit = config_get_parg_value(config, ARG_TOKEN_USE_RIT, 0);
-  const bool p1_use_rit =
-      config_get_parg_value(config, ARG_TOKEN_P1_USE_RIT, 0);
-  const bool p2_use_rit =
-      config_get_parg_value(config, ARG_TOKEN_P2_USE_RIT, 0);
-  const bool use_mmap_for_rit =
-      config_get_parg_value(config, ARG_TOKEN_USE_MMAP_FOR_RIT, 0);
-
   // The pre-endgame adjustment options come first, so that the lexicon's
   // load resolves the players set to auto as this command leaves them.
   config_load_peg_adjust_options(config, error_stack);
@@ -18161,9 +17935,7 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   config_load_lexicon_dependent_data(
       config, new_lexicon_name, new_p1_lexicon_name, new_p2_lexicon_name,
       new_leaves_name, new_p1_leaves_name, new_p2_leaves_name, new_ld_name,
-      use_wmp, p1_use_wmp, p2_use_wmp, use_rit, p1_use_rit, p2_use_rit,
-      use_mmap_for_rit, config->exec_parg_token == ARG_TOKEN_LEAVE_GEN, false,
-      error_stack);
+      use_wmp, p1_use_wmp, p2_use_wmp, false, error_stack);
   // If the letter distribution changed, destroy the existing game
   // and recreate it so that it will be lazily recreated with the new
   // letter distribution when initialized. A load that failed after the
@@ -18264,7 +18036,7 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   if (pat_names_changed) {
     players_data_set(config->players_data, PLAYERS_DATA_TYPE_PAT,
                      config->data_paths, updated_pat_names[0],
-                     updated_pat_names[1], false, error_stack);
+                     updated_pat_names[1], error_stack);
   }
   free(updated_pat_names[0]);
   free(updated_pat_names[1]);
@@ -18428,6 +18200,76 @@ static void config_rollout_state_restore(Config *config,
   config->p2_time_limit_set = state->p2_time_limit_set;
 }
 
+// With -ibelief on, loads the belief networks of the players' lexicon
+// (belief_sim.h) unless they are the ones held. When the game is not one the
+// networks fit, or the lexicon has none, the sims infer as they do with the
+// option off, and unless it is auto a line says so: once for each lexicon and
+// game the networks are looked for with, not at every command. Players with
+// different lexica both use the first one's: the networks have no words of
+// their own, and read each game's moves in its players' lexica.
+static void config_load_belief_sim(Config *config) {
+  if (!config->inference_belief || config->ld == NULL) {
+    return;
+  }
+  const char *lexicon_names[2];
+  for (int player_index = 0; player_index < 2; player_index++) {
+    lexicon_names[player_index] = players_data_get_data_name(
+        config->players_data, PLAYERS_DATA_TYPE_KWG, player_index);
+    if (lexicon_names[player_index] == NULL) {
+      return;
+    }
+  }
+  const char *layout_name = board_layout_get_name(config->board_layout);
+  char *key = get_formatted_string(
+      "%s|%s|%s|%s|%s|%d|%d", config->data_paths ? config->data_paths : "",
+      lexicon_names[0], lexicon_names[1], ld_get_name(config->ld),
+      layout_name ? layout_name : "", (int)config->game_variant,
+      (int)config->inference_belief_auto);
+  if (config->belief_sim_key != NULL &&
+      strings_equal(key, config->belief_sim_key)) {
+    free(key);
+    return;
+  }
+  free(config->belief_sim_key);
+  config->belief_sim_key = key;
+  belief_sim_destroy(config->belief_sim);
+  config->belief_sim = NULL;
+  free(config->belief_sim_unavailable);
+  config->belief_sim_unavailable = NULL;
+  char *reason = NULL;
+  if (!strings_equal(ld_get_name(config->ld),
+                     ENGLISH_LETTER_DISTRIBUTION_NAME) ||
+      config->game_variant != GAME_VARIANT_CLASSIC ||
+      (layout_name != NULL && !board_layout_is_name_default(layout_name))) {
+    reason = string_duplicate("the networks are of classic English games "
+                              "on the standard board");
+  } else {
+    ErrorStack *load_errors = error_stack_create();
+    config->belief_sim =
+        belief_sim_create(config->data_paths, lexicon_names[0], load_errors);
+    if (config->belief_sim == NULL) {
+      reason = error_stack_get_string_and_reset(load_errors);
+      config->belief_sim_unavailable =
+          get_formatted_string("no belief networks for %s", lexicon_names[0]);
+    }
+    error_stack_destroy(load_errors);
+  }
+  if (reason != NULL) {
+    if (!config->inference_belief_auto) {
+      thread_control_print_formatted(
+          config_get_thread_control(config),
+          "ibelief: no belief inference for %s, so sims infer as they do "
+          "with ibelief off: %s\n",
+          lexicon_names[0], reason);
+    }
+    if (config->belief_sim_unavailable == NULL) {
+      config->belief_sim_unavailable = get_formatted_string(
+          "no belief networks for %s: %s", lexicon_names[0], reason);
+    }
+    free(reason);
+  }
+}
+
 // Parses the arguments given by the cmd string and updates the state of
 // the config data values, but does not execute the command.
 void config_load_command(Config *config, const char *cmd,
@@ -18451,6 +18293,8 @@ void config_load_command(Config *config, const char *cmd,
     config_load_data(config, error_stack);
     if (!error_stack_is_empty(error_stack)) {
       config_rollout_state_restore(config, &saved);
+    } else {
+      config_load_belief_sim(config);
     }
   }
 
@@ -18776,9 +18620,11 @@ char *str_api_autoplay(Config *config, ErrorStack *error_stack) {
 }
 
 void execute_contribute(Config *config, ErrorStack *error_stack) {
-  impl_contribute(config,
-                  config_get_parg_value(config, ARG_TOKEN_CONTRIBUTE, 0),
-                  error_stack);
+  const char *settings_path =
+      config_get_parg_value(config, ARG_TOKEN_CONTRIBUTE, 0);
+  impl_contribute(
+      config, settings_path ? settings_path : config->contribute_settings_path,
+      error_stack);
 }
 
 char *str_api_contribute(Config *config, ErrorStack *error_stack) {
@@ -19857,8 +19703,6 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_LETTER_DISTRIBUTION, "ld", 1, 1);
   arg(ARG_TOKEN_LEXICON, "lex", 1, 1);
   arg(ARG_TOKEN_USE_WMP, "wmp", 1, 1);
-  arg(ARG_TOKEN_USE_RIT, "rit", 1, 1);
-  arg(ARG_TOKEN_USE_MMAP_FOR_RIT, "ritmmap", 1, 1);
   arg(ARG_TOKEN_LEAVES, "leaves", 1, 1);
   arg(ARG_TOKEN_PAT, "pat", 1, 1);
   arg(ARG_TOKEN_PAT_CLASSES, "patclasses", 1, 1);
@@ -19870,7 +19714,6 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_POOL_SHIFT, "poolshift", 1, 1);
   arg(ARG_TOKEN_P1_LEXICON, "l1", 1, 1);
   arg(ARG_TOKEN_P1_USE_WMP, "w1", 1, 1);
-  arg(ARG_TOKEN_P1_USE_RIT, "rit1", 1, 1);
   arg(ARG_TOKEN_P1_LEAVES, "k1", 1, 1);
   arg(ARG_TOKEN_P1_PAT, "pat1", 1, 1);
   arg(ARG_TOKEN_P1_PAT_CLASSES, "patclasses1", 1, 1);
@@ -19884,7 +19727,6 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_P1_MOVE_RECORD_TYPE, "r1", 1, 1);
   arg(ARG_TOKEN_P2_LEXICON, "l2", 1, 1);
   arg(ARG_TOKEN_P2_USE_WMP, "w2", 1, 1);
-  arg(ARG_TOKEN_P2_USE_RIT, "rit2", 1, 1);
   arg(ARG_TOKEN_P2_LEAVES, "k2", 1, 1);
   arg(ARG_TOKEN_P2_PAT, "pat2", 1, 1);
   arg(ARG_TOKEN_P2_PAT_CLASSES, "patclasses2", 1, 1);
@@ -19931,6 +19773,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_P2_INFERENCE_TEMPERATURES, "inftemps2", 1, 1);
   arg(ARG_TOKEN_INFERENCE_MARGIN, "imargin", 1, 1);
   arg(ARG_TOKEN_INFERENCE_CARRY, "icarry", 1, 1);
+  arg(ARG_TOKEN_INFERENCE_BELIEF, "ibelief", 1, 1);
   arg(ARG_TOKEN_INFERENCE_STEER, "isteer", 1, 1);
   arg(ARG_TOKEN_INFERENCE_STEER_RACKS, "isteerracks", 1, 1);
   arg(ARG_TOKEN_INFERENCE_STEER_ROLLOUTS, "isteerrollouts", 1, 1);
@@ -19977,6 +19820,15 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_SAMPLING_RULE, "sr", 1, 1);
   arg(ARG_TOKEN_THRESHOLD, "threshold", 1, 1);
   arg(ARG_TOKEN_CUTOFF, "cutoff", 1, 1);
+  arg(ARG_TOKEN_CERTAIN_MARGIN, "certainmargin", 1, 1);
+  arg(ARG_TOKEN_P1_CERTAIN_MARGIN, "certainmargin1", 1, 1);
+  arg(ARG_TOKEN_P2_CERTAIN_MARGIN, "certainmargin2", 1, 1);
+  arg(ARG_TOKEN_PRUNE_MARGIN, "prunemargin", 1, 1);
+  arg(ARG_TOKEN_P1_PRUNE_MARGIN, "prunemargin1", 1, 1);
+  arg(ARG_TOKEN_P2_PRUNE_MARGIN, "prunemargin2", 1, 1);
+  arg(ARG_TOKEN_PRUNE_SAMPLES, "prunesamples", 1, 1);
+  arg(ARG_TOKEN_P1_PRUNE_SAMPLES, "prunesamples1", 1, 1);
+  arg(ARG_TOKEN_P2_PRUNE_SAMPLES, "prunesamples2", 1, 1);
   arg(ARG_TOKEN_UTILITY_W_WINPCT, "uwin", 1, 1);
   arg(ARG_TOKEN_UTILITY_W_SPREAD, "uspread", 1, 1);
   arg(ARG_TOKEN_UTILITY_SPREAD_SCALE, "uspreadscale", 1, 1);
@@ -20094,7 +19946,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
     const char *name = config->pargs[i]->name;
     const size_t name_len = string_length(name);
     const int su_index = trie_get_shortest_unambiguous_index(trie, name);
-    // When a name is a prefix of another (e.g. "rit" vs "rit1"/"rit2"),
+    // When a name is a prefix of another (e.g. "pat" vs "pat1"/"pat2"),
     // the trie walks all the way to the end of the name and returns
     // name_len + 1. Capping keeps the full name as the unambiguous form
     // and avoids writing past the string's null terminator.
@@ -20152,6 +20004,14 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
       int_to_equity(CONFIG_DEFAULT_INFERENCE_TEMPERATURE);
   config->eq_margin_inference = int_to_equity(CONFIG_DEFAULT_INFERENCE_MARGIN);
   config->inference_carry = true;
+  // The belief networks infer wherever the tables are auto, in the lexica that
+  // have them.
+  config->inference_belief = config_args && config_args->auto_tables;
+  config->inference_belief_auto = config->inference_belief;
+  config->belief_sim = NULL;
+  config->belief_sim_key = NULL;
+  config->belief_sim_unavailable = NULL;
+  config->belief_report_on = false;
   config->inference_steer = true;
   config->inference_steer_racks = INFERENCE_STEER_DEFAULT_RACKS;
   config->inference_steer_rollouts = INFERENCE_STEER_DEFAULT_ROLLOUTS;
@@ -20233,6 +20093,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->overtime_period_ms = 60000.0;
   config->p1_threshold = config->threshold;
   config->p2_threshold = config->threshold;
+  config->prune_options = bai_prune_options_default();
+  config->player_prune_options[0] = config->prune_options;
+  config->player_prune_options[1] = config->prune_options;
   config->p1_sampling_rule = config->sampling_rule;
   config->p2_sampling_rule = config->sampling_rule;
   config->p1_utility_w_winpct = config->utility_w_winpct;
@@ -20265,7 +20128,6 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->auto_tables = auto_tables;
   for (int player_idx = 0; player_idx < 2; player_idx++) {
     config->table_auto[PLAYERS_DATA_TYPE_WMP][player_idx] = auto_tables;
-    config->table_auto[PLAYERS_DATA_TYPE_RIT][player_idx] = auto_tables;
     config->table_auto[PLAYERS_DATA_TYPE_PAT][player_idx] =
         config_lexicon_data_starts_auto(config, PLAYERS_DATA_TYPE_PAT);
     config->table_auto[PLAYERS_DATA_TYPE_PEG_ADJUST][player_idx] =
@@ -20276,20 +20138,20 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
     if (auto_tables) {
       players_data_set_use_when_available(
           config->players_data, PLAYERS_DATA_TYPE_WMP, player_idx, true);
-      players_data_set_use_when_available(
-          config->players_data, PLAYERS_DATA_TYPE_RIT, player_idx, true);
     }
   }
-  // A mapped rack info table starts faster, is shared by the processes using
-  // its data directory, and gives the system pages it can reclaim.
-  config->use_mmap_for_rit = auto_tables && IS_LITTLE_ENDIAN;
   // The census steers sims' rollouts when this machine has the memory for
   // it, wherever the tables are auto.
   config->sim_census_rollout = auto_tables;
   config->sim_census_rollout_auto = auto_tables;
+  config->pool_shift_starts_auto = config_args && config_args->auto_pool_shift;
+  config->pool_shift_auto[0] = config->pool_shift_starts_auto;
+  config->pool_shift_auto[1] = config->pool_shift_starts_auto;
+  config->pool_shift_auto_waits = false;
+  config->pool_shift_reports[0] = NULL;
+  config->pool_shift_reports[1] = NULL;
   config->auto_table_report = NULL;
   memset(config->table_left_out, 0, sizeof(config->table_left_out));
-  memset(config->table_checked, 0, sizeof(config->table_checked));
   config->thread_control = thread_control_create();
   config->game = NULL;
   config->game_backup = NULL;
@@ -20347,6 +20209,9 @@ void config_destroy(Config *config) {
   sim_results_destroy(config->sim_results);
   inference_results_destroy(config->inference_results);
   inference_carry_destroy(config->inference_carry_tables);
+  belief_sim_destroy(config->belief_sim);
+  free(config->belief_sim_key);
+  free(config->belief_sim_unavailable);
   endgame_results_destroy(config->endgame_results);
   peg_checkpoint_destroy(config->peg_checkpoint);
   board_destroy(config->peg_outcomes_board);
@@ -20355,15 +20220,14 @@ void config_destroy(Config *config) {
   peg_poll_destroy(config->peg_poll);
   free(config->peg_last_set_str);
   free(config->auto_table_report);
+  free(config->pool_shift_reports[0]);
+  free(config->pool_shift_reports[1]);
   for (int type = 0; type < NUMBER_OF_DATA; type++) {
     for (int player_idx = 0; player_idx < 2; player_idx++) {
       free(config->table_left_out[type][player_idx]);
-      free(config->table_checked[type][player_idx]);
     }
   }
   free(config->peg_last_moves_str);
-  free(config->p1_rit_name_override);
-  free(config->p2_rit_name_override);
   for (int type = 0; type < NUMBER_OF_DATA; type++) {
     for (int player_index = 0; player_index < 2; player_index++) {
       free(config->contribute_loaded_identities[type][player_index]);
@@ -20415,15 +20279,24 @@ void config_add_double_setting_to_string_builder(const Config *config,
                                       config->pargs[arg_token]->name, value);
 }
 
-// A player's pool shift weight, left out at 0, the default.
+// A player's pool shift as set: auto, exact or a weight, never what auto came
+// to. A settings file leaves out what the player started on. The full settings
+// leave out only a weight of 0 that it started on, since what an unset option
+// means depends on who reads it: auto for the command line program, and 0
+// elsewhere.
 static void config_add_pool_shift_setting_to_string_builder(
     const Config *config, StringBuilder *sb, arg_token_t arg_token,
-    int player_index) {
+    int player_index, bool saved_only) {
   const int weight_milli = config->pool_shift_weights[player_index];
-  if (weight_milli == POOL_SHIFT_EXACT_WEIGHT_MILLI) {
+  if (config->pool_shift_auto[player_index]) {
+    if (!saved_only || !config->pool_shift_starts_auto) {
+      string_builder_add_formatted_string(sb, " -%s auto",
+                                          config->pargs[arg_token]->name);
+    }
+  } else if (weight_milli == POOL_SHIFT_EXACT_WEIGHT_MILLI) {
     string_builder_add_formatted_string(sb, " -%s exact",
                                         config->pargs[arg_token]->name);
-  } else if (weight_milli != 0) {
+  } else if (weight_milli != 0 || config->pool_shift_starts_auto) {
     string_builder_add_formatted_string(
         sb, " -%s %d.%03d", config->pargs[arg_token]->name, weight_milli / 1000,
         weight_milli % 1000);
@@ -20718,7 +20591,6 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
       break;
     case ARG_TOKEN_LEXICON:
     case ARG_TOKEN_USE_WMP:
-    case ARG_TOKEN_USE_RIT:
     case ARG_TOKEN_LEAVES:
     case ARG_TOKEN_PAT:
     case ARG_TOKEN_PAT_CLASSES:
@@ -20731,10 +20603,6 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_POOL_SHIFT:
       // Set these values on a per-player basis
       break;
-    case ARG_TOKEN_USE_MMAP_FOR_RIT:
-      config_add_bool_setting_to_string_builder(config, sb, arg_token,
-                                                config->use_mmap_for_rit);
-      break;
     case ARG_TOKEN_P1_LEXICON:
       config_add_string_setting_to_string_builder(
           config, sb, arg_token,
@@ -20744,10 +20612,6 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_P1_USE_WMP:
       config_add_table_setting_to_string_builder(config, sb, arg_token,
                                                  PLAYERS_DATA_TYPE_WMP, 0);
-      break;
-    case ARG_TOKEN_P1_USE_RIT:
-      config_add_table_setting_to_string_builder(config, sb, arg_token,
-                                                 PLAYERS_DATA_TYPE_RIT, 0);
       break;
     case ARG_TOKEN_P1_LEAVES:
       config_add_string_setting_to_string_builder(
@@ -20769,7 +20633,8 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
           saved_only);
       break;
     case ARG_TOKEN_P1_POOL_SHIFT:
-      config_add_pool_shift_setting_to_string_builder(config, sb, arg_token, 0);
+      config_add_pool_shift_setting_to_string_builder(config, sb, arg_token, 0,
+                                                      saved_only);
       break;
     case ARG_TOKEN_P1_PAT_CLASSES: {
       // Omitted when every class applies; that is the default.
@@ -20831,10 +20696,6 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
       config_add_table_setting_to_string_builder(config, sb, arg_token,
                                                  PLAYERS_DATA_TYPE_WMP, 1);
       break;
-    case ARG_TOKEN_P2_USE_RIT:
-      config_add_table_setting_to_string_builder(config, sb, arg_token,
-                                                 PLAYERS_DATA_TYPE_RIT, 1);
-      break;
     case ARG_TOKEN_P2_LEAVES:
       config_add_string_setting_to_string_builder(
           config, sb, arg_token,
@@ -20855,7 +20716,8 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
           saved_only);
       break;
     case ARG_TOKEN_P2_POOL_SHIFT:
-      config_add_pool_shift_setting_to_string_builder(config, sb, arg_token, 1);
+      config_add_pool_shift_setting_to_string_builder(config, sb, arg_token, 1,
+                                                      saved_only);
       break;
     case ARG_TOKEN_P2_PAT_CLASSES: {
       // Omitted when every class applies; that is the default.
@@ -21079,6 +20941,15 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_INFERENCE_CARRY:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,
                                                 config->inference_carry);
+      break;
+    case ARG_TOKEN_INFERENCE_BELIEF:
+      if (config->inference_belief_auto) {
+        string_builder_add_formatted_string(sb, " -%s auto",
+                                            config->pargs[arg_token]->name);
+      } else {
+        config_add_bool_setting_to_string_builder(config, sb, arg_token,
+                                                  config->inference_belief);
+      }
       break;
     case ARG_TOKEN_INFERENCE_STEER:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,
@@ -21418,6 +21289,48 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
       config_add_double_setting_to_string_builder(
           config, sb, arg_token, convert_cutoff_to_user_cutoff(config->cutoff));
       break;
+    case ARG_TOKEN_CERTAIN_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token, 100.0 * config->prune_options.certain_margin);
+      break;
+    case ARG_TOKEN_P1_CERTAIN_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token,
+          100.0 * config->player_prune_options[0].certain_margin);
+      break;
+    case ARG_TOKEN_P2_CERTAIN_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token,
+          100.0 * config->player_prune_options[1].certain_margin);
+      break;
+    case ARG_TOKEN_PRUNE_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token, 100.0 * config->prune_options.similar_margin);
+      break;
+    case ARG_TOKEN_P1_PRUNE_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token,
+          100.0 * config->player_prune_options[0].similar_margin);
+      break;
+    case ARG_TOKEN_P2_PRUNE_MARGIN:
+      config_add_double_setting_to_string_builder(
+          config, sb, arg_token,
+          100.0 * config->player_prune_options[1].similar_margin);
+      break;
+    case ARG_TOKEN_PRUNE_SAMPLES:
+      config_add_uint64_setting_to_string_builder(
+          config, sb, arg_token, config->prune_options.similar_samples);
+      break;
+    case ARG_TOKEN_P1_PRUNE_SAMPLES:
+      config_add_uint64_setting_to_string_builder(
+          config, sb, arg_token,
+          config->player_prune_options[0].similar_samples);
+      break;
+    case ARG_TOKEN_P2_PRUNE_SAMPLES:
+      config_add_uint64_setting_to_string_builder(
+          config, sb, arg_token,
+          config->player_prune_options[1].similar_samples);
+      break;
     case ARG_TOKEN_UTILITY_W_WINPCT:
       config_add_double_setting_to_string_builder(config, sb, arg_token,
                                                   config->utility_w_winpct);
@@ -21575,12 +21488,11 @@ typedef struct StaleSetting {
 } StaleSetting;
 
 static const StaleSetting config_stale_settings[] = {
-    {2, ARG_TOKEN_PEG_PESSIMISTIC},      {2, ARG_TOKEN_P1_USE_WMP},
-    {2, ARG_TOKEN_P2_USE_WMP},           {2, ARG_TOKEN_P1_USE_RIT},
-    {2, ARG_TOKEN_P2_USE_RIT},           {2, ARG_TOKEN_USE_MMAP_FOR_RIT},
-    {2, ARG_TOKEN_PEG_NESTED_CAND_CAPS}, {2, ARG_TOKEN_PEG_NESTED_DEPTH},
-    {2, ARG_TOKEN_PEG_NESTED_STRIDES},   {2, ARG_TOKEN_ENDGAME_PLIES},
-    {2, ARG_TOKEN_PEG_OUT_WIDTH},        {3, ARG_TOKEN_SIM_CENSUS_ROLLOUT},
+    {2, ARG_TOKEN_PEG_PESSIMISTIC},    {2, ARG_TOKEN_P1_USE_WMP},
+    {2, ARG_TOKEN_P2_USE_WMP},         {2, ARG_TOKEN_PEG_NESTED_CAND_CAPS},
+    {2, ARG_TOKEN_PEG_NESTED_DEPTH},   {2, ARG_TOKEN_PEG_NESTED_STRIDES},
+    {2, ARG_TOKEN_ENDGAME_PLIES},      {2, ARG_TOKEN_PEG_OUT_WIDTH},
+    {3, ARG_TOKEN_SIM_CENSUS_ROLLOUT},
 };
 
 // The arg token whose full name is `name` (without its dash), or
@@ -21815,8 +21727,15 @@ static void config_apply_settings(Config *config, const char *settings,
   error_stack_destroy(error_stack);
 }
 
+// The settings are loaded one command at a time, the lexicon's before the pool
+// shift's. A player set to auto therefore has no pool shift until the next
+// command, which applies it as every command does. So a rack value table is
+// not read, and nothing is said of it, for a player the file goes on to set to
+// a weight, or when that command is one that auto plays without it, such as
+// autoplay.
 void config_load_settings(Config *config, const char *settings_string,
                           StringList *warnings) {
+  config->pool_shift_auto_waits = true;
   StringSplitter *lines = split_string_by_newline(settings_string, true);
   const int num_lines = string_splitter_get_number_of_items(lines);
   for (int line_idx = 0; line_idx < num_lines; line_idx++) {
@@ -21839,6 +21758,7 @@ void config_load_settings(Config *config, const char *settings_string,
     string_builder_destroy(lexicon_settings);
   }
   string_splitter_destroy(lines);
+  config->pool_shift_auto_waits = false;
 }
 
 void save_config_settings(const Config *config, ErrorStack *error_stack) {

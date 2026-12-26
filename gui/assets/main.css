@@ -28,6 +28,10 @@
      fills are tints of them. */
   --owner-0: #5b9bd5;
   --owner-1: #3fa96b;
+  /* Text in a player's color: as it is on the dark theme; darker on the
+     light one, whose white the colors are too light to read on. */
+  --owner-0-text: var(--owner-0);
+  --owner-1-text: var(--owner-1);
   --square: #262a34;
   --tile: #efe3c8;
   --tile-text: #14110c;
@@ -44,6 +48,12 @@
   --tl-text: #93bbf5;
   --dl: #213e4b;
   --dl-text: #8ad0ea;
+  --qw: #4d3a1e;
+  --qw-text: #f2c27a;
+  --ql: #312b57;
+  --ql-text: #b9adff;
+  --brick: #0d0f13;
+  --brick-line: #20242d;
   /* A player's tiles (a line's, a threat's, or Who played each tile's
      tile color): a light tint of their color. */
   --tile-owner-0: color-mix(in srgb, var(--owner-0) 40%, #ffffff);
@@ -87,9 +97,17 @@
   --tl-text: #1f4a88;
   --dl: #d5e8ef;
   --dl-text: #1f5368;
+  --qw: #f7e4c4;
+  --qw-text: #7a5310;
+  --ql: #e1dcf8;
+  --ql-text: #46389c;
+  --brick: #8b93a3;
+  --brick-line: #767e8f;
   --coord: #5b6270;
   --win: #1f7a3a;
   --loss: #b3261e;
+  --owner-0-text: color-mix(in srgb, var(--owner-0) 60%, #000000);
+  --owner-1-text: color-mix(in srgb, var(--owner-1) 60%, #000000);
 }
 
 /* Following the system (D39): light when it asks for light. */
@@ -117,9 +135,17 @@
     --tl-text: #1f4a88;
     --dl: #d5e8ef;
     --dl-text: #1f5368;
+    --qw: #f7e4c4;
+    --qw-text: #7a5310;
+    --ql: #e1dcf8;
+    --ql-text: #46389c;
+    --brick: #8b93a3;
+    --brick-line: #767e8f;
     --coord: #5b6270;
     --win: #1f7a3a;
     --loss: #b3261e;
+    --owner-0-text: color-mix(in srgb, var(--owner-0) 60%, #000000);
+    --owner-1-text: color-mix(in srgb, var(--owner-1) 60%, #000000);
   }
 }
 
@@ -1027,6 +1053,8 @@ table.report-table tr.report-pending td {
 .rb-sq.dw { background: var(--dw); }
 .rb-sq.tl { background: var(--tl); }
 .rb-sq.dl { background: var(--dl); }
+.rb-sq.qw { background: var(--qw); }
+.rb-sq.ql { background: var(--ql); }
 
 .rb-sq.tile {
   background: var(--tile);
@@ -1745,10 +1773,15 @@ body.dock-moving * {
   display: contents;
 }
 
-.setting-row .setting-pair {
+.setting-pair {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+/* A long name in it gives way to the button beside it. */
+.setting-pair select {
+  min-width: 0;
 }
 
 .setting-row .setting-label {
@@ -2361,6 +2394,52 @@ button.value-chip:hover {
   border-color: var(--accent);
 }
 
+/* The sim's method: a select in the chip, in the accent when not plain MC. */
+.value-chip.method-chip {
+  position: relative;
+  align-items: center;
+  padding-right: 24px;
+}
+
+.value-chip.method-chip::after {
+  content: "";
+  position: absolute;
+  right: 12px;
+  top: calc(50% - 5px);
+  width: 5px;
+  height: 5px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
+/* Over the whole chip, whose text is the method chosen. */
+.value-chip.method-chip select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0;
+  opacity: 0;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.value-chip.method-chip option,
+.value-chip.method-chip optgroup {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.value-chip.method-chip.chosen,
+.value-chip.method-chip:hover,
+.value-chip.method-chip:focus-within {
+  border-color: var(--accent);
+}
+
 .pill-toggle {
   min-height: 26px;
   padding: 0 11px;
@@ -2494,8 +2573,15 @@ button.value-chip:hover {
   white-space: nowrap;
 }
 
-.setting-chips .more-settings {
+/* More and what follows it: at the row's end, together when it wraps. */
+.setting-chips .chips-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin-left: auto;
+}
+
+.setting-chips .more-settings {
   border: none;
   background: none;
   font-size: 12px;
@@ -2542,11 +2628,32 @@ td.ply {
 
 /* A ply's heading in the color of the player who moves then. */
 .ply-owner-0 {
-  color: var(--owner-0);
+  color: var(--owner-0-text);
 }
 
 .ply-owner-1 {
-  color: var(--owner-1);
+  color: var(--owner-1-text);
+}
+
+/* The Moves and Sim lists' hidden columns, each a click from showing. */
+.hidden-columns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.menu-list.column-menu {
+  min-width: 180px;
+}
+
+.column-menu button:disabled {
+  opacity: 0.45;
+}
+
+.setting-chips .reset-columns {
+  min-height: 26px;
+  font-size: 12px;
 }
 
 .setting-chips .clear-list {
@@ -2794,6 +2901,19 @@ tbody tr.played td:first-child {
   padding-left: calc(var(--column-gap, 12px) / 2 + 5px);
 }
 
+/* With another column before the play, the dot has room of its own. */
+.analysis-results table.choices .own-dot {
+  padding-left: calc(var(--column-gap, 12px) / 2 + 8px);
+}
+
+.analysis-results table.choices .own-dot:first-child {
+  padding-left: 14px;
+}
+
+.choices td.own-dot .played-dot {
+  left: 2px;
+}
+
 .choices td.lead-cell .played-dot {
   left: auto;
   right: -3px;
@@ -2836,7 +2956,9 @@ tbody tr.played td:first-child {
    the board, as wide as the room on the narrower side of their middle;
    anywhere else the room is the panel. dock.js gives the panel the room's
    width (--rack-room), its left edge (--rack-left), and data-rows, 1 or
-   2, as the room is at least 700 px wide or not, for the panel's height.
+   2, as the room is at least 700 px wide or not, for the panel's height;
+   2 in a wide room too when the panel's divider was dragged up far enough
+   for two rows of bigger tiles.
    Everything in the row grows with the room: each size is a share of
    --rack-tile, the tile's size, as big as the room's width and height let
    it be. The rack with its four buttons is about 12.3 tiles wide, and the
@@ -2877,7 +2999,7 @@ tbody tr.played td:first-child {
 }
 
 @container (min-width: 700px) {
-  .rack-row {
+  .rack-panel:not([data-rows="2"]) .rack-row {
     --rack-tile: calc(clamp(44px, min((100cqw - 24px) / 16, 100cqh - 20px), var(--rack-most)) * var(--rack-scale, 1));
   }
 }
@@ -2976,6 +3098,27 @@ tbody tr.played td:first-child {
     grid-column: 3;
     grid-row: 2;
   }
+}
+
+/* A wide room in two rows all the same: the rack's divider dragged up far
+   enough for two rows of bigger tiles (assets/dock.js, centerRack). */
+.rack-panel[data-rows="2"] .rack-row {
+  grid-template-columns: 1fr auto auto 1fr;
+}
+
+.rack-panel[data-rows="2"] .rack-row .rack-bar {
+  grid-column: 1 / -1;
+  grid-row: 1;
+}
+
+.rack-panel[data-rows="2"] .rack-row .nav-back {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.rack-panel[data-rows="2"] .rack-row .nav-forward {
+  grid-column: 3;
+  grid-row: 2;
 }
 
 /* The move box and Commit, at the foot of the Moves tab. */
@@ -3148,6 +3291,22 @@ tbody tr.played td:first-child {
   color: var(--dl-text);
 }
 
+.square.qw {
+  background: var(--qw);
+  color: var(--qw-text);
+}
+
+.square.ql {
+  background: var(--ql);
+  color: var(--ql-text);
+}
+
+/* A brick (Board layouts…): no tile goes on it. */
+.square.brick,
+.rb-sq.brick {
+  background: repeating-linear-gradient(135deg, var(--brick) 0 3px, var(--brick-line) 3px 5px);
+}
+
 .square.start {
   font-size: max(9px, 2.6cqi);
 }
@@ -3155,7 +3314,7 @@ tbody tr.played td:first-child {
 /* Premium squares plain (Settings ▸ Appearance, appearance.rs
    PremiumStyle), always or while the heat map shows: the other squares'
    fill, their labels and the star muted. */
-.board.premium-plain .square:is(.tw, .dw, .tl, .dl) {
+.board.premium-plain .square:is(.tw, .dw, .tl, .dl, .qw, .ql) {
   background: var(--square);
   color: var(--muted);
 }
@@ -3425,10 +3584,12 @@ tbody tr.played td:first-child {
 
 .scores .card.owner-0 {
   --player: var(--owner-0);
+  --player-text: var(--owner-0-text);
 }
 
 .scores .card.owner-1 {
   --player: var(--owner-1);
+  --player-text: var(--owner-1-text);
 }
 
 .scores .card::before {
@@ -3442,7 +3603,7 @@ tbody tr.played td:first-child {
 .scores button.player-name,
 .scores input.player-name {
   font-size: calc(14px * var(--scores-text-scale, 1));
-  color: var(--player);
+  color: var(--player-text);
 }
 
 .scores button.player-name {
@@ -4068,6 +4229,13 @@ table.history.with-marks td.move-cell {
   justify-content: flex-end;
 }
 
+/* A failed challenge's grade, the challenger's, after the bonus it gave
+   the play. */
+.challenge-mark {
+  display: inline-flex;
+  margin-left: 3px;
+}
+
 /* A phony listed as challenged off, after its play in Moves and Sim. */
 .off-chip {
   margin-left: 6px;
@@ -4468,25 +4636,6 @@ button.rack-tile {
   box-shadow: 0 0 0 3px var(--accent);
 }
 
-/* With two or more tiles picked, each one's turn to go down. */
-/* Inside the tile's corner: a lifted tile has no room above it. */
-.rack-tile .pick-order {
-  position: absolute;
-  top: calc(var(--rack-tile, 44px) * 0.05);
-  left: calc(var(--rack-tile, 44px) * 0.05);
-  min-width: 1.45em;
-  height: 1.45em;
-  padding: 0 0.2em;
-  box-sizing: border-box;
-  border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
-  font-size: max(10px, calc(var(--rack-tile, 44px) * 0.22));
-  font-weight: 700;
-  line-height: 1.45em;
-  text-align: center;
-}
-
 /* Exchange, in Type the rack's place while tiles are picked. */
 .icon-button.exchange {
   position: relative;
@@ -4564,6 +4713,45 @@ button.rack-tile {
   display: none;
 }
 
+/* A column dragged by its heading (column-drag.js): a veil over it, its name
+   by the pointer, and .drag-caret where it would go. */
+.column-veil {
+  position: fixed;
+  z-index: 998;
+  pointer-events: none;
+  background: var(--panel);
+  opacity: 0.6;
+}
+
+.column-ghost {
+  position: fixed;
+  z-index: 1000;
+  padding: 4px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+  pointer-events: none;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.column-ghost.off {
+  opacity: 0.5;
+}
+
+.column-veil[hidden],
+.column-ghost[hidden] {
+  display: none;
+}
+
+.choices th[data-column] {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline-offset: -2px;
+}
+
 .drag-highlight {
   position: fixed;
   z-index: 999;
@@ -4573,7 +4761,9 @@ button.rack-tile {
 }
 
 body.tile-dragging,
-body.tile-dragging * {
+body.tile-dragging *,
+body.column-dragging,
+body.column-dragging * {
   cursor: grabbing !important;
   user-select: none;
 }
@@ -4657,6 +4847,81 @@ body.tile-dragging * {
   display: grid;
   gap: 6px;
   margin-top: 4px;
+}
+
+/* The play inferred and, beside it, which inference made the guess:
+   Zeroberry's belief network, or MAGPIE's own. */
+.inference-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.inference-source {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* The belief network's: outlined in the accent, so it reads at a glance
+   which made the guess, and says so in words either way. */
+.inference-source.belief {
+  border-color: var(--accent);
+  color: var(--text);
+}
+/* Why the belief network wasn't used, a phony's effect on MAGPIE's
+   inference: a note with a rule at its start. */
+.inference-note {
+  margin: 0;
+  padding: 2px 0 2px 8px;
+  border-left: 3px solid var(--phony);
+}
+/* The tiles a phony taken back showed, which the opponent still holds:
+   drawn as tiles, solid, where the guessed ones are plain letters, so they
+   tell apart by shape and not by color alone (in either theme). */
+.phony-held {
+  margin: 0;
+  line-height: 1.9;
+}
+.known-tiles {
+  display: inline-flex;
+  gap: 2px;
+  vertical-align: middle;
+}
+.known-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35em;
+  height: 1.35em;
+  padding: 0 0.15em;
+  border-radius: 0.2em;
+  background-color: var(--tile);
+  background-image: var(--tile-sheen);
+  color: var(--tile-text);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.2), 0 0 0 1px color-mix(in srgb, var(--tile-text) 30%, transparent);
+  font-family: var(--tile-font);
+  font-size: 0.9em;
+  font-weight: 800;
+  line-height: 1;
+}
+.known-rack {
+  white-space: nowrap;
+}
+.known-rack .guessed-tiles {
+  margin-left: 4px;
+  letter-spacing: 0.08em;
+}
+.known-letters,
+.known-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
 }
 
 /* Every letter, ranked by the chance it was kept (or thrown back): those
@@ -5031,8 +5296,8 @@ pre.log {
 }
 
 /* Lexicons by language (components/lexicons.rs): a heading for each, its
-   lexica under it, older editions folded; on each row four badges in the
-   same places, for the word map, rack info table, book and definitions. */
+   lexica under it, older editions folded; on each row three badges in the
+   same places, for the word map, book and definitions. */
 .dialog.lexicons-dialog {
   width: min(720px, 100%);
 }
@@ -5069,19 +5334,19 @@ pre.log {
 .lexicon-badges {
   flex: none;
   display: grid;
-  grid-template-columns: 96px 92px 76px 72px;
+  grid-template-columns: 96px 76px 72px;
   gap: 4px;
   align-items: center;
 }
 
 .lexicon-badges progress {
-  grid-column: 1 / 4;
+  grid-column: 1 / 3;
   width: 100%;
 }
 
 .lexicon-download {
   flex: none;
-  width: calc(96px + 92px + 76px + 72px + 12px);
+  width: calc(96px + 76px + 72px + 8px);
 }
 
 .lexicon-badge {
@@ -5099,6 +5364,11 @@ pre.log {
   font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
+}
+
+/* The + Defs button that opens a menu fills its place, as the others do. */
+.definitions-choice {
+  display: grid;
 }
 
 .lexicon-badge.ok {
@@ -5135,14 +5405,9 @@ button.lexicon-badge.get:hover:not(:disabled) {
   );
 }
 
-.lexicon-badge.need,
 /* Muted, not faded: faded text fell below the contrast a reader needs. */
 .lexicon-badge.none {
   color: var(--muted);
-}
-
-.lexicon-badge.need {
-  border-color: var(--border);
 }
 
 /* The × on a badge that stops its download or build: shown when the
@@ -5282,11 +5547,11 @@ button.danger {
 }
 
 .note-mark.owner-0 {
-  color: var(--owner-0);
+  color: var(--owner-0-text);
 }
 
 .note-mark.owner-1 {
-  color: var(--owner-1);
+  color: var(--owner-1-text);
 }
 
 .note-card {
@@ -5513,10 +5778,10 @@ table.history tfoot table.analysis-stats tbody th {
   white-space: normal;
 }
 table.analysis-stats thead th.analysis-name.owner-text-0 {
-  color: var(--owner-0);
+  color: var(--owner-0-text);
 }
 table.analysis-stats thead th.analysis-name.owner-text-1 {
-  color: var(--owner-1);
+  color: var(--owner-1-text);
 }
 /* A mean a turn, indented under its total, smaller and grey. */
 table.history tfoot table.analysis-stats tr.per-turn th {
@@ -5547,8 +5812,8 @@ table.analysis-stats .analysis-more {
   padding-left: 0;
   font-size: 12px;
 }
-.owner-text-0 { color: var(--owner-0); font-weight: 600; }
-.owner-text-1 { color: var(--owner-1); font-weight: 600; }
+.owner-text-0 { color: var(--owner-0-text); font-weight: 600; }
+.owner-text-1 { color: var(--owner-1-text); font-weight: 600; }
 /* The pre-endgame table, as shpeg lays it out: tiers by the depth each
    play was solved to, sortable columns. */
 .choices tbody + tbody {
@@ -5704,6 +5969,58 @@ th button.sort-header:hover,
   height: 8px;
   border-radius: 50%;
   background: var(--loss);
+}
+
+/* Contributing to birdtest (contribute.rs). */
+.contribute-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.contribute-form {
+  display: grid;
+  gap: 10px;
+  width: min(560px, 100%);
+  margin-top: 14px;
+}
+
+.contribute-row {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+.contribute-row > input[type="number"] {
+  width: 80px;
+}
+
+.contribute-key,
+.contribute-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.contribute-key input {
+  flex: 1;
+  min-width: 0;
+}
+
+.contribute-form .contribute-hint {
+  margin: -4px 0 4px 212px;
+}
+
+.contribute-status {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.contribute-status p {
+  margin: 2px 0;
 }
 
 /* A woogles.io game followed live (live.rs). */
@@ -5926,20 +6243,6 @@ table.choices:focus {
   outline: none;
 }
 
-.heat-legend {
-  display: inline-block;
-  width: 72px;
-  height: 10px;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-}
-
-input[type="color"].heat-end {
-  width: 28px;
-  height: 22px;
-  padding: 0;
-}
-
 .square .letter {
   position: relative;
 }
@@ -6127,11 +6430,6 @@ input[type="color"].heat-end {
   gap: 8px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
-}
-
-/* What the field above it does, as the New game dialog's challenge rule. */
-.dialog-form .field-note {
-  margin: -4px 0 0;
 }
 
 /* The definitions of the words through a clicked tile (definitions.rs): a
@@ -6905,21 +7203,127 @@ tr.report-turn.graph-hover > td {
   white-space: nowrap;
 }
 
-/* New game ▸ On clocks: the clocks' rules, a label and its field a row. */
-.dialog-form .clock-rules {
+/* The New game dialog: a row for each choice, its name at the left, and
+   what a choice opens in a panel under it. */
+.dialog.new-game-dialog {
+  /* Its top 5% down, whatever its height (at most 90%): it grows only
+     downward. The scrim pads 16px of that. */
+  align-self: flex-start;
+  margin-top: max(0px, 5vh - 16px);
+}
+
+.new-game-dialog .dialog-form {
+  flex: none;
+}
+
+.dialog-form hr {
+  width: 100%;
+  height: 1px;
+  margin: 0;
+  border: 0;
+  background: var(--border);
+}
+
+.dialog-form .form-row {
+  --form-name: 118px;
   display: grid;
-  grid-template-columns: auto auto;
-  justify-content: start;
+  grid-template-columns: 118px minmax(0, 1fr);
   align-items: center;
-  gap: 6px 12px;
+  gap: 14px;
+  color: var(--muted);
+  font-size: 13px;
 }
 
-.dialog-form .clock-rules label.setting-row {
-  display: contents;
+.dialog-form .form-row > select,
+.dialog-form .form-row > input {
+  width: 100%;
+  min-width: 0;
 }
 
-.dialog-form .clock-rules input[type="number"] {
-  margin-right: 0;
+.dialog-form .form-row .setting-pair select {
+  flex: 1;
+}
+
+.dialog-form .form-indent {
+  margin-left: 132px;
+}
+
+.dialog-form p.form-indent,
+.form-panel p {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.dialog-form .segmented {
+  grid-auto-columns: auto;
+}
+
+.dialog-form .segmented button {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.form-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.form-sentence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.form-sentence input[type="number"] {
+  width: 64px;
+  padding: 0 4px 0 9px;
+}
+
+.form-sentence input:disabled {
+  opacity: 0.5;
+}
+
+.form-sentence .segmented {
+  flex: 1;
+}
+
+.form-lead {
+  width: 78px;
+}
+
+.form-times {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 16px;
+}
+
+.form-time-name {
+  flex: 1;
+}
+
+/* On a phone, each name over its field. */
+@media (max-width: 520px) {
+  .dialog-form .form-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .dialog-form .form-indent {
+    margin-left: 0;
+  }
+
+  .form-times {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* A time penalty, shown on its player's last turn in the history. */
@@ -7257,4 +7661,164 @@ table.history tr.time-loss-row td {
   border: 1px solid var(--border);
   padding: 4px 10px;
   text-align: left;
+}
+
+/* A setting the game's lexicon can't have (the belief network outside the
+   lexica with its weights): greyed out, its note saying why. */
+.setting-row.unavailable .setting-label {
+  opacity: 0.6;
+}
+
+/* Board layouts… (components/board_layouts.rs): the layouts down the left,
+   the one being edited beside them. */
+.dialog.layouts-dialog {
+  width: min(980px, 96vw);
+}
+
+.layouts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.layouts-window {
+  display: flex;
+  gap: 16px;
+  min-height: 0;
+}
+
+.layouts-list {
+  flex: 0 0 170px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 640px;
+  overflow: auto;
+}
+
+.layouts-list button {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.layout-item.chosen,
+.layout-brush.chosen {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.layouts-edit {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 12px 16px;
+}
+
+.layout-tools,
+.layout-brushes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.layout-tools {
+  gap: 12px;
+}
+
+.layout-brush {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+
+.layout-brush .square {
+  flex: 0 0 24px;
+  height: 24px;
+  font-size: 10px;
+}
+
+.layout-symmetry {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.layout-undo {
+  display: flex;
+  gap: 8px;
+}
+
+.layout-board {
+  display: grid;
+  grid-template-columns: 18px repeat(var(--dim), minmax(0, 1fr));
+  gap: 2px;
+  align-self: start;
+  max-width: 560px;
+  touch-action: none;
+  user-select: none;
+}
+
+.layout-board .square {
+  aspect-ratio: 1;
+  font-size: 10px;
+  cursor: crosshair;
+}
+
+.layout-board .square.here {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.layout-save,
+.layout-ask,
+.layouts-edit > p:not(.visually-hidden) {
+  grid-column: 1 / -1;
+}
+
+.layout-save,
+.layout-ask {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* As tall as the question's buttons that take its place. */
+.layout-ask,
+.layout-message {
+  min-height: 36px;
+}
+
+.layout-save label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 200px;
+}
+
+.layout-save input {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .layouts-window {
+    flex-direction: column;
+  }
+
+  .layouts-list {
+    flex: none;
+    max-height: 140px;
+  }
+
+  .layouts-edit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .layout-brushes {
+    flex-flow: row wrap;
+  }
 }

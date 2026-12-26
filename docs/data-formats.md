@@ -5,25 +5,7 @@ covers building its derived files by hand, and the compact codecs.
 
 `help convert` lists every conversion.
 
-## Rack info tables and rack-equity KLVs
-
-A rack info table is built from a KLV and a wordmap, and stores each full
-rack's precomputed leave values. It therefore belongs to a *(lexicon, leaves)*
-pair rather than to a lexicon: CSW24 played with `CSW_quackle_leaves` and CSW24
-played with its own leaves need different tables. `klvwmp2rit` takes the KLV's
-and the wordmap's names separately so the output does not have to borrow one of
-theirs:
-
-```
-magpie> convert klvwmp2rit CSW24.CSW_quackle_leaves english CSW_quackle_leaves CSW24
-```
-
-Both extra names are optional and default to the output's, so the short form
-still works where a table really is named after its lexicon:
-
-```
-magpie> convert klvwmp2rit CSW24
-```
+## Rack-equity KLVs
 
 `rackequity2klv` turns a generation's aggregated full-rack results into the KLV
 they imply, which is the other half of a leave-generation run when the games

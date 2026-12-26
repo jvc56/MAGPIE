@@ -10,7 +10,7 @@
 //! (`src/impl/analyze.c`, `compute_mistake_size`), with best, strong and
 //! brilliant added.
 
-use crate::review::{analysis_slot, SavedAnalysis, SPOILERS_HIDDEN};
+use crate::review::{analysis_slot, peg_spread_key, SavedAnalysis, SPOILERS_HIDDEN};
 use crate::state::{snapshot_choices, AnalysisKind, AppState, Choice, SimStatus};
 use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
@@ -44,6 +44,29 @@ fn takes_kept(analysis: &SavedAnalysis, reuses: bool, played: &MoveKey) -> bool 
     reuses && grade_turn(&analysis.choices, played, rules).is_some()
 }
 
+/// The keys the turn's own analyses are kept under that Analyze game can
+/// take for `key`, its own, best first, and whether each must have run to
+/// its end: one run with spoilers hidden, and a pre-endgame solve for
+/// spreads, which ranks by win % too. That solve can start by itself on
+/// going to the turn, and one left unfinished has most plays unsolved.
+fn own_analysis_keys(key: &str) -> Vec<(String, bool)> {
+    let mut keys = vec![(format!("{key}{SPOILERS_HIDDEN}"), false)];
+    if let Some(spread) = peg_spread_key(key) {
+        keys.push((spread.clone(), true));
+        keys.push((format!("{spread}{SPOILERS_HIDDEN}"), true));
+    }
+    keys
+}
+
+/// Whether the analysis ran to its end, its time limit included, rather
+/// than being stopped.
+fn ran_to_its_end(status: &SimStatus) -> bool {
+    status
+        .ended
+        .as_ref()
+        .is_some_and(|ended| ended.ends_with("finished"))
+}
+
 /// Macondo's mistake scale (domino14/macondo, gameanalysis), as the
 /// engine's analyze grades (analyze.c, compute_mistake_size): win % lost
 /// under which a move is optimal, and up to which it is an inaccuracy and
@@ -75,40 +98,131 @@ pub const PEG_MAX_BAG: u32 = 4;
 /// solves only the plays that leave few enough (the engine's peg.h).
 pub const PEG_MAX_SOLVE_BAG: u32 = 7;
 
-/// When Analyze game's sims use RLAMC.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum AnalysisRlamc {
-    Off,
-    /// With `Settings::analysis_rlamc_bag` tiles or fewer in the bag.
+/// How a sim works: Monte Carlo, simming the best plays by static equity
+/// with rollouts that make the top static play; LAMC, which searches every
+/// play for the ones to sim (-lamc); or RLAMC, recursive LAMC, whose
+/// rollouts choose their plays by such searches too (-lamc and -rlamc:
+/// docs/RLAMC.md).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SimMethod {
     #[default]
-    Late,
-    Always,
+    Mc,
+    Lamc,
+    Rlamc,
 }
 
-impl AnalysisRlamc {
-    pub const ALL: [AnalysisRlamc; 3] = [
-        AnalysisRlamc::Off,
-        AnalysisRlamc::Late,
-        AnalysisRlamc::Always,
-    ];
-
+impl SimMethod {
     pub fn name(self) -> &'static str {
         match self {
-            // i18n: When analysis uses RLAMC (recursive LAMC, a kind of search a sim makes).
-            AnalysisRlamc::Off => n!("Off"),
-            AnalysisRlamc::Late => n!("Late game"),
-            AnalysisRlamc::Always => n!("Always"),
+            SimMethod::Mc => "MC",
+            SimMethod::Lamc => "LAMC",
+            SimMethod::Rlamc => "RLAMC",
+        }
+    }
+}
+
+/// The method sims use through a game: one throughout, or RLAMC late in
+/// the game, with a setting's number of tiles in the bag or fewer, and
+/// another before. It was RLAMC off, late in the game or always, whose
+/// names it reads too, with LAMC a switch of its own (Settings::upgraded).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SimPlan {
+    #[serde(alias = "off")]
+    Mc,
+    Lamc,
+    #[serde(alias = "always")]
+    Rlamc,
+    #[default]
+    #[serde(alias = "late")]
+    McThenRlamc,
+    LamcThenRlamc,
+}
+
+impl SimPlan {
+    /// Those of one method throughout.
+    pub const THROUGHOUT: [SimPlan; 3] = [SimPlan::Mc, SimPlan::Lamc, SimPlan::Rlamc];
+    /// Those that go to RLAMC late in the game.
+    pub const LATE_RLAMC: [SimPlan; 2] = [SimPlan::McThenRlamc, SimPlan::LamcThenRlamc];
+
+    /// That of `method`, going to RLAMC late in the game or not.
+    pub fn of(method: SimMethod, late: bool) -> SimPlan {
+        match (method, late) {
+            (SimMethod::Mc, false) => SimPlan::Mc,
+            (SimMethod::Mc, true) => SimPlan::McThenRlamc,
+            (SimMethod::Lamc, false) => SimPlan::Lamc,
+            (SimMethod::Lamc, true) => SimPlan::LamcThenRlamc,
+            (SimMethod::Rlamc, _) => SimPlan::Rlamc,
         }
     }
 
-    /// Whether a sim with `bag` tiles in the bag uses RLAMC, with `late` the
-    /// most a late game has.
-    pub fn uses(self, bag: u32, late: u32) -> bool {
+    /// The method before the late game.
+    pub fn early(self) -> SimMethod {
         match self {
-            AnalysisRlamc::Off => false,
-            AnalysisRlamc::Late => bag <= late,
-            AnalysisRlamc::Always => true,
+            SimPlan::Mc | SimPlan::McThenRlamc => SimMethod::Mc,
+            SimPlan::Lamc | SimPlan::LamcThenRlamc => SimMethod::Lamc,
+            SimPlan::Rlamc => SimMethod::Rlamc,
+        }
+    }
+
+    /// Whether it goes to RLAMC late in the game.
+    pub fn turns_late(self) -> bool {
+        SimPlan::LATE_RLAMC.contains(&self)
+    }
+
+    /// Whether any of its sims use RLAMC.
+    pub fn has_rlamc(self) -> bool {
+        self == SimPlan::Rlamc || self.turns_late()
+    }
+
+    /// Its methods in turn: "LAMC", or "MC, RLAMC" for one that goes to
+    /// RLAMC late in the game.
+    pub fn name(self) -> &'static str {
+        match self {
+            SimPlan::Mc => "MC",
+            SimPlan::Lamc => "LAMC",
+            SimPlan::Rlamc => "RLAMC",
+            SimPlan::McThenRlamc => "MC, RLAMC",
+            SimPlan::LamcThenRlamc => "LAMC, RLAMC",
+        }
+    }
+
+    /// Its value in a select, and in a report's settings, where those from
+    /// before LAMC was a choice keep the names they had, so that a report
+    /// made with plain Monte Carlo alone still counts.
+    pub fn key(self) -> &'static str {
+        match self {
+            SimPlan::Mc => "Off",
+            SimPlan::Lamc => "LAMC",
+            SimPlan::Rlamc => "RLAMC",
+            SimPlan::McThenRlamc => "MC then RLAMC",
+            SimPlan::LamcThenRlamc => "LAMC then RLAMC",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<SimPlan> {
+        SimPlan::THROUGHOUT
+            .into_iter()
+            .chain(SimPlan::LATE_RLAMC)
+            .find(|plan| plan.key() == key)
+    }
+
+    /// The method of a sim with `bag` tiles in the bag, with `late` the
+    /// most a late game has.
+    pub fn at(self, bag: u32, late: u32) -> SimMethod {
+        if self.turns_late() && bag <= late {
+            SimMethod::Rlamc
+        } else {
+            self.early()
+        }
+    }
+
+    /// The same, with LAMC where it had Monte Carlo.
+    pub fn with_lamc(self) -> SimPlan {
+        match self {
+            SimPlan::Mc => SimPlan::Lamc,
+            SimPlan::McThenRlamc => SimPlan::LamcThenRlamc,
+            other => other,
         }
     }
 }
@@ -129,7 +243,7 @@ pub(crate) struct TurnSearchOf {
 
 /// The search of a turn as `search` says, Analyze game's or MAGPIE's: an
 /// endgame, a pre-endgame solve, or a sim with the Simulation settings,
-/// RLAMC when the bag is small enough (with its own longer time), and
+/// by the method `search` has for the bag (RLAMC with its own longer time), and
 /// inference unless the bag is empty or there is nothing to infer.
 pub(crate) fn search_request(
     settings: &crate::state::Settings,
@@ -146,12 +260,14 @@ pub(crate) fn search_request(
         seed,
     } = turn;
     let mut settings = settings.clone();
-    settings.sim_rlamc = search.rlamc_at(bag);
+    settings.use_method(search.method_at(bag));
     let seconds = search.seconds(kind, bag);
     match kind {
         AnalysisKind::Endgame => AnalysisRequest::Endgame(EndgameParams {
             plies: settings.endgame_plies.clamp(1, 25),
-            lines: settings.endgame_lines.clamp(1, 10),
+            lines: settings
+                .endgame_lines
+                .clamp(1, crate::state::ENDGAME_MAX_LINES),
             seconds,
             rack,
             played,
@@ -338,10 +454,32 @@ impl TurnGrade {
     }
 
     /// The hover text: "Mistake: 4.2% win lost. Best was 8D RETAINS
-    /// (61.5%)", or for a great play how far static equity had it behind;
-    /// the moves written in `notation`.
+    /// (61.5%)", or for a great play how far static equity had it behind.
+    /// The moves are written in `notation`.
     pub fn summary(&self, notation: crate::notation::Notation) -> String {
         let grade = self.grade.name();
+        if self.best == NOT_CHALLENGING {
+            let challenged = self
+                .played
+                .strip_prefix(CHALLENGING)
+                .unwrap_or(&self.played);
+            let play = notation.move_text(challenged);
+            let loss = self.loss_text();
+            let percent = |win: f64| crate::i18n::percent(&format!("{win:.2}"));
+            return match (self.best_win, self.played_win) {
+                // i18n: a failed challenge: {grade} as "Mistake"; {play} the move challenged; {loss} what it cost, as "4.20% win lost"; {before} and {after} win percentages.
+                (Some(before), Some(after)) => tr!(
+                    "{grade}: challenging {play}, {loss} ({before} to {after})",
+                    grade,
+                    play,
+                    loss,
+                    before = percent(before),
+                    after = percent(after)
+                ),
+                // i18n: a failed challenge: {grade} as "Mistake"; {play} the move challenged; {loss} what it cost, as "4.20% win lost".
+                _ => tr!("{grade}: challenging {play}, {loss}", grade, play, loss),
+            };
+        }
         let played = notation.move_text(&self.played);
         let best = notation.move_text(&self.best);
         let best = match self.best_win {
@@ -584,6 +722,61 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
     })
 }
 
+/// A failed challenge's best choice, as its grade names it.
+pub const NOT_CHALLENGING: &str = "not challenging";
+/// What leads the play challenged, as the grade names what was done. Both
+/// are read back by `TurnGrade::summary`, so neither is translated.
+const CHALLENGING: &str = "challenging ";
+
+/// Grades a failed challenge, `cost`, as its challenger's mistake
+/// (challenge_cost.rs): the bonus's points are its equity lost, and its win
+/// % lost what they cost. One that changed the game's result is graded by
+/// that win %, as an endgame's move is, and one that kept it by its points
+/// (or optimal, with endgames graded on the result alone); one costed by
+/// the win percentage table late in a decided game by its points, as a
+/// sim's play there is; any other by its win % lost.
+pub fn challenge_grade(
+    cost: &crate::challenge_cost::ChallengeCost,
+    endgame_spread: bool,
+    sized_grades: bool,
+) -> TurnGrade {
+    use crate::challenge_cost::CostBasis;
+    let win_lost = cost.win_lost();
+    let points = f64::from(cost.points);
+    let by_win = sized(win_lost, WIN_OPTIMAL, WIN_SMALL, WIN_MEDIUM);
+    let grade = match cost.basis {
+        CostBasis::Result if win_lost > 0.0 => by_win,
+        CostBasis::Result if endgame_spread => endgame_points_grade(cost.points),
+        CostBasis::Result => Grade::Optimal,
+        CostBasis::Table
+            if cost.bag >= DECIDED_BAG
+                && !(DECIDED_WIN..=100.0 - DECIDED_WIN).contains(&cost.win_before) =>
+        {
+            sized(points, EQUITY_OPTIMAL, EQUITY_SMALL, EQUITY_MEDIUM)
+        }
+        _ => by_win,
+    };
+    let grade = if grade.is_error() && !sized_grades {
+        Grade::Mistake
+    } else {
+        grade
+    };
+    TurnGrade {
+        grade,
+        kind: cost.basis.kind(),
+        played: format!("{CHALLENGING}{}", cost.play),
+        best: NOT_CHALLENGING.into(),
+        played_win: Some(cost.win_after),
+        best_win: Some(cost.win_before),
+        win_lost: Some(win_lost),
+        equity_lost: Some(points),
+        adjusted_equity_lost: Some(points),
+        spread_lost: (cost.basis == CostBasis::Result).then_some(cost.points),
+        plain_gap: None,
+        missed_bingo: false,
+    }
+}
+
 /// Where Analyze game stands: the turns still to analyze, the one being
 /// analyzed, and those that couldn't be.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -678,7 +871,7 @@ impl AppState {
         };
         let key = format!(
             "{}|{cgp}|{}|{slot}|{stayed_phony}",
-            record.lexicon,
+            record.rules_key(),
             letters.concat()
         );
         let played = played_text(kind, text, phony);
@@ -688,9 +881,9 @@ impl AppState {
     /// The key of the kept analysis Analyze game takes for event `at`
     /// rather than searching the turn: its own from before, or the turn's
     /// own, run by the user, when Settings ▸ Analysis reuses that kind and
-    /// it values the move played (it can grade it). One run with spoilers
-    /// hidden is kept under Analyze game's key too. `None`: the turn is to
-    /// be searched.
+    /// it values the move played (it can grade it). One kept under another
+    /// key (`own_analysis_keys`) is kept under Analyze game's too, with a
+    /// pre-endgame solve's draws. `None`: the turn is to be searched.
     fn reusable_analysis(mut self, record: &GameRecord, at: usize) -> Option<String> {
         let (kind, key, played, _) = self.turn_slot(record, at)?;
         let reuses = {
@@ -710,9 +903,17 @@ impl AppState {
         if key.contains(PHONY_OFF) {
             return None;
         }
-        let analysis = self
-            .saved_analysis(&format!("{key}{SPOILERS_HIDDEN}"))
-            .filter(|analysis| analysis.own && takes_kept(analysis, reuses, &played))?;
+        let (own_key, analysis) =
+            own_analysis_keys(&key)
+                .into_iter()
+                .find_map(|(own_key, to_its_end)| {
+                    let analysis = self.saved_analysis(&own_key)?;
+                    let taken = analysis.own
+                        && (!to_its_end || ran_to_its_end(&analysis.status))
+                        && takes_kept(&analysis, reuses, &played);
+                    taken.then_some((own_key, analysis))
+                })?;
+        self.draw_cache.write().keep_as(&own_key, &key);
         crate::persist::save_analysis(&key, &analysis);
         self.saved.write().insert(key.clone(), analysis);
         Some(key)
@@ -720,7 +921,10 @@ impl AppState {
 
     /// The letter distribution of `lexicon`: the game shown's, or one
     /// Analyze game fetched.
-    fn distribution_for(&self, lexicon: &str) -> Option<magpie_client::types::Distribution> {
+    pub(crate) fn distribution_for(
+        &self,
+        lexicon: &str,
+    ) -> Option<magpie_client::types::Distribution> {
         if *self.distribution_lexicon.read() == lexicon {
             if let Some(distribution) = self.distribution.read().clone() {
                 return Some(distribution);
@@ -736,6 +940,20 @@ impl AppState {
         let from_report = || self.report_grades.read().get(&at).cloned();
         let record = self.record.read();
         let record = record.as_ref()?;
+        // A challenge bonus: its challenger's cost, once costed here.
+        if crate::challenge_cost::is_bonus_event(&record.events(), at) {
+            let settings = self.settings.read();
+            return self
+                .kept_challenge_cost(record, at)
+                .map(|cost| {
+                    challenge_grade(
+                        &cost,
+                        settings.analysis_endgame_spread,
+                        settings.analysis_sized,
+                    )
+                })
+                .or_else(from_report);
+        }
         let Some((_, key, played, bag)) = self.turn_slot(record, at) else {
             return from_report();
         };
@@ -939,6 +1157,9 @@ impl AppState {
             queue.running_kind = None;
         }
         self.review_tab.set(None);
+        if completed {
+            self.cost_challenges(&engine, &record, analyzed).await;
+        }
         self.keep_game_report(tab_id, &record, &turns, analyzed);
         // The turn shown gets its analysis, now kept.
         if self.game_tabs.peek().live == tab_id && !self.has_results() {
@@ -1048,11 +1269,13 @@ impl AppState {
                         // The engine's heat maps are this turn's sim's now.
                         let keeps_heat = matches!(&turn.request, AnalysisRequest::Sim(params) if params.heat_map);
                         self.heat_source.set(keeps_heat.then(|| turn.key.clone()));
+                        // And its pre-endgame's draws, this turn's solve's.
+                        if turn.kind == AnalysisKind::Peg {
+                            self.peg_resumable.set(Some(turn.key.clone()));
+                        }
                         let handle = std::rc::Rc::new(engine.analyze(record, at, &turn.request));
                         self.review_handle.set(Some(std::rc::Rc::clone(&handle)));
-                        let result = self
-                            .follow_turn(handle, tab_id, at, turn.kind, &turn.request)
-                            .await;
+                        let result = self.follow_turn(handle, tab_id, at, &turn).await;
                         self.review_handle.set(None);
                         match result {
                             Some((choices, status, inference)) if !choices.is_empty() => {
@@ -1077,10 +1300,25 @@ impl AppState {
                                 }
                                 // A solve's draws likewise.
                                 if turn.kind == AnalysisKind::Peg {
-                                    let draws = crate::components::peg_outcomes::fetch_draws(
+                                    let mut draws = crate::components::peg_outcomes::fetch_draws(
                                         engine, &choices,
                                     )
                                     .await;
+                                    // The play made's too, however it ranks:
+                                    // a failed challenge of it is costed by
+                                    // them (challenge_cost.rs).
+                                    if let Some(made) = choices.iter().find(|choice| {
+                                        choice.mv.key() == turn.played
+                                            && choice.peg.as_ref().is_some_and(|peg| !peg.cut)
+                                    }) {
+                                        if !draws.contains_key(&made.mv.text) {
+                                            if let Ok(Some(outcomes)) =
+                                                engine.peg_outcomes(&made.mv.text).await
+                                            {
+                                                draws.insert(made.mv.text.clone(), outcomes);
+                                            }
+                                        }
+                                    }
                                     if !draws.is_empty() {
                                         self.draw_cache.write().keep(turn.key.clone(), draws);
                                     }
@@ -1097,6 +1335,15 @@ impl AppState {
                                     own: false,
                                 }
                                 .trimmed(Some(&turn.played));
+                                // It replaces the turn's own solve for
+                                // spreads, which wasn't taken (one started
+                                // by going to the turn and left, say) and
+                                // would show in its place.
+                                if let Some(spread) = peg_spread_key(&turn.key)
+                                    .filter(|spread| self.saved_analysis(spread).is_some())
+                                {
+                                    self.forget_analysis(&spread);
+                                }
                                 crate::persist::save_analysis(&turn.key, &analysis);
                                 self.ran_analyses.write().insert(turn.key.clone());
                                 self.saved.write().insert(turn.key, analysis);
@@ -1249,9 +1496,12 @@ impl AppState {
         handle: std::rc::Rc<AnalysisHandle>,
         tab_id: crate::game_tabs::TabId,
         at: usize,
-        kind: AnalysisKind,
-        request: &AnalysisRequest,
+        turn: &TurnRequest,
     ) -> Option<(Vec<Choice>, SimStatus, Option<Inference>)> {
+        let TurnRequest {
+            kind, key, request, ..
+        } = turn;
+        let kind = *kind;
         let tab = EngineTab::of(kind);
         let (limit_seconds, infers, limit_after_inference) = match request {
             AnalysisRequest::Sim(params) => {
@@ -1286,6 +1536,7 @@ impl AppState {
                             limit_seconds,
                             infers,
                             limit_after_inference,
+                            kept_key: Some(key.clone()),
                             meter_seconds,
                             meter_iterations,
                             ..SimStatus::default()
@@ -1333,6 +1584,30 @@ mod tests {
     use super::*;
     use crate::state::{EndgameChoice, PegChoice};
     use magpie_client::types::{Direction, Move, MoveKind};
+
+    #[test]
+    fn a_turns_own_spread_solve_is_taken_once_it_ran_to_its_end() {
+        let keys = own_analysis_keys("CSW24|cgp|AEINRST|peg|");
+        assert_eq!(
+            keys,
+            [
+                ("CSW24|cgp|AEINRST|peg|hidden".to_string(), false),
+                ("CSW24|cgp|AEINRST|pegspread|".to_string(), true),
+                ("CSW24|cgp|AEINRST|pegspread|hidden".to_string(), true),
+            ]
+        );
+        // Only a pre-endgame has one.
+        assert_eq!(own_analysis_keys("CSW24|cgp|AEINRST|sim2|").len(), 1);
+        let ended = |ended: Option<&str>| SimStatus {
+            ended: ended.map(String::from),
+            ..SimStatus::default()
+        };
+        // As the tab's own analyses say it, and as Analyze game's do.
+        assert!(ran_to_its_end(&ended(Some("PEG finished"))));
+        assert!(ran_to_its_end(&ended(Some("finished"))));
+        assert!(!ran_to_its_end(&ended(Some("PEG stopped"))));
+        assert!(!ran_to_its_end(&ended(None)));
+    }
 
     fn play(text: &str, equity: f64, win: f64, rank: usize) -> Choice {
         Choice {
@@ -1781,9 +2056,15 @@ mod tests {
 
     #[test]
     fn late_game_rlamc_follows_the_bag() {
-        assert!(AnalysisRlamc::Late.uses(14, 14));
-        assert!(!AnalysisRlamc::Late.uses(15, 14));
-        assert!(AnalysisRlamc::Always.uses(80, 14));
-        assert!(!AnalysisRlamc::Off.uses(0, 14));
+        assert_eq!(SimPlan::McThenRlamc.at(14, 14), SimMethod::Rlamc);
+        assert_eq!(SimPlan::McThenRlamc.at(15, 14), SimMethod::Mc);
+        assert_eq!(SimPlan::LamcThenRlamc.at(15, 14), SimMethod::Lamc);
+        assert_eq!(SimPlan::Rlamc.at(80, 14), SimMethod::Rlamc);
+        assert_eq!(SimPlan::Lamc.at(0, 14), SimMethod::Lamc);
+        assert_eq!(SimPlan::Mc.at(0, 14), SimMethod::Mc);
+        for plan in SimPlan::THROUGHOUT.into_iter().chain(SimPlan::LATE_RLAMC) {
+            assert_eq!(SimPlan::from_key(plan.key()), Some(plan));
+            assert_eq!(SimPlan::of(plan.early(), plan.turns_late()), plan);
+        }
     }
 }

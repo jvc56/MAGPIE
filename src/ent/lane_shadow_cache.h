@@ -70,10 +70,17 @@ typedef struct AnchorPlayEntry {
   // unaccounted for. A strictly higher incumbent can reuse the result.
   // EQUITY_UNDEFINED_VALUE marks a complete search.
   Equity skipped_bound;
+  // For a canonical lane result, the out bonus it was found with, which its
+  // key leaves out: the bonus changes with every opponent rack, and a result
+  // found with one mostly answers for the others too (see
+  // gen_lane_play_answers in move_gen.c). LANE_PLAY_ANY_OUT_BONUS when no
+  // play of the lane can use the whole rack.
+  Equity out_bonus;
 } AnchorPlayEntry;
 
 enum {
   ANCHOR_PLAY_ENTRY_BYTES = 32,
+  LANE_PLAY_ANY_OUT_BONUS = EQUITY_UNDEFINED_VALUE,
 };
 
 static_assert(sizeof(AnchorPlayEntry) == ANCHOR_PLAY_ENTRY_BYTES,
@@ -84,6 +91,12 @@ typedef struct LaneShadowCache {
   // The entries are 2^index_bits, indexed by the key's top index_bits bits.
   int index_bits;
   uint64_t salt;
+  // Salts the canonical lane results alone. They depend on the lexicon only
+  // through the words a lane's letters and the rack can make, which a solve's
+  // pruned lexicon keeps, so they stand in other solves too, where the shadows
+  // and the anchors' plays, bounded through the pruned lexicon's own extension
+  // sets, need not.
+  uint64_t lane_play_salt;
   // Anchor and lane plays share 2^anchor_index_bits entries, indexed the same
   // way.
   AnchorPlayEntry *anchor_plays;
@@ -116,6 +129,7 @@ static inline LaneShadowCache *lane_shadow_cache_create(int index_bits,
   cache->entries = (LaneShadowEntry *)entries;
   cache->index_bits = index_bits;
   cache->salt = 0;
+  cache->lane_play_salt = 0;
   return cache;
 }
 
@@ -132,6 +146,16 @@ static inline void lane_shadow_cache_destroy(LaneShadowCache *cache) {
 static inline void lane_shadow_cache_set_salt(LaneShadowCache *cache,
                                               uint64_t salt) {
   cache->salt = salt;
+  cache->lane_play_salt = salt;
+}
+
+// After lane_shadow_cache_set_salt, makes the canonical lane results recorded
+// under lane_play_salt reachable again. Only for generations with the lexica
+// (pruned or not), letter distribution, bingo bonus and game variant of those
+// that recorded them.
+static inline void lane_shadow_cache_share_lane_plays(LaneShadowCache *cache,
+                                                      uint64_t lane_play_salt) {
+  cache->lane_play_salt = lane_play_salt;
 }
 
 static inline LaneShadowEntry *lane_shadow_cache_entry(LaneShadowCache *cache,

@@ -12,12 +12,12 @@ test("the board and its panels", async ({ page }) => {
   await setRack(page, "AEINRST");
   await expect(page.getByText("8D ANESTRI").first()).toBeVisible();
   await expectNoAxeViolations(page, "generated choices");
-  for (const tab of ["Sim", "Infer", "PEG"]) {
-    await page.getByRole("tab", { name: tab }).click();
+  // The PEG tab is offered only near the end of a game, and the history
+  // is a panel of its own, already checked.
+  for (const tab of ["Sim", "Infer", "Threats"]) {
+    await page.getByRole("tab", { name: tab }).first().click();
     await expectNoAxeViolations(page, `the ${tab} tab`);
   }
-  await page.getByRole("tab", { name: "History" }).click();
-  await expectNoAxeViolations(page, "the history tab");
 });
 
 test("the settings", async ({ page }) => {
@@ -50,7 +50,7 @@ test("a sim", async ({ page }) => {
 for (const [menu, name] of [
   ["MAGPIEdx", "New game…"], ["MAGPIEdx", "Open GCG…"],
   ["MAGPIEdx", "Share…"],
-  ["MAGPIEdx", "Lexicons…"], ["Help", "Keyboard shortcuts"], ["Help", "About MAGPIE"],
+  ["MAGPIEdx", "Lexicons…"], ["MAGPIEdx", "Board layouts…"], ["Help", "Keyboard shortcuts"], ["Help", "About MAGPIE"],
 ]) {
   test(`the ${name.replace("…", "")} dialog`, async ({ page }) => {
     await pickMenuItem(page, menu, name);
@@ -66,6 +66,4 @@ test("the light theme", async ({ page }) => {
   await setRack(page, "AEINRST");
   await expect(page.getByText("8D ANESTRI").first()).toBeVisible();
   await expectNoAxeViolations(page, "the light theme");
-  await page.getByRole("tab", { name: "History" }).click();
-  await expectNoAxeViolations(page, "the light theme's history");
 });

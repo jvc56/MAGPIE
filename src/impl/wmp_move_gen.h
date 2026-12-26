@@ -10,7 +10,6 @@
 #include "../ent/board.h"
 #include "../ent/equity.h"
 #include "../ent/leave_map.h"
-#include "../ent/rack_info_table.h"
 #include "../ent/wmp.h"
 #include <assert.h>
 #include <stdbool.h>
@@ -20,18 +19,12 @@
 
 enum {
   MAX_POSSIBLE_PLAYTHROUGH_BLOCKS = ((BOARD_DIM / 2) + 1),
-  // Block count zero also occupies a row in the anchor table.
-  // An anchor keeps one score base for each of the multipliers 1 to this
-  // (see wmp_move_gen_update_anchor_score_bases).
-  WMP_SCORE_BASE_COUNT = 2,
-  // A subrack's score is bounded by the anchor's score bound and by each
-  // score base (see wmp_move_gen_subrack_leave_kept).
-  WMP_SCORE_BOUND_COUNT = WMP_SCORE_BASE_COUNT + 1,
   // The leave check of wmp_move_gen_get_leave_kept_subracks works on this
   // many subracks at a time. It is the number of bytes in a 64-bit word, not
   // RACK_SIZE + 1: the check writes one result byte per subrack and gathers a
   // word of them into mask bits with one multiplication.
   WMP_LEAVE_KEPT_GROUP_SIZE = 8,
+  // Block count zero also occupies a row in the anchor table.
   MAX_WMP_MOVE_GEN_ANCHORS =
       ((RACK_SIZE + 1) * (MAX_POSSIBLE_PLAYTHROUGH_BLOCKS + 1)),
   WMP_ANCHOR_MASK_WORDS = (MAX_WMP_MOVE_GEN_ANCHORS + 63) / 64,
@@ -39,6 +32,8 @@ enum {
   // subracks of one size, so callers take them in chunks of this many.
   WMP_MOVE_GEN_SUBRACKS_PER_MASK = 64,
   WMP_BLANK_WORD_CACHE_BYTES = 16 * 1024,
+  // The multipliers of a WMPTileBound.
+  WMP_TILE_BOUND_MULTIPLIERS = 3,
 };
 
 // Nonplaythrough subracks have stable indices for one position. Keep their
@@ -63,15 +58,70 @@ static inline void wmp_blank_word_cache_reset(WMPBlankWordCache *cache) {
   cache->used_bytes = 0;
 }
 
+// Bounds the scores of an anchor's plays by the tiles they play. Every play of
+// the anchor with tiles whose scores, highest first, are t[0], t[1], ... has
+//
+//   score <= fixed_score + multipliers[0] * t[0] + multipliers[1] * t[1]
+//                        + multipliers[2] * (t[2] + t[3] + ...)
+//
+// The shadow finds a bound for each placement of the anchor from the rack's
+// best tiles: what its squares score whatever is played there, and the best
+// tiles on the squares that multiply most. With the tiles of one play in their
+// place, sorted the same way, it bounds that play. This takes the largest fixed
+// score and the largest of each multiplier over the anchor's placements, and
+// charges the third multiplier, no smaller than those after it, for every tile
+// past the second: few placements have more than two squares that multiply.
+//
+// A tile the shadow restricted to one square is in the fixed score. It is also
+// among the play's tiles here, which only raises the bound.
+typedef struct WMPTileBound {
+  Equity fixed_score;
+  int32_t multipliers[WMP_TILE_BOUND_MULTIPLIERS];
+} WMPTileBound;
+
+// The scores of a subrack's tiles, with a blank scoring zero.
+typedef struct SubrackTileScores {
+  Equity highest;
+  Equity second;
+  Equity sum;
+} SubrackTileScores;
+
+// The tile scores with count more tiles that score letter_score each.
+static inline SubrackTileScores
+subrack_tile_scores_add(SubrackTileScores scores, Equity letter_score,
+                        int count) {
+  for (int tile_idx = 0; tile_idx < count; tile_idx++) {
+    if (letter_score > scores.highest) {
+      scores.second = scores.highest;
+      scores.highest = letter_score;
+    } else if (letter_score > scores.second) {
+      scores.second = letter_score;
+    }
+    scores.sum += letter_score;
+  }
+  return scores;
+}
+
+// The tile scores of two subracks together.
+static inline SubrackTileScores
+subrack_tile_scores_merge(SubrackTileScores left, SubrackTileScores right) {
+  const Equity sum = left.sum + right.sum;
+  SubrackTileScores merged = subrack_tile_scores_add(left, right.highest, 1);
+  merged = subrack_tile_scores_add(merged, right.second, 1);
+  merged.sum = sum;
+  return merged;
+}
+
 typedef struct SubrackInfo {
   BitRack subrack;
   const WMPEntry *wmp_entry;
 } SubrackInfo;
 
 // A nonplaythrough subrack's wmp_entry has three states: unresolved (this
-// sentinel), a resolved miss (NULL), or a resolved entry. Only the RIT-backed
-// path ever writes the sentinel, so the non-RIT path is unchanged by lazy
-// resolution. The object lives in move_gen.c; only its address matters.
+// sentinel), a resolved miss (NULL), or a resolved entry. A pool-shifted
+// generation writes the sentinel for the subracks it sets, which the eager
+// existence check then resolves. The object lives in move_gen.c; only its
+// address matters.
 extern const WMPEntry wmp_entry_unresolved_sentinel;
 #define WMP_ENTRY_UNRESOLVED (&wmp_entry_unresolved_sentinel)
 
@@ -89,15 +139,19 @@ typedef struct WMPMoveGen {
   int num_tiles_played_through_copy;
 
   SubrackInfo nonplaythrough_infos[1 << RACK_SIZE];
-  // The nonplaythrough subracks' leave values and the sums of their tile
-  // scores, with a blank scoring zero, indexed as nonplaythrough_infos is.
-  // They are apart from it and side by side for the leave check of
-  // wmp_move_gen_get_leave_kept_subracks, which reads them in whole groups
-  // and so past the last subrack.
+  // The nonplaythrough subracks' leave values and tile scores (see
+  // SubrackTileScores), indexed as nonplaythrough_infos is. They are apart from
+  // it, each in an array of its own, for the leave check of
+  // wmp_move_gen_get_leave_kept_subracks, which reads them in whole groups and
+  // so past the last subrack.
   Equity
       nonplaythrough_leave_values[(1 << RACK_SIZE) + WMP_LEAVE_KEPT_GROUP_SIZE];
   Equity nonplaythrough_tile_score_sums[(1 << RACK_SIZE) +
                                         WMP_LEAVE_KEPT_GROUP_SIZE];
+  Equity nonplaythrough_highest_tile_scores[(1 << RACK_SIZE) +
+                                            WMP_LEAVE_KEPT_GROUP_SIZE];
+  Equity nonplaythrough_second_tile_scores[(1 << RACK_SIZE) +
+                                           WMP_LEAVE_KEPT_GROUP_SIZE];
   SubrackInfo playthrough_infos[1 << RACK_SIZE];
   Equity nonplaythrough_best_leave_values[RACK_SIZE + 1];
   bool nonplaythrough_has_word_of_length[RACK_SIZE + 1];
@@ -109,12 +163,11 @@ typedef struct WMPMoveGen {
   // both reset and emission sparse while preserving the full scan's ascending
   // slot order (and therefore deterministic tie order).
   uint64_t touched_anchor_masks[WMP_ANCHOR_MASK_WORDS];
-  // Each anchor slot's score bases, and those of the anchors emitted to the
-  // heap, indexed by the anchor's insertion_idx. See
-  // wmp_move_gen_update_anchor_score_bases.
-  Equity anchor_score_bases[MAX_WMP_MOVE_GEN_ANCHORS][WMP_SCORE_BASE_COUNT];
-  Equity heap_score_bases[ANCHOR_HEAP_CAPACITY][WMP_SCORE_BASE_COUNT];
-  // The scores of the rack's tiles, for the subracks' tile score sums.
+  // Each anchor slot's tile bound, and those of the anchors emitted to the
+  // heap, indexed by the anchor's insertion_idx.
+  WMPTileBound anchor_tile_bounds[MAX_WMP_MOVE_GEN_ANCHORS];
+  WMPTileBound heap_tile_bounds[ANCHOR_HEAP_CAPACITY];
+  // The scores of the rack's tiles, for the subracks' tile scores.
   const LetterDistribution *ld;
   int playthrough_blocks;
   int playthrough_blocks_copy;
@@ -158,6 +211,8 @@ static inline void wmp_move_gen_reset_anchor_slot(WMPMoveGen *wmp_move_gen,
   wmp_move_gen->anchors[slot_idx].rightmost_start_col = 0;
   wmp_move_gen->anchors[slot_idx].leftmost_start_col = BOARD_DIM - 1;
   wmp_move_gen->anchors[slot_idx].tiles_to_play = 0;
+  wmp_move_gen->anchor_tile_bounds[slot_idx] =
+      (WMPTileBound){.fixed_score = EQUITY_MIN_VALUE};
 }
 
 static inline void wmp_move_gen_reset_anchors(WMPMoveGen *wmp_move_gen) {
@@ -201,11 +256,7 @@ static inline void wmp_move_gen_init(WMPMoveGen *wmp_move_gen,
   // BOARD_DIM-1 respectively), so we must seed them once here before the
   // sparse-reset protocol takes over.
   for (int i = 0; i < MAX_WMP_MOVE_GEN_ANCHORS; i++) {
-    wmp_move_gen->anchors[i].highest_possible_equity = EQUITY_MIN_VALUE;
-    wmp_move_gen->anchors[i].highest_possible_score = EQUITY_MIN_VALUE;
-    wmp_move_gen->anchors[i].rightmost_start_col = 0;
-    wmp_move_gen->anchors[i].leftmost_start_col = BOARD_DIM - 1;
-    wmp_move_gen->anchors[i].tiles_to_play = 0;
+    wmp_move_gen_reset_anchor_slot(wmp_move_gen, i);
   }
   memset(wmp_move_gen->touched_anchor_masks, 0,
          sizeof(wmp_move_gen->touched_anchor_masks));
@@ -222,6 +273,16 @@ static inline uint8_t subracks_get_combination_offset(int size) {
   return subracks_combination_offsets[size];
 }
 
+static inline void
+wmp_move_gen_set_subrack_tile_scores(WMPMoveGen *wmp_move_gen, int subrack_idx,
+                                     const SubrackTileScores *tile_scores) {
+  wmp_move_gen->nonplaythrough_tile_score_sums[subrack_idx] = tile_scores->sum;
+  wmp_move_gen->nonplaythrough_highest_tile_scores[subrack_idx] =
+      tile_scores->highest;
+  wmp_move_gen->nonplaythrough_second_tile_scores[subrack_idx] =
+      tile_scores->second;
+}
+
 // Walk only the occupied rack letters. Rescanning every BitRack alphabet lane
 // at each recursion level is unnecessary when there are at most RACK_SIZE
 // occupied letters.
@@ -229,7 +290,7 @@ static inline void wmp_move_gen_enumerate_compact_nonplaythrough_subracks(
     WMPMoveGen *wmp_move_gen, BitRack *current,
     const MachineLetter *rack_letters, const uint8_t *rack_letter_counts,
     const Equity *rack_letter_scores, int num_rack_letters, int rack_letter_idx,
-    int count, Equity tile_score_sum, LeaveMap *leave_map) {
+    int count, SubrackTileScores tile_scores, LeaveMap *leave_map) {
   if (rack_letter_idx >= num_rack_letters) {
     const int insert_index = subracks_get_combination_offset(count) +
                              wmp_move_gen->count_by_size[count];
@@ -238,7 +299,8 @@ static inline void wmp_move_gen_enumerate_compact_nonplaythrough_subracks(
     subrack_info->subrack = *current;
     wmp_move_gen->nonplaythrough_leave_values[insert_index] =
         leave_map_get_current_value(leave_map);
-    wmp_move_gen->nonplaythrough_tile_score_sums[insert_index] = tile_score_sum;
+    wmp_move_gen_set_subrack_tile_scores(wmp_move_gen, insert_index,
+                                         &tile_scores);
     wmp_move_gen->count_by_size[count]++;
     return;
   }
@@ -250,14 +312,15 @@ static inline void wmp_move_gen_enumerate_compact_nonplaythrough_subracks(
     wmp_move_gen_enumerate_compact_nonplaythrough_subracks(
         wmp_move_gen, current, rack_letters, rack_letter_counts,
         rack_letter_scores, num_rack_letters, rack_letter_idx + 1, count + i,
-        tile_score_sum + i * letter_score, leave_map);
+        subrack_tile_scores_add(tile_scores, letter_score, i), leave_map);
     bit_rack_add_letter(current, ml);
     leave_map_complement_add_letter(leave_map, ml, i);
   }
   wmp_move_gen_enumerate_compact_nonplaythrough_subracks(
       wmp_move_gen, current, rack_letters, rack_letter_counts,
       rack_letter_scores, num_rack_letters, rack_letter_idx + 1,
-      count + max_num_this, tile_score_sum + max_num_this * letter_score,
+      count + max_num_this,
+      subrack_tile_scores_add(tile_scores, letter_score, max_num_this),
       leave_map);
   for (int i = max_num_this - 1; i >= 0; i--) {
     bit_rack_take_letter(current, ml);
@@ -286,7 +349,8 @@ wmp_move_gen_enumerate_nonplaythrough_subracks(WMPMoveGen *wmp_move_gen,
   BitRack empty = bit_rack_create_empty();
   wmp_move_gen_enumerate_compact_nonplaythrough_subracks(
       wmp_move_gen, &empty, rack_letters, rack_letter_counts,
-      rack_letter_scores, num_rack_letters, 0, 0, 0, leave_map);
+      rack_letter_scores, num_rack_letters, 0, 0, (SubrackTileScores){0},
+      leave_map);
 }
 
 static inline void
@@ -296,105 +360,6 @@ wmp_move_gen_playthrough_metadata_init(WMPMoveGen *wmp_move_gen,
   wmp_move_gen->num_tiles_played_through =
       anchor->word_length - anchor->tiles_to_play;
   wmp_move_gen->tiles_to_play = anchor->tiles_to_play;
-}
-
-// Necessary-only prune for a multi-playthrough case. Tests each
-// playthrough letter L against `length_bitvec` (a uint32 with bit L set
-// iff some N-tile subrack of this rack + {L} + (other letters) forms a
-// word of the target word length, where N is whichever tp the caller
-// loaded the bitvec for). If any playthrough letter's bit is clear there
-// can be no valid word, so the anchor is pruned.
-//
-// Returns true if the bitvec proves no word exists (caller should prune).
-// Returns false if the bitvec can't prove it.
-//
-// Iteration walks only the letters actually set in playthrough_bit_rack
-// via __builtin_ctzll on each 64-bit half. After the caller-supplied
-// length_bitvec load each per-letter test is a register-only
-// `(length_bitvec >> ml) & 1` -- no further memory traffic, no per-letter
-// byte loads, and the dependency chain is short enough that out-of-order
-// execution can overlap the per-letter checks with whatever else
-// shadow_record is doing.
-static inline bool
-wmp_move_gen_multi_pt_bitvec_says_prune(const WMPMoveGen *wmp_move_gen,
-                                        uint32_t length_bitvec) {
-  const BitRack *pt_br = &wmp_move_gen->playthrough_bit_rack;
-  uint64_t low = bit_rack_get_low_64(pt_br);
-  while (low != 0) {
-#if defined(__has_builtin) && __has_builtin(__builtin_ctzll)
-    const int bit_idx = __builtin_ctzll(low);
-#else
-    int bit_idx = 0;
-    uint64_t scan = low;
-    while ((scan & 1U) == 0) {
-      scan >>= 1;
-      bit_idx++;
-    }
-#endif
-    const int ml = bit_idx / BIT_RACK_BITS_PER_LETTER;
-    if (((length_bitvec >> ml) & 1U) == 0) {
-      return true;
-    }
-    // Clear the entire 4-bit slot for this letter so the next ctz steps
-    // to the next set letter.
-    low &= ~((uint64_t)0xFU << (ml * BIT_RACK_BITS_PER_LETTER));
-  }
-  uint64_t high = bit_rack_get_high_64(pt_br);
-  while (high != 0) {
-#if defined(__has_builtin) && __has_builtin(__builtin_ctzll)
-    const int bit_idx = __builtin_ctzll(high);
-#else
-    int bit_idx = 0;
-    uint64_t scan = high;
-    while ((scan & 1U) == 0) {
-      scan >>= 1;
-      bit_idx++;
-    }
-#endif
-    const int ml_offset = bit_idx / BIT_RACK_BITS_PER_LETTER;
-    const int ml = 16 + ml_offset;
-    if (((length_bitvec >> ml) & 1U) == 0) {
-      return true;
-    }
-    high &= ~((uint64_t)0xFU << (ml_offset * BIT_RACK_BITS_PER_LETTER));
-  }
-  return false;
-}
-
-// Returns true and writes the per-(tp, length) bitvec slot to *out_bitvec
-// if the (tiles_played, word_length) pair has a populated bitvec slot.
-// Returns false otherwise (caller should treat that as "no shadow check
-// here" rather than "all letters fail"). Wraps the per-tp
-// `rack_info_table_entry_get_multi_pt_tpN_bitvec` accessors so
-// shadow_record doesn't have to switch on tiles_played itself, and
-// distinguishes the out-of-range case from the genuine all-zeros case
-// (which IS a valid prune signal -- "no letter is compatible with this
-// rack at this length").
-static inline bool wmp_move_gen_get_multi_pt_bitvec_for_tiles_played(
-    const RackInfoTableEntry *rit_entry, int tiles_played, int word_length,
-    uint32_t *out_bitvec) {
-  switch (tiles_played) {
-  case RACK_SIZE:
-    if (word_length < RIT_MULTI_PT_TP7_MIN_WORD_LENGTH ||
-        word_length > RIT_MULTI_PT_TP7_MAX_WORD_LENGTH) {
-      return false;
-    }
-    *out_bitvec =
-        rit_entry->multi_pt_tp7_bitvec[word_length -
-                                       RIT_MULTI_PT_TP7_MIN_WORD_LENGTH];
-    return true;
-  case RACK_SIZE - 1:
-    if (word_length < RIT_MULTI_PT_TP6_MIN_WORD_LENGTH ||
-        word_length > RIT_MULTI_PT_TP6_MAX_WORD_LENGTH) {
-      return false;
-    }
-    *out_bitvec =
-        rit_entry->multi_pt_tp6_bitvec[word_length -
-                                       RIT_MULTI_PT_TP6_MIN_WORD_LENGTH];
-    return true;
-  default:
-    return false;
-  }
 }
 
 static inline bool
@@ -434,9 +399,8 @@ wmp_move_gen_check_nonplaythroughs_of_size(WMPMoveGen *wmp_move_gen, int size,
       subrack_info->wmp_entry =
           wmp_get_word_entry(wmp_move_gen->wmp, &subrack_info->subrack, size);
     } else {
-      // Only the RIT-backed path leaves entries unresolved, and a rack's path
-      // is fixed by whether it has a RIT entry, so a precomputed entry
-      // reaching the eager walk must already be resolved.
+      // Entries restored from the subrack cache were resolved by the eager
+      // walk that stored them.
       assert(subrack_info->wmp_entry != WMP_ENTRY_UNRESOLVED);
     }
     if (subrack_info->wmp_entry == NULL) {
@@ -474,72 +438,6 @@ static inline void wmp_move_gen_check_nonplaythrough_existence(
        size++) {
     wmp_move_gen_check_nonplaythroughs_of_size(wmp_move_gen, size, check_leaves,
                                                wmp_entries_precomputed);
-  }
-}
-
-// RIT-backed variant of wmp_move_gen_check_nonplaythrough_existence. The RIT
-// supplies both the per-size existence result and best leave, so no WMP hash
-// walk is needed here. Nonplaythrough WMP entries are resolved lazily if
-// record-time generation actually reaches their subrack.
-//
-// Precondition: rit_entry is non-NULL and corresponds to this move_gen's
-// full player_rack.
-// If subracks_precomputed is true the caller has already populated
-// nonplaythrough_infos and count_by_size (e.g. from a per-thread rack
-// cache), so we skip the enumerate_nonplaythrough_subracks step.
-static inline void wmp_move_gen_check_nonplaythrough_existence_with_rit(
-    WMPMoveGen *wmp_move_gen, bool check_leaves, LeaveMap *leave_map,
-    const RackInfoTableEntry *rit_entry, bool subracks_precomputed) {
-  leave_map_set_current_index(leave_map,
-                              (1 << wmp_move_gen->full_rack_size) - 1);
-  if (!subracks_precomputed) {
-    memset(wmp_move_gen->count_by_size, 0, sizeof(wmp_move_gen->count_by_size));
-    wmp_move_gen_enumerate_nonplaythrough_subracks(wmp_move_gen, leave_map);
-  }
-
-  // Seed has_word_of_length and best_leave_values from the RIT entry. The
-  // RIT's has_word_of_length_bitmask is an OR over all canonical size-k
-  // subracks of this rack, so it matches exactly what
-  // wmp_move_gen_check_nonplaythroughs_of_size would compute. Likewise the
-  // RIT's best_leave_values[leave_size] is the max leave value over those
-  // subracks.
-  for (int size = 0; size <= RACK_SIZE; size++) {
-    wmp_move_gen->nonplaythrough_has_word_of_length[size] =
-        rack_info_table_entry_has_nonplaythrough_word_of_length(rit_entry,
-                                                                size);
-  }
-  for (int leave_size = 0; leave_size <= RACK_SIZE; leave_size++) {
-    Equity rit_best = rack_info_table_entry_get_nonplaythrough_best_leave_value(
-        rit_entry, leave_size);
-    // The non-RIT path writes 0 instead of EQUITY_MIN_VALUE when
-    // check_leaves is false. Match that convention so the field is always
-    // well-defined downstream.
-    if (rit_best == EQUITY_INITIAL_VALUE || !check_leaves) {
-      wmp_move_gen->nonplaythrough_best_leave_values[leave_size] =
-          check_leaves ? EQUITY_MIN_VALUE : 0;
-    } else {
-      wmp_move_gen->nonplaythrough_best_leave_values[leave_size] = rit_best;
-    }
-  }
-
-  // Freshly enumerated subracks carry stale wmp_entry pointers from whatever
-  // rack was generated before. Mark the ones record time can reach as
-  // unresolved; wmp_move_gen_get_subrack_words resolves them on demand. Sizes
-  // with no word are never read, so their pointers are left alone. On a cache
-  // hit the restored pointers already carry each slot's state.
-  if (!subracks_precomputed) {
-    for (int size = MINIMUM_WORD_LENGTH; size <= wmp_move_gen->full_rack_size;
-         size++) {
-      if (!wmp_move_gen->nonplaythrough_has_word_of_length[size]) {
-        continue;
-      }
-      const int offset = subracks_get_combination_offset(size);
-      const int count = wmp_move_gen->count_by_size[size];
-      for (int idx = 0; idx < count; idx++) {
-        wmp_move_gen->nonplaythrough_infos[offset + idx].wmp_entry =
-            WMP_ENTRY_UNRESOLVED;
-      }
-    }
   }
 }
 
@@ -592,45 +490,6 @@ static inline void wmp_move_gen_reset_playthrough(WMPMoveGen *wmp_move_gen) {
   wmp_move_gen->playthrough_blocks = 0;
 }
 
-// Assumes num_tiles_played_through == 1; returns the single machine letter
-// that is currently set in playthrough_bit_rack. Uses count-trailing-zeros
-// so it's O(1) rather than iterating over the alphabet.
-static inline MachineLetter
-wmp_move_gen_single_playthrough_letter(const WMPMoveGen *wmp_move_gen) {
-  const uint64_t low = bit_rack_get_low_64(&wmp_move_gen->playthrough_bit_rack);
-#if defined(__has_builtin) && __has_builtin(__builtin_ctzll)
-  // Both halves are indexed and one selected: branching on which half holds
-  // the letter mispredicted. The top bit keeps the count defined for an empty
-  // half, whose index is then discarded.
-  const uint64_t high =
-      bit_rack_get_high_64(&wmp_move_gen->playthrough_bit_rack);
-  const int low_ml =
-      __builtin_ctzll(low | (UINT64_C(1) << 63)) / BIT_RACK_BITS_PER_LETTER;
-  const int high_ml = 16 + __builtin_ctzll(high | (UINT64_C(1) << 63)) /
-                               BIT_RACK_BITS_PER_LETTER;
-  return (MachineLetter)(low != 0 ? low_ml : high_ml);
-#else
-  if (low != 0) {
-    int ml = 0;
-    uint64_t v = low;
-    while ((v & 0xFU) == 0) {
-      v >>= BIT_RACK_BITS_PER_LETTER;
-      ml++;
-    }
-    return (MachineLetter)ml;
-  }
-  const uint64_t high =
-      bit_rack_get_high_64(&wmp_move_gen->playthrough_bit_rack);
-  int ml = 16;
-  uint64_t v = high;
-  while ((v & 0xFU) == 0) {
-    v >>= BIT_RACK_BITS_PER_LETTER;
-    ml++;
-  }
-  return (MachineLetter)ml;
-#endif
-}
-
 static inline int wmp_move_gen_anchor_index(int playthrough_blocks,
                                             int tiles_played) {
   return playthrough_blocks * (RACK_SIZE + 1) + tiles_played;
@@ -674,47 +533,25 @@ static inline void wmp_move_gen_maybe_update_anchor(WMPMoveGen *wmp_move_gen,
                                        : anchor->highest_possible_score;
 }
 
-// A score base bounds the scores of an anchor's plays by the tiles they play:
-// for every play of the anchor,
-//
-//   score <= score_bases[base_idx] + (base_idx + 1) * (sum of its tile scores)
-//
-// The shadow's bound for one placement puts the rack's best tiles on its
-// squares, each tile's score times its square's effective multiplier. A play
-// there with other tiles scores less by at least the difference of the tile
-// score sums times the smallest of those multipliers: sorted by score, the
-// play's tiles are each no better than the shadow's. So for a multiplier no
-// greater than the smallest one,
-//
-//   score <= bound - multiplier * (shadow's tile score sum)
-//                  + multiplier * (play's tile score sum)
-//
-// and a greater multiplier only adds to the last term. The base for a
-// multiplier is the largest value of the first two terms over the anchor's
-// placements, with the multiplier capped at each placement's smallest one.
-// The tiles the shadow restricted to one square are in every play of the
-// placement, and are counted in both sums.
-//
-// Call this before wmp_move_gen_maybe_update_anchor: a slot whose score bound
-// is still the reset value has no placement yet, and its bases, which are
-// not reset, are replaced.
-static inline void wmp_move_gen_update_anchor_score_bases(
-    WMPMoveGen *wmp_move_gen, int tiles_played, Equity score,
-    Equity shadow_tile_score_sum, int smallest_multiplier) {
-  const int slot_idx =
-      wmp_move_gen_anchor_index(wmp_move_gen->playthrough_blocks, tiles_played);
-  Equity *score_bases = wmp_move_gen->anchor_score_bases[slot_idx];
-  const bool is_first_placement =
-      wmp_move_gen->anchors[slot_idx].highest_possible_score ==
-      EQUITY_MIN_VALUE;
-  for (int base_idx = 0; base_idx < WMP_SCORE_BASE_COUNT; base_idx++) {
-    const int multiplier =
-        smallest_multiplier < base_idx + 1 ? smallest_multiplier : base_idx + 1;
-    const Equity score_base = score - multiplier * shadow_tile_score_sum;
-    score_bases[base_idx] =
-        is_first_placement || score_base > score_bases[base_idx]
-            ? score_base
-            : score_bases[base_idx];
+// Widens the tile bound of the anchor slot of the current playthrough to hold
+// for a placement of tiles_played tiles, whose squares score fixed_score
+// whatever is played on them and multiply its tiles by descending_multipliers.
+static inline void
+wmp_move_gen_update_anchor_tile_bound(WMPMoveGen *wmp_move_gen,
+                                      int tiles_played, Equity fixed_score,
+                                      const uint16_t *descending_multipliers) {
+  WMPTileBound *tile_bound =
+      &wmp_move_gen->anchor_tile_bounds[wmp_move_gen_anchor_index(
+          wmp_move_gen->playthrough_blocks, tiles_played)];
+  tile_bound->fixed_score = fixed_score > tile_bound->fixed_score
+                                ? fixed_score
+                                : tile_bound->fixed_score;
+  for (int mul_idx = 0; mul_idx < WMP_TILE_BOUND_MULTIPLIERS; mul_idx++) {
+    const int32_t multiplier = descending_multipliers[mul_idx];
+    tile_bound->multipliers[mul_idx] =
+        multiplier > tile_bound->multipliers[mul_idx]
+            ? multiplier
+            : tile_bound->multipliers[mul_idx];
   }
 }
 
@@ -771,62 +608,104 @@ wmp_move_gen_get_nonplaythrough_subrack(const WMPMoveGen *wmp_move_gen,
   return &wmp_move_gen->nonplaythrough_infos[offset + idx_for_size].subrack;
 }
 
-// 1 when a subrack's leave plus its score bound reaches leave_cutoff, else
-// 0. score_bounds[0] is the anchor's score bound, and score_bounds[m] for a
-// multiplier m >= 1 is the anchor's score base for it (see
-// wmp_move_gen_update_anchor_score_bases), which bounds the score with m times
-// the subrack's own tile scores. The subrack's bound is the least of them.
-static inline __attribute__((always_inline)) uint64_t
-wmp_move_gen_subrack_leave_kept(Equity leave_value, Equity tile_score_sum,
-                                const int64_t *score_bounds,
-                                int64_t leave_cutoff) {
-  int64_t subrack_score_bound = score_bounds[0];
-  for (int multiplier = 1; multiplier < WMP_SCORE_BOUND_COUNT; multiplier++) {
-    const int64_t tile_bound =
-        score_bounds[multiplier] + (int64_t)multiplier * tile_score_sum;
-    subrack_score_bound =
-        tile_bound < subrack_score_bound ? tile_bound : subrack_score_bound;
-  }
-  const int64_t leave_bound = (int64_t)leave_value + subrack_score_bound;
-  return (uint64_t)(leave_bound >= leave_cutoff);
+// An anchor's bounds on the scores of a subrack's plays, each with the terms of
+// the equity all its plays share added: the anchor's score bound, and its tile
+// bound (see WMPTileBound) as a sum over the tile scores kept for a subrack.
+// The bound is
+//
+//   fixed_score + highest_weight * highest + second_weight * second
+//               + sum_weight * sum
+typedef struct WMPSubrackBounds {
+  int64_t anchor_score;
+  int64_t fixed_score;
+  int32_t highest_weight;
+  int32_t second_weight;
+  int32_t sum_weight;
+} WMPSubrackBounds;
+
+static inline WMPSubrackBounds
+wmp_move_gen_get_subrack_bounds(const WMPMoveGen *wmp_move_gen,
+                                const Anchor *anchor, Equity shared_terms) {
+  const WMPTileBound *tile_bound =
+      &wmp_move_gen->heap_tile_bounds[anchor->insertion_idx];
+  const int32_t *multipliers = tile_bound->multipliers;
+  return (WMPSubrackBounds){
+      .anchor_score = (int64_t)anchor->highest_possible_score + shared_terms,
+      .fixed_score = (int64_t)tile_bound->fixed_score + shared_terms,
+      .highest_weight = multipliers[0] - multipliers[2],
+      .second_weight = multipliers[1] - multipliers[2],
+      .sum_weight = multipliers[2]};
 }
 
-// Bit i of the result is wmp_move_gen_subrack_leave_kept for subrack i of the
-// count whose leave values and tile score sums are given, for a cutoff an
-// equity can reach.
-//
-// A subrack is kept when its leave plus each of its score bounds reaches the
-// cutoff, so each bound gives a threshold for the leave plus the tile scores
-// times the bound's multiplier. The thresholds are found once, and the
-// subracks are then compared in groups with no dependence between them, which
-// the compiler turns into vector compares. Each result is a byte, and a
-// multiplication gathers a group's bytes into bits.
+// 1 when the leave of the nonplaythrough subrack at subrack_idx plus each of
+// its score bounds reaches leave_cutoff, else 0.
 static inline __attribute__((always_inline)) uint64_t
-wmp_move_gen_get_leave_kept_subracks(const Equity *leave_values,
-                                     const Equity *tile_score_sums, int count,
-                                     const int64_t *score_bounds,
-                                     int64_t leave_cutoff) {
-  // A threshold below every Equity keeps every subrack either way. One above
-  // every Equity would drop them all and may keep one here, which is safe.
-  int32_t thresholds[WMP_SCORE_BOUND_COUNT];
-  for (int multiplier = 0; multiplier < WMP_SCORE_BOUND_COUNT; multiplier++) {
-    const int64_t threshold = leave_cutoff - score_bounds[multiplier];
-    thresholds[multiplier] =
-        threshold < INT32_MIN
-            ? INT32_MIN
-            : (threshold > INT32_MAX ? INT32_MAX : (int32_t)threshold);
+wmp_move_gen_subrack_leave_kept(const WMPMoveGen *wmp_move_gen, int subrack_idx,
+                                const WMPSubrackBounds *bounds,
+                                int64_t leave_cutoff) {
+  const int64_t tile_bound =
+      bounds->fixed_score +
+      (int64_t)bounds->highest_weight *
+          wmp_move_gen->nonplaythrough_highest_tile_scores[subrack_idx] +
+      (int64_t)bounds->second_weight *
+          wmp_move_gen->nonplaythrough_second_tile_scores[subrack_idx] +
+      (int64_t)bounds->sum_weight *
+          wmp_move_gen->nonplaythrough_tile_score_sums[subrack_idx];
+  const int64_t score_bound =
+      tile_bound < bounds->anchor_score ? tile_bound : bounds->anchor_score;
+  return (uint64_t)(wmp_move_gen->nonplaythrough_leave_values[subrack_idx] +
+                        score_bound >=
+                    leave_cutoff);
+}
+
+// What a subrack's leave must reach for a score bound to reach leave_cutoff. A
+// threshold below every Equity keeps every subrack either way. One above every
+// Equity would drop them all and may keep one here, which is safe.
+static inline int32_t wmp_move_gen_leave_threshold(int64_t leave_cutoff,
+                                                   int64_t score_bound) {
+  const int64_t threshold = leave_cutoff - score_bound;
+  if (threshold < INT32_MIN) {
+    return INT32_MIN;
   }
+  return threshold > INT32_MAX ? INT32_MAX : (int32_t)threshold;
+}
+
+// Bit i of the result is wmp_move_gen_subrack_leave_kept for the subrack at
+// offset + i, of count, for a cutoff an equity can reach.
+//
+// Each score bound gives a threshold for the leave plus the bound's terms in
+// the subrack's own tiles. The thresholds are found once, and the subracks are
+// then compared in groups with no dependence between them, which the compiler
+// turns into vector compares. Each result is a byte, and a multiplication
+// gathers a group's bytes into bits.
+static inline __attribute__((always_inline)) uint64_t
+wmp_move_gen_get_leave_kept_subracks(const WMPMoveGen *wmp_move_gen, int offset,
+                                     int count, const WMPSubrackBounds *bounds,
+                                     int64_t leave_cutoff) {
+  const int32_t anchor_threshold =
+      wmp_move_gen_leave_threshold(leave_cutoff, bounds->anchor_score);
+  const int32_t tile_threshold =
+      wmp_move_gen_leave_threshold(leave_cutoff, bounds->fixed_score);
+  const int32_t highest_weight = bounds->highest_weight;
+  const int32_t second_weight = bounds->second_weight;
+  const int32_t sum_weight = bounds->sum_weight;
+  const Equity *leave_values =
+      &wmp_move_gen->nonplaythrough_leave_values[offset];
+  const Equity *highest_tile_scores =
+      &wmp_move_gen->nonplaythrough_highest_tile_scores[offset];
+  const Equity *second_tile_scores =
+      &wmp_move_gen->nonplaythrough_second_tile_scores[offset];
+  const Equity *tile_score_sums =
+      &wmp_move_gen->nonplaythrough_tile_score_sums[offset];
   uint8_t kept_bytes[WMP_MOVE_GEN_SUBRACKS_PER_MASK];
   const int padded_count = (count + WMP_LEAVE_KEPT_GROUP_SIZE - 1) &
                            ~(WMP_LEAVE_KEPT_GROUP_SIZE - 1);
   for (int i = 0; i < padded_count; i++) {
-    int32_t weighted_leave = leave_values[i];
-    uint8_t kept = (uint8_t)(weighted_leave >= thresholds[0]);
-    for (int multiplier = 1; multiplier < WMP_SCORE_BOUND_COUNT; multiplier++) {
-      weighted_leave += tile_score_sums[i];
-      kept &= (uint8_t)(weighted_leave >= thresholds[multiplier]);
-    }
-    kept_bytes[i] = kept;
+    const int32_t leave_and_tiles =
+        leave_values[i] + highest_weight * highest_tile_scores[i] +
+        second_weight * second_tile_scores[i] + sum_weight * tile_score_sums[i];
+    kept_bytes[i] = (uint8_t)(leave_values[i] >= anchor_threshold) &
+                    (uint8_t)(leave_and_tiles >= tile_threshold);
   }
   uint64_t leave_kept = 0;
   for (int i = 0; i < padded_count; i += WMP_LEAVE_KEPT_GROUP_SIZE) {
@@ -858,8 +737,8 @@ wmp_move_gen_get_leave_kept_subracks(const Equity *leave_values,
 static inline __attribute__((always_inline)) uint64_t
 wmp_move_gen_get_candidate_subracks(WMPMoveGen *wmp_move_gen, int first_idx,
                                     int count, bool lazy, bool prune_by_leave,
-                                    const int64_t *score_bounds, Equity cutoff,
-                                    uint64_t *filter_misses) {
+                                    const WMPSubrackBounds *bounds,
+                                    Equity cutoff, uint64_t *filter_misses) {
   assert(count <= WMP_MOVE_GEN_SUBRACKS_PER_MASK);
   const int offset =
       subracks_get_combination_offset(wmp_move_gen->tiles_to_play) + first_idx;
@@ -872,12 +751,9 @@ wmp_move_gen_get_candidate_subracks(WMPMoveGen *wmp_move_gen, int first_idx,
                                     ? ~(uint64_t)0
                                     : ((uint64_t)1 << count) - 1;
   const uint64_t leave_kept =
-      prune_by_leave
-          ? wmp_move_gen_get_leave_kept_subracks(
-                &wmp_move_gen->nonplaythrough_leave_values[offset],
-                &wmp_move_gen->nonplaythrough_tile_score_sums[offset], count,
-                score_bounds, cutoff)
-          : all_subracks;
+      prune_by_leave ? wmp_move_gen_get_leave_kept_subracks(
+                           wmp_move_gen, offset, count, bounds, cutoff)
+                     : all_subracks;
   uint64_t candidates = 0;
   if (!lazy && !is_playthrough) {
     for (int bit_idx = 0; bit_idx < count; bit_idx++) {
@@ -1043,9 +919,8 @@ static inline void wmp_move_gen_add_anchors(WMPMoveGen *wmp_move_gen, int row,
           anchor->highest_possible_equity >= inference_cutoff_equity) {
         assert(anchor->word_length >= MINIMUM_WORD_LENGTH);
         assert(anchor->word_length <= wmp_move_gen->wmp->board_dim);
-        memcpy(wmp_move_gen->heap_score_bases[anchor_heap->insertions],
-               wmp_move_gen->anchor_score_bases[slot_idx],
-               sizeof(wmp_move_gen->anchor_score_bases[slot_idx]));
+        wmp_move_gen->heap_tile_bounds[anchor_heap->insertions] =
+            wmp_move_gen->anchor_tile_bounds[slot_idx];
         anchor_heap_add_unheaped_wmp_anchor(
             anchor_heap, row, col, last_anchor_col, anchor->leftmost_start_col,
             anchor->rightmost_start_col, dir, anchor->highest_possible_equity,

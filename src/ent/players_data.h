@@ -11,7 +11,6 @@
 #include "pat.h"
 #include "peg_adjust.h"
 #include "pool_shift.h"
-#include "rack_info_table.h"
 #include "rack_value_table.h"
 #include "wmp.h"
 #include <stdbool.h>
@@ -31,8 +30,6 @@ const char *players_data_get_data_name(const PlayersData *players_data,
 KWG *players_data_get_kwg(const PlayersData *players_data, int player_index);
 KLV *players_data_get_klv(const PlayersData *players_data, int player_index);
 WMP *players_data_get_wmp(const PlayersData *players_data, int player_index);
-RackInfoTable *players_data_get_rack_info_table(const PlayersData *players_data,
-                                                int player_index);
 PATWeights *players_data_get_pat(const PlayersData *players_data,
                                  int player_index);
 InferenceTemperatures *
@@ -120,7 +117,7 @@ void players_data_set_use_when_available(PlayersData *players_data,
 void players_data_set(PlayersData *players_data,
                       players_data_t players_data_type, const char *data_paths,
                       const char *p1_data_name, const char *p2_data_name,
-                      bool use_mmap_for_rit, ErrorStack *error_stack);
+                      ErrorStack *error_stack);
 // Directly sets the data pointer for a slot, without taking it through the
 // filename-based load path. Ownership of `data` is transferred to
 // PlayersData: when the slot is replaced (via another set_data or
@@ -132,16 +129,6 @@ void players_data_set(PlayersData *players_data,
 void players_data_set_data(PlayersData *players_data,
                            players_data_t players_data_type, int player_index,
                            void *data);
-// Whether player `player_index`'s rack info table, if any, was built from
-// that player's lexicon and leaves. A table that records neither (built
-// before version 13) cannot be checked, and matches.
-bool players_data_rit_matches_inputs(const PlayersData *players_data,
-                                     int player_index);
-// Whether player `player_index`'s rack info table, if any, holds the leave
-// values that player's KLV gives. It stores leave values but not always which
-// KLV they came from, so this samples entries spread across it.
-bool players_data_rit_matches_klv(const PlayersData *players_data,
-                                  int player_index);
 // Destroys both players' data of this type and leaves the slots empty, so the
 // next players_data_set loads from disk even for a name that is already
 // loaded. The use-when-available flags are left as they are.

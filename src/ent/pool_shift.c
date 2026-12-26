@@ -607,40 +607,62 @@ static inline int64_t pool_shift_divide(int64_t dividend, int64_t divisor) {
   return quotient * divisor > dividend ? quotient - 1 : quotient;
 }
 
-void pool_shift_fill_weights(const PoolShiftTable *table,
-                             const LetterDistribution *ld, const Bag *bag,
-                             const Rack *opponent_rack, int weight_milli,
-                             int32_t weights[POOL_SHIFT_MAX_STRIDE]) {
-  int unseen_counts[MAX_ALPHABET_SIZE] = {0};
-  bag_increment_unseen_count(bag, unseen_counts);
-  int64_t unseen_total = 0;
-  for (int ml = 0; ml < table->ld_size; ml++) {
-    unseen_counts[ml] += rack_get_letter(opponent_rack, (MachineLetter)ml);
-    unseen_total += unseen_counts[ml];
+// pool_shift_fill_weights for unseen_counts of unseen_total tiles.
+static void pool_shift_fill_weights_for_unseen(
+    const PoolShiftTable *table, const LetterDistribution *ld,
+    const int *unseen_counts, int unseen_total, int weight_milli,
+    int32_t weights[POOL_SHIFT_MAX_STRIDE]) {
+  memset(weights, 0, sizeof(int32_t) * (size_t)table->stride);
+  const int ld_size = table->ld_size;
+  int reference_counts[MAX_ALPHABET_SIZE];
+  int full_total = table->reference_total;
+  if (table->has_reference_pool) {
+    memcpy(reference_counts, table->reference_counts, sizeof(reference_counts));
+  } else {
+    full_total = ld_get_total_tiles(ld);
+    for (int ml = 0; ml < ld_size; ml++) {
+      reference_counts[ml] = ld_get_dist(ld, (MachineLetter)ml);
+    }
   }
-  const int64_t full_total = table->has_reference_pool ? table->reference_total
-                                                       : ld_get_total_tiles(ld);
   // weight * (unseen_t / unseen - dist_t / total), as one fraction rounded
   // to the nearest unit.
-  const int64_t denominator = INT64_C(1000) * unseen_total * full_total;
-  for (int ml = 0; ml < table->stride; ml++) {
-    weights[ml] = 0;
-    if (ml >= table->ld_size || denominator == 0) {
-      continue;
+  const int64_t totals_product = (int64_t)unseen_total * (int64_t)full_total;
+  const int64_t denominator = INT64_C(1000) * totals_product;
+  if (denominator == 0) {
+    return;
+  }
+  const int64_t scale =
+      (int64_t)weight_milli * ((int64_t)1 << POOL_SHIFT_WEIGHT_BITS);
+  const int64_t half = denominator / 2;
+  // No share difference is more than the product of the totals.
+  if (totals_product <=
+      (((int64_t)1 << (DBL_MANT_DIG - 1)) - half) / (scale + 1)) {
+    // Every number below is then an integer that a double holds exactly, and
+    // the letters are done together. A quotient falls short of the next
+    // integer by at least 1 / denominator, and is rounded by less than that
+    // while it times the denominator is below 2^DBL_MANT_DIG, so cutting it to
+    // an integer gives what integer division does.
+    const double unseen_factor = (double)scale * (double)full_total;
+    const double reference_factor = (double)scale * (double)unseen_total;
+    for (int ml = 0; ml < ld_size; ml++) {
+      const double numerator = (double)unseen_counts[ml] * unseen_factor -
+                               (double)reference_counts[ml] * reference_factor;
+      const double dividend =
+          (numerator >= 0 ? numerator : -numerator) + (double)half;
+      const int32_t magnitude = (int32_t)(dividend / (double)denominator);
+      weights[ml] = numerator >= 0 ? magnitude : -magnitude;
     }
-    const int64_t reference_count = table->has_reference_pool
-                                        ? table->reference_counts[ml]
-                                        : ld_get_dist(ld, (MachineLetter)ml);
-    const int64_t share_difference = (int64_t)unseen_counts[ml] * full_total -
-                                     reference_count * unseen_total;
-    const int64_t numerator = (int64_t)weight_milli * share_difference *
-                              ((int64_t)1 << POOL_SHIFT_WEIGHT_BITS);
+    return;
+  }
+  for (int ml = 0; ml < ld_size; ml++) {
+    const int64_t share_difference =
+        (int64_t)unseen_counts[ml] * full_total -
+        (int64_t)reference_counts[ml] * unseen_total;
+    const int64_t numerator = scale * share_difference;
     weights[ml] =
         (int32_t)(numerator >= 0
-                      ? pool_shift_divide(numerator + denominator / 2,
-                                          denominator)
-                      : -pool_shift_divide(denominator / 2 - numerator,
-                                           denominator));
+                      ? pool_shift_divide(numerator + half, denominator)
+                      : -pool_shift_divide(half - numerator, denominator));
   }
 }
 
@@ -745,6 +767,17 @@ static int pool_shift_get_unseen_counts(const PoolShiftTable *table,
     unseen_total += unseen_counts[ml];
   }
   return unseen_total;
+}
+
+void pool_shift_fill_weights(const PoolShiftTable *table,
+                             const LetterDistribution *ld, const Bag *bag,
+                             const Rack *opponent_rack, int weight_milli,
+                             int32_t weights[POOL_SHIFT_MAX_STRIDE]) {
+  int unseen_counts[MAX_ALPHABET_SIZE];
+  const int unseen_total =
+      pool_shift_get_unseen_counts(table, bag, opponent_rack, unseen_counts);
+  pool_shift_fill_weights_for_unseen(table, ld, unseen_counts, unseen_total,
+                                     weight_milli, weights);
 }
 
 // A walk over the draws that fill a leave to a full rack, tile by tile in
@@ -982,6 +1015,150 @@ static bool pool_shift_get_one_draw_leave_value(const PoolShiftTable *table,
   const int64_t half = draws / 2;
   *value = (Equity)(value_sum >= 0 ? (value_sum + half) / draws
                                    : -((half - value_sum) / draws));
+  return true;
+}
+
+// The values pool_shift_get_one_draw_leave_value gives for every leave of
+// RACK_SIZE - 1 tiles of one full rack.
+//
+// Each full rack read is the rack with one tile, the lost one, exchanged for
+// a drawn one, and its index is a sum of its letters' terms. A letter's term
+// depends on its count and on how many tiles the rack has from it on, and the
+// second differs from the rack's own only between the two letters: one fewer
+// where the drawn letter comes first, one more where the lost one does. With
+// running sums of the three kinds of term, the index is a part that depends
+// on the drawn letter alone plus one that depends on the lost letter alone.
+// So the parts are found once, and each rack read takes one addition.
+typedef struct PoolShiftOneDraws {
+  const RackValueTable *rvt;
+  // The unseen letters, in order, with their counts and their parts of an
+  // index for a lost letter after them and for one before them.
+  int number_of_drawn;
+  int drawn_letters[MAX_ALPHABET_SIZE];
+  int drawn_unseen[MAX_ALPHABET_SIZE];
+  uint32_t drawn_first_parts[MAX_ALPHABET_SIZE];
+  uint32_t drawn_last_parts[MAX_ALPHABET_SIZE];
+  // For each letter of the rack, its parts for a drawn letter before it and
+  // for one after it. No other letter's are set.
+  uint32_t lost_last_parts[MAX_ALPHABET_SIZE];
+  uint32_t lost_first_parts[MAX_ALPHABET_SIZE];
+  // The full rack's own index: a lost tile drawn back.
+  uint32_t rack_index;
+} PoolShiftOneDraws;
+
+static void pool_shift_one_draws_set(PoolShiftOneDraws *draws,
+                                     const PoolShiftTable *table,
+                                     const int *unseen_counts,
+                                     const Rack *rack) {
+  const RackValueTable *rvt = table->exact_values;
+  draws->rvt = rvt;
+  draws->number_of_drawn = 0;
+  // The sums of the terms of the letters so far, by how many tiles the rack
+  // has from each on: its own number, one fewer and one more. Sums wrap, and
+  // a term no index has, which may be UINT32_MAX, cancels.
+  uint32_t own_sum = 0;
+  uint32_t fewer_sum = 0;
+  uint32_t more_sum = 0;
+  int tiles_from = RACK_SIZE;
+  for (int ml = 0; ml < table->ld_size; ml++) {
+    const uint32_t (*offsets)[RACK_SIZE + 1] = rvt->rank_offsets[ml];
+    const int count = rack_get_letter(rack, (MachineLetter)ml);
+    const bool follows_a_tile = tiles_from < RACK_SIZE;
+    const uint32_t own_before = own_sum;
+    const uint32_t fewer_before = fewer_sum;
+    const uint32_t more_before = more_sum;
+    if (count != 0) {
+      own_sum += offsets[tiles_from][count];
+      fewer_sum += offsets[tiles_from - 1][count];
+      if (follows_a_tile) {
+        more_sum += offsets[tiles_from + 1][count];
+      }
+      // The terms of the letters after this one are the sum of all less the
+      // sum so far: pool_shift_one_draws_get_value adds the first.
+      draws->lost_last_parts[ml] = fewer_before - own_sum;
+      draws->lost_first_parts[ml] = own_before - more_sum;
+      if (count > 1) {
+        draws->lost_last_parts[ml] += offsets[tiles_from - 1][count - 1];
+        draws->lost_first_parts[ml] += offsets[tiles_from][count - 1];
+      }
+    }
+    if (unseen_counts[ml] != 0) {
+      const int drawn_idx = draws->number_of_drawn++;
+      draws->drawn_letters[drawn_idx] = ml;
+      draws->drawn_unseen[drawn_idx] = unseen_counts[ml];
+      // With no tile of the rack after this letter, or none before it, the
+      // part is never read.
+      draws->drawn_first_parts[drawn_idx] =
+          count < tiles_from
+              ? own_before + offsets[tiles_from][count + 1] - fewer_sum
+              : 0;
+      draws->drawn_last_parts[drawn_idx] =
+          follows_a_tile
+              ? more_before + offsets[tiles_from + 1][count + 1] - own_sum
+              : 0;
+    }
+    tiles_from -= count;
+  }
+  draws->rack_index = own_sum;
+}
+
+// Adds the racks that draw the letters from first_idx up to end_idx, given
+// their parts of the index and the rest of it.
+static inline void pool_shift_one_draws_add(const PoolShiftOneDraws *draws,
+                                            const uint32_t *drawn_parts,
+                                            uint32_t rest, int first_idx,
+                                            int end_idx, int64_t *draw_count,
+                                            int64_t *value_sum) {
+  for (int drawn_idx = first_idx; drawn_idx < end_idx; drawn_idx++) {
+    const int32_t stored =
+        rack_value_table_read_stored(draws->rvt, rest + drawn_parts[drawn_idx]);
+    if (stored != RACK_VALUE_TABLE_UNVALUED) {
+      const int64_t unseen = draws->drawn_unseen[drawn_idx];
+      *draw_count += unseen;
+      *value_sum += unseen * (int64_t)stored;
+    }
+  }
+}
+
+// Sets *value to the value of the rack less one lost_letter, which the rack
+// has, and returns true, or returns false if no draw gives a rack the table
+// values.
+static bool pool_shift_one_draws_get_value(const PoolShiftOneDraws *draws,
+                                           int lost_letter, Equity *value) {
+  const int number_of_drawn = draws->number_of_drawn;
+  int same_idx = 0;
+  while (same_idx < number_of_drawn &&
+         draws->drawn_letters[same_idx] < lost_letter) {
+    same_idx++;
+  }
+  int64_t draw_count = 0;
+  int64_t value_sum = 0;
+  pool_shift_one_draws_add(draws, draws->drawn_first_parts,
+                           draws->lost_last_parts[lost_letter] +
+                               draws->rack_index,
+                           0, same_idx, &draw_count, &value_sum);
+  int after_idx = same_idx;
+  if (same_idx < number_of_drawn &&
+      draws->drawn_letters[same_idx] == lost_letter) {
+    after_idx++;
+    const int32_t stored =
+        rack_value_table_read_stored(draws->rvt, draws->rack_index);
+    if (stored != RACK_VALUE_TABLE_UNVALUED) {
+      draw_count += draws->drawn_unseen[same_idx];
+      value_sum += (int64_t)draws->drawn_unseen[same_idx] * (int64_t)stored;
+    }
+  }
+  pool_shift_one_draws_add(draws, draws->drawn_last_parts,
+                           draws->lost_first_parts[lost_letter] +
+                               draws->rack_index,
+                           after_idx, number_of_drawn, &draw_count, &value_sum);
+  if (draw_count == 0) {
+    return false;
+  }
+  const int64_t half = draw_count / 2;
+  *value = (Equity)(value_sum >= 0
+                        ? pool_shift_divide(value_sum + half, draw_count)
+                        : -pool_shift_divide(half - value_sum, draw_count));
   return true;
 }
 
@@ -2722,9 +2899,12 @@ void pool_shift_fill_rack(const PoolShiftTable *table,
                           const Rack *opponent_rack, int weight_milli,
                           const Rack *rack, PoolShiftRack *result) {
   const bool is_exact = weight_milli == POOL_SHIFT_EXACT_WEIGHT_MILLI;
+  int unseen_counts[MAX_ALPHABET_SIZE];
+  const int unseen_total =
+      pool_shift_get_unseen_counts(table, bag, opponent_rack, unseen_counts);
   if (!is_exact) {
-    pool_shift_fill_weights(table, ld, bag, opponent_rack, weight_milli,
-                            result->weights);
+    pool_shift_fill_weights_for_unseen(table, ld, unseen_counts, unseen_total,
+                                       weight_milli, result->weights);
   }
   result->ranks[0] = 0;
   result->map_indices[0] = 0;
@@ -2732,12 +2912,21 @@ void pool_shift_fill_rack(const PoolShiftTable *table,
   size_t value_sources[1 << RACK_SIZE];
   // The empty leave extends nothing: its place is never read.
   value_sources[0] = 0;
+  // The rack's letters, and where the subset of one of each is.
+  int number_of_letters = 0;
+  int single_letters[RACK_SIZE];
+  int single_indices[RACK_SIZE];
   int count = 1;
   int base_bit = RACK_SIZE;
   for (int ml = table->ld_size - 1; ml >= 0; ml--) {
     const int copies = rack_get_letter(rack, (MachineLetter)ml);
     const int block_size = count;
     base_bit -= copies;
+    if (copies != 0) {
+      single_letters[number_of_letters] = ml;
+      single_indices[number_of_letters] = block_size;
+      number_of_letters++;
+    }
     for (int copy = 0; copy < copies; copy++) {
       result->bit_tiles[base_bit + copy] = (MachineLetter)ml;
       const int bit = 1 << (base_bit + copy);
@@ -2758,8 +2947,6 @@ void pool_shift_fill_rack(const PoolShiftTable *table,
   }
   result->count = count;
   if (is_exact) {
-    int unseen_counts[MAX_ALPHABET_SIZE];
-    pool_shift_get_unseen_counts(table, bag, opponent_rack, unseen_counts);
     // What is remembered by a rack's weights is remembered by its pool
     // (see PoolShiftRack): here they are the unseen tiles themselves.
     for (int ml = 0; ml < POOL_SHIFT_MAX_STRIDE; ml++) {
@@ -2774,11 +2961,6 @@ void pool_shift_fill_rack(const PoolShiftTable *table,
       pool_shift_table_prefetch_row(table, result->ranks[idx]);
     }
   }
-  const bool shifts_long_leaves = pool_shift_table_shifts_long_leaves(table);
-  int unseen_counts[MAX_ALPHABET_SIZE];
-  if (shifts_long_leaves) {
-    pool_shift_get_unseen_counts(table, bag, opponent_rack, unseen_counts);
-  }
   for (int idx = 0; idx < count; idx++) {
     const int size = result->sizes[idx];
     result->shifts[idx] =
@@ -2789,25 +2971,19 @@ void pool_shift_fill_rack(const PoolShiftTable *table,
   }
   // Every row read here was read for a shift above.
   pool_shift_fill_rack_values(table, value_sources, result);
-  if (!shifts_long_leaves) {
+  if (!pool_shift_table_shifts_long_leaves(table)) {
     return;
   }
   // A leave of RACK_SIZE - 1 tiles: its exact value less its value as a
   // leave, which the rack's values already hold.
-  for (int idx = 0; idx < count; idx++) {
-    if (result->sizes[idx] != RACK_SIZE - 1) {
-      continue;
-    }
-    Rack leave;
-    rack_set_dist_size_and_reset(&leave, table->ld_size);
-    for (int bit_idx = 0; bit_idx < RACK_SIZE; bit_idx++) {
-      if ((result->map_indices[idx] & (1 << bit_idx)) != 0) {
-        rack_add_letter(&leave, result->bit_tiles[bit_idx]);
-      }
-    }
+  PoolShiftOneDraws one_draws;
+  pool_shift_one_draws_set(&one_draws, table, unseen_counts, rack);
+  for (int single_idx = 0; single_idx < number_of_letters; single_idx++) {
+    // The complement of the subset that keeps one of the letter.
+    const int idx = count - 1 - single_indices[single_idx];
     Equity exact_value = 0;
-    if (pool_shift_get_exact_leave_value(table, unseen_counts, &leave,
-                                         &exact_value)) {
+    if (pool_shift_one_draws_get_value(&one_draws, single_letters[single_idx],
+                                       &exact_value)) {
       result->shifts[idx] =
           exact_value - table->reference_exact_offset - result->values[idx];
     }

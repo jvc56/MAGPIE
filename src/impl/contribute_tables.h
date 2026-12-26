@@ -1,13 +1,13 @@
 #ifndef CONTRIBUTE_TABLES_H
 #define CONTRIBUTE_TABLES_H
 
-// Which of the derived tables a task's players use -- wordmaps and rack info
-// tables -- a contributor builds and keeps, given its disk.
+// Which of the derived tables a task's players use -- wordmaps -- a
+// contributor builds and keeps, given its disk.
 //
 // None of them is ever required. Each is an accelerator: the moves a static
 // player plays and the move generations a task counts are the same with or
-// without it. So a player's use_wordmap and use_rit mean "use it if this
-// contributor can": a table that does not fit in the disk space the
+// without it. So a player's use_wordmap means "use it if this contributor
+// can": a table that does not fit in the disk space the
 // contributor has beyond its `diskreserve`, or in the memory it has beyond
 // its `memreserve` -- to build it, or to hold it while playing -- is skipped
 // and the task runs without it, slower. A contributor never declines or fails a
@@ -27,17 +27,12 @@
 #include <stdint.h>
 
 // In the order of their value per byte, which is the order a contributor
-// keeps them in when it cannot keep them all (scripts/bench_tables.sh; CSW24,
-// four threads, movegens/s against none):
-//
-//   static player: none 17.2k, WMP 65.1k, WMP+RIT 69.2k
-//   2-ply simmer:  none 15.9k, WMP 47.7k, WMP+RIT 55.8k
-//
-// A wordmap (179 MB for CSW24) is 3-4x. A rack info table (1.9 GB) is about
-// 17% on a simmer, and 6% on a static player.
+// keeps them in when it cannot keep them all. A wordmap (179 MB for CSW24)
+// makes move generation 3-4x faster (scripts/bench_tables.sh). A manifest
+// may still list a rack info table ("rit"), which MAGPIE no longer builds or
+// reads; eviction may delete it like any other table the manifest lists.
 typedef enum {
   CONTRIBUTE_TABLE_WMP,
-  CONTRIBUTE_TABLE_RIT,
   NUMBER_OF_CONTRIBUTE_TABLE_ROLES,
 } contribute_table_role_t;
 
@@ -53,23 +48,17 @@ typedef enum {
   // Not enough memory beyond the memreserve to hold it while playing, after
   // the tables chosen before it.
   CONTRIBUTE_TABLE_NO_MEMORY_TO_HOLD,
-  // The wordmap it goes with was skipped.
-  CONTRIBUTE_TABLE_NO_WORDMAP,
 } contribute_table_skip_t;
 
 // The memory a table takes, from the size of its file. Building one peaks at
-// about 710 MB for CSW24's 179 MB wordmap and 2.4 GB for its 1.9 GB rack info
-// table (measured on the builds
-// birdtest's workers run; the RIT figure is the one its build line states),
-// so a build's peak is taken as its file's size times these ratios, in
-// thousandths. Held while playing, each is loaded or mapped whole: its file's
-// size. When the server states no size, CSW24's are assumed -- the largest a
+// about 710 MB for CSW24's 179 MB wordmap (measured on the builds birdtest's
+// workers run), so a build's peak is taken as its file's size times this
+// ratio, in thousandths. Held while playing, it is loaded whole: its file's
+// size. When the server states no size, CSW24's is assumed -- the largest a
 // job uses -- since running out of memory, unlike disk, is not something a
 // build finds out gracefully.
 #define CONTRIBUTE_WMP_BUILD_PERMILLE 3966
-#define CONTRIBUTE_RIT_BUILD_PERMILLE 1273
 #define CONTRIBUTE_WMP_ASSUMED_BYTES 178929167LL
-#define CONTRIBUTE_RIT_ASSUMED_BYTES 1885416064LL
 
 // The memory building a table of `role` and `bytes` (-1 unknown) peaks at,
 // and the memory holding it takes.
@@ -93,20 +82,17 @@ typedef struct ContributeTableBudget {
   int64_t memory_reserve_bytes;
 } ContributeTableBudget;
 
-// "wmp" or "rit": the role birdtest's expected_data.derived names.
+// "wmp": the role birdtest's expected_data.derived names.
 const char *contribute_table_role_name(contribute_table_role_t role);
-// "wordmap" or "rack info table".
+// "wordmap".
 const char *contribute_table_role_description(contribute_table_role_t role);
 
-// One table a task's players use, or one a rack info table needs built.
+// One table a task's players use.
 typedef struct ContributeTable {
   contribute_table_role_t role;
-  // The name it is built and loaded under: a wordmap's is the lexicon's, a
-  // rack info table's the one the server pins.
+  // The name it is built and loaded under: a wordmap's is the lexicon's.
   const char *name;
-  // The lexicon whose wordmap the table goes with: its own name for a
-  // wordmap, its player's lexicon for a rack info table, which is built from
-  // that wordmap.
+  // The lexicon whose wordmap the table is.
   const char *lexicon;
   // The size of the server's reference build, or -1 when it did not say.
   int64_t bytes;
@@ -116,8 +102,7 @@ typedef struct ContributeTable {
   // Loaded (or mapped) by this process already, so holding it costs no more
   // memory. A table another process maps is counted in full.
   bool loaded;
-  // Some player loads it. False for a wordmap no player asked for, which a
-  // rack info table needs built.
+  // Some player loads it.
   bool requested;
   // The claim pins no digest for it. Never skipped: the task is declined for
   // it as before.
@@ -125,8 +110,8 @@ typedef struct ContributeTable {
   // Set by contribute_choose_tables: whether to build (if absent) and use it.
   bool chosen;
   // Set by contribute_choose_tables for a table it skipped: why, and for a
-  // lack of disk or memory, the bytes it needed (with its wordmap's, for a
-  // rack info table) and the bytes there were for it, beyond the reserve.
+  // lack of disk or memory, the bytes it needed and the bytes there were for
+  // it, beyond the reserve.
   contribute_table_skip_t skip;
   int64_t needed_bytes;
   int64_t available_bytes;
@@ -185,28 +170,25 @@ int64_t contribute_table_manifest_evictable_bytes(
     const ContributeTableManifest *manifest, const ContributeTable *tables,
     int count);
 
-// Decides which of `tables` (the tables a task's players use, and the
-// wordmaps their rack info tables need built) to use, given the `budget` --
+// Decides which of `tables` (the tables a task's players use) to use, given
+// the `budget` --
 // the free disk and memory, and the reserves of each to keep -- and the
 // manifest's tables this task does not need, whose bytes count as free disk.
 // Sets each table's `chosen` (and `skip` for one left out), and writes the
 // chosen ones' indexes to `order` (room for `count`) in the order to build
 // them; returns how many.
 //
-// Tables are taken in priority order -- wordmaps, then rack info tables (see
-// contribute_table_role_t) -- each while it fits what the earlier ones left,
-// on both counts:
+// Tables are taken in priority order (see contribute_table_role_t), each
+// while it fits what the earlier ones left, on both counts:
 //
 // - disk: one on disk already takes none; one of unknown size fits while any
 //   space is left, and its build finds out;
 // - memory: building one not on disk must fit in the memory available (builds
 //   run one at a time, before the task loads anything), and holding the ones
 //   its players load must fit beside those chosen before it -- nothing for
-//   one this process has loaded already. A wordmap built only for a rack info
-//   table is built, not held. A rack info table is
-// never chosen without the wordmap for its lexicon, whose bytes it counts if
-// that wordmap is not chosen yet. A table the claim pins no digest for is
-// always chosen, so the task is declined for it as before.
+//   one this process has loaded already.
+// A table the claim pins no digest for is always chosen, so the task is
+// declined for it as before.
 int contribute_choose_tables(ContributeTable *tables, int count,
                              const ContributeTableBudget *budget,
                              const ContributeTableManifest *manifest,

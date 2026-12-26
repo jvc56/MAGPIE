@@ -48,6 +48,12 @@ pub fn load_text(name: &str) -> Option<String> {
         .flatten()
 }
 
+/// The browser keeps nothing private (desktop.rs): contributing, which would
+/// need it, isn't in the web app.
+pub fn save_private_text(_: &str, _: &str) -> Result<String, String> {
+    Err(tr!("Contributing is only available on the desktop app.").into())
+}
+
 /// Whether local storage holds anything under a name.
 pub fn has_text(name: &str) -> bool {
     load_text(name).is_some_and(|text| !text.is_empty())

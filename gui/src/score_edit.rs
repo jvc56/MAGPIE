@@ -49,6 +49,7 @@ impl AppState {
             return Vec::new();
         };
         let edits = self.score_edits.read();
+        let rules = record.rules_key();
         let mut shift = [0, 0];
         if edits.is_empty() || self.session().is_some() {
             return vec![shift; record.positions.len()];
@@ -58,7 +59,7 @@ impl AppState {
             .iter()
             .enumerate()
             .map(|(at, snapshot)| {
-                let key = format!("{}|{}", record.lexicon, snapshot.cgp);
+                let key = format!("{}|{}", rules, snapshot.cgp);
                 if let Some(entry) = edits.get(&key).filter(|entry| **entry != [None, None]) {
                     if let Ok(position) = record.position(at) {
                         for player in 0..2 {
@@ -171,6 +172,7 @@ pub(crate) mod tests {
             players: ["One".into(), "Two".into()],
             ended: false,
             played_out: false,
+            layout: None,
             positions: scores
                 .iter()
                 .map(|[first, second]| PositionSnapshot {

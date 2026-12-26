@@ -1396,6 +1396,26 @@ void set_rack_from_bag_or_push_to_error_stack(const Game *game,
   }
 }
 
+// Drops the tiles known from a player's earlier phonies that the event's rack
+// doesn't have, when the record gives that rack whole: the player no longer
+// holds them, whatever the phony showed.
+static void limit_known_rack_to_recorded_rack(const GameEvent *game_event,
+                                              Rack *known_rack) {
+  const Rack *recorded_rack = game_event_get_const_rack(game_event);
+  if (game_event_get_num_unknown_rack_tiles(game_event) > 0 ||
+      rack_get_total_letters(recorded_rack) != RACK_SIZE) {
+    return;
+  }
+  const int dist_size = rack_get_dist_size(known_rack);
+  for (int ml = 0; ml < dist_size; ml++) {
+    const int excess =
+        rack_get_letter(known_rack, ml) - rack_get_letter(recorded_rack, ml);
+    if (excess > 0) {
+      rack_take_letters(known_rack, ml, excess);
+    }
+  }
+}
+
 // Sets rack_to_draw to the rack that the event's player draws to replay it:
 // the recorded rack's known tiles and, for a rack with tiles the record
 // doesn't know, those of the tiles the move takes that the known ones lack,
@@ -1460,6 +1480,23 @@ static int get_event_rack_to_draw(const GameEvent *game_event, const Game *game,
   }
   rack_union(rack_to_draw, &tiles_taken);
   return num_unknown_tiles - num_unknown_taken;
+}
+
+ValidatedMoves *game_history_validate_move(const GameHistory *game_history,
+                                           Game *game, int player_index,
+                                           const char *move_string,
+                                           bool allow_phonies,
+                                           ErrorStack *error_stack) {
+  Player *player = game_get_player(game, player_index);
+  const PoolShiftTable *pool_shift_table = player_get_pool_shift_table(player);
+  const int pool_shift_weight = player_get_pool_shift_weight(player);
+  if (game_history_get_ignores_pool_shift(game_history)) {
+    player_set_pool_shift(player, NULL, 0);
+  }
+  ValidatedMoves *vms = validated_moves_create(
+      game, player_index, move_string, allow_phonies, true, error_stack);
+  player_set_pool_shift(player, pool_shift_table, pool_shift_weight);
+  return vms;
 }
 
 void play_game_history_turn(const GameHistory *game_history, Game *game,
@@ -1560,8 +1597,9 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
                   unknown_exchange_count, num_rack_tiles));
         }
       } else {
-        vms = validated_moves_create(game, game_event_player_index,
-                                     cgp_move_string, true, true, error_stack);
+        vms = game_history_validate_move(game_history, game,
+                                         game_event_player_index,
+                                         cgp_move_string, true, error_stack);
       }
       // Set the validated move in the game event immediately so
       // that the game event can take ownership of the vms.
@@ -1600,6 +1638,7 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
       Rack *known_rack_from_phonies =
           &play_events_data
                ->known_letters_from_phonies_racks[game_event_player_index];
+      limit_known_rack_to_recorded_rack(game_event, known_rack_from_phonies);
 
       if (game_event_type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
         Rack *previously_played_letters =

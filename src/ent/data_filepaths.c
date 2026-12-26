@@ -18,7 +18,6 @@ static const char *const filepath_type_names[] = {"kwg",
                                                   "leaves",
                                                   "lexicon",
                                                   "wordmap",
-                                                  "rack info table",
                                                   "packed dawg",
                                                   "positional adjustment table",
                                                   "pre-endgame adjustments",
@@ -26,7 +25,9 @@ static const char *const filepath_type_names[] = {"kwg",
                                                   "rack value table",
                                                   "pooled openings",
                                                   "opening book",
-                                                  "lexicon language"};
+                                                  "lexicon language",
+                                                  "belief network",
+                                                  "belief observer network"};
 
 void string_builder_add_directory_for_data_type(StringBuilder *sb,
                                                 const char *data_path,
@@ -37,10 +38,11 @@ void string_builder_add_directory_for_data_type(StringBuilder *sb,
   case DATA_FILEPATH_TYPE_LEXICON:
   case DATA_FILEPATH_TYPE_WORDMAP:
   case DATA_FILEPATH_TYPE_LEAVES:
-  case DATA_FILEPATH_TYPE_RACK_INFO_TABLE:
   case DATA_FILEPATH_TYPE_DAWG_PACKED:
   case DATA_FILEPATH_TYPE_RACK_VALUE_TABLE:
   case DATA_FILEPATH_TYPE_LEXICON_LANGUAGE:
+  case DATA_FILEPATH_TYPE_BELIEF_NET:
+  case DATA_FILEPATH_TYPE_BELIEF_OBSERVER_NET:
     string_builder_add_formatted_string(sb, "%s/lexica/", data_path);
     break;
   case DATA_FILEPATH_TYPE_LAYOUT:
@@ -82,9 +84,6 @@ char *get_filepath(const char *data_path, const char *data_name,
   case DATA_FILEPATH_TYPE_KLV:
     file_ext = KLV_EXTENSION;
     break;
-  case DATA_FILEPATH_TYPE_RACK_INFO_TABLE:
-    file_ext = RACK_INFO_TABLE_EXTENSION;
-    break;
   case DATA_FILEPATH_TYPE_PAT:
     file_ext = PAT_EXTENSION;
     break;
@@ -118,6 +117,12 @@ char *get_filepath(const char *data_path, const char *data_name,
     break;
   case DATA_FILEPATH_TYPE_LEXICON_LANGUAGE:
     file_ext = LEXICON_LANGUAGE_EXTENSION;
+    break;
+  case DATA_FILEPATH_TYPE_BELIEF_NET:
+    file_ext = BELIEF_NET_EXTENSION;
+    break;
+  case DATA_FILEPATH_TYPE_BELIEF_OBSERVER_NET:
+    file_ext = BELIEF_OBSERVER_NET_EXTENSION;
     break;
   }
   string_builder_add_string(filepath_sb, file_ext);

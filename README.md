@@ -677,10 +677,13 @@ magpie> autoplay games 100 -pc1 30000 -pc2 30000 -hr true
 ```
 
 PlayChooser selects its evaluation mode from the position, using simulation,
-pre-endgame, or endgame analysis as appropriate. Timed games deduct 10 points
-per started minute of overtime by default. The penalty and period are
-configurable independently, so blitz runs can deduct one point per started
-second:
+pre-endgame, or endgame analysis as appropriate. Its simulations grow with the
+search a move's time pays for, its seconds times its threads: from 15 plays and
+2 plies below 10 thread-seconds to 100 plays and 5 plies from 60 thread-seconds.
+
+Timed games deduct 10 points per started minute of overtime by default. The
+penalty and period are configurable independently, so blitz runs can deduct one
+point per started second:
 
 ```
 magpie> autoplay games 100 -pc1 5000 -pc2 5000 -otpenalty 1 -otperiod 1000 -hr true
@@ -835,7 +838,7 @@ row. The `_super` distributions are for the 21x21 board. Setting a new lexicon
 with the `lexicon` setting will set a default letter distribution if the
 lexicon name has a known prefix:
 
-- CSW, NWL, TWL, OSPD, OSW, America, CEL -> english
+- CSW, NWL, TWL, OSPD, OSW, SOWPODS, America, CEL -> english
 - RD -> german
 - NSF -> norwegian
 - DISC -> catalan
@@ -853,8 +856,10 @@ This directory contains the following file types:
   [wolges](https://github.com/andy-k/wolges)); the `_super21` leaves are for
   the 21x21 board
 - `.txt` (plain text lexica, one word per line)
-- `.wmp` (word maps) and `.rit` (rack info tables), built from the above; see
-  [Lookup tables](#lookup-tables)
+- `.wmp` (word maps), built from the above; see
+  [Lookup tables](#lookup-tables). MAGPIE no longer reads `.rit` files (rack
+  info tables, see [docs/rack-info-table.md](docs/rack-info-table.md)); any
+  left in `data/lexica` can be deleted, about 1.9 GB each for English.
 
 The data set includes English (CSW, NWL, TWL), French (FRA20), German (RD29),
 Catalan (DISC2), Dutch (DSW25) and Polish (OSPS49) lexica.

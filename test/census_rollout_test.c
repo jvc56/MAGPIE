@@ -4,11 +4,13 @@
 #include "../src/compat/ctime.h"
 #include "../src/def/board_defs.h"
 #include "../src/def/equity_defs.h"
+#include "../src/def/game_defs.h"
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
 #include "../src/def/players_data_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/def/static_eval_defs.h"
+#include "../src/ent/autoplay_results.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
@@ -20,12 +22,14 @@
 #include "../src/ent/players_data.h"
 #include "../src/ent/pool_shift.h"
 #include "../src/ent/rack.h"
+#include "../src/ent/sim_args.h"
 #include "../src/ent/sim_results.h"
 #include "../src/impl/census_rollout.h"
 #include "../src/impl/config.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/lamc.h"
 #include "../src/impl/move_gen.h"
+#include "../src/impl/move_gen_base.h"
 #include "../src/impl/rlamc.h"
 #include "../src/impl/simmer.h"
 #include "../src/util/io_util.h"
@@ -94,7 +98,15 @@ enum {
   CENSUS_ROLLOUT_TEST_TABLE_STEP = 15,
   CENSUS_ROLLOUT_TEST_LONG_LENGTH = (RACK_SIZE * 3) + 1,
   CENSUS_ROLLOUT_TEST_SWITCHED_TABLES = 4,
+  // The games of each autoplay run compared with and without the census.
+  CENSUS_ROLLOUT_AUTOPLAY_GAMES = 2,
 };
+
+// Small sims, from the turn the bag is low enough that a census is quick to
+// build.
+#define CENSUS_ROLLOUT_AUTOPLAY_SETTINGS                                       \
+  "-s1 equity -s2 equity -r1 all -r2 all -threads 1 -plies 2 -numplays 4 "     \
+  "-it 200 -minp 10 -scond none -sinfer false -apstaticbag 30"
 
 // The bags of the positions: a full one, where the census is built from the
 // most anchors, and emptier ones, down to bags whose plays get pre-endgame
@@ -179,6 +191,19 @@ static bool mover_is_pool_shifted(const Game *game) {
                             game_get_real_bag_size(game));
 }
 
+// Plays a rollout's candidate. With recorded, the rollout records the squares
+// it changes from then on, as a sim's do, and the census compares only those.
+static void play_candidate(const Move *candidate, Game *rollout,
+                           bool recorded) {
+  if (recorded) {
+    game_enable_rollout_board_undo(rollout);
+    game_set_backup_mode(rollout, BACKUP_MODE_SIMULATION);
+  }
+  play_move(candidate, rollout, NULL);
+  game_set_backup_mode(rollout, BACKUP_MODE_OFF);
+  assert((game_get_open_rollout_board_undo(rollout) != NULL) == recorded);
+}
+
 // Rollouts as a sim plays them: the opponent draws a random rack, the
 // candidate is played, and each ply plays the best move. Every census-steered
 // move must be the move a plain generation finds, from a census built on one
@@ -239,11 +264,11 @@ static void assert_census_rollout_moves_match_plain(
                   1000 + (uint64_t)((shared_racks ? 0 : candidate_idx * 100) +
                                     rollout_idx));
         set_random_rack(rollout, opponent_index, NULL);
-        play_move(candidate, rollout, NULL);
+        play_candidate(candidate, rollout, rollout_idx % 2 == 1);
         census_rollout_worker_set_candidate(serial_worker, serial_census,
-                                            candidate);
+                                            rollout, candidate);
         census_rollout_worker_set_candidate(threaded_worker, threaded_census,
-                                            candidate);
+                                            rollout, candidate);
         for (int ply = 0;
              ply < CENSUS_ROLLOUT_TEST_PLIES && !game_over(rollout); ply++) {
           move_copy(&census_move,
@@ -411,8 +436,8 @@ static void test_census_rollout_tells_tables_apart(void) {
         return_rack_to_bag(rollout, opponent_index);
         game_seed(rollout, 1000 + (uint64_t)rollout_idx);
         set_random_rack(rollout, opponent_index, NULL);
-        play_move(candidate, rollout, NULL);
-        census_rollout_worker_set_candidate(worker, census, candidate);
+        play_candidate(candidate, rollout, rollout_idx % 2 == 1);
+        census_rollout_worker_set_candidate(worker, census, rollout, candidate);
         for (int ply = 0; ply <= CENSUS_ROLLOUT_MAX_PLY && !game_over(rollout);
              ply++) {
           const int mover_index = game_get_player_on_turn_index(rollout);
@@ -529,7 +554,7 @@ static void test_census_rollout_steers_many_candidates(void) {
   play_to_bag_size(game, move_list, 100, census_rollout_test_bag_sizes[0]);
   generate_candidates(game, few_candidates);
   census_rollout_prepare(census, game, few_candidates);
-  census_rollout_worker_set_candidate(worker, census,
+  census_rollout_worker_set_candidate(worker, census, game,
                                       move_list_get_move(few_candidates, 0));
   generate_candidates(game, candidates);
   const int number_of_candidates = move_list_get_count(candidates);
@@ -548,8 +573,8 @@ static void test_census_rollout_steers_many_candidates(void) {
       return_rack_to_bag(rollout, opponent_index);
       game_seed(rollout, 1000 + (uint64_t)(candidate_idx * 100 + rollout_idx));
       set_random_rack(rollout, opponent_index, NULL);
-      play_move(candidate, rollout, NULL);
-      census_rollout_worker_set_candidate(worker, census, candidate);
+      play_candidate(candidate, rollout, rollout_idx % 2 == 1);
+      census_rollout_worker_set_candidate(worker, census, rollout, candidate);
       for (int ply = 0; ply < CENSUS_ROLLOUT_TEST_PLIES && !game_over(rollout);
            ply++) {
         move_copy(&census_move,
@@ -856,6 +881,34 @@ static bool census_rollout_sim_steers(Config *config, SimCtx **sim_ctx,
   return sim_results_get_census_rollout(sim_results);
 }
 
+// Whether auto steers a sim of the config's position that only its time limit
+// or its movegen budget stops.
+static bool census_rollout_limited_sim_steers(Config *config,
+                                              const char *settings,
+                                              uint64_t movegen_limit) {
+  char *command = get_formatted_string(
+      "set -scensus auto -it 1000000000 -minp 1 %s", settings);
+  load_and_exec_config_or_die(config, command);
+  free(command);
+  MovegenBudget movegen_budget;
+  movegen_budget_init(&movegen_budget, movegen_limit);
+  (void)gen_set_movegen_budget(&movegen_budget);
+  load_and_exec_config_or_die(config, "sim");
+  (void)gen_set_movegen_budget(NULL);
+  return sim_results_get_census_rollout(config_get_sim_results(config));
+}
+
+// Auto counts the rollouts that a time limit or a movegen budget leaves, not
+// the iterations asked for. The position has 10 tiles in the bag, where the
+// tables build in a few hundredths of a second.
+static void test_census_rollout_auto_time_limit(Config *config) {
+  load_and_exec_config_or_die(config, "set -patrolloutfast true");
+  assert(!census_rollout_limited_sim_steers(config, "-tlim 0.001", 0));
+  assert(!census_rollout_limited_sim_steers(config, "-tlim 0", 20));
+  assert(census_rollout_limited_sim_steers(config, "-tlim 3", 0));
+  load_and_exec_config_or_die(config, "set -tlim 0 -it 2000");
+}
+
 // -scensus auto: the memory it weighs, the builds it judges worth their
 // cost, the games it serves, and sims that give the plain results, PAT or
 // not, saved as auto.
@@ -863,18 +916,21 @@ static void test_census_rollout_auto(void) {
   // Within a quarter of the physical memory, and what is available less the
   // reserve; an unknown available leaves the quarter alone.
   const uint64_t gigabyte = 1000000000ULL;
-  assert(census_rollout_fits_in_memory(gigabyte, 16 * gigabyte,
+  assert(census_rollout_fits_in_memory(gigabyte, 1, 16 * gigabyte,
                                        (int64_t)(8 * gigabyte)));
-  assert(!census_rollout_fits_in_memory(gigabyte, 3 * gigabyte,
+  assert(!census_rollout_fits_in_memory(gigabyte, 1, 3 * gigabyte,
                                         (int64_t)(8 * gigabyte)));
-  assert(!census_rollout_fits_in_memory(gigabyte, 16 * gigabyte,
+  assert(!census_rollout_fits_in_memory(gigabyte, 1, 16 * gigabyte,
                                         (int64_t)(gigabyte + gigabyte / 2)));
-  assert(!census_rollout_fits_in_memory(gigabyte, 16 * gigabyte,
+  assert(!census_rollout_fits_in_memory(gigabyte, 1, 16 * gigabyte,
                                         (int64_t)(gigabyte / 2)));
-  assert(census_rollout_fits_in_memory(gigabyte, 16 * gigabyte,
+  assert(census_rollout_fits_in_memory(gigabyte, 1, 16 * gigabyte,
                                        (int64_t)(2 * gigabyte)));
-  assert(census_rollout_fits_in_memory(gigabyte, 4 * gigabyte, -1));
-  assert(!census_rollout_fits_in_memory(gigabyte + 1, 4 * gigabyte, -1));
+  assert(census_rollout_fits_in_memory(gigabyte, 1, 4 * gigabyte, -1));
+  assert(!census_rollout_fits_in_memory(gigabyte + 1, 1, 4 * gigabyte, -1));
+  // Sims that run at once share the quarter.
+  assert(census_rollout_fits_in_memory(gigabyte, 4, 16 * gigabyte, -1));
+  assert(!census_rollout_fits_in_memory(gigabyte, 5, 16 * gigabyte, -1));
 
   // 1000 entries over 10 anchors predict 10000 for 100 candidate anchors,
   // which 60 entries a ply pay for in 84 rollouts of 2 plies or more (only
@@ -888,6 +944,16 @@ static void test_census_rollout_auto(void) {
   // Candidates that change no anchor cost nothing to build.
   assert(census_rollout_build_pays(1000, 10, 0, 0, 2));
   assert(!census_rollout_build_pays(1000, 10, 100, paying_rollouts, 0));
+
+  // A position's table of 10 anchors in 0.01 s predicts 0.1 s for 100
+  // candidate anchors on one thread and half on two, which may take a set part
+  // of the sim's time limit.
+  const double parts = CENSUS_ROLLOUT_AUTO_TIME_PARTS;
+  assert(census_rollout_build_fits_time(0.01, 10, 100, 1, parts * 0.11));
+  assert(!census_rollout_build_fits_time(0.01, 10, 100, 1, parts * 0.09));
+  assert(census_rollout_build_fits_time(0.01, 10, 100, 2, parts * 0.06));
+  assert(!census_rollout_build_fits_time(0.01, 10, 100, 2, parts * 0.04));
+  assert(census_rollout_build_fits_time(0.01, 10, 0, 1, 0.001));
 
   if (BOARD_DIM != 15) {
     return;
@@ -944,6 +1010,8 @@ static void test_census_rollout_auto(void) {
   assert(!census_rollout_sim_steers(config, &sim_ctx, sim_results, "auto"));
   sim_ctx_destroy(sim_ctx);
   sim_results_destroy(sim_results);
+
+  test_census_rollout_auto_time_limit(config);
 
   // Saved as auto, not as what this machine decided.
   StringBuilder *sb = string_builder_create();
@@ -1090,6 +1158,74 @@ static void test_census_rollout_root_cache_keys(void) {
   rack_destroy(first);
 }
 
+// Autoplay's results for a game of sims, given its settings and -scensus.
+static char *census_rollout_autoplay_results(const char *settings,
+                                             const char *census_setting) {
+  Config *config = config_create_or_die(settings);
+  char *command =
+      get_formatted_string("autoplay games %d -gp false -seed 5 -scensus %s",
+                           CENSUS_ROLLOUT_AUTOPLAY_GAMES, census_setting);
+  load_and_exec_config_or_die(config, command);
+  free(command);
+  char *results = autoplay_results_to_string(
+      config_get_autoplay_results(config), false, false);
+  config_destroy(config);
+  return results;
+}
+
+// Autoplay's sims take -scensus, and play the same games with it: also when the
+// census cannot steer them, because the players do not share their words or a
+// player's rollouts have a PAT term the census cannot steer, and it is true.
+static void test_census_rollout_autoplay(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -pat CSW21 -wmp true -threads 4 -plies 2 -numplays 3 "
+      "-mtmode pgp -scensus auto -patrolloutfast1 false");
+  SimArgs sim_args;
+  config_fill_autoplay_player_sim_args(config, 0, &sim_args);
+  assert(!sim_args.use_census_rollout);
+  config_fill_autoplay_player_sim_args(config, 1, &sim_args);
+  assert(sim_args.use_census_rollout && sim_args.census_rollout_auto);
+  // Each of the threads plays its own games, with a census for its sims.
+  assert(sim_args.census_rollout_sims_at_once == 4);
+  load_and_exec_config_or_die(config, "set -mtmode igp -scensus true");
+  config_fill_autoplay_player_sim_args(config, 1, &sim_args);
+  assert(sim_args.use_census_rollout && !sim_args.census_rollout_auto);
+  assert(sim_args.census_rollout_sims_at_once == 1);
+  // A PlayChooser keeps a census of its own, in each game of a pair.
+  load_and_exec_config_or_die(config,
+                              "set -mtmode pgp -pc1 1000 -pc2 1000 -gp true");
+  config_fill_autoplay_player_sim_args(config, 1, &sim_args);
+  assert(sim_args.census_rollout_sims_at_once == 16);
+  load_and_exec_config_or_die(config, "set -pc1 -1 -gp false");
+  config_fill_autoplay_player_sim_args(config, 1, &sim_args);
+  assert(sim_args.census_rollout_sims_at_once == 8);
+  load_and_exec_config_or_die(config, "set -scensus false");
+  config_fill_autoplay_player_sim_args(config, 1, &sim_args);
+  assert(!sim_args.use_census_rollout);
+  config_destroy(config);
+
+  const char *const settings[] = {
+      "set -lex CSW21 -pat CSW21 -wmp true " CENSUS_ROLLOUT_AUTOPLAY_SETTINGS,
+      "set -lex CSW21 -pat CSW21 -wmp true -patrolloutfast1 "
+      "false " CENSUS_ROLLOUT_AUTOPLAY_SETTINGS,
+      "set -l1 CSW21 -l2 NWL20 -k1 CSW21 -k2 NWL20 -wmp "
+      "true " CENSUS_ROLLOUT_AUTOPLAY_SETTINGS,
+  };
+  for (size_t settings_idx = 0;
+       settings_idx < sizeof(settings) / sizeof(settings[0]); settings_idx++) {
+    char *plain =
+        census_rollout_autoplay_results(settings[settings_idx], "false");
+    char *steered =
+        census_rollout_autoplay_results(settings[settings_idx], "true");
+    assert_strings_equal(plain, steered);
+    free(plain);
+    free(steered);
+  }
+}
+
 void test_census_rollout(void) {
   test_census_rollout_root_cache_keys();
   test_census_rollout_moves_match_plain();
@@ -1103,6 +1239,7 @@ void test_census_rollout(void) {
   test_census_rollout_sim_matches_plain_with_tables();
   test_census_rollout_refuses_pat();
   test_census_rollout_auto();
+  test_census_rollout_autoplay();
 }
 
 // Single-threaded sims of four positions of a CSW24 game, with and without

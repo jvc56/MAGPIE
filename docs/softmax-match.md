@@ -65,8 +65,8 @@ edge at this particular clock is 51/49; they do not predict an edge exists.
 
 ## Running and results
 
-Build with `make magpie_test BUILD=no_pgo_release` and prepare the RIT with
-`make prepare_data`. The runner accepts a frozen binary and records its SHA-256:
+Build with `make magpie_test BUILD=no_pgo_release`. (This match ran with a
+rack info table, which MAGPIE has since removed.) The runner accepts a frozen binary and records its SHA-256:
 
 ```sh
 python3 scripts/run_inference_match.py \

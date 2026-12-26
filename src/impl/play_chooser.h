@@ -1,6 +1,7 @@
 #ifndef PLAY_CHOOSER_H
 #define PLAY_CHOOSER_H
 
+#include "../def/belief_defs.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
 #include "../ent/game_timer.h"
@@ -9,6 +10,7 @@
 #include "../ent/lamc_args.h"
 #include "../ent/move.h"
 #include "../ent/rlamc_args.h"
+#include "../ent/sim_results.h"
 #include "../ent/thread_control.h"
 #include "../ent/win_pct.h"
 #include "../util/io_util.h"
@@ -64,8 +66,13 @@ typedef struct PlayChooserStrategy {
   play_chooser_eval_t pre_endgame_eval;
   // Evaluation used once the bag is empty: STATIC or ENDGAME.
   play_chooser_eval_t endgame_eval;
-  int sim_plies;          // 0 = default
-  int sim_max_candidates; // 0 = default
+  // The sim's plies and the most candidates it takes. Zero, the default,
+  // leaves each to the sim's budget (see play_chooser_get_sim_size).
+  int sim_plies;
+  int sim_max_candidates;
+  // Rollouts each candidate gets before the sim focuses on the leaders;
+  // 0 = default.
+  int sim_min_play_iterations;
   // Maximum endgame solve depth in plies; 0 = solve as deep as the time
   // budget allows.
   int endgame_plies;
@@ -128,10 +135,15 @@ typedef struct PlayChooserStrategy {
   bool sim_bag_cycle;
   // SimArgs.use_census_rollout and census_rollout_auto for the chooser's
   // sims (-scensus): whether the census steers their rollouts, or, auto,
-  // whether it does when it fits in memory and the rollouts' PAT allows it.
-  // Zero/unset: off.
+  // whether it does when it fits in memory, the rollouts' PAT allows it and
+  // the sim's time pays for it. Zero/unset: off.
   bool sim_use_census_rollout;
   bool sim_census_rollout_auto;
+  // SimArgs.census_rollout_sims_at_once: the sims, each with a census of its
+  // own, that share the memory auto allows. A chooser keeps its census from
+  // one sim to the next, so choosers in use at once count even if they take
+  // turns. Zero/unset: 1.
+  int sim_census_rollout_sims_at_once;
   // SimArgs.finish_endgame, lamc_args and rlamc_args for the chooser's sims.
   // Zero/unset: no finish, LAMC and RLAMC off. With RLAMC on, the chooser's
   // sims still keep its time budget and minimum iterations.
@@ -151,6 +163,13 @@ typedef struct PlayChooserStrategy {
   bool sim_use_inference;
   bool sim_inference_carry;
   InferenceArgs sim_inference_args;
+  // With sim_use_inference, the belief networks that infer a tile placement
+  // or an exchange of the opponent's in place of sim_inference_args, where
+  // they can (belief_sim.h): in a game whose history the chooser was given
+  // (play_chooser_set_game_history), with tiles left in the bag after the
+  // move. Any other move is inferred as it is without them. NULL: none.
+  // Borrowed.
+  BeliefSim *sim_belief;
   uint64_t seed;
   // The thread control the searches for the chooser's own play run under,
   // so that another thread can interrupt them (THREAD_CONTROL_STATUS_
@@ -232,6 +251,9 @@ typedef struct ChallengeDecision {
 PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy);
 void play_chooser_destroy(PlayChooser *play_chooser);
 
+// The results of the chooser's last simulation, for tests and diagnostics.
+const SimResults *play_chooser_get_sim_results(const PlayChooser *play_chooser);
+
 // Enable/reset, snapshot, and disable the process-wide benchmark counters.
 // Counters are atomic because autoplay may run chooser games concurrently.
 // Collection is disabled by default and has only one predictable branch per
@@ -289,6 +311,21 @@ void play_chooser_start_new_game(PlayChooser *play_chooser);
 // is not enough safely spendable clock for a non-static search.
 double play_chooser_get_seconds_for_move(const PlayChooserStrategy *strategy,
                                          const Game *game);
+
+// How wide and how deep a sim looks.
+typedef struct PlayChooserSimSize {
+  int max_candidates;
+  int plies;
+} PlayChooserSimSize;
+
+// Returns the size of a sim that may run for budget_seconds on the strategy's
+// threads, its LAMC search included; a budget of zero is no time limit. A
+// larger budget never makes the sim narrower or shallower. An RLAMC sim has one
+// size at every budget, and sim_max_candidates and sim_plies, where the
+// strategy sets them, hold at every budget too.
+PlayChooserSimSize
+play_chooser_get_sim_size(const PlayChooserStrategy *strategy,
+                          double budget_seconds);
 
 // Decide whether opp_move, announced by the player on turn in
 // game_before_move, should be challenged off. game_before_move must be

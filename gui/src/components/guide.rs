@@ -46,10 +46,11 @@ const PLATFORM_PASSAGES: [(&str, &str, bool); 2] = [
 /// the menu bar may also word it otherwise. A guide in another language
 /// names them as the window's menus do there, and the Mac's menu bar as it
 /// does (Ablage ▸ GCG sichern, for MAGPIEdx ▸ GCG speichern).
-const MAC_MENUS: [(&str, &str, &str); 16] = [
+const MAC_MENUS: [(&str, &str, &str); 18] = [
     ("MAGPIEdx", "About MAGPIE", "MAGPIEdx"),
     ("MAGPIEdx", "Check for updates…", "MAGPIEdx"),
     ("MAGPIEdx", "Lexicons…", "MAGPIEdx"),
+    ("MAGPIEdx", "Board layouts…", "MAGPIEdx"),
     ("MAGPIEdx", "Reset…", "MAGPIEdx"),
     ("MAGPIEdx", "New game…", "File"),
     ("MAGPIEdx", "Open GCG…", "File"),
@@ -57,6 +58,7 @@ const MAC_MENUS: [(&str, &str, &str); 16] = [
     ("MAGPIEdx", "Save GCG", "File"),
     ("MAGPIEdx", "Share…", "File"),
     ("MAGPIEdx", "Streaming mode…", "File"),
+    ("MAGPIEdx", "Contribute to birdtest…", "File"),
     ("MAGPIEdx", "Analyze…", "File"),
     ("MAGPIEdx", n!("Reopen summary"), "File"),
     ("MAGPIEdx", "Anagram Search…", "View"),

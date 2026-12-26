@@ -214,6 +214,10 @@ pub fn remove_downloaded_data() -> Result<(), String> {
         return Ok(());
     };
     for entry in entries.filter_map(Result::ok) {
+        // The user's own board layouts, which can't be downloaded again.
+        if entry.file_name() == "layouts" {
+            continue;
+        }
         let path = entry.path();
         let removed = if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             std::fs::remove_dir_all(&path)
@@ -273,6 +277,42 @@ pub fn save_text(name: &str, text: &str) {
     if std::fs::write(&temporary, text).is_ok() && std::fs::rename(&temporary, &path).is_err() {
         let _ = std::fs::remove_file(&temporary);
     }
+}
+
+/// Replaces a file under the root folder whole, as `save_text` does, with
+/// one only you can read: its full path.
+pub fn save_private_text(name: &str, text: &str) -> Result<String, String> {
+    use std::io::Write;
+    let path = root_dir()
+        .map(|root| root.join(name))
+        .ok_or(tr!("The app has no folder to keep it in."))?;
+    let mut temporary = path.clone().into_os_string();
+    temporary.push(".tmp");
+    // A leftover would keep the permissions it had.
+    let _ = std::fs::remove_file(&temporary);
+    let written = (|| {
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)?;
+        }
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        options.open(&temporary)?.write_all(text.as_bytes())?;
+        std::fs::rename(&temporary, &path)
+    })();
+    written.map_err(|error: std::io::Error| {
+        let _ = std::fs::remove_file(&temporary);
+        tr!(
+            "Couldn't save {path}: {error}",
+            path = path.display(),
+            error
+        )
+    })?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
 /// A store's records (saved analysis, D45): the files of its folder under

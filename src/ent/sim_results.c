@@ -24,6 +24,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+// A win% this close to 0 or 1 is too close for its samples' variance to be
+// trusted.
+#define SIM_RESULTS_LOW_WIN_PCT 0.05
+
+// The largest standard deviation that values between 0 and 1 can have.
+#define SIM_RESULTS_MAX_WIN_PCT_STDEV 0.5
+
 typedef struct PlyInfo {
   Stat *score_stat;
   Stat *bingo_stat;
@@ -108,6 +115,12 @@ struct SimmedPlay {
   ExactMean exact_win_pct;
   ExactMean exact_utility;
   uint64_t similarity_key;
+  // Whether another play of the sim is worth at least as much whatever happens
+  // (see rvs_is_dominated_by), so that this one is never the best.
+  bool is_dominated;
+  // Whether the sim stopped having ruled this play out for being similar to
+  // its best play and no better by more than its margin.
+  bool is_close_to_best;
   int play_index_by_sort_type;
   XoshiroPRNG *prng;
   int num_alloc_plies;
@@ -148,6 +161,9 @@ struct SimResults {
   uint64_t num_infer_leaves;
   // Whether the census steered the last sim's rollouts.
   bool census_rollout;
+  // Whether every rollout of a play is the same, so that one shows its result
+  // exactly.
+  bool is_exact;
 };
 
 void ply_info_init(PlyInfo *ply_info, bool use_heat_map) {
@@ -196,6 +212,8 @@ SimmedPlay *simmed_play_create(const MoveList *move_list, int num_plies,
     ply_info_init(&simmed_play->ply_infos[j], use_heat_map);
   }
   simmed_play->similarity_key = 0;
+  simmed_play->is_dominated = false;
+  simmed_play->is_close_to_best = false;
   simmed_play->play_index_by_sort_type = i;
   simmed_play->cutoff = cutoff;
   simmed_play->utility_w_spread = 0.0;
@@ -231,6 +249,8 @@ SimmedPlay *simmed_play_reset(SimmedPlay *simmed_play,
     simmed_play->num_alloc_plies = new_num_plies;
   }
   simmed_play->similarity_key = 0;
+  simmed_play->is_dominated = false;
+  simmed_play->is_close_to_best = false;
   simmed_play->play_index_by_sort_type = i;
   simmed_play->cutoff = cutoff;
   simmed_play->score_bonus = 0;
@@ -329,6 +349,8 @@ void simmed_play_copy(SimmedPlay *dst, const SimmedPlay *src,
   dst->exact_utility = src->exact_utility;
   dst->num_rollouts = src->num_rollouts;
   dst->similarity_key = src->similarity_key;
+  dst->is_dominated = src->is_dominated;
+  dst->is_close_to_best = src->is_close_to_best;
   dst->play_index_by_sort_type = src->play_index_by_sort_type;
   dst->score_bonus = src->score_bonus;
   dst->challenged_off = src->challenged_off;
@@ -360,6 +382,8 @@ static SimmedPlay *simmed_play_duplicate(const SimmedPlay *src) {
   dst->exact_utility = src->exact_utility;
   dst->num_rollouts = src->num_rollouts;
   dst->similarity_key = src->similarity_key;
+  dst->is_dominated = src->is_dominated;
+  dst->is_close_to_best = src->is_close_to_best;
   dst->play_index_by_sort_type = src->play_index_by_sort_type;
   dst->score_bonus = src->score_bonus;
   dst->challenged_off = src->challenged_off;
@@ -431,8 +455,19 @@ void sim_results_unlock_simmed_plays(SimResults *sim_results) {
 }
 
 void sim_results_reset(const MoveList *move_list, SimResults *sim_results,
-                       int num_plies, uint64_t seed, bool use_heat_map) {
+                       int num_plies, uint64_t seed, bool use_heat_map,
+                       const Rack *rack, const Rack *known_opp_rack) {
   cpthread_mutex_lock(&sim_results->display_mutex);
+  // The plays are this sim's, so the status is too: running, from now.
+  bai_result_reset(sim_results->bai_result, 0);
+  if (rack) {
+    sim_results->rack = *rack;
+    if (known_opp_rack) {
+      sim_results->known_opp_rack = *known_opp_rack;
+    } else {
+      rack_set_dist_size_and_reset(&sim_results->known_opp_rack, 0);
+    }
+  }
   if (!sim_results->simmed_plays) {
     sim_results_create_simmed_plays(sim_results, move_list, num_plies, seed,
                                     use_heat_map);
@@ -475,6 +510,7 @@ SimResults *sim_results_create(const double cutoff) {
   sim_results->utility_w_spread = 0.0;
   sim_results->num_infer_leaves = 0;
   sim_results->census_rollout = false;
+  sim_results->is_exact = false;
   rack_set_dist_size_and_reset(&sim_results->rack, 0);
   rack_set_dist_size_and_reset(&sim_results->known_opp_rack, 0);
   return sim_results;
@@ -531,6 +567,7 @@ SimResults *sim_results_duplicate(SimResults *sim_results) {
   new_sim_results->utility_w_spread = sim_results->utility_w_spread;
   new_sim_results->num_infer_leaves = sim_results->num_infer_leaves;
   new_sim_results->census_rollout = sim_results->census_rollout;
+  new_sim_results->is_exact = sim_results->is_exact;
   cpthread_mutex_unlock(&sim_results->display_mutex);
   cpthread_mutex_unlock(&sim_results->simmed_plays_mutex);
   return new_sim_results;
@@ -680,21 +717,8 @@ const Rack *sim_results_get_rack(const SimResults *sim_results) {
   return &(sim_results->rack);
 }
 
-void sim_results_set_rack(SimResults *sim_results, const Rack *rack) {
-  sim_results->rack = *rack;
-}
-
 const Rack *sim_results_get_known_opp_rack(const SimResults *sim_results) {
   return &(sim_results->known_opp_rack);
-}
-
-void sim_results_set_known_opp_rack(SimResults *sim_results,
-                                    const Rack *known_opp_rack) {
-  if (!known_opp_rack) {
-    rack_set_dist_size_and_reset(&sim_results->known_opp_rack, 0);
-    return;
-  }
-  sim_results->known_opp_rack = *known_opp_rack;
 }
 
 BAIResult *sim_results_get_bai_result(const SimResults *sim_results) {
@@ -707,6 +731,9 @@ double sim_results_get_cutoff(const SimResults *sim_results) {
 
 void sim_results_set_cutoff(SimResults *sim_results, double cutoff) {
   sim_results->cutoff = cutoff;
+  for (int i = 0; i < sim_results->num_simmed_plays; i++) {
+    sim_results->simmed_plays[i]->cutoff = cutoff;
+  }
 }
 
 void sim_results_set_utility_w_spread(SimResults *sim_results,
@@ -728,6 +755,14 @@ uint64_t sim_results_get_num_infer_leaves(const SimResults *sim_results) {
 void sim_results_set_num_infer_leaves(SimResults *sim_results,
                                       uint64_t num_infer_leaves) {
   sim_results->num_infer_leaves = num_infer_leaves;
+}
+
+bool sim_results_get_is_exact(const SimResults *sim_results) {
+  return sim_results->is_exact;
+}
+
+void sim_results_set_is_exact(SimResults *sim_results, bool is_exact) {
+  sim_results->is_exact = is_exact;
 }
 
 bool sim_results_get_census_rollout(const SimResults *sim_results) {
@@ -967,9 +1002,31 @@ static int compare_simmed_plays_pass_tiebreak(const SimmedPlay *play_a,
   return 0;
 }
 
+// Where a play's win% puts it when plays are ranked, higher being better:
+// within cutoff of 100%, between, or within cutoff of 0%. A play at either end
+// with too few samples to trust that ranks below the others there, so that one
+// that has won its only sample does not pass a proven one on its equity.
+static int simmed_play_win_pct_tier(const SimmedPlay *play,
+                                    const double win_pct_mean) {
+  const int is_proven =
+      play->exact_win_pct.num_samples >= BAI_MIN_PROVEN_SAMPLES ? 1 : 0;
+  if (is_win_pct_at_upper_extreme(win_pct_mean, play->cutoff)) {
+    return 3 + is_proven;
+  }
+  if (is_win_pct_at_lower_extreme(win_pct_mean, play->cutoff)) {
+    return is_proven;
+  }
+  return 2;
+}
+
 int compare_simmed_plays(const void *a, const void *b) {
   const SimmedPlay *play_a = *(SimmedPlay *const *)a;
   const SimmedPlay *play_b = *(SimmedPlay *const *)b;
+
+  // A dominated play can have the better mean by luck, but is never better.
+  if (play_a->is_dominated != play_b->is_dominated) {
+    return play_a->is_dominated ? 1 : -1;
+  }
 
   // With a nonzero spread weight, BAI selects the arm with the highest mean
   // blended utility (BU); rank the display the same way so the sort order
@@ -988,9 +1045,12 @@ int compare_simmed_plays(const void *a, const void *b) {
 
   const double win_pct_mean_a = exact_mean_get_unit(&play_a->exact_win_pct);
   const double win_pct_mean_b = exact_mean_get_unit(&play_b->exact_win_pct);
-  const double cutoff = play_a->cutoff;
-  if (are_win_pcts_within_cutoff_or_equal(win_pct_mean_a, win_pct_mean_b,
-                                          cutoff)) {
+  const int tier_a = simmed_play_win_pct_tier(play_a, win_pct_mean_a);
+  const int tier_b = simmed_play_win_pct_tier(play_b, win_pct_mean_b);
+  if (tier_a != tier_b) {
+    return tier_b - tier_a;
+  }
+  if (tier_a != 2 || win_pct_mean_a == win_pct_mean_b) {
     const double equity_mean_a = exact_mean_get_equity(&play_a->exact_equity);
     const double equity_mean_b = exact_mean_get_equity(&play_b->exact_equity);
     // Compare by equity_stat->mean
@@ -1003,13 +1063,55 @@ int compare_simmed_plays(const void *a, const void *b) {
     return compare_simmed_plays_pass_tiebreak(play_a, play_b);
   }
 
-  if (win_pct_mean_a > win_pct_mean_b) {
-    return -1;
+  return win_pct_mean_a > win_pct_mean_b ? -1 : 1;
+}
+
+// The standard error of the play's mean win%. Near 0% and 100% the samples
+// alone understate it, down to 0 for a play that has won them all, so there
+// it is worked out as if one more sample had gone the other way. One sample
+// shows no variance, so it has the most a win% can have.
+double simmed_play_get_win_pct_sem(const SimmedPlay *simmed_play) {
+  const double sem = stat_get_sem(simmed_play->win_pct_stat);
+  const double mean = stat_get_mean(simmed_play->win_pct_stat);
+  const double num_samples =
+      (double)stat_get_num_samples(simmed_play->win_pct_stat);
+  if (num_samples == 1.0) {
+    return SIM_RESULTS_MAX_WIN_PCT_STDEV;
   }
-  if (win_pct_mean_a < win_pct_mean_b) {
-    return 1;
+  if (num_samples < 1.0 || (mean > SIM_RESULTS_LOW_WIN_PCT &&
+                            mean < 1.0 - SIM_RESULTS_LOW_WIN_PCT)) {
+    return sem;
   }
-  return 0;
+  const double distance =
+      (mean > 0.5 ? mean : 1.0 - mean) / (num_samples + 1.0);
+  return sqrt(sem * sem + distance * distance);
+}
+
+bool simmed_play_get_is_dominated(const SimmedPlay *simmed_play) {
+  return simmed_play->is_dominated;
+}
+
+void sim_results_set_play_is_dominated(const SimResults *sim_results,
+                                       const int play_index) {
+  SimmedPlay *simmed_play =
+      sim_results_get_simmed_play(sim_results, play_index);
+  cpthread_mutex_lock(&simmed_play->mutex);
+  simmed_play->is_dominated = true;
+  cpthread_mutex_unlock(&simmed_play->mutex);
+}
+
+bool simmed_play_get_is_close_to_best(const SimmedPlay *simmed_play) {
+  return simmed_play->is_close_to_best;
+}
+
+void sim_results_set_play_is_close_to_best(const SimResults *sim_results,
+                                           const int play_index,
+                                           const bool is_close_to_best) {
+  SimmedPlay *simmed_play =
+      sim_results_get_simmed_play(sim_results, play_index);
+  cpthread_mutex_lock(&simmed_play->mutex);
+  simmed_play->is_close_to_best = is_close_to_best;
+  cpthread_mutex_unlock(&simmed_play->mutex);
 }
 
 // Returns true if the sim results are ready and the display infos have been
@@ -1057,14 +1159,6 @@ bool sim_results_simmed_plays_are_similar_internal(
   return sp1->similarity_key == sp2->similarity_key;
 }
 
-bool sim_results_display_plays_are_similar(const SimResults *sim_results,
-                                           const int sp1_index,
-                                           const int sp2_index) {
-  SimmedPlay *sp1 = sim_results_get_display_simmed_play(sim_results, sp1_index);
-  SimmedPlay *sp2 = sim_results_get_display_simmed_play(sim_results, sp2_index);
-  return sim_results_simmed_plays_are_similar_internal(sim_results, sp1, sp2);
-}
-
 bool sim_results_plays_are_similar(const SimResults *sim_results,
                                    const int sp1_index, const int sp2_index) {
   SimmedPlay *sp1 = sim_results_get_simmed_play(sim_results, sp1_index);
@@ -1079,7 +1173,8 @@ bool sim_results_plays_are_similar(const SimResults *sim_results,
 // ZERO spread weight the sample utility is the raw 0/0.5/1 win outcome, which
 // loses its gradient whenever win% saturates (decided games: every arm's mean
 // is ~0 or ~1) or ties exactly; the comparator's win%-within-cutoff tiebreak on
-// mean equity recovers spread at no win% cost.
+// mean equity recovers spread at no win% cost, among the plays with enough
+// samples to trust a win% that extreme.
 // Not thread safe, assumes the sim is finished.
 int sim_results_get_best_move_index(const SimResults *sim_results) {
   const int num_simmed_plays = sim_results_get_number_of_plays(sim_results);

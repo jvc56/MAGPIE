@@ -1,4 +1,4 @@
-use crate::position::{Position, PositionError};
+use crate::position::{BoardLayout, Position, PositionError};
 use serde::{Deserialize, Serialize};
 
 /// The position after one event of a game, as the engine reports it.
@@ -42,9 +42,61 @@ pub struct GameRecord {
     pub played_out: bool,
     /// `positions[0]` is the start; `positions[n]` follows the n-th event.
     pub positions: Vec<PositionSnapshot>,
+    /// The board, when it isn't the standard one ([`GameRecord::board`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<BoardLayout>,
 }
 
 impl GameRecord {
+    /// The board the game is played on.
+    pub fn board(&self) -> BoardLayout {
+        self.layout.clone().unwrap_or_else(BoardLayout::standard)
+    }
+
+    /// What a position's analysis depends on besides the position: the
+    /// lexicon, and a board that isn't the standard one, by its squares, so
+    /// that one edited since is another.
+    pub fn rules_key(&self) -> String {
+        let Some(layout) = &self.layout else {
+            return self.lexicon.clone();
+        };
+        // FNV-1a, the same in every version and on every platform.
+        let hash = layout
+            .to_text()
+            .bytes()
+            .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+                (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+            });
+        format!("{}@{hash:016x}", self.lexicon)
+    }
+
+    /// A game's GCG text with the board it is played on named, the standard
+    /// one when `layout` is empty.
+    pub fn gcg_on_layout(gcg: &str, layout: &str) -> String {
+        let mut lines: Vec<&str> = gcg
+            .lines()
+            .filter(|line| !line.starts_with("#board-layout"))
+            .collect();
+        let named = format!("#board-layout {layout}");
+        if !layout.is_empty() {
+            // Before the players, among the game's other settings.
+            let at = lines
+                .iter()
+                .position(|line| line.starts_with("#player1"))
+                .unwrap_or(0);
+            lines.insert(at, &named);
+        }
+        lines.join("\n") + "\n"
+    }
+
+    /// The board a GCG names, if it names one.
+    pub fn gcg_layout(gcg: &str) -> Option<String> {
+        gcg.lines()
+            .find_map(|line| line.strip_prefix("#board-layout"))
+            .map(|name| name.trim().to_string())
+            .filter(|name| !name.is_empty())
+    }
+
     /// An empty game between two players.
     pub fn new_gcg(lexicon: &str, players: [&str; 2]) -> String {
         let mut gcg = format!("#character-encoding UTF-8\n#lexicon {lexicon}\n");
@@ -262,6 +314,47 @@ impl GameRecord {
         }
     }
 
+    /// The tiles `player` holds at event `at` that they showed in phonies
+    /// they took back and haven't played since, and those phonies: `None`
+    /// when they hold none. The tiles are the record's (each position's
+    /// `known`), which the engine tracks; the phonies are the plays taken
+    /// back (`--`) since they last held none of them, oldest first.
+    pub fn phony_tiles_held(&self, at: usize, player: usize) -> Option<PhonyTilesHeld> {
+        let known = |at: usize| {
+            self.positions
+                .get(at)
+                .and_then(|snapshot| snapshot.known.get(player))
+                .map_or("", String::as_str)
+        };
+        let tiles = crate::letters::split_letters(known(at));
+        if tiles.is_empty() {
+            return None;
+        }
+        let events = self.events();
+        let mut phonies = Vec::new();
+        for index in (0..at.min(events.len())).rev() {
+            let event = &events[index];
+            if event.description == "--"
+                && event.player == player
+                && index > 0
+                && events[index - 1].player == player
+            {
+                phonies.push(index - 1);
+            }
+            // Before this event they held none: the phonies before it were
+            // played out.
+            if known(index).is_empty() {
+                break;
+            }
+        }
+        phonies.reverse();
+        Some(PhonyTilesHeld {
+            player,
+            tiles,
+            phonies,
+        })
+    }
+
     /// The note on event `index` (counted from 0), if any.
     pub fn note(&self, index: usize) -> &str {
         index
@@ -309,6 +402,18 @@ impl GameRecord {
             })
             .collect()
     }
+}
+
+/// Tiles a player holds that a phony they took back showed
+/// ([`GameRecord::phony_tiles_held`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PhonyTilesHeld {
+    pub player: usize,
+    /// The tiles, as letters (`?` a blank).
+    pub tiles: Vec<String>,
+    /// The events of the phonies that showed them, oldest first: each the
+    /// play, followed by its `--`.
+    pub phonies: Vec<usize>,
 }
 
 /// How a GCG writes a rack tile it doesn't know (`DEOR___`).
@@ -563,6 +668,7 @@ mod tests {
             players: ["Alice".into(), "Bob".into()],
             ended: false,
             played_out: false,
+            layout: None,
             positions: vec![
                 snapshot(format!("{empty} ADEIR/ 0/0 0"), 0),
                 snapshot(format!("{played} BC/ 0/10 0"), 1),
@@ -608,6 +714,7 @@ mod tests {
             players: ["Alice".into(), "Bob".into()],
             ended: false,
             played_out: false,
+            layout: None,
             positions: vec![
                 snapshot(format!("{empty} ADEIRS?/ 0/0 0"), 0),
                 snapshot(format!("{played} BCEFGHO/ 0/10 0"), 1),
@@ -651,6 +758,7 @@ mod tests {
             players: ["Alice".into(), "Bob".into()],
             ended: false,
             played_out: false,
+            layout: None,
             positions: vec![
                 snapshot(format!("{empty} AEINRST/ 0/0 0"), 0),
                 snapshot(format!("{after} / 0/66 0"), 1),
@@ -667,6 +775,58 @@ mod tests {
         assert!(exchanged.infers_before(1));
         let passed = record(">Alice: AEINRST - +0 0\n", &empty);
         assert!(passed.infers_before(1));
+    }
+
+    #[test]
+    fn tiles_a_phony_showed_are_held_until_played() {
+        let snapshot = |on_turn, known: &str| PositionSnapshot {
+            cgp: String::new(),
+            on_turn,
+            owners: Vec::new(),
+            note: String::new(),
+            known: [String::new(), known.to_string()],
+            phonies: String::new(),
+            board_score: None,
+        };
+        let gcg = GameRecord::new_gcg("NWL23", ["Alice", "Bob"])
+            + ">Alice: AELNRST 8H ANT +6 6\n"
+            + ">Bob: AGIOTXY 9D GOATI +9 9\n"
+            + ">Bob: AGIOTXY -- -9 0\n"
+            + ">Alice: EELRSUW I6 RU.E +6 12\n"
+            + ">Bob: AGIOTXY K5 TAXI +26 26\n"
+            + ">Alice: DEILSWZ - +0 12\n"
+            + ">Bob: DEGNOOY L4 GO +8 34\n";
+        let record = GameRecord {
+            lexicon: "NWL23".into(),
+            gcg,
+            players: ["Alice".into(), "Bob".into()],
+            ended: false,
+            played_out: false,
+            layout: None,
+            positions: vec![
+                snapshot(0, ""),
+                snapshot(1, ""),
+                snapshot(0, ""),
+                snapshot(0, "AGIOT"),
+                snapshot(1, "AGIOT"),
+                snapshot(0, "GO"),
+                snapshot(1, "GO"),
+                snapshot(0, ""),
+            ],
+        };
+        // On the board, unchallenged: nothing known yet.
+        assert_eq!(record.phony_tiles_held(2, 1), None);
+        // Taken back: all five, from the play at event 1.
+        let held = record.phony_tiles_held(3, 1).unwrap();
+        assert_eq!(held.tiles, ["A", "G", "I", "O", "T"]);
+        assert_eq!(held.phonies, [1]);
+        assert_eq!(record.phony_tiles_held(3, 0), None);
+        // After TAXI, the two still held, from the same phony.
+        let later = record.phony_tiles_held(6, 1).unwrap();
+        assert_eq!(later.tiles, ["G", "O"]);
+        assert_eq!(later.phonies, [1]);
+        // Played out: back to nothing known.
+        assert_eq!(record.phony_tiles_held(7, 1), None);
     }
 
     #[test]
@@ -690,6 +850,7 @@ mod tests {
             players: ["Alice".into(), "MAGPIE".into()],
             ended: false,
             played_out: false,
+            layout: None,
             positions: vec![snapshot(0), snapshot(1), snapshot(1), snapshot(0)],
         };
         let players: Vec<usize> = record.events().iter().map(|event| event.player).collect();

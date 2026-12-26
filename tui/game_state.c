@@ -108,7 +108,7 @@ static void load_lexicon_pat(PlayersData *players_data, const char *data_paths,
     return;
   }
   players_data_set(players_data, PLAYERS_DATA_TYPE_PAT, data_paths, lexicon,
-                   lexicon, false, err);
+                   lexicon, err);
   if (!error_stack_is_empty(err)) {
     error_stack_reset(err);
     return;
@@ -122,7 +122,7 @@ static void load_lexicon_pat(PlayersData *players_data, const char *data_paths,
   }
 }
 
-bool tui_game_state_init(const char *lexicon, uint64_t seed, bool load_rit,
+bool tui_game_state_init(const char *lexicon, uint64_t seed,
                          TuiGameState *out_state, char *error_message,
                          size_t error_message_size) {
   memset(out_state, 0, sizeof(*out_state));
@@ -138,10 +138,8 @@ bool tui_game_state_init(const char *lexicon, uint64_t seed, bool load_rit,
   // live config to decide what "(restart to apply)" should surface.
   (void)snprintf(out_state->active_lexicon, sizeof(out_state->active_lexicon),
                  "%s", lexicon);
-  out_state->active_load_rit = load_rit;
   (void)snprintf(out_state->pending_lexicon, sizeof(out_state->pending_lexicon),
                  "%s", lexicon);
-  out_state->pending_load_rit = load_rit;
   if (error_message != NULL && error_message_size > 0) {
     error_message[0] = '\0';
   }
@@ -172,14 +170,14 @@ bool tui_game_state_init(const char *lexicon, uint64_t seed, bool load_rit,
 
   out_state->players_data = players_data_create(false);
   players_data_set(out_state->players_data, PLAYERS_DATA_TYPE_KWG, data_paths,
-                   lexicon, lexicon, false, err);
+                   lexicon, lexicon, err);
   if (!error_stack_is_empty(err)) {
     copy_error(err, error_message, error_message_size);
     return init_failed(err, out_state);
   }
   // Load KLV for static-eval leave valuation. Same name as the lexicon.
   players_data_set(out_state->players_data, PLAYERS_DATA_TYPE_KLV, data_paths,
-                   lexicon, lexicon, false, err);
+                   lexicon, lexicon, err);
   if (!error_stack_is_empty(err)) {
     copy_error(err, error_message, error_message_size);
     return init_failed(err, out_state);
@@ -188,19 +186,9 @@ bool tui_game_state_init(const char *lexicon, uint64_t seed, bool load_rit,
   // the bundled lexicon doesn't ship a .wmp the engine still runs on
   // the KWG alone, so we reset the error stack and continue.
   players_data_set(out_state->players_data, PLAYERS_DATA_TYPE_WMP, data_paths,
-                   lexicon, lexicon, false, err);
+                   lexicon, lexicon, err);
   if (!error_stack_is_empty(err)) {
     error_stack_reset(err);
-  }
-  // RIT (rack info table) is large and only useful for inference /
-  // advanced rack-aware analysis. Opt-in via load_rit; best-effort
-  // even when requested so a missing file doesn't kill startup.
-  if (load_rit) {
-    players_data_set(out_state->players_data, PLAYERS_DATA_TYPE_RIT, data_paths,
-                     lexicon, lexicon, false, err);
-    if (!error_stack_is_empty(err)) {
-      error_stack_reset(err);
-    }
   }
   // The lexicon's own pre-endgame adjustments, the table the command line
   // program plays with by default (-pegadjust auto): static equities late
@@ -210,7 +198,7 @@ bool tui_game_state_init(const char *lexicon, uint64_t seed, bool load_rit,
   char *peg_adjust_name =
       get_formatted_string("%s%s", lexicon, LEXICON_PEG_ADJUST_SUFFIX);
   players_data_set(out_state->players_data, PLAYERS_DATA_TYPE_PEG_ADJUST,
-                   data_paths, peg_adjust_name, peg_adjust_name, false, err);
+                   data_paths, peg_adjust_name, peg_adjust_name, err);
   free(peg_adjust_name);
   if (!error_stack_is_empty(err)) {
     error_stack_reset(err);
@@ -226,7 +214,7 @@ bool tui_game_state_init(const char *lexicon, uint64_t seed, bool load_rit,
       "%s%s", lexicon, LEAVES_INFERENCE_TEMPERATURES_SUFFIX);
   players_data_set(out_state->players_data,
                    PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES, data_paths,
-                   temperatures_name, temperatures_name, false, err);
+                   temperatures_name, temperatures_name, err);
   free(temperatures_name);
   if (!error_stack_is_empty(err)) {
     error_stack_reset(err);

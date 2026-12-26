@@ -1,6 +1,6 @@
 use crate::state::AppState;
 use dioxus::prelude::*;
-use magpie_client::types::{BoardLayout, Bonus, Direction, Position};
+use magpie_client::types::{Bonus, Direction, Position};
 
 /// A tile the board shows ahead of play: of the selected move, or of an
 /// endgame line, with who plays it and at which of its moves.
@@ -103,7 +103,7 @@ pub fn Board() -> Element {
             .ok()?;
         Some((text, typed.ok()?.mv.score))
     });
-    let layout = BoardLayout::standard();
+    let layout = state.board();
     let position = state.position();
     let cursor = *state.cursor.read();
     let previous = if cursor > 0 {
@@ -503,58 +503,38 @@ pub fn Board() -> Element {
                     badge,
                 }
             } else {
-                let (text, class, spoken) = if dim == layout.dim() {
-                    match layout.bonus(row, col) {
-                        // i18n: a premium square's label on the board, short for triple word (score).
-                        Bonus::TripleWord => (
-                            trc!("premium square", "TW"),
-                            "square tw",
-                            Some(tr!("triple word")),
-                        ),
-                        Bonus::DoubleWord if (row, col) == layout.start => {
-                            // i18n: said aloud of the board's centre square.
-                            ("★", "square dw start", Some(tr!("start, double word")))
-                        }
-                        // i18n: a premium square's label on the board, short for double word (score).
-                        Bonus::DoubleWord => (
-                            trc!("premium square", "DW"),
-                            "square dw",
-                            Some(tr!("double word")),
-                        ),
-                        // i18n: a premium square's label on the board, short for triple letter (score).
-                        Bonus::TripleLetter => (
-                            trc!("premium square", "TL"),
-                            "square tl",
-                            Some(tr!("triple letter")),
-                        ),
-                        // i18n: a premium square's label on the board, short for double letter (score).
-                        Bonus::DoubleLetter => (
-                            trc!("premium square", "DL"),
-                            "square dl",
-                            Some(tr!("double letter")),
-                        ),
-                        Bonus::None => ("", "square", None),
-                    }
+                let on_layout = dim == layout.dim();
+                let bonus = if on_layout {
+                    layout.bonus(row, col)
                 } else {
-                    ("", "square", None)
+                    Bonus::None
                 };
-                let spoken = spoken
-                    .map(|spoken| format!(", {spoken}"))
-                    .unwrap_or_default();
+                let start = on_layout && (row, col) == layout.start;
+                let text = if start {
+                    "★"
+                } else {
+                    crate::board_layouts::bonus_label(bonus)
+                };
+                let mut class = format!("square {}", bonus.class());
+                let mut spoken = String::new();
+                if start {
+                    class.push_str(" start");
+                    // i18n: said aloud of the board's start square.
+                    spoken.push_str(&format!(", {}", tr!("start")));
+                }
+                if bonus != Bonus::None {
+                    spoken.push_str(&format!(", {}", crate::board_layouts::bonus_name(bonus)));
+                }
                 // Without labels the color says it (when premium squares are
                 // filled), and the spoken name always does.
-                let shown = if premium_labels || class == "square dw start" {
-                    text
-                } else {
-                    ""
-                };
+                let shown = if premium_labels || start { text } else { "" };
                 Square {
                     letter: shown.to_string(),
                     value: String::new(),
                     class: if arrow.is_some() {
                         format!("{class} typing")
                     } else {
-                        class.to_string()
+                        class
                     },
                     label: match arrow {
                         // i18n: said aloud of the square typed on: the word goes down.

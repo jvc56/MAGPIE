@@ -29,8 +29,10 @@
 #include "../util/io_util.h"
 #include "../util/json.h"
 #include "../util/string_util.h"
+#include "belief_sim.h"
 #include "endgame.h"
 #include "peg.h"
+#include "task_watch.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -49,15 +51,20 @@ typedef struct ConfigArgs {
   // The disk tables built on first use may take together before the least
   // recently used are deleted, for a test to reach; 0 is the usual limit.
   int64_t auto_table_cap_bytes;
-  // -wmp and -rit default to auto: each table is used when this machine has
-  // the disk and memory for it. The magpie executable and the
-  // library's magpie_create() do; tests, browser games and contribute's task
-  // configurations state what they use, with use_wmp for the wordmap. So does
-  // -scensus, which steers sims' rollouts when this machine has the memory
-  // and the rollouts pay for the census's build, and so does -pegadjust,
-  // which gives each player its lexicon's own pre-endgame adjustments where
-  // the data has them.
+  // -wmp defaults to auto: the wordmap is used when this machine has the
+  // disk and memory for it. The
+  // magpie executable and the library's magpie_create() do; tests, browser
+  // games and contribute's task configurations state what they use, with
+  // use_wmp for the wordmap. So does -scensus, which steers sims' rollouts when
+  // this machine has the memory and the rollouts pay for the census's build,
+  // and so does -pegadjust, which gives each player its lexicon's own
+  // pre-endgame adjustments where the data has them.
   bool auto_tables;
+  // -poolshift defaults to auto, the exact leave values where the leaves have
+  // a rack value table. The magpie executable does; the library, tests,
+  // browser games and contribute's task configurations start without the pool
+  // shift and state what they use.
+  bool auto_pool_shift;
 } ConfigArgs;
 
 // Constructors and Destructors
@@ -177,7 +184,7 @@ void config_contribute_use_player_settings_for_analysis(Config *config,
                                                         int player_index);
 
 // Loads the variant, board layout, lexicon, letter distribution and leaves a
-// task states, with each player's wordmap and rack info table use set before
+// task states, with each player's wordmap use set before
 // the load reads those flags. Exposed so that ordering can be tested: set
 // afterwards, each task's flags applied to the next task.
 void config_contribute_load_lexicon_and_variant(
@@ -185,7 +192,7 @@ void config_contribute_load_lexicon_and_variant(
     const char *letter_distribution, const char *board_layout,
     const char *p1_lexicon, const char *p2_lexicon, const char *p1_leaves,
     const char *p2_leaves, bool p1_use_wordmap, bool p2_use_wordmap,
-    const char *p1_rit_name, const char *p2_rit_name, ErrorStack *error_stack);
+    ErrorStack *error_stack);
 
 Config *config_create(const ConfigArgs *args, ErrorStack *error_stack);
 void config_destroy(Config *config);
@@ -245,8 +252,6 @@ void config_set_leavegen_write_files(Config *config, bool write_files);
 bool config_get_show_mistakes(const Config *config);
 bool config_get_show_prompt(const Config *config);
 bool config_get_save_settings(const Config *config);
-// Whether a rack info table this config loads is memory-mapped (-ritmmap).
-bool config_get_use_mmap_for_rit(const Config *config);
 bool config_get_fg_required(const Config *config);
 double config_get_tt_fraction_of_mem(const Config *config);
 double config_get_utility_w_winpct(const Config *config);
@@ -291,6 +296,13 @@ void config_set_sim_candidate_adjustments(
 SimResults *config_get_sim_results(const Config *config);
 // The last infer command's results. Read them only once it has finished.
 InferenceResults *config_get_inference_results(const Config *config);
+// What the belief networks (-ibelief) made of the inference last written to
+// the inference results by infer or a sim. False when -ibelief was off for
+// it. Otherwise *report is what they said (belief_sim.h), or NULL with
+// *unavailable saying why there are no networks.
+bool config_get_belief_report(const Config *config,
+                              const BeliefSimReport **report,
+                              const char **unavailable);
 EndgameResults *config_get_endgame_results(const Config *config);
 char *config_get_peg_outcomes(Config *config, const char *move);
 
@@ -367,6 +379,9 @@ void config_parse_gcg(Config *config, const char *gcg_filename,
 // Caller owns the returned warning string. Does not autosave.
 char *config_commit_move(Config *config, const char *move_text,
                          const Rack *exchange_rack, ErrorStack *error_stack);
+// Unloads a board layout that isn't the default one, whose file may have
+// changed: the default takes its place, and everything found on it is dropped.
+void config_forget_board_layout(Config *config, ErrorStack *error_stack);
 void config_parse_gcg_string(Config *config, const char *gcg_string,
                              GameHistory *game_history,
                              ErrorStack *error_stack);
@@ -404,6 +419,12 @@ void config_load_settings(Config *config, const char *settings_string,
 // the caller.
 Config *config_create_for_contribute(Config *parent, ErrorStack *error_stack);
 void config_destroy_for_contribute(Config *task_config);
+
+// Has the contribute command tell `watch` (NULL for no one) what it is doing,
+// and read `settings_path` when it names no settings file: a path in a command
+// line can't hold spaces. Both stay the caller's, to outlive the command.
+void config_set_contribute_run(Config *config, TaskWatch *watch,
+                               const char *settings_path);
 
 struct ContributeState;
 // Runs one claimed contribute task of `job_type` in `task_config` (see

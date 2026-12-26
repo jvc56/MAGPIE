@@ -261,6 +261,7 @@ impl AppState {
         Some(BoardPicture {
             last: crate::components::board::last_move_squares(previous.as_ref(), &position),
             position,
+            layout: record.board(),
             distribution: self.distribution.peek().clone(),
             look,
         })
@@ -843,12 +844,12 @@ fn clock_time(ms: f64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::notation::Notation::{French, Standard};
     use magpie_client::types::{Direction, Move, MoveKind};
 
-    fn sim_play(text: &str, score: i32, win: f64, equity: f64, rank: usize) -> Choice {
+    pub(crate) fn sim_play(text: &str, score: i32, win: f64, equity: f64, rank: usize) -> Choice {
         Choice {
             mv: Move {
                 text: text.into(),

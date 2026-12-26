@@ -1,5 +1,6 @@
 pub mod analysis;
 pub mod board;
+pub mod board_layouts;
 pub mod choices;
 pub mod dialogs;
 pub mod game_analysis;
@@ -7,6 +8,7 @@ pub mod game_tabs;
 pub mod guide;
 pub mod history;
 pub mod lexicons;
+pub mod new_game;
 pub mod peg_outcomes;
 pub mod peg_progress;
 pub mod player_report;
@@ -38,6 +40,9 @@ pub fn StatusBar() -> Element {
     let mut parts: Vec<String> = Vec::new();
     if let Some(record) = record.as_ref() {
         parts.push(record.lexicon.clone());
+        if let Some(layout) = &record.layout {
+            parts.push(tr!("Board: {name}", name = layout.name));
+        }
         parts.push(tr!(
             "Turn {turn} of {turns}",
             turn = cursor + 1,
@@ -112,6 +117,7 @@ pub fn StatusBar() -> Element {
                     {tr!("Streaming")}
                 }
             }
+            crate::contribute::ContributeChip {}
             // MAGPIE's search for its move, in short: the Engine panel's
             // MAGPIE tab has the whole.
             if let Some(thinking) = magpie {

@@ -17,7 +17,9 @@ use dioxus::prelude::*;
 const MAIN_CSS: Asset = asset!("/assets/main.css");
 /// The tiles' letters and values: Inter Extra Bold and Semi Bold, cut down
 /// to the Latin letters and digits (assets/fonts/Inter-LICENSE.txt), so a
-/// tile looks the same on every system.
+/// tile looks the same on every system. The tiles' l is Inter's own with a
+/// tail (its cv05 alternate, l.ss02 in Inter 4.1, in l's place in the file),
+/// as its plain one, a blank's on the board, looks like an I.
 const TILE_FONT: Asset = asset!("/assets/fonts/inter-tiles-800.woff2");
 const VALUE_FONT: Asset = asset!("/assets/fonts/inter-values-600.woff2");
 /// The panels' tab names: Inter Semi Bold, cut down to the Latin letters,
@@ -50,6 +52,7 @@ pub fn App() -> Element {
         }
     });
     use_hook(move || crate::entry::run_tile_drag(state));
+    use_hook(move || crate::play_columns::run_column_drag(state));
     use_hook(move || crate::layout::run_dock(state));
     use_hook(move || crate::shortcuts::run_shortcuts(state));
     // The shortcuts' keys, again whenever the settings change them.
@@ -270,14 +273,7 @@ fn Fonts() -> Element {
 fn Dock() -> Element {
     let state = use_context::<AppState>();
     let layout = state.settings.read().layout.clone().sanitized();
-    // While the layout follows the window in one of the default's shapes,
-    // assets/dock.js may change it to another; the Engine's columns need
-    // this much width.
-    let arrangement = if layout.fit {
-        layout.arrangement().map_or("", |each| each.key())
-    } else {
-        ""
-    };
+    // The width the Engine's columns need (assets/dock.js).
     let engine_want = crate::layout::engine_need(&state.settings.read());
     // Settings ▸ Appearance ▸ Hide the unseen tiles takes their panel out,
     // and a column that holds nothing else, with the divider beside it.
@@ -297,7 +293,7 @@ fn Dock() -> Element {
         hidden(after_idx) || (after_idx == 1 && hidden(0))
     };
     rsx! {
-        main { class: "dock", "data-fit": layout.fit, "data-arrangement": arrangement, "data-engine-want": engine_want,
+        main { class: "dock", "data-fit": layout.fit, "data-engine-want": engine_want,
             for (column_idx, column) in layout.columns.iter().enumerate() {
                 Fragment { key: "column-{column_idx}",
                     if column_idx > 0 {
@@ -418,6 +414,11 @@ fn DockPanel(slot: Slot, flex: String, #[props(default)] hidden: bool) -> Elemen
         ""
     };
     let kind = if tabs { "tabs" } else { lead.key() };
+    // The rack at least as tall as its divider was dragged to, but never
+    // more than half the window.
+    let rack_height = Layout::rack_height(&slot)
+        .map(|height| format!(" min-height: min({}px, 50vh);", height.round()))
+        .unwrap_or_default();
     let hidden_class = if hidden { " panel-hidden" } else { "" };
     // A box of one tab needs no tab to pick: it has a grip, as the other
     // panels do.
@@ -432,8 +433,9 @@ fn DockPanel(slot: Slot, flex: String, #[props(default)] hidden: bool) -> Elemen
     rsx! {
         section {
             class: "dock-panel panel-{kind}{shared}{solo}{hidden_class}",
-            style: "flex: {flex};",
+            style: "flex: {flex};{rack_height}",
             "data-panel": lead.key(),
+            "data-rack-height": Layout::rack_height(&slot).map(|height| height.round().to_string()),
             "aria-label": "{label}",
             // The panel Ctrl+=, Ctrl+− and Ctrl+0 size.
             onpointerdown: move |_| mark_text_panel(),

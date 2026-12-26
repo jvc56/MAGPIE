@@ -621,8 +621,8 @@ char *get_file_identity(const char *path) {
 }
 
 enum {
-  // A writer touches its temporary file continuously, and the largest (a
-  // rack info table) takes minutes; one untouched this long was abandoned.
+  // A writer touches its temporary file continuously, and the largest take
+  // minutes; one untouched this long was abandoned.
   STALE_TEMPORARY_SECONDS = 60 * 60,
   // The XXXXXX mkstemp fills in.
   MKSTEMP_SUFFIX_LENGTH = 6,

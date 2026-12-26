@@ -5,10 +5,13 @@
 #include "../src/compat/ctime.h"
 #include "../src/def/game_defs.h"
 #include "../src/def/game_history_defs.h"
+#include "../src/def/letter_distribution_defs.h"
 #include "../src/def/thread_control_defs.h"
+#include "../src/ent/bag.h"
 #include "../src/ent/endgame_results.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
+#include "../src/ent/game_history.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
 #include "../src/ent/player.h"
@@ -49,6 +52,8 @@ enum {
   FIXED_DEPTH_THREADS = 4,
   // The ranked moves test_fixed_depth_stepping asks a multi-PV solve for.
   FIXED_DEPTH_TOP_K = 3,
+  // Far longer than the solve of test_timed_solve_depths takes.
+  TIMED_DEPTHS_SECONDS = 3600,
   // test_keep_one_tile_bound: deep enough to solve both positions to the end
   // of the game.
   KEEP_ONE_TILE_PLIES = 14,
@@ -65,6 +70,16 @@ static const char *const FIXED_DEPTH_CGP =
     "9A1PIXY/9S1L3/2ToWNLETS1O3/9U1DA1R/3GERANIAL1U1I/9g2T1C/8WE2OBI/"
     "6EMU4ON/6AID3GO1/5HUN4ET1/4ZA1T4ME1/1Q1FAKEY3JOES/FIVE1E5IT1C/"
     "5SPORRAN2A/6ORE2N2D BGIV/DEHILOR 384/389 0 -lex NWL20";
+// The same for a position whose opponent is stuck with the Q and the W.
+static const char *const FIXED_DEPTH_OPP_STUCK_CGP =
+    "cgp OUTREmER4DZO/EPEE3E1MOVIE1/2MAInSTAY2VAN/HEEL3R2FUEL1/7A7/"
+    "5CRINGINGS1/4L2N5A1/2AXOIDS3WINY/2BUB8T1/4UH7E1/4LI7R1/3DEN7OK/"
+    "2JO1D8A/2OI10F/COTTA9S AIRT/GPQW 469/454 0 -lex CSW21";
+// And for one whose player on turn is stuck with the Q.
+static const char *const FIXED_DEPTH_MOVER_STUCK_CGP =
+    "cgp 7P7/5F1I7/4YU1N7/3GUNKY7/4G5C4/3ZA5L4/3A1TIPULAS3/3BLINI2VOTED/"
+    "3A1EF1A1I4/3I1DOWNIEST2/2JOL2HO1ROE1A/2ENe2ID2BRIG/2HEW2REE2M1A/"
+    "2U4R1X4V/RESCAlES1O4E ADOQRTT/EMNOT 425/429 0 -lex CSW21";
 
 // Helper: append [Px wins by Y] / [Tie] based on spread delta
 static void append_outcome(StringBuilder *sb, const Game *game,
@@ -806,6 +821,124 @@ void test_endgame_first_win_sign(void) {
   }
 }
 
+// Endgames that the player on turn wins, but not with the move of the best
+// static estimate: that loses the first, and only ties the others, whose scores
+// were adjusted for it.
+static const char *const FIRST_MOVE_FAILS_CGPS[] = {
+    "cgp 3Q3CADGIEST/FLOURY1AG2FEH1/E2O3NO3LAX/S2TO2NO6/T2AI2OD6/I3NETT"
+    "7/E3KAI8/R4VLY7/2DAME9/1JOBED9/1ARBS10/1GIEN10/HES1E4WAIVE1/OR1IsA"
+    "TINE5/I14 LNPUWZ?/CMPRRUU 363/386 0 -lex CSW24",
+    "cgp 2P4Q7/2U4U1DECAL1/2T3WAE1NIM2/2ZAIDA1G2R3/5EXHORTS3/2HOUF2T2O3"
+    "/8I2I3/4JARLs2D3/4I3ET5/4V4EF4/4E4AY4/V1GRRL3B1KUDO/A1OES1GERONIMO"
+    "1/INTI5W2EE1/N6PAlAY3 CILNOSS/BEENT 428/423 0 -lex CSW24",
+    "cgp 2UNCOWlS2V3/8OUGIYA1/6WEX2R3/11O2U/8ZAGS2N/9FREMIT/8BAO3O/3S3D"
+    "ORKY2L/3T2QIS4AD/3I1RIT5T1/2ELVEN6E1/3B3PRUNeLLE/2FE9I1/2EN9E1/2HE"
+    "ADMAN1ACARI EIIJOPT/ADEGHOT 390/390 0 -lex CSW24",
+};
+
+static int32_t first_win_probe_test_solve(EndgameCtx **ctx,
+                                          const Config *config, int plies,
+                                          bool first_win_probe,
+                                          uint64_t *nodes) {
+  EndgameResults *results = config_get_endgame_results(config);
+  EndgameArgs args = {0};
+  args.thread_control = config_get_thread_control(config);
+  args.game = config_get_game(config);
+  args.plies = plies;
+  args.tt_fraction_of_mem = 0.0001;
+  args.initial_small_move_arena_size = DEFAULT_INITIAL_SMALL_MOVE_ARENA_SIZE;
+  args.num_threads = 1;
+  args.max_workers = 1;
+  args.use_heuristics = true;
+  args.forced_pass_bypass = true;
+  args.num_top_moves = 1;
+  args.seed = 42;
+  args.incremental_movegen = true;
+  args.first_win = true;
+  args.first_win_probe = first_win_probe;
+  if (*ctx != NULL) {
+    // Each solve starts with nothing learned from the one before.
+    endgame_ctx_clear_transposition_table(*ctx);
+  }
+  endgame_results_reset(results);
+  endgame_solve_inline(ctx, &args, results);
+  assert(endgame_results_get_depth(results, ENDGAME_RESULT_BEST) == plies);
+  *nodes += endgame_ctx_get_nodes_searched(*ctx);
+  // The final spread, from the side of the player on turn.
+  const Game *game = config_get_game(config);
+  const int player_idx = game_get_player_on_turn_index(game);
+  const int32_t lead =
+      equity_to_int(player_get_score(game_get_player(game, player_idx)) -
+                    player_get_score(game_get_player(game, 1 - player_idx)));
+  return lead + endgame_results_get_value(results, ENDGAME_RESULT_BEST);
+}
+
+static int32_t sign_of(int32_t value) { return (value > 0) - (value < 0); }
+
+typedef struct FirstWinProbeStats {
+  int num_wins;
+  int num_losses;
+} FirstWinProbeStats;
+
+// A solve that tries the first root move at the full depth before anything
+// else (EndgameArgs.first_win_probe) says who wins as one without does, and
+// finds a win in fewer nodes.
+static void check_first_win_probe(EndgameCtx **ctx, const Config *config,
+                                  bool first_move_wins,
+                                  FirstWinProbeStats *stats) {
+  for (int plies = 2; plies <= 4; plies++) {
+    uint64_t nodes[2] = {0};
+    const int32_t without = first_win_probe_test_solve(
+        ctx, config, plies, /*first_win_probe=*/false, &nodes[0]);
+    const int32_t with = first_win_probe_test_solve(
+        ctx, config, plies, /*first_win_probe=*/true, &nodes[1]);
+    assert(sign_of(with) == sign_of(without));
+    // Three plies is the depth of PEG's complete solves by default. A deeper
+    // win is usually cheaper with the probe, but not always.
+    assert(plies != 3 || with <= 0 || !first_move_wins || nodes[1] < nodes[0]);
+    stats->num_wins += with > 0;
+    stats->num_losses += with < 0;
+  }
+}
+
+void test_endgame_first_win_probe(void) {
+  static const char *const gcgs[] = {"success_long_game", "success_standard",
+                                     "vs_jeremy"};
+  Config *config = config_create_or_die("set -s1 equity -s2 equity -threads 1");
+  EndgameCtx *ctx = NULL;
+  FirstWinProbeStats stats = {0};
+  load_and_exec_config_or_die(config, FIXED_DEPTH_CGP);
+  check_first_win_probe(&ctx, config, /*first_move_wins=*/false, &stats);
+  for (size_t cgp_idx = 0; cgp_idx < sizeof(FIRST_MOVE_FAILS_CGPS) /
+                                         sizeof(FIRST_MOVE_FAILS_CGPS[0]);
+       cgp_idx++) {
+    load_and_exec_config_or_die(config, FIRST_MOVE_FAILS_CGPS[cgp_idx]);
+    check_first_win_probe(&ctx, config, /*first_move_wins=*/false, &stats);
+  }
+  load_and_exec_config_or_die(config, "set -lex CSW21");
+  for (size_t gcg_idx = 0; gcg_idx < sizeof(gcgs) / sizeof(gcgs[0]);
+       gcg_idx++) {
+    char command[200];
+    (void)snprintf(command, sizeof(command), "load testdata/gcgs/%s.gcg",
+                   gcgs[gcg_idx]);
+    load_and_exec_config_or_die(config, command);
+    const int num_events =
+        game_history_get_num_events(config_get_game_history(config));
+    for (int event = 0; event < num_events; event++) {
+      (void)snprintf(command, sizeof(command), "goto %d", event);
+      load_and_exec_config_or_die(config, command);
+      const Game *game = config_get_game(config);
+      if (bag_is_empty(game_get_bag(game)) && !game_over(game)) {
+        check_first_win_probe(&ctx, config, /*first_move_wins=*/true, &stats);
+      }
+    }
+  }
+  assert(stats.num_wins > 0);
+  assert(stats.num_losses > 0);
+  endgame_ctx_destroy(ctx);
+  config_destroy(config);
+}
+
 void test_nonempty_bag(void) {
   // The solver should return an error if the bag is not empty.
   test_single_endgame("set -s1 score -s2 score -threads 6 -eplies 4",
@@ -1001,14 +1134,15 @@ static void record_depth_mask_callback(int depth, int32_t value,
 
 // Solves the position loaded in `config` to `plies` with a small transposition
 // table, so repeated solves do not each allocate the default share of memory.
-// `budget` (or none, when NULL) is the movegen budget the solve runs under, and
-// `with_callback` registers a per-ply callback that records the depths the
-// solve reports. The ranked lines of a solve asking for more than one move are
-// left in the config's endgame results.
+// `time_limit` (or none, when 0) is the seconds it may take, `budget` (or none,
+// when NULL) is the movegen budget the solve runs under, and `with_callback`
+// registers a per-ply callback that records the depths the solve reports. The
+// ranked lines of a solve asking for more than one move are left in the
+// config's endgame results.
 static int solve_fixed_depth_top_k(const Config *config, int plies, int threads,
-                                   int num_top_moves, MovegenBudget *budget,
-                                   bool with_callback, uint32_t *depth_mask,
-                                   uint64_t *nodes) {
+                                   int num_top_moves, double time_limit,
+                                   MovegenBudget *budget, bool with_callback,
+                                   uint32_t *depth_mask, uint64_t *nodes) {
   EndgameResults *endgame_results = config_get_endgame_results(config);
   ErrorStack *error_stack = error_stack_create();
   EndgameCtx *endgame_ctx = NULL;
@@ -1023,6 +1157,8 @@ static int solve_fixed_depth_top_k(const Config *config, int plies, int threads,
   endgame_args.use_heuristics = true;
   endgame_args.forced_pass_bypass = true;
   endgame_args.num_top_moves = num_top_moves;
+  endgame_args.soft_time_limit = time_limit;
+  endgame_args.hard_time_limit = time_limit;
   if (with_callback) {
     endgame_args.enable_pv_display = true;
     endgame_args.per_ply_callback = record_depth_mask_callback;
@@ -1048,19 +1184,31 @@ static int solve_fixed_depth(const Config *config, int plies, int threads,
                              MovegenBudget *budget, bool with_callback,
                              uint32_t *depth_mask, uint64_t *nodes) {
   return solve_fixed_depth_top_k(config, plies, threads, /*num_top_moves=*/1,
-                                 budget, with_callback, depth_mask, nodes);
+                                 /*time_limit=*/0.0, budget, with_callback,
+                                 depth_mask, nodes);
 }
 
-// A fixed-depth solve with no clock or budget steps by two from its target
-// depth (1, 2, 4 for four plies; 1, 3, 5 for five). At one thread it must
-// return the same score as plain iterative deepening, which a movegen budget
-// too large to run out forces, while searching fewer nodes. A per-ply callback
-// hears each depth searched: a stepped solve reports 1, 3 and 5, and a solve
-// under a budget reports every depth. A multi-PV solve steps too, and must
-// rank the same values as one that searches every depth. A four-thread
-// stepped solve, whose helpers start deeper, must return the same score, and
-// with a callback must report the target depth even when a helper completes
-// it first.
+// Checks that a stepped solve to FIXED_DEPTH_MAX_PLIES searched the depths in
+// depth_mask: 1, 2, 4 and 5, or 1, 3 and 5 when a player holds a stuck tile.
+static void assert_stepped_depths(uint32_t depth_mask, bool player_is_stuck) {
+  for (int depth = 1; depth <= FIXED_DEPTH_MAX_PLIES; depth++) {
+    const bool is_odd = (depth & 1) != 0;
+    const bool searched = depth == 1 || depth == FIXED_DEPTH_MAX_PLIES ||
+                          is_odd == player_is_stuck;
+    assert(((depth_mask & (1U << depth)) != 0) == searched);
+  }
+}
+
+// A fixed-depth solve with no clock or budget skips depths on the way to its
+// target (it searches 1, 2, 4 for four plies; 1, 2, 4, 5 for five). At one
+// thread it must return the same score as plain iterative deepening, which a
+// movegen budget too large to run out forces, while searching fewer nodes. A
+// per-ply callback hears each depth searched: a stepped solve reports 1, 2, 4
+// and 5, and a solve under a budget reports every depth. A multi-PV solve steps
+// too, and must rank the same values as one that searches every depth. A
+// four-thread stepped solve, whose helpers start deeper, must return the same
+// score, and with a callback must report the target depth even when a helper
+// completes it first.
 static void test_fixed_depth_stepping(void) {
   Config *config = config_create_or_die("set -s1 score -s2 score");
   load_and_exec_config_or_die(config, FIXED_DEPTH_CGP);
@@ -1086,11 +1234,7 @@ static void test_fixed_depth_stepping(void) {
       solve_fixed_depth(config, FIXED_DEPTH_MAX_PLIES, 1, /*budget=*/NULL,
                         /*with_callback=*/true, &depth_mask, &nodes);
   assert(callback_score == plain_score);
-  for (int depth = 1; depth <= FIXED_DEPTH_MAX_PLIES; depth++) {
-    const bool searched =
-        depth == 1 || ((FIXED_DEPTH_MAX_PLIES - depth) & 1) == 0;
-    assert(((depth_mask & (1U << depth)) != 0) == searched);
-  }
+  assert_stepped_depths(depth_mask, /*player_is_stuck=*/false);
   MovegenBudget callback_budget;
   movegen_budget_init(&callback_budget, UINT64_MAX);
   const int budget_callback_score =
@@ -1104,7 +1248,8 @@ static void test_fixed_depth_stepping(void) {
   MovegenBudget top_k_budget;
   movegen_budget_init(&top_k_budget, UINT64_MAX);
   (void)solve_fixed_depth_top_k(config, FIXED_DEPTH_MAX_PLIES, 1,
-                                FIXED_DEPTH_TOP_K, &top_k_budget,
+                                FIXED_DEPTH_TOP_K, /*time_limit=*/0.0,
+                                &top_k_budget,
                                 /*with_callback=*/true, &depth_mask, &nodes);
   assert(endgame_results_get_num_pvs(endgame_results) == FIXED_DEPTH_TOP_K);
   int32_t every_depth_values[FIXED_DEPTH_TOP_K];
@@ -1113,13 +1258,10 @@ static void test_fixed_depth_stepping(void) {
         endgame_results_get_multi_pvs(endgame_results)[pv_idx].score;
   }
   (void)solve_fixed_depth_top_k(config, FIXED_DEPTH_MAX_PLIES, 1,
-                                FIXED_DEPTH_TOP_K, /*budget=*/NULL,
+                                FIXED_DEPTH_TOP_K, /*time_limit=*/0.0,
+                                /*budget=*/NULL,
                                 /*with_callback=*/true, &depth_mask, &nodes);
-  for (int depth = 1; depth <= FIXED_DEPTH_MAX_PLIES; depth++) {
-    const bool searched =
-        depth == 1 || ((FIXED_DEPTH_MAX_PLIES - depth) & 1) == 0;
-    assert(((depth_mask & (1U << depth)) != 0) == searched);
-  }
+  assert_stepped_depths(depth_mask, /*player_is_stuck=*/false);
   assert(endgame_results_get_num_pvs(endgame_results) == FIXED_DEPTH_TOP_K);
   for (int pv_idx = 0; pv_idx < FIXED_DEPTH_TOP_K; pv_idx++) {
     assert(endgame_results_get_multi_pvs(endgame_results)[pv_idx].score ==
@@ -1134,6 +1276,44 @@ static void test_fixed_depth_stepping(void) {
       /*with_callback=*/true, &depth_mask, &nodes);
   assert(threaded_callback_score == plain_score);
   assert((depth_mask & (1U << FIXED_DEPTH_MAX_PLIES)) != 0);
+  const char *const stuck_cgps[] = {FIXED_DEPTH_OPP_STUCK_CGP,
+                                    FIXED_DEPTH_MOVER_STUCK_CGP};
+  for (int cgp_idx = 0; cgp_idx < 2; cgp_idx++) {
+    load_and_exec_config_or_die(config, stuck_cgps[cgp_idx]);
+    (void)solve_fixed_depth(config, FIXED_DEPTH_MAX_PLIES, 1, /*budget=*/NULL,
+                            /*with_callback=*/true, &depth_mask, &nodes);
+    assert_stepped_depths(depth_mask, /*player_is_stuck=*/true);
+  }
+  config_destroy(config);
+}
+
+// A solve under a time limit, here one it can't reach, skips the same depths as
+// one without, unless a player holds a stuck tile: then it searches every
+// depth, to have the last that finishes in time.
+static void test_timed_solve_depths(void) {
+  Config *config = config_create_or_die("set -s1 score -s2 score");
+  const char *const cgps[] = {FIXED_DEPTH_CGP, FIXED_DEPTH_OPP_STUCK_CGP,
+                              FIXED_DEPTH_MOVER_STUCK_CGP};
+  for (int cgp_idx = 0; cgp_idx < 3; cgp_idx++) {
+    load_and_exec_config_or_die(config, cgps[cgp_idx]);
+    uint32_t depth_mask;
+    uint64_t nodes;
+    const int fixed_score =
+        solve_fixed_depth(config, FIXED_DEPTH_MAX_PLIES, 1, /*budget=*/NULL,
+                          /*with_callback=*/false, &depth_mask, &nodes);
+    const int timed_score = solve_fixed_depth_top_k(
+        config, FIXED_DEPTH_MAX_PLIES, 1, /*num_top_moves=*/1,
+        TIMED_DEPTHS_SECONDS, /*budget=*/NULL, /*with_callback=*/true,
+        &depth_mask, &nodes);
+    assert(timed_score == fixed_score);
+    if (cgp_idx == 0) {
+      assert_stepped_depths(depth_mask, /*player_is_stuck=*/false);
+    } else {
+      for (int depth = 1; depth <= FIXED_DEPTH_MAX_PLIES; depth++) {
+        assert((depth_mask & (1U << depth)) != 0);
+      }
+    }
+  }
   config_destroy(config);
 }
 
@@ -1181,11 +1361,7 @@ static void test_keep_one_tile_bound(void) {
     const char *cgp;
     int value;
   } cases[] = {
-      {"cgp "
-       "OUTREmER4DZO/EPEE3E1MOVIE1/2MAInSTAY2VAN/HEEL3R2FUEL1/7A7/"
-       "5CRINGINGS1/4L2N5A1/2AXOIDS3WINY/2BUB8T1/4UH7E1/4LI7R1/3DEN7OK/"
-       "2JO1D8A/2OI10F/COTTA9S AIRT/GPQW 469/454 0 -lex CSW21",
-       57},
+      {FIXED_DEPTH_OPP_STUCK_CGP, 57},
       {"cgp "
        "15/12B2/6INTRADOS1/2RETINUE3A2/10DATO1/9KALIF1/7WAY2E2/VOE3FEM6/"
        "2ZE1VEXILS4/1QIN2HERON4/TANTrUM2BY4/1PEE1GEO7/1I1R3PHATIC2/"
@@ -1343,12 +1519,12 @@ void test_endgame_pass_transposition_depth(void) {
 // solves meet such bounds when a helper stores one, and the displayed line
 // then showed a "|" partway through a line the solve had proven to the end of
 // the game. This plants such a bound: it solves once, turns the line's entry
-// two moves in into a bound of type bound_flag at the same value, whose move
-// is a pass, and solves again. The search's line now stops short, and the
+// bound_move_idx moves in into a lower bound at the same value, whose move is a
+// pass, and solves again. The search's line now stops short, and the
 // displayed line must still be searched to the end of the game.
 static void assert_display_completes_short_pv(int plies,
                                               bool forced_pass_bypass,
-                                              int bound_flag,
+                                              int bound_move_idx,
                                               bool incremental_movegen) {
   // From cross-tables annotated game 35333: the opponent is stuck with the J,
   // and the player on turn plays EEFL one tile at a time.
@@ -1388,10 +1564,12 @@ static void assert_display_completes_short_pv(int plies,
   assert(solved_line.num_moves == line_length);
   assert(solved_line.negamax_depth == line_length);
 
-  // The player on turn again, after 7A E(AN) and the opponent's pass.
+  // The player on turn again, after its play and the opponent's pass, or two of
+  // each.
+  assert(bound_move_idx % 2 == 0);
   const int solving_player = game_get_player_on_turn_index(game);
   Game *line_game = game_duplicate(game);
-  for (int move_idx = 0; move_idx < 2; move_idx++) {
+  for (int move_idx = 0; move_idx < bound_move_idx; move_idx++) {
     Move move;
     small_move_to_move(&move, &solved_line.moves[move_idx],
                        game_get_board(line_game));
@@ -1404,13 +1582,12 @@ static void assert_display_completes_short_pv(int plies,
       /*their_turn=*/false, game_get_consecutive_scoreless_turns(line_game));
   game_destroy(line_game);
   const TTEntry line_entry = transposition_table_lookup(tt, node_key);
-  assert(ttentry_flag(line_entry) == TT_EXACT);
+  assert(ttentry_valid(line_entry));
   SmallMove pass;
   small_move_set_as_pass(&pass);
   const TTEntry planted_bound = {
       .score = ttentry_score(line_entry),
-      .flag_and_depth =
-          (uint8_t)((bound_flag << 6) + ttentry_depth(line_entry)),
+      .flag_and_depth = (uint8_t)((TT_LOWER << 6) + ttentry_depth(line_entry)),
       .tiny_move = pass.tiny_move};
   transposition_table_store(tt, node_key, planted_bound);
 
@@ -1436,20 +1613,24 @@ static void assert_display_completes_short_pv(int plies,
 }
 
 static void test_display_completes_short_pv(void) {
-  assert_display_completes_short_pv(10, /*forced_pass_bypass=*/false, TT_LOWER,
+  assert_display_completes_short_pv(10, /*forced_pass_bypass=*/false,
+                                    /*bound_move_idx=*/2,
                                     /*incremental_movegen=*/false);
   // The search from partway down the line cannot derive its move lists from
   // lists the walk down the line never built.
-  assert_display_completes_short_pv(10, /*forced_pass_bypass=*/false, TT_LOWER,
+  assert_display_completes_short_pv(10, /*forced_pass_bypass=*/false,
+                                    /*bound_move_idx=*/2,
                                     /*incremental_movegen=*/true);
   // With the bypass, the opponent's passes are forced and spend no ply, so
-  // four plies search the whole game. An upper bound cuts the line after
-  // 7A E(AN), pass, A6 E(ECHING): three moves, but two plies, so the search
-  // from there has two plies left. Counting the pass as a ply would leave it
-  // one, which stops at A5 L(EECHING).
-  assert_display_completes_short_pv(4, /*forced_pass_bypass=*/true, TT_UPPER,
+  // four plies search the whole game. A bound two moves later cuts the line
+  // after 7A E(AN), pass, A6 E(ECHING), pass, A5 L(EECHING): five moves, but
+  // three plies, so the search from there has a ply left. Counting the passes
+  // as plies would leave it none.
+  assert_display_completes_short_pv(4, /*forced_pass_bypass=*/true,
+                                    /*bound_move_idx=*/4,
                                     /*incremental_movegen=*/false);
-  assert_display_completes_short_pv(4, /*forced_pass_bypass=*/true, TT_UPPER,
+  assert_display_completes_short_pv(4, /*forced_pass_bypass=*/true,
+                                    /*bound_move_idx=*/4,
                                     /*incremental_movegen=*/true);
 }
 
@@ -2993,6 +3174,7 @@ void test_endgame(void) {
   test_ctx_reuse();
   test_exhausted_tree_stops_early();
   test_fixed_depth_stepping();
+  test_timed_solve_depths();
   test_fixed_depth_budget_keeps_every_depth();
   test_keep_one_tile_bound();
   test_display_completes_short_pv();
@@ -3221,5 +3403,111 @@ void test_endgame_outplay_zobrist_overflow(void) {
 
   error_stack_destroy(error_stack);
   endgame_ctx_destroy(endgame_ctx);
+  config_destroy(config);
+}
+
+enum {
+  SHARED_LEXICA_TEST_NUM_CTXS = 2, // one that shares and one that does not
+  SHARED_LEXICA_TEST_PLIES = 3,
+};
+
+// Solves `game` in both contexts and requires the same search of each. Returns
+// the move found.
+static SmallMove shared_lexica_test_solve(const Config *config, Game *game,
+                                          EndgameCtx **ctxs) {
+  int32_t values[SHARED_LEXICA_TEST_NUM_CTXS];
+  uint64_t moves[SHARED_LEXICA_TEST_NUM_CTXS];
+  uint64_t nodes[SHARED_LEXICA_TEST_NUM_CTXS];
+  EndgameResults *results = config_get_endgame_results(config);
+  SmallMove best_move = {0};
+  for (int ctx_idx = 0; ctx_idx < SHARED_LEXICA_TEST_NUM_CTXS; ctx_idx++) {
+    EndgameArgs args = {0};
+    args.thread_control = config_get_thread_control(config);
+    args.game = game;
+    args.plies = SHARED_LEXICA_TEST_PLIES;
+    args.tt_fraction_of_mem = 0.0001;
+    args.initial_small_move_arena_size = DEFAULT_INITIAL_SMALL_MOVE_ARENA_SIZE;
+    args.num_threads = 1;
+    args.max_workers = 1;
+    args.use_heuristics = true;
+    args.forced_pass_bypass = true;
+    args.num_top_moves = 1;
+    args.seed = 42;
+    // As PEG's leaves are solved. Lanes' plays are remembered only when move
+    // generation is incremental.
+    args.static_leaf_playouts = true;
+    args.incremental_movegen = true;
+    args.solves_share_lexica = ctx_idx == 1;
+    if (ctxs[ctx_idx] != NULL) {
+      // The table is not what is tested, so neither context gets its help.
+      endgame_ctx_clear_transposition_table(ctxs[ctx_idx]);
+    }
+    endgame_results_reset(results);
+    endgame_solve_inline(&ctxs[ctx_idx], &args, results);
+    const PVLine *line =
+        endgame_results_get_pvline(results, ENDGAME_RESULT_BEST);
+    values[ctx_idx] = line->score;
+    best_move = line->moves[0];
+    moves[ctx_idx] = best_move.tiny_move;
+    nodes[ctx_idx] = endgame_ctx_get_nodes_searched(ctxs[ctx_idx]);
+  }
+  assert(values[0] == values[1]);
+  assert(moves[0] == moves[1]);
+  assert(nodes[0] == nodes[1]);
+  return best_move;
+}
+
+// A context whose solves share what they learn of the best plays in a lane
+// (EndgameArgs.solves_share_lexica) searches each of a run of related endgames
+// exactly as one that starts each afresh. These are the endgames of a
+// pre-endgame: the player on turn draws each of the tiles unseen in turn, which
+// leaves the opponent another rack, and so another bonus for going out. Each is
+// solved again after its best play, with fewer tiles left to prune the lexicon
+// to.
+void test_endgame_solves_share_lexica(void) {
+  const char *const cgps[] = {FIXED_DEPTH_CGP, FIXED_DEPTH_OPP_STUCK_CGP,
+                              FIXED_DEPTH_MOVER_STUCK_CGP};
+  Config *config = config_create_or_die("set -s1 equity -s2 equity -threads 1");
+  for (size_t cgp_idx = 0; cgp_idx < sizeof(cgps) / sizeof(cgps[0]);
+       cgp_idx++) {
+    load_and_exec_config_or_die(config, cgps[cgp_idx]);
+    // Fresh for each position, as their lexica differ.
+    EndgameCtx *ctxs[SHARED_LEXICA_TEST_NUM_CTXS] = {NULL};
+    const Game *start = config_get_game(config);
+    const int on_turn = game_get_player_on_turn_index(start);
+    const Rack *start_rack = player_get_rack(game_get_player(start, on_turn));
+    const Rack *start_opp_rack =
+        player_get_rack(game_get_player(start, 1 - on_turn));
+    const int ld_size = ld_get_size(game_get_ld(start));
+    // The tile the player on turn drew, to put back among the unseen.
+    MachineLetter given_ml = 0;
+    while (rack_get_letter(start_rack, given_ml) == 0) {
+      given_ml++;
+    }
+    for (int drawn_ml = 0; drawn_ml < ld_size; drawn_ml++) {
+      if (rack_get_letter(start_opp_rack, (MachineLetter)drawn_ml) == 0 &&
+          drawn_ml != given_ml) {
+        continue;
+      }
+      Game *game = game_duplicate(start);
+      Rack *rack = player_get_rack(game_get_player(game, on_turn));
+      Rack *opp_rack = player_get_rack(game_get_player(game, 1 - on_turn));
+      rack_take_letter(rack, given_ml);
+      rack_add_letter(opp_rack, given_ml);
+      rack_take_letter(opp_rack, (MachineLetter)drawn_ml);
+      rack_add_letter(rack, (MachineLetter)drawn_ml);
+      while (game_get_game_end_reason(game) == GAME_END_REASON_NONE) {
+        const SmallMove best_move =
+            shared_lexica_test_solve(config, game, ctxs);
+        Move move;
+        small_move_to_move(&move, &best_move, game_get_board(game));
+        play_move(&move, game, NULL);
+      }
+      game_destroy(game);
+    }
+    for (int ctx_idx = 0; ctx_idx < SHARED_LEXICA_TEST_NUM_CTXS; ctx_idx++) {
+      endgame_ctx_destroy(ctxs[ctx_idx]);
+    }
+  }
   config_destroy(config);
 }

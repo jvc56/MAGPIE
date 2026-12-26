@@ -26,6 +26,10 @@ const PAGE = `<!DOCTYPE html>
 const frames = (page) =>
   page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 
+// A phone has no wheel, and Playwright's mobile WebKit sends none.
+test.skip(({ browserName, isMobile }) => browserName === "webkit" && isMobile,
+  "no mouse wheel in mobile WebKit");
+
 test.beforeEach(async ({ page }) => {
   await page.setContent(PAGE);
   await page.addScriptTag({ path: script });

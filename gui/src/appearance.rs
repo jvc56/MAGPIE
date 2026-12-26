@@ -172,15 +172,18 @@ pub fn heat_ends(colors: &BTreeMap<String, String>) -> (String, String) {
     )
 }
 
-/// The board's empty squares' fills, by bonus class (none, tw, dw, tl, dl),
-/// in the dark theme and then the light: assets/main.css's `--square`,
-/// `--tw`, `--dw`, `--tl` and `--dl`, which a test holds these to.
-pub const SQUARE_FILLS: [(&str, [&str; 2]); 5] = [
+/// The board's empty squares' fills, by bonus class (none, tw, dw, tl, dl,
+/// qw, ql), in the dark theme and then the light: assets/main.css's
+/// `--square`, `--tw`, `--dw`, `--tl`, `--dl`, `--qw` and `--ql`, which a
+/// test holds these to. No tile heats a brick.
+pub const SQUARE_FILLS: [(&str, [&str; 2]); 7] = [
     ("", ["#262a34", "#e3e6ec"]),
     ("tw", ["#4a2a2f", "#f6d9d9"]),
     ("dw", ["#43283b", "#f2dbe5"]),
     ("tl", ["#22344f", "#d9e4f5"]),
     ("dl", ["#213e4b", "#d5e8ef"]),
+    ("qw", ["#4d3a1e", "#f7e4c4"]),
+    ("ql", ["#312b57", "#e1dcf8"]),
 ];
 
 /// How much of a heated square's color is the heat's: the rest is its own

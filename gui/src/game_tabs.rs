@@ -580,10 +580,7 @@ impl AppState {
                         tabs.unopenable.push(id);
                     }
                     drop(tabs);
-                    self.report(tr!(
-                        "Couldn't open this tab's game again: {error}. The tab keeps it.",
-                        error
-                    ));
+                    self.report(tr!("Couldn't open this tab's game again: {error}.", error));
                     return;
                 }
             };
@@ -1052,11 +1049,11 @@ impl AppState {
                     _ => None,
                 })
                 .flat_map(|record| {
-                    let lexicon = record.lexicon.clone();
+                    let rules = record.rules_key();
                     record
                         .positions
                         .iter()
-                        .map(|position| format!("{lexicon}|{}|", position.cgp))
+                        .map(|position| format!("{rules}|{}|", position.cgp))
                         .collect::<Vec<_>>()
                 })
                 .collect()

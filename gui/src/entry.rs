@@ -6,7 +6,9 @@
 use crate::state::{AppState, Dialog};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use magpie_client::types::{join_letters, placement_text, split_letters, Direction, Distribution};
+use magpie_client::types::{
+    join_letters, placement_text, split_letters, Direction, Distribution, Position,
+};
 use serde::Deserialize;
 
 /// The tiles a rack holds.
@@ -167,6 +169,34 @@ pub fn rack_characters(text: &str, distribution: Option<&Distribution>) -> Strin
         .collect()
 }
 
+/// What a random rack is drawn from: the tiles of `leave` the player can
+/// hold, and the tiles left to fill the rack with. Neither has the tiles
+/// `known` to be on the opponent's rack, which the engine keeps there.
+fn rack_pool(
+    distribution: &Distribution,
+    position: &Position,
+    leave: Vec<String>,
+    known: &[String],
+) -> (Vec<String>, Vec<String>) {
+    let mut pool: Vec<String> = distribution
+        .unseen(position, known)
+        .into_iter()
+        .flat_map(|(letter, count)| std::iter::repeat_n(letter, count as usize))
+        .collect();
+    let mut kept = leave;
+    kept.retain(|letter| {
+        let shown = magpie_client::types::display_letter(letter).to_uppercase();
+        match pool.iter().position(|unseen| *unseen == shown) {
+            Some(index) => {
+                pool.remove(index);
+                true
+            }
+            None => false,
+        }
+    });
+    (kept, pool)
+}
+
 /// `count` different indices below `len` (all of them, when there are
 /// fewer), drawn from `seed`, in increasing order.
 fn random_picks(len: usize, count: usize, seed: u64) -> Vec<usize> {
@@ -235,6 +265,11 @@ pub struct DraftTile {
     pub col: usize,
     /// The letter it plays: upper case, or a blank's letter in lower case.
     pub letter: String,
+    /// The rack tile it came from, by its place in `rack_letters`, when it
+    /// was tapped or dragged from the rack: the rack shows the others,
+    /// not the first of its letter. A typed tile is the first of its
+    /// letter left.
+    pub from: Option<usize>,
 }
 
 impl DraftTile {
@@ -267,6 +302,8 @@ pub struct PendingBlank {
     pub row: usize,
     pub col: usize,
     pub blank: bool,
+    /// The rack tile a blank came from (DraftTile::from).
+    pub from: Option<usize>,
 }
 
 impl AppState {
@@ -279,26 +316,65 @@ impl AppState {
     /// The rack tiles still to play, in their shown order: the rack minus
     /// the draft's tiles.
     pub fn remaining_rack(&self) -> Vec<String> {
-        let mut letters = self.rack_letters();
-        for tile in self.draft.read().iter() {
-            let used = tile.rack_letter();
-            if let Some(index) = letters.iter().position(|letter| *letter == used) {
-                letters.remove(index);
+        let letters = self.rack_letters();
+        self.remaining_places(&letters)
+            .into_iter()
+            .map(|index| letters[index].clone())
+            .collect()
+    }
+
+    /// The places in `letters` (`rack_letters`) of the tiles still to play:
+    /// each tile put down takes the rack tile it came from, and a typed one
+    /// the first of its letter left.
+    fn remaining_places(&self, letters: &[String]) -> Vec<usize> {
+        let draft = self.draft.read();
+        let mut left = vec![true; letters.len()];
+        let mut taken = vec![false; draft.len()];
+        for (tile_idx, tile) in draft.iter().enumerate() {
+            let own = tile.from.filter(|&from| {
+                left.get(from) == Some(&true) && letters[from] == tile.rack_letter()
+            });
+            if let Some(from) = own {
+                left[from] = false;
+                taken[tile_idx] = true;
             }
         }
-        letters
+        for (tile_idx, tile) in draft.iter().enumerate() {
+            if taken[tile_idx] {
+                continue;
+            }
+            let used = tile.rack_letter();
+            if let Some(index) =
+                (0..letters.len()).find(|&index| left[index] && letters[index] == used)
+            {
+                left[index] = false;
+            }
+        }
+        (0..letters.len()).filter(|&index| left[index]).collect()
     }
 
     /// The tiles the rack shows: those still to play, and with nothing put
     /// down, less the tiles of the selected move the board shows, which
-    /// come from the rack as tiles put down do.
+    /// come from the rack as tiles put down do. A threat's tiles are the
+    /// opponent's, so the rack keeps its own.
     pub fn rack_shown(&self) -> Vec<String> {
-        let mut letters = self.remaining_rack();
-        if !self.draft.read().is_empty() || !self.rack_known() {
-            return letters;
+        let letters = self.rack_letters();
+        self.shown_places(&letters)
+            .into_iter()
+            .map(|index| letters[index].clone())
+            .collect()
+    }
+
+    /// The places in `letters` (`rack_letters`) of the tiles the rack
+    /// shows, in order (rack_shown).
+    fn shown_places(&self, letters: &[String]) -> Vec<usize> {
+        let mut shown = self.remaining_places(letters);
+        let threats_shown = *self.analysis_tab.read() == crate::tabs::EngineTab::Threats;
+        if threats_shown || !self.draft.read().is_empty() || !self.rack_known() {
+            return shown;
         }
         let Some(choice) = self.selected_choice() else {
-            return letters;
+            return shown;
         };
         for (_, _, letter) in choice.mv.placed_tiles() {
             let used = if letter.chars().any(char::is_lowercase) {
@@ -306,13 +382,30 @@ impl AppState {
             } else {
                 letter.to_string()
             };
-            if let Some(index) = letters.iter().position(|each| {
-                *each == used || magpie_client::types::display_letter(each) == used
+            if let Some(at) = shown.iter().position(|&index| {
+                letters[index] == used
+                    || magpie_client::types::display_letter(&letters[index]) == used
             }) {
-                letters.remove(index);
+                shown.remove(at);
             }
         }
-        letters
+        shown
+    }
+
+    /// The place in `rack_letters` of the tile the rack shows at `shown`.
+    fn rack_place(&self, shown: usize) -> Option<usize> {
+        let letters = self.rack_letters();
+        self.shown_places(&letters).get(shown).copied()
+    }
+
+    /// Whether the square is a brick, which ends a word as the board's edge
+    /// does.
+    fn is_brick(&self, row: usize, col: usize) -> bool {
+        self.record
+            .read()
+            .as_ref()
+            .and_then(|record| Some(record.layout.as_ref()?.is_open(row, col)))
+            .is_some_and(|open| !open)
     }
 
     fn square_is_open(&self, row: usize, col: usize) -> bool {
@@ -322,6 +415,7 @@ impl AppState {
         row < position.dim()
             && col < position.dim()
             && position.tile(row, col).is_none()
+            && !self.is_brick(row, col)
             && !self
                 .draft
                 .read()
@@ -366,14 +460,24 @@ impl AppState {
             self.return_tiles();
             return true;
         }
-        let previewed = self
-            .selected_choice()
-            .is_some_and(|choice| !choice.mv.placed_tiles().is_empty());
+        let previewed = self.previews_tiles();
         if previewed {
             self.selected.set(None);
             self.picked.set(Vec::new());
         }
         previewed
+    }
+
+    /// Whether the board shows the selected play's tiles, as one entered in
+    /// the Moves list.
+    fn previews_tiles(&self) -> bool {
+        self.selected_choice()
+            .is_some_and(|choice| !choice.mv.placed_tiles().is_empty())
+    }
+
+    /// Whether there are tiles on the board for `recall_tiles` to take back.
+    pub fn has_tiles_to_recall(&self) -> bool {
+        !self.draft.read().is_empty() || self.previews_tiles()
     }
 
     /// Takes every tile put down back to the rack, and empties the move
@@ -480,7 +584,8 @@ impl AppState {
     }
 
     /// Draws a random rack from the tiles not on the board (the bag and the
-    /// other rack), in alphabetical order; the shown tab then analyzes it.
+    /// other rack, less the tiles the opponent is known to hold from a phony
+    /// they took back), in alphabetical order; the shown tab then analyzes it.
     pub fn draw_random_rack(self) {
         self.draw_rack_keeping(false);
     }
@@ -512,11 +617,8 @@ impl AppState {
         } else {
             Vec::new()
         };
-        let pool: Vec<String> = distribution
-            .unseen(&position, &leave)
-            .into_iter()
-            .flat_map(|(letter, count)| std::iter::repeat_n(letter, count as usize))
-            .collect();
+        let known = split_letters(&self.known_opponent_rack());
+        let (leave, pool) = rack_pool(&distribution, &position, leave, &known);
         let seed = u64::from(crate::platform::random_seed());
         let wanted = RACK_TILES.saturating_sub(leave.len());
         let mut tiles = leave;
@@ -537,11 +639,18 @@ impl AppState {
     }
 
     /// Puts down `letter` (a blank's in lower case) on an open square.
-    fn put(mut self, row: usize, col: usize, letter: String) {
+    /// Puts `letter` on the square, from the rack tile at `from` (its
+    /// place in `rack_letters`), or typed.
+    fn put(mut self, row: usize, col: usize, letter: String, from: Option<usize>) {
         if !self.square_is_open(row, col) {
             return;
         }
-        self.draft.write().push(DraftTile { row, col, letter });
+        self.draft.write().push(DraftTile {
+            row,
+            col,
+            letter,
+            from,
+        });
         self.show_draft();
     }
 
@@ -745,11 +854,13 @@ impl AppState {
         }
         let held = self.held_tile();
         if let Some(HeldTile { letter, index }) = held {
+            // The tile picked, not the first of its letter.
+            let from = self.rack_place(index);
             self.drop_pick(index);
             if letter == "?" {
-                self.ask_blank(row, col);
+                self.ask_blank(row, col, from);
             } else {
-                self.put(row, col, letter);
+                self.put(row, col, letter, from);
             }
             return;
         }
@@ -775,11 +886,12 @@ impl AppState {
         self.show_draft();
     }
 
-    fn ask_blank(mut self, row: usize, col: usize) {
+    fn ask_blank(mut self, row: usize, col: usize, from: Option<usize>) {
         self.blank_pending.set(Some(PendingBlank {
             row,
             col,
             blank: true,
+            from,
         }));
         self.dialog.set(Some(Dialog::BlankPicker));
     }
@@ -799,6 +911,7 @@ impl AppState {
             row: cursor.row,
             col: cursor.col,
             blank: false,
+            from: None,
         }));
         self.dialog.set(Some(Dialog::LetterPicker));
     }
@@ -836,13 +949,17 @@ impl AppState {
                 if !self.square_is_open(row, col) {
                     return;
                 }
+                // The tile dragged, not the first of its letter.
+                let from = index
+                    .as_u64()
+                    .and_then(|index| self.rack_place(index as usize));
                 if let Some(index) = index.as_u64() {
                     self.drop_pick(index as usize);
                 }
                 if letter == "?" {
-                    self.ask_blank(row, col);
+                    self.ask_blank(row, col, from);
                 } else {
-                    self.put(row, col, letter);
+                    self.put(row, col, letter, from);
                 }
             }
             (
@@ -888,14 +1005,16 @@ impl AppState {
                 row,
                 col,
                 blank: true,
+                from,
             }) => {
-                self.put(row, col, letter.to_lowercase());
+                self.put(row, col, letter.to_lowercase(), from);
                 self.advance_typing_from(row, col);
             }
             Some(PendingBlank {
                 row,
                 col,
                 blank: false,
+                ..
             }) => self.type_tile(row, col, letter.to_uppercase(), false),
             None => {}
         }
@@ -920,7 +1039,7 @@ impl AppState {
                 Direction::Horizontal => next_col += 1,
                 Direction::Vertical => next_row += 1,
             }
-            if next_row >= dim || next_col >= dim {
+            if next_row >= dim || next_col >= dim || self.is_brick(next_row, next_col) {
                 self.typing.set(None);
                 return;
             }
@@ -973,6 +1092,9 @@ impl AppState {
                 return;
             };
             (row, col) = (back_row, back_col);
+            if self.is_brick(row, col) {
+                return;
+            }
             if self.square_is_open(row, col) {
                 self.typing.set(Some(TypingCursor { row, col, ..cursor }));
                 return;
@@ -1069,7 +1191,7 @@ impl AppState {
             return false;
         };
         if typed == '?' {
-            self.ask_blank(cursor.row, cursor.col);
+            self.ask_blank(cursor.row, cursor.col, None);
             return true;
         }
         if !typed.is_alphabetic() {
@@ -1116,7 +1238,7 @@ impl AppState {
                 return;
             }
         };
-        self.put(row, col, letter);
+        self.put(row, col, letter, None);
         self.advance_typing_from(row, col);
     }
 
@@ -1216,6 +1338,31 @@ mod tests {
             assert_eq!(picked(&state), [0]);
             state.shuffle_rack();
             assert!(state.held_tiles().is_empty());
+        });
+    }
+
+    /// A tile put down leaves the rack from where it was: of two E's, the
+    /// second put down leaves the first in its place, and a reorder after
+    /// keeps the tile put down its own.
+    #[test]
+    fn a_tile_put_down_is_the_one_tapped() {
+        with_state(|mut state| {
+            state
+                .record
+                .set(Some(crate::score_edit::tests::record(&[[0, 0]])));
+            state.rack.set("EAE".into());
+            state
+                .rack_order
+                .set(vec!["E".into(), "A".into(), "E".into()]);
+            state.tap_rack_tile(2, "E".into());
+            state.tap_square(7, 7);
+            assert_eq!(state.draft.read()[0].from, Some(2));
+            assert_eq!(state.rack_shown(), ["E", "A"]);
+            assert_eq!(state.remaining_places(&state.rack_letters()), [0, 1]);
+            // Moving the A before the E left: the tile put down stays the
+            // last E's.
+            assert_eq!(state.move_rack_tile(1, 0), Some(0));
+            assert_eq!(state.rack_shown(), ["A", "E"]);
         });
     }
 
@@ -1381,6 +1528,71 @@ mod tests {
             state.play.set(None);
             state.edit_rack("UGRAUPE");
             assert_eq!(*state.rack.peek(), "UGRAUPE");
+        });
+    }
+
+    /// Drawn with a tile the opponent is known to hold, the rack was refused
+    /// by the engine ("rack 'FGIILRS' is not available in the bag").
+    #[test]
+    fn a_random_rack_leaves_the_opponent_the_tiles_they_showed() {
+        with_state(|mut state| {
+            // Two of each letter: 24 tiles, 22 of them not the opponent's.
+            state.distribution.set(Some(catalan()));
+            let mut record = crate::score_edit::tests::record(&[[0, 0]]);
+            record.positions[0].known = [String::new(), "AA".into()];
+            state.record.set(Some(record));
+            for _ in 0..50 {
+                state.draw_random_rack();
+                let rack = state.rack.peek().clone();
+                assert_eq!(super::split_letters(&rack).len(), 7, "{rack}");
+                assert!(!rack.contains('A'), "{rack}");
+            }
+            // What was kept stays, less what can't be.
+            let position = state.position().unwrap();
+            let letters = |text: &str| super::split_letters(text);
+            let (leave, pool) =
+                super::rack_pool(&catalan(), &position, letters("AEE?"), &letters("A"));
+            assert_eq!(leave, ["A", "E", "E", "?"]);
+            assert!(!pool.iter().any(|letter| letter == "A" || letter == "E"));
+            assert_eq!(pool.len(), 24 - 1 - 4);
+            let (leave, _) = super::rack_pool(&catalan(), &position, letters("AE"), &letters("AA"));
+            assert_eq!(leave, ["E"]);
+        });
+    }
+
+    /// Both players' random racks can have a letter's last tile. Once one
+    /// played it, the other, having kept theirs, was dealt it again, for the
+    /// engine to refuse ("rack 'AEEKNQX' is not available in the bag").
+    #[test]
+    fn a_random_rack_drops_a_kept_tile_the_other_player_played() {
+        with_state(|_| {
+            let position = super::Position::from_cgp("NYNYEA/6/6/6/6/6 / 0/0 0", 0, None);
+            let position = position.unwrap();
+            let letters = |text: &str| super::split_letters(text);
+            let on_board: Vec<String> = position.board_letters().map(str::to_string).collect();
+            assert!(on_board.iter().any(|letter| letter == "E"), "{on_board:?}");
+            let (leave, pool) = super::rack_pool(&catalan(), &position, letters("AEE?"), &[]);
+            assert_eq!(leave, ["A", "E", "?"]);
+            assert!(!pool.iter().any(|letter| letter == "A" || letter == "E"));
+        });
+    }
+
+    /// The selected play's tiles come off the rack, but not a threat's,
+    /// which are the opponent's.
+    #[test]
+    fn a_threat_leaves_the_rack_whole() {
+        with_state(|mut state| {
+            state
+                .record
+                .set(Some(crate::score_edit::tests::record(&[[0, 0]])));
+            state.rack.set("AET".into());
+            let mut threat = crate::annotation::tests::sim_play("8H AT", 4, 0.5, 4.0, 1);
+            threat.mv.tiles = vec!["A".into(), "T".into()];
+            state.choices.set(vec![threat]);
+            state.selected.set(Some(0));
+            assert_eq!(state.rack_shown(), ["E"]);
+            state.analysis_tab.set(crate::tabs::EngineTab::Threats);
+            assert_eq!(state.rack_shown(), ["A", "E", "T"]);
         });
     }
 

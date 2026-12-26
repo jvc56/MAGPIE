@@ -12,6 +12,7 @@
 #include "bai_logger.h"
 #include "inference.h"
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -26,6 +27,10 @@ typedef struct RandomVariables RandomVariables;
 // that steered their last sim: none once a sim goes without the census, which
 // releases it.
 uint64_t rv_sim_census_rollout_held_bytes(const RandomVariables *rvs);
+
+// Whether the rollouts of a sim's random variables look words up in a view of
+// the players' wordmap (see rollout_wmp.h).
+bool rv_sim_has_rollout_wmp_view(const RandomVariables *rvs);
 
 typedef enum {
   RANDOM_VARIABLES_UNIFORM,
@@ -63,6 +68,12 @@ typedef struct RandomVariablesArgs {
   const double *means_and_vars;
   const SimArgs *sim_args;
   SimResults *sim_results;
+  // RANDOM_VARIABLES_SIMMED_PLAYS only: the rack the plays are made from and
+  // the known opponent rack (NULL for none), which a reset of sim_results
+  // gives it together with the plays. A NULL results_rack keeps the racks
+  // sim_results has, as a resumed sim and LAMC's search do.
+  const Rack *results_rack;
+  const Rack *results_known_opp_rack;
   // RANDOM_VARIABLES_SUBSET only: the base and the num_rvs arm indices into
   // it, which the caller owns and keeps unchanged while the view is in use.
   RandomVariables *base_rvs;
@@ -70,6 +81,13 @@ typedef struct RandomVariablesArgs {
   // RANDOM_VARIABLES_SUBSET only: where to accumulate the samples taken, or
   // NULL.
   RVSubsetStats *subset_stats;
+  // RANDOM_VARIABLES_TABLE only: whether the samples stand for a sim's, which
+  // lie in [0, 1] and share their luck between the arms at each ordinal.
+  bool table_is_sim;
+  // With table_is_sim: the weight of spread in the samples, against 1 for win%.
+  double table_spread_weight;
+  // RANDOM_VARIABLES_TABLE only: whether every arm is similar to every other.
+  bool table_arms_are_similar;
 } RandomVariablesArgs;
 
 RandomVariables *rvs_create(const RandomVariablesArgs *rvs_args);
@@ -94,12 +112,32 @@ uint64_t rvs_next_seed(RandomVariables *rvs, uint64_t k);
 // different arms at one ordinal share their luck (common random numbers).
 // Sims' samples do; the test distributions' don't.
 bool rvs_arms_share_seeds(const RandomVariables *rvs);
+// True when every sample lies in [0, 1], as sims' do.
+bool rvs_samples_are_unit(const RandomVariables *rvs);
+// The share of every sample that is its win%: 1 when that is all it is, as for
+// sims that give spread no weight, and 0 when it has none.
+double rvs_get_win_pct_weight(const RandomVariables *rvs);
 // The seed rvs_next_seed would return for arm k after `ahead` more calls,
 // without advancing it, or RVS_SEED_UNRESERVED when this kind of random
 // variable does not draw from seeds. A sample drawn with a peeked seed is the
 // sample the slot reserving that seed would produce.
 uint64_t rvs_peek_seed(RandomVariables *rvs, uint64_t k, uint64_t ahead);
 bool rvs_are_similar(RandomVariables *rvs, int i, int j);
+// Whether arm other is worth at least as much as arm k whatever is sampled. Of
+// two arms worth exactly the same, the one with the lower index counts as
+// worth more, so that an arm is never dominated by one it dominates. The
+// random variables' results keep a true answer.
+bool rvs_is_dominated_by(RandomVariables *rvs, int k, int other);
+// Whether rvs_is_dominated_by can be true for any arms.
+bool rvs_can_have_dominated_arms(const RandomVariables *rvs);
+// Whether an arm similar to the best one may be ruled out for it. A sim's
+// opening plays may not: there is time to tell them apart, and nothing on the
+// board to make them alike.
+bool rvs_can_prune_similar(const RandomVariables *rvs);
+// Records in the results whether arm k was ruled out for being similar to the
+// best arm.
+void rvs_set_is_close_to_best(RandomVariables *rvs, int k,
+                              bool is_close_to_best);
 uint64_t rvs_get_num_rvs(const RandomVariables *rvs);
 uint64_t rvs_get_total_samples(const RandomVariables *rvs);
 int rvs_get_best_arm_index(const RandomVariables *rvs);

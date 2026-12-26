@@ -14,21 +14,32 @@
 //
 // Requests:
 //   hello      -> protocol, version
-//   configure  wmp, rit ("auto", "true" or "false"), threads, inference,
-//              census, book (sims at the first move answer from the opening
+//   configure  wmp ("auto", "true" or "false"), threads, inference, census,
+//              book (sims at the first move answer from the opening
 //              book, when the lexicon has one)
 //   lexica     -> lexica: [{name, distribution, hasWordmap, wordmapSupported,
-//              hasRackInfoTable, hasOpeningBook}]
+//              hasOpeningBook}]
+//   layouts    -> layouts: [{name, start: [row, column], rows: a string of
+//              squares for each (the characters of bonus_square.h), builtIn}]
+//   saveLayout name, text (a layout file's): writes it to the first data
+//              path's layouts/, in place of any of that name
+//   deleteLayout name: deletes it from there
 //   loadedLexica -> lexica: those the game context and the analysis handle
 //              both hold, KWG and KLV for both players; neither reads those
 //              files again until it loads another lexicon
 //   distribution lexicon -> name, letters: [{letter, blank, count, score,
 //              vowel}], the blank first
+//   winPct     lexicon, spread, bag, onTurnRack, offTurnRack, change ->
+//              winPct, changedWinPct: the on-turn player's chance of winning,
+//              in percent, by the win percentage table of the lexicon's
+//              distribution, ahead by spread with those tiles in the bag and
+//              on the racks, and ahead by spread + change
 //   game       action (import, commit, note, challenge, deal, liveMove,
 //              liveChallenge, liveMoveUnchallenged: a live move whose phony
 //              stays on the board), gcg, lexicon, eventIndex, rack, move, note,
 //              cgp, seed, player, challengeRule -> result (the game's record,
-//              positions and players, as the wasm page's game actions return)
+//              positions and players, as the wasm page's game actions return,
+//              and its layout's fields when it isn't the standard board's)
 //   gcgHeader  gcg, fallbackLexicon -> lexicon, lexiconFromHeader, players
 //   fetchGcg   source (as `load` takes: a cross-tables or woogles.io id or
 //              URL, a GCG's URL, or a file) -> gcg
@@ -101,13 +112,10 @@
 //   downloadStatus -> filesDone, files, bytesDone, bytes, finished,
 //              downloadError? (nothing when there has been no download)
 //   cancelDownload -> {}: the download stops before its next file
-//   buildWordmap lexicon, table? -> started: builds the lexicon's word map
+//   buildWordmap lexicon -> started: builds the lexicon's word map
 //              from its KWG on its own thread and saves it in the first data
-//              path's lexica/, where -wmp auto finds it. With table "rit",
-//              the rack info table "<lexicon>.<lexicon>" instead, from the
-//              leaves and the word map, with no progress and no cancel, after
-//              a free-space check. One at a time.
-//   wordmapStatus -> lexicon, table, stage, completed, total, finished,
+//              path's lexica/, where -wmp auto finds it. One at a time.
+//   wordmapStatus -> lexicon, stage, completed, total, finished,
 //              buildError? (nothing when there has been no build)
 //   cancelWordmap -> {}
 //   checkReleases url -> started: fetches the release list at url (GitHub's
@@ -129,6 +137,17 @@
 //              line's status prints it), and once it is done, output and
 //              error?
 //   commandStop -> {}: the command running stops
+//   contributeStart settings (the path of a contribute settings file) -> {}:
+//              claims and runs birdtest's tasks (contribute.h) in the
+//              background, on a handle of its own, until it is stopped or the
+//              server ends the run. What it says goes to the process's error
+//              stream, as the command line's does to the terminal.
+//   contributeStatus seen? -> running, error? (why the run ended), and once
+//              one has started, task {number, name, type}?, completed and
+//              follow?: the game, pair of games or opening rack followed
+//              (task_watch_add_json). With seen, the id of what was followed
+//              last (0 for nothing yet), the next to start is followed.
+//   contributeStop -> {}: the run stops, handing its task back
 //   pause      paused -> paused (false when nothing runs). A sim, endgame,
 //              pre-endgame solve or inference pauses in place: its workers
 //              stop at their next checkpoint and keep their results; a stop or

@@ -13,9 +13,7 @@ use crate::notation::Notation;
 use crate::report::{ReportMove, ReportTurn};
 use crate::state::{AnalysisKind, AppState};
 use dioxus::prelude::*;
-use magpie_client::types::{
-    split_letters, typed_placement_squares, BoardLayout, Bonus, GameRecord,
-};
+use magpie_client::types::{split_letters, typed_placement_squares, GameRecord};
 use std::collections::{HashMap, HashSet};
 
 /// How many mistakes the Biggest mistakes list has, at most.
@@ -436,13 +434,14 @@ pub fn PlayerReport(run: FolderRun, player: String) -> Element {
     let aeql = sum(|part| part.aeql);
     let missed = sum(|part| part.missed_bingos as f64);
     let games_count = games.len();
-    // The banner's columns: each figure a game, a turn and in all.
+    // The banner's columns: each figure a game, a turn and in all, the
+    // mistake index last.
     let decimal = crate::i18n::decimal;
     let figures: Vec<(&str, String, String, String, &str)> = vec![
-        (tr!("Mistake index"), decimal(mi / count, 2), decimal(per_turn(mi), 2), decimal(mi, 2), tr!("Mistake index: 0.2 for an inaccuracy, 0.5 for a mistake, 1 for a blunder")),
         (tr!("Win % lost"), decimal(wpl / count, 2), decimal(per_turn(wpl), 2), decimal(wpl, 2), tr!("Win % lost against the best play")),
         (tr!("Equity lost"), decimal(aeql / count, 2), decimal(per_turn(aeql), 2), decimal(aeql, 1), crate::i18n::text(ADJUSTED_ABOUT)),
         (tr!("Bingos missed"), decimal(missed / count, 2), crate::i18n::percent(&format!("{:.1}", per_turn(missed) * 100.0)), decimal(missed, 0), tr!("Turns where the best play was a bingo and no bingo was played: per game, the share of turns, and in all")),
+        (tr!("Mistake index"), decimal(mi / count, 2), decimal(per_turn(mi), 2), decimal(mi, 2), tr!("Mistake index: 0.2 for an inaccuracy, 0.5 for a mistake, 1 for a blunder")),
     ];
 
     // The table's count of turns listed.
@@ -1433,7 +1432,7 @@ fn MiniBoard(record: GameRecord, event: usize, play: String, made: bool) -> Elem
             p { class: "muted small report-no-board", {tr!("The board isn't available for this turn.")} }
         };
     };
-    let layout = BoardLayout::standard();
+    let layout = record.board();
     let dim = position.dim();
     let placed: HashMap<(usize, usize), String> = typed_placement_squares(&position, &play)
         .unwrap_or_default()
@@ -1463,13 +1462,10 @@ fn MiniBoard(record: GameRecord, event: usize, play: String, made: bool) -> Elem
                 for col in 0..dim {
                     {
                         let tile = position.tile(row, col).cloned();
-                        let bonus = if dim == 15 { layout.bonus(row, col) } else { Bonus::None };
-                        let bonus_class = match bonus {
-                            Bonus::TripleWord => "tw",
-                            Bonus::DoubleWord => "dw",
-                            Bonus::TripleLetter => "tl",
-                            Bonus::DoubleLetter => "dl",
-                            Bonus::None => "",
+                        let bonus_class = if dim == layout.dim() {
+                            layout.bonus(row, col).class()
+                        } else {
+                            ""
                         };
                         let (class, letter) = if let Some(tile) = tile {
                             ("rb-sq tile".to_string(), tile.letter.clone())

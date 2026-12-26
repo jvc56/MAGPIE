@@ -219,6 +219,85 @@ pub struct CommandStatus {
     pub output: Option<String>,
 }
 
+/// How a run contributing to birdtest (`Engine::start_contributing`)
+/// stands.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContributeStatus {
+    pub running: bool,
+    /// Why the run ended, unless it was stopped or the server ended it.
+    #[serde(default)]
+    pub error: Option<String>,
+    /// The task it is on; none between tasks.
+    #[serde(default)]
+    pub task: Option<ContributeTask>,
+    /// The tasks submitted and accepted.
+    #[serde(default)]
+    pub completed: u32,
+    /// What is followed, or was last.
+    #[serde(default)]
+    pub follow: Option<FollowedWork>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContributeTask {
+    /// Counted from 1 in this run.
+    pub number: u32,
+    /// Its job's name.
+    pub name: String,
+    /// `games`, `game_pairs`, `opening_rack` or `leave_generation`.
+    #[serde(rename = "type")]
+    pub kind: String,
+}
+
+/// One game, both games of a pair, or one opening rack of a contribute
+/// run's, as far as it has got.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FollowedWork {
+    /// Another for each game, pair or rack followed.
+    pub id: u64,
+    /// The number of its task.
+    pub task: u32,
+    pub over: bool,
+    /// The game, or a pair's two; none for a rack.
+    #[serde(default)]
+    pub games: Vec<FollowedGame>,
+    /// The opening rack, the GCG of the empty board with it, which of its
+    /// task's racks it is (from 0) and of how many, and once it is over, its
+    /// best plays, the best first.
+    #[serde(default)]
+    pub rack: Option<String>,
+    #[serde(default)]
+    pub gcg: String,
+    #[serde(default)]
+    pub index: u32,
+    #[serde(default)]
+    pub count: u32,
+    #[serde(default)]
+    pub moves: Vec<FollowedPlay>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FollowedGame {
+    pub gcg: String,
+    pub over: bool,
+}
+
+/// One of an opening rack's best plays.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct FollowedPlay {
+    /// "8D STAINER", "(exch ABC)" or "(Pass)".
+    #[serde(rename = "move")]
+    pub text: String,
+    pub score: i32,
+    pub equity: f64,
+    /// In percent, when the rack was simmed.
+    #[serde(default, rename = "win_percentage")]
+    pub win_pct: Option<f64>,
+}
+
 /// How the engine's word map build is going. Its stages are the engine's
 /// (`wmp_build_stage_t`): the word list, words, blanks, double blanks and
 /// indexes, each counted in word-length groups.
@@ -226,7 +305,7 @@ pub struct CommandStatus {
 #[serde(rename_all = "camelCase")]
 pub struct WordmapStatus {
     pub lexicon: String,
-    /// `wordmap`, or `rit` for a rack info table, which reports no stages.
+    /// `wordmap`.
     #[serde(default)]
     pub table: String,
     pub stage: u32,

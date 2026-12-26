@@ -3,7 +3,6 @@
 //! the engine's heat maps (`Engine::heat_map`). It is shown when asked for,
 //! from the settings under a sim's plays, for the play selected.
 
-use crate::appearance::ColorSlot;
 use crate::state::{AnalysisKind, AppState};
 use dioxus::prelude::*;
 use magpie_client::types::HeatMap;
@@ -183,14 +182,6 @@ pub fn HeatMapChips() -> Element {
     } else {
         None
     };
-    let (low, high) = crate::appearance::heat_ends(&settings.read().colors);
-    let ramp = (0..=4)
-        .map(|stop| crate::appearance::heat_ramp(&low, &high, f64::from(stop) / 4.0))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let custom = ColorSlot::HEAT
-        .iter()
-        .any(|slot| settings.read().colors.contains_key(slot.key()));
     let mut open = use_signal(|| false);
     let expanded = *open.read();
     rsx! {
@@ -212,7 +203,7 @@ pub fn HeatMapChips() -> Element {
                 r#type: "button",
                 "aria-label": tr!("Heat map settings"),
                 "aria-expanded": expanded,
-                title: tr!("The heat map's ply, whether it counts only bingos, and its colors"),
+                title: tr!("The heat map's ply, and whether it counts only bingos"),
                 onclick: move |_| {
                     if !*open.read() {
                         settings.write().show_heat_map = true;
@@ -254,45 +245,6 @@ pub fn HeatMapChips() -> Element {
                             onchange: move |event| settings.write().heat_bingos = event.checked(),
                         }
                         {tr!("Bingos only")}
-                    }
-                }
-                // The ramp, from its low color to its high, each end a
-                // picker; under it, what the hottest square's share is.
-                div { class: "popover-row",
-                    span { class: "muted small", {tr!("Colors")} }
-                    for (slot, end) in [(ColorSlot::HeatLow, low.clone()), (ColorSlot::HeatHigh, high.clone())] {
-                        input {
-                            key: "{slot.key()}",
-                            r#type: "color",
-                            class: "heat-end",
-                            "aria-label": "{slot.label()}",
-                            title: "{slot.about()}",
-                            value: "{end}",
-                            oninput: move |event| {
-                                settings.write().colors.insert(slot.key().to_string(), event.value());
-                            },
-                        }
-                        if slot == ColorSlot::HeatLow {
-                            span {
-                                class: "heat-legend",
-                                title: tr!("Squares that the rollouts put tiles on, colored by frequency"),
-                                style: "background: linear-gradient(90deg, {ramp});",
-                            }
-                        }
-                    }
-                    button {
-                        r#type: "button",
-                        class: "small",
-                        disabled: !custom,
-                        title: tr!("The heat map's colors back to olive yellow and red"),
-                        onclick: move |_| {
-                            let mut current = settings.write();
-                            for slot in ColorSlot::HEAT {
-                                current.colors.remove(slot.key());
-                            }
-                        },
-                        // i18n: a button: the colors back to the defaults.
-                        {tr!("Default")}
                     }
                 }
                 if let Some(hottest) = hottest {

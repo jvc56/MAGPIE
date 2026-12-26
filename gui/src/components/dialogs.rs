@@ -1,12 +1,10 @@
-use crate::play::Seat;
 use crate::state::{AppState, Dialog};
 use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 use magpie_client::types::{ChallengeRule, ShareKind};
 
-/// MAGPIE's repository, and the app's README in it, for About.
+/// MAGPIE's repository, for About.
 const REPO_URL: &str = "https://github.com/jvc56/MAGPIE";
-const README_URL: &str = "https://github.com/jvc56/MAGPIE/blob/main/gui/README.md";
 
 /// The challenge rule's choices: the lexicon's default (double challenge
 /// for NWL and TWL, the challenge bonus for the rest) until one is picked.
@@ -39,6 +37,42 @@ pub fn ChallengeRuleSelect(lexicon: String) -> Element {
             }
             for (rule, value, _) in CHALLENGE_RULES {
                 option { value: value, selected: chosen && rule == current.challenge_rule, {challenge_rule_name(rule)} }
+            }
+        }
+    }
+}
+
+/// The board layouts a new game can be on, and the way to make another.
+#[component]
+pub fn BoardLayoutSelect() -> Element {
+    let state = use_context::<AppState>();
+    let mut settings = state.settings;
+    let mut dialog = state.dialog;
+    let chosen = settings.read().board_layout.clone();
+    let layouts = state.board_layouts.read().clone();
+    rsx! {
+        span { class: "setting-pair",
+            select {
+                "aria-label": tr!("Board"),
+                onchange: move |event| settings.write().board_layout = event.value(),
+                option { value: "", selected: true, {trc!("board layout", "Standard")} }
+                for info in layouts.into_iter().filter(|info| !info.built_in) {
+                    option {
+                        key: "{info.layout.name}",
+                        value: "{info.layout.name}",
+                        selected: info.layout.name == chosen,
+                        "{info.layout.name}"
+                    }
+                }
+            }
+            button {
+                r#type: "button",
+                title: tr!("Make a board layout, or change one of yours"),
+                onclick: move |event| {
+                    event.prevent_default();
+                    dialog.set(Some(Dialog::BoardLayouts));
+                },
+                {tr!("Edit layouts…")}
             }
         }
     }
@@ -112,14 +146,6 @@ pub(crate) async fn focus_after_dialog(element: MountedEvent) {
     let _ = document::eval("document.activeElement?.select?.()");
 }
 
-fn seat_value(seat: Seat) -> &'static str {
-    match seat {
-        Seat::First => "first",
-        Seat::Second => "second",
-        Seat::Random => "random",
-    }
-}
-
 /// Gives the focus back, as a dialog closes, to what had it before the
 /// dialog opened (assets/shortcuts.js keeps it), unless the dialog's
 /// choice put it somewhere already.
@@ -153,9 +179,11 @@ pub fn Dialogs() -> Element {
             },
             div {
                 class: match dialog {
+                    Dialog::NewGame => "dialog new-game-dialog",
                     Dialog::Settings(_) => "dialog wide",
                     Dialog::Lexicons => "dialog lexicons-dialog",
                     Dialog::Words => "dialog words-dialog",
+                    Dialog::BoardLayouts => "dialog layouts-dialog",
                     Dialog::Guide => "dialog guide-dialog",
                     _ => "dialog",
                 },
@@ -171,7 +199,7 @@ pub fn Dialogs() -> Element {
                 onclick: move |event| event.stop_propagation(),
                 DialogFocusReturn {}
                 match dialog {
-                    Dialog::NewGame => rsx! { NewGameDialog {} },
+                    Dialog::NewGame => rsx! { super::new_game::NewGameDialog {} },
                     Dialog::OpenGcg => rsx! { OpenGcgDialog {} },
                     Dialog::About => rsx! { AboutDialog {} },
                     Dialog::Guide => rsx! { super::guide::GuideDialog {} },
@@ -180,7 +208,9 @@ pub fn Dialogs() -> Element {
                     Dialog::Lexicons => rsx! { super::lexicons::LexiconsDialog {} },
                     Dialog::Shortcuts => rsx! { ShortcutsDialog {} },
                     Dialog::Words => rsx! { crate::words::WordsDialog {} },
+                    Dialog::BoardLayouts => rsx! { super::board_layouts::BoardLayoutsDialog {} },
                     Dialog::FollowWoogles => rsx! { crate::live::FollowWooglesDialog {} },
+                    Dialog::Contribute => rsx! { crate::contribute::ContributeDialog {} },
                     Dialog::Settings(section) => rsx! { super::settings::SettingsDialog { section } },
                     Dialog::Positions(ref positions) => rsx! { PositionsDialog { positions: positions.clone() } },
                     Dialog::Phony(ref phony) => rsx! { PhonyDialog { phony: (**phony).clone() } },
@@ -641,293 +671,6 @@ fn PhonyDialog(phony: crate::state::PhonyCommit) -> Element {
             }
         }
     }
-}
-
-#[component]
-fn NewGameDialog() -> Element {
-    let state = use_context::<AppState>();
-    let mut settings = state.settings;
-    let mut dialog = state.dialog;
-    // The game before's players, swapped: who went second goes first. Put
-    // back if the dialog closes without starting a game.
-    let mut started = use_signal(|| false);
-    let before = use_hook(move || {
-        let before = settings.peek().players.clone();
-        let last = state
-            .record
-            .peek()
-            .as_ref()
-            .map(|record| record.players.clone());
-        if let Some([first, second]) = last {
-            let same = |one: &str, other: &str| crate::state::same_player_names(one, other);
-            let these_two = (same(&first, &before[0]) && same(&second, &before[1]))
-                || (same(&first, &before[1]) && same(&second, &before[0]));
-            if !settings.peek().against_magpie && these_two {
-                settings.write().players = [second, first];
-            }
-        }
-        before
-    });
-    use_drop(move || {
-        if !*started.peek() {
-            settings.write().players = before.clone();
-        }
-    });
-    let current = settings.read().clone();
-    let lexica = state.lexica.read().clone();
-    // A game's players need different names; MAGPIE plays as MAGPIE.
-    let (names_clash, names_problem) = if current.against_magpie {
-        let name = current.players[0].trim();
-        (
-            crate::state::same_player_names(if name.is_empty() { "You" } else { name }, "MAGPIE"),
-            tr!("MAGPIE is the computer's name: select another for yourself."),
-        )
-    } else {
-        (
-            crate::state::same_player_names(&current.players[0], &current.players[1]),
-            tr!("The players need different names."),
-        )
-    };
-    rsx! {
-        h2 { if state.game_tabs.read().dialog_new_tab { {tr!("New game in a new tab")} } else { {tr!("New game")} } }
-        form {
-            class: "dialog-form",
-            onsubmit: move |event| {
-                event.prevent_default();
-                started.set(true);
-                dialog.set(None);
-                let new_tab = state.game_tabs.peek().dialog_new_tab;
-                state.new_game_in(new_tab);
-            },
-            label {
-                {tr!("Lexicon")}
-                select {
-                    onchange: move |event| settings.write().lexicon = event.value(),
-                    crate::components::lexicons::LexiconOptions {
-                        lexica: lexica.iter().map(|lexicon| lexicon.name.clone()).collect::<Vec<_>>(),
-                        selected: current.lexicon.clone(),
-                    }
-                }
-            }
-            label {
-                {tr!("Challenge rule")}
-                ChallengeRuleSelect { lexicon: current.lexicon.clone() }
-            }
-            p { class: "muted small field-note", "{challenge_rule_note(&current, &current.lexicon)}" }
-            label {
-                {tr!("Opponent")}
-                select {
-                    onchange: move |event| settings.write().against_magpie = event.value() == "magpie",
-                    option { value: "player", selected: !current.against_magpie, {tr!("Another player")} }
-                    option { value: "magpie", selected: current.against_magpie, "MAGPIE" }
-                }
-            }
-            if current.against_magpie {
-                label {
-                    {tr!("Your name")}
-                    input {
-                        value: "{current.players[0]}",
-                        onmounted: focus_after_dialog,
-                        oninput: move |event| settings.write().players[0] = event.value(),
-                    }
-                }
-                label {
-                    // i18n: a label: whether you move first, second or at random.
-                    {tr!("You move")}
-                    select {
-                        onchange: move |event| {
-                            settings.write().seat = match event.value().as_str() {
-                                "second" => Seat::Second,
-                                "random" => Seat::Random,
-                                _ => Seat::First,
-                            };
-                        },
-                        for (seat, text) in [(Seat::First, trc!("you move", "First")), (Seat::Second, trc!("you move", "Second")), (Seat::Random, tr!("At random"))] {
-                            option { value: seat_value(seat), selected: seat == current.seat, "{text}" }
-                        }
-                    }
-                }
-                label {
-                    {tr!("MAGPIE searches its moves")}
-                    select {
-                        onchange: move |event| settings.write().magpie_own_search = event.value() == "own",
-                        option { value: "analysis", selected: !current.magpie_own_search, {tr!("As Analyze game does")} }
-                        option { value: "own", selected: current.magpie_own_search, {tr!("With its own settings")} }
-                    }
-                }
-                p { class: "muted small field-note", "{magpie_search_note(&current)}" }
-                label {
-                    {tr!("Clocks")}
-                    select {
-                        onchange: move |event| settings.write().magpie_clock = event.value() == "on",
-                        option { value: "off", selected: !current.magpie_clock, {tr!("Untimed")} }
-                        option { value: "on", selected: current.magpie_clock, {tr!("Timed")} }
-                    }
-                }
-                if current.magpie_clock {
-                    div { class: "clock-rules",
-                        {crate::components::settings::clock_rule_rows(settings, &current)}
-                    }
-                    p { class: "muted small field-note", "{magpie_clock_note(&current)}" }
-                }
-                label { class: "check-row",
-                    input {
-                        r#type: "checkbox",
-                        checked: current.magpie_hidden_phonies,
-                        onchange: move |event| settings.write().magpie_hidden_phonies = event.checked(),
-                    }
-                    span { {tr!("Don't mark my phonies: MAGPIE decides whether to challenge")} }
-                }
-            } else {
-                label {
-                    {tr!("First player")}
-                    input {
-                        value: "{current.players[0]}",
-                        onmounted: focus_after_dialog,
-                        oninput: move |event| settings.write().players[0] = event.value(),
-                    }
-                }
-                label {
-                    {tr!("Second player")}
-                    input { value: "{current.players[1]}", "aria-invalid": names_clash, oninput: move |event| settings.write().players[1] = event.value() }
-                }
-            }
-            if names_clash {
-                p { class: "error", role: "alert", "{names_problem}" }
-            }
-            div { class: "actions",
-                button { r#type: "button", onclick: move |_| dialog.set(None), {tr!("Cancel")} }
-                button {
-                    class: "primary",
-                    r#type: "submit",
-                    disabled: names_clash,
-                    // i18n: a button: start the new game.
-                    {trc!("verb", "Start")}
-                }
-            }
-        }
-    }
-}
-
-/// The clocks' rules, in a line under them.
-fn magpie_clock_note(settings: &crate::state::Settings) -> String {
-    let minutes = settings.human_start_minutes();
-    let magpies = settings.magpie_start_minutes();
-    let times = if magpies == minutes {
-        // i18n: {time} is a length of time, as "25 minutes".
-        tr!(
-            "{time} a side",
-            time = crate::play::clock_time_text(minutes)
-        )
-    } else {
-        // i18n: {yours} and {magpies} are lengths of time, as "25 minutes".
-        tr!(
-            "{yours} for you and {magpies} for MAGPIE",
-            yours = crate::play::clock_time_text(minutes),
-            magpies = crate::play::clock_time_text(magpies)
-        )
-    };
-    let clocks = match settings.magpie_increment {
-        0 => times,
-        // i18n: {times} is the clocks' time, as "25 minutes a side".
-        seconds => trn!(
-            "{times}, and {n} second more after each move",
-            "{times}, and {n} seconds more after each move",
-            seconds,
-            times
-        ),
-    };
-    let over = settings.magpie_max_overtime;
-    if over == 0 {
-        // i18n: {clocks} is the clocks' time, as "25 minutes a side, and 5 seconds more after each move".
-        return tr!(
-            "{clocks}; a clock that reaches 0:00 loses the game.",
-            clocks
-        );
-    }
-    let penalty = settings.magpie_overtime_penalty;
-    // i18n: the time over that loses the game, put in the sentence after.
-    let overtime = trn!("{n} minute", "{n} minutes", over);
-    if settings.magpie_penalty_per_second {
-        // i18n: {clocks} is the clocks' time, as "25 minutes a side"; {overtime} as "10 minutes".
-        trn!(
-            "{clocks}; {n} point off for each second over, and {overtime} over loses the game.",
-            "{clocks}; {n} points off for each second over, and {overtime} over loses the game.",
-            penalty,
-            clocks,
-            overtime
-        )
-    } else {
-        // i18n: {clocks} is the clocks' time, as "25 minutes a side"; {overtime} as "10 minutes".
-        trn!(
-            "{clocks}; {n} point off for each minute, or part of one, over, and {overtime} over loses the game.",
-            "{clocks}; {n} points off for each minute, or part of one, over, and {overtime} over loses the game.",
-            penalty,
-            clocks,
-            overtime
-        )
-    }
-}
-
-/// What MAGPIE's search takes, in a line under its choice.
-fn magpie_search_note(settings: &crate::state::Settings) -> String {
-    let search = settings.magpie_turn_search();
-    let tiles = crate::play::CHOOSER_PEG_MAX_BAG;
-    if settings.magpie_clock {
-        return match search.rlamc {
-            // i18n: {tiles} is a number of tiles; sims: runs simulations.
-            crate::game_analysis::AnalysisRlamc::Off => tr!(
-                "On clocks MAGPIE budgets each move's time from its own clock: it sims, and solves the pre-endgame with up to {tiles} in the bag and the endgame.",
-                tiles
-            ),
-            // i18n: {tiles} is a number of tiles; sims: runs simulations; RLAMC is a name.
-            _ => tr!(
-                "On clocks MAGPIE budgets each move's time from its own clock: it sims, with RLAMC late in the game, and solves the pre-endgame with up to {tiles} in the bag and the endgame.",
-                tiles
-            ),
-        };
-    }
-    let seconds = search.sim_seconds.max(1);
-    let sims = match search.rlamc {
-        // i18n: the first part of a sentence, "{sims}, and solves …"; s: seconds.
-        crate::game_analysis::AnalysisRlamc::Off => tr!("It sims for {seconds} s a move", seconds),
-        // i18n: the first part of a sentence, "{sims}, and solves …"; RLAMC is a name; s: seconds.
-        crate::game_analysis::AnalysisRlamc::Late => tr!(
-            "It sims for {seconds} s a move, with RLAMC in {rlamc} s once {tiles} tiles or fewer are in the bag",
-            seconds,
-            rlamc = search.rlamc_seconds,
-            tiles = search.rlamc_bag
-        ),
-        // i18n: the first part of a sentence, "{sims}, and solves …"; RLAMC is a name; s: seconds.
-        crate::game_analysis::AnalysisRlamc::Always => tr!(
-            "It sims for {seconds} s a move, with RLAMC in {rlamc} s",
-            seconds,
-            rlamc = search.rlamc_seconds
-        ),
-    };
-    // i18n: what MAGPIE solves, in the sentence "{sims}, and solves {pre_endgame}, {endgame}."; s: seconds.
-    let pre_endgame = tr!(
-        "the pre-endgame with up to {tiles} in the bag in {seconds} s",
-        tiles,
-        seconds = search.peg_seconds.max(1)
-    );
-    let endgame = if search.endgame_seconds == 0 {
-        // i18n: what MAGPIE solves, in the sentence "{sims}, and solves {pre_endgame}, {endgame}."
-        tr!("the endgame with no time limit").to_string()
-    } else {
-        // i18n: what MAGPIE solves, in the sentence "{sims}, and solves {pre_endgame}, {endgame}."; s: seconds.
-        tr!(
-            "the endgame in up to {seconds} s",
-            seconds = search.endgame_seconds
-        )
-    };
-    // i18n: {sims} as "It sims for 10 s a move"; {pre_endgame} and {endgame} say what it solves and in what time.
-    tr!(
-        "{sims}, and solves {pre_endgame}, {endgame}. Change these in Settings ▸ Analysis.",
-        sims,
-        pre_endgame,
-        endgame
-    )
 }
 
 #[component]
@@ -1469,10 +1212,6 @@ fn AboutDialog() -> Element {
         ul { class: "about-links",
             li {
                 a { href: "{REPO_URL}", target: "_blank", rel: "noopener", {tr!("MAGPIE on GitHub")} }
-            }
-            li {
-                // i18n: the link to the app's README file, its guide on GitHub.
-                a { href: "{README_URL}", target: "_blank", rel: "noopener", {tr!("README")} }
             }
         }
         div { class: "actions",

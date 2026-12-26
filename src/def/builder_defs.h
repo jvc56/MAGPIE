@@ -3,8 +3,8 @@
 
 // Versions of the builders that derive one data file from another.
 //
-// A wordmap and a rack info table are never shipped: every machine builds its
-// own from files it already has. birdtest turns that into something it can
+// A wordmap is never shipped: every machine builds its own from files it
+// already has. birdtest turns that into something it can
 // check by building a reference copy on the server and sending its SHA-256 to
 // workers, which build their own and refuse to use one whose bytes differ (see
 // birdtest's README.md, "MAGPIE on the server").
@@ -19,16 +19,19 @@
 //
 // **Bump the version whenever a change alters what the builder writes**, with
 // or without a format change. Nothing infers this from the code, so
-// test/builder_hash_test.c pins the hash of a small lexicon's wordmap and rack
-// info table: a change that alters either one fails that test until someone
-// bumps the version here and updates the pinned hash. Without it, "bump when
+// test/builder_hash_test.c pins the hash of a small lexicon's wordmap: a
+// change that alters it fails that test until someone bumps the version here
+// and updates the pinned hash. Without it, "bump when
 // the output changes" would depend on somebody noticing.
 //
 // A format version bump implies a builder bump. The reverse does not hold,
 // which is the entire reason these exist separately.
 #define WMP_BUILDER_VERSION 1
-// 2: a rack info table ends with the hashes of the lexicon and leaves it was
-// built from (RIT version 13), so a load refuses one built from others.
+
+// The rack info table was retired, and MAGPIE builds none. The `builders`
+// output keeps this key at the value it last had (2), as it does
+// wit_builder_version: birdtest's server requires the field. It can be
+// removed once the server no longer reads it.
 #define RIT_BUILDER_VERSION 2
 
 // The word info table was retired, and MAGPIE builds none. The `builders`
@@ -53,7 +56,7 @@
 // a corrupt file.
 //
 // Measured, on x86-64 with GCC 10: `-march=native` (i7-10750H) and
-// `-march=nehalem` produce byte-identical wordmaps and rack info tables, for
+// `-march=nehalem` produced byte-identical wordmaps and rack info tables, for
 // both a two-letter test lexicon and NWL23. So this is recorded and reported,
 // and deliberately *not* used to refuse work -- see contribute.c, where a
 // worker whose target differs builds the file and compares the hash rather

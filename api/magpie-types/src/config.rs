@@ -60,7 +60,6 @@ impl PoolShift {
 pub struct EngineBudget {
     pub threads: u32,
     pub wordmap: TablePolicy,
-    pub rack_info_table: TablePolicy,
     /// Census rollouts (D41).
     pub census: bool,
     /// Sims at a game turn infer the opponent's leave (D34).

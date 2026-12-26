@@ -884,6 +884,17 @@ static void lamc_fill_explore_args(const LamcCtx *ctx, const SimArgs *sim_args,
   explore_args->use_heat_map = false;
   explore_args->print_interval = 0;
   explore_args->resume_results = false;
+  // The search's length, not the sim's, so that its random variables prepare
+  // only what pays in it: its share where it refines until that is spent, and
+  // otherwise one round, after which it may end.
+  const LamcArgs *args = &sim_args->lamc_args;
+  BAIOptions *options = &explore_args->bai_options;
+  options->threshold = BAI_THRESHOLD_NONE;
+  options->sample_limit =
+      args->refine
+          ? (uint64_t)(args->explore_share * (double)options->sample_limit)
+          : (uint64_t)args->pool_size * (uint64_t)args->shallow_samples;
+  options->time_limit_seconds *= args->explore_share;
 }
 
 int lamc_num_handed_on(const LamcArgs *args, const int baseline_plays) {

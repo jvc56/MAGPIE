@@ -7,8 +7,8 @@
 # once the validation looks right. Same steps as test/pat_build.sh, with the
 # utility correction read off the distribution's winpct_<ld>_super table and
 # a 300-rack opening table. Runs the 21x21 builds in bin_b21 (make magpie
-# magpie_test BUILD=no_pgo_release BOARD_DIM=21, copied there). No WMP or
-# RIT: the super distributions don't fit a WMP.
+# magpie_test BUILD=no_pgo_release BOARD_DIM=21, copied there). No WMP: the
+# super distributions don't fit one.
 set -eu
 lex="$1"; ld="$2"; leaves="$3"; incumbent="$4"; name="$5"; log_dir="$6"
 train_seed="$7"; validate_seed="$8"

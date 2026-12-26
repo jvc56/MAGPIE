@@ -986,6 +986,7 @@ mod tests {
                 None,
             )
             .unwrap(),
+            layout: magpie_client::types::BoardLayout::standard(),
             last: vec![(7, 7), (7, 8)],
             distribution: None,
             look: crate::appearance::BoardLook::default(),

@@ -19,12 +19,14 @@ pub enum Command {
     SaveAs,
     Share,
     Streaming,
+    Contribute,
     Analyze,
     ReopenSummary(RunId),
     Words,
     /// Zen mode on, or off again.
     Zen,
     Lexicons,
+    BoardLayouts,
     CheckForUpdates,
     Reset,
     Quit,
@@ -41,7 +43,7 @@ pub enum Command {
 const REOPEN_SUMMARY: &str = "reopenSummary:";
 
 /// The commands with no data, by the id a native item has.
-const COMMAND_IDS: [(Command, &str); 22] = [
+const COMMAND_IDS: [(Command, &str); 24] = [
     (Command::NewGame, "newGame"),
     (Command::NewGameTab, "newGameTab"),
     (Command::OpenGcg, "openGcg"),
@@ -51,10 +53,12 @@ const COMMAND_IDS: [(Command, &str); 22] = [
     (Command::SaveAs, "saveAs"),
     (Command::Share, "share"),
     (Command::Streaming, "streaming"),
+    (Command::Contribute, "contribute"),
     (Command::Analyze, "analyze"),
     (Command::Words, "words"),
     (Command::Zen, "zen"),
     (Command::Lexicons, "lexicons"),
+    (Command::BoardLayouts, "boardLayouts"),
     (Command::CheckForUpdates, "checkForUpdates"),
     (Command::Reset, "reset"),
     (Command::Quit, "quit"),
@@ -106,6 +110,7 @@ impl AppState {
             Command::SaveAs => self.save_gcg_as(),
             Command::Share => show(Dialog::Share),
             Command::Streaming => show(Dialog::Settings(SettingsSection::Annotation)),
+            Command::Contribute => show(Dialog::Contribute),
             Command::Analyze => self.analyze_folder(),
             Command::ReopenSummary(run) => self.reopen_summary(Some(run)),
             Command::Words => show(Dialog::Words),
@@ -114,6 +119,7 @@ impl AppState {
                 self.set_zen(!zen);
             }
             Command::Lexicons => show(Dialog::Lexicons),
+            Command::BoardLayouts => show(Dialog::BoardLayouts),
             Command::CheckForUpdates => self.check_for_update_now(),
             Command::Reset => show(Dialog::Reset),
             Command::Quit => crate::platform::quit(),
@@ -264,6 +270,12 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
             None,
             true,
         ),
+        item(
+            Command::BoardLayouts,
+            trc!("macOS menu bar", "Board layouts…"),
+            None,
+            true,
+        ),
         item(Command::Reset, trc!("macOS menu bar", "Reset…"), None, true),
         NativeEntry::Separator,
         NativeEntry::Standard(StandardItem::Services),
@@ -339,6 +351,14 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
         file.push(item(
             Command::Streaming,
             trc!("macOS menu bar", "Streaming mode…"),
+            None,
+            true,
+        ));
+    }
+    if crate::platform::CONTRIBUTE {
+        file.push(item(
+            Command::Contribute,
+            trc!("macOS menu bar", "Contribute to birdtest…"),
             None,
             true,
         ));

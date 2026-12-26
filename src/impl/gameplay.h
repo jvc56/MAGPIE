@@ -99,6 +99,14 @@ void update_deferred_move_into_undo(const MoveUndo *move_undo,
 typedef bool (*GameHistoryCallback)(const GameHistory *game_history,
                                     const Game *game, int event_index,
                                     void *user_data);
+// Validates a move of game_history, played or about to be, in the position in
+// game. Its equity leaves out the pool shift for a history that ignores it
+// (game_history_set_ignores_pool_shift).
+ValidatedMoves *game_history_validate_move(const GameHistory *game_history,
+                                           Game *game, int player_index,
+                                           const char *move_string,
+                                           bool allow_phonies,
+                                           ErrorStack *error_stack);
 void game_replay_history(GameHistory *game_history, Game *game,
                          GameHistoryCallback callback, void *user_data,
                          ErrorStack *error_stack);

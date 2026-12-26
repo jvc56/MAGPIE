@@ -28,9 +28,9 @@ unten; die App lässt die des anderen Systems weg (components/guide.rs).
 <!--mac-->
 Die Menüs sind in der Menüleiste oben am Bildschirm. Das Menü **MAGPIEdx**
 enthält Über MAGPIE, Nach Updates suchen …, Einstellungen …, Wortlisten …,
-Zurücksetzen … und MAGPIEdx beenden; **Ablage** enthält Neue Partie …,
-GCG öffnen …, Woogles-Partie verfolgen …, GCG sichern, Teilen …,
-Streaming-Modus …, Analysieren … und Übersicht wieder öffnen;
+Zurücksetzen … und MAGPIEdx beenden; **Ablage** enthält Neue Partie …, GCG
+öffnen …, Woogles-Partie verfolgen …, GCG sichern, Teilen …, Streaming-Modus
+…, Zu birdtest beitragen …, Analysieren … und Übersicht wieder öffnen;
 **Darstellung** enthält Anagrammsuche … und Zen-Modus; **Hilfe** enthält
 MAGPIEdx verwenden und Tastaturkurzbefehle. **Einstellungen ▸
 Erscheinungsbild** bedeutet MAGPIEdx ▸ Einstellungen … und dann
@@ -91,9 +91,9 @@ Brett in deinem Fenster den meisten Platz gibt.
 ### Eine Partie beginnen oder importieren
 
 **Eine neue Partie.** Wähle **MAGPIEdx ▸ Neue Partie…** (Ctrl+N) oder Neue
-Partie in neuem Tab… (Ctrl+Shift+N). Wähle die Wortliste, die
-Anfechtungsregel, den Gegner (einen anderen Spieler oder MAGPIE) und die
-Namen der Spieler.
+Partie in neuem Tab… (Ctrl+Shift+N). Wähle die Wortliste, das Brett (siehe
+[Brettlayouts](#brettlayouts)), die Anfechtungsregel, den Gegner (einen
+anderen Spieler oder MAGPIE) und die Namen der Spieler.
 
 **Eine GCG-Datei.** Zieh GCG-Dateien irgendwo auf das Fenster, oder wähle
 **MAGPIEdx ▸ GCG öffnen…** (Ctrl+O) und leg Dateien auf seiner Ablagefläche
@@ -290,10 +290,10 @@ Unter [Funktionen](#funktionen) steht, wie du jeden Tab liest.
    dir andere Züge ansehen.
 4. **Ändern, wie analysiert wird.** Einstellungen ▸ Analyse hat die eigenen
    Einstellungen von „Partie analysieren“: wie lange es jeden Zug simuliert,
-   wann und wie lange es RLAMC verwendet, bis zu wie vielen Steinen im
-   Säckchen es das Vorendspiel löst, wie viel Zeit es für ein Vorendspiel
-   und ein Endspiel aufwendet und wie Endspiele bewertet werden. Die
-   Simulationen nehmen ihre übrigen Einstellungen (Vorausschau, Züge,
+   seine Sim-Methode, wie lange es mit RLAMC simuliert, bis zu wie vielen
+   Steinen im Säckchen es das Vorendspiel löst, wie viel Zeit es für ein
+   Vorendspiel und ein Endspiel aufwendet und wie Endspiele bewertet werden.
+   Die Simulationen nehmen ihre übrigen Einstellungen (Vorausschau, Züge,
    Rückschluss) aus Einstellungen ▸ Simulation. Siehe
    [Partieanalyse](#partieanalyse).
 5. Sobald ein Zug fertig ist, bekommt er im Verlauf eine Bewertung (✓, ?!,
@@ -330,10 +330,12 @@ analysieren“ (Einstellungen ▸ Analyse). Siehe
 ### Gegen MAGPIE spielen
 
 1. Wähle **Neue Partie…** und stell **Gegner** auf **MAGPIE**.
-2. Wähle, wer anfängt, und ob **mit Uhr** gespielt wird: die Startzeit für
-   euch beide (oder, wenn du **MAGPIE beginnt mit einer anderen Zeit**
-   anhakst, eine andere für MAGPIE, um einer Seite einen Vorteil zu geben)
-   und ein optionales Inkrement. Siehe [Uhren](#uhren).
+2. Wähle, wer anfängt, und unter **Uhren**, ob **Mit Uhr** gespielt wird: die
+   Startzeit für euch beide (oder, wenn du **MAGPIE beginnt mit einer anderen
+   Zeit** anhakst, eine andere für MAGPIE, um einer Seite einen Vorteil zu
+   geben) und eine optionale Zeitzugabe. Siehe [Uhren](#uhren). **MAGPIE
+   verwendet** sagt, wie es seine Züge sucht: wie in deinen
+   Analyse-Einstellungen oder mit eigenen Einstellungen, die dort erscheinen.
 3. MAGPIE teilt dir dein Bänkchen zu. Leg deinen Zug auf das Brett und
    drücke Ctrl+Enter (oder Enter und dann noch einmal Enter). Zum Tauschen
    wähle die Steine, drücke die Schaltfläche ⇄ (Ctrl+X) und übernimm dann,
@@ -347,16 +349,16 @@ analysieren“ (Einstellungen ▸ Analyse). Siehe
    aber du kannst nicht weiterspielen.
 
 Während der Partie bleiben MAGPIEs Bänkchen verborgen, und der Tab Züge
-verbirgt Rang und Equity der Züge. Mit **Meine ungültigen Wörter nicht
-markieren** eingeschaltet (der Standard) zeigt dir nichts, dass ein Zug ein
-ungültiges Wort ist: MAGPIE entscheidet, ob es ihn anficht.
+verbirgt Rang und Equity der Züge. Mit **Meine ungültigen Wörter zulassen**
+eingeschaltet (der Standard) zeigt dir nichts, dass ein Zug ein ungültiges
+Wort ist: MAGPIE entscheidet, ob es ihn anficht.
 
-Standardmäßig sucht MAGPIE seine Züge so, wie „Partie analysieren“ einen
-Zug analysiert, mit den Analyse-Einstellungen. Um zu ändern, wie MAGPIE
-spielt, ohne zu ändern, wie deine Partien analysiert werden, stell **MAGPIE
-durchsucht seine Züge** (Einstellungen ▸ Analyse ▸ Gegen MAGPIE spielen) auf
-**Mit eigenen Einstellungen**. Unter
-[Gegen MAGPIE spielen](#gegen-magpie-spielen-1) steht, wie MAGPIE seine
+Standardmäßig sucht MAGPIE seine Züge so, wie „Partie analysieren“ einen Zug
+analysiert, mit den Analyse-Einstellungen. Um zu ändern, wie MAGPIE spielt,
+ohne zu ändern, wie deine Partien analysiert werden, stell **MAGPIE
+verwendet** unter Neue Partie auf **Eigene Einstellungen** (in Einstellungen ▸
+Analyse ▸ Gegen MAGPIE spielen heißt es **MAGPIE durchsucht seine Züge**).
+Unter [Gegen MAGPIE spielen](#gegen-magpie-spielen-1) steht, wie MAGPIE seine
 Züge wählt.
 
 ### Eine Partie streamen (Desktop)
@@ -398,6 +400,48 @@ Züge gelegt werden. Ein Chip **Live** links in der Statusleiste zeigt das
 Verfolgen an; gehst du zu einem früheren Zug zurück, bietet er die neuen
 Züge an, und × beendet das Verfolgen. Du kannst eine verfolgte Partie
 analysieren, während sie gespielt wird.
+
+### Zu birdtest beitragen (Desktop)
+
+[Birdtest](https://birdtest.org) erprobt Änderungen an MAGPIE, indem viele
+Computer Partien spielen und Stellungen analysieren. Deiner kann helfen:
+
+1. Wähle **MAGPIEdx ▸ Zu birdtest beitragen…**.
+2. Füge deinen **API-Schlüssel** ein, wenn du ein birdtest-Konto hast und die
+   Arbeit dir zugerechnet werden soll. Lass das Feld leer, um anonym
+   beizutragen.
+3. Wähle, wie viele **Threads** es bekommt. Ohne Auswahl werden alle bis auf
+   einen verwendet, wie bei der Analyse von MAGPIEdx. Gib ihm weniger, damit
+   mehr für deine eigene Analyse und andere Programme bleibt.
+4. Klicke auf **Beitragen starten**.
+
+MAGPIE arbeitet die Aufgaben von birdtest ab, bis du es beendest oder das
+Programm schließt, und lädt herunter, was eine Aufgabe braucht. Du kannst
+MAGPIEdx weiter benutzen. Ein Chip **Trägt bei** links in der Statusleiste
+zeigt, dass es läuft; klicke darauf, um die Aufgabe zu sehen, zu beenden oder
+mitzuverfolgen. Beim Beenden wird die unfertige Aufgabe zurückgegeben.
+
+**Auf dem Brett verfolgen** zeigt die Arbeit in einem eigenen Tab:
+
+- **Partien** laufen Zug für Zug ab, nicht schneller als **Sekunden pro Zug
+  beim Verfolgen**.
+- **Partiepaare** zeigen die erste Partie und dann die zweite, die mit
+  denselben Steinen und vertauschten Plätzen gespielt wird. **Andere Partie**
+  in der Statusleiste wechselt zwischen ihnen.
+- **Eröffnungsbänkchen** zeigen das Bänkchen, dann MAGPIEs besten Zug, mit
+  seinen fünf besten Zügen in den Notizen.
+
+Ist eine Arbeit fertig, tritt die nächste, die beginnt, an ihre Stelle; du
+siehst also einen Teil der Arbeit, nicht alles. Geh zu einem früheren Zug
+zurück, und das Brett bleibt bei dieser Partie, bis du zu ihrem letzten Zug
+zurückkehrst. × beendet das Verfolgen; das Beitragen geht weiter. Partien in
+einer Wortliste, die du nicht installiert hast, können erst gezeigt werden,
+wenn du sie unter **MAGPIEdx ▸ Wortlisten…** hinzufügst.
+
+Dein Schlüssel liegt auf diesem Computer in `contribute.txt`, im eigenen
+Ordner der App, nur für dich lesbar. Er gehört nicht zu den Einstellungen, die
+**Exportieren…** schreibt. Um ihn zu entfernen, leere das Feld und starte das
+Beitragen neu.
 
 ### Speichern und teilen
 
@@ -444,26 +488,36 @@ herunter und öffnet es, und **Neuerungen** zeigt die Versionshinweise.
 ### Zuggenerierung (Züge)
 
 Der Tab **Züge** listet die besten Züge für das Bänkchen auf, geordnet nach
-statischer Equity: die Punkte des Zugs plus der Wert der Steine, die er
-behält (seine Restbank), angepasst durch die Positionskorrektur-Tabellen
-(PAT) der Wortliste, die gewichten, was der Zug auf dem Brett öffnet oder
-zumacht, und gegen Ende der Partie durch Vorendspiel-Korrekturen. PAT ist
-standardmäßig eingeschaltet für die Wortlisten, die diese Tabellen haben,
-auf dem Standardbrett. Die Spalten sind der Rang (#), der Zug, seine Punkte
-(Pkt.), seine Restbank (Rest), der Wert der Restbank (RW, mit ihrer
-Poolanpassung, falls vorhanden), die Positionskorrektur (Pos.) und seine
-Equity (Eq.). Punkte, RW und Pos. ergeben zusammen Eq., abgesehen von einer
-Eröffnungs- oder Vorendspiel-Korrektur. RW und Pos. erscheinen auch im Tab
-Sim und bei den Zügen des Eröffnungsbuchs; sie fehlen in einer Partie gegen
-MAGPIE, die die Equity verbirgt, und im Endspiel, wo die
-Endspiel-Korrektur ihren Platz einnimmt. Klicke auf eine Spaltenüberschrift,
-um danach zu sortieren, von hoch nach niedrig; klicke noch einmal, um die
-Reihenfolge umzukehren. **Einstellungen ▸ Zuggenerierung ▸ Angezeigte
-Spalten** blendet jede dieser Spalten außer dem Zug aus, in den Listen Züge
-und Sim gleichermaßen, und zeigt Roh (die Punkte und den eigenen Wert der
-Restbank, ohne Poolanpassung oder Positionskorrektur). Dort stehen auch die
-eigenen Spalten der Liste Sim: GN, It. sowie die Punkte (ZnP) und die
-Bingo-Chance (ZnB) jedes Folgezugs, die es getrennt ausblendet.
+statischer Equity: die Punkte des Zugs plus der Wert der Steine, die er behält
+(seine Restbank), angepasst durch die Positionskorrektur-Tabellen (PAT) der
+Wortliste, die gewichten, was der Zug auf dem Brett öffnet oder zumacht, und
+gegen Ende der Partie durch Vorendspiel-Korrekturen. PAT ist standardmäßig
+eingeschaltet für die Wortlisten, die diese Tabellen haben, auf dem
+Standardbrett. Die Spalten sind der Rang (#), der Zug, seine Punkte (Pkt.),
+seine Restbank (Rest), der Wert der Restbank (RW, mit ihrer Poolanpassung,
+falls vorhanden), die Positionskorrektur (Pos.) und seine Equity (Eq.).
+Punkte, RW und Pos. ergeben zusammen Eq., abgesehen von einer Eröffnungs- oder
+Vorendspiel-Korrektur. RW und Pos. erscheinen auch im Tab Sim und bei den
+Zügen des Eröffnungsbuchs; sie fehlen in einer Partie gegen MAGPIE, die die
+Equity verbirgt, und im Endspiel, wo die Endspiel-Korrektur ihren Platz
+einnimmt. Klicke auf eine Spaltenüberschrift, um danach zu sortieren, von hoch
+nach niedrig; klicke noch einmal, um die Reihenfolge umzukehren.
+
+**Spalten anordnen.** Zieh eine Spaltenüberschrift, um die Spalte zu
+verschieben: Eine Linie zeigt, wohin sie kommt, und Escape setzt sie zurück.
+Ein Rechtsklick auf eine Überschrift verschiebt ihre Spalte nach links oder
+rechts oder blendet sie aus. Hat eine Überschrift den Fokus, verschieben ← und
+→ ihre Spalte, und Entf blendet sie aus. Die Listen Züge und Sim haben
+dieselbe Reihenfolge. Die Spalte des Zugs lässt sich verschieben, ist aber
+immer zu sehen, und die Folgezug-Spalten einer Simulation werden gemeinsam
+verschoben und ausgeblendet. **Ausgeblendete Spalten** unter der Liste hat für
+jede ausgeblendete Spalte einen Knopf, der sie dort wieder einblendet, wo sie
+war; Roh (die Punkte und der eigene Wert der Restbank, ohne Poolanpassung oder
+Positionskorrektur) steht anfangs dort. **Spalten zurücksetzen** erscheint,
+sobald du etwas änderst, und stellt die anfängliche Reihenfolge und die
+anfangs gezeigten Spalten wieder her. Auch **Einstellungen ▸ Zuggenerierung ▸
+Angezeigte Spalten** hat für jede Spalte ein Kästchen und kann die Punkte
+(ZnP) und Bingo-Chancen (ZnB) der Folgezüge getrennt ausblenden.
 
 - **Züge** legt fest, wie viele Züge aufgelistet werden. Einstellungen ▸
   Zuggenerierung kann je nachdem, wie viele Steine im Säckchen sind, eine
@@ -537,8 +591,8 @@ Reihenfolge.
 - **Zeitlimit:** in Sekunden oder keins. Ohne Limit hört die Simulation von
   selbst auf, sobald sie sicher ist, welcher Zug der beste ist, oder wenn du
   sie stoppst.
-- **RLAMC:** Diese Einstellung schaltet tiefere Rollouts ein. Siehe
-  [RLAMC](#rlamc).
+- **Methode:** wie die Simulation arbeitet: MC, LAMC oder RLAMC. Siehe
+  [Sim-Methoden](#sim-methoden-mc-lamc-und-rlamc).
 
 **Mehr**
 
@@ -553,37 +607,45 @@ Reihenfolge.
   bis zu der Anzahl an Iterationen zu simulieren, die unter Einstellungen ▸
   Simulation ▸ Ausgewählte Züge simulieren bis eingestellt ist.
 - **Heatmap.** Ist ein Zug ausgewählt, zeigt das Brett, wohin seine Rollouts
-  Steine gelegt haben. **Folgezug** wählt, welcher Zug nach dem Zug, und
-  **Nur Bingos** zählt nur Bingos.
+  Steine gelegt haben. **Folgezug** wählt, welcher Zug nach dem Zug, und **Nur
+  Bingos** zählt nur Bingos. Ihre Farben stehen in Einstellungen ▸ Simulation.
 - **Eröffnungsbuch** (Desktop). Beim ersten Zug einer Partie zeigt eine
   Simulation vorab simulierte Ergebnisse, wenn das Eröffnungsbuch der
   Wortliste heruntergeladen ist (das Abzeichen **Buch** unter Wortlisten).
   **Stattdessen simulieren** startet stattdessen eine frische Simulation.
 
-### RLAMC
+### Sim-Methoden: MC, LAMC und RLAMC
 
-**RLAMC** (rekursives LAMC) ist eine rekursive Simulationsmethode für die
-Spätphase der Partie. Es ist eine neue, experimentelle Funktion mit vielen
-Parametern, deren Standardwerte so abgestimmt sind, dass sie über viele
-verschiedene Stellungen hinweg möglichst gute Ergebnisse liefern.
+**Methode** unter der Tabelle des Tabs Sim (und Einstellungen ▸ Simulation ▸
+Sim-Methode) wählt, wie eine Simulation arbeitet:
 
-In den Rollouts einer normalen Simulation legt jeder Spieler einfach den
-besten Zug nach statischer Equity. Spät in der Partie ist der statisch beste
-Zug oft falsch, sodass die Rollouts einen Kandidaten falsch einschätzen
-können. RLAMC macht die Wahl jedes Spielers innerhalb eines Rollouts zu
-einer eigenen kleinen Suche, aus Sicht dieses Spielers, nur mit den Steinen,
-die er kennen könnte. Das ist langsamer, aber die Ergebnisse sind gegen Ende
-der Partie im Schnitt verlässlicher.
+- **MC** (Monte Carlo) ist die normale Simulation und der Standard. Sie
+  simuliert die besten Züge nach statischer Equity, und in ihren Rollouts legt
+  jeder Spieler einfach den besten Zug nach statischer Equity.
+- **LAMC** (Locally Adaptive Monte Carlo) sucht zuerst unter allen Zügen die,
+  die eine Simulation lohnen, und kann so einen guten Zug finden, den die
+  statische Equity für eine Simulation zu weit unten einordnet. Seine Rollouts
+  sind die von MC.
+- **RLAMC** (Recursive Locally Adaptive Monte Carlo) wählt die zu
+  simulierenden Züge wie LAMC und macht außerdem die Wahl jedes Spielers
+  innerhalb eines Rollouts zu einer eigenen kleinen Suche, aus Sicht dieses
+  Spielers, nur mit den Steinen, die er kennen könnte. Spät in der Partie ist
+  der statisch beste Zug oft falsch, sodass die Rollouts von MC einen
+  Kandidaten falsch einschätzen können; RLAMC ist langsamer, aber seine
+  Ergebnisse sind gegen Ende der Partie im Schnitt verlässlicher.
 
-- **Wann es verwendet wird:** Die RLAMC-Einstellung des Tabs Sim (und
-  Einstellungen ▸ Simulation ▸ Tiefere Rollouts (RLAMC)) reicht von **Aus**
-  über **Spätphase** (sobald das Säckchen höchstens so viele Steine hat, wie
-  du einstellst) bis **Immer**.
-- **Zeit:** RLAMC braucht mehr Zeit als eine normale Simulation, um sich
-  einzupendeln; es bekommt ein eigenes, längeres Zeitlimit.
-- **„Partie analysieren“** und **MAGPIEs Spiel** haben eigene
-  RLAMC-Einstellungen (Einstellungen ▸ Analyse), anfangs in der Spätphase
-  der Partie verwendet.
+RLAMC ist eine neue, experimentelle Funktion mit vielen Parametern, deren
+Standardwerte so abgestimmt sind, dass sie über viele verschiedene Stellungen
+hinweg möglichst gute Ergebnisse liefern.
+
+- **RLAMC nur spät in der Partie:** Die letzten beiden Möglichkeiten, **MC,
+  RLAMC** und **LAMC, RLAMC**, simulieren mit MC oder LAMC, bis das Säckchen
+  höchstens so viele Steine hat, wie du einstellst, und ab dann mit RLAMC.
+- **Zeit:** RLAMC braucht mehr Zeit als die anderen, um sich einzupendeln: Gib
+  ihm im Tab Sim ein Limit von einigen Minuten oder keines. „Partie
+  analysieren“ und MAGPIEs Spiel haben dafür ein eigenes, längeres Zeitlimit.
+- **„Partie analysieren“** und **MAGPIEs Spiel** haben eine eigene Methode
+  (Einstellungen ▸ Analyse): anfangs MC, dann RLAMC spät in der Partie.
 - **Einstellungen ▸ RLAMC** hat die Detaileinstellungen, eine Spalte für
   jede Suchebene. Die meisten Leute müssen sie nie ändern.
 
@@ -606,6 +668,23 @@ gehabt haben könnte und für das sein Zug eine vernünftige Wahl war.
   zeigt dann nur seine Schaltfläche Erschließen.
 - Simulationen ziehen die Bänkchen des Gegners anhand des Rückschlusses,
   ein guter Rückschluss macht Simulationen also genauer.
+- **Rückschluss mit dem Belief-Netz** (Einstellungen ▸ Rückschluss oder der
+  Schalter **Belief-Netz** des Tabs; anfangs aus) schätzt mit Zeroberrys
+  Belief-Netz, einer C-Portierung des Netzes von int3/zeroberry von Jez Ng
+  (Gewichte unter MIT-Lizenz), statt mit MAGPIEs eigenem Rückschluss. Seine
+  Gewichte gelten nur für NWL23 und kommen mit den Daten der Wortliste, sobald
+  eine Datenversion sie enthält; bis dahin ist das Kästchen ausgegraut und
+  sagt, warum. Ein Hinweis neben dem Zug sagt, woher die Schätzung stammt, und
+  warum das Netz nicht verwendet wurde, obwohl es eingeschaltet war.
+- Nach einem zurückgenommenen ungültigen Wort nennt der Tab das Wort und die
+  gezeigten Steine, die der Gegner noch hat, als Steine gezeichnet; die
+  Bänkchen zeigen diese Steine voll und die geschätzten als einfache
+  Buchstaben. Direkt nach dem ungültigen Wort wird über den Rest des Bänkchens
+  nichts geschätzt: Er ist eine zufällige Ziehung (MAGPIEs eigener
+  Rückschluss, bei ausgeschaltetem Belief-Netz, schließt aus dem ungültigen
+  Wort, als wäre es liegen geblieben, und sagt das auch). Ein ungültiges Wort,
+  das auf dem Brett liegen blieb, wird genannt, da MAGPIEs eigener Rückschluss
+  es als gültigen Zug behandelt.
 
 ### Drohungen
 
@@ -717,15 +796,16 @@ jeden Zug.
 - Ein ungültiges Wort wird analysiert, als wäre es nach Anfechtung
   zurückgenommen worden.
 - **Deine eigenen Analysen zählen.** Ein Zug, den du beim Durchgehen der
-  Partie schon simuliert oder dessen Vorendspiel oder Endspiel du schon
-  gelöst hast, wird nach deiner Analyse bewertet statt erneut analysiert,
-  solange sie den gelegten Zug enthält (ob Spoiler verborgen sind oder
-  nicht). Deine Simulation muss die Vorausschau haben, die Einstellungen ▸
-  Simulation festlegt, und deine Vorendspiel-Lösung muss nach Gewinnchance
-  gehen. **Meine Simulationen wiederverwenden**, **Meine
-  Vorendspiel-Lösungen wiederverwenden** und **Meine Endspiel-Lösungen
-  wiederverwenden** schalten das für jede Art aus: „Partie analysieren“
-  analysiert diese Züge dann selbst, und seine Analyse ersetzt deine.
+  Partie schon simuliert oder dessen Vorendspiel oder Endspiel du schon gelöst
+  hast, wird nach deiner Analyse bewertet statt erneut analysiert, solange sie
+  den gelegten Zug enthält (ob Spoiler verborgen sind oder nicht). Deine
+  Simulation muss die Vorausschau haben, die Einstellungen ▸ Simulation
+  festlegt, und deine Vorendspiel-Lösung muss, bei ausgeschaltetem „Differenz
+  ignorieren“, bis zum Ende gelaufen sein. **Meine Simulationen
+  wiederverwenden**, **Meine Vorendspiel-Lösungen wiederverwenden** und
+  **Meine Endspiel-Lösungen wiederverwenden** schalten das für jede Art aus:
+  „Partie analysieren“ analysiert diese Züge dann selbst, und seine Analyse
+  ersetzt deine.
 
 **Bewertungen** verwenden Macondos Skala, danach, wie viel Gewinnchance ein
 Zug gegenüber dem besten gefundenen Zug verloren hat, von wenig nach viel:
@@ -807,24 +887,61 @@ sind, und löst das Endspiel, sobald das Säckchen leer ist.
 
 - **Seine Einstellungen.** Standardmäßig sucht es mit den
   Analyse-Einstellungen (Einstellungen ▸ Analyse): dieselbe Zeit pro Zug,
-  derselbe Einsatz von RLAMC und dieselben Vorendspiel- und
-  Endspiel-Lösungen. **MAGPIE durchsucht seine Züge ▸ Mit eigenen
-  Einstellungen** (Einstellungen ▸ Analyse ▸ Gegen MAGPIE spielen) gibt ihm
-  eigene: seine Zeit pro Simulation, mit und ohne RLAMC, wann es RLAMC
-  verwendet und seine Zeit für ein Vorendspiel und ein Endspiel. Das ändert,
-  wie MAGPIE spielt, ohne zu ändern, wie Partien analysiert werden. Seine
-  Simulationen nehmen ihre übrigen Einstellungen (Vorausschau, Züge,
-  Rückschluss) immer aus Einstellungen ▸ Simulation.
+  dieselbe Sim-Methode und dieselben Vorendspiel- und Endspiel-Lösungen.
+  **MAGPIE durchsucht seine Züge ▸ Eigene Einstellungen** (Einstellungen ▸
+  Analyse ▸ Gegen MAGPIE spielen) gibt ihm eigene: seine Sim-Methode, seine
+  Zeit pro Simulation, mit und ohne RLAMC, und seine Zeit für ein Vorendspiel
+  und ein Endspiel. Das ändert, wie MAGPIE spielt, ohne zu ändern, wie Partien
+  analysiert werden. Seine Simulationen nehmen ihre übrigen Einstellungen
+  (Vorausschau, Züge, Rückschluss) immer aus Einstellungen ▸ Simulation.
 - **Ohne Uhr** dauert jede Suche so lange, wie diese Einstellungen sagen.
-- **Mit Uhr** teilt MAGPIE die Zeit für jeden Zug von seiner eigenen Uhr
-  ein.
-- **Ungültige Wörter.** Mit **Meine ungültigen Wörter nicht markieren**
-  eingeschaltet entscheidet MAGPIE, ob es deine ungültigen Wörter anficht,
-  und urteilt dabei nach den Steinen, die du gelegt hast; es lässt ein
-  ungültiges Wort liegen, wenn ihm das mehr bringt. Schalte die Einstellung
-  aus, und es ficht jedes ungültige Wort an.
+- **Mit Uhr** teilt MAGPIE die Zeit für jeden Zug von seiner eigenen Uhr ein,
+  und von diesen Einstellungen zählen dann nur noch die Sim-Methode und wann
+  sie zu RLAMC wechselt.
+- **Ungültige Wörter.** Mit **Meine ungültigen Wörter zulassen** eingeschaltet
+  entscheidet MAGPIE, ob es deine ungültigen Wörter anficht, und urteilt dabei
+  nach den Steinen, die du gelegt hast; es lässt ein ungültiges Wort liegen,
+  wenn ihm das mehr bringt. Schalte die Einstellung aus, und es ficht jedes
+  ungültige Wort an.
 - Der Bereich Notizen ist für deine eigenen Notizen zur Partie; sie werden
   nicht in der GCG-Datei gespeichert.
+
+### Brettlayouts
+
+**MAGPIEdx ▸ Brettlayouts…** erstellt und ändert die Bretter, auf denen eine
+Partie gespielt werden kann. Deine Layouts stehen links, nach dem
+Standardlayout.
+
+- **Eines beginnen:** Wähle das Standardbrett oder eines deiner Layouts zum
+  Ändern, oder **+ Neues leeres Brett** für ein Brett aus einfachen Feldern.
+- **Bemalen:** Wähle ein Feld (einfach, doppelter, dreifacher oder vierfacher
+  Buchstabenwert, doppelter, dreifacher oder vierfacher Wortwert oder
+  Sperrfeld) und klicke oder ziehe auf dem Brett. **Jeder Klick bemalt**
+  bemalt auch die Spiegelbilder eines Felds. **Startfeld** verschiebt den ★,
+  den der erste Zug bedecken muss. Rückgängig (Ctrl+Z) nimmt einen Strich
+  zurück, und Leeren macht alle Felder einfach.
+- **Mit der Tastatur:** Auf dem Brett bewegen die Pfeiltasten, die Leertaste
+  malt, und 0 bis 8 wählen, womit gemalt wird.
+- **Speichern:** Gib einen Namen ein (Buchstaben, Ziffern, - und \_) und
+  klicke auf **Speichern**. Unter einem anderen Namen behält **Als neues
+  speichern** auch das alte. Das Standardbrett lässt sich nicht ersetzen:
+  Speichere deine Änderungen daran unter einem eigenen Namen.
+- **Darauf spielen:** **Neue Partie darauf…**, oder wähle es als Brett in Neue
+  Partie…. Neue Partien bleiben auf dem zuletzt gewählten Brett.
+
+Auf ein Sperrfeld kommt kein Stein, und ein Wort endet dort wie am Rand des
+Bretts.
+
+Die GCG-Datei einer Partie nennt ihr Layout, enthält aber seine Felder nicht.
+Änderst du ein Layout, öffnen sich seine gespeicherten Partien auf dem Brett,
+wie es jetzt ist, und ihre Züge werden danach gewertet; löschst du es, öffnen
+sie sich nicht, bis wieder ein Layout diesen Namen hat. Um eine solche Partie
+auf einem anderen Computer zu öffnen, erstelle dort dasselbe Layout. Links zum
+Teilen gibt es nur für das Standardbrett.
+
+Auf dem Desktop sind Layouts Textdateien im Ordner `layouts` der App-Daten,
+und sie bleiben erhalten, wenn du die heruntergeladenen Wortlisten entfernst.
+Im Browser werden sie mit deinen Einstellungen aufbewahrt.
 
 ### Uhren
 
@@ -871,9 +988,6 @@ ein fehlendes erstellt die Datei oder lädt sie herunter.
 
 - **Wortkarte**: macht Zuggenerierung und Simulationen viel schneller, für
   etwas Speicherplatz. Wird standardmäßig automatisch erstellt.
-- **Bänkchen-Infotabelle**: macht die Analyse in manchen Situationen etwas
-  schneller. Sie zu erstellen dauert ein paar Minuten, und sie braucht viel
-  Speicherplatz.
 - **Eröffnungsbuch**: vorab berechnete Simulationen erster Züge.
 - **Bedeutungen** (Bed.): Wortbedeutungen, verwendet von der
   Anagrammsuche, dem Streaming-Modus und dem Brett (klicke auf einen

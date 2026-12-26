@@ -5,6 +5,7 @@
 //! for as long as it budgets from its time left. It decides whether to
 //! challenge the human's phonies too, unless it challenges every one.
 
+use crate::game_analysis::SimMethod;
 use crate::state::{AnalysisKind, AppState};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -43,10 +44,10 @@ pub struct Thinking {
     pub budget: u64,
     /// Tiles in the bag, when known.
     pub bag: Option<u32>,
-    /// Whether a sim infers the opponent's rack first and uses RLAMC, and
-    /// its iterations so far.
+    /// Whether a sim infers the opponent's rack first, its method, and its
+    /// iterations so far.
     pub infers: bool,
-    pub rlamc: bool,
+    pub method: SimMethod,
     pub iterations: u64,
     /// Whether it budgets its time from its clock, which it doesn't say.
     pub on_clock: bool,
@@ -193,25 +194,6 @@ impl PlaySession {
 /// The least time a side a game on clocks has, in minutes: 30 seconds.
 pub const MIN_CLOCK_MINUTES: f64 = 0.5;
 
-/// A clock's time as people say it: "30 seconds", "1 minute", "2.5
-/// minutes".
-pub fn clock_time_text(minutes: f64) -> String {
-    if minutes < 1.0 {
-        let seconds = (minutes * 60.0).round();
-        return trn!("{n} second", "{n} seconds", seconds as u64);
-    }
-    let rounded = (minutes * 10.0).round() / 10.0;
-    if rounded.fract() == 0.0 {
-        trn!("{n} minute", "{n} minutes", rounded as u64)
-    } else {
-        // i18n: A number of minutes with a decimal, as "2.5 minutes".
-        tr!(
-            "{minutes} minutes",
-            minutes = crate::i18n::decimal(rounded, 1)
-        )
-    }
-}
-
 /// The clocks of a game against MAGPIE: each player's time and the
 /// overtime rules, and the time each has used.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -336,16 +318,21 @@ impl GameClock {
     }
 }
 
-/// A clock's time: `24:59`, or in overtime `−0:42`. Time left shows the
-/// seconds begun (24:59 until a full 25 minutes have gone), overtime the
-/// seconds used.
+/// A clock's time: `24:59`, with an hour or more `9:59:32`, or in overtime
+/// `−0:42`. Time left shows the seconds begun (24:59 until a full 25
+/// minutes have gone), overtime the seconds used.
 pub fn clock_text(seconds: f64) -> String {
     let (sign, whole) = if seconds < 0.0 {
         ("\u{2212}", (-seconds).ceil() as u64)
     } else {
         ("", seconds.floor() as u64)
     };
-    format!("{sign}{}:{:02}", whole / 60, whole % 60)
+    let (hours, minutes, seconds) = (whole / 3600, whole / 60 % 60, whole % 60);
+    if hours > 0 {
+        format!("{sign}{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{sign}{minutes}:{seconds:02}")
+    }
 }
 
 /// `gcg` with a time penalty line for each player whose `penalties` is
@@ -499,7 +486,11 @@ impl AppState {
         spawn_forever(async move {
             let dealt = async {
                 let record = engine
-                    .new_game(&settings.lexicon, [names[0].as_str(), names[1].as_str()])
+                    .new_game_on(
+                        &settings.lexicon,
+                        [names[0].as_str(), names[1].as_str()],
+                        &self.new_game_layout(),
+                    )
                     .await?;
                 let seed = crate::platform::random_seed();
                 engine
@@ -908,10 +899,10 @@ impl AppState {
             clock,
             rack: Some(rack.clone()),
             inference: Some(infers),
-            // A sim's settings, RLAMC late in the game as the search says.
+            // A sim's settings, by the method the search has for the bag.
             options: {
                 let mut sim_settings = settings.clone();
-                sim_settings.sim_rlamc = search.rlamc_at(bag_or_full);
+                sim_settings.use_method(search.method_at(bag_or_full));
                 sim_settings.engine_options(AnalysisKind::Sim)
             },
         });
@@ -925,7 +916,7 @@ impl AppState {
             bag,
             infers,
             on_clock: clock.is_some(),
-            rlamc: kind == AnalysisKind::Sim && search.rlamc_at(bag_or_full),
+            method: search.method_at(bag_or_full),
             iterations: 0,
             limit_after_inference,
             inference_seconds: None,
@@ -1035,6 +1026,10 @@ mod tests {
         assert_eq!(clock_text(0.0), "0:00");
         assert_eq!(clock_text(-0.3), "\u{2212}0:01");
         assert_eq!(clock_text(-61.0), "\u{2212}1:01");
+        assert_eq!(clock_text(3599.9), "59:59");
+        assert_eq!(clock_text(3600.0), "1:00:00");
+        assert_eq!(clock_text(35_972.0), "9:59:32");
+        assert_eq!(clock_text(-3725.0), "\u{2212}1:02:05");
     }
 
     #[test]
@@ -1069,10 +1064,6 @@ mod tests {
         let clock = GameClock::from_settings(&settings, 0);
         assert_eq!(clock.minutes, [MIN_CLOCK_MINUTES; 2]);
         assert_eq!(clock.remaining(0, 1, 0.0), 30.0);
-        assert_eq!(clock_time_text(0.5), "30 seconds");
-        assert_eq!(clock_time_text(1.0), "1 minute");
-        assert_eq!(clock_time_text(2.5), "2.5 minutes");
-        assert_eq!(clock_time_text(25.0), "25 minutes");
         // A clock saved in whole minutes still reads.
         let saved: GameClock = serde_json::from_str(
             r#"{"minutes":25,"penalty":10,"maxOvertime":10,"used":[0.0,0.0]}"#,

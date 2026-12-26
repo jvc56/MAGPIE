@@ -26,13 +26,13 @@ sistema entre els comentaris "mac" i "/mac", o "not-mac" i "/not-mac"
 -->
 
 <!--mac-->
-Els menús són a la barra de menús, a la part superior de la pantalla. El
-menú **MAGPIEdx** té Quant a MAGPIE, Comprova si hi ha actualitzacions…,
-Configuració…, Diccionaris…, Restableix… i Surt; **Arxiu** té Partida
-nova…, Obre un GCG…, Segueix una partida de Woogles…, Desa el GCG,
-Comparteix…, Mode de retransmissió…, Analitza… i Torna a obrir el resum;
-**Mostra** té Cerca d'anagrames… i Mode zen; **Ajuda** té Ús de MAGPIEdx
-i Dreceres de teclat. **Configuració ▸ Aparença** vol dir MAGPIEdx ▸
+Els menús són a la barra de menús, a la part superior de la pantalla. El menú
+**MAGPIEdx** té Quant a MAGPIE, Comprova si hi ha actualitzacions…,
+Configuració…, Diccionaris…, Restableix… i Surt; **Arxiu** té Partida nova…,
+Obre un GCG…, Segueix una partida de Woogles…, Desa el GCG, Comparteix…, Mode
+de retransmissió…, Contribueix a birdtest…, Analitza… i Torna a obrir el
+resum; **Mostra** té Cerca d'anagrames… i Mode zen; **Ajuda** té Ús de
+MAGPIEdx i Dreceres de teclat. **Configuració ▸ Aparença** vol dir MAGPIEdx ▸
 Configuració… i després Aparença.
 <!--/mac-->
 
@@ -88,10 +88,11 @@ tauler dins la teva finestra.
 
 ### Començar o importar una partida
 
-**Una partida nova.** Tria **MAGPIEdx ▸ Partida nova…** (Ctrl+N), o
-Partida nova en una pestanya nova… (Ctrl+Shift+N). Tria el diccionari, la
-regla d'impugnació, el contrincant (un altre jugador, o MAGPIE) i els
-noms dels jugadors.
+**Una partida nova.** Tria **MAGPIEdx ▸ Partida nova…** (Ctrl+N), o Partida
+nova en una pestanya nova… (Ctrl+Shift+N). Tria el diccionari, el tauler
+(consulta [Disposicions de tauler](#disposicions-de-tauler)), la regla
+d'impugnació, el contrincant (un altre jugador, o MAGPIE) i els noms dels
+jugadors.
 
 **Un fitxer GCG.** Deixa anar fitxers GCG a qualsevol lloc de la
 finestra, o tria **MAGPIEdx ▸ Obre un GCG…** (Ctrl+O) i deixa anar els
@@ -283,13 +284,13 @@ Consulta [Funcions](#funcions) per saber com llegir cada pestanya.
 3. MAGPIEdx analitza cada torn en ordre: simulacions mentre el sac té
    fitxes, resolucions del prefinal a prop del final, i resolucions del
    final un cop el sac és buit. Mentrestant pots mirar altres torns.
-4. **Canviar com analitza.** Configuració ▸ Anàlisi té la configuració
-   pròpia de l'anàlisi de la partida: quant de temps simula cada torn,
-   quan fa servir RLAMC i durant quant de temps, fins a quantes fitxes al
-   sac resol el prefinal, quant de temps dedica a un prefinal i a un
-   final, i com es qualifiquen els finals. Les simulacions prenen la
-   resta de la configuració (torns, jugades, deducció) de Configuració ▸
-   Simulació. Consulta [Anàlisi de la partida](#anàlisi-de-la-partida).
+4. **Canviar com analitza.** Configuració ▸ Anàlisi té la configuració pròpia
+   de l'anàlisi de la partida: quant de temps simula cada torn, el seu mètode
+   de simulació, quant de temps simula amb RLAMC, fins a quantes fitxes al sac
+   resol el prefinal, quant de temps dedica a un prefinal i a un final, i com
+   es qualifiquen els finals. Les simulacions prenen la resta de la
+   configuració (torns, jugades, deducció) de Configuració ▸ Simulació.
+   Consulta [Anàlisi de la partida](#anàlisi-de-la-partida).
 5. A mesura que s'acaba cada torn, la seva jugada rep una qualificació a
    l'Historial (✓, ?!, ?, ??, ! o !!). Posa el punter sobre una
    qualificació per veure la millor jugada.
@@ -325,11 +326,13 @@ l'anàlisi de la partida (Configuració ▸ Anàlisi). Consulta
 ### Jugar contra MAGPIE
 
 1. Tria **Partida nova…**, i posa **Contrincant** a **MAGPIE**.
-2. Tria qui juga primer, i si vols jugar **amb control de temps**: el
-   temps inicial per a tots dos (o, marcant **MAGPIE comença amb un temps
-   diferent**, un de diferent per a MAGPIE, per donar avantatge a una de
-   les dues bandes), i un increment opcional. Consulta
-   [Rellotges](#rellotges).
+2. Tria qui juga primer, i a **Rellotges** si vols jugar **Amb control de
+   temps**: el temps inicial per a tots dos (o, marcant **MAGPIE comença amb
+   un temps diferent**, un de diferent per a MAGPIE, per donar avantatge a una
+   de les dues bandes), i un increment opcional. Consulta
+   [Rellotges](#rellotges). **MAGPIE fa servir** diu com cerca les seves
+   jugades: segons la teva configuració de l'anàlisi, o amb una configuració
+   pròpia, que es mostra allà mateix.
 3. MAGPIE et reparteix el faristol. Posa la teva jugada al tauler i prem
    Ctrl+Enter (o Enter, i després Enter una altra vegada). Per canviar
    fitxes, agafa-les i prem el botó ⇄ (Ctrl+X), i després confirma, com a
@@ -343,17 +346,17 @@ l'anàlisi de la partida (Configuració ▸ Anàlisi). Consulta
    vista, però ja no podràs continuar jugant.
 
 Durant la partida, els faristols de MAGPIE queden amagats, i la pestanya
-Jugades amaga la posició i la valoració de les jugades. Amb **No marquis
-els meus mots no vàlids** activat (per defecte), res no t'indica que una
-jugada és un mot no vàlid: MAGPIE decideix si la impugna.
+Jugades amaga la posició i la valoració de les jugades. Amb **Permet els meus
+mots no vàlids** activat (per defecte), res no t'indica que una jugada és un
+mot no vàlid: MAGPIE decideix si la impugna.
 
 Per defecte, MAGPIE cerca les seves jugades com l'anàlisi de la partida
 analitza un torn, amb la configuració de l'anàlisi. Per canviar com juga
-MAGPIE sense canviar com s'analitzen les teves partides, posa **MAGPIE
-cerca les seves jugades** (Configuració ▸ Anàlisi ▸ Jugar contra MAGPIE) a
-**Amb la seva pròpia configuració**. Consulta
-[Jugar contra MAGPIE](#jugar-contra-magpie-1) per saber com tria MAGPIE
-les seves jugades.
+MAGPIE sense canviar com s'analitzen les teves partides, posa **MAGPIE fa
+servir**, a Partida nova, a **Configuració pròpia** (a Configuració ▸
+Anàlisi ▸ Jugar contra MAGPIE es diu **MAGPIE cerca les seves jugades**).
+Consulta [Jugar contra MAGPIE](#jugar-contra-magpie-1) per saber com tria
+MAGPIE les seves jugades.
 
 ### Retransmetre una partida (escriptori)
 
@@ -394,6 +397,46 @@ fan les jugades. Una etiqueta **En directe** a l'esquerra de la barra
 d'estat indica el seguiment; si tornes a un torn anterior, t'ofereix els
 torns nous, i × deixa de seguir-la. Pots analitzar una partida que
 segueixes mentre es juga.
+
+### Contribuir a birdtest (escriptori)
+
+[Birdtest](https://birdtest.org) prova canvis a MAGPIE fent que molts
+ordinadors juguin partides i analitzin posicions. El teu hi pot ajudar:
+
+1. Tria **MAGPIEdx ▸ Contribueix a birdtest…**.
+2. Enganxa la teva **Clau d'API**, si tens un compte de birdtest i vols que se
+   t'atribueixi la feina. Deixa-la buida per contribuir de manera anònima.
+3. Tria quants **Fils** li dones. Si no ho tries, es fan servir tots els de
+   l'ordinador menys un, com per a l'anàlisi de MAGPIEdx. Dona-n'hi menys per
+   deixar-ne més per a les teves anàlisis i altres programes.
+4. Fes clic a **Comença a contribuir**.
+
+MAGPIE fa les tasques de birdtest fins que l'aturis o surtis, i baixa el que
+cada tasca necessita. Pots continuar fent servir MAGPIEdx. Una etiqueta
+**Contribuint** a l'esquerra de la barra d'estat mostra que està activat;
+fes-hi clic per veure la tasca, aturar-la o seguir la feina. En aturar-ho es
+retorna la tasca inacabada.
+
+**Segueix al tauler** mostra la feina en una pestanya pròpia:
+
+- Les **partides** es juguen torn a torn, no més de pressa que **Segons per
+  torn en seguir**.
+- Les **parelles de partides** mostren la primera partida i després la segona,
+  que es juga amb les mateixes fitxes i els llocs intercanviats. **Altra
+  partida**, a la barra d'estat, passa de l'una a l'altra.
+- Els **faristols d'obertura** mostren el faristol i després la millor jugada
+  de MAGPIE, amb les seves cinc millors jugades a les Notes.
+
+Quan una s'acaba, la següent que comença n'ocupa el lloc, de manera que veus
+una part de la feina i no tota. Torna a un torn anterior i el tauler es queda
+amb aquella partida fins que tornis a l'últim torn. × deixa de seguir; la
+contribució continua. Les partides en un diccionari que no tens instal·lat no
+es poden mostrar fins que l'afegeixis a **MAGPIEdx ▸ Diccionaris…**.
+
+La teva clau es guarda en aquest ordinador a `contribute.txt`, a la carpeta
+pròpia de l'aplicació, i només la pots llegir tu. No és entre la configuració
+que escriu **Exporta…**. Per eliminar-la, buida la casella i torna a començar
+a contribuir.
 
 ### Desar i compartir
 
@@ -440,28 +483,36 @@ la versió.
 
 ### Generació de jugades (pestanya Jugades)
 
-La pestanya **Jugades** llista les millors jugades per al faristol,
-ordenades per valoració estàtica: la puntuació de la jugada més el valor
-de les fitxes que es queden (el seu romanent), ajustada per les taules
-d'ajust posicional (PAT) del diccionari, que ponderen el que la jugada
-obre o tanca al tauler, i, a prop del final de la partida, pels ajustos
-de prefinal. PAT està activat per defecte per als diccionaris que tenen
-les taules, al tauler estàndard. Les columnes són la posició (#), la
-jugada, la seva puntuació (Pts), el seu romanent (Rom), el valor del
-romanent (VRom, amb el seu ajust per les fitxes no vistes, si n'hi ha),
-l'ajust posicional (AjP) i la seva valoració (Val). La puntuació, VRom i
-AjP sumen Val, excepte qualsevol ajust d'obertura o de prefinal. VRom i
-AjP també es mostren a la pestanya Simulació, i per a les jugades del
-llibre d'obertures; s'ometen en una partida contra MAGPIE, que amaga les
-valoracions, i al final, on l'ajust de final n'ocupa el lloc. Fes clic a
-la capçalera d'una columna per ordenar per aquella columna, de més alt a
-més baix; torna-hi a fer clic per invertir l'ordre. **Configuració ▸
-Generació de jugades ▸ Columnes visibles** amaga qualsevol d'aquestes
-columnes excepte la jugada, tant a la llista Jugades com a la de
-Simulació, i mostra Brut (la puntuació i el valor propi del romanent,
-sense ajust per les fitxes no vistes ni AjP). També té les columnes
-pròpies de la llista Simulació: UC, Iter, i la puntuació (TnP) i la
-probabilitat d'scrabble (TnS) de cada torn, que amaga per separat.
+La pestanya **Jugades** llista les millors jugades per al faristol, ordenades
+per valoració estàtica: la puntuació de la jugada més el valor de les fitxes
+que es queden (el seu romanent), ajustada per les taules d'ajust posicional
+(PAT) del diccionari, que ponderen el que la jugada obre o tanca al tauler, i,
+a prop del final de la partida, pels ajustos de prefinal. PAT està activat per
+defecte per als diccionaris que tenen les taules, al tauler estàndard. Les
+columnes són la posició (#), la jugada, la seva puntuació (Pts), el seu
+romanent (Rom), el valor del romanent (VRom, amb el seu ajust per les fitxes
+no vistes, si n'hi ha), l'ajust posicional (AjP) i la seva valoració (Val). La
+puntuació, VRom i AjP sumen Val, excepte qualsevol ajust d'obertura o de
+prefinal. VRom i AjP també es mostren a la pestanya Simulació, i per a les
+jugades del llibre d'obertures; s'ometen en una partida contra MAGPIE, que
+amaga les valoracions, i al final, on l'ajust de final n'ocupa el lloc. Fes
+clic a la capçalera d'una columna per ordenar per aquella columna, de més alt
+a més baix; torna-hi a fer clic per invertir l'ordre.
+
+**Ordenar les columnes.** Arrossega la capçalera d'una columna per moure-la:
+una línia mostra on anirà, i Escapada la torna al seu lloc. Fes clic dret en
+una capçalera per moure'n la columna a l'esquerra o a la dreta, o per
+amagar-la. Amb el focus en una capçalera, ← i → en mouen la columna i Suprimir
+l'amaga. Les llistes Jugades i Simulació comparteixen l'ordre. La columna de
+la jugada es pot moure però sempre es mostra, i les columnes de torns d'una
+simulació es mouen i s'amaguen juntes. **Columnes amagades**, sota la llista,
+té un botó per a cada columna amagada, que la torna a mostrar on era; Brut (la
+puntuació i el valor propi del romanent, sense ajust per les fitxes no vistes
+ni AjP) hi és d'entrada. **Restableix les columnes**, que apareix quan canvies
+alguna cosa, recupera l'ordre inicial i les columnes que es mostraven al
+principi. **Configuració ▸ Generació de jugades ▸ Columnes visibles** també té
+una casella per a cada columna, i pot amagar per separat les puntuacions (TnP)
+i les probabilitats d'scrabble (TnS) dels torns.
 
 - **Jugades** defineix quantes jugades es llisten. Configuració ▸
   Generació de jugades pot llistar-ne un nombre diferent segons quantes
@@ -537,8 +588,8 @@ la taula llista les jugades en aquest ordre.
 - **Límit de temps:** en segons, o cap. Sense límit, la simulació s'atura
   tota sola quan està segura de quina és la millor jugada, o quan
   l'atures.
-- **RLAMC:** aquest paràmetre activa partides simulades més profundes.
-  Consulta [RLAMC](#rlamc).
+- **Mètode:** com funciona la simulació: MC, LAMC o RLAMC. Consulta [Mètodes
+  de simulació](#mètodes-de-simulació-mc-lamc-i-rlamc).
 
 **Més**
 
@@ -552,39 +603,51 @@ la taula llista les jugades en aquest ordre.
 - **Simula fins a.** Selecciona jugades i fes clic a **Simula fins a**
   per simular cadascuna fins al nombre d'iteracions definit a
   Configuració ▸ Simulació ▸ Simula les jugades seleccionades fins a.
-- **Mapa de calor.** Amb una jugada seleccionada, el tauler mostra on
-  posen fitxes les seves partides simulades. **Torn** tria quin torn
-  després de la jugada, i **Només scrabbles** compta només els scrabbles.
+- **Mapa de calor.** Amb una jugada seleccionada, el tauler mostra on posen
+  fitxes les seves partides simulades. **Torn** tria quin torn després de la
+  jugada, i **Només scrabbles** compta només els scrabbles. Els colors són a
+  Configuració ▸ Simulació.
 - **Llibre d'obertures** (escriptori). Per a la primera jugada d'una
   partida, una simulació mostra resultats simulats per endavant quan el
   llibre d'obertures del diccionari està baixat (la insígnia **Llibre** a
   Diccionaris). **Simula igualment** fa una simulació nova.
 
-### RLAMC
+### Mètodes de simulació: MC, LAMC i RLAMC
 
-**RLAMC** (LAMC recursiu) és un disseny de simulació recursiva pensat per
-a la part final de la partida. És una funció nova i experimental amb
-molts paràmetres, els valors per defecte dels quals estan ajustats per
-intentar donar el millor rendiment en una varietat de posicions.
+**Mètode**, sota la taula de la pestanya Simulació (i Configuració ▸
+Simulació ▸ Mètode de simulació), tria com funciona una simulació:
 
-A les partides simulades d'una simulació estàndard, cada jugador
-simplement fa la millor jugada per valoració estàtica. Cap al final de
-la partida, la millor jugada estàtica sovint no és la correcta, de manera
-que les partides simulades poden jutjar malament una candidata. RLAMC fa
-que l'elecció de cada jugador dins d'una partida simulada sigui una
-petita cerca pròpia, feta des del punt de vista d'aquell jugador, només
-amb les fitxes que pot conèixer. És més lent, però de mitjana els seus
-resultats són més fiables cap al final de la partida.
+- **MC** (Monte Carlo) és la simulació estàndard, i la que hi ha per defecte.
+  Simula les millors jugades per valoració estàtica, i a les seves partides
+  simulades cada jugador simplement fa la millor jugada per valoració
+  estàtica.
+- **LAMC** (Monte Carlo localment adaptatiu) cerca primer entre totes les
+  jugades les que val la pena simular, i així pot trobar una bona jugada que
+  la valoració estàtica posa massa avall per simular-la. Les seves partides
+  simulades són les de MC.
+- **RLAMC** (Monte Carlo localment adaptatiu recursiu) tria les jugades per
+  simular com LAMC, i també fa que l'elecció de cada jugador dins d'una
+  partida simulada sigui una petita cerca pròpia, feta des del punt de vista
+  d'aquell jugador, només amb les fitxes que pot conèixer. Cap al final de la
+  partida, la millor jugada estàtica sovint no és la correcta, de manera que
+  les partides simulades de MC poden jutjar malament una candidata; RLAMC és
+  més lent, però de mitjana els seus resultats són més fiables cap al final de
+  la partida.
 
-- **Quan es fa servir:** el paràmetre RLAMC de la pestanya Simulació (i
-  Configuració ▸ Simulació ▸ Partides simulades més profundes) va de
-  **desactivat** a **la part final de la partida** (un cop el sac té tan
-  poques fitxes com indiquis) i a **sempre**.
-- **Temps:** RLAMC necessita més temps que una simulació estàndard per
-  estabilitzar-se; té un límit de temps propi més llarg.
-- **L'anàlisi de la partida** i **la jugada de MAGPIE** tenen els seus
-  propis paràmetres d'RLAMC (Configuració ▸ Anàlisi), que d'entrada es
-  fan servir cap al final de la partida.
+RLAMC és una funció nova i experimental amb molts paràmetres, els valors per
+defecte dels quals estan ajustats per intentar donar el millor rendiment en
+una varietat de posicions.
+
+- **RLAMC només cap al final de la partida:** les dues últimes opcions, **MC,
+  RLAMC** i **LAMC, RLAMC**, simulen amb MC o LAMC fins que el sac té tan
+  poques fitxes com indiquis, i amb RLAMC a partir d'aleshores.
+- **Temps:** RLAMC necessita més temps que els altres per estabilitzar-se: a
+  la pestanya Simulació, dona-li un límit d'uns quants minuts, o cap.
+  L'anàlisi de la partida i la jugada de MAGPIE tenen per a ell un límit de
+  temps propi més llarg.
+- **L'anàlisi de la partida** i **la jugada de MAGPIE** tenen el seu propi
+  mètode (Configuració ▸ Anàlisi): d'entrada MC, i després RLAMC cap al final
+  de la partida.
 - **Configuració ▸ RLAMC** té els paràmetres detallats, una columna per a
   cada nivell de cerca. La majoria de gent no els ha de canviar mai.
 
@@ -606,6 +669,23 @@ tenir per als quals la seva jugada era una elecció raonable.
 - Les simulacions fan servir la deducció per treure els faristols del
   contrincant, així que una bona deducció fa les simulacions més
   precises.
+- **Dedueix amb la xarxa de creences** (Configuració ▸ Deducció, o
+  l'interruptor **Xarxa de creences** de la pestanya; desactivat d'entrada)
+  estima amb la xarxa de creences de Zeroberry, una versió en C de la xarxa
+  d'int3/zeroberry de Jez Ng (pesos amb llicència MIT), en lloc de la deducció
+  pròpia de MAGPIE. Els pesos són només per a NWL23, i arriben amb les dades
+  del diccionari quan una versió de les dades els té; fins aleshores la
+  casella és grisa i diu per què. Una etiqueta al costat de la jugada diu qui
+  ha fet l'estimació, i per què no s'ha fet servir la xarxa quan estava
+  activada.
+- Després d'un mot no vàlid retirat, la pestanya l'anomena i mostra les fitxes
+  que ha ensenyat i que el contrincant encara té, dibuixades com a fitxes; els
+  faristols posen aquestes fitxes plenes i les estimades com a lletres soles.
+  Just després del mot no vàlid, no s'estima res de la resta del faristol: és
+  una robada a l'atzar (la deducció pròpia de MAGPIE, amb la xarxa de creences
+  desactivada, dedueix a partir del mot no vàlid com si s'hagués quedat al
+  tauler, i ho diu). Un mot no vàlid que s'ha quedat al tauler s'anomena,
+  perquè la deducció pròpia de MAGPIE el tracta com una jugada vàlida.
 
 ### Amenaces
 
@@ -713,17 +793,16 @@ cada jugada.
   defineixis, i se simula si en té més.
 - Amb el sac buit, es resol el final.
 - Un mot no vàlid s'analitza com si s'hagués retirat per impugnació.
-- **Les teves pròpies anàlisis compten.** Un torn que ja has simulat, o
-  el prefinal o el final del qual ja has resolt, mentre recorries la
-  partida, es qualifica amb la teva anàlisi en lloc de tornar-lo a
-  analitzar, sempre que tingui la jugada feta (amb les jugades següents
-  amagades o no). La teva simulació ha de ser amb els torns que defineix
-  Configuració ▸ Simulació, i la teva resolució del prefinal, per % de
-  victòria. **Reutilitza les meves simulacions**, **Reutilitza les meves
-  resolucions de prefinal** i **Reutilitza les meves resolucions de
+- **Les teves pròpies anàlisis compten.** Un torn que ja has simulat, o el
+  prefinal o el final del qual ja has resolt, mentre recorries la partida, es
+  qualifica amb la teva anàlisi en lloc de tornar-lo a analitzar, sempre que
+  tingui la jugada feta (amb les jugades següents amagades o no). La teva
+  simulació ha de ser amb els torns que defineix Configuració ▸ Simulació, i
+  la teva resolució del prefinal, amb Ignora la diferència desactivat, ha
+  d'haver arribat al final. **Reutilitza les meves simulacions**, **Reutilitza
+  les meves resolucions de prefinal** i **Reutilitza les meves resolucions de
   final** ho desactiven per a cada tipus: llavors l'anàlisi de la partida
-  analitza aquests torns ella mateixa, i la seva anàlisi substitueix la
-  teva.
+  analitza aquests torns ella mateixa, i la seva anàlisi substitueix la teva.
 
 **Les qualificacions** fan servir l'escala de Macondo, segons quant % de
 victòria ha perdut una jugada respecte a la millor jugada trobada, de
@@ -807,25 +886,61 @@ resol el final un cop el sac és buit.
 
 - **La seva configuració.** Per defecte, cerca amb la configuració de
   l'anàlisi (Configuració ▸ Anàlisi): el mateix temps per torn, el mateix
-  ús d'RLAMC i les mateixes resolucions de prefinal i de final. **MAGPIE
-  cerca les seves jugades ▸ Amb la seva pròpia configuració**
-  (Configuració ▸ Anàlisi ▸ Jugar contra MAGPIE) li dona una
-  configuració pròpia: el seu temps per simulació, amb RLAMC i sense,
-  quan fa servir RLAMC, i el seu temps per a un prefinal i per a un
-  final. Això canvia com juga MAGPIE sense canviar com s'analitzen les
-  partides. Les seves simulacions sempre prenen la resta de la
-  configuració (torns, jugades, deducció) de Configuració ▸ Simulació.
+  mètode de simulació i les mateixes resolucions de prefinal i de final.
+  **MAGPIE cerca les seves jugades ▸ Configuració pròpia** (Configuració ▸
+  Anàlisi ▸ Jugar contra MAGPIE) li dona una configuració pròpia: el seu
+  mètode de simulació, el seu temps per simulació, amb RLAMC i sense, i el seu
+  temps per a un prefinal i per a un final. Això canvia com juga MAGPIE sense
+  canviar com s'analitzen les partides. Les seves simulacions sempre prenen la
+  resta de la configuració (torns, jugades, deducció) de Configuració ▸
+  Simulació.
 - **Sense control de temps**, cada cerca dura el que diu aquesta
   configuració.
-- **Amb control de temps**, MAGPIE reparteix el temps de cada jugada a
-  partir del seu propi rellotge.
-- **Mots no vàlids.** Amb **No marquis els meus mots no vàlids**
-  activat, MAGPIE decideix si impugna els teus mots no vàlids, jutjant a
-  partir de les fitxes que has jugat; deixa passar un mot no vàlid quan
-  això li val més. Si desactives el paràmetre, impugna tots els mots no
-  vàlids.
+- **Amb control de temps**, MAGPIE reparteix el temps de cada jugada a partir
+  del seu propi rellotge, i d'aquesta configuració només compten encara el
+  mètode de simulació i quan passa a RLAMC.
+- **Mots no vàlids.** Amb **Permet els meus mots no vàlids** activat, MAGPIE
+  decideix si impugna els teus mots no vàlids, jutjant a partir de les fitxes
+  que has jugat; deixa passar un mot no vàlid quan això li val més. Si
+  desactives el paràmetre, impugna tots els mots no vàlids.
 - El plafó Notes és per a les teves pròpies notes sobre la partida; no es
   desen al GCG.
+
+### Disposicions de tauler
+
+**MAGPIEdx ▸ Disposicions de tauler…** crea i canvia els taulers on es pot
+jugar una partida. Les teves disposicions són a la llista de l'esquerra,
+després de l'estàndard.
+
+- **Comença'n una:** tria el tauler estàndard o un dels teus per canviar-lo, o
+  **+ Tauler en blanc nou** per a un tauler de caselles normals.
+- **Pinta'l:** tria una casella (normal, doble, triple o quàdruple de lletra,
+  doble, triple o quàdruple de paraula, o bloquejada) i fes clic o arrossega
+  al tauler. **Cada clic pinta** també pinta les imatges simètriques d'una
+  casella. **Casella de sortida** mou la ★, que la primera jugada ha de
+  cobrir. Desfés (Ctrl+Z) retira un traç, i Esborra fa normals totes les
+  caselles.
+- **Amb el teclat:** al tauler, les fletxes mouen, l'espai pinta, i de 0 a 8
+  tries què pintes.
+- **Desa'l:** escriu un nom (lletres, xifres, - i \_) i fes clic a **Desa**.
+  Amb un altre nom, **Desa com a nova** també conserva l'antiga. El tauler
+  estàndard no es pot substituir: desa'n els canvis amb un nom propi.
+- **Juga-hi:** **Partida nova amb aquest tauler…**, o tria'l com a Tauler a
+  Partida nova…. Les partides noves es queden amb l'últim tauler triat.
+
+En una casella bloquejada no hi va cap fitxa, i una paraula s'hi acaba com a
+la vora del tauler.
+
+El GCG d'una partida anomena la seva disposició però no en conté les caselles.
+Si canvies una disposició, les seves partides desades s'obren al tauler tal
+com és ara, amb les jugades puntuades segons ell; si la suprimeixes, no
+s'obriran fins que una disposició torni a tenir aquest nom. Per obrir una
+partida així en un altre ordinador, crea-hi la mateixa disposició. Els
+enllaços per compartir són només per al tauler estàndard.
+
+A l'escriptori, les disposicions són fitxers de text a la carpeta `layouts` de
+les dades de l'aplicació, i es conserven si elimines els diccionaris baixats.
+En un navegador, es guarden amb la teva configuració.
 
 ### Rellotges
 
@@ -871,9 +986,6 @@ verdes quan hi són, i si fas clic a una que falta, es crea o es baixa.
 - **Mapa de paraules**: fa molt més ràpides la generació de jugades i les
   simulacions, a canvi d'una mica d'espai de disc. Es crea
   automàticament per defecte.
-- **Taula d'informació de faristols**: fa l'anàlisi una mica més ràpida
-  en alguns casos. Triga uns quants minuts a crear-se i ocupa molt espai
-  de disc.
 - **Llibre d'obertures**: simulacions precalculades de les primeres
   jugades.
 - **Definicions** (Defs): definicions de paraules, que fan servir la Cerca

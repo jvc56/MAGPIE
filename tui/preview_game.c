@@ -157,7 +157,7 @@ bool tui_preview_game_init(TuiPreviewGame *out_pg) {
 
   out_pg->players_data = players_data_create(false);
   players_data_set(out_pg->players_data, PLAYERS_DATA_TYPE_KWG, data_paths,
-                   lexicon, lexicon, false, err);
+                   lexicon, lexicon, err);
   if (!error_stack_is_empty(err)) {
     return preview_init_failed(err, out_pg);
   }
@@ -165,7 +165,7 @@ bool tui_preview_game_init(TuiPreviewGame *out_pg) {
   // generator still consults the leave value to break ties); load the
   // lexicon's matching KLV.
   players_data_set(out_pg->players_data, PLAYERS_DATA_TYPE_KLV, data_paths,
-                   lexicon, lexicon, false, err);
+                   lexicon, lexicon, err);
   if (!error_stack_is_empty(err)) {
     return preview_init_failed(err, out_pg);
   }

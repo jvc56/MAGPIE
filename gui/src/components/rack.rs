@@ -114,14 +114,8 @@ fn RackBar() -> Element {
             key = exchange_key
         ),
     };
-    // What the keys do on a tile, and what is picked, said aloud.
-    let mut pick_title = tr!("Click or Space picks the tile, to put down where you tap a square or to exchange; its letter picks a tile of it, one more each time, and once all are picked lets go of them; Backspace lets go of the last picked, Escape of all, and Enter or Ctrl+X exchanges them").to_string();
-    if !exchange_key.is_empty() {
-        pick_title.push_str(". ");
-        // i18n: {key} is the shortcut in brackets after a space, as " (Ctrl+X)".
-        pick_title.push_str(&tr!("Exchange:{key}", key = exchange_key));
-    }
-    let pick_title = crate::shortcuts::keys_in_text(&pick_title);
+    // What a click does on a tile, and what is picked, said aloud.
+    let pick_title = tr!("Click or Space selects the tile to place on the board or to exchange");
     let picked_aloud = if picks.is_empty() {
         String::new()
     } else {
@@ -143,7 +137,8 @@ fn RackBar() -> Element {
         }
     };
     let distribution = state.distribution.read().clone();
-    let placed = !state.draft.read().is_empty();
+    // Tiles on the board: those put down, or an entered play's.
+    let placed = state.has_tiles_to_recall();
     let on_turn_name = {
         let record = state.record.read();
         let position = state.position();
@@ -224,9 +219,7 @@ fn RackBar() -> Element {
                     "aria-label": tr!("Return the tiles to the rack, and put it in order"),
                     disabled: !placed && letters.is_empty(),
                     onclick: move |_| {
-                        if !state.draft.peek().is_empty() {
-                            state.return_tiles();
-                        }
+                        state.recall_tiles();
                         state.sort_rack();
                     },
                     svg {
@@ -373,11 +366,7 @@ fn RackBar() -> Element {
                                 .filter(|_| !blank)
                                 .map(|distribution| distribution.tile_score(letter, false).to_string())
                                 .unwrap_or_default();
-                            let pick_order = picks.iter().position(|pick| pick.index == index);
-                            let is_held = pick_order.is_some();
-                            // With two or more picked, each shows its turn
-                            // to go down.
-                            let order_mark = pick_order.filter(|_| picks.len() > 1).map(|at| at + 1);
+                            let is_held = picks.iter().any(|pick| pick.index == index);
                             let mut class = String::from("rack-tile");
                             if blank {
                                 class.push_str(" blank");
@@ -445,10 +434,6 @@ fn RackBar() -> Element {
                                         }
                                     }
                                     span { class: "value", "aria-hidden": "true", "{value}" }
-                                    if let Some(order) = order_mark {
-                                        // i18n: {order} is the tile's place in the order picked: 1, 2, 3.
-                                        span { class: "pick-order", title: tr!("Picked {order}: the tile number {order} goes down where you tap", order), "{order}" }
-                                    }
                                 }
                             }
                         }

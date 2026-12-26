@@ -173,8 +173,7 @@ Layout compute_layout(struct ncplane *plane, int user_scale,
   // row regardless of which path is active.
   const bool pending_changes =
       state != NULL &&
-      (strcmp(state->pending_lexicon, state->active_lexicon) != 0 ||
-       state->pending_load_rit != state->active_load_rit);
+      strcmp(state->pending_lexicon, state->active_lexicon) != 0;
   L.pending_row = pending_changes ? L.command_bar_row - 1 : -1;
   L.content_bottom_row =
       (L.pending_row >= 0 ? L.pending_row : L.command_bar_row) - 1;

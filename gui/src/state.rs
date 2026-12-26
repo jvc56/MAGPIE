@@ -6,6 +6,7 @@
 //! closes.
 
 use crate::entry::{DraftTile, HeldTile, PendingBlank, TypingCursor};
+use crate::game_analysis::{SimMethod, SimPlan};
 use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -19,6 +20,10 @@ use magpie_client::types::{
 use magpie_client::{AnalysisHandle, Engine};
 use serde::{Deserialize, Serialize};
 use std::rc::Rc;
+
+/// The most endgame lines a solve lists: the engine's limit
+/// (endgame.h's `MAX_ENDGAME_DISPLAY_PVS`).
+pub const ENDGAME_MAX_LINES: u32 = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
@@ -49,10 +54,14 @@ pub enum Dialog {
     /// Anagram Search: a word checked, and the words letters spell
     /// (words.rs).
     Words,
+    /// The board layouts, and the one being edited (board_layouts.rs).
+    BoardLayouts,
     /// Every setting, a section at a time (components/settings.rs).
     Settings(SettingsSection),
     /// Follow a woogles.io game as it is played (live.rs).
     FollowWoogles,
+    /// Contribute to birdtest (contribute.rs).
+    Contribute,
     /// The positions a file or paste of several CGPs holds, to open one.
     Positions(Vec<String>),
     /// A play forming a phony, being listed in Moves or committed: was it
@@ -138,8 +147,10 @@ impl Dialog {
             Dialog::Lexicons => tr!("Lexicons"),
             Dialog::Shortcuts => tr!("Keyboard shortcuts"),
             Dialog::Words => tr!("Anagram Search"),
+            Dialog::BoardLayouts => tr!("Board layouts"),
             Dialog::Settings(_) => tr!("Settings"),
             Dialog::FollowWoogles => tr!("Follow a Woogles game"),
+            Dialog::Contribute => tr!("Contribute to birdtest"),
             Dialog::Positions(_) => tr!("Choose a position"),
             Dialog::Phony(_) => tr!("A word not in the lexicon"),
             Dialog::CloseTab(..) => tr!("Close the tab"),
@@ -428,6 +439,10 @@ pub struct SimStatus {
     /// The challenge bonuses and challenged-off phonies a sim's plays were
     /// simmed with: when the Moves tab's marks differ, the sim is stale.
     pub adjustments: Vec<SimAdjustment>,
+    /// The key these results are kept under, or will be (review.rs): what
+    /// tells whether the engine holds a pre-endgame solve's draws.
+    #[serde(skip)]
+    pub kept_key: Option<String>,
     /// A sim stopped by leaving its game tab, which Continue carries on.
     #[serde(skip)]
     pub left_paused: bool,
@@ -657,6 +672,8 @@ pub struct Settings {
     /// system's (i18n.rs).
     pub language: Option<String>,
     pub lexicon: String,
+    /// The board layout new games are on; empty for the standard one.
+    pub board_layout: String,
     pub plies: u32,
     /// The one count of plays before they went by the bag's stage, kept to
     /// bring older settings up to date.
@@ -741,7 +758,8 @@ pub struct Settings {
     pub analysis_endgame_seconds: u64,
     pub analysis_peg_max_bag: u32,
     pub analysis_endgame_spread: bool,
-    pub analysis_rlamc: crate::game_analysis::AnalysisRlamc,
+    #[serde(alias = "analysisRlamc")]
+    pub analysis_method: SimPlan,
     pub analysis_rlamc_bag: u32,
     pub analysis_sized: bool,
     /// Whether Analyze game takes a turn's own sim, pre-endgame solve and
@@ -808,11 +826,14 @@ pub struct Settings {
     pub follow_top_woogles: bool,
     /// The lexicon the top game followed is in; empty for any.
     pub follow_top_lexicon: String,
+    /// The least time a turn takes, in seconds, when the board follows what
+    /// MAGPIE works on for birdtest.
+    pub contribute_turn_seconds: f64,
+    /// How many threads contribute to birdtest; 0 for as many as the
+    /// engine uses here (`threads`).
+    pub contribute_threads: u32,
     /// How a played tile shows who played it.
     pub tile_owner: TileOwner,
-    /// Whether the engine loads a lexicon's rack info table (D13, desktop):
-    /// faster, for about 1.9 GB of disk and memory.
-    pub rack_info_table: bool,
     /// Whether a sim at a game's first move shows the opening book's
     /// results, when the lexicon has a book (D20, desktop).
     #[serde(default)]
@@ -860,6 +881,9 @@ pub struct Settings {
     pub raw_equity_column: bool,
     /// Which of the Moves and Sim lists' usual columns show.
     pub play_columns: PlayColumns,
+    /// Those lists' columns in the user's order (play_columns.rs, whose
+    /// `play_column_order()` has every column).
+    pub play_column_order: Vec<crate::play_columns::PlayColumn>,
     /// Whether the history shows each play's rack under it.
     pub history_racks: bool,
     /// Whether, in a game against MAGPIE, the history shows MAGPIE's
@@ -933,11 +957,13 @@ pub struct Settings {
     /// The sim's other settings (SETTINGS.md): its iteration limit (0: none),
     /// the confidence it stops at (-scondition), each play's least
     /// iterations (-minplayiterations), whether it infers first (-sinfer),
-    /// plays out the game (-sfinish) and picks its plays by LAMC (-lamc),
-    /// and when plays count as equal (-cutoff).
+    /// plays out the game (-sfinish), and when plays count as equal (-cutoff).
     pub sim_iterations: u64,
     pub sim_confidence: f64,
     pub sim_min_iterations: u32,
+    /// Whether a sim's samples each play every rotation of a shuffled bag
+    /// (-sbagcycle).
+    pub sim_bag_cycle: bool,
     pub sim_infer: bool,
     /// Whether going to the Sim, PEG and Endgame tabs starts their analysis
     /// of the turn shown at once, when it has none.
@@ -952,7 +978,6 @@ pub struct Settings {
     /// (-tliminfer); off, the sim gets its whole limit after inferring.
     pub sim_time_includes_inference: bool,
     pub sim_finish: bool,
-    pub sim_lamc: bool,
     pub sim_cutoff: f64,
     /// The blended utility a sim ranks its plays by and stops on: win %
     /// and the rollouts' spread (through a logistic curve of
@@ -1000,15 +1025,18 @@ pub struct Settings {
     /// its own settings; the first level's reply by the pre-endgame rule
     /// (-rlamcpeg); and each play's least iterations with it on, RLAMC's
     /// own default (-minplayiterations).
-    /// Whether this sim uses RLAMC: not saved, but set for each sim from
-    /// `sim_rlamc_when` and the bag (`for_sim`), or by Analyze game.
-    /// Settings saved when it was a switch of its own read it, to bring
-    /// them up to date.
+    /// Whether this sim picks its plays by LAMC (-lamc) and uses RLAMC: not
+    /// saved, but set for each sim (`use_method`) from `sim_method` and the
+    /// bag (`for_sim`), or by Analyze game. Settings saved when each was a
+    /// switch of its own read them, to bring them up to date.
+    #[serde(skip_serializing)]
+    pub sim_lamc: bool,
     #[serde(skip_serializing)]
     pub sim_rlamc: bool,
-    /// When a sim of the user's own uses RLAMC: never, with
-    /// `sim_rlamc_bag` tiles in the bag or fewer, or always.
-    pub sim_rlamc_when: crate::game_analysis::AnalysisRlamc,
+    /// The method of the user's own sims: Monte Carlo, LAMC or RLAMC, or
+    /// RLAMC only with `sim_rlamc_bag` tiles in the bag or fewer.
+    #[serde(alias = "simRlamcWhen")]
+    pub sim_method: SimPlan,
     pub sim_rlamc_bag: u32,
     pub rlamc_depth: u32,
     pub rlamc_levels: [RlamcLevel; RLAMC_LEVELS],
@@ -1022,8 +1050,14 @@ pub struct Settings {
     pub steer_racks: u32,
     pub steer_rollouts: u32,
     pub steer_bag: u32,
+    /// Whether Infer and a sim's inference use Zeroberry's belief network
+    /// (-ibelief) in place of MAGPIE's own inference, in a lexicon it has
+    /// weights for (`crate::lexicons::has_belief_network`): on at first, as
+    /// the engine's own "auto".
+    pub infer_belief: bool,
     /// The endgame solver (-eplies, -etopk, -etlim; 0: no limit).
     pub endgame_plies: u32,
+    /// From 1 to ENDGAME_MAX_LINES.
     pub endgame_lines: u32,
     pub endgame_seconds: u64,
     /// The pre-endgame solver: its endgame depth (-pegplies; 0: to the
@@ -1088,15 +1122,16 @@ impl Default for RlamcLevel {
 }
 
 /// How a turn is searched, by Analyze game or by MAGPIE for its move: a
-/// sim's time, with RLAMC when the bag is small enough (`rlamc`, up to
-/// `rlamc_bag` tiles) and its own longer time; up to how many tiles in the
+/// sim's method (`method`, whose late game has `rlamc_bag` tiles in the bag
+/// at most) and time, RLAMC's its own and longer; up to how many tiles in the
 /// bag the pre-endgame is solved rather than simulated, and the
 /// pre-endgame's and the endgame's time (0: no limit).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct TurnSearch {
     pub sim_seconds: u64,
-    pub rlamc: crate::game_analysis::AnalysisRlamc,
+    #[serde(alias = "rlamc")]
+    pub method: SimPlan,
     pub rlamc_bag: u32,
     pub rlamc_seconds: u64,
     pub peg_max_bag: u32,
@@ -1110,7 +1145,7 @@ impl Default for TurnSearch {
     fn default() -> Self {
         TurnSearch {
             sim_seconds: 10,
-            rlamc: crate::game_analysis::AnalysisRlamc::Off,
+            method: SimPlan::Mc,
             rlamc_bag: 14,
             rlamc_seconds: 60,
             peg_max_bag: 2,
@@ -1133,9 +1168,9 @@ impl TurnSearch {
         }
     }
 
-    /// Whether a sim with `bag` tiles in the bag uses RLAMC.
-    pub fn rlamc_at(&self, bag: u32) -> bool {
-        self.rlamc.uses(bag, self.rlamc_bag)
+    /// The method of a sim with `bag` tiles in the bag.
+    pub fn method_at(&self, bag: u32) -> SimMethod {
+        self.method.at(bag, self.rlamc_bag)
     }
 
     /// The time limit of a search of `kind` with `bag` tiles in the bag, in
@@ -1144,14 +1179,14 @@ impl TurnSearch {
         match kind {
             AnalysisKind::Endgame => self.endgame_seconds,
             AnalysisKind::Peg => self.peg_seconds.max(1),
-            _ if self.rlamc_at(bag) => self.rlamc_seconds.max(1),
+            _ if self.method_at(bag) == SimMethod::Rlamc => self.rlamc_seconds.max(1),
             _ => self.sim_seconds.max(1),
         }
     }
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 20;
+pub const SETTINGS_VERSION: u32 = 22;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -1278,7 +1313,7 @@ impl Settings {
             }
             // RLAMC on for sims was a switch: on, it is on always.
             if self.sim_rlamc {
-                self.sim_rlamc_when = crate::game_analysis::AnalysisRlamc::Always;
+                self.sim_method = SimPlan::Rlamc;
             }
         }
         // The heat map shows by default, Analyze game's sims' too, and
@@ -1307,7 +1342,7 @@ impl Settings {
                 self.review_seconds = 15;
             }
             if self.analysis_rlamc_bag == 14 {
-                self.analysis_rlamc = crate::game_analysis::AnalysisRlamc::Late;
+                self.analysis_method = SimPlan::McThenRlamc;
                 self.analysis_rlamc_bag = 11;
             }
         }
@@ -1315,6 +1350,31 @@ impl Settings {
         // where they were off by default.
         if self.version < 20 {
             self.web_wordmaps = crate::platform::WEB && !crate::platform::mobile_device();
+        }
+        // The History and Engine tabs share a box by default, where the
+        // window's size picked where each went.
+        if self.version < 21 {
+            self.layout.replace_old_default();
+            // A sim's plays went from at least 500 iterations each to 1, and
+            // with RLAMC from 50, as the engine's own defaults did; and the
+            // belief network infers where the lexicon has one.
+            if self.sim_min_iterations == 500 {
+                self.sim_min_iterations = 1;
+            }
+            if self.rlamc_min_iterations == 50 {
+                self.rlamc_min_iterations = 1;
+            }
+            self.infer_belief = true;
+        }
+        // A sim's method is one choice, where LAMC was a switch of every
+        // sim's beside when each used RLAMC.
+        if self.version < 22 {
+            if self.sim_lamc {
+                self.sim_method = self.sim_method.with_lamc();
+                self.analysis_method = self.analysis_method.with_lamc();
+                self.magpie_search.method = self.magpie_search.method.with_lamc();
+            }
+            self.use_method(SimMethod::Mc);
         }
         self.version = SETTINGS_VERSION;
         self
@@ -1481,6 +1541,7 @@ impl Default for Settings {
             theme: Theme::Dark,
             language: None,
             lexicon: "CSW24".into(),
+            board_layout: String::new(),
             plies: 5,
             num_plays: 300,
             play_stages: default_play_stages(),
@@ -1514,7 +1575,7 @@ impl Default for Settings {
             analysis_endgame_seconds: 300,
             analysis_peg_max_bag: 2,
             analysis_endgame_spread: true,
-            analysis_rlamc: crate::game_analysis::AnalysisRlamc::Late,
+            analysis_method: SimPlan::McThenRlamc,
             analysis_rlamc_bag: 11,
             analysis_sized: true,
             analysis_reuse_sim: true,
@@ -1542,8 +1603,9 @@ impl Default for Settings {
             zen_against_magpie: false,
             follow_top_woogles: false,
             follow_top_lexicon: String::new(),
+            contribute_turn_seconds: 1.0,
+            contribute_threads: 0,
             tile_owner: TileOwner::None,
-            rack_info_table: false,
             opening_book: true,
             pool_shift: magpie_client::types::PoolShift::Exact,
             wordmaps: true,
@@ -1558,6 +1620,7 @@ impl Default for Settings {
             report_width: DEFAULT_REPORT_WIDTH,
             raw_equity_column: false,
             play_columns: PlayColumns::default(),
+            play_column_order: crate::play_columns::PlayColumn::ALL.to_vec(),
             history_racks: false,
             magpie_racks: false,
             history_scores: true,
@@ -1591,7 +1654,8 @@ impl Default for Settings {
             definitions_fetched: Vec::new(),
             sim_iterations: 0,
             sim_confidence: 99.0,
-            sim_min_iterations: 500,
+            sim_min_iterations: 1,
+            sim_bag_cycle: true,
             sim_infer: true,
             peg_progress_open: true,
             auto_sim: true,
@@ -1619,18 +1683,19 @@ impl Default for Settings {
             plies_on_click: true,
             sim_to_iterations: DEFAULT_SIM_TO,
             sim_rlamc: false,
-            sim_rlamc_when: crate::game_analysis::AnalysisRlamc::Off,
+            sim_method: SimPlan::Mc,
             sim_rlamc_bag: 14,
             rlamc_depth: 1,
             rlamc_levels: [RlamcLevel::default(); RLAMC_LEVELS],
             rlamc_peg: true,
-            rlamc_min_iterations: 50,
+            rlamc_min_iterations: 1,
             infer_margin: 5.0,
             infer_carry: true,
             infer_steer: true,
             steer_racks: 500,
             steer_rollouts: 60,
             steer_bag: 20,
+            infer_belief: true,
             endgame_plies: 8,
             endgame_lines: 5,
             endgame_seconds: 0,
@@ -2008,6 +2073,12 @@ impl Settings {
                 self.steer_rollouts.max(1).to_string(),
             ),
             ("isteerbag".into(), self.steer_bag.to_string()),
+            // On is auto: in a lexicon without a belief network the engine
+            // infers with MAGPIE's own, and says nothing of it.
+            (
+                "ibelief".into(),
+                if self.infer_belief { "auto" } else { "false" }.into(),
+            ),
         ])
     }
 
@@ -2045,6 +2116,7 @@ impl Settings {
                         "minplayiterations".into(),
                         min_iterations.max(1).to_string(),
                     ),
+                    ("sbagcycle".into(), self.sim_bag_cycle.to_string()),
                     ("sfinish".into(), self.sim_finish.to_string()),
                     ("lamc".into(), self.sim_lamc.to_string()),
                     ("cutoff".into(), number(self.sim_cutoff.max(0.0))),
@@ -2088,12 +2160,21 @@ impl Settings {
     pub fn analysis_search(&self) -> TurnSearch {
         TurnSearch {
             sim_seconds: self.review_seconds,
-            rlamc: self.analysis_rlamc,
+            method: self.analysis_method,
             rlamc_bag: self.analysis_rlamc_bag,
             rlamc_seconds: self.analysis_rlamc_seconds,
             peg_max_bag: self.analysis_peg_max_bag,
             peg_seconds: self.analysis_peg_seconds,
             endgame_seconds: self.analysis_endgame_seconds,
+        }
+    }
+
+    /// Gives MAGPIE a start time of its own, or not: it starts as the
+    /// human's, and from then on is its own.
+    pub fn set_clock_differs(&mut self, differs: bool) {
+        self.magpie_clock_differs = differs;
+        if differs && self.magpie_own_clock_minutes.is_none() {
+            self.magpie_own_clock_minutes = Some(self.human_start_minutes());
         }
     }
 
@@ -2122,21 +2203,31 @@ impl Settings {
     }
 
     /// These settings for a sim of the user's own with `bag` tiles in the
-    /// bag (unknown: a full bag's worth): RLAMC on when Settings ▸
-    /// Simulation says it is, for that bag.
+    /// bag (unknown: a full bag's worth), by the method Settings ▸
+    /// Simulation has for that bag.
     pub fn for_sim(&self, bag: Option<u32>) -> Settings {
         let mut settings = self.clone();
-        settings.sim_rlamc = self
-            .sim_rlamc_when
-            .uses(bag.unwrap_or(u32::MAX), self.sim_rlamc_bag);
+        settings.use_method(
+            self.sim_method
+                .at(bag.unwrap_or(u32::MAX), self.sim_rlamc_bag),
+        );
         settings
     }
 
+    /// Has a sim with these settings use `method`: RLAMC is LAMC's choice
+    /// of the plays to sim, with rollouts that choose theirs alike.
+    pub fn use_method(&mut self, method: SimMethod) {
+        self.sim_lamc = method != SimMethod::Mc;
+        self.sim_rlamc = method == SimMethod::Rlamc;
+    }
+
     /// A sim's options for simming plays named, as a continuation or Sim
-    /// to does: never the opening book, which would replace them.
+    /// to does: never the opening book, which would replace them, nor
+    /// LAMC's search for others.
     pub fn sim_plays_options(&self) -> EngineOptions {
         let mut options = self.engine_options(AnalysisKind::Sim);
         options.insert("sbook".into(), "false".into());
+        options.insert("lamc".into(), "false".into());
         options
     }
 
@@ -2218,6 +2309,10 @@ pub struct AppState {
     pub update: Signal<Option<crate::update::Update>>,
     pub busy: Signal<bool>,
     pub lexica: Signal<Vec<LexiconInfo>>,
+    /// The board layouts, the standard one first (board_layouts.rs).
+    pub board_layouts: Signal<Vec<magpie_client::types::LayoutInfo>>,
+    /// The one being edited, kept while its window is closed.
+    pub layout_draft: Signal<Option<crate::board_layouts::LayoutDraft>>,
     /// The lexicon download running, if any (desktop).
     pub download: Signal<Option<crate::lexicons::Download>>,
     /// The word map build running, if any (desktop).
@@ -2283,7 +2378,9 @@ pub struct AppState {
     /// A sim of the plays picked to a number of iterations each, run by
     /// rounds (continuation.rs): what is left of it after the running one.
     pub sim_target: Signal<Option<crate::continuation::SimTarget>>,
-    /// The key of the turn whose pre-endgame solve the engine can resume.
+    /// The key of the pre-endgame solve the engine holds, running or its
+    /// last, the PEG tab's or Analyze game's: the one whose draws it has,
+    /// and which it can resume.
     pub peg_resumable: Signal<Option<String>>,
     /// Whether the inferences of the plays carried over into the one shown
     /// are being run (carry_chart.rs).
@@ -2391,6 +2488,10 @@ pub struct AppState {
     /// Draws of finished pre-endgame solves, by analysis key and play, for
     /// turns whose solve the engine holds no longer.
     pub draw_cache: Signal<crate::components::peg_outcomes::DrawCache>,
+    /// What failed challenges cost their challengers, by what each depends
+    /// on (challenge_cost.rs), once Analyze game costed them.
+    pub challenge_costs:
+        Signal<std::collections::HashMap<String, crate::challenge_cost::ChallengeCost>>,
     /// Pre-endgame draws whose endgames were solved exactly when opened,
     /// by lexicon and position (peg_outcomes.rs).
     pub solved_lines:
@@ -2411,6 +2512,10 @@ pub struct AppState {
     /// The woogles.io game followed, if any, and the lobby (live.rs).
     pub live: Signal<crate::live::LiveStatus>,
     pub live_follow: Signal<Option<std::rc::Rc<crate::platform::woogles::FollowHandle>>>,
+    /// Contributing to birdtest, and the engine that does it, apart from the
+    /// app's own (contribute.rs).
+    pub contributing: Signal<crate::contribute::Contributing>,
+    pub contribute_engine: Signal<Option<Engine>>,
     /// The game tabs (game_tabs.rs), and the one Analyze game runs in.
     pub game_tabs: Signal<crate::game_tabs::GameTabs>,
     pub review_tab: Signal<Option<crate::game_tabs::TabId>>,
@@ -2458,6 +2563,8 @@ impl AppState {
             update: Signal::new(None),
             busy: Signal::new(false),
             lexica: Signal::new(Vec::new()),
+            board_layouts: Signal::new(Vec::new()),
+            layout_draft: Signal::new(None),
             download: Signal::new(None),
             wordmap_build: Signal::new(None),
             wordmap_pending: Signal::new(None),
@@ -2511,6 +2618,7 @@ impl AppState {
             heat_source: Signal::new(None),
             heat_cache: Signal::new(Default::default()),
             draw_cache: Signal::new(Default::default()),
+            challenge_costs: Signal::new(Default::default()),
             solved_lines: Signal::new(Default::default()),
             lexicon_import: Signal::new(false),
             words_search: Signal::new(Default::default()),
@@ -2519,6 +2627,8 @@ impl AppState {
             annotation: Signal::new(Default::default()),
             live: Signal::new(Default::default()),
             live_follow: Signal::new(None),
+            contributing: Signal::new(Default::default()),
+            contribute_engine: Signal::new(None),
             game_tabs: Signal::new(Default::default()),
             review_tab: Signal::new(None),
             peg_resumable: Signal::new(None),
@@ -2667,7 +2777,7 @@ impl AppState {
         let record = self.record.read();
         let record = record.as_ref()?;
         let cgp = &record.positions.get(at)?.cgp;
-        Some(format!("{}|{cgp}", record.lexicon))
+        Some(format!("{}|{cgp}", record.rules_key()))
     }
 
     /// The rack typed at event `at`: in the rack box when the cursor is
@@ -2857,6 +2967,7 @@ impl AppState {
             match Engine::connect(self.engine_config()).await {
                 Ok(engine) => {
                     self.engine.set(Some(engine.clone()));
+                    self.load_board_layouts(&engine).await;
                     match engine.lexica().await {
                         Ok(lexica) => {
                             let preferred = self.settings.read().lexicon.clone();
@@ -2907,12 +3018,16 @@ impl AppState {
         self.busy.set(true);
         spawn_forever(async move {
             let players = [settings.players[0].as_str(), settings.players[1].as_str()];
-            match engine.new_game(&settings.lexicon, players).await {
+            let layout = self.new_game_layout();
+            match engine
+                .new_game_on(&settings.lexicon, players, &layout)
+                .await
+            {
                 Ok(record) => {
                     // Every new game's start is the same position: what
                     // was typed at an earlier game's start isn't this one's.
                     if let Some(start) = record.positions.first() {
-                        let key = format!("{}|{}", record.lexicon, start.cgp);
+                        let key = format!("{}|{}", record.rules_key(), start.cgp);
                         self.typed_racks.write().remove(&key);
                         self.opponent_racks.write().remove(&key);
                     }
@@ -2979,7 +3094,7 @@ impl AppState {
                     // Kept by its tab now, so not added again next time.
                     crate::persist::forget_autosave();
                     self.report(tr!(
-                        "Couldn't open the game left open last time: {error}. Its tab keeps it.",
+                        "Couldn't open the game left open last time: {error}.",
                         error
                     ));
                     self.new_game();
@@ -3593,9 +3708,15 @@ impl AppState {
     pub fn infer(mut self) {
         self.inference.set(None);
         let options = self.settings.read().engine_options(AnalysisKind::Infer);
+        // The rack shown, which the record lacks at its last turn: the
+        // belief network infers only knowing it.
+        let rack = self.rack.read().clone();
         self.run_analysis(
             AnalysisKind::Infer,
-            AnalysisRequest::Infer(InferParams { options }),
+            AnalysisRequest::Infer(InferParams {
+                options,
+                rack: (!rack.is_empty()).then_some(rack),
+            }),
         );
     }
 
@@ -3646,17 +3767,19 @@ impl AppState {
             return false;
         }
         drop(sim);
-        self.engine_holds_peg_shown()
+        // As the settings have it now: resuming one solved for spread, or
+        // not, the other way would start again.
+        let slot = crate::review::slot(AnalysisKind::Peg, &self.settings.read());
+        self.engine_holds_peg_shown() && self.analysis_key(&slot) == *self.peg_resumable.read()
     }
 
-    /// Whether the engine's last pre-endgame solve, whose draws it keeps,
-    /// is the one shown: for this position, rack, opponent's tiles and
-    /// scores (edited or not). Another solve after it, or a solve shown
-    /// from before (kept for other scores, or from disk), has none here.
+    /// Whether the engine's pre-endgame solve, running or its last, whose
+    /// draws it keeps, is the one shown, the PEG tab's or Analyze game's.
+    /// Another solve after it, or a solve shown from before (kept for other
+    /// scores, or from disk), has none here.
     pub fn engine_holds_peg_shown(&self) -> bool {
-        let slot = crate::review::slot(AnalysisKind::Peg, &self.settings.read());
-        let key = self.analysis_key(&slot);
-        key.is_some() && *self.peg_resumable.read() == key
+        let sim = self.sim.read();
+        sim.kept_key.is_some() && sim.kept_key == *self.peg_resumable.read()
     }
 
     /// Carries the last pre-endgame solve on from where it stopped, for
@@ -3692,7 +3815,7 @@ impl AppState {
         let settings = self.settings.read().clone();
         let params = EndgameParams {
             plies: settings.endgame_plies.clamp(1, 25),
-            lines: settings.endgame_lines.clamp(1, 10),
+            lines: settings.endgame_lines.clamp(1, ENDGAME_MAX_LINES),
             seconds: settings.endgame_seconds,
             rack: (!rack.is_empty()).then_some(rack),
             played: self.played().map(|played| played.text),
@@ -3743,7 +3866,7 @@ impl AppState {
         // The engine's heat maps are this sim's now, or nobody's.
         let keeps_heat = matches!(&request, AnalysisRequest::Sim(params) if params.heat_map);
         self.heat_source.set(key.clone().filter(|_| keeps_heat));
-        self.analysis_key.set(key);
+        self.analysis_key.set(key.clone());
         let tab = EngineTab::of(kind);
         self.show_tab(tab);
         self.running_tab.set(Some(tab));
@@ -3767,6 +3890,7 @@ impl AppState {
             infers,
             limit_after_inference,
             adjustments,
+            kept_key: key,
             meter_seconds,
             meter_iterations,
             ..SimStatus::default()
@@ -4084,6 +4208,8 @@ impl AppState {
             );
             return;
         }
+        // The list shows, also where the History was in its place.
+        self.select_tab(Tab::Engine);
         self.show_tab(EngineTab::Moves);
         self.select_move(&move_key, &typed);
     }
@@ -4254,7 +4380,7 @@ impl AppState {
         let record = self.record.peek();
         let record = record.as_ref()?;
         let cgp = &record.positions.get(*self.cursor.peek())?.cgp;
-        Some(format!("{}|{cgp}|{ucgi}", record.lexicon))
+        Some(format!("{}|{cgp}|{ucgi}", record.rules_key()))
     }
 
     /// Whether a move of the turn shown forms a phony, as typed.
@@ -4382,8 +4508,9 @@ impl AppState {
     /// Commits the top choice, as the command line's `tcommit` (`t`) does:
     /// the first of the choices shown, as the last generate, sim or solve
     /// ranked them; with none, the best static play for the rack.
+    /// Once the game is over there is nothing to commit.
     pub fn commit_top(self) {
-        if !self.can_act() || self.engine_busy() {
+        if !self.can_act() || self.engine_busy() || self.game_over_here() {
             return;
         }
         // The most thorough ranking there is, whatever tab is shown: the
@@ -4677,6 +4804,42 @@ impl AppState {
 
     fn set_rack_order(mut self, order: Vec<String>) {
         self.rack_order.set(order);
+        // The tiles put down from the rack come from tiles of their letters
+        // in the new order: the last ones, where move_rack_tile puts them,
+        // in the order they were put down.
+        let letters = self.rack_letters();
+        let places: Vec<Option<usize>> = {
+            let draft = self.draft.read();
+            let mut left = vec![true; letters.len()];
+            let mut places = vec![None; draft.len()];
+            for (tile_idx, tile) in draft.iter().enumerate().rev() {
+                if tile.from.is_none() {
+                    continue;
+                }
+                let used = tile.rack_letter();
+                let place = (0..letters.len())
+                    .rev()
+                    .find(|&index| left[index] && letters[index] == used);
+                if let Some(place) = place {
+                    left[place] = false;
+                }
+                places[tile_idx] = place;
+            }
+            places
+        };
+        let changed = self
+            .draft
+            .read()
+            .iter()
+            .zip(&places)
+            .any(|(tile, place)| tile.from.is_some() && tile.from != *place);
+        if changed {
+            for (tile, place) in self.draft.write().iter_mut().zip(places) {
+                if tile.from.is_some() {
+                    tile.from = place;
+                }
+            }
+        }
     }
 }
 
@@ -5071,6 +5234,7 @@ mod tests {
             players: ["Josh C".into(), "Ann B".into()],
             ended: false,
             played_out: false,
+            layout: None,
             positions: Vec::new(),
         };
         let swapped = with_names_swapped(record.clone());
@@ -5194,6 +5358,19 @@ mod tests {
     }
 
     #[test]
+    fn settings_saved_with_rack_info_tables_on_still_load() {
+        // Earlier versions saved the setting MAGPIE dropped with its rack
+        // info tables; the rest of what they saved loads as it was.
+        let old: Settings = serde_json::from_str(
+            r#"{"rackInfoTable": true, "numPlays": 40, "openingBook": false}"#,
+        )
+        .unwrap();
+        assert_eq!((old.num_plays, old.opening_book), (40, false));
+        let saved = serde_json::to_string(&old).unwrap();
+        assert!(!saved.contains("rackInfoTable"));
+    }
+
+    #[test]
     fn older_settings_take_new_defaults_unless_changed() {
         let old: Settings = serde_json::from_str(r#"{"numPlays": 15}"#).unwrap();
         assert_eq!(old.version, 0);
@@ -5210,15 +5387,51 @@ mod tests {
             version: 13,
             ..Default::default()
         };
-        split.layout.columns[3].slots[0].size = Some(447.0);
-        split.layout.columns[3].slots[1].size = Some(422.0);
+        split.layout.columns[2].slots[0].size = Some(447.0);
+        split.layout.columns[2].slots[1].size = Some(422.0);
         let split = split.upgraded();
-        assert_eq!(split.layout.columns[3].slots[0].size, None);
-        assert_eq!(split.layout.columns[3].slots[1].size, None);
+        assert_eq!(split.layout.columns[2].slots[0].size, None);
+        assert_eq!(split.layout.columns[2].slots[1].size, None);
         let peg: Settings = serde_json::from_str(r#"{"version": 1, "pegSeconds": 60}"#).unwrap();
         assert_eq!(peg.upgraded().peg_seconds, 0);
         let peg: Settings = serde_json::from_str(r#"{"version": 1, "pegSeconds": 30}"#).unwrap();
         assert_eq!(peg.upgraded().peg_seconds, 30);
+        // Version 21: the tabs share a box, where the window's size placed
+        // them apart; a layout chosen since stays.
+        let apart = |version: u32| -> Settings {
+            let column = |panels: &[&str]| {
+                let slots: Vec<_> = panels
+                    .iter()
+                    .map(|panel| serde_json::json!({"panels": [panel]}))
+                    .collect();
+                serde_json::json!({"size": 300.0, "slots": slots})
+            };
+            let columns = [
+                column(&["scores", "history"]),
+                column(&["engine"]),
+                column(&["board", "rack"]),
+                column(&["unseen", "notes"]),
+            ];
+            serde_json::from_value(serde_json::json!({
+                "version": version,
+                "layout": {"columns": columns, "fit": true, "hidden": []},
+            }))
+            .unwrap()
+        };
+        let combined = crate::layout::Layout::default();
+        assert_ne!(apart(20).layout, combined);
+        assert_eq!(apart(20).upgraded().layout, combined);
+        assert_eq!(apart(SETTINGS_VERSION).upgraded().layout, apart(20).layout);
+        // And a sim's least iterations a play follow the engine's, but for
+        // ones chosen.
+        let least = |json: &str| {
+            let settings = serde_json::from_str::<Settings>(json).unwrap().upgraded();
+            (settings.sim_min_iterations, settings.rlamc_min_iterations)
+        };
+        let old = r#"{"version": 20, "simMinIterations": 500, "rlamcMinIterations": 50}"#;
+        assert_eq!(least(old), (1, 1));
+        let chosen = r#"{"version": 20, "simMinIterations": 200, "rlamcMinIterations": 10}"#;
+        assert_eq!(least(chosen), (200, 10));
         // Version 3: endgames 8 moves deep, not 25.
         let endgame: Settings =
             serde_json::from_str(r#"{"version": 2, "endgamePlies": 25}"#).unwrap();
@@ -5313,15 +5526,47 @@ mod tests {
     }
 
     #[test]
+    fn the_belief_network_is_on_until_turned_off_and_sent_to_infer_and_sims() {
+        let mut settings = Settings::default();
+        assert!(settings.infer_belief);
+        for kind in [AnalysisKind::Infer, AnalysisKind::Sim] {
+            let options = settings.engine_options(kind);
+            assert_eq!(options.get("ibelief").map(String::as_str), Some("auto"));
+        }
+        // Not for a solve, which doesn't infer.
+        assert!(!settings
+            .engine_options(AnalysisKind::Peg)
+            .contains_key("ibelief"));
+        settings.infer_belief = false;
+        let options = settings.engine_options(AnalysisKind::Infer);
+        assert_eq!(options.get("ibelief").map(String::as_str), Some("false"));
+        // Saved, and read back; settings from before it was on by default
+        // turn it on.
+        let saved: Settings =
+            serde_json::from_str(&serde_json::to_string(&settings).unwrap()).unwrap();
+        assert!(!saved.upgraded().infer_belief);
+        let older: Settings =
+            serde_json::from_str(r#"{"version": 20, "inferBelief": false}"#).unwrap();
+        assert!(older.upgraded().infer_belief);
+    }
+
+    #[test]
+    fn a_sim_cycles_the_bag_unless_told_not_to() {
+        let mut settings = Settings::default();
+        let options = settings.engine_options(AnalysisKind::Sim);
+        assert_eq!(options.get("sbagcycle").map(String::as_str), Some("true"));
+        settings.sim_bag_cycle = false;
+        let options = settings.engine_options(AnalysisKind::Sim);
+        assert_eq!(options.get("sbagcycle").map(String::as_str), Some("false"));
+    }
+
+    #[test]
     fn rlamc_sends_a_value_per_level_searched() {
         let mut settings = Settings::default();
         let off = settings.engine_options(AnalysisKind::Sim);
         assert_eq!(off.get("rlamc").map(String::as_str), Some("false"));
         assert!(!off.contains_key("rlamcplies"));
-        assert_eq!(
-            off.get("minplayiterations").map(String::as_str),
-            Some("500")
-        );
+        assert_eq!(off.get("minplayiterations").map(String::as_str), Some("1"));
         settings.sim_rlamc = true;
         settings.rlamc_depth = 2;
         settings.rlamc_levels[1].plies = 0;
@@ -5334,7 +5579,7 @@ mod tests {
         assert_eq!(option("rlamcplies"), Some("1,0"));
         assert_eq!(option("rlamcsearch"), Some("lamc,topk"));
         assert_eq!(option("rlamcpeg"), Some("true"));
-        assert_eq!(option("minplayiterations"), Some("50"));
+        assert_eq!(option("minplayiterations"), Some("1"));
         // Settings saved before RLAMC had any take its defaults.
         let older: Settings = serde_json::from_str(r#"{"numPlays": 40}"#).unwrap();
         assert!(!older.sim_rlamc);
@@ -5343,7 +5588,7 @@ mod tests {
 
     #[test]
     fn magpie_searches_as_analyze_game_does_unless_told_otherwise() {
-        use crate::game_analysis::{search_request, AnalysisRlamc, TurnSearchOf};
+        use crate::game_analysis::{search_request, TurnSearchOf};
         let mut settings = Settings::default();
         assert_eq!(settings.magpie_turn_search(), settings.analysis_search());
         let search = settings.magpie_turn_search();
@@ -5381,15 +5626,17 @@ mod tests {
             early.options.get("rlamc").map(String::as_str),
             Some("false")
         );
+        assert_eq!(early.options.get("lamc").map(String::as_str), Some("false"));
         let AnalysisRequest::Sim(late) =
             search_request(&settings, &search, turn(AnalysisKind::Sim, 10))
         else {
             panic!("a sim");
         };
         assert_eq!(late.options.get("rlamc").map(String::as_str), Some("true"));
+        assert_eq!(late.options.get("lamc").map(String::as_str), Some("true"));
         // Its own settings, once chosen.
         settings.magpie_own_search = true;
-        settings.magpie_search.rlamc = AnalysisRlamc::Off;
+        settings.magpie_search.method = SimPlan::Mc;
         settings.magpie_search.peg_max_bag = 0;
         let own = settings.magpie_turn_search();
         assert_eq!(own.kind(2), AnalysisKind::Sim);
@@ -5397,22 +5644,64 @@ mod tests {
     }
 
     #[test]
-    fn a_sims_rlamc_goes_by_the_bag() {
-        use crate::game_analysis::AnalysisRlamc;
+    fn a_sims_method_goes_by_the_bag() {
         let mut settings = Settings::default();
-        assert!(!settings.for_sim(Some(5)).sim_rlamc);
-        settings.sim_rlamc_when = AnalysisRlamc::Late;
+        let sent = |settings: &Settings, bag| {
+            let options = settings.for_sim(bag).engine_options(AnalysisKind::Sim);
+            (options["lamc"].clone(), options["rlamc"].clone())
+        };
+        let on_off = |lamc: bool, rlamc: bool| (lamc.to_string(), rlamc.to_string());
+        assert_eq!(sent(&settings, Some(5)), on_off(false, false));
+        settings.sim_method = SimPlan::Lamc;
+        assert_eq!(sent(&settings, Some(5)), on_off(true, false));
+        settings.sim_method = SimPlan::Rlamc;
+        assert_eq!(sent(&settings, None), on_off(true, true));
+        // Plays named are simmed as they are: no search for others.
+        let named = settings.for_sim(None).sim_plays_options();
+        assert_eq!(named["lamc"], "false");
+        assert_eq!(named["rlamc"], "true");
         settings.sim_rlamc_bag = 14;
-        assert!(settings.for_sim(Some(14)).sim_rlamc);
-        assert!(!settings.for_sim(Some(15)).sim_rlamc);
-        assert!(!settings.for_sim(None).sim_rlamc);
-        settings.sim_rlamc_when = AnalysisRlamc::Always;
-        assert!(settings.for_sim(None).sim_rlamc);
-        // The switch it was, on, is on always; the switch isn't saved.
-        let older: Settings = serde_json::from_str(r#"{"version": 14, "simRlamc": true}"#).unwrap();
-        assert_eq!(older.upgraded().sim_rlamc_when, AnalysisRlamc::Always);
-        let saved = serde_json::to_string(&settings.for_sim(None)).unwrap();
-        assert!(!saved.contains("\"simRlamc\""));
+        settings.sim_method = SimPlan::McThenRlamc;
+        assert_eq!(sent(&settings, Some(14)), on_off(true, true));
+        assert_eq!(sent(&settings, Some(15)), on_off(false, false));
+        assert_eq!(sent(&settings, None), on_off(false, false));
+        settings.sim_method = SimPlan::LamcThenRlamc;
+        assert_eq!(sent(&settings, Some(15)), on_off(true, false));
+        // What each sim uses isn't saved, only the choice.
+        let saved = serde_json::to_string(&settings.for_sim(Some(5))).unwrap();
+        assert!(saved.contains("\"simMethod\":\"lamcThenRlamc\""));
+        assert!(!saved.contains("\"simRlamc\"") && !saved.contains("\"simLamc\""));
+    }
+
+    #[test]
+    fn older_settings_keep_when_they_used_lamc_and_rlamc() {
+        let methods = |json: &str| {
+            let settings = serde_json::from_str::<Settings>(json).unwrap().upgraded();
+            assert!(!settings.sim_lamc && !settings.sim_rlamc);
+            (
+                settings.sim_method,
+                settings.analysis_method,
+                settings.magpie_search.method,
+            )
+        };
+        // RLAMC when it was a switch: on, it is on always.
+        let switch = methods(r#"{"version": 14, "simRlamc": true}"#);
+        assert_eq!(switch.0, SimPlan::Rlamc);
+        // Then off, late in the game or always, with LAMC every sim's.
+        let plain = r#"{"version": 21, "simRlamcWhen": "late", "analysisRlamc": "always", "magpieSearch": {"rlamc": "off"}}"#;
+        assert_eq!(
+            methods(plain),
+            (SimPlan::McThenRlamc, SimPlan::Rlamc, SimPlan::Mc)
+        );
+        let lamc = plain.replace("21,", "21, \"simLamc\": true,");
+        assert_eq!(
+            methods(&lamc),
+            (SimPlan::LamcThenRlamc, SimPlan::Rlamc, SimPlan::Lamc)
+        );
+        assert_eq!(
+            methods(r#"{"version": 21}"#),
+            (SimPlan::Mc, SimPlan::McThenRlamc, SimPlan::Mc)
+        );
     }
 
     #[test]
@@ -5423,6 +5712,7 @@ mod tests {
             players: ["Player 1".into(), "Player 2".into()],
             ended: false,
             played_out: false,
+            layout: None,
             positions: Vec::new(),
         };
         let renamed = with_player_name(record.clone(), 0, "Ann Lee");

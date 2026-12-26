@@ -27,7 +27,8 @@ alone between the comments "mac" and "/mac", or "not-mac" and "/not-mac"
 The menus are in the menu bar at the top of the screen. The **MAGPIEdx**
 menu has About MAGPIE, Check for updates…, Settings…, Lexicons…, Reset…
 and Quit; **File** has New game…, Open GCG…, Follow Woogles game…, Save
-GCG, Share…, Streaming mode…, Analyze… and Reopen summary; **View** has
+GCG, Share…, Streaming mode…, Contribute to birdtest…, Analyze… and Reopen
+summary; **View** has
 Anagram Search… and Zen mode; **Help** has Using MAGPIEdx and Keyboard
 shortcuts. **Settings ▸ Appearance** means MAGPIEdx ▸ Settings… and then
 Appearance.
@@ -80,8 +81,9 @@ arrangement of columns that gives the board the most room in your window.
 ### Starting or importing a game
 
 **A new game.** Choose **MAGPIEdx ▸ New game…** (Ctrl+N), or New game in
-new tab… (Ctrl+Shift+N). Pick the lexicon, the challenge rule, the
-opponent (another player, or MAGPIE) and the players' names.
+new tab… (Ctrl+Shift+N). Pick the lexicon, the board (see
+[Board layouts](#board-layouts)), the challenge rule, the opponent (another
+player, or MAGPIE) and the players' names.
 
 **A GCG file.** Drop GCG files anywhere on the window, or choose
 **MAGPIEdx ▸ Open GCG…** (Ctrl+O) and drop files on its drop zone or
@@ -244,8 +246,8 @@ See [Features](#features) for how to read each tab.
    pre-endgame solves near the end, and endgame solves once the bag is
    empty. You can look at other turns while it runs.
 4. **Change how it analyzes.** Settings ▸ Analysis has Analyze game's own
-   settings: how long it sims each turn, when it uses RLAMC and for how
-   long, up to how many tiles in the bag it solves the pre-endgame, how
+   settings: how long it sims each turn, its sim method, how long it sims
+   with RLAMC, up to how many tiles in the bag it solves the pre-endgame, how
    long it spends on a pre-endgame and an endgame, and how endgames are
    graded. The sims take the rest of their settings (plies, plays,
    inference) from Settings ▸ Simulation. See [Game analysis](#game-analysis).
@@ -279,10 +281,12 @@ settings as Analyze game (Settings ▸ Analysis). See
 ### Playing against MAGPIE
 
 1. Choose **New game…**, and set **Opponent** to **MAGPIE**.
-2. Choose who moves first, and whether to play **timed**: the start time
-   for both of you (or, by ticking **MAGPIE starts with a different
-   time**, a different one for MAGPIE, to give one side an advantage),
-   and an optional increment. See [Clocks](#clocks).
+2. Choose who goes first, and under **Clocks** whether to play **Timed**:
+   the start time for both of you (or, by ticking **MAGPIE starts with a
+   different time**, a different one for MAGPIE, to give one side an
+   advantage), and an optional increment. See [Clocks](#clocks). **MAGPIE
+   uses** says how it searches for its moves: as your Analysis settings
+   have it, or with custom settings, shown there.
 3. MAGPIE deals your rack. Put your play down on the board and press
    Ctrl+Enter (or Enter, then Enter again). To exchange, pick the tiles
    and press the ⇄ button (Ctrl+X), then commit, as in
@@ -294,15 +298,15 @@ settings as Analyze game (Settings ▸ Analysis). See
    edit, with MAGPIE's racks shown, but you won't be able to resume playing.
 
 During the game, MAGPIE's racks stay hidden, and the Moves tab hides the
-plays' ranks and equity. With **Don't mark my phonies**
+plays' ranks and equity. With **Allow user phonies**
 on (the default), nothing tells you a play is a phony: MAGPIE decides
 whether to challenge it.
 
 By default MAGPIE searches for its moves the way Analyze game analyzes a
 turn, with the analysis settings. To change how MAGPIE plays without
-changing how your games are analyzed, set **MAGPIE searches its moves**
-(Settings ▸ Analysis ▸ Playing against MAGPIE) to **With its own
-settings**. See
+changing how your games are analyzed, set **MAGPIE uses** in New game to
+**Custom settings** (in Settings ▸ Analysis ▸ Playing against MAGPIE it is
+**MAGPIE searches its moves**). See
 [Playing against MAGPIE](#playing-against-magpie-1) for how MAGPIE chooses
 its moves.
 
@@ -341,6 +345,44 @@ The game opens in a tab of its own and updates as moves are played. A
 **Live** chip at the left of the status bar shows the follow; if you go
 back to an earlier turn, it offers the new turns, and × stops following.
 You can analyze a followed game as it is played.
+
+### Contributing to birdtest (desktop)
+
+[Birdtest](https://birdtest.org) tries out changes to MAGPIE by having
+many computers play games and analyze positions. Yours can help:
+
+1. Choose **MAGPIEdx ▸ Contribute to birdtest…**.
+2. Paste your **API key**, if you have a birdtest account and want the work
+   credited to you. Leave it empty to contribute anonymously.
+3. Choose how many **Threads** to give it. All but one of the computer's are
+   used unless you choose, as for MAGPIEdx's own analysis. Give it fewer to leave more
+   for your own analysis and other programs.
+4. Click **Start contributing**.
+
+MAGPIE works through birdtest's tasks until you stop it or quit, downloading
+what a task needs. You can go on using MAGPIEdx. A **Contributing** chip at
+the left of the status bar shows that it is on; click it to see the task,
+to stop, or to follow along. Stopping hands the unfinished task back.
+
+**Follow on the board** shows the work in a tab of its own:
+
+- **Games** play out turn by turn, no faster than **Seconds a turn when
+  following**.
+- **Game pairs** show the first game and then the second, which is played
+  with the same tiles and the seats swapped. **Other game**, in the status
+  bar, switches between them.
+- **Opening racks** show the rack, then MAGPIE's best play, with its best
+  five plays in the Notes.
+
+When one is over, the next to start takes its place, so you see some of the
+work rather than all of it. Go back to an earlier turn and the board stays
+with that game until you return to its latest turn. × stops following;
+contributing goes on. Games in a lexicon you haven't installed can't be
+shown until you add it in **MAGPIEdx ▸ Lexicons…**.
+
+Your key is kept on this computer in `contribute.txt`, in the app's own
+folder, readable only by you. It isn't among the settings that **Export…**
+writes. To remove it, empty the box and start contributing again.
 
 ### Saving and sharing
 
@@ -395,11 +437,20 @@ adjustment. Val and PAT show in the Sim tab too, and for the opening
 book's plays; they are left out in a game against MAGPIE, which hides the
 equities, and in the endgame, where the endgame adjustment takes their
 place. Click a column heading to sort by it, high to low; click it again
-to reverse the order. **Settings ▸ Move generation ▸ Columns shown** hides
-any of these but the play, in the Moves and Sim lists both, and shows Raw
-(the score and the leave's own value, without pool shift or PAT). It has
-the Sim list's own columns too: BU, It, and each ply's score (PnS) and
-bingo chance (PnB), which it hides apart.
+to reverse the order.
+
+**Arranging the columns.** Drag a column's heading to move the column: a
+line shows where it will go, and Escape puts it back. Right-click a
+heading to move its column left or right, or to hide it. With the focus on
+a heading, ← and → move its column and Delete hides it. The Moves and Sim
+lists share one order. The play's column can move but always shows, and a
+sim's ply columns move and hide together. **Hidden columns**, under the
+list, has a button for each hidden column, which shows it again where it
+was; Raw (the score and the leave's own value, without pool shift or PAT)
+is there at first. **Reset columns**, there once you change anything, puts
+back the first order and the columns shown at first. **Settings ▸ Move
+generation ▸ Columns shown** has a box for each column too, and can hide
+the plies' scores (PnS) and bingo chances (PnB) apart.
 
 - **Plays** sets how many plays are listed. Settings ▸ Move generation
   can list a different number depending on how many tiles are in the bag.
@@ -462,7 +513,8 @@ nearly won or lost. The table lists the plays in that order by default.
 - **Plays:** how many of the top plays are simmed.
 - **Time limit:** in seconds, or none. With no limit, the sim stops on
   its own once it is confident which play is best, or when you stop it.
-- **RLAMC:** this setting turns on deeper rollouts. See [RLAMC](#rlamc).
+- **Method:** how the sim works: MC, LAMC or RLAMC. See
+  [Sim methods](#sim-methods-mc-lamc-and-rlamc).
 
 **More**
 
@@ -477,30 +529,41 @@ nearly won or lost. The table lists the plays in that order by default.
   to.
 - **Heat map.** With a play selected, the board shows where its rollouts
   put tiles. **Ply** chooses which turn after the play, and **Bingos
-  only** counts only bingos.
+  only** counts only bingos. Its colors are in Settings ▸ Simulation.
 - **Opening book** (desktop). For a game's first move, a sim shows results
   simulated ahead of time when the lexicon's opening book is downloaded
   (the **Book** badge in Lexicons). **Simulate** runs a fresh sim instead.
 
-### RLAMC
+### Sim methods: MC, LAMC and RLAMC
 
-**RLAMC** (recursive LAMC) is a recursive sim design to be used for the late game.
-It is a new, experimental feature with many inputs, whose defaults are
+**Method**, under the Sim tab's table (and Settings ▸ Simulation ▸ Sim
+method), chooses how a sim works:
+
+- **MC** (Monte Carlo) is the standard sim, and the default. It sims the
+  best plays by static equity, and in its rollouts each player simply makes
+  the top play by static equity.
+- **LAMC** (Locally Adaptive Monte Carlo) first searches every play for the
+  ones worth simming, so it can find a good play that static equity ranks
+  too low to be simmed. Its rollouts are MC's.
+- **RLAMC** (Recursive Locally Adaptive Monte Carlo) chooses the plays to
+  sim as LAMC does, and also makes each player's choice inside a rollout a
+  small search of its own, done from that player's point of view, with only
+  the tiles they could know about. Late in the game the top static play is
+  often incorrect, so MC's rollouts can misjudge a candidate; RLAMC is
+  slower, but its results are on average more reliable near the end of the
+  game.
+
+RLAMC is a new, experimental feature with many inputs, whose defaults are
 tuned to try and give the best performance across a variety of positions.
 
-In a standard sim's rollouts, each player simply makes the top play by
-static equity. Late in the game the top static play is often incorrect, so the rollouts can misjudge a candidate. RLAMC makes each player's
-choice inside a rollout a small search of its own, done from that player's
-point of view, with only the tiles they could know about. It is slower,
-but its results are on average more reliable near the end of the game.
-
-- **When it's used:** the Sim tab's RLAMC setting (and Settings ▸
-  Simulation ▸ Deeper rollouts) goes from **off** to **the late game**
-  (once the bag has as few tiles as you set) to **always**.
-- **Time:** RLAMC needs more time than a standard sim to settle; it gets a
-  longer time limit of its own.
-- **Analyze game** and **MAGPIE's play** have their own RLAMC settings
-  (Settings ▸ Analysis), used late in the game at first.
+- **RLAMC only late in the game:** the last two choices, **MC, RLAMC** and
+  **LAMC, RLAMC**, sim with MC or LAMC until the bag has as few tiles as you
+  set, and with RLAMC from then on.
+- **Time:** RLAMC needs more time than the others to settle: in the Sim tab,
+  give it a limit of a few minutes, or none. Analyze game and MAGPIE's play
+  have a longer time limit of its own for it.
+- **Analyze game** and **MAGPIE's play** have their own method (Settings ▸
+  Analysis): MC, then RLAMC late in the game, at first.
 - **Settings ▸ RLAMC** has the detailed settings, a column for each level
   of search. Most people never need to change them.
 
@@ -520,6 +583,21 @@ play was a reasonable choice.
   can be turned off, and the tab then shows only its Infer button.
 - Sims use the inference to draw the opponent's racks, so inferring well
   makes sims more accurate.
+- **Infer with the belief network** (Settings ▸ Inference, or the tab's
+  **Belief network** switch; off at first) guesses with Zeroberry's belief
+  network, a C port of int3/zeroberry's network by Jez Ng (weights MIT),
+  instead of MAGPIE's own inference. Its weights are for NWL23 only, and
+  come with the lexicon data once a data release has them; until then the
+  box is greyed out and says why. A label
+  beside the play says which made the guess, and why the network wasn't
+  used when it was on.
+- After a phony taken back, the tab names it and the tiles it showed that
+  the opponent still holds, drawn as tiles; the racks list those tiles
+  solid and the guessed ones as plain letters. Right after the phony,
+  nothing is guessed about the rest of the rack: it is a random draw
+  (MAGPIE's own inference, with the belief network off, infers from the
+  phony as if it had stood, and says so). A phony left on the board is
+  named, as MAGPIE's own inference treats it as a valid play.
 
 ### Threats
 
@@ -618,7 +696,8 @@ game.
   pre-endgame or endgame you solved, as you went through the game, is
   graded by your analysis rather than analyzed again, as long as it has
   the move played (spoilers hidden or not). Your sim must be at the plies
-  Settings ▸ Simulation sets, and your pre-endgame solve by win %.
+  Settings ▸ Simulation sets, and your pre-endgame solve, with Ignore
+  spread off, must have run to its end.
   **Reuse my sims**, **Reuse my pre-endgame solves** and **Reuse my
   endgame solves** turn this off for each kind: Analyze game then
   analyzes those turns itself, and its analysis replaces yours.
@@ -691,22 +770,58 @@ pre-endgame with only a few tiles left, and solves the endgame once the
 bag is empty.
 
 - **Its settings.** By default it searches with the analysis settings
-  (Settings ▸ Analysis): the same time a turn, the same RLAMC use, and
+  (Settings ▸ Analysis): the same time a turn, the same sim method, and
   the same pre-endgame and endgame solves. **MAGPIE searches its moves ▸
-  With its own settings** (Settings ▸ Analysis ▸ Playing against MAGPIE)
-  gives it its own: its time a sim, with and without RLAMC, when it uses
+  Custom settings** (Settings ▸ Analysis ▸ Playing against MAGPIE)
+  gives it its own: its sim method, its time a sim, with and without
   RLAMC, and its time for a pre-endgame and an endgame. That changes how
   MAGPIE plays without changing how games are analyzed. Its sims always
   take their other settings (plies, plays, inference) from Settings ▸
   Simulation.
 - **Untimed**, each search takes as long as those settings say.
-- **Timed**, MAGPIE budgets each move's time from its own clock.
-- **Phonies.** With **Don't mark my phonies** on, MAGPIE decides whether
+- **Timed**, MAGPIE budgets each move's time from its own clock, and of
+  those settings only the sim method, and when it goes to RLAMC, still
+  counts.
+- **Phonies.** With **Allow user phonies** on, MAGPIE decides whether
   to challenge your phonies, judging from the tiles you played; it lets a
   phony stand when that is worth more to it. Turn the setting off and it
   challenges every phony.
 - The Notes panel is for your own notes on the game; they aren't saved in
   the GCG.
+
+### Board layouts
+
+**MAGPIEdx ▸ Board layouts…** makes and changes the boards a game can be
+played on. Your layouts are listed down the left, after the standard one.
+
+- **Start one:** pick the standard board or one of yours to change, or
+  **+ New blank board** for a board of plain squares.
+- **Paint it:** pick a square (plain, double, triple or quadruple letter,
+  double, triple or quadruple word, or a brick) and click or drag on the
+  board. **Each click paints** paints a square's mirror images too. **Start
+  square** moves the ★, which the first play must cover. Undo (Ctrl+Z)
+  takes back a stroke, and Clear makes every square plain.
+- **By keyboard:** on the board, the arrow keys move, Space paints, and 0
+  to 8 pick what to paint.
+- **Save it:** type a name (letters, digits, - and \_) and click **Save**.
+  Under another name, **Save as new** keeps the old one too. The standard
+  board can't be replaced: save your changes to it under a name of their
+  own.
+- **Play on it:** **New game on it…**, or pick it as the Board in New
+  game…. New games stay on the board picked last.
+
+No tile goes on a brick, and a word ends at one as it does at the edge of
+the board.
+
+A game's GCG names its layout but doesn't hold its squares. If you change a
+layout, its saved games open on the board as it now is, their moves scored
+by it; if you delete it, they won't open until a layout has that name
+again. To open such a game on another computer, make the same layout there.
+Share links are for the standard board only.
+
+On desktop, layouts are text files in the `layouts` folder of the app's data,
+and removing the downloaded lexica keeps them. In a browser, they are kept
+with your settings.
 
 ### Clocks
 
@@ -746,8 +861,6 @@ it.
 
 - **Word map**: makes move generation and sims much faster, for some disk
   space. Built automatically by default.
-- **Rack info table**: makes analysis slightly faster in some scenarios. It takes a few
-  minutes to build and a lot of disk space.
 - **Opening book**: precomputed sims of first moves.
 - **Definitions** (Defs): word definitions, used by Anagram Search,
   streaming mode, and the board (click a played tile to see the words

@@ -6,6 +6,7 @@
 #include "../compat/ctime.h"
 #include "../compat/memory_info.h"
 #include "../def/autoplay_defs.h"
+#include "../def/belief_defs.h"
 #include "../def/equity_defs.h"
 #include "../def/game_history_defs.h"
 #include "../def/letter_distribution_defs.h"
@@ -49,6 +50,8 @@
 #include "../util/io_util.h"
 #include "../util/string_util.h"
 #include "autoplay_solvers.h"
+#include "belief_features.h"
+#include "belief_sim.h"
 #include "gameplay.h"
 #include "move_gen.h"
 #include "move_gen_base.h"
@@ -547,6 +550,10 @@ typedef struct AutoplayWorker {
   SimCtx *sim_ctx;
   SimResults *sim_results;
   InferenceResults *inference_results;
+  // The worker's own BeliefSim for its players' sims, or NULL when neither has
+  // one, and what it made of the last move it was asked of.
+  BeliefSim *belief_sim;
+  BeliefSimReport belief_report;
   ErrorStack *error_stack;
   Rack target_played_tiles;
   Rack nontarget_known_rack;
@@ -616,6 +623,21 @@ AutoplayWorker *autoplay_worker_create(const AutoplayArgs *args,
       }
     }
   }
+  // Workers' games infer at once, each with its own scratch space.
+  autoplay_worker->belief_sim = NULL;
+  SimArgs *player_sim_args[] = {&autoplay_worker->args.p1_sim_args,
+                                &autoplay_worker->args.p2_sim_args};
+  for (int player_index = 0; player_index < 2; player_index++) {
+    SimArgs *sim_args = player_sim_args[player_index];
+    if (sim_args->belief_sim == NULL) {
+      continue;
+    }
+    if (autoplay_worker->belief_sim == NULL) {
+      autoplay_worker->belief_sim =
+          belief_sim_create_sharing_networks(sim_args->belief_sim);
+    }
+    sim_args->belief_sim = autoplay_worker->belief_sim;
+  }
   autoplay_worker->worker_index = worker_index;
   autoplay_worker->autoplay_results =
       autoplay_results_create_empty_copy(target);
@@ -683,6 +705,7 @@ void autoplay_worker_destroy(AutoplayWorker *autoplay_worker) {
   sim_ctx_destroy(autoplay_worker->sim_ctx);
   sim_results_destroy(autoplay_worker->sim_results);
   inference_results_destroy(autoplay_worker->inference_results);
+  belief_sim_destroy(autoplay_worker->belief_sim);
   autoplay_solver_ctx_destroy(autoplay_worker->solver_ctx);
   error_stack_destroy(autoplay_worker->error_stack);
   move_list_destroy(autoplay_worker->move_lists[0]);
@@ -849,6 +872,10 @@ typedef struct GameRunner {
   // Used for inference args in autoplay with
   // inference
   Game *game_one_move_behind;
+  // The public record of the game's moves for the sims' belief networks, kept
+  // when a player has them (keeps_belief_record).
+  bool keeps_belief_record;
+  BeliefRecord belief_record;
   // The carry-over of this game's inferences, or NULL when no player infers
   // or carry-over is off. Reset when the game starts, and a player's table
   // is dropped when a play of theirs goes by that no inference saw.
@@ -893,6 +920,8 @@ GameRunner *game_runner_create(AutoplayWorker *autoplay_worker) {
       cross_set_cache_create(CROSS_SET_CACHE_INDEX_BITS);
   game_set_cross_set_cache(game_runner->game, game_runner->cross_set_cache);
   game_runner->game_one_move_behind = NULL;
+  game_runner->keeps_belief_record = args->p1_sim_args.belief_sim != NULL ||
+                                     args->p2_sim_args.belief_sim != NULL;
   game_runner->inference_carry = NULL;
   if (args->p1_sim_args.use_inference || args->p2_sim_args.use_inference ||
       args->play_chooser_strategies[0].sim_use_inference ||
@@ -969,6 +998,9 @@ void game_runner_start(AutoplayWorker *autoplay_worker, GameRunner *game_runner,
     game_seed(game_one_move_behind, iter_output->seed);
     game_set_starting_player_index(game_one_move_behind, starting_player_index);
     draw_starting_racks(game_one_move_behind);
+  }
+  if (game_runner->keeps_belief_record) {
+    belief_record_reset(&game_runner->belief_record, game);
   }
   if (game_runner->inference_carry) {
     inference_carry_reset(game_runner->inference_carry);
@@ -1065,6 +1097,9 @@ const Move *game_runner_get_top_simming_move(AutoplayWorker *autoplay_worker,
     infer_args->temperature = temperature;
     infer_args->temperatures[0] = temperatures[0];
     infer_args->temperatures[1] = temperatures[1];
+    sim_args->belief_record = &game_runner->belief_record;
+    sim_args->belief_report = &autoplay_worker->belief_report;
+    autoplay_worker->belief_report.status = BELIEF_SIM_STATUS_NOT_ASKED;
     infer_args->carry = game_runner->inference_carry;
     infer_args->steer_racks = autoplay_worker->args.inference_steer_racks;
     infer_args->steer_rollouts = autoplay_worker->args.inference_steer_rollouts;
@@ -1388,11 +1423,16 @@ const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
       simmed_this_turn && sim_args_for_player->use_inference &&
       game_runner->turn_number > 0 &&
       move_get_type(&game_runner->previous_move) != GAME_EVENT_PASS;
-  if (game_runner->inference_carry && !inferred_this_turn &&
+  // The belief networks read no carry-over, and leave none.
+  const bool carried_over_this_turn =
+      inferred_this_turn &&
+      (sim_args_for_player->belief_sim == NULL ||
+       autoplay_worker->belief_report.status != BELIEF_SIM_STATUS_USED);
+  if (game_runner->inference_carry && !carried_over_this_turn &&
       game_runner->turn_number > 0 &&
       move_get_type(&game_runner->previous_move) != GAME_EVENT_PASS) {
-    // The opponent's play went by without an inference, so their table is
-    // of the play before it and no longer applies.
+    // The opponent's play went by without an inference that carries over, so
+    // their table is of the play before it and no longer applies.
     inference_carry_break(game_runner->inference_carry,
                           1 - game_get_player_on_turn_index(game_runner->game));
   }
@@ -1460,6 +1500,9 @@ const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
     string_builder_destroy(output);
   }
 
+  if (game_runner->keeps_belief_record) {
+    belief_record_add_move(&game_runner->belief_record, game, move);
+  }
   play_move(move, game, NULL);
 
   // PAT training: open the next observation from the post-move

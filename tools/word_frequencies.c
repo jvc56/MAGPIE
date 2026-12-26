@@ -103,7 +103,7 @@ int main(int argc, char **argv) {
   char command[256];
   const int command_length =
       snprintf(command, sizeof(command),
-               "set -lex %s -wmp true -rit false -s1 equity -s2 equity "
+               "set -lex %s -wmp true -s1 equity -s2 equity "
                "-r1 best -r2 best -numplays 1 -threads 1 -savesettings false "
                "-autosavegcg false",
                lexicon);

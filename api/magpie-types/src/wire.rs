@@ -12,6 +12,7 @@ use crate::analysis::{
 use crate::error::EngineError;
 use crate::game::{GameRecord, GameUpdate, PositionSnapshot};
 use crate::moves::Move;
+use crate::position::BoardLayout;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -35,7 +36,6 @@ pub enum Request {
     #[serde(rename_all = "camelCase")]
     Configure {
         wmp: String,
-        rit: String,
         threads: u32,
         inference: bool,
         census: bool,
@@ -45,8 +45,30 @@ pub enum Request {
         pool_shift: String,
     },
     Lexica,
+    /// The board layouts in the data.
+    Layouts,
+    /// Writes a board layout of the user's: `text` is the layout file's.
+    SaveLayout {
+        name: String,
+        text: String,
+    },
+    DeleteLayout {
+        name: String,
+    },
     Distribution {
         lexicon: String,
+    },
+    /// The on-turn player's chance of winning by the win percentage table
+    /// of the lexicon's distribution, ahead by `spread` and by `spread` +
+    /// `change`, with those tiles in the bag and on the racks.
+    #[serde(rename_all = "camelCase")]
+    WinPct {
+        lexicon: String,
+        spread: i32,
+        change: i32,
+        bag: u32,
+        on_turn_rack: u32,
+        off_turn_rack: u32,
     },
     #[serde(rename_all = "camelCase")]
     Game {
@@ -174,6 +196,9 @@ pub enum Request {
     SolveLine {
         lexicon: String,
         cgp: String,
+        /// The board's layout, when it isn't the standard one.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        layout: Option<String>,
         seconds: u32,
     },
     /// The words of `lexicon` that `letters` (`?` a blank) spell, by
@@ -198,9 +223,6 @@ pub enum Request {
     /// Builds a lexicon's word map into the engine's data folder.
     BuildWordmap {
         lexicon: String,
-        /// `rit` for the rack info table.
-        #[serde(skip_serializing_if = "Option::is_none")]
-        table: Option<String>,
     },
     WordmapStatus,
     CancelWordmap,
@@ -241,6 +263,18 @@ pub enum Request {
     },
     CommandStatus,
     CommandStop,
+    /// Runs birdtest's tasks in the background, with the contribute settings
+    /// file at `settings`.
+    ContributeStart {
+        settings: String,
+    },
+    /// How that run stands. `seen` is the id of the work followed last (0
+    /// for none yet), once the next to start is to be followed in its place.
+    ContributeStatus {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        seen: Option<u64>,
+    },
+    ContributeStop,
     Stop,
     Pause {
         paused: bool,
@@ -461,6 +495,8 @@ struct WireGameResult {
     played_out: bool,
     #[serde(default)]
     positions: Vec<PositionSnapshot>,
+    #[serde(default)]
+    layout: Option<BoardLayout>,
 }
 
 /// Reads a game reply's `result` into the updated record.
@@ -480,6 +516,7 @@ pub fn game_update(body: &Value, lexicon: &str) -> Result<GameUpdate, EngineErro
         ended: result.ended,
         played_out: result.played_out,
         positions: result.positions,
+        layout: result.layout,
     };
     Ok(GameUpdate {
         record,

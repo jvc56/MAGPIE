@@ -296,7 +296,7 @@ struct ContributeState {
   // mtime, because a file replaced with same-size bytes inside one mtime tick
   // is exactly the case a cache must not miss.
   StringList *digest_cache;
-  // Derived files (wordmaps, rack info tables) whose bytes did not match what
+  // Derived files (wordmaps) whose bytes did not match what
   // the claim pins, as JSON objects ready to go into a decline's "missing"
   // array. Cleared by every decline that sends them.
   StringList *derived_mismatches;
@@ -375,8 +375,8 @@ static bool role_to_filepath_type(const char *role, data_filepath_t *out) {
     *out = DATA_FILEPATH_TYPE_LAYOUT;
   } else if (strings_equal(role, "book")) {
     // An opening book (books/<name>.obk), which a games or game_pairs player
-    // may open with. 1.3 GB for CSW24: hashed once per run, like a rack info
-    // table, through the digest cache.
+    // may open with. 1.3 GB for CSW24: hashed once per run, through the
+    // digest cache.
     *out = DATA_FILEPATH_TYPE_OPENING_BOOK;
   } else {
     return false;
@@ -384,9 +384,10 @@ static bool role_to_filepath_type(const char *role, data_filepath_t *out) {
   return true;
 }
 
-// The word info table was retired, and older servers still pin it: ignored.
+// The word info table and the rack info table were retired, and older servers
+// still pin them: ignored.
 static bool role_is_retired(const char *role) {
-  return strings_equal(role, "wit");
+  return strings_equal(role, "wit") || strings_equal(role, "rit");
 }
 
 // The path is part of the key: the cache holds digests for many files.
@@ -1873,8 +1874,7 @@ char *contribute_result_body(const char *claim_token, const char *result_json,
   // which the task ran without -- slower, with the same moves. Sorted, so
   // the same skips always read the same.
   json_write_array_start(sb, "derived_skipped", &first);
-  static const contribute_table_role_t sorted_roles[] = {CONTRIBUTE_TABLE_RIT,
-                                                         CONTRIBUTE_TABLE_WMP};
+  static const contribute_table_role_t sorted_roles[] = {CONTRIBUTE_TABLE_WMP};
   bool first_role = true;
   for (size_t role_idx = 0;
        role_idx < sizeof(sorted_roles) / sizeof(sorted_roles[0]); role_idx++) {
@@ -2079,6 +2079,18 @@ bool contribute_should_stop(const ContributeState *state) {
 
 int contribute_get_threads(const ContributeState *state) {
   return state->threads;
+}
+
+const char *contribute_get_job_name(const ContributeState *state) {
+  return state->job_name;
+}
+
+int contribute_get_task_number(const ContributeState *state) {
+  return state->task_number;
+}
+
+int contribute_get_completed(const ContributeState *state) {
+  return state ? state->completed : 0;
 }
 
 // Server-minted artifact keys look like leaves/<uuid>/generation-<n>.klv2.

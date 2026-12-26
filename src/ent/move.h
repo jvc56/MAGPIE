@@ -748,6 +748,13 @@ static inline void move_list_sort_moves(MoveList *ml) {
   ml->count = number_of_moves;
 }
 
+// Keeps only the first max_count moves, the best ones of a sorted list.
+static inline void move_list_truncate(MoveList *ml, int max_count) {
+  if (ml->count > max_count) {
+    ml->count = max_count;
+  }
+}
+
 // Appends `move` after the list's moves without reordering them, for a list
 // kept in an order its caller gives (the opening book's). Assumes the list
 // has room for it.

@@ -22,11 +22,13 @@
 #include "../ent/bag.h"
 #include "../ent/bit_rack.h"
 #include "../ent/board.h"
+#include "../ent/board_layout.h"
 #include "../ent/conversion_results.h"
 #include "../ent/data_filepaths.h"
 #include "../ent/endgame_results.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
+#include "../ent/game_history.h"
 #include "../ent/heat_map.h"
 #include "../ent/inference_results.h"
 #include "../ent/inference_summary.h"
@@ -42,12 +44,12 @@
 #include "../ent/players_data.h"
 #include "../ent/pool_shift.h"
 #include "../ent/rack.h"
-#include "../ent/rack_info_table.h"
 #include "../ent/rack_value_table.h"
 #include "../ent/sim_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/stats.h"
 #include "../ent/validated_move.h"
+#include "../ent/win_pct.h"
 #include "../ent/wmp.h"
 #include "../ent/words.h"
 #include "../str/letter_distribution_string.h"
@@ -58,6 +60,8 @@
 #include "../util/io_util.h"
 #include "../util/json.h"
 #include "../util/string_util.h"
+#include "belief_sim.h"
+#include "board_layout_files.h"
 #include "browser_game.h"
 #include "cmd_api.h"
 #include "cmd_api_internal.h"
@@ -72,7 +76,7 @@
 #include "peg.h"
 #include "plain_static.h"
 #include "rack_draw.h"
-#include "rack_info_table_maker.h"
+#include "task_watch.h"
 #include "wmp_maker.h"
 #include "word_lookup.h"
 #include "xs_game.h"
@@ -220,11 +224,10 @@ typedef struct ReleaseCheck {
   char *error;
 } ReleaseCheck;
 
-// A word map built from a lexicon's KWG, or a rack info table from its
-// leaves and word map, into the first data path, on its own thread.
+// A word map built from a lexicon's KWG into the first data path, on its own
+// thread.
 typedef struct WordmapBuild {
   cpthread_t thread;
-  bool rack_info_table;
   char *lexicon;
   char *data_paths;
   char *data_dir;
@@ -245,7 +248,6 @@ struct MagpieEngine {
   BrowserGameContext *game;
   // Configure's settings, applied when an analysis starts.
   char *wmp;
-  char *rit;
   int threads;
   bool inference;
   bool census;
@@ -313,11 +315,19 @@ struct MagpieEngine {
   // The rest of a line solved exactly (the solveLine request), on a handle of
   // its own, made on first use, so that the analysis keeps its results.
   Magpie *line_solver;
+  // A contribute run (the contributeStart request), on a handle of its own,
+  // what it is doing, and the path of its settings file.
+  Magpie *contribute;
+  TaskWatch *task_watch;
+  char *contribute_settings;
   // The lexicon a words request looked up last, when the game context
   // didn't hold it: its word graph and letter distribution, loaded once.
   char *words_lexicon;
   KWG *words_kwg;
   LetterDistribution *words_ld;
+  // A board layout was saved or deleted since the analysis handle last
+  // started: it drops the one it holds before the next analysis.
+  bool layouts_changed;
 };
 
 void magpie_engine_process_setup(void) {
@@ -331,7 +341,6 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->analysis = magpie_create(data_paths);
   engine->game = browser_game_context_create(data_paths);
   engine->wmp = string_duplicate("auto");
-  engine->rit = string_duplicate("auto");
   engine->threads = 1;
   engine->inference = true;
   engine->census = false;
@@ -358,9 +367,13 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->manifest_fetch = NULL;
   engine->command = NULL;
   engine->line_solver = NULL;
+  engine->contribute = NULL;
+  engine->task_watch = NULL;
+  engine->contribute_settings = NULL;
   engine->words_lexicon = NULL;
   engine->words_kwg = NULL;
   engine->words_ld = NULL;
+  engine->layouts_changed = false;
   engine->sim_inference_key = NULL;
   engine->running_sim_inference_key = NULL;
   engine->inference_summary = NULL;
@@ -431,6 +444,14 @@ void magpie_engine_destroy(MagpieEngine *engine) {
     magpie_await(engine->command);
     magpie_destroy(engine->command);
   }
+  if (engine->contribute) {
+    // The task under way is handed back to the server first.
+    magpie_stop_current_command(engine->contribute);
+    magpie_await(engine->contribute);
+    magpie_destroy(engine->contribute);
+  }
+  task_watch_destroy(engine->task_watch);
+  free(engine->contribute_settings);
   magpie_destroy(engine->line_solver);
   free(engine->words_lexicon);
   kwg_destroy(engine->words_kwg);
@@ -439,7 +460,6 @@ void magpie_engine_destroy(MagpieEngine *engine) {
   browser_game_context_destroy(engine->game);
   free(engine->data_paths);
   free(engine->wmp);
-  free(engine->rit);
   free(engine->pool_shift);
   free(engine->pending_analyze);
   free(engine->sim_inference_key);
@@ -746,6 +766,39 @@ static void write_inference_summary(StringBuilder *sb, const Config *config,
   string_builder_add_string(sb, *summary_cache);
 }
 
+// Writes where the inference came from: "source", "belief" when ZeroBerry's
+// belief networks (-ibelief) inferred it and "magpie" otherwise;
+// "fallback", only when -ibelief is on and they did not, why not; and
+// "known", the tiles the inference took as known to be on the player's rack
+// ("" for none), as from a phony taken off: every rack it weighed holds
+// them. They are among the leaves' tiles, which right after a phony taken
+// off are the player's whole rack.
+static void write_inference_source(StringBuilder *sb, const Config *config,
+                                   const InferenceResults *results,
+                                   const LetterDistribution *ld, bool *first) {
+  const BeliefSimReport *report = NULL;
+  const char *unavailable = NULL;
+  const bool belief_on =
+      config_get_belief_report(config, &report, &unavailable);
+  const bool from_belief =
+      belief_on && report != NULL && report->status == BELIEF_SIM_STATUS_USED;
+  json_write_string_field(sb, "source", from_belief ? "belief" : "magpie",
+                          first);
+  if (belief_on && !from_belief) {
+    json_write_string_field(sb, "fallback",
+                            unavailable != NULL
+                                ? unavailable
+                                : belief_sim_status_get_name(report->status),
+                            first);
+  }
+  StringBuilder *known = string_builder_create();
+  string_builder_add_rack(
+      known, inference_results_get_target_known_unplayed_tiles(results), ld,
+      false);
+  json_write_string_field(sb, "known", string_builder_peek(known), first);
+  string_builder_destroy(known);
+}
+
 // Writes "inference": what the opponent played (their tiles and score, or how
 // many they exchanged), the leaves they most likely kept, best first (with
 // what they exchanged, for an exchange), and each letter's chance to be among
@@ -779,6 +832,7 @@ static void write_inference_results(StringBuilder *sb, const Config *config,
       &inner);
   json_write_int_field(sb, "racks",
                        (int64_t)stat_get_num_samples(equity_values), &inner);
+  write_inference_source(sb, config, results, ld, &inner);
   json_write_array_start(sb, "leaves", &inner);
   const LeaveRackList *leaves = inference_results_get_leave_rack_list(results);
   const int leave_count = leaves ? leave_rack_list_get_count(leaves) : 0;
@@ -1496,11 +1550,9 @@ static bool pool_shift_setting_is_valid(const char *pool_shift) {
 static void request_configure(MagpieEngine *engine, const JsonValue *request,
                               StringBuilder *reply, int64_t id) {
   const char *wmp = json_get_string_or_null(request, "wmp");
-  const char *rit = json_get_string_or_null(request, "rit");
   const char *pool_shift = json_get_string_or_null(request, "poolShift");
   const int threads = json_get_int_or(request, "threads", engine->threads);
   if ((wmp && !table_setting_is_valid(wmp)) ||
-      (rit && !table_setting_is_valid(rit)) ||
       (pool_shift && !pool_shift_setting_is_valid(pool_shift)) || threads < 1 ||
       threads > MAGPIE_ENGINE_MAX_THREADS) {
     write_error_reply(reply, id, "Invalid engine settings.");
@@ -1514,10 +1566,6 @@ static void request_configure(MagpieEngine *engine, const JsonValue *request,
   if (wmp) {
     free(engine->wmp);
     engine->wmp = string_duplicate(wmp);
-  }
-  if (rit) {
-    free(engine->rit);
-    engine->rit = string_duplicate(rit);
   }
   engine->threads = threads;
   engine->inference = json_get_bool_or(request, "inference", engine->inference);
@@ -1606,19 +1654,6 @@ static void request_lexica(const MagpieEngine *engine, StringBuilder *reply,
     const bool has_wordmap = wordmap != NULL && error_stack_is_empty(errors);
     error_stack_reset(errors);
     free(wordmap);
-    // As -rit auto names it for the lexicon's own leaves, or the older name.
-    bool has_rack_info_table = false;
-    char *paired = get_formatted_string("%s.%s", name, name);
-    const char *const rit_names[] = {paired, name};
-    for (int name_idx = 0; name_idx < 2 && !has_rack_info_table; name_idx++) {
-      char *rit = data_filepaths_get_readable_filename(
-          engine->data_paths, rit_names[name_idx],
-          DATA_FILEPATH_TYPE_RACK_INFO_TABLE, errors);
-      has_rack_info_table = rit != NULL && error_stack_is_empty(errors);
-      error_stack_reset(errors);
-      free(rit);
-    }
-    free(paired);
     char *book = data_filepaths_get_readable_filename(
         engine->data_paths, name, DATA_FILEPATH_TYPE_OPENING_BOOK, errors);
     const bool has_opening_book = book != NULL && error_stack_is_empty(errors);
@@ -1638,8 +1673,6 @@ static void request_lexica(const MagpieEngine *engine, StringBuilder *reply,
     json_write_raw_key(reply, "wordmapSupported", &lexicon_first);
     string_builder_add_string(
         reply, config_lexicon_supports_wordmap(name) ? "true" : "false");
-    json_write_raw_key(reply, "hasRackInfoTable", &lexicon_first);
-    string_builder_add_string(reply, has_rack_info_table ? "true" : "false");
     json_write_raw_key(reply, "hasOpeningBook", &lexicon_first);
     string_builder_add_string(reply, has_opening_book ? "true" : "false");
     json_write_object_end(reply);
@@ -1650,6 +1683,62 @@ static void request_lexica(const MagpieEngine *engine, StringBuilder *reply,
   json_write_object_end(reply);
   string_list_destroy(paths);
   error_stack_destroy(errors);
+}
+
+// "layouts" -> {layouts}: the board layouts in the data folders.
+static void request_layouts(const MagpieEngine *engine, StringBuilder *reply,
+                            int64_t id) {
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_raw_key(reply, "layouts", &first);
+  board_layout_write_json_list(reply, engine->data_paths);
+  json_write_object_end(reply);
+}
+
+// Drops the board layout a configuration holds, if any but the default.
+static void forget_board_layout(Config *config) {
+  if (!config) {
+    return;
+  }
+  ErrorStack *errors = error_stack_create();
+  config_forget_board_layout(config, errors);
+  // Left as it was, the next game says what is wrong with the data.
+  error_stack_destroy(errors);
+}
+
+// "saveLayout" {name, text}, "deleteLayout" {name} -> {}: writes or removes a
+// layout of the user's. The games on it take it as it now is from their next
+// request, and the analyses from the next one started.
+static void request_change_layout(MagpieEngine *engine,
+                                  const JsonValue *request, bool deletes,
+                                  StringBuilder *reply, int64_t id) {
+  const char *name = json_get_string_or_null(request, "name");
+  const char *text = json_get_string_or_null(request, "text");
+  ErrorStack *errors = error_stack_create();
+  if (deletes) {
+    board_layout_delete(engine->data_paths, name ? name : "", errors);
+  } else {
+    board_layout_save(engine->data_paths, name ? name : "", text ? text : "",
+                      errors);
+  }
+  if (!error_stack_is_empty(errors)) {
+    char *message = error_stack_get_string_and_reset(errors);
+    write_error_reply(reply, id, message);
+    free(message);
+    error_stack_destroy(errors);
+    return;
+  }
+  error_stack_destroy(errors);
+  forget_board_layout(browser_game_context_get_config(engine->game));
+  if (engine->line_solver) {
+    forget_board_layout(cmd_api_get_config(engine->line_solver));
+  }
+  engine->layouts_changed = true;
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_object_end(reply);
 }
 
 // Whether the config holds `name`'s KWG and KLV for both players, so it
@@ -1752,6 +1841,61 @@ static void request_distribution(const MagpieEngine *engine,
     json_write_object_end(reply);
   }
   ld_destroy(ld);
+  free(ld_name);
+  error_stack_destroy(errors);
+}
+
+// The on-turn player's chance of winning, in percent, by the win percentage
+// table of the lexicon's letter distribution (winpct_<distribution>, as a sim
+// plays with by default): ahead by spread, with bag tiles in the bag and
+// onTurnRack and offTurnRack on the racks, and with their spread changed by
+// change points (a challenge bonus the other player got, say).
+static void request_win_pct(const MagpieEngine *engine,
+                            const JsonValue *request, StringBuilder *reply,
+                            int64_t id) {
+  const char *lexicon = json_get_string_or_null(request, "lexicon");
+  const int spread = json_get_int_or(request, "spread", 0);
+  const int change = json_get_int_or(request, "change", 0);
+  const int bag_tiles = json_get_int_or(request, "bag", -1);
+  const int on_turn_rack = json_get_int_or(request, "onTurnRack", -1);
+  const int off_turn_rack = json_get_int_or(request, "offTurnRack", -1);
+  if (!lexicon_name_is_safe(lexicon) || bag_tiles < 0 || on_turn_rack < 0 ||
+      on_turn_rack > RACK_SIZE || off_turn_rack < 0 ||
+      off_turn_rack > RACK_SIZE) {
+    write_error_reply(reply, id, "Invalid lexicon or tile counts.");
+    return;
+  }
+  ErrorStack *errors = error_stack_create();
+  char *ld_name = ld_get_default_name_from_lexicon_name(lexicon, errors);
+  char *table_name =
+      error_stack_is_empty(errors) ? win_pct_get_default_name(ld_name) : NULL;
+  WinPct *win_pct = table_name
+                        ? win_pct_create(engine->data_paths, table_name, errors)
+                        : NULL;
+  if (!win_pct || !error_stack_is_empty(errors)) {
+    char *message = error_stack_get_string_and_reset(errors);
+    write_error_reply(reply, id, message);
+    free(message);
+  } else if ((unsigned int)bag_tiles > win_pct_get_max_bag(win_pct)) {
+    write_error_reply(reply, id,
+                      "The win percentage table doesn't cover that many "
+                      "tiles in the bag.");
+  } else {
+    const float before =
+        win_pct_get(win_pct, spread, (unsigned int)bag_tiles,
+                    (unsigned int)on_turn_rack, (unsigned int)off_turn_rack);
+    const float after =
+        win_pct_get(win_pct, spread + change, (unsigned int)bag_tiles,
+                    (unsigned int)on_turn_rack, (unsigned int)off_turn_rack);
+    bool first = true;
+    json_write_object_start(reply);
+    json_write_int_field(reply, "id", id, &first);
+    json_write_double_field(reply, "winPct", 100.0 * before, &first);
+    json_write_double_field(reply, "changedWinPct", 100.0 * after, &first);
+    json_write_object_end(reply);
+  }
+  win_pct_destroy(win_pct);
+  free(table_name);
   free(ld_name);
   error_stack_destroy(errors);
 }
@@ -2413,6 +2557,9 @@ static const char *analysis_wordmap_setting(const MagpieEngine *engine,
 static void load_analysis_position(Config *config, const JsonValue *request,
                                    const char *rack, bool infer,
                                    ErrorStack *errors) {
+  // No analysis reads the equity of a move already played, and valuing each
+  // one anew would hold up the start of every analysis.
+  game_history_set_ignores_pool_shift(config_get_game_history(config), true);
   config_parse_gcg_string(config, string_or_empty(request, "gcg"),
                           config_get_game_history(config), errors);
   if (error_stack_is_empty(errors)) {
@@ -2543,6 +2690,7 @@ static const AnalysisOption analysis_options[] = {
     {"sr", true, false, false, false},
     {"scondition", true, false, false, false},
     {"minplayiterations", true, false, false, false},
+    {"sbagcycle", true, false, false, false},
     {"sfinish", true, false, false, false},
     {"lamc", true, false, false, false},
     {"rlamc", true, false, false, false},
@@ -2572,6 +2720,9 @@ static const AnalysisOption analysis_options[] = {
     {"isteerracks", true, false, false, true},
     {"isteerrollouts", true, false, false, true},
     {"isteerbag", true, false, false, true},
+    // ZeroBerry's belief networks infer in place of MAGPIE's inference
+    // (belief_sim.h), for a sim's inference, the chooser's and Infer.
+    {"ibelief", true, false, false, true},
     {"ttfraction", false, true, true, false},
     {"pegplies", false, false, true, false},
     {"pegpess", false, false, true, false},
@@ -2784,6 +2935,10 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     reply_with_handle_error(engine, reply, id, "The engine failed to start.");
     return;
   }
+  if (engine->layouts_changed) {
+    forget_board_layout(config);
+    engine->layouts_changed = false;
+  }
   const analysis_kind_t kind =
       analysis_kind_from_name(string_or_empty(request, "kind"));
   const bool endgame = kind == ANALYSIS_KIND_ENDGAME;
@@ -2840,9 +2995,9 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   // tables (auto): built for every candidate, they can take longer than a
   // short sim itself, before it samples at all.
   char *settings = get_formatted_string(
-      "set -lex %s -wmp %s -rit %s -pegadjust auto -inftemps auto -threads %d "
+      "set -lex %s -wmp %s -pegadjust auto -inftemps auto -threads %d "
       "-sinfer %s -scensus %s -tliminfer %s -useheatmap %s",
-      lexicon, wordmap, engine->rit, engine->threads,
+      lexicon, wordmap, engine->threads,
       json_get_bool_or(request, "inference", engine->inference) ? "true"
                                                                 : "false",
       engine->census ? "auto" : "false",
@@ -3527,54 +3682,8 @@ static void request_cancel_download(const MagpieEngine *engine,
   json_write_object_end(reply);
 }
 
-// Builds the rack info table "<lexicon>.<lexicon>" (the lexicon with its
-// default leaves, as -rit auto names it) from the leaves and the word map,
-// which must be on disk. Returns an error message, or NULL.
-static char *rack_info_table_build_run(const WordmapBuild *build,
-                                       const LetterDistribution *ld,
-                                       const KWG *kwg, ErrorStack *errors) {
-  KLV *klv = klv_create(build->data_paths, build->lexicon, errors);
-  WMP *wmp = error_stack_is_empty(errors)
-                 ? wmp_create(build->data_paths, build->lexicon, errors)
-                 : NULL;
-  char *message = NULL;
-  if (!error_stack_is_empty(errors)) {
-    message = get_formatted_string(
-        "A rack info table for %s needs its leaves and word map first.",
-        build->lexicon);
-  }
-  char *name = get_formatted_string("%s.%s", build->lexicon, build->lexicon);
-  char *filename = NULL;
-  if (!message) {
-    int64_t free_bytes = 0;
-    const int64_t needed = rack_info_table_file_bytes(ld);
-    if (cfile_free_bytes(build->data_dir, &free_bytes) &&
-        free_bytes < needed + needed / 4) {
-      message = get_formatted_string(
-          "A rack info table needs about %lld MB free, and there are %lld MB.",
-          (long long)(needed / 1048576), (long long)(free_bytes / 1048576));
-    } else {
-      filename = data_filepaths_get_writable_filename(
-          build->data_dir, name, DATA_FILEPATH_TYPE_RACK_INFO_TABLE, errors);
-    }
-  }
-  if (!message && filename && error_stack_is_empty(errors)) {
-    // The full coverage convert klvwmp2rit builds.
-    RackInfoTable *rit = make_rack_info_table(klv, wmp, ld, build->threads, 1);
-    rit->klv_hash = klv_get_hash(klv);
-    rit->kwg_hash = kwg_get_hash(kwg);
-    rack_info_table_write_to_file(rit, filename, errors);
-    rack_info_table_destroy(rit);
-  }
-  free(filename);
-  free(name);
-  wmp_destroy(wmp);
-  klv_destroy(klv);
-  return message;
-}
-
-// Builds the word map and writes it to <data dir>/lexica/<lexicon>.wmp, or
-// the rack info table. Returns an error message, or NULL.
+// Builds the word map and writes it to <data dir>/lexica/<lexicon>.wmp.
+// Returns an error message, or NULL.
 static char *wordmap_build_run(const WordmapBuild *build) {
   ErrorStack *errors = error_stack_create();
   char *message = NULL;
@@ -3593,20 +3702,8 @@ static char *wordmap_build_run(const WordmapBuild *build) {
                                    "too large.",
                                    build->lexicon);
   }
-  if (loaded && error_stack_is_empty(errors) && !message &&
-      build->rack_info_table) {
-    char *folder = get_formatted_string("%s/lexica", build->data_dir);
-    if (!data_fetch_make_directories(folder)) {
-      message = get_formatted_string("Couldn't create %s.", folder);
-    }
-    free(folder);
-    if (!message) {
-      message = rack_info_table_build_run(build, ld, kwg, errors);
-    }
-  }
   WMP *wmp = NULL;
-  if (loaded && error_stack_is_empty(errors) && !message &&
-      !build->rack_info_table) {
+  if (loaded && error_stack_is_empty(errors) && !message) {
     wmp = make_wmp_from_kwg_with_progress(kwg, ld, build->threads,
                                           build->progress);
     if (!wmp) {
@@ -3682,8 +3779,6 @@ static void request_build_wordmap(MagpieEngine *engine,
   wordmap_build_destroy(engine->wordmap);
   WordmapBuild *build = calloc_or_die(1, sizeof(WordmapBuild));
   build->lexicon = string_duplicate(lexicon);
-  const char *table = json_get_string_or_null(request, "table");
-  build->rack_info_table = table && strings_equal(table, "rit");
   build->data_paths = string_duplicate(engine->data_paths);
   build->data_dir = string_duplicate(data_paths[0]);
   cpath_list_destroy(data_paths, data_path_count);
@@ -3714,8 +3809,6 @@ static void request_wordmap_status(const MagpieEngine *engine,
     int total = 0;
     wmp_build_progress_snapshot(build->progress, &stage, &completed, &total);
     json_write_string_field(reply, "lexicon", build->lexicon, &first);
-    json_write_string_field(reply, "table",
-                            build->rack_info_table ? "rit" : "wordmap", &first);
     json_write_int_field(reply, "stage", (int64_t)stage, &first);
     json_write_int_field(reply, "completed", completed, &first);
     json_write_int_field(reply, "total", total, &first);
@@ -3730,9 +3823,8 @@ static void request_wordmap_status(const MagpieEngine *engine,
   json_write_object_end(reply);
 }
 
-// Has the analysis let go of its lexicon's tables (word map, rack info table
-// and opening book), so the GUI can delete their files and get the space
-// back: a file still mapped keeps its space after it is unlinked, and can't
+// Has the analysis let go of its lexicon's tables (word map and opening
+// book), so the GUI can delete their files and get the space back: a file still mapped keeps its space after it is unlinked, and can't
 // be deleted at all on Windows. The next analysis loads what is still there.
 static void request_release_tables(MagpieEngine *engine, StringBuilder *reply,
                                    int64_t id) {
@@ -3742,7 +3834,7 @@ static void request_release_tables(MagpieEngine *engine, StringBuilder *reply,
     return;
   }
   if (magpie_run_sync(engine->analysis,
-                      "set -wmp false -rit false -obook false") !=
+                      "set -wmp false -obook false") !=
       MAGPIE_SUCCESS) {
     reply_with_handle_error(engine, reply, id,
                             "Could not set the tables aside.");
@@ -4060,9 +4152,8 @@ static void request_command(MagpieEngine *engine, const JsonValue *request,
     return;
   }
   if (!engine->command) {
-    // Without the word map and rack info table, which the analysis handle
-    // may hold already: a second copy of the rack info table alone is
-    // 1.9 GB. A command can still turn them on.
+    // Without the word map, which the analysis handle may hold already. A
+    // command can still turn it on.
     engine->command =
         magpie_create_with_options(engine->data_paths, NULL, false);
   }
@@ -4098,15 +4189,18 @@ static void request_command(MagpieEngine *engine, const JsonValue *request,
 // endgame (its startCgp), which the solve may have searched only for a win or
 // only a few moves deep, or where a draw's line's search stopped (stopCgp),
 // for the rest of the line. It runs on a handle of its own, without the word
-// map or rack info table, with a small transposition table: the analysis
+// map, with a small transposition table: the analysis
 // keeps its results and its tables.
 static void request_solve_line(MagpieEngine *engine, const JsonValue *request,
                                StringBuilder *reply, int64_t id) {
   const char *lexicon = string_or_empty(request, "lexicon");
   const char *cgp = string_or_empty(request, "cgp");
+  // The board's layout, when it isn't the standard one.
+  const char *layout = json_get_string_or_null(request, "layout");
   const int64_t seconds = json_get_int64_or(request, "seconds", 10);
   if (!lexicon_name_is_safe(lexicon) || !cgp_text_is_safe(cgp) || seconds < 1 ||
-      seconds > MAGPIE_ENGINE_MAX_LINE_SECONDS) {
+      seconds > MAGPIE_ENGINE_MAX_LINE_SECONDS ||
+      (layout && !data_filepaths_is_safe_name(layout))) {
     write_error_reply(reply, id, "Invalid line to solve.");
     return;
   }
@@ -4114,10 +4208,13 @@ static void request_solve_line(MagpieEngine *engine, const JsonValue *request,
     engine->line_solver =
         magpie_create_with_options(engine->data_paths, NULL, false);
   }
+  char *default_layout = board_layout_get_default_name();
   char *settings = get_formatted_string(
-      "set -lex %s -wmp false -rit false -threads %d -ttfraction 0.02 "
+      "set -lex %s -bdn %s -wmp false -threads %d -ttfraction 0.02 "
       "-eplies %d -etopk 1 -etlim %lld",
-      lexicon, engine->threads, MAX_SEARCH_DEPTH, (long long)seconds);
+      lexicon, layout ? layout : default_layout, engine->threads,
+      MAX_SEARCH_DEPTH, (long long)seconds);
+  free(default_layout);
   char *load = get_formatted_string("cgp %s", cgp);
   const char *commands[] = {settings, load, "endgame"};
   cmd_exit_code code = MAGPIE_SUCCESS;
@@ -4340,6 +4437,94 @@ static void request_command_status(MagpieEngine *engine, StringBuilder *reply,
   json_write_object_end(reply);
 }
 
+// --- Contributing to birdtest ---------------------------------------------
+
+static bool contribute_is_running(const MagpieEngine *engine) {
+  return engine->contribute && magpie_get_thread_status(engine->contribute) ==
+                                   MAGPIE_THREAD_STATUS_STARTED;
+}
+
+static void request_contribute_start(MagpieEngine *engine,
+                                     const JsonValue *request,
+                                     StringBuilder *reply, int64_t id) {
+  if (contribute_is_running(engine)) {
+    write_error_reply(reply, id, "MAGPIE is contributing already.");
+    return;
+  }
+  const char *settings = json_get_string_or_null(request, "settings");
+  if (!settings || settings[0] == '\0') {
+    write_error_reply(reply, id, "No settings file was named.");
+    return;
+  }
+  if (engine->contribute) {
+    // A run's messages and results aren't the next one's.
+    magpie_await(engine->contribute);
+    magpie_destroy(engine->contribute);
+  }
+  engine->contribute =
+      magpie_create_with_options(engine->data_paths, NULL, false);
+  task_watch_destroy(engine->task_watch);
+  engine->task_watch = task_watch_create();
+  free(engine->contribute_settings);
+  engine->contribute_settings = string_duplicate(settings);
+  Config *config = cmd_api_get_config(engine->contribute);
+  if (config) {
+    config_set_contribute_run(config, engine->task_watch,
+                              engine->contribute_settings);
+  }
+  if (magpie_run_async_human_readable(engine->contribute, "contribute") !=
+      MAGPIE_SUCCESS) {
+    char *error = magpie_get_and_clear_error(engine->contribute);
+    write_error_reply(reply, id,
+                      error && error[0] != '\0' ? error
+                                                : "The run did not start.");
+    free(error);
+    return;
+  }
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_object_end(reply);
+}
+
+static void request_contribute_status(MagpieEngine *engine,
+                                      const JsonValue *request,
+                                      StringBuilder *reply, int64_t id) {
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  const bool running = contribute_is_running(engine);
+  json_write_raw_key(reply, "running", &first);
+  string_builder_add_string(reply, running ? "true" : "false");
+  if (engine->contribute && !running) {
+    const cmd_exit_code code = magpie_await(engine->contribute);
+    if (code != MAGPIE_SUCCESS && magpie_has_error(engine->contribute)) {
+      char *error = magpie_get_and_clear_error(engine->contribute);
+      json_write_string_field(reply, "error", error, &first);
+      free(error);
+    }
+  }
+  if (engine->task_watch) {
+    const int64_t seen = json_get_int64_or(request, "seen", -1);
+    if (seen >= 0) {
+      task_watch_want_next(engine->task_watch, seen);
+    }
+    task_watch_add_json(engine->task_watch, reply, &first);
+  }
+  json_write_object_end(reply);
+}
+
+static void request_contribute_stop(const MagpieEngine *engine,
+                                    StringBuilder *reply, int64_t id) {
+  if (contribute_is_running(engine)) {
+    magpie_stop_current_command(engine->contribute);
+  }
+  bool first = true;
+  json_write_object_start(reply);
+  json_write_int_field(reply, "id", id, &first);
+  json_write_object_end(reply);
+}
+
 static void request_command_stop(const MagpieEngine *engine,
                                  StringBuilder *reply, int64_t id) {
   if (command_is_running(engine)) {
@@ -4369,6 +4554,12 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_configure(engine, request, reply, id);
     } else if (strings_equal(type, "lexica")) {
       request_lexica(engine, reply, id);
+    } else if (strings_equal(type, "layouts")) {
+      request_layouts(engine, reply, id);
+    } else if (strings_equal(type, "saveLayout")) {
+      request_change_layout(engine, request, false, reply, id);
+    } else if (strings_equal(type, "deleteLayout")) {
+      request_change_layout(engine, request, true, reply, id);
     } else if (strings_equal(type, "loadedLexica")) {
       request_loaded_lexica(engine, reply, id);
     } else if (strings_equal(type, "checkReleases")) {
@@ -4381,6 +4572,8 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_manifest_status(engine, reply, id);
     } else if (strings_equal(type, "distribution")) {
       request_distribution(engine, request, reply, id);
+    } else if (strings_equal(type, "winPct")) {
+      request_win_pct(engine, request, reply, id);
     } else if (strings_equal(type, "game")) {
       request_game(engine, request, reply, id);
     } else if (strings_equal(type, "gcgHeader")) {
@@ -4429,6 +4622,12 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
       request_command_status(engine, reply, id);
     } else if (strings_equal(type, "commandStop")) {
       request_command_stop(engine, reply, id);
+    } else if (strings_equal(type, "contributeStart")) {
+      request_contribute_start(engine, request, reply, id);
+    } else if (strings_equal(type, "contributeStatus")) {
+      request_contribute_status(engine, request, reply, id);
+    } else if (strings_equal(type, "contributeStop")) {
+      request_contribute_stop(engine, reply, id);
     } else {
       write_error_reply(reply, id, "Unknown request type.");
     }

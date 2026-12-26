@@ -6,7 +6,7 @@
 use super::BoardPicture;
 use crate::appearance::{channels, BlankMark, ColorSlot, PremiumStyle, TileStyle};
 use crate::state::TileOwner;
-use magpie_client::types::{BoardLayout, Bonus};
+use magpie_client::types::Bonus;
 use resvg::{tiny_skia, usvg};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -42,6 +42,11 @@ static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(|| {
     })
 });
 
+/// The tiles' letters' and values' faces, by the family names their files
+/// have: each weight is a family of its own there. As "Inter" only the
+/// labels' face is found, which is lighter and has no digits.
+const TILE_FAMILY: &str = "'Inter ExtraBold'";
+const VALUE_FAMILY: &str = "'Inter SemiBold'";
 const FONT_FAMILY: &str =
     "Inter, 'Helvetica Neue', Arial, 'Liberation Sans', Arimo, 'DejaVu Sans', sans-serif";
 
@@ -57,8 +62,9 @@ pub(super) fn escaped(text: &str) -> String {
 struct Palette {
     panel: &'static str,
     muted: &'static str,
-    /// Each bonus's fill and its label's color: none, TW, DW, TL, DL.
-    squares: [(&'static str, &'static str); 5],
+    /// Each bonus's fill and its label's color: none, TW, DW, TL, DL, QW,
+    /// QL, and a brick's.
+    squares: [(&'static str, &'static str); 8],
 }
 
 const DARK: Palette = Palette {
@@ -70,6 +76,9 @@ const DARK: Palette = Palette {
         ("#43283b", "#f0a6c6"),
         ("#22344f", "#93bbf5"),
         ("#213e4b", "#8ad0ea"),
+        ("#4d3a1e", "#f2c27a"),
+        ("#312b57", "#b9adff"),
+        ("#0d0f13", "#a3a9b7"),
     ],
 };
 
@@ -82,6 +91,9 @@ const LIGHT: Palette = Palette {
         ("#f2dbe5", "#7a2e4c"),
         ("#d9e4f5", "#1f4a88"),
         ("#d5e8ef", "#1f5368"),
+        ("#f7e4c4", "#7a5310"),
+        ("#e1dcf8", "#46389c"),
+        ("#8b93a3", "#5b6270"),
     ],
 };
 
@@ -113,7 +125,7 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
     let palette = if look.light { &LIGHT } else { &DARK };
     let position = &picture.position;
     let dim = position.dim().max(1);
-    let layout = BoardLayout::standard();
+    let layout = &picture.layout;
     let gutter = if look.coordinates { GUTTER + GAP } else { 0.0 };
     let square = (BOARD_WIDTH - gutter - GAP * (dim as f64 - 1.0)) / dim as f64;
     let total = BOARD_WIDTH + 2.0 * MARGIN;
@@ -192,21 +204,25 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
                 } else {
                     Bonus::None
                 };
-                let (index, label) = match bonus {
-                    Bonus::None => (0, ""),
-                    // i18n: a premium square's label on the board, short for triple word (score).
-                    Bonus::TripleWord => (1, trc!("premium square", "TW")),
-                    Bonus::DoubleWord if (row, col) == layout.start => (2, "★"),
-                    // i18n: a premium square's label on the board, short for double word (score).
-                    Bonus::DoubleWord => (2, trc!("premium square", "DW")),
-                    // i18n: a premium square's label on the board, short for triple letter (score).
-                    Bonus::TripleLetter => (3, trc!("premium square", "TL")),
-                    // i18n: a premium square's label on the board, short for double letter (score).
-                    Bonus::DoubleLetter => (4, trc!("premium square", "DL")),
+                let index = match bonus {
+                    Bonus::None => 0,
+                    Bonus::TripleWord => 1,
+                    Bonus::DoubleWord => 2,
+                    Bonus::TripleLetter => 3,
+                    Bonus::DoubleLetter => 4,
+                    Bonus::QuadrupleWord => 5,
+                    Bonus::QuadrupleLetter => 6,
+                    Bonus::Brick => 7,
+                };
+                let label = if dim == layout.dim() && (row, col) == layout.start {
+                    "★"
+                } else {
+                    crate::board_layouts::bonus_label(bonus)
                 };
                 // Plain premium squares take the plain square's fill and
-                // its muted label.
-                let (fill, text) = if look.premium_style == PremiumStyle::Plain {
+                // its muted label; a brick is no premium square.
+                let plain = look.premium_style == PremiumStyle::Plain && bonus != Bonus::Brick;
+                let (fill, text) = if plain {
                     palette.squares[0]
                 } else {
                     palette.squares[index]
@@ -365,7 +381,7 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
             }
             let _ = write!(
                 svg,
-                r##"<text x="{}" y="{}" text-anchor="middle" font-size="{letter_size}" font-weight="800" fill="{letter_color}">{}</text>"##,
+                r##"<text x="{}" y="{}" text-anchor="middle" font-family="{TILE_FAMILY}, {FONT_FAMILY}" font-size="{letter_size}" font-weight="800" fill="{letter_color}">{}</text>"##,
                 square / 2.0,
                 middle + BASELINE_BELOW_MIDDLE * letter_size,
                 escaped(&letter)
@@ -380,7 +396,7 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
                 let foot = if marked(TileOwner::Strip) { 5.0 } else { 3.0 };
                 let _ = write!(
                     svg,
-                    r##"<text x="{}" y="{}" text-anchor="end" font-size="{value_size}" font-weight="600" fill="{tile_value}">{score}</text>"##,
+                    r##"<text x="{}" y="{}" text-anchor="end" font-family="{VALUE_FAMILY}, {FONT_FAMILY}" font-size="{value_size}" font-weight="600" fill="{tile_value}">{score}</text>"##,
                     square - right,
                     square - foot - BASELINE_ABOVE_FOOT * value_size
                 );
@@ -473,6 +489,7 @@ mod tests {
         };
         BoardPicture {
             position,
+            layout: magpie_client::types::BoardLayout::standard(),
             last: vec![(7, 5), (7, 6)],
             distribution: Some(Distribution {
                 name: "english".into(),
@@ -522,6 +539,58 @@ mod tests {
             &usvg::Resolvers::default(),
         )
         .unwrap();
+    }
+
+    /// The font files `text` is drawn from, wherever the picture has it as
+    /// a text of its own.
+    fn faces_of(group: &usvg::Group, text: &str, faces: &mut Vec<Vec<u8>>) {
+        use usvg::FontResolver;
+        for node in group.children() {
+            match node {
+                usvg::Node::Group(inner) => faces_of(inner, text, faces),
+                usvg::Node::Text(node)
+                    if node.chunks().iter().any(|chunk| chunk.text() == text) =>
+                {
+                    let glyphs = node
+                        .layouted()
+                        .iter()
+                        .flat_map(|span| &span.positioned_glyphs);
+                    faces.extend(
+                        glyphs.map(|glyph| FONTS.load(glyph.font).unwrap().as_bytes().to_vec()),
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn the_tiles_letters_and_values_are_in_the_apps_faces() {
+        let svg = board_svg(&picture(BoardLook::default()), 800);
+        let resolvers = usvg::Resolvers {
+            font: &*FONTS,
+            ..usvg::Resolvers::default()
+        };
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default(), &resolvers).unwrap();
+        let face =
+            |woff: &[u8]| woff2_patched::decode::convert_woff2_to_ttf(&mut &woff[..]).unwrap();
+        let tiles = face(include_bytes!("../../assets/fonts/inter-tiles-800.woff2"));
+        let values = face(include_bytes!("../../assets/fonts/inter-values-600.woff2"));
+        // C is column C's label too, which is not a tile: the first.
+        for (text, skipped, expected) in [("C", 1, &tiles), ("t", 0, &tiles)] {
+            let mut faces = Vec::new();
+            faces_of(tree.root(), text, &mut faces);
+            assert_eq!(faces.len(), skipped + 1, "{text}");
+            assert!(
+                &faces[skipped] == expected,
+                "{text} is not in the tiles' face"
+            );
+        }
+        // The C's 3, after row 3's label.
+        let mut faces = Vec::new();
+        faces_of(tree.root(), "3", &mut faces);
+        assert_eq!(faces.len(), 2);
+        assert!(faces[1] == values, "3 is not in the values' face");
     }
 
     #[test]
