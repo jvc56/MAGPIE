@@ -2351,7 +2351,7 @@ msgstr "Torna totes les dreceres a la seva primera tecla"
 msgid "Default keys"
 msgstr "Tecles per defecte"
 
-#: src/components/dialogs.rs:1443 src/components/dialogs.rs:1479 src/components/game_tabs.rs:491 src/components/guide.rs:549 src/components/lexicons.rs:913 src/live.rs:628 src/update.rs:241 src/words.rs:311
+#: src/components/dialogs.rs:1443 src/components/dialogs.rs:1479 src/components/game_tabs.rs:491 src/components/guide.rs:554 src/components/lexicons.rs:913 src/live.rs:628 src/update.rs:241 src/words.rs:311
 msgctxt "verb"
 msgid "Close"
 msgstr "Tanca"
@@ -2663,52 +2663,52 @@ msgstr "Tanca {tab}"
 msgid "Reopen summary"
 msgstr "Torna a obrir el resum"
 
-#: src/components/guide.rs:490
+#: src/components/guide.rs:495
 msgid "No matches"
 msgstr "Cap coincidència"
 
 #. which match of the guide's search is shown: {current} of {total}.
-#: src/components/guide.rs:493
+#: src/components/guide.rs:498
 msgid "{current} of {total}"
 msgstr "{current} de {total}"
 
-#: src/components/guide.rs:497 src/components/toolbar.rs:200 src/state.rs:134
+#: src/components/guide.rs:502 src/components/toolbar.rs:200 src/state.rs:134
 msgid "Using MAGPIEdx"
 msgstr "Ús de MAGPIEdx"
 
-#: src/components/guide.rs:502 src/components/guide.rs:503
+#: src/components/guide.rs:507 src/components/guide.rs:508
 msgid "Search the guide"
 msgstr "Cerca a la guia"
 
-#: src/components/guide.rs:504
+#: src/components/guide.rs:509
 msgid "Every word must be in a section for it to be found. Enter goes to the next match, Shift+Enter to the one before, Escape clears the search."
 msgstr "Totes les paraules han de ser en una secció perquè es trobi. Enter va a la coincidència següent, Shift+Enter a l'anterior, Escape esborra la cerca."
 
-#: src/components/guide.rs:532
+#: src/components/guide.rs:537
 msgid "The match before (Shift+Enter)"
 msgstr "La coincidència anterior (Shift+Enter)"
 
-#: src/components/guide.rs:533
+#: src/components/guide.rs:538
 msgid "Previous match"
 msgstr "Coincidència anterior"
 
-#: src/components/guide.rs:541
+#: src/components/guide.rs:546
 msgid "The next match (Enter)"
 msgstr "La coincidència següent (Enter)"
 
-#: src/components/guide.rs:542
+#: src/components/guide.rs:547
 msgid "Next match"
 msgstr "Coincidència següent"
 
-#: src/components/guide.rs:552
+#: src/components/guide.rs:557
 msgid "Contents"
 msgstr "Contingut"
 
-#: src/components/guide.rs:554
+#: src/components/guide.rs:559
 msgid "No section has every word searched."
 msgstr "Cap secció no té totes les paraules cercades."
 
-#: src/components/guide.rs:567
+#: src/components/guide.rs:572
 msgid "Matches in this section"
 msgstr "Coincidències en aquesta secció"
 
@@ -8604,23 +8604,23 @@ msgctxt "key"
 msgid "End"
 msgstr "Fi"
 
-#: src/shortcuts.rs:609
+#: src/shortcuts.rs:619
 msgid "The game is over: there is nothing to analyze."
 msgstr "La partida ha acabat: no hi ha res a analitzar."
 
-#: src/shortcuts.rs:611
+#: src/shortcuts.rs:621
 msgid "No endgame or pre-endgame here: the bag has more than 7 tiles."
 msgstr "Aquí no hi ha final ni prefinal: el sac té més de 7 fitxes."
 
-#: src/shortcuts.rs:617
+#: src/shortcuts.rs:627
 msgid "No pre-endgame here: it needs 1 to 7 tiles in the bag."
 msgstr "Aquí no hi ha prefinal: cal que hi hagi d'1 a 7 fitxes al sac."
 
-#: src/shortcuts.rs:623
+#: src/shortcuts.rs:633
 msgid "Nothing to infer here: no play before this turn kept tiles."
 msgstr "Aquí no hi ha res a deduir: cap jugada anterior a aquest torn no s'ha quedat fitxes."
 
-#: src/shortcuts.rs:625 src/state.rs:4083 src/state.rs:4404
+#: src/shortcuts.rs:635 src/state.rs:4083 src/state.rs:4404
 msgid "Cannot generate or add moves for an empty rack."
 msgstr "No es poden generar ni afegir jugades amb un faristol buit."
 

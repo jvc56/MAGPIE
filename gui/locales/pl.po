@@ -2350,7 +2350,7 @@ msgstr "Przywróć wszystkim skrótom ich pierwotne klawisze"
 msgid "Default keys"
 msgstr "Domyślne klawisze"
 
-#: src/components/dialogs.rs:1443 src/components/dialogs.rs:1479 src/components/game_tabs.rs:491 src/components/guide.rs:549 src/components/lexicons.rs:913 src/live.rs:628 src/update.rs:241 src/words.rs:311
+#: src/components/dialogs.rs:1443 src/components/dialogs.rs:1479 src/components/game_tabs.rs:491 src/components/guide.rs:554 src/components/lexicons.rs:913 src/live.rs:628 src/update.rs:241 src/words.rs:311
 msgctxt "verb"
 msgid "Close"
 msgstr "Zamknij"
@@ -2662,52 +2662,52 @@ msgstr "Zamknij {tab}"
 msgid "Reopen summary"
 msgstr "Otwórz ponownie podsumowanie"
 
-#: src/components/guide.rs:490
+#: src/components/guide.rs:495
 msgid "No matches"
 msgstr "Brak wyników"
 
 #. which match of the guide's search is shown: {current} of {total}.
-#: src/components/guide.rs:493
+#: src/components/guide.rs:498
 msgid "{current} of {total}"
 msgstr "{current} z {total}"
 
-#: src/components/guide.rs:497 src/components/toolbar.rs:200 src/state.rs:134
+#: src/components/guide.rs:502 src/components/toolbar.rs:200 src/state.rs:134
 msgid "Using MAGPIEdx"
 msgstr "Jak korzystać z MAGPIEdx"
 
-#: src/components/guide.rs:502 src/components/guide.rs:503
+#: src/components/guide.rs:507 src/components/guide.rs:508
 msgid "Search the guide"
 msgstr "Przeszukaj przewodnik"
 
-#: src/components/guide.rs:504
+#: src/components/guide.rs:509
 msgid "Every word must be in a section for it to be found. Enter goes to the next match, Shift+Enter to the one before, Escape clears the search."
 msgstr "Sekcja zostanie znaleziona, jeśli występuje w niej każde słowo. Enter przechodzi do następnego wyniku, Shift+Enter do poprzedniego, Escape czyści wyszukiwanie."
 
-#: src/components/guide.rs:532
+#: src/components/guide.rs:537
 msgid "The match before (Shift+Enter)"
 msgstr "Poprzedni wynik (Shift+Enter)"
 
-#: src/components/guide.rs:533
+#: src/components/guide.rs:538
 msgid "Previous match"
 msgstr "Poprzedni wynik"
 
-#: src/components/guide.rs:541
+#: src/components/guide.rs:546
 msgid "The next match (Enter)"
 msgstr "Następny wynik (Enter)"
 
-#: src/components/guide.rs:542
+#: src/components/guide.rs:547
 msgid "Next match"
 msgstr "Następny wynik"
 
-#: src/components/guide.rs:552
+#: src/components/guide.rs:557
 msgid "Contents"
 msgstr "Spis treści"
 
-#: src/components/guide.rs:554
+#: src/components/guide.rs:559
 msgid "No section has every word searched."
 msgstr "Żadna sekcja nie zawiera wszystkich szukanych słów."
 
-#: src/components/guide.rs:567
+#: src/components/guide.rs:572
 msgid "Matches in this section"
 msgstr "Wyniki w tej sekcji"
 
@@ -8638,23 +8638,23 @@ msgctxt "key"
 msgid "End"
 msgstr "End"
 
-#: src/shortcuts.rs:609
+#: src/shortcuts.rs:619
 msgid "The game is over: there is nothing to analyze."
 msgstr "Partia się skończyła: nie ma czego analizować."
 
-#: src/shortcuts.rs:611
+#: src/shortcuts.rs:621
 msgid "No endgame or pre-endgame here: the bag has more than 7 tiles."
 msgstr "Tu nie ma końcówki ani przedkońcówki: w worku jest więcej niż 7 płytek."
 
-#: src/shortcuts.rs:617
+#: src/shortcuts.rs:627
 msgid "No pre-endgame here: it needs 1 to 7 tiles in the bag."
 msgstr "Tu nie ma przedkońcówki: wymaga ona od 1 do 7 płytek w worku."
 
-#: src/shortcuts.rs:623
+#: src/shortcuts.rs:633
 msgid "Nothing to infer here: no play before this turn kept tiles."
 msgstr "Tu nie ma z czego wnioskować: żaden ruch przed tą kolejką nie zostawił płytek."
 
-#: src/shortcuts.rs:625 src/state.rs:4083 src/state.rs:4404
+#: src/shortcuts.rs:635 src/state.rs:4083 src/state.rs:4404
 msgid "Cannot generate or add moves for an empty rack."
 msgstr "Nie można generować ani dodawać ruchów dla pustego stojaka."
 

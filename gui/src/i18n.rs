@@ -184,7 +184,11 @@ pub fn translate(context: Option<&str>, english: &'static str) -> &'static str {
     translate_in(language(), context, english)
 }
 
-fn translate_in(language: Language, context: Option<&str>, english: &'static str) -> &'static str {
+pub(crate) fn translate_in(
+    language: Language,
+    context: Option<&str>,
+    english: &'static str,
+) -> &'static str {
     catalog(language)
         .and_then(|catalog| {
             catalog
@@ -340,17 +344,24 @@ pub fn decimal(value: f64, places: usize) -> String {
 
 /// A number written in English with a decimal point ("45.3", "-0.25"),
 /// as the language spoken writes it: every language but English writes a
-/// decimal comma.
+/// decimal comma, and thousands are set apart as in `count`.
 pub fn number_text(written: &str) -> String {
     number_text_in(language(), written)
 }
 
 fn number_text_in(language: Language, written: &str) -> String {
-    if language == Language::English {
-        written.to_string()
+    let unsigned = written.trim_start_matches(['+', '-']);
+    let sign = &written[..written.len() - unsigned.len()];
+    let end = unsigned
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(unsigned.len());
+    let (whole, rest) = unsigned.split_at(end);
+    let rest = if language == Language::English {
+        rest.to_string()
     } else {
-        written.replace('.', ",")
-    }
+        rest.replace('.', ",")
+    };
+    format!("{sign}{}{rest}", grouped(language, whole))
 }
 
 /// `count` with its thousands set apart as the language spoken does.
@@ -361,7 +372,11 @@ pub fn count(count: u64) -> String {
 /// 14,950; 14 950 (French, with a narrow no-break space; Polish, with a
 /// no-break space, from five digits); 14.950 (German, Dutch, Catalan).
 fn count_in(language: Language, count: u64) -> String {
-    let digits = count.to_string();
+    grouped(language, &count.to_string())
+}
+
+/// A whole number's ASCII digits with its thousands set apart.
+fn grouped(language: Language, digits: &str) -> String {
     let separator = match language {
         Language::English => ",",
         Language::French => "\u{202f}",
@@ -412,7 +427,7 @@ fn parse_po(source: &str) -> Catalog {
     let mut catalog = Catalog::default();
     let mut entry = Entry::default();
     // Which string the quoted lines go on: 0 context, 1 id, 2 plural id,
-    // 3 + n the n-th form.
+    // 3 + n the form msgstr[n].
     let mut field: Option<usize> = None;
     let mut finish = |entry: &mut Entry| {
         let done = std::mem::take(entry);
@@ -472,8 +487,8 @@ fn parse_po(source: &str) -> Catalog {
                 field = Some(2);
             }
             "msgstr" => {
-                entry.forms.push(value);
-                field = Some(3 + entry.forms.len() - 1);
+                set_form(&mut entry.forms, 0, value);
+                field = Some(3);
             }
             "" => match field {
                 Some(0) => entry
@@ -493,8 +508,12 @@ fn parse_po(source: &str) -> Catalog {
                 None => {}
             },
             plural if plural.starts_with("msgstr[") => {
-                entry.forms.push(value);
-                field = Some(3 + entry.forms.len() - 1);
+                // A form goes where its number says, in whatever order the
+                // file has them; one with no usable number is dropped.
+                field = plural_index(plural).map(|index| {
+                    set_form(&mut entry.forms, index, value);
+                    3 + index
+                });
             }
             _ => {}
         }
@@ -502,6 +521,28 @@ fn parse_po(source: &str) -> Catalog {
     finish(&mut entry);
     // The header (msgid "") is never kept.
     catalog
+}
+
+/// The most plural forms a language has (CLDR: Arabic's six).
+const MOST_PLURAL_FORMS: usize = 6;
+
+/// The n of `msgstr[n]`, if it is one a language could have.
+fn plural_index(keyword: &str) -> Option<usize> {
+    keyword
+        .strip_prefix("msgstr[")?
+        .strip_suffix(']')?
+        .parse()
+        .ok()
+        .filter(|&index| index < MOST_PLURAL_FORMS)
+}
+
+/// Puts `value` at `index`, any form skipped left empty, so that an entry
+/// with a gap counts as not translated.
+fn set_form(forms: &mut Vec<String>, index: usize, value: String) {
+    if forms.len() <= index {
+        forms.resize(index + 1, String::new());
+    }
+    forms[index] = value;
 }
 
 /// A PO file's quoted string, its escapes undone.
@@ -521,6 +562,8 @@ fn unquote(quoted: &str) -> String {
         match chars.next() {
             Some('n') => out.push('\n'),
             Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some('0') => out.push('\0'),
             Some(other) => out.push(other),
             None => {}
         }
@@ -628,6 +671,44 @@ msgstr "Powiedz \"cześć\"\n"
         assert_eq!(get(None, ""), None);
     }
 
+    #[test]
+    fn plural_forms_go_where_their_numbers_say() {
+        let catalog = parse_po(
+            r#"msgid "{n} tile"
+msgid_plural "{n} tiles"
+msgstr[2] "many"
+msgstr[0] "one"
+msgstr[1] "a "
+"few"
+
+msgid "gap"
+msgid_plural "gaps"
+msgstr[0] "one"
+msgstr[2] "many"
+
+msgid "bad"
+msgid_plural "bads"
+msgstr[0] "one"
+msgstr[x] "no number"
+"nor its next line"
+msgstr[4000000000] "out of range"
+msgstr[1] "other"
+"#,
+        );
+        let get = |id: &str| catalog.texts.get(&(None, id.to_string())).cloned();
+        assert_eq!(
+            get("{n} tile"),
+            Some(vec!["one".into(), "a few".into(), "many".into()])
+        );
+        assert_eq!(get("gap"), None);
+        assert_eq!(get("bad"), Some(vec!["one".into(), "other".into()]));
+    }
+
+    #[test]
+    fn escapes_are_undone_as_the_script_writes_them() {
+        assert_eq!(unquote(r#""a\r\n\t\0\"\\z""#), "a\r\n\t\0\"\\z");
+    }
+
     /// Every translation fills in the values its English does, so none is
     /// lost or left as `{name}`. A plural form may show the count, `{n}`,
     /// or leave it to the words ("the picked play"), as either English
@@ -673,6 +754,12 @@ msgstr "Powiedz \"cześć\"\n"
         assert_eq!(count_in(Polish, 14950), "14\u{a0}950");
         assert_eq!(number_text_in(English, "-0.25"), "-0.25");
         assert_eq!(number_text_in(Dutch, "-0.25"), "-0,25");
+        assert_eq!(number_text_in(English, "14950.5"), "14,950.5");
+        assert_eq!(number_text_in(German, "-14950.25"), "-14.950,25");
+        assert_eq!(number_text_in(French, "+1000.0"), "+1\u{202f}000,0");
+        assert_eq!(number_text_in(Polish, "4000.5"), "4000,5");
+        assert_eq!(number_text_in(Catalan, "1234567"), "1.234.567");
+        assert_eq!(number_text_in(French, "999.9"), "999,9");
         assert_eq!(percent_in(English, "45.3"), "45.3%");
         assert_eq!(percent_in(French, "45.3"), "45,3\u{a0}%");
         assert_eq!(percent_in(Polish, "45.3"), "45,3%");

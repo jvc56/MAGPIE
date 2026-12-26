@@ -2328,7 +2328,7 @@ msgstr "Elke sneltoets terug naar zijn eerste toets"
 msgid "Default keys"
 msgstr "Standaardtoetsen"
 
-#: src/components/dialogs.rs:1443 src/components/dialogs.rs:1479 src/components/game_tabs.rs:491 src/components/guide.rs:549 src/components/lexicons.rs:913 src/live.rs:628 src/update.rs:241 src/words.rs:311
+#: src/components/dialogs.rs:1443 src/components/dialogs.rs:1479 src/components/game_tabs.rs:491 src/components/guide.rs:554 src/components/lexicons.rs:913 src/live.rs:628 src/update.rs:241 src/words.rs:311
 msgctxt "verb"
 msgid "Close"
 msgstr "Sluit"
@@ -2639,52 +2639,52 @@ msgstr "Sluit {tab}"
 msgid "Reopen summary"
 msgstr "Heropen overzicht"
 
-#: src/components/guide.rs:490
+#: src/components/guide.rs:495
 msgid "No matches"
 msgstr "Geen overeenkomsten"
 
 #. which match of the guide's search is shown: {current} of {total}.
-#: src/components/guide.rs:493
+#: src/components/guide.rs:498
 msgid "{current} of {total}"
 msgstr "{current} van {total}"
 
-#: src/components/guide.rs:497 src/components/toolbar.rs:200 src/state.rs:134
+#: src/components/guide.rs:502 src/components/toolbar.rs:200 src/state.rs:134
 msgid "Using MAGPIEdx"
 msgstr "MAGPIEdx gebruiken"
 
-#: src/components/guide.rs:502 src/components/guide.rs:503
+#: src/components/guide.rs:507 src/components/guide.rs:508
 msgid "Search the guide"
 msgstr "Doorzoek de handleiding"
 
-#: src/components/guide.rs:504
+#: src/components/guide.rs:509
 msgid "Every word must be in a section for it to be found. Enter goes to the next match, Shift+Enter to the one before, Escape clears the search."
 msgstr "Elk woord moet in een sectie staan om die te vinden. Enter gaat naar de volgende overeenkomst, Shift+Enter naar de vorige, Escape wist de zoekopdracht."
 
-#: src/components/guide.rs:532
+#: src/components/guide.rs:537
 msgid "The match before (Shift+Enter)"
 msgstr "De vorige overeenkomst (Shift+Enter)"
 
-#: src/components/guide.rs:533
+#: src/components/guide.rs:538
 msgid "Previous match"
 msgstr "Vorige overeenkomst"
 
-#: src/components/guide.rs:541
+#: src/components/guide.rs:546
 msgid "The next match (Enter)"
 msgstr "De volgende overeenkomst (Enter)"
 
-#: src/components/guide.rs:542
+#: src/components/guide.rs:547
 msgid "Next match"
 msgstr "Volgende overeenkomst"
 
-#: src/components/guide.rs:552
+#: src/components/guide.rs:557
 msgid "Contents"
 msgstr "Inhoud"
 
-#: src/components/guide.rs:554
+#: src/components/guide.rs:559
 msgid "No section has every word searched."
 msgstr "Geen sectie bevat elk gezocht woord."
 
-#: src/components/guide.rs:567
+#: src/components/guide.rs:572
 msgid "Matches in this section"
 msgstr "Overeenkomsten in deze sectie"
 
@@ -8577,23 +8577,23 @@ msgctxt "key"
 msgid "End"
 msgstr "End"
 
-#: src/shortcuts.rs:609
+#: src/shortcuts.rs:619
 msgid "The game is over: there is nothing to analyze."
 msgstr "De partij is voorbij: er valt niets te analyseren."
 
-#: src/shortcuts.rs:611
+#: src/shortcuts.rs:621
 msgid "No endgame or pre-endgame here: the bag has more than 7 tiles."
 msgstr "Geen eindspel of voor-eindspel hier: het zakje bevat meer dan 7 letters."
 
-#: src/shortcuts.rs:617
+#: src/shortcuts.rs:627
 msgid "No pre-endgame here: it needs 1 to 7 tiles in the bag."
 msgstr "Geen voor-eindspel hier: daarvoor zijn 1 tot 7 letters in het zakje nodig."
 
-#: src/shortcuts.rs:623
+#: src/shortcuts.rs:633
 msgid "Nothing to infer here: no play before this turn kept tiles."
 msgstr "Niets in te schatten hier: geen zet vóór deze beurt hield letters over."
 
-#: src/shortcuts.rs:625 src/state.rs:4083 src/state.rs:4404
+#: src/shortcuts.rs:635 src/state.rs:4083 src/state.rs:4404
 msgid "Cannot generate or add moves for an empty rack."
 msgstr "Kan geen zetten genereren of toevoegen voor een leeg plankje."
 

@@ -1,7 +1,7 @@
 //! Help ▸ Using MAGPIEdx: the user guide, USING_MAGPIEDX.md, rendered in
 //! the app, with its sections listed beside it to go to.
 
-use crate::i18n::Language;
+use crate::i18n::{translate_in, Language};
 use crate::state::AppState;
 use dioxus::prelude::*;
 use pulldown_cmark::{html, CowStr, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
@@ -73,6 +73,11 @@ const MAC_MENU_BAR: &str = "macOS menu bar";
 /// Windows (Ctrl+S), as a Mac writes them (⌘S), and its menu items where
 /// the menu bar has them (File ▸ New game…).
 pub fn guide_for_platform(markdown: &str, mac: bool) -> String {
+    guide_for_platform_in(crate::i18n::language(), markdown, mac)
+}
+
+/// `guide_for_platform`, its Mac menu items in `language`.
+fn guide_for_platform_in(language: Language, markdown: &str, mac: bool) -> String {
     let mut text = markdown.to_string();
     for (open, close, for_mac) in PLATFORM_PASSAGES {
         let mut kept = String::with_capacity(text.len());
@@ -94,12 +99,12 @@ pub fn guide_for_platform(markdown: &str, mac: bool) -> String {
             let window_menu = match window_menu {
                 "MAGPIEdx" => window_menu,
                 // The window menus' own name for it (components/toolbar.rs).
-                other => crate::i18n::translate(Some("menu"), other),
+                other => translate_in(language, Some("menu"), other),
             };
-            let written = crate::i18n::text(item);
-            let menu = crate::i18n::translate(Some(MAC_MENU_BAR), menu);
+            let written = translate_in(language, None, item);
+            let menu = translate_in(language, Some(MAC_MENU_BAR), menu);
             // The window menu's words where the menu bar's own have none.
-            let mac_item = match crate::i18n::translate(Some(MAC_MENU_BAR), item) {
+            let mac_item = match translate_in(language, Some(MAC_MENU_BAR), item) {
                 same if same == item => written,
                 own => own,
             };
@@ -715,6 +720,74 @@ mod tests {
         for (language, markdown) in GUIDES {
             assert_eq!(levels(markdown), levels(GUIDE), "{}", language.code());
             assert_eq!(marks(markdown), marks(GUIDE), "{}", language.code());
+        }
+    }
+
+    /// The Mac's rewrite of menu paths is by exact text: each path a guide
+    /// names must be worded and spaced as its catalog has it, or a Mac
+    /// would show the window menu's.
+    #[test]
+    fn every_guide_names_the_menu_items_a_mac_rewrites() {
+        // As the window's menus have them on a path, after any space.
+        let collapsed = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let english = collapsed(GUIDE);
+        let guides = std::iter::once((Language::English, GUIDE)).chain(GUIDES);
+        for (language, markdown) in guides {
+            let code = language.code();
+            let mac = guide_for_platform_in(language, markdown, true);
+            let mac = collapsed(&mac);
+            // The paths left for the rewrite to find: no other platform's.
+            let raw = collapsed(markdown);
+            let mut known = std::collections::HashMap::<&str, Vec<&str>>::new();
+            for (window_menu, item, menu) in MAC_MENUS {
+                let english_path = format!("{window_menu} ▸ {item}");
+                let window_menu = match window_menu {
+                    "MAGPIEdx" => window_menu,
+                    other => translate_in(language, Some("menu"), other),
+                };
+                let written = translate_in(language, None, item);
+                known.entry(window_menu).or_default().push(written);
+                if !english.contains(&english_path) {
+                    continue;
+                }
+                let path = format!("{window_menu} ▸ {written}");
+                assert!(raw.contains(&path), "{code}: the guide never says {path:?}");
+                let menu = translate_in(language, Some(MAC_MENU_BAR), menu);
+                let mac_item = match translate_in(language, Some(MAC_MENU_BAR), item) {
+                    same if same == item => written,
+                    own => own,
+                };
+                let mac_path = format!("{menu} ▸ {mac_item}");
+                assert!(mac.contains(&mac_path), "{code}: no {mac_path:?} on a Mac");
+                assert!(
+                    path == mac_path || !mac.contains(&path),
+                    "{code}: {path:?} is left on a Mac"
+                );
+            }
+            // Every path from a window menu names an item of the table, so
+            // none is worded or spaced in a way the rewrite misses. A Mac's
+            // own passages, which name the menu itself, are left out.
+            let mut window = guide_for_platform_in(language, markdown, false);
+            // Nor is a comment shown.
+            while let Some(start) = window.find("<!--") {
+                let end = start + window[start..].find("-->").expect("an open comment") + 3;
+                window.replace_range(start..end, "");
+            }
+            for (window_menu, items) in known {
+                for (at, _) in window.match_indices(&format!("{window_menu} ▸")) {
+                    let rest = &window[at + window_menu.len() + " ▸".len()..];
+                    assert!(
+                        items.iter().any(|item| {
+                            [" ", "\n"].iter().any(|gap| {
+                                rest.strip_prefix(gap)
+                                    .is_some_and(|after| after.starts_with(item))
+                            })
+                        }),
+                        "{code}: unknown path {window_menu} ▸{:?}",
+                        rest.chars().take(40).collect::<String>()
+                    );
+                }
+            }
         }
     }
 

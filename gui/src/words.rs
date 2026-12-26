@@ -347,7 +347,7 @@ fn WordList(
                 if length > 0 {
                     div { key: "heading-{length}", class: "words-group",
                         // i18n: A heading over the words of a length: {n} letters, {words} how many words.
-                        {trn!("{n} letter ({words})", "{n} letters ({words})", length, words = members.len())}
+                        {trn!("{n} letter ({words})", "{n} letters ({words})", length, words = crate::i18n::count(members.len() as u64))}
                     }
                 }
                 for word in members {

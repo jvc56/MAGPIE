@@ -71,6 +71,9 @@ jobs:
       - name: The translation catalogs hold the app's text
         run: python3 gui/scripts/i18n.py --check
 
+      - name: The translation script's tests
+        run: python3 -B -m unittest discover -s gui/scripts -p 'test_*.py'
+
       - name: Formatting
         run: |
           (cd api && cargo fmt --all --check)

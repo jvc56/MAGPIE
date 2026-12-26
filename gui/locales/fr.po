@@ -2352,7 +2352,7 @@ msgstr "Remettre chaque raccourci sur sa touche d'origine"
 msgid "Default keys"
 msgstr "Touches par défaut"
 
-#: src/components/dialogs.rs:1443 src/components/dialogs.rs:1479 src/components/game_tabs.rs:491 src/components/guide.rs:549 src/components/lexicons.rs:913 src/live.rs:628 src/update.rs:241 src/words.rs:311
+#: src/components/dialogs.rs:1443 src/components/dialogs.rs:1479 src/components/game_tabs.rs:491 src/components/guide.rs:554 src/components/lexicons.rs:913 src/live.rs:628 src/update.rs:241 src/words.rs:311
 msgctxt "verb"
 msgid "Close"
 msgstr "Fermer"
@@ -2665,52 +2665,52 @@ msgstr "Fermer {tab}"
 msgid "Reopen summary"
 msgstr "Rouvrir la synthèse"
 
-#: src/components/guide.rs:490
+#: src/components/guide.rs:495
 msgid "No matches"
 msgstr "Aucun résultat"
 
 #. which match of the guide's search is shown: {current} of {total}.
-#: src/components/guide.rs:493
+#: src/components/guide.rs:498
 msgid "{current} of {total}"
 msgstr "{current} sur {total}"
 
-#: src/components/guide.rs:497 src/components/toolbar.rs:200 src/state.rs:134
+#: src/components/guide.rs:502 src/components/toolbar.rs:200 src/state.rs:134
 msgid "Using MAGPIEdx"
 msgstr "Utiliser MAGPIEdx"
 
-#: src/components/guide.rs:502 src/components/guide.rs:503
+#: src/components/guide.rs:507 src/components/guide.rs:508
 msgid "Search the guide"
 msgstr "Rechercher dans le guide"
 
-#: src/components/guide.rs:504
+#: src/components/guide.rs:509
 msgid "Every word must be in a section for it to be found. Enter goes to the next match, Shift+Enter to the one before, Escape clears the search."
 msgstr "Chaque mot doit figurer dans une section pour qu'elle soit trouvée. Enter passe au résultat suivant, Shift+Enter au précédent, Escape efface la recherche."
 
-#: src/components/guide.rs:532
+#: src/components/guide.rs:537
 msgid "The match before (Shift+Enter)"
 msgstr "Le résultat précédent (Shift+Enter)"
 
-#: src/components/guide.rs:533
+#: src/components/guide.rs:538
 msgid "Previous match"
 msgstr "Résultat précédent"
 
-#: src/components/guide.rs:541
+#: src/components/guide.rs:546
 msgid "The next match (Enter)"
 msgstr "Le résultat suivant (Enter)"
 
-#: src/components/guide.rs:542
+#: src/components/guide.rs:547
 msgid "Next match"
 msgstr "Résultat suivant"
 
-#: src/components/guide.rs:552
+#: src/components/guide.rs:557
 msgid "Contents"
 msgstr "Sommaire"
 
-#: src/components/guide.rs:554
+#: src/components/guide.rs:559
 msgid "No section has every word searched."
 msgstr "Aucune section ne contient tous les mots recherchés."
 
-#: src/components/guide.rs:567
+#: src/components/guide.rs:572
 msgid "Matches in this section"
 msgstr "Résultats dans cette section"
 
@@ -8598,23 +8598,23 @@ msgctxt "key"
 msgid "End"
 msgstr "Fin"
 
-#: src/shortcuts.rs:609
+#: src/shortcuts.rs:619
 msgid "The game is over: there is nothing to analyze."
 msgstr "La partie est terminée : il n'y a rien à analyser."
 
-#: src/shortcuts.rs:611
+#: src/shortcuts.rs:621
 msgid "No endgame or pre-endgame here: the bag has more than 7 tiles."
 msgstr "Pas de fin ni d'avant-fin de partie ici : le sac contient plus de 7 lettres."
 
-#: src/shortcuts.rs:617
+#: src/shortcuts.rs:627
 msgid "No pre-endgame here: it needs 1 to 7 tiles in the bag."
 msgstr "Pas d'avant-fin de partie ici : il faut 1 à 7 lettres dans le sac."
 
-#: src/shortcuts.rs:623
+#: src/shortcuts.rs:633
 msgid "Nothing to infer here: no play before this turn kept tiles."
 msgstr "Rien à inférer ici : aucun coup avant ce tour n'a gardé de lettres."
 
-#: src/shortcuts.rs:625 src/state.rs:4083 src/state.rs:4404
+#: src/shortcuts.rs:635 src/state.rs:4083 src/state.rs:4404
 msgid "Cannot generate or add moves for an empty rack."
 msgstr "Impossible de générer ou d'ajouter des coups pour un tirage vide."
 

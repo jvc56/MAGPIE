@@ -81,10 +81,64 @@ def rust_string(source, at):
             out.append(e)
 
 
+# What in Rust source may hold "//", "/*" or a marked call without being
+# code: comments, strings (raw ones too) and character literals. A lifetime
+# ('a) is none of them.
+NOT_CODE = re.compile(
+    r"""(?P<line>//[^\n]*)
+      | (?P<block>/\*)
+      | (?<![A-Za-z0-9_])[bc]?r(?P<hashes>\#*)".*?"(?P=hashes)
+      | "(?:\\.|[^"\\])*"
+      | '(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+BLOCK_MARK = re.compile(r"/\*|\*/")
+
+
+def skipped_spans(source):
+    """Where the comments and literals are: [(start, end)], in order."""
+    spans = []
+    at = 0
+    while match := NOT_CODE.search(source, at):
+        end = match.end()
+        if match.group("block"):
+            # Rust's block comments nest.
+            depth = 1
+            while depth:
+                mark = BLOCK_MARK.search(source, end)
+                if mark is None:
+                    end = len(source)
+                    break
+                depth += 1 if mark.group() == "/*" else -1
+                end = mark.end()
+        spans.append((match.start(), end))
+        at = end
+    return spans
+
+
+def calls(source):
+    """The marked calls that are code."""
+    spans = skipped_spans(source)
+    index = 0
+    for match in CALL.finditer(source):
+        while index < len(spans) and spans[index][1] <= match.start():
+            index += 1
+        if index == len(spans) or match.start() < spans[index][0]:
+            yield match
+
+
 def skip_space(source, at):
-    while source[at] in " \t\r\n":
-        at += 1
-    return at
+    """Past any space and comments."""
+    while True:
+        if source[at] in " \t\r\n":
+            at += 1
+        elif source.startswith("//", at):
+            at = source.index("\n", at)
+        elif source.startswith("/*", at):
+            at = skipped_spans(source[at:])[0][1] + at
+        else:
+            return at
 
 
 def gather():
@@ -96,10 +150,8 @@ def gather():
             continue
         source = path.read_text()
         relative = path.relative_to(GUI).as_posix()
-        for match in CALL.finditer(source):
+        for match in calls(source):
             line_start = source.rfind("\n", 0, match.start()) + 1
-            if "//" in source[line_start : match.start()]:
-                continue
             at = skip_space(source, match.end())
             values = {}
             for part in MACROS[match.group(1)]:
@@ -140,7 +192,13 @@ def translator_note(source, line_start):
 
 def po_string(keyword, text):
     """`keyword "text"`, escaped, a line of its own per line of the text."""
-    escaped = text.replace("\\", "\\\\").replace('"', '\\"').replace("\t", "\\t")
+    escaped = (
+        text.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\t", "\\t")
+        .replace("\r", "\\r")
+        .replace("\0", "\\0")
+    )
     lines = escaped.split("\n")
     if len(lines) == 1:
         return f'{keyword} "{escaped}"\n'
@@ -156,7 +214,7 @@ def po_unquote(quoted):
         c = inner[i]
         if c == "\\" and i + 1 < len(inner):
             e = inner[i + 1]
-            out.append({"n": "\n", "t": "\t"}.get(e, e))
+            out.append({"n": "\n", "t": "\t", "r": "\r", "0": "\0"}.get(e, e))
             i += 2
         else:
             out.append(c)
@@ -208,8 +266,13 @@ def read_po(path):
                 elif keyword == "msgid_plural":
                     field = "plural"
                 else:
-                    entry["forms"].append(value)
-                    field = len(entry["forms"]) - 1
+                    # msgstr[n] goes where n says, as i18n.rs reads it.
+                    numbered = re.fullmatch(r"msgstr\[([0-5])\]", keyword)
+                    if keyword != "msgstr" and not numbered:
+                        sys.exit(f"{path.name}: unreadable keyword {keyword}")
+                    field = int(numbered.group(1)) if numbered else 0
+                    entry["forms"] += [""] * (field + 1 - len(entry["forms"]))
+                    entry["forms"][field] = value
         if entry["text"] == "" and entry["context"] is None:
             header = block.strip("\n")
             continue

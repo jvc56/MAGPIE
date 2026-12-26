@@ -378,6 +378,11 @@ pub fn windows_text(text: &str) -> String {
     if crate::i18n::language() == crate::i18n::Language::English {
         return text.to_string();
     }
+    name_modifiers(text, modifier_name)
+}
+
+/// `text` with each modifier that is a word of its own named by `name_of`.
+fn name_modifiers(text: &str, name_of: impl Fn(&'static str) -> &'static str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     'scan: while !rest.is_empty() {
@@ -389,11 +394,16 @@ pub fn windows_text(text: &str) -> String {
             for name in ["Ctrl", "Control", "Alt", "Shift"] {
                 // A modifier in a shortcut (Ctrl+S), or named alone
                 // ("with Ctrl or Alt").
-                let after = rest[name.len().min(rest.len())..].chars().next();
-                if rest.starts_with(name) && after.is_none_or(|next| !next.is_alphanumeric()) {
-                    out.push_str(modifier_name(name));
-                    rest = &rest[name.len()..];
-                    continue 'scan;
+                if let Some(tail) = rest.strip_prefix(name) {
+                    if tail
+                        .chars()
+                        .next()
+                        .is_none_or(|next| !next.is_alphanumeric())
+                    {
+                        out.push_str(name_of(name));
+                        rest = tail;
+                        continue 'scan;
+                    }
                 }
             }
         }
@@ -759,7 +769,37 @@ impl AppState {
 
 #[cfg(test)]
 mod tests {
-    use super::{mac_key, mac_text, normalize_key, windows_key, BINDINGS};
+    use super::{mac_key, mac_text, name_modifiers, normalize_key, windows_key, BINDINGS};
+
+    /// Translated text has multi-byte letters wherever a modifier's name
+    /// would end: none may be cut in two.
+    #[test]
+    fn modifiers_are_named_in_text_with_accented_letters() {
+        let german = |name| match name {
+            "Ctrl" | "Control" => "Strg",
+            "Shift" => "Umschalt",
+            other => other,
+        };
+        for text in [
+            "grün",
+            "àé",
+            "aaà",
+            "później",
+            "Zażółć gęślą jaźń",
+            "Été, où ça ? Déjà vu : écrêmé",
+            "Fußgängerübergänge für Öl",
+            "L’àrbitre és aquí: col·lecció",
+            "Ctré Alté Shifté Controlé",
+            "é",
+            "",
+        ] {
+            assert_eq!(name_modifiers(text, german), text);
+        }
+        assert_eq!(
+            name_modifiers("Später: Ctrl+Shift+S, później Control…", german),
+            "Später: Strg+Umschalt+S, później Strg…"
+        );
+    }
 
     #[test]
     fn keys_are_written_as_each_platform_writes_them() {

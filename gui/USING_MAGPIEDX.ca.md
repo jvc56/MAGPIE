@@ -429,8 +429,8 @@ segueixes mentre es juga.
 ### Estar al dia (escriptori)
 
 MAGPIEdx comprova si hi ha una versió nova en iniciar-se quan
-Configuració ▸ Sessió ho indica, i **MAGPIEdx ▸ Comprova si hi ha
-actualitzacions…** ho comprova ara mateix. L'**Actualitza ara** del
+Configuració ▸ Sessió ho indica, i **MAGPIEdx ▸
+Comprova si hi ha actualitzacions…** ho comprova ara mateix. L'**Actualitza ara** del
 bàner baixa l'instal·lador i l'obre, i **Novetats** mostra les notes de
 la versió.
 
