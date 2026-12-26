@@ -1436,7 +1436,8 @@ static const char
             "is 0.3.",
         [PLAY_CHOOSER_SETTING_PC_INFER] =
             "Sets whether PlayChooser infers the opponent's rack before a "
-            "sim. Auto infers from every play but a pass.",
+            "sim. Auto infers from every play but a pass, except on moves of "
+            "0.5 to 2 seconds times threads.",
         [PLAY_CHOOSER_SETTING_PC_STEER] =
             "Sets whether PlayChooser steers its inferences with short sims. "
             "Auto does with 20 or fewer tiles in the bag before the "

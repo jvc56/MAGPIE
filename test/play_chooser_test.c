@@ -984,6 +984,7 @@ static void assert_same_search(const PlayChooserStrategy *left,
   assert(left->clock_rules.late_sim_weight ==
          right->clock_rules.late_sim_weight);
   assert(left->sim_use_inference == right->sim_use_inference);
+  assert(left->sim_inference_auto == right->sim_inference_auto);
   assert(left->sim_inference_carry == right->sim_inference_carry);
   assert(left->sim_inference_args.steer_racks ==
          right->sim_inference_args.steer_racks);
@@ -1011,6 +1012,7 @@ static void test_own_settings(void) {
   assert(automatic.sim_min_play_iterations == 0);
   assert(automatic.sim_bag_cycle && automatic.sim_finish_endgame);
   assert(automatic.sim_use_inference && automatic.sim_inference_carry);
+  assert(automatic.sim_inference_auto);
   assert(automatic.sim_inference_args.steer_racks > 0);
   assert(automatic.sim_inference_args.steer_max_bag == 20);
   assert(automatic.sim_use_census_rollout && automatic.sim_census_rollout_auto);
@@ -1063,6 +1065,7 @@ static void test_own_settings(void) {
   assert(on.clock_rules.late_sim_weight > 1.0);
   assert(on.sim_rlamc_args.enabled && on.sim_lamc_args.enabled);
   assert(on.sim_use_inference && on.sim_inference_args.steer_racks > 0);
+  assert(!on.sim_inference_auto);
   assert(on.sim_inference_args.steer_max_bag > 86);
   assert(on.sim_use_census_rollout && !on.sim_census_rollout_auto);
   assert(on.pre_endgame_eval == PLAY_CHOOSER_EVAL_PEG);
@@ -2918,6 +2921,35 @@ static void test_sim_inference_limit(void) {
     play_chooser_benchmark_stop();
     assert(stats.sim_calls == 1);
     assert(stats.sim_inferences == (share_idx == 0 ? 0 : 1));
+    play_chooser_destroy(play_chooser);
+  }
+
+  // On auto a move of 1 thread-second does not infer, and a shorter one does.
+  assert(play_chooser_inference_helps(0.49));
+  assert(!play_chooser_inference_helps(0.5));
+  assert(!play_chooser_inference_helps(1.99));
+  assert(play_chooser_inference_helps(2.0));
+  assert(play_chooser_inference_helps(INFINITY));
+  static const struct {
+    double seconds;
+    bool is_auto;
+    uint64_t inferences;
+  } auto_cases[] = {{0.2, true, 1}, {1.0, true, 0}, {1.0, false, 1}};
+  strategy.sim_inference_share = 1.0;
+  for (int case_idx = 0; case_idx < 3; case_idx++) {
+    strategy.fixed_seconds_per_move = auto_cases[case_idx].seconds;
+    strategy.sim_inference_auto = auto_cases[case_idx].is_auto;
+    PlayChooser *play_chooser = play_chooser_create(&strategy);
+    play_chooser_benchmark_reset();
+    play_chooser_set_previous_move(play_chooser, game_before_move, &short_play);
+    Move move;
+    play_chooser_choose_move(play_chooser, game, &move, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    PlayChooserBenchmarkStats stats;
+    play_chooser_benchmark_get(&stats);
+    play_chooser_benchmark_stop();
+    assert(stats.sim_calls == 1);
+    assert(stats.sim_inferences == auto_cases[case_idx].inferences);
     play_chooser_destroy(play_chooser);
   }
 

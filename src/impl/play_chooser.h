@@ -232,6 +232,9 @@ typedef struct PlayChooserStrategy {
   // the sim's budget, and its steering may take a quarter of that budget at
   // most. Zero/unset: the sims infer nothing.
   bool sim_use_inference;
+  // Infer only where it was measured to help (see
+  // play_chooser_inference_helps).
+  bool sim_inference_auto;
   bool sim_inference_carry;
   InferenceArgs sim_inference_args;
   // The share of the sim's budget its inference and steering may take
@@ -339,7 +342,8 @@ typedef struct PlayChooserReport {
 
   // The inference before a sim, if there was a play to infer from: whether it
   // ran and served the sim, was left out because it was expected to take more
-  // than its share, or was stopped at that share and thrown away.
+  // than its share or not to help, or was stopped at that share and thrown
+  // away.
   bool inferred;
   bool steered;
   bool inference_skipped;
@@ -443,6 +447,10 @@ void play_chooser_start_new_game(PlayChooser *play_chooser);
 // late in the game even those are few.
 double play_chooser_predict_inference_seconds(const Move *move, int bag_letters,
                                               int num_threads);
+
+// Whether inferring first was measured to help a sim whose slice is this many
+// thread-seconds, INFINITY for no limit.
+bool play_chooser_inference_helps(double slice_thread_seconds);
 
 // Whether nesting and first-win early stages were measured to help a
 // pre-endgame solve with bag_letters tiles in the bag that may take this many

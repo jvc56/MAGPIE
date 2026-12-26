@@ -12,11 +12,11 @@ read all of this file first, then start from
 |---|---|---|
 | 1. Fixes, tools and speed | Done | Fixes and tools in. [What was measured](#what-step-1-measured). Steering could not finish on moves under about 100 ts and took a quarter of them; it now runs only if it can |
 | 2. Pre-endgame and endgame | Done | [What was measured](#what-step-2-measured). Nesting and first-win early stages are on: at bags 1-2 from 2 ts (+0.94 ± 0.30 win% in close positions, 3.1 standard errors) and at bags 3-4 from 120 ts (+1.49 ± 0.53, 2.8). No sims at bags 1-4 (never better, and 4.0 ± 1.0 worse at bags 1-2). Endgames keep solving for spread |
-| 3. Inference | Not started | |
+| 3. Inference | Done | [What was measured](#what-step-3-measured). Off for slices of 0.5 to 2 ts (+0.048 ± 0.019 win%, 2.6 standard errors). On everywhere else, skipped if predicted to take over half the slice: nothing beat that at 0.3 or 4 ts |
 | 4. LAMC | Not started | |
 | 5. Sim size | Not started | |
 | 6. RLAMC | Not started | |
-| 7. Opening book | Not started | |
+| 7. Opening book | Done | On whenever a matching book is loaded. No runs, by the owner's decision |
 | 8. Clock | Not started | |
 | 9. Final check | Not started | |
 | 10. MAGPIEdx | Not started | |
@@ -109,7 +109,7 @@ Terms used below:
 | Pre-endgame: opponent model | Best reply on what they can see; the `peg` command assumes the worst case | Bag, ts | 2 |
 | Pre-endgame: which plays to consider | All; the `peg` command only takes those that leave at most 1 tile | Bag, ts | 2 |
 | Endgame: settle win or loss first, then spread | Spread only | Ts; only when choosing a move | 2 |
-| Inference: on or off, and its time limit | On, no limit | Predicted cost as a share of the move, last play, carry-over | 3 |
+| Inference: on or off, and its time limit | On, no limit; since step 3 off from 0.5 to 2 ts and otherwise held to half the slice | Ts, predicted cost as a share of the move, last play, carry-over | 3 |
 | Steering of the inference | On if 20 or fewer tiles were in the bag before the opponent's play | Bag, and whether it can finish in its share of the move: about 100 ts or more | 1 |
 | Search: ordinary or LAMC | Ordinary | Ts, bag | 4 |
 | Plays and plies | By ts: 15 x 2, 30 x 4, 60 x 4, 100 x 5 | Ts, bag, and whether LAMC is on | 5 |
@@ -284,7 +284,7 @@ is a forecast, not a cap. In the plan:
 
 | Part | Limit |
 |---|---|
-| Inference and steering together | The share of the slice that step 3 picks, 50% unless a test changes it. Steering is cut first |
+| Inference and steering together | 50% of the slice, which step 3 left as it was. Steering is cut first |
 | LAMC | 30% of what is left, cut so that the rollouts keep 40% of the slice. Skipped if it would get under 10% |
 | Census | Today's quarter of the sim's own time. It counts as part of the rollouts' 40%, because it speeds them up |
 
@@ -704,6 +704,36 @@ free and others take the whole move. The test compares limits instead.
 - Results are also split by the predicted share of the move.
 - Exchanges are about 1 play in 70, too few to judge separately. They are only
   timed.
+
+#### What step 3 measured
+
+On the i7-1250U with 12 threads busy, one position a thread, at commit `90a0a6e7`. Win% a
+decision against skipping an inference predicted to take over 50% of the slice, with standard
+errors. 3,500 positions in 1.4 hours, at bags 5-86.
+
+| Time | Setting | Gain | Standard errors | Changed |
+|---|---|---|---|---|
+| 0.3 ts | Off | +0.034 ± 0.027 | 1.3 | 462 of 2,000 |
+| 0.3 ts | Skip over 25% | +0.048 ± 0.029 | 1.6 | 454 |
+| 0.3 ts | On, no limit | +0.026 ± 0.026 | 1.0 | 401 |
+| **1 ts** | **Off** | **+0.048 ± 0.019** | **2.6** | **394 of 2,000** |
+| 1 ts | Skip over 25% | +0.013 ± 0.022 | 0.6 | 408 |
+| 1 ts | On, no limit | +0.010 ± 0.019 | 0.5 | 418 |
+| 4 ts | Off | -0.009 ± 0.015 | -0.6 | 123 of 1,500 |
+
+- **From 0.5 to 2 ts inference is off.** That passed by the rule set beforehand, though only
+  just, and as one of five comparisons. With five, chance alone gives a pass about 3% of the
+  time. The gain is ahead in each of the four parts of the run, but it is small.
+- **Elsewhere nothing beat the 50% limit,** so it stays. It is odd for inference to be on
+  below 0.5 ts and off just above, and the data does not show that the two differ: at 0.3
+  ts off was ahead too, by 1.3. The times were to be decided separately, so they are.
+- **No limit did not win anywhere,** so there is no case for lifting it.
+- **By bag,** at 1 ts off gained +0.054 ± 0.019 at bags 21-86 and +0.023 ± 0.060 at 5-20.
+- **By predicted share,** no split says more than the whole. Where the prediction is over 50%, off
+  and both limits all skip that move, and still differed by up to 1.6 standard errors.
+- **How often it ran under the 50% limit:** on 74% of moves at 0.3 ts, 94% at 1 ts and 99% at 4 ts.
+  It was started, then stopped at the limit and wasted, on 5%, 2% and under 0.1%.
+- `-pcinfer true` still infers at any time, within the limit.
 
 ### 4. LAMC (about 2.5 hours)
 

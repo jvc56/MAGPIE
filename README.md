@@ -692,7 +692,7 @@ to PlayChooser:
 | `-pcrlamc` | `true`, `false` | RLAMC in its simulations, with LAMC |
 | `-pclamc` | `true`, `false` | LAMC in its simulations |
 | `-pclamcshare` | 0.01 to 0.6 | LAMC's share of the time left after inferring; the rollouts always keep 40% of the move's |
-| `-pcinfer` | `true`, `false` | Inference of the opponent's rack |
+| `-pcinfer` | `true`, `false` | Inference of the opponent's rack. `auto` leaves it out from 0.5 to 2 thread-seconds, where it did not pay |
 | `-pcsteer` | `true`, `false` | Steering of that inference with short simulations |
 | `-pccensus` | `true`, `false` | The census in its rollouts |
 | `-pcbook` | `true`, `false` | The opening book (`-obook`) on the first turn. `auto` uses it if it was made for the game |

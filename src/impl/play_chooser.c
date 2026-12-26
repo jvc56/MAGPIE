@@ -127,6 +127,10 @@ static const double
 static const double PLAY_CHOOSER_MIN_SIM_SECONDS_AFTER_INFERENCE = 0.001;
 // The share of a sim's budget its inference and steering may take together.
 static const double PLAY_CHOOSER_DEFAULT_INFERENCE_SHARE = 0.5;
+// With PlayChooserStrategy.sim_inference_auto, a sim whose slice is from the
+// first to under the second of these thread-seconds does not infer.
+static const double PLAY_CHOOSER_NO_INFERENCE_MIN_SECONDS = 0.5;
+static const double PLAY_CHOOSER_NO_INFERENCE_MAX_SECONDS = 2.0;
 // The median thread-seconds an inference takes, by the tiles a play kept, for
 // those that take longer than PLAY_CHOOSER_SMALL_INFERENCE_SECONDS, and of an
 // exchange, whose cost hardly depends on the tiles kept.
@@ -573,6 +577,8 @@ play_chooser_apply_inference_settings(PlayChooserStrategy *strategy,
                                       const PlayChooserSettings *settings) {
   strategy->sim_use_inference = play_chooser_settings_get_switch(
       settings, PLAY_CHOOSER_SETTING_PC_INFER, /*auto_value=*/true);
+  strategy->sim_inference_auto =
+      play_chooser_settings_is_auto(settings, PLAY_CHOOSER_SETTING_PC_INFER);
   strategy->sim_inference_carry = true;
   const bool steer = play_chooser_settings_get_switch(
       settings, PLAY_CHOOSER_SETTING_PC_STEER, /*auto_value=*/true);
@@ -791,6 +797,11 @@ play_chooser_get_inference_share(const PlayChooserStrategy *strategy) {
   return strategy->sim_inference_share > 0.0
              ? strategy->sim_inference_share
              : PLAY_CHOOSER_DEFAULT_INFERENCE_SHARE;
+}
+
+bool play_chooser_inference_helps(double slice_thread_seconds) {
+  return slice_thread_seconds < PLAY_CHOOSER_NO_INFERENCE_MIN_SECONDS ||
+         slice_thread_seconds >= PLAY_CHOOSER_NO_INFERENCE_MAX_SECONDS;
 }
 
 // Whether the inference from previous_move is expected to fit in its share of
@@ -1245,7 +1256,9 @@ static bool play_chooser_infer_for_sim(PlayChooser *play_chooser, Game *game,
   const int bag_letters = game_get_real_bag_size(game);
   report->predicted_inference_seconds = play_chooser_predict_inference_seconds(
       play_chooser->previous_move, bag_letters, num_threads);
-  if (!play_chooser_inference_fits(strategy, play_chooser->previous_move,
+  if ((strategy->sim_inference_auto &&
+       !play_chooser_inference_helps(slice_thread_seconds)) ||
+      !play_chooser_inference_fits(strategy, play_chooser->previous_move,
                                    bag_letters, slice_thread_seconds)) {
     report->inference_skipped = true;
     return false;
