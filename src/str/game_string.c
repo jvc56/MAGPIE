@@ -115,9 +115,13 @@ void string_builder_add_player_row(const LetterDistribution *ld,
     string_builder_add_player_on_turn_color(game_string, game_string_options);
   }
 
-  string_builder_add_formatted_string(game_string, "%s %-*s", player_marker,
-                                      (int)player_name_max_length + 2,
+  // Padded to columns, not bytes: a name such as "César" has letters of more
+  // than one byte, as a rack's multi-character letters have.
+  string_builder_add_formatted_string(game_string, "%s %s", player_marker,
                                       player_name);
+  const size_t player_name_width = visual_string_length(player_name);
+  string_builder_add_spaces(
+      game_string, (int)(player_name_max_length + 2 - player_name_width));
 
   if (player_on_turn && should_print_escape_codes(game_string_options) &&
       game_string_option_has_on_turn_color(game_string_options) && !game_over) {
@@ -125,11 +129,17 @@ void string_builder_add_player_row(const LetterDistribution *ld,
   }
 
   const Rack *player_rack = player_get_rack(player);
-  string_builder_add_rack(game_string, player_rack, ld, false);
-  string_builder_add_formatted_string(
-      game_string, "%*s%d",
-      RACK_DISPLAY_WIDTH - rack_get_total_letters(player_rack), "",
-      equity_to_int(player_get_score(player)));
+  StringBuilder *rack_sb = string_builder_create();
+  string_builder_add_rack(rack_sb, player_rack, ld, false);
+  const int rack_width =
+      (int)visual_string_length(string_builder_peek(rack_sb));
+  string_builder_add_string(game_string, string_builder_peek(rack_sb));
+  string_builder_destroy(rack_sb);
+  if (rack_width < RACK_DISPLAY_WIDTH) {
+    string_builder_add_spaces(game_string, RACK_DISPLAY_WIDTH - rack_width);
+  }
+  string_builder_add_formatted_string(game_string, "%d",
+                                      equity_to_int(player_get_score(player)));
 }
 
 void string_builder_add_board_square_color(
@@ -374,8 +384,8 @@ void string_builder_add_game_internal(
     player2_name = game_history_player_get_name(game_history, 1);
   }
 
-  const size_t player1_name_length = string_length(player1_name);
-  const size_t player2_name_length = string_length(player2_name);
+  const size_t player1_name_length = visual_string_length(player1_name);
+  const size_t player2_name_length = visual_string_length(player2_name);
   size_t player_name_max_length = player1_name_length;
   if (player2_name_length > player_name_max_length) {
     player_name_max_length = player2_name_length;
@@ -470,26 +480,41 @@ void string_builder_add_game_internal(
               game_string, board,
               validated_moves_get_move(game_event_get_vms(game_event), 0), ld,
               true);
+          // The move shows the board's score; the totals follow the one
+          // recorded.
+          if (game_event_is_misscored(game_event)) {
+            string_builder_add_formatted_string(
+                game_string, " (recorded %d)",
+                equity_to_int(game_event_get_move_score(game_event)));
+          }
           string_builder_add_string(game_string, " ");
-          string_builder_add_rack(game_string, player_rack, ld, false);
+          string_builder_add_game_event_rack(game_string, game_event, ld,
+                                             false);
           break;
         case GAME_EVENT_PASS:
           string_builder_add_string(game_string, "(pass) ");
-          string_builder_add_rack(game_string, player_rack, ld, false);
+          string_builder_add_game_event_rack(game_string, game_event, ld,
+                                             false);
           break;
         case GAME_EVENT_EXCHANGE:;
-          Rack exchanged_tiles;
-          rack_set_dist_size_and_reset(&exchanged_tiles, ld_get_size(ld));
           const Move *move =
               validated_moves_get_move(game_event_get_vms(game_event), 0);
-          const int num_exch = move_get_tiles_played(move);
-          for (int j = 0; j < num_exch; j++) {
-            rack_add_letter(&exchanged_tiles, move_get_tile(move, j));
+          if (move_is_unknown_exchange(move)) {
+            string_builder_add_formatted_string(game_string, "(exch %d) ",
+                                                move_get_tiles_played(move));
+          } else {
+            Rack exchanged_tiles;
+            rack_set_dist_size_and_reset(&exchanged_tiles, ld_get_size(ld));
+            const int num_exch = move_get_tiles_played(move);
+            for (int j = 0; j < num_exch; j++) {
+              rack_add_letter(&exchanged_tiles, move_get_tile(move, j));
+            }
+            string_builder_add_string(game_string, "(exch ");
+            string_builder_add_rack(game_string, &exchanged_tiles, ld, false);
+            string_builder_add_string(game_string, ") ");
           }
-          string_builder_add_string(game_string, "(exch ");
-          string_builder_add_rack(game_string, &exchanged_tiles, ld, false);
-          string_builder_add_string(game_string, ") ");
-          string_builder_add_rack(game_string, player_rack, ld, false);
+          string_builder_add_game_event_rack(game_string, game_event, ld,
+                                             false);
           break;
         case GAME_EVENT_PHONY_TILES_RETURNED:;
           previous_game_event =
@@ -500,9 +525,8 @@ void string_builder_add_game_internal(
                                        0),
               ld, true);
           string_builder_add_string(game_string, " ");
-          string_builder_add_rack(
-              game_string, game_event_get_const_rack(previous_game_event), ld,
-              false);
+          string_builder_add_game_event_rack(game_string, previous_game_event,
+                                             ld, false);
           string_builder_add_string(game_string, " (challenged off)");
           break;
         case GAME_EVENT_CHALLENGE_BONUS:;
@@ -519,9 +543,8 @@ void string_builder_add_game_internal(
               game_string, " + %d = %d ", score_adjustment,
               equity_to_int(game_event_get_move_score(previous_game_event)) +
                   score_adjustment);
-          string_builder_add_rack(
-              game_string, game_event_get_const_rack(previous_game_event), ld,
-              false);
+          string_builder_add_game_event_rack(game_string, previous_game_event,
+                                             ld, false);
           break;
         case GAME_EVENT_END_RACK_POINTS:
           string_builder_add_rack(game_string, player_rack, ld, false);
@@ -662,4 +685,16 @@ void string_builder_add_game_variant(StringBuilder *sb,
     break;
   }
   string_builder_add_string(sb, variant_name);
+}
+
+void string_builder_add_game_event_rack(StringBuilder *sb,
+                                        const GameEvent *event,
+                                        const LetterDistribution *ld,
+                                        bool add_blank_last) {
+  string_builder_add_rack(sb, game_event_get_const_rack(event), ld,
+                          add_blank_last);
+  const int num_unknown_tiles = game_event_get_num_unknown_rack_tiles(event);
+  for (int tile_idx = 0; tile_idx < num_unknown_tiles; tile_idx++) {
+    string_builder_add_char(sb, GCG_UNKNOWN_TILE_CHAR);
+  }
 }

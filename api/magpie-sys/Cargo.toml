@@ -1,0 +1,11 @@
+[package]
+name = "magpie-sys"
+description = "Raw bindings to MAGPIE's C engine (src/impl/cmd_api.h and engine_dispatch.h), built through the Makefile"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+links = "magpie_core"
+
+[build-dependencies]
+bindgen = { version = "0.72", default-features = false, features = ["runtime"] }

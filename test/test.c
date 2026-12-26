@@ -12,12 +12,14 @@
 #include "bai_sched_test.h"
 #include "bai_test.h"
 #include "bai_utility_test.h"
+#include "belief_sim_test.h"
 #include "benchmark_endgame_test.h"
 #include "benchmark_peg_test.h"
 #include "best_small_test.h"
 #include "bingo_odds_test.h"
 #include "bit_rack_test.h"
 #include "board_layout_default_test.h"
+#include "board_layout_files_test.h"
 #include "board_layout_super_test.h"
 #include "board_test.h"
 #include "browser_game_test.h"
@@ -40,11 +42,14 @@
 #include "dictionary_word_test.h"
 #include "embedding_lifecycle_test.h"
 #include "endgame_test.h"
+#include "engine_dispatch_test.h"
 #include "equity_adjustment_test.h"
 #include "equity_test.h"
 #include "game_test.h"
 #include "gameplay_test.h"
+#include "gcg_scores_test.h"
 #include "gcg_test.h"
+#include "gcg_unknown_tiles_test.h"
 #include "gzip_reader_test.h"
 #include "heat_map_test.h"
 #include "history_replay_test.h"
@@ -87,6 +92,7 @@
 #include "peg_speed_bench_test.h"
 #include "peg_test.h"
 #include "peg_validate_test.h"
+#include "peg_weights_test.h"
 #include "play_chooser_oracle_test.h"
 #include "play_chooser_test.h"
 #include "play_dominance_test.h"
@@ -111,6 +117,7 @@
 #include "stats_test.h"
 #include "string_util_test.h"
 #include "table_bench_test.h"
+#include "task_watch_test.h"
 #include "threats_test.h"
 #include "transposition_table_test.h"
 #include "validated_move_test.h"
@@ -119,6 +126,7 @@
 #include "wmp_move_gen_test.h"
 #include "wmp_test.h"
 #include "woadwage_test.h"
+#include "word_lookup_test.h"
 #include "word_map_embedding_test.h"
 #include "word_prune_test.h"
 #include "word_test.h"
@@ -168,6 +176,7 @@ static TestEntry test_table[] = {
     {"eqadj", test_equity_adjustments},
     {"pegadjust", test_peg_adjust},
     {"poolshift", test_pool_shift},
+    {"layoutfiles", test_board_layout_files},
     {"poolleavesequiv", test_pool_leaves_equivalence},
     {"gameplay", test_gameplay},
     {"stats", test_stats},
@@ -195,12 +204,17 @@ static TestEntry test_table[] = {
     {"wordmapapi", test_word_map_embedding},
     {"cmdapi", test_cmd_api},
     {"browsergame", test_browser_game},
+    {"enginedispatch", test_engine_dispatch},
     {"gcg", test_gcg},
+    {"gcgunknown", test_gcg_unknown_tiles},
+    {"gcgscores", test_gcg_scores},
     {"analyze", test_analyze},
     {"autoplay", test_autoplay},
     {"apsolvers", test_autoplay_solvers},
     {"contribute", test_contribute},
+    {"taskwatch", test_task_watch},
     {"words", test_words},
+    {"wordlookup", test_word_lookup},
     {"woadwage", test_woadwage},
     {"wordprune", test_word_prune},
     {"rolloutwmp", test_rollout_wmp},
@@ -243,6 +257,7 @@ static TestEntry test_table[] = {
     {"pegpool", test_peg_pool},
     {"pegnestcutoff", test_peg_nest_cutoff},
     {"peg", test_peg},
+    {"pegweights", test_peg_weights},
     {"pegpessdraw", test_peg_pessfull_draw_regression},
     {"pegtopkall", test_peg_pegtopk_all},
     {"pegfit", test_peg_fit},
@@ -253,6 +268,7 @@ static TestEntry test_table[] = {
 
 // Tests that only run when explicitly requested (not included in run_all)
 static TestEntry on_demand_test_table[] = {
+    {"beliefrecord", test_belief_sim_record},
     {"xsdata", test_xs_data},
     {"pathmovelists", test_path_move_lists},
     {"egincremental", test_incremental_movegen_identical},

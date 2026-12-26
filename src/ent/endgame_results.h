@@ -10,6 +10,9 @@
 // We don't expect an endgame length to ever be larger than this value.
 enum { MAX_VARIANT_LENGTH = 25 };
 
+// The most lines of a running solve's ranking the results keep.
+enum { MAX_RANKED_PVS = 10 };
+
 typedef enum {
   ENDGAME_RESULT_BEST,
   ENDGAME_RESULT_DISPLAY,
@@ -108,6 +111,18 @@ void endgame_results_ensure_pvs_capacity(EndgameResults *endgame_results,
 // Return a writable pointer to the multi-PV array.
 PVLine *endgame_results_get_multi_pvs(const EndgameResults *endgame_results);
 void endgame_results_set_num_pvs(EndgameResults *endgame_results, int num_pvs);
+
+// While a solve of several lines runs: its ranking at the last depth its main
+// worker completed, best first (at most MAX_RANKED_PVS lines), and that
+// depth. The setter locks BEST; a reader holds BEST. Reset clears it.
+void endgame_results_set_ranked_pvlines(EndgameResults *endgame_results,
+                                        const PVLine *lines, int count,
+                                        int depth);
+int endgame_results_get_num_ranked_pvs(const EndgameResults *endgame_results);
+const PVLine *
+endgame_results_get_ranked_pvline(const EndgameResults *endgame_results,
+                                  int idx);
+int endgame_results_get_ranked_depth(const EndgameResults *endgame_results);
 int endgame_results_get_num_pvs(const EndgameResults *endgame_results);
 const PVLine *
 endgame_results_get_multi_pvline(const EndgameResults *endgame_results,

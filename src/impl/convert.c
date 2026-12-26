@@ -270,8 +270,10 @@ void convert_from_text_with_dwl(const LetterDistribution *ld,
   if (line != NULL) {
     free(line);
   }
+  // Closed once read, whatever the outcome: a caller may remove the word
+  // list after converting it, which Windows defers while it is open.
+  fclose_or_die(input_file);
   if (!error_stack_is_empty(error_stack)) {
-    fclose_or_die(input_file);
     return;
   }
 

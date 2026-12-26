@@ -42,6 +42,9 @@ typedef struct PlayEventsData {
   bool played_end_rack_penalty[2];
   bool played_time_penalty[2];
   bool played_end_rack_points;
+  // What validation does with a play whose recorded score isn't the
+  // board's (see gcg_scores_t).
+  gcg_scores_t scores;
 } PlayEventsData;
 
 Equity get_leave_value_for_move(const KLV *klv, const Move *move, Rack *rack) {
@@ -57,26 +60,34 @@ Equity get_leave_value_for_move(const KLV *klv, const Move *move, Rack *rack) {
   return klv_get_leave_value(klv, rack);
 }
 
-// The value to the player of the tiles a play of theirs keeps, for a play
-// not yet played: the leave's value and its pool shift (see pool_shift.h), as
-// move generation values the play's leave. The shift is for the tiles the
-// player sees as unseen before the play draws, and is 0 where move generation
-// adds none.
-Equity get_leftover_value_for_move(const Game *game, int player_index,
-                                   const Move *move) {
+// The value to player_index of keeping leave from a rack of tiles_on_rack
+// tiles: the leave's value and its pool shift (see pool_shift.h), as move
+// generation values a play's leave. The shift is for the tiles the player
+// sees as unseen before the play draws, and is 0 where move generation adds
+// none.
+Equity get_shifted_leave_value(const Game *game, int player_index,
+                               const Rack *leave, int tiles_on_rack) {
   const Player *player = game_get_player(game, player_index);
   const KLV *klv = player_get_klv(player);
-  const int tiles_on_rack = rack_get_total_letters(player_get_rack(player));
-  Rack leave;
-  rack_copy(&leave, player_get_rack(player));
-  const Equity leave_value = get_leave_value_for_move(klv, move, &leave);
-  return leave_value +
+  return klv_get_leave_value(klv, leave) +
          pool_shift_get_leave_shift(
              player_get_pool_shift_table(player), klv,
              player_get_pool_shift_weight(player), game_get_ld(game),
              game_get_bag(game),
-             player_get_rack(game_get_player(game, 1 - player_index)), &leave,
+             player_get_rack(game_get_player(game, 1 - player_index)), leave,
              tiles_on_rack, game_get_real_bag_size(game));
+}
+
+// The value to the player of the tiles a play of theirs keeps, for a play
+// not yet played (get_shifted_leave_value).
+Equity get_leftover_value_for_move(const Game *game, int player_index,
+                                   const Move *move) {
+  const Player *player = game_get_player(game, player_index);
+  const int tiles_on_rack = rack_get_total_letters(player_get_rack(player));
+  Rack leave;
+  rack_copy(&leave, player_get_rack(player));
+  (void)get_leave_value_for_move(player_get_klv(player), move, &leave);
+  return get_shifted_leave_value(game, player_index, &leave, tiles_on_rack);
 }
 
 // Assumes the move hasn't been played yet and is in the rack
@@ -737,7 +748,11 @@ void play_move_without_drawing_tiles(const Move *move, Game *game) {
   } else if (move_get_type(move) == GAME_EVENT_PASS) {
     game_increment_consecutive_scoreless_turns(game);
   } else if (move_get_type(move) == GAME_EVENT_EXCHANGE) {
-    execute_exchange_move(move, game, NULL);
+    // An exchange that a game record gives by its count alone throws in
+    // tiles that aren't known, which the rack doesn't hold.
+    if (!move_is_unknown_exchange(move)) {
+      execute_exchange_move(move, game, NULL);
+    }
     game_increment_consecutive_scoreless_turns(game);
   }
   if (game_reached_max_scoreless_turns(game)) {
@@ -1214,10 +1229,14 @@ void copy_bag_to_rack(const Bag *bag, const Rack *rack_to_sub, Rack *rack) {
 }
 
 // Assumes both player racks have been returned to the bag
+// drawn_rack is the rack the event's player drew for the event, and
+// unknown_tiles_left the number of its tiles the record doesn't know that the
+// player still held after it.
 void set_after_game_event_racks(const GameHistory *game_history,
                                 const Game *game, int game_event_index,
                                 PlayEventsData *play_events_data,
                                 const bool all_letters_on_rack_played,
+                                const Rack *drawn_rack, int unknown_tiles_left,
                                 ErrorStack *error_stack) {
   GameEvent *current_game_event =
       game_history_get_event(game_history, game_event_index);
@@ -1232,6 +1251,8 @@ void set_after_game_event_racks(const GameHistory *game_history,
   const int player_on_turn_index = game_get_player_on_turn_index(game);
   const int number_of_game_events = game_history_get_num_events(game_history);
   bool player_on_turn_rack_set = false;
+  // The tiles of the on-turn player's next rack that the record doesn't know.
+  int player_on_turn_unknown_tiles = 0;
   const Bag *bag = game_get_bag(game);
   const int num_letters_in_bag = bag_get_letters(bag);
   if (all_letters_on_rack_played && num_letters_in_bag <= (RACK_SIZE)) {
@@ -1259,6 +1280,8 @@ void set_after_game_event_racks(const GameHistory *game_history,
           rack_get_dist_size(game_event_get_const_rack(game_event_i)) != 0) {
         rack_copy(after_event_player_on_turn_rack,
                   game_event_get_const_rack(game_event_i));
+        player_on_turn_unknown_tiles =
+            game_event_get_num_unknown_rack_tiles(game_event_i);
         player_on_turn_rack_set = true;
         break;
       }
@@ -1283,9 +1306,11 @@ void set_after_game_event_racks(const GameHistory *game_history,
   // With an unknown next rack, an empty bag still fixes the mover's leave.
   // Inferring all unseen tiles as the mover's rack would steal the opponent's
   // tiles. The pre-move unseen count reserves up to RACK_SIZE for that player.
+  // A mover who still holds tiles the record doesn't know has no fixed leave.
   const game_event_t event_type = game_event_get_type(current_game_event);
-  const Rack *before_rack = game_event_get_const_rack(current_game_event);
+  const Rack *before_rack = drawn_rack;
   if (rack_is_empty(after_event_player_on_turn_rack) &&
+      unknown_tiles_left == 0 &&
       (event_type == GAME_EVENT_TILE_PLACEMENT_MOVE ||
        event_type == GAME_EVENT_PASS)) {
     Rack played;
@@ -1305,12 +1330,15 @@ void set_after_game_event_racks(const GameHistory *game_history,
     }
   }
 
-  if (num_letters_in_bag -
-          rack_get_total_letters(after_event_player_on_turn_rack) <=
-      (RACK_SIZE)) {
+  if (player_on_turn_unknown_tiles == 0 &&
+      num_letters_in_bag -
+              rack_get_total_letters(after_event_player_on_turn_rack) <=
+          (RACK_SIZE)) {
     // If there are no more than RACK_SIZE tiles in the bag, that means the
     // player off turn will necessarily have all of them and the actual game bag
-    // is empty.
+    // is empty. (Not when the on-turn player's rack has tiles the record
+    // doesn't know: some of the bag's tiles are theirs, and which isn't
+    // known.)
     copy_bag_to_rack(bag, after_event_player_on_turn_rack,
                      after_event_player_off_turn_rack);
   } else {
@@ -1368,6 +1396,109 @@ void set_rack_from_bag_or_push_to_error_stack(const Game *game,
   }
 }
 
+// Drops the tiles known from a player's earlier phonies that the event's rack
+// doesn't have, when the record gives that rack whole: the player no longer
+// holds them, whatever the phony showed.
+static void limit_known_rack_to_recorded_rack(const GameEvent *game_event,
+                                              Rack *known_rack) {
+  const Rack *recorded_rack = game_event_get_const_rack(game_event);
+  if (game_event_get_num_unknown_rack_tiles(game_event) > 0 ||
+      rack_get_total_letters(recorded_rack) != RACK_SIZE) {
+    return;
+  }
+  const int dist_size = rack_get_dist_size(known_rack);
+  for (int ml = 0; ml < dist_size; ml++) {
+    const int excess =
+        rack_get_letter(known_rack, ml) - rack_get_letter(recorded_rack, ml);
+    if (excess > 0) {
+      rack_take_letters(known_rack, ml, excess);
+    }
+  }
+}
+
+// Sets rack_to_draw to the rack that the event's player draws to replay it:
+// the recorded rack's known tiles and, for a rack with tiles the record
+// doesn't know, those of the tiles the move takes that the known ones lack,
+// which must have been among the unknown ones. Returns the number of unknown
+// tiles that the move leaves unknown. Pushes an error when the move takes
+// more tiles than the known and unknown ones together could hold.
+static int get_event_rack_to_draw(const GameEvent *game_event, const Game *game,
+                                  bool validate, Rack *rack_to_draw,
+                                  ErrorStack *error_stack) {
+  rack_copy(rack_to_draw, game_event_get_const_rack(game_event));
+  const int num_unknown_tiles =
+      game_event_get_num_unknown_rack_tiles(game_event);
+  const game_event_t game_event_type = game_event_get_type(game_event);
+  if (num_unknown_tiles == 0 ||
+      (game_event_type != GAME_EVENT_TILE_PLACEMENT_MOVE &&
+       game_event_type != GAME_EVENT_EXCHANGE)) {
+    return num_unknown_tiles;
+  }
+  const char *cgp_move_string = game_event_get_cgp_move_string(game_event);
+  if (game_event_type == GAME_EVENT_EXCHANGE &&
+      validated_moves_get_unknown_exchange_count(cgp_move_string) > 0) {
+    return num_unknown_tiles;
+  }
+  Rack tiles_taken;
+  const ValidatedMoves *vms = game_event_get_vms(game_event);
+  if (!validate && vms) {
+    // The move was validated when the history was loaded.
+    const Move *move = validated_moves_get_move(vms, 0);
+    rack_set_dist_size_and_reset(&tiles_taken,
+                                 rack_get_dist_size(rack_to_draw));
+    for (int tile_idx = 0; tile_idx < move_get_tiles_length(move); tile_idx++) {
+      const MachineLetter ml = move_get_tile(move, tile_idx);
+      if (ml == PLAYED_THROUGH_MARKER &&
+          game_event_type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+        continue;
+      }
+      rack_add_letter(&tiles_taken,
+                      get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml);
+    }
+  } else {
+    // A move that doesn't validate takes nothing here, and its validation
+    // says why.
+    validated_moves_get_rack_tiles(game,
+                                   game_event_get_player_index(game_event),
+                                   cgp_move_string, &tiles_taken);
+  }
+  Rack tiles_unknown_taken;
+  rack_copy(&tiles_unknown_taken, &tiles_taken);
+  rack_subtract_using_floor_zero(&tiles_unknown_taken, rack_to_draw);
+  const int num_unknown_taken = rack_get_total_letters(&tiles_unknown_taken);
+  if (num_unknown_taken > num_unknown_tiles) {
+    StringBuilder *sb = string_builder_create();
+    string_builder_add_formatted_string(sb, "move '%s' uses %d tiles that ",
+                                        cgp_move_string, num_unknown_taken);
+    string_builder_add_rack(sb, rack_to_draw, game_get_ld(game), false);
+    string_builder_add_formatted_string(
+        sb, " lacks, but the rack has only %d unknown tiles for player %d",
+        num_unknown_tiles, game_event_get_player_index(game_event) + 1);
+    error_stack_push(error_stack, ERROR_STATUS_GCG_PARSE_UNKNOWN_TILES_EXCEEDED,
+                     string_builder_dump_and_destroy(sb, NULL));
+    return 0;
+  }
+  rack_union(rack_to_draw, &tiles_taken);
+  return num_unknown_tiles - num_unknown_taken;
+}
+
+ValidatedMoves *game_history_validate_move(const GameHistory *game_history,
+                                           Game *game, int player_index,
+                                           const char *move_string,
+                                           bool allow_phonies,
+                                           ErrorStack *error_stack) {
+  Player *player = game_get_player(game, player_index);
+  const PoolShiftTable *pool_shift_table = player_get_pool_shift_table(player);
+  const int pool_shift_weight = player_get_pool_shift_weight(player);
+  if (game_history_get_ignores_pool_shift(game_history)) {
+    player_set_pool_shift(player, NULL, 0);
+  }
+  ValidatedMoves *vms = validated_moves_create(
+      game, player_index, move_string, allow_phonies, true, error_stack);
+  player_set_pool_shift(player, pool_shift_table, pool_shift_weight);
+  return vms;
+}
+
 void play_game_history_turn(const GameHistory *game_history, Game *game,
                             int game_event_index, bool validate,
                             PlayEventsData *play_events_data,
@@ -1404,6 +1535,13 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
 
   const game_event_t game_event_type = game_event_get_type(game_event);
 
+  Rack rack_to_draw;
+  const int unknown_tiles_left = get_event_rack_to_draw(
+      game_event, game, validate, &rack_to_draw, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
   if (game_event_type == GAME_EVENT_END_RACK_POINTS) {
     // For this game event, the rack field is the rack of the opponent
     // that the player receives as the end rack points bonus. The actual player
@@ -1419,9 +1557,8 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
     // rack from this event might result in an error since this rack is
     // identical to the previous rack in the GCG and the rack tiles might not
     // be in the bag (for example if the phony played had an J, X, Q, or Z).
-    set_rack_from_bag_or_push_to_error_stack(
-        game, game_event_player_index, game_event_get_const_rack(game_event),
-        error_stack);
+    set_rack_from_bag_or_push_to_error_stack(game, game_event_player_index,
+                                             &rack_to_draw, error_stack);
     if (!error_stack_is_empty(error_stack)) {
       return;
     }
@@ -1439,8 +1576,31 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
   case GAME_EVENT_EXCHANGE:
   case GAME_EVENT_PASS:
     if (validate) {
-      vms = validated_moves_create(game, game_event_player_index,
-                                   cgp_move_string, true, true, error_stack);
+      const int unknown_exchange_count =
+          game_event_type == GAME_EVENT_EXCHANGE
+              ? validated_moves_get_unknown_exchange_count(cgp_move_string)
+              : 0;
+      if (unknown_exchange_count > 0) {
+        vms = validated_moves_create_unknown_exchange(
+            game, unknown_exchange_count, error_stack);
+        // A rack whose unknown tiles are counted holds all its tiles.
+        const int num_rack_tiles =
+            rack_get_total_letters(game_event_get_const_rack(game_event)) +
+            game_event_get_num_unknown_rack_tiles(game_event);
+        if (error_stack_is_empty(error_stack) &&
+            game_event_get_num_unknown_rack_tiles(game_event) > 0 &&
+            unknown_exchange_count > num_rack_tiles) {
+          error_stack_push(
+              error_stack, ERROR_STATUS_MOVE_VALIDATION_UNKNOWN_EXCHANGE_COUNT,
+              get_formatted_string(
+                  "cannot exchange %d tiles from a rack of %d tiles",
+                  unknown_exchange_count, num_rack_tiles));
+        }
+      } else {
+        vms = game_history_validate_move(game_history, game,
+                                         game_event_player_index,
+                                         cgp_move_string, true, error_stack);
+      }
       // Set the validated move in the game event immediately so
       // that the game event can take ownership of the vms.
       game_event_set_vms(game_event, vms);
@@ -1454,19 +1614,23 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
         return;
       }
 
-      // Confirm the score from the GCG matches the score from the validated
-      // move
-      if (move_get_score(validated_moves_get_move(vms, 0)) != move_score) {
+      // A recorded score that isn't the board's is kept, as what happened,
+      // unless the scores are strict: the event remembers the board's.
+      const Equity calculated_score =
+          move_get_score(validated_moves_get_move(vms, 0));
+      if (calculated_score != move_score &&
+          play_events_data->scores == GCG_SCORES_STRICT) {
         error_stack_push(
             error_stack, ERROR_STATUS_GCG_PARSE_MOVE_SCORING_ERROR,
             get_formatted_string(
                 "calculated move score (%d) does not match the move "
                 "score in the GCG (%d) for move: %s",
-                move_get_score(validated_moves_get_move(vms, 0)), move_score,
+                equity_to_int(move_get_score(validated_moves_get_move(vms, 0))),
+                equity_to_int(move_score),
                 game_event_get_cgp_move_string(game_event)));
         return;
       }
-
+      game_event_set_calculated_move_score(game_event, calculated_score);
     } else {
       vms = game_event_get_vms(game_event);
     }
@@ -1474,6 +1638,7 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
       Rack *known_rack_from_phonies =
           &play_events_data
                ->known_letters_from_phonies_racks[game_event_player_index];
+      limit_known_rack_to_recorded_rack(game_event, known_rack_from_phonies);
 
       if (game_event_type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
         Rack *previously_played_letters =
@@ -1489,11 +1654,30 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
     }
 
     const int player_on_turn_index = game_get_player_on_turn_index(game);
+    const Move *played_move = validated_moves_get_move(vms, 0);
     game_set_backup_mode(game, BACKUP_MODE_GCG);
-    play_move_without_drawing_tiles(validated_moves_get_move(vms, 0), game);
+    play_move_without_drawing_tiles(played_move, game);
     game_set_backup_mode(game, BACKUP_MODE_OFF);
-    all_letters_on_rack_played = rack_is_empty(
-        player_get_rack(game_get_player(game, player_on_turn_index)));
+    // The board's score went on the player's total: a misscored play counts
+    // as recorded. Taking a phony off restores the total from before it,
+    // so it takes back the recorded score.
+    if (game_event_is_misscored(game_event)) {
+      player_add_to_score(game_get_player(game, game_event_player_index),
+                          move_score -
+                              game_event_get_calculated_move_score(game_event));
+    }
+    // A rack is played out only if the record knew all its tiles: the
+    // player still holds any it doesn't know, and an exchange of tiles it
+    // doesn't know takes none from the rack.
+    all_letters_on_rack_played =
+        unknown_tiles_left == 0 && !move_is_unknown_exchange(played_move) &&
+        rack_is_empty(
+            player_get_rack(game_get_player(game, player_on_turn_index)));
+    // Nor does playing the known tiles go out with the bag empty.
+    if (unknown_tiles_left > 0 &&
+        game_get_game_end_reason(game) == GAME_END_REASON_STANDARD) {
+      game_set_game_end_reason(game, GAME_END_REASON_NONE);
+    }
     break;
   case GAME_EVENT_CHALLENGE_BONUS:
     player_add_to_score(game_get_player(game, game_event_player_index),
@@ -1623,13 +1807,13 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
           get_formatted_string(
               "calculated cumulative score (%d) does not match the cumulative "
               "score in the GCG (%d)",
-              equity_to_int(game_event_cume),
-              equity_to_int(player_score_cume)));
+              equity_to_int(player_score_cume),
+              equity_to_int(game_event_cume)));
       return;
     }
     set_after_game_event_racks(game_history, game, game_event_index,
                                play_events_data, all_letters_on_rack_played,
-                               error_stack);
+                               &rack_to_draw, unknown_tiles_left, error_stack);
     if (!error_stack_is_empty(error_stack)) {
       return;
     }
@@ -1668,6 +1852,7 @@ static bool replay_initial_position(GameHistory *game_history, const Game *game,
 
 static void replay_history(GameHistory *game_history, Game *game,
                            int num_events_to_play, const bool validate,
+                           const gcg_scores_t scores,
                            GameHistoryCallback callback, void *user_data,
                            ErrorStack *error_stack) {
   game_reset(game);
@@ -1732,6 +1917,7 @@ static void replay_history(GameHistory *game_history, Game *game,
   play_events_data.played_time_penalty[0] = false;
   play_events_data.played_time_penalty[1] = false;
   play_events_data.played_end_rack_points = false;
+  play_events_data.scores = scores;
 
   int number_of_game_events = game_history_get_num_events(game_history);
   if (num_events_to_play > number_of_game_events) {
@@ -1788,13 +1974,21 @@ static void replay_history(GameHistory *game_history, Game *game,
 void game_play_n_events(GameHistory *game_history, Game *game,
                         int num_events_to_play, bool validate,
                         ErrorStack *error_stack) {
-  replay_history(game_history, game, num_events_to_play, validate, NULL, NULL,
-                 error_stack);
+  replay_history(game_history, game, num_events_to_play, validate,
+                 GCG_SCORES_RECORDED, NULL, NULL, error_stack);
+}
+
+void game_play_n_events_validating_scores(GameHistory *game_history, Game *game,
+                                          int num_events_to_play,
+                                          gcg_scores_t scores,
+                                          ErrorStack *error_stack) {
+  replay_history(game_history, game, num_events_to_play, true, scores, NULL,
+                 NULL, error_stack);
 }
 
 void game_replay_history(GameHistory *game_history, Game *game,
                          GameHistoryCallback callback, void *user_data,
                          ErrorStack *error_stack) {
   replay_history(game_history, game, game_history_get_num_events(game_history),
-                 false, callback, user_data, error_stack);
+                 false, GCG_SCORES_RECORDED, callback, user_data, error_stack);
 }

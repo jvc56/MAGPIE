@@ -33,6 +33,7 @@
 #include "../../../src/ent/game.h"
 #include "../../../src/ent/inference_args.h"
 #include "../../../src/ent/inference_results.h"
+#include "../../../src/ent/inference_summary.h"
 #include "../../../src/ent/inference_temperatures.h"
 #include "../../../src/ent/klv.h"
 #include "../../../src/ent/letter_distribution.h"
@@ -818,7 +819,7 @@ static bool letters_include(const MachineLetter *letters, int number_of_letters,
 // letter all but ruled out counts for more than a rare letter made three
 // times as likely.
 static void test_inference_tiles_letters(void) {
-  TuiInferenceTiles tiles;
+  InferenceTilesSummary tiles;
   memset(&tiles, 0, sizeof(tiles));
   tiles.letter_chance[SUMMARY_LETTER_MUCH_MORE] = 0.78;
   tiles.letter_chance_random[SUMMARY_LETTER_MUCH_MORE] = 0.34;
@@ -836,7 +837,7 @@ static void test_inference_tiles_letters(void) {
   tiles.letter_chance_random[SUMMARY_LETTER_UNMOVED] = 0.2;
 
   MachineLetter letters[SUMMARY_LETTERS_CAPACITY];
-  int number_of_letters = tui_inference_tiles_letters(
+  int number_of_letters = inference_tiles_summary_letters(
       &tiles, SUMMARY_LETTERS_END, 1, SUMMARY_LETTERS_CAPACITY, letters);
   check_int(number_of_letters, 2, "letters made more likely");
   if (number_of_letters == 2) {
@@ -845,7 +846,7 @@ static void test_inference_tiles_letters(void) {
     check_int(letters[1], SUMMARY_LETTER_MORE,
               "the second letter made more likely");
   }
-  number_of_letters = tui_inference_tiles_letters(
+  number_of_letters = inference_tiles_summary_letters(
       &tiles, SUMMARY_LETTERS_END, -1, SUMMARY_LETTERS_CAPACITY, letters);
   check_int(number_of_letters, 2, "letters made less likely");
   if (number_of_letters == 2) {
@@ -854,8 +855,8 @@ static void test_inference_tiles_letters(void) {
     check_int(letters[1], SUMMARY_LETTER_LESS,
               "the second letter made less likely");
   }
-  number_of_letters =
-      tui_inference_tiles_letters(&tiles, SUMMARY_LETTERS_END, 1, 1, letters);
+  number_of_letters = inference_tiles_summary_letters(
+      &tiles, SUMMARY_LETTERS_END, 1, 1, letters);
   check_int(number_of_letters, 1, "no more letters than asked for");
 }
 
@@ -884,7 +885,7 @@ static void check_rows(const bool *shown, int number_of_rows, int want_rows,
 static void test_inference_summary_rows(void) {
   TuiInferenceSummary summary;
   memset(&summary, 0, sizeof(summary));
-  summary.kept.count = 5;
+  summary.inferred.kept.count = 5;
   bool shown[TUI_NUMBER_OF_INFERENCE_ROWS];
   int number_of_rows = tui_inference_summary_rows(&summary, true, 10, shown);
   check_rows(shown, number_of_rows, 4, TUI_INFERENCE_ROW_BAG, true,
@@ -899,8 +900,8 @@ static void test_inference_summary_rows(void) {
   check_rows(shown, number_of_rows, 0, TUI_INFERENCE_ROW_HEADER, false,
              "a placement's rows without room for the kept tiles'");
 
-  summary.kept.count = 4;
-  summary.thrown.count = 3;
+  summary.inferred.kept.count = 4;
+  summary.inferred.thrown.count = 3;
   number_of_rows = tui_inference_summary_rows(&summary, true, 6, shown);
   check_rows(shown, number_of_rows, 6, TUI_INFERENCE_ROW_THROWN_MEASURES, true,
              "an exchange's rows with room");
@@ -919,8 +920,8 @@ static void test_inference_summary_rows(void) {
   check(shown[TUI_INFERENCE_ROW_KEPT_MEASURES],
         "the kept tiles' rows are the last to go");
 
-  summary.kept.count = 0;
-  summary.thrown.count = RACK_SIZE;
+  summary.inferred.kept.count = 0;
+  summary.inferred.thrown.count = RACK_SIZE;
   number_of_rows = tui_inference_summary_rows(&summary, true, 6, shown);
   check_rows(shown, number_of_rows, 4, TUI_INFERENCE_ROW_KEPT_LETTERS, false,
              "the rows of an exchange of the whole rack");
@@ -945,7 +946,7 @@ static void test_inference_summary_rows(void) {
 }
 
 // Whether `bag`'s letter shares add up to all of it.
-static bool bag_shares_add_up(const TuiBagSummary *bag, int ld_size) {
+static bool bag_shares_add_up(const BagSummary *bag, int ld_size) {
   double share_sum = 0.0;
   for (int ml = 0; ml < ld_size; ml++) {
     share_sum += bag->letter_share[ml];
@@ -963,8 +964,8 @@ static void test_bag_summaries(const TuiGameState *state) {
   const LetterDistribution *ld = state->ld;
   const int ld_size = ld_get_size(ld);
   const KLV *klv = player_get_klv(game_get_player(state->game, 0));
-  TuiBagSummary full_bag;
-  tui_bag_summary_fill_full(ld, klv, &full_bag);
+  BagSummary full_bag;
+  bag_summary_fill_full(ld, klv, &full_bag);
   check_int(full_bag.tiles, ENGLISH_TILES, "the tiles of a full bag");
   check(bag_shares_add_up(&full_bag, ld_size), "a full bag's letter shares");
   check(fabs(full_bag.vowel_share -
@@ -988,9 +989,9 @@ static void test_bag_summaries(const TuiGameState *state) {
   const int unseen_tiles = ENGLISH_TILES - RACK_SIZE;
   check_int(rack_get_total_letters(&unseen), unseen_tiles,
             "the tiles unseen on the first turn");
-  TuiBagSummary first_bag;
-  tui_bag_summary_fill_from_pool(&unseen, unseen_tiles - RACK_SIZE, ld, klv,
-                                 &first_bag);
+  BagSummary first_bag;
+  bag_summary_fill_from_pool(&unseen, unseen_tiles - RACK_SIZE, ld, klv,
+                             &first_bag);
   check_int(first_bag.tiles, unseen_tiles - RACK_SIZE,
             "the bag on the first turn");
   check(bag_shares_add_up(&first_bag, ld_size), "the first bag's shares");
@@ -1006,10 +1007,10 @@ static void test_bag_summaries(const TuiGameState *state) {
   check(first_bag.tile_value < full_bag.tile_value,
         "a bag without the blanks, two Ss and the Z is worth less");
 
-  TuiBagSummary no_bag;
-  tui_bag_summary_fill_from_pool(&unseen, unseen_tiles + 1, ld, klv, &no_bag);
+  BagSummary no_bag;
+  bag_summary_fill_from_pool(&unseen, unseen_tiles + 1, ld, klv, &no_bag);
   check_int(no_bag.tiles, 0, "no bag of more tiles than are unseen");
-  tui_bag_summary_fill_from_pool(&unseen, 0, ld, klv, &no_bag);
+  bag_summary_fill_from_pool(&unseen, 0, ld, klv, &no_bag);
   check_int(no_bag.tiles, 0, "no bag of no tiles");
 }
 
@@ -1047,8 +1048,8 @@ static void check_bag_is_the_bag_dealt(Game *game, int target_idx,
       }
     }
     const Bag *bag = game_get_bag(game);
-    bag_has_its_tiles =
-        bag_has_its_tiles && bag_get_letters(bag) == summary->bag.tiles;
+    bag_has_its_tiles = bag_has_its_tiles &&
+                        bag_get_letters(bag) == summary->inferred.bag.tiles;
     bag_increment_unseen_count(bag, bag_counts);
   }
   prng_destroy(prng);
@@ -1060,8 +1061,8 @@ static void check_bag_is_the_bag_dealt(Game *game, int target_idx,
   bool counts_match = true;
   for (int ml = 0; ml < ld_size; ml++) {
     const double dealt_mean = (double)bag_counts[ml] / (double)DEALT_RACKS;
-    const double summary_mean =
-        summary->bag.letter_share[ml] * (double)summary->bag.tiles;
+    const double summary_mean = summary->inferred.bag.letter_share[ml] *
+                                (double)summary->inferred.bag.tiles;
     if (fabs(dealt_mean - summary_mean) > BAG_COUNT_TOLERANCE) {
       (void)fprintf(stderr,
                     "letter %d: %.4f in the bags dealt, %.4f in the summary\n",
@@ -1070,7 +1071,7 @@ static void check_bag_is_the_bag_dealt(Game *game, int target_idx,
     }
   }
   check(counts_match, "the summary's bag has the letters of the bags dealt");
-  check(bag_shares_add_up(&summary->bag, ld_size),
+  check(bag_shares_add_up(&summary->inferred.bag, ld_size),
         "the bag's letter shares add up");
 }
 
@@ -1118,7 +1119,7 @@ static int infer_turn_after(TuiGameState *state, const char *move_str) {
         .tv_sec = 0, .tv_nsec = (long)INFERENCE_POLL_MS * 1000000L};
     (void)nanosleep(&pause, NULL);
     pthread_mutex_lock(&state->mutex);
-    inferred = state->history[turn_idx].inference_summary.valid;
+    inferred = state->history[turn_idx].inference_summary.inferred.valid;
     pthread_mutex_unlock(&state->mutex);
   }
   tui_analysis_worker_stop_and_join(state);
@@ -1132,7 +1133,7 @@ static void check_turn_bag(const TuiGameState *state, int turn_idx) {
   const TuiHistoryEntry *entry = &state->history[turn_idx];
   const TuiInferenceSummary *summary = &entry->inference_summary;
   check(entry->bag_before_known, "the turn's bag is known");
-  check_int(summary->bag.tiles, entry->bag_before, "the turn's bag");
+  check_int(summary->inferred.bag.tiles, entry->bag_before, "the turn's bag");
   Game *position = game_duplicate(state->game);
   ErrorStack *err = error_stack_create();
   game_load_cgp(position, entry->cgp_before, err);
@@ -1163,40 +1164,41 @@ static void test_loaded_game_inference(TuiGameState *state) {
 
   const TuiHistoryEntry *entry = &state->history[turn_idx];
   const TuiInferenceSummary *summary = &entry->inference_summary;
-  check_int(summary->kept.count, 5, "tiles kept after 13C OI");
-  check_int(summary->thrown.count, 0, "tiles thrown back by 13C OI");
-  check(summary->kept.has_leave_value, "five tiles kept have a leave value");
+  check_int(summary->inferred.kept.count, 5, "tiles kept after 13C OI");
+  check_int(summary->inferred.thrown.count, 0, "tiles thrown back by 13C OI");
+  check(summary->inferred.kept.has_leave_value,
+        "five tiles kept have a leave value");
   const InferenceTemperatures *temperatures =
       players_data_get_inference_temperatures(state->players_data, 0);
   if (temperatures == NULL) {
     (void)printf("annotate: the data has no CSW24_inftemp: checking that the "
                  "inference uses the hard margin\n");
-    check(summary->temperature == 0.0, "an inference without a table");
-    check(summary->equity_margin == 5.0, "the hard margin");
+    check(summary->inferred.temperature == 0.0, "an inference without a table");
+    check(summary->inferred.equity_margin == 5.0, "the hard margin");
   } else {
     const TuiHistoryEntry *played = &state->history[turn_idx - 1];
     check(played->bag_before_known, "the bag before 13C OI is known");
     // The temperature is kept in thousandths of a point.
-    check(fabs(summary->temperature -
+    check(fabs(summary->inferred.temperature -
                inference_temperatures_get_points(
                    temperatures, played->bag_before, false)) < 0.001,
           "the inference uses the table's temperature for the bag");
   }
-  check(summary->telegraphed_bits > 0.0,
+  check(summary->inferred.telegraphed_bits > 0.0,
         "the move tells the inference something about the tiles kept");
 
   const int ld_size = ld_get_size(state->ld);
   for (int ml = 0; ml < ld_size; ml++) {
-    check(summary->kept.letter_chance[ml] >= 0.0 &&
-              summary->kept.letter_chance[ml] <= 1.0,
+    check(summary->inferred.kept.letter_chance[ml] >= 0.0 &&
+              summary->inferred.kept.letter_chance[ml] <= 1.0,
           "a letter's chance of having been kept");
   }
   MachineLetter more[SUMMARY_LETTERS_CAPACITY];
-  const int number_more = tui_inference_tiles_letters(
-      &summary->kept, ld_size, 1, SUMMARY_LETTERS_CAPACITY, more);
+  const int number_more = inference_tiles_summary_letters(
+      &summary->inferred.kept, ld_size, 1, SUMMARY_LETTERS_CAPACITY, more);
   MachineLetter less[SUMMARY_LETTERS_CAPACITY];
-  const int number_less = tui_inference_tiles_letters(
-      &summary->kept, ld_size, -1, SUMMARY_LETTERS_CAPACITY, less);
+  const int number_less = inference_tiles_summary_letters(
+      &summary->inferred.kept, ld_size, -1, SUMMARY_LETTERS_CAPACITY, less);
   check(number_more > 0 && more[0] == ld_hl_to_ml(state->ld, "I"),
         "I is the letter made most likely");
   check(letters_include(less, number_less, ld_hl_to_ml(state->ld, "B")),
@@ -1221,9 +1223,11 @@ static void test_opening_play_inference(TuiGameState *state) {
   }
   const TuiInferenceSummary *summary =
       &state->history[turn_idx].inference_summary;
-  check_int(summary->kept.count, 3, "tiles kept after the opening play");
-  check_int(summary->thrown.count, 0, "tiles thrown back by an opening play");
-  check(summary->telegraphed_bits > 0.0,
+  check_int(summary->inferred.kept.count, 3,
+            "tiles kept after the opening play");
+  check_int(summary->inferred.thrown.count, 0,
+            "tiles thrown back by an opening play");
+  check(summary->inferred.telegraphed_bits > 0.0,
         "the opening play tells the inference something");
   check_turn_bag(state, turn_idx);
 }
@@ -1275,43 +1279,44 @@ static void check_late_exchange_summary(const TuiGameState *state,
         results, ld, player_get_klv(game_get_player(position, target_idx)),
         target_idx, "exchange", &summary);
   }
-  check(summary.valid, "the late exchange has a summary");
-  if (summary.valid) {
-    check_int(summary.thrown.count, exchanged, "tiles thrown back");
-    check_int(summary.kept.count, RACK_SIZE - exchanged, "tiles kept");
-    check(summary.thrown.has_leave_value == (exchanged < RACK_SIZE),
+  check(summary.inferred.valid, "the late exchange has a summary");
+  if (summary.inferred.valid) {
+    check_int(summary.inferred.thrown.count, exchanged, "tiles thrown back");
+    check_int(summary.inferred.kept.count, RACK_SIZE - exchanged, "tiles kept");
+    check(summary.inferred.thrown.has_leave_value == (exchanged < RACK_SIZE),
           "the tiles thrown back have a leave value unless a whole rack");
-    check(summary.telegraphed_bits > 0.0,
+    check(summary.inferred.telegraphed_bits > 0.0,
           "the exchange tells the inference something about the rack");
     double thrown_tiles = 0.0;
     for (int ml = 0; ml < ld_size; ml++) {
-      check(summary.thrown.letter_chance[ml] >= 0.0 &&
-                summary.thrown.letter_chance[ml] <= 1.0,
+      check(summary.inferred.thrown.letter_chance[ml] >= 0.0 &&
+                summary.inferred.thrown.letter_chance[ml] <= 1.0,
             "a letter's chance of having been thrown back");
       // A tile is at least as likely to be in the bag as to have been
       // thrown back into it.
-      thrown_tiles += summary.thrown.letter_chance[ml];
+      thrown_tiles += summary.inferred.thrown.letter_chance[ml];
     }
     check(thrown_tiles > 1.0 - 1e-9, "some letter was thrown back");
     // Q, which the rack really threw back, is the tile a rack that has it
     // most wants rid of; the blank is the one it least does.
     MachineLetter more[SUMMARY_LETTERS_CAPACITY];
-    const int number_more = tui_inference_tiles_letters(
-        &summary.thrown, ld_size, 1, SUMMARY_LETTERS_CAPACITY, more);
+    const int number_more = inference_tiles_summary_letters(
+        &summary.inferred.thrown, ld_size, 1, SUMMARY_LETTERS_CAPACITY, more);
     MachineLetter less[SUMMARY_LETTERS_CAPACITY];
-    const int number_less = tui_inference_tiles_letters(
-        &summary.thrown, ld_size, -1, SUMMARY_LETTERS_CAPACITY, less);
+    const int number_less = inference_tiles_summary_letters(
+        &summary.inferred.thrown, ld_size, -1, SUMMARY_LETTERS_CAPACITY, less);
     check(letters_include(more, number_more, ld_hl_to_ml(ld, "Q")),
           "Q is made more likely to have been thrown back");
     check(letters_include(less, number_less, BLANK_MACHINE_LETTER),
           "the blank is made less likely to have been thrown back");
-    check_int(summary.bag.tiles, LATE_EXCHANGE_BAG, "the bag after exchanging");
+    check_int(summary.inferred.bag.tiles, LATE_EXCHANGE_BAG,
+              "the bag after exchanging");
     // A random part of the unseen tiles, as the bag is without an inference.
-    TuiBagSummary random_bag;
-    tui_bag_summary_fill_from_pool(
-        inference_results_get_bag_as_rack(results), summary.bag.tiles, ld,
-        player_get_klv(game_get_player(position, target_idx)), &random_bag);
-    check(summary.bag.tile_value < random_bag.tile_value,
+    BagSummary random_bag;
+    bag_summary_fill_from_pool(
+        inference_results_get_bag_as_rack(results), summary.inferred.bag.tiles,
+        ld, player_get_klv(game_get_player(position, target_idx)), &random_bag);
+    check(summary.inferred.bag.tile_value < random_bag.tile_value,
           "a bag with the tiles thrown back is worth less than a random one");
     check_bag_is_the_bag_dealt(position, target_idx, results, &summary);
   }

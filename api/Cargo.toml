@@ -1,0 +1,18 @@
+# The engine-side crates the GUI depends on (MAGPIE_GUI_PLAN.md §4). A
+# workspace of its own, apart from gui/, so the GUI's dependencies and dx
+# tooling stay out of engine builds.
+[workspace]
+resolver = "2"
+members = ["magpie-types", "magpie-client", "magpie-sys", "contract-tests"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+rust-version = "1.85"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures = "0.3"
+async-channel = "2"

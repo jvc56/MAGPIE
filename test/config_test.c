@@ -98,6 +98,9 @@ void test_config_load_error_cases(void) {
   test_config_load_error(config, "set -hr off",
                          ERROR_STATUS_CONFIG_LOAD_MALFORMED_BOOL_ARG,
                          error_stack);
+  test_config_load_error(config, "set -tliminfer on",
+                         ERROR_STATUS_CONFIG_LOAD_MALFORMED_BOOL_ARG,
+                         error_stack);
   test_config_load_error(config, "set -seed -2",
                          ERROR_STATUS_CONFIG_LOAD_MALFORMED_INT_ARG,
                          error_stack);
@@ -1174,6 +1177,7 @@ static void test_config_help(void) {
   assert_help_has(config, "help simulate", "Also uses\n");
   assert_help_has(config, "help simulate", "help generate\n");
   assert_help_has(config, "help analyze", "-apegmaxbag");
+  assert_help_has(config, "help analyze", "-arlamcbag");
   assert_help_has(config, "help analyze", "help peg\n");
   assert_help_has(config, "help peg", "-pegtlim");
   char *next_help = get_help_output(config, "help next");
@@ -2545,6 +2549,17 @@ void test_config_export(void) {
   assert_config_exec_status(config, "ex", ERROR_STATUS_EXPORT_NO_GAME_EVENTS);
   assert_config_exec_status(config, "p1 Alice A", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "p2 Bob B", ERROR_STATUS_SUCCESS);
+  // A GCG can't hold two players with the same name or nickname.
+  assert_config_exec_status(config, "p2 Alice A",
+                            ERROR_STATUS_DUPLICATE_PLAYER_NAMES);
+  assert_config_exec_status(config, "p1 Bob_B",
+                            ERROR_STATUS_DUPLICATE_PLAYER_NAMES);
+  assert_strings_equal(
+      game_history_player_get_name(config_get_game_history(config), 0),
+      "Alice A");
+  assert_strings_equal(
+      game_history_player_get_name(config_get_game_history(config), 1),
+      "Bob B");
   assert_config_exec_status(config, "ex", ERROR_STATUS_EXPORT_NO_GAME_EVENTS);
 
   assert_config_exec_status(config, "rack ABCDEFG", ERROR_STATUS_SUCCESS);
@@ -3104,6 +3119,25 @@ static void exec_capturing_output(Config *config, const char *command,
   const size_t length = fread(output, 1, size - 1, captured);
   output[length] = '\0';
   (void)fclose(captured);
+}
+
+// Where the belief networks do not fit the game, -ibelief true says so and auto
+// does not.
+void test_config_belief_auto(void) {
+  Config *config = config_create_default_test();
+  char output[4096];
+  exec_capturing_output(config, "set -lex CSW21 -var wordsmog -ibelief auto",
+                        output, sizeof(output));
+  assert(!strstr(output, "ibelief"));
+  exec_capturing_output(config, "set -ibelief true", output, sizeof(output));
+  assert(strstr(output, "ibelief: no belief inference for CSW21"));
+  exec_capturing_output(config, "set -ibelief auto", output, sizeof(output));
+  assert(!strstr(output, "ibelief"));
+  StringBuilder *settings = string_builder_create();
+  config_add_settings_to_string_builder(config, settings);
+  assert(has_substring(string_builder_peek(settings), " -ibelief auto"));
+  string_builder_destroy(settings);
+  config_destroy(config);
 }
 
 // Keeps the first `bytes` of a file: a table a build or a disk cut short.
@@ -3949,7 +3983,9 @@ void test_config_load_replacing_lexical_data(void) {
   exec_with_path(french_config, "ex", french_path, ERROR_STATUS_SUCCESS);
   config_destroy(french_config);
 
-  Config *config = config_create_or_die("set -s1 score -s2 score -threads 2");
+  // Strict scores, which refuse the NWL20 GCG's misscored play.
+  Config *config = config_create_or_die(
+      "set -s1 score -s2 score -threads 2 -gcgscores strict");
   assert_config_exec_status(config, "load testdata/gcgs/success_standard.gcg",
                             ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "goto end", ERROR_STATUS_SUCCESS);
@@ -4176,11 +4212,13 @@ static void test_config_inference_temperature(void) {
   config_destroy(config);
 }
 
-// `data fetch` takes a base URL, and `data fetch book` a book's name, which
-// must be one data fetch knows: anything else is refused before any download.
+// `data fetch` takes a base URL, `data fetch book` a book's name, and either
+// a release's tag: anything else is refused before any download.
 static void test_config_data_fetch_arguments(void) {
   Config *config = config_create_or_die("set -lex CSW21");
-  assert_config_exec_status(config, "data fetch book CSW99",
+  assert_config_exec_status(config, "data fetch book CSW24 -release ../x",
+                            ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG);
+  assert_config_exec_status(config, "data fetch -release data/20260925",
                             ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG);
   assert_config_exec_status(config, "data fetch http://127.0.0.1:9 extra",
                             ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG);
@@ -4215,6 +4253,7 @@ void test_config(void) {
   test_config_note_move_interpolation();
   test_config_fg_required();
   test_config_load_settings();
+  test_config_belief_auto();
   test_config_saved_settings();
   test_config_table_auto_settings();
   test_config_auto_tables_bind_both_players();

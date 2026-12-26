@@ -2081,6 +2081,18 @@ int contribute_get_threads(const ContributeState *state) {
   return state->threads;
 }
 
+const char *contribute_get_job_name(const ContributeState *state) {
+  return state->job_name;
+}
+
+int contribute_get_task_number(const ContributeState *state) {
+  return state->task_number;
+}
+
+int contribute_get_completed(const ContributeState *state) {
+  return state ? state->completed : 0;
+}
+
 // Server-minted artifact keys look like leaves/<uuid>/generation-<n>.klv2.
 // The key is untrusted and goes into a URL, so anything outside that alphabet,
 // an absolute path or a parent-directory segment is refused rather than sent.

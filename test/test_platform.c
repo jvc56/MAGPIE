@@ -167,7 +167,21 @@ void test_platform_remove_directory_tree(const char *path) {
   }
   string_list_destroy(names);
   if (cfile_rmdir(path) != 0) {
-    log_fatal("cannot remove the directory %s: %s", path, strerror(errno));
+    const int error_number = errno;
+    // What is left: a file removed while still open somewhere stays listed
+    // where deletion waits for the last handle to close (Wine, say).
+    StringBuilder *left = string_builder_create();
+    CDir *rest = cdir_open(path);
+    if (rest) {
+      const char *rest_name = NULL;
+      while ((rest_name = cdir_next(rest)) != NULL) {
+        string_builder_add_string(left, " ");
+        string_builder_add_string(left, rest_name);
+      }
+      cdir_close(rest);
+    }
+    log_fatal("cannot remove the directory %s: %s; still holding:%s", path,
+              strerror(error_number), string_builder_peek(left));
   }
 }
 

@@ -1642,7 +1642,7 @@ static PegPessFullAccum pessfull_run(const PessFullArgs *args) {
       use_nested_cache ? peg_nested_cache_create(1U << 18) : NULL;
 
   // Phase 3: per-worker scratch + parallel solve via peg_pool.
-  PegPool *pool = n_threads > 1 ? peg_pool_create(n_threads, 100) : NULL;
+  PegPool *pool = n_threads > 1 ? peg_pool_create(n_threads, 100, NULL) : NULL;
   // One slot per worker plus the helper (main-thread fallback).
   const int n_slots = n_threads + 1;
   EndgameCtx **eg_ctxs = calloc_or_die((size_t)n_slots, sizeof(EndgameCtx *));

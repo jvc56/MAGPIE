@@ -35,6 +35,11 @@ struct EndgameResults {
   PVLine *multi_pvs;
   _Atomic int num_pvs;
   int multi_pvs_capacity;
+  // A running solve's ranking at its last completed depth; under
+  // best_pv_data.mutex.
+  PVLine ranked_pvs[MAX_RANKED_PVS];
+  int num_ranked_pvs;
+  int ranked_depth;
   // Arguments forwarded to pvline_extend_from_tt for PV display extension.
   TranspositionTable *tt;
   int solving_player;
@@ -65,6 +70,8 @@ EndgameResults *endgame_results_create(void) {
   endgame_results->multi_pvs = NULL;
   endgame_results->num_pvs = 0;
   endgame_results->multi_pvs_capacity = 0;
+  endgame_results->num_ranked_pvs = 0;
+  endgame_results->ranked_depth = 0;
   endgame_results->tt = NULL;
   endgame_results->solving_player = 0;
   endgame_results->max_depth = 0;
@@ -131,6 +138,13 @@ endgame_results_duplicate(const EndgameResults *endgame_results) {
     }
   }
 
+  new_er->num_ranked_pvs = endgame_results->num_ranked_pvs;
+  new_er->ranked_depth = endgame_results->ranked_depth;
+  for (int i = 0; i < endgame_results->num_ranked_pvs; i++) {
+    new_er->ranked_pvs[i] = endgame_results->ranked_pvs[i];
+    new_er->ranked_pvs[i].game = NULL;
+  }
+
   new_er->tt = endgame_results->tt;
   new_er->solving_player = endgame_results->solving_player;
   new_er->max_depth = endgame_results->max_depth;
@@ -169,6 +183,8 @@ void endgame_results_reset(EndgameResults *endgame_results) {
   endgame_results->start_game = NULL;
   // Keep multi_pvs buffer alive for reuse; just reset the count.
   endgame_results->num_pvs = 0;
+  endgame_results->num_ranked_pvs = 0;
+  endgame_results->ranked_depth = 0;
   endgame_results->tt = NULL;
   endgame_results->solving_player = 0;
   endgame_results->max_depth = 0;
@@ -405,6 +421,36 @@ void endgame_results_ensure_pvs_capacity(EndgameResults *endgame_results,
         realloc_or_die(endgame_results->multi_pvs, n * sizeof(PVLine));
     endgame_results->multi_pvs_capacity = n;
   }
+}
+
+void endgame_results_set_ranked_pvlines(EndgameResults *endgame_results,
+                                        const PVLine *lines, int count,
+                                        int depth) {
+  if (count > MAX_RANKED_PVS) {
+    count = MAX_RANKED_PVS;
+  }
+  endgame_results_lock(endgame_results, ENDGAME_RESULT_BEST);
+  for (int line_idx = 0; line_idx < count; line_idx++) {
+    endgame_results->ranked_pvs[line_idx] = lines[line_idx];
+    endgame_results->ranked_pvs[line_idx].game = NULL;
+  }
+  endgame_results->num_ranked_pvs = count;
+  endgame_results->ranked_depth = depth;
+  endgame_results_unlock(endgame_results, ENDGAME_RESULT_BEST);
+}
+
+int endgame_results_get_num_ranked_pvs(const EndgameResults *endgame_results) {
+  return endgame_results->num_ranked_pvs;
+}
+
+const PVLine *
+endgame_results_get_ranked_pvline(const EndgameResults *endgame_results,
+                                  int idx) {
+  return &endgame_results->ranked_pvs[idx];
+}
+
+int endgame_results_get_ranked_depth(const EndgameResults *endgame_results) {
+  return endgame_results->ranked_depth;
 }
 
 PVLine *endgame_results_get_multi_pvs(const EndgameResults *endgame_results) {

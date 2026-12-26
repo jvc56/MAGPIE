@@ -32,6 +32,10 @@ void string_builder_add_move_description(StringBuilder *move_string_builder,
                                             move_get_row_start(move) + 1,
                                             move_get_col_start(move) + 'A');
       }
+    } else if (move_is_unknown_exchange(move)) {
+      string_builder_add_formatted_string(move_string_builder, "(Exch %d)",
+                                          move_get_tiles_played(move));
+      return;
     } else {
       string_builder_add_string(move_string_builder, "(Exch ");
     }
@@ -60,6 +64,12 @@ void string_builder_add_move(StringBuilder *string_builder, const Board *board,
                              bool add_score) {
   if (move_get_type(move) == GAME_EVENT_PASS) {
     string_builder_add_string(string_builder, "pass");
+    return;
+  }
+
+  if (move_is_unknown_exchange(move)) {
+    string_builder_add_formatted_string(string_builder, "(exch %d)",
+                                        move_get_tiles_played(move));
     return;
   }
 
@@ -134,6 +144,15 @@ void move_get_string(const Move *move, const Board *board,
   size_t pos = 0;
   if (move_get_type(move) == GAME_EVENT_PASS) {
     pos = append_bounded(dest, dest_size, pos, "pass");
+    dest[pos] = '\0';
+    return;
+  }
+
+  if (move_is_unknown_exchange(move)) {
+    char count_str[16];
+    snprintf_or_die(count_str, sizeof(count_str), "(exch %d)",
+                    move_get_tiles_played(move));
+    pos = append_bounded(dest, dest_size, pos, count_str);
     dest[pos] = '\0';
     return;
   }
@@ -227,6 +246,11 @@ void string_builder_add_ucgi_move(StringBuilder *move_string_builder,
                                             move_get_row_start(move) + 1,
                                             move_get_col_start(move) + 'a');
       }
+    } else if (move_is_unknown_exchange(move)) {
+      // The count alone, as the game record gives it.
+      string_builder_add_formatted_string(move_string_builder, "ex %d",
+                                          move_get_tiles_played(move));
+      return;
     } else {
       string_builder_add_string(move_string_builder, "ex ");
     }
@@ -256,10 +280,11 @@ void string_builder_add_ucgi_move(StringBuilder *move_string_builder,
   }
 }
 
-// Add the move and the move score to the string builder
+// Add the move and a score for it to the string builder: the move's own, or
+// another recorded for it
 void string_builder_add_gcg_move(StringBuilder *move_string_builder,
-                                 const Move *move,
-                                 const LetterDistribution *ld) {
+                                 const Move *move, const LetterDistribution *ld,
+                                 Equity score) {
   const game_event_t move_type = move_get_type(move);
   switch (move_type) {
   case GAME_EVENT_PASS:
@@ -268,6 +293,11 @@ void string_builder_add_gcg_move(StringBuilder *move_string_builder,
   case GAME_EVENT_EXCHANGE:;
     string_builder_add_char(move_string_builder, '-');
     const int num_tiles_played = move_get_tiles_played(move);
+    if (move_is_unknown_exchange(move)) {
+      // The tiles aren't known: the count alone ("-5").
+      string_builder_add_int(move_string_builder, num_tiles_played);
+      break;
+    }
     for (int i = 0; i < num_tiles_played; i++) {
       string_builder_add_user_visible_letter(move_string_builder, ld,
                                              move_get_tile(move, i));
@@ -300,7 +330,7 @@ void string_builder_add_gcg_move(StringBuilder *move_string_builder,
     break;
   }
   string_builder_add_formatted_string(move_string_builder, " +%d",
-                                      equity_to_int(move_get_score(move)));
+                                      equity_to_int(score));
 }
 
 void string_builder_add_move_leave(StringBuilder *sb, const Rack *rack,

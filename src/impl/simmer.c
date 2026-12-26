@@ -23,6 +23,7 @@
 #include "../util/io_util.h"
 #include "../util/string_util.h"
 #include "bai.h"
+#include "belief_sim.h"
 #include "census_rollout.h"
 #include "inference.h"
 #include "lamc.h"
@@ -214,6 +215,43 @@ static const MoveList *sim_protect_plays(SimArgs *sim_args, SimCtx *sim_ctx,
   return protected_plays;
 }
 
+// Marks the simmed plays sim_args adjusts (a challenge bonus, or challenged
+// off), each found by its move; a play the sim doesn't hold is left out.
+static void sim_apply_candidate_adjustments(const SimArgs *sim_args,
+                                            const SimResults *sim_results) {
+  const int num_plays = sim_results_get_number_of_plays(sim_results);
+  for (int adjustment_idx = 0;
+       adjustment_idx < sim_args->num_candidate_adjustments; adjustment_idx++) {
+    const SimCandidateAdjustment *adjustment =
+        &sim_args->candidate_adjustments[adjustment_idx];
+    for (int play_idx = 0; play_idx < num_plays; play_idx++) {
+      SimmedPlay *simmed_play =
+          sim_results_get_simmed_play(sim_results, play_idx);
+      if (compare_moves_without_equity(&adjustment->move,
+                                       simmed_play_get_move(simmed_play),
+                                       true) == -1) {
+        simmed_play_set_adjustment(simmed_play, adjustment->score_bonus,
+                                   adjustment->challenged_off);
+        break;
+      }
+    }
+  }
+}
+
+// Whether rack is empty or NULL, or holds no more of any tile than within.
+static bool simmer_rack_is_within(const Rack *rack, const Rack *within) {
+  if (rack == NULL) {
+    return true;
+  }
+  const int dist_size = rack_get_dist_size(rack);
+  for (int ml = 0; ml < dist_size; ml++) {
+    if (rack_get_letter(rack, ml) > rack_get_letter(within, ml)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
               ErrorStack *error_stack) {
   if (!sim_args->move_list || move_list_get_count(sim_args->move_list) == 0) {
@@ -290,21 +328,67 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     (*sim_ctx)->protected_capacity = 0;
   }
 
+  // With -tliminfer, the inference spends the time limit first; the sim
+  // gets what is left, and at least a moment (D47).
+  const double limit_before_inference =
+      sim_args->bai_options.time_limit_seconds;
   uint64_t num_infer_leaves = 0;
   if (sim_args->use_inference) {
+    // A stop during or just after inference (or before a sim drawing from one
+    // inferred earlier starts) returns before the sim resets its results,
+    // which must not then still hold the last sim's. A resumed sim keeps the
+    // results it resumes.
+    if (!sim_args->resume_results) {
+      sim_results_clear(sim_results);
+    }
     if (!sim_args->use_precomputed_inference) {
       Timer inference_timer;
       ctimer_start(&inference_timer);
-      // With no tiles left in the bag the opponent holds every unseen one,
-      // whichever of them they kept, so the rollouts are the same however well
-      // that is inferred, and steering, most of a late inference's work, is
-      // left out.
-      InferenceArgs inference_args = sim_args->inference_args;
-      if (game_get_real_bag_size(sim_args->game) == 0) {
-        inference_args.steer_racks = 0;
+      // The belief networks infer the move where they can: a tile placement
+      // or an exchange, in a game whose moves the inference has.
+      // Tiles the opponent holds from a phony taken off: when the sim's
+      // known opponent tiles are among them, the belief is conditioned on
+      // their keeping them, and the sim draws its racks from it.
+      const InferenceArgs *inference_args = &sim_args->inference_args;
+      const Rack *phony_tiles = player_get_known_rack_from_phonies(
+          game_get_player(sim_args->game,
+                          1 - game_get_player_on_turn_index(sim_args->game)));
+      const Rack *known_kept =
+          phony_tiles != NULL && !rack_is_empty(phony_tiles) &&
+                  simmer_rack_is_within(sim_args->known_opp_rack, phony_tiles)
+              ? phony_tiles
+              : NULL;
+      sim_args->inference_holds_known_opp_rack = false;
+      bool belief_used = false;
+      if (sim_args->belief_sim != NULL && inference_args->use_game_history &&
+          rack_is_empty(inference_args->target_known_rack)) {
+        belief_used = belief_sim_infer(
+            sim_args->belief_sim, inference_args->game_history, sim_args->game,
+            known_kept, sim_args->num_threads, sim_args->seed,
+            inference_args->leave_list_capacity, sim_args->inference_results,
+            sim_args->belief_report);
+        sim_args->inference_holds_known_opp_rack =
+            belief_used && known_kept != NULL;
+      } else if (sim_args->belief_sim != NULL &&
+                 sim_args->belief_record != NULL) {
+        belief_used = belief_sim_infer_record(
+            sim_args->belief_sim, sim_args->belief_record, inference_args->game,
+            sim_args->game, sim_args->num_threads, sim_args->seed,
+            inference_args->leave_list_capacity, sim_args->inference_results,
+            sim_args->belief_report);
       }
-      infer(&inference_args, &((*sim_ctx)->inference_ctx),
-            sim_args->inference_results, error_stack);
+      if (!belief_used) {
+        // With no tiles left in the bag the opponent holds every unseen one,
+        // whichever of them they kept, so the rollouts are the same however
+        // well that is inferred, and steering, most of a late inference's
+        // work, is left out.
+        InferenceArgs unsteered_args = *inference_args;
+        if (game_get_real_bag_size(sim_args->game) == 0) {
+          unsteered_args.steer_racks = 0;
+        }
+        infer(&unsteered_args, &((*sim_ctx)->inference_ctx),
+              sim_args->inference_results, error_stack);
+      }
       inference_results_set_elapsed_seconds(
           sim_args->inference_results,
           ctimer_elapsed_seconds(&inference_timer));
@@ -317,6 +401,15 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     num_infer_leaves =
         stat_get_num_unique_samples(inference_results_get_equity_values(
             sim_args->inference_results, INFERENCE_TYPE_LEAVE));
+    if (sim_args->time_limit_includes_inference && limit_before_inference > 0 &&
+        !sim_args->use_precomputed_inference) {
+      const double time_left =
+          limit_before_inference -
+          inference_results_get_elapsed_seconds(sim_args->inference_results);
+      sim_args->bai_options.time_limit_seconds =
+          time_left > SIM_LAMC_MIN_TIME_LEFT ? time_left
+                                             : SIM_LAMC_MIN_TIME_LEFT;
+    }
   }
 
   // The LAMC gate counts the real bag: the bag object also holds the
@@ -385,7 +478,13 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
 
   // On resume the existing results already carry the rack / known
   // opponent rack they were built with: they keep them, not the (possibly
-  // reconstructed) move list's view.
+  // reconstructed) move list's view. The random variables' reset sets them
+  // before it resets the plays and builds any census, so that the leaves of
+  // the plays shown while it does are this rack's; the inference's leaves
+  // go in before it for the same reason.
+  if (!sim_args->resume_results) {
+    sim_results_set_num_infer_leaves(sim_results, num_infer_leaves);
+  }
   RandomVariablesArgs rv_sim_args = {
       .type = RANDOM_VARIABLES_SIMMED_PLAYS,
       .sim_args = sim_args,
@@ -413,10 +512,8 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
             ? time_left
             : SIM_MIN_TIME_LEFT_AFTER_BUILDS;
   }
+  sim_apply_candidate_adjustments(sim_args, sim_results);
 
-  if (!sim_args->resume_results) {
-    sim_results_set_num_infer_leaves(sim_results, num_infer_leaves);
-  }
   sim_results_set_is_exact(sim_results,
                            bag_is_empty(game_get_bag(sim_args->game)));
   sim_results_set_cutoff(sim_results, sim_args->bai_options.cutoff);
@@ -447,6 +544,7 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     sim_args->seed = original_seed;
     sim_args->bai_options.sample_limit = original_lamc_sample_limit;
   }
+  sim_args->bai_options.time_limit_seconds = limit_before_inference;
 }
 
 void simulate_without_ctx(SimArgs *sim_args, SimResults *sim_results,

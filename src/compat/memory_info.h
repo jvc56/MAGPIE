@@ -54,6 +54,21 @@ enum {
 };
 #endif
 
+// Stack of the thread a cmd_api async command runs on. Natively, a secondary
+// thread's default stack is small (512 KB on macOS, 1 MB on Windows), so the
+// engine's async commands get the 8 MB a command line's main thread has, as
+// virtual address space committed lazily. Emscripten mallocs a thread's whole
+// stack from the wasm heap, so the browser keeps its default (0 asks for it).
+#ifdef __EMSCRIPTEN__
+enum {
+  CMD_API_ASYNC_STACK_BYTES = 0,
+};
+#else
+enum {
+  CMD_API_ASYNC_STACK_BYTES = 8 * 1024 * 1024,
+};
+#endif
+
 // Buckets of a simulation's best-move carry (best_move_carry.h), about 12 KB
 // each, nearly all of it lane bounds: about 12 MB natively. The browser's
 // simulations share the wasm heap with the lexica, so there the carry takes

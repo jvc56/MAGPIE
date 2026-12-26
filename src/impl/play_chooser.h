@@ -1,13 +1,17 @@
 #ifndef PLAY_CHOOSER_H
 #define PLAY_CHOOSER_H
 
+#include "../def/belief_defs.h"
 #include "../ent/game.h"
+#include "../ent/game_history.h"
 #include "../ent/game_timer.h"
 #include "../ent/inference_args.h"
+#include "../ent/inference_carry.h"
 #include "../ent/lamc_args.h"
 #include "../ent/move.h"
 #include "../ent/rlamc_args.h"
 #include "../ent/sim_results.h"
+#include "../ent/thread_control.h"
 #include "../ent/win_pct.h"
 #include "../util/io_util.h"
 #include <stdbool.h>
@@ -159,7 +163,21 @@ typedef struct PlayChooserStrategy {
   bool sim_use_inference;
   bool sim_inference_carry;
   InferenceArgs sim_inference_args;
+  // With sim_use_inference, the belief networks that infer a tile placement
+  // or an exchange of the opponent's in place of sim_inference_args, where
+  // they can (belief_sim.h): in a game whose history the chooser was given
+  // (play_chooser_set_game_history), with tiles left in the bag after the
+  // move. Any other move is inferred as it is without them. NULL: none.
+  // Borrowed.
+  BeliefSim *sim_belief;
   uint64_t seed;
+  // The thread control the searches for the chooser's own play run under,
+  // so that another thread can interrupt them (THREAD_CONTROL_STATUS_
+  // USER_INTERRUPT): the chooser then plays the best play found so far, or
+  // its best static play. Not owned; NULL: each search has its own, which
+  // nothing outside the chooser interrupts. A challenge decision's branches
+  // always run under their own.
+  ThreadControl *thread_control;
 } PlayChooserStrategy;
 
 typedef struct PlayChooser PlayChooser;
@@ -175,6 +193,8 @@ typedef struct PlayChooserBenchmarkStats {
   uint64_t sim_nodes;
   // The sims that inferred from the opponent's play first.
   uint64_t sim_inferences;
+  // The sims whose rollouts the census steered.
+  uint64_t sim_census_rollouts;
   uint64_t peg_calls;
   uint64_t peg_candidate_completions;
   uint64_t peg_candidate_events_dropped;
@@ -268,6 +288,19 @@ void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
 void play_chooser_set_previous_move(PlayChooser *play_chooser,
                                     const Game *game_before_move,
                                     const Move *move);
+
+// Tells a chooser made for one play (the choose command) the game it plays
+// in, for the next play_chooser_choose_move call: game_history, whose last
+// play is the one given to play_chooser_set_previous_move. Its inference of
+// that play then carries over from the opponent's earlier plays as a chooser
+// that lasts the game does: it brings the carry-over in carry up to date
+// from the history, inferring earlier plays again where it has to (see
+// inference_carry.h), and leaves it up to date with this play for the next
+// call. carry, NULL for no carry-over, is used instead of the chooser's own.
+// Both are borrowed until that call returns, which forgets them.
+void play_chooser_set_game_history(PlayChooser *play_chooser,
+                                   GameHistory *game_history,
+                                   InferenceCarry *carry);
 
 // Forgets what the chooser carried over from the opponent's plays. A chooser
 // whose sims infer with carry-over must be told when it is used for another

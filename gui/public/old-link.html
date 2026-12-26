@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MAGPIE</title>
+<!--
+  Served by _redirects at the first browser version's addresses: opens
+  MAGPIEdx at / with the address's query and fragment, so that version's
+  share links (?xsp=, ?xsg=) open in it. That version's service worker,
+  registered under /wasmentry/, is removed on the way.
+-->
+<script>
+(() => {
+  const open = () => location.replace("/" + location.search + location.hash);
+  const workers = navigator.serviceWorker;
+  if (!workers || !workers.getRegistrations) {
+    open();
+    return;
+  }
+  workers.getRegistrations()
+    .then((registrations) => Promise.all(registrations
+      .filter((registration) => registration.scope.includes("/wasmentry/"))
+      .map((registration) => registration.unregister())))
+    .catch(() => {})
+    .then(open);
+})();
+</script>
+</head>
+<body>
+<p>Opening <a href="/">MAGPIE</a>…</p>
+</body>
+</html>

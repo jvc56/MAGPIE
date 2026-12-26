@@ -377,6 +377,13 @@ bool contribute_should_stop(const ContributeState *state);
 // or (cores - 1) to leave the machine usable if it doesn't set one.
 int contribute_get_threads(const ContributeState *state);
 
+// The claimed task's job name, as printed, and its number this run; valid
+// until it is submitted or handed back.
+const char *contribute_get_job_name(const ContributeState *state);
+int contribute_get_task_number(const ContributeState *state);
+// The tasks this run has submitted and had accepted; 0 for no state yet.
+int contribute_get_completed(const ContributeState *state);
+
 // GET /api/worker/artifact?key=<key> -- the previous leave-generation KLV, or
 // any other server-minted artifact. `response` must be destroyed by the
 // caller with chttp_response_destroy on success; the body may be binary

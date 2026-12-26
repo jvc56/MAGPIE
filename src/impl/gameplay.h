@@ -1,6 +1,7 @@
 #ifndef GAMEPLAY_H
 #define GAMEPLAY_H
 
+#include "../def/game_history_defs.h"
 #include "../def/move_defs.h"
 #include "../ent/bag.h"
 #include "../ent/best_move_carry.h"
@@ -52,6 +53,10 @@ void return_rack_to_bag(const Game *game, int player_index);
 // pass leaves the count as it is.
 int bag_letters_after_play(const Bag *bag, const Move *play);
 Equity get_leave_value_for_move(const KLV *klv, const Move *move, Rack *rack);
+// The value to player_index of keeping leave from a rack of tiles_on_rack
+// tiles: the leave's value and its pool shift (see pool_shift.h).
+Equity get_shifted_leave_value(const Game *game, int player_index,
+                               const Rack *leave, int tiles_on_rack);
 // The value to the player of the tiles a play of theirs keeps, with its pool
 // shift (see pool_shift.h), for a play not yet played.
 Equity get_leftover_value_for_move(const Game *game, int player_index,
@@ -94,13 +99,29 @@ void update_deferred_move_into_undo(const MoveUndo *move_undo,
 typedef bool (*GameHistoryCallback)(const GameHistory *game_history,
                                     const Game *game, int event_index,
                                     void *user_data);
+// Validates a move of game_history, played or about to be, in the position in
+// game. Its equity leaves out the pool shift for a history that ignores it
+// (game_history_set_ignores_pool_shift).
+ValidatedMoves *game_history_validate_move(const GameHistory *game_history,
+                                           Game *game, int player_index,
+                                           const char *move_string,
+                                           bool allow_phonies,
+                                           ErrorStack *error_stack);
 void game_replay_history(GameHistory *game_history, Game *game,
                          GameHistoryCallback callback, void *user_data,
                          ErrorStack *error_stack);
 // Event index 0 selects the start; N selects the position after event N.
+// Validating keeps a play's recorded score where the board gives another,
+// as GCG_SCORES_RECORDED does.
 void game_play_n_events(GameHistory *game_history, Game *game,
                         int num_events_to_play, bool validate,
                         ErrorStack *error_stack);
+// game_play_n_events, validating, with a choice of what a play whose
+// recorded score isn't the board's does: kept, or an error.
+void game_play_n_events_validating_scores(GameHistory *game_history, Game *game,
+                                          int num_events_to_play,
+                                          gcg_scores_t scores,
+                                          ErrorStack *error_stack);
 bool game_history_contains_end_rack_penalty_event(
     const GameHistory *game_history);
 
