@@ -2028,18 +2028,6 @@ pub fn TabSettings(tab: EngineTab) -> Element {
     let chips = match tab {
         EngineTab::Moves => rsx! {
             {plays_chip(state, &current)}
-            button {
-                class: "value-chip",
-                r#type: "button",
-                "aria-pressed": current.raw_equity_column,
-                title: if current.raw_equity_column { "The Raw column shows each play's score and its leave's own value, without pool shift or PAT: click to hide it" } else { "Click to show a Raw column: each play's score and its leave's own value, without pool shift or PAT" },
-                onclick: move |_| {
-                    let now = settings.read().raw_equity_column;
-                    settings.write().raw_equity_column = !now;
-                },
-                span { class: "chip-unit", "Raw equity" }
-                span { class: "chip-value", if current.raw_equity_column { "on" } else { "off" } }
-            }
         },
         EngineTab::Sim => rsx! {
             ValueChip {
@@ -2186,37 +2174,42 @@ pub fn TabSettings(tab: EngineTab) -> Element {
     rsx! {
         div { class: "setting-chips", role: "group", "aria-label": "{section.name()} settings",
             {chips}
-            button {
-                class: "more-settings",
-                r#type: "button",
-                "aria-haspopup": "dialog",
-                title: "Every {section.name()} setting, in the Settings window",
-                onclick: move |_| dialog.set(Some(Dialog::Settings(section))),
-                "More"
+            if matches!(tab, EngineTab::Moves | EngineTab::Sim) {
+                crate::play_columns::HiddenColumns { tab }
             }
-            if matches!(tab, EngineTab::Moves | EngineTab::Sim | EngineTab::Solve) {
-                {
-                    let open = *state.filter_shown.read() || !state.move_filter.read().trim().is_empty();
-                    rsx! {
-                        button {
-                            class: "quiet filter-chip",
-                            r#type: "button",
-                            "aria-pressed": open,
-                            title: if open { "Clear the filter and hide it (Escape in the filter)".to_string() } else { filter_title(&state.settings.read()) },
-                            onclick: move |_| if open { state.close_filter() } else { state.open_filter() },
-                            "Filter"
+            span { class: "chips-end",
+                button {
+                    class: "more-settings",
+                    r#type: "button",
+                    "aria-haspopup": "dialog",
+                    title: "Every {section.name()} setting, in the Settings window",
+                    onclick: move |_| dialog.set(Some(Dialog::Settings(section))),
+                    "More"
+                }
+                if matches!(tab, EngineTab::Moves | EngineTab::Sim | EngineTab::Solve) {
+                    {
+                        let open = *state.filter_shown.read() || !state.move_filter.read().trim().is_empty();
+                        rsx! {
+                            button {
+                                class: "quiet filter-chip",
+                                r#type: "button",
+                                "aria-pressed": open,
+                                title: if open { "Clear the filter and hide it (Escape in the filter)".to_string() } else { filter_title(&state.settings.read()) },
+                                onclick: move |_| if open { state.close_filter() } else { state.open_filter() },
+                                "Filter"
+                            }
                         }
                     }
                 }
-            }
-            if tab == EngineTab::Moves {
-                button {
-                    class: "quiet clear-list",
-                    r#type: "button",
-                    disabled: state.choices.read().is_empty(),
-                    title: crate::shortcuts::keys_in_text("Empty the move list; Generate (Ctrl+G) lists the moves again"),
-                    onclick: move |_| state.clear_moves(),
-                    "Clear list"
+                if tab == EngineTab::Moves {
+                    button {
+                        class: "quiet clear-list",
+                        r#type: "button",
+                        disabled: state.choices.read().is_empty(),
+                        title: crate::shortcuts::keys_in_text("Empty the move list; Generate (Ctrl+G) lists the moves again"),
+                        onclick: move |_| state.clear_moves(),
+                        "Clear list"
+                    }
                 }
             }
         }

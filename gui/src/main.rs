@@ -33,6 +33,7 @@ mod peg_table;
 mod persist;
 mod platform;
 mod play;
+mod play_columns;
 mod report;
 mod review;
 mod score_edit;

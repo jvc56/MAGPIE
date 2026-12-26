@@ -50,6 +50,7 @@ pub fn App() -> Element {
         }
     });
     use_hook(move || crate::entry::run_tile_drag(state));
+    use_hook(move || crate::play_columns::run_column_drag(state));
     use_hook(move || crate::layout::run_dock(state));
     use_hook(move || crate::shortcuts::run_shortcuts(state));
     // The shortcuts' keys, again whenever the settings change them.

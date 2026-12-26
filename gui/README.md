@@ -473,7 +473,11 @@ Simulation ▸ Order the plays by orders them by win % or equity instead,
 and BU in Settings ▸ Move generation ▸ Columns shown (off at first) adds
 it as a column, a percentage with its margin. Columns shown has every
 column of the Sim list but the play's: It, and each ply's score (PnS)
-and bingo chance (PnB), which it hides apart, among them. Its bar's Sim to button
+and bingo chance (PnB), which it hides apart, among them. A heading
+dragged (assets/column-drag.js) or its right-click menu moves a column of
+the Moves and Sim lists, which share one order, or hides it; the hidden
+ones are listed under the lists, to show again (src/play_columns.rs).
+Under the Sim tab, the plays picked have a bar whose Sim to button
 sims the plays selected on to the iterations a play Settings ▸ Simulation
 ▸ Sim selected plays to says (10,000), taking them in turn; when one of
 them has that many already, the button offers the least multiple of it past

@@ -430,11 +430,20 @@ adjustment. Val and PAT show in the Sim tab too, and for the opening
 book's plays; they are left out in a game against MAGPIE, which hides the
 equities, and in the endgame, where the endgame adjustment takes their
 place. Click a column heading to sort by it, high to low; click it again
-to reverse the order. **Settings ▸ Move generation ▸ Columns shown** hides
-any of these but the play, in the Moves and Sim lists both, and shows Raw
-(the score and the leave's own value, without pool shift or PAT). It has
-the Sim list's own columns too: BU, It, and each ply's score (PnS) and
-bingo chance (PnB), which it hides apart.
+to reverse the order.
+
+**Arranging the columns.** Drag a column's heading to move the column: a
+line shows where it will go, and Escape puts it back. Right-click a
+heading to move its column left or right, or to hide it. With the focus on
+a heading, ← and → move its column and Delete hides it. The Moves and Sim
+lists share one order. The play's column can move but always shows, and a
+sim's ply columns move and hide together. **Hidden columns**, under the
+list, has a button for each hidden column, which shows it again where it
+was; Raw (the score and the leave's own value, without pool shift or PAT)
+is there at first. **Reset columns**, there once you change anything, puts
+back the first order and the columns shown at first. **Settings ▸ Move
+generation ▸ Columns shown** has a box for each column too, and can hide
+the plies' scores (PnS) and bingo chances (PnB) apart.
 
 - **Plays** sets how many plays are listed. Settings ▸ Move generation
   can list a different number depending on how many tiles are in the bag.

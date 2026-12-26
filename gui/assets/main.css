@@ -2575,8 +2575,15 @@ button.value-chip:hover {
   white-space: nowrap;
 }
 
-.setting-chips .more-settings {
+/* More and what follows it: at the row's end, together when it wraps. */
+.setting-chips .chips-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin-left: auto;
+}
+
+.setting-chips .more-settings {
   border: none;
   background: none;
   font-size: 12px;
@@ -2628,6 +2635,27 @@ td.ply {
 
 .ply-owner-1 {
   color: var(--owner-1-text);
+}
+
+/* The Moves and Sim lists' hidden columns, each a click from showing. */
+.hidden-columns {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.menu-list.column-menu {
+  min-width: 180px;
+}
+
+.column-menu button:disabled {
+  opacity: 0.45;
+}
+
+.setting-chips .reset-columns {
+  min-height: 26px;
+  font-size: 12px;
 }
 
 .setting-chips .clear-list {
@@ -2873,6 +2901,19 @@ tbody tr.played td:first-child {
 .analysis-results table.choices th.col-rank + th,
 .analysis-results table.choices th.col-status + th {
   padding-left: calc(var(--column-gap, 12px) / 2 + 5px);
+}
+
+/* With another column before the play, the dot has room of its own. */
+.analysis-results table.choices .own-dot {
+  padding-left: calc(var(--column-gap, 12px) / 2 + 8px);
+}
+
+.analysis-results table.choices .own-dot:first-child {
+  padding-left: 14px;
+}
+
+.choices td.own-dot .played-dot {
+  left: 2px;
 }
 
 .choices td.lead-cell .played-dot {
@@ -4674,6 +4715,45 @@ button.rack-tile {
   display: none;
 }
 
+/* A column dragged by its heading (column-drag.js): a veil over it, its name
+   by the pointer, and .drag-caret where it would go. */
+.column-veil {
+  position: fixed;
+  z-index: 998;
+  pointer-events: none;
+  background: var(--panel);
+  opacity: 0.6;
+}
+
+.column-ghost {
+  position: fixed;
+  z-index: 1000;
+  padding: 4px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 13px;
+  pointer-events: none;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.column-ghost.off {
+  opacity: 0.5;
+}
+
+.column-veil[hidden],
+.column-ghost[hidden] {
+  display: none;
+}
+
+.choices th[data-column] {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  outline-offset: -2px;
+}
+
 .drag-highlight {
   position: fixed;
   z-index: 999;
@@ -4683,7 +4763,9 @@ button.rack-tile {
 }
 
 body.tile-dragging,
-body.tile-dragging * {
+body.tile-dragging *,
+body.column-dragging,
+body.column-dragging * {
   cursor: grabbing !important;
   user-select: none;
 }

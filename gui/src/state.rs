@@ -798,6 +798,9 @@ pub struct Settings {
     pub raw_equity_column: bool,
     /// Which of the Moves and Sim lists' usual columns show.
     pub play_columns: PlayColumns,
+    /// Those lists' columns in the user's order (play_columns.rs, whose
+    /// `play_column_order()` has every column).
+    pub play_column_order: Vec<crate::play_columns::PlayColumn>,
     /// Whether the history shows each play's rack under it.
     pub history_racks: bool,
     /// Whether, in a game against MAGPIE, the history shows MAGPIE's
@@ -1530,6 +1533,7 @@ impl Default for Settings {
             report_width: DEFAULT_REPORT_WIDTH,
             raw_equity_column: false,
             play_columns: PlayColumns::default(),
+            play_column_order: crate::play_columns::PlayColumn::ALL.to_vec(),
             history_racks: false,
             magpie_racks: false,
             history_scores: true,

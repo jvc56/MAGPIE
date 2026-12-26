@@ -3,6 +3,7 @@ use crate::bonus::{BonusBadge, BonusSteps};
 use crate::carry_chart::CarriedPlay;
 use crate::components::peg_outcomes::PegOutcomesView;
 use crate::peg_table::{peg_tiers, tier_heading, PegSort};
+use crate::play_columns::{ColumnHeading, ColumnMenu, PlayColumn};
 use crate::state::{AnalysisKind, AppState, EndgameChoice, SimSort};
 use crate::tabs::EngineTab;
 use dioxus::html::input_data::MouseButton;
@@ -108,6 +109,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     // The pre-endgame table's order: the engine's ranking in its tiers, or
     // a column's, and whether it runs high to low.
     let peg_sort = use_signal(|| (PegSort::Rank, false));
+    // The right-click menu open on a heading: where, and its column.
+    let mut column_menu = use_signal(|| None::<(f64, f64, PlayColumn)>);
     // The Moves and Sim tables' orders, each its own: by rank at first, or
     // by a column's values.
     let moves_sort = use_signal(|| (PlaySort::Rank, false));
@@ -220,7 +223,6 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let plain = plays_tab && !solved && !pre_endgame;
     // Threats list the opponent's plays: their rank, the play and its score.
     let threats_tab = tab == EngineTab::Threats;
-    // The columns of the table, for a row opened under another to span.
     let hide_ranks = playing && plain;
     // Settings ▸ Analysis ▸ Hide the plays' scores, against MAGPIE.
     let hide_scores = hide_ranks && state.settings.read().magpie_hide_scores;
@@ -231,22 +233,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         crate::state::PlayColumns::default()
     };
-    let show_rank = plain && !playing && shown.rank;
-    let show_value = show_parts && shown.leave_value;
-    let show_pat = show_parts && shown.pat;
-    // The usual columns hidden, beyond those a game against MAGPIE hides.
-    let hidden = usize::from(!shown.rank && !hide_ranks)
-        + usize::from(!shown.score && !hide_scores)
-        + usize::from(!shown.leave)
-        + usize::from(!shown.equity && !hide_ranks)
-        + usize::from(!shown.win);
-    let columns = if pre_endgame {
-        5 + usize::from(peg_spreads)
-    } else {
-        (6 + line_cols + usize::from(show_value) + usize::from(show_pat) + usize::from(show_raw))
-            .saturating_sub(2 * usize::from(hide_ranks) + usize::from(hide_scores) + hidden)
-            .max(1)
-    };
+    // The columns of a pre-endgame's table, for a row under another to span.
+    let peg_columns = 5 + usize::from(peg_spreads);
     let picked_count = choices
         .iter()
         .enumerate()
@@ -325,10 +313,121 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     };
     // Each ply's columns: its mean score and bingo chance, either hidden.
     let (ply_scores, ply_bingos) = (shown.ply_scores, shown.ply_bingos);
-    let ply_span = columns
-        + usize::from(show_iterations)
-        + usize::from(show_utility)
-        + (usize::from(ply_scores) + usize::from(ply_bingos)) * ply_count;
+    // The columns the plays have here, in the user's order for the Moves and
+    // Sim lists (play_columns.rs). The endgame's, the pre-endgame's and the
+    // threats' tables have columns of their own, in a fixed order.
+    let order_of_columns = if plain {
+        settings.play_column_order()
+    } else {
+        PlayColumn::ALL.to_vec()
+    };
+    let play_columns: Vec<PlayColumn> = order_of_columns
+        .into_iter()
+        .filter(|column| match column {
+            PlayColumn::Rank => plain && !playing && shown.rank,
+            PlayColumn::Play => true,
+            PlayColumn::Score => !hide_scores && shown.score,
+            PlayColumn::Leave => shown.leave,
+            PlayColumn::LeaveValue => show_parts && shown.leave_value,
+            PlayColumn::Pat => show_parts && shown.pat,
+            PlayColumn::RawEquity => show_raw,
+            PlayColumn::Equity => !playing && shown.equity,
+            PlayColumn::Win => simulated && shown.win,
+            PlayColumn::Utility => show_utility,
+            PlayColumn::Iterations => show_iterations,
+            PlayColumn::Plies => ply_count > 0 && (ply_scores || ply_bingos),
+        })
+        .collect();
+    // The rank just before the play makes room between them for the played
+    // move's dot, which is otherwise the play's.
+    let rank_leads = play_columns
+        .windows(2)
+        .any(|pair| pair == [PlayColumn::Rank, PlayColumn::Play]);
+    let ply_span = play_columns
+        .iter()
+        .map(|column| match column {
+            PlayColumn::Plies => (usize::from(ply_scores) + usize::from(ply_bingos)) * ply_count,
+            _ => 1,
+        })
+        .sum::<usize>();
+    let fixed_table = pre_endgame || solved || threats_tab;
+    // With no rank just before it, the dot is the play's: not against
+    // MAGPIE, which marks none.
+    let own_dot = !(fixed_table || rank_leads || (plain && playing));
+    // A heading of theirs: short, to leave the columns room; its full name
+    // shows on hover.
+    let heading_columns = play_columns.clone();
+    let play_heading = move |column: PlayColumn| -> Element {
+        let columns = heading_columns.clone();
+        if column == PlayColumn::Plies {
+            return rsx! {
+                for ply in 0..ply_count {
+                    Fragment { key: "s{ply}",
+                        if ply_scores {
+                            ColumnHeading {
+                                column,
+                                columns: columns.clone(),
+                                menu: column_menu,
+                                class: "num col-ply ply-owner-{ply_owner(ply, mover)}",
+                                title: "Ply {ply + 1} average score: {ply_title(ply)}",
+                                focusable: ply == 0,
+                                "P{ply + 1}S"
+                            }
+                        }
+                        if ply_bingos {
+                            ColumnHeading {
+                                column,
+                                columns: columns.clone(),
+                                menu: column_menu,
+                                class: "num col-ply ply-owner-{ply_owner(ply, mover)}",
+                                title: "Ply {ply + 1} bingo percentage: {ply_title(ply)}",
+                                focusable: ply == 0 && !ply_scores,
+                                "P{ply + 1}B"
+                            }
+                        }
+                    }
+                }
+            };
+        }
+        let (class, title) = match column {
+            PlayColumn::Rank if rank_leads => ("num col-rank", "Rank"),
+            PlayColumn::Rank => ("num", "Rank"),
+            PlayColumn::Score => ("num col-score", "Score"),
+            PlayColumn::Leave => ("num col-leave", "Leave"),
+            PlayColumn::LeaveValue => ("num col-part", "Leave value: what the tiles kept are worth, with its pool shift, if any"),
+            PlayColumn::Pat => ("num col-part", "PAT: the positional adjustment for what the play opens or blocks on the board"),
+            PlayColumn::RawEquity => ("num col-part", "Raw equity: the score and the leave's own value, without pool shift or PAT"),
+            PlayColumn::Equity => ("num col-equity", "Equity"),
+            PlayColumn::Win => ("num col-win", "Win percentage"),
+            PlayColumn::Utility => ("num col-utility", "Blended utility: win % blended with spread, which the sim ranks the plays by"),
+            PlayColumn::Iterations => ("num col-iters", "Iterations: how many rollouts each play got"),
+            PlayColumn::Play if own_dot => ("own-dot", "Play"),
+            PlayColumn::Play | PlayColumn::Plies => ("", "Play"),
+        };
+        let sorts_by = play_sort_of(column);
+        rsx! {
+            ColumnHeading {
+                column,
+                columns,
+                menu: column_menu,
+                class,
+                title,
+                sorted: sorts_by.map(|sorts_by| sort_order(sorts_by, *play_sort.read())),
+                focusable: sorts_by.is_none(),
+                if let Some(sorts_by) = sorts_by {
+                    SortButton {
+                        label: column.label(),
+                        column: sorts_by,
+                        sort: play_sort,
+                        high_first: sorts_by != PlaySort::Rank,
+                        no_arrow: *play_sort.read() == (PlaySort::Rank, false),
+                    }
+                } else {
+                    {column.label()}
+                }
+            }
+        }
+    };
     // The sim's own plies, which the settings may have changed since.
     let sim_plies = match if num_plies > 0 {
         num_plies as u32
@@ -737,68 +836,26 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                     SortHeader { label: "Spread", column: PegSort::Spread, sort: peg_sort, class: "num", title: "Average spread over the draw orders", high_first: true, no_arrow: true }
                                 }
                                 th { class: "wtl-col", title: "Draw orders won, tied, and lost", "W–T–L" }
-                            } else {
-                            if show_rank {
-                                SortHeader { label: "#", column: PlaySort::Rank, sort: play_sort, class: "num col-rank", title: "Rank", no_arrow: *play_sort.read() == (PlaySort::Rank, false) }
-                            } else if threats_tab {
-                                th { class: "num col-rank", title: "Rank", "#" }
-                            } else if solved {
-                                th { class: "col-status", "aria-label": "Solved", title: "Whether each line is solved" }
-                            }
-                            th { "Play" }
-                            if solved {
+                            } else if fixed_table {
+                                if threats_tab {
+                                    th { class: "num col-rank", title: "Rank", "#" }
+                                } else {
+                                    th { class: "col-status", "aria-label": "Solved", title: "Whether each line is solved" }
+                                }
+                                th { "Play" }
                                 th { class: "num col-score", "Score" }
-                                th { class: "num", title: "The spread for the player to move at the end of the line", "Spread" }
-                                th { class: "num", title: "The points of spread the player to move gains by the end of the line", "Value" }
-                                th { class: "num", title: "How many moves deep the search that valued the line went", "Depth" }
-                                if line_cols > 0 {
-                                    th { colspan: "{line_cols}", title: "The best replies, one move a column", "Line" }
-                                }
-                            } else if threats_tab {
-                                th { class: "num col-score", "Score" }
-                            } else {
-                                // Short headings, to leave the columns room;
-                                // the full names show on hover.
-                                if !hide_scores && shown.score {
-                                    SortHeader { label: "Sc", column: PlaySort::Score, sort: play_sort, class: "num col-score", title: "Score", high_first: true }
-                                }
-                                if shown.leave {
-                                    th { class: "num col-leave", title: "Leave", "Lv" }
-                                }
-                                if show_value {
-                                    SortHeader { label: "Val", column: PlaySort::LeaveValue, sort: play_sort, class: "num col-part", title: "Leave value: what the tiles kept are worth, with its pool shift, if any", high_first: true }
-                                }
-                                if show_pat {
-                                    SortHeader { label: "PAT", column: PlaySort::Pat, sort: play_sort, class: "num col-part", title: "PAT: the positional adjustment for what the play opens or blocks on the board", high_first: true }
-                                }
-                                if show_raw {
-                                    SortHeader { label: "Raw", column: PlaySort::RawEquity, sort: play_sort, class: "num col-part", title: "Raw equity: the score and the leave's own value, without pool shift or PAT", high_first: true }
-                                }
-                                if !playing && shown.equity {
-                                    SortHeader { label: "Eq", column: PlaySort::Equity, sort: play_sort, class: "num col-equity", title: "Equity", high_first: true }
-                                }
-                                if simulated && shown.win {
-                                    SortHeader { label: "W%", column: PlaySort::Win, sort: play_sort, class: "num col-win", title: "Win percentage", high_first: true }
-                                } else if !playing && shown.win {
-                                    th { class: "num col-win" }
-                                }
-                                if show_utility {
-                                    SortHeader { label: "BU", column: PlaySort::Utility, sort: play_sort, class: "num col-utility", title: "Blended utility: win % blended with spread, which the sim ranks the plays by", high_first: true }
-                                }
-                                if show_iterations {
-                                    th { class: "num col-iters", title: "Iterations: how many rollouts each play got", "It" }
-                                }
-                                for ply in 0..ply_count {
-                                    Fragment { key: "s{ply}",
-                                        if ply_scores {
-                                            th { class: "num col-ply ply-owner-{ply_owner(ply, mover)}", title: "Ply {ply + 1} average score: {ply_title(ply)}", "P{ply + 1}S" }
-                                        }
-                                        if ply_bingos {
-                                            th { class: "num col-ply ply-owner-{ply_owner(ply, mover)}", title: "Ply {ply + 1} bingo percentage: {ply_title(ply)}", "P{ply + 1}B" }
-                                        }
+                                if solved {
+                                    th { class: "num", title: "The spread for the player to move at the end of the line", "Spread" }
+                                    th { class: "num", title: "The points of spread the player to move gains by the end of the line", "Value" }
+                                    th { class: "num", title: "How many moves deep the search that valued the line went", "Depth" }
+                                    if line_cols > 0 {
+                                        th { colspan: "{line_cols}", title: "The best replies, one move a column", "Line" }
                                     }
                                 }
-                            }
+                            } else {
+                                for column in play_columns.iter().copied() {
+                                    Fragment { key: "{column.key()}", {play_heading(column)} }
+                                }
                             }
                         }
                     }
@@ -806,7 +863,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                     tbody { key: "tier-{tier_index}",
                         if let Some(depth) = tier {
                             tr { class: "tier-row",
-                                td { colspan: "{columns}", "{tier_heading(depth, peg_depth)}" }
+                                td { colspan: "{peg_columns}", "{tier_heading(depth, peg_depth)}" }
                             }
                         }
                         for index in indices {
@@ -894,6 +951,126 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                     None => Some("—".to_string()),
                                     _ => None,
                                 };
+                                // The play's cell in a column. In a pre-endgame's, an
+                                // endgame's and the threats' tables, a few of these stand
+                                // beside the table's own.
+                                let cell = |column: PlayColumn| -> Element { match column {
+                                    PlayColumn::Rank => rsx! {
+                                        td { class: if rank_leads || fixed_table { "num muted rank-cell lead-cell" } else { "num muted rank-cell" },
+                                            "{rank_cell}"
+                                            if played && (rank_leads || fixed_table) {
+                                                span { class: "played-dot", title: "The move played", "aria-label": "Played" }
+                                            }
+                                        }
+                                    },
+                                    PlayColumn::Play => rsx! {
+                                        td { class: if own_dot { "mono play-cell own-dot" } else { "mono play-cell" },
+                                            div { class: if bonus_count > 0 { "play-line with-bonus" } else { "play-line" },
+                                                if let Some(rank) = &rank {
+                                                    span { class: "rank muted small", "{rank}" }
+                                                }
+                                                // With no rank column, the dot is the play's.
+                                                if played && own_dot {
+                                                    span { class: "played-dot", title: "The move played", "aria-label": "Played" }
+                                                }
+                                                span { class: "play-text",
+                                                    "{choice.mv.text}"
+                                                    if !phonies_unmarked && state.is_phony(&choice.mv.ucgi) {
+                                                        span { class: "phony-mark", title: "This play forms a word not in {lexicon}", "*" }
+                                                    }
+                                                    if challenged_off {
+                                                        span {
+                                                            class: "off-chip small",
+                                                            title: "Challenged off",
+                                                            "off"
+                                                        }
+                                                    }
+                                                }
+                                                if bonus_count > 0 && bonus_points > 0 {
+                                                    BonusBadge { total: bonus_count * bonus_points }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    PlayColumn::Score => rsx! {
+                                        td { class: "num", "{score}" }
+                                    },
+                                    PlayColumn::Leave => rsx! {
+                                        td { class: "num mono",
+                                            "{leave}"
+                                        }
+                                    },
+                                    PlayColumn::LeaveValue => rsx! {
+                                        td { class: "num col-part",
+                                            if let Some(value) = choice.mv.leave_value { "{value:+.1}" }
+                                        }
+                                    },
+                                    PlayColumn::Pat => rsx! {
+                                        td { class: "num col-part",
+                                            if let Some(pat) = choice.mv.pat { "{pat:+.1}" }
+                                        }
+                                    },
+                                    PlayColumn::RawEquity => rsx! {
+                                        td { class: "num col-part",
+                                            if let Some(raw) = choice.mv.raw_equity { "{raw + f64::from(bonus):.1}" }
+                                        }
+                                    },
+                                    PlayColumn::Equity => rsx! {
+                                        td { class: "num", title: if choice.sim_equity.is_some() { margin_title("Sim equity") } else { String::new() },
+                                            "{valuation:.1}"
+                                            if choice.sim_equity.is_some() {
+                                                small { class: "margin", "{margin(choice.equity_error)}" }
+                                            }
+                                        }
+                                    },
+                                    PlayColumn::Win => rsx! {
+                                        td { class: "num strong", title: if choice.win_pct.is_some() { margin_title("Win %") } else { String::new() },
+                                            if let Some(win) = choice.win_pct { "{win:.2}%" }
+                                            if choice.win_pct.is_some() {
+                                                small { class: "margin", "{margin(choice.win_error)}" }
+                                            }
+                                        }
+                                    },
+                                    PlayColumn::Utility => rsx! {
+                                        td { class: "num", title: margin_title("Blended utility"),
+                                            if let Some(utility) = choice.utility { "{utility:.2}" }
+                                            if choice.utility.is_some() {
+                                                small { class: "margin", "{margin(choice.utility_error)}" }
+                                            }
+                                        }
+                                    },
+                                    PlayColumn::Iterations => rsx! {
+                                        td { class: "num muted iters", title: "{choice.rollouts} iterations", "{short_count(choice.rollouts)}" }
+                                    },
+                                    PlayColumn::Plies => rsx! {
+                                        for ply in 0..ply_count {
+                                            {
+                                                let stat = choice.plies.get(ply);
+                                                rsx! {
+                                                    Fragment { key: "s{ply}",
+                                                        if ply_scores {
+                                                            td { class: "num ply", title: margin_title("Average score"),
+                                                                if let Some(stat) = stat {
+                                                                    "{stat.score:.1}"
+                                                                    small { class: "margin", "{margin(Some(stat.score_error))}" }
+                                                                }
+                                                            }
+                                                        }
+                                                        if ply_bingos {
+                                                            td { class: "num muted ply", title: margin_title("Bingo percentage"),
+                                                                if let Some(stat) = stat {
+                                                                    "{stat.bingo:.1}%"
+                                                                    small { class: "margin", "{margin(Some(stat.bingo_error))}" }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                } };
+                                let cell = &cell;
                                 rsx! {
                                     tr {
                                         key: "{index}-{choice.mv.ucgi}",
@@ -1027,16 +1204,15 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                             state.clear_draft();
                                             move_text.set(ucgi.clone());
                                         },
-                                        // The rank, or an endgame line's state, and
-                                        // between it and the play a dot for the
-                                        // move played.
-                                        if show_rank || peg_row || threats_tab {
-                                            td { class: "num muted rank-cell lead-cell",
-                                                "{rank_cell}"
-                                                if played {
-                                                    span { class: "played-dot", title: "The move played", "aria-label": "Played" }
-                                                }
+                                        // In the tables with columns of their own, the rank
+                                        // or an endgame line's state, and between it and the
+                                        // play a dot for the move played.
+                                        if !fixed_table {
+                                            for column in play_columns.iter().copied() {
+                                                Fragment { key: "{column.key()}", {cell(column)} }
                                             }
+                                        } else if peg_row || threats_tab {
+                                            {cell(PlayColumn::Rank)}
                                         } else if solved {
                                             td { class: "status-cell lead-cell",
                                                 match choice.endgame.as_ref().map(|endgame| endgame.provisional) {
@@ -1060,35 +1236,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 }
                                             }
                                         }
-                                        td { class: "mono play-cell",
-                                            div { class: if bonus_count > 0 { "play-line with-bonus" } else { "play-line" },
-                                                if let Some(rank) = rank {
-                                                    span { class: "rank muted small", "{rank}" }
-                                                }
-                                                // With no rank column, the dot is the play's.
-                                                if played && !((plain && (playing || show_rank)) || peg_row || threats_tab || solved) {
-                                                    span { class: "played-dot", title: "The move played", "aria-label": "Played" }
-                                                }
-                                                span { class: "play-text",
-                                                    "{choice.mv.text}"
-                                                    if !phonies_unmarked && state.is_phony(&choice.mv.ucgi) {
-                                                        span { class: "phony-mark", title: "This play forms a word not in {lexicon}", "*" }
-                                                    }
-                                                    if challenged_off {
-                                                        span {
-                                                            class: "off-chip small",
-                                                            title: "Challenged off",
-                                                            "off"
-                                                        }
-                                                    }
-                                                }
-                                                if bonus_count > 0 && bonus_points > 0 {
-                                                    BonusBadge { total: bonus_count * bonus_points }
-                                                }
-                                            }
-                                        }
-                                        if !hide_scores && shown.score {
-                                            td { class: "num", "{score}" }
+                                        if fixed_table {
+                                            {cell(PlayColumn::Play)}
+                                            {cell(PlayColumn::Score)}
                                         }
                                         if let Some(peg) = &choice.peg {
                                             td { class: "num strong",
@@ -1140,78 +1290,10 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                     }
                                                 }
                                             }
-                                        } else if !threats_tab {
-                                            if shown.leave {
-                                                td { class: "num mono",
-                                                    "{leave}"
-                                                }
-                                            }
-                                            if show_value {
-                                                td { class: "num col-part",
-                                                    if let Some(value) = choice.mv.leave_value { "{value:+.1}" }
-                                                }
-                                            }
-                                            if show_pat {
-                                                td { class: "num col-part",
-                                                    if let Some(pat) = choice.mv.pat { "{pat:+.1}" }
-                                                }
-                                            }
-                                            if show_raw {
-                                                td { class: "num col-part",
-                                                    if let Some(raw) = choice.mv.raw_equity { "{raw + f64::from(bonus):.1}" }
-                                                }
-                                            }
-                                            if !playing && shown.equity {
-                                                td { class: "num", title: if choice.sim_equity.is_some() { margin_title("Sim equity") } else { String::new() },
-                                                    "{valuation:.1}"
-                                                    if choice.sim_equity.is_some() {
-                                                        small { class: "margin", "{margin(choice.equity_error)}" }
-                                                    }
-                                                }
-                                            }
-                                            if (!playing || choice.win_pct.is_some()) && shown.win {
-                                                td { class: "num strong", title: if choice.win_pct.is_some() { margin_title("Win %") } else { String::new() },
-                                                    if let Some(win) = choice.win_pct { "{win:.2}%" }
-                                                    if choice.win_pct.is_some() {
-                                                        small { class: "margin", "{margin(choice.win_error)}" }
-                                                    }
-                                                }
-                                            }
-                                            if show_utility {
-                                                td { class: "num", title: margin_title("Blended utility"),
-                                                    if let Some(utility) = choice.utility { "{utility:.2}" }
-                                                    if choice.utility.is_some() {
-                                                        small { class: "margin", "{margin(choice.utility_error)}" }
-                                                    }
-                                                }
-                                            }
-                                            if show_iterations {
-                                                td { class: "num muted iters", title: "{choice.rollouts} iterations", "{short_count(choice.rollouts)}" }
-                                            }
-                                            for ply in 0..ply_count {
-                                                {
-                                                    let stat = choice.plies.get(ply);
-                                                    rsx! {
-                                                        Fragment { key: "s{ply}",
-                                                            if ply_scores {
-                                                                td { class: "num ply", title: margin_title("Average score"),
-                                                                    if let Some(stat) = stat {
-                                                                        "{stat.score:.1}"
-                                                                        small { class: "margin", "{margin(Some(stat.score_error))}" }
-                                                                    }
-                                                                }
-                                                            }
-                                                            if ply_bingos {
-                                                                td { class: "num muted ply", title: margin_title("Bingo percentage"),
-                                                                    if let Some(stat) = stat {
-                                                                        "{stat.bingo:.1}%"
-                                                                        small { class: "margin", "{margin(Some(stat.bingo_error))}" }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
+                                        } else if fixed_table && !threats_tab {
+                                            // A play among an endgame's lines that has none.
+                                            for column in play_columns.iter().copied().filter(|column| !matches!(column, PlayColumn::Play | PlayColumn::Score)) {
+                                                Fragment { key: "{column.key()}", {cell(column)} }
                                             }
                                         }
                                     }
@@ -1253,7 +1335,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                             EndgameStepRows { first: line_first, index, line, exact, provisional, start_spread, line_cols }
                                         } else if peg_row {
                                             tr { class: "line-row",
-                                                td { colspan: "{columns}",
+                                                td { colspan: "{peg_columns}",
                                                     // Keyed by its move, which it fetches once: a key
                                                     // counts only on a list's items.
                                                     for move_text in std::iter::once(draws_text) {
@@ -1345,6 +1427,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
             }
         }
         {status_strip}
+        if let Some((x, y, column)) = *column_menu.read() {
+            ColumnMenu { x, y, column, columns: play_columns.clone(), onclose: move |()| column_menu.set(None) }
+        }
         if let Some((x, y)) = *menu.read() {
             PicksMenu {
                 x,
@@ -1392,34 +1477,51 @@ pub(crate) fn SortHeader<T: Copy + PartialEq + 'static>(
     #[props(default)]
     no_arrow: bool,
 ) -> Element {
+    rsx! {
+        th { class: "{class}", title: "{title}", "aria-sort": sort_order(column, *sort.read()),
+            SortButton { label, column, sort, high_first, no_arrow }
+        }
+    }
+}
+
+/// How a column is sorted, for its heading's `aria-sort`.
+fn sort_order<T: PartialEq>(column: T, (sorted, descending): (T, bool)) -> &'static str {
+    match (sorted == column, descending) {
+        (false, _) => "none",
+        (true, true) => "descending",
+        (true, false) => "ascending",
+    }
+}
+
+/// The button of a sorting heading.
+#[component]
+fn SortButton<T: Copy + PartialEq + 'static>(
+    label: &'static str,
+    column: T,
+    sort: Signal<(T, bool)>,
+    high_first: bool,
+    no_arrow: bool,
+) -> Element {
     let (sorted, descending) = *sort.read();
-    let active = sorted == column;
-    let arrow = match (active, descending) {
+    let arrow = match (sorted == column, descending) {
         _ if no_arrow => "",
         (false, _) => "",
         (true, true) => " ▾",
         (true, false) => " ▴",
     };
-    let order = match (active, descending) {
-        (false, _) => "none",
-        (true, true) => "descending",
-        (true, false) => "ascending",
-    };
     rsx! {
-        th { class: "{class}", title: "{title}", "aria-sort": "{order}",
-            button {
-                class: "sort-header",
-                onclick: move |_| {
-                    let (sorted, descending) = *sort.read();
-                    let next = if sorted == column {
-                        (column, !descending)
-                    } else {
-                        (column, high_first)
-                    };
-                    sort.set(next);
-                },
-                "{label}{arrow}"
-            }
+        button {
+            class: "sort-header",
+            onclick: move |_| {
+                let (sorted, descending) = *sort.read();
+                let next = if sorted == column {
+                    (column, !descending)
+                } else {
+                    (column, high_first)
+                };
+                sort.set(next);
+            },
+            "{label}{arrow}"
         }
     }
 }
@@ -1443,6 +1545,21 @@ enum PlaySort {
     LeaveValue,
     Pat,
     RawEquity,
+}
+
+/// What a column of the Moves and Sim lists sorts them by, if it does.
+fn play_sort_of(column: PlayColumn) -> Option<PlaySort> {
+    match column {
+        PlayColumn::Rank => Some(PlaySort::Rank),
+        PlayColumn::Score => Some(PlaySort::Score),
+        PlayColumn::LeaveValue => Some(PlaySort::LeaveValue),
+        PlayColumn::Pat => Some(PlaySort::Pat),
+        PlayColumn::RawEquity => Some(PlaySort::RawEquity),
+        PlayColumn::Equity => Some(PlaySort::Equity),
+        PlayColumn::Win => Some(PlaySort::Win),
+        PlayColumn::Utility => Some(PlaySort::Utility),
+        PlayColumn::Play | PlayColumn::Leave | PlayColumn::Iterations | PlayColumn::Plies => None,
+    }
 }
 
 /// The Sim table's order for Settings ▸ Simulation's Order the plays by:
