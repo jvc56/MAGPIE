@@ -505,7 +505,7 @@ impl AppState {
             // needs.
             let rack = record
                 .position(at)
-                .map(|position| position.racks[position.on_turn].concat())
+                .map(|position| position.rack_text(position.on_turn))
                 .unwrap_or_default();
             let rack = if rack.is_empty() {
                 self.typed_rack_at(at)

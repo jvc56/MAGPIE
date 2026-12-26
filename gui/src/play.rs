@@ -568,7 +568,7 @@ impl AppState {
         let request = AnalysisRequest::Challenge(ChallengeParams {
             mv: mv.clone(),
             seconds: 0,
-            rack: Some(position.racks[session.human].concat()),
+            rack: Some(position.rack_text(session.human)),
             options: Default::default(),
         });
         self.stop_analysis();
@@ -846,7 +846,7 @@ impl AppState {
         let Ok(position) = record.position(at) else {
             return;
         };
-        let rack = position.racks[session.computer()].concat();
+        let rack = position.rack_text(session.computer());
         let bag = self.distribution.read().as_ref().map(|distribution| {
             let unseen: u32 = distribution
                 .unseen(&position, &split_letters(&rack))

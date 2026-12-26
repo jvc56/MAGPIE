@@ -2744,7 +2744,7 @@ impl AppState {
                 return rack;
             }
         }
-        position.racks[player].concat()
+        position.rack_text(player)
     }
 
     /// The rack `player`'s next play, exchange or pass after the cursor

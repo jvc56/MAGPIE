@@ -1004,7 +1004,7 @@ impl AppState {
     fn turn_request(&self, record: &GameRecord, at: usize) -> Option<TurnRequest> {
         let (kind, key, played_key, bag) = self.turn_slot(record, at)?;
         let position = record.position(at).ok()?;
-        let rack = Some(position.racks[position.on_turn].concat());
+        let rack = Some(position.rack_text(position.on_turn));
         let (text, phony) = record.analyzed_move(at)?;
         let played_move = played_text(kind, text, phony);
         // A sim rolls a phony out as challenged off: a pass that showed

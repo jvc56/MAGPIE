@@ -1173,7 +1173,7 @@ msgstr "Użyteczność łączna: szansa na wygraną połączona z różnicą pun
 msgid "Iterations: how many rollouts each play got"
 msgstr "Iteracje: ile rozegrań dostał każdy ruch"
 
-#: src/components/choices.rs:449 src/components/choices.rs:450 src/components/choices.rs:887 src/components/choices.rs:901 src/components/choices.rs:2509 src/components/peg_outcomes.rs:822 src/components/peg_progress.rs:81 src/output_format.rs:274 src/play_columns.rs:69 src/play_columns.rs:95
+#: src/components/choices.rs:449 src/components/choices.rs:450 src/components/choices.rs:887 src/components/choices.rs:901 src/components/choices.rs:2514 src/components/peg_outcomes.rs:822 src/components/peg_progress.rs:81 src/output_format.rs:274 src/play_columns.rs:69 src/play_columns.rs:95
 msgctxt "noun"
 msgid "Play"
 msgstr "Ruch"
@@ -1211,7 +1211,7 @@ msgstr "Rozwiązywanie końcówki…"
 msgid "Solving the PEG…"
 msgstr "Rozwiązywanie przedkońcówki…"
 
-#: src/components/choices.rs:552 src/components/choices.rs:2528
+#: src/components/choices.rs:552 src/components/choices.rs:2533
 msgid "Inferring…"
 msgstr "Wnioskowanie…"
 
@@ -1244,7 +1244,7 @@ msgstr "Wnioskowanie, co zostało po ostatnim ruchu…"
 msgid "Scores {first} – {second}"
 msgstr "Wynik {first} – {second}"
 
-#: src/components/choices.rs:640 src/components/choices.rs:2591 src/components/settings.rs:2198
+#: src/components/choices.rs:640 src/components/choices.rs:2596 src/components/settings.rs:2198
 msgid "Belief network"
 msgstr "Sieć przekonań"
 
@@ -1400,7 +1400,7 @@ msgstr "Różnica punktów dla gracza na ruchu na końcu wariantu"
 msgid "The points of spread the player to move gains by the end of the line"
 msgstr "Ile punktów różnicy zyskuje gracz na ruchu do końca wariantu"
 
-#: src/components/choices.rs:905 src/components/choices.rs:2401 src/components/choices.rs:2511 src/components/choices.rs:2927 src/components/peg_outcomes.rs:825
+#: src/components/choices.rs:905 src/components/choices.rs:2406 src/components/choices.rs:2516 src/components/choices.rs:2932 src/components/peg_outcomes.rs:825
 msgid "Value"
 msgstr "Wartość"
 
@@ -1765,328 +1765,328 @@ msgid "pass"
 msgstr "pauza"
 
 #. the inference's temperature, in points: how softly it weighs the racks.
-#: src/components/choices.rs:2361
+#: src/components/choices.rs:2366
 msgid "temperature {points}"
 msgstr "temperatura {points}"
 
 #. the inference's margin, in points: racks whose best play was within it of the play made are kept.
-#: src/components/choices.rs:2367
+#: src/components/choices.rs:2372
 msgid "margin {points}"
 msgstr "margines {points}"
 
-#: src/components/choices.rs:2370
+#: src/components/choices.rs:2375
 msgid "Each rack weighed by how close the play is to its best, softened by this many points"
 msgstr "Każdy stojak ważony tym, jak bliski jest ruch jego najlepszego ruchu, z łagodzeniem o tyle punktów"
 
-#: src/components/choices.rs:2372
+#: src/components/choices.rs:2377
 msgid "The racks kept: those whose best play was within this many points of the play made"
 msgstr "Zachowane stojaki: te, których najlepszy ruch był najwyżej o tyle punktów lepszy od wykonanego"
 
-#: src/components/choices.rs:2383
+#: src/components/choices.rs:2388
 msgid "How much the play told about the rack: 1 bit more each time it halves the draws left"
 msgstr "Ile ruch zdradził o stojaku: o 1 bit więcej za każdym razem, gdy o połowę zmniejsza liczbę możliwych dobrań"
 
 #. how much information, in bits, the play gave away about the rack.
-#: src/components/choices.rs:2385
+#: src/components/choices.rs:2390
 msgid "Told {bits} bits"
 msgstr "Ujawnione bity: {bits}"
 
-#: src/components/choices.rs:2392
+#: src/components/choices.rs:2397
 msgid "Each rack weighed by the belief network's guess"
 msgstr "Każdy stojak ważony według oszacowania sieci przekonań"
 
-#: src/components/choices.rs:2392
+#: src/components/choices.rs:2397
 msgid "weighed by the network"
 msgstr "ważone przez sieć"
 
-#: src/components/choices.rs:2401
+#: src/components/choices.rs:2406
 msgid "Their mean value as a leave, in points; for the bag, a tile's as a leave of one. In brackets, as many random tiles' (for the bag, a tile of a full bag)"
 msgstr "Ich średnia wartość jako zostawki, w punktach; dla worka – wartość jednej płytki jako jednoliterowej zostawki. W nawiasach: tyle samo losowych płytek (dla worka – płytka z pełnego worka)"
 
-#: src/components/choices.rs:2402
+#: src/components/choices.rs:2407
 msgid "Their mean face value; for the bag, a tile's. In brackets, as many random tiles' (for the bag, a tile of a full bag)"
 msgstr "Ich średnia wartość punktowa; dla worka – wartość jednej płytki. W nawiasach: tyle samo losowych płytek (dla worka – płytka z pełnego worka)"
 
-#: src/components/choices.rs:2402 src/components/choices.rs:2512
+#: src/components/choices.rs:2407 src/components/choices.rs:2517
 msgid "Points"
 msgstr "Punkty"
 
-#: src/components/choices.rs:2403
+#: src/components/choices.rs:2408
 msgid "Their mean number of vowels; for the bag, the share of its tiles. In brackets, as many random tiles' (for the bag, a full bag's)"
 msgstr "Ich średnia liczba samogłosek; dla worka – udział samogłosek wśród jego płytek. W nawiasach: tyle samo losowych płytek (dla worka – pełny worek)"
 
-#: src/components/choices.rs:2403 src/components/choices.rs:2513
+#: src/components/choices.rs:2408 src/components/choices.rs:2518
 msgid "Vowels"
 msgstr "Samogłoski"
 
 #. "Kept 3": the 3 tiles the player kept; "Threw 4": the 4 an exchange threw back.
-#: src/components/choices.rs:2410
+#: src/components/choices.rs:2415
 msgid "Against as many tiles drawn at random from those unseen"
 msgstr "W porównaniu z tyloma samymi płytkami wylosowanymi spośród niewidocznych"
 
-#: src/components/choices.rs:2411
+#: src/components/choices.rs:2416
 msgid "Threw {count}"
 msgstr "Wymienione: {count}"
 
-#: src/components/choices.rs:2411
+#: src/components/choices.rs:2416
 msgid "Kept {count}"
 msgstr "Zostawione: {count}"
 
-#: src/components/choices.rs:2417
+#: src/components/choices.rs:2422
 msgid "A whole rack has no leave value"
 msgstr "Cały stojak nie ma wartości zostawki"
 
 #. {chance} is a percentage, "12%": the chance for as many tiles drawn at random.
-#: src/components/choices.rs:2451
+#: src/components/choices.rs:2456
 msgid "{chance} at random"
 msgstr "{chance} losowo"
 
 #. {tiles} is how many tiles are in the bag.
-#: src/components/choices.rs:2478
+#: src/components/choices.rs:2483
 msgid "A tile of the {tiles} in the bag the player on turn draws from. In brackets, a tile of a full bag"
 msgstr "Płytka spośród {tiles} w worku, z którego dobiera gracz na ruchu. W nawiasach: płytka z pełnego worka"
 
 #. {tiles} is how many tiles are in the bag.
-#: src/components/choices.rs:2478
+#: src/components/choices.rs:2483
 msgid "Bag"
 msgstr "Worek"
 
-#: src/components/choices.rs:2509
+#: src/components/choices.rs:2514
 msgid "Their plays since their last bingo (or the game's start), whose inferences carry over into the last"
 msgstr "Ruchy gracza od jego ostatniego skrabla (lub od początku partii), których wnioskowanie przechodzi na ostatni ruch"
 
-#: src/components/choices.rs:2510
+#: src/components/choices.rs:2515
 msgid "How many tiles they kept"
 msgstr "Ile płytek zostało na stojaku"
 
-#: src/components/choices.rs:2510 src/components/choices.rs:2738 src/components/choices.rs:2743 src/components/choices.rs:2756
+#: src/components/choices.rs:2515 src/components/choices.rs:2743 src/components/choices.rs:2748 src/components/choices.rs:2761
 msgid "Kept"
 msgstr "Zost"
 
-#: src/components/choices.rs:2511
+#: src/components/choices.rs:2516
 msgid "The tiles kept's mean value as a leave, in points. In brackets, as many random tiles'"
 msgstr "Średnia wartość zostawionych płytek jako zostawki, w punktach. W nawiasach: tyle samo losowych płytek"
 
-#: src/components/choices.rs:2512
+#: src/components/choices.rs:2517
 msgid "Their mean face value. In brackets, as many random tiles'"
 msgstr "Ich średnia wartość punktowa. W nawiasach: tyle samo losowych płytek"
 
-#: src/components/choices.rs:2513
+#: src/components/choices.rs:2518
 msgid "Their mean number of vowels. In brackets, as many random tiles'"
 msgstr "Ich średnia liczba samogłosek. W nawiasach: tyle samo losowych płytek"
 
 #. Top ±: the letter most likelier kept than at random. "Kept" and "Rand" are the Infer tab's column headings.
-#: src/components/choices.rs:2515
+#: src/components/choices.rs:2520
 msgid "The letter they most likelier kept than a random draw would have: Kept less Rand"
 msgstr "Litera, którą najbardziej prawdopodobnie zostawiono w porównaniu z losowym dobraniem: Zost minus Los"
 
 #. Top ±: the letter most likelier kept than at random. "Kept" and "Rand" are the Infer tab's column headings.
-#: src/components/choices.rs:2515
+#: src/components/choices.rs:2520
 msgctxt "column heading"
 msgid "Top ±"
 msgstr "Naj ±"
 
-#: src/components/choices.rs:2528
+#: src/components/choices.rs:2533
 msgid "Waits for the engine"
 msgstr "Czeka na silnik"
 
-#: src/components/choices.rs:2528
+#: src/components/choices.rs:2533
 msgid "Couldn't be inferred"
 msgstr "Nie udało się wywnioskować"
 
-#: src/components/choices.rs:2574
+#: src/components/choices.rs:2579
 msgid "No racks found"
 msgstr "Nie znaleziono stojaków"
 
-#: src/components/choices.rs:2592
+#: src/components/choices.rs:2597
 msgid "Guessed by {network}"
 msgstr "Oszacowanie: {network}"
 
-#: src/components/choices.rs:2600
+#: src/components/choices.rs:2605
 msgid "MAGPIE's own inference: the racks for which the play was close to their best"
 msgstr "Własne wnioskowanie MAGPIE: stojaki, dla których ruch był bliski najlepszego"
 
 #. said aloud: {source} is "Belief network" or "MAGPIE".
-#: src/components/choices.rs:2607
+#: src/components/choices.rs:2612
 msgid "Inferred by {source}"
 msgstr "Źródło wnioskowania: {source}"
 
-#: src/components/choices.rs:2632
+#: src/components/choices.rs:2637
 msgid "{known} known, {guessed} guessed"
 msgstr "znane: {known}, zgadywane: {guessed}"
 
 #. {held} is a sentence, "Bob took back GOATI; they still hold A G I O T."; {plays} the plays taken back, as 9D GOATI.
-#: src/components/choices.rs:2654
+#: src/components/choices.rs:2659
 msgid "{held} The phony: {plays}."
 msgstr "{held} Kit: {plays}."
 
-#: src/components/choices.rs:2705
+#: src/components/choices.rs:2710
 msgid "{play} taken back"
 msgstr "{play} – cofnięty"
 
 #. a column: the chance the other tiles have the letter; short.
-#: src/components/choices.rs:2733
+#: src/components/choices.rs:2738
 msgctxt "column heading"
 msgid "Has"
 msgstr "Ma"
 
-#: src/components/choices.rs:2734
+#: src/components/choices.rs:2739
 msgid "The chance their other tiles have at least one, by MAGPIE's inference from the phony"
 msgstr "Szansa, że wśród pozostałych płytek jest co najmniej jedna taka, według wnioskowania MAGPIE z kitu"
 
-#: src/components/choices.rs:2739
+#: src/components/choices.rs:2744
 msgid "The chance they kept at least one, given the play"
 msgstr "Szansa, że zostawiono co najmniej jedną, przy tym ruchu"
 
-#: src/components/choices.rs:2744
+#: src/components/choices.rs:2749
 msgid "The chance they kept at least one besides the known tiles, given the play"
 msgstr "Szansa, że poza znanymi płytkami została co najmniej jedna taka, przy tym ruchu"
 
-#: src/components/choices.rs:2750 src/components/rack.rs:267
+#: src/components/choices.rs:2755 src/components/rack.rs:267
 msgctxt "noun"
 msgid "Rack"
 msgstr "Stojak"
 
-#: src/components/choices.rs:2751
+#: src/components/choices.rs:2756
 msgid "Their rack: the phony's tiles, drawn solid, then the others MAGPIE inferred"
 msgstr "Stojak: płytki z kitu, rysowane jako pełne, a potem pozostałe, wywnioskowane przez MAGPIE"
 
-#: src/components/choices.rs:2752
+#: src/components/choices.rs:2757
 msgid "The chance of this rack"
 msgstr "Szansa na ten stojak"
 
-#: src/components/choices.rs:2757
+#: src/components/choices.rs:2762
 msgid "The tiles kept, alphabetically"
 msgstr "Zostawione płytki, alfabetycznie"
 
-#: src/components/choices.rs:2758
+#: src/components/choices.rs:2763
 msgid "The chance they kept this, given the play"
 msgstr "Szansa na taką zostawkę przy tym ruchu"
 
-#: src/components/choices.rs:2799 src/state.rs:225 src/state.rs:377
+#: src/components/choices.rs:2804 src/state.rs:225 src/state.rs:377
 msgid "Inference"
 msgstr "Wnioskowanie"
 
-#: src/components/choices.rs:2817
+#: src/components/choices.rs:2822
 msgid "The belief network wasn't used: {reason}. This is MAGPIE's own inference."
 msgstr "Sieć przekonań nie została użyta: {reason}. To własne wnioskowanie MAGPIE."
 
 #. tiles follow, then " from a phony they took back."
-#: src/components/choices.rs:2825
+#: src/components/choices.rs:2830
 msgid "They still hold"
 msgstr "Przeciwnik nadal ma"
 
 #. after "They still hold" and tiles.
-#: src/components/choices.rs:2830
+#: src/components/choices.rs:2835
 msgid "from a phony they took back."
 msgstr "z cofniętego kitu."
 
-#: src/components/choices.rs:2835
+#: src/components/choices.rs:2840
 msgid "The rest of their rack is a random draw from the unseen tiles: a phony taken back shows its tiles but says nothing of the others, so there is no guess to make this turn, by the belief network or MAGPIE. A sim deals them these tiles and the rest at random."
 msgstr "Reszta stojaka to losowe dobranie z niewidocznych płytek: cofnięty kit pokazuje swoje płytki, ale nic nie mówi o pozostałych, więc w tej kolejce nie ma czego zgadywać, ani siecią przekonań, ani przez MAGPIE. Symulacja daje przeciwnikowi te płytki, a resztę losowo."
 
-#: src/components/choices.rs:2840
+#: src/components/choices.rs:2845
 msgid "MAGPIE inferred their other tiles from the phony as if it had stood: the racks it would have been a good play from. The belief network doesn't guess here."
 msgstr "MAGPIE wywnioskował pozostałe płytki z kitu tak, jakby został na planszy: stojaki, z których byłby to dobry ruch. Sieć przekonań niczego tu nie zgaduje."
 
-#: src/components/choices.rs:2846
+#: src/components/choices.rs:2851
 msgid "No racks found: the play formed {word}, not in {lexicon}, and MAGPIE's inference finds racks by weighing a play against the valid plays each rack had. Infer with the belief network (Settings ▸ Inference) to read a phony."
 msgstr "Nie znaleziono stojaków: ruch utworzył {word}, którego nie ma w {lexicon}, a wnioskowanie MAGPIE znajduje stojaki, porównując ruch z dopuszczalnymi ruchami każdego stojaka. Aby odczytać kit, wnioskuj siecią przekonań (Ustawienia ▸ Wnioskowanie)."
 
-#: src/components/choices.rs:2848
+#: src/components/choices.rs:2853
 msgid "The play formed {word}, not in {lexicon}: MAGPIE's inference weighed it against the valid plays each rack had, as if it were valid."
 msgstr "Ruch utworzył {word}, którego nie ma w {lexicon}: wnioskowanie MAGPIE porównało go z dopuszczalnymi ruchami każdego stojaka, jakby był dopuszczalny."
 
-#: src/components/choices.rs:2855
+#: src/components/choices.rs:2860
 msgid "No racks found: the play was too far from the best options for every rack it could have been played from."
 msgstr "Nie znaleziono stojaków: ruch był zbyt odległy od najlepszych możliwości dla każdego stojaka, z którego mógł zostać zagrany."
 
-#: src/components/choices.rs:2859
+#: src/components/choices.rs:2864
 msgid "{n} rack drawn"
 msgid_plural "{n} racks drawn"
 msgstr[0] "Wylosowano {n} stojak"
 msgstr[1] "Wylosowano {n} stojaki"
 msgstr[2] "Wylosowano {n} stojaków"
 
-#: src/components/choices.rs:2859
+#: src/components/choices.rs:2864
 msgid "{n} rack found"
 msgid_plural "{n} racks found"
 msgstr[0] "Znaleziono {n} stojak"
 msgstr[1] "Znaleziono {n} stojaki"
 msgstr[2] "Znaleziono {n} stojaków"
 
-#: src/components/choices.rs:2867
+#: src/components/choices.rs:2872
 msgid "Letters kept and thrown"
 msgstr "Litery zostawione i wymienione"
 
-#: src/components/choices.rs:2867
+#: src/components/choices.rs:2872
 msgid "Their other tiles"
 msgstr "Pozostałe płytki"
 
-#: src/components/choices.rs:2867
+#: src/components/choices.rs:2872
 msgid "Letters kept"
 msgstr "Litery zostawione"
 
 #. tiles follow.
-#: src/components/choices.rs:2872
+#: src/components/choices.rs:2877
 msgid "Known:"
 msgstr "Znane:"
 
 #. after "Known:" and tiles.
-#: src/components/choices.rs:2875
+#: src/components/choices.rs:2880
 msgid "certain, from the phony"
 msgstr "pewne, z kitu"
 
-#: src/components/choices.rs:2881
+#: src/components/choices.rs:2886
 msgid "Tile"
 msgstr "Płytka"
 
-#: src/components/choices.rs:2881
+#: src/components/choices.rs:2886
 msgid "The letter"
 msgstr "Litera"
 
 #. Rand: Random, the same chance for a random draw; at most ~4 characters.
-#: src/components/choices.rs:2884
+#: src/components/choices.rs:2889
 msgctxt "column heading"
 msgid "Rand"
 msgstr "Los"
 
 #. Rand: Random, the same chance for a random draw; at most ~4 characters.
-#: src/components/choices.rs:2884
+#: src/components/choices.rs:2889
 msgid "At random: the same chance for a random draw"
 msgstr "Losowo: ta sama szansa dla losowego dobrania"
 
-#: src/components/choices.rs:2885
+#: src/components/choices.rs:2890
 msgid "Kept less Rand: how much likelier they kept one than a random draw would"
 msgstr "Zost minus Los: o ile bardziej prawdopodobne jest zostawienie jednej niż przy losowym dobraniu"
 
 #. Threw: the tiles an exchange threw back into the bag.
-#: src/components/choices.rs:2888 src/components/choices.rs:2923
+#: src/components/choices.rs:2893 src/components/choices.rs:2928
 msgid "Threw"
 msgstr "Wym"
 
 #. Threw: the tiles an exchange threw back into the bag.
-#: src/components/choices.rs:2888
+#: src/components/choices.rs:2893
 msgid "The chance they threw at least one back, given the exchange"
 msgstr "Szansa, że co najmniej jedna wróciła do worka, przy tej wymianie"
 
-#: src/components/choices.rs:2889
+#: src/components/choices.rs:2894
 msgid "Threw less the same chance for as many tiles drawn at random: how much likelier they threw one back"
 msgstr "Wym minus ta sama szansa dla tylu losowo dobranych płytek: o ile bardziej prawdopodobne jest oddanie jednej"
 
-#: src/components/choices.rs:2911
+#: src/components/choices.rs:2916
 msgid "Likeliest racks"
 msgstr "Najbardziej prawdopodobne stojaki"
 
-#: src/components/choices.rs:2915
+#: src/components/choices.rs:2920
 msgid "Tiles drawn solid are known from the phony; plain letters are guessed."
 msgstr "Płytki rysowane jako pełne są znane z kitu; same litery są zgadywane."
 
-#: src/components/choices.rs:2923
+#: src/components/choices.rs:2928
 msgid "The tiles thrown back, alphabetically"
 msgstr "Oddane płytki, alfabetycznie"
 
-#: src/components/choices.rs:2927
+#: src/components/choices.rs:2932
 msgid "What the leave is worth, in points"
 msgstr "Ile jest warta zostawka, w punktach"
 
@@ -4676,35 +4676,45 @@ msgstr "Wymień {tiles}"
 msgid "In a game against MAGPIE the rack is the one dealt"
 msgstr "W partii z MAGPIE stojak jest taki, jak rozdano"
 
-#. {keys} says which keys type which tiles, as "Y for NY".
-#: src/components/rack.rs:571
+#. keys of the keyboard that type the same tile, as "2 or [".
+#: src/components/rack.rs:566
+msgid "{first} or {last}"
+msgstr "{first} lub {last}"
+
+#. {key} is a key of the keyboard and {tile} the tile it puts down, as "Q types QU".
+#: src/components/rack.rs:569
+msgid "{key} types {tile}"
+msgstr "{key} wpisuje {tile}"
+
+#. {keys} says which keys type which tiles, as "Q types QU, W types L·L".
+#: src/components/rack.rs:591
 msgid "When you type tiles: {keys}."
 msgstr "Przy wpisywaniu płytek: {keys}."
 
-#: src/components/rack.rs:576
+#: src/components/rack.rs:596
 msgid "Put a letter your keyboard has no key for on the board, where you're typing"
 msgstr "Połóż na planszy, w miejscu wpisywania, literę, której nie ma na klawiaturze"
 
-#: src/components/rack.rs:578
+#: src/components/rack.rs:598
 msgid "Pick a letter…"
 msgstr "Wybierz literę…"
 
 #. the box a move is typed in.
-#: src/components/rack.rs:605
+#: src/components/rack.rs:625
 msgctxt "noun"
 msgid "Move"
 msgstr "Ruch"
 
 #. {example} is a play as typed, as "8D RETAINS"; ex ABC, -ABC and pass are typed as they are: keep them as written.
-#: src/components/rack.rs:609
+#: src/components/rack.rs:629
 msgid "Position and word ({example}), exchange and tiles (ex ABC, or -ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it."
 msgstr "Pozycja i słowo ({example}), wymiana i płytki (ex ABC lub -ABC) albo pass. Enter dodaje ruch do listy; Ctrl+Enter go zatwierdza."
 
-#: src/components/rack.rs:622
+#: src/components/rack.rs:642
 msgid "Add this move to the list (Enter); Ctrl+Enter commits it"
 msgstr "Dodaj ten ruch do listy (Enter); Ctrl+Enter go zatwierdza"
 
-#: src/components/rack.rs:623
+#: src/components/rack.rs:643
 msgid "Add Move"
 msgstr "Dodaj ruch"
 

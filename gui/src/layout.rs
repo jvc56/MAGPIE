@@ -214,6 +214,12 @@ pub fn engine_need(settings: &crate::state::Settings) -> u32 {
     // Settings ▸ Move generation ▸ Columns shown: each hidden gives its
     // room back.
     let shown = settings.play_columns;
+    // Some languages put a space before the percent sign.
+    let win = if crate::i18n::percent("0").contains('\u{a0}') {
+        56.0
+    } else {
+        52.0
+    };
     let widths = [
         (shown.rank, 15.0),
         (shown.score, 26.0),
@@ -221,7 +227,7 @@ pub fn engine_need(settings: &crate::state::Settings) -> u32 {
         (shown.leave_value, 44.0),
         (shown.pat, 44.0),
         (shown.equity, if margins { 40.0 + 31.0 } else { 40.0 }),
-        (shown.win, if margins { 52.0 + 38.0 } else { 52.0 }),
+        (shown.win, if margins { win + 38.0 } else { win }),
     ];
     // The play's column always shows.
     let mut text = 92.0;

@@ -1490,6 +1490,33 @@ mod tests {
         });
     }
 
+    /// A recorded rack's tile of several letters stays one tile when its
+    /// turn is shown, and goes to the engine in its brackets.
+    #[test]
+    fn a_recorded_rack_keeps_its_tiles_of_several_letters() {
+        with_state(|mut state| {
+            let mut record = crate::score_edit::tests::record(&[[0, 0]]);
+            let cgp = &mut record.positions[0].cgp;
+            *cgp = cgp.replace(" / ", " EEHI[NY]OS/ ");
+            state.record.set(Some(record));
+            state.distribution.set(Some(catalan()));
+            state.go_to(0);
+            assert_eq!(*state.rack.read(), "EEHI[NY]OS");
+            let letters = state.rack_letters();
+            assert_eq!(letters.len(), 7);
+            assert!(letters.contains(&"NY".to_string()));
+        });
+    }
+
+    /// The hint under the move box says which keys type which tiles.
+    #[test]
+    fn the_hint_names_the_keys_that_type_tiles() {
+        assert_eq!(
+            crate::components::rack::tile_keys_note(&catalan()).as_deref(),
+            Some("Q types QU, W types L·L, Y types NY, K types Ç")
+        );
+    }
+
     /// The rack and move boxes read the same keys, and tiles typed out.
     #[test]
     fn the_rack_and_move_boxes_read_catalans_keys() {

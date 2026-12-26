@@ -552,6 +552,26 @@ fn RackBar() -> Element {
 }
 
 /// The move typed, and Add Move: at the foot of the Moves tab.
+/// Which keys type the tiles a keyboard lacks: "Q types QU, W types L·L, …";
+/// None when the distribution has none.
+pub(crate) fn tile_keys_note(distribution: &magpie_client::types::Distribution) -> Option<String> {
+    let parts: Vec<String> = distribution
+        .keys_by_tile()
+        .into_iter()
+        .map(|(tile, keys)| {
+            let key = keys
+                .iter()
+                .map(char::to_string)
+                // i18n: keys of the keyboard that type the same tile, as "2 or [".
+                .reduce(|first, last| tr!("{first} or {last}", first, last))
+                .unwrap_or_default();
+            // i18n: {key} is a key of the keyboard and {tile} the tile it puts down, as "Q types QU".
+            tr!("{key} types {tile}", key, tile)
+        })
+        .collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
 /// For a lexicon with letters an English keyboard has no key for (D48):
 /// the keys that type its tiles of several letters (Catalan's Y for NY),
 /// and a picker that puts any of its letters on the typing square.
@@ -563,11 +583,11 @@ pub fn LetterHelp() -> Element {
     else {
         return rsx! {};
     };
-    let keys = distribution.tile_keys_note();
+    let keys = tile_keys_note(&distribution);
     rsx! {
         div { class: "letter-help",
             if let Some(keys) = keys {
-                // i18n: {keys} says which keys type which tiles, as "Y for NY".
+                // i18n: {keys} says which keys type which tiles, as "Q types QU, W types L·L".
                 span { {tr!("When you type tiles: {keys}.", keys)} }
             }
             button {

@@ -10,8 +10,8 @@ use crate::tabs::EngineTab;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use magpie_client::types::{
-    display_move_text, BagMeasures, EndgameMove, Inference, InferenceSummary, InferredLeave,
-    InferredTiles, LetterOdds, MoveKind,
+    display_move_text, join_letters, BagMeasures, EndgameMove, Inference, InferenceSummary,
+    InferredLeave, InferredTiles, LetterOdds, MoveKind,
 };
 use std::collections::HashMap;
 
@@ -1084,7 +1084,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                     },
                                     PlayColumn::Win => rsx! {
                                         td { class: "num strong", title: if choice.win_pct.is_some() { margin_title(tr!("Win %")) } else { String::new() },
-                                            if let Some(win) = choice.win_pct { {format!("{}%", crate::i18n::decimal(win, 2))} }
+                                            if let Some(win) = choice.win_pct { {percent(win, 2)} }
                                             if choice.win_pct.is_some() {
                                                 small { class: "margin", "{margin(choice.win_error)}" }
                                             }
@@ -1118,7 +1118,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                         if ply_bingos {
                                                             td { class: "num muted ply", title: margin_title(tr!("Bingo percentage")),
                                                                 if let Some(stat) = stat {
-                                                                    {format!("{}%", crate::i18n::decimal(stat.bingo, 1))}
+                                                                    {percent(stat.bingo, 1)}
                                                                     small { class: "margin", "{margin(Some(stat.bingo_error))}" }
                                                                 }
                                                             }
@@ -1305,8 +1305,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                             td { class: "num strong",
                                                 title: if peg.cut { tr!("Cut short: this value is the maximum this play could win") } else { "" },
                                                 match choice.win_pct {
-                                                    Some(win) if peg.cut => format!("≤{}%", crate::i18n::decimal(win, 2)),
-                                                    Some(win) => format!("{}%", crate::i18n::decimal(win, 2)),
+                                                    Some(win) if peg.cut => format!("≤{}", percent(win, 2)),
+                                                    Some(win) => percent(win, 2),
                                                     None => "…".to_string(),
                                                 }
                                             }
@@ -1384,7 +1384,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                     for ply in 0..num_plies {
                                                         span { key: "b{ply}", class: "num muted", title: tr!("Ply {ply}: {whose}, average bingo percentage", ply = ply + 1, whose = ply_title(ply)),
                                                             if let Some(stat) = choice.plies.get(ply) {
-                                                                {format!("{}%", crate::i18n::decimal(stat.bingo, 1))}
+                                                                {percent(stat.bingo, 1)}
                                                                 small { class: "margin", "{margin(Some(stat.bingo_error))}" }
                                                             }
                                                         }
@@ -2328,15 +2328,20 @@ fn is_tile_play(description: &str) -> bool {
     !(description.is_empty() || description.starts_with('-') || description.starts_with('('))
 }
 
+/// `value` percent with `places` decimals, as the language spoken writes it.
+fn percent(value: f64, places: usize) -> String {
+    crate::i18n::percent(&format!("{value:.places$}"))
+}
+
 /// A chance, in percent, as a whole percentage, with "<1%" and ">99%" for the
 /// chances that would round to a certainty they aren't.
 fn chance_text(pct: f64) -> String {
     if pct > 0.0 && pct < 0.5 {
-        "<1%".to_string()
+        format!("<{}", percent(1.0, 0))
     } else if (99.5..100.0).contains(&pct) {
-        ">99%".to_string()
+        format!(">{}", percent(99.0, 0))
     } else {
-        format!("{pct:.0}%")
+        percent(pct, 0)
     }
 }
 
@@ -2448,7 +2453,7 @@ fn ThrownCells(odds: Option<LetterOdds>) -> Element {
     let class = if diff < -5.0 { "num odds-down" } else { "num" };
     rsx! {
         // i18n: {chance} is a percentage, "12%": the chance for as many tiles drawn at random.
-        td { class: "{class} threw-start", title: tr!("{chance} at random", chance = chance_text(odds.random_pct)), "{odds.pct:.0}%" }
+        td { class: "{class} threw-start", title: tr!("{chance} at random", chance = chance_text(odds.random_pct)), {percent(odds.pct, 0)} }
         td { class: "{class}", "{diff:+.0}" }
     }
 }
@@ -2483,7 +2488,7 @@ fn BagRow(bag: BagMeasures, full_bag: BagMeasures) -> Element {
                 Measure { value: crate::i18n::decimal(bag.face_value, 2), random: crate::i18n::decimal(full_bag.face_value, 2) }
             }
             td { class: "num",
-                Measure { value: format!("{:.0}%", bag.vowel_pct), random: format!("{:.0}%", full_bag.vowel_pct) }
+                Measure { value: percent(bag.vowel_pct, 0), random: percent(full_bag.vowel_pct, 0) }
             }
         }
     }
@@ -2722,7 +2727,7 @@ fn InferenceView(inference: Inference) -> Element {
         inference.known_tiles()
     };
     let prefix = if from_taken_back {
-        known.concat()
+        join_letters(&known)
     } else {
         String::new()
     };
@@ -2896,8 +2901,8 @@ fn InferenceView(inference: Inference) -> Element {
                                         key: "{odds.letter}",
                                         class: if odds.pct > odds.random_pct + 5.0 { "odds-up" } else if odds.pct + 5.0 < odds.random_pct { "odds-down" } else { "" },
                                         td { class: "mono strong", "{odds.letter}" }
-                                        td { class: "num", "{odds.pct:.0}%" }
-                                        td { class: "num muted", "{odds.random_pct:.0}%" }
+                                        td { class: "num", {percent(odds.pct, 0)} }
+                                        td { class: "num muted", {percent(odds.random_pct, 0)} }
                                         td { class: "num", "{odds.pct - odds.random_pct:+.0}" }
                                         if has_thrown {
                                             ThrownCells { odds: thrown.get(&odds.letter).cloned() }
@@ -2939,7 +2944,7 @@ fn InferenceView(inference: Inference) -> Element {
                                         if exchange {
                                             td { class: "mono", "{leave.exchanged.clone().unwrap_or_default()}" }
                                         }
-                                        td { class: "num", {format!("{}%", crate::i18n::decimal(leave.pct, 1))} }
+                                        td { class: "num", {percent(leave.pct, 1)} }
                                         if !from_taken_back {
                                             td { class: "num", {signed_tenths(leave.equity)} }
                                         }

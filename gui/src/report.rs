@@ -667,7 +667,7 @@ impl AppState {
             turn: 0,
             event: at,
             player: position.on_turn,
-            rack: position.racks[position.on_turn].concat(),
+            rack: position.rack_text(position.on_turn),
             kind: kind_label(kind).into(),
             bag,
             grade: grade_label(grade.grade).into(),

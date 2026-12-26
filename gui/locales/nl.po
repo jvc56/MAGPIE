@@ -1169,7 +1169,7 @@ msgstr "Gecombineerde waarde: winkans gecombineerd met puntenverschil, waarop de
 msgid "Iterations: how many rollouts each play got"
 msgstr "Iteraties: hoeveel rollouts elke zet kreeg"
 
-#: src/components/choices.rs:449 src/components/choices.rs:450 src/components/choices.rs:887 src/components/choices.rs:901 src/components/choices.rs:2509 src/components/peg_outcomes.rs:822 src/components/peg_progress.rs:81 src/output_format.rs:274 src/play_columns.rs:69 src/play_columns.rs:95
+#: src/components/choices.rs:449 src/components/choices.rs:450 src/components/choices.rs:887 src/components/choices.rs:901 src/components/choices.rs:2514 src/components/peg_outcomes.rs:822 src/components/peg_progress.rs:81 src/output_format.rs:274 src/play_columns.rs:69 src/play_columns.rs:95
 msgctxt "noun"
 msgid "Play"
 msgstr "Zet"
@@ -1206,7 +1206,7 @@ msgstr "Lost het eindspel op…"
 msgid "Solving the PEG…"
 msgstr "Lost het voor-eindspel op…"
 
-#: src/components/choices.rs:552 src/components/choices.rs:2528
+#: src/components/choices.rs:552 src/components/choices.rs:2533
 msgid "Inferring…"
 msgstr "Schat in…"
 
@@ -1239,7 +1239,7 @@ msgstr "Schat in wat de laatste zet overhield…"
 msgid "Scores {first} – {second}"
 msgstr "Scores {first} – {second}"
 
-#: src/components/choices.rs:640 src/components/choices.rs:2591 src/components/settings.rs:2198
+#: src/components/choices.rs:640 src/components/choices.rs:2596 src/components/settings.rs:2198
 msgid "Belief network"
 msgstr "Belief-netwerk"
 
@@ -1394,7 +1394,7 @@ msgstr "Het puntenverschil voor de speler aan de beurt aan het einde van de vari
 msgid "The points of spread the player to move gains by the end of the line"
 msgstr "Hoeveel punten verschil de speler aan de beurt wint tot het einde van de variant"
 
-#: src/components/choices.rs:905 src/components/choices.rs:2401 src/components/choices.rs:2511 src/components/choices.rs:2927 src/components/peg_outcomes.rs:825
+#: src/components/choices.rs:905 src/components/choices.rs:2406 src/components/choices.rs:2516 src/components/choices.rs:2932 src/components/peg_outcomes.rs:825
 msgid "Value"
 msgstr "Waarde"
 
@@ -1752,327 +1752,327 @@ msgid "pass"
 msgstr "pas"
 
 #. the inference's temperature, in points: how softly it weighs the racks.
-#: src/components/choices.rs:2361
+#: src/components/choices.rs:2366
 msgid "temperature {points}"
 msgstr "temperatuur {points}"
 
 #. the inference's margin, in points: racks whose best play was within it of the play made are kept.
-#: src/components/choices.rs:2367
+#: src/components/choices.rs:2372
 msgid "margin {points}"
 msgstr "marge {points}"
 
-#: src/components/choices.rs:2370
+#: src/components/choices.rs:2375
 msgid "Each rack weighed by how close the play is to its best, softened by this many points"
 msgstr "Elk plankje gewogen naar hoe dicht de zet bij de beste zet ervan ligt, verzacht met zoveel punten"
 
-#: src/components/choices.rs:2372
+#: src/components/choices.rs:2377
 msgid "The racks kept: those whose best play was within this many points of the play made"
 msgstr "De bewaarde plankjes: die waarvan de beste zet binnen zoveel punten van de gelegde zet lag"
 
-#: src/components/choices.rs:2383
+#: src/components/choices.rs:2388
 msgid "How much the play told about the rack: 1 bit more each time it halves the draws left"
 msgstr "Hoeveel de zet over het plankje verraadde: telkens 1 bit meer als die de resterende mogelijke trekkingen halveert"
 
 #. how much information, in bits, the play gave away about the rack.
-#: src/components/choices.rs:2385
+#: src/components/choices.rs:2390
 msgid "Told {bits} bits"
 msgstr "Verraadde {bits} bits"
 
-#: src/components/choices.rs:2392
+#: src/components/choices.rs:2397
 msgid "Each rack weighed by the belief network's guess"
 msgstr "Elk plankje gewogen naar de schatting van het belief-netwerk"
 
-#: src/components/choices.rs:2392
+#: src/components/choices.rs:2397
 msgid "weighed by the network"
 msgstr "gewogen door het netwerk"
 
-#: src/components/choices.rs:2401
+#: src/components/choices.rs:2406
 msgid "Their mean value as a leave, in points; for the bag, a tile's as a leave of one. In brackets, as many random tiles' (for the bag, a tile of a full bag)"
 msgstr "Hun gemiddelde waarde als rest, in punten; voor het zakje die van één letter als rest van één. Tussen haakjes: die van evenveel lukrake letters (voor het zakje: een letter uit een vol zakje)"
 
-#: src/components/choices.rs:2402
+#: src/components/choices.rs:2407
 msgid "Their mean face value; for the bag, a tile's. In brackets, as many random tiles' (for the bag, a tile of a full bag)"
 msgstr "Hun gemiddelde letterwaarde; voor het zakje die van één letter. Tussen haakjes: die van evenveel lukrake letters (voor het zakje: een letter uit een vol zakje)"
 
-#: src/components/choices.rs:2402 src/components/choices.rs:2512
+#: src/components/choices.rs:2407 src/components/choices.rs:2517
 msgid "Points"
 msgstr "Punten"
 
-#: src/components/choices.rs:2403
+#: src/components/choices.rs:2408
 msgid "Their mean number of vowels; for the bag, the share of its tiles. In brackets, as many random tiles' (for the bag, a full bag's)"
 msgstr "Hun gemiddelde aantal klinkers; voor het zakje het aandeel klinkers erin. Tussen haakjes: dat van evenveel lukrake letters (voor het zakje: dat van een vol zakje)"
 
-#: src/components/choices.rs:2403 src/components/choices.rs:2513
+#: src/components/choices.rs:2408 src/components/choices.rs:2518
 msgid "Vowels"
 msgstr "Klinkers"
 
 #. "Kept 3": the 3 tiles the player kept; "Threw 4": the 4 an exchange threw back.
-#: src/components/choices.rs:2410
+#: src/components/choices.rs:2415
 msgid "Against as many tiles drawn at random from those unseen"
 msgstr "Vergeleken met evenveel letters, lukraak getrokken uit de ongeziene letters"
 
-#: src/components/choices.rs:2411
+#: src/components/choices.rs:2416
 msgid "Threw {count}"
 msgstr "Ruilde {count}"
 
-#: src/components/choices.rs:2411
+#: src/components/choices.rs:2416
 msgid "Kept {count}"
 msgstr "Hield {count}"
 
-#: src/components/choices.rs:2417
+#: src/components/choices.rs:2422
 msgid "A whole rack has no leave value"
 msgstr "Een vol plankje heeft geen restwaarde"
 
 #. {chance} is a percentage, "12%": the chance for as many tiles drawn at random.
-#: src/components/choices.rs:2451
+#: src/components/choices.rs:2456
 msgid "{chance} at random"
 msgstr "{chance} lukraak"
 
 #. {tiles} is how many tiles are in the bag.
-#: src/components/choices.rs:2478
+#: src/components/choices.rs:2483
 msgid "A tile of the {tiles} in the bag the player on turn draws from. In brackets, a tile of a full bag"
 msgstr "Een letter van de {tiles} in het zakje waaruit de speler aan de beurt trekt. Tussen haakjes: een letter uit een vol zakje"
 
 #. {tiles} is how many tiles are in the bag.
-#: src/components/choices.rs:2478
+#: src/components/choices.rs:2483
 msgid "Bag"
 msgstr "Zakje"
 
-#: src/components/choices.rs:2509
+#: src/components/choices.rs:2514
 msgid "Their plays since their last bingo (or the game's start), whose inferences carry over into the last"
 msgstr "Hun zetten sinds hun laatste scrabble (of het begin van de partij), waarvan de inschattingen doorwerken in de laatste"
 
-#: src/components/choices.rs:2510
+#: src/components/choices.rs:2515
 msgid "How many tiles they kept"
 msgstr "Hoeveel letters ze hielden"
 
-#: src/components/choices.rs:2510 src/components/choices.rs:2738 src/components/choices.rs:2743 src/components/choices.rs:2756
+#: src/components/choices.rs:2515 src/components/choices.rs:2743 src/components/choices.rs:2748 src/components/choices.rs:2761
 msgid "Kept"
 msgstr "Hield"
 
-#: src/components/choices.rs:2511
+#: src/components/choices.rs:2516
 msgid "The tiles kept's mean value as a leave, in points. In brackets, as many random tiles'"
 msgstr "De gemiddelde waarde van de gehouden letters als rest, in punten. Tussen haakjes: die van evenveel lukrake letters"
 
-#: src/components/choices.rs:2512
+#: src/components/choices.rs:2517
 msgid "Their mean face value. In brackets, as many random tiles'"
 msgstr "Hun gemiddelde letterwaarde. Tussen haakjes: die van evenveel lukrake letters"
 
-#: src/components/choices.rs:2513
+#: src/components/choices.rs:2518
 msgid "Their mean number of vowels. In brackets, as many random tiles'"
 msgstr "Hun gemiddelde aantal klinkers. Tussen haakjes: dat van evenveel lukrake letters"
 
 #. Top ±: the letter most likelier kept than at random. "Kept" and "Rand" are the Infer tab's column headings.
-#: src/components/choices.rs:2515
+#: src/components/choices.rs:2520
 msgid "The letter they most likelier kept than a random draw would have: Kept less Rand"
 msgstr "De letter die ze het meest waarschijnlijker hielden dan bij een lukrake trekking: Hield min Lukr"
 
 # check: 'Top ±' kept; 'top' here is the top letter, not a top play
 #. Top ±: the letter most likelier kept than at random. "Kept" and "Rand" are the Infer tab's column headings.
-#: src/components/choices.rs:2515
+#: src/components/choices.rs:2520
 msgctxt "column heading"
 msgid "Top ±"
 msgstr "Top ±"
 
-#: src/components/choices.rs:2528
+#: src/components/choices.rs:2533
 msgid "Waits for the engine"
 msgstr "Wacht op de engine"
 
-#: src/components/choices.rs:2528
+#: src/components/choices.rs:2533
 msgid "Couldn't be inferred"
 msgstr "Kon niet worden ingeschat"
 
-#: src/components/choices.rs:2574
+#: src/components/choices.rs:2579
 msgid "No racks found"
 msgstr "Geen plankjes gevonden"
 
-#: src/components/choices.rs:2592
+#: src/components/choices.rs:2597
 msgid "Guessed by {network}"
 msgstr "Geschat door: {network}"
 
-#: src/components/choices.rs:2600
+#: src/components/choices.rs:2605
 msgid "MAGPIE's own inference: the racks for which the play was close to their best"
 msgstr "MAGPIE's eigen inschatting: de plankjes waarvoor de zet dicht bij de beste lag"
 
 #. said aloud: {source} is "Belief network" or "MAGPIE".
-#: src/components/choices.rs:2607
+#: src/components/choices.rs:2612
 msgid "Inferred by {source}"
 msgstr "Ingeschat door {source}"
 
-#: src/components/choices.rs:2632
+#: src/components/choices.rs:2637
 msgid "{known} known, {guessed} guessed"
 msgstr "{known} bekend, {guessed} geschat"
 
 #. {held} is a sentence, "Bob took back GOATI; they still hold A G I O T."; {plays} the plays taken back, as 9D GOATI.
-#: src/components/choices.rs:2654
+#: src/components/choices.rs:2659
 msgid "{held} The phony: {plays}."
 msgstr "{held} Het foutieve woord: {plays}."
 
-#: src/components/choices.rs:2705
+#: src/components/choices.rs:2710
 msgid "{play} taken back"
 msgstr "{play} teruggenomen"
 
 #. a column: the chance the other tiles have the letter; short.
-#: src/components/choices.rs:2733
+#: src/components/choices.rs:2738
 msgctxt "column heading"
 msgid "Has"
 msgstr "Heeft"
 
-#: src/components/choices.rs:2734
+#: src/components/choices.rs:2739
 msgid "The chance their other tiles have at least one, by MAGPIE's inference from the phony"
 msgstr "De kans dat de andere letters er minstens één bevatten, volgens MAGPIE's inschatting op basis van het foutieve woord"
 
-#: src/components/choices.rs:2739
+#: src/components/choices.rs:2744
 msgid "The chance they kept at least one, given the play"
 msgstr "De kans dat ze er minstens één hielden, gegeven de zet"
 
-#: src/components/choices.rs:2744
+#: src/components/choices.rs:2749
 msgid "The chance they kept at least one besides the known tiles, given the play"
 msgstr "De kans dat er naast de bekende letters minstens één gehouden is, gegeven de zet"
 
-#: src/components/choices.rs:2750 src/components/rack.rs:267
+#: src/components/choices.rs:2755 src/components/rack.rs:267
 msgctxt "noun"
 msgid "Rack"
 msgstr "Plankje"
 
-#: src/components/choices.rs:2751
+#: src/components/choices.rs:2756
 msgid "Their rack: the phony's tiles, drawn solid, then the others MAGPIE inferred"
 msgstr "Het plankje: de letters van het foutieve woord, als volle stenen, dan de andere die MAGPIE heeft ingeschat"
 
-#: src/components/choices.rs:2752
+#: src/components/choices.rs:2757
 msgid "The chance of this rack"
 msgstr "De kans op dit plankje"
 
-#: src/components/choices.rs:2757
+#: src/components/choices.rs:2762
 msgid "The tiles kept, alphabetically"
 msgstr "De gehouden letters, alfabetisch"
 
-#: src/components/choices.rs:2758
+#: src/components/choices.rs:2763
 msgid "The chance they kept this, given the play"
 msgstr "De kans dat ze dit hielden, gegeven de zet"
 
-#: src/components/choices.rs:2799 src/state.rs:225 src/state.rs:377
+#: src/components/choices.rs:2804 src/state.rs:225 src/state.rs:377
 msgid "Inference"
 msgstr "Inschatting"
 
-#: src/components/choices.rs:2817
+#: src/components/choices.rs:2822
 msgid "The belief network wasn't used: {reason}. This is MAGPIE's own inference."
 msgstr "Het belief-netwerk is niet gebruikt: {reason}. Dit is MAGPIE's eigen inschatting."
 
 #. tiles follow, then " from a phony they took back."
-#: src/components/choices.rs:2825
+#: src/components/choices.rs:2830
 msgid "They still hold"
 msgstr "De tegenstander heeft nog"
 
 #. after "They still hold" and tiles.
-#: src/components/choices.rs:2830
+#: src/components/choices.rs:2835
 msgid "from a phony they took back."
 msgstr "van een teruggenomen foutief woord."
 
-#: src/components/choices.rs:2835
+#: src/components/choices.rs:2840
 msgid "The rest of their rack is a random draw from the unseen tiles: a phony taken back shows its tiles but says nothing of the others, so there is no guess to make this turn, by the belief network or MAGPIE. A sim deals them these tiles and the rest at random."
 msgstr "De rest van het plankje is lukraak getrokken uit de ongeziene letters: een teruggenomen foutief woord toont zijn letters maar zegt niets over de andere, dus valt er deze beurt niets te schatten, niet door het belief-netwerk en niet door MAGPIE. Een simulatie geeft de tegenstander deze letters en de rest willekeurig."
 
-#: src/components/choices.rs:2840
+#: src/components/choices.rs:2845
 msgid "MAGPIE inferred their other tiles from the phony as if it had stood: the racks it would have been a good play from. The belief network doesn't guess here."
 msgstr "MAGPIE schatte de andere letters in op basis van het foutieve woord alsof het was blijven staan: de plankjes waarvoor het een goede zet was geweest. Het belief-netwerk schat hier niet."
 
-#: src/components/choices.rs:2846
+#: src/components/choices.rs:2851
 msgid "No racks found: the play formed {word}, not in {lexicon}, and MAGPIE's inference finds racks by weighing a play against the valid plays each rack had. Infer with the belief network (Settings ▸ Inference) to read a phony."
 msgstr "Geen plankjes gevonden: de zet vormde {word}, niet in {lexicon}, en MAGPIE's inschatting vindt plankjes door een zet te vergelijken met de geldige zetten van elk plankje. Gebruik het belief-netwerk (Instellingen ▸ Inschatting) om een foutief woord te duiden."
 
-#: src/components/choices.rs:2848
+#: src/components/choices.rs:2853
 msgid "The play formed {word}, not in {lexicon}: MAGPIE's inference weighed it against the valid plays each rack had, as if it were valid."
 msgstr "De zet vormde {word}, niet in {lexicon}: MAGPIE's inschatting vergeleek hem met de geldige zetten van elk plankje, alsof hij geldig was."
 
-#: src/components/choices.rs:2855
+#: src/components/choices.rs:2860
 msgid "No racks found: the play was too far from the best options for every rack it could have been played from."
 msgstr "Geen plankjes gevonden: de zet lag te ver van de beste opties voor elk plankje waarvan hij gelegd kon zijn."
 
-#: src/components/choices.rs:2859
+#: src/components/choices.rs:2864
 msgid "{n} rack drawn"
 msgid_plural "{n} racks drawn"
 msgstr[0] "{n} plankje getrokken"
 msgstr[1] "{n} plankjes getrokken"
 
-#: src/components/choices.rs:2859
+#: src/components/choices.rs:2864
 msgid "{n} rack found"
 msgid_plural "{n} racks found"
 msgstr[0] "{n} plankje gevonden"
 msgstr[1] "{n} plankjes gevonden"
 
-#: src/components/choices.rs:2867
+#: src/components/choices.rs:2872
 msgid "Letters kept and thrown"
 msgstr "Gehouden en geruilde letters"
 
-#: src/components/choices.rs:2867
+#: src/components/choices.rs:2872
 msgid "Their other tiles"
 msgstr "De andere letters"
 
-#: src/components/choices.rs:2867
+#: src/components/choices.rs:2872
 msgid "Letters kept"
 msgstr "Gehouden letters"
 
 #. tiles follow.
-#: src/components/choices.rs:2872
+#: src/components/choices.rs:2877
 msgid "Known:"
 msgstr "Bekend:"
 
 #. after "Known:" and tiles.
-#: src/components/choices.rs:2875
+#: src/components/choices.rs:2880
 msgid "certain, from the phony"
 msgstr "zeker, van het foutieve woord"
 
-#: src/components/choices.rs:2881
+#: src/components/choices.rs:2886
 msgid "Tile"
 msgstr "Letter"
 
-#: src/components/choices.rs:2881
+#: src/components/choices.rs:2886
 msgid "The letter"
 msgstr "De letter"
 
 #. Rand: Random, the same chance for a random draw; at most ~4 characters.
-#: src/components/choices.rs:2884
+#: src/components/choices.rs:2889
 msgctxt "column heading"
 msgid "Rand"
 msgstr "Lukr"
 
 #. Rand: Random, the same chance for a random draw; at most ~4 characters.
-#: src/components/choices.rs:2884
+#: src/components/choices.rs:2889
 msgid "At random: the same chance for a random draw"
 msgstr "Lukraak: dezelfde kans bij een lukrake trekking"
 
-#: src/components/choices.rs:2885
+#: src/components/choices.rs:2890
 msgid "Kept less Rand: how much likelier they kept one than a random draw would"
 msgstr "Hield min Lukr: hoeveel waarschijnlijker ze er een hielden dan bij een lukrake trekking"
 
 #. Threw: the tiles an exchange threw back into the bag.
-#: src/components/choices.rs:2888 src/components/choices.rs:2923
+#: src/components/choices.rs:2893 src/components/choices.rs:2928
 msgid "Threw"
 msgstr "Ruilde"
 
 #. Threw: the tiles an exchange threw back into the bag.
-#: src/components/choices.rs:2888
+#: src/components/choices.rs:2893
 msgid "The chance they threw at least one back, given the exchange"
 msgstr "De kans dat ze er minstens één terug in het zakje deden, gegeven de ruil"
 
-#: src/components/choices.rs:2889
+#: src/components/choices.rs:2894
 msgid "Threw less the same chance for as many tiles drawn at random: how much likelier they threw one back"
 msgstr "Ruilde min dezelfde kans voor evenveel lukraak getrokken letters: hoeveel waarschijnlijker ze er een terug in het zakje deden"
 
-#: src/components/choices.rs:2911
+#: src/components/choices.rs:2916
 msgid "Likeliest racks"
 msgstr "Waarschijnlijkste plankjes"
 
-#: src/components/choices.rs:2915
+#: src/components/choices.rs:2920
 msgid "Tiles drawn solid are known from the phony; plain letters are guessed."
 msgstr "Volle stenen zijn bekend door het foutieve woord; gewone letters zijn geschat."
 
-#: src/components/choices.rs:2923
+#: src/components/choices.rs:2928
 msgid "The tiles thrown back, alphabetically"
 msgstr "De geruilde letters, alfabetisch"
 
-#: src/components/choices.rs:2927
+#: src/components/choices.rs:2932
 msgid "What the leave is worth, in points"
 msgstr "Wat de rest waard is, in punten"
 
@@ -4643,35 +4643,45 @@ msgstr "Ruil {tiles}"
 msgid "In a game against MAGPIE the rack is the one dealt"
 msgstr "In een partij tegen MAGPIE is het plankje het plankje dat je kreeg"
 
-#. {keys} says which keys type which tiles, as "Y for NY".
-#: src/components/rack.rs:571
+#. keys of the keyboard that type the same tile, as "2 or [".
+#: src/components/rack.rs:566
+msgid "{first} or {last}"
+msgstr "{first} of {last}"
+
+#. {key} is a key of the keyboard and {tile} the tile it puts down, as "Q types QU".
+#: src/components/rack.rs:569
+msgid "{key} types {tile}"
+msgstr "{key} typt {tile}"
+
+#. {keys} says which keys type which tiles, as "Q types QU, W types L·L".
+#: src/components/rack.rs:591
 msgid "When you type tiles: {keys}."
 msgstr "Bij het typen van letters: {keys}."
 
-#: src/components/rack.rs:576
+#: src/components/rack.rs:596
 msgid "Put a letter your keyboard has no key for on the board, where you're typing"
 msgstr "Zet een letter waarvoor je toetsenbord geen toets heeft op het bord, waar je typt"
 
-#: src/components/rack.rs:578
+#: src/components/rack.rs:598
 msgid "Pick a letter…"
 msgstr "Kies een letter…"
 
 #. the box a move is typed in.
-#: src/components/rack.rs:605
+#: src/components/rack.rs:625
 msgctxt "noun"
 msgid "Move"
 msgstr "Zet"
 
 #. {example} is a play as typed, as "8D RETAINS"; ex ABC, -ABC and pass are typed as they are: keep them as written.
-#: src/components/rack.rs:609
+#: src/components/rack.rs:629
 msgid "Position and word ({example}), exchange and tiles (ex ABC, or -ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it."
 msgstr "Coördinaat en woord ({example}), ruilen en letters (ex ABC, of -ABC), of pass. Enter voegt het toe aan de lijst; Ctrl+Enter legt het."
 
-#: src/components/rack.rs:622
+#: src/components/rack.rs:642
 msgid "Add this move to the list (Enter); Ctrl+Enter commits it"
 msgstr "Voeg deze zet toe aan de lijst (Enter); Ctrl+Enter legt hem"
 
-#: src/components/rack.rs:623
+#: src/components/rack.rs:643
 msgid "Add Move"
 msgstr "Voeg zet toe"
 
