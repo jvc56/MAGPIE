@@ -58,168 +58,168 @@ msgstr ""
 # glossary: Settings (menu, window, paths) = Paramètres; macOS menu = Réglages…
 # glossary: column headings: Sc Pts, Lv Rel, Val Val, PAT AjP, Raw Brut, Eq Éq, W% %V, BU UC, It Itér, P1S C1P, P1B C1S, P1 C1, W (weight) Pds, Rand Aléa, W–T–L V–N–D, # N°
 
-#: src/annotation.rs:60
+#: src/annotation.rs:61
 msgid "On: writing the game as it changes."
 msgstr "Activé : la partie est écrite à mesure qu'elle change."
 
-#: src/annotation.rs:150
+#: src/annotation.rs:160
 msgid "Off."
 msgstr "Désactivé."
 
 #. {time} is a time of day, such as 14:05:09.
-#: src/annotation.rs:278
+#: src/annotation.rs:288
 msgid "Wrote {n} file at {time}."
 msgid_plural "Wrote {n} files at {time}."
 msgstr[0] "{n} fichier écrit à {time}."
 msgstr[1] "{n} fichiers écrits à {time}."
 
 #. written after the analysis file's heading once the sim, pre-endgame or endgame ends: "SIM: 4000 iterations, 7s, done".
-#: src/annotation.rs:432
+#: src/annotation.rs:442
 msgid ", done"
 msgstr ", terminé"
 
 #. written after the analysis file's endgame heading once the endgame is searched to the game's end: "ENDGAME: depth 5, searched out".
-#: src/annotation.rs:444
+#: src/annotation.rs:454
 msgid ", searched out"
 msgstr ", recherche complète"
 
-#: src/annotation.rs:572 src/components/analysis.rs:274
+#: src/annotation.rs:582 src/components/analysis.rs:274
 msgctxt "tab"
 msgid "Threats"
 msgstr "Menaces"
 
-#: src/annotation.rs:573 src/components/analysis.rs:269
+#: src/annotation.rs:583 src/components/analysis.rs:269
 msgctxt "tab"
 msgid "Moves"
 msgstr "Coups"
 
 #. the tab of simulations (sims) of the best plays.
-#: src/annotation.rs:575 src/components/analysis.rs:271
+#: src/annotation.rs:585 src/components/analysis.rs:271
 msgctxt "tab"
 msgid "Sim"
 msgstr "Simulation"
 
-#: src/annotation.rs:576 src/components/settings.rs:2205
+#: src/annotation.rs:586 src/components/settings.rs:2205
 msgid "{n} ply"
 msgid_plural "{n} plies"
 msgstr[0] "{n} coup"
 msgstr[1] "{n} coups"
 
 #. in the results image's title: how many iterations a sim has run, written without thousands separators.
-#: src/annotation.rs:578
+#: src/annotation.rs:588
 msgid "{iterations} iteration"
 msgid_plural "{iterations} iterations"
 msgstr[0] "{iterations} itération"
 msgstr[1] "{iterations} itérations"
 
-#: src/annotation.rs:586 src/output_format.rs:241
+#: src/annotation.rs:596 src/output_format.rs:241
 msgid "Pre-endgame"
 msgstr "Avant-fin de partie"
 
-#: src/annotation.rs:587 src/annotation.rs:595 src/components/analysis.rs:204
+#: src/annotation.rs:597 src/annotation.rs:605 src/components/analysis.rs:204
 msgid "depth {depth}"
 msgstr "profondeur {depth}"
 
-#: src/annotation.rs:590 src/components/settings.rs:878 src/output_format.rs:242 src/state.rs:363
+#: src/annotation.rs:600 src/components/settings.rs:878 src/output_format.rs:242 src/state.rs:363
 msgid "Endgame"
 msgstr "Fin de partie"
 
 #. in the results image's title: an endgame searched to the game's end.
-#: src/annotation.rs:593
+#: src/annotation.rs:603
 msgid "depth {depth}, searched out"
 msgstr "profondeur {depth}, recherche complète"
 
-#: src/annotation.rs:601 src/components/analysis.rs:138
+#: src/annotation.rs:611 src/components/analysis.rs:138
 msgid "running"
 msgstr "en cours"
 
-#: src/annotation.rs:605 src/components/player_report.rs:895
+#: src/annotation.rs:615 src/components/player_report.rs:895
 msgctxt "column heading"
 msgid "Play"
 msgstr "Coup"
 
 #. the tiles the play keeps on the rack.
-#: src/annotation.rs:607
+#: src/annotation.rs:617
 msgctxt "column heading"
 msgid "Leave"
 msgstr "Rel"
 
-#: src/annotation.rs:608 src/annotation.rs:689 src/components/player_report.rs:1311 src/components/player_report.rs:1385
+#: src/annotation.rs:618 src/annotation.rs:699 src/components/player_report.rs:1311 src/components/player_report.rs:1385
 msgctxt "column heading"
 msgid "Score"
 msgstr "Pts"
 
-#: src/annotation.rs:609 src/components/choices.rs:742 src/components/choices.rs:1197 src/components/settings.rs:3212 src/output_format.rs:284 src/win_graph.rs:587 src/win_graph.rs:653
+#: src/annotation.rs:619 src/components/choices.rs:742 src/components/choices.rs:1197 src/components/settings.rs:3212 src/output_format.rs:284 src/win_graph.rs:587 src/win_graph.rs:653
 msgid "Win %"
 msgstr "% de victoire"
 
 #. Eq: Equity, the play's value: its score and its leave's; at most ~4 characters.
-#: src/annotation.rs:610 src/components/choices.rs:793 src/components/settings.rs:3213 src/output_format.rs:307
+#: src/annotation.rs:620 src/components/choices.rs:793 src/components/settings.rs:3213 src/output_format.rs:307
 msgid "Equity"
 msgstr "Éq"
 
 #. Spread: the difference between the players' scores.
-#: src/annotation.rs:611 src/components/choices.rs:744 src/components/choices.rs:759 src/components/peg_outcomes.rs:792 src/components/peg_progress.rs:65 src/output_format.rs:290
+#: src/annotation.rs:621 src/components/choices.rs:744 src/components/choices.rs:759 src/components/peg_outcomes.rs:792 src/components/peg_progress.rs:66 src/output_format.rs:290
 msgid "Spread"
 msgstr "Écart"
 
-#: src/annotation.rs:621 src/components/settings.rs:3088 src/output_format.rs:314
+#: src/annotation.rs:631 src/components/settings.rs:3088 src/output_format.rs:314
 msgid "Iterations"
 msgstr "Itérations"
 
 #. W–T–L: the draw orders won, tied and lost; keep it about this short.
-#: src/annotation.rs:629 src/components/choices.rs:747
+#: src/annotation.rs:639 src/components/choices.rs:747
 msgctxt "column heading"
 msgid "W–T–L"
 msgstr "V–N–D"
 
 #. a bingo: a play of all seven tiles of a rack.
-#: src/annotation.rs:701 src/components/choices.rs:1264
+#: src/annotation.rs:711 src/components/choices.rs:1264
 msgid "Bingo"
 msgstr "Scrabble"
 
 #. an endgame's line of play: the best replies after the play.
-#: src/annotation.rs:730 src/components/choices.rs:764
+#: src/annotation.rs:740 src/components/choices.rs:764
 msgctxt "line of play"
 msgid "Line"
 msgstr "Suite"
 
 #. a sim's figure for a ply after the play, in the results image: P1 is the first ply (P for ply; keep it short); {value} is the figure, such as 31.0 or 12.5%.
-#: src/annotation.rs:783
+#: src/annotation.rs:793
 msgid "P{ply} {value}"
 msgstr "C{ply} {value}"
 
-#: src/app.rs:210
+#: src/app.rs:223
 msgid "{name}: not a GCG file."
 msgstr "{name} : ce n'est pas un fichier GCG."
 
-#: src/app.rs:310
+#: src/app.rs:323
 msgid "Fold this column into a rail again"
 msgstr "Replier de nouveau cette colonne en barre étroite"
 
-#: src/app.rs:311
+#: src/app.rs:324
 msgctxt "verb"
 msgid "Fold"
 msgstr "Replier"
 
 #. {panel} is a panel's name, such as History.
-#: src/app.rs:350
+#: src/app.rs:363
 msgid "Show {panel}"
 msgstr "Afficher {panel}"
 
-#: src/app.rs:361
+#: src/app.rs:374
 msgid "Keep this column open, making the board smaller"
 msgstr "Garder cette colonne ouverte, en réduisant la grille"
 
-#: src/app.rs:362
+#: src/app.rs:375
 msgid "Keep open"
 msgstr "Garder ouverte"
 
-#: src/app.rs:433 src/app.rs:452
+#: src/app.rs:446 src/app.rs:465
 msgid "Drag to move this panel"
 msgstr "Faire glisser pour déplacer ce panneau"
 
-#: src/app.rs:443
+#: src/app.rs:456
 msgid "Drag to move this tab"
 msgstr "Faire glisser pour déplacer cet onglet"
 
@@ -994,7 +994,7 @@ msgstr "Effacer"
 msgid "Rank, tiered solve depth"
 msgstr "Rang, profondeur de résolution par paliers"
 
-#: src/components/choices.rs:740 src/components/choices.rs:756 src/components/choices.rs:2349 src/components/peg_outcomes.rs:790 src/components/peg_progress.rs:80 src/output_format.rs:274
+#: src/components/choices.rs:740 src/components/choices.rs:756 src/components/choices.rs:2349 src/components/peg_outcomes.rs:790 src/components/peg_progress.rs:81 src/output_format.rs:274
 msgctxt "noun"
 msgid "Play"
 msgstr "Coup"
@@ -1043,7 +1043,7 @@ msgstr "Valeur"
 msgid "How many moves deep the search that valued the line went"
 msgstr "La profondeur, en coups, de la recherche qui a évalué la suite"
 
-#: src/components/choices.rs:761 src/components/peg_outcomes.rs:794 src/components/peg_progress.rs:66 src/components/peg_progress.rs:84 src/components/settings.rs:2276
+#: src/components/choices.rs:761 src/components/peg_outcomes.rs:794 src/components/peg_progress.rs:67 src/components/peg_progress.rs:85 src/components/settings.rs:2276
 msgid "Depth"
 msgstr "Profondeur"
 
@@ -2558,7 +2558,7 @@ msgstr "« Analyser la partie » n'a pas analysé les coups de ce joueur"
 msgid "vs {player}"
 msgstr "contre {player}"
 
-#: src/components/game_tabs.rs:89 src/components/peg_progress.rs:156
+#: src/components/game_tabs.rs:89 src/components/peg_progress.rs:157
 msgid "waiting"
 msgstr "en attente"
 
@@ -3432,7 +3432,7 @@ msgstr "Écart : l'écart final pour le joueur dont c'est le tour"
 msgid "end"
 msgstr "fin"
 
-#: src/components/peg_outcomes.rs:783 src/components/peg_progress.rs:81
+#: src/components/peg_outcomes.rs:783 src/components/peg_progress.rs:82
 msgctxt "noun"
 msgid "Draws"
 msgstr "Pioches"
@@ -3449,7 +3449,7 @@ msgstr "✓ : l'écart est exact, d'après une fin de partie explorée jusqu'à
 msgid "The tiles drawn, in order. Click a draw for its line"
 msgstr "Les lettres piochées, dans l'ordre. Cliquez sur une pioche pour voir sa suite"
 
-#: src/components/peg_outcomes.rs:787 src/components/peg_progress.rs:61 src/components/peg_progress.rs:83
+#: src/components/peg_outcomes.rs:787 src/components/peg_progress.rs:62 src/components/peg_progress.rs:84
 msgctxt "noun"
 msgid "Draw"
 msgstr "Pioche"
@@ -3547,119 +3547,119 @@ msgid "Show all"
 msgstr "Tout afficher"
 
 #. the pre-endgame plays being solved at the same time.
-#: src/components/peg_progress.rs:19
+#: src/components/peg_progress.rs:20
 msgid "{n} play at once"
 msgid_plural "{n} plays at once"
 msgstr[0] "{n} coup à la fois"
 msgstr[1] "{n} coups à la fois"
 
 #. the play's draws (tiles it could draw from the bag) solved so far, of all.
-#: src/components/peg_progress.rs:26
+#: src/components/peg_progress.rs:27
 msgid "{done} of {n} draw"
 msgid_plural "{done} of {n} draws"
 msgstr[0] "{done} sur {n} pioche"
 msgstr[1] "{done} sur {n} pioches"
 
 #. the plays being solved at once are listed the longest-running first.
-#: src/components/peg_progress.rs:35
+#: src/components/peg_progress.rs:36
 msgid "longest first"
 msgstr "les plus longs d'abord"
 
-#: src/components/peg_progress.rs:38
+#: src/components/peg_progress.rs:39
 msgid "In progress"
 msgstr "En cours"
 
-#: src/components/peg_progress.rs:43
+#: src/components/peg_progress.rs:44
 msgid "Fold the table shut"
 msgstr "Replier le tableau"
 
-#: src/components/peg_progress.rs:43
+#: src/components/peg_progress.rs:44
 msgid "Show each draw being solved"
 msgstr "Afficher chaque pioche en cours de résolution"
 
-#: src/components/peg_progress.rs:50
+#: src/components/peg_progress.rs:51
 msgid "In progress:"
 msgstr "En cours :"
 
-#: src/components/peg_progress.rs:61
+#: src/components/peg_progress.rs:62
 msgid "The tiles the play draws; a pass or an exchange draws none, and its draws differ in the bag it leaves (-/W)"
 msgstr "Les lettres que pioche le coup ; un tour passé ou un échange n'en pioche aucune, et ses pioches diffèrent par le sac qu'il laisse (-/W)"
 
-#: src/components/peg_progress.rs:62
+#: src/components/peg_progress.rs:63
 msgid "Status"
 msgstr "État"
 
-#: src/components/peg_progress.rs:63
+#: src/components/peg_progress.rs:64
 msgid "How long this draw's own solve has taken: draws wait for a thread, so they can start after the play"
 msgstr "Le temps qu'a pris la résolution propre de cette pioche : les pioches attendent un fil d'exécution, elles peuvent donc commencer après le coup"
 
-#: src/components/peg_progress.rs:63 src/components/peg_progress.rs:82
+#: src/components/peg_progress.rs:64 src/components/peg_progress.rs:83
 msgid "Time"
 msgstr "Temps"
 
 #. Spread: the difference between the players' scores.
-#: src/components/peg_progress.rs:65
+#: src/components/peg_progress.rs:66
 msgid "The mean spread of the draw's endgames, once solved"
 msgstr "L'écart moyen des fins de partie de la pioche, une fois résolues"
 
-#: src/components/peg_progress.rs:66
+#: src/components/peg_progress.rs:67
 msgid "The depth of the endgame being searched; nested when the draw leaves tiles in the bag, and its solve works through the replies and later draws"
 msgstr "La profondeur de la fin de partie explorée ; imbriquée quand la pioche laisse des lettres dans le sac et que sa résolution passe par les réponses et les pioches suivantes"
 
-#: src/components/peg_progress.rs:67
+#: src/components/peg_progress.rs:68
 msgid "The endgame's first plays searched at that depth, of all"
 msgstr "Les premiers coups de la fin de partie explorés à cette profondeur, sur le total"
 
-#: src/components/peg_progress.rs:67 src/components/peg_progress.rs:85
+#: src/components/peg_progress.rs:68 src/components/peg_progress.rs:86
 msgid "Root plays"
 msgstr "Coups racines"
 
-#: src/components/peg_progress.rs:81
+#: src/components/peg_progress.rs:82
 msgid "The play's draws solved, of all"
 msgstr "Les pioches du coup résolues, sur le total"
 
-#: src/components/peg_progress.rs:83
+#: src/components/peg_progress.rs:84
 msgid "The draw it is solving"
 msgstr "La pioche en cours de résolution"
 
-#: src/components/peg_progress.rs:92 src/components/peg_progress.rs:178
+#: src/components/peg_progress.rs:93 src/components/peg_progress.rs:179
 msgid "{done} of {total}"
 msgstr "{done} sur {total}"
 
-#: src/components/peg_progress.rs:133
+#: src/components/peg_progress.rs:134
 msgid "solving"
 msgstr "résolution"
 
-#: src/components/peg_progress.rs:134
+#: src/components/peg_progress.rs:135
 msgid "stopped"
 msgstr "arrêté"
 
-#: src/components/peg_progress.rs:138
+#: src/components/peg_progress.rs:139
 msgid "won"
 msgstr "gagné"
 
-#: src/components/peg_progress.rs:140
+#: src/components/peg_progress.rs:141
 msgid "tied"
 msgstr "nul"
 
-#: src/components/peg_progress.rs:142
+#: src/components/peg_progress.rs:143
 msgid "lost"
 msgstr "perdu"
 
 #. how many of the draw's orders the player won (W), tied (T) and lost (L); keep it short.
-#: src/components/peg_progress.rs:146
+#: src/components/peg_progress.rs:147
 msgid "{wins}W {ties}T {losses}L"
 msgstr "{wins}V {ties}N {losses}D"
 
 #. a time in seconds, abbreviated: "2.5s".
 #. Seconds, as "48s".
 #. Seconds, as "4.2s".
-#: src/components/peg_progress.rs:163 src/folder_run.rs:177 src/play.rs:108
+#: src/components/peg_progress.rs:164 src/folder_run.rs:177 src/play.rs:108
 msgid "{seconds}s"
 msgstr "{seconds} s"
 
 #. the endgame search is nested: the draw leaves tiles in the bag.
-#: src/components/peg_progress.rs:171
+#: src/components/peg_progress.rs:172
 msgid "nested"
 msgstr "imbriquée"
 
@@ -6621,84 +6621,84 @@ msgctxt "verb"
 msgid "Load"
 msgstr "Charger"
 
-#: src/components/toolbar.rs:516
+#: src/components/toolbar.rs:518
 msgid "Game to load"
 msgstr "Partie à charger"
 
-#: src/components/toolbar.rs:517
+#: src/components/toolbar.rs:519
 msgid "A cross-tables or Woogles game: its number, id or link; a link to a GCG file; a CGP; or, on the desktop, a GCG or CGP file's path. A game to download shows under the box as you type; Enter or clicking it loads it, and Ctrl+Shift+Enter loads it in a new tab."
 msgstr "Une partie cross-tables ou Woogles : son numéro, son identifiant ou son lien ; un lien vers un fichier GCG ; un CGP ; ou, sur ordinateur, le chemin d'un fichier GCG ou CGP. Une partie à télécharger s'affiche sous le champ pendant la saisie ; Enter ou un clic dessus la charge, et Ctrl+Shift+Enter la charge dans un nouvel onglet."
 
-#: src/components/toolbar.rs:529
+#: src/components/toolbar.rs:531
 msgid "Enter a game ID, URL, or CGP"
 msgstr "Saisissez un identifiant de partie, une URL ou un CGP"
 
-#: src/components/toolbar.rs:548
+#: src/components/toolbar.rs:550
 msgid "Looking up the game…"
 msgstr "Recherche de la partie…"
 
-#: src/components/toolbar.rs:557
+#: src/components/toolbar.rs:559
 msgid "Load this game (Ctrl+click: in a new tab)"
 msgstr "Charger cette partie (Ctrl+clic : dans un nouvel onglet)"
 
 #. {error} says why, as the site or the engine gives it.
-#: src/components/toolbar.rs:572
+#: src/components/toolbar.rs:574
 msgid "No game found: {error}"
 msgstr "Aucune partie trouvée : {error}"
 
 #. put after "No game found: ".
-#: src/components/toolbar.rs:610
+#: src/components/toolbar.rs:612
 msgid "the engine isn't ready yet"
 msgstr "le moteur n'est pas encore prêt"
 
-#: src/components/toolbar.rs:679
+#: src/components/toolbar.rs:681
 msgid "Later positions"
 msgstr "Positions suivantes"
 
 #. going through the game: to the next position.
-#: src/components/toolbar.rs:681
+#: src/components/toolbar.rs:683
 msgid "Forward (Ctrl+F)"
 msgstr "Avancer (Ctrl+F)"
 
 #. going through the game: to the next position.
-#: src/components/toolbar.rs:681
+#: src/components/toolbar.rs:683
 msgctxt "go to position"
 msgid "Forward"
 msgstr "Avancer"
 
 #. going through the game: to the last position.
-#: src/components/toolbar.rs:685
+#: src/components/toolbar.rs:687
 msgid "Last position (Ctrl+End)"
 msgstr "Dernière position (Ctrl+End)"
 
 #. going through the game: to the last position.
-#: src/components/toolbar.rs:685
+#: src/components/toolbar.rs:687
 msgctxt "go to position"
 msgid "End"
 msgstr "Fin"
 
-#: src/components/toolbar.rs:690
+#: src/components/toolbar.rs:692
 msgid "Earlier positions"
 msgstr "Positions précédentes"
 
 #. going through the game: to the first position.
-#: src/components/toolbar.rs:692
+#: src/components/toolbar.rs:694
 msgid "First position (Ctrl+Home)"
 msgstr "Première position (Ctrl+Home)"
 
 #. going through the game: to the first position.
-#: src/components/toolbar.rs:692
+#: src/components/toolbar.rs:694
 msgctxt "go to position"
 msgid "Start"
 msgstr "Début"
 
 #. going through the game: to the position before.
-#: src/components/toolbar.rs:696
+#: src/components/toolbar.rs:698
 msgid "Back (Ctrl+B)"
 msgstr "Reculer (Ctrl+B)"
 
 #. going through the game: to the position before.
-#: src/components/toolbar.rs:696
+#: src/components/toolbar.rs:698
 msgctxt "go to position"
 msgid "Back"
 msgstr "Reculer"

@@ -40,12 +40,13 @@ pub struct AnnotationStatus {
 }
 
 /// What the files were last written for: the game, the settings, the
-/// picture of the board, and the coordinates' notation.
+/// picture of the board, the coordinates' notation, and the language.
 type Written = (
     String,
     AnnotationSettings,
     Option<BoardPicture>,
     crate::notation::Notation,
+    crate::i18n::Language,
 );
 
 impl AppState {
@@ -77,8 +78,17 @@ impl AppState {
                 let published = self.published(&settings, &mut publishing);
                 if let Some(record) = published {
                     let notation = self.notation_for(&record.lexicon);
+                    // As it is before anything is drawn: if it changes
+                    // meanwhile, the next time round writes them again.
+                    let language = crate::i18n::language();
                     let picture = self.board_picture(&settings, &record, notation).await;
-                    let key = (record.gcg.clone(), settings.clone(), picture, notation);
+                    let key = (
+                        record.gcg.clone(),
+                        settings.clone(),
+                        picture,
+                        notation,
+                        language,
+                    );
                     // A write that failed is tried again the next time round.
                     if last_written.as_ref() != Some(&key)
                         && self.annotation_update(&settings, &key.0, key.2.as_ref(), notation)

@@ -513,6 +513,8 @@ fn ImportBox() -> Element {
                 r#type: "text",
                 autocomplete: "off",
                 spellcheck: "false",
+                // What assets/shortcuts.js knows the box by, in any language.
+                "data-load-box": "true",
                 "aria-label": tr!("Game to load"),
                 title: crate::shortcuts::keys_in_text(tr!("A cross-tables or Woogles game: its number, id or link; a link to a GCG file; a CGP; or, on the desktop, a GCG or CGP file's path. A game to download shows under the box as you type; Enter or clicking it loads it, and Ctrl+Shift+Enter loads it in a new tab.")),
                 onkeydown: move |event| {

@@ -76,6 +76,19 @@ pub fn App() -> Element {
             crate::persist::save_autosave(record, cursor, play, scratch, start_owners, saved_path);
         }
     });
+    // The move box's text keeps meaning the move it did when the notation
+    // changes (Settings ▸ Appearance ▸ Coordinates, or the word list's).
+    let mut box_notation = use_signal(|| None::<crate::notation::Notation>);
+    use_effect(move || {
+        let now = state.notation();
+        let before = box_notation.peek().unwrap_or(now);
+        box_notation.set(Some(now));
+        if before != now {
+            let mut move_text = state.move_text;
+            let rewritten = before.rewritten_in(now, &move_text.peek());
+            move_text.set(rewritten);
+        }
+    });
     // The game tabs, kept for the next run (T5).
     use_effect(move || crate::persist::save_tabs(&state.stored_tabs()));
     // The page's language, for its hyphenation and its screen readers.

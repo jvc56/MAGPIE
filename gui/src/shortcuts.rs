@@ -801,6 +801,16 @@ mod tests {
         );
     }
 
+    /// The script knows the load box, whose Ctrl+Shift+Enter isn't a
+    /// commit, by a mark of its own: its label is translated.
+    #[test]
+    fn the_script_finds_the_load_box_in_every_language() {
+        let script = include_str!("../assets/shortcuts.js");
+        assert!(script.contains("input[data-load-box]"));
+        assert!(!script.contains("[aria-label"));
+        assert!(include_str!("components/toolbar.rs").contains("\"data-load-box\": \"true\""));
+    }
+
     #[test]
     fn keys_are_written_as_each_platform_writes_them() {
         assert_eq!(windows_key("ctrl+shift+s"), "Ctrl+Shift+S");

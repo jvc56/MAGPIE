@@ -12,9 +12,10 @@ pub fn PegProgress(working: PegWorking) -> Element {
     let state = use_context::<AppState>();
     let mut settings = state.settings;
     let open = settings.read().peg_progress_open;
+    let notation = state.notation();
     let alone = working.at_once == 0;
     let heading = match (&working.mv, alone) {
-        (Some(play), true) => play.clone(),
+        (Some(play), true) => notation.move_text(play),
         // i18n: the pre-endgame plays being solved at the same time.
         _ => trn!("{n} play at once", "{n} plays at once", working.at_once),
     };
@@ -88,7 +89,7 @@ pub fn PegProgress(working: PegWorking) -> Element {
                             tbody {
                                 for (index, play) in working.plays.iter().enumerate() {
                                     tr { key: "{index}", class: if play.draw.is_some() { "running" } else { "" },
-                                        td { class: "mono", "{play.mv}" }
+                                        td { class: "mono", "{notation.move_text(&play.mv)}" }
                                         td { class: "num", {tr!("{done} of {total}", done = play.draws_done, total = play.draws_total)} }
                                         td { class: "num", "{seconds(Some(play.seconds))}" }
                                         td { class: "mono", {play.draw.as_ref().map(|draw| draw.draw.clone()).unwrap_or_default()} }

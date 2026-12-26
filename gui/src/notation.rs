@@ -115,6 +115,11 @@ impl Notation {
         self.move_text(typed)
     }
 
+    /// Text typed or shown in this notation, the same move in `to`.
+    pub fn rewritten_in(self, to: Notation, text: &str) -> String {
+        to.move_text(&self.read_move(text))
+    }
+
     /// Whether the board's rows are labeled with letters (and its columns
     /// with numbers): French, or Standard with `letter_rows` (Settings ▸
     /// Appearance ▸ Label rows with letters).
@@ -219,6 +224,26 @@ mod tests {
                     assert_ne!(shown, standard);
                     assert_eq!(french.read_move(&shown), standard);
                 }
+            }
+        }
+    }
+
+    /// The move box's text, when the notation changes under it, still
+    /// means the move it did.
+    #[test]
+    fn text_rewritten_in_another_notation_means_the_same_move() {
+        use Notation::{French, Standard};
+        assert_eq!(Standard.rewritten_in(French, "8H WORD"), "H8 WORD");
+        assert_eq!(French.rewritten_in(Standard, "H8 WORD"), "8H WORD");
+        for (from, to) in [
+            (Standard, French),
+            (French, Standard),
+            (Standard, Standard),
+            (French, French),
+        ] {
+            for text in ["8H WORD", "h8 word", "15A", "ex AEI", "-ABC", "8", ""] {
+                let rewritten = from.rewritten_in(to, text);
+                assert_eq!(to.read_move(&rewritten), from.read_move(text), "{text}");
             }
         }
     }
