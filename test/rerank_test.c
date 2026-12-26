@@ -1,0 +1,668 @@
+#include "rerank_test.h"
+
+#include "../src/def/board_defs.h"
+#include "../src/def/equity_defs.h"
+#include "../src/def/game_history_defs.h"
+#include "../src/def/letter_distribution_defs.h"
+#include "../src/def/move_defs.h"
+#include "../src/def/rack_defs.h"
+#include "../src/ent/bag.h"
+#include "../src/ent/board.h"
+#include "../src/ent/bonus_square.h"
+#include "../src/ent/equity.h"
+#include "../src/ent/game.h"
+#include "../src/ent/klv.h"
+#include "../src/ent/letter_distribution.h"
+#include "../src/ent/move.h"
+#include "../src/ent/move_undo.h"
+#include "../src/ent/player.h"
+#include "../src/ent/rack.h"
+#include "../src/ent/rerank_net.h"
+#include "../src/impl/cgp.h"
+#include "../src/impl/config.h"
+#include "../src/impl/gameplay.h"
+#include "../src/impl/move_gen.h"
+#include "../src/impl/rerank.h"
+#include "../src/util/io_util.h"
+#include "../src/util/string_util.h"
+#include "test_platform.h"
+#include "test_util.h"
+#include <assert.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+  RERANK_TEST_GAMES = 12,
+  // The moves of a position whose inputs are checked: its best by static
+  // equity, and its best exchange.
+  RERANK_TEST_MOVES = 10,
+  RERANK_TEST_ALL_MOVES_CAPACITY = 20000,
+  RERANK_TEST_CONTEXT_INPUTS = 13,
+  RERANK_TEST_POWER_INPUT = 2 * RERANK_LANE_FEATURES,
+  RERANK_TEST_WINDOW_INPUTS = RERANK_TEST_POWER_INPUT + 1,
+  RERANK_TEST_HIDDEN = 2,
+  RERANK_TEST_POWER_WEIGHTS = 27,
+};
+
+// What the reference below knows of a position: the unseen tiles and the
+// leave by machine letter.
+typedef struct RerankReference {
+  const LetterDistribution *ld;
+  int unseen[MAX_ALPHABET_SIZE];
+  int unseen_total;
+  int leave[MAX_ALPHABET_SIZE];
+} RerankReference;
+
+// The reference definitions of the window and hook inputs, written from
+// their description in rerank.h and reading whole boards through the board's
+// accessors, where rerank.c reads only the squares a move changed.
+
+static bool reference_admits(uint64_t cross_set, int ml) {
+  return ((cross_set >> ml) & 1) != 0;
+}
+
+static bool reference_admits_any_letter(const RerankReference *reference,
+                                        uint64_t cross_set) {
+  for (int ml = 1; ml < ld_get_size(reference->ld); ml++) {
+    if (reference_admits(cross_set, ml)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// How many of tiles (by machine letter) fit a square with this cross set.
+static int reference_fitting(const RerankReference *reference,
+                             uint64_t cross_set, const int *tiles) {
+  int fitting = 0;
+  for (int ml = 1; ml < ld_get_size(reference->ld); ml++) {
+    if (reference_admits(cross_set, ml)) {
+      fitting += tiles[ml];
+    }
+  }
+  if (reference_admits_any_letter(reference, cross_set)) {
+    fitting += tiles[BLANK_MACHINE_LETTER];
+  }
+  return fitting;
+}
+
+// The chance that a rack of the unseen tiles holds one of count of them.
+static double reference_rack_holds(int total, int count) {
+  double miss = 1;
+  for (int drawn = 0; drawn < (RACK_SIZE) && drawn < total; drawn++) {
+    const int others = total - count - drawn;
+    miss *= others > 0 ? (double)others / (double)(total - drawn) : 0.0;
+  }
+  return 1 - miss;
+}
+
+// Whether distinct unseen tiles can go on these squares.
+static bool reference_fillable(const RerankReference *reference,
+                               const uint64_t *cross_sets, int num_squares,
+                               int square_idx, int *remaining) {
+  if (square_idx == num_squares) {
+    return true;
+  }
+  for (int ml = 0; ml < ld_get_size(reference->ld); ml++) {
+    const bool fits =
+        ml == BLANK_MACHINE_LETTER
+            ? reference_admits_any_letter(reference, cross_sets[square_idx])
+            : reference_admits(cross_sets[square_idx], ml);
+    if (!fits || remaining[ml] == 0) {
+      continue;
+    }
+    remaining[ml]--;
+    const bool filled = reference_fillable(reference, cross_sets, num_squares,
+                                           square_idx + 1, remaining);
+    remaining[ml]++;
+    if (filled) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The square at lane_pos of a lane: a row for direction 0, a column for 1.
+static int reference_row(int direction, int lane, int lane_pos) {
+  return direction == BOARD_HORIZONTAL_DIRECTION ? lane : lane_pos;
+}
+
+static int reference_col(int direction, int lane, int lane_pos) {
+  return direction == BOARD_HORIZONTAL_DIRECTION ? lane_pos : lane;
+}
+
+static bool reference_has_tile(const Board *board, int direction, int lane,
+                               int lane_pos) {
+  if (lane < 0 || lane >= BOARD_DIM || lane_pos < 0 || lane_pos >= BOARD_DIM) {
+    return false;
+  }
+  return !board_is_empty(board, reference_row(direction, lane, lane_pos),
+                         reference_col(direction, lane, lane_pos));
+}
+
+// The six window features summed over the board.
+static void reference_window_features(const RerankReference *reference,
+                                      const Board *board, double *features) {
+  memset(features, 0, sizeof(double) * RERANK_LANE_FEATURES);
+  const int total = reference->unseen_total;
+  for (int direction = 0; direction < 2; direction++) {
+    for (int lane = 0; lane < BOARD_DIM; lane++) {
+      bool lane_has_window = false;
+      for (int length = (RACK_SIZE); length <= (RACK_SIZE) + 1; length++) {
+        for (int start = 0; start + length <= BOARD_DIM; start++) {
+          int num_tiles = 0;
+          bool beside_a_tile = false;
+          bool every_square_fits = true;
+          double chance = 1;
+          int word_multiplier = 1;
+          uint64_t constrained[BOARD_DIM];
+          int num_constrained = 0;
+          for (int lane_pos = start; lane_pos < start + length; lane_pos++) {
+            if (reference_has_tile(board, direction, lane, lane_pos)) {
+              num_tiles++;
+              continue;
+            }
+            beside_a_tile =
+                beside_a_tile ||
+                reference_has_tile(board, direction, lane - 1, lane_pos) ||
+                reference_has_tile(board, direction, lane + 1, lane_pos);
+            const int row = reference_row(direction, lane, lane_pos);
+            const int col = reference_col(direction, lane, lane_pos);
+            const uint64_t cross_set =
+                board_get_cross_set(board, row, col, direction, 0);
+            const int fitting =
+                reference_fitting(reference, cross_set, reference->unseen);
+            word_multiplier *= bonus_square_get_word_multiplier(
+                board_get_bonus_square(board, row, col));
+            if (fitting == 0) {
+              every_square_fits = false;
+            } else if (fitting < total) {
+              chance *= reference_rack_holds(total, fitting);
+              constrained[num_constrained] = cross_set;
+              num_constrained++;
+            }
+          }
+          const bool shape = length == (RACK_SIZE)
+                                 ? num_tiles == 0 && beside_a_tile
+                                 : num_tiles == 1;
+          if (!shape || !every_square_fits || total < (RACK_SIZE) ||
+              reference_has_tile(board, direction, lane, start - 1) ||
+              reference_has_tile(board, direction, lane, start + length)) {
+            continue;
+          }
+          if (num_constrained >= 2 && num_constrained <= 4) {
+            int remaining[MAX_ALPHABET_SIZE];
+            memcpy(remaining, reference->unseen, sizeof(remaining));
+            if (!reference_fillable(reference, constrained, num_constrained, 0,
+                                    remaining)) {
+              continue;
+            }
+          }
+          lane_has_window = true;
+          features[length == (RACK_SIZE) ? 0 : 2] += 1;
+          features[length == (RACK_SIZE) ? 1 : 3] += chance;
+          features[5] += chance * word_multiplier;
+        }
+      }
+      features[4] += lane_has_window ? 1 : 0;
+    }
+  }
+}
+
+// The eighteen hook features of a move, from the boards before and after
+// it, before the logarithm.
+static void reference_hook_features(const RerankReference *reference,
+                                    const Board *before, const Board *after,
+                                    double *hook) {
+  memset(hook, 0, sizeof(double) * RERANK_HOOK_FEATURES);
+  const LetterDistribution *ld = reference->ld;
+  for (int direction = 0; direction < 2; direction++) {
+    for (int row = 0; row < BOARD_DIM; row++) {
+      for (int col = 0; col < BOARD_DIM; col++) {
+        const uint64_t cross_set_before =
+            board_get_cross_set(before, row, col, direction, 0);
+        const uint64_t cross_set_after =
+            board_get_cross_set(after, row, col, direction, 0);
+        if (!board_is_empty(after, row, col) ||
+            cross_set_before == cross_set_after) {
+          continue;
+        }
+        const BonusSquare bonus_square =
+            board_get_bonus_square(after, row, col);
+        const int letter_multiplier =
+            bonus_square_get_letter_multiplier(bonus_square);
+        const int word_multiplier =
+            bonus_square_get_word_multiplier(bonus_square);
+        const bool premium = letter_multiplier > 1 || word_multiplier > 1;
+        const double cross_score = equity_to_double(
+            board_get_cross_score(after, row, col, direction, 0));
+        const int unseen_before =
+            reference_fitting(reference, cross_set_before, reference->unseen);
+        const int unseen_after =
+            reference_fitting(reference, cross_set_after, reference->unseen);
+        const int leave_after =
+            reference_fitting(reference, cross_set_after, reference->leave);
+        double unseen_tile_points = 0;
+        double unseen_word_points = 0;
+        double leave_word_points = 0;
+        double best_unseen = -1;
+        double best_leave = -1;
+        for (int ml = 0; ml < ld_get_size(ld); ml++) {
+          const bool fits =
+              ml == BLANK_MACHINE_LETTER
+                  ? reference_admits_any_letter(reference, cross_set_after)
+                  : reference_admits(cross_set_after, ml);
+          if (!fits) {
+            continue;
+          }
+          const double tile_points =
+              ml == BLANK_MACHINE_LETTER
+                  ? 0.0
+                  : equity_to_double(ld_get_score(ld, (MachineLetter)ml));
+          const double word_points =
+              (cross_score + tile_points * letter_multiplier) * word_multiplier;
+          unseen_tile_points += reference->unseen[ml] * tile_points;
+          unseen_word_points += reference->unseen[ml] * word_points;
+          leave_word_points += reference->leave[ml] * word_points;
+          if (reference->unseen[ml] > 0 && word_points > best_unseen) {
+            best_unseen = word_points;
+          }
+          if (reference->leave[ml] > 0 && word_points > best_leave) {
+            best_leave = word_points;
+          }
+        }
+        hook[0] += 1;
+        hook[1] += unseen_before;
+        hook[2] += unseen_after;
+        hook[3] += unseen_tile_points;
+        hook[4] += unseen_after * (letter_multiplier - 1);
+        hook[5] += word_multiplier > 1 ? unseen_after : 0;
+        hook[6] += unseen_before == 0 && unseen_after > 0 ? 1 : 0;
+        hook[7] += unseen_before > 0 && unseen_after == 0 ? 1 : 0;
+        hook[8] += leave_after;
+        hook[9] += premium ? leave_after : 0;
+        hook[10] += leave_after > 0 && unseen_after == 0 ? 1 : 0;
+        hook[11] += unseen_after > 0 && leave_after == 0 ? 1 : 0;
+        hook[12] += premium ? unseen_tile_points * word_multiplier : 0;
+        if (best_unseen >= 0) {
+          hook[13] += best_unseen;
+          hook[15] = fmax(hook[15], best_unseen);
+        }
+        hook[14] += unseen_word_points;
+        if (best_leave >= 0) {
+          hook[16] = fmax(hook[16], best_leave);
+        }
+        hook[17] += leave_word_points;
+      }
+    }
+  }
+}
+
+// A move's static equity in points. A pass has a fixed, very low equity
+// that is not a number of points, and is read like any other here, as
+// rerank.c reads it.
+static double move_equity_in_points(const Move *move) {
+  return (double)move_get_equity(move) / 1000.0;
+}
+
+static void assert_input_close(float actual, double expected) {
+  const double tolerance = 1e-4 * fmax(1.0, fabs(expected));
+  assert(fabs((double)actual - expected) <= tolerance);
+}
+
+// Checks the inputs rerank_move_inputs gives for a move of the player on
+// turn against the reference. power_weights are the net's.
+static void assert_move_inputs(const Game *game, const RerankPosition *position,
+                               const float *power_weights, const Move *move,
+                               MoveUndo *undo) {
+  char *cgp_before = game_get_cgp(game, true);
+  float inputs[RERANK_NUM_INPUTS];
+  rerank_move_inputs(position, game, move, undo, inputs);
+  // Reading a move's inputs leaves the game as it was.
+  char *cgp_after = game_get_cgp(game, true);
+  assert(strings_equal(cgp_before, cgp_after));
+  free(cgp_before);
+  free(cgp_after);
+
+  const LetterDistribution *ld = game_get_ld(game);
+  const int mover_index = game_get_player_on_turn_index(game);
+  const Player *mover = game_get_player(game, mover_index);
+  const Player *opponent = game_get_player(game, 1 - mover_index);
+  const Bag *bag = game_get_bag(game);
+  RerankReference reference;
+  reference.ld = ld;
+  reference.unseen_total = 0;
+  int unseen_vowels = 0;
+  double power = 0;
+  for (int ml = 0; ml < ld_get_size(ld); ml++) {
+    reference.unseen[ml] =
+        bag_get_letter(bag, (MachineLetter)ml) +
+        rack_get_letter(player_get_rack(opponent), (MachineLetter)ml);
+    reference.unseen_total += reference.unseen[ml];
+    if (ld_get_is_vowel(ld, (MachineLetter)ml)) {
+      unseen_vowels += reference.unseen[ml];
+    }
+    if (ml < RERANK_TEST_POWER_WEIGHTS) {
+      power += reference.unseen[ml] * (double)power_weights[ml];
+    }
+  }
+  // The leave, from the rack the move is played from.
+  Rack leave_rack;
+  rack_copy(&leave_rack, player_get_rack(mover));
+  const game_event_t move_type = move_get_type(move);
+  for (int tile_idx = 0; tile_idx < move_get_tiles_length(move); tile_idx++) {
+    const MachineLetter tile = move_get_tile(move, tile_idx);
+    if (move_type == GAME_EVENT_EXCHANGE) {
+      rack_take_letter(&leave_rack, tile);
+    } else if (move_type == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+               tile != PLAYED_THROUGH_MARKER) {
+      rack_take_letter(&leave_rack,
+                       get_is_blanked(tile) ? BLANK_MACHINE_LETTER : tile);
+    }
+  }
+  int leave_vowels = 0;
+  for (int ml = 0; ml < ld_get_size(ld); ml++) {
+    reference.leave[ml] = rack_get_letter(&leave_rack, (MachineLetter)ml);
+    if (ld_get_is_vowel(ld, (MachineLetter)ml)) {
+      leave_vowels += reference.leave[ml];
+    }
+  }
+
+  const double score = equity_to_double(move_get_score(move));
+  const double leave_value =
+      equity_to_double(klv_get_leave_value(player_get_klv(mover), &leave_rack));
+  const int tiles_played = move_get_tiles_played(move);
+  const int bag_tiles = bag_get_letters(bag);
+  const int board_tiles = board_get_tiles_played(game_get_board(game));
+  const double context[RERANK_TEST_CONTEXT_INPUTS] = {
+      score,
+      tiles_played,
+      leave_value,
+      move_equity_in_points(move) - score - leave_value,
+      bag_tiles,
+      bag_tiles - tiles_played,
+      equity_to_double(player_get_score(mover) - player_get_score(opponent)) +
+          score,
+      board_tiles + tiles_played,
+      rack_get_total_letters(&leave_rack),
+      leave_vowels,
+      reference.leave[BLANK_MACHINE_LETTER],
+      reference.unseen_total,
+      (double)unseen_vowels /
+          (reference.unseen_total > 1 ? reference.unseen_total : 1),
+  };
+  for (int input_idx = 0; input_idx < RERANK_TEST_CONTEXT_INPUTS; input_idx++) {
+    assert_input_close(inputs[input_idx], context[input_idx]);
+  }
+
+  double windows_before[RERANK_LANE_FEATURES];
+  double windows_after[RERANK_LANE_FEATURES];
+  double hook[RERANK_HOOK_FEATURES] = {0};
+  reference_window_features(&reference, game_get_board(game), windows_before);
+  memcpy(windows_after, windows_before, sizeof(windows_after));
+  if (move_type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+    Game *game_after = game_duplicate(game);
+    play_move(move, game_after, NULL);
+    reference_window_features(&reference, game_get_board(game_after),
+                              windows_after);
+    reference_hook_features(&reference, game_get_board(game),
+                            game_get_board(game_after), hook);
+    game_destroy(game_after);
+  }
+  const float *window_inputs = inputs + RERANK_TEST_CONTEXT_INPUTS;
+  for (int feature_idx = 0; feature_idx < RERANK_LANE_FEATURES; feature_idx++) {
+    assert_input_close(window_inputs[feature_idx],
+                       windows_after[feature_idx] -
+                           windows_before[feature_idx]);
+    assert_input_close(window_inputs[RERANK_LANE_FEATURES + feature_idx],
+                       windows_after[feature_idx]);
+  }
+  assert_input_close(window_inputs[RERANK_TEST_POWER_INPUT],
+                     ((windows_after[1] - windows_before[1]) +
+                      (windows_after[3] - windows_before[3])) *
+                         power);
+  const float *hook_inputs = window_inputs + RERANK_TEST_WINDOW_INPUTS;
+  for (int hook_idx = 0; hook_idx < RERANK_HOOK_FEATURES; hook_idx++) {
+    assert_input_close(hook_inputs[hook_idx], log1p(hook[hook_idx]));
+  }
+}
+
+// Every move of the position by static equity, best first.
+static void generate_all_moves(Game *game, MoveList *all_moves) {
+  const MoveGenArgs args = {.game = game,
+                            .move_list = all_moves,
+                            .move_record_type = MOVE_RECORD_ALL,
+                            .move_sort_type = MOVE_SORT_EQUITY,
+                            .override_kwg = NULL,
+                            .eq_margin_movegen = 0,
+                            .target_equity = EQUITY_MAX_VALUE};
+  generate_moves(&args);
+  move_list_sort_moves(all_moves);
+}
+
+// The move rerank_top_move should return, chosen from every move of the
+// position as its description says.
+static const Move *expected_top_move(const Game *game,
+                                     const RerankNet *rerank_net, Equity window,
+                                     int max_moves, const MoveList *all_moves,
+                                     MoveUndo *undo) {
+  RerankPosition position;
+  rerank_position_load(&position, game, rerank_net);
+  const Move *static_best = move_list_get_move(all_moves, 0);
+  const Move *best_move = static_best;
+  double best_value = 0;
+  int num_scored = 0;
+  bool exchange_scored = false;
+  for (int move_idx = 0;
+       move_idx < move_list_get_count(all_moves) && num_scored < max_moves;
+       move_idx++) {
+    const Move *move = move_list_get_move(all_moves, move_idx);
+    if (move_get_equity(move) < move_get_equity(static_best) - window) {
+      break;
+    }
+    if (move_get_type(move) == GAME_EVENT_EXCHANGE) {
+      if (exchange_scored) {
+        continue;
+      }
+      exchange_scored = true;
+    }
+    float inputs[RERANK_NUM_INPUTS];
+    rerank_move_inputs(&position, game, move, undo, inputs);
+    const double value = move_equity_in_points(move) +
+                         (double)rerank_net_eval(rerank_net, inputs);
+    if (num_scored == 0 || value > best_value) {
+      best_value = value;
+      best_move = move;
+    }
+    num_scored++;
+  }
+  return best_move;
+}
+
+// A weights file for a net of the rerank's inputs with two units a layer:
+// the correction is output_weight times the first input_weight-scaled input
+// (held to 0..1), and 0 with an output_weight of 0. Every letter has a power
+// weight.
+static RerankNet *create_test_net(const char *path, int input_idx,
+                                  double input_weight, double output_weight) {
+  StringBuilder *contents = string_builder_create();
+  string_builder_add_formatted_string(contents, "sizes %d %d %d 1\npower",
+                                      RERANK_NUM_INPUTS, RERANK_TEST_HIDDEN,
+                                      RERANK_TEST_HIDDEN);
+  for (int ml = 0; ml < RERANK_TEST_POWER_WEIGHTS; ml++) {
+    string_builder_add_formatted_string(contents, " %g", 0.25 * (ml % 4));
+  }
+  string_builder_add_string(contents, "\nmu");
+  for (int idx = 0; idx < RERANK_NUM_INPUTS; idx++) {
+    string_builder_add_string(contents, " 0");
+  }
+  string_builder_add_string(contents, "\nsd");
+  for (int idx = 0; idx < RERANK_NUM_INPUTS; idx++) {
+    string_builder_add_string(contents, " 1");
+  }
+  string_builder_add_string(contents, "\nw");
+  for (int idx = 0; idx < RERANK_NUM_INPUTS; idx++) {
+    string_builder_add_formatted_string(contents, " %g 0",
+                                        idx == input_idx ? input_weight : 0.0);
+  }
+  string_builder_add_formatted_string(
+      contents, "\nb 0 0\nw 1 0 0 0\nb 0 0\nw %g 0\nb 0\n", output_weight);
+  ErrorStack *error_stack = error_stack_create();
+  write_string_to_file(path, "w", string_builder_peek(contents), error_stack);
+  assert(error_stack_is_empty(error_stack));
+  RerankNet *rerank_net = rerank_net_create(path, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(rerank_net != NULL);
+  assert(rerank_net_is_supported(rerank_net));
+  error_stack_destroy(error_stack);
+  string_builder_destroy(contents);
+  return rerank_net;
+}
+
+typedef struct RerankTestCounts {
+  int positions;
+  int placements_checked;
+  int exchanges_checked;
+  int moves_with_window_change;
+  int moves_with_hooks;
+  int choices_not_static;
+} RerankTestCounts;
+
+// The inputs of the position's best moves and its best exchange.
+static void check_position_inputs(const Game *game, const RerankNet *rerank_net,
+                                  const MoveList *all_moves, MoveUndo *undo,
+                                  RerankTestCounts *counts) {
+  RerankPosition position;
+  rerank_position_load(&position, game, rerank_net);
+  int num_power_weights = 0;
+  const float *power_weights =
+      rerank_net_get_power_weights(rerank_net, &num_power_weights);
+  assert(num_power_weights == RERANK_TEST_POWER_WEIGHTS);
+  bool exchange_checked = false;
+  for (int move_idx = 0; move_idx < move_list_get_count(all_moves);
+       move_idx++) {
+    const Move *move = move_list_get_move(all_moves, move_idx);
+    const bool is_exchange = move_get_type(move) == GAME_EVENT_EXCHANGE;
+    if (move_idx >= RERANK_TEST_MOVES && (!is_exchange || exchange_checked)) {
+      continue;
+    }
+    assert_move_inputs(game, &position, power_weights, move, undo);
+    if (is_exchange) {
+      exchange_checked = true;
+      counts->exchanges_checked++;
+    } else if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+      counts->placements_checked++;
+      float inputs[RERANK_NUM_INPUTS];
+      rerank_move_inputs(&position, game, move, undo, inputs);
+      const float *window_inputs = inputs + RERANK_TEST_CONTEXT_INPUTS;
+      for (int feature_idx = 0; feature_idx < RERANK_LANE_FEATURES;
+           feature_idx++) {
+        if (window_inputs[feature_idx] != 0) {
+          counts->moves_with_window_change++;
+          break;
+        }
+      }
+      if (window_inputs[RERANK_TEST_WINDOW_INPUTS] > 0) {
+        counts->moves_with_hooks++;
+      }
+    }
+  }
+}
+
+// rerank_top_move returns the move its description gives, and leaves the
+// game as it was.
+static void check_position_choice(Game *game, const RerankNet *rerank_net,
+                                  Equity window, int max_moves,
+                                  const MoveList *all_moves,
+                                  MoveList *candidates, MoveUndo *undo,
+                                  bool expect_static,
+                                  RerankTestCounts *counts) {
+  const Move *expected =
+      expected_top_move(game, rerank_net, window, max_moves, all_moves, undo);
+  char *cgp_before = game_get_cgp(game, true);
+  const Move *chosen =
+      rerank_top_move(game, rerank_net, window, max_moves, candidates, undo);
+  char *cgp_after = game_get_cgp(game, true);
+  assert(strings_equal(cgp_before, cgp_after));
+  free(cgp_before);
+  free(cgp_after);
+  assert(compare_moves(chosen, expected, true) == -1);
+  const Move *static_best = move_list_get_move(all_moves, 0);
+  // The list's first move is the best by static equity.
+  assert(compare_moves(move_list_get_move(candidates, 0), static_best, true) ==
+         -1);
+  const bool is_static = compare_moves(chosen, static_best, true) == -1;
+  if (expect_static) {
+    assert(is_static);
+  } else if (!is_static) {
+    counts->choices_not_static++;
+  }
+}
+
+void test_rerank(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 1");
+  Game *game = config_game_create(config);
+  MoveList *move_list = move_list_create(1);
+  MoveList *all_moves = move_list_create(RERANK_TEST_ALL_MOVES_CAPACITY);
+  MoveList *candidates = move_list_create(RERANK_CANDIDATES_CAPACITY);
+  MoveUndo *undo = malloc_or_die(sizeof(MoveUndo));
+  char *directory = test_platform_make_temporary_directory("magpie_rerank_");
+  char *path = get_formatted_string("%s/net.txt", directory);
+  // A net whose correction is always 0, one that takes 30 points off a move
+  // for each tile it plays (input 1, up to 8 tiles), and one that adds 40
+  // points for each tile left in the bag after it (input 5).
+  RerankNet *zero_net = create_test_net(path, 1, 0.125, 0);
+  RerankNet *few_tiles_net = create_test_net(path, 1, 0.125, -240);
+  RerankNet *bag_net = create_test_net(path, 5, 0.01, 4000);
+  const Equity wide_window = int_to_equity(12);
+  const Equity narrow_window = int_to_equity(3);
+
+  RerankTestCounts counts = {0};
+  for (uint64_t seed = 1; seed <= RERANK_TEST_GAMES; seed++) {
+    game_reset(game);
+    game_seed(game, seed);
+    draw_starting_racks(game);
+    while (!game_over(game)) {
+      generate_all_moves(game, all_moves);
+      counts.positions++;
+      check_position_inputs(game, few_tiles_net, all_moves, undo, &counts);
+      check_position_choice(game, zero_net, wide_window, 12, all_moves,
+                            candidates, undo, true, &counts);
+      check_position_choice(game, few_tiles_net, wide_window, 12, all_moves,
+                            candidates, undo, false, &counts);
+      check_position_choice(game, few_tiles_net, narrow_window, 3, all_moves,
+                            candidates, undo, false, &counts);
+      check_position_choice(game, bag_net, wide_window, 2, all_moves,
+                            candidates, undo, false, &counts);
+      // One move scored is the best static move, whatever the net.
+      check_position_choice(game, few_tiles_net, wide_window, 1, all_moves,
+                            candidates, undo, true, &counts);
+      play_move(get_top_equity_move(game, move_list), game, NULL);
+    }
+  }
+  // The games gave the checks something to check.
+  assert(counts.positions > 100);
+  assert(counts.placements_checked > 1000);
+  assert(counts.exchanges_checked > 50);
+  assert(counts.moves_with_window_change > 100);
+  assert(counts.moves_with_hooks > 500);
+  assert(counts.choices_not_static > 100);
+
+  rerank_net_destroy(zero_net);
+  rerank_net_destroy(few_tiles_net);
+  rerank_net_destroy(bag_net);
+  free(path);
+  test_platform_remove_directory_tree(directory);
+  free(directory);
+  free(undo);
+  move_list_destroy(candidates);
+  move_list_destroy(all_moves);
+  move_list_destroy(move_list);
+  game_destroy(game);
+  config_destroy(config);
+}
