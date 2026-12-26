@@ -4846,7 +4846,13 @@ static void peg_live_solve_at_once(PegLiveStage *stage, PegPool *pool,
 // ----- result publishing ---------------------------------------------------
 
 static void peg_publish(PegResult *out, const PegRankedCand *ranked, int count,
-                        int stage) {
+                        int stage, bool partial) {
+  if (!partial) {
+    out->last_full_stage_changed_best =
+        out->last_completed_stage >= 0 &&
+        !peg_move_eq(&out->best_move, &ranked[0].move);
+    out->last_full_stage = stage;
+  }
   free(out->top_cands);
   out->top_cands = malloc_or_die((size_t)count * sizeof(PegRankedCand));
   memcpy(out->top_cands, ranked, (size_t)count * sizeof(PegRankedCand));
@@ -4926,6 +4932,17 @@ int peg_compute_bag_size(const Game *game) {
   return raw_bag_size - opp_unknown;
 }
 
+// The inner cascade keeps 8 candidates at its first stage, then 4, then 2:
+// enough lookahead to sharpen the choice at a leaf with tiles in the bag
+// without paying for a wide inner field.
+static const int PEG_NESTED_DEFAULT_CAND_CAPS[] = {8, 4, 2};
+
+const int *peg_get_default_nested_cand_caps(int *num_caps) {
+  *num_caps = (int)(sizeof(PEG_NESTED_DEFAULT_CAND_CAPS) /
+                    sizeof(PEG_NESTED_DEFAULT_CAND_CAPS[0]));
+  return PEG_NESTED_DEFAULT_CAND_CAPS;
+}
+
 // See peg.h for the contract.
 int peg_move_bag_after(const Move *move, int bag_size) {
   if (move_get_type(move) != GAME_EVENT_TILE_PLACEMENT_MOVE) {
@@ -4983,6 +5000,7 @@ double peg_endgame_table_fraction(double tt_fraction_of_mem, int n_workers,
 void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   memset(out, 0, sizeof(*out));
   out->last_completed_stage = -1;
+  out->last_full_stage = -1;
   peg_checkpoint_prepare(args);
 
   // Anchor the wall-clock deadline at the very start so the whole solve —
@@ -5422,6 +5440,7 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
     while (n_real < n_cands && ranked[n_real].win_pct >= 0.0) {
       n_real++;
     }
+    const bool seed_partial = n_real < n_cands;
     if (n_real == 0) {
       n_real = n_cands; // nothing finished in budget; keep what we have
     }
@@ -5431,7 +5450,7 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
     // copy in the unscanned tail.
     int live_count = peg_select_survivors(ranked, n_real, num_kept_after_stage0,
                                           protect_moves, n_protect);
-    peg_publish(out, ranked, live_count, /*stage=*/0);
+    peg_publish(out, ranked, live_count, /*stage=*/0, seed_partial);
     peg_poll_replace(args->poll, ranked, live_count, /*stage=*/0,
                      /*fidelity_plies=*/0, live_count);
 
@@ -5793,8 +5812,8 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
       free(restaged);
       live_count = done_count;
       prev_fidelity = stage_fidelity; // `ranked` is now scored at this depth
-      peg_publish(out, ranked, done_count, stage_idx);
       out->last_stage_partial = done_count < eval_count;
+      peg_publish(out, ranked, done_count, stage_idx, out->last_stage_partial);
       peg_poll_replace(args->poll, ranked, done_count, stage_idx,
                        stage_fidelity, done_count);
       // Surface this stage's per-candidate outcomes to the live poll so a

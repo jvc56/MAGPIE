@@ -2,6 +2,7 @@
 
 #include "../compat/cpthread.h"
 #include "../compat/cpthread_defs.h"
+#include "../compat/ctime.h"
 #include "../def/board_defs.h"
 #include "../def/equity_defs.h"
 #include "../def/game_defs.h"
@@ -97,6 +98,9 @@ typedef struct Inference {
   uint64_t claim_size;
   int num_threads;
   int print_interval;
+  // When the walk must stop, or 0 for never, and whether it did.
+  int64_t deadline_ns;
+  bool out_of_time;
   _Atomic uint64_t *shared_next_rack_index;
   cpthread_t cpthread_id;
   // Rack containing just the unknown leave, which is
@@ -144,6 +148,8 @@ typedef struct Inference {
 } Inference;
 
 struct InferenceCtx {
+  // Whether the inference ran out of time (InferenceArgs.time_limit_seconds).
+  bool out_of_time;
   Game *game;
   int num_workers;
   Inference **worker_inferences;
@@ -1029,11 +1035,16 @@ void iterate_through_all_possible_leaves(Inference *inference,
                                          int tiles_to_infer, int start_letter) {
   if (thread_control_get_status(inference->thread_control) ==
           THREAD_CONTROL_STATUS_USER_INTERRUPT ||
-      gen_movegen_budget_spent()) {
+      inference->out_of_time || gen_movegen_budget_spent()) {
     return;
   }
   if (tiles_to_infer == 0) {
     if (inference->current_rack_index >= inference->claimed_rack_index) {
+      if (inference->deadline_ns > 0 &&
+          ctimer_monotonic_ns() >= inference->deadline_ns) {
+        inference->out_of_time = true;
+        return;
+      }
       evaluate_possible_leave(inference);
       if (should_print_info(inference)) {
         print_ucgi_inference_current_rack(inference->current_rack_index,
@@ -1573,11 +1584,39 @@ static void inference_ctx_set_carry(InferenceCtx *ctx,
   }
 }
 
+bool inference_ctx_was_steered(const InferenceCtx *ctx) {
+  return ctx->num_workers > 0 && ctx->worker_inferences[0]->loss_model != NULL;
+}
+
 // Whether the inference the workers just ran was cut short.
-static bool inference_was_stopped(const InferenceArgs *args) {
-  return thread_control_get_status(args->thread_control) ==
+static bool inference_was_stopped(const InferenceCtx *ctx,
+                                  const InferenceArgs *args) {
+  return ctx->out_of_time ||
+         thread_control_get_status(args->thread_control) ==
              THREAD_CONTROL_STATUS_USER_INTERRUPT ||
          gen_movegen_budget_spent();
+}
+
+// Gives the workers the time args leaves them for their walk (see
+// InferenceArgs.time_limit_seconds) of an inference that began at start_ns.
+static void inference_ctx_set_deadline(const InferenceCtx *ctx,
+                                       const InferenceArgs *args,
+                                       int64_t start_ns) {
+  int64_t deadline_ns = 0;
+  if (args->time_limit_seconds > 0) {
+    const double walk_seconds =
+        args->time_limit_seconds - args->steer_time_limit_seconds;
+    deadline_ns = start_ns + (int64_t)(args->time_limit_seconds * 1.0e9);
+    const int64_t least_ns =
+        ctimer_monotonic_ns() + (int64_t)(walk_seconds * 1.0e9);
+    if (args->steer_racks > 0 && least_ns > deadline_ns) {
+      deadline_ns = least_ns;
+    }
+  }
+  for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
+    ctx->worker_inferences[thread_index]->deadline_ns = deadline_ns;
+    ctx->worker_inferences[thread_index]->out_of_time = false;
+  }
 }
 
 // Makes the table the workers wrote the target's table, as of the play that
@@ -1590,7 +1629,7 @@ static void inference_ctx_finish_carry(const InferenceCtx *ctx,
     return;
   }
   const Inference *first = ctx->worker_inferences[0];
-  if (inference_was_stopped(args)) {
+  if (inference_was_stopped(ctx, args)) {
     inference_carry_break(args->carry, first->target_index);
     return;
   }
@@ -1677,9 +1716,12 @@ static void inference_ctx_set_loss_model(InferenceCtx *ctx,
         .time_limit_seconds = args->steer_time_limit_seconds,
         .thread_control = args->thread_control,
     };
+    MovegenBudgetShare steer_budget;
+    gen_start_movegen_budget_share(&steer_budget, args->steer_movegen_limit);
     if (inference_steer_fit(&steer_args, ctx->loss_model) > 0) {
       loss_model = ctx->loss_model;
     }
+    gen_end_movegen_budget_share(&steer_budget);
   }
   for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
     ctx->worker_inferences[thread_index]->loss_model = loss_model;
@@ -1691,11 +1733,18 @@ static void inference_ctx_set_loss_model(InferenceCtx *ctx,
 // carry-over, or is 0.
 static void infer_position(const InferenceArgs *args, InferenceCtx *ctx,
                            InferenceResults *results, uint64_t carry_key) {
+  const int64_t start_ns = ctimer_monotonic_ns();
   inference_ctx_set_inferences(ctx, args, results);
   inference_ctx_set_census_play_scores(ctx, args);
   inference_ctx_set_carry(ctx, args);
   inference_ctx_set_loss_model(ctx, args);
+  inference_ctx_set_deadline(ctx, args, start_ns);
   infer_manager(ctx, results);
+  // The racks of any worker that ran out of time are missing.
+  for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
+    ctx->out_of_time =
+        ctx->out_of_time || ctx->worker_inferences[thread_index]->out_of_time;
+  }
   inference_ctx_finish_carry(ctx, args, carry_key);
 }
 
@@ -1896,7 +1945,7 @@ static bool infer_event_for_carry(const InferenceArgs *args, InferenceCtx *ctx,
     inference_carry_break_at_key(args->carry, target_index, carry_key);
   }
   error_stack_destroy(event_error_stack);
-  return !inference_was_stopped(args);
+  return !inference_was_stopped(ctx, args);
 }
 
 // Brings the carry-over up to date with the target's plays before the play
@@ -1962,6 +2011,7 @@ static bool inference_ctx_sync_carry(const InferenceArgs *args,
 void infer_with_initialized_ctx(InferenceArgs *args, InferenceCtx *ctx,
                                 InferenceResults *results,
                                 ErrorStack *error_stack) {
+  ctx->out_of_time = false;
   inference_ctx_set_game(ctx, args->game);
 
   if (args->use_game_history) {
@@ -2026,8 +2076,8 @@ void infer_with_initialized_ctx(InferenceArgs *args, InferenceCtx *ctx,
       args->target_played_tiles, wi->current_target_leave, wi->bag_as_rack,
       results, wi->target_score, wi->target_number_of_tiles_exchanged,
       wi->equity_margin,
-      thread_control_get_status(args->thread_control) ==
-          THREAD_CONTROL_STATUS_USER_INTERRUPT);
+      ctx->out_of_time || thread_control_get_status(args->thread_control) ==
+                              THREAD_CONTROL_STATUS_USER_INTERRUPT);
 }
 
 // Creates a new context if *ctx is NULL

@@ -14,6 +14,8 @@
 typedef struct InferenceCtx InferenceCtx;
 
 void inference_ctx_destroy(InferenceCtx *ctx);
+// Whether the context's last inference was steered.
+bool inference_ctx_was_steered(const InferenceCtx *ctx);
 
 void infer(InferenceArgs *args, InferenceCtx **ctx, InferenceResults *results,
            ErrorStack *error_stack);

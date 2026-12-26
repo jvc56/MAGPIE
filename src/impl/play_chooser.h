@@ -6,10 +6,14 @@
 #include "../ent/inference_args.h"
 #include "../ent/lamc_args.h"
 #include "../ent/move.h"
+#include "../ent/opening_book.h"
+#include "../ent/play_chooser_settings.h"
 #include "../ent/rlamc_args.h"
 #include "../ent/sim_results.h"
 #include "../ent/win_pct.h"
 #include "../util/io_util.h"
+#include "move_gen_base.h"
+#include "peg.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -50,6 +54,38 @@ typedef enum {
   PLAY_CHOOSER_CHALLENGE_ORDER_CHALLENGE_FIRST,
 } play_chooser_challenge_order_t;
 
+// How a chooser spends its clock, for moves on one: with a flat or a
+// generation budget alone, or no clock, none of this applies. Zero/unset, the
+// clock is split evenly, and every search runs to the end of its slice and no
+// further. Challenge decisions never use it.
+typedef struct PlayChooserClockRules {
+  // Whether a sim stops once every other play is out: shown to be worse than
+  // the best, or no better by more than stop_margin (see
+  // BAIPruneOptions.similar_margin). At 0, only plays like the best are ruled
+  // out by a margin, by the default one.
+  // Unless late_sims_stop, one with up to PLAY_CHOOSER_LATE_SIM_MAX_BAG tiles in
+  // the bag never does.
+  bool stop_early;
+  bool late_sims_stop;
+  double stop_margin;
+  // A move that is still hard at the end of its slice may run on, to this many
+  // slices, on time set aside for later moves. 0: none may. A sim is hard while
+  // the best play's lead over its closest rival is under sim_hard_z (see
+  // BAIOverrunOptions.hard_z), and never in a decided game (see
+  // play_chooser_game_is_decided). A solver's move is, if the last stage or
+  // depth it finished changed the best play or it finished none.
+  double overrun_slices;
+  double sim_hard_z;
+  // How large the slices of late sims are, next to those of other moves. 0: the
+  // same.
+  double late_sim_weight;
+} PlayChooserClockRules;
+
+enum {
+  // The most tiles in the bag at a late sim.
+  PLAY_CHOOSER_LATE_SIM_MAX_BAG = 12,
+};
+
 // Describes how a computer player delegates its decisions. Examples:
 //   static always:          pre_endgame_eval=STATIC, endgame_eval=STATIC
 //   static until endgame:   pre_endgame_eval=STATIC, endgame_eval=ENDGAME
@@ -63,7 +99,7 @@ typedef struct PlayChooserStrategy {
   // Evaluation used once the bag is empty: STATIC or ENDGAME.
   play_chooser_eval_t endgame_eval;
   // The sim's plies and the most candidates it takes. Zero, the default,
-  // leaves each to the sim's budget (see play_chooser_get_sim_size).
+  // leaves each to the sim's budget (see play_chooser_plan_sim).
   int sim_plies;
   int sim_max_candidates;
   // Rollouts each candidate gets before the sim focuses on the leaders;
@@ -79,6 +115,9 @@ typedef struct PlayChooserStrategy {
   // evaluation ignores the budget.
   double fixed_seconds_per_move;
   GameTimer *game_timer; // not owned; may be NULL
+  PlayChooserClockRules clock_rules;
+  // The seconds the clock gains after each play, which are shared out with it.
+  double increment_seconds;
   // Length of an overtime penalty period. Once the main clock expires,
   // PlayChooser may spend time already covered by the current started period,
   // while reserving enough time to avoid starting the next one. Zero disables
@@ -108,6 +147,35 @@ typedef struct PlayChooserStrategy {
   // sampling (faster, approximate), 0 = the solver's per-bag default. Only
   // used by PLAY_CHOOSER_EVAL_PEG.
   int peg_scenario_stride;
+  // Options of the solves that choose a pre-endgame play; a challenge
+  // decision's go without them. Zero/unset: none.
+  // Look ahead again after a play that leaves tiles in the bag, one level deep
+  // with the default schedule (PegArgs.nested_enabled), scoring what the other
+  // side then chooses on the actual racks.
+  bool peg_nested;
+  // PegArgs.first_win_intermediate.
+  bool peg_first_win;
+  // Use either one, though not set above, where it was measured to help (see
+  // play_chooser_nesting_helps).
+  bool peg_nested_auto;
+  bool peg_first_win_auto;
+  // Assume the opponent's most harmful reply (PEG_OPP_PESSIMISTIC).
+  bool peg_pessimistic;
+  // Consider only the plays that leave at most
+  // PLAY_CHOOSER_PEG_MAX_TILES_LEFT tiles in the bag, where there are any.
+  bool peg_limit_tiles_left;
+  // Find out first whether an endgame is won, and only then look for the most
+  // spread. Only for a strategy without a limit on endgame_plies.
+  bool endgame_win_first;
+  // The shares of memory the chooser's endgame table and each pre-endgame
+  // solve's tables take. Zero/unset: PLAY_CHOOSER_ENDGAME_TT_FRACTION and the
+  // solver's own default (PegArgs.tt_fraction_of_mem).
+  double endgame_tt_fraction;
+  double peg_tt_fraction;
+  // Optional: told of each candidate a pre-endgame solve finishes (see
+  // PegArgs.on_cand_done), except in benchmark mode, which takes the callback.
+  PegOnCandDone peg_on_cand_done;
+  void *peg_on_cand_done_data;
   // Score+win utility for valuing a branch, identical to the simmer's
   // sim_utility_blend (see sim_args.h): the branch value is
   //   (w_winpct * win% + w_spread * sigmoid(spread / spread_scale))
@@ -145,6 +213,9 @@ typedef struct PlayChooserStrategy {
   // sims still keep its time budget and minimum iterations.
   bool sim_finish_endgame;
   LamcArgs sim_lamc_args;
+  // With sim_lamc_args.enabled unset, use LAMC where it was measured to help
+  // (see play_chooser_lamc_helps).
+  bool sim_lamc_auto;
   RlamcArgs sim_rlamc_args;
   // Inference for the sims that choose a play. With sim_use_inference set,
   // such a sim first infers the tiles the opponent kept from the play given
@@ -157,10 +228,34 @@ typedef struct PlayChooserStrategy {
   // the sim's budget, and its steering may take a quarter of that budget at
   // most. Zero/unset: the sims infer nothing.
   bool sim_use_inference;
+  // Infer only where it was measured to help (see
+  // play_chooser_inference_helps).
+  bool sim_inference_auto;
   bool sim_inference_carry;
   InferenceArgs sim_inference_args;
+  // The share of the sim's budget its inference and steering may take
+  // together. An inference predicted to take more is skipped, and one that
+  // does take more is thrown away; the sim then infers nothing. Zero/unset:
+  // half. INFINITY: no limit.
+  double sim_inference_share;
+  // The opening book, made for the chooser's game, or NULL; not owned. With
+  // use_book, its best play is the chooser's on the first turn of a game.
+  const OpeningBook *opening_book;
+  bool use_book;
   uint64_t seed;
+  // For tests: records the sims that choose a play, which then run on for this
+  // many seconds after their budget. NULL: none; not owned.
+  BAIRecorder *sim_recorder;
+  double sim_recorder_extra_seconds;
 } PlayChooserStrategy;
+
+// Sets every field of strategy that one of PlayChooser's own settings controls:
+// to the player's value, or to PlayChooser's own choice where it is auto. Call
+// it last, once the fields that are not settings hold their values: a census
+// is left out where the rollouts' PAT does not allow it, and of
+// sim_inference_args only the steering is set.
+void play_chooser_strategy_apply_settings(PlayChooserStrategy *strategy,
+                                          const PlayChooserSettings *settings);
 
 typedef struct PlayChooser PlayChooser;
 
@@ -228,8 +323,73 @@ typedef struct ChallengeDecision {
   bool resolve_completed;
 } ChallengeDecision;
 
+// What the chooser did to choose its last play.
+typedef struct PlayChooserReport {
+  // The play came from the opening book, with no search.
+  bool used_book;
+  // How the play was chosen: static also when a search was due and there was no
+  // time for it or it chose nothing (fell_back).
+  play_chooser_eval_t eval;
+  bool fell_back;
+  // The seconds the move was given, INFINITY without a time limit, and those it
+  // took.
+  double planned_seconds;
+  double used_seconds;
+  // How much longer it could have taken if hard, and whether it ran on (see
+  // PlayChooserClockRules).
+  double overrun_seconds;
+  bool ran_on;
+
+  // The inference before a sim, if there was a play to infer from: whether it
+  // ran and served the sim, was left out because it was expected to take more
+  // than its share or not to help, or was stopped at that share and thrown
+  // away.
+  bool inferred;
+  bool steered;
+  bool inference_skipped;
+  bool inference_stopped;
+  double predicted_inference_seconds;
+  double inference_seconds;
+
+  // A sim: the thread-seconds left for it after the inference, INFINITY without
+  // a limit, its size, its rollouts, and what it ran with.
+  double sim_thread_seconds;
+  int sim_plays;
+  int sim_plies;
+  uint64_t sim_rollouts;
+  // Whether it stopped with every other play ruled out, and whether the game
+  // was decided, which is only asked where the clock rules need it.
+  bool sim_stopped_early;
+  bool sim_decided_game;
+  bool used_lamc;
+  double lamc_seconds;
+  bool used_rlamc;
+  bool used_census;
+
+  // A pre-endgame solve: the stages it finished after the quick first pass, -1
+  // if not even that, whether the next was cut short, and the best play's win%
+  // from 0 to 1.
+  int peg_stages;
+  bool peg_partial;
+  int peg_candidates;
+  double peg_win_pct;
+  // Whether it nested, and whether its early stages were first-win.
+  bool peg_nested;
+  bool peg_first_win;
+
+  // An endgame solve: its depth, whether that proved the value, and whether it
+  // found the position won first (see endgame_win_first).
+  int endgame_depth;
+  bool endgame_solved;
+  bool endgame_won_first;
+} PlayChooserReport;
+
 PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy);
 void play_chooser_destroy(PlayChooser *play_chooser);
+
+// What the chooser's last play_chooser_choose_move did; all zero before one.
+const PlayChooserReport *
+play_chooser_get_report(const PlayChooser *play_chooser);
 
 // The results of the chooser's last simulation, for tests and diagnostics.
 const SimResults *play_chooser_get_sim_results(const PlayChooser *play_chooser);
@@ -269,15 +429,63 @@ void play_chooser_set_previous_move(PlayChooser *play_chooser,
                                     const Game *game_before_move,
                                     const Move *move);
 
+// Does what play_chooser_choose_move does with the opponent's play before a
+// sim, and no more: infers from it as a move in game would, within the same
+// limits, and carries the result over. For a chooser that takes over a game
+// underway, once for each of its turns gone by, in order.
+void play_chooser_infer_without_choosing(PlayChooser *play_chooser, Game *game,
+                                         ErrorStack *error_stack);
+
 // Forgets what the chooser carried over from the opponent's plays. A chooser
 // whose sims infer with carry-over must be told when it is used for another
 // game.
 void play_chooser_start_new_game(PlayChooser *play_chooser);
 
-// Returns the current search budget for the player on turn. Zero means there
-// is not enough safely spendable clock for a non-static search.
+// The seconds an inference from move, which left bag_letters tiles in the bag,
+// is expected to take on num_threads threads without steering. A play that
+// keeps more tiles has more racks to weigh, and an exchange has the most, but
+// late in the game even those are few.
+double play_chooser_predict_inference_seconds(const Move *move, int bag_letters,
+                                              int num_threads);
+
+// Whether inferring first was measured to help a sim whose slice is this many
+// thread-seconds, INFINITY for no limit.
+bool play_chooser_inference_helps(double slice_thread_seconds);
+
+// Whether LAMC was measured to help a sim with bag_letters tiles in the bag
+// that has this many thread-seconds left after inferring, INFINITY for no
+// limit.
+bool play_chooser_lamc_helps(int bag_letters, double thread_seconds_left);
+
+// Whether nesting and first-win early stages were measured to help a
+// pre-endgame solve with bag_letters tiles in the bag that may take this many
+// thread-seconds, INFINITY for no limit.
+bool play_chooser_nesting_helps(int bag_letters, double thread_seconds);
+
+// The time for a move.
+typedef struct PlayChooserMoveTime {
+  // The search budget. Zero means there is not enough safely spendable clock
+  // for a non-static search, INFINITY that there is no time limit.
+  double seconds;
+  // Whether the budget is a slice of the player's own clock.
+  bool on_clock;
+  // How much longer the search may run if the move is hard.
+  double overrun_seconds;
+} PlayChooserMoveTime;
+
+// Returns the time for the current move of the player on turn.
+PlayChooserMoveTime
+play_chooser_get_move_time(const PlayChooserStrategy *strategy,
+                           const Game *game);
+
+// Returns the seconds of play_chooser_get_move_time.
 double play_chooser_get_seconds_for_move(const PlayChooserStrategy *strategy,
                                          const Game *game);
+
+// Whether the win% table gives the game to the same side whichever of the best
+// static plays in move_list, best first, is played.
+bool play_chooser_game_is_decided(const PlayChooserStrategy *strategy,
+                                  const Game *game, const MoveList *move_list);
 
 // How wide and how deep a sim looks.
 typedef struct PlayChooserSimSize {
@@ -285,14 +493,43 @@ typedef struct PlayChooserSimSize {
   int plies;
 } PlayChooserSimSize;
 
-// Returns the size of a sim that may run for budget_seconds on the strategy's
-// threads, its LAMC search included; a budget of zero is no time limit. A
-// larger budget never makes the sim narrower or shallower. An RLAMC sim has one
-// size at every budget, and sim_max_candidates and sim_plies, where the
-// strategy sets them, hold at every budget too.
-PlayChooserSimSize
-play_chooser_get_sim_size(const PlayChooserStrategy *strategy,
-                          double budget_seconds);
+// How a sim searches.
+typedef struct PlayChooserSimPlan {
+  PlayChooserSimSize size;
+  // The rollouts each candidate gets before the sim samples adaptively.
+  int min_play_iterations;
+  // The share of what the sim has left that LAMC's search takes; 0: the sim
+  // goes without LAMC.
+  double lamc_share;
+  bool use_rlamc;
+} PlayChooserSimPlan;
+
+// Returns the thread-seconds that budget_seconds on the strategy's threads and
+// the generations left in movegen_budget pay a sim for, whichever run out
+// first: generations go by at a rate that depends on the bag. A budget of zero
+// seconds is no time limit, and a NULL movegen_budget no limit on generations:
+// INFINITY without either.
+double play_chooser_get_sim_thread_seconds(const PlayChooserStrategy *strategy,
+                                           int bag_letters,
+                                           double budget_seconds,
+                                           const MovegenBudget *movegen_budget);
+
+// Returns how a sim with bag_letters tiles in the bag searches, when the move
+// began with slice_thread_seconds and has thread_seconds_left of them.
+// LAMC's search is cut so that the rollouts keep their share of the slice, and
+// left out if little is then left for it. The size follows the time left after
+// that search: more time never makes the sim narrower or shallower. An RLAMC
+// sim has one size at every budget. What the strategy sets itself
+// (sim_max_candidates, sim_plies, sim_min_play_iterations) holds at every
+// budget. A sim that is not choosing_play, but valuing a branch of a challenge
+// decision, goes without LAMC and RLAMC, and without a size that depends on the
+// bag: the branches' bags differ, and with them the values of the two would not
+// compare.
+PlayChooserSimPlan play_chooser_plan_sim(const PlayChooserStrategy *strategy,
+                                         int bag_letters,
+                                         double slice_thread_seconds,
+                                         double thread_seconds_left,
+                                         bool choosing_play);
 
 // Decide whether opp_move, announced by the player on turn in
 // game_before_move, should be challenged off. game_before_move must be

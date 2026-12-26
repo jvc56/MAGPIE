@@ -23,6 +23,7 @@
 #include "../def/move_defs.h"
 #include "../def/pat_defs.h"
 #include "../def/peg_defs.h"
+#include "../def/play_chooser_setting_defs.h"
 #include "../def/play_feature_defs.h"
 #include "../def/players_data_defs.h"
 #include "../def/rack_defs.h"
@@ -56,6 +57,7 @@
 #include "../ent/pat.h"
 #include "../ent/pat_lexicon.h"
 #include "../ent/pat_utility.h"
+#include "../ent/play_chooser_settings.h"
 #include "../ent/player.h"
 #include "../ent/players_data.h"
 #include "../ent/pool_shift.h"
@@ -121,6 +123,8 @@
 #include <time.h>
 
 enum {
+  // The options of a PlayChooser setting: both players, player 1, player 2.
+  PLAY_CHOOSER_FORMS_PER_SETTING = 3,
   // The most plays threats generates, however many are asked for: it
   // allocates a move for each up front.
   CONFIG_MAX_THREATS = 100,
@@ -261,6 +265,8 @@ struct Config {
   // without a clock.
   double p1_play_chooser_time_ms;
   double p2_play_chooser_time_ms;
+  // Each player's own settings of PlayChooser (-pcrlamc and the like).
+  PlayChooserSettings play_chooser_settings[2];
   double overtime_period_ms;
   double p1_utility_w_winpct;
   double p2_utility_w_winpct;
@@ -1413,6 +1419,117 @@ arg_token_t get_token_from_string(Config *config, const char *arg_name,
   error_stack_push(error_stack, ERROR_STATUS_CONFIG_LOAD_AMBIGUOUS_COMMAND,
                    string_builder_dump_and_destroy(sb, NULL));
   return NUMBER_OF_ARG_TOKENS;
+}
+
+// What each of PlayChooser's own settings does. The first sentence is all a
+// list shows.
+static const char
+    *const play_chooser_setting_texts[NUMBER_OF_PLAY_CHOOSER_SETTINGS] = {
+        [PLAY_CHOOSER_SETTING_PC_RLAMC] =
+            "Sets whether PlayChooser's sims use RLAMC. True also turns LAMC "
+            "on unless pclamc is false. Auto leaves RLAMC off.",
+        [PLAY_CHOOSER_SETTING_PC_LAMC] =
+            "Sets whether PlayChooser's sims use LAMC to pick their plays. "
+            "Auto uses it with RLAMC, and with 5 to 8 tiles in the bag when "
+            "the sim has at least 2 seconds times threads.",
+        [PLAY_CHOOSER_SETTING_PC_LAMC_SHARE] =
+            "Sets the share of a PlayChooser sim's time LAMC may take. Auto "
+            "is 0.3.",
+        [PLAY_CHOOSER_SETTING_PC_INFER] =
+            "Sets whether PlayChooser infers the opponent's rack before a "
+            "sim. Auto infers from every play but a pass, except on moves of "
+            "0.5 to 2 seconds times threads.",
+        [PLAY_CHOOSER_SETTING_PC_STEER] =
+            "Sets whether PlayChooser steers its inferences with short sims. "
+            "Auto does with 20 or fewer tiles in the bag before the "
+            "opponent's play, and true with any number.",
+        [PLAY_CHOOSER_SETTING_PC_CENSUS] =
+            "Sets whether the census steers PlayChooser's rollouts. Auto uses "
+            "it for a sim if it fits in memory and saves more time than it "
+            "takes.",
+        [PLAY_CHOOSER_SETTING_PC_BOOK] =
+            "Sets whether PlayChooser opens the game with the opening book's "
+            "play. It needs a book made for the game (see obook). Auto is "
+            "on.",
+        [PLAY_CHOOSER_SETTING_PC_PLAYS] =
+            "Sets the most plays a PlayChooser sim compares. Auto goes by the "
+            "time the sim has.",
+        [PLAY_CHOOSER_SETTING_PC_PLIES] =
+            "Sets how many plies a PlayChooser sim looks ahead. Auto goes by "
+            "the time the sim has.",
+        [PLAY_CHOOSER_SETTING_PC_MIN_ROLLOUTS] =
+            "Sets the fewest rollouts a PlayChooser sim gives each play. Auto "
+            "is 30.",
+        [PLAY_CHOOSER_SETTING_PC_SAVE] =
+            "Sets whether PlayChooser saves clock time for the moves that "
+            "gain most from it. False splits the clock evenly. Auto is off.",
+        [PLAY_CHOOSER_SETTING_PC_STOP] =
+            "Sets whether PlayChooser's sims stop early on a clock. They stop "
+            "once no other play can be better by enough to matter (see "
+            "pcstopmargin). Auto is on with 13 or more tiles in the bag.",
+        [PLAY_CHOOSER_SETTING_PC_STOP_MARGIN] =
+            "Sets how much better another play may still be when a sim stops. "
+            "It is in percentage points, and at 0 a play unlike the best must "
+            "be shown to be worse. Auto is 0.25. It counts only where "
+            "PlayChooser's sims may stop early or run on.",
+        [PLAY_CHOOSER_SETTING_PC_OVERRUN] =
+            "Sets whether PlayChooser may take longer over a hard move. It "
+            "then takes time set aside for later moves. This is only on a "
+            "clock. Auto is off.",
+        [PLAY_CHOOSER_SETTING_PC_PEG] =
+            "Sets whether PlayChooser solves pre-endgames. False sims them "
+            "instead.",
+        [PLAY_CHOOSER_SETTING_PC_PEG_NESTED] =
+            "Sets whether PlayChooser's pre-endgame solver nests. It then "
+            "looks ahead again after plays that leave tiles in the bag. Auto "
+            "is on from 2 seconds on one thread, or as much on more, with 1 or "
+            "2 tiles in the bag, and from 120 with 3 or 4.",
+        [PLAY_CHOOSER_SETTING_PC_PEG_FIRST_WIN] =
+            "Sets whether PlayChooser's early pre-endgame stages are "
+            "first-win. They then find out who wins, and not by how much. "
+            "Auto is on where it is for pcpegnested.",
+        [PLAY_CHOOSER_SETTING_PC_PEG_PESS] =
+            "Sets whether PlayChooser's pre-endgame solver is pessimistic. It "
+            "then assumes the reply that hurts most, rather than the "
+            "opponent's best. Auto is off.",
+        [PLAY_CHOOSER_SETTING_PC_PEG_ALL] =
+            "Sets whether PlayChooser's pre-endgames consider every play. "
+            "False leaves out those that leave more than one tile in the "
+            "bag, if there are others. Auto is on.",
+        [PLAY_CHOOSER_SETTING_PC_WIN_FIRST] =
+            "Sets whether PlayChooser first finds out if an endgame is won. "
+            "It then looks for the most spread. This needs pceplies to be "
+            "auto. "
+            "Auto is off.",
+        [PLAY_CHOOSER_SETTING_PC_ENDGAME_PLIES] =
+            "Sets how deep PlayChooser solves endgames, in plies. Auto goes "
+            "as deep as the time allows.",
+        [PLAY_CHOOSER_SETTING_PC_BAG_CYCLE] =
+            "Sets whether PlayChooser's sims cycle the bag (see sbagcycle). "
+            "Auto is on.",
+        [PLAY_CHOOSER_SETTING_PC_FINISH] =
+            "Sets whether PlayChooser's rollouts finish exactly (see "
+            "sfinish). Auto is on.",
+};
+
+// The help for PlayChooser's own settings (see help_entry_fill).
+static void add_play_chooser_setting_help_arg(arg_token_t arg_token,
+                                              const char **usages,
+                                              const char **examples,
+                                              const char **text) {
+  const int setting =
+      ((int)arg_token - ARG_TOKEN_PC_RLAMC) / PLAY_CHOOSER_FORMS_PER_SETTING;
+#define PLAY_CHOOSER_SETTING_USAGE(token, name, kind, least, most)             \
+  PLAY_CHOOSER_USAGE_##kind,
+#define PLAY_CHOOSER_USAGE_SWITCH "<true_false_or_auto>"
+#define PLAY_CHOOSER_USAGE_INT "<number_or_auto>"
+#define PLAY_CHOOSER_USAGE_DOUBLE "<number_or_auto>"
+  static const char *const setting_usages[NUMBER_OF_PLAY_CHOOSER_SETTINGS] = {
+      PLAY_CHOOSER_SETTINGS(PLAY_CHOOSER_SETTING_USAGE)};
+#undef PLAY_CHOOSER_SETTING_USAGE
+  usages[0] = setting_usages[setting];
+  examples[0] = "auto";
+  *text = play_chooser_setting_texts[setting];
 }
 
 // The help for the table options, analyze's PEG and endgame options and the
@@ -3827,7 +3944,8 @@ static void help_entry_fill(const Config *config, int token,
              "simulation's minimum iterations. Unlike a time limit, a budget "
              "is the same work on any machine; it does not make games repeat "
              "exactly on several threads, and a move may run a little past "
-             "it. 0, the default, is no budget.";
+             "it. A PlayChooser without a clock (pc1 or pc2 0) then has no "
+             "time limit either. 0, the default, is no budget.";
       break;
     case ARG_TOKEN_STOP_COND_PCT:
     case ARG_TOKEN_P1_STOP_COND_PCT:
@@ -3883,6 +4001,13 @@ static void help_entry_fill(const Config *config, int token,
              "plays one game at a time and gives that chooser every thread. "
              "Compare timed runs only against runs with the same -mtmode and "
              "-threads.";
+      break;
+#define PLAY_CHOOSER_SETTING_CASES(token, name, kind, least, most)             \
+  case ARG_TOKEN_##token:                                                      \
+  case ARG_TOKEN_P1_##token:                                                   \
+  case ARG_TOKEN_P2_##token:
+      PLAY_CHOOSER_SETTINGS(PLAY_CHOOSER_SETTING_CASES)
+      add_play_chooser_setting_help_arg(arg_token, usages, examples, &text);
       break;
     case ARG_TOKEN_OVERTIME_PENALTY_POINTS:
       usages[0] = "<points>";
@@ -5975,6 +6100,106 @@ static void config_load_movegen_budgets(Config *config,
                      &config->p2_movegen_budget, error_stack);
 }
 
+// ----- PlayChooser's own settings (-pcrlamc and the like) -----
+
+typedef struct PlayChooserSettingInfo {
+  play_chooser_setting_kind_t kind;
+  double least;
+  double most;
+} PlayChooserSettingInfo;
+
+#define PLAY_CHOOSER_SETTING_INFO(token, name, kind, least, most)              \
+  {PLAY_CHOOSER_SETTING_KIND_##kind, least, most},
+static const PlayChooserSettingInfo
+    play_chooser_setting_infos[NUMBER_OF_PLAY_CHOOSER_SETTINGS] = {
+        PLAY_CHOOSER_SETTINGS(PLAY_CHOOSER_SETTING_INFO)};
+#undef PLAY_CHOOSER_SETTING_INFO
+
+// The setting's option for one player, or for both with a player_index of -1.
+static arg_token_t
+config_get_play_chooser_setting_token(play_chooser_setting_t setting,
+                                      int player_index) {
+  return (arg_token_t)(ARG_TOKEN_PC_RLAMC +
+                       (int)setting * PLAY_CHOOSER_FORMS_PER_SETTING +
+                       player_index + 1);
+}
+
+// Loads the option's value into *value, which it leaves when the option is
+// absent or refused.
+static void config_load_play_chooser_setting(const Config *config,
+                                             play_chooser_setting_t setting,
+                                             arg_token_t arg_token,
+                                             double *value,
+                                             ErrorStack *error_stack) {
+  const char *text = config_get_parg_value(config, arg_token, 0);
+  if (text == NULL) {
+    return;
+  }
+  if (strings_iequal(text, "auto")) {
+    *value = 0.0;
+    return;
+  }
+  const PlayChooserSettingInfo *info = &play_chooser_setting_infos[setting];
+  switch (info->kind) {
+  case PLAY_CHOOSER_SETTING_KIND_SWITCH: {
+    bool is_on = false;
+    config_load_bool(config, arg_token, &is_on, error_stack);
+    if (error_stack_is_empty(error_stack)) {
+      *value = is_on ? PLAY_CHOOSER_SWITCH_TRUE : PLAY_CHOOSER_SWITCH_FALSE;
+    }
+    break;
+  }
+  case PLAY_CHOOSER_SETTING_KIND_INT: {
+    int number = 0;
+    config_load_int(config, arg_token, (int)info->least, (int)info->most,
+                    &number, error_stack);
+    if (error_stack_is_empty(error_stack)) {
+      *value = number;
+    }
+    break;
+  }
+  case PLAY_CHOOSER_SETTING_KIND_DOUBLE:
+    config_load_double(config, arg_token, info->least, info->most, value,
+                       error_stack);
+    break;
+  }
+}
+
+// An option for both players sets each, and then a player's own option sets
+// that player. Nothing changes unless every option loads.
+static void config_load_play_chooser_settings(Config *config,
+                                              ErrorStack *error_stack) {
+  PlayChooserSettings settings[2] = {config->play_chooser_settings[0],
+                                     config->play_chooser_settings[1]};
+  for (int setting_idx = 0; setting_idx < NUMBER_OF_PLAY_CHOOSER_SETTINGS;
+       setting_idx++) {
+    const play_chooser_setting_t setting = (play_chooser_setting_t)setting_idx;
+    for (int player_index = 0; player_index < 2; player_index++) {
+      double *value = &settings[player_index].values[setting];
+      config_load_play_chooser_setting(
+          config, setting, config_get_play_chooser_setting_token(setting, -1),
+          value, error_stack);
+      if (!error_stack_is_empty(error_stack)) {
+        return;
+      }
+      config_load_play_chooser_setting(
+          config, setting,
+          config_get_play_chooser_setting_token(setting, player_index), value,
+          error_stack);
+      if (!error_stack_is_empty(error_stack)) {
+        return;
+      }
+    }
+  }
+  config->play_chooser_settings[0] = settings[0];
+  config->play_chooser_settings[1] = settings[1];
+}
+
+const PlayChooserSettings *
+config_get_play_chooser_settings(const Config *config, int player_index) {
+  return &config->play_chooser_settings[player_index];
+}
+
 // Whether the players play the book on turn 0: -book sets both, and -book1
 // and -book2 then set one.
 static void config_load_books(Config *config, ErrorStack *error_stack) {
@@ -6228,12 +6453,6 @@ static void config_load_peg_plies(Config *config, ErrorStack *error_stack) {
                   &config->peg_plies, error_stack);
 }
 
-// Default inner-peg stage schedule of a timed solve when nesting is on: the
-// inner cascade keeps 8 candidates at its first stage, then 4, then 2 --
-// enough lookahead to sharpen the non-emptier leaf decision without paying for
-// a wide inner field.
-static const int PEG_NESTED_DEFAULT_CAND_CAPS[] = {8, 4, 2};
-
 // The one stage of a complete solve: every candidate, solved in full.
 static const int PEG_COMPLETE_STAGE_COUNTS[] = {INT_MAX};
 
@@ -6263,9 +6482,8 @@ void config_fill_peg_args(Config *config, PegArgs *peg_args) {
   // keeps the cheaper schedule. Either way -pegncaps, -pegndepth and
   // -pegnstrides, once given, decide.
   const AutoplaySolverSettings *given = &config->solver_settings[0];
-  const int *nested_caps = PEG_NESTED_DEFAULT_CAND_CAPS;
-  int nested_n_caps = (int)(sizeof(PEG_NESTED_DEFAULT_CAND_CAPS) /
-                            sizeof(PEG_NESTED_DEFAULT_CAND_CAPS[0]));
+  int nested_n_caps = 0;
+  const int *nested_caps = peg_get_default_nested_cand_caps(&nested_n_caps);
   if (config->peg_nested_cand_caps_set) {
     nested_caps = given->peg_nested_cand_caps;
     nested_n_caps = given->peg_nested_num_cand_caps;
@@ -6631,6 +6849,73 @@ char *status_peg(Config *config) {
 
 // Autoplay
 
+// Sets up the PlayChooser of player_index on num_threads threads, with
+// sims_at_once sims, each with a census of its own, running at the same time.
+// How it searches comes from PlayChooser's own settings alone: ordinary ones,
+// such as -rlamc and -numplays, do not count. What describes the player or a
+// good result is shared with ordinary play: the lexicon, leaves, PAT and
+// utility weights, and the inference's margin and temperatures. The caller
+// sets what depends on the game: the clock or fixed time, the overtime period,
+// the challenges and the seed.
+static void config_fill_play_chooser_strategy(const Config *config,
+                                              int player_index, int num_threads,
+                                              int sims_at_once,
+                                              PlayChooserStrategy *strategy) {
+  const bool is_player_one = player_index == 0;
+  *strategy = (PlayChooserStrategy){
+      .win_pcts = config->win_pcts,
+      .num_threads = num_threads,
+      .utility_w_winpct = is_player_one ? config->p1_utility_w_winpct
+                                        : config->p2_utility_w_winpct,
+      .utility_w_spread = is_player_one ? config->p1_utility_w_spread
+                                        : config->p2_utility_w_spread,
+      .utility_spread_scale = is_player_one ? config->p1_utility_spread_scale
+                                            : config->p2_utility_spread_scale,
+      .pat_rollout_disabled = players_data_get_pat_rollout_disabled(
+          config->players_data, player_index),
+      .pat_rollout_disabled_classes_mask =
+          players_data_get_pat_rollout_disabled_classes_mask(
+              config->players_data, player_index),
+      .pat_rollout_exact = players_data_get_pat_rollout_exact(
+          config->players_data, player_index),
+      .sim_census_rollout_sims_at_once = sims_at_once,
+  };
+  InferenceArgs *inference_args = &strategy->sim_inference_args;
+  infer_args_fill(inference_args, /*leave_list_capacity=*/0,
+                  is_player_one ? config->p1_eq_margin_inference
+                                : config->p2_eq_margin_inference,
+                  /*game_history=*/NULL, /*game=*/NULL, num_threads,
+                  /*parent_worker_thread_index=*/0, /*print_interval=*/0,
+                  config->thread_control, /*use_game_history=*/false,
+                  /*use_inference_cutoff_optimization=*/true,
+                  /*target_index=*/0, /*target_score=*/0, /*target_num_exch=*/0,
+                  /*target_played_tiles=*/NULL, /*target_known_rack=*/NULL,
+                  /*nontarget_known_rack=*/NULL);
+  inference_args->temperature = is_player_one
+                                    ? config->p1_inference_temperature
+                                    : config->p2_inference_temperature;
+  config_set_inference_temperatures(config, inference_args);
+  play_chooser_strategy_apply_settings(
+      strategy, &config->play_chooser_settings[player_index]);
+  if (strategy->use_book && config->opening_book != NULL) {
+    // Checked once here: the check hashes the lexicon's word graph.
+    GameArgs game_args;
+    config_fill_game_args(config, &game_args);
+    Game *game = game_create(&game_args);
+    if (opening_book_matches_game(config->opening_book, game, player_index)) {
+      strategy->opening_book = config->opening_book;
+    }
+    game_destroy(game);
+  }
+}
+
+void config_fill_player_play_chooser_strategy(const Config *config,
+                                              int player_index,
+                                              PlayChooserStrategy *strategy) {
+  config_fill_play_chooser_strategy(config, player_index, config->num_threads,
+                                    /*sims_at_once=*/1, strategy);
+}
+
 void config_fill_autoplay_args(const Config *config,
                                AutoplayArgs *autoplay_args,
                                autoplay_t autoplay_type,
@@ -6815,45 +7100,10 @@ void config_fill_autoplay_args(const Config *config,
 
   autoplay_args->pat_label_plies = config->pat_label_plies;
 
-  const double utility_win_pct[2] = {config->p1_utility_w_winpct,
-                                     config->p2_utility_w_winpct};
-  const double utility_spread[2] = {config->p1_utility_w_spread,
-                                    config->p2_utility_w_spread};
-  const double utility_spread_scale[2] = {config->p1_utility_spread_scale,
-                                          config->p2_utility_spread_scale};
   for (int player_index = 0; player_index < 2; player_index++) {
-    const SimArgs *player_sim_args = player_index == 0
-                                         ? &autoplay_args->p1_sim_args
-                                         : &autoplay_args->p2_sim_args;
-    autoplay_args->play_chooser_strategies[player_index] =
-        (PlayChooserStrategy){
-            .pre_endgame_eval = PLAY_CHOOSER_EVAL_PEG,
-            .endgame_eval = PLAY_CHOOSER_EVAL_ENDGAME,
-            .win_pcts = config->win_pcts,
-            .num_threads = num_worker_threads_per_sim,
-            .peg_scenario_stride = config->peg_scenario_stride,
-            .utility_w_winpct = utility_win_pct[player_index],
-            .utility_w_spread = utility_spread[player_index],
-            .utility_spread_scale = utility_spread_scale[player_index],
-            .pat_rollout_disabled = players_data_get_pat_rollout_disabled(
-                config->players_data, player_index),
-            .pat_rollout_disabled_classes_mask =
-                players_data_get_pat_rollout_disabled_classes_mask(
-                    config->players_data, player_index),
-            .pat_rollout_exact = players_data_get_pat_rollout_exact(
-                config->players_data, player_index),
-            .sim_bag_cycle = player_index == 0 ? config->p1_sim_bag_cycle
-                                               : config->p2_sim_bag_cycle,
-            .sim_use_census_rollout = player_sim_args->use_census_rollout,
-            .sim_census_rollout_auto = player_sim_args->census_rollout_auto,
-            .sim_census_rollout_sims_at_once = census_holders,
-            .sim_finish_endgame = player_sim_args->finish_endgame,
-            .sim_lamc_args = player_sim_args->lamc_args,
-            .sim_rlamc_args = player_sim_args->rlamc_args,
-            .sim_use_inference = player_sim_args->use_inference,
-            .sim_inference_carry = config->inference_carry,
-            .sim_inference_args = player_sim_args->inference_args,
-        };
+    config_fill_play_chooser_strategy(
+        config, player_index, num_worker_threads_per_sim, census_holders,
+        &autoplay_args->play_chooser_strategies[player_index]);
   }
 }
 
@@ -12905,6 +13155,7 @@ static void config_contribute_reset_player_settings(Config *config,
       CONFIG_DEFAULT_UTILITY_SPREAD_SCALE;
   *(p1 ? &config->p1_play_chooser_time_ms : &config->p2_play_chooser_time_ms) =
       -1.0;
+  config->play_chooser_settings[player_index] = (PlayChooserSettings){0};
   // Margin forecast off: birdtest has no field for it (-sm1/-sm2), and it
   // changes a simmed play's equity and utility, so it is reset rather than
   // left to the build's default or a contributor's -smargin.
@@ -16746,6 +16997,10 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
+  config_load_play_chooser_settings(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
   config_load_int(config, ARG_TOKEN_OVERTIME_PENALTY_POINTS, 0, INT_MAX,
                   &config->overtime_penalty_points, error_stack);
   if (!error_stack_is_empty(error_stack)) {
@@ -18862,6 +19117,12 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_OPENING_BOOK, "obook", 1, 1);
   arg(ARG_TOKEN_P1_PLAY_CHOOSER_TIME, "pc1", 1, 1);
   arg(ARG_TOKEN_P2_PLAY_CHOOSER_TIME, "pc2", 1, 1);
+#define PLAY_CHOOSER_SETTING_ARGS(token, name, kind, least, most)              \
+  arg(ARG_TOKEN_##token, name, 1, 1);                                          \
+  arg(ARG_TOKEN_P1_##token, name "1", 1, 1);                                   \
+  arg(ARG_TOKEN_P2_##token, name "2", 1, 1);
+  PLAY_CHOOSER_SETTINGS(PLAY_CHOOSER_SETTING_ARGS)
+#undef PLAY_CHOOSER_SETTING_ARGS
   arg(ARG_TOKEN_OVERTIME_PENALTY_POINTS, "otpenalty", 1, 1);
   arg(ARG_TOKEN_OVERTIME_PERIOD, "otperiod", 1, 1);
   arg(ARG_TOKEN_P1_THRESHOLD, "th1", 1, 1);
@@ -19047,6 +19308,8 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->p2_time_limit_seconds = config->time_limit_seconds;
   config->p1_play_chooser_time_ms = -1.0;
   config->p2_play_chooser_time_ms = -1.0;
+  config->play_chooser_settings[0] = (PlayChooserSettings){0};
+  config->play_chooser_settings[1] = (PlayChooserSettings){0};
   config->overtime_penalty_points = 10;
   config->overtime_period_ms = 60000.0;
   config->p1_threshold = config->threshold;
@@ -19347,7 +19610,11 @@ static const arg_token_t config_saved_settings[] = {
     ARG_TOKEN_P2_INFERENCE_TEMPERATURES,
     ARG_TOKEN_P1_POOL_SHIFT,
     ARG_TOKEN_P2_POOL_SHIFT,
-    ARG_TOKEN_WIN_PCT,
+#define PLAY_CHOOSER_SETTING_SAVED(token, name, kind, least, most)             \
+  ARG_TOKEN_P1_##token, ARG_TOKEN_P2_##token,
+    PLAY_CHOOSER_SETTINGS(PLAY_CHOOSER_SETTING_SAVED)
+#undef PLAY_CHOOSER_SETTING_SAVED
+        ARG_TOKEN_WIN_PCT,
     ARG_TOKEN_SHPLIES,
     ARG_TOKEN_SHOW_BU,
     ARG_TOKEN_PEG_OUT_WIDTH,
@@ -19370,6 +19637,42 @@ static const arg_token_t config_saved_settings[] = {
     ARG_TOKEN_FG_REQUIRED,
     ARG_TOKEN_SETTINGS_VERSION,
 };
+
+// Adds one player's value of a PlayChooser setting. The option for both players
+// is left out: the two players' own say all it does.
+static void config_add_play_chooser_setting_to_string_builder(
+    const Config *config, StringBuilder *sb, arg_token_t arg_token) {
+  const int offset = (int)arg_token - ARG_TOKEN_PC_RLAMC;
+  const int player_index = offset % PLAY_CHOOSER_FORMS_PER_SETTING - 1;
+  if (player_index < 0) {
+    return;
+  }
+  const play_chooser_setting_t setting =
+      (play_chooser_setting_t)(offset / PLAY_CHOOSER_FORMS_PER_SETTING);
+  const PlayChooserSettings *settings =
+      &config->play_chooser_settings[player_index];
+  if (play_chooser_settings_is_auto(settings, setting)) {
+    string_builder_add_formatted_string(sb, " -%s auto",
+                                        config->pargs[arg_token]->name);
+    return;
+  }
+  switch (play_chooser_setting_infos[setting].kind) {
+  case PLAY_CHOOSER_SETTING_KIND_SWITCH:
+    config_add_bool_setting_to_string_builder(
+        config, sb, arg_token,
+        play_chooser_settings_get_switch(settings, setting, false));
+    break;
+  case PLAY_CHOOSER_SETTING_KIND_INT:
+    config_add_int_setting_to_string_builder(
+        config, sb, arg_token,
+        play_chooser_settings_get_int(settings, setting));
+    break;
+  case PLAY_CHOOSER_SETTING_KIND_DOUBLE:
+    config_add_double_setting_to_string_builder(config, sb, arg_token,
+                                                settings->values[setting]);
+    break;
+  }
+}
 
 static bool config_setting_is_saved(arg_token_t arg_token) {
   const int num_saved =
@@ -20165,6 +20468,10 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
       config_add_double_setting_to_string_builder(
           config, sb, arg_token, config->p2_play_chooser_time_ms);
       break;
+      PLAY_CHOOSER_SETTINGS(PLAY_CHOOSER_SETTING_CASES)
+      config_add_play_chooser_setting_to_string_builder(config, sb, arg_token);
+      break;
+#undef PLAY_CHOOSER_SETTING_CASES
     case ARG_TOKEN_OVERTIME_PENALTY_POINTS:
       config_add_int_setting_to_string_builder(config, sb, arg_token,
                                                config->overtime_penalty_points);

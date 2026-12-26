@@ -55,6 +55,10 @@ int endgame_results_get_spread(const EndgameResults *endgame_results,
                                endgame_result_t result_type, const Game *game);
 int endgame_results_get_depth(const EndgameResults *endgame_results,
                               endgame_result_t result_type);
+// Whether the deepest result put another play first than the one before it did.
+// NOT THREAD SAFE: Caller must ensure synchronization
+bool endgame_results_get_best_play_changed(
+    const EndgameResults *endgame_results);
 double
 endgame_results_get_seconds_elapsed(const EndgameResults *endgame_results);
 double endgame_results_get_timer_elapsed_seconds(
