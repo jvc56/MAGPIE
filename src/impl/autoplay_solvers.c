@@ -223,6 +223,7 @@ void autoplay_solver_record_endgame(AutoplaySolverCtx *ctx, Game *game,
   play->mean_spread =
       autoplay_solver_current_spread(game) +
       (double)endgame_results_get_value(endgame_results, ENDGAME_RESULT_BEST);
+  play->spread_unknown = false;
   play->fidelity_plies =
       endgame_results_get_depth(endgame_results, ENDGAME_RESULT_BEST);
   ctx->analysis = (SolverAnalysis){
@@ -295,6 +296,7 @@ static void autoplay_solver_add_peg_play(AutoplaySolverCtx *ctx, int index,
   play->has_win_percentage = true;
   play->win_percentage = cand->win_pct * 100.0;
   play->mean_spread = cand->mean_spread;
+  play->spread_unknown = cand->spread_unknown;
   play->fidelity_plies = fidelity;
 }
 

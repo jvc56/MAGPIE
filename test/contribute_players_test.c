@@ -348,6 +348,61 @@ static void test_a_play_chooser_player_may_value_spread_alone(void) {
   task_run_destroy(&run);
 }
 
+// How many of a result's pre-endgame and endgame plays have a projected spread
+// and how many none, by whether the solve was an endgame's.
+static void count_spreads(TaskRun *run, const char *text, int known[2],
+                          int unknown[2]) {
+  const JsonValue *result = json_parse(text, run->error_stack);
+  assert(error_stack_is_empty(run->error_stack));
+  const JsonValue *positions = json_object_get(result, "positions");
+  for (int pos_idx = 0; pos_idx < json_array_length(positions); pos_idx++) {
+    const JsonValue *position = json_array_get(positions, pos_idx);
+    const char *analysis = json_get_string_or_null(position, "analysis");
+    const int is_endgame =
+        strings_equal(analysis, CONTRIBUTE_ANALYSIS_ENDGAME) ? 1 : 0;
+    if (!is_endgame && !strings_equal(analysis, CONTRIBUTE_ANALYSIS_PEG)) {
+      continue;
+    }
+    const JsonValue *moves = json_object_get(position, "moves");
+    for (int move_idx = 0; move_idx < json_array_length(moves); move_idx++) {
+      const JsonValue *move = json_array_get(moves, move_idx);
+      assert(json_object_get(move, CONTRIBUTE_KEY_FIDELITY_PLIES));
+      if (json_object_get(move, CONTRIBUTE_KEY_MEAN_SPREAD)) {
+        known[is_endgame]++;
+      } else {
+        unknown[is_endgame]++;
+      }
+    }
+  }
+  json_destroy(result);
+}
+
+// From 240000 movegens a pre-endgame of PlayChooser's ranks plays its last
+// stage did not reach on who wins alone. Those have no projected spread and are
+// reported without one, and an endgame after it with its own; below, every play
+// has one.
+static void test_a_spread_no_solve_found_is_not_reported(void) {
+  TaskRun run = task_run_create("contribute_players_test_spreads.txt");
+  task_run_pin(&run, every_table_pinned);
+  const char *const players[] = {
+      CHOOSER_PLAYER(ALL_TABLES "\"movegens_per_move\": 239999, "),
+      CHOOSER_PLAYER(ALL_TABLES "\"movegens_per_move\": 240000, "),
+  };
+  for (int i = 0; i < 2; i++) {
+    int known[2] = {0, 0};
+    int unknown[2] = {0, 0};
+    char *text = task_run_games_or_die(
+        &run, "\"seed\": \"20\", \"autoplay_static_bag\": 2, ", players[i],
+        players[i]);
+    count_spreads(&run, text, known, unknown);
+    free(text);
+    assert(known[0] + unknown[0] > 0);
+    assert((unknown[0] > 0) == (i == 1));
+    assert(known[1] > 0 && unknown[1] == 0);
+  }
+  task_run_destroy(&run);
+}
+
 // Neither the opening-rack nor the leave_generation player has any of these.
 static void test_only_games_players_have_these_settings(void) {
   TaskRun run = task_run_create("contribute_players_test_other_jobs.txt");
@@ -622,6 +677,7 @@ static void test_a_play_chooser_task_stops_at_its_time_limit(void) {
 void test_contribute_players(void) {
   test_a_play_chooser_player_is_validated();
   test_a_play_chooser_player_may_value_spread_alone();
+  test_a_spread_no_solve_found_is_not_reported();
   test_only_games_players_have_these_settings();
   test_a_player_has_the_tables_it_names();
   test_a_player_states_its_steering();

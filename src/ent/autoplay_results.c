@@ -1536,8 +1536,10 @@ typedef struct CapturedPlay {
   // to rank moves instead of equity or raw win percentage.
   bool has_blended_utility;
   double blended_utility;
-  // An endgame or PEG play's projected final spread and ranking depth.
+  // An endgame or PEG play's projected final spread, where the solve found
+  // one, and ranking depth.
   bool has_solver_stats;
+  bool spread_unknown;
   double mean_spread;
   int fidelity_plies;
   int num_plies;
@@ -1676,6 +1678,7 @@ static void captured_play_fill_common(CapturedPlay *play, const Move *move,
                                       const Game *game,
                                       const LetterDistribution *ld) {
   play->has_solver_stats = false;
+  play->spread_unknown = false;
   play->mean_spread = 0.0;
   play->fidelity_plies = 0;
   move_get_string(move, game_get_board(game), ld, false, play->move,
@@ -1749,6 +1752,7 @@ static void captured_play_fill_from_solver(CapturedPlay *play,
   play->has_win_percentage = ranked->has_win_percentage;
   play->win_percentage = ranked->win_percentage;
   play->has_solver_stats = true;
+  play->spread_unknown = ranked->spread_unknown;
   play->mean_spread = ranked->mean_spread;
   play->fidelity_plies = ranked->fidelity_plies;
 }
@@ -1941,8 +1945,10 @@ static void write_captured_play(StringBuilder *sb, const CapturedPlay *play) {
                             play->blended_utility, &first);
   }
   if (play->has_solver_stats) {
-    json_write_double_field(sb, CONTRIBUTE_KEY_MEAN_SPREAD, play->mean_spread,
-                            &first);
+    if (!play->spread_unknown) {
+      json_write_double_field(sb, CONTRIBUTE_KEY_MEAN_SPREAD, play->mean_spread,
+                              &first);
+    }
     json_write_int_field(sb, CONTRIBUTE_KEY_FIDELITY_PLIES,
                          play->fidelity_plies, &first);
   }
