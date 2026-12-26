@@ -1,6 +1,8 @@
 #ifndef CONFIG_DEFS_H
 #define CONFIG_DEFS_H
 
+#include "play_chooser_setting_defs.h"
+
 #define DEFAULT_SETTINGS_FILENAME "settings.txt"
 #define MAGPIE_PROMPT "magpie>"
 
@@ -36,6 +38,10 @@ typedef enum {
 #define EXEC_MODE_SYNC_STRING "sync"
 #define EXEC_MODE_ASYNC_STRING "async"
 
+// The options of one of PlayChooser's own settings: for both players, and for
+// each. config_get_play_chooser_setting_token relies on this order.
+#define PLAY_CHOOSER_SETTING_TOKENS(token, name, kind, least, most)            \
+  ARG_TOKEN_##token, ARG_TOKEN_P1_##token, ARG_TOKEN_P2_##token,
 typedef enum {
   ARG_TOKEN_HELP,
   ARG_TOKEN_SET,
@@ -287,7 +293,8 @@ typedef enum {
   ARG_TOKEN_OPENING_BOOK,
   ARG_TOKEN_P1_PLAY_CHOOSER_TIME,
   ARG_TOKEN_P2_PLAY_CHOOSER_TIME,
-  ARG_TOKEN_OVERTIME_PENALTY_POINTS,
+  PLAY_CHOOSER_SETTINGS(PLAY_CHOOSER_SETTING_TOKENS)
+      ARG_TOKEN_OVERTIME_PENALTY_POINTS,
   ARG_TOKEN_OVERTIME_PERIOD,
   ARG_TOKEN_P1_THRESHOLD,
   ARG_TOKEN_P2_THRESHOLD,

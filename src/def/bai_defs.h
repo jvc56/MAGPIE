@@ -50,7 +50,77 @@ typedef struct BAIPruneOptions {
   // their luck with the best arm's.
   double similar_margin;
   uint64_t similar_samples;
+  // Whether that goes for every arm, not only for those similar to the best.
+  // Only where the samples share their luck.
+  bool margin_for_all;
 } BAIPruneOptions;
+
+enum {
+  // The rules by which a recorder has arms ruled out as close to the best, and
+  // the deltas at which it has them shown to be out.
+  BAI_RECORDER_NUM_MARGINS = 3,
+  BAI_RECORDER_NUM_DELTAS = 2,
+};
+
+// What a sim showed at one moment.
+typedef struct BAICheck {
+  int64_t time_ns;
+  uint64_t num_samples;
+  int best_arm;
+  // At a delta, an arm is out if its statistic is over log_term - log(delta).
+  double log_term;
+  // The least statistic of the arms other than the best, by each margin: every
+  // one of them is out where this is over the threshold. 0 before every arm has
+  // its first samples.
+  double settled_z[BAI_RECORDER_NUM_MARGINS];
+  // The least by which the best arm leads one that is not out (see
+  // BAIOverrunOptions.hard_z), INFINITY if all are.
+  double hard_z[BAI_RECORDER_NUM_MARGINS][BAI_RECORDER_NUM_DELTAS];
+  // The least by which the best arm's mean leads another's, in standard errors
+  // of the difference of two means that share no luck.
+  double least_lead_errors;
+} BAICheck;
+
+// Records what a sim that may overrun shows as it goes, for tests that ask what
+// a rule for stopping or running on would have done with it.
+typedef struct BAIRecorder {
+  // The margins under which an arm is close to the best. At 0, only arms
+  // similar to the best are, by BAIPruneOptions.similar_margin.
+  double margins[BAI_RECORDER_NUM_MARGINS];
+  double deltas[BAI_RECORDER_NUM_DELTAS];
+  // The first look is taken at next_ns or later, once the sim has a best arm,
+  // and the others at least interval_ns after the last.
+  int64_t next_ns;
+  int64_t interval_ns;
+  BAICheck *checks;
+  int max_checks;
+  int num_checks;
+  // When the stopping threshold would first have ended the sim, and its best
+  // arm then. The sim goes on. stop_ns is 0 if that never came.
+  int64_t stop_ns;
+  int stop_arm;
+} BAIRecorder;
+
+// Whether bai() may run past its time limit, which is then the time at which it
+// begins to ask, after every fold, whether the choice is still hard: whether
+// the best arm leads one that is not ruled out by less than hard_z. It stops
+// once it is not. A choice is never hard once every other arm is ruled out,
+// each shown at this delta to be worse than the best or no more than margin
+// better (see BAIPruneOptions.similar_margin). That is asked only here, so
+// that a sim that may not stop early may still run on.
+//
+// With a recorder it never stops for that or for the stopping threshold, and
+// runs on for all of the seconds.
+typedef struct BAIOverrunOptions {
+  // The most it may run past the time limit. 0: it never does.
+  double seconds;
+  // In the units of the stopping test's statistic (see bai_paired_z).
+  double hard_z;
+  double delta;
+  double margin;
+  // Looks at the sim as it goes (see BAIRecorder), or NULL; not owned.
+  BAIRecorder *recorder;
+} BAIOverrunOptions;
 
 // The settings' defaults, in percentage points as the user gives them.
 #define BAI_DEFAULT_CERTAIN_MARGIN_PCT 0.5
@@ -76,6 +146,7 @@ typedef struct BAIOptions {
   uint64_t sample_limit;
   uint64_t sample_minimum;
   double time_limit_seconds;
+  BAIOverrunOptions overrun;
   int num_threads;
   int parent_worker_thread_index;
   // Plays whose win% are both this close to 0 or both this close to 1 rank by

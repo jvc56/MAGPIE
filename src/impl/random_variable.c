@@ -1142,10 +1142,10 @@ bool rv_sim_has_rollout_wmp_view(const RandomVariables *rvs) {
 }
 
 // The rollouts the sim is likely to play, short of a time limit: its sample
-// limit without a stopping threshold, and otherwise
-// SIMMER_ROLLOUTS_TO_THRESHOLD, or its sample minimum for every play if that is
-// more, up to the limit. A bag-cycled sample is a cycle of draws_per_sample
-// rollouts.
+// limit without a stopping threshold, and otherwise what its caller expects,
+// SIMMER_ROLLOUTS_TO_THRESHOLD if that is not given, or its sample minimum for
+// every play if that is more, up to the limit. A bag-cycled sample is a cycle
+// of draws_per_sample rollouts.
 static uint64_t simmer_expected_rollouts(const SimArgs *sim_args) {
   const BAIOptions *bai_options = &sim_args->bai_options;
   const uint64_t draws_per_sample =
@@ -1156,7 +1156,9 @@ static uint64_t simmer_expected_rollouts(const SimArgs *sim_args) {
         (uint64_t)move_list_get_count(sim_args->move_list) *
         bai_options->sample_minimum;
     const uint64_t samples_to_threshold =
-        SIMMER_ROLLOUTS_TO_THRESHOLD / draws_per_sample;
+        (sim_args->expected_rollouts > 0 ? sim_args->expected_rollouts
+                                         : SIMMER_ROLLOUTS_TO_THRESHOLD) /
+        draws_per_sample;
     if (expected_samples < samples_to_threshold) {
       expected_samples = samples_to_threshold;
     }

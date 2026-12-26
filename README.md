@@ -675,6 +675,53 @@ PlayChooser selects its evaluation mode from the position, using simulation,
 pre-endgame, or endgame analysis as appropriate. Its simulations grow with the
 search a move's time pays for, its seconds times its threads: from 15 plays and
 2 plies below 10 thread-seconds to 100 plays and 5 plies from 60 thread-seconds.
+With 13 to 30 tiles in the bag, 15 plays get 4 plies from 2 thread-seconds.
+A move generation budget limits them too: a thread-second counts for about 7,000
+generations early in the game and up to 16,000 at its end.
+With RLAMC they are 15 plays and 4 plies whatever the time.
+
+Without a clock (`-pc1 0`) PlayChooser takes 5 seconds a move, or with
+`-movebudget` as long as its generations last.
+
+PlayChooser decides how to search by itself. Ordinary settings such as `-rlamc`,
+`-numplays`, `-sinfer` and `-scensus` do not change it, whether they are on or
+off. Its own settings do, and each takes `auto` (the default) to leave the choice
+to PlayChooser:
+
+| Setting | Values | Controls |
+| --- | --- | --- |
+| `-pcrlamc` | `true`, `false` | RLAMC in its simulations, with LAMC |
+| `-pclamc` | `true`, `false` | LAMC in its simulations. `auto` uses it with 5 to 8 tiles in the bag, from 2 thread-seconds, and with RLAMC |
+| `-pclamcshare` | 0.01 to 0.6 | LAMC's share of the time left after inferring; the rollouts always keep 40% of the move's |
+| `-pcinfer` | `true`, `false` | Inference of the opponent's rack. `auto` leaves it out from 0.5 to 2 thread-seconds, where it did not pay |
+| `-pcsteer` | `true`, `false` | Steering of that inference with short simulations |
+| `-pccensus` | `true`, `false` | The census in its rollouts |
+| `-pcbook` | `true`, `false` | The opening book (`-obook`) on the first turn. `auto` uses it if it was made for the game |
+| `-pcplays`, `-pcplies` | a number | The size of its simulations |
+| `-pcminrollouts` | a number | The fewest rollouts of each play |
+| `-pcsave` | `true`, `false` | On a clock, more time for late simulations, or an even split |
+| `-pcstop` | `true`, `false` | On a clock, whether simulations stop once no other play can be better by enough to matter. `auto` does with 13 or more tiles in the bag |
+| `-pcstopmargin` | 0 to 100 | How much that is, in percentage points of win%. `auto` is 0.25 |
+| `-pcoverrun` | `true`, `false` | On a clock, whether a hard move may take time set aside for later ones |
+| `-pcpeg` | `true`, `false` | Pre-endgame solver, or a simulation instead |
+| `-pcpegnested` | `true`, `false` | Whether that solver looks ahead again after plays that leave tiles in the bag |
+| `-pcpegfirstwin` | `true`, `false` | Whether its early stages only find out who wins |
+| `-pcpegpess` | `true`, `false` | Whether it assumes the most harmful reply |
+| `-pcpegall` | `true`, `false` | Whether it considers plays that leave more than one tile in the bag |
+| `-pcwinfirst` | `true`, `false` | Whether an endgame is first solved for who wins, then for spread |
+| `-pceplies` | a number | How deep it solves endgames |
+| `-pcbagcycle`, `-pcfinish` | `true`, `false` | Bag cycling, and the exact finish of rollouts |
+
+Each has a form for one player, such as `-pcrlamc1` and `-pcrlamc2`, to compare
+two versions:
+
+```
+magpie> autoplay games 100 -gp true -pc1 60000 -pc2 60000 -pcrlamc1 true -hr true
+```
+
+Settings that describe the player rather than the search still apply: the
+lexicon, leaves, PAT, the win percentage and spread weights, and the inference
+margin and temperatures.
 
 Timed games deduct 10 points per started minute of overtime by default. The
 penalty and period are configurable independently, so blitz runs can deduct one

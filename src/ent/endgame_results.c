@@ -23,6 +23,7 @@ struct EndgameResults {
   PVData display_pv_data;
   PVData actual_pv_data;
   bool actual_move_found;
+  bool best_play_changed;
   bool valid_for_current_game_state;
   Timer timer;
   double seconds_elapsed;
@@ -55,6 +56,7 @@ EndgameResults *endgame_results_create(void) {
   endgame_results->actual_pv_data.value = 0;
   endgame_results->actual_pv_data.pv_line.num_moves = 0;
   endgame_results->actual_move_found = false;
+  endgame_results->best_play_changed = false;
   cpthread_mutex_init(&endgame_results->best_pv_data.mutex);
   cpthread_mutex_init(&endgame_results->display_pv_data.mutex);
   cpthread_mutex_init(&endgame_results->actual_pv_data.mutex);
@@ -111,6 +113,7 @@ endgame_results_duplicate(const EndgameResults *endgame_results) {
   cpthread_mutex_init(&new_er->actual_pv_data.mutex);
 
   new_er->actual_move_found = endgame_results->actual_move_found;
+  new_er->best_play_changed = endgame_results->best_play_changed;
   new_er->valid_for_current_game_state =
       endgame_results->valid_for_current_game_state;
   new_er->timer = endgame_results->timer;
@@ -163,6 +166,7 @@ void endgame_results_reset(EndgameResults *endgame_results) {
   endgame_results->actual_pv_data.depth = -1;
   endgame_results->actual_pv_data.pv_line.num_moves = 0;
   endgame_results->actual_move_found = false;
+  endgame_results->best_play_changed = false;
   endgame_results->valid_for_current_game_state = false;
   ctimer_start(&endgame_results->timer);
   game_destroy(endgame_results->start_game);
@@ -265,6 +269,12 @@ int endgame_results_get_depth(const EndgameResults *endgame_results,
   return depth;
 }
 
+// NOT THREAD SAFE: Caller must ensure synchronization
+bool endgame_results_get_best_play_changed(
+    const EndgameResults *endgame_results) {
+  return endgame_results->best_play_changed;
+}
+
 double
 endgame_results_get_seconds_elapsed(const EndgameResults *endgame_results) {
   return endgame_results->seconds_elapsed;
@@ -320,14 +330,34 @@ void endgame_results_update_display_data(EndgameResults *endgame_results) {
       ctimer_elapsed_seconds(&endgame_results->timer);
 }
 
+static bool pv_lines_start_differently(const PVLine *pv_line,
+                                       const PVLine *other_pv_line) {
+  return pv_line->num_moves > 0 && other_pv_line->num_moves > 0 &&
+         pv_line->moves[0].tiny_move != other_pv_line->moves[0].tiny_move;
+}
+
+// Holds the BEST lock. Takes a result deeper than the one held, or a better one
+// found on the way to the next depth.
+static void endgame_results_take_best_pvline(EndgameResults *endgame_results,
+                                             const PVLine *pv_line, int value,
+                                             int depth) {
+  PVData *best_pv_data = &endgame_results->best_pv_data;
+  const bool changed =
+      pv_lines_start_differently(pv_line, &best_pv_data->pv_line);
+  if (changed || depth > best_pv_data->depth) {
+    endgame_results->best_play_changed = changed;
+  }
+  best_pv_data->depth = depth;
+  best_pv_data->value = value;
+  best_pv_data->pv_line = *pv_line;
+}
+
 void endgame_results_set_best_pvline(EndgameResults *endgame_results,
                                      const PVLine *pv_line, int value,
                                      int depth) {
   endgame_results_lock(endgame_results, ENDGAME_RESULT_BEST);
   if (depth > endgame_results->best_pv_data.depth) {
-    endgame_results->best_pv_data.depth = depth;
-    endgame_results->best_pv_data.value = value;
-    endgame_results->best_pv_data.pv_line = *pv_line;
+    endgame_results_take_best_pvline(endgame_results, pv_line, value, depth);
   }
   endgame_results_unlock(endgame_results, ENDGAME_RESULT_BEST);
 }
@@ -337,8 +367,7 @@ void endgame_results_replace_best_pvline(EndgameResults *endgame_results,
                                          int depth) {
   endgame_results_lock(endgame_results, ENDGAME_RESULT_BEST);
   if (depth == endgame_results->best_pv_data.depth) {
-    endgame_results->best_pv_data.value = value;
-    endgame_results->best_pv_data.pv_line = *pv_line;
+    endgame_results_take_best_pvline(endgame_results, pv_line, value, depth);
   }
   endgame_results_unlock(endgame_results, ENDGAME_RESULT_BEST);
 }
@@ -350,9 +379,7 @@ void endgame_results_offer_best_pvline(EndgameResults *endgame_results,
   if (depth > endgame_results->best_pv_data.depth ||
       (depth == endgame_results->best_pv_data.depth &&
        value > endgame_results->best_pv_data.value)) {
-    endgame_results->best_pv_data.depth = depth;
-    endgame_results->best_pv_data.value = value;
-    endgame_results->best_pv_data.pv_line = *pv_line;
+    endgame_results_take_best_pvline(endgame_results, pv_line, value, depth);
   }
   endgame_results_unlock(endgame_results, ENDGAME_RESULT_BEST);
 }

@@ -50,6 +50,9 @@ typedef struct LamcSearchLimits {
   // The candidates the search will choose (see LamcArgs.refine); 0 for no
   // refinement.
   int num_finalists;
+  // Whether the thread's movegen budget is the search's own share, which then
+  // bounds it.
+  bool has_movegen_share;
 } LamcSearchLimits;
 
 // Searches the built plays, sampling base_rvs, whose arm k is the built play

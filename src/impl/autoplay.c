@@ -49,6 +49,7 @@
 #include "../util/io_util.h"
 #include "../util/string_util.h"
 #include "autoplay_solvers.h"
+#include "book_play.h"
 #include "gameplay.h"
 #include "move_gen.h"
 #include "move_gen_base.h"
@@ -908,7 +909,9 @@ GameRunner *game_runner_create(AutoplayWorker *autoplay_worker) {
   game_runner->play_choosers[1] = NULL;
   for (int player_index = 0; player_index < 2; player_index++) {
     game_runner->books[player_index] =
-        args->use_book[player_index] ? args->opening_book : NULL;
+        args->use_book[player_index] && !args->use_play_chooser[player_index]
+            ? args->opening_book
+            : NULL;
   }
   game_timer_reset(&game_runner->game_timer, 0.0);
   game_runner->timing = (AutoplayGameTiming){0};
@@ -1106,40 +1109,6 @@ const Move *game_runner_get_top_simming_move(AutoplayWorker *autoplay_worker,
   return move;
 }
 
-// The opening book's best play for the rack of the player on turn, with the
-// equity a static player gives it: its score plus the player's leave value.
-// False when the player has no book or the book has no play for the rack.
-static bool game_runner_get_book_move(GameRunner *game_runner,
-                                      int player_index) {
-  const OpeningBook *book = game_runner->books[player_index];
-  if (book == NULL) {
-    return false;
-  }
-  const Game *game = game_runner->game;
-  const Player *player = game_get_player(game, player_index);
-  const Rack *rack = player_get_rack(player);
-  if (board_get_tiles_played(game_get_board(game)) != 0 ||
-      rack_get_total_letters(rack) != RACK_SIZE) {
-    return false;
-  }
-  const OpeningBookRecord *record =
-      opening_book_lookup(book, game_get_ld(game), rack);
-  Move *move = &game_runner->book_move;
-  if (record == NULL ||
-      !opening_book_move_decode(opening_book_record_get_move(record, 0), rack,
-                                move)) {
-    return false;
-  }
-  if (move_get_type(move) != GAME_EVENT_PASS) {
-    Rack leave;
-    get_leave_for_move(move, game, &leave);
-    move_set_equity(move,
-                    move_get_score(move) +
-                        klv_get_leave_value(player_get_klv(player), &leave));
-  }
-  return true;
-}
-
 static const Move *game_runner_choose_best_move(AutoplayWorker *autoplay_worker,
                                                 GameRunner *game_runner) {
   autoplay_worker->turn_was_solved = false;
@@ -1149,8 +1118,9 @@ static const Move *game_runner_choose_best_move(AutoplayWorker *autoplay_worker,
       game_get_player_on_turn_index(game_runner->game);
   // The book's play for the opening rack, which the simulations it comes from
   // measured only on the first turn of a game.
-  if (game_runner->turn_number == 0 &&
-      game_runner_get_book_move(game_runner, player_on_turn_index)) {
+  const OpeningBook *book = game_runner->books[player_on_turn_index];
+  if (game_runner->turn_number == 0 && book != NULL &&
+      book_play_get_best(book, game_runner->game, &game_runner->book_move)) {
     autoplay_worker->turn_was_book = true;
     return &game_runner->book_move;
   }
@@ -1175,6 +1145,8 @@ static const Move *game_runner_choose_best_move(AutoplayWorker *autoplay_worker,
                              &game_runner->play_chooser_move,
                              autoplay_worker->error_stack);
     game_timer_end_turn(&game_runner->game_timer);
+    autoplay_worker->turn_was_book =
+        play_chooser_get_report(play_chooser)->used_book;
     if (!error_stack_is_empty(autoplay_worker->error_stack)) {
       error_stack_print_and_reset(autoplay_worker->error_stack);
       log_fatal("autoplay PlayChooser failed for player %d on turn %d of "
@@ -1835,12 +1807,17 @@ void valid_autoplay_results_options(const AutoplayResults *autoplay_results,
   }
 }
 
-// A player with the book (-book1, -book2) needs an opening book (-obook) made
+// A player with the book (-book1, -book2), other than a PlayChooser, whose book
+// is a setting of its own, needs an opening book (-obook) made
 // for this game. Checked once here: the check hashes the lexicon's word graph
 // and the board.
 static void autoplay_check_books(const AutoplayArgs *args,
                                  ErrorStack *error_stack) {
-  if (!args->use_book[0] && !args->use_book[1]) {
+  const bool plays_book[2] = {
+      args->use_book[0] && !args->use_play_chooser[0],
+      args->use_book[1] && !args->use_play_chooser[1],
+  };
+  if (!plays_book[0] && !plays_book[1]) {
     return;
   }
   if (args->type != AUTOPLAY_TYPE_DEFAULT) {
@@ -1858,7 +1835,7 @@ static void autoplay_check_books(const AutoplayArgs *args,
   }
   Game *game = game_create(args->game_args);
   for (int player_index = 0; player_index < 2; player_index++) {
-    if (args->use_book[player_index] &&
+    if (plays_book[player_index] &&
         !opening_book_matches_game(args->opening_book, game, player_index)) {
       error_stack_push(
           error_stack, ERROR_STATUS_AUTOPLAY_INVALID_OPTIONS,
