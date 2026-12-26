@@ -17,8 +17,8 @@ read all of this file first, then start from
 | 5. Sim size | Done | [What was measured](#what-step-5-measured). At bags 13-30, 15 x 4 replaces 15 x 2 from 2 to 10 ts (+0.142 ± 0.037 win%, 3.8 standard errors). Every other size stays; at bags 5-12 and 4 ts, 30 x 4 just missed the bar of 3 (+0.199 ± 0.069, 2.9) |
 | 6. RLAMC | Done | [What was measured](#what-step-6-measured). `auto` leaves RLAMC off on every clock: at bag 5 with 240 ts it was 1.087 ± 0.177 win% behind the LAMC sim. The judge scores plays the way that sim does, so the size of the loss is not to be trusted |
 | 7. Opening book | Done | On whenever a matching book is loaded. No runs, by the owner's decision |
-| 8. Clock | Not started | |
-| 9. Final check | Not started | |
+| 8. Clock | Done | [What was measured](#what-step-8-measured). The even split stays, and sims now stop early with 13 or more tiles in the bag: +0.245 ± 0.066 win% a game in the replay, 3.7 standard errors, for at most 0.0015 win% lost a stop. Running on and saving time for late sims gained nothing and stay off |
+| 9. Final check | Running | Test 1 was dropped: step 8's replay left the clock rule about a 1% chance of passing |
 | 10. MAGPIEdx | Not started | |
 
 Update this table in the same commit as each step's work, with the numbers that decided it.
@@ -99,9 +99,9 @@ Terms used below:
 
 | Output | Today (#1150) | Inputs that will decide it | Step |
 |---|---|---|---|
-| Slice: seconds for this move, and time saved for later | Clock left / plays left | Total clock, bag, score, threads | 8 |
-| Stop early | Almost never | How clear the best play is, how much better another could be, score, bag, clock running | 8 |
-| Run past the slice, and how far | Never | How likely more time is to change the pick, time set aside for later moves | 8 |
+| Slice: seconds for this move, and time saved for later | Clock left / plays left; kept in step 8 | Total clock, bag | 8 |
+| Stop early | Almost never; since step 8 on a clock with 13 or more tiles in the bag | How clear the best play is, how much better another could be, bag, clock running | 8 |
+| Run past the slice, and how far | Never; kept in step 8 | How likely more time is to change the pick, time set aside for later moves | 8 |
 | Opening book | Only if the user turns on autoplay's `-book`, which plays before PlayChooser is asked | First turn, book loaded | 7 |
 | Solver: static, sim, pre-endgame, endgame | Pre-endgame at every bag of 1-4 | Bag, ts | 2 |
 | Pre-endgame: nesting, and its schedule | Off; since step 2 on from 2 ts at bags 1-2 and 120 ts at 3-4 | Bag, ts | 2 |
@@ -324,6 +324,9 @@ thread, that is only about 30,000 generations in a sim.
 Only for moves on a clock. With a fixed time, a budget alone or an untimed game, a sim
 runs to its limit as it does today.
 
+This is what step 8 set out to test. Only stopping early came out of it, at bags 13-86 and
+the margin of 0.25. See [what step 8 measured](#what-step-8-measured).
+
 **It stops early** when every other play is out. A play is out if, at the stopping
 confidence, the sim shows either of these:
 
@@ -430,7 +433,7 @@ Fixes that need no strength test, each with its own unit test:
 - Add the budget-only mode.
 - Let a sim stop on a margin for every play, and take a soft and a hard time limit. Let the
   pre-endgame solver be resumed for more time, with a test that it then chooses as one
-  uninterrupted solve does. All of it is off until step 8.
+  uninterrupted solve does. All of it was off until step 8.
 - Add PlayChooser's own settings and stop reading the ordinary ones. One test for
   each checks that `true` and `false` win, and that the ordinary setting changes
   nothing. Update the help and README.
@@ -1006,6 +1009,48 @@ early is worth only what later moves gain from it.
   Two earlier rules left more unused than the even split: #637's, and that of Crab, another
   engine, which also scored worse.
 
+#### What step 8 measured
+
+**The whole rules, by the replay.** Each figure is on the half of the positions that did not
+choose the rules, averaged over the 1 and 5 minute clocks on one thread. The recordings are 500
+games and 750 sims, with step 2's solves.
+
+| Against today's even split | Win% a game | Standard errors | Points |
+|---|---|---|---|
+| **Even split, stopping at 0.25 from bag 13 up** | **+0.245 ± 0.066** | **3.7** | +0.24 ± 0.08 |
+| The same, stopping at every bag | +0.260 ± 0.069 | 3.8 | +0.25 ± 0.09 |
+| Best clock rule: also up to 3 slices, 1.5 times as much for late sims, half a slice in decided games | +0.205 ± 0.182 | 1.1 | +0.28 ± 0.29 |
+| That rule against stopping alone | -0.040 ± 0.148 | -0.3 | +0.04 ± 0.26 |
+
+- **The even split stays.** Running on and saving time gained nothing over stopping alone. To
+  ship, the clock rule needed 2 standard errors with step 9's first test added. That test would
+  have had to show about +1.3 win% a game, a chance of about 1%, so it was not run.
+- **At 5 s a side the clock rule was 4.3 ± 1.0 win% a game behind,** because running on left
+  later moves almost no time.
+- **Stopping did no harm on any of the 11 clocks:** from +0.05 win% a game at 5 s a
+  side to +0.41 at 1 minute with 3 s a move.
+- **The time saved is only partly used.** At 5 minutes a side 84 s are left over, against 41 s.
+- **Late sims could never have run on.** A sim may only take time from later sims, and from 12
+  tiles in the bag there are none.
+- **What lost was removed:** the settings for decided games, the pre-endgame's share, the
+  endgame's share, and a cutoff of its own for late sims. `-pcsave` and `-pcoverrun` keep the
+  best values found and stay off.
+
+**The live check of stopping, at 0.25:**
+
+| Bag | Rule | Stops | Picks changed | Loss a stop, win% | At most | Limit |
+|---|---|---|---|---|---|---|
+| 5-12 | Asked of sims that sample every play | 1,274 of 2,880 | 4 | 0.0002 ± 0.0002 | 0.0408 | 0.02, missed |
+| 13-86 | The same | 921 of 1,710 | 3 | 0.0005 ± 0.0003 | 0.0170 | 0.02, met |
+| **13-86** | **The real one** | **2,148 of 3,420** | **20** | **0.0007 ± 0.0005** | **0.0015** | **0.02, met** |
+
+- **Sims never stop early at bags 5-12,** by the rule set beforehand. The loss measured was tiny,
+  but too few picks changed to trust it. Leaving it off costs about 0.015 win% a game.
+- **The last row is what counts at bags 13-86.** Its first half alone, 1,094 stops with 7 changes,
+  gave 0.0242 and missed. One more batch of the same size was added, as noted above.
+- **Stops at 1, 4 and 16 ts:** 36%, 72% and 81% of sims.
+- **The census runs as often as before:** in 88 of 112 sims on a 1 minute clock, against 85.
+
 ### 9. Final check (about 9 hours)
 
 This is the only test of everything together, so it is not cut to save time.
@@ -1024,14 +1069,18 @@ a clock, stops early nor runs on, so that test would miss step 8's changes.
 
 | Test | Hours | Question |
 |---|---|---|
-| 1. The clock rule against today's even split with no early stops, all else the same, only where the time spent differs | 3 | Do stopping, running on and saving time help together? |
+| 1. The clock rule against today's even split with no early stops, all else the same, only where the time spent differs. **Dropped after step 8** | 3 | Do stopping, running on and saving time help together? |
 | 2. Finished version against today's | 4 | Is the whole PR stronger? |
 | Game pairs at 5 s a side | 1 | Overruns, unused time, large mistakes |
 | Budget-only mode against a time limit, with budgets equal to 4 and 60 ts | 1 | Does it make the same choices, and do its picks score about the same? |
 
-The first test comes first because it settles which clock rule ships. The finished version
-in the others has that one. The second test uses other positions than the first, so that the
-luck that helped the clock rule pass does not count twice.
+The first test was to settle which clock rule ships. [Step 8](#what-step-8-measured) left it
+about a 1% chance of passing, so it was dropped. The finished version has the even split with
+early stops.
+
+**Size of the second test,** set before it ran: 24 games for the clocks, then 1,200 positions at
+bags 9-86, 200 at 5-8, 100 close ones at 1-4 and 200 at 0. Each is played by both versions on
+both clocks.
 
 **What ships without a proven gain:**
 
