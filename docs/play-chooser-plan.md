@@ -663,7 +663,8 @@ finish at 4 positions, which changes nothing here.
 solves stopped at the same time differ about as often, 6 in 288.
 
 **Memory:** 8 and 12 bag-3 positions at once ran out at a cap of 10 GB. One position took 0.7
-to 1 GB as a rule and up to 2.5 GB, late in its playouts. What takes it was not found. One
+to 1 GB as a rule and up to 2.5 GB, late in its playouts. #1158 later traced most of it to the solver's cache of
+pruned word graphs, which had no limit in bytes, and removes it with the same results. One
 process a position, at most 10 at once, stayed within 15 GB.
 
 ### 3. Inference (about 3 hours)
@@ -1071,7 +1072,7 @@ a clock, stops early nor runs on, so that test would miss step 8's changes.
 |---|---|---|
 | 1. The clock rule against today's even split with no early stops, all else the same, only where the time spent differs. **Dropped after step 8** | 3 | Do stopping, running on and saving time help together? |
 | 2. Finished version against today's | 4 | Is the whole PR stronger? |
-| Game pairs at 5 s a side | 1 | Overruns, unused time, large mistakes |
+| Game pairs at 5 s a side, several games at once | 1 | Unused time, large mistakes, and overruns. On another machine, step 4's version overran more often than main in 120 such games (50 times against 35), by about half a second each. The finished version must not overrun more often than today's; if it does, find out why and fix it before the PR is ready |
 | Budget-only mode against a time limit, with budgets equal to 4 and 60 ts | 1 | Does it make the same choices, and do its picks score about the same? |
 
 The first test was to settle which clock rule ships. [Step 8](#what-step-8-measured) left it
@@ -1115,6 +1116,8 @@ explained before this PR is marked ready.
 Done on `gui-plan` in the companion PR, after step 9:
 
 - Bring main in, and close the gaps listed in "Making it all work in MAGPIEdx".
+- **#1158 first.** Nesting fills a cache that can outgrow the browser's 1 GB, so the companion PR
+  waits for #1158, or says that it must be merged after it.
 - **Same choices:** at the same positions, with the same settings and time,
   `choose` and autoplay's PlayChooser must make the same decisions.
 - **Every feature reaches the app:** through the app's own interface to the engine,
