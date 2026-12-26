@@ -40,7 +40,7 @@ class Position:
         # (arm, thread-seconds, prior) -> fields; judge -> play -> fields.
         self.choices = {}
         self.judges = collections.defaultdict(dict)
-        # What recorded sims would have picked by a stopping rule (PCO_STOPS).
+        # What recorded sims would have picked by their stopping rule (PCO_STOPS).
         self.stops = []
         for section in sections[1:]:
             fields = parse_fields(section)
@@ -489,8 +489,8 @@ def main():
     )
     parser.add_argument(
         "--stopped",
-        help="the loss a stop by PCO_STOPS's rules; give the mean cost of a changed"
-        " pick in points of 100 for each range of bags, such as 0.3,0.2",
+        help="the loss a stop by the stopping rule (PCO_STOPS); give the mean cost of a"
+        " changed pick in points of 100 for each range of bags, such as 0.3,0.2",
     )
     parser.add_argument("--bar", type=float, default=2.5)
     parser.add_argument("--changed", type=int, default=10)

@@ -65,6 +65,8 @@ class Rule:
     late_cutoff: int = 1
     cutoff: int = 1
     split: str = "even"
+    # Sims stop early only with this many tiles in the bag or more.
+    stop_min_bag: int = 0
 
     def __str__(self):
         runs = (
@@ -73,7 +75,10 @@ class Rule:
             if self.slices > 1
             else "never runs on"
         )
-        return f"stop {self.stop}; decided {self.decided}; {runs}; split {self.split}"
+        stop = self.stop
+        if self.stop_min_bag > 0:
+            stop += f" from {self.stop_min_bag} tiles in the bag"
+        return f"stop {stop}; decided {self.decided}; {runs}; split {self.split}"
 
 
 EVEN = Rule()
@@ -232,7 +237,11 @@ class Sims:
             )
             if rule.stop != "never":
                 kind = MARGINS if rule.stop == "#637" else margin
-                until = np.minimum(until, self.first_settled[kind, rows, column])
+                until = np.where(
+                    bag >= rule.stop_min_bag,
+                    np.minimum(until, self.first_settled[kind, rows, column]),
+                    until,
+                )
             until = np.maximum(until, 1)
             used += weight * until / end * seconds
             for metric in METRICS:
@@ -604,6 +613,12 @@ def selftest():
     used, _ = sims.play(rows, np.full(820, 4.0), none, Rule(stop="0.1"))
     settles = 5 + rows % 50
     assert np.allclose(used, np.minimum(settles, LOOKS) * 0.2)
+    # Or only with enough tiles in the bag.
+    used, _ = sims.play(
+        rows, np.full(820, 4.0), none, Rule(stop="0.1", stop_min_bag=13)
+    )
+    stops = np.where(sims.bag >= 13, np.minimum(settles, LOOKS), LOOKS)
+    assert np.allclose(used, stops * 0.2)
     # Running on: only the sims not yet settled, until they are or to the cap.
     on = Rule(slices=2.0)
     used, _ = sims.play(rows, np.full(820, 4.0), np.full(820, 4.0), on)
@@ -640,6 +655,12 @@ def main():
     parser.add_argument("--endgames", nargs="+", default=[])
     parser.add_argument("--draws", type=int, default=4)
     parser.add_argument("--choosing-half", type=int, default=0, choices=(0, 1))
+    parser.add_argument(
+        "--stop-min-bag",
+        type=int,
+        default=0,
+        help="score the chosen rules with early stops only at this bag and up",
+    )
     parser.add_argument("--selftest", action="store_true")
     options = parser.parse_args()
     if options.selftest:
@@ -687,6 +708,10 @@ def main():
     print("Best stopping choices with the even split:")
     for loss, points, rule in stops[:5]:
         print(f"  {-100 * loss:+.3f}  {-points:+.2f} points in decided games  {rule}")
+    best, best_stop = (
+        dataclasses.replace(rule, stop_min_bag=options.stop_min_bag)
+        for rule in (best, best_stop)
+    )
     print("On the scoring half, against the even split:")
     report_scores(halves[1], (("clock rule", best), ("only stops", best_stop)), CLOCKS)
 
