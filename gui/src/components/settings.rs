@@ -10,7 +10,7 @@ use crate::layout::NotesPlace;
 use crate::output_format::OutputFile;
 use crate::review::AutoAnalyze;
 use crate::state::{
-    AppState, Dialog, PlyInfo, RlamcLevel, Settings, SettingsSection, SimSort, Theme, TileOwner,
+    AppState, AutoSwitch, Dialog, PlyInfo, RlamcLevel, Settings, SettingsSection, SimSort, Theme, TileOwner,
     BLANK_MARK_WIDTHS, COLUMN_SPACINGS, DEFAULT_COLUMN_SPACING, DEFAULT_REPORT_WIDTH,
     PANEL_TEXT_SIZES, RACK_SIZES, REPORT_WIDTHS, RLAMC_LEVELS, TILE_TEXT_SIZES, UNSEEN_TEXT_SIZES,
 };
@@ -1842,6 +1842,30 @@ fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> Elemen
 fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
     let own = current.magpie_search.clone();
     rsx! {
+        AutoSwitchSetting {
+            label: "MAGPIE infers your rack:",
+            title: "Whether MAGPIE's sims first infer the tiles you kept from your last play. Automatic: when that is likely to help and there is time for it",
+            value: current.magpie_infer,
+            onchange: move |value| settings.write().magpie_infer = value,
+        }
+        AutoSwitchSetting {
+            label: "MAGPIE's belief network:",
+            title: "Whether a neural network trained on people's plays guesses the tiles you kept, in sims and in the pre-endgame. Automatic: in the games it fits (English, on the standard board)",
+            value: current.magpie_belief,
+            onchange: move |value| settings.write().magpie_belief = value,
+        }
+        AutoSwitchSetting {
+            label: "MAGPIE's opening book:",
+            title: "Whether MAGPIE plays a game's first move from the lexicon's opening book, when it is installed. Automatic: whenever the book was made for the game",
+            value: current.magpie_book,
+            onchange: move |value| settings.write().magpie_book = value,
+        }
+        AutoSwitchSetting {
+            label: "RLAMC in MAGPIE's sims:",
+            title: "Automatic: in untimed games, late in the game, when the method below (or Analyze game's) has RLAMC there; never on a clock",
+            value: current.magpie_rlamc,
+            onchange: move |value| settings.write().magpie_rlamc = value,
+        }
         MagpieSearchSelect {}
         CheckSetting {
             label: "Count the inference in MAGPIE's sim time",
@@ -1896,6 +1920,34 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
     }
 }
 
+/// A choice left to MAGPIE, or set on or off.
+#[component]
+fn AutoSwitchSetting(
+    label: &'static str,
+    title: &'static str,
+    value: AutoSwitch,
+    onchange: EventHandler<AutoSwitch>,
+) -> Element {
+    rsx! {
+        label { class: "setting-row",
+            span { class: "setting-label", title: "{title}", "{label}" }
+            select {
+                onchange: move |event| {
+                    let chosen = event.value();
+                    if let Some(switch) =
+                        AutoSwitch::ALL.into_iter().find(|switch| switch.name() == chosen)
+                    {
+                        onchange.call(switch);
+                    }
+                },
+                for switch in AutoSwitch::ALL {
+                    option { value: switch.name(), selected: switch == value, {switch.name()} }
+                }
+            }
+        }
+    }
+}
+
 /// Whether MAGPIE, playing a game, searches as Analyze game does or with
 /// custom settings.
 #[component]
@@ -1907,7 +1959,7 @@ fn MagpieSearchSelect() -> Element {
         label { class: "setting-row",
             span {
                 class: "setting-label",
-                title: "Its sims always take the Simulation settings (plies, plays, inference, ...); this sets their time and method, and when it solves the pre-endgame and the endgame instead, and in how long",
+                title: "How long it searches for a move in an untimed game: a sim, a pre-endgame and an endgame, and longer for a late sim where the method has RLAMC. MAGPIE chooses the rest by itself, such as a sim's plays and plies",
                 "MAGPIE searches its moves:"
             }
             select {

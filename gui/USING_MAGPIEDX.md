@@ -302,11 +302,10 @@ plays' ranks and equity. With **Allow user phonies**
 on (the default), nothing tells you a play is a phony: MAGPIE decides
 whether to challenge it.
 
-By default MAGPIE searches for its moves the way Analyze game analyzes a
-turn, with the analysis settings. To change how MAGPIE plays without
-changing how your games are analyzed, set **MAGPIE uses** in New game to
-**Custom settings** (in Settings ▸ Analysis ▸ Playing against MAGPIE it is
-**MAGPIE searches its moves**). See
+MAGPIE decides by itself how to search for each move. Untimed, it takes as
+long as Analyze game takes over a turn. To give it times of its own, set
+**MAGPIE uses** in New game to **Custom settings** (in Settings ▸
+Analysis ▸ Playing against MAGPIE it is **MAGPIE searches its moves**). See
 [Playing against MAGPIE](#playing-against-magpie-1) for how MAGPIE chooses
 its moves.
 
@@ -759,24 +758,30 @@ A **Summary tab** shows one player's report, for one game or a whole run:
 
 ### Playing against MAGPIE
 
-MAGPIE chooses each move as Analyze game analyzes a turn: it sims while
-the bag has tiles (using its inference of your rack), solves the
-pre-endgame with only a few tiles left, and solves the endgame once the
-bag is empty.
+MAGPIE opens from the lexicon's opening book, when it is downloaded. After
+that it sims while the bag has more than 4 tiles (often inferring your rack
+from your last play first), solves the pre-endgame with 1 to 4, and solves
+the endgame once the bag is empty.
 
-- **Its settings.** By default it searches with the analysis settings
-  (Settings ▸ Analysis): the same time a turn, the same sim method, and
-  the same pre-endgame and endgame solves. **MAGPIE searches its moves ▸
-  Custom settings** (Settings ▸ Analysis ▸ Playing against MAGPIE)
-  gives it its own: its sim method, its time a sim, with and without
-  RLAMC, and its time for a pre-endgame and an endgame. That changes how
-  MAGPIE plays without changing how games are analyzed. Its sims always
-  take their other settings (plies, plays, inference) from Settings ▸
-  Simulation.
-- **Untimed**, each search takes as long as those settings say.
-- **Timed**, MAGPIE budgets each move's time from its own clock, and of
-  those settings only the sim method, and when it goes to RLAMC, still
-  counts.
+- **It decides how to search by itself,** from the bag, the score and the
+  time it has: how many plays to sim and how deep, whether to infer your
+  rack, and so on. Settings ▸ Simulation doesn't change how it plays, but
+  for the win % and spread weights, nor does Settings ▸ Inference, but for
+  the margin.
+- **What you can choose** (Settings ▸ Analysis ▸ Playing against MAGPIE)
+  is whether it infers your rack, uses the belief network for that, plays
+  from the opening book, and uses RLAMC in its sims. Each is
+  **Automatic**, **On** or **Off**.
+- **Untimed**, each search takes as long as Analyze game's (Settings ▸
+  Analysis). **MAGPIE searches its moves ▸ Custom settings** gives it
+  times of its own. Where the sim method goes to RLAMC late in the game,
+  MAGPIE's late sims take the longer time, and use RLAMC when it is
+  Automatic.
+- **Timed**, MAGPIE budgets each move's time from its own clock and the
+  increment. It moves on early when no other play can be better by enough
+  to matter. It uses RLAMC only when that is On.
+- **While it searches,** the Engine panel's MAGPIE tab also says how it
+  chose its last move.
 - **Phonies.** With **Allow user phonies** on, MAGPIE decides whether
   to challenge your phonies, judging from the tiles you played; it lets a
   phony stand when that is worth more to it. Turn the setting off and it

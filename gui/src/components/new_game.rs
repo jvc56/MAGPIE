@@ -435,25 +435,18 @@ fn SecondsField(
 /// How MAGPIE plays with `search`: its sims' method, and how long it takes,
 /// which on clocks it budgets itself.
 fn search_note(search: &TurnSearch, timed: bool) -> String {
-    let method = search.method.early().name();
-    let sims = if search.method.turns_late() {
-        format!(
-            "Sims with {method}, then RLAMC with {} tile{} or fewer in the bag.",
-            search.rlamc_bag,
-            if search.rlamc_bag == 1 { "" } else { "s" }
-        )
-    } else {
-        format!("Sims with {method}.")
-    };
     if timed {
-        return format!("{sims} Its time for each move comes from its clock.");
+        return "Its time for each move comes from its clock.".to_string();
     }
     let rlamc = search.rlamc_seconds.max(1);
     let sim = match search.method {
-        SimPlan::Rlamc => format!("{rlamc} s a sim"),
-        plan if plan.turns_late() => {
-            format!("{} s a sim ({rlamc} s with RLAMC)", search.sim_seconds.max(1))
-        }
+        SimPlan::Rlamc => format!("{rlamc} s a sim, with RLAMC"),
+        plan if plan.turns_late() => format!(
+            "{} s a sim ({rlamc} s, with RLAMC, at {} tile{} or fewer in the bag)",
+            search.sim_seconds.max(1),
+            search.rlamc_bag,
+            if search.rlamc_bag == 1 { "" } else { "s" }
+        ),
         _ => format!("{} s a sim", search.sim_seconds.max(1)),
     };
     let endgame = match search.endgame_seconds {
@@ -461,7 +454,7 @@ fn search_note(search: &TurnSearch, timed: bool) -> String {
         seconds => format!("{seconds} s an endgame"),
     };
     format!(
-        "{sims} {sim}, up to {} s a pre-endgame and {endgame}.",
+        "{sim}, up to {} s a pre-endgame and {endgame}.",
         search.peg_seconds.max(1)
     )
 }
@@ -483,20 +476,20 @@ mod tests {
         };
         assert_eq!(
             search_note(&search, false),
-            "Sims with MC, then RLAMC with 11 tiles or fewer in the bag. 15 s a sim (180 s with RLAMC), up to 600 s a pre-endgame and 300 s an endgame."
+            "15 s a sim (180 s, with RLAMC, at 11 tiles or fewer in the bag), up to 600 s a pre-endgame and 300 s an endgame."
         );
-        // On clocks the seconds don't count, and the method still does.
+        // On clocks neither the seconds nor the method count.
         assert_eq!(
             search_note(&search, true),
-            "Sims with MC, then RLAMC with 11 tiles or fewer in the bag. Its time for each move comes from its clock."
+            "Its time for each move comes from its clock."
         );
         search.method = SimPlan::Rlamc;
         search.endgame_seconds = 0;
         assert_eq!(
             search_note(&search, false),
-            "Sims with RLAMC. 180 s a sim, up to 600 s a pre-endgame and no limit on an endgame."
+            "180 s a sim, with RLAMC, up to 600 s a pre-endgame and no limit on an endgame."
         );
         search.method = SimPlan::Lamc;
-        assert!(search_note(&search, false).starts_with("Sims with LAMC. 15 s a sim, "));
+        assert!(search_note(&search, false).starts_with("15 s a sim, "));
     }
 }

@@ -994,6 +994,9 @@ impl Engine {
                 announced: None,
                 clock_used: None,
                 clock_total: None,
+                clock_increment: None,
+                peg_seconds: None,
+                endgame_seconds: None,
                 options: params.options.clone(),
             },
             AnalysisRequest::Endgame(params) => Request::Analyze {
@@ -1023,6 +1026,9 @@ impl Engine {
                 announced: None,
                 clock_used: None,
                 clock_total: None,
+                clock_increment: None,
+                peg_seconds: None,
+                endgame_seconds: None,
                 options: params.options.clone(),
             },
             AnalysisRequest::Infer(params) => Request::Analyze {
@@ -1052,6 +1058,9 @@ impl Engine {
                 announced: None,
                 clock_used: None,
                 clock_total: None,
+                clock_increment: None,
+                peg_seconds: None,
+                endgame_seconds: None,
                 options: params.options.clone(),
             },
             AnalysisRequest::Peg(params) => Request::Analyze {
@@ -1081,6 +1090,9 @@ impl Engine {
                 announced: None,
                 clock_used: None,
                 clock_total: None,
+                clock_increment: None,
+                peg_seconds: None,
+                endgame_seconds: None,
                 options: params.options.clone(),
             },
             AnalysisRequest::Choose(params) => Request::Analyze {
@@ -1095,7 +1107,7 @@ impl Engine {
                 iterations: 0,
                 seconds: params.seconds,
                 seed: 0,
-                inference: params.inference,
+                inference: None,
                 time_limit_includes_inference: false,
                 heat_map: false,
                 played: None,
@@ -1110,6 +1122,9 @@ impl Engine {
                 announced: None,
                 clock_used: params.clock.map(|clock| clock.used),
                 clock_total: params.clock.map(|clock| clock.total),
+                clock_increment: params.clock.map(|clock| clock.increment),
+                peg_seconds: params.peg_seconds,
+                endgame_seconds: params.endgame_seconds,
                 options: params.options.clone(),
             },
             AnalysisRequest::Challenge(params) => Request::Analyze {
@@ -1139,6 +1154,9 @@ impl Engine {
                 announced: Some(params.mv.clone()),
                 clock_used: None,
                 clock_total: None,
+                clock_increment: None,
+                peg_seconds: None,
+                endgame_seconds: None,
                 options: params.options.clone(),
             },
         };

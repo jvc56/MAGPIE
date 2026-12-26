@@ -1599,6 +1599,10 @@ static const char
             "Sets whether PlayChooser steers its inferences with short sims. "
             "Auto does with 20 or fewer tiles in the bag before the "
             "opponent's play, and true with any number.",
+        [PLAY_CHOOSER_SETTING_PC_BELIEF] =
+            "Sets whether 'choose' guesses the opponent's rack with the belief "
+            "network. It needs the lexicon's network, and goes before "
+            "-pcinfer's inference. Auto is on.",
         [PLAY_CHOOSER_SETTING_PC_CENSUS] =
             "Sets whether the census steers PlayChooser's rollouts. Auto uses "
             "it for a sim if it fits in memory and saves more time than it "

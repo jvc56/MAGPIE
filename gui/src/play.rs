@@ -1,17 +1,16 @@
 //! Play against MAGPIE (D16): the human's moves and challenges go in live,
-//! and MAGPIE's play chooser answers: a sim with the Simulation settings,
-//! or the pre-endgame or endgame solved, for as long as Analyze game
+//! and MAGPIE's play chooser answers, from the opening book, by a sim, or
+//! with the pre-endgame or endgame solved, for as long as Analyze game
 //! searches a turn (or MAGPIE's own search settings say), or, on a clock,
 //! for as long as it budgets from its time left. It decides whether to
 //! challenge the human's phonies too, unless it challenges every one.
 
-use crate::game_analysis::SimMethod;
-use crate::state::{AnalysisKind, AppState};
+use crate::state::{AnalysisKind, AppState, AutoSwitch};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
     split_letters, AnalysisEvent, AnalysisRequest, ChallengeParams, ChallengeRule, ChooseClock,
-    ChooseParams, GameAction, GameRecord, GenOpts,
+    ChooseParams, ChooseReport, GameAction, GameRecord, GenOpts,
 };
 use serde::{Deserialize, Serialize};
 
@@ -44,10 +43,9 @@ pub struct Thinking {
     pub budget: u64,
     /// Tiles in the bag, when known.
     pub bag: Option<u32>,
-    /// Whether a sim infers the opponent's rack first, its method, and its
-    /// iterations so far.
+    /// Whether a sim may infer the opponent's rack first, and its iterations
+    /// so far.
     pub infers: bool,
-    pub method: SimMethod,
     pub iterations: u64,
     /// Whether it budgets its time from its clock, which it doesn't say.
     pub on_clock: bool,
@@ -137,6 +135,50 @@ impl Thinking {
             self.depth = (endgame.depth > 0).then_some(endgame.depth);
         }
     }
+}
+
+/// How MAGPIE chose a move, in a line: "a sim of 40 plays, 5 plies deep, with
+/// LAMC and your rack inferred, in 12.3s".
+pub fn describe_report(report: &ChooseReport) -> String {
+    let mut with: Vec<&str> = Vec::new();
+    let search = match report.search.as_str() {
+        "book" => "from the opening book".to_string(),
+        "peg" => {
+            if report.nested {
+                with.push("a second look ahead");
+            }
+            "the pre-endgame solver".to_string()
+        }
+        "endgame" if report.solved => "the endgame, solved to the end".to_string(),
+        "endgame" => format!(
+            "the endgame, {} move{} deep",
+            report.depth,
+            if report.depth == 1 { "" } else { "s" }
+        ),
+        "sim" => {
+            if report.rlamc {
+                with.push("RLAMC");
+            } else if report.lamc {
+                with.push("LAMC");
+            }
+            format!(
+                "a sim of {} plays, {} plies deep",
+                report.plays, report.plies
+            )
+        }
+        _ => "by static equity, with no time to search".to_string(),
+    };
+    if report.belief {
+        with.push("your rack guessed by the belief network");
+    } else if report.inferred {
+        with.push("your rack inferred");
+    }
+    let with = if with.is_empty() {
+        String::new()
+    } else {
+        format!(", with {}", with.join(" and "))
+    };
+    format!("{search}{with}, in {:.1}s", report.seconds)
 }
 
 /// A game against MAGPIE: who the human is, the challenge rule, whether
@@ -807,6 +849,7 @@ impl AppState {
         }
         self.magpie_search.set(None);
         self.magpie_thinking.set(None);
+        self.magpie_report.set(None);
         self.thinking.set(false);
         let at = *self.cursor.peek();
         self.go_to(at);
@@ -851,19 +894,21 @@ impl AppState {
         };
         // An endgame with no time limit is solved to the end, which the
         // chooser does well within a day.
-        let seconds = match search.seconds(kind, bag_or_full) {
+        let seconds_for = |kind| match search.seconds(kind, bag_or_full) {
             0 => UNLIMITED_SEARCH_SECONDS,
             seconds => seconds,
         };
+        let seconds = seconds_for(kind);
         let now = crate::platform::now_ms();
-        // The chooser has no increments: with more time left than the game
-        // began with, it has had that much.
+        // With more time left than the game began with, from increments, it
+        // has had that much.
         let clock = session.clock.map(|clock| {
             let left = clock.remaining(session.computer(), session.computer(), now);
             let total = (clock.minutes[session.computer().min(1)] * 60.0).max(left);
             ChooseClock {
                 used: (total - left).max(0.0).round() as u64,
                 total: total.round() as u64,
+                increment: u64::from(clock.increment),
             }
         });
         // A sim's inference: nothing to infer before the human's first move,
@@ -872,20 +917,17 @@ impl AppState {
         let withdrawn = events.len() >= 2
             && crate::bonus::phony_withdrawal(&events, events.len() - 2).is_some();
         let infers = kind == AnalysisKind::Sim
-            && settings.sim_infer
+            && settings.magpie_infer != AutoSwitch::Off
             && record.infers_before(at)
             && !withdrawn;
         let request = AnalysisRequest::Choose(ChooseParams {
-            seconds: if clock.is_some() { 0 } else { seconds },
+            // The chooser picks the search, so it gets each one's time.
+            seconds: seconds_for(AnalysisKind::Sim),
+            peg_seconds: Some(seconds_for(AnalysisKind::Peg)),
+            endgame_seconds: Some(seconds_for(AnalysisKind::Endgame)),
             clock,
             rack: Some(rack.clone()),
-            inference: Some(infers),
-            // A sim's settings, by the method the search has for the bag.
-            options: {
-                let mut sim_settings = settings.clone();
-                sim_settings.use_method(search.method_at(bag_or_full));
-                sim_settings.engine_options(AnalysisKind::Sim)
-            },
+            options: settings.magpie_options(bag_or_full, clock.is_some()),
         });
         let limit_after_inference = false;
         self.thinking.set(true);
@@ -897,7 +939,6 @@ impl AppState {
             bag,
             infers,
             on_clock: clock.is_some(),
-            method: search.method_at(bag_or_full),
             iterations: 0,
             limit_after_inference,
             inference_seconds: None,
@@ -946,6 +987,7 @@ impl AppState {
                 };
                 if let Some(chosen) = snapshot.and_then(|snapshot| snapshot.chosen.as_ref()) {
                     best = Some(chosen.mv.ucgi.clone());
+                    self.magpie_report.set(Some(chosen.report.clone()));
                 }
                 if event.is_final() {
                     break;
@@ -990,6 +1032,44 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_report_says_how_magpie_chose() {
+        let sim = ChooseReport {
+            search: "sim".into(),
+            seconds: 14.26,
+            inferred: true,
+            plays: 40,
+            plies: 5,
+            lamc: true,
+            ..ChooseReport::default()
+        };
+        assert_eq!(
+            describe_report(&sim),
+            "a sim of 40 plays, 5 plies deep, with LAMC and your rack inferred, in 14.3s"
+        );
+        let peg = ChooseReport {
+            search: "peg".into(),
+            seconds: 9.0,
+            belief: true,
+            ..ChooseReport::default()
+        };
+        assert_eq!(
+            describe_report(&peg),
+            "the pre-endgame solver, with your rack guessed by the belief network, in 9.0s"
+        );
+        let endgame = ChooseReport {
+            search: "endgame".into(),
+            depth: 1,
+            ..ChooseReport::default()
+        };
+        assert_eq!(describe_report(&endgame), "the endgame, 1 move deep, in 0.0s");
+        let book = ChooseReport {
+            search: "book".into(),
+            ..ChooseReport::default()
+        };
+        assert_eq!(describe_report(&book), "from the opening book, in 0.0s");
+    }
 
     #[test]
     fn magpies_exchange_shows_how_many_tiles_not_which() {

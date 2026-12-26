@@ -280,31 +280,35 @@ pub struct InferParams {
 
 /// A play chosen as the play chooser chooses one in a game: a sim while
 /// the bag is large, the pre-endgame solve while it is small and the
-/// endgame solve once it is empty, with a sim's settings, inferring from
-/// the opponent's last play when `inference` says so.
+/// endgame solve once it is empty. How each searches is up to the chooser,
+/// but where its own settings (`pcrlamc` and the like) in `options` say.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChooseParams {
-    /// Each search's seconds, when there is no clock.
+    /// A sim's seconds, when there is no clock.
     pub seconds: u64,
+    /// A pre-endgame solve's and an endgame solve's; `None`: a sim's.
+    #[serde(default)]
+    pub peg_seconds: Option<u64>,
+    #[serde(default)]
+    pub endgame_seconds: Option<u64>,
     /// The chooser's clock: it budgets each play's time from what is left.
     #[serde(default)]
     pub clock: Option<ChooseClock>,
     /// The rack of the player to move; `None` uses the record's.
     pub rack: Option<String>,
-    /// Whether to infer the opponent's leave first; `None` uses the
-    /// engine's setting.
-    #[serde(default)]
-    pub inference: Option<bool>,
     #[serde(default)]
     pub options: EngineOptions,
 }
 
-/// A player's clock, in whole seconds.
+/// A player's clock, in whole seconds: what they have used of its total, and
+/// what each of their plays adds to it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChooseClock {
     pub used: u64,
     pub total: u64,
+    #[serde(default)]
+    pub increment: u64,
 }
 
 /// Whether the player not on turn challenges a play the player on turn
@@ -340,6 +344,36 @@ pub enum AnalysisRequest {
 pub struct ChosenMove {
     pub mv: Move,
     pub budget: f64,
+    pub report: ChooseReport,
+}
+
+/// How the play chooser chose a play, by its own account.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ChooseReport {
+    /// "sim", "peg", "endgame", "static" (no time to search) or "book" (the
+    /// opening book).
+    pub search: String,
+    pub seconds: f64,
+    /// Whether it inferred the opponent's tiles for a sim, and whether the
+    /// belief networks guessed them, for a sim or a pre-endgame.
+    pub inferred: bool,
+    pub belief: bool,
+    /// A sim's size, rollouts and methods, and whether it ended early with
+    /// every other play ruled out.
+    pub plays: u32,
+    pub plies: u32,
+    pub rollouts: u64,
+    pub lamc: bool,
+    pub rlamc: bool,
+    pub census: bool,
+    pub stopped_early: bool,
+    /// Whether a pre-endgame solve looked ahead again after plays that leave
+    /// tiles in the bag.
+    pub nested: bool,
+    /// An endgame's depth, and whether it was solved to the end.
+    pub depth: i32,
+    pub solved: bool,
 }
 
 /// The play chooser's verdict on an announced play.

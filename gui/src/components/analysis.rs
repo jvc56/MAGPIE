@@ -212,21 +212,23 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
         _ => {
             chips.push(
                 if thinking.infers {
-                    "inferring your rack"
+                    "may infer your rack"
                 } else {
                     "no inference"
                 }
                 .to_string(),
             );
-            if thinking.method != crate::game_analysis::SimMethod::Mc {
-                chips.push(thinking.method.name().to_string());
-            }
         }
     }
     if thinking.on_clock {
         chips.push("on its clock".to_string());
     }
     let share = thinking.share();
+    let last_move = state
+        .magpie_report
+        .read()
+        .as_ref()
+        .map(crate::play::describe_report);
     rsx! {
         div { class: "magpie-thinking", "aria-live": "off",
             h3 { "{heading}" }
@@ -261,6 +263,9 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
                     onclick: move |_| state.play_now(),
                     "Play now"
                 }
+            }
+            if let Some(last_move) = last_move {
+                div { class: "magpie-last-move", "Its last move: {last_move}" }
             }
         }
     }

@@ -2723,6 +2723,11 @@ static const AnalysisOption analysis_options[] = {
     // ZeroBerry's belief networks infer in place of MAGPIE's inference
     // (belief_sim.h), for a sim's inference, the chooser's and Infer.
     {"ibelief", true, false, false, true},
+    // The play chooser's own settings, for choose; a sim ignores them.
+    {"pcrlamc", true, false, false, false},
+    {"pcinfer", true, false, false, false},
+    {"pcbelief", true, false, false, false},
+    {"pcbook", true, false, false, false},
     {"ttfraction", false, true, true, false},
     {"pegplies", false, false, true, false},
     {"pegpess", false, false, true, false},
@@ -2967,6 +2972,12 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   const char *announced = string_or_empty(request, "move");
   const int64_t clock_used = json_get_int64_or(request, "clockUsed", -1);
   const int64_t clock_total = json_get_int64_or(request, "clockTotal", -1);
+  const int64_t clock_increment =
+      json_get_int64_or(request, "clockIncrement", 0);
+  const int64_t peg_seconds =
+      json_get_int64_or(request, "pegSeconds", seconds);
+  const int64_t endgame_seconds =
+      json_get_int64_or(request, "endgameSeconds", seconds);
   moves_valid = moves_valid && played_move_is_safe(announced) &&
                 (!challenge || *announced);
   free(joined_moves(request, "moves", NULL, &moves_valid));
@@ -2984,7 +2995,8 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
       !moves_valid || plies < 1 || plies > max_plies || num_plays < 1 ||
       num_plays > MAGPIE_ENGINE_MAX_NUM_PLAYS || lines < 1 ||
       lines > MAX_ENDGAME_DISPLAY_PVS || iterations < 0 || seconds < 0 ||
-      seed < 0) {
+      seed < 0 || clock_increment < 0 || peg_seconds < 0 ||
+      endgame_seconds < 0) {
     free(option_arguments);
     write_error_reply(reply, id, "Invalid analysis request.");
     return;
@@ -3026,8 +3038,17 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     free(settings);
     settings = with_endgame;
   }
-  if (kind == ANALYSIS_KIND_SIM) {
-    // The book, cached by name, when there is one for this lexicon.
+  if (kind == ANALYSIS_KIND_CHOOSE) {
+    char *with_census = get_formatted_string(
+        "%s -pccensus %s", settings, engine->census ? "auto" : "false");
+    free(settings);
+    settings = with_census;
+  }
+  if (kind == ANALYSIS_KIND_SIM ||
+      (kind == ANALYSIS_KIND_CHOOSE &&
+       json_get_int_or(request, "eventIndex", -1) == 0)) {
+    // The book, cached by name, when there is one for this lexicon. The play
+    // chooser only opens a game from it.
     ErrorStack *book_errors = error_stack_create();
     char *book_path = engine->book
                           ? data_filepaths_get_readable_filename(
@@ -3131,9 +3152,12 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   case ANALYSIS_KIND_CHOOSE:
     command =
         clock_used >= 0 && clock_total >= 0
-            ? get_formatted_string("choose 0 %lld %lld", (long long)clock_used,
-                                   (long long)clock_total)
-            : get_formatted_string("choose %lld", (long long)seconds);
+            ? get_formatted_string(
+                  "choose 0 %lld %lld %lld", (long long)clock_used,
+                  (long long)clock_total, (long long)clock_increment)
+            : get_formatted_string("choose %lld,%lld,%lld", (long long)seconds,
+                                   (long long)peg_seconds,
+                                   (long long)endgame_seconds);
     break;
   case ANALYSIS_KIND_CHALLENGE: {
     char *period_form = moves_in_period_form(announced);
@@ -4637,8 +4661,42 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
   return string_builder_dump_and_destroy(reply, NULL);
 }
 
+// Writes "report": how the play chooser chose its play, by its own account.
+static void write_choose_report(StringBuilder *sb,
+                                const PlayChooserReport *report, bool *first) {
+  json_write_raw_key(sb, "report", first);
+  bool inner = true;
+  json_write_object_start(sb);
+  const char *search = "static";
+  if (report->used_book) {
+    search = "book";
+  } else if (report->eval == PLAY_CHOOSER_EVAL_SIM) {
+    search = "sim";
+  } else if (report->eval == PLAY_CHOOSER_EVAL_PEG) {
+    search = "peg";
+  } else if (report->eval == PLAY_CHOOSER_EVAL_ENDGAME) {
+    search = "endgame";
+  }
+  json_write_string_field(sb, "search", search, &inner);
+  json_write_double_field(sb, "seconds", report->used_seconds, &inner);
+  json_write_bool_field(sb, "inferred", report->inferred, &inner);
+  json_write_bool_field(sb, "belief",
+                        report->used_belief || report->peg_used_belief, &inner);
+  json_write_int_field(sb, "plays", report->sim_plays, &inner);
+  json_write_int_field(sb, "plies", report->sim_plies, &inner);
+  json_write_int_field(sb, "rollouts", (int64_t)report->sim_rollouts, &inner);
+  json_write_bool_field(sb, "lamc", report->used_lamc, &inner);
+  json_write_bool_field(sb, "rlamc", report->used_rlamc, &inner);
+  json_write_bool_field(sb, "census", report->used_census, &inner);
+  json_write_bool_field(sb, "stoppedEarly", report->sim_stopped_early, &inner);
+  json_write_bool_field(sb, "nested", report->peg_nested, &inner);
+  json_write_int_field(sb, "depth", report->endgame_depth, &inner);
+  json_write_bool_field(sb, "solved", report->endgame_solved, &inner);
+  json_write_object_end(sb);
+}
+
 // The play chooser's play, once it has chosen: "chosen", the play's fields,
-// and "budget", the seconds it gave its search.
+// "budget", the seconds it gave its search, and "report", how it chose.
 static void write_chosen_move(StringBuilder *sb, const Config *config,
                               double seconds, bool finished, bool *first) {
   json_write_double_field(sb, "seconds", seconds, first);
@@ -4657,6 +4715,7 @@ static void write_chosen_move(StringBuilder *sb, const Config *config,
   json_write_object_end(sb);
   json_write_double_field(sb, "budget", config_get_chosen_move_seconds(config),
                           first);
+  write_choose_report(sb, config_get_choose_report(config), first);
 }
 
 // The play chooser's verdict on the announced play, once it has decided:

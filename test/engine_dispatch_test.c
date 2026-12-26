@@ -1307,6 +1307,7 @@ static void test_engine_choose_and_challenge(MagpieEngine *engine) {
   if (!has_substring(finished, "\"kind\":\"choose\",") ||
       !has_substring(finished, "\"chosen\":{\"move\":\"") ||
       !has_substring(finished, "\"budget\":") ||
+      !has_substring(finished, "\"report\":{\"search\":\"sim\",") ||
       !has_substring(finished, "\"valid\":true")) {
     log_fatal("unexpected chosen play: %s", finished);
   }
