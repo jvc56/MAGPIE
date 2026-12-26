@@ -388,6 +388,35 @@ static void test_sim_plan_shares_the_slice(void) {
     assert(is_near(plan.lamc_share, shares[left_idx]));
     assert(!plan.use_rlamc && plan.min_play_iterations == 30);
   }
+  // On auto LAMC searches at bags 5 to 8, from 2 thread-seconds left.
+  strategy.sim_lamc_args.enabled = false;
+  strategy.sim_lamc_auto = true;
+  strategy.sim_lamc_args.max_bag = LAMC_DEFAULT_MAX_BAG;
+  static const struct {
+    int bag_letters;
+    double left;
+    double share;
+  } auto_cases[] = {
+      {4, 10.0, 0.0},       {5, 10.0, 0.3}, {8, 10.0, 0.3},
+      {9, 10.0, 0.0},       {5, 1.99, 0.0}, {5, 2.0, 0.3},
+      {5, INFINITY, 0.3},   {9, INFINITY, 0.0},
+  };
+  for (size_t case_idx = 0;
+       case_idx < sizeof(auto_cases) / sizeof(auto_cases[0]); case_idx++) {
+    const double case_left = auto_cases[case_idx].left;
+    const int case_bag = auto_cases[case_idx].bag_letters;
+    assert(is_near(play_chooser_plan_sim(&strategy, case_bag, case_left,
+                                         case_left, /*choosing_play=*/true)
+                       .lamc_share,
+                   auto_cases[case_idx].share));
+    assert(is_near(play_chooser_plan_sim(&strategy, case_bag, case_left,
+                                         case_left, /*choosing_play=*/false)
+                       .lamc_share,
+                   0.0));
+  }
+  strategy.sim_lamc_args.enabled = true;
+  strategy.sim_lamc_auto = false;
+  strategy.sim_lamc_args.max_bag = SIM_SIZE_BAG;
   // A small share that was not cut is kept.
   strategy.sim_lamc_args.explore_share = 0.05;
   assert(is_near(play_chooser_plan_sim(&strategy, SIM_SIZE_BAG, 10.0, 10.0,
@@ -753,6 +782,24 @@ static void test_report_of_sims(void) {
   strategy.win_pcts = win_pcts;
   report = choose_and_report(&strategy, game, 0, &move, NULL);
   assert(is_near(report.planned_seconds, 0.1) && report.used_seconds >= 0.1);
+
+  // With six tiles in the bag auto uses LAMC, from 2 thread-seconds.
+  load_and_exec_config_or_die(
+      config,
+      "cgp 8ACICULA/11E3/8KRAIT2/11B3/10MA3/9QI4/I6WEASAND1/R6OXIMS3/"
+      "O6L1DO4/N6V2V4/I3HUGE2E4/ZEDS3R2DEWY1/E1OuABAINS5/1PENGO1N1HOPER1/"
+      "JO5E4FEU ELORTTU/FLNRTTY 364/311 0 -lex CSW21;");
+  game = config_get_game(config);
+  strategy = strategy_with_options(config, "", 0);
+  strategy.num_threads = 1;
+  strategy.win_pcts = win_pcts;
+  strategy.fixed_seconds_per_move = 2.1;
+  report = choose_and_report(&strategy, game, 0, &move, NULL);
+  assert(report.eval == PLAY_CHOOSER_EVAL_SIM);
+  assert(report.used_lamc && !report.used_rlamc);
+  strategy.fixed_seconds_per_move = 0.5;
+  report = choose_and_report(&strategy, game, 0, &move, NULL);
+  assert(report.eval == PLAY_CHOOSER_EVAL_SIM && !report.used_lamc);
   win_pct_destroy(win_pcts);
   config_destroy(config);
 }
@@ -993,6 +1040,7 @@ static void assert_same_search(const PlayChooserStrategy *left,
   assert(left->sim_inference_args.steer_max_bag ==
          right->sim_inference_args.steer_max_bag);
   assert(left->sim_lamc_args.enabled == right->sim_lamc_args.enabled);
+  assert(left->sim_lamc_auto == right->sim_lamc_auto);
   assert(left->sim_lamc_args.explore_share ==
          right->sim_lamc_args.explore_share);
   assert(left->sim_lamc_args.max_bag == right->sim_lamc_args.max_bag);
@@ -1017,6 +1065,7 @@ static void test_own_settings(void) {
   assert(automatic.sim_inference_args.steer_max_bag == 20);
   assert(automatic.sim_use_census_rollout && automatic.sim_census_rollout_auto);
   assert(!automatic.sim_lamc_args.enabled && !automatic.sim_rlamc_args.enabled);
+  assert(automatic.sim_lamc_auto);
   assert(!automatic.peg_nested && !automatic.peg_first_win);
   assert(automatic.peg_nested_auto && automatic.peg_first_win_auto);
   assert(!automatic.peg_pessimistic && !automatic.peg_limit_tiles_left);
@@ -1064,6 +1113,7 @@ static void test_own_settings(void) {
          on.clock_rules.late_sim_hard_z > 0.0);
   assert(on.clock_rules.late_sim_weight > 1.0);
   assert(on.sim_rlamc_args.enabled && on.sim_lamc_args.enabled);
+  assert(!on.sim_lamc_auto);
   assert(on.sim_use_inference && on.sim_inference_args.steer_racks > 0);
   assert(!on.sim_inference_auto);
   assert(on.sim_inference_args.steer_max_bag > 86);
@@ -1085,6 +1135,7 @@ static void test_own_settings(void) {
   assert(off.clock_rules.overrun_slices == 0.0);
   assert(off.clock_rules.late_sim_weight == 0.0);
   assert(!off.sim_rlamc_args.enabled && !off.sim_lamc_args.enabled);
+  assert(!off.sim_lamc_auto);
   assert(!off.sim_use_inference && off.sim_inference_args.steer_racks == 0);
   assert(!off.sim_use_census_rollout && !off.sim_census_rollout_auto);
   assert(off.pre_endgame_eval == PLAY_CHOOSER_EVAL_SIM);
@@ -1106,6 +1157,7 @@ static void test_own_settings(void) {
   strategy_with_options(config, "-pcrlamc true -pclamc auto", 0);
   const PlayChooserStrategy rlamc = strategy_with_options(config, "", 0);
   assert(rlamc.sim_rlamc_args.enabled && rlamc.sim_lamc_args.enabled);
+  assert(!rlamc.sim_lamc_auto);
   const PlayChooserStrategy only_rlamc =
       strategy_with_options(config, "-pclamc false", 0);
   assert(only_rlamc.sim_rlamc_args.enabled);

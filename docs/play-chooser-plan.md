@@ -13,7 +13,7 @@ read all of this file first, then start from
 | 1. Fixes, tools and speed | Done | Fixes and tools in. [What was measured](#what-step-1-measured). Steering could not finish on moves under about 100 ts and took a quarter of them; it now runs only if it can |
 | 2. Pre-endgame and endgame | Done | [What was measured](#what-step-2-measured). Nesting and first-win early stages are on: at bags 1-2 from 2 ts (+0.94 ± 0.30 win% in close positions, 3.1 standard errors) and at bags 3-4 from 120 ts (+1.49 ± 0.53, 2.8). No sims at bags 1-4 (never better, and 4.0 ± 1.0 worse at bags 1-2). Endgames keep solving for spread |
 | 3. Inference | Done | [What was measured](#what-step-3-measured). Off for slices of 0.5 to 2 ts (+0.048 ± 0.019 win%, 2.6 standard errors). On everywhere else, skipped if predicted to take over half the slice: nothing beat that at 0.3 or 4 ts |
-| 4. LAMC | Not started | |
+| 4. LAMC | Done | [What was measured](#what-step-4-measured). On at bags 5-8 from 2 ts left after inferring: +0.257 ± 0.083 win% over 4, 16 and 60 ts, 3.1 standard errors. Off below 2 ts (+0.35 ± 0.22 at 1 ts, 1.6) and at other bags |
 | 5. Sim size | Not started | |
 | 6. RLAMC | Not started | |
 | 7. Opening book | Done | On whenever a matching book is loaded. No runs, by the owner's decision |
@@ -111,7 +111,7 @@ Terms used below:
 | Endgame: settle win or loss first, then spread | Spread only | Ts; only when choosing a move | 2 |
 | Inference: on or off, and its time limit | On, no limit; since step 3 off from 0.5 to 2 ts and otherwise held to half the slice | Ts, predicted cost as a share of the move, last play, carry-over | 3 |
 | Steering of the inference | On if 20 or fewer tiles were in the bag before the opponent's play | Bag, and whether it can finish in its share of the move: about 100 ts or more | 1 |
-| Search: ordinary or LAMC | Ordinary | Ts, bag | 4 |
+| Search: ordinary or LAMC | Ordinary; since step 4 LAMC at bags 5-8 from 2 ts | Ts, bag | 4 |
 | Plays and plies | By ts: 15 x 2, 30 x 4, 60 x 4, 100 x 5 | Ts, bag, and whether LAMC is on | 5 |
 | Search: RLAMC | Only if the user turns it on | Ts, bag, and in an untimed game what MAGPIEdx asks for | 6 |
 | LAMC's share of the time | 30% if the user turns LAMC on | Stays at 30% | - |
@@ -766,6 +766,31 @@ Before the census, LAMC at a 30% share gained this much:
   above, too small to prove in the time available.
 - Above 60 ts nothing is tested here. Step 6 runs its ordinary sim at 240 ts with LAMC on if
   it is on at 60.
+
+#### What step 4 measured
+
+On the i7-1250U with 12 threads busy, one position a thread, at commit `622dac56`. Win% a
+decision against the same sim without LAMC, with standard errors. 400 positions in 2.2 hours.
+
+| Time | Setting | Gain | Standard errors | Changed |
+|---|---|---|---|---|
+| **4, 16 and 60 ts together** | **LAMC** | **+0.257 ± 0.083** | **3.1** | **98 of 400** |
+| 1 ts | LAMC | +0.348 ± 0.215 | 1.6 | 97 of 300 |
+| 4 ts | LAMC | +0.491 ± 0.172 | 2.9 | 60 of 300 |
+| 16 ts | LAMC | +0.350 ± 0.152 | 2.3 | 51 of 300 |
+| 60 ts | LAMC | +0.106 ± 0.060 | 1.8 | 42 of 400 |
+| 60 ts | 100 x 5 without LAMC | +0.062 ± 0.034 | 1.8 | 34 of 400 |
+
+- **LAMC is on at bags 5-8 from 2 ts,** counting the time left after inferring. It was ahead
+  at each time, so no time is left out.
+- **At 60 ts it is not behind 100 x 5 without LAMC:** +0.044 ± 0.060 against it.
+- **Below 2 ts it stays off.** The gain at 1 ts was as large as at 16, but at 1.6 standard
+  errors it is short of the 2.5 it needed.
+- **The gain at 60 ts is well under the 0.58 ± 0.23 from before the census.** That is not a
+  contradiction, as the old figure is only 2 standard errors from the new one.
+- **Above 60 ts it is on without a test.** From about 86 ts it then runs with 100 x 5, a pairing
+  that nothing here measured.
+- `-pclamc true` still uses LAMC at any time and bag, and `-pcrlamc true` still brings it.
 
 ### 5. Sim size (about 2.5 hours)
 

@@ -220,6 +220,9 @@ typedef struct PlayChooserStrategy {
   // sims still keep its time budget and minimum iterations.
   bool sim_finish_endgame;
   LamcArgs sim_lamc_args;
+  // With sim_lamc_args.enabled unset, use LAMC where it was measured to help
+  // (see play_chooser_lamc_helps).
+  bool sim_lamc_auto;
   RlamcArgs sim_rlamc_args;
   // Inference for the sims that choose a play. With sim_use_inference set,
   // such a sim first infers the tiles the opponent kept from the play given
@@ -455,6 +458,11 @@ double play_chooser_predict_inference_seconds(const Move *move, int bag_letters,
 // Whether inferring first was measured to help a sim whose slice is this many
 // thread-seconds, INFINITY for no limit.
 bool play_chooser_inference_helps(double slice_thread_seconds);
+
+// Whether LAMC was measured to help a sim with bag_letters tiles in the bag
+// that has this many thread-seconds left after inferring, INFINITY for no
+// limit.
+bool play_chooser_lamc_helps(int bag_letters, double thread_seconds_left);
 
 // Whether nesting and first-win early stages were measured to help a
 // pre-endgame solve with bag_letters tiles in the bag that may take this many

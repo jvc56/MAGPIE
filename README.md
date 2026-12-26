@@ -690,7 +690,7 @@ to PlayChooser:
 | Setting | Values | Controls |
 | --- | --- | --- |
 | `-pcrlamc` | `true`, `false` | RLAMC in its simulations, with LAMC |
-| `-pclamc` | `true`, `false` | LAMC in its simulations |
+| `-pclamc` | `true`, `false` | LAMC in its simulations. `auto` uses it with 5 to 8 tiles in the bag, from 2 thread-seconds, and with RLAMC |
 | `-pclamcshare` | 0.01 to 0.6 | LAMC's share of the time left after inferring; the rollouts always keep 40% of the move's |
 | `-pcinfer` | `true`, `false` | Inference of the opponent's rack. `auto` leaves it out from 0.5 to 2 thread-seconds, where it did not pay |
 | `-pcsteer` | `true`, `false` | Steering of that inference with short simulations |

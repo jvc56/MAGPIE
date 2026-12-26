@@ -1430,7 +1430,8 @@ static const char
             "on unless pclamc is false. Auto leaves RLAMC off.",
         [PLAY_CHOOSER_SETTING_PC_LAMC] =
             "Sets whether PlayChooser's sims use LAMC to pick their plays. "
-            "Auto uses it only with RLAMC.",
+            "Auto uses it with RLAMC, and with 5 to 8 tiles in the bag when "
+            "the sim has at least 2 seconds times threads.",
         [PLAY_CHOOSER_SETTING_PC_LAMC_SHARE] =
             "Sets the share of a PlayChooser sim's time LAMC may take. Auto "
             "is 0.3.",

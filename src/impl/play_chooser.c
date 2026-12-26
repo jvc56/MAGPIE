@@ -107,6 +107,15 @@ enum {
 static const double PLAY_CHOOSER_ROLLOUTS_LEAST_SHARE = 0.4;
 static const double PLAY_CHOOSER_LAMC_LEAST_SHARE = 0.1;
 
+// Where LAMC was measured to help an ordinary sim
+// (PlayChooserStrategy.sim_lamc_auto): with this many tiles in the bag, and
+// from this many thread-seconds left after inferring.
+enum {
+  PLAY_CHOOSER_LAMC_MIN_BAG = 5,
+  PLAY_CHOOSER_LAMC_MAX_BAG = 8,
+};
+static const double PLAY_CHOOSER_LAMC_MIN_THREAD_SECONDS = 2.0;
+
 static const double PLAY_CHOOSER_DEFAULT_UNTIMED_MOVE_SECONDS = 5.0;
 static const double PLAY_CHOOSER_DEFAULT_CHALLENGE_SECONDS = 5.0;
 static const double PLAY_CHOOSER_MIN_MOVE_BUDGET_SECONDS = 0.05;
@@ -472,6 +481,12 @@ static double play_chooser_get_lamc_share(const PlayChooserStrategy *strategy,
   return most_thread_seconds / thread_seconds_left;
 }
 
+bool play_chooser_lamc_helps(int bag_letters, double thread_seconds_left) {
+  return bag_letters >= PLAY_CHOOSER_LAMC_MIN_BAG &&
+         bag_letters <= PLAY_CHOOSER_LAMC_MAX_BAG &&
+         thread_seconds_left >= PLAY_CHOOSER_LAMC_MIN_THREAD_SECONDS;
+}
+
 PlayChooserSimPlan play_chooser_plan_sim(const PlayChooserStrategy *strategy,
                                          int bag_letters,
                                          double slice_thread_seconds,
@@ -482,7 +497,11 @@ PlayChooserSimPlan play_chooser_plan_sim(const PlayChooserStrategy *strategy,
       .lamc_share = 0.0,
       .use_rlamc = choosing_play && strategy->sim_rlamc_args.enabled,
   };
-  if (choosing_play && strategy->sim_lamc_args.enabled && bag_letters > 0 &&
+  const bool wants_lamc =
+      strategy->sim_lamc_args.enabled ||
+      (strategy->sim_lamc_auto &&
+       play_chooser_lamc_helps(bag_letters, thread_seconds_left));
+  if (choosing_play && wants_lamc && bag_letters > 0 &&
       bag_letters <= strategy->sim_lamc_args.max_bag) {
     plan.lamc_share = play_chooser_get_lamc_share(
         strategy, slice_thread_seconds, thread_seconds_left);
@@ -558,6 +577,9 @@ play_chooser_apply_search_settings(PlayChooserStrategy *strategy,
   // RLAMC goes with LAMC, which it was measured with.
   lamc_args->enabled = play_chooser_settings_get_switch(
       settings, PLAY_CHOOSER_SETTING_PC_LAMC, /*auto_value=*/use_rlamc);
+  strategy->sim_lamc_auto =
+      !use_rlamc &&
+      play_chooser_settings_is_auto(settings, PLAY_CHOOSER_SETTING_PC_LAMC);
   if (!play_chooser_settings_is_auto(settings,
                                      PLAY_CHOOSER_SETTING_PC_LAMC_SHARE)) {
     lamc_args->explore_share =
@@ -1462,6 +1484,7 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   sim_args.finish_endgame = strategy->sim_finish_endgame;
   if (sim_plan.lamc_share > 0.0) {
     sim_args.lamc_args = strategy->sim_lamc_args;
+    sim_args.lamc_args.enabled = true;
     sim_args.lamc_args.explore_share = sim_plan.lamc_share;
   }
   if (sim_plan.use_rlamc) {
