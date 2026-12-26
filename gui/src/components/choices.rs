@@ -2294,7 +2294,9 @@ fn rank_racks(leaves: &mut [InferredLeave], column: RackSort, descending: bool) 
 /// play of them.
 fn inferred_play_text(state: AppState, inference: &Inference) -> String {
     if inference.exchanged > 0 {
-        return format!("exch {}", inference.exchanged);
+        return state
+            .notation()
+            .move_text(&format!("exch {}", inference.exchanged));
     }
     if inference.played.is_empty() {
         return trc!("noun", "pass").to_string();

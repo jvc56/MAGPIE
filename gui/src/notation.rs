@@ -14,6 +14,7 @@
 //! GCG and CGP text, the engine's commands and results, share links,
 //! saved settings and analyses, and file names stay standard.
 
+use crate::i18n::{language, translate_in, Language};
 use serde::{Deserialize, Serialize};
 
 /// The Coordinates setting: a notation, or the one the game's word list
@@ -98,21 +99,40 @@ impl Notation {
     }
 
     /// A move written with a standard coordinate first (`8D QI(N)`,
-    /// `H8 ZO 32`, a ucgi's `8d.QI`) as shown. A move without one
-    /// (`exch AEI`, `pass`, `-ABC`, `(challenge)`) is left as it is.
+    /// `H8 ZO 32`, a ucgi's `8d.QI`) as shown, or an exchange or a pass
+    /// (`exch AEI`, `(exch AEI)`, `pass`) in the language spoken. Anything
+    /// else (`-ABC`, `(challenge)`) is left as it is.
     pub fn move_text(self, standard: &str) -> String {
+        self.move_text_in(language(), standard)
+    }
+
+    fn move_text_in(self, language: Language, standard: &str) -> String {
+        spoken_move(language, standard).unwrap_or_else(|| self.swap_first(standard))
+    }
+
+    /// `text` with the coordinate it starts with, if any, swapped between
+    /// the standard notation and this one.
+    fn swap_first(self, text: &str) -> String {
         match self {
-            Notation::Standard => standard.to_string(),
-            Notation::French => first_coordinate_swapped(standard),
+            Notation::Standard => text.to_string(),
+            Notation::French => first_coordinate_swapped(text),
         }
     }
 
     /// A move, or a square alone, typed in this notation (`H4 WORD`,
     /// `H4`), in the standard one (`8D WORD`, `8D`), for the parsing that
-    /// reads moves and squares.
+    /// reads moves and squares; an exchange or a pass in any language the
+    /// app speaks, as move_text writes them, is `ex AEI` or `pass`.
     pub fn read_move(self, typed: &str) -> String {
+        read_spoken_move(typed).unwrap_or_else(|| self.read_square(typed))
+    }
+
+    /// Text that may start with a square typed in this notation, with the
+    /// square in the standard one, and its words as they are: the move
+    /// filter's, where a word is one to look for.
+    pub fn read_square(self, typed: &str) -> String {
         // Swapping is its own inverse.
-        self.move_text(typed)
+        self.swap_first(typed)
     }
 
     /// Text typed or shown in this notation, the same move in `to`.
@@ -184,9 +204,92 @@ fn first_coordinate_swapped(text: &str) -> String {
     }
 }
 
+/// The word an exchange starts with, before its tiles or their count.
+fn exchange_word(language: Language) -> &'static str {
+    // i18n: an exchange in a list of moves and as typed in the move box, before the tiles or how many: "exch AEI", "exch 3". One word, without spaces; short, as it's in a narrow column.
+    const WORD: &str = n!("exch");
+    translate_in(language, None, WORD)
+}
+
+fn pass_word(language: Language) -> &'static str {
+    translate_in(language, Some("noun"), "pass")
+}
+
+/// An exchange or a pass as the engine writes it (`exch AEI`, `ex AEI`,
+/// `(exch 3)`, `pass`, `(Pass)`) in `language`; `None` for anything else.
+fn spoken_move(language: Language, text: &str) -> Option<String> {
+    if language == Language::English {
+        return None;
+    }
+    let (open, inside) = match text.strip_prefix('(') {
+        Some(inside) => ("(", inside),
+        None => ("", text),
+    };
+    match inside {
+        "pass" => return Some(format!("{open}{}", pass_word(language))),
+        "Pass)" => return Some(format!("{open}{})", pass_word(language))),
+        _ => {}
+    }
+    let tiles = inside
+        .strip_prefix("exch ")
+        .or_else(|| inside.strip_prefix("ex "))?;
+    Some(format!("{open}{} {tiles}", exchange_word(language)))
+}
+
+/// An exchange or a pass typed as spoken_move writes it in any of the
+/// languages (the one spoken may have changed since the box was filled),
+/// as the engine reads it; `None` for anything else.
+fn read_spoken_move(typed: &str) -> Option<String> {
+    let mut words = typed.split_whitespace();
+    let (first, tiles) = (words.next()?.to_lowercase(), words.next());
+    if words.next().is_some() {
+        return None;
+    }
+    let is = |word: fn(Language) -> &'static str| {
+        Language::ALL
+            .into_iter()
+            .filter(|language| *language != Language::English)
+            .any(|language| word(language).to_lowercase() == first)
+    };
+    match tiles {
+        Some(tiles) => is(exchange_word).then(|| format!("ex {tiles}")),
+        None => is(pass_word).then(|| "pass".to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exchanges_and_passes_are_in_the_language_spoken_and_read_back() {
+        let shown = |language, text| Notation::Standard.move_text_in(language, text);
+        assert_eq!(shown(Language::English, "(exch AEI)"), "(exch AEI)");
+        assert_eq!(shown(Language::French, "(exch AEI)"), "(change AEI)");
+        assert_eq!(shown(Language::German, "exch 3"), "Tausch 3");
+        assert_eq!(shown(Language::Dutch, "ex A[NY]"), "ruil A[NY]");
+        assert_eq!(shown(Language::Catalan, "(exch 3)"), "(canvi 3)");
+        assert_eq!(shown(Language::Polish, "(exch ĄĆ)"), "(wymiana ĄĆ)");
+        assert_eq!(shown(Language::Polish, "(Pass)"), "(pauza)");
+        for language in Language::ALL {
+            for notation in [Notation::Standard, Notation::French] {
+                // A placement keeps its word, whatever it is.
+                assert_eq!(
+                    notation.read_move(&notation.move_text_in(language, "8D EXCH")),
+                    "8D EXCH"
+                );
+                assert_eq!(
+                    notation.read_move(&notation.move_text_in(language, "pass")),
+                    "pass"
+                );
+                let read = notation.read_move(&notation.move_text_in(language, "ex AEI"));
+                assert_eq!(read, "ex AEI");
+            }
+        }
+        // Typed in any case; the filter looks for the word itself.
+        assert_eq!(Notation::Standard.read_move("tausch AEI"), "ex AEI");
+        assert_eq!(Notation::Standard.read_square("CANVI"), "CANVI");
+    }
 
     #[test]
     fn coordinates_swap_numbers_and_letters_in_place() {

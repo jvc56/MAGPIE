@@ -188,7 +188,7 @@ pub fn HistoryPanel() -> Element {
                                         } else if passed {
                                             trc!("noun", "pass").to_string()
                                         } else if let Some(private) = private {
-                                            private
+                                            notation.move_text(&private)
                                         } else {
                                             let text = record
                                                 .position(index)

@@ -628,7 +628,8 @@ impl Annotation {
                         )
                     }
                     MoveType::Exchange => (
-                        format!("exch {}", self.previous_word),
+                        self.notation
+                            .move_text(&format!("exch {}", self.previous_word)),
                         String::new(),
                         String::new(),
                     ),

@@ -820,8 +820,8 @@ impl AppState {
         picks.sort_by_key(|pick| pick.index);
         let letters: Vec<String> = picks.into_iter().map(|pick| pick.letter).collect();
         self.clear_draft();
-        self.move_text
-            .set(format!("exch {}", join_letters(&letters)));
+        let exchange = format!("exch {}", join_letters(&letters));
+        self.move_text.set(self.notation().move_text(&exchange));
         self.add_typed_move();
         true
     }

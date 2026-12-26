@@ -64,7 +64,7 @@ impl MoveFilter {
     /// Reads a filter typed in `notation`: `Ok(None)` for no filter (empty
     /// text), or why the text isn't one.
     pub fn parse_in(text: &str, notation: Notation) -> Result<Option<MoveFilter>, String> {
-        MoveFilter::parse(&notation.read_move(text))
+        MoveFilter::parse(&notation.read_square(text))
     }
 
     /// Reads a filter, its square standard: `Ok(None)` for no filter

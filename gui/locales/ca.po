@@ -1193,7 +1193,7 @@ msgstr "Utilitat combinada: el % de victòria combinat amb la diferència, pel q
 msgid "Iterations: how many rollouts each play got"
 msgstr "Iteracions: quantes partides simulades ha tingut cada jugada"
 
-#: src/components/choices.rs:449 src/components/choices.rs:450 src/components/choices.rs:887 src/components/choices.rs:901 src/components/choices.rs:2514 src/components/peg_outcomes.rs:822 src/components/peg_progress.rs:81 src/output_format.rs:274 src/play_columns.rs:69 src/play_columns.rs:95
+#: src/components/choices.rs:449 src/components/choices.rs:450 src/components/choices.rs:887 src/components/choices.rs:901 src/components/choices.rs:2516 src/components/peg_outcomes.rs:822 src/components/peg_progress.rs:81 src/output_format.rs:274 src/play_columns.rs:69 src/play_columns.rs:95
 msgctxt "noun"
 msgid "Play"
 msgstr "Jugada"
@@ -1230,7 +1230,7 @@ msgstr "Resolent el final…"
 msgid "Solving the PEG…"
 msgstr "Resolent el prefinal…"
 
-#: src/components/choices.rs:552 src/components/choices.rs:2533
+#: src/components/choices.rs:552 src/components/choices.rs:2535
 msgid "Inferring…"
 msgstr "Deduint…"
 
@@ -1263,7 +1263,7 @@ msgstr "Deduint el romanent de l'última jugada…"
 msgid "Scores {first} – {second}"
 msgstr "Puntuacions {first} – {second}"
 
-#: src/components/choices.rs:640 src/components/choices.rs:2596 src/components/settings.rs:2198
+#: src/components/choices.rs:640 src/components/choices.rs:2598 src/components/settings.rs:2198
 msgid "Belief network"
 msgstr "Xarxa de creences"
 
@@ -1420,7 +1420,7 @@ msgstr "La diferència per al jugador que té el torn al final de la línia"
 msgid "The points of spread the player to move gains by the end of the line"
 msgstr "Els punts de diferència que guanya el jugador que té el torn fins al final de la línia"
 
-#: src/components/choices.rs:905 src/components/choices.rs:2406 src/components/choices.rs:2516 src/components/choices.rs:2932 src/components/peg_outcomes.rs:825
+#: src/components/choices.rs:905 src/components/choices.rs:2408 src/components/choices.rs:2518 src/components/choices.rs:2934 src/components/peg_outcomes.rs:825
 msgid "Value"
 msgstr "Valor"
 
@@ -1775,334 +1775,334 @@ msgstr[1] "Fitxes que queden a l'altre faristol: {tiles}, {n} punts"
 msgid "The tiles left on the other rack"
 msgstr "Les fitxes que queden a l'altre faristol"
 
-#: src/components/choices.rs:2300 src/components/history.rs:189 src/components/history.rs:402 src/platform/annotate.rs:636 src/win_graph.rs:141
+#: src/components/choices.rs:2302 src/components/history.rs:189 src/components/history.rs:402 src/platform/annotate.rs:637 src/win_graph.rs:141
 msgctxt "noun"
 msgid "pass"
 msgstr "passada"
 
 #. the inference's temperature, in points: how softly it weighs the racks.
-#: src/components/choices.rs:2366
+#: src/components/choices.rs:2368
 msgid "temperature {points}"
 msgstr "temperatura {points}"
 
 #. the inference's margin, in points: racks whose best play was within it of the play made are kept.
-#: src/components/choices.rs:2372
+#: src/components/choices.rs:2374
 msgid "margin {points}"
 msgstr "marge {points}"
 
-#: src/components/choices.rs:2375
+#: src/components/choices.rs:2377
 msgid "Each rack weighed by how close the play is to its best, softened by this many points"
 msgstr "Cada faristol es pondera segons com s'acosta la jugada a la seva millor jugada, suavitzat per aquest nombre de punts"
 
-#: src/components/choices.rs:2377
+#: src/components/choices.rs:2379
 msgid "The racks kept: those whose best play was within this many points of the play made"
 msgstr "Els faristols conservats: aquells la millor jugada dels quals era a menys d'aquest nombre de punts de la jugada feta"
 
-#: src/components/choices.rs:2388
+#: src/components/choices.rs:2390
 msgid "How much the play told about the rack: 1 bit more each time it halves the draws left"
 msgstr "Quanta informació ha donat la jugada sobre el faristol: 1 bit més cada vegada que redueix a la meitat les robades possibles"
 
 #. how much information, in bits, the play gave away about the rack.
-#: src/components/choices.rs:2390
+#: src/components/choices.rs:2392
 msgid "Told {bits} bits"
 msgstr "Ha revelat {bits} bits"
 
-#: src/components/choices.rs:2397
+#: src/components/choices.rs:2399
 msgid "Each rack weighed by the belief network's guess"
 msgstr "Cada faristol ponderat segons l'estimació de la xarxa de creences"
 
-#: src/components/choices.rs:2397
+#: src/components/choices.rs:2399
 msgid "weighed by the network"
 msgstr "ponderats per la xarxa"
 
-#: src/components/choices.rs:2406
+#: src/components/choices.rs:2408
 msgid "Their mean value as a leave, in points; for the bag, a tile's as a leave of one. In brackets, as many random tiles' (for the bag, a tile of a full bag)"
 msgstr "El seu valor mitjà com a romanent, en punts; per al sac, el d'una fitxa com a romanent d'una sola fitxa. Entre parèntesis, el d'altres tantes fitxes a l'atzar (per al sac, una fitxa d'un sac ple)"
 
-#: src/components/choices.rs:2407
+#: src/components/choices.rs:2409
 msgid "Their mean face value; for the bag, a tile's. In brackets, as many random tiles' (for the bag, a tile of a full bag)"
 msgstr "El seu valor facial mitjà; per al sac, el d'una fitxa. Entre parèntesis, el d'altres tantes fitxes a l'atzar (per al sac, una fitxa d'un sac ple)"
 
-#: src/components/choices.rs:2407 src/components/choices.rs:2517
+#: src/components/choices.rs:2409 src/components/choices.rs:2519
 msgid "Points"
 msgstr "Punts"
 
-#: src/components/choices.rs:2408
+#: src/components/choices.rs:2410
 msgid "Their mean number of vowels; for the bag, the share of its tiles. In brackets, as many random tiles' (for the bag, a full bag's)"
 msgstr "El seu nombre mitjà de vocals; per al sac, la proporció de les seves fitxes. Entre parèntesis, el d'altres tantes fitxes a l'atzar (per al sac, el d'un sac ple)"
 
-#: src/components/choices.rs:2408 src/components/choices.rs:2518
+#: src/components/choices.rs:2410 src/components/choices.rs:2520
 msgid "Vowels"
 msgstr "Vocals"
 
 #. "Kept 3": the 3 tiles the player kept; "Threw 4": the 4 an exchange threw back.
-#: src/components/choices.rs:2415
+#: src/components/choices.rs:2417
 msgid "Against as many tiles drawn at random from those unseen"
 msgstr "Comparat amb el mateix nombre de fitxes robades a l'atzar d'entre les no vistes"
 
-#: src/components/choices.rs:2416
+#: src/components/choices.rs:2418
 msgid "Threw {count}"
 msgstr "N'ha retornat {count}"
 
-#: src/components/choices.rs:2416
+#: src/components/choices.rs:2418
 msgid "Kept {count}"
 msgstr "Se n'ha quedat {count}"
 
-#: src/components/choices.rs:2422
+#: src/components/choices.rs:2424
 msgid "A whole rack has no leave value"
 msgstr "Un faristol sencer no té valor de romanent"
 
 #. {chance} is a percentage, "12%": the chance for as many tiles drawn at random.
-#: src/components/choices.rs:2456
+#: src/components/choices.rs:2458
 msgid "{chance} at random"
 msgstr "{chance} a l'atzar"
 
 #. {tiles} is how many tiles are in the bag.
-#: src/components/choices.rs:2483
+#: src/components/choices.rs:2485
 msgid "A tile of the {tiles} in the bag the player on turn draws from. In brackets, a tile of a full bag"
 msgstr "Una fitxa de les {tiles} del sac d'on roba el jugador que té el torn. Entre parèntesis, una fitxa d'un sac ple"
 
 #. {tiles} is how many tiles are in the bag.
-#: src/components/choices.rs:2483
+#: src/components/choices.rs:2485
 msgid "Bag"
 msgstr "Sac"
 
-#: src/components/choices.rs:2514
+#: src/components/choices.rs:2516
 msgid "Their plays since their last bingo (or the game's start), whose inferences carry over into the last"
 msgstr "Les seves jugades des del seu últim scrabble (o des de l'inici de la partida), les deduccions de les quals s'acumulen fins a l'última"
 
-#: src/components/choices.rs:2515
+#: src/components/choices.rs:2517
 msgid "How many tiles they kept"
 msgstr "Quantes fitxes s'ha quedat"
 
 # check: Infer tab heading "Kept" = "Guardades" (9 characters); if the column is narrow, "Guard." would do
-#: src/components/choices.rs:2515 src/components/choices.rs:2743 src/components/choices.rs:2748 src/components/choices.rs:2761
+#: src/components/choices.rs:2517 src/components/choices.rs:2745 src/components/choices.rs:2750 src/components/choices.rs:2763
 msgid "Kept"
 msgstr "Guardades"
 
-#: src/components/choices.rs:2516
+#: src/components/choices.rs:2518
 msgid "The tiles kept's mean value as a leave, in points. In brackets, as many random tiles'"
 msgstr "El valor mitjà de les fitxes guardades com a romanent, en punts. Entre parèntesis, el d'altres tantes fitxes a l'atzar"
 
-#: src/components/choices.rs:2517
+#: src/components/choices.rs:2519
 msgid "Their mean face value. In brackets, as many random tiles'"
 msgstr "El seu valor facial mitjà. Entre parèntesis, el d'altres tantes fitxes a l'atzar"
 
-#: src/components/choices.rs:2518
+#: src/components/choices.rs:2520
 msgid "Their mean number of vowels. In brackets, as many random tiles'"
 msgstr "El seu nombre mitjà de vocals. Entre parèntesis, el d'altres tantes fitxes a l'atzar"
 
 #. Top ±: the letter most likelier kept than at random. "Kept" and "Rand" are the Infer tab's column headings.
-#: src/components/choices.rs:2520
+#: src/components/choices.rs:2522
 msgid "The letter they most likelier kept than a random draw would have: Kept less Rand"
 msgstr "La lletra que és més probable que s'hagi guardat en comparació amb una robada a l'atzar: Guardades menys Atz"
 
 # check: "Top ±" heading rendered "Màx ±": no established Catalan form
 #. Top ±: the letter most likelier kept than at random. "Kept" and "Rand" are the Infer tab's column headings.
-#: src/components/choices.rs:2520
+#: src/components/choices.rs:2522
 msgctxt "column heading"
 msgid "Top ±"
 msgstr "Màx ±"
 
-#: src/components/choices.rs:2533
+#: src/components/choices.rs:2535
 msgid "Waits for the engine"
 msgstr "Espera el motor"
 
-#: src/components/choices.rs:2533
+#: src/components/choices.rs:2535
 msgid "Couldn't be inferred"
 msgstr "No s'ha pogut deduir"
 
-#: src/components/choices.rs:2579
+#: src/components/choices.rs:2581
 msgid "No racks found"
 msgstr "No s'ha trobat cap faristol"
 
-#: src/components/choices.rs:2597
+#: src/components/choices.rs:2599
 msgid "Guessed by {network}"
 msgstr "Estimat per: {network}"
 
-#: src/components/choices.rs:2605
+#: src/components/choices.rs:2607
 msgid "MAGPIE's own inference: the racks for which the play was close to their best"
 msgstr "La deducció pròpia de MAGPIE: els faristols per als quals la jugada era a prop de la millor"
 
 #. said aloud: {source} is "Belief network" or "MAGPIE".
-#: src/components/choices.rs:2612
+#: src/components/choices.rs:2614
 msgid "Inferred by {source}"
 msgstr "Deduït per: {source}"
 
-#: src/components/choices.rs:2637
+#: src/components/choices.rs:2639
 msgid "{known} known, {guessed} guessed"
 msgstr "{known} conegudes, {guessed} estimades"
 
 #. {held} is a sentence, "Bob took back GOATI; they still hold A G I O T."; {plays} the plays taken back, as 9D GOATI.
-#: src/components/choices.rs:2659
+#: src/components/choices.rs:2661
 msgid "{held} The phony: {plays}."
 msgstr "{held} El mot no vàlid: {plays}."
 
-#: src/components/choices.rs:2710
+#: src/components/choices.rs:2712
 msgid "{play} taken back"
 msgstr "{play} retirada"
 
 #. a column: the chance the other tiles have the letter; short.
-#: src/components/choices.rs:2738
+#: src/components/choices.rs:2740
 msgctxt "column heading"
 msgid "Has"
 msgstr "Té"
 
-#: src/components/choices.rs:2739
+#: src/components/choices.rs:2741
 msgid "The chance their other tiles have at least one, by MAGPIE's inference from the phony"
 msgstr "La probabilitat que les altres fitxes en tinguin almenys una, segons la deducció de MAGPIE a partir del mot no vàlid"
 
-#: src/components/choices.rs:2744
+#: src/components/choices.rs:2746
 msgid "The chance they kept at least one, given the play"
 msgstr "La probabilitat que se n'hagi guardat almenys una, donada la jugada"
 
-#: src/components/choices.rs:2749
+#: src/components/choices.rs:2751
 msgid "The chance they kept at least one besides the known tiles, given the play"
 msgstr "La probabilitat que n'hagi guardat almenys una a més de les fitxes conegudes, donada la jugada"
 
-#: src/components/choices.rs:2755 src/components/rack.rs:267
+#: src/components/choices.rs:2757 src/components/rack.rs:267
 msgctxt "noun"
 msgid "Rack"
 msgstr "Faristol"
 
-#: src/components/choices.rs:2756
+#: src/components/choices.rs:2758
 msgid "Their rack: the phony's tiles, drawn solid, then the others MAGPIE inferred"
 msgstr "El seu faristol: les fitxes del mot no vàlid, dibuixades plenes, i després les altres, deduïdes per MAGPIE"
 
-#: src/components/choices.rs:2757
+#: src/components/choices.rs:2759
 msgid "The chance of this rack"
 msgstr "La probabilitat d'aquest faristol"
 
-#: src/components/choices.rs:2762
+#: src/components/choices.rs:2764
 msgid "The tiles kept, alphabetically"
 msgstr "Les fitxes guardades, per ordre alfabètic"
 
-#: src/components/choices.rs:2763
+#: src/components/choices.rs:2765
 msgid "The chance they kept this, given the play"
 msgstr "La probabilitat que s'hagi guardat això, donada la jugada"
 
-#: src/components/choices.rs:2804 src/state.rs:225 src/state.rs:377
+#: src/components/choices.rs:2806 src/state.rs:225 src/state.rs:377
 msgid "Inference"
 msgstr "Deducció"
 
-#: src/components/choices.rs:2822
+#: src/components/choices.rs:2824
 msgid "The belief network wasn't used: {reason}. This is MAGPIE's own inference."
 msgstr "No s'ha fet servir la xarxa de creences: {reason}. Aquesta és la deducció pròpia de MAGPIE."
 
 #. tiles follow, then " from a phony they took back."
-#: src/components/choices.rs:2830
+#: src/components/choices.rs:2832
 msgid "They still hold"
 msgstr "El contrincant encara té"
 
 #. after "They still hold" and tiles.
-#: src/components/choices.rs:2835
+#: src/components/choices.rs:2837
 msgid "from a phony they took back."
 msgstr "d'un mot no vàlid que ha retirat."
 
-#: src/components/choices.rs:2840
+#: src/components/choices.rs:2842
 msgid "The rest of their rack is a random draw from the unseen tiles: a phony taken back shows its tiles but says nothing of the others, so there is no guess to make this turn, by the belief network or MAGPIE. A sim deals them these tiles and the rest at random."
 msgstr "La resta del faristol és una robada a l'atzar de les fitxes no vistes: un mot no vàlid retirat mostra les seves fitxes però no diu res de les altres, de manera que en aquest torn no hi ha res per estimar, ni amb la xarxa de creences ni amb MAGPIE. Una simulació li dona aquestes fitxes i la resta a l'atzar."
 
-#: src/components/choices.rs:2845
+#: src/components/choices.rs:2847
 msgid "MAGPIE inferred their other tiles from the phony as if it had stood: the racks it would have been a good play from. The belief network doesn't guess here."
 msgstr "MAGPIE ha deduït les altres fitxes a partir del mot no vàlid com si s'hagués quedat al tauler: els faristols amb què hauria estat una bona jugada. La xarxa de creences no fa cap estimació aquí."
 
-#: src/components/choices.rs:2851
+#: src/components/choices.rs:2853
 msgid "No racks found: the play formed {word}, not in {lexicon}, and MAGPIE's inference finds racks by weighing a play against the valid plays each rack had. Infer with the belief network (Settings ▸ Inference) to read a phony."
 msgstr "No s'ha trobat cap faristol: la jugada ha format {word}, que no és a {lexicon}, i la deducció de MAGPIE troba faristols comparant una jugada amb les jugades vàlides de cada faristol. Dedueix amb la xarxa de creences (Configuració ▸ Deducció) per interpretar un mot no vàlid."
 
-#: src/components/choices.rs:2853
+#: src/components/choices.rs:2855
 msgid "The play formed {word}, not in {lexicon}: MAGPIE's inference weighed it against the valid plays each rack had, as if it were valid."
 msgstr "La jugada ha format {word}, que no és a {lexicon}: la deducció de MAGPIE l'ha comparada amb les jugades vàlides de cada faristol, com si fos vàlida."
 
-#: src/components/choices.rs:2860
+#: src/components/choices.rs:2862
 msgid "No racks found: the play was too far from the best options for every rack it could have been played from."
 msgstr "No s'ha trobat cap faristol: la jugada era massa lluny de les millors opcions de tots els faristols des dels quals es podia haver fet."
 
-#: src/components/choices.rs:2864
+#: src/components/choices.rs:2866
 msgid "{n} rack drawn"
 msgid_plural "{n} racks drawn"
 msgstr[0] "S'ha generat {n} faristol"
 msgstr[1] "S'han generat {n} faristols"
 
-#: src/components/choices.rs:2864
+#: src/components/choices.rs:2866
 msgid "{n} rack found"
 msgid_plural "{n} racks found"
 msgstr[0] "S'ha trobat {n} faristol"
 msgstr[1] "S'han trobat {n} faristols"
 
-#: src/components/choices.rs:2872
+#: src/components/choices.rs:2874
 msgid "Letters kept and thrown"
 msgstr "Lletres guardades i retornades"
 
-#: src/components/choices.rs:2872
+#: src/components/choices.rs:2874
 msgid "Their other tiles"
 msgstr "Les altres fitxes"
 
-#: src/components/choices.rs:2872
+#: src/components/choices.rs:2874
 msgid "Letters kept"
 msgstr "Lletres guardades"
 
 #. tiles follow.
-#: src/components/choices.rs:2877
+#: src/components/choices.rs:2879
 msgid "Known:"
 msgstr "Conegudes:"
 
 #. after "Known:" and tiles.
-#: src/components/choices.rs:2880
+#: src/components/choices.rs:2882
 msgid "certain, from the phony"
 msgstr "segures, pel mot no vàlid"
 
-#: src/components/choices.rs:2886
+#: src/components/choices.rs:2888
 msgid "Tile"
 msgstr "Fitxa"
 
-#: src/components/choices.rs:2886
+#: src/components/choices.rs:2888
 msgid "The letter"
 msgstr "La lletra"
 
 #. Rand: Random, the same chance for a random draw; at most ~4 characters.
-#: src/components/choices.rs:2889
+#: src/components/choices.rs:2891
 msgctxt "column heading"
 msgid "Rand"
 msgstr "Atz"
 
 #. Rand: Random, the same chance for a random draw; at most ~4 characters.
-#: src/components/choices.rs:2889
+#: src/components/choices.rs:2891
 msgid "At random: the same chance for a random draw"
 msgstr "A l'atzar: la mateixa probabilitat per a una robada a l'atzar"
 
-#: src/components/choices.rs:2890
+#: src/components/choices.rs:2892
 msgid "Kept less Rand: how much likelier they kept one than a random draw would"
 msgstr "Guardades menys Atz: quant més probable és que se n'hagi guardat una que no pas amb una robada a l'atzar"
 
 #. Threw: the tiles an exchange threw back into the bag.
-#: src/components/choices.rs:2893 src/components/choices.rs:2928
+#: src/components/choices.rs:2895 src/components/choices.rs:2930
 msgid "Threw"
 msgstr "Retornades"
 
 #. Threw: the tiles an exchange threw back into the bag.
-#: src/components/choices.rs:2893
+#: src/components/choices.rs:2895
 msgid "The chance they threw at least one back, given the exchange"
 msgstr "La probabilitat que se n'hagi retornat almenys una al sac, donat el canvi"
 
-#: src/components/choices.rs:2894
+#: src/components/choices.rs:2896
 msgid "Threw less the same chance for as many tiles drawn at random: how much likelier they threw one back"
 msgstr "Retornades menys la mateixa probabilitat per a altres tantes fitxes robades a l'atzar: quant més probable és que se n'hagi retornat una"
 
-#: src/components/choices.rs:2916
+#: src/components/choices.rs:2918
 msgid "Likeliest racks"
 msgstr "Faristols més probables"
 
-#: src/components/choices.rs:2920
+#: src/components/choices.rs:2922
 msgid "Tiles drawn solid are known from the phony; plain letters are guessed."
 msgstr "Les fitxes dibuixades plenes es coneixen pel mot no vàlid; les lletres soles són estimades."
 
-#: src/components/choices.rs:2928
+#: src/components/choices.rs:2930
 msgid "The tiles thrown back, alphabetically"
 msgstr "Les fitxes retornades, per ordre alfabètic"
 
-#: src/components/choices.rs:2932
+#: src/components/choices.rs:2934
 msgid "What the leave is worth, in points"
 msgstr "El que val el romanent, en punts"
 
@@ -5188,7 +5188,7 @@ msgstr "Importa…"
 msgid "Settings file"
 msgstr "Fitxer de configuració"
 
-#: src/components/settings.rs:791 src/platform/annotate.rs:857
+#: src/components/settings.rs:791 src/platform/annotate.rs:858
 msgid "Couldn't read {file}: {error}"
 msgstr "No s'ha pogut llegir {file}: {error}"
 
@@ -8395,19 +8395,24 @@ msgstr[0] "La primera jugada"
 msgstr[1] "Les {n} primeres jugades"
 
 #. Board coordinates as the game's word list's players write them.
-#: src/notation.rs:49
+#: src/notation.rs:50
 msgid "Automatic (by the game's word list)"
 msgstr "Automàtica (segons el diccionari de la partida)"
 
 #. Keep "8D" and "D8" as they are: rows numbered, columns lettered.
-#: src/notation.rs:51
+#: src/notation.rs:52
 msgid "Standard (8D across, D8 down)"
 msgstr "Estàndard (8D horitzontal, D8 vertical)"
 
 #. Keep "H4" and "4H" as they are: rows lettered, columns numbered.
-#: src/notation.rs:53
+#: src/notation.rs:54
 msgid "French (H4 across, 4H down)"
 msgstr "Francesa (H4 horitzontal, 4H vertical)"
+
+#. an exchange in a list of moves and as typed in the move box, before the tiles or how many: "exch AEI", "exch 3". One word, without spaces; short, as it's in a narrow column.
+#: src/notation.rs:210
+msgid "exch"
+msgstr "canvi"
 
 #: src/notes.rs:81
 msgid "The note wasn't saved: {error}"
@@ -8557,7 +8562,7 @@ msgstr "{count}, {vowels}, {consonants}, i {count_word}, {vowels_word}, {consona
 #. the names in braces are the fields a format can name: keep them as they are. "8H QI" and "exch ABC" are plays as written in the file; "pass" as the file writes a pass.
 #: src/output_format.rs:132
 msgid "{player}; {play}: 8H QI, exch ABC or pass; {score}: +22; {total}; {definition}; {gloss}: \" | \" and the definition, after a word played. Empty before the first play."
-msgstr "{player}; {play}: 8H QI, exch ABC o pass; {score}: +22; {total}; {definition}; {gloss}: \" | \" i la definició, després d'una paraula jugada. Buit abans de la primera jugada."
+msgstr "{player}; {play}: 8H QI, canvi ABC o passada; {score}: +22; {total}; {definition}; {gloss}: \" | \" i la definició, després d'una paraula jugada. Buit abans de la primera jugada."
 
 #. the names in braces are the fields a format can name: keep them as they are.
 #: src/output_format.rs:136
@@ -8716,11 +8721,11 @@ msgid_plural "consonants"
 msgstr[0] "consonant"
 msgstr[1] "consonants"
 
-#: src/platform/annotate.rs:757
+#: src/platform/annotate.rs:758
 msgid "Couldn't make {folder}: {error}"
 msgstr "No s'ha pogut crear {folder}: {error}"
 
-#: src/platform/annotate.rs:798 src/platform/annotate.rs:819 src/platform/board_image.rs:424
+#: src/platform/annotate.rs:799 src/platform/annotate.rs:820 src/platform/board_image.rs:424
 msgid "Couldn't write {file}: {error}"
 msgstr "No s'ha pogut escriure {file}: {error}"
 
