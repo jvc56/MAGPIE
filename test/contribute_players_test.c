@@ -325,6 +325,29 @@ static void test_a_play_chooser_player_is_validated(void) {
   task_run_destroy(&run);
 }
 
+// A win% weight of 0 beside a spread weight means spread alone, as a weight too
+// small to count does, and not the default weight.
+static void test_a_play_chooser_player_may_value_spread_alone(void) {
+  TaskRun run = task_run_create("contribute_players_test_spread_alone.txt");
+  task_run_pin(&run, every_table_pinned);
+  const char *const weights[] = {
+      CHOOSER_PLAYER("\"utility_w_spread\": 1.0, \"utility_w_winpct\": 0, "),
+      CHOOSER_PLAYER(
+          "\"utility_w_spread\": 1.0, \"utility_w_winpct\": 1e-30, "),
+      CHOOSER_PLAYER("\"utility_w_spread\": 1.0, \"utility_w_winpct\": 1.0, "),
+  };
+  char *results[sizeof(weights) / sizeof(weights[0])];
+  for (size_t i = 0; i < sizeof(weights) / sizeof(weights[0]); i++) {
+    results[i] = task_run_games_or_die(&run, "", weights[i], weights[i]);
+  }
+  assert_strings_equal(results[0], results[1]);
+  assert(!strings_equal(results[0], results[2]));
+  for (size_t i = 0; i < sizeof(weights) / sizeof(weights[0]); i++) {
+    free(results[i]);
+  }
+  task_run_destroy(&run);
+}
+
 // Neither the opening-rack nor the leave_generation player has any of these.
 static void test_only_games_players_have_these_settings(void) {
   TaskRun run = task_run_create("contribute_players_test_other_jobs.txt");
@@ -598,6 +621,7 @@ static void test_a_play_chooser_task_stops_at_its_time_limit(void) {
 
 void test_contribute_players(void) {
   test_a_play_chooser_player_is_validated();
+  test_a_play_chooser_player_may_value_spread_alone();
   test_only_games_players_have_these_settings();
   test_a_player_has_the_tables_it_names();
   test_a_player_states_its_steering();

@@ -188,8 +188,9 @@ typedef struct PlayChooserStrategy {
   // decided game) and spread is its mean final spread, so equal-win% branches
   // are separated by margin, with diminishing returns. Used by
   // PLAY_CHOOSER_EVAL_PEG (its pre-endgame, endgame, and game-over branches).
-  // Zero/unset defaults match the simmer: w_winpct 1.0, w_spread 0.0 (pure
-  // win%), spread_scale 100.0.
+  // Defaults match the simmer: both weights zero/unset is pure win%, and a
+  // zero/unset spread_scale is 100.0. A zero w_winpct beside a w_spread is
+  // spread alone.
   double utility_w_winpct;
   double utility_w_spread;
   double utility_spread_scale;

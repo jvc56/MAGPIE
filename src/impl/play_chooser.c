@@ -1847,9 +1847,12 @@ static bool play_chooser_should_challenge(PlayChooserBranchValue keep,
 // Utility weights with the simmer's defaults filled in for the unset (zero)
 // case, so a strategy left zero-initialized values a branch by pure win%
 // exactly like the simmer's default (w_spread == 0 short-circuits the
-// sigmoid). w_spread's 0.0 default needs no filling.
+// sigmoid). w_spread's 0.0 default needs no filling. A win% weight of zero
+// beside a spread weight is not unset: that player values spread alone.
 static double play_chooser_util_w_winpct(const PlayChooserStrategy *strategy) {
-  return strategy->utility_w_winpct > 0.0 ? strategy->utility_w_winpct : 1.0;
+  return strategy->utility_w_winpct > 0.0 || strategy->utility_w_spread > 0.0
+             ? strategy->utility_w_winpct
+             : 1.0;
 }
 static double play_chooser_util_spread_scale(const PlayChooserStrategy *s) {
   return s->utility_spread_scale > 0.0 ? s->utility_spread_scale : 100.0;
