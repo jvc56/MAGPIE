@@ -168,37 +168,40 @@ pub fn BoardLayoutsDialog() -> Element {
             button { r#type: "button", class: "quiet", "aria-label": trc!("verb", "Close"), onclick: move |_| dialog.set(None), "✕" }
         }
         div { class: "layouts-window",
-            div { class: "layouts-list", role: "list", "aria-label": tr!("Layouts"),
-                for info in layouts.iter().cloned() {
-                    {
-                        let name = info.layout.name.clone();
-                        let open_now = if info.built_in {
-                            saved_name.is_none() && playable.is_some()
-                        } else {
-                            saved_name.as_deref() == Some(name.as_str())
-                        };
-                        rsx! {
-                            div { key: "{name}", role: "listitem",
-                                button {
-                                    r#type: "button",
-                                    class: if open_now { "layout-item chosen" } else { "layout-item" },
-                                    "aria-current": open_now,
-                                    title: if info.built_in { tr!("The standard board: change it and save it under a name of your own") } else { tr!("Open this layout to edit it") },
-                                    onclick: move |_| {
-                                        if !open_now || changed {
-                                            ask_open(Some(info.clone()));
+            div { class: "layouts-list",
+                div { class: "layouts-names", role: "list", "aria-label": tr!("Layouts"),
+                    for info in layouts.iter().cloned() {
+                        {
+                            let name = info.layout.name.clone();
+                            let open_now = if info.built_in {
+                                saved_name.is_none() && playable.is_some()
+                            } else {
+                                saved_name.as_deref() == Some(name.as_str())
+                            };
+                            rsx! {
+                                div { key: "{name}", role: "listitem",
+                                    button {
+                                        r#type: "button",
+                                        class: if open_now { "layout-item chosen" } else { "layout-item" },
+                                        "aria-current": open_now,
+                                        title: if info.built_in { tr!("The standard board: change it and save it under a name of your own") } else { tr!("Open this layout to edit it") },
+                                        onclick: move |_| {
+                                            if !open_now || changed {
+                                                ask_open(Some(info.clone()));
+                                            }
+                                        },
+                                        span { "{display_name(&name)}" }
+                                        if open_now && changed {
+                                            // i18n: after a layout's name: it has changes not saved.
+                                            span { class: "muted small", " " {tr!("edited")} }
                                         }
-                                    },
-                                    span { "{display_name(&name)}" }
-                                    if open_now && changed {
-                                        // i18n: after a layout's name: it has changes not saved.
-                                        span { class: "muted small", " " {tr!("edited")} }
                                     }
                                 }
                             }
                         }
                     }
                 }
+                // Not one of the layouts, so beside their list.
                 button { r#type: "button", class: "layout-new", title: tr!("Start from a board of plain squares"), onclick: move |_| ask_open(None), "+ " {tr!("New blank board")} }
             }
             div { class: "layouts-edit",
