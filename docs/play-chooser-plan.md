@@ -18,7 +18,7 @@ read all of this file first, then start from
 | 6. RLAMC | Done | [What was measured](#what-step-6-measured). `auto` leaves RLAMC off on every clock: at bag 5 with 240 ts it was 1.087 ± 0.177 win% behind the LAMC sim. The judge scores plays the way that sim does, so the size of the loss is not to be trusted |
 | 7. Opening book | Done | On whenever a matching book is loaded. No runs, by the owner's decision |
 | 8. Clock | Done | [What was measured](#what-step-8-measured). The even split stays, and sims now stop early with 13 or more tiles in the bag: +0.245 ± 0.066 win% a game in the replay, 3.7 standard errors, for at most 0.0015 win% lost a stop. Running on and saving time for late sims gained nothing and stay off |
-| 9. Final check | Running | Test 1 was dropped: step 8's replay left the clock rule about a 1% chance of passing |
+| 9. Final check | Done | [What was measured](#what-step-9-measured). The finished version is 0.410 ± 0.131 win% a side and game ahead of today's at 1 and 5 minutes a side, 3.1 standard errors. It never ran over at 5 s a side, where main did on a fifth of its clocks. A budget of generations chooses as a time limit does |
 | 10. MAGPIEdx | Not started | |
 
 Update this table in the same commit as each step's work, with the numbers that decided it.
@@ -1111,6 +1111,62 @@ them are set now:
 
 **If the finished version is not ahead of today's,** that is reported here and
 explained before this PR is marked ready.
+
+#### What step 9 measured
+
+**The finished version is ahead of today's by 0.410 ± 0.131 win% a side and game,** 3.1 standard
+errors, over both clocks together. That is with an equal opponent, on one thread.
+
+| Bag | Turns a game | Positions | 1 minute, win% a turn | 5 minutes, win% a turn |
+|---|---|---|---|---|
+| 0 | 0.94 | 200 | 0, no pick changed | 0, no pick changed |
+| 1-4 | 0.67, of them 27% close | 100 close | +0.52 ± 0.26 | +0.54 ± 0.55 |
+| 5-8 | 0.50 | 200 | +0.24 ± 0.15 | +0.42 ± 0.12 |
+| 9-86 | 9.21 | 1,200 | +0.012 ± 0.015 | +0.020 ± 0.014 |
+| **A side and game** | | | **+0.325 ± 0.167** | **+0.496 ± 0.175** |
+
+- **"No pick changed" at bag 0 counts win%.** Three of 200 picks differed by a point or two.
+- **Points a side and game:** +0.16 ± 0.30, no clear difference.
+- **Large mistakes:** the finished version's pick was over 5 win% worse than today's 6 times, and
+  over 5 win% better 37 times.
+- **Clock:** in 24 games at each clock, neither version ran over. The finished one had more left:
+  15.5 s against 7.3 at 1 minute, and 101 s against 41 at 5 minutes.
+
+**Game pairs at 5 s a side,** NWL23, 10 games at once:
+
+| Version | Sides | Overran | Overtime in all |
+|---|---|---|---|
+| **Finished** | 800 | **0** | 0 |
+| Today's settings in this branch | 260 | 0 | 0 |
+| main at f5b3fa955, its own build | 280 | 58 | 511 s |
+
+- **Head to head** the finished version won 139 of 260 games against today's settings, with 1
+  tie. That is too few to say more than that it is not worse by much.
+- **It used 4.4 of its 5 s.** main used more than 6 because it ran over.
+- **The overruns reported from another machine did not show here.** Step 4's version, the one that
+  ran over there, did not in 120 games with 10 at once, nor in 120 with 20 at once on 12
+  threads. The finished one did not either in 240 sides with 12 at once, 240 with 20 at once, or
+  180 with CSW24. So nothing was changed for it, and that machine would have to say whether it
+  still happens there.
+
+**A budget of generations against a time limit:** the same positions at bags 5-86, played with a
+time limit, with the same limit again, and with the generations that PlayChooser counts for it.
+
+| Budget | Positions | Same pick as the time limit | The time limit again | Win% against the time limit |
+|---|---|---|---|---|
+| 4 ts | 269 | 91% | 87% | +0.02 ± 0.05 |
+| 60 ts | 48 | 98% | 98% | -0.19 ± 0.19, from one pick |
+
+- **They choose alike.** The budget agreed with the time limit as often as a second run of it did.
+  The one pick that differed at 60 ts differed in that second run too.
+- **They don't take the same time.** The budget's moves took 1.19 times as long as the time limit's
+  at 4 ts and 1.04 times at 60, at the median. Single moves took from half to 7 times as long, so a
+  budget is no substitute for a clock.
+- The runs were planned at 600 and 108 positions and stopped at 269 and 48, once that was clear.
+- **Pre-endgames:** the conversion is only used to decide on nesting. The solves logged in this
+  step made 100,000 to 180,000 generations a second at bags 1-2, and step 2's long ones 64,000 to
+  112,000 at bags 3-4, against the 120,000 it assumes. Short solves at bags 3-4 make far fewer, so
+  a small budget takes longer there than its thread-seconds say.
 
 ### 10. MAGPIEdx (about 1 hour)
 
