@@ -74,12 +74,6 @@ enum {
   // Max candidate field an inner-peg cascade carries (the first stage cap is
   // clamped to this); the staged narrowing keeps the working set tiny.
   PEG_NEST_FIELD_MAX = 64,
-  // Slot capacity of the per-solve leaf-prune cache, and the most boards it
-  // takes, fewer so that a lookup stays short. The boards of a 1-in-the-bag
-  // solve are its candidates', about a thousand; nesting with more in the bag
-  // can reach many more, and those over the limit keep the KWG they have.
-  PEG_PRUNE_CACHE_CAPACITY = 1 << 14,
-  PEG_PRUNE_CACHE_MAX_BOARDS = PEG_PRUNE_CACHE_CAPACITY / 4 * 3,
 };
 
 // Live-view (PegPoll) fixed capacities sizing the pollable snapshot's arrays.
