@@ -78,7 +78,7 @@ impl AppState {
                         self.record.set(Some(update.record));
                     }
                 }
-                Err(error) => self.report(format!("The note wasn't saved: {error}")),
+                Err(error) => self.report(tr!("The note wasn't saved: {error}", error)),
             }
         });
     }
@@ -96,8 +96,8 @@ pub fn NoteBox() -> Element {
     let Some((index, play)) = state.note_target() else {
         return rsx! {
             div { class: "note-box",
-                span { class: "strong note-label", "Notes" }
-                p { class: "muted small", "Notes go on moves, and there are none yet." }
+                span { class: "strong note-label", {tr!("Notes")} }
+                p { class: "muted small", {tr!("Notes go on moves, and there are none yet.")} }
             }
         };
     };
@@ -121,6 +121,7 @@ pub fn NoteBox() -> Element {
             .map(|position| display_move_text(&position, &event.description))
             .unwrap_or_else(|_| event.description.clone())
     });
+    let description = state.notation().move_text(&description);
     let saved = note_text(record.note(index));
     let misscore = record.board_score(play);
     let hidden = state.settings.read().hide_spoilers && play >= *state.cursor.read();
@@ -128,19 +129,22 @@ pub fn NoteBox() -> Element {
     rsx! {
         div { class: "note-box",
             label { r#for: "move-note", class: "note-label",
-                span { class: "strong", "Notes" }
+                span { class: "strong", {tr!("Notes")} }
                 if hidden {
-                    span { class: "muted", " on the move to come" }
+                    // i18n: After "Notes", as the label of the note on a move.
+                    span { class: "muted", " " {tr!("on the move to come")} }
                 } else {
-                    span { class: "muted", " on {player}'s {description}" }
+                    // i18n: After "Notes": {player} is a player's name, {play} the move, as "8D QI".
+                    span { class: "muted", " " {tr!("on {player}'s {play}", player, play = description)} }
                 }
             }
             if hidden {
-                p { class: "muted small", "Hidden with the upcoming moves." }
+                p { class: "muted small", {tr!("Hidden with the upcoming moves.")} }
             } else {
                 // A play the record scores otherwise than the board.
                 if let Some(board) = misscore {
-                    p { class: "small misscore-note", "Recorded {event.score}; the board scores {board}." }
+                    // i18n: A play's score as the game records it, and as the board scores it.
+                    p { class: "small misscore-note", {tr!("Recorded {score}; the board scores {board}.", score = event.score, board)} }
                 }
                 // Kept while the note is typed, though each save changes
                 // the record: anew for another move or game. A key counts
@@ -168,7 +172,7 @@ fn ScratchPad() -> Element {
     let mut scratch = state.scratch;
     // The + adds the play on the board, with its score when known: the
     // one put down, or the one selected in a list. With none, the rack.
-    let typed = state.move_text.read().trim().to_string();
+    let typed = state.typed_move_text();
     let selected = state.selected_choice().map(|choice| choice.mv);
     let (play, score) = if !typed.is_empty() {
         (typed.clone(), state.known_score(&typed))
@@ -182,6 +186,7 @@ fn ScratchPad() -> Element {
         Some(position) if !play.is_empty() => display_move_text(&position, &play),
         _ => play,
     };
+    let play = state.notation().move_text(&play);
     let entry = if play.is_empty() {
         state.rack.read().trim().to_string()
     } else {
@@ -191,15 +196,15 @@ fn ScratchPad() -> Element {
         }
     };
     let add_title = if play.is_empty() {
-        "Add your rack to the notes"
+        tr!("Add your rack to the notes")
     } else {
-        "Add the play on the board to the notes"
+        tr!("Add the play on the board to the notes")
     };
     rsx! {
         div { class: "note-box",
             div { class: "note-label scratch-head",
                 label { r#for: "scratch-pad",
-                    span { class: "strong", "Notes" }
+                    span { class: "strong", {tr!("Notes")} }
                 }
                 button {
                     r#type: "button",
@@ -222,7 +227,7 @@ fn ScratchPad() -> Element {
             textarea {
                 id: "scratch-pad",
                 class: "note-text scratch-pad",
-                placeholder: "Anything you want to keep track of in this game",
+                placeholder: tr!("Anything you want to keep track of in this game"),
                 spellcheck: "false",
                 value: "{scratch}",
                 oninput: move |event| scratch.set(event.value()),
@@ -246,7 +251,7 @@ fn NoteText(index: usize, saved: String, disabled: bool) -> Element {
             id: "move-note",
             class: "note-text",
             disabled,
-            placeholder: "A note on this move",
+            placeholder: tr!("A note on this move"),
             value: "{text}",
             oninput: move |event| {
                 text.set(event.value());

@@ -14,6 +14,14 @@ publisher = "MAGPIE"
 # dropped on the Dock icon): its Info.plist declares the type, which macOS
 # doesn't know otherwise, as one the app edits. scripts/package_desktop.py
 # writes the same into the release's Info.plist.
+# The languages the app speaks (src/i18n.rs): macOS then offers the app a
+# language of its own (System Settings ▸ General ▸ Language & Region ▸
+# Applications) and speaks it in the items it adds to the menus.
+# scripts/package_desktop.py writes the same.
+[macos.plist]
+CFBundleDevelopmentRegion = "en"
+CFBundleLocalizations = ["en", "fr", "de", "nl", "ca", "pl"]
+
 [[macos.plist.CFBundleDocumentTypes]]
 CFBundleTypeName = "GCG game"
 CFBundleTypeRole = "Editor"

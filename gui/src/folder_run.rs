@@ -119,9 +119,14 @@ impl FolderRun {
     pub fn whose_moves(&self) -> Option<String> {
         let (last, rest) = self.picked.split_last()?;
         if rest.is_empty() {
-            return Some(format!("{last}'s moves"));
+            return Some(tr!("{player}'s moves", player = last));
         }
-        Some(format!("{} and {last}'s moves", rest.join(", ")))
+        // i18n: {players} is a list of players' names, as "Josh, Will"; {player} the last one's.
+        Some(tr!(
+            "{players} and {player}'s moves",
+            players = rest.join(", "),
+            player = last
+        ))
     }
 
     /// The player in every game of the run: the one analyzed, else one
@@ -154,11 +159,22 @@ pub fn duration_text(seconds: f64) -> String {
     let whole = seconds.max(0.0).round() as u64;
     let (hours, minutes, secs) = (whole / 3600, whole / 60 % 60, whole % 60);
     if hours > 0 {
-        format!("{hours}h {minutes:02}m")
+        // i18n: Hours and minutes, as "1h 04m".
+        tr!(
+            "{hours}h {minutes}m",
+            hours,
+            minutes = format!("{minutes:02}")
+        )
     } else if minutes > 0 {
-        format!("{minutes}m {secs:02}s")
+        // i18n: Minutes and seconds, as "3m 12s".
+        tr!(
+            "{minutes}m {seconds}s",
+            minutes,
+            seconds = format!("{secs:02}")
+        )
     } else {
-        format!("{secs}s")
+        // i18n: Seconds, as "48s".
+        tr!("{seconds}s", seconds = secs)
     }
 }
 
@@ -253,7 +269,7 @@ struct OpenGame {
 }
 
 /// What the run over the games open in tabs is named after.
-pub const OPEN_GAMES: &str = "Open games";
+pub const OPEN_GAMES: &str = n!("Open games");
 
 impl AppState {
     /// MAGPIEdx ▸ Analyze…: the dialog that takes games or a folder, dropped,
@@ -312,7 +328,7 @@ impl AppState {
             }
         }
         FolderChoice {
-            folder: OPEN_GAMES.into(),
+            folder: crate::i18n::text(OPEN_GAMES).into(),
             files: Vec::new(),
             names: player_names(&texts),
             tabs,
@@ -414,7 +430,10 @@ impl AppState {
             match read_report(path.as_deref(), &record.gcg) {
                 Some(report) => report,
                 None => {
-                    self.note("This game's turns have no analysis yet: Analyze game first.");
+                    // i18n: "Analyze game" is the name of a command.
+                    self.note(tr!(
+                        "This game's turns have no analysis yet: Analyze game first."
+                    ));
                     return;
                 }
             }
@@ -447,8 +466,9 @@ impl AppState {
                     id: tab,
                     kind: TabKind::Summary(run),
                     group: Some(run),
-                    label: format!("{name}: {label}"),
-                    hover: format!("{name}'s moves in {label}"),
+                    // i18n: A player's summary tab: {player} is the player's name, {game} the game's tab's label.
+                    label: tr!("{player}: {game}", player = name, game = label),
+                    hover: tr!("{player}'s moves in {game}", player = name, game = label),
                     unsaved: false,
                 },
             );
@@ -637,7 +657,7 @@ impl AppState {
             }
             let Some(text) = crate::platform::read_file(&game.path) else {
                 self.update_run_game(run, index, |each| {
-                    each.state = RunGameState::Failed("Couldn't read the file".into());
+                    each.state = RunGameState::Failed(tr!("Couldn't read the file").into());
                 });
                 continue;
             };
@@ -718,16 +738,18 @@ impl AppState {
                 if following && shown != summary && self.can_change_tabs() {
                     self.switch_tab(summary);
                 } else if !following {
-                    self.note(format!(
-                        "{}: every game is analyzed, in {}.",
-                        file_name(&first.folder),
-                        duration_text(seconds)
+                    // i18n: {folder} is the name of the folder (or "Open games") analyzed; {time} how long it took, as "3m 12s".
+                    self.note(tr!(
+                        "{folder}: every game is analyzed, in {time}.",
+                        folder = file_name(&first.folder),
+                        time = duration_text(seconds)
                     ));
                 }
             }
-            None => self.note(format!(
-                "Analysis complete in {}: every turn is graded.",
-                duration_text(seconds)
+            // i18n: {time} is how long it took, as "3m 12s".
+            None => self.note(tr!(
+                "Analysis complete in {time}: every turn is graded.",
+                time = duration_text(seconds)
             )),
         }
     }
@@ -779,7 +801,7 @@ impl AppState {
             each.state = match result {
                 Some((true, _, _)) => RunGameState::Done,
                 Some((false, _, _)) => RunGameState::Waiting,
-                None => RunGameState::Failed("The engine isn't ready".into()),
+                None => RunGameState::Failed(tr!("The engine isn't ready").into()),
             };
             each.report = report;
         });
@@ -800,8 +822,9 @@ impl AppState {
         let Some(tab) = game.tab else { return true };
         let Some(open) = self.open_game(tab) else {
             self.update_run_game(run, index, |each| {
-                each.state =
-                    RunGameState::Failed("Its tab was closed, or its game has no moves".into());
+                each.state = RunGameState::Failed(
+                    tr!("Its tab was closed, or its game has no moves").into(),
+                );
             });
             return true;
         };
@@ -1000,7 +1023,7 @@ impl AppState {
             Some(tab) => tab,
             None => {
                 let Some(text) = crate::platform::read_file(&game.path) else {
-                    self.note(format!("Couldn't read {}.", game.name));
+                    self.note(tr!("Couldn't read {file}.", file = game.name));
                     return;
                 };
                 let lexicon = game.report.as_ref().map_or_else(

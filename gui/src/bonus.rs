@@ -479,7 +479,7 @@ impl AppState {
                         }
                     }
                     Err(error) => {
-                        self.report(format!("The lost turn couldn't be taken back: {error}"))
+                        self.report(tr!("The lost turn couldn't be taken back: {error}", error))
                     }
                 }
                 self.busy.set(false);
@@ -516,11 +516,15 @@ impl AppState {
                 let challenger = record
                     .position(at)
                     .ok()
-                    .and_then(|position| record.players.get(position.on_turn).cloned())
-                    .unwrap_or_else(|| "the challenger".into());
-                self.report(format!(
-                    "{challenger} needs a nonempty rack for a challenge turn loss"
-                ));
+                    .and_then(|position| record.players.get(position.on_turn).cloned());
+                self.report(match challenger {
+                    Some(challenger) => tr!(
+                        "{challenger} needs a nonempty rack for a challenge turn loss",
+                        challenger
+                    ),
+                    None => tr!("The challenger needs a nonempty rack for a challenge turn loss")
+                        .to_string(),
+                });
                 return;
             }
             GameAction::Commit {
@@ -544,7 +548,9 @@ impl AppState {
                     let at = if records_pass { end } else { cursor.min(end) };
                     self.set_record(update.record, at);
                 }
-                Err(error) => self.report(format!("The lost turn couldn't be recorded: {error}")),
+                Err(error) => {
+                    self.report(tr!("The lost turn couldn't be recorded: {error}", error))
+                }
             }
             self.busy.set(false);
         });
@@ -602,9 +608,10 @@ impl AppState {
                         self.rack.set(rack);
                     }
                 }
-                Err(error) => {
-                    self.report(format!("The challenge bonus couldn't be changed: {error}"))
-                }
+                Err(error) => self.report(tr!(
+                    "The challenge bonus couldn't be changed: {error}",
+                    error
+                )),
             }
             self.busy.set(false);
         });
@@ -616,7 +623,7 @@ impl AppState {
 #[component]
 pub fn BonusBadge(total: u32) -> Element {
     rsx! {
-        span { class: "bonus-badge", title: "Challenge bonus of {total}", "+{total}" }
+        span { class: "bonus-badge", title: tr!("Challenge bonus of {total}", total), "+{total}" }
     }
 }
 
@@ -641,8 +648,8 @@ pub fn BonusSteps(
         span {
             class: "bonus-steps",
             role: "group",
-            "aria-label": "Challenge bonus",
-            title: "Challenge bonus",
+            "aria-label": tr!("Challenge bonus"),
+            title: tr!("Challenge bonus"),
             onkeydown: move |event| {
                 if let Key::Character(key) = event.key() {
                     let points = match key.as_str() {
@@ -661,8 +668,8 @@ pub fn BonusSteps(
                 class: "step",
                 r#type: "button",
                 disabled: disabled || total == 0,
-                title: "One challenge bonus fewer",
-                "aria-label": "One challenge bonus fewer",
+                title: tr!("One challenge bonus fewer"),
+                "aria-label": tr!("One challenge bonus fewer"),
                 onclick: move |_| onchange.call(down),
                 "−"
             }
@@ -671,8 +678,9 @@ pub fn BonusSteps(
                 class: "step add",
                 r#type: "button",
                 disabled,
-                title: "The play was challenged and stood: add a {step}-point challenge bonus",
-                "aria-label": "Add a challenge bonus of {step}",
+                // i18n: {points} is a number of points, as "5".
+                title: tr!("The play was challenged and stood: add a {points}-point challenge bonus", points = step),
+                "aria-label": tr!("Add a challenge bonus of {points}", points = step),
                 onclick: move |_| onchange.call(up),
                 "+"
             }
@@ -713,7 +721,7 @@ pub fn ChallengePopover(
         div {
             class: "challenge-popover",
             role: "dialog",
-            "aria-label": "Challenge",
+            "aria-label": trc!("noun", "Challenge"),
             tabindex: "-1",
             style: "left: min({x}px, calc(100vw - 260px)); top: min({y}px, calc(100vh - 130px));",
             onmounted: move |element| async move {
@@ -727,7 +735,7 @@ pub fn ChallengePopover(
             },
             if step > 0 {
                 div { class: "challenge-popover-row",
-                    span { "Challenge bonus for {player}" }
+                    span { {tr!("Challenge bonus for {player}", player)} }
                     BonusSteps { total, step, disabled, onchange: onbonus }
                 }
             }
@@ -735,13 +743,18 @@ pub fn ChallengePopover(
                 button {
                     class: if lost { "challenge-action undo" } else { "challenge-action" },
                     r#type: "button",
-                    title: if lost { "Take the lost turn back".to_string() } else { format!("The challenger lost their turn: a pass after the play, noted {LOST_TURN}") },
+                    title: if lost {
+                        tr!("Take the lost turn back").to_string()
+                    } else {
+                        // i18n: {note} is the note the game's file records, #unsuccessful-challenge.
+                        tr!("The challenger lost their turn: a pass after the play, noted {note}", note = LOST_TURN)
+                    },
                     disabled,
                     onclick: move |_| {
                         onlost.call(!lost);
                         onclose.call(());
                     },
-                    if lost { "↺ {challenger} didn't lose a turn" } else { "✗ {challenger} lost a turn" }
+                    if lost { "↺ " {tr!("{challenger} didn't lose a turn", challenger)} } else { "✗ " {tr!("{challenger} lost a turn", challenger)} }
                 }
             }
         }
@@ -763,8 +776,8 @@ pub fn BonusAddChip(
             class: if shown { "bonus-add shown" } else { "bonus-add" },
             r#type: "button",
             disabled,
-            title: "The play was challenged and stood: add a {points}-point challenge bonus (right-click for more)",
-            "aria-label": "Add a challenge bonus of {points}",
+            title: tr!("The play was challenged and stood: add a {points}-point challenge bonus (right-click for more)", points),
+            "aria-label": tr!("Add a challenge bonus of {points}", points),
             onmousedown: move |event| event.stop_propagation(),
             ondoubleclick: move |event| event.stop_propagation(),
             onkeydown: move |event| event.stop_propagation(),
@@ -787,7 +800,8 @@ fn LostTurnContent() -> Element {
             "aria-hidden": "true",
             path { d: "M2.2 2.2L7.8 7.8M7.8 2.2L2.2 7.8" }
         }
-        "turn"
+        // i18n: After an X, a lost turn's mark on the history: "✗ turn".
+        {trc!("lost turn mark", "turn")}
     }
 }
 
@@ -799,7 +813,7 @@ pub fn LostTurnMark() -> Element {
     rsx! {
         span {
             class: "bonus-add lost-turn on",
-            title: "Lost this turn challenging the play before it, which stood (double challenge). Right-click the play to take it back",
+            title: tr!("Lost this turn challenging the play before it, which stood (double challenge). Right-click the play to take it back"),
             LostTurnContent {}
         }
     }
@@ -821,8 +835,8 @@ pub fn LostTurnChip(
             class: if shown { "bonus-add lost-turn shown" } else { "bonus-add lost-turn" },
             r#type: "button",
             disabled,
-            title: "The play was challenged and stood: the challenger loses the turn after it (double challenge; right-click for more)",
-            "aria-label": "The challenger lost the turn after the play",
+            title: tr!("The play was challenged and stood: the challenger loses the turn after it (double challenge; right-click for more)"),
+            "aria-label": tr!("The challenger lost the turn after the play"),
             onmousedown: move |event| event.stop_propagation(),
             ondoubleclick: move |event| event.stop_propagation(),
             onkeydown: move |event| event.stop_propagation(),

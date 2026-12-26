@@ -67,9 +67,10 @@ impl Thinking {
     /// What it does, in a word: "simming", "pre-endgame", "endgame".
     pub fn doing(&self) -> &'static str {
         match self.kind {
-            AnalysisKind::Endgame => "endgame",
-            AnalysisKind::Peg => "pre-endgame",
-            _ => "simming",
+            // i18n: What MAGPIE is doing while it thinks, as "MAGPIE: endgame, 4.2s of up to 10s".
+            AnalysisKind::Endgame => trc!("MAGPIE thinking", "endgame"),
+            AnalysisKind::Peg => trc!("MAGPIE thinking", "pre-endgame"),
+            _ => trc!("MAGPIE thinking", "simming"),
         }
     }
 
@@ -102,23 +103,37 @@ impl Thinking {
     /// inferring".
     pub fn clock(&self) -> String {
         let budget = self.budget;
+        let seconds = |value: f64| crate::i18n::decimal(value, 1);
         if budget == 0 {
-            return format!("{:.1}s", self.elapsed);
+            // i18n: Seconds, as "4.2s".
+            return tr!("{seconds}s", seconds = seconds(self.elapsed));
         }
         if self.limit_after_inference && self.infers {
             return match self.inference_seconds {
-                Some(inference) if inference >= 0.05 => format!(
-                    "{:.1}s of up to {budget}s, after {inference:.1}s inferring",
-                    self.limited()
+                Some(inference) if inference >= 0.05 => tr!(
+                    "{seconds}s of up to {budget}s, after {inference}s inferring",
+                    seconds = seconds(self.limited()),
+                    budget,
+                    inference = seconds(inference)
                 ),
-                Some(_) => format!("{:.1}s of up to {budget}s", self.limited()),
-                None => format!(
-                    "{:.1}s inferring your rack, then up to {budget}s simming",
-                    self.elapsed
+                // i18n: Seconds used of a time limit in seconds, as "4.2s of up to 10s".
+                Some(_) => tr!(
+                    "{seconds}s of up to {budget}s",
+                    seconds = seconds(self.limited()),
+                    budget
+                ),
+                None => tr!(
+                    "{seconds}s inferring your rack, then up to {budget}s simming",
+                    seconds = seconds(self.elapsed),
+                    budget
                 ),
             };
         }
-        format!("{:.1}s of up to {budget}s", self.elapsed)
+        tr!(
+            "{seconds}s of up to {budget}s",
+            seconds = seconds(self.elapsed),
+            budget
+        )
     }
 
     /// Takes in a snapshot's progress.
@@ -439,12 +454,15 @@ impl AppState {
         };
         self.settings.write().seat = next;
         let human_name = if settings.players[0].trim().is_empty() {
-            "You".to_string()
+            // i18n: The name of the player against MAGPIE when they give none.
+            tr!("You").to_string()
         } else {
             settings.players[0].trim().to_string()
         };
         if crate::state::same_player_names(&human_name, "MAGPIE") {
-            self.report("MAGPIE is the computer's name: choose another name for yourself.");
+            self.report(tr!(
+                "MAGPIE is the computer's name: choose another name for yourself."
+            ));
             return;
         }
         let mut names = [human_name.as_str(), "MAGPIE"];
@@ -518,9 +536,10 @@ impl AppState {
                 .as_ref()
                 .is_some_and(|record| *self.cursor.read() == record.event_count());
             self.report(if at_end {
-                "It's MAGPIE's turn."
+                tr!("It's MAGPIE's turn.")
             } else {
-                "Go to the current turn (End) to play."
+                // i18n: End is the key that goes to the current turn.
+                tr!("Go to the current turn (End) to play.")
             });
             return;
         }
@@ -603,7 +622,7 @@ impl AppState {
                     // A phony MAGPIE challenged comes off.
                     let mut warning = update.warning.trim().to_string();
                     if player == session.human && !warning.is_empty() {
-                        warning = format!("MAGPIE challenged your play off. {warning}");
+                        warning = tr!("MAGPIE challenged your play off. {warning}", warning);
                     }
                     // The game's last move earns no increment.
                     let ended = update.record.ended;
@@ -711,7 +730,7 @@ impl AppState {
                         self.set_record(penalized, end);
                     }
                 }
-                Err(error) => self.report(format!("The time penalties weren't added: {error}")),
+                Err(error) => self.report(tr!("The time penalties weren't added: {error}", error)),
             }
         });
     }
@@ -775,7 +794,7 @@ impl AppState {
             .as_ref()
             .and_then(|record| record.players.get(player).cloned())
             .unwrap_or_default();
-        self.warn(format!("{name} lost on time."));
+        self.warn(tr!("{player} lost on time.", player = name));
         let at = *self.cursor.peek();
         self.go_to(at);
     }
@@ -981,7 +1000,7 @@ impl AppState {
                     self.live_move(session.computer(), mv, false, crate::platform::now_ms())
                 }
                 Some(_) => {}
-                None => self.report("MAGPIE couldn't find a move."),
+                None => self.report(tr!("MAGPIE couldn't find a move.")),
             }
         });
     }

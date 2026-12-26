@@ -170,11 +170,15 @@ pub fn HeatMapChips() -> Element {
     let note = if !shown {
         None
     } else if !kept {
-        Some("Heat maps are off for new sims (Settings ▸ Simulation).")
+        Some(tr!(
+            "Heat maps are off for new sims (Settings ▸ Simulation)."
+        ))
     } else if selected.is_none() {
         None
     } else if map.is_none() {
-        Some("No heat map for this play: sim again to see the heat map.")
+        Some(tr!(
+            "No heat map for this play: sim again to see the heat map."
+        ))
     } else {
         None
     };
@@ -183,9 +187,9 @@ pub fn HeatMapChips() -> Element {
     rsx! {
         span { class: "pill-group",
             crate::components::settings::PillToggle {
-                label: "Heat map",
+                label: tr!("Heat map"),
                 on: shown,
-                title: "Mark each square with how often the sim's rollouts after the selected play put a tile there, at one ply",
+                title: tr!("Mark each square with how often the sim's rollouts after the selected play put a tile there, at one ply"),
                 onclick: move |_| {
                     let on = settings.read().show_heat_map;
                     settings.write().show_heat_map = !on;
@@ -197,9 +201,9 @@ pub fn HeatMapChips() -> Element {
             button {
                 class: if shown { "pill-caret on" } else { "pill-caret" },
                 r#type: "button",
-                "aria-label": "Heat map settings",
+                "aria-label": tr!("Heat map settings"),
                 "aria-expanded": expanded,
-                title: "The heat map's ply, and whether it counts only bingos",
+                title: tr!("The heat map's ply, and whether it counts only bingos"),
                 onclick: move |_| {
                     if !*open.read() {
                         settings.write().show_heat_map = true;
@@ -216,7 +220,7 @@ pub fn HeatMapChips() -> Element {
             div {
                 class: "chip-popover",
                 role: "group",
-                "aria-label": "Heat map settings",
+                "aria-label": tr!("Heat map settings"),
                 onkeydown: move |event| {
                     if event.key() == Key::Escape {
                         event.stop_propagation();
@@ -224,30 +228,36 @@ pub fn HeatMapChips() -> Element {
                     }
                 },
                 div { class: "popover-row",
-                    span { class: "muted small", "Ply" }
+                    span { class: "muted small", {tr!("Ply")} }
                     crate::components::settings::ValueChip {
-                        name: "Heat map ply",
-                        title: "The ply after the play for the heat map: 1, the reply; 2, the player's next turn; and so on",
+                        name: tr!("Heat map ply"),
+                        title: tr!("The ply after the play for the heat map: 1, the reply; 2, the player's next turn; and so on"),
                         value: f64::from(ply),
                         unit: ("", ""),
                         min: 1.0,
                         max: 10.0,
                         onset: move |value: f64| settings.write().heat_ply = value as u32,
                     }
-                    label { class: "setting-check", title: "Count only the bingos played at this ply, not every move",
+                    label { class: "setting-check", title: tr!("Count only the bingos played at this ply, not every move"),
                         input {
                             r#type: "checkbox",
                             checked: view.bingo,
                             onchange: move |event| settings.write().heat_bingos = event.checked(),
                         }
-                        "Bingos only"
+                        {tr!("Bingos only")}
                     }
                 }
                 if let Some(hottest) = hottest {
                     span {
                         class: "muted small",
-                        title: "The share of the rollouts whose move at this ply put a tile on a square",
-                        "The hottest square: {hottest * 100.0:.0}% of rollouts at ply {ply}. Squares under {HEAT_FLOOR * 100.0:.0}% of it are left plain."
+                        title: tr!("The share of the rollouts whose move at this ply put a tile on a square"),
+                        // i18n: {share} and {floor} are percentages, "45%"; {ply} counts the plies after the play, 1 being the reply.
+                        {tr!(
+                            "The hottest square: {share} of rollouts at ply {ply}. Squares under {floor} of it are left plain.",
+                            share = crate::i18n::percent(&format!("{:.0}", hottest * 100.0)),
+                            ply,
+                            floor = crate::i18n::percent(&format!("{:.0}", HEAT_FLOOR * 100.0))
+                        )}
                     }
                 }
                 if let Some(note) = note {

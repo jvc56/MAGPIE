@@ -68,9 +68,9 @@ fn RackBar() -> Element {
             .map(|key| format!(" ({})", crate::shortcuts::display_key(&key)))
             .unwrap_or_default()
     };
-    let type_title = format!("Type the rack{}", key_of("typeRack"));
+    let type_title = format!("{}{}", tr!("Type the rack"), key_of("typeRack"));
     let exchange_key = key_of("exchange");
-    let draw_title = format!("Draw a random rack{}", key_of("drawRack"));
+    let draw_title = format!("{}{}", tr!("Draw a random rack"), key_of("drawRack"));
     let show_input = !ended && !dealt && (*typing.read() || rack.is_empty());
     let letters = state.rack_shown();
     // The tiles picked, to put down or to exchange, and with them picked,
@@ -93,7 +93,8 @@ fn RackBar() -> Element {
             .map(|letter| magpie_client::types::display_letter(letter).to_string())
             .collect();
         if kept.is_empty() {
-            "nothing".to_string()
+            // i18n: what an exchange keeps, in "Exchange {tiles}, keeping {kept}".
+            tr!("nothing").to_string()
         } else {
             kept.concat()
         }
@@ -105,12 +106,16 @@ fn RackBar() -> Element {
     let bag_refuses = exchange_refusal.is_some();
     let exchange_title = match &exchange_refusal {
         Some(refusal) => refusal.clone(),
-        None => format!(
-            "Exchange {exchange_text}, keeping {kept_text}: put it in the Moves list{exchange_key}. Escape on the rack lets go of the tiles"
+        // i18n: {tiles} and {kept} are tiles, as AEI and NRST (or "nothing"); {key} is the shortcut in brackets after a space, as " (Ctrl+X)", or nothing.
+        None => tr!(
+            "Exchange {tiles}, keeping {kept}: put it in the Moves list{key}. Escape on the rack lets go of the tiles",
+            tiles = exchange_text,
+            kept = kept_text,
+            key = exchange_key
         ),
     };
     // What a click does on a tile, and what is picked, said aloud.
-    let pick_title = "Click or Space selects the tile to place on the board or to exchange";
+    let pick_title = tr!("Click or Space selects the tile to place on the board or to exchange");
     let picked_aloud = if picks.is_empty() {
         String::new()
     } else {
@@ -120,9 +125,14 @@ fn RackBar() -> Element {
             .collect::<Vec<_>>()
             .join(", ");
         match &exchange_refusal {
-            Some(refusal) => format!("Picked {names}. {refusal}"),
-            None => format!(
-                "Picked {names}, keeping {kept_text}. Exchange{exchange_key}, or tap a square to put down the first."
+            // i18n: {tiles} are the rack's tiles picked, as "A, E, I".
+            Some(refusal) => format!("{} {refusal}", tr!("Picked {tiles}.", tiles = names)),
+            // i18n: {tiles} are the rack's tiles picked, as "A, E, I"; {kept} the others, as NRST; {key} the shortcut in brackets after a space, as " (Ctrl+X)", or nothing.
+            None => tr!(
+                "Picked {tiles}, keeping {kept}. Exchange{key}, or tap a square to put down the first.",
+                tiles = names,
+                kept = kept_text,
+                key = exchange_key
             ),
         }
     };
@@ -147,7 +157,8 @@ fn RackBar() -> Element {
         div {
             class: "rack-bar",
             role: "group",
-            "aria-label": "{on_turn_name}'s rack",
+            // i18n: {player} is a player's name.
+            "aria-label": tr!("{player}'s rack", player = on_turn_name),
             // Clicked, or left by Enter in the rack box, the bar takes the
             // keys: Left and Right, here or on anything in it but the rack
             // box, go to the event before and the next (Ctrl with them moves a rack tile),
@@ -179,8 +190,8 @@ fn RackBar() -> Element {
             div { class: "rack-side rack-left",
                 button {
                     class: "icon-button",
-                    title: crate::shortcuts::keys_in_text("Shuffle (Ctrl+J); Ctrl+K sorts"),
-                    "aria-label": "Shuffle",
+                    title: crate::shortcuts::keys_in_text(tr!("Shuffle (Ctrl+J); Ctrl+K sorts")),
+                    "aria-label": trc!("verb", "Shuffle"),
                     disabled: letters.len() < 2,
                     onclick: move |_| state.shuffle_rack(),
                     svg {
@@ -204,8 +215,8 @@ fn RackBar() -> Element {
                 // rack in order.
                 button {
                     class: "icon-button",
-                    title: if placed { "Return the tiles to the rack, and put it in order" } else { "Put the rack in order" },
-                    "aria-label": "Return the tiles to the rack, and put it in order",
+                    title: if placed { tr!("Return the tiles to the rack, and put it in order") } else { tr!("Put the rack in order") },
+                    "aria-label": tr!("Return the tiles to the rack, and put it in order"),
                     disabled: !placed && letters.is_empty(),
                     onclick: move |_| {
                         state.recall_tiles();
@@ -253,7 +264,7 @@ fn RackBar() -> Element {
                             key: "{turn}",
                             id: "rack-input",
                             class: "mono",
-                            "aria-label": "Rack",
+                            "aria-label": trc!("noun", "Rack"),
                             autocomplete: "off",
                             spellcheck: "false",
                             initial_value: "{rack}",
@@ -326,9 +337,9 @@ fn RackBar() -> Element {
                                     );
                                 }
                                 if cut {
-                                    state.note(format!(
-                                        "A rack cannot hold more than {} tiles.",
-                                        crate::entry::RACK_TILES
+                                    state.note(tr!(
+                                        "A rack cannot hold more than {tiles} tiles.",
+                                        tiles = crate::entry::RACK_TILES
                                     ));
                                 }
                             },
@@ -340,8 +351,8 @@ fn RackBar() -> Element {
                 div {
                     class: "rack",
                     role: "group",
-                    "aria-label": "Rack tiles",
-                    title: if dealt { "" } else { "Double-click to type the rack" },
+                    "aria-label": tr!("Rack tiles"),
+                    title: if dealt { "" } else { tr!("Double-click to type the rack") },
                     ondoubleclick: move |_| {
                         if !dealt {
                             typing.set(true);
@@ -410,9 +421,10 @@ fn RackBar() -> Element {
                                     // Named in words; the tile's face is hidden.
                                     span { class: "visually-hidden",
                                         if blank {
-                                            "Blank"
+                                            {trc!("tile", "Blank")}
                                         } else {
-                                            "{letter}, {value} points"
+                                            // i18n: a rack tile, said aloud: its letter and its value.
+                                            {trn!("{letter}, {n} point", "{letter}, {n} points", value.parse::<u64>().unwrap_or(0), letter)}
                                         }
                                     }
                                     // A blank tile shows blank, as it is.
@@ -435,7 +447,8 @@ fn RackBar() -> Element {
                     button {
                         class: "icon-button exchange",
                         title: "{exchange_title}",
-                        "aria-label": "Exchange {exchange_text}",
+                        // i18n: {tiles} are the tiles picked, as AEI.
+                        "aria-label": tr!("Exchange {tiles}", tiles = exchange_text),
                         "aria-disabled": bag_refuses,
                         disabled: !can_exchange,
                         onclick: move |_| {
@@ -461,8 +474,8 @@ fn RackBar() -> Element {
                 } else {
                 button {
                     class: "icon-button",
-                    title: if dealt { "In a game against MAGPIE the rack is the one dealt".to_string() } else { type_title },
-                    "aria-label": "Type the rack",
+                    title: if dealt { tr!("In a game against MAGPIE the rack is the one dealt").to_string() } else { type_title },
+                    "aria-label": tr!("Type the rack"),
                     "aria-pressed": show_input,
                     disabled: ended || dealt,
                     // Closes the box being typed in, or opens it with the
@@ -493,7 +506,7 @@ fn RackBar() -> Element {
                 button {
                     class: "icon-button",
                     title: "{draw_title}",
-                    "aria-label": "Draw a random rack",
+                    "aria-label": tr!("Draw a random rack"),
                     disabled: !state.can_draw_rack(),
                     onclick: move |_| state.draw_random_rack(),
                     svg {
@@ -554,14 +567,15 @@ pub fn LetterHelp() -> Element {
     rsx! {
         div { class: "letter-help",
             if let Some(keys) = keys {
-                span { "When you type tiles: {keys}." }
+                // i18n: {keys} says which keys type which tiles, as "Y for NY".
+                span { {tr!("When you type tiles: {keys}.", keys)} }
             }
             button {
                 class: "link",
                 r#type: "button",
-                title: "Put a letter your keyboard has no key for on the board, where you're typing",
+                title: tr!("Put a letter your keyboard has no key for on the board, where you're typing"),
                 onclick: move |_| state.pick_letter(),
-                "Pick a letter…"
+                {tr!("Pick a letter…")}
             }
         }
     }
@@ -573,6 +587,8 @@ pub fn MoveBox() -> Element {
     let mut move_text = state.move_text;
     let ended = game_over_here(&state);
     let typed = !move_text.read().trim().is_empty();
+    // The example in the notation moves are typed in.
+    let example = state.notation().move_text("8D RETAINS");
     rsx! {
         form {
             class: "entry-row",
@@ -585,10 +601,12 @@ pub fn MoveBox() -> Element {
             input {
                 id: "move",
                 class: "mono",
-                "aria-label": "Move",
+                // i18n: the box a move is typed in.
+                "aria-label": trc!("noun", "Move"),
                 autocomplete: "off",
                 spellcheck: "false",
-                title: crate::shortcuts::keys_in_text("Position and word (8D RETAINS), exchange and tiles (ex ABC, or -ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it."),
+                // i18n: {example} is a play as typed, as "8D RETAINS"; ex ABC, -ABC and pass are typed as they are: keep them as written.
+                title: crate::shortcuts::keys_in_text(&tr!("Position and word ({example}), exchange and tiles (ex ABC, or -ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it.", example)),
                 value: "{move_text}",
                 disabled: ended,
                 oninput: move |event| {
@@ -601,8 +619,8 @@ pub fn MoveBox() -> Element {
                 class: "primary commit",
                 r#type: "submit",
                 disabled: ended || !typed || state.engine_busy(),
-                title: crate::shortcuts::keys_in_text("Add this move to the list (Enter); Ctrl+Enter commits it"),
-                "Add Move"
+                title: crate::shortcuts::keys_in_text(tr!("Add this move to the list (Enter); Ctrl+Enter commits it")),
+                {tr!("Add Move")}
             }
         }
     }

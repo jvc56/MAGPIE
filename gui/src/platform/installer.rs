@@ -58,7 +58,7 @@ pub fn open_installer(path: &str) -> Result<(), String> {
     };
     spawned
         .map(|_| ())
-        .map_err(|error| format!("Couldn't open {path}: {error}"))
+        .map_err(|error| tr!("Couldn't open {path}: {error}", path, error))
 }
 
 /// Whether opening the installer should quit the app: Windows' setup
@@ -77,7 +77,7 @@ fn downloads_folder() -> Option<PathBuf> {
 fn split_url(url: &str) -> Result<(String, String), String> {
     let rest = url
         .strip_prefix("https://")
-        .ok_or_else(|| format!("Not an https address: {url}"))?;
+        .ok_or_else(|| tr!("Not an https address: {url}", url))?;
     let (host, path) = match rest.find('/') {
         Some(at) => (&rest[..at], &rest[at..]),
         None => (rest, "/"),
@@ -133,11 +133,12 @@ fn get(url: &str, accept: &str) -> Result<Body, String> {
             })
         };
         if status.starts_with('3') {
-            url = header("location").ok_or("A redirect gave nowhere to go")?;
+            url = header("location").ok_or(tr!("A redirect gave nowhere to go"))?;
             continue;
         }
         if status != "200" {
-            return Err(format!("The download answered {status}"));
+            // i18n: {status} is an HTTP status code, such as 404.
+            return Err(tr!("The download answered {status}", status));
         }
         let total: u64 = header("content-length")
             .and_then(|length| length.parse().ok())
@@ -146,7 +147,7 @@ fn get(url: &str, accept: &str) -> Result<Body, String> {
             .is_some_and(|encoding| encoding.eq_ignore_ascii_case("chunked"));
         return Ok((reader, total, chunked));
     }
-    Err("The download was redirected too many times".into())
+    Err(tr!("The download was redirected too many times").into())
 }
 
 /// A writer that hashes what passes through it.
@@ -187,10 +188,10 @@ fn fetch_to_file(
     sha256: Option<&str>,
     sender: &UnboundedSender<DownloadEvent>,
 ) -> Result<String, String> {
-    let sha256 = sha256.ok_or(
-        "The release doesn't give this package's checksum: download it from the release page",
-    )?;
-    let folder = downloads_folder().ok_or("There is no folder to download to")?;
+    let sha256 = sha256.ok_or(tr!(
+        "The release doesn't give this package's checksum: download it from the release page"
+    ))?;
+    let folder = downloads_folder().ok_or(tr!("There is no folder to download to"))?;
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
     let path = folder.join(name);
     let body = get(url, "application/octet-stream")?;
@@ -218,7 +219,7 @@ fn fetch_to_file(
         .collect();
     if !got.eq_ignore_ascii_case(sha256) {
         let _ = std::fs::remove_file(&partial);
-        return Err("The download doesn't match the release's checksum".into());
+        return Err(tr!("The download doesn't match the release's checksum").into());
     }
     std::fs::rename(&partial, &path).map_err(|error| error.to_string())?;
     Ok(path.to_string_lossy().to_string())
@@ -238,13 +239,13 @@ pub async fn fetch_text(
         let fetched = get(&url, accept).and_then(|body| {
             let mut bytes = Vec::new();
             copy(body, &mut bytes, &progress)?;
-            String::from_utf8(bytes).map_err(|_| "The download isn't text".to_string())
+            String::from_utf8(bytes).map_err(|_| tr!("The download isn't text").to_string())
         });
         let _ = sender.send(fetched);
     });
     receiver
         .await
-        .map_err(|_| "The download stopped".to_string())?
+        .map_err(|_| tr!("The download stopped").to_string())?
 }
 
 fn copy_body(
@@ -272,7 +273,7 @@ fn copy_body(
         }
     }
     if total > 0 && done < total {
-        return Err("The download was cut short".into());
+        return Err(tr!("The download was cut short").into());
     }
     Ok(())
 }
@@ -289,14 +290,14 @@ fn copy_chunked(
             .read_line(&mut line)
             .map_err(|error| error.to_string())?;
         let size = u64::from_str_radix(line.split(';').next().unwrap_or("").trim(), 16)
-            .map_err(|_| "The download was garbled")?;
+            .map_err(|_| tr!("The download was garbled"))?;
         if size == 0 {
             return Ok(());
         }
         let mut chunk = reader.by_ref().take(size);
         let copied = std::io::copy(&mut chunk, file).map_err(|error| error.to_string())?;
         if copied < size {
-            return Err("The download was cut short".into());
+            return Err(tr!("The download was cut short").into());
         }
         let mut end = String::new();
         reader

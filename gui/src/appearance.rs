@@ -76,39 +76,40 @@ impl ColorSlot {
 
     pub fn label(self) -> &'static str {
         match self {
-            ColorSlot::Accent => "Accent",
-            ColorSlot::Player1 => "Player 1",
-            ColorSlot::Player2 => "Player 2",
-            ColorSlot::Tile => "Tile",
-            ColorSlot::TileText => "Tile letters",
-            ColorSlot::TileBorder => "Tile border",
-            ColorSlot::Blank => "Blank letters",
-            ColorSlot::BlankMark => "Blank mark",
-            ColorSlot::HeatLow => "Heat map, low",
-            ColorSlot::HeatHigh => "Heat map, high",
+            // i18n: The things whose colors Settings ▸ Appearance sets.
+            ColorSlot::Accent => trc!("color setting", "Accent"),
+            ColorSlot::Player1 => trc!("color setting", "Player 1"),
+            ColorSlot::Player2 => trc!("color setting", "Player 2"),
+            ColorSlot::Tile => trc!("color setting", "Tile"),
+            ColorSlot::TileText => trc!("color setting", "Tile letters"),
+            ColorSlot::TileBorder => trc!("color setting", "Tile border"),
+            ColorSlot::Blank => trc!("color setting", "Blank letters"),
+            ColorSlot::BlankMark => trc!("color setting", "Blank mark"),
+            ColorSlot::HeatLow => trc!("color setting", "Heat map, low"),
+            ColorSlot::HeatHigh => trc!("color setting", "Heat map, high"),
         }
     }
 
     pub fn about(self) -> &'static str {
         match self {
             ColorSlot::Accent => {
-                "The color of outlines, the tab shown, the selected row, buttons and links throughout the app"
+                tr!("The color of outlines, the tab shown, the selected row, buttons and links throughout the app")
             }
             ColorSlot::Player1 | ColorSlot::Player2 => {
-                "This player's color: their score box, their tiles in an endgame line or a threat, and the marks of who played each tile"
+                tr!("This player's color: their score box, their tiles in an endgame line or a threat, and the marks of who played each tile")
             }
-            ColorSlot::Tile => "The face of the tiles, on the board and the rack",
-            ColorSlot::TileText => "The tiles' letters and values",
-            ColorSlot::TileBorder => "A border around each tile; none at first",
-            ColorSlot::Blank => "The letter of a blank on the board",
+            ColorSlot::Tile => tr!("The face of the tiles, on the board and the rack"),
+            ColorSlot::TileText => tr!("The tiles' letters and values"),
+            ColorSlot::TileBorder => tr!("A border around each tile; none at first"),
+            ColorSlot::Blank => tr!("The letter of a blank on the board"),
             ColorSlot::BlankMark => {
-                "The circle, frame, disc or tint that marks a blank on the board"
+                tr!("The circle, frame, disc or tint that marks a blank on the board")
             }
             ColorSlot::HeatLow => {
-                "The heat map's color for the squares the rollouts put tiles on least"
+                tr!("The heat map's color for the squares the rollouts put tiles on least")
             }
             ColorSlot::HeatHigh => {
-                "The heat map's color for the square the rollouts put tiles on most"
+                tr!("The heat map's color for the square the rollouts put tiles on most")
             }
         }
     }
@@ -293,8 +294,8 @@ impl TileStyle {
 
     pub fn label(self) -> &'static str {
         match self {
-            TileStyle::Raised => "Raised",
-            TileStyle::Flat => "Flat",
+            TileStyle::Raised => trc!("tile style", "Raised"),
+            TileStyle::Flat => trc!("tile style", "Flat"),
         }
     }
 }
@@ -334,9 +335,9 @@ impl PremiumStyle {
 
     pub fn label(self) -> &'static str {
         match self {
-            PremiumStyle::PlainUnderHeat => "Plain, unlabelled, while the heat map shows",
-            PremiumStyle::Filled => "Filled with their colors",
-            PremiumStyle::Plain => "Plain, no color",
+            PremiumStyle::PlainUnderHeat => tr!("Plain, unlabelled, while the heat map shows"),
+            PremiumStyle::Filled => tr!("Filled with their colors"),
+            PremiumStyle::Plain => tr!("Plain, no color"),
         }
     }
 
@@ -400,11 +401,11 @@ impl BlankMark {
 
     pub fn label(self) -> &'static str {
         match self {
-            BlankMark::ColorOnly => "Color only",
-            BlankMark::ThinCircle => "Thin circle",
-            BlankMark::InsetSquare => "Inset square",
-            BlankMark::TintedDisc => "Tinted disc",
-            BlankMark::TintedTile => "Tinted tile",
+            BlankMark::ColorOnly => trc!("blank mark", "Color only"),
+            BlankMark::ThinCircle => trc!("blank mark", "Thin circle"),
+            BlankMark::InsetSquare => trc!("blank mark", "Inset square"),
+            BlankMark::TintedDisc => trc!("blank mark", "Tinted disc"),
+            BlankMark::TintedTile => trc!("blank mark", "Tinted tile"),
         }
     }
 }
@@ -441,10 +442,10 @@ impl UnseenFont {
 
     pub fn label(self) -> &'static str {
         match self {
-            UnseenFont::Mono => "Monospaced",
-            UnseenFont::Sans => "Sans serif",
-            UnseenFont::Serif => "Serif",
-            UnseenFont::Tile => "Same as the tiles",
+            UnseenFont::Mono => trc!("font", "Monospaced"),
+            UnseenFont::Sans => trc!("font", "Sans serif"),
+            UnseenFont::Serif => trc!("font", "Serif"),
+            UnseenFont::Tile => trc!("font", "Same as the tiles"),
         }
     }
 }
@@ -474,9 +475,10 @@ impl UnseenView {
 
     pub fn label(self) -> &'static str {
         match self {
-            UnseenView::Letters => "Letters (EEEEEEE)",
-            UnseenView::Counts => "Counts (E 7)",
-            UnseenView::TileSet => "The whole tile set",
+            // i18n: How the unseen tiles show; keep the examples' letters as they are.
+            UnseenView::Letters => tr!("Letters (EEEEEEE)"),
+            UnseenView::Counts => tr!("Counts (E 7)"),
+            UnseenView::TileSet => tr!("The whole tile set"),
         }
     }
 }

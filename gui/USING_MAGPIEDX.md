@@ -401,7 +401,12 @@ writes. To remove it, empty the box and start contributing again.
 - **Help ▸ Keyboard shortcuts** (Ctrl+/) lists every shortcut and lets you
   change them. See [Keyboard shortcuts](#keyboard-shortcuts).
 - **Settings ▸ Appearance** sets the theme, tiles, colors, premium squares,
-  board labels, rack order and fonts.
+  board labels, rack order and fonts, and **Coordinates**: Standard (8D
+  across, D8 down: rows numbered, columns lettered) or French (H4 across,
+  4H down: rows lettered, columns numbered). Automatic, the default, is
+  French for games in a French word list. Moves are shown, and typed in
+  the Move box and the filter, in the coordinates shown; saved games
+  (GCG), positions (CGP) and share links always use standard ones.
 - **MAGPIEdx ▸ Reset…** puts back whichever of these you tick: the
   settings, the games and tabs, the analyses kept, and (on desktop) the
   downloaded lexica.
@@ -453,11 +458,11 @@ the plies' scores (PnS) and bingo chances (PnB) apart.
   rank.
 - **Clear list** empties the list until **Generate** (Ctrl+G).
 - **Filter** (Ctrl+H) opens a box over the list that keeps only the plays
-  you name, as the command line's `shmoves` does: a square (`8D`) for the
-  plays starting there, a word's first letters (`ZO`, played-through
-  letters included), both (`4K OY`), `-` for exchanges and passes (`- OO`
-  for exchanges of tiles starting OO), or a number (`5`) for the first
-  plays. It works in Moves, Sim, and the PEG and Endgame lists, and is
+  you name, as the command line's `shmoves` does: a square (`8D`, or
+  `H4` in French coordinates) for the plays starting there, a word's
+  first letters (`ZO`, played-through letters included), both (`4K OY`),
+  `-` for exchanges and passes (`- OO` for exchanges of tiles starting
+  OO), or a number (`5`) for the first plays. It works in Moves, Sim, and the PEG and Endgame lists, and is
   hidden until you open it. A line under the box says what it keeps, and
   Escape or **Clear** empties and hides it.
 - Select plays and use the bar that appears to **Sim** just those plays
@@ -571,7 +576,7 @@ play was a reasonable choice.
 - The heading gives the move inferred and how many racks could have
   produced it.
 - **Letters kept** gives each letter's chance of being on their rack, its
-  chance from a random draw, and the difference (Diff). Click a heading to
+  chance from a random draw, and the difference (±). Click a heading to
   sort.
 - Infer needs a play before the turn to infer from.
 - **Infer when the Infer tab opens** (Settings ▸ Inference, on by default)
@@ -722,9 +727,9 @@ best move found, from least to most:
   to 7 an inaccuracy, up to 16 a mistake, more a blunder), or always optimal with
   **Grade endgames on** set to Win or loss. The report shows both, the
   win % lost and the points lost as equity lost.
-- An optimal move that was 10 points the best by plain static equity is
+- An optimal move that was 10 points behind the best by plain static equity is
   **! great**, and one 20 points behind **!! brilliant**.
-- A **missed bingo** is a turn where the best move was a bingo no bingo was played.
+- A **missed bingo** is a turn where the best move was a bingo but no bingo was played.
 
 **Totals.** The History's foot shows each player's **mistake index** (their
 inaccuracies, mistakes and blunders counted together, a blunder counting
@@ -932,7 +937,8 @@ saved only where you save it.
 **Published:**
 
 - the scores, the unseen tiles and their count
-- the last play, with its definition
+- the last play, with its definition (its coordinate as WatchGCG writes
+  it, or French with French coordinates on)
 - the blanks on the board
 - each player's statistics
 - a picture of the board (`board.png`, or `.jpg`), looking as it does in

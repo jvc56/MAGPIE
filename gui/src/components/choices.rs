@@ -2,6 +2,7 @@ use crate::belief::InferenceShape;
 use crate::bonus::{BonusBadge, BonusSteps};
 use crate::carry_chart::CarriedPlay;
 use crate::components::peg_outcomes::PegOutcomesView;
+use crate::notation::Notation;
 use crate::peg_table::{peg_tiers, tier_heading, PegSort};
 use crate::play_columns::{ColumnHeading, ColumnMenu, PlayColumn};
 use crate::state::{AnalysisKind, AppState, EndgameChoice, SimSort};
@@ -34,6 +35,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let current = *state.selected.read();
     let picked = state.picked.read().clone();
     let settings = state.settings.read().clone();
+    let notation = state.notation();
     let bonus_points = state.challenge_bonus_points();
     // A play can be marked with challenge bonuses under a bonus rule; a
     // lost turn (double challenge) is marked once the play is made.
@@ -44,12 +46,12 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let moves_tab = tab == EngineTab::Moves;
     let can_resume = state.can_resume_peg() && state.review.read().is_none();
     let provisional_title = if sim.depth > 0 {
-        format!(
-            "The best so far, at depth {}; it may change as the search goes deeper",
-            sim.depth
+        tr!(
+            "The best so far, at depth {depth}; it may change as the search goes deeper",
+            depth = sim.depth
         )
     } else {
-        "The best so far; it may change as the search goes deeper".to_string()
+        tr!("The best so far; it may change as the search goes deeper").to_string()
     };
     // An endgame's spreads count from the position's, for the player to
     // move; its lines' moves after the first line up in columns of their own.
@@ -64,7 +66,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         choices
             .iter()
             .filter_map(|choice| choice.endgame.as_ref())
-            .map(|endgame| line_cells(endgame).len())
+            .map(|endgame| line_cells(endgame, notation).len())
             .max()
             .unwrap_or(0)
             .max(1)
@@ -87,9 +89,16 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         })
         .count();
     let lines_progress = if solved_lines < listed_lines {
-        format!("{solved_lines} of {listed_lines} lines solved")
+        // i18n: an endgame solve's progress: of the lines listed, how many are solved.
+        trn!(
+            "{solved} of {n} line solved",
+            "{solved} of {n} lines solved",
+            listed_lines,
+            solved = solved_lines
+        )
     } else {
-        "checking that no other play beats these".to_string()
+        // i18n: an endgame solve, after solving the best lines, checks that no other play beats them.
+        tr!("checking that no other play beats these").to_string()
     };
     // An endgame's time: the analysis's own clock, which leaves its pauses
     // out (results kept from before it was reported have the search's).
@@ -184,7 +193,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let filter_text = state.move_filter.read().clone();
     let filter_open = filter_tab && (*state.filter_shown.read() || !filter_text.trim().is_empty());
     let parsed_filter = if filter_tab {
-        crate::move_filter::MoveFilter::parse(&filter_text)
+        crate::move_filter::MoveFilter::parse_in(&filter_text, notation)
     } else {
         Ok(None)
     };
@@ -196,10 +205,20 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     };
     let filter_reading = match &parsed_filter {
         Err(error) => error.clone(),
-        Ok(Some(filter)) => filter.describe(),
-        Ok(None) => "A square (8D), a word's start (ZO), both (4K OY), a minus for exchanges and passes (- OO), or how many (5)".to_string(),
+        Ok(Some(filter)) => filter.describe(notation),
+        // i18n: what the move filter's box takes; keep the examples in brackets as they are: {square} is a square, as "8D"; {both} a square and a word's start, as "4K OY".
+        Ok(None) => tr!(
+            "A square ({square}), a word's start (ZO), both ({both}), a minus for exchanges and passes (- OO), or how many (5)",
+            square = notation.coordinate("8D"),
+            both = notation.move_text("4K OY")
+        ),
     };
     let filter_error = parsed_filter.is_err();
+    let filter_placeholder = format!(
+        "{}, ZO, {}, - OO, 5",
+        notation.coordinate("8D"),
+        notation.move_text("4K OY")
+    );
     // The plays in the order shown, for ↑ and ↓.
     let order: std::rc::Rc<Vec<usize>> = std::rc::Rc::new(
         tiers
@@ -294,14 +313,21 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let z = confidence_z(settings.shown_margin_confidence());
     let margin = move |error: Option<f64>| -> String {
         match (z, error) {
-            (Some(z), Some(error)) if error > 0.0 => format!("±{:.1}", z * error),
+            (Some(z), Some(error)) if error > 0.0 => {
+                format!("±{}", crate::i18n::decimal(z * error, 1))
+            }
             _ => String::new(),
         }
     };
     let confidence = settings.margin_confidence;
     let margin_title = move |what: &str| -> String {
         if z.is_some() {
-            format!("{what}, ± its margin of error at {confidence}% confidence")
+            // i18n: {what} is a column's name ("Win %"); {confidence} a percentage, "95%".
+            tr!(
+                "{what}, ± its margin of error at {confidence} confidence",
+                what,
+                confidence = crate::i18n::percent(&confidence.to_string())
+            )
         } else {
             what.to_string()
         }
@@ -364,25 +390,27 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 for ply in 0..ply_count {
                     Fragment { key: "s{ply}",
                         if ply_scores {
+                            // i18n: P1S: Ply 1's average Score, {ply} the ply after the play (1, the reply); at most ~4 characters. {whose} is whose turn it is, "The opponent's next turn".
                             ColumnHeading {
                                 column,
                                 columns: columns.clone(),
                                 menu: column_menu,
                                 class: "num col-ply ply-owner-{ply_owner(ply, mover)}",
-                                title: "Ply {ply + 1} average score: {ply_title(ply)}",
+                                title: tr!("Ply {ply} average score: {whose}", ply = ply + 1, whose = ply_title(ply)),
                                 focusable: ply == 0,
-                                "P{ply + 1}S"
+                                {trc!("column heading", "P{ply}S", ply = ply + 1)}
                             }
                         }
                         if ply_bingos {
+                            // i18n: P1B: Ply 1's Bingo percentage, {ply} the ply after the play (1, the reply); at most ~4 characters.
                             ColumnHeading {
                                 column,
                                 columns: columns.clone(),
                                 menu: column_menu,
                                 class: "num col-ply ply-owner-{ply_owner(ply, mover)}",
-                                title: "Ply {ply + 1} bingo percentage: {ply_title(ply)}",
+                                title: tr!("Ply {ply} bingo percentage: {whose}", ply = ply + 1, whose = ply_title(ply)),
                                 focusable: ply == 0 && !ply_scores,
-                                "P{ply + 1}B"
+                                {trc!("column heading", "P{ply}B", ply = ply + 1)}
                             }
                         }
                     }
@@ -390,19 +418,36 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
             };
         }
         let (class, title) = match column {
-            PlayColumn::Rank if rank_leads => ("num col-rank", "Rank"),
-            PlayColumn::Rank => ("num", "Rank"),
-            PlayColumn::Score => ("num col-score", "Score"),
-            PlayColumn::Leave => ("num col-leave", "Leave"),
-            PlayColumn::LeaveValue => ("num col-part", "Leave value: what the tiles kept are worth, with its pool shift, if any"),
-            PlayColumn::Pat => ("num col-part", "PAT: the positional adjustment for what the play opens or blocks on the board"),
-            PlayColumn::RawEquity => ("num col-part", "Raw equity: the score and the leave's own value, without pool shift or PAT"),
-            PlayColumn::Equity => ("num col-equity", "Equity"),
-            PlayColumn::Win => ("num col-win", "Win percentage"),
-            PlayColumn::Utility => ("num col-utility", "Blended utility: win % blended with spread, which the sim ranks the plays by"),
-            PlayColumn::Iterations => ("num col-iters", "Iterations: how many rollouts each play got"),
-            PlayColumn::Play if own_dot => ("own-dot", "Play"),
-            PlayColumn::Play | PlayColumn::Plies => ("", "Play"),
+            PlayColumn::Rank if rank_leads => ("num col-rank", tr!("Rank")),
+            PlayColumn::Rank => ("num", tr!("Rank")),
+            PlayColumn::Score => ("num col-score", trc!("noun", "Score")),
+            PlayColumn::Leave => ("num col-leave", trc!("noun", "Leave")),
+            PlayColumn::LeaveValue => (
+                "num col-part",
+                tr!("Leave value: what the tiles kept are worth, with its pool shift, if any"),
+            ),
+            PlayColumn::Pat => (
+                "num col-part",
+                tr!(
+                    "PAT: the positional adjustment for what the play opens or blocks on the board"
+                ),
+            ),
+            PlayColumn::RawEquity => (
+                "num col-part",
+                tr!("Raw equity: the score and the leave's own value, without pool shift or PAT"),
+            ),
+            PlayColumn::Equity => ("num col-equity", tr!("Equity")),
+            PlayColumn::Win => ("num col-win", tr!("Win percentage")),
+            PlayColumn::Utility => (
+                "num col-utility",
+                tr!("Blended utility: win % blended with spread, which the sim ranks the plays by"),
+            ),
+            PlayColumn::Iterations => (
+                "num col-iters",
+                tr!("Iterations: how many rollouts each play got"),
+            ),
+            PlayColumn::Play if own_dot => ("own-dot", trc!("noun", "Play")),
+            PlayColumn::Play | PlayColumn::Plies => ("", trc!("noun", "Play")),
         };
         let sorts_by = play_sort_of(column);
         rsx! {
@@ -429,13 +474,10 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         }
     };
     // The sim's own plies, which the settings may have changed since.
-    let sim_plies = match if num_plies > 0 {
+    let sim_plies = if num_plies > 0 {
         num_plies as u32
     } else {
         settings.plies
-    } {
-        1 => "1 ply".to_string(),
-        plies => format!("{plies} plies"),
     };
     let reviewing = state.review.read().is_some();
     // A sim that infers the opponent's rack first: until it has iterations,
@@ -452,7 +494,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     // the most any play selected has.
     let sim_to = state.sim_to_target();
     let sim_to_label = short_count(sim_to);
-    let plays = format!("{picked_count} selected");
+    // i18n: how many plays are selected in the list.
+    let plays = trn!("{n} selected", "{n} selected", picked_count);
     // How far the analysis is toward its limit, for the strip to fill: the
     // time limit's share or the iteration limit's, whichever is further;
     // with neither, a plain strip with an accent edge while it runs.
@@ -495,25 +538,26 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     };
     // What the analysis is doing, which its dot says on hover.
     let status_title = if sim.from_book && !sim.running {
-        "From the opening book".to_string()
+        tr!("From the opening book").to_string()
     } else if sim.running && sim.paused && sim.pause_settled {
-        "Paused".to_string()
+        tr!("Paused").to_string()
     } else if sim.running && sim.paused {
-        "Pausing…".to_string()
+        tr!("Pausing…").to_string()
     } else if sim.running {
         match sim.kind {
-            AnalysisKind::Endgame if sim.searched_out => "Solving the other lines…",
-            AnalysisKind::Endgame => "Solving the endgame…",
-            AnalysisKind::Peg => "Solving the PEG…",
-            AnalysisKind::Infer => "Inferring…",
+            AnalysisKind::Endgame if sim.searched_out => tr!("Solving the other lines…"),
+            AnalysisKind::Endgame => tr!("Solving the endgame…"),
+            // i18n: PEG: the pre-endgame.
+            AnalysisKind::Peg => tr!("Solving the PEG…"),
+            AnalysisKind::Infer => tr!("Inferring…"),
             AnalysisKind::Sim if inferring_first => {
-                "Inferring the opponent's rack, then simulating…"
+                tr!("Inferring the opponent's rack, then simulating…")
             }
-            AnalysisKind::Sim => "Simulating…",
+            AnalysisKind::Sim => tr!("Simulating…"),
         }
         .to_string()
     } else {
-        sim.ended.clone().unwrap_or_default()
+        sim.ended_text().unwrap_or_default()
     };
     // The analysis says what it is doing by its dot's color alone, and in
     // words on hover; while it has nothing to list yet, the panel says so
@@ -544,26 +588,28 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         .as_ref()
         .zip(state.position())
         .map(|(record, position)| record.players[1 - position.on_turn].clone())
-        .filter(|name| !name.trim().is_empty())
-        .unwrap_or_else(|| "the opponent".to_string());
+        .filter(|name| !name.trim().is_empty());
     let waiting: Option<(String, String)> = if sim.running && inferring_first {
         Some((
-            format!("Inferring {opponent}'s rack from their last play…"),
+            match opponent {
+                Some(player) => tr!("Inferring {player}'s rack from their last play…", player),
+                None => tr!("Inferring the opponent's rack from their last play…").to_string(),
+            },
             String::new(),
         ))
     } else if sim.running && nothing_yet {
         let text = match sim.kind {
-            AnalysisKind::Endgame => "Solving the endgame…",
-            AnalysisKind::Peg => "Solving the pre-endgame: ranking the plays first…",
-            AnalysisKind::Infer => "Inferring what the last play kept…",
-            AnalysisKind::Sim => "Simulating…",
+            AnalysisKind::Endgame => tr!("Solving the endgame…"),
+            AnalysisKind::Peg => tr!("Solving the pre-endgame: ranking the plays first…"),
+            AnalysisKind::Infer => tr!("Inferring what the last play kept…"),
+            AnalysisKind::Sim => tr!("Simulating…"),
         };
         Some((text.to_string(), String::new()))
     } else if !sim.running && nothing_yet && sim_shown && !sim.from_book {
         sim.ended
-            .clone()
+            .as_deref()
             .filter(|ended| !ended.ends_with("finished"))
-            .map(|ended| (ended, String::new()))
+            .map(|_| (sim.ended_text().unwrap_or_default(), String::new()))
     } else {
         None
     };
@@ -571,7 +617,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     // hover, and a sim's speed.
     let status_chips = status_chips(
         &sim,
-        &sim_plies,
+        sim_plies,
         &lines_progress,
         endgame_clock,
         inferring_first,
@@ -581,7 +627,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let edited_scores = state
         .edited_scores()
         .filter(|_| matches!(tab, EngineTab::Sim | EngineTab::Solve))
-        .map(|[first, second]| format!("Scores {first} – {second}"));
+        // i18n: the scores, edited, that a sim or solve was made with: "Scores 320 – 298".
+        .map(|[first, second]| tr!("Scores {first} – {second}", first, second));
     // With the belief network on, a sim says which inference drew the
     // opponent's racks: the network, or MAGPIE's own when it wasn't used.
     let inferred_by = (tab == EngineTab::Sim && sim.kind == AnalysisKind::Sim && sim.infers && settings.infer_belief
@@ -590,16 +637,19 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         .flatten()
         .map(|inference| match (inference.by_belief(), inference.fallback) {
             (true, _) => (
-                "Belief network".to_string(),
-                format!("The opponent's racks were drawn from {}", crate::belief::BELIEF_CREDIT),
+                tr!("Belief network").to_string(),
+                // i18n: {network} is "Zeroberry's belief network: …".
+                tr!("The opponent's racks were drawn from {network}", network = crate::belief::belief_credit()),
             ),
             (false, Some(reason)) => (
-                "MAGPIE inference".to_string(),
-                format!("The belief network wasn't used ({reason}): the opponent's racks were drawn from MAGPIE's own inference"),
+                // i18n: a label: MAGPIE's own inference, not the belief network, drew the racks.
+                tr!("MAGPIE inference").to_string(),
+                tr!("The belief network wasn't used ({reason}): the opponent's racks were drawn from MAGPIE's own inference", reason),
             ),
             (false, None) => (
-                "MAGPIE inference".to_string(),
-                "The opponent's racks were drawn from MAGPIE's own inference".to_string(),
+                // i18n: a label: MAGPIE's own inference, not the belief network, drew the racks.
+                tr!("MAGPIE inference").to_string(),
+                tr!("The opponent's racks were drawn from MAGPIE's own inference").to_string(),
             ),
         });
     let status_strip = rsx! {
@@ -616,13 +666,13 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 span { class: "status-dot {dot}", title: "{status_title}", "aria-hidden": "true" }
                 span { class: "visually-hidden", "{status_title}" }
                 if sim.from_book && !sim.running {
-                    span { class: "status-stats muted small", "Results from opening book simulations" }
+                    span { class: "status-stats muted small", {tr!("Results from opening book simulations")} }
                 } else {
                     span { class: "status-stats small",
                         if let Some(label) = &edited_scores {
                             span {
                                 class: "stat-chip edited-scores",
-                                title: "Made with edited scores, not the game's",
+                                title: tr!("Made with edited scores, not the game's"),
                                 "{label}"
                             }
                         }
@@ -649,47 +699,47 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 }
                 if sim.from_book && !sim.running && sim.kind == AnalysisKind::Sim {
                     button {
-                        title: "Simulate this position as any other, rather than show the opening book's results",
+                        title: tr!("Simulate this position as any other, rather than show the opening book's results"),
                         onclick: move |_| state.simulate_without_book(),
-                        "Simulate instead"
+                        {tr!("Simulate instead")}
                     }
                 }
                 if can_continue && sim.left_paused {
                     button {
                         class: "primary",
-                        title: "Carry the sim on from where it was when you went to another game, adding to these results",
+                        title: tr!("Carry the sim on from where it was when you went to another game, adding to these results"),
                         onclick: move |_| state.continue_paused_sim(),
-                        "Continue"
+                        {trc!("verb", "Continue")}
                     }
                 }
                 if can_continue {
                     button {
-                        title: "Sim again from the start, with the settings below, dropping these results",
+                        title: tr!("Sim again from the start, with the settings below, dropping these results"),
                         onclick: move |_| state.simulate(),
-                        "Rerun"
+                        {tr!("Rerun")}
                     }
                 }
                 if !sim.running && matches!(tab, EngineTab::Infer | EngineTab::Solve) {
                     button {
                         disabled: !state.can_start_tab(tab),
-                        title: "Run this analysis again, with the settings below",
+                        title: tr!("Run this analysis again, with the settings below"),
                         onclick: move |_| state.start_tab(tab),
-                        "Run again"
+                        {tr!("Run again")}
                     }
                 }
                 if can_resume {
                     button {
-                        title: "Carry the solve on from where it stopped, for another time limit",
+                        title: tr!("Carry the solve on from where it stopped, for another time limit"),
                         onclick: move |_| state.resume_pre_endgame(),
-                        "Resume solve"
+                        {tr!("Resume solve")}
                     }
                 }
                 // Analyze game's search can be stopped, not paused.
                 if sim.running && !reviewing {
                     button {
                         class: "icon-button",
-                        "aria-label": if sim.paused { "Resume" } else { "Pause" },
-                        title: if sim.paused { "Resume: carry on from the same results" } else { "Pause in place; Resume carries on from the same results" },
+                        "aria-label": if sim.paused { trc!("verb", "Resume") } else { trc!("verb", "Pause") },
+                        title: if sim.paused { tr!("Resume: carry on from the same results") } else { tr!("Pause in place; Resume carries on from the same results") },
                         onclick: move |_| state.toggle_pause(),
                         svg { view_box: "0 0 24 24", "aria-hidden": "true",
                             if sim.paused {
@@ -704,8 +754,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 if sim.running {
                     button {
                         class: "icon-button",
-                        "aria-label": if reviewing { "Stop this turn's search" } else { "Stop" },
-                        title: if reviewing { "Stop this turn's search: what it found is the turn's analysis, and Analyze game goes on with the next turn" } else { "Stop" },
+                        "aria-label": if reviewing { tr!("Stop this turn's search") } else { trc!("verb", "Stop") },
+                        title: if reviewing { tr!("Stop this turn's search: what it found is the turn's analysis, and Analyze game goes on with the next turn") } else { trc!("verb", "Stop") },
                         onclick: move |_| state.stop(),
                         svg { view_box: "0 0 24 24", "aria-hidden": "true",
                             rect { x: "6", y: "6", width: "12", height: "12", rx: "2" }
@@ -719,7 +769,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 .filter(|inferred| sim.limit_seconds > 0 && *inferred >= sim.limit_seconds as f64)
             {
                 div { class: "status-note muted small", role: "status",
-                    "Inference took {inferred:.1} s, past the {sim.limit_seconds} s limit, so the sim had only a moment."
+                    {tr!(
+                        "Inference took {seconds} s, past the {limit} s limit, so the sim had only a moment.",
+                        seconds = crate::i18n::decimal(inferred, 1),
+                        limit = sim.limit_seconds
+                    )}
                 }
             }
         }
@@ -746,18 +800,18 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         }
         if filter_open {
             div { class: "move-filter", role: "search",
-                label { r#for: "move-filter", class: "small muted", "Filter" }
+                label { r#for: "move-filter", class: "small muted", {trc!("noun", "Filter")} }
                 input {
                     id: "move-filter",
                     class: if filter_error { "mono invalid" } else { "mono" },
                     r#type: "text",
                     value: "{filter_text}",
-                    placeholder: "8D, ZO, 4K OY, - OO, 5",
+                    placeholder: "{filter_placeholder}",
                     spellcheck: "false",
                     autocomplete: "off",
                     "aria-invalid": if filter_error { "true" } else { "false" },
                     "aria-describedby": "move-filter-reading",
-                    title: "Filter the list as the command line's move display does: Escape clears it, ↓ goes to the plays",
+                    title: tr!("Filter the list as the command line's move display does: Escape clears it, ↓ goes to the plays"),
                     oninput: move |event| {
                         let mut text = state.move_filter;
                         text.set(event.value());
@@ -782,13 +836,14 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                     },
                 }
                 if active_filter.is_some() {
-                    span { class: "filter-count small", "{filter_kept} of {choices.len()} plays" }
+                    // i18n: the plays the move filter keeps, of all.
+                    span { class: "filter-count small", {trn!("{kept} of {n} play", "{kept} of {n} plays", choices.len(), kept = filter_kept)} }
                 }
                 button {
                     class: "quiet small",
-                    title: "Clear the filter and hide it (Escape)",
+                    title: tr!("Clear the filter and hide it (Escape)"),
                     onclick: move |_| state.close_filter(),
-                    "Clear"
+                    {trc!("verb", "Clear")}
                 }
                 span {
                     id: "move-filter-reading",
@@ -828,28 +883,30 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                     thead {
                         tr {
                             if pre_endgame {
-                                SortHeader { label: "#", column: PegSort::Rank, sort: peg_sort, class: "num col-rank", title: "Rank, tiered solve depth", no_arrow: true }
-                                SortHeader { label: "Play", column: PegSort::Play, sort: peg_sort, class: "", title: "", no_arrow: true }
-                                SortHeader { label: "Score", column: PegSort::Score, sort: peg_sort, class: "num col-score", title: "", high_first: true, no_arrow: true }
-                                SortHeader { label: "Win %", column: PegSort::Win, sort: peg_sort, class: "num", title: "", high_first: true, no_arrow: true }
+                                SortHeader { label: "#", column: PegSort::Rank, sort: peg_sort, class: "num col-rank", title: tr!("Rank, tiered solve depth"), no_arrow: true }
+                                SortHeader { label: trc!("noun", "Play"), column: PegSort::Play, sort: peg_sort, class: "", title: "", no_arrow: true }
+                                SortHeader { label: trc!("noun", "Score"), column: PegSort::Score, sort: peg_sort, class: "num col-score", title: "", high_first: true, no_arrow: true }
+                                SortHeader { label: tr!("Win %"), column: PegSort::Win, sort: peg_sort, class: "num", title: "", high_first: true, no_arrow: true }
                                 if peg_spreads {
-                                    SortHeader { label: "Spread", column: PegSort::Spread, sort: peg_sort, class: "num", title: "Average spread over the draw orders", high_first: true, no_arrow: true }
+                                    SortHeader { label: tr!("Spread"), column: PegSort::Spread, sort: peg_sort, class: "num", title: tr!("Average spread over the draw orders"), high_first: true, no_arrow: true }
                                 }
-                                th { class: "wtl-col", title: "Draw orders won, tied, and lost", "W–T–L" }
+                                // i18n: W–T–L: the draw orders won, tied and lost; keep it about this short.
+                                th { class: "wtl-col", title: tr!("Draw orders won, tied, and lost"), {trc!("column heading", "W–T–L")} }
                             } else if fixed_table {
                                 if threats_tab {
-                                    th { class: "num col-rank", title: "Rank", "#" }
+                                    th { class: "num col-rank", title: tr!("Rank"), "#" }
                                 } else {
-                                    th { class: "col-status", "aria-label": "Solved", title: "Whether each line is solved" }
+                                    th { class: "col-status", "aria-label": tr!("Solved"), title: tr!("Whether each line is solved") }
                                 }
-                                th { "Play" }
-                                th { class: "num col-score", "Score" }
+                                th { {trc!("noun", "Play")} }
+                                th { class: "num col-score", {trc!("noun", "Score")} }
                                 if solved {
-                                    th { class: "num", title: "The spread for the player to move at the end of the line", "Spread" }
-                                    th { class: "num", title: "The points of spread the player to move gains by the end of the line", "Value" }
-                                    th { class: "num", title: "How many moves deep the search that valued the line went", "Depth" }
+                                    th { class: "num", title: tr!("The spread for the player to move at the end of the line"), {tr!("Spread")} }
+                                    th { class: "num", title: tr!("The points of spread the player to move gains by the end of the line"), {tr!("Value")} }
+                                    th { class: "num", title: tr!("How many moves deep the search that valued the line went"), {tr!("Depth")} }
                                     if line_cols > 0 {
-                                        th { colspan: "{line_cols}", title: "The best replies, one move a column", "Line" }
+                                        // i18n: an endgame's line of play: the best replies after the play.
+                                        th { colspan: "{line_cols}", title: tr!("The best replies, one move a column"), {trc!("line of play", "Line")} }
                                     }
                                 }
                             } else {
@@ -959,7 +1016,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         td { class: if rank_leads || fixed_table { "num muted rank-cell lead-cell" } else { "num muted rank-cell" },
                                             "{rank_cell}"
                                             if played && (rank_leads || fixed_table) {
-                                                span { class: "played-dot", title: "The move played", "aria-label": "Played" }
+                                                span { class: "played-dot", title: tr!("The move played"), "aria-label": tr!("Played") }
                                             }
                                         }
                                     },
@@ -971,18 +1028,20 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 }
                                                 // With no rank column, the dot is the play's.
                                                 if played && own_dot {
-                                                    span { class: "played-dot", title: "The move played", "aria-label": "Played" }
+                                                    span { class: "played-dot", title: tr!("The move played"), "aria-label": tr!("Played") }
                                                 }
                                                 span { class: "play-text",
-                                                    "{choice.mv.text}"
+                                                    "{notation.move_text(&choice.mv.text)}"
                                                     if !phonies_unmarked && state.is_phony(&choice.mv.ucgi) {
-                                                        span { class: "phony-mark", title: "This play forms a word not in {lexicon}", "*" }
+                                                        // i18n: {lexicon} is a word list's name, CSW24.
+                                                        span { class: "phony-mark", title: tr!("This play forms a word not in {lexicon}", lexicon), "*" }
                                                     }
                                                     if challenged_off {
                                                         span {
                                                             class: "off-chip small",
-                                                            title: "Challenged off",
-                                                            "off"
+                                                            title: tr!("Challenged off"),
+                                                            // i18n: a chip on a play challenged off (a phony taken back); keep it short.
+                                                            {tr!("off")}
                                                         }
                                                     }
                                                 }
@@ -1002,45 +1061,45 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                     },
                                     PlayColumn::LeaveValue => rsx! {
                                         td { class: "num col-part",
-                                            if let Some(value) = choice.mv.leave_value { "{value:+.1}" }
+                                            if let Some(value) = choice.mv.leave_value { {crate::i18n::number_text(&format!("{value:+.1}"))} }
                                         }
                                     },
                                     PlayColumn::Pat => rsx! {
                                         td { class: "num col-part",
-                                            if let Some(pat) = choice.mv.pat { "{pat:+.1}" }
+                                            if let Some(pat) = choice.mv.pat { {crate::i18n::number_text(&format!("{pat:+.1}"))} }
                                         }
                                     },
                                     PlayColumn::RawEquity => rsx! {
                                         td { class: "num col-part",
-                                            if let Some(raw) = choice.mv.raw_equity { "{raw + f64::from(bonus):.1}" }
+                                            if let Some(raw) = choice.mv.raw_equity { {crate::i18n::decimal(raw + f64::from(bonus), 1)} }
                                         }
                                     },
                                     PlayColumn::Equity => rsx! {
-                                        td { class: "num", title: if choice.sim_equity.is_some() { margin_title("Sim equity") } else { String::new() },
-                                            "{valuation:.1}"
+                                        td { class: "num", title: if choice.sim_equity.is_some() { margin_title(tr!("Sim equity")) } else { String::new() },
+                                            {crate::i18n::decimal(valuation, 1)}
                                             if choice.sim_equity.is_some() {
                                                 small { class: "margin", "{margin(choice.equity_error)}" }
                                             }
                                         }
                                     },
                                     PlayColumn::Win => rsx! {
-                                        td { class: "num strong", title: if choice.win_pct.is_some() { margin_title("Win %") } else { String::new() },
-                                            if let Some(win) = choice.win_pct { "{win:.2}%" }
+                                        td { class: "num strong", title: if choice.win_pct.is_some() { margin_title(tr!("Win %")) } else { String::new() },
+                                            if let Some(win) = choice.win_pct { {format!("{}%", crate::i18n::decimal(win, 2))} }
                                             if choice.win_pct.is_some() {
                                                 small { class: "margin", "{margin(choice.win_error)}" }
                                             }
                                         }
                                     },
                                     PlayColumn::Utility => rsx! {
-                                        td { class: "num", title: margin_title("Blended utility"),
-                                            if let Some(utility) = choice.utility { "{utility:.2}" }
+                                        td { class: "num", title: margin_title(tr!("Blended utility")),
+                                            if let Some(utility) = choice.utility { {crate::i18n::decimal(utility, 2)} }
                                             if choice.utility.is_some() {
                                                 small { class: "margin", "{margin(choice.utility_error)}" }
                                             }
                                         }
                                     },
                                     PlayColumn::Iterations => rsx! {
-                                        td { class: "num muted iters", title: "{choice.rollouts} iterations", "{short_count(choice.rollouts)}" }
+                                        td { class: "num muted iters", title: trn!("{n} iteration", "{n} iterations", choice.rollouts), "{short_count(choice.rollouts)}" }
                                     },
                                     PlayColumn::Plies => rsx! {
                                         for ply in 0..ply_count {
@@ -1049,17 +1108,17 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 rsx! {
                                                     Fragment { key: "s{ply}",
                                                         if ply_scores {
-                                                            td { class: "num ply", title: margin_title("Average score"),
+                                                            td { class: "num ply", title: margin_title(tr!("Average score")),
                                                                 if let Some(stat) = stat {
-                                                                    "{stat.score:.1}"
+                                                                    {crate::i18n::decimal(stat.score, 1)}
                                                                     small { class: "margin", "{margin(Some(stat.score_error))}" }
                                                                 }
                                                             }
                                                         }
                                                         if ply_bingos {
-                                                            td { class: "num muted ply", title: margin_title("Bingo percentage"),
+                                                            td { class: "num muted ply", title: margin_title(tr!("Bingo percentage")),
                                                                 if let Some(stat) = stat {
-                                                                    "{stat.bingo:.1}%"
+                                                                    {format!("{}%", crate::i18n::decimal(stat.bingo, 1))}
                                                                     small { class: "margin", "{margin(Some(stat.bingo_error))}" }
                                                                 }
                                                             }
@@ -1202,7 +1261,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         },
                                         ondoubleclick: move |_| {
                                             state.clear_draft();
-                                            move_text.set(ucgi.clone());
+                                            // In the box as it is read back:
+                                            // in the notation shown.
+                                            move_text.set(notation.move_text(&ucgi));
                                         },
                                         // In the tables with columns of their own, the rank
                                         // or an endgame line's state, and between it and the
@@ -1220,19 +1281,19 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                         span {
                                                             class: if sim.paused { "solving paused" } else { "solving" },
                                                             title: "{provisional_title}",
-                                                            "aria-label": "Still being solved",
+                                                            "aria-label": tr!("Still being solved"),
                                                         }
                                                     },
                                                     Some(true) => rsx! {
-                                                        span { class: "unsolved-mark", title: "Not solved: the search stopped first", "aria-label": "Not solved", "○" }
+                                                        span { class: "unsolved-mark", title: tr!("Not solved: the search stopped first"), "aria-label": tr!("Not solved"), "○" }
                                                     },
                                                     Some(false) => rsx! {
-                                                        span { class: "solved-mark", title: "Solved", "aria-label": "Solved", "✓" }
+                                                        span { class: "solved-mark", title: tr!("Solved"), "aria-label": tr!("Solved"), "✓" }
                                                     },
                                                     None => rsx! {},
                                                 }
                                                 if played {
-                                                    span { class: "played-dot", title: "The move played", "aria-label": "Played" }
+                                                    span { class: "played-dot", title: tr!("The move played"), "aria-label": tr!("Played") }
                                                 }
                                             }
                                         }
@@ -1242,17 +1303,17 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         }
                                         if let Some(peg) = &choice.peg {
                                             td { class: "num strong",
-                                                title: if peg.cut { "Cut short: this value is the maximum this play could win" } else { "" },
+                                                title: if peg.cut { tr!("Cut short: this value is the maximum this play could win") } else { "" },
                                                 match choice.win_pct {
-                                                    Some(win) if peg.cut => format!("≤{win:.2}%"),
-                                                    Some(win) => format!("{win:.2}%"),
+                                                    Some(win) if peg.cut => format!("≤{}%", crate::i18n::decimal(win, 2)),
+                                                    Some(win) => format!("{}%", crate::i18n::decimal(win, 2)),
                                                     None => "…".to_string(),
                                                 }
                                             }
                                             if peg_spreads {
                                                 match peg.spread {
                                                     Some(spread) => rsx! {
-                                                        td { class: "num", "{spread:+.1}" }
+                                                        td { class: "num", {crate::i18n::number_text(&format!("{spread:+.1}"))} }
                                                     },
                                                     None => rsx! {
                                                         td { class: "num" }
@@ -1262,7 +1323,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                             td { class: "wtl mono", "{peg.record}" }
                                         } else if let Some(endgame) = &choice.endgame {
                                             {
-                                                let cells = if line_cols > 0 { line_cells(endgame) } else { Vec::new() };
+                                                let cells = if line_cols > 0 { line_cells(endgame, notation) } else { Vec::new() };
                                                 let padding = line_cols.saturating_sub(cells.len());
                                                 rsx! {
                                                     td {
@@ -1281,7 +1342,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                         td {
                                                             key: "c{cell_index}",
                                                             class: if beyond { "mono small line-move beyond" } else { "mono small line-move" },
-                                                            title: if beyond { "Past the exact search: a greedy playout" } else { "" },
+                                                            title: if beyond { tr!("Past the exact search: a greedy playout") } else { "" },
                                                             "{text}"
                                                         }
                                                     }
@@ -1306,22 +1367,24 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 div { class: "ply-detail", style: "--plies: {num_plies};",
                                                     span { class: "muted ply-head" }
                                                     for ply in 0..num_plies {
-                                                        span { key: "h{ply}", class: "ply-head num ply-owner-{ply_owner(ply, mover)}", title: "Ply {ply + 1}: {ply_title(ply)}", "P{ply + 1}" }
+                                                        // i18n: P1: Ply 1, the first ply after the play (the reply); at most ~3 characters. {whose} is whose turn it is, "Your next turn".
+                                                        span { key: "h{ply}", class: "ply-head num ply-owner-{ply_owner(ply, mover)}", title: tr!("Ply {ply}: {whose}", ply = ply + 1, whose = ply_title(ply)), {trc!("column heading", "P{ply}", ply = ply + 1)} }
                                                     }
-                                                    span { class: "muted ply-label", "Score" }
+                                                    span { class: "muted ply-label", {trc!("noun", "Score")} }
                                                     for ply in 0..num_plies {
-                                                        span { key: "s{ply}", class: "num", title: "Ply {ply + 1}: {ply_title(ply)}, average score",
+                                                        span { key: "s{ply}", class: "num", title: tr!("Ply {ply}: {whose}, average score", ply = ply + 1, whose = ply_title(ply)),
                                                             if let Some(stat) = choice.plies.get(ply) {
-                                                                "{stat.score:.1}"
+                                                                {crate::i18n::decimal(stat.score, 1)}
                                                                 small { class: "margin", "{margin(Some(stat.score_error))}" }
                                                             }
                                                         }
                                                     }
-                                                    span { class: "muted ply-label", "Bingo" }
+                                                    // i18n: a bingo: a play of all seven tiles of a rack.
+                                                    span { class: "muted ply-label", {tr!("Bingo")} }
                                                     for ply in 0..num_plies {
-                                                        span { key: "b{ply}", class: "num muted", title: "Ply {ply + 1}: {ply_title(ply)}, average bingo percentage",
+                                                        span { key: "b{ply}", class: "num muted", title: tr!("Ply {ply}: {whose}, average bingo percentage", ply = ply + 1, whose = ply_title(ply)),
                                                             if let Some(stat) = choice.plies.get(ply) {
-                                                                "{stat.bingo:.1}%"
+                                                                {format!("{}%", crate::i18n::decimal(stat.bingo, 1))}
                                                                 small { class: "margin", "{margin(Some(stat.bingo_error))}" }
                                                             }
                                                         }
@@ -1355,55 +1418,62 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         }
         if active_filter.is_some() && filter_kept == 0 && !choices.is_empty() {
             p { class: "filter-empty muted small", role: "status",
-                "No play matches the filter. Clear it to see them all."
+                {tr!("No play matches the filter. Clear it to see them all.")}
             }
         }
         // The plays picked, and what can be done with them.
         if pick_tab && picked_count > 0 {
-            div { class: "picked-bar", role: "toolbar", "aria-label": "Selected plays",
+            div { class: "picked-bar", role: "toolbar", "aria-label": tr!("Selected plays"),
                 span { class: "strong grow", "{plays}" }
                 if let Some(ucgi) = lone_pick.clone() {
                     button {
                         class: "primary",
-                        title: crate::shortcuts::keys_in_text("Commit this play at this turn (Enter on the play, or Ctrl+Enter)"),
+                        title: crate::shortcuts::keys_in_text(tr!("Commit this play at this turn (Enter on the play, or Ctrl+Enter)")),
                         onclick: move |_| {
                             state.clear_draft();
                             move_text.set(String::new());
                             state.commit_move(ucgi.clone());
                         },
-                        "Commit"
+                        // i18n: a button: plays the play selected at this turn.
+                        {trc!("verb", "Commit")}
                     }
                 }
                 if offers_sim && tab == EngineTab::Sim {
                     button {
                         disabled: !can_sim,
-                        title: "Sim each play selected until it has {sim_to} iterations, adding to its statistics; plays that have them already stay as they are (Settings ▸ Simulation ▸ Sim selected plays to)",
+                        title: tr!(
+                            "Sim each play selected until it has {iterations} iterations, adding to its statistics; plays that have them already stay as they are (Settings ▸ Simulation ▸ Sim selected plays to)",
+                            iterations = crate::i18n::count(sim_to)
+                        ),
                         onclick: move |_| state.sim_picked(),
-                        "Sim to {sim_to_label}"
+                        // i18n: a button: sims the plays selected to this many iterations, shortened: "Sim to 10k".
+                        {tr!("Sim to {iterations}", iterations = sim_to_label)}
                     }
                 } else if offers_sim {
                     button {
                         disabled: !can_sim,
-                        title: "A new sim of just these plays",
+                        title: tr!("A new sim of just these plays"),
                         onclick: move |_| state.sim_picked(),
-                        "Sim"
+                        {trc!("verb", "Sim")}
                     }
                 }
                 match solve_kind {
                     Some(AnalysisKind::Endgame) => rsx! {
                         button {
                             disabled: !can_solve,
-                            title: "Solve the endgame over just these plays",
+                            title: tr!("Solve the endgame over just these plays"),
                             onclick: move |_| state.solve_picked(),
-                            "Endgame"
+                            // i18n: a button: solves the endgame over the plays selected.
+                            {trc!("button", "Endgame")}
                         }
                     },
                     Some(_) => rsx! {
                         button {
                             disabled: !can_solve,
-                            title: "Solve the pre-endgame over just these plays",
+                            title: tr!("Solve the pre-endgame over just these plays"),
                             onclick: move |_| state.solve_picked(),
-                            "PEG"
+                            // i18n: a button: solves the pre-endgame (PEG) over the plays selected.
+                            {trc!("button", "PEG")}
                         }
                     },
                     None => rsx! {},
@@ -1411,17 +1481,17 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 if moves_tab {
                     button {
                         disabled: !can_remove,
-                        title: "Take them out of the list (Delete)",
+                        title: tr!("Take them out of the list (Delete)"),
                         onclick: move |_| state.remove_picked(),
-                        "Remove"
+                        {tr!("Remove")}
                     }
                 }
                 if moves_tab || solve_tab {
                     button {
                         class: "quiet",
-                        title: "Deselect them all",
+                        title: tr!("Deselect them all"),
                         onclick: move |_| state.clear_picks(),
-                        "Clear"
+                        {trc!("verb", "Clear")}
                     }
                 }
             }
@@ -1637,17 +1707,17 @@ fn step_to_play(state: AppState, index: usize) {
 struct StatChip {
     lead: &'static str,
     value: String,
-    unit: &'static str,
+    unit: String,
     short_unit: &'static str,
     title: String,
 }
 
 impl StatChip {
-    fn new(value: String, unit: &'static str, short_unit: &'static str) -> StatChip {
+    fn new(value: String, unit: impl Into<String>, short_unit: &'static str) -> StatChip {
         StatChip {
             lead: "",
             value,
-            unit,
+            unit: unit.into(),
             short_unit,
             title: String::new(),
         }
@@ -1662,17 +1732,19 @@ impl StatChip {
     }
 
     fn seconds(seconds: f64) -> StatChip {
-        StatChip::new(format!("{seconds:.1}"), "s", "s")
+        // i18n: the unit of a time in seconds, after the number: "2.5 s".
+        let unit = trc!("unit", "s");
+        StatChip::new(crate::i18n::decimal(seconds, 1), unit, unit)
     }
 }
 
 /// What a pre-endgame solve's stages are, for its stage chip.
-const PEG_STAGES_ABOUT: &str = "The solve goes in stages: the first ranks every play, and each stage after solves the plays the one before ranked best, a ply deeper, so the count of plays starts again at each stage, often with fewer plays";
+const PEG_STAGES_ABOUT: &str = n!("The solve goes in stages: the first ranks every play, and each stage after solves the plays the one before ranked best, a ply deeper, so the count of plays starts again at each stage, often with fewer plays");
 
 /// The status strip's figures for the analysis `sim` shows.
 fn status_chips(
     sim: &crate::state::SimStatus,
-    sim_plies: &str,
+    sim_plies: u32,
     lines_progress: &str,
     endgame_clock: f64,
     inferring_first: bool,
@@ -1680,71 +1752,103 @@ fn status_chips(
     match sim.kind {
         AnalysisKind::Infer => vec![StatChip::seconds(sim.seconds)],
         AnalysisKind::Peg if sim.searched_out => {
-            vec![StatChip::words("Solved"), StatChip::seconds(sim.seconds)]
+            vec![
+                StatChip::words(tr!("Solved")),
+                StatChip::seconds(sim.seconds),
+            ]
         }
         AnalysisKind::Peg if sim.stage <= 0 => vec![
-            StatChip::words("Ranking the plays"),
+            StatChip::words(tr!("Ranking the plays")),
             StatChip::seconds(sim.seconds),
         ],
         // The plays count is the stage's: each stage solves the plays the
         // one before ranked best, a ply deeper, so it starts again (often
         // with fewer plays) at each, which the chips say as one.
         AnalysisKind::Peg => vec![
+            // i18n: a pre-endgame solve's chip, "stage 2: 5 of 12 plays": the word before the figures.
             StatChip {
-                lead: "stage",
-                title: PEG_STAGES_ABOUT.to_string(),
+                lead: tr!("stage"),
+                title: crate::i18n::text(PEG_STAGES_ABOUT).to_string(),
                 ..StatChip::new(
-                    format!("{}: {} of {}", sim.stage, sim.completed, sim.total),
-                    "plays",
-                    "pl",
+                    // i18n: a pre-endgame solve's stage, and its plays solved of all.
+                    tr!(
+                        "{stage}: {done} of {total}",
+                        stage = sim.stage,
+                        done = sim.completed,
+                        total = sim.total
+                    ),
+                    // i18n: the unit after a pre-endgame stage's count of plays, and that unit shortened for a narrow panel ("pl").
+                    trc!("unit", "plays"),
+                    trc!("unit", "pl"),
                 )
             },
-            StatChip::new(sim.depth.to_string(), "deep", "dp"),
+            // i18n: a chip, "3 deep": how deep, in plies, the solve searches; shortened "dp" in a narrow panel.
+            StatChip::new(
+                sim.depth.to_string(),
+                trc!("unit", "deep"),
+                trc!("unit", "dp"),
+            ),
             StatChip::seconds(sim.seconds),
         ],
         AnalysisKind::Endgame if sim.searched_out && sim.running => vec![
+            // i18n: a chip: the endgame's best line was found in this many seconds, "best line in 2.5 s".
             StatChip {
-                lead: "best line in",
+                lead: tr!("best line in"),
                 ..StatChip::seconds(sim.seconds)
             },
             StatChip {
                 title: lines_progress.to_string(),
                 ..StatChip::new(lines_progress.to_string(), "", "")
             },
-            StatChip::new(format!("{:.0}", sim.elapsed), "s", "s"),
+            StatChip::new(
+                format!("{:.0}", sim.elapsed),
+                trc!("unit", "s"),
+                trc!("unit", "s"),
+            ),
         ],
         AnalysisKind::Endgame if sim.searched_out => vec![
-            StatChip::words("Searched to the end"),
+            StatChip::words(tr!("Searched to the end")),
             StatChip::seconds(endgame_clock),
         ],
         AnalysisKind::Endgame if sim.depth > 0 => vec![
-            StatChip::new(sim.depth.to_string(), "depth", "dp"),
+            // i18n: a chip, "depth 7": the depth, in plies, the endgame search is at.
+            StatChip::new(
+                sim.depth.to_string(),
+                trc!("unit", "depth"),
+                trc!("unit", "dp"),
+            ),
             StatChip::seconds(endgame_clock),
         ],
         AnalysisKind::Endgame => vec![
-            StatChip::words("Starting"),
+            StatChip::words(tr!("Starting")),
             StatChip::seconds(endgame_clock),
         ],
         AnalysisKind::Sim if inferring_first => vec![StatChip::seconds(sim.seconds)],
         AnalysisKind::Sim => {
-            let (plies, _) = sim_plies.split_once(' ').unwrap_or((sim_plies, ""));
             let mut chips = vec![
+                // i18n: the unit after a sim's count of plies (and shortened, "pl", in a narrow panel): "2 plies".
                 StatChip::new(
-                    plies.to_string(),
-                    if plies == "1" { "ply" } else { "plies" },
-                    "pl",
+                    sim_plies.to_string(),
+                    trn!("ply", "plies", sim_plies),
+                    trc!("unit", "pl"),
                 ),
+                // i18n: "it": iterations, after their count, "16.2k it".
                 StatChip {
-                    title: format!("{} iterations", sim.iterations),
-                    ..StatChip::new(short_count(sim.iterations), "it", "it")
+                    title: trn!("{n} iteration", "{n} iterations", sim.iterations),
+                    ..StatChip::new(
+                        short_count(sim.iterations),
+                        trc!("unit", "it"),
+                        trc!("unit", "it"),
+                    )
                 },
                 StatChip::seconds(sim.seconds),
             ];
             if sim.seconds >= 0.5 && sim.iterations > 0 {
                 let rate = (sim.iterations as f64 / sim.seconds).round() as u64;
                 chips.push(StatChip {
-                    title: format!("{rate} iterations a second"),
-                    ..StatChip::new(short_count(rate), "/s", "/s")
+                    title: trn!("{n} iteration a second", "{n} iterations a second", rate),
+                    // i18n: a rate, a second: "1.2k /s".
+                    ..StatChip::new(short_count(rate), trc!("unit", "/s"), trc!("unit", "/s"))
                 });
             }
             chips
@@ -1756,7 +1860,8 @@ fn short_count(count: u64) -> String {
     // A round count without its ".0": 10k, not 10.0k.
     let tenths = |value: f64, unit: &str| {
         let text = format!("{value:.1}");
-        format!("{}{unit}", text.strip_suffix(".0").unwrap_or(&text))
+        let text = text.strip_suffix(".0").unwrap_or(&text);
+        format!("{}{unit}", crate::i18n::number_text(text))
     };
     match count {
         0..=9_999 => count.to_string(),
@@ -1777,18 +1882,18 @@ pub(crate) fn ply_owner(ply: usize, mover: usize) -> usize {
 
 /// A ply's column title, in words.
 pub(crate) fn ply_title(ply: usize) -> String {
-    let who = if ply.is_multiple_of(2) {
-        "The opponent's"
-    } else {
-        "Your"
-    };
-    let turn = match ply / 2 {
-        0 => "next turn".to_string(),
-        1 => "second turn".to_string(),
-        2 => "third turn".to_string(),
-        later => format!("turn {}", later + 1),
-    };
-    format!("{who} {turn}")
+    let opponent = ply.is_multiple_of(2);
+    match (opponent, ply / 2) {
+        (true, 0) => tr!("The opponent's next turn").to_string(),
+        (false, 0) => tr!("Your next turn").to_string(),
+        (true, 1) => tr!("The opponent's second turn").to_string(),
+        (false, 1) => tr!("Your second turn").to_string(),
+        (true, 2) => tr!("The opponent's third turn").to_string(),
+        (false, 2) => tr!("Your third turn").to_string(),
+        // i18n: {turn} counts the player's turns after the play: 4 for the fourth.
+        (true, later) => tr!("The opponent's turn {turn}", turn = later + 1),
+        (false, later) => tr!("Your turn {turn}", turn = later + 1),
+    }
 }
 
 /// What can be done with the plays picked, at the pointer.
@@ -1814,16 +1919,16 @@ fn PicksMenu(
 ) -> Element {
     let mut move_text = use_context::<AppState>().move_text;
     let state = use_context::<AppState>();
-    let plays = if count == 1 {
-        "play".to_string()
-    } else {
-        format!("{count} plays")
-    };
     let sim_label = if tab == EngineTab::Sim {
-        let iterations = state.sim_to_target();
-        format!("Sim the {plays} selected to {iterations} iterations each")
+        let iterations = crate::i18n::count(state.sim_to_target());
+        trn!(
+            "Sim the play selected to {iterations} iterations each",
+            "Sim the {n} plays selected to {iterations} iterations each",
+            count,
+            iterations
+        )
     } else {
-        format!("Sim the {plays} selected")
+        trn!("Sim the play selected", "Sim the {n} plays selected", count)
     };
     rsx! {
         div {
@@ -1837,7 +1942,7 @@ fn PicksMenu(
         div {
             class: "menu-list context-menu",
             role: "menu",
-            "aria-label": "Selected plays",
+            "aria-label": tr!("Selected plays"),
             tabindex: "-1",
             style: "left: min({x}px, calc(100vw - 300px)); top: min({y}px, calc(100vh - 140px));",
             onmounted: move |element| async move {
@@ -1852,7 +1957,7 @@ fn PicksMenu(
             // The play's challenge bonuses, which stay open as they step.
             if let Some((bonus_ucgi, count)) = bonus.filter(|_| bonus_points > 0) {
                 div { class: "menu-bonus",
-                    span { "Challenge bonus" }
+                    span { {tr!("Challenge bonus")} }
                     BonusSteps {
                         total: count * bonus_points,
                         step: bonus_points,
@@ -1871,7 +1976,7 @@ fn PicksMenu(
                         move_text.set(String::new());
                         state.commit_move(ucgi.clone());
                     },
-                    span { "Commit this play" }
+                    span { {tr!("Commit this play")} }
                     span { class: "menu-keys", "aria-hidden": "true", "Enter" }
                 }
             }
@@ -1879,7 +1984,7 @@ fn PicksMenu(
                 button {
                     role: "menuitem",
                     disabled: !can_sim,
-                    title: if tab == EngineTab::Sim { "Sim each until it has this many iterations (set in the bar below the list), adding to its statistics" } else { "A new sim of just these plays" },
+                    title: if tab == EngineTab::Sim { tr!("Sim each until it has this many iterations (set in the bar below the list), adding to its statistics") } else { tr!("A new sim of just these plays") },
                     onclick: move |_| {
                         onclose.call(());
                         state.sim_picked();
@@ -1897,9 +2002,9 @@ fn PicksMenu(
                     },
                     span {
                         if kind == AnalysisKind::Endgame {
-                            "Solve the endgame over the {plays} selected"
+                            {trn!("Solve the endgame over the play selected", "Solve the endgame over the {n} plays selected", count)}
                         } else {
-                            "Solve the PEG over the {plays} selected"
+                            {trn!("Solve the PEG over the play selected", "Solve the PEG over the {n} plays selected", count)}
                         }
                     }
                 }
@@ -1912,7 +2017,7 @@ fn PicksMenu(
                         onclose.call(());
                         state.remove_picked();
                     },
-                    span { if count == 1 { "Remove it from the list" } else { "Remove them from the list" } }
+                    span { {trn!("Remove it from the list", "Remove them from the list", count)} }
                     span { class: "menu-keys", "aria-hidden": "true", "Delete" }
                 }
             }
@@ -1922,7 +2027,7 @@ fn PicksMenu(
                     onclose.call(());
                     state.clear_picks();
                 },
-                span { "Deselect all" }
+                span { {tr!("Deselect all")} }
             }
         }
     }
@@ -1960,6 +2065,7 @@ fn EndgameStepRows(
         .unwrap_or_default();
     let spreads = running_spreads(&line);
     let mover = line.first().map_or(0, |step| step.player);
+    let notation = state.notation();
     rsx! {
         for (step_index, step) in line.into_iter().enumerate() {
             {
@@ -1971,11 +2077,14 @@ fn EndgameStepRows(
                 let left = step.opponent_rack.clone().filter(|_| step.rack_points.is_some());
                 let beyond = !provisional && exact > 0 && step_index >= exact;
                 let who = players.get(step.player).cloned().unwrap_or_default();
-                let label = format!(
-                    "{who}: {}, {} points, spread {}",
-                    step.mv.text,
-                    step.mv.score,
-                    signed(start_spread + after_move)
+                // i18n: a move of an endgame line, for screen readers: who makes it, the move, its score, and the spread after it.
+                let label = trn!(
+                    "{player}: {play}, {n} point, spread {spread}",
+                    "{player}: {play}, {n} points, spread {spread}",
+                    step.mv.score.max(0),
+                    player = who,
+                    play = notation.move_text(&step.mv.text),
+                    spread = signed(start_spread + after_move)
                 );
                 let shown = through == Some(step_index + 1);
                 let first = first.clone();
@@ -1995,7 +2104,7 @@ fn EndgameStepRows(
                             key: "step-{step_index}",
                             class: if shown { "step-row shown-step" } else { "step-row" },
                             tabindex: "0",
-                            title: if beyond { "Past the exact search: a greedy playout. Choose it to show the board through this move." } else { "Show the board through this move" },
+                            title: if beyond { tr!("Past the exact search: a greedy playout. Choose it to show the board through this move.") } else { tr!("Show the board through this move") },
                             "aria-label": "{label}",
                             "aria-current": if shown { "step" } else { "false" },
                             onclick: {
@@ -2012,7 +2121,7 @@ fn EndgameStepRows(
                             td { class: "mono play-cell",
                                 div { class: "play-line step-play",
                                     span { class: "muted step-number", "{step_index + 1}." }
-                                    span { class: if beyond { "play-text beyond" } else { "play-text" }, "{step.mv.text}" }
+                                    span { class: if beyond { "play-text beyond" } else { "play-text" }, {notation.move_text(&step.mv.text)} }
                                 }
                             }
                             td { class: "num", "{step.mv.score}" }
@@ -2028,12 +2137,12 @@ fn EndgameStepRows(
                         tr {
                             key: "left-{step_index}",
                             class: "step-row rack-left-row",
-                            "aria-label": "Tiles left on the other rack: {left}, {rack_points} points",
+                            "aria-label": trn!("Tiles left on the other rack: {tiles}, {n} point", "Tiles left on the other rack: {tiles}, {n} points", rack_points.max(0), tiles = left),
                             td {}
                             td { class: "mono play-cell",
                                 div { class: "play-line step-play",
                                     span { class: "muted step-number" }
-                                    span { class: "play-text", title: "The tiles left on the other rack", "({left})" }
+                                    span { class: "play-text", title: tr!("The tiles left on the other rack"), "({left})" }
                                 }
                             }
                             td { class: "num", "{rack_points}" }
@@ -2053,13 +2162,14 @@ fn EndgameStepRows(
 
 /// The cells of an endgame line's Line column: each move after the first,
 /// marked past the exact search, and after the move that ends the game the
-/// tiles left on the other rack with the points they give.
-fn line_cells(endgame: &EndgameChoice) -> Vec<(String, bool)> {
+/// tiles left on the other rack with the points they give. Moves are
+/// written in `notation`.
+fn line_cells(endgame: &EndgameChoice, notation: Notation) -> Vec<(String, bool)> {
     let mut cells = Vec::new();
     for (index, step) in endgame.line.iter().enumerate() {
         if index > 0 {
             let beyond = !endgame.provisional && endgame.exact > 0 && index >= endgame.exact;
-            cells.push((step.mv.text.clone(), beyond));
+            cells.push((notation.move_text(&step.mv.text), beyond));
         }
         if let (Some(rack), Some(points)) = (&step.opponent_rack, step.rack_points) {
             cells.push((format!("({rack} +{points})"), false));
@@ -2187,7 +2297,7 @@ fn inferred_play_text(state: AppState, inference: &Inference) -> String {
         return format!("exch {}", inference.exchanged);
     }
     if inference.played.is_empty() {
-        return "pass".to_string();
+        return trc!("noun", "pass").to_string();
     }
     let cursor = *state.cursor.read();
     let record = state.record.read();
@@ -2208,6 +2318,7 @@ fn inferred_play_text(state: AppState, inference: &Inference) -> String {
                 .ok()
                 .map(|position| display_move_text(&position, &event.description))
         })
+        .map(|text| state.notation().move_text(&text))
         .unwrap_or_else(|| inference.played.clone())
 }
 
@@ -2215,19 +2326,6 @@ fn inferred_play_text(state: AppState, inference: &Inference) -> String {
 /// challenge bonus or end-of-game tiles.
 fn is_tile_play(description: &str) -> bool {
     !(description.is_empty() || description.starts_with('-') || description.starts_with('('))
-}
-
-/// `count` with commas between its thousands: 14950 is "14,950".
-fn thousands(count: u64) -> String {
-    let digits = count.to_string();
-    let mut out = String::new();
-    for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
 }
 
 /// A chance, in percent, as a whole percentage, with "<1%" and ">99%" for the
@@ -2247,7 +2345,7 @@ fn points_text(points: f64) -> String {
     if points.fract() == 0.0 {
         format!("{points:.0}")
     } else {
-        format!("{points:.1}")
+        crate::i18n::decimal(points, 1)
     }
 }
 
@@ -2259,32 +2357,39 @@ fn points_text(points: f64) -> String {
 #[component]
 fn InferenceSummaryView(summary: InferenceSummary, belief: bool) -> Element {
     let weighing = if summary.temperature > 0.0 {
-        format!("temperature {}", points_text(summary.temperature))
+        // i18n: the inference's temperature, in points: how softly it weighs the racks.
+        tr!(
+            "temperature {points}",
+            points = points_text(summary.temperature)
+        )
     } else {
-        format!("margin {}", points_text(summary.margin))
+        // i18n: the inference's margin, in points: racks whose best play was within it of the play made are kept.
+        tr!("margin {points}", points = points_text(summary.margin))
     };
     let weighing_title = if summary.temperature > 0.0 {
-        "Each rack weighed by how close the play is to its best, softened by this many points"
+        tr!("Each rack weighed by how close the play is to its best, softened by this many points")
     } else {
-        "The racks kept: those whose best play was within this many points of the play made"
+        tr!("The racks kept: those whose best play was within this many points of the play made")
     };
-    let groups: Vec<(&'static str, InferredTiles)> =
-        [("Kept", &summary.kept), ("Threw", &summary.thrown)]
-            .into_iter()
-            .filter_map(|(label, tiles)| tiles.clone().map(|tiles| (label, tiles)))
-            .collect();
+    // The tiles kept, and those an exchange threw back (`true`).
+    let groups: Vec<(bool, InferredTiles)> = [(false, &summary.kept), (true, &summary.thrown)]
+        .into_iter()
+        .filter_map(|(threw, tiles)| tiles.clone().map(|tiles| (threw, tiles)))
+        .collect();
     rsx! {
         div { class: "inference-summary",
             div { class: "muted small",
                 if let Some(bits) = summary.telegraphed_bits {
-                    span { title: "How much the play told about the rack: 1 bit more each time it halves the draws left",
-                        "Told {bits:.1} bits · "
+                    span { title: tr!("How much the play told about the rack: 1 bit more each time it halves the draws left"),
+                        // i18n: how much information, in bits, the play gave away about the rack.
+                        {tr!("Told {bits} bits", bits = crate::i18n::decimal(bits, 1))}
+                        " · "
                     }
                 }
                 // The belief network weighs racks by what it learned, with
                 // no temperature or margin.
                 if belief {
-                    span { title: "Each rack weighed by the belief network's guess", "weighed by the network" }
+                    span { title: tr!("Each rack weighed by the belief network's guess"), {tr!("weighed by the network")} }
                 } else {
                     span { title: "{weighing_title}", "{weighing}" }
                 }
@@ -2293,27 +2398,30 @@ fn InferenceSummaryView(summary: InferenceSummary, belief: bool) -> Element {
                 thead {
                     tr {
                         th {}
-                        th { class: "num", title: "Their mean value as a leave, in points; for the bag, a tile's as a leave of one. In brackets, as many random tiles' (for the bag, a tile of a full bag)", "Value" }
-                        th { class: "num", title: "Their mean face value; for the bag, a tile's. In brackets, as many random tiles' (for the bag, a tile of a full bag)", "Points" }
-                        th { class: "num", title: "Their mean number of vowels; for the bag, the share of its tiles. In brackets, as many random tiles' (for the bag, a full bag's)", "Vowels" }
+                        th { class: "num", title: tr!("Their mean value as a leave, in points; for the bag, a tile's as a leave of one. In brackets, as many random tiles' (for the bag, a tile of a full bag)"), {tr!("Value")} }
+                        th { class: "num", title: tr!("Their mean face value; for the bag, a tile's. In brackets, as many random tiles' (for the bag, a tile of a full bag)"), {tr!("Points")} }
+                        th { class: "num", title: tr!("Their mean number of vowels; for the bag, the share of its tiles. In brackets, as many random tiles' (for the bag, a full bag's)"), {tr!("Vowels")} }
                     }
                 }
                 tbody {
-                    for (label, tiles) in groups.iter() {
-                        tr { key: "{label}",
-                            td { title: "Against as many tiles drawn at random from those unseen", "{label} {tiles.count}" }
+                    for (threw, tiles) in groups.iter() {
+                        tr { key: "{threw}",
+                            // i18n: "Kept 3": the 3 tiles the player kept; "Threw 4": the 4 an exchange threw back.
+                            td { title: tr!("Against as many tiles drawn at random from those unseen"),
+                                if *threw { {tr!("Threw {count}", count = tiles.count)} } else { {tr!("Kept {count}", count = tiles.count)} }
+                            }
                             td { class: "num",
                                 if let (Some(value), Some(random)) = (tiles.leave_value, tiles.leave_value_random) {
-                                    Measure { value: format!("{value:+.1}"), random: format!("{random:+.1}") }
+                                    Measure { value: signed_tenths(value), random: signed_tenths(random) }
                                 } else {
-                                    span { class: "muted", title: "A whole rack has no leave value", "–" }
+                                    span { class: "muted", title: tr!("A whole rack has no leave value"), "–" }
                                 }
                             }
                             td { class: "num",
-                                Measure { value: format!("{:.1}", tiles.face_value), random: format!("{:.1}", tiles.face_value_random) }
+                                Measure { value: crate::i18n::decimal(tiles.face_value, 1), random: crate::i18n::decimal(tiles.face_value_random, 1) }
                             }
                             td { class: "num",
-                                Measure { value: format!("{:.1}", tiles.vowels), random: format!("{:.1}", tiles.vowels_random) }
+                                Measure { value: crate::i18n::decimal(tiles.vowels, 1), random: crate::i18n::decimal(tiles.vowels_random, 1) }
                             }
                         }
                     }
@@ -2339,9 +2447,16 @@ fn ThrownCells(odds: Option<LetterOdds>) -> Element {
     let diff = odds.pct - odds.random_pct;
     let class = if diff < -5.0 { "num odds-down" } else { "num" };
     rsx! {
-        td { class: "{class} threw-start", title: "{chance_text(odds.random_pct)} at random", "{odds.pct:.0}%" }
+        // i18n: {chance} is a percentage, "12%": the chance for as many tiles drawn at random.
+        td { class: "{class} threw-start", title: tr!("{chance} at random", chance = chance_text(odds.random_pct)), "{odds.pct:.0}%" }
         td { class: "{class}", "{diff:+.0}" }
     }
+}
+
+/// A value with its sign and a decimal, as the language spoken writes it:
+/// +1.5, -0.3.
+fn signed_tenths(value: f64) -> String {
+    crate::i18n::number_text(&format!("{value:+.1}"))
 }
 
 /// A measure of some tiles, and in brackets a random draw's.
@@ -2359,12 +2474,13 @@ fn Measure(value: String, random: String) -> Element {
 fn BagRow(bag: BagMeasures, full_bag: BagMeasures) -> Element {
     rsx! {
         tr {
-            td { title: "A tile of the {bag.tiles} in the bag the player on turn draws from. In brackets, a tile of a full bag", "Bag" }
+            // i18n: {tiles} is how many tiles are in the bag.
+            td { title: tr!("A tile of the {tiles} in the bag the player on turn draws from. In brackets, a tile of a full bag", tiles = bag.tiles), {tr!("Bag")} }
             td { class: "num",
-                Measure { value: format!("{:+.2}", bag.tile_value), random: format!("{:+.2}", full_bag.tile_value) }
+                Measure { value: crate::i18n::number_text(&format!("{:+.2}", bag.tile_value)), random: crate::i18n::number_text(&format!("{:+.2}", full_bag.tile_value)) }
             }
             td { class: "num",
-                Measure { value: format!("{:.2}", bag.face_value), random: format!("{:.2}", full_bag.face_value) }
+                Measure { value: crate::i18n::decimal(bag.face_value, 2), random: crate::i18n::decimal(full_bag.face_value, 2) }
             }
             td { class: "num",
                 Measure { value: format!("{:.0}%", bag.vowel_pct), random: format!("{:.0}%", full_bag.vowel_pct) }
@@ -2379,6 +2495,7 @@ fn BagRow(bag: BagMeasures, full_bag: BagMeasures) -> Element {
 #[component]
 fn CarryChart(carried: Vec<CarriedPlay>, inference: Inference, what: String) -> Element {
     let state = use_context::<AppState>();
+    let notation = state.notation();
     let inferring = *state.carry_inferring.read();
     let score = if inference.exchanged == 0 && !inference.played.is_empty() {
         format!(" · {}", inference.score)
@@ -2389,25 +2506,26 @@ fn CarryChart(carried: Vec<CarriedPlay>, inference: Inference, what: String) -> 
         table { class: "choices inference-chart",
             thead {
                 tr {
-                    th { title: "Their plays since their last bingo (or the game's start), whose inferences carry over into the last", "Play" }
-                    th { class: "num", title: "How many tiles they kept", "Kept" }
-                    th { class: "num", title: "The tiles kept's mean value as a leave, in points. In brackets, as many random tiles'", "Value" }
-                    th { class: "num", title: "Their mean face value. In brackets, as many random tiles'", "Points" }
-                    th { class: "num", title: "Their mean number of vowels. In brackets, as many random tiles'", "Vowels" }
-                    th { title: "The letter they most likelier kept than a random draw would have: Kept less Rand", "Top ±" }
+                    th { title: tr!("Their plays since their last bingo (or the game's start), whose inferences carry over into the last"), {trc!("noun", "Play")} }
+                    th { class: "num", title: tr!("How many tiles they kept"), {tr!("Kept")} }
+                    th { class: "num", title: tr!("The tiles kept's mean value as a leave, in points. In brackets, as many random tiles'"), {tr!("Value")} }
+                    th { class: "num", title: tr!("Their mean face value. In brackets, as many random tiles'"), {tr!("Points")} }
+                    th { class: "num", title: tr!("Their mean number of vowels. In brackets, as many random tiles'"), {tr!("Vowels")} }
+                    // i18n: Top ±: the letter most likelier kept than at random. "Kept" and "Rand" are the Infer tab's column headings.
+                    th { title: tr!("The letter they most likelier kept than a random draw would have: Kept less Rand"), {trc!("column heading", "Top ±")} }
                 }
             }
             tbody {
                 for play in carried.iter() {
                     match state.carried_inference(play) {
                         Some(Some(earlier)) => rsx! {
-                            CarryRow { key: "{play.event}", class: "carried", play: format!("{} · {}", play.text, play.score), inference: earlier }
+                            CarryRow { key: "{play.event}", class: "carried", play: format!("{} · {}", notation.move_text(&play.text), play.score), inference: earlier }
                         },
                         found => rsx! {
                             tr { key: "{play.event}", class: "carried",
-                                td { class: "mono", "{play.text} · {play.score}" }
+                                td { class: "mono", "{notation.move_text(&play.text)} · {play.score}" }
                                 td { class: "muted", colspan: "5",
-                                    if found.is_none() && inferring { "Inferring…" } else if found.is_none() { "Waits for the engine" } else { "Couldn't be inferred" }
+                                    if found.is_none() && inferring { {tr!("Inferring…")} } else if found.is_none() { {tr!("Waits for the engine")} } else { {tr!("Couldn't be inferred")} }
                                 }
                             }
                         },
@@ -2441,19 +2559,19 @@ fn CarryRow(class: String, play: String, inference: Inference) -> Element {
                 td { class: "num", "{kept.count}" }
                 td { class: "num",
                     if let (Some(value), Some(random)) = (kept.leave_value, kept.leave_value_random) {
-                        Measure { value: format!("{value:+.1}"), random: format!("{random:+.1}") }
+                        Measure { value: signed_tenths(value), random: signed_tenths(random) }
                     } else {
                         "–"
                     }
                 }
                 td { class: "num",
-                    Measure { value: format!("{:.1}", kept.face_value), random: format!("{:.1}", kept.face_value_random) }
+                    Measure { value: crate::i18n::decimal(kept.face_value, 1), random: crate::i18n::decimal(kept.face_value_random, 1) }
                 }
                 td { class: "num",
-                    Measure { value: format!("{:.1}", kept.vowels), random: format!("{:.1}", kept.vowels_random) }
+                    Measure { value: crate::i18n::decimal(kept.vowels, 1), random: crate::i18n::decimal(kept.vowels_random, 1) }
                 }
             } else {
-                td { class: "muted", colspan: "4", "No racks found" }
+                td { class: "muted", colspan: "4", {tr!("No racks found")} }
             }
             td { class: "mono",
                 if let Some(top) = top.filter(|_| inference.racks > 0) {
@@ -2470,20 +2588,24 @@ fn CarryRow(class: String, play: String, inference: Inference) -> Element {
 fn InferenceSource(belief: bool) -> Element {
     let (label, title) = if belief {
         (
-            "Belief network",
-            format!("Guessed by {}", crate::belief::BELIEF_CREDIT),
+            tr!("Belief network"),
+            tr!(
+                "Guessed by {network}",
+                network = crate::belief::belief_credit()
+            ),
         )
     } else {
         (
             "MAGPIE",
-            "MAGPIE's own inference: the racks for which the play was close to their best"
+            { tr!("MAGPIE's own inference: the racks for which the play was close to their best") }
                 .to_string(),
         )
     };
     rsx! {
         span { class: if belief { "inference-source belief" } else { "inference-source" }, title: "{title}",
-            span { class: "visually-hidden", "Inferred by " }
-            "{label}"
+            // i18n: said aloud: {source} is "Belief network" or "MAGPIE".
+            span { class: "visually-hidden", {tr!("Inferred by {source}", source = label)} }
+            span { "aria-hidden": "true", "{label}" }
         }
     }
 }
@@ -2506,7 +2628,8 @@ pub fn KnownTiles(tiles: Vec<String>) -> Element {
 #[component]
 fn KnownRackCell(rack: String, known: Vec<String>) -> Element {
     let (held, guessed) = crate::belief::split_known(&rack, &known);
-    let spoken = format!("{} known, {} guessed", held.concat(), guessed.concat());
+    let spoken = // i18n: a rack said aloud: {known} and {guessed} are tiles, as AG and INRST.
+        tr!("{known} known, {guessed} guessed", known = held.concat(), guessed = guessed.concat());
     let guessed = guessed.concat();
     rsx! {
         td { class: "known-rack", "aria-label": "{spoken}", title: "{spoken}",
@@ -2520,13 +2643,15 @@ fn KnownRackCell(rack: String, known: Vec<String>) -> Element {
 /// hold: "Bob took back GOATI; they still hold A G I O T".
 #[component]
 pub fn PhonyLine(note: crate::belief::PhonyNote) -> Element {
+    let notation = use_context::<AppState>().notation();
     let plays = note
         .phonies
         .iter()
-        .map(|phony| format!("{} on turn {}", phony.play, phony.turn))
+        .map(|phony| crate::belief::phony_on_turn(&notation.move_text(&phony.play), phony.turn))
         .collect::<Vec<_>>()
         .join(", ");
-    let title = format!("{} The phony: {plays}.", note.text());
+    // i18n: {held} is a sentence, "Bob took back GOATI; they still hold A G I O T."; {plays} the plays taken back, as 9D GOATI.
+    let title = tr!("{held} The phony: {plays}.", held = note.text(), plays);
     rsx! {
         p { class: "phony-held", title: "{title}",
             "{note.lead()} "
@@ -2559,7 +2684,6 @@ fn InferenceView(inference: Inference) -> Element {
             .collect();
         state.infer_carried(missing);
     });
-    let racks = thousands(inference.racks);
     let exchange = inference.exchanged > 0;
     // Which inference made it, and why not the belief network when it was
     // on; tiles known from a phony taken back, the phony named from the
@@ -2576,7 +2700,13 @@ fn InferenceView(inference: Inference) -> Element {
     let scored =
         inference.exchanged == 0 && !inference.played.is_empty() && just_taken_back.is_none();
     let what = just_taken_back
-        .map(|play| format!("{play} taken back"))
+        // i18n: {play} is a move, as 9D GOATI, challenged off.
+        .map(|play| {
+            tr!(
+                "{play} taken back",
+                play = state.notation().move_text(&play)
+            )
+        })
         .unwrap_or(what);
     // The tiles drawn solid: those the engine says are known; for MAGPIE's
     // inference from a phony just taken back, which infers the rest of the
@@ -2599,29 +2729,33 @@ fn InferenceView(inference: Inference) -> Element {
     // The columns' headings: of the tiles kept, or of the whole rack.
     let (kept_label, kept_title): (&'static str, &'static str) = if from_taken_back {
         (
-            "Has",
-            "The chance their other tiles have at least one, by MAGPIE's inference from the phony",
+            // i18n: a column: the chance the other tiles have the letter; short.
+            trc!("column heading", "Has"),
+            tr!("The chance their other tiles have at least one, by MAGPIE's inference from the phony"),
         )
     } else if known.is_empty() {
-        ("Kept", "The chance they kept at least one, given the play")
+        (
+            tr!("Kept"),
+            tr!("The chance they kept at least one, given the play"),
+        )
     } else {
         (
-            "Kept",
-            "The chance they kept at least one besides the known tiles, given the play",
+            tr!("Kept"),
+            tr!("The chance they kept at least one besides the known tiles, given the play"),
         )
     };
     let (rack_label, rack_title, pct_title): (&'static str, &'static str, &'static str) =
         if from_taken_back {
             (
-                "Rack",
-                "Their rack: the phony's tiles, drawn solid, then the others MAGPIE inferred",
-                "The chance of this rack",
+                trc!("noun", "Rack"),
+                tr!("Their rack: the phony's tiles, drawn solid, then the others MAGPIE inferred"),
+                tr!("The chance of this rack"),
             )
         } else {
             (
-                "Kept",
-                "The tiles kept, alphabetically",
-                "The chance they kept this, given the play",
+                tr!("Kept"),
+                tr!("The tiles kept, alphabetically"),
+                tr!("The chance they kept this, given the play"),
             )
         };
     // An exchange's chances of each letter being among the tiles thrown back.
@@ -2662,7 +2796,7 @@ fn InferenceView(inference: Inference) -> Element {
     let mut leaves = inference.leaves.clone();
     rank_racks(&mut leaves, rack_column, racks_descending);
     rsx! {
-        section { class: "inference", "aria-label": "Inference",
+        section { class: "inference", "aria-label": tr!("Inference"),
             div { class: "inference-head",
                 if carried.is_empty() {
                     div { class: "inference-play mono strong",
@@ -2680,45 +2814,49 @@ fn InferenceView(inference: Inference) -> Element {
             }
             if let (Some(reason), false) = (inference.fallback.clone(), shape == InferenceShape::RandomRest) {
                 p { class: "inference-note small", role: "status",
-                    "The belief network wasn't used: {reason}. This is MAGPIE's own inference."
+                    {tr!("The belief network wasn't used: {reason}. This is MAGPIE's own inference.", reason)}
                 }
             }
             if let Some(note) = phony_note.clone() {
                 PhonyLine { note }
             } else if !known.is_empty() {
                 p { class: "phony-held",
-                    "They still hold "
+                    // i18n: tiles follow, then " from a phony they took back."
+                    {tr!("They still hold")}
+                    " "
                     KnownTiles { tiles: known.clone() }
-                    " from a phony they took back."
+                    " "
+                    // i18n: after "They still hold" and tiles.
+                    {tr!("from a phony they took back.")}
                 }
             }
             if shape == InferenceShape::RandomRest {
                 p { class: "inference-note", role: "status",
-                    "The rest of their rack is a random draw from the unseen tiles: a phony taken back shows its tiles but says nothing of the others, so there is no guess to make this turn, by the belief network or MAGPIE. A sim deals them these tiles and the rest at random."
+                    {tr!("The rest of their rack is a random draw from the unseen tiles: a phony taken back shows its tiles but says nothing of the others, so there is no guess to make this turn, by the belief network or MAGPIE. A sim deals them these tiles and the rest at random.")}
                 }
             }
             if from_taken_back {
                 p { class: "inference-note small",
-                    "MAGPIE inferred their other tiles from the phony as if it had stood: the racks it would have been a good play from. The belief network doesn't guess here."
+                    {tr!("MAGPIE inferred their other tiles from the phony as if it had stood: the racks it would have been a good play from. The belief network doesn't guess here.")}
                 }
             }
             if let (Some(word), false) = (unchallenged.clone(), belief) {
                 p { class: "inference-note small",
                     if inference.racks == 0 {
-                        "No racks found: the play formed {word}, not in {state.game_lexicon()}, and MAGPIE's inference finds racks by weighing a play against the valid plays each rack had. Infer with the belief network (Settings ▸ Inference) to read a phony."
+                        {tr!("No racks found: the play formed {word}, not in {lexicon}, and MAGPIE's inference finds racks by weighing a play against the valid plays each rack had. Infer with the belief network (Settings ▸ Inference) to read a phony.", word, lexicon = state.game_lexicon())}
                     } else {
-                        "The play formed {word}, not in {state.game_lexicon()}: MAGPIE's inference weighed it against the valid plays each rack had, as if it were valid."
+                        {tr!("The play formed {word}, not in {lexicon}: MAGPIE's inference weighed it against the valid plays each rack had, as if it were valid.", word, lexicon = state.game_lexicon())}
                     }
                 }
             }
             if shape == InferenceShape::RandomRest {
             } else if inference.racks == 0 && (unchallenged.is_none() || belief) {
                 p { class: "muted small",
-                    "No racks found: the play was too far from the best options for every rack it could have been played from."
+                    {tr!("No racks found: the play was too far from the best options for every rack it could have been played from.")}
                 }
             } else if inference.racks > 0 {
                 div { class: "muted small",
-                    if belief { "{racks} racks drawn" } else { "{racks} racks found" }
+                    if belief { {trn!("{n} rack drawn", "{n} racks drawn", inference.racks)} } else { {trn!("{n} rack found", "{n} racks found", inference.racks)} }
                 }
                 if let Some(summary) = inference.summary.clone() {
                     InferenceSummaryView { summary, belief }
@@ -2726,25 +2864,29 @@ fn InferenceView(inference: Inference) -> Element {
                 div { class: "inference-columns",
                     div { class: "inference-column",
                         h4 { class: "inference-heading",
-                            if has_thrown { "Letters kept and thrown" } else if from_taken_back { "Their other tiles" } else { "Letters kept" }
+                            if has_thrown { {tr!("Letters kept and thrown")} } else if from_taken_back { {tr!("Their other tiles")} } else { {tr!("Letters kept")} }
                         }
                         if !known.is_empty() {
                             div { class: "known-letters small",
-                                span { class: "muted", "Known: " }
+                                // i18n: tiles follow.
+                                span { class: "muted", {tr!("Known:")} " " }
                                 KnownTiles { tiles: known.clone() }
-                                span { class: "muted", " certain, from the phony" }
+                                // i18n: after "Known:" and tiles.
+                                span { class: "muted", " " {tr!("certain, from the phony")} }
                             }
                         }
                         table { class: "choices letter-ranks",
                             thead {
                                 tr {
-                                    SortHeader { label: "Tile", column: InferSort::Letter, sort: infer_sort, class: "", title: "The letter" }
+                                    SortHeader { label: tr!("Tile"), column: InferSort::Letter, sort: infer_sort, class: "", title: tr!("The letter") }
                                     SortHeader { label: kept_label, column: InferSort::Kept, sort: infer_sort, class: "num", title: kept_title, high_first: true }
-                                    SortHeader { label: "Rand", column: InferSort::Random, sort: infer_sort, class: "num", title: "At random: the same chance for a random draw", high_first: true }
-                                    SortHeader { label: "±", column: InferSort::Diff, sort: infer_sort, class: "num", title: "Kept less Rand: how much likelier they kept one than a random draw would", high_first: true }
+                                    // i18n: Rand: Random, the same chance for a random draw; at most ~4 characters.
+                                    SortHeader { label: trc!("column heading", "Rand"), column: InferSort::Random, sort: infer_sort, class: "num", title: tr!("At random: the same chance for a random draw"), high_first: true }
+                                    SortHeader { label: "±", column: InferSort::Diff, sort: infer_sort, class: "num", title: tr!("Kept less Rand: how much likelier they kept one than a random draw would"), high_first: true }
                                     if has_thrown {
-                                        SortHeader { label: "Threw", column: InferSort::Threw, sort: infer_sort, class: "num threw-start", title: "The chance they threw at least one back, given the exchange", high_first: true }
-                                        SortHeader { label: "±", column: InferSort::ThrewDiff, sort: infer_sort, class: "num", title: "Threw less the same chance for as many tiles drawn at random: how much likelier they threw one back", high_first: true }
+                                        // i18n: Threw: the tiles an exchange threw back into the bag.
+                                        SortHeader { label: tr!("Threw"), column: InferSort::Threw, sort: infer_sort, class: "num threw-start", title: tr!("The chance they threw at least one back, given the exchange"), high_first: true }
+                                        SortHeader { label: "±", column: InferSort::ThrewDiff, sort: infer_sort, class: "num", title: tr!("Threw less the same chance for as many tiles drawn at random: how much likelier they threw one back"), high_first: true }
                                     }
                                 }
                             }
@@ -2766,11 +2908,11 @@ fn InferenceView(inference: Inference) -> Element {
                         }
                     }
                     div { class: "inference-column",
-                        h4 { class: "inference-heading", "Likeliest racks" }
+                        h4 { class: "inference-heading", {tr!("Likeliest racks")} }
                         if !known.is_empty() {
                             div { class: "known-legend small muted",
                                 KnownTiles { tiles: known.iter().take(1).cloned().collect::<Vec<_>>() }
-                                " Tiles drawn solid are known from the phony; plain letters are guessed."
+                                " " {tr!("Tiles drawn solid are known from the phony; plain letters are guessed.")}
                             }
                         }
                         table { class: "choices",
@@ -2778,11 +2920,11 @@ fn InferenceView(inference: Inference) -> Element {
                                 tr {
                                     SortHeader { label: rack_label, column: RackSort::Kept, sort: rack_sort, class: "", title: rack_title }
                                     if exchange {
-                                        SortHeader { label: "Threw", column: RackSort::Threw, sort: rack_sort, class: "", title: "The tiles thrown back, alphabetically" }
+                                        SortHeader { label: tr!("Threw"), column: RackSort::Threw, sort: rack_sort, class: "", title: tr!("The tiles thrown back, alphabetically") }
                                     }
                                     SortHeader { label: "%", column: RackSort::Pct, sort: rack_sort, class: "num", title: pct_title, high_first: true }
                                     if !from_taken_back {
-                                        SortHeader { label: "Value", column: RackSort::Value, sort: rack_sort, class: "num", title: "What the leave is worth, in points", high_first: true }
+                                        SortHeader { label: tr!("Value"), column: RackSort::Value, sort: rack_sort, class: "num", title: tr!("What the leave is worth, in points"), high_first: true }
                                     }
                                 }
                             }
@@ -2797,9 +2939,9 @@ fn InferenceView(inference: Inference) -> Element {
                                         if exchange {
                                             td { class: "mono", "{leave.exchanged.clone().unwrap_or_default()}" }
                                         }
-                                        td { class: "num", "{leave.pct:.1}%" }
+                                        td { class: "num", {format!("{}%", crate::i18n::decimal(leave.pct, 1))} }
                                         if !from_taken_back {
-                                            td { class: "num", "{leave.equity:+.1}" }
+                                            td { class: "num", {signed_tenths(leave.equity)} }
                                         }
                                     }
                                 }
@@ -2886,14 +3028,6 @@ mod tests {
         assert_eq!(sort_plays(&keys, PlaySort::Pat, false), [0, 2, 1, 3]);
         assert_eq!(sort_plays(&keys, PlaySort::RawEquity, true), [1, 0, 2, 3]);
         assert_eq!(sort_plays(&keys, PlaySort::RawEquity, false), [2, 0, 1, 3]);
-    }
-
-    #[test]
-    fn rack_counts_carry_thousands_separators() {
-        assert_eq!(thousands(0), "0");
-        assert_eq!(thousands(950), "950");
-        assert_eq!(thousands(14950), "14,950");
-        assert_eq!(thousands(1234567), "1,234,567");
     }
 
     #[test]

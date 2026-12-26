@@ -6,7 +6,7 @@
 use crate::components::dialogs::{
     challenge_rule_note, focus_after_dialog, BoardLayoutSelect, ChallengeRuleSelect,
 };
-use crate::components::settings::{NumberInput, SIM_METHOD_TITLE};
+use crate::components::settings::{sim_method_title, NumberInput};
 use crate::game_analysis::{SimMethod, SimPlan};
 use crate::play::{Seat, CHOOSER_PEG_MAX_BAG, MIN_CLOCK_MINUTES};
 use crate::state::{AppState, TurnSearch};
@@ -74,16 +74,16 @@ pub fn NewGameDialog() -> Element {
         let name = current.players[0].trim();
         (
             crate::state::same_player_names(if name.is_empty() { "You" } else { name }, "MAGPIE"),
-            "MAGPIE is the computer's name: select another for yourself.",
+            tr!("MAGPIE is the computer's name: select another for yourself."),
         )
     } else {
         (
             crate::state::same_player_names(&current.players[0], &current.players[1]),
-            "The players need different names.",
+            tr!("The players need different names."),
         )
     };
     rsx! {
-        h2 { if state.game_tabs.read().dialog_new_tab { "New game in a new tab" } else { "New game" } }
+        h2 { if state.game_tabs.read().dialog_new_tab { {tr!("New game in a new tab")} } else { {tr!("New game")} } }
         form {
             class: "dialog-form",
             onmounted: move |_| {
@@ -97,7 +97,7 @@ pub fn NewGameDialog() -> Element {
                 state.new_game_in(new_tab);
             },
             label { class: "form-row",
-                "Lexicon"
+                {tr!("Lexicon")}
                 select {
                     onchange: move |event| settings.write().lexicon = event.value(),
                     crate::components::lexicons::LexiconOptions {
@@ -107,26 +107,26 @@ pub fn NewGameDialog() -> Element {
                 }
             }
             div { class: "form-row",
-                "Board"
+                {tr!("Board")}
                 BoardLayoutSelect {}
             }
             label { class: "form-row", title: "{challenge_rule_note(&current, &current.lexicon)}",
-                "Challenge rule"
+                {tr!("Challenge rule")}
                 ChallengeRuleSelect { lexicon: current.lexicon.clone() }
             }
             hr {}
             div { class: "form-row",
-                "Opponent"
+                {tr!("Opponent")}
                 Choices {
-                    label: "Opponent",
-                    options: vec![(true, "MAGPIE"), (false, "Another player")],
+                    label: tr!("Opponent"),
+                    options: vec![(true, "MAGPIE"), (false, tr!("Another player"))],
                     chosen: current.against_magpie,
                     onchoose: move |magpie| settings.write().against_magpie = magpie,
                 }
             }
             if current.against_magpie {
                 label { class: "form-row",
-                    "Your name"
+                    {tr!("Your name")}
                     input {
                         value: "{current.players[0]}",
                         "aria-invalid": names_clash,
@@ -135,29 +135,30 @@ pub fn NewGameDialog() -> Element {
                     }
                 }
                 div { class: "form-row",
-                    "You go"
+                    // i18n: a label: whether you go first, second or at random.
+                    {tr!("You go")}
                     Choices {
-                        label: "You go",
-                        options: vec![(Seat::First, "First"), (Seat::Second, "Second"), (Seat::Random, "Random")],
+                        label: tr!("You go"),
+                        options: vec![(Seat::First, trc!("you move", "First")), (Seat::Second, trc!("you move", "Second")), (Seat::Random, trc!("you move", "Random"))],
                         chosen: current.seat,
                         onchoose: move |seat| settings.write().seat = seat,
                     }
                 }
                 label { class: "check-row form-indent",
-                    title: "On, nothing says a play of yours is a phony, and MAGPIE decides whether to challenge it, knowing only the tiles you played. Off, the Moves tab marks your phonies and MAGPIE challenges every one.",
+                    title: tr!("On, nothing says a play of yours is a phony, and MAGPIE decides whether to challenge it, knowing only the tiles you played. Off, the Moves tab marks your phonies and MAGPIE challenges every one."),
                     input {
                         r#type: "checkbox",
                         checked: current.magpie_hidden_phonies,
                         onchange: move |event| settings.write().magpie_hidden_phonies = event.checked(),
                     }
-                    span { "Allow user phonies" }
+                    span { {tr!("Allow user phonies")} }
                 }
                 hr {}
                 div { class: "form-row",
-                    "Clocks"
+                    {tr!("Clocks")}
                     Choices {
-                        label: "Clocks",
-                        options: vec![(false, "Untimed"), (true, "Timed")],
+                        label: tr!("Clocks"),
+                        options: vec![(false, tr!("Untimed")), (true, tr!("Timed"))],
                         chosen: current.magpie_clock,
                         onchoose: move |timed| settings.write().magpie_clock = timed,
                     }
@@ -167,12 +168,13 @@ pub fn NewGameDialog() -> Element {
                 }
                 div { class: "form-row",
                     span {
-                        title: "MAGPIE's sims always take the Simulation settings (plies, plays, inference, ...). This sets their method and, untimed, how long it searches.",
-                        "MAGPIE uses"
+                        title: tr!("MAGPIE's sims always take the Simulation settings (plies, plays, inference, ...). This sets their method and, untimed, how long it searches."),
+                        // i18n: a label, then a choice: "Same as Analysis settings" or "Custom settings".
+                        {tr!("MAGPIE uses")}
                     }
                     Choices {
-                        label: "MAGPIE uses",
-                        options: vec![(false, "Same as Analysis settings"), (true, "Custom settings")],
+                        label: tr!("MAGPIE uses"),
+                        options: vec![(false, tr!("Same as Analysis settings")), (true, tr!("Custom settings"))],
                         chosen: current.magpie_own_search,
                         onchoose: move |own| settings.write().magpie_own_search = own,
                     }
@@ -182,13 +184,14 @@ pub fn NewGameDialog() -> Element {
                 } else {
                     p {
                         class: "muted form-indent",
-                        title: "Settings ▸ Analysis has these",
+                        title: tr!("Settings ▸ Analysis has these"),
                         "{search_note(&current.magpie_turn_search(), current.magpie_clock)}"
                     }
                 }
             } else {
                 label { class: "form-row",
-                    "Goes first"
+                    // i18n: a label: the name of the player who goes first.
+                    {tr!("Goes first")}
                     input {
                         value: "{current.players[0]}",
                         onmounted: focus_after_dialog,
@@ -196,7 +199,8 @@ pub fn NewGameDialog() -> Element {
                     }
                 }
                 label { class: "form-row",
-                    "Goes second"
+                    // i18n: a label: the name of the player who goes second.
+                    {tr!("Goes second")}
                     input { value: "{current.players[1]}", "aria-invalid": names_clash, oninput: move |event| settings.write().players[1] = event.value() }
                 }
             }
@@ -204,12 +208,13 @@ pub fn NewGameDialog() -> Element {
                 p { class: "error", role: "alert", "{names_problem}" }
             }
             div { class: "actions",
-                button { r#type: "button", onclick: move |_| dialog.set(None), "Cancel" }
+                button { r#type: "button", onclick: move |_| dialog.set(None), {tr!("Cancel")} }
                 button {
                     class: "primary",
                     r#type: "submit",
                     disabled: names_clash,
-                    "Start"
+                    // i18n: a button: start the new game.
+                    {trc!("verb", "Start")}
                 }
             }
         }
@@ -222,34 +227,37 @@ pub fn NewGameDialog() -> Element {
 fn ClockFields() -> Element {
     let mut settings = use_context::<AppState>().settings;
     let current = settings.read().clone();
-    let unit = if current.magpie_penalty_per_second {
-        "second"
+    let penalty_title = if current.magpie_penalty_per_second {
+        tr!("At the end of the game, a player over their time loses this many points for each second over")
     } else {
-        "minute, or part of one,"
+        tr!("At the end of the game, a player over their time loses this many points for each minute, or part of one, over")
     };
     rsx! {
-        div { class: "form-panel form-indent", role: "group", "aria-label": "Clocks",
+        div { class: "form-panel form-indent", role: "group", "aria-label": tr!("Clocks"),
+            // i18n: a sentence with boxes for its numbers: "Start with [25] min, plus [5] s a move".
             div { class: "form-sentence",
-                span { class: "form-lead", "Start with" }
+                span { class: "form-lead", {trc!("clocks", "Start with")} }
                 NumberInput {
-                    label: "Start time in minutes",
-                    title: "Each player's time on the clock at the start of the game: half a minute at the least. With MAGPIE starting with a different time, this is yours alone.",
+                    label: tr!("Start time in minutes"),
+                    title: tr!("Each player's time on the clock at the start of the game: half a minute at the least. With MAGPIE starting with a different time, this is yours alone."),
                     value: current.human_start_minutes(),
                     min: MIN_CLOCK_MINUTES,
                     max: 600.0,
                     step: 0.5,
                     onchange: move |minutes: f64| settings.write().magpie_clock_minutes = minutes.max(MIN_CLOCK_MINUTES),
                 }
-                "min, plus"
+                // i18n: between the boxes in "Start with [25] min, plus [5] s a move".
+                {trc!("clocks", "min, plus")}
                 NumberInput {
-                    label: "Increment in seconds",
-                    title: "Seconds added after each move",
+                    label: tr!("Increment in seconds"),
+                    title: tr!("Seconds added after each move"),
                     value: current.magpie_increment as f64,
                     min: 0.0,
                     max: 600.0,
                     onchange: move |seconds: f64| settings.write().magpie_increment = seconds as u32,
                 }
-                "s a move"
+                // i18n: after the box in "plus [5] s a move": seconds for each move.
+                {trc!("clocks", "s a move")}
             }
             label { class: "check-row",
                 input {
@@ -257,53 +265,58 @@ fn ClockFields() -> Element {
                     checked: current.magpie_clock_differs,
                     onchange: move |event| settings.write().set_clock_differs(event.checked()),
                 }
-                span { "MAGPIE starts with a different time" }
+                span { {tr!("MAGPIE starts with a different time")} }
             }
             if current.magpie_clock_differs {
                 div { class: "form-sentence",
                     span { class: "form-lead", "MAGPIE" }
                     NumberInput {
-                        label: "MAGPIE's start time in minutes",
-                        title: "MAGPIE's time on the clock at the start of the game: half a minute at the least. It doesn't change with yours, nor yours with it.",
+                        label: tr!("MAGPIE's start time in minutes"),
+                        title: tr!("MAGPIE's time on the clock at the start of the game: half a minute at the least. It doesn't change with yours, nor yours with it."),
                         value: current.magpie_start_minutes(),
                         min: MIN_CLOCK_MINUTES,
                         max: 600.0,
                         step: 0.5,
                         onchange: move |minutes: f64| settings.write().magpie_own_clock_minutes = Some(minutes.max(MIN_CLOCK_MINUTES)),
                     }
-                    "min"
+                    // i18n: minutes, after a number.
+                    {trc!("clocks", "min")}
                 }
             }
+            // i18n: a sentence with boxes: "Overtime [10] points off each [minute]".
             div { class: "form-sentence",
-                span { class: "form-lead", "Overtime" }
+                span { class: "form-lead", {trc!("clocks", "Overtime")} }
                 NumberInput {
-                    label: "Overtime penalty in points",
-                    title: "At the end of the game, a player over their time loses this many points for each {unit} over",
+                    label: tr!("Overtime penalty in points"),
+                    title: penalty_title,
                     value: current.magpie_overtime_penalty as f64,
                     min: 0.0,
                     max: 1000.0,
                     onchange: move |points: f64| settings.write().magpie_overtime_penalty = points as u32,
                 }
-                "points off each"
+                // i18n: between the boxes in "Overtime [10] points off each [minute]".
+                {trc!("clocks", "points off each")}
                 select {
-                    "aria-label": "Overtime penalty for each",
-                    title: "For each minute over, or part of one, or for each second",
+                    "aria-label": tr!("Overtime penalty for each"),
+                    title: tr!("For each minute over, or part of one, or for each second"),
                     onchange: move |event| settings.write().magpie_penalty_per_second = event.value() == "second",
-                    option { value: "minute", selected: !current.magpie_penalty_per_second, "minute" }
-                    option { value: "second", selected: current.magpie_penalty_per_second, "second" }
+                    option { value: "minute", selected: !current.magpie_penalty_per_second, {trc!("clocks", "minute")} }
+                    option { value: "second", selected: current.magpie_penalty_per_second, {trc!("clocks", "second")} }
                 }
             }
+            // i18n: a sentence with a box: "Lose after [10] min over".
             div { class: "form-sentence",
-                span { class: "form-lead", "Lose after" }
+                span { class: "form-lead", {trc!("clocks", "Lose after")} }
                 NumberInput {
-                    label: "Minutes over that lose the game",
-                    title: "A player this many minutes over their time loses the game there; with 0, a clock that reaches 0:00 loses",
+                    label: tr!("Minutes over that lose the game"),
+                    title: tr!("A player this many minutes over their time loses the game there; with 0, a clock that reaches 0:00 loses"),
                     value: current.magpie_max_overtime as f64,
                     min: 0.0,
                     max: 600.0,
                     onchange: move |minutes: f64| settings.write().magpie_max_overtime = minutes as u32,
                 }
-                "min over"
+                // i18n: after the box in "Lose after [10] min over".
+                {trc!("clocks", "min over")}
             }
         }
     }
@@ -323,11 +336,11 @@ fn SearchFields() -> Element {
     // throughout.
     let mut late = use_signal(|| search.method.turns_late());
     rsx! {
-        div { class: "form-panel form-indent", role: "group", "aria-label": "MAGPIE's custom settings",
+        div { class: "form-panel form-indent", role: "group", "aria-label": tr!("MAGPIE's custom settings"),
             div { class: "form-sentence",
-                span { class: "form-lead", title: "{SIM_METHOD_TITLE}", "Sim method" }
+                span { class: "form-lead", title: sim_method_title(), {tr!("Sim method")} }
                 Choices {
-                    label: "Sim method",
+                    label: tr!("Sim method"),
                     options: [SimMethod::Mc, SimMethod::Lamc, SimMethod::Rlamc].map(|method| (method, method.name())).to_vec(),
                     chosen: method,
                     onchoose: move |method| settings.write().magpie_search.method = SimPlan::of(method, late()),
@@ -336,7 +349,7 @@ fn SearchFields() -> Element {
             if method != SimMethod::Rlamc {
                 div { class: "form-sentence",
                     label { class: "check-row",
-                        title: "Whether these sims use RLAMC late in the game",
+                        title: tr!("Whether these sims use RLAMC late in the game"),
                         input {
                             r#type: "checkbox",
                             checked: search.method.turns_late(),
@@ -345,29 +358,31 @@ fn SearchFields() -> Element {
                                 settings.write().magpie_search.method = SimPlan::of(method, event.checked());
                             },
                         }
-                        span { "RLAMC with" }
+                        // i18n: a sentence with a box: "RLAMC with [11] tiles or fewer in the bag".
+                        span { {tr!("RLAMC with")} }
                     }
                     NumberInput {
-                        label: "The most tiles in the bag for RLAMC",
-                        title: "The most tiles in the bag at which these sims use RLAMC",
+                        label: tr!("The most tiles in the bag for RLAMC"),
+                        title: tr!("The most tiles in the bag at which these sims use RLAMC"),
                         value: search.rlamc_bag as f64,
                         min: 0.0,
                         max: 100.0,
                         disabled: !search.method.turns_late(),
                         onchange: move |tiles: f64| settings.write().magpie_search.rlamc_bag = tiles as u32,
                     }
-                    "tiles or fewer in the bag"
+                    // i18n: after the box in "RLAMC with [11] tiles or fewer in the bag".
+                    {tr!("tiles or fewer in the bag")}
                 }
             }
             if timed {
-                p { class: "muted", "Its time for each move comes from its clock." }
+                p { class: "muted", {tr!("Its time for each move comes from its clock.")} }
             } else {
-                span { "Time for each move" }
+                span { {tr!("Time for each move")} }
                 div { class: "form-times",
                     if method != SimMethod::Rlamc {
                         SecondsField {
-                            label: "Sim",
-                            title: "MAGPIE's time to sim each move, without RLAMC",
+                            label: trc!("noun", "Sim"),
+                            title: tr!("MAGPIE's time to sim each move, without RLAMC"),
                             value: search.sim_seconds,
                             min: 1,
                             max: 3600,
@@ -376,8 +391,8 @@ fn SearchFields() -> Element {
                     }
                     if search.method.has_rlamc() {
                         SecondsField {
-                            label: "RLAMC sim",
-                            title: "MAGPIE's time for a sim that uses RLAMC, which needs longer than MC or LAMC",
+                            label: tr!("RLAMC sim"),
+                            title: tr!("MAGPIE's time for a sim that uses RLAMC, which needs longer than MC or LAMC"),
                             value: search.rlamc_seconds,
                             min: 1,
                             max: 86400,
@@ -385,16 +400,16 @@ fn SearchFields() -> Element {
                         }
                     }
                     SecondsField {
-                        label: "Pre-endgame",
-                        title: "MAGPIE's time to solve a pre-endgame, which it does with {CHOOSER_PEG_MAX_BAG} tiles or fewer in the bag",
+                        label: tr!("Pre-endgame"),
+                        title: tr!("MAGPIE's time to solve a pre-endgame, which it does with {tiles} tiles or fewer in the bag", tiles = CHOOSER_PEG_MAX_BAG),
                         value: search.peg_seconds,
                         min: 1,
                         max: 86400,
                         onchange: move |seconds| settings.write().magpie_search.peg_seconds = seconds,
                     }
                     SecondsField {
-                        label: "Endgame",
-                        title: "MAGPIE's time to solve an endgame; 0 means unlimited",
+                        label: tr!("Endgame"),
+                        title: tr!("MAGPIE's time to solve an endgame; 0 means unlimited"),
                         value: search.endgame_seconds,
                         min: 0,
                         max: 86400,
@@ -420,14 +435,16 @@ fn SecondsField(
         div { class: "form-sentence",
             span { class: "form-time-name", title: "{title}", "{label}" }
             NumberInput {
-                label: "{label} seconds",
+                // i18n: a box's name, said aloud: {search} is "Sim", "Pre-endgame"…
+                label: tr!("{search} seconds", search = label),
                 title: title.clone(),
                 value: value as f64,
                 min: min as f64,
                 max: max as f64,
                 onchange: move |seconds: f64| onchange.call(seconds as u64),
             }
-            "s"
+            // i18n: seconds, after a number.
+            {trc!("unit", "s")}
         }
     }
 }
@@ -437,32 +454,45 @@ fn SecondsField(
 fn search_note(search: &TurnSearch, timed: bool) -> String {
     let method = search.method.early().name();
     let sims = if search.method.turns_late() {
-        format!(
-            "Sims with {method}, then RLAMC with {} tile{} or fewer in the bag.",
+        // i18n: {method} is MC or LAMC.
+        trn!(
+            "Sims with {method}, then RLAMC with {n} tile or fewer in the bag.",
+            "Sims with {method}, then RLAMC with {n} tiles or fewer in the bag.",
             search.rlamc_bag,
-            if search.rlamc_bag == 1 { "" } else { "s" }
+            method
         )
     } else {
-        format!("Sims with {method}.")
+        // i18n: {method} is MC, LAMC or RLAMC.
+        tr!("Sims with {method}.", method)
     };
     if timed {
-        return format!("{sims} Its time for each move comes from its clock.");
+        return format!(
+            "{sims} {}",
+            tr!("Its time for each move comes from its clock.")
+        );
     }
     let rlamc = search.rlamc_seconds.max(1);
     let sim = match search.method {
-        SimPlan::Rlamc => format!("{rlamc} s a sim"),
-        plan if plan.turns_late() => {
-            format!("{} s a sim ({rlamc} s with RLAMC)", search.sim_seconds.max(1))
-        }
-        _ => format!("{} s a sim", search.sim_seconds.max(1)),
+        // i18n: s: seconds.
+        SimPlan::Rlamc => tr!("{seconds} s a sim", seconds = rlamc),
+        plan if plan.turns_late() => tr!(
+            "{seconds} s a sim ({rlamc} s with RLAMC)",
+            seconds = search.sim_seconds.max(1),
+            rlamc
+        ),
+        _ => tr!("{seconds} s a sim", seconds = search.sim_seconds.max(1)),
     };
     let endgame = match search.endgame_seconds {
-        0 => "no limit on an endgame".to_string(),
-        seconds => format!("{seconds} s an endgame"),
+        0 => tr!("no limit on an endgame").to_string(),
+        seconds => tr!("{seconds} s an endgame", seconds),
     };
-    format!(
-        "{sims} {sim}, up to {} s a pre-endgame and {endgame}.",
-        search.peg_seconds.max(1)
+    // i18n: {sims} is a sentence, "Sims with MC."; {sim} as "15 s a sim", {endgame} as "300 s an endgame" or "no limit on an endgame"; s: seconds.
+    tr!(
+        "{sims} {sim}, up to {seconds} s a pre-endgame and {endgame}.",
+        sims,
+        sim,
+        seconds = search.peg_seconds.max(1),
+        endgame
     )
 }
 

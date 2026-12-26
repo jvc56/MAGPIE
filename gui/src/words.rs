@@ -31,15 +31,18 @@ impl WordsMode {
 
     fn label(self) -> &'static str {
         match self {
-            WordsMode::Anagrams => "Anagrams",
-            WordsMode::Subanagrams => "Subanagrams",
+            WordsMode::Anagrams => tr!("Anagrams"),
+            // i18n: Words made from some of the letters, not all.
+            WordsMode::Subanagrams => tr!("Subanagrams"),
         }
     }
 
     fn about(self) -> &'static str {
         match self {
-            WordsMode::Anagrams => "Words that use every letter",
-            WordsMode::Subanagrams => "Words that use two or more of the letters, longest first",
+            WordsMode::Anagrams => tr!("Words that use every letter"),
+            WordsMode::Subanagrams => {
+                tr!("Words that use two or more of the letters, longest first")
+            }
         }
     }
 }
@@ -195,7 +198,7 @@ pub fn WordsDialog() -> Element {
                 return None;
             }
             let Some(engine) = engine else {
-                return Some(Err("The engine is starting.".to_string()));
+                return Some(Err(tr!("The engine is starting.").to_string()));
             };
             Some(
                 engine
@@ -237,11 +240,11 @@ pub fn WordsDialog() -> Element {
         div {
             class: "words-window",
             style: "{scale}",
-            h2 { "Anagram Search" }
+            h2 { {tr!("Anagram Search")} }
             div { class: "words-controls",
                 input {
                     class: "words-input grow",
-                    "aria-label": "Letters",
+                    "aria-label": tr!("Letters"),
                     spellcheck: "false",
                     autocomplete: "off",
                     initial_value: "{current.text}",
@@ -249,8 +252,8 @@ pub fn WordsDialog() -> Element {
                     oninput: move |event| search.write().text = event.value(),
                 }
                 select {
-                    "aria-label": "Lexicon",
-                    title: "The lexicon to look the words up in",
+                    "aria-label": tr!("Lexicon"),
+                    title: tr!("The lexicon to look the words up in"),
                     onchange: move |event| {
                         let picked = event.value();
                         let game = state.game_lexicon();
@@ -261,7 +264,7 @@ pub fn WordsDialog() -> Element {
                     }
                 }
             }
-            div { class: "segmented words-modes", role: "radiogroup", "aria-label": "Which words",
+            div { class: "segmented words-modes", role: "radiogroup", "aria-label": tr!("Which words"),
                 for mode in WordsMode::ALL {
                     button {
                         key: "{mode.key()}",
@@ -294,16 +297,18 @@ pub fn WordsDialog() -> Element {
                     span {}
                 } else {
                     p { class: "muted small",
-                        "No definitions for {lexicon}. "
+                        {tr!("No definitions for {lexicon}.", lexicon)}
+                        " "
                         button {
                             class: "link",
                             r#type: "button",
                             onclick: move |_| dialog.set(Some(Dialog::Lexicons)),
-                            "Add them in Lexicons"
+                            // i18n: Lexicons is the name of a window.
+                            {tr!("Add them in Lexicons")}
                         }
                     }
                 }
-                button { onclick: move |_| dialog.set(None), "Close" }
+                button { onclick: move |_| dialog.set(None), {trc!("verb", "Close")} }
             }
         }
     }
@@ -323,13 +328,17 @@ fn WordList(
     let groups = word_groups(&lookup.words, mode);
     if count == 0 {
         return rsx! {
-            p { class: "muted words-hint", "No words found" }
+            p { class: "muted words-hint", {tr!("No words found")} }
         };
     }
-    let summary = match (count, lookup.truncated) {
-        (1, _) => "1 word".to_string(),
-        (count, false) => format!("{count} words"),
-        (count, true) => format!("The first {count} words; there are more."),
+    let summary = if lookup.truncated && count > 1 {
+        trn!(
+            "The first {n} word; there are more.",
+            "The first {n} words; there are more.",
+            count
+        )
+    } else {
+        trn!("{n} word", "{n} words", count)
     };
     rsx! {
     p { class: "muted small words-count", "{summary}" }
@@ -337,7 +346,8 @@ fn WordList(
             for (length, members) in groups {
                 if length > 0 {
                     div { key: "heading-{length}", class: "words-group",
-                        "{length} letters ({members.len()})"
+                        // i18n: A heading over the words of a length: {n} letters, {words} how many words.
+                        {trn!("{n} letter ({words})", "{n} letters ({words})", length, words = crate::i18n::count(members.len() as u64))}
                     }
                 }
                 for word in members {
@@ -354,7 +364,7 @@ fn WordList(
                                     button {
                                         class: "link words-pick",
                                         r#type: "button",
-                                        title: "Look up {picked}",
+                                        title: tr!("Look up {word}", word = picked),
                                         onclick: move |_| onpick.call(picked.clone()),
                                         {spelled(&word.word)}
                                     }

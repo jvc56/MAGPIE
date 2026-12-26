@@ -6,7 +6,10 @@
 //! a square and a word, `4K OY`, both; a minus, `-`, the exchanges and
 //! passes, and with tiles, `- OO`, the exchanges whose tiles start with
 //! them; a number, `5`, the first plays of the list as it is shown.
+//! A square is read in the notation shown (notation.rs): `H4` is `8D` in
+//! French coordinates.
 
+use crate::notation::Notation;
 use dioxus::prelude::*;
 use magpie_client::types::{Move, MoveKind};
 
@@ -58,15 +61,21 @@ fn word_letters(text: &str) -> String {
 }
 
 impl MoveFilter {
-    /// Reads a filter: `Ok(None)` for no filter (empty text), or why the
-    /// text isn't one.
+    /// Reads a filter typed in `notation`: `Ok(None)` for no filter (empty
+    /// text), or why the text isn't one.
+    pub fn parse_in(text: &str, notation: Notation) -> Result<Option<MoveFilter>, String> {
+        MoveFilter::parse(&notation.read_move(text))
+    }
+
+    /// Reads a filter, its square standard: `Ok(None)` for no filter
+    /// (empty text), or why the text isn't one.
     pub fn parse(text: &str) -> Result<Option<MoveFilter>, String> {
         let tokens: Vec<&str> = text.split_whitespace().collect();
         let Some(first) = tokens.first() else {
             return Ok(None);
         };
         if tokens.len() > 2 {
-            return Err("At most two parts: a square or a minus, then a word".into());
+            return Err(tr!("At most two parts: a square or a minus, then a word").into());
         }
         let mut filter = MoveFilter::default();
         let takes_word = if let Some(square) = parse_square(first) {
@@ -78,7 +87,7 @@ impl MoveFilter {
         } else if first.chars().all(|digit| digit.is_ascii_digit()) {
             match first.parse::<usize>() {
                 Ok(count) if count > 0 => filter.count = Some(count),
-                _ => return Err("A count of plays starts at 1".into()),
+                _ => return Err(tr!("A count of plays starts at 1").into()),
             }
             false
         } else {
@@ -87,7 +96,7 @@ impl MoveFilter {
         };
         if let Some(word) = tokens.get(1) {
             if !takes_word {
-                return Err("Only a square or a minus can come before a word".into());
+                return Err(tr!("Only a square or a minus can come before a word").into());
             }
             filter.prefix = Some(word_letters(word));
         }
@@ -97,7 +106,7 @@ impl MoveFilter {
                     .chars()
                     .any(|letter| !letter.is_alphabetic() && letter != '?')
         }) {
-            return Err("A word is letters only".into());
+            return Err(tr!("A word is letters only").into());
         }
         Ok(Some(filter))
     }
@@ -127,40 +136,40 @@ impl MoveFilter {
         letters.starts_with(prefix.as_str())
     }
 
-    /// What the filter keeps, in words.
-    pub fn describe(&self) -> String {
-        let mut parts = Vec::new();
-        if let Some((row, column)) = self.square {
-            parts.push(format!(
-                "plays starting on {}{}",
-                row + 1,
-                (b'A' + column) as char
-            ));
-        }
-        if self.others {
-            parts.push("exchanges and passes".to_string());
-        }
-        if let Some(prefix) = &self.prefix {
-            parts.push(if parts.is_empty() {
-                format!("plays whose letters start {prefix}")
-            } else if self.others {
-                format!("exchanging tiles that start {prefix}")
-            } else {
-                format!("whose letters start {prefix}")
-            });
-        }
+    /// What the filter keeps, in words, its square in `notation`.
+    pub fn describe(&self, notation: Notation) -> String {
+        let square = self.square.map(|(row, column)| {
+            notation.coordinate(&format!("{}{}", row + 1, (b'A' + column) as char))
+        });
+        let mut parts = vec![match (square, self.others, &self.prefix) {
+            // i18n: {square} is a square, as "4K"; {letters} the first letters of a word, as "OY".
+            (Some(square), _, Some(letters)) => tr!(
+                "Plays starting on {square}, whose letters start {letters}",
+                square,
+                letters
+            ),
+            // i18n: {square} is a square, as "4K".
+            (Some(square), _, None) => tr!("Plays starting on {square}", square),
+            // i18n: {letters} the first letters of the tiles exchanged, as "OO".
+            (None, true, Some(letters)) => tr!(
+                "Exchanges and passes, exchanging tiles that start {letters}",
+                letters
+            ),
+            (None, true, None) => tr!("Exchanges and passes").to_string(),
+            (None, false, Some(letters)) => {
+                tr!("Plays whose letters start {letters}", letters)
+            }
+            (None, false, None) => String::new(),
+        }];
         if let Some(count) = self.count {
-            parts.push(match count {
-                1 => "the first play".to_string(),
-                _ => format!("the first {count} plays"),
+            parts.push(if count == 1 {
+                tr!("The first play").to_string()
+            } else {
+                trn!("The first {n} play", "The first {n} plays", count)
             });
         }
-        let text = parts.join(", ");
-        let mut letters = text.chars();
-        match letters.next() {
-            Some(first) => first.to_uppercase().chain(letters).collect(),
-            None => text,
-        }
+        parts.retain(|part| !part.is_empty());
+        parts.join(", ")
     }
 }
 
@@ -298,12 +307,43 @@ mod tests {
             assert!(MoveFilter::parse(wrong).is_err(), "{wrong}");
         }
         assert_eq!(
-            MoveFilter::parse("4K OY").unwrap().unwrap().describe(),
+            MoveFilter::parse("4K OY")
+                .unwrap()
+                .unwrap()
+                .describe(Notation::Standard),
             "Plays starting on 4K, whose letters start OY"
         );
         assert_eq!(
-            MoveFilter::parse("- OO").unwrap().unwrap().describe(),
+            MoveFilter::parse("- OO")
+                .unwrap()
+                .unwrap()
+                .describe(Notation::Standard),
             "Exchanges and passes, exchanging tiles that start OO"
+        );
+    }
+
+    #[test]
+    fn french_coordinates_read_and_describe_squares_row_letter_first() {
+        let french = Notation::French;
+        // H4 is row 8, column 4: 8D.
+        let filter = MoveFilter::parse_in("H4 OY", french).unwrap().unwrap();
+        assert_eq!(filter, MoveFilter::parse("8D OY").unwrap().unwrap());
+        assert_eq!(
+            filter.describe(french),
+            "Plays starting on H4, whose letters start OY"
+        );
+        // A square in either direction, as typed down: 4H.
+        assert_eq!(
+            MoveFilter::parse_in("4h", french).unwrap(),
+            MoveFilter::parse("D8").unwrap()
+        );
+        assert_eq!(
+            MoveFilter::parse_in("- OO", french).unwrap(),
+            MoveFilter::parse("- OO").unwrap()
+        );
+        assert_eq!(
+            MoveFilter::parse_in("5", french).unwrap(),
+            MoveFilter::parse("5").unwrap()
         );
     }
 }

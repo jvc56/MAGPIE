@@ -1,7 +1,7 @@
 //! Board layouts…: the boards a game can be played on, down the left, and
 //! the one being edited, painted a square at a time (board_layouts.rs).
 
-use crate::board_layouts::{display_name, Brush, LayoutDraft, Symmetry};
+use crate::board_layouts::{bonus_label, bonus_name, display_name, Brush, LayoutDraft, Symmetry};
 use crate::state::AppState;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
@@ -9,19 +9,23 @@ use magpie_client::types::{Bonus, LayoutInfo};
 
 /// The brushes, in the palette's order, each with its key.
 const BRUSHES: [(Brush, &str, &str); 9] = [
-    (Brush::Square(Bonus::None), "0", "No bonus"),
-    (Brush::Square(Bonus::DoubleLetter), "1", "Double letter"),
-    (Brush::Square(Bonus::TripleLetter), "2", "Triple letter"),
+    (Brush::Square(Bonus::None), "0", n!("No bonus")),
+    (Brush::Square(Bonus::DoubleLetter), "1", n!("Double letter")),
+    (Brush::Square(Bonus::TripleLetter), "2", n!("Triple letter")),
     (
         Brush::Square(Bonus::QuadrupleLetter),
         "3",
-        "Quadruple letter",
+        n!("Quadruple letter"),
     ),
-    (Brush::Square(Bonus::DoubleWord), "4", "Double word"),
-    (Brush::Square(Bonus::TripleWord), "5", "Triple word"),
-    (Brush::Square(Bonus::QuadrupleWord), "6", "Quadruple word"),
-    (Brush::Square(Bonus::Brick), "7", "Brick"),
-    (Brush::Start, "8", "Start square"),
+    (Brush::Square(Bonus::DoubleWord), "4", n!("Double word")),
+    (Brush::Square(Bonus::TripleWord), "5", n!("Triple word")),
+    (
+        Brush::Square(Bonus::QuadrupleWord),
+        "6",
+        n!("Quadruple word"),
+    ),
+    (Brush::Square(Bonus::Brick), "7", n!("Brick")),
+    (Brush::Start, "8", n!("Start square")),
 ];
 
 /// Something that would lose what is on screen, asked about first.
@@ -70,7 +74,9 @@ pub fn BoardLayoutsDialog() -> Element {
     let problem = draft.problem();
     let changed = draft.changed();
     let can_save = problem.is_none() && (changed || draft.saved_as.is_none());
-    let letter_rows = state.settings.read().letter_rows;
+    let letter_rows = state
+        .notation_for(&state.settings.read().lexicon)
+        .letter_rows(state.settings.read().letter_rows);
     let label = move |index: usize, is_row: bool| {
         crate::appearance::board_label(index, is_row, letter_rows)
     };
@@ -142,29 +148,27 @@ pub fn BoardLayoutsDialog() -> Element {
         saved_name.clone()
     };
     let save_label = match &saved_name {
-        Some(name) if *name != layout.name => "Save as new",
-        _ => "Save",
+        Some(name) if *name != layout.name => tr!("Save as new"),
+        _ => trc!("verb", "Save"),
     };
     let square_label = move |row: usize, col: usize, bonus: Bonus, start: bool| {
-        let what = if bonus == Bonus::None {
-            "no bonus"
+        let square = format!("{}{}", label(col, false), label(row, true));
+        let bonus = bonus_name(bonus);
+        if start {
+            // i18n: a square of the board: {square} as H8, {bonus} as "double word".
+            tr!("{square}: {bonus}, start", square, bonus)
         } else {
-            bonus.name()
-        };
-        format!(
-            "{}{}: {what}{}",
-            label(col, false),
-            label(row, true),
-            if start { ", start" } else { "" }
-        )
+            // i18n: a square of the board: {square} as H8, {bonus} as "double word".
+            tr!("{square}: {bonus}", square, bonus)
+        }
     };
     rsx! {
         div { class: "layouts-head",
-            h2 { "Board layouts" }
-            button { r#type: "button", class: "quiet", "aria-label": "Close", onclick: move |_| dialog.set(None), "✕" }
+            h2 { {tr!("Board layouts")} }
+            button { r#type: "button", class: "quiet", "aria-label": trc!("verb", "Close"), onclick: move |_| dialog.set(None), "✕" }
         }
         div { class: "layouts-window",
-            div { class: "layouts-list", role: "list", "aria-label": "Layouts",
+            div { class: "layouts-list", role: "list", "aria-label": tr!("Layouts"),
                 for info in layouts.iter().cloned() {
                     {
                         let name = info.layout.name.clone();
@@ -179,7 +183,7 @@ pub fn BoardLayoutsDialog() -> Element {
                                     r#type: "button",
                                     class: if open_now { "layout-item chosen" } else { "layout-item" },
                                     "aria-current": open_now,
-                                    title: if info.built_in { "The standard board: change it and save it under a name of your own" } else { "Open this layout to edit it" },
+                                    title: if info.built_in { tr!("The standard board: change it and save it under a name of your own") } else { tr!("Open this layout to edit it") },
                                     onclick: move |_| {
                                         if !open_now || changed {
                                             ask_open(Some(info.clone()));
@@ -187,18 +191,19 @@ pub fn BoardLayoutsDialog() -> Element {
                                     },
                                     span { "{display_name(&name)}" }
                                     if open_now && changed {
-                                        span { class: "muted small", " edited" }
+                                        // i18n: after a layout's name: it has changes not saved.
+                                        span { class: "muted small", " " {tr!("edited")} }
                                     }
                                 }
                             }
                         }
                     }
                 }
-                button { r#type: "button", class: "layout-new", title: "Start from a board of plain squares", onclick: move |_| ask_open(None), "+ New blank board" }
+                button { r#type: "button", class: "layout-new", title: tr!("Start from a board of plain squares"), onclick: move |_| ask_open(None), "+ " {tr!("New blank board")} }
             }
             div { class: "layouts-edit",
                 div { class: "layout-tools",
-                    div { class: "layout-brushes", role: "radiogroup", "aria-label": "Paint squares with",
+                    div { class: "layout-brushes", role: "radiogroup", "aria-label": tr!("Paint squares with"),
                         for (each, key, name) in BRUSHES {
                             button {
                                 key: "{key}",
@@ -206,21 +211,22 @@ pub fn BoardLayoutsDialog() -> Element {
                                 role: "radio",
                                 "aria-checked": *brush.read() == each,
                                 class: if *brush.read() == each { "layout-brush chosen" } else { "layout-brush" },
-                                title: "{name} ({key})",
+                                title: "{crate::i18n::text(name)} ({key})",
                                 onclick: move |_| brush.set(each),
                                 {
                                     let (class, text) = match each {
-                                        Brush::Square(bonus) => (bonus.class(), bonus.label()),
+                                        Brush::Square(bonus) => (bonus.class(), bonus_label(bonus)),
                                         Brush::Start => ("start", "★"),
                                     };
                                     rsx! { span { class: "square {class}", "aria-hidden": "true", "{text}" } }
                                 }
-                                span { "{name}" }
+                                span { {crate::i18n::text(name)} }
                             }
                         }
                     }
                     label { class: "layout-symmetry",
-                        "Each click paints"
+                        // i18n: then a choice: "That square only", "Left and right"…
+                        {tr!("Each click paints")}
                         select {
                             onchange: move |event| {
                                 let value = event.value();
@@ -229,21 +235,21 @@ pub fn BoardLayoutsDialog() -> Element {
                                 }
                             },
                             for (each, key, name) in Symmetry::ALL {
-                                option { value: key, selected: *symmetry.read() == each, "{name}" }
+                                option { value: key, selected: *symmetry.read() == each, {crate::i18n::text(name)} }
                             }
                         }
                     }
                     div { class: "layout-undo",
-                        button { r#type: "button", disabled: !draft.can_undo(), title: "Take back the last stroke (Ctrl+Z)", onclick: move |_| undo(), "Undo" }
+                        button { r#type: "button", disabled: !draft.can_undo(), title: crate::shortcuts::keys_in_text(tr!("Take back the last stroke (Ctrl+Z)")), onclick: move |_| undo(), {tr!("Undo")} }
                         button {
                             r#type: "button",
-                            title: "Make every square plain",
+                            title: tr!("Make every square plain"),
                             onclick: move |_| {
                                 if let Some(draft) = draft_signal.write().as_mut() {
                                     draft.clear();
                                 }
                             },
-                            "Clear"
+                            {trc!("verb", "Clear")}
                         }
                     }
                 }
@@ -251,7 +257,7 @@ pub fn BoardLayoutsDialog() -> Element {
                     class: "layout-board",
                     tabindex: "0",
                     role: "application",
-                    "aria-label": "Board layout: click or drag to paint squares, or use the arrow keys and Space; 0 to 8 choose what to paint",
+                    "aria-label": tr!("Board layout: click or drag to paint squares, or use the arrow keys and Space; 0 to 8 choose what to paint"),
                     style: "--dim: {dim};",
                     onkeydown: move |event| {
                         let ctrl = event.modifiers().ctrl() || event.modifiers().meta();
@@ -302,7 +308,7 @@ pub fn BoardLayoutsDialog() -> Element {
                                 let bonus = layout.bonus(row, col);
                                 let start = layout.start == (row, col);
                                 let here = *at.read() == Some((row, col));
-                                let text = if start { "★" } else { bonus.label() };
+                                let text = if start { "★" } else { bonus_label(bonus) };
                                 rsx! {
                                     div {
                                         key: "{row}-{col}",
@@ -352,14 +358,15 @@ pub fn BoardLayoutsDialog() -> Element {
                         save();
                     },
                     label {
-                        "Name"
+                        // i18n: a board layout's name.
+                        {trc!("board layout", "Name")}
                         input {
                             // Its own as it is typed in: drawing the board
                             // between keys would lose some.
                             key: "{opened}",
                             initial_value: "{layout.name}",
                             maxlength: "40",
-                            placeholder: "my-board",
+                            placeholder: tr!("my-board"),
                             spellcheck: false,
                             oninput: move |event| {
                                 asking.set(None);
@@ -378,34 +385,34 @@ pub fn BoardLayoutsDialog() -> Element {
                     if let Some(name) = saved_name.clone() {
                         button {
                             r#type: "button",
-                            title: "Delete the layout {name}",
+                            title: tr!("Delete the layout {name}", name),
                             onclick: move |_| asking.set(Some(Asking::Delete(name.clone()))),
-                            "Delete…"
+                            {tr!("Delete…")}
                         }
                     }
                     button {
                         r#type: "button",
                         disabled: playable.is_none(),
-                        title: if playable.is_some() { "Start a new game on this board" } else { "Save the layout to play on it" },
+                        title: if playable.is_some() { tr!("Start a new game on this board") } else { tr!("Save the layout to play on it") },
                         onclick: move |_| {
                             if let Some(name) = playable.clone() {
                                 state.new_game_on_layout(&name);
                             }
                         },
-                        "New game on it…"
+                        {tr!("New game on it…")}
                     }
                 }
                 if let Some(question) = asking.read().clone() {
                     {
                         let (text, action) = match &question {
-                            Asking::Open(_) => ("This layout has changes that aren't saved.".to_string(), "Discard them"),
-                            Asking::Delete(name) => (format!("Delete {name}? Saved games on it won't open without it."), "Delete"),
-                            Asking::Replace(name) => (format!("You already have a layout named {name}."), "Replace it"),
+                            Asking::Open(_) => (tr!("This layout has changes that aren't saved.").to_string(), tr!("Discard them")),
+                            Asking::Delete(name) => (tr!("Delete {name}? Saved games on it won't open without it.", name), tr!("Delete")),
+                            Asking::Replace(name) => (tr!("You already have a layout named {name}.", name), tr!("Replace it")),
                         };
                         rsx! {
                             div { class: "layout-ask", role: "alert",
                                 span { class: "notice", "{text}" }
-                                button { r#type: "button", onclick: move |_| asking.set(None), "Cancel" }
+                                button { r#type: "button", onclick: move |_| asking.set(None), {tr!("Cancel")} }
                                 button {
                                     r#type: "button",
                                     class: "danger",
@@ -430,11 +437,11 @@ pub fn BoardLayoutsDialog() -> Element {
                         if let Some(problem) = problem.filter(|_| changed) {
                             "{problem}"
                         } else if draft.just_saved() {
-                            "Saved {layout.name}."
+                            {tr!("Saved {name}.", name = layout.name)}
                         } else {
                             {saved_name.as_ref().map_or_else(String::new, |name| match state.layout_in_use(name) {
-                                (_, true) => format!("You are playing MAGPIE on {name}: save changes to it under another name."),
-                                (true, false) => format!("A game open in a tab is on {name}: saved changes show on its board, and its next move is scored by them."),
+                                (_, true) => tr!("You are playing MAGPIE on {name}: save changes to it under another name.", name),
+                                (true, false) => tr!("A game open in a tab is on {name}: saved changes show on its board, and its next move is scored by them.", name),
                                 _ => String::new(),
                             })}
                         }

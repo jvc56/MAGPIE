@@ -40,8 +40,6 @@ pub fn EnginePanel() -> Element {
         // Started apart from the effect, which then watches only the above.
         spawn(async move { state.auto_start() });
     });
-    let bag = state.bag_tiles();
-    let solve_label = if bag == Some(0) { "Endgame" } else { "PEG" };
     // The PEG or Endgame tab only where its solvers can run (or while it
     // has results); shown where it isn't, Moves takes its place.
     let solve_offered = state.solve_tab_offered();
@@ -69,21 +67,21 @@ pub fn EnginePanel() -> Element {
         .is_some_and(|thinking| *left_magpie.read() != Some(thinking.started_ms));
     let magpie_started = magpie.as_ref().map(|thinking| thinking.started_ms);
     rsx! {
-        div { class: "subtabs", role: "tablist", "aria-label": "Analyses",
+        div { class: "subtabs", role: "tablist", "aria-label": tr!("Analyses"),
             if let Some(started) = magpie_started {
                 button {
                     id: "subtab-Magpie",
                     role: "tab",
                     class: if magpie_shown { "subtab magpie active" } else { "subtab magpie" },
                     "aria-selected": magpie_shown,
-                    title: "What MAGPIE is doing to choose its move",
+                    title: tr!("What MAGPIE is doing to choose its move"),
                     onclick: move |_| {
                         if *left_magpie.peek() == Some(started) {
                             left_magpie.set(None);
                         }
                     },
                     "MAGPIE"
-                    span { class: "running-dot magpie-dot", title: "Thinking", "aria-label": "thinking" }
+                    span { class: "running-dot magpie-dot", title: tr!("Thinking"), "aria-label": tr!("thinking") }
                 }
             }
             for tab in offered.iter().copied() {
@@ -135,15 +133,9 @@ pub fn EnginePanel() -> Element {
                             }
                         }
                     },
-                    match tab {
-                        EngineTab::Moves => "Moves",
-                        EngineTab::Sim => "Sim",
-                        EngineTab::Infer => "Infer",
-                        EngineTab::Threats => "Threats",
-                        EngineTab::Solve => solve_label,
-                    }
+                    {tab_name(&state, tab)}
                     if running == Some(tab) || review_tab == Some(tab) {
-                        span { class: "running-dot", title: "Running", "aria-label": "running" }
+                        span { class: "running-dot", title: tr!("Running"), "aria-label": tr!("running") }
                     }
                 }
             }
@@ -175,20 +167,18 @@ pub fn EnginePanel() -> Element {
 fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
     use crate::state::AnalysisKind;
     let state = use_context::<AppState>();
-    let tiles = |count: u32| {
-        if count == 1 {
-            "1 tile".to_string()
-        } else {
-            format!("{count} tiles")
-        }
-    };
     let heading = match thinking.kind {
-        AnalysisKind::Endgame => "Solving the endgame".to_string(),
+        AnalysisKind::Endgame => tr!("Solving the endgame").to_string(),
         AnalysisKind::Peg => match thinking.bag {
-            Some(bag) => format!("Solving the pre-endgame, {} in the bag", tiles(bag)),
-            None => "Solving the pre-endgame".to_string(),
+            Some(bag) => trn!(
+                "Solving the pre-endgame, {n} tile in the bag",
+                "Solving the pre-endgame, {n} tiles in the bag",
+                bag
+            ),
+            None => tr!("Solving the pre-endgame").to_string(),
         },
-        _ => "Simming its best plays".to_string(),
+        // i18n: MAGPIE (the app's player) is simulating the best plays it found.
+        _ => tr!("Simming its best plays").to_string(),
     };
     let mut chips: Vec<String> = Vec::new();
     match thinking.kind {
@@ -197,24 +187,30 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
             // which solves the plays the stage before ranked best, deeper.
             match (thinking.solved, thinking.stage) {
                 (Some((done, total)), Some(stage)) => {
-                    chips.push(format!("stage {stage}: {done} of {total} plays solved"));
+                    // i18n: a pre-endgame solve's stage, each solving the plays the stage before ranked best, deeper.
+                    chips.push(tr!(
+                        "stage {stage}: {done} of {total} plays solved",
+                        stage,
+                        done,
+                        total
+                    ));
                 }
                 (Some((done, total)), None) => {
-                    chips.push(format!("{done} of {total} plays solved"))
+                    chips.push(tr!("{done} of {total} plays solved", done, total))
                 }
                 _ => {}
             }
             chips.push(match thinking.depth {
-                Some(depth) => format!("depth {depth}"),
-                None => "searching".to_string(),
+                Some(depth) => tr!("depth {depth}", depth),
+                None => tr!("searching").to_string(),
             });
         }
         _ => {
             chips.push(
                 if thinking.infers {
-                    "inferring your rack"
+                    tr!("inferring your rack")
                 } else {
-                    "no inference"
+                    tr!("no inference")
                 }
                 .to_string(),
             );
@@ -224,7 +220,8 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
         }
     }
     if thinking.on_clock {
-        chips.push("on its clock".to_string());
+        // i18n: MAGPIE is using its game clock's time, not a set time per move.
+        chips.push(tr!("on its clock").to_string());
     }
     let share = thinking.share();
     rsx! {
@@ -239,7 +236,7 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
                 div {
                     class: "magpie-bar",
                     role: "progressbar",
-                    "aria-label": "MAGPIE's time",
+                    "aria-label": tr!("MAGPIE's time"),
                     "aria-valuemin": "0",
                     "aria-valuemax": "{thinking.budget}",
                     "aria-valuenow": "{thinking.elapsed:.0}",
@@ -249,17 +246,17 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
             div { class: "magpie-time",
                 span { class: "mono", "{thinking.clock()}" }
                 if thinking.on_clock {
-                    span { "as long as its clock allows" }
+                    span { {tr!("as long as its clock allows")} }
                 } else if thinking.budget == 0 {
-                    span { "with no time limit" }
+                    span { {tr!("with no time limit")} }
                 }
                 button {
                     class: "magpie-play-now",
                     r#type: "button",
-                    title: "Stop MAGPIE's search now: it plays the best play it has found so far",
+                    title: tr!("Stop MAGPIE's search now: it plays the best play it has found so far"),
                     disabled: state.magpie_search.read().is_none(),
                     onclick: move |_| state.play_now(),
-                    "Play now"
+                    {tr!("Play now")}
                 }
             }
         }
@@ -269,12 +266,15 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
 /// A tab's name, as its title says it.
 fn tab_name(state: &AppState, tab: EngineTab) -> &'static str {
     match tab {
-        EngineTab::Moves => "Moves",
-        EngineTab::Sim => "Sim",
-        EngineTab::Infer => "Infer",
-        EngineTab::Threats => "Threats",
-        EngineTab::Solve if state.bag_tiles() == Some(0) => "Endgame",
-        EngineTab::Solve => "PEG",
+        EngineTab::Moves => trc!("tab", "Moves"),
+        // i18n: the tab of simulations (sims) of the best plays.
+        EngineTab::Sim => trc!("tab", "Sim"),
+        // i18n: the tab inferring what the opponent kept, from their last play.
+        EngineTab::Infer => trc!("tab", "Infer"),
+        EngineTab::Threats => trc!("tab", "Threats"),
+        EngineTab::Solve if state.bag_tiles() == Some(0) => trc!("tab", "Endgame"),
+        // i18n: the pre-endgame solver's tab (PEG: pre-endgame), where 1 to 7 tiles are in the bag.
+        EngineTab::Solve => trc!("tab", "PEG"),
     }
 }
 
@@ -287,16 +287,17 @@ fn ActionBar(tab: EngineTab) -> Element {
     let has_rack = !state.rack.read().is_empty();
     // At the game's end there is nothing to analyze.
     let over = state.game_over_here().then(|| match state.played_out_by() {
-        Some(who) => format!("The game is over: {who} played out."),
-        None => "The game is over.".to_string(),
+        // i18n: {player} is a player's name; to play out is to play one's last tiles, ending the game.
+        Some(who) => tr!("The game is over: {player} played out.", player = who),
+        None => tr!("The game is over.").to_string(),
     });
     let note = match tab {
         _ if over.is_some() => None,
         EngineTab::Solve if has_rack && bag.is_some_and(|tiles| tiles > crate::game_analysis::PEG_MAX_SOLVE_BAG) => Some(
-            "The PEG solver needs 1 to 7 tiles in the bag, and the endgame solver needs an empty bag.",
+            tr!("The PEG solver needs 1 to 7 tiles in the bag, and the endgame solver needs an empty bag."),
         ),
         EngineTab::Solve if has_rack && bag.is_some_and(|tiles| tiles > crate::game_analysis::PEG_MAX_BAG) => Some(
-            "With 5 to 7 tiles in the bag, the PEG solver solves the plays that leave at most 1 tile in it, as the command line's peg does. To solve other plays that leave 4 or fewer, select them in Moves or Sim and choose Solve.",
+            tr!("With 5 to 7 tiles in the bag, the PEG solver solves the plays that leave at most 1 tile in it, as the command line's peg does. To solve other plays that leave 4 or fewer, select them in Moves or Sim and choose Solve."),
         ),
         _ => None,
     };
@@ -304,7 +305,12 @@ fn ActionBar(tab: EngineTab) -> Element {
     let whole_rack = (tab == EngineTab::Infer && over.is_none())
         .then(|| state.played_whole_rack())
         .flatten()
-        .map(|who| format!("{who} played all of their tiles, so there is nothing to infer."));
+        .map(|who| {
+            tr!(
+                "{player} played all of their tiles, so there is nothing to infer.",
+                player = who
+            )
+        });
     let note = note.map(str::to_string);
     // A tab with nothing in it says why: another analysis running (one
     // runs at a time, and this tab's starts by itself once it ends), MAGPIE
@@ -323,11 +329,15 @@ fn ActionBar(tab: EngineTab) -> Element {
     let idle_reason = if quiet {
         None
     } else if !has_rack && matches!(tab, EngineTab::Moves | EngineTab::Sim | EngineTab::Solve) {
-        Some("No rack yet.")
+        Some(tr!("No rack yet."))
     } else if tab == EngineTab::Infer && *state.cursor.read() == 0 {
-        Some("Nothing to infer yet: there is no play before this turn.")
+        Some(tr!(
+            "Nothing to infer yet: there is no play before this turn."
+        ))
     } else if running.is_none() && *state.thinking.read() {
-        Some("MAGPIE is choosing its move; analysis waits until it has played.")
+        Some(tr!(
+            "MAGPIE is choosing its move; analysis waits until it has played."
+        ))
     } else {
         None
     };
@@ -344,10 +354,11 @@ fn ActionBar(tab: EngineTab) -> Element {
         .map(|other| {
             (
                 other,
-                format!(
-                    "{} waits while {} is running.",
-                    tab_name(&state, tab),
-                    tab_name(&state, other)
+                // i18n: {tab} and {other} are the names of the analysis panel's tabs (Moves, Sim…).
+                tr!(
+                    "{tab} waits while {other} is running.",
+                    tab = tab_name(&state, tab),
+                    other = tab_name(&state, other)
                 ),
             )
         });
@@ -361,16 +372,16 @@ fn ActionBar(tab: EngineTab) -> Element {
         && !state.starts_by_itself(tab)
         && state.can_start_tab(tab);
     let start_label = match tab {
-        EngineTab::Sim => "Sim",
-        EngineTab::Infer => "Infer",
-        _ => "Solve",
+        EngineTab::Sim => trc!("verb", "Sim"),
+        EngineTab::Infer => trc!("verb", "Infer"),
+        _ => trc!("verb", "Solve"),
     };
     rsx! {
         if manual {
             div { class: "action-bar tab-waiting tab-start",
                 button {
                     class: "primary",
-                    title: "Run this analysis of the turn shown, with its settings (its section of Settings can have it start by itself when the tab opens)",
+                    title: tr!("Run this analysis of the turn shown, with its settings (its section of Settings can have it start by itself when the tab opens)"),
                     onclick: move |_| state.start_tab(tab),
                     "{start_label}"
                 }
@@ -379,19 +390,20 @@ fn ActionBar(tab: EngineTab) -> Element {
         if review_waits {
             div { class: "action-bar tab-waiting", role: "status",
                 span { class: "muted",
-                    "{tab_name(&state, tab)} waits while Analyze game is running."
+                    {tr!("{tab} waits while Analyze game is running.", tab = tab_name(&state, tab))}
                 }
                 if let Some(other) = review_tab {
                     button {
-                        title: "Show the search Analyze game is running on this turn",
+                        title: tr!("Show the search Analyze game is running on this turn"),
                         onclick: move |_| state.show_tab(other),
-                        "Show {tab_name(&state, other)}"
+                        // i18n: {tab} is the name of an analysis panel's tab (Moves, Sim…).
+                        {tr!("Show {tab}", tab = tab_name(&state, other))}
                     }
                 }
                 button {
-                    title: "Stop Analyze game, keeping the turns it has graded",
+                    title: tr!("Stop Analyze game, keeping the turns it has graded"),
                     onclick: move |_| state.stop_review(),
-                    "Stop analysis"
+                    {tr!("Stop analysis")}
                 }
             }
         }
@@ -399,14 +411,14 @@ fn ActionBar(tab: EngineTab) -> Element {
             div { class: "action-bar tab-waiting", role: "status",
                 span { class: "muted", "{text}" }
                 button {
-                    title: "Show the analysis that is running",
+                    title: tr!("Show the analysis that is running"),
                     onclick: move |_| state.show_tab(other),
-                    "Show {tab_name(&state, other)}"
+                    {tr!("Show {tab}", tab = tab_name(&state, other))}
                 }
                 button {
-                    title: "Stop it; this tab's analysis then starts",
+                    title: tr!("Stop it; this tab's analysis then starts"),
                     onclick: move |_| state.stop(),
-                    "Stop it"
+                    {tr!("Stop it")}
                 }
             }
         }

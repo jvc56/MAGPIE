@@ -66,34 +66,43 @@ impl PlayColumn {
     pub fn label(self) -> &'static str {
         match self {
             PlayColumn::Rank => "#",
-            PlayColumn::Play => "Play",
-            PlayColumn::Score => "Sc",
-            PlayColumn::Leave => "Lv",
-            PlayColumn::LeaveValue => "Val",
-            PlayColumn::Pat => "PAT",
-            PlayColumn::RawEquity => "Raw",
-            PlayColumn::Equity => "Eq",
-            PlayColumn::Win => "W%",
-            PlayColumn::Utility => "BU",
-            PlayColumn::Iterations => "It",
-            PlayColumn::Plies => "Plies",
+            PlayColumn::Play => trc!("noun", "Play"),
+            // i18n: Sc: Score, the points the play scores; at most ~4 characters.
+            PlayColumn::Score => trc!("column heading", "Sc"),
+            // i18n: Lv: Leave, the tiles the play keeps on the rack; at most ~4 characters.
+            PlayColumn::Leave => trc!("column heading", "Lv"),
+            // i18n: Val: Leave value, what the tiles kept are worth; at most ~4 characters.
+            PlayColumn::LeaveValue => trc!("column heading", "Val"),
+            // i18n: PAT: the positional adjustment (for what the play opens or blocks), an engine's term; at most ~4 characters.
+            PlayColumn::Pat => trc!("column heading", "PAT"),
+            // i18n: Raw: Raw equity, the score and the leave's own value; at most ~4 characters.
+            PlayColumn::RawEquity => trc!("column heading", "Raw"),
+            // i18n: Eq: Equity, the play's value: its score and its leave's; at most ~4 characters.
+            PlayColumn::Equity => trc!("column heading", "Eq"),
+            // i18n: W%: Win percentage, the play's chance of winning the game; at most ~4 characters.
+            PlayColumn::Win => trc!("column heading", "W%"),
+            // i18n: BU: Blended utility, win % blended with spread; at most ~4 characters.
+            PlayColumn::Utility => trc!("column heading", "BU"),
+            // i18n: It: Iterations, how many rollouts the sim gave the play; at most ~4 characters.
+            PlayColumn::Iterations => trc!("column heading", "It"),
+            PlayColumn::Plies => tr!("Plies"),
         }
     }
 
     pub fn name(self) -> &'static str {
         match self {
-            PlayColumn::Rank => "Rank",
-            PlayColumn::Play => "Play",
-            PlayColumn::Score => "Score",
-            PlayColumn::Leave => "Leave",
-            PlayColumn::LeaveValue => "Leave value",
-            PlayColumn::Pat => "PAT",
-            PlayColumn::RawEquity => "Raw equity",
-            PlayColumn::Equity => "Equity",
-            PlayColumn::Win => "Win percentage",
-            PlayColumn::Utility => "Blended utility",
-            PlayColumn::Iterations => "Iterations",
-            PlayColumn::Plies => "Ply scores and bingos",
+            PlayColumn::Rank => tr!("Rank"),
+            PlayColumn::Play => trc!("noun", "Play"),
+            PlayColumn::Score => trc!("noun", "Score"),
+            PlayColumn::Leave => trc!("noun", "Leave"),
+            PlayColumn::LeaveValue => tr!("Leave value"),
+            PlayColumn::Pat => trc!("column heading", "PAT"),
+            PlayColumn::RawEquity => tr!("Raw equity"),
+            PlayColumn::Equity => tr!("Equity"),
+            PlayColumn::Win => tr!("Win percentage"),
+            PlayColumn::Utility => tr!("Blended utility"),
+            PlayColumn::Iterations => tr!("Iterations"),
+            PlayColumn::Plies => tr!("Ply scores and bingos"),
         }
     }
 
@@ -310,7 +319,7 @@ pub fn ColumnHeading(
     rsx! {
         th {
             class: "{class}",
-            title: "{title}\nDrag to move the column; right-click for more",
+            title: format!("{title}\n{}", tr!("Drag to move the column; right-click for more")),
             "aria-sort": sorted,
             "data-column": column.key(),
             "data-label": column.label(),
@@ -380,7 +389,8 @@ pub fn ColumnMenu(
         div {
             class: "menu-list context-menu column-menu",
             role: "menu",
-            "aria-label": "{column.name()} column",
+            // i18n: {column} is a column's name: Score, Equity…
+            "aria-label": tr!("{column} column", column = column.name()),
             tabindex: "-1",
             style: "left: min({x}px, calc(100vw - 200px)); top: min({y}px, calc(100vh - 160px));",
             onmounted: move |element| async move {
@@ -402,7 +412,7 @@ pub fn ColumnMenu(
                         settings.write().move_play_column(column, left, false);
                     }
                 },
-                "Move left"
+                {tr!("Move left")}
             }
             button {
                 role: "menuitem",
@@ -412,7 +422,7 @@ pub fn ColumnMenu(
                         settings.write().move_play_column(column, right, true);
                     }
                 },
-                "Move right"
+                {tr!("Move right")}
             }
             if column != PlayColumn::Play {
                 button {
@@ -421,7 +431,7 @@ pub fn ColumnMenu(
                         onclose.call(());
                         settings.write().show_play_column(column, false);
                     },
-                    "Hide column"
+                    {tr!("Hide column")}
                 }
             }
         }
@@ -446,15 +456,16 @@ pub fn HiddenColumns(tab: EngineTab) -> Element {
     let changed = settings.read().play_columns_changed();
     rsx! {
         if !hidden.is_empty() {
-            span { class: "hidden-columns", role: "group", "aria-label": "Hidden columns",
-                span { class: "muted small", "Hidden columns:" }
+            span { class: "hidden-columns", role: "group", "aria-label": tr!("Hidden columns"),
+                span { class: "muted small", {tr!("Hidden columns:")} }
                 for column in hidden {
                     button {
                         key: "{column.key()}",
                         class: "value-chip",
                         r#type: "button",
-                        "aria-label": "Show the {column.name()} column",
-                        title: "{column.name()}: click to show its column. Right-click a heading to hide one, or drag it to move it",
+                        // i18n: {column} is a column's name: Score, Equity…
+                        "aria-label": tr!("Show the {column} column", column = column.name()),
+                        title: tr!("{column}: click to show its column. Right-click a heading to hide one, or drag it to move it", column = column.name()),
                         onclick: move |_| settings.write().show_play_column(column, true),
                         span { class: "chip-unit", "+" }
                         span { class: "chip-value", "{column.label()}" }
@@ -466,9 +477,9 @@ pub fn HiddenColumns(tab: EngineTab) -> Element {
             button {
                 class: "quiet reset-columns",
                 r#type: "button",
-                title: "Put the Moves and Sim lists' columns back in their first order, with the ones shown at first",
+                title: tr!("Put the Moves and Sim lists' columns back in their first order, with the ones shown at first"),
                 onclick: move |_| settings.write().reset_play_columns(),
-                "Reset columns"
+                {tr!("Reset columns")}
             }
         }
     }
@@ -536,10 +547,7 @@ mod tests {
     #[test]
     fn the_hidden_columns_are_the_ones_the_list_would_show() {
         let mut settings = Settings::default();
-        assert_eq!(
-            settings.hidden_play_columns(false, false),
-            [RawEquity]
-        );
+        assert_eq!(settings.hidden_play_columns(false, false), [RawEquity]);
         assert_eq!(
             settings.hidden_play_columns(true, false),
             [RawEquity, Utility]

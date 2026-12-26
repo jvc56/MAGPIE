@@ -27,16 +27,16 @@ pub use desktop::{
     downloaded_data_bytes, engine_config, existing_file, file_created_ms, file_modified_ms,
     folder_files, forget_startup_link, has_text, launch, load_record, load_records, load_text,
     mobile_device, now_ms, quit, random_seed, read_file, remove_downloaded_data, remove_store,
-    remove_text, save_private_text, save_record, save_text, save_text_file, set_window_title, startup_link,
-    text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
+    remove_text, save_private_text, save_record, save_text, save_text_file, set_window_title,
+    startup_link, system_languages, text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
 };
 #[cfg(target_arch = "wasm32")]
 pub use web::{
     downloaded_data_bytes, engine_config, existing_file, file_created_ms, file_modified_ms,
     folder_files, forget_startup_link, has_text, launch, load_record, load_records, load_text,
     mobile_device, now_ms, quit, random_seed, read_file, remove_downloaded_data, remove_store,
-    remove_text, save_private_text, save_record, save_text, save_text_file, set_window_title, startup_link,
-    text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
+    remove_text, save_private_text, save_record, save_text, save_text_file, set_window_title,
+    startup_link, system_languages, text_bytes, tune_webview, write_text_file, RECORDS_ON_DEMAND,
 };
 
 /// Waits `ms` milliseconds, through the page's timer on every platform.
@@ -82,9 +82,9 @@ pub async fn fetch_page_text(url: &str, timeout_ms: u64) -> Result<String, Strin
         const [url, timeout] = await dioxus.recv();
         try {
             const response = await fetch(url, {signal: AbortSignal.timeout(timeout)});
-            dioxus.send(response.ok ? {text: await response.text()} : {error: `the site answered ${response.status}`});
+            dioxus.send(response.ok ? {text: await response.text()} : {status: response.status});
         } catch (error) {
-            dioxus.send({error: error.name === "TimeoutError" ? "the site didn't answer" : "the site couldn't be reached"});
+            dioxus.send({error: error.name === "TimeoutError" ? "timeout" : "unreachable"});
         }
         "#,
     );
@@ -94,14 +94,19 @@ pub async fn fetch_page_text(url: &str, timeout_ms: u64) -> Result<String, Strin
         .recv::<serde_json::Value>()
         .await
         .map_err(|error| error.to_string())?;
-    match reply.get("text").and_then(|text| text.as_str()) {
-        Some(text) => Ok(text.to_string()),
-        None => Err(reply
-            .get("error")
-            .and_then(|error| error.as_str())
-            .unwrap_or("the download failed")
-            .to_string()),
+    if let Some(text) = reply.get("text").and_then(|text| text.as_str()) {
+        return Ok(text.to_string());
     }
+    if let Some(status) = reply.get("status").and_then(|status| status.as_u64()) {
+        // i18n: {status} is an HTTP status code, such as 404.
+        return Err(tr!("the site answered {status}", status));
+    }
+    Err(match reply.get("error").and_then(|error| error.as_str()) {
+        Some("timeout") => tr!("the site didn't answer"),
+        Some("unreachable") => tr!("the site couldn't be reached"),
+        _ => tr!("the download failed"),
+    }
+    .to_string())
 }
 
 /// What annotation mode's picture of the board shows
@@ -193,19 +198,20 @@ pub mod annotate {
         _: &str,
         _: &Definitions,
         _: Option<&super::BoardPicture>,
+        _: crate::notation::Notation,
     ) -> Result<Annotated, String> {
-        Err("Streaming mode is for the desktop app.".into())
+        Err(tr!("Streaming mode is for the desktop app.").into())
     }
 
     pub fn write_output(_: &AnnotationSettings, _: &str, _: &str) -> Result<(), String> {
-        Err("Streaming mode is for the desktop app.".into())
+        Err(tr!("Streaming mode is for the desktop app.").into())
     }
 
     pub fn write_results(
         _: &AnnotationSettings,
         _: Option<&super::ResultsPicture>,
     ) -> Result<(), String> {
-        Err("Streaming mode is for the desktop app.".into())
+        Err(tr!("Streaming mode is for the desktop app.").into())
     }
 
     pub async fn pick_path(_: bool, _: &[&str]) -> Option<String> {
@@ -213,7 +219,7 @@ pub mod annotate {
     }
 
     pub fn read_file(_: &str) -> Result<String, String> {
-        Err("Reading files needs the desktop app.".into())
+        Err(tr!("Reading files needs the desktop app.").into())
     }
 }
 
@@ -276,12 +282,14 @@ pub mod installer {
 
     pub fn download(_: String, _: String, _: Option<String>) -> UnboundedReceiver<DownloadEvent> {
         let (sender, receiver) = unbounded();
-        let _ = sender.unbounded_send(DownloadEvent::Failed("The web app updates itself.".into()));
+        let _ = sender.unbounded_send(DownloadEvent::Failed(
+            tr!("The web app updates itself.").into(),
+        ));
         receiver
     }
 
     pub fn open_installer(_: &str) -> Result<(), String> {
-        Err("The web app updates itself.".into())
+        Err(tr!("The web app updates itself.").into())
     }
 
     pub async fn fetch_text(
@@ -289,7 +297,7 @@ pub mod installer {
         _: &'static str,
         _: Option<futures::channel::mpsc::UnboundedSender<DownloadEvent>>,
     ) -> Result<String, String> {
-        Err("Downloading definitions needs the desktop app.".into())
+        Err(tr!("Downloading definitions needs the desktop app.").into())
     }
 }
 
@@ -308,13 +316,13 @@ pub mod woogles {
     pub fn follow(_: Option<String>) -> (UnboundedReceiver<LiveUpdate>, FollowHandle) {
         let (sender, receiver) = unbounded();
         let _ = sender.unbounded_send(LiveUpdate::Failed(
-            "Following Woogles games needs the desktop app.".into(),
+            tr!("Following Woogles games needs the desktop app.").into(),
         ));
         (receiver, FollowHandle)
     }
 
     pub async fn game_metadata(_: String) -> Result<String, String> {
-        Err("Woogles' details need the desktop app.".into())
+        Err(tr!("Woogles' details need the desktop app.").into())
     }
 }
 

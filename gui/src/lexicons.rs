@@ -196,6 +196,9 @@ pub fn description(name: &str, distribution: &str) -> String {
     if let Some(year) = year("WOW") {
         return format!("WGPO Official Words {year}");
     }
+    if let Some(language) = known_language(distribution) {
+        return language.to_string();
+    }
     let mut language = distribution.to_string();
     if let Some(first) = language.get_mut(0..1) {
         first.make_ascii_uppercase();
@@ -207,11 +210,28 @@ pub fn description(name: &str, distribution: &str) -> String {
 /// English.
 pub fn language_name(distribution: &str) -> String {
     let base = distribution.split('_').next().unwrap_or(distribution);
+    if let Some(language) = known_language(base) {
+        return language.to_string();
+    }
     let mut language = base.to_string();
     if let Some(first) = language.get_mut(0..1) {
         first.make_ascii_uppercase();
     }
     language
+}
+
+/// The name of a distribution's language that MAGPIE-DATA has, in the
+/// language spoken.
+fn known_language(distribution: &str) -> Option<&'static str> {
+    Some(match distribution {
+        "english" => tr!("English"),
+        "french" => tr!("French"),
+        "german" => tr!("German"),
+        "dutch" => tr!("Dutch"),
+        "catalan" => tr!("Catalan"),
+        "polish" => tr!("Polish"),
+        _ => return None,
+    })
 }
 
 /// The download running, for which lexicon, whether it is the lexicon's
@@ -382,12 +402,12 @@ impl LexiconFile {
         LexiconFile::OpeningBook,
     ];
 
-    /// What it is called in the menu that removes it.
-    pub fn label(self) -> &'static str {
+    /// The menu item that removes it.
+    pub fn delete_label(self) -> &'static str {
         match self {
-            LexiconFile::Lexicon => "word graph",
-            LexiconFile::Wordmap => "word map",
-            LexiconFile::OpeningBook => "opening book",
+            LexiconFile::Lexicon => tr!("Delete word graph"),
+            LexiconFile::Wordmap => tr!("Delete word map"),
+            LexiconFile::OpeningBook => tr!("Delete opening book"),
         }
     }
 }
@@ -450,11 +470,6 @@ const WORDMAP_MB: [(&str, u32); 20] = [
     ("WOW24", 127),
 ];
 
-/// How much faster move generation runs with a word map: measured
-/// 2026-12-17 at 2.5 to 3.3 times as fast across CSW24, NWL23, FRA20,
-/// DISC2, DSW25 and RD29 (static autoplay), and 3.2 for a 2-ply CSW24 sim.
-const WORDMAP_SPEEDUP: &str = "about 3 times as fast";
-
 /// A lexicon's list, its name without its edition's number: CSW for CSW27.
 pub fn family(name: &str) -> &str {
     name.trim_end_matches(|character: char| character.is_ascii_digit())
@@ -498,9 +513,12 @@ pub fn wordmap_size_text(lexicon: &str) -> String {
     match size_by_family(&WORDMAP_MB, lexicon) {
         Some(megabytes) => {
             let tens = ((megabytes + 5) / 10).max(1);
-            format!("about {} MB", tens * 10)
+            tr!(
+                "about {megabytes} MB",
+                megabytes = crate::i18n::count(u64::from(tens * 10))
+            )
         }
-        None => "a few hundred MB".to_string(),
+        None => tr!("a few hundred MB").to_string(),
     }
 }
 
@@ -510,29 +528,50 @@ pub fn wordmap_size_text(lexicon: &str) -> String {
 /// off.
 pub fn wordmap_build_note(lexicon: &str, stale: bool, web: bool) -> String {
     let what = if stale {
-        format!("The {lexicon} word map is out of date, so it's being built again.")
+        tr!(
+            "The {lexicon} word map is out of date, so it's being built again.",
+            lexicon
+        )
     } else {
-        format!("Building the {lexicon} word map.")
+        tr!("Building the {lexicon} word map.", lexicon)
     };
     let size = wordmap_size_text(lexicon);
-    let (room, delete) = if web {
+    // How much faster move generation runs with a word map: measured
+    // 2026-12-17 at 2.5 to 3.3 times as fast across CSW24, NWL23, FRA20,
+    // DISC2, DSW25 and RD29 (static autoplay), and 3.2 for a 2-ply CSW24
+    // sim.
+    let (gives, delete) = if web {
         (
-            "of this browser's storage",
-            "Analysis waits until it's built. It stays in this browser's storage until the \
-             site's data is cleared.",
+            // i18n: {size} is a size, as "about 180 MB".
+            tr!(
+                "It makes move generation and sims about 3 times as fast, and takes {size} of \
+                 this browser's storage.",
+                size
+            ),
+            tr!(
+                "Analysis waits until it's built. It stays in this browser's storage until the \
+                 site's data is cleared."
+            ),
         )
     } else {
         (
-            "of disk space",
-            "To delete a word map, open MAGPIEdx ▸ Lexicons… and choose Delete word map from \
-             the ⋯ menu at the end of its lexicon's row.",
+            // i18n: {size} is a size, as "about 180 MB".
+            tr!(
+                "It makes move generation and sims about 3 times as fast, and takes {size} of \
+                 disk space.",
+                size
+            ),
+            tr!(
+                "To delete a word map, open MAGPIEdx ▸ Lexicons… and choose Delete word map from \
+                 the ⋯ menu at the end of its lexicon's row."
+            ),
         )
     };
-    format!(
-        "{what} It makes move generation and sims {WORDMAP_SPEEDUP}, and takes {size} \
-         {room}. {delete} To stop word maps from being built by themselves, turn off \
-         Settings ▸ Lookup tables ▸ Build word maps automatically."
-    )
+    let stop = tr!(
+        "To stop word maps from being built by themselves, turn off Settings ▸ Lookup tables \
+         ▸ Build word maps automatically."
+    );
+    format!("{what} {gives} {delete} {stop}")
 }
 
 impl AppState {
@@ -677,9 +716,10 @@ impl AppState {
         crate::platform::save_text(WORDMAP_BUILD_FILE, "");
         if self.settings.read().web_wordmaps {
             self.settings.write().web_wordmaps = false;
-            self.report(format!(
-                "The page stopped while building the {building} word map, so word maps are off. \
-                 This device may not have the memory for them."
+            self.report(tr!(
+                "The page stopped while building the {lexicon} word map, so word maps are off. \
+                 This device may not have the memory for them.",
+                lexicon = building
             ));
         }
     }
@@ -760,7 +800,8 @@ impl AppState {
                 tag: manifest.tag.clone(),
                 update,
             };
-            self.follow_download(engine, started, name, done).await;
+            self.follow_download(engine, started, name, false, done)
+                .await;
         });
     }
 
@@ -793,23 +834,36 @@ impl AppState {
         };
         spawn_forever(async move {
             let started = engine.download_book(request).await;
-            self.follow_download(engine, started, format!("the {lexicon} opening book"), done)
+            self.follow_download(engine, started, lexicon, true, done)
                 .await;
         });
     }
 
-    /// Follows the download started, reports how it ended, and, when it
-    /// finished, records what it installed and lists the lexica again.
+    /// Follows the download started, of `lexicon`'s files or its opening
+    /// `book`, reports how it ended, and, when it finished, records what it
+    /// installed and lists the lexica again.
     async fn follow_download(
         mut self,
         engine: magpie_client::Engine,
         started: Result<(), magpie_client::types::EngineError>,
-        name: String,
+        lexicon: String,
+        book: bool,
         installs: Installs,
     ) {
+        let failed = |error: &dyn std::fmt::Display| {
+            if book {
+                tr!(
+                    "Couldn't download the {lexicon} opening book: {error}",
+                    lexicon,
+                    error
+                )
+            } else {
+                tr!("Couldn't download {lexicon}: {error}", lexicon, error)
+            }
+        };
         if let Err(error) = started {
             self.download.set(None);
-            self.report(format!("Couldn't download {name}: {error}"));
+            self.report(failed(&error));
             return;
         }
         {
@@ -822,7 +876,7 @@ impl AppState {
                             download.status = status;
                         }
                     }
-                    Ok(None) => break Err("the engine lost the download".to_string()),
+                    Ok(None) => break Err(tr!("the engine lost the download").to_string()),
                     Err(error) => break Err(error.to_string()),
                 }
             };
@@ -833,7 +887,7 @@ impl AppState {
                     ..
                 }) => {
                     if !error.contains("cancelled") {
-                        self.report(format!("Couldn't download {name}: {error}"));
+                        self.report(failed(&error));
                     }
                 }
                 Ok(_) => {
@@ -843,21 +897,21 @@ impl AppState {
                     // graph makes the one it has out of date, built again
                     // the same way.
                     self.refresh_lexica().await;
-                    let mut ready = name.clone();
-                    if let Some(first) = ready.get_mut(0..1) {
-                        first.make_ascii_uppercase();
-                    }
                     if installs.update {
-                        self.note(format!(
-                            "{ready} is up to date with MAGPIE-DATA's {}. A game already open \
-                             in it uses the new files once MAGPIEdx restarts.",
-                            installs.tag
+                        // i18n: {release} is a MAGPIE-DATA release's tag, as "data-20261217".
+                        self.note(tr!(
+                            "{lexicon} is up to date with MAGPIE-DATA's {release}. A game \
+                             already open in it uses the new files once MAGPIEdx restarts.",
+                            lexicon,
+                            release = installs.tag
                         ));
+                    } else if book {
+                        self.note(tr!("The {lexicon} opening book is ready.", lexicon));
                     } else {
-                        self.note(format!("{ready} is ready."));
+                        self.note(tr!("{lexicon} is ready.", lexicon));
                     }
                 }
-                Err(error) => self.report(format!("Couldn't download {name}: {error}")),
+                Err(error) => self.report(failed(&error)),
             }
         }
     }
@@ -948,7 +1002,11 @@ impl AppState {
                     crate::platform::save_text(WORDMAP_BUILD_FILE, "");
                 }
                 self.end_wordmap_build_note(&name, false);
-                self.report(format!("Couldn't build the {name} word map: {error}"));
+                self.report(tr!(
+                    "Couldn't build the {lexicon} word map: {error}",
+                    lexicon = name,
+                    error
+                ));
                 self.build_pending_wordmap();
                 return;
             }
@@ -957,7 +1015,7 @@ impl AppState {
                 match engine.wordmap_status().await {
                     Ok(Some(status)) if status.finished => break Ok(status),
                     Ok(Some(status)) => self.wordmap_build.set(Some(status)),
-                    Ok(None) => break Err("the engine lost the build".to_string()),
+                    Ok(None) => break Err(tr!("the engine lost the build").to_string()),
                     Err(error) => break Err(error.to_string()),
                 }
             };
@@ -972,7 +1030,11 @@ impl AppState {
                 }) => {
                     self.end_wordmap_build_note(&name, false);
                     if !error.contains("cancelled") {
-                        self.report(format!("Couldn't build the {name} word map: {error}"));
+                        self.report(tr!(
+                            "Couldn't build the {lexicon} word map: {error}",
+                            lexicon = name,
+                            error
+                        ));
                     }
                 }
                 Ok(_) => {
@@ -988,12 +1050,16 @@ impl AppState {
                     // the lexica say the word map is there.
                     self.end_wordmap_build_note(&name, true);
                     if announce {
-                        self.note(format!("The {name} word map is ready."));
+                        self.note(tr!("The {lexicon} word map is ready.", lexicon = name));
                     }
                 }
                 Err(error) => {
                     self.end_wordmap_build_note(&name, false);
-                    self.report(format!("Couldn't build the {name} word map: {error}"));
+                    self.report(tr!(
+                        "Couldn't build the {lexicon} word map: {error}",
+                        lexicon = name,
+                        error
+                    ));
                 }
             }
             self.build_pending_wordmap();
@@ -1037,8 +1103,13 @@ impl AppState {
             match imported {
                 Ok(words) => {
                     self.refresh_lexica().await;
-                    self.note(format!(
-                        "Imported {name}: {words} words, with the {leaves} leaves."
+                    // i18n: {lexicon} is the lexicon imported, {leaves} the lexicon whose leaves it plays with.
+                    self.note(trn!(
+                        "Imported {lexicon}: {n} word, with the {leaves} leaves.",
+                        "Imported {lexicon}: {n} words, with the {leaves} leaves.",
+                        words,
+                        lexicon = name,
+                        leaves
                     ));
                 }
                 Err(error) => self.report(error),
@@ -1070,7 +1141,11 @@ impl AppState {
             if !crate::platform::WEB {
                 if let Some(engine) = self.engine() {
                     if let Err(error) = engine.release_tables().await {
-                        self.report(format!("Couldn't delete {lexicon}'s files: {error}"));
+                        self.report(tr!(
+                            "Couldn't delete {lexicon}'s files: {error}",
+                            lexicon,
+                            error
+                        ));
                         return;
                     }
                 }
@@ -1146,7 +1221,7 @@ impl AppState {
             // first, so deleting them frees their space.
             if let Some(engine) = self.engine() {
                 if let Err(error) = engine.release_tables().await {
-                    self.report(format!("Couldn't delete the downloaded data: {error}"));
+                    self.report(tr!("Couldn't delete the downloaded data: {error}", error));
                     return;
                 }
             }

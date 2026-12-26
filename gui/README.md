@@ -1038,6 +1038,33 @@ worker, at the cost of one reload.
 
 `--features mock` swaps the engine for a canned one, on either platform.
 
+## Translations
+
+The app speaks English, French, German, Dutch, Catalan and Polish: the
+first of the system's languages it speaks, or the one chosen in Settings ▸
+Appearance ▸ Language (`src/i18n.rs`). Text is written in English in the
+code, through `tr!("Save")`, `tr!("{count} games", count = n)`,
+`trc!("verb", "Play")` for a word with more than one sense, `trn!("{n}
+tile", "{n} tiles", count)` for a count, and `n!` for text a table holds;
+a `// i18n: …` comment above it is a note for translators. Numbers shown
+go through `i18n::decimal`, `percent` and `count`.
+
+After changing the text, gather it into the catalogs:
+
+```bash
+python3 gui/scripts/i18n.py           # updates locales/messages.pot and locales/<code>.po
+python3 gui/scripts/i18n.py --stats   # how much each language has translated
+```
+
+Translators fill in `locales/<code>.po` (with Poedit, or any editor);
+text not yet translated shows in English, and a test checks each
+translation keeps its `{values}`. Each catalog's `# glossary:` lines,
+after its header, are the Scrabble terms it settled on. Translations write
+keys in English (Ctrl+S): the app writes them as each platform and
+language does (⌘S, Strg+S). The guide has a translation of its own per
+language, `USING_MAGPIEDX.<code>.md`, with the English's parts, sections
+and per-platform passages; its menu paths use the catalog's words.
+
 ## Tests
 
 ```bash

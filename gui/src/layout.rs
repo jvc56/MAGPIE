@@ -56,14 +56,15 @@ impl PanelId {
     }
 
     pub fn title(self) -> &'static str {
+        // i18n: The names of the window's panels, on their tabs and rails.
         match self {
-            PanelId::Scores => "Scores",
-            PanelId::History => "History",
-            PanelId::Engine => "Engine",
-            PanelId::Board => "Board",
-            PanelId::Rack => "Rack",
-            PanelId::Unseen => "Unseen tiles",
-            PanelId::Notes => "Notes",
+            PanelId::Scores => trc!("panel", "Scores"),
+            PanelId::History => trc!("panel", "History"),
+            PanelId::Engine => trc!("panel", "Engine"),
+            PanelId::Board => trc!("panel", "Board"),
+            PanelId::Rack => trc!("panel", "Rack"),
+            PanelId::Unseen => trc!("panel", "Unseen tiles"),
+            PanelId::Notes => trc!("panel", "Notes"),
         }
     }
 
@@ -954,7 +955,8 @@ mod tests {
 
     #[test]
     fn hidden_notes_give_their_share_to_the_unseen_tiles_and_take_it_back() {
-        let mut stacked = columns_of(&[&[Scores, History, Unseen, Notes], &[Engine], &[Board, Rack]]);
+        let mut stacked =
+            columns_of(&[&[Scores, History, Unseen, Notes], &[Engine], &[Board, Rack]]);
         for (slot_idx, size) in [(1, 55.0), (2, 25.0), (3, 20.0)] {
             stacked.columns[0].slots[slot_idx].size = Some(size);
         }

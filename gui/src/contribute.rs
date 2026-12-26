@@ -121,20 +121,25 @@ fn cores() -> u32 {
 /// What a kind of task is called.
 fn task_kind(kind: &str) -> &str {
     match kind {
-        "games" => "games",
-        "game_pairs" => "game pairs",
-        "opening_rack" => "opening racks",
-        "leave_generation" => "leave generation",
+        // i18n: a kind of birdtest's tasks.
+        "games" => trc!("birdtest task", "games"),
+        // i18n: a kind of birdtest's tasks: two games with the same tiles, the seats swapped.
+        "game_pairs" => trc!("birdtest task", "game pairs"),
+        // i18n: a kind of birdtest's tasks.
+        "opening_rack" => trc!("birdtest task", "opening racks"),
+        // i18n: a kind of birdtest's tasks: working out what the tiles kept are worth.
+        "leave_generation" => trc!("birdtest task", "leave generation"),
         other => other,
     }
 }
 
 fn describe(task: &ContributeTask) -> String {
-    format!(
-        "Task {}: {} ({})",
-        task.number,
-        task.name,
-        task_kind(&task.kind)
+    // i18n: {kind} is a kind of birdtest's tasks, as "game pairs".
+    tr!(
+        "Task {number}: {name} ({kind})",
+        number = task.number,
+        name = task.name,
+        kind = task_kind(&task.kind)
     )
 }
 
@@ -153,7 +158,7 @@ fn why_it_ended(diagnostics: &[String]) -> String {
         })
         .unwrap_or_default();
     if lines.is_empty() {
-        "The run ended.".into()
+        tr!("The run ended.").into()
     } else {
         lines.join(" ")
     }
@@ -224,17 +229,29 @@ pub fn with_best_play(gcg: &str, rack: &str, moves: &[FollowedPlay]) -> String {
         .map(String::from)
         .collect();
     lines.push(format!(">p1: {rack} {played} +{0} {0}", best.score));
-    lines.push(format!("#note The best plays with {rack}:"));
+    lines.push(format!(
+        "#note {}",
+        tr!("The best plays with {rack}:", rack)
+    ));
     for (at, play) in moves.iter().enumerate() {
         let worth = match play.win_pct {
-            Some(win_pct) => format!("{win_pct:.1}%"),
-            None => format!("equity {:.1}", play.equity),
+            Some(win_pct) => crate::i18n::percent(&format!("{win_pct:.1}")),
+            None => tr!(
+                "equity {equity}",
+                equity = crate::i18n::decimal(play.equity, 1)
+            ),
         };
         lines.push(format!(
-            "#note {}. {}, {} points, {worth}",
+            "#note {}. {}",
             at + 1,
-            play.text,
-            play.score
+            // i18n: {play} is a move; {worth} is a win %, as "55.1%", or "equity 32.5".
+            trn!(
+                "{play}, {n} point, {worth}",
+                "{play}, {n} points, {worth}",
+                play.score.max(0),
+                play = play.text,
+                worth
+            )
         ));
     }
     lines.join("\n") + "\n"
@@ -296,7 +313,7 @@ impl AppState {
             // The window says it itself, when it is open.
             let window_open = *self.dialog.peek() == Some(crate::state::Dialog::Contribute);
             if !message.is_empty() && !window_open {
-                let said = format!("Contributing to birdtest has stopped. {message}");
+                let said = tr!("Contributing to birdtest has stopped. {message}", message);
                 if failed {
                     self.report(said);
                 } else {
@@ -384,7 +401,7 @@ impl AppState {
             status.game = Some(FOLLOW_NAME.into());
             status.contribution = true;
             status.tab = Some(self.game_tabs.peek().live);
-            status.message = "Waiting for the next game…".into();
+            status.message = tr!("Waiting for the next game…").into();
             status.failed = false;
             status.ended = false;
             status.rule = None;
@@ -417,14 +434,13 @@ impl AppState {
     /// Shows a followed game, or tells why not: whether it was shown.
     async fn show_followed(mut self, gcg: &str, fresh: bool, message: String) -> bool {
         let lexicon = gcg_lexicon(gcg);
-        let installed = self
-            .lexica
-            .peek()
-            .iter()
-            .any(|known| known.name == lexicon);
+        let installed = self.lexica.peek().iter().any(|known| known.name == lexicon);
         if !installed {
             self.say_live(
-                format!("{lexicon} isn't installed: add it in Lexicons… to watch its games"),
+                tr!(
+                    "{lexicon} isn't installed: add it in Lexicons… to watch its games",
+                    lexicon
+                ),
                 true,
             );
             return false;
@@ -438,7 +454,7 @@ impl AppState {
                 true
             }
             Err(error) => {
-                self.say_live(format!("Couldn't show the game: {error}"), true);
+                self.say_live(tr!("Couldn't show the game: {error}", error), true);
                 false
             }
         }
@@ -512,7 +528,7 @@ impl AppState {
                 let mut status = self.live.write();
                 status.ended = true;
                 status.failed = false;
-                status.message = "MAGPIE is no longer contributing.".into();
+                status.message = tr!("MAGPIE is no longer contributing.").into();
                 return;
             }
             if self.contributing.peek().seen != Some(done) {
@@ -544,9 +560,17 @@ impl AppState {
     /// An opening rack: the rack on the empty board, then its best play.
     async fn show_rack(self, generation: u64, mut work: FollowedWork) -> bool {
         let rack = work.rack.clone().unwrap_or_default();
-        let which = format!("Opening rack {} of {}", work.index + 1, work.count);
+        let which = tr!(
+            "Opening rack {number} of {count}",
+            number = work.index + 1,
+            count = work.count
+        );
         if !self
-            .show_followed(&work.gcg, true, format!("{which}: finding the best plays"))
+            .show_followed(
+                &work.gcg,
+                true, // i18n: {which} is "Opening rack 3 of 100".
+                tr!("{which}: finding the best plays", which),
+            )
             .await
         {
             return false;
@@ -603,9 +627,9 @@ impl AppState {
                     Some(shown) => shown,
                 };
                 let which = match (work.games.len(), at) {
-                    (1, _) => "Game",
-                    (_, 0) => "Game 1 of a pair",
-                    _ => "Game 2 of a pair",
+                    (1, _) => tr!("Game"),
+                    (_, 0) => tr!("Game 1 of a pair"),
+                    _ => tr!("Game 2 of a pair"),
                 };
                 if !self
                     .show_followed(
@@ -629,10 +653,7 @@ impl AppState {
                     shown[other].is_none_or(|shown| shown < turns_in(&game.gcg))
                 });
                 if other_left || work.over {
-                    if !self
-                        .linger(generation, self.end_seconds(), Some(at))
-                        .await
-                    {
+                    if !self.linger(generation, self.end_seconds(), Some(at)).await {
                         return true;
                     }
                     if self.contributing.peek().game.min(1) != at {
@@ -672,24 +693,23 @@ pub fn ContributeChip() -> Element {
     if !contributing.running {
         return rsx! {};
     }
-    let threads = match contributing.threads {
-        1 => "1 thread".to_string(),
-        threads => format!("{threads} threads"),
-    };
+    let threads = trn!("{n} thread", "{n} threads", contributing.threads);
     let task = contributing
         .status
         .task
         .as_ref()
-        .map_or("Waiting for a task".into(), describe);
+        .map_or_else(|| tr!("Waiting for a task").to_string(), describe);
     let label = if contributing.stopping {
-        "Stopping…"
+        tr!("Stopping…")
     } else {
-        "Contributing"
+        // i18n: a chip: MAGPIE is contributing to birdtest.
+        tr!("Contributing")
     };
     rsx! {
         button {
             class: "annotation-chip contribute-chip",
-            title: "Contributing to birdtest on {threads}. {task}. Open the window.",
+            // i18n: {threads} is "7 threads"; {task} what it is doing, as "Task 3: … (games)".
+            title: tr!("Contributing to birdtest on {threads}. {task}. Open the window.", threads, task),
             onclick: move |_| dialog.set(Some(crate::state::Dialog::Contribute)),
             span { class: "contribute-dot", "aria-hidden": "true" }
             "{label}"
@@ -702,13 +722,14 @@ pub fn ContributeChip() -> Element {
 pub fn ContributeDialog() -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
-    let saved = use_hook(|| {
-        read_settings(&crate::platform::load_text(SETTINGS_FILE).unwrap_or_default())
-    });
+    let saved =
+        use_hook(|| read_settings(&crate::platform::load_text(SETTINGS_FILE).unwrap_or_default()));
     let mut settings = state.settings;
     let chosen_threads = settings.read().contribute_threads;
     let automatic_threads = state.automatic_contribute_threads();
-    let most = cores().max(automatic_threads).max(chosen_threads.min(MOST_THREADS));
+    let most = cores()
+        .max(automatic_threads)
+        .max(chosen_threads.min(MOST_THREADS));
     let initial_key = saved.api_key.clone();
     let mut api_key = use_signal(move || initial_key.clone());
     let mut show_key = use_signal(|| false);
@@ -718,24 +739,25 @@ pub fn ContributeDialog() -> Element {
     let key_fits = key.is_empty() || is_api_key(&key);
     let turn_seconds = state.settings.read().contribute_turn_seconds;
     let following = state.following_contribution();
-    let completed = match contributing.status.completed {
-        1 => "1 task finished".to_string(),
-        completed => format!("{completed} tasks finished"),
-    };
+    let completed = trn!(
+        "{n} task finished",
+        "{n} tasks finished",
+        contributing.status.completed
+    );
     let task = contributing.status.task.as_ref().map(describe);
     if !crate::platform::CONTRIBUTE {
         return rsx! {
-            h2 { "Contribute to birdtest" }
-            p { "Contributing is only available on the desktop app." }
+            h2 { {tr!("Contribute to birdtest")} }
+            p { {tr!("Contributing is only available on the desktop app.")} }
             div { class: "dialog-actions",
-                button { onclick: move |_| dialog.set(None), "Close" }
+                button { onclick: move |_| dialog.set(None), {trc!("verb", "Close")} }
             }
         };
     }
     rsx! {
-        h2 { "Contribute to birdtest" }
+        h2 { {tr!("Contribute to birdtest")} }
         p { class: "muted small",
-            "Birdtest tries out changes to MAGPIE by having computers like yours play games and analyze positions. MAGPIE works through its tasks, sending the results to {saved.server}, until you stop it."
+            {tr!("Birdtest tries out changes to MAGPIE by having computers like yours play games and analyze positions. MAGPIE works through its tasks, sending the results to {server}, until you stop it.", server = saved.server)}
         }
         form {
             class: "contribute-form",
@@ -746,7 +768,7 @@ pub fn ContributeDialog() -> Element {
                 }
             },
             label { class: "contribute-row",
-                span { "API key (optional)" }
+                span { {tr!("API key (optional)")} }
                 span { class: "contribute-key",
                     input {
                         r#type: if *show_key.read() { "text" } else { "password" },
@@ -764,44 +786,45 @@ pub fn ContributeDialog() -> Element {
                             let shown = *show_key.peek();
                             show_key.set(!shown);
                         },
-                        if *show_key.read() { "Hide" } else { "Show" }
+                        if *show_key.read() { {trc!("verb", "Hide")} } else { {trc!("verb", "Show")} }
                     }
                 }
             }
             p { class: if key_fits { "muted small contribute-hint" } else { "notice small contribute-hint" },
                 if key_fits {
-                    "A key from your birdtest account credits the work to you. Without one you contribute anonymously."
+                    {tr!("A key from your birdtest account credits the work to you. Without one you contribute anonymously.")}
                 } else {
-                    "An API key is bt_ and then letters, digits and underscores."
+                    {tr!("An API key is bt_ and then letters, digits and underscores.")}
                 }
             }
             label { class: "contribute-row",
-                span { "Threads" }
+                span { {tr!("Threads")} }
                 span { class: "contribute-value",
                 select {
-                    title: "How many threads contribute. More is faster, and leaves less of the computer for your own analysis and other programs. Automatic is as many as MAGPIEdx's own analysis uses: all but one, unless Settings ▸ Session sets another number.",
+                    title: tr!("How many threads contribute. More is faster, and leaves less of the computer for your own analysis and other programs. Automatic is as many as MAGPIEdx's own analysis uses: all but one, unless Settings ▸ Session sets another number."),
                     disabled: running,
                     onchange: move |event| {
                         if let Ok(count) = event.value().parse::<u32>() {
                             settings.write().contribute_threads = count;
                         }
                     },
-                    option { value: "0", selected: chosen_threads == 0, "Automatic ({automatic_threads})" }
+                    option { value: "0", selected: chosen_threads == 0, {tr!("Automatic ({threads})", threads = automatic_threads)} }
                     for count in 1..=most {
                         option { key: "{count}", value: "{count}", selected: chosen_threads == count, "{count}" }
                     }
                 }
-                span { class: "muted small", "of this computer's {cores()}" }
+                span { class: "muted small", // i18n: after a number of threads: {cores} is how many the computer has.
+                {tr!("of this computer's {cores}", cores = cores())} }
                 }
             }
             label { class: "contribute-row",
-                span { "Seconds a turn when following" }
+                span { {tr!("Seconds a turn when following")} }
                 crate::components::settings::NumberInput {
                     value: turn_seconds,
                     min: 0.2,
                     max: 30.0,
                     step: 0.1,
-                    title: "Following along, the board shows a turn no faster than this",
+                    title: tr!("Following along, the board shows a turn no faster than this"),
                     onchange: move |seconds| {
                         let mut settings = state.settings;
                         settings.write().contribute_turn_seconds = seconds;
@@ -811,9 +834,9 @@ pub fn ContributeDialog() -> Element {
             if running {
                 div { class: "contribute-status", role: "status",
                     if contributing.stopping {
-                        p { "Stopping, and handing the task back…" }
+                        p { {tr!("Stopping, and handing the task back…")} }
                     } else {
-                        p { {task.unwrap_or_else(|| "Waiting for a task…".into())} }
+                        p { {task.unwrap_or_else(|| tr!("Waiting for a task…").into())} }
                     }
                     p { class: "muted small", "{completed}" }
                 }
@@ -821,28 +844,28 @@ pub fn ContributeDialog() -> Element {
                 p { class: if contributing.failed { "error-text" } else { "notice" }, role: "status", "{contributing.message}" }
             }
             div { class: "actions",
-                button { r#type: "button", onclick: move |_| dialog.set(None), "Close" }
+                button { r#type: "button", onclick: move |_| dialog.set(None), {trc!("verb", "Close")} }
                 if running {
                     button {
                         r#type: "button",
                         disabled: contributing.stopping,
                         onclick: move |_| state.stop_contributing(),
-                        "Stop contributing"
+                        {tr!("Stop contributing")}
                     }
                     if following {
-                        button { r#type: "button", onclick: move |_| state.stop_following(), "Stop following" }
+                        button { r#type: "button", onclick: move |_| state.stop_following(), {tr!("Stop following")} }
                     } else {
                         button {
                             r#type: "button",
                             class: "primary",
-                            title: "Show the games, game pairs and opening racks MAGPIE is working on, on the board, in a tab of their own",
+                            title: tr!("Show the games, game pairs and opening racks MAGPIE is working on, on the board, in a tab of their own"),
                             disabled: contributing.stopping,
                             onclick: move |_| state.follow_contribution(),
-                            "Follow on the board"
+                            {tr!("Follow on the board")}
                         }
                     }
                 } else {
-                    button { r#type: "submit", class: "primary", disabled: !key_fits, "Start contributing" }
+                    button { r#type: "submit", class: "primary", disabled: !key_fits, {tr!("Start contributing")} }
                 }
             }
         }
@@ -931,7 +954,10 @@ mod tests {
         let shown = with_best_play(
             gcg,
             "AEINRST",
-            &[play("8D STAINER", 70, None), play("8D RETAINS", 68, Some(61.25))],
+            &[
+                play("8D STAINER", 70, None),
+                play("8D RETAINS", 68, Some(61.25)),
+            ],
         );
         assert!(shown.contains("\n>p1: AEINRST 8D STAINER +70 70\n#note The best plays"));
         assert!(shown.contains("#note 1. 8D STAINER, 70 points, equity 71.2"));
@@ -953,6 +979,9 @@ mod tests {
             )),
             "Cannot contribute to any available job. Too old. Update MAGPIE."
         );
-        assert_eq!(why_it_ended(&lines("[1] started task #1")), "The run ended.");
+        assert_eq!(
+            why_it_ended(&lines("[1] started task #1")),
+            "The run ended."
+        );
     }
 }

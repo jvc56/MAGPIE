@@ -27,9 +27,10 @@ use magpie_types::wire::{game_update, reply_field, Request};
 use magpie_types::{share_profile, valid_share_token};
 use magpie_types::{
     AnalysisEvent, AnalysisRequest, BoardLayout, BookDownload, ChallengeRule, CommandStatus,
-    ContributeStatus, DataFile, Distribution, DownloadStatus, EngineConfig, EngineError, GameAction,
-    GameRecord, GameUpdate, GcgHeader, GenOpts, HeatMap, LayoutInfo, LexiconInfo, Move, PegOutcomes,
-    ShareKind, SharedLink, SolvedLine, TypedMove, WordLookup, WordmapStatus, PROTOCOL_VERSION,
+    ContributeStatus, DataFile, Distribution, DownloadStatus, EngineConfig, EngineError,
+    GameAction, GameRecord, GameUpdate, GcgHeader, GenOpts, HeatMap, LayoutInfo, LexiconInfo, Move,
+    PegOutcomes, ShareKind, SharedLink, SolvedLine, TypedMove, WordLookup, WordmapStatus,
+    PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::HashMap;

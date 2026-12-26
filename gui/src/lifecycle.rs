@@ -47,7 +47,7 @@ pub fn run(mut state: AppState) {
                 PageEvent::Resumed => {
                     if crate::platform::WEB {
                         state.note(
-                            "The browser paused this tab while it was hidden. Analysis carries on from where it was.",
+                            tr!("The browser paused this tab while it was hidden. Analysis carries on from where it was."),
                         );
                     }
                 }

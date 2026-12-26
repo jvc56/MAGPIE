@@ -297,8 +297,8 @@ impl GameSummary {
     /// tournament, its round and day, or a self-posted game's date. Its
     /// `error` is the game not being there.
     pub fn add_cross_tables(&mut self, json: &str) -> Result<(), String> {
-        let value: serde_json::Value =
-            serde_json::from_str(json).map_err(|_| "cross-tables sent no details".to_string())?;
+        let value: serde_json::Value = serde_json::from_str(json)
+            .map_err(|_| tr!("cross-tables sent no details").to_string())?;
         if let Some(error) = value.get("error").and_then(|error| error.as_str()) {
             return Err(error.trim_start_matches("error: ").to_string());
         }
@@ -338,7 +338,7 @@ impl GameSummary {
     /// Woogles writes them.
     pub fn add_woogles(&mut self, json: &str) -> Result<(), String> {
         let value: serde_json::Value =
-            serde_json::from_str(json).map_err(|_| "Woogles sent no details".to_string())?;
+            serde_json::from_str(json).map_err(|_| tr!("Woogles sent no details").to_string())?;
         if let Some(message) = value.get("msg").and_then(|message| message.as_str()) {
             return Err(message.to_string());
         }
@@ -393,7 +393,7 @@ impl GameSummary {
     pub fn title(&self) -> String {
         let name = |index: usize| {
             let name = if self.players[index].is_empty() {
-                format!("Player {}", index + 1)
+                tr!("Player {number}", number = index + 1)
             } else {
                 self.players[index].clone()
             };
@@ -402,7 +402,8 @@ impl GameSummary {
                 None => name,
             }
         };
-        format!("{} vs. {}", name(0), name(1))
+        // i18n: A game's two players, with their ratings where known.
+        tr!("{first} vs. {second}", first = name(0), second = name(1))
     }
 
     /// "35th National Championship Finals · Round 4 · Jul 22, 2026 · CSW24
@@ -410,7 +411,7 @@ impl GameSummary {
     pub fn details(&self) -> String {
         let mut parts = Vec::new();
         parts.extend(self.event.clone());
-        parts.extend(self.round.map(|round| format!("Round {round}")));
+        parts.extend(self.round.map(|round| tr!("Round {round}", round)));
         parts.extend(self.date.clone());
         if self.event.is_none() {
             parts.extend(self.site.clone());
@@ -418,7 +419,8 @@ impl GameSummary {
         parts.extend(self.lexicon.clone());
         parts.extend(self.scores.map(|[first, second]| {
             if self.in_progress {
-                format!("{first}–{second} so far")
+                // i18n: A game's scores while it is still being played.
+                tr!("{first}–{second} so far", first, second)
             } else {
                 format!("{first}–{second}")
             }
@@ -449,9 +451,34 @@ pub fn cross_tables_details_url(id: u64) -> String {
     format!("https://api.cross-tables.com/annotated.php?annotatedid={id}")
 }
 
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
+/// A month's short name, from 1 (January).
+fn month_name(month: i64) -> &'static str {
+    match month {
+        1 => trc!("month, abbreviated", "Jan"),
+        2 => trc!("month, abbreviated", "Feb"),
+        3 => trc!("month, abbreviated", "Mar"),
+        4 => trc!("month, abbreviated", "Apr"),
+        5 => trc!("month, abbreviated", "May"),
+        6 => trc!("month, abbreviated", "Jun"),
+        7 => trc!("month, abbreviated", "Jul"),
+        8 => trc!("month, abbreviated", "Aug"),
+        9 => trc!("month, abbreviated", "Sep"),
+        10 => trc!("month, abbreviated", "Oct"),
+        11 => trc!("month, abbreviated", "Nov"),
+        _ => trc!("month, abbreviated", "Dec"),
+    }
+}
+
+/// "Jul 22, 2026".
+fn date_text(year: i64, month: i64, day: i64) -> String {
+    // i18n: A date: {month} is a month's short name ("Jul"), {day} the day of the month.
+    tr!(
+        "{month} {day}, {year}",
+        month = month_name(month),
+        day,
+        year
+    )
+}
 
 /// "Jul 22, 2026" for a day counted from 1 January 1970 (UTC).
 fn date_of_day(day: i64) -> String {
@@ -470,7 +497,7 @@ fn date_of_day(day: i64) -> String {
         shifted_month - 9
     };
     let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!("{} {day_of_month}, {year}", MONTHS[(month - 1) as usize])
+    date_text(year, month, day_of_month)
 }
 
 /// "Jul 22, 2026" for "2026-07-22"; `None` for cross-tables' "0000-00-00".
@@ -482,7 +509,7 @@ fn iso_date(date: &str) -> Option<String> {
         return None;
     };
     (year > 0 && (1..=12).contains(&month) && (1..=31).contains(&day))
-        .then(|| format!("{} {day}, {year}", MONTHS[(month - 1) as usize]))
+        .then(|| date_text(i64::from(year), i64::from(month), i64::from(day)))
 }
 
 #[cfg(test)]

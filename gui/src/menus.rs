@@ -239,43 +239,86 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
     // filter, if given Ctrl+H; by default it is ⌃H). Hide is the app's own
     // item for that: the system's has ⌘H fixed.
     let hide_key = system_key(&settings, "ctrl+h");
-    let mut app = vec![item(Command::About, "About MAGPIE", None, true)];
+    // i18n: The Mac's menu bar: in Apple's words for the language (Ablage,
+    // Sichern in German), where the window's menus elsewhere have
+    // Microsoft's.
+    let mut app = vec![item(
+        Command::About,
+        trc!("macOS menu bar", "About MAGPIE"),
+        None,
+        true,
+    )];
     if !crate::platform::WEB {
         app.push(item(
             Command::CheckForUpdates,
-            "Check for updates…",
+            trc!("macOS menu bar", "Check for updates…"),
             None,
             true,
         ));
     }
     app.extend([
         NativeEntry::Separator,
-        item(Command::Settings, "Settings…", key("settings"), true),
-        item(Command::Lexicons, "Lexicons…", None, true),
-        item(Command::BoardLayouts, "Board layouts…", None, true),
-        item(Command::Reset, "Reset…", None, true),
+        item(
+            Command::Settings,
+            trc!("macOS menu bar", "Settings…"),
+            key("settings"),
+            true,
+        ),
+        item(
+            Command::Lexicons,
+            trc!("macOS menu bar", "Lexicons…"),
+            None,
+            true,
+        ),
+        item(
+            Command::BoardLayouts,
+            trc!("macOS menu bar", "Board layouts…"),
+            None,
+            true,
+        ),
+        item(Command::Reset, trc!("macOS menu bar", "Reset…"), None, true),
         NativeEntry::Separator,
         NativeEntry::Standard(StandardItem::Services),
         NativeEntry::Separator,
-        item(Command::Hide, "Hide MAGPIEdx", hide_key, true),
+        item(
+            Command::Hide,
+            trc!("macOS menu bar", "Hide MAGPIEdx"),
+            hide_key,
+            true,
+        ),
         NativeEntry::Standard(StandardItem::HideOthers),
         NativeEntry::Standard(StandardItem::ShowAll),
         NativeEntry::Separator,
-        item(Command::Quit, "Quit MAGPIEdx", key("quit"), true),
+        item(
+            Command::Quit,
+            trc!("macOS menu bar", "Quit MAGPIEdx"),
+            key("quit"),
+            true,
+        ),
     ]);
 
     let mut file = vec![
-        item(Command::NewGame, "New game…", key("newGame"), true),
+        item(
+            Command::NewGame,
+            trc!("macOS menu bar", "New game…"),
+            key("newGame"),
+            true,
+        ),
         item(
             Command::NewGameTab,
-            "New game in new tab…",
+            trc!("macOS menu bar", "New game in new tab…"),
             key("newGameTab"),
             true,
         ),
-        item(Command::OpenGcg, "Open GCG…", key("open"), true),
+        item(
+            Command::OpenGcg,
+            trc!("macOS menu bar", "Open GCG…"),
+            key("open"),
+            true,
+        ),
         item(
             Command::OpenGcgTab,
-            "Open GCG in new tab…",
+            trc!("macOS menu bar", "Open GCG in new tab…"),
             key("openTab"),
             true,
         ),
@@ -283,52 +326,72 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
     if crate::platform::FOLLOW_WOOGLES {
         file.push(item(
             Command::FollowWoogles,
-            "Follow Woogles game…",
+            trc!("macOS menu bar", "Follow Woogles game…"),
             None,
             true,
         ));
     }
     file.extend([
         NativeEntry::Separator,
-        item(Command::Save, "Save GCG", key("save"), has_game),
-        item(Command::SaveAs, "Save GCG as…", key("saveAs"), has_game),
-        item(Command::Share, "Share…", None, true),
+        item(
+            Command::Save,
+            trc!("macOS menu bar", "Save GCG"),
+            key("save"),
+            has_game,
+        ),
+        item(
+            Command::SaveAs,
+            trc!("macOS menu bar", "Save GCG as…"),
+            key("saveAs"),
+            has_game,
+        ),
+        item(Command::Share, trc!("macOS menu bar", "Share…"), None, true),
     ]);
     if crate::platform::ANNOTATION {
-        file.push(item(Command::Streaming, "Streaming mode…", None, true));
+        file.push(item(
+            Command::Streaming,
+            trc!("macOS menu bar", "Streaming mode…"),
+            None,
+            true,
+        ));
     }
     if crate::platform::CONTRIBUTE {
         file.push(item(
             Command::Contribute,
-            "Contribute to birdtest…",
+            trc!("macOS menu bar", "Contribute to birdtest…"),
             None,
             true,
         ));
     }
     if !crate::platform::WEB {
         file.push(NativeEntry::Separator);
-        file.push(item(Command::Analyze, "Analyze…", None, true));
+        file.push(item(
+            Command::Analyze,
+            trc!("macOS menu bar", "Analyze…"),
+            None,
+            true,
+        ));
         // The Summary tab closed last, and the others in a list of their
         // own, as in the window's menu.
         let closed = state.closed_runs();
         if let Some((run, folder)) = closed.first() {
             file.push(item(
                 Command::ReopenSummary(*run),
-                &format!("Reopen summary: {folder}"),
+                &trc!("macOS menu bar", "Reopen summary: {folder}", folder),
                 key("reopenSummary"),
                 true,
             ));
         }
         if closed.len() > 1 {
             file.push(NativeEntry::Sub {
-                label: "Older summaries".into(),
+                label: trc!("macOS menu bar", "Older summaries").into(),
                 entries: closed
                     .iter()
                     .skip(1)
                     .map(|(run, folder)| {
                         item(
                             Command::ReopenSummary(*run),
-                            &format!("Reopen summary: {folder}"),
+                            &trc!("macOS menu bar", "Reopen summary: {folder}", folder),
                             None,
                             true,
                         )
@@ -357,10 +420,15 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
     .collect();
 
     let view = vec![
-        item(Command::Words, "Anagram Search…", key("words"), true),
+        item(
+            Command::Words,
+            trc!("macOS menu bar", "Anagram Search…"),
+            key("words"),
+            true,
+        ),
         NativeEntry::Item {
             id: Command::Zen.id(),
-            label: "Zen mode".into(),
+            label: trc!("macOS menu bar", "Zen mode").into(),
             key: key("zen"),
             enabled: true,
             checked: Some(settings.zen),
@@ -371,15 +439,30 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
     // is given it; by default it is ⌃M).
     let minimize_key = system_key(&settings, "ctrl+m");
     let window = vec![
-        item(Command::Minimize, "Minimize", minimize_key, true),
+        item(
+            Command::Minimize,
+            trc!("macOS menu bar", "Minimize"),
+            minimize_key,
+            true,
+        ),
         NativeEntry::Standard(StandardItem::Zoom),
         NativeEntry::Separator,
         NativeEntry::Standard(StandardItem::BringAllToFront),
     ];
 
     let help = vec![
-        item(Command::Guide, "Using MAGPIEdx", None, true),
-        item(Command::Shortcuts, "Keyboard shortcuts", key("help"), true),
+        item(
+            Command::Guide,
+            trc!("macOS menu bar", "Using MAGPIEdx"),
+            None,
+            true,
+        ),
+        item(
+            Command::Shortcuts,
+            trc!("macOS menu bar", "Keyboard shortcuts"),
+            key("help"),
+            true,
+        ),
     ];
 
     vec![
@@ -389,27 +472,27 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
             entries: app,
         },
         NativeMenu {
-            title: "File",
+            title: trc!("macOS menu bar", "File"),
             role: MenuRole::Plain,
             entries: file,
         },
         NativeMenu {
-            title: "Edit",
+            title: trc!("macOS menu bar", "Edit"),
             role: MenuRole::Plain,
             entries: edit,
         },
         NativeMenu {
-            title: "View",
+            title: trc!("macOS menu bar", "View"),
             role: MenuRole::Plain,
             entries: view,
         },
         NativeMenu {
-            title: "Window",
+            title: trc!("macOS menu bar", "Window"),
             role: MenuRole::Window,
             entries: window,
         },
         NativeMenu {
-            title: "Help",
+            title: trc!("macOS menu bar", "Help"),
             role: MenuRole::Help,
             entries: help,
         },
@@ -457,6 +540,9 @@ pub fn use_native_menu(state: AppState) {
     });
     let menus = use_memo(move || {
         if crate::platform::NATIVE_MENU {
+            // In the language Settings choose, which this may be made in
+            // before the window is drawn in it (i18n::speak_chosen).
+            crate::i18n::speak_chosen(state.settings.read().language.as_deref());
             native_menus(&state)
         } else {
             Vec::new()

@@ -236,17 +236,28 @@ fn append(submenu: &Submenu, entries: &[NativeEntry], items: &mut HashMap<String
 /// One of the system's own items, which it carries out itself.
 fn standard_item(standard: StandardItem) -> Box<dyn IsMenuItem> {
     Box::new(match standard {
-        StandardItem::Services => PredefinedMenuItem::services(None),
-        StandardItem::HideOthers => PredefinedMenuItem::hide_others(None),
-        StandardItem::ShowAll => PredefinedMenuItem::show_all(None),
-        StandardItem::Undo => PredefinedMenuItem::undo(None),
-        StandardItem::Redo => PredefinedMenuItem::redo(None),
-        StandardItem::Cut => PredefinedMenuItem::cut(None),
-        StandardItem::Copy => PredefinedMenuItem::copy(None),
-        StandardItem::Paste => PredefinedMenuItem::paste(None),
-        StandardItem::SelectAll => PredefinedMenuItem::select_all(None),
-        StandardItem::Zoom => PredefinedMenuItem::maximize(None),
-        StandardItem::BringAllToFront => PredefinedMenuItem::bring_all_to_front(None),
+        StandardItem::Services => {
+            PredefinedMenuItem::services(Some(trc!("macOS menu bar", "Services")))
+        }
+        StandardItem::HideOthers => {
+            PredefinedMenuItem::hide_others(Some(trc!("macOS menu bar", "Hide Others")))
+        }
+        StandardItem::ShowAll => {
+            PredefinedMenuItem::show_all(Some(trc!("macOS menu bar", "Show All")))
+        }
+        StandardItem::Undo => PredefinedMenuItem::undo(Some(trc!("macOS menu bar", "Undo"))),
+        StandardItem::Redo => PredefinedMenuItem::redo(Some(trc!("macOS menu bar", "Redo"))),
+        StandardItem::Cut => PredefinedMenuItem::cut(Some(trc!("macOS menu bar", "Cut"))),
+        StandardItem::Copy => PredefinedMenuItem::copy(Some(trc!("macOS menu bar", "Copy"))),
+        StandardItem::Paste => PredefinedMenuItem::paste(Some(trc!("macOS menu bar", "Paste"))),
+        StandardItem::SelectAll => {
+            PredefinedMenuItem::select_all(Some(trc!("macOS menu bar", "Select All")))
+        }
+        StandardItem::Zoom => PredefinedMenuItem::maximize(Some(trc!("macOS menu bar", "Zoom"))),
+        StandardItem::BringAllToFront => PredefinedMenuItem::bring_all_to_front(Some(trc!(
+            "macOS menu bar",
+            "Bring All to Front"
+        ))),
     })
 }
 
