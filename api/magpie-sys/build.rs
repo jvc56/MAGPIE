@@ -15,6 +15,22 @@ fn make(repo: &Path, target: &str, extra: &[String]) -> Command {
     command
 }
 
+/// Where `target`'s C compiler has its library `name`: a full path, or
+/// `name` alone when it has none. The compiler's variable may hold
+/// arguments too ("xcrun clang -arch x86_64").
+fn compiler_file(target: &str, name: &str) -> PathBuf {
+    let compiler = env::var(format!("CC_{}", target.replace('-', "_")))
+        .or_else(|_| env::var(format!("CC_{target}")))
+        .unwrap_or_else(|_| "cc".into());
+    let mut words = compiler.split_whitespace();
+    let output = Command::new(words.next().unwrap_or("cc"))
+        .args(words)
+        .arg(format!("-print-file-name={name}"))
+        .output()
+        .expect("the C compiler runs");
+    PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+}
+
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let repo = manifest.join("../..").canonicalize().unwrap();
@@ -59,14 +75,7 @@ fn main() {
             // The engine's threads are MinGW's winpthreads, which Rust's own
             // std doesn't use; linked in, so no libwinpthread-1.dll ships.
             // rustc finds static libraries itself, in the compiler's folder.
-            let compiler = env::var(format!("CC_{target_underscored}"))
-                .or_else(|_| env::var(format!("CC_{target}")))
-                .unwrap_or_else(|_| "cc".into());
-            let output = Command::new(&compiler)
-                .arg("-print-file-name=libwinpthread.a")
-                .output()
-                .expect("the C compiler runs");
-            let winpthread = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim());
+            let winpthread = compiler_file(&target, "libwinpthread.a");
             if let Some(folder) = winpthread.parent().filter(|_| winpthread.is_absolute()) {
                 println!("cargo:rustc-link-search=native={}", folder.display());
             }
@@ -80,6 +89,19 @@ fn main() {
         // BELIEF_USE_BLAS on macOS).
         "macos" => {
             println!("cargo:rustc-link-lib=framework=Accelerate");
+            // The engine asks an Intel processor whether it has AVX2
+            // (nn_kernels.c), which clang answers from its own run-time
+            // library. clang links that by itself, but not for rustc, which
+            // links with -nodefaultlibs.
+            if arch == "x86_64" {
+                let library = compiler_file(&target, "libclang_rt.osx.a");
+                let folder = library
+                    .parent()
+                    .filter(|_| library.is_absolute())
+                    .expect("clang has its run-time library, libclang_rt.osx.a");
+                println!("cargo:rustc-link-search=native={}", folder.display());
+                println!("cargo:rustc-link-lib=clang_rt.osx");
+            }
         }
         _ => {}
     }
