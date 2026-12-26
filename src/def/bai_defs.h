@@ -95,6 +95,10 @@ typedef struct BAIRecorder {
   BAICheck *checks;
   int max_checks;
   int num_checks;
+  // When the stopping threshold would first have ended the sim, and its best
+  // arm then. The sim goes on. stop_ns is 0 if that never came.
+  int64_t stop_ns;
+  int stop_arm;
 } BAIRecorder;
 
 // Whether bai() may run past its time limit, which is then the time at which it
@@ -105,7 +109,8 @@ typedef struct BAIRecorder {
 // better (see BAIPruneOptions.similar_margin). That is asked only here, so
 // that a sim that may not stop early may still run on.
 //
-// With a recorder it never stops for that, and runs on for all of the seconds.
+// With a recorder it never stops for that or for the stopping threshold, and
+// runs on for all of the seconds.
 typedef struct BAIOverrunOptions {
   // The most it may run past the time limit. 0: it never does.
   double seconds;

@@ -372,8 +372,10 @@ sims may not stop early, and neither is a move in a decided game.
 **The census must know how long to expect the sim to be.** With a stopping rule on, MAGPIE
 now assumes 30,000 rollouts, or as many as fit in the time if that is fewer. Before #1151
 it counted only the minimum. That is still too low for PlayChooser from about 3 ts up, and
-could leave the census off where it pays. So PlayChooser passes its own figure: the
-rollouts that fit in the slice, cut by how early such sims usually stop.
+could leave the census off where it pays. So PlayChooser passes its own figure: all the
+rollouts that fit in the slice. Step 8 first tried half of them, since such sims usually stop
+early. The census then ran in 54 of 112 sims, against 85 without stopping, and the sims that
+went without included the hard ones that never stop.
 
 ## Steps
 
@@ -973,6 +975,11 @@ early is worth only what later moves gain from it.
   2.02 at 13-86, counting every look at which a pick differed from that at the slice's end. At
   that cost, 300 stops at bags 5-12 could not pass even with no change: it takes 850, or 1,350
   with one change. So 2,880 positions are run at bags 5-12 and 1,710 at 13-86, a third at each time.
+- **The live check was run again with the real rule,** settled on 2026-12-26 before its results.
+  The first run asked sims that sample every play when the rule would have ended them. A sim
+  under the rule stops sampling plays that are out, so it settles sooner and stops more often.
+  In the second run each sim samples by the rule, notes its first stop and runs on. It has the
+  same limit and 1,710 fresh positions at bags 13-86. Bags 5-12 had failed already.
 - **Bags 5-12 are stricter,** because mistakes cost more there. A sim needs 99.9% confidence
   to stop, not 99%, and the stops there must pass on their own. If they do not, sims never
   stop early at those bags.

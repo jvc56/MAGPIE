@@ -63,29 +63,22 @@ typedef struct PlayChooserClockRules {
   // the best, or no better by more than stop_margin (see
   // BAIPruneOptions.similar_margin). At 0, only plays like the best are ruled
   // out by a margin, by the default one.
+  // Unless late_sims_stop, one with up to PLAY_CHOOSER_LATE_SIM_MAX_BAG tiles in
+  // the bag never does.
   bool stop_early;
+  bool late_sims_stop;
   double stop_margin;
-  // In a decided game, one that the win% table gives to the same side whichever
-  // of the best static plays is played: the margin in place of stop_margin, and
-  // the share of its slice a sim gets. 0: as in any other game.
-  double decided_margin;
-  double decided_share;
   // A move that is still hard at the end of its slice may run on, to this many
   // slices, on time set aside for later moves. 0: none may. A sim is hard while
-  // the best play's lead over its closest rival is under this figure (see
-  // BAIOverrunOptions.hard_z), with up to PLAY_CHOOSER_LATE_SIM_MAX_BAG tiles
-  // in the bag or with more. A solver's move is, if the last stage or depth it
-  // finished changed the best play or it finished none.
+  // the best play's lead over its closest rival is under sim_hard_z (see
+  // BAIOverrunOptions.hard_z), and never in a decided game (see
+  // play_chooser_game_is_decided). A solver's move is, if the last stage or
+  // depth it finished changed the best play or it finished none.
   double overrun_slices;
-  double late_sim_hard_z;
   double sim_hard_z;
-  // How large the slices of late sims and of pre-endgame solves are, next to
-  // those of other moves. 0: the same.
+  // How large the slices of late sims are, next to those of other moves. 0: the
+  // same.
   double late_sim_weight;
-  double pre_endgame_weight;
-  // The share of the whole clock that is kept for the endgame. The first
-  // endgame move then takes most of what is left.
-  double endgame_share;
 } PlayChooserClockRules;
 
 enum {

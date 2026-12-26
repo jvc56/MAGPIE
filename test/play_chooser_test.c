@@ -210,12 +210,6 @@ static void test_clock_rules(void) {
   assert(is_near(move_time.seconds, even.seconds * 13.0 / 13.5));
   strategy.clock_rules.late_sim_weight = 0.0;
 
-  // A share for the endgame comes off first.
-  strategy.clock_rules.endgame_share = 0.05;
-  move_time = play_chooser_get_move_time(&strategy, game);
-  assert(is_near(move_time.seconds, even.seconds - 5.0));
-  strategy.clock_rules.endgame_share = 0.0;
-
   // A sim may run on to twice its slice, and never past 60 thread-seconds.
   strategy.clock_rules.overrun_slices = 2.0;
   move_time = play_chooser_get_move_time(&strategy, game);
@@ -676,7 +670,7 @@ choose_on_clock(PlayChooserStrategy *strategy, Game *game, double seconds,
 }
 
 // On a clock, a sim may stop once the other plays are out, and run on while the
-// choice is hard. In a decided game it may get less time.
+// choice is hard, but not in a decided game.
 static void test_sims_by_clock_rules(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -threads 1");
@@ -734,10 +728,8 @@ static void test_sims_by_clock_rules(void) {
               "AEIOUUV/DEGUUVW 0/600 0 -lex CSW21;");
   game = config_get_game(config);
   clock_rules.sim_hard_z = 1000.0;
-  clock_rules.decided_share = 0.5;
   report = choose_on_clock(&strategy, game, 12.0, &clock_rules, &move);
   assert(report.sim_decided_game && !report.ran_on);
-  assert(report.used_seconds < report.planned_seconds);
   win_pct_destroy(win_pcts);
   config_destroy(config);
 }
@@ -825,6 +817,17 @@ static void test_report_of_sims(void) {
   strategy.fixed_seconds_per_move = 0.5;
   report = choose_and_report(&strategy, game, 0, &move, NULL);
   assert(report.eval == PLAY_CHOOSER_EVAL_SIM && !report.used_lamc);
+
+  // So late a sim stops early only if told to, even with so wide a margin.
+  strategy.fixed_seconds_per_move = 0.0;
+  PlayChooserClockRules clock_rules = {.stop_early = true, .stop_margin = 0.5};
+  report = choose_on_clock(&strategy, game, 2.0, &clock_rules, &move);
+  assert(report.eval == PLAY_CHOOSER_EVAL_SIM && !report.sim_stopped_early);
+  assert(report.used_seconds >= report.planned_seconds);
+  clock_rules.late_sims_stop = true;
+  report = choose_on_clock(&strategy, game, 20.0, &clock_rules, &move);
+  assert(report.eval == PLAY_CHOOSER_EVAL_SIM && report.sim_stopped_early);
+  assert(report.used_seconds < report.planned_seconds);
   win_pct_destroy(win_pcts);
   config_destroy(config);
 }
@@ -1051,6 +1054,8 @@ static void assert_same_search(const PlayChooserStrategy *left,
   assert(left->sim_census_rollout_auto == right->sim_census_rollout_auto);
   assert(left->use_book == right->use_book);
   assert(left->clock_rules.stop_early == right->clock_rules.stop_early);
+  assert(left->clock_rules.late_sims_stop ==
+         right->clock_rules.late_sims_stop);
   assert(left->clock_rules.stop_margin == right->clock_rules.stop_margin);
   assert(left->clock_rules.overrun_slices == right->clock_rules.overrun_slices);
   assert(left->clock_rules.late_sim_weight ==
@@ -1095,8 +1100,9 @@ static void test_own_settings(void) {
   assert(automatic.peg_nested_auto && automatic.peg_first_win_auto);
   assert(!automatic.peg_pessimistic && !automatic.peg_limit_tiles_left);
   assert(!automatic.endgame_win_first);
-  assert(!automatic.clock_rules.stop_early);
-  assert(automatic.clock_rules.stop_margin == 0.001);
+  assert(automatic.clock_rules.stop_early);
+  assert(!automatic.clock_rules.late_sims_stop);
+  assert(automatic.clock_rules.stop_margin == 0.0025);
   assert(automatic.clock_rules.overrun_slices == 0.0);
   assert(automatic.clock_rules.late_sim_weight == 0.0);
 
@@ -1133,9 +1139,9 @@ static void test_own_settings(void) {
       "-pcpegnested true -pcpegfirstwin true -pcpegpess true -pcpegall true "
       "-pcwinfirst true -pcstop true -pcoverrun true -pcsave true",
       0);
-  assert(on.clock_rules.stop_early && on.clock_rules.overrun_slices > 1.0);
-  assert(on.clock_rules.sim_hard_z > 0.0 &&
-         on.clock_rules.late_sim_hard_z > 0.0);
+  assert(on.clock_rules.stop_early && on.clock_rules.late_sims_stop);
+  assert(on.clock_rules.overrun_slices > 1.0);
+  assert(on.clock_rules.sim_hard_z > 0.0);
   assert(on.clock_rules.late_sim_weight > 1.0);
   assert(on.sim_rlamc_args.enabled && on.sim_lamc_args.enabled);
   assert(!on.sim_lamc_auto);
@@ -1156,7 +1162,7 @@ static void test_own_settings(void) {
       "-pcpegpess false -pcpegall false -pcwinfirst false "
       "-pcstop false -pcoverrun false -pcsave false",
       0);
-  assert(!off.clock_rules.stop_early);
+  assert(!off.clock_rules.stop_early && !off.clock_rules.late_sims_stop);
   assert(off.clock_rules.overrun_slices == 0.0);
   assert(off.clock_rules.late_sim_weight == 0.0);
   assert(!off.sim_rlamc_args.enabled && !off.sim_lamc_args.enabled);
@@ -1171,9 +1177,9 @@ static void test_own_settings(void) {
   const PlayChooserStrategy numbers = strategy_with_options(
       config,
       "-pclamcshare 0.45 -pcplays 12 -pcplies 6 -pcminrollouts 40 "
-      "-pceplies 5 -pcstopmargin 0.25",
+      "-pceplies 5 -pcstopmargin 0.5",
       0);
-  assert(is_near(numbers.clock_rules.stop_margin, 0.0025));
+  assert(is_near(numbers.clock_rules.stop_margin, 0.005));
   assert(numbers.sim_lamc_args.explore_share == 0.45);
   assert(numbers.sim_max_candidates == 12 && numbers.sim_plies == 6);
   assert(numbers.sim_min_play_iterations == 40 && numbers.endgame_plies == 5);

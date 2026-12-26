@@ -700,8 +700,8 @@ to PlayChooser:
 | `-pcplays`, `-pcplies` | a number | The size of its simulations |
 | `-pcminrollouts` | a number | The fewest rollouts of each play |
 | `-pcsave` | `true`, `false` | On a clock, more time for late simulations, or an even split |
-| `-pcstop` | `true`, `false` | On a clock, whether simulations stop once no other play can be better by enough to matter |
-| `-pcstopmargin` | 0 to 100 | How much that is, in percentage points |
+| `-pcstop` | `true`, `false` | On a clock, whether simulations stop once no other play can be better by enough to matter. `auto` does with 13 or more tiles in the bag |
+| `-pcstopmargin` | 0 to 100 | How much that is, in percentage points of win%. `auto` is 0.25 |
 | `-pcoverrun` | `true`, `false` | On a clock, whether a hard move may take time set aside for later ones |
 | `-pcpeg` | `true`, `false` | Pre-endgame solver, or a simulation instead |
 | `-pcpegnested` | `true`, `false` | Whether that solver looks ahead again after plays that leave tiles in the bag |

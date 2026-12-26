@@ -1466,11 +1466,11 @@ static const char
         [PLAY_CHOOSER_SETTING_PC_STOP] =
             "Sets whether PlayChooser's sims stop early on a clock. They stop "
             "once no other play can be better by enough to matter (see "
-            "pcstopmargin). Auto is off.",
+            "pcstopmargin). Auto is on with 13 or more tiles in the bag.",
         [PLAY_CHOOSER_SETTING_PC_STOP_MARGIN] =
             "Sets how much better another play may still be when a sim stops. "
             "It is in percentage points, and at 0 a play unlike the best must "
-            "be shown to be worse. Auto is 0.1. It counts only where "
+            "be shown to be worse. Auto is 0.25. It counts only where "
             "PlayChooser's sims may stop early or run on.",
         [PLAY_CHOOSER_SETTING_PC_OVERRUN] =
             "Sets whether PlayChooser may take longer over a hard move. It "

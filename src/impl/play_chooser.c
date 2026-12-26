@@ -191,26 +191,20 @@ static const double PLAY_CHOOSER_RESERVE_PER_PLAY_SECONDS = 0.002;
 static const double PLAY_CHOOSER_STOP_DELTA = 0.01;
 static const double PLAY_CHOOSER_LATE_SIM_STOP_DELTA = 0.001;
 // -pcstopmargin's default, as a fraction.
-static const double PLAY_CHOOSER_DEFAULT_STOP_MARGIN = 0.001;
-// The part of the rollouts that fit in its slice that a sim which may stop
-// early is expected to play.
-static const double PLAY_CHOOSER_STOPPED_SIM_ROLLOUT_SHARE = 0.5;
+static const double PLAY_CHOOSER_DEFAULT_STOP_MARGIN = 0.0025;
 // A game is decided if this many of the best static plays all win less often
 // than this, or all lose less often.
 enum { PLAY_CHOOSER_DECIDED_PLAYS = 15 };
 static const double PLAY_CHOOSER_DECIDED_WIN_PCT = 0.01;
-// The clock rules of -pcoverrun and -pcsave. They are off until step 8 of
-// docs/play-chooser-plan.md sets them.
-static const double PLAY_CHOOSER_OVERRUN_SLICES = 2.0;
+// The clock rules of -pcoverrun and -pcsave: the best of those tried in step 8 of
+// docs/play-chooser-plan.md. They gained nothing, so both are off by default.
+static const double PLAY_CHOOSER_OVERRUN_SLICES = 3.0;
 static const double PLAY_CHOOSER_SIM_HARD_Z = 1.0;
-static const double PLAY_CHOOSER_LATE_SIM_WEIGHT = 1.25;
+static const double PLAY_CHOOSER_LATE_SIM_WEIGHT = 1.5;
 // The most a move that runs on may take of the time set aside for later ones.
 static const double PLAY_CHOOSER_OVERRUN_MOST_OF_LATER = 0.25;
 // No sim runs on past this many thread-seconds.
 static const double PLAY_CHOOSER_OVERRUN_MOST_SIM_THREAD_SECONDS = 60.0;
-// With a share of the clock kept for the endgame, what each endgame move but
-// the last takes of the time left.
-static const double PLAY_CHOOSER_ENDGAME_MOVE_SHARE = 0.75;
 // Minimum budget for the null-window solve that resolves a challenge
 // decision after the sibling branch produced an exact value; the warm
 // shared transposition table makes these solves cheap.
@@ -663,10 +657,13 @@ void play_chooser_strategy_apply_settings(PlayChooserStrategy *strategy,
       play_chooser_settings_get_int(settings, PLAY_CHOOSER_SETTING_PC_PLIES);
   strategy->sim_min_play_iterations = play_chooser_settings_get_int(
       settings, PLAY_CHOOSER_SETTING_PC_MIN_ROLLOUTS);
-  // The clock is split evenly, and used up, until the clock rules are measured.
+  // The clock is split evenly. Early sims may stop before their slice ends, but
+  // late ones only if asked to.
   PlayChooserClockRules *clock_rules = &strategy->clock_rules;
   *clock_rules = (PlayChooserClockRules){0};
   clock_rules->stop_early = play_chooser_settings_get_switch(
+      settings, PLAY_CHOOSER_SETTING_PC_STOP, /*auto_value=*/true);
+  clock_rules->late_sims_stop = play_chooser_settings_get_switch(
       settings, PLAY_CHOOSER_SETTING_PC_STOP, /*auto_value=*/false);
   clock_rules->stop_margin =
       play_chooser_settings_is_auto(settings,
@@ -677,7 +674,6 @@ void play_chooser_strategy_apply_settings(PlayChooserStrategy *strategy,
                                        PLAY_CHOOSER_SETTING_PC_OVERRUN,
                                        /*auto_value=*/false)) {
     clock_rules->overrun_slices = PLAY_CHOOSER_OVERRUN_SLICES;
-    clock_rules->late_sim_hard_z = PLAY_CHOOSER_SIM_HARD_Z;
     clock_rules->sim_hard_z = PLAY_CHOOSER_SIM_HARD_Z;
   }
   if (play_chooser_settings_get_switch(settings, PLAY_CHOOSER_SETTING_PC_SAVE,
@@ -1078,17 +1074,12 @@ static bool play_chooser_bag_is_simmed(const PlayChooserStrategy *strategy,
 // most moves.
 static double play_chooser_get_slice_weight(const PlayChooserStrategy *strategy,
                                             int bag_letters) {
-  const PlayChooserClockRules *clock_rules = &strategy->clock_rules;
-  double weight = 0.0;
-  if (bag_letters > PLAY_CHOOSER_LATE_SIM_MAX_BAG || bag_letters == 0) {
+  const double weight = strategy->clock_rules.late_sim_weight;
+  if (weight <= 0.0 || bag_letters > PLAY_CHOOSER_LATE_SIM_MAX_BAG ||
+      !play_chooser_bag_is_simmed(strategy, bag_letters)) {
     return 1.0;
   }
-  if (play_chooser_bag_is_simmed(strategy, bag_letters)) {
-    weight = clock_rules->late_sim_weight;
-  } else {
-    weight = clock_rules->pre_endgame_weight;
-  }
-  return weight > 0.0 ? weight : 1.0;
+  return weight;
 }
 
 // Splits the seconds the player on turn can spend on their plays left, and
@@ -1100,15 +1091,6 @@ play_chooser_split_clock(const PlayChooserStrategy *strategy, const Game *game,
   const PlayChooserClockRules *clock_rules = &strategy->clock_rules;
   const int bag_letters = game_get_real_bag_size(game);
   const int num_plays = play_chooser_estimated_plays_remaining(game);
-  double kept_seconds = 0.0;
-  if (clock_rules->endgame_share > 0.0 && !in_overtime && bag_letters > 0) {
-    const int player_index = game_get_player_on_turn_index(game);
-    kept_seconds =
-        fmin(clock_rules->endgame_share *
-                 strategy->game_timer->time_per_player_seconds[player_index],
-             spendable_seconds / 2.0);
-  }
-  const double split_seconds = spendable_seconds - kept_seconds;
   const double weight = play_chooser_get_slice_weight(strategy, bag_letters);
   double total_weight = weight;
   double later_sims_weight = 0.0;
@@ -1126,18 +1108,15 @@ play_chooser_split_clock(const PlayChooserStrategy *strategy, const Game *game,
   const double increment_seconds =
       in_overtime ? 0.0 : strategy->increment_seconds * (double)(num_plays - 1);
   PlayChooserMoveTime move_time = {.on_clock = true};
-  move_time.seconds = fmin(split_seconds, (split_seconds + increment_seconds) *
-                                              weight / total_weight);
-  if (clock_rules->endgame_share > 0.0 && !in_overtime && bag_letters == 0 &&
-      num_plays > 1) {
-    move_time.seconds = spendable_seconds * PLAY_CHOOSER_ENDGAME_MOVE_SHARE;
-  }
+  move_time.seconds =
+      fmin(spendable_seconds,
+           (spendable_seconds + increment_seconds) * weight / total_weight);
   if (in_overtime || clock_rules->overrun_slices <= 1.0) {
     return move_time;
   }
   const bool is_sim = play_chooser_bag_is_simmed(strategy, bag_letters);
   const double later_seconds =
-      is_sim ? split_seconds * later_sims_weight / total_weight
+      is_sim ? spendable_seconds * later_sims_weight / total_weight
              : spendable_seconds;
   move_time.overrun_seconds =
       fmin((clock_rules->overrun_slices - 1.0) * move_time.seconds,
@@ -1321,48 +1300,30 @@ static bool play_chooser_infer_for_sim(PlayChooser *play_chooser, Game *game,
   return inferred;
 }
 
-// Whether anything goes by play_chooser_game_is_decided.
-static bool
-play_chooser_decides_by_game(const PlayChooserClockRules *clock_rules) {
-  return clock_rules->decided_margin > 0.0 ||
-         clock_rules->decided_share > 0.0 || clock_rules->overrun_slices > 1.0;
-}
-
-// Sets how a sim that chooses a play on a clock may stop early or run on. It
-// has thread_seconds for its rollouts.
+// Sets how a sim that chooses a play on a clock may stop early or run on.
 static void
 play_chooser_set_sim_clock_rules(const PlayChooserClockRules *clock_rules,
-                                 int bag_letters, bool game_is_decided,
-                                 double overrun_seconds, double thread_seconds,
+                                 int bag_letters, double overrun_seconds,
                                  SimArgs *sim_args) {
   BAIOptions *bai_options = &sim_args->bai_options;
   const bool is_late = bag_letters <= PLAY_CHOOSER_LATE_SIM_MAX_BAG;
   const double delta =
       is_late ? PLAY_CHOOSER_LATE_SIM_STOP_DELTA : PLAY_CHOOSER_STOP_DELTA;
-  const double margin = game_is_decided && clock_rules->decided_margin > 0.0
-                            ? clock_rules->decided_margin
-                            : clock_rules->stop_margin;
-  if (clock_rules->stop_early) {
+  const double margin = clock_rules->stop_margin;
+  if (clock_rules->stop_early && (!is_late || clock_rules->late_sims_stop)) {
     bai_options->threshold = BAI_THRESHOLD_GK16;
     bai_options->delta = delta;
     if (margin > 0.0) {
       bai_options->prune_options.similar_margin = margin;
       bai_options->prune_options.margin_for_all = true;
     }
-    // The census is only built for enough rollouts.
-    if (!isinf(thread_seconds)) {
-      sim_args->expected_rollouts =
-          (uint64_t)(thread_seconds *
-                     play_chooser_get_sim_movegen_rate(bag_letters) /
-                     (double)sim_args->num_plies *
-                     PLAY_CHOOSER_STOPPED_SIM_ROLLOUT_SHARE) +
-          1;
-    }
+    // The census is only built for enough rollouts. As many as fit in the slice
+    // are expected, since a choice that matters is one that does not stop.
+    sim_args->expected_rollouts = UINT64_MAX;
   }
   bai_options->overrun = (BAIOverrunOptions){
       .seconds = overrun_seconds,
-      .hard_z =
-          is_late ? clock_rules->late_sim_hard_z : clock_rules->sim_hard_z,
+      .hard_z = clock_rules->sim_hard_z,
       .delta = delta,
       .margin = margin,
   };
@@ -1422,14 +1383,11 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   PlayChooserReport *report =
       choosing_play ? &play_chooser->report : &branch_report;
   const bool on_clock = choosing_play && move_time.on_clock;
-  if (on_clock && play_chooser_decides_by_game(&strategy->clock_rules) &&
+  if (on_clock && strategy->clock_rules.overrun_slices > 1.0 &&
       play_chooser_game_is_decided(strategy, game, move_list)) {
     report->sim_decided_game = true;
     // Nothing but spread is left to gain.
     move_time.overrun_seconds = 0.0;
-    if (strategy->clock_rules.decided_share > 0.0) {
-      move_time.seconds *= strategy->clock_rules.decided_share;
-    }
   }
   const double budget_seconds = move_time.seconds;
   const int num_threads = play_chooser_get_num_threads(strategy);
@@ -1508,14 +1466,13 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   if (sim_plan.use_rlamc) {
     sim_args.rlamc_args = strategy->sim_rlamc_args;
   }
-  if (on_clock) {
-    play_chooser_set_sim_clock_rules(
-        &strategy->clock_rules, game_get_real_bag_size(game),
-        report->sim_decided_game, move_time.overrun_seconds,
-        report->sim_thread_seconds * (1.0 - sim_plan.lamc_share), &sim_args);
+  const bool is_recorded = choosing_play && strategy->sim_recorder != NULL;
+  if (on_clock || is_recorded) {
+    play_chooser_set_sim_clock_rules(&strategy->clock_rules,
+                                     game_get_real_bag_size(game),
+                                     move_time.overrun_seconds, &sim_args);
   }
-
-  if (choosing_play && strategy->sim_recorder != NULL) {
+  if (is_recorded) {
     sim_args.bai_options.overrun =
         (BAIOverrunOptions){.seconds = strategy->sim_recorder_extra_seconds,
                             .recorder = strategy->sim_recorder};

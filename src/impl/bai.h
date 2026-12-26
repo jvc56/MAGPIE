@@ -1259,6 +1259,14 @@ static inline void bai_update_threshold(const BAISampleArgs *args) {
       return;
     }
   }
+  BAIRecorder *recorder = args->overrun.recorder;
+  if (recorder != NULL) {
+    if (recorder->stop_ns == 0) {
+      recorder->stop_ns = ctimer_monotonic_ns();
+      recorder->stop_arm = bai_sync_data->astar_index;
+    }
+    return;
+  }
   for (int arm_index = 0; arm_index < bai_sync_data->num_arms; arm_index++) {
     rvs_set_is_close_to_best(
         args->rvs, arm_index,
