@@ -529,8 +529,9 @@ double play_chooser_get_sim_thread_seconds(const PlayChooserStrategy *strategy,
 // sim has one size at every budget. What the strategy sets itself
 // (sim_max_candidates, sim_plies, sim_min_play_iterations) holds at every
 // budget. A sim that is not choosing_play, but valuing a branch of a challenge
-// decision, goes without LAMC and RLAMC: the branches' bags differ, and with
-// them the values of the two would not compare.
+// decision, goes without LAMC and RLAMC, and without a size that depends on the
+// bag: the branches' bags differ, and with them the values of the two would not
+// compare.
 PlayChooserSimPlan play_chooser_plan_sim(const PlayChooserStrategy *strategy,
                                          int bag_letters,
                                          double slice_thread_seconds,

@@ -49,6 +49,7 @@
 #include "play_feature_registry.h"
 #include "rack_draw.h"
 #include "simmer.h"
+#include <limits.h>
 #include <math.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -66,25 +67,28 @@ enum {
 
 // How wide and how deep a sim looks when its strategy leaves that to the
 // budget, by the search the budget pays for: its seconds times its threads. A
-// level holds from its min_thread_seconds up to the next one's.
+// level holds from its min_thread_seconds up to the next one's, with min_bag to
+// max_bag tiles in the bag. Elsewhere the one before it goes on.
 //
 // The levels come from the on-demand test pcoracle on an i7-1250U (NWL23, bags
 // of 5 to 86): each size chose at the same positions within the same time, and
 // rollouts to the end of the game judged the choices. On a short budget many
 // plays or plies cost far more than they find; from about ten thread-seconds
-// four plies beat two. LAMC needs more plays than the static ones it always
-// keeps (LAMC_DEFAULT_STATIC_FINALISTS), or it does not search.
+// four plies beat two, and with 13 to 30 tiles in the bag they already do from
+// two. LAMC needs more plays than the static ones it always keeps
+// (LAMC_DEFAULT_STATIC_FINALISTS), or it does not search.
 typedef struct PlayChooserSimLevel {
   double min_thread_seconds;
   int max_candidates;
   int plies;
+  int min_bag;
+  int max_bag;
 } PlayChooserSimLevel;
 
 static const PlayChooserSimLevel PLAY_CHOOSER_SIM_LEVELS[] = {
-    {0.0, 15, 2},
-    {10.0, 30, 4},
-    {30.0, 60, 4},
-    {60.0, 100, 5},
+    {0.0, 15, 2, 0, INT_MAX},   {2.0, 15, 4, 13, 30},
+    {10.0, 30, 4, 0, INT_MAX},  {30.0, 60, 4, 0, INT_MAX},
+    {60.0, 100, 5, 0, INT_MAX},
 };
 
 enum {
@@ -487,6 +491,19 @@ bool play_chooser_lamc_helps(int bag_letters, double thread_seconds_left) {
          thread_seconds_left >= PLAY_CHOOSER_LAMC_MIN_THREAD_SECONDS;
 }
 
+// Whether a sim of this many thread-seconds has the level's size. The branches
+// of a challenge decision have different bags, so to compare they only take
+// levels that hold for any.
+static bool play_chooser_sim_level_holds(const PlayChooserSimLevel *level,
+                                         int bag_letters,
+                                         double sim_thread_seconds,
+                                         bool choosing_play) {
+  const bool any_bag = level->min_bag == 0 && level->max_bag == INT_MAX;
+  return sim_thread_seconds >= level->min_thread_seconds &&
+         (any_bag || (choosing_play && bag_letters >= level->min_bag &&
+                      bag_letters <= level->max_bag));
+}
+
 PlayChooserSimPlan play_chooser_plan_sim(const PlayChooserStrategy *strategy,
                                          int bag_letters,
                                          double slice_thread_seconds,
@@ -521,8 +538,9 @@ PlayChooserSimPlan play_chooser_plan_sim(const PlayChooserStrategy *strategy,
         thread_seconds_left * (1.0 - plan.lamc_share);
     int level_idx = PLAY_CHOOSER_NUM_SIM_LEVELS - 1;
     while (level_idx > 0 &&
-           sim_thread_seconds <
-               PLAY_CHOOSER_SIM_LEVELS[level_idx].min_thread_seconds) {
+           !play_chooser_sim_level_holds(&PLAY_CHOOSER_SIM_LEVELS[level_idx],
+                                         bag_letters, sim_thread_seconds,
+                                         choosing_play)) {
       level_idx--;
     }
     plan.size = (PlayChooserSimSize){

@@ -378,8 +378,9 @@ static void test_sim_plan_shares_the_slice(void) {
   strategy.sim_lamc_args.enabled = true;
   strategy.sim_lamc_args.explore_share = 0.3;
   strategy.sim_lamc_args.max_bag = SIM_SIZE_BAG;
-  const double left[] = {10.0, 6.0, 5.5, 5.0, 4.5, 1.0};
-  const double shares[] = {0.3, 0.3, 1.5 / 5.5, 0.2, 0.0, 0.0};
+  // None is at the 10% itself, where rounding would decide.
+  const double left[] = {10.0, 6.0, 5.5, 5.1, 4.9, 1.0};
+  const double shares[] = {0.3, 0.3, 1.5 / 5.5, 1.1 / 5.1, 0.0, 0.0};
   for (size_t left_idx = 0; left_idx < sizeof(left) / sizeof(left[0]);
        left_idx++) {
     const PlayChooserSimPlan plan =
@@ -417,6 +418,30 @@ static void test_sim_plan_shares_the_slice(void) {
   strategy.sim_lamc_args.enabled = true;
   strategy.sim_lamc_auto = false;
   strategy.sim_lamc_args.max_bag = SIM_SIZE_BAG;
+  // With 13 to 30 tiles in the bag a sim looks four plies deep from 2
+  // thread-seconds, unless it values a branch of a challenge decision.
+  strategy.sim_lamc_args.enabled = false;
+  static const struct {
+    int bag_letters;
+    double seconds;
+    bool choosing_play;
+    int plays;
+    int plies;
+  } size_cases[] = {
+      {12, 4.0, true, 15, 2},  {13, 4.0, true, 15, 4}, {30, 4.0, true, 15, 4},
+      {31, 4.0, true, 15, 2},  {20, 1.9, true, 15, 2}, {20, 2.0, true, 15, 4},
+      {20, 4.0, false, 15, 2}, {20, 9.9, true, 15, 4}, {20, 10.0, true, 30, 4},
+  };
+  for (size_t case_idx = 0;
+       case_idx < sizeof(size_cases) / sizeof(size_cases[0]); case_idx++) {
+    const double seconds = size_cases[case_idx].seconds;
+    const PlayChooserSimPlan plan = play_chooser_plan_sim(
+        &strategy, size_cases[case_idx].bag_letters, seconds, seconds,
+        size_cases[case_idx].choosing_play);
+    assert(plan.size.max_candidates == size_cases[case_idx].plays);
+    assert(plan.size.plies == size_cases[case_idx].plies);
+  }
+  strategy.sim_lamc_args.enabled = true;
   // A small share that was not cut is kept.
   strategy.sim_lamc_args.explore_share = 0.05;
   assert(is_near(play_chooser_plan_sim(&strategy, SIM_SIZE_BAG, 10.0, 10.0,

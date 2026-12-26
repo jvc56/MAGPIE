@@ -14,7 +14,7 @@ read all of this file first, then start from
 | 2. Pre-endgame and endgame | Done | [What was measured](#what-step-2-measured). Nesting and first-win early stages are on: at bags 1-2 from 2 ts (+0.94 ± 0.30 win% in close positions, 3.1 standard errors) and at bags 3-4 from 120 ts (+1.49 ± 0.53, 2.8). No sims at bags 1-4 (never better, and 4.0 ± 1.0 worse at bags 1-2). Endgames keep solving for spread |
 | 3. Inference | Done | [What was measured](#what-step-3-measured). Off for slices of 0.5 to 2 ts (+0.048 ± 0.019 win%, 2.6 standard errors). On everywhere else, skipped if predicted to take over half the slice: nothing beat that at 0.3 or 4 ts |
 | 4. LAMC | Done | [What was measured](#what-step-4-measured). On at bags 5-8 from 2 ts left after inferring: +0.257 ± 0.083 win% over 4, 16 and 60 ts, 3.1 standard errors. Off below 2 ts (+0.35 ± 0.22 at 1 ts, 1.6) and at other bags |
-| 5. Sim size | Not started | |
+| 5. Sim size | Done | [What was measured](#what-step-5-measured). At bags 13-30, 15 x 4 replaces 15 x 2 from 2 to 10 ts (+0.142 ± 0.037 win%, 3.8 standard errors). Every other size stays; at bags 5-12 and 4 ts, 30 x 4 just missed the bar of 3 (+0.199 ± 0.069, 2.9) |
 | 6. RLAMC | Not started | |
 | 7. Opening book | Done | On whenever a matching book is loaded. No runs, by the owner's decision |
 | 8. Clock | Not started | |
@@ -112,7 +112,7 @@ Terms used below:
 | Inference: on or off, and its time limit | On, no limit; since step 3 off from 0.5 to 2 ts and otherwise held to half the slice | Ts, predicted cost as a share of the move, last play, carry-over | 3 |
 | Steering of the inference | On if 20 or fewer tiles were in the bag before the opponent's play | Bag, and whether it can finish in its share of the move: about 100 ts or more | 1 |
 | Search: ordinary or LAMC | Ordinary; since step 4 LAMC at bags 5-8 from 2 ts | Ts, bag | 4 |
-| Plays and plies | By ts: 15 x 2, 30 x 4, 60 x 4, 100 x 5 | Ts, bag, and whether LAMC is on | 5 |
+| Plays and plies | By ts: 15 x 2, 30 x 4, 60 x 4, 100 x 5; since step 5 also 15 x 4 at bags 13-30 from 2 to 10 ts | Ts, bag | 5 |
 | Search: RLAMC | Only if the user turns it on | Ts, bag, and in an untimed game what MAGPIEdx asks for | 6 |
 | LAMC's share of the time | 30% if the user turns LAMC on | Stays at 30% | - |
 | Minimum rollouts a play | 30 | Stays at 30; 15 with RLAMC, as #1148 measured. #1151's new default of 1 is for ordinary sims | - |
@@ -825,6 +825,37 @@ Everywhere else today's sizes stay: 15 x 2 below 10 ts, 30 x 4 from 10, 60 x 4 f
 If the size changes where LAMC is on, LAMC is checked once more at that size, which adds up
 to half an hour. LAMC stays on with the new size unless it is more than 1 standard error
 behind. If it is, LAMC is off around that time and the new size stays.
+
+#### What step 5 measured
+
+On the i7-1250U with 12 threads busy, one position a thread, at commit `115f08af`. Win% a
+decision against today's size, with standard errors. 1,000 positions in 2 hours, with LAMC on
+at bags 5-8. A size needed 3 standard errors to replace today's.
+
+| Bag | Time | Today's | Rival | Gain | Standard errors | Changed |
+|---|---|---|---|---|---|---|
+| 5-12 | 4 ts | 15 x 2 | 15 x 4 | +0.115 ± 0.069 | 1.7 | 144 of 500 |
+| 5-12 | 4 ts | 15 x 2 | 15 x 6 | +0.096 ± 0.062 | 1.5 | 129 |
+| 5-12 | 4 ts | 15 x 2 | 30 x 4 | +0.199 ± 0.069 | 2.9 | 160 |
+| **13-30** | **4 ts** | **15 x 2** | **15 x 4** | **+0.142 ± 0.037** | **3.8** | **100** |
+| 13-30 | 4 ts | 15 x 2 | 15 x 6 | +0.052 ± 0.048 | 1.1 | 152 |
+| 13-30 | 4 ts | 15 x 2 | 30 x 4 | +0.125 ± 0.052 | 2.4 | 139 |
+| 5-12 | 16 ts | 30 x 4 | 15 x 2 | -0.198 ± 0.065 | -3.1 | 136 |
+| 5-12 | 16 ts | 30 x 4 | 15 x 4 | -0.085 ± 0.044 | -1.9 | 61 |
+| 5-12 | 16 ts | 30 x 4 | 15 x 6 | -0.153 ± 0.049 | -3.1 | 69 |
+| 13-30 | 16 ts | 30 x 4 | 15 x 2 | -0.213 ± 0.044 | -4.8 | 97 |
+| 13-30 | 16 ts | 30 x 4 | 15 x 4 | -0.051 ± 0.032 | -1.6 | 51 |
+| 13-30 | 16 ts | 30 x 4 | 15 x 6 | -0.069 ± 0.031 | -2.2 | 86 |
+
+- **At bags 13-30, 15 x 4 is used from 2 to 10 ts,** counting the time left for the sim itself.
+- **At bags 5-12, 15 x 2 stays at 4 ts, by a hair.** 30 x 4 was ahead by 2.9 standard errors,
+  under the 3 set beforehand, and no more positions were added after seeing that. Four
+  plies probably do help there too: it is the first thing to test again.
+- **30 x 4 stays at 16 ts.** Nothing beat it, and it beat 15 x 2 clearly at both bags.
+- **Six plies did not beat four anywhere,** though the census makes deep sims cheaper.
+- **The branches of a challenge decision keep 15 x 2,** since their bags differ and a size that
+  depends on the bag would make their values incomparable.
+- **LAMC was not checked again,** as no size changed where it is on.
 
 ### 6. RLAMC (about 4 hours)
 
