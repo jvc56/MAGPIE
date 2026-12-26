@@ -646,7 +646,11 @@ pub async fn play_chooser_reports_its_search(
         platform,
         &record,
         sim_at,
-        untimed(),
+        // Time enough for the inference on a slow machine.
+        ChooseParams {
+            seconds: 5,
+            ..untimed()
+        },
         &[("pcrlamc", "false"), ("pcinfer", "true")],
     )
     .await;

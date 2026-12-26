@@ -5076,7 +5076,13 @@ mod tests {
         assert!(!options.contains_key("rlamc") && !options.contains_key("minplayiterations"));
         assert_eq!(settings.magpie_options(12, false)["pcrlamc"], "auto");
         assert_eq!(settings.magpie_options(11, true)["pcrlamc"], "auto");
-        settings.magpie_rlamc = AutoSwitch::Off;
+        // Late sims keep their longer limit whatever the switch says.
+        let late_seconds = settings.magpie_search.rlamc_seconds;
+        for switch in [AutoSwitch::Auto, AutoSwitch::On, AutoSwitch::Off] {
+            settings.magpie_rlamc = switch;
+            let search = settings.magpie_turn_search();
+            assert_eq!(search.seconds(AnalysisKind::Sim, 11), late_seconds);
+        }
         settings.magpie_infer = AutoSwitch::On;
         let options = settings.magpie_options(11, false);
         assert_eq!(options["pcrlamc"], "false");

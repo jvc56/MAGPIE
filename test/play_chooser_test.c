@@ -68,6 +68,8 @@ enum {
   // A movegen budget for the move that lets a sim of two plies sample every
   // one of those candidates several times.
   SAMPLED_SIM_MOVEGEN_BUDGET = 200,
+  // The plays chosen both by choose and as autoplay does.
+  COMPARED_CHOICES = 6,
 };
 
 static void test_game_timer(void) {
@@ -3176,6 +3178,61 @@ static void test_choose_command(void) {
   config_destroy(config);
 }
 
+// At the same position with the same time, choose decides as the play chooser
+// of an autoplay game does: the search, its size and what it runs with. Their
+// plays can differ, since how far a search gets in that time does.
+static void test_choose_decides_as_autoplay(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-threads 1 -pcbelief false");
+  // A sim with a full bag, one with LAMC with 7 tiles in it, and a pre-endgame
+  // with 1, which nests.
+  const char *const positions[] = {
+      "cgp 15/15/15/15/15/15/15/7FOLD4/15/15/15/15/15/15/15 AEINRST/ 0/14 0 "
+      "-lex CSW24;",
+      "cgp 11BUND/10OI2R/8JOMON1O/8U1ET2V/8RAGA2E/8ALA4/9I2G2/2Q3ZA1ADVECT/"
+      "2u2KAMIS2L2/1AALIIS2EW1IT1/UNION4DE1DO1/P1C7F1iN1/P1H7T1TI1/E11YEW/"
+      "R12RE EEIRSSU/ 371/255 0 -lex CSW24;",
+      "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
+      "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
+      "12NaM/12ATE/13ST/14H ACEINOP/DEIINOS 361/397 0 -lex CSW24;",
+  };
+  for (int choice_idx = 0; choice_idx < COMPARED_CHOICES; choice_idx++) {
+    load_and_exec_config_or_die(config, positions[choice_idx / 2]);
+    // With a limit of its own, then on a clock.
+    const bool on_clock = choice_idx % 2 == 1;
+    load_and_exec_config_or_die(config, on_clock ? "choose 0 50 60"
+                                                 : "choose 2.5");
+    const PlayChooserReport chosen = *config_get_choose_report(config);
+
+    Game *game = config_get_game(config);
+    PlayChooserStrategy strategy = strategy_with_options(
+        config, "-pcbelief false", game_get_player_on_turn_index(game));
+    strategy.num_threads = 1;
+    strategy.win_pcts = config_get_win_pcts(config);
+    GameTimer game_timer;
+    game_timer_reset(&game_timer, 10.0);
+    if (on_clock) {
+      strategy.game_timer = &game_timer;
+    } else {
+      strategy.fixed_seconds_per_move = 2.5;
+    }
+    Move move;
+    const PlayChooserReport played =
+        choose_and_report(&strategy, game, 0, &move, NULL);
+    assert(chosen.eval == played.eval && !chosen.fell_back &&
+           !played.fell_back);
+    // The clock runs a little before either budgets from it.
+    assert(fabs(chosen.planned_seconds - played.planned_seconds) < 0.1);
+    assert(chosen.sim_plays == played.sim_plays &&
+           chosen.sim_plies == played.sim_plies);
+    assert(chosen.used_lamc == played.used_lamc &&
+           chosen.used_rlamc == played.used_rlamc);
+    assert(chosen.peg_nested == played.peg_nested);
+  }
+  config_destroy(config);
+}
+
 void test_play_chooser(void) {
   test_game_timer();
   test_play_chooser_clock_budget();
@@ -3197,6 +3254,7 @@ void test_play_chooser(void) {
   test_sim_inference();
   test_sim_census_rollout();
   test_choose_command();
+  test_choose_decides_as_autoplay();
   test_infer_without_choosing();
   test_sim_inference_limit();
   test_peg_by_real_bag();
