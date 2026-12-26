@@ -149,6 +149,23 @@ MovegenBudget *gen_get_movegen_budget(void);
 // checks wherever it checks its deadline.
 bool gen_movegen_budget_spent(void);
 
+// Part of a move's budget, for one of its searches: while it is running, the
+// calling thread and those it starts charge `budget`, which is then charged to
+// `whole`. `whole` is NULL if the move has no budget, and nothing then changes.
+typedef struct MovegenBudgetShare {
+  MovegenBudget budget;
+  MovegenBudget *whole;
+} MovegenBudgetShare;
+
+// The generations left in budget, or UINT64_MAX if it is NULL or unlimited.
+uint64_t movegen_budget_get_left(const MovegenBudget *budget);
+// Starts a share of the calling thread's budget: `limit` generations, or what
+// the budget has left if that is fewer. A limit of 0 shares nothing: the search
+// charges the whole budget.
+void gen_start_movegen_budget_share(MovegenBudgetShare *share, uint64_t limit);
+// Ends it, once every thread started under it has exited.
+void gen_end_movegen_budget_share(MovegenBudgetShare *share);
+
 // The most pool slots (see MAX_THREADS) live threads have held at once since
 // the last gen_reset_slots_high_water, which starts the count again from the
 // slots held now. A thread takes its slot on its first move generation and

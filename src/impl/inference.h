@@ -15,9 +15,17 @@
 typedef struct InferenceCtx InferenceCtx;
 
 void inference_ctx_destroy(InferenceCtx *ctx);
-// Whether the context's last inference used a sim-steered loss model (see
-// inference_steer.h). False for a NULL context.
+// Whether the context's last inference was steered.
 bool inference_ctx_was_steered(const InferenceCtx *ctx);
+
+// Fills event_indexes, which has room for MAX_GAME_EVENTS, with the events of
+// args->game_history whose plays an inference of the play at target_event_index
+// would infer again first, to bring args->carry up to date (see
+// inference_carry.h), oldest first, and returns how many there are. It takes
+// args with a game history and a carry-over.
+int inference_get_events_to_catch_up(const InferenceArgs *args,
+                                     int target_event_index,
+                                     int *event_indexes);
 
 void infer(InferenceArgs *args, InferenceCtx **ctx, InferenceResults *results,
            ErrorStack *error_stack);

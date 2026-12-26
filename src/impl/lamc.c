@@ -20,6 +20,7 @@
 #include "bai.h"
 #include "gp.h"
 #include "lamc_common.h"
+#include "move_gen.h"
 #include "play_feature_registry.h"
 #include "random_variable.h"
 #include <math.h>
@@ -834,8 +835,9 @@ int lamc_search(LamcCtx *ctx, const LamcArgs *args, RandomVariables *base_rvs,
   // Either loop also ends after a round that takes no samples: once a
   // movegen budget (-movebudget) is spent, BAI abandons every round before
   // its first sample, and the rollouts spent would never reach the share.
-  const bool bounded =
-      limits->rollout_budget != UINT64_MAX || limits->time_budget_seconds > 0;
+  const bool bounded = limits->rollout_budget != UINT64_MAX ||
+                       limits->time_budget_seconds > 0 ||
+                       limits->has_movegen_share;
   while (args->refine && bounded && limits->num_finalists > 0 &&
          thread_control_get_status(limits->thread_control) ==
              THREAD_CONTROL_STATUS_STARTED) {
@@ -895,6 +897,7 @@ static void lamc_fill_explore_args(const LamcCtx *ctx, const SimArgs *sim_args,
           ? (uint64_t)(args->explore_share * (double)options->sample_limit)
           : (uint64_t)args->pool_size * (uint64_t)args->shallow_samples;
   options->time_limit_seconds *= args->explore_share;
+  options->overrun.seconds = 0.0;
 }
 
 int lamc_num_handed_on(const LamcArgs *args, const int baseline_plays) {
@@ -936,6 +939,18 @@ const MoveList *lamc_choose_candidates(const SimArgs *sim_args,
     return NULL;
   }
 
+  uint64_t movegen_limit = 0;
+  if (args->share_movegen_budget) {
+    const uint64_t movegens_left =
+        movegen_budget_get_left(gen_get_movegen_budget());
+    if (movegens_left != UINT64_MAX) {
+      movegen_limit =
+          (uint64_t)(args->explore_share * (double)movegens_left) + 1;
+    }
+  }
+  MovegenBudgetShare movegen_share;
+  gen_start_movegen_budget_share(&movegen_share, movegen_limit);
+
   SimArgs explore_args;
   lamc_fill_explore_args(ctx, sim_args, &explore_args);
   const RandomVariablesArgs explore_rvs_args = {
@@ -955,6 +970,7 @@ const MoveList *lamc_choose_candidates(const SimArgs *sim_args,
 
   const uint64_t sample_limit = sim_args->bai_options.sample_limit;
   const LamcSearchLimits limits = {
+      .has_movegen_share = movegen_limit > 0,
       .rollout_budget =
           sample_limit > LAMC_UNLIMITED_SAMPLES
               ? UINT64_MAX
@@ -970,6 +986,7 @@ const MoveList *lamc_choose_candidates(const SimArgs *sim_args,
       .num_finalists = num_handed_on,
   };
   const int rounds = lamc_search(ctx, args, ctx->explore_rvs, &limits);
+  gen_end_movegen_budget_share(&movegen_share);
   // A search that the time limit stopped before its first round has no fit
   // of its own (on a reused context, the last position's would score this
   // one's plays): the sim simulates its own plays.

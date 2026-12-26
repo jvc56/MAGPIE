@@ -18,6 +18,7 @@
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
 #include "../ent/opening_book.h"
+#include "../ent/play_chooser_settings.h"
 #include "../ent/players_data.h"
 #include "../ent/rack.h"
 #include "../ent/rlamc_args.h"
@@ -32,6 +33,7 @@
 #include "belief_sim.h"
 #include "endgame.h"
 #include "peg.h"
+#include "play_chooser.h"
 #include "task_watch.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -83,6 +85,15 @@ bool config_get_player_sim_bag_cycle(const Config *config, int player_index);
 bool config_get_sim_bag_cycle(const Config *config);
 bool config_get_player_sim_finish(const Config *config, int player_index);
 bool config_get_sim_finish(const Config *config);
+const PlayChooserSettings *
+config_get_play_chooser_settings(const Config *config, int player_index);
+// Sets up a PlayChooser for player_index as autoplay does, on the config's
+// threads and as the only one running. The caller sets what depends on the
+// game: the clock or fixed time, the overtime period, the challenges and the
+// seed.
+void config_fill_player_play_chooser_strategy(const Config *config,
+                                              int player_index,
+                                              PlayChooserStrategy *strategy);
 bool config_get_player_sim_lamc(const Config *config, int player_index);
 bool config_get_sim_lamc(const Config *config);
 bool config_get_player_sim_rlamc(const Config *config, int player_index);
@@ -311,6 +322,8 @@ const PegResult *config_get_peg_result(const Config *config);
 const Move *config_get_chosen_move(const Config *config);
 // The seconds the last choose command gave its search.
 double config_get_chosen_move_seconds(const Config *config);
+// How the last choose command chose its play, or NULL if it chose none.
+const PlayChooserReport *config_get_choose_report(const Config *config);
 // Whether the last decidechallenge command's play was a phony, and in
 // *should_challenge whether it is challenged off.
 bool config_get_challenge_decision(const Config *config,

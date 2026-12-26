@@ -607,13 +607,19 @@ void test_autoplay_play_chooser(void) {
   // and steering.
   play_chooser_benchmark_reset();
   load_and_exec_config_or_die(
-      config, "autoplay games 1 -pc1 2000 -pc2 -1 -seed 126 -sinfer true "
-              "-inftemp 2 -ima 20 -icarry true -isteer true -isteerracks 20 "
-              "-isteerrollouts 2 -isteerbag 100");
+      config, "autoplay games 1 -pc1 2000 -pc2 -1 -seed 126 -sinfer false "
+              "-pcinfer true -inftemp 2 -ima 20");
   PlayChooserBenchmarkStats stats;
   play_chooser_benchmark_get(&stats);
-  play_chooser_benchmark_stop();
   assert(stats.sim_inferences > 0);
+  // -sinfer is for ordinary sims, and PlayChooser's own setting decides.
+  play_chooser_benchmark_reset();
+  load_and_exec_config_or_die(config, "autoplay games 1 -seed 126 -sinfer true "
+                                      "-pcinfer false");
+  play_chooser_benchmark_get(&stats);
+  play_chooser_benchmark_stop();
+  assert(stats.sim_calls > 0);
+  assert(stats.sim_inferences == 0);
 
   config_destroy(config);
 }

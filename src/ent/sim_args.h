@@ -151,6 +151,10 @@ typedef struct SimArgs {
   // with none are simmed as they are. sim_args_fill clears them.
   const SimCandidateAdjustment *candidate_adjustments;
   int num_candidate_adjustments;
+  // The rollouts the caller expects the sim to play before a stopping
+  // threshold ends it, for what is prepared only if enough rollouts use it, as
+  // the census is. 0, as sim_args_fill sets it: the sim's own estimate.
+  uint64_t expected_rollouts;
 } SimArgs;
 
 // Unlike endgame_args_fill and peg_args_fill, this does NOT take a parameter
@@ -204,6 +208,8 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
     sim_args->bai_options.threshold = threshold;
   }
   sim_args->bai_options.time_limit_seconds = time_limit_seconds;
+  // Callers whose sims may run past the limit set it after.
+  sim_args->bai_options.overrun = (BAIOverrunOptions){0};
   sim_args->bai_options.sampling_rule = sampling_rule;
   sim_args->bai_options.num_threads = num_threads;
   sim_args->bai_options.cutoff = cutoff;
@@ -236,6 +242,7 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->num_new_added_plays = 0;
   sim_args->candidate_adjustments = NULL;
   sim_args->num_candidate_adjustments = 0;
+  sim_args->expected_rollouts = 0;
   // Start fresh, not resuming a prior SimResults. Only the TUI's analysis-
   // resume path sets this true; every other caller fills SimArgs through
   // here, so leaving it uninitialized let stack garbage spuriously trigger
