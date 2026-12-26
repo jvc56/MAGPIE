@@ -15,7 +15,7 @@ read all of this file first, then start from
 | 3. Inference | Done | [What was measured](#what-step-3-measured). Off for slices of 0.5 to 2 ts (+0.048 ± 0.019 win%, 2.6 standard errors). On everywhere else, skipped if predicted to take over half the slice: nothing beat that at 0.3 or 4 ts |
 | 4. LAMC | Done | [What was measured](#what-step-4-measured). On at bags 5-8 from 2 ts left after inferring: +0.257 ± 0.083 win% over 4, 16 and 60 ts, 3.1 standard errors. Off below 2 ts (+0.35 ± 0.22 at 1 ts, 1.6) and at other bags |
 | 5. Sim size | Done | [What was measured](#what-step-5-measured). At bags 13-30, 15 x 4 replaces 15 x 2 from 2 to 10 ts (+0.142 ± 0.037 win%, 3.8 standard errors). Every other size stays; at bags 5-12 and 4 ts, 30 x 4 just missed the bar of 3 (+0.199 ± 0.069, 2.9) |
-| 6. RLAMC | Not started | |
+| 6. RLAMC | Done | [What was measured](#what-step-6-measured). `auto` leaves RLAMC off on every clock: at bag 5 with 240 ts it was 1.087 ± 0.177 win% behind the LAMC sim. The judge scores plays the way that sim does, so the size of the loss is not to be trusted |
 | 7. Opening book | Done | On whenever a matching book is loaded. No runs, by the owner's decision |
 | 8. Clock | Not started | |
 | 9. Final check | Not started | |
@@ -113,7 +113,7 @@ Terms used below:
 | Steering of the inference | On if 20 or fewer tiles were in the bag before the opponent's play | Bag, and whether it can finish in its share of the move: about 100 ts or more | 1 |
 | Search: ordinary or LAMC | Ordinary; since step 4 LAMC at bags 5-8 from 2 ts | Ts, bag | 4 |
 | Plays and plies | By ts: 15 x 2, 30 x 4, 60 x 4, 100 x 5; since step 5 also 15 x 4 at bags 13-30 from 2 to 10 ts | Ts, bag | 5 |
-| Search: RLAMC | Only if the user turns it on | Ts, bag, and in an untimed game what MAGPIEdx asks for | 6 |
+| Search: RLAMC | Only if the user turns it on | Never on a clock (step 6); in an untimed game, what MAGPIEdx asks for | 6 |
 | LAMC's share of the time | 30% if the user turns LAMC on | Stays at 30% | - |
 | Minimum rollouts a play | 30 | Stays at 30; 15 with RLAMC, as #1148 measured. #1151's new default of 1 is for ordinary sims | - |
 | Census | #1150's automatic rule | Same rule | - |
@@ -243,11 +243,9 @@ picks the move there, within time limits from the analysis settings:
 | #1148 (open, not merged) | PlayChooser, at exactly 5 tiles in the bag with at least 60 ts, unless the user set `-lamc` or `-rlamc` |
 | This plan | PlayChooser, from the bag and the time, unless the user sets `-pcrlamc` |
 
-- On a clock, `auto` leaves RLAMC off until step 6 has tested #1148's rule. RLAMC's measured
-  gain at bag 5 (+0.71 ± 0.21) may have come from the LAMC inside it: LAMC alone
-  gained +0.83 ± 0.24 there. The two were never tested side by side.
-- **If RLAMC does not beat LAMC at bag 5 in step 6,** `auto` will not pick it on
-  a clock. `-pcrlamc true` still will.
+- **On a clock, `auto` never picks RLAMC.** `-pcrlamc true` still does. RLAMC's gain at bag 5
+  in #1148 (+0.71 ± 0.21) was over a sim without LAMC, and LAMC alone gained +0.83 ± 0.24
+  there. Side by side in step 6, RLAMC did not beat the LAMC sim.
 - At bags 6 and 7, RLAMC showed no gain even with 240 ts, so `auto` does not use it
   above 5 tiles on a clock.
 - **Late sims in MAGPIEdx's untimed games are separate.** They get 180 s and RLAMC, at 11
@@ -866,12 +864,12 @@ at bags 5-8. A size needed 3 standard errors to replace today's.
 
 - Inference is on for both, since that is how PlayChooser would run them. RLAMC's
   inner searches ignore the inferred rack, so its gain may be smaller than before.
-- `auto` uses RLAMC at bag 5 from the shortest time at which it wins.
+- `auto` uses RLAMC at bag 5 from the shortest time at which it wins, and at no other bag on a
+  clock.
 - **What these runs can show:** gains of about 0.6 win% a decision or more. Missing a
   smaller one costs under 0.1 win% a game, since a player has 5 tiles in the bag
   about once in 8 games.
 - The 60 ts run adds about 1 hour if it is needed.
-- **On a clock, `auto` uses RLAMC only at bag 5,** however much time there is.
 - **Late sims in MAGPIEdx's untimed games are not tested,** so they keep RLAMC, as today: at 11
   tiles in the bag or fewer, with 180 s. A test of 50 positions at 2,000 ts would take 5.5
   hours and show only differences of about 0.9 win% or more, so it was unlikely to change
@@ -879,6 +877,34 @@ at bags 5-8. A size needed 3 standard errors to replace today's.
 - **What is known about them** is in `RLAMC.md`. RLAMC gained 0.75 ± 0.34 at bags 4-7, and
   0.21 ± 0.17 at 8-11, which is not proof. It had 507 and 1,188 s a choice there, and the
   ordinary sim 14 and 20 s. The two were never compared at an equal time that long.
+
+#### What step 6 measured
+
+300 positions with 5 tiles in the bag, 240 ts a move, inference on for both. Each move ran on
+one thread.
+
+| | LAMC sim | RLAMC |
+|---|---|---|
+| Size | 100 x 5 | 15 x 4 |
+| Rollouts a move (median) | 624,526 | 6,526 |
+| **Gain over the LAMC sim** | | **-1.087 ± 0.177 win% a move, -6.1 standard errors** |
+| Picks that differed: better, worse | | 26, 112 of 138 |
+
+- **`auto` leaves RLAMC off on every clock,** by the rule set beforehand. The 60 ts test was only
+  to run if RLAMC won here, so it was skipped. No default changed.
+- **The size of the loss is not to be trusted.** The judge is an ordinary sim, so it scores
+  plays the way the LAMC sim picks them. Where RLAMC sees something ordinary rollouts miss,
+  this judge counts that against it.
+- **The judge is not the whole story.** #1148 used the same kind and found RLAMC 0.71 ± 0.21
+  ahead. There the ordinary sim had no LAMC and nobody inferred.
+- **Few rollouts may be part of it.** The loss was 1.82 ± 0.46 in the quarter of positions with
+  the fewest RLAMC rollouts and 0.29 ± 0.13 in the quarter with the most. Those positions also
+  differ in other ways, so this is only a hint.
+- **No fault was found in the runs:** both sides inferred at all 300 positions, kept to their
+  time and finished.
+- **This casts some doubt on RLAMC in MAGPIEdx's untimed late sims,** which also infer. They get
+  more time and were not tested, so they stay as they are. A fair test needs a judge that
+  does not share the ordinary sim's rollouts, such as games played on from each pick.
 
 ### 7. Opening book (no runs)
 
