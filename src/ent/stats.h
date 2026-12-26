@@ -14,6 +14,8 @@ void stat_reset(Stat *stat);
 uint64_t stat_get_num_unique_samples(const Stat *stat);
 uint64_t stat_get_num_samples(const Stat *stat);
 double stat_get_total_weight(const Stat *stat);
+// Whether its samples were pushed with weights (stat_push_weighted).
+bool stat_has_weights(const Stat *stat);
 double stat_get_mean(const Stat *stat);
 double stat_get_variance(const Stat *stat);
 double stat_get_stdev(const Stat *stat);

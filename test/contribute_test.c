@@ -593,6 +593,8 @@ static void test_digest_cache_key_notices_a_same_size_replacement(void) {
 // asserts its half of the contract against the same files.
 static const char *const BIRDTEST_GAMES_FIXTURE =
     "test/birdtest_contract/assignment-games.json";
+static const char *const BIRDTEST_GAMES_PLAY_CHOOSER_FIXTURE =
+    "test/birdtest_contract/assignment-games-play-chooser.json";
 static const char *const BIRDTEST_LEAVE_FIXTURE =
     "test/birdtest_contract/assignment-leave-generation.json";
 static const char *const BIRDTEST_OPENING_RACK_FIXTURE =
@@ -615,6 +617,8 @@ static const char *const BIRDTEST_RESULT_GAMES_FIXTURE =
     "test/birdtest_contract/result-games.json";
 static const char *const BIRDTEST_RESULT_GAMES_INFERENCE_FIXTURE =
     "test/birdtest_contract/result-games-inference.json";
+static const char *const BIRDTEST_RESULT_GAMES_PLAY_CHOOSER_FIXTURE =
+    "test/birdtest_contract/result-games-play-chooser.json";
 static const char *const BIRDTEST_RESULT_GAME_PAIRS_FIXTURE =
     "test/birdtest_contract/result-game-pairs.json";
 static const char *const BIRDTEST_RESULT_OPENING_RACK_FIXTURE =
@@ -924,7 +928,8 @@ static void test_contract_fixtures_carry_every_key_contribute_reads(void) {
     // would be a file the job pins and this client never checks.
     assert(strings_equal(role, "kwg") || strings_equal(role, "klv") ||
            strings_equal(role, "winpct") || strings_equal(role, "letterdist") ||
-           strings_equal(role, "layout"));
+           strings_equal(role, "layout") || strings_equal(role, "pat") ||
+           strings_equal(role, "inftemp") || strings_equal(role, "pegadjust"));
   }
   assert_expected_data_pins_derived_files(expected);
   json_destroy(expected);
@@ -934,6 +939,81 @@ static void test_contract_fixtures_carry_every_key_contribute_reads(void) {
   assert(json_object_size(heartbeat) == 1);
   assert(json_get_string_or_null(heartbeat, "claim_token"));
   json_destroy(heartbeat);
+}
+
+// The assignment with what 0.3.0 added: a PlayChooser player with a book and
+// every table, against a simulating player whose inferences are steered. Both
+// are accepted as birdtest states them, and every table is pinned where this
+// client looks for it; the book, which it looks for nowhere, is not.
+static void test_the_play_chooser_fixture_is_accepted(void) {
+  const JsonValue *request = NULL;
+  JsonValue *fixture =
+      load_task_request_fixture(BIRDTEST_GAMES_PLAY_CHOOSER_FIXTURE, &request);
+  assert_fixture_is_an_assignment(fixture, "PlayChooser games assignment");
+  ErrorStack *error_stack = error_stack_create();
+  contribute_check_expected_data(fixture, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  const JsonValue *chooser = json_object_get(request, CONTRIBUTE_KEY_PLAYER1);
+  const JsonValue *simmer = json_object_get(request, CONTRIBUTE_KEY_PLAYER2);
+  const char *const chooser_keys[] = {
+      CONTRIBUTE_KEY_PLAY_CHOOSER,
+      CONTRIBUTE_KEY_PAT,
+      CONTRIBUTE_KEY_INFERENCE_TEMPERATURES,
+      CONTRIBUTE_KEY_PEG_ADJUST,
+  };
+  assert_fixture_has_keys(chooser, chooser_keys,
+                          sizeof(chooser_keys) / sizeof(chooser_keys[0]),
+                          "PlayChooser player");
+  const char *book = json_get_string_or_null(
+      json_object_get(chooser, CONTRIBUTE_KEY_PLAY_CHOOSER),
+      CONTRIBUTE_KEY_BOOK);
+  assert(book);
+
+  Config *config = config_create_or_die("set -lex CSW21");
+  config_contribute_apply_player_settings(config, chooser, 0, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  config_contribute_apply_player_settings(config, simmer, 1, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(config_get_player_sim_plies(config, 0) == 0);
+  assert(config_get_player_movegen_budget(config, 0) > 0);
+  assert(config_get_player_inference_steer_racks(config, 0) == 0);
+  assert(config_get_player_inference_steer_racks(config, 1) ==
+         json_get_int(json_object_get(simmer, CONTRIBUTE_KEY_INFERENCE_STEER),
+                      CONTRIBUTE_KEY_STEER_RACKS, error_stack));
+  assert(error_stack_is_empty(error_stack));
+  config_destroy(config);
+
+  const char *settings_path = "contribute_test_play_chooser.txt";
+  write_settings_file(settings_path, "server https://birdtest.example\n");
+  ThreadControl *thread_control = thread_control_create();
+  ContributeState *state =
+      contribute_state_create(settings_path, thread_control, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  const char *const tables[][2] = {
+      {"pat", CONTRIBUTE_KEY_PAT},
+      {"inftemp", CONTRIBUTE_KEY_INFERENCE_TEMPERATURES},
+      {"pegadjust", CONTRIBUTE_KEY_PEG_ADJUST},
+      {"winpct", CONTRIBUTE_KEY_WIN_PCT_MODEL},
+  };
+  char *names[4];
+  for (int table_idx = 0; table_idx < 4; table_idx++) {
+    names[table_idx] = string_duplicate(
+        json_get_string_or_null(chooser, tables[table_idx][1]));
+  }
+  char *book_name = string_duplicate(book);
+  // The state's from here on.
+  contribute_state_set_assignment(state, fixture);
+  for (int table_idx = 0; table_idx < 4; table_idx++) {
+    assert(
+        contribute_expects_file(state, tables[table_idx][0], names[table_idx]));
+    free(names[table_idx]);
+  }
+  assert(!contribute_expects_file(state, "book", book_name));
+  free(book_name);
+  contribute_state_destroy(state);
+  thread_control_destroy(thread_control);
+  error_stack_destroy(error_stack);
+  (void)remove(settings_path);
 }
 
 // Every key `fixture` has, at every depth, `produced` has too. An array is
@@ -1127,6 +1207,21 @@ static void test_results_carry_every_key_the_server_reads(void) {
   assert_result_produces_fixture_keys(
       BIRDTEST_RESULT_GAMES_FIXTURE,
       autoplay_results_get_json(config_get_autoplay_results(config), false));
+
+  // The same from PlayChooser players whose inferences have temperatures, so
+  // that a position reports its inference with each leave's share.
+  Config *chooser_config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 best -r2 best "
+      "-threads 1 -maxnumdplays 5 -shplies 2 -pat CSW21 "
+      "-inftemps CSW21_inftemp -winpct winpct_english -book false -pc1 0 "
+      "-pc2 0 -movebudget 2000");
+  load_and_exec_config_or_die(chooser_config,
+                              "autoplay games,positions 1 -seed 23");
+  assert_result_produces_fixture_keys(
+      BIRDTEST_RESULT_GAMES_PLAY_CHOOSER_FIXTURE,
+      autoplay_results_get_json(config_get_autoplay_results(chooser_config),
+                                false));
+  config_destroy(chooser_config);
 
   // game_pairs: all_games, the pentanomial and the divergent subset, and each
   // diverging pair's positions at its first divergence.
@@ -5038,6 +5133,7 @@ void test_contribute(void) {
   test_sha256();
   test_digest_cache_key_notices_a_same_size_replacement();
   test_contract_fixtures_carry_every_key_contribute_reads();
+  test_the_play_chooser_fixture_is_accepted();
   test_results_carry_every_key_the_server_reads();
   test_capturing_positions_does_not_change_the_games();
   test_each_players_positions_keep_its_own_play_count();

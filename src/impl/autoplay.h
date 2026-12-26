@@ -75,11 +75,12 @@ typedef struct AutoplayArgs {
   // Whether the players' inferences carry over between an opponent's turns
   // (see inference_carry.h).
   bool inference_carry;
-  // Sim steering of the players' inferences (see inference_steer.h): the
-  // racks sampled, or 0 for none, and the rollouts of each play.
-  int inference_steer_racks;
-  int inference_steer_rollouts;
-  int inference_steer_max_bag;
+  // Sim steering of each player's own inferences (see inference_steer.h): the
+  // racks sampled, or 0 for none, the rollouts of each play, and the most tiles
+  // in the bag before a play that is steered. PlayChooser decides for itself.
+  int inference_steer_racks[2];
+  int inference_steer_rollouts[2];
+  int inference_steer_max_bag[2];
   bool human_readable;
   bool print_boards;
   // Whether the run ends by printing its results. Off for a contribute task,

@@ -567,6 +567,11 @@ typedef struct AutoplayWorker {
   // Whether the player on turn played the book this turn (-book1, -book2),
   // which is no analysis: the positions recorder skips the turn.
   bool turn_was_book;
+  // The sim behind the play PlayChooser chose this turn, and the inference that
+  // sim drew from: the chooser's, for the positions recorder. NULL for none, as
+  // on every turn of a run that captures no positions.
+  SimResults *play_chooser_sim_results;
+  InferenceResults *play_chooser_inference_results;
   // Whether the positions recorder is active for this run. A static player
   // otherwise only ever ranks the one move it plays; this asks it to keep the
   // whole ranked list instead, the same way a simming player already does.
@@ -615,6 +620,13 @@ AutoplayWorker *autoplay_worker_create(const AutoplayArgs *args,
         seats[i]->inference_args.leave_list_capacity =
             AUTOPLAY_CAPTURED_INFERENCE_LEAVES;
       }
+      InferenceArgs *chooser_inference_args =
+          &autoplay_worker->args.play_chooser_strategies[i].sim_inference_args;
+      if (chooser_inference_args->leave_list_capacity <
+          AUTOPLAY_CAPTURED_INFERENCE_LEAVES) {
+        chooser_inference_args->leave_list_capacity =
+            AUTOPLAY_CAPTURED_INFERENCE_LEAVES;
+      }
     }
   }
   autoplay_worker->worker_index = worker_index;
@@ -642,6 +654,8 @@ AutoplayWorker *autoplay_worker_create(const AutoplayArgs *args,
   autoplay_worker->turn_was_solved = false;
   autoplay_worker->turn_was_simmed = false;
   autoplay_worker->turn_was_book = false;
+  autoplay_worker->play_chooser_sim_results = NULL;
+  autoplay_worker->play_chooser_inference_results = NULL;
 
   const bool any_player_sims =
       ap_args->p1_sim_args.num_plies > 0 || ap_args->p2_sim_args.num_plies > 0;
@@ -652,7 +666,10 @@ AutoplayWorker *autoplay_worker_create(const AutoplayArgs *args,
   if (any_player_uses_play_chooser) {
     autoplay_worker->error_stack = error_stack_create();
   }
-  if (shared_data->solver_tt) {
+  // A solver's context also keeps PlayChooser's solves for the positions
+  // recorder.
+  if (shared_data->solver_tt ||
+      (any_player_uses_play_chooser && autoplay_worker->captures_positions)) {
     autoplay_worker->solver_ctx = autoplay_solver_ctx_create();
     if (autoplay_worker->error_stack == NULL) {
       autoplay_worker->error_stack = error_stack_create();
@@ -943,6 +960,8 @@ static void game_runner_create_play_choosers(AutoplayWorker *autoplay_worker,
     strategy.game_timer = &game_runner->game_timer;
     strategy.overtime_period_seconds = args->overtime_period_seconds;
     strategy.seed = seed + (uint64_t)player_index;
+    strategy.run_thread_control = autoplay_worker->shared_data->thread_control;
+    strategy.keep_analysis = autoplay_worker->captures_positions;
     game_runner->play_choosers[player_index] = play_chooser_create(&strategy);
   }
 }
@@ -1069,9 +1088,12 @@ const Move *game_runner_get_top_simming_move(AutoplayWorker *autoplay_worker,
     infer_args->temperatures[0] = temperatures[0];
     infer_args->temperatures[1] = temperatures[1];
     infer_args->carry = game_runner->inference_carry;
-    infer_args->steer_racks = autoplay_worker->args.inference_steer_racks;
-    infer_args->steer_rollouts = autoplay_worker->args.inference_steer_rollouts;
-    infer_args->steer_max_bag = autoplay_worker->args.inference_steer_max_bag;
+    infer_args->steer_racks =
+        autoplay_worker->args.inference_steer_racks[player_on_turn_index];
+    infer_args->steer_rollouts =
+        autoplay_worker->args.inference_steer_rollouts[player_on_turn_index];
+    infer_args->steer_max_bag =
+        autoplay_worker->args.inference_steer_max_bag[player_on_turn_index];
     if (move_get_type(&game_runner->previous_move) ==
         GAME_EVENT_TILE_PLACEMENT_MOVE) {
       infer_args->target_move = &game_runner->previous_move;
@@ -1109,11 +1131,45 @@ const Move *game_runner_get_top_simming_move(AutoplayWorker *autoplay_worker,
   return move;
 }
 
+// Leaves what PlayChooser found on the way to the play it just chose where the
+// positions recorder looks for it. A turn that no search decided, because it
+// had one possible play or the search ran out before it chose, is recorded as a
+// static player's: with the player's own static ranking.
+static void game_runner_keep_play_chooser_analysis(
+    AutoplayWorker *autoplay_worker, const GameRunner *game_runner,
+    const PlayChooser *play_chooser, int player_on_turn_index) {
+  if (autoplay_worker->turn_was_book) {
+    return;
+  }
+  const PlayChooserAnalysis analysis = play_chooser_get_analysis(play_chooser);
+  if (analysis.sim_results != NULL) {
+    autoplay_worker->play_chooser_sim_results = analysis.sim_results;
+    autoplay_worker->play_chooser_inference_results =
+        analysis.inference_results;
+  } else if (analysis.peg_result != NULL) {
+    autoplay_solver_record_peg(autoplay_worker->solver_ctx, game_runner->game,
+                               analysis.peg_result);
+    autoplay_worker->turn_was_solved = true;
+  } else if (analysis.endgame_results != NULL) {
+    autoplay_solver_record_endgame(
+        autoplay_worker->solver_ctx, game_runner->game,
+        &game_runner->play_chooser_move, analysis.endgame_ctx,
+        analysis.endgame_results);
+    autoplay_worker->turn_was_solved = true;
+  } else {
+    (void)get_top_move_for_player_on_turn(
+        game_runner->game, autoplay_worker->move_lists[player_on_turn_index],
+        /*record_all=*/true);
+  }
+}
+
 static const Move *game_runner_choose_best_move(AutoplayWorker *autoplay_worker,
                                                 GameRunner *game_runner) {
   autoplay_worker->turn_was_solved = false;
   autoplay_worker->turn_was_simmed = false;
   autoplay_worker->turn_was_book = false;
+  autoplay_worker->play_chooser_sim_results = NULL;
+  autoplay_worker->play_chooser_inference_results = NULL;
   const int player_on_turn_index =
       game_get_player_on_turn_index(game_runner->game);
   // The book's play for the opening rack, which the simulations it comes from
@@ -1159,13 +1215,17 @@ static const Move *game_runner_choose_best_move(AutoplayWorker *autoplay_worker,
       return get_top_equity_move(
           game_runner->game, autoplay_worker->move_lists[player_on_turn_index]);
     }
+    if (autoplay_worker->captures_positions) {
+      game_runner_keep_play_chooser_analysis(
+          autoplay_worker, game_runner, play_chooser, player_on_turn_index);
+    }
     return &game_runner->play_chooser_move;
   }
   // The end of the game, for a player that solves it: the endgame once the bag
   // is empty, the pre-endgame while it is small.
   const AutoplaySolverSettings *solver_settings =
       &autoplay_worker->args.solver_settings[player_on_turn_index];
-  if (autoplay_worker->solver_ctx &&
+  if (autoplay_worker->shared_data->solver_tt &&
       autoplay_solver_applies(solver_settings, game_runner->game)) {
     ErrorStack *error_stack = autoplay_worker->error_stack;
     const Move *solved = autoplay_solver_solve(
@@ -1380,8 +1440,10 @@ const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
           ? NULL
           : autoplay_worker
                 ->move_lists[game_get_player_on_turn_index(game_runner->game)],
-      simmed_this_turn ? autoplay_worker->sim_results : NULL,
-      inferred_this_turn ? autoplay_worker->inference_results : NULL,
+      simmed_this_turn ? autoplay_worker->sim_results
+                       : autoplay_worker->play_chooser_sim_results,
+      inferred_this_turn ? autoplay_worker->inference_results
+                         : autoplay_worker->play_chooser_inference_results,
       autoplay_worker->turn_was_solved
           ? autoplay_solver_get_analysis(autoplay_worker->solver_ctx)
           : NULL,

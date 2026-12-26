@@ -797,10 +797,12 @@ static void test_play_chooser_plays_the_book(const OpeningsDir *openings_dir) {
       "-obook CSW21_ab -s1 equity -s2 equity -r1 all -r2 all -numplays 1 "
       "-threads 1 -gp false -printboards true -pc1 1 -pc2 1 -winpct "
       "winpct_english";
-  const char *book_settings[] = {"", "-pcbook true",
+  const char *book_settings[] = {"",
+                                 "-pcbook true",
                                  "-book true -pcbook false",
                                  "-pcbook true -pcbook1 false -pcbook2 false",
-                                 "-bb 40", "-pcbook true -bb 40"};
+                                 "-bb 40",
+                                 "-pcbook true -bb 40"};
   const bool plays_book[] = {true, true, false, false, false, false};
   for (size_t setting_idx = 0;
        setting_idx < sizeof(plays_book) / sizeof(plays_book[0]);
@@ -832,13 +834,17 @@ static void test_play_chooser_plays_the_book(const OpeningsDir *openings_dir) {
 }
 
 // The players of a contribute games request, each opening with `book1` or
-// `book2` (NULL for none).
-static JsonValue *book_players(const char *book1, const char *book2) {
+// `book2` (NULL for none), as its opening_book or as the book of its
+// play_chooser.
+static JsonValue *book_players_of(bool play_choosers, const char *book1,
+                                  const char *book2) {
   char *p1 = book1 ? get_formatted_string("\"%s\"", book1) : NULL;
   char *p2 = book2 ? get_formatted_string("\"%s\"", book2) : NULL;
   char *text = get_formatted_string(
-      "{\"player1\": {\"opening_book\": %s}, \"player2\": {\"opening_book\": "
-      "%s}}",
+      play_choosers ? "{\"player1\": {\"play_chooser\": {\"book\": %s}}, "
+                      "\"player2\": {\"play_chooser\": {\"book\": %s}}}"
+                    : "{\"player1\": {\"opening_book\": %s}, "
+                      "\"player2\": {\"opening_book\": %s}}",
       p1 ? p1 : "null", p2 ? p2 : "null");
   free(p1);
   free(p2);
@@ -848,6 +854,10 @@ static JsonValue *book_players(const char *book1, const char *book2) {
   error_stack_destroy(error_stack);
   free(text);
   return players;
+}
+
+static JsonValue *book_players(const char *book1, const char *book2) {
+  return book_players_of(/*play_choosers=*/false, book1, book2);
 }
 
 // The result of applying a games request's books to `config` with `players`,
@@ -943,6 +953,33 @@ test_contribute_opens_with_the_book(const OpeningsDir *openings_dir) {
   assert(apply_books(config, state, missing, "CSW21_none") !=
          ERROR_STATUS_SUCCESS);
   assert(!config_get_player_use_book(config, 0));
+
+  // PlayChooser's book is the one this machine has, which the claim need not
+  // pin. Players that name it open with it; those that say they have none
+  // simulate, though the book is still loaded.
+  config_destroy(config);
+  config = opening_fixture_config_create(
+      openings_dir, "-s1 equity -s2 equity -r1 all -r2 all -numplays 1 "
+                    "-threads 1 -gp false -printboards true -pc1 1 -pc2 1 "
+                    "-winpct winpct_english");
+  for (int named = 1; named >= 0; named--) {
+    const JsonValue *choosers = book_players_of(
+        /*play_choosers=*/true, named ? "CSW21_ab" : NULL,
+        named ? "CSW21_ab" : NULL);
+    assert(apply_books(config, state, choosers, NULL) == ERROR_STATUS_SUCCESS);
+    assert(!config_get_player_use_book(config, 0));
+    command = get_formatted_string("autoplay games %d -seed 11", BOOK_GAMES);
+    output = opening_fixture_exec(config, command);
+    free(command);
+    assert(printed_moves_of_turn(output, 1, first_moves, BOOK_GAMES) ==
+           BOOK_GAMES);
+    for (int game_idx = 0; game_idx < BOOK_GAMES; game_idx++) {
+      assert(strings_equal(first_moves[game_idx], "pass") == (named == 1));
+      free(first_moves[game_idx]);
+    }
+    free(output);
+    json_destroy(choosers);
+  }
 
   json_destroy(both);
   json_destroy(one);

@@ -1548,15 +1548,20 @@ typedef struct CapturedLeave {
   char leave[CAPTURED_RACK_STRING_SIZE];
   int draws;
   double equity;
+  // Its part of the likelihood of every leave together, 0 to 1. Only for a
+  // weighted inference.
+  double share;
 } CapturedLeave;
 
 // What the opponent's leave was inferred to be before the position was
 // simmed: how many distinct leaves, how many drawn in all, their mean
-// equity, and the most drawn, most drawn first.
+// equity, and the most drawn, most drawn first, or the likeliest, likeliest
+// first, for an inference that weights its leaves.
 typedef struct CapturedInference {
   uint64_t num_leaves;
   uint64_t total_draws;
   double average_equity;
+  bool has_shares;
   int num_top_leaves;
   CapturedLeave top_leaves[AUTOPLAY_CAPTURED_INFERENCE_LEAVES];
 } CapturedInference;
@@ -1788,6 +1793,8 @@ static void captured_inference_fill(CapturedInference *captured,
       stat_get_num_samples(inference_results_get_equity_values(
           results, is_exchange ? INFERENCE_TYPE_RACK : INFERENCE_TYPE_LEAVE));
   captured->num_top_leaves = 0;
+  const double total_weight = stat_get_total_weight(leaves);
+  captured->has_shares = stat_has_weights(leaves) && total_weight > 0.0;
   const LeaveRackList *list = inference_results_get_leave_rack_list(results);
   if (!list) {
     return;
@@ -1805,6 +1812,9 @@ static void captured_inference_fill(CapturedInference *captured,
     rack_get_string(&leave, ld, false, top->leave, sizeof(top->leave));
     top->draws = leave_rack_get_draws(leave_rack);
     top->equity = equity_to_double(leave_rack_get_equity(leave_rack));
+    top->share = captured->has_shares
+                     ? leave_rack_get_weight(leave_rack) / total_weight
+                     : 0.0;
   }
   captured->num_top_leaves = count;
 }
@@ -2076,6 +2086,10 @@ static void write_captured_position(StringBuilder *sb,
                            inference->top_leaves[i].draws, &leave_first);
       json_write_double_field(sb, CONTRIBUTE_KEY_EQUITY,
                               inference->top_leaves[i].equity, &leave_first);
+      if (inference->has_shares) {
+        json_write_double_field(sb, CONTRIBUTE_KEY_SHARE,
+                                inference->top_leaves[i].share, &leave_first);
+      }
       json_write_object_end(sb);
     }
     json_write_array_end(sb);

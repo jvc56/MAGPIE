@@ -378,6 +378,12 @@ static bool role_to_filepath_type(const char *role, data_filepath_t *out) {
     // may open with. 1.3 GB for CSW24: hashed once per run, through the
     // digest cache.
     *out = DATA_FILEPATH_TYPE_OPENING_BOOK;
+  } else if (strings_equal(role, "pat")) {
+    *out = DATA_FILEPATH_TYPE_PAT;
+  } else if (strings_equal(role, "inftemp")) {
+    *out = DATA_FILEPATH_TYPE_INFERENCE_TEMPERATURES;
+  } else if (strings_equal(role, "pegadjust")) {
+    *out = DATA_FILEPATH_TYPE_PEG_ADJUST;
   } else {
     return false;
   }
