@@ -980,6 +980,11 @@ early is worth only what later moves gain from it.
   under the rule stops sampling plays that are out, so it settles sooner and stops more often.
   In the second run each sim samples by the rule, notes its first stop and runs on. It has the
   same limit and 1,710 fresh positions at bags 13-86. Bags 5-12 had failed already.
+- **That run just missed, and one more batch was added.** 7 of 1,094 stops changed the pick. The
+  loss measured was 0.0004 ± 0.0006 a stop, but with fewer than 10 changes the limit below
+  applies, and it gave 0.0242. So another 1,710 positions are run, which should bring 10
+  changes. The rules below then judge all 3,420 together, and nothing more is added
+  whatever they show.
 - **Bags 5-12 are stricter,** because mistakes cost more there. A sim needs 99.9% confidence
   to stop, not 99%, and the stops there must pass on their own. If they do not, sims never
   stop early at those bags.
