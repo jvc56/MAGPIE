@@ -48,6 +48,8 @@
 //                  had it stopped at these thread-seconds, separated by commas
 //   PCO_PRIORS     also judge what each arm's sim would choose if a play's
 //                  static equity counted as this many rollouts (default none)
+//   PCO_GAMES      play this many whole games by short sims instead, and print
+//                  a line that starts with PCOTURN for each of their turns
 //   PCO_SECONDS    start no position after this long (default: no limit)
 //   PCO_THREADS    positions at once, one thread each (default: every core)
 //
@@ -194,6 +196,7 @@ typedef struct PcoShared {
   int num_priors;
   double budget;
   int num_positions;
+  int num_games;
   int first;
   int min_bag;
   int max_bag;
@@ -1350,6 +1353,58 @@ static void *pco_worker(void *arg) {
   return NULL;
 }
 
+// Plays whole games by short sims, and prints what each turn began with, by
+// which PlayChooser splits a clock.
+static void *pco_game_worker(void *arg) {
+  PcoShared *shared = arg;
+  Game *game = game_duplicate(shared->base);
+  MoveList *move_list = move_list_create(1);
+  PcoSim sim = {.thread_control = thread_control_create(),
+                .results = sim_results_create(0.0)};
+  StringBuilder *lines = string_builder_create();
+  while (true) {
+    const int game_index = atomic_fetch_add(&shared->next_position, 1);
+    if (game_index >= shared->num_games) {
+      break;
+    }
+    const uint64_t seed =
+        pco_mix(((uint64_t)(shared->first + game_index) << 24) + 1);
+    game_reset(game);
+    game_seed(game, seed);
+    draw_starting_racks(game);
+    string_builder_clear(lines);
+    for (int turn_idx = 0; !game_over(game); turn_idx++) {
+      const int player_index = game_get_player_on_turn_index(game);
+      const Player *player = game_get_player(game, player_index);
+      const Player *opponent = game_get_player(game, 1 - player_index);
+      string_builder_add_formatted_string(
+          lines,
+          "PCOTURN game=%d turn=%d player=%d bag=%d racks=%d spread=%.0f "
+          "decided=%d\n",
+          shared->first + game_index, turn_idx, player_index,
+          bag_get_letters(game_get_bag(game)),
+          rack_get_total_letters(player_get_rack(player)) +
+              rack_get_total_letters(player_get_rack(opponent)),
+          pco_get_spread(game, player_index),
+          pco_game_is_decided(&shared->arms[0].strategy, game));
+      Move move;
+      pco_choose_quick_play(shared, &sim, game, move_list, PCO_PAST_ROLLOUTS,
+                            pco_mix(seed + (uint64_t)turn_idx), &move);
+      play_move(&move, game, NULL);
+    }
+    cpthread_mutex_lock(&shared->print_mutex);
+    printf("%s", string_builder_peek(lines));
+    cpthread_mutex_unlock(&shared->print_mutex);
+  }
+  string_builder_destroy(lines);
+  sim_ctx_destroy(sim.ctx);
+  sim_results_destroy(sim.results);
+  thread_control_destroy(sim.thread_control);
+  move_list_destroy(move_list);
+  game_destroy(game);
+  return NULL;
+}
+
 // Every one of PlayChooser's own settings at auto.
 static char *pco_get_auto_settings(void) {
   static const char *const names[NUMBER_OF_PLAY_CHOOSER_SETTINGS] = {
@@ -1485,6 +1540,7 @@ void test_play_chooser_oracle(void) {
       .base = config_get_game(config),
       .budget = pco_env_double("PCO_BUDGET", 1.0),
       .num_positions = pco_env_int("PCO_POSITIONS", 120),
+      .num_games = pco_env_int("PCO_GAMES", 0),
       .first = pco_env_int("PCO_FIRST", 0),
       .min_bag = pco_env_int("PCO_MIN_BAG", 5),
       .max_bag = pco_env_int("PCO_MAX_BAG", 86),
@@ -1530,7 +1586,9 @@ void test_play_chooser_oracle(void) {
       shared.budget, num_threads, shared.num_past, shared.judge_rollouts);
   cpthread_t threads[PCO_MAX_THREADS];
   for (int thread_idx = 0; thread_idx < num_threads; thread_idx++) {
-    cpthread_create(&threads[thread_idx], pco_worker, &shared);
+    cpthread_create(&threads[thread_idx],
+                    shared.num_games > 0 ? pco_game_worker : pco_worker,
+                    &shared);
   }
   for (int thread_idx = 0; thread_idx < num_threads; thread_idx++) {
     cpthread_join(threads[thread_idx]);
