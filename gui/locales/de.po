@@ -30,7 +30,7 @@ msgstr ""
 # glossary: positional adjustment (PAT) = Positionskorrektur, column Pos.; pool shift = Poolanpassung
 # glossary: win % = Gewinnchance, column G%; blended utility = Gesamtnutzen, column GN
 # glossary: sim = Simulation (f.) / simulieren; tab and short form "Sim"; iterations = Iterationen, column It.; rollouts = Rollouts
-# glossary: ply = Zug (pl. Züge), "Folgezug" where it would clash with a play; Plies setting = Vorausschau; P1S/P1B = Z1P/Z1B
+# glossary: ply = Zug (pl. Züge), "Folgezug" where it would clash with a play or is counted beside plays ("5 Folgezüge", "100 Züge"); Plies setting = Vorausschau; P1S/P1B = Z1P/Z1B
 # glossary: inference = Rückschluss (m.); to infer = erschließen; threats = Drohungen
 # glossary: endgame = Endspiel; pre-endgame (PEG) = Vorendspiel; solve/solver = lösen/Löser; line = Zugfolge (f.)
 # glossary: draw (tiles drawn) = Ziehung (f.); draw order = Ziehfolge; W–T–L = S–U–N; weight column = Anz.; Rand = Zuf.
@@ -84,8 +84,8 @@ msgstr "Sim"
 #: src/annotation.rs:587 src/components/settings.rs:2145
 msgid "{n} ply"
 msgid_plural "{n} plies"
-msgstr[0] "{n} Zug"
-msgstr[1] "{n} Züge"
+msgstr[0] "{n} Folgezug"
+msgstr[1] "{n} Folgezüge"
 
 #. in the results image's title: how many iterations a sim has run, written without thousands separators.
 #: src/annotation.rs:589
@@ -1601,7 +1601,7 @@ msgctxt "unit"
 msgid "plays"
 msgstr "Züge"
 
-#: src/components/choices.rs:1782 src/components/choices.rs:1833
+#: src/components/choices.rs:1782
 msgctxt "unit"
 msgid "pl"
 msgstr "Z."
@@ -1636,8 +1636,13 @@ msgstr "Startet"
 #: src/components/choices.rs:1832
 msgid "ply"
 msgid_plural "plies"
-msgstr[0] "Zug"
-msgstr[1] "Züge"
+msgstr[0] "Folgezug"
+msgstr[1] "Folgezüge"
+
+#: src/components/choices.rs:1833
+msgctxt "unit, plies"
+msgid "pl"
+msgstr "Fz."
 
 #: src/components/choices.rs:1840 src/components/choices.rs:1841
 msgctxt "unit"

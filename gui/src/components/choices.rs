@@ -1826,11 +1826,11 @@ fn status_chips(
         AnalysisKind::Sim if inferring_first => vec![StatChip::seconds(sim.seconds)],
         AnalysisKind::Sim => {
             let mut chips = vec![
-                // i18n: the unit after a sim's count of plies (and shortened, "pl", in a narrow panel): "2 plies".
+                // i18n: the unit after a sim's count of plies, "2 plies", and that unit shortened for a narrow panel ("pl", for plies, not plays).
                 StatChip::new(
                     sim_plies.to_string(),
                     trn!("ply", "plies", sim_plies),
-                    trc!("unit", "pl"),
+                    trc!("unit, plies", "pl"),
                 ),
                 // i18n: "it": iterations, after their count, "16.2k it".
                 StatChip {

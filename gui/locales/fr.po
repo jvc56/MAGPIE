@@ -37,7 +37,7 @@ msgstr ""
 # glossary: sim = simulation (f.); to sim = simuler; Sim tab = Simulation
 # glossary: iteration = itération (f.)
 # glossary: rollout = partie simulée (f.)
-# glossary: ply = coup (m.); "coup d'anticipation" where it could be read as the play; the setting = Profondeur
+# glossary: ply = coup (m.); "coup d'anticipation" where it could be read as the play; tour (m.) where plies are counted beside plays ("5 tours", "100 coups"); the setting = Profondeur
 # glossary: inference / infer = inférence (f.) / inférer
 # glossary: threats = menaces (f.)
 # glossary: endgame = fin de partie (f.); pre-endgame (PEG) = avant-fin de partie (f.); PEG tab and short labels = Avant-fin
@@ -102,8 +102,8 @@ msgstr "Simulation"
 #: src/annotation.rs:587 src/components/settings.rs:2145
 msgid "{n} ply"
 msgid_plural "{n} plies"
-msgstr[0] "{n} coup"
-msgstr[1] "{n} coups"
+msgstr[0] "{n} tour"
+msgstr[1] "{n} tours"
 
 #. in the results image's title: how many iterations a sim has run, written without thousands separators.
 #: src/annotation.rs:589
@@ -1617,7 +1617,7 @@ msgctxt "unit"
 msgid "plays"
 msgstr "coups"
 
-#: src/components/choices.rs:1782 src/components/choices.rs:1833
+#: src/components/choices.rs:1782
 msgctxt "unit"
 msgid "pl"
 msgstr "cps"
@@ -1652,8 +1652,13 @@ msgstr "Démarrage"
 #: src/components/choices.rs:1832
 msgid "ply"
 msgid_plural "plies"
-msgstr[0] "coup"
-msgstr[1] "coups"
+msgstr[0] "tour"
+msgstr[1] "tours"
+
+#: src/components/choices.rs:1833
+msgctxt "unit, plies"
+msgid "pl"
+msgstr "t."
 
 #: src/components/choices.rs:1840 src/components/choices.rs:1841
 msgctxt "unit"
@@ -6059,13 +6064,13 @@ msgstr "Combien de coups d'anticipation de la simulation le tableau affiche, deu
 #: src/components/settings.rs:2183
 msgid "{n} ply shown"
 msgid_plural "{n} plies shown"
-msgstr[0] "{n} coup affiché"
-msgstr[1] "{n} coups affichés"
+msgstr[0] "{n} tour affiché"
+msgstr[1] "{n} tours affichés"
 
 #. a chip's words for showing none of the sim's plies: the first word shows in bold
 #: src/components/settings.rs:2185
 msgid "No plies shown"
-msgstr "Aucun coup affiché"
+msgstr "Aucun tour affiché"
 
 #: src/components/settings.rs:2200
 msgid "Infer with Zeroberry's belief network (a C port of int3/zeroberry's network, by Jez Ng, weights MIT) instead of MAGPIE's own inference. A sim's inference uses it too."

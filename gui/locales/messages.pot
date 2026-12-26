@@ -1559,7 +1559,7 @@ msgctxt "unit"
 msgid "plays"
 msgstr ""
 
-#: src/components/choices.rs:1782 src/components/choices.rs:1833
+#: src/components/choices.rs:1782
 msgctxt "unit"
 msgid "pl"
 msgstr ""
@@ -1596,6 +1596,11 @@ msgid "ply"
 msgid_plural "plies"
 msgstr[0] ""
 msgstr[1] ""
+
+#: src/components/choices.rs:1833
+msgctxt "unit, plies"
+msgid "pl"
+msgstr ""
 
 #: src/components/choices.rs:1840 src/components/choices.rs:1841
 msgctxt "unit"
