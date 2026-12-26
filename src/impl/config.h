@@ -137,14 +137,25 @@ void config_contribute_apply_autoplay_static_bag(Config *config,
 
 // Applies a games or game_pairs request's opening books (`opening_book` per
 // player, null or absent for none), loading the book the claim pins in
-// `state`'s expected_data. Refuses two different books, and a book the claim
-// does not pin. Exposed for testing.
+// `state`'s expected_data, or the `book` of a player's play_chooser if this
+// contributor has it. Refuses two different books, and an `opening_book` the
+// claim does not pin. Exposed for testing.
 struct ContributeState;
 void config_contribute_apply_opening_books(Config *config,
                                            const JsonValue *player1,
                                            const JsonValue *player2,
-                                           const struct ContributeState *state,
+                                           struct ContributeState *state,
                                            ErrorStack *error_stack);
+
+// Gives a games or game_pairs request's players the PAT weights, inference
+// temperatures and pre-endgame adjustments they name, which the claim must pin
+// in `state`'s expected_data, and drops any other. NULL players name none.
+// Exposed for testing.
+void config_contribute_load_player_tables(Config *config,
+                                          const JsonValue *player1,
+                                          const JsonValue *player2,
+                                          const struct ContributeState *state,
+                                          ErrorStack *error_stack);
 
 // Applies a games or game_pairs request's threading_mode: igp when absent,
 // and refuses a value other than "igp" or "pgp". Exposed for testing.
@@ -240,6 +251,10 @@ uint64_t config_get_movegen_limit(const Config *config);
 // movegens_per_move); 0 is none.
 uint64_t config_get_player_movegen_budget(const Config *config,
                                           int player_index);
+// The racks that steer a player's inferences (-isteerracks), or 0 for a player
+// whose inferences are not steered.
+int config_get_player_inference_steer_racks(const Config *config,
+                                            int player_index);
 uint64_t config_get_seed(const Config *config);
 double config_get_stop_cond_pct(const Config *config);
 bool config_get_use_game_pairs(const Config *config);

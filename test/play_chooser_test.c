@@ -392,9 +392,8 @@ static void test_sim_plan_shares_the_slice(void) {
     double left;
     double share;
   } auto_cases[] = {
-      {4, 10.0, 0.0},       {5, 10.0, 0.3}, {8, 10.0, 0.3},
-      {9, 10.0, 0.0},       {5, 1.99, 0.0}, {5, 2.0, 0.3},
-      {5, INFINITY, 0.3},   {9, INFINITY, 0.0},
+      {4, 10.0, 0.0}, {5, 10.0, 0.3}, {8, 10.0, 0.3},     {9, 10.0, 0.0},
+      {5, 1.99, 0.0}, {5, 2.0, 0.3},  {5, INFINITY, 0.3}, {9, INFINITY, 0.0},
   };
   for (size_t case_idx = 0;
        case_idx < sizeof(auto_cases) / sizeof(auto_cases[0]); case_idx++) {
@@ -1720,7 +1719,9 @@ static void test_sim_inference(void) {
   assert(stats.sim_calls == 6);
 
   // Held to a share of the move, steering runs only if it can finish: not the
-  // usual 500 racks, which would use up its quarter of the budget for nothing.
+  // usual 500 racks, which would use up its quarter of the budget for nothing,
+  // nor 100 racks whose rollouts fit only in part: out of generations, a
+  // steering cut short is thrown away.
   // A play that keeps no tiles is not steered.
   game_copy(game_before_move, game);
   move_copy(&previous_move, get_top_equity_move(game_before_move, move_list));
@@ -1729,18 +1730,26 @@ static void test_sim_inference(void) {
     move_copy(&previous_move, get_top_equity_move(game_before_move, move_list));
   }
   assert(move_get_type(&previous_move) == GAME_EVENT_TILE_PLACEMENT_MOVE);
-  for (int steers = 0; steers < 2; steers++) {
+  const struct {
+    int racks;
+    int rollouts;
+    bool steers;
+  } limited_cases[] = {
+      {INFERENCE_STEER_DEFAULT_RACKS, INFERENCE_STEER_DEFAULT_ROLLOUTS, false},
+      {100, 4, false},
+      {100, 2, true},
+  };
+  for (size_t case_idx = 0;
+       case_idx < sizeof(limited_cases) / sizeof(limited_cases[0]);
+       case_idx++) {
+    const bool steers = limited_cases[case_idx].steers;
     PlayChooserStrategy limited_strategy = strategy;
     limited_strategy.sim_inference_share = 0.0;
     limited_strategy.fixed_seconds_per_move = 0.0;
-    if (steers) {
-      limited_strategy.sim_inference_args.steer_racks = 100;
-    } else {
-      limited_strategy.sim_inference_args.steer_racks =
-          INFERENCE_STEER_DEFAULT_RACKS;
-      limited_strategy.sim_inference_args.steer_rollouts =
-          INFERENCE_STEER_DEFAULT_ROLLOUTS;
-    }
+    limited_strategy.sim_inference_args.steer_racks =
+        limited_cases[case_idx].racks;
+    limited_strategy.sim_inference_args.steer_rollouts =
+        limited_cases[case_idx].rollouts;
     PlayChooser *limited_chooser = play_chooser_create(&limited_strategy);
     play_chooser_set_previous_move(limited_chooser, game_before_move,
                                    &previous_move);
@@ -1757,7 +1766,7 @@ static void test_sim_inference(void) {
     movegen_budget_init(&whole_budget, STEER_MOVEGENS);
     const PlayChooserReport *report = play_chooser_get_report(limited_chooser);
     assert(report->inferred);
-    assert(report->steered == (steers == 1));
+    assert(report->steered == steers);
     const double whole_thread_seconds = play_chooser_get_sim_thread_seconds(
         &limited_strategy, game_get_real_bag_size(game_after_move), 0.0,
         &whole_budget);
@@ -3081,6 +3090,87 @@ static void test_sim_inference_limit(void) {
   config_destroy(config);
 }
 
+// An inference that runs out of its share of the move generations has only the
+// leaves that come first in the alphabet: the chooser throws it away, as it
+// does one that runs out of time.
+static void test_sim_inference_out_of_movegens(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 best -r2 best -threads 1");
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0");
+  Game *game = config_get_game(config);
+  game_seed(game, 42);
+  draw_starting_racks(game);
+  ErrorStack *error_stack = error_stack_create();
+  WinPct *win_pcts =
+      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  // The first play that keeps three tiles. Every leave of so few costs a move
+  // generation.
+  MoveList *move_list = move_list_create(1);
+  Game *game_before_move = game_duplicate(game);
+  Move previous_move;
+  do {
+    assert(!game_over(game));
+    game_copy(game_before_move, game);
+    move_copy(&previous_move, get_top_equity_move(game, move_list));
+    play_move(&previous_move, game, NULL);
+  } while (move_get_type(&previous_move) != GAME_EVENT_TILE_PLACEMENT_MOVE ||
+           move_get_tiles_played(&previous_move) != (RACK_SIZE)-3);
+  assert(game_get_real_bag_size(game) > 40);
+
+  PlayChooserStrategy strategy = {
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_SIM,
+      .endgame_eval = PLAY_CHOOSER_EVAL_STATIC,
+      .sim_plies = 2,
+      .sim_max_candidates = 5,
+      .win_pcts = win_pcts,
+      .num_threads = 1,
+      .sim_use_inference = true,
+      .keep_analysis = true,
+      .seed = 42,
+  };
+  infer_args_fill(&strategy.sim_inference_args, 0, int_to_equity(20), NULL,
+                  NULL, 1, 0, 0, NULL, false, true, 0, 0, 0, NULL, NULL, NULL);
+  strategy.sim_inference_args.temperature = int_to_equity(2);
+  // The least budget it tries the inference on, which is not enough for all of
+  // it, and one that is.
+  uint64_t limit = 1000;
+  for (int is_enough = 0; is_enough < 2;) {
+    PlayChooser *play_chooser = play_chooser_create(&strategy);
+    play_chooser_set_previous_move(play_chooser, game_before_move,
+                                   &previous_move);
+    MovegenBudget budget;
+    movegen_budget_init(&budget, limit);
+    (void)gen_set_movegen_budget(&budget);
+    Move move;
+    play_chooser_choose_move(play_chooser, game, &move, error_stack);
+    (void)gen_set_movegen_budget(NULL);
+    assert(error_stack_is_empty(error_stack));
+    const PlayChooserReport *report = play_chooser_get_report(play_chooser);
+    if (report->inference_skipped) {
+      limit += 250;
+      assert(limit < 20000);
+    } else {
+      assert(report->inferred == is_enough);
+      assert(report->inference_stopped == !is_enough);
+      // It simulates either way, and reports only an inference it drew from.
+      const PlayChooserAnalysis analysis =
+          play_chooser_get_analysis(play_chooser);
+      assert(analysis.sim_results != NULL);
+      assert((analysis.inference_results != NULL) == is_enough);
+      limit = 100000;
+      is_enough++;
+    }
+    play_chooser_destroy(play_chooser);
+  }
+  game_destroy(game_before_move);
+  move_list_destroy(move_list);
+  win_pct_destroy(win_pcts);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
 void test_play_chooser(void) {
   test_game_timer();
   test_play_chooser_clock_budget();
@@ -3102,6 +3192,7 @@ void test_play_chooser(void) {
   test_sim_inference();
   test_infer_without_choosing();
   test_sim_inference_limit();
+  test_sim_inference_out_of_movegens();
   test_peg_by_real_bag();
   test_peg_knows_only_returned_tiles();
   test_starved_sim_plays_top_static_candidate();

@@ -157,6 +157,21 @@ enum { CONTRIBUTE_MAX_THREADS = (MAX_THREADS - 1) / 2 };
 // file of role "book" in the claim's expected_data. Refused in any other
 // request type (see config_contribute_apply_opening_books).
 #define CONTRIBUTE_KEY_OPENING_BOOK "opening_book"
+// A games or game_pairs player whose plays PlayChooser chooses, on its movegen
+// budget alone. `book` is the opening book it plays from if this contributor
+// has it, or null.
+#define CONTRIBUTE_KEY_PLAY_CHOOSER "play_chooser"
+#define CONTRIBUTE_KEY_BOOK "book"
+// The small tables a games or game_pairs player plays with, each the name of a
+// file the claim pins, or null for none.
+#define CONTRIBUTE_KEY_PAT "pat"
+#define CONTRIBUTE_KEY_INFERENCE_TEMPERATURES "inference_temperatures"
+#define CONTRIBUTE_KEY_PEG_ADJUST "peg_adjust"
+// Whether short sims steer a simulating player's inferences, and how.
+#define CONTRIBUTE_KEY_INFERENCE_STEER "inference_steer"
+#define CONTRIBUTE_KEY_STEER_RACKS "racks"
+#define CONTRIBUTE_KEY_STEER_ROLLOUTS "rollouts"
+#define CONTRIBUTE_KEY_STEER_MAX_BAG "max_bag"
 // The lamc object's settings: -lamcpool, -lamckeep, -lamcseed, -lamcshallow,
 // -lamcrounds, -lamcstable, -lamcexplore, -lamcuniverse, -lamcevaluated,
 // -lamcmaxbag, -lamcfinal, -lamcfinalstatic, -lamcrefine, -lamctwins,
@@ -273,6 +288,10 @@ enum { CONTRIBUTE_MAX_THREADS = (MAX_THREADS - 1) / 2 };
 #define CONTRIBUTE_KEY_LEAVES "leaves"
 #define CONTRIBUTE_KEY_LEAVE "leave"
 #define CONTRIBUTE_KEY_DRAWS "draws"
+// The leave's part, from 0 to 1, of the likelihood of every leave together.
+// Only for an inference with temperatures, whose leaves are then listed by it
+// and not by their draws.
+#define CONTRIBUTE_KEY_SHARE "share"
 #define CONTRIBUTE_ANALYSIS_STATIC "static"
 #define CONTRIBUTE_ANALYSIS_SIM "sim"
 #define CONTRIBUTE_ANALYSIS_PEG "peg"

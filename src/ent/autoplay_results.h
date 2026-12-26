@@ -37,8 +37,11 @@ typedef struct SolverRankedPlay {
   // percentage (the same scale as a simulation's win_percentage).
   bool has_win_percentage;
   double win_percentage;
-  // The mover's projected final spread, in points.
+  // The mover's projected final spread, in points. Unknown, and left out of
+  // what is recorded, for a PEG play ranked only on who wins (see
+  // PegRankedCand.spread_unknown).
   double mean_spread;
+  bool spread_unknown;
   // The endgame depth the play was ranked at (a PEG play's deepest tier; 0 is
   // PEG's greedy seed).
   int fidelity_plies;
