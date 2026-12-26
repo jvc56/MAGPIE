@@ -84,7 +84,7 @@ class Position:
 
 def read_positions(paths):
     positions = {}
-    skipped = 0
+    skipped = []
     for path in paths:
         with open(path, encoding="utf-8") as log:
             for line in log:
@@ -94,7 +94,7 @@ def read_positions(paths):
                         sys.exit(f"{path}: position {position.index} twice")
                     positions[position.index] = position
                 elif line.startswith("PCOSKIP"):
-                    skipped += 1
+                    skipped.append(int(parse_fields(line)["bag"]))
     return list(positions.values()), skipped
 
 
@@ -179,6 +179,81 @@ def split_by_share(positions, times, edges):
         )
         for low, high in zip(lows, highs)
     ]
+
+
+def count_turns(paths, stages):
+    """How often a side has a turn in each range of bags in a game (PCO_GAMES).
+    With an empty bag only its first turn counts, as only that was judged."""
+    sides = set()
+    counts = [0] * len(stages)
+    with_empty_bag = set()
+    for path in paths:
+        with open(path, encoding="utf-8") as log:
+            for line in log:
+                if not line.startswith("PCOTURN"):
+                    continue
+                fields = parse_fields(line)
+                side = (fields["game"], fields["player"])
+                sides.add(side)
+                bag = int(fields["bag"])
+                if bag == 0:
+                    if side in with_empty_bag:
+                        continue
+                    with_empty_bag.add(side)
+                for stage, (low, high) in enumerate(stages):
+                    counts[stage] += low <= bag <= high
+    return [count / len(sides) for count in counts]
+
+
+def total_gain(parts):
+    """The gain a side and game, from (turns a game, share of the positions that
+    were close, how many were looked at, Result among the close ones)."""
+    mean = 0.0
+    variance = 0.0
+    for turns, share, looked_at, result in parts:
+        mean += turns * share * result.mean
+        variance += turns**2 * (
+            (share * result.error) ** 2
+            + result.mean**2 * share * (1 - share) / looked_at
+        )
+    return mean, math.sqrt(variance)
+
+
+def report_total(positions, skipped_bags, options):
+    """A whole game's gain: each stage's gain a turn times its turns a game."""
+    stages = parse_ranges(options.bags or "0,1-4,5-8,9-86")
+    turns = count_turns(options.turns.split(","), stages)
+    metric = {"win": "jwin", "value": "jvalue", "spread": "jspread"}[options.metric]
+    keys = {(arm, ts) for p in positions for (arm, ts, prior) in p.choices if prior == 0}
+    times = sorted({ts for _, ts in keys})
+    if options.ts or options.pool:
+        times = [float(ts) for ts in (options.ts or options.pool).split(",")]
+    groups = [[ts] for ts in times] + ([times] if len(times) > 1 else [])
+    for arm in sorted({arm for arm, _ in keys} - {options.base}):
+        for group in groups:
+            if not any((arm, ts) in keys for ts in group):
+                continue
+            parts = []
+            for turns_a_game, (low, high) in zip(turns, stages):
+                chosen = [p for p in positions if low <= p.bag <= high]
+                judges = PREENDGAME if 1 <= low and high <= 4 else None
+                result = compare(chosen, arm, options.base, group, metric, judges)
+                if result.positions < 2:
+                    sys.exit(f"no positions of {arm} at bags {low}-{high}")
+                skipped = sum(low <= bag <= high for bag in skipped_bags)
+                looked_at = len(chosen) + skipped
+                parts.append((turns_a_game, len(chosen) / looked_at, looked_at, result))
+                print(
+                    f"  bag {low}-{high}: {turns_a_game:.2f} turns a game,"
+                    f" {100 * parts[-1][1]:.0f}% close, "
+                    + format_result(result, options.bar, options.changed)
+                )
+            mean, error = total_gain(parts)
+            print(
+                f"{arm} at {' and '.join(f'{ts:g}' for ts in group)}:"
+                f" {100 * mean:+.3f} +- {100 * error:.3f} a side and game,"
+                f" {mean / error if error else 0:+.1f} se"
+            )
 
 
 def report(positions, options):
@@ -296,6 +371,16 @@ def selftest():
         [position.index for position in chosen]
         for _, chosen in split_by_share(inferring, [4.0], "0.25,0.5")
     ] == [[0, 1], [2], [3, 4]]
+    # Two stages: 2 turns that gain 0.01 where close, half the time, and 10
+    # turns that gain 0.002.
+    mean, error = total_gain(
+        [
+            (2.0, 0.5, 100, Result(0.01, 0.004, 50, 20, 0)),
+            (10.0, 1.0, 100, Result(0.002, 0.001, 100, 20, 0)),
+        ]
+    )
+    assert abs(mean - 0.03) < 1e-12
+    assert abs(error - math.sqrt(0.004**2 + 0.001**2 + 0.01**2)) < 1e-12
     assert parse_ranges("1-2,5") == [(1, 2), (5, 5)]
     assert not re.search("nan", format_result(both, 2.5, 10))
     print("selftest passed")
@@ -321,6 +406,11 @@ def main():
         help="split by the share of the move the inference was predicted to take,"
         " at these edges, such as 0.25,0.5",
     )
+    parser.add_argument(
+        "--turns",
+        help="logs of whole games (PCO_GAMES), separated by commas: gives the gain"
+        " a side and game, from each stage's gain and how often it comes up",
+    )
     parser.add_argument("--bar", type=float, default=2.5)
     parser.add_argument("--changed", type=int, default=10)
     parser.add_argument("--selftest", action="store_true")
@@ -329,7 +419,10 @@ def main():
         selftest()
         return
     positions, skipped = read_positions(options.logs)
-    print(f"{len(positions)} positions, {skipped} skipped as not close")
+    print(f"{len(positions)} positions, {len(skipped)} skipped as not close")
+    if options.turns:
+        report_total(positions, skipped, options)
+        return
     report(positions, options)
 
 

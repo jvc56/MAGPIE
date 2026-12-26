@@ -48,8 +48,16 @@
 //                  had it stopped at these thread-seconds, separated by commas
 //   PCO_PRIORS     also judge what each arm's sim would choose if a play's
 //                  static equity counted as this many rollouts (default none)
+//   clock=SECONDS  (a field of an arm) plays on a clock of this many seconds a
+//                  side, sets its own time for each move, and starts from what
+//                  it had left at a like point of a game in PCO_CLOCKS. Fields
+//                  that start with rule. are its clock's rules
+//   PCO_CLOCKS     the file of PCOCLOCK lines that arms with a clock start from
 //   PCO_GAMES      play this many whole games by short sims instead, and print
-//                  a line that starts with PCOTURN for each of their turns
+//                  a line that starts with PCOTURN for each of their turns.
+//                  Arms with a clock then sit in for each side in turn, and
+//                  spend their time while the same plays are made: a line that
+//                  starts with PCOCLOCK gives what they had left at each turn
 //   PCO_SECONDS    start no position after this long (default: no limit)
 //   PCO_THREADS    positions at once, one thread each (default: every core)
 //
@@ -77,6 +85,7 @@
 #include "../src/ent/endgame_results.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
+#include "../src/ent/game_timer.h"
 #include "../src/ent/inference_temperatures.h"
 #include "../src/ent/kwg.h"
 #include "../src/ent/letter_distribution.h"
@@ -144,6 +153,8 @@ enum {
   PCO_MAX_CHECKS = PCO_CHECKS_PER_SLICE * PCO_MAX_RECORDED_SLICES,
   // The plays that tell whether a game is decided.
   PCO_DECIDED_PLAYS = 15,
+  // More turns than any game has.
+  PCO_MAX_GAME_TURNS = 256,
 };
 
 // The thread-seconds of the solving judges.
@@ -168,6 +179,8 @@ typedef struct PcoArm {
   double budget;
   // The slices its sims are recorded for; 0: they are not.
   double recorded_slices;
+  // The seconds a side of the clock it plays on, in place of a budget; 0: none.
+  double clock_seconds;
   PlayChooserStrategy strategy;
 } PcoArm;
 
@@ -184,7 +197,26 @@ static const PcoField PCO_FIELDS[] = {
     PCO_FIELD("infershare", strategy.sim_inference_share),
     PCO_FIELD("egtable", strategy.endgame_tt_fraction),
     PCO_FIELD("pegtable", strategy.peg_tt_fraction),
+    PCO_FIELD("clock", clock_seconds),
+    PCO_FIELD("rule.stopmargin", strategy.clock_rules.stop_margin),
+    PCO_FIELD("rule.decidedmargin", strategy.clock_rules.decided_margin),
+    PCO_FIELD("rule.decidedshare", strategy.clock_rules.decided_share),
+    PCO_FIELD("rule.slices", strategy.clock_rules.overrun_slices),
+    PCO_FIELD("rule.latehard", strategy.clock_rules.late_sim_hard_z),
+    PCO_FIELD("rule.hard", strategy.clock_rules.sim_hard_z),
+    PCO_FIELD("rule.latesims", strategy.clock_rules.late_sim_weight),
+    PCO_FIELD("rule.preendgames", strategy.clock_rules.pre_endgame_weight),
+    PCO_FIELD("rule.endgame", strategy.clock_rules.endgame_share),
 };
+
+// What an arm had left of its clock when a turn of a recorded game began.
+typedef struct PcoClockTurn {
+  int arm;
+  // The game and the side the arm sat in for.
+  int sequence;
+  int bag_letters;
+  double seconds_left;
+} PcoClockTurn;
 
 typedef struct PcoShared {
   const Config *config;
@@ -210,6 +242,10 @@ typedef struct PcoShared {
   double times[PCO_MAX_TIMES];
   int num_times;
   int num_past;
+  // From PCO_CLOCKS. The sequences are numbered from 0.
+  PcoClockTurn *clock_turns;
+  int num_clock_turns;
+  int num_sequences;
   int64_t deadline_ns;
   atomic_int next_position;
   atomic_int num_judged_close;
@@ -930,22 +966,58 @@ static void pco_tell_past(PlayChooser *chooser, PcoPosition *position,
 }
 
 static double pco_get_budget(const PcoShared *shared, const PcoArm *arm) {
+  if (arm->clock_seconds > 0.0) {
+    return arm->clock_seconds;
+  }
   return arm->budget > 0.0 ? arm->budget : shared->budget;
 }
 
+// Starts the clock of the player on turn with what the arm had left at the turn
+// of a recorded game whose bag was the most like the game's. Every arm gets the
+// same recorded game.
+static void pco_start_clock(const PcoShared *shared, int arm_idx,
+                            int position_index, const Game *game,
+                            GameTimer *game_timer) {
+  const double clock_seconds = shared->arms[arm_idx].clock_seconds;
+  const int bag_letters = bag_get_letters(game_get_bag(game));
+  const int sequence = (int)(pco_mix(~pco_mix((uint64_t)position_index)) %
+                             (uint64_t)shared->num_sequences);
+  const PcoClockTurn *nearest = NULL;
+  for (int turn_idx = 0; turn_idx < shared->num_clock_turns; turn_idx++) {
+    const PcoClockTurn *turn = &shared->clock_turns[turn_idx];
+    if (turn->arm == arm_idx && turn->sequence == sequence &&
+        (nearest == NULL || abs(turn->bag_letters - bag_letters) <
+                                abs(nearest->bag_letters - bag_letters))) {
+      nearest = turn;
+    }
+  }
+  assert(nearest != NULL);
+  const int player_index = game_get_player_on_turn_index(game);
+  game_timer_reset(game_timer, clock_seconds);
+  game_timer->seconds_used[player_index] =
+      clock_seconds - nearest->seconds_left;
+}
+
+// A chooser for an arm. One with a clock goes by game_timer.
 static PlayChooser *pco_create_chooser(const PcoShared *shared, int arm_idx,
                                        PcoPegRecord *record,
-                                       BAIRecorder *recorder) {
+                                       BAIRecorder *recorder,
+                                       GameTimer *game_timer) {
   const PcoArm *arm = &shared->arms[arm_idx];
   PlayChooserStrategy strategy = arm->strategy;
   strategy.num_threads = strategy.num_threads > 0 ? strategy.num_threads : 1;
   strategy.fixed_seconds_per_move =
       pco_get_budget(shared, arm) / (double)strategy.num_threads;
+  if (arm->clock_seconds > 0.0) {
+    strategy.fixed_seconds_per_move = 0.0;
+    strategy.game_timer = game_timer;
+  }
   strategy.seed = 1 + (uint64_t)arm_idx;
   strategy.peg_on_cand_done = pco_peg_record_event;
   strategy.peg_on_cand_done_data = record;
   if (arm->recorded_slices > 0.0) {
     assert(arm->recorded_slices <= PCO_MAX_RECORDED_SLICES);
+    assert(arm->clock_seconds <= 0.0);
     strategy.sim_recorder = recorder;
     // The sim is only recorded if it may run on, if only for a moment.
     strategy.sim_recorder_extra_seconds =
@@ -958,6 +1030,8 @@ static PlayChooser *pco_create_chooser(const PcoShared *shared, int arm_idx,
 typedef struct PcoArmRun {
   PlayChooserReport report;
   uint64_t movegens;
+  // What was left of the arm's clock when it began.
+  double seconds_left;
   // Whether the record of a pre-endgame solve gives the play it chose.
   bool replayed;
 } PcoArmRun;
@@ -1084,6 +1158,9 @@ static void pco_add_report(StringBuilder *line, const PcoArmRun *run) {
       " eval=%s fell_back=%d planned=%.4f used=%.4f movegens=%llu ran_on=%d",
       eval_names[report->eval], report->fell_back, report->planned_seconds,
       report->used_seconds, (unsigned long long)run->movegens, report->ran_on);
+  if (run->seconds_left > 0.0) {
+    string_builder_add_formatted_string(line, " left=%.4f", run->seconds_left);
+  }
   if (report->eval == PLAY_CHOOSER_EVAL_SIM) {
     string_builder_add_formatted_string(
         line,
@@ -1239,8 +1316,10 @@ static void *pco_worker(void *arg) {
     for (int order_idx = 0; order_idx < shared->num_arms; order_idx++) {
       const int arm_idx = order[order_idx];
       BAIRecorder recorder;
-      PlayChooser *chooser =
-          pco_create_chooser(shared, arm_idx, &record, &recorder);
+      GameTimer game_timer;
+      game_timer_reset(&game_timer, 0.0);
+      PlayChooser *chooser = pco_create_chooser(shared, arm_idx, &record,
+                                                &recorder, &game_timer);
       pco_tell_past(chooser, &position, error_stack);
       // Counts the generations, without a limit.
       MovegenBudget movegen_budget;
@@ -1254,12 +1333,21 @@ static void *pco_worker(void *arg) {
       const int64_t start_ns = ctimer_monotonic_ns();
       pco_start_recorder(&recorder, checks, start_ns,
                          pco_get_budget(shared, arm) / num_threads);
+      double seconds_left = 0.0;
+      if (arm->clock_seconds > 0.0) {
+        const int player_index = game_get_player_on_turn_index(game);
+        pco_start_clock(shared, arm_idx, position_index, game, &game_timer);
+        seconds_left =
+            game_timer_get_seconds_remaining(&game_timer, player_index);
+        game_timer_start_turn(&game_timer, player_index);
+      }
       play_chooser_choose_move(chooser, game, &chosen, error_stack);
       (void)gen_set_movegen_budget(NULL);
       assert(error_stack_is_empty(error_stack));
       PcoArmRun *run = &runs[arm_idx];
       run->report = *play_chooser_get_report(chooser);
       run->movegens = movegen_budget_get_spent(&movegen_budget);
+      run->seconds_left = seconds_left;
       choices[num_choices++] =
           (PcoChoice){0.0, 0.0, arm_idx, pco_add_play(plays, &chosen)};
       if (run->report.eval == PLAY_CHOOSER_EVAL_PEG && !run->report.fell_back) {
@@ -1353,10 +1441,81 @@ static void *pco_worker(void *arg) {
   return NULL;
 }
 
+static void pco_start_game(Game *game, uint64_t seed) {
+  game_reset(game);
+  game_seed(game, seed);
+  draw_starting_racks(game);
+}
+
+static int pco_count_rack_letters(const Game *game) {
+  return rack_get_total_letters(player_get_rack(game_get_player(game, 0))) +
+         rack_get_total_letters(player_get_rack(game_get_player(game, 1)));
+}
+
+// Has an arm with a clock sit in for one side of a game played before, whose
+// plays are made again whatever it picks, and adds what it had left at each of
+// its turns to lines.
+static void pco_spend_clock(const PcoShared *shared, int arm_idx,
+                            int game_index, int player_index, uint64_t seed,
+                            const Move *moves, int num_moves, Game *game,
+                            Game *previous_game, StringBuilder *lines) {
+  GameTimer game_timer;
+  game_timer_reset(&game_timer, shared->arms[arm_idx].clock_seconds);
+  PcoPegRecord record = {0};
+  cpthread_mutex_init(&record.mutex);
+  PlayChooser *chooser =
+      pco_create_chooser(shared, arm_idx, &record, NULL, &game_timer);
+  play_chooser_start_new_game(chooser);
+  ErrorStack *error_stack = error_stack_create();
+  pco_start_game(game, seed);
+  for (int turn_idx = 0; turn_idx < num_moves; turn_idx++) {
+    if (game_get_player_on_turn_index(game) == player_index) {
+      if (turn_idx > 0) {
+        play_chooser_set_previous_move(chooser, previous_game,
+                                       &moves[turn_idx - 1]);
+      }
+      const double seconds_left =
+          game_timer_get_seconds_remaining(&game_timer, player_index);
+      record.count = 0;
+      Move chosen;
+      game_timer_start_turn(&game_timer, player_index);
+      play_chooser_choose_move(chooser, game, &chosen, error_stack);
+      game_timer_end_turn(&game_timer);
+      assert(error_stack_is_empty(error_stack));
+      const PlayChooserReport *report = play_chooser_get_report(chooser);
+      string_builder_add_formatted_string(
+          lines,
+          "PCOCLOCK arm=%s clock=%g game=%d player=%d turn=%d bag=%d "
+          "racks=%d left=%.4f planned=%.4f used=%.4f eval=%d early=%d "
+          "ran_on=%d\n",
+          shared->arms[arm_idx].name, shared->arms[arm_idx].clock_seconds,
+          game_index, player_index, turn_idx,
+          bag_get_letters(game_get_bag(game)), pco_count_rack_letters(game),
+          seconds_left, report->planned_seconds, report->used_seconds,
+          (int)report->eval, report->sim_stopped_early, report->ran_on);
+    }
+    game_copy(previous_game, game);
+    play_move(&moves[turn_idx], game, NULL);
+  }
+  assert(game_over(game));
+  string_builder_add_formatted_string(
+      lines,
+      "PCOCLOCKEND arm=%s clock=%g game=%d player=%d left=%.4f over=%.4f\n",
+      shared->arms[arm_idx].name, shared->arms[arm_idx].clock_seconds,
+      game_index, player_index,
+      game_timer_get_seconds_remaining(&game_timer, player_index),
+      game_timer_get_overtime_seconds(&game_timer, player_index));
+  error_stack_destroy(error_stack);
+  free(record.events);
+  play_chooser_destroy(chooser);
+}
+
 // Plays whole games by short sims, and prints what each turn began with, by
 // which PlayChooser splits a clock.
 static void *pco_game_worker(void *arg) {
   PcoShared *shared = arg;
+  Game *previous_game = game_duplicate(shared->base);
+  Move *moves = malloc_or_die(sizeof(Move) * PCO_MAX_GAME_TURNS);
   Game *game = game_duplicate(shared->base);
   MoveList *move_list = move_list_create(1);
   PcoSim sim = {.thread_control = thread_control_create(),
@@ -1369,31 +1528,37 @@ static void *pco_game_worker(void *arg) {
     }
     const uint64_t seed =
         pco_mix(((uint64_t)(shared->first + game_index) << 24) + 1);
-    game_reset(game);
-    game_seed(game, seed);
-    draw_starting_racks(game);
+    pco_start_game(game, seed);
     string_builder_clear(lines);
-    for (int turn_idx = 0; !game_over(game); turn_idx++) {
+    int num_moves = 0;
+    for (; !game_over(game); num_moves++) {
+      assert(num_moves < PCO_MAX_GAME_TURNS);
       const int player_index = game_get_player_on_turn_index(game);
-      const Player *player = game_get_player(game, player_index);
-      const Player *opponent = game_get_player(game, 1 - player_index);
       string_builder_add_formatted_string(
           lines,
           "PCOTURN game=%d turn=%d player=%d bag=%d racks=%d spread=%.0f "
           "decided=%d\n",
-          shared->first + game_index, turn_idx, player_index,
-          bag_get_letters(game_get_bag(game)),
-          rack_get_total_letters(player_get_rack(player)) +
-              rack_get_total_letters(player_get_rack(opponent)),
+          shared->first + game_index, num_moves, player_index,
+          bag_get_letters(game_get_bag(game)), pco_count_rack_letters(game),
           pco_get_spread(game, player_index),
           pco_game_is_decided(&shared->arms[0].strategy, game));
-      Move move;
       pco_choose_quick_play(shared, &sim, game, move_list, PCO_PAST_ROLLOUTS,
-                            pco_mix(seed + (uint64_t)turn_idx), &move);
-      play_move(&move, game, NULL);
+                            pco_mix(seed + (uint64_t)num_moves),
+                            &moves[num_moves]);
+      play_move(&moves[num_moves], game, NULL);
+    }
+    for (int arm_idx = 0; arm_idx < shared->num_arms; arm_idx++) {
+      for (int player_index = 0;
+           shared->arms[arm_idx].clock_seconds > 0.0 && player_index < 2;
+           player_index++) {
+        pco_spend_clock(shared, arm_idx, shared->first + game_index,
+                        player_index, seed, moves, num_moves, game,
+                        previous_game, lines);
+      }
     }
     cpthread_mutex_lock(&shared->print_mutex);
     printf("%s", string_builder_peek(lines));
+    (void)fflush(stdout);
     cpthread_mutex_unlock(&shared->print_mutex);
   }
   string_builder_destroy(lines);
@@ -1401,8 +1566,59 @@ static void *pco_game_worker(void *arg) {
   sim_results_destroy(sim.results);
   thread_control_destroy(sim.thread_control);
   move_list_destroy(move_list);
+  free(moves);
+  game_destroy(previous_game);
   game_destroy(game);
   return NULL;
+}
+
+// Reads the PCOCLOCK lines of the arms of this run.
+static void pco_read_clocks(PcoShared *shared, const char *filename) {
+  ErrorStack *error_stack = error_stack_create();
+  char *text = get_string_from_file(filename, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  StringSplitter *lines = split_string_by_newline(text, true);
+  free(text);
+  const int num_lines = string_splitter_get_number_of_items(lines);
+  shared->clock_turns =
+      malloc_or_die(sizeof(PcoClockTurn) * (size_t)(num_lines + 1));
+  int first_game = INT_MAX;
+  int last_game = 0;
+  for (int line_idx = 0; line_idx < num_lines; line_idx++) {
+    char name[PCO_NAME_SIZE];
+    int game_index = 0;
+    int player_index = 0;
+    double clock_seconds = 0.0;
+    PcoClockTurn turn = {.arm = -1};
+    // NOLINTNEXTLINE(cert-err34-c)
+    if (sscanf(string_splitter_get_item(lines, line_idx),
+               "PCOCLOCK arm=%127s clock=%lf game=%d player=%d turn=%*d "
+               "bag=%d racks=%*d left=%lf",
+               name, &clock_seconds, &game_index, &player_index,
+               &turn.bag_letters, &turn.seconds_left) != 6) {
+      continue;
+    }
+    for (int arm_idx = 0; arm_idx < shared->num_arms; arm_idx++) {
+      if (strings_equal(shared->arms[arm_idx].name, name) &&
+          fabs(shared->arms[arm_idx].clock_seconds - clock_seconds) < 1.0e-3) {
+        turn.arm = arm_idx;
+      }
+    }
+    if (turn.arm < 0) {
+      continue;
+    }
+    turn.sequence = game_index * 2 + player_index;
+    first_game = game_index < first_game ? game_index : first_game;
+    last_game = game_index > last_game ? game_index : last_game;
+    shared->clock_turns[shared->num_clock_turns++] = turn;
+  }
+  string_splitter_destroy(lines);
+  assert(shared->num_clock_turns > 0);
+  for (int turn_idx = 0; turn_idx < shared->num_clock_turns; turn_idx++) {
+    shared->clock_turns[turn_idx].sequence -= first_game * 2;
+  }
+  shared->num_sequences = (last_game - first_game + 1) * 2;
 }
 
 // Every one of PlayChooser's own settings at auto.
@@ -1567,6 +1783,10 @@ void test_play_chooser_oracle(void) {
   shared.num_priors =
       pco_env_doubles("PCO_PRIORS", PCO_MAX_PRIORS, shared.priors);
   shared.num_times = pco_env_doubles("PCO_AT", PCO_MAX_TIMES, shared.times);
+  const char *clocks = getenv("PCO_CLOCKS");
+  if (clocks != NULL) {
+    pco_read_clocks(&shared, clocks);
+  }
   const int seconds = pco_env_int("PCO_SECONDS", 0);
   if (seconds > 0) {
     shared.deadline_ns = ctimer_monotonic_ns() + (int64_t)seconds * 1000000000;
@@ -1593,5 +1813,6 @@ void test_play_chooser_oracle(void) {
   for (int thread_idx = 0; thread_idx < num_threads; thread_idx++) {
     cpthread_join(threads[thread_idx]);
   }
+  free(shared.clock_turns);
   config_destroy(config);
 }
