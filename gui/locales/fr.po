@@ -745,7 +745,7 @@ msgstr "Jouer maintenant"
 #. Then how MAGPIE chose the move it played last.
 #: src/components/analysis.rs:267
 msgid "Its last move: {how}"
-msgstr "Son dernier coup : {how}"
+msgstr "Son dernier coup : {how}"
 
 #. the tab inferring what the opponent kept, from their last play.
 #: src/components/analysis.rs:281
@@ -3510,7 +3510,7 @@ msgstr "MAGPIE : {doing}, {clock}"
 msgid "MAGPIE is the computer's name: select another for yourself."
 msgstr "MAGPIE est le nom de l'ordinateur : choisissez-en un autre pour vous."
 
-#: src/components/new_game.rs:82 src/components/settings.rs:1615 src/state.rs:3103
+#: src/components/new_game.rs:82 src/components/settings.rs:1615 src/state.rs:3111
 msgid "The players need different names."
 msgstr "Les joueurs doivent avoir des noms différents."
 
@@ -3576,7 +3576,7 @@ msgstr "Avec pendule"
 
 #: src/components/new_game.rs:171 src/components/settings.rs:2065
 msgid "How long it searches for a move in an untimed game: a sim, longer late in the game, a pre-endgame and an endgame. MAGPIE chooses the rest by itself, such as a sim's plays and plies"
-msgstr "Combien de temps il cherche un coup dans une partie sans pendule : pour une simulation, plus longue tard dans la partie, une avant-fin et une fin de partie. MAGPIE choisit le reste lui-même, comme les coups et la profondeur d'une simulation"
+msgstr "Combien de temps il cherche un coup dans une partie sans pendule : pour une simulation, plus longue tard dans la partie, une avant-fin et une fin de partie. MAGPIE choisit le reste lui-même, comme les coups et la profondeur d'une simulation"
 
 #. a label, then a choice: "Same as Analysis settings" or "Custom settings".
 #: src/components/new_game.rs:173 src/components/new_game.rs:176
@@ -4136,7 +4136,7 @@ msgstr "{wins}V {ties}N {losses}D"
 #. a time in seconds, abbreviated: "2.5s".
 #. Seconds, as "48s".
 #. Seconds, as "4.2s".
-#: src/components/peg_progress.rs:164 src/folder_run.rs:177 src/play.rs:87 src/play.rs:154
+#: src/components/peg_progress.rs:164 src/folder_run.rs:177 src/play.rs:87 src/play.rs:157
 msgid "{seconds}s"
 msgstr "{seconds} s"
 
@@ -5930,35 +5930,35 @@ msgstr "Un joueur qui dépasse son temps à la pendule de ce nombre de minutes p
 
 #: src/components/settings.rs:1945
 msgid "MAGPIE infers your rack:"
-msgstr "MAGPIE infère votre tirage :"
+msgstr "MAGPIE infère votre tirage :"
 
 #: src/components/settings.rs:1946
 msgid "Whether MAGPIE's sims first infer the tiles you kept from your last play. Automatic: when that is likely to help and there is time for it"
-msgstr "Si les simulations de MAGPIE infèrent d'abord les lettres que vous avez gardées, d'après votre dernier coup. Automatique : quand cela a des chances d'aider et qu'il y a le temps"
+msgstr "Si les simulations de MAGPIE infèrent d'abord les lettres que vous avez gardées, d'après votre dernier coup. Automatique : quand cela a des chances d'aider et qu'il y a le temps"
 
 #: src/components/settings.rs:1951
 msgid "MAGPIE's belief network:"
-msgstr "Réseau de croyances de MAGPIE :"
+msgstr "Réseau de croyances de MAGPIE :"
 
 #: src/components/settings.rs:1952
-msgid "Whether a neural network trained by self-play guesses the tiles you kept, in the pre-endgame and, unless MAGPIE infers your rack is off, in sims. Automatic: in the games it fits (English, on the standard board)"
-msgstr "Si un réseau de neurones entraîné en jouant contre lui-même devine les lettres que vous avez gardées, dans l'avant-fin de partie et, sauf si « MAGPIE infère votre tirage » est sur Désactivé, dans les simulations. Automatique : dans les parties qui s'y prêtent (en anglais, sur la grille standard)"
+msgid "Whether a neural network trained by self-play guesses the tiles you kept, in the pre-endgame and, unless MAGPIE infers your rack is off, in sims. Automatic: in the games it fits (English, on the standard board), when the lexicon's data has the network"
+msgstr "Si un réseau de neurones entraîné en jouant contre lui-même devine les lettres que vous avez gardées, dans l'avant-fin de partie et, sauf si « MAGPIE infère votre tirage » est sur Désactivé, dans les simulations. Automatique : dans les parties qui s'y prêtent (en anglais, sur la grille standard), quand les données du dictionnaire contiennent le réseau"
 
 #: src/components/settings.rs:1957
 msgid "MAGPIE's opening book:"
-msgstr "Bibliothèque d'ouvertures de MAGPIE :"
+msgstr "Bibliothèque d'ouvertures de MAGPIE :"
 
 #: src/components/settings.rs:1958
 msgid "Whether MAGPIE plays a game's first move from the lexicon's opening book, when it is installed. Automatic: when Settings has opening books on"
-msgstr "Si MAGPIE tire le premier coup d'une partie de la bibliothèque d'ouvertures du dictionnaire, quand elle est installée. Automatique : quand les bibliothèques d'ouvertures sont activées dans les Paramètres"
+msgstr "Si MAGPIE tire le premier coup d'une partie de la bibliothèque d'ouvertures du dictionnaire, quand elle est installée. Automatique : quand les bibliothèques d'ouvertures sont activées dans les Paramètres"
 
 #: src/components/settings.rs:1963
 msgid "RLAMC in MAGPIE's sims:"
-msgstr "RLAMC dans les simulations de MAGPIE :"
+msgstr "RLAMC dans les simulations de MAGPIE :"
 
 #: src/components/settings.rs:1964
 msgid "Automatic: in the longer sims late in an untimed game; never on a clock. On: in every sim, each as long as a late one when untimed"
-msgstr "Automatique : dans les simulations plus longues, tard dans une partie sans pendule ; jamais avec pendule. Activé : dans toutes les simulations, qui durent sans pendule autant que les tardives"
+msgstr "Automatique : dans les simulations plus longues, tard dans une partie sans pendule ; jamais avec pendule. Activé : dans toutes les simulations, qui durent sans pendule autant que les tardives"
 
 #: src/components/settings.rs:1972
 msgid "MAGPIE's seconds a sim"
@@ -9052,49 +9052,53 @@ msgstr "son seul coup possible"
 msgid "sim of {plays} plays, {plies} plies deep"
 msgstr "simulation de {plays} coups sur {plies} tours"
 
-#: src/play.rs:143
+#: src/play.rs:144
+msgid "by static equity, before its sim had chosen"
+msgstr "d'après l'équité statique, avant que sa simulation ait choisi"
+
+#: src/play.rs:146
 msgid "by static equity, with no time to search"
 msgstr "d'après l'équité statique, faute de temps pour chercher"
 
-#: src/play.rs:149
+#: src/play.rs:152
 msgid "your rack guessed by the belief network"
 msgstr "votre tirage deviné par le réseau de croyances"
 
-#: src/play.rs:151
+#: src/play.rs:154
 msgid "your rack inferred"
 msgstr "votre tirage inféré"
 
 #. The name of the player against MAGPIE when they give none.
-#: src/play.rs:479
+#: src/play.rs:482
 msgid "You"
 msgstr "Vous"
 
-#: src/play.rs:484
+#: src/play.rs:487
 msgid "MAGPIE is the computer's name: choose another name for yourself."
 msgstr "MAGPIE est le nom de l'ordinateur : choisissez un autre nom pour vous."
 
-#: src/play.rs:561
+#: src/play.rs:564
 msgid "It's MAGPIE's turn."
 msgstr "C'est à MAGPIE de jouer."
 
 #. End is the key that goes to the current turn.
-#: src/play.rs:564
+#: src/play.rs:567
 msgid "Go to the current turn (End) to play."
 msgstr "Allez au tour actuel (End) pour jouer."
 
-#: src/play.rs:647
+#: src/play.rs:650
 msgid "MAGPIE challenged your play off. {warning}"
 msgstr "MAGPIE a contesté votre coup, qui a été annulé. {warning}"
 
-#: src/play.rs:755
+#: src/play.rs:758
 msgid "The time penalties weren't added: {error}"
 msgstr "Les pénalités de temps n'ont pas été ajoutées : {error}"
 
-#: src/play.rs:819
+#: src/play.rs:822
 msgid "{player} lost on time."
 msgstr "{player} a perdu au temps."
 
-#: src/play.rs:1050
+#: src/play.rs:1055
 msgid "MAGPIE couldn't find a move."
 msgstr "MAGPIE n'a trouvé aucun coup."
 
@@ -9432,7 +9436,7 @@ msgstr "Pas d'avant-fin de partie ici : il faut 1 à 7 lettres dans le sac."
 msgid "Nothing to infer here: no play before this turn kept tiles."
 msgstr "Rien à inférer ici : aucun coup avant ce tour n'a gardé de lettres."
 
-#: src/shortcuts.rs:635 src/state.rs:4296 src/state.rs:4620
+#: src/shortcuts.rs:635 src/state.rs:4304 src/state.rs:4628
 msgid "Cannot generate or add moves for an empty rack."
 msgstr "Impossible de générer ou d'ajouter des coups pour un tirage vide."
 
@@ -9675,45 +9679,45 @@ msgid "On"
 msgstr "Activé"
 
 #. What a sim's results show of each ply after a play.
-#: src/state.rs:1471
+#: src/state.rs:1479
 msgctxt "ply info"
 msgid "None"
 msgstr "Aucune"
 
-#: src/state.rs:1472
+#: src/state.rs:1480
 msgid "Mean scores"
 msgstr "Scores moyens"
 
-#: src/state.rs:1473
+#: src/state.rs:1481
 msgid "Mean scores and bingo %"
 msgstr "Scores moyens et % de scrabbles"
 
 #. The window's title: the two players' names.
-#: src/state.rs:1898
+#: src/state.rs:1906
 msgid "{player} vs. {opponent}"
 msgstr "{player} contre {opponent}"
 
-#: src/state.rs:2904
+#: src/state.rs:2912
 msgid "The opponent"
 msgstr "L'adversaire"
 
-#: src/state.rs:3185
+#: src/state.rs:3193
 msgid "Couldn't open the game left open last time: {error}."
 msgstr "Impossible d'ouvrir la partie laissée ouverte la dernière fois : {error}."
 
-#: src/state.rs:3217
+#: src/state.rs:3225
 msgid "That's several positions run together: the Import box takes one. Type the file's path here, or paste them into MAGPIEdx ▸ Open GCG…"
 msgstr "Ce sont plusieurs positions collées ensemble : le champ de chargement n'en accepte qu'une. Saisissez ici le chemin du fichier, ou collez-les dans MAGPIEdx ▸ Ouvrir un GCG…"
 
-#: src/state.rs:3226 src/state.rs:3315 src/state.rs:3344
+#: src/state.rs:3234 src/state.rs:3323 src/state.rs:3352
 msgid "The engine isn't ready yet. Try again in a moment."
 msgstr "Le moteur n'est pas encore prêt. Réessayez dans un instant."
 
-#: src/state.rs:3251
+#: src/state.rs:3259
 msgid "Couldn't import {source}: {error}"
 msgstr "Impossible d'importer {source} : {error}"
 
-#: src/state.rs:3357 src/state.rs:3359 src/state.rs:3423 src/state.rs:3435
+#: src/state.rs:3365 src/state.rs:3367 src/state.rs:3431 src/state.rs:3443
 msgid ""
 "Couldn't open these games:\n"
 "{list}"
@@ -9721,65 +9725,65 @@ msgstr ""
 "Impossible d'ouvrir ces parties :\n"
 "{list}"
 
-#: src/state.rs:3378
+#: src/state.rs:3386
 msgid "{path}: the file can't be read."
 msgstr "{path} : le fichier ne peut pas être lu."
 
-#: src/state.rs:3392
+#: src/state.rs:3400
 msgid "A game is loading or MAGPIE is choosing its move: drop the games again when it's done."
 msgstr "Une partie se charge ou MAGPIE choisit son coup : déposez de nouveau les parties quand ce sera fini."
 
 #. A file that didn't open, and why.
-#: src/state.rs:3492
+#: src/state.rs:3500
 msgid "{file}: {error}"
 msgstr "{file} : {error}"
 
-#: src/state.rs:4160
+#: src/state.rs:4168
 msgid "The engine stopped. It restarts when you next use it; your game is intact."
 msgstr "Le moteur s'est arrêté. Il redémarre à sa prochaine utilisation ; votre partie est intacte."
 
 #. {play} is the move as typed, as "8D QI".
-#: src/state.rs:4289
+#: src/state.rs:4297
 msgid "{play} isn't a move."
 msgstr "{play} n'est pas un coup."
 
-#: src/state.rs:4342
+#: src/state.rs:4350
 msgid "{play} isn't a move this rack can make."
 msgstr "{play} n'est pas un coup possible avec ce tirage."
 
-#: src/state.rs:4547
+#: src/state.rs:4555
 msgid "Type a move, or select one of the choices."
 msgstr "Saisissez un coup, ou sélectionnez l'un des choix."
 
-#: src/state.rs:4636
+#: src/state.rs:4644
 msgid "There is no play with this rack."
 msgstr "Aucun coup possible avec ce tirage."
 
-#: src/state.rs:4702
+#: src/state.rs:4710
 msgid "The play wasn't challenged off: {error}"
 msgstr "Le coup n'a pas été annulé après contestation : {error}"
 
-#: src/state.rs:4716
+#: src/state.rs:4724
 msgid "The challenge bonus wasn't added: {error}"
 msgstr "Le bonus de contestation n'a pas été ajouté : {error}"
 
-#: src/state.rs:4734
+#: src/state.rs:4742
 msgid "The game wasn't ended: {error}"
 msgstr "La partie n'a pas été terminée : {error}"
 
-#: src/state.rs:4783
+#: src/state.rs:4791
 msgid "The other player is already {other}: the players need different names."
 msgstr "L'autre joueur s'appelle déjà {other} : les joueurs doivent avoir des noms différents."
 
-#: src/state.rs:4963
+#: src/state.rs:4971
 msgid "Alphabetical"
 msgstr "Alphabétique"
 
-#: src/state.rs:4964
+#: src/state.rs:4972
 msgid "Vowels, then consonants"
 msgstr "Voyelles, puis consonnes"
 
-#: src/state.rs:4965
+#: src/state.rs:4973
 msgid "Consonants, then vowels"
 msgstr "Consonnes, puis voyelles"
 
@@ -10013,6 +10017,9 @@ msgstr[1] "{n} lettres ({words})"
 #: src/words.rs:367
 msgid "Look up {word}"
 msgstr "Rechercher {word}"
+
+#~ msgid "Whether a neural network trained by self-play guesses the tiles you kept, in the pre-endgame and, unless MAGPIE infers your rack is off, in sims. Automatic: in the games it fits (English, on the standard board)"
+#~ msgstr "Si un réseau de neurones entraîné en jouant contre lui-même devine les lettres que vous avez gardées, dans l'avant-fin de partie et, sauf si « MAGPIE infère votre tirage » est sur Désactivé, dans les simulations. Automatique : dans les parties qui s'y prêtent (en anglais, sur la grille standard)"
 
 #~ msgid "MAGPIE's sims always take the Simulation settings (plies, plays, inference, ...). This sets their method and, untimed, how long it searches."
 #~ msgstr "Les simulations de MAGPIE suivent toujours les paramètres de Simulation (profondeur, coups, inférence, ...). Ceci règle leur méthode et, sans pendule, leur durée de recherche."

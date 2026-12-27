@@ -1236,7 +1236,7 @@ impl AutoSwitch {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 22;
+pub const SETTINGS_VERSION: u32 = 23;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -1425,6 +1425,14 @@ impl Settings {
                 self.magpie_search.method = self.magpie_search.method.with_lamc();
             }
             self.use_method(SimMethod::Mc);
+        }
+        // MAGPIE's own search lost its choice of a sim method: RLAMC in
+        // every sim is a switch now.
+        if self.version < 23 && self.magpie_search.method == SimPlan::Rlamc {
+            self.magpie_search.set_late(true);
+            if self.magpie_own_search {
+                self.magpie_rlamc = AutoSwitch::On;
+            }
         }
         self.version = SETTINGS_VERSION;
         self
@@ -5253,6 +5261,23 @@ mod tests {
         let options = settings.magpie_options(11, false);
         assert_eq!(options["pcrlamc"], "false");
         assert_eq!(options["pcinfer"], "true");
+    }
+
+    /// RLAMC throughout, which MAGPIE's own search could have, becomes the
+    /// switch, and searches as it did.
+    #[test]
+    fn rlamc_throughout_becomes_a_switch() {
+        let mut settings = Settings {
+            version: 22,
+            magpie_own_search: true,
+            ..Settings::default()
+        };
+        settings.magpie_search.method = SimPlan::Rlamc;
+        let before = settings.magpie_turn_search();
+        let settings = settings.upgraded();
+        assert_eq!(settings.magpie_search.method, SimPlan::McThenRlamc);
+        assert_eq!(settings.magpie_rlamc, AutoSwitch::On);
+        assert_eq!(settings.magpie_turn_search(), before);
     }
 
     #[test]

@@ -661,12 +661,12 @@ hij kan hebben gehad waarvoor zijn zet een redelijke keuze was.
   te trekken, dus een goede inschatting maakt simulaties nauwkeuriger.
 - **Schat in met het belief-netwerk** (Instellingen ▸ Inschatting, of de
   schakelaar **Belief-netwerk** van het tabblad; eerst uit) schat met
-  Zeroberry's belief-netwerk, een C-port van het netwerk van int3/zeroberry
-  door Jez Ng (gewichten MIT), in plaats van met MAGPIE's eigen inschatting.
-  De gewichten zijn alleen voor NWL23, en komen mee met de gegevens van de
-  woordenlijst zodra een gegevensversie ze heeft; tot dan is het vakje grijs
-  en staat erbij waarom. Een label naast de zet zegt waar de schatting vandaan
-  komt, en waarom het netwerk niet is gebruikt terwijl het aan stond.
+  Zeroberry's belief-netwerk, een C-port van het netwerk van int3/zeroberry door
+  Jez Ng (gewichten MIT), in plaats van met MAGPIE's eigen inschatting. De
+  gewichten, van NWL23, komen mee met de gegevens van een Engelse woordenlijst;
+  in een partij zonder die gewichten is het vakje grijs en staat erbij waarom.
+  Een label naast de zet zegt waar de schatting vandaan komt, en waarom het
+  netwerk niet is gebruikt terwijl het aan stond.
 - Na een teruggenomen foutief woord noemt het tabblad het woord en de getoonde
   letters die de tegenstander nog heeft, getekend als stenen; de plankjes
   tonen die letters als volle stenen en de geschatte als gewone letters.
@@ -877,8 +877,9 @@ leeg is.
 - **Het beslist zelf hoe het zoekt,** op basis van het zakje, de stand en de
   tijd die het heeft: hoeveel zetten het simuleert en hoe diep, of het je
   plankje inschat, enzovoort. Instellingen ▸ Simulatie verandert niet hoe het
-  speelt, behalve de gewichten van winkans en puntenverschil, en Instellingen ▸
-  Inschatting ook niet, behalve de marge.
+  speelt, behalve de gewichten en de schaal van het puntenverschil van de
+  gecombineerde waarde, en Instellingen ▸ Inschatting ook niet, behalve de
+  marge.
 - **Wat je kunt kiezen** (Instellingen ▸ Analyse ▸ Spelen tegen MAGPIE) is of
   het je plankje inschat, daarvoor het belief-netwerk gebruikt, uit het
   openingsboek speelt en RLAMC in zijn simulaties gebruikt. Elk staat op

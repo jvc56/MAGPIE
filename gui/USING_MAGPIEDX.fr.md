@@ -321,7 +321,7 @@ les mêmes réglages qu'Analyser la partie (Paramètres ▸ Analyse). Voir
    avec un temps différent**, un temps différent pour MAGPIE, pour avantager
    l'un des deux camps), et un incrément facultatif. Voir [Pendules](#pendules).
    **MAGPIE utilise** indique combien de temps il cherche ses coups dans une
-   partie sans pendule : autant que dans vos réglages d'analyse, ou selon des
+   partie sans pendule : autant que dans vos réglages d'analyse, ou selon des
    réglages personnalisés, affichés là.
 3. MAGPIE vous distribue votre tirage. Posez votre coup sur la grille et
    appuyez sur Ctrl+Enter (ou Enter, puis de nouveau Enter). Pour changer des
@@ -628,7 +628,7 @@ meilleures performances sur des positions variées.
   stabiliser : dans l'onglet Simulation, donnez-lui une limite de quelques
   minutes, ou aucune. Analyser la partie a pour lui une limite de temps plus
   longue, qui lui est propre.
-- **Analyser la partie** a sa propre méthode (Paramètres ▸ Analyse) : au départ
+- **Analyser la partie** a sa propre méthode (Paramètres ▸ Analyse) : au départ
   MC, puis RLAMC tard dans la partie. **MAGPIE**, quand vous jouez contre lui,
   choisit lui-même entre MC et LAMC. Voir [Jouer contre
   MAGPIE](#jouer-contre-magpie-1).
@@ -655,11 +655,10 @@ lesquels son coup était un choix raisonnable.
   l'interrupteur **Réseau de croyances** de l'onglet ; désactivé au départ)
   estime avec le réseau de croyances de Zeroberry, un portage en C du réseau
   d'int3/zeroberry par Jez Ng (poids sous licence MIT), au lieu de l'inférence
-  propre de MAGPIE. Ses poids sont pour NWL23 seulement, et viennent avec les
-  données du dictionnaire dès qu'une version des données les contient ; d'ici
-  là, la case est grisée et dit pourquoi. Une étiquette à côté du coup indique
-  qui a fait l'estimation, et pourquoi le réseau n'a pas été utilisé alors
-  qu'il était activé.
+  propre de MAGPIE. Ses poids, issus de NWL23, viennent avec les données d'un
+  dictionnaire anglais ; dans une partie où ils manquent, la case est grisée et
+  dit pourquoi. Une étiquette à côté du coup indique qui a fait l'estimation, et
+  pourquoi le réseau n'a pas été utilisé alors qu'il était activé.
 - Après un mot non admis repris, l'onglet le nomme et montre les lettres qu'il
   a révélées et que l'adversaire a encore, dessinées en jetons ; les tirages
   affichent ces lettres en jetons pleins et celles qui sont supposées en
@@ -857,10 +856,10 @@ résout l'avant-fin de partie quand il en reste de 1 à 4, et résout la fin de
 partie une fois le sac vide.
 
 - **Il décide lui-même comment chercher,** d'après le sac, le score et le temps
-  dont il dispose : combien de coups simuler et à quelle profondeur, s'il faut
+  dont il dispose : combien de coups simuler et à quelle profondeur, s'il faut
   inférer votre tirage, etc. Paramètres ▸ Simulation ne change pas sa façon de
-  jouer, sauf les poids du % de victoire et de l'écart, ni Paramètres ▸
-  Inférence, sauf la marge.
+  jouer, sauf les poids et l'échelle de l'écart de l'utilité combinée, ni
+  Paramètres ▸ Inférence, sauf la marge.
 - **Ce que vous pouvez choisir** (Paramètres ▸ Analyse ▸ Jouer contre MAGPIE),
   c'est s'il infère votre tirage, s'il se sert pour cela du réseau de croyances,
   s'il joue d'après la bibliothèque d'ouvertures et s'il utilise RLAMC dans ses
@@ -869,7 +868,7 @@ partie une fois le sac vide.
 - **Sans pendule**, chaque recherche dure aussi longtemps que celles d'Analyser
   la partie (Paramètres ▸ Analyse). **MAGPIE cherche ses coups ▸ Réglages
   personnalisés** lui donne ses propres durées. Tard dans la partie, les
-  simulations de MAGPIE durent plus longtemps : quand la méthode d'Analyser la
+  simulations de MAGPIE durent plus longtemps : quand la méthode d'Analyser la
   partie passe à RLAMC, ou selon les réglages personnalisés. Elles utilisent
   alors RLAMC s'il est sur Automatique. S'il est sur Activé, toutes les
   simulations l'utilisent et durent aussi longtemps.

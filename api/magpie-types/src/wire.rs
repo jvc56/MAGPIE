@@ -172,7 +172,7 @@ pub enum Request {
         /// notation.
         #[serde(rename = "move", default, skip_serializing_if = "Option::is_none")]
         announced: Option<String>,
-        /// A chosen play's: the chooser's clock, in whole seconds.
+        /// A chosen play's: the chooser's clock, in seconds.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         clock_used: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -140,6 +140,9 @@ pub fn describe_report(report: &ChooseReport) -> String {
                 said.push("LAMC".to_string());
             }
         }
+        _ if report.plays > 0 => {
+            said.push(tr!("by static equity, before its sim had chosen").to_string());
+        }
         _ => said.push(tr!("by static equity, with no time to search").to_string()),
     }
     let searched = report.search == "peg" || (report.search == "sim" && report.plays > 0);
@@ -880,6 +883,8 @@ impl AppState {
             if let Ok(distribution) = distribution {
                 self.distribution.set(Some(distribution));
             }
+            // Its clock has started since.
+            let session = self.session().unwrap_or(session);
             self.computer_search(record, session);
         });
     }
@@ -1098,6 +1103,17 @@ mod tests {
             ..ChooseReport::default()
         };
         assert_eq!(describe_report(&only_play), "its only legal play, 0.0s");
+        let cut_short = ChooseReport {
+            search: "static".into(),
+            seconds: 5.6,
+            inferred: true,
+            plays: 15,
+            ..ChooseReport::default()
+        };
+        assert_eq!(
+            describe_report(&cut_short),
+            "by static equity, before its sim had chosen, 5.6s"
+        );
     }
 
     /// The chooser is told of a little less time than MAGPIE has, never of

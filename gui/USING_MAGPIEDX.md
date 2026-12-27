@@ -584,14 +584,13 @@ play was a reasonable choice.
   can be turned off, and the tab then shows only its Infer button.
 - Sims use the inference to draw the opponent's racks, so inferring well
   makes sims more accurate.
-- **Infer with the belief network** (Settings ▸ Inference, or the tab's
-  **Belief network** switch; off at first) guesses with Zeroberry's belief
-  network, a C port of int3/zeroberry's network by Jez Ng (weights MIT),
-  instead of MAGPIE's own inference. Its weights are for NWL23 only, and
-  come with the lexicon data once a data release has them; until then the
-  box is greyed out and says why. A label
-  beside the play says which made the guess, and why the network wasn't
-  used when it was on.
+- **Infer with the belief network** (Settings ▸ Inference, or the tab's **Belief
+  network** switch; off at first) guesses with Zeroberry's belief network, a C
+  port of int3/zeroberry's network by Jez Ng (weights MIT), instead of MAGPIE's
+  own inference. Its weights, from NWL23, come with an English lexicon's data;
+  in a game without them the box is greyed out and says why. A label beside the
+  play says which made the guess, and why the network wasn't used when it was
+  on.
 - After a phony taken back, the tab names it and the tiles it showed that
   the opponent still holds, drawn as tiles; the racks list those tiles
   solid and the guessed ones as plain letters. Right after the phony,
@@ -770,11 +769,11 @@ that it sims while the bag has more than 4 tiles (often inferring your rack
 from your last play first), solves the pre-endgame with 1 to 4, and solves
 the endgame once the bag is empty.
 
-- **It decides how to search by itself,** from the bag, the score and the
-  time it has: how many plays to sim and how deep, whether to infer your
-  rack, and so on. Settings ▸ Simulation doesn't change how it plays, but
-  for the win % and spread weights, nor does Settings ▸ Inference, but for
-  the margin.
+- **It decides how to search by itself,** from the bag, the score and the time
+  it has: how many plays to sim and how deep, whether to infer your rack, and so
+  on. Settings ▸ Simulation doesn't change how it plays, but for the blended
+  utility's weights and spread scale, nor does Settings ▸ Inference, but for the
+  margin.
 - **What you can choose** (Settings ▸ Analysis ▸ Playing against MAGPIE) is
   whether it infers your rack, uses the belief network for that, plays from the
   opening book, and uses RLAMC in its sims. Each is **Automatic**, **On** or

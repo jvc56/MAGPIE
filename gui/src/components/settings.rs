@@ -1949,7 +1949,7 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
         }
         AutoSwitchSetting {
             label: tr!("MAGPIE's belief network:"),
-            title: tr!("Whether a neural network trained by self-play guesses the tiles you kept, in the pre-endgame and, unless MAGPIE infers your rack is off, in sims. Automatic: in the games it fits (English, on the standard board)"),
+            title: tr!("Whether a neural network trained by self-play guesses the tiles you kept, in the pre-endgame and, unless MAGPIE infers your rack is off, in sims. Automatic: in the games it fits (English, on the standard board), when the lexicon's data has the network"),
             value: current.magpie_belief,
             onchange: move |value| settings.write().magpie_belief = value,
         }

@@ -639,10 +639,10 @@ mieć, dla którego jego ruch był rozsądnym wyborem.
 - **Wnioskuj siecią przekonań** (Ustawienia ▸ Wnioskowanie albo przełącznik
   **Sieć przekonań** na karcie; początkowo wyłączone) zgaduje siecią przekonań
   Zeroberry, portem w C sieci int3/zeroberry autorstwa Jeza Nga (wagi na
-  licencji MIT), zamiast własnym wnioskowaniem MAGPIE. Jej wagi są tylko dla
-  NWL23 i przychodzą z danymi słownika, gdy zawiera je wydanie danych; do tego
-  czasu pole jest wyszarzone i podaje powód. Etykieta obok ruchu mówi, skąd
-  pochodzi oszacowanie i dlaczego sieć nie została użyta, choć była włączona.
+  licencji MIT), zamiast własnym wnioskowaniem MAGPIE. Jej wagi, z NWL23,
+  przychodzą z danymi angielskiego słownika; w partii bez nich pole jest
+  wyszarzone i podaje powód. Etykieta obok ruchu mówi, skąd pochodzi oszacowanie
+  i dlaczego sieć nie została użyta, choć była włączona.
 - Po cofniętym kicie karta podaje go oraz pokazane przez niego płytki, które
   przeciwnik nadal ma, narysowane jako płytki; stojaki pokazują te płytki jako
   pełne, a zgadywane jako same litery. Zaraz po kicie nic nie jest zgadywane o
@@ -845,9 +845,9 @@ o Twoim stojaku z Twojego ostatniego ruchu), rozwiązuje przedkońcówkę, gdy
 zostało ich od 1 do 4, i rozwiązuje końcówkę, gdy worek jest pusty.
 
 - **Samodzielnie decyduje, jak szukać,** na podstawie worka, wyniku i czasu,
-  który ma: ile ruchów symulować i jak głęboko, czy wnioskować o Twoim stojaku
-  i tak dalej. Ustawienia ▸ Symulacja nie zmieniają jego gry, poza wagami
-  szansy na wygraną i różnicy punktów, a Ustawienia ▸ Wnioskowanie – poza
+  który ma: ile ruchów symulować i jak głęboko, czy wnioskować o Twoim stojaku i
+  tak dalej. Ustawienia ▸ Symulacja nie zmieniają jego gry, poza wagami i skalą
+  różnicy punktów użyteczności łącznej, a Ustawienia ▸ Wnioskowanie – poza
   marginesem.
 - **Możesz wybrać** (Ustawienia ▸ Analiza ▸ Gra z MAGPIE), czy wnioskuje o Twoim
   stojaku, czy używa do tego sieci przekonań, czy gra z księgi otwarć i czy

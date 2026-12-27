@@ -669,15 +669,14 @@ tenir per als quals la seva jugada era una elecció raonable.
 - Les simulacions fan servir la deducció per treure els faristols del
   contrincant, així que una bona deducció fa les simulacions més
   precises.
-- **Dedueix amb la xarxa de creences** (Configuració ▸ Deducció, o
-  l'interruptor **Xarxa de creences** de la pestanya; desactivat d'entrada)
-  estima amb la xarxa de creences de Zeroberry, una versió en C de la xarxa
-  d'int3/zeroberry de Jez Ng (pesos amb llicència MIT), en lloc de la deducció
-  pròpia de MAGPIE. Els pesos són només per a NWL23, i arriben amb les dades
-  del diccionari quan una versió de les dades els té; fins aleshores la
-  casella és grisa i diu per què. Una etiqueta al costat de la jugada diu qui
-  ha fet l'estimació, i per què no s'ha fet servir la xarxa quan estava
-  activada.
+- **Dedueix amb la xarxa de creences** (Configuració ▸ Deducció, o l'interruptor
+  **Xarxa de creences** de la pestanya; desactivat d'entrada) estima amb la
+  xarxa de creences de Zeroberry, una versió en C de la xarxa d'int3/zeroberry
+  de Jez Ng (pesos amb llicència MIT), en lloc de la deducció pròpia de MAGPIE.
+  Els pesos, de NWL23, arriben amb les dades d'un diccionari anglès; en una
+  partida sense ells la casella és grisa i diu per què. Una etiqueta al costat
+  de la jugada diu qui ha fet l'estimació, i per què no s'ha fet servir la xarxa
+  quan estava activada.
 - Després d'un mot no vàlid retirat, la pestanya l'anomena i mostra les fitxes
   que ha ensenyat i que el contrincant encara té, dibuixades com a fitxes; els
   faristols posen aquestes fitxes plenes i les estimades com a lletres soles.
@@ -884,11 +883,11 @@ Després, simula mentre el sac té més de 4 fitxes (sovint dedueix primer el te
 faristol a partir de la teva última jugada), resol el prefinal quan en queden
 d'1 a 4, i resol el final un cop el sac és buit.
 
-- **Decideix tot sol com cerca,** segons el sac, la puntuació i el temps que
-  té: quantes jugades simula i amb quina profunditat, si dedueix el teu
-  faristol, etcètera. Configuració ▸ Simulació no canvia com juga, tret dels
-  pesos del % de victòria i de la diferència, i Configuració ▸ Deducció tampoc,
-  tret del marge.
+- **Decideix tot sol com cerca,** segons el sac, la puntuació i el temps que té:
+  quantes jugades simula i amb quina profunditat, si dedueix el teu faristol,
+  etcètera. Configuració ▸ Simulació no canvia com juga, tret dels pesos i de
+  l'escala de la diferència de la utilitat combinada, i Configuració ▸ Deducció
+  tampoc, tret del marge.
 - **El que pots triar** (Configuració ▸ Anàlisi ▸ Jugar contra MAGPIE) és si
   dedueix el teu faristol, si ho fa amb la xarxa de creences, si juga segons el
   llibre d'obertures i si fa servir RLAMC a les seves simulacions. Cada opció és

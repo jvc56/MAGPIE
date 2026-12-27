@@ -2981,8 +2981,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   // here and joined once the sim is set up.
   bool moves_valid = played_move_is_safe(played);
   // The play a challenge decision is about, as a play's "ucgi" field gives
-  // it, and a chooser's clock: the seconds it has used of its total, both
-  // whole.
+  // it, and a chooser's clock: the seconds it has used of its total.
   const char *announced = string_or_empty(request, "move");
   const double clock_used = json_get_double_or(request, "clockUsed", -1.0);
   const double clock_total = json_get_double_or(request, "clockTotal", -1.0);

@@ -675,10 +675,10 @@ gehabt haben könnte und für das sein Zug eine vernünftige Wahl war.
   Schalter **Belief-Netz** des Tabs; anfangs aus) schätzt mit Zeroberrys
   Belief-Netz, einer C-Portierung des Netzes von int3/zeroberry von Jez Ng
   (Gewichte unter MIT-Lizenz), statt mit MAGPIEs eigenem Rückschluss. Seine
-  Gewichte gelten nur für NWL23 und kommen mit den Daten der Wortliste, sobald
-  eine Datenversion sie enthält; bis dahin ist das Kästchen ausgegraut und
-  sagt, warum. Ein Hinweis neben dem Zug sagt, woher die Schätzung stammt, und
-  warum das Netz nicht verwendet wurde, obwohl es eingeschaltet war.
+  Gewichte, aus NWL23, kommen mit den Daten einer englischen Wortliste; in einer
+  Partie ohne sie ist das Kästchen ausgegraut und sagt, warum. Ein Hinweis neben
+  dem Zug sagt, woher die Schätzung stammt, und warum das Netz nicht verwendet
+  wurde, obwohl es eingeschaltet war.
 - Nach einem zurückgenommenen ungültigen Wort nennt der Tab das Wort und die
   gezeigten Steine, die der Gegner noch hat, als Steine gezeichnet; die
   Bänkchen zeigen diese Steine voll und die geschätzten als einfache
@@ -888,11 +888,11 @@ ist. Danach simuliert es, solange mehr als 4 Steine im Säckchen sind (oft
 erschließt es vorher aus deinem letzten Zug dein Bänkchen), löst mit 1 bis 4
 Steinen das Vorendspiel und löst das Endspiel, sobald das Säckchen leer ist.
 
-- **Es entscheidet selbst, wie es sucht,** nach dem Säckchen, dem Punktstand
-  und der Zeit, die es hat: wie viele Züge es wie tief simuliert, ob es dein
+- **Es entscheidet selbst, wie es sucht,** nach dem Säckchen, dem Punktstand und
+  der Zeit, die es hat: wie viele Züge es wie tief simuliert, ob es dein
   Bänkchen erschließt und so weiter. Einstellungen ▸ Simulation ändert nicht,
-  wie es spielt, bis auf die Gewichte für Gewinnchance und Differenz, und
-  Einstellungen ▸ Rückschluss auch nicht, bis auf die Spanne.
+  wie es spielt, bis auf die Gewichte und die Skala der Differenz des
+  Gesamtnutzens, und Einstellungen ▸ Rückschluss auch nicht, bis auf die Spanne.
 - **Was du wählen kannst** (Einstellungen ▸ Analyse ▸ Gegen MAGPIE spielen): ob
   es dein Bänkchen erschließt, dafür das Belief-Netz verwendet, aus dem
   Eröffnungsbuch legt und in seinen Simulationen RLAMC verwendet. Jedes davon

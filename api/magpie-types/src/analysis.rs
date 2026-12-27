@@ -281,8 +281,8 @@ pub struct InferParams {
 /// A play chosen as the play chooser chooses one in a game: a sim while
 /// the bag is large, the pre-endgame solve while it is small and the
 /// endgame solve once it is empty. How each searches is up to the chooser,
-/// but where its own settings (`pcrlamc` and the like) in `options` say. One
-/// left out keeps the value the engine had last.
+/// but where its own settings (`pcrlamc` and the like) in `options` say. Give
+/// each every time: one left out isn't reset.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChooseParams {
