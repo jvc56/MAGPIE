@@ -152,6 +152,12 @@ async fn live_game_plays_turns() {
 }
 
 #[wasm_bindgen_test]
+async fn phonies_are_judged() {
+    let _turn = one_at_a_time().lock().await;
+    suite::phonies_are_judged(&engine().await, &Browser).await;
+}
+
+#[wasm_bindgen_test]
 async fn share_links_round_trip() {
     let _turn = one_at_a_time().lock().await;
     suite::share_links_round_trip(&engine().await, &success_gcg().await).await;

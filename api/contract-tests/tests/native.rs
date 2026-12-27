@@ -276,6 +276,11 @@ fn live_game_plays_turns() {
 }
 
 #[test]
+fn phonies_are_judged() {
+    block_on(suite::phonies_are_judged(&engine(), &Native));
+}
+
+#[test]
 fn live_phony_comes_off() {
     block_on(suite::live_phony_comes_off(&engine()));
 }

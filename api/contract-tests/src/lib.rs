@@ -5,7 +5,8 @@
 //! testdata/gcgs/success.gcg where it needs one.
 
 use magpie_client::types::{
-    move_key, read_shared_link, AnalysisEvent, AnalysisRequest, BoardLayout, Bonus, ChallengeRule,
+    move_key, read_shared_link, AnalysisEvent, AnalysisRequest, BoardLayout, Bonus,
+    ChallengeParams, ChallengeRule,
     ChooseClock, ChooseParams, ChosenMove, EndgameParams, EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams,
     InferenceSource, LayoutInfo, MoveKind, PegParams, ShareKind, SharedLink, SimParams,
 };
@@ -807,6 +808,33 @@ pub async fn live_game_plays_turns(engine: &Engine, platform: &impl Platform) {
         .unwrap()
         .record;
     assert!(challenged.event_count() >= 2);
+}
+
+/// Whether MAGPIE challenges a phony goes by its own rack: one that gives
+/// it a bingo stands, one that gives it nothing comes off.
+pub async fn phonies_are_judged(engine: &Engine, platform: &impl Platform) {
+    let record = engine.new_game("CSW21", ["Me", "MAGPIE"]).await.unwrap();
+    for (rack, challenged) in [("AEINRST", false), ("CDLNOUV", true)] {
+        let request = AnalysisRequest::Challenge(ChallengeParams {
+            mv: "8d.TWAIE".into(),
+            clock: Some(ChooseClock {
+                used: 140.0,
+                total: 180.0,
+                increment: 0,
+            }),
+            rack: Some("AEIRSTW".into()),
+            challenger_rack: Some(rack.into()),
+            ..ChallengeParams::default()
+        });
+        let handle = engine.analyze(&record, 0, &request);
+        let events = collect_until_final(platform, handle.events(), 60).await;
+        let Some(AnalysisEvent::Finished(result)) = events.last() else {
+            panic!("{events:?}");
+        };
+        let verdict = result.snapshot.verdict.unwrap();
+        assert!(verdict.phony);
+        assert_eq!(verdict.challenge, challenged, "with {rack}");
+    }
 }
 
 /// A phony played live in a game against MAGPIE, after both players have

@@ -322,10 +322,19 @@ pub struct ChallengeParams {
     /// The play, in the engine's notation (its `ucgi`).
     #[serde(rename = "move")]
     pub mv: String,
-    /// At most this many seconds; 0 for the chooser's default (5).
+    /// At most this many seconds, when there is no clock; 0 for the
+    /// chooser's default (5).
     pub seconds: u64,
+    /// The challenger's clock, as it runs while they decide: they take a
+    /// small share of what is left, 5 seconds at most.
+    #[serde(default)]
+    pub clock: Option<ChooseClock>,
     /// The rack of the player who announces it; `None` uses the record's.
     pub rack: Option<String>,
+    /// The challenger's own rack, which the game is worth to them by.
+    /// Without it they can't judge a phony, and challenge every one.
+    #[serde(default)]
+    pub challenger_rack: Option<String>,
     #[serde(default)]
     pub options: EngineOptions,
 }

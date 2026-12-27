@@ -225,6 +225,10 @@ pub struct GameClock {
     /// game's first turn, nor in a game reopened until it goes on.
     #[serde(skip)]
     pub since_ms: Option<f64>,
+    /// When the player on turn ended theirs, while the other decides whether
+    /// to challenge the play, on their own time.
+    #[serde(skip)]
+    pub handed_ms: Option<f64>,
 }
 
 /// A clock's minutes: one time for both seats, as clocks were saved
@@ -253,6 +257,7 @@ impl GameClock {
             increment: 0,
             used: [0.0; 2],
             since_ms: None,
+            handed_ms: None,
         }
     }
 
@@ -278,20 +283,31 @@ impl GameClock {
     /// The seconds `player` has left at `now_ms`, below zero in overtime:
     /// `on_turn`'s clock is running.
     pub fn remaining(&self, player: usize, on_turn: usize, now_ms: f64) -> f64 {
-        let running = match self.since_ms {
-            Some(since) if player == on_turn => ((now_ms - since) / 1000.0).max(0.0),
+        let running = match (self.since_ms, self.handed_ms) {
+            (Some(since), handed) if player == on_turn => handed.unwrap_or(now_ms) - since,
+            (Some(_), Some(handed)) if player + on_turn == 1 => now_ms - handed,
             _ => 0.0,
         };
+        let running = (running / 1000.0).max(0.0);
         self.minutes[player.min(1)] * 60.0 - self.used[player.min(1)] - running
     }
 
-    /// `player`'s clock as the play chooser is told of it on their turn: up
+    /// Whose clock runs on `on_turn`'s turn, if any does.
+    pub fn running(&self, on_turn: usize) -> Option<usize> {
+        self.since_ms?;
+        Some(match self.handed_ms {
+            Some(_) => 1 - on_turn.min(1),
+            None => on_turn,
+        })
+    }
+
+    /// `player`'s clock on `on_turn`'s turn, as the play chooser is told of it: up
     /// to a second less than they have, for what the app itself takes, but
     /// never none while they have some, which to the chooser is overtime,
     /// with a whole period of it to spend. With more time left than the game
     /// began with, from increments, they have had that much.
-    fn for_chooser(&self, player: usize, now_ms: f64) -> ChooseClock {
-        let left = self.remaining(player, player, now_ms);
+    fn for_chooser(&self, player: usize, on_turn: usize, now_ms: f64) -> ChooseClock {
+        let left = self.remaining(player, on_turn, now_ms);
         let told = if left > 0.0 {
             (left - 1.0).max(left / 2.0)
         } else {
@@ -330,15 +346,16 @@ impl GameClock {
             self.used[player.min(1)] -= f64::from(self.increment);
         }
         self.since_ms = Some(at_ms);
+        self.handed_ms = None;
     }
 
-    /// Stops the clocks with `player`'s turn ended at `at_ms`, with no
-    /// increment: the game is over.
-    fn stop(&mut self, player: usize, at_ms: f64) {
-        if let Some(since) = self.since_ms {
-            self.used[player.min(1)] += ((at_ms - since) / 1000.0).max(0.0);
-        }
+    /// Stops the clocks at `at_ms`, on `on_turn`'s turn, with no increment:
+    /// the game is over.
+    fn stop(&mut self, on_turn: usize, at_ms: f64) {
+        let left = [0, 1].map(|player| self.remaining(player, on_turn, at_ms));
+        self.used = [0, 1].map(|player| self.minutes[player] * 60.0 - left[player]);
         self.since_ms = None;
+        self.handed_ms = None;
     }
 }
 
@@ -554,6 +571,10 @@ impl AppState {
         let Some(session) = self.session() else {
             return;
         };
+        if *self.busy.peek() {
+            // MAGPIE is deciding whether to challenge the play just made.
+            return;
+        }
         if !self.human_to_move() {
             let at_end = self
                 .record
@@ -590,16 +611,32 @@ impl AppState {
         let Ok(position) = record.position(at) else {
             return;
         };
+        // MAGPIE decides on its own time, by its own rack and settings.
+        self.hand_over(Some(ended_ms));
+        let clock = self.session().and_then(|now| now.clock).map(|clock| {
+            let now = crate::platform::now_ms();
+            clock.for_chooser(session.computer(), session.human, now)
+        });
         let request = AnalysisRequest::Challenge(ChallengeParams {
             mv: mv.clone(),
             seconds: 0,
+            clock,
             rack: Some(position.rack_text(session.human)),
-            options: Default::default(),
+            challenger_rack: Some(position.rack_text(session.computer())),
+            options: self
+                .settings
+                .peek()
+                .magpie_options(u32::MAX, clock.is_some()),
         });
         self.stop_analysis();
         self.busy.set(true);
+        // Judging a phony takes seconds: MAGPIE is seen to think, as it is
+        // after a valid play.
+        self.thinking.set(true);
         spawn_forever(async move {
-            let handle = engine.analyze(&record, at, &request);
+            let handle = std::rc::Rc::new(engine.analyze(&record, at, &request));
+            // Stop playing stops it.
+            self.magpie_search.set(Some(handle.clone()));
             let events = handle.events();
             let mut verdict = None;
             while let Ok(event) = events.recv().await {
@@ -611,13 +648,30 @@ impl AppState {
                 }
             }
             self.busy.set(false);
+            self.thinking.set(false);
+            if self
+                .magpie_search
+                .peek()
+                .as_ref()
+                .is_some_and(|each| std::rc::Rc::ptr_eq(each, &handle))
+            {
+                self.magpie_search.set(None);
+            }
             // A play that isn't a move goes in as it is, and says so; a
             // failed decision challenges a phony, as MAGPIE otherwise does.
             let unchallenged = verdict.is_some_and(|verdict| verdict.phony && !verdict.challenge);
-            let still_this_game = self.session().is_some_and(|now| now.same_game(&session))
-                && self.record.read().as_ref() == Some(&record);
-            if still_this_game {
+            if self.still_at(&session, &record) {
                 self.live_move(session.human, mv, unchallenged, ended_ms);
+            }
+        });
+    }
+
+    /// Runs the clock of the player not on turn from `at_ms`, or (`None`) the
+    /// player on turn's again.
+    fn hand_over(mut self, at_ms: Option<f64>) {
+        self.play.with_mut(|play| {
+            if let Some(clock) = play.as_mut().and_then(|play| play.clock.as_mut()) {
+                clock.handed_ms = at_ms;
             }
         });
     }
@@ -654,7 +708,12 @@ impl AppState {
                     self.play.with_mut(|play| {
                         if let Some(clock) = play.as_mut().and_then(|play| play.clock.as_mut()) {
                             if ended {
-                                clock.stop(player, ended_ms);
+                                // MAGPIE's time to decide counts too.
+                                let at_ms = match clock.handed_ms {
+                                    Some(_) => crate::platform::now_ms(),
+                                    None => ended_ms,
+                                };
+                                clock.stop(player, at_ms);
                             } else {
                                 clock.end_turn(player, ended_ms);
                             }
@@ -669,6 +728,8 @@ impl AppState {
                     self.after_live_turn();
                 }
                 Err(error) => {
+                    // The play didn't go in, so its player is still on turn.
+                    self.hand_over(None);
                     self.busy.set(false);
                     self.report(error);
                 }
@@ -777,28 +838,27 @@ impl AppState {
                     .and_then(|record| record.position(record.event_count()).ok())
                     .map(|position| position.on_turn);
                 let Some(on_turn) = on_turn else { continue };
-                if clock.since_ms.is_some()
-                    && clock.out_of_time(clock.remaining(
-                        on_turn,
-                        on_turn,
-                        crate::platform::now_ms(),
-                    ))
-                {
-                    self.lose_on_time(on_turn);
+                let Some(running) = clock.running(on_turn) else {
+                    continue;
+                };
+                let left = clock.remaining(running, on_turn, crate::platform::now_ms());
+                if clock.out_of_time(left) {
+                    self.lose_on_time(running, on_turn);
                     break;
                 }
             }
         });
     }
 
-    /// `player` ran out of overtime: the game stops there, lost, its
-    /// session keeping who lost and the clocks as they stopped.
-    fn lose_on_time(mut self, player: usize) {
+    /// `player` ran out of overtime on `on_turn`'s turn: the game stops
+    /// there, lost, its session keeping who lost and the clocks as they
+    /// stopped.
+    fn lose_on_time(mut self, player: usize, on_turn: usize) {
         let Some(mut session) = self.session() else {
             return;
         };
         if let Some(clock) = session.clock.as_mut() {
-            clock.stop(player, crate::platform::now_ms());
+            clock.stop(on_turn, crate::platform::now_ms());
             // At the most overtime, as the watch, every half second, found.
             let seat = player.min(1);
             let most = (clock.minutes[seat] + f64::from(clock.max_overtime)) * 60.0;
@@ -934,7 +994,7 @@ impl AppState {
         let now = crate::platform::now_ms();
         let clock = session
             .clock
-            .map(|clock| clock.for_chooser(session.computer(), now));
+            .map(|clock| clock.for_chooser(session.computer(), session.computer(), now));
         // A sim's inference: nothing to infer before the human's first move,
         // after their bingo, or from a phony taken off.
         let events = record.events();
@@ -1125,13 +1185,13 @@ mod tests {
         clock.since_ms = None;
         for (used, told) in [(60.0, 119.0), (179.0, 0.5), (179.5, 0.25), (190.0, -10.0)] {
             clock.used = [0.0, used];
-            let sent = clock.for_chooser(1, 0.0);
+            let sent = clock.for_chooser(1, 1, 0.0);
             assert!((sent.total - sent.used - told).abs() < 1e-9, "{sent:?}");
             assert_eq!(sent.total, 180.0);
         }
         // More time than it began with, from increments.
         clock.used = [0.0, -20.0];
-        let sent = clock.for_chooser(1, 0.0);
+        let sent = clock.for_chooser(1, 1, 0.0);
         assert_eq!((sent.used, sent.total), (1.0, 200.0));
     }
 
@@ -1177,6 +1237,32 @@ mod tests {
         clock.stop(1, 12_000.0);
         assert_eq!(clock.remaining(1, 2, 99_000.0), 170.0);
         assert_eq!(clock.since_ms, None);
+    }
+
+    /// While MAGPIE decides whether to challenge, still on the human's turn,
+    /// its own clock runs and the human's has stopped.
+    #[test]
+    fn magpie_decides_on_a_challenge_on_its_own_clock() {
+        let mut clock = GameClock::new(3.0, 2, 0);
+        assert_eq!(clock.running(0), None);
+        clock.since_ms = Some(0.0);
+        assert_eq!(clock.running(0), Some(0));
+        clock.handed_ms = Some(10_000.0);
+        assert_eq!(clock.running(0), Some(1));
+        assert_eq!(clock.remaining(0, 0, 14_000.0), 170.0);
+        assert_eq!(clock.remaining(1, 0, 14_000.0), 176.0);
+        let sent = clock.for_chooser(1, 0, 14_000.0);
+        assert_eq!(sent.total - sent.used, 175.0);
+        // The play goes in, and MAGPIE's turn has run since the human's end.
+        let mut played = clock;
+        played.end_turn(0, 10_000.0);
+        assert_eq!(played.running(1), Some(1));
+        assert_eq!(played.remaining(0, 1, 15_000.0), 170.0);
+        assert_eq!(played.remaining(1, 1, 15_000.0), 175.0);
+        // Or it ends the game, both charged for their own time.
+        clock.stop(0, 14_000.0);
+        assert_eq!([0, 1].map(|player| clock.remaining(player, 2, 0.0)), [170.0, 176.0]);
+        assert_eq!(clock.running(0), None);
     }
 
     #[test]

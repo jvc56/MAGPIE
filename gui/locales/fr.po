@@ -9069,36 +9069,36 @@ msgid "your rack inferred"
 msgstr "votre tirage inféré"
 
 #. The name of the player against MAGPIE when they give none.
-#: src/play.rs:482
+#: src/play.rs:499
 msgid "You"
 msgstr "Vous"
 
-#: src/play.rs:487
+#: src/play.rs:504
 msgid "MAGPIE is the computer's name: choose another name for yourself."
 msgstr "MAGPIE est le nom de l'ordinateur : choisissez un autre nom pour vous."
 
-#: src/play.rs:564
+#: src/play.rs:585
 msgid "It's MAGPIE's turn."
 msgstr "C'est à MAGPIE de jouer."
 
 #. End is the key that goes to the current turn.
-#: src/play.rs:567
+#: src/play.rs:588
 msgid "Go to the current turn (End) to play."
 msgstr "Allez au tour actuel (End) pour jouer."
 
-#: src/play.rs:650
+#: src/play.rs:704
 msgid "MAGPIE challenged your play off. {warning}"
 msgstr "MAGPIE a contesté votre coup, qui a été annulé. {warning}"
 
-#: src/play.rs:758
+#: src/play.rs:819
 msgid "The time penalties weren't added: {error}"
 msgstr "Les pénalités de temps n'ont pas été ajoutées : {error}"
 
-#: src/play.rs:822
+#: src/play.rs:882
 msgid "{player} lost on time."
 msgstr "{player} a perdu au temps."
 
-#: src/play.rs:1055
+#: src/play.rs:1115
 msgid "MAGPIE couldn't find a move."
 msgstr "MAGPIE n'a trouvé aucun coup."
 

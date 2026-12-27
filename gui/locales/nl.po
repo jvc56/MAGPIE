@@ -9048,36 +9048,36 @@ msgid "your rack inferred"
 msgstr "je plankje ingeschat"
 
 #. The name of the player against MAGPIE when they give none.
-#: src/play.rs:482
+#: src/play.rs:499
 msgid "You"
 msgstr "Jij"
 
-#: src/play.rs:487
+#: src/play.rs:504
 msgid "MAGPIE is the computer's name: choose another name for yourself."
 msgstr "MAGPIE is de naam van de computer: kies een andere naam voor jezelf."
 
-#: src/play.rs:564
+#: src/play.rs:585
 msgid "It's MAGPIE's turn."
 msgstr "MAGPIE is aan de beurt."
 
 #. End is the key that goes to the current turn.
-#: src/play.rs:567
+#: src/play.rs:588
 msgid "Go to the current turn (End) to play."
 msgstr "Ga naar de huidige beurt (End) om te spelen."
 
-#: src/play.rs:650
+#: src/play.rs:704
 msgid "MAGPIE challenged your play off. {warning}"
 msgstr "MAGPIE heeft je zet aangevochten en die is teruggenomen. {warning}"
 
-#: src/play.rs:758
+#: src/play.rs:819
 msgid "The time penalties weren't added: {error}"
 msgstr "De tijdstraffen zijn niet toegevoegd: {error}"
 
-#: src/play.rs:822
+#: src/play.rs:882
 msgid "{player} lost on time."
 msgstr "{player} verloor op tijd."
 
-#: src/play.rs:1055
+#: src/play.rs:1115
 msgid "MAGPIE couldn't find a move."
 msgstr "MAGPIE kon geen zet vinden."
 

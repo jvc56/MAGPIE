@@ -1329,6 +1329,27 @@ static void test_engine_choose_and_challenge(MagpieEngine *engine) {
     log_fatal("a phony wasn't found: %s", finished);
   }
   free(finished);
+  // Knowing its own rack, the challenger judges the phony: with a bingo to
+  // play through it, it lets it stand; with nothing much, it doesn't.
+  char *stands = first_turn_request(
+      67, "challenge", "AEIRSTW",
+      "\"move\":\"8d TWAIE\",\"opponentRack\":\"AEINRST\",\"seconds\":2");
+  finished = run_to_finished(engine, stands, 67);
+  free(stands);
+  if (!has_substring(finished, "\"phony\":true,\"challenge\":false")) {
+    log_fatal("a phony worth keeping was challenged: %s", finished);
+  }
+  free(finished);
+  char *comes_off = first_turn_request(
+      68, "challenge", "AEIRSTW",
+      "\"move\":\"8d TWAIE\",\"opponentRack\":\"CDLNOUV\","
+      "\"clockUsed\":140,\"clockTotal\":180");
+  finished = run_to_finished(engine, comes_off, 68);
+  free(comes_off);
+  if (!has_substring(finished, "\"phony\":true,\"challenge\":true")) {
+    log_fatal("a phony that gains nothing was let stand: %s", finished);
+  }
+  free(finished);
 }
 
 // How many times needle occurs in haystack, not overlapping.

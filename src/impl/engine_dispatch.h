@@ -75,7 +75,10 @@
 //              book), "seconds", and what the search ran with;
 //              kind "challenge": gcg, lexicon, eventIndex, rack, move (the
 //              play announced from that rack, as a play's "ucgi" gives it),
-//              seconds: whether the player not on turn challenges it, as
+//              seconds, or clockUsed and clockTotal, the challenger's
+//              clock, of which it takes a small share, opponentRack (the
+//              challenger's own rack: without it a phony is challenged
+//              unjudged): whether the player not on turn challenges it, as
 //              decidechallenge decides; finished, it gives "phony" and
 //              "challenge";
 //              a sim, endgame or peg also takes played ("8D RETAINS", "ex

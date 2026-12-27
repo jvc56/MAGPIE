@@ -133,6 +133,13 @@ enum {
 // needs some limit, so it gets one no sim reaches.
 static const int64_t unlimited_sim_iterations = 1000000000000LL;
 
+// On a clock, whether to challenge is decided in this share of the
+// challenger's time left, between these many seconds: the least is for one
+// with hardly any left, or in overtime.
+static const double CLOCK_CHALLENGE_SHARE = 0.05;
+static const double MIN_CLOCK_CHALLENGE_SECONDS = 0.1;
+static const double MAX_CLOCK_CHALLENGE_SECONDS = 5.0;
+
 typedef enum {
   ANALYSIS_KIND_NONE,
   ANALYSIS_KIND_SIM,
@@ -2573,8 +2580,8 @@ static void load_analysis_position(Config *config, const JsonValue *request,
   }
 }
 
-// The tiles a sim's or pre-endgame solve's request says are on the
-// opponent's rack ("opponentRack"), seen there, in place of the ones the
+// The tiles a sim's, pre-endgame solve's or challenge decision's request says
+// are on the opponent's rack ("opponentRack"), seen there, in place of the ones the
 // record knows from the opponent's phonies: they are dealt the opponent in
 // every rollout or scenario, and an empty string deals none. Without it, the
 // record's known tiles stay, as the rack command left them.
@@ -2981,7 +2988,8 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   // here and joined once the sim is set up.
   bool moves_valid = played_move_is_safe(played);
   // The play a challenge decision is about, as a play's "ucgi" field gives
-  // it, and a chooser's clock: the seconds it has used of its total.
+  // it, and the clock of the chooser, of a play or of whether to challenge:
+  // the seconds it has used of its total.
   const char *announced = string_or_empty(request, "move");
   const double clock_used = json_get_double_or(request, "clockUsed", -1.0);
   const double clock_total = json_get_double_or(request, "clockTotal", -1.0);
@@ -3051,7 +3059,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     free(settings);
     settings = with_endgame;
   }
-  if (kind == ANALYSIS_KIND_CHOOSE) {
+  if (kind == ANALYSIS_KIND_CHOOSE || kind == ANALYSIS_KIND_CHALLENGE) {
     char *with_census = get_formatted_string(
         "%s -pccensus %s", settings, engine->census ? "auto" : "false");
     free(settings);
@@ -3131,7 +3139,8 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     load_analysis_position(config, request, rack, is_infer, errors);
   }
   if (error_stack_is_empty(errors) &&
-      (kind == ANALYSIS_KIND_SIM || kind == ANALYSIS_KIND_PEG)) {
+      (kind == ANALYSIS_KIND_SIM || kind == ANALYSIS_KIND_PEG ||
+       kind == ANALYSIS_KIND_CHALLENGE)) {
     set_opponent_rack(config, request, errors);
   }
   if (error_stack_is_empty(errors) && !is_infer) {
@@ -3188,8 +3197,15 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     break;
   case ANALYSIS_KIND_CHALLENGE: {
     char *period_form = moves_in_period_form(announced);
-    command = get_formatted_string("decidechallenge %s %lld", period_form,
-                                   (long long)seconds);
+    double challenge_seconds = (double)seconds;
+    if (clock_used >= 0 && clock_total >= 0) {
+      challenge_seconds =
+          fmax(MIN_CLOCK_CHALLENGE_SECONDS,
+               fmin(MAX_CLOCK_CHALLENGE_SECONDS,
+                    (clock_total - clock_used) * CLOCK_CHALLENGE_SHARE));
+    }
+    command = get_formatted_string("decidechallenge %s %.3f", period_form,
+                                   challenge_seconds);
     free(period_form);
     break;
   }
