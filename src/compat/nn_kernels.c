@@ -15,6 +15,10 @@
 #if !defined(__GNUC__) && defined(_MSC_VER)
 #include <intrin.h>
 #endif
+#elif defined(__wasm_simd128__)
+// Makefile-wasm compiles this file, and no other, with -msimd128.
+#define NNK_HAVE_WASM 1
+#include <wasm_simd128.h>
 #endif
 
 // Lets one function use AVX2 and FMA in a file compiled for the baseline
@@ -485,6 +489,65 @@ static int cpu_has_avx2_fma(void) {
 
 #endif // NNK_HAVE_X86
 
+#ifdef NNK_HAVE_WASM
+
+// WebAssembly's 128-bit vectors, which have no fused multiply-add either: a
+// product is rounded before it is added, as with SSE2.
+
+static inline float wasm_hsum(v128_t a) {
+  const v128_t pairs = wasm_f32x4_add(a, wasm_i32x4_shuffle(a, a, 2, 3, 2, 3));
+  return wasm_f32x4_extract_lane(pairs, 0) + wasm_f32x4_extract_lane(pairs, 1);
+}
+
+static inline float wasm_hmax(v128_t a) {
+  const v128_t pairs = wasm_f32x4_pmax(a, wasm_i32x4_shuffle(a, a, 2, 3, 2, 3));
+  return wasm_f32x4_extract_lane(
+      wasm_f32x4_pmax(pairs, wasm_i32x4_shuffle(pairs, pairs, 1, 1, 1, 1)), 0);
+}
+
+#define NNK_FN(name) wasm_##name
+#define NNK_TARGET
+#define NNK_VW 4
+// 6 rows by 8 columns, for browsers on x86-64: see the SSE2 path.
+#define NNK_NV 2
+#define NNK_VF v128_t
+#define NNK_VI v128_t
+#define NNK_VLOAD(p) wasm_v128_load(p)
+#define NNK_VSTORE(p, v) wasm_v128_store(p, v)
+#define NNK_VSET1(x) wasm_f32x4_splat(x)
+#define NNK_VZERO() wasm_f32x4_const_splat(0.0F)
+#define NNK_VADD(a, b) wasm_f32x4_add(a, b)
+#define NNK_VSUB(a, b) wasm_f32x4_sub(a, b)
+#define NNK_VMUL(a, b) wasm_f32x4_mul(a, b)
+#define NNK_VDIV(a, b) wasm_f32x4_div(a, b)
+#define NNK_VFMA(acc, a, b) wasm_f32x4_add(acc, wasm_f32x4_mul(a, b))
+#define NNK_VFNMA(acc, a, b) wasm_f32x4_sub(acc, wasm_f32x4_mul(a, b))
+// The pseudo-minimum and -maximum return their first operand when either is a
+// NaN, and are one instruction on x86-64 where the others are several.
+#define NNK_VMIN(a, b) wasm_f32x4_pmin(a, b)
+#define NNK_VMAX(a, b) wasm_f32x4_pmax(a, b)
+#define NNK_VABS(a) wasm_f32x4_abs(a)
+#define NNK_VROUND_I(a) wasm_i32x4_trunc_sat_f32x4(wasm_f32x4_nearest(a))
+#define NNK_VI2F(n) wasm_f32x4_convert_i32x4(n)
+#define NNK_VPOW2(n)                                                           \
+  wasm_i32x4_shl(wasm_i32x4_add(n, wasm_i32x4_splat(127)), 23)
+#define NNK_VHSUM(a) wasm_hsum(a)
+#define NNK_VHMAX(a) wasm_hmax(a)
+// The product's inner loop: one value of row r of a in every lane.
+#define NNK_UK_LANES 1
+#define NNK_UK_VALUE(r) const v128_t v##r = wasm_v128_load32_splat(a##r + p);
+#define NNK_UK_FMA(acc, b, r, lane) wasm_f32x4_add(acc, wasm_f32x4_mul(b, v##r))
+
+#include "nn_kernels_impl.h"
+
+static const NnkOps wasm_ops = {
+    NNK_PATH_WASM,     wasm_gemm,       wasm_unfold3x3,
+    wasm_exp,          wasm_silu,       wasm_gelu,
+    wasm_softmax_rows, wasm_layer_norm, wasm_group_norm,
+};
+
+#endif // NNK_HAVE_WASM
+
 // ---------------------------------------------------------------- choice
 
 static const NnkOps *ops_of(NnkPath path) {
@@ -502,6 +565,10 @@ static const NnkOps *ops_of(NnkPath path) {
     // cppcheck-suppress knownConditionTrueFalse ; cpu_has_avx2_fma is 0 only
     // for a compiler that is neither GCC, Clang nor MSVC
     return cpu_has_avx2_fma() ? &avx2_ops : NULL;
+#endif
+#ifdef NNK_HAVE_WASM
+  case NNK_PATH_WASM:
+    return &wasm_ops;
 #endif
   default:
     return NULL;
@@ -537,6 +604,8 @@ const char *nnk_path_name(NnkPath path) {
     return "sse2";
   case NNK_PATH_AVX2:
     return "avx2";
+  case NNK_PATH_WASM:
+    return "wasm";
   default:
     return "unknown";
   }

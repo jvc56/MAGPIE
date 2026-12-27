@@ -7,6 +7,7 @@
 //   arm64    NEON, which every arm64 processor has
 //   x86-64   SSE2, which every x86-64 processor has, and AVX2 with FMA, used
 //            when the processor and the operating system support them
+//   wasm     128-bit SIMD, which a build has when it is compiled for it
 //
 // The version is chosen the first time a kernel runs. Nothing here allocates
 // memory, keeps state between calls (beyond that choice) or needs a library
@@ -26,6 +27,7 @@ typedef enum {
   NNK_PATH_NEON,     // arm64
   NNK_PATH_SSE2,     // x86-64 baseline
   NNK_PATH_AVX2,     // x86-64 with AVX2 and FMA
+  NNK_PATH_WASM,     // WebAssembly built with -msimd128
   NNK_PATH_COUNT,
 } NnkPath;
 

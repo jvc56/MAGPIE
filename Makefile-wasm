@@ -95,6 +95,11 @@ magpie_wasm_test: $(OBJ_SRC) $(OBJ_TEST) | $(TEST_BIN_DIR)
 $(OBJ_DIR)/$(SRC_DIR)/%.o: $(SRC_DIR)/%.c | $(OBJ_DIR) $(OBJ_DIR)/$(SRC_DIR) $(SRC_OBJ_SUBDIRS)
 	emcc $(cflags.release) $(DEPFLAGS) -c $< -o $@
 
+# The belief network's kernels have a SIMD version, several times as fast as
+# their plain C. Every browser since Safari 16.4 (March 2023) runs it; the
+# module does not load in an older one.
+$(OBJ_DIR)/$(SRC_DIR)/compat/nn_kernels.o: cflags.release += -msimd128
+
 $(OBJ_DIR)/$(CMD_DIR)/%.o: $(CMD_DIR)/%.c | $(OBJ_DIR) $(OBJ_DIR)/$(CMD_DIR)
 	emcc $(cflags.release) $(DEPFLAGS) -c $< -o $@
 

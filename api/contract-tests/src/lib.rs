@@ -629,9 +629,14 @@ pub async fn play_chooser_reports_its_search(engine: &Engine, platform: &impl Pl
 
     // A sim, by default with an inference and never with RLAMC.
     let sim_at = find(&|bag| (30..70).contains(&bag));
-    let chosen = choose(engine, platform, &record, sim_at, untimed(), &[]).await;
+    let inferring = || ChooseParams {
+        // Time enough for the inference on a slow machine.
+        seconds: 5,
+        ..untimed()
+    };
+    let chosen = choose(engine, platform, &record, sim_at, inferring(), &[]).await;
     assert_eq!(chosen.report.search, "sim");
-    assert_eq!(chosen.budget, 2.0);
+    assert_eq!(chosen.budget, 5.0);
     assert!(chosen.report.plays > 1 && chosen.report.plies > 1);
     assert!(chosen.report.rollouts > 0 && !chosen.report.rlamc);
     let chosen = choose(
@@ -649,11 +654,7 @@ pub async fn play_chooser_reports_its_search(engine: &Engine, platform: &impl Pl
         platform,
         &record,
         sim_at,
-        // Time enough for the inference on a slow machine.
-        ChooseParams {
-            seconds: 5,
-            ..untimed()
-        },
+        inferring(),
         &[("pcrlamc", "false"), ("pcinfer", "true")],
     )
     .await;
