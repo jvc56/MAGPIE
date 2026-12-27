@@ -6693,6 +6693,9 @@ textarea.open-text {
   font-size: 12px;
   color: var(--muted);
 }
+.magpie-last-move {
+  color: var(--muted);
+}
 .magpie-play-now {
   margin-left: auto;
   color: var(--text);

@@ -111,16 +111,6 @@ pub enum SimMethod {
     Rlamc,
 }
 
-impl SimMethod {
-    pub fn name(self) -> &'static str {
-        match self {
-            SimMethod::Mc => "MC",
-            SimMethod::Lamc => "LAMC",
-            SimMethod::Rlamc => "RLAMC",
-        }
-    }
-}
-
 /// The method sims use through a game: one throughout, or RLAMC late in
 /// the game, with a setting's number of tiles in the bag or fewer, and
 /// another before. It was RLAMC off, late in the game or always, whose
@@ -144,17 +134,6 @@ impl SimPlan {
     pub const THROUGHOUT: [SimPlan; 3] = [SimPlan::Mc, SimPlan::Lamc, SimPlan::Rlamc];
     /// Those that go to RLAMC late in the game.
     pub const LATE_RLAMC: [SimPlan; 2] = [SimPlan::McThenRlamc, SimPlan::LamcThenRlamc];
-
-    /// That of `method`, going to RLAMC late in the game or not.
-    pub fn of(method: SimMethod, late: bool) -> SimPlan {
-        match (method, late) {
-            (SimMethod::Mc, false) => SimPlan::Mc,
-            (SimMethod::Mc, true) => SimPlan::McThenRlamc,
-            (SimMethod::Lamc, false) => SimPlan::Lamc,
-            (SimMethod::Lamc, true) => SimPlan::LamcThenRlamc,
-            (SimMethod::Rlamc, _) => SimPlan::Rlamc,
-        }
-    }
 
     /// The method before the late game.
     pub fn early(self) -> SimMethod {
@@ -2064,7 +2043,6 @@ mod tests {
         assert_eq!(SimPlan::Mc.at(0, 14), SimMethod::Mc);
         for plan in SimPlan::THROUGHOUT.into_iter().chain(SimPlan::LATE_RLAMC) {
             assert_eq!(SimPlan::from_key(plan.key()), Some(plan));
-            assert_eq!(SimPlan::of(plan.early(), plan.turns_late()), plan);
         }
     }
 }

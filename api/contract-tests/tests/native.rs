@@ -245,8 +245,39 @@ fn belief_inference_reads_phonies() {
 }
 
 #[test]
+fn play_chooser_reports_its_search() {
+    block_on(suite::play_chooser_reports_its_search(
+        &engine(),
+        &Native,
+        &success_gcg(),
+    ));
+}
+
+/// Needs CSW24's opening book and belief network, which the data release
+/// doesn't have, in the folder `MAGPIE_EXTRA_DATA` names:
+/// `cargo test -p contract-tests -- --ignored book_and_belief`.
+#[test]
+#[ignore]
+fn play_chooser_uses_book_and_belief() {
+    let extra = std::env::var("MAGPIE_EXTRA_DATA").expect("MAGPIE_EXTRA_DATA");
+    let mut config = desktop_config(vec![format!("{}/data", repo()), extra]);
+    config.engine_executable = Some(contract_engine());
+    config.budget.threads = 2;
+    block_on(suite::play_chooser_uses_book_and_belief(
+        &block_on(Engine::connect(config)).expect("the engine starts"),
+        &Native,
+        "CSW24",
+    ));
+}
+
+#[test]
 fn live_game_plays_turns() {
     block_on(suite::live_game_plays_turns(&engine(), &Native));
+}
+
+#[test]
+fn phonies_are_judged() {
+    block_on(suite::phonies_are_judged(&engine(), &Native));
 }
 
 #[test]

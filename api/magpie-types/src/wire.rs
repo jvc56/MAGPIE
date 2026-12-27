@@ -6,7 +6,7 @@
 //! Over a pipe (the desktop engine process), each message is one line.
 
 use crate::analysis::{
-    AnalysisEvent, AnalysisResult, AnalysisSnapshot, ChallengeVerdict, ChosenMove, EndgameLine,
+    AnalysisEvent, AnalysisResult, AnalysisSnapshot, ChallengeVerdict, ChooseReport, ChosenMove, EndgameLine,
     EndgameStatus, Inference, PegPlay, PegStatus, PegWorking, SimPlay,
 };
 use crate::error::EngineError;
@@ -172,11 +172,18 @@ pub enum Request {
         /// notation.
         #[serde(rename = "move", default, skip_serializing_if = "Option::is_none")]
         announced: Option<String>,
-        /// A chosen play's: the chooser's clock, in whole seconds.
+        /// A chosen play's: the chooser's clock, in seconds.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        clock_used: Option<u64>,
+        clock_used: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        clock_total: Option<u64>,
+        clock_total: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clock_increment: Option<u64>,
+        /// Without one, its pre-endgame and endgame solves' seconds.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        peg_seconds: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        endgame_seconds: Option<u64>,
         /// More MAGPIE settings (`EngineOptions`).
         #[serde(skip_serializing_if = "crate::EngineOptions::is_empty")]
         options: crate::EngineOptions,
@@ -381,6 +388,8 @@ pub struct WireEvent {
     pub chosen: Option<Move>,
     #[serde(default)]
     pub budget: f64,
+    #[serde(default)]
+    pub report: ChooseReport,
     /// A challenge decision's verdict.
     #[serde(default)]
     pub phony: Option<bool>,
@@ -444,6 +453,7 @@ impl WireEvent {
             chosen: self.chosen.map(|mv| ChosenMove {
                 mv,
                 budget: self.budget,
+                report: self.report,
             }),
             verdict: self.phony.map(|phony| ChallengeVerdict {
                 phony,

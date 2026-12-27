@@ -140,9 +140,21 @@ async fn inference_reads_the_last_play() {
 }
 
 #[wasm_bindgen_test]
+async fn play_chooser_reports_its_search() {
+    let _turn = one_at_a_time().lock().await;
+    suite::play_chooser_reports_its_search(&engine().await, &Browser, &success_gcg().await).await;
+}
+
+#[wasm_bindgen_test]
 async fn live_game_plays_turns() {
     let _turn = one_at_a_time().lock().await;
     suite::live_game_plays_turns(&engine().await, &Browser).await;
+}
+
+#[wasm_bindgen_test]
+async fn phonies_are_judged() {
+    let _turn = one_at_a_time().lock().await;
+    suite::phonies_are_judged(&engine().await, &Browser).await;
 }
 
 #[wasm_bindgen_test]

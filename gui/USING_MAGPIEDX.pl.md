@@ -311,10 +311,10 @@ Zobacz [Raporty i podsumowania](#raporty-i-podsumowania).
 1. Wybierz **Nowa partia…** i w polu **Przeciwnik** wybierz **MAGPIE**.
 2. Wybierz, kto zaczyna, a w **Zegary**, czy grać **Z limitem czasu**: czas
    początkowy dla Was obu (lub – po zaznaczeniu **MAGPIE zaczyna z innym
-   czasem** – inny dla MAGPIE, aby dać jednej stronie przewagę) oraz
-   opcjonalny dodatek czasu. Zobacz [Zegary](#zegary). **MAGPIE używa**
-   określa, jak szuka swoich ruchów: według Twoich ustawień analizy albo z
-   własnymi ustawieniami, które się tam pojawiają.
+   czasem** – inny dla MAGPIE, aby dać jednej stronie przewagę) oraz opcjonalny
+   dodatek czasu. Zobacz [Zegary](#zegary). **MAGPIE używa** określa, jak długo
+   szuka swoich ruchów w partii bez limitu czasu: tyle, ile w Twoich
+   ustawieniach analizy, albo według własnych ustawień, które się tam pojawiają.
 3. MAGPIE rozdaje Ci stojak. Połóż swój ruch na planszy i naciśnij
    Ctrl+Enter (lub Enter, a potem jeszcze raz Enter). Aby wymienić,
    wybierz płytki i naciśnij przycisk ⇄ (Ctrl+X), a następnie zatwierdź,
@@ -329,13 +329,15 @@ Zobacz [Raporty i podsumowania](#raporty-i-podsumowania).
 
 W trakcie partii stojaki MAGPIE pozostają ukryte, a karta Ruchy ukrywa miejsca
 i oceny ruchów. Gdy opcja **Zezwalaj na moje kity** jest włączona (domyślnie),
-nic nie zdradza, że ruch jest kitem: MAGPIE decyduje, czy go sprawdzić.
+nic nie zdradza, że ruch jest kitem: MAGPIE decyduje, czy go sprawdzić. Może to
+jednak zdradzić czekanie: ocena kitu trwa do 5 sekund, a poprawny ruch trafia na
+planszę od razu.
 
-Domyślnie MAGPIE szuka swoich ruchów tak, jak „Analizuj partię” analizuje
-kolejkę, z ustawieniami analizy. Aby zmienić sposób gry MAGPIE bez zmiany
-sposobu analizy Twoich partii, ustaw **MAGPIE używa** w oknie Nowa partia na
-**Własnych ustawień** (w Ustawienia ▸ Analiza ▸ Gra z MAGPIE to **Wyszukiwanie
-ruchów MAGPIE**). Zobacz [Gra z MAGPIE](#gra-z-magpie-1), aby dowiedzieć się,
+MAGPIE samodzielnie decyduje, jak szukać każdego ruchu. Bez limitu czasu
+poświęca na to tyle, ile „Analizuj partię” na jedną kolejkę. Aby dać mu własne
+czasy, ustaw **MAGPIE używa** w oknie Nowa partia na **Własnych ustawień**
+(w Ustawienia ▸ Analiza ▸ Gra z MAGPIE to **Wyszukiwanie ruchów MAGPIE**).
+Zobacz [Gra z MAGPIE](#gra-z-magpie-1), aby dowiedzieć się,
 jak MAGPIE wybiera ruchy.
 
 ### Transmisja partii (na komputerze)
@@ -610,9 +612,10 @@ pozycjach.
   najwyżej tyle płytek, ile ustawisz, a od tej chwili metodą RLAMC.
 - **Czas:** RLAMC potrzebuje więcej czasu niż pozostałe, aby wyniki się
   ustabilizowały: na karcie Symulacja daj mu limit kilku minut albo żaden.
-  „Analizuj partię” i gra MAGPIE mają dla niego własny, dłuższy limit czasu.
-- **Analizuj partię** i **gra MAGPIE** mają własną metodę (Ustawienia ▸
-  Analiza): początkowo MC, a w późnej fazie partii RLAMC.
+  „Analizuj partię” ma dla niego własny, dłuższy limit czasu.
+- **Analizuj partię** ma własną metodę (Ustawienia ▸ Analiza): początkowo MC, a
+  w późnej fazie partii RLAMC. **MAGPIE**, gdy z nim grasz, sam wybiera między
+  MC a LAMC. Zobacz [Gra z MAGPIE](#gra-z-magpie-1).
 - **Ustawienia ▸ RLAMC** zawierają szczegółowe ustawienia, w osobnej
   kolumnie dla każdego poziomu wyszukiwania. Większość osób nigdy nie
   musi ich zmieniać.
@@ -636,12 +639,12 @@ mieć, dla którego jego ruch był rozsądnym wyborem.
 - Symulacje używają wnioskowania do losowania stojaków przeciwnika, więc
   dobre wnioskowanie zwiększa dokładność symulacji.
 - **Wnioskuj siecią przekonań** (Ustawienia ▸ Wnioskowanie albo przełącznik
-  **Sieć przekonań** na karcie; początkowo wyłączone) zgaduje siecią przekonań
+  **Sieć przekonań** na karcie; początkowo włączone) zgaduje siecią przekonań
   Zeroberry, portem w C sieci int3/zeroberry autorstwa Jeza Nga (wagi na
-  licencji MIT), zamiast własnym wnioskowaniem MAGPIE. Jej wagi są tylko dla
-  NWL23 i przychodzą z danymi słownika, gdy zawiera je wydanie danych; do tego
-  czasu pole jest wyszarzone i podaje powód. Etykieta obok ruchu mówi, skąd
-  pochodzi oszacowanie i dlaczego sieć nie została użyta, choć była włączona.
+  licencji MIT), zamiast własnym wnioskowaniem MAGPIE. Jej wagi, z NWL23,
+  przychodzą z danymi angielskiego słownika; w partii bez nich pole jest
+  wyszarzone i podaje powód. Etykieta obok ruchu mówi, skąd pochodzi oszacowanie
+  i dlaczego sieć nie została użyta, choć była włączona.
 - Po cofniętym kicie karta podaje go oraz pokazane przez niego płytki, które
   przeciwnik nadal ma, narysowane jako płytki; stojaki pokazują te płytki jako
   pełne, a zgadywane jako same litery. Zaraz po kicie nic nie jest zgadywane o
@@ -838,24 +841,33 @@ lub całego przebiegu:
 
 ### Gra z MAGPIE
 
-MAGPIE wybiera każdy ruch tak, jak „Analizuj partię” analizuje kolejkę:
-symuluje, dopóki w worku są płytki (korzystając z wnioskowania o Twoim
-stojaku), rozwiązuje przedkońcówkę, gdy zostało tylko kilka płytek, i
-rozwiązuje końcówkę, gdy worek jest pusty.
+MAGPIE otwiera partię z księgi otwarć słownika, gdy jest pobrana. Potem
+symuluje, dopóki w worku jest więcej niż 4 płytki (często najpierw wnioskuje
+o Twoim stojaku z Twojego ostatniego ruchu), rozwiązuje przedkońcówkę, gdy
+zostało ich od 1 do 4, i rozwiązuje końcówkę, gdy worek jest pusty.
 
-- **Jego ustawienia.** Domyślnie szuka z ustawieniami analizy (Ustawienia ▸
-  Analiza): ten sam czas na kolejkę, ta sama metoda symulacji i te same
-  rozwiązania przedkońcówki i końcówki. **Wyszukiwanie ruchów MAGPIE ▸
-  Własnych ustawień** (Ustawienia ▸ Analiza ▸ Gra z MAGPIE) daje mu własne:
-  metodę symulacji, czas na symulację, z RLAMC i bez, oraz czas na
-  przedkońcówkę i końcówkę. To zmienia sposób gry MAGPIE bez zmiany sposobu
-  analizy partii. Jego symulacje zawsze biorą pozostałe ustawienia (półruchy,
-  ruchy, wnioskowanie) z Ustawienia ▸ Symulacja.
-- **Bez limitu czasu** każde wyszukiwanie trwa tyle, ile mówią te
-  ustawienia.
+- **Samodzielnie decyduje, jak szukać,** na podstawie worka, wyniku i czasu,
+  który ma: ile ruchów symulować i jak głęboko, czy wnioskować o Twoim stojaku i
+  tak dalej. Ustawienia ▸ Symulacja nie zmieniają jego gry, poza wagami i skalą
+  różnicy punktów użyteczności łącznej, a Ustawienia ▸ Wnioskowanie – poza
+  marginesem.
+- **Możesz wybrać** (Ustawienia ▸ Analiza ▸ Gra z MAGPIE), czy wnioskuje o Twoim
+  stojaku, czy używa do tego sieci przekonań, czy gra z księgi otwarć i czy
+  używa RLAMC w symulacjach. Każda z tych opcji ma wartość **Automatycznie**,
+  **Włączone** lub **Wyłączone**. Sieć przekonań zgaduje Twój stojak także w
+  przedkońcówce.
+- **Bez limitu czasu** każde wyszukiwanie trwa tyle, ile w „Analizuj partię”
+  (Ustawienia ▸ Analiza). **Wyszukiwanie ruchów MAGPIE ▸ Własnych ustawień**
+  daje mu własne czasy. W późnej fazie partii symulacje MAGPIE trwają dłużej:
+  gdy metoda „Analizuj partię” przechodzi na RLAMC albo według własnych
+  ustawień. Używają wtedy RLAMC, jeśli ma ono wartość Automatycznie. Jeśli ma
+  wartość Włączone, używają go wszystkie symulacje i trwają tak długo.
 - **Z limitem czasu** MAGPIE rozdziela czas na każdy ruch według własnego
-  zegara, a z tych ustawień liczą się wtedy tylko metoda symulacji i to, kiedy
-  przechodzi na RLAMC.
+  zegara, wliczając dodatek czasu. Kończy wcześniej, gdy żaden inny ruch nie
+  może być lepszy na tyle, by miało to znaczenie. RLAMC używa tylko wtedy, gdy
+  ma ono wartość Włączone.
+- **Podczas szukania** karta MAGPIE w panelu Silnik mówi też, jak wybrał swój
+  ostatni ruch.
 - **Kity.** Gdy **Zezwalaj na moje kity** jest włączone, MAGPIE decyduje, czy
   sprawdzić Twoje kity, oceniając je na podstawie położonych płytek;
   pozostawia kit na planszy, gdy bardziej mu się to opłaca. Wyłącz to

@@ -208,15 +208,12 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
         _ => {
             chips.push(
                 if thinking.infers {
-                    tr!("inferring your rack")
+                    tr!("may infer your rack")
                 } else {
                     tr!("no inference")
                 }
                 .to_string(),
             );
-            if thinking.method != crate::game_analysis::SimMethod::Mc {
-                chips.push(thinking.method.name().to_string());
-            }
         }
     }
     if thinking.on_clock {
@@ -224,6 +221,11 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
         chips.push(tr!("on its clock").to_string());
     }
     let share = thinking.share();
+    let last_move = state
+        .magpie_report
+        .read()
+        .as_ref()
+        .map(crate::play::describe_report);
     rsx! {
         div { class: "magpie-thinking", "aria-live": "off",
             h3 { "{heading}" }
@@ -257,6 +259,12 @@ fn MagpieThinking(thinking: crate::play::Thinking) -> Element {
                     disabled: state.magpie_search.read().is_none(),
                     onclick: move |_| state.play_now(),
                     {tr!("Play now")}
+                }
+            }
+            if let Some(last_move) = last_move {
+                div { class: "magpie-last-move",
+                    // i18n: Then how MAGPIE chose the move it played last.
+                    {tr!("Its last move: {how}", how = last_move)}
                 }
             }
         }

@@ -334,8 +334,9 @@ analysieren“ (Einstellungen ▸ Analyse). Siehe
    Startzeit für euch beide (oder, wenn du **MAGPIE beginnt mit einer anderen
    Zeit** anhakst, eine andere für MAGPIE, um einer Seite einen Vorteil zu
    geben) und eine optionale Zeitzugabe. Siehe [Uhren](#uhren). **MAGPIE
-   verwendet** sagt, wie es seine Züge sucht: wie in deinen
-   Analyse-Einstellungen oder mit eigenen Einstellungen, die dort erscheinen.
+   verwendet** sagt, wie lange es in einer Partie ohne Uhr nach seinen Zügen
+   sucht: so lange wie in deinen Analyse-Einstellungen oder nach eigenen
+   Einstellungen, die dort erscheinen.
 3. MAGPIE teilt dir dein Bänkchen zu. Leg deinen Zug auf das Brett und
    drücke Ctrl+Enter (oder Enter und dann noch einmal Enter). Zum Tauschen
    wähle die Steine, drücke die Schaltfläche ⇄ (Ctrl+X) und übernimm dann,
@@ -351,13 +352,15 @@ analysieren“ (Einstellungen ▸ Analyse). Siehe
 Während der Partie bleiben MAGPIEs Bänkchen verborgen, und der Tab Züge
 verbirgt Rang und Equity der Züge. Mit **Meine ungültigen Wörter zulassen**
 eingeschaltet (der Standard) zeigt dir nichts, dass ein Zug ein ungültiges
-Wort ist: MAGPIE entscheidet, ob es ihn anficht.
+Wort ist: MAGPIE entscheidet, ob es ihn anficht. Die Wartezeit kann es
+aber verraten: Ein ungültiges Wort zu beurteilen dauert bis zu 5 Sekunden, ein
+gültiger Zug wird sofort gelegt.
 
-Standardmäßig sucht MAGPIE seine Züge so, wie „Partie analysieren“ einen Zug
-analysiert, mit den Analyse-Einstellungen. Um zu ändern, wie MAGPIE spielt,
-ohne zu ändern, wie deine Partien analysiert werden, stell **MAGPIE
-verwendet** unter Neue Partie auf **Eigene Einstellungen** (in Einstellungen ▸
-Analyse ▸ Gegen MAGPIE spielen heißt es **MAGPIE durchsucht seine Züge**).
+MAGPIE entscheidet selbst, wie es nach jedem Zug sucht. Ohne Uhr nimmt es sich
+so viel Zeit wie „Partie analysieren“ für einen Zug. Um ihm eigene Zeiten zu
+geben, stell **MAGPIE verwendet** unter Neue Partie auf **Eigene
+Einstellungen** (in Einstellungen ▸ Analyse ▸ Gegen MAGPIE spielen heißt es
+**MAGPIE durchsucht seine Züge**).
 Unter [Gegen MAGPIE spielen](#gegen-magpie-spielen-1) steht, wie MAGPIE seine
 Züge wählt.
 
@@ -642,10 +645,12 @@ hinweg möglichst gute Ergebnisse liefern.
   RLAMC** und **LAMC, RLAMC**, simulieren mit MC oder LAMC, bis das Säckchen
   höchstens so viele Steine hat, wie du einstellst, und ab dann mit RLAMC.
 - **Zeit:** RLAMC braucht mehr Zeit als die anderen, um sich einzupendeln: Gib
-  ihm im Tab Sim ein Limit von einigen Minuten oder keines. „Partie
-  analysieren“ und MAGPIEs Spiel haben dafür ein eigenes, längeres Zeitlimit.
-- **„Partie analysieren“** und **MAGPIEs Spiel** haben eine eigene Methode
-  (Einstellungen ▸ Analyse): anfangs MC, dann RLAMC spät in der Partie.
+  ihm im Tab Sim ein Limit von einigen Minuten oder keines. „Partie analysieren“
+  hat dafür ein eigenes, längeres Zeitlimit.
+- **„Partie analysieren“** hat eine eigene Methode (Einstellungen ▸ Analyse):
+  anfangs MC, dann RLAMC spät in der Partie. Wenn du gegen **MAGPIE** spielst,
+  wählt es selbst zwischen MC und LAMC. Siehe [Gegen MAGPIE
+  spielen](#gegen-magpie-spielen-1).
 - **Einstellungen ▸ RLAMC** hat die Detaileinstellungen, eine Spalte für
   jede Suchebene. Die meisten Leute müssen sie nie ändern.
 
@@ -669,13 +674,13 @@ gehabt haben könnte und für das sein Zug eine vernünftige Wahl war.
 - Simulationen ziehen die Bänkchen des Gegners anhand des Rückschlusses,
   ein guter Rückschluss macht Simulationen also genauer.
 - **Rückschluss mit dem Belief-Netz** (Einstellungen ▸ Rückschluss oder der
-  Schalter **Belief-Netz** des Tabs; anfangs aus) schätzt mit Zeroberrys
+  Schalter **Belief-Netz** des Tabs; anfangs ein) schätzt mit Zeroberrys
   Belief-Netz, einer C-Portierung des Netzes von int3/zeroberry von Jez Ng
   (Gewichte unter MIT-Lizenz), statt mit MAGPIEs eigenem Rückschluss. Seine
-  Gewichte gelten nur für NWL23 und kommen mit den Daten der Wortliste, sobald
-  eine Datenversion sie enthält; bis dahin ist das Kästchen ausgegraut und
-  sagt, warum. Ein Hinweis neben dem Zug sagt, woher die Schätzung stammt, und
-  warum das Netz nicht verwendet wurde, obwohl es eingeschaltet war.
+  Gewichte, aus NWL23, kommen mit den Daten einer englischen Wortliste; in einer
+  Partie ohne sie ist das Kästchen ausgegraut und sagt, warum. Ein Hinweis neben
+  dem Zug sagt, woher die Schätzung stammt, und warum das Netz nicht verwendet
+  wurde, obwohl es eingeschaltet war.
 - Nach einem zurückgenommenen ungültigen Wort nennt der Tab das Wort und die
   gezeigten Steine, die der Gegner noch hat, als Steine gezeichnet; die
   Bänkchen zeigen diese Steine voll und die geschätzten als einfache
@@ -880,24 +885,34 @@ einen ganzen Durchlauf:
 
 ### Gegen MAGPIE spielen
 
-MAGPIE wählt jeden Zug so, wie „Partie analysieren“ einen Zug analysiert:
-Es simuliert, solange das Säckchen Steine hat (mit seinem Rückschluss auf
-dein Bänkchen), löst das Vorendspiel, wenn nur noch wenige Steine übrig
-sind, und löst das Endspiel, sobald das Säckchen leer ist.
+MAGPIE eröffnet aus dem Eröffnungsbuch der Wortliste, wenn es heruntergeladen
+ist. Danach simuliert es, solange mehr als 4 Steine im Säckchen sind (oft
+erschließt es vorher aus deinem letzten Zug dein Bänkchen), löst mit 1 bis 4
+Steinen das Vorendspiel und löst das Endspiel, sobald das Säckchen leer ist.
 
-- **Seine Einstellungen.** Standardmäßig sucht es mit den
-  Analyse-Einstellungen (Einstellungen ▸ Analyse): dieselbe Zeit pro Zug,
-  dieselbe Sim-Methode und dieselben Vorendspiel- und Endspiel-Lösungen.
-  **MAGPIE durchsucht seine Züge ▸ Eigene Einstellungen** (Einstellungen ▸
-  Analyse ▸ Gegen MAGPIE spielen) gibt ihm eigene: seine Sim-Methode, seine
-  Zeit pro Simulation, mit und ohne RLAMC, und seine Zeit für ein Vorendspiel
-  und ein Endspiel. Das ändert, wie MAGPIE spielt, ohne zu ändern, wie Partien
-  analysiert werden. Seine Simulationen nehmen ihre übrigen Einstellungen
-  (Vorausschau, Züge, Rückschluss) immer aus Einstellungen ▸ Simulation.
-- **Ohne Uhr** dauert jede Suche so lange, wie diese Einstellungen sagen.
-- **Mit Uhr** teilt MAGPIE die Zeit für jeden Zug von seiner eigenen Uhr ein,
-  und von diesen Einstellungen zählen dann nur noch die Sim-Methode und wann
-  sie zu RLAMC wechselt.
+- **Es entscheidet selbst, wie es sucht,** nach dem Säckchen, dem Punktstand und
+  der Zeit, die es hat: wie viele Züge es wie tief simuliert, ob es dein
+  Bänkchen erschließt und so weiter. Einstellungen ▸ Simulation ändert nicht,
+  wie es spielt, bis auf die Gewichte und die Skala der Differenz des
+  Gesamtnutzens, und Einstellungen ▸ Rückschluss auch nicht, bis auf die Spanne.
+- **Was du wählen kannst** (Einstellungen ▸ Analyse ▸ Gegen MAGPIE spielen): ob
+  es dein Bänkchen erschließt, dafür das Belief-Netz verwendet, aus dem
+  Eröffnungsbuch legt und in seinen Simulationen RLAMC verwendet. Jedes davon
+  steht auf **Automatisch**, **Ein** oder **Aus**. Das Belief-Netz errät dein
+  Bänkchen auch im Vorendspiel.
+- **Ohne Uhr** dauert jede Suche so lange wie bei „Partie analysieren“
+  (Einstellungen ▸ Analyse). **MAGPIE durchsucht seine Züge ▸ Eigene
+  Einstellungen** gibt ihm eigene Zeiten. Spät in der Partie dauern MAGPIEs
+  Simulationen länger: wo die Methode von „Partie analysieren“ zu RLAMC wechselt
+  oder wie es die eigenen Einstellungen sagen. Sie verwenden dann RLAMC, wenn es
+  auf Automatisch steht. Steht es auf Ein, verwenden es alle Simulationen und
+  dauern so lange.
+- **Mit Uhr** teilt MAGPIE die Zeit für jeden Zug von seiner eigenen Uhr ein und
+  rechnet die Zeitzugabe mit. Es hört früher auf, wenn kein anderer Zug mehr so
+  viel besser sein kann, dass es darauf ankommt. RLAMC verwendet es nur, wenn
+  das auf Ein steht.
+- **Während es sucht,** sagt der MAGPIE-Tab im Bereich Engine auch, wie es
+  seinen letzten Zug gewählt hat.
 - **Ungültige Wörter.** Mit **Meine ungültigen Wörter zulassen** eingeschaltet
   entscheidet MAGPIE, ob es deine ungültigen Wörter anficht, und urteilt dabei
   nach den Steinen, die du gelegt hast; es lässt ein ungültiges Wort liegen,

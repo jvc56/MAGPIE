@@ -611,6 +611,8 @@ impl AppState {
 
     /// Puts a kept game in the app's signals and shows it as it was left.
     fn enter(mut self, snapshot: GameSnapshot) {
+        // How MAGPIE chose its last move in the game left.
+        self.magpie_report.set(None);
         if let Some(record) = snapshot.record.clone() {
             self.play.set(snapshot.play);
             self.scratch.set(snapshot.scratch.clone());
