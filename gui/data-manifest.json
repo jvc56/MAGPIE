@@ -1,11 +1,11 @@
 {
  "format": 1,
- "tag": "data-20261218",
- "baseUrl": "https://github.com/jvc56/MAGPIE-DATA/releases/download/data-20261218",
+ "tag": "data-20261226",
+ "baseUrl": "https://github.com/jvc56/MAGPIE-DATA/releases/download/data-20261226",
  "tarball": {
-  "source": "data-20261218.tgz",
-  "sha256": "039eae304d30a7376df877bdb53ca7b76af1d1ae30949aa183004943ecedb11b",
-  "bytes": 344568514
+  "source": "data-20261226.tgz",
+  "sha256": "353ca96a51100f5b9a77c03c2ecc39de85eb308db16ab6cf16dc1fcd3aac5f72",
+  "bytes": 445902554
  },
  "common": [
   {
@@ -127,6 +127,24 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/CSW24.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/CSW24.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/CSW24.pat",
      "source": "strategy__CSW24.pat",
      "sha256": "222d37ae5057fa0a091992c1a0a1a9f46d2086a5d772369cc316529ed6630e03",
@@ -134,7 +152,7 @@
     },
     {
      "path": "strategy/CSW24_inftemp.csv",
-     "source": "strategy__CSW24_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
@@ -179,6 +197,24 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/NWL23.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/NWL23.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/NWL23.pat",
      "source": "strategy__NWL23.pat",
      "sha256": "d5e29503741b19441ec0cbbd87a6093da665d983b674132a801d92185555d14e",
@@ -186,7 +222,7 @@
     },
     {
      "path": "strategy/NWL23_inftemp.csv",
-     "source": "strategy__NWL23_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
@@ -212,31 +248,49 @@
     },
     {
      "path": "lexica/WOW24.klv2",
-     "source": "lexica__WOW24.klv2",
+     "source": "lexica__NWL23.klv2",
      "sha256": "8ff8db0d2eacf3482041e6dd51957bdc0ccc777184f91ea29d868c253c45fa03",
      "bytes": 3667340
     },
     {
      "path": "lexica/WOW24.rvt",
-     "source": "lexica__WOW24.rvt",
+     "source": "lexica__NWL23.rvt",
      "sha256": "f742f2777d4ca25df804e8310e3be8c8c26765059ae24e788356a67e1f4607a4",
      "bytes": 9599216
     },
     {
+     "path": "lexica/WOW24.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/WOW24.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/WOW24.pat",
-     "source": "strategy__WOW24.pat",
+     "source": "strategy__NWL23.pat",
      "sha256": "d5e29503741b19441ec0cbbd87a6093da665d983b674132a801d92185555d14e",
      "bytes": 3557
     },
     {
      "path": "strategy/WOW24_inftemp.csv",
-     "source": "strategy__WOW24_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
     {
      "path": "strategy/WOW24_pegadjust.csv",
-     "source": "strategy__WOW24_pegadjust.csv",
+     "source": "strategy__NWL23_pegadjust.csv",
      "sha256": "d44b2dc5a035c81d809534dde9860556e76931a3f034d7b91700480699057cdc",
      "bytes": 292
     }
@@ -273,7 +327,7 @@
     },
     {
      "path": "strategy/FRA20_inftemp.csv",
-     "source": "strategy__FRA20_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
@@ -451,6 +505,24 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/CSW07.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/CSW07.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/CSW07.pat",
      "source": "strategy__CSW07.pat",
      "sha256": "a7370d5fdfdef7e74e5f695eed94c9e179c5818a8382a0524fc6106b1695069e",
@@ -494,6 +566,24 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/CSW12.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/CSW12.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/CSW12.pat",
      "source": "strategy__CSW12.pat",
      "sha256": "32eba2d7c86943a66348199faa407ad5c8c6ad4636de0301e1bc5e958c1b1c7d",
@@ -501,7 +591,7 @@
     },
     {
      "path": "strategy/CSW12_inftemp.csv",
-     "source": "strategy__CSW12_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
@@ -537,6 +627,24 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/CSW15.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/CSW15.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/CSW15.pat",
      "source": "strategy__CSW15.pat",
      "sha256": "5e58a53d380189b8e30c3e5fe75be170397bcffa040837f3d7f04ad149388ffc",
@@ -544,7 +652,7 @@
     },
     {
      "path": "strategy/CSW15_inftemp.csv",
-     "source": "strategy__CSW15_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
@@ -580,6 +688,24 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/CSW21.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/CSW21.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/CSW21.pat",
      "source": "strategy__CSW21.pat",
      "sha256": "d5a88b8a03f18d11e2a8d1097dcd91c11a4ef9594038e62baf641091133943eb",
@@ -587,7 +713,7 @@
     },
     {
      "path": "strategy/CSW21_inftemp.csv",
-     "source": "strategy__CSW21_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
@@ -623,6 +749,24 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/NWL20.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/NWL20.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/NWL20.pat",
      "source": "strategy__NWL20.pat",
      "sha256": "da909266f24338cffc7ff69059b752d7859df71f12650010c79df7695895d015",
@@ -630,7 +774,7 @@
     },
     {
      "path": "strategy/NWL20_inftemp.csv",
-     "source": "strategy__NWL20_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
@@ -639,6 +783,128 @@
      "source": "strategy__NWL20_pegadjust.csv",
      "sha256": "b0b77bb5a36527adcafbf3193b0ca92889e66ad642a3f6cd432ad1062de6aac9",
      "bytes": 291
+    }
+   ]
+  },
+  {
+   "name": "OSPD1",
+   "distribution": "english",
+   "current": false,
+   "files": [
+    {
+     "path": "lexica/OSPD1.kwg",
+     "source": "lexica__OSPD1.kwg",
+     "sha256": "84503e428df661428735e06754ebc95333d3a41155ae8e26ebd0196da26de7a7",
+     "bytes": 1241328
+    },
+    {
+     "path": "lexica/OSPD1.klv2",
+     "source": "lexica__OSPD1.klv2",
+     "sha256": "af459861493388fc4f1a75d31e339d74db4207df5c14483cc4ad5472650c96fe",
+     "bytes": 3667340
+    },
+    {
+     "path": "lexica/OSPD1.rvt",
+     "source": "lexica__OSPD1.rvt",
+     "sha256": "a0b2f257fb585c5ff6ebf397420d2c51c22aab7a5f76691afe0ad2212e585013",
+     "bytes": 9599216
+    },
+    {
+     "path": "lexica/OSPD1.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/OSPD1.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
+     "path": "strategy/OSPD1.pat",
+     "source": "strategy__OSPD1.pat",
+     "sha256": "2fcfe2f9a3d71165ac3142181c6ec238c99d7e10725772144e01aa82889b6541",
+     "bytes": 3555
+    },
+    {
+     "path": "strategy/OSPD1_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/OSPD1_pegadjust.csv",
+     "source": "strategy__OSPD1_pegadjust.csv",
+     "sha256": "f08f27514ea51880c2ae9c72cc1b51327e0e7bc657735d5c43d15358dc3925cb",
+     "bytes": 293
+    }
+   ]
+  },
+  {
+   "name": "OSPD2",
+   "distribution": "english",
+   "current": false,
+   "files": [
+    {
+     "path": "lexica/OSPD2.kwg",
+     "source": "lexica__OSPD2.kwg",
+     "sha256": "e0ad69c74033ba5f97d8a24899a3d6b9c1ead8a154087c9b462e85191aec70bf",
+     "bytes": 1304528
+    },
+    {
+     "path": "lexica/OSPD2.klv2",
+     "source": "lexica__OSPD2.klv2",
+     "sha256": "a6eaf2f25e9288a7673132115d26b50078ce24c70297e4c210b761800f4cabcc",
+     "bytes": 3667340
+    },
+    {
+     "path": "lexica/OSPD2.rvt",
+     "source": "lexica__OSPD2.rvt",
+     "sha256": "1868f69904e8a9a27e79d089d7d2d9265b033c843685ac6a3ba3151f8722df35",
+     "bytes": 9599216
+    },
+    {
+     "path": "lexica/OSPD2.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/OSPD2.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
+     "path": "strategy/OSPD2.pat",
+     "source": "strategy__OSPD1.pat",
+     "sha256": "2fcfe2f9a3d71165ac3142181c6ec238c99d7e10725772144e01aa82889b6541",
+     "bytes": 3555
+    },
+    {
+     "path": "strategy/OSPD2_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/OSPD2_pegadjust.csv",
+     "source": "strategy__OSPD1_pegadjust.csv",
+     "sha256": "f08f27514ea51880c2ae9c72cc1b51327e0e7bc657735d5c43d15358dc3925cb",
+     "bytes": 293
     }
    ]
   },
@@ -666,6 +932,24 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/OSW1.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/OSW1.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/OSW1.pat",
      "source": "strategy__OSW1.pat",
      "sha256": "af6c7f2fbbd2355a55bf17fedc24a8e9fde0319fa1b1977276c78472b4f2d98a",
@@ -673,7 +957,7 @@
     },
     {
      "path": "strategy/OSW1_inftemp.csv",
-     "source": "strategy__OSW1_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
@@ -709,6 +993,24 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/OSW2.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/OSW2.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/OSW2.pat",
      "source": "strategy__OSW2.pat",
      "sha256": "080df7601db7cdb019fa5e185cbc84a3720618b892af543aa3d469de0783bc19",
@@ -716,7 +1018,7 @@
     },
     {
      "path": "strategy/OSW2_inftemp.csv",
-     "source": "strategy__OSW2_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
@@ -752,6 +1054,24 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/OSW3.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/OSW3.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/OSW3.pat",
      "source": "strategy__OSW3.pat",
      "sha256": "276818901b31268684b3122500220c245f81fdd1e164ff0e5b20afe1454b1ed3",
@@ -759,7 +1079,7 @@
     },
     {
      "path": "strategy/OSW3_inftemp.csv",
-     "source": "strategy__OSW3_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
@@ -795,6 +1115,24 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/OSW4.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/OSW4.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/OSW4.pat",
      "source": "strategy__OSW4.pat",
      "sha256": "9324f1cf0a61ee3e9a9e81ea90d07f58a4c7688da081fc5867395a9fd6e57fd6",
@@ -802,7 +1140,7 @@
     },
     {
      "path": "strategy/OSW4_inftemp.csv",
-     "source": "strategy__OSW4_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
@@ -838,14 +1176,32 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/OSWI.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/OSWI.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/OSWI.pat",
-     "source": "strategy__OSWI.pat",
+     "source": "strategy__CSW24.pat",
      "sha256": "222d37ae5057fa0a091992c1a0a1a9f46d2086a5d772369cc316529ed6630e03",
      "bytes": 2870
     },
     {
      "path": "strategy/OSWI_inftemp.csv",
-     "source": "strategy__OSWI_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
@@ -854,6 +1210,311 @@
      "source": "strategy__OSWI_pegadjust.csv",
      "sha256": "7a813c5f4c88b8dcaa0b9583accd3e92b9e82bf7a3a8c19379eb537a6b6294a5",
      "bytes": 290
+    }
+   ]
+  },
+  {
+   "name": "SOWPODS91",
+   "distribution": "english",
+   "current": false,
+   "files": [
+    {
+     "path": "lexica/SOWPODS91.kwg",
+     "source": "lexica__SOWPODS91.kwg",
+     "sha256": "136a715b2435519acf02c90f60cc260beb9a504356e103a358226cd4b4f3cb4e",
+     "bytes": 2112428
+    },
+    {
+     "path": "lexica/SOWPODS91.klv2",
+     "source": "lexica__SOWPODS91.klv2",
+     "sha256": "d1ab6d28c6abe93a4c94747a7b37d730454134302306fdf7b4ca5f61abc3431c",
+     "bytes": 3667340
+    },
+    {
+     "path": "lexica/SOWPODS91.rvt",
+     "source": "lexica__SOWPODS91.rvt",
+     "sha256": "45843fd3809db9cfde91ca285421ae3df355f8354a1f7684b70929971356b092",
+     "bytes": 9599216
+    },
+    {
+     "path": "lexica/SOWPODS91.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/SOWPODS91.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
+     "path": "strategy/SOWPODS91.pat",
+     "source": "strategy__OSW2.pat",
+     "sha256": "080df7601db7cdb019fa5e185cbc84a3720618b892af543aa3d469de0783bc19",
+     "bytes": 3562
+    },
+    {
+     "path": "strategy/SOWPODS91_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/SOWPODS91_pegadjust.csv",
+     "source": "strategy__OSW2_pegadjust.csv",
+     "sha256": "aaa7510cab3c85dacde053c9c978595495fec743582511b76aeb3da4760695f5",
+     "bytes": 291
+    }
+   ]
+  },
+  {
+   "name": "SOWPODS93",
+   "distribution": "english",
+   "current": false,
+   "files": [
+    {
+     "path": "lexica/SOWPODS93.kwg",
+     "source": "lexica__SOWPODS93.kwg",
+     "sha256": "745537e7e3e17c6d3eb54d110f60f950377557e3f1f01c08951018fd7f0de64b",
+     "bytes": 2153600
+    },
+    {
+     "path": "lexica/SOWPODS93.klv2",
+     "source": "lexica__SOWPODS93.klv2",
+     "sha256": "4156befdab1370e7e7695ac4de7ba525dcd1d0b9226a292cffca0d455322b69a",
+     "bytes": 3667340
+    },
+    {
+     "path": "lexica/SOWPODS93.rvt",
+     "source": "lexica__SOWPODS93.rvt",
+     "sha256": "ed831f142fd571600afd03640888a9d231caaff1f9782c6fb67edc8e4101efac",
+     "bytes": 9599216
+    },
+    {
+     "path": "lexica/SOWPODS93.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/SOWPODS93.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
+     "path": "strategy/SOWPODS93.pat",
+     "source": "strategy__OSW2.pat",
+     "sha256": "080df7601db7cdb019fa5e185cbc84a3720618b892af543aa3d469de0783bc19",
+     "bytes": 3562
+    },
+    {
+     "path": "strategy/SOWPODS93_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/SOWPODS93_pegadjust.csv",
+     "source": "strategy__OSW2_pegadjust.csv",
+     "sha256": "aaa7510cab3c85dacde053c9c978595495fec743582511b76aeb3da4760695f5",
+     "bytes": 291
+    }
+   ]
+  },
+  {
+   "name": "SOWPODS95",
+   "distribution": "english",
+   "current": false,
+   "files": [
+    {
+     "path": "lexica/SOWPODS95.kwg",
+     "source": "lexica__SOWPODS95.kwg",
+     "sha256": "9d1c4839d4be283873b41b709b7ee40f8b6085c60a4efa019620c71aa6c544fe",
+     "bytes": 2221484
+    },
+    {
+     "path": "lexica/SOWPODS95.klv2",
+     "source": "lexica__SOWPODS95.klv2",
+     "sha256": "e10b2d8674b684a4eb278be15247d2fbe4b4c17b6500fa8fde0050de0e3a9bd6",
+     "bytes": 3667340
+    },
+    {
+     "path": "lexica/SOWPODS95.rvt",
+     "source": "lexica__SOWPODS95.rvt",
+     "sha256": "d1112f7b602df193f50cc42594c4ec6293ac46af5efea1fab8a61e3616a670e6",
+     "bytes": 9599216
+    },
+    {
+     "path": "lexica/SOWPODS95.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/SOWPODS95.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
+     "path": "strategy/SOWPODS95.pat",
+     "source": "strategy__OSW3.pat",
+     "sha256": "276818901b31268684b3122500220c245f81fdd1e164ff0e5b20afe1454b1ed3",
+     "bytes": 3568
+    },
+    {
+     "path": "strategy/SOWPODS95_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/SOWPODS95_pegadjust.csv",
+     "source": "strategy__OSW3_pegadjust.csv",
+     "sha256": "fc2c3978aee2698c3c15cc95c8b5a1e20d1d44cfebc8eacda9e0e2d429644850",
+     "bytes": 291
+    }
+   ]
+  },
+  {
+   "name": "SOWPODS97",
+   "distribution": "english",
+   "current": false,
+   "files": [
+    {
+     "path": "lexica/SOWPODS97.kwg",
+     "source": "lexica__SOWPODS97.kwg",
+     "sha256": "c76ceec2e33a0182476dee963b864fbf69abdce937d861bd817110792836a119",
+     "bytes": 2229976
+    },
+    {
+     "path": "lexica/SOWPODS97.klv2",
+     "source": "lexica__OSWI.klv2",
+     "sha256": "a8abc055ceae34fa51138a5743bbed5bed96435f990f80cbfb4f348b04a0edf2",
+     "bytes": 3667340
+    },
+    {
+     "path": "lexica/SOWPODS97.rvt",
+     "source": "lexica__SOWPODS97.rvt",
+     "sha256": "148215a44db76db45ae69e99da147acedf608717b08c8989585dc1d5be19a32e",
+     "bytes": 9599216
+    },
+    {
+     "path": "lexica/SOWPODS97.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/SOWPODS97.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
+     "path": "strategy/SOWPODS97.pat",
+     "source": "strategy__OSW3.pat",
+     "sha256": "276818901b31268684b3122500220c245f81fdd1e164ff0e5b20afe1454b1ed3",
+     "bytes": 3568
+    },
+    {
+     "path": "strategy/SOWPODS97_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/SOWPODS97_pegadjust.csv",
+     "source": "strategy__OSW3_pegadjust.csv",
+     "sha256": "fc2c3978aee2698c3c15cc95c8b5a1e20d1d44cfebc8eacda9e0e2d429644850",
+     "bytes": 291
+    }
+   ]
+  },
+  {
+   "name": "SOWPODS99",
+   "distribution": "english",
+   "current": false,
+   "files": [
+    {
+     "path": "lexica/SOWPODS99.kwg",
+     "source": "lexica__SOWPODS99.kwg",
+     "sha256": "38939bdafb7ef748f599df539ed03ec702b05f58e3926339e2c7984225281b7a",
+     "bytes": 3737548
+    },
+    {
+     "path": "lexica/SOWPODS99.klv2",
+     "source": "lexica__OSWI.klv2",
+     "sha256": "a8abc055ceae34fa51138a5743bbed5bed96435f990f80cbfb4f348b04a0edf2",
+     "bytes": 3667340
+    },
+    {
+     "path": "lexica/SOWPODS99.rvt",
+     "source": "lexica__SOWPODS99.rvt",
+     "sha256": "ae5073fa045a20ad24de733411523ce69a173738bb860b36b6428aad369af83b",
+     "bytes": 9599216
+    },
+    {
+     "path": "lexica/SOWPODS99.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/SOWPODS99.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
+     "path": "strategy/SOWPODS99.pat",
+     "source": "strategy__OSW3.pat",
+     "sha256": "276818901b31268684b3122500220c245f81fdd1e164ff0e5b20afe1454b1ed3",
+     "bytes": 3568
+    },
+    {
+     "path": "strategy/SOWPODS99_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
+     "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
+     "bytes": 447
+    },
+    {
+     "path": "strategy/SOWPODS99_pegadjust.csv",
+     "source": "strategy__OSW3_pegadjust.csv",
+     "sha256": "fc2c3978aee2698c3c15cc95c8b5a1e20d1d44cfebc8eacda9e0e2d429644850",
+     "bytes": 291
     }
    ]
   },
@@ -881,6 +1542,24 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/TWL06.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/TWL06.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/TWL06.pat",
      "source": "strategy__TWL06.pat",
      "sha256": "4665ac6236dae34c6c6a690255594683f022e7c8d959dfc6061d4eb5142c3d7a",
@@ -888,7 +1567,7 @@
     },
     {
      "path": "strategy/TWL06_inftemp.csv",
-     "source": "strategy__TWL06_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
@@ -924,6 +1603,24 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/TWL14.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/TWL14.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/TWL14.pat",
      "source": "strategy__TWL14.pat",
      "sha256": "7b0aaefbbbda058b4f9dda0b0b0993ca46c2c8581d9cd1e4839436f8ae0433de",
@@ -931,7 +1628,7 @@
     },
     {
      "path": "strategy/TWL14_inftemp.csv",
-     "source": "strategy__TWL14_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
@@ -967,20 +1664,38 @@
      "bytes": 9599216
     },
     {
+     "path": "lexica/TWL98.belief",
+     "source": "lexica__CSW07.belief",
+     "sha256": "1813a45109f094c2ccc371f2a33d9cb1dbd8e5a69e9406f247cdb4149bd62c68",
+     "bytes": 15163693
+    },
+    {
+     "path": "lexica/TWL98.beliefobs",
+     "source": "lexica__CSW07.beliefobs",
+     "sha256": "0670bf61b0d6c219696f96ca36afd61a42479be16097ffeb63214b20e44636a4",
+     "bytes": 7143788
+    },
+    {
+     "path": "lexica/zeroberry-LICENSE.txt",
+     "source": "lexica__zeroberry-LICENSE.txt",
+     "sha256": "80d07ea30f1d0da48e0349eba36e97180b76e3455ecd13ab2caa2f6bd9a122a7",
+     "bytes": 1832
+    },
+    {
      "path": "strategy/TWL98.pat",
-     "source": "strategy__TWL98.pat",
+     "source": "strategy__OSPD1.pat",
      "sha256": "2fcfe2f9a3d71165ac3142181c6ec238c99d7e10725772144e01aa82889b6541",
      "bytes": 3555
     },
     {
      "path": "strategy/TWL98_inftemp.csv",
-     "source": "strategy__TWL98_inftemp.csv",
+     "source": "strategy__CSW07_inftemp.csv",
      "sha256": "51e94ff777d5e38eaff807bb1e6dbdb0bf8804434c5a35482e927c60e9711a41",
      "bytes": 447
     },
     {
      "path": "strategy/TWL98_pegadjust.csv",
-     "source": "strategy__TWL98_pegadjust.csv",
+     "source": "strategy__OSPD1_pegadjust.csv",
      "sha256": "f08f27514ea51880c2ae9c72cc1b51327e0e7bc657735d5c43d15358dc3925cb",
      "bytes": 293
     }

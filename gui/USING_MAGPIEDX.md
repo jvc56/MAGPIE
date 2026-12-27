@@ -586,13 +586,12 @@ play was a reasonable choice.
 - Sims use the inference to draw the opponent's racks, so inferring well
   makes sims more accurate.
 - **Infer with the belief network** (Settings ▸ Inference, or the tab's
-  **Belief network** switch; off at first) guesses with Zeroberry's belief
-  network, a C port of int3/zeroberry's network by Jez Ng (weights MIT),
-  instead of MAGPIE's own inference. Its weights are for NWL23 only, and
-  come with the lexicon data once a data release has them; until then the
-  box is greyed out and says why. A label
-  beside the play says which made the guess, and why the network wasn't
-  used when it was on.
+  **Belief network** switch; on at first) guesses with Zeroberry's
+  belief network, a C port of int3/zeroberry's network by Jez Ng
+  (weights MIT), instead of MAGPIE's own inference. Its weights come
+  with the data of the English lexica; for a lexicon without them the
+  box is greyed out and says why. A label beside the play says which
+  made the guess, and why the network wasn't used when it was on.
 - After a phony taken back, the tab names it and the tiles it showed that
   the opponent still holds, drawn as tiles; the racks list those tiles
   solid and the guessed ones as plain letters. Right after the phony,

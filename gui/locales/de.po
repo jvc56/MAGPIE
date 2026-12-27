@@ -7417,7 +7417,7 @@ msgstr "Nie"
 msgid "The file has no WORD<tab>definition lines."
 msgstr "Die Datei hat keine Zeilen der Form WORT<Tab>Bedeutung."
 
-#: src/definitions.rs:194 src/lexicons.rs:516
+#: src/definitions.rs:194 src/lexicons.rs:523
 msgid "about {megabytes} MB"
 msgstr "etwa {megabytes} MB"
 
@@ -7909,93 +7909,93 @@ msgstr "Wortkarte löschen"
 msgid "Delete opening book"
 msgstr "Eröffnungsbuch löschen"
 
-#: src/lexicons.rs:521
+#: src/lexicons.rs:528
 msgid "a few hundred MB"
 msgstr "einige hundert MB"
 
-#: src/lexicons.rs:531
+#: src/lexicons.rs:538
 msgid "The {lexicon} word map is out of date, so it's being built again."
 msgstr "Die Wortkarte für {lexicon} ist veraltet und wird daher neu erstellt."
 
-#: src/lexicons.rs:536
+#: src/lexicons.rs:543
 msgid "Building the {lexicon} word map."
 msgstr "Die Wortkarte für {lexicon} wird erstellt."
 
 #. {size} is a size, as "about 180 MB".
-#: src/lexicons.rs:546
+#: src/lexicons.rs:553
 msgid "It makes move generation and sims about 3 times as fast, and takes {size} of this browser's storage."
 msgstr "Sie macht Zuggenerierung und Simulationen etwa 3-mal so schnell und belegt {size} im Speicher dieses Browsers."
 
-#: src/lexicons.rs:551
+#: src/lexicons.rs:558
 msgid "Analysis waits until it's built. It stays in this browser's storage until the site's data is cleared."
 msgstr "Die Analyse wartet, bis sie erstellt ist. Sie bleibt im Speicher dieses Browsers, bis die Daten der Website gelöscht werden."
 
 #. {size} is a size, as "about 180 MB".
-#: src/lexicons.rs:559
+#: src/lexicons.rs:566
 msgid "It makes move generation and sims about 3 times as fast, and takes {size} of disk space."
 msgstr "Sie macht Zuggenerierung und Simulationen etwa 3-mal so schnell und belegt {size} Speicherplatz."
 
-#: src/lexicons.rs:564
+#: src/lexicons.rs:571
 msgid "To delete a word map, open MAGPIEdx ▸ Lexicons… and choose Delete word map from the ⋯ menu at the end of its lexicon's row."
 msgstr "Um eine Wortkarte zu löschen, öffne MAGPIEdx ▸ Wortlisten… und wähle Wortkarte löschen im Menü ⋯ am Ende der Zeile ihrer Wortliste."
 
-#: src/lexicons.rs:570
+#: src/lexicons.rs:577
 msgid "To stop word maps from being built by themselves, turn off Settings ▸ Lookup tables ▸ Build word maps automatically."
 msgstr "Damit Wortkarten nicht mehr von selbst erstellt werden, schalte Einstellungen ▸ Nachschlagetabellen ▸ Wortkarten automatisch erstellen aus."
 
-#: src/lexicons.rs:719
+#: src/lexicons.rs:726
 msgid "The page stopped while building the {lexicon} word map, so word maps are off. This device may not have the memory for them."
 msgstr "Die Seite hat beim Erstellen der Wortkarte für {lexicon} angehalten, daher sind Wortkarten ausgeschaltet. Dieses Gerät hat dafür vielleicht nicht genug Arbeitsspeicher."
 
-#: src/lexicons.rs:855
+#: src/lexicons.rs:862
 msgid "Couldn't download the {lexicon} opening book: {error}"
 msgstr "Das Eröffnungsbuch für {lexicon} konnte nicht heruntergeladen werden: {error}"
 
-#: src/lexicons.rs:861
+#: src/lexicons.rs:868
 msgid "Couldn't download {lexicon}: {error}"
 msgstr "{lexicon} konnte nicht heruntergeladen werden: {error}"
 
-#: src/lexicons.rs:879
+#: src/lexicons.rs:886
 msgid "the engine lost the download"
 msgstr "die Engine hat den Download verloren"
 
 #. {release} is a MAGPIE-DATA release's tag, as "data-20261217".
-#: src/lexicons.rs:902
+#: src/lexicons.rs:909
 msgid "{lexicon} is up to date with MAGPIE-DATA's {release}. A game already open in it uses the new files once MAGPIEdx restarts."
 msgstr "{lexicon} ist auf dem Stand von MAGPIE-DATA {release}. Eine Partie, die schon damit geöffnet ist, verwendet die neuen Dateien nach einem Neustart von MAGPIEdx."
 
-#: src/lexicons.rs:909
+#: src/lexicons.rs:916
 msgid "The {lexicon} opening book is ready."
 msgstr "Das Eröffnungsbuch für {lexicon} ist bereit."
 
-#: src/lexicons.rs:911
+#: src/lexicons.rs:918
 msgid "{lexicon} is ready."
 msgstr "{lexicon} ist bereit."
 
-#: src/lexicons.rs:1005 src/lexicons.rs:1033 src/lexicons.rs:1058
+#: src/lexicons.rs:1012 src/lexicons.rs:1040 src/lexicons.rs:1065
 msgid "Couldn't build the {lexicon} word map: {error}"
 msgstr "Die Wortkarte für {lexicon} konnte nicht erstellt werden: {error}"
 
-#: src/lexicons.rs:1018
+#: src/lexicons.rs:1025
 msgid "the engine lost the build"
 msgstr "die Engine hat die Erstellung verloren"
 
-#: src/lexicons.rs:1053
+#: src/lexicons.rs:1060
 msgid "The {lexicon} word map is ready."
 msgstr "Die Wortkarte für {lexicon} ist bereit."
 
 #. {lexicon} is the lexicon imported, {leaves} the lexicon whose leaves it plays with.
-#: src/lexicons.rs:1107
+#: src/lexicons.rs:1114
 msgid "Imported {lexicon}: {n} word, with the {leaves} leaves."
 msgid_plural "Imported {lexicon}: {n} words, with the {leaves} leaves."
 msgstr[0] "{lexicon} importiert: {n} Wort, mit den Restbankwerten von {leaves}."
 msgstr[1] "{lexicon} importiert: {n} Wörter, mit den Restbankwerten von {leaves}."
 
-#: src/lexicons.rs:1144
+#: src/lexicons.rs:1151
 msgid "Couldn't delete {lexicon}'s files: {error}"
 msgstr "Die Dateien von {lexicon} konnten nicht gelöscht werden: {error}"
 
-#: src/lexicons.rs:1224
+#: src/lexicons.rs:1231
 msgid "Couldn't delete the downloaded data: {error}"
 msgstr "Die heruntergeladenen Daten konnten nicht gelöscht werden: {error}"
 

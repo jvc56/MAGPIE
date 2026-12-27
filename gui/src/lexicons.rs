@@ -445,9 +445,9 @@ pub fn wordmap_is_stale(lexicon: &str) -> bool {
 }
 
 /// The size of each downloadable lexicon's word map, in MB (10^6 bytes),
-/// as `convert text2wordmap` built them on 2026-12-17. OSPS49 can't have
-/// one.
-const WORDMAP_MB: [(&str, u32); 20] = [
+/// as `convert text2wordmap` built them on 2026-12-17, and OSPD and SOWPODS
+/// on 2026-12-26. OSPS49 can't have one.
+const WORDMAP_MB: [(&str, u32); 27] = [
     ("CSW07", 170),
     ("CSW12", 171),
     ("CSW15", 176),
@@ -458,12 +458,19 @@ const WORDMAP_MB: [(&str, u32); 20] = [
     ("FRA20", 209),
     ("NWL20", 123),
     ("NWL23", 128),
+    ("OSPD1", 30),
+    ("OSPD2", 31),
     ("OSW1", 48),
     ("OSW2", 49),
     ("OSW3", 51),
     ("OSW4", 51),
     ("OSWI", 155),
     ("RD29", 437),
+    ("SOWPODS91", 52),
+    ("SOWPODS93", 53),
+    ("SOWPODS95", 55),
+    ("SOWPODS97", 56),
+    ("SOWPODS99", 124),
     ("TWL06", 116),
     ("TWL14", 120),
     ("TWL98", 111),
@@ -1420,34 +1427,24 @@ mod tests {
         assert!(!changed_files_in(&newer, &installed, "CSW27").is_empty());
     }
 
-    /// The built-in manifest with Zeroberry's NWL23 networks among NWL23's
-    /// files, as a MAGPIE-DATA release with them lists them.
-    fn with_belief_network() -> DataManifest {
-        let mut manifest = built_in_manifest().clone();
-        let nwl23 = manifest
-            .lexica
-            .iter_mut()
-            .find(|lexicon| lexicon.name == "NWL23")
-            .unwrap();
-        let mut belief = nwl23.files[0].clone();
-        belief.path = "lexica/NWL23.belief".into();
-        let mut observer = belief.clone();
-        observer.path = "lexica/NWL23.beliefobs".into();
-        nwl23.files.push(belief);
-        nwl23.files.push(observer);
-        manifest
-    }
-
     #[test]
     fn a_lexicon_has_the_belief_network_when_its_files_include_it() {
-        // The release the app is built with has no networks yet: the
-        // setting stays greyed out until one that lists them is fetched.
         let built_in = built_in_manifest();
-        assert!(!has_belief_network_in(built_in, "CSW24"));
+        assert!(has_belief_network_in(built_in, "CSW24"));
+        assert!(has_belief_network_in(built_in, "NWL23"));
+        // There is none for Polish.
+        assert!(!has_belief_network_in(built_in, "OSPS49"));
         assert!(!has_belief_network_in(built_in, "NOT-A-LEXICON"));
-        let with_networks = with_belief_network();
-        assert!(has_belief_network_in(&with_networks, "NWL23"));
-        assert!(!has_belief_network_in(&with_networks, "CSW24"));
+        // A release that lists none for a lexicon leaves its setting greyed
+        // out.
+        let mut without = built_in.clone();
+        for lexicon in &mut without.lexica {
+            if lexicon.name == "NWL23" {
+                lexicon.files.retain(|file| !file.path.contains(".belief"));
+            }
+        }
+        assert!(!has_belief_network_in(&without, "NWL23"));
+        assert!(has_belief_network_in(&without, "CSW24"));
     }
 
     #[test]

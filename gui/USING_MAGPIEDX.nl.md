@@ -660,13 +660,13 @@ hij kan hebben gehad waarvoor zijn zet een redelijke keuze was.
 - Simulaties gebruiken de inschatting om de plankjes van de tegenstander
   te trekken, dus een goede inschatting maakt simulaties nauwkeuriger.
 - **Schat in met het belief-netwerk** (Instellingen ▸ Inschatting, of de
-  schakelaar **Belief-netwerk** van het tabblad; eerst uit) schat met
+  schakelaar **Belief-netwerk** van het tabblad; eerst aan) schat met
   Zeroberry's belief-netwerk, een C-port van het netwerk van int3/zeroberry
-  door Jez Ng (gewichten MIT), in plaats van met MAGPIE's eigen inschatting.
-  De gewichten zijn alleen voor NWL23, en komen mee met de gegevens van de
-  woordenlijst zodra een gegevensversie ze heeft; tot dan is het vakje grijs
-  en staat erbij waarom. Een label naast de zet zegt waar de schatting vandaan
-  komt, en waarom het netwerk niet is gebruikt terwijl het aan stond.
+  door Jez Ng (gewichten MIT), in plaats van met MAGPIE's eigen inschatting. De
+  gewichten komen mee met de gegevens van de Engelse woordenlijsten; bij een
+  woordenlijst zonder gewichten is het vakje grijs en staat erbij waarom. Een
+  label naast de zet zegt waar de schatting vandaan komt, en waarom het netwerk
+  niet is gebruikt terwijl het aan stond.
 - Na een teruggenomen foutief woord noemt het tabblad het woord en de getoonde
   letters die de tegenstander nog heeft, getekend als stenen; de plankjes
   tonen die letters als volle stenen en de geschatte als gewone letters.

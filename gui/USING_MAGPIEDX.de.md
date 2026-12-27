@@ -671,13 +671,13 @@ gehabt haben könnte und für das sein Zug eine vernünftige Wahl war.
 - Simulationen ziehen die Bänkchen des Gegners anhand des Rückschlusses,
   ein guter Rückschluss macht Simulationen also genauer.
 - **Rückschluss mit dem Belief-Netz** (Einstellungen ▸ Rückschluss oder der
-  Schalter **Belief-Netz** des Tabs; anfangs aus) schätzt mit Zeroberrys
+  Schalter **Belief-Netz** des Tabs; anfangs an) schätzt mit Zeroberrys
   Belief-Netz, einer C-Portierung des Netzes von int3/zeroberry von Jez Ng
   (Gewichte unter MIT-Lizenz), statt mit MAGPIEs eigenem Rückschluss. Seine
-  Gewichte gelten nur für NWL23 und kommen mit den Daten der Wortliste, sobald
-  eine Datenversion sie enthält; bis dahin ist das Kästchen ausgegraut und
-  sagt, warum. Ein Hinweis neben dem Zug sagt, woher die Schätzung stammt, und
-  warum das Netz nicht verwendet wurde, obwohl es eingeschaltet war.
+  Gewichte kommen mit den Daten der englischen Wortlisten; bei einer Wortliste
+  ohne sie ist das Kästchen ausgegraut und sagt, warum. Ein Hinweis neben dem
+  Zug sagt, woher die Schätzung stammt, und warum das Netz nicht verwendet
+  wurde, obwohl es eingeschaltet war.
 - Nach einem zurückgenommenen ungültigen Wort nennt der Tab das Wort und die
   gezeigten Steine, die der Gegner noch hat, als Steine gezeichnet; die
   Bänkchen zeigen diese Steine voll und die geschätzten als einfache

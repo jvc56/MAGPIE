@@ -652,14 +652,13 @@ lesquels son coup était un choix raisonnable.
 - Les simulations utilisent l'inférence pour faire les tirages de
   l'adversaire : une bonne inférence rend donc les simulations plus précises.
 - **Inférer avec le réseau de croyances** (Paramètres ▸ Inférence, ou
-  l'interrupteur **Réseau de croyances** de l'onglet ; désactivé au départ)
+  l'interrupteur **Réseau de croyances** de l'onglet ; activé au départ)
   estime avec le réseau de croyances de Zeroberry, un portage en C du réseau
   d'int3/zeroberry par Jez Ng (poids sous licence MIT), au lieu de l'inférence
-  propre de MAGPIE. Ses poids sont pour NWL23 seulement, et viennent avec les
-  données du dictionnaire dès qu'une version des données les contient ; d'ici
-  là, la case est grisée et dit pourquoi. Une étiquette à côté du coup indique
-  qui a fait l'estimation, et pourquoi le réseau n'a pas été utilisé alors
-  qu'il était activé.
+  propre de MAGPIE. Ses poids viennent avec les données des dictionnaires
+  anglais ; pour un dictionnaire qui n'en a pas, la case est grisée et dit
+  pourquoi. Une étiquette à côté du coup indique qui a fait l'estimation, et
+  pourquoi le réseau n'a pas été utilisé alors qu'il était activé.
 - Après un mot non admis repris, l'onglet le nomme et montre les lettres qu'il
   a révélées et que l'adversaire a encore, dessinées en jetons ; les tirages
   affichent ces lettres en jetons pleins et celles qui sont supposées en

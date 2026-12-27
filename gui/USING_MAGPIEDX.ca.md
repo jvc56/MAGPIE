@@ -672,14 +672,13 @@ tenir per als quals la seva jugada era una elecció raonable.
   contrincant, així que una bona deducció fa les simulacions més
   precises.
 - **Dedueix amb la xarxa de creences** (Configuració ▸ Deducció, o
-  l'interruptor **Xarxa de creences** de la pestanya; desactivat d'entrada)
+  l'interruptor **Xarxa de creences** de la pestanya; activat d'entrada)
   estima amb la xarxa de creences de Zeroberry, una versió en C de la xarxa
   d'int3/zeroberry de Jez Ng (pesos amb llicència MIT), en lloc de la deducció
-  pròpia de MAGPIE. Els pesos són només per a NWL23, i arriben amb les dades
-  del diccionari quan una versió de les dades els té; fins aleshores la
-  casella és grisa i diu per què. Una etiqueta al costat de la jugada diu qui
-  ha fet l'estimació, i per què no s'ha fet servir la xarxa quan estava
-  activada.
+  pròpia de MAGPIE. Els pesos arriben amb les dades dels diccionaris anglesos;
+  per a un diccionari que no en té, la casella és grisa i diu per què. Una
+  etiqueta al costat de la jugada diu qui ha fet l'estimació, i per què no s'ha
+  fet servir la xarxa quan estava activada.
 - Després d'un mot no vàlid retirat, la pestanya l'anomena i mostra les fitxes
   que ha ensenyat i que el contrincant encara té, dibuixades com a fitxes; els
   faristols posen aquestes fitxes plenes i les estimades com a lletres soles.

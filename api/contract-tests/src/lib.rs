@@ -446,8 +446,14 @@ pub async fn pre_endgame_solves(engine: &Engine, platform: &impl Platform, gcg: 
 
 pub async fn inference_reads_the_last_play(engine: &Engine, platform: &impl Platform, gcg: &str) {
     let record = engine.import_gcg(gcg, "CSW21", None).await.unwrap();
+    // MAGPIE's own inference: -ibelief is auto unless told, which takes the
+    // belief network where the data has CSW21's.
+    let request = AnalysisRequest::Infer(InferParams {
+        options: EngineOptions::from([("ibelief".into(), "false".into())]),
+        rack: None,
+    });
     // The first event is Tim's 8D WAITE for 24.
-    let handle = engine.analyze(&record, 1, &AnalysisRequest::Infer(InferParams::default()));
+    let handle = engine.analyze(&record, 1, &request);
     let events = collect_until_final(platform, handle.events(), 60).await;
     let Some(AnalysisEvent::Finished(result)) = events.last() else {
         panic!("{events:?}");
@@ -484,8 +490,8 @@ pub async fn inference_reads_the_last_play(engine: &Engine, platform: &impl Plat
     assert!(summary.telegraphed_bits.is_some_and(|bits| bits >= 0.0));
     assert!(summary.bag.as_ref().is_some_and(|bag| bag.tiles > 0));
     assert_eq!(summary.full_bag.tiles, 100);
-    // MAGPIE's own, with no tiles known: the belief network is off unless
-    // asked for (-ibelief), and an engine before it names no source.
+    // With no tiles known; an engine before the belief network names no
+    // source.
     assert_ne!(inference.source, Some(InferenceSource::Belief));
     assert!(inference.known.is_empty());
 }

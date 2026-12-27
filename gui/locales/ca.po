@@ -7428,7 +7428,7 @@ msgstr "Mai"
 msgid "The file has no WORD<tab>definition lines."
 msgstr "El fitxer no té cap línia de la forma PARAULA<tab>definició."
 
-#: src/definitions.rs:194 src/lexicons.rs:516
+#: src/definitions.rs:194 src/lexicons.rs:523
 msgid "about {megabytes} MB"
 msgstr "uns {megabytes} MB"
 
@@ -7920,93 +7920,93 @@ msgstr "Suprimeix el mapa de paraules"
 msgid "Delete opening book"
 msgstr "Suprimeix el llibre d'obertures"
 
-#: src/lexicons.rs:521
+#: src/lexicons.rs:528
 msgid "a few hundred MB"
 msgstr "uns quants centenars de MB"
 
-#: src/lexicons.rs:531
+#: src/lexicons.rs:538
 msgid "The {lexicon} word map is out of date, so it's being built again."
 msgstr "El mapa de paraules de {lexicon} no està al dia, així que s'està tornant a crear."
 
-#: src/lexicons.rs:536
+#: src/lexicons.rs:543
 msgid "Building the {lexicon} word map."
 msgstr "Creant el mapa de paraules de {lexicon}."
 
 #. {size} is a size, as "about 180 MB".
-#: src/lexicons.rs:546
+#: src/lexicons.rs:553
 msgid "It makes move generation and sims about 3 times as fast, and takes {size} of this browser's storage."
 msgstr "Fa que la generació de jugades i les simulacions siguin unes 3 vegades més ràpides, i ocupa {size} de l'emmagatzematge d'aquest navegador."
 
-#: src/lexicons.rs:551
+#: src/lexicons.rs:558
 msgid "Analysis waits until it's built. It stays in this browser's storage until the site's data is cleared."
 msgstr "L'anàlisi espera fins que estigui creat. Es queda a l'emmagatzematge d'aquest navegador fins que s'esborrin les dades del lloc."
 
 #. {size} is a size, as "about 180 MB".
-#: src/lexicons.rs:559
+#: src/lexicons.rs:566
 msgid "It makes move generation and sims about 3 times as fast, and takes {size} of disk space."
 msgstr "Fa que la generació de jugades i les simulacions siguin unes 3 vegades més ràpides, i ocupa {size} d'espai de disc."
 
-#: src/lexicons.rs:564
+#: src/lexicons.rs:571
 msgid "To delete a word map, open MAGPIEdx ▸ Lexicons… and choose Delete word map from the ⋯ menu at the end of its lexicon's row."
 msgstr "Per suprimir un mapa de paraules, obre MAGPIEdx ▸ Diccionaris… i tria Suprimeix el mapa de paraules al menú ⋯ del final de la fila del seu diccionari."
 
-#: src/lexicons.rs:570
+#: src/lexicons.rs:577
 msgid "To stop word maps from being built by themselves, turn off Settings ▸ Lookup tables ▸ Build word maps automatically."
 msgstr "Perquè els mapes de paraules no es creïn sols, desactiva Configuració ▸ Taules de consulta ▸ Crea els mapes de paraules automàticament."
 
-#: src/lexicons.rs:719
+#: src/lexicons.rs:726
 msgid "The page stopped while building the {lexicon} word map, so word maps are off. This device may not have the memory for them."
 msgstr "La pàgina s'ha aturat mentre creava el mapa de paraules de {lexicon}, així que els mapes de paraules s'han desactivat. Pot ser que aquest dispositiu no tingui prou memòria per a ells."
 
-#: src/lexicons.rs:855
+#: src/lexicons.rs:862
 msgid "Couldn't download the {lexicon} opening book: {error}"
 msgstr "No s'ha pogut baixar el llibre d'obertures de {lexicon}: {error}"
 
-#: src/lexicons.rs:861
+#: src/lexicons.rs:868
 msgid "Couldn't download {lexicon}: {error}"
 msgstr "No s'ha pogut baixar {lexicon}: {error}"
 
-#: src/lexicons.rs:879
+#: src/lexicons.rs:886
 msgid "the engine lost the download"
 msgstr "el motor ha perdut la baixada"
 
 #. {release} is a MAGPIE-DATA release's tag, as "data-20261217".
-#: src/lexicons.rs:902
+#: src/lexicons.rs:909
 msgid "{lexicon} is up to date with MAGPIE-DATA's {release}. A game already open in it uses the new files once MAGPIEdx restarts."
 msgstr "{lexicon} està al dia amb la versió {release} de MAGPIE-DATA. Una partida que ja estigui oberta amb aquest diccionari farà servir els fitxers nous quan es reiniciï MAGPIEdx."
 
-#: src/lexicons.rs:909
+#: src/lexicons.rs:916
 msgid "The {lexicon} opening book is ready."
 msgstr "El llibre d'obertures de {lexicon} està a punt."
 
-#: src/lexicons.rs:911
+#: src/lexicons.rs:918
 msgid "{lexicon} is ready."
 msgstr "{lexicon} està a punt."
 
-#: src/lexicons.rs:1005 src/lexicons.rs:1033 src/lexicons.rs:1058
+#: src/lexicons.rs:1012 src/lexicons.rs:1040 src/lexicons.rs:1065
 msgid "Couldn't build the {lexicon} word map: {error}"
 msgstr "No s'ha pogut crear el mapa de paraules de {lexicon}: {error}"
 
-#: src/lexicons.rs:1018
+#: src/lexicons.rs:1025
 msgid "the engine lost the build"
 msgstr "el motor ha perdut la creació"
 
-#: src/lexicons.rs:1053
+#: src/lexicons.rs:1060
 msgid "The {lexicon} word map is ready."
 msgstr "El mapa de paraules de {lexicon} està a punt."
 
 #. {lexicon} is the lexicon imported, {leaves} the lexicon whose leaves it plays with.
-#: src/lexicons.rs:1107
+#: src/lexicons.rs:1114
 msgid "Imported {lexicon}: {n} word, with the {leaves} leaves."
 msgid_plural "Imported {lexicon}: {n} words, with the {leaves} leaves."
 msgstr[0] "S'ha importat {lexicon}: {n} paraula, amb els romanents de {leaves}."
 msgstr[1] "S'ha importat {lexicon}: {n} paraules, amb els romanents de {leaves}."
 
-#: src/lexicons.rs:1144
+#: src/lexicons.rs:1151
 msgid "Couldn't delete {lexicon}'s files: {error}"
 msgstr "No s'han pogut suprimir els fitxers de {lexicon}: {error}"
 
-#: src/lexicons.rs:1224
+#: src/lexicons.rs:1231
 msgid "Couldn't delete the downloaded data: {error}"
 msgstr "No s'han pogut suprimir les dades baixades: {error}"
 

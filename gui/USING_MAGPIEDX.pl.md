@@ -638,12 +638,12 @@ mieć, dla którego jego ruch był rozsądnym wyborem.
 - Symulacje używają wnioskowania do losowania stojaków przeciwnika, więc
   dobre wnioskowanie zwiększa dokładność symulacji.
 - **Wnioskuj siecią przekonań** (Ustawienia ▸ Wnioskowanie albo przełącznik
-  **Sieć przekonań** na karcie; początkowo wyłączone) zgaduje siecią przekonań
+  **Sieć przekonań** na karcie; początkowo włączone) zgaduje siecią przekonań
   Zeroberry, portem w C sieci int3/zeroberry autorstwa Jeza Nga (wagi na
-  licencji MIT), zamiast własnym wnioskowaniem MAGPIE. Jej wagi są tylko dla
-  NWL23 i przychodzą z danymi słownika, gdy zawiera je wydanie danych; do tego
-  czasu pole jest wyszarzone i podaje powód. Etykieta obok ruchu mówi, skąd
-  pochodzi oszacowanie i dlaczego sieć nie została użyta, choć była włączona.
+  licencji MIT), zamiast własnym wnioskowaniem MAGPIE. Jej wagi przychodzą z
+  danymi angielskich słowników; dla słownika bez nich pole jest wyszarzone i
+  podaje powód. Etykieta obok ruchu mówi, skąd pochodzi oszacowanie i dlaczego
+  sieć nie została użyta, choć była włączona.
 - Po cofniętym kicie karta podaje go oraz pokazane przez niego płytki, które
   przeciwnik nadal ma, narysowane jako płytki; stojaki pokazują te płytki jako
   pełne, a zgadywane jako same litery. Zaraz po kicie nic nie jest zgadywane o
