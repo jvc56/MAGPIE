@@ -8,6 +8,9 @@
 
 #include "../src/compat/cdir.h"
 #include "../src/compat/cfile.h"
+#include "../src/compat/cpthread.h"
+#include "../src/compat/cpthread_defs.h"
+#include "../src/compat/ctime.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
 #include <errno.h>
@@ -38,7 +41,6 @@
 #include <utime.h>
 #if !defined(__EMSCRIPTEN__)
 #include <sys/ioctl.h>
-#include <sys/poll.h>
 #include <sys/resource.h>
 #endif
 #endif
@@ -442,6 +444,38 @@ void test_platform_close_terminal(FILE *terminal, int keyboard) {
 // there was none.
 static char *terminal_saved_term = NULL;
 
+// What the program has written to the open pseudo-terminal. A thread reads it
+// all as it comes, as a terminal's window does: on macOS the line editor's
+// tcsetattr waits until everything written before it has been read.
+static cpthread_mutex_t terminal_mutex;
+static cpthread_cond_t terminal_cond;
+static cpthread_t terminal_reader;
+static int terminal_controller = -1;
+static StringBuilder *terminal_output = NULL;
+// How much of the output test_platform_wait_for_terminal_output is past.
+static size_t terminal_output_passed = 0;
+
+// Reads until the program's side of the pseudo-terminal closes.
+// cppcheck-suppress constParameterCallback
+static void *terminal_read_output(void *uncasted_controller) {
+  const int controller = *(const int *)uncasted_controller;
+  while (true) {
+    char bytes[256];
+    const ssize_t count = read(controller, bytes, sizeof(bytes) - 1);
+    if (count < 0 && errno == EINTR) {
+      continue;
+    }
+    if (count <= 0) {
+      return NULL;
+    }
+    bytes[count] = '\0';
+    cpthread_mutex_lock(&terminal_mutex);
+    string_builder_add_string(terminal_output, bytes);
+    cpthread_cond_signal(&terminal_cond);
+    cpthread_mutex_unlock(&terminal_mutex);
+  }
+}
+
 bool test_platform_open_terminal(int columns, FILE **terminal, int *keyboard) {
   const int controller = posix_openpt(O_RDWR | O_NOCTTY);
   if (controller < 0 || grantpt(controller) != 0 ||
@@ -466,6 +500,12 @@ bool test_platform_open_terminal(int columns, FILE **terminal, int *keyboard) {
               strerror(errno));
   }
   *keyboard = controller;
+  cpthread_mutex_init(&terminal_mutex);
+  cpthread_cond_init(&terminal_cond);
+  terminal_controller = controller;
+  terminal_output = string_builder_create();
+  terminal_output_passed = 0;
+  cpthread_create(&terminal_reader, terminal_read_output, &terminal_controller);
   // A terminal the line editor supports, whatever runs the tests: CI's TERM
   // may be dumb, or missing.
   const char *term = getenv("TERM");
@@ -493,37 +533,38 @@ void test_platform_type(int keyboard, const char *keys) {
 
 bool test_platform_wait_for_terminal_output(int keyboard, const char *text,
                                             double timeout_seconds) {
-  const size_t text_length = strlen(text);
-  // How much of `text` the output read so far ends with.
-  size_t matched = 0;
-  const int timeout_ms = (int)(timeout_seconds * 1000);
-  while (matched < text_length) {
-    struct pollfd ready = {.fd = keyboard, .events = POLLIN, .revents = 0};
-    const int count = poll(&ready, 1, timeout_ms);
-    if (count < 0 && errno == EINTR) {
-      continue;
-    }
-    if (count <= 0) {
-      return false;
-    }
-    char c;
-    if (read(keyboard, &c, 1) != 1) {
-      return false;
-    }
-    if (c == text[matched]) {
-      matched++;
+  if (keyboard != terminal_controller) {
+    log_fatal("no pseudo-terminal is open on %d", keyboard);
+  }
+  // The timed wait takes a time of day; time() has dropped up to a second.
+  const TimeSpec deadline = {.tv_sec =
+                                 time(NULL) + (time_t)timeout_seconds + 1};
+  bool found = false;
+  bool in_time = true;
+  cpthread_mutex_lock(&terminal_mutex);
+  while (!found && in_time) {
+    const char *output = string_builder_peek(terminal_output);
+    const char *match = strstr(output + terminal_output_passed, text);
+    if (match) {
+      terminal_output_passed = (size_t)(match - output) + strlen(text);
+      found = true;
     } else {
-      // Restarting at the first character is enough for the prompts this
-      // waits for, which do not repeat their own beginnings.
-      matched = c == text[0] ? 1 : 0;
+      in_time =
+          cpthread_cond_timedwait(&terminal_cond, &terminal_mutex, &deadline);
     }
   }
-  return true;
+  cpthread_mutex_unlock(&terminal_mutex);
+  return found;
 }
 
 void test_platform_close_terminal(FILE *terminal, int keyboard) {
   (void)fclose(terminal);
+  // The reader ends once the program's side is closed.
+  cpthread_join(terminal_reader);
   (void)close(keyboard);
+  terminal_controller = -1;
+  string_builder_destroy(terminal_output);
+  terminal_output = NULL;
   int restored;
   if (terminal_saved_term) {
     restored = setenv("TERM", terminal_saved_term, 1);
