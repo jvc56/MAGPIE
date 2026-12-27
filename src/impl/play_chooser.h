@@ -256,8 +256,8 @@ typedef struct PlayChooserStrategy {
   // so that another thread can interrupt them (THREAD_CONTROL_STATUS_
   // USER_INTERRUPT): the chooser then plays the best play found so far, or
   // its best static play. Not owned; NULL: each search has its own, which
-  // nothing outside the chooser interrupts. A challenge decision's branches
-  // always run under their own.
+  // nothing outside the chooser interrupts. A stop of it ends a challenge
+  // decision's searches too.
   ThreadControl *thread_control;
   // The share of the sim's budget its inference and steering may take
   // together. An inference predicted to take more is skipped, and one that
