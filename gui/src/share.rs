@@ -141,6 +141,7 @@ impl AppState {
                             self.keep_unopened_game(saved);
                         }
                     }
+                    self.end_live_work();
                     self.play.set(None);
                     self.show_new_record(record, 0);
                 }

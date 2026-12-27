@@ -2450,6 +2450,9 @@ pub struct AppState {
     /// MAGPIE's search for its move, while it runs: Play now stops it, and
     /// MAGPIE plays the best play it has found.
     pub magpie_search: Signal<Option<Rc<AnalysisHandle>>>,
+    /// What the game against MAGPIE is waiting for, which another game or
+    /// the end of this one ends.
+    pub live_work: Signal<crate::play::LiveWork>,
     /// Whether this looks like a phone (the page says, D28).
     pub phone: Signal<bool>,
     /// Whether the running analysis was paused because the tab was hidden.
@@ -2681,6 +2684,7 @@ impl AppState {
             magpie_thinking: Signal::new(None),
             magpie_report: Signal::new(None),
             magpie_search: Signal::new(None),
+            live_work: Signal::new(Default::default()),
             phone: Signal::new(false),
             paused_for_hidden: Signal::new(false),
             inference: Signal::new(None),
@@ -3111,6 +3115,7 @@ impl AppState {
             self.report(tr!("The players need different names."));
             return;
         }
+        self.end_live_work();
         self.play.set(None);
         self.busy.set(true);
         spawn_forever(async move {
@@ -3557,6 +3562,7 @@ impl AppState {
                     if new_tab {
                         self.new_game_tab_now();
                     }
+                    self.end_live_work();
                     self.play.set(None);
                     let end = record.event_count();
                     self.show_new_record(record, at.map_or(end, |at| at.min(end)));

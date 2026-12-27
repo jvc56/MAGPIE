@@ -565,7 +565,7 @@ they stopped. With Allow user phonies (on at first; not under the
 void rule, which refuses phonies) nothing says a play of yours is a
 phony, not the Moves tab either: MAGPIE decides whether to challenge it,
 as its play chooser judges, knowing only the tiles you played, and lets
-it stand when that is worth more to it (up to 5 seconds, on its own clock,
+it stand when that is worth more to it (up to 5 seconds, or 2 on its clock, less when the answer is clear,
 a wait that can give a phony away: a valid play goes in at once);
 off, it challenges every phony. Its
 sim's time limit covers inferring your rack too. The Engine panel's MAGPIE

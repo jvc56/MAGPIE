@@ -980,7 +980,7 @@ msgstr "{square}: {bonus}"
 msgid "Board layouts"
 msgstr "Disposicions de tauler"
 
-#: src/components/board_layouts.rs:168 src/components/dialogs.rs:1186 src/components/dialogs.rs:1218 src/components/game_tabs.rs:491 src/components/guide.rs:556 src/components/lexicons.rs:876 src/contribute.rs:753 src/contribute.rs:847 src/live.rs:694 src/update.rs:241 src/words.rs:311
+#: src/components/board_layouts.rs:168 src/components/dialogs.rs:1186 src/components/dialogs.rs:1218 src/components/game_tabs.rs:491 src/components/guide.rs:556 src/components/lexicons.rs:876 src/contribute.rs:753 src/contribute.rs:847 src/live.rs:695 src/update.rs:241 src/words.rs:311
 msgctxt "verb"
 msgid "Close"
 msgstr "Tanca"
@@ -2784,7 +2784,7 @@ msgstr "No s'ha desat en un fitxer"
 msgid "turn {turn} of {turns}"
 msgstr "torn {turn} de {turns}"
 
-#: src/components/game_tabs.rs:191 src/components/new_game.rs:86 src/game_tabs.rs:104 src/game_tabs.rs:729 src/game_tabs.rs:826 src/shortcuts.rs:59 src/state.rs:140
+#: src/components/game_tabs.rs:191 src/components/new_game.rs:86 src/game_tabs.rs:104 src/game_tabs.rs:738 src/game_tabs.rs:835 src/shortcuts.rs:59 src/state.rs:140
 msgid "New game"
 msgstr "Partida nova"
 
@@ -3443,7 +3443,7 @@ msgstr "Tauler: {name}"
 msgid "Turn {turn} of {turns}"
 msgstr "Torn {turn} de {turns}"
 
-#: src/components/mod.rs:52 src/live.rs:500
+#: src/components/mod.rs:52 src/live.rs:501
 msgid "Game over"
 msgstr "Partida acabada"
 
@@ -3509,11 +3509,11 @@ msgstr "MAGPIE: {doing}, {clock}"
 msgid "MAGPIE is the computer's name: select another for yourself."
 msgstr "MAGPIE és el nom de l'ordinador: tria'n un altre per a tu."
 
-#: src/components/new_game.rs:82 src/components/settings.rs:1615 src/state.rs:3111
+#: src/components/new_game.rs:82 src/components/settings.rs:1615 src/state.rs:3115
 msgid "The players need different names."
 msgstr "Els jugadors han de tenir noms diferents."
 
-#: src/components/new_game.rs:100 src/live.rs:662 src/words.rs:255
+#: src/components/new_game.rs:100 src/live.rs:663 src/words.rs:255
 msgid "Lexicon"
 msgstr "Diccionari"
 
@@ -4134,7 +4134,7 @@ msgstr "{wins}V {ties}E {losses}D"
 #. a time in seconds, abbreviated: "2.5s".
 #. Seconds, as "48s".
 #. Seconds, as "4.2s".
-#: src/components/peg_progress.rs:164 src/folder_run.rs:177 src/play.rs:87 src/play.rs:157
+#: src/components/peg_progress.rs:164 src/folder_run.rs:177 src/play.rs:100 src/play.rs:170
 msgid "{seconds}s"
 msgstr "{seconds}s"
 
@@ -7433,7 +7433,7 @@ msgstr "S'espera una tasca…"
 msgid "Stop contributing"
 msgstr "Deixa de contribuir"
 
-#: src/contribute.rs:856 src/live.rs:538
+#: src/contribute.rs:856 src/live.rs:539
 msgid "Stop following"
 msgstr "Deixa de seguir"
 
@@ -7791,45 +7791,45 @@ msgstr "des."
 msgid "{month} {day}, {year}"
 msgstr "{day} {month} {year}"
 
-#: src/game_tabs.rs:481
+#: src/game_tabs.rs:483
 msgid "Wait for the game to load, or MAGPIE to move, before changing tabs."
 msgstr "Espera que es carregui la partida, o que jugui MAGPIE, abans de canviar de pestanya."
 
-#: src/game_tabs.rs:564
+#: src/game_tabs.rs:566
 msgid "The engine is starting: show the tab again in a moment."
 msgstr "El motor s'està iniciant: torna a mostrar la pestanya d'aquí a un moment."
 
-#: src/game_tabs.rs:583 src/game_tabs.rs:661
+#: src/game_tabs.rs:585 src/game_tabs.rs:664
 msgid "Couldn't open this tab's game again: {error}."
 msgstr "No s'ha pogut tornar a obrir la partida d'aquesta pestanya: {error}."
 
-#: src/game_tabs.rs:656
+#: src/game_tabs.rs:659
 msgid "Couldn't open this tab's game again: {error}. Its file, {path}, is as it was."
 msgstr "No s'ha pogut tornar a obrir la partida d'aquesta pestanya: {error}. El seu fitxer, {path}, està com estava."
 
-#: src/game_tabs.rs:696
+#: src/game_tabs.rs:705
 msgid "Wait for the game to load, or MAGPIE to move, before opening a tab."
 msgstr "Espera que es carregui la partida, o que jugui MAGPIE, abans d'obrir una pestanya."
 
-#: src/game_tabs.rs:771
+#: src/game_tabs.rs:780
 msgid "Wait for the tab's game to load before closing it."
 msgstr "Espera que es carregui la partida de la pestanya abans de tancar-la."
 
-#: src/game_tabs.rs:814
+#: src/game_tabs.rs:823
 msgid "Show another tab's game before closing this empty tab."
 msgstr "Mostra la partida d'una altra pestanya abans de tancar aquesta pestanya buida."
 
-#: src/game_tabs.rs:899
+#: src/game_tabs.rs:908
 msgid "Opening this tab's game: close the other tabs once it shows."
 msgstr "S'està obrint la partida d'aquesta pestanya: tanca les altres pestanyes quan es mostri."
 
-#: src/game_tabs.rs:922
+#: src/game_tabs.rs:931
 msgid "{n} tab with changes not saved stayed open."
 msgid_plural "{n} tabs with changes not saved stayed open."
 msgstr[0] "{n} pestanya amb canvis no desats s'ha quedat oberta."
 msgstr[1] "{n} pestanyes amb canvis no desats s'han quedat obertes."
 
-#: src/game_tabs.rs:990
+#: src/game_tabs.rs:999
 msgid "{n} game with changes not saved stayed open."
 msgid_plural "{n} games with changes not saved stayed open."
 msgstr[0] "{n} partida amb canvis no desats s'ha quedat oberta."
@@ -8075,7 +8075,7 @@ msgid "Joining the game…"
 msgstr "Entrant a la partida…"
 
 #. A game followed as it is played.
-#: src/live.rs:219 src/live.rs:503
+#: src/live.rs:219 src/live.rs:504
 msgid "Live"
 msgstr "En directe"
 
@@ -8087,149 +8087,149 @@ msgstr "No s'ha pogut llegir l'últim torn de la partida: {error}"
 msgid "Wait for the game to load, or MAGPIE to move, before following a game."
 msgstr "Espera que es carregui la partida, o que jugui MAGPIE, abans de seguir una partida."
 
-#: src/live.rs:331
+#: src/live.rs:332
 msgid "Finding the top game being played…"
 msgstr "Cercant la millor partida en joc…"
 
-#: src/live.rs:351
+#: src/live.rs:352
 msgid "No other game is being played; looking again in {seconds} s."
 msgstr "No s'està jugant cap altra partida; es tornarà a mirar d'aquí a {seconds} s."
 
-#: src/live.rs:356
+#: src/live.rs:357
 msgid "No other {lexicon} game is being played; looking again in {seconds} s."
 msgstr "No s'està jugant cap altra partida amb {lexicon}; es tornarà a mirar d'aquí a {seconds} s."
 
-#: src/live.rs:363
+#: src/live.rs:364
 msgid "Couldn't read the games being played ({error}); looking again in {seconds} s."
 msgstr "No s'han pogut llegir les partides en joc ({error}); es tornarà a mirar d'aquí a {seconds} s."
 
-#: src/live.rs:494
+#: src/live.rs:495
 msgid "Finding the top game…"
 msgstr "Cercant la millor partida…"
 
-#: src/live.rs:496
+#: src/live.rs:497
 msgid "Live: error"
 msgstr "En directe: error"
 
-#: src/live.rs:498
+#: src/live.rs:499
 msgid "No longer contributing"
 msgstr "Ja no contribueix"
 
-#: src/live.rs:515
+#: src/live.rs:516
 msgid "Show the pair's other game: the same tiles, with the players' seats swapped"
 msgstr "Mostra l'altra partida de la parella: les mateixes fitxes, amb els llocs dels jugadors intercanviats"
 
 #. a button: the other of a pair of games played with the same tiles.
-#: src/live.rs:521
+#: src/live.rs:522
 msgid "Other game"
 msgstr "Altra partida"
 
-#: src/live.rs:525
+#: src/live.rs:526
 msgid "When this game ends, the top game being played then is followed"
 msgstr "Quan acabi aquesta partida, se seguirà la millor partida que s'estigui jugant llavors"
 
-#: src/live.rs:530
+#: src/live.rs:531
 msgid "Go to the latest turn"
 msgstr "Ves a l'últim torn"
 
-#: src/live.rs:532
+#: src/live.rs:533
 msgid "{n} new turn"
 msgid_plural "{n} new turns"
 msgstr[0] "{n} torn nou"
 msgstr[1] "{n} torns nous"
 
-#: src/live.rs:537
+#: src/live.rs:538
 msgid "Stop looking for a game to follow"
 msgstr "Deixa de buscar una partida per seguir"
 
-#: src/live.rs:537
+#: src/live.rs:538
 msgid "Stop following the game; it stays as it is"
 msgstr "Deixa de seguir la partida; es queda com està"
 
 #. A player's name and rating, as "Ann (1850)".
-#: src/live.rs:555
+#: src/live.rs:556
 msgid "{player} ({rating})"
 msgstr "{player} ({rating})"
 
-#: src/live.rs:560
+#: src/live.rs:561
 msgid "{player} vs {opponent}"
 msgstr "{player} contra {opponent}"
 
-#: src/live.rs:579 src/state.rs:152
+#: src/live.rs:580 src/state.rs:152
 msgid "Follow a Woogles game"
 msgstr "Segueix una partida de Woogles"
 
-#: src/live.rs:581
+#: src/live.rs:582
 msgid "Following woogles.io games is only available on the desktop app."
 msgstr "Seguir partides de woogles.io només està disponible a l'aplicació d'escriptori."
 
-#: src/live.rs:584
+#: src/live.rs:585
 msgid "The board follows the game as it is played. Go back to look at a turn, and the game carries on without moving the board."
 msgstr "El tauler segueix la partida a mesura que es juga. Torna enrere per mirar un torn, i la partida continua sense moure el tauler."
 
-#: src/live.rs:594
+#: src/live.rs:595
 msgid "https://woogles.io/game/… or the game's id"
 msgstr "https://woogles.io/game/… o l'identificador de la partida"
 
-#: src/live.rs:595
+#: src/live.rs:596
 msgid "Game link or id"
 msgstr "Enllaç o identificador de la partida"
 
-#: src/live.rs:599 src/live.rs:682
+#: src/live.rs:600 src/live.rs:683
 msgid "Follow"
 msgstr "Segueix"
 
-#: src/live.rs:603
+#: src/live.rs:604
 msgid "Follow the game being played whose players' ratings add up to the most, in the lexicon chosen"
 msgstr "Segueix la partida en joc amb la suma de puntuacions de rànquing dels jugadors més alta, amb el diccionari triat"
 
-#: src/live.rs:608
+#: src/live.rs:609
 msgid "Follow the top game"
 msgstr "Segueix la millor partida"
 
-#: src/live.rs:611
+#: src/live.rs:612
 msgid "When the game followed ends, follow the game being played then whose players' ratings add up to the most, and so on"
 msgstr "Quan acabi la partida seguida, segueix la partida que s'estigui jugant llavors amb la suma de puntuacions de rànquing dels jugadors més alta, i així successivament"
 
-#: src/live.rs:620
+#: src/live.rs:621
 msgid "Keep following the top game: when a game ends, follow the top game being played then"
 msgstr "Continua seguint la millor partida: quan acaba una partida, segueix la millor partida que s'estigui jugant llavors"
 
-#: src/live.rs:623
+#: src/live.rs:624
 msgid "The top game followed is the top game in this lexicon"
 msgstr "La millor partida que se segueix és la millor partida amb aquest diccionari"
 
 #. Followed by a menu of lexica ("any lexicon", CSW24, …).
-#: src/live.rs:625
+#: src/live.rs:626
 msgid "Top game in"
 msgstr "Millor partida amb"
 
-#: src/live.rs:632
+#: src/live.rs:633
 msgid "any lexicon"
 msgstr "qualsevol diccionari"
 
-#: src/live.rs:641
+#: src/live.rs:642
 msgid "Being played now"
 msgstr "En joc ara"
 
-#: src/live.rs:646
+#: src/live.rs:647
 msgid "Refresh"
 msgstr "Actualitza"
 
-#: src/live.rs:650
+#: src/live.rs:651
 msgid "Reading the lobby…"
 msgstr "Llegint la sala…"
 
-#: src/live.rs:654
+#: src/live.rs:655
 msgid "No games are being played."
 msgstr "No s'està jugant cap partida."
 
-#: src/live.rs:661
+#: src/live.rs:662
 msgid "Players"
 msgstr "Jugadors"
 
 #. A game's time control, as "25 0".
-#: src/live.rs:664
+#: src/live.rs:665
 msgctxt "column heading"
 msgid "Time"
 msgstr "Temps"
@@ -9007,104 +9007,104 @@ msgid "Woogles' reply was garbled"
 msgstr "La resposta de Woogles estava malmesa"
 
 #. What MAGPIE is doing while it thinks, as "MAGPIE: endgame, 4.2s of up to 10s".
-#: src/play.rs:66
+#: src/play.rs:79
 msgctxt "MAGPIE thinking"
 msgid "endgame"
 msgstr "final"
 
-#: src/play.rs:67
+#: src/play.rs:80
 msgctxt "MAGPIE thinking"
 msgid "pre-endgame"
 msgstr "prefinal"
 
-#: src/play.rs:68
+#: src/play.rs:81
 msgctxt "MAGPIE thinking"
 msgid "simming"
 msgstr "simulant"
 
 #. Seconds used of a time limit in seconds, as "4.2s of up to 10s".
-#: src/play.rs:89
+#: src/play.rs:102
 msgid "{seconds}s of up to {budget}s"
 msgstr "{seconds}s de {budget}s com a màxim"
 
-#: src/play.rs:116
+#: src/play.rs:129
 msgid "from the opening book"
 msgstr "del llibre d'obertures"
 
-#: src/play.rs:118
+#: src/play.rs:131
 msgid "pre-endgame solver"
 msgstr "resolutor del prefinal"
 
-#: src/play.rs:120
+#: src/play.rs:133
 msgid "with a second look ahead"
 msgstr "amb una segona anticipació"
 
-#: src/play.rs:123
+#: src/play.rs:136
 msgid "endgame solved to the end"
 msgstr "final resolt fins a l'últim torn"
 
-#: src/play.rs:124
+#: src/play.rs:137
 msgid "endgame solver, {n} move deep"
 msgid_plural "endgame solver, {n} moves deep"
 msgstr[0] "resolutor del final, {n} jugada de profunditat"
 msgstr[1] "resolutor del final, {n} jugades de profunditat"
 
-#: src/play.rs:129
+#: src/play.rs:142
 msgid "its only legal play"
 msgstr "la seva única jugada possible"
 
 #. A simulation of that many candidate plays, each played on for that many turns.
-#: src/play.rs:132
+#: src/play.rs:145
 msgid "sim of {plays} plays, {plies} plies deep"
 msgstr "simulació de {plays} jugades, {plies} torns de profunditat"
 
-#: src/play.rs:144
+#: src/play.rs:157
 msgid "by static equity, before its sim had chosen"
 msgstr "segons la valoració estàtica, abans que la simulació hagués triat"
 
-#: src/play.rs:146
+#: src/play.rs:159
 msgid "by static equity, with no time to search"
 msgstr "segons la valoració estàtica, sense temps per cercar"
 
-#: src/play.rs:152
+#: src/play.rs:165
 msgid "your rack guessed by the belief network"
 msgstr "el teu faristol endevinat per la xarxa de creences"
 
-#: src/play.rs:154
+#: src/play.rs:167
 msgid "your rack inferred"
 msgstr "el teu faristol deduït"
 
 #. The name of the player against MAGPIE when they give none.
-#: src/play.rs:499
+#: src/play.rs:531
 msgid "You"
 msgstr "Tu"
 
-#: src/play.rs:504
+#: src/play.rs:536
 msgid "MAGPIE is the computer's name: choose another name for yourself."
 msgstr "MAGPIE és el nom de l'ordinador: tria un altre nom per a tu."
 
-#: src/play.rs:585
+#: src/play.rs:621
 msgid "It's MAGPIE's turn."
 msgstr "Li toca a MAGPIE."
 
 #. End is the key that goes to the current turn.
-#: src/play.rs:588
+#: src/play.rs:624
 msgid "Go to the current turn (End) to play."
 msgstr "Ves al torn actual (End) per jugar."
 
-#: src/play.rs:707
+#: src/play.rs:819
 msgid "MAGPIE challenged your play off. {warning}"
 msgstr "MAGPIE ha impugnat la teva jugada i l'ha fet retirar. {warning}"
 
-#: src/play.rs:822
+#: src/play.rs:928
 msgid "The time penalties weren't added: {error}"
 msgstr "No s'han afegit les penalitzacions per temps: {error}"
 
-#: src/play.rs:885
+#: src/play.rs:986
 msgid "{player} lost on time."
 msgstr "{player} ha perdut per temps."
 
-#: src/play.rs:1118
+#: src/play.rs:1216
 msgid "MAGPIE couldn't find a move."
 msgstr "MAGPIE no ha trobat cap jugada."
 
@@ -9192,7 +9192,7 @@ msgstr "No hi ha cap posició per compartir."
 msgid "That isn't a MAGPIE share link: it has no xsp or xsg part."
 msgstr "Això no és un enllaç per compartir de MAGPIE: no té cap part xsp ni xsg."
 
-#: src/share.rs:106 src/share.rs:148
+#: src/share.rs:106 src/share.rs:149
 msgid "Couldn't open the shared link: {error}"
 msgstr "No s'ha pogut obrir l'enllaç compartit: {error}"
 
@@ -9442,7 +9442,7 @@ msgstr "Aquí no hi ha prefinal: cal que hi hagi d'1 a 7 fitxes al sac."
 msgid "Nothing to infer here: no play before this turn kept tiles."
 msgstr "Aquí no hi ha res a deduir: cap jugada anterior a aquest torn no s'ha quedat fitxes."
 
-#: src/shortcuts.rs:635 src/state.rs:4304 src/state.rs:4628
+#: src/shortcuts.rs:635 src/state.rs:4310 src/state.rs:4634
 msgid "Cannot generate or add moves for an empty rack."
 msgstr "No es poden generar ni afegir jugades amb un faristol buit."
 
@@ -9703,27 +9703,27 @@ msgstr "Puntuacions mitjanes i % d'scrabbles"
 msgid "{player} vs. {opponent}"
 msgstr "{player} contra {opponent}"
 
-#: src/state.rs:2912
+#: src/state.rs:2916
 msgid "The opponent"
 msgstr "El contrincant"
 
-#: src/state.rs:3193
+#: src/state.rs:3198
 msgid "Couldn't open the game left open last time: {error}."
 msgstr "No s'ha pogut obrir la partida que va quedar oberta l'última vegada: {error}."
 
-#: src/state.rs:3225
+#: src/state.rs:3230
 msgid "That's several positions run together: the Import box takes one. Type the file's path here, or paste them into MAGPIEdx ▸ Open GCG…"
 msgstr "Això són diverses posicions juntes: el quadre Importa n'admet una. Escriu aquí el camí del fitxer, o enganxa-les a MAGPIEdx ▸ Obre un GCG…"
 
-#: src/state.rs:3234 src/state.rs:3323 src/state.rs:3352
+#: src/state.rs:3239 src/state.rs:3328 src/state.rs:3357
 msgid "The engine isn't ready yet. Try again in a moment."
 msgstr "El motor encara no està a punt. Torna-ho a provar d'aquí a un moment."
 
-#: src/state.rs:3259
+#: src/state.rs:3264
 msgid "Couldn't import {source}: {error}"
 msgstr "No s'ha pogut importar {source}: {error}"
 
-#: src/state.rs:3365 src/state.rs:3367 src/state.rs:3431 src/state.rs:3443
+#: src/state.rs:3370 src/state.rs:3372 src/state.rs:3436 src/state.rs:3448
 msgid ""
 "Couldn't open these games:\n"
 "{list}"
@@ -9731,65 +9731,65 @@ msgstr ""
 "No s'han pogut obrir aquestes partides:\n"
 "{list}"
 
-#: src/state.rs:3386
+#: src/state.rs:3391
 msgid "{path}: the file can't be read."
 msgstr "{path}: el fitxer no es pot llegir."
 
-#: src/state.rs:3400
+#: src/state.rs:3405
 msgid "A game is loading or MAGPIE is choosing its move: drop the games again when it's done."
 msgstr "S'està carregant una partida o MAGPIE està triant la jugada: torna a deixar anar les partides quan acabi."
 
 #. A file that didn't open, and why.
-#: src/state.rs:3500
+#: src/state.rs:3505
 msgid "{file}: {error}"
 msgstr "{file}: {error}"
 
-#: src/state.rs:4168
+#: src/state.rs:4174
 msgid "The engine stopped. It restarts when you next use it; your game is intact."
 msgstr "El motor s'ha aturat. Es reinicia la pròxima vegada que el facis servir; la teva partida està intacta."
 
 #. {play} is the move as typed, as "8D QI".
-#: src/state.rs:4297
+#: src/state.rs:4303
 msgid "{play} isn't a move."
 msgstr "{play} no és una jugada."
 
-#: src/state.rs:4350
+#: src/state.rs:4356
 msgid "{play} isn't a move this rack can make."
 msgstr "{play} no és una jugada que pugui fer aquest faristol."
 
-#: src/state.rs:4555
+#: src/state.rs:4561
 msgid "Type a move, or select one of the choices."
 msgstr "Escriu una jugada, o selecciona una de les opcions."
 
-#: src/state.rs:4644
+#: src/state.rs:4650
 msgid "There is no play with this rack."
 msgstr "No hi ha cap jugada amb aquest faristol."
 
-#: src/state.rs:4710
+#: src/state.rs:4716
 msgid "The play wasn't challenged off: {error}"
 msgstr "La jugada no s'ha retirat per impugnació: {error}"
 
-#: src/state.rs:4724
+#: src/state.rs:4730
 msgid "The challenge bonus wasn't added: {error}"
 msgstr "No s'ha afegit la bonificació per impugnació: {error}"
 
-#: src/state.rs:4742
+#: src/state.rs:4748
 msgid "The game wasn't ended: {error}"
 msgstr "No s'ha acabat la partida: {error}"
 
-#: src/state.rs:4791
+#: src/state.rs:4797
 msgid "The other player is already {other}: the players need different names."
 msgstr "L'altre jugador ja és {other}: els jugadors han de tenir noms diferents."
 
-#: src/state.rs:4971
+#: src/state.rs:4977
 msgid "Alphabetical"
 msgstr "Alfabètic"
 
-#: src/state.rs:4972
+#: src/state.rs:4978
 msgid "Vowels, then consonants"
 msgstr "Vocals, després consonants"
 
-#: src/state.rs:4973
+#: src/state.rs:4979
 msgid "Consonants, then vowels"
 msgstr "Consonants, després vocals"
 

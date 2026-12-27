@@ -131,6 +131,24 @@ static const double PLAY_CHOOSER_LAMC_MIN_THREAD_SECONDS = 2.0;
 
 static const double PLAY_CHOOSER_DEFAULT_UNTIMED_MOVE_SECONDS = 5.0;
 static const double PLAY_CHOOSER_DEFAULT_CHALLENGE_SECONDS = 5.0;
+// On a clock, a challenge decision takes at most this share of the slice that
+// the chooser's next play would have, so that a phony never costs them more
+// than a part of one move, nor any of the time held back from overtime. Nor
+// does it take more than the seconds below: of 18 phonies, one second on two
+// threads gave the verdict of 20 for all but one, which was a toss-up.
+static const double PLAY_CHOOSER_CHALLENGE_SLICE_SHARE = 0.25;
+static const double PLAY_CHOOSER_MAX_CLOCK_CHALLENGE_SECONDS = 2.0;
+// With less than this a phony is challenged at once: the fewest rollouts of
+// the two sims take about as long.
+static const double PLAY_CHOOSER_MIN_CLOCK_CHALLENGE_SECONDS = 0.2;
+// Two simmed branches of a challenge decision are first compared in this share
+// of its time, and it goes on only if they come out within this much of each
+// other, in utility: for those phonies, the difference after a tenth of a
+// second a branch was within 0.06 of that after ten. A decision with less time
+// than the last of these takes it all, as its first look would be as long.
+static const double PLAY_CHOOSER_CHALLENGE_FIRST_LOOK_SHARE = 0.2;
+static const double PLAY_CHOOSER_CHALLENGE_CLEAR_MARGIN = 0.1;
+static const double PLAY_CHOOSER_CHALLENGE_FIRST_LOOK_MIN_SECONDS = 1.0;
 static const double PLAY_CHOOSER_MIN_MOVE_BUDGET_SECONDS = 0.05;
 
 // The bags the figures below were measured at, on an i7-1250U with all 12 of
@@ -3257,6 +3275,51 @@ static void play_chooser_decide_challenge_endgame(PlayChooser *play_chooser,
   decision->challenge_value = challenge_value;
 }
 
+// The seconds the whole decision may take, with the chooser on turn in
+// keep_game: those the strategy gives, or on a clock a share of their next
+// play's slice, zero when that has no time to search. Without either, the
+// default.
+static double
+play_chooser_get_challenge_seconds(const PlayChooserStrategy *strategy,
+                                   const Game *keep_game) {
+  if (strategy->challenge_decision_seconds > 0.0) {
+    return strategy->challenge_decision_seconds;
+  }
+  const GameTimer *game_timer = strategy->game_timer;
+  if (game_timer == NULL ||
+      game_timer_player_is_untimed(game_timer,
+                                   game_get_player_on_turn_index(keep_game))) {
+    return PLAY_CHOOSER_DEFAULT_CHALLENGE_SECONDS;
+  }
+  const double share_seconds =
+      PLAY_CHOOSER_CHALLENGE_SLICE_SHARE *
+      play_chooser_get_seconds_for_move(strategy, keep_game);
+  if (share_seconds < PLAY_CHOOSER_MIN_CLOCK_CHALLENGE_SECONDS) {
+    return 0.0;
+  }
+  return fmin(share_seconds, PLAY_CHOOSER_MAX_CLOCK_CHALLENGE_SECONDS);
+}
+
+// Values the two branches one after the other, in half the seconds each, and
+// gives the verdict. Returns whether both have a value.
+static bool play_chooser_compare_challenge_branches(
+    PlayChooser *play_chooser, Game *keep_game, play_chooser_eval_t keep_eval,
+    Game *challenge_game, play_chooser_eval_t challenge_eval, double seconds,
+    ChallengeDecision *decision, ErrorStack *error_stack) {
+  const PlayChooserBranchValue keep_bv = play_chooser_evaluate_position(
+      play_chooser, keep_game, keep_eval, seconds / 2.0, error_stack);
+  decision->keep_value = keep_bv.value;
+  if (!error_stack_is_empty(error_stack)) {
+    return false;
+  }
+  const PlayChooserBranchValue challenge_bv = play_chooser_evaluate_position(
+      play_chooser, challenge_game, challenge_eval, seconds / 2.0, error_stack);
+  decision->challenge_value = challenge_bv.value;
+  decision->should_challenge =
+      play_chooser_should_challenge(keep_bv, challenge_bv);
+  return keep_bv.valid && challenge_bv.valid;
+}
+
 void play_chooser_decide_challenge(PlayChooser *play_chooser,
                                    const Game *game_before_move,
                                    const Move *opp_move,
@@ -3332,9 +3395,14 @@ void play_chooser_decide_challenge(PlayChooser *play_chooser,
     rack_union(challenge_known_rack, &played_letters);
   }
 
-  double decision_seconds = strategy->challenge_decision_seconds;
+  const double decision_seconds =
+      play_chooser_get_challenge_seconds(strategy, keep_game);
   if (decision_seconds <= 0.0) {
-    decision_seconds = PLAY_CHOOSER_DEFAULT_CHALLENGE_SECONDS;
+    // No time to weigh the phony, so it is challenged, as by default.
+    decision->should_challenge = true;
+    game_destroy(keep_game);
+    game_destroy(challenge_game);
+    return;
   }
 
   // Each branch is evaluated with the method for ITS OWN stage: the keep branch
@@ -3369,19 +3437,34 @@ void play_chooser_decide_challenge(PlayChooser *play_chooser,
   } else {
     // Mixed / non-endgame stages. Sequential, half the budget each: the SIM
     // path uses the chooser's shared sim scratch, so two branches cannot be
-    // valued concurrently when either is a sim.
-    const double per_branch_seconds = decision_seconds / 2.0;
-    const PlayChooserBranchValue keep_bv = play_chooser_evaluate_position(
-        play_chooser, keep_game, keep_eval, per_branch_seconds, error_stack);
-    decision->keep_value = keep_bv.value;
-    if (error_stack_is_empty(error_stack)) {
-      const PlayChooserBranchValue challenge_bv =
-          play_chooser_evaluate_position(play_chooser, challenge_game,
-                                         challenge_eval, per_branch_seconds,
-                                         error_stack);
-      decision->challenge_value = challenge_bv.value;
-      decision->should_challenge =
-          play_chooser_should_challenge(keep_bv, challenge_bv);
+    // valued concurrently when either is a sim. Most phonies are clearly
+    // worth taking off, which a short look at two sims already tells.
+    double seconds_left = decision_seconds;
+    bool has_first_look = false;
+    if (keep_eval == PLAY_CHOOSER_EVAL_SIM &&
+        challenge_eval == PLAY_CHOOSER_EVAL_SIM &&
+        decision_seconds >= PLAY_CHOOSER_CHALLENGE_FIRST_LOOK_MIN_SECONDS) {
+      const double first_look_seconds =
+          PLAY_CHOOSER_CHALLENGE_FIRST_LOOK_SHARE * decision_seconds;
+      seconds_left -= first_look_seconds;
+      has_first_look = play_chooser_compare_challenge_branches(
+          play_chooser, keep_game, keep_eval, challenge_game, challenge_eval,
+          first_look_seconds, decision, error_stack);
+    }
+    const bool is_clear =
+        has_first_look &&
+        fabs(decision->keep_value - decision->challenge_value) >=
+            PLAY_CHOOSER_CHALLENGE_CLEAR_MARGIN;
+    if (!is_clear && error_stack_is_empty(error_stack)) {
+      const ChallengeDecision first_look = *decision;
+      if (!play_chooser_compare_challenge_branches(
+              play_chooser, keep_game, keep_eval, challenge_game,
+              challenge_eval, seconds_left, decision, error_stack) &&
+          has_first_look) {
+        // Stopped, or out of time before a rollout was done: what the first
+        // look found still stands.
+        *decision = first_look;
+      }
     }
   }
   game_destroy(keep_game);
