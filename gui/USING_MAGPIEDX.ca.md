@@ -420,7 +420,9 @@ retorna la tasca inacabada.
 **Segueix al tauler** mostra la feina en una pestanya pròpia:
 
 - Les **partides** es juguen torn a torn, no més de pressa que **Segons per
-  torn en seguir**.
+  torn en seguir**. Quan MAGPIE juga partides llargues d'una en una, comences
+  per la que s'està jugant: el tauler l'atrapa i després mostra cada jugada
+  quan es fa.
 - Les **parelles de partides** mostren la primera partida i després la segona,
   que es juga amb les mateixes fitxes i els llocs intercanviats. **Altra
   partida**, a la barra d'estat, passa de l'una a l'altra.

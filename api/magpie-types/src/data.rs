@@ -249,6 +249,10 @@ pub struct ContributeTask {
     /// `games`, `game_pairs`, `opening_rack` or `leave_generation`.
     #[serde(rename = "type")]
     pub kind: String,
+    /// Its games are played one at a time, by players that search: each can
+    /// take minutes, and the one being played can be followed at once.
+    #[serde(default)]
+    pub one_at_a_time: bool,
 }
 
 /// One game, both games of a pair, or one opening rack of a contribute

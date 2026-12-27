@@ -410,7 +410,9 @@ suivre le travail. L'arrêt rend la tâche inachevée.
 **Suivre sur la grille** montre le travail dans un onglet à part :
 
 - Les **parties** se jouent tour par tour, pas plus vite que **Secondes par
-  tour en suivant**.
+  tour en suivant**. Quand MAGPIE joue de longues parties une à la fois, vous
+  commencez par celle en cours : la grille la rattrape, puis montre chaque
+  coup dès qu'il est joué.
 - Les **paires de parties** montrent la première partie puis la seconde, jouée
   avec les mêmes lettres et les places échangées. **Autre partie**, dans la
   barre d'état, passe de l'une à l'autre.

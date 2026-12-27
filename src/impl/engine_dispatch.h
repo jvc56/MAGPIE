@@ -143,10 +143,14 @@
 //              server ends the run. What it says goes to the process's error
 //              stream, as the command line's does to the terminal.
 //   contributeStatus seen? -> running, error? (why the run ended), and once
-//              one has started, task {number, name, type}?, completed and
+//              one has started, task {number, name, type, oneAtATime (its
+//              games are played one at a time, by players that search)}?,
+//              completed and
 //              follow?: the game, pair of games or opening rack followed
 //              (task_watch_add_json). With seen, the id of what was followed
-//              last (0 for nothing yet), the next to start is followed.
+//              last (0 for nothing yet), another is followed: the game being
+//              played, in a task that plays one at a time, else the next to
+//              start.
 //   contributeStop -> {}: the run stops, handing its task back
 //   pause      paused -> paused (false when nothing runs). A sim, endgame,
 //              pre-endgame solve or inference pauses in place: its workers

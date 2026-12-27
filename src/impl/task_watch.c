@@ -1,9 +1,7 @@
 #include "task_watch.h"
 
 #include "../compat/cpthread.h"
-#include "../def/board_defs.h"
-#include "../def/game_defs.h"
-#include "../def/letter_distribution_defs.h"
+#include "../compat/cpthread_defs.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/letter_distribution.h"
@@ -45,6 +43,14 @@ typedef struct WatchedGame {
   bool over;
 } WatchedGame;
 
+// A game, or a pair's two, and where it is played.
+typedef struct WatchedGames {
+  int task_number;
+  int worker_index;
+  uint64_t game_number;
+  WatchedGame games[TASK_WATCH_MAX_GAMES];
+} WatchedGames;
+
 struct TaskWatch {
   // Guards everything but `state`.
   cpthread_mutex_t mutex;
@@ -59,12 +65,15 @@ struct TaskWatch {
   // Its rules, as GCG header lines, and its players.
   char *rules;
   char *player_descriptions[2];
+  // Searching players play the task's games one at a time. Written under the
+  // mutex while no worker runs, so the workers read it without.
+  bool one_at_a_time;
   // What is followed, or was last: 0 for nothing yet.
   int64_t follow_id;
-  int follow_task_number;
-  int worker_index;
-  uint64_t game_number;
-  WatchedGame games[TASK_WATCH_MAX_GAMES];
+  WatchedGames followed;
+  // The game being played, when it isn't the one followed and the task plays
+  // one at a time: the next to follow. Its first game has no GCG for none.
+  WatchedGames unasked;
   // A rack, NULL for games.
   char *rack;
   int rack_index;
@@ -79,14 +88,17 @@ TaskWatch *task_watch_create(void) {
   return watch;
 }
 
+static void clear_games(WatchedGames *watched_games) {
+  for (int game_idx = 0; game_idx < TASK_WATCH_MAX_GAMES; game_idx++) {
+    string_builder_destroy(watched_games->games[game_idx].gcg);
+    free(watched_games->games[game_idx].rack_line);
+  }
+  *watched_games = (WatchedGames){0};
+}
+
 // Forgets what was followed. Under the lock.
 static void clear_follow(TaskWatch *watch) {
-  for (int game_idx = 0; game_idx < TASK_WATCH_MAX_GAMES; game_idx++) {
-    WatchedGame *watched = &watch->games[game_idx];
-    string_builder_destroy(watched->gcg);
-    free(watched->rack_line);
-    *watched = (WatchedGame){0};
-  }
+  clear_games(&watch->followed);
   free(watch->rack);
   watch->rack = NULL;
   free(watch->rack_moves);
@@ -94,6 +106,8 @@ static void clear_follow(TaskWatch *watch) {
 }
 
 static void clear_task(TaskWatch *watch) {
+  clear_games(&watch->unasked);
+  watch->one_at_a_time = false;
   free(watch->task_name);
   watch->task_name = NULL;
   free(watch->task_type);
@@ -127,7 +141,15 @@ static void set_state(TaskWatch *watch, task_watch_state_t state) {
 void task_watch_want_next(TaskWatch *watch, int64_t seen) {
   cpthread_mutex_lock(&watch->mutex);
   if (get_state(watch) == TASK_WATCH_IDLE && watch->follow_id == seen) {
-    set_state(watch, TASK_WATCH_WANTS_NEXT);
+    if (watch->unasked.games[0].gcg) {
+      clear_follow(watch);
+      watch->follow_id++;
+      watch->followed = watch->unasked;
+      watch->unasked = (WatchedGames){0};
+      set_state(watch, TASK_WATCH_FOLLOWS_GAME);
+    } else {
+      set_state(watch, TASK_WATCH_WANTS_NEXT);
+    }
   }
   cpthread_mutex_unlock(&watch->mutex);
 }
@@ -139,7 +161,7 @@ static void end_follow(TaskWatch *watch) {
     return;
   }
   for (int game_idx = 0; game_idx < TASK_WATCH_MAX_GAMES; game_idx++) {
-    watch->games[game_idx].over = true;
+    watch->followed.games[game_idx].over = true;
   }
   set_state(watch, TASK_WATCH_IDLE);
 }
@@ -166,16 +188,17 @@ void task_watch_end_task(TaskWatch *watch, int completed) {
 void task_watch_set_rules(TaskWatch *watch, const char *lexicon,
                           const char *board_layout, const char *distribution,
                           const char *variant, const char *player1,
-                          const char *player2) {
+                          const char *player2, bool one_at_a_time) {
   cpthread_mutex_lock(&watch->mutex);
+  watch->one_at_a_time = one_at_a_time;
   free(watch->rules);
-  watch->rules = get_formatted_string("#character-encoding UTF-8\n"
-                                      "#lexicon %s\n"
-                                      "#game-type %s\n"
-                                      "#board-layout %s\n"
-                                      "#tile-distribution %s\n",
-                                      lexicon, variant, board_layout,
-                                      distribution);
+  watch->rules =
+      get_formatted_string("#character-encoding UTF-8\n"
+                           "#lexicon %s\n"
+                           "#game-type %s\n"
+                           "#board-layout %s\n"
+                           "#tile-distribution %s\n",
+                           lexicon, variant, board_layout, distribution);
   const char *players[2] = {player1, player2};
   for (int player_index = 0; player_index < 2; player_index++) {
     free(watch->player_descriptions[player_index]);
@@ -191,12 +214,12 @@ static void add_header(const TaskWatch *watch, StringBuilder *gcg,
                        int first_player_index) {
   string_builder_add_string(gcg, watch->rules ? watch->rules : "");
   for (int seat = 0; seat < 2; seat++) {
-    const int player_index = seat == 0 ? first_player_index
-                                       : 1 - first_player_index;
+    const int player_index =
+        seat == 0 ? first_player_index : 1 - first_player_index;
     const char *description = watch->player_descriptions[player_index];
-    string_builder_add_formatted_string(
-        gcg, "#player%d p%d P%d %s\n", seat + 1, player_index + 1,
-        player_index + 1, description ? description : "MAGPIE");
+    string_builder_add_formatted_string(gcg, "#player%d p%d P%d %s\n", seat + 1,
+                                        player_index + 1, player_index + 1,
+                                        description ? description : "MAGPIE");
   }
 }
 
@@ -274,6 +297,55 @@ static void add_move(WatchedGame *watched, const Game *game, const Move *move) {
   game_destroy(after);
 }
 
+static void start_games(const TaskWatch *watch, WatchedGames *watched_games,
+                        int worker_index, uint64_t game_number,
+                        int pair_game_number) {
+  clear_games(watched_games);
+  watched_games->task_number = watch->task_number;
+  watched_games->worker_index = worker_index;
+  watched_games->game_number = game_number;
+  // An unpaired game has no second one to wait for.
+  watched_games->games[1].over = pair_game_number == 0;
+}
+
+// The record a move of this game goes in, started with the game's first move;
+// NULL for a game that isn't recorded. Under the lock.
+static WatchedGames *games_to_record(TaskWatch *watch, int worker_index,
+                                     uint64_t game_number, int pair_game_number,
+                                     bool is_first_move) {
+  if (get_state(watch) == TASK_WATCH_FOLLOWS_GAME) {
+    if (watch->followed.worker_index != worker_index) {
+      return NULL;
+    }
+    if (watch->followed.game_number == game_number) {
+      return &watch->followed;
+    }
+    // The worker has gone on to another game: this one was cut short, as a
+    // leave generation's are before the bag is empty.
+    end_follow(watch);
+  }
+  if (is_first_move && get_state(watch) == TASK_WATCH_WANTS_NEXT) {
+    clear_follow(watch);
+    watch->follow_id++;
+    start_games(watch, &watch->followed, worker_index, game_number,
+                pair_game_number);
+    set_state(watch, TASK_WATCH_FOLLOWS_GAME);
+    return &watch->followed;
+  }
+  if (!watch->one_at_a_time) {
+    return NULL;
+  }
+  if (is_first_move) {
+    start_games(watch, &watch->unasked, worker_index, game_number,
+                pair_game_number);
+    return &watch->unasked;
+  }
+  return watch->unasked.games[0].gcg &&
+                 watch->unasked.game_number == game_number
+             ? &watch->unasked
+             : NULL;
+}
+
 void task_watch_observe_move(void *data, int worker_index, const Game *game,
                              const Move *move,
                              const Rack *leave __attribute__((unused)),
@@ -281,35 +353,19 @@ void task_watch_observe_move(void *data, int worker_index, const Game *game,
                              int turn_number) {
   TaskWatch *watch = (TaskWatch *)data;
   const task_watch_state_t seen = get_state(watch);
-  if (seen != TASK_WATCH_FOLLOWS_GAME &&
-      (seen != TASK_WATCH_WANTS_NEXT || turn_number != 0 ||
-       pair_game_number > 1)) {
+  const bool is_first_move = turn_number == 0 && pair_game_number <= 1;
+  if (!watch->one_at_a_time && seen != TASK_WATCH_FOLLOWS_GAME &&
+      (seen != TASK_WATCH_WANTS_NEXT || !is_first_move)) {
     return;
   }
   cpthread_mutex_lock(&watch->mutex);
-  const task_watch_state_t state = get_state(watch);
-  if (state == TASK_WATCH_WANTS_NEXT && turn_number == 0 &&
-      pair_game_number <= 1) {
-    clear_follow(watch);
-    watch->follow_id++;
-    watch->follow_task_number = watch->task_number;
-    watch->worker_index = worker_index;
-    watch->game_number = game_number;
-    // An unpaired game has no second one to wait for.
-    watch->games[1].over = pair_game_number == 0;
-    set_state(watch, TASK_WATCH_FOLLOWS_GAME);
-  } else if (state != TASK_WATCH_FOLLOWS_GAME ||
-             watch->worker_index != worker_index) {
-    cpthread_mutex_unlock(&watch->mutex);
-    return;
-  } else if (watch->game_number != game_number) {
-    // The worker has gone on to another game: this one was cut short, as a
-    // leave generation's are before the bag is empty.
-    end_follow(watch);
+  WatchedGames *watched_games = games_to_record(
+      watch, worker_index, game_number, pair_game_number, is_first_move);
+  if (!watched_games) {
     cpthread_mutex_unlock(&watch->mutex);
     return;
   }
-  WatchedGame *watched = &watch->games[pair_game_number == 2 ? 1 : 0];
+  WatchedGame *watched = &watched_games->games[pair_game_number == 2 ? 1 : 0];
   if (!watched->gcg) {
     watched->gcg = string_builder_create();
     watched->first_player_index = game_get_player_on_turn_index(game);
@@ -318,8 +374,13 @@ void task_watch_observe_move(void *data, int worker_index, const Game *game,
   if (!watched->over) {
     add_move(watched, game, move);
   }
-  if (watch->games[0].over && watch->games[1].over) {
-    set_state(watch, TASK_WATCH_IDLE);
+  if (watched_games->games[0].over && watched_games->games[1].over) {
+    if (watched_games == &watch->followed) {
+      set_state(watch, TASK_WATCH_IDLE);
+    } else {
+      // No one asked for it while it was played: the next is on its way.
+      clear_games(watched_games);
+    }
   }
   cpthread_mutex_unlock(&watch->mutex);
 }
@@ -332,11 +393,11 @@ bool task_watch_start_rack(TaskWatch *watch, const char *rack, int index,
   cpthread_mutex_lock(&watch->mutex);
   clear_follow(watch);
   watch->follow_id++;
-  watch->follow_task_number = watch->task_number;
+  watch->followed.task_number = watch->task_number;
   watch->rack = string_duplicate(rack);
   watch->rack_index = index;
   watch->rack_count = count;
-  WatchedGame *watched = &watch->games[0];
+  WatchedGame *watched = &watch->followed.games[0];
   watched->gcg = string_builder_create();
   add_header(watch, watched->gcg, 0);
   watched->rack_line = get_formatted_string("#rack1 %s\n", rack);
@@ -362,9 +423,9 @@ static void add_bool_field(StringBuilder *sb, const char *key, bool value,
 
 static void add_gcg_field(StringBuilder *sb, const WatchedGame *watched,
                           bool *first) {
-  char *gcg = get_formatted_string("%s%s", string_builder_peek(watched->gcg),
-                                   watched->rack_line ? watched->rack_line
-                                                      : "");
+  char *gcg =
+      get_formatted_string("%s%s", string_builder_peek(watched->gcg),
+                           watched->rack_line ? watched->rack_line : "");
   json_write_string_field(sb, "gcg", gcg, first);
   free(gcg);
 }
@@ -375,14 +436,14 @@ static void add_follow_json(TaskWatch *watch, StringBuilder *sb, bool *first) {
   json_write_raw_key(sb, "follow", first);
   json_write_object_start(sb);
   json_write_int_field(sb, "id", watch->follow_id, &follow_first);
-  json_write_int_field(sb, "task", watch->follow_task_number, &follow_first);
+  json_write_int_field(sb, "task", watch->followed.task_number, &follow_first);
   add_bool_field(sb, "over",
                  state != TASK_WATCH_FOLLOWS_GAME &&
                      state != TASK_WATCH_FOLLOWS_RACK,
                  &follow_first);
   if (watch->rack) {
     json_write_string_field(sb, "rack", watch->rack, &follow_first);
-    add_gcg_field(sb, &watch->games[0], &follow_first);
+    add_gcg_field(sb, &watch->followed.games[0], &follow_first);
     json_write_int_field(sb, "index", watch->rack_index, &follow_first);
     json_write_int_field(sb, "count", watch->rack_count, &follow_first);
     if (watch->rack_moves) {
@@ -393,7 +454,7 @@ static void add_follow_json(TaskWatch *watch, StringBuilder *sb, bool *first) {
     json_write_array_start(sb, "games", &follow_first);
     bool any = false;
     for (int game_idx = 0; game_idx < TASK_WATCH_MAX_GAMES; game_idx++) {
-      const WatchedGame *watched = &watch->games[game_idx];
+      const WatchedGame *watched = &watch->followed.games[game_idx];
       if (!watched->gcg) {
         continue;
       }
@@ -421,6 +482,7 @@ void task_watch_add_json(TaskWatch *watch, StringBuilder *sb, bool *first) {
     json_write_int_field(sb, "number", watch->task_number, &task_first);
     json_write_string_field(sb, "name", watch->task_name, &task_first);
     json_write_string_field(sb, "type", watch->task_type, &task_first);
+    add_bool_field(sb, "oneAtATime", watch->one_at_a_time, &task_first);
     json_write_object_end(sb);
   }
   json_write_int_field(sb, "completed", watch->completed, first);

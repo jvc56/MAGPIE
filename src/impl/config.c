@@ -7626,8 +7626,9 @@ void config_set_contribute_run(Config *config, TaskWatch *watch,
 }
 
 // Tells whoever watches a contribute run what the task's games are played
-// with, once the task's settings are loaded.
-static void config_tell_watch_rules(const Config *config) {
+// with, once the task's settings are loaded, and whether its games are played
+// by searching players one at a time.
+static void config_tell_watch_rules(const Config *config, bool one_at_a_time) {
   if (!config->task_watch) {
     return;
   }
@@ -7654,7 +7655,7 @@ static void config_tell_watch_rules(const Config *config) {
                                                   PLAYERS_DATA_TYPE_KWG, 0),
                        board_layout_get_name(config->board_layout),
                        ld_get_name(config->ld), string_builder_peek(variant),
-                       players[0], players[1]);
+                       players[0], players[1], one_at_a_time);
   string_builder_destroy(variant);
   free(players[0]);
   free(players[1]);
@@ -7673,7 +7674,12 @@ void config_autoplay(const Config *config, AutoplayResults *autoplay_results,
       config, &args, autoplay_type, num_games_or_min_rack_targets,
       games_before_force_draw_start, forced_racks, num_forced_racks);
   args.pat_gen_output_name = pat_gen_output_name;
-  config_tell_watch_rules(config);
+  // Static players' games are over too soon to be worth recording unasked,
+  // even on one thread.
+  const bool any_player_searches =
+      config->p1_sim_plies > 0 || config->p2_sim_plies > 0 ||
+      args.use_play_chooser[0] || args.use_play_chooser[1];
+  config_tell_watch_rules(config, any_player_searches && args.num_threads == 1);
   autoplay(&args, autoplay_results, error_stack);
 }
 
@@ -16412,7 +16418,7 @@ static char *config_contribute_opening_rack(Config *config,
     }
   }
 
-  config_tell_watch_rules(config);
+  config_tell_watch_rules(config, /*one_at_a_time=*/false);
   StringBuilder *sb = string_builder_create();
   bool first = true;
   json_write_object_start(sb);

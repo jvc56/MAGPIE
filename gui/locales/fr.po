@@ -980,7 +980,7 @@ msgstr "{square} : {bonus}"
 msgid "Board layouts"
 msgstr "Dispositions de grille"
 
-#: src/components/board_layouts.rs:168 src/components/dialogs.rs:1186 src/components/dialogs.rs:1218 src/components/game_tabs.rs:491 src/components/guide.rs:556 src/components/lexicons.rs:876 src/contribute.rs:753 src/contribute.rs:847 src/live.rs:694 src/update.rs:241 src/words.rs:311
+#: src/components/board_layouts.rs:168 src/components/dialogs.rs:1186 src/components/dialogs.rs:1218 src/components/game_tabs.rs:491 src/components/guide.rs:556 src/components/lexicons.rs:876 src/contribute.rs:770 src/contribute.rs:864 src/live.rs:694 src/update.rs:241 src/words.rs:311
 msgctxt "verb"
 msgid "Close"
 msgstr "Fermer"
@@ -5970,7 +5970,7 @@ msgid "How many threads the engine's sims, inferences and solvers use. More is f
 msgstr "Le nombre de fils d'exécution qu'utilisent les simulations, inférences et solveurs du moteur. Plus il y en a, plus c'est rapide, et moins il reste de l'ordinateur pour les autres programmes."
 
 #. {threads} is the number of threads the engine picks by itself
-#: src/components/settings.rs:2049 src/contribute.rs:811
+#: src/components/settings.rs:2049 src/contribute.rs:828
 msgid "Automatic ({threads})"
 msgstr "Automatique ({threads})"
 
@@ -7233,174 +7233,178 @@ msgstr "génération de reliquats"
 msgid "Task {number}: {name} ({kind})"
 msgstr "Tâche {number} : {name} ({kind})"
 
-#: src/contribute.rs:161
+#: src/contribute.rs:149 src/contribute.rs:856
+msgid "Waiting for a task…"
+msgstr "En attente d'une tâche…"
+
+#: src/contribute.rs:152
+msgid "Waiting for a game's first move…"
+msgstr "En attente du premier coup d'une partie…"
+
+#: src/contribute.rs:153
+msgid "Waiting for the next game…"
+msgstr "En attente de la prochaine partie…"
+
+#: src/contribute.rs:178
 msgid "The run ended."
 msgstr "La contribution s'est terminée."
 
-#: src/contribute.rs:234
+#: src/contribute.rs:251
 msgid "The best plays with {rack}:"
 msgstr "Les meilleurs coups avec {rack} :"
 
-#: src/contribute.rs:239
+#: src/contribute.rs:256
 msgid "equity {equity}"
 msgstr "équité {equity}"
 
 #. {play} is a move; {worth} is a win %, as "55.1%", or "equity 32.5".
-#: src/contribute.rs:248
+#: src/contribute.rs:265
 msgid "{play}, {n} point, {worth}"
 msgid_plural "{play}, {n} points, {worth}"
 msgstr[0] "{play}, {n} point, {worth}"
 msgstr[1] "{play}, {n} points, {worth}"
 
-#: src/contribute.rs:316
+#: src/contribute.rs:333
 msgid "Contributing to birdtest has stopped. {message}"
 msgstr "La contribution à birdtest s'est arrêtée. {message}"
 
-#: src/contribute.rs:404
-msgid "Waiting for the next game…"
-msgstr "En attente de la prochaine partie…"
-
-#: src/contribute.rs:440
+#: src/contribute.rs:457
 msgid "{lexicon} isn't installed: add it in Lexicons… to watch its games"
 msgstr "{lexicon} n'est pas installé : ajoutez-le dans Dictionnaires… pour suivre ses parties"
 
-#: src/contribute.rs:457
+#: src/contribute.rs:474
 msgid "Couldn't show the game: {error}"
 msgstr "Impossible d'afficher la partie : {error}"
 
-#: src/contribute.rs:531
+#: src/contribute.rs:544
 msgid "MAGPIE is no longer contributing."
 msgstr "MAGPIE ne contribue plus."
 
-#: src/contribute.rs:563
+#: src/contribute.rs:580
 msgid "Opening rack {number} of {count}"
 msgstr "Tirage d'ouverture {number} sur {count}"
 
-#: src/contribute.rs:572
+#: src/contribute.rs:589
 msgid "{which}: finding the best plays"
 msgstr "{which} : recherche des meilleurs coups"
 
-#: src/contribute.rs:630
+#: src/contribute.rs:647
 msgid "Game"
 msgstr "Partie"
 
-#: src/contribute.rs:631
+#: src/contribute.rs:648
 msgid "Game 1 of a pair"
 msgstr "Partie 1 d'une paire"
 
-#: src/contribute.rs:632
+#: src/contribute.rs:649
 msgid "Game 2 of a pair"
 msgstr "Partie 2 d'une paire"
 
-#: src/contribute.rs:696
+#: src/contribute.rs:713
 msgid "{n} thread"
 msgid_plural "{n} threads"
 msgstr[0] "{n} thread"
 msgstr[1] "{n} threads"
 
-#: src/contribute.rs:701
+#: src/contribute.rs:718
 msgid "Waiting for a task"
 msgstr "En attente d'une tâche"
 
-#: src/contribute.rs:703
+#: src/contribute.rs:720
 msgid "Stopping…"
 msgstr "Arrêt…"
 
 #. a chip: MAGPIE is contributing to birdtest.
-#: src/contribute.rs:706
+#: src/contribute.rs:723
 msgid "Contributing"
 msgstr "Contribution"
 
 #. {threads} is "7 threads"; {task} what it is doing, as "Task 3: … (games)".
-#: src/contribute.rs:712
+#: src/contribute.rs:729
 msgid "Contributing to birdtest on {threads}. {task}. Open the window."
 msgstr "Contribution à birdtest avec {threads}. {task}. Ouvrir la fenêtre."
 
-#: src/contribute.rs:742
+#: src/contribute.rs:759
 msgid "{n} task finished"
 msgid_plural "{n} tasks finished"
 msgstr[0] "{n} tâche terminée"
 msgstr[1] "{n} tâches terminées"
 
-#: src/contribute.rs:750 src/contribute.rs:758 src/state.rs:153
+#: src/contribute.rs:767 src/contribute.rs:775 src/state.rs:153
 msgid "Contribute to birdtest"
 msgstr "Contribuer à birdtest"
 
-#: src/contribute.rs:751 src/platform/web.rs:54
+#: src/contribute.rs:768 src/platform/web.rs:54
 msgid "Contributing is only available on the desktop app."
 msgstr "La contribution n'est disponible que dans l'application de bureau."
 
-#: src/contribute.rs:760
+#: src/contribute.rs:777
 msgid "Birdtest tries out changes to MAGPIE by having computers like yours play games and analyze positions. MAGPIE works through its tasks, sending the results to {server}, until you stop it."
 msgstr "Birdtest met à l'essai les changements de MAGPIE en faisant jouer des parties et analyser des positions par des ordinateurs comme le vôtre. MAGPIE exécute ses tâches et envoie les résultats à {server}, jusqu'à ce que vous l'arrêtiez."
 
-#: src/contribute.rs:771
+#: src/contribute.rs:788
 msgid "API key (optional)"
 msgstr "Clé d'API (facultative)"
 
-#: src/contribute.rs:789 src/win_graph.rs:680
+#: src/contribute.rs:806 src/win_graph.rs:680
 msgctxt "verb"
 msgid "Hide"
 msgstr "Masquer"
 
-#: src/contribute.rs:789 src/win_graph.rs:594
+#: src/contribute.rs:806 src/win_graph.rs:594
 msgctxt "verb"
 msgid "Show"
 msgstr "Afficher"
 
-#: src/contribute.rs:795
+#: src/contribute.rs:812
 msgid "A key from your birdtest account credits the work to you. Without one you contribute anonymously."
 msgstr "Une clé de votre compte birdtest vous attribue le travail. Sans clé, vous contribuez anonymement."
 
-#: src/contribute.rs:797
+#: src/contribute.rs:814
 msgid "An API key is bt_ and then letters, digits and underscores."
 msgstr "Une clé d'API est bt_ suivi de lettres, de chiffres et de tirets bas."
 
-#: src/contribute.rs:801
+#: src/contribute.rs:818
 msgid "Threads"
 msgstr "Threads"
 
-#: src/contribute.rs:804
+#: src/contribute.rs:821
 msgid "How many threads contribute. More is faster, and leaves less of the computer for your own analysis and other programs. Automatic is as many as MAGPIEdx's own analysis uses: all but one, unless Settings ▸ Session sets another number."
 msgstr "Combien de threads contribuent. Plus il y en a, plus c'est rapide, et moins il en reste pour vos propres analyses et les autres programmes. Automatique en prend autant que l'analyse de MAGPIEdx : tous sauf un, à moins que Paramètres ▸ Session n'indique un autre nombre."
 
-#: src/contribute.rs:817
+#: src/contribute.rs:834
 msgid "of this computer's {cores}"
 msgstr "sur les {cores} de cet ordinateur"
 
-#: src/contribute.rs:821
+#: src/contribute.rs:838
 msgid "Seconds a turn when following"
 msgstr "Secondes par tour en suivant"
 
-#: src/contribute.rs:827
+#: src/contribute.rs:844
 msgid "Following along, the board shows a turn no faster than this"
 msgstr "Pendant le suivi, la grille ne montre pas un tour plus vite que cela"
 
-#: src/contribute.rs:837
+#: src/contribute.rs:854
 msgid "Stopping, and handing the task back…"
 msgstr "Arrêt, et restitution de la tâche…"
 
-#: src/contribute.rs:839
-msgid "Waiting for a task…"
-msgstr "En attente d'une tâche…"
-
-#: src/contribute.rs:853
+#: src/contribute.rs:870
 msgid "Stop contributing"
 msgstr "Arrêter de contribuer"
 
-#: src/contribute.rs:856 src/live.rs:538
+#: src/contribute.rs:873 src/live.rs:538
 msgid "Stop following"
 msgstr "Arrêter de suivre"
 
-#: src/contribute.rs:861
+#: src/contribute.rs:878
 msgid "Show the games, game pairs and opening racks MAGPIE is working on, on the board, in a tab of their own"
 msgstr "Montrer sur la grille, dans un onglet à part, les parties, paires de parties et tirages d'ouverture auxquels MAGPIE travaille"
 
-#: src/contribute.rs:864
+#: src/contribute.rs:881
 msgid "Follow on the board"
 msgstr "Suivre sur la grille"
 
-#: src/contribute.rs:868
+#: src/contribute.rs:885
 msgid "Start contributing"
 msgstr "Commencer à contribuer"
 

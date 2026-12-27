@@ -143,6 +143,23 @@ fn describe(task: &ContributeTask) -> String {
     )
 }
 
+/// What the board waits for before its first game or rack.
+fn waiting_for(task: Option<&ContributeTask>) -> &'static str {
+    match task {
+        None => tr!("Waiting for a task…"),
+        // A game is followed from its first move, which such a task's players
+        // take a while over.
+        Some(task) if task.one_at_a_time => tr!("Waiting for a game's first move…"),
+        Some(_) => tr!("Waiting for the next game…"),
+    }
+}
+
+/// The id of the work a new follow is done with: what was followed before,
+/// unless it is still going on, which the board goes back to.
+fn done_with(before: Option<&FollowedWork>) -> u64 {
+    before.filter(|work| work.over).map_or(0, |work| work.id)
+}
+
 /// Why the server ended the run, from what the engine printed: all it said
 /// after "Cannot contribute…", which says what to do about it.
 fn why_it_ended(diagnostics: &[String]) -> String {
@@ -401,7 +418,7 @@ impl AppState {
             status.game = Some(FOLLOW_NAME.into());
             status.contribution = true;
             status.tab = Some(self.game_tabs.peek().live);
-            status.message = tr!("Waiting for the next game…").into();
+            status.message = waiting_for(self.contributing.peek().status.task.as_ref()).into();
             status.failed = false;
             status.ended = false;
             status.rule = None;
@@ -492,13 +509,8 @@ impl AppState {
 
     /// Shows one piece of work after another until the follow stops.
     async fn show_contribution(mut self, generation: u64) {
-        let mut done = self
-            .contributing
-            .peek()
-            .status
-            .follow
-            .as_ref()
-            .map_or(0, |work| work.id);
+        let mut done = done_with(self.contributing.peek().status.follow.as_ref());
+        let mut waiting = true;
         while self.follows(generation) {
             let (running, next) = {
                 let contributing = self.contributing.peek();
@@ -513,6 +525,7 @@ impl AppState {
             if let Some(work) = next {
                 self.contributing.write().seen = None;
                 done = work.id;
+                waiting = false;
                 let shown = if work.rack.is_some() {
                     self.show_rack(generation, work).await
                 } else {
@@ -533,6 +546,10 @@ impl AppState {
             }
             if self.contributing.peek().seen != Some(done) {
                 self.contributing.write().seen = Some(done);
+            }
+            if waiting {
+                let message = waiting_for(self.contributing.peek().status.task.as_ref());
+                self.say_live(message.into(), false);
             }
             crate::platform::sleep_ms(LOOK_MS).await;
         }
@@ -968,6 +985,35 @@ mod tests {
         let passed = with_best_play(gcg, "AEINRST", &[play("(Pass)", 0, None)]);
         assert!(passed.contains(">p1: AEINRST - +0 0\n"));
         assert_eq!(with_best_play(gcg, "AEINRST", &[]), gcg);
+    }
+
+    #[test]
+    fn a_new_follow_goes_back_to_work_still_going_on() {
+        let work = |over| FollowedWork {
+            id: 4,
+            over,
+            ..Default::default()
+        };
+        assert_eq!(done_with(None), 0);
+        assert_eq!(done_with(Some(&work(false))), 0);
+        assert_eq!(done_with(Some(&work(true))), 4);
+    }
+
+    #[test]
+    fn the_wait_says_what_it_is_for() {
+        let task = |one_at_a_time| ContributeTask {
+            one_at_a_time,
+            ..Default::default()
+        };
+        assert_eq!(waiting_for(None), "Waiting for a task…");
+        assert_eq!(
+            waiting_for(Some(&task(true))),
+            "Waiting for a game's first move…"
+        );
+        assert_eq!(
+            waiting_for(Some(&task(false))),
+            "Waiting for the next game…"
+        );
     }
 
     #[test]

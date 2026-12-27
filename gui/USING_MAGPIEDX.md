@@ -367,7 +367,9 @@ to stop, or to follow along. Stopping hands the unfinished task back.
 **Follow on the board** shows the work in a tab of its own:
 
 - **Games** play out turn by turn, no faster than **Seconds a turn when
-  following**.
+  following**. When MAGPIE plays one long game at a time, you start with the
+  game being played: the board catches up with it, then shows each move as it
+  is made.
 - **Game pairs** show the first game and then the second, which is played
   with the same tiles and the seats swapped. **Other game**, in the status
   bar, switches between them.

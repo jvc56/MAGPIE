@@ -973,7 +973,9 @@ contribute.txt in the app's folder, which holds the API key and the threads
 the key goes nowhere else. The engine records a game, a pair or an opening
 rack only when the board asks for the next (`contributeStatus` with `seen`,
 src/impl/task_watch.h), whole, so the board can show it at a pace to watch
-while the run goes on. Following uses the Live chip and its tab, as a
+while the run goes on. A task whose players search and play one game at a
+time, which can take minutes over each, always has its current game recorded,
+so following shows that game at once, from its first move. Following uses the Live chip and its tab, as a
 woogles.io game does.
 
 MAGPIEdx ▸ Anagram Search… (Ctrl+D) lists the words the letters typed (?

@@ -416,7 +416,9 @@ onafgemaakte taak teruggegeven.
 **Volg op het bord** toont het werk in een eigen tabblad:
 
 - **Partijen** worden beurt voor beurt afgespeeld, niet sneller dan **Seconden
-  per beurt bij het volgen**.
+  per beurt bij het volgen**. Speelt MAGPIE lange partijen een voor een, dan
+  begin je met de partij die bezig is: het bord haalt die in en toont daarna
+  elke zet zodra die gespeeld wordt.
 - **Partijparen** tonen de eerste partij en dan de tweede, die met dezelfde
   letters en omgewisselde plaatsen wordt gespeeld. **Andere partij**, in de
   statusbalk, wisselt ertussen.

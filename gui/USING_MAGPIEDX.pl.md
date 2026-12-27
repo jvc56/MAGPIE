@@ -398,7 +398,9 @@ obserwować. Zatrzymanie zwraca niedokończone zadanie.
 **Obserwuj na planszy** pokazuje pracę w osobnej karcie:
 
 - **Partie** toczą się kolejka po kolejce, nie szybciej niż **Sekundy na
-  kolejkę przy obserwowaniu**.
+  kolejkę przy obserwowaniu**. Gdy MAGPIE rozgrywa długie partie jedna po
+  drugiej, zaczynasz od tej, która właśnie trwa: plansza ją dogania, a potem
+  pokazuje każdy ruch, gdy tylko zostanie wykonany.
 - **Pary partii** pokazują pierwszą partię, a potem drugą, rozgrywaną tymi
   samymi płytkami przez graczy zamienionych miejscami. **Druga partia** na
   pasku stanu przełącza między nimi.

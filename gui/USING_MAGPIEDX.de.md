@@ -424,7 +424,9 @@ mitzuverfolgen. Beim Beenden wird die unfertige Aufgabe zurückgegeben.
 **Auf dem Brett verfolgen** zeigt die Arbeit in einem eigenen Tab:
 
 - **Partien** laufen Zug für Zug ab, nicht schneller als **Sekunden pro Zug
-  beim Verfolgen**.
+  beim Verfolgen**. Spielt MAGPIE lange Partien eine nach der anderen,
+  beginnst du mit der laufenden: Das Brett holt sie ein und zeigt dann jeden
+  Zug, sobald er gespielt wird.
 - **Partiepaare** zeigen die erste Partie und dann die zweite, die mit
   denselben Steinen und vertauschten Plätzen gespielt wird. **Andere Partie**
   in der Statusleiste wechselt zwischen ihnen.
