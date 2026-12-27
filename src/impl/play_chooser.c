@@ -2017,6 +2017,8 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
     // The sim could not pick a winner; fall back to the top equity move
     // from the candidates already generated, which are best first.
     best_move = move_list_get_move(move_list, 0);
+    report->eval = PLAY_CHOOSER_EVAL_STATIC;
+    report->fell_back = true;
   }
   if (out_simulated != NULL) {
     *out_simulated = true;

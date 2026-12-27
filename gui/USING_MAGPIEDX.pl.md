@@ -311,10 +311,10 @@ Zobacz [Raporty i podsumowania](#raporty-i-podsumowania).
 1. Wybierz **Nowa partia…** i w polu **Przeciwnik** wybierz **MAGPIE**.
 2. Wybierz, kto zaczyna, a w **Zegary**, czy grać **Z limitem czasu**: czas
    początkowy dla Was obu (lub – po zaznaczeniu **MAGPIE zaczyna z innym
-   czasem** – inny dla MAGPIE, aby dać jednej stronie przewagę) oraz
-   opcjonalny dodatek czasu. Zobacz [Zegary](#zegary). **MAGPIE używa**
-   określa, jak szuka swoich ruchów: według Twoich ustawień analizy albo z
-   własnymi ustawieniami, które się tam pojawiają.
+   czasem** – inny dla MAGPIE, aby dać jednej stronie przewagę) oraz opcjonalny
+   dodatek czasu. Zobacz [Zegary](#zegary). **MAGPIE używa** określa, jak długo
+   szuka swoich ruchów w partii bez limitu czasu: tyle, ile w Twoich
+   ustawieniach analizy, albo według własnych ustawień, które się tam pojawiają.
 3. MAGPIE rozdaje Ci stojak. Połóż swój ruch na planszy i naciśnij
    Ctrl+Enter (lub Enter, a potem jeszcze raz Enter). Aby wymienić,
    wybierz płytki i naciśnij przycisk ⇄ (Ctrl+X), a następnie zatwierdź,
@@ -610,9 +610,10 @@ pozycjach.
   najwyżej tyle płytek, ile ustawisz, a od tej chwili metodą RLAMC.
 - **Czas:** RLAMC potrzebuje więcej czasu niż pozostałe, aby wyniki się
   ustabilizowały: na karcie Symulacja daj mu limit kilku minut albo żaden.
-  „Analizuj partię” i gra MAGPIE mają dla niego własny, dłuższy limit czasu.
-- **Analizuj partię** i **gra MAGPIE** mają własną metodę (Ustawienia ▸
-  Analiza): początkowo MC, a w późnej fazie partii RLAMC.
+  „Analizuj partię” ma dla niego własny, dłuższy limit czasu.
+- **Analizuj partię** ma własną metodę (Ustawienia ▸ Analiza): początkowo MC, a
+  w późnej fazie partii RLAMC. **MAGPIE**, gdy z nim grasz, sam wybiera między
+  MC a LAMC. Zobacz [Gra z MAGPIE](#gra-z-magpie-1).
 - **Ustawienia ▸ RLAMC** zawierają szczegółowe ustawienia, w osobnej
   kolumnie dla każdego poziomu wyszukiwania. Większość osób nigdy nie
   musi ich zmieniać.
@@ -848,19 +849,21 @@ zostało ich od 1 do 4, i rozwiązuje końcówkę, gdy worek jest pusty.
   i tak dalej. Ustawienia ▸ Symulacja nie zmieniają jego gry, poza wagami
   szansy na wygraną i różnicy punktów, a Ustawienia ▸ Wnioskowanie – poza
   marginesem.
-- **Możesz wybrać** (Ustawienia ▸ Analiza ▸ Gra z MAGPIE), czy wnioskuje
-  o Twoim stojaku, czy używa do tego sieci przekonań, czy gra z księgi otwarć
-  i czy używa RLAMC w symulacjach. Każda z tych opcji ma wartość
-  **Automatycznie**, **Włączone** lub **Wyłączone**.
+- **Możesz wybrać** (Ustawienia ▸ Analiza ▸ Gra z MAGPIE), czy wnioskuje o Twoim
+  stojaku, czy używa do tego sieci przekonań, czy gra z księgi otwarć i czy
+  używa RLAMC w symulacjach. Każda z tych opcji ma wartość **Automatycznie**,
+  **Włączone** lub **Wyłączone**. Sieć przekonań zgaduje Twój stojak także w
+  przedkońcówce.
 - **Bez limitu czasu** każde wyszukiwanie trwa tyle, ile w „Analizuj partię”
   (Ustawienia ▸ Analiza). **Wyszukiwanie ruchów MAGPIE ▸ Własnych ustawień**
-  daje mu własne czasy. Gdy metoda symulacji przechodzi późno w partii na
-  RLAMC, późne symulacje MAGPIE dostają dłuższy czas, a RLAMC używają, jeśli
-  ma ono wartość Automatycznie.
+  daje mu własne czasy. W późnej fazie partii symulacje MAGPIE trwają dłużej:
+  gdy metoda „Analizuj partię” przechodzi na RLAMC albo według własnych
+  ustawień. Używają wtedy RLAMC, jeśli ma ono wartość Automatycznie. Jeśli ma
+  wartość Włączone, używają go wszystkie symulacje i trwają tak długo.
 - **Z limitem czasu** MAGPIE rozdziela czas na każdy ruch według własnego
-  zegara, wliczając przyrost. Kończy wcześniej, gdy żaden inny ruch nie może
-  być lepszy na tyle, by miało to znaczenie. RLAMC używa tylko wtedy, gdy ma
-  ono wartość Włączone.
+  zegara, wliczając dodatek czasu. Kończy wcześniej, gdy żaden inny ruch nie
+  może być lepszy na tyle, by miało to znaczenie. RLAMC używa tylko wtedy, gdy
+  ma ono wartość Włączone.
 - **Podczas szukania** karta MAGPIE w panelu Silnik mówi też, jak wybrał swój
   ostatni ruch.
 - **Kity.** Gdy **Zezwalaj na moje kity** jest włączone, MAGPIE decyduje, czy

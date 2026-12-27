@@ -65,9 +65,10 @@
 //              kind "infer": gcg, lexicon, eventIndex (infers the play
 //              before it; needs no rack);
 //              kind "choose": gcg, lexicon, eventIndex, rack, seconds, or
-//              clockUsed, clockTotal and clockIncrement (whole seconds),
-//              pegSeconds and endgameSeconds (without a clock, for the
-//              solves instead of seconds): the play the play chooser makes,
+//              clockUsed and clockTotal (seconds, fractions too) and
+//              clockIncrement (whole seconds), pegSeconds and
+//              endgameSeconds (without a clock, for the solves instead of
+//              seconds): the play the play chooser makes,
 //              as the choose command does; finished, it gives "chosen" (the
 //              play's fields), "budget" (the seconds it budgeted) and
 //              "report", how it chose: "search" (sim, peg, endgame, static or

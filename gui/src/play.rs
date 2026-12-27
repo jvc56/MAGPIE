@@ -126,6 +126,7 @@ pub fn describe_report(report: &ChooseReport) -> String {
             "endgame solver, {n} moves deep",
             report.depth.max(0) as u64
         )),
+        "sim" if report.plays == 0 => said.push(tr!("its only legal play").to_string()),
         "sim" => {
             // i18n: A simulation of that many candidate plays, each played on for that many turns.
             said.push(tr!(
@@ -141,7 +142,10 @@ pub fn describe_report(report: &ChooseReport) -> String {
         }
         _ => said.push(tr!("by static equity, with no time to search").to_string()),
     }
-    if report.belief {
+    let searched = report.search == "peg" || (report.search == "sim" && report.plays > 0);
+    if !searched {
+        // Whatever it guessed of the rack, the move didn't come from it.
+    } else if report.belief {
         said.push(tr!("your rack guessed by the belief network").to_string());
     } else if report.inferred {
         said.push(tr!("your rack inferred").to_string());
@@ -276,6 +280,26 @@ impl GameClock {
             _ => 0.0,
         };
         self.minutes[player.min(1)] * 60.0 - self.used[player.min(1)] - running
+    }
+
+    /// `player`'s clock as the play chooser is told of it on their turn: up
+    /// to a second less than they have, for what the app itself takes, but
+    /// never none while they have some, which to the chooser is overtime,
+    /// with a whole period of it to spend. With more time left than the game
+    /// began with, from increments, they have had that much.
+    fn for_chooser(&self, player: usize, now_ms: f64) -> ChooseClock {
+        let left = self.remaining(player, player, now_ms);
+        let told = if left > 0.0 {
+            (left - 1.0).max(left / 2.0)
+        } else {
+            left
+        };
+        let total = (self.minutes[player.min(1)] * 60.0).max(left);
+        ChooseClock {
+            used: total - told,
+            total,
+            increment: u64::from(self.increment),
+        }
     }
 
     /// Whether `seconds` left is out of time: the most overtime used up.
@@ -497,6 +521,7 @@ impl AppState {
             match dealt.await {
                 Ok(update) => {
                     self.play.set(Some(session));
+                    self.magpie_report.set(None);
                     self.scratch.set(String::new());
                     let end = update.record.event_count();
                     self.show_new_record(update.record, end);
@@ -837,8 +862,36 @@ impl AppState {
         }
     }
 
-    /// Chooses MAGPIE's move off the panel and plays it.
+    /// MAGPIE's turn: its search goes by the tiles in the bag, so it waits
+    /// for the letter distribution, which a game just reopened hasn't yet.
     fn computer_turn(mut self, record: GameRecord, session: PlaySession) {
+        if self.distribution.peek().is_some() {
+            self.computer_search(record, session);
+            return;
+        }
+        let Some(engine) = self.engine() else { return };
+        self.thinking.set(true);
+        spawn_forever(async move {
+            let distribution = engine.distribution(&record.lexicon).await;
+            if !self.still_at(&session, &record) {
+                self.thinking.set(false);
+                return;
+            }
+            if let Ok(distribution) = distribution {
+                self.distribution.set(Some(distribution));
+            }
+            self.computer_search(record, session);
+        });
+    }
+
+    /// Whether the game shown is still `session`'s, at `record`.
+    fn still_at(&self, session: &PlaySession, record: &GameRecord) -> bool {
+        self.session().is_some_and(|now| now.same_game(session))
+            && self.record.peek().as_ref() == Some(record)
+    }
+
+    /// Chooses MAGPIE's move off the panel and plays it.
+    fn computer_search(mut self, record: GameRecord, session: PlaySession) {
         let Some(engine) = self.engine() else { return };
         let at = record.event_count();
         let Ok(position) = record.position(at) else {
@@ -874,19 +927,9 @@ impl AppState {
         };
         let seconds = seconds_for(kind);
         let now = crate::platform::now_ms();
-        // With more time left than the game began with, from increments, it
-        // has had that much.
-        let clock = session.clock.map(|clock| {
-            let left = clock.remaining(session.computer(), session.computer(), now);
-            let total = (clock.minutes[session.computer().min(1)] * 60.0).max(left);
-            // Rounded against it, so that it never counts on time it lacks.
-            let total = total.floor();
-            ChooseClock {
-                used: (total - left).max(0.0).ceil() as u64,
-                total: total as u64,
-                increment: u64::from(clock.increment),
-            }
-        });
+        let clock = session
+            .clock
+            .map(|clock| clock.for_chooser(session.computer(), now));
         // A sim's inference: nothing to infer before the human's first move,
         // after their bingo, or from a phony taken off.
         let events = record.events();
@@ -948,6 +991,7 @@ impl AppState {
             self.magpie_search.set(Some(handle.clone()));
             let events = handle.events();
             let mut best = None;
+            let mut report = None;
             while let Ok(event) = events.recv().await {
                 if let AnalysisEvent::Snapshot(snapshot) = &event {
                     if let Some(thinking) = self.magpie_thinking.write().as_mut() {
@@ -961,7 +1005,7 @@ impl AppState {
                 };
                 if let Some(chosen) = snapshot.and_then(|snapshot| snapshot.chosen.as_ref()) {
                     best = Some(chosen.mv.ucgi.clone());
-                    self.magpie_report.set(Some(chosen.report.clone()));
+                    report = Some(chosen.report.clone());
                 }
                 if event.is_final() {
                     break;
@@ -990,10 +1034,16 @@ impl AppState {
                 self.magpie_search.set(None);
             }
             // The human may have left the game while MAGPIE thought.
-            let still_this_game = self.session().is_some_and(|now| now.same_game(&session))
-                && self.record.read().as_ref() == Some(&record);
             match best {
-                Some(mv) if still_this_game => {
+                Some(mv) if self.still_at(&session, &record) => {
+                    if let Some(report) = report.as_mut() {
+                        // After a play that emptied the human's rack there
+                        // was nothing to guess.
+                        let guesses = record.infers_before(at);
+                        report.inferred &= guesses;
+                        report.belief &= guesses;
+                    }
+                    self.magpie_report.set(report);
                     self.live_move(session.computer(), mv, false, crate::platform::now_ms())
                 }
                 Some(_) => {}
@@ -1043,6 +1093,30 @@ mod tests {
             ..ChooseReport::default()
         };
         assert_eq!(describe_report(&book), "from the opening book, 0.0s");
+        let only_play = ChooseReport {
+            search: "sim".into(),
+            ..ChooseReport::default()
+        };
+        assert_eq!(describe_report(&only_play), "its only legal play, 0.0s");
+    }
+
+    /// The chooser is told of a little less time than MAGPIE has, never of
+    /// none while it has some, and of its overtime as it is.
+    #[test]
+    fn the_chooser_is_told_of_less_time_than_is_left() {
+        let mut clock = GameClock::from_settings(&crate::state::Settings::default(), 0);
+        clock.minutes = [3.0, 3.0];
+        clock.since_ms = None;
+        for (used, told) in [(60.0, 119.0), (179.0, 0.5), (179.5, 0.25), (190.0, -10.0)] {
+            clock.used = [0.0, used];
+            let sent = clock.for_chooser(1, 0.0);
+            assert!((sent.total - sent.used - told).abs() < 1e-9, "{sent:?}");
+            assert_eq!(sent.total, 180.0);
+        }
+        // More time than it began with, from increments.
+        clock.used = [0.0, -20.0];
+        let sent = clock.for_chooser(1, 0.0);
+        assert_eq!((sent.used, sent.total), (1.0, 200.0));
     }
 
     #[test]

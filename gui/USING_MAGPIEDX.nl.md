@@ -323,12 +323,13 @@ partij (Instellingen ▸ Analyse). Zie
 ### Spelen tegen MAGPIE
 
 1. Kies **Nieuwe partij…** en zet **Tegenstander** op **MAGPIE**.
-2. Kies wie begint, en onder **Klokken** of je **Met klok** speelt: de
-   starttijd voor jullie allebei (of, door **MAGPIE begint met een andere
-   tijd** aan te vinken, een andere voor MAGPIE, om een van beide een voordeel
-   te geven), en eventueel toegevoegde tijd. Zie [Klokken](#klokken). **MAGPIE
-   gebruikt** zegt hoe het zijn zetten zoekt: zoals je analyse-instellingen
-   het hebben, of met eigen instellingen, die daar getoond worden.
+2. Kies wie begint, en onder **Klokken** of je **Met klok** speelt: de starttijd
+   voor jullie allebei (of, door **MAGPIE begint met een andere tijd** aan te
+   vinken, een andere voor MAGPIE, om een van beide een voordeel te geven), en
+   eventueel toegevoegde tijd. Zie [Klokken](#klokken). **MAGPIE gebruikt** zegt
+   hoelang het in een partij zonder klok naar zijn zetten zoekt: zo lang als je
+   analyse-instellingen het hebben, of volgens eigen instellingen, die daar
+   getoond worden.
 3. MAGPIE deelt je plankje. Leg je zet op het bord en druk op Ctrl+Enter
    (of Enter, en dan nog eens Enter). Om te ruilen pak je de letters en
    druk je op de knop ⇄ (Ctrl+X), en dan leg je de ruil, zoals in
@@ -634,10 +635,11 @@ prestaties proberen te geven.
   heeft als je instelt, en vanaf dan met RLAMC.
 - **Tijd:** RLAMC heeft meer tijd nodig dan de andere om tot een stabiel
   resultaat te komen: geef het in het tabblad Sim een limiet van een paar
-  minuten, of geen. Analyseer partij en de zetten van MAGPIE hebben er een
-  eigen, langere tijdslimiet voor.
-- **Analyseer partij** en **de zetten van MAGPIE** hebben een eigen methode
-  (Instellingen ▸ Analyse): eerst MC, en laat in de partij RLAMC.
+  minuten, of geen. Analyseer partij heeft er een eigen, langere tijdslimiet
+  voor.
+- **Analyseer partij** heeft een eigen methode (Instellingen ▸ Analyse): eerst
+  MC, en laat in de partij RLAMC. Als je tegen **MAGPIE** speelt, kiest het zelf
+  tussen MC en LAMC. Zie [Spelen tegen MAGPIE](#spelen-tegen-magpie-1).
 - **Instellingen ▸ RLAMC** heeft de gedetailleerde instellingen, een kolom
   per zoekniveau. De meeste mensen hoeven ze nooit te veranderen.
 
@@ -880,16 +882,19 @@ leeg is.
 - **Wat je kunt kiezen** (Instellingen ▸ Analyse ▸ Spelen tegen MAGPIE) is of
   het je plankje inschat, daarvoor het belief-netwerk gebruikt, uit het
   openingsboek speelt en RLAMC in zijn simulaties gebruikt. Elk staat op
-  **Automatisch**, **Aan** of **Uit**.
+  **Automatisch**, **Aan** of **Uit**. Het belief-netwerk raadt je plankje ook
+  in het voor-eindspel.
 - **Zonder klok** duurt elke zoektocht zo lang als die van Analyseer partij
   (Instellingen ▸ Analyse). **MAGPIE zoekt zijn zetten ▸ Eigen instellingen**
-  geeft het eigen tijden. Waar de simulatiemethode laat in de partij overgaat
-  op RLAMC, krijgen de late simulaties van MAGPIE de langere tijd, en gebruiken
-  ze RLAMC als dat op Automatisch staat.
+  geeft het eigen tijden. Laat in de partij duren de simulaties van MAGPIE
+  langer: waar de methode van Analyseer partij overgaat op RLAMC, of zoals de
+  eigen instellingen zeggen. Ze gebruiken dan RLAMC als dat op Automatisch
+  staat. Staat het op Aan, dan gebruiken alle simulaties het en duren ze zo
+  lang.
 - **Met klok** verdeelt MAGPIE de tijd voor elke zet over zijn eigen klok, met
-  de increment meegerekend. Het stopt eerder als geen andere zet nog zoveel
-  beter kan zijn dat het ertoe doet. Het gebruikt RLAMC alleen als dat op Aan
-  staat.
+  de toegevoegde tijd meegerekend. Het stopt eerder als geen andere zet nog
+  zoveel beter kan zijn dat het ertoe doet. Het gebruikt RLAMC alleen als dat op
+  Aan staat.
 - **Terwijl het zoekt,** zegt het tabblad MAGPIE van het paneel Engine ook hoe
   het zijn laatste zet heeft gekozen.
 - **Foutieve woorden.** Met **Sta mijn foutieve woorden toe** aan beslist

@@ -319,10 +319,10 @@ les mêmes réglages qu'Analyser la partie (Paramètres ▸ Analyse). Voir
 2. Choisissez qui commence, et sous **Pendules** si vous jouez **Avec
    pendule** : le temps de départ de chacun (ou, en cochant **MAGPIE commence
    avec un temps différent**, un temps différent pour MAGPIE, pour avantager
-   l'un des deux camps), et un incrément facultatif. Voir
-   [Pendules](#pendules). **MAGPIE utilise** indique comment il cherche ses
-   coups : selon vos réglages d'analyse, ou avec des réglages personnalisés,
-   affichés là.
+   l'un des deux camps), et un incrément facultatif. Voir [Pendules](#pendules).
+   **MAGPIE utilise** indique combien de temps il cherche ses coups dans une
+   partie sans pendule : autant que dans vos réglages d'analyse, ou selon des
+   réglages personnalisés, affichés là.
 3. MAGPIE vous distribue votre tirage. Posez votre coup sur la grille et
    appuyez sur Ctrl+Enter (ou Enter, puis de nouveau Enter). Pour changer des
    lettres, sélectionnez-les et appuyez sur le bouton ⇄ (Ctrl+X), puis validez,
@@ -626,10 +626,12 @@ meilleures performances sur des positions variées.
   contienne aussi peu de lettres que vous l'avez réglé, puis avec RLAMC.
 - **Temps :** RLAMC a besoin de plus de temps que les autres pour se
   stabiliser : dans l'onglet Simulation, donnez-lui une limite de quelques
-  minutes, ou aucune. Analyser la partie et le jeu de MAGPIE ont pour lui une
-  limite de temps plus longue, qui lui est propre.
-- **Analyser la partie** et **le jeu de MAGPIE** ont leur propre méthode
-  (Paramètres ▸ Analyse) : au départ MC, puis RLAMC tard dans la partie.
+  minutes, ou aucune. Analyser la partie a pour lui une limite de temps plus
+  longue, qui lui est propre.
+- **Analyser la partie** a sa propre méthode (Paramètres ▸ Analyse) : au départ
+  MC, puis RLAMC tard dans la partie. **MAGPIE**, quand vous jouez contre lui,
+  choisit lui-même entre MC et LAMC. Voir [Jouer contre
+  MAGPIE](#jouer-contre-magpie-1).
 - **Paramètres ▸ RLAMC** contient les réglages détaillés, avec une colonne par
   niveau de recherche. La plupart des gens n'ont jamais besoin de les modifier.
 
@@ -848,9 +850,9 @@ toute une série :
 
 ### Jouer contre MAGPIE
 
-MAGPIE tire son premier coup de la bibliothèque d'ouvertures du dictionnaire,
-quand elle est téléchargée. Ensuite, il simule tant que le sac contient plus de
-4 lettres (souvent après avoir inféré votre tirage d'après votre dernier coup),
+MAGPIE ouvre la partie avec la bibliothèque d'ouvertures du dictionnaire, quand
+elle est téléchargée. Ensuite, il simule tant que le sac contient plus de 4
+lettres (souvent après avoir inféré votre tirage d'après votre dernier coup),
 résout l'avant-fin de partie quand il en reste de 1 à 4, et résout la fin de
 partie une fois le sac vide.
 
@@ -860,16 +862,17 @@ partie une fois le sac vide.
   jouer, sauf les poids du % de victoire et de l'écart, ni Paramètres ▸
   Inférence, sauf la marge.
 - **Ce que vous pouvez choisir** (Paramètres ▸ Analyse ▸ Jouer contre MAGPIE),
-  c'est s'il infère votre tirage, s'il se sert pour cela du réseau de
-  croyances, s'il joue d'après la bibliothèque d'ouvertures et s'il utilise
-  RLAMC dans ses simulations. Chacun est sur **Automatique**, **Activé** ou
-  **Désactivé**.
-- **Sans pendule**, chaque recherche dure aussi longtemps que celles
-  d'Analyser la partie (Paramètres ▸ Analyse). **MAGPIE cherche ses coups ▸
-  Réglages personnalisés** lui donne ses propres durées. Quand la méthode de
-  simulation passe à RLAMC tard dans la partie, les simulations tardives de
-  MAGPIE prennent la durée la plus longue, et utilisent RLAMC s'il est sur
-  Automatique.
+  c'est s'il infère votre tirage, s'il se sert pour cela du réseau de croyances,
+  s'il joue d'après la bibliothèque d'ouvertures et s'il utilise RLAMC dans ses
+  simulations. Chacun est sur **Automatique**, **Activé** ou **Désactivé**. Le
+  réseau de croyances devine aussi votre tirage dans l'avant-fin de partie.
+- **Sans pendule**, chaque recherche dure aussi longtemps que celles d'Analyser
+  la partie (Paramètres ▸ Analyse). **MAGPIE cherche ses coups ▸ Réglages
+  personnalisés** lui donne ses propres durées. Tard dans la partie, les
+  simulations de MAGPIE durent plus longtemps : quand la méthode d'Analyser la
+  partie passe à RLAMC, ou selon les réglages personnalisés. Elles utilisent
+  alors RLAMC s'il est sur Automatique. S'il est sur Activé, toutes les
+  simulations l'utilisent et durent aussi longtemps.
 - **Avec pendule**, MAGPIE répartit le temps de chaque coup sur sa propre
   pendule, en comptant l'incrément. Il s'arrête plus tôt quand aucun autre coup
   ne peut être assez meilleur pour que cela compte. Il n'utilise RLAMC que s'il

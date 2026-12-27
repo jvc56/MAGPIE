@@ -174,9 +174,9 @@ pub enum Request {
         announced: Option<String>,
         /// A chosen play's: the chooser's clock, in whole seconds.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        clock_used: Option<u64>,
+        clock_used: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        clock_total: Option<u64>,
+        clock_total: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         clock_increment: Option<u64>,
         /// Without one, its pre-endgame and endgame solves' seconds.

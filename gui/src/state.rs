@@ -726,7 +726,8 @@ pub struct Settings {
     pub challenge_rule_chosen: bool,
     /// Whether MAGPIE, playing a game, searches its moves with settings of
     /// its own (`magpie_search`), rather than Analyze game's (Settings ▸
-    /// Analysis). Either way its sims take the Simulation settings.
+    /// Analysis): how long it takes, and when its late sims, which are
+    /// longer, begin. The rest is up to MAGPIE.
     pub magpie_own_search: bool,
     pub magpie_search: TurnSearch,
     /// How MAGPIE searches its moves, where it isn't left to MAGPIE: RLAMC
@@ -1173,6 +1174,16 @@ impl TurnSearch {
             }
             _ => AnalysisKind::Sim,
         }
+    }
+
+    /// Has MAGPIE's late sims take longer, or not: all its search takes
+    /// from the method, as it chooses between MC and LAMC itself.
+    pub fn set_late(&mut self, late: bool) {
+        self.method = if late {
+            SimPlan::McThenRlamc
+        } else {
+            SimPlan::Mc
+        };
     }
 
     /// The method of a sim with `bag` tiles in the bag.
@@ -2236,13 +2247,18 @@ impl Settings {
         }
     }
 
-    /// MAGPIE's search of its move: Analyze game's, or its own.
+    /// MAGPIE's search of its move: Analyze game's, or its own, with RLAMC
+    /// in every sim, each as long as a late one, when that is on.
     pub fn magpie_turn_search(&self) -> TurnSearch {
-        if self.magpie_own_search {
+        let mut search = if self.magpie_own_search {
             self.magpie_search.clone()
         } else {
             self.analysis_search()
+        };
+        if self.magpie_rlamc == AutoSwitch::On {
+            search.method = SimPlan::Rlamc;
         }
+        search
     }
 
     /// The settings the engine chooses MAGPIE's move by, with `bag` tiles in
@@ -5223,6 +5239,15 @@ mod tests {
             settings.magpie_rlamc = switch;
             let search = settings.magpie_turn_search();
             assert_eq!(search.seconds(AnalysisKind::Sim, 11), late_seconds);
+        }
+        // With RLAMC in every sim, every one takes that long.
+        for (switch, seconds) in [
+            (AutoSwitch::On, late_seconds),
+            (AutoSwitch::Off, settings.magpie_search.sim_seconds),
+        ] {
+            settings.magpie_rlamc = switch;
+            let search = settings.magpie_turn_search();
+            assert_eq!(search.seconds(AnalysisKind::Sim, 40), seconds);
         }
         settings.magpie_infer = AutoSwitch::On;
         let options = settings.magpie_options(11, false);

@@ -95,7 +95,7 @@ msgctxt "tab"
 msgid "Sim"
 msgstr "Simulació"
 
-#: src/annotation.rs:587 src/components/settings.rs:2191
+#: src/annotation.rs:587 src/components/settings.rs:2202
 msgid "{n} ply"
 msgid_plural "{n} plies"
 msgstr[0] "{n} torn"
@@ -108,7 +108,7 @@ msgid_plural "{iterations} iterations"
 msgstr[0] "{iterations} iteració"
 msgstr[1] "{iterations} iteracions"
 
-#: src/annotation.rs:597 src/components/new_game.rs:403 src/output_format.rs:241
+#: src/annotation.rs:597 src/components/new_game.rs:392 src/output_format.rs:241
 msgid "Pre-endgame"
 msgstr "Prefinal"
 
@@ -116,7 +116,7 @@ msgstr "Prefinal"
 msgid "depth {depth}"
 msgstr "profunditat {depth}"
 
-#: src/annotation.rs:601 src/components/new_game.rs:411 src/components/settings.rs:884 src/output_format.rs:242 src/state.rs:374
+#: src/annotation.rs:601 src/components/new_game.rs:400 src/components/settings.rs:884 src/output_format.rs:242 src/state.rs:374
 msgid "Endgame"
 msgstr "Final"
 
@@ -145,11 +145,11 @@ msgctxt "column heading"
 msgid "Score"
 msgstr "Punts"
 
-#: src/annotation.rs:620 src/components/choices.rs:889 src/components/choices.rs:1086 src/components/settings.rs:3262 src/output_format.rs:284 src/win_graph.rs:587 src/win_graph.rs:653
+#: src/annotation.rs:620 src/components/choices.rs:889 src/components/choices.rs:1086 src/components/settings.rs:3273 src/output_format.rs:284 src/win_graph.rs:587 src/win_graph.rs:653
 msgid "Win %"
 msgstr "% de victòria"
 
-#: src/annotation.rs:621 src/components/choices.rs:439 src/components/settings.rs:3263 src/output_format.rs:307 src/play_columns.rs:101
+#: src/annotation.rs:621 src/components/choices.rs:439 src/components/settings.rs:3274 src/output_format.rs:307 src/play_columns.rs:101
 msgid "Equity"
 msgstr "Valoració"
 
@@ -158,7 +158,7 @@ msgstr "Valoració"
 msgid "Spread"
 msgstr "Diferència"
 
-#: src/annotation.rs:632 src/components/settings.rs:3134 src/output_format.rs:314 src/play_columns.rs:104
+#: src/annotation.rs:632 src/components/settings.rs:3145 src/output_format.rs:314 src/play_columns.rs:104
 msgid "Iterations"
 msgstr "Iteracions"
 
@@ -1269,7 +1269,7 @@ msgstr "Deduint el romanent de l'última jugada…"
 msgid "Scores {first} – {second}"
 msgstr "Puntuacions {first} – {second}"
 
-#: src/components/choices.rs:640 src/components/choices.rs:2598 src/components/settings.rs:2244
+#: src/components/choices.rs:640 src/components/choices.rs:2598 src/components/settings.rs:2255
 msgid "Belief network"
 msgstr "Xarxa de creences"
 
@@ -1375,7 +1375,7 @@ msgstr "Atura la cerca d'aquest torn: el que ha trobat és l'anàlisi del torn, 
 msgid "Inference took {seconds} s, past the {limit} s limit, so the sim had only a moment."
 msgstr "La deducció ha trigat {seconds} s, més del límit de {limit} s, així que la simulació només ha tingut un moment."
 
-#: src/components/choices.rs:803 src/components/settings.rs:2363
+#: src/components/choices.rs:803 src/components/settings.rs:2374
 msgctxt "noun"
 msgid "Filter"
 msgstr "Filtre"
@@ -1434,7 +1434,7 @@ msgstr "Valor"
 msgid "How many moves deep the search that valued the line went"
 msgstr "Fins a quantes jugades de profunditat ha arribat la cerca que ha valorat la línia"
 
-#: src/components/choices.rs:906 src/components/peg_outcomes.rs:826 src/components/peg_progress.rs:67 src/components/peg_progress.rs:85 src/components/settings.rs:2270
+#: src/components/choices.rs:906 src/components/peg_outcomes.rs:826 src/components/peg_progress.rs:67 src/components/peg_progress.rs:85 src/components/settings.rs:2281
 msgid "Depth"
 msgstr "Profunditat"
 
@@ -1593,7 +1593,7 @@ msgstr "Desselecciona-les totes"
 
 #. the unit of a time in seconds, after the number: "2.5 s".
 #. seconds, after a number.
-#: src/components/choices.rs:1736 src/components/choices.rs:1805 src/components/choices.rs:1806 src/components/new_game.rs:447
+#: src/components/choices.rs:1736 src/components/choices.rs:1805 src/components/choices.rs:1806 src/components/new_game.rs:436
 msgctxt "unit"
 msgid "s"
 msgstr "s"
@@ -2772,7 +2772,7 @@ msgstr "ha fallat"
 msgid "analyzed"
 msgstr "analitzada"
 
-#: src/components/game_tabs.rs:97 src/game_analysis.rs:447
+#: src/components/game_tabs.rs:97 src/game_analysis.rs:426
 msgid "{percent} win lost"
 msgstr "{percent} de victòria perdut"
 
@@ -2784,7 +2784,7 @@ msgstr "No s'ha desat en un fitxer"
 msgid "turn {turn} of {turns}"
 msgstr "torn {turn} de {turns}"
 
-#: src/components/game_tabs.rs:191 src/components/new_game.rs:86 src/game_tabs.rs:104 src/game_tabs.rs:727 src/game_tabs.rs:824 src/shortcuts.rs:59 src/state.rs:140
+#: src/components/game_tabs.rs:191 src/components/new_game.rs:86 src/game_tabs.rs:104 src/game_tabs.rs:729 src/game_tabs.rs:826 src/shortcuts.rs:59 src/state.rs:140
 msgid "New game"
 msgstr "Partida nova"
 
@@ -3509,7 +3509,7 @@ msgstr "MAGPIE: {doing}, {clock}"
 msgid "MAGPIE is the computer's name: select another for yourself."
 msgstr "MAGPIE és el nom de l'ordinador: tria'n un altre per a tu."
 
-#: src/components/new_game.rs:82 src/components/settings.rs:1615 src/state.rs:3087
+#: src/components/new_game.rs:82 src/components/settings.rs:1615 src/state.rs:3103
 msgid "The players need different names."
 msgstr "Els jugadors han de tenir noms diferents."
 
@@ -3573,20 +3573,20 @@ msgstr "Sense control de temps"
 msgid "Timed"
 msgstr "Amb control de temps"
 
-#: src/components/new_game.rs:171
-msgid "MAGPIE's sims always take the Simulation settings (plies, plays, inference, ...). This sets their method and, untimed, how long it searches."
-msgstr "Les simulacions de MAGPIE sempre segueixen la configuració de Simulació (torns, jugades, deducció, ...). Això n'estableix el mètode i, sense control de temps, quant de temps cerca."
+#: src/components/new_game.rs:171 src/components/settings.rs:2065
+msgid "How long it searches for a move in an untimed game: a sim, longer late in the game, a pre-endgame and an endgame. MAGPIE chooses the rest by itself, such as a sim's plays and plies"
+msgstr "Quant de temps cerca una jugada en una partida sense control de temps: per a una simulació, més llarga cap al final de la partida, un prefinal i un final. MAGPIE tria la resta tot sol, com ara les jugades i els torns d'una simulació"
 
 #. a label, then a choice: "Same as Analysis settings" or "Custom settings".
 #: src/components/new_game.rs:173 src/components/new_game.rs:176
 msgid "MAGPIE uses"
 msgstr "MAGPIE fa servir"
 
-#: src/components/new_game.rs:177 src/components/settings.rs:2059
+#: src/components/new_game.rs:177 src/components/settings.rs:2070
 msgid "Same as Analysis settings"
 msgstr "La mateixa configuració que l'anàlisi"
 
-#: src/components/new_game.rs:177 src/components/settings.rs:2060
+#: src/components/new_game.rs:177 src/components/settings.rs:2071
 msgid "Custom settings"
 msgstr "Configuració pròpia"
 
@@ -3721,101 +3721,104 @@ msgctxt "clocks"
 msgid "min over"
 msgstr "min de més"
 
-#: src/components/new_game.rs:339
+#: src/components/new_game.rs:340
 msgid "MAGPIE's custom settings"
 msgstr "Configuració pròpia de MAGPIE"
 
-#: src/components/new_game.rs:341 src/components/new_game.rs:343 src/components/settings.rs:1785 src/components/settings.rs:2941
-msgid "Sim method"
-msgstr "Mètode de simulació"
-
-#: src/components/new_game.rs:352
-msgid "Whether these sims use RLAMC late in the game"
-msgstr "Si aquestes simulacions fan servir RLAMC cap al final de la partida"
-
-#. a sentence with a box: "RLAMC with [11] tiles or fewer in the bag".
-#: src/components/new_game.rs:362
-msgid "RLAMC with"
-msgstr "RLAMC amb"
-
-#: src/components/new_game.rs:365
-msgid "The most tiles in the bag for RLAMC"
-msgstr "El màxim de fitxes al sac per a RLAMC"
-
-#: src/components/new_game.rs:366 src/components/settings.rs:2927
-msgid "The most tiles in the bag at which these sims use RLAMC"
-msgstr "El màxim de fitxes al sac amb què aquestes simulacions fan servir RLAMC"
-
-#. after the box in "RLAMC with [11] tiles or fewer in the bag".
-#: src/components/new_game.rs:374
-msgid "tiles or fewer in the bag"
-msgstr "fitxes o menys al sac"
-
-#: src/components/new_game.rs:378 src/components/new_game.rs:456
+#: src/components/new_game.rs:342 src/components/new_game.rs:445
 msgid "Its time for each move comes from its clock."
 msgstr "El temps per a cada jugada surt del seu rellotge."
 
-#: src/components/new_game.rs:380
+#: src/components/new_game.rs:347 src/components/settings.rs:1981
+msgid "Whether MAGPIE sims for longer with few tiles in the bag, and with RLAMC where that is Automatic"
+msgstr "Si MAGPIE simula durant més temps quan queden poques fitxes al sac, i amb RLAMC si és a Automàtic"
+
+#. a sentence with a box: "Longer sims with [11] tiles or fewer in the bag".
+#: src/components/new_game.rs:354
+msgid "Longer sims with"
+msgstr "Simulacions més llargues amb"
+
+#: src/components/new_game.rs:357
+msgid "The most tiles in the bag for a longer sim"
+msgstr "El màxim de fitxes al sac per a una simulació més llarga"
+
+#: src/components/new_game.rs:358 src/components/settings.rs:1989
+msgid "The most tiles in the bag at which MAGPIE sims for longer"
+msgstr "El màxim de fitxes al sac amb què MAGPIE simula durant més temps"
+
+#. after the box in "Longer sims with [11] tiles or fewer in the bag".
+#: src/components/new_game.rs:366
+msgid "tiles or fewer in the bag"
+msgstr "fitxes o menys al sac"
+
+#: src/components/new_game.rs:369
 msgid "Time for each move"
 msgstr "Temps per a cada jugada"
 
 #. a simulation (sim) of the best plays.
-#: src/components/new_game.rs:384 src/output_format.rs:240
+#: src/components/new_game.rs:373 src/output_format.rs:240
 msgctxt "noun"
 msgid "Sim"
 msgstr "Simulació"
 
-#: src/components/new_game.rs:385 src/components/settings.rs:1971
-msgid "MAGPIE's time to sim each move, without RLAMC"
-msgstr "El temps de MAGPIE per simular cada jugada, sense RLAMC"
+#: src/components/new_game.rs:374 src/components/settings.rs:1973
+msgid "MAGPIE's time to sim each move, but for the longer ones late in the game"
+msgstr "El temps de MAGPIE per simular cada jugada, tret de les simulacions més llargues del final de la partida"
 
-#: src/components/new_game.rs:394
-msgid "RLAMC sim"
-msgstr "Simulació RLAMC"
+#: src/components/new_game.rs:383
+msgid "Late sim"
+msgstr "Simulació tardana"
 
-#: src/components/new_game.rs:395 src/components/settings.rs:1988
-msgid "MAGPIE's time for a sim that uses RLAMC, which needs longer than MC or LAMC"
-msgstr "El temps de MAGPIE per a una simulació que fa servir RLAMC, que necessita més temps que MC o LAMC"
+#: src/components/new_game.rs:384 src/components/settings.rs:1999
+msgid "MAGPIE's time for a sim late in the game, or for every sim with RLAMC on"
+msgstr "El temps de MAGPIE per a una simulació cap al final de la partida, o per a totes si RLAMC és a Activat"
 
-#: src/components/new_game.rs:404
+#: src/components/new_game.rs:393
 msgid "MAGPIE's time to solve a pre-endgame, which it does with {tiles} tiles or fewer in the bag"
 msgstr "El temps de MAGPIE per resoldre un prefinal, cosa que fa amb {tiles} fitxes o menys al sac"
 
-#: src/components/new_game.rs:412 src/components/settings.rs:2005
+#: src/components/new_game.rs:401 src/components/settings.rs:2016
 msgid "MAGPIE's time to solve an endgame; 0 means unlimited"
 msgstr "El temps de MAGPIE per resoldre un final; 0 vol dir sense límit"
 
 #. a box's name, said aloud: {search} is "Sim", "Pre-endgame"…
-#: src/components/new_game.rs:439
+#: src/components/new_game.rs:428
 msgid "{search} seconds"
 msgstr "{search}, segons"
 
+#: src/components/new_game.rs:449 src/components/new_game.rs:468
+msgid "{seconds} s a sim"
+msgstr "{seconds} s per simulació"
+
+#. The first seconds are most sims', {late} those of a sim with {n} tiles or fewer in the bag.
+#: src/components/new_game.rs:451
+msgid "{seconds} s a sim ({late} s at {n} tile or fewer in the bag)"
+msgid_plural "{seconds} s a sim ({late} s at {n} tiles or fewer in the bag)"
+msgstr[0] "{seconds} s per simulació ({late} s amb {n} fitxa o menys al sac)"
+msgstr[1] "{seconds} s per simulació ({late} s amb {n} fitxes o menys al sac)"
+
 #. s: seconds.
-#: src/components/new_game.rs:461
+#: src/components/new_game.rs:459
 msgid "{seconds} s a sim, with RLAMC"
 msgstr "{seconds} s per simulació, amb RLAMC"
 
 #. The first seconds are most sims', {rlamc} those of a sim with {n} tiles or fewer in the bag.
-#: src/components/new_game.rs:463
+#: src/components/new_game.rs:461
 msgid "{seconds} s a sim ({rlamc} s, with RLAMC, at {n} tile or fewer in the bag)"
 msgid_plural "{seconds} s a sim ({rlamc} s, with RLAMC, at {n} tiles or fewer in the bag)"
 msgstr[0] "{seconds} s per simulació ({rlamc} s, amb RLAMC, amb {n} fitxa o menys al sac)"
 msgstr[1] "{seconds} s per simulació ({rlamc} s, amb RLAMC, amb {n} fitxes o menys al sac)"
 
-#: src/components/new_game.rs:470
-msgid "{seconds} s a sim"
-msgstr "{seconds} s per simulació"
-
-#: src/components/new_game.rs:473
+#: src/components/new_game.rs:471
 msgid "no limit on an endgame"
 msgstr "sense límit per a un final"
 
-#: src/components/new_game.rs:474
+#: src/components/new_game.rs:472
 msgid "{seconds} s an endgame"
 msgstr "{seconds} s per a un final"
 
 #. {sim} is as "15 s a sim", {endgame} as "300 s an endgame" or "no limit on an endgame"; s: seconds.
-#: src/components/new_game.rs:477
+#: src/components/new_game.rs:475
 msgid "{sim}, up to {seconds} s a pre-endgame and {endgame}."
 msgstr "{sim}, fins a {seconds} s per a un prefinal i {endgame}."
 
@@ -4131,7 +4134,7 @@ msgstr "{wins}V {ties}E {losses}D"
 #. a time in seconds, abbreviated: "2.5s".
 #. Seconds, as "48s".
 #. Seconds, as "4.2s".
-#: src/components/peg_progress.rs:164 src/folder_run.rs:177 src/play.rs:87 src/play.rs:150
+#: src/components/peg_progress.rs:164 src/folder_run.rs:177 src/play.rs:87 src/play.rs:154
 msgid "{seconds}s"
 msgstr "{seconds}s"
 
@@ -4425,7 +4428,7 @@ msgctxt "column heading"
 msgid "Bag"
 msgstr "Sac"
 
-#: src/components/player_report.rs:1002 src/components/settings.rs:2715
+#: src/components/player_report.rs:1002 src/components/settings.rs:2726
 msgid "Tiles in the bag"
 msgstr "Fitxes al sac"
 
@@ -4873,7 +4876,7 @@ msgstr "omesa"
 msgid "Back to {default}"
 msgstr "Torna a {default}"
 
-#: src/components/settings.rs:299 src/components/settings.rs:574 src/components/settings.rs:952 src/components/settings.rs:2760
+#: src/components/settings.rs:299 src/components/settings.rs:574 src/components/settings.rs:952 src/components/settings.rs:2771
 msgid "Default"
 msgstr "Per defecte"
 
@@ -4918,7 +4921,7 @@ msgstr "Imatge dels resultats"
 msgid "A picture of the Engine tab shown, Moves, Threats, Sim or Solve: its best plays as a table, written as often as the analysis file, in the board image's theme. A PNG, or a JPEG when the name ends .jpg. Leave the name empty to save none."
 msgstr "Una imatge de la pestanya del Motor que es mostri (Jugades, Amenaces, Simulació o Resolució): les seves millors jugades en una taula, escrita tan sovint com el fitxer d'anàlisi, amb el tema de la imatge del tauler. Un PNG, o un JPEG quan el nom acaba en .jpg. Deixa el nom buit per no desar-ne cap."
 
-#: src/components/settings.rs:371 src/components/settings.rs:2405 src/components/settings.rs:2700
+#: src/components/settings.rs:371 src/components/settings.rs:2416 src/components/settings.rs:2711
 msgctxt "noun"
 msgid "Plays"
 msgstr "Jugades"
@@ -5604,7 +5607,7 @@ msgstr "Només per als jugadors analitzats amb l'anàlisi de la partida"
 msgid "On every play graded"
 msgstr "A totes les jugades qualificades"
 
-#: src/components/settings.rs:1552 src/components/settings.rs:2858 src/state.rs:1213
+#: src/components/settings.rs:1552 src/components/settings.rs:2869 src/state.rs:1224
 msgctxt "setting"
 msgid "Off"
 msgstr "Desactivat"
@@ -5789,6 +5792,10 @@ msgstr "Victòria o derrota"
 msgid "Exact spread"
 msgstr "Diferència exacta"
 
+#: src/components/settings.rs:1785 src/components/settings.rs:2952
+msgid "Sim method"
+msgstr "Mètode de simulació"
+
 #: src/components/settings.rs:1786
 msgid "RLAMC's settings are in Settings ▸ RLAMC"
 msgstr "La configuració de RLAMC és a Configuració ▸ RLAMC"
@@ -5918,796 +5925,808 @@ msgstr "Segon"
 msgid "A player this many minutes over their time on the clock loses the game there; with 0, a clock that reaches 0:00 loses"
 msgstr "Un jugador que es passa aquests minuts del seu temps al rellotge perd la partida en aquell moment; amb 0, perd el rellotge que arriba a 0:00"
 
-#: src/components/settings.rs:1944
+#: src/components/settings.rs:1945
 msgid "MAGPIE infers your rack:"
 msgstr "MAGPIE dedueix el teu faristol:"
 
-#: src/components/settings.rs:1945
+#: src/components/settings.rs:1946
 msgid "Whether MAGPIE's sims first infer the tiles you kept from your last play. Automatic: when that is likely to help and there is time for it"
 msgstr "Si les simulacions de MAGPIE dedueixen primer, a partir de la teva última jugada, les fitxes que t'has quedat. Automàtic: quan és probable que ajudi i hi ha temps"
 
-#: src/components/settings.rs:1950
+#: src/components/settings.rs:1951
 msgid "MAGPIE's belief network:"
 msgstr "Xarxa de creences de MAGPIE:"
 
-#: src/components/settings.rs:1951
-msgid "Whether a neural network trained on people's plays guesses the tiles you kept, in sims and in the pre-endgame. Automatic: in the games it fits (English, on the standard board)"
-msgstr "Si una xarxa neuronal entrenada amb jugades de persones endevina les fitxes que t'has quedat, en les simulacions i en el prefinal. Automàtic: en les partides per a les quals serveix (en anglès, al tauler estàndard)"
+#: src/components/settings.rs:1952
+msgid "Whether a neural network trained by self-play guesses the tiles you kept, in the pre-endgame and, unless MAGPIE infers your rack is off, in sims. Automatic: in the games it fits (English, on the standard board)"
+msgstr "Si una xarxa neuronal entrenada jugant contra si mateixa endevina les fitxes que t'has quedat, en el prefinal i, tret que «MAGPIE dedueix el teu faristol» sigui a Desactivat, en les simulacions. Automàtic: en les partides per a les quals serveix (en anglès, al tauler estàndard)"
 
-#: src/components/settings.rs:1956
+#: src/components/settings.rs:1957
 msgid "MAGPIE's opening book:"
 msgstr "Llibre d'obertures de MAGPIE:"
 
-#: src/components/settings.rs:1957
+#: src/components/settings.rs:1958
 msgid "Whether MAGPIE plays a game's first move from the lexicon's opening book, when it is installed. Automatic: when Settings has opening books on"
 msgstr "Si MAGPIE fa la primera jugada d'una partida segons el llibre d'obertures del diccionari, quan està instal·lat. Automàtic: quan els llibres d'obertures estan activats a Configuració"
 
-#: src/components/settings.rs:1962
+#: src/components/settings.rs:1963
 msgid "RLAMC in MAGPIE's sims:"
 msgstr "RLAMC en les simulacions de MAGPIE:"
 
-#: src/components/settings.rs:1963
-msgid "Automatic: in untimed games, late in the game, when the method below (or Analyze game's) has RLAMC there; never on a clock"
-msgstr "Automàtic: en partides sense rellotge, cap al final de la partida, quan el mètode de sota (o el de l'anàlisi de la partida) hi té RLAMC; mai amb rellotge"
+#: src/components/settings.rs:1964
+msgid "Automatic: in the longer sims late in an untimed game; never on a clock. On: in every sim, each as long as a late one when untimed"
+msgstr "Automàtic: en les simulacions més llargues cap al final d'una partida sense control de temps; mai amb control de temps. Activat: en totes les simulacions, que sense control de temps duren tant com les tardanes"
 
-#: src/components/settings.rs:1970
+#: src/components/settings.rs:1972
 msgid "MAGPIE's seconds a sim"
 msgstr "Segons de MAGPIE per simulació"
 
-#: src/components/settings.rs:1978
-msgid "MAGPIE's sim method"
-msgstr "Mètode de simulació de MAGPIE"
+#: src/components/settings.rs:1980
+msgid "Longer sims late in the game"
+msgstr "Simulacions més llargues cap al final de la partida"
 
-#: src/components/settings.rs:1996
+#: src/components/settings.rs:1988 src/components/settings.rs:2937
+msgid "Late game: tiles in the bag at most"
+msgstr "Final de partida: fitxes al sac com a màxim"
+
+#: src/components/settings.rs:1998
+msgid "MAGPIE's seconds a late sim"
+msgstr "Segons de MAGPIE per simulació tardana"
+
+#: src/components/settings.rs:2007
 msgid "MAGPIE's seconds a pre-endgame"
 msgstr "Segons de MAGPIE per prefinal"
 
-#: src/components/settings.rs:1997
+#: src/components/settings.rs:2008
 msgid "MAGPIE's time to solve a pre-endgame, which it does with 4 tiles or fewer in the bag"
 msgstr "El temps de MAGPIE per resoldre un prefinal, cosa que fa amb 4 fitxes o menys al sac"
 
-#: src/components/settings.rs:2004
+#: src/components/settings.rs:2015
 msgid "MAGPIE's seconds an endgame"
 msgstr "Segons de MAGPIE per final"
 
-#: src/components/settings.rs:2054
-msgid "How long it searches for a move in an untimed game: a sim, a pre-endgame and an endgame, and longer for a late sim where the method has RLAMC. MAGPIE chooses the rest by itself, such as a sim's plays and plies"
-msgstr "Quant de temps cerca una jugada en una partida sense rellotge: per a una simulació, un prefinal i un final, i més per a una simulació tardana quan el mètode hi té RLAMC. MAGPIE tria la resta tot sol, com ara les jugades i els torns d'una simulació"
+#: src/components/settings.rs:2066
+msgid "MAGPIE searches its moves:"
+msgstr "MAGPIE cerca les seves jugades:"
 
-#: src/components/settings.rs:2077
+#: src/components/settings.rs:2088
 msgid "Game tabs whose analyses stay in memory"
 msgstr "Pestanyes de partida les anàlisis de les quals es queden a la memòria"
 
-#: src/components/settings.rs:2078
+#: src/components/settings.rs:2089
 msgid "The game tabs shown last keep their turns' analyses in memory, so going back to them is instant; the other tabs' are read from disk as their turns are shown"
 msgstr "Les últimes pestanyes de partida que s'han mostrat conserven a la memòria les anàlisis dels seus torns, de manera que tornar-hi és instantani; les de les altres pestanyes es llegeixen del disc a mesura que se'n mostren els torns"
 
-#: src/components/settings.rs:2086
+#: src/components/settings.rs:2097
 msgid "Threads:"
 msgstr "Fils:"
 
-#: src/components/settings.rs:2088
+#: src/components/settings.rs:2099
 msgid "How many threads the engine's sims, inferences and solvers use. More is faster, and leaves less of the computer for other programs."
 msgstr "Quants fils fan servir les simulacions, les deduccions i els resolutors del motor. Com més fils, més ràpid, i menys ordinador queda per a altres programes."
 
 #. {threads} is the number of threads the engine picks by itself
-#: src/components/settings.rs:2095 src/contribute.rs:811
+#: src/components/settings.rs:2106 src/contribute.rs:811
 msgid "Automatic ({threads})"
 msgstr "Automàtic ({threads})"
 
-#: src/components/settings.rs:2106
+#: src/components/settings.rs:2117
 msgid "Redraw a running analysis:"
 msgstr "Redibuixa una anàlisi en curs:"
 
-#: src/components/settings.rs:2108
+#: src/components/settings.rs:2119
 msgid "How often a running sim, endgame, PEG or inference redraws its plays and status. The engine reports every 200 ms; redrawing less often keeps the window quick to answer on a slower computer."
 msgstr "Cada quant una simulació, un final, un prefinal o una deducció en curs redibuixa les seves jugades i el seu estat. El motor informa cada 200 ms; redibuixar menys sovint fa que la finestra respongui més ràpid en un ordinador més lent."
 
-#: src/components/settings.rs:2119
+#: src/components/settings.rs:2130
 msgid "Every {ms} ms (default)"
 msgstr "Cada {ms} ms (per defecte)"
 
-#: src/components/settings.rs:2121
+#: src/components/settings.rs:2132
 msgid "Every {ms} ms (as the engine reports)"
 msgstr "Cada {ms} ms (tal com informa el motor)"
 
-#: src/components/settings.rs:2123
+#: src/components/settings.rs:2134
 msgid "Every {ms} ms"
 msgstr "Cada {ms} ms"
 
-#: src/components/settings.rs:2131
+#: src/components/settings.rs:2142
 msgid "Compatible graphics (takes effect when MAGPIE starts again)"
 msgstr "Gràfics compatibles (s'aplica quan MAGPIE es torna a iniciar)"
 
-#: src/components/settings.rs:2132
+#: src/components/settings.rs:2143
 msgid "Draw the window through XWayland, without GPU buffers: slower, and animations, resizing and pointing at plays lag. For a window that stays blank or flickers. Always on with NVIDIA's own driver."
 msgstr "Dibuixa la finestra a través de XWayland, sense memòries intermèdies de GPU: més lent, i les animacions, el canvi de mida i assenyalar jugades van amb retard. Per a una finestra que es queda en blanc o parpelleja. Sempre activat amb el controlador propi de NVIDIA."
 
-#: src/components/settings.rs:2139
+#: src/components/settings.rs:2150
 msgid "Pause analysis while this tab is hidden"
 msgstr "Posa en pausa l'anàlisi mentre aquesta pestanya està amagada"
 
-#: src/components/settings.rs:2145
+#: src/components/settings.rs:2156
 msgid "Check for a new version at startup"
 msgstr "Comprova si hi ha una versió nova en iniciar"
 
 #. {method} is "MC, RLAMC" or "LAMC, RLAMC"; the space at the end is kept.
-#: src/components/settings.rs:2173
+#: src/components/settings.rs:2184
 msgid "{method}: RLAMC once the bag has {n} tile or fewer, set in Settings ▸ Simulation. "
 msgid_plural "{method}: RLAMC once the bag has {n} tiles or fewer, set in Settings ▸ Simulation. "
 msgstr[0] "{method}: RLAMC quan al sac hi ha {n} fitxa o menys, establert a Configuració ▸ Simulació. "
 msgstr[1] "{method}: RLAMC quan al sac hi ha {n} fitxes o menys, establert a Configuració ▸ Simulació. "
 
-#: src/components/settings.rs:2188 src/play_columns.rs:88
+#: src/components/settings.rs:2199 src/play_columns.rs:88
 msgid "Plies"
 msgstr "Torns"
 
-#: src/components/settings.rs:2189
+#: src/components/settings.rs:2200
 msgid "Sim plies: the turns each rollout plays after the play"
 msgstr "Torns de la simulació: els torns que juga cada partida simulada després de la jugada"
 
-#: src/components/settings.rs:2198 src/components/settings.rs:2289 src/components/settings.rs:2301 src/components/settings.rs:2867 src/components/settings.rs:3395 src/components/settings.rs:3414
+#: src/components/settings.rs:2209 src/components/settings.rs:2300 src/components/settings.rs:2312 src/components/settings.rs:2878 src/components/settings.rs:3406 src/components/settings.rs:3425
 msgid "Time limit"
 msgstr "Límit de temps"
 
-#: src/components/settings.rs:2199
+#: src/components/settings.rs:2210
 msgid "The sim's time limit, in seconds; 0 means unlimited"
 msgstr "El límit de temps de la simulació, en segons; 0 vol dir sense límit"
 
 #. a time limit in seconds, on a chip
-#: src/components/settings.rs:2202 src/components/settings.rs:2292 src/components/settings.rs:2304
+#: src/components/settings.rs:2213 src/components/settings.rs:2303 src/components/settings.rs:2315
 msgid "{n} s limit"
 msgid_plural "{n} s limit"
 msgstr[0] "límit de {n} s"
 msgstr[1] "límit de {n} s"
 
 #. a chip's words for no time limit: the first word shows in bold
-#: src/components/settings.rs:2204 src/components/settings.rs:2293 src/components/settings.rs:2305
+#: src/components/settings.rs:2215 src/components/settings.rs:2304 src/components/settings.rs:2316
 msgid "No limit"
 msgstr "Sense límit"
 
-#: src/components/settings.rs:2211
+#: src/components/settings.rs:2222
 msgid "Settings ▸ RLAMC has RLAMC's own settings"
 msgstr "Configuració ▸ RLAMC té la configuració pròpia de RLAMC"
 
 #. a sim's method: MC, LAMC or RLAMC.
-#: src/components/settings.rs:2213
+#: src/components/settings.rs:2224
 msgid "Method"
 msgstr "Mètode"
 
-#: src/components/settings.rs:2226
+#: src/components/settings.rs:2237
 msgid "Plies shown"
 msgstr "Torns visibles"
 
-#: src/components/settings.rs:2227
+#: src/components/settings.rs:2238
 msgid "How many of the sim's plies the table shows, two columns each, the mean score (P1S) and bingo chance (P1B) of whoever moves for that ply"
 msgstr "Quants torns de la simulació mostra la taula, amb dues columnes cadascun: la puntuació mitjana (T1P) i la probabilitat d'scrabble (T1S) de qui juga en aquell torn"
 
-#: src/components/settings.rs:2229
+#: src/components/settings.rs:2240
 msgid "{n} ply shown"
 msgid_plural "{n} plies shown"
 msgstr[0] "{n} torn visible"
 msgstr[1] "{n} torns visibles"
 
 #. a chip's words for showing none of the sim's plies: the first word shows in bold
-#: src/components/settings.rs:2231
+#: src/components/settings.rs:2242
 msgid "No plies shown"
 msgstr "Cap torn visible"
 
-#: src/components/settings.rs:2246
+#: src/components/settings.rs:2257
 msgid "Infer with Zeroberry's belief network (a C port of int3/zeroberry's network, by Jez Ng, weights MIT) instead of MAGPIE's own inference. A sim's inference uses it too."
 msgstr "Dedueix amb la xarxa de creences de Zeroberry (una versió en C de la xarxa d'int3/zeroberry, de Jez Ng, pesos amb llicència MIT) en lloc de la deducció pròpia de MAGPIE. La deducció d'una simulació també la fa servir."
 
-#: src/components/settings.rs:2256 src/components/settings.rs:2821
+#: src/components/settings.rs:2267 src/components/settings.rs:2832
 msgid "Threats shown"
 msgstr "Amenaces visibles"
 
-#: src/components/settings.rs:2257 src/components/settings.rs:2822
+#: src/components/settings.rs:2268 src/components/settings.rs:2833
 msgid "How many of the opponent's highest-scoring plays the Threats tab lists"
 msgstr "Quantes de les jugades de més puntuació del contrincant mostra la pestanya Amenaces"
 
-#: src/components/settings.rs:2259
+#: src/components/settings.rs:2270
 msgid "{n} threat"
 msgid_plural "{n} threats"
 msgstr[0] "{n} amenaça"
 msgstr[1] "{n} amenaces"
 
-#: src/components/settings.rs:2271
+#: src/components/settings.rs:2282
 msgid "How many moves deep the endgame search goes"
 msgstr "Fins a quantes jugades de profunditat arriba la cerca del final"
 
 #. an endgame search's depth in moves, on a chip
-#: src/components/settings.rs:2274
+#: src/components/settings.rs:2285
 msgid "{n} depth"
 msgid_plural "{n} depth"
 msgstr[0] "profunditat {n}"
 msgstr[1] "profunditat {n}"
 
-#: src/components/settings.rs:2280 src/components/settings.rs:3388
+#: src/components/settings.rs:2291 src/components/settings.rs:3399
 msgid "Lines shown"
 msgstr "Línies visibles"
 
-#: src/components/settings.rs:2281
+#: src/components/settings.rs:2292
 msgid "How many of the best lines the solve finds and lists"
 msgstr "Quantes de les millors línies troba i mostra la resolució"
 
-#: src/components/settings.rs:2283
+#: src/components/settings.rs:2294
 msgid "{n} line"
 msgid_plural "{n} lines"
 msgstr[0] "{n} línia"
 msgstr[1] "{n} línies"
 
-#: src/components/settings.rs:2290
+#: src/components/settings.rs:2301
 msgid "The solve's time limit, in seconds; 0 means unlimited"
 msgstr "El límit de temps de la resolució, en segons; 0 vol dir sense límit"
 
-#: src/components/settings.rs:2302
+#: src/components/settings.rs:2313
 msgid "The solve's time limit, in seconds; 0 means solve completely, which can take many minutes with more than one tile in the bag"
 msgstr "El límit de temps de la resolució, en segons; 0 vol dir resoldre-ho completament, cosa que pot trigar molts minuts amb més d'una fitxa al sac"
 
-#: src/components/settings.rs:2311 src/components/settings.rs:3422
+#: src/components/settings.rs:2322 src/components/settings.rs:3433
 msgid "Endgame depth"
 msgstr "Profunditat dels finals"
 
-#: src/components/settings.rs:2312 src/components/settings.rs:3423
+#: src/components/settings.rs:2323 src/components/settings.rs:3434
 msgid "The depth of the endgames a solve searches; 0 is to the end"
 msgstr "La profunditat dels finals que cerca una resolució; 0 és fins al final"
 
 #. the pre-endgame solver's endgames, searched this many moves deep
-#: src/components/settings.rs:2315
+#: src/components/settings.rs:2326
 msgid "{n} move endgames"
 msgid_plural "{n} move endgames"
 msgstr[0] "finals d'{n} jugada"
 msgstr[1] "finals de {n} jugades"
 
 #. the pre-endgame solver's endgames searched to the end: the first word shows in bold
-#: src/components/settings.rs:2317
+#: src/components/settings.rs:2328
 msgid "Full endgames"
 msgstr "Finals complets"
 
-#: src/components/settings.rs:2326
+#: src/components/settings.rs:2337
 msgid "The solve looks only for wins and ranks the plays by win %: click to also solve for exact spreads, which break ties in win %"
 msgstr "La resolució només busca victòries i ordena les jugades per % de victòria: fes clic per resoldre també les diferències exactes, que desfan els empats en % de victòria"
 
-#: src/components/settings.rs:2326
+#: src/components/settings.rs:2337
 msgid "The solve ranks the plays by win %, their exact average spreads breaking ties: click to look only for wins, which is faster"
 msgstr "La resolució ordena les jugades per % de victòria, i les seves diferències mitjanes exactes desfan els empats: fes clic per buscar només victòries, que és més ràpid"
 
-#: src/components/settings.rs:2331 src/components/settings.rs:3430
+#: src/components/settings.rs:2342 src/components/settings.rs:3441
 msgid "Ignore spread"
 msgstr "Ignora la diferència"
 
-#: src/components/settings.rs:2338
+#: src/components/settings.rs:2349
 msgid "{section} settings"
 msgstr "Configuració de {section}"
 
 #. {section} is a section of the Settings window: Simulation, Inference…
-#: src/components/settings.rs:2349
+#: src/components/settings.rs:2360
 msgid "Every {section} setting, in the Settings window"
 msgstr "Totes les opcions de {section}, a la finestra Configuració"
 
-#: src/components/settings.rs:2351
+#: src/components/settings.rs:2362
 msgid "More"
 msgstr "Més"
 
-#: src/components/settings.rs:2361
+#: src/components/settings.rs:2372
 msgid "Clear the filter and hide it (Escape in the filter)"
 msgstr "Esborra el filtre i amaga'l (Escape al filtre)"
 
-#: src/components/settings.rs:2373
+#: src/components/settings.rs:2384
 msgid "Empty the move list; Generate (Ctrl+G) lists the moves again"
 msgstr "Buida la llista de jugades; Genera (Ctrl+G) torna a mostrar les jugades"
 
-#: src/components/settings.rs:2375
+#: src/components/settings.rs:2386
 msgid "Clear list"
 msgstr "Buida la llista"
 
-#: src/components/settings.rs:2391
+#: src/components/settings.rs:2402
 msgid "How many plays, best by static equity, Moves lists and a sim simulates at every stage of the game; Settings ▸ Move generation sets them for each stage"
 msgstr "Quantes jugades, les millors per valoració estàtica, mostra Jugades i simula una simulació en totes les fases de la partida; Configuració ▸ Generació de jugades les defineix per a cada fase"
 
-#: src/components/settings.rs:2393
+#: src/components/settings.rs:2404
 msgid "How many plays, best by static equity, Moves lists and a sim simulates while the bag holds under {tiles} tiles; Settings ▸ Move generation sets them for each stage"
 msgstr "Quantes jugades, les millors per valoració estàtica, mostra Jugades i simula una simulació mentre el sac té menys de {tiles} fitxes; Configuració ▸ Generació de jugades les defineix per a cada fase"
 
-#: src/components/settings.rs:2398
+#: src/components/settings.rs:2409
 msgid "How many plays, best by static equity, Moves lists and a sim simulates while the bag holds {tiles} tiles or more; Settings ▸ Move generation sets them for each stage"
 msgstr "Quantes jugades, les millors per valoració estàtica, mostra Jugades i simula una simulació mentre el sac té {tiles} fitxes o més; Configuració ▸ Generació de jugades les defineix per a cada fase"
 
-#: src/components/settings.rs:2408
+#: src/components/settings.rs:2419
 msgid "{n} play"
 msgid_plural "{n} plays"
 msgstr[0] "{n} jugada"
 msgstr[1] "{n} jugades"
 
-#: src/components/settings.rs:2424
+#: src/components/settings.rs:2435
 msgctxt "setting"
 msgid "on"
 msgstr "activat"
 
-#: src/components/settings.rs:2426
+#: src/components/settings.rs:2437
 msgctxt "setting"
 msgid "off"
 msgstr "desactivat"
 
 #. a setting's chip, for screen readers: "Sim plies: 5 plies"
-#: src/components/settings.rs:2555
+#: src/components/settings.rs:2566
 msgid "{setting}: {value}"
 msgstr "{setting}: {value}"
 
 #. {player} is the opponent's name
-#: src/components/settings.rs:2611
+#: src/components/settings.rs:2622
 msgid "Tiles {player} is known to have"
 msgstr "Fitxes que se sap que té {player}"
 
 #. {player} is the opponent's name; {tiles} the tiles of their phonies taken back, such as AEQ
-#: src/components/settings.rs:2614
+#: src/components/settings.rs:2625
 msgid "Tiles {player} is known to have, those of plays challenged off ({tiles} here), or that the player has seen"
 msgstr "Fitxes que se sap que té {player}: les de jugades retirades per impugnació (aquí, {tiles}) o les que el jugador ha vist"
 
-#: src/components/settings.rs:2624
+#: src/components/settings.rs:2635
 msgid "Known rack:"
 msgstr "Faristol conegut:"
 
-#: src/components/settings.rs:2627
+#: src/components/settings.rs:2638
 msgid "Tiles known on {player}'s rack"
 msgstr "Fitxes conegudes del faristol de {player}"
 
-#: src/components/settings.rs:2657
+#: src/components/settings.rs:2668
 msgid "Sim plies"
 msgstr "Torns de la simulació"
 
-#: src/components/settings.rs:2685
+#: src/components/settings.rs:2696
 msgid "How many plays Moves lists and a sim simulates, by how many tiles the bag holds"
 msgstr "Quantes jugades mostra Jugades i simula una simulació, segons quantes fitxes hi ha al sac"
 
-#: src/components/settings.rs:2686
+#: src/components/settings.rs:2697
 msgctxt "noun"
 msgid "Plays:"
 msgstr "Jugades:"
 
-#: src/components/settings.rs:2731 src/components/settings.rs:2732
+#: src/components/settings.rs:2742 src/components/settings.rs:2743
 msgid "Remove this stage"
 msgstr "Elimina aquesta fase"
 
-#: src/components/settings.rs:2746
+#: src/components/settings.rs:2757
 msgid "Add a stage, for a fuller bag than the first"
 msgstr "Afegeix una fase, per a un sac més ple que el de la primera"
 
-#: src/components/settings.rs:2755
+#: src/components/settings.rs:2766
 msgid "Add a stage"
 msgstr "Afegeix una fase"
 
-#: src/components/settings.rs:2758
+#: src/components/settings.rs:2769
 msgid "100 plays while the bag holds 50 tiles or more, 300 after"
 msgstr "100 jugades mentre el sac té 50 fitxes o més, 300 després"
 
 #. {plays} is a field to type a number of plays in: the words can't change with it
-#: src/components/settings.rs:2802
+#: src/components/settings.rs:2813
 msgid "{plays} plays otherwise"
 msgstr "{plays} jugades en els altres casos"
 
 #. {plays} is a field to type a number of plays in: the words can't change with it
-#: src/components/settings.rs:2805
+#: src/components/settings.rs:2816
 msgid "{plays} plays"
 msgstr "{plays} jugades"
 
 #. {plays} and {tiles} are fields to type numbers in: the words can't change with them
-#: src/components/settings.rs:2808
+#: src/components/settings.rs:2819
 msgid "{plays} plays while the bag holds {tiles} tiles or more"
 msgstr "{plays} jugades mentre el sac té {tiles} fitxes o més"
 
-#: src/components/settings.rs:2845
+#: src/components/settings.rs:2856
 msgid "A leave's value is an average over the tiles a typical game leaves unseen; the pool shift values it for the tiles unseen now. Exact: the mean value of the full racks the leave can become from them, for Moves and a sim's candidates, with the sim's rollouts shifting the exact values of its own pool linearly; a lexicon whose leaves have no table of full racks' values (a .rvt file) gets Linear instead. Linear: a first-order correction, at weight 1.2. Off: the leave values as they are. It applies while the bag holds at least a rack, to plays from a full rack."
 msgstr "El valor d'un romanent és una mitjana sobre les fitxes que una partida típica deixa sense veure; l'ajust per les fitxes no vistes el valora segons les fitxes no vistes ara. Exacte: el valor mitjà dels faristols complets en què es pot convertir el romanent a partir d'aquestes fitxes, per a Jugades i les candidates d'una simulació, i les partides simulades de la simulació desplacen linealment els valors exactes del seu propi conjunt de fitxes; un diccionari els romanents del qual no tenen taula de valors de faristols complets (un fitxer .rvt) fa servir Lineal. Lineal: una correcció de primer ordre, amb pes 1,2. Desactivat: els valors dels romanents tal com són. S'aplica mentre el sac té almenys un faristol, a les jugades des d'un faristol complet."
 
 # check: pool shift = "ajust per les fitxes no vistes": no Catalan term exists; long label
-#: src/components/settings.rs:2846
+#: src/components/settings.rs:2857
 msgid "Pool shift:"
 msgstr "Ajust per les fitxes no vistes:"
 
-#: src/components/settings.rs:2856
+#: src/components/settings.rs:2867
 msgctxt "pool shift"
 msgid "Exact"
 msgstr "Exacte"
 
-#: src/components/settings.rs:2857
+#: src/components/settings.rs:2868
 msgctxt "pool shift"
 msgid "Linear"
 msgstr "Lineal"
 
-#: src/components/settings.rs:2868 src/components/settings.rs:3396
+#: src/components/settings.rs:2879 src/components/settings.rs:3407
 msgid "In seconds; 0 means unlimited"
 msgstr "En segons; 0 vol dir sense límit"
 
-#: src/components/settings.rs:2878
+#: src/components/settings.rs:2889
 msgid "MC (Monte Carlo) sims the best plays by static equity, and its rollouts make the top static play each turn. LAMC (Locally Adaptive Monte Carlo) first searches every play for the ones worth simming. RLAMC (Recursive LAMC) does that too, and its rollouts choose their plays by small searches of their own: slower, and stronger late in the game."
 msgstr "MC (Monte Carlo) simula les millors jugades per valoració estàtica, i les seves partides simulades fan a cada torn la millor jugada estàtica. LAMC (Monte Carlo localment adaptatiu) cerca primer entre totes les jugades les que val la pena simular. RLAMC (LAMC recursiu) també ho fa, i les seves partides simulades trien les jugades amb petites cerques pròpies: més lent, i més fort cap al final de la partida."
 
-#: src/components/settings.rs:2899
+#: src/components/settings.rs:2910
 msgid "RLAMC late in the game"
 msgstr "RLAMC cap al final de la partida"
 
-#: src/components/settings.rs:2942
+#: src/components/settings.rs:2938
+msgid "The most tiles in the bag at which these sims use RLAMC"
+msgstr "El màxim de fitxes al sac amb què aquestes simulacions fan servir RLAMC"
+
+#: src/components/settings.rs:2953
 msgid "RLAMC's settings are in Settings ▸ RLAMC. Analyze game has its own method, in Settings ▸ Analysis."
 msgstr "La configuració de RLAMC és a Configuració ▸ RLAMC. L'anàlisi de la partida té el seu propi mètode, a Configuració ▸ Anàlisi."
 
-#: src/components/settings.rs:2964
+#: src/components/settings.rs:2975
 msgid "Last ply searched"
 msgstr "Últim torn cercat"
 
-#: src/components/settings.rs:2965
+#: src/components/settings.rs:2976
 msgid "The last rollout ply whose play this level searches for: 0 is the reply to the candidate, 1 the reply and the next play"
 msgstr "L'últim torn de la partida simulada la jugada del qual cerca aquest nivell: 0 és la resposta a la candidata, 1 la resposta i la jugada següent"
 
-#: src/components/settings.rs:2971
+#: src/components/settings.rs:2982
 msgid "Rollouts per play a round"
 msgstr "Partides simulades per jugada i ronda"
 
-#: src/components/settings.rs:2972
+#: src/components/settings.rs:2983
 msgid "A search's own rollouts of each play, each round"
 msgstr "Les partides simulades pròpies d'una cerca per a cada jugada, a cada ronda"
 
-#: src/components/settings.rs:2978
+#: src/components/settings.rs:2989
 msgid "Static plies after a play"
 msgstr "Torns estàtics després d'una jugada"
 
-#: src/components/settings.rs:2979
+#: src/components/settings.rs:2990
 msgid "How many plies a search's rollout plays by static equity after its play"
 msgstr "Quants torns juga per valoració estàtica la partida simulada d'una cerca després de la seva jugada"
 
-#: src/components/settings.rs:2985
+#: src/components/settings.rs:2996
 msgid "LAMC plays a round"
 msgstr "Jugades LAMC per ronda"
 
-#: src/components/settings.rs:2986
+#: src/components/settings.rs:2997
 msgid "The plays in each round of a LAMC search"
 msgstr "Les jugades de cada ronda d'una cerca LAMC"
 
-#: src/components/settings.rs:2992
+#: src/components/settings.rs:3003
 msgid "LAMC rounds"
 msgstr "Rondes LAMC"
 
-#: src/components/settings.rs:2993
+#: src/components/settings.rs:3004
 msgid "The rounds of a LAMC search"
 msgstr "Les rondes d'una cerca LAMC"
 
-#: src/components/settings.rs:2999
+#: src/components/settings.rs:3010
 msgid "Top-k plays"
 msgstr "Jugades top-k"
 
-#: src/components/settings.rs:3000
+#: src/components/settings.rs:3011
 msgid "A top-k search: the most plays it considers, best by static equity"
 msgstr "Una cerca top-k: el màxim de jugades que considera, les millors per valoració estàtica"
 
-#: src/components/settings.rs:3006
+#: src/components/settings.rs:3017
 msgid "Top-k margin (points)"
 msgstr "Marge top-k (punts)"
 
-#: src/components/settings.rs:3007
+#: src/components/settings.rs:3018
 msgid "A top-k search: how far below the best by static equity its plays may be"
 msgstr "Una cerca top-k: com de lluny per sota de la millor per valoració estàtica poden ser les seves jugades"
 
-#: src/components/settings.rs:3015
+#: src/components/settings.rs:3026
 msgid "Cache decisions"
 msgstr "Desa les decisions a la memòria cau"
 
-#: src/components/settings.rs:3016
+#: src/components/settings.rs:3027
 msgid "A decision met again in another rollout is the same, and free"
 msgstr "Una decisió que es torna a trobar en una altra partida simulada és la mateixa, i no costa res"
 
-#: src/components/settings.rs:3020
+#: src/components/settings.rs:3031
 msgid "Play the game out"
 msgstr "Juga la partida fins al final"
 
-#: src/components/settings.rs:3021
+#: src/components/settings.rs:3032
 msgid "A search's rollouts play the game out from an empty bag"
 msgstr "Les partides simulades d'una cerca juguen la partida fins al final a partir d'un sac buit"
 
-#: src/components/settings.rs:3027
+#: src/components/settings.rs:3038
 msgid "Settings ▸ Simulation ▸ Sim method sets when your sims use RLAMC, and Settings ▸ Analysis when Analyze game's do."
 msgstr "Configuració ▸ Simulació ▸ Mètode de simulació estableix quan les teves simulacions fan servir RLAMC, i Configuració ▸ Anàlisi, quan ho fan les de l'anàlisi de la partida."
 
-#: src/components/settings.rs:3030
+#: src/components/settings.rs:3041
 msgid "Levels of search"
 msgstr "Nivells de cerca"
 
-#: src/components/settings.rs:3031
+#: src/components/settings.rs:3042
 msgid "A level's rollouts choose their plays by a search of the next level, 1 to 4"
 msgstr "Les partides simulades d'un nivell trien les seves jugades amb una cerca del nivell següent, d'1 a 4"
 
-#: src/components/settings.rs:3038
+#: src/components/settings.rs:3049
 msgid "Reply by the pre-endgame rule"
 msgstr "Respon amb la regla del prefinal"
 
-#: src/components/settings.rs:3039
+#: src/components/settings.rs:3050
 msgid "With 1 or 2 tiles in the bag, the first level's reply to the candidate is the play with the best win chance over every way the unseen tiles could lie. Only in sims that start with 7 or more tiles in the bag."
 msgstr "Amb 1 o 2 fitxes al sac, la resposta del primer nivell a la candidata és la jugada amb la millor probabilitat de victòria sobre totes les maneres possibles de repartir les fitxes no vistes. Només en simulacions que comencen amb 7 fitxes o més al sac."
 
-#: src/components/settings.rs:3044
+#: src/components/settings.rs:3055
 msgid "Minimum iterations per play"
 msgstr "Mínim d'iteracions per jugada"
 
-#: src/components/settings.rs:3045
+#: src/components/settings.rs:3056
 msgid "With RLAMC on, each play gets at least this many iterations before it can be dropped (RLAMC's rollouts are slower)"
 msgstr "Amb RLAMC activat, cada jugada té almenys aquest nombre d'iteracions abans que es pugui descartar (les partides simulades de RLAMC són més lentes)"
 
-#: src/components/settings.rs:3055
+#: src/components/settings.rs:3066
 msgid "Each level"
 msgstr "Cada nivell"
 
-#: src/components/settings.rs:3057
+#: src/components/settings.rs:3068
 msgid "Level {level}"
 msgstr "Nivell {level}"
 
-#: src/components/settings.rs:3063
+#: src/components/settings.rs:3074
 msgid "LAMC searches every play; top-k the best few by static equity"
 msgstr "LAMC cerca totes les jugades; top-k, només les poques millors per valoració estàtica"
 
-#: src/components/settings.rs:3063
+#: src/components/settings.rs:3074
 msgctxt "noun"
 msgid "Search"
 msgstr "Cerca"
 
-#: src/components/settings.rs:3067
+#: src/components/settings.rs:3078
 msgid "Level {level}: search"
 msgstr "Nivell {level}: cerca"
 
 #. LAMC: Locally Adaptive Monte Carlo, a search over every play; top k: a search of the k best plays by static equity
-#: src/components/settings.rs:3072
+#: src/components/settings.rs:3083
 msgid "LAMC"
 msgstr "LAMC"
 
-#: src/components/settings.rs:3073
+#: src/components/settings.rs:3084
 msgid "Top k"
 msgstr "Top k"
 
 #. {setting} is one of a level's settings: "Level 2: LAMC rounds"
-#: src/components/settings.rs:3086 src/components/settings.rs:3111
+#: src/components/settings.rs:3097 src/components/settings.rs:3122
 msgid "Level {level}: {setting}"
 msgstr "Nivell {level}: {setting}"
 
-#: src/components/settings.rs:3123
+#: src/components/settings.rs:3134
 msgid "RLAMC runs with LAMC's own search sizes unless they are set, and needs more time than MC or LAMC: give it a time limit of a few minutes."
 msgstr "RLAMC funciona amb les mides de cerca pròpies de LAMC si no es defineixen, i necessita més temps que MC o LAMC: dona-li un límit de temps d'uns quants minuts."
 
-#: src/components/settings.rs:3126
+#: src/components/settings.rs:3137
 msgid "Each level searches inside the one above, so a second level can take minutes for one rollout. The time limit and Stop wait for the rollouts running to finish."
 msgstr "Cada nivell cerca dins del nivell superior, de manera que un segon nivell pot trigar minuts per a una sola partida simulada. El límit de temps i Atura esperen que acabin les partides simulades en curs."
 
-#: src/components/settings.rs:3135
+#: src/components/settings.rs:3146
 msgid "Stop after this many iterations in all; 0 means unlimited"
 msgstr "Atura després d'aquest nombre total d'iteracions; 0 vol dir sense límit"
 
-#: src/components/settings.rs:3143
+#: src/components/settings.rs:3154
 msgid "Sim selected plays to"
 msgstr "Simula les jugades seleccionades fins a"
 
-#: src/components/settings.rs:3144
+#: src/components/settings.rs:3155
 msgid "The Sim to button sims each play selected to this many iterations, or to the least multiple of it past the most any of them has"
 msgstr "El botó Simula fins a simula cada jugada seleccionada fins a aquest nombre d'iteracions, o fins al múltiple més petit d'aquest nombre que superi el màxim que en té qualsevol d'elles"
 
-#: src/components/settings.rs:3152
+#: src/components/settings.rs:3163
 msgid "Stop at confidence (%)"
 msgstr "Atura amb una confiança de (%)"
 
-#: src/components/settings.rs:3153
+#: src/components/settings.rs:3164
 msgid "Stop once the best play is this sure to be best; 0 means never stop based on confidence"
 msgstr "Atura quan la millor jugada tingui aquesta seguretat de ser la millor; 0 vol dir no aturar-se mai per confiança"
 
-#: src/components/settings.rs:3161
+#: src/components/settings.rs:3172
 msgid "Each play gets at least this many iterations before it can be dropped. Raise it for dependable numbers on every play, not only the best few"
 msgstr "Cada jugada té almenys aquest nombre d'iteracions abans que es pugui descartar. Augmenta'l per tenir xifres fiables de totes les jugades, no només de les millors"
 
-#: src/components/settings.rs:3169
+#: src/components/settings.rs:3180
 msgid "Cycle the bag"
 msgstr "Fes rotar el sac"
 
-#: src/components/settings.rs:3170
+#: src/components/settings.rs:3181
 msgid "Each sample shuffles the unseen tiles once and plays out every rotation of them, so that every unseen tile starts on the opponent's rack once, and counts their average. The luck of the draw evens out sooner. Off, every iteration is a shuffle of its own. Iterations are counted the same way."
 msgstr "Cada mostra barreja un cop les fitxes no vistes i juga totes les seves rotacions, de manera que cada fitxa no vista comença un cop al faristol del contrincant, i en compta la mitjana. La sort de la robada es compensa abans. Desactivat, cada iteració és una barreja pròpia. Les iteracions es compten igual."
 
-#: src/components/settings.rs:3175
+#: src/components/settings.rs:3186
 msgid "Sure-result margin (%)"
 msgstr "Marge de resultat segur (%)"
 
-#: src/components/settings.rs:3176
+#: src/components/settings.rs:3187
 msgid "Plays whose win chances are both within this of 100% or of 0% count as equal, and are ranked by equity"
 msgstr "Les jugades amb probabilitats de victòria que estiguin totes dues a menys d'aquest valor del 100 % o del 0 % compten com a iguals, i s'ordenen per valoració"
 
-#: src/components/settings.rs:3184
+#: src/components/settings.rs:3195
 msgid "Blended utility: win % weight"
 msgstr "Utilitat combinada: pes del % de victòria"
 
-#: src/components/settings.rs:3185
+#: src/components/settings.rs:3196
 msgid "A sim ranks its plays, and decides when to stop, by their blended utility: win % and spread weighted together. This is win %'s weight."
 msgstr "Una simulació ordena les seves jugades, i decideix quan s'atura, per la seva utilitat combinada: el % de victòria i la diferència ponderats junts. Aquest és el pes del % de victòria."
 
-#: src/components/settings.rs:3193
+#: src/components/settings.rs:3204
 msgid "Blended utility: spread weight"
 msgstr "Utilitat combinada: pes de la diferència"
 
-#: src/components/settings.rs:3194
+#: src/components/settings.rs:3205
 msgid "The spread's weight in the blended utility a sim ranks its plays by. 0 ranks them by win % alone."
 msgstr "El pes de la diferència en la utilitat combinada amb què una simulació ordena les seves jugades. Amb 0 les ordena només pel % de victòria."
 
-#: src/components/settings.rs:3202
+#: src/components/settings.rs:3213
 msgid "Blended utility: spread scale (points)"
 msgstr "Utilitat combinada: escala de la diferència (punts)"
 
-#: src/components/settings.rs:3203
+#: src/components/settings.rs:3214
 msgid "How many points of spread count for much in the blended utility: the spread goes through a logistic curve of this scale, so a spread this big counts about 73% of the way to a sure win, and much bigger spreads add little more."
 msgstr "Quants punts de diferència compten molt en la utilitat combinada: la diferència passa per una corba logística d'aquesta escala, de manera que una diferència d'aquesta mida compta aproximadament un 73 % del camí cap a una victòria segura, i diferències molt més grans hi afegeixen poc més."
 
-#: src/components/settings.rs:3211
+#: src/components/settings.rs:3222
 msgid "Infer the opponent's rack first"
 msgstr "Dedueix primer el faristol del contrincant"
 
-#: src/components/settings.rs:3216
+#: src/components/settings.rs:3227
 msgid "Count the inference in the time limit"
 msgstr "Compta la deducció dins el límit de temps"
 
-#: src/components/settings.rs:3217
+#: src/components/settings.rs:3228
 msgid "On, a sim's time limit includes inferring the opponent's rack first. Off (the default), the sim gets its whole time limit after the inference"
 msgstr "Activat, el límit de temps d'una simulació inclou deduir primer el faristol del contrincant. Desactivat (per defecte), la simulació té tot el seu límit de temps després de la deducció"
 
-#: src/components/settings.rs:3222
+#: src/components/settings.rs:3233
 msgid "Keep heat maps"
 msgstr "Desa els mapes de calor"
 
-#: src/components/settings.rs:3223
+#: src/components/settings.rs:3234
 msgid "Count where each play's rollouts put tiles, for the board's heat map; it costs the sim about 2% of its speed"
 msgstr "Compta on posen fitxes les partides simulades de cada jugada, per al mapa de calor del tauler; costa a la simulació un 2 % de velocitat"
 
-#: src/components/settings.rs:3228
+#: src/components/settings.rs:3239
 msgid "The heat map blends each square it marks from its low color, for the squares the rollouts rarely put tiles on, to its high, for the one they put tiles on the most."
 msgstr "El mapa de calor pinta cada casella que marca amb una barreja entre el seu color baix, per a les caselles on les partides simulades rarament posen fitxes, i el seu color alt, per a la casella on en posen més."
 
-#: src/components/settings.rs:3232
+#: src/components/settings.rs:3243
 msgid "Play out the game from an empty bag"
 msgstr "Juga la partida fins al final a partir d'un sac buit"
 
-#: src/components/settings.rs:3243
+#: src/components/settings.rs:3254
 msgid "Confidence of the ± margins"
 msgstr "Confiança dels marges ±"
 
-#: src/components/settings.rs:3244
+#: src/components/settings.rs:3255
 msgid "The plays' table shows a sim's win %, equity, and each ply's score and bingo percentage ± a margin of error: the range the true value is in with this confidence, in percent. 0 shows no margins."
 msgstr "La taula de jugades mostra el % de victòria, la valoració, i la puntuació i el percentatge d'scrabbles de cada torn d'una simulació ± un marge d'error: l'interval on és el valor real amb aquesta confiança, en percentatge. 0 no mostra marges."
 
-#: src/components/settings.rs:3252
+#: src/components/settings.rs:3263
 msgid "The order the Sim tab lists its plays in at first; a column's heading orders them by it too"
 msgstr "L'ordre en què la pestanya Simulació mostra d'entrada les seves jugades; la capçalera d'una columna també les ordena per aquesta columna"
 
-#: src/components/settings.rs:3252
+#: src/components/settings.rs:3263
 msgid "Order the plays by:"
 msgstr "Ordena les jugades per:"
 
-#: src/components/settings.rs:3261
+#: src/components/settings.rs:3272
 msgid "Blended utility (the sim's ranking)"
 msgstr "Utilitat combinada (l'ordre de la simulació)"
 
-#: src/components/settings.rs:3267
+#: src/components/settings.rs:3278
 msgid "Plies shown in the table"
 msgstr "Torns visibles a la taula"
 
-#: src/components/settings.rs:3268
+#: src/components/settings.rs:3279
 msgid "How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of that play. Settings ▸ Move generation ▸ Columns shown hides either column, and BU and It"
 msgstr "Quants torns d'una simulació mostra la taula de jugades, amb dues columnes cadascun: la puntuació mitjana i la probabilitat d'scrabble d'aquella jugada. Configuració ▸ Generació de jugades ▸ Columnes visibles amaga qualsevol de les dues columnes, i UC i Iter"
 
-#: src/components/settings.rs:3275
+#: src/components/settings.rs:3286
 msgid "Each ply's mean score and bingo chance"
 msgstr "La puntuació mitjana i la probabilitat d'scrabble de cada torn"
 
-#: src/components/settings.rs:3275
+#: src/components/settings.rs:3286
 msgid "Plies' statistics:"
 msgstr "Estadístiques dels torns:"
 
-#: src/components/settings.rs:3278
+#: src/components/settings.rs:3289
 msgid "In their own columns"
 msgstr "En columnes pròpies"
 
-#: src/components/settings.rs:3279
+#: src/components/settings.rs:3290
 msgid "Under the play clicked"
 msgstr "Sota la jugada on s'ha fet clic"
 
-#: src/components/settings.rs:3293
-msgid "Guess the tiles the opponent kept with Zeroberry's belief network, a neural network trained by self-play, instead of MAGPIE's own inference. It also infers after a phony, and while the opponent holds tiles a phony they took back showed. A sim's inference and MAGPIE's own moves use it too. The Infer tab says which made each guess."
-msgstr "Estima les fitxes que ha guardat el contrincant amb la xarxa de creences de Zeroberry, una xarxa neuronal entrenada jugant contra si mateixa, en lloc de la deducció pròpia de MAGPIE. També dedueix després d'un mot no vàlid, i mentre el contrincant té fitxes que ha mostrat un mot no vàlid retirat. La deducció d'una simulació i les jugades de MAGPIE també la fan servir. La pestanya Deducció diu qui ha fet cada estimació."
+#: src/components/settings.rs:3304
+msgid "Guess the tiles the opponent kept with Zeroberry's belief network, a neural network trained by self-play, instead of MAGPIE's own inference. It also infers after a phony, and while the opponent holds tiles a phony they took back showed. A sim's inference uses it too. The Infer tab says which made each guess."
+msgstr "Estima les fitxes que ha guardat el contrincant amb la xarxa de creences de Zeroberry, una xarxa neuronal entrenada jugant contra si mateixa, en lloc de la deducció pròpia de MAGPIE. També dedueix després d'un mot no vàlid, i mentre el contrincant té fitxes que ha mostrat un mot no vàlid retirat. La deducció d'una simulació també la fa servir. La pestanya Deducció diu qui ha fet cada estimació."
 
-#: src/components/settings.rs:3295
+#: src/components/settings.rs:3306
 msgid "No belief network for {lexicon}: none is downloaded with any lexicon."
 msgstr "No hi ha xarxa de creences per a {lexicon}: no se'n baixa cap amb cap diccionari."
 
 #. {lexica} is a word list, or several with commas between.
-#: src/components/settings.rs:3301
+#: src/components/settings.rs:3312
 msgid "No belief network for {lexicon}: Zeroberry's weights are for {lexica} only, so MAGPIE's own inference is used."
 msgstr "No hi ha xarxa de creences per a {lexicon}: els pesos de Zeroberry són només per a {lexica}, i per això es fa servir la deducció pròpia de MAGPIE."
 
-#: src/components/settings.rs:3305
+#: src/components/settings.rs:3316
 msgid "Infer with the belief network:"
 msgstr "Dedueix amb la xarxa de creences:"
 
 #. {network} is "Zeroberry's belief network: …".
-#: src/components/settings.rs:3318
+#: src/components/settings.rs:3329
 msgid "{network}. Off: MAGPIE's own inference."
 msgstr "{network}. Desactivat: la deducció pròpia de MAGPIE."
 
-#: src/components/settings.rs:3329
+#: src/components/settings.rs:3340
 msgid "Equity margin"
 msgstr "Marge de valoració"
 
-#: src/components/settings.rs:3330
+#: src/components/settings.rs:3341
 msgid "The most equity the play may have given up to the best, with each rack inferred"
 msgstr "El màxim de valoració que la jugada pot haver cedit respecte de la millor, amb cada faristol deduït"
 
-#: src/components/settings.rs:3343
+#: src/components/settings.rs:3354
 msgid "Carry over earlier plays"
 msgstr "Arrossega les jugades anteriors"
 
-#: src/components/settings.rs:3344
+#: src/components/settings.rs:3355
 msgid "Inference for the opponent's earlier plays is used in the current inference"
 msgstr "La deducció de les jugades anteriors del contrincant es fa servir en la deducció actual"
 
 # check: "steer" rendered with orientar (Orienta, faristols orientats): unsure what players would say
-#: src/components/settings.rs:3349
+#: src/components/settings.rs:3360
 msgid "Steer by a short sim"
 msgstr "Orienta amb una simulació curta"
 
-#: src/components/settings.rs:3354
+#: src/components/settings.rs:3365
 msgid "Steered racks"
 msgstr "Faristols orientats"
 
-#: src/components/settings.rs:3361
+#: src/components/settings.rs:3372
 msgid "Steered rollouts per play"
 msgstr "Partides simulades orientades per jugada"
 
-#: src/components/settings.rs:3368
+#: src/components/settings.rs:3379
 msgid "Steer with the bag at most"
 msgstr "Orienta amb el sac com a màxim"
 
-#: src/components/settings.rs:3369
+#: src/components/settings.rs:3380
 msgid "Steer only when the bag held at most this many tiles before the play"
 msgstr "Orienta només quan el sac tenia com a màxim aquest nombre de fitxes abans de la jugada"
 
-#: src/components/settings.rs:3381
+#: src/components/settings.rs:3392
 msgid "Depth (moves)"
 msgstr "Profunditat (jugades)"
 
-#: src/components/settings.rs:3403
+#: src/components/settings.rs:3414
 msgid "Line column"
 msgstr "Columna de línia"
 
-#: src/components/settings.rs:3404
+#: src/components/settings.rs:3415
 msgid "Each line's moves in columns of the table; clicking a play shows its line under it either way"
 msgstr "Les jugades de cada línia en columnes de la taula; en fer clic en una jugada, se'n mostra la línia a sota en tots dos casos"
 
-#: src/components/settings.rs:3415
+#: src/components/settings.rs:3426
 msgid "In seconds; 0: solve completely, which can take many minutes with more than one tile in the bag"
 msgstr "En segons; 0: resoldre-ho completament, cosa que pot trigar molts minuts amb més d'una fitxa al sac"
 
-#: src/components/settings.rs:3431
+#: src/components/settings.rs:3442
 msgid "Look only for wins (on at first): the plays rank by win %. Off, every endgame is solved for its exact spread too, and the plays rank by win % with their average spreads breaking ties, as in a game too far gone for win % to tell the plays apart; it is slower. Analyze game always ignores spread."
 msgstr "Busca només victòries (activat d'entrada): les jugades s'ordenen per % de victòria. Desactivat, cada final també es resol per obtenir-ne la diferència exacta, i les jugades s'ordenen per % de victòria i les seves diferències mitjanes desfan els empats, com en una partida massa decidida perquè el % de victòria distingeixi les jugades; és més lent. L'anàlisi de la partida sempre ignora la diferència."
 
-#: src/components/settings.rs:3441
+#: src/components/settings.rs:3452
 msgid "Pessimistic opponent"
 msgstr "Contrincant pessimista"
 
-#: src/components/settings.rs:3442
+#: src/components/settings.rs:3453
 msgid "The opponent replies as if it could see your rack and the bag order, so a win chance is a guaranteed lower bound"
 msgstr "El contrincant respon com si pogués veure el teu faristol i l'ordre del sac, de manera que una probabilitat de victòria és una cota inferior garantida"
 
 # check: "nested lookahead" = "anticipació imbricada": coined
-#: src/components/settings.rs:3447
+#: src/components/settings.rs:3458
 msgid "Nested lookahead"
 msgstr "Anticipació imbricada"
 
-#: src/components/settings.rs:3448
+#: src/components/settings.rs:3459
 msgid "Solve the opponent's own pre-endgames at the leaves: better decisions, slower solves"
 msgstr "Resol els prefinals propis del contrincant a les fulles: millors decisions, resolucions més lentes"
 
-#: src/components/settings.rs:3457
+#: src/components/settings.rs:3468
 msgid "Filter the list: by a square, a word's start, exchanges or how many"
 msgstr "Filtra la llista: per una casella, l'inici d'una paraula, canvis o quantitat"
 
@@ -7574,108 +7593,108 @@ msgstr "No s'ha pogut llegir {file}."
 
 # check: move grades use feminine forms (jugada): Brillant, Bona, Òptima
 #. A move's grade, as chess annotators grade moves (!!, !, ✓, ?!, ?, ??).
-#: src/game_analysis.rs:328
+#: src/game_analysis.rs:307
 msgctxt "move grade"
 msgid "Brilliant"
 msgstr "Brillant"
 
 # check: "Great" (!) as "Bona"; "Molt bona" is the alternative
-#: src/game_analysis.rs:329
+#: src/game_analysis.rs:308
 msgctxt "move grade"
 msgid "Great"
 msgstr "Bona"
 
-#: src/game_analysis.rs:330
+#: src/game_analysis.rs:309
 msgctxt "move grade"
 msgid "Optimal"
 msgstr "Òptima"
 
-#: src/game_analysis.rs:331
+#: src/game_analysis.rs:310
 msgctxt "move grade"
 msgid "Inaccuracy"
 msgstr "Imprecisió"
 
-#: src/game_analysis.rs:332 src/game_analysis.rs:334
+#: src/game_analysis.rs:311 src/game_analysis.rs:313
 msgctxt "move grade"
 msgid "Mistake"
 msgstr "Error"
 
-#: src/game_analysis.rs:333
+#: src/game_analysis.rs:312
 msgctxt "move grade"
 msgid "Blunder"
 msgstr "Errada greu"
 
 #. Points of spread and win % an endgame move lost, as "12 spread, 3% win lost".
-#: src/game_analysis.rs:431
+#: src/game_analysis.rs:410
 msgid "{spread} spread, {percent} win lost"
 msgstr "{spread} de diferència, {percent} de victòria perdut"
 
-#: src/game_analysis.rs:436
+#: src/game_analysis.rs:415
 msgid "no spread lost"
 msgstr "cap diferència perduda"
 
-#: src/game_analysis.rs:437
+#: src/game_analysis.rs:416
 msgid "{spread} spread lost"
 msgstr "{spread} de diferència perduda"
 
 #. What a move lost, as "4.20% win, 3.1 equity lost".
-#: src/game_analysis.rs:442
+#: src/game_analysis.rs:421
 msgid "{percent} win, {equity} equity lost"
 msgstr "{percent} de victòria, {equity} de valoració perduda"
 
-#: src/game_analysis.rs:448
+#: src/game_analysis.rs:427
 msgid "{equity} equity lost"
 msgstr "{equity} de valoració perduda"
 
 #. a failed challenge: {grade} as "Mistake"; {play} the move challenged; {loss} what it cost, as "4.20% win lost"; {before} and {after} win percentages.
-#: src/game_analysis.rs:471
+#: src/game_analysis.rs:450
 msgid "{grade}: challenging {play}, {loss} ({before} to {after})"
 msgstr "{grade}: impugnar {play}, {loss} ({before} a {after})"
 
 #. a failed challenge: {grade} as "Mistake"; {play} the move challenged; {loss} what it cost, as "4.20% win lost".
-#: src/game_analysis.rs:480
+#: src/game_analysis.rs:459
 msgid "{grade}: challenging {play}, {loss}"
 msgstr "{grade}: impugnar {play}, {loss}"
 
 #. A move and its win %, as "8D RETAINS (61.50%)".
-#: src/game_analysis.rs:487
+#: src/game_analysis.rs:466
 msgid "{play} ({percent})"
 msgstr "{play} ({percent})"
 
 #. {grade} is the move's grade, as "Blunder"; {best} the best move.
-#: src/game_analysis.rs:498
+#: src/game_analysis.rs:477
 msgid "{grade}, a missed bingo. Best was {best}"
 msgstr "{grade}, un scrabble no vist. La millor era {best}"
 
 #. {grade} is the move's grade, as "Blunder"; {loss} what it lost, as "4.20% win lost"; {best} the best move.
-#: src/game_analysis.rs:501
+#: src/game_analysis.rs:480
 msgid "{grade}, a missed bingo, {loss}. Best was {best}"
 msgstr "{grade}, un scrabble no vist, {loss}. La millor era {best}"
 
 #. {grade} is the move's grade, as "Great"; {play} the move played; {gap} points of equity.
-#: src/game_analysis.rs:512
+#: src/game_analysis.rs:491
 msgid "{grade}: {play} was optimal, {gap} behind the best play by static equity"
 msgstr "{grade}: {play} era òptima, {gap} per sota de la millor jugada per valoració estàtica"
 
-#: src/game_analysis.rs:518
+#: src/game_analysis.rs:497
 msgid "{grade}: {play} was as good as the best move"
 msgstr "{grade}: {play} era tan bona com la millor jugada"
 
 #. {grade} is the move's grade, as "Mistake"; {loss} what it lost, as "4.20% win lost"; {best} the best move.
-#: src/game_analysis.rs:526
+#: src/game_analysis.rs:505
 msgid "{grade}: {loss}. Best was {best}"
 msgstr "{grade}: {loss}. La millor era {best}"
 
-#: src/game_analysis.rs:1055
+#: src/game_analysis.rs:1034
 msgid "The letter distribution isn't loaded yet: try again in a moment."
 msgstr "La distribució de lletres encara no s'ha carregat: torna-ho a provar d'aquí a un moment."
 
-#: src/game_analysis.rs:1078
+#: src/game_analysis.rs:1057
 msgid "This game was already fully analyzed: every turn's analysis is kept from before."
 msgstr "Aquesta partida ja estava analitzada del tot: es conserva l'anàlisi anterior de tots els torns."
 
 #. {took} is how long it took, as "3m 12s".
-#: src/game_analysis.rs:1085
+#: src/game_analysis.rs:1064
 msgid "Analysis complete in {took}; {n} turn could not be analyzed."
 msgid_plural "Analysis complete in {took}; {n} turns could not be analyzed."
 msgstr[0] "Anàlisi completada en {took}; no s'ha pogut analitzar {n} torn."
@@ -7780,37 +7799,37 @@ msgstr "Espera que es carregui la partida, o que jugui MAGPIE, abans de canviar 
 msgid "The engine is starting: show the tab again in a moment."
 msgstr "El motor s'està iniciant: torna a mostrar la pestanya d'aquí a un moment."
 
-#: src/game_tabs.rs:583 src/game_tabs.rs:659
+#: src/game_tabs.rs:583 src/game_tabs.rs:661
 msgid "Couldn't open this tab's game again: {error}."
 msgstr "No s'ha pogut tornar a obrir la partida d'aquesta pestanya: {error}."
 
-#: src/game_tabs.rs:654
+#: src/game_tabs.rs:656
 msgid "Couldn't open this tab's game again: {error}. Its file, {path}, is as it was."
 msgstr "No s'ha pogut tornar a obrir la partida d'aquesta pestanya: {error}. El seu fitxer, {path}, està com estava."
 
-#: src/game_tabs.rs:694
+#: src/game_tabs.rs:696
 msgid "Wait for the game to load, or MAGPIE to move, before opening a tab."
 msgstr "Espera que es carregui la partida, o que jugui MAGPIE, abans d'obrir una pestanya."
 
-#: src/game_tabs.rs:769
+#: src/game_tabs.rs:771
 msgid "Wait for the tab's game to load before closing it."
 msgstr "Espera que es carregui la partida de la pestanya abans de tancar-la."
 
-#: src/game_tabs.rs:812
+#: src/game_tabs.rs:814
 msgid "Show another tab's game before closing this empty tab."
 msgstr "Mostra la partida d'una altra pestanya abans de tancar aquesta pestanya buida."
 
-#: src/game_tabs.rs:897
+#: src/game_tabs.rs:899
 msgid "Opening this tab's game: close the other tabs once it shows."
 msgstr "S'està obrint la partida d'aquesta pestanya: tanca les altres pestanyes quan es mostri."
 
-#: src/game_tabs.rs:920
+#: src/game_tabs.rs:922
 msgid "{n} tab with changes not saved stayed open."
 msgid_plural "{n} tabs with changes not saved stayed open."
 msgstr[0] "{n} pestanya amb canvis no desats s'ha quedat oberta."
 msgstr[1] "{n} pestanyes amb canvis no desats s'han quedat obertes."
 
-#: src/game_tabs.rs:988
+#: src/game_tabs.rs:990
 msgid "{n} game with changes not saved stayed open."
 msgid_plural "{n} games with changes not saved stayed open."
 msgstr[0] "{n} partida amb canvis no desats s'ha quedat oberta."
@@ -9030,54 +9049,58 @@ msgid_plural "endgame solver, {n} moves deep"
 msgstr[0] "resolutor del final, {n} jugada de profunditat"
 msgstr[1] "resolutor del final, {n} jugades de profunditat"
 
+#: src/play.rs:129
+msgid "its only legal play"
+msgstr "la seva única jugada possible"
+
 #. A simulation of that many candidate plays, each played on for that many turns.
-#: src/play.rs:131
+#: src/play.rs:132
 msgid "sim of {plays} plays, {plies} plies deep"
 msgstr "simulació de {plays} jugades, {plies} torns de profunditat"
 
-#: src/play.rs:142
+#: src/play.rs:143
 msgid "by static equity, with no time to search"
 msgstr "segons la valoració estàtica, sense temps per cercar"
 
-#: src/play.rs:145
+#: src/play.rs:149
 msgid "your rack guessed by the belief network"
 msgstr "el teu faristol endevinat per la xarxa de creences"
 
-#: src/play.rs:147
+#: src/play.rs:151
 msgid "your rack inferred"
 msgstr "el teu faristol deduït"
 
 #. The name of the player against MAGPIE when they give none.
-#: src/play.rs:455
+#: src/play.rs:479
 msgid "You"
 msgstr "Tu"
 
-#: src/play.rs:460
+#: src/play.rs:484
 msgid "MAGPIE is the computer's name: choose another name for yourself."
 msgstr "MAGPIE és el nom de l'ordinador: tria un altre nom per a tu."
 
-#: src/play.rs:536
+#: src/play.rs:561
 msgid "It's MAGPIE's turn."
 msgstr "Li toca a MAGPIE."
 
 #. End is the key that goes to the current turn.
-#: src/play.rs:539
+#: src/play.rs:564
 msgid "Go to the current turn (End) to play."
 msgstr "Ves al torn actual (End) per jugar."
 
-#: src/play.rs:622
+#: src/play.rs:647
 msgid "MAGPIE challenged your play off. {warning}"
 msgstr "MAGPIE ha impugnat la teva jugada i l'ha fet retirar. {warning}"
 
-#: src/play.rs:730
+#: src/play.rs:755
 msgid "The time penalties weren't added: {error}"
 msgstr "No s'han afegit les penalitzacions per temps: {error}"
 
-#: src/play.rs:794
+#: src/play.rs:819
 msgid "{player} lost on time."
 msgstr "{player} ha perdut per temps."
 
-#: src/play.rs:1000
+#: src/play.rs:1050
 msgid "MAGPIE couldn't find a move."
 msgstr "MAGPIE no ha trobat cap jugada."
 
@@ -9415,7 +9438,7 @@ msgstr "Aquí no hi ha prefinal: cal que hi hagi d'1 a 7 fitxes al sac."
 msgid "Nothing to infer here: no play before this turn kept tiles."
 msgstr "Aquí no hi ha res a deduir: cap jugada anterior a aquest torn no s'ha quedat fitxes."
 
-#: src/shortcuts.rs:635 src/state.rs:4280 src/state.rs:4604
+#: src/shortcuts.rs:635 src/state.rs:4296 src/state.rs:4620
 msgid "Cannot generate or add moves for an empty rack."
 msgstr "No es poden generar ni afegir jugades amb un faristol buit."
 
@@ -9647,56 +9670,56 @@ msgstr "Color de la fitxa"
 msgid "Ring"
 msgstr "Anell"
 
-#: src/state.rs:1211
+#: src/state.rs:1222
 msgctxt "setting"
 msgid "Automatic"
 msgstr "Automàtic"
 
-#: src/state.rs:1212
+#: src/state.rs:1223
 msgctxt "setting"
 msgid "On"
 msgstr "Activat"
 
 #. What a sim's results show of each ply after a play.
-#: src/state.rs:1460
+#: src/state.rs:1471
 msgctxt "ply info"
 msgid "None"
 msgstr "Res"
 
-#: src/state.rs:1461
+#: src/state.rs:1472
 msgid "Mean scores"
 msgstr "Puntuacions mitjanes"
 
-#: src/state.rs:1462
+#: src/state.rs:1473
 msgid "Mean scores and bingo %"
 msgstr "Puntuacions mitjanes i % d'scrabbles"
 
 #. The window's title: the two players' names.
-#: src/state.rs:1887
+#: src/state.rs:1898
 msgid "{player} vs. {opponent}"
 msgstr "{player} contra {opponent}"
 
-#: src/state.rs:2888
+#: src/state.rs:2904
 msgid "The opponent"
 msgstr "El contrincant"
 
-#: src/state.rs:3169
+#: src/state.rs:3185
 msgid "Couldn't open the game left open last time: {error}."
 msgstr "No s'ha pogut obrir la partida que va quedar oberta l'última vegada: {error}."
 
-#: src/state.rs:3201
+#: src/state.rs:3217
 msgid "That's several positions run together: the Import box takes one. Type the file's path here, or paste them into MAGPIEdx ▸ Open GCG…"
 msgstr "Això són diverses posicions juntes: el quadre Importa n'admet una. Escriu aquí el camí del fitxer, o enganxa-les a MAGPIEdx ▸ Obre un GCG…"
 
-#: src/state.rs:3210 src/state.rs:3299 src/state.rs:3328
+#: src/state.rs:3226 src/state.rs:3315 src/state.rs:3344
 msgid "The engine isn't ready yet. Try again in a moment."
 msgstr "El motor encara no està a punt. Torna-ho a provar d'aquí a un moment."
 
-#: src/state.rs:3235
+#: src/state.rs:3251
 msgid "Couldn't import {source}: {error}"
 msgstr "No s'ha pogut importar {source}: {error}"
 
-#: src/state.rs:3341 src/state.rs:3343 src/state.rs:3407 src/state.rs:3419
+#: src/state.rs:3357 src/state.rs:3359 src/state.rs:3423 src/state.rs:3435
 msgid ""
 "Couldn't open these games:\n"
 "{list}"
@@ -9704,65 +9727,65 @@ msgstr ""
 "No s'han pogut obrir aquestes partides:\n"
 "{list}"
 
-#: src/state.rs:3362
+#: src/state.rs:3378
 msgid "{path}: the file can't be read."
 msgstr "{path}: el fitxer no es pot llegir."
 
-#: src/state.rs:3376
+#: src/state.rs:3392
 msgid "A game is loading or MAGPIE is choosing its move: drop the games again when it's done."
 msgstr "S'està carregant una partida o MAGPIE està triant la jugada: torna a deixar anar les partides quan acabi."
 
 #. A file that didn't open, and why.
-#: src/state.rs:3476
+#: src/state.rs:3492
 msgid "{file}: {error}"
 msgstr "{file}: {error}"
 
-#: src/state.rs:4144
+#: src/state.rs:4160
 msgid "The engine stopped. It restarts when you next use it; your game is intact."
 msgstr "El motor s'ha aturat. Es reinicia la pròxima vegada que el facis servir; la teva partida està intacta."
 
 #. {play} is the move as typed, as "8D QI".
-#: src/state.rs:4273
+#: src/state.rs:4289
 msgid "{play} isn't a move."
 msgstr "{play} no és una jugada."
 
-#: src/state.rs:4326
+#: src/state.rs:4342
 msgid "{play} isn't a move this rack can make."
 msgstr "{play} no és una jugada que pugui fer aquest faristol."
 
-#: src/state.rs:4531
+#: src/state.rs:4547
 msgid "Type a move, or select one of the choices."
 msgstr "Escriu una jugada, o selecciona una de les opcions."
 
-#: src/state.rs:4620
+#: src/state.rs:4636
 msgid "There is no play with this rack."
 msgstr "No hi ha cap jugada amb aquest faristol."
 
-#: src/state.rs:4686
+#: src/state.rs:4702
 msgid "The play wasn't challenged off: {error}"
 msgstr "La jugada no s'ha retirat per impugnació: {error}"
 
-#: src/state.rs:4700
+#: src/state.rs:4716
 msgid "The challenge bonus wasn't added: {error}"
 msgstr "No s'ha afegit la bonificació per impugnació: {error}"
 
-#: src/state.rs:4718
+#: src/state.rs:4734
 msgid "The game wasn't ended: {error}"
 msgstr "No s'ha acabat la partida: {error}"
 
-#: src/state.rs:4767
+#: src/state.rs:4783
 msgid "The other player is already {other}: the players need different names."
 msgstr "L'altre jugador ja és {other}: els jugadors han de tenir noms diferents."
 
-#: src/state.rs:4947
+#: src/state.rs:4963
 msgid "Alphabetical"
 msgstr "Alfabètic"
 
-#: src/state.rs:4948
+#: src/state.rs:4964
 msgid "Vowels, then consonants"
 msgstr "Vocals, després consonants"
 
-#: src/state.rs:4949
+#: src/state.rs:4965
 msgid "Consonants, then vowels"
 msgstr "Consonants, després vocals"
 
@@ -9997,6 +10020,42 @@ msgstr[1] "{n} lletres ({words})"
 msgid "Look up {word}"
 msgstr "Cerca {word}"
 
+#~ msgid "MAGPIE's sims always take the Simulation settings (plies, plays, inference, ...). This sets their method and, untimed, how long it searches."
+#~ msgstr "Les simulacions de MAGPIE sempre segueixen la configuració de Simulació (torns, jugades, deducció, ...). Això n'estableix el mètode i, sense control de temps, quant de temps cerca."
+
+#~ msgid "Whether these sims use RLAMC late in the game"
+#~ msgstr "Si aquestes simulacions fan servir RLAMC cap al final de la partida"
+
+#~ msgid "RLAMC with"
+#~ msgstr "RLAMC amb"
+
+#~ msgid "The most tiles in the bag for RLAMC"
+#~ msgstr "El màxim de fitxes al sac per a RLAMC"
+
+#~ msgid "MAGPIE's time to sim each move, without RLAMC"
+#~ msgstr "El temps de MAGPIE per simular cada jugada, sense RLAMC"
+
+#~ msgid "RLAMC sim"
+#~ msgstr "Simulació RLAMC"
+
+#~ msgid "MAGPIE's time for a sim that uses RLAMC, which needs longer than MC or LAMC"
+#~ msgstr "El temps de MAGPIE per a una simulació que fa servir RLAMC, que necessita més temps que MC o LAMC"
+
+#~ msgid "Whether a neural network trained on people's plays guesses the tiles you kept, in sims and in the pre-endgame. Automatic: in the games it fits (English, on the standard board)"
+#~ msgstr "Si una xarxa neuronal entrenada amb jugades de persones endevina les fitxes que t'has quedat, en les simulacions i en el prefinal. Automàtic: en les partides per a les quals serveix (en anglès, al tauler estàndard)"
+
+#~ msgid "Automatic: in untimed games, late in the game, when the method below (or Analyze game's) has RLAMC there; never on a clock"
+#~ msgstr "Automàtic: en partides sense rellotge, cap al final de la partida, quan el mètode de sota (o el de l'anàlisi de la partida) hi té RLAMC; mai amb rellotge"
+
+#~ msgid "MAGPIE's sim method"
+#~ msgstr "Mètode de simulació de MAGPIE"
+
+#~ msgid "How long it searches for a move in an untimed game: a sim, a pre-endgame and an endgame, and longer for a late sim where the method has RLAMC. MAGPIE chooses the rest by itself, such as a sim's plays and plies"
+#~ msgstr "Quant de temps cerca una jugada en una partida sense rellotge: per a una simulació, un prefinal i un final, i més per a una simulació tardana quan el mètode hi té RLAMC. MAGPIE tria la resta tot sol, com ara les jugades i els torns d'una simulació"
+
+#~ msgid "Guess the tiles the opponent kept with Zeroberry's belief network, a neural network trained by self-play, instead of MAGPIE's own inference. It also infers after a phony, and while the opponent holds tiles a phony they took back showed. A sim's inference and MAGPIE's own moves use it too. The Infer tab says which made each guess."
+#~ msgstr "Estima les fitxes que ha guardat el contrincant amb la xarxa de creences de Zeroberry, una xarxa neuronal entrenada jugant contra si mateixa, en lloc de la deducció pròpia de MAGPIE. També dedueix després d'un mot no vàlid, i mentre el contrincant té fitxes que ha mostrat un mot no vàlid retirat. La deducció d'una simulació i les jugades de MAGPIE també la fan servir. La pestanya Deducció diu qui ha fet cada estimació."
+
 #~ msgid "inferring your rack"
 #~ msgstr "deduint el teu faristol"
 
@@ -10176,9 +10235,6 @@ msgstr "Cerca {word}"
 #~ msgid "Deeper rollouts (RLAMC):"
 #~ msgstr "Partides simulades més profundes (RLAMC):"
 
-#~ msgid "Late game: tiles in the bag at most"
-#~ msgstr "Final de partida: fitxes al sac com a màxim"
-
 #~ msgid "The most tiles in the bag at which Analyze game's sims use RLAMC"
 #~ msgstr "El màxim de fitxes al sac amb què les simulacions de l'anàlisi de la partida fan servir RLAMC"
 
@@ -10208,9 +10264,6 @@ msgstr "Cerca {word}"
 
 #~ msgid "Its sims always take the Simulation settings (plies, plays, inference, ...); this sets their time and RLAMC, and when it solves the pre-endgame and the endgame instead, and in how long"
 #~ msgstr "Les seves simulacions sempre fan servir la configuració de Simulació (torns, jugades, deducció...); aquí es defineixen el temps i RLAMC, i quan resol el prefinal i el final en lloc de simular, i en quant de temps"
-
-#~ msgid "MAGPIE searches its moves:"
-#~ msgstr "MAGPIE cerca les seves jugades:"
 
 #~ msgid "The Raw column shows each play's score and its leave's own value, without pool shift or PAT: click to hide it"
 #~ msgstr "La columna Brut mostra la puntuació de cada jugada i el valor propi del seu romanent, sense l'ajust per les fitxes no vistes ni l'ajust posicional: fes clic per amagar-la"

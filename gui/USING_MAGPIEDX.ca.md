@@ -327,12 +327,12 @@ l'anàlisi de la partida (Configuració ▸ Anàlisi). Consulta
 
 1. Tria **Partida nova…**, i posa **Contrincant** a **MAGPIE**.
 2. Tria qui juga primer, i a **Rellotges** si vols jugar **Amb control de
-   temps**: el temps inicial per a tots dos (o, marcant **MAGPIE comença amb
-   un temps diferent**, un de diferent per a MAGPIE, per donar avantatge a una
-   de les dues bandes), i un increment opcional. Consulta
-   [Rellotges](#rellotges). **MAGPIE fa servir** diu com cerca les seves
-   jugades: segons la teva configuració de l'anàlisi, o amb una configuració
-   pròpia, que es mostra allà mateix.
+   temps**: el temps inicial per a tots dos (o, marcant **MAGPIE comença amb un
+   temps diferent**, un de diferent per a MAGPIE, per donar avantatge a una de
+   les dues bandes), i un increment opcional. Consulta [Rellotges](#rellotges).
+   **MAGPIE fa servir** diu quant de temps cerca les seves jugades en una
+   partida sense control de temps: tant com a la teva configuració de l'anàlisi,
+   o segons una configuració pròpia, que es mostra allà mateix.
 3. MAGPIE et reparteix el faristol. Posa la teva jugada al tauler i prem
    Ctrl+Enter (o Enter, i després Enter una altra vegada). Per canviar
    fitxes, agafa-les i prem el botó ⇄ (Ctrl+X), i després confirma, com a
@@ -641,13 +641,13 @@ una varietat de posicions.
 - **RLAMC només cap al final de la partida:** les dues últimes opcions, **MC,
   RLAMC** i **LAMC, RLAMC**, simulen amb MC o LAMC fins que el sac té tan
   poques fitxes com indiquis, i amb RLAMC a partir d'aleshores.
-- **Temps:** RLAMC necessita més temps que els altres per estabilitzar-se: a
-  la pestanya Simulació, dona-li un límit d'uns quants minuts, o cap.
-  L'anàlisi de la partida i la jugada de MAGPIE tenen per a ell un límit de
-  temps propi més llarg.
-- **L'anàlisi de la partida** i **la jugada de MAGPIE** tenen el seu propi
-  mètode (Configuració ▸ Anàlisi): d'entrada MC, i després RLAMC cap al final
-  de la partida.
+- **Temps:** RLAMC necessita més temps que els altres per estabilitzar-se: a la
+  pestanya Simulació, dona-li un límit d'uns quants minuts, o cap. L'anàlisi de
+  la partida té per a ell un límit de temps propi més llarg.
+- **L'anàlisi de la partida** té el seu propi mètode (Configuració ▸ Anàlisi):
+  d'entrada MC, i després RLAMC cap al final de la partida. **MAGPIE**, quan hi
+  jugues, tria tot sol entre MC i LAMC. Consulta [Jugar contra
+  MAGPIE](#jugar-contra-magpie-1).
 - **Configuració ▸ RLAMC** té els paràmetres detallats, una columna per a
   cada nivell de cerca. La majoria de gent no els ha de canviar mai.
 
@@ -891,13 +891,16 @@ d'1 a 4, i resol el final un cop el sac és buit.
   tret del marge.
 - **El que pots triar** (Configuració ▸ Anàlisi ▸ Jugar contra MAGPIE) és si
   dedueix el teu faristol, si ho fa amb la xarxa de creences, si juga segons el
-  llibre d'obertures i si fa servir RLAMC a les seves simulacions. Cada opció
-  és a **Automàtic**, **Activat** o **Desactivat**.
+  llibre d'obertures i si fa servir RLAMC a les seves simulacions. Cada opció és
+  a **Automàtic**, **Activat** o **Desactivat**. La xarxa de creences també
+  endevina el teu faristol en el prefinal.
 - **Sense control de temps**, cada cerca dura tant com les de l'anàlisi de la
   partida (Configuració ▸ Anàlisi). **MAGPIE cerca les seves jugades ▸
-  Configuració pròpia** li dona uns temps propis. Quan el mètode de simulació
-  passa a RLAMC cap al final de la partida, les simulacions tardanes de MAGPIE
-  tenen el temps més llarg, i fan servir RLAMC si és a Automàtic.
+  Configuració pròpia** li dona uns temps propis. Cap al final de la partida,
+  les simulacions de MAGPIE duren més: quan el mètode de l'anàlisi de la partida
+  passa a RLAMC, o segons la configuració pròpia. Llavors fan servir RLAMC si és
+  a Automàtic. Si és a Activat, totes les simulacions el fan servir i duren
+  igual de temps.
 - **Amb control de temps**, MAGPIE reparteix el temps de cada jugada a partir
   del seu propi rellotge, comptant-hi l'increment. S'atura abans quan cap altra
   jugada no pot ser prou millor perquè importi. Només fa servir RLAMC quan és a

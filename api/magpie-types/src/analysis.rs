@@ -281,7 +281,8 @@ pub struct InferParams {
 /// A play chosen as the play chooser chooses one in a game: a sim while
 /// the bag is large, the pre-endgame solve while it is small and the
 /// endgame solve once it is empty. How each searches is up to the chooser,
-/// but where its own settings (`pcrlamc` and the like) in `options` say.
+/// but where its own settings (`pcrlamc` and the like) in `options` say. One
+/// left out keeps the value the engine had last.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChooseParams {
@@ -301,12 +302,12 @@ pub struct ChooseParams {
     pub options: EngineOptions,
 }
 
-/// A player's clock, in whole seconds: what they have used of its total, and
-/// what each of their plays adds to it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// A player's clock, in seconds: what they have used of its total, and what
+/// each of their plays adds to it. With all of it used, they are in overtime.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ChooseClock {
-    pub used: u64,
-    pub total: u64,
+    pub used: f64,
+    pub total: f64,
     #[serde(default)]
     pub increment: u64,
 }
@@ -351,8 +352,8 @@ pub struct ChosenMove {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ChooseReport {
-    /// "sim", "peg", "endgame", "static" (no time to search) or "book" (the
-    /// opening book).
+    /// "sim", "peg", "endgame", "static" (no time to search, or the search
+    /// ended before it had chosen) or "book" (the opening book).
     pub search: String,
     pub seconds: f64,
     /// Whether it inferred the opponent's tiles for a sim, and whether the
@@ -360,7 +361,7 @@ pub struct ChooseReport {
     pub inferred: bool,
     pub belief: bool,
     /// A sim's size, rollouts and methods, and whether it ended early with
-    /// every other play ruled out.
+    /// every other play ruled out. No plays: there was only one legal play.
     pub plays: u32,
     pub plies: u32,
     pub rollouts: u64,

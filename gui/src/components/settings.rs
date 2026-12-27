@@ -1939,6 +1939,7 @@ fn clock_rule_rows(mut settings: Signal<Settings>, current: &Settings) -> Elemen
 /// searches a turn, or with settings of its own, shown under the choice.
 fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) -> Element {
     let own = current.magpie_search.clone();
+    let always_rlamc = current.magpie_rlamc == AutoSwitch::On;
     rsx! {
         AutoSwitchSetting {
             label: tr!("MAGPIE infers your rack:"),
@@ -1948,7 +1949,7 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
         }
         AutoSwitchSetting {
             label: tr!("MAGPIE's belief network:"),
-            title: tr!("Whether a neural network trained on people's plays guesses the tiles you kept, in sims and in the pre-endgame. Automatic: in the games it fits (English, on the standard board)"),
+            title: tr!("Whether a neural network trained by self-play guesses the tiles you kept, in the pre-endgame and, unless MAGPIE infers your rack is off, in sims. Automatic: in the games it fits (English, on the standard board)"),
             value: current.magpie_belief,
             onchange: move |value| settings.write().magpie_belief = value,
         }
@@ -1960,32 +1961,42 @@ fn magpie_search_settings(mut settings: Signal<Settings>, current: &Settings) ->
         }
         AutoSwitchSetting {
             label: tr!("RLAMC in MAGPIE's sims:"),
-            title: tr!("Automatic: in untimed games, late in the game, when the method below (or Analyze game's) has RLAMC there; never on a clock"),
+            title: tr!("Automatic: in the longer sims late in an untimed game; never on a clock. On: in every sim, each as long as a late one when untimed"),
             value: current.magpie_rlamc,
             onchange: move |value| settings.write().magpie_rlamc = value,
         }
         MagpieSearchSelect {}
         if current.magpie_own_search {
-            NumberSetting {
-                label: tr!("MAGPIE's seconds a sim"),
-                title: tr!("MAGPIE's time to sim each move, without RLAMC"),
-                value: own.sim_seconds as f64,
-                min: 1.0,
-                max: 3600.0,
-                onchange: move |seconds: f64| settings.write().magpie_search.sim_seconds = seconds as u64,
-            }
-            SimMethodSetting {
-                label: tr!("MAGPIE's sim method"),
-                title: sim_method_title(),
-                plan: own.method,
-                bag: own.rlamc_bag,
-                onplan: move |plan| settings.write().magpie_search.method = plan,
-                onbag: move |tiles| settings.write().magpie_search.rlamc_bag = tiles,
-            }
-            if own.method.has_rlamc() {
+            if !always_rlamc {
                 NumberSetting {
-                    label: "MAGPIE's seconds a sim with RLAMC",
-                    title: tr!("MAGPIE's time for a sim that uses RLAMC, which needs longer than MC or LAMC"),
+                    label: tr!("MAGPIE's seconds a sim"),
+                    title: tr!("MAGPIE's time to sim each move, but for the longer ones late in the game"),
+                    value: own.sim_seconds as f64,
+                    min: 1.0,
+                    max: 3600.0,
+                    onchange: move |seconds: f64| settings.write().magpie_search.sim_seconds = seconds as u64,
+                }
+                CheckSetting {
+                    label: tr!("Longer sims late in the game"),
+                    title: tr!("Whether MAGPIE sims for longer with few tiles in the bag, and with RLAMC where that is Automatic"),
+                    checked: own.method.has_rlamc(),
+                    onchange: move |late| settings.write().magpie_search.set_late(late),
+                }
+            }
+            if own.method.turns_late() && !always_rlamc {
+                NumberSetting {
+                    label: tr!("Late game: tiles in the bag at most"),
+                    title: tr!("The most tiles in the bag at which MAGPIE sims for longer"),
+                    value: own.rlamc_bag as f64,
+                    min: 0.0,
+                    max: 100.0,
+                    onchange: move |tiles: f64| settings.write().magpie_search.rlamc_bag = tiles as u32,
+                }
+            }
+            if own.method.has_rlamc() || always_rlamc {
+                NumberSetting {
+                    label: tr!("MAGPIE's seconds a late sim"),
+                    title: tr!("MAGPIE's time for a sim late in the game, or for every sim with RLAMC on"),
                     value: own.rlamc_seconds as f64,
                     min: 1.0,
                     max: 86400.0,
@@ -2051,8 +2062,8 @@ fn MagpieSearchSelect() -> Element {
         label { class: "setting-row",
             span {
                 class: "setting-label",
-                title: tr!("How long it searches for a move in an untimed game: a sim, a pre-endgame and an endgame, and longer for a late sim where the method has RLAMC. MAGPIE chooses the rest by itself, such as a sim's plays and plies"),
-                "MAGPIE searches its moves:"
+                title: tr!("How long it searches for a move in an untimed game: a sim, longer late in the game, a pre-endgame and an endgame. MAGPIE chooses the rest by itself, such as a sim's plays and plies"),
+                {tr!("MAGPIE searches its moves:")}
             }
             select {
                 onchange: move |event| settings.write().magpie_own_search = event.value() == "own",
@@ -2923,7 +2934,7 @@ fn SimMethodSetting(
         }
         if plan.turns_late() {
             NumberSetting {
-                label: "Late game: tiles in the bag at most",
+                label: tr!("Late game: tiles in the bag at most"),
                 title: tr!("The most tiles in the bag at which these sims use RLAMC"),
                 value: bag as f64,
                 min: 0.0,
@@ -3290,7 +3301,7 @@ fn belief_setting(state: AppState, current: &Settings) -> Element {
     let lexicon = state.game_lexicon();
     let available = crate::lexicons::has_belief_network(&lexicon);
     let with_weights = crate::lexicons::belief_lexica().join(", ");
-    let title = tr!("Guess the tiles the opponent kept with Zeroberry's belief network, a neural network trained by self-play, instead of MAGPIE's own inference. It also infers after a phony, and while the opponent holds tiles a phony they took back showed. A sim's inference and MAGPIE's own moves use it too. The Infer tab says which made each guess.");
+    let title = tr!("Guess the tiles the opponent kept with Zeroberry's belief network, a neural network trained by self-play, instead of MAGPIE's own inference. It also infers after a phony, and while the opponent holds tiles a phony they took back showed. A sim's inference uses it too. The Infer tab says which made each guess.");
     let unavailable = if with_weights.is_empty() {
         tr!(
             "No belief network for {lexicon}: none is downloaded with any lexicon.",

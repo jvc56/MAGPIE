@@ -6,10 +6,10 @@
 use crate::components::dialogs::{
     challenge_rule_note, focus_after_dialog, BoardLayoutSelect, ChallengeRuleSelect,
 };
-use crate::components::settings::{sim_method_title, NumberInput};
-use crate::game_analysis::{SimMethod, SimPlan};
+use crate::components::settings::NumberInput;
+use crate::game_analysis::SimPlan;
 use crate::play::{Seat, CHOOSER_PEG_MAX_BAG, MIN_CLOCK_MINUTES};
-use crate::state::{AppState, TurnSearch};
+use crate::state::{AppState, AutoSwitch, TurnSearch};
 use dioxus::prelude::*;
 
 /// One choice of a few, as a row of buttons.
@@ -168,7 +168,7 @@ pub fn NewGameDialog() -> Element {
                 }
                 div { class: "form-row",
                     span {
-                        title: tr!("MAGPIE's sims always take the Simulation settings (plies, plays, inference, ...). This sets their method and, untimed, how long it searches."),
+                        title: tr!("How long it searches for a move in an untimed game: a sim, longer late in the game, a pre-endgame and an endgame. MAGPIE chooses the rest by itself, such as a sim's plays and plies"),
                         // i18n: a label, then a choice: "Same as Analysis settings" or "Custom settings".
                         {tr!("MAGPIE uses")}
                     }
@@ -185,7 +185,7 @@ pub fn NewGameDialog() -> Element {
                     p {
                         class: "muted form-indent",
                         title: tr!("Settings ▸ Analysis has these"),
-                        "{search_note(&current.magpie_turn_search(), current.magpie_clock)}"
+                        "{search_note(&current.magpie_turn_search(), current.magpie_clock, current.magpie_rlamc)}"
                     }
                 }
             } else {
@@ -322,77 +322,66 @@ fn ClockFields() -> Element {
     }
 }
 
-/// MAGPIE's custom settings: its sims' method and, untimed, its time for
-/// each search. On clocks it budgets its time itself.
+/// MAGPIE's custom settings: untimed, its time for each search, and when its
+/// longer sims begin. On clocks it budgets its time itself.
 #[component]
 fn SearchFields() -> Element {
     let mut settings = use_context::<AppState>().settings;
-    let (search, timed) = {
+    let (search, timed, always_rlamc) = {
         let settings = settings.read();
-        (settings.magpie_search.clone(), settings.magpie_clock)
+        (
+            settings.magpie_search.clone(),
+            settings.magpie_clock,
+            settings.magpie_rlamc == AutoSwitch::On,
+        )
     };
-    let method = search.method.early();
-    // Whether MC or LAMC goes to RLAMC late: kept while RLAMC is chosen
-    // throughout.
-    let mut late = use_signal(|| search.method.turns_late());
+    let late = search.method.has_rlamc();
     rsx! {
         div { class: "form-panel form-indent", role: "group", "aria-label": tr!("MAGPIE's custom settings"),
-            div { class: "form-sentence",
-                span { class: "form-lead", title: sim_method_title(), {tr!("Sim method")} }
-                Choices {
-                    label: tr!("Sim method"),
-                    options: [SimMethod::Mc, SimMethod::Lamc, SimMethod::Rlamc].map(|method| (method, method.name())).to_vec(),
-                    chosen: method,
-                    onchoose: move |method| settings.write().magpie_search.method = SimPlan::of(method, late()),
-                }
-            }
-            if method != SimMethod::Rlamc {
-                div { class: "form-sentence",
-                    label { class: "check-row",
-                        title: tr!("Whether these sims use RLAMC late in the game"),
-                        input {
-                            r#type: "checkbox",
-                            checked: search.method.turns_late(),
-                            onchange: move |event| {
-                                late.set(event.checked());
-                                settings.write().magpie_search.method = SimPlan::of(method, event.checked());
-                            },
-                        }
-                        // i18n: a sentence with a box: "RLAMC with [11] tiles or fewer in the bag".
-                        span { {tr!("RLAMC with")} }
-                    }
-                    NumberInput {
-                        label: tr!("The most tiles in the bag for RLAMC"),
-                        title: tr!("The most tiles in the bag at which these sims use RLAMC"),
-                        value: search.rlamc_bag as f64,
-                        min: 0.0,
-                        max: 100.0,
-                        disabled: !search.method.turns_late(),
-                        onchange: move |tiles: f64| settings.write().magpie_search.rlamc_bag = tiles as u32,
-                    }
-                    // i18n: after the box in "RLAMC with [11] tiles or fewer in the bag".
-                    {tr!("tiles or fewer in the bag")}
-                }
-            }
             if timed {
                 p { class: "muted", {tr!("Its time for each move comes from its clock.")} }
             } else {
+                if !always_rlamc {
+                    div { class: "form-sentence",
+                        label { class: "check-row",
+                            title: tr!("Whether MAGPIE sims for longer with few tiles in the bag, and with RLAMC where that is Automatic"),
+                            input {
+                                r#type: "checkbox",
+                                checked: late,
+                                onchange: move |event| settings.write().magpie_search.set_late(event.checked()),
+                            }
+                            // i18n: a sentence with a box: "Longer sims with [11] tiles or fewer in the bag".
+                            span { {tr!("Longer sims with")} }
+                        }
+                        NumberInput {
+                            label: tr!("The most tiles in the bag for a longer sim"),
+                            title: tr!("The most tiles in the bag at which MAGPIE sims for longer"),
+                            value: search.rlamc_bag as f64,
+                            min: 0.0,
+                            max: 100.0,
+                            disabled: !search.method.turns_late(),
+                            onchange: move |tiles: f64| settings.write().magpie_search.rlamc_bag = tiles as u32,
+                        }
+                        // i18n: after the box in "Longer sims with [11] tiles or fewer in the bag".
+                        {tr!("tiles or fewer in the bag")}
+                    }
+                }
                 span { {tr!("Time for each move")} }
                 div { class: "form-times",
-                    if method != SimMethod::Rlamc {
+                    if !always_rlamc {
                         SecondsField {
                             label: trc!("noun", "Sim"),
-                            title: tr!("MAGPIE's time to sim each move, without RLAMC"),
+                            title: tr!("MAGPIE's time to sim each move, but for the longer ones late in the game"),
                             value: search.sim_seconds,
                             min: 1,
                             max: 3600,
                             onchange: move |seconds| settings.write().magpie_search.sim_seconds = seconds,
                         }
                     }
-                    if search.method.has_rlamc() {
+                    if late || always_rlamc {
                         SecondsField {
-                            label: tr!("RLAMC sim"),
-                            title: tr!("MAGPIE's time for a sim that uses RLAMC, which needs longer than MC or LAMC"),
+                            label: tr!("Late sim"),
+                            title: tr!("MAGPIE's time for a sim late in the game, or for every sim with RLAMC on"),
                             value: search.rlamc_seconds,
                             min: 1,
                             max: 86400,
@@ -449,14 +438,23 @@ fn SecondsField(
     }
 }
 
-/// How MAGPIE plays with `search`: its sims' method, and how long it takes,
-/// which on clocks it budgets itself.
-fn search_note(search: &TurnSearch, timed: bool) -> String {
+/// How long MAGPIE takes with `search`, which on clocks it budgets itself,
+/// and which of its sims use RLAMC, with the switch for that.
+fn search_note(search: &TurnSearch, timed: bool, switch: AutoSwitch) -> String {
     if timed {
         return tr!("Its time for each move comes from its clock.").to_string();
     }
     let rlamc = search.rlamc_seconds.max(1);
     let sim = match search.method {
+        SimPlan::Rlamc if switch == AutoSwitch::Off => tr!("{seconds} s a sim", seconds = rlamc),
+        // i18n: The first seconds are most sims', {late} those of a sim with {n} tiles or fewer in the bag.
+        plan if plan.turns_late() && switch == AutoSwitch::Off => trn!(
+            "{seconds} s a sim ({late} s at {n} tile or fewer in the bag)",
+            "{seconds} s a sim ({late} s at {n} tiles or fewer in the bag)",
+            search.rlamc_bag,
+            seconds = search.sim_seconds.max(1),
+            late = rlamc
+        ),
         // i18n: s: seconds.
         SimPlan::Rlamc => tr!("{seconds} s a sim, with RLAMC", seconds = rlamc),
         // i18n: The first seconds are most sims', {rlamc} those of a sim with {n} tiles or fewer in the bag.
@@ -498,21 +496,25 @@ mod tests {
             ..TurnSearch::default()
         };
         assert_eq!(
-            search_note(&search, false),
+            search_note(&search, false, AutoSwitch::Auto),
             "15 s a sim (180 s, with RLAMC, at 11 tiles or fewer in the bag), up to 600 s a pre-endgame and 300 s an endgame."
+        );
+        assert_eq!(
+            search_note(&search, false, AutoSwitch::Off),
+            "15 s a sim (180 s at 11 tiles or fewer in the bag), up to 600 s a pre-endgame and 300 s an endgame."
         );
         // On clocks neither the seconds nor the method count.
         assert_eq!(
-            search_note(&search, true),
+            search_note(&search, true, AutoSwitch::Auto),
             "Its time for each move comes from its clock."
         );
         search.method = SimPlan::Rlamc;
         search.endgame_seconds = 0;
         assert_eq!(
-            search_note(&search, false),
+            search_note(&search, false, AutoSwitch::Auto),
             "180 s a sim, with RLAMC, up to 600 s a pre-endgame and no limit on an endgame."
         );
         search.method = SimPlan::Lamc;
-        assert!(search_note(&search, false).starts_with("15 s a sim, "));
+        assert!(search_note(&search, false, AutoSwitch::Auto).starts_with("15 s a sim, "));
     }
 }

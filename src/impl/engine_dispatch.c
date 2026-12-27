@@ -2781,15 +2781,18 @@ static bool option_value_is_plain(const char *value) {
   return true;
 }
 
-// Whether the options turn on the play chooser's opening book themselves,
-// which "auto" leaves to the engine's setting for books.
-static bool request_turns_on_book(const JsonValue *request) {
+// Whether the play chooser may open from the book: as its own option for it
+// says, or, without one or on "auto", as the engine's setting for books.
+static bool chooser_wants_book(const MagpieEngine *engine,
+                               const JsonValue *request) {
   const JsonValue *options = json_object_get(request, "options");
-  if (!options || !json_is_object(options)) {
-    return false;
+  const char *value = options && json_is_object(options)
+                          ? json_get_string_or_null(options, "pcbook")
+                          : NULL;
+  if (value && strings_equal(value, "true")) {
+    return true;
   }
-  const char *value = json_get_string_or_null(options, "pcbook");
-  return value && strings_equal(value, "true");
+  return engine->book && !(value && strings_equal(value, "false"));
 }
 
 // The request's "options" as `set` arguments (" -name value" each), or NULL
@@ -2981,8 +2984,8 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   // it, and a chooser's clock: the seconds it has used of its total, both
   // whole.
   const char *announced = string_or_empty(request, "move");
-  const int64_t clock_used = json_get_int64_or(request, "clockUsed", -1);
-  const int64_t clock_total = json_get_int64_or(request, "clockTotal", -1);
+  const double clock_used = json_get_double_or(request, "clockUsed", -1.0);
+  const double clock_total = json_get_double_or(request, "clockTotal", -1.0);
   const int64_t clock_increment =
       json_get_int64_or(request, "clockIncrement", 0);
   const int64_t peg_seconds =
@@ -3055,15 +3058,17 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     free(settings);
     settings = with_census;
   }
+  // The settings with no book, should the chooser's not load.
+  char *settings_without_book = NULL;
   if (kind == ANALYSIS_KIND_SIM ||
       (kind == ANALYSIS_KIND_CHOOSE &&
        json_get_int_or(request, "eventIndex", -1) == 0)) {
     // The book, cached by name, when there is one for this lexicon. The play
     // chooser only opens a game from it.
     ErrorStack *book_errors = error_stack_create();
-    const bool wants_book =
-        engine->book ||
-        (kind == ANALYSIS_KIND_CHOOSE && request_turns_on_book(request));
+    const bool wants_book = kind == ANALYSIS_KIND_CHOOSE
+                                ? chooser_wants_book(engine, request)
+                                : engine->book;
     char *book_path = wants_book
                           ? data_filepaths_get_readable_filename(
                                 engine->data_paths, lexicon,
@@ -3078,11 +3083,21 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     error_stack_destroy(book_errors);
     char *with_book = get_formatted_string("%s -obook %s", settings,
                                            has_book ? lexicon : "false");
+    if (has_book && kind == ANALYSIS_KIND_CHOOSE) {
+      settings_without_book =
+          get_formatted_string("%s -obook false", settings);
+    }
     free(settings);
     settings = with_book;
   }
-  const cmd_exit_code set_result = run_with_pool_shift(engine, settings);
+  cmd_exit_code set_result = run_with_pool_shift(engine, settings);
   free(settings);
+  if (set_result != MAGPIE_SUCCESS && settings_without_book) {
+    // A play is due, so a book that won't load is done without.
+    free(magpie_get_and_clear_error(engine->analysis));
+    set_result = run_with_pool_shift(engine, settings_without_book);
+  }
+  free(settings_without_book);
   if (set_result != MAGPIE_SUCCESS) {
     free(option_arguments);
     reply_with_handle_error(engine, reply, id, "Could not load the lexicon.");
@@ -3166,9 +3181,8 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   case ANALYSIS_KIND_CHOOSE:
     command =
         clock_used >= 0 && clock_total >= 0
-            ? get_formatted_string(
-                  "choose 0 %lld %lld %lld", (long long)clock_used,
-                  (long long)clock_total, (long long)clock_increment)
+            ? get_formatted_string("choose 0 %.3f %.3f %lld", clock_used,
+                                   clock_total, (long long)clock_increment)
             : get_formatted_string("choose %lld,%lld,%lld", (long long)seconds,
                                    (long long)peg_seconds,
                                    (long long)endgame_seconds);

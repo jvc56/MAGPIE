@@ -334,8 +334,9 @@ analysieren“ (Einstellungen ▸ Analyse). Siehe
    Startzeit für euch beide (oder, wenn du **MAGPIE beginnt mit einer anderen
    Zeit** anhakst, eine andere für MAGPIE, um einer Seite einen Vorteil zu
    geben) und eine optionale Zeitzugabe. Siehe [Uhren](#uhren). **MAGPIE
-   verwendet** sagt, wie es seine Züge sucht: wie in deinen
-   Analyse-Einstellungen oder mit eigenen Einstellungen, die dort erscheinen.
+   verwendet** sagt, wie lange es in einer Partie ohne Uhr nach seinen Zügen
+   sucht: so lange wie in deinen Analyse-Einstellungen oder nach eigenen
+   Einstellungen, die dort erscheinen.
 3. MAGPIE teilt dir dein Bänkchen zu. Leg deinen Zug auf das Brett und
    drücke Ctrl+Enter (oder Enter und dann noch einmal Enter). Zum Tauschen
    wähle die Steine, drücke die Schaltfläche ⇄ (Ctrl+X) und übernimm dann,
@@ -642,10 +643,12 @@ hinweg möglichst gute Ergebnisse liefern.
   RLAMC** und **LAMC, RLAMC**, simulieren mit MC oder LAMC, bis das Säckchen
   höchstens so viele Steine hat, wie du einstellst, und ab dann mit RLAMC.
 - **Zeit:** RLAMC braucht mehr Zeit als die anderen, um sich einzupendeln: Gib
-  ihm im Tab Sim ein Limit von einigen Minuten oder keines. „Partie
-  analysieren“ und MAGPIEs Spiel haben dafür ein eigenes, längeres Zeitlimit.
-- **„Partie analysieren“** und **MAGPIEs Spiel** haben eine eigene Methode
-  (Einstellungen ▸ Analyse): anfangs MC, dann RLAMC spät in der Partie.
+  ihm im Tab Sim ein Limit von einigen Minuten oder keines. „Partie analysieren“
+  hat dafür ein eigenes, längeres Zeitlimit.
+- **„Partie analysieren“** hat eine eigene Methode (Einstellungen ▸ Analyse):
+  anfangs MC, dann RLAMC spät in der Partie. Wenn du gegen **MAGPIE** spielst,
+  wählt es selbst zwischen MC und LAMC. Siehe [Gegen MAGPIE
+  spielen](#gegen-magpie-spielen-1).
 - **Einstellungen ▸ RLAMC** hat die Detaileinstellungen, eine Spalte für
   jede Suchebene. Die meisten Leute müssen sie nie ändern.
 
@@ -890,19 +893,22 @@ Steinen das Vorendspiel und löst das Endspiel, sobald das Säckchen leer ist.
   Bänkchen erschließt und so weiter. Einstellungen ▸ Simulation ändert nicht,
   wie es spielt, bis auf die Gewichte für Gewinnchance und Differenz, und
   Einstellungen ▸ Rückschluss auch nicht, bis auf die Spanne.
-- **Was du wählen kannst** (Einstellungen ▸ Analyse ▸ Gegen MAGPIE spielen):
-  ob es dein Bänkchen erschließt, dafür das Belief-Netz verwendet, aus dem
+- **Was du wählen kannst** (Einstellungen ▸ Analyse ▸ Gegen MAGPIE spielen): ob
+  es dein Bänkchen erschließt, dafür das Belief-Netz verwendet, aus dem
   Eröffnungsbuch legt und in seinen Simulationen RLAMC verwendet. Jedes davon
-  steht auf **Automatisch**, **Ein** oder **Aus**.
+  steht auf **Automatisch**, **Ein** oder **Aus**. Das Belief-Netz errät dein
+  Bänkchen auch im Vorendspiel.
 - **Ohne Uhr** dauert jede Suche so lange wie bei „Partie analysieren“
   (Einstellungen ▸ Analyse). **MAGPIE durchsucht seine Züge ▸ Eigene
-  Einstellungen** gibt ihm eigene Zeiten. Wo die Sim-Methode spät in der Partie
-  zu RLAMC wechselt, nehmen MAGPIEs späte Simulationen die längere Zeit und
-  verwenden RLAMC, wenn es auf Automatisch steht.
-- **Mit Uhr** teilt MAGPIE die Zeit für jeden Zug von seiner eigenen Uhr ein
-  und rechnet das Inkrement mit. Es hört früher auf, wenn kein anderer Zug mehr
-  so viel besser sein kann, dass es darauf ankommt. RLAMC verwendet es nur,
-  wenn das auf Ein steht.
+  Einstellungen** gibt ihm eigene Zeiten. Spät in der Partie dauern MAGPIEs
+  Simulationen länger: wo die Methode von „Partie analysieren“ zu RLAMC wechselt
+  oder wie es die eigenen Einstellungen sagen. Sie verwenden dann RLAMC, wenn es
+  auf Automatisch steht. Steht es auf Ein, verwenden es alle Simulationen und
+  dauern so lange.
+- **Mit Uhr** teilt MAGPIE die Zeit für jeden Zug von seiner eigenen Uhr ein und
+  rechnet die Zeitzugabe mit. Es hört früher auf, wenn kein anderer Zug mehr so
+  viel besser sein kann, dass es darauf ankommt. RLAMC verwendet es nur, wenn
+  das auf Ein steht.
 - **Während es sucht,** sagt der MAGPIE-Tab im Bereich Engine auch, wie es
   seinen letzten Zug gewählt hat.
 - **Ungültige Wörter.** Mit **Meine ungültigen Wörter zulassen** eingeschaltet

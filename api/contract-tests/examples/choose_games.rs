@@ -53,12 +53,17 @@ fn main() {
             let racks = position.racks[0].len() + position.racks[1].len();
             let bag = 100 - position.board_letters().count() - racks;
             let started = Instant::now();
-            let clock_total = total.max(left[player]).floor();
+            let clock_total = total.max(left[player]);
+            // As the app does: a little less than it has, but never none.
+            let told = match left[player] {
+                left if left > 0.0 => (left - 1.0).max(left / 2.0),
+                left => left,
+            };
             let request = AnalysisRequest::Choose(ChooseParams {
                 seconds: 15,
                 clock: Some(ChooseClock {
-                    used: (clock_total - left[player]).max(0.0).ceil() as u64,
-                    total: clock_total as u64,
+                    used: clock_total - told,
+                    total: clock_total,
                     increment,
                 }),
                 rack: Some(position.racks[player].concat()),

@@ -659,8 +659,8 @@ pub async fn play_chooser_reports_its_search(
     // On a clock it budgets its own time, and an increment gives it more.
     let on_clock = |increment| ChooseParams {
         clock: Some(ChooseClock {
-            used: 20,
-            total: 30,
+            used: 20.0,
+            total: 30.0,
             increment,
         }),
         ..untimed()
