@@ -329,7 +329,9 @@ Zobacz [Raporty i podsumowania](#raporty-i-podsumowania).
 
 W trakcie partii stojaki MAGPIE pozostają ukryte, a karta Ruchy ukrywa miejsca
 i oceny ruchów. Gdy opcja **Zezwalaj na moje kity** jest włączona (domyślnie),
-nic nie zdradza, że ruch jest kitem: MAGPIE decyduje, czy go sprawdzić.
+nic nie zdradza, że ruch jest kitem: MAGPIE decyduje, czy go sprawdzić. Może to
+jednak zdradzić czekanie: ocena kitu trwa do 5 sekund, a poprawny ruch trafia na
+planszę od razu.
 
 MAGPIE samodzielnie decyduje, jak szukać każdego ruchu. Bez limitu czasu
 poświęca na to tyle, ile „Analizuj partię” na jedną kolejkę. Aby dać mu własne

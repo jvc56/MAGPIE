@@ -345,7 +345,9 @@ partij (Instellingen ▸ Analyse). Zie
 Tijdens de partij blijven de plankjes van MAGPIE verborgen, en verbergt het
 tabblad Zetten de rang en waarde van de zetten. Met **Sta mijn foutieve
 woorden toe** aan (de standaard) vertelt niets je dat een zet een foutief
-woord is: MAGPIE beslist of het hem aanvecht.
+woord is: MAGPIE beslist of het hem aanvecht. Het wachten kan het wel
+verraden: een foutief woord beoordelen duurt tot 5 seconden, en een geldige zet
+wordt meteen gelegd.
 
 MAGPIE beslist zelf hoe het naar elke zet zoekt. Zonder klok doet het daar zo
 lang over als Analyseer partij over een beurt. Om het eigen tijden te geven,

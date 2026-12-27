@@ -859,12 +859,16 @@ static bool play_chooser_run_was_stopped(const PlayChooserStrategy *strategy) {
 }
 
 // A search's own thread control, which the search sets and reads as it likes,
-// linked to the run's so that a stop of the run stops the search.
+// linked to the strategy's, or without one the run's, so that a stop of
+// either stops the search.
 static ThreadControl *
 play_chooser_thread_control_create(const PlayChooserStrategy *strategy) {
   ThreadControl *thread_control = thread_control_create();
   thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
-  thread_control_set_parent(thread_control, strategy->run_thread_control);
+  thread_control_set_parent(thread_control,
+                            strategy->thread_control != NULL
+                                ? strategy->thread_control
+                                : strategy->run_thread_control);
   return thread_control;
 }
 
@@ -3078,12 +3082,10 @@ static void play_chooser_decide_challenge_endgame(PlayChooser *play_chooser,
     }
     const double branch_seconds =
         run_concurrent ? decision_seconds : decision_seconds / 2.0;
-    ThreadControl *keep_thread_control = thread_control_create();
-    thread_control_set_status(keep_thread_control,
-                              THREAD_CONTROL_STATUS_STARTED);
-    ThreadControl *challenge_thread_control = thread_control_create();
-    thread_control_set_status(challenge_thread_control,
-                              THREAD_CONTROL_STATUS_STARTED);
+    ThreadControl *keep_thread_control =
+        play_chooser_thread_control_create(strategy);
+    ThreadControl *challenge_thread_control =
+        play_chooser_thread_control_create(strategy);
     ErrorStack *keep_error_stack = error_stack_create();
     PlayChooserEndgameBranch keep_branch = {
         .play_chooser = play_chooser,

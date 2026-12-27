@@ -9128,19 +9128,19 @@ msgstr "Teraz ruch MAGPIE."
 msgid "Go to the current turn (End) to play."
 msgstr "Przejdź do bieżącej kolejki (End), aby zagrać."
 
-#: src/play.rs:704
+#: src/play.rs:707
 msgid "MAGPIE challenged your play off. {warning}"
 msgstr "MAGPIE sprawdził i zdjął Twój ruch. {warning}"
 
-#: src/play.rs:819
+#: src/play.rs:822
 msgid "The time penalties weren't added: {error}"
 msgstr "Nie doliczono kar za czas: {error}"
 
-#: src/play.rs:882
+#: src/play.rs:885
 msgid "{player} lost on time."
 msgstr "{player} przegrywa na czas."
 
-#: src/play.rs:1115
+#: src/play.rs:1118
 msgid "MAGPIE couldn't find a move."
 msgstr "MAGPIE nie znalazł ruchu."
 

@@ -9092,19 +9092,19 @@ msgstr "Li toca a MAGPIE."
 msgid "Go to the current turn (End) to play."
 msgstr "Ves al torn actual (End) per jugar."
 
-#: src/play.rs:704
+#: src/play.rs:707
 msgid "MAGPIE challenged your play off. {warning}"
 msgstr "MAGPIE ha impugnat la teva jugada i l'ha fet retirar. {warning}"
 
-#: src/play.rs:819
+#: src/play.rs:822
 msgid "The time penalties weren't added: {error}"
 msgstr "No s'han afegit les penalitzacions per temps: {error}"
 
-#: src/play.rs:882
+#: src/play.rs:885
 msgid "{player} lost on time."
 msgstr "{player} ha perdut per temps."
 
-#: src/play.rs:1115
+#: src/play.rs:1118
 msgid "MAGPIE couldn't find a move."
 msgstr "MAGPIE no ha trobat cap jugada."
 

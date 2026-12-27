@@ -300,7 +300,8 @@ settings as Analyze game (Settings ▸ Analysis). See
 During the game, MAGPIE's racks stay hidden, and the Moves tab hides the
 plays' ranks and equity. With **Allow user phonies**
 on (the default), nothing tells you a play is a phony: MAGPIE decides
-whether to challenge it.
+whether to challenge it. Its wait can, though: judging a phony takes it up
+to 5 seconds, and a valid play goes in at once.
 
 MAGPIE decides by itself how to search for each move. Untimed, it takes as
 long as Analyze game takes over a turn. To give it times of its own, set

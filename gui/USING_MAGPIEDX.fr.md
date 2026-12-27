@@ -338,7 +338,9 @@ les mêmes réglages qu'Analyser la partie (Paramètres ▸ Analyse). Voir
 Pendant la partie, les tirages de MAGPIE restent cachés, et l'onglet Coups
 masque le rang et l'équité des coups. Avec **Autoriser mes mots non admis**
 activé (par défaut), rien ne vous indique qu'un coup forme un mot non admis :
-c'est MAGPIE qui décide s'il le conteste.
+c'est MAGPIE qui décide s'il le conteste. L'attente peut toutefois vous mettre
+sur la voie : il lui faut jusqu'à 5 secondes pour juger un mot non admis, alors
+qu'un coup valable est joué aussitôt.
 
 MAGPIE décide lui-même comment chercher chacun de ses coups. Sans pendule, il
 y passe autant de temps qu'Analyser la partie sur un tour. Pour lui donner ses

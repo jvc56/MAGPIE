@@ -352,7 +352,9 @@ analysieren“ (Einstellungen ▸ Analyse). Siehe
 Während der Partie bleiben MAGPIEs Bänkchen verborgen, und der Tab Züge
 verbirgt Rang und Equity der Züge. Mit **Meine ungültigen Wörter zulassen**
 eingeschaltet (der Standard) zeigt dir nichts, dass ein Zug ein ungültiges
-Wort ist: MAGPIE entscheidet, ob es ihn anficht.
+Wort ist: MAGPIE entscheidet, ob es ihn anficht. Die Wartezeit kann es
+aber verraten: Ein ungültiges Wort zu beurteilen dauert bis zu 5 Sekunden, ein
+gültiger Zug wird sofort gelegt.
 
 MAGPIE entscheidet selbst, wie es nach jedem Zug sucht. Ohne Uhr nimmt es sich
 so viel Zeit wie „Partie analysieren“ für einen Zug. Um ihm eigene Zeiten zu

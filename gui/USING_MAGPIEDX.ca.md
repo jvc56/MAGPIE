@@ -348,7 +348,9 @@ l'anàlisi de la partida (Configuració ▸ Anàlisi). Consulta
 Durant la partida, els faristols de MAGPIE queden amagats, i la pestanya
 Jugades amaga la posició i la valoració de les jugades. Amb **Permet els meus
 mots no vàlids** activat (per defecte), res no t'indica que una jugada és un
-mot no vàlid: MAGPIE decideix si la impugna.
+mot no vàlid: MAGPIE decideix si la impugna. L'espera, però, et pot
+donar una pista: jutjar un mot no vàlid li pren fins a 5 segons, i una jugada
+vàlida es col·loca de seguida.
 
 MAGPIE decideix tot sol com cerca cada jugada. Sense control de temps, hi
 dedica tant de temps com l'anàlisi de la partida a un torn. Per donar-li uns

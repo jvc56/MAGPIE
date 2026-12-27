@@ -662,6 +662,9 @@ impl AppState {
             let unchallenged = verdict.is_some_and(|verdict| verdict.phony && !verdict.challenge);
             if self.still_at(&session, &record) {
                 self.live_move(session.human, mv, unchallenged, ended_ms);
+            } else if self.session().is_some_and(|now| now.same_game(&session)) {
+                // The game changed meanwhile, so the human is still on turn.
+                self.hand_over(None);
             }
         });
     }
