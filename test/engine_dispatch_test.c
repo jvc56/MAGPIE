@@ -1053,6 +1053,62 @@ static void test_engine_peg_draw_solves_exactly(MagpieEngine *engine) {
   free(solved);
 }
 
+// Cross-tables game 61242 through event 19, with one tile in the bag: Josh has
+// AAADFIL to play, 385 to Austin's 377.
+static const char *const ENGINE_TEST_FAD_GAME =
+    "#character-encoding UTF-8\n"
+    "#player1 Austin Austin\n"
+    "#player2 Josh Josh\n"
+    "#lexicon CSW24\n"
+    ">Austin: ABEEPRU 8C UPBEAR +26 26\n"
+    ">Josh: EHHINOV 7G HOH +28 28\n"
+    ">Austin: ?EGINPR 9G PERvING +79 105\n"
+    ">Josh: DEINNTV M3 VENDIN. +26 54\n"
+    ">Austin: IJLMNQY K6 JIM.NY +36 141\n"
+    ">Josh: AIIRTTZ L4 ZA +46 100\n"
+    ">Austin: ELOOQWY E8 .LOWY +26 167\n"
+    ">Josh: EIIRTTU 8K .I.ER +27 127\n"
+    ">Austin: EEIOQST C7 Q.OTE +25 192\n"
+    ">Josh: IOORTTU F10 ROUT +20 147\n"
+    ">Austin: EGIORSW 13F .WIG +14 206\n"
+    ">Josh: CDIINOT O1 INDICTO. +86 233\n"
+    ">Austin: EORRSST 14H SORTERS +73 279\n"
+    ">Josh: ?AAEINS B9 pAESANI +73 306\n"
+    ">Austin: EELLMUV A11 VELUM +58 337\n"
+    ">Josh: ACEEFIX H12 F..C +39 345\n"
+    ">Austin: EELOTTU 15L TETE +22 359\n"
+    ">Josh: AADEEIX D12 AXED +40 385\n"
+    ">Austin: ABGKLOU 4K O..K. +18 377\n";
+
+// A play solved below the top plays a snapshot lists keeps its solved result,
+// not the quick first pass's. Greedy playouts say 3I FAD wins 5 of the 8 draws,
+// among the best plays, and its endgames that it wins 2 and ties 1, below more
+// than PEG_POLL_MAX_ENTRIES others.
+static void test_engine_peg_lists_solved_results(MagpieEngine *engine) {
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(
+      sb, "{\"id\":140,\"type\":\"analyze\",\"kind\":\"peg\","
+          "\"lexicon\":\"CSW24\",\"eventIndex\":19,\"seconds\":0,"
+          "\"rack\":\"AAADFIL\","
+          "\"options\":{\"ttfraction\":\"0.02\",\"pegplies\":\"3\"},"
+          "\"gcg\":");
+  string_builder_add_json_string(sb, ENGINE_TEST_FAD_GAME);
+  string_builder_add_char(sb, '}');
+  char *analyze = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, analyze, "{\"id\":140,\"started\":true}");
+  free(analyze);
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  const char *fad = strstr(finished, "\"move\":\"3I FAD\"");
+  // Every play was solved, so none is left at the first pass's depth, 0.
+  if (!has_substring(finished, "\"done\":true") || !fad ||
+      strstr(fad + 1, "\"move\":\"3I FAD\"") ||
+      has_substring(finished, "\"depth\":0")) {
+    log_fatal("unexpected peg result: %s", finished);
+  }
+  free(finished);
+}
+
 // The draw orders a finished pre-endgame solve's first play was solved
 // over: its wins, ties and losses.
 static int peg_first_play_draw_orders(const char *finished) {
@@ -2077,6 +2133,7 @@ void test_engine_dispatch(void) {
     test_engine_peg(engine);
     test_engine_peg_partial_opponent_rack(engine);
     test_engine_peg_draw_solves_exactly(engine);
+    test_engine_peg_lists_solved_results(engine);
     test_engine_infer(engine);
     test_engine_choose_and_challenge(engine);
     test_engine_unknown_tiles(engine);

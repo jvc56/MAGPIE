@@ -1767,7 +1767,7 @@ msgstr[1] "{player}: {play}, {n} punts, diferència {spread}"
 msgid "Past the exact search: a greedy playout. Choose it to show the board through this move."
 msgstr "Més enllà de la cerca exacta: una continuació voraç fins al final. Tria-la per mostrar el tauler fins a aquesta jugada."
 
-#: src/components/choices.rs:2107 src/components/peg_outcomes.rs:1075
+#: src/components/choices.rs:2107 src/components/peg_outcomes.rs:1077
 msgid "Show the board through this move"
 msgstr "Mostra el tauler fins a aquesta jugada"
 
@@ -4014,15 +4014,15 @@ msgstr "Quantes de les robades possibles van per aquest camí"
 msgid "Show the board through this move, after the play"
 msgstr "Mostra el tauler fins a aquesta jugada, després de la jugada"
 
-#: src/components/peg_outcomes.rs:1075
+#: src/components/peg_outcomes.rs:1077
 msgid "The tiles left on a rack when the game ends, and the points they give"
 msgstr "Les fitxes que queden en un faristol quan acaba la partida, i els punts que donen"
 
-#: src/components/peg_outcomes.rs:1119
+#: src/components/peg_outcomes.rs:1116
 msgid "Show fewer"
 msgstr "Mostra'n menys"
 
-#: src/components/peg_outcomes.rs:1119
+#: src/components/peg_outcomes.rs:1116
 msgid "Show all"
 msgstr "Mostra-ho tot"
 

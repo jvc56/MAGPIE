@@ -760,9 +760,16 @@ typedef struct PegPollSnapshot {
   // halving stage begins (via peg_poll_clear_entries). Lets status_peg build a
   // cross-depth merged display that always shows the best available result for
   // every candidate, even when the new stage has not yet finished any of them.
+  // peg_poll_read leaves out those the current stage has finished, whose old
+  // results no longer stand: they are in entries or in lower_entries.
   int n_baseline_entries;
   int baseline_fidelity;
   PegRankedCand baseline_entries[PEG_POLL_MAX_ENTRIES];
+  // The current stage's results, best first, for the baseline candidates that
+  // it has finished but that rank below its top PEG_POLL_MAX_ENTRIES, and so
+  // are not in entries. Filled by peg_poll_read.
+  int n_lower_entries;
+  PegRankedCand lower_entries[PEG_POLL_MAX_ENTRIES];
   // Index into stage_moves[] of the candidate currently being evaluated at the
   // current depth; -1 when none is in flight. eval_start_ns is the monotonic
   // timestamp when that evaluation began, used by the status display to show a

@@ -1024,7 +1024,7 @@ pub fn PegOutcomesView(
                                 if note {
                                     if let Some(start) = row.start.clone() {
                                         tr { key: "{row_index}-solve", class: "line-end-row",
-                                            td { colspan: "8", class: "step-play",
+                                            td { colspan: "8", class: "solve-note-cell",
                                                 SolveNote { solve: solve.clone(), start, lexicon: lexicon.clone() }
                                             }
                                         }
@@ -1056,11 +1056,13 @@ pub fn PegOutcomesView(
                                                     peg_line.set(Some(preview));
                                                 }
                                             };
-                                            let who = match through {
-                                                Some(_) if step.by_mover => mover.clone(),
-                                                Some(_) => opponent.clone(),
-                                                None => String::new(),
-                                            };
+                                            // The move's number, counting the play as 1, goes
+                                            // with who makes it, so that the line's moves
+                                            // stand under one another in the Play column.
+                                            let who = through.map_or_else(String::new, |through| {
+                                                let player = if step.by_mover { &mover } else { &opponent };
+                                                format!("{}. {player}", through + 1)
+                                            });
                                             let spread = step.spread.map(signed).unwrap_or_default();
                                             let step_value = signed(step.value);
                                             rsx! {
@@ -1091,12 +1093,7 @@ pub fn PegOutcomesView(
                                                     td {}
                                                     td {}
                                                     td { class: "muted small", "{who}" }
-                                                    td { class: "mono step-play",
-                                                        if let Some(through) = through {
-                                                            span { class: "muted step-number", "{through + 1}." }
-                                                        }
-                                                        {notation.move_text(&step.text)}
-                                                    }
+                                                    td { class: "mono", {notation.move_text(&step.text)} }
                                                     td { class: "num", if let Some(score) = step.score { "{score}" } }
                                                     td { class: "num", "{spread}" }
                                                     td { class: "num", "{step_value}" }

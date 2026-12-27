@@ -4983,18 +4983,9 @@ body.column-dragging * {
   background: var(--panel-hover);
 }
 
-/* A draw's line opened under it: indented under the draw, each move
-   after who makes it. */
-.peg-outcomes tr.step-row td.step-play,
-.peg-outcomes tr.line-end-row td.step-play {
+/* The note over a draw's line opened under it, indented under the draw. */
+.peg-outcomes tr.line-end-row td.solve-note-cell {
   padding-left: 30px;
-}
-
-.peg-outcomes .step-number {
-  display: inline-block;
-  min-width: 2.5ch;
-  margin-right: 0.6ch;
-  text-align: right;
 }
 
 .peg-outcomes-bar {

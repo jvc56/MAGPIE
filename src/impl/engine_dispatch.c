@@ -1352,6 +1352,34 @@ static void write_peg_row(StringBuilder *sb, const PegRankedCand *row,
   json_write_object_end(sb);
 }
 
+// Writes `count` ranked plays, all solved to `depth`, as elements of an array:
+// each a write_peg_row, after a comma unless it is the array's first
+// (*first_row).
+static void write_peg_rows(StringBuilder *sb, const PegRankedCand *rows,
+                           int count, int depth, const Config *config,
+                           const PegCandOutcomes *outcomes, int outcome_count,
+                           const MoveList *plain_moves, bool *first_row) {
+  for (int row_idx = 0; row_idx < count; row_idx++) {
+    if (!*first_row) {
+      string_builder_add_char(sb, ',');
+    }
+    *first_row = false;
+    write_peg_row(sb, &rows[row_idx], depth,
+                  game_get_board(config_get_game(config)), rack_on_turn(config),
+                  config_get_ld(config), outcomes, outcome_count, plain_moves);
+  }
+}
+
+// Whether any of `count` candidates was solved without finding its spread.
+static bool peg_any_spread_unknown(const PegRankedCand *rows, int count) {
+  for (int row_idx = 0; row_idx < count; row_idx++) {
+    if (rows[row_idx].spread_unknown) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Writes the pre-endgame solve's progress ("stage", "depth", "completed" and
 // "total" of the stage's plays, "done") and "plays", its ranking so far: the
 // current stage's, or the last stage's until the current one ranks any.
@@ -1378,18 +1406,17 @@ static void write_peg_plays(StringBuilder *sb, Config *config, double seconds,
   string_builder_add_string(sb, armed && snapshot->done ? "true" : "false");
   json_write_array_start(sb, "plays", first);
   if (armed) {
-    // The current stage's ranking, then the plays the last stage ranked that
-    // the current one has not reached or dropped, at the last stage's depth.
+    // The current stage's top plays, then those of the last stage's that it
+    // has solved but that rank below them, then those it has not reached or
+    // dropped, at the last stage's depth.
     const Game *game = config_get_game(config);
     // The draws' lines, for the estimates of plays solved with no spreads.
-    bool any_unknown = false;
-    for (int row_idx = 0; row_idx < snapshot->n_entries; row_idx++) {
-      any_unknown = any_unknown || snapshot->entries[row_idx].spread_unknown;
-    }
-    for (int row_idx = 0; row_idx < snapshot->n_baseline_entries; row_idx++) {
-      any_unknown =
-          any_unknown || snapshot->baseline_entries[row_idx].spread_unknown;
-    }
+    const bool any_unknown =
+        peg_any_spread_unknown(snapshot->entries, snapshot->n_entries) ||
+        peg_any_spread_unknown(snapshot->lower_entries,
+                               snapshot->n_lower_entries) ||
+        peg_any_spread_unknown(snapshot->baseline_entries,
+                               snapshot->n_baseline_entries);
     PegCandOutcomes *outcomes = NULL;
     int outcome_count = 0;
     if (any_unknown) {
@@ -1402,36 +1429,16 @@ static void write_peg_plays(StringBuilder *sb, Config *config, double seconds,
       plain_moves = move_list_create(MAGPIE_ENGINE_PLAIN_STATIC_MOVES);
       plain_static_generate(game, plain_game, plain_moves);
     }
-    int written = 0;
-    for (int row_idx = 0; row_idx < snapshot->n_entries; row_idx++) {
-      if (written++ > 0) {
-        string_builder_add_char(sb, ',');
-      }
-      write_peg_row(sb, &snapshot->entries[row_idx], snapshot->fidelity_plies,
-                    game_get_board(game), rack_on_turn(config),
-                    config_get_ld(config), outcomes, outcome_count,
-                    plain_moves);
-    }
-    for (int row_idx = 0; row_idx < snapshot->n_baseline_entries; row_idx++) {
-      const PegRankedCand *row = &snapshot->baseline_entries[row_idx];
-      bool listed = false;
-      for (int entry_idx = 0; entry_idx < snapshot->n_entries; entry_idx++) {
-        if (compare_moves_without_equity(&snapshot->entries[entry_idx].move,
-                                         &row->move, true) == -1) {
-          listed = true;
-          break;
-        }
-      }
-      if (listed) {
-        continue;
-      }
-      if (written++ > 0) {
-        string_builder_add_char(sb, ',');
-      }
-      write_peg_row(sb, row, snapshot->baseline_fidelity, game_get_board(game),
-                    rack_on_turn(config), config_get_ld(config), outcomes,
-                    outcome_count, plain_moves);
-    }
+    bool first_row = true;
+    write_peg_rows(sb, snapshot->entries, snapshot->n_entries,
+                   snapshot->fidelity_plies, config, outcomes, outcome_count,
+                   plain_moves, &first_row);
+    write_peg_rows(sb, snapshot->lower_entries, snapshot->n_lower_entries,
+                   snapshot->fidelity_plies, config, outcomes, outcome_count,
+                   plain_moves, &first_row);
+    write_peg_rows(sb, snapshot->baseline_entries, snapshot->n_baseline_entries,
+                   snapshot->baseline_fidelity, config, outcomes, outcome_count,
+                   plain_moves, &first_row);
     peg_cand_outcomes_destroy_array(outcomes, outcome_count);
     move_list_destroy(plain_moves);
     game_destroy(plain_game);
