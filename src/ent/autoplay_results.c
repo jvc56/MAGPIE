@@ -22,6 +22,7 @@
 #include "../util/string_util.h"
 #include "bag.h"
 #include "data_filepaths.h"
+#include "encoded_rack.h"
 #include "equity.h"
 #include "game.h"
 #include "inference_results.h"
@@ -1536,8 +1537,10 @@ typedef struct CapturedPlay {
   // to rank moves instead of equity or raw win percentage.
   bool has_blended_utility;
   double blended_utility;
-  // An endgame or PEG play's projected final spread and ranking depth.
+  // An endgame or PEG play's projected final spread, where the solve found
+  // one, and ranking depth.
   bool has_solver_stats;
+  bool spread_unknown;
   double mean_spread;
   int fidelity_plies;
   int num_plies;
@@ -1546,17 +1549,22 @@ typedef struct CapturedPlay {
 
 typedef struct CapturedLeave {
   char leave[CAPTURED_RACK_STRING_SIZE];
-  int draws;
+  uint64_t draws;
   double equity;
+  // Its part of the likelihood of every leave together, 0 to 1. Only for a
+  // weighted inference.
+  double share;
 } CapturedLeave;
 
 // What the opponent's leave was inferred to be before the position was
 // simmed: how many distinct leaves, how many drawn in all, their mean
-// equity, and the most drawn, most drawn first.
+// equity, and the most drawn, most drawn first, or the likeliest, likeliest
+// first, for an inference that weights its leaves.
 typedef struct CapturedInference {
   uint64_t num_leaves;
   uint64_t total_draws;
   double average_equity;
+  bool has_shares;
   int num_top_leaves;
   CapturedLeave top_leaves[AUTOPLAY_CAPTURED_INFERENCE_LEAVES];
 } CapturedInference;
@@ -1671,6 +1679,7 @@ static void captured_play_fill_common(CapturedPlay *play, const Move *move,
                                       const Game *game,
                                       const LetterDistribution *ld) {
   play->has_solver_stats = false;
+  play->spread_unknown = false;
   play->mean_spread = 0.0;
   play->fidelity_plies = 0;
   move_get_string(move, game_get_board(game), ld, false, play->move,
@@ -1744,6 +1753,7 @@ static void captured_play_fill_from_solver(CapturedPlay *play,
   play->has_win_percentage = ranked->has_win_percentage;
   play->win_percentage = ranked->win_percentage;
   play->has_solver_stats = true;
+  play->spread_unknown = ranked->spread_unknown;
   play->mean_spread = ranked->mean_spread;
   play->fidelity_plies = ranked->fidelity_plies;
 }
@@ -1772,12 +1782,36 @@ static void positions_data_commit_unless_held(Recorder *recorder) {
   }
 }
 
-// The leave-type figures, as the inference printer reports them: a previous
-// move that was an exchange totals its draws over whole racks, since each
-// listed leave stands for the racks it was kept from.
+// The leaves of an inferred exchange, each once, with all the draws and the
+// likelihood of the racks it was kept from.
+static void captured_inference_fill_exchange_leaves(
+    CapturedInference *captured, const InferenceResults *results,
+    const LetterDistribution *ld, const KLV *target_klv) {
+  InferredExchangeLeave leaves[AUTOPLAY_CAPTURED_INFERENCE_LEAVES];
+  captured->num_top_leaves = inference_results_get_exchange_leaves(
+      results, AUTOPLAY_CAPTURED_INFERENCE_LEAVES, leaves,
+      &captured->num_leaves);
+  Rack leave;
+  rack_set_dist_size(&leave, ld_get_size(ld));
+  for (int i = 0; i < captured->num_top_leaves; i++) {
+    CapturedLeave *top = &captured->top_leaves[i];
+    rack_decode(&leaves[i].leave, &leave);
+    rack_get_string(&leave, ld, false, top->leave, sizeof(top->leave));
+    top->draws = leaves[i].draws;
+    top->equity = equity_to_double(klv_get_leave_value(target_klv, &leave));
+    top->share = captured->has_shares ? leaves[i].probability : 0.0;
+  }
+}
+
+// The leave-type figures, as the inference printer reports them, but that a
+// previous move that was an exchange has each leave once: the printer lists
+// the tiles thrown back beside each. Its draws total whole racks, since each
+// listed leave stands for the racks it was kept from. target_klv has the leave
+// values of the player whose leave was inferred.
 static void captured_inference_fill(CapturedInference *captured,
                                     InferenceResults *results,
-                                    const LetterDistribution *ld) {
+                                    const LetterDistribution *ld,
+                                    const KLV *target_klv) {
   const Stat *leaves =
       inference_results_get_equity_values(results, INFERENCE_TYPE_LEAVE);
   captured->num_leaves = stat_get_num_unique_samples(leaves);
@@ -1788,6 +1822,12 @@ static void captured_inference_fill(CapturedInference *captured,
       stat_get_num_samples(inference_results_get_equity_values(
           results, is_exchange ? INFERENCE_TYPE_RACK : INFERENCE_TYPE_LEAVE));
   captured->num_top_leaves = 0;
+  const double total_weight = stat_get_total_weight(leaves);
+  captured->has_shares = stat_has_weights(leaves) && total_weight > 0.0;
+  if (is_exchange) {
+    captured_inference_fill_exchange_leaves(captured, results, ld, target_klv);
+    return;
+  }
   const LeaveRackList *list = inference_results_get_leave_rack_list(results);
   if (!list) {
     return;
@@ -1803,8 +1843,11 @@ static void captured_inference_fill(CapturedInference *captured,
     CapturedLeave *top = &captured->top_leaves[i];
     leave_rack_get_leave(leave_rack, &leave);
     rack_get_string(&leave, ld, false, top->leave, sizeof(top->leave));
-    top->draws = leave_rack_get_draws(leave_rack);
+    top->draws = (uint64_t)leave_rack_get_draws(leave_rack);
     top->equity = equity_to_double(leave_rack_get_equity(leave_rack));
+    top->share = captured->has_shares
+                     ? leave_rack_get_weight(leave_rack) / total_weight
+                     : 0.0;
   }
   captured->num_top_leaves = count;
 }
@@ -1902,8 +1945,9 @@ void positions_data_add_move(Recorder *recorder, const RecorderArgs *args) {
     }
     if (args->inference_results) {
       position->has_inference = true;
-      captured_inference_fill(&position->inference, args->inference_results,
-                              ld);
+      captured_inference_fill(
+          &position->inference, args->inference_results, ld,
+          player_get_klv(game_get_player(game, 1 - player_on_turn)));
     }
   } else {
     for (int i = 0; i < position->num_stored_plays; i++) {
@@ -1931,8 +1975,10 @@ static void write_captured_play(StringBuilder *sb, const CapturedPlay *play) {
                             play->blended_utility, &first);
   }
   if (play->has_solver_stats) {
-    json_write_double_field(sb, CONTRIBUTE_KEY_MEAN_SPREAD, play->mean_spread,
-                            &first);
+    if (!play->spread_unknown) {
+      json_write_double_field(sb, CONTRIBUTE_KEY_MEAN_SPREAD, play->mean_spread,
+                              &first);
+    }
     json_write_int_field(sb, CONTRIBUTE_KEY_FIDELITY_PLIES,
                          play->fidelity_plies, &first);
   }
@@ -2073,9 +2119,14 @@ static void write_captured_position(StringBuilder *sb,
       json_write_string_field(sb, CONTRIBUTE_KEY_LEAVE,
                               inference->top_leaves[i].leave, &leave_first);
       json_write_int_field(sb, CONTRIBUTE_KEY_DRAWS,
-                           inference->top_leaves[i].draws, &leave_first);
+                           (int64_t)inference->top_leaves[i].draws,
+                           &leave_first);
       json_write_double_field(sb, CONTRIBUTE_KEY_EQUITY,
                               inference->top_leaves[i].equity, &leave_first);
+      if (inference->has_shares) {
+        json_write_double_field(sb, CONTRIBUTE_KEY_SHARE,
+                                inference->top_leaves[i].share, &leave_first);
+      }
       json_write_object_end(sb);
     }
     json_write_array_end(sb);

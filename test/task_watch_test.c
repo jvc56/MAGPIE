@@ -30,6 +30,20 @@
   "\"use_wordmap\": false, \"use_rit\": false, \"use_wit\": false, "           \
   "\"endgame_plies\": 0, \"peg_max_bag\": 0}"
 
+// A small budget: the game is what's looked at, not how well it is played.
+#define WATCHED_PLAY_CHOOSER                                                   \
+  "{\"lexicon\": \"CSW21\", \"leaves\": \"CSW21\", "                           \
+  "\"win_pct_model\": \"winpct_english\", \"utility_w_winpct\": 1.0, "         \
+  "\"utility_w_spread\": 0.3, \"utility_spread_scale\": 100.0, "               \
+  "\"inference_margin\": 5.0, "                                                \
+  "\"recorder_type\": \"best\", \"sort_strategy\": \"equity\", "               \
+  "\"num_plies\": 0, \"num_plays\": 100, \"num_plies_recorded\": 2, "          \
+  "\"num_plays_recorded\": 5, \"movegens_per_move\": 200, "                    \
+  "\"movegen_margin\": 5.0, "                                                  \
+  "\"use_wordmap\": false, \"use_rit\": false, \"use_wit\": false, "           \
+  "\"endgame_plies\": 0, \"peg_max_bag\": 0, "                                 \
+  "\"play_chooser\": {\"book\": null}}"
+
 #define WATCHED_GAMES(job_type, num_games)                                     \
   "{\"job_type\": \"" job_type "\", \"variant\": \"classic\", "                \
   "\"letter_distribution\": \"english\", "                                     \
@@ -237,10 +251,41 @@ static void test_an_opening_rack_is_followed(void) {
   task_watch_destroy(watch);
 }
 
+// A game's players are told as they play: PlayChooser, whose own number of
+// plies is 0, isn't taken for a static player.
+static void test_a_play_chooser_is_told_from_a_static_player(void) {
+  const char *request =
+      "{\"job_type\": \"games\", \"variant\": \"classic\", "
+      "\"letter_distribution\": \"english\", "
+      "\"board_layout\": \"standard15\", \"seed\": \"23\", "
+      "\"num_games\": 1, \"capture_positions\": true, "
+      "\"capture_first_divergence\": false, \"bingo_bonus\": 50, "
+      "\"sim_cutoff\": 0.005, \"autoplay_static_bag\": 0, "
+      "\"player1\": " WATCHED_PLAY_CHOOSER ", "
+      "\"player2\": " WATCHED_PLAYER("best") "}";
+  TaskWatch *watch = task_watch_create();
+  task_watch_want_next(watch, 0);
+  char *result = run_task(watch, "games", request, 1);
+  const JsonValue *state = watch_state(watch);
+  const JsonValue *games =
+      json_object_get(json_object_get(state, "follow"), "games");
+  assert(json_array_length(games) == 1);
+  const char *gcg = json_get_string_or_null(json_array_get(games, 0), "gcg");
+  assert(has_substring(gcg, " p1 P1 PlayChooser\n"));
+  assert(has_substring(gcg, " p2 P2 static\n"));
+  Config *config = config_create_default_test();
+  assert_gcg_is_a_finished_game(config, gcg);
+  config_destroy(config);
+  json_destroy(state);
+  free(result);
+  task_watch_destroy(watch);
+}
+
 void test_task_watch(void) {
   assert_follows_games("games", WATCHED_GAMES("games", "4"), 1, 1);
   assert_follows_games("game_pairs", WATCHED_GAMES("game_pairs", "3"), 2, 1);
   assert_follows_games("games", WATCHED_GAMES("games", "20"), 1, 3);
   assert_follows_games("game_pairs", WATCHED_GAMES("game_pairs", "9"), 2, 3);
   test_an_opening_rack_is_followed();
+  test_a_play_chooser_is_told_from_a_static_player();
 }

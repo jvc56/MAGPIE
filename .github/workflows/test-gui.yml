@@ -101,6 +101,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-apple-darwin
 
       - uses: actions/cache@v4
         with:
@@ -126,6 +127,14 @@ jobs:
 
       - name: The contract suite
         run: cd api && cargo test --release -p contract-tests
+
+      # The released app runs on Intel Macs too (release-gui.yml), and that
+      # half needs a library the other doesn't (magpie-sys's build.rs).
+      # Linked, not run.
+      - name: The engine links for Intel Macs
+        env:
+          CC_x86_64_apple_darwin: xcrun clang -arch x86_64
+        run: cd api && cargo test -p contract-tests --no-run --target x86_64-apple-darwin
 
   # The contract suite on Windows: cross-built on Linux with the pinned
   # llvm-mingw, as the app and the command line are (D9), and run on a
