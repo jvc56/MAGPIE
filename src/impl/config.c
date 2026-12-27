@@ -7919,10 +7919,11 @@ static Game *config_game_before_opponent_move(Config *config,
 // Reads the seconds of the choose command's untimed searches into the strategy:
 // one number for all, or a sim's, a pre-endgame solve's and an endgame solve's,
 // separated by commas.
-// cppcheck-suppress constParameterPointer
-static void config_load_choose_seconds(const Config *config,
-                                       PlayChooserStrategy *strategy,
-                                       ErrorStack *error_stack) {
+static void
+config_load_choose_seconds(const Config *config,
+                           // cppcheck-suppress constParameterPointer
+                           PlayChooserStrategy *strategy,
+                           ErrorStack *error_stack) {
   StringSplitter *values = split_string(
       config_get_parg_value(config, ARG_TOKEN_CHOOSE, 0), ',', false);
   const int num_values = string_splitter_get_number_of_items(values);

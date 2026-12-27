@@ -31,6 +31,8 @@ pub struct EngineHandshake {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
+// Each is made, written and dropped, one at a time.
+#[allow(clippy::large_enum_variant)]
 pub enum Request {
     Hello,
     #[serde(rename_all = "camelCase")]

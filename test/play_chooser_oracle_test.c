@@ -956,7 +956,7 @@ static bool pco_is_close(PcoSim *sim, const PcoPosition *position,
 
 // Has an arm's chooser take part in the turns before the position, as one that
 // played the whole game would have.
-static void pco_tell_past(PlayChooser *chooser, PcoPosition *position,
+static void pco_tell_past(PlayChooser *chooser, const PcoPosition *position,
                           ErrorStack *error_stack) {
   play_chooser_start_new_game(chooser);
   for (int turn_idx = 0; turn_idx < position->num_turns; turn_idx++) {

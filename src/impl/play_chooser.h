@@ -508,7 +508,8 @@ void play_chooser_set_game_history(PlayChooser *play_chooser,
 // sim, and no more: infers from it as a move in game would, within the same
 // limits, and carries the result over. For a chooser that takes over a game
 // underway, once for each of its turns gone by, in order.
-void play_chooser_infer_without_choosing(PlayChooser *play_chooser, Game *game,
+void play_chooser_infer_without_choosing(PlayChooser *play_chooser,
+                                         const Game *game,
                                          ErrorStack *error_stack);
 
 // Forgets what the chooser carried over from the opponent's plays. A chooser

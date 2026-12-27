@@ -2844,7 +2844,8 @@ void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
   play_chooser_finish_turn(play_chooser, game, inferred);
 }
 
-void play_chooser_infer_without_choosing(PlayChooser *play_chooser, Game *game,
+void play_chooser_infer_without_choosing(PlayChooser *play_chooser,
+                                         const Game *game,
                                          ErrorStack *error_stack) {
   const PlayChooserStrategy *strategy = &play_chooser->strategy;
   play_chooser->report = (PlayChooserReport){0};

@@ -1743,7 +1743,7 @@ static void test_pool_shift_exact_made_up(void) {
 // The equity a move of the config's game gets as a move of its history.
 static Equity get_history_move_equity(const Config *config,
                                       const char *move_string) {
-  Game *game = config_get_game(config);
+  const Game *game = config_get_game(config);
   const int player_index = game_get_player_on_turn_index(game);
   const Player *player = game_get_player(game, player_index);
   const PoolShiftTable *table = player_get_pool_shift_table(player);
