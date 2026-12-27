@@ -660,7 +660,7 @@ hij kan hebben gehad waarvoor zijn zet een redelijke keuze was.
 - Simulaties gebruiken de inschatting om de plankjes van de tegenstander
   te trekken, dus een goede inschatting maakt simulaties nauwkeuriger.
 - **Schat in met het belief-netwerk** (Instellingen ▸ Inschatting, of de
-  schakelaar **Belief-netwerk** van het tabblad; eerst uit) schat met
+  schakelaar **Belief-netwerk** van het tabblad; eerst aan) schat met
   Zeroberry's belief-netwerk, een C-port van het netwerk van int3/zeroberry door
   Jez Ng (gewichten MIT), in plaats van met MAGPIE's eigen inschatting. De
   gewichten, van NWL23, komen mee met de gegevens van een Engelse woordenlijst;

@@ -637,7 +637,7 @@ mieć, dla którego jego ruch był rozsądnym wyborem.
 - Symulacje używają wnioskowania do losowania stojaków przeciwnika, więc
   dobre wnioskowanie zwiększa dokładność symulacji.
 - **Wnioskuj siecią przekonań** (Ustawienia ▸ Wnioskowanie albo przełącznik
-  **Sieć przekonań** na karcie; początkowo wyłączone) zgaduje siecią przekonań
+  **Sieć przekonań** na karcie; początkowo włączone) zgaduje siecią przekonań
   Zeroberry, portem w C sieci int3/zeroberry autorstwa Jeza Nga (wagi na
   licencji MIT), zamiast własnym wnioskowaniem MAGPIE. Jej wagi, z NWL23,
   przychodzą z danymi angielskiego słownika; w partii bez nich pole jest

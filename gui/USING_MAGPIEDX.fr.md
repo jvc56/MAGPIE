@@ -652,7 +652,7 @@ lesquels son coup était un choix raisonnable.
 - Les simulations utilisent l'inférence pour faire les tirages de
   l'adversaire : une bonne inférence rend donc les simulations plus précises.
 - **Inférer avec le réseau de croyances** (Paramètres ▸ Inférence, ou
-  l'interrupteur **Réseau de croyances** de l'onglet ; désactivé au départ)
+  l'interrupteur **Réseau de croyances** de l'onglet ; activé au départ)
   estime avec le réseau de croyances de Zeroberry, un portage en C du réseau
   d'int3/zeroberry par Jez Ng (poids sous licence MIT), au lieu de l'inférence
   propre de MAGPIE. Ses poids, issus de NWL23, viennent avec les données d'un

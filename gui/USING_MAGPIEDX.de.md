@@ -672,7 +672,7 @@ gehabt haben könnte und für das sein Zug eine vernünftige Wahl war.
 - Simulationen ziehen die Bänkchen des Gegners anhand des Rückschlusses,
   ein guter Rückschluss macht Simulationen also genauer.
 - **Rückschluss mit dem Belief-Netz** (Einstellungen ▸ Rückschluss oder der
-  Schalter **Belief-Netz** des Tabs; anfangs aus) schätzt mit Zeroberrys
+  Schalter **Belief-Netz** des Tabs; anfangs ein) schätzt mit Zeroberrys
   Belief-Netz, einer C-Portierung des Netzes von int3/zeroberry von Jez Ng
   (Gewichte unter MIT-Lizenz), statt mit MAGPIEs eigenem Rückschluss. Seine
   Gewichte, aus NWL23, kommen mit den Daten einer englischen Wortliste; in einer

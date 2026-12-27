@@ -670,7 +670,7 @@ tenir per als quals la seva jugada era una elecció raonable.
   contrincant, així que una bona deducció fa les simulacions més
   precises.
 - **Dedueix amb la xarxa de creences** (Configuració ▸ Deducció, o l'interruptor
-  **Xarxa de creences** de la pestanya; desactivat d'entrada) estima amb la
+  **Xarxa de creences** de la pestanya; activat d'entrada) estima amb la
   xarxa de creences de Zeroberry, una versió en C de la xarxa d'int3/zeroberry
   de Jez Ng (pesos amb llicència MIT), en lloc de la deducció pròpia de MAGPIE.
   Els pesos, de NWL23, arriben amb les dades d'un diccionari anglès; en una

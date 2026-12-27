@@ -585,7 +585,7 @@ play was a reasonable choice.
 - Sims use the inference to draw the opponent's racks, so inferring well
   makes sims more accurate.
 - **Infer with the belief network** (Settings ▸ Inference, or the tab's **Belief
-  network** switch; off at first) guesses with Zeroberry's belief network, a C
+  network** switch; on at first) guesses with Zeroberry's belief network, a C
   port of int3/zeroberry's network by Jez Ng (weights MIT), instead of MAGPIE's
   own inference. Its weights, from NWL23, come with an English lexicon's data;
   in a game without them the box is greyed out and says why. A label beside the
