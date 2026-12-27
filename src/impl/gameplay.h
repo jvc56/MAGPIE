@@ -103,7 +103,7 @@ typedef bool (*GameHistoryCallback)(const GameHistory *game_history,
 // game. Its equity leaves out the pool shift for a history that ignores it
 // (game_history_set_ignores_pool_shift).
 ValidatedMoves *game_history_validate_move(const GameHistory *game_history,
-                                           Game *game, int player_index,
+                                           const Game *game, int player_index,
                                            const char *move_string,
                                            bool allow_phonies,
                                            ErrorStack *error_stack);

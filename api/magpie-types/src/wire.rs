@@ -6,8 +6,8 @@
 //! Over a pipe (the desktop engine process), each message is one line.
 
 use crate::analysis::{
-    AnalysisEvent, AnalysisResult, AnalysisSnapshot, ChallengeVerdict, ChooseReport, ChosenMove, EndgameLine,
-    EndgameStatus, Inference, PegPlay, PegStatus, PegWorking, SimPlay,
+    AnalysisEvent, AnalysisResult, AnalysisSnapshot, ChallengeVerdict, ChooseReport, ChosenMove,
+    EndgameLine, EndgameStatus, Inference, PegPlay, PegStatus, PegWorking, SimPlay,
 };
 use crate::error::EngineError;
 use crate::game::{GameRecord, GameUpdate, PositionSnapshot};

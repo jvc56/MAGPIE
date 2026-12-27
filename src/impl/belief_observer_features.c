@@ -27,11 +27,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-static_assert(OBSERVER_SQUARES == BELIEF_SQUARES &&
-                  OBSERVER_TILES == BELIEF_TILES &&
-                  OBSERVER_MOVE_TILES == BELIEF_BOARD_DIM,
+static_assert((int)OBSERVER_SQUARES == (int)BELIEF_SQUARES &&
+                  (int)OBSERVER_TILES == (int)BELIEF_TILES &&
+                  (int)OBSERVER_MOVE_TILES == (int)BELIEF_BOARD_DIM,
               "the two networks read the same board and tiles");
-static_assert(BELIEF_OBSERVER_CF <= BELIEF_MAX_CF,
+static_assert((int)BELIEF_OBSERVER_CF <= (int)BELIEF_MAX_CF,
               "the observer network's features fit the belief network's input");
 
 enum {

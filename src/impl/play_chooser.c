@@ -39,6 +39,7 @@
 #include "../ent/stats.h"
 #include "../ent/thread_control.h"
 #include "../ent/transposition_table.h"
+#include "../ent/validated_move.h"
 #include "../ent/win_pct.h"
 #include "../ent/words.h"
 #include "../str/move_string.h"
@@ -223,8 +224,9 @@ static const double PLAY_CHOOSER_DEFAULT_STOP_MARGIN = 0.0025;
 // than this, or all lose less often.
 enum { PLAY_CHOOSER_DECIDED_PLAYS = 15 };
 static const double PLAY_CHOOSER_DECIDED_WIN_PCT = 0.01;
-// The clock rules of -pcoverrun and -pcsave: the best of those tried in step 8 of
-// docs/play-chooser-plan.md. They gained nothing, so both are off by default.
+// The clock rules of -pcoverrun and -pcsave: the best of those tried in step 8
+// of docs/play-chooser-plan.md. They gained nothing, so both are off by
+// default.
 static const double PLAY_CHOOSER_OVERRUN_SLICES = 3.0;
 static const double PLAY_CHOOSER_SIM_HARD_Z = 1.0;
 static const double PLAY_CHOOSER_LATE_SIM_WEIGHT = 1.5;
@@ -883,10 +885,9 @@ static ThreadControl *
 play_chooser_thread_control_create(const PlayChooserStrategy *strategy) {
   ThreadControl *thread_control = thread_control_create();
   thread_control_set_status(thread_control, THREAD_CONTROL_STATUS_STARTED);
-  thread_control_set_parent(thread_control,
-                            strategy->thread_control != NULL
-                                ? strategy->thread_control
-                                : strategy->run_thread_control);
+  thread_control_set_parent(thread_control, strategy->thread_control != NULL
+                                                ? strategy->thread_control
+                                                : strategy->run_thread_control);
   return thread_control;
 }
 
@@ -1057,8 +1058,8 @@ static double play_chooser_predict_catch_up_seconds(const InferenceArgs *args,
   const int target_event_index =
       game_history_get_most_recent_move_event_index(game_history);
   int event_indexes[MAX_GAME_EVENTS];
-  int events_left = inference_get_events_to_catch_up(args, target_event_index,
-                                                     event_indexes);
+  int events_left =
+      inference_get_events_to_catch_up(args, target_event_index, event_indexes);
   double seconds = 0.0;
   // From the last event back, the bag gets back what each play drew from it.
   int bag_after = bag_letters;
@@ -1070,8 +1071,7 @@ static double play_chooser_predict_catch_up_seconds(const InferenceArgs *args,
     if (!is_missing && !is_placement) {
       continue;
     }
-    const Move *move =
-        validated_moves_get_move(game_event_get_vms(event), 0);
+    const Move *move = validated_moves_get_move(game_event_get_vms(event), 0);
     if (is_missing) {
       seconds += play_chooser_predict_inference_seconds(move, bag_after,
                                                         args->num_threads);
@@ -1155,9 +1155,10 @@ static bool play_chooser_infer_previous_move(PlayChooser *play_chooser,
       play_chooser_predict_catch_up_seconds(args, bag_letters) +
               play_chooser_predict_inference_seconds(previous_move, bag_letters,
                                                      num_threads) >
-          share * play_chooser_get_sim_thread_seconds(
-                      strategy, bag_letters, budget_seconds,
-                      gen_get_movegen_budget()) /
+          share *
+              play_chooser_get_sim_thread_seconds(strategy, bag_letters,
+                                                  budget_seconds,
+                                                  gen_get_movegen_budget()) /
               (double)num_threads) {
     args->carry = NULL;
   }
@@ -1710,8 +1711,8 @@ static void play_chooser_write_inference_json(StringBuilder *log_sb,
 
 // Infers from the opponent's play as a sim with budget_seconds would before it
 // starts, and reports it. Returns whether the inference is one to sim with.
-static bool play_chooser_infer_for_sim(PlayChooser *play_chooser, Game *game,
-                                       double budget_seconds,
+static bool play_chooser_infer_for_sim(PlayChooser *play_chooser,
+                                       const Game *game, double budget_seconds,
                                        double slice_thread_seconds,
                                        ThreadControl *thread_control,
                                        ErrorStack *error_stack) {
@@ -1910,9 +1911,8 @@ static bool play_chooser_run_sim(PlayChooser *play_chooser, Game *game,
   sim_args_fill(
       sim_size.plies, move_list, num_candidates,
       // The networks' guess holds the known tiles.
-      report->used_belief ? NULL : known_opponent_rack,
-      strategy->win_pcts, play_chooser->inference_results, thread_control, game,
-      sim_with_inference,
+      report->used_belief ? NULL : known_opponent_rack, strategy->win_pcts,
+      play_chooser->inference_results, thread_control, game, sim_with_inference,
       /*use_heat_map=*/false, num_threads,
       /*print_interval=*/0,
       /*max_num_display_plays=*/num_candidates,
@@ -2522,9 +2522,9 @@ play_chooser_get_peg_thread_seconds(const PlayChooserStrategy *strategy,
   const uint64_t movegens_left =
       movegen_budget_get_left(gen_get_movegen_budget());
   if (movegens_left != UINT64_MAX) {
-    thread_seconds = fmin(thread_seconds,
-                          (double)movegens_left /
-                              PLAY_CHOOSER_PEG_MOVEGENS_PER_THREAD_SECOND);
+    thread_seconds =
+        fmin(thread_seconds, (double)movegens_left /
+                                 PLAY_CHOOSER_PEG_MOVEGENS_PER_THREAD_SECOND);
   }
   return thread_seconds;
 }
@@ -2541,8 +2541,8 @@ play_chooser_get_peg_thread_seconds(const PlayChooserStrategy *strategy,
 static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
                                  double budget_seconds, double overrun_seconds,
                                  int num_threads, bool greedy_only,
-                                 bool use_belief, Move *out_move, double *out_value,
-                                 ErrorStack *error_stack) {
+                                 bool use_belief, Move *out_move,
+                                 double *out_value, ErrorStack *error_stack) {
   if (!play_chooser_bag_suits_peg(game)) {
     return false;
   }
@@ -2580,8 +2580,8 @@ static bool play_chooser_run_peg(PlayChooser *play_chooser, const Game *game,
           peg_compute_bag_size(game),
           play_chooser_get_peg_thread_seconds(strategy, peg_budget_seconds));
   const bool nested =
-      !greedy_only && (strategy->peg_nested ||
-                       (strategy->peg_nested_auto && nesting_helps));
+      !greedy_only &&
+      (strategy->peg_nested || (strategy->peg_nested_auto && nesting_helps));
   const bool first_win =
       !greedy_only && (strategy->peg_first_win ||
                        (strategy->peg_first_win_auto && nesting_helps));
@@ -2976,12 +2976,11 @@ play_chooser_evaluate_position(PlayChooser *play_chooser, Game *game,
     // Greedy pre-endgame seed: a bounded, deterministic score+win utility over
     // the full scenario field.
     double branch_utility = 0.0;
-    if (!play_chooser_run_peg(play_chooser, game, budget_seconds,
-                              /*overrun_seconds=*/0.0,
-                              play_chooser_get_num_threads(strategy),
-                              /*greedy_only=*/true, /*use_belief=*/false,
-                              /*out_move=*/NULL, &branch_utility,
-                              error_stack)) {
+    if (!play_chooser_run_peg(
+            play_chooser, game, budget_seconds,
+            /*overrun_seconds=*/0.0, play_chooser_get_num_threads(strategy),
+            /*greedy_only=*/true, /*use_belief=*/false,
+            /*out_move=*/NULL, &branch_utility, error_stack)) {
       return PLAY_CHOOSER_BRANCH_INVALID;
     }
     return play_chooser_branch_value(branch_utility);

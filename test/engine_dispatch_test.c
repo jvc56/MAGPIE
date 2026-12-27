@@ -1340,10 +1340,10 @@ static void test_engine_choose_and_challenge(MagpieEngine *engine) {
     log_fatal("a phony worth keeping was challenged: %s", finished);
   }
   free(finished);
-  char *comes_off = first_turn_request(
-      68, "challenge", "AEIRSTZ",
-      "\"move\":\"8b ZIRTAES\",\"opponentRack\":\"CDLNOUV\","
-      "\"clockUsed\":140,\"clockTotal\":180");
+  char *comes_off =
+      first_turn_request(68, "challenge", "AEIRSTZ",
+                         "\"move\":\"8b ZIRTAES\",\"opponentRack\":\"CDLNOUV\","
+                         "\"clockUsed\":140,\"clockTotal\":180");
   finished = run_to_finished(engine, comes_off, 68);
   free(comes_off);
   if (!has_substring(finished, "\"phony\":true,\"challenge\":true")) {
@@ -1351,10 +1351,10 @@ static void test_engine_choose_and_challenge(MagpieEngine *engine) {
   }
   free(finished);
   // With its clock all but out, it spends none of it weighing one.
-  char *no_time = first_turn_request(
-      69, "challenge", "??AEINS",
-      "\"move\":\"8g vvS\",\"opponentRack\":\"AEINRST\","
-      "\"clockUsed\":179.9,\"clockTotal\":180");
+  char *no_time =
+      first_turn_request(69, "challenge", "??AEINS",
+                         "\"move\":\"8g vvS\",\"opponentRack\":\"AEINRST\","
+                         "\"clockUsed\":179.9,\"clockTotal\":180");
   finished = run_to_finished(engine, no_time, 69);
   free(no_time);
   if (!has_substring(finished, "\"phony\":true,\"challenge\":true")) {

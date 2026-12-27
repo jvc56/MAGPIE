@@ -59,8 +59,8 @@ structures. See [Acknowledgements](#acknowledgements).
 ## Installing MAGPIE
 
 Ready-made executables are published for Windows, macOS and Linux on the
-[Releases](https://github.com/jvc56/MAGPIE/releases) page. They need nothing
-else installed and download MAGPIE's data (about 195 MB) on first run.
+[Releases](https://github.com/jvc56/MAGPIE/releases/latest) page. They need nothing
+else installed and download MAGPIE's data (about 450 MB) on first run.
 
 **Building from source gives the best performance.** The published
 executables are built for a fixed, widely supported instruction set so that
@@ -77,7 +77,7 @@ Windows 10 (version 1903 or later) and Windows 11, on x64 or ARM, run MAGPIE
 either installed or as a single `.exe` with nothing else to install.
 
 **To install it**, download `magpie-<version>-windows-setup.exe` from the
-[Releases](https://github.com/jvc56/MAGPIE/releases) page and run it. Like the
+[Releases](https://github.com/jvc56/MAGPIE/releases/latest) page and run it. Like the
 executables, it is not code-signed, so Windows shows **Windows protected your
 PC**: click **More info**, then **Run anyway**. It installs MAGPIE for you
 alone, with no administrator needed, and picks the x64 or ARM build for your PC.
@@ -89,7 +89,7 @@ it finds the data there wherever you start it from afterwards. Uninstall it from
 
 **To run it without installing:**
 
-1. From the [Releases](https://github.com/jvc56/MAGPIE/releases) page, download
+1. From the [Releases](https://github.com/jvc56/MAGPIE/releases/latest) page, download
    `magpie-<version>-windows-x64.exe` (most PCs) or
    `magpie-<version>-windows-arm64.exe` (Windows on ARM, such as Snapdragon
    laptops), and put it in its own folder.
@@ -113,7 +113,7 @@ MAGPIE downloads its data into `~/.magpie/data` and finds it there regardless
 of which folder it starts in.
 
 **To install it**, download `magpie-<version>-macos.pkg` from the
-[Releases](https://github.com/jvc56/MAGPIE/releases) page and open it. The
+[Releases](https://github.com/jvc56/MAGPIE/releases/latest) page and open it. The
 installer is not signed or notarized, so macOS refuses to open it at first:
 close the warning, then click **Open Anyway** in **System Settings > Privacy &
 Security**. It puts `magpie` in `/usr/local/magpie` and links it into
@@ -122,7 +122,7 @@ run, MAGPIE offers to download its data into `~/.magpie/data`.
 
 **To run it without installing:**
 
-1. From the [Releases](https://github.com/jvc56/MAGPIE/releases) page,
+1. From the [Releases](https://github.com/jvc56/MAGPIE/releases/latest) page,
    download `magpie-<version>-macos-universal.zip` and open it. It unzips to a
    folder holding `magpie`. Move the folder wherever you like, say your home
    folder.
@@ -150,7 +150,7 @@ delete the data.
 Linux on x86_64 or arm64, with glibc 2.35 or later (Ubuntu 22.04, Debian 12,
 Fedora 36 and newer), runs MAGPIE as one executable without building it.
 
-1. From the [Releases](https://github.com/jvc56/MAGPIE/releases) page,
+1. From the [Releases](https://github.com/jvc56/MAGPIE/releases/latest) page,
    download `magpie-<version>-linux-x64.tar.gz` (most PCs) or
    `magpie-<version>-linux-arm64.tar.gz` (ARM, such as a Raspberry Pi 4 or 5 on
    a 64-bit system), and unpack it with `tar -xzf`. It unpacks to a folder
@@ -192,7 +192,7 @@ A browser version of MAGPIE runs at
 ### Data on first run
 
 MAGPIE's data (lexica, leaves, board layouts, letter distributions and win
-percentage tables) is a separate download of about 345 MB, published as
+percentage tables) is a separate download of about 450 MB, published as
 [MAGPIE-DATA releases](https://github.com/jvc56/MAGPIE-DATA/releases). The
 released executables offer to download it on first run, and `data fetch`
 downloads the latest at any time, so a new edition of a lexicon arrives with

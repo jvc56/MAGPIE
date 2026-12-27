@@ -123,8 +123,8 @@ static const float *need(const ObserverNet *net, const char *name, int size,
   if (t == NULL || tensor_size(t) != size) {
     if (*error == NULL) {
       static char message[160];
-      snprintf(message, sizeof(message), "tensor %s is %s", name,
-               t == NULL ? "missing" : "the wrong size");
+      (void)snprintf(message, sizeof(message), "tensor %s is %s", name,
+                     t == NULL ? "missing" : "the wrong size");
       *error = message;
     }
     return NULL;
@@ -152,7 +152,7 @@ static const float *need_transposed(ObserverNet *net, const char *name, int out,
 
 static int config_value(const ObserverNet *net, const char *key, int fallback) {
   char name[64];
-  snprintf(name, sizeof(name), "cfg.%s", key);
+  (void)snprintf(name, sizeof(name), "cfg.%s", key);
   const Tensor *t = find(net, name);
   return t == NULL ? fallback : (int)lroundf(t->data[0]);
 }
@@ -320,10 +320,10 @@ ObserverNet *observer_net_load(const char *path, const char **error) {
   for (int i = 0; i < net->n_layers; i++) {
     Block *blk = &net->block[i];
 #define GET(field, suffix, size)                                               \
-  snprintf(name, sizeof(name), "blocks.%d.%s", i, suffix);                     \
+  (void)snprintf(name, sizeof(name), "blocks.%d.%s", i, suffix);               \
   blk->field = need(net, name, size, error)
 #define GET_T(field, suffix, out, in)                                          \
-  snprintf(name, sizeof(name), "blocks.%d.%s", i, suffix);                     \
+  (void)snprintf(name, sizeof(name), "blocks.%d.%s", i, suffix);               \
   blk->field = need_transposed(net, name, out, in, error)
     GET(ln1_w, "ln1.weight", d);
     GET(ln1_b, "ln1.bias", d);

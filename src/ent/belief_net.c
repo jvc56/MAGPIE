@@ -76,8 +76,8 @@ static const float *need(const BeliefNet *net, const char *name, int size,
   if (t == NULL || tensor_size(t) != size) {
     if (*error == NULL) {
       static char message[160];
-      snprintf(message, sizeof(message), "tensor %s is %s", name,
-               t == NULL ? "missing" : "the wrong size");
+      (void)snprintf(message, sizeof(message), "tensor %s is %s", name,
+                     t == NULL ? "missing" : "the wrong size");
       *error = message;
     }
     return NULL;
@@ -87,7 +87,7 @@ static const float *need(const BeliefNet *net, const char *name, int size,
 
 static int config_value(const BeliefNet *net, const char *key, int fallback) {
   char name[64];
-  snprintf(name, sizeof(name), "cfg.%s", key);
+  (void)snprintf(name, sizeof(name), "cfg.%s", key);
   const Tensor *t = find(net, name);
   if (t == NULL || t->data == NULL) {
     return fallback;
@@ -100,7 +100,8 @@ static void load_attn(const BeliefNet *net, const char *prefix, int layer,
                       int d, int d_ff, Attn *a, const char **error) {
   char name[128];
 #define GET(field, suffix, size)                                               \
-  snprintf(name, sizeof(name), "%s.layers.%d.%s", prefix, layer, suffix);      \
+  (void)snprintf(name, sizeof(name), "%s.layers.%d.%s", prefix, layer,         \
+                 suffix);                                                      \
   a->field = need(net, name, size, error)
   GET(in_w, "self_attn.in_proj_weight", 3 * d * d);
   GET(in_b, "self_attn.in_proj_bias", 3 * d);
@@ -267,7 +268,7 @@ BeliefNet *belief_net_load(const char *path, const char **error) {
   net->stem_gn_b = need(net, "board_stem.1.bias", db, error);
   for (int i = 0; i < net->n_blocks; i++) {
 #define GET(field, suffix, size)                                               \
-  snprintf(name, sizeof(name), "board_blocks.%d.%s", i, suffix);               \
+  (void)snprintf(name, sizeof(name), "board_blocks.%d.%s", i, suffix);         \
   net->block[i].field = need(net, name, size, error)
     GET(c1, "conv1.weight", db * db * 9);
     GET(g1w, "gn1.weight", db);

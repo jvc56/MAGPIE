@@ -65,8 +65,8 @@ becomes the real release:
 
 ## 0. Before you start (once)
 
-- [ ] **`gui-plan` has everything**: #1162 (merged on 27 December), the
-  commits not pushed yet, and this version of this guide.
+- [x] **`gui-plan` has everything**: #1161, #1162, and this version of this
+  guide.
 - [ ] **CI is green on the launch PR** (#1090, `gui-plan` into main),
   including **Test GUI** and **Deploy web**'s pull-request run (it builds
   and tests the web app without deploying it). On 26 December it failed on
@@ -91,48 +91,33 @@ becomes the real release:
   need. Without it their tests stop at "Failed to restore cache entry", and
   rerunning them doesn't help until it has run on the same branch or on
   main.
-- [ ] **The README sends people to the latest release**, not to the list of
-  all releases, where the beta comes first. Change the six "Releases" links
-  under Installing MAGPIE from
-  `https://github.com/jvc56/MAGPIE/releases` to
-  `https://github.com/jvc56/MAGPIE/releases/latest`, which skips
-  pre-releases.
-- [ ] **The web app's hosting exists.** It's on your AWS account, beside
+- [x] **The README sends people to the latest release**, which skips
+  pre-releases, not to the list of all releases, where the beta comes first.
+- [x] **The web app's hosting exists.** It's on your AWS account, beside
   magpie.birdtest.org and apart from birdtest itself: an S3 bucket behind
   CloudFront, the certificate, and magpiedx.birdtest.org's DNS records, all in
-  birdtest's `infra/magpiedx`.
-  1. Merge birdtest's `magpiedx-hosting` branch.
-  2. Make the GitHub environment that may deploy, limited to main. Do this
-     first: AWS trusts whatever runs in it.
-
-     ```bash
-     echo '{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}' \
-       | gh api -X PUT repos/jvc56/MAGPIE/environments/web --input -
-     gh api -X POST repos/jvc56/MAGPIE/environments/web/deployment-branch-policies \
-       -f name=main -f type=branch
-     ```
-
-  3. Create the hosting, following
-     [its README](https://github.com/jvc56/birdtest/blob/main/infra/magpiedx/README.md),
-     which ends by setting this repository's three variables: `WEB_BUCKET`,
-     `WEB_DEPLOY_ROLE` and `WEB_KEY_VALUE_STORE`.
-
-  Then https://magpiedx.birdtest.org answers "MAGPIEdx is not published yet."
+  birdtest's
+  [`infra/magpiedx`](https://github.com/jvc56/birdtest/blob/main/infra/magpiedx/README.md).
+  Three repository variables say where to deploy: `WEB_BUCKET`,
+  `WEB_DEPLOY_ROLE` and `WEB_KEY_VALUE_STORE`. AWS trusts any job in this
+  repository's `web` environment (Settings ▸ Environments), so keep that
+  limited to main. Until the first deploy, https://magpiedx.birdtest.org
+  answers "MAGPIEdx is not published yet."
 - [x] **GitHub Pages is on for the download page:** Settings ▸ Pages ▸
   Build and deployment ▸ Source: **GitHub Actions**.
 - [x] **Immutable releases are off** (Settings ▸ General ▸ Releases). The
   Release GUI workflow adds its installers to a release after it's
   published, which immutable releases forbid.
-- [ ] **The data the app ships with is the release you want.**
+- [x] **The data the app ships with is the release you want.**
   `data-release.txt` names a MAGPIE-DATA release, and
   `gui/data-manifest.json` must be that release's `manifest.json`. The
   desktop installers carry that data, and the web app uses MAGPIE-DATA's
   latest release. Both are `data-20261226` now.
-- [ ] **The download sizes people are told are right.** `data-20261226` is
-  446 MB. The first-run question (`src/impl/exec.c`), `data fetch`'s help
-  (`src/impl/config.c`), the README, `scripts/release.py`'s notes, the
-  macOS installer's last page (`macos/resources/conclusion.html`) and the
-  download page still say 195, 340 or 345 MB.
+- [x] **The download sizes people are told are right**: about 450 MB for
+  `data-20261226`. They are in the first-run question (`src/impl/exec.c`),
+  `data fetch`'s help (`src/impl/config.c`), the README,
+  `scripts/release.py`'s notes, the macOS installer's last page
+  (`macos/resources/conclusion.html`) and the download page.
 - [ ] **Beta testers are lined up**, ideally covering Windows (x64, and
   ARM if anyone has one), macOS (Apple silicon and Intel) and Linux
   (Ubuntu or Debian).

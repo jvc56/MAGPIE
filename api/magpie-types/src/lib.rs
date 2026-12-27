@@ -17,11 +17,11 @@ pub mod wire;
 
 pub use analysis::{
     AnalysisEvent, AnalysisRequest, AnalysisResult, AnalysisSnapshot, BagMeasures, ChallengeParams,
-    ChallengeVerdict, ChooseClock, ChooseParams, ChooseReport, ChosenMove, EndgameLine, EndgameMove,
-    EndgameParams, EndgameStatus, EngineOptions, HeatMap, HeatMapPly, InferParams, Inference,
-    InferenceSource, InferenceSummary, InferredLeave, InferredTiles, LetterOdds, PegDrawProgress,
-    PegOutcome, PegOutcomes, PegParams, PegPlay, PegPlayProgress, PegStatus, PegWorking, PlyStat,
-    SimAdjustment, SimParams, SimPlay, SolvedLine,
+    ChallengeVerdict, ChooseClock, ChooseParams, ChooseReport, ChosenMove, EndgameLine,
+    EndgameMove, EndgameParams, EndgameStatus, EngineOptions, HeatMap, HeatMapPly, InferParams,
+    Inference, InferenceSource, InferenceSummary, InferredLeave, InferredTiles, LetterOdds,
+    PegDrawProgress, PegOutcome, PegOutcomes, PegParams, PegPlay, PegPlayProgress, PegStatus,
+    PegWorking, PlyStat, SimAdjustment, SimParams, SimPlay, SolvedLine,
 };
 pub use config::{EngineBudget, EngineConfig, PoolShift, TablePolicy};
 pub use data::{

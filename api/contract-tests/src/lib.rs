@@ -6,9 +6,9 @@
 
 use magpie_client::types::{
     move_key, read_shared_link, AnalysisEvent, AnalysisRequest, BoardLayout, Bonus,
-    ChallengeParams, ChallengeRule,
-    ChooseClock, ChooseParams, ChosenMove, EndgameParams, EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams,
-    InferenceSource, LayoutInfo, MoveKind, PegParams, ShareKind, SharedLink, SimParams,
+    ChallengeParams, ChallengeRule, ChooseClock, ChooseParams, ChosenMove, EndgameParams,
+    EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams, InferenceSource,
+    LayoutInfo, MoveKind, PegParams, ShareKind, SharedLink, SimParams,
 };
 use magpie_client::Engine;
 use std::future::Future;
@@ -608,11 +608,7 @@ fn bag_before(record: &GameRecord, at: usize) -> usize {
 
 /// The play chooser picks its search by the bag, gives it that search's
 /// time, says how it went, and follows the switches of the app's settings.
-pub async fn play_chooser_reports_its_search(
-    engine: &Engine,
-    platform: &impl Platform,
-    gcg: &str,
-) {
+pub async fn play_chooser_reports_its_search(engine: &Engine, platform: &impl Platform, gcg: &str) {
     let record = engine.import_gcg(gcg, "CSW21", None).await.unwrap();
     let find = |fits: &dyn Fn(usize) -> bool| {
         (1..record.event_count())

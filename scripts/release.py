@@ -333,7 +333,7 @@ MAGPIE {version} for Windows, macOS and Linux.
 
 - Single executable: {link("linux-x64.tar.gz", "x64")}, {link("linux-arm64.tar.gz", "ARM")}
 
-On first run, MAGPIE offers to download its data (about 340 MB). Opening books are a separate download: `data fetch book <lexicon>`.
+On first run, MAGPIE offers to download its data (about 450 MB). Opening books are a separate download: `data fetch book <lexicon>`.
 
 The files are not code-signed, so Windows and macOS ask you to confirm the first run. The README's Windows, macOS and Linux sections have the steps.
 """

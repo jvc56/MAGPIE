@@ -89,10 +89,7 @@ fn main() {
             println!(
                 "TURN game={game_seed} turn={at} player={player} bag={bag} used={used:.2} \
                  budget={:.2} left={:.2} move={:?} {:?}",
-                chosen.budget,
-                left[player],
-                chosen.mv.text,
-                chosen.report
+                chosen.budget, left[player], chosen.mv.text, chosen.report
             );
             left[player] += increment as f64;
             let play = GameAction::LiveMove {

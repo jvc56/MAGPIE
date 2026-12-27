@@ -117,7 +117,8 @@ void board_layout_write_json_list(StringBuilder *sb, const char *data_paths) {
 
 static bool board_layout_is_open(const BoardLayout *layout, int row, int col) {
   return row >= 0 && row < BOARD_DIM && col >= 0 && col < BOARD_DIM &&
-         !bonus_square_is_brick(board_layout_get_bonus_square(layout, row, col));
+         !bonus_square_is_brick(
+             board_layout_get_bonus_square(layout, row, col));
 }
 
 // Whether a word can be played on the start square: it isn't a brick, nor

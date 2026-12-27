@@ -1,7 +1,7 @@
 #include "board_layout_files_test.h"
 
 #include "../src/def/board_defs.h"
-#include "../src/ent/board_layout.h"
+#include "../src/def/cmd_api_defs.h"
 #include "../src/impl/engine_dispatch.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
@@ -67,8 +67,8 @@ static void assert_save(MagpieEngine *engine, const char *name,
 
 // Commits 8G QI on the layout `name` (or none), whose Q is on the start.
 static char *commit_request(const char *name) {
-  char *pragma =
-      name ? get_formatted_string("#board-layout %s\\n", name) : string_duplicate("");
+  char *pragma = name ? get_formatted_string("#board-layout %s\\n", name)
+                      : string_duplicate("");
   char *request = get_formatted_string(
       "{\"id\":2,\"type\":\"game\",\"action\":\"commit\",\"lexicon\":\"CSW21\","
       "\"eventIndex\":0,\"rack\":\"QIAAAAA\",\"move\":\"8G QI\",\"gcg\":"
@@ -80,6 +80,7 @@ static char *commit_request(const char *name) {
 }
 
 void test_board_layout_files(void) {
+  // NOLINTNEXTLINE(misc-redundant-expression)
   if (BOARD_DIM != DEFAULT_BOARD_DIM) {
     return;
   }

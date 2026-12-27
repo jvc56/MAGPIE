@@ -1141,8 +1141,7 @@ static inline bool bai_arm_is_close_to_astar(const BAISampleArgs *args,
                                              const double margin,
                                              const bool margin_for_all,
                                              const double z_threshold) {
-  return bai_arm_close_z(args, arm_index, margin, margin_for_all) >
-         z_threshold;
+  return bai_arm_close_z(args, arm_index, margin, margin_for_all) > z_threshold;
 }
 
 // Assumes the caller has locked the bai sync data mutex. The statistic for "arm
@@ -1337,24 +1336,22 @@ static inline void bai_record_check_while_locked(const BAISampleArgs *args) {
     if (arm_index == astar_index || arm_datum->is_dominated) {
       continue;
     }
-    check->least_lead_errors =
-        fmin(check->least_lead_errors,
-             (astar_arm_datum->mean - arm_datum->mean) /
-                 sqrt(astar_arm_datum->var /
-                          (double)astar_arm_datum->num_samples +
-                      arm_datum->var / (double)arm_datum->num_samples));
+    check->least_lead_errors = fmin(
+        check->least_lead_errors,
+        (astar_arm_datum->mean - arm_datum->mean) /
+            sqrt(astar_arm_datum->var / (double)astar_arm_datum->num_samples +
+                 arm_datum->var / (double)arm_datum->num_samples));
     const double arm_z = bai_arm_z(bai_sync_data, arm_index);
     for (int margin_idx = 0; margin_idx < BAI_RECORDER_NUM_MARGINS;
          margin_idx++) {
       const double margin = recorder->margins[margin_idx];
       const bool margin_for_all = margin > 0.0;
       const double out_z =
-          fmax(arm_z,
-               bai_arm_close_z(args, arm_index,
-                               margin_for_all
-                                   ? margin
-                                   : args->prune_options.similar_margin,
-                               margin_for_all));
+          fmax(arm_z, bai_arm_close_z(args, arm_index,
+                                      margin_for_all
+                                          ? margin
+                                          : args->prune_options.similar_margin,
+                                      margin_for_all));
       check->settled_z[margin_idx] = fmin(check->settled_z[margin_idx], out_z);
       for (int delta_idx = 0; delta_idx < BAI_RECORDER_NUM_DELTAS;
            delta_idx++) {

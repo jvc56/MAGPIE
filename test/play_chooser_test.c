@@ -6,6 +6,7 @@
 #include "../src/def/game_defs.h"
 #include "../src/def/game_history_defs.h"
 #include "../src/def/inference_defs.h"
+#include "../src/def/lamc_defs.h"
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
 #include "../src/def/peg_defs.h"
@@ -417,6 +418,7 @@ static void test_sim_plan_shares_the_slice(void) {
   // With 13 to 30 tiles in the bag a sim looks four plies deep from 2
   // thread-seconds, unless it values a branch of a challenge decision.
   strategy.sim_lamc_args.enabled = false;
+  // NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
   static const struct {
     int bag_letters;
     double seconds;
@@ -914,6 +916,7 @@ static void test_pre_endgame_nests_on_auto(void) {
   }
   Config *config = config_create_or_die(
       "set -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  // NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
   static const struct {
     const char *cgp;
     const char *options;
@@ -1056,8 +1059,7 @@ static void assert_same_search(const PlayChooserStrategy *left,
   assert(left->sim_census_rollout_auto == right->sim_census_rollout_auto);
   assert(left->use_book == right->use_book);
   assert(left->clock_rules.stop_early == right->clock_rules.stop_early);
-  assert(left->clock_rules.late_sims_stop ==
-         right->clock_rules.late_sims_stop);
+  assert(left->clock_rules.late_sims_stop == right->clock_rules.late_sims_stop);
   assert(left->clock_rules.stop_margin == right->clock_rules.stop_margin);
   assert(left->clock_rules.overrun_slices == right->clock_rules.overrun_slices);
   assert(left->clock_rules.late_sim_weight ==
@@ -3261,8 +3263,9 @@ static void test_choose_command(void) {
   assert(without_increment > 0.0 &&
          config_get_chosen_move_seconds(config) > without_increment + 0.5);
 
-  assert_config_exec_status(config, "choose 1,2",
-                            ERROR_STATUS_CONFIG_LOAD_INSUFFICIENT_NUMBER_OF_VALUES);
+  assert_config_exec_status(
+      config, "choose 1,2",
+      ERROR_STATUS_CONFIG_LOAD_INSUFFICIENT_NUMBER_OF_VALUES);
   assert_config_exec_status(config, "choose 1,x,2",
                             ERROR_STATUS_STRING_TO_DOUBLE_CONVERSION_FAILED);
   config_destroy(config);
@@ -3291,8 +3294,8 @@ static void test_choose_decides_as_autoplay(void) {
     load_and_exec_config_or_die(config, positions[choice_idx / 2]);
     // With a limit of its own, then on a clock.
     const bool on_clock = choice_idx % 2 == 1;
-    load_and_exec_config_or_die(config, on_clock ? "choose 0 50 60"
-                                                 : "choose 2.5");
+    load_and_exec_config_or_die(config,
+                                on_clock ? "choose 0 50 60" : "choose 2.5");
     const PlayChooserReport chosen = *config_get_choose_report(config);
 
     Game *game = config_get_game(config);

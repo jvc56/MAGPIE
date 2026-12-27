@@ -52,9 +52,10 @@ enum {
   // The most a pax header may hold; MAGPIE-DATA's hold a time or a comment.
   TAR_PAX_MAX_BYTES = 65536,
   // Room on disk a fetch asks for, in tenths of the tarball's size: the
-  // tarball while it unpacks and its contents, half as large again (345 MB
-  // and 515 MB for data-20260925), and some to spare.
-  DATA_FETCH_FREE_TENTHS_OF_TARBALL = 25,
+  // tarball while it unpacks and its contents, over twice as large with its
+  // links written as copies (446 MB and 1011 MB for data-20261226), and some to
+  // spare.
+  DATA_FETCH_FREE_TENTHS_OF_TARBALL = 35,
   DATA_FETCH_COPY_BUFFER_BYTES = 65536,
   DATA_FETCH_MB = 1024 * 1024,
 };

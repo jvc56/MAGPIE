@@ -2296,8 +2296,8 @@ static void test_choose_infer_carry(void) {
   const uint32_t number_of_leaves = klv_get_number_of_leaves(
       player_get_klv(game_get_player(config_get_game(config), josh_index)));
   int chosen_tiles_kept = 0;
-  float *chosen_table = get_carry_table(tables, josh_index, number_of_leaves,
-                                        &chosen_tiles_kept);
+  float *chosen_table =
+      get_carry_table(tables, josh_index, number_of_leaves, &chosen_tiles_kept);
   assert(chosen_table != NULL);
 
   // The infer command's inference of LIDO finds the table a play ahead of
@@ -2309,8 +2309,8 @@ static void test_choose_infer_carry(void) {
   assert(status == ERROR_STATUS_SUCCESS);
   assert(inference_carry_get_key(tables, josh_index) == chosen_key);
   int inferred_tiles_kept = 0;
-  float *inferred_table = get_carry_table(
-      tables, josh_index, number_of_leaves, &inferred_tiles_kept);
+  float *inferred_table = get_carry_table(tables, josh_index, number_of_leaves,
+                                          &inferred_tiles_kept);
   assert(inferred_table != NULL);
   assert(inferred_tiles_kept == chosen_tiles_kept);
   assert(memcmp(chosen_table, inferred_table,

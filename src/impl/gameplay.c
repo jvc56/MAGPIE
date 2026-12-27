@@ -1483,7 +1483,7 @@ static int get_event_rack_to_draw(const GameEvent *game_event, const Game *game,
 }
 
 ValidatedMoves *game_history_validate_move(const GameHistory *game_history,
-                                           Game *game, int player_index,
+                                           const Game *game, int player_index,
                                            const char *move_string,
                                            bool allow_phonies,
                                            ErrorStack *error_stack) {

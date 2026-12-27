@@ -70,8 +70,8 @@ typedef struct PlayChooserClockRules {
   // the best, or no better by more than stop_margin (see
   // BAIPruneOptions.similar_margin). At 0, only plays like the best are ruled
   // out by a margin, by the default one.
-  // Unless late_sims_stop, one with up to PLAY_CHOOSER_LATE_SIM_MAX_BAG tiles in
-  // the bag never does.
+  // Unless late_sims_stop, one with up to PLAY_CHOOSER_LATE_SIM_MAX_BAG tiles
+  // in the bag never does.
   bool stop_early;
   bool late_sims_stop;
   double stop_margin;

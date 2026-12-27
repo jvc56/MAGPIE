@@ -75,6 +75,7 @@
 #include "move_gen_threats.h"
 #include "peg.h"
 #include "plain_static.h"
+#include "play_chooser.h"
 #include "rack_draw.h"
 #include "task_watch.h"
 #include "wmp_maker.h"
@@ -785,11 +786,13 @@ static void write_inference_source(StringBuilder *sb, const Config *config,
   json_write_string_field(sb, "source", from_belief ? "belief" : "magpie",
                           first);
   if (belief_on && !from_belief) {
-    json_write_string_field(sb, "fallback",
-                            unavailable != NULL
-                                ? unavailable
-                                : belief_sim_status_get_name(report->status),
-                            first);
+    const char *fallback = unavailable;
+    if (fallback == NULL && report != NULL) {
+      fallback = belief_sim_status_get_name(report->status);
+    }
+    if (fallback != NULL) {
+      json_write_string_field(sb, "fallback", fallback, first);
+    }
   }
   StringBuilder *known = string_builder_create();
   string_builder_add_rack(
@@ -2574,8 +2577,8 @@ static void load_analysis_position(Config *config, const JsonValue *request,
 }
 
 // The tiles a sim's, pre-endgame solve's or challenge decision's request says
-// are on the opponent's rack ("opponentRack"), seen there, in place of the ones the
-// record knows from the opponent's phonies: they are dealt the opponent in
+// are on the opponent's rack ("opponentRack"), seen there, in place of the ones
+// the record knows from the opponent's phonies: they are dealt the opponent in
 // every rollout or scenario, and an empty string deals none. Without it, the
 // record's known tiles stay, as the rack command left them.
 static void set_opponent_rack(const Config *config, const JsonValue *request,
@@ -2988,8 +2991,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   const double clock_total = json_get_double_or(request, "clockTotal", -1.0);
   const int64_t clock_increment =
       json_get_int64_or(request, "clockIncrement", 0);
-  const int64_t peg_seconds =
-      json_get_int64_or(request, "pegSeconds", seconds);
+  const int64_t peg_seconds = json_get_int64_or(request, "pegSeconds", seconds);
   const int64_t endgame_seconds =
       json_get_int64_or(request, "endgameSeconds", seconds);
   moves_valid = moves_valid && played_move_is_safe(announced) &&
@@ -3053,8 +3055,8 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     settings = with_endgame;
   }
   if (kind == ANALYSIS_KIND_CHOOSE || kind == ANALYSIS_KIND_CHALLENGE) {
-    char *with_census = get_formatted_string(
-        "%s -pccensus %s", settings, engine->census ? "auto" : "false");
+    char *with_census = get_formatted_string("%s -pccensus %s", settings,
+                                             engine->census ? "auto" : "false");
     free(settings);
     settings = with_census;
   }
@@ -3084,8 +3086,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     char *with_book = get_formatted_string("%s -obook %s", settings,
                                            has_book ? lexicon : "false");
     if (has_book && kind == ANALYSIS_KIND_CHOOSE) {
-      settings_without_book =
-          get_formatted_string("%s -obook false", settings);
+      settings_without_book = get_formatted_string("%s -obook false", settings);
     }
     free(settings);
     settings = with_book;
@@ -3881,8 +3882,9 @@ static void request_wordmap_status(const MagpieEngine *engine,
 }
 
 // Has the analysis let go of its lexicon's tables (word map and opening
-// book), so the GUI can delete their files and get the space back: a file still mapped keeps its space after it is unlinked, and can't
-// be deleted at all on Windows. The next analysis loads what is still there.
+// book), so the GUI can delete their files and get the space back: a file still
+// mapped keeps its space after it is unlinked, and can't be deleted at all on
+// Windows. The next analysis loads what is still there.
 static void request_release_tables(MagpieEngine *engine, StringBuilder *reply,
                                    int64_t id) {
   if (analysis_is_running(engine)) {
@@ -3890,8 +3892,7 @@ static void request_release_tables(MagpieEngine *engine, StringBuilder *reply,
                       "An analysis is running: stop it to delete files.");
     return;
   }
-  if (magpie_run_sync(engine->analysis,
-                      "set -wmp false -obook false") !=
+  if (magpie_run_sync(engine->analysis, "set -wmp false -obook false") !=
       MAGPIE_SUCCESS) {
     reply_with_handle_error(engine, reply, id,
                             "Could not set the tables aside.");

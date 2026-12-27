@@ -196,6 +196,9 @@ typedef struct ConfigInferenceSteer {
   int max_bag;
 } ConfigInferenceSteer;
 
+// Its fields are in groups by what they are for, not by size: there is one of
+// it.
+// NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
 struct Config {
   char *data_paths;
   // See ConfigArgs.
@@ -4458,7 +4461,7 @@ static void help_entry_fill(const Config *config, int token,
       examples[2] = "fetch -release data-20260925";
       text = "Downloads MAGPIE-DATA's latest data release into the first data "
              "path. It holds lexica, leaves, layouts, letter distributions "
-             "and win percentages, about 345 MB, and new editions of lexica "
+             "and win percentages, about 450 MB, and new editions of lexica "
              "arrive in it with no new MAGPIE: run it again to get them. The "
              "release's manifest gives the download's SHA-256, which it is "
              "checked against before anything is unpacked. Does nothing if "
@@ -7916,6 +7919,7 @@ static Game *config_game_before_opponent_move(Config *config,
 // Reads the seconds of the choose command's untimed searches into the strategy:
 // one number for all, or a sim's, a pre-endgame solve's and an endgame solve's,
 // separated by commas.
+// cppcheck-suppress constParameterPointer
 static void config_load_choose_seconds(const Config *config,
                                        PlayChooserStrategy *strategy,
                                        ErrorStack *error_stack) {
@@ -7932,8 +7936,8 @@ static void config_load_choose_seconds(const Config *config,
         string_duplicate("choose takes one number of seconds, or a sim's, a "
                          "pre-endgame's and an endgame's"));
   }
-  for (int value_idx = 0;
-       value_idx < num_values && error_stack_is_empty(error_stack);
+  for (int value_idx = 0; value_idx < num_values && value_idx < max_values &&
+                          error_stack_is_empty(error_stack);
        value_idx++) {
     *seconds[value_idx] = config_parse_seconds(
         string_splitter_get_item(values, value_idx), error_stack);
@@ -8009,10 +8013,9 @@ void impl_challenge_decide(Config *config, ErrorStack *error_stack) {
   double increment_seconds = 0.0;
   const Game *game = config->game;
   const int player_index = game_get_player_on_turn_index(game);
-  const bool timed =
-      config_load_clock_args(config, ARG_TOKEN_CHALLENGE_DECIDE, 2,
-                             1 - player_index, &game_timer, &increment_seconds,
-                             error_stack);
+  const bool timed = config_load_clock_args(config, ARG_TOKEN_CHALLENGE_DECIDE,
+                                            2, 1 - player_index, &game_timer,
+                                            &increment_seconds, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }

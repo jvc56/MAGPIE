@@ -80,7 +80,7 @@ static_assert(BELIEF_HIST_PLACED + BELIEF_TILES == BELIEF_HIST_FEATS,
               "a history row ends with the tiles placed");
 static_assert(BELIEF_SCALAR_BAG_STAGE + 1 == BELIEF_SCALARS,
               "the bag stage is the last scalar input");
-static_assert(BELIEF_MOVEGEN_CF <= BELIEF_MAX_CF,
+static_assert((int)BELIEF_MOVEGEN_CF <= (int)BELIEF_MAX_CF,
               "the move generation features fit the network's input");
 
 struct BeliefFeatures {
@@ -183,7 +183,9 @@ static void belief_record_push_history(BeliefRecord *record,
                                        const BeliefMove *belief_move,
                                        int move_type_idx, int spread_before) {
   float (*rows)[BELIEF_HIST_FEATS] = record->history[belief_move->player_index];
-  memmove(rows[1], rows[0], sizeof(rows[0]) * (BELIEF_MAX_HIST - 1));
+  for (int row_idx = BELIEF_MAX_HIST - 1; row_idx > 0; row_idx--) {
+    memcpy(rows[row_idx], rows[row_idx - 1], sizeof(rows[row_idx]));
+  }
   float *row = rows[0];
   memset(row, 0, sizeof(rows[0]));
   row[BELIEF_HIST_MOVE_TYPE + move_type_idx] = 1.0F;

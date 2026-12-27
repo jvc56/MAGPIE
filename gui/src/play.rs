@@ -1282,7 +1282,10 @@ mod tests {
             depth: 1,
             ..ChooseReport::default()
         };
-        assert_eq!(describe_report(&endgame), "endgame solver, 1 move deep, 0.0s");
+        assert_eq!(
+            describe_report(&endgame),
+            "endgame solver, 1 move deep, 0.0s"
+        );
         let book = ChooseReport {
             search: "book".into(),
             ..ChooseReport::default()
@@ -1434,7 +1437,10 @@ mod tests {
         assert_eq!(away.remaining(1, 1, 900_000.0), 175.0);
         // Or it ends the game, both charged for their own time.
         clock.stop(0, 14_000.0);
-        assert_eq!([0, 1].map(|player| clock.remaining(player, 2, 0.0)), [170.0, 176.0]);
+        assert_eq!(
+            [0, 1].map(|player| clock.remaining(player, 2, 0.0)),
+            [170.0, 176.0]
+        );
         assert_eq!(clock.running(0), None);
     }
 
