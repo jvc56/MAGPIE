@@ -1155,7 +1155,7 @@ impl Engine {
                 announced: Some(params.mv.clone()),
                 clock_used: params.clock.map(|clock| clock.used),
                 clock_total: params.clock.map(|clock| clock.total),
-                clock_increment: None,
+                clock_increment: params.clock.map(|clock| clock.increment),
                 peg_seconds: None,
                 endgame_seconds: None,
                 options: params.options.clone(),

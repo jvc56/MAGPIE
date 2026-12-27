@@ -3276,15 +3276,19 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_CHALLENGE_DECIDE:
       usages[0] = "<move>";
       usages[1] = "<move> <seconds>";
+      usages[2] = "<move> 0 <used_seconds> <total_seconds> [<increment>]";
       examples[0] = "8D.QIS";
       examples[1] = "8D.QIS 5";
+      examples[2] = "8D.QIS 0 600 1500 5";
       text = "Decides whether the player not on turn challenges the given "
              "play, as the play chooser would. It never challenges a "
              "play whose words are all valid, and challenges a phony only when "
              "the game is worth more to them with it taken off than with it "
              "kept. The move is in the period format (8D.QIS). They know only "
              "the play's tiles of the rack on turn. The "
-             "decision takes at most the given seconds (5 by default).";
+             "decision takes at most the given seconds (5 by default) or, "
+             "given the clock of the player not on turn, a part of the time "
+             "they would have for their next play.";
       break;
     case ARG_TOKEN_AUTOPLAY:
       usages[0] = "<type1> <num_games>";
@@ -7842,6 +7846,33 @@ static double config_get_seconds_arg(const Config *config,
   return text == NULL ? 0.0 : config_parse_seconds(text, error_stack);
 }
 
+// Reads player_index's clock into the timer from the command's values at
+// value_index on: the seconds used and in all, and an optional increment.
+// Returns whether it was given one.
+static bool config_load_clock_args(const Config *config, arg_token_t arg_token,
+                                   int value_index, int player_index,
+                                   GameTimer *game_timer,
+                                   double *increment_seconds,
+                                   ErrorStack *error_stack) {
+  game_timer_reset(game_timer, 0.0);
+  if (config_get_parg_value(config, arg_token, value_index) == NULL) {
+    return false;
+  }
+  if (config_get_parg_value(config, arg_token, value_index + 1) == NULL) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CONFIG_LOAD_INSUFFICIENT_NUMBER_OF_VALUES,
+        string_duplicate("a clock needs its used and total seconds"));
+    return false;
+  }
+  game_timer->seconds_used[player_index] =
+      config_get_seconds_arg(config, arg_token, value_index, error_stack);
+  game_timer->time_per_player_seconds[player_index] =
+      config_get_seconds_arg(config, arg_token, value_index + 1, error_stack);
+  *increment_seconds =
+      config_get_seconds_arg(config, arg_token, value_index + 2, error_stack);
+  return true;
+}
+
 // The position before the last play of the player on turn's opponent, for
 // the chooser to infer from, or NULL: when there is none, or it was
 // challenged off and told nothing. The caller destroys it. *move_out is that
@@ -7910,29 +7941,15 @@ void impl_choose(Config *config, ErrorStack *error_stack) {
   if (!config_check_choose_position(config, error_stack)) {
     return;
   }
-  const double used_seconds =
-      config_get_seconds_arg(config, ARG_TOKEN_CHOOSE, 1, error_stack);
-  const double total_seconds =
-      config_get_seconds_arg(config, ARG_TOKEN_CHOOSE, 2, error_stack);
-  const double increment_seconds =
-      config_get_seconds_arg(config, ARG_TOKEN_CHOOSE, 3, error_stack);
-  if (!error_stack_is_empty(error_stack)) {
-    return;
-  }
-  const bool timed = config_get_parg_value(config, ARG_TOKEN_CHOOSE, 1) != NULL;
-  if (timed && config_get_parg_value(config, ARG_TOKEN_CHOOSE, 2) == NULL) {
-    error_stack_push(
-        error_stack, ERROR_STATUS_CONFIG_LOAD_INSUFFICIENT_NUMBER_OF_VALUES,
-        string_duplicate("a clock needs its used and total seconds"));
-    return;
-  }
   Game *game = config->game;
   const int player_index = game_get_player_on_turn_index(game);
   GameTimer game_timer;
-  game_timer_reset(&game_timer, 0.0);
-  if (timed) {
-    game_timer.time_per_player_seconds[player_index] = total_seconds;
-    game_timer.seconds_used[player_index] = used_seconds;
+  double increment_seconds = 0.0;
+  const bool timed =
+      config_load_clock_args(config, ARG_TOKEN_CHOOSE, 1, player_index,
+                             &game_timer, &increment_seconds, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
   }
   PlayChooserStrategy strategy;
   config_fill_choose_strategy(config, player_index, &strategy);
@@ -7982,11 +7999,17 @@ void impl_challenge_decide(Config *config, ErrorStack *error_stack) {
   }
   const double seconds = config_get_seconds_arg(
       config, ARG_TOKEN_CHALLENGE_DECIDE, 1, error_stack);
+  GameTimer game_timer;
+  double increment_seconds = 0.0;
+  const Game *game = config->game;
+  const int player_index = game_get_player_on_turn_index(game);
+  const bool timed =
+      config_load_clock_args(config, ARG_TOKEN_CHALLENGE_DECIDE, 2,
+                             1 - player_index, &game_timer, &increment_seconds,
+                             error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
-  const Game *game = config->game;
-  const int player_index = game_get_player_on_turn_index(game);
   char *move_text = snoprune_moves_to_space_format(
       config_get_parg_value(config, ARG_TOKEN_CHALLENGE_DECIDE, 0));
   ValidatedMoves *vms =
@@ -8020,7 +8043,11 @@ void impl_challenge_decide(Config *config, ErrorStack *error_stack) {
   }
   PlayChooserStrategy strategy;
   config_fill_choose_strategy(config, 1 - player_index, &strategy);
-  strategy.challenge_decision_seconds = seconds;
+  strategy.challenge_decision_seconds = timed ? 0.0 : seconds;
+  if (timed) {
+    strategy.game_timer = &game_timer;
+    strategy.increment_seconds = increment_seconds;
+  }
   PlayChooser *play_chooser = play_chooser_create(&strategy);
   ChallengeDecision decision;
   play_chooser_decide_challenge(play_chooser, game_before_move, move, &decision,
@@ -20395,7 +20422,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_ENDGAME, "endgame", 0, 2, endgame, endgame, false);
   cmd(ARG_TOKEN_PEG, "peg", 0, 2, peg, peg, false);
   cmd(ARG_TOKEN_CHOOSE, "choose", 1, 4, choose, generic, false);
-  cmd(ARG_TOKEN_CHALLENGE_DECIDE, "decidechallenge", 1, 2, challenge_decide,
+  cmd(ARG_TOKEN_CHALLENGE_DECIDE, "decidechallenge", 1, 5, challenge_decide,
       generic, false);
   cmd(ARG_TOKEN_AUTOPLAY, "autoplay", 2, 2, autoplay, autoplay, false);
   cmd(ARG_TOKEN_CONVERT, "convert", 2, 5, convert, generic, false);

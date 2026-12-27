@@ -133,13 +133,6 @@ enum {
 // needs some limit, so it gets one no sim reaches.
 static const int64_t unlimited_sim_iterations = 1000000000000LL;
 
-// On a clock, whether to challenge is decided in this share of the
-// challenger's time left, between these many seconds: the least is for one
-// with hardly any left, or in overtime.
-static const double CLOCK_CHALLENGE_SHARE = 0.05;
-static const double MIN_CLOCK_CHALLENGE_SECONDS = 0.1;
-static const double MAX_CLOCK_CHALLENGE_SECONDS = 5.0;
-
 typedef enum {
   ANALYSIS_KIND_NONE,
   ANALYSIS_KIND_SIM,
@@ -3197,15 +3190,12 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
     break;
   case ANALYSIS_KIND_CHALLENGE: {
     char *period_form = moves_in_period_form(announced);
-    double challenge_seconds = (double)seconds;
-    if (clock_used >= 0 && clock_total >= 0) {
-      challenge_seconds =
-          fmax(MIN_CLOCK_CHALLENGE_SECONDS,
-               fmin(MAX_CLOCK_CHALLENGE_SECONDS,
-                    (clock_total - clock_used) * CLOCK_CHALLENGE_SHARE));
-    }
-    command = get_formatted_string("decidechallenge %s %.3f", period_form,
-                                   challenge_seconds);
+    command = clock_used >= 0 && clock_total >= 0
+                  ? get_formatted_string("decidechallenge %s 0 %.3f %.3f %lld",
+                                         period_form, clock_used, clock_total,
+                                         (long long)clock_increment)
+                  : get_formatted_string("decidechallenge %s %lld", period_form,
+                                         (long long)seconds);
     free(period_form);
     break;
   }

@@ -810,20 +810,23 @@ pub async fn live_game_plays_turns(engine: &Engine, platform: &impl Platform) {
     assert!(challenged.event_count() >= 2);
 }
 
-/// Whether MAGPIE challenges a phony goes by its own rack: one that gives
-/// it a bingo stands, one that gives it nothing comes off.
+/// MAGPIE, knowing its own rack, weighs a phony: one that wastes both blanks
+/// stands, one that scores a bingo comes off.
 pub async fn phonies_are_judged(engine: &Engine, platform: &impl Platform) {
     let record = engine.new_game("CSW21", ["Me", "MAGPIE"]).await.unwrap();
-    for (rack, challenged) in [("AEINRST", false), ("CDLNOUV", true)] {
+    for (phony, rack, own_rack, challenged) in [
+        ("8g.vvS", "??AEINS", "AEINRST", false),
+        ("8b.ZIRTAES", "AEIRSTZ", "CDLNOUV", true),
+    ] {
         let request = AnalysisRequest::Challenge(ChallengeParams {
-            mv: "8d.TWAIE".into(),
+            mv: phony.into(),
             clock: Some(ChooseClock {
-                used: 140.0,
-                total: 180.0,
+                used: 0.0,
+                total: 1500.0,
                 increment: 0,
             }),
-            rack: Some("AEIRSTW".into()),
-            challenger_rack: Some(rack.into()),
+            rack: Some(rack.into()),
+            challenger_rack: Some(own_rack.into()),
             ..ChallengeParams::default()
         });
         let handle = engine.analyze(&record, 0, &request);
@@ -833,7 +836,7 @@ pub async fn phonies_are_judged(engine: &Engine, platform: &impl Platform) {
         };
         let verdict = result.snapshot.verdict.unwrap();
         assert!(verdict.phony);
-        assert_eq!(verdict.challenge, challenged, "with {rack}");
+        assert_eq!(verdict.challenge, challenged, "{phony}");
     }
 }
 

@@ -298,6 +298,7 @@ impl AppState {
         }
         // The clocks and Stop playing of a game against MAGPIE over here
         // are no longer the game shown's.
+        self.end_live_work();
         self.play.set(None);
         true
     }

@@ -966,7 +966,7 @@ msgstr "{square}: {bonus}"
 msgid "Board layouts"
 msgstr "Brettlayouts"
 
-#: src/components/board_layouts.rs:168 src/components/dialogs.rs:1186 src/components/dialogs.rs:1218 src/components/game_tabs.rs:491 src/components/guide.rs:556 src/components/lexicons.rs:876 src/contribute.rs:753 src/contribute.rs:847 src/live.rs:694 src/update.rs:241 src/words.rs:311
+#: src/components/board_layouts.rs:168 src/components/dialogs.rs:1186 src/components/dialogs.rs:1218 src/components/game_tabs.rs:491 src/components/guide.rs:556 src/components/lexicons.rs:876 src/contribute.rs:753 src/contribute.rs:847 src/live.rs:695 src/update.rs:241 src/words.rs:311
 msgctxt "verb"
 msgid "Close"
 msgstr "Schließen"
@@ -2769,7 +2769,7 @@ msgstr "Nicht in einer Datei gespeichert"
 msgid "turn {turn} of {turns}"
 msgstr "Zug {turn} von {turns}"
 
-#: src/components/game_tabs.rs:191 src/components/new_game.rs:86 src/game_tabs.rs:104 src/game_tabs.rs:729 src/game_tabs.rs:826 src/shortcuts.rs:59 src/state.rs:140
+#: src/components/game_tabs.rs:191 src/components/new_game.rs:86 src/game_tabs.rs:104 src/game_tabs.rs:739 src/game_tabs.rs:836 src/shortcuts.rs:59 src/state.rs:140
 msgid "New game"
 msgstr "Neue Partie"
 
@@ -3431,7 +3431,7 @@ msgstr "Brett: {name}"
 msgid "Turn {turn} of {turns}"
 msgstr "Zug {turn} von {turns}"
 
-#: src/components/mod.rs:52 src/live.rs:500
+#: src/components/mod.rs:52 src/live.rs:501
 msgid "Game over"
 msgstr "Partie vorbei"
 
@@ -3496,11 +3496,11 @@ msgstr "MAGPIE: {doing}, {clock}"
 msgid "MAGPIE is the computer's name: select another for yourself."
 msgstr "MAGPIE ist der Name des Computers: Wähle einen anderen für dich."
 
-#: src/components/new_game.rs:82 src/components/settings.rs:1615 src/state.rs:3111
+#: src/components/new_game.rs:82 src/components/settings.rs:1615 src/state.rs:3115
 msgid "The players need different names."
 msgstr "Die Spieler brauchen verschiedene Namen."
 
-#: src/components/new_game.rs:100 src/live.rs:662 src/words.rs:255
+#: src/components/new_game.rs:100 src/live.rs:663 src/words.rs:255
 msgid "Lexicon"
 msgstr "Wortliste"
 
@@ -4122,7 +4122,7 @@ msgstr "{wins}S {ties}U {losses}N"
 #. a time in seconds, abbreviated: "2.5s".
 #. Seconds, as "48s".
 #. Seconds, as "4.2s".
-#: src/components/peg_progress.rs:164 src/folder_run.rs:177 src/play.rs:87 src/play.rs:157
+#: src/components/peg_progress.rs:164 src/folder_run.rs:177 src/play.rs:100 src/play.rs:170
 msgid "{seconds}s"
 msgstr "{seconds} s"
 
@@ -7422,7 +7422,7 @@ msgstr "Warten auf eine Aufgabe…"
 msgid "Stop contributing"
 msgstr "Beitragen beenden"
 
-#: src/contribute.rs:856 src/live.rs:538
+#: src/contribute.rs:856 src/live.rs:539
 msgid "Stop following"
 msgstr "Nicht mehr verfolgen"
 
@@ -7780,45 +7780,45 @@ msgstr "Dez."
 msgid "{month} {day}, {year}"
 msgstr "{day}. {month} {year}"
 
-#: src/game_tabs.rs:481
+#: src/game_tabs.rs:484
 msgid "Wait for the game to load, or MAGPIE to move, before changing tabs."
 msgstr "Warte, bis die Partie geladen ist oder MAGPIE gezogen hat, bevor du den Tab wechselst."
 
-#: src/game_tabs.rs:564
+#: src/game_tabs.rs:567
 msgid "The engine is starting: show the tab again in a moment."
 msgstr "Die Engine startet: Zeige den Tab gleich noch einmal an."
 
-#: src/game_tabs.rs:583 src/game_tabs.rs:661
+#: src/game_tabs.rs:586 src/game_tabs.rs:665
 msgid "Couldn't open this tab's game again: {error}."
 msgstr "Die Partie dieses Tabs konnte nicht erneut geöffnet werden: {error}."
 
-#: src/game_tabs.rs:656
+#: src/game_tabs.rs:660
 msgid "Couldn't open this tab's game again: {error}. Its file, {path}, is as it was."
 msgstr "Die Partie dieses Tabs konnte nicht erneut geöffnet werden: {error}. Ihre Datei, {path}, ist unverändert."
 
-#: src/game_tabs.rs:696
+#: src/game_tabs.rs:706
 msgid "Wait for the game to load, or MAGPIE to move, before opening a tab."
 msgstr "Warte, bis die Partie geladen ist oder MAGPIE gezogen hat, bevor du einen Tab öffnest."
 
-#: src/game_tabs.rs:771
+#: src/game_tabs.rs:781
 msgid "Wait for the tab's game to load before closing it."
 msgstr "Warte, bis die Partie des Tabs geladen ist, bevor du ihn schließt."
 
-#: src/game_tabs.rs:814
+#: src/game_tabs.rs:824
 msgid "Show another tab's game before closing this empty tab."
 msgstr "Zeige die Partie eines anderen Tabs an, bevor du diesen leeren Tab schließt."
 
-#: src/game_tabs.rs:899
+#: src/game_tabs.rs:909
 msgid "Opening this tab's game: close the other tabs once it shows."
 msgstr "Die Partie dieses Tabs wird geöffnet: Schließe die anderen Tabs, sobald sie erscheint."
 
-#: src/game_tabs.rs:922
+#: src/game_tabs.rs:932
 msgid "{n} tab with changes not saved stayed open."
 msgid_plural "{n} tabs with changes not saved stayed open."
 msgstr[0] "{n} Tab mit ungespeicherten Änderungen blieb offen."
 msgstr[1] "{n} Tabs mit ungespeicherten Änderungen blieben offen."
 
-#: src/game_tabs.rs:990
+#: src/game_tabs.rs:1000
 msgid "{n} game with changes not saved stayed open."
 msgid_plural "{n} games with changes not saved stayed open."
 msgstr[0] "{n} Partie mit ungespeicherten Änderungen blieb offen."
@@ -8064,7 +8064,7 @@ msgid "Joining the game…"
 msgstr "Verbinde mit der Partie…"
 
 #. A game followed as it is played.
-#: src/live.rs:219 src/live.rs:503
+#: src/live.rs:219 src/live.rs:504
 msgid "Live"
 msgstr "Live"
 
@@ -8076,149 +8076,149 @@ msgstr "Der letzte Zug der Partie konnte nicht gelesen werden: {error}"
 msgid "Wait for the game to load, or MAGPIE to move, before following a game."
 msgstr "Warte, bis die Partie geladen ist oder MAGPIE gezogen hat, bevor du einer Partie folgst."
 
-#: src/live.rs:331
+#: src/live.rs:332
 msgid "Finding the top game being played…"
 msgstr "Suche die Top-Partie, die gerade läuft…"
 
-#: src/live.rs:351
+#: src/live.rs:352
 msgid "No other game is being played; looking again in {seconds} s."
 msgstr "Gerade läuft keine andere Partie; neue Suche in {seconds} s."
 
-#: src/live.rs:356
+#: src/live.rs:357
 msgid "No other {lexicon} game is being played; looking again in {seconds} s."
 msgstr "Gerade läuft keine andere Partie mit {lexicon}; neue Suche in {seconds} s."
 
-#: src/live.rs:363
+#: src/live.rs:364
 msgid "Couldn't read the games being played ({error}); looking again in {seconds} s."
 msgstr "Die laufenden Partien konnten nicht gelesen werden ({error}); neue Suche in {seconds} s."
 
-#: src/live.rs:494
+#: src/live.rs:495
 msgid "Finding the top game…"
 msgstr "Suche die Top-Partie…"
 
-#: src/live.rs:496
+#: src/live.rs:497
 msgid "Live: error"
 msgstr "Live: Fehler"
 
-#: src/live.rs:498
+#: src/live.rs:499
 msgid "No longer contributing"
 msgstr "Trägt nicht mehr bei"
 
-#: src/live.rs:515
+#: src/live.rs:516
 msgid "Show the pair's other game: the same tiles, with the players' seats swapped"
 msgstr "Die andere Partie des Paars zeigen: dieselben Steine, die Plätze der Spieler vertauscht"
 
 #. a button: the other of a pair of games played with the same tiles.
-#: src/live.rs:521
+#: src/live.rs:522
 msgid "Other game"
 msgstr "Andere Partie"
 
-#: src/live.rs:525
+#: src/live.rs:526
 msgid "When this game ends, the top game being played then is followed"
 msgstr "Wenn diese Partie endet, wird die dann laufende Top-Partie verfolgt"
 
-#: src/live.rs:530
+#: src/live.rs:531
 msgid "Go to the latest turn"
 msgstr "Zum neuesten Zug gehen"
 
-#: src/live.rs:532
+#: src/live.rs:533
 msgid "{n} new turn"
 msgid_plural "{n} new turns"
 msgstr[0] "{n} neuer Zug"
 msgstr[1] "{n} neue Züge"
 
-#: src/live.rs:537
+#: src/live.rs:538
 msgid "Stop looking for a game to follow"
 msgstr "Nicht mehr nach einer Partie zum Verfolgen suchen"
 
-#: src/live.rs:537
+#: src/live.rs:538
 msgid "Stop following the game; it stays as it is"
 msgstr "Die Partie nicht mehr verfolgen; sie bleibt, wie sie ist"
 
 #. A player's name and rating, as "Ann (1850)".
-#: src/live.rs:555
+#: src/live.rs:556
 msgid "{player} ({rating})"
 msgstr "{player} ({rating})"
 
-#: src/live.rs:560
+#: src/live.rs:561
 msgid "{player} vs {opponent}"
 msgstr "{player} gegen {opponent}"
 
-#: src/live.rs:579 src/state.rs:152
+#: src/live.rs:580 src/state.rs:152
 msgid "Follow a Woogles game"
 msgstr "Woogles-Partie verfolgen"
 
-#: src/live.rs:581
+#: src/live.rs:582
 msgid "Following woogles.io games is only available on the desktop app."
 msgstr "Partien auf woogles.io zu verfolgen ist nur in der Desktop-App möglich."
 
-#: src/live.rs:584
+#: src/live.rs:585
 msgid "The board follows the game as it is played. Go back to look at a turn, and the game carries on without moving the board."
 msgstr "Das Brett folgt der Partie, während sie gespielt wird. Geh zurück, um dir einen Zug anzusehen; die Partie läuft weiter, ohne das Brett zu bewegen."
 
-#: src/live.rs:594
+#: src/live.rs:595
 msgid "https://woogles.io/game/… or the game's id"
 msgstr "https://woogles.io/game/… oder die ID der Partie"
 
-#: src/live.rs:595
+#: src/live.rs:596
 msgid "Game link or id"
 msgstr "Link oder ID der Partie"
 
-#: src/live.rs:599 src/live.rs:682
+#: src/live.rs:600 src/live.rs:683
 msgid "Follow"
 msgstr "Verfolgen"
 
-#: src/live.rs:603
+#: src/live.rs:604
 msgid "Follow the game being played whose players' ratings add up to the most, in the lexicon chosen"
 msgstr "Die laufende Partie verfolgen, deren Spielerwertungen zusammen am höchsten sind, in der gewählten Wortliste"
 
-#: src/live.rs:608
+#: src/live.rs:609
 msgid "Follow the top game"
 msgstr "Top-Partie verfolgen"
 
-#: src/live.rs:611
+#: src/live.rs:612
 msgid "When the game followed ends, follow the game being played then whose players' ratings add up to the most, and so on"
 msgstr "Wenn die verfolgte Partie endet, die dann laufende Partie verfolgen, deren Spielerwertungen zusammen am höchsten sind, und so weiter"
 
-#: src/live.rs:620
+#: src/live.rs:621
 msgid "Keep following the top game: when a game ends, follow the top game being played then"
 msgstr "Weiter der Top-Partie folgen: Wenn eine Partie endet, die dann laufende Top-Partie verfolgen"
 
-#: src/live.rs:623
+#: src/live.rs:624
 msgid "The top game followed is the top game in this lexicon"
 msgstr "Die verfolgte Top-Partie ist die Top-Partie in dieser Wortliste"
 
 #. Followed by a menu of lexica ("any lexicon", CSW24, …).
-#: src/live.rs:625
+#: src/live.rs:626
 msgid "Top game in"
 msgstr "Top-Partie in"
 
-#: src/live.rs:632
+#: src/live.rs:633
 msgid "any lexicon"
 msgstr "beliebiger Wortliste"
 
-#: src/live.rs:641
+#: src/live.rs:642
 msgid "Being played now"
 msgstr "Läuft gerade"
 
-#: src/live.rs:646
+#: src/live.rs:647
 msgid "Refresh"
 msgstr "Aktualisieren"
 
-#: src/live.rs:650
+#: src/live.rs:651
 msgid "Reading the lobby…"
 msgstr "Lobby wird gelesen…"
 
-#: src/live.rs:654
+#: src/live.rs:655
 msgid "No games are being played."
 msgstr "Gerade laufen keine Partien."
 
-#: src/live.rs:661
+#: src/live.rs:662
 msgid "Players"
 msgstr "Spieler"
 
 #. A game's time control, as "25 0".
-#: src/live.rs:664
+#: src/live.rs:665
 msgctxt "column heading"
 msgid "Time"
 msgstr "Zeit"
@@ -8994,104 +8994,104 @@ msgid "Woogles' reply was garbled"
 msgstr "Die Antwort von Woogles war fehlerhaft"
 
 #. What MAGPIE is doing while it thinks, as "MAGPIE: endgame, 4.2s of up to 10s".
-#: src/play.rs:66
+#: src/play.rs:79
 msgctxt "MAGPIE thinking"
 msgid "endgame"
 msgstr "Endspiel"
 
-#: src/play.rs:67
+#: src/play.rs:80
 msgctxt "MAGPIE thinking"
 msgid "pre-endgame"
 msgstr "Vorendspiel"
 
-#: src/play.rs:68
+#: src/play.rs:81
 msgctxt "MAGPIE thinking"
 msgid "simming"
 msgstr "simuliert"
 
 #. Seconds used of a time limit in seconds, as "4.2s of up to 10s".
-#: src/play.rs:89
+#: src/play.rs:102
 msgid "{seconds}s of up to {budget}s"
 msgstr "{seconds} s von bis zu {budget} s"
 
-#: src/play.rs:116
+#: src/play.rs:129
 msgid "from the opening book"
 msgstr "aus dem Eröffnungsbuch"
 
-#: src/play.rs:118
+#: src/play.rs:131
 msgid "pre-endgame solver"
 msgstr "Vorendspiel-Löser"
 
-#: src/play.rs:120
+#: src/play.rs:133
 msgid "with a second look ahead"
 msgstr "mit einer zweiten Vorausschau"
 
-#: src/play.rs:123
+#: src/play.rs:136
 msgid "endgame solved to the end"
 msgstr "Endspiel bis zum Schluss gelöst"
 
-#: src/play.rs:124
+#: src/play.rs:137
 msgid "endgame solver, {n} move deep"
 msgid_plural "endgame solver, {n} moves deep"
 msgstr[0] "Endspiel-Löser, {n} Zug tief"
 msgstr[1] "Endspiel-Löser, {n} Züge tief"
 
-#: src/play.rs:129
+#: src/play.rs:142
 msgid "its only legal play"
 msgstr "sein einziger möglicher Zug"
 
 #. A simulation of that many candidate plays, each played on for that many turns.
-#: src/play.rs:132
+#: src/play.rs:145
 msgid "sim of {plays} plays, {plies} plies deep"
 msgstr "Simulation von {plays} Zügen, {plies} Folgezüge tief"
 
-#: src/play.rs:144
+#: src/play.rs:157
 msgid "by static equity, before its sim had chosen"
 msgstr "nach statischer Equity, bevor seine Simulation gewählt hatte"
 
-#: src/play.rs:146
+#: src/play.rs:159
 msgid "by static equity, with no time to search"
 msgstr "nach statischer Equity, ohne Zeit für eine Suche"
 
-#: src/play.rs:152
+#: src/play.rs:165
 msgid "your rack guessed by the belief network"
 msgstr "dein Bänkchen vom Belief-Netz erraten"
 
-#: src/play.rs:154
+#: src/play.rs:167
 msgid "your rack inferred"
 msgstr "dein Bänkchen erschlossen"
 
 #. The name of the player against MAGPIE when they give none.
-#: src/play.rs:499
+#: src/play.rs:531
 msgid "You"
 msgstr "Du"
 
-#: src/play.rs:504
+#: src/play.rs:536
 msgid "MAGPIE is the computer's name: choose another name for yourself."
 msgstr "MAGPIE ist der Name des Computers: Wähle einen anderen Namen für dich."
 
-#: src/play.rs:585
+#: src/play.rs:623
 msgid "It's MAGPIE's turn."
 msgstr "MAGPIE ist am Zug."
 
 #. End is the key that goes to the current turn.
-#: src/play.rs:588
+#: src/play.rs:626
 msgid "Go to the current turn (End) to play."
 msgstr "Geh zum aktuellen Zug (End), um zu legen."
 
-#: src/play.rs:707
+#: src/play.rs:843
 msgid "MAGPIE challenged your play off. {warning}"
 msgstr "MAGPIE hat deinen Zug erfolgreich angefochten. {warning}"
 
-#: src/play.rs:822
+#: src/play.rs:952
 msgid "The time penalties weren't added: {error}"
 msgstr "Die Zeitstrafen wurden nicht eingetragen: {error}"
 
-#: src/play.rs:885
+#: src/play.rs:1010
 msgid "{player} lost on time."
 msgstr "{player} hat auf Zeit verloren."
 
-#: src/play.rs:1118
+#: src/play.rs:1245
 msgid "MAGPIE couldn't find a move."
 msgstr "MAGPIE hat keinen Zug gefunden."
 
@@ -9179,7 +9179,7 @@ msgstr "Es gibt keine Stellung zum Teilen."
 msgid "That isn't a MAGPIE share link: it has no xsp or xsg part."
 msgstr "Das ist kein Link von MAGPIE zum Teilen: Er hat keinen xsp- oder xsg-Teil."
 
-#: src/share.rs:106 src/share.rs:148
+#: src/share.rs:106 src/share.rs:149
 msgid "Couldn't open the shared link: {error}"
 msgstr "Der geteilte Link konnte nicht geöffnet werden: {error}"
 
@@ -9430,7 +9430,7 @@ msgstr "Hier gibt es kein Vorendspiel: Dafür braucht es 1 bis 7 Steine im Säck
 msgid "Nothing to infer here: no play before this turn kept tiles."
 msgstr "Hier gibt es nichts zu erschließen: Kein Zug vor diesem Zug hat Steine behalten."
 
-#: src/shortcuts.rs:635 src/state.rs:4304 src/state.rs:4628
+#: src/shortcuts.rs:635 src/state.rs:4310 src/state.rs:4634
 msgid "Cannot generate or add moves for an empty rack."
 msgstr "Für ein leeres Bänkchen können keine Züge generiert oder hinzugefügt werden."
 
@@ -9691,27 +9691,27 @@ msgstr "Mittlere Punkte und Bingo-%"
 msgid "{player} vs. {opponent}"
 msgstr "{player} gegen {opponent}"
 
-#: src/state.rs:2912
+#: src/state.rs:2916
 msgid "The opponent"
 msgstr "Der Gegner"
 
-#: src/state.rs:3193
+#: src/state.rs:3198
 msgid "Couldn't open the game left open last time: {error}."
 msgstr "Die zuletzt offen gelassene Partie konnte nicht geöffnet werden: {error}."
 
-#: src/state.rs:3225
+#: src/state.rs:3230
 msgid "That's several positions run together: the Import box takes one. Type the file's path here, or paste them into MAGPIEdx ▸ Open GCG…"
 msgstr "Das sind mehrere aneinandergehängte Stellungen: Das Importfeld nimmt nur eine. Gib hier den Pfad der Datei ein oder füge sie in MAGPIEdx ▸ GCG öffnen… ein."
 
-#: src/state.rs:3234 src/state.rs:3323 src/state.rs:3352
+#: src/state.rs:3239 src/state.rs:3328 src/state.rs:3357
 msgid "The engine isn't ready yet. Try again in a moment."
 msgstr "Die Engine ist noch nicht bereit. Versuche es gleich noch einmal."
 
-#: src/state.rs:3259
+#: src/state.rs:3264
 msgid "Couldn't import {source}: {error}"
 msgstr "{source} konnte nicht importiert werden: {error}"
 
-#: src/state.rs:3365 src/state.rs:3367 src/state.rs:3431 src/state.rs:3443
+#: src/state.rs:3370 src/state.rs:3372 src/state.rs:3436 src/state.rs:3448
 msgid ""
 "Couldn't open these games:\n"
 "{list}"
@@ -9719,65 +9719,65 @@ msgstr ""
 "Diese Partien konnten nicht geöffnet werden:\n"
 "{list}"
 
-#: src/state.rs:3386
+#: src/state.rs:3391
 msgid "{path}: the file can't be read."
 msgstr "{path}: Die Datei kann nicht gelesen werden."
 
-#: src/state.rs:3400
+#: src/state.rs:3405
 msgid "A game is loading or MAGPIE is choosing its move: drop the games again when it's done."
 msgstr "Eine Partie wird geladen oder MAGPIE wählt seinen Zug: Lege die Partien erneut ab, wenn das erledigt ist."
 
 #. A file that didn't open, and why.
-#: src/state.rs:3500
+#: src/state.rs:3505
 msgid "{file}: {error}"
 msgstr "{file}: {error}"
 
-#: src/state.rs:4168
+#: src/state.rs:4174
 msgid "The engine stopped. It restarts when you next use it; your game is intact."
 msgstr "Die Engine wurde beendet. Sie startet neu, wenn du sie das nächste Mal verwendest; deine Partie ist unversehrt."
 
 #. {play} is the move as typed, as "8D QI".
-#: src/state.rs:4297
+#: src/state.rs:4303
 msgid "{play} isn't a move."
 msgstr "{play} ist kein Zug."
 
-#: src/state.rs:4350
+#: src/state.rs:4356
 msgid "{play} isn't a move this rack can make."
 msgstr "{play} ist kein Zug, den dieses Bänkchen legen kann."
 
-#: src/state.rs:4555
+#: src/state.rs:4561
 msgid "Type a move, or select one of the choices."
 msgstr "Tippe einen Zug ein oder wähle eine der Möglichkeiten."
 
-#: src/state.rs:4644
+#: src/state.rs:4650
 msgid "There is no play with this rack."
 msgstr "Mit diesem Bänkchen gibt es keinen Zug."
 
-#: src/state.rs:4710
+#: src/state.rs:4716
 msgid "The play wasn't challenged off: {error}"
 msgstr "Der Zug wurde nicht nach Anfechtung zurückgenommen: {error}"
 
-#: src/state.rs:4724
+#: src/state.rs:4730
 msgid "The challenge bonus wasn't added: {error}"
 msgstr "Der Anfechtungsbonus wurde nicht hinzugefügt: {error}"
 
-#: src/state.rs:4742
+#: src/state.rs:4748
 msgid "The game wasn't ended: {error}"
 msgstr "Die Partie wurde nicht beendet: {error}"
 
-#: src/state.rs:4791
+#: src/state.rs:4797
 msgid "The other player is already {other}: the players need different names."
 msgstr "Der andere Spieler heißt schon {other}: Die Spieler brauchen verschiedene Namen."
 
-#: src/state.rs:4971
+#: src/state.rs:4977
 msgid "Alphabetical"
 msgstr "Alphabetisch"
 
-#: src/state.rs:4972
+#: src/state.rs:4978
 msgid "Vowels, then consonants"
 msgstr "Vokale, dann Konsonanten"
 
-#: src/state.rs:4973
+#: src/state.rs:4979
 msgid "Consonants, then vowels"
 msgstr "Konsonanten, dann Vokale"
 

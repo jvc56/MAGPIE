@@ -1547,6 +1547,7 @@ mod tests {
                 clock: None,
                 finished: false,
                 lost_on_time: None,
+                game_id: crate::play::new_game_id(),
             }));
             state.edit_rack("UGRAUPE");
             assert_eq!(*state.rack.peek(), "AEGPRRX");

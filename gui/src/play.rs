@@ -10,9 +10,10 @@ use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
     split_letters, AnalysisEvent, AnalysisRequest, ChallengeParams, ChallengeRule, ChooseClock,
-    ChooseParams, ChooseReport, GameAction, GameRecord, GenOpts,
+    ChooseParams, ChooseReport, GameAction, GameRecord, GenOpts, Position,
 };
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// How often MAGPIE's clock moves on while it thinks, in milliseconds.
 const THINKING_TICK_MS: u64 = 200;
@@ -24,6 +25,18 @@ const CLOCK_CHECK_MS: u64 = 500;
 /// The most tiles in the bag at which the play chooser solves the
 /// pre-endgame (the engine's PEG_MAX_BAG); it sims bigger bags.
 pub const CHOOSER_PEG_MAX_BAG: u32 = 4;
+
+/// How the play chooser searches with `bag` tiles in the bag.
+fn chooser_search(bag: u32) -> AnalysisKind {
+    match bag {
+        0 => AnalysisKind::Endgame,
+        1..=CHOOSER_PEG_MAX_BAG => AnalysisKind::Peg,
+        _ => AnalysisKind::Sim,
+    }
+}
+
+/// The most seconds MAGPIE takes to decide whether to challenge, untimed.
+const CHALLENGE_SECONDS: u64 = 5;
 
 /// The seconds an untimed search with no time limit is given.
 const UNLIMITED_SEARCH_SECONDS: u64 = 86_400;
@@ -182,6 +195,25 @@ pub struct PlaySession {
     /// The player who lost on time, when one did: the game stopped there.
     #[serde(default)]
     pub lost_on_time: Option<usize>,
+    /// Which game it is, of those this run has started or reopened.
+    #[serde(skip, default = "new_game_id")]
+    pub game_id: u64,
+}
+
+/// A number no other game of this run has.
+pub fn new_game_id() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// What the game against MAGPIE is waiting for: MAGPIE's move or its
+/// decision on a challenge, or a play going in. Each has a number of its own,
+/// so that one that was ended leaves the next one's state alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LiveWork {
+    number: u64,
+    /// Whether it holds the app busy.
+    busy: bool,
 }
 
 impl PlaySession {
@@ -191,7 +223,7 @@ impl PlaySession {
 
     /// Whether it is the same game as `other`, whatever its clocks read.
     fn same_game(&self, other: &PlaySession) -> bool {
-        self.human == other.human && self.rule == other.rule
+        self.game_id == other.game_id
     }
 }
 
@@ -521,7 +553,9 @@ impl AppState {
                 .then(|| GameClock::from_settings(&settings, human)),
             finished: false,
             lost_on_time: None,
+            game_id: new_game_id(),
         };
+        self.end_live_work();
         self.stop_analysis();
         self.busy.set(true);
         spawn_forever(async move {
@@ -540,6 +574,8 @@ impl AppState {
             };
             match dealt.await {
                 Ok(update) => {
+                    // A game started meanwhile, too, stops here.
+                    self.end_live_work();
                     self.play.set(Some(session));
                     self.magpie_report.set(None);
                     self.scratch.set(String::new());
@@ -560,6 +596,8 @@ impl AppState {
                 }
                 Err(error) => {
                     self.busy.set(false);
+                    // The game before goes on: MAGPIE's move, if it was due.
+                    self.after_live_turn();
                     self.report(error);
                 }
             }
@@ -593,7 +631,7 @@ impl AppState {
         // decides whether to challenge.
         let ended_ms = crate::platform::now_ms();
         if !session.hidden_phonies {
-            self.live_move(session.human, mv, false, ended_ms);
+            self.live_move(session.human, mv, false, ended_ms, ended_ms);
             return;
         }
         self.challenge_or_not(session, mv, ended_ms);
@@ -611,29 +649,40 @@ impl AppState {
         let Ok(position) = record.position(at) else {
             return;
         };
+        self.stop_analysis();
+        let work = self.begin_live_work(true);
         // MAGPIE decides on its own time, by its own rack and settings.
         self.hand_over(Some(ended_ms));
         let clock = self.session().and_then(|now| now.clock).map(|clock| {
             let now = crate::platform::now_ms();
             clock.for_chooser(session.computer(), session.human, now)
         });
+        let rack = position.rack_text(session.computer());
+        let settings = self.settings.peek().clone();
+        let bag = self.bag_seen_with(&position, &rack).unwrap_or(u32::MAX);
+        // Untimed, no longer than it searches for a move.
+        let seconds = match settings
+            .magpie_turn_search()
+            .seconds(chooser_search(bag), bag)
+        {
+            0 => CHALLENGE_SECONDS,
+            seconds => seconds.min(CHALLENGE_SECONDS),
+        };
         let request = AnalysisRequest::Challenge(ChallengeParams {
             mv: mv.clone(),
-            seconds: 0,
+            seconds,
             clock,
             rack: Some(position.rack_text(session.human)),
-            challenger_rack: Some(position.rack_text(session.computer())),
-            options: self
-                .settings
-                .peek()
-                .magpie_options(u32::MAX, clock.is_some()),
+            challenger_rack: Some(rack),
+            options: settings.magpie_options(bag, clock.is_some()),
         });
-        self.stop_analysis();
-        self.busy.set(true);
         // Judging a phony takes seconds: MAGPIE is seen to think, as it is
         // after a valid play.
         self.thinking.set(true);
         spawn_forever(async move {
+            if !self.live_work_is(work) {
+                return;
+            }
             let handle = std::rc::Rc::new(engine.analyze(&record, at, &request));
             // Stop playing stops it.
             self.magpie_search.set(Some(handle.clone()));
@@ -647,24 +696,94 @@ impl AppState {
                     break;
                 }
             }
-            self.busy.set(false);
-            self.thinking.set(false);
-            if self
-                .magpie_search
-                .peek()
-                .as_ref()
-                .is_some_and(|each| std::rc::Rc::ptr_eq(each, &handle))
-            {
-                self.magpie_search.set(None);
+            if !self.finish_live_work(work) {
+                return;
             }
             // A play that isn't a move goes in as it is, and says so; a
             // failed decision challenges a phony, as MAGPIE otherwise does.
             let unchallenged = verdict.is_some_and(|verdict| verdict.phony && !verdict.challenge);
             if self.still_at(&session, &record) {
-                self.live_move(session.human, mv, unchallenged, ended_ms);
+                let decided_ms = crate::platform::now_ms();
+                self.live_move(session.human, mv, unchallenged, ended_ms, decided_ms);
             } else if self.session().is_some_and(|now| now.same_game(&session)) {
                 // The game changed meanwhile, so the human is still on turn.
                 self.hand_over(None);
+            }
+        });
+    }
+
+    /// Begins something the game against MAGPIE waits for, holding the app
+    /// busy or not, in place of anything it was waiting for: its number.
+    fn begin_live_work(mut self, busy: bool) -> u64 {
+        self.end_live_work();
+        let number = self.live_work.peek().number;
+        self.live_work.set(LiveWork { number, busy });
+        if busy {
+            self.busy.set(true);
+        }
+        number
+    }
+
+    /// Whether the game still waits for `work`.
+    fn live_work_is(&self, work: u64) -> bool {
+        self.live_work.peek().number == work
+    }
+
+    /// Ends `work`, done, unless something else did before: whether it was
+    /// still waited for.
+    fn finish_live_work(mut self, work: u64) -> bool {
+        if !self.live_work_is(work) {
+            return false;
+        }
+        // It is over, so there is nothing to stop.
+        self.magpie_search.set(None);
+        self.clear_live_work();
+        true
+    }
+
+    /// Ends whatever the game against MAGPIE waits for: a search stops, and
+    /// what it finds, or a play going in, comes to nothing. Its player is
+    /// still on turn.
+    pub(crate) fn end_live_work(mut self) {
+        let search = self.magpie_search.take();
+        if let Some(search) = search {
+            search.stop();
+        }
+        self.clear_live_work();
+        self.hand_over(None);
+    }
+
+    fn clear_live_work(mut self) {
+        let LiveWork { number, busy } = *self.live_work.peek();
+        self.live_work.set(LiveWork {
+            number: number + 1,
+            busy: false,
+        });
+        self.magpie_thinking.set(None);
+        self.thinking.set(false);
+        if busy {
+            self.busy.set(false);
+        }
+    }
+
+    /// Stops MAGPIE's clock, on its turn, while the game is in a tab not
+    /// shown, where it doesn't search: it goes on with the game.
+    pub(crate) fn pause_magpie_clock(mut self) {
+        let Some(session) = self.session() else {
+            return;
+        };
+        let on_turn = self
+            .record
+            .peek()
+            .as_ref()
+            .and_then(|record| record.position(record.event_count()).ok())
+            .map(|position| position.on_turn);
+        if on_turn != Some(session.computer()) {
+            return;
+        }
+        self.play.with_mut(|play| {
+            if let Some(clock) = play.as_mut().and_then(|play| play.clock.as_mut()) {
+                clock.stop(session.computer(), crate::platform::now_ms());
             }
         });
     }
@@ -680,8 +799,16 @@ impl AppState {
     }
 
     /// Plays `mv` for `player` live, a phony staying on the board when
-    /// `unchallenged`; the player's turn ended at `ended_ms`.
-    fn live_move(mut self, player: usize, mv: String, unchallenged: bool, ended_ms: f64) {
+    /// `unchallenged`; the player's turn ended at `ended_ms`, and the other's
+    /// clock ran until `decided_ms`, should the play end the game.
+    fn live_move(
+        mut self,
+        player: usize,
+        mv: String,
+        unchallenged: bool,
+        ended_ms: f64,
+        decided_ms: f64,
+    ) {
         let Some(session) = self.session() else {
             return;
         };
@@ -690,7 +817,10 @@ impl AppState {
             return;
         };
         self.stop_analysis();
-        self.busy.set(true);
+        let work = self.begin_live_work(true);
+        // The player's clock stops as they play, however long the play takes
+        // to go in.
+        self.hand_over(Some(ended_ms));
         spawn_forever(async move {
             let action = GameAction::LiveMove {
                 player,
@@ -699,7 +829,13 @@ impl AppState {
                 seed: crate::platform::random_seed(),
                 unchallenged,
             };
-            match engine.apply(&record, &action).await {
+            let applied = engine.apply(&record, &action).await;
+            if !self.finish_live_work(work) {
+                // The game stopped, or another began, before it went in.
+                return;
+            }
+            match applied {
+                Ok(_) if !self.still_at(&session, &record) => self.hand_over(None),
                 Ok(update) => {
                     // A phony MAGPIE challenged comes off.
                     let mut warning = update.warning.trim().to_string();
@@ -712,11 +848,7 @@ impl AppState {
                         if let Some(clock) = play.as_mut().and_then(|play| play.clock.as_mut()) {
                             if ended {
                                 // MAGPIE's time to decide counts too.
-                                let at_ms = match clock.handed_ms {
-                                    Some(_) => crate::platform::now_ms(),
-                                    None => ended_ms,
-                                };
-                                clock.stop(player, at_ms);
+                                clock.stop(player, decided_ms);
                             } else {
                                 clock.end_turn(player, ended_ms);
                             }
@@ -727,13 +859,11 @@ impl AppState {
                     if !warning.is_empty() {
                         self.warn(warning);
                     }
-                    self.busy.set(false);
                     self.after_live_turn();
                 }
                 Err(error) => {
                     // The play didn't go in, so its player is still on turn.
                     self.hand_over(None);
-                    self.busy.set(false);
                     self.report(error);
                 }
             }
@@ -826,7 +956,7 @@ impl AppState {
 
     /// Watches the game's clocks while it goes on: a player whose overtime
     /// runs out loses.
-    fn watch_clock(self, session: PlaySession) {
+    pub(crate) fn watch_clock(self, session: PlaySession) {
         spawn_forever(async move {
             loop {
                 crate::platform::sleep_ms(CLOCK_CHECK_MS).await;
@@ -870,12 +1000,7 @@ impl AppState {
         session.finished = true;
         session.lost_on_time = Some(player);
         self.play.set(Some(session));
-        if let Some(handle) = self.magpie_search.peek().as_ref() {
-            handle.stop();
-        }
-        self.magpie_search.set(None);
-        self.magpie_thinking.set(None);
-        self.thinking.set(false);
+        self.end_live_work();
         let name = self
             .record
             .peek()
@@ -909,13 +1034,8 @@ impl AppState {
             return;
         }
         self.play.set(None);
-        if let Some(handle) = self.magpie_search.peek().as_ref() {
-            handle.stop();
-        }
-        self.magpie_search.set(None);
-        self.magpie_thinking.set(None);
+        self.end_live_work();
         self.magpie_report.set(None);
-        self.thinking.set(false);
         let at = *self.cursor.peek();
         self.go_to(at);
     }
@@ -936,11 +1056,11 @@ impl AppState {
             return;
         }
         let Some(engine) = self.engine() else { return };
+        let work = self.begin_live_work(false);
         self.thinking.set(true);
         spawn_forever(async move {
             let distribution = engine.distribution(&record.lexicon).await;
-            if !self.still_at(&session, &record) {
-                self.thinking.set(false);
+            if !self.finish_live_work(work) || !self.still_at(&session, &record) {
                 return;
             }
             if let Ok(distribution) = distribution {
@@ -958,6 +1078,19 @@ impl AppState {
             && self.record.peek().as_ref() == Some(record)
     }
 
+    /// The tiles in the bag at `position`, as the player holding `rack` sees
+    /// it, once the letter distribution is here.
+    fn bag_seen_with(&self, position: &Position, rack: &str) -> Option<u32> {
+        self.distribution.read().as_ref().map(|distribution| {
+            let unseen: u32 = distribution
+                .unseen(position, &split_letters(rack))
+                .iter()
+                .map(|(_, count)| count)
+                .sum();
+            unseen.saturating_sub(7)
+        })
+    }
+
     /// Chooses MAGPIE's move off the panel and plays it.
     fn computer_search(mut self, record: GameRecord, session: PlaySession) {
         let Some(engine) = self.engine() else { return };
@@ -966,14 +1099,7 @@ impl AppState {
             return;
         };
         let rack = position.rack_text(session.computer());
-        let bag = self.distribution.read().as_ref().map(|distribution| {
-            let unseen: u32 = distribution
-                .unseen(&position, &split_letters(&rack))
-                .iter()
-                .map(|(_, count)| count)
-                .sum();
-            unseen.saturating_sub(7)
-        });
+        let bag = self.bag_seen_with(&position, &rack);
         // The play chooser searches as its stage needs: a sim, the
         // pre-endgame or the endgame. Untimed, each search takes as long as
         // Analyze game searches a turn, or MAGPIE's own settings say; on a
@@ -982,11 +1108,7 @@ impl AppState {
         let settings = self.settings.read().clone();
         let search = settings.magpie_turn_search();
         let bag_or_full = bag.unwrap_or(u32::MAX);
-        let kind = match bag_or_full {
-            0 => AnalysisKind::Endgame,
-            1..=CHOOSER_PEG_MAX_BAG => AnalysisKind::Peg,
-            _ => AnalysisKind::Sim,
-        };
+        let kind = chooser_search(bag_or_full);
         // An endgame with no time limit is solved to the end, which the
         // chooser does well within a day.
         let seconds_for = |kind| match search.seconds(kind, bag_or_full) {
@@ -1016,6 +1138,7 @@ impl AppState {
             rack: Some(rack.clone()),
             options: settings.magpie_options(bag_or_full, clock.is_some()),
         });
+        let work = self.begin_live_work(false);
         self.thinking.set(true);
         self.magpie_thinking.set(Some(Thinking {
             kind,
@@ -1055,6 +1178,9 @@ impl AppState {
             }
         });
         spawn_forever(async move {
+            if !self.live_work_is(work) {
+                return;
+            }
             let handle = std::rc::Rc::new(engine.analyze(&record, at, &request));
             self.magpie_search.set(Some(handle.clone()));
             let events = handle.events();
@@ -1062,8 +1188,10 @@ impl AppState {
             let mut report = None;
             while let Ok(event) = events.recv().await {
                 if let AnalysisEvent::Snapshot(snapshot) = &event {
-                    if let Some(thinking) = self.magpie_thinking.write().as_mut() {
-                        thinking.take(snapshot);
+                    if self.live_work_is(work) {
+                        if let Some(thinking) = self.magpie_thinking.write().as_mut() {
+                            thinking.take(snapshot);
+                        }
                     }
                 }
                 let snapshot = match &event {
@@ -1080,7 +1208,7 @@ impl AppState {
                 }
             }
             // A failed search still moves: the best play by static equity.
-            if best.is_none() {
+            if best.is_none() && self.live_work_is(work) {
                 let opts = GenOpts {
                     rack: Some(rack),
                     count: 1,
@@ -1091,15 +1219,8 @@ impl AppState {
                     .ok()
                     .and_then(|moves| moves.first().map(|mv| mv.ucgi.clone()));
             }
-            self.thinking.set(false);
-            self.magpie_thinking.set(None);
-            if self
-                .magpie_search
-                .peek()
-                .as_ref()
-                .is_some_and(|each| std::rc::Rc::ptr_eq(each, &handle))
-            {
-                self.magpie_search.set(None);
+            if !self.finish_live_work(work) {
+                return;
             }
             // The human may have left the game while MAGPIE thought.
             match best {
@@ -1112,7 +1233,13 @@ impl AppState {
                         report.belief &= guesses;
                     }
                     self.magpie_report.set(report);
-                    self.live_move(session.computer(), mv, false, crate::platform::now_ms())
+                    let now = crate::platform::now_ms();
+                    self.live_move(session.computer(), mv, false, now, now)
+                }
+                // The game changed, as by a new name for a player, and it is
+                // still MAGPIE's turn there.
+                Some(_) if self.session().is_some_and(|now| now.same_game(&session)) => {
+                    self.after_live_turn()
                 }
                 Some(_) => {}
                 None => self.report(tr!("MAGPIE couldn't find a move.")),
@@ -1242,6 +1369,44 @@ mod tests {
         assert_eq!(clock.since_ms, None);
     }
 
+    /// What an earlier game was waiting for ends without touching what the
+    /// game after it waits for, and each game is only ever itself.
+    #[test]
+    fn a_wait_that_ended_leaves_the_next_one_alone() {
+        crate::score_edit::tests::with_state(|mut state| {
+            let session = PlaySession {
+                human: 0,
+                rule: ChallengeRule::Double,
+                hidden_phonies: true,
+                clock: Some(GameClock::new(3.0, 2, 0)),
+                finished: false,
+                lost_on_time: None,
+                game_id: new_game_id(),
+            };
+            let next = PlaySession {
+                game_id: new_game_id(),
+                ..session
+            };
+            assert!(session.same_game(&session) && !session.same_game(&next));
+            state.play.set(Some(session));
+            let decision = state.begin_live_work(true);
+            state.thinking.set(true);
+            state.hand_over(Some(5.0));
+            assert!(*state.busy.peek());
+            // Another game takes its place, and MAGPIE searches there.
+            state.end_live_work();
+            assert!(!*state.busy.peek() && !*state.thinking.peek());
+            assert_eq!(state.play.peek().unwrap().clock.unwrap().handed_ms, None);
+            state.play.set(Some(next));
+            let search = state.begin_live_work(false);
+            state.thinking.set(true);
+            assert!(!state.finish_live_work(decision));
+            assert!(*state.thinking.peek());
+            assert!(state.finish_live_work(search));
+            assert!(!*state.thinking.peek());
+        });
+    }
+
     /// While MAGPIE decides whether to challenge, still on the human's turn,
     /// its own clock runs and the human's has stopped.
     #[test]
@@ -1262,6 +1427,11 @@ mod tests {
         assert_eq!(played.running(1), Some(1));
         assert_eq!(played.remaining(0, 1, 15_000.0), 170.0);
         assert_eq!(played.remaining(1, 1, 15_000.0), 175.0);
+        // On its own turn, its clock stops while the game is in another tab.
+        let mut away = played;
+        away.stop(1, 15_000.0);
+        assert_eq!(away.running(1), None);
+        assert_eq!(away.remaining(1, 1, 900_000.0), 175.0);
         // Or it ends the game, both charged for their own time.
         clock.stop(0, 14_000.0);
         assert_eq!([0, 1].map(|player| clock.remaining(player, 2, 0.0)), [170.0, 176.0]);

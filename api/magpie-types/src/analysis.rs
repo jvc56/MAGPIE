@@ -326,7 +326,7 @@ pub struct ChallengeParams {
     /// chooser's default (5).
     pub seconds: u64,
     /// The challenger's clock, as it runs while they decide: they take a
-    /// small share of what is left, 5 seconds at most.
+    /// part of the time for their next play, 2 seconds at most.
     #[serde(default)]
     pub clock: Option<ChooseClock>,
     /// The rack of the player who announces it; `None` uses the record's.

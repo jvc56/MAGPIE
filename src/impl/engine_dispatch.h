@@ -75,8 +75,9 @@
 //              book), "seconds", and what the search ran with;
 //              kind "challenge": gcg, lexicon, eventIndex, rack, move (the
 //              play announced from that rack, as a play's "ucgi" gives it),
-//              seconds, or clockUsed and clockTotal, the challenger's
-//              clock, of which it takes a small share, opponentRack (the
+//              seconds, or clockUsed, clockTotal and clockIncrement, the
+//              challenger's clock, of which it takes a part of the time
+//              for their next play, opponentRack (the
 //              challenger's own rack: without it a phony is challenged
 //              unjudged): whether the player not on turn challenges it, as
 //              decidechallenge decides; finished, it gives "phony" and
