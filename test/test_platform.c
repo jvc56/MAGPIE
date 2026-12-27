@@ -553,6 +553,10 @@ bool test_platform_wait_for_terminal_output(int keyboard, const char *text,
           cpthread_cond_timedwait(&terminal_cond, &terminal_mutex, &deadline);
     }
   }
+  if (!found) {
+    log_warn("no '%s' on the pseudo-terminal in %.0f seconds, only: %s", text,
+             timeout_seconds, string_builder_peek(terminal_output));
+  }
   cpthread_mutex_unlock(&terminal_mutex);
   return found;
 }

@@ -65,19 +65,19 @@ becomes the real release:
 
 ## 0. Before you start (once)
 
-- [x] **`gui-plan` has everything**: #1161, #1162, and this version of this
+- [x] **`gui-plan` has everything**: #1161, #1162, #1163, and this version of this
   guide.
-- [ ] **CI is green on the launch PR** (#1090, `gui-plan` into main),
+- [x] **CI is green on the launch PR** (#1090, `gui-plan` into main),
   including **Test GUI** and **Deploy web**'s pull-request run (it builds
-  and tests the web app without deploying it). On 26 December it failed on
-  C and Rust formatting, clang-tidy, cppcheck, and `belief_features.c` not
-  compiling under GCC's sanitizer build. main's own CI was failing too, on
-  formatting, clang-tidy and cppcheck. Betas are tagged on main, so clear
-  both.
-- [ ] **All four release workflows pass on `gui-plan`.** The pull request
+  and tests the web app without deploying it). main's own CI has been
+  failing on formatting, clang-tidy and cppcheck; merging this PR brings it
+  the fixes. Betas are tagged on main, so check that its CI passes after
+  the merge.
+- [x] **All four release workflows pass on `gui-plan`.** The pull request
   doesn't run them, and it has no macOS tests of the command line, so a
-  failure would otherwise first show in step 3. Run `ci` first, and once
-  its `windows-data` job is done, the four:
+  failure would otherwise first show in step 3. They last passed on 27
+  December, after #1163. To run them again after a later change, run `ci`
+  first, and once its `windows-data` job is done, the four:
 
   ```bash
   gh workflow run run-tests.yml --ref gui-plan
