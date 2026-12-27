@@ -1,7 +1,9 @@
-# Cloudflare Pages: the first browser version of MAGPIE (wasmentry/), at
-# magpie.birdtest.org, lives at these addresses, and its share links name
-# them. For when it is retired and that domain moves here: old-link.html,
-# served at them, opens the app at / with the link's query and fragment.
+# For hosts that read this file. Ours, CloudFront, doesn't: birdtest's
+# infra/magpiedx/route.js does the same. The first browser version of MAGPIE
+# (wasmentry/), at magpie.birdtest.org, lives at these addresses, and its share
+# links name them. For when it is retired and that domain moves here:
+# old-link.html, served at them, opens the app at / with the link's query and
+# fragment.
 /wasmentry /old-link.html 200
 /wasmentry/* /old-link.html 200
 /releases/* /old-link.html 200

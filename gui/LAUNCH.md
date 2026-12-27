@@ -97,14 +97,27 @@ becomes the real release:
   `https://github.com/jvc56/MAGPIE/releases` to
   `https://github.com/jvc56/MAGPIE/releases/latest`, which skips
   pre-releases.
-- [ ] **Cloudflare is set up for the web app.** The Pages project exists
-  (named by the repository variable `CLOUDFLARE_PAGES_PROJECT`, or
-  `magpiedx`), and the repository has the secrets `CLOUDFLARE_API_TOKEN`
-  and `CLOUDFLARE_ACCOUNT_ID` (Settings ▸ Secrets and variables ▸ Actions).
-  On 26 December neither secret was there.
-- [ ] **Whoever runs birdtest.org's DNS is ready** to add a record for
-  magpiedx.birdtest.org in step 2. magpie.birdtest.org's record stays as
-  it is.
+- [ ] **The web app's hosting exists.** It's on your AWS account, beside
+  magpie.birdtest.org and apart from birdtest itself: an S3 bucket behind
+  CloudFront, the certificate, and magpiedx.birdtest.org's DNS records, all in
+  birdtest's `infra/magpiedx`.
+  1. Merge birdtest's `magpiedx-hosting` branch.
+  2. Make the GitHub environment that may deploy, limited to main. Do this
+     first: AWS trusts whatever runs in it.
+
+     ```bash
+     echo '{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}' \
+       | gh api -X PUT repos/jvc56/MAGPIE/environments/web --input -
+     gh api -X POST repos/jvc56/MAGPIE/environments/web/deployment-branch-policies \
+       -f name=main -f type=branch
+     ```
+
+  3. Create the hosting, following
+     [its README](https://github.com/jvc56/birdtest/blob/main/infra/magpiedx/README.md),
+     which ends by setting this repository's three variables: `WEB_BUCKET`,
+     `WEB_DEPLOY_ROLE` and `WEB_KEY_VALUE_STORE`.
+
+  Then https://magpiedx.birdtest.org answers "MAGPIEdx is not published yet."
 - [x] **GitHub Pages is on for the download page:** Settings ▸ Pages ▸
   Build and deployment ▸ Source: **GitHub Actions**.
 - [x] **Immutable releases are off** (Settings ▸ General ▸ Releases). The
@@ -155,11 +168,10 @@ What follows by itself:
 
 ## 2. Put the web app live
 
-The web app deploys to its Cloudflare Pages project, where you check it at
-the project's own address before giving it its own,
-magpiedx.birdtest.org. Anyone with the address can use it from then on, but
-nothing points people there until [step 7](#7-announce). It comes before
-the beta because the desktop app's share links open there.
+The web app goes live at https://magpiedx.birdtest.org as soon as it's
+deployed. Anyone with the address can use it from then on, but nothing points
+people there until [step 7](#7-announce). It comes before the beta because
+the desktop app's share links open there.
 
 1. **Optionally, check the build before deploying.** Every **Deploy web**
    run on a pull request that passes uploads the site it built as the `web-site`
@@ -174,15 +186,8 @@ the beta because the desktop app's share links open there.
 
 2. **Deploy:** Actions ▸ **Deploy web** ▸ Run workflow, on **main**, with a
    version never used before, such as `web-v0.1.0`. It builds, runs the
-   browser tests, deploys to Cloudflare Pages, and tags the commit.
-3. **Look it over at https://magpiedx.pages.dev** (the project's name, if
-   you gave it another): it loads, and a sim runs.
-4. **Point magpiedx.birdtest.org at it.** In Cloudflare, open the Pages
-   project ▸ **Custom domains** ▸ **Set up a custom domain**, and add
-   `magpiedx.birdtest.org`. Whoever runs birdtest.org's DNS then adds a
-   CNAME record for `magpiedx`, to `magpiedx.pages.dev`. Cloudflare shows
-   the domain as **Active** once it sees it. Leave magpie.birdtest.org's
-   record alone.
+   browser tests, uploads the site, makes it live, checks that
+   magpiedx.birdtest.org serves it, and tags the commit.
 
 ### ⏸ Pause: check the web app
 
@@ -206,9 +211,23 @@ a phone:
   and one of its share links still opens there.
 
 A web fix doesn't wait for anything: merge it to main and run Deploy web
-again with the next version (`web-v0.1.1`). If a deploy breaks the site,
-Cloudflare's Pages project ▸ **Deployments** can roll back to the one
-before while you fix it.
+again with the next version (`web-v0.1.1`).
+
+### Rolling the web app back
+
+Every deploy stays in the bucket, in a folder of its own, so an earlier one
+can be live again in a minute or so. With birdtest's AWS login:
+
+```bash
+bucket=$(gh variable get WEB_BUCKET)
+store=$(gh variable get WEB_KEY_VALUE_STORE)
+aws s3 ls "s3://$bucket/"                # the deploys
+aws cloudfront-keyvaluestore get-key --kvs-arn "$store" --key release   # the live one
+etag=$(aws cloudfront-keyvaluestore describe-key-value-store \
+  --kvs-arn "$store" --query ETag --output text)
+aws cloudfront-keyvaluestore put-key --kvs-arn "$store" --if-match "$etag" \
+  --key release --value <folder>         # such as web-v0.1.0-52041928255-1
+```
 
 ## 3. Tag the first beta
 
@@ -460,22 +479,21 @@ If something here is broken, go back to
 None of these block the launch:
 
 - **Retiring the first browser version** at magpie.birdtest.org. Say so
-  there first, and point people at magpiedx.birdtest.org. Then add
-  `magpie.birdtest.org` to the same Pages project as a second custom
-  domain, and change its DNS record (now Birdtest's CloudFront) to a CNAME
-  to `magpiedx.pages.dev`. Its old share links, such as
+  there first, and point people at magpiedx.birdtest.org. Then move the
+  address from birdtest's `infra/magpie` to `infra/magpiedx`, whose
+  certificate needs it too. Its old share links, such as
   `https://magpie.birdtest.org/wasmentry/?xsp=…` and
   `https://magpie.birdtest.org/releases/wasm-preview-v0.1.3/wasmentry/?xsp=…`,
-  then open in MAGPIEdx: the web app already has the redirects
-  (`gui/public/_redirects`). Check one of each. What people saved in the
+  then open in MAGPIEdx: the hosting already sends them there
+  (`infra/magpiedx/route.js`). Check one of each. What people saved in the
   first version stays in their browser and doesn't move over.
 - **Teaching `scripts/release.py` about betas**: a `--prerelease` option for
   making one, and notes that always count from the last real release. Until
   then, after any later round of betas, promote the last one as in step 6
   rather than running the script.
-- **A preview deploy of the web app** (Cloudflare Pages deploys a branch
-  other than `main` to its own address), to check a web build at a real
-  address before it replaces the live one.
+- **A preview of the web app at a real address**, to check a web build before
+  it replaces the live one. The hosting has one address and one live deploy
+  now.
 - **Code signing** for Windows and macOS, which removes the "Run anyway"
   and "Open Anyway" steps (needs paid certificates).
 - **One name for the app** in every system's menus: the Windows installer
