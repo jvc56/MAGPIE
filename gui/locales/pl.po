@@ -2778,7 +2778,7 @@ msgstr "Niezapisane w pliku"
 msgid "turn {turn} of {turns}"
 msgstr "kolejka {turn} z {turns}"
 
-#: src/components/game_tabs.rs:191 src/components/new_game.rs:86 src/game_tabs.rs:104 src/game_tabs.rs:738 src/game_tabs.rs:835 src/shortcuts.rs:59 src/state.rs:140
+#: src/components/game_tabs.rs:191 src/components/new_game.rs:86 src/game_tabs.rs:104 src/game_tabs.rs:739 src/game_tabs.rs:836 src/shortcuts.rs:59 src/state.rs:140
 msgid "New game"
 msgstr "Nowa partia"
 
@@ -7819,46 +7819,46 @@ msgstr "gru"
 msgid "{month} {day}, {year}"
 msgstr "{day} {month} {year}"
 
-#: src/game_tabs.rs:483
+#: src/game_tabs.rs:484
 msgid "Wait for the game to load, or MAGPIE to move, before changing tabs."
 msgstr "Zaczekaj, aż partia się wczyta lub MAGPIE wykona ruch, zanim zmienisz kartę."
 
-#: src/game_tabs.rs:566
+#: src/game_tabs.rs:567
 msgid "The engine is starting: show the tab again in a moment."
 msgstr "Silnik się uruchamia: pokaż kartę ponownie za chwilę."
 
-#: src/game_tabs.rs:585 src/game_tabs.rs:664
+#: src/game_tabs.rs:586 src/game_tabs.rs:665
 msgid "Couldn't open this tab's game again: {error}."
 msgstr "Nie udało się ponownie otworzyć partii tej karty: {error}."
 
-#: src/game_tabs.rs:659
+#: src/game_tabs.rs:660
 msgid "Couldn't open this tab's game again: {error}. Its file, {path}, is as it was."
 msgstr "Nie udało się ponownie otworzyć partii tej karty: {error}. Jej plik, {path}, pozostaje bez zmian."
 
-#: src/game_tabs.rs:705
+#: src/game_tabs.rs:706
 msgid "Wait for the game to load, or MAGPIE to move, before opening a tab."
 msgstr "Zaczekaj, aż partia się wczyta lub MAGPIE wykona ruch, zanim otworzysz kartę."
 
-#: src/game_tabs.rs:780
+#: src/game_tabs.rs:781
 msgid "Wait for the tab's game to load before closing it."
 msgstr "Zaczekaj, aż partia tej karty się wczyta, zanim ją zamkniesz."
 
-#: src/game_tabs.rs:823
+#: src/game_tabs.rs:824
 msgid "Show another tab's game before closing this empty tab."
 msgstr "Pokaż partię innej karty, zanim zamkniesz tę pustą kartę."
 
-#: src/game_tabs.rs:908
+#: src/game_tabs.rs:909
 msgid "Opening this tab's game: close the other tabs once it shows."
 msgstr "Otwieranie partii tej karty: zamknij pozostałe karty, gdy się pojawi."
 
-#: src/game_tabs.rs:931
+#: src/game_tabs.rs:932
 msgid "{n} tab with changes not saved stayed open."
 msgid_plural "{n} tabs with changes not saved stayed open."
 msgstr[0] "{n} karta z niezapisanymi zmianami pozostała otwarta."
 msgstr[1] "{n} karty z niezapisanymi zmianami pozostały otwarte."
 msgstr[2] "{n} kart z niezapisanymi zmianami pozostało otwartych."
 
-#: src/game_tabs.rs:999
+#: src/game_tabs.rs:1000
 msgid "{n} game with changes not saved stayed open."
 msgid_plural "{n} games with changes not saved stayed open."
 msgstr[0] "{n} partia z niezapisanymi zmianami pozostała otwarta."
@@ -9119,28 +9119,28 @@ msgstr "Ty"
 msgid "MAGPIE is the computer's name: choose another name for yourself."
 msgstr "MAGPIE to imię komputera: wybierz dla siebie inne imię."
 
-#: src/play.rs:621
+#: src/play.rs:623
 msgid "It's MAGPIE's turn."
 msgstr "Teraz ruch MAGPIE."
 
 #. End is the key that goes to the current turn.
-#: src/play.rs:624
+#: src/play.rs:626
 msgid "Go to the current turn (End) to play."
 msgstr "Przejdź do bieżącej kolejki (End), aby zagrać."
 
-#: src/play.rs:819
+#: src/play.rs:843
 msgid "MAGPIE challenged your play off. {warning}"
 msgstr "MAGPIE sprawdził i zdjął Twój ruch. {warning}"
 
-#: src/play.rs:928
+#: src/play.rs:952
 msgid "The time penalties weren't added: {error}"
 msgstr "Nie doliczono kar za czas: {error}"
 
-#: src/play.rs:986
+#: src/play.rs:1010
 msgid "{player} lost on time."
 msgstr "{player} przegrywa na czas."
 
-#: src/play.rs:1216
+#: src/play.rs:1245
 msgid "MAGPIE couldn't find a move."
 msgstr "MAGPIE nie znalazł ruchu."
 

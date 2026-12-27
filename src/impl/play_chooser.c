@@ -3277,8 +3277,8 @@ static void play_chooser_decide_challenge_endgame(PlayChooser *play_chooser,
 
 // The seconds the whole decision may take, with the chooser on turn in
 // keep_game: those the strategy gives, or on a clock a share of their next
-// play's slice, zero when that has no time to search. Without either, the
-// default.
+// play's slice, zero when that has no time to search or they are in overtime.
+// Without either, the default.
 static double
 play_chooser_get_challenge_seconds(const PlayChooserStrategy *strategy,
                                    const Game *keep_game) {
@@ -3286,10 +3286,13 @@ play_chooser_get_challenge_seconds(const PlayChooserStrategy *strategy,
     return strategy->challenge_decision_seconds;
   }
   const GameTimer *game_timer = strategy->game_timer;
+  const int chooser_index = game_get_player_on_turn_index(keep_game);
   if (game_timer == NULL ||
-      game_timer_player_is_untimed(game_timer,
-                                   game_get_player_on_turn_index(keep_game))) {
+      game_timer_player_is_untimed(game_timer, chooser_index)) {
     return PLAY_CHOOSER_DEFAULT_CHALLENGE_SECONDS;
+  }
+  if (game_timer_get_seconds_remaining(game_timer, chooser_index) <= 0.0) {
+    return 0.0;
   }
   const double share_seconds =
       PLAY_CHOOSER_CHALLENGE_SLICE_SHARE *

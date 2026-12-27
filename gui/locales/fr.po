@@ -2786,7 +2786,7 @@ msgstr "Non enregistrée dans un fichier"
 msgid "turn {turn} of {turns}"
 msgstr "tour {turn} sur {turns}"
 
-#: src/components/game_tabs.rs:191 src/components/new_game.rs:86 src/game_tabs.rs:104 src/game_tabs.rs:738 src/game_tabs.rs:835 src/shortcuts.rs:59 src/state.rs:140
+#: src/components/game_tabs.rs:191 src/components/new_game.rs:86 src/game_tabs.rs:104 src/game_tabs.rs:739 src/game_tabs.rs:836 src/shortcuts.rs:59 src/state.rs:140
 msgid "New game"
 msgstr "Nouvelle partie"
 
@@ -7787,45 +7787,45 @@ msgstr "déc."
 msgid "{month} {day}, {year}"
 msgstr "{day} {month} {year}"
 
-#: src/game_tabs.rs:483
+#: src/game_tabs.rs:484
 msgid "Wait for the game to load, or MAGPIE to move, before changing tabs."
 msgstr "Attendez que la partie se charge, ou que MAGPIE joue, avant de changer d'onglet."
 
-#: src/game_tabs.rs:566
+#: src/game_tabs.rs:567
 msgid "The engine is starting: show the tab again in a moment."
 msgstr "Le moteur démarre : affichez de nouveau l'onglet dans un instant."
 
-#: src/game_tabs.rs:585 src/game_tabs.rs:664
+#: src/game_tabs.rs:586 src/game_tabs.rs:665
 msgid "Couldn't open this tab's game again: {error}."
 msgstr "Impossible de rouvrir la partie de cet onglet : {error}."
 
-#: src/game_tabs.rs:659
+#: src/game_tabs.rs:660
 msgid "Couldn't open this tab's game again: {error}. Its file, {path}, is as it was."
 msgstr "Impossible de rouvrir la partie de cet onglet : {error}. Son fichier, {path}, est inchangé."
 
-#: src/game_tabs.rs:705
+#: src/game_tabs.rs:706
 msgid "Wait for the game to load, or MAGPIE to move, before opening a tab."
 msgstr "Attendez que la partie se charge, ou que MAGPIE joue, avant d'ouvrir un onglet."
 
-#: src/game_tabs.rs:780
+#: src/game_tabs.rs:781
 msgid "Wait for the tab's game to load before closing it."
 msgstr "Attendez que la partie de l'onglet se charge avant de le fermer."
 
-#: src/game_tabs.rs:823
+#: src/game_tabs.rs:824
 msgid "Show another tab's game before closing this empty tab."
 msgstr "Affichez la partie d'un autre onglet avant de fermer cet onglet vide."
 
-#: src/game_tabs.rs:908
+#: src/game_tabs.rs:909
 msgid "Opening this tab's game: close the other tabs once it shows."
 msgstr "Ouverture de la partie de cet onglet : fermez les autres onglets une fois qu'elle s'affiche."
 
-#: src/game_tabs.rs:931
+#: src/game_tabs.rs:932
 msgid "{n} tab with changes not saved stayed open."
 msgid_plural "{n} tabs with changes not saved stayed open."
 msgstr[0] "{n} onglet avec des modifications non enregistrées est resté ouvert."
 msgstr[1] "{n} onglets avec des modifications non enregistrées sont restés ouverts."
 
-#: src/game_tabs.rs:999
+#: src/game_tabs.rs:1000
 msgid "{n} game with changes not saved stayed open."
 msgid_plural "{n} games with changes not saved stayed open."
 msgstr[0] "{n} partie avec des modifications non enregistrées est restée ouverte."
@@ -9077,28 +9077,28 @@ msgstr "Vous"
 msgid "MAGPIE is the computer's name: choose another name for yourself."
 msgstr "MAGPIE est le nom de l'ordinateur : choisissez un autre nom pour vous."
 
-#: src/play.rs:621
+#: src/play.rs:623
 msgid "It's MAGPIE's turn."
 msgstr "C'est à MAGPIE de jouer."
 
 #. End is the key that goes to the current turn.
-#: src/play.rs:624
+#: src/play.rs:626
 msgid "Go to the current turn (End) to play."
 msgstr "Allez au tour actuel (End) pour jouer."
 
-#: src/play.rs:819
+#: src/play.rs:843
 msgid "MAGPIE challenged your play off. {warning}"
 msgstr "MAGPIE a contesté votre coup, qui a été annulé. {warning}"
 
-#: src/play.rs:928
+#: src/play.rs:952
 msgid "The time penalties weren't added: {error}"
 msgstr "Les pénalités de temps n'ont pas été ajoutées : {error}"
 
-#: src/play.rs:986
+#: src/play.rs:1010
 msgid "{player} lost on time."
 msgstr "{player} a perdu au temps."
 
-#: src/play.rs:1216
+#: src/play.rs:1245
 msgid "MAGPIE couldn't find a move."
 msgstr "MAGPIE n'a trouvé aucun coup."
 

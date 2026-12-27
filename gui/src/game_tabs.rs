@@ -358,6 +358,7 @@ impl AppState {
     /// keeping what it found. Analyze game goes on.
     fn leave_live(mut self) {
         self.end_live_work();
+        self.pause_magpie_clock();
         let live = self.game_tabs.peek().live;
         if self.live.peek().game.is_some() {
             self.stop_following();

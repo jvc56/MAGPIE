@@ -574,6 +574,8 @@ impl AppState {
             };
             match dealt.await {
                 Ok(update) => {
+                    // A game started meanwhile, too, stops here.
+                    self.end_live_work();
                     self.play.set(Some(session));
                     self.magpie_report.set(None);
                     self.scratch.set(String::new());
@@ -762,6 +764,28 @@ impl AppState {
         if busy {
             self.busy.set(false);
         }
+    }
+
+    /// Stops MAGPIE's clock, on its turn, while the game is in a tab not
+    /// shown, where it doesn't search: it goes on with the game.
+    pub(crate) fn pause_magpie_clock(mut self) {
+        let Some(session) = self.session() else {
+            return;
+        };
+        let on_turn = self
+            .record
+            .peek()
+            .as_ref()
+            .and_then(|record| record.position(record.event_count()).ok())
+            .map(|position| position.on_turn);
+        if on_turn != Some(session.computer()) {
+            return;
+        }
+        self.play.with_mut(|play| {
+            if let Some(clock) = play.as_mut().and_then(|play| play.clock.as_mut()) {
+                clock.stop(session.computer(), crate::platform::now_ms());
+            }
+        });
     }
 
     /// Runs the clock of the player not on turn from `at_ms`, or (`None`) the
@@ -1212,6 +1236,11 @@ impl AppState {
                     let now = crate::platform::now_ms();
                     self.live_move(session.computer(), mv, false, now, now)
                 }
+                // The game changed, as by a new name for a player, and it is
+                // still MAGPIE's turn there.
+                Some(_) if self.session().is_some_and(|now| now.same_game(&session)) => {
+                    self.after_live_turn()
+                }
                 Some(_) => {}
                 None => self.report(tr!("MAGPIE couldn't find a move.")),
             }
@@ -1398,6 +1427,11 @@ mod tests {
         assert_eq!(played.running(1), Some(1));
         assert_eq!(played.remaining(0, 1, 15_000.0), 170.0);
         assert_eq!(played.remaining(1, 1, 15_000.0), 175.0);
+        // On its own turn, its clock stops while the game is in another tab.
+        let mut away = played;
+        away.stop(1, 15_000.0);
+        assert_eq!(away.running(1), None);
+        assert_eq!(away.remaining(1, 1, 900_000.0), 175.0);
         // Or it ends the game, both charged for their own time.
         clock.stop(0, 14_000.0);
         assert_eq!([0, 1].map(|player| clock.remaining(player, 2, 0.0)), [170.0, 176.0]);

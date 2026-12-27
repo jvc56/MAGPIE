@@ -144,8 +144,8 @@ typedef struct PlayChooserStrategy {
   // against a shared transposition table, each using the whole window;
   // other evaluations split the window sequentially, and two sims stop once
   // the verdict is clear. 0 = with a game_timer, a share of the time the
-  // chooser's next play would have (with none to spare, a phony is challenged
-  // at once), and otherwise the default.
+  // chooser's next play would have (with none to spare, or in overtime, a
+  // phony is challenged at once), and otherwise the default.
   //
   // The shared transposition table persists into the next
   // play_chooser_choose_move call, so whichever branch the verdict
