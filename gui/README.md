@@ -539,10 +539,11 @@ the scores, the clocks, the tiles in the bag and the last move lit (on at first)
 and the board's labels and the unseen tiles (off), and Zen in games against
 MAGPIE (off), which starts each game against MAGPIE in zen.
 In a game against MAGPIE (Opponent: MAGPIE),
-MAGPIE's play chooser makes its moves, as MAGPIE's autoplay does: a sim
-with the Simulation settings, inferring your rack from your last play,
-then the pre-endgame solved with 4 tiles or fewer in the bag, and the
-endgame. Untimed, each search takes as long as Analyze game searches a
+MAGPIE's play chooser makes its moves, as MAGPIE's autoplay does: the
+opening book's play, a sim, the pre-endgame solved with 4 tiles or fewer in
+the bag, and the endgame. It decides how each searches by itself, but for
+what Settings ▸ Analysis ▸ Playing against MAGPIE sets on or off (inferring
+your rack, the belief network, the opening book, RLAMC). Untimed, each search takes as long as Analyze game searches a
 turn (Settings ▸ Analysis), or as MAGPIE's own search settings say
 (Settings ▸ Analysis ▸ Playing against MAGPIE). Timed (New game's
 Clocks, or Settings ▸ Analysis ▸ Playing against MAGPIE ▸ Play on clocks,
@@ -564,13 +565,13 @@ they stopped. With Allow user phonies (on at first; not under the
 void rule, which refuses phonies) nothing says a play of yours is a
 phony, not the Moves tab either: MAGPIE decides whether to challenge it,
 as its play chooser judges, knowing only the tiles you played, and lets
-it stand when that is worth more to it; off, it challenges every phony. Its sim gets its whole time
-limit after the inference, unless Count the inference in MAGPIE's sim time
-(there, the same setting as Settings ▸ Simulation's) is on: then the limit
-covers the inference too (a steered inference gets at most a quarter of
-it). The Engine panel's MAGPIE tab shows its search and its clock ("3.1s
-inferring your rack, then up to 10s simming", "4.2s of up to 10s"), and its Play now stops it early: MAGPIE plays the best
-play it has found so far. Stop playing, in the bar at the history's foot,
+it stand when that is worth more to it (up to 5 seconds, or 2 on its clock, less when the answer is clear,
+a wait that can give a phony away: a valid play goes in at once);
+off, it challenges every phony. Its
+sim's time limit covers inferring your rack too. The Engine panel's MAGPIE
+tab shows its search and its clock ("4.2s of up to 10s"), and how it chose
+its last move, and its Play now stops it early: MAGPIE plays the best play it
+has found so far. Stop playing, in the bar at the history's foot,
 ends the game against MAGPIE where it stands, once you agree: it is then
 a game like any other, to analyze, edit or carry on yourself, with
 MAGPIE's racks shown, and MAGPIE doesn't play in it again. MAGPIEdx ▸ Save GCG (Ctrl+S)
@@ -655,8 +656,9 @@ keyboard then goes back where it was. The Settings window's RLAMC section has
 every RLAMC setting, a column per level of search; Settings ▸ Simulation ▸
 Sim method has a sim use MC, LAMC or RLAMC, or RLAMC only in the late game
 (with up to so many tiles in the bag), and the Sim tab's Method does the
-same. RLAMC turns on both the engine's `-lamc` and `-rlamc`. Analyze game and
-MAGPIE's play have their own (Settings ▸ Analysis). [SETTINGS.md](SETTINGS.md) lists every MAGPIE setting and where the GUI
+same. RLAMC turns on both the engine's `-lamc` and `-rlamc`. Analyze game
+has its own (Settings ▸ Analysis), and MAGPIE's play chooses between MC and
+LAMC by itself. [SETTINGS.md](SETTINGS.md) lists every MAGPIE setting and where the GUI
 has it.
 
 The Endgame tab lists as many lines as Lines shown asks for, while the

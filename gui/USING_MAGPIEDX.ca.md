@@ -327,12 +327,12 @@ l'anàlisi de la partida (Configuració ▸ Anàlisi). Consulta
 
 1. Tria **Partida nova…**, i posa **Contrincant** a **MAGPIE**.
 2. Tria qui juga primer, i a **Rellotges** si vols jugar **Amb control de
-   temps**: el temps inicial per a tots dos (o, marcant **MAGPIE comença amb
-   un temps diferent**, un de diferent per a MAGPIE, per donar avantatge a una
-   de les dues bandes), i un increment opcional. Consulta
-   [Rellotges](#rellotges). **MAGPIE fa servir** diu com cerca les seves
-   jugades: segons la teva configuració de l'anàlisi, o amb una configuració
-   pròpia, que es mostra allà mateix.
+   temps**: el temps inicial per a tots dos (o, marcant **MAGPIE comença amb un
+   temps diferent**, un de diferent per a MAGPIE, per donar avantatge a una de
+   les dues bandes), i un increment opcional. Consulta [Rellotges](#rellotges).
+   **MAGPIE fa servir** diu quant de temps cerca les seves jugades en una
+   partida sense control de temps: tant com a la teva configuració de l'anàlisi,
+   o segons una configuració pròpia, que es mostra allà mateix.
 3. MAGPIE et reparteix el faristol. Posa la teva jugada al tauler i prem
    Ctrl+Enter (o Enter, i després Enter una altra vegada). Per canviar
    fitxes, agafa-les i prem el botó ⇄ (Ctrl+X), i després confirma, com a
@@ -348,13 +348,15 @@ l'anàlisi de la partida (Configuració ▸ Anàlisi). Consulta
 Durant la partida, els faristols de MAGPIE queden amagats, i la pestanya
 Jugades amaga la posició i la valoració de les jugades. Amb **Permet els meus
 mots no vàlids** activat (per defecte), res no t'indica que una jugada és un
-mot no vàlid: MAGPIE decideix si la impugna.
+mot no vàlid: MAGPIE decideix si la impugna. L'espera, però, et pot
+donar una pista: jutjar un mot no vàlid li pren fins a 5 segons, i una jugada
+vàlida es col·loca de seguida.
 
-Per defecte, MAGPIE cerca les seves jugades com l'anàlisi de la partida
-analitza un torn, amb la configuració de l'anàlisi. Per canviar com juga
-MAGPIE sense canviar com s'analitzen les teves partides, posa **MAGPIE fa
-servir**, a Partida nova, a **Configuració pròpia** (a Configuració ▸
-Anàlisi ▸ Jugar contra MAGPIE es diu **MAGPIE cerca les seves jugades**).
+MAGPIE decideix tot sol com cerca cada jugada. Sense control de temps, hi
+dedica tant de temps com l'anàlisi de la partida a un torn. Per donar-li uns
+temps propis, posa **MAGPIE fa servir**, a Partida nova, a **Configuració
+pròpia** (a Configuració ▸ Anàlisi ▸ Jugar contra MAGPIE es diu **MAGPIE cerca
+les seves jugades**).
 Consulta [Jugar contra MAGPIE](#jugar-contra-magpie-1) per saber com tria
 MAGPIE les seves jugades.
 
@@ -643,13 +645,13 @@ una varietat de posicions.
 - **RLAMC només cap al final de la partida:** les dues últimes opcions, **MC,
   RLAMC** i **LAMC, RLAMC**, simulen amb MC o LAMC fins que el sac té tan
   poques fitxes com indiquis, i amb RLAMC a partir d'aleshores.
-- **Temps:** RLAMC necessita més temps que els altres per estabilitzar-se: a
-  la pestanya Simulació, dona-li un límit d'uns quants minuts, o cap.
-  L'anàlisi de la partida i la jugada de MAGPIE tenen per a ell un límit de
-  temps propi més llarg.
-- **L'anàlisi de la partida** i **la jugada de MAGPIE** tenen el seu propi
-  mètode (Configuració ▸ Anàlisi): d'entrada MC, i després RLAMC cap al final
-  de la partida.
+- **Temps:** RLAMC necessita més temps que els altres per estabilitzar-se: a la
+  pestanya Simulació, dona-li un límit d'uns quants minuts, o cap. L'anàlisi de
+  la partida té per a ell un límit de temps propi més llarg.
+- **L'anàlisi de la partida** té el seu propi mètode (Configuració ▸ Anàlisi):
+  d'entrada MC, i després RLAMC cap al final de la partida. **MAGPIE**, quan hi
+  jugues, tria tot sol entre MC i LAMC. Consulta [Jugar contra
+  MAGPIE](#jugar-contra-magpie-1).
 - **Configuració ▸ RLAMC** té els paràmetres detallats, una columna per a
   cada nivell de cerca. La majoria de gent no els ha de canviar mai.
 
@@ -671,14 +673,14 @@ tenir per als quals la seva jugada era una elecció raonable.
 - Les simulacions fan servir la deducció per treure els faristols del
   contrincant, així que una bona deducció fa les simulacions més
   precises.
-- **Dedueix amb la xarxa de creences** (Configuració ▸ Deducció, o
-  l'interruptor **Xarxa de creences** de la pestanya; activat d'entrada)
-  estima amb la xarxa de creences de Zeroberry, una versió en C de la xarxa
-  d'int3/zeroberry de Jez Ng (pesos amb llicència MIT), en lloc de la deducció
-  pròpia de MAGPIE. Els pesos arriben amb les dades dels diccionaris anglesos;
-  per a un diccionari que no en té, la casella és grisa i diu per què. Una
-  etiqueta al costat de la jugada diu qui ha fet l'estimació, i per què no s'ha
-  fet servir la xarxa quan estava activada.
+- **Dedueix amb la xarxa de creences** (Configuració ▸ Deducció, o l'interruptor
+  **Xarxa de creences** de la pestanya; activat d'entrada) estima amb la
+  xarxa de creences de Zeroberry, una versió en C de la xarxa d'int3/zeroberry
+  de Jez Ng (pesos amb llicència MIT), en lloc de la deducció pròpia de MAGPIE.
+  Els pesos, de NWL23, arriben amb les dades d'un diccionari anglès; en una
+  partida sense ells la casella és grisa i diu per què. Una etiqueta al costat
+  de la jugada diu qui ha fet l'estimació, i per què no s'ha fet servir la xarxa
+  quan estava activada.
 - Després d'un mot no vàlid retirat, la pestanya l'anomena i mostra les fitxes
   que ha ensenyat i que el contrincant encara té, dibuixades com a fitxes; els
   faristols posen aquestes fitxes plenes i les estimades com a lletres soles.
@@ -880,26 +882,34 @@ partida o per a tota una sèrie:
 
 ### Jugar contra MAGPIE
 
-MAGPIE tria cada jugada com l'anàlisi de la partida analitza un torn:
-simula mentre el sac té fitxes (fent servir la seva deducció del teu
-faristol), resol el prefinal quan només queden unes quantes fitxes, i
-resol el final un cop el sac és buit.
+MAGPIE obre amb el llibre d'obertures del diccionari, quan està baixat.
+Després, simula mentre el sac té més de 4 fitxes (sovint dedueix primer el teu
+faristol a partir de la teva última jugada), resol el prefinal quan en queden
+d'1 a 4, i resol el final un cop el sac és buit.
 
-- **La seva configuració.** Per defecte, cerca amb la configuració de
-  l'anàlisi (Configuració ▸ Anàlisi): el mateix temps per torn, el mateix
-  mètode de simulació i les mateixes resolucions de prefinal i de final.
-  **MAGPIE cerca les seves jugades ▸ Configuració pròpia** (Configuració ▸
-  Anàlisi ▸ Jugar contra MAGPIE) li dona una configuració pròpia: el seu
-  mètode de simulació, el seu temps per simulació, amb RLAMC i sense, i el seu
-  temps per a un prefinal i per a un final. Això canvia com juga MAGPIE sense
-  canviar com s'analitzen les partides. Les seves simulacions sempre prenen la
-  resta de la configuració (torns, jugades, deducció) de Configuració ▸
-  Simulació.
-- **Sense control de temps**, cada cerca dura el que diu aquesta
-  configuració.
+- **Decideix tot sol com cerca,** segons el sac, la puntuació i el temps que té:
+  quantes jugades simula i amb quina profunditat, si dedueix el teu faristol,
+  etcètera. Configuració ▸ Simulació no canvia com juga, tret dels pesos i de
+  l'escala de la diferència de la utilitat combinada, i Configuració ▸ Deducció
+  tampoc, tret del marge.
+- **El que pots triar** (Configuració ▸ Anàlisi ▸ Jugar contra MAGPIE) és si
+  dedueix el teu faristol, si ho fa amb la xarxa de creences, si juga segons el
+  llibre d'obertures i si fa servir RLAMC a les seves simulacions. Cada opció és
+  a **Automàtic**, **Activat** o **Desactivat**. La xarxa de creences també
+  endevina el teu faristol en el prefinal.
+- **Sense control de temps**, cada cerca dura tant com les de l'anàlisi de la
+  partida (Configuració ▸ Anàlisi). **MAGPIE cerca les seves jugades ▸
+  Configuració pròpia** li dona uns temps propis. Cap al final de la partida,
+  les simulacions de MAGPIE duren més: quan el mètode de l'anàlisi de la partida
+  passa a RLAMC, o segons la configuració pròpia. Llavors fan servir RLAMC si és
+  a Automàtic. Si és a Activat, totes les simulacions el fan servir i duren
+  igual de temps.
 - **Amb control de temps**, MAGPIE reparteix el temps de cada jugada a partir
-  del seu propi rellotge, i d'aquesta configuració només compten encara el
-  mètode de simulació i quan passa a RLAMC.
+  del seu propi rellotge, comptant-hi l'increment. S'atura abans quan cap altra
+  jugada no pot ser prou millor perquè importi. Només fa servir RLAMC quan és a
+  Activat.
+- **Mentre cerca,** la pestanya MAGPIE del plafó Motor també diu com ha triat
+  la seva última jugada.
 - **Mots no vàlids.** Amb **Permet els meus mots no vàlids** activat, MAGPIE
   decideix si impugna els teus mots no vàlids, jutjant a partir de les fitxes
   que has jugat; deixa passar un mot no vàlid quan això li val més. Si

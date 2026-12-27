@@ -329,6 +329,12 @@ void json_write_array_end(StringBuilder *sb) {
   string_builder_add_string(sb, "]");
 }
 
+void json_write_bool_field(StringBuilder *sb, const char *key, bool value,
+                           bool *first) {
+  json_write_raw_key(sb, key, first);
+  string_builder_add_string(sb, value ? "true" : "false");
+}
+
 void json_write_int_field(StringBuilder *sb, const char *key, int64_t value,
                           bool *first) {
   json_write_raw_key(sb, key, first);

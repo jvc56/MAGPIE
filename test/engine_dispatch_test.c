@@ -1307,6 +1307,7 @@ static void test_engine_choose_and_challenge(MagpieEngine *engine) {
   if (!has_substring(finished, "\"kind\":\"choose\",") ||
       !has_substring(finished, "\"chosen\":{\"move\":\"") ||
       !has_substring(finished, "\"budget\":") ||
+      !has_substring(finished, "\"report\":{\"search\":\"sim\",") ||
       !has_substring(finished, "\"valid\":true")) {
     log_fatal("unexpected chosen play: %s", finished);
   }
@@ -1326,6 +1327,38 @@ static void test_engine_choose_and_challenge(MagpieEngine *engine) {
   free(phony);
   if (!has_substring(finished, "\"phony\":true,\"challenge\":")) {
     log_fatal("a phony wasn't found: %s", finished);
+  }
+  free(finished);
+  // Knowing its own rack, the challenger weighs the phony: one that wastes
+  // both blanks stands, and one that scores a bingo comes off.
+  char *stands = first_turn_request(
+      67, "challenge", "??AEINS",
+      "\"move\":\"8g vvS\",\"opponentRack\":\"AEINRST\",\"seconds\":2");
+  finished = run_to_finished(engine, stands, 67);
+  free(stands);
+  if (!has_substring(finished, "\"phony\":true,\"challenge\":false")) {
+    log_fatal("a phony worth keeping was challenged: %s", finished);
+  }
+  free(finished);
+  char *comes_off = first_turn_request(
+      68, "challenge", "AEIRSTZ",
+      "\"move\":\"8b ZIRTAES\",\"opponentRack\":\"CDLNOUV\","
+      "\"clockUsed\":140,\"clockTotal\":180");
+  finished = run_to_finished(engine, comes_off, 68);
+  free(comes_off);
+  if (!has_substring(finished, "\"phony\":true,\"challenge\":true")) {
+    log_fatal("a phony that gains nothing was let stand: %s", finished);
+  }
+  free(finished);
+  // With its clock all but out, it spends none of it weighing one.
+  char *no_time = first_turn_request(
+      69, "challenge", "??AEINS",
+      "\"move\":\"8g vvS\",\"opponentRack\":\"AEINRST\","
+      "\"clockUsed\":179.9,\"clockTotal\":180");
+  finished = run_to_finished(engine, no_time, 69);
+  free(no_time);
+  if (!has_substring(finished, "\"phony\":true,\"challenge\":true")) {
+    log_fatal("a phony was weighed with no time to: %s", finished);
   }
   free(finished);
 }

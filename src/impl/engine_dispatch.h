@@ -65,13 +65,21 @@
 //              kind "infer": gcg, lexicon, eventIndex (infers the play
 //              before it; needs no rack);
 //              kind "choose": gcg, lexicon, eventIndex, rack, seconds, or
-//              clockUsed and clockTotal (whole seconds), inference: the
-//              play the play chooser makes, as the choose command does;
-//              finished, it gives "chosen" (the play's fields) and "budget"
-//              (the seconds it budgeted);
+//              clockUsed and clockTotal (seconds, fractions too) and
+//              clockIncrement (whole seconds), pegSeconds and
+//              endgameSeconds (without a clock, for the solves instead of
+//              seconds): the play the play chooser makes,
+//              as the choose command does; finished, it gives "chosen" (the
+//              play's fields), "budget" (the seconds it budgeted) and
+//              "report", how it chose: "search" (sim, peg, endgame, static or
+//              book), "seconds", and what the search ran with;
 //              kind "challenge": gcg, lexicon, eventIndex, rack, move (the
 //              play announced from that rack, as a play's "ucgi" gives it),
-//              seconds: whether the player not on turn challenges it, as
+//              seconds, or clockUsed, clockTotal and clockIncrement, the
+//              challenger's clock, of which it takes a part of the time
+//              for their next play, opponentRack (the
+//              challenger's own rack: without it a phony is challenged
+//              unjudged): whether the player not on turn challenges it, as
 //              decidechallenge decides; finished, it gives "phony" and
 //              "challenge";
 //              a sim, endgame or peg also takes played ("8D RETAINS", "ex

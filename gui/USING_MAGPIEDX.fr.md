@@ -319,10 +319,10 @@ les mêmes réglages qu'Analyser la partie (Paramètres ▸ Analyse). Voir
 2. Choisissez qui commence, et sous **Pendules** si vous jouez **Avec
    pendule** : le temps de départ de chacun (ou, en cochant **MAGPIE commence
    avec un temps différent**, un temps différent pour MAGPIE, pour avantager
-   l'un des deux camps), et un incrément facultatif. Voir
-   [Pendules](#pendules). **MAGPIE utilise** indique comment il cherche ses
-   coups : selon vos réglages d'analyse, ou avec des réglages personnalisés,
-   affichés là.
+   l'un des deux camps), et un incrément facultatif. Voir [Pendules](#pendules).
+   **MAGPIE utilise** indique combien de temps il cherche ses coups dans une
+   partie sans pendule : autant que dans vos réglages d'analyse, ou selon des
+   réglages personnalisés, affichés là.
 3. MAGPIE vous distribue votre tirage. Posez votre coup sur la grille et
    appuyez sur Ctrl+Enter (ou Enter, puis de nouveau Enter). Pour changer des
    lettres, sélectionnez-les et appuyez sur le bouton ⇄ (Ctrl+X), puis validez,
@@ -338,13 +338,15 @@ les mêmes réglages qu'Analyser la partie (Paramètres ▸ Analyse). Voir
 Pendant la partie, les tirages de MAGPIE restent cachés, et l'onglet Coups
 masque le rang et l'équité des coups. Avec **Autoriser mes mots non admis**
 activé (par défaut), rien ne vous indique qu'un coup forme un mot non admis :
-c'est MAGPIE qui décide s'il le conteste.
+c'est MAGPIE qui décide s'il le conteste. L'attente peut toutefois vous mettre
+sur la voie : il lui faut jusqu'à 5 secondes pour juger un mot non admis, alors
+qu'un coup valable est joué aussitôt.
 
-Par défaut, MAGPIE cherche ses coups comme Analyser la partie analyse un tour,
-avec les réglages d'analyse. Pour changer la façon de jouer de MAGPIE sans
-changer la façon dont vos parties sont analysées, réglez **MAGPIE utilise**,
-dans Nouvelle partie, sur **Réglages personnalisés** (dans Paramètres ▸
-Analyse ▸ Jouer contre MAGPIE, c'est **MAGPIE cherche ses coups**). Voir
+MAGPIE décide lui-même comment chercher chacun de ses coups. Sans pendule, il
+y passe autant de temps qu'Analyser la partie sur un tour. Pour lui donner ses
+propres durées, réglez **MAGPIE utilise**, dans Nouvelle partie, sur
+**Réglages personnalisés** (dans Paramètres ▸ Analyse ▸ Jouer contre MAGPIE,
+c'est **MAGPIE cherche ses coups**). Voir
 [Jouer contre MAGPIE](#jouer-contre-magpie-1) pour savoir comment MAGPIE
 choisit ses coups.
 
@@ -628,10 +630,12 @@ meilleures performances sur des positions variées.
   contienne aussi peu de lettres que vous l'avez réglé, puis avec RLAMC.
 - **Temps :** RLAMC a besoin de plus de temps que les autres pour se
   stabiliser : dans l'onglet Simulation, donnez-lui une limite de quelques
-  minutes, ou aucune. Analyser la partie et le jeu de MAGPIE ont pour lui une
-  limite de temps plus longue, qui lui est propre.
-- **Analyser la partie** et **le jeu de MAGPIE** ont leur propre méthode
-  (Paramètres ▸ Analyse) : au départ MC, puis RLAMC tard dans la partie.
+  minutes, ou aucune. Analyser la partie a pour lui une limite de temps plus
+  longue, qui lui est propre.
+- **Analyser la partie** a sa propre méthode (Paramètres ▸ Analyse) : au départ
+  MC, puis RLAMC tard dans la partie. **MAGPIE**, quand vous jouez contre lui,
+  choisit lui-même entre MC et LAMC. Voir [Jouer contre
+  MAGPIE](#jouer-contre-magpie-1).
 - **Paramètres ▸ RLAMC** contient les réglages détaillés, avec une colonne par
   niveau de recherche. La plupart des gens n'ont jamais besoin de les modifier.
 
@@ -652,12 +656,12 @@ lesquels son coup était un choix raisonnable.
 - Les simulations utilisent l'inférence pour faire les tirages de
   l'adversaire : une bonne inférence rend donc les simulations plus précises.
 - **Inférer avec le réseau de croyances** (Paramètres ▸ Inférence, ou
-  l'interrupteur **Réseau de croyances** de l'onglet ; activé au départ)
+  l'interrupteur **Réseau de croyances** de l'onglet ; activé au départ)
   estime avec le réseau de croyances de Zeroberry, un portage en C du réseau
   d'int3/zeroberry par Jez Ng (poids sous licence MIT), au lieu de l'inférence
-  propre de MAGPIE. Ses poids viennent avec les données des dictionnaires
-  anglais ; pour un dictionnaire qui n'en a pas, la case est grisée et dit
-  pourquoi. Une étiquette à côté du coup indique qui a fait l'estimation, et
+  propre de MAGPIE. Ses poids, issus de NWL23, viennent avec les données d'un
+  dictionnaire anglais ; dans une partie où ils manquent, la case est grisée et
+  dit pourquoi. Une étiquette à côté du coup indique qui a fait l'estimation, et
   pourquoi le réseau n'a pas été utilisé alors qu'il était activé.
 - Après un mot non admis repris, l'onglet le nomme et montre les lettres qu'il
   a révélées et que l'adversaire a encore, dessinées en jetons ; les tirages
@@ -849,26 +853,35 @@ toute une série :
 
 ### Jouer contre MAGPIE
 
-MAGPIE choisit chaque coup comme Analyser la partie analyse un tour : il simule
-tant que le sac contient des lettres (en utilisant son inférence de votre
-tirage), résout l'avant-fin de partie quand il ne reste que quelques lettres,
-et résout la fin de partie une fois le sac vide.
+MAGPIE ouvre la partie avec la bibliothèque d'ouvertures du dictionnaire, quand
+elle est téléchargée. Ensuite, il simule tant que le sac contient plus de 4
+lettres (souvent après avoir inféré votre tirage d'après votre dernier coup),
+résout l'avant-fin de partie quand il en reste de 1 à 4, et résout la fin de
+partie une fois le sac vide.
 
-- **Ses réglages.** Par défaut, il cherche avec les réglages d'analyse
-  (Paramètres ▸ Analyse) : le même temps par tour, la même méthode de
-  simulation, et les mêmes résolutions d'avant-fin et de fin de partie.
-  **MAGPIE cherche ses coups ▸ Réglages personnalisés** (Paramètres ▸
-  Analyse ▸ Jouer contre MAGPIE) lui donne les siens : sa méthode de
-  simulation, son temps par simulation, avec et sans RLAMC, et son temps pour
-  une avant-fin et une fin de partie. Cela change la façon de jouer de MAGPIE
-  sans changer la façon dont les parties sont analysées. Ses simulations
-  prennent toujours leurs autres réglages (profondeur, nombre de coups,
-  inférence) dans Paramètres ▸ Simulation.
-- **Sans pendule**, chaque recherche dure aussi longtemps que ces réglages
-  l'indiquent.
+- **Il décide lui-même comment chercher,** d'après le sac, le score et le temps
+  dont il dispose : combien de coups simuler et à quelle profondeur, s'il faut
+  inférer votre tirage, etc. Paramètres ▸ Simulation ne change pas sa façon de
+  jouer, sauf les poids et l'échelle de l'écart de l'utilité combinée, ni
+  Paramètres ▸ Inférence, sauf la marge.
+- **Ce que vous pouvez choisir** (Paramètres ▸ Analyse ▸ Jouer contre MAGPIE),
+  c'est s'il infère votre tirage, s'il se sert pour cela du réseau de croyances,
+  s'il joue d'après la bibliothèque d'ouvertures et s'il utilise RLAMC dans ses
+  simulations. Chacun est sur **Automatique**, **Activé** ou **Désactivé**. Le
+  réseau de croyances devine aussi votre tirage dans l'avant-fin de partie.
+- **Sans pendule**, chaque recherche dure aussi longtemps que celles d'Analyser
+  la partie (Paramètres ▸ Analyse). **MAGPIE cherche ses coups ▸ Réglages
+  personnalisés** lui donne ses propres durées. Tard dans la partie, les
+  simulations de MAGPIE durent plus longtemps : quand la méthode d'Analyser la
+  partie passe à RLAMC, ou selon les réglages personnalisés. Elles utilisent
+  alors RLAMC s'il est sur Automatique. S'il est sur Activé, toutes les
+  simulations l'utilisent et durent aussi longtemps.
 - **Avec pendule**, MAGPIE répartit le temps de chaque coup sur sa propre
-  pendule, et de ces réglages seuls comptent encore la méthode de simulation
-  et le moment où elle passe à RLAMC.
+  pendule, en comptant l'incrément. Il s'arrête plus tôt quand aucun autre coup
+  ne peut être assez meilleur pour que cela compte. Il n'utilise RLAMC que s'il
+  est sur Activé.
+- **Pendant qu'il cherche,** l'onglet MAGPIE du panneau Moteur dit aussi
+  comment il a choisi son dernier coup.
 - **Mots non admis.** Avec **Autoriser mes mots non admis** activé, MAGPIE
   décide s'il conteste vos mots non admis, en jugeant d'après les lettres que
   vous avez jouées ; il laisse un mot non admis sur la grille quand cela lui

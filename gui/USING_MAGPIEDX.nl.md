@@ -323,12 +323,13 @@ partij (Instellingen ▸ Analyse). Zie
 ### Spelen tegen MAGPIE
 
 1. Kies **Nieuwe partij…** en zet **Tegenstander** op **MAGPIE**.
-2. Kies wie begint, en onder **Klokken** of je **Met klok** speelt: de
-   starttijd voor jullie allebei (of, door **MAGPIE begint met een andere
-   tijd** aan te vinken, een andere voor MAGPIE, om een van beide een voordeel
-   te geven), en eventueel toegevoegde tijd. Zie [Klokken](#klokken). **MAGPIE
-   gebruikt** zegt hoe het zijn zetten zoekt: zoals je analyse-instellingen
-   het hebben, of met eigen instellingen, die daar getoond worden.
+2. Kies wie begint, en onder **Klokken** of je **Met klok** speelt: de starttijd
+   voor jullie allebei (of, door **MAGPIE begint met een andere tijd** aan te
+   vinken, een andere voor MAGPIE, om een van beide een voordeel te geven), en
+   eventueel toegevoegde tijd. Zie [Klokken](#klokken). **MAGPIE gebruikt** zegt
+   hoelang het in een partij zonder klok naar zijn zetten zoekt: zo lang als je
+   analyse-instellingen het hebben, of volgens eigen instellingen, die daar
+   getoond worden.
 3. MAGPIE deelt je plankje. Leg je zet op het bord en druk op Ctrl+Enter
    (of Enter, en dan nog eens Enter). Om te ruilen pak je de letters en
    druk je op de knop ⇄ (Ctrl+X), en dan leg je de ruil, zoals in
@@ -344,13 +345,15 @@ partij (Instellingen ▸ Analyse). Zie
 Tijdens de partij blijven de plankjes van MAGPIE verborgen, en verbergt het
 tabblad Zetten de rang en waarde van de zetten. Met **Sta mijn foutieve
 woorden toe** aan (de standaard) vertelt niets je dat een zet een foutief
-woord is: MAGPIE beslist of het hem aanvecht.
+woord is: MAGPIE beslist of het hem aanvecht. Het wachten kan het wel
+verraden: een foutief woord beoordelen duurt tot 5 seconden, en een geldige zet
+wordt meteen gelegd.
 
-Standaard zoekt MAGPIE zijn zetten zoals Analyseer partij een beurt
-analyseert, met de analyse-instellingen. Om te veranderen hoe MAGPIE speelt
-zonder te veranderen hoe je partijen worden geanalyseerd, zet je **MAGPIE
-gebruikt** in Nieuwe partij op **Eigen instellingen** (in Instellingen ▸
-Analyse ▸ Spelen tegen MAGPIE heet het **MAGPIE zoekt zijn zetten**). Zie
+MAGPIE beslist zelf hoe het naar elke zet zoekt. Zonder klok doet het daar zo
+lang over als Analyseer partij over een beurt. Om het eigen tijden te geven,
+zet je **MAGPIE gebruikt** in Nieuwe partij op **Eigen instellingen** (in
+Instellingen ▸ Analyse ▸ Spelen tegen MAGPIE heet het **MAGPIE zoekt zijn
+zetten**). Zie
 [Spelen tegen MAGPIE](#spelen-tegen-magpie-1) voor hoe MAGPIE zijn zetten
 kiest.
 
@@ -636,10 +639,11 @@ prestaties proberen te geven.
   heeft als je instelt, en vanaf dan met RLAMC.
 - **Tijd:** RLAMC heeft meer tijd nodig dan de andere om tot een stabiel
   resultaat te komen: geef het in het tabblad Sim een limiet van een paar
-  minuten, of geen. Analyseer partij en de zetten van MAGPIE hebben er een
-  eigen, langere tijdslimiet voor.
-- **Analyseer partij** en **de zetten van MAGPIE** hebben een eigen methode
-  (Instellingen ▸ Analyse): eerst MC, en laat in de partij RLAMC.
+  minuten, of geen. Analyseer partij heeft er een eigen, langere tijdslimiet
+  voor.
+- **Analyseer partij** heeft een eigen methode (Instellingen ▸ Analyse): eerst
+  MC, en laat in de partij RLAMC. Als je tegen **MAGPIE** speelt, kiest het zelf
+  tussen MC en LAMC. Zie [Spelen tegen MAGPIE](#spelen-tegen-magpie-1).
 - **Instellingen ▸ RLAMC** heeft de gedetailleerde instellingen, een kolom
   per zoekniveau. De meeste mensen hoeven ze nooit te veranderen.
 
@@ -661,12 +665,12 @@ hij kan hebben gehad waarvoor zijn zet een redelijke keuze was.
   te trekken, dus een goede inschatting maakt simulaties nauwkeuriger.
 - **Schat in met het belief-netwerk** (Instellingen ▸ Inschatting, of de
   schakelaar **Belief-netwerk** van het tabblad; eerst aan) schat met
-  Zeroberry's belief-netwerk, een C-port van het netwerk van int3/zeroberry
-  door Jez Ng (gewichten MIT), in plaats van met MAGPIE's eigen inschatting. De
-  gewichten komen mee met de gegevens van de Engelse woordenlijsten; bij een
-  woordenlijst zonder gewichten is het vakje grijs en staat erbij waarom. Een
-  label naast de zet zegt waar de schatting vandaan komt, en waarom het netwerk
-  niet is gebruikt terwijl het aan stond.
+  Zeroberry's belief-netwerk, een C-port van het netwerk van int3/zeroberry door
+  Jez Ng (gewichten MIT), in plaats van met MAGPIE's eigen inschatting. De
+  gewichten, van NWL23, komen mee met de gegevens van een Engelse woordenlijst;
+  in een partij zonder die gewichten is het vakje grijs en staat erbij waarom.
+  Een label naast de zet zegt waar de schatting vandaan komt, en waarom het
+  netwerk niet is gebruikt terwijl het aan stond.
 - Na een teruggenomen foutief woord noemt het tabblad het woord en de getoonde
   letters die de tegenstander nog heeft, getekend als stenen; de plankjes
   tonen die letters als volle stenen en de geschatte als gewone letters.
@@ -868,25 +872,36 @@ partij of een hele reeks:
 
 ### Spelen tegen MAGPIE
 
-MAGPIE kiest elke zet zoals Analyseer partij een beurt analyseert: het
-simuleert zolang er letters in het zakje zitten (met zijn inschatting van
-jouw plankje), lost het voor-eindspel op als er nog maar een paar letters
-over zijn, en lost het eindspel op zodra het zakje leeg is.
+MAGPIE opent uit het openingsboek van de woordenlijst, als dat gedownload is.
+Daarna simuleert het zolang er meer dan 4 letters in het zakje zitten (vaak
+schat het eerst je plankje in op basis van je laatste zet), lost het bij 1 tot
+4 letters het voor-eindspel op, en lost het het eindspel op zodra het zakje
+leeg is.
 
-- **De instellingen.** Standaard zoekt het met de analyse-instellingen
-  (Instellingen ▸ Analyse): dezelfde tijd per beurt, dezelfde
-  simulatiemethode, en dezelfde oplossingen van voor-eindspel en eindspel.
-  **MAGPIE zoekt zijn zetten ▸ Eigen instellingen** (Instellingen ▸ Analyse ▸
-  Spelen tegen MAGPIE) geeft het eigen instellingen: de simulatiemethode, de
-  tijd per simulatie, met en zonder RLAMC, en de tijd voor een voor-eindspel
-  en een eindspel. Dat verandert hoe MAGPIE speelt zonder te veranderen hoe
-  partijen worden geanalyseerd. De simulaties halen hun andere instellingen
-  (beurten, zetten, inschatting) altijd uit Instellingen ▸ Simulatie.
-- **Zonder klok** duurt elke zoektocht zo lang als die instellingen
-  zeggen.
-- **Met klok** verdeelt MAGPIE de tijd voor elke zet over zijn eigen klok, en
-  van die instellingen tellen alleen nog de simulatiemethode en wanneer die
-  overgaat op RLAMC.
+- **Het beslist zelf hoe het zoekt,** op basis van het zakje, de stand en de
+  tijd die het heeft: hoeveel zetten het simuleert en hoe diep, of het je
+  plankje inschat, enzovoort. Instellingen ▸ Simulatie verandert niet hoe het
+  speelt, behalve de gewichten en de schaal van het puntenverschil van de
+  gecombineerde waarde, en Instellingen ▸ Inschatting ook niet, behalve de
+  marge.
+- **Wat je kunt kiezen** (Instellingen ▸ Analyse ▸ Spelen tegen MAGPIE) is of
+  het je plankje inschat, daarvoor het belief-netwerk gebruikt, uit het
+  openingsboek speelt en RLAMC in zijn simulaties gebruikt. Elk staat op
+  **Automatisch**, **Aan** of **Uit**. Het belief-netwerk raadt je plankje ook
+  in het voor-eindspel.
+- **Zonder klok** duurt elke zoektocht zo lang als die van Analyseer partij
+  (Instellingen ▸ Analyse). **MAGPIE zoekt zijn zetten ▸ Eigen instellingen**
+  geeft het eigen tijden. Laat in de partij duren de simulaties van MAGPIE
+  langer: waar de methode van Analyseer partij overgaat op RLAMC, of zoals de
+  eigen instellingen zeggen. Ze gebruiken dan RLAMC als dat op Automatisch
+  staat. Staat het op Aan, dan gebruiken alle simulaties het en duren ze zo
+  lang.
+- **Met klok** verdeelt MAGPIE de tijd voor elke zet over zijn eigen klok, met
+  de toegevoegde tijd meegerekend. Het stopt eerder als geen andere zet nog
+  zoveel beter kan zijn dat het ertoe doet. Het gebruikt RLAMC alleen als dat op
+  Aan staat.
+- **Terwijl het zoekt,** zegt het tabblad MAGPIE van het paneel Engine ook hoe
+  het zijn laatste zet heeft gekozen.
 - **Foutieve woorden.** Met **Sta mijn foutieve woorden toe** aan beslist
   MAGPIE of het je foutieve woorden aanvecht, op basis van de letters die je
   hebt gelegd; het laat een foutief woord liggen als dat meer voor het waard

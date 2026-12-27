@@ -357,6 +357,8 @@ impl AppState {
     /// results kept, to Continue on return; any other analysis stops,
     /// keeping what it found. Analyze game goes on.
     fn leave_live(mut self) {
+        self.end_live_work();
+        self.pause_magpie_clock();
         let live = self.game_tabs.peek().live;
         if self.live.peek().game.is_some() {
             self.stop_following();
@@ -454,6 +456,7 @@ impl AppState {
 
     /// The live game's signals emptied, for a new tab's game to come.
     fn clear_live(mut self) {
+        self.end_live_work();
         self.record.set(None);
         self.cursor.set(0);
         self.rack.set(String::new());
@@ -611,6 +614,9 @@ impl AppState {
 
     /// Puts a kept game in the app's signals and shows it as it was left.
     fn enter(mut self, snapshot: GameSnapshot) {
+        self.end_live_work();
+        // How MAGPIE chose its last move in the game left.
+        self.magpie_report.set(None);
         if let Some(record) = snapshot.record.clone() {
             self.play.set(snapshot.play);
             self.scratch.set(snapshot.scratch.clone());
@@ -683,6 +689,12 @@ impl AppState {
             });
         }
         if snapshot.play.is_some() {
+            // Its clock went on in its tab, unwatched.
+            if let Some(session) = self.session() {
+                if session.clock.is_some_and(|clock| clock.since_ms.is_some()) {
+                    self.watch_clock(session);
+                }
+            }
             self.after_live_turn();
         }
     }

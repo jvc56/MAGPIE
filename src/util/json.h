@@ -74,6 +74,8 @@ void json_write_object_end(StringBuilder *sb);
 void json_write_array_start(StringBuilder *sb, const char *key, bool *first);
 void json_write_array_end(StringBuilder *sb);
 void json_write_raw_key(StringBuilder *sb, const char *key, bool *first);
+void json_write_bool_field(StringBuilder *sb, const char *key, bool value,
+                           bool *first);
 void json_write_int_field(StringBuilder *sb, const char *key, int64_t value,
                           bool *first);
 void json_write_double_field(StringBuilder *sb, const char *key, double value,

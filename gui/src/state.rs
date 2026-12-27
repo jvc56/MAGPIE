@@ -726,9 +726,17 @@ pub struct Settings {
     pub challenge_rule_chosen: bool,
     /// Whether MAGPIE, playing a game, searches its moves with settings of
     /// its own (`magpie_search`), rather than Analyze game's (Settings ▸
-    /// Analysis). Either way its sims take the Simulation settings.
+    /// Analysis): how long it takes, and when its late sims, which are
+    /// longer, begin. The rest is up to MAGPIE.
     pub magpie_own_search: bool,
     pub magpie_search: TurnSearch,
+    /// How MAGPIE searches its moves, where it isn't left to MAGPIE: RLAMC
+    /// in its sims, inferring the human's rack, the belief networks for
+    /// that, and the opening book.
+    pub magpie_rlamc: AutoSwitch,
+    pub magpie_infer: AutoSwitch,
+    pub magpie_belief: AutoSwitch,
+    pub magpie_book: AutoSwitch,
     /// The pre-endgame solver's time limit; 0 solves completely, which can
     /// take many minutes with more than one tile in the bag.
     pub peg_seconds: u64,
@@ -1168,6 +1176,16 @@ impl TurnSearch {
         }
     }
 
+    /// Has MAGPIE's late sims take longer, or not: all its search takes
+    /// from the method, as it chooses between MC and LAMC itself.
+    pub fn set_late(&mut self, late: bool) {
+        self.method = if late {
+            SimPlan::McThenRlamc
+        } else {
+            SimPlan::Mc
+        };
+    }
+
     /// The method of a sim with `bag` tiles in the bag.
     pub fn method_at(&self, bag: u32) -> SimMethod {
         self.method.at(bag, self.rlamc_bag)
@@ -1185,8 +1203,40 @@ impl TurnSearch {
     }
 }
 
+/// A choice that is MAGPIE's own unless it is set on or off.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutoSwitch {
+    #[default]
+    Auto,
+    On,
+    Off,
+}
+
+impl AutoSwitch {
+    pub const ALL: [AutoSwitch; 3] = [AutoSwitch::Auto, AutoSwitch::On, AutoSwitch::Off];
+
+    /// Its name in Settings, in the app's language.
+    pub fn name(self) -> &'static str {
+        match self {
+            AutoSwitch::Auto => trc!("setting", "Automatic"),
+            AutoSwitch::On => trc!("setting", "On"),
+            AutoSwitch::Off => trc!("setting", "Off"),
+        }
+    }
+
+    /// The engine's value of it.
+    pub fn option(self) -> &'static str {
+        match self {
+            AutoSwitch::Auto => "auto",
+            AutoSwitch::On => "true",
+            AutoSwitch::Off => "false",
+        }
+    }
+}
+
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 22;
+pub const SETTINGS_VERSION: u32 = 23;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -1375,6 +1425,14 @@ impl Settings {
                 self.magpie_search.method = self.magpie_search.method.with_lamc();
             }
             self.use_method(SimMethod::Mc);
+        }
+        // MAGPIE's own search lost its choice of a sim method: RLAMC in
+        // every sim is a switch now.
+        if self.version < 23 && self.magpie_search.method == SimPlan::Rlamc {
+            self.magpie_search.set_late(true);
+            if self.magpie_own_search {
+                self.magpie_rlamc = AutoSwitch::On;
+            }
         }
         self.version = SETTINGS_VERSION;
         self
@@ -1566,6 +1624,10 @@ impl Default for Settings {
             challenge_rule_chosen: false,
             magpie_own_search: false,
             magpie_search: TurnSearch::default(),
+            magpie_rlamc: AutoSwitch::Auto,
+            magpie_infer: AutoSwitch::Auto,
+            magpie_belief: AutoSwitch::Auto,
+            magpie_book: AutoSwitch::Auto,
             hide_spoilers: false,
             auto_analyze: crate::review::AutoAnalyze::Off,
             review_seconds: 15,
@@ -2193,13 +2255,45 @@ impl Settings {
         }
     }
 
-    /// MAGPIE's search of its move: Analyze game's, or its own.
+    /// MAGPIE's search of its move: Analyze game's, or its own, with RLAMC
+    /// in every sim, each as long as a late one, when that is on.
     pub fn magpie_turn_search(&self) -> TurnSearch {
-        if self.magpie_own_search {
+        let mut search = if self.magpie_own_search {
             self.magpie_search.clone()
         } else {
             self.analysis_search()
+        };
+        if self.magpie_rlamc == AutoSwitch::On {
+            search.method = SimPlan::Rlamc;
         }
+        search
+    }
+
+    /// The settings the engine chooses MAGPIE's move by, with `bag` tiles in
+    /// the bag: the win % and spread blend, the inference margin, and its
+    /// play chooser's own (-pc...). Automatic leaves a choice to the play
+    /// chooser, but that an untimed sim uses RLAMC where the search
+    /// settings do: on a clock there is never the time for it.
+    pub fn magpie_options(&self, bag: u32, on_clock: bool) -> EngineOptions {
+        let mut options = self.engine_options(AnalysisKind::Sim);
+        options.retain(|name, _| {
+            ["uwin", "uspread", "uspreadscale", "imargin"].contains(&name.as_str())
+        });
+        let rlamc = match self.magpie_rlamc {
+            AutoSwitch::Auto
+                if !on_clock && self.magpie_turn_search().method_at(bag) == SimMethod::Rlamc =>
+            {
+                AutoSwitch::On
+            }
+            switch => switch,
+        };
+        options.extend([
+            ("pcrlamc".into(), rlamc.option().into()),
+            ("pcinfer".into(), self.magpie_infer.option().into()),
+            ("pcbelief".into(), self.magpie_belief.option().into()),
+            ("pcbook".into(), self.magpie_book.option().into()),
+        ]);
+        options
     }
 
     /// These settings for a sim of the user's own with `bag` tiles in the
@@ -2351,9 +2445,14 @@ pub struct AppState {
     pub thinking: Signal<bool>,
     /// What MAGPIE's search for its move is doing, while it runs.
     pub magpie_thinking: Signal<Option<crate::play::Thinking>>,
+    /// How MAGPIE chose its last move, by the engine's account.
+    pub magpie_report: Signal<Option<magpie_client::types::ChooseReport>>,
     /// MAGPIE's search for its move, while it runs: Play now stops it, and
     /// MAGPIE plays the best play it has found.
     pub magpie_search: Signal<Option<Rc<AnalysisHandle>>>,
+    /// What the game against MAGPIE is waiting for, which another game or
+    /// the end of this one ends.
+    pub live_work: Signal<crate::play::LiveWork>,
     /// Whether this looks like a phone (the page says, D28).
     pub phone: Signal<bool>,
     /// Whether the running analysis was paused because the tab was hidden.
@@ -2583,7 +2682,9 @@ impl AppState {
             scratch: Signal::new(String::new()),
             thinking: Signal::new(false),
             magpie_thinking: Signal::new(None),
+            magpie_report: Signal::new(None),
             magpie_search: Signal::new(None),
+            live_work: Signal::new(Default::default()),
             phone: Signal::new(false),
             paused_for_hidden: Signal::new(false),
             inference: Signal::new(None),
@@ -3014,6 +3115,7 @@ impl AppState {
             self.report(tr!("The players need different names."));
             return;
         }
+        self.end_live_work();
         self.play.set(None);
         self.busy.set(true);
         spawn_forever(async move {
@@ -3460,6 +3562,7 @@ impl AppState {
                     if new_tab {
                         self.new_game_tab_now();
                     }
+                    self.end_live_work();
                     self.play.set(None);
                     let end = record.event_count();
                     self.show_new_record(record, at.map_or(end, |at| at.min(end)));
@@ -5121,6 +5224,67 @@ pub fn with_player_name(mut record: GameRecord, player: usize, name: &str) -> Ga
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// MAGPIE's own choices are left to it, but for RLAMC in an untimed late
+    /// sim where its search has it; the Simulation settings don't count.
+    #[test]
+    fn magpie_chooses_its_search_unless_told() {
+        let mut settings = Settings {
+            plies: 9,
+            magpie_own_search: true,
+            magpie_search: TurnSearch {
+                method: SimPlan::McThenRlamc,
+                rlamc_bag: 11,
+                ..TurnSearch::default()
+            },
+            ..Settings::default()
+        };
+        let options = settings.magpie_options(11, false);
+        assert_eq!(options["pcrlamc"], "true");
+        for name in ["pcinfer", "pcbelief", "pcbook"] {
+            assert_eq!(options[name], "auto");
+        }
+        assert!(!options.contains_key("rlamc") && !options.contains_key("minplayiterations"));
+        assert_eq!(settings.magpie_options(12, false)["pcrlamc"], "auto");
+        assert_eq!(settings.magpie_options(11, true)["pcrlamc"], "auto");
+        // Late sims keep their longer limit whatever the switch says.
+        let late_seconds = settings.magpie_search.rlamc_seconds;
+        for switch in [AutoSwitch::Auto, AutoSwitch::On, AutoSwitch::Off] {
+            settings.magpie_rlamc = switch;
+            let search = settings.magpie_turn_search();
+            assert_eq!(search.seconds(AnalysisKind::Sim, 11), late_seconds);
+        }
+        // With RLAMC in every sim, every one takes that long.
+        for (switch, seconds) in [
+            (AutoSwitch::On, late_seconds),
+            (AutoSwitch::Off, settings.magpie_search.sim_seconds),
+        ] {
+            settings.magpie_rlamc = switch;
+            let search = settings.magpie_turn_search();
+            assert_eq!(search.seconds(AnalysisKind::Sim, 40), seconds);
+        }
+        settings.magpie_infer = AutoSwitch::On;
+        let options = settings.magpie_options(11, false);
+        assert_eq!(options["pcrlamc"], "false");
+        assert_eq!(options["pcinfer"], "true");
+    }
+
+    /// RLAMC throughout, which MAGPIE's own search could have, becomes the
+    /// switch, and searches as it did.
+    #[test]
+    fn rlamc_throughout_becomes_a_switch() {
+        let mut settings = Settings {
+            version: 22,
+            magpie_own_search: true,
+            ..Settings::default()
+        };
+        settings.magpie_search.method = SimPlan::Rlamc;
+        let before = settings.magpie_turn_search();
+        let settings = settings.upgraded();
+        assert_eq!(settings.magpie_search.method, SimPlan::McThenRlamc);
+        assert_eq!(settings.magpie_rlamc, AutoSwitch::On);
+        assert_eq!(settings.magpie_turn_search(), before);
+    }
 
     #[test]
     fn a_committed_phonys_invalid_words_are_not_warned_of_again() {

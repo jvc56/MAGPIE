@@ -67,7 +67,7 @@ pub fn ScoresPanel() -> Element {
             [0, 1].map(|player| {
                 (
                     clock.remaining(player, on_turn, now),
-                    player == on_turn && clock.since_ms.is_some(),
+                    clock.running(on_turn) == Some(player),
                 )
             })
         })

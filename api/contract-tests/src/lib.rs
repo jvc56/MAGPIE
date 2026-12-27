@@ -5,8 +5,9 @@
 //! testdata/gcgs/success.gcg where it needs one.
 
 use magpie_client::types::{
-    move_key, read_shared_link, AnalysisEvent, AnalysisRequest, BoardLayout, Bonus, ChallengeRule,
-    EndgameParams, EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams,
+    move_key, read_shared_link, AnalysisEvent, AnalysisRequest, BoardLayout, Bonus,
+    ChallengeParams, ChallengeRule,
+    ChooseClock, ChooseParams, ChosenMove, EndgameParams, EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams,
     InferenceSource, LayoutInfo, MoveKind, PegParams, ShareKind, SharedLink, SimParams,
 };
 use magpie_client::Engine;
@@ -571,6 +572,163 @@ pub async fn belief_inference_reads_phonies(engine: &Engine, platform: &impl Pla
     assert!(magpie.known.is_empty());
 }
 
+/// The play the play chooser chooses before event `at`, on Automatic but for
+/// the options given.
+pub async fn choose(
+    engine: &Engine,
+    platform: &impl Platform,
+    record: &GameRecord,
+    at: usize,
+    params: ChooseParams,
+    options: &[(&str, &str)],
+) -> ChosenMove {
+    let mut all: EngineOptions = ["pcrlamc", "pcinfer", "pcbelief", "pcbook"]
+        .map(|name| (name.to_string(), "auto".to_string()))
+        .into();
+    for (name, value) in options {
+        all.insert(name.to_string(), value.to_string());
+    }
+    let request = AnalysisRequest::Choose(ChooseParams {
+        options: all,
+        ..params
+    });
+    let handle = engine.analyze(record, at, &request);
+    let events = collect_until_final(platform, handle.events(), 60).await;
+    let Some(AnalysisEvent::Finished(result)) = events.last() else {
+        panic!("{events:?}");
+    };
+    result.snapshot.chosen.clone().expect("a chosen play")
+}
+
+/// The tiles in the bag before event `at`, with full racks.
+fn bag_before(record: &GameRecord, at: usize) -> usize {
+    let played = record.position(at).unwrap().board_letters().count();
+    (100 - played).saturating_sub(14)
+}
+
+/// The play chooser picks its search by the bag, gives it that search's
+/// time, says how it went, and follows the switches of the app's settings.
+pub async fn play_chooser_reports_its_search(
+    engine: &Engine,
+    platform: &impl Platform,
+    gcg: &str,
+) {
+    let record = engine.import_gcg(gcg, "CSW21", None).await.unwrap();
+    let find = |fits: &dyn Fn(usize) -> bool| {
+        (1..record.event_count())
+            .find(|at| {
+                let position = record.position(*at).unwrap();
+                position.racks[position.on_turn].len() == 7
+                    && record.infers_before(*at)
+                    && fits(bag_before(&record, *at))
+            })
+            .expect("a position with that bag and a whole rack")
+    };
+    let untimed = || ChooseParams {
+        seconds: 2,
+        peg_seconds: Some(1),
+        endgame_seconds: Some(3),
+        ..ChooseParams::default()
+    };
+
+    // A sim, by default with an inference and never with RLAMC.
+    let sim_at = find(&|bag| (30..70).contains(&bag));
+    let chosen = choose(engine, platform, &record, sim_at, untimed(), &[]).await;
+    assert_eq!(chosen.report.search, "sim");
+    assert_eq!(chosen.budget, 2.0);
+    assert!(chosen.report.plays > 1 && chosen.report.plies > 1);
+    assert!(chosen.report.rollouts > 0 && !chosen.report.rlamc);
+    let chosen = choose(
+        engine,
+        platform,
+        &record,
+        sim_at,
+        untimed(),
+        &[("pcrlamc", "true"), ("pcinfer", "false")],
+    )
+    .await;
+    assert!(chosen.report.rlamc && !chosen.report.inferred);
+    let chosen = choose(
+        engine,
+        platform,
+        &record,
+        sim_at,
+        // Time enough for the inference on a slow machine.
+        ChooseParams {
+            seconds: 5,
+            ..untimed()
+        },
+        &[("pcrlamc", "false"), ("pcinfer", "true")],
+    )
+    .await;
+    assert!(!chosen.report.rlamc && chosen.report.inferred);
+
+    // On a clock it budgets its own time, and an increment gives it more.
+    let on_clock = |increment| ChooseParams {
+        clock: Some(ChooseClock {
+            used: 20.0,
+            total: 30.0,
+            increment,
+        }),
+        ..untimed()
+    };
+    let without = choose(engine, platform, &record, sim_at, on_clock(0), &[]).await;
+    let with = choose(engine, platform, &record, sim_at, on_clock(1), &[]).await;
+    assert!(without.budget > 0.0 && without.budget < 10.0);
+    assert!(with.budget > without.budget + 0.5);
+
+    // The pre-endgame and the endgame take their own limits.
+    let peg_at = find(&|bag| (1..=4).contains(&bag));
+    let chosen = choose(engine, platform, &record, peg_at, untimed(), &[]).await;
+    assert_eq!((chosen.report.search.as_str(), chosen.budget), ("peg", 1.0));
+    let endgame_at = (peg_at..record.event_count())
+        .find(|at| record.position(*at).unwrap().board_letters().count() >= 86)
+        .expect("an endgame");
+    let chosen = choose(engine, platform, &record, endgame_at, untimed(), &[]).await;
+    assert_eq!(
+        (chosen.report.search.as_str(), chosen.budget),
+        ("endgame", 3.0)
+    );
+}
+
+/// The opening book and the belief network, for an engine with its book
+/// setting off and both files for `lexicon`.
+pub async fn play_chooser_uses_book_and_belief(
+    engine: &Engine,
+    platform: &impl Platform,
+    lexicon: &str,
+) {
+    let record = engine.new_game(lexicon, ["Me", "MAGPIE"]).await.unwrap();
+    let deal = GameAction::Deal { first: 0, seed: 7 };
+    let dealt = engine.apply(&record, &deal).await.unwrap().record;
+    let params = || ChooseParams {
+        seconds: 2,
+        rack: None,
+        ..ChooseParams::default()
+    };
+    let chosen = choose(engine, platform, &dealt, 0, params(), &[]).await;
+    assert_eq!(chosen.report.search, "sim", "the book setting is off");
+    let chosen = choose(engine, platform, &dealt, 0, params(), &[("pcbook", "true")]).await;
+    assert_eq!(chosen.report.search, "book");
+    let off = [("pcbook", "false")];
+    let chosen = choose(engine, platform, &dealt, 0, params(), &off).await;
+    assert_eq!(chosen.report.search, "sim");
+
+    let first = GameAction::LiveMove {
+        player: 0,
+        mv: chosen.mv.ucgi,
+        rule: ChallengeRule::Single,
+        seed: 8,
+        unchallenged: false,
+    };
+    let played = engine.apply(&dealt, &first).await.unwrap().record;
+    for (belief, used) in [("auto", true), ("true", true), ("false", false)] {
+        let options = [("pcbelief", belief)];
+        let chosen = choose(engine, platform, &played, 1, params(), &options).await;
+        assert_eq!(chosen.report.belief, used, "-pcbelief {belief}");
+    }
+}
+
 /// Untimed play against the engine (D16): a deal, a human move, and the
 /// computer's reply chosen by a sim without inference, all live.
 pub async fn live_game_plays_turns(engine: &Engine, platform: &impl Platform) {
@@ -656,6 +814,36 @@ pub async fn live_game_plays_turns(engine: &Engine, platform: &impl Platform) {
         .unwrap()
         .record;
     assert!(challenged.event_count() >= 2);
+}
+
+/// MAGPIE, knowing its own rack, weighs a phony: one that wastes both blanks
+/// stands, one that scores a bingo comes off.
+pub async fn phonies_are_judged(engine: &Engine, platform: &impl Platform) {
+    let record = engine.new_game("CSW21", ["Me", "MAGPIE"]).await.unwrap();
+    for (phony, rack, own_rack, challenged) in [
+        ("8g.vvS", "??AEINS", "AEINRST", false),
+        ("8b.ZIRTAES", "AEIRSTZ", "CDLNOUV", true),
+    ] {
+        let request = AnalysisRequest::Challenge(ChallengeParams {
+            mv: phony.into(),
+            clock: Some(ChooseClock {
+                used: 0.0,
+                total: 1500.0,
+                increment: 0,
+            }),
+            rack: Some(rack.into()),
+            challenger_rack: Some(own_rack.into()),
+            ..ChallengeParams::default()
+        });
+        let handle = engine.analyze(&record, 0, &request);
+        let events = collect_until_final(platform, handle.events(), 60).await;
+        let Some(AnalysisEvent::Finished(result)) = events.last() else {
+            panic!("{events:?}");
+        };
+        let verdict = result.snapshot.verdict.unwrap();
+        assert!(verdict.phony);
+        assert_eq!(verdict.challenge, challenged, "{phony}");
+    }
 }
 
 /// A phony played live in a game against MAGPIE, after both players have
