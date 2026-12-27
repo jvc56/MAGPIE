@@ -1743,7 +1743,7 @@ msgstr[1] "{player}: {play}, {n} punten, puntenverschil {spread}"
 msgid "Past the exact search: a greedy playout. Choose it to show the board through this move."
 msgstr "Voorbij de exacte zoektocht: een gulzige uitspeling. Kies dit om het bord tot en met deze zet te tonen."
 
-#: src/components/choices.rs:2107 src/components/peg_outcomes.rs:1075
+#: src/components/choices.rs:2107 src/components/peg_outcomes.rs:1077
 msgid "Show the board through this move"
 msgstr "Toon het bord tot en met deze zet"
 
@@ -3991,15 +3991,15 @@ msgstr "Hoeveel van de mogelijke trekkingen zo verlopen"
 msgid "Show the board through this move, after the play"
 msgstr "Toon het bord tot en met deze zet, na de zet zelf"
 
-#: src/components/peg_outcomes.rs:1075
+#: src/components/peg_outcomes.rs:1077
 msgid "The tiles left on a rack when the game ends, and the points they give"
 msgstr "De letters die aan het einde van de partij op een plankje over zijn, en de punten die ze opleveren"
 
-#: src/components/peg_outcomes.rs:1119
+#: src/components/peg_outcomes.rs:1116
 msgid "Show fewer"
 msgstr "Toon minder"
 
-#: src/components/peg_outcomes.rs:1119
+#: src/components/peg_outcomes.rs:1116
 msgid "Show all"
 msgstr "Toon alle"
 

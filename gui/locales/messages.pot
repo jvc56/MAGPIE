@@ -1710,7 +1710,7 @@ msgstr[1] ""
 msgid "Past the exact search: a greedy playout. Choose it to show the board through this move."
 msgstr ""
 
-#: src/components/choices.rs:2107 src/components/peg_outcomes.rs:1075
+#: src/components/choices.rs:2107 src/components/peg_outcomes.rs:1077
 msgid "Show the board through this move"
 msgstr ""
 
@@ -3952,15 +3952,15 @@ msgstr ""
 msgid "Show the board through this move, after the play"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:1075
+#: src/components/peg_outcomes.rs:1077
 msgid "The tiles left on a rack when the game ends, and the points they give"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:1119
+#: src/components/peg_outcomes.rs:1116
 msgid "Show fewer"
 msgstr ""
 
-#: src/components/peg_outcomes.rs:1119
+#: src/components/peg_outcomes.rs:1116
 msgid "Show all"
 msgstr ""
 

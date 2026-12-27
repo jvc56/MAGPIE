@@ -847,12 +847,58 @@ static void peg_poll_fill_solved(const PegPoll *poll, PegPollSnapshot *out) {
   }
 }
 
+// Whether `move` is one of the `count` candidates.
+static bool peg_cands_have_move(const PegRankedCand *cands, int count,
+                                const Move *move) {
+  for (int cand_idx = 0; cand_idx < count; cand_idx++) {
+    if (peg_move_eq(&cands[cand_idx].move, move)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Takes the candidates the current stage has finished out of out's baseline
+// entries, and puts the results of those that entries has no room for in the
+// lower entries, best first. Called under the mutex.
+static void peg_poll_fill_lower(const PegPoll *poll, PegPollSnapshot *out) {
+  int num_unfinished = 0;
+  out->n_lower_entries = 0;
+  for (int baseline_idx = 0; baseline_idx < out->n_baseline_entries;
+       baseline_idx++) {
+    const PegRankedCand *baseline = &poll->s.baseline_entries[baseline_idx];
+    if (peg_cands_have_move(out->entries, out->n_entries, &baseline->move)) {
+      continue;
+    }
+    const PegRankedCand *result = NULL;
+    for (int finished_idx = 0;
+         finished_idx < poll->n_finished && result == NULL; finished_idx++) {
+      if (peg_move_eq(&poll->finished[finished_idx].move, &baseline->move)) {
+        result = &poll->finished[finished_idx];
+      }
+    }
+    if (result == NULL) {
+      out->baseline_entries[num_unfinished++] = *baseline;
+      continue;
+    }
+    int lower_idx = out->n_lower_entries++;
+    while (lower_idx > 0 &&
+           peg_cand_compare(&out->lower_entries[lower_idx - 1], result) > 0) {
+      out->lower_entries[lower_idx] = out->lower_entries[lower_idx - 1];
+      lower_idx--;
+    }
+    out->lower_entries[lower_idx] = *result;
+  }
+  out->n_baseline_entries = num_unfinished;
+}
+
 void peg_poll_read(PegPoll *poll, PegPollSnapshot *out) {
   cpthread_mutex_lock(&poll->mutex);
   *out = poll->s;
   peg_poll_fill_draws(poll, out);
   peg_poll_fill_cands(poll, out);
   peg_poll_fill_solved(poll, out);
+  peg_poll_fill_lower(poll, out);
   cpthread_mutex_unlock(&poll->mutex);
 }
 

@@ -1753,7 +1753,7 @@ msgstr[1] "{player}: {play}, {n} Punkte, Differenz {spread}"
 msgid "Past the exact search: a greedy playout. Choose it to show the board through this move."
 msgstr "Über die exakte Suche hinaus: ein gieriges Ausspielen. Wähle es, um das Brett bis zu diesem Zug anzuzeigen."
 
-#: src/components/choices.rs:2107 src/components/peg_outcomes.rs:1075
+#: src/components/choices.rs:2107 src/components/peg_outcomes.rs:1077
 msgid "Show the board through this move"
 msgstr "Das Brett bis zu diesem Zug anzeigen"
 
@@ -4002,15 +4002,15 @@ msgstr "Wie viele der möglichen Ziehungen so ausgehen"
 msgid "Show the board through this move, after the play"
 msgstr "Das Brett bis zu diesem Zug anzeigen, nach dem gelegten Zug"
 
-#: src/components/peg_outcomes.rs:1075
+#: src/components/peg_outcomes.rs:1077
 msgid "The tiles left on a rack when the game ends, and the points they give"
 msgstr "Die Steine, die bei Partieende auf einem Bänkchen bleiben, und die Punkte, die sie bringen"
 
-#: src/components/peg_outcomes.rs:1119
+#: src/components/peg_outcomes.rs:1116
 msgid "Show fewer"
 msgstr "Weniger anzeigen"
 
-#: src/components/peg_outcomes.rs:1119
+#: src/components/peg_outcomes.rs:1116
 msgid "Show all"
 msgstr "Alle anzeigen"
 
