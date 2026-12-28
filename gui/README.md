@@ -499,7 +499,7 @@ A sim's table shows each play's iterations (Settings ▸ Simulation
 can hide them), and two columns for each of its first plies (Plies shown,
 under the table: 2 at first, 0 for none): the mean score and bingo
 chance of whoever moves then (the bingo chance to a tenth of a percent). Settings ▸ Simulation ▸
-Plies' statistics shows every ply under the play clicked instead, in a grid of a column a ply, each as wide, so
+Plies' statistics shows every ply under the play clicked instead, on a darker band across the table, in a grid of a column a ply, each as wide, so
 the plies line up from play to play, with their decimal points in a
 column; several plays' plies can be open at once, and choosing the play
 shown again closes its own. A ply's heading, P1, P2, …, is in the color of

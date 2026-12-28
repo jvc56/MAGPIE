@@ -2601,7 +2601,7 @@ button.value-chip:hover {
    figure starting where its P<N> heading does. */
 .ply-detail {
   display: grid;
-  grid-template-columns: max-content repeat(var(--plies, 1), 11ch);
+  grid-template-columns: max-content repeat(var(--plies, 1), var(--ply-width, 11ch));
   justify-content: start;
   justify-items: start;
   gap: 1px 12px;
@@ -5238,6 +5238,24 @@ pre.log {
 .choices tr.line-row > td {
   padding: 2px 8px 8px 28px;
   white-space: normal;
+}
+
+/* A sim's plies, opened under their play: a band sunk into the table, so
+   they don't read as more of its rows, with the play's bar carried down
+   its left. */
+.choices tbody tr.ply-row,
+.choices tbody tr.ply-row:hover {
+  background: var(--bg);
+}
+
+.analysis-results table.choices tr.ply-row > td {
+  padding: 8px 12px 0 34px;
+  border-top: 0;
+  box-shadow: inset 3px 0 0 var(--muted), inset 0 6px 6px -6px rgba(0, 0, 0, 0.4);
+}
+
+.choices tr.ply-row .ply-detail {
+  font-size: 11.5px;
 }
 
 .square.tile.preview.line.owner-0 {

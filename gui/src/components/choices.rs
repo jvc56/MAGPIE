@@ -317,6 +317,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
             _ => String::new(),
         }
     };
+    let ply_width = if z.is_some() { "11ch" } else { "7ch" };
     let confidence = settings.margin_confidence;
     let margin_title = move |what: &str| -> String {
         if z.is_some() {
@@ -1376,8 +1377,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                             td { colspan: "{ply_span}",
                                                 // A column for each ply, as many for every
                                                 // play and each as wide, so a ply stays put
-                                                // from one play clicked to the next.
-                                                div { class: "ply-detail", style: "--plies: {num_plies};",
+                                                // from one play clicked to the next: with no
+                                                // ± margins, only as wide as a percentage.
+                                                div { class: "ply-detail", style: "--plies: {num_plies}; --ply-width: {ply_width};",
                                                     span { class: "muted ply-head" }
                                                     for ply in 0..num_plies {
                                                         // i18n: P1: Ply 1, the first ply after the play (the reply); at most ~3 characters. {whose} is whose turn it is, "Your next turn".
