@@ -27,14 +27,22 @@ struct GameEvent {
   int player_index;
   Equity cumulative_score;
   char *cgp_move_string;
+  // The score as recorded, which the totals follow.
   Equity move_score;
+  // The score the board gives the play, when it differs from the recorded
+  // move_score: then misscored is true.
+  Equity calculated_move_score;
+  bool misscored;
   // Adjustment for
   // - Challenge points
   // - Time penalty
   // - End rack points
   // - End rack penalty
   Equity score_adjustment;
+  // The rack as recorded: its known tiles, with the number of tiles the
+  // record gives as unknown ('_') kept apart.
   Rack rack;
+  int num_unknown_rack_tiles;
   Rack after_event_player_on_turn_rack;
   Rack after_event_player_off_turn_rack;
   ValidatedMoves *vms;
@@ -51,9 +59,12 @@ void game_event_reset(GameEvent *game_event) {
   game_event->cumulative_score = 0;
   game_event->score_adjustment = 0;
   game_event->move_score = 0;
+  game_event->calculated_move_score = 0;
+  game_event->misscored = false;
   free(game_event->cgp_move_string);
   game_event->cgp_move_string = NULL;
   memset(&game_event->rack, 0, sizeof(Rack));
+  game_event->num_unknown_rack_tiles = 0;
   memset(&game_event->after_event_player_on_turn_rack, 0, sizeof(Rack));
   memset(&game_event->after_event_player_off_turn_rack, 0, sizeof(Rack));
   validated_moves_destroy(game_event->vms);
@@ -109,6 +120,20 @@ Equity game_event_get_move_score(const GameEvent *event) {
   return event->move_score;
 }
 
+void game_event_set_calculated_move_score(GameEvent *event,
+                                          Equity calculated_move_score) {
+  event->calculated_move_score = calculated_move_score;
+  event->misscored = calculated_move_score != event->move_score;
+}
+
+Equity game_event_get_calculated_move_score(const GameEvent *event) {
+  return event->misscored ? event->calculated_move_score : event->move_score;
+}
+
+bool game_event_is_misscored(const GameEvent *event) {
+  return event->misscored;
+}
+
 // Takes ownership of the cgp_move_string
 void game_event_set_cgp_move_string(GameEvent *event, char *cgp_move_string) {
   free(event->cgp_move_string);
@@ -132,6 +157,15 @@ Rack *game_event_get_rack(GameEvent *event) { return &event->rack; }
 
 const Rack *game_event_get_const_rack(const GameEvent *event) {
   return &event->rack;
+}
+
+void game_event_set_num_unknown_rack_tiles(GameEvent *event,
+                                           int num_unknown_rack_tiles) {
+  event->num_unknown_rack_tiles = num_unknown_rack_tiles;
+}
+
+int game_event_get_num_unknown_rack_tiles(const GameEvent *event) {
+  return event->num_unknown_rack_tiles;
 }
 
 Rack *game_event_get_after_event_player_on_turn_rack(GameEvent *event) {
@@ -244,6 +278,7 @@ struct GameHistory {
   game_variant_t game_variant;
   GameHistoryPlayer *players[2];
   bool waiting_for_final_pass_or_challenge;
+  bool ignores_pool_shift;
   int num_events;
   GameEvent *events;
 };
@@ -367,6 +402,15 @@ void game_history_set_waiting_for_final_pass_or_challenge(
     GameHistory *game_history, const bool waiting_for_final_pass_or_challenge) {
   game_history->waiting_for_final_pass_or_challenge =
       waiting_for_final_pass_or_challenge;
+}
+
+void game_history_set_ignores_pool_shift(GameHistory *game_history,
+                                         bool ignores_pool_shift) {
+  game_history->ignores_pool_shift = ignores_pool_shift;
+}
+
+bool game_history_get_ignores_pool_shift(const GameHistory *game_history) {
+  return game_history->ignores_pool_shift;
 }
 
 bool game_history_get_waiting_for_final_pass_or_challenge(
@@ -588,6 +632,7 @@ GameHistory *game_history_duplicate(const GameHistory *gh_orig) {
   gh_copy->num_played_events = gh_orig->num_played_events;
   gh_copy->waiting_for_final_pass_or_challenge =
       gh_orig->waiting_for_final_pass_or_challenge;
+  gh_copy->ignores_pool_shift = gh_orig->ignores_pool_shift;
   for (int i = 0; i < 2; i++) {
     gh_copy->players[i] = malloc_or_die(sizeof(GameHistoryPlayer));
     gh_copy->players[i]->name =
@@ -607,8 +652,11 @@ GameHistory *game_history_duplicate(const GameHistory *gh_orig) {
     ge_copy->cgp_move_string =
         string_duplicate_allow_null(ge_orig->cgp_move_string);
     ge_copy->move_score = ge_orig->move_score;
+    ge_copy->calculated_move_score = ge_orig->calculated_move_score;
+    ge_copy->misscored = ge_orig->misscored;
     ge_copy->score_adjustment = ge_orig->score_adjustment;
     rack_copy(&ge_copy->rack, &ge_orig->rack);
+    ge_copy->num_unknown_rack_tiles = ge_orig->num_unknown_rack_tiles;
     rack_copy(&ge_copy->after_event_player_on_turn_rack,
               &ge_orig->after_event_player_on_turn_rack);
     rack_copy(&ge_copy->after_event_player_off_turn_rack,

@@ -1,10 +1,13 @@
 #ifndef PLAY_CHOOSER_H
 #define PLAY_CHOOSER_H
 
+#include "../def/belief_defs.h"
 #include "../ent/endgame_results.h"
 #include "../ent/game.h"
+#include "../ent/game_history.h"
 #include "../ent/game_timer.h"
 #include "../ent/inference_args.h"
+#include "../ent/inference_carry.h"
 #include "../ent/inference_results.h"
 #include "../ent/lamc_args.h"
 #include "../ent/move.h"
@@ -67,8 +70,8 @@ typedef struct PlayChooserClockRules {
   // the best, or no better by more than stop_margin (see
   // BAIPruneOptions.similar_margin). At 0, only plays like the best are ruled
   // out by a margin, by the default one.
-  // Unless late_sims_stop, one with up to PLAY_CHOOSER_LATE_SIM_MAX_BAG tiles in
-  // the bag never does.
+  // Unless late_sims_stop, one with up to PLAY_CHOOSER_LATE_SIM_MAX_BAG tiles
+  // in the bag never does.
   bool stop_early;
   bool late_sims_stop;
   double stop_margin;
@@ -118,6 +121,10 @@ typedef struct PlayChooserStrategy {
   // remaining plays. Otherwise a default flat budget is used. STATIC
   // evaluation ignores the budget.
   double fixed_seconds_per_move;
+  // With fixed_seconds_per_move, what a pre-endgame solve and an endgame solve
+  // take instead of it. Zero/unset: the same.
+  double fixed_peg_seconds;
+  double fixed_endgame_seconds;
   GameTimer *game_timer; // not owned; may be NULL
   PlayChooserClockRules clock_rules;
   // The seconds the clock gains after each play, which are shared out with it.
@@ -135,7 +142,10 @@ typedef struct PlayChooserStrategy {
   // knows what its own play will be post-challenge. With the endgame
   // solver the keep and challenge branches are solved concurrently
   // against a shared transposition table, each using the whole window;
-  // other evaluations split the window sequentially. 0 = default.
+  // other evaluations split the window sequentially, and two sims stop once
+  // the verdict is clear. 0 = with a game_timer, a share of the time the
+  // chooser's next play would have (with none to spare, or in overtime, a
+  // phony is challenged at once), and otherwise the default.
   //
   // The shared transposition table persists into the next
   // play_chooser_choose_move call, so whichever branch the verdict
@@ -238,6 +248,20 @@ typedef struct PlayChooserStrategy {
   bool sim_inference_auto;
   bool sim_inference_carry;
   InferenceArgs sim_inference_args;
+  // With sim_use_inference, the belief networks that infer a tile placement
+  // or an exchange of the opponent's in place of sim_inference_args, where
+  // they can (belief_sim.h): in a game whose history the chooser was given
+  // (play_chooser_set_game_history), with tiles left in the bag after the
+  // move. Any other move is inferred as it is without them. NULL: none.
+  // Borrowed.
+  BeliefSim *sim_belief;
+  // The thread control the searches for the chooser's own play run under,
+  // so that another thread can interrupt them (THREAD_CONTROL_STATUS_
+  // USER_INTERRUPT): the chooser then plays the best play found so far, or
+  // its best static play. Not owned; NULL: each search has its own, which
+  // nothing outside the chooser interrupts. A stop of it ends a challenge
+  // decision's searches too.
+  ThreadControl *thread_control;
   // The share of the sim's budget its inference and steering may take
   // together. An inference predicted to take more is skipped, and one that
   // does take more is thrown away; the sim then infers nothing. Zero/unset:
@@ -283,6 +307,8 @@ typedef struct PlayChooserBenchmarkStats {
   uint64_t sim_nodes;
   // The sims that inferred from the opponent's play first.
   uint64_t sim_inferences;
+  // The sims whose rollouts the census steered.
+  uint64_t sim_census_rollouts;
   uint64_t peg_calls;
   uint64_t peg_candidate_completions;
   uint64_t peg_candidate_events_dropped;
@@ -359,6 +385,8 @@ typedef struct PlayChooserReport {
   // away.
   bool inferred;
   bool steered;
+  // Whether the inference is the belief networks', which need no steering.
+  bool used_belief;
   bool inference_skipped;
   bool inference_stopped;
   double predicted_inference_seconds;
@@ -389,6 +417,8 @@ typedef struct PlayChooserReport {
   // Whether it nested, and whether its early stages were first-win.
   bool peg_nested;
   bool peg_first_win;
+  // Whether it weighed the bags by the belief networks' guess.
+  bool peg_used_belief;
 
   // An endgame solve: its depth, whether that proved the value, and whether it
   // found the position won first (see endgame_win_first).
@@ -461,11 +491,25 @@ void play_chooser_set_previous_move(PlayChooser *play_chooser,
                                     const Game *game_before_move,
                                     const Move *move);
 
+// Tells a chooser made for one play (the choose command) the game it plays
+// in, for the next play_chooser_choose_move call: game_history, whose last
+// play is the one given to play_chooser_set_previous_move. Its inference of
+// that play then carries over from the opponent's earlier plays as a chooser
+// that lasts the game does: it brings the carry-over in carry up to date
+// from the history, inferring earlier plays again where it has to (see
+// inference_carry.h), and leaves it up to date with this play for the next
+// call. carry, NULL for no carry-over, is used instead of the chooser's own.
+// Both are borrowed until that call returns, which forgets them.
+void play_chooser_set_game_history(PlayChooser *play_chooser,
+                                   GameHistory *game_history,
+                                   InferenceCarry *carry);
+
 // Does what play_chooser_choose_move does with the opponent's play before a
 // sim, and no more: infers from it as a move in game would, within the same
 // limits, and carries the result over. For a chooser that takes over a game
 // underway, once for each of its turns gone by, in order.
-void play_chooser_infer_without_choosing(PlayChooser *play_chooser, Game *game,
+void play_chooser_infer_without_choosing(PlayChooser *play_chooser,
+                                         const Game *game,
                                          ErrorStack *error_stack);
 
 // Forgets what the chooser carried over from the opponent's plays. A chooser

@@ -1,0 +1,8 @@
+# Headers for hosts that read this file (Cloudflare Pages, Netlify). Ours,
+# CloudFront, doesn't: birdtest's infra/magpiedx sets the same ones. The web
+# engine's threads need a cross-origin isolated page; isolation.js falls back
+# to a service worker on hosts that ignore it.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin

@@ -169,6 +169,94 @@ static void test_first_rack_size_case(Config *config, GameHistory *game_history,
   }
 }
 
+// Woogles gives both players' last known racks, so a GCG may end with both
+// rack pragmas, in either order. An event after them is still refused.
+void test_both_last_racks_case(Config *config, GameHistory *game_history,
+                               const char *last_racks,
+                               const error_code_t expected_status) {
+  char gcg[1024];
+  (void)snprintf(gcg, sizeof(gcg),
+                 "#character-encoding UTF-8\n"
+                 "#lexicon CSW21\n"
+                 "#player1 HastyBot HastyBot\n"
+                 "#player2 RightBehindYou RightBehindYou\n"
+                 ">HastyBot: DIIIILU -IIILU +0 0\n"
+                 ">RightBehindYou: AAENRSZ 8G ZA +22 22\n"
+                 ">HastyBot: ?CDEIRW 9E CRoWDIE +79 79\n"
+                 "%s",
+                 last_racks);
+  assert(test_parse_gcg_string(gcg, config, game_history) == expected_status);
+  if (expected_status != ERROR_STATUS_SUCCESS) {
+    return;
+  }
+  const LetterDistribution *ld = config_get_ld(config);
+  Rack rack;
+  rack_set_dist_size(&rack, ld_get_size(ld));
+  rack_set_to_string(ld, &rack, "EEGIOTU");
+  assert(racks_are_equal(&rack,
+                         game_history_player_get_last_rack(game_history, 0)));
+  rack_set_to_string(ld, &rack, "AENNRST");
+  assert(racks_are_equal(&rack,
+                         game_history_player_get_last_rack(game_history, 1)));
+}
+
+void test_both_last_racks(GameHistory *game_history) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1");
+  test_both_last_racks_case(config, game_history,
+                            "#rack1 EEGIOTU\n#rack2 AENNRST\n",
+                            ERROR_STATUS_SUCCESS);
+  test_both_last_racks_case(config, game_history,
+                            "#rack2 AENNRST\n#rack1 EEGIOTU\n",
+                            ERROR_STATUS_SUCCESS);
+  test_both_last_racks_case(
+      config, game_history,
+      "#rack1 EEGIOTU\n#rack2 AENNRST\n>RightBehindYou: AENNRST - +0 22\n",
+      ERROR_STATUS_GCG_PARSE_EVENT_AFTER_LAST_RACK);
+  test_both_last_racks_case(config, game_history,
+                            "#rack1 EEGIOTU\n#rack1 EEGIOTU\n",
+                            ERROR_STATUS_GCG_PARSE_REDUNDANT_PRAGMA);
+  config_destroy(config);
+}
+
+// The message a GCG whose first play is gcg_play (ZA's at 8G, which the
+// board scores 22) is refused with, on top of a game that opens with an
+// exchange.
+static char *score_error_message(Config *config, GameHistory *game_history,
+                                 const char *gcg_play) {
+  char *gcg = get_formatted_string(
+      "#character-encoding UTF-8\n#lexicon CSW21\n"
+      "#player1 HastyBot HastyBot\n#player2 RightBehindYou RightBehindYou\n"
+      ">HastyBot: DIIIILU -IIILU +0 0\n>RightBehindYou: AAENRSZ %s\n",
+      gcg_play);
+  ErrorStack *error_stack = error_stack_create();
+  config_parse_gcg_string(config, gcg, game_history, error_stack);
+  char *message = error_stack_get_string_and_reset(error_stack);
+  error_stack_destroy(error_stack);
+  free(gcg);
+  return message;
+}
+
+// The scoring errors give scores in points, the board's (calculated) first
+// and the GCG's second. A play's recorded score that differs from the board's
+// is an error only with strict scores; a total that doesn't follow from the
+// recorded scores is one either way.
+static void test_score_error_messages(Config *config,
+                                      GameHistory *game_history) {
+  load_and_exec_config_or_die(config, "set -gcgscores strict");
+  char *message = score_error_message(config, game_history, "8G ZA +23 23");
+  assert(message != NULL);
+  assert(has_substring(message, "calculated move score (22) does not match "
+                                "the move score in the GCG (23)"));
+  free(message);
+  load_and_exec_config_or_die(config, "set -gcgscores recorded");
+  message = score_error_message(config, game_history, "8G ZA +22 25");
+  assert(message != NULL);
+  assert(has_substring(message, "calculated cumulative score (22) does not "
+                                "match the cumulative score in the GCG (25)"));
+  free(message);
+}
+
 void test_error_cases(GameHistory *game_history) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1");
@@ -286,6 +374,7 @@ void test_error_cases(GameHistory *game_history) {
                          ERROR_STATUS_GCG_PARSE_PREMATURE_TIME_PENALTY);
   test_single_error_case("time_penalty_duplicate", config, game_history,
                          ERROR_STATUS_GCG_PARSE_GAME_REDUNDANT_TIME_PENALTY);
+  test_score_error_messages(config, game_history);
   config_destroy(config);
 
   Config *no_lexicon_config = config_create_or_die(
@@ -1281,6 +1370,32 @@ void test_multiple_description_pragmas(GameHistory *game_history) {
   config_destroy(config);
 }
 
+// A note of several lines is written a #note line for each, as Macondo
+// writes and reads them, so a lost turn's #unsuccessful-challenge on a line
+// of its own stays a line Macondo knows; the note reads back the same.
+void test_note_lines_write(GameHistory *game_history) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1");
+  assert(test_parse_gcg("success", config, game_history) ==
+         ERROR_STATUS_SUCCESS);
+  GameEvent *event = game_history_get_event(game_history, 0);
+  game_event_set_note(event, "#unsuccessful-challenge\nclose call\n");
+  StringBuilder *gcg_sb = string_builder_create();
+  string_builder_add_gcg(gcg_sb, config_get_ld(config), game_history, false);
+  const char *output = string_builder_peek(gcg_sb);
+  assert(has_substring(output,
+                       "\n#note #unsuccessful-challenge\n#note close call\n"));
+  ErrorStack *error_stack = error_stack_create();
+  config_parse_gcg_string(config, output, game_history, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert_strings_equal(
+      game_event_get_note(game_history_get_event(game_history, 0)),
+      "#unsuccessful-challenge\nclose call\n");
+  error_stack_destroy(error_stack);
+  string_builder_destroy(gcg_sb);
+  config_destroy(config);
+}
+
 void test_description_write(GameHistory *game_history) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -numplays 1");
@@ -1432,6 +1547,7 @@ void test_gcg(void) {
   test_success_five_point_challenge(game_history);
   test_success_six_pass(game_history);
   test_success_incomplete(game_history);
+  test_both_last_racks(game_history);
   test_success_phony_empty_bag(game_history);
   test_success_out_in_many(game_history);
   test_success_challenge_rack(game_history);
@@ -1441,6 +1557,7 @@ void test_gcg(void) {
   test_success_board_layout_pragma(game_history);
   test_multiple_description_pragmas(game_history);
   test_description_write(game_history);
+  test_note_lines_write(game_history);
   test_success_trailing_overtime_penalty(game_history);
   game_history_destroy(game_history);
 }

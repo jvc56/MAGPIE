@@ -1271,6 +1271,32 @@ static bool peg_moves_match(const Move *m1, const Move *m2) {
   return true;
 }
 
+bool peg_outcomes_line_spread_mean(const PegCandOutcomes *outcomes, int count,
+                                   const Move *move, double *mean) {
+  for (int index = 0; index < count; index++) {
+    const PegCandOutcomes *one = &outcomes[index];
+    if (!peg_moves_match(&one->move, move)) {
+      continue;
+    }
+    double weighted = 0.0;
+    int64_t weight = 0;
+    for (int row_idx = 0; row_idx < one->n_rows; row_idx++) {
+      const PegPerScenario *row = &one->rows[row_idx];
+      if (row->pv == NULL) {
+        return false;
+      }
+      weighted += (double)row->line_spread * (double)row->weight;
+      weight += row->weight;
+    }
+    if (weight <= 0) {
+      return false;
+    }
+    *mean = weighted / (double)weight;
+    return true;
+  }
+  return false;
+}
+
 // Return a heap-allocated depth label string. Caller frees.
 static char *peg_fidelity_label(int fidelity) {
   if (fidelity == 0) {
@@ -1386,8 +1412,20 @@ static void peg_append_live_candidate(StringBuilder *sb,
   const LetterDistribution *ld = game_get_ld(game);
   StringBuilder *move_sb = string_builder_create();
   string_builder_add_move(move_sb, board, &snap->evaluating_move, ld, false);
-  string_builder_add_formatted_string(sb, "Currently working on %s\n",
-                                      string_builder_peek(move_sb));
+  // The candidate's own time, since a draw's Time is only that draw's solve:
+  // from when it was taken up, or its first draw started, if earlier (the
+  // candidates of a stage solved in order start their draws as threads come
+  // free).
+  int64_t start_ns = snap->eval_start_ns;
+  for (int row_idx = 0; row_idx < snap->n_draw_rows; row_idx++) {
+    const int64_t draw_start_ns = snap->draw_rows[row_idx].start_ns;
+    if (draw_start_ns > 0 && draw_start_ns < start_ns) {
+      start_ns = draw_start_ns;
+    }
+  }
+  string_builder_add_formatted_string(sb, "Currently working on %s for %.1fs\n",
+                                      string_builder_peek(move_sb),
+                                      (double)(now_ns - start_ns) / 1e9);
   string_builder_destroy(move_sb);
   const int n_draws = snap->draws_queued + snap->draws_running +
                       snap->draws_done + snap->draws_stopped;
@@ -2045,6 +2083,127 @@ static void peg_json_candidates(StringBuilder *sb, const PegRankedCand *rows,
   string_builder_add_string(sb, "]");
 }
 
+// A draw in progress or done, for the PEG tab's In progress table: its text
+// ("J", or "-/W" for a pass's), its state (queued, running, done, stopped),
+// its orderings won, tied and in all once done, its time, its mean spread
+// (null when unknown), and while running the endgame its thread searches
+// (depth and root moves; null depth with none, nested when it works through
+// later draws rather than one endgame).
+static void peg_json_draw(StringBuilder *sb, const PegDrawStatus *draw,
+                          const LetterDistribution *ld, int64_t now) {
+  char *text = peg_draw_text(draw, ld);
+  string_builder_add_string(sb, "{\"draw\":");
+  string_builder_add_json_string(sb, text);
+  free(text);
+  const char *state = "queued";
+  if (draw->state == PEG_DRAW_RUNNING) {
+    state = "running";
+  } else if (draw->state == PEG_DRAW_DONE) {
+    state = "done";
+  } else if (draw->state == PEG_DRAW_STOPPED) {
+    state = "stopped";
+  }
+  const bool done = draw->state == PEG_DRAW_DONE;
+  string_builder_add_formatted_string(
+      sb,
+      ",\"state\":\"%s\",\"wins\":%" PRId64 ",\"ties\":%" PRId64
+      ",\"orderings\":%" PRId64 ",\"seconds\":",
+      state, done ? draw->win_count : 0, done ? draw->tie_count : 0,
+      done ? draw->weight_sum : 0);
+  if (draw->start_ns > 0) {
+    const int64_t end = draw->state == PEG_DRAW_RUNNING || draw->end_ns == 0
+                            ? now
+                            : draw->end_ns;
+    peg_json_decimal(sb, fmax(0.0, (double)(end - draw->start_ns) / 1e9), 3);
+  } else {
+    string_builder_add_string(sb, "null");
+  }
+  string_builder_add_string(sb, ",\"spread\":");
+  if (done && !draw->spread_unknown && isfinite(draw->mean_spread)) {
+    peg_json_decimal(sb, draw->mean_spread, 3);
+  } else {
+    string_builder_add_string(sb, "null");
+  }
+  const bool running = draw->state == PEG_DRAW_RUNNING;
+  const bool searching = running && draw->in_endgame;
+  string_builder_add_string(sb, ",\"depth\":");
+  if (searching) {
+    string_builder_add_formatted_string(sb, "%d", draw->depth);
+  } else {
+    string_builder_add_string(sb, "null");
+  }
+  string_builder_add_formatted_string(
+      sb, ",\"rootDone\":%d,\"rootTotal\":%d,\"nested\":%s}",
+      searching ? draw->root_moves_done : 0,
+      searching ? draw->root_moves_total : 0,
+      running && !searching && (draw->n_bag > 0 || draw->n_drawn == 0)
+          ? "true"
+          : "false");
+}
+
+// What the solve is working on, for the PEG tab's In progress table: the
+// candidate solved alone, its time and each of its draws; or the candidates
+// solved at once, each with its draws done of all, its time and the draw it
+// is solving. null when neither.
+void string_builder_add_peg_working_json(StringBuilder *sb,
+                                         const PegPollSnapshot *snapshot,
+                                         const Game *game) {
+  const int64_t now = ctimer_monotonic_ns();
+  const LetterDistribution *ld = game_get_ld(game);
+  if (!snapshot->done && snapshot->cands_running > 0) {
+    string_builder_add_formatted_string(sb, "{\"atOnce\":%d,\"plays\":[",
+                                        snapshot->cands_running);
+    for (int row_idx = 0; row_idx < snapshot->n_cand_rows; row_idx++) {
+      const PegCandStatus *cand = &snapshot->cand_rows[row_idx];
+      string_builder_add_string(sb, row_idx > 0 ? ",{\"move\":" : "{\"move\":");
+      peg_json_move(sb, &cand->move, game);
+      string_builder_add_formatted_string(
+          sb,
+          ",\"drawsDone\":%d,\"drawsTotal\":%d,\"seconds\":", cand->draws_done,
+          cand->draws_total);
+      peg_json_decimal(sb, fmax(0.0, (double)(now - cand->start_ns) / 1e9), 3);
+      string_builder_add_string(sb, ",\"draw\":");
+      if (cand->draw.state == PEG_DRAW_RUNNING) {
+        peg_json_draw(sb, &cand->draw, ld, now);
+      } else {
+        string_builder_add_string(sb, "null");
+      }
+      string_builder_add_char(sb, '}');
+    }
+    string_builder_add_string(sb, "]}");
+    return;
+  }
+  if (snapshot->done || snapshot->eval_start_ns == 0 ||
+      snapshot->currently_evaluating_move_idx < 0 ||
+      snapshot->n_stage_history == 0) {
+    string_builder_add_string(sb, "null");
+    return;
+  }
+  int64_t start = snapshot->eval_start_ns;
+  for (int row_idx = 0; row_idx < snapshot->n_draw_rows; row_idx++) {
+    const int64_t draw_start = snapshot->draw_rows[row_idx].start_ns;
+    if (draw_start > 0 && draw_start < start) {
+      start = draw_start;
+    }
+  }
+  string_builder_add_string(sb, "{\"atOnce\":0,\"move\":");
+  peg_json_move(sb, &snapshot->evaluating_move, game);
+  string_builder_add_string(sb, ",\"seconds\":");
+  peg_json_decimal(sb, fmax(0.0, (double)(now - start) / 1e9), 3);
+  const int n_draws = snapshot->draws_queued + snapshot->draws_running +
+                      snapshot->draws_done + snapshot->draws_stopped;
+  string_builder_add_formatted_string(
+      sb, ",\"drawsDone\":%d,\"drawsTotal\":%d,\"draws\":[",
+      snapshot->draws_done, n_draws);
+  for (int row_idx = 0; row_idx < snapshot->n_draw_rows; row_idx++) {
+    if (row_idx > 0) {
+      string_builder_add_char(sb, ',');
+    }
+    peg_json_draw(sb, &snapshot->draw_rows[row_idx], ld, now);
+  }
+  string_builder_add_string(sb, "]}");
+}
+
 char *peg_snapshot_get_json(const PegPollSnapshot *snapshot, const Game *game) {
   StringBuilder *sb = string_builder_create();
   string_builder_add_formatted_string(
@@ -2086,6 +2245,8 @@ char *peg_snapshot_get_json(const PegPollSnapshot *snapshot, const Game *game) {
   } else {
     string_builder_add_string(sb, "null");
   }
+  string_builder_add_string(sb, ",\"working\":");
+  string_builder_add_peg_working_json(sb, snapshot, game);
   string_builder_add_string(sb, ",\"entries\":");
   peg_json_candidates(sb, snapshot->entries, snapshot->n_entries,
                       snapshot->fidelity_plies, game);
@@ -2142,6 +2303,25 @@ char *peg_poll_outcomes_json(PegPoll *poll, const Board *board,
           json, ",\"weight\":%" PRId64 ",\"margin\":%d,\"pv\":", row->weight,
           row->mover_total);
       string_builder_add_json_string(json, row->pv ? row->pv : "");
+      if (row->pv) {
+        string_builder_add_formatted_string(
+            json, ",\"searched\":%d,\"lineSpread\":%d", row->pv_searched,
+            row->line_spread);
+      }
+      if (row->stop_cgp) {
+        string_builder_add_string(json, ",\"stopCgp\":");
+        string_builder_add_json_string(json, row->stop_cgp);
+        string_builder_add_formatted_string(
+            json, ",\"stopSpread\":%d,\"stopMoverToMove\":%s", row->stop_spread,
+            row->stop_mover_to_move ? "true" : "false");
+      }
+      if (row->start_cgp) {
+        string_builder_add_string(json, ",\"startCgp\":");
+        string_builder_add_json_string(json, row->start_cgp);
+        string_builder_add_formatted_string(
+            json, ",\"startSpread\":%d,\"startMoverToMove\":%s",
+            row->start_spread, row->start_mover_to_move ? "true" : "false");
+      }
       string_builder_add_char(json, '}');
     }
     string_builder_add_string(json, "]}");

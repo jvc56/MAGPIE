@@ -17,9 +17,12 @@ static cJSON *as_cjson(const JsonValue *value) { return (cJSON *)value; }
 static JsonValue *as_json(cJSON *value) { return (JsonValue *)value; }
 
 JsonValue *json_parse(const char *text, ErrorStack *error_stack) {
-  cJSON *parsed = cJSON_Parse(text);
+  // The error position comes back here rather than from cJSON_GetErrorPtr,
+  // a global that another thread's parse can change, and text after the
+  // value is an error.
+  const char *position = NULL;
+  cJSON *parsed = cJSON_ParseWithOpts(text, &position, true);
   if (!parsed) {
-    const char *position = cJSON_GetErrorPtr();
     error_stack_push(
         error_stack, ERROR_STATUS_JSON_PARSE_FAILED,
         get_formatted_string("could not parse JSON near: %.60s",
@@ -324,6 +327,12 @@ void json_write_array_start(StringBuilder *sb, const char *key, bool *first) {
 
 void json_write_array_end(StringBuilder *sb) {
   string_builder_add_string(sb, "]");
+}
+
+void json_write_bool_field(StringBuilder *sb, const char *key, bool value,
+                           bool *first) {
+  json_write_raw_key(sb, key, first);
+  string_builder_add_string(sb, value ? "true" : "false");
 }
 
 void json_write_int_field(StringBuilder *sb, const char *key, int64_t value,

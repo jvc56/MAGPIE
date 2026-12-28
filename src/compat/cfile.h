@@ -50,6 +50,12 @@ int cfile_mkdir(const char *path);
 // Windows.)
 int cfile_rmdir(const char *path);
 
+// Makes `link_path` a new name for the existing file `existing` (a hard
+// link): both name the same contents, which last until neither does. Fails
+// with EEXIST if something is at `link_path`, and where the filesystem has no
+// hard links (FAT, say) or the two are on different volumes.
+int cfile_hard_link(const char *existing, const char *link_path);
+
 // Renames `from` to `to`, replacing `to` in one step if it exists, as POSIX
 // rename does: C's rename leaves replacing to the platform, and Windows'
 // refuses. On Windows the target may be open, by cfile_open, elsewhere.

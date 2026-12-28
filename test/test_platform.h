@@ -97,8 +97,8 @@ FILE *test_platform_open_bounded_stream(void *buffer, size_t capacity);
 // Opens a pseudo-terminal, as an interactive console is, `columns` wide:
 // *terminal is the stream a program reads what is typed from and writes its
 // output to, and *keyboard the other side, where test_platform_type types.
-// What the program writes waits there until read, so a test keeps its output
-// short. Sets TERM to a terminal the line editor supports until
+// What the program writes is read as it comes, as a terminal's window does.
+// One is open at a time. Sets TERM to a terminal the line editor supports until
 // test_platform_close_terminal puts it back. Returns false where there are no
 // pseudo-terminals (Windows, Emscripten).
 bool test_platform_open_terminal(int columns, FILE **terminal, int *keyboard);
@@ -107,9 +107,9 @@ bool test_platform_open_terminal(int columns, FILE **terminal, int *keyboard);
 // its keyboard.
 void test_platform_type(int keyboard, const char *keys);
 
-// Reads what the program wrote to the terminal until it has written `text`,
-// returning true, or until `timeout_seconds` pass without output, returning
-// false.
+// Waits until the program has written `text` to the terminal, after what the
+// last wait was for, returning true, or until `timeout_seconds` pass,
+// returning false.
 bool test_platform_wait_for_terminal_output(int keyboard, const char *text,
                                             double timeout_seconds);
 

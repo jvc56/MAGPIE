@@ -1,5 +1,6 @@
 #include "input_load.h"
 
+#include "../src/def/game_history_defs.h"
 #include "../src/ent/board.h"
 #include "../src/ent/game.h"
 #include "../src/ent/game_history.h"
@@ -388,7 +389,7 @@ void tui_load_game_live_parse(TuiGameState *state, TuiUiState *ui) {
       }
       pthread_mutex_lock(&state->mutex);
       if (ok) {
-        parse_gcg_events(parser, state->game, err);
+        parse_gcg_events(parser, state->game, GCG_SCORES_RECORDED, err);
         ok = error_stack_is_empty(err);
       }
       if (ok) {

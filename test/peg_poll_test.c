@@ -184,8 +184,9 @@ static void test_peg_status_string(const Game *game, const Move *move) {
   StringBuilder *move_sb = string_builder_create();
   string_builder_add_move(move_sb, game_get_board(game), move,
                           game_get_ld(game), false);
-  char *solving = get_formatted_string("\nCurrently working on %s\nDraw ",
-                                       string_builder_peek(move_sb));
+  char *solving =
+      get_formatted_string("\nCurrently working on %s for 311.0s\nDraw ",
+                           string_builder_peek(move_sb));
   string_builder_destroy(move_sb);
 
   char *status = peg_snapshot_get_status_string(snap, game, now_ns, NULL, 0);

@@ -13,6 +13,7 @@
   X(PC_LAMC_SHARE, "pclamcshare", DOUBLE, 0.01, 0.6)                           \
   X(PC_INFER, "pcinfer", SWITCH, 0, 0)                                         \
   X(PC_STEER, "pcsteer", SWITCH, 0, 0)                                         \
+  X(PC_BELIEF, "pcbelief", SWITCH, 0, 0)                                       \
   X(PC_CENSUS, "pccensus", SWITCH, 0, 0)                                       \
   X(PC_BOOK, "pcbook", SWITCH, 0, 0)                                           \
   X(PC_PLAYS, "pcplays", INT, 1, 100000)                                       \

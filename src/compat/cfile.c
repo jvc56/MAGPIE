@@ -414,6 +414,32 @@ static bool cfile_rename_around_open_target(const wchar_t *from,
 }
 #endif
 
+int cfile_hard_link(const char *existing, const char *link_path) {
+  if (!existing || !link_path) {
+    errno = EINVAL;
+    return -1;
+  }
+#if defined(_WIN32)
+  wchar_t *wide_existing = cwin_wide(existing);
+  wchar_t *wide_link = wide_existing ? cwin_wide(link_path) : NULL;
+  if (!wide_link) {
+    free(wide_existing);
+    return -1;
+  }
+  const BOOL linked = CreateHardLinkW(wide_link, wide_existing, NULL);
+  const DWORD error = linked ? ERROR_SUCCESS : GetLastError();
+  free(wide_existing);
+  free(wide_link);
+  if (!linked) {
+    cwin_set_errno(error);
+    return -1;
+  }
+  return 0;
+#else
+  return link(existing, link_path) == 0 ? 0 : -1;
+#endif
+}
+
 int cfile_rename(const char *from, const char *to) {
   if (!from || !to) {
     errno = EINVAL;

@@ -956,7 +956,7 @@ static bool pco_is_close(PcoSim *sim, const PcoPosition *position,
 
 // Has an arm's chooser take part in the turns before the position, as one that
 // played the whole game would have.
-static void pco_tell_past(PlayChooser *chooser, PcoPosition *position,
+static void pco_tell_past(PlayChooser *chooser, const PcoPosition *position,
                           ErrorStack *error_stack) {
   play_chooser_start_new_game(chooser);
   for (int turn_idx = 0; turn_idx < position->num_turns; turn_idx++) {
@@ -1050,9 +1050,8 @@ static PlayChooser *pco_create_chooser(const PcoShared *shared, int arm_idx,
     assert(arm->clock_seconds <= 0.0);
     strategy.sim_recorder = recorder;
     // The sim is only recorded if it may run on, if only for a moment.
-    strategy.sim_recorder_extra_seconds =
-        fmax((arm->recorded_slices - 1.0) * strategy.fixed_seconds_per_move,
-             0.001);
+    strategy.sim_recorder_extra_seconds = fmax(
+        (arm->recorded_slices - 1.0) * strategy.fixed_seconds_per_move, 0.001);
   }
   return play_chooser_create(&strategy);
 }
@@ -1116,9 +1115,9 @@ static void pco_add_checks(StringBuilder *line, const BAIRecorder *recorder,
   }
 }
 
-// Adds what an arm's sim would have chosen had its stopping rule ended it to the
-// line, and that play to plays: "at=" the thread-seconds it would have stopped
-// at, 0 if it would not have.
+// Adds what an arm's sim would have chosen had its stopping rule ended it to
+// the line, and that play to plays: "at=" the thread-seconds it would have
+// stopped at, 0 if it would not have.
 static void pco_add_stop(const PcoShared *shared, StringBuilder *line,
                          const PcoArm *arm, const BAIRecorder *recorder,
                          const SimResults *sim_results, int64_t start_ns,
@@ -1369,8 +1368,8 @@ static void *pco_worker(void *arg) {
       BAIRecorder recorder;
       GameTimer game_timer;
       game_timer_reset(&game_timer, 0.0);
-      PlayChooser *chooser = pco_create_chooser(shared, arm_idx, &record,
-                                                &recorder, &game_timer);
+      PlayChooser *chooser =
+          pco_create_chooser(shared, arm_idx, &record, &recorder, &game_timer);
       pco_tell_past(chooser, &position, error_stack);
       // Counts the generations, and limits them if the arm says so.
       MovegenBudget movegen_budget;
@@ -1438,9 +1437,8 @@ static void *pco_worker(void *arg) {
             traces, " | trace=%s ts=%g decided=%d", arm->name,
             pco_get_budget(shared, arm),
             pco_game_is_decided(&arm->strategy, game));
-        pco_add_checks(traces, &recorder,
-                       play_chooser_get_sim_results(chooser), start_ns,
-                       num_threads, plays);
+        pco_add_checks(traces, &recorder, play_chooser_get_sim_results(chooser),
+                       start_ns, num_threads, plays);
       }
       for (int prior_idx = 0; simmed && prior_idx < shared->num_priors;
            prior_idx++) {
@@ -1641,7 +1639,7 @@ static void pco_read_clocks(PcoShared *shared, const char *filename) {
   const int num_lines = string_splitter_get_number_of_items(lines);
   shared->clock_turns =
       malloc_or_die(sizeof(PcoClockTurn) * (size_t)(num_lines + 1));
-  int first_game = INT_MAX;
+  int first_game = 0;
   int last_game = 0;
   for (int line_idx = 0; line_idx < num_lines; line_idx++) {
     char name[PCO_NAME_SIZE];
@@ -1667,7 +1665,9 @@ static void pco_read_clocks(PcoShared *shared, const char *filename) {
       continue;
     }
     turn.sequence = game_index * 2 + player_index;
-    first_game = game_index < first_game ? game_index : first_game;
+    if (shared->num_clock_turns == 0 || game_index < first_game) {
+      first_game = game_index;
+    }
     last_game = game_index > last_game ? game_index : last_game;
     shared->clock_turns[shared->num_clock_turns++] = turn;
   }
@@ -1726,17 +1726,15 @@ static void pco_read_arm(Config *config, const char *text, PcoArm *arm) {
        token_idx < string_splitter_get_number_of_items(tokens); token_idx++) {
     const char *token = string_splitter_get_item(tokens, token_idx);
     const char *equals = strchr(token, '=');
-    int plays = 0;
-    int plies = 0;
-    int min_rollouts = 0;
     if (strings_equal(token, "today")) {
       is_today = true;
       string_builder_add_string(settings, PCO_TODAY_SETTINGS);
     } else if (equals == NULL) {
       char *end = NULL;
-      plays = (int)strtol(token, &end, 10);
+      const int plays = (int)strtol(token, &end, 10);
       assert(*end == ':');
-      plies = (int)strtol(end + 1, &end, 10);
+      const int plies = (int)strtol(end + 1, &end, 10);
+      int min_rollouts = 0;
       if (*end == ':') {
         min_rollouts = (int)strtol(end + 1, &end, 10);
       }
@@ -1781,6 +1779,7 @@ static void pco_read_arm(Config *config, const char *text, PcoArm *arm) {
   }
   for (int field_idx = 0; field_idx < num_fields; field_idx++) {
     if (has_field[field_idx]) {
+      // cppcheck-suppress invalidPointerCast
       *(double *)((char *)arm + PCO_FIELDS[field_idx].offset) =
           fields[field_idx];
     }

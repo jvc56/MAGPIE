@@ -2078,7 +2078,7 @@ void tui_history_entry_release(TuiHistoryEntry *entry) {
     inference_results_destroy(entry->inference);
     entry->inference = NULL;
   }
-  entry->inference_summary.valid = false;
+  entry->inference_summary.inferred.valid = false;
   if (entry->other_analysis_snapshot != NULL) {
     free(entry->other_analysis_snapshot);
     entry->other_analysis_snapshot = NULL;

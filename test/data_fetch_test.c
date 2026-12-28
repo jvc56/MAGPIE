@@ -366,11 +366,8 @@ static void test_data_states(const char *root) {
   assert(error_stack_is_empty(error_stack));
   error_stack_destroy(error_stack);
   assert(data_fetch_get_state(data_dir) == DATA_FETCH_STATE_INCOMPLETE);
-  write_file_in(data_dir, DATA_FETCH_VERSION_FILENAME, "19990101\n");
-  assert(data_fetch_get_state(data_dir) == DATA_FETCH_STATE_OUTDATED);
-  write_file_in(data_dir, DATA_FETCH_VERSION_FILENAME,
-                DATA_FETCH_VERSION "\r\n");
-  assert(data_fetch_get_state(data_dir) == DATA_FETCH_STATE_CURRENT);
+  write_file_in(data_dir, DATA_FETCH_VERSION_FILENAME, "data-19990101\r\n");
+  assert(data_fetch_get_state(data_dir) == DATA_FETCH_STATE_FETCHED);
   char *marker =
       get_formatted_string("%s/%s", data_dir, DATA_FETCH_VERSION_FILENAME);
   if (remove(marker) != 0) {
@@ -527,21 +524,247 @@ static void test_book_install(const char *root) {
   error_stack_destroy(error_stack);
 }
 
-// The books data fetch knows, and a name it does not: refused before anything
-// is downloaded.
-static void test_known_books(const char *root) {
-  assert(data_fetch_is_known_book("CSW24"));
-  assert(!data_fetch_is_known_book("CSW21"));
-  assert(!data_fetch_is_known_book(NULL));
-  char *known = data_fetch_known_books();
-  assert(strings_equal(known, "CSW24"));
-  free(known);
+// A manifest for release `tag` whose tarball is `bytes` long with SHA-256
+// `sha256`, at an address nothing answers, with a CSW24 opening book. The
+// caller frees.
+static char *manifest_text(int format, const char *tag, const char *sha256,
+                           int64_t bytes) {
+  return get_formatted_string(
+      "{\"format\": %d, \"tag\": \"%s\", "
+      "\"baseUrl\": \"http://127.0.0.1:9/%s\", "
+      "\"tarball\": {\"source\": \"%s.tgz\", \"sha256\": \"%s\", "
+      "\"bytes\": %lld}, \"common\": [], \"distributions\": {}, "
+      "\"lexica\": [{\"name\": \"CSW24\", \"distribution\": \"english\", "
+      "\"current\": true, \"files\": [], \"book\": {\"tag\": "
+      "\"book-CSW24-20261206\", \"source\": \"CSW24.obk.gz\", "
+      "\"gzSha256\": \"%s\", \"gzBytes\": 10, \"sha256\": \"%s\", "
+      "\"bytes\": 20}}, {\"name\": \"NWL23\", \"distribution\": \"english\", "
+      "\"current\": true, \"files\": []}]}",
+      format, tag, tag, tag, sha256, (long long)bytes, sha256, sha256);
+}
+
+static const char *const SOME_SHA256 =
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+// The parsed manifest, or NULL and the error at the top of the stack.
+static DataFetchManifest *parse_manifest(const char *text,
+                                         error_code_t *status) {
   ErrorStack *error_stack = error_stack_create();
-  data_fetch_book("CSW21", NULL, root, NULL, NULL, error_stack);
+  DataFetchManifest *manifest = data_fetch_manifest_parse(text, error_stack);
+  *status = error_stack_top(error_stack);
+  error_stack_destroy(error_stack);
+  return manifest;
+}
+
+// The status a manifest that must be refused is refused with.
+static error_code_t refusal(const char *text) {
+  error_code_t status = ERROR_STATUS_SUCCESS;
+  DataFetchManifest *manifest = parse_manifest(text, &status);
+  assert(!manifest);
+  data_fetch_manifest_destroy(manifest);
+  return status;
+}
+
+// A manifest gives the release's tag, tarball and books; one of another
+// format, or one missing what data fetch reads, is refused.
+static void test_manifest_parse(void) {
+  error_code_t status = ERROR_STATUS_SUCCESS;
+  char *text =
+      manifest_text(DATA_FETCH_FORMAT, "data-20270115", SOME_SHA256, 345);
+  DataFetchManifest *manifest = parse_manifest(text, &status);
+  free(text);
+  assert(manifest);
+  assert(strings_equal(manifest->tag, "data-20270115"));
+  assert(strings_equal(manifest->base_url, "http://127.0.0.1:9/data-20270115"));
+  assert(strings_equal(manifest->tarball_source, "data-20270115.tgz"));
+  assert(manifest->tarball_bytes == 345);
+  assert(manifest->book_count == 1);
+  assert(strings_equal(manifest->books[0].lexicon, "CSW24"));
+  assert(strings_equal(manifest->books[0].tag, "book-CSW24-20261206"));
+  assert(manifest->books[0].gz_bytes == 10);
+  assert(manifest->books[0].bytes == 20);
+  data_fetch_manifest_destroy(manifest);
+
+  text =
+      manifest_text(DATA_FETCH_FORMAT + 1, "data-20270115", SOME_SHA256, 345);
+  assert(refusal(text) == ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
+  free(text);
+  // A file name that would leave the data directory.
+  text = manifest_text(DATA_FETCH_FORMAT, "../data-20270115", SOME_SHA256, 345);
+  assert(refusal(text) == ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
+  free(text);
+  text = manifest_text(DATA_FETCH_FORMAT, "data-20270115", "not a hash", 345);
+  assert(refusal(text) == ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
+  free(text);
+  assert(refusal("{\"tag\": \"data-20270115\"}") ==
+         ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
+  assert(refusal("not json") == ERROR_STATUS_DATA_FETCH_MANIFEST_INVALID);
+}
+
+// A download's progress that lets the first check through and cancels at the
+// next: a download that reaches for its server stops there, without waiting
+// on the address that answers nothing.
+static bool cancel_after_first_check(void *context, int files_done,
+                                     int64_t bytes_done) {
+  (void)files_done;
+  (void)bytes_done;
+  int *checks = context;
+  return (*checks)++ == 0;
+}
+
+// A file whose contents the data already holds is placed from them, not
+// downloaded: from a file of its folder, or from one the same download placed.
+// Where the filesystem has hard links, the files share their contents. A file
+// with new contents is still downloaded.
+static void test_same_contents_are_not_downloaded(const char *root) {
+  char *data_dir = get_formatted_string("%s/same", root);
+  char *lexica = get_formatted_string("%s/lexica", data_dir);
+  make_directory(data_dir);
+  make_directory(lexica);
+  const char *weights = "the network's weights\n";
+  write_file_in(lexica, "NWL23.belief", weights);
+  char *weights_sha256 = sha256_hash_bytes(weights, strlen(weights));
+  const int64_t weights_bytes = (int64_t)strlen(weights);
+  const DataFetchFile same[] = {
+      {"lexica/CSW24.belief", "lexica__NWL23.belief", weights_sha256,
+       weights_bytes},
+      {"strategy/CSW24.belief", "lexica__NWL23.belief", weights_sha256,
+       weights_bytes},
+  };
+  ErrorStack *error_stack = error_stack_create();
+  // The base URL answers nothing: reaching for it would fail.
+  data_fetch_files("http://127.0.0.1:9/data-20270115", data_dir, same, 2, NULL,
+                   NULL, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  char *original = get_formatted_string("%s/NWL23.belief", lexica);
+  CFileIdentity original_identity;
+  assert(cfile_identity(original, &original_identity));
+  for (int file_idx = 0; file_idx < 2; file_idx++) {
+    char *path = get_formatted_string("%s/%s", data_dir, same[file_idx].path);
+    char *contents = get_string_from_file(path, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    assert(strings_equal(contents, weights));
+    CFileIdentity identity;
+    assert(cfile_identity(path, &identity));
+    if (file_idx == 0 && original_identity.inode != 0) {
+      assert(identity.inode == original_identity.inode);
+    }
+    free(contents);
+    free(path);
+  }
+  const char *other = "other weights\n";
+  char *other_sha256 = sha256_hash_bytes(other, strlen(other));
+  const DataFetchFile different[] = {
+      {"lexica/FRA20.belief", "lexica__FRA20.belief", other_sha256,
+       (int64_t)strlen(other)},
+  };
+  int checks = 0;
+  data_fetch_files("http://127.0.0.1:9/data-20270115", data_dir, different, 1,
+                   cancel_after_first_check, &checks, error_stack);
+  assert(checks > 1);
+  assert(!error_stack_is_empty(error_stack));
+  assert(!path_exists(lexica, "FRA20.belief"));
+  error_stack_destroy(error_stack);
+  free(other_sha256);
+  free(original);
+  free(weights_sha256);
+  free(lexica);
+  free(data_dir);
+}
+
+// A directory that already holds the manifest's release downloads nothing,
+// and says so; a release recorded as a MAGPIE before releases recorded it
+// (20260925 for data-20260925) is the same release.
+static void test_current_release_downloads_nothing(const char *root) {
+  char *data_dir = get_formatted_string("%s/current", root);
+  char *layouts = get_formatted_string("%s/layouts", data_dir);
+  make_directory(data_dir);
+  make_directory(layouts);
+  write_file_in(layouts, "standard15.txt", "layout\n");
+  const char *const recorded[] = {"data-20260925\n", "20260925\n"};
+  for (int recorded_idx = 0; recorded_idx < 2; recorded_idx++) {
+    write_file_in(data_dir, DATA_FETCH_VERSION_FILENAME,
+                  recorded[recorded_idx]);
+    char *text =
+        manifest_text(DATA_FETCH_FORMAT, "data-20260925", SOME_SHA256, 345);
+    ErrorStack *error_stack = error_stack_create();
+    DataFetchManifest *manifest = data_fetch_manifest_parse(text, error_stack);
+    // The tarball's address answers nothing: reaching for it would fail.
+    data_fetch_from_manifest(manifest, data_dir, NULL, NULL, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    data_fetch_manifest_destroy(manifest);
+    error_stack_destroy(error_stack);
+    free(text);
+  }
+  assert(!path_exists(data_dir, ".data-20260925.tgz.download"));
+  free(layouts);
+  free(data_dir);
+}
+
+// A tarball is checked against the manifest before anything is unpacked: one
+// that doesn't match leaves the directory as it was, and one that does is
+// unpacked and its release recorded.
+static void test_tarball_is_checked(const char *root) {
+  char *data_dir = get_formatted_string("%s/checked", root);
+  char *archive = get_formatted_string("%s/checked.tgz", root);
+  Tarball tar = {.length = 0};
+  tar_add(&tar, "data", '5', NULL, NULL);
+  tar_add(&tar, "data/layouts", '5', NULL, NULL);
+  tar_add(&tar, "data/layouts/standard15.txt", '0', NULL, "layout\n");
+  tar_end(&tar);
+  write_tgz(&tar, archive);
+  ErrorStack *error_stack = error_stack_create();
+  char *sha256 = sha256_hash_file(archive, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  FILE *stream = fopen_safe(archive, "rb", error_stack);
+  int64_t bytes = -1;
+  (void)cfile_stream_size(stream, &bytes);
+  fclose_or_die(stream);
+
+  char *wrong =
+      manifest_text(DATA_FETCH_FORMAT, "data-20270115", SOME_SHA256, bytes);
+  DataFetchManifest *manifest = data_fetch_manifest_parse(wrong, error_stack);
+  data_fetch_install_tarball(archive, manifest, data_dir, NULL, NULL,
+                             error_stack);
+  assert(error_stack_top(error_stack) == ERROR_STATUS_DATA_FETCH_FILE_MISMATCH);
+  error_stack_reset(error_stack);
+  data_fetch_manifest_destroy(manifest);
+  assert(!path_exists(data_dir, "layouts/standard15.txt"));
+  assert(!path_exists(data_dir, DATA_FETCH_VERSION_FILENAME));
+
+  char *right =
+      manifest_text(DATA_FETCH_FORMAT, "data-20270115", sha256, bytes);
+  manifest = data_fetch_manifest_parse(right, error_stack);
+  data_fetch_install_tarball(archive, manifest, data_dir, NULL, NULL,
+                             error_stack);
+  assert(error_stack_is_empty(error_stack));
+  data_fetch_manifest_destroy(manifest);
+  assert_file_holds(data_dir, "layouts/standard15.txt", "layout\n");
+  assert_file_holds(data_dir, DATA_FETCH_VERSION_FILENAME, "data-20270115\n");
+  assert(data_fetch_get_state(data_dir) == DATA_FETCH_STATE_FETCHED);
+  error_stack_destroy(error_stack);
+  free(right);
+  free(wrong);
+  free(sha256);
+  free(archive);
+  free(data_dir);
+}
+
+// The books a manifest lists, and a name it does not: refused before anything
+// is downloaded.
+static void test_manifest_books(const char *root) {
+  char *text =
+      manifest_text(DATA_FETCH_FORMAT, "data-20270115", SOME_SHA256, 345);
+  ErrorStack *error_stack = error_stack_create();
+  DataFetchManifest *manifest = data_fetch_manifest_parse(text, error_stack);
+  data_fetch_books_from_manifest(manifest, "CSW21", root, NULL, NULL,
+                                 error_stack);
   assert(error_stack_top(error_stack) ==
          ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_ARG);
   error_stack_destroy(error_stack);
   assert(!path_exists(root, "books/CSW21.obk"));
+  data_fetch_manifest_destroy(manifest);
+  free(text);
 }
 
 void test_data_fetch(void) {
@@ -553,7 +776,11 @@ void test_data_fetch(void) {
   test_data_states(root);
   test_data_directories(root);
   test_book_install(root);
-  test_known_books(root);
+  test_manifest_parse();
+  test_current_release_downloads_nothing(root);
+  test_same_contents_are_not_downloaded(root);
+  test_tarball_is_checked(root);
+  test_manifest_books(root);
   test_platform_remove_directory_tree(root);
   free(root);
 }

@@ -41,6 +41,9 @@ enum { CONTRIBUTE_BAD_ARTIFACT_MAX_WAIT_SECONDS = 600 };
 // 2N+2. Past the pool, magpie exits on the task.
 enum { CONTRIBUTE_MAX_THREADS = (MAX_THREADS - 1) / 2 };
 
+// The best plays of an opening rack that someone watching the run is shown.
+enum { CONTRIBUTE_WATCHED_PLAYS = 5 };
+
 // Assignment fields beside the task request, read in contribute.c: the job's
 // name, for the started/finished lines a run prints, and the longest a task
 // may run in seconds. A task still running then is stopped and handed back

@@ -12,6 +12,11 @@
 
 struct ThreadControl {
   _Atomic bool paused;
+  // The threads working on the running command, and how many of them are
+  // blocked (see thread_control_park), so a pause can tell when every one has
+  // stopped.
+  _Atomic int live_workers;
+  _Atomic int parked_workers;
   _Atomic int status; // atomic for lock-free reads on the hot search path
   cpthread_mutex_t status_mutex; // protects cond var signaling only
   cpthread_cond_t status_cond;
@@ -32,6 +37,8 @@ struct ThreadControl {
 ThreadControl *thread_control_create(void) {
   ThreadControl *thread_control = malloc_or_die(sizeof(ThreadControl));
   atomic_init(&thread_control->paused, false);
+  atomic_init(&thread_control->live_workers, 0);
+  atomic_init(&thread_control->parked_workers, 0);
   atomic_init(&thread_control->status, THREAD_CONTROL_STATUS_UNINITIALIZED);
   cpthread_mutex_init(&thread_control->status_mutex);
   cpthread_mutex_init(&thread_control->print_mutex);
@@ -170,11 +177,51 @@ bool thread_control_set_paused(ThreadControl *thread_control, bool paused) {
   return running;
 }
 
+void thread_control_worker_enter(ThreadControl *thread_control) {
+  if (thread_control) {
+    atomic_fetch_add_explicit(&thread_control->live_workers, 1,
+                              memory_order_acq_rel);
+  }
+}
+
+void thread_control_worker_leave(ThreadControl *thread_control) {
+  if (thread_control) {
+    atomic_fetch_sub_explicit(&thread_control->live_workers, 1,
+                              memory_order_acq_rel);
+  }
+}
+
+void thread_control_park(ThreadControl *thread_control) {
+  if (thread_control) {
+    atomic_fetch_add_explicit(&thread_control->parked_workers, 1,
+                              memory_order_acq_rel);
+  }
+}
+
+void thread_control_unpark(ThreadControl *thread_control) {
+  if (thread_control) {
+    atomic_fetch_sub_explicit(&thread_control->parked_workers, 1,
+                              memory_order_acq_rel);
+  }
+}
+
+bool thread_control_pause_is_complete(ThreadControl *thread_control) {
+  if (!atomic_load_explicit(&thread_control->paused, memory_order_acquire)) {
+    return false;
+  }
+  const int live =
+      atomic_load_explicit(&thread_control->live_workers, memory_order_acquire);
+  const int parked = atomic_load_explicit(&thread_control->parked_workers,
+                                          memory_order_acquire);
+  return live > 0 && parked >= live;
+}
+
 thread_control_status_t
 thread_control_search_checkpoint(ThreadControl *thread_control) {
   // Only search workers may wait here. Status polling must remain nonblocking
   // so an embedding can receive Resume/Stop while all search workers sleep.
   if (atomic_load_explicit(&thread_control->paused, memory_order_acquire)) {
+    thread_control_park(thread_control);
     cpthread_mutex_lock(&thread_control->status_mutex);
     while (
         atomic_load_explicit(&thread_control->paused, memory_order_relaxed) &&
@@ -184,6 +231,7 @@ thread_control_search_checkpoint(ThreadControl *thread_control) {
                          &thread_control->status_mutex);
     }
     cpthread_mutex_unlock(&thread_control->status_mutex);
+    thread_control_unpark(thread_control);
   }
   return thread_control_get_status(thread_control);
 }

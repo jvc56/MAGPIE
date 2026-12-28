@@ -1062,6 +1062,8 @@ void iterate_through_all_possible_leaves(Inference *inference,
       }
       if (inference->current_rack_index + 1 ==
           inference->claimed_rack_index + inference->claim_size) {
+        // A pause holds the worker between claims; it holds no lock here.
+        (void)thread_control_search_checkpoint(inference->thread_control);
         claim_next_racks(inference);
       }
     }
@@ -1087,6 +1089,7 @@ void *infer_worker(void *uncasted_inference) {
       (RACK_SIZE)-rack_get_total_letters(inference->current_target_rack),
       BLANK_MACHINE_LETTER);
   (void)gen_set_movegen_budget(NULL);
+  thread_control_worker_leave(inference->thread_control);
   return NULL;
 }
 
@@ -1099,6 +1102,9 @@ void infer_manager(InferenceCtx *ctx, InferenceResults *results) {
   for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
     ctx->worker_inferences[thread_index]->movegen_budget =
         gen_get_movegen_budget();
+    // Counted before it starts, so a pause never sees it missing.
+    thread_control_worker_enter(
+        ctx->worker_inferences[thread_index]->thread_control);
     cpthread_create(&ctx->worker_inferences[thread_index]->cpthread_id,
                     infer_worker, ctx->worker_inferences[thread_index]);
   }
@@ -1106,8 +1112,11 @@ void infer_manager(InferenceCtx *ctx, InferenceResults *results) {
   const bool tiles_were_exchanged =
       ctx->worker_inferences[0]->target_number_of_tiles_exchanged > 0;
 
+  ThreadControl *thread_control = ctx->worker_inferences[0]->thread_control;
   for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
+    thread_control_park(thread_control);
     cpthread_join(ctx->worker_inferences[thread_index]->cpthread_id);
+    thread_control_unpark(thread_control);
     InferenceResults *worker_results =
         ctx->worker_inferences[thread_index]->results;
     add_inference_results(worker_results, results);
@@ -1286,7 +1295,9 @@ static void populate_inference_args_with_game_event(
     }
   }
   args->target_index = game_event_get_player_index(target_move_event);
-  args->target_score = game_event_get_move_score(target_move_event);
+  // The board's score, which the plays the rack could have made are scored
+  // by, rather than a recorded score that differs from it.
+  args->target_score = move_get_score(move);
   args->target_num_exch = 0;
   args->target_move =
       (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) ? move : NULL;
@@ -1594,10 +1605,6 @@ static void inference_ctx_set_carry(InferenceCtx *ctx,
   }
 }
 
-bool inference_ctx_was_steered(const InferenceCtx *ctx) {
-  return ctx->num_workers > 0 && ctx->worker_inferences[0]->loss_model != NULL;
-}
-
 // Whether the inference the workers just ran was cut short.
 static bool inference_was_stopped(const InferenceCtx *ctx,
                                   const InferenceArgs *args) {
@@ -1736,6 +1743,11 @@ static void inference_ctx_set_loss_model(InferenceCtx *ctx,
   for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
     ctx->worker_inferences[thread_index]->loss_model = loss_model;
   }
+}
+
+bool inference_ctx_was_steered(const InferenceCtx *ctx) {
+  return ctx != NULL && ctx->num_workers > 0 &&
+         ctx->worker_inferences[0]->loss_model != NULL;
 }
 
 // Runs the inference the args describe on the context's game, which is the
@@ -1958,6 +1970,67 @@ static bool infer_event_for_carry(const InferenceArgs *args, InferenceCtx *ctx,
   return !inference_was_stopped(ctx, args);
 }
 
+// The first event of the target's before the one at target_event_index whose
+// play the carry-over's table lacks. *table_is_current is whether the table
+// holds what goes before it, rather than nothing that applies.
+static int inference_get_first_missing_event(const InferenceArgs *args,
+                                             int target_event_index,
+                                             bool *table_is_current) {
+  const GameHistory *game_history = args->game_history;
+  const int target_index = game_event_get_player_index(
+      game_history_get_event(game_history, target_event_index));
+  *table_is_current = false;
+  for (int event_idx = target_event_index - 1; event_idx >= 0; event_idx--) {
+    const GameEvent *event = game_history_get_event(game_history, event_idx);
+    if (game_event_get_player_index(event) != target_index) {
+      continue;
+    }
+    const carry_event_t carry_event = inference_get_carry_event(event);
+    if (carry_event == CARRY_EVENT_BREAKS) {
+      return event_idx + 1;
+    }
+    if (carry_event == CARRY_EVENT_INFERS) {
+      Rack target_known_rack;
+      Rack nontarget_known_rack;
+      inference_get_carry_event_racks(args, event_idx, &target_known_rack,
+                                      &nontarget_known_rack);
+      if (inference_carry_get_key(args->carry, target_index) ==
+          inference_get_carry_key(args, event_idx, &target_known_rack,
+                                  &nontarget_known_rack)) {
+        *table_is_current = true;
+        return event_idx + 1;
+      }
+    }
+  }
+  return 0;
+}
+
+// Whether the event at event_idx is a play of the target's that an inference
+// brings the carry-over up to date with.
+static bool inference_carries_event(const GameHistory *game_history,
+                                    int event_idx, int target_index) {
+  const GameEvent *event = game_history_get_event(game_history, event_idx);
+  return game_event_get_player_index(event) == target_index &&
+         inference_get_carry_event(event) == CARRY_EVENT_INFERS;
+}
+
+int inference_get_events_to_catch_up(const InferenceArgs *args,
+                                     int target_event_index,
+                                     int *event_indexes) {
+  const int target_index = game_event_get_player_index(
+      game_history_get_event(args->game_history, target_event_index));
+  bool table_is_current;
+  int num_events = 0;
+  for (int event_idx = inference_get_first_missing_event(
+           args, target_event_index, &table_is_current);
+       event_idx < target_event_index; event_idx++) {
+    if (inference_carries_event(args->game_history, event_idx, target_index)) {
+      event_indexes[num_events++] = event_idx;
+    }
+  }
+  return num_events;
+}
+
 // Brings the carry-over up to date with the target's plays before the play
 // at target_event_index, which is the one about to be inferred. The table
 // depends on every play of the target's since the last one that nothing
@@ -1972,42 +2045,16 @@ static bool inference_ctx_sync_carry(const InferenceArgs *args,
   const GameHistory *game_history = args->game_history;
   const int target_index = game_event_get_player_index(
       game_history_get_event(game_history, target_event_index));
-  // The first event whose play the table lacks.
-  int first_event_index = 0;
-  bool table_is_current = false;
-  for (int event_idx = target_event_index - 1; event_idx >= 0; event_idx--) {
-    const GameEvent *event = game_history_get_event(game_history, event_idx);
-    if (game_event_get_player_index(event) != target_index) {
-      continue;
-    }
-    const carry_event_t carry_event = inference_get_carry_event(event);
-    if (carry_event == CARRY_EVENT_BREAKS) {
-      first_event_index = event_idx + 1;
-      break;
-    }
-    if (carry_event == CARRY_EVENT_INFERS) {
-      Rack target_known_rack;
-      Rack nontarget_known_rack;
-      inference_get_carry_event_racks(args, event_idx, &target_known_rack,
-                                      &nontarget_known_rack);
-      if (inference_carry_get_key(args->carry, target_index) ==
-          inference_get_carry_key(args, event_idx, &target_known_rack,
-                                  &nontarget_known_rack)) {
-        first_event_index = event_idx + 1;
-        table_is_current = true;
-        break;
-      }
-    }
-  }
+  bool table_is_current;
+  const int first_event_index = inference_get_first_missing_event(
+      args, target_event_index, &table_is_current);
   if (!table_is_current) {
     inference_carry_break(args->carry, target_index);
   }
   bool inferred_any = false;
   for (int event_idx = first_event_index; event_idx < target_event_index;
        event_idx++) {
-    const GameEvent *event = game_history_get_event(game_history, event_idx);
-    if (game_event_get_player_index(event) != target_index ||
-        inference_get_carry_event(event) != CARRY_EVENT_INFERS) {
+    if (!inference_carries_event(game_history, event_idx, target_index)) {
       continue;
     }
     inferred_any = true;

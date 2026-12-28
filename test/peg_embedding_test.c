@@ -63,9 +63,9 @@ static void test_peg_show_rows(void) {
   magpie_destroy(mp);
 }
 
-// Cut bounds fill the entries here and 32 plays solved above it fill the solved
-// rows, so nothing but being asked for keeps L5 GIRR, 87.5%, in what an
-// embedder is told.
+// More plays than fill the 64 entries and the 32 solved rows rank above
+// L5 GIRR, 87.5%, so nothing but being asked for keeps it in what an embedder
+// is told: the last row of each list.
 static void test_peg_protected_play_is_always_listed(void) {
   // This solves every candidate, which is minutes without a wordmap, and a
   // bounded build has no room for this lexicon's.
@@ -92,7 +92,7 @@ static void test_peg_protected_play_is_always_listed(void) {
   assert(baseline && played && played < baseline);
   const char *entries = strstr(output, "\"entries\":[");
   const char *in_entries = strstr(entries, "\"move\":\"L5 GIRR\"");
-  assert(in_entries >= solved);
+  assert(in_entries && in_entries < solved);
   assert(has_prefix("\"move\":\"L5 GIRR\",\"score\":", played));
   assert(strstr(played, "\"win\":87.500000") != NULL);
   free(output);

@@ -31,14 +31,33 @@ Equity game_event_get_cumulative_score(const GameEvent *event);
 void game_event_set_score_adjustment(GameEvent *event, Equity score_adjustment);
 Equity game_event_get_score_adjustment(const GameEvent *event);
 
+// The move's score as recorded: in a GCG, as the players wrote it. The
+// players' totals follow from it.
 void game_event_set_move_score(GameEvent *event, Equity move_score);
 Equity game_event_get_move_score(const GameEvent *event);
+
+// The score the board gives the move, found when the event is validated. A
+// GCG may record another score for a play (a misscored play), which loading
+// keeps (see gcg_scores_t): the event is then misscored. Set after the
+// recorded score. Without a misscore, the calculated score is the recorded
+// one.
+void game_event_set_calculated_move_score(GameEvent *event,
+                                          Equity calculated_move_score);
+Equity game_event_get_calculated_move_score(const GameEvent *event);
+bool game_event_is_misscored(const GameEvent *event);
 
 void game_event_set_cgp_move_string(GameEvent *event, char *cgp_move_string);
 const char *game_event_get_cgp_move_string(const GameEvent *event);
 
+// The rack's known tiles. A record can give some or all of a rack's tiles as
+// unknown ('_' in a GCG): the rack then holds only the known ones, and the
+// event counts the unknown ones apart.
 Rack *game_event_get_rack(GameEvent *event);
 const Rack *game_event_get_const_rack(const GameEvent *event);
+
+void game_event_set_num_unknown_rack_tiles(GameEvent *event,
+                                           int num_unknown_rack_tiles);
+int game_event_get_num_unknown_rack_tiles(const GameEvent *event);
 
 Rack *game_event_get_after_event_player_on_turn_rack(GameEvent *event);
 Rack *game_event_get_after_event_player_off_turn_rack(GameEvent *event);
@@ -116,6 +135,14 @@ void game_history_set_board_layout_name(GameHistory *history,
                                         const char *board_layout);
 const char *game_history_get_board_layout_name(const GameHistory *history);
 
+// Whether the equities of the history's moves leave out the pool shift, for a
+// history whose moves' equities nothing reads. An exact shift visits every
+// draw from the bag, some 100 ms for a play that keeps few tiles early in the
+// game, and each move is valued again whenever the game is replayed. It
+// outlives game_history_reset, as a setting of the history and not the game.
+void game_history_set_ignores_pool_shift(GameHistory *game_history,
+                                         bool ignores_pool_shift);
+bool game_history_get_ignores_pool_shift(const GameHistory *game_history);
 void game_history_set_waiting_for_final_pass_or_challenge(
     GameHistory *game_history, bool waiting_for_final_pass_or_challenge);
 bool game_history_get_waiting_for_final_pass_or_challenge(

@@ -1,11 +1,9 @@
 #ifndef TUI_TURN_INFERENCE_H
 #define TUI_TURN_INFERENCE_H
 
-#include "../src/def/letter_distribution_defs.h"
 #include "../src/ent/inference_results.h"
 #include "../src/ent/klv.h"
 #include "../src/ent/letter_distribution.h"
-#include "../src/ent/rack.h"
 #include "game_state.h"
 #include <stdbool.h>
 
@@ -34,38 +32,14 @@ typedef enum {
 // checks that. Caller holds state->mutex.
 bool tui_turn_inference_applies(const TuiGameState *state, int turn_idx);
 
-// Fills `out` for a bag of `bag_tiles` tiles that is a random part of
-// `pool`, as the bag is of the tiles unseen to a player who knows nothing
-// more of the opponent's rack: each letter's share of the pool, with a
-// tile's value as a leave of one from `klv`. `out` has no tiles when the
-// pool hasn't that many.
-void tui_bag_summary_fill_from_pool(const Rack *pool, int bag_tiles,
-                                    const LetterDistribution *ld,
-                                    const KLV *klv, TuiBagSummary *out);
-
-// Fills `out` for a full bag: every tile of `ld`.
-void tui_bag_summary_fill_full(const LetterDistribution *ld, const KLV *klv,
-                               TuiBagSummary *out);
-
 // Fills `out` from a finished inference of the last move of player
-// `target_player_idx`, `after_move`: what it says of the tiles they kept
-// and, for an exchange, of the tiles they threw back, each against as many
-// tiles drawn at random from the inference's unseen tiles, and of the bag
-// that leaves the player on turn to draw from. Leaves are valued with
-// `klv`. `out` is not valid when the inference weighed no racks.
+// `target_player_idx`, `after_move` (see inference_summary_fill). Leaves
+// are valued with `klv`. `out->inferred` is not valid when the inference
+// weighed no racks.
 void tui_inference_summary_fill(InferenceResults *results,
                                 const LetterDistribution *ld, const KLV *klv,
                                 int target_player_idx, const char *after_move,
                                 TuiInferenceSummary *out);
-
-// The letters the inference makes more likely (`sign` 1) or less likely
-// (`sign` -1) than a random draw to be among `tiles` (the tiles kept, or
-// the tiles thrown back), by how far it moves each one's chance of being
-// there, furthest first. Leaves out the letters it hardly moves. Writes at
-// most `max_letters` of them to `letters` and returns how many.
-int tui_inference_tiles_letters(const TuiInferenceTiles *tiles, int ld_size,
-                                int sign, int max_letters,
-                                MachineLetter *letters);
 
 // Chooses the rows for a panel with room for `max_rows` of them: every row
 // `summary` has something for (none when it is NULL, on a turn without an

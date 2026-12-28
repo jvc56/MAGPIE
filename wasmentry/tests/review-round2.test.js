@@ -29,7 +29,11 @@ async function actions(page, input) {
 test('notes cannot inject another move or rack into the saved record', async ({page}) => {
   await ready(page);
   const report = await actions(page, ['a\n>B: BCDFGHJ - +0 0','a\n#rack2 BCDFGHJ','ordinary\nsecond line'].map(note => ({text:header+'>A: AEINRST 8H TRAIN +12 12\n',index:1,note,action:2})));
-  expect(report[0].error).toContain('note cannot be saved');
+  // Each note line is written as its own #note, so a line that reads as a
+  // move stays part of the note; one that reads as a GCG command is refused.
+  expect(report[0].error).toBeUndefined();
+  expect(report[0].game.gcg).toContain('#note >B: BCDFGHJ - +0 0');
+  expect(report[0].reloaded.positions).toHaveLength(2);
   expect(report[1].error).toContain('note cannot be saved');
   expect(report[2].error).toBeUndefined();
   expect(report[2].reloaded.positions).toHaveLength(2);
@@ -280,7 +284,7 @@ test('review notes normalize blank lines and retain paragraphs without raw error
   await ready(page);
   const report = await actions(page,['para one\n\npara two','\nleading newline','  \n  ', '\nfirst\n#rack2 BCDFGHJ'].map(note => ({text:header+'>A: AEINRST 8H TRAIN +12 12\n',index:1,note,action:2})));
   for(const result of report.slice(0,3)) expect(result.error).toBeUndefined();
-  expect(report[0].game.gcg).toContain('para one\npara two');
+  expect(report[0].game.gcg).toContain('#note para one\n#note para two');
   expect(report[3].error).not.toMatch(/\(error \d+\)/);
   expect(report[3].error).toContain('note cannot be saved');
 });

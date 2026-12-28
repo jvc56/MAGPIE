@@ -45,6 +45,13 @@ void inference_carry_reset(InferenceCarry *carry);
 // Forgets the target's table.
 void inference_carry_break(InferenceCarry *carry, int target_index);
 
+// How many of the target's plays inferences have brought the table up to
+// date with, in all, whether or not the play left anything to carry over:
+// for tests and diagnostics, which tell from it how many plays an inference
+// inferred again to catch up.
+uint64_t inference_carry_get_plays_inferred(const InferenceCarry *carry,
+                                            int target_index);
+
 // The rest is for inference itself.
 
 // The target's table from their last inferred play, when there is one and it

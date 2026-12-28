@@ -6,6 +6,7 @@
 #include "../src/def/game_defs.h"
 #include "../src/def/game_history_defs.h"
 #include "../src/def/inference_defs.h"
+#include "../src/def/lamc_defs.h"
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
 #include "../src/def/peg_defs.h"
@@ -41,6 +42,7 @@
 #include "../src/impl/random_variable.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
+#include "test_constants.h"
 #include "test_util.h"
 #include <assert.h>
 #include <math.h>
@@ -67,6 +69,8 @@ enum {
   // A movegen budget for the move that lets a sim of two plies sample every
   // one of those candidates several times.
   SAMPLED_SIM_MOVEGEN_BUDGET = 200,
+  // The plays chosen both by choose and as autoplay does.
+  COMPARED_CHOICES = 6,
 };
 
 static void test_game_timer(void) {
@@ -414,6 +418,7 @@ static void test_sim_plan_shares_the_slice(void) {
   // With 13 to 30 tiles in the bag a sim looks four plies deep from 2
   // thread-seconds, unless it values a branch of a challenge decision.
   strategy.sim_lamc_args.enabled = false;
+  // NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
   static const struct {
     int bag_letters;
     double seconds;
@@ -911,6 +916,7 @@ static void test_pre_endgame_nests_on_auto(void) {
   }
   Config *config = config_create_or_die(
       "set -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  // NOLINTNEXTLINE(clang-analyzer-optin.performance.Padding)
   static const struct {
     const char *cgp;
     const char *options;
@@ -1053,8 +1059,7 @@ static void assert_same_search(const PlayChooserStrategy *left,
   assert(left->sim_census_rollout_auto == right->sim_census_rollout_auto);
   assert(left->use_book == right->use_book);
   assert(left->clock_rules.stop_early == right->clock_rules.stop_early);
-  assert(left->clock_rules.late_sims_stop ==
-         right->clock_rules.late_sims_stop);
+  assert(left->clock_rules.late_sims_stop == right->clock_rules.late_sims_stop);
   assert(left->clock_rules.stop_margin == right->clock_rules.stop_margin);
   assert(left->clock_rules.overrun_slices == right->clock_rules.overrun_slices);
   assert(left->clock_rules.late_sim_weight ==
@@ -1836,6 +1841,51 @@ static int assert_starved_sim_plays_top_static_candidate(
   return num_sampled;
 }
 
+// The chooser's stats count the sims the census steered: those of a chooser
+// told to use it, and not one of a fifth of a second that is left to decide,
+// which is too short to pay for the census.
+static void test_sim_census_rollout(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  load_and_exec_config_or_die(config, "cgp " JOSH2_CGP);
+  Game *game = config_get_game(config);
+  ErrorStack *error_stack = error_stack_create();
+  WinPct *win_pcts =
+      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  Move move;
+  // Off, on and auto, with the sims the census steers.
+  const bool census_settings[3][2] = {
+      {false, false}, {true, false}, {true, true}};
+  const uint64_t expected_rollouts[3] = {0, 1, 0};
+  for (int setting_idx = 0; setting_idx < 3; setting_idx++) {
+    const PlayChooserStrategy strategy = {
+        .pre_endgame_eval = PLAY_CHOOSER_EVAL_SIM,
+        .endgame_eval = PLAY_CHOOSER_EVAL_STATIC,
+        .sim_plies = 2,
+        .sim_max_candidates = 5,
+        .fixed_seconds_per_move = 0.2,
+        .win_pcts = win_pcts,
+        .num_threads = 1,
+        .sim_use_census_rollout = census_settings[setting_idx][0],
+        .sim_census_rollout_auto = census_settings[setting_idx][1],
+        .seed = 42,
+    };
+    PlayChooser *play_chooser = play_chooser_create(&strategy);
+    play_chooser_benchmark_reset();
+    play_chooser_choose_move(play_chooser, game, &move, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    PlayChooserBenchmarkStats stats;
+    play_chooser_benchmark_get(&stats);
+    assert(stats.sim_calls == 1);
+    assert(stats.sim_census_rollouts == expected_rollouts[setting_idx]);
+    play_chooser_destroy(play_chooser);
+  }
+  win_pct_destroy(win_pcts);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
 // A chooser whose movegen budget for the move stops its sim before every
 // candidate has a sample plays the best static candidate: the sim has not
 // chosen among its candidates, and the first play of the chooser's move list
@@ -2575,6 +2625,61 @@ static void test_peg_challenge_decision(void) {
   config_destroy(config);
 }
 
+// The chooser picks PEG by the bag PEG solves (peg_compute_bag_size), not by
+// the game's bag. With the opponent's rack unknown, as after loading a game
+// or setting the rack of the player on turn, the game's bag also holds the
+// opponent's RACK_SIZE tiles: here 11 tiles, of which 4 are really in the
+// bag. The chooser used to count all 11, so it simmed a position its
+// strategy solves with PEG.
+static void test_peg_by_real_bag(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW24 -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  ErrorStack *error_stack = error_stack_create();
+  WinPct *win_pcts =
+      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  const PlayChooserStrategy strategy = {
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_PEG,
+      .endgame_eval = PLAY_CHOOSER_EVAL_ENDGAME,
+      .fixed_seconds_per_move = 1.0,
+      .win_pcts = win_pcts,
+      .num_threads = 2,
+      .utility_w_winpct = 1.0,
+      .seed = 42,
+  };
+  // The same tiles as test_peg_challenge_decision's position, without the
+  // opponent's rack, and with both racks.
+  const char *const positions[] = {
+      "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
+      "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
+      "12NaM/12ATE/13ST/14H ACEINOP/ 361/397 0 -lex CSW24;",
+      "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
+      "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
+      "12NaM/12ATE/13ST/14H ACEINOP/DEIINOS 361/397 0 -lex CSW24;",
+  };
+  const int game_bags[] = {4 + RACK_SIZE, 4};
+  for (int position_idx = 0; position_idx < 2; position_idx++) {
+    load_and_exec_config_or_die(config, positions[position_idx]);
+    Game *game = config_get_game(config);
+    assert(bag_get_letters(game_get_bag(game)) == game_bags[position_idx]);
+    assert(peg_compute_bag_size(game) == 4);
+    PlayChooser *play_chooser = play_chooser_create(&strategy);
+    play_chooser_benchmark_reset();
+    Move chosen;
+    play_chooser_choose_move(play_chooser, game, &chosen, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    PlayChooserBenchmarkStats stats;
+    play_chooser_benchmark_get(&stats);
+    play_chooser_benchmark_stop();
+    assert(stats.peg_calls == 1);
+    assert(stats.sim_calls == 0);
+    play_chooser_destroy(play_chooser);
+  }
+  win_pct_destroy(win_pcts);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
 // One stage-combination challenge case: the keep branch (bag B-T, the opponent
 // draws its T replacements) and the challenge branch (bag B, no draw) are each
 // valued by the method for their own stage and projected onto the shared [0, 1]
@@ -2774,61 +2879,6 @@ static void test_challenge_stage_combinations(void) {
   config_destroy(config);
 }
 
-// The chooser picks PEG by the bag PEG solves (peg_compute_bag_size), not by
-// the game's bag. With the opponent's rack unknown, as after loading a game
-// or setting the rack of the player on turn, the game's bag also holds the
-// opponent's RACK_SIZE tiles: here 11 tiles, of which 4 are really in the
-// bag. The chooser used to count all 11, so it simmed a position its
-// strategy solves with PEG.
-static void test_peg_by_real_bag(void) {
-  Config *config = config_create_or_die(
-      "set -lex CSW24 -s1 equity -s2 equity -r1 all -r2 all -threads 1");
-  ErrorStack *error_stack = error_stack_create();
-  WinPct *win_pcts =
-      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
-  assert(error_stack_is_empty(error_stack));
-  const PlayChooserStrategy strategy = {
-      .pre_endgame_eval = PLAY_CHOOSER_EVAL_PEG,
-      .endgame_eval = PLAY_CHOOSER_EVAL_ENDGAME,
-      .fixed_seconds_per_move = 1.0,
-      .win_pcts = win_pcts,
-      .num_threads = 2,
-      .utility_w_winpct = 1.0,
-      .seed = 42,
-  };
-  // The same tiles as test_peg_challenge_decision's position, without the
-  // opponent's rack, and with both racks.
-  const char *const positions[] = {
-      "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
-      "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
-      "12NaM/12ATE/13ST/14H ACEINOP/ 361/397 0 -lex CSW24;",
-      "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
-      "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
-      "12NaM/12ATE/13ST/14H ACEINOP/DEIINOS 361/397 0 -lex CSW24;",
-  };
-  const int game_bags[] = {4 + RACK_SIZE, 4};
-  for (int position_idx = 0; position_idx < 2; position_idx++) {
-    load_and_exec_config_or_die(config, positions[position_idx]);
-    Game *game = config_get_game(config);
-    assert(bag_get_letters(game_get_bag(game)) == game_bags[position_idx]);
-    assert(peg_compute_bag_size(game) == 4);
-    PlayChooser *play_chooser = play_chooser_create(&strategy);
-    play_chooser_benchmark_reset();
-    Move chosen;
-    play_chooser_choose_move(play_chooser, game, &chosen, error_stack);
-    assert(error_stack_is_empty(error_stack));
-    PlayChooserBenchmarkStats stats;
-    play_chooser_benchmark_get(&stats);
-    play_chooser_benchmark_stop();
-    assert(stats.peg_calls == 1);
-    assert(stats.sim_calls == 0);
-    play_chooser_destroy(play_chooser);
-  }
-  win_pct_destroy(win_pcts);
-  error_stack_destroy(error_stack);
-  config_destroy(config);
-}
-
 enum {
   // Enough for the solver to finish several stages at one tile in the bag.
   KNOWN_RACK_MOVEGEN_LIMIT = 60000,
@@ -2932,6 +2982,87 @@ static void test_peg_knows_only_returned_tiles(void) {
   // Each play is solved over fewer deals of the unseen tiles once two of them
   // are known.
   assert(scenarios[1] * candidates[0] < scenarios[0] * candidates[1]);
+  error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
+// An inference that runs out of its share of the move generations has only the
+// leaves that come first in the alphabet: the chooser throws it away, as it
+// does one that runs out of time.
+static void test_sim_inference_out_of_movegens(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 best -r2 best -threads 1");
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0");
+  Game *game = config_get_game(config);
+  game_seed(game, 42);
+  draw_starting_racks(game);
+  ErrorStack *error_stack = error_stack_create();
+  WinPct *win_pcts =
+      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  // The first play that keeps three tiles. Every leave of so few costs a move
+  // generation.
+  MoveList *move_list = move_list_create(1);
+  Game *game_before_move = game_duplicate(game);
+  Move previous_move;
+  do {
+    assert(!game_over(game));
+    game_copy(game_before_move, game);
+    move_copy(&previous_move, get_top_equity_move(game, move_list));
+    play_move(&previous_move, game, NULL);
+  } while (move_get_type(&previous_move) != GAME_EVENT_TILE_PLACEMENT_MOVE ||
+           move_get_tiles_played(&previous_move) != (RACK_SIZE)-3);
+  assert(game_get_real_bag_size(game) > 40);
+
+  PlayChooserStrategy strategy = {
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_SIM,
+      .endgame_eval = PLAY_CHOOSER_EVAL_STATIC,
+      .sim_plies = 2,
+      .sim_max_candidates = 5,
+      .win_pcts = win_pcts,
+      .num_threads = 1,
+      .sim_use_inference = true,
+      .keep_analysis = true,
+      .seed = 42,
+  };
+  infer_args_fill(&strategy.sim_inference_args, 0, int_to_equity(20), NULL,
+                  NULL, 1, 0, 0, NULL, false, true, 0, 0, 0, NULL, NULL, NULL);
+  strategy.sim_inference_args.temperature = int_to_equity(2);
+  // The least budget it tries the inference on, which is not enough for all of
+  // it, and one that is.
+  uint64_t limit = 1000;
+  for (int is_enough = 0; is_enough < 2;) {
+    PlayChooser *play_chooser = play_chooser_create(&strategy);
+    play_chooser_set_previous_move(play_chooser, game_before_move,
+                                   &previous_move);
+    MovegenBudget budget;
+    movegen_budget_init(&budget, limit);
+    (void)gen_set_movegen_budget(&budget);
+    Move move;
+    play_chooser_choose_move(play_chooser, game, &move, error_stack);
+    (void)gen_set_movegen_budget(NULL);
+    assert(error_stack_is_empty(error_stack));
+    const PlayChooserReport *report = play_chooser_get_report(play_chooser);
+    if (report->inference_skipped) {
+      limit += 250;
+      assert(limit < 20000);
+    } else {
+      assert(report->inferred == is_enough);
+      assert(report->inference_stopped == !is_enough);
+      // It simulates either way, and reports only an inference it drew from.
+      const PlayChooserAnalysis analysis =
+          play_chooser_get_analysis(play_chooser);
+      assert(analysis.sim_results != NULL);
+      assert((analysis.inference_results != NULL) == is_enough);
+      limit = 100000;
+      is_enough++;
+    }
+    play_chooser_destroy(play_chooser);
+  }
+  game_destroy(game_before_move);
+  move_list_destroy(move_list);
+  win_pct_destroy(win_pcts);
   error_stack_destroy(error_stack);
   config_destroy(config);
 }
@@ -3090,84 +3221,108 @@ static void test_sim_inference_limit(void) {
   config_destroy(config);
 }
 
-// An inference that runs out of its share of the move generations has only the
-// leaves that come first in the alphabet: the chooser throws it away, as it
-// does one that runs out of time.
-static void test_sim_inference_out_of_movegens(void) {
+// The choose command chooses as a play chooser does in autoplay: by its own
+// settings, with each kind of search's seconds, or on a clock.
+static void test_choose_command(void) {
   Config *config = config_create_or_die(
-      "set -lex CSW21 -s1 equity -s2 equity -r1 best -r2 best -threads 1");
-  load_and_exec_config_or_die(
-      config, "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0");
-  Game *game = config_get_game(config);
-  game_seed(game, 42);
-  draw_starting_racks(game);
-  ErrorStack *error_stack = error_stack_create();
-  WinPct *win_pcts =
-      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
-  assert(error_stack_is_empty(error_stack));
-  // The first play that keeps three tiles. Every leave of so few costs a move
-  // generation.
-  MoveList *move_list = move_list_create(1);
-  Game *game_before_move = game_duplicate(game);
-  Move previous_move;
-  do {
-    assert(!game_over(game));
-    game_copy(game_before_move, game);
-    move_copy(&previous_move, get_top_equity_move(game, move_list));
-    play_move(&previous_move, game, NULL);
-  } while (move_get_type(&previous_move) != GAME_EVENT_TILE_PLACEMENT_MOVE ||
-           move_get_tiles_played(&previous_move) != (RACK_SIZE)-3);
-  assert(game_get_real_bag_size(game) > 40);
-
-  PlayChooserStrategy strategy = {
-      .pre_endgame_eval = PLAY_CHOOSER_EVAL_SIM,
-      .endgame_eval = PLAY_CHOOSER_EVAL_STATIC,
-      .sim_plies = 2,
-      .sim_max_candidates = 5,
-      .win_pcts = win_pcts,
-      .num_threads = 1,
-      .sim_use_inference = true,
-      .keep_analysis = true,
-      .seed = 42,
+      "set -lex CSW24 -s1 equity -s2 equity -r1 all -r2 all -threads 1 "
+      "-rlamc true -lamc true -sinfer false -numplays 3 -pcbelief false");
+  // A sim and a pre-endgame.
+  const char *const positions[] = {
+      "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEINRST/ 0/0 0 "
+      "-lex CSW24;",
+      "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
+      "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
+      "12NaM/12ATE/13ST/14H ACEINOP/DEIINOS 361/397 0 -lex CSW24;",
   };
-  infer_args_fill(&strategy.sim_inference_args, 0, int_to_equity(20), NULL,
-                  NULL, 1, 0, 0, NULL, false, true, 0, 0, 0, NULL, NULL, NULL);
-  strategy.sim_inference_args.temperature = int_to_equity(2);
-  // The least budget it tries the inference on, which is not enough for all of
-  // it, and one that is.
-  uint64_t limit = 1000;
-  for (int is_enough = 0; is_enough < 2;) {
-    PlayChooser *play_chooser = play_chooser_create(&strategy);
-    play_chooser_set_previous_move(play_chooser, game_before_move,
-                                   &previous_move);
-    MovegenBudget budget;
-    movegen_budget_init(&budget, limit);
-    (void)gen_set_movegen_budget(&budget);
-    Move move;
-    play_chooser_choose_move(play_chooser, game, &move, error_stack);
-    (void)gen_set_movegen_budget(NULL);
-    assert(error_stack_is_empty(error_stack));
-    const PlayChooserReport *report = play_chooser_get_report(play_chooser);
-    if (report->inference_skipped) {
-      limit += 250;
-      assert(limit < 20000);
-    } else {
-      assert(report->inferred == is_enough);
-      assert(report->inference_stopped == !is_enough);
-      // It simulates either way, and reports only an inference it drew from.
-      const PlayChooserAnalysis analysis =
-          play_chooser_get_analysis(play_chooser);
-      assert(analysis.sim_results != NULL);
-      assert((analysis.inference_results != NULL) == is_enough);
-      limit = 100000;
-      is_enough++;
-    }
-    play_chooser_destroy(play_chooser);
+  const play_chooser_eval_t evals[] = {PLAY_CHOOSER_EVAL_SIM,
+                                       PLAY_CHOOSER_EVAL_PEG};
+  const double seconds[] = {0.4, 0.5};
+  for (int position_idx = 0; position_idx < 2; position_idx++) {
+    load_and_exec_config_or_die(config, positions[position_idx]);
+    load_and_exec_config_or_die(config, "choose 0.4,0.5,0.3");
+    assert(config_get_chosen_move(config) != NULL);
+    assert(within_epsilon(config_get_chosen_move_seconds(config),
+                          seconds[position_idx]));
+    const PlayChooserReport *report = config_get_choose_report(config);
+    assert(report->eval == evals[position_idx]);
+    // The analysis settings' RLAMC and number of plays do not count.
+    assert(!report->used_rlamc);
+    assert(position_idx > 0 || report->sim_plays > 3);
   }
-  game_destroy(game_before_move);
-  move_list_destroy(move_list);
-  win_pct_destroy(win_pcts);
-  error_stack_destroy(error_stack);
+  load_and_exec_config_or_die(config, positions[0]);
+  load_and_exec_config_or_die(config, "set -pcrlamc true");
+  load_and_exec_config_or_die(config, "choose 0.4");
+  assert(config_get_choose_report(config)->used_rlamc);
+  load_and_exec_config_or_die(config, "set -pcrlamc auto");
+
+  // An increment gives a move more of the same clock.
+  load_and_exec_config_or_die(config, "choose 0 0 5");
+  const double without_increment = config_get_chosen_move_seconds(config);
+  load_and_exec_config_or_die(config, "choose 0 0 5 1");
+  assert(without_increment > 0.0 &&
+         config_get_chosen_move_seconds(config) > without_increment + 0.5);
+
+  assert_config_exec_status(
+      config, "choose 1,2",
+      ERROR_STATUS_CONFIG_LOAD_INSUFFICIENT_NUMBER_OF_VALUES);
+  assert_config_exec_status(config, "choose 1,x,2",
+                            ERROR_STATUS_STRING_TO_DOUBLE_CONVERSION_FAILED);
+  config_destroy(config);
+}
+
+// At the same position with the same time, choose decides as the play chooser
+// of an autoplay game does: the search, its size and what it runs with. Their
+// plays can differ, since how far a search gets in that time does.
+static void test_choose_decides_as_autoplay(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW24 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-threads 1 -pcbelief false");
+  // A sim with a full bag, one with LAMC with 7 tiles in it, and a pre-endgame
+  // with 1, which nests.
+  const char *const positions[] = {
+      "cgp 15/15/15/15/15/15/15/7FOLD4/15/15/15/15/15/15/15 AEINRST/ 0/14 0 "
+      "-lex CSW24;",
+      "cgp 11BUND/10OI2R/8JOMON1O/8U1ET2V/8RAGA2E/8ALA4/9I2G2/2Q3ZA1ADVECT/"
+      "2u2KAMIS2L2/1AALIIS2EW1IT1/UNION4DE1DO1/P1C7F1iN1/P1H7T1TI1/E11YEW/"
+      "R12RE EEIRSSU/ 371/255 0 -lex CSW24;",
+      "cgp 3V3W6L/1BEATY1U5GI/2XU3S4FEN/3TA2H4LOY/2GEN1DUCAT1AD1/"
+      "2O1I1I2WRITE1/2V1M1ZOAEA4/3JAGER2DRILL/2BOtONE5O1/1FERER7Q1/4S8U1/"
+      "12NaM/12ATE/13ST/14H ACEINOP/DEIINOS 361/397 0 -lex CSW24;",
+  };
+  for (int choice_idx = 0; choice_idx < COMPARED_CHOICES; choice_idx++) {
+    load_and_exec_config_or_die(config, positions[choice_idx / 2]);
+    // With a limit of its own, then on a clock.
+    const bool on_clock = choice_idx % 2 == 1;
+    load_and_exec_config_or_die(config,
+                                on_clock ? "choose 0 50 60" : "choose 2.5");
+    const PlayChooserReport chosen = *config_get_choose_report(config);
+
+    Game *game = config_get_game(config);
+    PlayChooserStrategy strategy = strategy_with_options(
+        config, "-pcbelief false", game_get_player_on_turn_index(game));
+    strategy.num_threads = 1;
+    strategy.win_pcts = config_get_win_pcts(config);
+    GameTimer game_timer;
+    game_timer_reset(&game_timer, 10.0);
+    if (on_clock) {
+      strategy.game_timer = &game_timer;
+    } else {
+      strategy.fixed_seconds_per_move = 2.5;
+    }
+    Move move;
+    const PlayChooserReport played =
+        choose_and_report(&strategy, game, 0, &move, NULL);
+    assert(chosen.eval == played.eval && !chosen.fell_back &&
+           !played.fell_back);
+    // The clock runs a little before either budgets from it.
+    assert(fabs(chosen.planned_seconds - played.planned_seconds) < 0.1);
+    assert(chosen.sim_plays == played.sim_plays &&
+           chosen.sim_plies == played.sim_plies);
+    assert(chosen.used_lamc == played.used_lamc &&
+           chosen.used_rlamc == played.used_rlamc);
+    assert(chosen.peg_nested == played.peg_nested);
+  }
   config_destroy(config);
 }
 
@@ -3190,6 +3345,9 @@ void test_play_chooser(void) {
   test_peg_all_plays_where_none_leaves_few();
   test_play_chooser_fixed_short_budget();
   test_sim_inference();
+  test_sim_census_rollout();
+  test_choose_command();
+  test_choose_decides_as_autoplay();
   test_infer_without_choosing();
   test_sim_inference_limit();
   test_sim_inference_out_of_movegens();

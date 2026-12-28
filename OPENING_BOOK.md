@@ -73,8 +73,10 @@ Results:
     `-partial`. The tests build their own small fixtures, so testdata is
     unchanged.
 - **Publishing** (steps 3 and 7): the book is the `CSW24.obk.gz` asset of the
-  MAGPIE-DATA release `book-CSW24-20261206`, and `download_data.sh --book`
-  pins its sha256, with no `manifest.json`. `data fetch` and plain
+  MAGPIE-DATA release `book-CSW24-20261206`, which is never marked latest.
+  Each data release's `manifest.json` gives it, with its sha256s, under
+  CSW24's `book` (MAGPIE-DATA's `lexica.json`), and `data fetch book` and
+  `download_data.sh --book` read it there. `data fetch` and plain
   `download_data.sh` leave books out.
 - **Still to do:** archive the raw export (3 GB, `~/opening_book_work/raw`)
   before the signed URL expires on 2026-12-10. It is too big for one release

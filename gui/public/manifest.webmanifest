@@ -1,0 +1,9 @@
+{
+  "name": "MAGPIE",
+  "short_name": "MAGPIE",
+  "description": "Crossword game analysis that runs on your device.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#14161b",
+  "theme_color": "#14161b"
+}

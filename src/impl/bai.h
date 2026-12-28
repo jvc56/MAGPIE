@@ -1141,8 +1141,7 @@ static inline bool bai_arm_is_close_to_astar(const BAISampleArgs *args,
                                              const double margin,
                                              const bool margin_for_all,
                                              const double z_threshold) {
-  return bai_arm_close_z(args, arm_index, margin, margin_for_all) >
-         z_threshold;
+  return bai_arm_close_z(args, arm_index, margin, margin_for_all) > z_threshold;
 }
 
 // Assumes the caller has locked the bai sync data mutex. The statistic for "arm
@@ -1337,24 +1336,22 @@ static inline void bai_record_check_while_locked(const BAISampleArgs *args) {
     if (arm_index == astar_index || arm_datum->is_dominated) {
       continue;
     }
-    check->least_lead_errors =
-        fmin(check->least_lead_errors,
-             (astar_arm_datum->mean - arm_datum->mean) /
-                 sqrt(astar_arm_datum->var /
-                          (double)astar_arm_datum->num_samples +
-                      arm_datum->var / (double)arm_datum->num_samples));
+    check->least_lead_errors = fmin(
+        check->least_lead_errors,
+        (astar_arm_datum->mean - arm_datum->mean) /
+            sqrt(astar_arm_datum->var / (double)astar_arm_datum->num_samples +
+                 arm_datum->var / (double)arm_datum->num_samples));
     const double arm_z = bai_arm_z(bai_sync_data, arm_index);
     for (int margin_idx = 0; margin_idx < BAI_RECORDER_NUM_MARGINS;
          margin_idx++) {
       const double margin = recorder->margins[margin_idx];
       const bool margin_for_all = margin > 0.0;
       const double out_z =
-          fmax(arm_z,
-               bai_arm_close_z(args, arm_index,
-                               margin_for_all
-                                   ? margin
-                                   : args->prune_options.similar_margin,
-                               margin_for_all));
+          fmax(arm_z, bai_arm_close_z(args, arm_index,
+                                      margin_for_all
+                                          ? margin
+                                          : args->prune_options.similar_margin,
+                                      margin_for_all));
       check->settled_z[margin_idx] = fmin(check->settled_z[margin_idx], out_z);
       for (int delta_idx = 0; delta_idx < BAI_RECORDER_NUM_DELTAS;
            delta_idx++) {
@@ -2458,7 +2455,7 @@ static inline void sim_unpruned_to_winner(BAIWorkerArgs *bai_worker_args) {
       bai_options->parent_worker_thread_index + bai_worker_args->thread_index;
   const uint64_t winner_count =
       sync_data->arm_data[sync_data->avoid_prune_best_arm_idx].num_samples;
-  while (thread_control_get_status(sync_data->thread_control) !=
+  while (thread_control_search_checkpoint(sync_data->thread_control) !=
          THREAD_CONTROL_STATUS_USER_INTERRUPT) {
     const int arm_index = get_avoid_prune_next_idx(sync_data, winner_count);
     if (arm_index < 0) {
@@ -2588,6 +2585,8 @@ static inline void bai_worker_round_loop(BAIWorkerArgs *bai_worker_args,
         unsigned char *record = speculation->record;
         cpthread_mutex_unlock(&sync_data->mutex);
         bai_sched_idle_end(worker_stats);
+        // A pause holds the worker here, outside the mutex.
+        (void)thread_control_search_checkpoint(thread_control);
         const int64_t sample_start_ns = bai_sched_now();
         const double sample = rvs_sample_with_seed(
             rvs, (uint64_t)arm_index, seed, rvs_thread_index, NULL, record);
@@ -2601,13 +2600,18 @@ static inline void bai_worker_round_loop(BAIWorkerArgs *bai_worker_args,
       // Nothing worth speculating on either. Sleep until a fold (or an
       // abandoning worker) signals, rather than spinning on the mutex.
       bai_sched_idle_begin(worker_stats);
+      thread_control_park(thread_control);
       cpthread_cond_wait(&sync_data->work_available, &sync_data->mutex);
+      thread_control_unpark(thread_control);
       abandoned =
           bai_should_abandon_rounds(sync_data->bai_result, thread_control);
       continue;
     }
     cpthread_mutex_unlock(&sync_data->mutex);
     bai_sched_idle_end(worker_stats);
+    // A pause holds the worker here, outside the mutex, with its claim. The
+    // workers waiting on work_available wait on until it resumes.
+    (void)thread_control_search_checkpoint(thread_control);
     const int num_sampled = bai_worker_sample_claim(
         worker_stats, bai_worker_args, &claim, sample_values, &abandoned);
     if (!abandoned) {
@@ -2706,7 +2710,9 @@ static inline void *bai_worker(void *args) {
 #ifdef BAI_SCHED_STATS
     const int64_t avoid_prune_barrier_start_ns = bai_sched_now();
 #endif
-    checkpoint_wait(bai_worker_args->avoid_prune_checkpoint, bai_worker_args);
+    checkpoint_wait_parked(bai_worker_args->avoid_prune_checkpoint,
+                           bai_worker_args,
+                           bai_worker_args->sync_data->thread_control);
 #ifdef BAI_SCHED_STATS
     worker_stats.avoid_prune_barrier_ns +=
         bai_sched_now() - avoid_prune_barrier_start_ns;
@@ -2717,6 +2723,7 @@ static inline void *bai_worker(void *args) {
   bai_sched_worker_merge(bai_worker_args->sync_data, &worker_stats, exit_ns);
 #endif
   (void)gen_set_movegen_budget(NULL);
+  thread_control_worker_leave(bai_worker_args->sync_data->thread_control);
   return NULL;
 }
 
@@ -2790,12 +2797,16 @@ static inline void bai(const BAIOptions *bai_options, RandomVariables *rvs,
        thread_index++) {
     bai_worker_args_array[thread_index] = bai_worker_args;
     bai_worker_args_array[thread_index].thread_index = thread_index;
+    // Counted before it starts, so a pause never sees it missing.
+    thread_control_worker_enter(thread_control);
     cpthread_create(&worker_ids[thread_index], bai_worker,
                     &bai_worker_args_array[thread_index]);
   }
   for (int thread_index = 0; thread_index < bai_options->num_threads;
        thread_index++) {
+    thread_control_park(thread_control);
     cpthread_join(worker_ids[thread_index]);
+    thread_control_unpark(thread_control);
   }
   bai_result_set_best_arm(bai_result, sync_data->astar_index);
   bai_result_set_num_samples(bai_result,

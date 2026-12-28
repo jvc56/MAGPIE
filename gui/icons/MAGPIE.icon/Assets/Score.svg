@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="8 8 112 112">
+<g transform="translate(4 5) scale(.92)">
+<path fill="white" d="M23 91V29H39L54 55L69 29H85V91H70V55L55 80H53L38 55V91Z" stroke="white" stroke-width="2" stroke-linejoin="round"/>
+<path fill="white" d="M91 82C93 78 96 77 100 77C109 77 112 85 106 88C113 91 110 101 100 101Q93 101 90 96L95 93C98 98 105 97 105 93C105 91 103 90 100 90H98V86H100C106 86 106 81.5 100 81.5Q97 81.5 95 84.5Z"/>
+</g>
+</svg>

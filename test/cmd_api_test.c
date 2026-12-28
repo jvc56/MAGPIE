@@ -165,8 +165,10 @@ void test_cmd_api_async(void) {
   assert(exit_code == MAGPIE_SUCCESS);
   assert(magpie_get_thread_status(mp) == MAGPIE_THREAD_STATUS_STARTED);
 
-  // Simulation has no cooperative solver-pause checkpoints.
-  assert(!magpie_set_search_paused(mp, true));
+  // A sim pauses in place and resumes.
+  assert(magpie_set_search_paused(mp, true));
+  assert(magpie_get_thread_status(mp) == MAGPIE_THREAD_STATUS_STARTED);
+  assert(magpie_set_search_paused(mp, false));
 
   // Only one command may run at a time.
   assert(magpie_run_async(mp, "generate") == MAGPIE_DID_NOT_RUN);
@@ -212,6 +214,29 @@ void test_cmd_api_destroy_while_running(void) {
   magpie_destroy(mp);
 }
 
+// A stop releases a paused sim's workers, including those waiting for work
+// rather than at a checkpoint, and a later sim runs unpaused.
+static void test_sim_stop_while_paused(void) {
+  Magpie *mp = magpie_create(DEFAULT_TEST_DATA_PATH);
+  assert(!magpie_has_error(mp));
+  assert_run_sync_success(mp, "set -lex CSW21");
+  assert_run_sync_success(mp, TEST_EMPTY_BOARD_CGP);
+  assert_run_sync_success(mp, "generate");
+  for (int run_idx = 0; run_idx < 2; run_idx++) {
+    assert(magpie_run_async(
+               mp, "simulate -it 100000000 -plies 2 -scond none -scensus false "
+                   "-threads 2") == MAGPIE_SUCCESS);
+    if (run_idx == 0) {
+      assert(magpie_set_search_paused(mp, true));
+    }
+    magpie_stop_current_command(mp);
+    assert(magpie_await(mp) == MAGPIE_SUCCESS);
+    assert(magpie_get_thread_status(mp) == MAGPIE_THREAD_STATUS_FINISHED);
+    assert(!magpie_set_search_paused(mp, true));
+  }
+  magpie_destroy(mp);
+}
+
 static void test_idle_pause(void) {
   Magpie *mp = magpie_create(DEFAULT_TEST_DATA_PATH);
   assert(!magpie_has_error(mp));
@@ -235,4 +260,5 @@ void test_cmd_api(void) {
   test_cmd_api_direct_results();
   test_cmd_api_async();
   test_cmd_api_destroy_while_running();
+  test_sim_stop_while_paused();
 }

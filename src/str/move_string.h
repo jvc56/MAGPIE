@@ -2,6 +2,7 @@
 #define MOVE_STRING_H
 
 #include "../ent/board.h"
+#include "../ent/equity.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
 #include "../ent/thread_control.h"
@@ -25,9 +26,11 @@ void move_get_string(const Move *move, const Board *board,
 void string_builder_add_ucgi_move(StringBuilder *move_string_builder,
                                   const Move *move, const Board *board,
                                   const LetterDistribution *ld);
+// The move in a GCG, with score as its score: the move's own, or another
+// recorded for it.
 void string_builder_add_gcg_move(StringBuilder *move_string_builder,
-                                 const Move *move,
-                                 const LetterDistribution *ld);
+                                 const Move *move, const LetterDistribution *ld,
+                                 Equity score);
 
 void string_builder_add_move_leave(StringBuilder *sb, const Rack *rack,
                                    const Move *move,

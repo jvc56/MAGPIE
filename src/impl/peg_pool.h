@@ -1,6 +1,8 @@
 #ifndef PEG_POOL_H
 #define PEG_POOL_H
 
+#include "../ent/thread_control.h"
+
 // ---------------------------------------------------------------------------
 // Work-stealing thread pool
 // ---------------------------------------------------------------------------
@@ -25,7 +27,11 @@ typedef void (*PegPoolFn)(void *arg, int worker_idx);
 // Create a pool with `num_workers` persistent worker threads. Movegen and
 // endgame caches keyed by thread index will use indices in
 // [thread_index_offset, thread_index_offset + num_workers).
-PegPool *peg_pool_create(int num_workers, int thread_index_offset);
+// Its workers, and the threads that wait on its batches, report to
+// `thread_control` (NULL for none) so a pause can tell when they all stop
+// (see thread_control_park).
+PegPool *peg_pool_create(int num_workers, int thread_index_offset,
+                         ThreadControl *thread_control);
 
 // Drain in-flight work, join workers, free. It is an error to destroy a
 // pool while a submit_and_wait is still running on it.
@@ -85,6 +91,9 @@ void peg_pool_submit_and_wait_reentrant(PegPool *pool, PegPoolFn fn,
 // caller can queue what comes next while it runs. Every batch queued this way
 // must be waited for with peg_pool_wait, which frees it. The pool must not be
 // NULL, and the batch's items run as peg_pool_submit_and_wait's do.
+// peg_pool_wait helps with the batch's own queued items only, then sleeps
+// until they finish, and returns as soon as they have: never in the middle of
+// another batch's item.
 PegPoolBatch *peg_pool_submit(PegPool *pool, PegPoolFn fn, void *const *args,
                               int n);
 void peg_pool_wait(PegPool *pool, PegPoolBatch *batch, int helper_worker_idx);

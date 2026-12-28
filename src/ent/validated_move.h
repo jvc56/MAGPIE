@@ -7,6 +7,7 @@
 #include "game.h"
 #include "letter_distribution.h"
 #include "move.h"
+#include "pat_eval.h"
 #include "words.h"
 #include <stdbool.h>
 
@@ -17,6 +18,23 @@ ValidatedMoves *validated_moves_create(const Game *game, int player_index,
                                        bool allow_phonies,
                                        bool allow_playthrough,
                                        ErrorStack *error_stack);
+// Sets tiles_played_rack to the tiles that the move of move_string (a tile
+// placement or an exchange, played through tiles allowed) takes from the
+// rack of the player on the game's board, without checking that the rack
+// holds them. Returns false, with the rack empty, for a pass or a move that
+// doesn't validate that far.
+bool validated_moves_get_rack_tiles(const Game *game, int player_index,
+                                    const char *move_string,
+                                    Rack *tiles_played_rack);
+// The number of tiles of an exchange that a game record gives by its count
+// alone, as the move string "ex 5" (see move_set_as_unknown_exchange), or 0
+// for any other move string.
+int validated_moves_get_unknown_exchange_count(const char *move_string);
+// The validated move of an exchange of num_tiles_exchanged tiles, none of
+// them known: from 1 to RACK_SIZE tiles, from a bag that allows an exchange.
+// Pushes an error otherwise, and the caller still owns what it returns.
+ValidatedMoves *validated_moves_create_unknown_exchange(
+    const Game *game, int num_tiles_exchanged, ErrorStack *error_stack);
 ValidatedMoves *validated_moves_duplicate(const ValidatedMoves *vms_orig);
 void validated_moves_destroy(ValidatedMoves *vms);
 
@@ -42,4 +60,9 @@ int validated_moves_add_to_sorted_move_list(const ValidatedMoves *vms,
                                             MoveList *ml, bool *new_moves);
 void validated_moves_set_rack_to_played_letters(const ValidatedMoves *vms,
                                                 int i, Rack *rack_to_set);
+// Loads pat_eval_ctx for the moves of player_index in game as the move
+// generator values them, or disables it (see validated_move.c).
+void pat_eval_context_load_for_mover(PATEvalContext *pat_eval_ctx,
+                                     const Game *game, int player_index);
+
 #endif

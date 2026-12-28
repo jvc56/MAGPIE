@@ -14,7 +14,7 @@ enum {
   HASH_CHUNK_BYTES = 64 * 1024,
 };
 
-static char *hex_digest(const uint8_t digest[SHA256_BLOCK_SIZE]) {
+char *sha256_hex_digest(const uint8_t digest[SHA256_BLOCK_SIZE]) {
   static const char hex[] = "0123456789abcdef";
   char *out = (char *)malloc_or_die(SHA256_BLOCK_SIZE * 2 + 1);
   char *cursor = out;
@@ -32,7 +32,7 @@ char *sha256_hash_bytes(const void *data, size_t length) {
   sha256_update(&ctx, (const uint8_t *)data, length);
   uint8_t digest[SHA256_BLOCK_SIZE];
   sha256_final(&ctx, digest);
-  return hex_digest(digest);
+  return sha256_hex_digest(digest);
 }
 
 char *sha256_hash_file(const char *path, ErrorStack *error_stack) {
@@ -64,5 +64,5 @@ char *sha256_hash_file(const char *path, ErrorStack *error_stack) {
 
   uint8_t digest[SHA256_BLOCK_SIZE];
   sha256_final(&ctx, digest);
-  return hex_digest(digest);
+  return sha256_hex_digest(digest);
 }

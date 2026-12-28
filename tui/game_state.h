@@ -1,7 +1,7 @@
 #ifndef TUI_GAME_STATE_H
 #define TUI_GAME_STATE_H
 
-#include "../src/def/letter_distribution_defs.h"
+#include "../src/ent/inference_summary.h"
 #include "config.h"
 #include "theme.h"
 #include "tile_input.h"
@@ -146,70 +146,15 @@ typedef struct {
   bool valid;
 } TuiAnalysisSnapshot;
 
-// What an inference says about one group of the opponent's tiles, the ones
-// kept or the ones an exchange threw back, against as many tiles drawn at
-// random from the tiles unseen to the player on turn.
-typedef struct {
-  // How many tiles the group has. With none, the rest says nothing.
-  int count;
-  // Each letter's probability of being among them, at least once:
-  // inferred, and for tiles drawn at random.
-  double letter_chance[MAX_ALPHABET_SIZE];
-  double letter_chance_random[MAX_ALPHABET_SIZE];
-  // Their expected value as a leave (points), inferred and random, when
-  // has_leave_value: the leaves have no value for a whole rack.
-  bool has_leave_value;
-  double leave_value;
-  double leave_value_random;
-  // Their expected total face value and number of vowels, inferred and
-  // random.
-  double face_value;
-  double face_value_random;
-  double vowels;
-  double vowels_random;
-} TuiInferenceTiles;
-
-// The tiles of a bag, by the tile. tiles is how many it holds, 0 when not
-// known, in which case the rest says nothing. The rest is each letter's
-// share of them, the mean value of a tile as a leave of one (points), its
-// mean face value, and the share that are vowels.
-typedef struct {
-  int tiles;
-  double letter_share[MAX_ALPHABET_SIZE];
-  double tile_value;
-  double tile_face_value;
-  double vowel_share;
-} TuiBagSummary;
-
-// What an inference of the opponent's last move says about their tiles and
-// about the bag it leaves the player on turn to draw from. Filled once when
-// the inference finishes (turn_inference.h); the Analysis panel shows it
-// above the candidates.
+// An inference of the opponent's last move (see inference_summary.h), with
+// the move it was made from. Filled once when the inference finishes
+// (turn_inference.h); the Analysis panel shows it above the candidates.
 typedef struct {
   // Index of the player whose move was inferred from, and the move, as
   // History shows it.
   int target_player_idx;
   char after_move[48];
-  // How the inference weighed the racks they could have held: by softmax
-  // at this temperature in points, or, when it is 0, by keeping those
-  // whose best play was within equity_margin points of the play made.
-  double temperature;
-  double equity_margin;
-  // How much the move told the inference about the rack it was made from,
-  // in bits (see inference_results_get_divergence_from_draws): 0 when it
-  // says nothing, and 1 more each time it halves the draws the inference is
-  // in effect left with. Negative when not known.
-  double telegraphed_bits;
-  // The tiles they kept, and the tiles an exchange threw back. A tile
-  // placement throws none back, and an exchange of the whole rack keeps
-  // none.
-  TuiInferenceTiles kept;
-  TuiInferenceTiles thrown;
-  // The bag the player on turn draws from: what is unseen to them less
-  // the opponent's new rack, so the tiles thrown back are in it and the
-  // tiles kept are not.
-  TuiBagSummary bag;
-  bool valid;
+  InferenceSummary inferred;
 } TuiInferenceSummary;
 
 // Title metadata for the live PEG panel, refreshed by the render

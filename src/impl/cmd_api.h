@@ -8,6 +8,9 @@
 // struct retains the internal game state between commands, and the caller
 // is responsible for freeing all returned strings with free().
 //
+// The GUI's JSON protocol over these handles, magpie_engine_*, is declared in
+// engine_dispatch.h, and exported from the library beside these.
+//
 // Build the embeddable shared library with `make libmagpie`; it produces
 // bin/libmagpie.so (bin/libmagpie.dylib on macOS) exporting only the
 // magpie_* functions declared here.
@@ -125,12 +128,19 @@ char *magpie_get_last_command_output(const Magpie *mp);
 // Signals the currently running command to stop.
 void magpie_stop_current_command(Magpie *mp);
 
-// Cooperatively pause/resume an active PEG or endgame command, preserving its
+// Cooperatively pause/resume an active PEG, endgame, sim (simulate,
+// rsimulate, snoprune, gsimulate, rgsimulate) or infer command, preserving its
 // search state. Returns false for other commands or when no command is running.
+// A sim's LAMC search and census table builds have no checkpoints, so they run
+// to their end before its workers pause.
 // Polling remains nonblocking; await still waits for completion. Stop also
 // wakes paused workers. Intended for untimed analysis: existing deadlines are
 // wall clock deadlines and are not extended by a pause.
 bool magpie_set_search_paused(Magpie *mp, bool paused);
+
+// Whether a pause is in place and every thread of the running async command
+// has stopped: the moment to report it paused. Nonblocking.
+bool magpie_search_pause_is_complete(const Magpie *mp);
 
 magpie_thread_status magpie_get_thread_status(const Magpie *mp);
 

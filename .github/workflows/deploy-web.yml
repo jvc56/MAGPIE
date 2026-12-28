@@ -1,0 +1,253 @@
+name: Deploy web
+
+# The web app (MAGPIE_GUI_PLAN.md D43, D55): built from main with every
+# lexicon the manifest pins, tested in the browser as test-gui.yml tests it,
+# then deployed to AWS and tagged web-vX.Y.Z on the commit it was built from.
+# It runs on its own cadence, apart from the command line's releases (D51),
+# so a web fix can ship the same day; scripts/release.py ignores it.
+#
+# The site is birdtest's infra/magpiedx (D55): a private S3 bucket behind
+# CloudFront, which sets COOP, COEP and CORP. Each deploy is a folder of its
+# own in the bucket, web-vX.Y.Z-<run>/, and a key-value store's `release` says which
+# one is live, so a deploy goes live all at once and an earlier one can be put
+# back (gui/LAUNCH.md, "Rolling the web app back").
+#
+# Needs the repository variables WEB_DEPLOY_ROLE, WEB_BUCKET and
+# WEB_KEY_VALUE_STORE, from that Terraform's outputs, and the environment
+# `web`, limited to main: AWS lets only jobs in it deploy. There are no secrets:
+# the job shows AWS a token GitHub signs for the run.
+#
+# The first browser version (wasmentry/) stays at magpie.birdtest.org;
+# old-link.html opens its share links in the app, for when that address moves
+# here too.
+#
+# Run by hand from main: Actions, Deploy web, Run workflow, with a version
+# never used before. A pull request that changes this file runs the build
+# and the tests, without deploying.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/deploy-web.yml
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "New web tag (e.g. web-v0.1.0); never reuse a version"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# Pull requests' test runs in a group of their own, so that one never holds
+# up or cancels a waiting deploy.
+concurrency:
+  group: deploy-web-${{ github.event_name }}
+  cancel-in-progress: false
+
+env:
+  RUST_VERSION: "1.98.0"
+  DX_VERSION: "0.7.10"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the version and the branch
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! [[ "$VERSION" =~ ^web-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::$VERSION is not web-vX.Y.Z"
+            exit 1
+          fi
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::deploy from main, not $GITHUB_REF"
+            exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$VERSION" >/dev/null 2>&1; then
+            echo "::error::$VERSION is already a tag"
+            exit 1
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: "6.0.12"
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: wasm32-unknown-unknown
+
+      - name: Install dx
+        run: |
+          curl -L --proto '=https' --tlsv1.2 -sSf \
+            https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
+          cargo binstall -y --force dioxus-cli@${{ env.DX_VERSION }}
+
+      - name: Build the engine worker
+        run: make -f Makefile-wasm -j4 magpie_gui_worker
+
+      # download_data.sh also fetches the share links' frozen files (data/xs).
+      # Restored only: the other jobs save this key with converted lexica,
+      # which this one skips.
+      - name: Get datafile cache
+        id: cache-datafiles
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/*
+            testdata/*
+          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+
+      - name: Download data files
+        if: steps.cache-datafiles.outputs.cache-hit != 'true'
+        run: ./download_data.sh
+
+      # The latest data release's lexica: deploying after a data release
+      # brings its new editions and changed files to the web.
+      - name: Package the web data
+        run: python3 gui/scripts/package_web_data.py --release latest
+
+      - name: Build the web app
+        run: cd gui && dx build --platform web --release
+
+      - name: Check that the bundle is complete
+        run: |
+          site=gui/target/dx/magpiedx/release/web/public
+          test -f "$site/index.html"
+          test -f "$site/old-link.html"
+          test -f "$site/data/xs/english-v1/CSW24.kwg"
+          echo "$(find "$site" -type f | wc -l) files, $(du -sh "$site" | cut -f1)"
+
+      - name: Install Playwright
+        run: |
+          npm ci --prefix gui/e2e
+          cd gui/e2e && npx playwright install --with-deps chromium webkit
+
+      - name: Playwright and axe-core
+        env:
+          MAGPIE_GUI_WEB_DIR: ${{ github.workspace }}/gui/target/dx/magpiedx/release/web/public
+        run: cd gui/e2e && npx playwright test
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: web-playwright-report
+          path: |
+            gui/e2e/playwright-report
+            gui/e2e/test-results
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-site
+          path: gui/target/dx/magpiedx/release/web/public/
+          retention-days: 7
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      BUCKET: ${{ vars.WEB_BUCKET }}
+      KEY_VALUE_STORE: ${{ vars.WEB_KEY_VALUE_STORE }}
+      SITE: https://magpiedx.birdtest.org
+      VERSION: ${{ inputs.version }}
+      # One for each attempt: CloudFront keeps files for a year, so a folder
+      # that has been live must never change.
+      FOLDER: ${{ inputs.version }}-${{ github.run_id }}-${{ github.run_attempt }}
+    environment:
+      name: web
+      url: https://magpiedx.birdtest.org
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-site
+          path: site
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.WEB_DEPLOY_ROLE }}
+          role-session-name: ${{ inputs.version }}
+          aws-region: us-east-1
+
+      # Nothing here is live yet. CloudFront keeps every file (s-maxage): its
+      # address there has the folder in it. Browsers keep only assets/, whose
+      # names have a hash of their contents, and ask about the rest each time.
+      - name: Upload the site
+        run: |
+          aws s3 cp site "s3://$BUCKET/$FOLDER" --recursive --only-show-errors \
+            --exclude "assets/*" \
+            --cache-control "public, max-age=0, must-revalidate, s-maxage=31536000"
+          aws s3 cp site/assets "s3://$BUCKET/$FOLDER/assets" --recursive --only-show-errors \
+            --cache-control "public, max-age=31536000, immutable"
+
+      - name: Check the upload
+        run: |
+          here=$(find site -type f | wc -l)
+          there=$(aws s3 ls "s3://$BUCKET/$FOLDER/" --recursive | wc -l)
+          if [ "$here" != "$there" ]; then
+            echo "::error::$there of $here files are in the bucket"
+            exit 1
+          fi
+          type=$(aws s3api head-object --bucket "$BUCKET" \
+            --key "$FOLDER/engine/magpie_gui_worker.wasm" --query ContentType --output text)
+          if [ "$type" != application/wasm ]; then
+            echo "::error::the engine is served as $type"
+            exit 1
+          fi
+
+      - name: Make it live
+        run: |
+          etag=$(aws cloudfront-keyvaluestore describe-key-value-store \
+            --kvs-arn "$KEY_VALUE_STORE" --query ETag --output text)
+          aws cloudfront-keyvaluestore put-key --kvs-arn "$KEY_VALUE_STORE" \
+            --if-match "$etag" --key release --value "$FOLDER"
+
+      # The change takes a little while to reach CloudFront's servers.
+      - name: Check the live site
+        run: |
+          is_live() {
+            curl -fsS --max-time 20 -D headers.txt -o live.html "$SITE/" \
+              && cmp live.html site/index.html \
+              && grep -iq '^cross-origin-opener-policy: same-origin' headers.txt \
+              && grep -iq '^cross-origin-embedder-policy: require-corp' headers.txt \
+              && curl -fsS --max-time 60 -o engine.wasm "$SITE/engine/magpie_gui_worker.wasm" \
+              && cmp engine.wasm site/engine/magpie_gui_worker.wasm
+          }
+          for attempt in $(seq 1 30); do
+            if is_live; then
+              echo "$SITE is $FOLDER"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$SITE isn't $FOLDER after five minutes"
+          exit 1
+
+      # After the deploy, so a tag always names a commit that went live.
+      - name: Tag the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$VERSION" -f "sha=$GITHUB_SHA"
