@@ -500,11 +500,13 @@ gegen Ende der Partie durch Vorendspiel-Korrekturen. PAT ist standardmäßig
 eingeschaltet für die Wortlisten, die diese Tabellen haben, auf dem
 Standardbrett. Die Spalten sind der Rang (#), der Zug, seine Punkte (Pkt),
 seine Restbank (Rest), der Wert der Restbank (RW, mit ihrer Poolanpassung,
-falls vorhanden), die Positionskorrektur (Pos) und seine Equity (Eq).
-Punkte, RW und Pos ergeben zusammen Eq, abgesehen von einer Eröffnungs- oder
-Vorendspiel-Korrektur. RW und Pos erscheinen auch im Tab Sim und bei den
-Zügen des Eröffnungsbuchs; sie fehlen in einer Partie gegen MAGPIE, die die
-Equity verbirgt, und im Endspiel, wo die Endspiel-Korrektur ihren Platz
+falls vorhanden), die Positionskorrektur (Pos), seine Roh-Equity (Roh: die
+Punkte und der eigene Wert der Restbank, ohne Poolanpassung oder
+Positionskorrektur) und seine Equity (Eq). Punkte, RW und Pos ergeben zusammen
+Eq, abgesehen von einer Eröffnungs- oder Vorendspiel-Korrektur. Auch der Tab
+Sim kann RW, Pos und Roh zeigen, blendet sie aber anfangs aus; sie fehlen in
+einer Partie gegen MAGPIE, die die Equity verbirgt, und im Endspiel, wo die
+Endspiel-Korrektur ihren Platz
 einnimmt. Klicke auf eine Spaltenüberschrift, um danach zu sortieren, von hoch
 nach niedrig; klicke noch einmal, um die Reihenfolge umzukehren.
 
@@ -513,16 +515,16 @@ verschieben: Eine Linie zeigt, wohin sie kommt, und Escape setzt sie zurück.
 Ein Rechtsklick auf eine Überschrift verschiebt ihre Spalte nach links oder
 rechts oder blendet sie aus. Hat eine Überschrift den Fokus, verschieben ← und
 → ihre Spalte, und Entf blendet sie aus. Die Listen Züge und Sim haben
-dieselbe Reihenfolge. Die Spalte des Zugs lässt sich verschieben, ist aber
-immer zu sehen, und die Folgezug-Spalten einer Simulation werden gemeinsam
-verschoben und ausgeblendet. **Ausgeblendete Spalten** unter der Liste hat für
-jede ausgeblendete Spalte einen Knopf, der sie dort wieder einblendet, wo sie
-war; Roh (die Punkte und der eigene Wert der Restbank, ohne Poolanpassung oder
-Positionskorrektur) steht anfangs dort. **Spalten zurücksetzen** erscheint,
-sobald du etwas änderst, und stellt die anfängliche Reihenfolge und die
-anfangs gezeigten Spalten wieder her. Auch **Einstellungen ▸ Zuggenerierung ▸
-Angezeigte Spalten** hat für jede Spalte ein Kästchen und kann die Punkte
-(ZnP) und Bingo-Chancen (ZnB) der Folgezüge getrennt ausblenden.
+dieselbe Reihenfolge, aber jede zeigt ihre eigenen Spalten. Die Spalte des
+Zugs lässt sich verschieben, ist aber immer zu sehen, und die
+Folgezug-Spalten einer Simulation werden gemeinsam verschoben und
+ausgeblendet. **Angezeigte Spalten**, in **Einstellungen ▸ Zuggenerierung** für
+die Liste Züge und in **Einstellungen ▸ Simulation** für die Liste Sim, hat für
+jede Spalte ein Kästchen, das eine ausgeblendete dort wieder einblendet, wo
+sie war, und kann die Punkte (ZnP) und Bingo-Chancen (ZnB) der Folgezüge
+getrennt ausblenden. **Spalten zurücksetzen** erscheint dort, sobald du etwas
+änderst, und stellt die anfängliche Reihenfolge und die anfangs gezeigten
+Spalten der Liste wieder her.
 
 - **Züge** legt fest, wie viele Züge aufgelistet werden. Einstellungen ▸
   Zuggenerierung kann je nachdem, wie viele Steine im Säckchen sind, eine
@@ -570,10 +572,11 @@ Reihenfolge.
 **Die Tabelle lesen**
 
 - **G%** und **Eq** sind die Gewinnchance und die mittlere Equity des Zugs
-  über seine Rollouts. Das blasse ± daneben ist die Fehlermarge (ihr
-  Konfidenzniveau steht in Einstellungen ▸ Simulation).
+  über seine Rollouts. **Show the ± margins** (Einstellungen ▸ Simulation,
+  anfangs aus) setzt neben jeden Wert seine Fehlermarge, mit dem dort
+  eingestellten Konfidenzniveau.
 - **GN**, angezeigt, wenn es in **Angezeigte Spalten** (Einstellungen ▸
-  Zuggenerierung) angehakt ist, ist der Gesamtnutzen des Zugs, in Prozent.
+  Simulation) angehakt ist, ist der Gesamtnutzen des Zugs, in Prozent.
 - **Züge ordnen nach** (Einstellungen ▸ Simulation) listet sie stattdessen
   nach Gewinnchance oder Equity. Ein Klick auf eine Spaltenüberschrift
   sortiert nach dieser Spalte.
@@ -585,8 +588,9 @@ Reihenfolge.
 - **It** ist die Anzahl der Iterationen, die der Zug bekommen hat.
 - **Folgezüge.** Jeder Folgezug nach dem Zug (Z1 ist die Antwort des
   Gegners, Z2 dein nächster Zug usw.) hat die mittleren Punkte und die
-  Bingo-Chance dessen, der dann am Zug ist. Klicke auf einen Zug, um sie zu
-  sehen, oder zeig sie als Spalten an (Einstellungen ▸ Simulation).
+  Bingo-Chance dessen, der dann am Zug ist. Die ersten beiden haben
+  Spalten; Einstellungen ▸ Simulation legt fest, wie viele es sind, oder zeigt
+  stattdessen alle Folgezüge unter dem Zug, auf den du klickst.
 - Ein kleiner Punkt markiert den tatsächlich gelegten Zug.
 
 **Einstellungen unter der Tabelle**

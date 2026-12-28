@@ -1,10 +1,10 @@
 use crate::belief::InferenceShape;
-use crate::bonus::{BonusBadge, BonusSteps};
+use crate::bonus::{BonusAddChip, BonusBadge, BonusSteps};
 use crate::carry_chart::CarriedPlay;
 use crate::components::peg_outcomes::PegOutcomesView;
 use crate::notation::Notation;
 use crate::peg_table::{peg_tiers, tier_heading, PegSort};
-use crate::play_columns::{ColumnHeading, ColumnMenu, PlayColumn};
+use crate::play_columns::{ColumnHeading, ColumnMenu, PlayColumn, PlayList};
 use crate::state::{AnalysisKind, AppState, EndgameChoice, SimSort};
 use crate::tabs::EngineTab;
 use dioxus::html::input_data::MouseButton;
@@ -144,12 +144,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         && choices
             .iter()
             .any(|choice| choice.mv.leave_value.is_some() || choice.mv.pat.is_some());
-    // Settings ▸ Move generation ▸ Raw equity column: each play's score and
-    // its leave's own value, without pool shift or PAT, where the engine
-    // reports it, as it does the parts.
-    let show_raw = !playing
-        && settings.raw_equity_column
-        && choices.iter().any(|choice| choice.mv.raw_equity.is_some());
+    // Raw equity: each play's score and its leave's own value, without pool
+    // shift or PAT, where the engine reports it, as it does the parts.
+    let show_raw = !playing && choices.iter().any(|choice| choice.mv.raw_equity.is_some());
     // A game where MAGPIE decides about the user's phonies marks none.
     let phonies_unmarked = state
         .session()
@@ -245,10 +242,13 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let hide_ranks = playing && plain;
     // Settings ▸ Analysis ▸ Hide the plays' scores, against MAGPIE.
     let hide_scores = hide_ranks && state.settings.read().magpie_hide_scores;
-    // Settings ▸ Move generation ▸ Columns shown: of the Moves and Sim
-    // lists' plays; the endgame's and the threats' keep theirs.
+    // The Moves list's columns are its own, and so are the Sim list's:
+    // Columns shown, in Settings ▸ Move generation for the Moves list and
+    // Settings ▸ Simulation for the Sim list; the endgame's and the threats'
+    // tables keep theirs.
+    let list = PlayList::of(tab);
     let shown = if plain {
-        settings.play_columns
+        *settings.columns_of(list)
     } else {
         crate::state::PlayColumns::default()
     };
@@ -291,12 +291,10 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let offers_sim = solve_kind != Some(AnalysisKind::Endgame);
     let sim_shown = sim.running || sim.ended.is_some();
     // A sim's own columns: each play's iterations, and its plies'.
-    let show_iterations = plain && simulated && settings.show_iterations;
+    let show_iterations = plain && simulated && shown.iterations;
     // A BU column: the blended utility the sim ranks by, when it has one.
-    let show_utility = plain
-        && settings.show_utility
-        && !playing
-        && choices.iter().any(|choice| choice.utility.is_some());
+    let show_utility =
+        plain && shown.utility && !playing && choices.iter().any(|choice| choice.utility.is_some());
     let num_plies = if plain && simulated {
         choices
             .iter()
@@ -356,7 +354,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
             PlayColumn::Leave => shown.leave,
             PlayColumn::LeaveValue => show_parts && shown.leave_value,
             PlayColumn::Pat => show_parts && shown.pat,
-            PlayColumn::RawEquity => show_raw,
+            PlayColumn::RawEquity => plain && show_raw && shown.raw_equity,
             PlayColumn::Equity => !playing && shown.equity,
             PlayColumn::Win => simulated && shown.win,
             PlayColumn::Utility => show_utility,
@@ -393,6 +391,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                             // i18n: P1S: Ply 1's average Score, {ply} the ply after the play (1, the reply); at most ~4 characters. {whose} is whose turn it is, "The opponent's next turn".
                             ColumnHeading {
                                 column,
+                                list,
                                 columns: columns.clone(),
                                 menu: column_menu,
                                 class: "num col-ply ply-owner-{ply_owner(ply, mover)}",
@@ -405,6 +404,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                             // i18n: P1B: Ply 1's Bingo percentage, {ply} the ply after the play (1, the reply); at most ~4 characters.
                             ColumnHeading {
                                 column,
+                                list,
                                 columns: columns.clone(),
                                 menu: column_menu,
                                 class: "num col-ply ply-owner-{ply_owner(ply, mover)}",
@@ -453,6 +453,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         rsx! {
             ColumnHeading {
                 column,
+                list,
                 columns,
                 menu: column_menu,
                 class,
@@ -932,6 +933,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 // with their bonuses.
                                 let bonus_count = if moves_tab || tab == EngineTab::Sim { state.bonus_count(&choice.mv.ucgi) } else { 0 };
                                 let can_bonus = moves_tab && plain && bonus_points > 0 && state.can_mark_bonus(&choice.mv);
+                                // The play selected has the rule's chip, as the
+                                // history's does, which adds a bonus.
+                                let adds_bonus = can_bonus && bonus_count == 0 && current == Some(index);
                                 let bonus = (bonus_count * bonus_points) as i32;
                                 // A sim's equity counts the bonus already.
                                 let valuation = match choice.sim_equity {
@@ -1022,7 +1026,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                     },
                                     PlayColumn::Play => rsx! {
                                         td { class: if own_dot { "mono play-cell own-dot" } else { "mono play-cell" },
-                                            div { class: if bonus_count > 0 { "play-line with-bonus" } else { "play-line" },
+                                            div { class: if bonus_count > 0 || adds_bonus { "play-line with-bonus" } else { "play-line" },
                                                 if let Some(rank) = &rank {
                                                     span { class: "rank muted small", "{rank}" }
                                                 }
@@ -1047,6 +1051,15 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                 }
                                                 if bonus_count > 0 && bonus_points > 0 {
                                                     BonusBadge { total: bonus_count * bonus_points }
+                                                } else if adds_bonus {
+                                                    BonusAddChip {
+                                                        points: bonus_points,
+                                                        shown: true,
+                                                        onadd: {
+                                                            let ucgi = choice.mv.ucgi.clone();
+                                                            move |_| state.set_bonus_count(&ucgi, 1)
+                                                        },
+                                                    }
                                                 }
                                             }
                                         }
@@ -1498,7 +1511,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         }
         {status_strip}
         if let Some((x, y, column)) = *column_menu.read() {
-            ColumnMenu { x, y, column, columns: play_columns.clone(), onclose: move |()| column_menu.set(None) }
+            ColumnMenu { x, y, column, list, columns: play_columns.clone(), onclose: move |()| column_menu.set(None) }
         }
         if let Some((x, y)) = *menu.read() {
             PicksMenu {

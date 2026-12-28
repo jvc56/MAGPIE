@@ -471,10 +471,12 @@ ważą, co ruch otwiera lub blokuje na planszy, a pod koniec partii – przez
 korekty przedkońcówki. PAT jest domyślnie włączone dla słowników, które mają
 te tabele, na standardowej planszy. Kolumny to miejsce (#), ruch, jego punkty
 (Pkt), zostawka (Zost), wartość zostawki (Wart, z korektą puli, jeśli jest),
-korekta pozycyjna (Kor) i ocena (Oc). Punkty, Wart i Kor sumują się do Oc, z
-wyjątkiem korekt otwarcia lub przedkońcówki. Wart i Kor są widoczne także na
-karcie Symulacja oraz dla ruchów z księgi otwarć; są pomijane w partii z
-MAGPIE, która ukrywa oceny, oraz w końcówce, gdzie ich miejsce zajmuje korekta
+korekta pozycyjna (Kor), surowa ocena (Sur: punkty i własna wartość zostawki,
+bez korekty puli i korekty pozycyjnej) i ocena (Oc). Punkty, Wart i Kor
+sumują się do Oc, z wyjątkiem korekt otwarcia lub przedkońcówki. Karta
+Symulacja też może pokazać Wart, Kor i Sur, ale na początku je ukrywa; są
+pomijane w partii z MAGPIE, która ukrywa oceny, oraz w końcówce, gdzie ich
+miejsce zajmuje korekta
 końcówki. Kliknij nagłówek kolumny, aby sortować według niej, od najwyższych
 do najniższych wartości; kliknij ponownie, aby odwrócić kolejność.
 
@@ -482,15 +484,14 @@ do najniższych wartości; kliknij ponownie, aby odwrócić kolejność.
 pokazuje, gdzie trafi, a Escape przywraca ją na miejsce. Kliknij nagłówek
 prawym przyciskiem, aby przenieść kolumnę w lewo lub w prawo albo ją ukryć.
 Gdy nagłówek jest aktywny, ← i → przenoszą jego kolumnę, a Delete ją ukrywa.
-Listy Ruchy i Symulacja mają wspólną kolejność. Kolumnę ruchu można przenosić,
-ale jest zawsze widoczna, a kolumny półruchów symulacji przenoszą się i
-ukrywają razem. **Ukryte kolumny** pod listą mają przycisk dla każdej ukrytej
-kolumny, który pokazuje ją znowu tam, gdzie była; Sur (punkty i własna wartość
-zostawki, bez korekty puli i korekty pozycyjnej) jest tam na początku.
-**Przywróć kolumny**, widoczne po każdej zmianie, przywraca początkową
-kolejność i kolumny widoczne na początku. **Ustawienia ▸ Generowanie ruchów ▸
-Wyświetlane kolumny** też ma pole dla każdej kolumny i może osobno ukryć
-punkty (Pnpk) i szanse na skrabla (Pnsk) półruchów.
+Listy Ruchy i Symulacja mają wspólną kolejność, ale każda pokazuje własne
+kolumny. Kolumnę ruchu można przenosić, ale jest zawsze widoczna, a kolumny
+półruchów symulacji przenoszą się i ukrywają razem. **Wyświetlane kolumny**, w
+**Ustawienia ▸ Generowanie ruchów** dla listy Ruchy i w **Ustawienia ▸
+Symulacja** dla listy Symulacja, ma pole dla każdej kolumny, które pokazuje
+ukrytą znowu tam, gdzie była, i może osobno ukryć punkty (Pnpk) i szanse na
+skrabla (Pnsk) półruchów. **Przywróć kolumny**, widoczne tam po każdej zmianie,
+przywraca początkową kolejność i kolumny, które lista pokazywała na początku.
 
 - **Ruchy** ustala, ile ruchów jest wyświetlanych. Ustawienia ▸
   Generowanie ruchów mogą wyświetlać inną liczbę zależnie od liczby płytek
@@ -535,10 +536,11 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 **Czytanie tabeli**
 
 - **W%** i **Oc** to szansa ruchu na wygraną i jego średnia ocena z
-  rozegrań. Wyszarzone ± obok nich to margines błędu (jego poziom
-  ufności jest w Ustawienia ▸ Symulacja).
+  rozegrań. **Show the ± margins** (Ustawienia ▸ Symulacja,
+  na początku wyłączone) dodaje obok każdej wartości jej margines błędu, przy
+  ustawionym tam poziomie ufności.
 - **UŁ**, widoczna, gdy jest zaznaczona w **Wyświetlane kolumny**
-  (Ustawienia ▸ Generowanie ruchów), to użyteczność łączna ruchu w
+  (Ustawienia ▸ Symulacja), to użyteczność łączna ruchu w
   procentach.
 - **Sortuj ruchy według** (Ustawienia ▸ Symulacja) wyświetla je zamiast
   tego według szansy na wygraną lub oceny. Kliknięcie nagłówka kolumny
@@ -551,8 +553,9 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 - **Iter** to liczba iteracji, które dostał ruch.
 - **Półruchy.** Każdy półruch po ruchu (P1 to odpowiedź przeciwnika, P2
   Twój następny ruch itd.) ma średnie punkty i szansę na skrabla tego,
-  kto wtedy ma ruch. Kliknij ruch, aby je zobaczyć, albo pokaż je jako
-  kolumny (Ustawienia ▸ Symulacja).
+  kto wtedy ma ruch. Pierwsze dwa mają kolumny; Ustawienia ▸ Symulacja
+  ustalają, ile ich ma, albo pokazują wszystkie półruchy pod klikniętym
+  ruchem.
 - Mała kropka oznacza ruch faktycznie zagrany.
 
 **Ustawienia pod tabelą**

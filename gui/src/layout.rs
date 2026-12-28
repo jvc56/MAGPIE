@@ -7,6 +7,7 @@
 //! of one tab has no tab to show: it is dragged by its grip, and dropped
 //! on the middle of another box it joins that box's tabs.
 
+use crate::play_columns::PlayList;
 use crate::state::{AppState, Tab};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -199,35 +200,44 @@ fn sized(panel: PanelId, size: f64) -> Slot {
     }
 }
 
-/// The width the Engine panel needs for the Sim tab's default columns
-/// (#, Play, Sc, Lv, Eq, W%, and It and the plies' as the settings show
-/// them), at its text size and the column spacing, in pixels:
-/// assets/dock.js gives it that much before the history and the unseen
-/// tiles get more than their least, and keeps it before the board's last
-/// pixels. Measured from the table's widest usual figures: "10", "8H
-/// SNOWKED", "120", "EINRST", "+46.6 ±0.9", "75.94% ±1.20", "12.3k".
+/// The width the Engine panel needs for the columns the Moves and Sim lists
+/// show, whichever needs more, at its text size and the column spacing, in
+/// pixels: assets/dock.js gives it that much before the history and the
+/// unseen tiles get more than their least, and keeps it before the board's
+/// last pixels.
 pub fn engine_need(settings: &crate::state::Settings) -> u32 {
-    let margins = settings.shown_margin_confidence() > 0.0;
-    // The columns' text, at 100%: the rank, play, score and leave, the
-    // leave's value and PAT (Val, PAT, with their extra padding), equity
-    // and win %.
-    // Settings ▸ Move generation ▸ Columns shown: each hidden gives its
-    // room back.
-    let shown = settings.play_columns;
+    list_need(settings, PlayList::Moves).max(list_need(settings, PlayList::Sim))
+}
+
+/// The width one list's columns need. Measured from the table's widest
+/// usual figures: "10", "8H SNOWKED", "120", "EINRST", "+46.6 ±0.9",
+/// "75.94% ±1.20", "12.3k".
+fn list_need(settings: &crate::state::Settings, list: PlayList) -> u32 {
+    let shown = settings.columns_of(list);
+    let sim = list == PlayList::Sim;
+    let margins = sim && settings.shown_margin_confidence() > 0.0;
     // Some languages put a space before the percent sign.
     let win = if crate::i18n::percent("0").contains('\u{a0}') {
         56.0
     } else {
         52.0
     };
+    // The columns' text, at 100%: Val, PAT and Raw with their extra padding.
+    // Each hidden (Columns shown, in the settings) gives its room back.
     let widths = [
         (shown.rank, 15.0),
         (shown.score, 26.0),
         (shown.leave, 50.0),
         (shown.leave_value, 44.0),
         (shown.pat, 44.0),
+        (shown.raw_equity, 44.0),
         (shown.equity, if margins { 40.0 + 31.0 } else { 40.0 }),
-        (shown.win, if margins { win + 38.0 } else { win }),
+        (sim && shown.win, if margins { win + 38.0 } else { win }),
+        (
+            sim && shown.utility,
+            if margins { 40.0 + 31.0 } else { 40.0 },
+        ),
+        (sim && shown.iterations, 40.0),
     ];
     // The play's column always shows.
     let mut text = 92.0;
@@ -236,18 +246,8 @@ pub fn engine_need(settings: &crate::state::Settings) -> u32 {
         text += width;
         columns += 1.0;
     }
-    // Settings ▸ Move generation ▸ Raw equity column.
-    if settings.raw_equity_column {
-        text += 44.0;
-        columns += 1.0;
-    }
-    if settings.show_iterations {
-        text += 40.0;
-        columns += 1.0;
-    }
-    if !settings.plies_on_click {
+    if sim && !settings.plies_on_click {
         // Each ply's score and bingo columns, either hidden.
-        let shown = settings.play_columns;
         let per_ply = f64::from(u8::from(shown.ply_scores) + u8::from(shown.ply_bingos));
         let plies = f64::from(settings.show_plies);
         text += plies * per_ply * if margins { 70.0 } else { 40.0 };
@@ -1346,20 +1346,23 @@ mod tests {
     fn the_engine_needs_room_for_its_columns() {
         let mut settings = crate::state::Settings::default();
         let need = engine_need(&settings);
-        // With Val and PAT, which the engine reports while the bag has tiles.
+        // The Sim list's, with two plies in columns.
         assert!((500..=620).contains(&need), "{need}");
-        settings.raw_equity_column = true;
+        settings.sim_columns.raw_equity = true;
         assert!(engine_need(&settings) > need + 40);
-        settings.raw_equity_column = false;
+        settings.sim_columns.raw_equity = false;
         settings.engine_text_size = 150;
         assert!(engine_need(&settings) > need + 150);
         settings.engine_text_size = 100;
-        settings.plies_on_click = false;
-        assert!(engine_need(&settings) > need + 200);
+        settings.show_margins = true;
+        assert!(engine_need(&settings) > need + 150);
+        settings.show_margins = false;
+        // The plies under the play clicked give their room back, down to what
+        // the Moves list needs; and so does a column hidden there.
         settings.plies_on_click = true;
-        // Columns hidden give their room back.
-        settings.play_columns.leave_value = false;
-        settings.play_columns.pat = false;
-        assert!(engine_need(&settings) < need - 80);
+        let moves = engine_need(&settings);
+        assert!(moves < need - 100, "{moves}");
+        settings.moves_columns.pat = false;
+        assert!(engine_need(&settings) < moves);
     }
 }

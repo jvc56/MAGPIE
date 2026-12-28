@@ -9,11 +9,13 @@ use crate::game_analysis::SimPlan;
 use crate::layout::NotesPlace;
 use crate::notation::CoordinateStyle;
 use crate::output_format::OutputFile;
+use crate::play_columns::PlayList;
 use crate::review::AutoAnalyze;
 use crate::state::{
-    AppState, AutoSwitch, Dialog, PlyInfo, RlamcLevel, Settings, SettingsSection, SimSort, Theme,
-    TileOwner, BLANK_MARK_WIDTHS, COLUMN_SPACINGS, DEFAULT_COLUMN_SPACING, DEFAULT_REPORT_WIDTH,
-    PANEL_TEXT_SIZES, RACK_SIZES, REPORT_WIDTHS, RLAMC_LEVELS, TILE_TEXT_SIZES, UNSEEN_TEXT_SIZES,
+    AppState, AutoSwitch, Dialog, PlayColumns, PlyInfo, RlamcLevel, Settings, SettingsSection,
+    SimSort, Theme, TileOwner, BLANK_MARK_WIDTHS, COLUMN_SPACINGS, DEFAULT_COLUMN_SPACING,
+    DEFAULT_REPORT_WIDTH, PANEL_TEXT_SIZES, RACK_SIZES, REPORT_WIDTHS, RLAMC_LEVELS,
+    TILE_TEXT_SIZES, UNSEEN_TEXT_SIZES,
 };
 use crate::tabs::EngineTab;
 use dioxus::prelude::*;
@@ -581,54 +583,84 @@ fn image_look_settings(
     }
 }
 
-/// Settings ▸ Move generation ▸ Columns shown: a box for each column of
-/// the Moves and Sim lists but the play's own, Raw, BU, It and the plies'
-/// among them. How many plies have columns is Settings ▸ Simulation's.
-fn play_columns_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
+/// Columns shown, in Settings ▸ Move generation for the Moves list and in
+/// Settings ▸ Simulation for the Sim list: a box for each of the list's
+/// columns but the play's own, and once they are other than they start, a
+/// button to put them back.
+fn play_columns_setting(
+    mut settings: Signal<Settings>,
+    current: &Settings,
+    list: PlayList,
+) -> Element {
     // A column's label, its title and the setting that shows it.
-    type ColumnField = fn(&mut Settings) -> &mut bool;
+    type ColumnField = fn(&mut PlayColumns) -> &mut bool;
     type Column = (&'static str, &'static str, ColumnField);
-    let columns: [Column; 12] = [
+    let mut columns: Vec<Column> = vec![
         // i18n: the rank column's heading: each play's place in the list
-        (trc!("column heading", "#"), tr!("Rank: each play's place in the list"), |settings| &mut settings.play_columns.rank),
+        (
+            trc!("column heading", "#"),
+            tr!("Rank: each play's place in the list"),
+            |shown| &mut shown.rank,
+        ),
         // i18n: short for Score
-        (trc!("column heading", "Sc"), trc!("noun", "Score"), |settings| &mut settings.play_columns.score),
+        (
+            trc!("column heading", "Sc"),
+            trc!("noun", "Score"),
+            |shown| &mut shown.score,
+        ),
         // i18n: short for Leave: the tiles the play keeps
-        (trc!("column heading", "Lv"), tr!("Leave: the tiles the play keeps"), |settings| &mut settings.play_columns.leave),
+        (
+            trc!("column heading", "Lv"),
+            tr!("Leave: the tiles the play keeps"),
+            |shown| &mut shown.leave,
+        ),
         // i18n: short for Leave value
-        (trc!("column heading", "Val"), tr!("Leave value: what the tiles kept are worth, with its pool shift, if any"), |settings| {
-            &mut settings.play_columns.leave_value
-        }),
+        (
+            trc!("column heading", "Val"),
+            tr!("Leave value: what the tiles kept are worth, with its pool shift, if any"),
+            |shown| &mut shown.leave_value,
+        ),
         // i18n: short for Positional Adjustment Term: what the play opens or blocks on the board
-        (trc!("column heading", "PAT"), tr!("PAT: the positional adjustment for what the play opens or blocks on the board"), |settings| {
-            &mut settings.play_columns.pat
-        }),
+        (
+            trc!("column heading", "PAT"),
+            tr!("PAT: the positional adjustment for what the play opens or blocks on the board"),
+            |shown| &mut shown.pat,
+        ),
         // i18n: Raw equity: the score plus the leave's own value
-        (trc!("column heading", "Raw"), tr!("Raw equity: each play's score and its leave's own value, without pool shift or PAT. Hidden at first"), |settings| {
-            &mut settings.raw_equity_column
-        }),
+        (
+            trc!("column heading", "Raw"),
+            tr!("Raw equity: the score and the leave's own value, without pool shift or PAT"),
+            |shown| &mut shown.raw_equity,
+        ),
         // i18n: short for Equity
-        (trc!("column heading", "Eq"), tr!("Equity: the play's score and leave value, with PAT; a sim's own, once it has one"), |settings| {
-            &mut settings.play_columns.equity
-        }),
-        // i18n: short for Win percentage
-        (trc!("column heading", "W%"), tr!("Win percentage, from a sim"), |settings| &mut settings.play_columns.win),
-        // i18n: short for Blended Utility: win % blended with spread
-        (trc!("column heading", "BU"), tr!("Blended utility: win % blended with spread, which a sim ranks the plays by. Hidden at first"), |settings| {
-            &mut settings.show_utility
-        }),
-        // i18n: short for Iterations: how many rollouts each play got
-        (trc!("column heading", "It"), tr!("Iterations: how many rollouts each play got in a sim"), |settings| &mut settings.show_iterations),
-        // i18n: Ply n's mean Score, standing for the columns P1S, P2S, … (P for ply, S for score)
-        (trc!("column heading", "PnS"), tr!("Each ply's mean score in a sim (P1S, P2S, …), for as many plies as Settings ▸ Simulation shows"), |settings| {
-            &mut settings.play_columns.ply_scores
-        }),
-        // i18n: Ply n's Bingo chance, standing for the columns P1B, P2B, … (P for ply, B for bingo)
-        (trc!("column heading", "PnB"), tr!("Each ply's bingo chance in a sim (P1B, P2B, …), for as many plies as Settings ▸ Simulation shows"), |settings| {
-            &mut settings.play_columns.ply_bingos
-        }),
+        (
+            trc!("column heading", "Eq"),
+            tr!("Equity: the play's score and leave value, with PAT; a sim's own, once it has one"),
+            |shown| &mut shown.equity,
+        ),
     ];
-    let mut snapshot = current.clone();
+    if list == PlayList::Sim {
+        columns.extend([
+            // i18n: short for Win percentage
+            (trc!("column heading", "W%"), tr!("Win percentage, from a sim"), |shown| &mut shown.win),
+            // i18n: short for Blended Utility: win % blended with spread
+            (trc!("column heading", "BU"), tr!("Blended utility: win % blended with spread, which a sim ranks the plays by. Hidden at first"), |shown| {
+                &mut shown.utility
+            }),
+            // i18n: short for Iterations: how many rollouts each play got
+            (trc!("column heading", "It"), tr!("Iterations: how many rollouts each play got in a sim"), |shown| &mut shown.iterations),
+            // i18n: Ply n's mean Score, standing for the columns P1S, P2S, … (P for ply, S for score)
+            (trc!("column heading", "PnS"), tr!("Each ply's mean score in a sim (P1S, P2S, …), for as many plies as Settings ▸ Simulation shows"), |shown| {
+                &mut shown.ply_scores
+            }),
+            // i18n: Ply n's Bingo chance, standing for the columns P1B, P2B, … (P for ply, B for bingo)
+            (trc!("column heading", "PnB"), tr!("Each ply's bingo chance in a sim (P1B, P2B, …), for as many plies as Settings ▸ Simulation shows"), |shown| {
+                &mut shown.ply_bingos
+            }),
+        ] as [Column; 5]);
+    }
+    let mut snapshot = *current.columns_of(list);
+    let changed = current.play_columns_changed(list);
     let rows: Vec<(usize, &str, &str, ColumnField, bool)> = columns
         .into_iter()
         .enumerate()
@@ -638,7 +670,10 @@ fn play_columns_setting(mut settings: Signal<Settings>, current: &Settings) -> E
         div { class: "setting-row column-choices",
             span {
                 class: "setting-label",
-                title: tr!("The columns the Moves and Sim lists show, beside each play. How many plies have columns is in Settings ▸ Simulation"),
+                title: match list {
+                    PlayList::Moves => tr!("The columns the Moves list shows beside each play. Right-click a heading in the list to hide its column, or drag it to move it"),
+                    PlayList::Sim => tr!("The columns the Sim list shows beside each play. Right-click a heading in the list to hide its column, or drag it to move it"),
+                },
                 {tr!("Columns shown:")}
             }
             div { class: "column-checks", role: "group", "aria-label": tr!("Columns shown"),
@@ -647,9 +682,18 @@ fn play_columns_setting(mut settings: Signal<Settings>, current: &Settings) -> E
                         input {
                             r#type: "checkbox",
                             checked,
-                            onchange: move |event| *field(&mut settings.write()) = event.checked(),
+                            onchange: move |event| *field(settings.write().columns_of_mut(list)) = event.checked(),
                         }
                         "{label}"
+                    }
+                }
+                if changed {
+                    button {
+                        class: "quiet reset-columns",
+                        r#type: "button",
+                        title: tr!("Put back the columns this list shows at first, and the first order of the columns, which the Moves and Sim lists share"),
+                        onclick: move |_| settings.write().reset_play_columns(list),
+                        {tr!("Reset columns")}
                     }
                 }
             }
@@ -854,7 +898,7 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
         SettingsSection::MoveGeneration => rsx! {
             {num_plays_setting(settings, &current)}
             {threat_count_setting(settings, &current, None)}
-            {play_columns_setting(settings, &current)}
+            {play_columns_setting(settings, &current, PlayList::Moves)}
         },
         SettingsSection::Simulation => rsx! {
             CheckSetting {
@@ -866,6 +910,7 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
             {sim_method_setting(settings, &current)}
             {plies_setting(settings, &current)}
             {sim_time_setting(settings, &current)}
+            {play_columns_setting(settings, &current, PlayList::Sim)}
             {sim_more_settings(settings, &current)}
         },
         SettingsSection::Rlamc => rlamc_settings(settings, &current),
@@ -2348,9 +2393,6 @@ pub fn TabSettings(tab: EngineTab) -> Element {
     rsx! {
         div { class: "setting-chips", role: "group", "aria-label": tr!("{section} settings", section = section.name()),
             {chips}
-            if matches!(tab, EngineTab::Moves | EngineTab::Sim) {
-                crate::play_columns::HiddenColumns { tab }
-            }
             span { class: "chips-end",
                 button {
                     class: "more-settings",
@@ -3276,7 +3318,7 @@ fn sim_more_settings(mut settings: Signal<Settings>, current: &Settings) -> Elem
         }
         NumberSetting {
             label: tr!("Plies shown in the table"),
-            title: tr!("How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of that play. Settings ▸ Move generation ▸ Columns shown hides either column, and BU and It"),
+            title: tr!("How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of that play. Columns shown hides either column"),
             value: current.show_plies as f64,
             min: 0.0,
             max: 10.0,

@@ -486,11 +486,12 @@ la fin de la partie, par des ajustements d'avant-fin de partie. L'ajustement
 positionnel est activé par défaut pour les dictionnaires qui ont ces tables,
 sur la grille standard. Les colonnes sont le rang (N°), le coup, son score
 (Pts), son reliquat (Rel), la valeur du reliquat (Val, avec son ajustement aux
-lettres non vues, s'il y en a un), l'ajustement positionnel (AjP) et son
-équité (Éq). Le score, Val et AjP s'additionnent pour donner Éq, à l'exception
-de tout ajustement d'ouverture ou d'avant-fin de partie. Val et AjP
-s'affichent aussi dans l'onglet Simulation, et pour les coups de la
-bibliothèque d'ouvertures ; ils sont omis dans une partie contre MAGPIE, qui
+lettres non vues, s'il y en a un), l'ajustement positionnel (AjP), son équité
+brute (Brut : le score et la valeur propre du reliquat, sans ajustement aux
+lettres non vues ni AjP) et son équité (Éq). Le score, Val et AjP
+s'additionnent pour donner Éq, à l'exception de tout ajustement d'ouverture ou
+d'avant-fin de partie. L'onglet Simulation peut aussi afficher Val, AjP et
+Brut, qu'il masque au départ ; ils sont omis dans une partie contre MAGPIE, qui
 masque les équités, et en fin de partie, où l'ajustement de fin de partie
 prend leur place. Cliquez sur l'en-tête d'une colonne pour trier selon elle,
 de la plus haute à la plus basse valeur ; cliquez de nouveau pour inverser
@@ -500,17 +501,16 @@ l'ordre.
 une ligne montre où elle ira, et Échap la remet en place. Faites un clic droit
 sur un en-tête pour déplacer sa colonne à gauche ou à droite, ou pour la
 masquer. Quand un en-tête a le focus, ← et → déplacent sa colonne et Suppr la
-masque. Les listes Coups et Simulation partagent le même ordre. La colonne du
-coup peut se déplacer mais s'affiche toujours, et les colonnes des coups
-d'anticipation d'une simulation se déplacent et se masquent ensemble.
-**Colonnes masquées**, sous la liste, a un bouton pour chaque colonne masquée,
-qui la réaffiche où elle était ; Brut (le score et la valeur propre du
-reliquat, sans ajustement aux lettres non vues ni AjP) s'y trouve au départ.
-**Réinitialiser les colonnes**, présent dès que vous changez quelque chose,
-rétablit l'ordre initial et les colonnes affichées au départ. **Paramètres ▸
-Génération des coups ▸ Colonnes affichées** a aussi une case pour chaque
-colonne, et peut masquer séparément les scores (CnP) et les probabilités de
-scrabble (CnS) des coups d'anticipation.
+masque. Les listes Coups et Simulation partagent le même ordre, mais chacune
+affiche ses propres colonnes. La colonne du coup peut se déplacer mais
+s'affiche toujours, et les colonnes des coups d'anticipation d'une simulation
+se déplacent et se masquent ensemble. **Colonnes affichées**, dans **Paramètres ▸
+Génération des coups** pour la liste Coups et dans **Paramètres ▸ Simulation**
+pour la liste Simulation, a une case pour chaque colonne, qui réaffiche une
+colonne masquée où elle était, et peut masquer séparément les scores (CnP) et
+les probabilités de scrabble (CnS) des coups d'anticipation. **Réinitialiser les
+colonnes**, présent dès que vous changez quelque chose, rétablit l'ordre initial
+et les colonnes que la liste affichait au départ.
 
 - **Coups** règle le nombre de coups listés. Paramètres ▸ Génération des coups
   peut en lister un nombre différent selon le nombre de lettres dans le sac.
@@ -552,10 +552,11 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 **Lire le tableau**
 
 - **%V** et **Éq** sont la probabilité de victoire et l'équité moyenne du coup sur
-  ses parties simulées. Le ± discret à côté est la marge d'erreur (son niveau de
-  confiance se règle dans Paramètres ▸ Simulation).
+  ses parties simulées. **Show the ± margins** (Paramètres ▸ Simulation,
+  désactivé au départ) met à côté de chacun sa marge d'erreur, au niveau de
+  confiance réglé au même endroit.
 - **UC**, affiché quand il est coché dans **Colonnes affichées** (Paramètres ▸
-  Génération des coups), est l'utilité combinée du coup, en pourcentage.
+  Simulation), est l'utilité combinée du coup, en pourcentage.
 - **Trier les coups par** (Paramètres ▸ Simulation) les liste plutôt par % de
   victoire ou par équité. Cliquer sur l'en-tête d'une colonne trie selon cette
   colonne.
@@ -566,8 +567,9 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 - **Itér** est le nombre d'itérations que le coup a reçues.
 - **Coups d'anticipation.** Chaque coup d'anticipation après le coup (C1 est la
   réponse de l'adversaire, C2 votre coup suivant, et ainsi de suite) a le score
-  moyen et la probabilité de scrabble de celui qui joue alors. Cliquez sur un coup
-  pour les voir, ou affichez-les en colonnes (Paramètres ▸ Simulation).
+  moyen et la probabilité de scrabble de celui qui joue alors. Les deux premiers
+  ont des colonnes ; Paramètres ▸ Simulation règle combien en ont, ou les affiche
+  tous sous le coup sur lequel vous cliquez.
 - Un petit point marque le coup réellement joué.
 
 **Réglages sous le tableau**

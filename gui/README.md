@@ -454,7 +454,8 @@ then says how many are selected ("2 selected") and offers what can be done with 
 play selected, Commit; in Moves, Endgame and PEG, Sim (a new sim of just
 those plays) and Clear, and in Moves Remove (or Delete); only the move
 list removes plays, and only it gives a play a challenge bonus: under a
-bonus rule, with one play selected, right-clicking it opens a menu headed
+bonus rule, the play selected has a faint +5 beside it, as in the history,
+which a click adds; and with one play selected, right-clicking it opens a menu headed
 by Challenge bonus, − +5 +; it stays open while it changes, and it sets
 the bonus the play is committed with (the − and + keys step it too). A
 turn lost to a double challenge is recorded after the play is made, in the
@@ -470,13 +471,16 @@ Blended utility: win % weight, spread weight and spread scale; 1, 0.5 and
 100 points at first, as the command line's -uwin, -uspread and
 -uspreadscale; a spread weight of 0 ranks by win % alone). Settings ▸
 Simulation ▸ Order the plays by orders them by win % or equity instead,
-and BU in Settings ▸ Move generation ▸ Columns shown (off at first) adds
-it as a column, a percentage with its margin. Columns shown has every
+and BU in Settings ▸ Simulation ▸ Columns shown (off at first) adds
+it as a column, a percentage. Columns shown has every
 column of the Sim list but the play's: It, and each ply's score (PnS)
-and bingo chance (PnB), which it hides apart, among them. A heading
+and bingo chance (PnB), which it hides apart, among them; Val, PAT and Raw
+are hidden at first. The Moves list has a Columns shown of its own, in
+Settings ▸ Move generation, with them all shown. A heading
 dragged (assets/column-drag.js) or its right-click menu moves a column of
-the Moves and Sim lists, which share one order, or hides it; the hidden
-ones are listed under the lists, to show again (src/play_columns.rs).
+the Moves and Sim lists, which share one order, or hides it; Columns shown
+shows it again (src/play_columns.rs). A sim's figures show their ± margins
+of error with Settings ▸ Simulation ▸ Show the ± margins, off at first.
 Under the Sim tab, the plays picked have a bar whose Sim to button
 sims the plays selected on to the iterations a play Settings ▸ Simulation
 ▸ Sim selected plays to says (10,000), taking them in turn; when one of
@@ -492,11 +496,10 @@ status strip then has Simulate instead, which runs a sim of the position as
 any other (the command line's `-sbook false`); a sim of selected plays never
 uses the book.
 A sim's table shows each play's iterations (Settings ▸ Simulation
-can hide them), and two columns for each of its first plies (Show plies,
-under the statistics: 2 at first, 0 for none), once Settings ▸ Simulation
-shows them in columns: the mean score and bingo
-chance of whoever moves then (the bingo chance to a tenth of a percent). At first it shows every
-ply under the play clicked instead, in a grid of a column a ply, each as wide, so
+can hide them), and two columns for each of its first plies (Plies shown,
+under the table: 2 at first, 0 for none): the mean score and bingo
+chance of whoever moves then (the bingo chance to a tenth of a percent). Settings ▸ Simulation ▸
+Plies' statistics shows every ply under the play clicked instead, in a grid of a column a ply, each as wide, so
 the plies line up from play to play, with their decimal points in a
 column; several plays' plies can be open at once, and choosing the play
 shown again closes its own. A ply's heading, P1, P2, …, is in the color of

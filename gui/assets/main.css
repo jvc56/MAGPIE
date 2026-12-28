@@ -2635,14 +2635,6 @@ td.ply {
   color: var(--owner-1-text);
 }
 
-/* The Moves and Sim lists' hidden columns, each a click from showing. */
-.hidden-columns {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
 .menu-list.column-menu {
   min-width: 180px;
 }
@@ -2651,7 +2643,7 @@ td.ply {
   opacity: 0.45;
 }
 
-.setting-chips .reset-columns {
+.column-checks .reset-columns {
   min-height: 26px;
   font-size: 12px;
 }

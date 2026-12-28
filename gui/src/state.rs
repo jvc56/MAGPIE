@@ -624,12 +624,13 @@ pub enum HistoryGrades {
     Off,
 }
 
-/// The columns of the Moves and Sim lists that Settings ▸ Move generation
-/// can hide, each shown at first: the rank (#), score (Sc), leave (Lv),
-/// leave value (Val), PAT, equity (Eq), win % (W%), and each ply's mean
-/// score (PnS) and bingo chance (PnB). The play itself always shows; Raw,
-/// BU and It have settings of their own, which that setting shows too,
-/// and Plies shown says how many plies have columns.
+/// Which columns a list of plays shows, the Moves list's or the Sim list's
+/// (play_columns.rs): the rank (#), score (Sc), leave (Lv), leave value
+/// (Val), PAT, raw equity (Raw: the score and the leave's own value, without
+/// pool shift or PAT) and equity (Eq); and of a sim, win % (W%), blended
+/// utility (BU), iterations (It), and each ply's mean score (PnS) and bingo
+/// chance (PnB), for as many plies as Plies shown says. The play itself
+/// always shows.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PlayColumns {
@@ -638,8 +639,11 @@ pub struct PlayColumns {
     pub leave: bool,
     pub leave_value: bool,
     pub pat: bool,
+    pub raw_equity: bool,
     pub equity: bool,
     pub win: bool,
+    pub utility: bool,
+    pub iterations: bool,
     pub ply_scores: bool,
     pub ply_bingos: bool,
 }
@@ -652,10 +656,32 @@ impl Default for PlayColumns {
             leave: true,
             leave_value: true,
             pat: true,
+            raw_equity: true,
             equity: true,
             win: true,
+            utility: false,
+            iterations: true,
             ply_scores: true,
             ply_bingos: true,
+        }
+    }
+}
+
+impl PlayColumns {
+    /// The Sim list's at first: without the parts of the static equity,
+    /// which leave its results the room.
+    pub fn sim_default() -> Self {
+        PlayColumns::default().without_parts()
+    }
+
+    /// These columns without the parts of the static equity: Val, PAT and
+    /// Raw.
+    fn without_parts(self) -> Self {
+        PlayColumns {
+            leave_value: false,
+            pat: false,
+            raw_equity: false,
+            ..self
         }
     }
 }
@@ -884,13 +910,22 @@ pub struct Settings {
     /// How wide a report (a Summary tab, a player's report) is, in
     /// pixels: wider only where a table needs more to show all it holds.
     pub report_width: u32,
-    /// Whether the Moves and Sim lists show each play's raw equity: its
-    /// score and its leave's own value, without pool shift or PAT.
-    pub raw_equity_column: bool,
-    /// Which of the Moves and Sim lists' usual columns show.
-    pub play_columns: PlayColumns,
-    /// Those lists' columns in the user's order (play_columns.rs, whose
-    /// `play_column_order()` has every column).
+    /// Which columns the Moves list shows, and which the Sim list does.
+    pub moves_columns: PlayColumns,
+    pub sim_columns: PlayColumns,
+    /// The columns both lists showed before each had its own, and the
+    /// switches for Raw, BU and It then: read to bring older settings up to
+    /// date.
+    #[serde(skip_serializing)]
+    pub play_columns: Option<PlayColumns>,
+    #[serde(skip_serializing)]
+    pub raw_equity_column: Option<bool>,
+    #[serde(skip_serializing)]
+    pub show_utility: Option<bool>,
+    #[serde(skip_serializing)]
+    pub show_iterations: Option<bool>,
+    /// Those lists' columns in the user's order, one for both
+    /// (play_columns.rs, whose `play_column_order()` has every column).
     pub play_column_order: Vec<crate::play_columns::PlayColumn>,
     /// Whether the history shows each play's rack under it.
     pub history_racks: bool,
@@ -996,8 +1031,6 @@ pub struct Settings {
     pub utility_spread_scale: f64,
     /// What the Sim tab orders its plays by at first.
     pub sim_sort: SimSort,
-    /// A BU column in the Sim tab: each play's blended utility.
-    pub show_utility: bool,
     /// Whether a sim keeps its plays' heat maps (-useheatmap), which cost
     /// it about 2% of its speed; and whether the board shows the selected
     /// play's (heat_map.rs).
@@ -1007,11 +1040,6 @@ pub struct Settings {
     pub heat_ply: u32,
     /// Whether the board's heat map counts only bingos.
     pub heat_bingos: bool,
-    /// Whether the plays' table shows each play's iterations in a sim; and
-    /// how many of a sim's plies it shows, two columns each: the mean score
-    /// and bingo chance of whoever moves then (0: none). Saved settings from
-    /// when this was on or off read as 2 or 0.
-    pub show_iterations: bool,
     /// The confidence of the margins of error a sim's win %, equity and
     /// plies show beside them, in percent; 0 shows none.
     pub margin_confidence: f64,
@@ -1020,6 +1048,9 @@ pub struct Settings {
     /// Whether an endgame's table has the Line column, each line's moves
     /// in columns; off, clicking a play shows its line under it.
     pub show_endgame_line: bool,
+    /// How many of a sim's plies the plays' table shows, two columns each:
+    /// the mean score and bingo chance of whoever moves then (0: none).
+    /// Saved settings from when this was on or off read as 2 or 0.
     #[serde(deserialize_with = "plies_shown")]
     pub show_plies: u32,
     /// Whether a sim's plies show under the play shown, on clicking it,
@@ -1236,7 +1267,7 @@ impl AutoSwitch {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 23;
+pub const SETTINGS_VERSION: u32 = 24;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -1433,6 +1464,24 @@ impl Settings {
             if self.magpie_own_search {
                 self.magpie_rlamc = AutoSwitch::On;
             }
+        }
+        // The Moves and Sim lists shared their columns: each has its own
+        // now, the Moves list's with Raw, which was hidden at first, and the
+        // Sim list's without Val, PAT and Raw. A sim's plies show in columns,
+        // and its margins of error don't show.
+        if self.version < 24 {
+            let shared = self.play_columns.take().unwrap_or_default();
+            let shared = PlayColumns {
+                raw_equity: true,
+                utility: self.show_utility.take().unwrap_or(shared.utility),
+                iterations: self.show_iterations.take().unwrap_or(shared.iterations),
+                ..shared
+            };
+            self.raw_equity_column = None;
+            self.moves_columns = shared;
+            self.sim_columns = shared.without_parts();
+            self.plies_on_click = false;
+            self.show_margins = false;
         }
         self.version = SETTINGS_VERSION;
         self
@@ -1680,8 +1729,12 @@ impl Default for Settings {
             layout: crate::layout::Layout::default(),
             column_spacing: DEFAULT_COLUMN_SPACING,
             report_width: DEFAULT_REPORT_WIDTH,
-            raw_equity_column: false,
-            play_columns: PlayColumns::default(),
+            moves_columns: PlayColumns::default(),
+            sim_columns: PlayColumns::sim_default(),
+            play_columns: None,
+            raw_equity_column: None,
+            show_utility: None,
+            show_iterations: None,
             play_column_order: crate::play_columns::PlayColumn::ALL.to_vec(),
             history_racks: false,
             magpie_racks: false,
@@ -1736,13 +1789,11 @@ impl Default for Settings {
             utility_spread_weight: 0.5,
             utility_spread_scale: 100.0,
             sim_sort: SimSort::Utility,
-            show_utility: false,
-            show_iterations: true,
             margin_confidence: 95.0,
-            show_margins: true,
+            show_margins: false,
             show_endgame_line: false,
             show_plies: 2,
-            plies_on_click: true,
+            plies_on_click: false,
             sim_to_iterations: DEFAULT_SIM_TO,
             sim_rlamc: false,
             sim_method: SimPlan::Mc,
@@ -5284,6 +5335,49 @@ mod tests {
         assert_eq!(settings.magpie_search.method, SimPlan::McThenRlamc);
         assert_eq!(settings.magpie_rlamc, AutoSwitch::On);
         assert_eq!(settings.magpie_turn_search(), before);
+    }
+
+    /// Version 24: the columns the Moves and Sim lists shared become each
+    /// one's own, those hidden still hidden, and the Sim list loses the parts
+    /// of the static equity.
+    #[test]
+    fn shared_columns_become_each_lists_own() {
+        let old = r#"{"version": 23, "playColumns": {"rank": false, "pat": false},
+            "rawEquityColumn": false, "showUtility": true, "showIterations": false,
+            "pliesOnClick": true, "showMargins": true}"#;
+        let settings = serde_json::from_str::<Settings>(old).unwrap().upgraded();
+        let moves = PlayColumns {
+            rank: false,
+            pat: false,
+            raw_equity: true,
+            utility: true,
+            iterations: false,
+            ..PlayColumns::default()
+        };
+        assert_eq!(settings.moves_columns, moves);
+        assert_eq!(
+            settings.sim_columns,
+            PlayColumns {
+                leave_value: false,
+                raw_equity: false,
+                ..moves
+            }
+        );
+        assert!(!settings.plies_on_click && !settings.show_margins);
+        // Settings that never changed them have the defaults, and a choice
+        // made since stays through a save.
+        let plain = serde_json::from_str::<Settings>(r#"{"version": 23}"#)
+            .unwrap()
+            .upgraded();
+        assert_eq!(plain.moves_columns, PlayColumns::default());
+        assert_eq!(plain.sim_columns, PlayColumns::sim_default());
+        let mut chosen = Settings::default();
+        chosen.sim_columns.pat = true;
+        chosen.plies_on_click = true;
+        chosen.show_margins = true;
+        let saved = serde_json::to_string(&chosen).unwrap();
+        let read = serde_json::from_str::<Settings>(&saved).unwrap().upgraded();
+        assert_eq!(read, chosen);
     }
 
     #[test]

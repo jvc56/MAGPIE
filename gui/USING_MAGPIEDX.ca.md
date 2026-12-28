@@ -495,10 +495,12 @@ a prop del final de la partida, pels ajustos de prefinal. PAT està activat per
 defecte per als diccionaris que tenen les taules, al tauler estàndard. Les
 columnes són la posició (#), la jugada, la seva puntuació (Pts), el seu
 romanent (Rom), el valor del romanent (VRom, amb el seu ajust per les fitxes
-no vistes, si n'hi ha), l'ajust posicional (AjP) i la seva valoració (Val). La
-puntuació, VRom i AjP sumen Val, excepte qualsevol ajust d'obertura o de
-prefinal. VRom i AjP també es mostren a la pestanya Simulació, i per a les
-jugades del llibre d'obertures; s'ometen en una partida contra MAGPIE, que
+no vistes, si n'hi ha), l'ajust posicional (AjP), la seva valoració bruta
+(Brut: la puntuació i el valor propi del romanent, sense ajust per les fitxes
+no vistes ni AjP) i la seva valoració (Val). La puntuació, VRom i AjP sumen
+Val, excepte qualsevol ajust d'obertura o de prefinal. La pestanya Simulació
+també pot mostrar VRom, AjP i Brut, que amaga al principi; s'ometen en una
+partida contra MAGPIE, que
 amaga les valoracions, i al final, on l'ajust de final n'ocupa el lloc. Fes
 clic a la capçalera d'una columna per ordenar per aquella columna, de més alt
 a més baix; torna-hi a fer clic per invertir l'ordre.
@@ -507,16 +509,16 @@ a més baix; torna-hi a fer clic per invertir l'ordre.
 una línia mostra on anirà, i Escapada la torna al seu lloc. Fes clic dret en
 una capçalera per moure'n la columna a l'esquerra o a la dreta, o per
 amagar-la. Amb el focus en una capçalera, ← i → en mouen la columna i Suprimir
-l'amaga. Les llistes Jugades i Simulació comparteixen l'ordre. La columna de
-la jugada es pot moure però sempre es mostra, i les columnes de torns d'una
-simulació es mouen i s'amaguen juntes. **Columnes amagades**, sota la llista,
-té un botó per a cada columna amagada, que la torna a mostrar on era; Brut (la
-puntuació i el valor propi del romanent, sense ajust per les fitxes no vistes
-ni AjP) hi és d'entrada. **Restableix les columnes**, que apareix quan canvies
-alguna cosa, recupera l'ordre inicial i les columnes que es mostraven al
-principi. **Configuració ▸ Generació de jugades ▸ Columnes visibles** també té
-una casella per a cada columna, i pot amagar per separat les puntuacions (TnP)
-i les probabilitats d'scrabble (TnS) dels torns.
+l'amaga. Les llistes Jugades i Simulació comparteixen l'ordre, però cadascuna
+mostra les seves columnes. La columna de la jugada es pot moure però sempre es
+mostra, i les columnes de torns d'una simulació es mouen i s'amaguen juntes.
+**Columnes visibles**, a **Configuració ▸ Generació de jugades** per a la llista
+Jugades i a **Configuració ▸ Simulació** per a la llista Simulació, té una
+casella per a cada columna, que torna a mostrar una columna amagada on era, i
+pot amagar per separat les puntuacions (TnP) i les probabilitats d'scrabble
+(TnS) dels torns. **Restableix les columnes**, que hi apareix quan canvies
+alguna cosa, recupera l'ordre inicial i les columnes que la llista mostrava al
+principi.
 
 - **Jugades** defineix quantes jugades es llisten. Configuració ▸
   Generació de jugades pot llistar-ne un nombre diferent segons quantes
@@ -563,11 +565,11 @@ la taula llista les jugades en aquest ordre.
 **Llegir la taula**
 
 - **%V** i **Val** són la probabilitat de victòria i la valoració mitjana
-  de la jugada en les seves partides simulades. El ± atenuat que hi ha al
-  costat és el marge d'error (el seu nivell de confiança és a
-  Configuració ▸ Simulació).
+  de la jugada en les seves partides simulades. **Show the ± margins**
+  (Configuració ▸ Simulació, desactivat al principi) posa al costat de cada
+  valor el seu marge d'error, amb el nivell de confiança que s'hi defineix.
 - **UC**, que es mostra quan està marcada a **Columnes visibles**
-  (Configuració ▸ Generació de jugades), és la utilitat combinada de la
+  (Configuració ▸ Simulació), és la utilitat combinada de la
   jugada, com a percentatge.
 - **Ordena les jugades per** (Configuració ▸ Simulació) les llista per %
   de victòria o per valoració. Fer clic a la capçalera d'una columna
@@ -581,8 +583,9 @@ la taula llista les jugades en aquest ordre.
 - **Torns.** Cada torn després de la jugada (T1 és la resposta del
   contrincant, T2 la teva jugada següent, i així successivament) té la
   puntuació mitjana i la probabilitat d'scrabble de qui juga en aquell
-  moment. Fes clic a una jugada per veure-les, o mostra-les com a
-  columnes (Configuració ▸ Simulació).
+  moment. Els dos primers tenen columnes; Configuració ▸ Simulació
+  defineix quants en tenen, o mostra tots els torns sota la jugada on facis
+  clic.
 - Un puntet marca la jugada que es va fer realment.
 
 **Paràmetres sota la taula**

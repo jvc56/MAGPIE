@@ -493,10 +493,12 @@ het einde van de partij met correcties voor het voor-eindspel. PAT staat
 standaard aan voor de woordenlijsten die de tabellen hebben, op het
 standaardbord. De kolommen zijn de rang (#), de zet, de score (Pt), de rest
 (Rest), de restwaarde (RW, met eventuele poolcorrectie), de positiecorrectie
-(Pos) en de waarde (Wrd). De score, RW en Pos tellen op tot Wrd, op een
-eventuele correctie voor de opening of het voor-eindspel na. RW en Pos staan
-ook in het tabblad Sim, en bij de zetten uit het openingsboek; ze ontbreken in
-een partij tegen MAGPIE, die de waarden verbergt, en in het eindspel, waar de
+(Pos), de ruwe waarde (Ruw: de score en de eigen waarde van de rest, zonder
+poolcorrectie of positiecorrectie) en de waarde (Wrd). De score, RW en Pos
+tellen op tot Wrd, op een eventuele correctie voor de opening of het
+voor-eindspel na. Het tabblad Sim kan RW, Pos en Ruw ook tonen, maar verbergt
+ze in het begin; ze ontbreken in een partij tegen MAGPIE, die de waarden
+verbergt, en in het eindspel, waar de
 eindspelcorrectie hun plaats inneemt. Klik op een kolomkop om erop te
 sorteren, van hoog naar laag; klik er nog eens op om de volgorde om te
 draaien.
@@ -505,16 +507,15 @@ draaien.
 verplaatsen: een lijn toont waar hij komt, en Escape zet hem terug. Rechtsklik
 op een kop om de kolom naar links of rechts te verplaatsen of te verbergen.
 Met de focus op een kop verplaatsen ← en → de kolom en verbergt Delete hem. De
-lijsten Zetten en Sim delen één volgorde. De kolom van de zet kan verplaatst
-worden maar is altijd te zien, en de beurtkolommen van een simulatie worden
-samen verplaatst en verborgen. **Verborgen kolommen**, onder de lijst, heeft
-een knop voor elke verborgen kolom, die hem weer toont waar hij stond; Ruw (de
-score en de eigen waarde van de rest, zonder poolcorrectie of
-positiecorrectie) staat daar in het begin. **Herstel kolommen**, te zien zodra
-je iets verandert, zet de eerste volgorde en de eerst getoonde kolommen terug.
-**Instellingen ▸ Zetgeneratie ▸ Getoonde kolommen** heeft ook een vakje voor
-elke kolom, en kan de scores (BnP) en scrabblekansen (BnS) per beurt apart
-verbergen.
+lijsten Zetten en Sim delen één volgorde, maar elk toont zijn eigen kolommen.
+De kolom van de zet kan verplaatst worden maar is altijd te zien, en de
+beurtkolommen van een simulatie worden samen verplaatst en verborgen.
+**Getoonde kolommen**, in **Instellingen ▸ Zetgeneratie** voor de lijst Zetten en
+in **Instellingen ▸ Simulatie** voor de lijst Sim, heeft een vakje voor elke
+kolom, dat een verborgen kolom weer toont waar hij stond, en kan de scores
+(BnP) en scrabblekansen (BnS) per beurt apart verbergen. **Herstel kolommen**,
+daar te zien zodra je iets verandert, zet de eerste volgorde en de kolommen
+die de lijst eerst toonde terug.
 
 - **Zetten** bepaalt hoeveel zetten er getoond worden. Instellingen ▸
   Zetgeneratie kan een ander aantal tonen afhankelijk van hoeveel letters
@@ -560,10 +561,11 @@ zetten standaard in die volgorde.
 **De tabel lezen**
 
 - **W%** en **Wrd** zijn de winkans en de gemiddelde waarde van de zet over
-  zijn rollouts. De gedempte ± ernaast is de foutmarge (het
-  betrouwbaarheidsniveau ervan staat in Instellingen ▸ Simulatie).
+  zijn rollouts. **Show the ± margins** (Instellingen ▸ Simulatie,
+  in het begin uit) zet naast elk de foutmarge, met het
+  betrouwbaarheidsniveau dat daar is ingesteld.
 - **GW**, getoond als het is aangevinkt in **Getoonde kolommen**
-  (Instellingen ▸ Zetgeneratie), is de gecombineerde waarde van de zet, als
+  (Instellingen ▸ Simulatie), is de gecombineerde waarde van de zet, als
   percentage.
 - **Sorteer de zetten op** (Instellingen ▸ Simulatie) toont ze in plaats
   daarvan op winkans of waarde. Klik op een kolomkop om op die kolom te
@@ -576,8 +578,9 @@ zetten standaard in die volgorde.
 - **It** is het aantal iteraties dat de zet heeft gehad.
 - **Beurten.** Elke beurt na de zet (B1 is het antwoord van de
   tegenstander, B2 je volgende zet, enzovoort) heeft de gemiddelde score
-  en scrabblekans van wie dan aan de beurt is. Klik op een zet om ze te
-  zien, of toon ze als kolommen (Instellingen ▸ Simulatie).
+  en scrabblekans van wie dan aan de beurt is. De eerste twee
+  hebben kolommen; Instellingen ▸ Simulatie bepaalt hoeveel, of toont in
+  plaats daarvan elke beurt onder de zet waarop je klikt.
 - Een kleine stip markeert de zet die werkelijk is gelegd.
 
 **Instellingen onder de tabel**

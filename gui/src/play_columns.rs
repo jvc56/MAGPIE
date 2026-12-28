@@ -1,11 +1,37 @@
 //! The Moves and Sim lists' columns: their order, one for both lists, which
-//! a heading dragged or its right-click menu changes; which show; and the
-//! hidden ones, listed under the lists to show again.
+//! a heading dragged or its right-click menu changes; and which show, each
+//! list's own, which that menu and the settings change (Settings ▸ Move
+//! generation and Settings ▸ Simulation, Columns shown).
 
 use crate::state::{AppState, PlayColumns, Settings};
 use crate::tabs::EngineTab;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
+
+/// The list of plays whose columns are meant: each shows its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayList {
+    Moves,
+    Sim,
+}
+
+impl PlayList {
+    /// The list the Engine tab `tab` shows its plays in.
+    pub fn of(tab: EngineTab) -> PlayList {
+        match tab {
+            EngineTab::Sim => PlayList::Sim,
+            _ => PlayList::Moves,
+        }
+    }
+
+    /// The columns it shows at first.
+    fn default_columns(self) -> PlayColumns {
+        match self {
+            PlayList::Moves => PlayColumns::default(),
+            PlayList::Sim => PlayColumns::sim_default(),
+        }
+    }
+}
 
 /// A column of the Moves and Sim lists. A sim's plies, two columns each at
 /// most, are one here, and move together.
@@ -105,28 +131,6 @@ impl PlayColumn {
             PlayColumn::Plies => tr!("Ply scores and bingos"),
         }
     }
-
-    /// Whether only a sim's list has it.
-    fn sim_only(self) -> bool {
-        matches!(
-            self,
-            PlayColumn::Win | PlayColumn::Utility | PlayColumn::Iterations | PlayColumn::Plies
-        )
-    }
-
-    /// Whether a game against MAGPIE leaves it out, whatever the settings
-    /// say: it would tell how good a play is.
-    fn left_out_in_play(self) -> bool {
-        matches!(
-            self,
-            PlayColumn::Rank
-                | PlayColumn::LeaveValue
-                | PlayColumn::Pat
-                | PlayColumn::RawEquity
-                | PlayColumn::Equity
-                | PlayColumn::Utility
-        )
-    }
 }
 
 /// `saved` with every column once: one it lacks, as settings from before
@@ -170,82 +174,55 @@ impl Settings {
         }
     }
 
-    /// Whether a column shows, where the list has it.
-    pub fn play_column_shown(&self, column: PlayColumn) -> bool {
-        let shown = &self.play_columns;
-        match column {
-            PlayColumn::Rank => shown.rank,
-            PlayColumn::Play => true,
-            PlayColumn::Score => shown.score,
-            PlayColumn::Leave => shown.leave,
-            PlayColumn::LeaveValue => shown.leave_value,
-            PlayColumn::Pat => shown.pat,
-            PlayColumn::RawEquity => self.raw_equity_column,
-            PlayColumn::Equity => shown.equity,
-            PlayColumn::Win => shown.win,
-            PlayColumn::Utility => self.show_utility,
-            PlayColumn::Iterations => self.show_iterations,
-            PlayColumn::Plies => shown.ply_scores || shown.ply_bingos,
+    /// Which columns a list shows.
+    pub fn columns_of(&self, list: PlayList) -> &PlayColumns {
+        match list {
+            PlayList::Moves => &self.moves_columns,
+            PlayList::Sim => &self.sim_columns,
         }
     }
 
-    /// Shows a column or hides it; the play always shows.
-    pub fn show_play_column(&mut self, column: PlayColumn, on: bool) {
-        let shown = &mut self.play_columns;
-        match column {
-            PlayColumn::Rank => shown.rank = on,
-            PlayColumn::Play => {}
-            PlayColumn::Score => shown.score = on,
-            PlayColumn::Leave => shown.leave = on,
-            PlayColumn::LeaveValue => shown.leave_value = on,
-            PlayColumn::Pat => shown.pat = on,
-            PlayColumn::RawEquity => self.raw_equity_column = on,
-            PlayColumn::Equity => shown.equity = on,
-            PlayColumn::Win => shown.win = on,
-            PlayColumn::Utility => self.show_utility = on,
-            PlayColumn::Iterations => self.show_iterations = on,
-            PlayColumn::Plies => {
-                shown.ply_scores = on;
-                shown.ply_bingos = on;
-            }
+    pub fn columns_of_mut(&mut self, list: PlayList) -> &mut PlayColumns {
+        match list {
+            PlayList::Moves => &mut self.moves_columns,
+            PlayList::Sim => &mut self.sim_columns,
         }
     }
 
-    /// Puts the columns back as they start: their order, and which show.
-    pub fn reset_play_columns(&mut self) {
-        let start = Settings::default();
-        self.play_column_order = start.play_column_order;
-        self.play_columns = start.play_columns;
-        self.raw_equity_column = start.raw_equity_column;
-        self.show_utility = start.show_utility;
-        self.show_iterations = start.show_iterations;
+    /// Puts a list's columns back as they start: the ones it shows, and
+    /// the order it shares with the other list.
+    pub fn reset_play_columns(&mut self, list: PlayList) {
+        self.play_column_order = PlayColumn::ALL.to_vec();
+        *self.columns_of_mut(list) = list.default_columns();
     }
 
-    /// Whether the columns are other than they start.
-    fn play_columns_changed(&self) -> bool {
+    /// Whether a list's columns are other than they start.
+    pub fn play_columns_changed(&self, list: PlayList) -> bool {
         self.play_column_order() != PlayColumn::ALL
-            || self.play_columns != PlayColumns::default()
-            || {
-                let start = Settings::default();
-                self.raw_equity_column != start.raw_equity_column
-                    || self.show_utility != start.show_utility
-                    || self.show_iterations != start.show_iterations
-            }
+            || *self.columns_of(list) != list.default_columns()
     }
+}
 
-    /// The columns hidden that the list would show, a `sim`'s or not, in
-    /// order: not those a game against MAGPIE (`playing`) leaves out, nor the plies while
-    /// they show under a play clicked instead.
-    fn hidden_play_columns(&self, sim: bool, playing: bool) -> Vec<PlayColumn> {
-        self.play_column_order()
-            .into_iter()
-            .filter(|column| !self.play_column_shown(*column))
-            .filter(|column| sim || !column.sim_only())
-            .filter(|column| !playing || !column.left_out_in_play())
-            .filter(|column| {
-                *column != PlayColumn::Plies || (!self.plies_on_click && self.show_plies > 0)
-            })
-            .collect()
+impl PlayColumns {
+    /// Hides a column; the play always shows.
+    fn hide(&mut self, column: PlayColumn) {
+        match column {
+            PlayColumn::Rank => self.rank = false,
+            PlayColumn::Play => {}
+            PlayColumn::Score => self.score = false,
+            PlayColumn::Leave => self.leave = false,
+            PlayColumn::LeaveValue => self.leave_value = false,
+            PlayColumn::Pat => self.pat = false,
+            PlayColumn::RawEquity => self.raw_equity = false,
+            PlayColumn::Equity => self.equity = false,
+            PlayColumn::Win => self.win = false,
+            PlayColumn::Utility => self.utility = false,
+            PlayColumn::Iterations => self.iterations = false,
+            PlayColumn::Plies => {
+                self.ply_scores = false;
+                self.ply_bingos = false;
+            }
+        }
     }
 }
 
@@ -301,6 +278,7 @@ fn focus_heading(column: PlayColumn) {
 #[component]
 pub fn ColumnHeading(
     column: PlayColumn,
+    list: PlayList,
     /// The columns the list shows, in order.
     columns: Vec<PlayColumn>,
     menu: Signal<Option<(f64, f64, PlayColumn)>>,
@@ -350,7 +328,7 @@ pub fn ColumnHeading(
                     }
                     Key::Delete | Key::Backspace => {
                         if column != PlayColumn::Play {
-                            settings.write().show_play_column(column, false);
+                            settings.write().columns_of_mut(list).hide(column);
                             focus_heading(right.or(left).unwrap_or(PlayColumn::Play));
                         }
                     }
@@ -372,6 +350,7 @@ pub fn ColumnMenu(
     x: f64,
     y: f64,
     column: PlayColumn,
+    list: PlayList,
     columns: Vec<PlayColumn>,
     onclose: EventHandler<()>,
 ) -> Element {
@@ -427,74 +406,16 @@ pub fn ColumnMenu(
             if column != PlayColumn::Play {
                 button {
                     role: "menuitem",
+                    title: match list {
+                        PlayList::Moves => tr!("Settings ▸ Move generation ▸ Columns shown shows it again"),
+                        PlayList::Sim => tr!("Settings ▸ Simulation ▸ Columns shown shows it again"),
+                    },
                     onclick: move |_| {
                         onclose.call(());
-                        settings.write().show_play_column(column, false);
+                        settings.write().columns_of_mut(list).hide(column);
                     },
                     {tr!("Hide column")}
                 }
-            }
-        }
-    }
-}
-
-/// What the button that shows a hidden column is called aloud. The name must
-/// hold the text the button shows, for those who speak it to press it, so a
-/// label the column's name doesn't hold (BU, for blended utility) is said too.
-fn show_column_name(name: &str, label: &str) -> String {
-    let label_said = name
-        .split(' ')
-        .any(|word| word.to_lowercase() == label.to_lowercase());
-    if label_said {
-        // i18n: {column} is a column's name: Score, Equity…
-        tr!("Show the {column} column", column = name)
-    } else {
-        // i18n: {label} is a column's heading, as BU, and {column} its name in full, as "Blended utility".
-        tr!("Show the {label} column ({column})", label, column = name)
-    }
-}
-
-/// The columns hidden, in the settings under the Moves and Sim lists: a
-/// click shows one again, where it was. Then, once the columns are other
-/// than they start, a button to put them back.
-#[component]
-pub fn HiddenColumns(tab: EngineTab) -> Element {
-    let state = use_context::<AppState>();
-    let mut settings = state.settings;
-    let playing = state.session().is_some();
-    let sim = tab == EngineTab::Sim
-        || state
-            .choices
-            .read()
-            .iter()
-            .any(|choice| choice.win_pct.is_some());
-    let hidden = settings.read().hidden_play_columns(sim, playing);
-    let changed = settings.read().play_columns_changed();
-    rsx! {
-        if !hidden.is_empty() {
-            span { class: "hidden-columns", role: "group", "aria-label": tr!("Hidden columns"),
-                span { class: "muted small", {tr!("Hidden columns:")} }
-                for column in hidden {
-                    button {
-                        key: "{column.key()}",
-                        class: "value-chip",
-                        r#type: "button",
-                        "aria-label": show_column_name(column.name(), column.label()),
-                        title: tr!("{column}: click to show its column. Right-click a heading to hide one, or drag it to move it", column = column.name()),
-                        onclick: move |_| settings.write().show_play_column(column, true),
-                        span { class: "chip-unit", "+" }
-                        span { class: "chip-value", "{column.label()}" }
-                    }
-                }
-            }
-        }
-        if changed {
-            button {
-                class: "quiet reset-columns",
-                r#type: "button",
-                title: tr!("Put the Moves and Sim lists' columns back in their first order, with the ones shown at first"),
-                onclick: move |_| settings.write().reset_play_columns(),
-                {tr!("Reset columns")}
             }
         }
     }
@@ -506,20 +427,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_hidden_columns_button_is_named_with_the_text_it_shows() {
-        let name = |column: PlayColumn| show_column_name(column.name(), column.label());
-        assert_eq!(name(RawEquity), "Show the Raw equity column");
-        assert_eq!(name(Utility), "Show the BU column (Blended utility)");
-        for column in PlayColumn::ALL {
-            assert!(name(column).contains(column.label()), "{}", name(column));
-        }
-    }
-
-    #[test]
     fn a_column_goes_beside_the_one_it_is_dropped_by() {
         let mut settings = Settings::default();
         assert_eq!(settings.play_column_order(), PlayColumn::ALL);
-        assert!(!settings.play_columns_changed());
+        assert!(!settings.play_columns_changed(PlayList::Moves));
         settings.move_play_column(Win, Play, true);
         assert_eq!(settings.play_column_order()[..4], [Rank, Play, Win, Score]);
         settings.move_play_column(Win, Rank, false);
@@ -530,9 +441,9 @@ mod tests {
         let order = settings.play_column_order();
         settings.move_play_column(Rank, Rank, true);
         assert_eq!(settings.play_column_order(), order);
-        assert!(settings.play_columns_changed());
-        settings.reset_play_columns();
-        assert!(!settings.play_columns_changed());
+        assert!(settings.play_columns_changed(PlayList::Sim));
+        settings.reset_play_columns(PlayList::Sim);
+        assert!(!settings.play_columns_changed(PlayList::Sim));
     }
 
     #[test]
@@ -570,26 +481,27 @@ mod tests {
     }
 
     #[test]
-    fn the_hidden_columns_are_the_ones_the_list_would_show() {
+    fn each_list_shows_columns_of_its_own() {
         let mut settings = Settings::default();
-        assert_eq!(settings.hidden_play_columns(false, false), [RawEquity]);
+        let parts = |columns: &PlayColumns| (columns.leave_value, columns.pat, columns.raw_equity);
         assert_eq!(
-            settings.hidden_play_columns(true, false),
-            [RawEquity, Utility]
+            parts(settings.columns_of(PlayList::Moves)),
+            (true, true, true)
         );
-        assert!(settings.hidden_play_columns(true, true).is_empty());
-        for column in PlayColumn::ALL {
-            settings.show_play_column(column, false);
-            assert_eq!(settings.play_column_shown(column), column == Play);
-        }
-        // The plies have columns only when they don't show on a click.
-        let hidden = |settings: &Settings| settings.hidden_play_columns(true, false);
-        settings.plies_on_click = true;
-        assert!(!hidden(&settings).contains(&Plies));
-        settings.plies_on_click = false;
-        settings.show_plies = 2;
-        assert!(hidden(&settings).contains(&Plies));
-        settings.show_play_column(Plies, true);
-        assert!(settings.play_columns.ply_scores && settings.play_columns.ply_bingos);
+        assert_eq!(
+            parts(settings.columns_of(PlayList::Sim)),
+            (false, false, false)
+        );
+        // One hidden in a list stays in the other, and only that list's
+        // reset brings it back.
+        settings.columns_of_mut(PlayList::Sim).hide(Score);
+        settings.columns_of_mut(PlayList::Sim).hide(Plies);
+        assert!(settings.moves_columns.score && !settings.sim_columns.score);
+        assert!(!settings.sim_columns.ply_scores && !settings.sim_columns.ply_bingos);
+        assert!(!settings.play_columns_changed(PlayList::Moves));
+        settings.reset_play_columns(PlayList::Moves);
+        assert!(settings.play_columns_changed(PlayList::Sim));
+        settings.reset_play_columns(PlayList::Sim);
+        assert_eq!(settings, Settings::default());
     }
 }

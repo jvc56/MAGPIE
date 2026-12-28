@@ -433,11 +433,12 @@ what the play opens or blocks on the board, and near the end of the game
 by pre-endgame adjustments. PAT is on by default for the lexica that have
 the tables, on the standard board. The columns are the rank (#), the
 play, its score (Sc), its leave (Lv), the leave's value (Val, with its
-pool shift, if any), the PAT adjustment (PAT) and its equity (Eq). The
-score, Val and PAT add up to Eq, but for any opening or pre-endgame
-adjustment. Val and PAT show in the Sim tab too, and for the opening
-book's plays; they are left out in a game against MAGPIE, which hides the
-equities, and in the endgame, where the endgame adjustment takes their
+pool shift, if any), the PAT adjustment (PAT), its raw equity (Raw: the
+score and the leave's own value, without pool shift or PAT) and its equity
+(Eq). The score, Val and PAT add up to Eq, but for any opening or
+pre-endgame adjustment. The Sim tab can show Val, PAT and Raw too, which it
+hides at first; they are left out in a game against MAGPIE, which hides
+the equities, and in the endgame, where the endgame adjustment takes their
 place. Click a column heading to sort by it, high to low; click it again
 to reverse the order.
 
@@ -445,14 +446,14 @@ to reverse the order.
 line shows where it will go, and Escape puts it back. Right-click a
 heading to move its column left or right, or to hide it. With the focus on
 a heading, ← and → move its column and Delete hides it. The Moves and Sim
-lists share one order. The play's column can move but always shows, and a
-sim's ply columns move and hide together. **Hidden columns**, under the
-list, has a button for each hidden column, which shows it again where it
-was; Raw (the score and the leave's own value, without pool shift or PAT)
-is there at first. **Reset columns**, there once you change anything, puts
-back the first order and the columns shown at first. **Settings ▸ Move
-generation ▸ Columns shown** has a box for each column too, and can hide
-the plies' scores (PnS) and bingo chances (PnB) apart.
+lists share one order, but each shows columns of its own. The play's
+column can move but always shows, and a sim's ply columns move and hide
+together. **Columns shown**, in **Settings ▸ Move generation** for the Moves
+list and in **Settings ▸ Simulation** for the Sim list, has a box for each
+column, which shows a hidden one again where it was, and can hide the
+plies' scores (PnS) and bingo chances (PnB) apart. **Reset columns**, there
+once you change anything, puts back the first order and the columns that
+list showed at first.
 
 - **Plays** sets how many plays are listed. Settings ▸ Move generation
   can list a different number depending on how many tiles are in the bag.
@@ -492,10 +493,10 @@ nearly won or lost. The table lists the plays in that order by default.
 **Reading the table**
 
 - **W%** and **Eq** are the play's win chance and average equity over its
-  rollouts. The muted ± beside them is the margin of error (its confidence
-  level is in Settings ▸ Simulation).
-- **BU**, shown when it is ticked in **Columns shown** (Settings ▸ Move
-  generation), is the play's blended utility, as a percentage.
+  rollouts. **Show the ± margins** (Settings ▸ Simulation, off at first) puts
+  each one's margin of error beside it, at the confidence level set there.
+- **BU**, shown when it is ticked in **Columns shown** (Settings ▸
+  Simulation), is the play's blended utility, as a percentage.
 - **Order the plays by** (Settings ▸ Simulation) lists them by win % or
   equity instead. Clicking a column heading sorts by that column.
 - **Blended utility: win % weight, spread weight and spread scale**
@@ -505,8 +506,8 @@ nearly won or lost. The table lists the plays in that order by default.
 - **It** is the number of iterations the play has had.
 - **Plies.** Each ply after the play (P1 is the opponent's reply, P2 your
   next move, and so on) has the average score and bingo chance of
-  whoever moves then. Click a play to see them, or show them as columns
-  (Settings ▸ Simulation).
+  whoever moves then. The first two have columns; Settings ▸ Simulation
+  sets how many do, or shows every ply under a play you click instead.
 - A small dot marks the move actually played.
 
 **Settings under the table**
