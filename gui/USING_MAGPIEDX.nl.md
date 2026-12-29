@@ -163,7 +163,7 @@ wedstrijdblad of terwijl de partij gespeeld wordt.
 
 1. **Typ het plankje.** Klik op het potlood naast het plankje (Ctrl+R) en
    typ tot 7 letters; gebruik ? of . voor een blanco. Of druk op
-   Ctrl+Shift+R (de dobbelsteen) om een willekeurig plankje uit de
+   Ctrl+Shift+R (de gekruiste pijlen) om een willekeurig plankje uit de
    ongeziene letters te trekken.
    Het plankje is niet verplicht, maar zonder plankje worden alleen de
    gelegde letters als plankje vastgelegd, en kan Analyseer partij de zet

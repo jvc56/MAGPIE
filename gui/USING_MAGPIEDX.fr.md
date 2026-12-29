@@ -166,7 +166,7 @@ feuille de marque ou pendant que la partie se joue.
 
 1. **Tapez le tirage.** Cliquez sur le crayon à côté du tirage (Ctrl+R) et
    tapez jusqu'à 7 lettres ; utilisez ? ou . pour un joker. Ou appuyez sur
-   Ctrl+Shift+R (le dé) pour faire un tirage au hasard parmi les lettres
+   Ctrl+Shift+R (les flèches croisées) pour faire un tirage au hasard parmi les lettres
    non vues.
    Le tirage est facultatif, mais sans lui, seules les lettres jouées sont
    enregistrées comme tirage, et Analyser la partie ne peut pas juger le coup

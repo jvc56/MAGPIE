@@ -147,7 +147,7 @@ Annotating is entering a game's moves, whether from a scoresheet
 afterwards or as the game is played.
 
 1. **Type the rack.** Click the pencil beside the rack (Ctrl+R) and
-   type up to 7 tiles; use ? or . for a blank. Or press Ctrl+Shift+R (the dice)
+   type up to 7 tiles; use ? or . for a blank. Or press Ctrl+Shift+R (the crossing arrows)
    to draw a random rack from the unseen tiles.
    The rack is optional, but without it only the tiles played are
    recorded as the rack, and Analyze game can't judge the move fairly.

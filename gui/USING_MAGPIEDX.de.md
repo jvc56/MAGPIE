@@ -170,7 +170,7 @@ Wertungsbogen oder während die Partie gespielt wird.
 
 1. **Das Bänkchen eintippen.** Klicke auf den Stift neben dem Bänkchen
    (Ctrl+R) und tippe bis zu 7 Steine; ? oder . steht für einen Blanko. Oder
-   drücke Ctrl+Shift+R (der Würfel), um ein zufälliges Bänkchen aus den
+   drücke Ctrl+Shift+R (die gekreuzten Pfeile), um ein zufälliges Bänkchen aus den
    ausstehenden Steinen zu ziehen.
    Das Bänkchen ist optional, aber ohne es werden nur die gelegten Steine
    als Bänkchen festgehalten, und „Partie analysieren“ kann den Zug nicht

@@ -170,7 +170,7 @@ d'un full d'anotació, o mentre es juga.
 
 1. **Escriu el faristol.** Fes clic al llapis que hi ha al costat del
    faristol (Ctrl+R) i escriu fins a 7 fitxes; fes servir ? o . per a un
-   escarràs. O prem Ctrl+Shift+R (els daus) per agafar un faristol a
+   escarràs. O prem Ctrl+Shift+R (les fletxes creuades) per agafar un faristol a
    l'atzar de les fitxes no vistes.
    El faristol és opcional, però sense ell només es registren com a
    faristol les fitxes jugades, i l'anàlisi de la partida no pot jutjar

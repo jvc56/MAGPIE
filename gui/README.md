@@ -649,7 +649,7 @@ stayed on or was challenged off (its title names the phony words); a phony
 challenged off is also followed by a red ✕, with — for its score. A pass is a
 filled grey "pass" badge. A move with a note has a bubble beside it that shows the note when
 pointed at, and the two players can't share a name; the
-dice beside the rack (Ctrl+Shift+R) draws a random rack from the tiles not on the
+crossing arrows beside the rack (Ctrl+Shift+R) draw a random rack from the tiles not on the
 board (and with Settings ▸ Game setup ▸ Draw a random rack after each
 commit on, each commit draws the next player's, when the record has none:
 what they kept from their last move, when the record has the rack they

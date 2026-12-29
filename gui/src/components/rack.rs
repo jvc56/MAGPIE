@@ -204,11 +204,11 @@ fn RackBar() -> Element {
                         stroke_width: "2",
                         stroke_linecap: "round",
                         stroke_linejoin: "round",
-                        path { d: "M16 3h5v5" }
-                        path { d: "M4 20L21 3" }
-                        path { d: "M21 16v5h-5" }
-                        path { d: "M15 15l6 6" }
-                        path { d: "M4 4l5 5" }
+                        // Two arrows round a circle.
+                        path { d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" }
+                        path { d: "M21 3v5h-5" }
+                        path { d: "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" }
+                        path { d: "M8 16H3v5" }
                     }
                 }
                 // Always there: with no tiles on the board, it puts the
@@ -520,31 +520,10 @@ fn RackBar() -> Element {
                         stroke_width: "2",
                         stroke_linecap: "round",
                         stroke_linejoin: "round",
-                        rect {
-                            x: "3.5",
-                            y: "3.5",
-                            width: "17",
-                            height: "17",
-                            rx: "3.5",
-                        }
-                        circle {
-                            cx: "8.5",
-                            cy: "8.5",
-                            r: "1.2",
-                            fill: "currentColor",
-                        }
-                        circle {
-                            cx: "12",
-                            cy: "12",
-                            r: "1.2",
-                            fill: "currentColor",
-                        }
-                        circle {
-                            cx: "15.5",
-                            cy: "15.5",
-                            r: "1.2",
-                            fill: "currentColor",
-                        }
+                        // Two paths that cross.
+                        path { d: "M3 7h3.5c2 0 3.2 1 4.2 2.7l2.6 4.6c1 1.7 2.2 2.7 4.2 2.7H21" }
+                        path { d: "M3 17h3.5c1.6 0 2.7-.6 3.6-1.7M13.9 8.7C14.8 7.6 15.9 7 17.5 7H21" }
+                        path { d: "m18 4 3 3-3 3M18 14l3 3-3 3" }
                     }
                 }
             }

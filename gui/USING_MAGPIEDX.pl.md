@@ -163,7 +163,7 @@ partii, czy na bieżąco w trakcie gry.
 
 1. **Wpisz stojak.** Kliknij ołówek obok stojaka (Ctrl+R) i wpisz do 7
    płytek; blank oznacz jako ? lub . (kropkę). Albo naciśnij
-   Ctrl+Shift+R (kostka), aby wylosować stojak z niewidocznych płytek.
+   Ctrl+Shift+R (skrzyżowane strzałki), aby wylosować stojak z niewidocznych płytek.
    Stojak jest opcjonalny, ale bez niego jako stojak zapisywane są tylko
    położone płytki, a „Analizuj partię” nie może rzetelnie ocenić ruchu.
 2. **Połóż ruch.** Kliknij pole startowe na planszy i wpisz litery.

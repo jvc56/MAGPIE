@@ -4704,44 +4704,44 @@ msgid "In a game against MAGPIE the rack is the one dealt"
 msgstr "En una partida contra MAGPIE, el faristol és el que s'ha repartit"
 
 #. keys of the keyboard that type the same tile, as "2 or [".
-#: src/components/rack.rs:567
+#: src/components/rack.rs:546
 msgid "{first} or {last}"
 msgstr "{first} o {last}"
 
 #. {key} is a key of the keyboard and {tile} the tile it puts down, as "Q types QU".
-#: src/components/rack.rs:570
+#: src/components/rack.rs:549
 msgid "{key} types {tile}"
 msgstr "{key} escriu {tile}"
 
 #. {keys} says which keys type which tiles, as "Q types QU, W types L·L".
-#: src/components/rack.rs:592
+#: src/components/rack.rs:571
 msgid "When you type tiles: {keys}."
 msgstr "Quan escrius fitxes: {keys}."
 
-#: src/components/rack.rs:597
+#: src/components/rack.rs:576
 msgid "Put a letter your keyboard has no key for on the board, where you're typing"
 msgstr "Posa al tauler, on estàs escrivint, una lletra que el teu teclat no té"
 
-#: src/components/rack.rs:599
+#: src/components/rack.rs:578
 msgid "Pick a letter…"
 msgstr "Tria una lletra…"
 
 #. the box a move is typed in.
-#: src/components/rack.rs:626
+#: src/components/rack.rs:605
 msgctxt "noun"
 msgid "Move"
 msgstr "Jugada"
 
 #. {example} is a play as typed, as "8D RETAINS"; ex ABC, -ABC and pass are typed as they are: keep them as written.
-#: src/components/rack.rs:630
+#: src/components/rack.rs:609
 msgid "Position and word ({example}), exchange and tiles (ex ABC, or -ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it."
 msgstr "Posició i paraula ({example}), canvi i fitxes (ex ABC, o -ABC), o pass. Enter l'afegeix a la llista; Ctrl+Enter la confirma."
 
-#: src/components/rack.rs:643
+#: src/components/rack.rs:622
 msgid "Add this move to the list (Enter); Ctrl+Enter commits it"
 msgstr "Afegeix aquesta jugada a la llista (Enter); Ctrl+Enter la confirma"
 
-#: src/components/rack.rs:644
+#: src/components/rack.rs:623
 msgid "Add Move"
 msgstr "Afegeix la jugada"
 
