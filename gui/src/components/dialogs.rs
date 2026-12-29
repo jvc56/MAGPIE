@@ -797,25 +797,23 @@ fn OpenGcgDialog() -> Element {
             }
             span { class: "muted small", {tr!("or click to choose them: each game after the first opens in a new tab")} }
         }
-        // A browser can't fetch from the sites the links and ids are of.
-        if !crate::platform::WEB {
-            div { class: "or-rule muted small", span {} {tr!("or")} span {} }
-            textarea {
-                class: "open-text",
-                rows: "{typed_lines}",
-                placeholder: tr!("A link, a game id, or a pasted GCG or CGP"),
-                "aria-label": tr!("A link, a game id, or GCG or CGP text"),
-                spellcheck: "false",
-                value: "{text}",
-                oninput: move |event| text.set(event.value()),
-                onkeydown: move |event| {
-                    // Enter opens a link or id; Shift+Enter starts a line.
-                    if event.key() == Key::Enter && !event.modifiers().shift() && !text.read().contains('\n') {
-                        event.prevent_default();
-                        open_text();
-                    }
-                },
-            }
+        div { class: "or-rule muted small", span {} {tr!("or")} span {} }
+        textarea {
+            class: "open-text",
+            rows: "{typed_lines}",
+            // A browser can't fetch from the sites the links and ids are of.
+            placeholder: if crate::platform::WEB { tr!("Paste a GCG, a CGP or a share link") } else { tr!("A link, a game id, or a pasted GCG or CGP") },
+            "aria-label": if crate::platform::WEB { tr!("GCG or CGP text, or a share link") } else { tr!("A link, a game id, or GCG or CGP text") },
+            spellcheck: "false",
+            value: "{text}",
+            oninput: move |event| text.set(event.value()),
+            onkeydown: move |event| {
+                // Enter opens a link or id; Shift+Enter starts a line.
+                if event.key() == Key::Enter && !event.modifiers().shift() && !text.read().contains('\n') {
+                    event.prevent_default();
+                    open_text();
+                }
+            },
         }
         if let Some(error) = error.as_ref() {
             p { class: "error", role: "alert", "{error}" }
@@ -824,13 +822,11 @@ fn OpenGcgDialog() -> Element {
         }
         div { class: "actions",
             button { onclick: move |_| dialog.set(None), {tr!("Cancel")} }
-            if !crate::platform::WEB {
-                button {
-                    class: "primary",
-                    disabled: text.read().trim().is_empty() || busy,
-                    onclick: move |_| open_text(),
-                    {trc!("verb", "Open")}
-                }
+            button {
+                class: "primary",
+                disabled: text.read().trim().is_empty() || busy,
+                onclick: move |_| open_text(),
+                {trc!("verb", "Open")}
             }
         }
     }

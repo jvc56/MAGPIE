@@ -93,8 +93,8 @@ autre joueur, ou MAGPIE) et les noms des joueurs.
 
 **Un fichier GCG.** Déposez des fichiers GCG n'importe où sur la fenêtre, ou
 choisissez **Partie ▸ Ouvrir un GCG…** (Ctrl+O), puis déposez des fichiers sur
-sa zone de dépôt ou sélectionnez-les. Sur ordinateur, vous pouvez aussi coller du
-texte GCG, un CGP ou un lien de partage dans le champ situé en dessous. Plusieurs fichiers
+sa zone de dépôt ou sélectionnez-les. Vous pouvez aussi coller du texte GCG, un
+CGP ou un lien de partage dans le champ situé en dessous. Plusieurs fichiers
 s'ouvrent chacun dans son propre onglet. Les fichiers déposés sur la fenêtre
 s'ouvrent comme ceux ouverts depuis le Finder (voir ci-dessous).
 
@@ -297,7 +297,8 @@ attribuées.
 
 ### Analyser plusieurs parties (sur ordinateur)
 
-1. Choisissez **Analyser ▸ Analyser…**.
+1. Choisissez **Analyser** en haut. (Sur un Mac, ou si vous avez déjà fermé une
+   synthèse, c'est un menu : choisissez-y **Analyser…**.)
 2. Déposez des fichiers GCG ou un dossier sur la zone de dépôt, choisissez un
    dossier, tapez un chemin, ou choisissez **Toutes les parties ouvertes**.
 3. Choisissez **Les deux joueurs de chaque partie**, ou cochez le nom d'un ou

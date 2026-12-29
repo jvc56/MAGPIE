@@ -97,8 +97,8 @@ anderen Spieler oder MAGPIE) und die Namen der Spieler.
 
 **Eine GCG-Datei.** Zieh GCG-Dateien irgendwo auf das Fenster, oder wähle
 **Partie ▸ GCG öffnen…** (Ctrl+O) und leg Dateien auf seiner Ablagefläche
-ab oder wähle sie aus. Auf dem Desktop kannst du auch GCG-Text, ein CGP oder einen
-Link zum Teilen in das Feld darunter einfügen. Mehrere Dateien öffnen sich in je
+ab oder wähle sie aus. Du kannst auch GCG-Text, ein CGP oder einen Link zum
+Teilen in das Feld darunter einfügen. Mehrere Dateien öffnen sich in je
 einem eigenen Tab. Aufs Fenster gezogene Dateien öffnen sich so wie Dateien
 aus dem Finder (siehe unten).
 
@@ -311,7 +311,9 @@ wie die Bewertungen entschieden werden.
 
 ### Viele Partien analysieren (Desktop)
 
-1. Wähle **Analysieren ▸ Analysieren…**.
+1. Wähle oben **Analysieren**. (Auf einem Mac, oder wenn du schon eine
+   Übersicht geschlossen hast, ist es ein Menü: Wähle dort
+   **Analysieren…**.)
 2. Leg GCG-Dateien oder einen Ordner auf der Ablagefläche ab, wähle einen
    Ordner, tippe einen Pfad oder wähle **Alle offenen Partien**.
 3. Wähle **Beide Spieler jeder Partie** oder hake die Namen eines oder

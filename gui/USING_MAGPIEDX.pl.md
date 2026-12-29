@@ -92,8 +92,8 @@ MAGPIE) i imiona graczy.
 
 **Plik GCG.** Upuść pliki GCG w dowolnym miejscu okna albo wybierz
 **Partia ▸ Otwórz GCG…** (Ctrl+O) i upuść pliki na jego pole
-upuszczania lub je wybierz. Na komputerze do pola pod nim możesz też wkleić
-tekst GCG, CGP albo link udostępniania. Kilka plików otwiera się w osobnych kartach.
+upuszczania lub je wybierz. Do pola pod nim możesz też wkleić tekst GCG,
+CGP albo link udostępniania. Kilka plików otwiera się w osobnych kartach.
 Pliki upuszczone na okno otwierają się tak jak pliki z Findera (poniżej).
 
 Na komputerze pliki GCG otwierają się też tak jak dokumenty: podaj je
@@ -291,7 +291,8 @@ dowiedzieć się, jak ustalane są noty.
 
 ### Analizowanie wielu partii (na komputerze)
 
-1. Wybierz **Analizuj ▸ Analizuj…**.
+1. Wybierz **Analizuj** u góry. (Na Macu albo po zamknięciu podsumowania
+   jest to menu: wybierz w nim **Analizuj…**.)
 2. Upuść pliki GCG lub folder na pole upuszczania, wybierz folder, wpisz
    ścieżkę albo wybierz **Wszystkie otwarte partie**.
 3. Wybierz **Obaj gracze każdej partii** albo zaznacz imiona jednego lub

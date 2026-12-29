@@ -91,8 +91,8 @@ andere speler, of MAGPIE) en de namen van de spelers.
 
 **Een GCG-bestand.** Sleep GCG-bestanden ergens op het venster, of kies
 **Partij ▸ GCG openen…** (Ctrl+O) en sleep bestanden naar het
-sleepvak of kies ze. Op de desktop kun je ook GCG-tekst, een CGP of een
-deellink in het vak eronder plakken. Meerdere bestanden openen elk in een eigen tabblad.
+sleepvak of kies ze. Je kunt ook GCG-tekst, een CGP of een deellink in het
+vak eronder plakken. Meerdere bestanden openen elk in een eigen tabblad.
 Bestanden die je op het venster sleept, openen zoals bestanden uit de
 Finder (zie hieronder).
 
@@ -303,7 +303,8 @@ Zie [Partijanalyse](#partijanalyse) voor hoe beoordelingen tot stand komen.
 
 ### Veel partijen analyseren (desktop)
 
-1. Kies **Analyseer ▸ Analyseer…**.
+1. Kies bovenaan **Analyseer**. (Op een Mac, of als je al een overzicht
+   hebt gesloten, is het een menu: kies daar **Analyseer…**.)
 2. Sleep GCG-bestanden of een map naar het sleepvak, kies een map, typ een
    pad, of kies **Alle open partijen**.
 3. Kies **Beide spelers van elke partij**, of vink de namen van een of

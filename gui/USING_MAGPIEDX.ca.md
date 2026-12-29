@@ -96,8 +96,8 @@ jugadors.
 
 **Un fitxer GCG.** Deixa anar fitxers GCG a qualsevol lloc de la
 finestra, o tria **Partida ▸ Obre un GCG…** (Ctrl+O) i deixa anar els
-fitxers a la seva zona de destinació o tria'ls. A l'escriptori, també
-pots enganxar text GCG, un CGP o un enllaç compartit al quadre de sota. Si són diversos
+fitxers a la seva zona de destinació o tria'ls. També pots enganxar text
+GCG, un CGP o un enllaç compartit al quadre de sota. Si són diversos
 fitxers, cadascun s'obre en una pestanya pròpia. Els fitxers que deixes
 anar a la finestra s'obren com els fitxers del Finder (a sota).
 
@@ -307,7 +307,8 @@ les qualificacions.
 
 ### Analitzar moltes partides (escriptori)
 
-1. Tria **Analitza ▸ Analitza…**.
+1. Tria **Analitza**, a dalt. (En un Mac, o si ja has tancat un resum, és
+   un menú: tria-hi **Analitza…**.)
 2. Deixa anar fitxers GCG o una carpeta a la zona de destinació, tria una
    carpeta, escriu un camí, o tria **Totes les partides obertes**.
 3. Tria **Els dos jugadors de cada partida**, o marca els noms d'un o més

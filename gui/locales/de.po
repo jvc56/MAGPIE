@@ -1079,7 +1079,7 @@ msgstr "Du hast schon ein Layout namens {name}."
 msgid "Replace it"
 msgstr "Ersetzen"
 
-#: src/components/board_layouts.rs:413 src/components/dialogs.rs:270 src/components/dialogs.rs:459 src/components/dialogs.rs:535 src/components/dialogs.rs:559 src/components/dialogs.rs:600 src/components/dialogs.rs:650 src/components/dialogs.rs:826 src/components/dialogs.rs:1273 src/components/lexicons.rs:108 src/components/lexicons.rs:1019 src/components/new_game.rs:211
+#: src/components/board_layouts.rs:413 src/components/dialogs.rs:270 src/components/dialogs.rs:459 src/components/dialogs.rs:535 src/components/dialogs.rs:559 src/components/dialogs.rs:600 src/components/dialogs.rs:650 src/components/dialogs.rs:824 src/components/dialogs.rs:1269 src/components/lexicons.rs:108 src/components/lexicons.rs:1019 src/components/new_game.rs:211
 msgid "Cancel"
 msgstr "Abbrechen"
 
@@ -2203,7 +2203,7 @@ msgid "or click to choose games"
 msgstr "oder klicken, um Partien auszuwählen"
 
 #. between two ways of choosing games, as a divider.
-#: src/components/dialogs.rs:368 src/components/dialogs.rs:381 src/components/dialogs.rs:802
+#: src/components/dialogs.rs:368 src/components/dialogs.rs:381 src/components/dialogs.rs:800
 msgid "or"
 msgstr "oder"
 
@@ -2370,202 +2370,210 @@ msgstr "GCG-Dateien hier ablegen"
 msgid "or click to choose them: each game after the first opens in a new tab"
 msgstr "oder klicken, um sie auszuwählen: Jede Partie nach der ersten öffnet sich in einem neuen Tab"
 
-#: src/components/dialogs.rs:806
+#: src/components/dialogs.rs:805
+msgid "Paste a GCG, a CGP or a share link"
+msgstr "Ein GCG, ein CGP oder einen Link zum Teilen einfügen"
+
+#: src/components/dialogs.rs:805
 msgid "A link, a game id, or a pasted GCG or CGP"
 msgstr "Ein Link, eine Partie-ID oder eingefügtes GCG oder CGP"
 
-#: src/components/dialogs.rs:807
+#: src/components/dialogs.rs:806
+msgid "GCG or CGP text, or a share link"
+msgstr "GCG- oder CGP-Text oder ein Link zum Teilen"
+
+#: src/components/dialogs.rs:806
 msgid "A link, a game id, or GCG or CGP text"
 msgstr "Ein Link, eine Partie-ID oder GCG- oder CGP-Text"
 
-#: src/components/dialogs.rs:823
+#: src/components/dialogs.rs:821
 msgid "Opening…"
 msgstr "Wird geöffnet…"
 
-#: src/components/dialogs.rs:832 src/components/dialogs.rs:1030
+#: src/components/dialogs.rs:829 src/components/dialogs.rs:1026
 msgctxt "verb"
 msgid "Open"
 msgstr "Öffnen"
 
-#: src/components/dialogs.rs:876
+#: src/components/dialogs.rs:872
 msgid "Couldn't copy: select the text and copy it."
 msgstr "Kopieren fehlgeschlagen: Markiere den Text und kopiere ihn."
 
-#: src/components/dialogs.rs:883 src/components/summary.rs:573 src/components/summary.rs:584 src/toasts.rs:318
+#: src/components/dialogs.rs:879 src/components/summary.rs:573 src/components/summary.rs:584 src/toasts.rs:318
 msgid "Copied ✓"
 msgstr "Kopiert ✓"
 
 #. {first} and {second} are the players' names.
-#: src/components/dialogs.rs:894
+#: src/components/dialogs.rs:890
 msgid "{first} vs {second}, {n} move. Opens anywhere, without an account."
 msgid_plural "{first} vs {second}, {n} moves. Opens anywhere, without an account."
 msgstr[0] "{first} gegen {second}, {n} Zug. Öffnet sich überall, ohne Konto."
 msgstr[1] "{first} gegen {second}, {n} Züge. Öffnet sich überall, ohne Konto."
 
 #. {player} is the name of the player to move.
-#: src/components/dialogs.rs:910
+#: src/components/dialogs.rs:906
 msgid "Turn {turn}, {player} to move. Opens anywhere, without an account."
 msgstr "Zug {turn}, {player} ist am Zug. Öffnet sich überall, ohne Konto."
 
 #. {player} is the name of the player to move; {rack} their tiles, as AEINRST.
-#: src/components/dialogs.rs:917
+#: src/components/dialogs.rs:913
 msgid "Turn {turn}, {player} to move with {rack}. Opens anywhere, without an account."
 msgstr "Zug {turn}, {player} ist am Zug mit {rack}. Öffnet sich überall, ohne Konto."
 
-#: src/components/dialogs.rs:925
+#: src/components/dialogs.rs:921
 msgid "Opens anywhere, without an account."
 msgstr "Öffnet sich überall, ohne Konto."
 
-#: src/components/dialogs.rs:930
+#: src/components/dialogs.rs:926
 msgctxt "verb"
 msgid "Share"
 msgstr "Teilen"
 
-#: src/components/dialogs.rs:932
+#: src/components/dialogs.rs:928
 msgid "What to share"
 msgstr "Was geteilt wird"
 
-#: src/components/dialogs.rs:933
+#: src/components/dialogs.rs:929
 msgid "This position"
 msgstr "Diese Stellung"
 
-#: src/components/dialogs.rs:933
+#: src/components/dialogs.rs:929
 msgid "Whole game"
 msgstr "Ganze Partie"
 
-#: src/components/dialogs.rs:949
+#: src/components/dialogs.rs:945
 msgid "Share link"
 msgstr "Link teilen"
 
-#: src/components/dialogs.rs:950
+#: src/components/dialogs.rs:946
 msgid "Making the link…"
 msgstr "Link wird erstellt…"
 
-#: src/components/dialogs.rs:960
+#: src/components/dialogs.rs:956
 msgid "Copy link"
 msgstr "Link kopieren"
 
-#: src/components/dialogs.rs:965
+#: src/components/dialogs.rs:961
 msgid "Share links work for English lexica only."
 msgstr "Links zum Teilen funktionieren nur mit englischen Wortlisten."
 
 #. before the buttons CGP and GCG: copy the position or game as that text.
-#: src/components/dialogs.rs:969
+#: src/components/dialogs.rs:965
 msgid "Copy as"
 msgstr "Kopieren als"
 
-#: src/components/dialogs.rs:971
+#: src/components/dialogs.rs:967
 msgid "The position as CGP text"
 msgstr "Die Stellung als CGP-Text"
 
-#: src/components/dialogs.rs:990
+#: src/components/dialogs.rs:986
 msgid "The whole game as GCG text"
 msgstr "Die ganze Partie als GCG-Text"
 
-#: src/components/dialogs.rs:1003
+#: src/components/dialogs.rs:999
 msgid "Save GCG…"
 msgstr "GCG speichern…"
 
-#: src/components/dialogs.rs:1021
+#: src/components/dialogs.rs:1017
 msgid "Link to open"
 msgstr "Zu öffnender Link"
 
 #. the shape of a share link; only "or" is words.
-#: src/components/dialogs.rs:1023
+#: src/components/dialogs.rs:1019
 msgid "https://…?xsp=… or ?xsg=…"
 msgstr "https://…?xsp=… oder ?xsg=…"
 
-#: src/components/dialogs.rs:1035
+#: src/components/dialogs.rs:1031
 msgid "Open a link…"
 msgstr "Link öffnen…"
 
-#: src/components/dialogs.rs:1037 src/components/settings.rs:846
+#: src/components/dialogs.rs:1033 src/components/settings.rs:846
 msgid "Done"
 msgstr "Fertig"
 
-#: src/components/dialogs.rs:1055 src/components/toolbar.rs:183 src/state.rs:141
+#: src/components/dialogs.rs:1051 src/components/toolbar.rs:176 src/state.rs:141
 msgid "Keyboard shortcuts"
 msgstr "Tastenkürzel"
 
-#: src/components/dialogs.rs:1058
+#: src/components/dialogs.rs:1054
 msgid "Click a key to add another key to the shortcut: press it, with ⌘, ⌃ or ⌥ (or a function key alone); Delete for none, Escape to keep the current key."
 msgstr "Klicke auf eine Taste, um dem Kürzel eine weitere Taste hinzuzufügen: Drücke sie mit ⌘, ⌃ oder ⌥ (oder eine Funktionstaste allein); Delete für keine, Escape, um die aktuelle Taste zu behalten."
 
-#: src/components/dialogs.rs:1060
+#: src/components/dialogs.rs:1056
 msgid "Click a key to add another key to the shortcut: press it, with Ctrl or Alt (or a function key alone); Backspace for none, Escape to keep the current key."
 msgstr "Klicke auf eine Taste, um dem Kürzel eine weitere Taste hinzuzufügen: Drücke sie mit Ctrl oder Alt (oder eine Funktionstaste allein); Backspace für keine, Escape, um die aktuelle Taste zu behalten."
 
 #. in place of a shortcut's key, when it has none.
-#: src/components/dialogs.rs:1069
+#: src/components/dialogs.rs:1065
 msgctxt "shortcut key"
 msgid "none"
 msgstr "keine"
 
-#: src/components/dialogs.rs:1083
+#: src/components/dialogs.rs:1079
 msgid "Click, then press the key this shortcut should have"
 msgstr "Klicken und dann die Taste drücken, die dieses Kürzel haben soll"
 
-#: src/components/dialogs.rs:1142
+#: src/components/dialogs.rs:1138
 msgid "Press a key…"
 msgstr "Taste drücken…"
 
 #. {shortcuts} lists what the other shortcuts with this key do, joined by ", ".
-#: src/components/dialogs.rs:1149
+#: src/components/dialogs.rs:1145
 msgid "Same key as: {shortcuts}"
 msgstr "Gleiche Taste wie: {shortcuts}"
 
 #. {key} is the shortcut's first key, as Ctrl+S.
-#: src/components/dialogs.rs:1158
+#: src/components/dialogs.rs:1154
 msgid "Back to {key}"
 msgstr "Zurück zu {key}"
 
 #. a button: give the shortcut its first key again.
-#: src/components/dialogs.rs:1163
+#: src/components/dialogs.rs:1159
 msgctxt "shortcut key"
 msgid "Default"
 msgstr "Standard"
 
-#: src/components/dialogs.rs:1183
+#: src/components/dialogs.rs:1179
 msgid "Every shortcut back to its first key"
 msgstr "Alle Kürzel auf ihre erste Taste zurücksetzen"
 
-#: src/components/dialogs.rs:1185
+#: src/components/dialogs.rs:1181
 msgid "Default keys"
 msgstr "Standardtasten"
 
-#: src/components/dialogs.rs:1187 src/components/dialogs.rs:1219 src/components/game_tabs.rs:491 src/components/guide.rs:562 src/contribute.rs:770 src/contribute.rs:864 src/live.rs:695 src/update.rs:241 src/words.rs:311
+#: src/components/dialogs.rs:1183 src/components/dialogs.rs:1215 src/components/game_tabs.rs:491 src/components/guide.rs:562 src/contribute.rs:770 src/contribute.rs:864 src/live.rs:695 src/update.rs:241 src/words.rs:311
 msgctxt "verb"
 msgid "Close"
 msgstr "Schließen"
 
 #. {version} is MAGPIE's version number, as 0.9.2.
-#: src/components/dialogs.rs:1208
+#: src/components/dialogs.rs:1204
 msgid "Version {version}."
 msgstr "Version {version}."
 
-#: src/components/dialogs.rs:1211
+#: src/components/dialogs.rs:1207
 msgid "Free software under the GNU GPL, version 3."
 msgstr "Freie Software unter der GNU GPL, Version 3."
 
-#: src/components/dialogs.rs:1215
+#: src/components/dialogs.rs:1211
 msgid "MAGPIE on GitHub"
 msgstr "MAGPIE auf GitHub"
 
 #. the blank tile, as a heading.
-#: src/components/dialogs.rs:1237 src/components/rack.rs:425
+#: src/components/dialogs.rs:1233 src/components/rack.rs:425
 msgctxt "tile"
 msgid "Blank"
 msgstr "Blanko"
 
-#: src/components/dialogs.rs:1238
+#: src/components/dialogs.rs:1234
 msgid "Choose the letter it stands for."
 msgstr "Wähle den Buchstaben, für den er steht."
 
-#: src/components/dialogs.rs:1243
+#: src/components/dialogs.rs:1239
 msgid "Letter"
 msgstr "Buchstabe"
 
-#: src/components/dialogs.rs:1244
+#: src/components/dialogs.rs:1240
 msgid "Choose the letter to put on the board: the rack's tile, or its blank when it has none."
 msgstr "Wähle den Buchstaben, der aufs Brett soll: den Stein des Bänkchens oder seinen Blanko, wenn es keinen hat."
 
@@ -2610,7 +2618,7 @@ msgstr "Nicht mehr gegen MAGPIE spielen: Die Partie bleibt, wie sie ist, zum Ana
 msgid "Analyze each turn with no analysis kept, and grade the move played: both players' moves, or one's. {seconds} s a simulated turn (Settings ▸ Analysis)"
 msgstr "Jeden Zug ohne aufbewahrte Analyse analysieren und den gelegten Zug bewerten: die Züge beider Spieler oder eines Spielers. {seconds} s pro simuliertem Zug (Einstellungen ▸ Analyse)"
 
-#: src/components/game_analysis.rs:153 src/components/toolbar.rs:126
+#: src/components/game_analysis.rs:153 src/components/toolbar.rs:119
 msgid "Analyze…"
 msgstr "Analysieren…"
 
@@ -2879,7 +2887,7 @@ msgstr "Keine Treffer"
 msgid "{current} of {total}"
 msgstr "{current} von {total}"
 
-#: src/components/guide.rs:510 src/components/toolbar.rs:177 src/state.rs:137
+#: src/components/guide.rs:510 src/components/toolbar.rs:170 src/state.rs:137
 msgid "Using MAGPIEdx"
 msgstr "MAGPIEdx verwenden"
 
@@ -7040,198 +7048,198 @@ msgstr "Als CSV kopieren"
 msgid "No game is analyzed yet."
 msgstr "Noch keine Partie ist analysiert."
 
-#: src/components/toolbar.rs:72
+#: src/components/toolbar.rs:65
 msgid "New game…"
 msgstr "Neue Partie…"
 
-#: src/components/toolbar.rs:78
+#: src/components/toolbar.rs:71
 msgid "New game in new tab…"
 msgstr "Neue Partie in neuem Tab…"
 
-#: src/components/toolbar.rs:84
+#: src/components/toolbar.rs:77
 msgid "Open GCG…"
 msgstr "GCG öffnen…"
 
-#: src/components/toolbar.rs:90
+#: src/components/toolbar.rs:83
 msgid "Open GCG in new tab…"
 msgstr "GCG in neuem Tab öffnen…"
 
-#: src/components/toolbar.rs:98
+#: src/components/toolbar.rs:91
 msgid "Follow Woogles game…"
 msgstr "Woogles-Partie verfolgen…"
 
-#: src/components/toolbar.rs:104
+#: src/components/toolbar.rs:97
 msgid "Save and share"
 msgstr "Speichern und teilen"
 
-#: src/components/toolbar.rs:106
+#: src/components/toolbar.rs:99
 msgid "Save GCG"
 msgstr "GCG speichern"
 
-#: src/components/toolbar.rs:112
+#: src/components/toolbar.rs:105
 msgid "Save GCG as…"
 msgstr "GCG speichern unter…"
 
-#: src/components/toolbar.rs:118
+#: src/components/toolbar.rs:111
 msgid "Share…"
 msgstr "Teilen…"
 
-#: src/components/toolbar.rs:136 src/components/toolbar.rs:150
+#: src/components/toolbar.rs:129 src/components/toolbar.rs:143
 msgid "Reopen summary: {folder}"
 msgstr "Übersicht wieder öffnen: {folder}"
 
-#: src/components/toolbar.rs:144
+#: src/components/toolbar.rs:137
 msgid "Older summaries"
 msgstr "Ältere Übersichten"
 
-#: src/components/toolbar.rs:163
+#: src/components/toolbar.rs:156
 msgid "Check for updates…"
 msgstr "Nach Updates suchen…"
 
-#: src/components/toolbar.rs:169
+#: src/components/toolbar.rs:162
 msgid "Quit"
 msgstr "Beenden"
 
-#: src/components/toolbar.rs:189 src/state.rs:136
+#: src/components/toolbar.rs:182 src/state.rs:136
 msgid "About MAGPIE"
 msgstr "Über MAGPIE"
 
-#: src/components/toolbar.rs:202
+#: src/components/toolbar.rs:198
 msgctxt "menu"
 msgid "Game"
 msgstr "Partie"
 
-#: src/components/toolbar.rs:204
+#: src/components/toolbar.rs:200
 msgctxt "menu"
 msgid "Analyze"
 msgstr "Analysieren"
 
-#: src/components/toolbar.rs:206 src/state.rs:142 src/words.rs:243
+#: src/components/toolbar.rs:202 src/state.rs:142 src/words.rs:243
 msgctxt "menu"
 msgid "Search"
 msgstr "Suche"
 
-#: src/components/toolbar.rs:208
+#: src/components/toolbar.rs:205
 msgctxt "menu"
 msgid "Contribute"
 msgstr "Beitragen"
 
-#: src/components/toolbar.rs:210
+#: src/components/toolbar.rs:212
 msgctxt "menu"
 msgid "Settings"
 msgstr "Einstellungen"
 
-#: src/components/toolbar.rs:211
+#: src/components/toolbar.rs:214
 msgctxt "menu"
 msgid "Help"
 msgstr "Hilfe"
 
-#: src/components/toolbar.rs:216
+#: src/components/toolbar.rs:223
 msgid "Menu"
 msgstr "Menü"
 
 #. {text} is the game asked for (an id, a link); {error} why it failed.
-#: src/components/toolbar.rs:459
+#: src/components/toolbar.rs:466
 msgid "Couldn't import {text}: {error}"
 msgstr "{text} konnte nicht importiert werden: {error}"
 
-#: src/components/toolbar.rs:494
+#: src/components/toolbar.rs:501
 msgid "Load a game"
 msgstr "Partie laden"
 
-#: src/components/toolbar.rs:509
+#: src/components/toolbar.rs:516
 msgid "Load the game entered (Ctrl+click: in a new tab)"
 msgstr "Die eingegebene Partie laden (Ctrl+Klick: in neuem Tab)"
 
 #. a button: load the game entered in the box beside it.
-#: src/components/toolbar.rs:520
+#: src/components/toolbar.rs:527
 msgid "Loading…"
 msgstr "Wird geladen…"
 
 #. a button: load the game entered in the box beside it.
-#: src/components/toolbar.rs:520
+#: src/components/toolbar.rs:527
 msgctxt "verb"
 msgid "Load"
 msgstr "Laden"
 
-#: src/components/toolbar.rs:528
+#: src/components/toolbar.rs:535
 msgid "Game to load"
 msgstr "Zu ladende Partie"
 
-#: src/components/toolbar.rs:529
+#: src/components/toolbar.rs:536
 msgid "A cross-tables or Woogles game: its number, id or link; a link to a GCG file; a CGP; or, on the desktop, a GCG or CGP file's path. A game to download shows under the box as you type; Enter or clicking it loads it, and Ctrl+Shift+Enter loads it in a new tab."
 msgstr "Eine Partie von cross-tables oder Woogles: ihre Nummer, ID oder ihr Link; ein Link zu einer GCG-Datei; ein CGP; oder, auf dem Desktop, der Pfad einer GCG- oder CGP-Datei. Eine herunterzuladende Partie erscheint beim Tippen unter dem Feld; Enter oder ein Klick darauf lädt sie, und Ctrl+Shift+Enter lädt sie in einem neuen Tab."
 
-#: src/components/toolbar.rs:544
+#: src/components/toolbar.rs:551
 msgid "Enter a game ID, URL, or CGP"
 msgstr "Partie-ID, URL oder CGP eingeben"
 
-#: src/components/toolbar.rs:571
+#: src/components/toolbar.rs:578
 msgid "Looking up the game…"
 msgstr "Partie wird gesucht…"
 
-#: src/components/toolbar.rs:580
+#: src/components/toolbar.rs:587
 msgid "Load this game (Ctrl+click: in a new tab)"
 msgstr "Diese Partie laden (Ctrl+Klick: in neuem Tab)"
 
 #. {error} says why, as the site or the engine gives it.
-#: src/components/toolbar.rs:595
+#: src/components/toolbar.rs:602
 msgid "No game found: {error}"
 msgstr "Keine Partie gefunden: {error}"
 
 #. put after "No game found: ".
-#: src/components/toolbar.rs:674
+#: src/components/toolbar.rs:681
 msgid "the engine isn't ready yet"
 msgstr "die Engine ist noch nicht bereit"
 
-#: src/components/toolbar.rs:743
+#: src/components/toolbar.rs:750
 msgid "Later positions"
 msgstr "Spätere Stellungen"
 
 #. going through the game: to the next position.
-#: src/components/toolbar.rs:745
+#: src/components/toolbar.rs:752
 msgid "Forward (Ctrl+F)"
 msgstr "Vor (Ctrl+F)"
 
 #. going through the game: to the next position.
-#: src/components/toolbar.rs:745
+#: src/components/toolbar.rs:752
 msgctxt "go to position"
 msgid "Forward"
 msgstr "Vor"
 
 #. going through the game: to the last position.
-#: src/components/toolbar.rs:749
+#: src/components/toolbar.rs:756
 msgid "Last position (Ctrl+End)"
 msgstr "Letzte Stellung (Ctrl+End)"
 
 #. going through the game: to the last position.
-#: src/components/toolbar.rs:749
+#: src/components/toolbar.rs:756
 msgctxt "go to position"
 msgid "End"
 msgstr "Ende"
 
-#: src/components/toolbar.rs:754
+#: src/components/toolbar.rs:761
 msgid "Earlier positions"
 msgstr "Frühere Stellungen"
 
 #. going through the game: to the first position.
-#: src/components/toolbar.rs:756
+#: src/components/toolbar.rs:763
 msgid "First position (Ctrl+Home)"
 msgstr "Erste Stellung (Ctrl+Home)"
 
 #. going through the game: to the first position.
-#: src/components/toolbar.rs:756
+#: src/components/toolbar.rs:763
 msgctxt "go to position"
 msgid "Start"
 msgstr "Anfang"
 
 #. going through the game: to the position before.
-#: src/components/toolbar.rs:760
+#: src/components/toolbar.rs:767
 msgid "Back (Ctrl+B)"
 msgstr "Zurück (Ctrl+B)"
 
 #. going through the game: to the position before.
-#: src/components/toolbar.rs:760
+#: src/components/toolbar.rs:767
 msgctxt "go to position"
 msgid "Back"
 msgstr "Zurück"

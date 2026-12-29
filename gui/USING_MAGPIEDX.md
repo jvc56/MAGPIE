@@ -86,8 +86,8 @@ player, or MAGPIE) and the players' names.
 
 **A GCG file.** Drop GCG files anywhere on the window, or choose
 **Game ▸ Open GCG…** (Ctrl+O) and drop files on its drop zone or
-choose them. On desktop, you can also paste GCG text, a CGP or a share link
-into the box under it. Several files open in tabs of their own. Files dropped on
+choose them. You can also paste GCG text, a CGP or a share link into the
+box under it. Several files open in tabs of their own. Files dropped on
 the window open as files from the Finder do (below).
 
 On desktop, GCG files also open the way documents do: name them when you
@@ -263,7 +263,8 @@ See [Game analysis](#game-analysis) for how grades are decided.
 
 ### Analyzing many games (desktop)
 
-1. Choose **Analyze ▸ Analyze…**.
+1. Choose **Analyze** at the top. (On a Mac, or once you have closed a
+   summary, it is a menu: choose **Analyze…** there.)
 2. Drop GCG files or a folder on the drop zone, choose a folder, type a
    path, or pick **All open games**.
 3. Choose **Both players of each game**, or tick one or more players'

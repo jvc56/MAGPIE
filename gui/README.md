@@ -145,8 +145,9 @@ position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
 loads the game in a new tab. The top row's menus are Game (New game, then
 Save and share, then on desktop Check for updates… and Quit), Analyze
 (desktop: Analyze…, Reopen summary for the last closed and Older summaries
-for the others) and Help, between them Search, Contribute (desktop) and
-Settings, which open their windows at once. On macOS the menus are in the
+for the others), Search, Contribute (desktop), Settings and Help. One with a
+single item does it at once rather than list it: Search, Contribute,
+Settings, and Analyze with no closed summary. On macOS the menus are in the
 menu bar at the top of the screen instead, and the top row starts at Load
 (src/menus.rs, src/platform/native_menu.rs): the MAGPIEdx menu has About
 MAGPIE, Check for updates…, Settings… (⌘,), the system's
@@ -1004,7 +1005,7 @@ search.
 
 Game ▸ Open GCG… takes GCG files dropped on its drop zone or chosen
 from it, which open at once (the first as the dialog says, each of the
-others in a new tab), or on desktop GCG text, a CGP or a share link pasted
+others in a new tab), or GCG text, a CGP or a share link pasted
 into the box under it (Enter opens it). GCG, CGP and text files dropped
 anywhere on the window (app.rs) open as the files the system sends do
 (`AppState::open_dropped_files`), unless a game is loading or MAGPIE is

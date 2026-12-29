@@ -23,20 +23,13 @@ enum Entry {
     Sub(&'static str, Vec<Item>),
 }
 
-/// The menus that open a window rather than a list, by name, with what they
-/// do.
-const WINDOW_MENUS: [(&str, Command); 3] = [
-    ("Search", Command::Words),
-    ("Contribute", Command::Contribute),
-    ("Settings", Command::Settings),
-];
-
-/// What the menu `name` opens, if it is a window.
-fn window_menu(name: &str) -> Option<Command> {
-    WINDOW_MENUS
-        .iter()
-        .find(|(menu, _)| *menu == name)
-        .map(|(_, command)| *command)
+/// What a menu of one item does: its button does it at once, with no list
+/// to choose from.
+fn only_action(entries: &[Entry]) -> Option<Callback<()>> {
+    match entries {
+        [Entry::Item(item)] => Some(item.action),
+        _ => None,
+    }
 }
 
 /// One row of menus: Game, Analyze, Search, Contribute, Settings and Help,
@@ -197,27 +190,41 @@ pub fn TopBar() -> Element {
     let menus: Vec<(&'static str, &'static str, Vec<Entry>)> = if crate::platform::NATIVE_MENU {
         Vec::new()
     } else {
-        // Those with no items open windows (WINDOW_MENUS), but Analyze,
-        // which a browser doesn't have.
+        // Those of one item open what they name at once (only_action):
+        // Analyze does until there is a closed summary to reopen.
+        let opens = |label: &str, command: Command| {
+            vec![Entry::Item(item(label, String::new(), true, act(command)))]
+        };
         let mut menus = vec![("Game", trc!("menu", "Game"), game_items)];
         if !analyze_items.is_empty() {
             menus.push(("Analyze", trc!("menu", "Analyze"), analyze_items));
         }
-        menus.push(("Search", trc!("menu", "Search"), Vec::new()));
+        let search = trc!("menu", "Search");
+        menus.push(("Search", search, opens(search, Command::Words)));
         if crate::platform::CONTRIBUTE {
-            menus.push(("Contribute", trc!("menu", "Contribute"), Vec::new()));
+            let contribute = trc!("menu", "Contribute");
+            menus.push((
+                "Contribute",
+                contribute,
+                opens(contribute, Command::Contribute),
+            ));
         }
-        menus.push(("Settings", trc!("menu", "Settings"), Vec::new()));
+        let settings = trc!("menu", "Settings");
+        menus.push(("Settings", settings, opens(settings, Command::Settings)));
         menus.push(("Help", trc!("menu", "Help"), help_items));
         menus
     };
+    let menus = menus.into_iter().map(|(name, label, items)| {
+        let only = only_action(&items);
+        (name, label, items, only)
+    });
     let current = *open.read();
     rsx! {
         nav { class: "topbar", "aria-label": tr!("Menu"),
             if current.is_some() {
                 div { class: "menu-scrim", onclick: move |_| open.set(None) }
             }
-            for (name, label, items) in menus {
+            for (name, label, items, only) in menus {
                 div {
                     key: "{name}",
                     class: "menu",
@@ -229,12 +236,12 @@ pub fn TopBar() -> Element {
                     },
                     button {
                         class: if current == Some(name) { "menu-button open" } else { "menu-button" },
-                        "aria-haspopup": if window_menu(name).is_some() { "dialog" } else { "menu" },
+                        "aria-haspopup": if only.is_some() { "dialog" } else { "menu" },
                         "aria-expanded": current == Some(name),
                         onclick: move |_| {
-                            if let Some(command) = window_menu(name) {
+                            if let Some(action) = only {
                                 open.set(None);
-                                state.run_command(command);
+                                action.call(());
                                 return;
                             }
                             let was = *open.read();
@@ -245,13 +252,13 @@ pub fn TopBar() -> Element {
                         // in a desktop menu bar.
                         onmouseenter: move |_| {
                             let was = *open.read();
-                            if was.is_some() && was != Some(name) && window_menu(name).is_none() {
+                            if was.is_some() && was != Some(name) && only.is_none() {
                                 open.set(Some(name));
                             }
                         },
                         "{label}"
                     }
-                    if current == Some(name) {
+                    if current == Some(name) && only.is_none() {
                         div {
                             class: "menu-list",
                             role: "menu",
