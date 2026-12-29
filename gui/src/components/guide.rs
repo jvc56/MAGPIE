@@ -70,6 +70,21 @@ const MAC_MENUS: [(&str, &str, &str); 18] = [
 /// The context of the Mac's menu bar's text (menus.rs).
 const MAC_MENU_BAR: &str = "macOS menu bar";
 
+/// `markdown` without its comments, which are notes to whoever edits the
+/// guide: render_guide shows raw HTML as text, so one left in is read.
+fn without_comments(markdown: &str) -> String {
+    let mut kept = String::with_capacity(markdown.len());
+    let mut rest = markdown;
+    while let Some(start) = rest.find("<!--") {
+        kept.push_str(&rest[..start]);
+        rest = rest[start..]
+            .split_once("-->")
+            .map_or("", |(_, after)| after);
+    }
+    kept.push_str(rest);
+    kept
+}
+
 /// The guide as it reads where it runs (`mac` or not): the other
 /// platform's passages left out, and on a Mac its keys, written as on
 /// Windows (Ctrl+S), as a Mac writes them (⌘S), and its menu items where
@@ -96,6 +111,7 @@ fn guide_for_platform_in(language: Language, markdown: &str, mac: bool) -> Strin
         kept.push_str(rest);
         text = kept;
     }
+    text = without_comments(&text);
     if mac {
         for (window_menu, item, menu) in MAC_MENUS {
             let window_menu = match window_menu {
@@ -725,6 +741,24 @@ mod tests {
         }
     }
 
+    /// The notes to the guide's editors stay out of the app, in every
+    /// language and on every system.
+    #[test]
+    fn no_guide_shows_its_comments() {
+        let text = "Before.\n\n<!--\nA note\non two lines.\n-->\n\nAfter<!-- another -->.";
+        assert_eq!(guide_for_platform(text, false), "Before.\n\n\n\nAfter.");
+        for language in Language::ALL {
+            for mac in [true, false] {
+                let guide = guide_for_platform_in(language, guide_in(language), mac);
+                let html = render_guide(&guide).html;
+                assert!(
+                    !html.contains("&lt;!--") && !html.contains("--&gt;"),
+                    "{language:?}: the guide shows a comment"
+                );
+            }
+        }
+    }
+
     /// The Mac's rewrite of menu paths is by exact text: each path a guide
     /// names must be worded and spaced as its catalog has it, or a Mac
     /// would show the window menu's.
@@ -769,12 +803,7 @@ mod tests {
             // Every path from a window menu names an item of the table, so
             // none is worded or spaced in a way the rewrite misses. A Mac's
             // own passages, which name the menu itself, are left out.
-            let mut window = guide_for_platform_in(language, markdown, false);
-            // Nor is a comment shown.
-            while let Some(start) = window.find("<!--") {
-                let end = start + window[start..].find("-->").expect("an open comment") + 3;
-                window.replace_range(start..end, "");
-            }
+            let window = guide_for_platform_in(language, markdown, false);
             for (window_menu, items) in known {
                 for (at, _) in window.match_indices(&format!("{window_menu} ▸")) {
                     let rest = &window[at + window_menu.len() + " ▸".len()..];
