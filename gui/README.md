@@ -395,8 +395,8 @@ and Endgame or PEG), each with its own results and its most used settings;
 More opens the Settings window (the Settings button in the top row; MAGPIEdx ▸ Settings… in the menu bar on macOS), which
 has every setting, a section at a time. The settings most people never need
 to change are advanced (`advanced` in src/components/settings.rs;
-SETTINGS.md lists them): a section shows them with the Show Advanced button under
-its settings, for as long as the window is open, or always with Always show
+SETTINGS.md lists them): a section shows them below the Show Advanced button under
+its other settings, which stay where they are, for as long as the window is open, or always with Always show
 advanced settings, beside the search in the window's head. A search box in its head
 shows every setting, of every section, advanced or not, whose name or description has the
 words typed (Esc clears it); its Export settings… saves them all to a

@@ -1992,10 +1992,20 @@ body.dock-moving * {
   margin: 0;
 }
 
-/* Under a section's settings: shows its advanced ones, or hides them. */
+/* Under a section's settings: shows its advanced ones below it, or hides
+   them. */
 .settings-pane .show-advanced {
   align-self: flex-start;
+  flex: none;
   margin-top: 10px;
+}
+
+/* In the button's place when the advanced settings always show. */
+.settings-pane .settings-advanced-head {
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
 }
 
 .settings-body {
@@ -2043,6 +2053,9 @@ body.dock-moving * {
   gap: 6px;
   padding: 16px 20px;
   overflow: auto;
+  /* Showing the advanced settings can need a scroll bar, which would
+     narrow the ones above them. */
+  scrollbar-gutter: stable;
 }
 
 .settings-pane h3 {

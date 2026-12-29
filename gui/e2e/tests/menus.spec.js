@@ -71,6 +71,31 @@ test("the advanced settings show with the button, always, or in a search", async
   await expect(pane.getByText("Levels of search:")).toBeVisible();
 });
 
+test("Show Advanced moves neither itself nor the settings above it", async ({ page }) => {
+  for (const section of ["Game", "Simulation", "Inference", "Endgame and PEG", "Analysis", "Session", "RLAMC"]) {
+    await openSettings(page, section);
+    const show = page.getByRole("button", { name: /^(Show|Hide) Advanced$/ });
+    await show.scrollIntoViewIfNeeded();
+    // Where the button is, and every setting before it.
+    const places = () => page.locator(".settings-pane").evaluate((pane) => {
+      const button = pane.querySelector(".show-advanced");
+      const above = [...pane.querySelectorAll("*")].filter((element) =>
+        button.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_PRECEDING);
+      const boxes = above.map((element) => element.getBoundingClientRect());
+      const { x, y } = button.getBoundingClientRect();
+      return [...boxes.map((box) => [box.x, box.y, box.width, box.height]), [x, y]]
+        .map((place) => place.map(Math.round).join(" "));
+    });
+    const before = await places();
+    await show.click();
+    await expect(page.locator(".settings-advanced .setting-row").first()).toBeAttached();
+    expect(await places(), section).toEqual(before);
+    await show.click();
+    await expect(page.locator(".settings-advanced")).toHaveCount(0);
+    expect(await places(), section).toEqual(before);
+  }
+});
+
 test("the settings name the columns in full", async ({ page }) => {
   await openSettings(page, "Move generation");
   await expect(page.getByRole("checkbox", { name: "Sc (Score)" })).toBeVisible();
