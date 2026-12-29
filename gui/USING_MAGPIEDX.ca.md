@@ -28,10 +28,10 @@ sistema entre els comentaris "mac" i "/mac", o "not-mac" i "/not-mac"
 <!--mac-->
 Els menús són a la barra de menús, a la part superior de la pantalla. El menú
 **MAGPIEdx** té Quant a MAGPIE, Comprova si hi ha actualitzacions…,
-Configuració… i Surt; **Arxiu** té Partida nova…, Obre un GCG…, Segueix una
-partida de Woogles…, Desa el GCG, Comparteix… i Contribueix…; **Mostra**
-té Mode zen i Cerca…; **Analitza** té Analitza partides…, Analitza la partida
-de cada pestanya…, Analitza la partida actual i Torna a obrir el resum;
+Configuració… i Surt; **Arxiu** té Partida nova…, Obre un GCG…, Cerca una
+partida de cross-tables…, Segueix una partida de Woogles…, Desa el GCG, Comparteix… i Contribueix…; **Mostra**
+té Mode zen i Cerca d'anagrames…; **Analitza** té Analitza partides…, Analitza totes les
+partides de totes les pestanyes…, Analitza la partida actual i Torna a obrir el resum;
 **Ajuda** té Ús de
 MAGPIEdx i Dreceres de teclat. **Configuració ▸ Aparença** vol dir MAGPIEdx ▸
 Configuració… i després Aparença.
@@ -147,7 +147,7 @@ Una partida que el quadre baixa (una partida de cross-tables o de
 Woogles, o l'URL d'un GCG) es busca mentre l'escrius o l'enganxes, i es
 mostra sota el quadre quan es troba: els seus jugadors, i el que diu el
 lloc d'on i quan es va jugar (l'esdeveniment, la ronda i la data d'una
-partida de cross-tables; a l'escriptori, les puntuacions de rànquing dels
+partida de cross-tables; les puntuacions de rànquing dels
 jugadors d'una partida de Woogles, el seu torneig o lliga i ronda, i el
 dia que es va jugar), el seu diccionari i la seva puntuació, amb «de
 moment» per a una partida de Woogles que encara s'està jugant.
@@ -158,10 +158,21 @@ Escape l'amaga fins que canvies el text.
 
 En canvi, enganxa el text GCG d'una partida, o diversos CGP, al quadre
 d'Obre un GCG….
-Al navegador no hi ha el quadre Carrega: enganxa també un enllaç o un número de
-partida de cross-tables al quadre d'Obre un GCG…. Woogles no deixa que altres
-llocs llegeixin les seves partides; per a una d'aquestes, baixa'n el GCG de
-Woogles i obre el fitxer.
+
+**De la llista de cross-tables.** Tria **Partida ▸
+Cerca una partida de cross-tables…** (Ctrl+U), o l'enllaç de sota el quadre
+d'Obre un GCG…, per cercar entre les partides anotades a cross-tables. Primer
+surten les pujades més recentment.
+
+- **Jugador** i **Contrincant** accepten una part del nom, o un jugador triat
+  dels noms que se suggereixen mentre escrius. **Paraula jugada** troba les
+  partides on s'ha jugat una paraula de tres lletres o més, i **Diccionari** les
+  d'un diccionari concret.
+- Fes clic en una partida per obrir-la (Ctrl+clic: en una pestanya nova).
+- Marca'n unes quantes per obrir cadascuna en una pestanya pròpia, o per
+  analitzar-les juntes com a [Analitzar moltes
+  partides](#analitzar-moltes-partides-escriptori). Continuen marcades mentre en
+  cerques d'altres.
 
 **Pestanyes.** Cada partida té la seva pròpia pestanya a la barra
 superior. Ctrl+Tab i Ctrl+Shift+Tab passen d'una a l'altra, i Ctrl+W en
@@ -314,7 +325,7 @@ les qualificacions.
 ### Analitzar moltes partides (escriptori)
 
 1. Tria **Analitza ▸ Analitza partides…**. Per a les partides que ja tens
-   obertes, tria **Analitza ▸ Analitza la partida de cada pestanya…** i ves al
+   obertes, tria **Analitza ▸ Analitza totes les partides de totes les pestanyes…** i ves al
    pas 3.
 2. Deixa anar fitxers GCG o una carpeta a la zona de destinació, tria una
    carpeta o escriu un camí.
@@ -466,7 +477,7 @@ a contribuir.
   nom o la descripció. **Exporta la configuració…** i **Importa la
   configuració…** porten la teva configuració a un altre ordinador.
   La configuració que la majoria de la gent no necessita canviar mai es mostra
-  quan actives **Avançada**, al costat del nom de la secció; **Mostra sempre la
+  quan fas clic a **Mostra l'avançada**, sota la configuració d'una secció; **Mostra sempre la
   configuració avançada**, a dalt de tot, la deixa sempre a la vista. El quadre
   de cerca la troba igualment.
 - **Ajuda ▸ Dreceres de teclat** (Ctrl+/) llista totes les dreceres i et
@@ -1025,9 +1036,9 @@ El ⋯ al final de la fila d'un diccionari llista els seus fitxers i les
 seves mides, cadascun amb **Suprimeix**. **Importa una llista de
 paraules…** crea un diccionari a partir d'un fitxer de text amb paraules.
 
-### Cerca
+### Cerca d'anagrames
 
-**Partida ▸ Cerca…** (Ctrl+D) llista els anagrames de les
+**Partida ▸ Cerca d'anagrames…** (Ctrl+D) llista els anagrames de les
 lletres que escrius, amb el diccionari de la partida o un altre que
 triïs. Fes servir ? o . per a un escarràs.
 

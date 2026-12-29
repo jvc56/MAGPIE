@@ -26,9 +26,9 @@ alone between the comments "mac" and "/mac", or "not-mac" and "/not-mac"
 <!--mac-->
 The menus are in the menu bar at the top of the screen. The **MAGPIEdx**
 menu has About MAGPIE, Check for updates…, Settings… and Quit; **File** has
-New game…, Open GCG…, Follow Woogles game…, Save GCG, Share… and
-Contribute…; **View** has Zen mode and Search…; **Analyze** has Analyze
-game(s)…, Analyze the game in each tab…, Analyze current game and Reopen
+New game…, Open GCG…, Find a cross-tables game…, Follow Woogles game…, Save GCG, Share… and
+Contribute…; **View** has Zen mode and Anagram Search…; **Analyze** has Analyze
+game(s)…, Analyze all games in every tab…, Analyze current game and Reopen
 summary; **Help** has Using MAGPIEdx and Keyboard shortcuts. **Settings ▸ Appearance** means MAGPIEdx ▸ Settings… and then
 Appearance.
 <!--/mac-->
@@ -127,7 +127,7 @@ in a new tab):
 A game the box downloads (a cross-tables or Woogles game, or a GCG's URL)
 is looked up as you type or paste it, and shows under the box once it's
 found: its players, and what the site says of where and when it was played
-(a cross-tables game's event, round and date; on desktop, a Woogles
+(a cross-tables game's event, round and date; a Woogles
 game's players' ratings, its tournament or league and round, and the day
 it was played), its lexicon and its score, with "so far" for a Woogles
 game still being played.
@@ -136,9 +136,19 @@ tab) opens it without downloading it again. If there's no such game, the
 box says so there instead. Escape hides it until you change the text.
 
 Paste a game's GCG text, or several CGPs, into Open GCG…'s box instead.
-In the browser there is no Load box: paste a cross-tables link or game
-number into Open GCG…'s box too. Woogles doesn't let other sites read its
-games, so for one of those, download its GCG from Woogles and open the file.
+
+**From cross-tables' list.** Choose **Game ▸ Find a cross-tables game…**
+(Ctrl+U), or the link under Open GCG…'s box, to search the games annotated
+on cross-tables. They come newest upload first.
+
+- **Player** and **Opponent** take part of a name, or a player picked from
+  the names suggested as you type. **Word played** finds the games where a
+  word of three letters or more was played, and **Lexicon** those under one
+  word list.
+- Click a game to open it (Ctrl+click: in a new tab).
+- Tick several to open each in a tab of its own, or to analyze them together
+  as in [Analyzing many games](#analyzing-many-games-desktop). Games stay
+  ticked while you search for others.
 
 **Tabs.** Each game has its own tab in the top bar. Ctrl+Tab and
 Ctrl+Shift+Tab move between them, and Ctrl+W closes one, asking first if
@@ -267,7 +277,7 @@ See [Game analysis](#game-analysis) for how grades are decided.
 ### Analyzing many games (desktop)
 
 1. Choose **Analyze ▸ Analyze game(s)…**. For the games you have open
-   already, choose **Analyze ▸ Analyze the game in each tab…** and go on to
+   already, choose **Analyze ▸ Analyze all games in every tab…** and go on to
    step 3.
 2. Drop GCG files or a folder on the drop zone, choose a folder, or type a
    path.
@@ -405,9 +415,9 @@ writes. To remove it, empty the box and start contributing again.
 - **Settings** (Ctrl+,) has every setting, a section at a time. The search
   box in its header finds any setting by name or description. **Export
   settings…** and **Import settings…** move your settings to another computer.
-  The settings most people never need to change show once you turn on
-  **Advanced**, beside the section's name; **Always show advanced settings**,
-  at the top, keeps them shown. A search finds them either way.
+  The settings most people never need to change show once you click
+  **Show Advanced**, under a section's settings; **Always show advanced
+  settings**, at the top, keeps them shown. A search finds them either way.
 - **Help ▸ Keyboard shortcuts** (Ctrl+/) lists every shortcut and lets you
   change them. See [Keyboard shortcuts](#keyboard-shortcuts).
 - **Settings ▸ Appearance** sets the theme, tiles, colors, premium squares,
@@ -882,7 +892,7 @@ it.
 - **Word map**: makes move generation and sims much faster, for some disk
   space. Built automatically by default.
 - **Opening book**: precomputed sims of first moves.
-- **Definitions** (Defs): word definitions, used by Search,
+- **Definitions** (Defs): word definitions, used by Anagram Search,
   streaming mode, and the board (click a played tile to see the words
   through it). CSW24, NWL23 and WOW24 download theirs automatically on
   desktop.
@@ -891,9 +901,9 @@ The ⋯ at the end of a lexicon's row lists its files and their sizes, each
 with **Delete**. **Import a word list…** builds a lexicon from a text file
 of words.
 
-### Search
+### Anagram Search
 
-**Game ▸ Search…** (Ctrl+D) lists the anagrams for the letters you
+**Game ▸ Anagram Search…** (Ctrl+D) lists the anagrams for the letters you
 type, in the game's lexicon or another you pick. Use ? or . for a
 blank.
 

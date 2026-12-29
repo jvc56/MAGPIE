@@ -182,6 +182,7 @@ pub fn Dialogs() -> Element {
                     Dialog::NewGame => "dialog new-game-dialog",
                     Dialog::Settings(_) => "dialog wide",
                     Dialog::Words => "dialog words-dialog",
+                    Dialog::FindGames => "dialog find-dialog",
                     Dialog::Guide => "dialog guide-dialog",
                     _ => "dialog",
                 },
@@ -205,6 +206,7 @@ pub fn Dialogs() -> Element {
                     Dialog::BlankPicker | Dialog::LetterPicker => rsx! { BlankPickerDialog {} },
                     Dialog::Shortcuts => rsx! { ShortcutsDialog {} },
                     Dialog::Words => rsx! { crate::words::WordsDialog {} },
+                    Dialog::FindGames => rsx! { crate::find_games::FindGamesDialog {} },
                     Dialog::FollowWoogles => rsx! { crate::live::FollowWooglesDialog {} },
                     Dialog::Contribute => rsx! { crate::contribute::ContributeDialog {} },
                     Dialog::Settings(section) => rsx! { super::settings::SettingsDialog { section } },
@@ -288,8 +290,8 @@ pub fn ResetView() -> Element {
 }
 
 /// Analyze game(s)…: GCG files or a folder of them, dropped, chosen or typed
-/// (or the games open in tabs, chosen already: Analyze the game in each
-/// tab…), then whose moves: both players of each game, or players picked by name, one
+/// (or the games open in tabs, chosen already: Analyze all games in
+/// every tab…), then whose moves: both players of each game, or players picked by name, one
 /// or several, those who play the most games first (D3).
 #[component]
 fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
@@ -790,10 +792,8 @@ fn OpenGcgDialog() -> Element {
         textarea {
             class: "open-text",
             rows: "{typed_lines}",
-            // A browser can fetch a cross-tables game, but not a Woogles one:
-            // Woogles lets no other site's page read them.
-            placeholder: if crate::platform::WEB { tr!("A cross-tables link, GCG, CGP or share link") } else { tr!("A link, a game id, or a pasted GCG or CGP") },
-            "aria-label": if crate::platform::WEB { tr!("A cross-tables link or game number, GCG or CGP text, or a share link") } else { tr!("A link, a game id, or GCG or CGP text") },
+            placeholder: tr!("A link, a game id, or a pasted GCG or CGP"),
+            "aria-label": tr!("A link, a game id, or GCG or CGP text"),
             spellcheck: "false",
             value: "{text}",
             oninput: move |event| text.set(event.value()),
@@ -804,6 +804,13 @@ fn OpenGcgDialog() -> Element {
                     open_text();
                 }
             },
+        }
+        button {
+            r#type: "button",
+            class: "link open-find",
+            // The tab chosen for this window's game goes for that one's.
+            onclick: move |_| dialog.set(Some(Dialog::FindGames)),
+            {tr!("Find a game on cross-tables…")}
         }
         if let Some(error) = error.as_ref() {
             p { class: "error", role: "alert", "{error}" }

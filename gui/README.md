@@ -138,14 +138,15 @@ challenge, in the history, marks and unmarks the lost turn of the
 challenger of the last play made; Ctrl+Shift+A
 analyzes the game shown, as Analyze ▸ Analyze current game does, for the
 players it was last asked for; Ctrl+1 to Ctrl+5 show the Moves, Sim,
-Infer, Threats and Endgame or PEG tabs; Ctrl+D opens Search, Ctrl+Shift+Z
+Infer, Threats and Endgame or PEG tabs; Ctrl+D opens Anagram Search, Ctrl+U
+Find a cross-tables game, Ctrl+Shift+Z
 turns zen mode on and off, Ctrl+,
 Settings and Ctrl+/ the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first and last
 position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
 loads the game in a new tab. The top row's menus are Game (New game, then
-Save and share, then MAGPIE: Search…, and on desktop Contribute…, Check for
-updates… and Quit), Analyze (Analyze game(s)… on desktop, Analyze the game in
-each tab…, Analyze current game, which lists whose moves, Reopen summary for
+Save and share, then MAGPIE: Anagram Search…, and on desktop Contribute…, Check for
+updates… and Quit), Analyze (Analyze game(s)… on desktop, Analyze all
+games in every tab…, Analyze current game, which lists whose moves, Reopen summary for
 the last closed and Older summaries for the others), Settings, which opens at
 once, and Help. On macOS the menus are in the
 menu bar at the top of the screen instead, and the top row starts at Load
@@ -153,7 +154,7 @@ menu bar at the top of the screen instead, and the top row starts at Load
 MAGPIE, Check for updates…, Settings… (⌘,), the system's
 Services, Hide and Show All, and Quit MAGPIEdx; File has the Game menu's
 other items; Edit the system's Undo, Redo, Cut, Copy, Paste and
-Select All, for text boxes; View Zen mode (checked while on) and Search…;
+Select All, for text boxes; View Zen mode (checked while on) and Anagram Search…;
 Analyze what the top row's has; Window Minimize, Zoom and
 Bring All to Front; and Help Using MAGPIEdx
 and Keyboard shortcuts. Each item shows its shortcut, but for a key one of
@@ -312,7 +313,7 @@ or chosen with Choose a folder…, and lists the players the games name, with
 how many games each is in: Both players of each game analyzes both; ticking
 names analyzes those players' moves only, one or several (both players of a
 game between two of them), skipping the games none of them is in. Analyze
-the game in each tab… asks the same of the games open in tabs, each as it is
+all games in every tab… asks the same of the games open in tabs, each as it is
 there, saved or not (a game against MAGPIE still being played, and a game with
 no moves, are left out). One
 game opens in a tab of its own; several open in a run's chip in the tab
@@ -394,9 +395,9 @@ and Endgame or PEG), each with its own results and its most used settings;
 More opens the Settings window (the Settings button in the top row; MAGPIEdx ▸ Settings… in the menu bar on macOS), which
 has every setting, a section at a time. The settings most people never need
 to change are advanced (`advanced` in src/components/settings.rs;
-SETTINGS.md lists them): a section shows them with its Advanced switch on, for
-as long as the window is open, or always with Always show advanced settings at
-the window's top. A search box in its head
+SETTINGS.md lists them): a section shows them with the Show Advanced button under
+its settings, for as long as the window is open, or always with Always show
+advanced settings, beside the search in the window's head. A search box in its head
 shows every setting, of every section, advanced or not, whose name or description has the
 words typed (Esc clears it); its Export settings… saves them all to a
 file, and Import settings… takes them from one (on another computer, say), keeping
@@ -665,7 +666,7 @@ its letters selected. Load, in the top row right of Help (first in it on macOS),
 command line's `load` does, from a cross-tables or Woogles game's id or
 link (a cross-tables game page's link, cross-tables.com/annotated/N, opens at
 its #N: after the game's first N events, as the page counts them), the URL of any GCG file (in the browser, from a site that lets other
-sites read its files), or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position, and a MAGPIE share link the position or game it shares. A game it downloads is looked up as it is typed or pasted, 400 ms after the typing pauses (game_preview.rs): the box downloads its GCG as Load would, and for a cross-tables game its details from cross-tables' API (api.cross-tables.com/annotated.php, which any site may read), or on desktop for a Woogles game Woogles' GetMetadata (platform/woogles.rs, which only a program that isn't a page may read: the players' ratings, the tournament or league and round, the day, and whether it's still being played), and shows under the box the players, the event, round and date when they're known, the lexicon and the score. Enter, Load or a click on it opens that download, or waits for it when it hasn't finished, rather than downloading the game again; a lookup the text has moved on from is dropped, and no game found says so quietly there. A Woogles link's ?turn=N opens at the start of the game's Nth turn as liwords counts turns (gameEventsToTurns: a player's events in a row, but a time or end-rack penalty its own), as a cross-tables page's #N opens after its first N events. The browser has no Load box: Game ▸ Open GCG…'s box takes the same there. cross-tables lets any site's pages read its games and Woogles lets none, so a Woogles game needs its GCG downloaded from Woogles, and the error says so. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in Game ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
+sites read its files), or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position, and a MAGPIE share link the position or game it shares. A game it downloads is looked up as it is typed or pasted, 400 ms after the typing pauses (game_preview.rs): the box downloads its GCG as Load would, and for a cross-tables game its details from cross-tables' API (api.cross-tables.com/annotated.php, which any site may read), or for a Woogles game Woogles' GetMetadata (platform/woogles.rs: the players' ratings, the tournament or league and round, the day, and whether it's still being played), and shows under the box the players, the event, round and date when they're known, the lexicon and the score. Enter, Load or a click on it opens that download, or waits for it when it hasn't finished, rather than downloading the game again; a lookup the text has moved on from is dropped, and no game found says so quietly there. A Woogles link's ?turn=N opens at the start of the game's Nth turn as liwords counts turns (gameEventsToTurns: a player's events in a row, but a time or end-rack penalty its own), as a cross-tables page's #N opens after its first N events. cross-tables lets any site's pages read its games and Woogles lets none, so in the browser Woogles' two calls (GetGCG and GetMetadata) go to MAGPIEdx's own address, whose CloudFront passes them on to woogles.io (birdtest's infra/magpiedx). Where nothing passes them on, as with a local build's server, the error says to download the game's GCG from Woogles instead. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in Game ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
 of the window, one at a time, until closed (OK, Enter or Escape), and the
 keyboard then goes back where it was. The Settings window's RLAMC section has
 every RLAMC setting, a column per level of search; Settings ▸ Simulation ▸
@@ -995,7 +996,18 @@ time, which can take minutes over each, always has its current game recorded,
 so following shows that game at once, from its first move. Following uses the Live chip and its tab, as a
 woogles.io game does.
 
-Game ▸ Search… (Ctrl+D) lists the words the letters typed (?
+Game ▸ Find a cross-tables game… (Ctrl+U, or the link under Open GCG…'s box;
+src/find_games.rs) searches the games annotated on cross-tables, through its
+API (api.cross-tables.com/recentanno.php and players.php), which any site may
+read: by player and opponent (part of a name, or a player picked from the ones
+suggested), a word played (three letters or more) and lexicon, newest upload
+first, 50 at a time. To be gentle with the site it asks only when the typing
+pauses for half a second, and keeps each answer for 10 minutes. A click opens a
+game in the tab shown, Ctrl+click in a new one; ticked games, which stay ticked
+through other searches, open in tabs of their own, or go to Analyze game(s)
+there. Their GCGs come from where the Load box gets them.
+
+Game ▸ Anagram Search… (Ctrl+D) lists the words the letters typed (?
 or . a blank) spell in the game's lexicon, or another picked beside the
 box, in alphabetical order: Anagrams with every letter, or Subanagrams with
 two or more (a group a length, longest first); No words found when there

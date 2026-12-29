@@ -27,10 +27,10 @@ l'autre système (components/guide.rs).
 Les menus se trouvent dans la barre des menus, en haut de l'écran. Le menu
 **MAGPIEdx** contient À propos de MAGPIE, Rechercher les mises à jour…,
 Réglages… et Quitter ; **Fichier** contient Nouvelle partie…, Ouvrir un GCG…,
-Suivre une partie Woogles…, Enregistrer le GCG, Partager… et
-Contribuer… ; **Présentation** contient Mode zen et Rechercher… ;
-**Analyser** contient Analyser une ou plusieurs parties…, Analyser la partie de
-chaque onglet…, Analyser la partie actuelle et Rouvrir la synthèse ;
+Chercher une partie cross-tables…, Suivre une partie Woogles…, Enregistrer le GCG, Partager… et
+Contribuer… ; **Présentation** contient Mode zen et Recherche d'anagrammes… ;
+**Analyser** contient Analyser une ou plusieurs parties…, Analyser toutes les
+parties de tous les onglets…, Analyser la partie actuelle et Rouvrir la synthèse ;
 **Aide** contient Utiliser MAGPIEdx et Raccourcis clavier. **Paramètres ▸
 Apparence** désigne MAGPIEdx ▸ Réglages…, puis Apparence.
 <!--/mac-->
@@ -143,7 +143,7 @@ Une partie que le champ télécharge (une partie cross-tables ou Woogles, ou l'U
 d'un GCG) est recherchée pendant que vous la tapez ou la collez, et s'affiche sous
 le champ une fois trouvée : ses joueurs, et ce que le site dit du lieu et de la
 date où elle a été jouée (pour une partie cross-tables, le tournoi, la ronde et
-la date ; sur ordinateur, pour une partie Woogles, le classement des joueurs, son
+la date ; pour une partie Woogles, le classement des joueurs, son
 tournoi ou sa ligue et sa ronde, et le jour où elle a été jouée), son
 dictionnaire et son score, avec « pour l'instant » pour une partie Woogles encore
 en cours.
@@ -154,10 +154,21 @@ ce que vous modifiiez le texte.
 
 Collez plutôt le texte GCG d'une partie, ou plusieurs CGP, dans le champ
 d'Ouvrir un GCG….
-Dans le navigateur, il n'y a pas de champ de chargement : collez aussi un lien ou un
-numéro de partie cross-tables dans le champ d'Ouvrir un GCG…. Woogles ne laisse
-pas les autres sites lire ses parties ; pour l'une d'elles, téléchargez son GCG
-depuis Woogles et ouvrez le fichier.
+
+**Depuis la liste de cross-tables.** Choisissez **Partie ▸
+Chercher une partie cross-tables…** (Ctrl+U), ou le lien sous le champ d'Ouvrir
+un GCG…, pour chercher parmi les parties annotées sur cross-tables. Les
+dernières mises en ligne viennent en tête.
+
+- **Joueur** et **Adversaire** acceptent une partie du nom, ou un joueur choisi
+  parmi les noms proposés pendant que vous tapez. **Mot joué** trouve les parties
+  où un mot de trois lettres ou plus a été joué, et **Dictionnaire** celles d'un
+  dictionnaire donné.
+- Cliquez sur une partie pour l'ouvrir (Ctrl+clic : dans un nouvel onglet).
+- Cochez-en plusieurs pour ouvrir chacune dans son propre onglet, ou pour les
+  analyser ensemble comme dans [Analyser plusieurs
+  parties](#analyser-plusieurs-parties-sur-ordinateur). Elles restent cochées
+  pendant que vous en cherchez d'autres.
 
 **Onglets.** Chaque partie a son propre onglet dans la barre du haut. Ctrl+Tab et
 Ctrl+Shift+Tab passent de l'un à l'autre, et Ctrl+W en ferme un, en demandant
@@ -305,7 +316,7 @@ attribuées.
 
 1. Choisissez **Analyser ▸ Analyser une ou plusieurs parties…**. Pour les
    parties déjà ouvertes, choisissez
-   **Analyser ▸ Analyser la partie de chaque onglet…** et passez à l'étape 3.
+   **Analyser ▸ Analyser toutes les parties de tous les onglets…** et passez à l'étape 3.
 2. Déposez des fichiers GCG ou un dossier sur la zone de dépôt, choisissez un
    dossier, ou tapez un chemin.
 3. Choisissez **Les deux joueurs de chaque partie**, ou cochez le nom d'un ou
@@ -457,7 +468,8 @@ recommencez à contribuer.
   sa description. **Exporter les paramètres…** et **Importer les
   paramètres…** transfèrent vos réglages vers un autre ordinateur.
   Les réglages que la plupart des gens n'ont jamais besoin de modifier
-  s'affichent quand vous activez **Avancé**, à côté du nom de la section ;
+  s'affichent quand vous cliquez sur **Afficher les paramètres avancés**, sous
+  les réglages d'une section ;
   **Toujours afficher les paramètres avancés**, tout en haut, les garde
   affichés. La recherche les trouve dans tous les cas.
 - **Aide ▸ Raccourcis clavier** (Ctrl+/) liste tous les raccourcis et permet de
@@ -1000,9 +1012,9 @@ Le ⋯ au bout de la ligne d'un dictionnaire liste ses fichiers et leurs tailles
 chacun avec **Supprimer**. **Importer une liste de mots…** construit un
 dictionnaire à partir d'un fichier texte de mots.
 
-### Recherche
+### Recherche d'anagrammes
 
-**Partie ▸ Rechercher…** (Ctrl+D) liste les anagrammes des lettres
+**Partie ▸ Recherche d'anagrammes…** (Ctrl+D) liste les anagrammes des lettres
 que vous tapez, dans le dictionnaire de la partie ou dans un autre que vous
 choisissez. Utilisez ? ou . pour un joker.
 

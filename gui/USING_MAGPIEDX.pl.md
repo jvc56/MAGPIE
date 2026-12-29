@@ -28,10 +28,11 @@ przeglądarce), jak poniżej; aplikacja pomija fragmenty drugiego systemu
 <!--mac-->
 Menu znajdują się na pasku menu u góry ekranu. Menu **MAGPIEdx** zawiera O
 programie MAGPIE, Sprawdź uaktualnienia…, Ustawienia… i Zakończ MAGPIEdx;
-**Plik** zawiera Nowa partia…, Otwórz GCG…, Obserwuj partię z Woogles…,
+**Plik** zawiera Nowa partia…, Otwórz GCG…, Znajdź partię z
+cross-tables…, Obserwuj partię z Woogles…,
 Zachowaj GCG, Udostępnij… i Wspomóż…; **Widok** zawiera Tryb zen i
-Wyszukaj…; **Analizuj** zawiera Analizuj partie…, Analizuj partię z każdej
-karty…, Analizuj bieżącą partię i Otwórz ponownie podsumowanie; **Pomoc** zawiera Jak korzystać z MAGPIEdx i Skróty
+Wyszukiwanie anagramów…; **Analizuj** zawiera Analizuj partie…, Analizuj wszystkie
+partie ze wszystkich kart…, Analizuj bieżącą partię i Otwórz ponownie podsumowanie; **Pomoc** zawiera Jak korzystać z MAGPIEdx i Skróty
 klawiszowe. **Ustawienia ▸ Wygląd** oznacza MAGPIEdx ▸ Ustawienia…, a
 następnie Wygląd.
 <!--/mac-->
@@ -140,7 +141,7 @@ Partia, którą pole pobiera (partia z cross-tables lub Woogles albo adres
 URL pliku GCG), jest wyszukiwana już podczas wpisywania lub wklejania i
 po znalezieniu pojawia się pod polem: jej gracze i to, co witryna podaje o
 miejscu i czasie partii (dla partii z cross-tables: turniej, runda i
-data; na komputerze dla partii z Woogles: rankingi graczy, turniej lub
+data; dla partii z Woogles: rankingi graczy, turniej lub
 liga i runda oraz dzień partii), jej słownik i wynik, z dopiskiem „na
 razie” dla partii z Woogles, która wciąż trwa.
 To tę partię otwiera Wczytaj: Enter, Wczytaj lub kliknięcie jej
@@ -150,9 +151,19 @@ Escape ukrywa ten podgląd, dopóki nie zmienisz tekstu.
 
 Tekst GCG partii albo kilka CGP wklej zamiast tego do pola okna Otwórz
 GCG….
-W przeglądarce nie ma pola wczytywania: link lub numer partii z cross-tables też
-wklej do pola okna Otwórz GCG…. Woogles nie pozwala innym witrynom odczytywać
-swoich partii; w takim przypadku pobierz GCG partii z Woogles i otwórz ten plik.
+
+**Z listy cross-tables.** Wybierz **Partia ▸ Znajdź partię z cross-tables…**
+(Ctrl+U) albo link pod polem okna Otwórz GCG…, aby przeszukać partie zapisane w
+cross-tables. Ostatnio przesłane są na początku.
+
+- **Gracz** i **Przeciwnik** przyjmują część nazwiska albo gracza wybranego z
+  nazwisk podpowiadanych podczas pisania. **Ułożone słowo** znajduje partie, w
+  których ułożono słowo o co najmniej trzech literach, a **Słownik** partie z
+  danym słownikiem.
+- Kliknij partię, aby ją otworzyć (Ctrl+kliknięcie: w nowej karcie).
+- Zaznacz kilka, aby otworzyć każdą w osobnej karcie albo analizować je razem,
+  jak w [Analizowanie wielu partii](#analizowanie-wielu-partii-na-komputerze).
+  Pozostają zaznaczone, gdy szukasz innych.
 
 **Karty.** Każda partia ma własną kartę na górnym pasku. Ctrl+Tab i
 Ctrl+Shift+Tab przełączają między nimi, a Ctrl+W zamyka kartę, najpierw
@@ -295,7 +306,7 @@ dowiedzieć się, jak ustalane są noty.
 ### Analizowanie wielu partii (na komputerze)
 
 1. Wybierz **Analizuj ▸ Analizuj partie…**. Dla partii, które masz już
-   otwarte, wybierz **Analizuj ▸ Analizuj partię z każdej karty…** i przejdź do
+   otwarte, wybierz **Analizuj ▸ Analizuj wszystkie partie ze wszystkich kart…** i przejdź do
    kroku 3.
 2. Upuść pliki GCG lub folder na pole upuszczania, wybierz folder albo
    wpisz ścieżkę.
@@ -443,7 +454,7 @@ pracę ponownie.
   ustawienie po nazwie lub opisie. **Eksportuj ustawienia…** i
   **Importuj ustawienia…** przenoszą Twoje ustawienia na inny komputer.
   Ustawienia, których większość osób nigdy nie musi zmieniać, pojawiają się po
-  włączeniu **Zaawansowane** obok nazwy sekcji; **Zawsze pokazuj ustawienia
+  kliknięciu **Pokaż zaawansowane** pod ustawieniami sekcji; **Zawsze pokazuj ustawienia
   zaawansowane** u góry pozostawia je widoczne. Wyszukiwanie znajduje je tak
   czy inaczej.
 - **Pomoc ▸ Skróty klawiszowe** (Ctrl+/) wyświetla wszystkie skróty i
@@ -978,9 +989,9 @@ brakującej buduje lub pobiera dany plik.
 przyciskiem **Usuń**. **Importuj listę słów…** buduje słownik z pliku
 tekstowego ze słowami.
 
-### Wyszukiwanie
+### Wyszukiwanie anagramów
 
-**Partia ▸ Wyszukaj…** (Ctrl+D) wyświetla anagramy
+**Partia ▸ Wyszukiwanie anagramów…** (Ctrl+D) wyświetla anagramy
 wpisanych liter w słowniku partii lub w innym wybranym słowniku. Blank
 oznacz jako ? lub . (kropkę).
 

@@ -14,6 +14,8 @@ pub enum Command {
     NewGameTab,
     OpenGcg,
     OpenGcgTab,
+    /// cross-tables' annotated games, searched.
+    FindGames,
     FollowWoogles,
     Save,
     SaveAs,
@@ -46,11 +48,12 @@ const REOPEN_SUMMARY: &str = "reopenSummary:";
 const ANALYZE_GAME: &str = "analyzeGame:";
 
 /// The commands with no data, by the id a native item has.
-const COMMAND_IDS: [(Command, &str); 21] = [
+const COMMAND_IDS: [(Command, &str); 22] = [
     (Command::NewGame, "newGame"),
     (Command::NewGameTab, "newGameTab"),
     (Command::OpenGcg, "openGcg"),
     (Command::OpenGcgTab, "openGcgTab"),
+    (Command::FindGames, "findGames"),
     (Command::FollowWoogles, "followWoogles"),
     (Command::Save, "save"),
     (Command::SaveAs, "saveAs"),
@@ -117,6 +120,7 @@ impl AppState {
             Command::NewGameTab => self.open_game_dialog(Dialog::NewGame, true),
             Command::OpenGcg => self.open_game_dialog(Dialog::OpenGcg, false),
             Command::OpenGcgTab => self.open_game_dialog(Dialog::OpenGcg, true),
+            Command::FindGames => self.open_game_dialog(Dialog::FindGames, false),
             Command::FollowWoogles => show(Dialog::FollowWoogles),
             Command::Save => self.save_gcg(),
             Command::SaveAs => self.save_gcg_as(),
@@ -325,6 +329,12 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
             key("openTab"),
             true,
         ),
+        item(
+            Command::FindGames,
+            trc!("macOS menu bar", "Find a cross-tables game…"),
+            key("findGames"),
+            true,
+        ),
     ];
     if crate::platform::FOLLOW_WOOGLES {
         file.push(item(
@@ -370,7 +380,7 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
     }
     analyze.push(item(
         Command::AnalyzeTabs,
-        trc!("macOS menu bar", "Analyze the game in each tab…"),
+        trc!("macOS menu bar", "Analyze all games in every tab…"),
         None,
         state.has_open_games(),
     ));
@@ -446,7 +456,7 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
         },
         item(
             Command::Words,
-            trc!("macOS menu bar", "Search…"),
+            trc!("macOS menu bar", "Anagram Search…"),
             key("words"),
             true,
         ),

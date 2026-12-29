@@ -3,7 +3,7 @@
 Every MAGPIE setting (`./bin/magpie help options`), and where the GUI has it:
 
 - **Settings**: the Settings window, which the Settings button in the top row opens (on macOS, MAGPIEdx ▸ Settings… in the menu bar, or ⌘,). Its sections are this page's: Appearance, the GUI's own, then each of MAGPIE's sections that has a setting in the GUI (PAT, Analyze's command-line options, Autoplay and Display have none). Every setting the GUI has is there.
-- **Advanced settings** show in their section with its **Advanced** switch on, or always with **Always show advanced settings** (off at first) at the top of the window; a search finds them either way. They are:
+- **Advanced settings** show in their section with **Show Advanced**, under its settings, or always with **Always show advanced settings** (off at first), beside the search at the top of the window; a search finds them either way. They are:
   - Game: Pool shift.
   - Lookup tables: Use word maps, Build word maps automatically.
   - Simulation: Iterations, Sim selected plays to, Stop at confidence, Minimum iterations per play, Cycle the bag, Sure-result margin, Blended utility's weights and scale, Count the inference in the time limit, Keep heat maps and their colors, Play out the game from an empty bag, Show the ± margins, Confidence of the ± margins, the order of the plays, Plies shown in the table, Plies' statistics.

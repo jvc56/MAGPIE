@@ -46,17 +46,18 @@ const PLATFORM_PASSAGES: [(&str, &str, bool); 2] = [
 /// may also word it otherwise. A guide in another language names them as the
 /// window's menus do there, and the Mac's menu bar as it does (Ablage ▸ GCG
 /// sichern, for Partie ▸ GCG speichern).
-const MAC_MENUS: [(&str, &str, &str); 15] = [
+const MAC_MENUS: [(&str, &str, &str); 16] = [
     ("Game", "New game…", "File"),
     ("Game", "Open GCG…", "File"),
+    ("Game", "Find a cross-tables game…", "File"),
     ("Game", "Follow Woogles game…", "File"),
     ("Game", "Save GCG", "File"),
     ("Game", "Share…", "File"),
     ("Game", "Check for updates…", "MAGPIEdx"),
-    ("Game", "Search…", "View"),
+    ("Game", "Anagram Search…", "View"),
     ("Game", "Contribute…", "File"),
     ("Analyze", "Analyze game(s)…", "Analyze"),
-    ("Analyze", "Analyze the game in each tab…", "Analyze"),
+    ("Analyze", "Analyze all games in every tab…", "Analyze"),
     ("Analyze", "Analyze current game", "Analyze"),
     ("Analyze", n!("Reopen summary"), "Analyze"),
     ("Help", "About MAGPIE", "MAGPIEdx"),

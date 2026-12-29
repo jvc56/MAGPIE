@@ -27,9 +27,10 @@ andere systeem weg (components/guide.rs).
 <!--mac-->
 De menu's staan in de menubalk boven aan het scherm. Het menu **MAGPIEdx**
 bevat Over MAGPIE, Zoek naar updates…, Instellingen… en Stop MAGPIEdx;
-**Archief** bevat Nieuwe partij…, Open GCG…, Volg Woogles-partij…, Bewaar GCG,
-Deel… en Bijdragen…; **Weergave** bevat Zenmodus en Zoek…; **Analyseer**
-bevat Analyseer partij(en)…, Analyseer de partij in elk tabblad…, Analyseer
+**Archief** bevat Nieuwe partij…, Open GCG…, Zoek
+cross-tables-partij…, Volg Woogles-partij…, Bewaar GCG,
+Deel… en Bijdragen…; **Weergave** bevat Zenmodus en Zoek anagrammen…; **Analyseer**
+bevat Analyseer partij(en)…, Analyseer alle partijen in alle tabbladen…, Analyseer
 huidige partij en Heropen overzicht; **Help** bevat MAGPIEdx gebruiken en Sneltoetsen. **Instellingen ▸
 Uiterlijk** betekent MAGPIEdx ▸ Instellingen… en dan Uiterlijk.
 <!--/mac-->
@@ -140,7 +141,7 @@ Een partij die het vak downloadt (een partij van cross-tables of Woogles,
 of de URL van een GCG-bestand) wordt opgezocht terwijl je hem typt of
 plakt, en verschijnt onder het vak zodra hij gevonden is: de spelers, en
 wat de site zegt over waar en wanneer hij gespeeld is (bij cross-tables
-het toernooi, de ronde en de datum; op de desktop bij Woogles de ratings
+het toernooi, de ronde en de datum; bij Woogles de ratings
 van de spelers, het toernooi of de competitie en de ronde, en de dag
 waarop hij gespeeld is), de woordenlijst en de score, met "tot nu toe"
 voor een Woogles-partij die nog bezig is.
@@ -151,10 +152,21 @@ de tekst verandert.
 
 Plak de GCG-tekst van een partij, of meerdere CGP's, liever in het vak van
 GCG openen….
-In de browser is er geen laadvak: plak ook een cross-tables-link of
-partijnummer in het vak van GCG openen…. Woogles laat andere sites zijn
-partijen niet lezen; download zo'n partij dan als GCG bij Woogles en open het
-bestand.
+
+**Uit de lijst van cross-tables.** Kies **Partij ▸
+cross-tables-partij zoeken…** (Ctrl+U), of de link onder het vak van GCG
+openen…, om de partijen te doorzoeken die op cross-tables zijn geannoteerd. De
+laatst geüploade staan vooraan.
+
+- **Speler** en **Tegenstander** nemen een deel van een naam, of een speler die
+  je kiest uit de namen die tijdens het typen verschijnen. **Gelegd woord**
+  vindt de partijen waarin een woord van drie of meer letters is gelegd, en
+  **Woordenlijst** die met één bepaalde woordenlijst.
+- Klik op een partij om die te openen (Ctrl+klik: in een nieuw tabblad).
+- Vink er meerdere aan om ze elk in een eigen tabblad te openen, of om ze samen
+  te analyseren zoals in [Veel partijen
+  analyseren](#veel-partijen-analyseren-desktop). Ze blijven aangevinkt terwijl
+  je naar andere zoekt.
 
 **Tabbladen.** Elke partij heeft een eigen tabblad in de bovenste balk.
 Ctrl+Tab en Ctrl+Shift+Tab gaan van het ene naar het andere, en Ctrl+W
@@ -309,7 +321,7 @@ Zie [Partijanalyse](#partijanalyse) voor hoe beoordelingen tot stand komen.
 ### Veel partijen analyseren (desktop)
 
 1. Kies **Analyseer ▸ Analyseer partij(en)…**. Kies voor de partijen die je
-   al open hebt **Analyseer ▸ Analyseer de partij in elk tabblad…** en ga
+   al open hebt **Analyseer ▸ Analyseer alle partijen in alle tabbladen…** en ga
    verder met stap 3.
 2. Sleep GCG-bestanden of een map naar het sleepvak, kies een map of typ
    een pad.
@@ -464,7 +476,7 @@ begin je opnieuw met bijdragen.
   instellingen…** en **Importeer instellingen…** brengen je instellingen
   over naar een andere computer.
   De instellingen die de meeste mensen nooit hoeven te wijzigen, verschijnen
-  als je naast de naam van de sectie **Geavanceerd** aanzet; **Geavanceerde
+  als je onder de instellingen van een sectie op **Geavanceerd tonen** klikt; **Geavanceerde
   instellingen altijd tonen**, bovenaan, houdt ze zichtbaar. Het zoekvak vindt
   ze altijd.
 - **Help ▸ Sneltoetsen** (Ctrl+/) toont elke sneltoets en laat je ze
@@ -1009,7 +1021,7 @@ op een ontbrekend label bouwt of downloadt het bestand.
   schijfruimte. Wordt standaard automatisch gebouwd.
 - **Openingsboek**: vooraf berekende simulaties van eerste zetten.
 - **Betekenissen** (Bet): betekenissen van woorden, gebruikt door
-  Zoeken, de streammodus en het bord (klik op een gelegde
+  Anagrammen zoeken, de streammodus en het bord (klik op een gelegde
   letter om de woorden erdoorheen te zien). CSW24, NWL23 en WOW24
   downloaden de hunne op de desktop automatisch.
 
@@ -1017,9 +1029,9 @@ De ⋯ aan het einde van de rij van een woordenlijst toont de bestanden en
 hun grootte, elk met **Verwijder**. **Importeer een woordenbestand…**
 bouwt een woordenlijst uit een tekstbestand met woorden.
 
-### Zoeken
+### Anagrammen zoeken
 
-**Partij ▸ Zoeken…** (Ctrl+D) toont de anagrammen van de
+**Partij ▸ Anagrammen zoeken…** (Ctrl+D) toont de anagrammen van de
 letters die je typt, in de woordenlijst van de partij of een andere die je
 kiest. Gebruik ? of . voor een blanco.
 

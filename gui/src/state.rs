@@ -49,11 +49,13 @@ pub enum Dialog {
     LetterPicker,
     /// The keyboard shortcuts (shortcuts.rs).
     Shortcuts,
-    /// Search: a word checked, and the words letters spell
+    /// Anagram Search: a word checked, and the words letters spell
     /// (words.rs).
     Words,
     /// Every setting, a section at a time (components/settings.rs).
     Settings(SettingsSection),
+    /// Find an annotated game on cross-tables (find_games.rs).
+    FindGames,
     /// Follow a woogles.io game as it is played (live.rs).
     FollowWoogles,
     /// Contribute to birdtest (contribute.rs).
@@ -139,7 +141,8 @@ impl Dialog {
             Dialog::BlankPicker => tr!("Choose the blank's letter"),
             Dialog::LetterPicker => tr!("Choose a letter"),
             Dialog::Shortcuts => tr!("Keyboard shortcuts"),
-            Dialog::Words => trc!("menu", "Search"),
+            Dialog::Words => tr!("Anagram Search"),
+            Dialog::FindGames => tr!("Find a cross-tables game"),
             Dialog::Settings(_) => tr!("Settings"),
             Dialog::FollowWoogles => tr!("Follow a Woogles game"),
             Dialog::Contribute => tr!("Contribute to birdtest"),
@@ -234,7 +237,7 @@ impl SettingsSection {
         }
     }
 
-    /// Whether some of its settings show only with Advanced on: those most
+    /// Whether some of its settings show only with Show Advanced: those most
     /// people never need to change (components/settings.rs, where each
     /// section's settings ask `advanced`).
     pub fn has_advanced(self) -> bool {
@@ -836,7 +839,7 @@ pub struct Settings {
     /// the history of a game analyzed; hidden, its heading's Show shows it.
     pub summary_history: bool,
     /// Whether Settings always shows its advanced settings, rather than
-    /// only with its Advanced switch on.
+    /// only with a section's Show Advanced.
     pub always_advanced: bool,
     /// Whether the win % graph shows under the history's analysis summary,
     /// and under a game's turns in a report (win_graph.rs); hidden, its
@@ -982,7 +985,7 @@ pub struct Settings {
     /// The size of the score boxes' names and scores, in percent of the
     /// size they take from their room.
     pub scores_text_size: u32,
-    /// The size of Search's words and box, in percent (words.rs).
+    /// The size of Anagram Search's words and box, in percent (words.rs).
     pub anagram_text_size: u32,
     /// Annotation mode's (annotation.rs).
     pub annotation: AnnotationSettings,
@@ -2686,6 +2689,8 @@ pub struct AppState {
     pub lexicon_import: Signal<bool>,
     /// The Words window's search, kept for the next time it opens.
     pub words_search: Signal<crate::words::WordsSearch>,
+    /// Find a cross-tables game's search, kept likewise.
+    pub find_games: Signal<crate::find_games::FindGames>,
     /// The event of the turn the history's win % graph points at, which
     /// its cell lights up for.
     pub win_graph_hover: Signal<Option<usize>>,
@@ -2810,6 +2815,7 @@ impl AppState {
             solved_lines: Signal::new(Default::default()),
             lexicon_import: Signal::new(false),
             words_search: Signal::new(Default::default()),
+            find_games: Signal::new(Default::default()),
             win_graph_hover: Signal::new(None),
             start_owners: Signal::new(None),
             annotation: Signal::new(Default::default()),
@@ -3597,7 +3603,7 @@ impl AppState {
 
     /// Reads a game from its GCG text and shows it, in a new tab or in
     /// place of the one shown; the error if it doesn't open.
-    async fn load_gcg(
+    pub(crate) async fn load_gcg(
         mut self,
         engine: Engine,
         text: String,

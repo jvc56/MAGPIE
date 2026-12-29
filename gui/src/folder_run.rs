@@ -279,7 +279,7 @@ impl AppState {
             .set(Some(Dialog::AnalyzeFolder(FolderChoice::default())));
     }
 
-    /// Analyze ▸ Analyze the game in each tab…: the same dialog for the games
+    /// Analyze ▸ Analyze all games in every tab…: the same dialog for the games
     /// open in tabs, which asks only whose moves to analyze.
     pub fn analyze_open_games(mut self) {
         let choice = self.open_games_choice();
@@ -332,13 +332,18 @@ impl AppState {
 
     /// The games open in tabs, to analyze them all.
     pub fn open_games_choice(&self) -> FolderChoice {
-        let tab_ids: Vec<TabId> = self
+        let tab_ids = self
             .game_tabs
             .peek()
             .tabs
             .iter()
             .map(|tab| tab.id)
             .collect();
+        self.games_choice_in(tab_ids)
+    }
+
+    /// The games open in `tab_ids`, to analyze them.
+    pub fn games_choice_in(&self, tab_ids: Vec<TabId>) -> FolderChoice {
         let mut tabs = Vec::new();
         let mut texts = Vec::new();
         for tab in tab_ids {

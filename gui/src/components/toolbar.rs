@@ -84,6 +84,12 @@ pub fn TopBar() -> Element {
             true,
             act(Command::OpenGcgTab),
         )),
+        Entry::Item(item(
+            tr!("Find a cross-tables game…"),
+            key("findGames"),
+            true,
+            act(Command::FindGames),
+        )),
     ];
     if crate::platform::FOLLOW_WOOGLES {
         game_items.push(Entry::Item(item(
@@ -122,7 +128,7 @@ pub fn TopBar() -> Element {
         )));
     }
     analyze_items.push(Entry::Item(item(
-        tr!("Analyze the game in each tab…"),
+        tr!("Analyze all games in every tab…"),
         String::new(),
         state.has_open_games(),
         act(Command::AnalyzeTabs),
@@ -174,7 +180,7 @@ pub fn TopBar() -> Element {
     }
     game_items.push(Entry::Heading("MAGPIE"));
     game_items.push(Entry::Item(item(
-        tr!("Search…"),
+        tr!("Anagram Search…"),
         key("words"),
         true,
         act(Command::Words),
@@ -340,12 +346,10 @@ pub fn TopBar() -> Element {
                     }
                 }
             }
-            if !crate::platform::WEB {
-                if !crate::platform::NATIVE_MENU {
-                    span { class: "topbar-divider", "aria-hidden": "true" }
-                }
-                ImportBox {}
+            if !crate::platform::NATIVE_MENU {
+                span { class: "topbar-divider", "aria-hidden": "true" }
             }
+            ImportBox {}
             crate::components::game_tabs::TabStrip {}
         }
     }
@@ -701,8 +705,7 @@ enum PreviewStatus {
 }
 
 /// Downloads the game `text` names as Load would, and at the same time
-/// its details from cross-tables' API, or for a Woogles game Woogles'
-/// (desktop only).
+/// its details from cross-tables' API, or for a Woogles game Woogles'.
 async fn fetch_preview(state: AppState, text: &str, remote: &RemoteSource) -> PreviewStatus {
     let Some(engine) = state.engine() else {
         // i18n: put after "No game found: ".

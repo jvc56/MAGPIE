@@ -1927,11 +1927,13 @@ body.dock-moving * {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 14px 18px;
   border-bottom: 1px solid var(--border);
 }
 
 .settings-head-actions {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1942,7 +1944,7 @@ body.dock-moving * {
 .settings-search {
   flex: 0 1 260px;
   min-width: 120px;
-  margin: 0 16px;
+  margin: 0 4px 0 12px;
 }
 
 .settings-results [hidden] {
@@ -1974,14 +1976,15 @@ body.dock-moving * {
   outline-offset: 1px;
 }
 
-/* Always show advanced settings, on a line under the window's heading. */
+/* Always show advanced settings, between the search and Import. */
 .settings-always-advanced {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 18px;
-  border-bottom: 1px solid var(--border);
+  min-width: 0;
+  margin-right: auto;
   font-size: 13px;
+  line-height: 1.25;
   cursor: pointer;
 }
 
@@ -1989,17 +1992,10 @@ body.dock-moving * {
   margin: 0;
 }
 
-/* A section's name, and the switch that shows its advanced settings. */
-.settings-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 28px;
-}
-
-.settings-section-head .toggle-switch {
-  font-size: 13px;
+/* Under a section's settings: shows its advanced ones, or hides them. */
+.settings-pane .show-advanced {
+  align-self: flex-start;
+  margin-top: 10px;
 }
 
 .settings-body {
@@ -2101,9 +2097,15 @@ body.dock-moving * {
     margin: 0;
   }
 
+  .settings-always-advanced {
+    order: 3;
+    flex: 1 0 100%;
+    min-height: 32px;
+  }
+
   .settings-head-actions .button-like,
   .settings-head-actions button:not(.primary) {
-    order: 3;
+    order: 4;
     flex: 1 1 0;
     justify-content: center;
     white-space: nowrap;
@@ -7083,11 +7085,322 @@ table.peg-progress-table .accent { color: var(--accent); }
   text-underline-offset: 3px;
 }
 
-/* Search (words.rs): the letters and the lexicon, which words,
+/* Find a cross-tables game (find_games.rs): what to look for, the games
+   found, and what to do with those ticked. */
+.dialog.find-dialog {
+  width: min(1040px, 96vw);
+  height: min(780px, 92vh);
+  overflow: hidden;
+}
+
+.find-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(110px, 0.6fr);
+  gap: 12px;
+}
+
+.find-field {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.find-field input,
+.find-field select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-size: 14px;
+}
+
+.find-word:not(:placeholder-shown) {
+  text-transform: uppercase;
+}
+
+/* The players a name fits, over the games. */
+.find-suggested {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 3;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(340px, 84vw);
+  box-sizing: border-box;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.find-suggested[hidden] {
+  display: none;
+}
+
+.find-suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.find-suggestion:hover,
+.find-suggestion.marked {
+  background: var(--selected);
+}
+
+.find-dialog .find-count {
+  min-height: 17px;
+}
+
+.find-results {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+}
+
+.find-results.looking .find-table {
+  opacity: 0.55;
+}
+
+table.find-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.find-table th,
+.find-table td {
+  padding: 0 10px 0 0;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.find-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 32px;
+  background: var(--panel);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.find-table tbody tr:hover {
+  background: var(--panel-hover);
+}
+
+.find-table tbody tr.on {
+  background: var(--selected);
+}
+
+.find-table .find-tick {
+  width: 38px;
+  padding: 0;
+}
+
+.find-tick label {
+  display: grid;
+  place-items: center;
+  height: 38px;
+  cursor: pointer;
+}
+
+.find-table .find-players {
+  width: 31%;
+}
+
+.find-table .find-event {
+  width: 25%;
+}
+
+.find-table .find-date {
+  width: 98px;
+}
+
+.find-table .find-lexicon {
+  width: 68px;
+}
+
+button.find-open {
+  display: block;
+  width: 100%;
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-size: 14px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.find-open:hover:not(:disabled) .find-title {
+  color: var(--accent);
+}
+
+button.find-open:focus-visible {
+  outline-offset: -2px;
+}
+
+.find-details {
+  display: none;
+}
+
+.find-results .find-more {
+  display: block;
+  margin: 12px auto;
+}
+
+.dialog .find-empty {
+  margin: 28px 12px;
+  text-align: center;
+}
+
+.find-error {
+  white-space: pre-line;
+  max-height: 90px;
+  overflow: auto;
+}
+
+.actions.find-actions {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.find-status {
+  min-width: 0;
+}
+
+.find-status button.link {
+  padding: 0 4px;
+  font-size: inherit;
+  text-decoration: underline;
+}
+
+.find-buttons {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+
+.open-find {
+  align-self: flex-start;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* A phone lists each game on two lines: its players, then the rest. */
+@media (max-width: 760px) {
+  .dialog.find-dialog {
+    width: 100%;
+    height: 94vh;
+    height: 94dvh;
+    padding: 14px;
+  }
+
+  .find-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
+  }
+
+  .find-field:nth-child(2) .find-suggested {
+    left: auto;
+    right: 0;
+  }
+
+  .find-table thead,
+  .find-table td.find-event,
+  .find-table td.find-date,
+  .find-table td.find-lexicon,
+  .find-table td.find-bingos {
+    display: none;
+  }
+
+  .find-table td.find-players {
+    width: auto;
+    padding: 0;
+  }
+
+  .find-tick label {
+    height: 56px;
+  }
+
+  .find-table td.find-tick {
+    width: 40px;
+  }
+
+  button.find-open {
+    min-height: 56px;
+  }
+
+  .find-title,
+  .find-details {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .actions.find-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .find-buttons {
+    flex-wrap: wrap;
+  }
+
+  .find-buttons button {
+    flex: 1 1 auto;
+    min-height: 40px;
+  }
+
+  /* The Load box has a line of the top row to itself, with nothing to
+     divide it from. */
+  .topbar-divider {
+    display: none;
+  }
+
+  .topbar .import-box {
+    flex: 1 0 100%;
+    order: 1;
+  }
+
+  .topbar .import-box input {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+  }
+
+  .topbar .game-tabs {
+    order: 2;
+  }
+}
+
+/* Anagram Search (words.rs): the letters and the lexicon, which words,
    then the words listed, in the tiles' font, in a column down the middle
    between their hooks, each beside its inner hooks' dots, the definitions
    to the right. Sizes scale with --words-scale, Settings ▸
-   Appearance ▸ Search text. */
+   Appearance ▸ Anagram Search text. */
 .dialog.words-dialog {
   width: min(1100px, 96vw);
   height: min(900px, 92vh);

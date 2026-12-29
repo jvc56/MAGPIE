@@ -77,18 +77,26 @@ pub async fn copy_text(text: String) -> bool {
 /// that lets any page read it (as cross-tables' API does) answers, within
 /// `timeout_ms`.
 pub async fn fetch_page_text(url: &str, timeout_ms: u64) -> Result<String, String> {
+    page_text(url, None, timeout_ms).await
+}
+
+/// What `url` answers the page's GET, or its POST of the JSON `body`.
+async fn page_text(url: &str, body: Option<&str>, timeout_ms: u64) -> Result<String, String> {
     let mut eval = dioxus::prelude::document::eval(
         r#"
-        const [url, timeout] = await dioxus.recv();
+        const [url, body, timeout] = await dioxus.recv();
+        const post = body === null ? {} : {
+            method: "POST", headers: {"Content-Type": "application/json"}, body,
+        };
         try {
-            const response = await fetch(url, {signal: AbortSignal.timeout(timeout)});
+            const response = await fetch(url, {...post, signal: AbortSignal.timeout(timeout)});
             dioxus.send(response.ok ? {text: await response.text()} : {status: response.status});
         } catch (error) {
             dioxus.send({error: error.name === "TimeoutError" ? "timeout" : "unreachable"});
         }
         "#,
     );
-    eval.send((url, timeout_ms))
+    eval.send((url, body, timeout_ms))
         .map_err(|error| error.to_string())?;
     let reply = eval
         .recv::<serde_json::Value>()
@@ -321,9 +329,15 @@ pub mod woogles {
         (receiver, FollowHandle)
     }
 
-    pub async fn game_metadata(_: String) -> Result<String, String> {
-        Err(tr!("Woogles' details need the desktop app.").into())
+    /// What Woogles' GetMetadata says of a game, from this site, which
+    /// forwards the call: Woogles lets no other site's page read it
+    /// (engine-worker.js, which asks for games' GCGs so, says more).
+    pub async fn game_metadata(id: String) -> Result<String, String> {
+        let body = serde_json::json!({ "game_id": id }).to_string();
+        super::page_text(METADATA_PATH, Some(&body), 10_000).await
     }
+
+    const METADATA_PATH: &str = "/api/game_service.GameMetadataService/GetMetadata";
 }
 
 /// Whether this is the web build, which alone acts on a hidden tab (D28).

@@ -19,6 +19,7 @@ mod definitions;
 mod diagnostics;
 mod editor;
 mod entry;
+mod find_games;
 mod folder_run;
 mod game_analysis;
 mod game_preview;

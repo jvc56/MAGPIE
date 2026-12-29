@@ -28,10 +28,10 @@ unten; die App lässt die des anderen Systems weg (components/guide.rs).
 <!--mac-->
 Die Menüs sind in der Menüleiste oben am Bildschirm. Das Menü **MAGPIEdx**
 enthält Über MAGPIE, Nach Updates suchen …, Einstellungen … und MAGPIEdx
-beenden; **Ablage** enthält Neue Partie …, GCG öffnen …, Woogles-Partie
-verfolgen …, GCG sichern, Teilen … und Beitragen …; **Darstellung**
-enthält Zen-Modus und Suchen …; **Analysieren** enthält Partie(n)
-analysieren …, Partie in jedem Tab analysieren …, Aktuelle Partie
+beenden; **Ablage** enthält Neue Partie …, GCG öffnen …,
+cross-tables-Partie suchen …, Woogles-Partie verfolgen …, GCG sichern, Teilen … und Beitragen …; **Darstellung**
+enthält Zen-Modus und Anagrammsuche …; **Analysieren** enthält Partie(n)
+analysieren …, Alle Partien in allen Tabs analysieren …, Aktuelle Partie
 analysieren und Übersicht wieder öffnen; **Hilfe** enthält
 MAGPIEdx verwenden und Tastaturkurzbefehle. **Einstellungen ▸
 Erscheinungsbild** bedeutet MAGPIEdx ▸ Einstellungen … und dann
@@ -147,8 +147,7 @@ Eine Partie, die das Feld herunterlädt (eine Partie von cross-tables oder
 Woogles oder die URL einer GCG-Datei), wird schon beim Tippen oder
 Einfügen gesucht und erscheint unter dem Feld, sobald sie gefunden ist:
 ihre Spieler und was die Website darüber sagt, wo und wann sie gespielt
-wurde (bei einer cross-tables-Partie Turnier, Runde und Datum; auf dem
-Desktop bei einer Woogles-Partie die Spielerwertungen, ihr Turnier oder
+wurde (bei einer cross-tables-Partie Turnier, Runde und Datum; bei einer Woogles-Partie die Spielerwertungen, ihr Turnier oder
 ihre Liga mit Runde und der Tag, an dem sie gespielt wurde), ihre Wortliste
 und ihr Punktstand, mit „bisher“ bei einer Woogles-Partie, die noch läuft.
 Diese Partie öffnet Laden: Enter, Laden oder ein Klick auf sie (Ctrl+Klick:
@@ -158,10 +157,21 @@ blendet sie aus, bis du den Text änderst.
 
 Den GCG-Text einer Partie oder mehrere CGPs fügst du stattdessen in das
 Feld von GCG öffnen… ein.
-Im Browser gibt es kein Ladefeld: Füge auch einen cross-tables-Link oder
-eine Partienummer in das Feld von GCG öffnen… ein. Woogles lässt andere
-Websites seine Partien nicht lesen; lade in diesem Fall das GCG der Partie bei
-Woogles herunter und öffne die Datei.
+
+**Aus der Liste von cross-tables.** Wähle **Partie ▸
+cross-tables-Partie suchen…** (Ctrl+U) oder den Link unter dem Feld von GCG
+öffnen…, um die auf cross-tables kommentierten Partien zu durchsuchen. Die
+zuletzt hochgeladenen stehen zuerst.
+
+- **Spieler** und **Gegner** nehmen einen Teil des Namens oder einen Spieler,
+  den du aus den Vorschlägen beim Tippen wählst. **Gelegtes Wort** findet die
+  Partien, in denen ein Wort mit mindestens drei Buchstaben gelegt wurde, und
+  **Wortliste** die mit einer bestimmten Wortliste.
+- Klicke auf eine Partie, um sie zu öffnen (Ctrl+Klick: in einem neuen Tab).
+- Hake mehrere an, um jede in einem eigenen Tab zu öffnen oder um sie zusammen
+  zu analysieren wie unter [Viele Partien
+  analysieren](#viele-partien-analysieren-desktop). Sie bleiben angehakt,
+  während du nach anderen suchst.
 
 **Tabs.** Jede Partie hat ihren eigenen Tab in der oberen Leiste. Ctrl+Tab
 und Ctrl+Shift+Tab wechseln zwischen ihnen, und Ctrl+W schließt einen, mit
@@ -319,7 +329,7 @@ wie die Bewertungen entschieden werden.
 
 1. Wähle **Analysieren ▸ Partie(n) analysieren…**. Für die Partien, die du
    schon geöffnet hast, wähle
-   **Analysieren ▸ Partie in jedem Tab analysieren…** und mach bei Schritt 3
+   **Analysieren ▸ Alle Partien in allen Tabs analysieren…** und mach bei Schritt 3
    weiter.
 2. Leg GCG-Dateien oder einen Ordner auf der Ablagefläche ab, wähle einen
    Ordner oder tippe einen Pfad.
@@ -475,7 +485,7 @@ Beitragen neu.
   Name oder Beschreibung. **Einstellungen exportieren…** und
   **Einstellungen importieren…** übertragen deine Einstellungen auf einen anderen Computer.
   Die Einstellungen, die die meisten nie ändern müssen, erscheinen, wenn du
-  neben dem Namen des Abschnitts **Erweitert** einschaltest; **Erweiterte
+  unter den Einstellungen eines Abschnitts auf **Erweiterte anzeigen** klickst; **Erweiterte
   Einstellungen immer anzeigen**, ganz oben, lässt sie immer erscheinen. Das
   Suchfeld findet sie in jedem Fall.
 - **Hilfe ▸ Tastenkürzel** (Ctrl+/) listet jedes Tastenkürzel auf und lässt
@@ -1026,7 +1036,7 @@ ein fehlendes erstellt die Datei oder lädt sie herunter.
   etwas Speicherplatz. Wird standardmäßig automatisch erstellt.
 - **Eröffnungsbuch**: vorab berechnete Simulationen erster Züge.
 - **Bedeutungen** (Bed.): Wortbedeutungen, verwendet von der
-  Suche, dem Streaming-Modus und dem Brett (klicke auf einen
+  Anagrammsuche, dem Streaming-Modus und dem Brett (klicke auf einen
   gelegten Stein, um die Wörter zu sehen, die durch ihn gehen). CSW24, NWL23
   und WOW24 laden ihre auf dem Desktop automatisch herunter.
 
@@ -1034,9 +1044,9 @@ Das ⋯ am Ende der Zeile einer Wortliste listet ihre Dateien und deren Größe
 auf, jede mit **Löschen**. **Wortliste aus Datei importieren…** erstellt
 eine Wortliste aus einer Textdatei mit Wörtern.
 
-### Suche
+### Anagrammsuche
 
-**Partie ▸ Suchen…** (Ctrl+D) listet die Anagramme der Buchstaben
+**Partie ▸ Anagrammsuche…** (Ctrl+D) listet die Anagramme der Buchstaben
 auf, die du tippst, in der Wortliste der Partie oder einer anderen, die du
 wählst. ? oder . steht für einen Blanko.
 

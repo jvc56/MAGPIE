@@ -790,7 +790,7 @@ pub fn SettingsDialog(section: SettingsSection) -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
     let mut query = use_signal(String::new);
-    // The settings few need show with Advanced on, for as long as this
+    // The settings few need show with Show Advanced, for as long as this
     // window is open, or always, which is a setting itself. A search finds
     // them either way.
     let mut advanced_on = use_signal(|| false);
@@ -832,6 +832,17 @@ pub fn SettingsDialog(section: SettingsSection) -> Element {
                         event.stop_propagation();
                     },
                 }
+                label { class: "settings-always-advanced",
+                    input {
+                        r#type: "checkbox",
+                        checked: always_advanced,
+                        onchange: move |event| {
+                            let mut settings = state.settings;
+                            settings.write().always_advanced = event.checked();
+                        },
+                    }
+                    {tr!("Always show advanced settings")}
+                }
                 div { class: "settings-head-actions",
                     // A file Export saved, chosen to take its settings.
                     label {
@@ -862,17 +873,6 @@ pub fn SettingsDialog(section: SettingsSection) -> Element {
                     }
                     button { r#type: "button", class: "primary", onclick: move |_| dialog.set(None), {tr!("Done")} }
                 }
-            }
-            label { class: "settings-always-advanced",
-                input {
-                    r#type: "checkbox",
-                    checked: always_advanced,
-                    onchange: move |event| {
-                        let mut settings = state.settings;
-                        settings.write().always_advanced = event.checked();
-                    },
-                }
-                {tr!("Always show advanced settings")}
             }
             div { class: "settings-body",
                 nav { class: "settings-nav", "aria-label": tr!("Settings sections"),
@@ -921,24 +921,7 @@ pub fn SettingsDialog(section: SettingsSection) -> Element {
                     }
                 } else {
                     section { class: "settings-pane", "aria-label": "{section.name()}",
-                        div { class: "settings-section-head",
-                            h3 { "{section.name()}" }
-                            if section.has_advanced() && !always_advanced {
-                                button {
-                                    r#type: "button",
-                                    class: "toggle-switch",
-                                    role: "switch",
-                                    "aria-checked": advanced,
-                                    title: tr!("Show the settings most people never need to change"),
-                                    onclick: move |_| advanced_on.set(!advanced),
-                                    // i18n: a switch: show the advanced settings too.
-                                    {tr!("Advanced")}
-                                    span { class: "switch-track", "aria-hidden": "true",
-                                        span { class: "switch-knob" }
-                                    }
-                                }
-                            }
-                        }
+                        h3 { "{section.name()}" }
                         if !section.about().is_empty() {
                             p { class: "muted small", "{section.about()}" }
                         }
@@ -946,6 +929,17 @@ pub fn SettingsDialog(section: SettingsSection) -> Element {
                             {view}
                         } else {
                             div { class: "settings-grid", {section_settings(state, section, advanced)} }
+                        }
+                        if section.has_advanced() && !always_advanced {
+                            button {
+                                r#type: "button",
+                                class: "show-advanced",
+                                "aria-expanded": advanced,
+                                title: tr!("The settings most people never need to change"),
+                                onclick: move |_| advanced_on.set(!advanced),
+                                // i18n: a button under a section's settings, which shows its advanced ones too.
+                                if advanced { {tr!("Hide Advanced")} } else { {tr!("Show Advanced")} }
+                            }
                         }
                     }
                 }
@@ -964,10 +958,10 @@ fn section_view(section: SettingsSection) -> Option<Element> {
     }
 }
 
-/// What a section with only advanced settings shows with Advanced off.
+/// What a section with only advanced settings shows without them.
 fn all_advanced() -> Element {
     rsx! {
-        p { class: "grid-note muted", {tr!("Every setting here is advanced: turn on Advanced to see them.")} }
+        p { class: "grid-note muted", {tr!("Every setting here is advanced.")} }
     }
 }
 
@@ -1410,9 +1404,9 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
         {text_size_select(settings, current, crate::layout::PanelId::Scores, tr!("Score boxes' text"))}
         {text_size_select(settings, current, crate::layout::PanelId::Notes, tr!("Note text"))}
         label { class: "setting-row",
-            span { class: "setting-label", {tr!("Search text:")} }
+            span { class: "setting-label", {tr!("Anagram Search text:")} }
             select {
-                title: crate::shortcuts::keys_in_text(tr!("In Search, Ctrl+= and Ctrl+− change it too, and Ctrl+0 puts it back")),
+                title: crate::shortcuts::keys_in_text(tr!("In Anagram Search, Ctrl+= and Ctrl+− change it too, and Ctrl+0 puts it back")),
                 onchange: move |event| {
                     if let Ok(size) = event.value().parse::<u32>() {
                         settings.write().set_anagram_text_size(size);

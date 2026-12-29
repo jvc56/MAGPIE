@@ -55,11 +55,12 @@ impl Binding {
 
 /// The shortcuts that can be given other keys, in the order Help ▸
 /// Keyboard shortcuts and Settings list them.
-pub const BINDINGS: [Binding; 46] = [
+pub const BINDINGS: [Binding; 47] = [
     binding("newGame", n!("New game"), "Ctrl+N"),
     binding("newGameTab", n!("New game in a new tab"), "Ctrl+Shift+N"),
     binding("open", n!("Open a GCG"), "Ctrl+O"),
     binding("openTab", n!("Open a GCG in a new tab"), "Ctrl+Shift+O"),
+    binding("findGames", n!("Find a cross-tables game"), "Ctrl+U"),
     binding("closeTab", n!("Close the game tab shown"), "Ctrl+W"),
     binding("nextTab", n!("The next game tab"), "Ctrl+Tab"),
     binding("previousTab", n!("The game tab before"), "Ctrl+Shift+Tab"),
@@ -163,7 +164,7 @@ pub const BINDINGS: [Binding; 46] = [
     binding("solveTab", n!("Show the Endgame or PEG tab"), "Ctrl+5"),
     binding(
         "words",
-        n!("Open Search: check a word, or list the words letters spell"),
+        n!("Open Anagram Search: check a word, or list the words letters spell"),
         "Ctrl+D",
     ),
     binding(
@@ -727,6 +728,7 @@ impl AppState {
                 let zen = self.settings.read().zen;
                 self.set_zen(!zen);
             }
+            "findGames" => self.open_game_dialog(Dialog::FindGames, false),
             "words" => self.dialog.set(Some(Dialog::Words)),
             "solveTab" => {
                 if self.solve_tab_offered() {

@@ -419,19 +419,7 @@ async function fetchGcg(source) {
   const woogles = text.match(/woogles\.io\/game\/([A-Za-z0-9]+)/);
   const wooglesId = woogles ? woogles[1] : (/^[A-Za-z0-9]+$/.test(text) ? text : null);
   if (wooglesId) {
-    const reply = await fetchText(
-        "https://woogles.io/api/game_service.GameMetadataService/GetGCG",
-        {method: "POST", headers: {"Content-Type": "application/json"},
-         body: JSON.stringify({game_id: wooglesId})},
-        `woogles.io game ${wooglesId}`,
-        // Its API answers no other site's page (it has no CORS headers).
-        "Woogles doesn't let other sites' pages read its games. Download the " +
-        "game's GCG from Woogles and open it here, or use the desktop app.");
-    const gcg = JSON.parse(reply).gcg;
-    if (typeof gcg !== "string") {
-      throw new Error(`woogles.io sent no GCG for game ${wooglesId}.`);
-    }
-    return gcg;
+    return fetchWooglesGcg(wooglesId);
   }
   if (/^https?:\/\//i.test(text)) {
     return fetchText(text, {}, text);
@@ -441,27 +429,61 @@ async function fetchGcg(source) {
       "In a browser, open a GCG on your computer with Game ▸ Open GCG….");
 }
 
-// A download's text, or an error that says what couldn't be downloaded, and
-// with `refused`, why this site's downloads fail.
-async function fetchText(url, options, what, refused = null) {
-  let response;
+// A woogles.io game's GCG. Woogles lets no other site's page read its API (it
+// has no CORS headers), so this asks for it at the site the app is on, which
+// forwards the call to Woogles where it is set up to (magpiedx.birdtest.org:
+// birdtest's infra/magpiedx).
+async function fetchWooglesGcg(gameId) {
+  const what = `woogles.io game ${gameId}`;
+  const response = await fetchReply(
+      new URL("/api/game_service.GameMetadataService/GetGCG", self.location.origin),
+      {method: "POST", headers: {"Content-Type": "application/json"},
+       body: JSON.stringify({game_id: gameId})},
+      what);
+  let reply = null;
+  try {
+    reply = JSON.parse(await response.text());
+  } catch (ignored) {
+    // The site's own page or error, not Woogles' answer.
+  }
+  if (reply !== null && typeof reply.gcg === "string") {
+    return reply.gcg;
+  }
+  // Woogles answers a game it doesn't have with a code and a message.
+  if (reply !== null && typeof reply.code === "string") {
+    throw new Error(`Couldn't download ${what}: Woogles has no such game, or it isn't over.`);
+  }
+  if (response.status >= 500) {
+    throw new Error(`Couldn't download ${what}: the site answered ${response.status}.`);
+  }
+  throw new Error(
+      `Couldn't download ${what}: Woogles doesn't let other sites' pages read ` +
+      "its games. Download the game's GCG from Woogles and open it here, or " +
+      "use the desktop app.");
+}
+
+// A download's text, or an error that says what couldn't be downloaded.
+async function fetchText(url, options, what) {
+  const response = await fetchReply(url, options, what);
+  if (!response.ok) {
+    throw new Error(`Couldn't download ${what}: the site answered ${response.status}.`);
+  }
+  return response.text();
+}
+
+// The answer at `url`, whatever its status, or an error if there is none.
+async function fetchReply(url, options, what) {
   try {
     // A server that never answers would hold up every later request.
-    response = await fetch(url, {...options, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)});
+    return await fetch(url, {...options, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)});
   } catch (error) {
     if (error.name === "TimeoutError") {
       throw new Error(`Couldn't download ${what}: the site didn't answer.`);
     }
     throw new Error(
-        `Couldn't download ${what}: ` +
-        (refused ||
-         "the site may not let a browser page read it. " +
-         "Download the file and open it with Game ▸ Open GCG…, or use the desktop app."));
+        `Couldn't download ${what}: the site may not let a browser page read it. ` +
+        "Download the file and open it with Game ▸ Open GCG…, or use the desktop app.");
   }
-  if (!response.ok) {
-    throw new Error(`Couldn't download ${what}: the site answered ${response.status}.`);
-  }
-  return response.text();
 }
 
 async function handle(line) {

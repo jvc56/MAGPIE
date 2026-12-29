@@ -1,4 +1,4 @@
-//! Search (the Search button in the top row, or its shortcut): lists
+//! Anagram Search (Game ▸ Anagram Search…, or its shortcut): lists
 //! the words of a lexicon the letters typed spell (anagrams, or
 //! subanagrams), each with its hooks, inner hooks and definition, in
 //! alphabetical order. The search stays for the next time it opens.
@@ -47,7 +47,7 @@ impl WordsMode {
     }
 }
 
-/// Search's search: the letters typed, the lexicon (the game's
+/// Anagram Search's search: the letters typed, the lexicon (the game's
 /// when none was picked), and which words.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WordsSearch {
@@ -57,13 +57,13 @@ pub struct WordsSearch {
 }
 
 impl Settings {
-    /// Sets Search's text size, kept within `PANEL_TEXT_SIZES`.
+    /// Sets Anagram Search's text size, kept within `PANEL_TEXT_SIZES`.
     pub fn set_anagram_text_size(&mut self, size: u32) {
         let (least, most) = PANEL_TEXT_SIZES;
         self.anagram_text_size = size.clamp(least, most);
     }
 
-    /// Search's text a step (10%) larger or smaller, or back to
+    /// Anagram Search's text a step (10%) larger or smaller, or back to
     /// 100% with a step of 0, as the panels' is.
     pub fn step_anagram_text(&mut self, step: i32) {
         let size = match step.signum() {
@@ -125,7 +125,7 @@ fn spelled(word: &str) -> Element {
     }
 }
 
-/// While Search is open, reports the steps the text-size
+/// While Anagram Search is open, reports the steps the text-size
 /// shortcuts (`textLarger` 1, `textSmaller` -1, `textNormal` 0, with the
 /// keys Help ▸ Keyboard shortcuts gives them) take, wherever the focus is
 /// on the page: the app's shortcuts don't act while a dialog is open.
@@ -146,7 +146,7 @@ const TEXT_SIZE_KEYS: &str = r#"
     await new Promise(() => {});
 "#;
 
-/// Stops reporting the text-size keys, Search closed.
+/// Stops reporting the text-size keys, Anagram Search closed.
 const FORGET_TEXT_SIZE_KEYS: &str = r#"
     if (window.magpieAnagramKeys) {
         window.removeEventListener("keydown", window.magpieAnagramKeys, true);
@@ -240,7 +240,7 @@ pub fn WordsDialog() -> Element {
         div {
             class: "words-window",
             style: "{scale}",
-            h2 { {trc!("menu", "Search")} }
+            h2 { {tr!("Anagram Search")} }
             div { class: "words-controls",
                 input {
                     class: "words-input grow",
