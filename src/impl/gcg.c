@@ -83,19 +83,39 @@ int get_matching_group_as_int(const GCGParser *gcg_parser, const char *gcg_line,
   return matching_group_int;
 }
 
+// Returns the index of the line that gives the GCG's character encoding, or -1
+// if there is none before the first event. It is normally the first line, but
+// cross-tables puts a #lexicon line of its own before it.
+static int find_encoding_line_index(const StringSplitter *gcg_lines,
+                                    GCGParser *gcg_parser) {
+  const int number_of_gcg_lines =
+      string_splitter_get_number_of_items(gcg_lines);
+  for (int line_index = 0; line_index < number_of_gcg_lines; line_index++) {
+    const char *gcg_line = string_splitter_get_item(gcg_lines, line_index);
+    if (gcg_line_matches_token(gcg_line, GCG_ENCODING_TOKEN,
+                               gcg_parser->matching_groups)) {
+      return line_index;
+    }
+    if (gcg_line[0] != '#') {
+      return -1;
+    }
+  }
+  return -1;
+}
+
 StringSplitter *decode_gcg_with_gcg_lines(const StringSplitter *gcg_lines,
                                           GCGParser *gcg_parser,
                                           ErrorStack *error_stack) {
-  const char *first_gcg_line = string_splitter_get_item(gcg_lines, 0);
-
   // ISO_8859-1 is the default encoding
   gcg_encoding_t gcg_encoding = GCG_ENCODING_ISO_8859_1;
 
-  int join_start_index = 0;
-  if (gcg_line_matches_token(first_gcg_line, GCG_ENCODING_TOKEN,
-                             gcg_parser->matching_groups)) {
+  const int encoding_line_index =
+      find_encoding_line_index(gcg_lines, gcg_parser);
+  if (encoding_line_index >= 0) {
+    const char *encoding_line =
+        string_splitter_get_item(gcg_lines, encoding_line_index);
     char *encoding_string =
-        get_matching_group_as_string(gcg_parser, first_gcg_line, 1);
+        get_matching_group_as_string(gcg_parser, encoding_line, 1);
     bool is_utf8 = strings_iequal("utf-8", encoding_string) ||
                    strings_iequal("utf8", encoding_string);
     bool is_iso_8859_1 = strings_iequal("iso-8859-1", encoding_string) ||
@@ -108,29 +128,32 @@ StringSplitter *decode_gcg_with_gcg_lines(const StringSplitter *gcg_lines,
           error_stack, ERROR_STATUS_GCG_PARSE_UNSUPPORTED_CHARACTER_ENCODING,
           get_formatted_string(
               "cannot parse GCG with unsupported character encoding: %s",
-              first_gcg_line));
+              encoding_line));
       return NULL;
     }
-    // If the first line was the encoding line, we want
-    // to ignore this when processing the GCG.
-    join_start_index = 1;
   }
 
-  StringSplitter *utf8_gcg_lines = NULL;
-  int number_of_gcg_lines = string_splitter_get_number_of_items(gcg_lines);
+  // The encoding line has done its work, so the parser doesn't see it.
+  StringBuilder *gcg_builder = string_builder_create();
+  const int number_of_gcg_lines =
+      string_splitter_get_number_of_items(gcg_lines);
+  for (int line_index = 0; line_index < number_of_gcg_lines; line_index++) {
+    if (line_index != encoding_line_index) {
+      string_builder_add_formatted_string(
+          gcg_builder, "%s\n", string_splitter_get_item(gcg_lines, line_index));
+    }
+  }
   char *utf8_gcg_without_encoding = NULL;
-
   if (gcg_encoding == GCG_ENCODING_ISO_8859_1) {
-    char *gcg_without_encoding = string_splitter_join(
-        gcg_lines, join_start_index, number_of_gcg_lines, "\n");
-    utf8_gcg_without_encoding = iso_8859_1_to_utf8(gcg_without_encoding);
-    free(gcg_without_encoding);
+    utf8_gcg_without_encoding =
+        iso_8859_1_to_utf8(string_builder_peek(gcg_builder));
   } else {
-    utf8_gcg_without_encoding = string_splitter_join(
-        gcg_lines, join_start_index, number_of_gcg_lines, "\n");
+    utf8_gcg_without_encoding = string_builder_dump(gcg_builder, NULL);
   }
+  string_builder_destroy(gcg_builder);
 
-  utf8_gcg_lines = split_string_by_newline(utf8_gcg_without_encoding, true);
+  StringSplitter *utf8_gcg_lines =
+      split_string_by_newline(utf8_gcg_without_encoding, true);
   free(utf8_gcg_without_encoding);
   return utf8_gcg_lines;
 }
