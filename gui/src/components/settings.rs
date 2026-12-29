@@ -820,7 +820,7 @@ pub fn SettingsDialog(section: SettingsSection) -> Element {
                     label {
                         class: "button-like",
                         title: tr!("Take the settings from a file Export saved, here or on another computer"),
-                        {tr!("Import…")}
+                        {tr!("Import settings…")}
                         input {
                             class: "visually-hidden",
                             r#type: "file",
@@ -841,7 +841,7 @@ pub fn SettingsDialog(section: SettingsSection) -> Element {
                         r#type: "button",
                         title: tr!("Save these settings to a file, to import here later or on another computer"),
                         onclick: move |_| state.export_settings(),
-                        {tr!("Export…")}
+                        {tr!("Export settings…")}
                     }
                     button { r#type: "button", class: "primary", onclick: move |_| dialog.set(None), {tr!("Done")} }
                 }
@@ -862,6 +862,25 @@ pub fn SettingsDialog(section: SettingsSection) -> Element {
                         }
                     }
                 }
+                // The same on a phone, which has no room for the list.
+                select {
+                    class: "settings-section-menu",
+                    "aria-label": tr!("Settings sections"),
+                    onchange: move |event| {
+                        if let Some(shown) = event.value().parse().ok().and_then(|index: usize| SettingsSection::ALL.get(index).copied()) {
+                            clear_settings_search(query);
+                            dialog.set(Some(Dialog::Settings(shown)));
+                        }
+                    },
+                    for (index, shown) in SettingsSection::ALL.into_iter().enumerate().filter(|(_, shown)| sections.contains(shown)) {
+                        option {
+                            key: "{shown:?}",
+                            value: "{index}",
+                            selected: shown == section,
+                            "{shown.name()}"
+                        }
+                    }
+                }
                 if searching {
                     section { class: "settings-pane settings-results", "aria-label": tr!("Settings matching {search}", search = searched),
                         for shown in sections.iter().copied() {
@@ -878,11 +897,25 @@ pub fn SettingsDialog(section: SettingsSection) -> Element {
                         if !section.about().is_empty() {
                             p { class: "muted small", "{section.about()}" }
                         }
-                        div { class: "settings-grid", {section_settings(state, section)} }
+                        if let Some(view) = section_view(section) {
+                            {view}
+                        } else {
+                            div { class: "settings-grid", {section_settings(state, section)} }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/// A section that is a view of its own rather than rows of settings.
+fn section_view(section: SettingsSection) -> Option<Element> {
+    match section {
+        SettingsSection::Lexicons => Some(rsx! { super::lexicons::LexiconsView {} }),
+        SettingsSection::BoardLayouts => Some(rsx! { super::board_layouts::BoardLayoutsView {} }),
+        SettingsSection::Reset => Some(rsx! { super::dialogs::ResetView {} }),
+        _ => None,
     }
 }
 
@@ -893,7 +926,23 @@ fn section_settings(state: AppState, section: SettingsSection) -> Element {
     match section {
         SettingsSection::Appearance => appearance_settings(state, &current),
         SettingsSection::History => history_settings(state, &current),
+        SettingsSection::Zen => zen_settings(state, &current),
         SettingsSection::GameSetup => game_settings(state, &current),
+        // Views of their own (section_view): a search gives the way there.
+        SettingsSection::Lexicons | SettingsSection::BoardLayouts | SettingsSection::Reset => {
+            let mut dialog = state.dialog;
+            rsx! {
+                div { class: "setting-row",
+                    span { class: "setting-label", "{section.about()}" }
+                    button {
+                        r#type: "button",
+                        onclick: move |_| dialog.set(Some(Dialog::Settings(section))),
+                        // i18n: opens a section of Settings, named: "Open Lexicons".
+                        {tr!("Open {section}", section = section.name())}
+                    }
+                }
+            }
+        }
         SettingsSection::LookupTables => lookup_settings(state, &current),
         SettingsSection::MoveGeneration => rsx! {
             {num_plays_setting(settings, &current)}
@@ -1304,9 +1353,9 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
         {text_size_select(settings, current, crate::layout::PanelId::Scores, tr!("Score boxes' text"))}
         {text_size_select(settings, current, crate::layout::PanelId::Notes, tr!("Note text"))}
         label { class: "setting-row",
-            span { class: "setting-label", {tr!("Anagram Search text:")} }
+            span { class: "setting-label", {tr!("Search text:")} }
             select {
-                title: crate::shortcuts::keys_in_text(tr!("In Anagram Search, Ctrl+= and Ctrl+− change it too, and Ctrl+0 puts it back")),
+                title: crate::shortcuts::keys_in_text(tr!("In Search, Ctrl+= and Ctrl+− change it too, and Ctrl+0 puts it back")),
                 onchange: move |event| {
                     if let Ok(size) = event.value().parse::<u32>() {
                         settings.write().set_anagram_text_size(size);
@@ -1473,7 +1522,13 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             onclick: move |_| settings.write().layout = crate::layout::Layout::default(),
             {tr!("Reset layout")}
         }
-        h4 { class: "settings-subhead", {tr!("Zen mode")} }
+    }
+}
+
+/// Settings ▸ Zen mode: whether it is on, and what it shows.
+fn zen_settings(state: AppState, current: &Settings) -> Element {
+    let mut settings = state.settings;
+    rsx! {
         CheckSetting {
             label: tr!("Zen mode"),
             title: crate::shortcuts::keys_in_text(tr!("The board, the rack and the scores alone, without the menus, the analysis and the other panels (Ctrl+Shift+Z, or Leave zen in its corner, brings them back). In zen, Enter on the board plays the move put down.")),
@@ -1481,37 +1536,37 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             onchange: move |checked| state.set_zen(checked),
         }
         CheckSetting {
-            label: tr!("In zen, show the scores"),
+            label: tr!("Show the scores"),
             title: tr!("Each player's name and score, and whose turn it is"),
             checked: current.zen_scores,
             onchange: move |checked| settings.write().zen_scores = checked,
         }
         CheckSetting {
-            label: tr!("In zen, show the clocks"),
+            label: tr!("Show the clocks"),
             title: tr!("In a game on clocks, each player's time left, under their score"),
             checked: current.zen_clocks,
             onchange: move |checked| settings.write().zen_clocks = checked,
         }
         CheckSetting {
-            label: tr!("In zen, show the tiles in the bag"),
+            label: tr!("Show the tiles in the bag"),
             title: tr!("How many tiles are left to draw, under the rack"),
             checked: current.zen_bag,
             onchange: move |checked| settings.write().zen_bag = checked,
         }
         CheckSetting {
-            label: tr!("In zen, light the last move"),
+            label: tr!("Light the last move"),
             title: tr!("The last move's tiles in their own color, as outside zen"),
             checked: current.zen_last_move,
             onchange: move |checked| settings.write().zen_last_move = checked,
         }
         CheckSetting {
-            label: tr!("In zen, show the board's labels"),
+            label: tr!("Show the board's labels"),
             title: tr!("The letters and numbers along the board's edges"),
             checked: current.zen_coordinates,
             onchange: move |checked| settings.write().zen_coordinates = checked,
         }
         CheckSetting {
-            label: tr!("In zen, show the unseen tiles"),
+            label: tr!("Show the unseen tiles"),
             title: tr!("The tiles you can't see, under the rack"),
             checked: current.zen_unseen,
             onchange: move |checked| settings.write().zen_unseen = checked,
@@ -1857,6 +1912,12 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings) -> Eleme
             title: tr!("A turn whose endgame you solved yourself is graded by your solve rather than solved again, if it has the move played. Off, Analyze game solves it, and its solve replaces yours"),
             checked: current.analysis_reuse_endgame,
             onchange: move |on| settings.write().analysis_reuse_endgame = on,
+        }
+        CheckSetting {
+            label: tr!("Mistakes summary under the history"),
+            title: tr!("What each player's moves lost and the bingos they missed, under the history of a game analyzed; hidden, its heading has Show"),
+            checked: current.summary_history,
+            onchange: move |on| settings.write().summary_history = on,
         }
         CheckSetting {
             label: tr!("Win % graph under the history's summary"),

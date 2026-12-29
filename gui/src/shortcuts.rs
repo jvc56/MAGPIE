@@ -163,7 +163,7 @@ pub const BINDINGS: [Binding; 46] = [
     binding("solveTab", n!("Show the Endgame or PEG tab"), "Ctrl+5"),
     binding(
         "words",
-        n!("Open Anagram Search: check a word, or list the words letters spell"),
+        n!("Open Search: check a word, or list the words letters spell"),
         "Ctrl+D",
     ),
     binding(

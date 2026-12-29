@@ -390,7 +390,7 @@ impl AppState {
         }
     }
 
-    /// MAGPIEdx ▸ Reset…: puts back as they came the data `choice`
+    /// Settings ▸ Reset: puts back as they came the data `choice`
     /// picks, stopping what runs first.
     pub fn reset_data(mut self, choice: crate::state::ResetChoice) {
         if choice.games || choice.analyses {

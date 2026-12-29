@@ -1,4 +1,4 @@
-//! Board layouts (Dialog::BoardLayouts, components/board_layouts.rs): the
+//! Board layouts (Settings ▸ Board layouts, components/board_layouts.rs): the
 //! boards a game can be played on, MAGPIE's own standard one and the user's,
 //! painted a square at a time, saved by name and edited again. (The panels'
 //! arrangement is layout.rs.)

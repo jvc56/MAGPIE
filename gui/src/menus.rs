@@ -18,17 +18,13 @@ pub enum Command {
     Save,
     SaveAs,
     Share,
-    Streaming,
     Contribute,
     Analyze,
     ReopenSummary(RunId),
     Words,
     /// Zen mode on, or off again.
     Zen,
-    Lexicons,
-    BoardLayouts,
     CheckForUpdates,
-    Reset,
     Quit,
     Settings,
     Guide,
@@ -43,7 +39,7 @@ pub enum Command {
 const REOPEN_SUMMARY: &str = "reopenSummary:";
 
 /// The commands with no data, by the id a native item has.
-const COMMAND_IDS: [(Command, &str); 24] = [
+const COMMAND_IDS: [(Command, &str); 20] = [
     (Command::NewGame, "newGame"),
     (Command::NewGameTab, "newGameTab"),
     (Command::OpenGcg, "openGcg"),
@@ -52,15 +48,11 @@ const COMMAND_IDS: [(Command, &str); 24] = [
     (Command::Save, "save"),
     (Command::SaveAs, "saveAs"),
     (Command::Share, "share"),
-    (Command::Streaming, "streaming"),
     (Command::Contribute, "contribute"),
     (Command::Analyze, "analyze"),
     (Command::Words, "words"),
     (Command::Zen, "zen"),
-    (Command::Lexicons, "lexicons"),
-    (Command::BoardLayouts, "boardLayouts"),
     (Command::CheckForUpdates, "checkForUpdates"),
-    (Command::Reset, "reset"),
     (Command::Quit, "quit"),
     (Command::Settings, "settings"),
     (Command::Guide, "guide"),
@@ -109,7 +101,6 @@ impl AppState {
             Command::Save => self.save_gcg(),
             Command::SaveAs => self.save_gcg_as(),
             Command::Share => show(Dialog::Share),
-            Command::Streaming => show(Dialog::Settings(SettingsSection::Annotation)),
             Command::Contribute => show(Dialog::Contribute),
             Command::Analyze => self.analyze_folder(),
             Command::ReopenSummary(run) => self.reopen_summary(Some(run)),
@@ -118,10 +109,7 @@ impl AppState {
                 let zen = self.settings.peek().zen;
                 self.set_zen(!zen);
             }
-            Command::Lexicons => show(Dialog::Lexicons),
-            Command::BoardLayouts => show(Dialog::BoardLayouts),
             Command::CheckForUpdates => self.check_for_update_now(),
-            Command::Reset => show(Dialog::Reset),
             Command::Quit => crate::platform::quit(),
             Command::Settings => show(Dialog::Settings(SettingsSection::default())),
             Command::Guide => show(Dialog::Guide),
@@ -212,7 +200,8 @@ fn system_key(settings: &crate::state::Settings, key: &str) -> Option<String> {
     (!settings.keymap().contains_key(key)).then(|| key.to_string())
 }
 
-/// The menu bar's menus: the app menu, File, Edit, View, Window and Help,
+/// The menu bar's menus: the app menu, File, Edit, View, Analyze,
+/// Search, Contribute, Window and Help,
 /// with every item of the window's own menus (components/toolbar.rs), the
 /// same labels and keys, and enabled as they are. An item shows no key
 /// that one of the system's items has (Zen mode's Ctrl+Shift+Z, Redo's
@@ -264,19 +253,6 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
             key("settings"),
             true,
         ),
-        item(
-            Command::Lexicons,
-            trc!("macOS menu bar", "Lexicons…"),
-            None,
-            true,
-        ),
-        item(
-            Command::BoardLayouts,
-            trc!("macOS menu bar", "Board layouts…"),
-            None,
-            true,
-        ),
-        item(Command::Reset, trc!("macOS menu bar", "Reset…"), None, true),
         NativeEntry::Separator,
         NativeEntry::Standard(StandardItem::Services),
         NativeEntry::Separator,
@@ -347,25 +323,11 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
         ),
         item(Command::Share, trc!("macOS menu bar", "Share…"), None, true),
     ]);
-    if crate::platform::ANNOTATION {
-        file.push(item(
-            Command::Streaming,
-            trc!("macOS menu bar", "Streaming mode…"),
-            None,
-            true,
-        ));
-    }
-    if crate::platform::CONTRIBUTE {
-        file.push(item(
-            Command::Contribute,
-            trc!("macOS menu bar", "Contribute to birdtest…"),
-            None,
-            true,
-        ));
-    }
+    // Analyze, Search and Contribute as the window has them, each a menu:
+    // the menu bar has no buttons.
+    let mut analyze = Vec::new();
     if !crate::platform::WEB {
-        file.push(NativeEntry::Separator);
-        file.push(item(
+        analyze.push(item(
             Command::Analyze,
             trc!("macOS menu bar", "Analyze…"),
             None,
@@ -375,7 +337,7 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
         // own, as in the window's menu.
         let closed = state.closed_runs();
         if let Some((run, folder)) = closed.first() {
-            file.push(item(
+            analyze.push(item(
                 Command::ReopenSummary(*run),
                 &trc!("macOS menu bar", "Reopen summary: {folder}", folder),
                 key("reopenSummary"),
@@ -383,7 +345,7 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
             ));
         }
         if closed.len() > 1 {
-            file.push(NativeEntry::Sub {
+            analyze.push(NativeEntry::Sub {
                 label: trc!("macOS menu bar", "Older summaries").into(),
                 entries: closed
                     .iter()
@@ -399,6 +361,21 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
                     .collect(),
             });
         }
+    }
+    let search = vec![item(
+        Command::Words,
+        trc!("macOS menu bar", "Search…"),
+        key("words"),
+        true,
+    )];
+    let mut contribute = Vec::new();
+    if crate::platform::CONTRIBUTE {
+        contribute.push(item(
+            Command::Contribute,
+            trc!("macOS menu bar", "Contribute to birdtest…"),
+            None,
+            true,
+        ));
     }
 
     let edit = [
@@ -419,21 +396,13 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
     })
     .collect();
 
-    let view = vec![
-        item(
-            Command::Words,
-            trc!("macOS menu bar", "Anagram Search…"),
-            key("words"),
-            true,
-        ),
-        NativeEntry::Item {
-            id: Command::Zen.id(),
-            label: trc!("macOS menu bar", "Zen mode").into(),
-            key: key("zen"),
-            enabled: true,
-            checked: Some(settings.zen),
-        },
-    ];
+    let view = vec![NativeEntry::Item {
+        id: Command::Zen.id(),
+        label: trc!("macOS menu bar", "Zen mode").into(),
+        key: key("zen"),
+        enabled: true,
+        checked: Some(settings.zen),
+    }];
 
     // ⌘M is the system's Minimize unless a shortcut has it (Ctrl+M, if Sim
     // is given it; by default it is ⌃M).
@@ -487,6 +456,21 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
             entries: view,
         },
         NativeMenu {
+            title: trc!("macOS menu bar", "Analyze"),
+            role: MenuRole::Plain,
+            entries: analyze,
+        },
+        NativeMenu {
+            title: trc!("macOS menu bar", "Search"),
+            role: MenuRole::Plain,
+            entries: search,
+        },
+        NativeMenu {
+            title: trc!("macOS menu bar", "Contribute"),
+            role: MenuRole::Plain,
+            entries: contribute,
+        },
+        NativeMenu {
             title: trc!("macOS menu bar", "Window"),
             role: MenuRole::Window,
             entries: window,
@@ -497,6 +481,9 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
             entries: help,
         },
     ]
+    .into_iter()
+    .filter(|menu| !menu.entries.is_empty())
+    .collect()
 }
 
 /// The keys assets/shortcuts.js keeps from the menu bar while a dialog is

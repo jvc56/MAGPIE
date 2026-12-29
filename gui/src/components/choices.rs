@@ -483,7 +483,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     };
     let reviewing = state.review.read().is_some();
     // A sim that infers the opponent's rack first: until it has iterations,
-    // that is what it is doing, and its table is empty.
+    // that is what it is doing, its table listing the plays it will
+    // simulate, with none yet.
     let inferring_first = sim.kind == AnalysisKind::Sim
         && sim.running
         && sim.infers
@@ -782,7 +783,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     };
     rsx! {
         if let Some((text, more)) = waiting.clone() {
-            div { class: "analysis-waiting", role: "status",
+            div {
+                class: if inferring_first && !choices.is_empty() { "analysis-waiting over-plays" } else { "analysis-waiting" },
+                role: "status",
                 p { class: "strong", "{text}" }
                 if !more.is_empty() {
                     p { class: "muted small", "{more}" }
@@ -854,7 +857,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 }
             }
         }
-        if tab != EngineTab::Infer && !choices.is_empty() && !inferring_first {
+        if tab != EngineTab::Infer && !choices.is_empty() {
             div { class: "table-scroll choices-scroll",
                 table {
                     id: "choices-table",
@@ -1051,7 +1054,13 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                                     }
                                                 }
                                                 if bonus_count > 0 && bonus_points > 0 {
-                                                    BonusBadge { total: bonus_count * bonus_points }
+                                                    BonusBadge {
+                                                        total: bonus_count * bonus_points,
+                                                        onremove: (can_bonus && is_picked).then(|| {
+                                                            let ucgi = choice.mv.ucgi.clone();
+                                                            EventHandler::new(move |()| state.set_bonus_count(&ucgi, 0))
+                                                        }),
+                                                    }
                                                 } else if adds_bonus {
                                                     BonusAddChip {
                                                         points: bonus_points,

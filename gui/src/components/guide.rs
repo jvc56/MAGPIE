@@ -41,28 +41,21 @@ const PLATFORM_PASSAGES: [(&str, &str, bool); 2] = [
     ("<!--not-mac-->", "<!--/not-mac-->", false),
 ];
 
-/// The window menus' items (MAGPIEdx ▸ New game…, Help ▸ Keyboard
-/// shortcuts), each with the menu the Mac's menu bar has it in (menus.rs):
-/// the menu bar may also word it otherwise. A guide in another language
-/// names them as the window's menus do there, and the Mac's menu bar as it
-/// does (Ablage ▸ GCG sichern, for MAGPIEdx ▸ GCG speichern).
-const MAC_MENUS: [(&str, &str, &str); 18] = [
-    ("MAGPIEdx", "About MAGPIE", "MAGPIEdx"),
-    ("MAGPIEdx", "Check for updates…", "MAGPIEdx"),
-    ("MAGPIEdx", "Lexicons…", "MAGPIEdx"),
-    ("MAGPIEdx", "Board layouts…", "MAGPIEdx"),
-    ("MAGPIEdx", "Reset…", "MAGPIEdx"),
-    ("MAGPIEdx", "New game…", "File"),
-    ("MAGPIEdx", "Open GCG…", "File"),
-    ("MAGPIEdx", "Follow Woogles game…", "File"),
-    ("MAGPIEdx", "Save GCG", "File"),
-    ("MAGPIEdx", "Share…", "File"),
-    ("MAGPIEdx", "Streaming mode…", "File"),
-    ("MAGPIEdx", "Contribute to birdtest…", "File"),
-    ("MAGPIEdx", "Analyze…", "File"),
-    ("MAGPIEdx", n!("Reopen summary"), "File"),
-    ("MAGPIEdx", "Anagram Search…", "View"),
-    ("MAGPIEdx", "Zen mode", "View"),
+/// The window menus' items (Game ▸ New game…, Help ▸ Keyboard shortcuts),
+/// each with the menu the Mac's menu bar has it in (menus.rs): the menu bar
+/// may also word it otherwise. A guide in another language names them as the
+/// window's menus do there, and the Mac's menu bar as it does (Ablage ▸ GCG
+/// sichern, for Partie ▸ GCG speichern).
+const MAC_MENUS: [(&str, &str, &str); 11] = [
+    ("Game", "New game…", "File"),
+    ("Game", "Open GCG…", "File"),
+    ("Game", "Follow Woogles game…", "File"),
+    ("Game", "Save GCG", "File"),
+    ("Game", "Share…", "File"),
+    ("Game", "Check for updates…", "MAGPIEdx"),
+    ("Analyze", "Analyze…", "Analyze"),
+    ("Analyze", n!("Reopen summary"), "Analyze"),
+    ("Help", "About MAGPIE", "MAGPIEdx"),
     ("Help", "Using MAGPIEdx", "Help"),
     ("Help", "Keyboard shortcuts", "Help"),
 ];
@@ -114,11 +107,8 @@ fn guide_for_platform_in(language: Language, markdown: &str, mac: bool) -> Strin
     text = without_comments(&text);
     if mac {
         for (window_menu, item, menu) in MAC_MENUS {
-            let window_menu = match window_menu {
-                "MAGPIEdx" => window_menu,
-                // The window menus' own name for it (components/toolbar.rs).
-                other => translate_in(language, Some("menu"), other),
-            };
+            // The window menus' own name for it (components/toolbar.rs).
+            let window_menu = translate_in(language, Some("menu"), window_menu);
             let written = translate_in(language, None, item);
             let menu = translate_in(language, Some(MAC_MENU_BAR), menu);
             // The window menu's words where the menu bar's own have none.
@@ -637,7 +627,7 @@ mod tests {
             !mac.contains("Ctrl+"),
             "a key the Mac guide still writes as Ctrl+"
         );
-        assert!(mac.contains("File ▸ New game…") && !mac.contains("MAGPIEdx ▸ New game…"));
+        assert!(mac.contains("File ▸ New game…") && !mac.contains("Game ▸ New game…"));
     }
 
     #[test]
@@ -777,10 +767,7 @@ mod tests {
             let mut known = std::collections::HashMap::<&str, Vec<&str>>::new();
             for (window_menu, item, menu) in MAC_MENUS {
                 let english_path = format!("{window_menu} ▸ {item}");
-                let window_menu = match window_menu {
-                    "MAGPIEdx" => window_menu,
-                    other => translate_in(language, Some("menu"), other),
-                };
+                let window_menu = translate_in(language, Some("menu"), window_menu);
                 let written = translate_in(language, None, item);
                 known.entry(window_menu).or_default().push(written);
                 if !english.contains(&english_path) {

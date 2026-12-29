@@ -17,8 +17,7 @@ Le guide parle des touches et des menus du système sur lequel il tourne.
 Écrivez les touches comme Windows (Ctrl+S, Ctrl+Shift+S, Ctrl+clic) : sur
 Mac, l'application les affiche comme le Mac (⌘S, ⇧⌘S, ⌘-clic, et ⌃M pour
 les raccourcis qu'un Mac donne à la touche Contrôle), et les éléments
-MAGPIEdx ▸ du menu de la fenêtre sous Fichier ou Présentation dans la barre
-des menus du Mac, selon le cas. Placez un passage propre à un seul système
+Partie ▸ de la fenêtre sous Fichier dans la barre des menus du Mac. Placez un passage propre à un seul système
 entre les commentaires "mac" et "/mac", ou "not-mac" et "/not-mac"
 (Windows, Linux et le web), comme ci-dessous ; l'application omet celui de
 l'autre système (components/guide.rs).
@@ -27,10 +26,10 @@ l'autre système (components/guide.rs).
 <!--mac-->
 Les menus se trouvent dans la barre des menus, en haut de l'écran. Le menu
 **MAGPIEdx** contient À propos de MAGPIE, Rechercher les mises à jour…,
-Réglages…, Dictionnaires…, Réinitialiser… et Quitter ; **Fichier** contient
-Nouvelle partie…, Ouvrir un GCG…, Suivre une partie Woogles…, Enregistrer le
-GCG, Partager…, Mode diffusion…, Contribuer à birdtest…, Analyser… et Rouvrir
-la synthèse ; **Présentation** contient Recherche d'anagrammes… et Mode zen ;
+Réglages… et Quitter ; **Fichier** contient Nouvelle partie…, Ouvrir un GCG…,
+Suivre une partie Woogles…, Enregistrer le GCG et Partager… ; **Présentation**
+contient Mode zen ; **Analyser** contient Analyser… et Rouvrir la synthèse ;
+**Recherche** et **Contribuer** ouvrent ce qu'ils nomment ;
 **Aide** contient Utiliser MAGPIEdx et Raccourcis clavier. **Paramètres ▸
 Apparence** désigne MAGPIEdx ▸ Réglages…, puis Apparence.
 <!--/mac-->
@@ -41,7 +40,7 @@ Apparence** désigne MAGPIEdx ▸ Réglages…, puis Apparence.
 
 ### Mise en route
 
-1. Ouvrez **MAGPIEdx ▸ Dictionnaires…** pour voir les dictionnaires, groupés par
+1. Ouvrez **Paramètres ▸ Dictionnaires** pour voir les dictionnaires, groupés par
    langue, les éditions les plus récentes en premier.
 2. Cliquez sur le bouton de téléchargement d'un dictionnaire pour le télécharger.
 3. Cliquez sur le bouton rond à côté du nom d'un dictionnaire téléchargé pour en
@@ -53,7 +52,7 @@ Apparence** désigne MAGPIEdx ▸ Réglages…, puis Apparence.
    dictionnaire, MAGPIEdx construit sa carte de mots, ce qui rend la génération
    des coups et les simulations beaucoup plus rapides.
 
-Quand MAGPIE-DATA publie une nouvelle édition ou des corrections, la fenêtre
+Quand MAGPIE-DATA publie une nouvelle édition ou des corrections, la section
 Dictionnaires affiche la nouvelle édition avec un bouton de téléchargement, ou un
 **↻ Mettre à jour** orange sur un dictionnaire que vous avez déjà. Rien n'est
 téléchargé tant que vous n'avez pas cliqué.
@@ -86,16 +85,16 @@ votre fenêtre.
 
 ### Commencer ou importer une partie
 
-**Une nouvelle partie.** Choisissez **MAGPIEdx ▸ Nouvelle partie…** (Ctrl+N),
+**Une nouvelle partie.** Choisissez **Partie ▸ Nouvelle partie…** (Ctrl+N),
 ou Nouvelle partie dans un nouvel onglet… (Ctrl+Shift+N). Choisissez le
 dictionnaire, la grille (voir [Dispositions de
 grille](#dispositions-de-grille)), la règle de contestation, l'adversaire (un
 autre joueur, ou MAGPIE) et les noms des joueurs.
 
 **Un fichier GCG.** Déposez des fichiers GCG n'importe où sur la fenêtre, ou
-choisissez **MAGPIEdx ▸ Ouvrir un GCG…** (Ctrl+O), puis déposez des fichiers sur
-sa zone de dépôt ou sélectionnez-les. Vous pouvez aussi coller du texte GCG, un
-CGP ou un lien de partage dans le champ situé en dessous. Plusieurs fichiers
+choisissez **Partie ▸ Ouvrir un GCG…** (Ctrl+O), puis déposez des fichiers sur
+sa zone de dépôt ou sélectionnez-les. Sur ordinateur, vous pouvez aussi coller du
+texte GCG, un CGP ou un lien de partage dans le champ situé en dessous. Plusieurs fichiers
 s'ouvrent chacun dans son propre onglet. Les fichiers déposés sur la fenêtre
 s'ouvrent comme ceux ouverts depuis le Finder (voir ci-dessous).
 
@@ -207,7 +206,8 @@ feuille de marque ou pendant que la partie se joue.
 
 Parcourez la partie avec les flèches de part et d'autre du tirage, en cliquant
 sur les coups dans l'Historique, ou avec Ctrl+B et Ctrl+F (Ctrl+Home et Ctrl+End
-pour la première et la dernière position).
+pour la première et la dernière position). Un double-clic sur un coup de
+l'Historique montre son tour dans le Moteur.
 
 ### Analyser une position
 
@@ -297,7 +297,7 @@ attribuées.
 
 ### Analyser plusieurs parties (sur ordinateur)
 
-1. Choisissez **MAGPIEdx ▸ Analyser…**.
+1. Choisissez **Analyser ▸ Analyser…**.
 2. Déposez des fichiers GCG ou un dossier sur la zone de dépôt, choisissez un
    dossier, tapez un chemin, ou choisissez **Toutes les parties ouvertes**.
 3. Choisissez **Les deux joueurs de chaque partie**, ou cochez le nom d'un ou
@@ -356,7 +356,7 @@ Le mode diffusion écrit des fichiers pour une incrustation de diffusion en dire
 pendant que vous saisissez une partie, en entrant ses coups à mesure qu'ils sont
 joués (voir [Saisir une partie](#saisir-une-partie)).
 
-1. Ouvrez **MAGPIEdx ▸ Mode diffusion…** (ou Paramètres ▸ Diffusion).
+1. Ouvrez **Paramètres ▸ Diffusion**.
 2. Choisissez un dossier de sortie, puis activez l'interrupteur. Une pastille
    **Diffusion** apparaît à gauche de la barre d'état.
 3. Choisissez quand publier : **Après chaque enregistrement** (par défaut),
@@ -373,7 +373,7 @@ colonnes du fichier d'analyse, et l'aspect et la taille des deux images. Voir
 
 ### Suivre une partie sur Woogles (sur ordinateur)
 
-1. Choisissez **MAGPIEdx ▸ Suivre une partie Woogles…**.
+1. Choisissez **Partie ▸ Suivre une partie Woogles…**.
 2. Collez le lien ou l'identifiant d'une partie et cliquez sur **Suivre**, ou
    choisissez-en une dans **En cours**, qui liste les parties les plus fortes en
    premier.
@@ -394,7 +394,7 @@ arrête le suivi. Vous pouvez analyser une partie suivie pendant qu'elle se joue
 faisant jouer des parties et analyser des positions par de nombreux
 ordinateurs. Le vôtre peut aider :
 
-1. Choisissez **MAGPIEdx ▸ Contribuer à birdtest…**.
+1. Choisissez **Contribuer** en haut.
 2. Collez votre **Clé d'API**, si vous avez un compte birdtest et voulez que
    le travail vous soit attribué. Laissez-la vide pour contribuer anonymement.
 3. Choisissez combien de **Threads** lui donner. Tous ceux de l'ordinateur
@@ -426,11 +426,11 @@ voyez donc une partie du travail plutôt que tout. Revenez à un tour précéden
 et la grille reste sur cette partie jusqu'à ce que vous reveniez à son dernier
 tour. × arrête le suivi ; la contribution continue. Les parties dans un
 dictionnaire que vous n'avez pas installé ne peuvent pas être montrées avant
-que vous l'ajoutiez dans **MAGPIEdx ▸ Dictionnaires…**.
+que vous l'ajoutiez dans **Paramètres ▸ Dictionnaires**.
 
 Votre clé est conservée sur cet ordinateur dans `contribute.txt`, dans le
 dossier de l'application, lisible par vous seul. Elle ne figure pas parmi les
-réglages qu'écrit **Exporter…**. Pour la supprimer, videz la case et
+réglages qu'écrit **Exporter les paramètres…**. Pour la supprimer, videz la case et
 recommencez à contribuer.
 
 ### Enregistrer et partager
@@ -438,7 +438,7 @@ recommencez à contribuer.
 - **Enregistrer le GCG** (Ctrl+S) enregistre par-dessus le fichier de la partie ;
   **Enregistrer le GCG sous…** (Ctrl+Shift+S) en demande un nouveau. Le titre de
   la fenêtre affiche \* tant que la partie a des modifications non enregistrées.
-- **MAGPIEdx ▸ Partager…** crée un lien vers la position affichée ou vers la
+- **Partie ▸ Partager…** crée un lien vers la position affichée ou vers la
   partie entière, copie la position en CGP ou la partie en GCG, ou enregistre le
   GCG. **Ouvrir un lien…** ouvre un lien que quelqu'un a partagé avec vous.
 
@@ -446,8 +446,8 @@ recommencez à contribuer.
 
 - **Paramètres** (Ctrl+,) contient tous les réglages, une section à la fois. Le
   champ de recherche de son en-tête trouve n'importe quel réglage par son nom ou
-  sa description. **Exporter…** et **Importer…** transfèrent vos réglages vers un
-  autre ordinateur.
+  sa description. **Exporter les paramètres…** et **Importer les
+  paramètres…** transfèrent vos réglages vers un autre ordinateur.
 - **Aide ▸ Raccourcis clavier** (Ctrl+/) liste tous les raccourcis et permet de
   les modifier. Voir [Raccourcis clavier](#raccourcis-clavier).
 - **Paramètres ▸ Apparence** règle le thème, les jetons, les couleurs, les cases
@@ -460,14 +460,14 @@ recommencez à contribuer.
   filtre, dans les coordonnées affichées ; les parties enregistrées (GCG), les
   positions (CGP) et les liens de partage utilisent toujours les coordonnées
   standard.
-- **MAGPIEdx ▸ Réinitialiser…** rétablit les éléments que vous cochez : les
+- **Paramètres ▸ Réinitialisation** rétablit les éléments que vous cochez : les
   réglages, les parties et les onglets, les analyses conservées et (sur
   ordinateur) les dictionnaires téléchargés.
 
 ### Rester à jour (sur ordinateur)
 
 MAGPIEdx recherche une nouvelle version au démarrage quand Paramètres ▸ Session
-le demande, et **MAGPIEdx ▸ Rechercher les mises à jour…** lance la recherche
+le demande, et **Partie ▸ Rechercher les mises à jour…** lance la recherche
 tout de suite. **Mettre à jour maintenant**, dans le bandeau, télécharge le
 programme d'installation et l'ouvre, et **Nouveautés** affiche les notes de
 version.
@@ -586,7 +586,7 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 - **Inférence d'abord.** Par défaut (**Inférer d'abord le tirage adverse**,
   Paramètres ▸ Simulation), une simulation infère d'abord le tirage de
   l'adversaire à partir de son dernier coup, et fait ses tirages d'après cette
-  inférence. L'onglet Inférence affiche alors la même inférence. Il n'y a rien à
+  inférence. D'ici là, la liste montre les coups à simuler, à 0 %. L'onglet Inférence affiche alors la même inférence. Il n'y a rien à
   inférer au premier coup de la partie ni après un coup où l'adversaire a joué
   toutes ses lettres, et les tirages sont alors aléatoires.
 - **Simuler à.** Sélectionnez des coups et cliquez sur **Simuler à** pour simuler
@@ -822,7 +822,7 @@ perdu par rapport au meilleur coup trouvé, de la moins grave à la plus grave 
 **Totaux.** Le pied de l'Historique affiche l'**indice d'erreur** de chaque
 joueur (ses imprécisions, erreurs et gaffes comptées ensemble, une gaffe comptant
 le plus), son % de victoire et son équité perdus au total et par tour, et les
-scrabbles qu'il a manqués.
+scrabbles qu'il a manqués. **Masquer** les cache.
 
 **Graphique du % de victoire.** Sous les totaux, le graphique suit le % de
 victoire du premier joueur après chaque tour, ombré de la couleur du joueur en
@@ -850,7 +850,7 @@ toute une série :
 - **Plus grosses erreurs**, **Scrabbles manqués** et **Coups brillants**, chacun
   avec un lien vers son tour.
 - **Copier en texte** et **Copier en CSV** copient la synthèse.
-- **MAGPIEdx ▸ Rouvrir la synthèse** (Ctrl+Shift+T) rouvre une synthèse que vous
+- **Analyser ▸ Rouvrir la synthèse** (Ctrl+Shift+T) rouvre une synthèse que vous
   avez fermée.
 
 ### Jouer contre MAGPIE
@@ -894,7 +894,7 @@ partie une fois le sac vide.
 
 ### Dispositions de grille
 
-**MAGPIEdx ▸ Dispositions de grille…** crée et modifie les grilles sur
+**Paramètres ▸ Dispositions de grille** crée et modifie les grilles sur
 lesquelles une partie peut se jouer. Vos dispositions sont listées à gauche,
 après la standard.
 
@@ -961,8 +961,8 @@ non admis sont rejetés) est l'autre choix. Réglez la règle dans
 Nouvelle partie ou dans Paramètres ▸ Historique.
 
 - Avec une règle de **bonus**, faites un clic droit sur un coup (ou appuyez sur
-  Ctrl+Y) pour augmenter son bonus de contestation. La taille du bonus est un
-  réglage.
+  Ctrl+Y) pour augmenter son bonus de contestation. Cliquez sur le bonus du coup
+  sélectionné pour le retirer. La taille du bonus est un réglage.
 - Avec la règle **Double challenge**, faites un clic droit sur un coup
   pour enregistrer que le contestataire a perdu son tour. Saisissez d'abord le
   tirage du contestataire, puisque le tour perdu l'utilise.
@@ -988,9 +988,9 @@ Le ⋯ au bout de la ligne d'un dictionnaire liste ses fichiers et leurs tailles
 chacun avec **Supprimer**. **Importer une liste de mots…** construit un
 dictionnaire à partir d'un fichier texte de mots.
 
-### Recherche d'anagrammes
+### Recherche
 
-**MAGPIEdx ▸ Recherche d'anagrammes…** (Ctrl+D) liste les anagrammes des lettres
+La **Recherche**, en haut (Ctrl+D), liste les anagrammes des lettres
 que vous tapez, dans le dictionnaire de la partie ou dans un autre que vous
 choisissez. Utilisez ? ou . pour un joker.
 
@@ -1027,13 +1027,13 @@ partie.
 
 ### Mode zen
 
-Le **mode zen** (MAGPIEdx ▸ Mode zen, ou Ctrl+Shift+Z) n'affiche que la grille,
+Le **mode zen** (Paramètres ▸ Mode zen, ou Ctrl+Shift+Z) n'affiche que la grille,
 le tirage et les scores, pour jouer ou rejouer une partie sans rien d'autre en
 vue. **Quitter le zen**, dans le coin, ou Ctrl+Shift+Z de nouveau, rétablit tout
 comme avant.
 
 - En mode zen, **Enter** joue immédiatement le coup que vous avez posé.
-- **Paramètres ▸ Apparence ▸ Mode zen** choisit ce qu'affiche le mode zen : les
+- **Paramètres ▸ Mode zen** choisit ce qu'affiche le mode zen : les
   scores, les pendules, les lettres dans le sac et le dernier coup (activés au
   départ), ainsi que les libellés de la grille et les lettres non vues
   (désactivés).
@@ -1044,7 +1044,7 @@ comme avant.
 
 Le mode diffusion (sur ordinateur) écrit des fichiers dans un dossier pour des
 incrustations de diffusion en direct, pendant que vous saisissez une partie à
-mesure qu'elle se joue. Ouvrez-le avec **MAGPIEdx ▸ Mode diffusion…** ou
+mesure qu'elle se joue. Ouvrez
 **Paramètres ▸ Diffusion**, choisissez un dossier de sortie et activez son
 interrupteur. Une pastille **Diffusion** à gauche de la barre d'état indique
 qu'il est activé ; cliquez dessus pour ouvrir ces réglages. Vider le champ du

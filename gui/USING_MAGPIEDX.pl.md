@@ -17,8 +17,8 @@ Shift+Enter do poprzedniego.
 Przewodnik mówi o klawiszach i menu systemu, na którym działa. Zapisuj
 klawisze tak jak Windows (Ctrl+S, Ctrl+Shift+S, Ctrl+kliknięcie): na Macu
 aplikacja pokazuje je tak jak Mac (⌘S, ⇧⌘S, ⌘-kliknięcie oraz ⌃M dla
-skrótów, które Mac przypisuje klawiszowi Control), a pozycje MAGPIEdx ▸ …
-menu okna tak, jak występują w menu Plik lub Widok na pasku menu Maca.
+skrótów, które Mac przypisuje klawiszowi Control), a pozycje Partia ▸ …
+menu okna tak, jak występują w menu Plik na pasku menu Maca.
 Fragment dotyczący tylko jednego systemu umieść między komentarzami "mac"
 i "/mac" albo "not-mac" i "/not-mac" (Windows, Linux i wersja w
 przeglądarce), jak poniżej; aplikacja pomija fragmenty drugiego systemu
@@ -27,11 +27,11 @@ przeglądarce), jak poniżej; aplikacja pomija fragmenty drugiego systemu
 
 <!--mac-->
 Menu znajdują się na pasku menu u góry ekranu. Menu **MAGPIEdx** zawiera O
-programie MAGPIE, Sprawdź uaktualnienia…, Ustawienia…, Słowniki…, Resetuj… i
-Zakończ MAGPIEdx; **Plik** zawiera Nowa partia…, Otwórz GCG…, Obserwuj partię
-z Woogles…, Zachowaj GCG, Udostępnij…, Tryb transmisji…, Wspomóż birdtest…,
-Analizuj… i Otwórz ponownie podsumowanie; **Widok** zawiera Wyszukiwanie
-anagramów… i Tryb zen; **Pomoc** zawiera Jak korzystać z MAGPIEdx i Skróty
+programie MAGPIE, Sprawdź uaktualnienia…, Ustawienia… i Zakończ MAGPIEdx;
+**Plik** zawiera Nowa partia…, Otwórz GCG…, Obserwuj partię z Woogles…,
+Zachowaj GCG i Udostępnij…; **Widok** zawiera Tryb zen; **Analizuj** zawiera
+Analizuj… i Otwórz ponownie podsumowanie; **Wyszukiwanie** i **Wspomóż**
+otwierają to, co nazywają; **Pomoc** zawiera Jak korzystać z MAGPIEdx i Skróty
 klawiszowe. **Ustawienia ▸ Wygląd** oznacza MAGPIEdx ▸ Ustawienia…, a
 następnie Wygląd.
 <!--/mac-->
@@ -42,7 +42,7 @@ następnie Wygląd.
 
 ### Pierwsza konfiguracja
 
-1. Otwórz **MAGPIEdx ▸ Słowniki…**, aby zobaczyć słowniki, pogrupowane
+1. Otwórz **Ustawienia ▸ Słowniki**, aby zobaczyć słowniki, pogrupowane
    według języka, z najnowszymi wydaniami na początku.
 2. Kliknij przycisk pobierania przy słowniku, aby go pobrać.
 3. Kliknij okrągły przycisk obok nazwy pobranego słownika, aby ustawić go
@@ -54,7 +54,7 @@ następnie Wygląd.
    słowniku, MAGPIEdx zbuduje jego mapę słów, która znacznie przyspiesza
    generowanie ruchów i symulacje.
 
-Gdy MAGPIE-DATA opublikuje nowe wydanie lub poprawki, okno Słowniki
+Gdy MAGPIE-DATA opublikuje nowe wydanie lub poprawki, sekcja Słowniki
 pokazuje nowe wydanie z przyciskiem pobierania albo bursztynowy przycisk
 **↻ Aktualizuj** przy słowniku, który już masz. Nic nie jest pobierane,
 dopóki nie klikniesz.
@@ -85,15 +85,15 @@ taki układ kolumn, który daje planszy najwięcej miejsca w Twoim oknie.
 
 ### Nowa partia lub import partii
 
-**Nowa partia.** Wybierz **MAGPIEdx ▸ Nowa partia…** (Ctrl+N) lub Nowa partia
+**Nowa partia.** Wybierz **Partia ▸ Nowa partia…** (Ctrl+N) lub Nowa partia
 w nowej karcie… (Ctrl+Shift+N). Wybierz słownik, planszę (zobacz [Układy
 planszy](#układy-planszy)), zasadę sprawdzania, przeciwnika (innego gracza lub
 MAGPIE) i imiona graczy.
 
 **Plik GCG.** Upuść pliki GCG w dowolnym miejscu okna albo wybierz
-**MAGPIEdx ▸ Otwórz GCG…** (Ctrl+O) i upuść pliki na jego pole
-upuszczania lub je wybierz. Do pola pod nim możesz też wkleić tekst GCG,
-CGP albo link udostępniania. Kilka plików otwiera się w osobnych kartach.
+**Partia ▸ Otwórz GCG…** (Ctrl+O) i upuść pliki na jego pole
+upuszczania lub je wybierz. Na komputerze do pola pod nim możesz też wkleić
+tekst GCG, CGP albo link udostępniania. Kilka plików otwiera się w osobnych kartach.
 Pliki upuszczone na okno otwierają się tak jak pliki z Findera (poniżej).
 
 Na komputerze pliki GCG otwierają się też tak jak dokumenty: podaj je
@@ -202,7 +202,8 @@ partii, czy na bieżąco w trakcie gry.
 
 Poruszaj się po partii strzałkami po obu stronach stojaka, klikając ruchy
 w Historii albo skrótami Ctrl+B i Ctrl+F (Ctrl+Home i Ctrl+End
-przechodzą do pierwszej i ostatniej pozycji).
+przechodzą do pierwszej i ostatniej pozycji). Kliknij dwukrotnie ruch w
+Historii, aby zobaczyć jego kolejkę w Silniku.
 
 ### Analizowanie pozycji
 
@@ -290,7 +291,7 @@ dowiedzieć się, jak ustalane są noty.
 
 ### Analizowanie wielu partii (na komputerze)
 
-1. Wybierz **MAGPIEdx ▸ Analizuj…**.
+1. Wybierz **Analizuj ▸ Analizuj…**.
 2. Upuść pliki GCG lub folder na pole upuszczania, wybierz folder, wpisz
    ścieżkę albo wybierz **Wszystkie otwarte partie**.
 3. Wybierz **Obaj gracze każdej partii** albo zaznacz imiona jednego lub
@@ -346,7 +347,7 @@ Tryb transmisji zapisuje pliki dla nakładki na transmisję, podczas gdy
 wprowadzasz partię, wpisując jej ruchy na bieżąco (zobacz [Wprowadzanie
 partii](#wprowadzanie-partii)).
 
-1. Otwórz **MAGPIEdx ▸ Tryb transmisji…** (lub Ustawienia ▸ Transmisja).
+1. Otwórz **Ustawienia ▸ Transmisja**.
 2. Wybierz folder wyjściowy, a potem włącz przełącznik. Po lewej stronie
    paska stanu pojawi się plakietka **Transmisja**.
 3. Wybierz, kiedy publikować: **Po każdym zapisie** (domyślnie), **Po
@@ -362,7 +363,7 @@ kolumny pliku analizy oraz wygląd i rozmiar obu obrazów. Zobacz
 
 ### Obserwowanie partii na Woogles (na komputerze)
 
-1. Wybierz **MAGPIEdx ▸ Obserwuj partię z Woogles…**.
+1. Wybierz **Partia ▸ Obserwuj partię z Woogles…**.
 2. Wklej link lub identyfikator partii i kliknij **Obserwuj** albo wybierz
    partię z listy **Trwające teraz**, na której najsilniejsze partie są na
    początku.
@@ -383,7 +384,7 @@ Obserwowaną partię możesz analizować w trakcie gry.
 [Birdtest](https://birdtest.org) wypróbowuje zmiany w MAGPIE, zlecając wielu
 komputerom rozgrywanie partii i analizowanie pozycji. Twój może pomóc:
 
-1. Wybierz **MAGPIEdx ▸ Wspomóż birdtest…**.
+1. Wybierz **Wspomóż** u góry.
 2. Wklej swój **Klucz API**, jeśli masz konto birdtest i chcesz, aby praca
    była przypisana Tobie. Zostaw pole puste, aby pomagać anonimowo.
 3. Wybierz, ile **Wątków** mu dać. Bez wyboru używane są wszystkie wątki
@@ -413,11 +414,11 @@ Gdy coś się skończy, jego miejsce zajmuje następna rozpoczynana praca, więc
 widać część pracy, a nie całość. Wróć do wcześniejszej kolejki, a plansza
 zostanie przy tej partii, dopóki nie wrócisz do jej ostatniej kolejki. ×
 kończy obserwowanie; praca trwa dalej. Partii w słowniku, którego nie masz,
-nie można pokazać, dopóki nie dodasz go w **MAGPIEdx ▸ Słowniki…**.
+nie można pokazać, dopóki nie dodasz go w **Ustawienia ▸ Słowniki**.
 
 Twój klucz jest przechowywany na tym komputerze w pliku `contribute.txt`, we
 własnym folderze aplikacji, i tylko Ty możesz go odczytać. Nie ma go wśród
-ustawień, które zapisuje **Eksportuj…**. Aby go usunąć, wyczyść pole i zacznij
+ustawień, które zapisuje **Eksportuj ustawienia…**. Aby go usunąć, wyczyść pole i zacznij
 pracę ponownie.
 
 ### Zapisywanie i udostępnianie
@@ -425,7 +426,7 @@ pracę ponownie.
 - **Zapisz GCG** (Ctrl+S) zapisuje w pliku partii; **Zapisz GCG jako…**
   (Ctrl+Shift+S) pyta o nowy plik. Tytuł okna pokazuje \*, gdy partia ma
   niezapisane zmiany.
-- **MAGPIEdx ▸ Udostępnij…** tworzy link do wyświetlanej pozycji lub
+- **Partia ▸ Udostępnij…** tworzy link do wyświetlanej pozycji lub
   całej partii, kopiuje pozycję jako CGP lub partię jako GCG albo
   zapisuje plik GCG. **Otwórz link…** otwiera link, który ktoś Ci
   udostępnił.
@@ -434,8 +435,8 @@ pracę ponownie.
 
 - **Ustawienia** (Ctrl+,) zawierają wszystkie ustawienia, po jednej
   sekcji naraz. Pole wyszukiwania w ich nagłówku znajduje dowolne
-  ustawienie po nazwie lub opisie. **Eksportuj…** i **Importuj…**
-  przenoszą Twoje ustawienia na inny komputer.
+  ustawienie po nazwie lub opisie. **Eksportuj ustawienia…** i
+  **Importuj ustawienia…** przenoszą Twoje ustawienia na inny komputer.
 - **Pomoc ▸ Skróty klawiszowe** (Ctrl+/) wyświetla wszystkie skróty i
   pozwala je zmieniać. Zobacz [Skróty klawiszowe](#skróty-klawiszowe).
 - **Ustawienia ▸ Wygląd** ustalają motyw, płytki, kolory, pola premiowe,
@@ -447,14 +448,14 @@ pracę ponownie.
   słowniku. Ruchy są wyświetlane, a także wpisywane w polu ruchu i w
   filtrze, w wyświetlanych współrzędnych; zapisane partie (GCG), pozycje
   (CGP) i linki udostępniania zawsze używają standardowych.
-- **MAGPIEdx ▸ Resetuj…** przywraca to, co zaznaczysz: ustawienia,
+- **Ustawienia ▸ Resetowanie** przywraca to, co zaznaczysz: ustawienia,
   partie i karty, zachowane analizy oraz (na komputerze) pobrane
   słowniki.
 
 ### Aktualizacje (na komputerze)
 
 MAGPIEdx sprawdza przy uruchomieniu, czy jest nowe wydanie, jeśli tak
-ustawiono w Ustawienia ▸ Sesja, a **MAGPIEdx ▸ Sprawdź aktualizacje…**
+ustawiono w Ustawienia ▸ Sesja, a **Partia ▸ Sprawdź aktualizacje…**
 sprawdza od razu. **Aktualizuj teraz** na banerze pobiera instalator i go
 otwiera, a **Co nowego** pokazuje informacje o wydaniu.
 
@@ -573,7 +574,8 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 - **Najpierw wnioskowanie.** Domyślnie (**Najpierw wnioskuj o stojaku
   przeciwnika**, Ustawienia ▸ Symulacja) symulacja najpierw wnioskuje o
   stojaku przeciwnika z jego ostatniego ruchu i losuje jego stojaki z
-  tego wnioskowania. Karta Wnioskowanie pokazuje wtedy to samo
+  tego wnioskowania. Do tego czasu lista pokazuje ruchy, które będą
+  symulowane, z wynikiem 0%. Karta Wnioskowanie pokazuje wtedy to samo
   wnioskowanie. Przy pierwszym ruchu partii albo gdy przeciwnik wyłożył
   wszystkie płytki, nie ma z czego wnioskować i stojaki są losowe.
 - **Symuluj do.** Zaznacz ruchy i kliknij **Symuluj do**, aby
@@ -812,7 +814,7 @@ największej straty:
 **Sumy.** Dół Historii pokazuje dla każdego gracza **wskaźnik błędów**
 (jego niedokładności, błędy i poważne błędy liczone razem, przy czym
 poważny błąd waży najwięcej), utraconą szansę na wygraną i utraconą ocenę
-łącznie i na kolejkę oraz przegapione skrable.
+łącznie i na kolejkę oraz przegapione skrable. **Ukryj** chowa je.
 
 **Wykres szansy na wygraną.** Pod sumami wykres pokazuje szansę
 pierwszego gracza na wygraną po każdej kolejce, zacieniowany kolorem
@@ -841,7 +843,7 @@ lub całego przebiegu:
 - **Największe błędy**, **przegapione skrable** i **błyskotliwe ruchy**,
   każdy z linkiem do swojej kolejki.
 - **Kopiuj jako tekst** i **Kopiuj jako CSV** kopiują podsumowanie.
-- **MAGPIEdx ▸ Otwórz ponownie podsumowanie** (Ctrl+Shift+T) przywraca
+- **Analizuj ▸ Otwórz ponownie podsumowanie** (Ctrl+Shift+T) przywraca
   zamknięte podsumowanie.
 
 ### Gra z MAGPIE
@@ -882,7 +884,7 @@ zostało ich od 1 do 4, i rozwiązuje końcówkę, gdy worek jest pusty.
 
 ### Układy planszy
 
-**MAGPIEdx ▸ Układy planszy…** tworzy i zmienia plansze, na których można
+**Ustawienia ▸ Układy planszy** tworzy i zmienia plansze, na których można
 rozegrać partię. Twoje układy są wymienione po lewej stronie, za standardowym.
 
 - **Zacznij układ:** wybierz planszę standardową lub jedną ze swoich do zmiany
@@ -942,8 +944,8 @@ są odrzucane) to trzecia możliwość. Ustaw zasadę w oknie Nowa partia lub
 w Ustawienia ▸ Historia.
 
 - Przy zasadzie z **premią** kliknij prawym przyciskiem ruch (lub
-  naciśnij Ctrl+Y), aby dodać do jego premii za sprawdzenie. Wysokość
-  premii to osobne ustawienie.
+  naciśnij Ctrl+Y), aby dodać do jego premii za sprawdzenie. Kliknij
+  premię zaznaczonego ruchu, aby ją usunąć. Wysokość premii to osobne ustawienie.
 - Przy **sprawdzaniu z utratą kolejki** kliknij prawym przyciskiem ruch,
   aby zapisać stratę kolejki sprawdzającego. Najpierw wpisz stojak
   sprawdzającego, ponieważ strata kolejki go zabiera.
@@ -967,9 +969,9 @@ brakującej buduje lub pobiera dany plik.
 przyciskiem **Usuń**. **Importuj listę słów…** buduje słownik z pliku
 tekstowego ze słowami.
 
-### Wyszukiwanie anagramów
+### Wyszukiwanie
 
-**MAGPIEdx ▸ Wyszukiwanie anagramów…** (Ctrl+D) wyświetla anagramy
+**Wyszukiwanie** u góry (Ctrl+D) wyświetla anagramy
 wpisanych liter w słowniku partii lub w innym wybranym słowniku. Blank
 oznacz jako ? lub . (kropkę).
 
@@ -1007,13 +1009,13 @@ Wiersz pod polem ruchu wyświetla klawisze dla słownika partii.
 
 ### Tryb zen
 
-**Tryb zen** (MAGPIEdx ▸ Tryb zen lub Ctrl+Shift+Z) pokazuje tylko
+**Tryb zen** (Ustawienia ▸ Tryb zen lub Ctrl+Shift+Z) pokazuje tylko
 planszę, stojak i wyniki, aby grać lub odtwarzać partię, nie mając w
 polu widzenia niczego innego. **Wyjdź z zen** w rogu lub ponownie
 Ctrl+Shift+Z przywraca wszystko tak, jak było.
 
 - W trybie zen **Enter** od razu zagrywa położony ruch.
-- **Ustawienia ▸ Wygląd ▸ Tryb zen** wybiera, co pokazuje tryb zen:
+- **Ustawienia ▸ Tryb zen** wybiera, co pokazuje tryb zen:
   wyniki, zegary, płytki w worku i ostatni ruch (początkowo włączone)
   oraz opisy planszy i niewidoczne płytki (wyłączone).
 - **Zen w partiach z MAGPIE** włącza tryb zen na początku każdej partii z
@@ -1022,9 +1024,8 @@ Ctrl+Shift+Z przywraca wszystko tak, jak było.
 ### Tryb transmisji
 
 Tryb transmisji (na komputerze) zapisuje pliki do folderu dla nakładek
-na transmisję, podczas gdy wprowadzasz partię na bieżąco. Otwórz go
-przez **MAGPIEdx ▸ Tryb transmisji…** lub **Ustawienia ▸ Transmisja**,
-wybierz folder wyjściowy i włącz jego przełącznik. Plakietka
+na transmisję, podczas gdy wprowadzasz partię na bieżąco. Otwórz
+**Ustawienia ▸ Transmisja**, wybierz folder wyjściowy i włącz jego przełącznik. Plakietka
 **Transmisja** po lewej stronie paska stanu pokazuje, że tryb jest
 włączony; kliknij ją, aby otworzyć te ustawienia. Wyczyszczenie folderu
 wyłącza tryb.

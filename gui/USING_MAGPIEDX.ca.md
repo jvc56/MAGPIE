@@ -18,8 +18,8 @@ La guia parla de les tecles i els menús del sistema on s'executa. Escriu
 les tecles com ho fa Windows (Ctrl+S, Ctrl+Shift+S, Ctrl+clic): en un Mac
 l'aplicació les mostra com ho fa el Mac (⌘S, ⇧⌘S, ⌘-clic, i ⌃M per a les
 dreceres en què el Mac fa servir la tecla Control), i els elements
-MAGPIEdx ▸ del menú de la finestra que la barra de menús del Mac té a
-Arxiu o Mostra, com a tals. Posa un passatge que sigui per a un sol
+Partida ▸ de la finestra que la barra de menús del Mac té a
+Arxiu, com a tals. Posa un passatge que sigui per a un sol
 sistema entre els comentaris "mac" i "/mac", o "not-mac" i "/not-mac"
 (Windows, Linux i el web), com a sota; l'aplicació omet el de l'altre
 (components/guide.rs).
@@ -28,10 +28,10 @@ sistema entre els comentaris "mac" i "/mac", o "not-mac" i "/not-mac"
 <!--mac-->
 Els menús són a la barra de menús, a la part superior de la pantalla. El menú
 **MAGPIEdx** té Quant a MAGPIE, Comprova si hi ha actualitzacions…,
-Configuració…, Diccionaris…, Restableix… i Surt; **Arxiu** té Partida nova…,
-Obre un GCG…, Segueix una partida de Woogles…, Desa el GCG, Comparteix…, Mode
-de retransmissió…, Contribueix a birdtest…, Analitza… i Torna a obrir el
-resum; **Mostra** té Cerca d'anagrames… i Mode zen; **Ajuda** té Ús de
+Configuració… i Surt; **Arxiu** té Partida nova…, Obre un GCG…, Segueix una
+partida de Woogles…, Desa el GCG i Comparteix…; **Mostra** té Mode zen;
+**Analitza** té Analitza… i Torna a obrir el resum; **Cerca** i
+**Contribueix** obren el que diuen; **Ajuda** té Ús de
 MAGPIEdx i Dreceres de teclat. **Configuració ▸ Aparença** vol dir MAGPIEdx ▸
 Configuració… i després Aparença.
 <!--/mac-->
@@ -42,7 +42,7 @@ Configuració… i després Aparença.
 
 ### Posada en marxa
 
-1. Obre **MAGPIEdx ▸ Diccionaris…** per veure els diccionaris, agrupats
+1. Obre **Configuració ▸ Diccionaris** per veure els diccionaris, agrupats
    per llengua i amb les edicions més noves primer.
 2. Fes clic al botó de baixada d'un diccionari per baixar-lo.
 3. Fes clic al botó rodó que hi ha al costat del nom d'un diccionari
@@ -54,7 +54,7 @@ Configuració… i després Aparença.
    partida amb un diccionari, MAGPIEdx en crea el mapa de paraules, que fa
    molt més ràpides la generació de jugades i les simulacions.
 
-Quan MAGPIE-DATA publica una edició nova o correccions, la finestra
+Quan MAGPIE-DATA publica una edició nova o correccions, la secció
 Diccionaris mostra l'edició nova amb un botó de baixada, o un
 **↻ Actualitza** de color ambre en un diccionari que ja tens. No es baixa
 res fins que hi fas clic.
@@ -88,16 +88,16 @@ tauler dins la teva finestra.
 
 ### Començar o importar una partida
 
-**Una partida nova.** Tria **MAGPIEdx ▸ Partida nova…** (Ctrl+N), o Partida
+**Una partida nova.** Tria **Partida ▸ Partida nova…** (Ctrl+N), o Partida
 nova en una pestanya nova… (Ctrl+Shift+N). Tria el diccionari, el tauler
 (consulta [Disposicions de tauler](#disposicions-de-tauler)), la regla
 d'impugnació, el contrincant (un altre jugador, o MAGPIE) i els noms dels
 jugadors.
 
 **Un fitxer GCG.** Deixa anar fitxers GCG a qualsevol lloc de la
-finestra, o tria **MAGPIEdx ▸ Obre un GCG…** (Ctrl+O) i deixa anar els
-fitxers a la seva zona de destinació o tria'ls. També pots enganxar text
-GCG, un CGP o un enllaç compartit al quadre de sota. Si són diversos
+finestra, o tria **Partida ▸ Obre un GCG…** (Ctrl+O) i deixa anar els
+fitxers a la seva zona de destinació o tria'ls. A l'escriptori, també
+pots enganxar text GCG, un CGP o un enllaç compartit al quadre de sota. Si són diversos
 fitxers, cadascun s'obre en una pestanya pròpia. Els fitxers que deixes
 anar a la finestra s'obren com els fitxers del Finder (a sota).
 
@@ -214,7 +214,8 @@ d'un full d'anotació, o mentre es juga.
 Mou-te endavant i enrere per la partida amb les fletxes que hi ha a
 banda i banda del faristol, fent clic a les jugades de l'Historial, o amb
 Ctrl+B i Ctrl+F (Ctrl+Home i Ctrl+End per a la primera i l'última
-posició).
+posició). Fes doble clic en una jugada de l'Historial per veure'n el torn
+al Motor.
 
 ### Analitzar una posició
 
@@ -306,7 +307,7 @@ les qualificacions.
 
 ### Analitzar moltes partides (escriptori)
 
-1. Tria **MAGPIEdx ▸ Analitza…**.
+1. Tria **Analitza ▸ Analitza…**.
 2. Deixa anar fitxers GCG o una carpeta a la zona de destinació, tria una
    carpeta, escriu un camí, o tria **Totes les partides obertes**.
 3. Tria **Els dos jugadors de cada partida**, o marca els noms d'un o més
@@ -366,8 +367,7 @@ El mode de retransmissió escriu fitxers per a una superposició de
 retransmissió mentre anotes una partida, introduint-ne les jugades a
 mesura que es fan (consulta [Anotar una partida](#anotar-una-partida)).
 
-1. Obre **MAGPIEdx ▸ Mode de retransmissió…** (o Configuració ▸
-   Retransmissió).
+1. Obre **Configuració ▸ Retransmissió**.
 2. Tria una carpeta de sortida, i després activa l'interruptor. Apareix
    una etiqueta **Retransmissió** a l'esquerra de la barra d'estat.
 3. Tria quan es publica: **Després de cada desament** (per defecte),
@@ -384,7 +384,7 @@ dues imatges. Consulta [Mode de retransmissió](#mode-de-retransmissió).
 
 ### Seguir una partida de Woogles (escriptori)
 
-1. Tria **MAGPIEdx ▸ Segueix una partida de Woogles…**.
+1. Tria **Partida ▸ Segueix una partida de Woogles…**.
 2. Enganxa l'enllaç o l'identificador d'una partida i fes clic a
    **Segueix**, o tria'n una d'**En joc ara**, que llista primer les
    partides més fortes.
@@ -405,7 +405,7 @@ segueixes mentre es juga.
 [Birdtest](https://birdtest.org) prova canvis a MAGPIE fent que molts
 ordinadors juguin partides i analitzin posicions. El teu hi pot ajudar:
 
-1. Tria **MAGPIEdx ▸ Contribueix a birdtest…**.
+1. Tria **Contribueix**, a dalt.
 2. Enganxa la teva **Clau d'API**, si tens un compte de birdtest i vols que se
    t'atribueixi la feina. Deixa-la buida per contribuir de manera anònima.
 3. Tria quants **Fils** li dones. Si no ho tries, es fan servir tots els de
@@ -435,11 +435,11 @@ Quan una s'acaba, la següent que comença n'ocupa el lloc, de manera que veus
 una part de la feina i no tota. Torna a un torn anterior i el tauler es queda
 amb aquella partida fins que tornis a l'últim torn. × deixa de seguir; la
 contribució continua. Les partides en un diccionari que no tens instal·lat no
-es poden mostrar fins que l'afegeixis a **MAGPIEdx ▸ Diccionaris…**.
+es poden mostrar fins que l'afegeixis a **Configuració ▸ Diccionaris**.
 
 La teva clau es guarda en aquest ordinador a `contribute.txt`, a la carpeta
 pròpia de l'aplicació, i només la pots llegir tu. No és entre la configuració
-que escriu **Exporta…**. Per eliminar-la, buida la casella i torna a començar
+que escriu **Exporta la configuració…**. Per eliminar-la, buida la casella i torna a començar
 a contribuir.
 
 ### Desar i compartir
@@ -447,7 +447,7 @@ a contribuir.
 - **Desa el GCG** (Ctrl+S) desa sobre el fitxer de la partida; **Desa el
   GCG com a…** (Ctrl+Shift+S) en demana un de nou. El títol de la finestra
   mostra \* mentre la partida té canvis no desats.
-- **MAGPIEdx ▸ Comparteix…** crea un enllaç a la posició que es mostra o a
+- **Partida ▸ Comparteix…** crea un enllaç a la posició que es mostra o a
   tota la partida, copia la posició com a CGP o la partida com a GCG, o
   desa el GCG. **Obre un enllaç…** obre un enllaç que algú t'ha compartit.
 
@@ -455,8 +455,8 @@ a contribuir.
 
 - **Configuració** (Ctrl+,) té tots els paràmetres, una secció cada
   vegada. El quadre de cerca de la capçalera troba qualsevol paràmetre pel
-  nom o la descripció. **Exporta…** i **Importa…** porten la teva
-  configuració a un altre ordinador.
+  nom o la descripció. **Exporta la configuració…** i **Importa la
+  configuració…** porten la teva configuració a un altre ordinador.
 - **Ajuda ▸ Dreceres de teclat** (Ctrl+/) llista totes les dreceres i et
   permet canviar-les. Consulta [Dreceres de teclat](#dreceres-de-teclat).
 - **Configuració ▸ Aparença** defineix el tema, les fitxes, els colors,
@@ -469,14 +469,14 @@ a contribuir.
   mostren, i s'escriuen al quadre Jugada i al filtre, en les coordenades
   que es mostren; les partides desades (GCG), les posicions (CGP) i els
   enllaços compartits sempre fan servir les estàndard.
-- **MAGPIEdx ▸ Restableix…** torna a l'estat inicial el que marquis
+- **Configuració ▸ Restabliment** torna a l'estat inicial el que marquis
   d'aquesta llista: la configuració, les partides i les pestanyes, les
   anàlisis guardades i (a l'escriptori) els diccionaris baixats.
 
 ### Estar al dia (escriptori)
 
 MAGPIEdx comprova si hi ha una versió nova en iniciar-se quan
-Configuració ▸ Sessió ho indica, i **MAGPIEdx ▸
+Configuració ▸ Sessió ho indica, i **Partida ▸
 Comprova si hi ha actualitzacions…** ho comprova ara mateix. L'**Actualitza ara** del
 bàner baixa l'instal·lador i l'obre, i **Novetats** mostra les notes de
 la versió.
@@ -603,7 +603,8 @@ la taula llista les jugades en aquest ordre.
 - **Deduir primer.** Per defecte (**Dedueix primer el faristol del
   contrincant**, Configuració ▸ Simulació), una simulació primer dedueix
   el faristol del contrincant a partir de la seva última jugada, i en
-  treu els faristols d'aquesta deducció. La pestanya Deducció mostra
+  treu els faristols d'aquesta deducció. Fins llavors, la llista mostra
+  les jugades que simularà, amb un 0%. La pestanya Deducció mostra
   llavors la mateixa deducció. No hi ha res a deduir a la primera jugada
   de la partida ni després que el contrincant hagi jugat totes les seves
   fitxes, i llavors els faristols són a l'atzar.
@@ -850,7 +851,7 @@ menys a més:
 jugador (les seves imprecisions, errors i errades greus comptats
 conjuntament, amb les errades greus comptant més), el seu % de victòria i
 la seva valoració perduts en total i per torn, i els scrabbles que no va
-veure.
+veure. **Amaga** els treu de la vista.
 
 **Gràfic del % de victòria.** Sota els totals, el gràfic segueix el % de
 victòria del primer jugador després de cada torn, ombrejat amb el color
@@ -880,7 +881,7 @@ partida o per a tota una sèrie:
 - **Errors més grans**, **scrabbles no vistos** i **jugades brillants**,
   cadascun amb un enllaç al seu torn.
 - **Copia com a text** i **Copia com a CSV** copien el resum.
-- **MAGPIEdx ▸ Torna a obrir el resum** (Ctrl+Shift+T) recupera un resum
+- **Analitza ▸ Torna a obrir el resum** (Ctrl+Shift+T) recupera un resum
   que has tancat.
 
 ### Jugar contra MAGPIE
@@ -922,7 +923,7 @@ d'1 a 4, i resol el final un cop el sac és buit.
 
 ### Disposicions de tauler
 
-**MAGPIEdx ▸ Disposicions de tauler…** crea i canvia els taulers on es pot
+**Configuració ▸ Disposicions de tauler** crea i canvia els taulers on es pot
 jugar una partida. Les teves disposicions són a la llista de l'esquerra,
 després de l'estàndard.
 
@@ -985,6 +986,7 @@ la regla a Partida nova o a Configuració ▸ Historial.
 
 - Amb una regla de **bonificació**, fes clic amb el botó dret a una
   jugada (o prem Ctrl+Y) per afegir-ne a la bonificació per impugnació.
+  Fes clic a la bonificació de la jugada seleccionada per treure-la.
   La mida de la bonificació és un paràmetre.
 - Amb **impugnació doble**, fes clic amb el botó dret a una jugada per
   registrar que qui ha impugnat ha perdut el torn. Escriu primer el
@@ -1011,9 +1013,9 @@ El ⋯ al final de la fila d'un diccionari llista els seus fitxers i les
 seves mides, cadascun amb **Suprimeix**. **Importa una llista de
 paraules…** crea un diccionari a partir d'un fitxer de text amb paraules.
 
-### Cerca d'anagrames
+### Cerca
 
-**MAGPIEdx ▸ Cerca d'anagrames…** (Ctrl+D) llista els anagrames de les
+La **Cerca**, a dalt (Ctrl+D), llista els anagrames de les
 lletres que escrius, amb el diccionari de la partida o un altre que
 triïs. Fes servir ? o . per a un escarràs.
 
@@ -1051,13 +1053,13 @@ la partida.
 
 ### Mode zen
 
-El **mode zen** (MAGPIEdx ▸ Mode zen, o Ctrl+Shift+Z) mostra només el
+El **mode zen** (Configuració ▸ Mode zen, o Ctrl+Shift+Z) mostra només el
 tauler, el faristol i les puntuacions, per jugar o reproduir una partida
 sense res més a la vista. **Surt del zen**, a la cantonada, o
 Ctrl+Shift+Z una altra vegada, ho torna a mostrar tot com estava.
 
 - En mode zen, **Enter** juga de seguida la jugada que has posat.
-- **Configuració ▸ Aparença ▸ Mode zen** tria què mostra el mode zen: les
+- **Configuració ▸ Mode zen** tria què mostra el mode zen: les
   puntuacions, els rellotges, les fitxes al sac i l'última jugada
   (activats d'entrada), i els rètols del tauler i les fitxes no vistes
   (desactivats).
@@ -1068,7 +1070,7 @@ Ctrl+Shift+Z una altra vegada, ho torna a mostrar tot com estava.
 
 El mode de retransmissió (escriptori) escriu fitxers en una carpeta per a
 superposicions de retransmissió, mentre anotes una partida a mesura que
-es juga. Obre'l amb **MAGPIEdx ▸ Mode de retransmissió…** o
+es juga. Obre
 **Configuració ▸ Retransmissió**, tria una carpeta de sortida i activa'n
 l'interruptor. Una etiqueta **Retransmissió** a l'esquerra de la barra
 d'estat indica que està activat; fes-hi clic per obrir aquesta

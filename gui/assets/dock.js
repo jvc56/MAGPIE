@@ -288,10 +288,25 @@ function installDock(report) {
   // the window moved to another monitor.
   const FIT_SLACK = 2, MAX_FITS = 8, FIT_REPORT_MS = 400;
   let fits = 0, fitFrame = 0, fitReport = 0, observedDock = null, observedArea = null;
+  // In a browser the app can render before its stylesheet arrives, when
+  // every element measures wrong: sizes fitted then were saved, and left the
+  // history and the Engine far too narrow. Nothing is measured until the
+  // stylesheet, which defines --accent, applies.
+  const STYLE_WAIT_MS = 50;
+  let styled = false, styleWait = 0;
+  function isStyled() {
+    styled = styled || getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() !== "";
+    return styled;
+  }
   const observer = typeof ResizeObserver === "function"
     ? new ResizeObserver(() => scheduleFit()) : null;
   function scheduleFit() {
     cancelAnimationFrame(fitFrame);
+    if (!isStyled()) {
+      clearTimeout(styleWait);
+      styleWait = setTimeout(scheduleFit, STYLE_WAIT_MS);
+      return;
+    }
     fitFrame = requestAnimationFrame(() => {
       // The columns' top in the window, for the unseen tiles' default
       // height, which puts their divider halfway down (src/layout.rs).
@@ -597,6 +612,7 @@ function installDock(report) {
     return lines === 0 ? 0 : lines * measure.line * px + (lines - 1) * measure.rowGap * px;
   }
   function fitUnseen() {
+    if (!isStyled()) return;
     const narrow = window.matchMedia("(max-width: 760px)").matches;
     for (const strip of document.querySelectorAll(".unseen-strip")) {
       const body = strip.closest(".dock-body");

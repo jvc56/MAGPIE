@@ -111,7 +111,7 @@ test("Enter lists a move the list doesn't have, at its rank", async ({ page }) =
 });
 
 test("dialogs take focus and close on Escape", async ({ page }) => {
-  for (const [menu, name] of [["MAGPIEdx", "New game…"], ["MAGPIEdx", "Lexicons…"], ["Help", "About MAGPIE"]]) {
+  for (const [menu, name] of [["Game", "New game…"], ["Game", "Open GCG…"], ["Help", "About MAGPIE"]]) {
     await tabTo(page, menu);
     await page.keyboard.press("Enter");
     await tabTo(page, name);

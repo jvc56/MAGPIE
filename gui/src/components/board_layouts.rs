@@ -1,4 +1,4 @@
-//! Board layouts…: the boards a game can be played on, down the left, and
+//! Settings ▸ Board layouts: the boards a game can be played on, down the left, and
 //! the one being edited, painted a square at a time (board_layouts.rs).
 
 use crate::board_layouts::{bonus_label, bonus_name, display_name, Brush, LayoutDraft, Symmetry};
@@ -40,9 +40,8 @@ enum Asking {
 }
 
 #[component]
-pub fn BoardLayoutsDialog() -> Element {
+pub fn BoardLayoutsView() -> Element {
     let state = use_context::<AppState>();
-    let mut dialog = state.dialog;
     let mut draft_signal = state.layout_draft;
     let mut brush = use_signal(|| Brush::Square(Bonus::DoubleLetter));
     let mut symmetry = use_signal(Symmetry::default);
@@ -163,10 +162,6 @@ pub fn BoardLayoutsDialog() -> Element {
         }
     };
     rsx! {
-        div { class: "layouts-head",
-            h2 { {tr!("Board layouts")} }
-            button { r#type: "button", class: "quiet", "aria-label": trc!("verb", "Close"), onclick: move |_| dialog.set(None), "✕" }
-        }
         div { class: "layouts-window",
             div { class: "layouts-list",
                 div { class: "layouts-names", role: "list", "aria-label": tr!("Layouts"),

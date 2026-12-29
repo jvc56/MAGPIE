@@ -16,8 +16,8 @@ text: Enter goes to the next, Shift+Enter to the one before.
 The guide speaks of the keys and menus of the system it runs on. Write
 keys as Windows does (Ctrl+S, Ctrl+Shift+S, Ctrl+click): on a Mac the app
 shows them as the Mac does (⌘S, ⇧⌘S, ⌘-click, and ⌃M for the shortcuts a
-Mac gives the Control key), and the window menu's MAGPIEdx ▸ items under
-the Mac menu bar's File or View as such. Put a passage for one system
+Mac gives the Control key), and the window's Game ▸ items under
+the Mac menu bar's File as such. Put a passage for one system
 alone between the comments "mac" and "/mac", or "not-mac" and "/not-mac"
 (Windows, Linux and the web), as below; the app leaves out the other's
 (components/guide.rs).
@@ -25,11 +25,10 @@ alone between the comments "mac" and "/mac", or "not-mac" and "/not-mac"
 
 <!--mac-->
 The menus are in the menu bar at the top of the screen. The **MAGPIEdx**
-menu has About MAGPIE, Check for updates…, Settings…, Lexicons…, Reset…
-and Quit; **File** has New game…, Open GCG…, Follow Woogles game…, Save
-GCG, Share…, Streaming mode…, Contribute to birdtest…, Analyze… and Reopen
-summary; **View** has
-Anagram Search… and Zen mode; **Help** has Using MAGPIEdx and Keyboard
+menu has About MAGPIE, Check for updates…, Settings… and Quit; **File** has
+New game…, Open GCG…, Follow Woogles game…, Save GCG and Share…; **View**
+has Zen mode; **Analyze** has Analyze… and Reopen summary; **Search** and
+**Contribute** open what they name; **Help** has Using MAGPIEdx and Keyboard
 shortcuts. **Settings ▸ Appearance** means MAGPIEdx ▸ Settings… and then
 Appearance.
 <!--/mac-->
@@ -40,7 +39,7 @@ Appearance.
 
 ### Getting set up
 
-1. Open **MAGPIEdx ▸ Lexicons…** to see the lexica, grouped by language
+1. Open **Settings ▸ Lexicons** to see the lexica, grouped by language
    with the newest editions first.
 2. Click a lexicon's download button to download it.
 3. Click the round button beside a downloaded lexicon's name to make it
@@ -50,8 +49,8 @@ Appearance.
    The first time you open a game in a lexicon, MAGPIEdx builds its word
    map, which makes move generation and sims much faster.
 
-When MAGPIE-DATA publishes a new edition or corrections, the Lexicons
-window shows the new edition with a download button, or an amber
+When MAGPIE-DATA publishes a new edition or corrections, Lexicons
+shows the new edition with a download button, or an amber
 **↻ Update** on a lexicon you already have. Nothing downloads until you
 click.
 
@@ -80,15 +79,15 @@ arrangement of columns that gives the board the most room in your window.
 
 ### Starting or importing a game
 
-**A new game.** Choose **MAGPIEdx ▸ New game…** (Ctrl+N), or New game in
+**A new game.** Choose **Game ▸ New game…** (Ctrl+N), or New game in
 new tab… (Ctrl+Shift+N). Pick the lexicon, the board (see
 [Board layouts](#board-layouts)), the challenge rule, the opponent (another
 player, or MAGPIE) and the players' names.
 
 **A GCG file.** Drop GCG files anywhere on the window, or choose
-**MAGPIEdx ▸ Open GCG…** (Ctrl+O) and drop files on its drop zone or
-choose them. You can also paste GCG text, a CGP or a share link into the
-box under it. Several files open in tabs of their own. Files dropped on
+**Game ▸ Open GCG…** (Ctrl+O) and drop files on its drop zone or
+choose them. On desktop, you can also paste GCG text, a CGP or a share link
+into the box under it. Several files open in tabs of their own. Files dropped on
 the window open as files from the Finder do (below).
 
 On desktop, GCG files also open the way documents do: name them when you
@@ -185,7 +184,8 @@ afterwards or as the game is played.
 
 Go back and forth through the game with the arrows on either side of the
 rack, by clicking moves in the History, or with Ctrl+B and Ctrl+F
-(Ctrl+Home and Ctrl+End for the first and last positions).
+(Ctrl+Home and Ctrl+End for the first and last positions). Double-click a
+move in the History to see its turn in the Engine.
 
 ### Analyzing a position
 
@@ -263,7 +263,7 @@ See [Game analysis](#game-analysis) for how grades are decided.
 
 ### Analyzing many games (desktop)
 
-1. Choose **MAGPIEdx ▸ Analyze…**.
+1. Choose **Analyze ▸ Analyze…**.
 2. Drop GCG files or a folder on the drop zone, choose a folder, type a
    path, or pick **All open games**.
 3. Choose **Both players of each game**, or tick one or more players'
@@ -315,7 +315,7 @@ its moves.
 Streaming mode writes files for a stream overlay while you annotate a
 game, entering its moves as they are played (see [Annotating a game](#annotating-a-game)).
 
-1. Open **MAGPIEdx ▸ Streaming mode…** (or Settings ▸ Streaming).
+1. Open **Settings ▸ Streaming**.
 2. Choose an output folder, then turn the switch on. A **Streaming** chip
    appears at the left of the status bar.
 3. Choose when to publish: **After each save** (the default), **After each
@@ -332,7 +332,7 @@ file's columns, and the look and size of the two pictures. See
 
 ### Following a game on Woogles (desktop)
 
-1. Choose **MAGPIEdx ▸ Follow Woogles game…**.
+1. Choose **Game ▸ Follow Woogles game…**.
 2. Paste a game's link or id and click **Follow**, or pick one from
    **Being played now**, which lists the strongest games first.
 3. Or click **Follow the top game** to follow the game whose players'
@@ -351,7 +351,7 @@ You can analyze a followed game as it is played.
 [Birdtest](https://birdtest.org) tries out changes to MAGPIE by having
 many computers play games and analyze positions. Yours can help:
 
-1. Choose **MAGPIEdx ▸ Contribute to birdtest…**.
+1. Choose **Contribute** at the top.
 2. Paste your **API key**, if you have a birdtest account and want the work
    credited to you. Leave it empty to contribute anonymously.
 3. Choose how many **Threads** to give it. All but one of the computer's are
@@ -380,10 +380,10 @@ When one is over, the next to start takes its place, so you see some of the
 work rather than all of it. Go back to an earlier turn and the board stays
 with that game until you return to its latest turn. × stops following;
 contributing goes on. Games in a lexicon you haven't installed can't be
-shown until you add it in **MAGPIEdx ▸ Lexicons…**.
+shown until you add it in **Settings ▸ Lexicons**.
 
 Your key is kept on this computer in `contribute.txt`, in the app's own
-folder, readable only by you. It isn't among the settings that **Export…**
+folder, readable only by you. It isn't among the settings that **Export settings…**
 writes. To remove it, empty the box and start contributing again.
 
 ### Saving and sharing
@@ -391,15 +391,15 @@ writes. To remove it, empty the box and start contributing again.
 - **Save GCG** (Ctrl+S) saves over the game's file; **Save GCG as…**
   (Ctrl+Shift+S) asks for a new one. The window title shows \* while the
   game has unsaved changes.
-- **MAGPIEdx ▸ Share…** makes a link to the position shown or to the whole
+- **Game ▸ Share…** makes a link to the position shown or to the whole
   game, copies the position as a CGP or the game as GCG, or saves the GCG.
   **Open a link…** opens a link someone shared with you.
 
 ### Customizing MAGPIEdx
 
 - **Settings** (Ctrl+,) has every setting, a section at a time. The search
-  box in its header finds any setting by name or description. **Export…**
-  and **Import…** move your settings to another computer.
+  box in its header finds any setting by name or description. **Export
+  settings…** and **Import settings…** move your settings to another computer.
 - **Help ▸ Keyboard shortcuts** (Ctrl+/) lists every shortcut and lets you
   change them. See [Keyboard shortcuts](#keyboard-shortcuts).
 - **Settings ▸ Appearance** sets the theme, tiles, colors, premium squares,
@@ -409,14 +409,14 @@ writes. To remove it, empty the box and start contributing again.
   French for games in a French word list. Moves are shown, and typed in
   the Move box and the filter, in the coordinates shown; saved games
   (GCG), positions (CGP) and share links always use standard ones.
-- **MAGPIEdx ▸ Reset…** puts back whichever of these you tick: the
+- **Settings ▸ Reset** puts back whichever of these you tick: the
   settings, the games and tabs, the analyses kept, and (on desktop) the
   downloaded lexica.
 
 ### Staying up to date (desktop)
 
 MAGPIEdx checks for a new release at startup when Settings ▸ Session says
-to, and **MAGPIEdx ▸ Check for updates…** checks now. The banner's
+to, and **Game ▸ Check for updates…** checks now. The banner's
 **Update now** downloads the installer and opens it, and **What's new**
 shows the release notes.
 
@@ -523,7 +523,8 @@ nearly won or lost. The table lists the plays in that order by default.
 
 - **Inference first.** By default (**Infer the opponent's rack first**,
   Settings ▸ Simulation), a sim first infers the opponent's rack from
-  their last play, and draws their racks from that inference. The Infer
+  their last play, and draws their racks from that inference. Until it has,
+  the list shows the plays it will sim, at 0%. The Infer
   tab then shows the same inference. There is nothing to infer at the
   game's first move or after the opponent played all their tiles, and
   then the racks are random.
@@ -738,7 +739,7 @@ best move found, from least to most:
 **Totals.** The History's foot shows each player's **mistake index** (their
 inaccuracies, mistakes and blunders counted together, a blunder counting
 most), their win % and equity lost in all and per turn, and the bingos
-they missed.
+they missed. **Hide** puts them away.
 
 **Win % graph.** Under the totals, the graph tracks the first player's
 win % after each turn, shaded in the leader's color, with a dot for each
@@ -763,7 +764,7 @@ A **Summary tab** shows one player's report, for one game or a whole run:
 - **Biggest mistakes**, **bingos missed** and **brilliancies**, each
   linking to its turn.
 - **Copy as text** and **Copy as CSV** copy the summary.
-- **MAGPIEdx ▸ Reopen summary** (Ctrl+Shift+T) brings back a summary you
+- **Analyze ▸ Reopen summary** (Ctrl+Shift+T) brings back a summary you
   closed.
 
 ### Playing against MAGPIE
@@ -801,7 +802,7 @@ the endgame once the bag is empty.
 
 ### Board layouts
 
-**MAGPIEdx ▸ Board layouts…** makes and changes the boards a game can be
+**Settings ▸ Board layouts** makes and changes the boards a game can be
 played on. Your layouts are listed down the left, after the standard one.
 
 - **Start one:** pick the standard board or one of yours to change, or
@@ -858,7 +859,8 @@ Each lexicon has a default rule: **double challenge** for NWL and TWL, the
 other choice. Set the rule in New game or Settings ▸ History.
 
 - Under a **bonus** rule, right-click a play (or press Ctrl+Y) to add to
-  its challenge bonus. The bonus's size is a setting.
+  its challenge bonus. Click the bonus of the play selected to take it off.
+  The bonus's size is a setting.
 - Under **double challenge**, right-click a play to record that the
   challenger lost their turn. Type the challenger's rack first, since the
   lost turn takes it.
@@ -872,7 +874,7 @@ it.
 - **Word map**: makes move generation and sims much faster, for some disk
   space. Built automatically by default.
 - **Opening book**: precomputed sims of first moves.
-- **Definitions** (Defs): word definitions, used by Anagram Search,
+- **Definitions** (Defs): word definitions, used by Search,
   streaming mode, and the board (click a played tile to see the words
   through it). CSW24, NWL23 and WOW24 download theirs automatically on
   desktop.
@@ -881,9 +883,9 @@ The ⋯ at the end of a lexicon's row lists its files and their sizes, each
 with **Delete**. **Import a word list…** builds a lexicon from a text file
 of words.
 
-### Anagram Search
+### Search
 
-**MAGPIEdx ▸ Anagram Search…** (Ctrl+D) lists the anagrams for the letters you
+**Search**, at the top (Ctrl+D), lists the anagrams for the letters you
 type, in the game's lexicon or another you pick. Use ? or . for a
 blank.
 
@@ -918,13 +920,13 @@ The line under the move box lists the keys for the game's lexicon.
 
 ### Zen mode
 
-**Zen mode** (MAGPIEdx ▸ Zen mode, or Ctrl+Shift+Z) shows only the board,
+**Zen mode** (Settings ▸ Zen mode, or Ctrl+Shift+Z) shows only the board,
 the rack and the scores, for playing or replaying a game with nothing else
 in sight. **Leave zen** in the corner, or Ctrl+Shift+Z again, brings
 everything back as it was.
 
 - In zen, **Enter** plays the move you've put down at once.
-- **Settings ▸ Appearance ▸ Zen mode** chooses what zen shows: the scores,
+- **Settings ▸ Zen mode** chooses what zen shows: the scores,
   the clocks, the tiles in the bag, and the last move (on at first), and
   the board's labels and the unseen tiles (off).
 - **Zen in games against MAGPIE** starts each game against MAGPIE in zen.
@@ -932,8 +934,8 @@ everything back as it was.
 ### Streaming mode
 
 Streaming mode (desktop) writes files to a folder for stream overlays,
-while you annotate a game as it is played. Open it with **MAGPIEdx ▸
-Streaming mode…** or **Settings ▸ Streaming**, choose an output folder,
+while you annotate a game as it is played. Open
+**Settings ▸ Streaming**, choose an output folder,
 and turn its switch on. A **Streaming** chip at the left of the status
 bar shows it is on; click it to open these settings. Clearing the folder
 turns it off.

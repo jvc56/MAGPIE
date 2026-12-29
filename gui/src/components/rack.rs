@@ -265,6 +265,7 @@ fn RackBar() -> Element {
                             id: "rack-input",
                             class: "mono",
                             "aria-label": trc!("noun", "Rack"),
+                            placeholder: tr!("Enter rack…"),
                             autocomplete: "off",
                             spellcheck: "false",
                             initial_value: "{rack}",

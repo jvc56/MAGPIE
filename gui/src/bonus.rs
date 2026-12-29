@@ -619,11 +619,31 @@ impl AppState {
 }
 
 /// A play's challenge bonus, `total` points, as a green badge beside its
-/// word: shown only, set from the play's right-click menu (`BonusPill`).
+/// word. With `onremove`, on the play selected, a click takes the bonus off;
+/// otherwise it is shown only, and set from the play's right-click menu.
+/// Clicks on it that take the bonus off don't reach the cell beneath.
 #[component]
-pub fn BonusBadge(total: u32) -> Element {
+pub fn BonusBadge(total: u32, #[props(default)] onremove: Option<EventHandler<()>>) -> Element {
+    let Some(onremove) = onremove else {
+        return rsx! {
+            span { class: "bonus-badge", title: tr!("Challenge bonus of {total}", total), "+{total}" }
+        };
+    };
     rsx! {
-        span { class: "bonus-badge", title: tr!("Challenge bonus of {total}", total), "+{total}" }
+        button {
+            class: "bonus-badge removable",
+            r#type: "button",
+            title: tr!("Challenge bonus of {total}: click to take it off", total),
+            "aria-label": tr!("Take off the challenge bonus of {total}", total),
+            onmousedown: move |event| event.stop_propagation(),
+            ondoubleclick: move |event| event.stop_propagation(),
+            onkeydown: move |event| event.stop_propagation(),
+            onclick: move |event| {
+                event.stop_propagation();
+                onremove.call(());
+            },
+            "+{total}"
+        }
     }
 }
 

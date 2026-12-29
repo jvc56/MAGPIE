@@ -70,7 +70,7 @@ pub fn BoardLayoutSelect() -> Element {
                 title: tr!("Make a board layout, or change one of yours"),
                 onclick: move |event| {
                     event.prevent_default();
-                    dialog.set(Some(Dialog::BoardLayouts));
+                    dialog.set(Some(Dialog::Settings(crate::state::SettingsSection::BoardLayouts)));
                 },
                 {tr!("Edit layouts…")}
             }
@@ -181,9 +181,7 @@ pub fn Dialogs() -> Element {
                 class: match dialog {
                     Dialog::NewGame => "dialog new-game-dialog",
                     Dialog::Settings(_) => "dialog wide",
-                    Dialog::Lexicons => "dialog lexicons-dialog",
                     Dialog::Words => "dialog words-dialog",
-                    Dialog::BoardLayouts => "dialog layouts-dialog",
                     Dialog::Guide => "dialog guide-dialog",
                     _ => "dialog",
                 },
@@ -205,10 +203,8 @@ pub fn Dialogs() -> Element {
                     Dialog::Guide => rsx! { super::guide::GuideDialog {} },
                     Dialog::Share => rsx! { ShareDialog {} },
                     Dialog::BlankPicker | Dialog::LetterPicker => rsx! { BlankPickerDialog {} },
-                    Dialog::Lexicons => rsx! { super::lexicons::LexiconsDialog {} },
                     Dialog::Shortcuts => rsx! { ShortcutsDialog {} },
                     Dialog::Words => rsx! { crate::words::WordsDialog {} },
-                    Dialog::BoardLayouts => rsx! { super::board_layouts::BoardLayoutsDialog {} },
                     Dialog::FollowWoogles => rsx! { crate::live::FollowWooglesDialog {} },
                     Dialog::Contribute => rsx! { crate::contribute::ContributeDialog {} },
                     Dialog::Settings(section) => rsx! { super::settings::SettingsDialog { section } },
@@ -218,17 +214,16 @@ pub fn Dialogs() -> Element {
                     Dialog::LostTurnCuts { index, cuts } => rsx! { LostTurnCutsDialog { index, cuts } },
                     Dialog::StopPlaying => rsx! { StopPlayingDialog {} },
                     Dialog::AnalyzeFolder(ref choice) => rsx! { AnalyzeFolderDialog { choice: choice.clone() } },
-                    Dialog::Reset => rsx! { ResetDialog {} },
                 }
             }
         }
     }
 }
 
-/// MAGPIEdx ▸ Reset…: which of its data to put back as it came, each
+/// Settings ▸ Reset: which of its data to put back as it came, each
 /// ticked, then Reset, which asks once more.
 #[component]
-fn ResetDialog() -> Element {
+pub fn ResetView() -> Element {
     let state = use_context::<AppState>();
     let mut dialog = state.dialog;
     let mut choice = use_signal(crate::state::ResetChoice::default);
@@ -258,7 +253,6 @@ fn ResetDialog() -> Element {
         }
     };
     rsx! {
-        h2 { {tr!("Reset MAGPIE")} }
         p { {tr!("Restore to defaults:")} }
         div { class: "reset-rows",
             {row(tr!("Settings"), tr!("Every setting restored to default, including the layout, colors, and shortcuts."), picked.settings, |choice, on| choice.settings = on)}
@@ -271,8 +265,10 @@ fn ResetDialog() -> Element {
         if *sure.read() {
             p { class: "notice", {tr!("This can't be undone. Reset what is selected?")} }
         }
-        div { class: "actions",
-            button { onclick: move |_| dialog.set(None), {tr!("Cancel")} }
+        div { class: "actions pane-actions",
+            if *sure.read() {
+                button { onclick: move |_| sure.set(false), {tr!("Cancel")} }
+            }
             button {
                 class: if *sure.read() { "danger" } else { "primary" },
                 disabled: !any,
@@ -801,22 +797,25 @@ fn OpenGcgDialog() -> Element {
             }
             span { class: "muted small", {tr!("or click to choose them: each game after the first opens in a new tab")} }
         }
-        div { class: "or-rule muted small", span {} {tr!("or")} span {} }
-        textarea {
-            class: "open-text",
-            rows: "{typed_lines}",
-            placeholder: tr!("A link, a game id, or a pasted GCG or CGP"),
-            "aria-label": tr!("A link, a game id, or GCG or CGP text"),
-            spellcheck: "false",
-            value: "{text}",
-            oninput: move |event| text.set(event.value()),
-            onkeydown: move |event| {
-                // Enter opens a link or id; Shift+Enter starts a line.
-                if event.key() == Key::Enter && !event.modifiers().shift() && !text.read().contains('\n') {
-                    event.prevent_default();
-                    open_text();
-                }
-            },
+        // A browser can't fetch from the sites the links and ids are of.
+        if !crate::platform::WEB {
+            div { class: "or-rule muted small", span {} {tr!("or")} span {} }
+            textarea {
+                class: "open-text",
+                rows: "{typed_lines}",
+                placeholder: tr!("A link, a game id, or a pasted GCG or CGP"),
+                "aria-label": tr!("A link, a game id, or GCG or CGP text"),
+                spellcheck: "false",
+                value: "{text}",
+                oninput: move |event| text.set(event.value()),
+                onkeydown: move |event| {
+                    // Enter opens a link or id; Shift+Enter starts a line.
+                    if event.key() == Key::Enter && !event.modifiers().shift() && !text.read().contains('\n') {
+                        event.prevent_default();
+                        open_text();
+                    }
+                },
+            }
         }
         if let Some(error) = error.as_ref() {
             p { class: "error", role: "alert", "{error}" }
@@ -825,11 +824,13 @@ fn OpenGcgDialog() -> Element {
         }
         div { class: "actions",
             button { onclick: move |_| dialog.set(None), {tr!("Cancel")} }
-            button {
-                class: "primary",
-                disabled: text.read().trim().is_empty() || busy,
-                onclick: move |_| open_text(),
-                {trc!("verb", "Open")}
+            if !crate::platform::WEB {
+                button {
+                    class: "primary",
+                    disabled: text.read().trim().is_empty() || busy,
+                    onclick: move |_| open_text(),
+                    {trc!("verb", "Open")}
+                }
             }
         }
     }

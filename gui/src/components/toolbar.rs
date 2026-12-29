@@ -2,7 +2,7 @@ use crate::game_preview::{
     cross_tables_details_url, load_target, remote_source, site_of, GameSummary, RemoteSource,
 };
 use crate::menus::Command;
-use crate::state::{AppState, Dialog, SettingsSection};
+use crate::state::AppState;
 use dioxus::prelude::*;
 
 /// A menu's item: its label, the shortcut shown beside it, whether it is
@@ -23,10 +23,24 @@ enum Entry {
     Sub(&'static str, Vec<Item>),
 }
 
-/// The menu that opens the Settings window, rather than a list.
-const SETTINGS_MENU: &str = "Settings";
+/// The menus that open a window rather than a list, by name, with what they
+/// do.
+const WINDOW_MENUS: [(&str, Command); 3] = [
+    ("Search", Command::Words),
+    ("Contribute", Command::Contribute),
+    ("Settings", Command::Settings),
+];
 
-/// One row of menus: Game, Settings and Help, then the box a game is
+/// What the menu `name` opens, if it is a window.
+fn window_menu(name: &str) -> Option<Command> {
+    WINDOW_MENUS
+        .iter()
+        .find(|(menu, _)| *menu == name)
+        .map(|(_, command)| *command)
+}
+
+/// One row of menus: Game, Analyze, Search, Contribute, Settings and Help,
+/// then the box a game is
 /// imported from. Moves are made in the Moves tab, and the arrows by the
 /// rack go through the game. Where the menus are in the system's menu bar
 /// (macOS, menus.rs), the row starts at the box. Each item runs its
@@ -37,7 +51,6 @@ pub fn TopBar() -> Element {
     let mut open = use_signal(|| None::<&'static str>);
     // The list open beside the menu, by its item's label.
     let mut sub_open = use_signal(|| None::<&'static str>);
-    let mut dialog = state.dialog;
     let has_game = state.record.read().is_some();
     let act = move |command: Command| Callback::new(move |()| state.run_command(command));
     // The key each action has now (Help ▸ Keyboard shortcuts).
@@ -55,8 +68,6 @@ pub fn TopBar() -> Element {
         action,
     };
     let mut game_items = vec![
-        // i18n: a heading in the MAGPIEdx menu.
-        Entry::Heading(trc!("menu heading", "Game")),
         Entry::Item(item(
             tr!("New game…"),
             key("newGame"),
@@ -109,25 +120,9 @@ pub fn TopBar() -> Element {
         true,
         act(Command::Share),
     )));
-    if crate::platform::ANNOTATION {
-        game_items.push(Entry::Item(item(
-            tr!("Streaming mode…"),
-            String::new(),
-            true,
-            act(Command::Streaming),
-        )));
-    }
-    if crate::platform::CONTRIBUTE {
-        game_items.push(Entry::Item(item(
-            tr!("Contribute to birdtest…"),
-            String::new(),
-            true,
-            act(Command::Contribute),
-        )));
-    }
+    let mut analyze_items = Vec::new();
     if !crate::platform::WEB {
-        game_items.push(Entry::Heading(tr!("Analysis")));
-        game_items.push(Entry::Item(item(
+        analyze_items.push(Entry::Item(item(
             tr!("Analyze…"),
             String::new(),
             true,
@@ -137,7 +132,7 @@ pub fn TopBar() -> Element {
         // last closed, and the others in a list of their own.
         let closed = state.closed_runs();
         if let Some((run, folder)) = closed.first().cloned() {
-            game_items.push(Entry::Item(item(
+            analyze_items.push(Entry::Item(item(
                 &tr!("Reopen summary: {folder}", folder),
                 key("reopenSummary"),
                 true,
@@ -145,7 +140,7 @@ pub fn TopBar() -> Element {
             )));
         }
         if closed.len() > 1 {
-            game_items.push(Entry::Sub(
+            analyze_items.push(Entry::Sub(
                 tr!("Older summaries"),
                 closed
                     .into_iter()
@@ -162,46 +157,14 @@ pub fn TopBar() -> Element {
             ));
         }
     }
-    game_items.push(Entry::Heading("MAGPIE"));
-    game_items.push(Entry::Item(item(
-        tr!("Anagram Search…"),
-        key("words"),
-        true,
-        act(Command::Words),
-    )));
-    game_items.push(Entry::Item(item(
-        tr!("Zen mode"),
-        key("zen"),
-        true,
-        act(Command::Zen),
-    )));
-    game_items.push(Entry::Item(item(
-        tr!("Lexicons…"),
-        String::new(),
-        true,
-        act(Command::Lexicons),
-    )));
-    game_items.push(Entry::Item(item(
-        tr!("Board layouts…"),
-        String::new(),
-        true,
-        act(Command::BoardLayouts),
-    )));
     if !crate::platform::WEB {
+        game_items.push(Entry::Heading("MAGPIE"));
         game_items.push(Entry::Item(item(
             tr!("Check for updates…"),
             String::new(),
             true,
             act(Command::CheckForUpdates),
         )));
-    }
-    game_items.push(Entry::Item(item(
-        tr!("Reset…"),
-        String::new(),
-        true,
-        act(Command::Reset),
-    )));
-    if !crate::platform::WEB {
         game_items.push(Entry::Item(item(
             tr!("Quit"),
             key("quit"),
@@ -234,12 +197,19 @@ pub fn TopBar() -> Element {
     let menus: Vec<(&'static str, &'static str, Vec<Entry>)> = if crate::platform::NATIVE_MENU {
         Vec::new()
     } else {
-        vec![
-            ("MAGPIEdx", "MAGPIEdx", game_items),
-            // The Settings window, rather than items (SETTINGS_MENU).
-            (SETTINGS_MENU, trc!("menu", "Settings"), Vec::new()),
-            ("Help", trc!("menu", "Help"), help_items),
-        ]
+        // Those with no items open windows (WINDOW_MENUS), but Analyze,
+        // which a browser doesn't have.
+        let mut menus = vec![("Game", trc!("menu", "Game"), game_items)];
+        if !analyze_items.is_empty() {
+            menus.push(("Analyze", trc!("menu", "Analyze"), analyze_items));
+        }
+        menus.push(("Search", trc!("menu", "Search"), Vec::new()));
+        if crate::platform::CONTRIBUTE {
+            menus.push(("Contribute", trc!("menu", "Contribute"), Vec::new()));
+        }
+        menus.push(("Settings", trc!("menu", "Settings"), Vec::new()));
+        menus.push(("Help", trc!("menu", "Help"), help_items));
+        menus
     };
     let current = *open.read();
     rsx! {
@@ -259,12 +229,12 @@ pub fn TopBar() -> Element {
                     },
                     button {
                         class: if current == Some(name) { "menu-button open" } else { "menu-button" },
-                        "aria-haspopup": if name == SETTINGS_MENU { "dialog" } else { "menu" },
+                        "aria-haspopup": if window_menu(name).is_some() { "dialog" } else { "menu" },
                         "aria-expanded": current == Some(name),
                         onclick: move |_| {
-                            if name == SETTINGS_MENU {
+                            if let Some(command) = window_menu(name) {
                                 open.set(None);
-                                dialog.set(Some(Dialog::Settings(SettingsSection::default())));
+                                state.run_command(command);
                                 return;
                             }
                             let was = *open.read();
@@ -275,7 +245,7 @@ pub fn TopBar() -> Element {
                         // in a desktop menu bar.
                         onmouseenter: move |_| {
                             let was = *open.read();
-                            if was.is_some() && was != Some(name) && name != SETTINGS_MENU {
+                            if was.is_some() && was != Some(name) && window_menu(name).is_none() {
                                 open.set(Some(name));
                             }
                         },

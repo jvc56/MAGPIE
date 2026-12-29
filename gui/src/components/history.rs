@@ -332,6 +332,8 @@ pub fn HistoryPanel() -> Element {
                                                 // The rack, when it has no line of its own.
                                                 title: if show_racks || rack.is_empty() { String::new() } else { tr!("Rack: {rack}", rack) },
                                                 onclick: move |_| state.navigate(target),
+                                                // The clicks before it went to the turn.
+                                                ondoubleclick: move |_| state.select_tab(crate::state::Tab::Engine),
                                                 // Right-clicking a play opens its challenges
                                                 // (bonus.rs).
                                                 oncontextmenu: move |event| {
@@ -435,7 +437,12 @@ pub fn HistoryPanel() -> Element {
                                                                 }
                                                             }
                                                             if let Some(points) = bonus_score.filter(|points| *points > 0) {
-                                                                BonusBadge { total: points as u32 }
+                                                                BonusBadge {
+                                                                    total: points as u32,
+                                                                    onremove: (current && can_bonus).then(|| {
+                                                                        EventHandler::new(move |()| state.set_challenge_bonus(index, None))
+                                                                    }),
+                                                                }
                                                                 // What challenging the play cost the
                                                                 // challenger, once Analyze game costed it.
                                                                 if let Some(status) = challenge_status(state, &events, graded, index) {
@@ -485,6 +492,7 @@ pub fn HistoryPanel() -> Element {
                                         title: tr!("The turn to play"),
                                         "aria-current": if cursor == end { "step" } else { "false" },
                                         onclick: move |_| state.navigate(end),
+                                        ondoubleclick: move |_| state.select_tab(crate::state::Tab::Engine),
                                         onkeydown: move |event| {
                                             if crate::components::activates(&event) {
                                                 event.prevent_default();

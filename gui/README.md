@@ -138,27 +138,30 @@ challenge, in the history, marks and unmarks the lost turn of the
 challenger of the last play made; Ctrl+Shift+A
 analyzes the game shown, as Analyze… does, for the players it was last
 asked for; Ctrl+1 to Ctrl+5 show the Moves, Sim,
-Infer, Threats and Endgame or PEG tabs; Ctrl+D opens Anagram Search, Ctrl+Shift+Z
+Infer, Threats and Endgame or PEG tabs; Ctrl+D opens Search, Ctrl+Shift+Z
 turns zen mode on and off, Ctrl+,
 Settings and Ctrl+/ the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first and last
 position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
-loads the game in a new tab. The MAGPIEdx menu groups its items under
-Game, Save and share, Analysis (where Reopen summary has the last closed,
-and Older summaries the others) and MAGPIE. On macOS the menus are in the
+loads the game in a new tab. The top row's menus are Game (New game, then
+Save and share, then on desktop Check for updates… and Quit), Analyze
+(desktop: Analyze…, Reopen summary for the last closed and Older summaries
+for the others) and Help, between them Search, Contribute (desktop) and
+Settings, which open their windows at once. On macOS the menus are in the
 menu bar at the top of the screen instead, and the top row starts at Load
 (src/menus.rs, src/platform/native_menu.rs): the MAGPIEdx menu has About
-MAGPIE, Check for updates…, Settings… (⌘,), Lexicons…, Board layouts…, Reset…, the system's
-Services, Hide and Show All, and Quit MAGPIEdx; File has the Game, Save and
-share and Analysis items; Edit the system's Undo, Redo, Cut, Copy, Paste and
-Select All, for text boxes; View Anagram Search… and Zen mode (checked while
-on); Window Minimize, Zoom and Bring All to Front; and Help Using MAGPIEdx
+MAGPIE, Check for updates…, Settings… (⌘,), the system's
+Services, Hide and Show All, and Quit MAGPIEdx; File has the Game menu's
+other items; Edit the system's Undo, Redo, Cut, Copy, Paste and
+Select All, for text boxes; View Zen mode (checked while on); Analyze,
+Search and Contribute what the top row's have; Window Minimize, Zoom and
+Bring All to Front; and Help Using MAGPIEdx
 and Keyboard shortcuts. Each item shows its shortcut, but for a key one of
 the system's items has (Zen mode's Ctrl+Shift+Z is Redo's ⇧⌘Z), and a
 shortcut acts once: the page takes a shortcut's key before the menu bar
-sees it, and in a dialog keeps the menu items' keys from it. MAGPIEdx ▸ Reset… puts back as they came whichever of these
+sees it, and in a dialog keeps the menu items' keys from it. Settings ▸ Reset puts back as they came whichever of these
 are ticked: the settings, the games and tabs (leaving a new game; games
 saved to files stay), the analyses kept (reports beside GCG files stay) and,
-on desktop, the downloaded lexica; it asks again before it does. MAGPIEdx ▸
+on desktop, the downloaded lexica; it asks again before it does. Game ▸
 Check for updates… (desktop) looks for a newer release, as the app does at
 start when Settings ▸ Session says to; its banner's Update now downloads
 the installer for this system to Downloads with its progress shown, then
@@ -268,7 +271,10 @@ hidden, it stops at the turn shown. The Hide at the right of its Win %
 heading hides it, leaving the heading with Show, which shows it again;
 Settings ▸ Analysis ▸ Win % graph under the history's summary (on) does
 the same. A report's graph is shown or hidden apart from it, in its own
-place or by Settings ▸ Analysis ▸ Win % graph in reports (on).
+place or by Settings ▸ Analysis ▸ Win % graph in reports (on). The
+mistakes summary itself is hidden and shown the same way, by its
+heading's Hide and Show or Settings ▸ Analysis ▸ Mistakes summary under
+the history (on).
 
 Analyze game also writes a report of its analysis: one JSON file per game,
 `game.analysis.json` beside `game.gcg` (a game never saved goes to the
@@ -284,7 +290,7 @@ other reported on again rather than mixing the two.
 
 Each game is in a tab of its own in the top bar, as a browser's pages are,
 named for its players (pointing at it gives the file, the lexicon and the
-turn). MAGPIEdx ▸ New game in new tab… (Ctrl+Shift+N) and Open GCG in new tab…
+turn). Game ▸ New game in new tab… (Ctrl+Shift+N) and Open GCG in new tab…
 (Ctrl+Shift+O) open one, as do Ctrl+click on Load and the + at the strip's
 end; Ctrl+W closes the tab shown (asking first when its game has changes not
 saved), and Ctrl+Tab and Ctrl+Shift+Tab go through them. Two tabs of the same players
@@ -298,7 +304,7 @@ Game tabs whose analyses stay in memory) keep their analyses in memory;
 the others' are read back from disk as their turns are shown, a sim's best
 30 plays and the move played.
 
-MAGPIEdx ▸ Analyze… (desktop) analyzes GCG files, or every GCG in a folder, one
+Analyze ▸ Analyze… (desktop) analyzes GCG files, or every GCG in a folder, one
 game at a time, as Analyze game does. Its dialog takes GCG files or a
 folder dropped on its drop zone or chosen from it, a path typed (Enter)
 or chosen with Choose a folder…, or All open games, which analyzes
@@ -376,7 +382,7 @@ analysis runs at a time, so analyzing in another tab meanwhile interrupts
 the turn the run is analyzing. Closing a Summary tab stops its run, and its
 games become tabs of their own; Close the summary and its games, in the
 run's menu or a right-click on any of its tabs, closes them all at once
-(a game with changes not saved stays open, and says so); MAGPIEdx ▸
+(a game with changes not saved stays open, and says so); Analyze ▸
 Reopen summary (Ctrl+Shift+T for the one closed last) opens it again, with
 its games' tabs still open grouped under it, for the last 8 closed. A
 Summary tab isn't kept when the app closes; its games' tabs are.
@@ -386,8 +392,8 @@ and Endgame or PEG), each with its own results and its most used settings;
 More opens the Settings window (the Settings button in the top row; MAGPIEdx ▸ Settings… in the menu bar on macOS), which
 has every setting, a section at a time, and a search box in its head that
 shows every setting, of every section, whose name or description has the
-words typed (Esc clears it); its Export… saves them all to a
-file, and Import… takes them from one (on another computer, say), keeping
+words typed (Esc clears it); its Export settings… saves them all to a
+file, and Import settings… takes them from one (on another computer, say), keeping
 this computer's own: the definitions fetched, the browser's word maps,
 Build word maps automatically and the window's graphics. A tab runs its analysis when it is
 opened and the position allows it, once a turn: results kept for the turn
@@ -533,11 +539,11 @@ back the last tile, and with none put down moves the start back a square,
 over any tiles already played. The New game
 dialog starts in the first player's name, with the last game's players
 swapped, so the one who went second goes first; the new game comes to the
-front, from a Summary tab too. Zen mode (MAGPIEdx ▸ Zen mode, or Ctrl+Shift+Z) shows only the board, the rack and the
+front, from a Summary tab too. Zen mode (Settings ▸ Zen mode, or Ctrl+Shift+Z) shows only the board, the rack and the
 scores, in one column, with no menus, tabs, analysis or other panels; Leave zen in
 its corner, or Ctrl+Shift+Z again, brings them all back as they were. There
 Enter on the board plays the move put down at once, as Ctrl+Enter does,
-since no Moves list shows. Settings ▸ Appearance ▸ Zen mode has what zen shows:
+since no Moves list shows. Settings ▸ Zen mode has what zen shows:
 the scores, the clocks, the tiles in the bag and the last move lit (on at first),
 and the board's labels and the unseen tiles (off), and Zen in games against
 MAGPIE (off), which starts each game against MAGPIE in zen.
@@ -577,7 +583,7 @@ its last move, and its Play now stops it early: MAGPIE plays the best play it
 has found so far. Stop playing, in the bar at the history's foot,
 ends the game against MAGPIE where it stands, once you agree: it is then
 a game like any other, to analyze, edit or carry on yourself, with
-MAGPIE's racks shown, and MAGPIE doesn't play in it again. MAGPIEdx ▸ Save GCG (Ctrl+S)
+MAGPIE's racks shown, and MAGPIE doesn't play in it again. Game ▸ Save GCG (Ctrl+S)
 writes over the file the game was saved to, and Save GCG as… (Ctrl+Shift+S)
 asks for a new one. The window's title names the game's file and the players, "club.gcg - Ann
 vs. Bob" ("Ann vs. Bob" before it is saved to a file), with a * after it
@@ -653,7 +659,7 @@ its letters selected. Load, in the top row right of Help (first in it on macOS),
 command line's `load` does, from a cross-tables or Woogles game's id or
 link (a cross-tables game page's link, cross-tables.com/annotated/N, opens at
 its #N: after the game's first N events, as the page counts them), the URL of any GCG file (in the browser, from a site that lets other
-sites read its files), or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position, and a MAGPIE share link the position or game it shares. A game it downloads is looked up as it is typed or pasted, 400 ms after the typing pauses (game_preview.rs): the box downloads its GCG as Load would, and for a cross-tables game its details from cross-tables' API (api.cross-tables.com/annotated.php, which any site may read), or on desktop for a Woogles game Woogles' GetMetadata (platform/woogles.rs, which only a program that isn't a page may read: the players' ratings, the tournament or league and round, the day, and whether it's still being played), and shows under the box the players, the event, round and date when they're known, the lexicon and the score. Enter, Load or a click on it opens that download, or waits for it when it hasn't finished, rather than downloading the game again; a lookup the text has moved on from is dropped, and no game found says so quietly there. A Woogles link's ?turn=N opens at the start of the game's Nth turn as liwords counts turns (gameEventsToTurns: a player's events in a row, but a time or end-rack penalty its own), as a cross-tables page's #N opens after its first N events. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in MAGPIEdx ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
+sites read its files), or a GCG or CGP file's path (desktop only); a CGP pasted there opens that position, and a MAGPIE share link the position or game it shares. A game it downloads is looked up as it is typed or pasted, 400 ms after the typing pauses (game_preview.rs): the box downloads its GCG as Load would, and for a cross-tables game its details from cross-tables' API (api.cross-tables.com/annotated.php, which any site may read), or on desktop for a Woogles game Woogles' GetMetadata (platform/woogles.rs, which only a program that isn't a page may read: the players' ratings, the tournament or league and round, the day, and whether it's still being played), and shows under the box the players, the event, round and date when they're known, the lexicon and the score. Enter, Load or a click on it opens that download, or waits for it when it hasn't finished, rather than downloading the game again; a lookup the text has moved on from is dropped, and no game found says so quietly there. A Woogles link's ?turn=N opens at the start of the game's Nth turn as liwords counts turns (gameEventsToTurns: a player's events in a row, but a time or end-rack penalty its own), as a cross-tables page's #N opens after its first N events. A file or paste of several CGPs, one a line (in the Load box as a file's path, or in Game ▸ Open GCG…), lists them to choose one. Errors, warnings and notes show in a box in the middle
 of the window, one at a time, until closed (OK, Enter or Escape), and the
 keyboard then goes back where it was. The Settings window's RLAMC section has
 every RLAMC setting, a column per level of search; Settings ▸ Simulation ▸
@@ -850,7 +856,7 @@ first, with Blanks first in the unseen tiles), in a font of your choice. A finis
 on a tab hanging from its top band, and leaves the loser's unlit, with Lost by and
 the spread there (a tie lights both).
 
-On desktop, MAGPIEdx ▸ Follow Woogles game… follows a woogles.io game, from its
+On desktop, Game ▸ Follow Woogles game… follows a woogles.io game, from its
 link or from the lobby's list (the highest combined rating first), turn by turn. The Live chip at the left of the status bar
 shows it, offers the new turns when you have gone back, and × stops it.
 Follow the top game follows the game being played whose players' ratings
@@ -865,7 +871,7 @@ followed is shown in a tab of its own, brought to the front from any other
 tab or Summary tab's report: the tab of the game followed before, or an
 empty one, else a new one, so a game of your own, one against MAGPIE or one
 Analyze game is going through keeps its tab.
-MAGPIEdx ▸ Streaming mode… (Settings ▸ Streaming) has a switch that turns
+Settings ▸ Streaming has a switch that turns
 it on, for streams, once an output folder is named (clearing the folder
 turns it off); a Streaming chip at the left of the status bar says
 so, and opens these settings. While it is on, the files below are written in the
@@ -894,7 +900,7 @@ many as Settings ▸ Streaming ▸ Results image says (5 at first), with a
 sim's mean score, or score and bingo %, at each ply under each play if
 asked, and the endgame plays' lines and the pre-endgame's best play's
 draws unless turned off; with nothing to show (or the scores edited) it
-is a blank strip. MAGPIEdx ▸ Board layouts… (`src/board_layouts.rs`) makes
+is a blank strip. Settings ▸ Board layouts (`src/board_layouts.rs`) makes
 and changes the boards games are played on: each square plain, a double,
 triple or quadruple letter or word, or a brick, and which is the start.
 The engine keeps them as layout files (`layouts` in the first data folder,
@@ -914,7 +920,7 @@ and filled as it builds or downloads, with × to stop that. The lexica,
 which edition of each list is the newest, their files and their books are
 those of MAGPIE-DATA's latest data release (github.com/jvc56/MAGPIE-DATA
 releases), whose manifest the desktop app reads at startup at most once a
-day and when Lexicons… opens at most once an hour, keeping the last one in
+day and when Settings ▸ Lexicons opens at most once an hour, keeping the last one in
 its data folder (until then it goes by the one it was built with). A new
 edition shows as soon as a release lists it, with its download button. A
 downloaded lexicon whose files a later release changed has an amber
@@ -970,7 +976,7 @@ over, or during it too, as Settings ▸ Game setup ▸ Show definitions says
 (or never). Escape or a click elsewhere closes it; the row's ⋯ forgets
 the definitions.
 
-On desktop, MAGPIEdx ▸ Contribute to birdtest… runs the command line's
+On desktop, Contribute runs the command line's
 `contribute` in an engine process of its own (contribute.rs), so the app's
 engine, its analysis and a crash in either stay apart. It is given a
 contribute.txt in the app's folder, which holds the API key and the threads
@@ -983,7 +989,7 @@ time, which can take minutes over each, always has its current game recorded,
 so following shows that game at once, from its first move. Following uses the Live chip and its tab, as a
 woogles.io game does.
 
-MAGPIEdx ▸ Anagram Search… (Ctrl+D) lists the words the letters typed (?
+Search (Ctrl+D) lists the words the letters typed (?
 or . a blank) spell in the game's lexicon, or another picked beside the
 box, in alphabetical order: Anagrams with every letter, or Subanagrams with
 two or more (a group a length, longest first); No words found when there
@@ -992,13 +998,13 @@ dots that show when it stays a word without its first or last letter
 (inner hooks), its front hooks to its left and its back hooks and
 definition to its right. A blank's letter is in upper case and green, and
 clicking a word looks it up. Ctrl+=, Ctrl+− and Ctrl+0 size its text,
-wherever the focus is in the window, as Settings ▸ Appearance ▸ Anagram
-Search text does. Escape closes the window, and it opens again on the same
+wherever the focus is in the window, as Settings ▸ Appearance ▸ Search
+text does. Escape closes the window, and it opens again on the same
 search.
 
-MAGPIEdx ▸ Open GCG… takes GCG files dropped on its drop zone or chosen
+Game ▸ Open GCG… takes GCG files dropped on its drop zone or chosen
 from it, which open at once (the first as the dialog says, each of the
-others in a new tab), or GCG text, a CGP or a share link pasted
+others in a new tab), or on desktop GCG text, a CGP or a share link pasted
 into the box under it (Enter opens it). GCG, CGP and text files dropped
 anywhere on the window (app.rs) open as the files the system sends do
 (`AppState::open_dropped_files`), unless a game is loading or MAGPIE is
@@ -1011,7 +1017,7 @@ the type), open the same way once the last run's game and tabs are back:
 the first in the tab shown when that holds a new game with nothing played,
 else in a new tab, the rest each in a new tab; a file a tab has open, with
 no changes, shows that tab; what doesn't open is listed in an error
-(platform/opened_files.rs, `AppState::open_waiting_files`). MAGPIEdx ▸ Share… makes a link to the
+(platform/opened_files.rs, `AppState::open_waiting_files`). Game ▸ Share… makes a link to the
 position shown, or to the whole game, with Copy link beside it, then
 copies the position as a CGP or the game as GCG, or saves the GCG; Open a
 link… takes a link someone shared.
