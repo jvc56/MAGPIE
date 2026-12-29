@@ -1094,7 +1094,7 @@ msgstr "Ja tens una disposició que es diu {name}."
 msgid "Replace it"
 msgstr "Substitueix-la"
 
-#: src/components/board_layouts.rs:413 src/components/dialogs.rs:270 src/components/dialogs.rs:448 src/components/dialogs.rs:524 src/components/dialogs.rs:548 src/components/dialogs.rs:589 src/components/dialogs.rs:639 src/components/dialogs.rs:813 src/components/dialogs.rs:1258 src/components/lexicons.rs:108 src/components/lexicons.rs:1019 src/components/new_game.rs:211
+#: src/components/board_layouts.rs:413 src/components/dialogs.rs:270 src/components/dialogs.rs:448 src/components/dialogs.rs:524 src/components/dialogs.rs:548 src/components/dialogs.rs:589 src/components/dialogs.rs:639 src/components/dialogs.rs:814 src/components/dialogs.rs:1259 src/components/lexicons.rs:108 src/components/lexicons.rs:1019 src/components/new_game.rs:211
 msgid "Cancel"
 msgstr "Cancel·la"
 
@@ -2384,210 +2384,210 @@ msgstr "Deixa anar aquí fitxers GCG"
 msgid "or click to choose them: each game after the first opens in a new tab"
 msgstr "o fes clic per triar-los: cada partida després de la primera s'obre en una pestanya nova"
 
-#: src/components/dialogs.rs:794
-msgid "Paste a GCG, a CGP or a share link"
-msgstr "Enganxa un GCG, un CGP o un enllaç compartit"
+#: src/components/dialogs.rs:795
+msgid "A cross-tables link, GCG, CGP or share link"
+msgstr "Un enllaç de cross-tables, GCG, CGP o enllaç compartit"
 
-#: src/components/dialogs.rs:794
+#: src/components/dialogs.rs:795
 msgid "A link, a game id, or a pasted GCG or CGP"
 msgstr "Un enllaç, un identificador de partida, o un GCG o CGP enganxat"
 
-#: src/components/dialogs.rs:795
-msgid "GCG or CGP text, or a share link"
-msgstr "Text GCG o CGP, o un enllaç compartit"
+#: src/components/dialogs.rs:796
+msgid "A cross-tables link or game number, GCG or CGP text, or a share link"
+msgstr "Un enllaç o un número de partida de cross-tables, text GCG o CGP, o un enllaç compartit"
 
-#: src/components/dialogs.rs:795
+#: src/components/dialogs.rs:796
 msgid "A link, a game id, or GCG or CGP text"
 msgstr "Un enllaç, un identificador de partida, o text GCG o CGP"
 
-#: src/components/dialogs.rs:810
+#: src/components/dialogs.rs:811
 msgid "Opening…"
 msgstr "Obrint…"
 
-#: src/components/dialogs.rs:818 src/components/dialogs.rs:1015
+#: src/components/dialogs.rs:819 src/components/dialogs.rs:1016
 msgctxt "verb"
 msgid "Open"
 msgstr "Obre"
 
-#: src/components/dialogs.rs:861
+#: src/components/dialogs.rs:862
 msgid "Couldn't copy: select the text and copy it."
 msgstr "No s'ha pogut copiar: selecciona el text i copia'l."
 
-#: src/components/dialogs.rs:868 src/components/summary.rs:573 src/components/summary.rs:584 src/toasts.rs:318
+#: src/components/dialogs.rs:869 src/components/summary.rs:573 src/components/summary.rs:584 src/toasts.rs:318
 msgid "Copied ✓"
 msgstr "Copiat ✓"
 
 #. {first} and {second} are the players' names.
-#: src/components/dialogs.rs:879
+#: src/components/dialogs.rs:880
 msgid "{first} vs {second}, {n} move. Opens anywhere, without an account."
 msgid_plural "{first} vs {second}, {n} moves. Opens anywhere, without an account."
 msgstr[0] "{first} contra {second}, {n} jugada. S'obre a qualsevol lloc, sense compte."
 msgstr[1] "{first} contra {second}, {n} jugades. S'obre a qualsevol lloc, sense compte."
 
 #. {player} is the name of the player to move.
-#: src/components/dialogs.rs:895
+#: src/components/dialogs.rs:896
 msgid "Turn {turn}, {player} to move. Opens anywhere, without an account."
 msgstr "Torn {turn}, juga {player}. S'obre a qualsevol lloc, sense compte."
 
 #. {player} is the name of the player to move; {rack} their tiles, as AEINRST.
-#: src/components/dialogs.rs:902
+#: src/components/dialogs.rs:903
 msgid "Turn {turn}, {player} to move with {rack}. Opens anywhere, without an account."
 msgstr "Torn {turn}, juga {player} amb {rack}. S'obre a qualsevol lloc, sense compte."
 
-#: src/components/dialogs.rs:910
+#: src/components/dialogs.rs:911
 msgid "Opens anywhere, without an account."
 msgstr "S'obre a qualsevol lloc, sense compte."
 
-#: src/components/dialogs.rs:915
+#: src/components/dialogs.rs:916
 msgctxt "verb"
 msgid "Share"
 msgstr "Comparteix"
 
-#: src/components/dialogs.rs:917
+#: src/components/dialogs.rs:918
 msgid "What to share"
 msgstr "Què vols compartir"
 
-#: src/components/dialogs.rs:918
+#: src/components/dialogs.rs:919
 msgid "This position"
 msgstr "Aquesta posició"
 
-#: src/components/dialogs.rs:918
+#: src/components/dialogs.rs:919
 msgid "Whole game"
 msgstr "Tota la partida"
 
-#: src/components/dialogs.rs:934
+#: src/components/dialogs.rs:935
 msgid "Share link"
 msgstr "Enllaç per compartir"
 
-#: src/components/dialogs.rs:935
+#: src/components/dialogs.rs:936
 msgid "Making the link…"
 msgstr "Creant l'enllaç…"
 
-#: src/components/dialogs.rs:945
+#: src/components/dialogs.rs:946
 msgid "Copy link"
 msgstr "Copia l'enllaç"
 
-#: src/components/dialogs.rs:950
+#: src/components/dialogs.rs:951
 msgid "Share links work for English lexica only."
 msgstr "Els enllaços per compartir només funcionen amb diccionaris anglesos."
 
 #. before the buttons CGP and GCG: copy the position or game as that text.
-#: src/components/dialogs.rs:954
+#: src/components/dialogs.rs:955
 msgid "Copy as"
 msgstr "Copia com a"
 
-#: src/components/dialogs.rs:956
+#: src/components/dialogs.rs:957
 msgid "The position as CGP text"
 msgstr "La posició com a text CGP"
 
-#: src/components/dialogs.rs:975
+#: src/components/dialogs.rs:976
 msgid "The whole game as GCG text"
 msgstr "Tota la partida com a text GCG"
 
-#: src/components/dialogs.rs:988
+#: src/components/dialogs.rs:989
 msgid "Save GCG…"
 msgstr "Desa el GCG…"
 
-#: src/components/dialogs.rs:1006
+#: src/components/dialogs.rs:1007
 msgid "Link to open"
 msgstr "Enllaç per obrir"
 
 #. the shape of a share link; only "or" is words.
-#: src/components/dialogs.rs:1008
+#: src/components/dialogs.rs:1009
 msgid "https://…?xsp=… or ?xsg=…"
 msgstr "https://…?xsp=… o ?xsg=…"
 
-#: src/components/dialogs.rs:1020
+#: src/components/dialogs.rs:1021
 msgid "Open a link…"
 msgstr "Obre un enllaç…"
 
-#: src/components/dialogs.rs:1022 src/components/settings.rs:863
+#: src/components/dialogs.rs:1023 src/components/settings.rs:863
 msgid "Done"
 msgstr "Fet"
 
-#: src/components/dialogs.rs:1040 src/components/toolbar.rs:212 src/state.rs:141
+#: src/components/dialogs.rs:1041 src/components/toolbar.rs:212 src/state.rs:141
 msgid "Keyboard shortcuts"
 msgstr "Dreceres de teclat"
 
-#: src/components/dialogs.rs:1043
+#: src/components/dialogs.rs:1044
 msgid "Click a key to add another key to the shortcut: press it, with ⌘, ⌃ or ⌥ (or a function key alone); Delete for none, Escape to keep the current key."
 msgstr "Fes clic en una tecla per afegir una altra tecla a la drecera: prem-la, amb ⌘, ⌃ o ⌥ (o una tecla de funció sola); Delete per no posar-ne cap, Escape per mantenir la tecla actual."
 
-#: src/components/dialogs.rs:1045
+#: src/components/dialogs.rs:1046
 msgid "Click a key to add another key to the shortcut: press it, with Ctrl or Alt (or a function key alone); Backspace for none, Escape to keep the current key."
 msgstr "Fes clic en una tecla per afegir una altra tecla a la drecera: prem-la, amb Ctrl o Alt (o una tecla de funció sola); Backspace per no posar-ne cap, Escape per mantenir la tecla actual."
 
 #. in place of a shortcut's key, when it has none.
-#: src/components/dialogs.rs:1054
+#: src/components/dialogs.rs:1055
 msgctxt "shortcut key"
 msgid "none"
 msgstr "cap"
 
-#: src/components/dialogs.rs:1068
+#: src/components/dialogs.rs:1069
 msgid "Click, then press the key this shortcut should have"
 msgstr "Fes clic i prem la tecla que ha de tenir aquesta drecera"
 
-#: src/components/dialogs.rs:1127
+#: src/components/dialogs.rs:1128
 msgid "Press a key…"
 msgstr "Prem una tecla…"
 
 #. {shortcuts} lists what the other shortcuts with this key do, joined by ", ".
-#: src/components/dialogs.rs:1134
+#: src/components/dialogs.rs:1135
 msgid "Same key as: {shortcuts}"
 msgstr "Mateixa tecla que: {shortcuts}"
 
 #. {key} is the shortcut's first key, as Ctrl+S.
-#: src/components/dialogs.rs:1143
+#: src/components/dialogs.rs:1144
 msgid "Back to {key}"
 msgstr "Torna a {key}"
 
 #. a button: give the shortcut its first key again.
-#: src/components/dialogs.rs:1148
+#: src/components/dialogs.rs:1149
 msgctxt "shortcut key"
 msgid "Default"
 msgstr "Per defecte"
 
-#: src/components/dialogs.rs:1168
+#: src/components/dialogs.rs:1169
 msgid "Every shortcut back to its first key"
 msgstr "Torna totes les dreceres a la seva primera tecla"
 
-#: src/components/dialogs.rs:1170
+#: src/components/dialogs.rs:1171
 msgid "Default keys"
 msgstr "Tecles per defecte"
 
-#: src/components/dialogs.rs:1172 src/components/dialogs.rs:1204 src/components/game_tabs.rs:491 src/components/guide.rs:566 src/contribute.rs:770 src/contribute.rs:864 src/live.rs:695 src/update.rs:241 src/words.rs:311
+#: src/components/dialogs.rs:1173 src/components/dialogs.rs:1205 src/components/game_tabs.rs:491 src/components/guide.rs:566 src/contribute.rs:770 src/contribute.rs:864 src/live.rs:695 src/update.rs:241 src/words.rs:311
 msgctxt "verb"
 msgid "Close"
 msgstr "Tanca"
 
 #. {version} is MAGPIE's version number, as 0.9.2.
-#: src/components/dialogs.rs:1193
+#: src/components/dialogs.rs:1194
 msgid "Version {version}."
 msgstr "Versió {version}."
 
-#: src/components/dialogs.rs:1196
+#: src/components/dialogs.rs:1197
 msgid "Free software under the GNU GPL, version 3."
 msgstr "Programari lliure sota la GNU GPL, versió 3."
 
-#: src/components/dialogs.rs:1200
+#: src/components/dialogs.rs:1201
 msgid "MAGPIE on GitHub"
 msgstr "MAGPIE a GitHub"
 
 #. the blank tile, as a heading.
-#: src/components/dialogs.rs:1222 src/components/rack.rs:425
+#: src/components/dialogs.rs:1223 src/components/rack.rs:425
 msgctxt "tile"
 msgid "Blank"
 msgstr "Escarràs"
 
-#: src/components/dialogs.rs:1223
+#: src/components/dialogs.rs:1224
 msgid "Choose the letter it stands for."
 msgstr "Tria la lletra que representa."
 
-#: src/components/dialogs.rs:1228
+#: src/components/dialogs.rs:1229
 msgid "Letter"
 msgstr "Lletra"
 
-#: src/components/dialogs.rs:1229
+#: src/components/dialogs.rs:1230
 msgid "Choose the letter to put on the board: the rack's tile, or its blank when it has none."
 msgstr "Tria la lletra que vols posar al tauler: la fitxa del faristol, o el seu escarràs si no la té."
 
@@ -10075,6 +10075,12 @@ msgstr[1] "{n} lletres ({words})"
 #: src/words.rs:367
 msgid "Look up {word}"
 msgstr "Cerca {word}"
+
+#~ msgid "Paste a GCG, a CGP or a share link"
+#~ msgstr "Enganxa un GCG, un CGP o un enllaç compartit"
+
+#~ msgid "GCG or CGP text, or a share link"
+#~ msgstr "Text GCG o CGP, o un enllaç compartit"
 
 #~ msgctxt "macOS menu bar"
 #~ msgid "Contribute to birdtest…"

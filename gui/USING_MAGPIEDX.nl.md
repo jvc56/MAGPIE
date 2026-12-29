@@ -151,6 +151,10 @@ de tekst verandert.
 
 Plak de GCG-tekst van een partij, of meerdere CGP's, liever in het vak van
 GCG openen….
+In de browser is er geen laadvak: plak ook een cross-tables-link of
+partijnummer in het vak van GCG openen…. Woogles laat andere sites zijn
+partijen niet lezen; download zo'n partij dan als GCG bij Woogles en open het
+bestand.
 
 **Tabbladen.** Elke partij heeft een eigen tabblad in de bovenste balk.
 Ctrl+Tab en Ctrl+Shift+Tab gaan van het ene naar het andere, en Ctrl+W

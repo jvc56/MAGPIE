@@ -790,9 +790,10 @@ fn OpenGcgDialog() -> Element {
         textarea {
             class: "open-text",
             rows: "{typed_lines}",
-            // A browser can't fetch from the sites the links and ids are of.
-            placeholder: if crate::platform::WEB { tr!("Paste a GCG, a CGP or a share link") } else { tr!("A link, a game id, or a pasted GCG or CGP") },
-            "aria-label": if crate::platform::WEB { tr!("GCG or CGP text, or a share link") } else { tr!("A link, a game id, or GCG or CGP text") },
+            // A browser can fetch a cross-tables game, but not a Woogles one:
+            // Woogles lets no other site's page read them.
+            placeholder: if crate::platform::WEB { tr!("A cross-tables link, GCG, CGP or share link") } else { tr!("A link, a game id, or a pasted GCG or CGP") },
+            "aria-label": if crate::platform::WEB { tr!("A cross-tables link or game number, GCG or CGP text, or a share link") } else { tr!("A link, a game id, or GCG or CGP text") },
             spellcheck: "false",
             value: "{text}",
             oninput: move |event| text.set(event.value()),

@@ -136,6 +136,9 @@ tab) opens it without downloading it again. If there's no such game, the
 box says so there instead. Escape hides it until you change the text.
 
 Paste a game's GCG text, or several CGPs, into Open GCG…'s box instead.
+In the browser there is no Load box: paste a cross-tables link or game
+number into Open GCG…'s box too. Woogles doesn't let other sites read its
+games, so for one of those, download its GCG from Woogles and open the file.
 
 **Tabs.** Each game has its own tab in the top bar. Ctrl+Tab and
 Ctrl+Shift+Tab move between them, and Ctrl+W closes one, asking first if

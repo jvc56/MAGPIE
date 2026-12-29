@@ -154,6 +154,10 @@ ce que vous modifiiez le texte.
 
 Collez plutôt le texte GCG d'une partie, ou plusieurs CGP, dans le champ
 d'Ouvrir un GCG….
+Dans le navigateur, il n'y a pas de champ de chargement : collez aussi un lien ou un
+numéro de partie cross-tables dans le champ d'Ouvrir un GCG…. Woogles ne laisse
+pas les autres sites lire ses parties ; pour l'une d'elles, téléchargez son GCG
+depuis Woogles et ouvrez le fichier.
 
 **Onglets.** Chaque partie a son propre onglet dans la barre du haut. Ctrl+Tab et
 Ctrl+Shift+Tab passent de l'un à l'autre, et Ctrl+W en ferme un, en demandant

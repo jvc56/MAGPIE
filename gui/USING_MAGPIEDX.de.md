@@ -158,6 +158,10 @@ blendet sie aus, bis du den Text änderst.
 
 Den GCG-Text einer Partie oder mehrere CGPs fügst du stattdessen in das
 Feld von GCG öffnen… ein.
+Im Browser gibt es kein Ladefeld: Füge auch einen cross-tables-Link oder
+eine Partienummer in das Feld von GCG öffnen… ein. Woogles lässt andere
+Websites seine Partien nicht lesen; lade in diesem Fall das GCG der Partie bei
+Woogles herunter und öffne die Datei.
 
 **Tabs.** Jede Partie hat ihren eigenen Tab in der oberen Leiste. Ctrl+Tab
 und Ctrl+Shift+Tab wechseln zwischen ihnen, und Ctrl+W schließt einen, mit

@@ -150,6 +150,9 @@ Escape ukrywa ten podgląd, dopóki nie zmienisz tekstu.
 
 Tekst GCG partii albo kilka CGP wklej zamiast tego do pola okna Otwórz
 GCG….
+W przeglądarce nie ma pola wczytywania: link lub numer partii z cross-tables też
+wklej do pola okna Otwórz GCG…. Woogles nie pozwala innym witrynom odczytywać
+swoich partii; w takim przypadku pobierz GCG partii z Woogles i otwórz ten plik.
 
 **Karty.** Każda partia ma własną kartę na górnym pasku. Ctrl+Tab i
 Ctrl+Shift+Tab przełączają między nimi, a Ctrl+W zamyka kartę, najpierw

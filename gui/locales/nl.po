@@ -1069,7 +1069,7 @@ msgstr "Je hebt al een bordindeling met de naam {name}."
 msgid "Replace it"
 msgstr "Vervang haar"
 
-#: src/components/board_layouts.rs:413 src/components/dialogs.rs:270 src/components/dialogs.rs:448 src/components/dialogs.rs:524 src/components/dialogs.rs:548 src/components/dialogs.rs:589 src/components/dialogs.rs:639 src/components/dialogs.rs:813 src/components/dialogs.rs:1258 src/components/lexicons.rs:108 src/components/lexicons.rs:1019 src/components/new_game.rs:211
+#: src/components/board_layouts.rs:413 src/components/dialogs.rs:270 src/components/dialogs.rs:448 src/components/dialogs.rs:524 src/components/dialogs.rs:548 src/components/dialogs.rs:589 src/components/dialogs.rs:639 src/components/dialogs.rs:814 src/components/dialogs.rs:1259 src/components/lexicons.rs:108 src/components/lexicons.rs:1019 src/components/new_game.rs:211
 msgid "Cancel"
 msgstr "Annuleer"
 
@@ -2361,210 +2361,210 @@ msgstr "Sleep GCG-bestanden hierheen"
 msgid "or click to choose them: each game after the first opens in a new tab"
 msgstr "of klik om ze te kiezen: elke partij na de eerste opent in een nieuw tabblad"
 
-#: src/components/dialogs.rs:794
-msgid "Paste a GCG, a CGP or a share link"
-msgstr "Plak een GCG, een CGP of een deellink"
+#: src/components/dialogs.rs:795
+msgid "A cross-tables link, GCG, CGP or share link"
+msgstr "Een cross-tables-link, GCG, CGP of deellink"
 
-#: src/components/dialogs.rs:794
+#: src/components/dialogs.rs:795
 msgid "A link, a game id, or a pasted GCG or CGP"
 msgstr "Een link, een partij-id, of geplakte GCG of CGP"
 
-#: src/components/dialogs.rs:795
-msgid "GCG or CGP text, or a share link"
-msgstr "GCG- of CGP-tekst, of een deellink"
+#: src/components/dialogs.rs:796
+msgid "A cross-tables link or game number, GCG or CGP text, or a share link"
+msgstr "Een cross-tables-link of partijnummer, GCG- of CGP-tekst, of een deellink"
 
-#: src/components/dialogs.rs:795
+#: src/components/dialogs.rs:796
 msgid "A link, a game id, or GCG or CGP text"
 msgstr "Een link, een partij-id, of GCG- of CGP-tekst"
 
-#: src/components/dialogs.rs:810
+#: src/components/dialogs.rs:811
 msgid "Opening…"
 msgstr "Opent…"
 
-#: src/components/dialogs.rs:818 src/components/dialogs.rs:1015
+#: src/components/dialogs.rs:819 src/components/dialogs.rs:1016
 msgctxt "verb"
 msgid "Open"
 msgstr "Open"
 
-#: src/components/dialogs.rs:861
+#: src/components/dialogs.rs:862
 msgid "Couldn't copy: select the text and copy it."
 msgstr "Kopiëren lukte niet: selecteer de tekst en kopieer hem."
 
-#: src/components/dialogs.rs:868 src/components/summary.rs:573 src/components/summary.rs:584 src/toasts.rs:318
+#: src/components/dialogs.rs:869 src/components/summary.rs:573 src/components/summary.rs:584 src/toasts.rs:318
 msgid "Copied ✓"
 msgstr "Gekopieerd ✓"
 
 #. {first} and {second} are the players' names.
-#: src/components/dialogs.rs:879
+#: src/components/dialogs.rs:880
 msgid "{first} vs {second}, {n} move. Opens anywhere, without an account."
 msgid_plural "{first} vs {second}, {n} moves. Opens anywhere, without an account."
 msgstr[0] "{first} tegen {second}, {n} zet. Opent overal, zonder account."
 msgstr[1] "{first} tegen {second}, {n} zetten. Opent overal, zonder account."
 
 #. {player} is the name of the player to move.
-#: src/components/dialogs.rs:895
+#: src/components/dialogs.rs:896
 msgid "Turn {turn}, {player} to move. Opens anywhere, without an account."
 msgstr "Beurt {turn}, {player} aan de beurt. Opent overal, zonder account."
 
 #. {player} is the name of the player to move; {rack} their tiles, as AEINRST.
-#: src/components/dialogs.rs:902
+#: src/components/dialogs.rs:903
 msgid "Turn {turn}, {player} to move with {rack}. Opens anywhere, without an account."
 msgstr "Beurt {turn}, {player} aan de beurt met {rack}. Opent overal, zonder account."
 
-#: src/components/dialogs.rs:910
+#: src/components/dialogs.rs:911
 msgid "Opens anywhere, without an account."
 msgstr "Opent overal, zonder account."
 
-#: src/components/dialogs.rs:915
+#: src/components/dialogs.rs:916
 msgctxt "verb"
 msgid "Share"
 msgstr "Deel"
 
-#: src/components/dialogs.rs:917
+#: src/components/dialogs.rs:918
 msgid "What to share"
 msgstr "Wat delen"
 
-#: src/components/dialogs.rs:918
+#: src/components/dialogs.rs:919
 msgid "This position"
 msgstr "Deze positie"
 
-#: src/components/dialogs.rs:918
+#: src/components/dialogs.rs:919
 msgid "Whole game"
 msgstr "Hele partij"
 
-#: src/components/dialogs.rs:934
+#: src/components/dialogs.rs:935
 msgid "Share link"
 msgstr "Deellink"
 
-#: src/components/dialogs.rs:935
+#: src/components/dialogs.rs:936
 msgid "Making the link…"
 msgstr "Maakt de link…"
 
-#: src/components/dialogs.rs:945
+#: src/components/dialogs.rs:946
 msgid "Copy link"
 msgstr "Kopieer link"
 
-#: src/components/dialogs.rs:950
+#: src/components/dialogs.rs:951
 msgid "Share links work for English lexica only."
 msgstr "Deellinks werken alleen voor Engelse woordenlijsten."
 
 #. before the buttons CGP and GCG: copy the position or game as that text.
-#: src/components/dialogs.rs:954
+#: src/components/dialogs.rs:955
 msgid "Copy as"
 msgstr "Kopieer als"
 
-#: src/components/dialogs.rs:956
+#: src/components/dialogs.rs:957
 msgid "The position as CGP text"
 msgstr "De positie als CGP-tekst"
 
-#: src/components/dialogs.rs:975
+#: src/components/dialogs.rs:976
 msgid "The whole game as GCG text"
 msgstr "De hele partij als GCG-tekst"
 
-#: src/components/dialogs.rs:988
+#: src/components/dialogs.rs:989
 msgid "Save GCG…"
 msgstr "Bewaar GCG…"
 
-#: src/components/dialogs.rs:1006
+#: src/components/dialogs.rs:1007
 msgid "Link to open"
 msgstr "Te openen link"
 
 #. the shape of a share link; only "or" is words.
-#: src/components/dialogs.rs:1008
+#: src/components/dialogs.rs:1009
 msgid "https://…?xsp=… or ?xsg=…"
 msgstr "https://…?xsp=… of ?xsg=…"
 
-#: src/components/dialogs.rs:1020
+#: src/components/dialogs.rs:1021
 msgid "Open a link…"
 msgstr "Open een link…"
 
-#: src/components/dialogs.rs:1022 src/components/settings.rs:863
+#: src/components/dialogs.rs:1023 src/components/settings.rs:863
 msgid "Done"
 msgstr "Klaar"
 
-#: src/components/dialogs.rs:1040 src/components/toolbar.rs:212 src/state.rs:141
+#: src/components/dialogs.rs:1041 src/components/toolbar.rs:212 src/state.rs:141
 msgid "Keyboard shortcuts"
 msgstr "Sneltoetsen"
 
-#: src/components/dialogs.rs:1043
+#: src/components/dialogs.rs:1044
 msgid "Click a key to add another key to the shortcut: press it, with ⌘, ⌃ or ⌥ (or a function key alone); Delete for none, Escape to keep the current key."
 msgstr "Klik op een toets om de sneltoets nog een toets te geven: druk erop, met ⌘, ⌃ of ⌥ (of alleen een functietoets); Delete voor geen, Escape om de huidige toets te houden."
 
-#: src/components/dialogs.rs:1045
+#: src/components/dialogs.rs:1046
 msgid "Click a key to add another key to the shortcut: press it, with Ctrl or Alt (or a function key alone); Backspace for none, Escape to keep the current key."
 msgstr "Klik op een toets om de sneltoets nog een toets te geven: druk erop, met Ctrl of Alt (of alleen een functietoets); Backspace voor geen, Escape om de huidige toets te houden."
 
 #. in place of a shortcut's key, when it has none.
-#: src/components/dialogs.rs:1054
+#: src/components/dialogs.rs:1055
 msgctxt "shortcut key"
 msgid "none"
 msgstr "geen"
 
-#: src/components/dialogs.rs:1068
+#: src/components/dialogs.rs:1069
 msgid "Click, then press the key this shortcut should have"
 msgstr "Klik en druk dan op de toets die deze sneltoets moet krijgen"
 
-#: src/components/dialogs.rs:1127
+#: src/components/dialogs.rs:1128
 msgid "Press a key…"
 msgstr "Druk op een toets…"
 
 #. {shortcuts} lists what the other shortcuts with this key do, joined by ", ".
-#: src/components/dialogs.rs:1134
+#: src/components/dialogs.rs:1135
 msgid "Same key as: {shortcuts}"
 msgstr "Zelfde toets als: {shortcuts}"
 
 #. {key} is the shortcut's first key, as Ctrl+S.
-#: src/components/dialogs.rs:1143
+#: src/components/dialogs.rs:1144
 msgid "Back to {key}"
 msgstr "Terug naar {key}"
 
 #. a button: give the shortcut its first key again.
-#: src/components/dialogs.rs:1148
+#: src/components/dialogs.rs:1149
 msgctxt "shortcut key"
 msgid "Default"
 msgstr "Standaard"
 
-#: src/components/dialogs.rs:1168
+#: src/components/dialogs.rs:1169
 msgid "Every shortcut back to its first key"
 msgstr "Elke sneltoets terug naar zijn eerste toets"
 
-#: src/components/dialogs.rs:1170
+#: src/components/dialogs.rs:1171
 msgid "Default keys"
 msgstr "Standaardtoetsen"
 
-#: src/components/dialogs.rs:1172 src/components/dialogs.rs:1204 src/components/game_tabs.rs:491 src/components/guide.rs:566 src/contribute.rs:770 src/contribute.rs:864 src/live.rs:695 src/update.rs:241 src/words.rs:311
+#: src/components/dialogs.rs:1173 src/components/dialogs.rs:1205 src/components/game_tabs.rs:491 src/components/guide.rs:566 src/contribute.rs:770 src/contribute.rs:864 src/live.rs:695 src/update.rs:241 src/words.rs:311
 msgctxt "verb"
 msgid "Close"
 msgstr "Sluit"
 
 #. {version} is MAGPIE's version number, as 0.9.2.
-#: src/components/dialogs.rs:1193
+#: src/components/dialogs.rs:1194
 msgid "Version {version}."
 msgstr "Versie {version}."
 
-#: src/components/dialogs.rs:1196
+#: src/components/dialogs.rs:1197
 msgid "Free software under the GNU GPL, version 3."
 msgstr "Vrije software onder de GNU GPL, versie 3."
 
-#: src/components/dialogs.rs:1200
+#: src/components/dialogs.rs:1201
 msgid "MAGPIE on GitHub"
 msgstr "MAGPIE op GitHub"
 
 #. the blank tile, as a heading.
-#: src/components/dialogs.rs:1222 src/components/rack.rs:425
+#: src/components/dialogs.rs:1223 src/components/rack.rs:425
 msgctxt "tile"
 msgid "Blank"
 msgstr "Blanco"
 
-#: src/components/dialogs.rs:1223
+#: src/components/dialogs.rs:1224
 msgid "Choose the letter it stands for."
 msgstr "Kies de letter die hij voorstelt."
 
-#: src/components/dialogs.rs:1228
+#: src/components/dialogs.rs:1229
 msgid "Letter"
 msgstr "Letter"
 
-#: src/components/dialogs.rs:1229
+#: src/components/dialogs.rs:1230
 msgid "Choose the letter to put on the board: the rack's tile, or its blank when it has none."
 msgstr "Kies de letter om op het bord te leggen: de letter van het plankje, of de blanco als die er niet is."
 
@@ -10048,6 +10048,12 @@ msgstr[1] "{n} letters ({words})"
 #: src/words.rs:367
 msgid "Look up {word}"
 msgstr "Zoek {word} op"
+
+#~ msgid "Paste a GCG, a CGP or a share link"
+#~ msgstr "Plak een GCG, een CGP of een deellink"
+
+#~ msgid "GCG or CGP text, or a share link"
+#~ msgstr "GCG- of CGP-tekst, of een deellink"
 
 #~ msgctxt "macOS menu bar"
 #~ msgid "Contribute to birdtest…"

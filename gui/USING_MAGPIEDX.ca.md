@@ -158,6 +158,10 @@ Escape l'amaga fins que canvies el text.
 
 En canvi, enganxa el text GCG d'una partida, o diversos CGP, al quadre
 d'Obre un GCG….
+Al navegador no hi ha el quadre Carrega: enganxa també un enllaç o un número de
+partida de cross-tables al quadre d'Obre un GCG…. Woogles no deixa que altres
+llocs llegeixin les seves partides; per a una d'aquestes, baixa'n el GCG de
+Woogles i obre el fitxer.
 
 **Pestanyes.** Cada partida té la seva pròpia pestanya a la barra
 superior. Ctrl+Tab i Ctrl+Shift+Tab passen d'una a l'altra, i Ctrl+W en

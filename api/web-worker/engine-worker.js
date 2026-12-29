@@ -410,9 +410,8 @@ async function fetchGcg(source) {
   const crossTables = text.match(/cross-tables\.com\/annotated\.php\?u=(\d+)/);
   const crossTablesId = crossTables ? crossTables[1] : (/^\d+$/.test(text) ? text : null);
   if (crossTablesId) {
-    // The GCG files the engine downloads on desktop (cross-tables.com's
-    // annotated/selfgcg) don't let other sites read them; cross-tables' own
-    // GCG function, which its pages use, does.
+    // cross-tables' own GCG function, which its pages use, lets other
+    // sites' pages read it.
     return fetchText(
         `https://us-central1-xt-firebase.cloudfunctions.net/annotatedGcg?id=${crossTablesId}`,
         {}, `cross-tables game ${crossTablesId}`);
@@ -424,7 +423,10 @@ async function fetchGcg(source) {
         "https://woogles.io/api/game_service.GameMetadataService/GetGCG",
         {method: "POST", headers: {"Content-Type": "application/json"},
          body: JSON.stringify({game_id: wooglesId})},
-        `woogles.io game ${wooglesId}`);
+        `woogles.io game ${wooglesId}`,
+        // Its API answers no other site's page (it has no CORS headers).
+        "Woogles doesn't let other sites' pages read its games. Download the " +
+        "game's GCG from Woogles and open it here, or use the desktop app.");
     const gcg = JSON.parse(reply).gcg;
     if (typeof gcg !== "string") {
       throw new Error(`woogles.io sent no GCG for game ${wooglesId}.`);
@@ -439,8 +441,9 @@ async function fetchGcg(source) {
       "In a browser, open a GCG on your computer with Game ▸ Open GCG….");
 }
 
-// A download's text, or an error that says what couldn't be downloaded.
-async function fetchText(url, options, what) {
+// A download's text, or an error that says what couldn't be downloaded, and
+// with `refused`, why this site's downloads fail.
+async function fetchText(url, options, what, refused = null) {
   let response;
   try {
     // A server that never answers would hold up every later request.
@@ -450,8 +453,10 @@ async function fetchText(url, options, what) {
       throw new Error(`Couldn't download ${what}: the site didn't answer.`);
     }
     throw new Error(
-        `Couldn't download ${what}: the site may not let a browser page read it. ` +
-        "Download the file and open it with Game ▸ Open GCG…, or use the desktop app.");
+        `Couldn't download ${what}: ` +
+        (refused ||
+         "the site may not let a browser page read it. " +
+         "Download the file and open it with Game ▸ Open GCG…, or use the desktop app."));
   }
   if (!response.ok) {
     throw new Error(`Couldn't download ${what}: the site answered ${response.status}.`);
