@@ -688,16 +688,17 @@ static void test_engine_sim_reuses_inference(MagpieEngine *engine) {
 // While a sim infers, its snapshots list the plays it is to simulate, with no
 // iterations yet, and don't say the inference has ended.
 static void test_engine_sim_lists_plays_while_inferring(MagpieEngine *engine) {
-  // The opponent kept five tiles, and the engine weighs every one of the
-  // racks they could be itself (no belief network), which takes it far longer
-  // than the time between snapshots.
+  // The opponent exchanged one tile, and the engine weighs every six they
+  // could have kept itself (no belief network), which takes it seconds where
+  // snapshots come every 0.2. Five kept from a play took a fast computer less
+  // than that. The sim is stopped once it has listed its plays.
   const char *analyze =
       "{\"id\":28,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":"
       "\"CSW21\",\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,"
       "\"numPlays\":5,\"iterations\":100,\"seed\":3,\"inference\":true,"
       "\"options\":{\"imargin\":\"30\",\"ibelief\":\"false\"},"
       "\"gcg\":\"#lexicon CSW21\\n#player1 Ann Ann\\n#player2 Bo Bo\\n"
-      ">Ann: AEGIOOW 8G WO +10 10\\n\"}";
+      ">Ann: AEGIOOW -O +0 0\\n\"}";
   assert_reply_has(engine, analyze, "\"started\":true");
   bool saw_plays = false;
   bool finished = false;
