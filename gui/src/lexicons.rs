@@ -997,7 +997,6 @@ impl AppState {
         }
         self.wordmap_build.set(Some(WordmapStatus {
             lexicon: name.clone(),
-            table: "wordmap".into(),
             ..WordmapStatus::default()
         }));
         if crate::platform::WEB {

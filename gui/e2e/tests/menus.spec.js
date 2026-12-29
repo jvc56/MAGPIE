@@ -1,24 +1,10 @@
 // The top row's menus, and what the Settings window shows and hides.
 import { expect, test } from "@playwright/test";
-import { expectNoAxeViolations, openApp, pickMenuItem } from "./helpers.js";
+import { expectNoAxeViolations, openApp, openSettings, pickMenuItem } from "./helpers.js";
 
 test.beforeEach(async ({ page }) => {
   await openApp(page);
 });
-
-// Opens Settings at a section: from the list, or a phone's menu.
-async function openSettings(page, section) {
-  if (!(await page.getByRole("dialog", { name: "Settings" }).isVisible())) {
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-  }
-  const menu = page.locator(".settings-section-menu");
-  if (await menu.isVisible()) {
-    await menu.selectOption({ label: section });
-  } else {
-    await page.locator(".settings-nav").getByRole("button", { name: section, exact: true }).click();
-  }
-  await expect(page.locator(".settings-pane h3")).toHaveText(section);
-}
 
 test("Anagram Search is in the Game menu", async ({ page }) => {
   await pickMenuItem(page, "Game", "Anagram Search…");

@@ -55,6 +55,20 @@ export async function pickMenuItem(page, menu, item) {
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
+// Opens Settings at a section: from the list, or a phone's menu.
+export async function openSettings(page, section) {
+  if (!(await page.getByRole("dialog", { name: "Settings" }).isVisible())) {
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+  }
+  const menu = page.locator(".settings-section-menu");
+  if (await menu.isVisible()) {
+    await menu.selectOption({ label: section });
+  } else {
+    await page.locator(".settings-nav").getByRole("button", { name: section, exact: true }).click();
+  }
+  await expect(page.locator(".settings-pane h3").first()).toHaveText(section);
+}
+
 // The focused element's accessible name, roughly: its label or its text.
 function focusedName(page) {
   return page.evaluate(() => {
