@@ -27,9 +27,10 @@ andere systeem weg (components/guide.rs).
 <!--mac-->
 De menu's staan in de menubalk boven aan het scherm. Het menu **MAGPIEdx**
 bevat Over MAGPIE, Zoek naar updates…, Instellingen… en Stop MAGPIEdx;
-**Archief** bevat Nieuwe partij…, Open GCG…, Volg Woogles-partij…, Bewaar GCG
-en Deel…; **Weergave** bevat Zenmodus; **Analyseer** bevat Analyseer… en
-Heropen overzicht; **Zoek** en **Bijdragen** openen wat ze noemen; **Help** bevat MAGPIEdx gebruiken en Sneltoetsen. **Instellingen ▸
+**Archief** bevat Nieuwe partij…, Open GCG…, Volg Woogles-partij…, Bewaar GCG,
+Deel… en Bijdragen…; **Weergave** bevat Zenmodus en Zoek…; **Analyseer**
+bevat Analyseer partij(en)…, Analyseer de partij in elk tabblad…, Analyseer
+huidige partij en Heropen overzicht; **Help** bevat MAGPIEdx gebruiken en Sneltoetsen. **Instellingen ▸
 Uiterlijk** betekent MAGPIEdx ▸ Instellingen… en dan Uiterlijk.
 <!--/mac-->
 
@@ -275,8 +276,8 @@ Zie [Functies](#functies) voor hoe je elk tabblad leest.
    legt zonder het plankje te typen), vergelijkt het de zet alleen met de
    zetten die die letters vormen, zodat de beoordeling niets zegt. Typ het
    volledige plankje voor de beurten die je belangrijk vindt.
-2. Klik op **Analyseer…** in de balk onder aan de Geschiedenis (of druk op
-   Ctrl+Shift+A), en kies beide spelers of één.
+2. Kies **Analyseer ▸ Analyseer huidige partij** en dan beide spelers of
+   één. Ctrl+Shift+A analyseert ze voor wie je het laatst koos.
 3. MAGPIEdx analyseert elke beurt op volgorde: simulaties zolang er
    letters in het zakje zitten, voor-eindspeloplossingen tegen het einde,
    en eindspeloplossingen zodra het zakje leeg is. Je kunt intussen andere
@@ -303,10 +304,11 @@ Zie [Partijanalyse](#partijanalyse) voor hoe beoordelingen tot stand komen.
 
 ### Veel partijen analyseren (desktop)
 
-1. Kies bovenaan **Analyseer**. (Op een Mac, of als je al een overzicht
-   hebt gesloten, is het een menu: kies daar **Analyseer…**.)
-2. Sleep GCG-bestanden of een map naar het sleepvak, kies een map, typ een
-   pad, of kies **Alle open partijen**.
+1. Kies **Analyseer ▸ Analyseer partij(en)…**. Kies voor de partijen die je
+   al open hebt **Analyseer ▸ Analyseer de partij in elk tabblad…** en ga
+   verder met stap 3.
+2. Sleep GCG-bestanden of een map naar het sleepvak, kies een map of typ
+   een pad.
 3. Kies **Beide spelers van elke partij**, of vink de namen van een of
    meer spelers aan om alleen hun zetten te analyseren.
 4. De partijen openen onder het label van een reeks in de tabbladbalk, met
@@ -403,7 +405,7 @@ hij gespeeld wordt.
 computers partijen te laten spelen en stellingen te laten analyseren. De jouwe
 kan helpen:
 
-1. Kies bovenaan **Bijdragen**.
+1. Kies **Partij ▸ Bijdragen…**.
 2. Plak je **API-sleutel**, als je een birdtest-account hebt en het werk op
    jouw naam wilt. Laat het vak leeg om anoniem bij te dragen.
 3. Kies hoeveel **Threads** het krijgt. Als je niets kiest, worden ze op één
@@ -457,6 +459,10 @@ begin je opnieuw met bijdragen.
   bovenin vindt elke instelling op naam of beschrijving. **Exporteer
   instellingen…** en **Importeer instellingen…** brengen je instellingen
   over naar een andere computer.
+  De instellingen die de meeste mensen nooit hoeven te wijzigen, verschijnen
+  als je naast de naam van de sectie **Geavanceerd** aanzet; **Geavanceerde
+  instellingen altijd tonen**, bovenaan, houdt ze zichtbaar. Het zoekvak vindt
+  ze altijd.
 - **Help ▸ Sneltoetsen** (Ctrl+/) toont elke sneltoets en laat je ze
   veranderen. Zie [Sneltoetsen](#sneltoetsen).
 - **Instellingen ▸ Uiterlijk** bepaalt het thema, de blokjes, de kleuren,
@@ -1009,7 +1015,7 @@ bouwt een woordenlijst uit een tekstbestand met woorden.
 
 ### Zoeken
 
-**Zoeken**, bovenaan (Ctrl+D), toont de anagrammen van de
+**Partij ▸ Zoeken…** (Ctrl+D) toont de anagrammen van de
 letters die je typt, in de woordenlijst van de partij of een andere die je
 kiest. Gebruik ? of . voor een blanco.
 

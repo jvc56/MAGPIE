@@ -29,9 +29,10 @@ sistema entre els comentaris "mac" i "/mac", o "not-mac" i "/not-mac"
 Els menús són a la barra de menús, a la part superior de la pantalla. El menú
 **MAGPIEdx** té Quant a MAGPIE, Comprova si hi ha actualitzacions…,
 Configuració… i Surt; **Arxiu** té Partida nova…, Obre un GCG…, Segueix una
-partida de Woogles…, Desa el GCG i Comparteix…; **Mostra** té Mode zen;
-**Analitza** té Analitza… i Torna a obrir el resum; **Cerca** i
-**Contribueix** obren el que diuen; **Ajuda** té Ús de
+partida de Woogles…, Desa el GCG, Comparteix… i Contribueix…; **Mostra**
+té Mode zen i Cerca…; **Analitza** té Analitza partides…, Analitza la partida
+de cada pestanya…, Analitza la partida actual i Torna a obrir el resum;
+**Ajuda** té Ús de
 MAGPIEdx i Dreceres de teclat. **Configuració ▸ Aparença** vol dir MAGPIEdx ▸
 Configuració… i després Aparença.
 <!--/mac-->
@@ -280,8 +281,9 @@ Consulta [Funcions](#funcions) per saber com llegir cada pestanya.
    el faristol), només compara la jugada amb les jugades que formen
    aquelles fitxes, i la qualificació no té sentit. Escriu el faristol
    complet dels torns que t'interessen.
-2. Fes clic a **Analitza…** a la barra del peu de l'Historial (o prem
-   Ctrl+Shift+A), i tria els dos jugadors o només un.
+2. Tria **Analitza ▸ Analitza la partida actual**, i després els dos
+   jugadors o només un. Ctrl+Shift+A l'analitza per als que has triat l'última
+   vegada.
 3. MAGPIEdx analitza cada torn en ordre: simulacions mentre el sac té
    fitxes, resolucions del prefinal a prop del final, i resolucions del
    final un cop el sac és buit. Mentrestant pots mirar altres torns.
@@ -307,10 +309,11 @@ les qualificacions.
 
 ### Analitzar moltes partides (escriptori)
 
-1. Tria **Analitza**, a dalt. (En un Mac, o si ja has tancat un resum, és
-   un menú: tria-hi **Analitza…**.)
+1. Tria **Analitza ▸ Analitza partides…**. Per a les partides que ja tens
+   obertes, tria **Analitza ▸ Analitza la partida de cada pestanya…** i ves al
+   pas 3.
 2. Deixa anar fitxers GCG o una carpeta a la zona de destinació, tria una
-   carpeta, escriu un camí, o tria **Totes les partides obertes**.
+   carpeta o escriu un camí.
 3. Tria **Els dos jugadors de cada partida**, o marca els noms d'un o més
    jugadors per analitzar només les seves jugades.
 4. Les partides s'obren sota l'etiqueta d'una sèrie a la franja de
@@ -406,7 +409,7 @@ segueixes mentre es juga.
 [Birdtest](https://birdtest.org) prova canvis a MAGPIE fent que molts
 ordinadors juguin partides i analitzin posicions. El teu hi pot ajudar:
 
-1. Tria **Contribueix**, a dalt.
+1. Tria **Partida ▸ Contribueix…**.
 2. Enganxa la teva **Clau d'API**, si tens un compte de birdtest i vols que se
    t'atribueixi la feina. Deixa-la buida per contribuir de manera anònima.
 3. Tria quants **Fils** li dones. Si no ho tries, es fan servir tots els de
@@ -458,6 +461,10 @@ a contribuir.
   vegada. El quadre de cerca de la capçalera troba qualsevol paràmetre pel
   nom o la descripció. **Exporta la configuració…** i **Importa la
   configuració…** porten la teva configuració a un altre ordinador.
+  La configuració que la majoria de la gent no necessita canviar mai es mostra
+  quan actives **Avançada**, al costat del nom de la secció; **Mostra sempre la
+  configuració avançada**, a dalt de tot, la deixa sempre a la vista. El quadre
+  de cerca la troba igualment.
 - **Ajuda ▸ Dreceres de teclat** (Ctrl+/) llista totes les dreceres i et
   permet canviar-les. Consulta [Dreceres de teclat](#dreceres-de-teclat).
 - **Configuració ▸ Aparença** defineix el tema, les fitxes, els colors,
@@ -1016,7 +1023,7 @@ paraules…** crea un diccionari a partir d'un fitxer de text amb paraules.
 
 ### Cerca
 
-La **Cerca**, a dalt (Ctrl+D), llista els anagrames de les
+**Partida ▸ Cerca…** (Ctrl+D) llista els anagrames de les
 lletres que escrius, amb el diccionari de la partida o un altre que
 triïs. Fes servir ? o . per a un escarràs.
 

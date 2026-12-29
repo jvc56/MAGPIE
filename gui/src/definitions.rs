@@ -1,7 +1,7 @@
 //! Definitions for a lexicon's words, imported from a TSV of
 //! `WORD<tab>definition` lines and kept in the app's folder, one file a
 //! lexicon. Clicking a played tile shows the definitions of the words
-//! through its square, across and down, when the Game setup setting
+//! through its square, across and down, when the Game setting
 //! allows it then.
 
 use std::cell::RefCell;

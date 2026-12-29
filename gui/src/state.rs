@@ -175,7 +175,7 @@ pub enum SettingsSection {
     Appearance,
     History,
     Zen,
-    GameSetup,
+    Game,
     Lexicons,
     BoardLayouts,
     LookupTables,
@@ -197,7 +197,7 @@ impl SettingsSection {
         SettingsSection::Appearance,
         SettingsSection::History,
         SettingsSection::Zen,
-        SettingsSection::GameSetup,
+        SettingsSection::Game,
         SettingsSection::Lexicons,
         SettingsSection::BoardLayouts,
         SettingsSection::LookupTables,
@@ -217,7 +217,7 @@ impl SettingsSection {
             SettingsSection::Appearance => tr!("Appearance"),
             SettingsSection::History => trc!("settings section", "History"),
             SettingsSection::Zen => tr!("Zen mode"),
-            SettingsSection::GameSetup => tr!("Game setup"),
+            SettingsSection::Game => trc!("settings section", "Game"),
             SettingsSection::Lexicons => tr!("Lexicons"),
             SettingsSection::BoardLayouts => tr!("Board layouts"),
             SettingsSection::LookupTables => tr!("Lookup tables"),
@@ -234,17 +234,28 @@ impl SettingsSection {
         }
     }
 
+    /// Whether some of its settings show only with Advanced on: those most
+    /// people never need to change (components/settings.rs, where each
+    /// section's settings ask `advanced`).
+    pub fn has_advanced(self) -> bool {
+        !matches!(
+            self,
+            SettingsSection::History
+                | SettingsSection::Zen
+                | SettingsSection::Lexicons
+                | SettingsSection::BoardLayouts
+                | SettingsSection::Reset
+        )
+    }
+
     /// A line on what the section's settings are for.
     pub fn about(self) -> &'static str {
         match self {
-            SettingsSection::Appearance => "",
+            SettingsSection::Appearance | SettingsSection::Zen => "",
             SettingsSection::History => {
                 tr!("What the game's history shows of each move, and the text's size.")
             }
-            SettingsSection::Zen => {
-                tr!("The board, the rack and the scores alone, and what else is shown with them.")
-            }
-            SettingsSection::GameSetup => tr!("What a new game starts with."),
+            SettingsSection::Game => tr!("What a new game starts with."),
             SettingsSection::Lexicons => {
                 tr!("The word lists games are played with, and their definitions and tables.")
             }
@@ -821,6 +832,9 @@ pub struct Settings {
     /// Whether the table of each player's mistakes and losses shows under
     /// the history of a game analyzed; hidden, its heading's Show shows it.
     pub summary_history: bool,
+    /// Whether Settings always shows its advanced settings, rather than
+    /// only with its Advanced switch on.
+    pub always_advanced: bool,
     /// Whether the win % graph shows under the history's analysis summary,
     /// and under a game's turns in a report (win_graph.rs); hidden, its
     /// heading's Show shows it.
@@ -890,7 +904,7 @@ pub struct Settings {
     #[serde(default)]
     pub opening_book: bool,
     /// How leaves are valued for the tiles unseen now (-poolshift,
-    /// Settings ▸ Game setup): exact at first, for Moves, a sim's
+    /// Settings ▸ Game): exact at first, for Moves, a sim's
     /// candidates and its root, with the rollouts shifting those linearly.
     /// Saved settings without it get exact too.
     pub pool_shift: magpie_client::types::PoolShift,
@@ -1710,6 +1724,7 @@ impl Default for Settings {
             analysis_reuse_peg: true,
             analysis_reuse_endgame: true,
             summary_history: true,
+            always_advanced: false,
             win_graph_history: true,
             win_graph_report: true,
             analysis_follow: true,

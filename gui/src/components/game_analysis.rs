@@ -40,19 +40,16 @@ impl AppState {
     }
 }
 
-/// The bar at the history's foot: Analyze…, which asks whose moves to
-/// grade, both players' or one's (or Stop, with its progress), and links
-/// to Settings ▸ Analysis and Settings ▸ History.
+/// The bar at the history's foot: Stop, with its progress, while the game
+/// is analyzed (the Analyze menu starts it), and links to Settings ▸
+/// Analysis and Settings ▸ History.
 #[component]
 pub fn AnalysisBar() -> Element {
     let state = use_context::<AppState>();
-    let mut settings = state.settings;
     let mut dialog = state.dialog;
-    let mut open = use_signal(|| false);
-    let Some(record) = state.record.read().clone() else {
+    if state.record.read().is_none() {
         return rsx! {};
-    };
-    let players = record.players.clone();
+    }
     // Analyze game in this tab, or in another, which this one waits for.
     let here = state.reviewing_live();
     let review = if here { *state.review.read() } else { None };
@@ -61,9 +58,6 @@ pub fn AnalysisBar() -> Element {
     let elsewhere = state.review.read().is_some() && !here;
     let review_tab = *state.review_tab.read();
     let playing = state.playing_magpie();
-    let has_moves = (0..record.event_count()).any(|at| record.analyzed_move(at).is_some());
-    let busy = *state.busy.read() || *state.thinking.read();
-    let seconds = settings.read().review_seconds;
     let failed = {
         let queue = state.game_analysis.read();
         if queue.tab == Some(state.game_tabs.read().live) {
@@ -72,17 +66,6 @@ pub fn AnalysisBar() -> Element {
             0
         }
     };
-    let shown = *open.read() && review.is_none();
-    // Both players', then each player's.
-    let choices: Vec<(Option<usize>, String)> =
-        std::iter::once((None, tr!("Both players").to_string()))
-            .chain(
-                players
-                    .iter()
-                    .enumerate()
-                    .map(|(seat, name)| (Some(seat), name.clone())),
-            )
-            .collect();
     rsx! {
         div { class: "analysis-bar", role: "toolbar", "aria-label": tr!("Game analysis"),
             if let Some(progress) = review {
@@ -125,57 +108,6 @@ pub fn AnalysisBar() -> Element {
                         "aria-haspopup": "dialog",
                         onclick: move |_| dialog.set(Some(Dialog::StopPlaying)),
                         {tr!("Stop playing")}
-                    }
-                }
-                div {
-                    class: "menu",
-                    onkeydown: move |event| {
-                        if event.key() == Key::Escape {
-                            event.stop_propagation();
-                            open.set(false);
-                        }
-                    },
-                    if shown {
-                        div { class: "menu-scrim", onclick: move |_| open.set(false) }
-                    }
-                    button {
-                        class: "primary",
-                        r#type: "button",
-                        "aria-haspopup": "menu",
-                        "aria-expanded": shown,
-                        disabled: playing || busy || !has_moves,
-                        // i18n: {seconds} is a number of seconds; "Settings ▸ Analysis" names the Settings section.
-                        title: tr!("Analyze each turn with no analysis kept, and grade the move played: both players' moves, or one's. {seconds} s a simulated turn (Settings ▸ Analysis)", seconds),
-                        onclick: move |_| {
-                            let was = *open.read();
-                            open.set(!was);
-                        },
-                        {tr!("Analyze…")}
-                    }
-                    if shown {
-                        div {
-                            class: "menu-list up",
-                            role: "menu",
-                            "aria-label": tr!("Whose moves to analyze"),
-                            tabindex: "-1",
-                            onmounted: move |element| async move {
-                                let _ = element.data().set_focus(true).await;
-                            },
-                            for (seat, name) in choices {
-                                button {
-                                    key: "{name}",
-                                    role: "menuitem",
-                                    onclick: move |_| {
-                                        open.set(false);
-                                        settings.write().analysis_player = seat;
-                                        state.analyze_game();
-                                    },
-                                    span {
-                                        if seat.is_some() { {tr!("{player}'s moves", player = name)} } else { "{name}" }
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }

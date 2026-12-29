@@ -287,8 +287,9 @@ pub fn ResetView() -> Element {
     }
 }
 
-/// Analyze…: GCG files or a folder of them, dropped, chosen or typed, then
-/// whose moves: both players of each game, or players picked by name, one
+/// Analyze game(s)…: GCG files or a folder of them, dropped, chosen or typed
+/// (or the games open in tabs, chosen already: Analyze the game in each
+/// tab…), then whose moves: both players of each game, or players picked by name, one
 /// or several, those who play the most games first (D3).
 #[component]
 fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
@@ -323,86 +324,74 @@ fn AnalyzeFolderDialog(choice: crate::folder_run::FolderChoice) -> Element {
     let picked = player.read().clone();
     let looked = !current.folder.is_empty();
     let open_tabs = !current.tabs.is_empty();
-    // The games open in tabs, which one button picks.
-    let open_games = state.open_games_choice();
-    let open_count = open_games.count();
     rsx! {
         h2 { {tr!("Analyze games")} }
-        p { {tr!("Each game opens in a tab, several games open under a summary tab, and a game report is saved next to its GCG. A game that was already analyzed with these settings isn't analyzed again.")} }
-        label {
-            class: if *dragging.read() { "drop-zone dragging" } else { "drop-zone" },
-            ondragover: move |event| {
-                event.prevent_default();
-                dragging.set(true);
-            },
-            ondragleave: move |_| dragging.set(false),
-            ondrop: move |event| {
-                event.prevent_default();
-                // The window's own drop (app.rs) would open them again.
-                event.stop_propagation();
-                dragging.set(false);
-                look_files(event.files());
-            },
-            input {
-                class: "visually-hidden",
-                r#type: "file",
-                multiple: true,
-                accept: ".gcg",
-                "aria-label": tr!("GCG files"),
-                onchange: move |event| look_files(event.files()),
-            }
-            svg {
-                class: "drop-icon",
-                view_box: "0 0 24 24",
-                "aria-hidden": "true",
-                path { d: "M12 15V4" }
-                path { d: "M7 9l5-5 5 5" }
-                path { d: "M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" }
-            }
-            span { class: "drop-title",
-                if *dragging.read() { {tr!("Drop to select them")} } else { {tr!("Drop GCG files or a folder here")} }
-            }
-            span { class: "muted small", {tr!("or click to choose games")} }
-        }
-        // i18n: between two ways of choosing games, as a divider.
-        div { class: "or-rule muted small", span {} {tr!("or")} span {} }
-        button {
-            r#type: "button",
-            class: if open_tabs { "open-games picked" } else { "open-games" },
-            disabled: open_count == 0,
-            title: tr!("Analyze the game of every open tab"),
-            onclick: move |_| {
-                folder.set(String::new());
-                player.set(Vec::new());
-                found.set(state.open_games_choice());
-            },
-            {tr!("All open games")}
-        }
-        div { class: "or-rule muted small", span {} {tr!("or")} span {} }
-        div { class: "folder-path",
-            input {
-                r#type: "text",
-                placeholder: tr!("A folder's or a GCG file's path"),
-                "aria-label": tr!("Folder or GCG file"),
-                value: "{folder}",
-                oninput: move |event| folder.set(event.value()),
-                onchange: move |event| look(vec![event.value()]),
-                onkeydown: move |event| {
-                    if event.key() == Key::Enter {
-                        event.prevent_default();
-                        let path = folder.read().clone();
-                        look(vec![path]);
-                    }
+        if open_tabs {
+            p { {tr!("The game in each tab is analyzed in turn, several of them with a summary tab. A game that was already analyzed with these settings isn't analyzed again.")} }
+        } else {
+            p { {tr!("Each game opens in a tab, several games open under a summary tab, and a game report is saved next to its GCG. A game that was already analyzed with these settings isn't analyzed again.")} }
+            label {
+                class: if *dragging.read() { "drop-zone dragging" } else { "drop-zone" },
+                ondragover: move |event| {
+                    event.prevent_default();
+                    dragging.set(true);
                 },
-            }
-            button {
-                r#type: "button",
-                onclick: move |_| async move {
-                    if let Some(path) = crate::platform::annotate::pick_path(true, &[]).await {
-                        look(vec![path]);
-                    }
+                ondragleave: move |_| dragging.set(false),
+                ondrop: move |event| {
+                    event.prevent_default();
+                    // The window's own drop (app.rs) would open them again.
+                    event.stop_propagation();
+                    dragging.set(false);
+                    look_files(event.files());
                 },
-                {tr!("Choose a folder…")}
+                input {
+                    class: "visually-hidden",
+                    r#type: "file",
+                    multiple: true,
+                    accept: ".gcg",
+                    "aria-label": tr!("GCG files"),
+                    onchange: move |event| look_files(event.files()),
+                }
+                svg {
+                    class: "drop-icon",
+                    view_box: "0 0 24 24",
+                    "aria-hidden": "true",
+                    path { d: "M12 15V4" }
+                    path { d: "M7 9l5-5 5 5" }
+                    path { d: "M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" }
+                }
+                span { class: "drop-title",
+                    if *dragging.read() { {tr!("Drop to select them")} } else { {tr!("Drop GCG files or a folder here")} }
+                }
+                span { class: "muted small", {tr!("or click to choose games")} }
+            }
+            // i18n: between two ways of choosing games, as a divider.
+            div { class: "or-rule muted small", span {} {tr!("or")} span {} }
+            div { class: "folder-path",
+                input {
+                    r#type: "text",
+                    placeholder: tr!("A folder's or a GCG file's path"),
+                    "aria-label": tr!("Folder or GCG file"),
+                    value: "{folder}",
+                    oninput: move |event| folder.set(event.value()),
+                    onchange: move |event| look(vec![event.value()]),
+                    onkeydown: move |event| {
+                        if event.key() == Key::Enter {
+                            event.prevent_default();
+                            let path = folder.read().clone();
+                            look(vec![path]);
+                        }
+                    },
+                }
+                button {
+                    r#type: "button",
+                    onclick: move |_| async move {
+                        if let Some(path) = crate::platform::annotate::pick_path(true, &[]).await {
+                            look(vec![path]);
+                        }
+                    },
+                    {tr!("Choose a folder…")}
+                }
             }
         }
         if open_tabs {

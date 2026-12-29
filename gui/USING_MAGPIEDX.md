@@ -26,10 +26,10 @@ alone between the comments "mac" and "/mac", or "not-mac" and "/not-mac"
 <!--mac-->
 The menus are in the menu bar at the top of the screen. The **MAGPIEdx**
 menu has About MAGPIE, Check for updates…, Settings… and Quit; **File** has
-New game…, Open GCG…, Follow Woogles game…, Save GCG and Share…; **View**
-has Zen mode; **Analyze** has Analyze… and Reopen summary; **Search** and
-**Contribute** open what they name; **Help** has Using MAGPIEdx and Keyboard
-shortcuts. **Settings ▸ Appearance** means MAGPIEdx ▸ Settings… and then
+New game…, Open GCG…, Follow Woogles game…, Save GCG, Share… and
+Contribute…; **View** has Zen mode and Search…; **Analyze** has Analyze
+game(s)…, Analyze the game in each tab…, Analyze current game and Reopen
+summary; **Help** has Using MAGPIEdx and Keyboard shortcuts. **Settings ▸ Appearance** means MAGPIEdx ▸ Settings… and then
 Appearance.
 <!--/mac-->
 
@@ -240,8 +240,8 @@ See [Features](#features) for how to read each tab.
    without typing the rack), it compares the move only with the plays
    those tiles make, so the grade isn't meaningful. Type the full rack for
    the turns you care about.
-2. Click **Analyze…** in the bar at the foot of the History (or press
-   Ctrl+Shift+A), and choose both players or one.
+2. Choose **Analyze ▸ Analyze current game**, then both players or one.
+   Ctrl+Shift+A analyzes it for whoever you chose last.
 3. MAGPIEdx analyzes each turn in order: sims while the bag has tiles,
    pre-endgame solves near the end, and endgame solves once the bag is
    empty. You can look at other turns while it runs.
@@ -263,10 +263,11 @@ See [Game analysis](#game-analysis) for how grades are decided.
 
 ### Analyzing many games (desktop)
 
-1. Choose **Analyze** at the top. (On a Mac, or once you have closed a
-   summary, it is a menu: choose **Analyze…** there.)
-2. Drop GCG files or a folder on the drop zone, choose a folder, type a
-   path, or pick **All open games**.
+1. Choose **Analyze ▸ Analyze game(s)…**. For the games you have open
+   already, choose **Analyze ▸ Analyze the game in each tab…** and go on to
+   step 3.
+2. Drop GCG files or a folder on the drop zone, choose a folder, or type a
+   path.
 3. Choose **Both players of each game**, or tick one or more players'
    names to analyze only their moves.
 4. The games open under a run's chip in the tab strip, with a **Σ Summary**
@@ -352,7 +353,7 @@ You can analyze a followed game as it is played.
 [Birdtest](https://birdtest.org) tries out changes to MAGPIE by having
 many computers play games and analyze positions. Yours can help:
 
-1. Choose **Contribute** at the top.
+1. Choose **Game ▸ Contribute…**.
 2. Paste your **API key**, if you have a birdtest account and want the work
    credited to you. Leave it empty to contribute anonymously.
 3. Choose how many **Threads** to give it. All but one of the computer's are
@@ -401,6 +402,9 @@ writes. To remove it, empty the box and start contributing again.
 - **Settings** (Ctrl+,) has every setting, a section at a time. The search
   box in its header finds any setting by name or description. **Export
   settings…** and **Import settings…** move your settings to another computer.
+  The settings most people never need to change show once you turn on
+  **Advanced**, beside the section's name; **Always show advanced settings**,
+  at the top, keeps them shown. A search finds them either way.
 - **Help ▸ Keyboard shortcuts** (Ctrl+/) lists every shortcut and lets you
   change them. See [Keyboard shortcuts](#keyboard-shortcuts).
 - **Settings ▸ Appearance** sets the theme, tiles, colors, premium squares,
@@ -886,7 +890,7 @@ of words.
 
 ### Search
 
-**Search**, at the top (Ctrl+D), lists the anagrams for the letters you
+**Game ▸ Search…** (Ctrl+D) lists the anagrams for the letters you
 type, in the game's lexicon or another you pick. Use ? or . for a
 blank.
 

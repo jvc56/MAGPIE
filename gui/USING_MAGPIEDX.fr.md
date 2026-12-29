@@ -27,9 +27,10 @@ l'autre système (components/guide.rs).
 Les menus se trouvent dans la barre des menus, en haut de l'écran. Le menu
 **MAGPIEdx** contient À propos de MAGPIE, Rechercher les mises à jour…,
 Réglages… et Quitter ; **Fichier** contient Nouvelle partie…, Ouvrir un GCG…,
-Suivre une partie Woogles…, Enregistrer le GCG et Partager… ; **Présentation**
-contient Mode zen ; **Analyser** contient Analyser… et Rouvrir la synthèse ;
-**Recherche** et **Contribuer** ouvrent ce qu'ils nomment ;
+Suivre une partie Woogles…, Enregistrer le GCG, Partager… et
+Contribuer… ; **Présentation** contient Mode zen et Rechercher… ;
+**Analyser** contient Analyser une ou plusieurs parties…, Analyser la partie de
+chaque onglet…, Analyser la partie actuelle et Rouvrir la synthèse ;
 **Aide** contient Utiliser MAGPIEdx et Raccourcis clavier. **Paramètres ▸
 Apparence** désigne MAGPIEdx ▸ Réglages…, puis Apparence.
 <!--/mac-->
@@ -270,8 +271,9 @@ Voir [Fonctionnalités](#fonctionnalités) pour savoir comment lire chaque ongle
    il ne compare le coup qu'aux coups que ces lettres permettent, et la note n'a
    donc pas de sens. Saisissez le tirage complet pour les tours qui vous
    intéressent.
-2. Cliquez sur **Analyser…** dans la barre au pied de l'Historique (ou appuyez sur
-   Ctrl+Shift+A), et choisissez les deux joueurs ou l'un d'eux.
+2. Choisissez **Analyser ▸ Analyser la partie actuelle**, puis les deux
+   joueurs ou l'un d'eux. Ctrl+Shift+A l'analyse pour ceux que vous avez choisis
+   en dernier.
 3. MAGPIEdx analyse chaque tour dans l'ordre : des simulations tant que le sac
    contient des lettres, des résolutions d'avant-fin de partie vers la fin, et des
    résolutions de fin de partie une fois le sac vide. Vous pouvez consulter
@@ -297,10 +299,11 @@ attribuées.
 
 ### Analyser plusieurs parties (sur ordinateur)
 
-1. Choisissez **Analyser** en haut. (Sur un Mac, ou si vous avez déjà fermé une
-   synthèse, c'est un menu : choisissez-y **Analyser…**.)
+1. Choisissez **Analyser ▸ Analyser une ou plusieurs parties…**. Pour les
+   parties déjà ouvertes, choisissez
+   **Analyser ▸ Analyser la partie de chaque onglet…** et passez à l'étape 3.
 2. Déposez des fichiers GCG ou un dossier sur la zone de dépôt, choisissez un
-   dossier, tapez un chemin, ou choisissez **Toutes les parties ouvertes**.
+   dossier, ou tapez un chemin.
 3. Choisissez **Les deux joueurs de chaque partie**, ou cochez le nom d'un ou
    plusieurs joueurs pour n'analyser que leurs coups.
 4. Les parties s'ouvrent sous la pastille d'une série dans la barre d'onglets,
@@ -395,7 +398,7 @@ arrête le suivi. Vous pouvez analyser une partie suivie pendant qu'elle se joue
 faisant jouer des parties et analyser des positions par de nombreux
 ordinateurs. Le vôtre peut aider :
 
-1. Choisissez **Contribuer** en haut.
+1. Choisissez **Partie ▸ Contribuer…**.
 2. Collez votre **Clé d'API**, si vous avez un compte birdtest et voulez que
    le travail vous soit attribué. Laissez-la vide pour contribuer anonymement.
 3. Choisissez combien de **Threads** lui donner. Tous ceux de l'ordinateur
@@ -449,6 +452,10 @@ recommencez à contribuer.
   champ de recherche de son en-tête trouve n'importe quel réglage par son nom ou
   sa description. **Exporter les paramètres…** et **Importer les
   paramètres…** transfèrent vos réglages vers un autre ordinateur.
+  Les réglages que la plupart des gens n'ont jamais besoin de modifier
+  s'affichent quand vous activez **Avancé**, à côté du nom de la section ;
+  **Toujours afficher les paramètres avancés**, tout en haut, les garde
+  affichés. La recherche les trouve dans tous les cas.
 - **Aide ▸ Raccourcis clavier** (Ctrl+/) liste tous les raccourcis et permet de
   les modifier. Voir [Raccourcis clavier](#raccourcis-clavier).
 - **Paramètres ▸ Apparence** règle le thème, les jetons, les couleurs, les cases
@@ -991,7 +998,7 @@ dictionnaire à partir d'un fichier texte de mots.
 
 ### Recherche
 
-La **Recherche**, en haut (Ctrl+D), liste les anagrammes des lettres
+**Partie ▸ Rechercher…** (Ctrl+D) liste les anagrammes des lettres
 que vous tapez, dans le dictionnaire de la partie ou dans un autre que vous
 choisissez. Utilisez ? ou . pour un joker.
 

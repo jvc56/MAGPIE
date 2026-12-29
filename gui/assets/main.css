@@ -431,6 +431,14 @@ tr[tabindex]:focus-visible,
     right: 8px;
     max-width: calc(100vw - 16px);
   }
+
+  /* A list of an item's own opens under it: there is no room beside. */
+  .topbar .menu-list.submenu {
+    position: static;
+    min-width: 0;
+    margin: 0 0 4px 12px;
+    box-shadow: none;
+  }
 }
 
 .topbar-divider {
@@ -1902,8 +1910,8 @@ body.dock-moving * {
 /* The Settings window: its sections down the left, the settings of the
    one chosen beside them. */
 .dialog.wide {
-  width: min(1040px, 100%);
-  height: min(720px, 90vh);
+  width: min(1140px, 100%);
+  height: min(800px, 92vh);
   padding: 0;
   overflow: hidden;
 }
@@ -1964,6 +1972,34 @@ body.dock-moving * {
 .button-like:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+/* Always show advanced settings, on a line under the window's heading. */
+.settings-always-advanced {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.settings-always-advanced input {
+  margin: 0;
+}
+
+/* A section's name, and the switch that shows its advanced settings. */
+.settings-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+}
+
+.settings-section-head .toggle-switch {
+  font-size: 13px;
 }
 
 .settings-body {
@@ -3604,7 +3640,7 @@ tbody tr.played td:first-child {
 }
 
 .rack.rack-typing input::placeholder {
-  font-size: 13px;
+  font-size: 0.8em;
   font-weight: 400;
   letter-spacing: normal;
   text-transform: none;
@@ -6760,14 +6796,6 @@ table.choices:focus {
   gap: 10px;
 }
 
-/* Game ▸ Analyze…'s button for the games open in tabs. */
-.open-games {
-  width: 100%;
-}
-.open-games.picked {
-  border-color: var(--accent);
-  color: var(--accent);
-}
 .or-rule span {
   flex: 1;
   height: 1px;

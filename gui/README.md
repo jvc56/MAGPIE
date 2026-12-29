@@ -136,25 +136,25 @@ starts it anew. Ctrl+Y adds +5 to the challenge bonus of the play selected
 play selected in Moves) and Ctrl+Shift+Y takes 5 off, or under double
 challenge, in the history, marks and unmarks the lost turn of the
 challenger of the last play made; Ctrl+Shift+A
-analyzes the game shown, as Analyze… does, for the players it was last
-asked for; Ctrl+1 to Ctrl+5 show the Moves, Sim,
+analyzes the game shown, as Analyze ▸ Analyze current game does, for the
+players it was last asked for; Ctrl+1 to Ctrl+5 show the Moves, Sim,
 Infer, Threats and Endgame or PEG tabs; Ctrl+D opens Search, Ctrl+Shift+Z
 turns zen mode on and off, Ctrl+,
 Settings and Ctrl+/ the shortcuts; Ctrl+Shift+B and Ctrl+Shift+F go to the first and last
 position as Ctrl+Home and Ctrl+End do, and Ctrl+Shift+Enter in the load box
 loads the game in a new tab. The top row's menus are Game (New game, then
-Save and share, then on desktop Check for updates… and Quit), Analyze
-(desktop: Analyze…, Reopen summary for the last closed and Older summaries
-for the others), Search, Contribute (desktop), Settings and Help. One with a
-single item does it at once rather than list it: Search, Contribute,
-Settings, and Analyze with no closed summary. On macOS the menus are in the
+Save and share, then MAGPIE: Search…, and on desktop Contribute…, Check for
+updates… and Quit), Analyze (Analyze game(s)… on desktop, Analyze the game in
+each tab…, Analyze current game, which lists whose moves, Reopen summary for
+the last closed and Older summaries for the others), Settings, which opens at
+once, and Help. On macOS the menus are in the
 menu bar at the top of the screen instead, and the top row starts at Load
 (src/menus.rs, src/platform/native_menu.rs): the MAGPIEdx menu has About
 MAGPIE, Check for updates…, Settings… (⌘,), the system's
 Services, Hide and Show All, and Quit MAGPIEdx; File has the Game menu's
 other items; Edit the system's Undo, Redo, Cut, Copy, Paste and
-Select All, for text boxes; View Zen mode (checked while on); Analyze,
-Search and Contribute what the top row's have; Window Minimize, Zoom and
+Select All, for text boxes; View Zen mode (checked while on) and Search…;
+Analyze what the top row's has; Window Minimize, Zoom and
 Bring All to Front; and Help Using MAGPIEdx
 and Keyboard shortcuts. Each item shows its shortcut, but for a key one of
 the system's items has (Zen mode's Ctrl+Shift+Z is Redo's ⇧⌘Z), and a
@@ -172,7 +172,7 @@ with a link to MAGPIE on GitHub.
 
 There are two tabs, each in a box of its own until dragged together:
 History, the game's moves and its analysis; and Engine, the analyses of the
-turn shown. Analyze… (in the bar at the history's foot) asks whose moves to
+turn shown. Analyze ▸ Analyze current game asks whose moves to
 analyze, both players' or one's, and analyzes each of their turns that has
 a recorded rack and no analysis kept, each at its own position, and the turns can be
 visited meanwhile. A turn's own sim, pre-endgame solve or endgame solve
@@ -305,15 +305,16 @@ Game tabs whose analyses stay in memory) keep their analyses in memory;
 the others' are read back from disk as their turns are shown, a sim's best
 30 plays and the move played.
 
-Analyze ▸ Analyze… (desktop) analyzes GCG files, or every GCG in a folder, one
+Analyze ▸ Analyze game(s)… (desktop) analyzes GCG files, or every GCG in a folder, one
 game at a time, as Analyze game does. Its dialog takes GCG files or a
 folder dropped on its drop zone or chosen from it, a path typed (Enter)
-or chosen with Choose a folder…, or All open games, which analyzes
-each tab's game as it is there, saved or not (a game against MAGPIE still
-being played, and a game with no moves, are left out), and lists the players the games name, with
+or chosen with Choose a folder…, and lists the players the games name, with
 how many games each is in: Both players of each game analyzes both; ticking
 names analyzes those players' moves only, one or several (both players of a
-game between two of them), skipping the games none of them is in. One
+game between two of them), skipping the games none of them is in. Analyze
+the game in each tab… asks the same of the games open in tabs, each as it is
+there, saved or not (a game against MAGPIE still being played, and a game with
+no moves, are left out). One
 game opens in a tab of its own; several open in a run's chip in the tab
 strip: its Σ Summary tab, a menu of its games (each with the win % it lost, or
 how it stands), and the one of its games shown, inside the chip. Each game's report goes beside its GCG, and a game whose
@@ -391,8 +392,12 @@ Summary tab isn't kept when the app closes; its games' tabs are.
 The Engine tab has a tab for each analysis (Moves, Sim, Infer, Threats,
 and Endgame or PEG), each with its own results and its most used settings;
 More opens the Settings window (the Settings button in the top row; MAGPIEdx ▸ Settings… in the menu bar on macOS), which
-has every setting, a section at a time, and a search box in its head that
-shows every setting, of every section, whose name or description has the
+has every setting, a section at a time. The settings most people never need
+to change are advanced (`advanced` in src/components/settings.rs;
+SETTINGS.md lists them): a section shows them with its Advanced switch on, for
+as long as the window is open, or always with Always show advanced settings at
+the window's top. A search box in its head
+shows every setting, of every section, advanced or not, whose name or description has the
 words typed (Esc clears it); its Export settings… saves them all to a
 file, and Import settings… takes them from one (on another computer, say), keeping
 this computer's own: the definitions fetched, the browser's word maps,
@@ -650,7 +655,7 @@ challenged off is also followed by a red ✕, with — for its score. A pass is 
 filled grey "pass" badge. A move with a note has a bubble beside it that shows the note when
 pointed at, and the two players can't share a name; the
 crossing arrows beside the rack (Ctrl+Shift+R) draw a random rack from the tiles not on the
-board (and with Settings ▸ Game setup ▸ Draw a random rack after each
+board (and with Settings ▸ Game ▸ Draw a random rack after each
 commit on, each commit draws the next player's, when the record has none:
 what they kept from their last move, when the record has the rack they
 played it from, and random tiles for the rest; neither draw takes the tiles
@@ -973,11 +978,11 @@ ABOx) aren't part of it. For any other lexicon the Defs badge imports a TSV of a
 definition a line, a tab between them, as a lexicon's definitions; then
 clicking a played tile outlines the words through it, across and down, and
 shows their definitions in a popover at that square, once the game is
-over, or during it too, as Settings ▸ Game setup ▸ Show definitions says
+over, or during it too, as Settings ▸ Game ▸ Show definitions says
 (or never). Escape or a click elsewhere closes it; the row's ⋯ forgets
 the definitions.
 
-On desktop, Contribute runs the command line's
+On desktop, Game ▸ Contribute… runs the command line's
 `contribute` in an engine process of its own (contribute.rs), so the app's
 engine, its analysis and a crash in either stay apart. It is given a
 contribute.txt in the app's folder, which holds the API key and the threads
@@ -990,7 +995,7 @@ time, which can take minutes over each, always has its current game recorded,
 so following shows that game at once, from its first move. Following uses the Live chip and its tab, as a
 woogles.io game does.
 
-Search (Ctrl+D) lists the words the letters typed (?
+Game ▸ Search… (Ctrl+D) lists the words the letters typed (?
 or . a blank) spell in the game's lexicon, or another picked beside the
 box, in alphabetical order: Anagrams with every letter, or Subanagrams with
 two or more (a group a length, longest first); No words found when there

@@ -19,7 +19,13 @@ pub enum Command {
     SaveAs,
     Share,
     Contribute,
+    /// Games chosen as files, or a folder of them.
     Analyze,
+    /// The games open in tabs, all of them.
+    AnalyzeTabs,
+    /// The game shown: both players' moves, or those of the player in a
+    /// seat.
+    AnalyzeGame(Option<usize>),
     ReopenSummary(RunId),
     Words,
     /// Zen mode on, or off again.
@@ -37,9 +43,10 @@ pub enum Command {
 }
 
 const REOPEN_SUMMARY: &str = "reopenSummary:";
+const ANALYZE_GAME: &str = "analyzeGame:";
 
 /// The commands with no data, by the id a native item has.
-const COMMAND_IDS: [(Command, &str); 20] = [
+const COMMAND_IDS: [(Command, &str); 21] = [
     (Command::NewGame, "newGame"),
     (Command::NewGameTab, "newGameTab"),
     (Command::OpenGcg, "openGcg"),
@@ -50,6 +57,7 @@ const COMMAND_IDS: [(Command, &str); 20] = [
     (Command::Share, "share"),
     (Command::Contribute, "contribute"),
     (Command::Analyze, "analyze"),
+    (Command::AnalyzeTabs, "analyzeTabs"),
     (Command::Words, "words"),
     (Command::Zen, "zen"),
     (Command::CheckForUpdates, "checkForUpdates"),
@@ -67,6 +75,8 @@ impl Command {
     pub fn id(self) -> String {
         match self {
             Command::ReopenSummary(run) => format!("{REOPEN_SUMMARY}{run}"),
+            Command::AnalyzeGame(None) => format!("{ANALYZE_GAME}both"),
+            Command::AnalyzeGame(Some(seat)) => format!("{ANALYZE_GAME}{seat}"),
             command => COMMAND_IDS
                 .iter()
                 .find(|(each, _)| *each == command)
@@ -79,6 +89,16 @@ impl Command {
     pub fn from_id(id: &str) -> Option<Command> {
         if let Some(run) = id.strip_prefix(REOPEN_SUMMARY) {
             return run.parse().ok().map(Command::ReopenSummary);
+        }
+        if let Some(whose) = id.strip_prefix(ANALYZE_GAME) {
+            return if whose == "both" {
+                Some(Command::AnalyzeGame(None))
+            } else {
+                whose
+                    .parse()
+                    .ok()
+                    .map(|seat| Command::AnalyzeGame(Some(seat)))
+            };
         }
         COMMAND_IDS
             .iter()
@@ -103,6 +123,14 @@ impl AppState {
             Command::Share => show(Dialog::Share),
             Command::Contribute => show(Dialog::Contribute),
             Command::Analyze => self.analyze_folder(),
+            Command::AnalyzeTabs => self.analyze_open_games(),
+            Command::AnalyzeGame(seat) => {
+                let mut settings = self.settings;
+                settings.write().analysis_player = seat;
+                // Its progress, and the grades as they come, are there.
+                self.select_tab(crate::state::Tab::History);
+                self.analyze_game();
+            }
             Command::ReopenSummary(run) => self.reopen_summary(Some(run)),
             Command::Words => show(Dialog::Words),
             Command::Zen => {
@@ -200,9 +228,8 @@ fn system_key(settings: &crate::state::Settings, key: &str) -> Option<String> {
     (!settings.keymap().contains_key(key)).then(|| key.to_string())
 }
 
-/// The menu bar's menus: the app menu, File, Edit, View, Analyze,
-/// Search, Contribute, Window and Help,
-/// with every item of the window's own menus (components/toolbar.rs), the
+/// The menu bar's menus: the app menu, File, Edit, View, Analyze, Window
+/// and Help, with every item of the window's own menus (components/toolbar.rs), the
 /// same labels and keys, and enabled as they are. An item shows no key
 /// that one of the system's items has (Zen mode's Ctrl+Shift+Z, Redo's
 /// ⇧⌘Z): the menu bar shows one item a key. The shortcut still acts, from
@@ -323,59 +350,72 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
         ),
         item(Command::Share, trc!("macOS menu bar", "Share…"), None, true),
     ]);
-    // Analyze, Search and Contribute as the window has them, each a menu:
-    // the menu bar has no buttons.
+    if crate::platform::CONTRIBUTE {
+        file.push(NativeEntry::Separator);
+        file.push(item(
+            Command::Contribute,
+            trc!("macOS menu bar", "Contribute…"),
+            None,
+            true,
+        ));
+    }
     let mut analyze = Vec::new();
     if !crate::platform::WEB {
         analyze.push(item(
             Command::Analyze,
-            trc!("macOS menu bar", "Analyze…"),
+            trc!("macOS menu bar", "Analyze game(s)…"),
             None,
             true,
         ));
-        // The Summary tab closed last, and the others in a list of their
-        // own, as in the window's menu.
-        let closed = state.closed_runs();
-        if let Some((run, folder)) = closed.first() {
-            analyze.push(item(
-                Command::ReopenSummary(*run),
-                &trc!("macOS menu bar", "Reopen summary: {folder}", folder),
-                key("reopenSummary"),
-                true,
-            ));
-        }
-        if closed.len() > 1 {
-            analyze.push(NativeEntry::Sub {
-                label: trc!("macOS menu bar", "Older summaries").into(),
-                entries: closed
-                    .iter()
-                    .skip(1)
-                    .map(|(run, folder)| {
-                        item(
-                            Command::ReopenSummary(*run),
-                            &trc!("macOS menu bar", "Reopen summary: {folder}", folder),
-                            None,
-                            true,
-                        )
-                    })
-                    .collect(),
-            });
-        }
     }
-    let search = vec![item(
-        Command::Words,
-        trc!("macOS menu bar", "Search…"),
-        key("words"),
-        true,
-    )];
-    let mut contribute = Vec::new();
-    if crate::platform::CONTRIBUTE {
-        contribute.push(item(
-            Command::Contribute,
-            trc!("macOS menu bar", "Contribute to birdtest…"),
-            None,
+    analyze.push(item(
+        Command::AnalyzeTabs,
+        trc!("macOS menu bar", "Analyze the game in each tab…"),
+        None,
+        state.has_open_games(),
+    ));
+    analyze.push(NativeEntry::Sub {
+        label: trc!("macOS menu bar", "Analyze current game").into(),
+        entries: state
+            .analysis_choices()
+            .into_iter()
+            .map(|(seat, label)| {
+                item(
+                    Command::AnalyzeGame(seat),
+                    &label,
+                    key("analyzeGame").filter(|_| settings.analysis_player == seat),
+                    state.can_analyze_game(),
+                )
+            })
+            .collect(),
+    });
+    // The Summary tab closed last, and the others in a list of their own,
+    // as in the window's menu.
+    let closed = state.closed_runs();
+    if let Some((run, folder)) = closed.first() {
+        analyze.push(item(
+            Command::ReopenSummary(*run),
+            &trc!("macOS menu bar", "Reopen summary: {folder}", folder),
+            key("reopenSummary"),
             true,
         ));
+    }
+    if closed.len() > 1 {
+        analyze.push(NativeEntry::Sub {
+            label: trc!("macOS menu bar", "Older summaries").into(),
+            entries: closed
+                .iter()
+                .skip(1)
+                .map(|(run, folder)| {
+                    item(
+                        Command::ReopenSummary(*run),
+                        &trc!("macOS menu bar", "Reopen summary: {folder}", folder),
+                        None,
+                        true,
+                    )
+                })
+                .collect(),
+        });
     }
 
     let edit = [
@@ -396,13 +436,21 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
     })
     .collect();
 
-    let view = vec![NativeEntry::Item {
-        id: Command::Zen.id(),
-        label: trc!("macOS menu bar", "Zen mode").into(),
-        key: key("zen"),
-        enabled: true,
-        checked: Some(settings.zen),
-    }];
+    let view = vec![
+        NativeEntry::Item {
+            id: Command::Zen.id(),
+            label: trc!("macOS menu bar", "Zen mode").into(),
+            key: key("zen"),
+            enabled: true,
+            checked: Some(settings.zen),
+        },
+        item(
+            Command::Words,
+            trc!("macOS menu bar", "Search…"),
+            key("words"),
+            true,
+        ),
+    ];
 
     // ⌘M is the system's Minimize unless a shortcut has it (Ctrl+M, if Sim
     // is given it; by default it is ⌃M).
@@ -459,16 +507,6 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
             title: trc!("macOS menu bar", "Analyze"),
             role: MenuRole::Plain,
             entries: analyze,
-        },
-        NativeMenu {
-            title: trc!("macOS menu bar", "Search"),
-            role: MenuRole::Plain,
-            entries: search,
-        },
-        NativeMenu {
-            title: trc!("macOS menu bar", "Contribute"),
-            role: MenuRole::Plain,
-            entries: contribute,
         },
         NativeMenu {
             title: trc!("macOS menu bar", "Window"),
@@ -561,6 +599,10 @@ mod tests {
         }
         let reopen = Command::ReopenSummary(12);
         assert_eq!(Command::from_id(&reopen.id()), Some(reopen));
+        for seat in [None, Some(0), Some(1)] {
+            let analyze = Command::AnalyzeGame(seat);
+            assert_eq!(Command::from_id(&analyze.id()), Some(analyze));
+        }
         assert_eq!(Command::from_id("nothing"), None);
     }
 

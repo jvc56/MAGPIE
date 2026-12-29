@@ -29,9 +29,10 @@ unten; die App lässt die des anderen Systems weg (components/guide.rs).
 Die Menüs sind in der Menüleiste oben am Bildschirm. Das Menü **MAGPIEdx**
 enthält Über MAGPIE, Nach Updates suchen …, Einstellungen … und MAGPIEdx
 beenden; **Ablage** enthält Neue Partie …, GCG öffnen …, Woogles-Partie
-verfolgen …, GCG sichern und Teilen …; **Darstellung** enthält Zen-Modus;
-**Analysieren** enthält Analysieren … und Übersicht wieder öffnen; **Suche**
-und **Beitragen** öffnen, was sie benennen; **Hilfe** enthält
+verfolgen …, GCG sichern, Teilen … und Beitragen …; **Darstellung**
+enthält Zen-Modus und Suchen …; **Analysieren** enthält Partie(n)
+analysieren …, Partie in jedem Tab analysieren …, Aktuelle Partie
+analysieren und Übersicht wieder öffnen; **Hilfe** enthält
 MAGPIEdx verwenden und Tastaturkurzbefehle. **Einstellungen ▸
 Erscheinungsbild** bedeutet MAGPIEdx ▸ Einstellungen … und dann
 Erscheinungsbild.
@@ -283,8 +284,9 @@ Unter [Funktionen](#funktionen) steht, wie du jeden Tab liest.
    den Zügen, die diese Steine ergeben, und die Bewertung ist nicht
    aussagekräftig. Tippe für die Züge, die dir wichtig sind, das volle
    Bänkchen ein.
-2. Klicke auf **Analysieren…** in der Leiste unten im Verlauf (oder drücke
-   Ctrl+Shift+A) und wähle beide Spieler oder einen.
+2. Wähle **Analysieren ▸ Aktuelle Partie analysieren** und dann beide
+   Spieler oder einen. Ctrl+Shift+A analysiert sie für die zuletzt
+   gewählten.
 3. MAGPIEdx analysiert jeden Zug der Reihe nach: Simulationen, solange das
    Säckchen Steine hat, Vorendspiel-Lösungen gegen Ende und
    Endspiel-Lösungen, sobald das Säckchen leer ist. Währenddessen kannst du
@@ -311,11 +313,12 @@ wie die Bewertungen entschieden werden.
 
 ### Viele Partien analysieren (Desktop)
 
-1. Wähle oben **Analysieren**. (Auf einem Mac, oder wenn du schon eine
-   Übersicht geschlossen hast, ist es ein Menü: Wähle dort
-   **Analysieren…**.)
+1. Wähle **Analysieren ▸ Partie(n) analysieren…**. Für die Partien, die du
+   schon geöffnet hast, wähle
+   **Analysieren ▸ Partie in jedem Tab analysieren…** und mach bei Schritt 3
+   weiter.
 2. Leg GCG-Dateien oder einen Ordner auf der Ablagefläche ab, wähle einen
-   Ordner, tippe einen Pfad oder wähle **Alle offenen Partien**.
+   Ordner oder tippe einen Pfad.
 3. Wähle **Beide Spieler jeder Partie** oder hake die Namen eines oder
    mehrerer Spieler an, um nur deren Züge zu analysieren.
 4. Die Partien öffnen sich unter einem Chip des Durchlaufs in der Tableiste,
@@ -412,7 +415,7 @@ analysieren, während sie gespielt wird.
 [Birdtest](https://birdtest.org) erprobt Änderungen an MAGPIE, indem viele
 Computer Partien spielen und Stellungen analysieren. Deiner kann helfen:
 
-1. Wähle oben **Beitragen**.
+1. Wähle **Partie ▸ Beitragen…**.
 2. Füge deinen **API-Schlüssel** ein, wenn du ein birdtest-Konto hast und die
    Arbeit dir zugerechnet werden soll. Lass das Feld leer, um anonym
    beizutragen.
@@ -467,6 +470,10 @@ Beitragen neu.
   dem anderen. Das Suchfeld in der Kopfzeile findet jede Einstellung nach
   Name oder Beschreibung. **Einstellungen exportieren…** und
   **Einstellungen importieren…** übertragen deine Einstellungen auf einen anderen Computer.
+  Die Einstellungen, die die meisten nie ändern müssen, erscheinen, wenn du
+  neben dem Namen des Abschnitts **Erweitert** einschaltest; **Erweiterte
+  Einstellungen immer anzeigen**, ganz oben, lässt sie immer erscheinen. Das
+  Suchfeld findet sie in jedem Fall.
 - **Hilfe ▸ Tastenkürzel** (Ctrl+/) listet jedes Tastenkürzel auf und lässt
   dich sie ändern. Siehe [Tastenkürzel](#tastenkürzel).
 - **Einstellungen ▸ Erscheinungsbild** legt Design, Steine, Farben,
@@ -1025,7 +1032,7 @@ eine Wortliste aus einer Textdatei mit Wörtern.
 
 ### Suche
 
-Die **Suche** oben (Ctrl+D) listet die Anagramme der Buchstaben
+**Partie ▸ Suchen…** (Ctrl+D) listet die Anagramme der Buchstaben
 auf, die du tippst, in der Wortliste der Partie oder einer anderen, die du
 wählst. ? oder . steht für einen Blanko.
 

@@ -1019,7 +1019,35 @@ impl AppState {
         })
     }
 
-    /// Analyzes every turn of the players Settings ▸ Analysis picks with a
+    /// Whose moves Analyze ▸ Analyze current game can grade, with the
+    /// menu's name for each: both players', then each player's.
+    pub fn analysis_choices(&self) -> Vec<(Option<usize>, String)> {
+        let players = self
+            .record
+            .read()
+            .as_ref()
+            .map(|record| record.players.to_vec())
+            .unwrap_or_default();
+        std::iter::once((None, tr!("Both players").to_string()))
+            .chain(
+                players.into_iter().enumerate().map(|(seat, player)| {
+                    (Some(seat), tr!("{player}'s moves", player).to_string())
+                }),
+            )
+            .collect()
+    }
+
+    /// Whether the game shown can be analyzed now: it has a move with its
+    /// rack, it isn't being played, and nothing else has the engine.
+    pub fn can_analyze_game(&self) -> bool {
+        !self.playing_magpie()
+            && !self.engine_busy()
+            && self.record.read().as_ref().is_some_and(|record| {
+                (0..record.event_count()).any(|at| record.analyzed_move(at).is_some())
+            })
+    }
+
+    /// Analyzes every turn of the players the Analyze menu picked with a
     /// recorded move and rack that has no analysis kept, in order, each at
     /// its own position: the turn shown stays, and can change meanwhile.
     /// Each turn's grade shows as it is done.

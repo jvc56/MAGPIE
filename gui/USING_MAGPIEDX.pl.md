@@ -29,9 +29,9 @@ przeglądarce), jak poniżej; aplikacja pomija fragmenty drugiego systemu
 Menu znajdują się na pasku menu u góry ekranu. Menu **MAGPIEdx** zawiera O
 programie MAGPIE, Sprawdź uaktualnienia…, Ustawienia… i Zakończ MAGPIEdx;
 **Plik** zawiera Nowa partia…, Otwórz GCG…, Obserwuj partię z Woogles…,
-Zachowaj GCG i Udostępnij…; **Widok** zawiera Tryb zen; **Analizuj** zawiera
-Analizuj… i Otwórz ponownie podsumowanie; **Wyszukiwanie** i **Wspomóż**
-otwierają to, co nazywają; **Pomoc** zawiera Jak korzystać z MAGPIEdx i Skróty
+Zachowaj GCG, Udostępnij… i Wspomóż…; **Widok** zawiera Tryb zen i
+Wyszukaj…; **Analizuj** zawiera Analizuj partie…, Analizuj partię z każdej
+karty…, Analizuj bieżącą partię i Otwórz ponownie podsumowanie; **Pomoc** zawiera Jak korzystać z MAGPIEdx i Skróty
 klawiszowe. **Ustawienia ▸ Wygląd** oznacza MAGPIEdx ▸ Ustawienia…, a
 następnie Wygląd.
 <!--/mac-->
@@ -266,8 +266,8 @@ Zobacz [Funkcje](#funkcje), aby dowiedzieć się, jak czytać każdą kartę.
    gdy zatwierdzasz ruch bez wpisania stojaka), porównuje ruch tylko z
    ruchami, które dają te płytki, więc nota nic nie znaczy. Wpisz pełny
    stojak w kolejkach, na których Ci zależy.
-2. Kliknij **Analizuj…** na pasku u dołu Historii (lub naciśnij
-   Ctrl+Shift+A) i wybierz obu graczy albo jednego.
+2. Wybierz **Analizuj ▸ Analizuj bieżącą partię**, a potem obu graczy albo
+   jednego. Ctrl+Shift+A analizuje ją dla ostatnio wybranych.
 3. MAGPIEdx analizuje kolejki po kolei: symuluje, dopóki w worku są
    płytki, rozwiązuje przedkońcówki pod koniec, a końcówki, gdy worek jest
    pusty. W trakcie możesz przeglądać inne kolejki.
@@ -291,10 +291,11 @@ dowiedzieć się, jak ustalane są noty.
 
 ### Analizowanie wielu partii (na komputerze)
 
-1. Wybierz **Analizuj** u góry. (Na Macu albo po zamknięciu podsumowania
-   jest to menu: wybierz w nim **Analizuj…**.)
-2. Upuść pliki GCG lub folder na pole upuszczania, wybierz folder, wpisz
-   ścieżkę albo wybierz **Wszystkie otwarte partie**.
+1. Wybierz **Analizuj ▸ Analizuj partie…**. Dla partii, które masz już
+   otwarte, wybierz **Analizuj ▸ Analizuj partię z każdej karty…** i przejdź do
+   kroku 3.
+2. Upuść pliki GCG lub folder na pole upuszczania, wybierz folder albo
+   wpisz ścieżkę.
 3. Wybierz **Obaj gracze każdej partii** albo zaznacz imiona jednego lub
    kilku graczy, aby analizować tylko ich ruchy.
 4. Partie otwierają się pod plakietką przebiegu na pasku kart, z kartą
@@ -385,7 +386,7 @@ Obserwowaną partię możesz analizować w trakcie gry.
 [Birdtest](https://birdtest.org) wypróbowuje zmiany w MAGPIE, zlecając wielu
 komputerom rozgrywanie partii i analizowanie pozycji. Twój może pomóc:
 
-1. Wybierz **Wspomóż** u góry.
+1. Wybierz **Partia ▸ Wspomóż…**.
 2. Wklej swój **Klucz API**, jeśli masz konto birdtest i chcesz, aby praca
    była przypisana Tobie. Zostaw pole puste, aby pomagać anonimowo.
 3. Wybierz, ile **Wątków** mu dać. Bez wyboru używane są wszystkie wątki
@@ -438,6 +439,10 @@ pracę ponownie.
   sekcji naraz. Pole wyszukiwania w ich nagłówku znajduje dowolne
   ustawienie po nazwie lub opisie. **Eksportuj ustawienia…** i
   **Importuj ustawienia…** przenoszą Twoje ustawienia na inny komputer.
+  Ustawienia, których większość osób nigdy nie musi zmieniać, pojawiają się po
+  włączeniu **Zaawansowane** obok nazwy sekcji; **Zawsze pokazuj ustawienia
+  zaawansowane** u góry pozostawia je widoczne. Wyszukiwanie znajduje je tak
+  czy inaczej.
 - **Pomoc ▸ Skróty klawiszowe** (Ctrl+/) wyświetla wszystkie skróty i
   pozwala je zmieniać. Zobacz [Skróty klawiszowe](#skróty-klawiszowe).
 - **Ustawienia ▸ Wygląd** ustalają motyw, płytki, kolory, pola premiowe,
@@ -972,7 +977,7 @@ tekstowego ze słowami.
 
 ### Wyszukiwanie
 
-**Wyszukiwanie** u góry (Ctrl+D) wyświetla anagramy
+**Partia ▸ Wyszukaj…** (Ctrl+D) wyświetla anagramy
 wpisanych liter w słowniku partii lub w innym wybranym słowniku. Blank
 oznacz jako ? lub . (kropkę).
 

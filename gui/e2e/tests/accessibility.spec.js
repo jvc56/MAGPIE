@@ -38,7 +38,7 @@ test("the settings", async ({ page }) => {
 });
 
 test("the menus", async ({ page }) => {
-  for (const menu of ["Game", "Help"]) {
+  for (const menu of ["Game", "Analyze", "Help"]) {
     await page.getByRole("button", { name: menu, exact: true }).click();
     await expect(page.getByRole("menu")).toBeVisible();
     await expectNoAxeViolations(page, `the ${menu} menu`);
