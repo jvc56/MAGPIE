@@ -4,16 +4,13 @@ Every MAGPIE setting (`./bin/magpie help options`), and where the GUI has it:
 
 - **Settings**: the Settings window, which the Settings button in the top row opens (on macOS, MAGPIEdx ▸ Settings… in the menu bar, or ⌘,). Its sections are this page's: Appearance, the GUI's own, then each of MAGPIE's sections that has a setting in the GUI (PAT, Analyze's command-line options, Autoplay and Display have none). Every setting the GUI has is there.
 - **Advanced settings** show in their section with its **Advanced** switch on, or always with **Always show advanced settings** (off at first) at the top of the window; a search finds them either way. They are:
-  - Appearance: Label rows with letters and columns with numbers, Empty premium squares, the tiles' colors, Tile letters' size, Blanks on the rack, Blanks' letters, Blanks marked, Blank mark thickness, Colors, the text sizes of the score boxes, the notes and Search, the unseen tiles' minimum and maximum size, blanks first, font and bold, Column spacing, Report width.
   - Game: Pool shift.
-  - Lookup tables: Build word maps automatically.
-  - Move generation: Threats shown.
-  - Simulation: Iterations, Sim selected plays to, Minimum iterations per play, Cycle the bag, Sure-result margin, Blended utility's weights and scale, Count the inference in the time limit, Keep heat maps and their colors, Play out the game from an empty bag, Confidence of the ± margins, the order of the plays, Plies shown in the table, Plies' statistics.
+  - Lookup tables: Use word maps, Build word maps automatically.
+  - Simulation: Iterations, Sim selected plays to, Stop at confidence, Minimum iterations per play, Cycle the bag, Sure-result margin, Blended utility's weights and scale, Count the inference in the time limit, Keep heat maps and their colors, Play out the game from an empty bag, Show the ± margins, Confidence of the ± margins, the order of the plays, Plies shown in the table, Plies' statistics.
   - RLAMC: all of it.
-  - Inference: Equity margin, Carry over earlier plays, and the steering settings.
-  - Endgame and PEG: Line column; PEG's Endgame depth, Pessimistic opponent and Nested lookahead; Solver memory share.
+  - Inference: Infer with the belief network, Equity margin, Carry over earlier plays, and the steering settings.
+  - Endgame and PEG: Line column; PEG's Pessimistic opponent and Nested lookahead; Solver memory share.
   - Analysis: Solve pre-endgames up to, how endgames are graded, the three Reuse settings, the mistakes summary and the win % graphs; whether MAGPIE infers your rack and uses its belief network, its opening book and RLAMC.
-  - Streaming: the analysis file's timing and columns, the board image's look, and the results image's size, plays, ply info and lines.
   - Session: Game tabs whose analyses stay in memory, Redraw a running analysis, Compatible graphics.
 - **and the … tab**: the setting shows under the results of that tab of the Analysis panel (Moves, Sim, Infer, Threats, Endgame or PEG) as well, as one of the tab's most used; the tab's **More** opens the Settings window at its section. The Endgame tab shows when the bag is empty, the PEG tab otherwise. A tab runs its analysis when it is opened and the position allows it, once per turn; results kept for the turn show instead. Rerun in the Sim tab, and Run again in the other tabs, run it again. The Moves tab lists as many plays as Plays says, and has the move box and Add Move at its foot.
 - **Set by the GUI**: not shown; the GUI or its engine sets it the same way for every analysis.

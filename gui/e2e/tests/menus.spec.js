@@ -49,6 +49,15 @@ test("the advanced settings show with the switch, always, or in a search", async
   await advanced.click();
   await expect(pane.getByText("Cycle the bag:")).toHaveCount(0);
 
+  // One with nothing else, in a browser, says why it is empty.
+  await openSettings(page, "Lookup tables");
+  await expect(pane.getByText("Every setting here is advanced")).toBeVisible();
+  // Appearance has none.
+  await openSettings(page, "Appearance");
+  await expect(pane.getByText("Report width:")).toBeVisible();
+  await expect(advanced).toHaveCount(0);
+  await openSettings(page, "Simulation");
+
   await page.getByRole("searchbox", { name: "Search settings" }).fill("cycle the bag");
   await expect(pane.getByText("Cycle the bag:")).toBeVisible();
   await page.getByRole("searchbox", { name: "Search settings" }).fill("");

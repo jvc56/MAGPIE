@@ -240,10 +240,13 @@ impl SettingsSection {
     pub fn has_advanced(self) -> bool {
         !matches!(
             self,
-            SettingsSection::History
+            SettingsSection::Appearance
+                | SettingsSection::History
                 | SettingsSection::Zen
                 | SettingsSection::Lexicons
                 | SettingsSection::BoardLayouts
+                | SettingsSection::MoveGeneration
+                | SettingsSection::Annotation
                 | SettingsSection::Reset
         )
     }
