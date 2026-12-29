@@ -663,8 +663,8 @@ For most pre-endgames with 1 or 2 tiles in the bag, and a full solve with
 
 - Plays are grouped by how deep they've been solved and ranked by win %.
   Each shows its wins, ties and losses across the draws.
-- Click a play to see its draws, in the Endgame tab's columns: ✓ when the
-  draw's spread is exact or ≈ when it's an estimate, the tiles drawn, how
+- Click a play to see its draws, in the Endgame tab's columns: a filled W, T or
+  L (win, tie or loss) when the draw's spread is exact or ≈ when it's an estimate, the tiles drawn, how
   many of the possible draws go that way (W), the opponent's reply and its
   score when the solve found the best line, the final spread (or the
   result), the value (how much spread the draw's endgame gains or loses)
@@ -673,7 +673,7 @@ For most pre-endgames with 1 or 2 tiles in the bag, and a full solve with
   and value after each, as in the Endgame tab, and choose a move to see
   the board after it. A draw whose best line the solve didn't find is
   solved exactly when you open it, which takes a moment: its row then
-  shows the exact spread, the reply and a ✓.
+  shows the exact spread, the reply and a filled W, T or L.
 - While it runs, the **In progress** table shows what the solve is working
   on.
 
@@ -693,9 +693,10 @@ game.
 
 - Each line gives its first move's score, the **spread** at the end of the
   line and the **value** (the spread the player to move gains).
-- A turning ring before a play marks a line the search may still change, a
-  check means it is fully solved for that depth, and a hollow ring means the solve stopped before
-  finishing.
+- The letter before a play is its result for the player to move: W for a win,
+  T for a tie, L for a loss. Filled in, the line is fully solved for that
+  depth. In a ring, the search may still change it. A dotted ring means the
+  solve is paused, and a dotted square that it stopped before solving the line.
 - **Depth** shows how many moves deep the search has gone; it grows as the
   solve continues.
 - Click a play to open its line, one row a move, with the tiles left on the

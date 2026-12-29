@@ -745,7 +745,8 @@ est réalisable.
   classés par % de victoire. Chacun affiche ses victoires, nuls et défaites sur
   l'ensemble des pioches.
 - Cliquez sur un coup pour voir ses pioches, dans les colonnes de l'onglet Fin de
-  partie : ✓ quand l'écart de la pioche est exact ou ≈ quand c'est une estimation, les
+  partie : V, N ou D (victoire, nul ou défaite) sur fond plein quand l'écart de la
+  pioche est exact ou ≈ quand c'est une estimation, les
   lettres piochées, combien des pioches possibles vont dans ce sens (Pds), la
   réponse de l'adversaire et son score quand la résolution a trouvé la meilleure
   suite, l'écart final (ou le résultat), la valeur (combien d'écart la fin de
@@ -755,7 +756,8 @@ est réalisable.
   l'écart et la valeur après chacun, comme dans l'onglet Fin de partie, et
   choisissez un coup pour voir la grille après lui. Une pioche dont la résolution
   n'a pas trouvé la meilleure suite est résolue exactement quand vous l'ouvrez, ce
-  qui prend un instant : sa ligne affiche alors l'écart exact, la réponse et un ✓.
+  qui prend un instant : sa ligne affiche alors l'écart exact, la réponse et V, N ou D
+  sur fond plein.
 - Pendant la résolution, le tableau **En cours** montre ce sur quoi elle
   travaille.
 
@@ -776,10 +778,11 @@ jusqu'à la fin de la partie.
 
 - Chaque suite donne le score de son premier coup, l'**écart** à la fin de la
   suite et la **valeur** (l'écart que gagne le joueur dont c'est le tour).
-- Un anneau qui tourne avant un coup marque une suite que la recherche peut
-  encore changer, une coche signifie qu'elle est entièrement résolue pour cette
-  profondeur, et un anneau vide signifie que la résolution s'est arrêtée avant de
-  finir.
+- La lettre avant un coup est son résultat pour le joueur dont c'est le tour : V
+  pour une victoire, N pour un nul, D pour une défaite. Sur fond plein, la suite
+  est entièrement résolue pour cette profondeur. Dans un anneau, la recherche peut
+  encore la changer. Un anneau en pointillé signifie que la résolution est en
+  pause, et un carré en pointillé qu'elle s'est arrêtée avant de résoudre la suite.
 - **Profondeur** indique sur combien de coups la recherche est allée ; elle
   augmente à mesure que la résolution se poursuit.
 - Cliquez sur un coup pour ouvrir sa suite, un coup par ligne, avec les lettres

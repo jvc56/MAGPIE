@@ -726,7 +726,8 @@ końcówkami na 3 półruchy.
   według szansy na wygraną. Każdy pokazuje swoje wygrane, remisy i
   przegrane we wszystkich dobraniach.
 - Kliknij ruch, aby zobaczyć jego dobrania, w kolumnach karty Końcówka:
-  ✓, gdy różnica punktów dla dobrania jest dokładna, lub ≈, gdy jest
+  W, R lub P (wygrana, remis lub przegrana) na pełnym tle, gdy różnica
+  punktów dla dobrania jest dokładna, lub ≈, gdy jest
   szacunkiem, dobrane płytki, ile możliwych dobrań prowadzi w ten sposób
   (W), odpowiedź przeciwnika i jej punkty, gdy rozwiązanie znalazło
   najlepszy wariant, końcową różnicę punktów (lub wynik), wartość (ile
@@ -737,7 +738,8 @@ końcówkami na 3 półruchy.
   Końcówka, i wybierz ruch, aby zobaczyć planszę po nim. Dobranie, dla
   którego rozwiązanie nie znalazło najlepszego wariantu, jest
   rozwiązywane dokładnie po otwarciu, co chwilę trwa: jego wiersz
-  pokazuje wtedy dokładną różnicę punktów, odpowiedź i ✓.
+  pokazuje wtedy dokładną różnicę punktów, odpowiedź
+  i W, R lub P na pełnym tle.
 - W trakcie działania tabela **W toku** pokazuje, nad czym pracuje
   rozwiązywanie.
 
@@ -760,10 +762,11 @@ partii.
 - Każdy wariant podaje punkty pierwszego ruchu, **różnicę punktów** na
   końcu wariantu i **wartość** (różnicę punktów, którą zyskuje gracz na
   ruchu).
-- Obracający się pierścień przed ruchem oznacza wariant, który
-  wyszukiwanie może jeszcze zmienić, ptaszek oznacza, że jest w pełni
-  rozwiązany dla tej głębokości, a pusty pierścień, że rozwiązywanie
-  zatrzymało się przed końcem.
+- Litera przed ruchem to jego wynik dla gracza na ruchu: W to wygrana,
+  R to remis, P to przegrana. Na pełnym tle wariant jest w pełni rozwiązany
+  dla tej głębokości. W pierścieniu wyszukiwanie może go jeszcze zmienić.
+  Kropkowany pierścień oznacza, że rozwiązywanie jest wstrzymane, a
+  kropkowany kwadrat, że zatrzymało się przed rozwiązaniem wariantu.
 - **Głębokość** pokazuje, na ile ruchów w głąb sięga wyszukiwanie; rośnie
   w miarę rozwiązywania.
 - Kliknij ruch, aby otworzyć jego wariant, po jednym ruchu w wierszu, z
