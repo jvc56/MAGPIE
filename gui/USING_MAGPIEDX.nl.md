@@ -755,7 +755,8 @@ haalbaar.
   winkans. Elke zet toont zijn overwinningen, gelijke spelen en
   nederlagen over de trekkingen.
 - Klik op een zet om de trekkingen te zien, in de kolommen van het
-  tabblad Eindspel: ✓ als het puntenverschil van de trekking exact is of
+  tabblad Eindspel: een ingevulde W, G of V (winst, gelijkspel of
+  verlies) als het puntenverschil van de trekking exact is of
   ≈ als het een schatting is, de getrokken letters, hoeveel van de
   mogelijke trekkingen zo uitvallen (G), het antwoord van de tegenstander
   en de score ervan als de oplossing de beste variant heeft gevonden, het
@@ -767,7 +768,7 @@ haalbaar.
   tabblad Eindspel, en kies een zet om het bord daarna te zien. Een
   trekking waarvan de oplossing de beste variant niet heeft gevonden,
   wordt exact opgelost als je hem opent, wat even duurt: de rij toont dan
-  het exacte puntenverschil, het antwoord en een ✓.
+  het exacte puntenverschil, het antwoord en een ingevulde W, G of V.
 - Zolang het draait, toont de tabel **In uitvoering** waar de oplossing
   mee bezig is.
 
@@ -789,10 +790,11 @@ het einde van de partij.
 - Elke variant geeft de score van de eerste zet, het **puntenverschil**
   aan het einde van de variant en de **waarde** (het puntenverschil dat de
   speler aan de beurt wint).
-- Een draaiende ring voor een zet markeert een variant die de zoektocht
-  nog kan veranderen, een vinkje betekent dat hij voor die diepte volledig
-  is opgelost, en een open ring betekent dat de oplossing stopte voordat
-  ze klaar was.
+- De letter voor een zet is de uitslag voor de speler aan de beurt: W voor
+  winst, G voor gelijkspel, V voor verlies. Ingevuld is de variant voor die
+  diepte volledig opgelost. In een ring kan de zoektocht hem nog
+  veranderen. Een gestippelde ring betekent dat de oplossing is gepauzeerd,
+  en een gestippeld vierkant dat ze stopte voordat de variant was opgelost.
 - **Diepte** toont hoeveel zetten diep de zoektocht is gegaan; die groeit
   naarmate de oplossing doorgaat.
 - Klik op een zet om de variant te openen, een rij per zet, met de letters

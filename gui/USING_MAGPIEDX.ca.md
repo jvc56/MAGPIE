@@ -764,7 +764,8 @@ de prefinals amb 1 o 2 fitxes al sac, i en algunes altres situacions.
   s'ordenen per % de victòria. Cadascuna mostra les seves victòries,
   empats i derrotes en totes les robades.
 - Fes clic a una jugada per veure'n les robades, amb les columnes de la
-  pestanya Final: ✓ quan la diferència de la robada és exacta o ≈ quan
+  pestanya Final: V, E o D (victòria, empat o derrota) sobre fons ple quan
+  la diferència de la robada és exacta o ≈ quan
   és una estimació, les fitxes robades, quantes de les robades possibles
   van per aquest camí (P), la resposta del contrincant i la seva
   puntuació quan la resolució ha trobat la millor línia, la diferència
@@ -776,7 +777,7 @@ de prefinals amb 1 o 2 fitxes al sac, i en algunes altres situacions.
   d'aquella jugada. Una robada la millor línia de la qual la resolució
   no ha trobat es resol exactament quan l'obres, cosa que triga una
   estona: llavors la seva fila mostra la diferència exacta, la resposta
-  i un ✓.
+  i V, E o D sobre fons ple.
 - Mentre s'executa, la taula **En curs** mostra en què està treballant
   la resolució.
 
@@ -798,10 +799,12 @@ fins al final de la partida.
 - Cada línia dona la puntuació de la seva primera jugada, la
   **diferència** al final de la línia i el **valor** (la diferència que
   guanya el jugador que té el torn).
-- Un anell que gira davant d'una jugada marca una línia que la cerca
-  encara pot canviar, una marca de verificació vol dir que està
-  completament resolta per a aquella profunditat, i un anell buit vol dir
-  que la resolució s'ha aturat abans d'acabar.
+- La lletra davant d'una jugada és el seu resultat per al jugador que té
+  el torn: V de victòria, E d'empat, D de derrota. Sobre fons ple, la línia
+  està completament resolta per a aquella profunditat. Dins d'un anell, la
+  cerca encara la pot canviar. Un anell de punts vol dir que la resolució
+  està en pausa, i un quadrat de punts que s'ha aturat abans de resoldre la
+  línia.
 - **Profunditat** mostra fins a quantes jugades de profunditat ha arribat
   la cerca; augmenta a mesura que la resolució continua.
 - Fes clic a una jugada per obrir-ne la línia, una fila per jugada, amb

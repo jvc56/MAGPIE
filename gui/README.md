@@ -678,10 +678,12 @@ LAMC by itself. [SETTINGS.md](SETTINGS.md) lists every MAGPIE setting and where 
 has it.
 
 The Endgame tab lists as many lines as Lines shown asks for, while the
-solver runs as well as once it is done. Before each play a turning ring
-marks a line the search may still change (still while the solve is
-paused), a check a solved one, and a hollow ring one the solve stopped
-before solving; a dot between it and the play marks the move played. Each
+solver runs as well as once it is done. Before each play is
+its result for the player to move, W, T or L in the color of a win, tie or
+loss: in a part-lit ring while the search may still change it, in a dotted
+ring while the solve is paused, in a dotted square when the solve stopped
+before solving it, and filled in once solved (to the end of the game or to
+the depth limit); a dot between it and the play marks the move played. Each
 line gives its first move's score, the spread at the end of the line and
 the value (the spread the player to move gains), both for the player to
 move; the depth of the search that valued it, which grows as the search
@@ -746,7 +748,7 @@ for and its draws done. Plays solved at once have a row each, longest
 first: the draws done, the time, and the draw being solved with its depth
 and first plays searched. Choosing
 a PEG play opens its draws under it, and choosing it again closes them,
-in the Endgame tab's columns: ✓ where the draw's spread is exact (its
+in the Endgame tab's columns: a filled W, T or L where the draw's spread is exact (its
 endgame solved to the game's end) and ≈ where it is not (searched only a
 few moves deep, or solved out of time), the tiles drawn (/ between draws,
 letters together drawn in any order), W, how many of the possible draws

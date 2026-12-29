@@ -6,6 +6,7 @@
 //! looked only for wins, or searched only a few moves deep) is solved exactly
 //! when opened, from its own endgame (`Engine::solve_line`).
 
+use crate::components::solve_mark::{result_letters, SolveMark, SolveState};
 use crate::state::{AppState, PegLinePreview};
 use dioxus::prelude::*;
 use magpie_client::types::{PegOutcome, PegOutcomes};
@@ -802,6 +803,7 @@ pub fn PegOutcomesView(
     } else {
         tr!("Spread: the final spread for the player to move").to_string()
     };
+    let [win_letter, tie_letter, loss_letter] = result_letters();
     // The depth of the solve's own endgames: to the game's end, or so many
     // moves.
     let solve_depth = if deep {
@@ -815,7 +817,7 @@ pub fn PegOutcomesView(
             table { "aria-label": trc!("noun", "Draws"),
                 thead {
                     tr {
-                        th { class: "col-status", "aria-label": tr!("Exact"), title: tr!("✓: the spread is exact, from an endgame searched to the game's end. ≈: it is from endgames that stop short of the end, or from a search that ran out of time") }
+                        th { class: "col-status", "aria-label": tr!("Exact"), title: tr!("{win}, {tie} or {loss}: a win, tie or loss for the player to move whose spread is exact, from an endgame searched to the game's end. ≈: the spread is from endgames that stop short of the end, or from a search that ran out of time", win = win_letter, tie = tie_letter, loss = loss_letter) }
                         th { title: tr!("The tiles drawn, in order. Click a draw for its line"), {trc!("noun", "Draw")} }
                         // i18n: W: Weight, how many of the possible draws go this way; at most ~2 characters.
                         th { class: "num", title: tr!("Weight: how many of the possible draws go this way"), {trc!("column heading", "W")} }
@@ -888,7 +890,7 @@ pub fn PegOutcomesView(
                             };
                             let exact_spread = solved_spread.is_some() || (row.exact && row.deep);
                             let (status, status_title) = if exact_spread {
-                                ("✓", tr!("Exact: from an endgame searched to the game's end"))
+                                ("", tr!("Exact: from an endgame searched to the game's end"))
                             } else if row.exact || solved.is_some() {
                                 ("≈", tr!("Not exact: from endgames that stop short of the game's end, or a search that ran out of time"))
                             } else {
@@ -967,7 +969,13 @@ pub fn PegOutcomesView(
                                             toggle();
                                         }
                                     },
-                                    td { class: if exact_spread { "col-status solved-mark" } else { "col-status muted" }, title: "{status_title}", "{status}" }
+                                    td { class: "col-status muted", title: "{status_title}",
+                                        if exact_spread {
+                                            SolveMark { spread: shown_margin, state: SolveState::Solved, about: status_title }
+                                        } else {
+                                            "{status}"
+                                        }
+                                    }
                                     td { class: "mono", title: tr!("The tiles drawn, in order: / separates the draws, and letters together are drawn in any order"),
                                         if row.sequence.is_empty() { "—" } else { "{row.sequence}" }
                                     }

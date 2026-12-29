@@ -15,6 +15,7 @@ pub mod player_report;
 pub mod rack;
 pub mod settings;
 pub mod side;
+pub mod solve_mark;
 pub mod summary;
 pub mod toolbar;
 pub mod zen;

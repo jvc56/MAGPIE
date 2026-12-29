@@ -770,7 +770,8 @@ Zügen machbar.
   Gewinnchance geordnet. Jeder zeigt seine Siege, Unentschieden und
   Niederlagen über die Ziehungen.
 - Klicke auf einen Zug, um seine Ziehungen zu sehen, in den Spalten des Tabs
-  Endspiel: ✓, wenn die Differenz der Ziehung exakt ist, oder ≈, wenn sie
+  Endspiel: ein ausgefülltes S, U oder N (Sieg, Unentschieden oder
+  Niederlage), wenn die Differenz der Ziehung exakt ist, oder ≈, wenn sie
   eine Schätzung ist, die gezogenen Steine, wie viele der möglichen
   Ziehungen so verlaufen (Anz), die Antwort des Gegners und ihre Punkte,
   wenn die Lösung die beste Zugfolge gefunden hat, die Enddifferenz (oder
@@ -781,7 +782,7 @@ Zügen machbar.
   einen Zug, um das Brett danach zu sehen. Eine Ziehung, deren beste
   Zugfolge die Lösung nicht gefunden hat, wird beim Öffnen exakt gelöst, was
   einen Moment dauert: Ihre Zeile zeigt dann die exakte Differenz, die
-  Antwort und ein ✓.
+  Antwort und ein ausgefülltes S, U oder N.
 - Während sie läuft, zeigt die Tabelle **In Arbeit**, woran die Lösung
   gerade arbeitet.
 
@@ -804,10 +805,11 @@ Partie.
 - Jede Zugfolge nennt die Punkte ihres ersten Zugs, die **Differenz** am
   Ende der Zugfolge und den **Wert** (die Differenz, die der Spieler am Zug
   gewinnt).
-- Ein sich drehender Ring vor einem Zug markiert eine Zugfolge, die die
-  Suche noch ändern kann, ein Häkchen bedeutet, dass sie für diese Tiefe
-  vollständig gelöst ist, und ein leerer Ring, dass das Lösen vorher
-  aufgehört hat.
+- Der Buchstabe vor einem Zug ist sein Ergebnis für den Spieler am Zug: S für
+  Sieg, U für Unentschieden, N für Niederlage. Ausgefüllt ist die Zugfolge für
+  diese Tiefe vollständig gelöst. In einem Ring kann die Suche sie noch ändern.
+  Ein gepunkteter Ring bedeutet, dass das Lösen angehalten ist, ein gepunktetes
+  Quadrat, dass es aufgehört hat, bevor die Zugfolge gelöst war.
 - **Tiefe** zeigt, wie viele Züge tief die Suche gegangen ist; sie wächst,
   während das Lösen weiterläuft.
 - Klicke auf einen Zug, um seine Zugfolge zu öffnen, ein Zug pro Zeile, mit

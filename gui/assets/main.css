@@ -5428,33 +5428,56 @@ pre.log {
   text-align: center;
 }
 
-/* A line's state, before its play: a turning ring while it may still
-   change (still while the solve is paused), a check once solved, and a
-   hollow ring when the solve stopped before solving it. */
-.choices .solving {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border: 1.5px solid var(--border);
-  border-top-color: var(--accent);
+/* An endgame line's result for the player to move, W, T or L, with how its
+   solve stands around it (solve_mark.rs): a part-lit ring while the search
+   may still change it (still, as everything here is: see .meter-fill), a
+   dotted ring while the solve is paused, a dotted square when it stopped
+   before solving the line, and filled in once solved. */
+.solve-mark {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  position: relative;
+  top: -1px;
+  margin: -2px 0;
+  border: 1.5px solid transparent;
+  border-radius: 5px;
+  font: 700 11.5px/1 var(--sans);
+  vertical-align: middle;
+}
+
+.solve-mark.win { --result: var(--win); }
+.solve-mark.tie { --result: var(--phony); }
+.solve-mark.loss { --result: var(--loss); }
+
+.solve-mark.solving,
+.solve-mark.paused,
+.solve-mark.stopped {
+  color: var(--result);
+}
+
+.solve-mark.solving {
+  border-color: color-mix(in srgb, var(--result) 30%, transparent);
+  border-top-color: var(--result);
+  border-right-color: var(--result);
   border-radius: 50%;
-  vertical-align: -1px;
 }
 
-.choices .solving.paused {
-  border-top-color: var(--muted);
+.solve-mark.paused {
+  border: 1.5px dotted var(--result);
+  border-radius: 50%;
 }
 
-.choices .solved-mark {
-  color: var(--win);
-  font-size: 12px;
+.solve-mark.stopped {
+  border: 1.5px dotted var(--result);
 }
 
-.choices .unsolved-mark {
-  color: var(--muted);
-  font-size: 11px;
+.solve-mark.solved {
+  background: var(--result);
+  color: var(--accent-text);
 }
-
 
 /* An endgame line's moves after its first, a row each under its play. */
 .choices tbody tr.step-row {

@@ -145,16 +145,16 @@ msgctxt "column heading"
 msgid "Score"
 msgstr "Punts"
 
-#: src/annotation.rs:620 src/components/choices.rs:894 src/components/choices.rs:1109 src/components/settings.rs:3468 src/output_format.rs:284 src/win_graph.rs:587 src/win_graph.rs:653
+#: src/annotation.rs:620 src/components/choices.rs:896 src/components/choices.rs:1111 src/components/settings.rs:3468 src/output_format.rs:284 src/win_graph.rs:587 src/win_graph.rs:653
 msgid "Win %"
 msgstr "% de victòria"
 
-#: src/annotation.rs:621 src/components/choices.rs:440 src/components/settings.rs:645 src/components/settings.rs:3469 src/output_format.rs:307 src/play_columns.rs:127
+#: src/annotation.rs:621 src/components/choices.rs:442 src/components/settings.rs:645 src/components/settings.rs:3469 src/output_format.rs:307 src/play_columns.rs:127
 msgid "Equity"
 msgstr "Valoració"
 
 #. Spread: the difference between the players' scores.
-#: src/annotation.rs:622 src/components/choices.rs:896 src/components/choices.rs:909 src/components/peg_outcomes.rs:824 src/components/peg_progress.rs:66 src/output_format.rs:290
+#: src/annotation.rs:622 src/components/choices.rs:898 src/components/choices.rs:911 src/components/peg_outcomes.rs:826 src/components/peg_progress.rs:66 src/output_format.rs:290
 msgid "Spread"
 msgstr "Diferència"
 
@@ -165,18 +165,18 @@ msgstr "Iteracions"
 
 # check: W–T–L as V–E–D (victòries, empats, derrotes)
 #. W–T–L: the draw orders won, tied and lost; keep it about this short.
-#: src/annotation.rs:640 src/components/choices.rs:899
+#: src/annotation.rs:640 src/components/choices.rs:901
 msgctxt "column heading"
 msgid "W–T–L"
 msgstr "V–E–D"
 
 #. a bingo: a play of all seven tiles of a rack.
-#: src/annotation.rs:712 src/components/choices.rs:1407
+#: src/annotation.rs:712 src/components/choices.rs:1409
 msgid "Bingo"
 msgstr "Scrabble"
 
 #. an endgame's line of play: the best replies after the play.
-#: src/annotation.rs:741 src/components/choices.rs:914
+#: src/annotation.rs:741 src/components/choices.rs:916
 msgctxt "line of play"
 msgid "Line"
 msgstr "Línia"
@@ -596,7 +596,7 @@ msgstr "Bonificació per impugnació de {total}: fes clic per treure-la"
 msgid "Take off the challenge bonus of {total}"
 msgstr "Treu la bonificació per impugnació de {total}"
 
-#: src/bonus.rs:671 src/bonus.rs:672 src/components/choices.rs:1984 src/components/settings.rs:1791
+#: src/bonus.rs:671 src/bonus.rs:672 src/components/choices.rs:1986 src/components/settings.rs:1791
 msgid "Challenge bonus"
 msgstr "Bonificació per impugnació"
 
@@ -806,7 +806,7 @@ msgstr "MAGPIE està triant la jugada; l'anàlisi espera fins que hagi jugat."
 msgid "{tab} waits while {other} is running."
 msgstr "{tab} espera mentre s'executa {other}."
 
-#: src/components/analysis.rs:383 src/components/choices.rs:1481
+#: src/components/analysis.rs:383 src/components/choices.rs:1483
 msgctxt "verb"
 msgid "Sim"
 msgstr "Simula"
@@ -1031,7 +1031,7 @@ msgstr "Desfés"
 msgid "Make every square plain"
 msgstr "Fes normals totes les caselles"
 
-#: src/components/board_layouts.rs:250 src/components/choices.rs:851 src/components/choices.rs:1518
+#: src/components/board_layouts.rs:250 src/components/choices.rs:853 src/components/choices.rs:1520
 msgctxt "verb"
 msgid "Clear"
 msgstr "Esborra"
@@ -1110,1004 +1110,1000 @@ msgstr "Estàs jugant contra MAGPIE a {name}: desa'n els canvis amb un altre nom
 msgid "A game open in a tab is on {name}: saved changes show on its board, and its next move is scored by them."
 msgstr "Una partida oberta en una pestanya és a {name}: els canvis desats es veuen al seu tauler, i la jugada següent es puntua amb ells."
 
-#: src/components/choices.rs:49
+#: src/components/choices.rs:50
 msgid "The best so far, at depth {depth}; it may change as the search goes deeper"
 msgstr "La millor fins ara, a profunditat {depth}; pot canviar a mesura que la cerca s'aprofundeixi"
 
-#: src/components/choices.rs:54
+#: src/components/choices.rs:55
 msgid "The best so far; it may change as the search goes deeper"
 msgstr "La millor fins ara; pot canviar a mesura que la cerca s'aprofundeixi"
 
 #. an endgame solve's progress: of the lines listed, how many are solved.
-#: src/components/choices.rs:93
+#: src/components/choices.rs:95
 msgid "{solved} of {n} line solved"
 msgid_plural "{solved} of {n} lines solved"
 msgstr[0] "{solved} de {n} línia resolta"
 msgstr[1] "{solved} de {n} línies resoltes"
 
 #. an endgame solve, after solving the best lines, checks that no other play beats them.
-#: src/components/choices.rs:101
+#: src/components/choices.rs:103
 msgid "checking that no other play beats these"
 msgstr "comprovant que cap altra jugada no superi aquestes"
 
 #. what the move filter's box takes; keep the examples in brackets as they are: {square} is a square, as "8D"; {both} a square and a word's start, as "4K OY".
-#: src/components/choices.rs:207
+#: src/components/choices.rs:209
 msgid "A square ({square}), a word's start (ZO), both ({both}), a minus for exchanges and passes (- OO), or how many (5)"
 msgstr "Una casella ({square}), l'inici d'una paraula (ZO), totes dues coses ({both}), un signe menys per a canvis i passades (- OO), o quantes (5)"
 
 #. {what} is a column's name ("Win %"); {confidence} a percentage, "95%".
-#: src/components/choices.rs:325
+#: src/components/choices.rs:327
 msgid "{what}, ± its margin of error at {confidence} confidence"
 msgstr "{what}, ± el seu marge d'error amb un {confidence} de confiança"
 
-#: src/components/choices.rs:399
+#: src/components/choices.rs:401
 msgid "Ply {ply} average score: {whose}"
 msgstr "Puntuació mitjana al torn {ply}: {whose}"
 
-#: src/components/choices.rs:401
+#: src/components/choices.rs:403
 msgctxt "column heading"
 msgid "P{ply}S"
 msgstr "T{ply}P"
 
-#: src/components/choices.rs:412
+#: src/components/choices.rs:414
 msgid "Ply {ply} bingo percentage: {whose}"
 msgstr "Percentatge d'scrabbles al torn {ply}: {whose}"
 
-#: src/components/choices.rs:414
+#: src/components/choices.rs:416
 msgctxt "column heading"
 msgid "P{ply}B"
 msgstr "T{ply}S"
 
-#: src/components/choices.rs:422 src/components/choices.rs:423 src/components/choices.rs:902 src/components/settings.rs:603 src/output_format.rs:270 src/play_columns.rs:120
+#: src/components/choices.rs:424 src/components/choices.rs:425 src/components/choices.rs:904 src/components/settings.rs:603 src/output_format.rs:270 src/play_columns.rs:120
 msgid "Rank"
 msgstr "Posició"
 
-#: src/components/choices.rs:424 src/components/choices.rs:893 src/components/choices.rs:907 src/components/choices.rs:1397 src/components/peg_outcomes.rs:823 src/components/settings.rs:610 src/components/settings.rs:611 src/output_format.rs:61 src/output_format.rs:280 src/play_columns.rs:122
+#: src/components/choices.rs:426 src/components/choices.rs:895 src/components/choices.rs:909 src/components/choices.rs:1399 src/components/peg_outcomes.rs:825 src/components/settings.rs:610 src/components/settings.rs:611 src/output_format.rs:61 src/output_format.rs:280 src/play_columns.rs:122
 msgctxt "noun"
 msgid "Score"
 msgstr "Puntuació"
 
-#: src/components/choices.rs:425 src/components/settings.rs:617 src/play_columns.rs:123
+#: src/components/choices.rs:427 src/components/settings.rs:617 src/play_columns.rs:123
 msgctxt "noun"
 msgid "Leave"
 msgstr "Romanent"
 
-#: src/components/choices.rs:428 src/components/settings.rs:625
+#: src/components/choices.rs:430 src/components/settings.rs:625
 msgid "Leave value: what the tiles kept are worth, with its pool shift, if any"
 msgstr "Valor del romanent: el que valen les fitxes que es queden, amb l'ajust per les fitxes no vistes, si n'hi ha"
 
-#: src/components/choices.rs:432 src/components/settings.rs:632
+#: src/components/choices.rs:434 src/components/settings.rs:632
 msgid "PAT: the positional adjustment for what the play opens or blocks on the board"
 msgstr "AjP: l'ajust posicional pel que la jugada obre o tanca al tauler"
 
-#: src/components/choices.rs:438 src/components/settings.rs:639
+#: src/components/choices.rs:440 src/components/settings.rs:639
 msgid "Raw equity: the score and the leave's own value, without pool shift or PAT"
 msgstr "Valoració bruta: la puntuació i el valor propi del romanent, sense l'ajust per les fitxes no vistes ni l'ajust posicional"
 
 #. short for Win percentage
-#: src/components/choices.rs:441 src/components/settings.rs:653 src/play_columns.rs:128
+#: src/components/choices.rs:443 src/components/settings.rs:653 src/play_columns.rs:128
 msgid "Win percentage"
 msgstr "Percentatge de victòria"
 
-#: src/components/choices.rs:444
+#: src/components/choices.rs:446
 msgid "Blended utility: win % blended with spread, which the sim ranks the plays by"
 msgstr "Utilitat combinada: el % de victòria combinat amb la diferència, pel qual la simulació ordena les jugades"
 
-#: src/components/choices.rs:448
+#: src/components/choices.rs:450
 msgid "Iterations: how many rollouts each play got"
 msgstr "Iteracions: quantes partides simulades ha tingut cada jugada"
 
-#: src/components/choices.rs:450 src/components/choices.rs:451 src/components/choices.rs:892 src/components/choices.rs:906 src/components/choices.rs:2540 src/components/peg_outcomes.rs:822 src/components/peg_progress.rs:81 src/output_format.rs:274 src/play_columns.rs:95 src/play_columns.rs:121
+#: src/components/choices.rs:452 src/components/choices.rs:453 src/components/choices.rs:894 src/components/choices.rs:908 src/components/choices.rs:2542 src/components/peg_outcomes.rs:824 src/components/peg_progress.rs:81 src/output_format.rs:274 src/play_columns.rs:95 src/play_columns.rs:121
 msgctxt "noun"
 msgid "Play"
 msgstr "Jugada"
 
 #. how many plays are selected in the list.
-#: src/components/choices.rs:501
+#: src/components/choices.rs:503
 msgid "{n} selected"
 msgid_plural "{n} selected"
 msgstr[0] "{n} seleccionada"
 msgstr[1] "{n} seleccionades"
 
-#: src/components/choices.rs:544
+#: src/components/choices.rs:546
 msgid "From the opening book"
 msgstr "Del llibre d'obertures"
 
-#: src/components/choices.rs:546
+#: src/components/choices.rs:548
 msgid "Paused"
 msgstr "En pausa"
 
-#: src/components/choices.rs:548
+#: src/components/choices.rs:550
 msgid "Pausing…"
 msgstr "Posant en pausa…"
 
-#: src/components/choices.rs:551
+#: src/components/choices.rs:553
 msgid "Solving the other lines…"
 msgstr "Resolent les altres línies…"
 
-#: src/components/choices.rs:552 src/components/choices.rs:605
+#: src/components/choices.rs:554 src/components/choices.rs:607
 msgid "Solving the endgame…"
 msgstr "Resolent el final…"
 
 #. PEG: the pre-endgame.
-#: src/components/choices.rs:554
+#: src/components/choices.rs:556
 msgid "Solving the PEG…"
 msgstr "Resolent el prefinal…"
 
-#: src/components/choices.rs:555 src/components/choices.rs:2559
+#: src/components/choices.rs:557 src/components/choices.rs:2561
 msgid "Inferring…"
 msgstr "Deduint…"
 
-#: src/components/choices.rs:557
+#: src/components/choices.rs:559
 msgid "Inferring the opponent's rack, then simulating…"
 msgstr "Deduint el faristol del contrincant i després simulant…"
 
-#: src/components/choices.rs:559 src/components/choices.rs:608
+#: src/components/choices.rs:561 src/components/choices.rs:610
 msgid "Simulating…"
 msgstr "Simulant…"
 
-#: src/components/choices.rs:598
+#: src/components/choices.rs:600
 msgid "Inferring {player}'s rack from their last play…"
 msgstr "Deduint el faristol de {player} a partir de la seva última jugada…"
 
-#: src/components/choices.rs:599
+#: src/components/choices.rs:601
 msgid "Inferring the opponent's rack from their last play…"
 msgstr "Deduint el faristol del contrincant a partir de la seva última jugada…"
 
-#: src/components/choices.rs:606
+#: src/components/choices.rs:608
 msgid "Solving the pre-endgame: ranking the plays first…"
 msgstr "Resolent el prefinal: primer s'ordenen les jugades…"
 
-#: src/components/choices.rs:607
+#: src/components/choices.rs:609
 msgid "Inferring what the last play kept…"
 msgstr "Deduint el romanent de l'última jugada…"
 
 #. the scores, edited, that a sim or solve was made with: "Scores 320 – 298".
-#: src/components/choices.rs:634
+#: src/components/choices.rs:636
 msgid "Scores {first} – {second}"
 msgstr "Puntuacions {first} – {second}"
 
-#: src/components/choices.rs:643 src/components/choices.rs:2622 src/components/settings.rs:2453
+#: src/components/choices.rs:645 src/components/choices.rs:2624 src/components/settings.rs:2453
 msgid "Belief network"
 msgstr "Xarxa de creences"
 
 #. {network} is "Zeroberry's belief network: …".
-#: src/components/choices.rs:645
+#: src/components/choices.rs:647
 msgid "The opponent's racks were drawn from {network}"
 msgstr "Els faristols del contrincant s'han tret de: {network}"
 
 #. a label: MAGPIE's own inference, not the belief network, drew the racks.
-#: src/components/choices.rs:649 src/components/choices.rs:654
+#: src/components/choices.rs:651 src/components/choices.rs:656
 msgid "MAGPIE inference"
 msgstr "Deducció de MAGPIE"
 
-#: src/components/choices.rs:650
+#: src/components/choices.rs:652
 msgid "The belief network wasn't used ({reason}): the opponent's racks were drawn from MAGPIE's own inference"
 msgstr "No s'ha fet servir la xarxa de creences ({reason}): els faristols del contrincant s'han tret de la deducció pròpia de MAGPIE"
 
-#: src/components/choices.rs:655
+#: src/components/choices.rs:657
 msgid "The opponent's racks were drawn from MAGPIE's own inference"
 msgstr "Els faristols del contrincant s'han tret de la deducció pròpia de MAGPIE"
 
-#: src/components/choices.rs:672
+#: src/components/choices.rs:674
 msgid "Results from opening book simulations"
 msgstr "Resultats de les simulacions del llibre d'obertures"
 
-#: src/components/choices.rs:678
+#: src/components/choices.rs:680
 msgid "Made with edited scores, not the game's"
 msgstr "Fet amb puntuacions editades, no les de la partida"
 
-#: src/components/choices.rs:705
+#: src/components/choices.rs:707
 msgid "Simulate this position as any other, rather than show the opening book's results"
 msgstr "Simula aquesta posició com qualsevol altra, en lloc de mostrar els resultats del llibre d'obertures"
 
-#: src/components/choices.rs:707
+#: src/components/choices.rs:709
 msgid "Simulate instead"
 msgstr "Simula igualment"
 
-#: src/components/choices.rs:713
+#: src/components/choices.rs:715
 msgid "Carry the sim on from where it was when you went to another game, adding to these results"
 msgstr "Continua la simulació des d'on era quan has anat a una altra partida, i afegeix-ho a aquests resultats"
 
-#: src/components/choices.rs:715
+#: src/components/choices.rs:717
 msgctxt "verb"
 msgid "Continue"
 msgstr "Continua"
 
-#: src/components/choices.rs:720
+#: src/components/choices.rs:722
 msgid "Sim again from the start, with the settings below, dropping these results"
 msgstr "Torna a simular des del principi, amb la configuració de sota, i descarta aquests resultats"
 
-#: src/components/choices.rs:722
+#: src/components/choices.rs:724
 msgid "Rerun"
 msgstr "Repeteix"
 
-#: src/components/choices.rs:728
+#: src/components/choices.rs:730
 msgid "Run this analysis again, with the settings below"
 msgstr "Torna a executar aquesta anàlisi, amb la configuració de sota"
 
-#: src/components/choices.rs:730
+#: src/components/choices.rs:732
 msgid "Run again"
 msgstr "Torna a executar"
 
-#: src/components/choices.rs:735
+#: src/components/choices.rs:737
 msgid "Carry the solve on from where it stopped, for another time limit"
 msgstr "Continua la resolució des d'on s'ha aturat, durant un altre límit de temps"
 
-#: src/components/choices.rs:737
+#: src/components/choices.rs:739
 msgid "Resume solve"
 msgstr "Reprèn la resolució"
 
-#: src/components/choices.rs:744
+#: src/components/choices.rs:746
 msgctxt "verb"
 msgid "Resume"
 msgstr "Reprèn"
 
-#: src/components/choices.rs:744
+#: src/components/choices.rs:746
 msgctxt "verb"
 msgid "Pause"
 msgstr "Pausa"
 
-#: src/components/choices.rs:745
+#: src/components/choices.rs:747
 msgid "Resume: carry on from the same results"
 msgstr "Reprèn: continua amb els mateixos resultats"
 
-#: src/components/choices.rs:745
+#: src/components/choices.rs:747
 msgid "Pause in place; Resume carries on from the same results"
 msgstr "Fa una pausa sense perdre res; Reprèn continua amb els mateixos resultats"
 
-#: src/components/choices.rs:760
+#: src/components/choices.rs:762
 msgid "Stop this turn's search"
 msgstr "Atura la cerca d'aquest torn"
 
-#: src/components/choices.rs:760 src/components/choices.rs:761 src/components/game_analysis.rs:86 src/components/summary.rs:562 src/toasts.rs:414
+#: src/components/choices.rs:762 src/components/choices.rs:763 src/components/game_analysis.rs:86 src/components/summary.rs:562 src/toasts.rs:414
 msgctxt "verb"
 msgid "Stop"
 msgstr "Atura"
 
-#: src/components/choices.rs:761
+#: src/components/choices.rs:763
 msgid "Stop this turn's search: what it found is the turn's analysis, and Analyze game goes on with the next turn"
 msgstr "Atura la cerca d'aquest torn: el que ha trobat és l'anàlisi del torn, i l'anàlisi de la partida continua amb el torn següent"
 
-#: src/components/choices.rs:775
+#: src/components/choices.rs:777
 msgid "Inference took {seconds} s, past the {limit} s limit, so the sim had only a moment."
 msgstr "La deducció ha trigat {seconds} s, més del límit de {limit} s, així que la simulació només ha tingut un moment."
 
-#: src/components/choices.rs:808 src/components/settings.rs:2569
+#: src/components/choices.rs:810 src/components/settings.rs:2569
 msgctxt "noun"
 msgid "Filter"
 msgstr "Filtre"
 
-#: src/components/choices.rs:819
+#: src/components/choices.rs:821
 msgid "Filter the list as the command line's move display does: Escape clears it, ↓ goes to the plays"
 msgstr "Filtra la llista com ho fa la llista de jugades de la línia d'ordres: Escape l'esborra, ↓ va a les jugades"
 
 #. the plays the move filter keeps, of all.
-#: src/components/choices.rs:845
+#: src/components/choices.rs:847
 msgid "{kept} of {n} play"
 msgid_plural "{kept} of {n} plays"
 msgstr[0] "{kept} de {n} jugada"
 msgstr[1] "{kept} de {n} jugades"
 
-#: src/components/choices.rs:849
+#: src/components/choices.rs:851
 msgid "Clear the filter and hide it (Escape)"
 msgstr "Esborra el filtre i amaga'l (Escape)"
 
-#: src/components/choices.rs:891
+#: src/components/choices.rs:893
 msgid "Rank, tiered solve depth"
 msgstr "Posició, profunditat de resolució per fases"
 
 # check: draw order rendered as "seqüència de robada": no Catalan source, coined
-#: src/components/choices.rs:896
+#: src/components/choices.rs:898
 msgid "Average spread over the draw orders"
 msgstr "Diferència mitjana sobre les seqüències de robada"
 
 # check: draw order rendered as "seqüència de robada": no Catalan source, coined
 #. W–T–L: the draw orders won, tied and lost; keep it about this short.
-#: src/components/choices.rs:899
+#: src/components/choices.rs:901
 msgid "Draw orders won, tied, and lost"
 msgstr "Seqüències de robada guanyades, empatades i perdudes"
 
-#: src/components/choices.rs:904 src/components/choices.rs:1314 src/components/choices.rs:1314 src/components/choices.rs:1780
-msgid "Solved"
-msgstr "Resolta"
+#: src/components/choices.rs:906
+msgid "Result"
+msgstr "Resultat"
 
-#: src/components/choices.rs:904
-msgid "Whether each line is solved"
-msgstr "Si cada línia està resolta"
+#: src/components/choices.rs:906
+msgid "Each line's result for the player to move: {win} a win, {tie} a tie, {loss} a loss. Filled in, it is solved; in a ring, the search may still change it; dotted, the solve is paused or stopped before solving it"
+msgstr "El resultat de cada línia per al jugador que té el torn: {win} victòria, {tie} empat, {loss} derrota. Sobre fons ple, està resolta; dins d'un anell, la cerca encara la pot canviar; amb punts, la resolució està en pausa o s'ha aturat abans de resoldre-la"
 
-#: src/components/choices.rs:909
+#: src/components/choices.rs:911
 msgid "The spread for the player to move at the end of the line"
 msgstr "La diferència per al jugador que té el torn al final de la línia"
 
-#: src/components/choices.rs:910
+#: src/components/choices.rs:912
 msgid "The points of spread the player to move gains by the end of the line"
 msgstr "Els punts de diferència que guanya el jugador que té el torn fins al final de la línia"
 
-#: src/components/choices.rs:910 src/components/choices.rs:2432 src/components/choices.rs:2542 src/components/choices.rs:2958 src/components/peg_outcomes.rs:825
+#: src/components/choices.rs:912 src/components/choices.rs:2434 src/components/choices.rs:2544 src/components/choices.rs:2960 src/components/peg_outcomes.rs:827
 msgid "Value"
 msgstr "Valor"
 
-#: src/components/choices.rs:911
+#: src/components/choices.rs:913
 msgid "How many moves deep the search that valued the line went"
 msgstr "Fins a quantes jugades de profunditat ha arribat la cerca que ha valorat la línia"
 
-#: src/components/choices.rs:911 src/components/peg_outcomes.rs:826 src/components/peg_progress.rs:67 src/components/peg_progress.rs:85 src/components/settings.rs:2479
+#: src/components/choices.rs:913 src/components/peg_outcomes.rs:828 src/components/peg_progress.rs:67 src/components/peg_progress.rs:85 src/components/settings.rs:2479
 msgid "Depth"
 msgstr "Profunditat"
 
 #. an endgame's line of play: the best replies after the play.
-#: src/components/choices.rs:914
+#: src/components/choices.rs:916
 msgid "The best replies, one move a column"
 msgstr "Les millors respostes, una jugada per columna"
 
-#: src/components/choices.rs:1027 src/components/choices.rs:1039 src/components/choices.rs:1319
+#: src/components/choices.rs:1029 src/components/choices.rs:1041 src/components/choices.rs:1321
 msgid "The move played"
 msgstr "La jugada feta"
 
-#: src/components/choices.rs:1027 src/components/choices.rs:1039 src/components/choices.rs:1319
+#: src/components/choices.rs:1029 src/components/choices.rs:1041 src/components/choices.rs:1321
 msgid "Played"
 msgstr "Feta"
 
 #. {lexicon} is a word list's name, CSW24.
-#: src/components/choices.rs:1045
+#: src/components/choices.rs:1047
 msgid "This play forms a word not in {lexicon}"
 msgstr "Aquesta jugada forma una paraula que no és a {lexicon}"
 
-#: src/components/choices.rs:1050 src/components/dialogs.rs:657 src/components/history.rs:803
+#: src/components/choices.rs:1052 src/components/dialogs.rs:657 src/components/history.rs:803
 msgid "Challenged off"
 msgstr "Retirada per impugnació"
 
 #. a chip on a play challenged off (a phony taken back); keep it short.
-#: src/components/choices.rs:1052
+#: src/components/choices.rs:1054
 msgid "off"
 msgstr "retirada"
 
-#: src/components/choices.rs:1101
+#: src/components/choices.rs:1103
 msgid "Sim equity"
 msgstr "Valoració de la simulació"
 
 #. short for Blended Utility: win % blended with spread
-#: src/components/choices.rs:1117 src/components/settings.rs:655 src/play_columns.rs:129
+#: src/components/choices.rs:1119 src/components/settings.rs:655 src/play_columns.rs:129
 msgid "Blended utility"
 msgstr "Utilitat combinada"
 
-#: src/components/choices.rs:1125 src/components/choices.rs:1861
+#: src/components/choices.rs:1127 src/components/choices.rs:1863
 msgid "{n} iteration"
 msgid_plural "{n} iterations"
 msgstr[0] "{n} iteració"
 msgstr[1] "{n} iteracions"
 
-#: src/components/choices.rs:1134
+#: src/components/choices.rs:1136
 msgid "Average score"
 msgstr "Puntuació mitjana"
 
-#: src/components/choices.rs:1142
+#: src/components/choices.rs:1144
 msgid "Bingo percentage"
 msgstr "Percentatge d'scrabbles"
 
-#: src/components/choices.rs:1307
-msgid "Still being solved"
-msgstr "Encara s'està resolent"
-
-#: src/components/choices.rs:1311
+#: src/components/choices.rs:1313
 msgid "Not solved: the search stopped first"
 msgstr "No resolta: la cerca s'ha aturat abans"
 
-#: src/components/choices.rs:1311
-msgid "Not solved"
-msgstr "No resolta"
+#: src/components/choices.rs:1314 src/components/choices.rs:1782
+msgid "Solved"
+msgstr "Resolta"
 
-#: src/components/choices.rs:1329
+#: src/components/choices.rs:1331
 msgid "Cut short: this value is the maximum this play could win"
 msgstr "Tallada: aquest valor és el màxim que podria guanyar aquesta jugada"
 
 # check: "greedy playout" rendered as "continuació voraç fins al final": coined
-#: src/components/choices.rs:1368
+#: src/components/choices.rs:1370
 msgid "Past the exact search: a greedy playout"
 msgstr "Més enllà de la cerca exacta: una continuació voraç fins al final"
 
 #. P1: Ply 1, the first ply after the play (the reply); at most ~3 characters. {whose} is whose turn it is, "Your next turn".
-#: src/components/choices.rs:1395
+#: src/components/choices.rs:1397
 msgid "Ply {ply}: {whose}"
 msgstr "Torn {ply}: {whose}"
 
 #. P1: Ply 1, the first ply after the play (the reply); at most ~3 characters. {whose} is whose turn it is, "Your next turn".
 #. {title} says whose turn the ply is ("Your next turn"); P is short for Ply.
-#: src/components/choices.rs:1395 src/components/player_report.rs:1382
+#: src/components/choices.rs:1397 src/components/player_report.rs:1382
 msgctxt "column heading"
 msgid "P{ply}"
 msgstr "T{ply}"
 
-#: src/components/choices.rs:1399
+#: src/components/choices.rs:1401
 msgid "Ply {ply}: {whose}, average score"
 msgstr "Torn {ply}: {whose}, puntuació mitjana"
 
-#: src/components/choices.rs:1409
+#: src/components/choices.rs:1411
 msgid "Ply {ply}: {whose}, average bingo percentage"
 msgstr "Torn {ply}: {whose}, percentatge mitjà d'scrabbles"
 
-#: src/components/choices.rs:1445
+#: src/components/choices.rs:1447
 msgid "No play matches the filter. Clear it to see them all."
 msgstr "Cap jugada no coincideix amb el filtre. Esborra'l per veure-les totes."
 
-#: src/components/choices.rs:1450 src/components/choices.rs:1969
+#: src/components/choices.rs:1452 src/components/choices.rs:1971
 msgid "Selected plays"
 msgstr "Jugades seleccionades"
 
-#: src/components/choices.rs:1455
+#: src/components/choices.rs:1457
 msgid "Commit this play at this turn (Enter on the play, or Ctrl+Enter)"
 msgstr "Confirma aquesta jugada en aquest torn (Enter sobre la jugada, o Ctrl+Enter)"
 
 #. a button: plays the play selected at this turn.
-#: src/components/choices.rs:1462
+#: src/components/choices.rs:1464
 msgctxt "verb"
 msgid "Commit"
 msgstr "Confirma"
 
-#: src/components/choices.rs:1468
+#: src/components/choices.rs:1470
 msgid "Sim each play selected until it has {iterations} iterations, adding to its statistics; plays that have them already stay as they are (Settings ▸ Simulation ▸ Sim selected plays to)"
 msgstr "Simula cada jugada seleccionada fins que tingui {iterations} iteracions, que se sumen a les seves estadístiques; les jugades que ja les tenen es queden com estan (Configuració ▸ Simulació ▸ Simula les jugades seleccionades fins a)"
 
 #. a button: sims the plays selected to this many iterations, shortened: "Sim to 10k".
-#: src/components/choices.rs:1474
+#: src/components/choices.rs:1476
 msgid "Sim to {iterations}"
 msgstr "Simula fins a {iterations}"
 
-#: src/components/choices.rs:1479 src/components/choices.rs:2011
+#: src/components/choices.rs:1481 src/components/choices.rs:2013
 msgid "A new sim of just these plays"
 msgstr "Una simulació nova només d'aquestes jugades"
 
-#: src/components/choices.rs:1488
+#: src/components/choices.rs:1490
 msgid "Solve the endgame over just these plays"
 msgstr "Resol el final només amb aquestes jugades"
 
 #. a button: solves the endgame over the plays selected.
-#: src/components/choices.rs:1491
+#: src/components/choices.rs:1493
 msgctxt "button"
 msgid "Endgame"
 msgstr "Final"
 
-#: src/components/choices.rs:1497
+#: src/components/choices.rs:1499
 msgid "Solve the pre-endgame over just these plays"
 msgstr "Resol el prefinal només amb aquestes jugades"
 
 #. a button: solves the pre-endgame (PEG) over the plays selected.
-#: src/components/choices.rs:1500
+#: src/components/choices.rs:1502
 msgctxt "button"
 msgid "PEG"
 msgstr "Prefinal"
 
-#: src/components/choices.rs:1508
+#: src/components/choices.rs:1510
 msgid "Take them out of the list (Delete)"
 msgstr "Treu-les de la llista (Delete)"
 
-#: src/components/choices.rs:1510
+#: src/components/choices.rs:1512
 msgid "Remove"
 msgstr "Treu"
 
-#: src/components/choices.rs:1516
+#: src/components/choices.rs:1518
 msgid "Deselect them all"
 msgstr "Desselecciona-les totes"
 
 #. the unit of a time in seconds, after the number: "2.5 s".
 #. seconds, after a number.
-#: src/components/choices.rs:1760 src/components/choices.rs:1829 src/components/choices.rs:1830 src/components/new_game.rs:436
+#: src/components/choices.rs:1762 src/components/choices.rs:1831 src/components/choices.rs:1832 src/components/new_game.rs:436
 msgctxt "unit"
 msgid "s"
 msgstr "s"
 
-#: src/components/choices.rs:1766
+#: src/components/choices.rs:1768
 msgid "The solve goes in stages: the first ranks every play, and each stage after solves the plays the one before ranked best, a ply deeper, so the count of plays starts again at each stage, often with fewer plays"
 msgstr "La resolució va per fases: la primera ordena totes les jugades, i cada fase següent resol, un torn més a fons, les jugades que l'anterior ha classificat com a millors; per això el recompte de jugades torna a començar a cada fase, sovint amb menys jugades"
 
-#: src/components/choices.rs:1785
+#: src/components/choices.rs:1787
 msgid "Ranking the plays"
 msgstr "Ordenant les jugades"
 
-#: src/components/choices.rs:1794
+#: src/components/choices.rs:1796
 msgid "stage"
 msgstr "fase"
 
 #. a pre-endgame solve's stage, and its plays solved of all.
-#: src/components/choices.rs:1798
+#: src/components/choices.rs:1800
 msgid "{stage}: {done} of {total}"
 msgstr "{stage}: {done} de {total}"
 
 #. the unit after a pre-endgame stage's count of plays, and that unit shortened for a narrow panel ("pl").
-#: src/components/choices.rs:1805
+#: src/components/choices.rs:1807
 msgctxt "unit"
 msgid "plays"
 msgstr "jugades"
 
-#: src/components/choices.rs:1806
+#: src/components/choices.rs:1808
 msgctxt "unit"
 msgid "pl"
 msgstr "jug"
 
-#: src/components/choices.rs:1812
+#: src/components/choices.rs:1814
 msgctxt "unit"
 msgid "deep"
 msgstr "de profunditat"
 
-#: src/components/choices.rs:1813 src/components/choices.rs:1842
+#: src/components/choices.rs:1815 src/components/choices.rs:1844
 msgctxt "unit"
 msgid "dp"
 msgstr "prof"
 
-#: src/components/choices.rs:1820
+#: src/components/choices.rs:1822
 msgid "best line in"
 msgstr "millor línia en"
 
-#: src/components/choices.rs:1834
+#: src/components/choices.rs:1836
 msgid "Searched to the end"
 msgstr "Cercat fins al final"
 
-#: src/components/choices.rs:1841
+#: src/components/choices.rs:1843
 msgctxt "unit"
 msgid "depth"
 msgstr "profunditat"
 
-#: src/components/choices.rs:1847
+#: src/components/choices.rs:1849
 msgid "Starting"
 msgstr "Començant"
 
-#: src/components/choices.rs:1856
+#: src/components/choices.rs:1858
 msgid "ply"
 msgid_plural "plies"
 msgstr[0] "torn"
 msgstr[1] "torns"
 
-#: src/components/choices.rs:1857
+#: src/components/choices.rs:1859
 msgctxt "unit, plies"
 msgid "pl"
 msgstr "tor"
 
-#: src/components/choices.rs:1864 src/components/choices.rs:1865
+#: src/components/choices.rs:1866 src/components/choices.rs:1867
 msgctxt "unit"
 msgid "it"
 msgstr "it"
 
-#: src/components/choices.rs:1873
+#: src/components/choices.rs:1875
 msgid "{n} iteration a second"
 msgid_plural "{n} iterations a second"
 msgstr[0] "{n} iteració per segon"
 msgstr[1] "{n} iteracions per segon"
 
 #. a rate, a second: "1.2k /s".
-#: src/components/choices.rs:1875 src/components/choices.rs:1875
+#: src/components/choices.rs:1877 src/components/choices.rs:1877
 msgctxt "unit"
 msgid "/s"
 msgstr "/s"
 
-#: src/components/choices.rs:1911
+#: src/components/choices.rs:1913
 msgid "The opponent's next turn"
 msgstr "El torn següent del contrincant"
 
-#: src/components/choices.rs:1912
+#: src/components/choices.rs:1914
 msgid "Your next turn"
 msgstr "El teu torn següent"
 
-#: src/components/choices.rs:1913
+#: src/components/choices.rs:1915
 msgid "The opponent's second turn"
 msgstr "El segon torn del contrincant"
 
-#: src/components/choices.rs:1914
+#: src/components/choices.rs:1916
 msgid "Your second turn"
 msgstr "El teu segon torn"
 
-#: src/components/choices.rs:1915
+#: src/components/choices.rs:1917
 msgid "The opponent's third turn"
 msgstr "El tercer torn del contrincant"
 
-#: src/components/choices.rs:1916
+#: src/components/choices.rs:1918
 msgid "Your third turn"
 msgstr "El teu tercer torn"
 
 #. {turn} counts the player's turns after the play: 4 for the fourth.
-#: src/components/choices.rs:1918
+#: src/components/choices.rs:1920
 msgid "The opponent's turn {turn}"
 msgstr "El torn {turn} del contrincant"
 
-#: src/components/choices.rs:1919
+#: src/components/choices.rs:1921
 msgid "Your turn {turn}"
 msgstr "El teu torn {turn}"
 
-#: src/components/choices.rs:1948
+#: src/components/choices.rs:1950
 msgid "Sim the play selected to {iterations} iterations each"
 msgid_plural "Sim the {n} plays selected to {iterations} iterations each"
 msgstr[0] "Simula la jugada seleccionada fins a {iterations} iteracions"
 msgstr[1] "Simula les {n} jugades seleccionades fins a {iterations} iteracions cadascuna"
 
-#: src/components/choices.rs:1955
+#: src/components/choices.rs:1957
 msgid "Sim the play selected"
 msgid_plural "Sim the {n} plays selected"
 msgstr[0] "Simula la jugada seleccionada"
 msgstr[1] "Simula les {n} jugades seleccionades"
 
-#: src/components/choices.rs:2003
+#: src/components/choices.rs:2005
 msgid "Commit this play"
 msgstr "Confirma aquesta jugada"
 
-#: src/components/choices.rs:2011
+#: src/components/choices.rs:2013
 msgid "Sim each until it has this many iterations (set in the bar below the list), adding to its statistics"
 msgstr "Simula cadascuna fins que tingui aquest nombre d'iteracions (el de la barra de sota la llista), que se sumen a les seves estadístiques"
 
-#: src/components/choices.rs:2029
+#: src/components/choices.rs:2031
 msgid "Solve the endgame over the play selected"
 msgid_plural "Solve the endgame over the {n} plays selected"
 msgstr[0] "Resol el final amb la jugada seleccionada"
 msgstr[1] "Resol el final amb les {n} jugades seleccionades"
 
-#: src/components/choices.rs:2031
+#: src/components/choices.rs:2033
 msgid "Solve the PEG over the play selected"
 msgid_plural "Solve the PEG over the {n} plays selected"
 msgstr[0] "Resol el prefinal amb la jugada seleccionada"
 msgstr[1] "Resol el prefinal amb les {n} jugades seleccionades"
 
-#: src/components/choices.rs:2044
+#: src/components/choices.rs:2046
 msgid "Remove it from the list"
 msgid_plural "Remove them from the list"
 msgstr[0] "Treu-la de la llista"
 msgstr[1] "Treu-les de la llista"
 
-#: src/components/choices.rs:2054
+#: src/components/choices.rs:2056
 msgid "Deselect all"
 msgstr "Desselecciona-ho tot"
 
 #. a move of an endgame line, for screen readers: who makes it, the move, its score, and the spread after it.
-#: src/components/choices.rs:2105
+#: src/components/choices.rs:2107
 msgid "{player}: {play}, {n} point, spread {spread}"
 msgid_plural "{player}: {play}, {n} points, spread {spread}"
 msgstr[0] "{player}: {play}, {n} punt, diferència {spread}"
 msgstr[1] "{player}: {play}, {n} punts, diferència {spread}"
 
-#: src/components/choices.rs:2131
+#: src/components/choices.rs:2133
 msgid "Past the exact search: a greedy playout. Choose it to show the board through this move."
 msgstr "Més enllà de la cerca exacta: una continuació voraç fins al final. Tria-la per mostrar el tauler fins a aquesta jugada."
 
-#: src/components/choices.rs:2131 src/components/peg_outcomes.rs:1077
+#: src/components/choices.rs:2133 src/components/peg_outcomes.rs:1085
 msgid "Show the board through this move"
 msgstr "Mostra el tauler fins a aquesta jugada"
 
-#: src/components/choices.rs:2164
+#: src/components/choices.rs:2166
 msgid "Tiles left on the other rack: {tiles}, {n} point"
 msgid_plural "Tiles left on the other rack: {tiles}, {n} points"
 msgstr[0] "Fitxes que queden a l'altre faristol: {tiles}, {n} punt"
 msgstr[1] "Fitxes que queden a l'altre faristol: {tiles}, {n} punts"
 
-#: src/components/choices.rs:2169
+#: src/components/choices.rs:2171
 msgid "The tiles left on the other rack"
 msgstr "Les fitxes que queden a l'altre faristol"
 
-#: src/components/choices.rs:2326 src/components/history.rs:189 src/components/history.rs:404 src/platform/annotate.rs:637 src/win_graph.rs:141
+#: src/components/choices.rs:2328 src/components/history.rs:189 src/components/history.rs:404 src/platform/annotate.rs:637 src/win_graph.rs:141
 msgctxt "noun"
 msgid "pass"
 msgstr "passada"
 
 #. the inference's temperature, in points: how softly it weighs the racks.
-#: src/components/choices.rs:2392
+#: src/components/choices.rs:2394
 msgid "temperature {points}"
 msgstr "temperatura {points}"
 
 #. the inference's margin, in points: racks whose best play was within it of the play made are kept.
-#: src/components/choices.rs:2398
+#: src/components/choices.rs:2400
 msgid "margin {points}"
 msgstr "marge {points}"
 
-#: src/components/choices.rs:2401
+#: src/components/choices.rs:2403
 msgid "Each rack weighed by how close the play is to its best, softened by this many points"
 msgstr "Cada faristol es pondera segons com s'acosta la jugada a la seva millor jugada, suavitzat per aquest nombre de punts"
 
-#: src/components/choices.rs:2403
+#: src/components/choices.rs:2405
 msgid "The racks kept: those whose best play was within this many points of the play made"
 msgstr "Els faristols conservats: aquells la millor jugada dels quals era a menys d'aquest nombre de punts de la jugada feta"
 
-#: src/components/choices.rs:2414
+#: src/components/choices.rs:2416
 msgid "How much the play told about the rack: 1 bit more each time it halves the draws left"
 msgstr "Quanta informació ha donat la jugada sobre el faristol: 1 bit més cada vegada que redueix a la meitat les robades possibles"
 
 #. how much information, in bits, the play gave away about the rack.
-#: src/components/choices.rs:2416
+#: src/components/choices.rs:2418
 msgid "Told {bits} bits"
 msgstr "Ha revelat {bits} bits"
 
-#: src/components/choices.rs:2423
+#: src/components/choices.rs:2425
 msgid "Each rack weighed by the belief network's guess"
 msgstr "Cada faristol ponderat segons l'estimació de la xarxa de creences"
 
-#: src/components/choices.rs:2423
+#: src/components/choices.rs:2425
 msgid "weighed by the network"
 msgstr "ponderats per la xarxa"
 
-#: src/components/choices.rs:2432
+#: src/components/choices.rs:2434
 msgid "Their mean value as a leave, in points; for the bag, a tile's as a leave of one. In brackets, as many random tiles' (for the bag, a tile of a full bag)"
 msgstr "El seu valor mitjà com a romanent, en punts; per al sac, el d'una fitxa com a romanent d'una sola fitxa. Entre parèntesis, el d'altres tantes fitxes a l'atzar (per al sac, una fitxa d'un sac ple)"
 
-#: src/components/choices.rs:2433
+#: src/components/choices.rs:2435
 msgid "Their mean face value; for the bag, a tile's. In brackets, as many random tiles' (for the bag, a tile of a full bag)"
 msgstr "El seu valor facial mitjà; per al sac, el d'una fitxa. Entre parèntesis, el d'altres tantes fitxes a l'atzar (per al sac, una fitxa d'un sac ple)"
 
-#: src/components/choices.rs:2433 src/components/choices.rs:2543
+#: src/components/choices.rs:2435 src/components/choices.rs:2545
 msgid "Points"
 msgstr "Punts"
 
-#: src/components/choices.rs:2434
+#: src/components/choices.rs:2436
 msgid "Their mean number of vowels; for the bag, the share of its tiles. In brackets, as many random tiles' (for the bag, a full bag's)"
 msgstr "El seu nombre mitjà de vocals; per al sac, la proporció de les seves fitxes. Entre parèntesis, el d'altres tantes fitxes a l'atzar (per al sac, el d'un sac ple)"
 
-#: src/components/choices.rs:2434 src/components/choices.rs:2544
+#: src/components/choices.rs:2436 src/components/choices.rs:2546
 msgid "Vowels"
 msgstr "Vocals"
 
 #. "Kept 3": the 3 tiles the player kept; "Threw 4": the 4 an exchange threw back.
-#: src/components/choices.rs:2441
+#: src/components/choices.rs:2443
 msgid "Against as many tiles drawn at random from those unseen"
 msgstr "Comparat amb el mateix nombre de fitxes robades a l'atzar d'entre les no vistes"
 
-#: src/components/choices.rs:2442
+#: src/components/choices.rs:2444
 msgid "Threw {count}"
 msgstr "N'ha retornat {count}"
 
-#: src/components/choices.rs:2442
+#: src/components/choices.rs:2444
 msgid "Kept {count}"
 msgstr "Se n'ha quedat {count}"
 
-#: src/components/choices.rs:2448
+#: src/components/choices.rs:2450
 msgid "A whole rack has no leave value"
 msgstr "Un faristol sencer no té valor de romanent"
 
 #. {chance} is a percentage, "12%": the chance for as many tiles drawn at random.
-#: src/components/choices.rs:2482
+#: src/components/choices.rs:2484
 msgid "{chance} at random"
 msgstr "{chance} a l'atzar"
 
 #. {tiles} is how many tiles are in the bag.
-#: src/components/choices.rs:2509
+#: src/components/choices.rs:2511
 msgid "A tile of the {tiles} in the bag the player on turn draws from. In brackets, a tile of a full bag"
 msgstr "Una fitxa de les {tiles} del sac d'on roba el jugador que té el torn. Entre parèntesis, una fitxa d'un sac ple"
 
 #. {tiles} is how many tiles are in the bag.
-#: src/components/choices.rs:2509
+#: src/components/choices.rs:2511
 msgid "Bag"
 msgstr "Sac"
 
-#: src/components/choices.rs:2540
+#: src/components/choices.rs:2542
 msgid "Their plays since their last bingo (or the game's start), whose inferences carry over into the last"
 msgstr "Les seves jugades des del seu últim scrabble (o des de l'inici de la partida), les deduccions de les quals s'acumulen fins a l'última"
 
-#: src/components/choices.rs:2541
+#: src/components/choices.rs:2543
 msgid "How many tiles they kept"
 msgstr "Quantes fitxes s'ha quedat"
 
 # check: Infer tab heading "Kept" = "Guardades" (9 characters); if the column is narrow, "Guard." would do
-#: src/components/choices.rs:2541 src/components/choices.rs:2769 src/components/choices.rs:2774 src/components/choices.rs:2787
+#: src/components/choices.rs:2543 src/components/choices.rs:2771 src/components/choices.rs:2776 src/components/choices.rs:2789
 msgid "Kept"
 msgstr "Guardades"
 
-#: src/components/choices.rs:2542
+#: src/components/choices.rs:2544
 msgid "The tiles kept's mean value as a leave, in points. In brackets, as many random tiles'"
 msgstr "El valor mitjà de les fitxes guardades com a romanent, en punts. Entre parèntesis, el d'altres tantes fitxes a l'atzar"
 
-#: src/components/choices.rs:2543
+#: src/components/choices.rs:2545
 msgid "Their mean face value. In brackets, as many random tiles'"
 msgstr "El seu valor facial mitjà. Entre parèntesis, el d'altres tantes fitxes a l'atzar"
 
-#: src/components/choices.rs:2544
+#: src/components/choices.rs:2546
 msgid "Their mean number of vowels. In brackets, as many random tiles'"
 msgstr "El seu nombre mitjà de vocals. Entre parèntesis, el d'altres tantes fitxes a l'atzar"
 
 #. Top ±: the letter most likelier kept than at random. "Kept" and "Rand" are the Infer tab's column headings.
-#: src/components/choices.rs:2546
+#: src/components/choices.rs:2548
 msgid "The letter they most likelier kept than a random draw would have: Kept less Rand"
 msgstr "La lletra que és més probable que s'hagi guardat en comparació amb una robada a l'atzar: Guardades menys Atz"
 
 # check: "Top ±" heading rendered "Màx ±": no established Catalan form
 #. Top ±: the letter most likelier kept than at random. "Kept" and "Rand" are the Infer tab's column headings.
-#: src/components/choices.rs:2546
+#: src/components/choices.rs:2548
 msgctxt "column heading"
 msgid "Top ±"
 msgstr "Màx ±"
 
-#: src/components/choices.rs:2559
+#: src/components/choices.rs:2561
 msgid "Waits for the engine"
 msgstr "Espera el motor"
 
-#: src/components/choices.rs:2559
+#: src/components/choices.rs:2561
 msgid "Couldn't be inferred"
 msgstr "No s'ha pogut deduir"
 
-#: src/components/choices.rs:2605
+#: src/components/choices.rs:2607
 msgid "No racks found"
 msgstr "No s'ha trobat cap faristol"
 
-#: src/components/choices.rs:2623
+#: src/components/choices.rs:2625
 msgid "Guessed by {network}"
 msgstr "Estimat per: {network}"
 
-#: src/components/choices.rs:2631
+#: src/components/choices.rs:2633
 msgid "MAGPIE's own inference: the racks for which the play was close to their best"
 msgstr "La deducció pròpia de MAGPIE: els faristols per als quals la jugada era a prop de la millor"
 
 #. said aloud: {source} is "Belief network" or "MAGPIE".
-#: src/components/choices.rs:2638
+#: src/components/choices.rs:2640
 msgid "Inferred by {source}"
 msgstr "Deduït per: {source}"
 
-#: src/components/choices.rs:2663
+#: src/components/choices.rs:2665
 msgid "{known} known, {guessed} guessed"
 msgstr "{known} conegudes, {guessed} estimades"
 
 #. {held} is a sentence, "Bob took back GOATI; they still hold A G I O T."; {plays} the plays taken back, as 9D GOATI.
-#: src/components/choices.rs:2685
+#: src/components/choices.rs:2687
 msgid "{held} The phony: {plays}."
 msgstr "{held} El mot no vàlid: {plays}."
 
-#: src/components/choices.rs:2736
+#: src/components/choices.rs:2738
 msgid "{play} taken back"
 msgstr "{play} retirada"
 
 #. a column: the chance the other tiles have the letter; short.
-#: src/components/choices.rs:2764
+#: src/components/choices.rs:2766
 msgctxt "column heading"
 msgid "Has"
 msgstr "Té"
 
-#: src/components/choices.rs:2765
+#: src/components/choices.rs:2767
 msgid "The chance their other tiles have at least one, by MAGPIE's inference from the phony"
 msgstr "La probabilitat que les altres fitxes en tinguin almenys una, segons la deducció de MAGPIE a partir del mot no vàlid"
 
-#: src/components/choices.rs:2770
+#: src/components/choices.rs:2772
 msgid "The chance they kept at least one, given the play"
 msgstr "La probabilitat que se n'hagi guardat almenys una, donada la jugada"
 
-#: src/components/choices.rs:2775
+#: src/components/choices.rs:2777
 msgid "The chance they kept at least one besides the known tiles, given the play"
 msgstr "La probabilitat que n'hagi guardat almenys una a més de les fitxes conegudes, donada la jugada"
 
-#: src/components/choices.rs:2781 src/components/rack.rs:267
+#: src/components/choices.rs:2783 src/components/rack.rs:267
 msgctxt "noun"
 msgid "Rack"
 msgstr "Faristol"
 
-#: src/components/choices.rs:2782
+#: src/components/choices.rs:2784
 msgid "Their rack: the phony's tiles, drawn solid, then the others MAGPIE inferred"
 msgstr "El seu faristol: les fitxes del mot no vàlid, dibuixades plenes, i després les altres, deduïdes per MAGPIE"
 
-#: src/components/choices.rs:2783
+#: src/components/choices.rs:2785
 msgid "The chance of this rack"
 msgstr "La probabilitat d'aquest faristol"
 
-#: src/components/choices.rs:2788
+#: src/components/choices.rs:2790
 msgid "The tiles kept, alphabetically"
 msgstr "Les fitxes guardades, per ordre alfabètic"
 
-#: src/components/choices.rs:2789
+#: src/components/choices.rs:2791
 msgid "The chance they kept this, given the play"
 msgstr "La probabilitat que s'hagi guardat això, donada la jugada"
 
-#: src/components/choices.rs:2830 src/state.rs:231 src/state.rs:408
+#: src/components/choices.rs:2832 src/state.rs:231 src/state.rs:408
 msgid "Inference"
 msgstr "Deducció"
 
-#: src/components/choices.rs:2848
+#: src/components/choices.rs:2850
 msgid "The belief network wasn't used: {reason}. This is MAGPIE's own inference."
 msgstr "No s'ha fet servir la xarxa de creences: {reason}. Aquesta és la deducció pròpia de MAGPIE."
 
 #. tiles follow, then " from a phony they took back."
-#: src/components/choices.rs:2856
+#: src/components/choices.rs:2858
 msgid "They still hold"
 msgstr "El contrincant encara té"
 
 #. after "They still hold" and tiles.
-#: src/components/choices.rs:2861
+#: src/components/choices.rs:2863
 msgid "from a phony they took back."
 msgstr "d'un mot no vàlid que ha retirat."
 
-#: src/components/choices.rs:2866
+#: src/components/choices.rs:2868
 msgid "The rest of their rack is a random draw from the unseen tiles: a phony taken back shows its tiles but says nothing of the others, so there is no guess to make this turn, by the belief network or MAGPIE. A sim deals them these tiles and the rest at random."
 msgstr "La resta del faristol és una robada a l'atzar de les fitxes no vistes: un mot no vàlid retirat mostra les seves fitxes però no diu res de les altres, de manera que en aquest torn no hi ha res per estimar, ni amb la xarxa de creences ni amb MAGPIE. Una simulació li dona aquestes fitxes i la resta a l'atzar."
 
-#: src/components/choices.rs:2871
+#: src/components/choices.rs:2873
 msgid "MAGPIE inferred their other tiles from the phony as if it had stood: the racks it would have been a good play from. The belief network doesn't guess here."
 msgstr "MAGPIE ha deduït les altres fitxes a partir del mot no vàlid com si s'hagués quedat al tauler: els faristols amb què hauria estat una bona jugada. La xarxa de creences no fa cap estimació aquí."
 
-#: src/components/choices.rs:2877
+#: src/components/choices.rs:2879
 msgid "No racks found: the play formed {word}, not in {lexicon}, and MAGPIE's inference finds racks by weighing a play against the valid plays each rack had. Infer with the belief network (Settings ▸ Inference) to read a phony."
 msgstr "No s'ha trobat cap faristol: la jugada ha format {word}, que no és a {lexicon}, i la deducció de MAGPIE troba faristols comparant una jugada amb les jugades vàlides de cada faristol. Dedueix amb la xarxa de creences (Configuració ▸ Deducció) per interpretar un mot no vàlid."
 
-#: src/components/choices.rs:2879
+#: src/components/choices.rs:2881
 msgid "The play formed {word}, not in {lexicon}: MAGPIE's inference weighed it against the valid plays each rack had, as if it were valid."
 msgstr "La jugada ha format {word}, que no és a {lexicon}: la deducció de MAGPIE l'ha comparada amb les jugades vàlides de cada faristol, com si fos vàlida."
 
-#: src/components/choices.rs:2886
+#: src/components/choices.rs:2888
 msgid "No racks found: the play was too far from the best options for every rack it could have been played from."
 msgstr "No s'ha trobat cap faristol: la jugada era massa lluny de les millors opcions de tots els faristols des dels quals es podia haver fet."
 
-#: src/components/choices.rs:2890
+#: src/components/choices.rs:2892
 msgid "{n} rack drawn"
 msgid_plural "{n} racks drawn"
 msgstr[0] "S'ha generat {n} faristol"
 msgstr[1] "S'han generat {n} faristols"
 
-#: src/components/choices.rs:2890
+#: src/components/choices.rs:2892
 msgid "{n} rack found"
 msgid_plural "{n} racks found"
 msgstr[0] "S'ha trobat {n} faristol"
 msgstr[1] "S'han trobat {n} faristols"
 
-#: src/components/choices.rs:2898
+#: src/components/choices.rs:2900
 msgid "Letters kept and thrown"
 msgstr "Lletres guardades i retornades"
 
-#: src/components/choices.rs:2898
+#: src/components/choices.rs:2900
 msgid "Their other tiles"
 msgstr "Les altres fitxes"
 
-#: src/components/choices.rs:2898
+#: src/components/choices.rs:2900
 msgid "Letters kept"
 msgstr "Lletres guardades"
 
 #. tiles follow.
-#: src/components/choices.rs:2903
+#: src/components/choices.rs:2905
 msgid "Known:"
 msgstr "Conegudes:"
 
 #. after "Known:" and tiles.
-#: src/components/choices.rs:2906
+#: src/components/choices.rs:2908
 msgid "certain, from the phony"
 msgstr "segures, pel mot no vàlid"
 
-#: src/components/choices.rs:2912
+#: src/components/choices.rs:2914
 msgid "Tile"
 msgstr "Fitxa"
 
-#: src/components/choices.rs:2912
+#: src/components/choices.rs:2914
 msgid "The letter"
 msgstr "La lletra"
 
 #. Rand: Random, the same chance for a random draw; at most ~4 characters.
-#: src/components/choices.rs:2915
+#: src/components/choices.rs:2917
 msgctxt "column heading"
 msgid "Rand"
 msgstr "Atz"
 
 #. Rand: Random, the same chance for a random draw; at most ~4 characters.
-#: src/components/choices.rs:2915
+#: src/components/choices.rs:2917
 msgid "At random: the same chance for a random draw"
 msgstr "A l'atzar: la mateixa probabilitat per a una robada a l'atzar"
 
-#: src/components/choices.rs:2916
+#: src/components/choices.rs:2918
 msgid "Kept less Rand: how much likelier they kept one than a random draw would"
 msgstr "Guardades menys Atz: quant més probable és que se n'hagi guardat una que no pas amb una robada a l'atzar"
 
 #. Threw: the tiles an exchange threw back into the bag.
-#: src/components/choices.rs:2919 src/components/choices.rs:2954
+#: src/components/choices.rs:2921 src/components/choices.rs:2956
 msgid "Threw"
 msgstr "Retornades"
 
 #. Threw: the tiles an exchange threw back into the bag.
-#: src/components/choices.rs:2919
+#: src/components/choices.rs:2921
 msgid "The chance they threw at least one back, given the exchange"
 msgstr "La probabilitat que se n'hagi retornat almenys una al sac, donat el canvi"
 
-#: src/components/choices.rs:2920
+#: src/components/choices.rs:2922
 msgid "Threw less the same chance for as many tiles drawn at random: how much likelier they threw one back"
 msgstr "Retornades menys la mateixa probabilitat per a altres tantes fitxes robades a l'atzar: quant més probable és que se n'hagi retornat una"
 
-#: src/components/choices.rs:2942
+#: src/components/choices.rs:2944
 msgid "Likeliest racks"
 msgstr "Faristols més probables"
 
-#: src/components/choices.rs:2946
+#: src/components/choices.rs:2948
 msgid "Tiles drawn solid are known from the phony; plain letters are guessed."
 msgstr "Les fitxes dibuixades plenes es coneixen pel mot no vàlid; les lletres soles són estimades."
 
-#: src/components/choices.rs:2954
+#: src/components/choices.rs:2956
 msgid "The tiles thrown back, alphabetically"
 msgstr "Les fitxes retornades, per ordre alfabètic"
 
-#: src/components/choices.rs:2958
+#: src/components/choices.rs:2960
 msgid "What the leave is worth, in points"
 msgstr "El que val el romanent, en punts"
 
@@ -3432,73 +3428,73 @@ msgctxt "verb"
 msgid "Import"
 msgstr "Importa"
 
-#: src/components/mod.rs:44
+#: src/components/mod.rs:45
 msgid "Board: {name}"
 msgstr "Tauler: {name}"
 
-#: src/components/mod.rs:46
+#: src/components/mod.rs:47
 msgid "Turn {turn} of {turns}"
 msgstr "Torn {turn} de {turns}"
 
-#: src/components/mod.rs:52 src/live.rs:501
+#: src/components/mod.rs:53 src/live.rs:501
 msgid "Game over"
 msgstr "Partida acabada"
 
-#: src/components/mod.rs:55
+#: src/components/mod.rs:56
 msgid "Starting the engine…"
 msgstr "Iniciant el motor…"
 
-#: src/components/mod.rs:58
+#: src/components/mod.rs:59
 msgid "Analyzing the game: {done} of {n} turn"
 msgid_plural "Analyzing the game: {done} of {n} turns"
 msgstr[0] "Analitzant la partida: {done} de {n} torn"
 msgstr[1] "Analitzant la partida: {done} de {n} torns"
 
-#: src/components/mod.rs:67
+#: src/components/mod.rs:68
 msgid "MAGPIE is thinking…"
 msgstr "MAGPIE està pensant…"
 
-#: src/components/mod.rs:69
+#: src/components/mod.rs:70
 msgid "Your move"
 msgstr "Et toca"
 
 #. s: seconds.
-#: src/components/mod.rs:74
+#: src/components/mod.rs:75
 msgid "Simulating · {n} iteration · {seconds} s"
 msgid_plural "Simulating · {n} iterations · {seconds} s"
 msgstr[0] "Simulant · {n} iteració · {seconds} s"
 msgstr[1] "Simulant · {n} iteracions · {seconds} s"
 
 #. {analysis} is Endgame, PEG or Inference; s: seconds.
-#: src/components/mod.rs:83
+#: src/components/mod.rs:84
 msgid "{analysis}: running · {seconds} s"
 msgstr "{analysis}: en curs · {seconds} s"
 
 # check: "Mock engine" (a test engine) as "Motor fictici"
-#: src/components/mod.rs:99
+#: src/components/mod.rs:100
 msgid "Mock engine"
 msgstr "Motor fictici"
 
-#: src/components/mod.rs:113
+#: src/components/mod.rs:114
 msgid "Streaming mode is writing the stream's files as the game changes. Open its settings."
 msgstr "El mode de retransmissió està escrivint els fitxers de la retransmissió a mesura que canvia la partida. Obre'n la configuració."
 
 #. a chip in the status bar: streaming mode is on.
-#: src/components/mod.rs:117
+#: src/components/mod.rs:118
 msgid "Streaming"
 msgstr "Retransmissió"
 
-#: src/components/mod.rs:124
+#: src/components/mod.rs:125
 msgid "MAGPIE is choosing its move: the Engine panel's MAGPIE tab says more"
 msgstr "MAGPIE està triant la jugada: la pestanya MAGPIE del plafó Motor en diu més"
 
 #. MAGPIE's search for its move: {clock} is its time, as "3.2s of up to 10s".
-#: src/components/mod.rs:128
+#: src/components/mod.rs:129
 msgid "MAGPIE: {clock}"
 msgstr "MAGPIE: {clock}"
 
 #. MAGPIE's search for its move: {doing} as "simming", {clock} its time, as "3.2s of up to 10s".
-#: src/components/mod.rs:131
+#: src/components/mod.rs:132
 msgid "MAGPIE: {doing}, {clock}"
 msgstr "MAGPIE: {doing}, {clock}"
 
@@ -3819,207 +3815,207 @@ msgstr "{seconds} s per a un final"
 msgid "{sim}, up to {seconds} s a pre-endgame and {endgame}."
 msgstr "{sim}, fins a {seconds} s per a un prefinal i {endgame}."
 
-#: src/components/peg_outcomes.rs:135
+#: src/components/peg_outcomes.rs:136
 msgid "win"
 msgstr "victòria"
 
-#: src/components/peg_outcomes.rs:136
+#: src/components/peg_outcomes.rs:137
 msgid "tie"
 msgstr "empat"
 
-#: src/components/peg_outcomes.rs:137
+#: src/components/peg_outcomes.rs:138
 msgid "loss"
 msgstr "derrota"
 
-#: src/components/peg_outcomes.rs:515
+#: src/components/peg_outcomes.rs:516
 msgid "(both racks)"
 msgstr "(els dos faristols)"
 
-#: src/components/peg_outcomes.rs:517
+#: src/components/peg_outcomes.rs:518
 msgid "(tiles left)"
 msgstr "(fitxes restants)"
 
-#: src/components/peg_outcomes.rs:548 src/share.rs:43
+#: src/components/peg_outcomes.rs:549 src/share.rs:43
 msgid "The engine isn't ready."
 msgstr "El motor no està a punt."
 
-#: src/components/peg_outcomes.rs:564
+#: src/components/peg_outcomes.rs:565
 msgid "The solve found no line."
 msgstr "La resolució no ha trobat cap línia."
 
-#: src/components/peg_outcomes.rs:579
+#: src/components/peg_outcomes.rs:580
 msgid "Solving this draw's endgame exactly…"
 msgstr "Resolent exactament el final d'aquesta robada…"
 
-#: src/components/peg_outcomes.rs:587
+#: src/components/peg_outcomes.rs:588
 msgid "This draw's endgame solved exactly, from the position after the play and the draw: its best line, for both players"
 msgstr "El final d'aquesta robada resolt exactament, des de la posició després de la jugada i la robada: la seva millor línia, per als dos jugadors"
 
 #. {spread} is the final spread (score difference) the line ends with, "+12".
-#: src/components/peg_outcomes.rs:589
+#: src/components/peg_outcomes.rs:590
 msgid "Solved exactly: ends {spread}"
 msgstr "Resolt exactament: acaba amb {spread}"
 
-#: src/components/peg_outcomes.rs:598
+#: src/components/peg_outcomes.rs:599
 msgid "The endgame ran out of time before it finished: the line is the best it found, not proven best"
 msgstr "El final s'ha quedat sense temps abans d'acabar: la línia és la millor que ha trobat, però no està demostrat que sigui la millor"
 
-#: src/components/peg_outcomes.rs:599
+#: src/components/peg_outcomes.rs:600
 msgid "Not proven: the best line found in {seconds} s ends {spread}"
 msgstr "No demostrat: la millor línia trobada en {seconds} s acaba amb {spread}"
 
-#: src/components/peg_outcomes.rs:604
+#: src/components/peg_outcomes.rs:605
 msgid "Couldn't solve this draw exactly: {error}"
 msgstr "No s'ha pogut resoldre exactament aquesta robada: {error}"
 
-#: src/components/peg_outcomes.rs:613 src/find_games.rs:619 src/update.rs:251
+#: src/components/peg_outcomes.rs:614 src/find_games.rs:619 src/update.rs:251
 msgid "Try again"
 msgstr "Torna-ho a provar"
 
-#: src/components/peg_outcomes.rs:710
+#: src/components/peg_outcomes.rs:711
 msgid "Finding the draws…"
 msgstr "Cercant les robades…"
 
-#: src/components/peg_outcomes.rs:719
+#: src/components/peg_outcomes.rs:720
 msgid "No draws for this play: the solve cut it short before counting them."
 msgstr "No hi ha robades per a aquesta jugada: la resolució l'ha tallada abans de comptar-les."
 
-#: src/components/peg_outcomes.rs:721
+#: src/components/peg_outcomes.rs:722
 msgid "No draws for this play yet: the solve hasn't reached it."
 msgstr "Encara no hi ha robades per a aquesta jugada: la resolució encara no hi ha arribat."
 
-#: src/components/peg_outcomes.rs:723
+#: src/components/peg_outcomes.rs:724
 msgid "No draws for this play: these results are from an earlier solve. Run again to count them."
 msgstr "No hi ha robades per a aquesta jugada: aquests resultats són d'una resolució anterior. Torna a executar-la per comptar-les."
 
-#: src/components/peg_outcomes.rs:798
+#: src/components/peg_outcomes.rs:799
 msgid "Spread: the final spread for the player to move, once a draw is solved exactly; until then the result, whether they win, tie or lose. With Settings ▸ Pre-endgame ▸ Ignore spread on, the solve proves who wins each draw and not by how much, nor how: click a draw to solve its endgame exactly"
 msgstr "Diferència: la diferència final per al jugador que té el torn, un cop la robada s'ha resolt exactament; fins llavors, el resultat: si guanya, empata o perd. Amb Configuració ▸ Prefinal ▸ Ignora la diferència activat, la resolució demostra qui guanya cada robada, però no per quant ni com: fes clic en una robada per resoldre'n el final exactament"
 
 #. {depth} is a number of moves: "from 3-move endgames".
-#: src/components/peg_outcomes.rs:801
+#: src/components/peg_outcomes.rs:802
 msgid "Spread: the final spread for the player to move from {depth}-move endgames, which value the positions past their depth by playing them out, so it can differ from the exact spread: click a draw to solve its endgame exactly"
 msgstr "Diferència: la diferència final per al jugador que té el torn segons finals de {depth} jugades, que valoren les posicions més enllà de la seva profunditat jugant-les fins al final; per això pot ser diferent de la diferència exacta: fes clic en una robada per resoldre'n el final exactament"
 
-#: src/components/peg_outcomes.rs:803
+#: src/components/peg_outcomes.rs:804
 msgid "Spread: the final spread for the player to move"
 msgstr "Diferència: la diferència final per al jugador que té el torn"
 
 #. in the draws' Depth column: searched to the game's end.
-#: src/components/peg_outcomes.rs:809 src/components/peg_outcomes.rs:884
+#: src/components/peg_outcomes.rs:811 src/components/peg_outcomes.rs:886
 msgid "end"
 msgstr "final"
 
-#: src/components/peg_outcomes.rs:815 src/components/peg_progress.rs:82
+#: src/components/peg_outcomes.rs:817 src/components/peg_progress.rs:82
 msgctxt "noun"
 msgid "Draws"
 msgstr "Robades"
 
-#: src/components/peg_outcomes.rs:818
+#: src/components/peg_outcomes.rs:820
 msgid "Exact"
 msgstr "Exacta"
 
-#: src/components/peg_outcomes.rs:818
-msgid "✓: the spread is exact, from an endgame searched to the game's end. ≈: it is from endgames that stop short of the end, or from a search that ran out of time"
-msgstr "✓: la diferència és exacta, d'un final cercat fins al final de la partida. ≈: prové de finals que s'aturen abans del final, o d'una cerca que s'ha quedat sense temps"
+#: src/components/peg_outcomes.rs:820
+msgid "{win}, {tie} or {loss}: a win, tie or loss for the player to move whose spread is exact, from an endgame searched to the game's end. ≈: the spread is from endgames that stop short of the end, or from a search that ran out of time"
+msgstr "{win}, {tie} o {loss}: una victòria, un empat o una derrota per al jugador que té el torn amb la diferència exacta, d'un final cercat fins al final de la partida. ≈: la diferència prové de finals que s'aturen abans del final, o d'una cerca que s'ha quedat sense temps"
 
-#: src/components/peg_outcomes.rs:819
+#: src/components/peg_outcomes.rs:821
 msgid "The tiles drawn, in order. Click a draw for its line"
 msgstr "Les fitxes robades, en ordre. Fes clic en una robada per veure'n la línia"
 
-#: src/components/peg_outcomes.rs:819 src/components/peg_progress.rs:62 src/components/peg_progress.rs:84
+#: src/components/peg_outcomes.rs:821 src/components/peg_progress.rs:62 src/components/peg_progress.rs:84
 msgctxt "noun"
 msgid "Draw"
 msgstr "Robada"
 
 #. W: Weight, how many of the possible draws go this way; at most ~2 characters.
-#: src/components/peg_outcomes.rs:821
+#: src/components/peg_outcomes.rs:823
 msgid "Weight: how many of the possible draws go this way"
 msgstr "Pes: quantes de les robades possibles van per aquest camí"
 
 #. W: Weight, how many of the possible draws go this way; at most ~2 characters.
-#: src/components/peg_outcomes.rs:821
+#: src/components/peg_outcomes.rs:823
 msgctxt "column heading"
 msgid "W"
 msgstr "P"
 
-#: src/components/peg_outcomes.rs:822
+#: src/components/peg_outcomes.rs:824
 msgid "The other player's reply after the draw, the line's first move: click it to show the board through it"
 msgstr "La resposta de l'altre jugador després de la robada, la primera jugada de la línia: fes-hi clic per mostrar el tauler fins a aquesta jugada"
 
-#: src/components/peg_outcomes.rs:825
+#: src/components/peg_outcomes.rs:827
 msgid "The points of spread the player to move gains from the draw's endgame, after the play and the draw, by the end of the line"
 msgstr "Els punts de diferència que guanya el jugador que té el torn amb el final de la robada, després de la jugada i la robada, fins al final de la línia"
 
-#: src/components/peg_outcomes.rs:826
+#: src/components/peg_outcomes.rs:828
 msgid "How many moves deep the search that valued the draw went: end, to the game's end"
 msgstr "Fins a quantes jugades de profunditat ha arribat la cerca que ha valorat la robada: final, fins al final de la partida"
 
-#: src/components/peg_outcomes.rs:891
+#: src/components/peg_outcomes.rs:893
 msgid "Exact: from an endgame searched to the game's end"
 msgstr "Exacta: d'un final cercat fins al final de la partida"
 
-#: src/components/peg_outcomes.rs:893
+#: src/components/peg_outcomes.rs:895
 msgid "Not exact: from endgames that stop short of the game's end, or a search that ran out of time"
 msgstr "No exacta: de finals que s'aturen abans del final de la partida, o d'una cerca que s'ha quedat sense temps"
 
-#: src/components/peg_outcomes.rs:898
+#: src/components/peg_outcomes.rs:900
 msgid "The final spread for the player to move, with this draw's endgame solved exactly"
 msgstr "La diferència final per al jugador que té el torn, amb el final d'aquesta robada resolt exactament"
 
-#: src/components/peg_outcomes.rs:901
+#: src/components/peg_outcomes.rs:903
 msgid "The result for the player to move: the solve proved who wins this draw, not by how much. Click it to solve its endgame exactly"
 msgstr "El resultat per al jugador que té el torn: la resolució ha demostrat qui guanya aquesta robada, però no per quant. Fes-hi clic per resoldre'n el final exactament"
 
-#: src/components/peg_outcomes.rs:903
+#: src/components/peg_outcomes.rs:905
 msgid "The result for the player to move: the solve proved who wins this draw, not by how much"
 msgstr "El resultat per al jugador que té el torn: la resolució ha demostrat qui guanya aquesta robada, però no per quant"
 
-#: src/components/peg_outcomes.rs:907
+#: src/components/peg_outcomes.rs:909
 msgid "The final spread for the player to move from {depth}-move endgames, which can differ from the exact spread. Click the draw to solve its endgame exactly"
 msgstr "La diferència final per al jugador que té el torn segons finals de {depth} jugades, que pot ser diferent de la diferència exacta. Fes clic en la robada per resoldre'n el final exactament"
 
-#: src/components/peg_outcomes.rs:909
+#: src/components/peg_outcomes.rs:911
 msgid "The final spread for the player to move from {depth}-move endgames, which can differ from the exact spread"
 msgstr "La diferència final per al jugador que té el torn segons finals de {depth} jugades, que pot ser diferent de la diferència exacta"
 
-#: src/components/peg_outcomes.rs:912
+#: src/components/peg_outcomes.rs:914
 msgid "The final spread for the player to move"
 msgstr "La diferència final per al jugador que té el torn"
 
-#: src/components/peg_outcomes.rs:915
+#: src/components/peg_outcomes.rs:917
 msgid "Hide this draw's line"
 msgstr "Amaga la línia d'aquesta robada"
 
-#: src/components/peg_outcomes.rs:917
+#: src/components/peg_outcomes.rs:919
 msgid "Show this draw's line"
 msgstr "Mostra la línia d'aquesta robada"
 
-#: src/components/peg_outcomes.rs:919
+#: src/components/peg_outcomes.rs:921
 msgid "Solve this draw's endgame exactly, for its final spread and best line"
 msgstr "Resol exactament el final d'aquesta robada, per obtenir-ne la diferència final i la millor línia"
 
-#: src/components/peg_outcomes.rs:971
+#: src/components/peg_outcomes.rs:979
 msgid "The tiles drawn, in order: / separates the draws, and letters together are drawn in any order"
 msgstr "Les fitxes robades, en ordre: / separa les robades, i les lletres juntes es roben en qualsevol ordre"
 
-#: src/components/peg_outcomes.rs:974
+#: src/components/peg_outcomes.rs:982
 msgid "How many of the possible draws go this way"
 msgstr "Quantes de les robades possibles van per aquest camí"
 
-#: src/components/peg_outcomes.rs:986
+#: src/components/peg_outcomes.rs:994
 msgid "Show the board through this move, after the play"
 msgstr "Mostra el tauler fins a aquesta jugada, després de la jugada"
 
-#: src/components/peg_outcomes.rs:1077
+#: src/components/peg_outcomes.rs:1085
 msgid "The tiles left on a rack when the game ends, and the points they give"
 msgstr "Les fitxes que queden en un faristol quan acaba la partida, i els punts que donen"
 
-#: src/components/peg_outcomes.rs:1116
+#: src/components/peg_outcomes.rs:1124
 msgid "Show fewer"
 msgstr "Mostra'n menys"
 
-#: src/components/peg_outcomes.rs:1116
+#: src/components/peg_outcomes.rs:1124
 msgid "Show all"
 msgstr "Mostra-ho tot"
 
@@ -6912,6 +6908,39 @@ msgstr[1] "{n} al sac"
 msgid "{letter}: {left} of {count} unseen"
 msgstr "{letter}: {left} de {count} no vistes"
 
+#. one letter, for a win (as in W–T–L).
+#: src/components/solve_mark.rs:46
+msgctxt "result letter"
+msgid "W"
+msgstr "V"
+
+#. one letter, for a tie (as in W–T–L).
+#: src/components/solve_mark.rs:48
+msgctxt "result letter"
+msgid "T"
+msgstr "E"
+
+#. one letter, for a loss (as in W–T–L).
+#: src/components/solve_mark.rs:50
+msgctxt "result letter"
+msgid "L"
+msgstr "D"
+
+#: src/components/solve_mark.rs:70
+msgctxt "result"
+msgid "Win"
+msgstr "Victòria"
+
+#: src/components/solve_mark.rs:71
+msgctxt "result"
+msgid "Tie"
+msgstr "Empat"
+
+#: src/components/solve_mark.rs:72
+msgctxt "result"
+msgid "Loss"
+msgstr "Derrota"
+
 #: src/components/summary.rs:207
 msgid "Waiting"
 msgstr "En espera"
@@ -8250,34 +8279,34 @@ msgstr "El llibre d'obertures de {lexicon} està a punt."
 msgid "{lexicon} is ready."
 msgstr "{lexicon} està a punt."
 
-#: src/lexicons.rs:1022 src/lexicons.rs:1065 src/lexicons.rs:1090
+#: src/lexicons.rs:1021 src/lexicons.rs:1064 src/lexicons.rs:1089
 msgid "Couldn't build the {lexicon} word map: {error}"
 msgstr "No s'ha pogut crear el mapa de paraules de {lexicon}: {error}"
 
-#: src/lexicons.rs:1044
+#: src/lexicons.rs:1043
 msgid "the engine stopped, most likely out of memory. Closing other tabs may help; the app for your computer has no such limit."
 msgstr "el motor s'ha aturat, probablement per falta de memòria. Tancar altres pestanyes pot ajudar; l'aplicació per a l'ordinador no té aquest límit."
 
-#: src/lexicons.rs:1050
+#: src/lexicons.rs:1049
 msgid "the engine lost the build"
 msgstr "el motor ha perdut la creació"
 
-#: src/lexicons.rs:1085
+#: src/lexicons.rs:1084
 msgid "The {lexicon} word map is ready."
 msgstr "El mapa de paraules de {lexicon} està a punt."
 
 #. {lexicon} is the lexicon imported, {leaves} the lexicon whose leaves it plays with.
-#: src/lexicons.rs:1139
+#: src/lexicons.rs:1138
 msgid "Imported {lexicon}: {n} word, with the {leaves} leaves."
 msgid_plural "Imported {lexicon}: {n} words, with the {leaves} leaves."
 msgstr[0] "S'ha importat {lexicon}: {n} paraula, amb els romanents de {leaves}."
 msgstr[1] "S'ha importat {lexicon}: {n} paraules, amb els romanents de {leaves}."
 
-#: src/lexicons.rs:1176
+#: src/lexicons.rs:1175
 msgid "Couldn't delete {lexicon}'s files: {error}"
 msgstr "No s'han pogut suprimir els fitxers de {lexicon}: {error}"
 
-#: src/lexicons.rs:1256
+#: src/lexicons.rs:1255
 msgid "Couldn't delete the downloaded data: {error}"
 msgstr "No s'han pogut suprimir les dades baixades: {error}"
 
@@ -10226,6 +10255,18 @@ msgstr[1] "{n} lletres ({words})"
 #: src/words.rs:367
 msgid "Look up {word}"
 msgstr "Cerca {word}"
+
+#~ msgid "Whether each line is solved"
+#~ msgstr "Si cada línia està resolta"
+
+#~ msgid "Still being solved"
+#~ msgstr "Encara s'està resolent"
+
+#~ msgid "Not solved"
+#~ msgstr "No resolta"
+
+#~ msgid "✓: the spread is exact, from an endgame searched to the game's end. ≈: it is from endgames that stop short of the end, or from a search that ran out of time"
+#~ msgstr "✓: la diferència és exacta, d'un final cercat fins al final de la partida. ≈: prové de finals que s'aturen abans del final, o d'una cerca que s'ha quedat sense temps"
 
 #~ msgid "A cross-tables link, GCG, CGP or share link"
 #~ msgstr "Un enllaç de cross-tables, GCG, CGP o enllaç compartit"

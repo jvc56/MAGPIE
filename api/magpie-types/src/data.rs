@@ -309,9 +309,6 @@ pub struct FollowedPlay {
 #[serde(rename_all = "camelCase")]
 pub struct WordmapStatus {
     pub lexicon: String,
-    /// `wordmap`.
-    #[serde(default)]
-    pub table: String,
     pub stage: u32,
     pub completed: u32,
     pub total: u32,

@@ -287,11 +287,20 @@ async function savedWordmaps() {
 }
 
 async function saveWordmap(entry, bytes) {
-  await wordmapTransaction("readwrite", (tx) => {
+  // The file goes in before its record: a put that throws leaves no record
+  // of a map that isn't there.
+  const save = (file) => wordmapTransaction("readwrite", (tx) => {
+    tx.objectStore("files").put(file, entry.name);
     tx.objectStore("metadata").put(
         {lexicon: entry.name, kwgSha256: entry.kwgSha256, bytes: bytes.byteLength});
-    tx.objectStore("files").put(new Blob([bytes]), entry.name);
   });
+  try {
+    await save(new Blob([bytes]));
+  } catch (error) {
+    // Safari stores no Blob in a private window, and Chrome no plain bytes
+    // as large as a word map.
+    await save(bytes);
+  }
 }
 
 async function readWordmap(entry) {
@@ -305,9 +314,8 @@ async function readWordmap(entry) {
   if (!record?.file || record.metadata?.kwgSha256 !== entry.kwgSha256) {
     return null;
   }
-  const data = record.file instanceof Blob ? await record.file.arrayBuffer()
-                                           : record.file;
-  return new Uint8Array(data);
+  return record.file instanceof Blob ? new Uint8Array(await record.file.arrayBuffer())
+                                     : record.file;
 }
 
 // Puts the lexicon's saved word map where -wmp auto finds it.
@@ -348,7 +356,7 @@ async function keepBuiltWordmap(reply) {
     return;
   }
   wordmapBuilding = null;
-  if (status.buildError || status.table !== "wordmap") {
+  if (status.buildError) {
     return;
   }
   const entry = lexiconEntry(status.lexicon);

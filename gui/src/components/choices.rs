@@ -2,6 +2,7 @@ use crate::belief::InferenceShape;
 use crate::bonus::{BonusAddChip, BonusBadge, BonusSteps};
 use crate::carry_chart::CarriedPlay;
 use crate::components::peg_outcomes::PegOutcomesView;
+use crate::components::solve_mark::{result_letters, SolveMark, SolveState};
 use crate::notation::Notation;
 use crate::peg_table::{peg_tiers, tier_heading, PegSort};
 use crate::play_columns::{ColumnHeading, ColumnMenu, PlayColumn, PlayList};
@@ -53,6 +54,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         tr!("The best so far; it may change as the search goes deeper").to_string()
     };
+    let [win_letter, tie_letter, loss_letter] = result_letters();
     // An endgame's spreads count from the position's, for the player to
     // move; its lines' moves after the first line up in columns of their own.
     let start_spread = match (state.shown_scores(), state.position()) {
@@ -901,7 +903,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 if threats_tab {
                                     th { class: "num col-rank", title: tr!("Rank"), "#" }
                                 } else {
-                                    th { class: "col-status", "aria-label": tr!("Solved"), title: tr!("Whether each line is solved") }
+                                    th { class: "col-status", "aria-label": tr!("Result"), title: tr!("Each line's result for the player to move: {win} a win, {tie} a tie, {loss} a loss. Filled in, it is solved; in a ring, the search may still change it; dotted, the solve is paused or stopped before solving it", win = win_letter, tie = tie_letter, loss = loss_letter) }
                                 }
                                 th { {trc!("noun", "Play")} }
                                 th { class: "num col-score", {trc!("noun", "Score")} }
@@ -1299,21 +1301,21 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                             {cell(PlayColumn::Rank)}
                                         } else if solved {
                                             td { class: "status-cell lead-cell",
-                                                match choice.endgame.as_ref().map(|endgame| endgame.provisional) {
-                                                    Some(true) if sim.running => rsx! {
-                                                        span {
-                                                            class: if sim.paused { "solving paused" } else { "solving" },
-                                                            title: "{provisional_title}",
-                                                            "aria-label": tr!("Still being solved"),
+                                                if let Some(endgame) = &choice.endgame {
+                                                    {
+                                                        let mark = SolveState::of(endgame.provisional, sim.running, sim.paused);
+                                                        rsx! {
+                                                            SolveMark {
+                                                                spread: start_spread + endgame.value,
+                                                                state: mark,
+                                                                about: match mark {
+                                                                    SolveState::Solving | SolveState::Paused => provisional_title.clone(),
+                                                                    SolveState::Stopped => tr!("Not solved: the search stopped first").to_string(),
+                                                                    SolveState::Solved => tr!("Solved").to_string(),
+                                                                },
+                                                            }
                                                         }
-                                                    },
-                                                    Some(true) => rsx! {
-                                                        span { class: "unsolved-mark", title: tr!("Not solved: the search stopped first"), "aria-label": tr!("Not solved"), "○" }
-                                                    },
-                                                    Some(false) => rsx! {
-                                                        span { class: "solved-mark", title: tr!("Solved"), "aria-label": tr!("Solved"), "✓" }
-                                                    },
-                                                    None => rsx! {},
+                                                    }
                                                 }
                                                 if played {
                                                     span { class: "played-dot", title: tr!("The move played"), "aria-label": tr!("Played") }
