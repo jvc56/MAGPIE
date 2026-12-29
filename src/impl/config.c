@@ -592,6 +592,9 @@ struct Config {
   // those results are a finished sim inference of the same position with the
   // same inference settings (engine_dispatch.c, a sim run again).
   bool sim_reuse_inference;
+  // Whether the next sims list their plays while they infer
+  // (SimArgs.list_plays_during_inference).
+  bool sim_lists_plays_during_inference;
   // Whether a settings file is being loaded, while which a player set to auto
   // has no pool shift (see config_load_settings).
   bool pool_shift_auto_waits;
@@ -1010,6 +1013,11 @@ void config_init_game(Config *config) {
 
 void config_set_sim_reuse_inference(Config *config, const bool reuse) {
   config->sim_reuse_inference = reuse;
+}
+
+void config_set_sim_lists_plays_during_inference(Config *config,
+                                                 const bool lists) {
+  config->sim_lists_plays_during_inference = lists;
 }
 
 bool config_get_sim_used_valid_inference(const Config *config) {
@@ -5779,6 +5787,7 @@ void config_simulate(Config *config, SimCtx **sim_ctx, Rack *known_opp_rack,
     memset(&config->belief_report, 0, sizeof(config->belief_report));
     config->belief_report.status = BELIEF_SIM_STATUS_NOT_ASKED;
     args.belief_report = &config->belief_report;
+    args.list_plays_during_inference = config->sim_lists_plays_during_inference;
   }
   if (sim_ctx) {
     simulate(&args, sim_ctx, sim_results, error_stack);

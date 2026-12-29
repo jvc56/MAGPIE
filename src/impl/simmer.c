@@ -344,6 +344,13 @@ void simulate(SimArgs *sim_args, SimCtx **sim_ctx, SimResults *sim_results,
     // results it resumes.
     if (!sim_args->resume_results) {
       sim_results_clear(sim_results);
+      if (sim_args->list_plays_during_inference &&
+          !sim_args->use_precomputed_inference) {
+        sim_results_reset(sim_args->move_list, sim_results, sim_args->num_plies,
+                          sim_args->seed, sim_args->use_heat_map,
+                          move_list_get_rack(sim_args->move_list),
+                          sim_args->known_opp_rack);
+      }
     }
     if (!sim_args->use_precomputed_inference) {
       Timer inference_timer;

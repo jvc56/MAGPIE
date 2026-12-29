@@ -685,6 +685,48 @@ static void test_engine_sim_reuses_inference(MagpieEngine *engine) {
   free(after_infer);
 }
 
+// While a sim infers, its snapshots list the plays it is to simulate, with no
+// iterations yet, and don't say the inference has ended.
+static void test_engine_sim_lists_plays_while_inferring(MagpieEngine *engine) {
+  // The opponent kept five tiles, and the engine weighs every one of the
+  // racks they could be itself (no belief network), which takes it far longer
+  // than the time between snapshots.
+  const char *analyze =
+      "{\"id\":28,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":"
+      "\"CSW21\",\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,"
+      "\"numPlays\":5,\"iterations\":100,\"seed\":3,\"inference\":true,"
+      "\"options\":{\"imargin\":\"30\",\"ibelief\":\"false\"},"
+      "\"gcg\":\"#lexicon CSW21\\n#player1 Ann Ann\\n#player2 Bo Bo\\n"
+      ">Ann: AEGIOOW 8G WO +10 10\\n\"}";
+  assert_reply_has(engine, analyze, "\"started\":true");
+  bool saw_plays = false;
+  bool finished = false;
+  for (int poll_idx = 0; poll_idx < ENGINE_TEST_POLL_LIMIT; poll_idx++) {
+    char *events = magpie_engine_poll(engine);
+    const bool inferring = has_substring(events, "\"event\":\"snapshot\"") &&
+                           !has_substring(events, "\"inferenceSeconds\":");
+    if (inferring && has_substring(events, "\"rollouts\":0")) {
+      assert(has_substring(events, "\"iterations\":0"));
+      assert(has_substring(events, "\"winPct\":0.000000"));
+      saw_plays = true;
+    }
+    finished = has_substring(events, "\"event\":\"finished\"");
+    free(events);
+    if (saw_plays || finished) {
+      break;
+    }
+    ctime_nap(0.02);
+  }
+  if (!finished) {
+    assert_reply_has(engine, "{\"id\":29,\"type\":\"stop\"}", "{\"id\":29");
+    bool saw_snapshot = false;
+    free(poll_until_finished(engine, &saw_snapshot));
+  }
+  if (!saw_plays) {
+    log_fatal("a sim that infers first listed no plays while it did");
+  }
+}
+
 static void test_engine_opponent_rack(MagpieEngine *engine) {
   char *known = request_with_game(
       "{\"id\":40,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
@@ -2127,6 +2169,7 @@ void test_engine_dispatch(void) {
     test_engine_equity_parts(engine);
     test_engine_sim(engine);
     test_engine_sim_reuses_inference(engine);
+    test_engine_sim_lists_plays_while_inferring(engine);
     test_engine_opponent_rack(engine);
     test_engine_sim_adjustments(engine);
     test_engine_endgame(engine);

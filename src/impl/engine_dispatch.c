@@ -340,6 +340,8 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   MagpieEngine *engine = malloc_or_die(sizeof(MagpieEngine));
   engine->data_paths = string_duplicate(data_paths);
   engine->analysis = magpie_create(data_paths);
+  config_set_sim_lists_plays_during_inference(
+      cmd_api_get_config(engine->analysis), true);
   engine->game = browser_game_context_create(data_paths);
   engine->wmp = string_duplicate("auto");
   engine->threads = 1;
