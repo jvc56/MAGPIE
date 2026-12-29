@@ -70,10 +70,15 @@ function failEngine(reason) {
 self.addEventListener("error", (event) =>
   failEngine(event.message || "The engine worker failed."));
 
-// The largest shared memory this browser grants, as wasmentry does: some
-// phones refuse 1 GiB.
-function sharedMemory() {
-  for (const maximumMB of [1024, 512, 256]) {
+// The largest shared memory this browser grants, up to limitMB: some phones
+// refuse 1 GiB. The module is built to take 2 GiB (Makefile-wasm), which a
+// computer gets, since building a big word map after some use of the engine
+// takes over 1 GiB.
+function sharedMemory(limitMB) {
+  for (const maximumMB of [2048, 1024, 512, 256]) {
+    if (maximumMB > limitMB) {
+      continue;
+    }
     try {
       const memory = new WebAssembly.Memory({
         initial: 4096,
@@ -431,7 +436,7 @@ async function fetchGcg(source) {
   }
   throw new Error(
       "That isn't a cross-tables or woogles.io game's id or link, or a GCG file's URL. " +
-      "In a browser, open a GCG on your computer with MAGPIEdx ▸ Open GCG….");
+      "In a browser, open a GCG on your computer with Game ▸ Open GCG….");
 }
 
 // A download's text, or an error that says what couldn't be downloaded.
@@ -446,7 +451,7 @@ async function fetchText(url, options, what) {
     }
     throw new Error(
         `Couldn't download ${what}: the site may not let a browser page read it. ` +
-        "Download the file and open it with MAGPIEdx ▸ Open GCG…, or use the desktop app.");
+        "Download the file and open it with Game ▸ Open GCG…, or use the desktop app.");
   }
   if (!response.ok) {
     throw new Error(`Couldn't download ${what}: the site answered ${response.status}.`);
@@ -604,7 +609,7 @@ async function start(handshake) {
     "./magpie_gui_worker.js");
   Module = await createMagpieEngine({
     initialThreadPoolSize: threads + SPARE_THREADS,
-    wasmMemory: sharedMemory(),
+    wasmMemory: sharedMemory(handshake.memoryMB || 1024),
     onAbort: failEngine,
     print: (text) => console.log(text),
     printErr: (text) => console.warn(text),
