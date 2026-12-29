@@ -501,7 +501,7 @@ fn date_of_day(day: i64) -> String {
 }
 
 /// "Jul 22, 2026" for "2026-07-22"; `None` for cross-tables' "0000-00-00".
-fn iso_date(date: &str) -> Option<String> {
+pub(crate) fn iso_date(date: &str) -> Option<String> {
     let mut parts = date.split('-').map(|part| part.parse::<u32>().ok());
     let (Some(Some(year)), Some(Some(month)), Some(Some(day))) =
         (parts.next(), parts.next(), parts.next())

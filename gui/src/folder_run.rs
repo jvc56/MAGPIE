@@ -1,4 +1,4 @@
-//! MAGPIEdx ▸ Analyze…: Analyze game over GCG files dropped or chosen, or every
+//! Analyze ▸ Analyze…: Analyze game over GCG files dropped or chosen, or every
 //! GCG of a folder, a game at a time (D1). Each game gets a tab, several
 //! grouped under the run's Summary tab (D2); the players analyzed are both, or those asked for by name (D3);
 //! each game's report goes beside its GCG (D4), and a game whose report was
@@ -88,7 +88,7 @@ pub struct FolderRun {
     pub games: Vec<RunGame>,
     pub running: bool,
     pub stopped: bool,
-    /// Whether its Summary tab was closed: MAGPIEdx ▸ Reopen summary brings it
+    /// Whether its Summary tab was closed: Analyze ▸ Reopen summary brings it
     /// back (MAX_CLOSED_RUNS are kept).
     pub closed: bool,
     /// When it started (`platform::now_ms`).
@@ -272,11 +272,32 @@ struct OpenGame {
 pub const OPEN_GAMES: &str = n!("Open games");
 
 impl AppState {
-    /// MAGPIEdx ▸ Analyze…: the dialog that takes games or a folder, dropped,
+    /// Analyze ▸ Analyze game(s)…: the dialog that takes games or a folder, dropped,
     /// typed or chosen, and asks whose moves to analyze in them.
     pub fn analyze_folder(mut self) {
         self.dialog
             .set(Some(Dialog::AnalyzeFolder(FolderChoice::default())));
+    }
+
+    /// Analyze ▸ Analyze all games in every tab…: the same dialog for the games
+    /// open in tabs, which asks only whose moves to analyze.
+    pub fn analyze_open_games(mut self) {
+        let choice = self.open_games_choice();
+        self.dialog.set(Some(Dialog::AnalyzeFolder(choice)));
+    }
+
+    /// Whether a tab has a game to analyze.
+    pub fn has_open_games(&self) -> bool {
+        // Read, so what asks is drawn again when they change.
+        let _ = (self.record.read(), self.play.read());
+        let tab_ids: Vec<TabId> = self
+            .game_tabs
+            .read()
+            .tabs
+            .iter()
+            .map(|tab| tab.id)
+            .collect();
+        tab_ids.into_iter().any(|tab| self.open_game(tab).is_some())
     }
 
     /// The game open in tab `tab`, as it is now: its GCG, its lexicon, its
@@ -309,20 +330,28 @@ impl AppState {
         crate::game_tabs::gcg_has_moves(&game.gcg).then_some(game)
     }
 
-    /// The games open in tabs, for MAGPIEdx ▸ Analyze… to analyze them all.
+    /// The games open in tabs, to analyze them all.
     pub fn open_games_choice(&self) -> FolderChoice {
-        let tab_ids: Vec<(TabId, String)> = self
+        let tab_ids = self
             .game_tabs
             .peek()
             .tabs
             .iter()
-            .map(|tab| (tab.id, tab.label.clone()))
+            .map(|tab| tab.id)
             .collect();
+        self.games_choice_in(tab_ids)
+    }
+
+    /// The games open in `tab_ids`, to analyze them.
+    pub fn games_choice_in(&self, tab_ids: Vec<TabId>) -> FolderChoice {
         let mut tabs = Vec::new();
         let mut texts = Vec::new();
-        for (tab, label) in tab_ids {
+        for tab in tab_ids {
             if let Some(game) = self.open_game(tab) {
-                let name = game.path.as_deref().map_or(label, file_name);
+                let name = game
+                    .path
+                    .as_deref()
+                    .map_or_else(|| tab_label(&gcg_players(&game.gcg)), file_name);
                 tabs.push((tab, name));
                 texts.push(game.gcg);
             }
@@ -795,7 +824,10 @@ impl AppState {
         let started = crate::platform::now_ms();
         let result = self.review_record(tab, record.clone(), seats).await;
         let seconds = (crate::platform::now_ms() - started) / 1000.0;
-        let report = read_report(path, &record.gcg);
+        // A browser's kept reports can't be read back while the app runs, but
+        // it has every turn's analysis in memory.
+        let report =
+            read_report(path, &record.gcg).or_else(|| self.kept_report(&record, seats, path));
         self.update_run_game(run, index, |each| {
             each.seconds = Some(seconds);
             each.state = match result {
@@ -806,6 +838,28 @@ impl AppState {
             each.report = report;
         });
         true
+    }
+
+    /// The report of the players `seats` of a game from its turns' kept
+    /// analyses, if any has one.
+    fn kept_report(
+        &self,
+        record: &magpie_client::types::GameRecord,
+        seats: [bool; 2],
+        path: Option<&str>,
+    ) -> Option<AnalysisReport> {
+        let events = record.events();
+        let turns: Vec<usize> = (0..record.event_count())
+            .filter(|at| record.analyzed_move(*at).is_some())
+            .filter(|at| {
+                events
+                    .get(*at)
+                    .is_some_and(|event| seats[event.player.min(1)])
+            })
+            .collect();
+        let mut report = self.game_report(record, &turns, seats);
+        report.gcg = path.unwrap_or_default().into();
+        (!report.turns.is_empty()).then_some(report)
     }
 
     /// Analyzes a run's game open in its tab, as it is there now. Returns

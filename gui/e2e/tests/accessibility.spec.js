@@ -24,10 +24,21 @@ test("the settings", async ({ page }) => {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
   await expectNoAxeViolations(page, "the settings");
+  // The sections which were windows of their own.
+  for (const section of ["Zen mode", "Lexicons", "Board layouts", "Reset"]) {
+    // A phone has a menu of the sections in the list's place.
+    const menu = page.locator(".settings-section-menu");
+    if (await menu.isVisible()) {
+      await menu.selectOption({ label: section });
+    } else {
+      await page.locator(".settings-nav").getByRole("button", { name: section, exact: true }).click();
+    }
+    await expectNoAxeViolations(page, `Settings ▸ ${section}`);
+  }
 });
 
 test("the menus", async ({ page }) => {
-  for (const menu of ["MAGPIEdx", "Help"]) {
+  for (const menu of ["Game", "Analyze", "Help"]) {
     await page.getByRole("button", { name: menu, exact: true }).click();
     await expect(page.getByRole("menu")).toBeVisible();
     await expectNoAxeViolations(page, `the ${menu} menu`);
@@ -48,9 +59,8 @@ test("a sim", async ({ page }) => {
 });
 
 for (const [menu, name] of [
-  ["MAGPIEdx", "New game…"], ["MAGPIEdx", "Open GCG…"],
-  ["MAGPIEdx", "Share…"],
-  ["MAGPIEdx", "Lexicons…"], ["MAGPIEdx", "Board layouts…"], ["Help", "Keyboard shortcuts"], ["Help", "About MAGPIE"],
+  ["Game", "New game…"], ["Game", "Open GCG…"], ["Game", "Share…"],
+  ["Help", "Keyboard shortcuts"], ["Help", "About MAGPIE"],
 ]) {
   test(`the ${name.replace("…", "")} dialog`, async ({ page }) => {
     await pickMenuItem(page, menu, name);

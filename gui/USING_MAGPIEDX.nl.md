@@ -17,8 +17,8 @@ De handleiding noemt de toetsen en menu's van het systeem waarop ze
 draait. Schrijf toetsen zoals Windows ze schrijft (Ctrl+S, Ctrl+Shift+S,
 Ctrl+klik): op een Mac toont de app ze zoals de Mac dat doet (⌘S, ⇧⌘S,
 ⌘-klik, en ⌃M voor de sneltoetsen die een Mac aan de Control-toets geeft),
-en de onderdelen MAGPIEdx ▸ … van het venstermenu die de menubalk van de
-Mac onder Archief of Weergave heeft, zoals ze daar staan. Zet een passage voor maar één systeem
+en de onderdelen Partij ▸ … van het venster die de menubalk van de
+Mac onder Archief heeft, zoals ze daar staan. Zet een passage voor maar één systeem
 tussen de commentaren "mac" en "/mac", of "not-mac" en "/not-mac"
 (Windows, Linux en het web), zoals hieronder; de app laat die van het
 andere systeem weg (components/guide.rs).
@@ -26,11 +26,12 @@ andere systeem weg (components/guide.rs).
 
 <!--mac-->
 De menu's staan in de menubalk boven aan het scherm. Het menu **MAGPIEdx**
-bevat Over MAGPIE, Zoek naar updates…, Instellingen…, Woordenlijsten…, Reset…
-en Stop MAGPIEdx; **Archief** bevat Nieuwe partij…, Open GCG…, Volg
-Woogles-partij…, Bewaar GCG, Deel…, Streammodus…, Bijdragen aan birdtest…,
-Analyseer… en Heropen overzicht; **Weergave** bevat Anagrammen zoeken… en
-Zenmodus; **Help** bevat MAGPIEdx gebruiken en Sneltoetsen. **Instellingen ▸
+bevat Over MAGPIE, Zoek naar updates…, Instellingen… en Stop MAGPIEdx;
+**Archief** bevat Nieuwe partij…, Open GCG…, Zoek
+cross-tables-partij…, Volg Woogles-partij…, Bewaar GCG,
+Deel… en Bijdragen…; **Weergave** bevat Zenmodus en Zoek anagrammen…; **Analyseer**
+bevat Analyseer partij(en)…, Analyseer alle partijen in alle tabbladen…, Analyseer
+huidige partij en Heropen overzicht; **Help** bevat MAGPIEdx gebruiken en Sneltoetsen. **Instellingen ▸
 Uiterlijk** betekent MAGPIEdx ▸ Instellingen… en dan Uiterlijk.
 <!--/mac-->
 
@@ -40,7 +41,7 @@ Uiterlijk** betekent MAGPIEdx ▸ Instellingen… en dan Uiterlijk.
 
 ### Aan de slag
 
-1. Open **MAGPIEdx ▸ Woordenlijsten…** om de woordenlijsten te zien,
+1. Open **Instellingen ▸ Woordenlijsten** om de woordenlijsten te zien,
    gegroepeerd per taal met de nieuwste edities eerst.
 2. Klik op de downloadknop van een woordenlijst om hem te downloaden.
 3. Klik op de ronde knop naast de naam van een gedownloade woordenlijst om
@@ -52,8 +53,8 @@ Uiterlijk** betekent MAGPIEdx ▸ Instellingen… en dan Uiterlijk.
    opent, bouwt MAGPIEdx de woordindex ervan, waardoor zetgeneratie en
    simulaties veel sneller gaan.
 
-Als MAGPIE-DATA een nieuwe editie of correcties publiceert, toont het
-venster Woordenlijsten de nieuwe editie met een downloadknop, of een
+Als MAGPIE-DATA een nieuwe editie of correcties publiceert, toont de
+sectie Woordenlijsten de nieuwe editie met een downloadknop, of een
 oranje **↻ Werk bij** bij een woordenlijst die je al hebt. Er wordt niets
 gedownload tot je klikt.
 
@@ -85,13 +86,13 @@ meeste ruimte geeft.
 
 ### Een partij beginnen of importeren
 
-**Een nieuwe partij.** Kies **MAGPIEdx ▸ Nieuwe partij…** (Ctrl+N), of Nieuwe
+**Een nieuwe partij.** Kies **Partij ▸ Nieuwe partij…** (Ctrl+N), of Nieuwe
 partij in nieuw tabblad… (Ctrl+Shift+N). Kies de woordenlijst, het bord (zie
 [Bordindelingen](#bordindelingen)), de aanvechtregel, de tegenstander (een
 andere speler, of MAGPIE) en de namen van de spelers.
 
 **Een GCG-bestand.** Sleep GCG-bestanden ergens op het venster, of kies
-**MAGPIEdx ▸ GCG openen…** (Ctrl+O) en sleep bestanden naar het
+**Partij ▸ GCG openen…** (Ctrl+O) en sleep bestanden naar het
 sleepvak of kies ze. Je kunt ook GCG-tekst, een CGP of een deellink in het
 vak eronder plakken. Meerdere bestanden openen elk in een eigen tabblad.
 Bestanden die je op het venster sleept, openen zoals bestanden uit de
@@ -140,7 +141,7 @@ Een partij die het vak downloadt (een partij van cross-tables of Woogles,
 of de URL van een GCG-bestand) wordt opgezocht terwijl je hem typt of
 plakt, en verschijnt onder het vak zodra hij gevonden is: de spelers, en
 wat de site zegt over waar en wanneer hij gespeeld is (bij cross-tables
-het toernooi, de ronde en de datum; op de desktop bij Woogles de ratings
+het toernooi, de ronde en de datum; bij Woogles de ratings
 van de spelers, het toernooi of de competitie en de ronde, en de dag
 waarop hij gespeeld is), de woordenlijst en de score, met "tot nu toe"
 voor een Woogles-partij die nog bezig is.
@@ -151,6 +152,21 @@ de tekst verandert.
 
 Plak de GCG-tekst van een partij, of meerdere CGP's, liever in het vak van
 GCG openen….
+
+**Uit de lijst van cross-tables.** Kies **Partij ▸
+cross-tables-partij zoeken…** (Ctrl+U), of de link onder het vak van GCG
+openen…, om de partijen te doorzoeken die op cross-tables zijn geannoteerd. De
+laatst geüploade staan vooraan.
+
+- **Speler** en **Tegenstander** nemen een deel van een naam, of een speler die
+  je kiest uit de namen die tijdens het typen verschijnen. **Gelegd woord**
+  vindt de partijen waarin een woord van drie of meer letters is gelegd, en
+  **Woordenlijst** die met één bepaalde woordenlijst.
+- Klik op een partij om die te openen (Ctrl+klik: in een nieuw tabblad).
+- Vink er meerdere aan om ze elk in een eigen tabblad te openen, of om ze samen
+  te analyseren zoals in [Veel partijen
+  analyseren](#veel-partijen-analyseren-desktop). Ze blijven aangevinkt terwijl
+  je naar andere zoekt.
 
 **Tabbladen.** Elke partij heeft een eigen tabblad in de bovenste balk.
 Ctrl+Tab en Ctrl+Shift+Tab gaan van het ene naar het andere, en Ctrl+W
@@ -164,7 +180,7 @@ wedstrijdblad of terwijl de partij gespeeld wordt.
 
 1. **Typ het plankje.** Klik op het potlood naast het plankje (Ctrl+R) en
    typ tot 7 letters; gebruik ? of . voor een blanco. Of druk op
-   Ctrl+Shift+R (de dobbelsteen) om een willekeurig plankje uit de
+   Ctrl+Shift+R (de gekruiste pijlen) om een willekeurig plankje uit de
    ongeziene letters te trekken.
    Het plankje is niet verplicht, maar zonder plankje worden alleen de
    gelegde letters als plankje vastgelegd, en kan Analyseer partij de zet
@@ -208,7 +224,8 @@ wedstrijdblad of terwijl de partij gespeeld wordt.
 
 Ga vooruit en terug door de partij met de pijlen aan weerszijden van het
 plankje, door op zetten in de Geschiedenis te klikken, of met Ctrl+B en
-Ctrl+F (Ctrl+Home en Ctrl+End voor de eerste en laatste positie).
+Ctrl+F (Ctrl+Home en Ctrl+End voor de eerste en laatste positie). Dubbelklik
+op een zet in de Geschiedenis om die beurt in de Engine te zien.
 
 ### Een positie analyseren
 
@@ -275,8 +292,8 @@ Zie [Functies](#functies) voor hoe je elk tabblad leest.
    legt zonder het plankje te typen), vergelijkt het de zet alleen met de
    zetten die die letters vormen, zodat de beoordeling niets zegt. Typ het
    volledige plankje voor de beurten die je belangrijk vindt.
-2. Klik op **Analyseer…** in de balk onder aan de Geschiedenis (of druk op
-   Ctrl+Shift+A), en kies beide spelers of één.
+2. Kies **Analyseer ▸ Analyseer huidige partij** en dan beide spelers of
+   één. Ctrl+Shift+A analyseert ze voor wie je het laatst koos.
 3. MAGPIEdx analyseert elke beurt op volgorde: simulaties zolang er
    letters in het zakje zitten, voor-eindspeloplossingen tegen het einde,
    en eindspeloplossingen zodra het zakje leeg is. Je kunt intussen andere
@@ -303,9 +320,11 @@ Zie [Partijanalyse](#partijanalyse) voor hoe beoordelingen tot stand komen.
 
 ### Veel partijen analyseren (desktop)
 
-1. Kies **MAGPIEdx ▸ Analyseer…**.
-2. Sleep GCG-bestanden of een map naar het sleepvak, kies een map, typ een
-   pad, of kies **Alle open partijen**.
+1. Kies **Analyseer ▸ Analyseer partij(en)…**. Kies voor de partijen die je
+   al open hebt **Analyseer ▸ Analyseer alle partijen in alle tabbladen…** en ga
+   verder met stap 3.
+2. Sleep GCG-bestanden of een map naar het sleepvak, kies een map of typ
+   een pad.
 3. Kies **Beide spelers van elke partij**, of vink de namen van een of
    meer spelers aan om alleen hun zetten te analyseren.
 4. De partijen openen onder het label van een reeks in de tabbladbalk, met
@@ -363,7 +382,7 @@ De streammodus schrijft bestanden voor een stream-overlay terwijl je een
 partij noteert en de zetten invoert terwijl ze gespeeld worden (zie
 [Een partij noteren](#een-partij-noteren)).
 
-1. Open **MAGPIEdx ▸ Streammodus…** (of Instellingen ▸ Streamen).
+1. Open **Instellingen ▸ Streamen**.
 2. Kies een uitvoermap en zet dan de schakelaar aan. Er verschijnt een
    label **Streamen** links in de statusbalk.
 3. Kies wanneer er gepubliceerd wordt: **Na elke keer bewaren** (de
@@ -381,7 +400,7 @@ grootte van de twee afbeeldingen. Zie [Streammodus](#streammodus).
 
 ### Een partij volgen op Woogles (desktop)
 
-1. Kies **MAGPIEdx ▸ Woogles-partij volgen…**.
+1. Kies **Partij ▸ Woogles-partij volgen…**.
 2. Plak de link of het id van een partij en klik op **Volg**, of kies er
    een uit **Nu bezig**, dat de sterkste partijen eerst toont.
 3. Of klik op **Volg de toppartij** om de partij te volgen waarvan de
@@ -402,7 +421,7 @@ hij gespeeld wordt.
 computers partijen te laten spelen en stellingen te laten analyseren. De jouwe
 kan helpen:
 
-1. Kies **MAGPIEdx ▸ Bijdragen aan birdtest…**.
+1. Kies **Partij ▸ Bijdragen…**.
 2. Plak je **API-sleutel**, als je een birdtest-account hebt en het werk op
    jouw naam wilt. Laat het vak leeg om anoniem bij te dragen.
 3. Kies hoeveel **Threads** het krijgt. Als je niets kiest, worden ze op één
@@ -433,11 +452,11 @@ een deel van het werk en niet alles. Ga terug naar een eerdere beurt en het
 bord blijft bij die partij tot je terugkeert naar de laatste beurt. × stopt
 het volgen; het bijdragen gaat door. Partijen in een woordenlijst die je niet
 hebt geïnstalleerd, kunnen pas getoond worden als je die toevoegt in
-**MAGPIEdx ▸ Woordenlijsten…**.
+**Instellingen ▸ Woordenlijsten**.
 
 Je sleutel wordt op deze computer bewaard in `contribute.txt`, in de eigen map
 van de app, alleen door jou te lezen. Hij hoort niet bij de instellingen die
-**Exporteer…** wegschrijft. Om hem te verwijderen maak je het vak leeg en
+**Exporteer instellingen…** wegschrijft. Om hem te verwijderen maak je het vak leeg en
 begin je opnieuw met bijdragen.
 
 ### Bewaren en delen
@@ -445,7 +464,7 @@ begin je opnieuw met bijdragen.
 - **GCG opslaan** (Ctrl+S) bewaart de partij over het eigen bestand heen;
   **GCG opslaan als…** (Ctrl+Shift+S) vraagt om een nieuw bestand. De
   venstertitel toont \* zolang de partij niet-bewaarde wijzigingen heeft.
-- **MAGPIEdx ▸ Delen…** maakt een link naar de getoonde positie of naar de
+- **Partij ▸ Delen…** maakt een link naar de getoonde positie of naar de
   hele partij, kopieert de positie als CGP of de partij als GCG, of
   bewaart het GCG-bestand. **Open een link…** opent een link die iemand
   met je heeft gedeeld.
@@ -453,9 +472,13 @@ begin je opnieuw met bijdragen.
 ### MAGPIEdx naar je hand zetten
 
 - **Instellingen** (Ctrl+,) bevat elke instelling, per sectie. Het zoekvak
-  bovenin vindt elke instelling op naam of beschrijving. **Exporteer…**
-  en **Importeer…** brengen je instellingen over naar een andere
-  computer.
+  bovenin vindt elke instelling op naam of beschrijving. **Exporteer
+  instellingen…** en **Importeer instellingen…** brengen je instellingen
+  over naar een andere computer.
+  De instellingen die de meeste mensen nooit hoeven te wijzigen, verschijnen
+  als je onder de instellingen van een sectie op **Geavanceerd tonen** klikt; **Geavanceerde
+  instellingen altijd tonen**, bovenaan, houdt ze zichtbaar. Het zoekvak vindt
+  ze altijd.
 - **Help ▸ Sneltoetsen** (Ctrl+/) toont elke sneltoets en laat je ze
   veranderen. Zie [Sneltoetsen](#sneltoetsen).
 - **Instellingen ▸ Uiterlijk** bepaalt het thema, de blokjes, de kleuren,
@@ -467,14 +490,14 @@ begin je opnieuw met bijdragen.
   woordenlijst. Zetten worden getoond, en getypt in het zetvak en het
   filter, in de getoonde coördinaten; bewaarde partijen (GCG), posities
   (CGP) en deellinks gebruiken altijd standaardcoördinaten.
-- **MAGPIEdx ▸ Reset…** zet terug wat je hiervan aanvinkt: de
+- **Instellingen ▸ Reset** zet terug wat je hiervan aanvinkt: de
   instellingen, de partijen en tabbladen, de bewaarde analyses, en (op de
   desktop) de gedownloade woordenlijsten.
 
 ### Up-to-date blijven (desktop)
 
 MAGPIEdx zoekt bij het opstarten naar een nieuwe versie als Instellingen ▸
-Sessie dat zegt, en **MAGPIEdx ▸ Controleren op updates…** zoekt er
+Sessie dat zegt, en **Partij ▸ Controleren op updates…** zoekt er
 meteen naar. **Werk nu bij** in de banner downloadt het
 installatieprogramma en opent het, en **Wat is er nieuw** toont de
 releasenotes.
@@ -598,7 +621,8 @@ zetten standaard in die volgorde.
 - **Eerst inschatten.** Standaard (**Schat eerst het plankje van de
   tegenstander in**, Instellingen ▸ Simulatie) schat een simulatie eerst
   het plankje van de tegenstander in op basis van diens laatste zet, en
-  trekt de plankjes van de tegenstander uit die inschatting. Het tabblad
+  trekt de plankjes van de tegenstander uit die inschatting. Tot dan
+  toont de lijst de zetten die gesimuleerd worden, op 0%. Het tabblad
   Inschatting toont dan dezelfde inschatting. Bij de eerste zet van de
   partij, of nadat de tegenstander al zijn letters heeft gelegd, valt er
   niets in te schatten, en dan zijn de plankjes lukraak.
@@ -841,7 +865,7 @@ meest:
 **Totalen.** De onderkant van de Geschiedenis toont van elke speler de
 **foutenindex** (de onnauwkeurigheden, fouten en blunders samen geteld,
 waarbij een blunder het zwaarst telt), de verloren winkans en waarde in
-totaal en per beurt, en de gemiste scrabbles.
+totaal en per beurt, en de gemiste scrabbles. **Verberg** haalt ze weg.
 
 **Winkansgrafiek.** Onder de totalen volgt de grafiek de winkans van de
 beginnende speler na elke beurt, gekleurd in de kleur van wie voorstaat,
@@ -870,7 +894,7 @@ partij of een hele reeks:
 - **Grootste fouten**, **gemiste scrabbles** en **briljante zetten**, elk
   met een link naar de beurt.
 - **Kopieer als tekst** en **Kopieer als CSV** kopiëren het overzicht.
-- **MAGPIEdx ▸ Heropen overzicht** (Ctrl+Shift+T) haalt een overzicht
+- **Analyseer ▸ Heropen overzicht** (Ctrl+Shift+T) haalt een overzicht
   terug dat je hebt gesloten.
 
 ### Spelen tegen MAGPIE
@@ -914,7 +938,7 @@ leeg is.
 
 ### Bordindelingen
 
-**MAGPIEdx ▸ Bordindelingen…** maakt en wijzigt de borden waarop een partij
+**Instellingen ▸ Bordindelingen** maakt en wijzigt de borden waarop een partij
 gespeeld kan worden. Je bordindelingen staan links in een lijst, na de
 standaardindeling.
 
@@ -979,7 +1003,8 @@ en TWL, de **aanvechtbonus** voor de rest. **Alleen geldige woorden**
 bij Nieuwe partij of in Instellingen ▸ Geschiedenis.
 
 - Bij een regel met **bonus** klik je met de rechtermuisknop op een zet
-  (of druk je op Ctrl+Y) om iets aan zijn aanvechtbonus toe te voegen. De
+  (of druk je op Ctrl+Y) om iets aan zijn aanvechtbonus toe te voegen.
+  Klik op de bonus van de geselecteerde zet om hem weg te halen. De
   grootte van de bonus is een instelling.
 - Bij **dubbel aanvechten** klik je met de rechtermuisknop op een zet om
   vast te leggen dat de aanvechter zijn beurt verloor. Typ eerst het
@@ -1006,7 +1031,7 @@ bouwt een woordenlijst uit een tekstbestand met woorden.
 
 ### Anagrammen zoeken
 
-**MAGPIEdx ▸ Anagrammen zoeken…** (Ctrl+D) toont de anagrammen van de
+**Partij ▸ Anagrammen zoeken…** (Ctrl+D) toont de anagrammen van de
 letters die je typt, in de woordenlijst van de partij of een andere die je
 kiest. Gebruik ? of . voor een blanco.
 
@@ -1046,13 +1071,13 @@ partij.
 
 ### Zenmodus
 
-**Zenmodus** (MAGPIEdx ▸ Zenmodus, of Ctrl+Shift+Z) toont alleen het bord,
+**Zenmodus** (Instellingen ▸ Zenmodus, of Ctrl+Shift+Z) toont alleen het bord,
 het plankje en de scores, om een partij te spelen of na te spelen zonder
 iets anders in beeld. **Verlaat zen** in de hoek, of nog eens
 Ctrl+Shift+Z, haalt alles terug zoals het was.
 
 - In zen legt **Enter** de zet die je hebt neergelegd meteen.
-- **Instellingen ▸ Uiterlijk ▸ Zenmodus** kiest wat zen toont: de scores,
+- **Instellingen ▸ Zenmodus** kiest wat zen toont: de scores,
   de klokken, de letters in het zakje en de laatste zet (eerst aan), en de
   labels van het bord en de ongeziene letters (uit).
 - **Zen in partijen tegen MAGPIE** begint elke partij tegen MAGPIE in zen.
@@ -1061,8 +1086,7 @@ Ctrl+Shift+Z, haalt alles terug zoals het was.
 
 De streammodus (desktop) schrijft bestanden naar een map voor
 stream-overlays, terwijl je een partij noteert terwijl die gespeeld wordt.
-Open hem met **MAGPIEdx ▸ Streammodus…** of **Instellingen ▸ Streamen**,
-kies een uitvoermap en zet de schakelaar aan. Een label **Streamen**
+Open **Instellingen ▸ Streamen**, kies een uitvoermap en zet de schakelaar aan. Een label **Streamen**
 links in de statusbalk toont dat hij aan staat; klik erop om deze
 instellingen te openen. De map leegmaken zet hem uit.
 

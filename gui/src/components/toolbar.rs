@@ -2,7 +2,7 @@ use crate::game_preview::{
     cross_tables_details_url, load_target, remote_source, site_of, GameSummary, RemoteSource,
 };
 use crate::menus::Command;
-use crate::state::{AppState, Dialog, SettingsSection};
+use crate::state::AppState;
 use dioxus::prelude::*;
 
 /// A menu's item: its label, the shortcut shown beside it, whether it is
@@ -23,11 +23,17 @@ enum Entry {
     Sub(&'static str, Vec<Item>),
 }
 
-/// The menu that opens the Settings window, rather than a list.
-const SETTINGS_MENU: &str = "Settings";
+/// What a menu of one item does: its button does it at once, with no list
+/// to choose from.
+fn only_action(entries: &[Entry]) -> Option<Callback<()>> {
+    match entries {
+        [Entry::Item(item)] => Some(item.action),
+        _ => None,
+    }
+}
 
-/// One row of menus: Game, Settings and Help, then the box a game is
-/// imported from. Moves are made in the Moves tab, and the arrows by the
+/// One row of menus: Game, Analyze, Settings and Help, then the box a game
+/// is imported from. Moves are made in the Moves tab, and the arrows by the
 /// rack go through the game. Where the menus are in the system's menu bar
 /// (macOS, menus.rs), the row starts at the box. Each item runs its
 /// command as the menu bar's does (`AppState::run_command`).
@@ -37,7 +43,6 @@ pub fn TopBar() -> Element {
     let mut open = use_signal(|| None::<&'static str>);
     // The list open beside the menu, by its item's label.
     let mut sub_open = use_signal(|| None::<&'static str>);
-    let mut dialog = state.dialog;
     let has_game = state.record.read().is_some();
     let act = move |command: Command| Callback::new(move |()| state.run_command(command));
     // The key each action has now (Help ▸ Keyboard shortcuts).
@@ -55,8 +60,6 @@ pub fn TopBar() -> Element {
         action,
     };
     let mut game_items = vec![
-        // i18n: a heading in the MAGPIEdx menu.
-        Entry::Heading(trc!("menu heading", "Game")),
         Entry::Item(item(
             tr!("New game…"),
             key("newGame"),
@@ -80,6 +83,12 @@ pub fn TopBar() -> Element {
             key("openTab"),
             true,
             act(Command::OpenGcgTab),
+        )),
+        Entry::Item(item(
+            tr!("Find a cross-tables game…"),
+            key("findGames"),
+            true,
+            act(Command::FindGames),
         )),
     ];
     if crate::platform::FOLLOW_WOOGLES {
@@ -109,58 +118,65 @@ pub fn TopBar() -> Element {
         true,
         act(Command::Share),
     )));
-    if crate::platform::ANNOTATION {
-        game_items.push(Entry::Item(item(
-            tr!("Streaming mode…"),
-            String::new(),
-            true,
-            act(Command::Streaming),
-        )));
-    }
-    if crate::platform::CONTRIBUTE {
-        game_items.push(Entry::Item(item(
-            tr!("Contribute to birdtest…"),
-            String::new(),
-            true,
-            act(Command::Contribute),
-        )));
-    }
+    let mut analyze_items = Vec::new();
     if !crate::platform::WEB {
-        game_items.push(Entry::Heading(tr!("Analysis")));
-        game_items.push(Entry::Item(item(
-            tr!("Analyze…"),
+        analyze_items.push(Entry::Item(item(
+            tr!("Analyze game(s)…"),
             String::new(),
             true,
             act(Command::Analyze),
         )));
-        // A closed Summary tab comes back from here (or Ctrl+Shift+T): the
-        // last closed, and the others in a list of their own.
-        let closed = state.closed_runs();
-        if let Some((run, folder)) = closed.first().cloned() {
-            game_items.push(Entry::Item(item(
-                &tr!("Reopen summary: {folder}", folder),
-                key("reopenSummary"),
-                true,
-                act(Command::ReopenSummary(run)),
-            )));
-        }
-        if closed.len() > 1 {
-            game_items.push(Entry::Sub(
-                tr!("Older summaries"),
-                closed
-                    .into_iter()
-                    .skip(1)
-                    .map(|(run, folder)| {
-                        item(
-                            &tr!("Reopen summary: {folder}", folder),
-                            String::new(),
-                            true,
-                            act(Command::ReopenSummary(run)),
-                        )
-                    })
-                    .collect(),
-            ));
-        }
+    }
+    analyze_items.push(Entry::Item(item(
+        tr!("Analyze all games in every tab…"),
+        String::new(),
+        state.has_open_games(),
+        act(Command::AnalyzeTabs),
+    )));
+    let can_analyze = state.can_analyze_game();
+    analyze_items.push(Entry::Sub(
+        tr!("Analyze current game"),
+        state
+            .analysis_choices()
+            .into_iter()
+            .map(|(seat, label)| {
+                // The shortcut analyzes for whoever was chosen last.
+                let keys = if settings.analysis_player == seat {
+                    key("analyzeGame")
+                } else {
+                    String::new()
+                };
+                item(&label, keys, can_analyze, act(Command::AnalyzeGame(seat)))
+            })
+            .collect(),
+    ));
+    // A closed Summary tab comes back from here (or Ctrl+Shift+T): the last
+    // closed, and the others in a list of their own.
+    let closed = state.closed_runs();
+    if let Some((run, folder)) = closed.first().cloned() {
+        analyze_items.push(Entry::Item(item(
+            &tr!("Reopen summary: {folder}", folder),
+            key("reopenSummary"),
+            true,
+            act(Command::ReopenSummary(run)),
+        )));
+    }
+    if closed.len() > 1 {
+        analyze_items.push(Entry::Sub(
+            tr!("Older summaries"),
+            closed
+                .into_iter()
+                .skip(1)
+                .map(|(run, folder)| {
+                    item(
+                        &tr!("Reopen summary: {folder}", folder),
+                        String::new(),
+                        true,
+                        act(Command::ReopenSummary(run)),
+                    )
+                })
+                .collect(),
+        ));
     }
     game_items.push(Entry::Heading("MAGPIE"));
     game_items.push(Entry::Item(item(
@@ -169,24 +185,14 @@ pub fn TopBar() -> Element {
         true,
         act(Command::Words),
     )));
-    game_items.push(Entry::Item(item(
-        tr!("Zen mode"),
-        key("zen"),
-        true,
-        act(Command::Zen),
-    )));
-    game_items.push(Entry::Item(item(
-        tr!("Lexicons…"),
-        String::new(),
-        true,
-        act(Command::Lexicons),
-    )));
-    game_items.push(Entry::Item(item(
-        tr!("Board layouts…"),
-        String::new(),
-        true,
-        act(Command::BoardLayouts),
-    )));
+    if crate::platform::CONTRIBUTE {
+        game_items.push(Entry::Item(item(
+            tr!("Contribute…"),
+            String::new(),
+            true,
+            act(Command::Contribute),
+        )));
+    }
     if !crate::platform::WEB {
         game_items.push(Entry::Item(item(
             tr!("Check for updates…"),
@@ -194,14 +200,6 @@ pub fn TopBar() -> Element {
             true,
             act(Command::CheckForUpdates),
         )));
-    }
-    game_items.push(Entry::Item(item(
-        tr!("Reset…"),
-        String::new(),
-        true,
-        act(Command::Reset),
-    )));
-    if !crate::platform::WEB {
         game_items.push(Entry::Item(item(
             tr!("Quit"),
             key("quit"),
@@ -234,20 +232,32 @@ pub fn TopBar() -> Element {
     let menus: Vec<(&'static str, &'static str, Vec<Entry>)> = if crate::platform::NATIVE_MENU {
         Vec::new()
     } else {
+        let settings = trc!("menu", "Settings");
+        // Of one item, so its button opens it at once (only_action).
+        let settings_items = vec![Entry::Item(item(
+            settings,
+            String::new(),
+            true,
+            act(Command::Settings),
+        ))];
         vec![
-            ("MAGPIEdx", "MAGPIEdx", game_items),
-            // The Settings window, rather than items (SETTINGS_MENU).
-            (SETTINGS_MENU, trc!("menu", "Settings"), Vec::new()),
+            ("Game", trc!("menu", "Game"), game_items),
+            ("Analyze", trc!("menu", "Analyze"), analyze_items),
+            ("Settings", settings, settings_items),
             ("Help", trc!("menu", "Help"), help_items),
         ]
     };
+    let menus = menus.into_iter().map(|(name, label, items)| {
+        let only = only_action(&items);
+        (name, label, items, only)
+    });
     let current = *open.read();
     rsx! {
         nav { class: "topbar", "aria-label": tr!("Menu"),
             if current.is_some() {
                 div { class: "menu-scrim", onclick: move |_| open.set(None) }
             }
-            for (name, label, items) in menus {
+            for (name, label, items, only) in menus {
                 div {
                     key: "{name}",
                     class: "menu",
@@ -259,12 +269,12 @@ pub fn TopBar() -> Element {
                     },
                     button {
                         class: if current == Some(name) { "menu-button open" } else { "menu-button" },
-                        "aria-haspopup": if name == SETTINGS_MENU { "dialog" } else { "menu" },
+                        "aria-haspopup": if only.is_some() { "dialog" } else { "menu" },
                         "aria-expanded": current == Some(name),
                         onclick: move |_| {
-                            if name == SETTINGS_MENU {
+                            if let Some(action) = only {
                                 open.set(None);
-                                dialog.set(Some(Dialog::Settings(SettingsSection::default())));
+                                action.call(());
                                 return;
                             }
                             let was = *open.read();
@@ -275,13 +285,13 @@ pub fn TopBar() -> Element {
                         // in a desktop menu bar.
                         onmouseenter: move |_| {
                             let was = *open.read();
-                            if was.is_some() && was != Some(name) && name != SETTINGS_MENU {
+                            if was.is_some() && was != Some(name) && only.is_none() {
                                 open.set(Some(name));
                             }
                         },
                         "{label}"
                     }
-                    if current == Some(name) {
+                    if current == Some(name) && only.is_none() {
                         div {
                             class: "menu-list",
                             role: "menu",
@@ -311,10 +321,11 @@ pub fn TopBar() -> Element {
                                                 role: "menuitem",
                                                 "aria-haspopup": "menu",
                                                 "aria-expanded": *sub_open.read() == Some(label),
+                                                // Opens it, never closes it: pointing at the item, or a
+                                                // tap, which points first, has it open by the click.
                                                 onclick: move |event| {
                                                     event.stop_propagation();
-                                                    let was = *sub_open.peek();
-                                                    sub_open.set(if was == Some(label) { None } else { Some(label) });
+                                                    sub_open.set(Some(label));
                                                 },
                                                 onmouseenter: move |_| sub_open.set(Some(label)),
                                                 span { "{label}" }
@@ -335,12 +346,10 @@ pub fn TopBar() -> Element {
                     }
                 }
             }
-            if !crate::platform::WEB {
-                if !crate::platform::NATIVE_MENU {
-                    span { class: "topbar-divider", "aria-hidden": "true" }
-                }
-                ImportBox {}
+            if !crate::platform::NATIVE_MENU {
+                span { class: "topbar-divider", "aria-hidden": "true" }
             }
+            ImportBox {}
             crate::components::game_tabs::TabStrip {}
         }
     }
@@ -696,8 +705,7 @@ enum PreviewStatus {
 }
 
 /// Downloads the game `text` names as Load would, and at the same time
-/// its details from cross-tables' API, or for a Woogles game Woogles'
-/// (desktop only).
+/// its details from cross-tables' API, or for a Woogles game Woogles'.
 async fn fetch_preview(state: AppState, text: &str, remote: &RemoteSource) -> PreviewStatus {
     let Some(engine) = state.engine() else {
         // i18n: put after "No game found: ".

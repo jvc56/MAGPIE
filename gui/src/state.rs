@@ -47,17 +47,15 @@ pub enum Dialog {
     BlankPicker,
     /// A letter for the typing square, for keyboards without it.
     LetterPicker,
-    /// The lexica, their downloads and disk use (D45, D53).
-    Lexicons,
     /// The keyboard shortcuts (shortcuts.rs).
     Shortcuts,
     /// Anagram Search: a word checked, and the words letters spell
     /// (words.rs).
     Words,
-    /// The board layouts, and the one being edited (board_layouts.rs).
-    BoardLayouts,
     /// Every setting, a section at a time (components/settings.rs).
     Settings(SettingsSection),
+    /// Find an annotated game on cross-tables (find_games.rs).
+    FindGames,
     /// Follow a woogles.io game as it is played (live.rs).
     FollowWoogles,
     /// Contribute to birdtest (contribute.rs).
@@ -71,8 +69,6 @@ pub enum Dialog {
     CloseTab(crate::game_tabs::TabId, String),
     /// A folder picked to analyze: whose moves (folder_run.rs).
     AnalyzeFolder(crate::folder_run::FolderChoice),
-    /// MAGPIEdx ▸ Reset…: which of its data to put back as it came.
-    Reset,
     /// Marking a lost turn (double challenge) on the play at event `index`,
     /// which takes off the `cuts` events after it: go on?
     LostTurnCuts {
@@ -144,10 +140,9 @@ impl Dialog {
             Dialog::Share => tr!("Share"),
             Dialog::BlankPicker => tr!("Choose the blank's letter"),
             Dialog::LetterPicker => tr!("Choose a letter"),
-            Dialog::Lexicons => tr!("Lexicons"),
             Dialog::Shortcuts => tr!("Keyboard shortcuts"),
             Dialog::Words => tr!("Anagram Search"),
-            Dialog::BoardLayouts => tr!("Board layouts"),
+            Dialog::FindGames => tr!("Find a cross-tables game"),
             Dialog::Settings(_) => tr!("Settings"),
             Dialog::FollowWoogles => tr!("Follow a Woogles game"),
             Dialog::Contribute => tr!("Contribute to birdtest"),
@@ -155,14 +150,13 @@ impl Dialog {
             Dialog::Phony(_) => tr!("A word not in the lexicon"),
             Dialog::CloseTab(..) => tr!("Close the tab"),
             Dialog::AnalyzeFolder(_) => tr!("Analyze games"),
-            Dialog::Reset => tr!("Reset MAGPIE"),
             Dialog::LostTurnCuts { .. } => tr!("Mark the lost turn"),
             Dialog::StopPlaying => tr!("Stop playing MAGPIE"),
         }
     }
 }
 
-/// What MAGPIEdx ▸ Reset… puts back as it came (game_tabs.rs).
+/// What Settings ▸ Reset puts back as it came (game_tabs.rs).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ResetChoice {
     /// Every setting to its default: the layout, colors and shortcuts too.
@@ -183,7 +177,10 @@ pub enum SettingsSection {
     #[default]
     Appearance,
     History,
-    GameSetup,
+    Zen,
+    Game,
+    Lexicons,
+    BoardLayouts,
     LookupTables,
     MoveGeneration,
     Simulation,
@@ -194,13 +191,18 @@ pub enum SettingsSection {
     Analyze,
     Annotation,
     Session,
+    /// Which of the app's data to put back as it came.
+    Reset,
 }
 
 impl SettingsSection {
-    pub const ALL: [SettingsSection; 12] = [
+    pub const ALL: [SettingsSection; 16] = [
         SettingsSection::Appearance,
         SettingsSection::History,
-        SettingsSection::GameSetup,
+        SettingsSection::Zen,
+        SettingsSection::Game,
+        SettingsSection::Lexicons,
+        SettingsSection::BoardLayouts,
         SettingsSection::LookupTables,
         SettingsSection::MoveGeneration,
         SettingsSection::Simulation,
@@ -210,13 +212,17 @@ impl SettingsSection {
         SettingsSection::Analyze,
         SettingsSection::Annotation,
         SettingsSection::Session,
+        SettingsSection::Reset,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
             SettingsSection::Appearance => tr!("Appearance"),
             SettingsSection::History => trc!("settings section", "History"),
-            SettingsSection::GameSetup => tr!("Game setup"),
+            SettingsSection::Zen => tr!("Zen mode"),
+            SettingsSection::Game => trc!("settings section", "Game"),
+            SettingsSection::Lexicons => tr!("Lexicons"),
+            SettingsSection::BoardLayouts => tr!("Board layouts"),
             SettingsSection::LookupTables => tr!("Lookup tables"),
             SettingsSection::MoveGeneration => tr!("Move generation"),
             SettingsSection::Simulation => tr!("Simulation"),
@@ -227,17 +233,41 @@ impl SettingsSection {
             SettingsSection::Analyze => tr!("Analysis"),
             SettingsSection::Annotation => trc!("settings section", "Streaming"),
             SettingsSection::Session => trc!("settings section", "Session"),
+            SettingsSection::Reset => trc!("settings section", "Reset"),
         }
+    }
+
+    /// Whether some of its settings show only with Show Advanced: those most
+    /// people never need to change (components/settings.rs, where each
+    /// section's settings ask `advanced`).
+    pub fn has_advanced(self) -> bool {
+        !matches!(
+            self,
+            SettingsSection::Appearance
+                | SettingsSection::History
+                | SettingsSection::Zen
+                | SettingsSection::Lexicons
+                | SettingsSection::BoardLayouts
+                | SettingsSection::MoveGeneration
+                | SettingsSection::Annotation
+                | SettingsSection::Reset
+        )
     }
 
     /// A line on what the section's settings are for.
     pub fn about(self) -> &'static str {
         match self {
-            SettingsSection::Appearance => "",
+            SettingsSection::Appearance | SettingsSection::Zen => "",
             SettingsSection::History => {
                 tr!("What the game's history shows of each move, and the text's size.")
             }
-            SettingsSection::GameSetup => tr!("What a new game starts with."),
+            SettingsSection::Game => tr!("What a new game starts with."),
+            SettingsSection::Lexicons => {
+                tr!("The word lists games are played with, and their definitions and tables.")
+            }
+            SettingsSection::BoardLayouts => {
+                tr!("The boards a game can be played on: MAGPIE's, and those you make.")
+            }
             SettingsSection::LookupTables => {
                 tr!("Tables that make analysis faster, for disk and memory.")
             }
@@ -265,6 +295,7 @@ impl SettingsSection {
             SettingsSection::Session => {
                 tr!("The app itself, and how much of the computer the engine uses.")
             }
+            SettingsSection::Reset => tr!("Puts MAGPIEdx back as it came, in whole or in part."),
         }
     }
 }
@@ -804,6 +835,12 @@ pub struct Settings {
     pub analysis_reuse_sim: bool,
     pub analysis_reuse_peg: bool,
     pub analysis_reuse_endgame: bool,
+    /// Whether the table of each player's mistakes and losses shows under
+    /// the history of a game analyzed; hidden, its heading's Show shows it.
+    pub summary_history: bool,
+    /// Whether Settings always shows its advanced settings, rather than
+    /// only with a section's Show Advanced.
+    pub always_advanced: bool,
     /// Whether the win % graph shows under the history's analysis summary,
     /// and under a game's turns in a report (win_graph.rs); hidden, its
     /// heading's Show shows it.
@@ -873,7 +910,7 @@ pub struct Settings {
     #[serde(default)]
     pub opening_book: bool,
     /// How leaves are valued for the tiles unseen now (-poolshift,
-    /// Settings ▸ Game setup): exact at first, for Moves, a sim's
+    /// Settings ▸ Game): exact at first, for Moves, a sim's
     /// candidates and its root, with the rollouts shifting those linearly.
     /// Saved settings without it get exact too.
     pub pool_shift: magpie_client::types::PoolShift,
@@ -1692,6 +1729,8 @@ impl Default for Settings {
             analysis_reuse_sim: true,
             analysis_reuse_peg: true,
             analysis_reuse_endgame: true,
+            summary_history: true,
+            always_advanced: false,
             win_graph_history: true,
             win_graph_report: true,
             analysis_follow: true,
@@ -2650,6 +2689,8 @@ pub struct AppState {
     pub lexicon_import: Signal<bool>,
     /// The Words window's search, kept for the next time it opens.
     pub words_search: Signal<crate::words::WordsSearch>,
+    /// Find a cross-tables game's search, kept likewise.
+    pub find_games: Signal<crate::find_games::FindGames>,
     /// The event of the turn the history's win % graph points at, which
     /// its cell lights up for.
     pub win_graph_hover: Signal<Option<usize>>,
@@ -2774,6 +2815,7 @@ impl AppState {
             solved_lines: Signal::new(Default::default()),
             lexicon_import: Signal::new(false),
             words_search: Signal::new(Default::default()),
+            find_games: Signal::new(Default::default()),
             win_graph_hover: Signal::new(None),
             start_owners: Signal::new(None),
             annotation: Signal::new(Default::default()),
@@ -3278,7 +3320,7 @@ impl AppState {
             // The box is one line: positions pasted together run into one.
             if crate::editor::board_count(&source) > 1 {
                 self.gcg_error.set(Some(
-                    tr!("That's several positions run together: the Import box takes one. Type the file's path here, or paste them into MAGPIEdx ▸ Open GCG…").into(),
+                    tr!("That's several positions run together: the Import box takes one. Type the file's path here, or paste them into Game ▸ Open GCG…").into(),
                 ));
                 return;
             }
@@ -3561,7 +3603,7 @@ impl AppState {
 
     /// Reads a game from its GCG text and shows it, in a new tab or in
     /// place of the one shown; the error if it doesn't open.
-    async fn load_gcg(
+    pub(crate) async fn load_gcg(
         mut self,
         engine: Engine,
         text: String,

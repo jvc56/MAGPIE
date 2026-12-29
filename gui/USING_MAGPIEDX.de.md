@@ -18,8 +18,8 @@ Das Handbuch spricht von den Tasten und Menüs des Systems, auf dem es
 läuft. Schreib Tasten so, wie Windows sie schreibt (Ctrl+S, Ctrl+Shift+S,
 Ctrl+Klick): Auf einem Mac zeigt die App sie so, wie der Mac sie schreibt
 (⌘S, ⇧⌘S, ⌘-Klick, und ⌃M für die Kürzel, die ein Mac der Control-Taste
-gibt), und die Einträge MAGPIEdx ▸ des Fenstermenüs so, wie sie in der
-Menüleiste des Mac unter Ablage oder Darstellung stehen. Setze eine
+gibt), und die Einträge Partie ▸ des Fensters so, wie sie in der
+Menüleiste des Mac unter Ablage stehen. Setze eine
 Passage, die nur für ein System gilt, zwischen die Kommentare "mac" und
 "/mac" oder "not-mac" und "/not-mac" (Windows, Linux und das Web), wie
 unten; die App lässt die des anderen Systems weg (components/guide.rs).
@@ -27,11 +27,12 @@ unten; die App lässt die des anderen Systems weg (components/guide.rs).
 
 <!--mac-->
 Die Menüs sind in der Menüleiste oben am Bildschirm. Das Menü **MAGPIEdx**
-enthält Über MAGPIE, Nach Updates suchen …, Einstellungen …, Wortlisten …,
-Zurücksetzen … und MAGPIEdx beenden; **Ablage** enthält Neue Partie …, GCG
-öffnen …, Woogles-Partie verfolgen …, GCG sichern, Teilen …, Streaming-Modus
-…, Zu birdtest beitragen …, Analysieren … und Übersicht wieder öffnen;
-**Darstellung** enthält Anagrammsuche … und Zen-Modus; **Hilfe** enthält
+enthält Über MAGPIE, Nach Updates suchen …, Einstellungen … und MAGPIEdx
+beenden; **Ablage** enthält Neue Partie …, GCG öffnen …,
+cross-tables-Partie suchen …, Woogles-Partie verfolgen …, GCG sichern, Teilen … und Beitragen …; **Darstellung**
+enthält Zen-Modus und Anagrammsuche …; **Analysieren** enthält Partie(n)
+analysieren …, Alle Partien in allen Tabs analysieren …, Aktuelle Partie
+analysieren und Übersicht wieder öffnen; **Hilfe** enthält
 MAGPIEdx verwenden und Tastaturkurzbefehle. **Einstellungen ▸
 Erscheinungsbild** bedeutet MAGPIEdx ▸ Einstellungen … und dann
 Erscheinungsbild.
@@ -43,7 +44,7 @@ Erscheinungsbild.
 
 ### Einrichten
 
-1. Öffne **MAGPIEdx ▸ Wortlisten…**, um die Wortlisten zu sehen, nach
+1. Öffne **Einstellungen ▸ Wortlisten**, um die Wortlisten zu sehen, nach
    Sprache gruppiert und mit den neuesten Ausgaben zuerst.
 2. Klicke auf die Download-Schaltfläche einer Wortliste, um sie
    herunterzuladen.
@@ -57,7 +58,7 @@ Erscheinungsbild.
    und Simulationen viel schneller macht.
 
 Wenn MAGPIE-DATA eine neue Ausgabe oder Korrekturen veröffentlicht, zeigt
-das Fenster Wortlisten die neue Ausgabe mit einer Download-Schaltfläche,
+der Abschnitt Wortlisten die neue Ausgabe mit einer Download-Schaltfläche,
 oder ein bernsteinfarbenes **↻ Aktualisieren** bei einer Wortliste, die du
 schon hast. Nichts wird heruntergeladen, bevor du klickst.
 
@@ -90,13 +91,13 @@ Brett in deinem Fenster den meisten Platz gibt.
 
 ### Eine Partie beginnen oder importieren
 
-**Eine neue Partie.** Wähle **MAGPIEdx ▸ Neue Partie…** (Ctrl+N) oder Neue
+**Eine neue Partie.** Wähle **Partie ▸ Neue Partie…** (Ctrl+N) oder Neue
 Partie in neuem Tab… (Ctrl+Shift+N). Wähle die Wortliste, das Brett (siehe
 [Brettlayouts](#brettlayouts)), die Anfechtungsregel, den Gegner (einen
 anderen Spieler oder MAGPIE) und die Namen der Spieler.
 
 **Eine GCG-Datei.** Zieh GCG-Dateien irgendwo auf das Fenster, oder wähle
-**MAGPIEdx ▸ GCG öffnen…** (Ctrl+O) und leg Dateien auf seiner Ablagefläche
+**Partie ▸ GCG öffnen…** (Ctrl+O) und leg Dateien auf seiner Ablagefläche
 ab oder wähle sie aus. Du kannst auch GCG-Text, ein CGP oder einen Link zum
 Teilen in das Feld darunter einfügen. Mehrere Dateien öffnen sich in je
 einem eigenen Tab. Aufs Fenster gezogene Dateien öffnen sich so wie Dateien
@@ -146,8 +147,7 @@ Eine Partie, die das Feld herunterlädt (eine Partie von cross-tables oder
 Woogles oder die URL einer GCG-Datei), wird schon beim Tippen oder
 Einfügen gesucht und erscheint unter dem Feld, sobald sie gefunden ist:
 ihre Spieler und was die Website darüber sagt, wo und wann sie gespielt
-wurde (bei einer cross-tables-Partie Turnier, Runde und Datum; auf dem
-Desktop bei einer Woogles-Partie die Spielerwertungen, ihr Turnier oder
+wurde (bei einer cross-tables-Partie Turnier, Runde und Datum; bei einer Woogles-Partie die Spielerwertungen, ihr Turnier oder
 ihre Liga mit Runde und der Tag, an dem sie gespielt wurde), ihre Wortliste
 und ihr Punktstand, mit „bisher“ bei einer Woogles-Partie, die noch läuft.
 Diese Partie öffnet Laden: Enter, Laden oder ein Klick auf sie (Ctrl+Klick:
@@ -157,6 +157,21 @@ blendet sie aus, bis du den Text änderst.
 
 Den GCG-Text einer Partie oder mehrere CGPs fügst du stattdessen in das
 Feld von GCG öffnen… ein.
+
+**Aus der Liste von cross-tables.** Wähle **Partie ▸
+cross-tables-Partie suchen…** (Ctrl+U) oder den Link unter dem Feld von GCG
+öffnen…, um die auf cross-tables kommentierten Partien zu durchsuchen. Die
+zuletzt hochgeladenen stehen zuerst.
+
+- **Spieler** und **Gegner** nehmen einen Teil des Namens oder einen Spieler,
+  den du aus den Vorschlägen beim Tippen wählst. **Gelegtes Wort** findet die
+  Partien, in denen ein Wort mit mindestens drei Buchstaben gelegt wurde, und
+  **Wortliste** die mit einer bestimmten Wortliste.
+- Klicke auf eine Partie, um sie zu öffnen (Ctrl+Klick: in einem neuen Tab).
+- Hake mehrere an, um jede in einem eigenen Tab zu öffnen oder um sie zusammen
+  zu analysieren wie unter [Viele Partien
+  analysieren](#viele-partien-analysieren-desktop). Sie bleiben angehakt,
+  während du nach anderen suchst.
 
 **Tabs.** Jede Partie hat ihren eigenen Tab in der oberen Leiste. Ctrl+Tab
 und Ctrl+Shift+Tab wechseln zwischen ihnen, und Ctrl+W schließt einen, mit
@@ -170,7 +185,7 @@ Wertungsbogen oder während die Partie gespielt wird.
 
 1. **Das Bänkchen eintippen.** Klicke auf den Stift neben dem Bänkchen
    (Ctrl+R) und tippe bis zu 7 Steine; ? oder . steht für einen Blanko. Oder
-   drücke Ctrl+Shift+R (der Würfel), um ein zufälliges Bänkchen aus den
+   drücke Ctrl+Shift+R (die gekreuzten Pfeile), um ein zufälliges Bänkchen aus den
    ausstehenden Steinen zu ziehen.
    Das Bänkchen ist optional, aber ohne es werden nur die gelegten Steine
    als Bänkchen festgehalten, und „Partie analysieren“ kann den Zug nicht
@@ -215,7 +230,8 @@ Wertungsbogen oder während die Partie gespielt wird.
 
 Geh in der Partie vor und zurück mit den Pfeilen links und rechts vom
 Bänkchen, durch Klicken auf Züge im Verlauf oder mit Ctrl+B und Ctrl+F
-(Ctrl+Home und Ctrl+End für die erste und die letzte Stellung).
+(Ctrl+Home und Ctrl+End für die erste und die letzte Stellung). Ein
+Doppelklick auf einen Zug im Verlauf zeigt ihn in der Engine.
 
 ### Eine Stellung analysieren
 
@@ -282,8 +298,9 @@ Unter [Funktionen](#funktionen) steht, wie du jeden Tab liest.
    den Zügen, die diese Steine ergeben, und die Bewertung ist nicht
    aussagekräftig. Tippe für die Züge, die dir wichtig sind, das volle
    Bänkchen ein.
-2. Klicke auf **Analysieren…** in der Leiste unten im Verlauf (oder drücke
-   Ctrl+Shift+A) und wähle beide Spieler oder einen.
+2. Wähle **Analysieren ▸ Aktuelle Partie analysieren** und dann beide
+   Spieler oder einen. Ctrl+Shift+A analysiert sie für die zuletzt
+   gewählten.
 3. MAGPIEdx analysiert jeden Zug der Reihe nach: Simulationen, solange das
    Säckchen Steine hat, Vorendspiel-Lösungen gegen Ende und
    Endspiel-Lösungen, sobald das Säckchen leer ist. Währenddessen kannst du
@@ -310,9 +327,12 @@ wie die Bewertungen entschieden werden.
 
 ### Viele Partien analysieren (Desktop)
 
-1. Wähle **MAGPIEdx ▸ Analysieren…**.
+1. Wähle **Analysieren ▸ Partie(n) analysieren…**. Für die Partien, die du
+   schon geöffnet hast, wähle
+   **Analysieren ▸ Alle Partien in allen Tabs analysieren…** und mach bei Schritt 3
+   weiter.
 2. Leg GCG-Dateien oder einen Ordner auf der Ablagefläche ab, wähle einen
-   Ordner, tippe einen Pfad oder wähle **Alle offenen Partien**.
+   Ordner oder tippe einen Pfad.
 3. Wähle **Beide Spieler jeder Partie** oder hake die Namen eines oder
    mehrerer Spieler an, um nur deren Züge zu analysieren.
 4. Die Partien öffnen sich unter einem Chip des Durchlaufs in der Tableiste,
@@ -370,7 +390,7 @@ Der Streaming-Modus schreibt Dateien für ein Stream-Overlay, während du eine
 Partie erfasst und ihre Züge eingibst, sobald sie gespielt werden (siehe
 [Eine Partie erfassen](#eine-partie-erfassen)).
 
-1. Öffne **MAGPIEdx ▸ Streaming-Modus…** (oder Einstellungen ▸ Streaming).
+1. Öffne **Einstellungen ▸ Streaming**.
 2. Wähle einen Ausgabeordner und schalte dann den Schalter ein. Links in der
    Statusleiste erscheint ein Chip **Streaming**.
 3. Wähle, wann veröffentlicht wird: **Nach jedem Speichern** (der
@@ -388,7 +408,7 @@ Siehe [Streaming-Modus](#streaming-modus).
 
 ### Eine Partie auf Woogles verfolgen (Desktop)
 
-1. Wähle **MAGPIEdx ▸ Woogles-Partie verfolgen…**.
+1. Wähle **Partie ▸ Woogles-Partie verfolgen…**.
 2. Füge den Link oder die ID einer Partie ein und klicke auf **Verfolgen**,
    oder wähle eine aus **Läuft gerade**, wo die stärksten Partien zuerst
    stehen.
@@ -409,7 +429,7 @@ analysieren, während sie gespielt wird.
 [Birdtest](https://birdtest.org) erprobt Änderungen an MAGPIE, indem viele
 Computer Partien spielen und Stellungen analysieren. Deiner kann helfen:
 
-1. Wähle **MAGPIEdx ▸ Zu birdtest beitragen…**.
+1. Wähle **Partie ▸ Beitragen…**.
 2. Füge deinen **API-Schlüssel** ein, wenn du ein birdtest-Konto hast und die
    Arbeit dir zugerechnet werden soll. Lass das Feld leer, um anonym
    beizutragen.
@@ -441,11 +461,11 @@ siehst also einen Teil der Arbeit, nicht alles. Geh zu einem früheren Zug
 zurück, und das Brett bleibt bei dieser Partie, bis du zu ihrem letzten Zug
 zurückkehrst. × beendet das Verfolgen; das Beitragen geht weiter. Partien in
 einer Wortliste, die du nicht installiert hast, können erst gezeigt werden,
-wenn du sie unter **MAGPIEdx ▸ Wortlisten…** hinzufügst.
+wenn du sie unter **Einstellungen ▸ Wortlisten** hinzufügst.
 
 Dein Schlüssel liegt auf diesem Computer in `contribute.txt`, im eigenen
 Ordner der App, nur für dich lesbar. Er gehört nicht zu den Einstellungen, die
-**Exportieren…** schreibt. Um ihn zu entfernen, leere das Feld und starte das
+**Einstellungen exportieren…** schreibt. Um ihn zu entfernen, leere das Feld und starte das
 Beitragen neu.
 
 ### Speichern und teilen
@@ -453,7 +473,7 @@ Beitragen neu.
 - **GCG speichern** (Ctrl+S) speichert über die Datei der Partie; **GCG
   speichern unter…** (Ctrl+Shift+S) fragt nach einer neuen. Der Fenstertitel
   zeigt \*, solange die Partie ungespeicherte Änderungen hat.
-- **MAGPIEdx ▸ Teilen…** erstellt einen Link zur angezeigten Stellung oder
+- **Partie ▸ Teilen…** erstellt einen Link zur angezeigten Stellung oder
   zur ganzen Partie, kopiert die Stellung als CGP oder die Partie als GCG
   oder speichert die GCG-Datei. **Link öffnen…** öffnet einen Link, den
   jemand mit dir geteilt hat.
@@ -462,8 +482,12 @@ Beitragen neu.
 
 - **Einstellungen** (Ctrl+,) enthält jede Einstellung, einen Abschnitt nach
   dem anderen. Das Suchfeld in der Kopfzeile findet jede Einstellung nach
-  Name oder Beschreibung. **Exportieren…** und **Importieren…** übertragen
-  deine Einstellungen auf einen anderen Computer.
+  Name oder Beschreibung. **Einstellungen exportieren…** und
+  **Einstellungen importieren…** übertragen deine Einstellungen auf einen anderen Computer.
+  Die Einstellungen, die die meisten nie ändern müssen, erscheinen, wenn du
+  unter den Einstellungen eines Abschnitts auf **Erweiterte anzeigen** klickst; **Erweiterte
+  Einstellungen immer anzeigen**, ganz oben, lässt sie immer erscheinen. Das
+  Suchfeld findet sie in jedem Fall.
 - **Hilfe ▸ Tastenkürzel** (Ctrl+/) listet jedes Tastenkürzel auf und lässt
   dich sie ändern. Siehe [Tastenkürzel](#tastenkürzel).
 - **Einstellungen ▸ Erscheinungsbild** legt Design, Steine, Farben,
@@ -475,14 +499,14 @@ Beitragen neu.
   Züge werden in den angezeigten Koordinaten gezeigt und im Zugfeld und im
   Filter eingetippt; gespeicherte Partien (GCG), Stellungen (CGP) und Links
   zum Teilen verwenden immer die Standardkoordinaten.
-- **MAGPIEdx ▸ Zurücksetzen…** stellt zurück, was du davon anhakst: die
+- **Einstellungen ▸ Zurücksetzen** stellt zurück, was du davon anhakst: die
   Einstellungen, die Partien und Tabs, die aufbewahrten Analysen und (auf
   dem Desktop) die heruntergeladenen Wortlisten.
 
 ### Auf dem neuesten Stand bleiben (Desktop)
 
 MAGPIEdx sucht beim Start nach einer neuen Version, wenn Einstellungen ▸
-Sitzung es so festlegt, und **MAGPIEdx ▸ Nach Updates suchen…** sucht
+Sitzung es so festlegt, und **Partie ▸ Nach Updates suchen…** sucht
 sofort. **Jetzt aktualisieren** im Banner lädt das Installationsprogramm
 herunter und öffnet es, und **Neuerungen** zeigt die Versionshinweise.
 
@@ -608,7 +632,8 @@ Reihenfolge.
 - **Zuerst Rückschluss.** Standardmäßig (**Zuerst das Bänkchen des Gegners
   erschließen**, Einstellungen ▸ Simulation) erschließt eine Simulation
   zuerst das Bänkchen des Gegners aus seinem letzten Zug und zieht seine
-  Bänkchen aus diesem Rückschluss. Der Tab Rückschluss zeigt dann denselben
+  Bänkchen aus diesem Rückschluss. Bis dahin zeigt die Liste die Züge, die
+  simuliert werden, mit 0 %. Der Tab Rückschluss zeigt dann denselben
   Rückschluss. Beim ersten Zug der Partie oder nachdem der Gegner alle seine
   Steine gelegt hat, gibt es nichts zu erschließen, und die Bänkchen sind
   dann zufällig.
@@ -857,7 +882,7 @@ Zug gegenüber dem besten gefundenen Zug verloren hat, von wenig nach viel:
 **Fehlerindex** (seine Ungenauigkeiten, Fehler und Patzer zusammengezählt,
 wobei ein Patzer am meisten zählt), seine verlorene Gewinnchance und
 verlorene Equity insgesamt und pro Zug sowie die Bingos, die er verpasst
-hat.
+hat. **Ausblenden** blendet sie aus.
 
 **Gewinnchance-Grafik.** Unter den Summen verfolgt die Grafik die
 Gewinnchance des ersten Spielers nach jedem Zug, schattiert in der Farbe
@@ -886,7 +911,7 @@ einen ganzen Durchlauf:
 - **Größte Fehler**, **Verpasste Bingos** und **Glanzzüge**, jeweils mit
   einem Link zu ihrem Zug.
 - **Als Text kopieren** und **Als CSV kopieren** kopieren die Übersicht.
-- **MAGPIEdx ▸ Übersicht wieder öffnen** (Ctrl+Shift+T) holt eine
+- **Analysieren ▸ Übersicht wieder öffnen** (Ctrl+Shift+T) holt eine
   Übersicht zurück, die du geschlossen hast.
 
 ### Gegen MAGPIE spielen
@@ -929,7 +954,7 @@ Steinen das Vorendspiel und löst das Endspiel, sobald das Säckchen leer ist.
 
 ### Brettlayouts
 
-**MAGPIEdx ▸ Brettlayouts…** erstellt und ändert die Bretter, auf denen eine
+**Einstellungen ▸ Brettlayouts** erstellt und ändert die Bretter, auf denen eine
 Partie gespielt werden kann. Deine Layouts stehen links, nach dem
 Standardlayout.
 
@@ -993,8 +1018,8 @@ Wörter (Void)** (ungültige Wörter werden abgelehnt) ist die andere Wahl.
 Stell die Regel unter Neue Partie oder Einstellungen ▸ Verlauf ein.
 
 - Bei einer Regel mit **Bonus** klicke mit der rechten Maustaste auf einen
-  Zug (oder drücke Ctrl+Y), um seinen Anfechtungsbonus zu erhöhen. Die Höhe
-  des Bonus ist eine Einstellung.
+  Zug (oder drücke Ctrl+Y), um seinen Anfechtungsbonus zu erhöhen. Ein Klick
+  auf den Bonus des ausgewählten Zugs nimmt ihn weg. Die Höhe des Bonus ist eine Einstellung.
 - Bei **Double Challenge** klicke mit der rechten Maustaste auf einen Zug,
   um festzuhalten, dass der Anfechtende seinen Zug verloren hat. Tippe
   vorher das Bänkchen des Anfechtenden ein, denn der verlorene Zug
@@ -1021,7 +1046,7 @@ eine Wortliste aus einer Textdatei mit Wörtern.
 
 ### Anagrammsuche
 
-**MAGPIEdx ▸ Anagrammsuche…** (Ctrl+D) listet die Anagramme der Buchstaben
+**Partie ▸ Anagrammsuche…** (Ctrl+D) listet die Anagramme der Buchstaben
 auf, die du tippst, in der Wortliste der Partie oder einer anderen, die du
 wählst. ? oder . steht für einen Blanko.
 
@@ -1059,13 +1084,13 @@ auf.
 
 ### Zen-Modus
 
-Der **Zen-Modus** (MAGPIEdx ▸ Zen-Modus oder Ctrl+Shift+Z) zeigt nur das
+Der **Zen-Modus** (Einstellungen ▸ Zen-Modus oder Ctrl+Shift+Z) zeigt nur das
 Brett, das Bänkchen und die Punktstände, um eine Partie zu spielen oder
 nachzuspielen, ohne dass sonst etwas zu sehen ist. **Zen verlassen** in der
 Ecke, oder noch einmal Ctrl+Shift+Z, bringt alles so zurück, wie es war.
 
 - Im Zen-Modus legt **Enter** den Zug, den du hingelegt hast, sofort.
-- **Einstellungen ▸ Erscheinungsbild ▸ Zen-Modus** wählt, was der Zen-Modus
+- **Einstellungen ▸ Zen-Modus** wählt, was der Zen-Modus
   zeigt: die Punktstände, die Uhren, die Steine im Säckchen und den letzten
   Zug (anfangs eingeschaltet) sowie die Brettbeschriftung und die
   ausstehenden Steine (ausgeschaltet).
@@ -1076,8 +1101,7 @@ Ecke, oder noch einmal Ctrl+Shift+Z, bringt alles so zurück, wie es war.
 
 Der Streaming-Modus (Desktop) schreibt Dateien für Stream-Overlays in einen
 Ordner, während du eine Partie erfasst, die gerade gespielt wird. Öffne
-ihn mit **MAGPIEdx ▸
-Streaming-Modus…** oder **Einstellungen ▸ Streaming**, wähle einen
+**Einstellungen ▸ Streaming**, wähle einen
 Ausgabeordner und schalte seinen Schalter ein. Ein Chip **Streaming** links
 in der Statusleiste zeigt, dass er eingeschaltet ist; klicke darauf, um
 diese Einstellungen zu öffnen. Den Ordner zu leeren, schaltet ihn aus.

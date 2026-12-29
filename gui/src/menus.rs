@@ -14,21 +14,25 @@ pub enum Command {
     NewGameTab,
     OpenGcg,
     OpenGcgTab,
+    /// cross-tables' annotated games, searched.
+    FindGames,
     FollowWoogles,
     Save,
     SaveAs,
     Share,
-    Streaming,
     Contribute,
+    /// Games chosen as files, or a folder of them.
     Analyze,
+    /// The games open in tabs, all of them.
+    AnalyzeTabs,
+    /// The game shown: both players' moves, or those of the player in a
+    /// seat.
+    AnalyzeGame(Option<usize>),
     ReopenSummary(RunId),
     Words,
     /// Zen mode on, or off again.
     Zen,
-    Lexicons,
-    BoardLayouts,
     CheckForUpdates,
-    Reset,
     Quit,
     Settings,
     Guide,
@@ -41,26 +45,25 @@ pub enum Command {
 }
 
 const REOPEN_SUMMARY: &str = "reopenSummary:";
+const ANALYZE_GAME: &str = "analyzeGame:";
 
 /// The commands with no data, by the id a native item has.
-const COMMAND_IDS: [(Command, &str); 24] = [
+const COMMAND_IDS: [(Command, &str); 22] = [
     (Command::NewGame, "newGame"),
     (Command::NewGameTab, "newGameTab"),
     (Command::OpenGcg, "openGcg"),
     (Command::OpenGcgTab, "openGcgTab"),
+    (Command::FindGames, "findGames"),
     (Command::FollowWoogles, "followWoogles"),
     (Command::Save, "save"),
     (Command::SaveAs, "saveAs"),
     (Command::Share, "share"),
-    (Command::Streaming, "streaming"),
     (Command::Contribute, "contribute"),
     (Command::Analyze, "analyze"),
+    (Command::AnalyzeTabs, "analyzeTabs"),
     (Command::Words, "words"),
     (Command::Zen, "zen"),
-    (Command::Lexicons, "lexicons"),
-    (Command::BoardLayouts, "boardLayouts"),
     (Command::CheckForUpdates, "checkForUpdates"),
-    (Command::Reset, "reset"),
     (Command::Quit, "quit"),
     (Command::Settings, "settings"),
     (Command::Guide, "guide"),
@@ -75,6 +78,8 @@ impl Command {
     pub fn id(self) -> String {
         match self {
             Command::ReopenSummary(run) => format!("{REOPEN_SUMMARY}{run}"),
+            Command::AnalyzeGame(None) => format!("{ANALYZE_GAME}both"),
+            Command::AnalyzeGame(Some(seat)) => format!("{ANALYZE_GAME}{seat}"),
             command => COMMAND_IDS
                 .iter()
                 .find(|(each, _)| *each == command)
@@ -87,6 +92,16 @@ impl Command {
     pub fn from_id(id: &str) -> Option<Command> {
         if let Some(run) = id.strip_prefix(REOPEN_SUMMARY) {
             return run.parse().ok().map(Command::ReopenSummary);
+        }
+        if let Some(whose) = id.strip_prefix(ANALYZE_GAME) {
+            return if whose == "both" {
+                Some(Command::AnalyzeGame(None))
+            } else {
+                whose
+                    .parse()
+                    .ok()
+                    .map(|seat| Command::AnalyzeGame(Some(seat)))
+            };
         }
         COMMAND_IDS
             .iter()
@@ -105,23 +120,28 @@ impl AppState {
             Command::NewGameTab => self.open_game_dialog(Dialog::NewGame, true),
             Command::OpenGcg => self.open_game_dialog(Dialog::OpenGcg, false),
             Command::OpenGcgTab => self.open_game_dialog(Dialog::OpenGcg, true),
+            Command::FindGames => self.open_game_dialog(Dialog::FindGames, false),
             Command::FollowWoogles => show(Dialog::FollowWoogles),
             Command::Save => self.save_gcg(),
             Command::SaveAs => self.save_gcg_as(),
             Command::Share => show(Dialog::Share),
-            Command::Streaming => show(Dialog::Settings(SettingsSection::Annotation)),
             Command::Contribute => show(Dialog::Contribute),
             Command::Analyze => self.analyze_folder(),
+            Command::AnalyzeTabs => self.analyze_open_games(),
+            Command::AnalyzeGame(seat) => {
+                let mut settings = self.settings;
+                settings.write().analysis_player = seat;
+                // Its progress, and the grades as they come, are there.
+                self.select_tab(crate::state::Tab::History);
+                self.analyze_game();
+            }
             Command::ReopenSummary(run) => self.reopen_summary(Some(run)),
             Command::Words => show(Dialog::Words),
             Command::Zen => {
                 let zen = self.settings.peek().zen;
                 self.set_zen(!zen);
             }
-            Command::Lexicons => show(Dialog::Lexicons),
-            Command::BoardLayouts => show(Dialog::BoardLayouts),
             Command::CheckForUpdates => self.check_for_update_now(),
-            Command::Reset => show(Dialog::Reset),
             Command::Quit => crate::platform::quit(),
             Command::Settings => show(Dialog::Settings(SettingsSection::default())),
             Command::Guide => show(Dialog::Guide),
@@ -212,8 +232,8 @@ fn system_key(settings: &crate::state::Settings, key: &str) -> Option<String> {
     (!settings.keymap().contains_key(key)).then(|| key.to_string())
 }
 
-/// The menu bar's menus: the app menu, File, Edit, View, Window and Help,
-/// with every item of the window's own menus (components/toolbar.rs), the
+/// The menu bar's menus: the app menu, File, Edit, View, Analyze, Window
+/// and Help, with every item of the window's own menus (components/toolbar.rs), the
 /// same labels and keys, and enabled as they are. An item shows no key
 /// that one of the system's items has (Zen mode's Ctrl+Shift+Z, Redo's
 /// ⇧⌘Z): the menu bar shows one item a key. The shortcut still acts, from
@@ -264,19 +284,6 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
             key("settings"),
             true,
         ),
-        item(
-            Command::Lexicons,
-            trc!("macOS menu bar", "Lexicons…"),
-            None,
-            true,
-        ),
-        item(
-            Command::BoardLayouts,
-            trc!("macOS menu bar", "Board layouts…"),
-            None,
-            true,
-        ),
-        item(Command::Reset, trc!("macOS menu bar", "Reset…"), None, true),
         NativeEntry::Separator,
         NativeEntry::Standard(StandardItem::Services),
         NativeEntry::Separator,
@@ -322,6 +329,12 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
             key("openTab"),
             true,
         ),
+        item(
+            Command::FindGames,
+            trc!("macOS menu bar", "Find a cross-tables game…"),
+            key("findGames"),
+            true,
+        ),
     ];
     if crate::platform::FOLLOW_WOOGLES {
         file.push(item(
@@ -347,58 +360,72 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
         ),
         item(Command::Share, trc!("macOS menu bar", "Share…"), None, true),
     ]);
-    if crate::platform::ANNOTATION {
-        file.push(item(
-            Command::Streaming,
-            trc!("macOS menu bar", "Streaming mode…"),
-            None,
-            true,
-        ));
-    }
     if crate::platform::CONTRIBUTE {
-        file.push(item(
-            Command::Contribute,
-            trc!("macOS menu bar", "Contribute to birdtest…"),
-            None,
-            true,
-        ));
-    }
-    if !crate::platform::WEB {
         file.push(NativeEntry::Separator);
         file.push(item(
-            Command::Analyze,
-            trc!("macOS menu bar", "Analyze…"),
+            Command::Contribute,
+            trc!("macOS menu bar", "Contribute…"),
             None,
             true,
         ));
-        // The Summary tab closed last, and the others in a list of their
-        // own, as in the window's menu.
-        let closed = state.closed_runs();
-        if let Some((run, folder)) = closed.first() {
-            file.push(item(
-                Command::ReopenSummary(*run),
-                &trc!("macOS menu bar", "Reopen summary: {folder}", folder),
-                key("reopenSummary"),
-                true,
-            ));
-        }
-        if closed.len() > 1 {
-            file.push(NativeEntry::Sub {
-                label: trc!("macOS menu bar", "Older summaries").into(),
-                entries: closed
-                    .iter()
-                    .skip(1)
-                    .map(|(run, folder)| {
-                        item(
-                            Command::ReopenSummary(*run),
-                            &trc!("macOS menu bar", "Reopen summary: {folder}", folder),
-                            None,
-                            true,
-                        )
-                    })
-                    .collect(),
-            });
-        }
+    }
+    let mut analyze = Vec::new();
+    if !crate::platform::WEB {
+        analyze.push(item(
+            Command::Analyze,
+            trc!("macOS menu bar", "Analyze game(s)…"),
+            None,
+            true,
+        ));
+    }
+    analyze.push(item(
+        Command::AnalyzeTabs,
+        trc!("macOS menu bar", "Analyze all games in every tab…"),
+        None,
+        state.has_open_games(),
+    ));
+    analyze.push(NativeEntry::Sub {
+        label: trc!("macOS menu bar", "Analyze current game").into(),
+        entries: state
+            .analysis_choices()
+            .into_iter()
+            .map(|(seat, label)| {
+                item(
+                    Command::AnalyzeGame(seat),
+                    &label,
+                    key("analyzeGame").filter(|_| settings.analysis_player == seat),
+                    state.can_analyze_game(),
+                )
+            })
+            .collect(),
+    });
+    // The Summary tab closed last, and the others in a list of their own,
+    // as in the window's menu.
+    let closed = state.closed_runs();
+    if let Some((run, folder)) = closed.first() {
+        analyze.push(item(
+            Command::ReopenSummary(*run),
+            &trc!("macOS menu bar", "Reopen summary: {folder}", folder),
+            key("reopenSummary"),
+            true,
+        ));
+    }
+    if closed.len() > 1 {
+        analyze.push(NativeEntry::Sub {
+            label: trc!("macOS menu bar", "Older summaries").into(),
+            entries: closed
+                .iter()
+                .skip(1)
+                .map(|(run, folder)| {
+                    item(
+                        Command::ReopenSummary(*run),
+                        &trc!("macOS menu bar", "Reopen summary: {folder}", folder),
+                        None,
+                        true,
+                    )
+                })
+                .collect(),
+        });
     }
 
     let edit = [
@@ -420,12 +447,6 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
     .collect();
 
     let view = vec![
-        item(
-            Command::Words,
-            trc!("macOS menu bar", "Anagram Search…"),
-            key("words"),
-            true,
-        ),
         NativeEntry::Item {
             id: Command::Zen.id(),
             label: trc!("macOS menu bar", "Zen mode").into(),
@@ -433,6 +454,12 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
             enabled: true,
             checked: Some(settings.zen),
         },
+        item(
+            Command::Words,
+            trc!("macOS menu bar", "Anagram Search…"),
+            key("words"),
+            true,
+        ),
     ];
 
     // ⌘M is the system's Minimize unless a shortcut has it (Ctrl+M, if Sim
@@ -487,6 +514,11 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
             entries: view,
         },
         NativeMenu {
+            title: trc!("macOS menu bar", "Analyze"),
+            role: MenuRole::Plain,
+            entries: analyze,
+        },
+        NativeMenu {
             title: trc!("macOS menu bar", "Window"),
             role: MenuRole::Window,
             entries: window,
@@ -497,6 +529,9 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
             entries: help,
         },
     ]
+    .into_iter()
+    .filter(|menu| !menu.entries.is_empty())
+    .collect()
 }
 
 /// The keys assets/shortcuts.js keeps from the menu bar while a dialog is
@@ -574,6 +609,10 @@ mod tests {
         }
         let reopen = Command::ReopenSummary(12);
         assert_eq!(Command::from_id(&reopen.id()), Some(reopen));
+        for seat in [None, Some(0), Some(1)] {
+            let analyze = Command::AnalyzeGame(seat);
+            assert_eq!(Command::from_id(&analyze.id()), Some(analyze));
+        }
         assert_eq!(Command::from_id("nothing"), None);
     }
 

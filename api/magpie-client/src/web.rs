@@ -101,6 +101,16 @@ pub(crate) fn browser_device() -> WebDevice {
     }
 }
 
+/// The most memory the engine may grow to, in MB: a phone's browser stops a
+/// page that takes more than about 1 GB, and says nothing.
+fn memory_limit_mb(device: &WebDevice) -> u32 {
+    if device.mobile {
+        1024
+    } else {
+        2048
+    }
+}
+
 /// An absolute URL for a path under the web root, which is itself resolved
 /// against the page.
 fn resolve(root: &str, path: &str) -> Result<String, EngineError> {
@@ -126,6 +136,7 @@ impl WebTransport {
             "magpieEngine": PROTOCOL_VERSION,
             "dataBase": resolve(root, DATA_PATH)?,
             "threads": config.budget.threads.max(1),
+            "memoryMB": memory_limit_mb(&browser_device()),
         });
         let transport = WebTransport {
             connection,

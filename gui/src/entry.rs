@@ -590,7 +590,7 @@ impl AppState {
         self.draw_rack_keeping(false);
     }
 
-    /// Draws the player on turn's rack after a commit (Settings ▸ Game setup
+    /// Draws the player on turn's rack after a commit (Settings ▸ Game
     /// ▸ Draw a random rack after each commit): what they kept from their
     /// last move, when the record has their rack, and random tiles for the
     /// rest.

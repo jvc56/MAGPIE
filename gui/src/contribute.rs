@@ -734,7 +734,7 @@ pub fn ContributeChip() -> Element {
     }
 }
 
-/// MAGPIEdx ▸ Contribute to birdtest…
+/// Contribute, in the top row.
 #[component]
 pub fn ContributeDialog() -> Element {
     let state = use_context::<AppState>();

@@ -67,6 +67,8 @@ magpie_wasm: $(OBJ_SRC) $(OBJ_CMD) | $(BIN_DIR)
 # goes to the GUI's public directory, which dx serves at the site root. The
 # module is an ES6 one named .js, not .mjs, so that every server sends it
 # as JavaScript, which a browser requires of a module script.
+# MAXIMUM_MEMORY is the most the module takes: the worker passes it a memory
+# with a maximum of its own, less on a phone (engine-worker.js).
 GUI_WORKER_DIR ?= gui/public/engine
 GUI_WORKER_EXPORTS := _malloc,_free,_magpie_engine_create,_magpie_engine_destroy,$\
 	_magpie_engine_request,_magpie_engine_poll,_magpie_free_string
@@ -85,7 +87,7 @@ magpie_gui_worker: $(OBJ_SRC)
 	-sDEFAULT_PTHREAD_STACK_SIZE=2MB \
 	-s MODULARIZE=1 --closure $(CLOSURE) -sEXPORT_NAME="createMagpieEngine" -s ENVIRONMENT='web,worker' \
 	-s INCOMING_MODULE_JS_API=ENVIRONMENT,arguments,canvas,dynamicLibraries,elementPointerLock,instantiateWasm,locateFile,monitorRunDependencies,noExitRuntime,noInitialRun,onAbort,onExit,onRuntimeInitialized,postRun,preInit,preRun,print,printErr,setStatus,statusMessage,stderr,stdin,stdout,thisProgram,wasm,websocket,wasmMemory \
-	-s INITIAL_MEMORY=256MB -s ALLOW_MEMORY_GROWTH=1 -s ABORTING_MALLOC=0 -s MAXIMUM_MEMORY=1024MB
+	-s INITIAL_MEMORY=256MB -s ALLOW_MEMORY_GROWTH=1 -s ABORTING_MALLOC=0 -s MAXIMUM_MEMORY=2048MB
 	cp api/web-worker/engine-worker.js $(GUI_WORKER_DIR)/
 
 magpie_wasm_test: $(OBJ_SRC) $(OBJ_TEST) | $(TEST_BIN_DIR)

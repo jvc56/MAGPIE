@@ -185,6 +185,11 @@ a phone:
 - [ ] The lexica download from Lexicons…, and CSW24 and NWL23 work.
 - [ ] A game loads from the Load box (a Woogles or cross-tables id), and a
   GCG opens with Open GCG….
+  Woogles' games need the change to birdtest's `infra/magpiedx` that passes
+  its two calls on to woogles.io
+  ([birdtest#55](https://github.com/jvc56/birdtest/pull/55)) merged and
+  applied.
+- [ ] Game ▸ Find a cross-tables game… lists games, and opens one.
 - [ ] Analyze game runs and grades a few turns.
 - [ ] Share makes a link to magpiedx.birdtest.org, and the link opens the
   position in a new window.
@@ -315,7 +320,7 @@ can't):
   and back (#1162).
 - [ ] Contribute to birdtest… (in the MAGPIEdx menu, or File on a Mac)
   starts, and Follow on the board shows the game being played.
-- [ ] MAGPIEdx ▸ Check for updates… says it's the latest version (it skips
+- [ ] Game ▸ Check for updates… says it's the latest version (it skips
   pre-releases).
 - [ ] Uninstalling works: Windows' Installed apps, deleting MAGPIE from
   Applications, or `sudo apt remove magpiedx`.

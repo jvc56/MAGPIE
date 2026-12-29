@@ -1,4 +1,4 @@
-//! Anagram Search (MAGPIEdx ▸ Anagram Search…, or its shortcut): lists
+//! Anagram Search (Game ▸ Anagram Search…, or its shortcut): lists
 //! the words of a lexicon the letters typed spell (anagrams, or
 //! subanagrams), each with its hooks, inner hooks and definition, in
 //! alphabetical order. The search stays for the next time it opens.
@@ -302,8 +302,8 @@ pub fn WordsDialog() -> Element {
                         button {
                             class: "link",
                             r#type: "button",
-                            onclick: move |_| dialog.set(Some(Dialog::Lexicons)),
-                            // i18n: Lexicons is the name of a window.
+                            onclick: move |_| dialog.set(Some(Dialog::Settings(crate::state::SettingsSection::Lexicons))),
+                            // i18n: Lexicons is a section of Settings.
                             {tr!("Add them in Lexicons")}
                         }
                     }

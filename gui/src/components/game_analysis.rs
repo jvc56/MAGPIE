@@ -40,19 +40,16 @@ impl AppState {
     }
 }
 
-/// The bar at the history's foot: Analyze…, which asks whose moves to
-/// grade, both players' or one's (or Stop, with its progress), and links
-/// to Settings ▸ Analysis and Settings ▸ History.
+/// The bar at the history's foot: Stop, with its progress, while the game
+/// is analyzed (the Analyze menu starts it), and links to Settings ▸
+/// Analysis and Settings ▸ History.
 #[component]
 pub fn AnalysisBar() -> Element {
     let state = use_context::<AppState>();
-    let mut settings = state.settings;
     let mut dialog = state.dialog;
-    let mut open = use_signal(|| false);
-    let Some(record) = state.record.read().clone() else {
+    if state.record.read().is_none() {
         return rsx! {};
-    };
-    let players = record.players.clone();
+    }
     // Analyze game in this tab, or in another, which this one waits for.
     let here = state.reviewing_live();
     let review = if here { *state.review.read() } else { None };
@@ -61,9 +58,6 @@ pub fn AnalysisBar() -> Element {
     let elsewhere = state.review.read().is_some() && !here;
     let review_tab = *state.review_tab.read();
     let playing = state.playing_magpie();
-    let has_moves = (0..record.event_count()).any(|at| record.analyzed_move(at).is_some());
-    let busy = *state.busy.read() || *state.thinking.read();
-    let seconds = settings.read().review_seconds;
     let failed = {
         let queue = state.game_analysis.read();
         if queue.tab == Some(state.game_tabs.read().live) {
@@ -72,17 +66,6 @@ pub fn AnalysisBar() -> Element {
             0
         }
     };
-    let shown = *open.read() && review.is_none();
-    // Both players', then each player's.
-    let choices: Vec<(Option<usize>, String)> =
-        std::iter::once((None, tr!("Both players").to_string()))
-            .chain(
-                players
-                    .iter()
-                    .enumerate()
-                    .map(|(seat, name)| (Some(seat), name.clone())),
-            )
-            .collect();
     rsx! {
         div { class: "analysis-bar", role: "toolbar", "aria-label": tr!("Game analysis"),
             if let Some(progress) = review {
@@ -125,57 +108,6 @@ pub fn AnalysisBar() -> Element {
                         "aria-haspopup": "dialog",
                         onclick: move |_| dialog.set(Some(Dialog::StopPlaying)),
                         {tr!("Stop playing")}
-                    }
-                }
-                div {
-                    class: "menu",
-                    onkeydown: move |event| {
-                        if event.key() == Key::Escape {
-                            event.stop_propagation();
-                            open.set(false);
-                        }
-                    },
-                    if shown {
-                        div { class: "menu-scrim", onclick: move |_| open.set(false) }
-                    }
-                    button {
-                        class: "primary",
-                        r#type: "button",
-                        "aria-haspopup": "menu",
-                        "aria-expanded": shown,
-                        disabled: playing || busy || !has_moves,
-                        // i18n: {seconds} is a number of seconds; "Settings ▸ Analysis" names the Settings section.
-                        title: tr!("Analyze each turn with no analysis kept, and grade the move played: both players' moves, or one's. {seconds} s a simulated turn (Settings ▸ Analysis)", seconds),
-                        onclick: move |_| {
-                            let was = *open.read();
-                            open.set(!was);
-                        },
-                        {tr!("Analyze…")}
-                    }
-                    if shown {
-                        div {
-                            class: "menu-list up",
-                            role: "menu",
-                            "aria-label": tr!("Whose moves to analyze"),
-                            tabindex: "-1",
-                            onmounted: move |element| async move {
-                                let _ = element.data().set_focus(true).await;
-                            },
-                            for (seat, name) in choices {
-                                button {
-                                    key: "{name}",
-                                    role: "menuitem",
-                                    onclick: move |_| {
-                                        open.set(false);
-                                        settings.write().analysis_player = seat;
-                                        state.analyze_game();
-                                    },
-                                    span {
-                                        if seat.is_some() { {tr!("{player}'s moves", player = name)} } else { "{name}" }
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }
@@ -341,6 +273,8 @@ pub fn AnalysisFoot() -> Element {
         .hide_spoilers
         .then(|| *state.cursor.read());
     let graph_names: [String; 2] = [0, 1].map(|seat| names.get(seat).cloned().unwrap_or_default());
+    let mut settings = state.settings;
+    let shows_summary = settings.read().summary_history;
     let shows_graph = state.settings.read().win_graph_history;
     let graph_turns = state
         .record
@@ -370,49 +304,63 @@ pub fn AnalysisFoot() -> Element {
                 td { class: "turn muted small", title: tr!("Analyze game's summary of each player's moves"), "Σ" }
                 // One label column, and the players side by side.
                 td { colspan: "2", class: "analysis-player",
-                    table { class: "analysis-stats",
-                        thead {
-                            tr {
-                                th {}
-                                for seat in 0..2 {
-                                    th {
-                                        key: "{seat}",
-                                        class: if analyzed[seat] { "num analysis-name owner-text-{seat}" } else { "num analysis-name muted" },
-                                        title: if analyzed[seat] { names.get(seat).cloned().unwrap_or_default() } else { tr!("{player}: not analyzed", player = names.get(seat).cloned().unwrap_or_default()) },
-                                        "{names.get(seat).cloned().unwrap_or_default()}"
-                                    }
-                                }
-                            }
+                    // Hidden, only its heading, with Show.
+                    p { class: "win-graph-head",
+                        span { {tr!("Mistakes summary")} }
+                        button {
+                            class: "link-button win-graph-hide",
+                            r#type: "button",
+                            "aria-expanded": shows_summary,
+                            title: if shows_summary { tr!("Hide the mistakes summary under the history, as Settings ▸ Analysis does: its Show shows it again") } else { tr!("Show the mistakes summary under the history, as Settings ▸ Analysis does") },
+                            onclick: move |_| settings.write().summary_history = !shows_summary,
+                            if shows_summary { {trc!("verb", "Hide")} } else { {trc!("verb", "Show")} }
                         }
-                        tbody {
-                            for (index, (label, per_turn, about, values)) in rows.into_iter().enumerate() {
-                                tr { key: "{index}", class: if per_turn { "per-turn" } else { "" }, title: "{about}",
-                                    th { "{label}" }
+                    }
+                    if shows_summary {
+                        table { class: "analysis-stats",
+                            thead {
+                                tr {
+                                    th {}
                                     for seat in 0..2 {
-                                        td { key: "{seat}", class: "num",
-                                            match &values[seat] {
-                                                Some(value) => rsx! { "{value}" },
-                                                None if analyzed[seat] => rsx! { "—" },
-                                                None => rsx! {},
-                                            }
+                                        th {
+                                            key: "{seat}",
+                                            class: if analyzed[seat] { "num analysis-name owner-text-{seat}" } else { "num analysis-name muted" },
+                                            title: if analyzed[seat] { names.get(seat).cloned().unwrap_or_default() } else { tr!("{player}: not analyzed", player = names.get(seat).cloned().unwrap_or_default()) },
+                                            "{names.get(seat).cloned().unwrap_or_default()}"
                                         }
                                     }
                                 }
                             }
-                            tr { class: "analysis-open",
-                                th { {tr!("Full analysis")} }
-                                for seat in 0..2 {
-                                    td { key: "{seat}", class: "num",
-                                        if analyzed[seat] {
-                                            button {
-                                                class: "link-button analysis-more",
-                                                r#type: "button",
-                                                title: tr!("{player}'s full analysis of the game, in a Summary tab: their totals and their biggest mistakes, each a link to its turn", player = names.get(seat).cloned().unwrap_or_default()),
-                                                onclick: move |_| state.open_game_summary(seat),
-                                                {trc!("verb", "Open ›")}
+                            tbody {
+                                for (index, (label, per_turn, about, values)) in rows.into_iter().enumerate() {
+                                    tr { key: "{index}", class: if per_turn { "per-turn" } else { "" }, title: "{about}",
+                                        th { "{label}" }
+                                        for seat in 0..2 {
+                                            td { key: "{seat}", class: "num",
+                                                match &values[seat] {
+                                                    Some(value) => rsx! { "{value}" },
+                                                    None if analyzed[seat] => rsx! { "—" },
+                                                    None => rsx! {},
+                                                }
                                             }
-                                        } else {
-                                            span { class: "muted not-analyzed", title: tr!("Analyze game didn't analyze this player's moves"), "—" }
+                                        }
+                                    }
+                                }
+                                tr { class: "analysis-open",
+                                    th { {tr!("Full analysis")} }
+                                    for seat in 0..2 {
+                                        td { key: "{seat}", class: "num",
+                                            if analyzed[seat] {
+                                                button {
+                                                    class: "link-button analysis-more",
+                                                    r#type: "button",
+                                                    title: tr!("{player}'s full analysis of the game, in a Summary tab: their totals and their biggest mistakes, each a link to its turn", player = names.get(seat).cloned().unwrap_or_default()),
+                                                    onclick: move |_| state.open_game_summary(seat),
+                                                    {trc!("verb", "Open ›")}
+                                                }
+                                            } else {
+                                                span { class: "muted not-analyzed", title: tr!("Analyze game didn't analyze this player's moves"), "—" }
+                                            }
                                         }
                                     }
                                 }

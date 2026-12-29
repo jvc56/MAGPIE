@@ -41,34 +41,47 @@ const PLATFORM_PASSAGES: [(&str, &str, bool); 2] = [
     ("<!--not-mac-->", "<!--/not-mac-->", false),
 ];
 
-/// The window menus' items (MAGPIEdx ▸ New game…, Help ▸ Keyboard
-/// shortcuts), each with the menu the Mac's menu bar has it in (menus.rs):
-/// the menu bar may also word it otherwise. A guide in another language
-/// names them as the window's menus do there, and the Mac's menu bar as it
-/// does (Ablage ▸ GCG sichern, for MAGPIEdx ▸ GCG speichern).
-const MAC_MENUS: [(&str, &str, &str); 18] = [
-    ("MAGPIEdx", "About MAGPIE", "MAGPIEdx"),
-    ("MAGPIEdx", "Check for updates…", "MAGPIEdx"),
-    ("MAGPIEdx", "Lexicons…", "MAGPIEdx"),
-    ("MAGPIEdx", "Board layouts…", "MAGPIEdx"),
-    ("MAGPIEdx", "Reset…", "MAGPIEdx"),
-    ("MAGPIEdx", "New game…", "File"),
-    ("MAGPIEdx", "Open GCG…", "File"),
-    ("MAGPIEdx", "Follow Woogles game…", "File"),
-    ("MAGPIEdx", "Save GCG", "File"),
-    ("MAGPIEdx", "Share…", "File"),
-    ("MAGPIEdx", "Streaming mode…", "File"),
-    ("MAGPIEdx", "Contribute to birdtest…", "File"),
-    ("MAGPIEdx", "Analyze…", "File"),
-    ("MAGPIEdx", n!("Reopen summary"), "File"),
-    ("MAGPIEdx", "Anagram Search…", "View"),
-    ("MAGPIEdx", "Zen mode", "View"),
+/// The window menus' items (Game ▸ New game…, Help ▸ Keyboard shortcuts),
+/// each with the menu the Mac's menu bar has it in (menus.rs): the menu bar
+/// may also word it otherwise. A guide in another language names them as the
+/// window's menus do there, and the Mac's menu bar as it does (Ablage ▸ GCG
+/// sichern, for Partie ▸ GCG speichern).
+const MAC_MENUS: [(&str, &str, &str); 16] = [
+    ("Game", "New game…", "File"),
+    ("Game", "Open GCG…", "File"),
+    ("Game", "Find a cross-tables game…", "File"),
+    ("Game", "Follow Woogles game…", "File"),
+    ("Game", "Save GCG", "File"),
+    ("Game", "Share…", "File"),
+    ("Game", "Check for updates…", "MAGPIEdx"),
+    ("Game", "Anagram Search…", "View"),
+    ("Game", "Contribute…", "File"),
+    ("Analyze", "Analyze game(s)…", "Analyze"),
+    ("Analyze", "Analyze all games in every tab…", "Analyze"),
+    ("Analyze", "Analyze current game", "Analyze"),
+    ("Analyze", n!("Reopen summary"), "Analyze"),
+    ("Help", "About MAGPIE", "MAGPIEdx"),
     ("Help", "Using MAGPIEdx", "Help"),
     ("Help", "Keyboard shortcuts", "Help"),
 ];
 
 /// The context of the Mac's menu bar's text (menus.rs).
 const MAC_MENU_BAR: &str = "macOS menu bar";
+
+/// `markdown` without its comments, which are notes to whoever edits the
+/// guide: render_guide shows raw HTML as text, so one left in is read.
+fn without_comments(markdown: &str) -> String {
+    let mut kept = String::with_capacity(markdown.len());
+    let mut rest = markdown;
+    while let Some(start) = rest.find("<!--") {
+        kept.push_str(&rest[..start]);
+        rest = rest[start..]
+            .split_once("-->")
+            .map_or("", |(_, after)| after);
+    }
+    kept.push_str(rest);
+    kept
+}
 
 /// The guide as it reads where it runs (`mac` or not): the other
 /// platform's passages left out, and on a Mac its keys, written as on
@@ -96,13 +109,11 @@ fn guide_for_platform_in(language: Language, markdown: &str, mac: bool) -> Strin
         kept.push_str(rest);
         text = kept;
     }
+    text = without_comments(&text);
     if mac {
         for (window_menu, item, menu) in MAC_MENUS {
-            let window_menu = match window_menu {
-                "MAGPIEdx" => window_menu,
-                // The window menus' own name for it (components/toolbar.rs).
-                other => translate_in(language, Some("menu"), other),
-            };
+            // The window menus' own name for it (components/toolbar.rs).
+            let window_menu = translate_in(language, Some("menu"), window_menu);
             let written = translate_in(language, None, item);
             let menu = translate_in(language, Some(MAC_MENU_BAR), menu);
             // The window menu's words where the menu bar's own have none.
@@ -621,7 +632,7 @@ mod tests {
             !mac.contains("Ctrl+"),
             "a key the Mac guide still writes as Ctrl+"
         );
-        assert!(mac.contains("File ▸ New game…") && !mac.contains("MAGPIEdx ▸ New game…"));
+        assert!(mac.contains("File ▸ New game…") && !mac.contains("Game ▸ New game…"));
     }
 
     #[test]
@@ -725,6 +736,24 @@ mod tests {
         }
     }
 
+    /// The notes to the guide's editors stay out of the app, in every
+    /// language and on every system.
+    #[test]
+    fn no_guide_shows_its_comments() {
+        let text = "Before.\n\n<!--\nA note\non two lines.\n-->\n\nAfter<!-- another -->.";
+        assert_eq!(guide_for_platform(text, false), "Before.\n\n\n\nAfter.");
+        for language in Language::ALL {
+            for mac in [true, false] {
+                let guide = guide_for_platform_in(language, guide_in(language), mac);
+                let html = render_guide(&guide).html;
+                assert!(
+                    !html.contains("&lt;!--") && !html.contains("--&gt;"),
+                    "{language:?}: the guide shows a comment"
+                );
+            }
+        }
+    }
+
     /// The Mac's rewrite of menu paths is by exact text: each path a guide
     /// names must be worded and spaced as its catalog has it, or a Mac
     /// would show the window menu's.
@@ -743,10 +772,7 @@ mod tests {
             let mut known = std::collections::HashMap::<&str, Vec<&str>>::new();
             for (window_menu, item, menu) in MAC_MENUS {
                 let english_path = format!("{window_menu} ▸ {item}");
-                let window_menu = match window_menu {
-                    "MAGPIEdx" => window_menu,
-                    other => translate_in(language, Some("menu"), other),
-                };
+                let window_menu = translate_in(language, Some("menu"), window_menu);
                 let written = translate_in(language, None, item);
                 known.entry(window_menu).or_default().push(written);
                 if !english.contains(&english_path) {
@@ -769,12 +795,7 @@ mod tests {
             // Every path from a window menu names an item of the table, so
             // none is worded or spaced in a way the rewrite misses. A Mac's
             // own passages, which name the menu itself, are left out.
-            let mut window = guide_for_platform_in(language, markdown, false);
-            // Nor is a comment shown.
-            while let Some(start) = window.find("<!--") {
-                let end = start + window[start..].find("-->").expect("an open comment") + 3;
-                window.replace_range(start..end, "");
-            }
+            let window = guide_for_platform_in(language, markdown, false);
             for (window_menu, items) in known {
                 for (at, _) in window.match_indices(&format!("{window_menu} ▸")) {
                     let rest = &window[at + window_menu.len() + " ▸".len()..];

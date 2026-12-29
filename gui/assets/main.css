@@ -417,6 +417,30 @@ tr[tabindex]:focus-visible,
   min-width: 240px;
 }
 
+/* On a phone a menu further along the row opens against the window's right
+   edge, under its own button (no top, so where it would lie), or its list
+   runs off the screen. */
+@media (max-width: 760px) {
+  .topbar .menu ~ .menu {
+    position: static;
+  }
+
+  .topbar .menu ~ .menu > .menu-list {
+    top: auto;
+    left: auto;
+    right: 8px;
+    max-width: calc(100vw - 16px);
+  }
+
+  /* A list of an item's own opens under it: there is no room beside. */
+  .topbar .menu-list.submenu {
+    position: static;
+    min-width: 0;
+    margin: 0 0 4px 12px;
+    box-shadow: none;
+  }
+}
+
 .topbar-divider {
   width: 1px;
   align-self: stretch;
@@ -1886,8 +1910,8 @@ body.dock-moving * {
 /* The Settings window: its sections down the left, the settings of the
    one chosen beside them. */
 .dialog.wide {
-  width: min(860px, 100%);
-  height: min(640px, 90vh);
+  width: min(1140px, 100%);
+  height: min(800px, 92vh);
   padding: 0;
   overflow: hidden;
 }
@@ -1903,11 +1927,13 @@ body.dock-moving * {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 14px 18px;
   border-bottom: 1px solid var(--border);
 }
 
 .settings-head-actions {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1918,7 +1944,7 @@ body.dock-moving * {
 .settings-search {
   flex: 0 1 260px;
   min-width: 120px;
-  margin: 0 16px;
+  margin: 0 4px 0 12px;
 }
 
 .settings-results [hidden] {
@@ -1948,6 +1974,38 @@ body.dock-moving * {
 .button-like:focus-within {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+/* Always show advanced settings, between the search and Import. */
+.settings-always-advanced {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-right: auto;
+  font-size: 13px;
+  line-height: 1.25;
+  cursor: pointer;
+}
+
+.settings-always-advanced input {
+  margin: 0;
+}
+
+/* Under a section's settings: shows its advanced ones below it, or hides
+   them. */
+.settings-pane .show-advanced {
+  align-self: flex-start;
+  flex: none;
+  margin-top: 10px;
+}
+
+/* In the button's place when the advanced settings always show. */
+.settings-pane .settings-advanced-head {
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
 }
 
 .settings-body {
@@ -1995,6 +2053,9 @@ body.dock-moving * {
   gap: 6px;
   padding: 16px 20px;
   overflow: auto;
+  /* Showing the advanced settings can need a scroll bar, which would
+     narrow the ones above them. */
+  scrollbar-gutter: stable;
 }
 
 .settings-pane h3 {
@@ -2019,20 +2080,121 @@ body.dock-moving * {
   min-height: 28px;
 }
 
+/* On a phone, the sections are a menu over the settings. */
+.settings-section-menu {
+  display: none;
+}
+
 @media (max-width: 600px) {
+  .settings-head {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .settings-head h2 {
+    flex: 1;
+  }
+
+  .settings-head-actions {
+    display: contents;
+  }
+
+  .settings-head-actions .primary {
+    order: 1;
+  }
+
+  .settings-search {
+    order: 2;
+    flex: 1 0 100%;
+    margin: 0;
+  }
+
+  .settings-always-advanced {
+    order: 3;
+    flex: 1 0 100%;
+    min-height: 32px;
+  }
+
+  .settings-head-actions .button-like,
+  .settings-head-actions button:not(.primary) {
+    order: 4;
+    flex: 1 1 0;
+    justify-content: center;
+    white-space: nowrap;
+  }
+
   .settings-body {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
 
   .settings-nav {
-    flex-direction: row;
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
+    display: none;
   }
 
-  .settings-nav-item {
-    white-space: nowrap;
+  .settings-section-menu {
+    display: block;
+    margin: 10px 14px 0;
+    min-height: 40px;
+  }
+
+  .settings-pane {
+    padding: 14px;
+  }
+
+  /* Each setting takes the line's width: its label wraps beside it, and a
+     wide one goes under its label. */
+  .settings-pane .settings-grid {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .settings-pane .settings-grid > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .settings-pane .setting-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+  }
+
+  /* A lexicon's badges under its name. */
+  .settings-pane .lexicon-row {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .settings-pane .lexicon-badges,
+  .settings-pane .lexicon-download {
+    order: 1;
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .settings-pane .setting-row > .setting-label {
+    flex: 1 1 45%;
+    min-width: 0;
+  }
+
+  .settings-pane .setting-row > * {
+    max-width: 100%;
+  }
+
+  .settings-pane .setting-row input[type="number"],
+  .settings-pane .setting-row input[type="checkbox"] {
+    margin-right: 0;
+  }
+
+  .settings-pane .setting-row input:not([type]),
+  .settings-pane .setting-row select {
+    width: auto;
+    max-width: 100%;
   }
 }
 
@@ -2121,6 +2283,11 @@ body.dock-moving * {
 
 .analysis-waiting p {
   margin: 0 0 6px;
+}
+
+/* A sim still inferring, over the plays it will sim. */
+.analysis-waiting.over-plays {
+  padding: 8px 18px 2px;
 }
 
 .sim-status .status-stats {
@@ -3482,8 +3649,13 @@ tbody tr.played td:first-child {
   text-transform: uppercase;
 }
 
+/* The box asks for a rack in the color of what to do next. */
+.rack.rack-typing input {
+  border-color: var(--accent);
+}
+
 .rack.rack-typing input::placeholder {
-  font-size: 13px;
+  font-size: 0.8em;
   font-weight: 400;
   letter-spacing: normal;
   text-transform: none;
@@ -3955,6 +4127,18 @@ table.history tbody tr:hover {
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+
+/* On the play selected, a click takes it off. */
+button.bonus-badge.removable {
+  min-height: 0;
+  border: 0;
+  cursor: pointer;
+}
+
+button.bonus-badge.removable:hover {
+  background: #1f633c;
+  text-decoration: line-through;
 }
 
 /* A challenge bonus's − and + either side of its points (bonus.rs). */
@@ -4508,13 +4692,82 @@ table.shortcuts td:first-child {
     display: none;
   }
 
-  .rack-row .rack {
-    width: auto;
-    flex-wrap: wrap;
-  }
-
   .dock-panel {
     flex: none !important;
+  }
+
+  /* The rack's seven tiles across the screen, and under them its buttons
+     and the arrows in one row, each tall enough to tap. */
+  .rack-panel,
+  .rack-panel[data-rows] {
+    --rack-tile: calc(min((100cqw - 18px) / 7.84, 64px));
+    min-height: calc(var(--rack-tile) + 72px);
+  }
+
+  .rack-panel .rack-room {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .rack-panel .rack-row,
+  .rack-panel[data-rows="2"] .rack-row {
+    --rack-tile: calc(min((100cqw - 18px) / 7.84, 64px));
+    --rack-button: min(44px, (100cqw - 16px) / 8 - 5px);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-content: center;
+    gap: 10px 5px;
+  }
+
+  .rack-panel .rack-row .rack-bar,
+  .rack-panel[data-rows="2"] .rack-row .rack-bar {
+    grid-column: 1 / -1;
+    grid-row: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: subgrid;
+    gap: 10px 5px;
+  }
+
+  .rack-row .rack-bar .rack {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    justify-self: center;
+  }
+
+  .rack-row .rack-bar .rack-side {
+    grid-row: 2;
+    gap: 5px;
+  }
+
+  .rack-panel .rack-row .nav-bar,
+  .rack-panel[data-rows="2"] .rack-row .nav-bar {
+    grid-row: 2;
+    z-index: 1;
+    gap: 5px;
+  }
+
+  .rack-panel .rack-row .nav-back,
+  .rack-panel[data-rows="2"] .rack-row .nav-back {
+    grid-column: 1;
+    justify-self: start;
+  }
+
+  .rack-panel .rack-row .nav-forward,
+  .rack-panel[data-rows="2"] .rack-row .nav-forward {
+    grid-column: 2;
+    justify-self: end;
+  }
+
+  .rack-row .nav-bar button,
+  .rack-row .rack-bar .icon-button {
+    width: var(--rack-button);
+    height: 44px;
+  }
+
+  .rack-row .nav-bar button svg,
+  .rack-row .rack-bar .icon-button svg {
+    width: 22px;
+    height: 22px;
   }
 
   .panel-header {
@@ -4555,8 +4808,7 @@ table.shortcuts td:first-child {
     min-height: 44px;
   }
 
-  .nav-bar button,
-  .rack-bar button {
+  .nav-bar button {
     min-height: 44px;
   }
 }
@@ -5267,10 +5519,6 @@ pre.log {
 }
 
 /* The Lexicons view. */
-.lexicon-groups {
-  max-height: 55vh;
-  overflow-y: auto;
-}
 .lexicon-list {
   display: flex;
   flex-direction: column;
@@ -5299,10 +5547,6 @@ pre.log {
 /* Lexicons by language (components/lexicons.rs): a heading for each, its
    lexica under it, older editions folded; on each row three badges in the
    same places, for the word map, book and definitions. */
-.dialog.lexicons-dialog {
-  width: min(720px, 100%);
-}
-
 .language-group + .language-group {
   margin-top: 6px;
 }
@@ -6567,14 +6811,6 @@ table.choices:focus {
   gap: 10px;
 }
 
-/* Game ▸ Analyze…'s button for the games open in tabs. */
-.open-games {
-  width: 100%;
-}
-.open-games.picked {
-  border-color: var(--accent);
-  color: var(--accent);
-}
 .or-rule span {
   flex: 1;
   height: 1px;
@@ -6860,6 +7096,317 @@ table.peg-progress-table .accent { color: var(--accent); }
 .peg-outcomes td.solved {
   text-decoration: underline dotted;
   text-underline-offset: 3px;
+}
+
+/* Find a cross-tables game (find_games.rs): what to look for, the games
+   found, and what to do with those ticked. */
+.dialog.find-dialog {
+  width: min(1040px, 96vw);
+  height: min(780px, 92vh);
+  overflow: hidden;
+}
+
+.find-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(110px, 0.6fr);
+  gap: 12px;
+}
+
+.find-field {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.find-field input,
+.find-field select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-size: 14px;
+}
+
+.find-word:not(:placeholder-shown) {
+  text-transform: uppercase;
+}
+
+/* The players a name fits, over the games. */
+.find-suggested {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 3;
+  width: max-content;
+  min-width: 100%;
+  max-width: min(340px, 84vw);
+  box-sizing: border-box;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.find-suggested[hidden] {
+  display: none;
+}
+
+.find-suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.find-suggestion:hover,
+.find-suggestion.marked {
+  background: var(--selected);
+}
+
+.find-dialog .find-count {
+  min-height: 17px;
+}
+
+.find-results {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+}
+
+.find-results.looking .find-table {
+  opacity: 0.55;
+}
+
+table.find-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.find-table th,
+.find-table td {
+  padding: 0 10px 0 0;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.find-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 32px;
+  background: var(--panel);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.find-table tbody tr:hover {
+  background: var(--panel-hover);
+}
+
+.find-table tbody tr.on {
+  background: var(--selected);
+}
+
+.find-table .find-tick {
+  width: 38px;
+  padding: 0;
+}
+
+.find-tick label {
+  display: grid;
+  place-items: center;
+  height: 38px;
+  cursor: pointer;
+}
+
+.find-table .find-players {
+  width: 31%;
+}
+
+.find-table .find-event {
+  width: 25%;
+}
+
+.find-table .find-date {
+  width: 98px;
+}
+
+.find-table .find-lexicon {
+  width: 68px;
+}
+
+button.find-open {
+  display: block;
+  width: 100%;
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-size: 14px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.find-open:hover:not(:disabled) .find-title {
+  color: var(--accent);
+}
+
+button.find-open:focus-visible {
+  outline-offset: -2px;
+}
+
+.find-details {
+  display: none;
+}
+
+.find-results .find-more {
+  display: block;
+  margin: 12px auto;
+}
+
+.dialog .find-empty {
+  margin: 28px 12px;
+  text-align: center;
+}
+
+.find-error {
+  white-space: pre-line;
+  max-height: 90px;
+  overflow: auto;
+}
+
+.actions.find-actions {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.find-status {
+  min-width: 0;
+}
+
+.find-status button.link {
+  padding: 0 4px;
+  font-size: inherit;
+  text-decoration: underline;
+}
+
+.find-buttons {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+
+.open-find {
+  align-self: flex-start;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* A phone lists each game on two lines: its players, then the rest. */
+@media (max-width: 760px) {
+  .dialog.find-dialog {
+    width: 100%;
+    height: 94vh;
+    height: 94dvh;
+    padding: 14px;
+  }
+
+  .find-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
+  }
+
+  .find-field:nth-child(2) .find-suggested {
+    left: auto;
+    right: 0;
+  }
+
+  .find-table thead,
+  .find-table td.find-event,
+  .find-table td.find-date,
+  .find-table td.find-lexicon,
+  .find-table td.find-bingos {
+    display: none;
+  }
+
+  .find-table td.find-players {
+    width: auto;
+    padding: 0;
+  }
+
+  .find-tick label {
+    height: 56px;
+  }
+
+  .find-table td.find-tick {
+    width: 40px;
+  }
+
+  button.find-open {
+    min-height: 56px;
+  }
+
+  .find-title,
+  .find-details {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .actions.find-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .find-buttons {
+    flex-wrap: wrap;
+  }
+
+  .find-buttons button {
+    flex: 1 1 auto;
+    min-height: 40px;
+  }
+
+  /* The Load box has a line of the top row to itself, with nothing to
+     divide it from. */
+  .topbar-divider {
+    display: none;
+  }
+
+  .topbar .import-box {
+    flex: 1 0 100%;
+    order: 1;
+  }
+
+  .topbar .import-box input {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+  }
+
+  .topbar .game-tabs {
+    order: 2;
+  }
 }
 
 /* Anagram Search (words.rs): the letters and the lexicon, which words,
@@ -7673,18 +8220,8 @@ table.history tr.time-loss-row td {
   opacity: 0.6;
 }
 
-/* Board layouts… (components/board_layouts.rs): the layouts down the left,
-   the one being edited beside them. */
-.dialog.layouts-dialog {
-  width: min(980px, 96vw);
-}
-
-.layouts-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
+/* Settings ▸ Board layouts (components/board_layouts.rs): the layouts down
+   the left, the one being edited beside them. */
 .layouts-window {
   display: flex;
   gap: 16px;

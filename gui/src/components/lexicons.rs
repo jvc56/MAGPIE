@@ -685,10 +685,11 @@ pub fn LexiconOptions(lexica: Vec<String>, selected: String) -> Element {
     }
 }
 
+/// Settings ▸ Lexicons: the lexica by language, each with what it has and
+/// what can be downloaded or built for it.
 #[component]
-pub fn LexiconsDialog() -> Element {
+pub fn LexiconsView() -> Element {
     let state = use_context::<AppState>();
-    let mut dialog = state.dialog;
     let mut confirm_remove = use_signal(|| false);
     let definitions_revision = use_signal(|| 0u32);
     let ready = state.lexica.read().clone();
@@ -786,7 +787,6 @@ pub fn LexiconsDialog() -> Element {
     let opening_books = !web && state.settings.read().opening_book;
     let default_lexicon = state.settings.read().lexicon.clone();
     rsx! {
-        h2 { {tr!("Lexicons")} }
         if ready.is_empty() && !web {
             p { class: "notice", {tr!("MAGPIE needs a lexicon to play. Choose one to download.")} }
         } else {
@@ -871,9 +871,6 @@ pub fn LexiconsDialog() -> Element {
                     {tr!("Delete all downloaded data…")}
                 }
             }
-        }
-        div { class: "actions",
-            button { class: "primary", onclick: move |_| dialog.set(None), {trc!("verb", "Close")} }
         }
     }
 }

@@ -169,6 +169,35 @@ static void test_first_rack_size_case(Config *config, GameHistory *game_history,
   }
 }
 
+// cross-tables puts a #lexicon line of its own before the encoding, which still
+// applies to the whole GCG. After an event it is refused.
+static void test_encoding_after_pragmas(Config *config,
+                                        GameHistory *game_history) {
+  assert(test_parse_gcg_string("#lexicon CSW21\n"
+                               "#character-encoding UTF-8\n"
+                               "#player1 Zoe Zo\xc3\xab\n"
+                               "#player2 Josh Josh\n"
+                               ">Zoe: AEINRST -AEINRST +0 0\n",
+                               config, game_history) == ERROR_STATUS_SUCCESS);
+  assert_strings_equal(game_history_player_get_name(game_history, 0),
+                       "Zo\xc3\xab");
+  assert(test_parse_gcg_string("#lexicon CSW21\n"
+                               "#character-encoding ISO-8859-1\n"
+                               "#player1 Zoe Zo\xeb\n"
+                               "#player2 Josh Josh\n"
+                               ">Zoe: AEINRST -AEINRST +0 0\n",
+                               config, game_history) == ERROR_STATUS_SUCCESS);
+  assert_strings_equal(game_history_player_get_name(game_history, 0),
+                       "Zo\xc3\xab");
+  assert(test_parse_gcg_string("#lexicon CSW21\n"
+                               "#player1 Zoe Zoe\n"
+                               "#player2 Josh Josh\n"
+                               ">Zoe: AEINRST -AEINRST +0 0\n"
+                               "#character-encoding UTF-8\n",
+                               config, game_history) ==
+         ERROR_STATUS_GCG_PARSE_MISPLACED_ENCODING);
+}
+
 // Woogles gives both players' last known racks, so a GCG may end with both
 // rack pragmas, in either order. An event after them is still refused.
 void test_both_last_racks_case(Config *config, GameHistory *game_history,
@@ -348,6 +377,7 @@ void test_error_cases(GameHistory *game_history) {
   // A rack wider than RACK_SIZE parses (rack_set_to_string allows up to
   // MAX_RACK_SIZE) but must be refused when replay puts it on the player.
   // 7 is the control; 8 is one over; 10 is what a hand-edited GCG might hold.
+  test_encoding_after_pragmas(config, game_history);
   test_first_rack_size_case(config, game_history, "DIIIILU", false);
   test_first_rack_size_case(config, game_history, "DIIIILUA", true);
   test_first_rack_size_case(config, game_history, "DIIIILUAEN", true);

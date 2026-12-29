@@ -310,6 +310,10 @@ void config_reset_move_list_and_invalidate_sim_results(Config *config);
 // given, with the same inference settings (a sim run again with other
 // settings of its own).
 void config_set_sim_reuse_inference(Config *config, bool reuse);
+// Whether the next sims that infer list their plays, with no iterations yet,
+// in the sim results while they do; off, the results are empty until the sim
+// starts.
+void config_set_sim_lists_plays_during_inference(Config *config, bool lists);
 // Whether the last sim inferred (or drew from a reused inference) and its
 // inference finished, not interrupted.
 bool config_get_sim_used_valid_inference(const Config *config);

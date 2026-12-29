@@ -7,11 +7,11 @@
 //! in the user data folder, so a new edition shows with no new MAGPIEdx; the
 //! manifest built into the app is the one used until then.
 
-use crate::state::{AppState, Dialog};
+use crate::state::{AppState, Dialog, SettingsSection};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
 use magpie_client::types::{
-    BookDownload, DataFile, DataManifest, DownloadStatus, ManifestBook, ManifestError,
+    BookDownload, DataFile, DataManifest, DownloadStatus, EngineError, ManifestBook, ManifestError,
     WordmapStatus, LATEST_DATA_MANIFEST_URL,
 };
 use serde::{Deserialize, Serialize};
@@ -446,8 +446,8 @@ pub fn wordmap_is_stale(lexicon: &str) -> bool {
 
 /// The size of each downloadable lexicon's word map, in MB (10^6 bytes),
 /// as `convert text2wordmap` built them on 2026-12-17, and OSPD and SOWPODS
-/// on 2026-12-26. OSPS49 can't have one.
-const WORDMAP_MB: [(&str, u32); 27] = [
+/// on 2026-12-26, and FRA24 on 2026-12-28. OSPS49 can't have one.
+const WORDMAP_MB: [(&str, u32); 28] = [
     ("CSW07", 170),
     ("CSW12", 171),
     ("CSW15", 176),
@@ -456,6 +456,7 @@ const WORDMAP_MB: [(&str, u32); 27] = [
     ("DISC2", 244),
     ("DSW25", 518),
     ("FRA20", 209),
+    ("FRA24", 212),
     ("NWL20", 123),
     ("NWL23", 128),
     ("OSPD1", 30),
@@ -569,7 +570,7 @@ pub fn wordmap_build_note(lexicon: &str, stale: bool, web: bool) -> String {
                 size
             ),
             tr!(
-                "To delete a word map, open MAGPIEdx ▸ Lexicons… and choose Delete word map from \
+                "To delete a word map, open Settings ▸ Lexicons and choose Delete word map from \
                  the ⋯ menu at the end of its lexicon's row."
             ),
         )
@@ -852,7 +853,7 @@ impl AppState {
     async fn follow_download(
         mut self,
         engine: magpie_client::Engine,
-        started: Result<(), magpie_client::types::EngineError>,
+        started: Result<(), EngineError>,
         lexicon: String,
         book: bool,
         installs: Installs,
@@ -1003,7 +1004,16 @@ impl AppState {
             crate::platform::save_text(WORDMAP_BUILD_FILE, &name);
         }
         spawn_forever(async move {
-            if let Err(error) = engine.build_wordmap(&name).await {
+            let mut started = engine.build_wordmap(&name).await;
+            // In a browser the engine can run out of memory in a build, and
+            // is then replaced with a new one, which has all of its memory
+            // for the build: that one builds the word map, once.
+            let mut may_retry = crate::platform::WEB;
+            if may_retry && matches!(started, Err(EngineError::Disconnected)) {
+                may_retry = false;
+                started = engine.build_wordmap(&name).await;
+            }
+            if let Err(error) = started {
                 self.wordmap_build.set(None);
                 if crate::platform::WEB {
                     crate::platform::save_text(WORDMAP_BUILD_FILE, "");
@@ -1022,6 +1032,21 @@ impl AppState {
                 match engine.wordmap_status().await {
                     Ok(Some(status)) if status.finished => break Ok(status),
                     Ok(Some(status)) => self.wordmap_build.set(Some(status)),
+                    // No build, from an engine that replaced the one
+                    // building.
+                    Ok(None) | Err(EngineError::Disconnected) if may_retry => {
+                        may_retry = false;
+                        if let Err(error) = engine.build_wordmap(&name).await {
+                            break Err(error.to_string());
+                        }
+                    }
+                    Ok(None) | Err(EngineError::Disconnected) if crate::platform::WEB => {
+                        break Err(tr!(
+                            "the engine stopped, most likely out of memory. \
+                             Closing other tabs may help; the app for your computer has no such limit."
+                        )
+                        .to_string())
+                    }
                     Ok(None) => break Err(tr!("the engine lost the build").to_string()),
                     Err(error) => break Err(error.to_string()),
                 }
@@ -1241,15 +1266,17 @@ impl AppState {
         });
     }
 
-    /// Opens the Lexicons window.
+    /// Opens Settings ▸ Lexicons.
     pub fn open_lexicons(mut self) {
-        self.dialog.set(Some(Dialog::Lexicons));
+        self.dialog
+            .set(Some(Dialog::Settings(SettingsSection::Lexicons)));
     }
 
     /// With no lexicon to play in (a first run with no data), the Lexicons
     /// view opens to get one.
     pub(crate) fn offer_first_lexicon(mut self) {
-        self.dialog.set(Some(Dialog::Lexicons));
+        self.dialog
+            .set(Some(Dialog::Settings(SettingsSection::Lexicons)));
     }
 }
 
@@ -1286,7 +1313,9 @@ mod tests {
 
     #[test]
     fn every_downloadable_word_map_has_a_size() {
-        for lexicon in &manifest().lexica {
+        // The app's own manifest: one it has fetched can list lexica newer
+        // than the app, whose sizes it says roughly.
+        for lexicon in &built_in_manifest().lexica {
             let measured = WORDMAP_MB.iter().any(|(name, _)| *name == lexicon.name);
             assert_eq!(measured, lexicon.name != "OSPS49", "{}", lexicon.name);
         }
@@ -1300,7 +1329,7 @@ mod tests {
         assert!(note.contains("about 130 MB of disk space"), "{note}");
         assert!(!note.contains("analysis runs without it"), "{note}");
         assert!(
-            note.contains("MAGPIEdx ▸ Lexicons… and choose Delete word map"),
+            note.contains("Settings ▸ Lexicons and choose Delete word map"),
             "{note}"
         );
         assert!(

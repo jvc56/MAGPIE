@@ -44,6 +44,11 @@ typedef struct SimArgs {
   // inference_args first. Lets a caller show an inference and then sim with
   // it, or resume a sim, without inferring again. sim_args_fill clears it.
   bool use_precomputed_inference;
+  // Whether the results list the plays to be simulated, with no samples yet,
+  // while inference_args runs, for a caller that shows them. Off, they list
+  // none until the sim starts, so that a sim stopped before then has none.
+  // sim_args_fill clears it.
+  bool list_plays_during_inference;
   bool use_heat_map;
   InferenceResults *inference_results;
   InferenceArgs inference_args;
@@ -187,6 +192,7 @@ sim_args_fill(const int num_plies, const MoveList *move_list,
   sim_args->game = game;
   sim_args->use_inference = sim_with_inference;
   sim_args->use_precomputed_inference = false;
+  sim_args->list_plays_during_inference = false;
   sim_args->use_heat_map = use_heat_map;
   sim_args->num_threads = num_threads;
   sim_args->print_interval = print_interval;
