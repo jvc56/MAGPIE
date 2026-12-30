@@ -6,7 +6,7 @@
 //! closes.
 
 use crate::entry::{DraftTile, HeldTile, PendingBlank, TypingCursor};
-use crate::game_analysis::{SimMethod, SimPlan};
+use crate::game_analysis::{PickedMethod, SimMethod, SimPlan};
 use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -1121,11 +1121,15 @@ pub struct Settings {
     pub sim_lamc: bool,
     #[serde(skip_serializing)]
     pub sim_rlamc: bool,
-    /// The methods of the user's own sims: the late game's with
-    /// `sim_rlamc_bag` tiles in the bag or fewer, and the one before.
+    /// The methods of the user's own sims: the default, and the one with
+    /// `sim_rlamc_bag` tiles in the bag or fewer.
     #[serde(alias = "simRlamcWhen")]
     pub sim_method: SimPlan,
     pub sim_rlamc_bag: u32,
+    /// The method picked under the Sim tab in their place, until they give
+    /// another (`sim_method_at`).
+    #[serde(skip)]
+    pub sim_method_picked: Option<PickedMethod>,
     pub rlamc_depth: u32,
     pub rlamc_levels: [RlamcLevel; RLAMC_LEVELS],
     pub rlamc_peg: bool,
@@ -1855,6 +1859,7 @@ impl Default for Settings {
             sim_rlamc: false,
             sim_method: SimPlan::MC,
             sim_rlamc_bag: 14,
+            sim_method_picked: None,
             rlamc_depth: 1,
             rlamc_levels: [RlamcLevel::default(); RLAMC_LEVELS],
             rlamc_peg: true,
@@ -2408,15 +2413,42 @@ impl Settings {
         options
     }
 
+    /// The method Settings ▸ Simulation gives a sim of the user's own with
+    /// `bag` tiles in the bag (unknown: a full bag's worth).
+    fn sim_method_given(&self, bag: Option<u32>) -> SimMethod {
+        self.sim_method
+            .at(bag.unwrap_or(u32::MAX), self.sim_rlamc_bag)
+    }
+
+    /// The method of a sim of the user's own with `bag` tiles in the bag:
+    /// the one picked, while the settings give the one it was picked over,
+    /// else the one they give.
+    pub fn sim_method_at(&self, bag: Option<u32>) -> SimMethod {
+        let given = self.sim_method_given(bag);
+        match self.sim_method_picked {
+            Some(picked) if picked.over == given => picked.method,
+            _ => given,
+        }
+    }
+
+    /// Picks the method of the user's own sims, with `bag` tiles in the bag.
+    pub fn pick_sim_method(&mut self, bag: Option<u32>, method: SimMethod) {
+        let over = self.sim_method_given(bag);
+        self.sim_method_picked = (method != over).then_some(PickedMethod { method, over });
+    }
+
+    /// Whether the settings give another method, with `bag` tiles in the
+    /// bag, than the one the method picked took the place of: it is over.
+    pub fn sim_method_pick_over(&self, bag: Option<u32>) -> bool {
+        self.sim_method_picked
+            .is_some_and(|picked| picked.over != self.sim_method_given(bag))
+    }
+
     /// These settings for a sim of the user's own with `bag` tiles in the
-    /// bag (unknown: a full bag's worth), by the method Settings ▸
-    /// Simulation has for that bag.
+    /// bag, by its method.
     pub fn for_sim(&self, bag: Option<u32>) -> Settings {
         let mut settings = self.clone();
-        settings.use_method(
-            self.sim_method
-                .at(bag.unwrap_or(u32::MAX), self.sim_rlamc_bag),
-        );
+        settings.use_method(self.sim_method_at(bag));
         settings
     }
 
@@ -5967,6 +5999,36 @@ mod tests {
         let saved = serde_json::to_string(&settings.for_sim(Some(5))).unwrap();
         assert!(saved.contains("\"simMethod\":\"lamcThenRlamc\""));
         assert!(!saved.contains("\"simRlamc\"") && !saved.contains("\"simLamc\""));
+    }
+
+    #[test]
+    fn a_method_picked_lasts_until_the_settings_give_another() {
+        let mut settings = Settings {
+            sim_method: SimPlan::MC_THEN_RLAMC,
+            sim_rlamc_bag: 14,
+            ..Settings::default()
+        };
+        settings.pick_sim_method(Some(50), SimMethod::Lamc);
+        assert_eq!(settings.sim_method_at(Some(50)), SimMethod::Lamc);
+        assert_eq!(settings.sim_method_at(Some(15)), SimMethod::Lamc);
+        assert!(settings.for_sim(Some(15)).sim_lamc);
+        assert!(!settings.sim_method_pick_over(Some(15)));
+        // Few tiles left: the settings' method for that takes its place.
+        assert_eq!(settings.sim_method_at(Some(14)), SimMethod::Rlamc);
+        assert!(settings.sim_method_pick_over(Some(14)));
+        // It can be changed there too.
+        settings.pick_sim_method(Some(14), SimMethod::Mc);
+        assert_eq!(settings.sim_method_at(Some(3)), SimMethod::Mc);
+        // Back to the settings' own.
+        settings.pick_sim_method(Some(14), SimMethod::Rlamc);
+        assert_eq!(settings.sim_method_picked, None);
+        // Another default counts at once.
+        settings.pick_sim_method(Some(50), SimMethod::Rlamc);
+        settings.sim_method.early = SimMethod::Lamc;
+        assert_eq!(settings.sim_method_at(Some(50)), SimMethod::Lamc);
+        // The settings saved are the settings' own.
+        let saved = serde_json::to_string(&settings).unwrap();
+        assert!(!saved.contains("simMethodPicked"));
     }
 
     #[test]

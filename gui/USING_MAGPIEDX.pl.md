@@ -594,11 +594,10 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 - **Limit czasu:** w sekundach lub brak. Bez limitu symulacja zatrzymuje
   się sama, gdy jest pewna, który ruch jest najlepszy, albo gdy ją
   zatrzymasz.
-- **min.:** ile co najmniej iteracji dostaje każdy ruch, zanim symulacja może
-  go odrzucić.
-- **Wcześnie/środek** i **Późno:** jak działa symulacja, MC, LAMC lub RLAMC,
-  przed późną fazą i w niej. Gdy się różnią, **późno: maks.** mówi, kiedy zaczyna
-  się późna faza. Zobacz [Metody
+- **min.:** najmniejsza liczba iteracji, jaką dostaje ruch, zanim symulacja może
+  go wykluczyć.
+- **Metoda:** jak działa symulacja, MC, LAMC lub RLAMC. Ustawienia zawierają
+  metodę domyślną i metodę dla małej liczby płytek w worku. Zobacz [Metody
   symulacji](#metody-symulacji-mc-lamc-i-rlamc).
 
 **Więcej**
@@ -624,9 +623,8 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 
 ### Metody symulacji: MC, LAMC i RLAMC
 
-**Wcześnie/środek** i **Późno** pod tabelą na karcie Symulacja (oraz
-Ustawienia ▸ Symulacja ▸ Metoda symulacji) wybierają, jak działa symulacja
-w każdej fazie partii:
+**Metoda** pod tabelą na karcie Symulacja wybiera, jak działa symulacja. Możesz
+ją zmienić w każdej chwili:
 
 - **MC** (Monte Carlo) to zwykła symulacja, używana domyślnie. Symuluje
   najlepsze ruchy według oceny statycznej, a w jej rozegraniach każdy gracz po
@@ -647,9 +645,12 @@ RLAMC to nowa, eksperymentalna funkcja z wieloma parametrami, których wartości
 domyślne dobrano tak, aby dawały jak najlepsze wyniki w różnorodnych
 pozycjach.
 
-- **Wczesna/środkowa faza partii** i **Późna faza partii** mają osobne metody
-  (początkowo obie MC). Późna faza zaczyna się, gdy w worku jest nie więcej
-  płytek niż **Późna faza partii: maks. płytek w worku**. Tam RLAMC pomaga najbardziej.
+- **Ustawienia ▸ Symulacja ▸ Metoda symulacji** ustawiają metodę za ciebie:
+  metodę **Domyślną** oraz metodę, na którą symulacje przechodzą, gdy w worku jest
+  określona liczba płytek lub mniej (początkowo obie MC, przy 14 płytkach). RLAMC
+  pomaga najbardziej przy małej liczbie płytek w worku. Metoda wybrana pod tabelą
+  pozostaje, dopóki ustawienia nie wskażą innej, na przykład gdy worek opróżni się
+  do tej liczby, albo do zamknięcia MAGPIEdx.
 - **Czas:** RLAMC potrzebuje więcej czasu niż pozostałe, aby wyniki się
   ustabilizowały: na karcie Symulacja daj mu limit kilku minut albo żaden.
   „Analizuj partię” ma dla niego własny, dłuższy limit czasu.

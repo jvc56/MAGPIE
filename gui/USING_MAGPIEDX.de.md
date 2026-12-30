@@ -631,12 +631,11 @@ Reihenfolge.
 - **Zeitlimit:** in Sekunden oder keins. Ohne Limit hört die Simulation von
   selbst auf, sobald sie sicher ist, welcher Zug der beste ist, oder wenn du
   sie stoppst.
-- **min.:** wie viele Iterationen jeder Zug mindestens bekommt, bevor die
-  Simulation ihn verwerfen kann.
-- **Früh/Mitte** und **Spät:** wie die Simulation arbeitet, MC, LAMC oder RLAMC,
-  vor der Spätphase und in ihr. Sind sie verschieden, sagt **spät: max.**, wann
-  die Spätphase beginnt. Siehe
-  [Sim-Methoden](#sim-methoden-mc-lamc-und-rlamc).
+- **min.:** wie viele Iterationen ein Zug mindestens bekommt, bevor die
+  Simulation ihn ausschließen kann.
+- **Methode:** wie die Simulation arbeitet, MC, LAMC oder RLAMC. Die
+  Einstellungen enthalten die Standardmethode und die Methode für wenige Steine
+  im Säckchen. Siehe [Sim-Methoden](#sim-methoden-mc-lamc-und-rlamc).
 
 **Mehr**
 
@@ -661,9 +660,8 @@ Reihenfolge.
 
 ### Sim-Methoden: MC, LAMC und RLAMC
 
-**Früh/Mitte** und **Spät** unter der Tabelle des Tabs Sim (und Einstellungen ▸
-Simulation ▸ Sim-Methode) wählen, wie eine Simulation in jeder Phase der Partie
-arbeitet:
+**Methode** unter der Tabelle des Tabs Sim wählt, wie eine Simulation arbeitet.
+Du kannst sie jederzeit ändern:
 
 - **MC** (Monte Carlo) ist die normale Simulation und der Standard. Sie
   simuliert die besten Züge nach statischer Equity, und in ihren Rollouts legt
@@ -684,9 +682,12 @@ RLAMC ist eine neue, experimentelle Funktion mit vielen Parametern, deren
 Standardwerte so abgestimmt sind, dass sie über viele verschiedene Stellungen
 hinweg möglichst gute Ergebnisse liefern.
 
-- **Früh-/Mittelphase** und **Spätphase** haben je eine Methode (anfangs beide
-  MC). Die Spätphase beginnt, sobald höchstens so viele Steine im Säckchen sind
-  wie unter **Spätphase: max. Steine im Säckchen**. Dort hilft RLAMC am meisten.
+- **Einstellungen ▸ Simulation ▸ Sim-Methode** stellt die Methode für dich ein:
+  den **Standard** und die Methode, zu der gewechselt wird, sobald höchstens eine
+  bestimmte Zahl von Steinen im Säckchen ist (anfangs beide MC, bei 14 Steinen).
+  Bei wenigen Steinen im Säckchen hilft RLAMC am meisten. Eine unter der Tabelle
+  gewählte Methode bleibt, bis die Einstellungen eine andere vorsehen, etwa wenn
+  das Säckchen diese Zahl erreicht, oder bis du MAGPIEdx schließt.
 - **Zeit:** RLAMC braucht mehr Zeit als die anderen, um sich einzupendeln: Gib
   ihm im Tab Sim ein Limit von einigen Minuten oder keines. „Partie analysieren“
   hat dafür ein eigenes, längeres Zeitlimit.

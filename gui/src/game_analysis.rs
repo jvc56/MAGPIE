@@ -130,9 +130,10 @@ impl SimMethod {
     }
 }
 
-/// The methods sims use through a game: one early and in the middle, and one
-/// late, with a setting's number of tiles in the bag or fewer. Saved as
-/// "mc" when both are the same, or "mcThenRlamc".
+/// The methods the settings give sims through a game: the default (`early`),
+/// and the one that takes its place late, with a setting's number of tiles
+/// in the bag or fewer. Saved as "mc" when both are the same, or
+/// "mcThenRlamc".
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "String", try_from = "String")]
 pub struct SimPlan {
@@ -202,6 +203,16 @@ impl SimPlan {
             late: with_lamc(self.late),
         }
     }
+}
+
+/// A method picked for the user's sims in place of the one the settings
+/// give: it lasts until they give another, as when the bag gets down to the
+/// late method's size, or a setting changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PickedMethod {
+    pub method: SimMethod,
+    /// The method the settings gave when it was picked.
+    pub over: SimMethod,
 }
 
 impl From<SimPlan> for String {

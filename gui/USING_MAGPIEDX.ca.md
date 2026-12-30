@@ -625,12 +625,11 @@ la taula llista les jugades en aquest ordre.
 - **Límit de temps:** en segons, o cap. Sense límit, la simulació s'atura
   tota sola quan està segura de quina és la millor jugada, o quan
   l'atures.
-- **mín.:** el mínim d'iteracions que té cada jugada abans que la simulació la
+- **mín.:** el mínim d'iteracions que té una jugada abans que la simulació la
   pugui descartar.
-- **Inici/mig** i **Final:** com funciona la simulació, MC, LAMC o RLAMC, abans
-  del final de partida i durant aquest. Quan són diferents, **final: màx.** diu
-  quan comença el final de partida. Consulta [Mètodes
-  de simulació](#mètodes-de-simulació-mc-lamc-i-rlamc).
+- **Mètode:** com funciona la simulació, MC, LAMC o RLAMC. La configuració té el
+  mètode per defecte i el mètode per a quan queden poques fitxes al sac. Consulta
+  [Mètodes de simulació](#mètodes-de-simulació-mc-lamc-i-rlamc).
 
 **Més**
 
@@ -656,9 +655,8 @@ la taula llista les jugades en aquest ordre.
 
 ### Mètodes de simulació: MC, LAMC i RLAMC
 
-**Inici/mig** i **Final**, sota la taula de la pestanya Simulació (i
-Configuració ▸ Simulació ▸ Mètode de simulació), trien com funciona una
-simulació a cada part de la partida:
+**Mètode**, sota la taula de la pestanya Simulació, tria com funciona una
+simulació. El pots canviar quan vulguis:
 
 - **MC** (Monte Carlo) és la simulació estàndard, i la que hi ha per defecte.
   Simula les millors jugades per valoració estàtica, i a les seves partides
@@ -681,9 +679,12 @@ RLAMC és una funció nova i experimental amb molts paràmetres, els valors per
 defecte dels quals estan ajustats per intentar donar el millor rendiment en
 una varietat de posicions.
 
-- **Inici/mig de partida** i **Final de partida** tenen cadascun el seu mètode
-  (d'entrada MC tots dos). El final de partida comença quan al sac no hi ha més
-  fitxes que **Final de partida: màx. de fitxes al sac**. És on RLAMC ajuda més.
+- **Configuració ▸ Simulació ▸ Mètode de simulació** posa el mètode per tu: un
+  mètode **Per defecte**, i el mètode al qual es passa quan al sac hi ha un cert
+  nombre de fitxes o menys (d'entrada MC tots dos, i 14 fitxes). RLAMC ajuda més
+  amb poques fitxes al sac. Un mètode que triïs sota la taula es manté fins que
+  la configuració en demana un altre, com quan el sac arriba a aquest nombre, o
+  fins que tanques MAGPIEdx.
 - **Temps:** RLAMC necessita més temps que els altres per estabilitzar-se: a la
   pestanya Simulació, dona-li un límit d'uns quants minuts, o cap. L'anàlisi de
   la partida té per a ell un límit de temps propi més llarg.

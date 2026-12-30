@@ -609,11 +609,11 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 - **Coups :** combien des meilleurs coups sont simulés.
 - **Limite de temps :** en secondes, ou aucune. Sans limite, la simulation
   s'arrête d'elle-même une fois sûre du meilleur coup, ou quand vous l'arrêtez.
-- **min :** le nombre minimal d'itérations de chaque coup avant que la
+- **min :** le nombre minimal d'itérations que reçoit un coup avant que la
   simulation puisse l'écarter.
-- **Début/milieu** et **Tard :** comment fonctionne la simulation, MC, LAMC ou
-  RLAMC, à chaque phase de la partie. Quand elles diffèrent, **tard : sac max.**
-  dit quand la seconde s'applique. Voir [Méthodes de
+- **Méthode :** comment fonctionne la simulation, MC, LAMC ou RLAMC. Les
+  paramètres contiennent la méthode par défaut et celle pour un sac presque
+  vide. Voir [Méthodes de
   simulation](#méthodes-de-simulation-mc-lamc-et-rlamc).
 
 **Plus**
@@ -639,9 +639,8 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 
 ### Méthodes de simulation (MC, LAMC et RLAMC)
 
-**Début/milieu** et **Tard**, sous le tableau de l'onglet Simulation (et
-Paramètres ▸ Simulation ▸ Méthode de simulation), choisissent comment
-fonctionne une simulation à chaque phase de la partie :
+**Méthode**, sous le tableau de l'onglet Simulation, choisit comment fonctionne
+une simulation. Vous pouvez en changer quand vous voulez :
 
 - **MC** (Monte Carlo) est la simulation standard, et celle par défaut. Elle
   simule les meilleurs coups en équité statique, et dans ses parties simulées
@@ -662,10 +661,13 @@ RLAMC est une fonctionnalité nouvelle et expérimentale, avec de nombreux
 paramètres, dont les valeurs par défaut sont réglées pour donner les
 meilleures performances sur des positions variées.
 
-- **Début/milieu de partie** et **Tard dans la partie** ont chacun leur méthode
-  (MC pour les deux au départ). La seconde s'applique dès que le sac ne contient
-  pas plus de lettres que **Tard dans la partie : lettres max. dans le sac**.
-  C'est là que RLAMC aide le plus.
+- **Paramètres ▸ Simulation ▸ Méthode de simulation** règle la méthode pour
+  vous : une méthode **Par défaut**, et celle à laquelle passer dès que le sac
+  contient un certain nombre de lettres ou moins (au départ MC pour les deux, et
+  14 lettres). C'est avec peu de lettres dans le sac que RLAMC aide le plus. Une
+  méthode choisie sous le tableau reste jusqu'à ce que les paramètres en
+  demandent une autre, par exemple quand le sac descend à ce nombre, ou jusqu'à
+  ce que vous fermiez MAGPIEdx.
 - **Temps :** RLAMC a besoin de plus de temps que les autres pour se
   stabiliser : dans l'onglet Simulation, donnez-lui une limite de quelques
   minutes, ou aucune. Analyser la partie a pour lui une limite de temps plus

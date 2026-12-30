@@ -542,10 +542,11 @@ nearly won or lost. The table lists the plays in that order by default.
 - **Plays:** how many of the top plays are simmed.
 - **Time limit:** in seconds, or none. With no limit, the sim stops on
   its own once it is confident which play is best, or when you stop it.
-- **min:** the least iterations each play gets before the sim can drop it.
-- **Early/mid** and **Late:** how the sim works, MC, LAMC or RLAMC, before the
-  late game and in it. When they differ, **late max bag** says when the late
-  game begins. See [Sim methods](#sim-methods-mc-lamc-and-rlamc).
+- **min:** the minimum number of iterations a play gets before the sim can
+  rule it out.
+- **Method:** how the sim works, MC, LAMC or RLAMC. Settings has the default
+  and the method for a small bag. See
+  [Sim methods](#sim-methods-mc-lamc-and-rlamc).
 
 **More**
 
@@ -568,8 +569,8 @@ nearly won or lost. The table lists the plays in that order by default.
 
 ### Sim methods: MC, LAMC and RLAMC
 
-**Early/mid** and **Late**, under the Sim tab's table (and Settings ▸
-Simulation ▸ Sim method), choose how a sim works in each part of the game:
+**Method**, under the Sim tab's table, chooses how a sim works. You can change
+it whenever you like:
 
 - **MC** (Monte Carlo) is the standard sim, and the default. It sims the
   best plays by static equity, and in its rollouts each player simply makes
@@ -588,9 +589,12 @@ Simulation ▸ Sim method), choose how a sim works in each part of the game:
 RLAMC is a new, experimental feature with many inputs, whose defaults are
 tuned to try and give the best performance across a variety of positions.
 
-- **Early/mid game** and **Late game** each have a method (at first MC for
-  both). The late game begins once the bag has no more tiles than **Late game
-  max bag size**. RLAMC helps most there.
+- **Settings ▸ Simulation ▸ Sim method** sets the method for you: a
+  **Default**, and the method to change to once the bag has a number of tiles
+  or fewer (at first MC for both, and 14 tiles). RLAMC helps most with few
+  tiles in the bag. A method you choose under the table stays until the
+  settings call for a different one, as when the bag gets down to that size, or
+  until you close MAGPIEdx.
 - **Time:** RLAMC needs more time than the others to settle: in the Sim tab,
   give it a limit of a few minutes, or none. Analyze game has a longer time
   limit of its own for it.

@@ -150,11 +150,11 @@ msgctxt "column heading"
 msgid "Score"
 msgstr "Pts"
 
-#: src/annotation.rs:620 src/components/choices.rs:911 src/components/choices.rs:1151 src/components/settings.rs:3591 src/output_format.rs:284 src/win_graph.rs:587 src/win_graph.rs:653
+#: src/annotation.rs:620 src/components/choices.rs:911 src/components/choices.rs:1151 src/components/settings.rs:3566 src/output_format.rs:284 src/win_graph.rs:587 src/win_graph.rs:653
 msgid "Win %"
 msgstr "% de victoire"
 
-#: src/annotation.rs:621 src/components/choices.rs:454 src/components/settings.rs:668 src/components/settings.rs:3592 src/output_format.rs:307 src/play_columns.rs:127
+#: src/annotation.rs:621 src/components/choices.rs:454 src/components/settings.rs:668 src/components/settings.rs:3567 src/output_format.rs:307 src/play_columns.rs:127
 msgid "Equity"
 msgstr "Éq"
 
@@ -164,7 +164,7 @@ msgid "Spread"
 msgstr "Écart"
 
 #. short for Iterations: how many rollouts each play got
-#: src/annotation.rs:632 src/components/settings.rs:682 src/components/settings.rs:3468 src/output_format.rs:314 src/play_columns.rs:130
+#: src/annotation.rs:632 src/components/settings.rs:682 src/components/settings.rs:3443 src/output_format.rs:314 src/play_columns.rs:130
 msgid "Iterations"
 msgstr "Itérations"
 
@@ -190,37 +190,37 @@ msgstr "Suite"
 msgid "P{ply} {value}"
 msgstr "C{ply} {value}"
 
-#: src/app.rs:230
+#: src/app.rs:241
 msgid "{name}: not a GCG file."
 msgstr "{name} : ce n'est pas un fichier GCG."
 
-#: src/app.rs:323
+#: src/app.rs:334
 msgid "Fold this column into a rail again"
 msgstr "Replier de nouveau cette colonne en barre étroite"
 
-#: src/app.rs:324
+#: src/app.rs:335
 msgctxt "verb"
 msgid "Fold"
 msgstr "Replier"
 
 #. {panel} is a panel's name, such as History.
-#: src/app.rs:363
+#: src/app.rs:374
 msgid "Show {panel}"
 msgstr "Afficher {panel}"
 
-#: src/app.rs:374
+#: src/app.rs:385
 msgid "Keep this column open, making the board smaller"
 msgstr "Garder cette colonne ouverte, en réduisant la grille"
 
-#: src/app.rs:375
+#: src/app.rs:386
 msgid "Keep open"
 msgstr "Garder ouverte"
 
-#: src/app.rs:452 src/app.rs:471
+#: src/app.rs:463 src/app.rs:482
 msgid "Drag to move this panel"
 msgstr "Faire glisser pour déplacer ce panneau"
 
-#: src/app.rs:462
+#: src/app.rs:473
 msgid "Drag to move this tab"
 msgstr "Faire glisser pour déplacer cet onglet"
 
@@ -2823,7 +2823,7 @@ msgstr "échec"
 msgid "analyzed"
 msgstr "analysée"
 
-#: src/components/game_tabs.rs:97 src/game_analysis.rs:459
+#: src/components/game_tabs.rs:97 src/game_analysis.rs:470
 msgid "{percent} win lost"
 msgstr "{percent} de victoire perdus"
 
@@ -3555,7 +3555,7 @@ msgstr "MAGPIE : {doing}, {clock}"
 msgid "MAGPIE is the computer's name: select another for yourself."
 msgstr "MAGPIE est le nom de l'ordinateur : choisissez-en un autre pour vous."
 
-#: src/components/new_game.rs:82 src/state.rs:3237
+#: src/components/new_game.rs:82 src/state.rs:3269
 msgid "The players need different names."
 msgstr "Les joueurs doivent avoir des noms différents."
 
@@ -4481,7 +4481,7 @@ msgctxt "column heading"
 msgid "Bag"
 msgstr "Sac"
 
-#: src/components/player_report.rs:1002 src/components/settings.rs:2941
+#: src/components/player_report.rs:1002 src/components/settings.rs:2941 src/components/settings.rs:3204
 msgid "Tiles in the bag"
 msgstr "Lettres dans le sac"
 
@@ -5724,7 +5724,7 @@ msgstr "Seulement pour les joueurs analysés par « Analyser la partie »"
 msgid "On every play graded"
 msgstr "Sur chaque coup noté"
 
-#: src/components/settings.rs:1773 src/components/settings.rs:3120 src/state.rs:1304
+#: src/components/settings.rs:1773 src/components/settings.rs:3115 src/state.rs:1308
 msgctxt "setting"
 msgid "Off"
 msgstr "Désactivé"
@@ -6083,7 +6083,7 @@ msgstr "Secondes de MAGPIE par simulation"
 msgid "Longer sims late in the game"
 msgstr "Simulations plus longues tard dans la partie"
 
-#: src/components/settings.rs:2225 src/components/settings.rs:3196 src/components/settings.rs:3198 src/components/settings.rs:3267
+#: src/components/settings.rs:2225
 msgid "Late game max bag size"
 msgstr "Tard dans la partie : lettres max. dans le sac"
 
@@ -6172,7 +6172,7 @@ msgstr "Profondeur"
 msgid "Sim plies: the turns each rollout plays after the play"
 msgstr "Profondeur de simulation : les tours que chaque partie simulée joue après le coup"
 
-#: src/components/settings.rs:2438 src/components/settings.rs:2518 src/components/settings.rs:2530 src/components/settings.rs:3129 src/components/settings.rs:3742 src/components/settings.rs:3755
+#: src/components/settings.rs:2438 src/components/settings.rs:2518 src/components/settings.rs:2530 src/components/settings.rs:3124 src/components/settings.rs:3717 src/components/settings.rs:3730
 msgid "Time limit"
 msgstr "Limite de temps"
 
@@ -6215,11 +6215,11 @@ msgstr "Aucun tour affiché"
 msgid "Infer with Zeroberry's belief network (a C port of int3/zeroberry's network, by Jez Ng, weights MIT) instead of MAGPIE's own inference. A sim's inference uses it too."
 msgstr "Inférer avec le réseau de croyances de Zeroberry (un portage en C du réseau d'int3/zeroberry, par Jez Ng, poids sous licence MIT) au lieu de l'inférence propre de MAGPIE. L'inférence d'une simulation l'utilise aussi."
 
-#: src/components/settings.rs:2485 src/components/settings.rs:3083
+#: src/components/settings.rs:2485 src/components/settings.rs:3078
 msgid "Threats shown"
 msgstr "Menaces affichées"
 
-#: src/components/settings.rs:2486 src/components/settings.rs:3084
+#: src/components/settings.rs:2486 src/components/settings.rs:3079
 msgid "How many of the opponent's highest-scoring plays the Threats tab lists"
 msgstr "Combien des coups adverses les plus payants l'onglet Menaces liste"
 
@@ -6240,7 +6240,7 @@ msgid_plural "{n} depth"
 msgstr[0] "Profondeur {n}"
 msgstr[1] "Profondeur {n}"
 
-#: src/components/settings.rs:2509 src/components/settings.rs:3735
+#: src/components/settings.rs:2509 src/components/settings.rs:3710
 msgid "Lines shown"
 msgstr "Suites affichées"
 
@@ -6262,11 +6262,11 @@ msgstr "La limite de temps de la résolution, en secondes ; 0 signifie illimit�
 msgid "The solve's time limit, in seconds; 0 means solve completely, which can take many minutes with more than one tile in the bag"
 msgstr "La limite de temps de la résolution, en secondes ; 0 signifie une résolution complète, qui peut prendre de nombreuses minutes avec plus d'une lettre dans le sac"
 
-#: src/components/settings.rs:2540 src/components/settings.rs:3763
+#: src/components/settings.rs:2540 src/components/settings.rs:3738
 msgid "Endgame depth"
 msgstr "Profondeur des fins de partie"
 
-#: src/components/settings.rs:2541 src/components/settings.rs:3764
+#: src/components/settings.rs:2541 src/components/settings.rs:3739
 msgid "The depth of the endgames a solve searches; 0 is to the end"
 msgstr "La profondeur des fins de partie qu'explore une résolution ; 0 va jusqu'au bout"
 
@@ -6290,7 +6290,7 @@ msgstr "La résolution ne cherche que les victoires et classe les coups par % de
 msgid "The solve ranks the plays by win %, their exact average spreads breaking ties: click to look only for wins, which is faster"
 msgstr "La résolution classe les coups par % de victoire, leurs écarts moyens exacts départageant les égalités : cliquez pour ne chercher que les victoires, ce qui est plus rapide"
 
-#: src/components/settings.rs:2560 src/components/settings.rs:3771
+#: src/components/settings.rs:2560 src/components/settings.rs:3746
 msgid "Ignore spread"
 msgstr "Ignorer l'écart"
 
@@ -6414,466 +6414,456 @@ msgstr "{plays} coups"
 msgid "{plays} plays while the bag holds {tiles} tiles or more"
 msgstr "{plays} coups tant que le sac contient {tiles} lettres ou plus"
 
-#: src/components/settings.rs:3051 src/components/settings.rs:3373
+#: src/components/settings.rs:3050 src/components/settings.rs:3348
 msgid "Minimum iterations per play"
 msgstr "Itérations minimales par coup"
 
-#: src/components/settings.rs:3053
-msgid "The least iterations each play gets before the sim can drop it, in sims that use RLAMC, as one here does"
-msgstr "Le nombre minimal d'itérations que reçoit chaque coup avant que la simulation puisse l'écarter, dans les simulations qui utilisent RLAMC, comme ici"
-
-#: src/components/settings.rs:3055
-msgid "The least iterations each play gets before the sim can drop it. Raise it for dependable numbers on every play, not only the best few"
-msgstr "Le nombre minimal d'itérations que reçoit chaque coup avant que la simulation puisse l'écarter. Augmentez-le pour des chiffres fiables sur tous les coups, pas seulement les meilleurs"
+#: src/components/settings.rs:3051
+msgid "The minimum number of iterations a play gets before the sim can rule it out"
+msgstr "Le nombre minimal d'itérations que reçoit un coup avant que la simulation puisse l'écarter"
 
 #. a chip: the least iterations a sim gives each play; "min" is short for minimum, before the number so as not to read as minutes.
-#: src/components/settings.rs:3059
+#: src/components/settings.rs:3054
 msgid "min {n}"
 msgstr "min {n}"
 
-#: src/components/settings.rs:3107
+#: src/components/settings.rs:3102
 msgid "A leave's value is an average over the tiles a typical game leaves unseen; the pool shift values it for the tiles unseen now. Exact: the mean value of the full racks the leave can become from them, for Moves and a sim's candidates, with the sim's rollouts shifting the exact values of its own pool linearly; a lexicon whose leaves have no table of full racks' values (a .rvt file) gets Linear instead. Linear: a first-order correction, at weight 1.2. Off: the leave values as they are. It applies while the bag holds at least a rack, to plays from a full rack."
 msgstr "La valeur d'un reliquat est une moyenne sur les lettres qu'une partie type laisse non vues ; l'ajustement aux lettres non vues l'évalue pour les lettres non vues actuelles. Exact : la valeur moyenne des tirages complets que le reliquat peut devenir à partir d'elles, pour Coups et les candidats d'une simulation, les parties simulées ajustant linéairement les valeurs exactes de leurs propres lettres non vues ; un dictionnaire dont les reliquats n'ont pas de table des valeurs des tirages complets (un fichier .rvt) reçoit Linéaire à la place. Linéaire : une correction du premier ordre, de poids 1,2. Désactivé : les valeurs de reliquat telles quelles. Il s'applique tant que le sac contient au moins un tirage complet, aux coups joués d'un tirage complet."
 
-#: src/components/settings.rs:3108
+#: src/components/settings.rs:3103
 msgid "Pool shift:"
 msgstr "Ajustement aux lettres non vues :"
 
-#: src/components/settings.rs:3118
+#: src/components/settings.rs:3113
 msgctxt "pool shift"
 msgid "Exact"
 msgstr "Exact"
 
-#: src/components/settings.rs:3119
+#: src/components/settings.rs:3114
 msgctxt "pool shift"
 msgid "Linear"
 msgstr "Linéaire"
 
-#: src/components/settings.rs:3130 src/components/settings.rs:3743
+#: src/components/settings.rs:3125 src/components/settings.rs:3718
 msgid "In seconds; 0 means unlimited"
 msgstr "En secondes ; 0 signifie illimité"
 
-#: src/components/settings.rs:3140
+#: src/components/settings.rs:3135
 msgid "MC (Monte Carlo) sims the best plays by static equity, and its rollouts make the top static play each turn. LAMC (Locally Adaptive Monte Carlo) first searches every play for the ones worth simming. RLAMC (Recursive LAMC) does that too, and its rollouts choose their plays by small searches of their own: slower, and stronger late in the game."
 msgstr "MC (Monte Carlo) simule les meilleurs coups en équité statique, et ses parties simulées jouent à chaque tour le meilleur coup statique. LAMC (Monte Carlo localement adaptatif) cherche d'abord parmi tous les coups ceux qui méritent d'être simulés. RLAMC (LAMC récursif) le fait aussi, et ses parties simulées choisissent leurs coups par de petites recherches à elles : plus lent, et plus fort en fin de partie."
 
-#: src/components/settings.rs:3167
-msgid "The method of sims before the late game."
-msgstr "La méthode des simulations avant que la partie soit avancée."
+#. {method} is a choice of a sim method and {tiles} a field to type a number in: the words can't change with it
+#: src/components/settings.rs:3176
+msgid "{method} with {tiles} tiles or fewer in the bag"
+msgstr "{method} avec {tiles} lettres ou moins dans le sac"
 
-#: src/components/settings.rs:3168
-msgid "The method of sims in the late game: once the bag has no more tiles than the late game max bag size."
-msgstr "La méthode des simulations tard dans la partie : dès que le sac ne contient pas plus de lettres que le maximum réglé."
-
-#: src/components/settings.rs:3185 src/components/settings.rs:3186
+#: src/components/settings.rs:3178 src/components/settings.rs:3179
 msgid "Sim method"
 msgstr "Méthode de simulation"
 
-#: src/components/settings.rs:3188
-msgid "Early/mid game"
-msgstr "Début/milieu de partie"
+#. the sim method used unless another is set or picked
+#: src/components/settings.rs:3182
+msgctxt "sim method"
+msgid "Default"
+msgstr "Par défaut"
 
-#: src/components/settings.rs:3192
-msgid "Late game"
-msgstr "Tard dans la partie"
+#: src/components/settings.rs:3187
+msgid "The method sims change to by themselves once the bag has this many tiles or fewer. The same as the default, nothing changes."
+msgstr "La méthode à laquelle les simulations passent d'elles-mêmes dès que le sac contient ce nombre de lettres ou moins. Si c'est la même que celle par défaut, rien ne change."
 
-#: src/components/settings.rs:3195 src/components/settings.rs:3199 src/components/settings.rs:3268
-msgid "The most tiles in the bag at which sims use the late game's method"
-msgstr "Le maximum de lettres dans le sac auquel les simulations utilisent la méthode de tard dans la partie"
+#: src/components/settings.rs:3197
+msgid "Sim method with few tiles in the bag"
+msgstr "Méthode de simulation avec peu de lettres dans le sac"
 
-#: src/components/settings.rs:3214
+#: src/components/settings.rs:3205
+msgid "The most tiles in the bag at which sims change to this method"
+msgstr "Le maximum de lettres dans le sac auquel les simulations passent à cette méthode"
+
+#: src/components/settings.rs:3223
 msgid "RLAMC's settings are in Settings ▸ RLAMC. Analyze game has its own method, in Settings ▸ Analysis."
 msgstr "Les réglages de RLAMC sont dans Paramètres ▸ RLAMC. Analyser la partie a sa propre méthode, dans Paramètres ▸ Analyse."
 
-#: src/components/settings.rs:3235
-msgid "Settings ▸ RLAMC has RLAMC's own settings"
-msgstr "Paramètres ▸ RLAMC contient les réglages propres à RLAMC"
+#: src/components/settings.rs:3241
+msgid "Settings ▸ Simulation has the default, and the method sims change to with few tiles in the bag."
+msgstr "Paramètres ▸ Simulation contient la méthode par défaut, et celle à laquelle les simulations passent avec peu de lettres dans le sac."
 
-#. a chip: a sim's method early and in the middle of the game, "Early/mid MC".
-#: src/components/settings.rs:3253
-msgid "Early/mid"
-msgstr "Début/milieu"
+#. a chip: how the sim works, "Method RLAMC".
+#: src/components/settings.rs:3243
+msgctxt "sim method"
+msgid "Method"
+msgstr "Méthode"
 
-#. a chip: a sim's method late in the game, "Late RLAMC".
-#: src/components/settings.rs:3260
-msgid "Late"
-msgstr "Tard"
-
-#. a chip: the late game max bag size, the most tiles in the bag in the late game.
-#: src/components/settings.rs:3271
-msgid "late max bag {n}"
-msgstr "tard : sac max. {n}"
-
-#: src/components/settings.rs:3293
+#: src/components/settings.rs:3268
 msgid "Last ply searched"
 msgstr "Dernier coup cherché"
 
-#: src/components/settings.rs:3294
+#: src/components/settings.rs:3269
 msgid "The last rollout ply whose play this level searches for: 0 is the reply to the candidate, 1 the reply and the next play"
 msgstr "Le dernier coup de la partie simulée dont ce niveau cherche le coup : 0 est la réponse au candidat, 1 la réponse et le coup suivant"
 
-#: src/components/settings.rs:3300
+#: src/components/settings.rs:3275
 msgid "Rollouts per play a round"
 msgstr "Parties simulées par coup et par manche"
 
-#: src/components/settings.rs:3301
+#: src/components/settings.rs:3276
 msgid "A search's own rollouts of each play, each round"
 msgstr "Les parties simulées propres d'une recherche pour chaque coup, à chaque manche"
 
-#: src/components/settings.rs:3307
+#: src/components/settings.rs:3282
 msgid "Static plies after a play"
 msgstr "Coups statiques après un coup"
 
-#: src/components/settings.rs:3308
+#: src/components/settings.rs:3283
 msgid "How many plies a search's rollout plays by static equity after its play"
 msgstr "Combien de coups la partie simulée d'une recherche joue à l'équité statique après son coup"
 
-#: src/components/settings.rs:3314
+#: src/components/settings.rs:3289
 msgid "LAMC plays a round"
 msgstr "Coups LAMC par manche"
 
-#: src/components/settings.rs:3315
+#: src/components/settings.rs:3290
 msgid "The plays in each round of a LAMC search"
 msgstr "Les coups de chaque manche d'une recherche LAMC"
 
-#: src/components/settings.rs:3321
+#: src/components/settings.rs:3296
 msgid "LAMC rounds"
 msgstr "Manches LAMC"
 
-#: src/components/settings.rs:3322
+#: src/components/settings.rs:3297
 msgid "The rounds of a LAMC search"
 msgstr "Les manches d'une recherche LAMC"
 
-#: src/components/settings.rs:3328
+#: src/components/settings.rs:3303
 msgid "Top-k plays"
 msgstr "Coups top-k"
 
-#: src/components/settings.rs:3329
+#: src/components/settings.rs:3304
 msgid "A top-k search: the most plays it considers, best by static equity"
 msgstr "Une recherche top-k : le nombre maximal de coups qu'elle considère, les meilleurs en équité statique"
 
-#: src/components/settings.rs:3335
+#: src/components/settings.rs:3310
 msgid "Top-k margin (points)"
 msgstr "Marge top-k (points)"
 
-#: src/components/settings.rs:3336
+#: src/components/settings.rs:3311
 msgid "A top-k search: how far below the best by static equity its plays may be"
 msgstr "Une recherche top-k : jusqu'où ses coups peuvent descendre sous le meilleur en équité statique"
 
-#: src/components/settings.rs:3344
+#: src/components/settings.rs:3319
 msgid "Cache decisions"
 msgstr "Mettre les décisions en cache"
 
-#: src/components/settings.rs:3345
+#: src/components/settings.rs:3320
 msgid "A decision met again in another rollout is the same, and free"
 msgstr "Une décision rencontrée de nouveau dans une autre partie simulée est la même, et gratuite"
 
-#: src/components/settings.rs:3349
+#: src/components/settings.rs:3324
 msgid "Play the game out"
 msgstr "Jouer la partie jusqu'au bout"
 
-#: src/components/settings.rs:3350
+#: src/components/settings.rs:3325
 msgid "A search's rollouts play the game out from an empty bag"
 msgstr "Les parties simulées d'une recherche jouent la partie jusqu'au bout à partir d'un sac vide"
 
-#: src/components/settings.rs:3356
+#: src/components/settings.rs:3331
 msgid "Settings ▸ Simulation ▸ Sim method sets when your sims use RLAMC, and Settings ▸ Analysis when Analyze game's do."
 msgstr "Paramètres ▸ Simulation ▸ Méthode de simulation règle quand vos simulations utilisent RLAMC, et Paramètres ▸ Analyse quand celles d'Analyser la partie l'utilisent."
 
-#: src/components/settings.rs:3359
+#: src/components/settings.rs:3334
 msgid "Levels of search"
 msgstr "Niveaux de recherche"
 
-#: src/components/settings.rs:3360
+#: src/components/settings.rs:3335
 msgid "A level's rollouts choose their plays by a search of the next level, 1 to 4"
 msgstr "Les parties simulées d'un niveau choisissent leurs coups par une recherche du niveau suivant, de 1 à 4"
 
-#: src/components/settings.rs:3367
+#: src/components/settings.rs:3342
 msgid "Reply by the pre-endgame rule"
 msgstr "Répondre selon la règle d'avant-fin de partie"
 
-#: src/components/settings.rs:3368
+#: src/components/settings.rs:3343
 msgid "With 1 or 2 tiles in the bag, the first level's reply to the candidate is the play with the best win chance over every way the unseen tiles could lie. Only in sims that start with 7 or more tiles in the bag."
 msgstr "Avec 1 ou 2 lettres dans le sac, la réponse du premier niveau au candidat est le coup qui a la meilleure probabilité de victoire sur toutes les répartitions possibles des lettres non vues. Seulement dans les simulations qui commencent avec 7 lettres ou plus dans le sac."
 
-#: src/components/settings.rs:3374
+#: src/components/settings.rs:3349
 msgid "With RLAMC on, each play gets at least this many iterations before it can be dropped (RLAMC's rollouts are slower)"
 msgstr "Avec RLAMC activé, chaque coup reçoit au moins ce nombre d'itérations avant de pouvoir être écarté (les parties simulées de RLAMC sont plus lentes)"
 
-#: src/components/settings.rs:3384
+#: src/components/settings.rs:3359
 msgid "Each level"
 msgstr "Chaque niveau"
 
-#: src/components/settings.rs:3386
+#: src/components/settings.rs:3361
 msgid "Level {level}"
 msgstr "Niveau {level}"
 
-#: src/components/settings.rs:3392
+#: src/components/settings.rs:3367
 msgid "LAMC searches every play; top-k the best few by static equity"
 msgstr "LAMC explore tous les coups ; top-k les quelques meilleurs en équité statique"
 
-#: src/components/settings.rs:3392
+#: src/components/settings.rs:3367
 msgctxt "noun"
 msgid "Search"
 msgstr "Recherche"
 
-#: src/components/settings.rs:3396
+#: src/components/settings.rs:3371
 msgid "Level {level}: search"
 msgstr "Niveau {level} : recherche"
 
 #. LAMC: Locally Adaptive Monte Carlo, a search over every play; top k: a search of the k best plays by static equity
-#: src/components/settings.rs:3401
+#: src/components/settings.rs:3376
 msgid "LAMC"
 msgstr "LAMC"
 
-#: src/components/settings.rs:3402
+#: src/components/settings.rs:3377
 msgid "Top k"
 msgstr "Top k"
 
 #. {setting} is one of a level's settings: "Level 2: LAMC rounds"
-#: src/components/settings.rs:3415 src/components/settings.rs:3440
+#: src/components/settings.rs:3390 src/components/settings.rs:3415
 msgid "Level {level}: {setting}"
 msgstr "Niveau {level} : {setting}"
 
-#: src/components/settings.rs:3452
+#: src/components/settings.rs:3427
 msgid "RLAMC runs with LAMC's own search sizes unless they are set, and needs more time than MC or LAMC: give it a time limit of a few minutes."
 msgstr "RLAMC utilise les tailles de recherche propres de LAMC sauf si elles sont réglées, et demande plus de temps que MC ou LAMC : donnez-lui une limite de temps de quelques minutes."
 
-#: src/components/settings.rs:3455
+#: src/components/settings.rs:3430
 msgid "Each level searches inside the one above, so a second level can take minutes for one rollout. The time limit and Stop wait for the rollouts running to finish."
 msgstr "Chaque niveau cherche à l'intérieur du niveau supérieur : un deuxième niveau peut donc prendre des minutes pour une seule partie simulée. La limite de temps et Arrêter attendent la fin des parties simulées en cours."
 
-#: src/components/settings.rs:3469
+#: src/components/settings.rs:3444
 msgid "Stop after this many iterations in all; 0 means unlimited"
 msgstr "S'arrêter après ce nombre total d'itérations ; 0 signifie illimité"
 
-#: src/components/settings.rs:3477
+#: src/components/settings.rs:3452
 msgid "Sim selected plays to"
 msgstr "Simuler les coups sélectionnés jusqu'à"
 
-#: src/components/settings.rs:3478
+#: src/components/settings.rs:3453
 msgid "The Sim to button sims each play selected to this many iterations, or to the least multiple of it past the most any of them has"
 msgstr "Le bouton Simuler à simule chaque coup sélectionné jusqu'à ce nombre d'itérations, ou jusqu'au plus petit multiple de celui-ci qui dépasse le maximum atteint par l'un d'eux"
 
-#: src/components/settings.rs:3486
+#: src/components/settings.rs:3461
 msgid "Stop at confidence (%)"
 msgstr "Arrêter à la confiance (%)"
 
-#: src/components/settings.rs:3487
+#: src/components/settings.rs:3462
 msgid "Stop once the best play is this sure to be best; 0 means never stop based on confidence"
 msgstr "S'arrêter dès que le meilleur coup est aussi sûr d'être le meilleur ; 0 signifie ne jamais s'arrêter selon la confiance"
 
-#: src/components/settings.rs:3495
+#: src/components/settings.rs:3470
 msgid "Each play gets at least this many iterations before it can be dropped. Raise it for dependable numbers on every play, not only the best few"
 msgstr "Chaque coup reçoit au moins ce nombre d'itérations avant de pouvoir être écarté. Augmentez-le pour des chiffres fiables sur tous les coups, pas seulement les meilleurs"
 
-#: src/components/settings.rs:3503
+#: src/components/settings.rs:3478
 msgid "Cycle the bag"
 msgstr "Faire tourner le sac"
 
-#: src/components/settings.rs:3504
+#: src/components/settings.rs:3479
 msgid "Each sample shuffles the unseen tiles once and plays out every rotation of them, so that every unseen tile starts on the opponent's rack once, and counts their average. The luck of the draw evens out sooner. Off, every iteration is a shuffle of its own. Iterations are counted the same way."
 msgstr "Chaque échantillon mélange une fois les lettres non vues et joue toutes leurs rotations, si bien que chaque lettre non vue commence une fois dans le tirage de l'adversaire, et compte leur moyenne. La chance de la pioche se lisse plus vite. Désactivé, chaque itération est un mélange à part. Les itérations se comptent de la même façon."
 
-#: src/components/settings.rs:3509
+#: src/components/settings.rs:3484
 msgid "Sure-result margin (%)"
 msgstr "Marge de résultat certain (%)"
 
-#: src/components/settings.rs:3510
+#: src/components/settings.rs:3485
 msgid "Plays whose win chances are both within this of 100% or of 0% count as equal, and are ranked by equity"
 msgstr "Les coups dont les probabilités de victoire sont toutes deux à moins de cette valeur de 100 % ou de 0 % comptent comme égaux, et sont classés par équité"
 
-#: src/components/settings.rs:3518
+#: src/components/settings.rs:3493
 msgid "Blended utility: win % weight"
 msgstr "Utilité combinée : poids du % de victoire"
 
-#: src/components/settings.rs:3519
+#: src/components/settings.rs:3494
 msgid "A sim ranks its plays, and decides when to stop, by their blended utility: win % and spread weighted together. This is win %'s weight."
 msgstr "Une simulation classe ses coups, et décide quand s'arrêter, selon leur utilité combinée : % de victoire et écart pondérés ensemble. Ceci est le poids du % de victoire."
 
-#: src/components/settings.rs:3527
+#: src/components/settings.rs:3502
 msgid "Blended utility: spread weight"
 msgstr "Utilité combinée : poids de l'écart"
 
-#: src/components/settings.rs:3528
+#: src/components/settings.rs:3503
 msgid "The spread's weight in the blended utility a sim ranks its plays by. 0 ranks them by win % alone."
 msgstr "Le poids de l'écart dans l'utilité combinée selon laquelle une simulation classe ses coups. 0 les classe selon le seul % de victoire."
 
-#: src/components/settings.rs:3536
+#: src/components/settings.rs:3511
 msgid "Blended utility: spread scale (points)"
 msgstr "Utilité combinée : échelle de l'écart (points)"
 
-#: src/components/settings.rs:3537
+#: src/components/settings.rs:3512
 msgid "How many points of spread count for much in the blended utility: the spread goes through a logistic curve of this scale, so a spread this big counts about 73% of the way to a sure win, and much bigger spreads add little more."
 msgstr "À partir de combien de points l'écart compte beaucoup dans l'utilité combinée : l'écart passe par une courbe logistique de cette échelle, si bien qu'un écart de cette taille compte pour environ 73 % du chemin vers une victoire certaine, et que des écarts bien plus grands n'ajoutent plus grand-chose."
 
-#: src/components/settings.rs:3545
+#: src/components/settings.rs:3520
 msgid "Count the inference in the time limit"
 msgstr "Compter l'inférence dans la limite de temps"
 
-#: src/components/settings.rs:3546
+#: src/components/settings.rs:3521
 msgid "On, a sim's time limit includes inferring the opponent's rack first. Off (the default), the sim gets its whole time limit after the inference"
 msgstr "Activé, la limite de temps d'une simulation inclut l'inférence préalable du tirage adverse. Désactivé (par défaut), la simulation dispose de toute sa limite de temps après l'inférence"
 
-#: src/components/settings.rs:3551
+#: src/components/settings.rs:3526
 msgid "Keep heat maps"
 msgstr "Conserver les cartes de chaleur"
 
-#: src/components/settings.rs:3552
+#: src/components/settings.rs:3527
 msgid "Count where each play's rollouts put tiles, for the board's heat map; it costs the sim about 2% of its speed"
 msgstr "Compter où les parties simulées de chaque coup posent des lettres, pour la carte de chaleur de la grille ; cela coûte environ 2 % de sa vitesse à la simulation"
 
-#: src/components/settings.rs:3557
+#: src/components/settings.rs:3532
 msgid "The heat map blends each square it marks from its low color, for the squares the rollouts rarely put tiles on, to its high, for the one they put tiles on the most."
 msgstr "La carte de chaleur dégrade chaque case qu'elle marque de sa couleur basse, pour les cases où les parties simulées posent rarement des lettres, à sa couleur haute, pour celle où elles en posent le plus."
 
-#: src/components/settings.rs:3561
+#: src/components/settings.rs:3536
 msgid "Play out the game from an empty bag"
 msgstr "Jouer la partie jusqu'au bout à partir d'un sac vide"
 
-#: src/components/settings.rs:3572
+#: src/components/settings.rs:3547
 msgid "Confidence of the ± margins"
 msgstr "Confiance des marges ±"
 
-#: src/components/settings.rs:3573
+#: src/components/settings.rs:3548
 msgid "The plays' table shows a sim's win %, equity, and each ply's score and bingo percentage ± a margin of error: the range the true value is in with this confidence, in percent. 0 shows no margins."
 msgstr "Le tableau des coups affiche le % de victoire, l'équité, et le score et le pourcentage de scrabbles de chaque coup d'anticipation d'une simulation ± une marge d'erreur : l'intervalle où se trouve la vraie valeur avec cette confiance, en pourcent. 0 n'affiche aucune marge."
 
-#: src/components/settings.rs:3581
+#: src/components/settings.rs:3556
 msgid "The order the Sim tab lists its plays in at first; a column's heading orders them by it too"
 msgstr "L'ordre dans lequel l'onglet Simulation liste d'abord ses coups ; l'en-tête d'une colonne les trie aussi selon celle-ci"
 
-#: src/components/settings.rs:3581
+#: src/components/settings.rs:3556
 msgid "Order the plays by:"
 msgstr "Trier les coups par :"
 
-#: src/components/settings.rs:3590
+#: src/components/settings.rs:3565
 msgid "Blended utility (the sim's ranking)"
 msgstr "Utilité combinée (le classement de la simulation)"
 
-#: src/components/settings.rs:3596
+#: src/components/settings.rs:3571
 msgid "Plies shown in the table"
 msgstr "Coups d'anticipation affichés dans le tableau"
 
-#: src/components/settings.rs:3597
+#: src/components/settings.rs:3572
 msgid "How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of that play. Columns shown hides either column"
 msgstr "Combien des coups d'anticipation d'une simulation le tableau des coups affiche, deux colonnes chacun : le score moyen et la probabilité de scrabble de ce coup. Colonnes affichées masque l'une ou l'autre colonne"
 
-#: src/components/settings.rs:3604
+#: src/components/settings.rs:3579
 msgid "Each ply's mean score and bingo chance"
 msgstr "Le score moyen et la probabilité de scrabble de chaque coup d'anticipation"
 
-#: src/components/settings.rs:3604
+#: src/components/settings.rs:3579
 msgid "Plies' statistics:"
 msgstr "Statistiques par coup d'anticipation :"
 
-#: src/components/settings.rs:3607
+#: src/components/settings.rs:3582
 msgid "In their own columns"
 msgstr "Dans leurs propres colonnes"
 
-#: src/components/settings.rs:3608
+#: src/components/settings.rs:3583
 msgid "Under the play clicked"
 msgstr "Sous le coup cliqué"
 
-#: src/components/settings.rs:3615
+#: src/components/settings.rs:3590
 msgid "Infer the opponent's rack first"
 msgstr "Inférer d'abord le tirage adverse"
 
-#: src/components/settings.rs:3630
+#: src/components/settings.rs:3605
 msgid "Guess the tiles the opponent kept with Zeroberry's belief network, a neural network trained by self-play, instead of MAGPIE's own inference. It also infers after a phony, and while the opponent holds tiles a phony they took back showed. A sim's inference uses it too. The Infer tab says which made each guess."
 msgstr "Estimer les lettres gardées par l'adversaire avec le réseau de croyances de Zeroberry, un réseau de neurones entraîné en jouant contre lui-même, au lieu de l'inférence propre de MAGPIE. Il infère aussi après un mot non admis, et tant que l'adversaire a des lettres montrées par un mot non admis repris. L'inférence d'une simulation l'utilise aussi. L'onglet Inférence indique qui a fait chaque estimation."
 
-#: src/components/settings.rs:3632
+#: src/components/settings.rs:3607
 msgid "No belief network for {lexicon}: none is downloaded with any lexicon."
 msgstr "Pas de réseau de croyances pour {lexicon} : aucun n'est téléchargé avec un dictionnaire."
 
 #. {lexica} is a word list, or several with commas between.
-#: src/components/settings.rs:3638
+#: src/components/settings.rs:3613
 msgid "No belief network for {lexicon}: Zeroberry's weights are for {lexica} only, so MAGPIE's own inference is used."
 msgstr "Pas de réseau de croyances pour {lexicon} : les poids de Zeroberry sont pour {lexica} seulement, l'inférence propre de MAGPIE est donc utilisée."
 
-#: src/components/settings.rs:3642
+#: src/components/settings.rs:3617
 msgid "Infer with the belief network:"
 msgstr "Inférer avec le réseau de croyances :"
 
 #. {network} is "Zeroberry's belief network: …".
-#: src/components/settings.rs:3655
+#: src/components/settings.rs:3630
 msgid "{network}. Off: MAGPIE's own inference."
 msgstr "{network}. Désactivé : l'inférence propre de MAGPIE."
 
-#: src/components/settings.rs:3666
+#: src/components/settings.rs:3641
 msgid "Equity margin"
 msgstr "Marge d'équité"
 
-#: src/components/settings.rs:3667
+#: src/components/settings.rs:3642
 msgid "The most equity the play may have given up to the best, with each rack inferred"
 msgstr "L'équité maximale que le coup peut avoir cédée par rapport au meilleur, pour chaque tirage inféré"
 
-#: src/components/settings.rs:3680
+#: src/components/settings.rs:3655
 msgid "Carry over earlier plays"
 msgstr "Reporter les coups précédents"
 
-#: src/components/settings.rs:3681
+#: src/components/settings.rs:3656
 msgid "Inference for the opponent's earlier plays is used in the current inference"
 msgstr "L'inférence des coups précédents de l'adversaire sert à l'inférence en cours"
 
-#: src/components/settings.rs:3686
+#: src/components/settings.rs:3661
 msgid "Steer by a short sim"
 msgstr "Orienter par une courte simulation"
 
-#: src/components/settings.rs:3691
+#: src/components/settings.rs:3666
 msgid "Steered racks"
 msgstr "Tirages orientés"
 
-#: src/components/settings.rs:3698
+#: src/components/settings.rs:3673
 msgid "Steered rollouts per play"
 msgstr "Parties simulées d'orientation par coup"
 
-#: src/components/settings.rs:3705
+#: src/components/settings.rs:3680
 msgid "Steer with the bag at most"
 msgstr "Orienter avec le sac au plus à"
 
-#: src/components/settings.rs:3706
+#: src/components/settings.rs:3681
 msgid "Steer only when the bag held at most this many tiles before the play"
 msgstr "N'orienter que si le sac contenait au plus ce nombre de lettres avant le coup"
 
-#: src/components/settings.rs:3719
+#: src/components/settings.rs:3694
 msgid "Line column"
 msgstr "Colonne des suites"
 
-#: src/components/settings.rs:3720
+#: src/components/settings.rs:3695
 msgid "Each line's moves in columns of the table; clicking a play shows its line under it either way"
 msgstr "Les coups de chaque suite dans des colonnes du tableau ; cliquer sur un coup affiche sa suite en dessous dans tous les cas"
 
-#: src/components/settings.rs:3728
+#: src/components/settings.rs:3703
 msgid "Depth (moves)"
 msgstr "Profondeur (coups)"
 
-#: src/components/settings.rs:3756
+#: src/components/settings.rs:3731
 msgid "In seconds; 0: solve completely, which can take many minutes with more than one tile in the bag"
 msgstr "En secondes ; 0 : résolution complète, qui peut prendre de nombreuses minutes avec plus d'une lettre dans le sac"
 
-#: src/components/settings.rs:3772
+#: src/components/settings.rs:3747
 msgid "Look only for wins (on at first): the plays rank by win %. Off, every endgame is solved for its exact spread too, and the plays rank by win % with their average spreads breaking ties, as in a game too far gone for win % to tell the plays apart; it is slower. Analyze game always ignores spread."
 msgstr "Ne chercher que les victoires (activé au départ) : les coups sont classés par % de victoire. Désactivé, chaque fin de partie est aussi résolue pour son écart exact, et les coups sont classés par % de victoire, leurs écarts moyens départageant les égalités, comme dans une partie déjà jouée d'avance où le % de victoire ne départage plus les coups ; c'est plus lent. « Analyser la partie » ignore toujours l'écart."
 
-#: src/components/settings.rs:3782
+#: src/components/settings.rs:3757
 msgid "Pessimistic opponent"
 msgstr "Adversaire pessimiste"
 
-#: src/components/settings.rs:3783
+#: src/components/settings.rs:3758
 msgid "The opponent replies as if it could see your rack and the bag order, so a win chance is a guaranteed lower bound"
 msgstr "L'adversaire répond comme s'il voyait votre tirage et l'ordre du sac : une probabilité de victoire est donc une borne inférieure garantie"
 
-#: src/components/settings.rs:3788
+#: src/components/settings.rs:3763
 msgid "Nested lookahead"
 msgstr "Anticipation imbriquée"
 
-#: src/components/settings.rs:3789
+#: src/components/settings.rs:3764
 msgid "Solve the opponent's own pre-endgames at the leaves: better decisions, slower solves"
 msgstr "Résoudre les propres avant-fins de partie de l'adversaire aux feuilles : de meilleures décisions, des résolutions plus lentes"
 
-#: src/components/settings.rs:3798
+#: src/components/settings.rs:3773
 msgid "Filter the list: by a square, a word's start, exchanges or how many"
 msgstr "Filtrer la liste : par case, début de mot, échanges ou nombre"
 
@@ -7168,7 +7158,7 @@ msgstr[1] "Les {n} parties sont terminées."
 msgid "No player's games analyzed yet"
 msgstr "Aucune partie de joueur analysée pour l'instant"
 
-#: src/components/summary.rs:530 src/folder_run.rs:122 src/game_analysis.rs:1067
+#: src/components/summary.rs:530 src/folder_run.rs:122 src/game_analysis.rs:1078
 msgid "{player}'s moves"
 msgstr "Coups de {player}"
 
@@ -7724,16 +7714,16 @@ msgstr "cross-tables a envoyé autre chose"
 msgid "Round {round}"
 msgstr "Ronde {round}"
 
-#: src/find_games.rs:304 src/find_games.rs:442 src/state.rs:3361 src/state.rs:3450 src/state.rs:3479
+#: src/find_games.rs:304 src/find_games.rs:442 src/state.rs:3393 src/state.rs:3482 src/state.rs:3511
 msgid "The engine isn't ready yet. Try again in a moment."
 msgstr "Le moteur n'est pas encore prêt. Réessayez dans un instant."
 
 #. A file that didn't open, and why.
-#: src/find_games.rs:327 src/find_games.rs:457 src/state.rs:3627
+#: src/find_games.rs:327 src/find_games.rs:457 src/state.rs:3659
 msgid "{file}: {error}"
 msgstr "{file} : {error}"
 
-#: src/find_games.rs:332 src/find_games.rs:463 src/state.rs:3492 src/state.rs:3494 src/state.rs:3558 src/state.rs:3570
+#: src/find_games.rs:332 src/find_games.rs:463 src/state.rs:3524 src/state.rs:3526 src/state.rs:3590 src/state.rs:3602
 msgid ""
 "Couldn't open these games:\n"
 "{list}"
@@ -7946,111 +7936,111 @@ msgid "Couldn't read {file}."
 msgstr "Impossible de lire {file}."
 
 #. A move's grade, as chess annotators grade moves (!!, !, ✓, ?!, ?, ??).
-#: src/game_analysis.rs:340
+#: src/game_analysis.rs:351
 msgctxt "move grade"
 msgid "Brilliant"
 msgstr "Brillant"
 
-#: src/game_analysis.rs:341
+#: src/game_analysis.rs:352
 msgctxt "move grade"
 msgid "Great"
 msgstr "Très bon"
 
-#: src/game_analysis.rs:342
+#: src/game_analysis.rs:353
 msgctxt "move grade"
 msgid "Optimal"
 msgstr "Optimal"
 
-#: src/game_analysis.rs:343
+#: src/game_analysis.rs:354
 msgctxt "move grade"
 msgid "Inaccuracy"
 msgstr "Imprécision"
 
-#: src/game_analysis.rs:344 src/game_analysis.rs:346
+#: src/game_analysis.rs:355 src/game_analysis.rs:357
 msgctxt "move grade"
 msgid "Mistake"
 msgstr "Erreur"
 
-#: src/game_analysis.rs:345
+#: src/game_analysis.rs:356
 msgctxt "move grade"
 msgid "Blunder"
 msgstr "Gaffe"
 
 #. Points of spread and win % an endgame move lost, as "12 spread, 3% win lost".
-#: src/game_analysis.rs:443
+#: src/game_analysis.rs:454
 msgid "{spread} spread, {percent} win lost"
 msgstr "{spread} d'écart, {percent} de victoire perdus"
 
-#: src/game_analysis.rs:448
+#: src/game_analysis.rs:459
 msgid "no spread lost"
 msgstr "aucun écart perdu"
 
-#: src/game_analysis.rs:449
+#: src/game_analysis.rs:460
 msgid "{spread} spread lost"
 msgstr "{spread} d'écart perdus"
 
 #. What a move lost, as "4.20% win, 3.1 equity lost".
-#: src/game_analysis.rs:454
+#: src/game_analysis.rs:465
 msgid "{percent} win, {equity} equity lost"
 msgstr "{percent} de victoire, {equity} d'équité perdus"
 
-#: src/game_analysis.rs:460
+#: src/game_analysis.rs:471
 msgid "{equity} equity lost"
 msgstr "{equity} d'équité perdus"
 
 #. a failed challenge: {grade} as "Mistake"; {play} the move challenged; {loss} what it cost, as "4.20% win lost"; {before} and {after} win percentages.
-#: src/game_analysis.rs:483
+#: src/game_analysis.rs:494
 msgid "{grade}: challenging {play}, {loss} ({before} to {after})"
 msgstr "{grade} : contester {play}, {loss} ({before} à {after})"
 
 #. a failed challenge: {grade} as "Mistake"; {play} the move challenged; {loss} what it cost, as "4.20% win lost".
-#: src/game_analysis.rs:492
+#: src/game_analysis.rs:503
 msgid "{grade}: challenging {play}, {loss}"
 msgstr "{grade} : contester {play}, {loss}"
 
 #. A move and its win %, as "8D RETAINS (61.50%)".
-#: src/game_analysis.rs:499
+#: src/game_analysis.rs:510
 msgid "{play} ({percent})"
 msgstr "{play} ({percent})"
 
 #. {grade} is the move's grade, as "Blunder"; {best} the best move.
-#: src/game_analysis.rs:510
+#: src/game_analysis.rs:521
 msgid "{grade}, a missed bingo. Best was {best}"
 msgstr "{grade}, un scrabble manqué. Le meilleur était {best}"
 
 #. {grade} is the move's grade, as "Blunder"; {loss} what it lost, as "4.20% win lost"; {best} the best move.
-#: src/game_analysis.rs:513
+#: src/game_analysis.rs:524
 msgid "{grade}, a missed bingo, {loss}. Best was {best}"
 msgstr "{grade}, un scrabble manqué, {loss}. Le meilleur était {best}"
 
 #. {grade} is the move's grade, as "Great"; {play} the move played; {gap} points of equity.
-#: src/game_analysis.rs:524
+#: src/game_analysis.rs:535
 msgid "{grade}: {play} was optimal, {gap} behind the best play by static equity"
 msgstr "{grade} : {play} était optimal, à {gap} du meilleur coup en équité statique"
 
-#: src/game_analysis.rs:530
+#: src/game_analysis.rs:541
 msgid "{grade}: {play} was as good as the best move"
 msgstr "{grade} : {play} valait le meilleur coup"
 
 #. {grade} is the move's grade, as "Mistake"; {loss} what it lost, as "4.20% win lost"; {best} the best move.
-#: src/game_analysis.rs:538
+#: src/game_analysis.rs:549
 msgid "{grade}: {loss}. Best was {best}"
 msgstr "{grade} : {loss}. Le meilleur était {best}"
 
-#: src/game_analysis.rs:1064
+#: src/game_analysis.rs:1075
 msgid "Both players"
 msgstr "Les deux joueurs"
 
-#: src/game_analysis.rs:1095
+#: src/game_analysis.rs:1106
 msgid "The letter distribution isn't loaded yet: try again in a moment."
 msgstr "La distribution des lettres n'est pas encore chargée : réessayez dans un instant."
 
-#: src/game_analysis.rs:1118
+#: src/game_analysis.rs:1129
 msgid "This game was already fully analyzed: every turn's analysis is kept from before."
 msgstr "Cette partie était déjà entièrement analysée : l'analyse de chaque tour est conservée."
 
 #. {took} is how long it took, as "3m 12s".
-#: src/game_analysis.rs:1125
+#: src/game_analysis.rs:1136
 msgid "Analysis complete in {took}; {n} turn could not be analyzed."
 msgid_plural "Analysis complete in {took}; {n} turns could not be analyzed."
 msgstr[0] "Analyse terminée en {took} ; {n} tour n'a pas pu être analysé."
@@ -9758,7 +9748,7 @@ msgstr "Pas d'avant-fin de partie ici : il faut 1 à 7 lettres dans le sac."
 msgid "Nothing to infer here: no play before this turn kept tiles."
 msgstr "Rien à inférer ici : aucun coup avant ce tour n'a gardé de lettres."
 
-#: src/shortcuts.rs:636 src/state.rs:4382 src/state.rs:4712
+#: src/shortcuts.rs:636 src/state.rs:4414 src/state.rs:4744
 msgid "Cannot generate or add moves for an empty rack."
 msgstr "Impossible de générer ou d'ajouter des coups pour un tirage vide."
 
@@ -10016,105 +10006,105 @@ msgstr "Couleur du jeton"
 msgid "Ring"
 msgstr "Anneau"
 
-#: src/state.rs:1302
+#: src/state.rs:1306
 msgctxt "setting"
 msgid "Automatic"
 msgstr "Automatique"
 
-#: src/state.rs:1303
+#: src/state.rs:1307
 msgctxt "setting"
 msgid "On"
 msgstr "Activé"
 
 #. What a sim's results show of each ply after a play.
-#: src/state.rs:1582
+#: src/state.rs:1586
 msgctxt "ply info"
 msgid "None"
 msgstr "Aucune"
 
-#: src/state.rs:1583
+#: src/state.rs:1587
 msgid "Mean scores"
 msgstr "Scores moyens"
 
-#: src/state.rs:1584
+#: src/state.rs:1588
 msgid "Mean scores and bingo %"
 msgstr "Scores moyens et % de scrabbles"
 
 #. The window's title: the two players' names.
-#: src/state.rs:2018
+#: src/state.rs:2023
 msgid "{player} vs. {opponent}"
 msgstr "{player} contre {opponent}"
 
-#: src/state.rs:3038
+#: src/state.rs:3070
 msgid "The opponent"
 msgstr "L'adversaire"
 
-#: src/state.rs:3320
+#: src/state.rs:3352
 msgid "Couldn't open the game left open last time: {error}."
 msgstr "Impossible d'ouvrir la partie laissée ouverte la dernière fois : {error}."
 
-#: src/state.rs:3352
+#: src/state.rs:3384
 msgid "That's several positions run together: the Import box takes one. Type the file's path here, or paste them into Game ▸ Open GCG…"
 msgstr "Ce sont plusieurs positions collées ensemble : le champ de chargement n'en accepte qu'une. Saisissez ici le chemin du fichier, ou collez-les dans Partie ▸ Ouvrir un GCG…"
 
-#: src/state.rs:3386
+#: src/state.rs:3418
 msgid "Couldn't import {source}: {error}"
 msgstr "Impossible d'importer {source} : {error}"
 
-#: src/state.rs:3513
+#: src/state.rs:3545
 msgid "{path}: the file can't be read."
 msgstr "{path} : le fichier ne peut pas être lu."
 
-#: src/state.rs:3527
+#: src/state.rs:3559
 msgid "A game is loading or MAGPIE is choosing its move: drop the games again when it's done."
 msgstr "Une partie se charge ou MAGPIE choisit son coup : déposez de nouveau les parties quand ce sera fini."
 
-#: src/state.rs:4246
+#: src/state.rs:4278
 msgid "The engine stopped. It restarts when you next use it; your game is intact."
 msgstr "Le moteur s'est arrêté. Il redémarre à sa prochaine utilisation ; votre partie est intacte."
 
 #. {play} is the move as typed, as "8D QI".
-#: src/state.rs:4375
+#: src/state.rs:4407
 msgid "{play} isn't a move."
 msgstr "{play} n'est pas un coup."
 
-#: src/state.rs:4428
+#: src/state.rs:4460
 msgid "{play} isn't a move this rack can make."
 msgstr "{play} n'est pas un coup possible avec ce tirage."
 
-#: src/state.rs:4639
+#: src/state.rs:4671
 msgid "Type a move, or select one of the choices."
 msgstr "Saisissez un coup, ou sélectionnez l'un des choix."
 
-#: src/state.rs:4728
+#: src/state.rs:4760
 msgid "There is no play with this rack."
 msgstr "Aucun coup possible avec ce tirage."
 
-#: src/state.rs:4794
+#: src/state.rs:4826
 msgid "The play wasn't challenged off: {error}"
 msgstr "Le coup n'a pas été annulé après contestation : {error}"
 
-#: src/state.rs:4808
+#: src/state.rs:4840
 msgid "The challenge bonus wasn't added: {error}"
 msgstr "Le bonus de contestation n'a pas été ajouté : {error}"
 
-#: src/state.rs:4826
+#: src/state.rs:4858
 msgid "The game wasn't ended: {error}"
 msgstr "La partie n'a pas été terminée : {error}"
 
-#: src/state.rs:4875
+#: src/state.rs:4907
 msgid "The other player is already {other}: the players need different names."
 msgstr "L'autre joueur s'appelle déjà {other} : les joueurs doivent avoir des noms différents."
 
-#: src/state.rs:5055
+#: src/state.rs:5087
 msgid "Alphabetical"
 msgstr "Alphabétique"
 
-#: src/state.rs:5056
+#: src/state.rs:5088
 msgid "Vowels, then consonants"
 msgstr "Voyelles, puis consonnes"
 
-#: src/state.rs:5057
+#: src/state.rs:5089
 msgid "Consonants, then vowels"
 msgstr "Consonnes, puis voyelles"
 
@@ -10362,6 +10352,39 @@ msgstr[1] "{n} lettres ({words})"
 #: src/words.rs:367
 msgid "Look up {word}"
 msgstr "Rechercher {word}"
+
+#~ msgid "The least iterations each play gets before the sim can drop it, in sims that use RLAMC, as one here does"
+#~ msgstr "Le nombre minimal d'itérations que reçoit chaque coup avant que la simulation puisse l'écarter, dans les simulations qui utilisent RLAMC, comme ici"
+
+#~ msgid "The least iterations each play gets before the sim can drop it. Raise it for dependable numbers on every play, not only the best few"
+#~ msgstr "Le nombre minimal d'itérations que reçoit chaque coup avant que la simulation puisse l'écarter. Augmentez-le pour des chiffres fiables sur tous les coups, pas seulement les meilleurs"
+
+#~ msgid "The method of sims before the late game."
+#~ msgstr "La méthode des simulations avant que la partie soit avancée."
+
+#~ msgid "The method of sims in the late game: once the bag has no more tiles than the late game max bag size."
+#~ msgstr "La méthode des simulations tard dans la partie : dès que le sac ne contient pas plus de lettres que le maximum réglé."
+
+#~ msgid "Early/mid game"
+#~ msgstr "Début/milieu de partie"
+
+#~ msgid "Late game"
+#~ msgstr "Tard dans la partie"
+
+#~ msgid "The most tiles in the bag at which sims use the late game's method"
+#~ msgstr "Le maximum de lettres dans le sac auquel les simulations utilisent la méthode de tard dans la partie"
+
+#~ msgid "Settings ▸ RLAMC has RLAMC's own settings"
+#~ msgstr "Paramètres ▸ RLAMC contient les réglages propres à RLAMC"
+
+#~ msgid "Early/mid"
+#~ msgstr "Début/milieu"
+
+#~ msgid "Late"
+#~ msgstr "Tard"
+
+#~ msgid "late max bag {n}"
+#~ msgstr "tard : sac max. {n}"
 
 #~ msgid "Late game: tiles in the bag at most"
 #~ msgstr "Tard dans la partie : lettres dans le sac au plus"

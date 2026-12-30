@@ -2447,7 +2447,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 onset: move |seconds: f64| settings.write().sim_seconds = seconds as u64,
             }
             {min_iterations_chip(state, &current)}
-            {method_chips(settings, &current)}
+            {method_chip(state, &current)}
             crate::heat_map::HeatMapChips {}
             // Plies shown under the play clicked have no columns to count.
             if !current.plies_on_click {
@@ -3039,8 +3039,7 @@ fn stage_sentence(index: usize, count: usize) -> &'static str {
 /// a sim at the turn shown uses it, as the sim is sent it.
 fn min_iterations_chip(state: AppState, current: &Settings) -> Element {
     let mut settings = state.settings;
-    let bag = state.bag_tiles().unwrap_or(u32::MAX);
-    let rlamc = current.sim_method.at(bag, current.sim_rlamc_bag) == SimMethod::Rlamc;
+    let rlamc = current.sim_method_at(state.bag_tiles()) == SimMethod::Rlamc;
     let least = if rlamc {
         current.rlamc_min_iterations
     } else {
@@ -3049,11 +3048,7 @@ fn min_iterations_chip(state: AppState, current: &Settings) -> Element {
     rsx! {
         ValueChip {
             name: tr!("Minimum iterations per play"),
-            title: if rlamc {
-                tr!("The least iterations each play gets before the sim can drop it, in sims that use RLAMC, as one here does")
-            } else {
-                tr!("The least iterations each play gets before the sim can drop it. Raise it for dependable numbers on every play, not only the best few")
-            },
+            title: tr!("The minimum number of iterations a play gets before the sim can rule it out"),
             value: least as f64,
             // i18n: a chip: the least iterations a sim gives each play; "min" is short for minimum, before the number so as not to read as minutes.
             counted: tr!("min {n}", n = least),
@@ -3146,9 +3141,15 @@ pub fn sim_method_title() -> &'static str {
 
 /// The choice of a sim's method.
 #[component]
-fn SimMethodSelect(method: SimMethod, onmethod: EventHandler<SimMethod>) -> Element {
+fn SimMethodSelect(
+    method: SimMethod,
+    /// Its name for screen readers, where no label holds it.
+    label: Option<String>,
+    onmethod: EventHandler<SimMethod>,
+) -> Element {
     rsx! {
         select {
+            "aria-label": label,
             onchange: move |event| {
                 if let Some(method) = SimMethod::from_name(&event.value()) {
                     onmethod.call(method);
@@ -3161,17 +3162,8 @@ fn SimMethodSelect(method: SimMethod, onmethod: EventHandler<SimMethod>) -> Elem
     }
 }
 
-/// When a sim's early and middle game method applies, and its late game's.
-fn sim_method_titles() -> [String; 2] {
-    [
-        tr!("The method of sims before the late game."),
-        tr!("The method of sims in the late game: once the bag has no more tiles than the late game max bag size."),
-    ]
-    .map(|when| format!("{when} {}", sim_method_title()))
-}
-
-/// Sims' methods: early and in the middle of the game, and late, and how
-/// late that is.
+/// Sims' methods: the default, and the one with few tiles in the bag, with
+/// how few those are.
 #[component]
 fn SimMethodSetting(
     title: String,
@@ -3180,27 +3172,44 @@ fn SimMethodSetting(
     onplan: EventHandler<SimPlan>,
     onbag: EventHandler<u32>,
 ) -> Element {
-    let [early_title, late_title] = sim_method_titles();
+    // i18n: {method} is a choice of a sim method and {tiles} a field to type a number in: the words can't change with it
+    let late = tr!("{method} with {tiles} tiles or fewer in the bag");
     rsx! {
         div { class: "sim-methods", role: "group", "aria-label": tr!("Sim method"),
             span { class: "setting-label", title: "{title}", {format!("{}:", tr!("Sim method"))} }
-            label { title: "{early_title}",
-                {tr!("Early/mid game")}
+            label { title: sim_method_title(),
+                // i18n: the sim method used unless another is set or picked
+                {trc!("sim method", "Default")}
                 SimMethodSelect { method: plan.early, onmethod: move |early| onplan.call(SimPlan { early, ..plan }) }
             }
-            label { title: "{late_title}",
-                {tr!("Late game")}
-                SimMethodSelect { method: plan.late, onmethod: move |late| onplan.call(SimPlan { late, ..plan }) }
-            }
-            label { title: tr!("The most tiles in the bag at which sims use the late game's method"),
-                {tr!("Late game max bag size")}
-                NumberInput {
-                    label: tr!("Late game max bag size"),
-                    title: tr!("The most tiles in the bag at which sims use the late game's method"),
-                    value: bag as f64,
-                    min: 0.0,
-                    max: 100.0,
-                    onchange: move |tiles: f64| onbag.call(tiles as u32),
+            div {
+                class: "late-method",
+                title: tr!("The method sims change to by themselves once the bag has this many tiles or fewer. The same as the default, nothing changes."),
+                for (at, piece) in sentence_pieces(late).into_iter().enumerate() {
+                    match piece {
+                        SentencePiece::Words(words) => rsx! {
+                            span { key: "{at}", "{words}" }
+                        },
+                        SentencePiece::Field(field) if field == "method" => rsx! {
+                            SimMethodSelect {
+                                key: "{at}",
+                                method: plan.late,
+                                label: tr!("Sim method with few tiles in the bag"),
+                                onmethod: move |late| onplan.call(SimPlan { late, ..plan }),
+                            }
+                        },
+                        SentencePiece::Field(_) => rsx! {
+                            NumberInput {
+                                key: "{at}",
+                                label: tr!("Tiles in the bag"),
+                                title: tr!("The most tiles in the bag at which sims change to this method"),
+                                value: bag as f64,
+                                min: 0.0,
+                                max: 100.0,
+                                onchange: move |tiles: f64| onbag.call(tiles as u32),
+                            }
+                        },
+                    }
                 }
             }
         }
@@ -3220,58 +3229,24 @@ fn sim_method_setting(mut settings: Signal<Settings>, current: &Settings) -> Ele
     }
 }
 
-/// A sim's method as a chip under the Sim tab: `lead` says of which part of
-/// the game.
-#[component]
-fn MethodChip(
-    lead: String,
-    title: String,
-    method: SimMethod,
-    onmethod: EventHandler<SimMethod>,
-) -> Element {
+/// The method of a sim at the turn shown, as a chip under the Sim tab: the
+/// settings' for its bag, or the one picked here in its place.
+fn method_chip(state: AppState, current: &Settings) -> Element {
+    let mut settings = state.settings;
+    let bag = state.bag_tiles();
+    let method = current.sim_method_at(bag);
     rsx! {
         label {
             class: if method == SimMethod::Mc { "value-chip method-chip" } else { "value-chip method-chip chosen" },
-            title: format!("{title} {}", tr!("Settings ▸ RLAMC has RLAMC's own settings")),
-            span { class: "chip-unit", "{lead}" }
+            title: format!("{} {}", sim_method_title(), tr!("Settings ▸ Simulation has the default, and the method sims change to with few tiles in the bag.")),
+            // i18n: a chip: how the sim works, "Method RLAMC".
+            span { class: "chip-unit", {trc!("sim method", "Method")} }
             // The method's name gives the chip its width: a select is as
             // wide as its longest choice, so it lies unseen over the chip.
             span { class: "chip-value", "aria-hidden": "true", "{method.name()}" }
-            SimMethodSelect { method, onmethod }
-        }
-    }
-}
-
-/// The chips of the user's own sims' methods, and of how late the late game
-/// is while its method is another.
-fn method_chips(mut settings: Signal<Settings>, current: &Settings) -> Element {
-    let [early_title, late_title] = sim_method_titles();
-    let plan = current.sim_method;
-    rsx! {
-        MethodChip {
-            // i18n: a chip: a sim's method early and in the middle of the game, "Early/mid MC".
-            lead: tr!("Early/mid"),
-            title: early_title,
-            method: plan.early,
-            onmethod: move |method| settings.write().sim_method.early = method,
-        }
-        MethodChip {
-            // i18n: a chip: a sim's method late in the game, "Late RLAMC".
-            lead: tr!("Late"),
-            title: late_title,
-            method: plan.late,
-            onmethod: move |method| settings.write().sim_method.late = method,
-        }
-        if plan.changes() {
-            ValueChip {
-                name: tr!("Late game max bag size"),
-                title: tr!("The most tiles in the bag at which sims use the late game's method"),
-                value: current.sim_rlamc_bag as f64,
-                // i18n: a chip: the late game max bag size, the most tiles in the bag in the late game.
-                counted: tr!("late max bag {n}", n = current.sim_rlamc_bag),
-                min: 0.0,
-                max: 100.0,
-                onset: move |tiles: f64| settings.write().sim_rlamc_bag = tiles as u32,
+            SimMethodSelect {
+                method,
+                onmethod: move |method| settings.write().pick_sim_method(bag, method),
             }
         }
     }

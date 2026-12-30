@@ -619,11 +619,10 @@ zetten standaard in die volgorde.
 - **Tijdslimiet:** in seconden, of geen. Zonder limiet stopt de simulatie
   vanzelf zodra hij zeker weet welke zet de beste is, of als jij hem
   stopt.
-- **min.:** hoeveel iteraties elke zet minstens krijgt voordat de simulatie
-  hem kan laten afvallen.
-- **Begin/midden** en **Laat:** hoe de simulatie werkt, MC, LAMC of RLAMC, vóór
-  de late fase en erin. Verschillen ze, dan zegt **laat: max.** wanneer de late
-  fase begint. Zie
+- **min.:** het minste aantal iteraties dat een zet krijgt voordat de simulatie
+  hem kan uitsluiten.
+- **Methode:** hoe de simulatie werkt, MC, LAMC of RLAMC. De instellingen hebben
+  de standaardmethode en de methode voor weinig letters in het zakje. Zie
   [Simulatiemethodes](#simulatiemethodes-mc-lamc-en-rlamc).
 
 **Meer**
@@ -650,9 +649,8 @@ zetten standaard in die volgorde.
 
 ### Simulatiemethodes: MC, LAMC en RLAMC
 
-**Begin/midden** en **Laat**, onder de tabel van het tabblad Sim (en
-Instellingen ▸ Simulatie ▸ Simulatiemethode), kiezen hoe een simulatie in elk
-deel van de partij werkt:
+**Methode**, onder de tabel van het tabblad Sim, kiest hoe een simulatie werkt.
+Je kunt die veranderen wanneer je wilt:
 
 - **MC** (Monte Carlo) is de standaardsimulatie. Die simuleert de beste zetten
   op statische waarde, en in de rollouts legt elke speler gewoon de beste zet
@@ -672,9 +670,12 @@ RLAMC is een nieuwe, experimentele functie met veel invoerwaarden, waarvan de
 standaardwaarden zo zijn afgesteld dat ze over allerlei posities de beste
 prestaties proberen te geven.
 
-- **Begin/midden van de partij** en **Laat in de partij** hebben elk een methode (eerst
-  allebei MC). De late fase begint zodra het zakje niet meer letters bevat dan
-  **Laat in de partij: max. letters in het zakje**. Daar helpt RLAMC het meest.
+- **Instellingen ▸ Simulatie ▸ Simulatiemethode** stelt de methode voor je in:
+  een **Standaard**, en de methode om op over te gaan zodra het zakje een bepaald
+  aantal letters of minder bevat (eerst allebei MC, en 14 letters). Met weinig
+  letters in het zakje helpt RLAMC het meest. Een methode die je onder de tabel
+  kiest, blijft tot de instellingen om een andere vragen, zoals wanneer het zakje
+  dat aantal bereikt, of tot je MAGPIEdx sluit.
 - **Tijd:** RLAMC heeft meer tijd nodig dan de andere om tot een stabiel
   resultaat te komen: geef het in het tabblad Sim een limiet van een paar
   minuten, of geen. Analyseer partij heeft er een eigen, langere tijdslimiet

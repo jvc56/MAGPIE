@@ -6226,7 +6226,7 @@ th button.sort-header:hover,
   text-align: left;
 }
 
-/* A sim's methods: early and mid game, late game, and how late that is. */
+/* A sim's methods: the default, and the one with few tiles in the bag. */
 .settings-grid .sim-methods {
   grid-column: 1 / -1;
   display: flex;
@@ -6240,7 +6240,8 @@ th button.sort-header:hover,
   color: var(--muted);
 }
 
-.sim-methods label {
+.sim-methods label,
+.sim-methods .late-method {
   display: flex;
   align-items: center;
   gap: 6px;
