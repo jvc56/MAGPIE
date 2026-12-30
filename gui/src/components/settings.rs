@@ -2782,6 +2782,7 @@ pub fn ValueChip(
                 onclick: move |_| draft.set(Some(chip_number(value))),
                 if !lead.is_empty() {
                     span { class: "chip-unit", "{lead}" }
+                    " "
                 }
                 span { class: "chip-value", "{shown}" }
                 " "
