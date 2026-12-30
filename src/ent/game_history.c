@@ -9,6 +9,7 @@
 #include "../ent/equity.h"
 #include "../util/io_util.h"
 #include "../util/string_util.h"
+#include "cube.h"
 #include "endgame_results.h"
 #include "inference_results.h"
 #include "move.h"
@@ -47,6 +48,7 @@ struct GameEvent {
   Rack after_event_player_off_turn_rack;
   ValidatedMoves *vms;
   char *note;
+  bool began_with_double;
   MoveList *move_list;
   SimResults *sim_results;
   InferenceResults *inference_results;
@@ -71,6 +73,7 @@ void game_event_reset(GameEvent *game_event) {
   game_event->vms = NULL;
   free(game_event->note);
   game_event->note = NULL;
+  game_event->began_with_double = false;
   move_list_destroy(game_event->move_list);
   game_event->move_list = NULL;
   sim_results_destroy(game_event->sim_results);
@@ -240,6 +243,15 @@ bool game_event_is_move_type(const GameEvent *event) {
          event->event_type == GAME_EVENT_PASS;
 }
 
+void game_event_set_began_with_double(GameEvent *event,
+                                      const bool began_with_double) {
+  event->began_with_double = began_with_double;
+}
+
+bool game_event_get_began_with_double(const GameEvent *event) {
+  return event->began_with_double;
+}
+
 // Returns 1 if the game event counts as a turn
 // Returns 0 otherwise
 int game_event_get_turn_value(const GameEvent *event) {
@@ -279,6 +291,9 @@ struct GameHistory {
   GameHistoryPlayer *players[2];
   bool waiting_for_final_pass_or_challenge;
   bool ignores_pool_shift;
+  int cube_limit;
+  cube_offer_t last_offer;
+  int last_doubler_index;
   int num_events;
   GameEvent *events;
 };
@@ -386,6 +401,71 @@ void game_history_set_game_variant(GameHistory *history,
 
 game_variant_t game_history_get_game_variant(const GameHistory *history) {
   return history->game_variant;
+}
+
+void game_history_set_cube_limit(GameHistory *history, const int cube_limit) {
+  history->cube_limit = cube_limit;
+}
+
+int game_history_get_cube_limit(const GameHistory *history) {
+  return history->cube_limit;
+}
+
+void game_history_set_last_offer(GameHistory *history, const cube_offer_t offer,
+                                 const int doubler_index) {
+  if (offer == CUBE_OFFER_NONE &&
+      history->last_doubler_index != CUBE_NO_PLAYER) {
+    game_history_player_reset_last_rack(history, history->last_doubler_index);
+  }
+  history->last_offer = offer;
+  history->last_doubler_index =
+      offer == CUBE_OFFER_NONE ? CUBE_NO_PLAYER : doubler_index;
+}
+
+cube_offer_t game_history_get_last_offer(const GameHistory *history) {
+  return history->last_offer;
+}
+
+int game_history_get_last_doubler(const GameHistory *history) {
+  return history->last_doubler_index;
+}
+
+bool game_history_is_at_last_offer(const GameHistory *history) {
+  return history->last_offer != CUBE_OFFER_NONE &&
+         history->num_played_events == history->num_events;
+}
+
+bool game_history_get_cube(const GameHistory *history, Cube *cube) {
+  cube_reset(cube, history->cube_limit);
+  for (int event_index = 0; event_index < history->num_played_events;
+       event_index++) {
+    const GameEvent *event = &history->events[event_index];
+    if (!event->began_with_double) {
+      continue;
+    }
+    if (!game_event_is_move_type(event) ||
+        cube_get_double_status(cube, event->player_index) !=
+            CUBE_DOUBLE_ALLOWED) {
+      return false;
+    }
+    cube_double(cube, event->player_index);
+    cube_accept(cube);
+    cube_finish_turn(cube);
+  }
+  if (!game_history_is_at_last_offer(history)) {
+    return true;
+  }
+  if (cube_get_double_status(cube, history->last_doubler_index) !=
+      CUBE_DOUBLE_ALLOWED) {
+    return false;
+  }
+  cube_double(cube, history->last_doubler_index);
+  if (history->last_offer == CUBE_OFFER_ACCEPTED) {
+    cube_accept(cube);
+  } else if (history->last_offer == CUBE_OFFER_DECLINED) {
+    cube_decline(cube);
+  }
+  return true;
 }
 
 void game_history_set_board_layout_name(GameHistory *history,
@@ -596,6 +676,8 @@ void game_history_reset(GameHistory *game_history) {
   }
   game_history->waiting_for_final_pass_or_challenge = false;
   game_history->game_variant = GAME_VARIANT_CLASSIC;
+  game_history->cube_limit = CUBE_LIMIT_OFF;
+  game_history_set_last_offer(game_history, CUBE_OFFER_NONE, CUBE_NO_PLAYER);
   game_history->num_events = 0;
   game_history->num_played_events = 0;
 }
@@ -633,6 +715,9 @@ GameHistory *game_history_duplicate(const GameHistory *gh_orig) {
   gh_copy->waiting_for_final_pass_or_challenge =
       gh_orig->waiting_for_final_pass_or_challenge;
   gh_copy->ignores_pool_shift = gh_orig->ignores_pool_shift;
+  gh_copy->cube_limit = gh_orig->cube_limit;
+  gh_copy->last_offer = gh_orig->last_offer;
+  gh_copy->last_doubler_index = gh_orig->last_doubler_index;
   for (int i = 0; i < 2; i++) {
     gh_copy->players[i] = malloc_or_die(sizeof(GameHistoryPlayer));
     gh_copy->players[i]->name =
@@ -663,6 +748,7 @@ GameHistory *game_history_duplicate(const GameHistory *gh_orig) {
               &ge_orig->after_event_player_off_turn_rack);
     ge_copy->vms = validated_moves_duplicate(ge_orig->vms);
     ge_copy->note = string_duplicate_allow_null(ge_orig->note);
+    ge_copy->began_with_double = ge_orig->began_with_double;
     ge_copy->move_list = move_list_duplicate(ge_orig->move_list);
     ge_copy->sim_results = sim_results_duplicate(ge_orig->sim_results);
     ge_copy->inference_results =
@@ -697,6 +783,10 @@ void game_history_destroy(GameHistory *game_history) {
 }
 
 void game_history_truncate_to_played_events(GameHistory *game_history) {
+  if (game_history->num_played_events < game_history->num_events) {
+    // The last double came after events that are now gone.
+    game_history_set_last_offer(game_history, CUBE_OFFER_NONE, CUBE_NO_PLAYER);
+  }
   for (int i = game_history->num_played_events; i < game_history->num_events;
        i++) {
     game_event_reset(&game_history->events[i]);

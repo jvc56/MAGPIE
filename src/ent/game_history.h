@@ -6,6 +6,7 @@
 #include "../def/game_history_defs.h"
 #include "../util/io_util.h"
 #include "../util/string_util.h"
+#include "cube.h"
 #include "endgame_results.h"
 #include "inference_results.h"
 #include "letter_distribution.h"
@@ -88,6 +89,12 @@ void game_event_set_note(GameEvent *event, const char *note);
 const char *game_event_get_note(const GameEvent *event);
 int game_event_get_turn_value(const GameEvent *event);
 
+// Whether the player's turn, which this event took, began with a double that
+// was accepted (see cube.h). Only a play, an exchange or a pass takes a turn.
+void game_event_set_began_with_double(GameEvent *event, bool began_with_double);
+bool game_event_get_began_with_double(const GameEvent *event);
+bool game_event_is_move_type(const GameEvent *event);
+
 typedef struct GameHistory GameHistory;
 
 GameHistory *game_history_create(void);
@@ -130,6 +137,25 @@ const char *game_history_get_ld_name(const GameHistory *history);
 void game_history_set_game_variant(GameHistory *history,
                                    game_variant_t game_variant);
 game_variant_t game_history_get_game_variant(const GameHistory *history);
+
+// The limit of the game's doubling cube, or CUBE_LIMIT_OFF for a game without
+// one.
+void game_history_set_cube_limit(GameHistory *history, int cube_limit);
+int game_history_get_cube_limit(const GameHistory *history);
+// The double at the end of the history that no turn has followed yet. A turn
+// added after an accepted one keeps it instead (see
+// game_event_set_began_with_double). The doubler's rack, when known, is that
+// player's last rack, which goes away along with the double.
+void game_history_set_last_offer(GameHistory *history, cube_offer_t offer,
+                                 int doubler_index);
+cube_offer_t game_history_get_last_offer(const GameHistory *history);
+int game_history_get_last_doubler(const GameHistory *history);
+// Whether the last offer belongs to the position the history is at, and not to
+// a later one.
+bool game_history_is_at_last_offer(const GameHistory *history);
+// The cube at the position the history is at. Returns false if the history has
+// a double that the rules don't allow; the cube is then as it was before it.
+bool game_history_get_cube(const GameHistory *history, Cube *cube);
 
 void game_history_set_board_layout_name(GameHistory *history,
                                         const char *board_layout);

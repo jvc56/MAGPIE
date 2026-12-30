@@ -22,6 +22,7 @@
 #include "../util/io_util.h"
 #include "../util/string_util.h"
 #include "cgp.h"
+#include "gcg_cube.h"
 #include "gcg_tokenizer.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -1192,6 +1193,9 @@ void parse_gcg_events(GCGParser *gcg_parser, Game *game, gcg_scores_t scores,
       gcg_parser->game_history, game,
       game_history_get_num_events(gcg_parser->game_history), scores,
       error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    gcg_cube_read(gcg_parser->game_history, game, error_stack);
+  }
 }
 
 // Writes a note a line at a time, each line as a #note line of its own, as
@@ -1239,6 +1243,7 @@ void string_builder_add_gcg(StringBuilder *gcg_sb, const LetterDistribution *ld,
     }
     string_splitter_destroy(description_lines);
   }
+  gcg_cube_add_header(gcg_sb, game_history);
   const char *id_auth = game_history_get_id_auth(game_history);
   const char *uid = game_history_get_uid(game_history);
   if (id_auth && !uid) {
@@ -1402,6 +1407,7 @@ void string_builder_add_gcg(StringBuilder *gcg_sb, const LetterDistribution *ld,
     if (note) {
       write_note_lines(gcg_sb, note);
     }
+    gcg_cube_add_notes(gcg_sb, game_history, event_index);
   }
   if (!game_is_over) {
     const Rack *last_rack =
