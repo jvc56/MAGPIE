@@ -616,6 +616,24 @@ bonus off again without affecting later moves. With `-autosavegcg true`, the
 default, the game is saved after every change, so `export` is only needed to
 save it under another name.
 
+### Doubling cube
+
+With `set -cube 64`, new games are played with a doubling cube, as in
+backgammon. The number is the highest value the cube can reach, a power of two;
+`0`, the default, plays without one.
+
+| Command            | What it does                                                                        |
+| ------------------ | ----------------------------------------------------------------------------------- |
+| `double` (`do`)    | Doubles, for the player on turn. The other player then accepts or declines.         |
+| `accept` (`ac`)    | Accepts: the stake doubles, and only the player who accepted may double next.       |
+| `decline` (`decl`) | Declines, which ends the game: the doubler wins the stake it had before the double. |
+
+A double is not a turn. After it is accepted, the doubler still has to play. It
+gives up the right to challenge the previous play, so challenge first. The
+winner of a game gets as many points as the cube shows, and a tie is worth
+none. Exported GCG files record the cube in descriptions and notes that begin
+with `cube:`, which other programs show as ordinary text.
+
 ### Analyzing a whole game
 
 `analyze` (`an`) evaluates every turn of a game and writes the results to

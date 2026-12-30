@@ -39,6 +39,7 @@
 #include "../ent/board_layout.h"
 #include "../ent/client_state.h"
 #include "../ent/conversion_results.h"
+#include "../ent/cube.h"
 #include "../ent/data_filepaths.h"
 #include "../ent/endgame_results.h"
 #include "../ent/equity.h"
@@ -397,6 +398,8 @@ struct Config {
   exec_mode_t exec_mode;
   int bingo_bonus;
   int challenge_bonus;
+  // The doubling cube's limit in new games (see cube.h).
+  int cube_limit;
   gcg_scores_t gcg_scores;
   int num_plays;
   int max_num_display_plays;
@@ -1083,6 +1086,7 @@ void config_invalidate_everything(Config *config,
   config_reset_peg_results(config);
   if (!is_loading_game_history) {
     game_history_reset(config->game_history);
+    game_history_set_cube_limit(config->game_history, config->cube_limit);
   }
 }
 
@@ -3474,6 +3478,24 @@ static void help_entry_fill(const Config *config, int token,
           "Adds an overtime penalty for the given player. Overtime penalties "
           "can only be applied after the game is over.";
       break;
+    case ARG_TOKEN_DOUBLE:
+      usages[0] = "";
+      text = "Doubles the cube, for the player on turn, in a game with a "
+             "doubling cube (see the cube option). The other player then "
+             "accepts or declines. A double is not a turn: once it is "
+             "accepted, the doubler still has to play. It gives up the right "
+             "to challenge the previous play.";
+      break;
+    case ARG_TOKEN_ACCEPT:
+      usages[0] = "";
+      text = "Accepts a double. The game's stake doubles, and only the player "
+             "who accepted may double next.";
+      break;
+    case ARG_TOKEN_DECLINE:
+      usages[0] = "";
+      text = "Declines a double, which ends the game. The doubler wins the "
+             "stake it had before the double.";
+      break;
     case ARG_TOKEN_SWITCH_NAMES:
       usages[0] = "";
       text = "Switches the names of the players.";
@@ -3637,6 +3659,17 @@ static void help_entry_fill(const Config *config, int token,
       text =
           "Specifies the number of additional points plays receive when they "
           "are unsuccessfully challenged.";
+      break;
+    case ARG_TOKEN_CUBE:
+      usages[0] = "<limit>";
+      examples[0] = "64";
+      examples[1] = "0";
+      text =
+          "Plays new games with a doubling cube, as in backgammon. The limit "
+          "is the most it can reach, a power of two; 0, the default, plays "
+          "without a cube. The winner of a game gets as many points as the "
+          "cube shows, and a tie is worth none. A game that has already "
+          "started keeps the cube it has.";
       break;
     case ARG_TOKEN_GCG_SCORES:
       usages[0] = "<recorded_or_strict>";
@@ -9412,6 +9445,7 @@ char *impl_export(Config *config, ErrorStack *error_stack) {
     return empty_string();
   }
   if (game_history_get_num_events(config->game_history) == 0 &&
+      game_history_get_last_offer(config->game_history) == CUBE_OFFER_NONE &&
       !game_history_get_initial_cgp(config->game_history)) {
     error_stack_push(error_stack, ERROR_STATUS_EXPORT_NO_GAME_EVENTS,
                      string_duplicate("cannot export an empty game history"));
@@ -9486,6 +9520,30 @@ void execute_new_game(Config *config, ErrorStack *error_stack) {
 
 char *str_api_new_game(Config *config, ErrorStack *error_stack) {
   return impl_new_game(config, error_stack);
+}
+
+// The doubling cube
+
+// Pushes an error if a double at the position the history is at waits for its
+// answer, or was declined, so that the player can't do the action.
+static void config_check_last_double_allows(const Config *config,
+                                            const char *action,
+                                            ErrorStack *error_stack) {
+  if (!game_history_is_at_last_offer(config->game_history)) {
+    return;
+  }
+  const cube_offer_t offer = game_history_get_last_offer(config->game_history);
+  if (offer == CUBE_OFFER_PENDING) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_NOT_ALLOWED_AFTER_DOUBLE,
+        get_formatted_string(
+            "cannot %s until the double is accepted or declined", action));
+  } else if (offer == CUBE_OFFER_DECLINED) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_NOT_ALLOWED_AFTER_DOUBLE,
+        get_formatted_string(
+            "cannot %s in a game that a declined double has ended", action));
+  }
 }
 
 // Commit move
@@ -9857,6 +9915,13 @@ void config_add_game_event(Config *config, const int player_index,
 
     game_event_set_player_index(game_event, player_index);
     game_event_set_type(game_event, game_event_type);
+    if (game_history_get_last_offer(config->game_history) ==
+        CUBE_OFFER_ACCEPTED) {
+      // This is the turn the doubler still had to take.
+      game_event_set_began_with_double(game_event, true);
+      game_history_set_last_offer(config->game_history, CUBE_OFFER_NONE,
+                                  CUBE_NO_PLAYER);
+    }
     game_event_set_cgp_move_string(
         game_event, string_duplicate_allow_null(ucgi_move_string));
     game_event_set_score_adjustment(game_event, score_adjustment);
@@ -10060,6 +10125,10 @@ char *impl_commit_with_pos_args(Config *config, ErrorStack *error_stack,
     error_stack_push(error_stack, ERROR_STATUS_COMMIT_GAME_OVER,
                      string_duplicate("cannot commit a move in a game that has "
                                       "already ended"));
+    return empty_string();
+  }
+  config_check_last_double_allows(config, "commit a move", error_stack);
+  if (!error_stack_is_empty(error_stack)) {
     return empty_string();
   }
 
@@ -10408,6 +10477,12 @@ char *impl_challenge(Config *config, ErrorStack *error_stack) {
                      string_duplicate("no moves to challenge"));
     return empty_string();
   }
+  if (game_history_is_at_last_offer(config->game_history)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_NOT_ALLOWED_AFTER_DOUBLE,
+        string_duplicate("cannot challenge the previous play after doubling"));
+    return empty_string();
+  }
   const GameEvent *prev_played_event =
       game_history_get_event(config->game_history, num_played_events - 1);
   if (game_event_get_type(prev_played_event) == GAME_EVENT_CHALLENGE_BONUS) {
@@ -10710,6 +10785,140 @@ void execute_overtime(Config *config, ErrorStack *error_stack) {
 
 char *str_api_overtime(Config *config, ErrorStack *error_stack) {
   return impl_overtime(config, error_stack);
+}
+
+// Double, accept and decline
+
+static void config_check_double_allowed(const Config *config,
+                                        ErrorStack *error_stack) {
+  const GameHistory *history = config->game_history;
+  if (game_history_get_waiting_for_final_pass_or_challenge(history)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_DOUBLE_NOT_ALLOWED,
+        string_duplicate("cannot double when only a final pass or challenge "
+                         "is left"));
+    return;
+  }
+  if (game_over(config->game)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_DOUBLE_NOT_ALLOWED,
+        string_duplicate("cannot double in a game that has already ended"));
+    return;
+  }
+  Cube cube;
+  game_history_get_cube(history, &cube);
+  const char *reason = NULL;
+  switch (cube_get_double_status(&cube,
+                                 game_get_player_on_turn_index(config->game))) {
+  case CUBE_DOUBLE_ALLOWED:
+    return;
+  case CUBE_DOUBLE_NO_CUBE:
+    reason = "cannot double in a game without a cube; set the cube option "
+             "before starting a new game";
+    break;
+  case CUBE_DOUBLE_ALREADY_OFFERED:
+    reason = "cannot double more than once in a turn";
+    break;
+  case CUBE_DOUBLE_HELD_BY_OPPONENT:
+    reason = "cannot double while the opponent holds the cube";
+    break;
+  case CUBE_DOUBLE_AT_LIMIT:
+    reason = "cannot double past the cube's limit";
+    break;
+  }
+  error_stack_push(error_stack, ERROR_STATUS_DOUBLE_NOT_ALLOWED,
+                   string_duplicate(reason));
+}
+
+// Records offer as the history's last double, by the player on turn. Like a
+// move, a double drops the events after the position it is made in.
+static void config_set_last_offer(Config *config, const cube_offer_t offer,
+                                  ErrorStack *error_stack) {
+  config_backup_game_and_history(config);
+  game_history_truncate_to_played_events(config->game_history);
+  const int doubler_index = game_get_player_on_turn_index(config->game);
+  game_history_set_last_offer(config->game_history, offer, doubler_index);
+  const Rack *doubler_rack =
+      player_get_rack(game_get_player(config->game, doubler_index));
+  if (!rack_is_empty(doubler_rack)) {
+    rack_copy(
+        game_history_player_get_last_rack(config->game_history, doubler_index),
+        doubler_rack);
+  }
+  impl_export_if_autosave(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    config_restore_game_and_history(config);
+  }
+}
+
+char *impl_double(Config *config, ErrorStack *error_stack) {
+  if (!config_has_game_data(config)) {
+    error_stack_push(error_stack, ERROR_STATUS_CONFIG_LOAD_GAME_DATA_MISSING,
+                     string_duplicate("cannot double without lexicon"));
+    return empty_string();
+  }
+  config_init_game(config);
+  config_check_double_allowed(config, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    config_set_last_offer(config, CUBE_OFFER_PENDING, error_stack);
+  }
+  return empty_string();
+}
+
+static char *config_answer_double(Config *config, const cube_offer_t answer,
+                                  ErrorStack *error_stack) {
+  if (!game_history_is_at_last_offer(config->game_history) ||
+      game_history_get_last_offer(config->game_history) != CUBE_OFFER_PENDING) {
+    error_stack_push(error_stack, ERROR_STATUS_NO_DOUBLE_TO_ANSWER,
+                     string_duplicate("there is no double to answer"));
+    return empty_string();
+  }
+  config_set_last_offer(config, answer, error_stack);
+  return empty_string();
+}
+
+char *impl_accept(Config *config, ErrorStack *error_stack) {
+  return config_answer_double(config, CUBE_OFFER_ACCEPTED, error_stack);
+}
+
+char *impl_decline(Config *config, ErrorStack *error_stack) {
+  return config_answer_double(config, CUBE_OFFER_DECLINED, error_stack);
+}
+
+void execute_double(Config *config, ErrorStack *error_stack) {
+  char *result = impl_double(config, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    execute_show_game(config, error_stack);
+  }
+  free(result);
+}
+
+void execute_accept(Config *config, ErrorStack *error_stack) {
+  char *result = impl_accept(config, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    execute_show_game(config, error_stack);
+  }
+  free(result);
+}
+
+void execute_decline(Config *config, ErrorStack *error_stack) {
+  char *result = impl_decline(config, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    execute_show_game(config, error_stack);
+  }
+  free(result);
+}
+
+char *str_api_double(Config *config, ErrorStack *error_stack) {
+  return impl_double(config, error_stack);
+}
+
+char *str_api_accept(Config *config, ErrorStack *error_stack) {
+  return impl_accept(config, error_stack);
+}
+
+char *str_api_decline(Config *config, ErrorStack *error_stack) {
+  return impl_decline(config, error_stack);
 }
 
 // Switch names command
@@ -17785,6 +17994,32 @@ static void config_load_board_display(Config *config, ErrorStack *error_stack) {
   }
 }
 
+// Loads the cube option, which a game that has yet to start takes at once.
+static void config_load_cube_limit(Config *config, ErrorStack *error_stack) {
+  if (!config_get_parg_value(config, ARG_TOKEN_CUBE, 0)) {
+    return;
+  }
+  int cube_limit = CUBE_LIMIT_OFF;
+  config_load_int(config, ARG_TOKEN_CUBE, CUBE_LIMIT_OFF, CUBE_MAX_LIMIT,
+                  &cube_limit, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  if (!cube_limit_is_valid(cube_limit)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_INVALID_CUBE_LIMIT,
+        get_formatted_string("the doubling cube's limit must be 0 or a power "
+                             "of two from %d to %d, but got %d",
+                             CUBE_MIN_LIMIT, CUBE_MAX_LIMIT, cube_limit));
+    return;
+  }
+  config->cube_limit = cube_limit;
+  if (game_history_get_num_events(config->game_history) == 0 &&
+      game_history_get_last_offer(config->game_history) == CUBE_OFFER_NONE) {
+    game_history_set_cube_limit(config->game_history, cube_limit);
+  }
+}
+
 void config_load_data(Config *config, ErrorStack *error_stack) {
   const char *new_path = config_get_parg_value(config, ARG_TOKEN_DATA_PATH, 0);
   if (new_path) {
@@ -17818,6 +18053,11 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
 
   config_load_int(config, ARG_TOKEN_CHALLENGE_BONUS, 0, INT_MAX,
                   &config->challenge_bonus, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
+  config_load_cube_limit(config, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -20414,6 +20654,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_CHALLENGE, "challenge", 0, 1, challenge, generic, false);
   cmd(ARG_TOKEN_UNCHALLENGE, "unchallenge", 0, 1, unchallenge, generic, false);
   cmd(ARG_TOKEN_OVERTIME, "overtimepenalty", 2, 2, overtime, generic, false);
+  cmd(ARG_TOKEN_DOUBLE, "double", 0, 0, double, generic, false);
+  cmd(ARG_TOKEN_ACCEPT, "accept", 0, 0, accept, generic, false);
+  cmd(ARG_TOKEN_DECLINE, "decline", 0, 0, decline, generic, false);
   cmd(ARG_TOKEN_SWITCH_NAMES, "switchnames", 0, 0, switch_names, generic,
       false);
   cmd(ARG_TOKEN_SHOW_GAME, "shgame", 0, 0, show_game, generic, true);
@@ -20465,6 +20708,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_DATA_RELEASE, "release", 1, 1);
   arg(ARG_TOKEN_BINGO_BONUS, "bb", 1, 1);
   arg(ARG_TOKEN_CHALLENGE_BONUS, "cb", 1, 1);
+  arg(ARG_TOKEN_CUBE, "cube", 1, 1);
   arg(ARG_TOKEN_GCG_SCORES, "gcgscores", 1, 1);
   arg(ARG_TOKEN_BOARD_LAYOUT, "bdn", 1, 1);
   arg(ARG_TOKEN_GAME_VARIANT, "var", 1, 1);
@@ -20735,6 +20979,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->exec_mode = EXEC_MODE_ASYNC;
   config->bingo_bonus = DEFAULT_BINGO_BONUS;
   config->challenge_bonus = DEFAULT_CHALLENGE_BONUS;
+  config->cube_limit = CUBE_LIMIT_OFF;
   config->gcg_scores = GCG_SCORES_RECORDED;
   config->num_plays = CONFIG_DEFAULT_NUM_PLAYS;
   config->max_num_display_plays = 15;
@@ -21154,6 +21399,7 @@ static void config_add_lexicon_data_setting_to_string_builder(
 static const arg_token_t config_saved_settings[] = {
     ARG_TOKEN_BINGO_BONUS,
     ARG_TOKEN_CHALLENGE_BONUS,
+    ARG_TOKEN_CUBE,
     ARG_TOKEN_BOARD_LAYOUT,
     ARG_TOKEN_GAME_VARIANT,
     ARG_TOKEN_LETTER_DISTRIBUTION,
@@ -21347,6 +21593,9 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_CHALLENGE:
     case ARG_TOKEN_UNCHALLENGE:
     case ARG_TOKEN_OVERTIME:
+    case ARG_TOKEN_DOUBLE:
+    case ARG_TOKEN_ACCEPT:
+    case ARG_TOKEN_DECLINE:
     case ARG_TOKEN_SWITCH_NAMES:
     case ARG_TOKEN_SHOW_GAME:
     case ARG_TOKEN_SHOW_MOVES:
@@ -21385,6 +21634,10 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_CHALLENGE_BONUS:
       config_add_int_setting_to_string_builder(config, sb, arg_token,
                                                config->challenge_bonus);
+      break;
+    case ARG_TOKEN_CUBE:
+      config_add_int_setting_to_string_builder(config, sb, arg_token,
+                                               config->cube_limit);
       break;
     case ARG_TOKEN_GCG_SCORES:
       config_add_string_setting_to_string_builder(

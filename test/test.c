@@ -38,6 +38,7 @@
 #include "convert_test.h"
 #include "create_data_test.h"
 #include "cross_set_test.h"
+#include "cube_test.h"
 #include "data_fetch_test.h"
 #include "dawg_packed_test.h"
 #include "dictionary_word_test.h"
@@ -208,6 +209,7 @@ static TestEntry test_table[] = {
     {"enginedispatch", test_engine_dispatch},
     {"gcg", test_gcg},
     {"gcgunknown", test_gcg_unknown_tiles},
+    {"cube", test_cube},
     {"gcgscores", test_gcg_scores},
     {"analyze", test_analyze},
     {"autoplay", test_autoplay},
