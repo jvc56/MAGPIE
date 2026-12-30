@@ -6,7 +6,7 @@
 //! closes.
 
 use crate::entry::{DraftTile, HeldTile, PendingBlank, TypingCursor};
-use crate::game_analysis::{SimMethod, SimPlan};
+use crate::game_analysis::{PickedMethod, SimMethod, SimPlan};
 use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
@@ -77,6 +77,9 @@ pub enum Dialog {
     },
     /// Stopping a game against MAGPIE, to analyze or edit it: go on?
     StopPlaying,
+    /// No longer following the contribution, by the Live chip or by closing
+    /// its tab (the tab given): go on contributing?
+    StopFollowing(Option<crate::game_tabs::TabId>),
 }
 
 /// A pre-endgame draw's line on the board: the play (`ucgi`), the line's
@@ -152,6 +155,7 @@ impl Dialog {
             Dialog::AnalyzeFolder(_) => tr!("Analyze games"),
             Dialog::LostTurnCuts { .. } => tr!("Mark the lost turn"),
             Dialog::StopPlaying => tr!("Stop playing MAGPIE"),
+            Dialog::StopFollowing(_) => tr!("Stop following"),
         }
     }
 }
@@ -322,6 +326,10 @@ pub struct Choice {
     #[serde(default)]
     pub utility_error: Option<f64>,
     pub rollouts: u64,
+    /// The `ucgi` of the play that made this one not worth simming, being
+    /// worth at least as much whatever happens (`SimPlay::dominated_by`).
+    #[serde(default)]
+    pub dominated_by: Option<String>,
     /// A finished analysis's gap from the best play by plain static equity
     /// (no PAT or dynamic leaves), in points, which marks a play that sims
     /// or solves best though it looked worse.
@@ -333,6 +341,28 @@ pub struct Choice {
     pub plies: Vec<PlyStat>,
     pub endgame: Option<EndgameChoice>,
     pub peg: Option<PegChoice>,
+}
+
+impl Choice {
+    /// `mv` at `rank`, with nothing yet but its static evaluation.
+    pub fn unsimmed(mv: Move, rank: usize) -> Choice {
+        Choice {
+            mv,
+            rank: Some(rank),
+            win_pct: None,
+            sim_equity: None,
+            win_error: None,
+            utility: None,
+            utility_error: None,
+            equity_error: None,
+            rollouts: 0,
+            dominated_by: None,
+            plain_gap: None,
+            plies: Vec::new(),
+            endgame: None,
+            peg: None,
+        }
+    }
 }
 
 /// What a pre-endgame solve says of a move.
@@ -470,6 +500,11 @@ pub struct SimStatus {
     /// The challenge bonuses and challenged-off phonies a sim's plays were
     /// simmed with: when the Moves tab's marks differ, the sim is stale.
     pub adjustments: Vec<SimAdjustment>,
+    /// The plays a sim was of, when it was of some chosen alone, and those
+    /// typed that were added to it, in the engine's notation: what a sim
+    /// started again to add another play has too.
+    pub named: Vec<String>,
+    pub added: Vec<String>,
     /// The key these results are kept under, or will be (review.rs): what
     /// tells whether the engine holds a pre-endgame solve's draws.
     #[serde(skip)]
@@ -978,7 +1013,9 @@ pub struct Settings {
     pub history_text_size: u32,
     /// The size of the Engine tab's text, in percent.
     pub engine_text_size: u32,
-    /// The size of the unseen tiles' letters, in percent of their first.
+    /// The size of the unseen tiles' head (how many are unseen and in the
+    /// bag, and their vowels and consonants), in percent of its first. The
+    /// tiles themselves fit their panel.
     pub unseen_text_size: u32,
     /// The size of the note's text, in percent.
     pub notes_text_size: u32,
@@ -995,6 +1032,8 @@ pub struct Settings {
     /// "Ctrl+N"; empty for none. An action not here has its default.
     pub shortcuts: std::collections::BTreeMap<String, String>,
     pub tile_style: crate::appearance::TileStyle,
+    /// The typeface of the tiles' letters and values.
+    pub tile_font: crate::appearance::TileFont,
     /// The size of the tiles' letters, in percent of their first.
     pub tile_text_size: u32,
     /// The size of the rack's tiles and buttons, in percent of their first.
@@ -1109,11 +1148,15 @@ pub struct Settings {
     pub sim_lamc: bool,
     #[serde(skip_serializing)]
     pub sim_rlamc: bool,
-    /// The method of the user's own sims: Monte Carlo, LAMC or RLAMC, or
-    /// RLAMC only with `sim_rlamc_bag` tiles in the bag or fewer.
+    /// The methods of the user's own sims: the default, and the one with
+    /// `sim_rlamc_bag` tiles in the bag or fewer.
     #[serde(alias = "simRlamcWhen")]
     pub sim_method: SimPlan,
     pub sim_rlamc_bag: u32,
+    /// The method picked under the Sim tab in their place, until they give
+    /// another (`sim_method_at`).
+    #[serde(skip)]
+    pub sim_method_picked: Option<PickedMethod>,
     pub rlamc_depth: u32,
     pub rlamc_levels: [RlamcLevel; RLAMC_LEVELS],
     pub rlamc_peg: bool,
@@ -1221,8 +1264,8 @@ impl Default for TurnSearch {
     fn default() -> Self {
         TurnSearch {
             sim_seconds: 10,
-            method: SimPlan::Mc,
-            rlamc_bag: 14,
+            method: SimPlan::MC,
+            rlamc_bag: 11,
             rlamc_seconds: 60,
             peg_max_bag: 2,
             peg_seconds: 30,
@@ -1248,9 +1291,9 @@ impl TurnSearch {
     /// from the method, as it chooses between MC and LAMC itself.
     pub fn set_late(&mut self, late: bool) {
         self.method = if late {
-            SimPlan::McThenRlamc
+            SimPlan::MC_THEN_RLAMC
         } else {
-            SimPlan::Mc
+            SimPlan::MC
         };
     }
 
@@ -1304,7 +1347,7 @@ impl AutoSwitch {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 24;
+pub const SETTINGS_VERSION: u32 = 26;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -1431,7 +1474,7 @@ impl Settings {
             }
             // RLAMC on for sims was a switch: on, it is on always.
             if self.sim_rlamc {
-                self.sim_method = SimPlan::Rlamc;
+                self.sim_method = SimPlan::RLAMC;
             }
         }
         // The heat map shows by default, Analyze game's sims' too, and
@@ -1460,7 +1503,7 @@ impl Settings {
                 self.review_seconds = 15;
             }
             if self.analysis_rlamc_bag == 14 {
-                self.analysis_method = SimPlan::McThenRlamc;
+                self.analysis_method = SimPlan::MC_THEN_RLAMC;
                 self.analysis_rlamc_bag = 11;
             }
         }
@@ -1496,7 +1539,7 @@ impl Settings {
         }
         // MAGPIE's own search lost its choice of a sim method: RLAMC in
         // every sim is a switch now.
-        if self.version < 23 && self.magpie_search.method == SimPlan::Rlamc {
+        if self.version < 23 && self.magpie_search.method == SimPlan::RLAMC {
             self.magpie_search.set_late(true);
             if self.magpie_own_search {
                 self.magpie_rlamc = AutoSwitch::On;
@@ -1519,6 +1562,21 @@ impl Settings {
             self.sim_columns = shared.without_parts();
             self.plies_on_click = false;
             self.show_margins = false;
+        }
+        // The unseen tiles are in sans serif by default, where they were
+        // lettered as the tiles are.
+        if self.version < 25 && self.unseen_font == crate::appearance::UnseenFont::Tile {
+            self.unseen_font = crate::appearance::UnseenFont::Sans;
+        }
+        // The method for few tiles in the bag, and MAGPIE's longer sims,
+        // begin at 11 tiles in the bag by default, as Analyze game's do,
+        // where they began at 14.
+        if self.version < 26 {
+            for bag in [&mut self.sim_rlamc_bag, &mut self.magpie_search.rlamc_bag] {
+                if *bag == 14 {
+                    *bag = 11;
+                }
+            }
         }
         self.version = SETTINGS_VERSION;
         self
@@ -1723,7 +1781,7 @@ impl Default for Settings {
             analysis_endgame_seconds: 300,
             analysis_peg_max_bag: 2,
             analysis_endgame_spread: true,
-            analysis_method: SimPlan::McThenRlamc,
+            analysis_method: SimPlan::MC_THEN_RLAMC,
             analysis_rlamc_bag: 11,
             analysis_sized: true,
             analysis_reuse_sim: true,
@@ -1788,6 +1846,7 @@ impl Default for Settings {
             annotation: AnnotationSettings::default(),
             colors: std::collections::BTreeMap::new(),
             tile_style: crate::appearance::TileStyle::default(),
+            tile_font: crate::appearance::TileFont::default(),
             shortcuts: std::collections::BTreeMap::new(),
             tile_text_size: 100,
             rack_size: 100,
@@ -1835,8 +1894,9 @@ impl Default for Settings {
             plies_on_click: false,
             sim_to_iterations: DEFAULT_SIM_TO,
             sim_rlamc: false,
-            sim_method: SimPlan::Mc,
-            sim_rlamc_bag: 14,
+            sim_method: SimPlan::MC,
+            sim_rlamc_bag: 11,
+            sim_method_picked: None,
             rlamc_depth: 1,
             rlamc_levels: [RlamcLevel::default(); RLAMC_LEVELS],
             rlamc_peg: true,
@@ -1877,6 +1937,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             utility: play.utility,
             utility_error: play.utility_error,
             rollouts: play.rollouts,
+            dominated_by: play.dominated_by.clone(),
             plain_gap: play.plain_static_gap,
             plies: play.plies.clone(),
             endgame: None,
@@ -1894,6 +1955,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             utility_error: None,
             equity_error: None,
             rollouts: 0,
+            dominated_by: None,
             plain_gap: play.plain_static_gap,
             plies: Vec::new(),
             endgame: None,
@@ -1931,6 +1993,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
                         utility_error: None,
                         equity_error: None,
                         rollouts: 0,
+                        dominated_by: None,
                         plain_gap: line.plain_static_gap,
                         plies: Vec::new(),
                         endgame: Some(EndgameChoice::from_line(line)),
@@ -1953,6 +2016,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
                         utility_error: None,
                         equity_error: None,
                         rollouts: 0,
+                        dominated_by: None,
                         plain_gap: line.plain_static_gap,
                         plies: Vec::new(),
                         endgame: Some(EndgameChoice::from_line(line)),
@@ -2354,7 +2418,7 @@ impl Settings {
             self.analysis_search()
         };
         if self.magpie_rlamc == AutoSwitch::On {
-            search.method = SimPlan::Rlamc;
+            search.method = SimPlan::RLAMC;
         }
         search
     }
@@ -2386,15 +2450,42 @@ impl Settings {
         options
     }
 
+    /// The method Settings ▸ Simulation gives a sim of the user's own with
+    /// `bag` tiles in the bag (unknown: a full bag's worth).
+    fn sim_method_given(&self, bag: Option<u32>) -> SimMethod {
+        self.sim_method
+            .at(bag.unwrap_or(u32::MAX), self.sim_rlamc_bag)
+    }
+
+    /// The method of a sim of the user's own with `bag` tiles in the bag:
+    /// the one picked, while the settings give the one it was picked over,
+    /// else the one they give.
+    pub fn sim_method_at(&self, bag: Option<u32>) -> SimMethod {
+        let given = self.sim_method_given(bag);
+        match self.sim_method_picked {
+            Some(picked) if picked.over == given => picked.method,
+            _ => given,
+        }
+    }
+
+    /// Picks the method of the user's own sims, with `bag` tiles in the bag.
+    pub fn pick_sim_method(&mut self, bag: Option<u32>, method: SimMethod) {
+        let over = self.sim_method_given(bag);
+        self.sim_method_picked = (method != over).then_some(PickedMethod { method, over });
+    }
+
+    /// Whether the settings give another method, with `bag` tiles in the
+    /// bag, than the one the method picked took the place of: it is over.
+    pub fn sim_method_pick_over(&self, bag: Option<u32>) -> bool {
+        self.sim_method_picked
+            .is_some_and(|picked| picked.over != self.sim_method_given(bag))
+    }
+
     /// These settings for a sim of the user's own with `bag` tiles in the
-    /// bag (unknown: a full bag's worth), by the method Settings ▸
-    /// Simulation has for that bag.
+    /// bag, by its method.
     pub fn for_sim(&self, bag: Option<u32>) -> Settings {
         let mut settings = self.clone();
-        settings.use_method(
-            self.sim_method
-                .at(bag.unwrap_or(u32::MAX), self.sim_rlamc_bag),
-        );
+        settings.use_method(self.sim_method_at(bag));
         settings
     }
 
@@ -2525,6 +2616,11 @@ pub struct AppState {
     /// The tab and turn an analysis last started by itself for (tabs.rs),
     /// so it starts once for each.
     pub auto_started: Signal<Option<String>>,
+    /// The play of the player on turn's that the board shows in the Threats
+    /// tab, which its threats come after, and what the threats listed are
+    /// of (threats.rs).
+    pub threats_play: Signal<Option<Move>>,
+    pub threats_listed: Signal<crate::threats::ThreatsListed>,
     pub choices: Signal<Vec<Choice>>,
     /// The game against MAGPIE, if one is on, and whether MAGPIE is
     /// choosing its move.
@@ -2769,6 +2865,8 @@ impl AppState {
             commit_bonus: Signal::new(Vec::new()),
             rack_typing: Signal::new(false),
             auto_started: Signal::new(None),
+            threats_play: Signal::new(None),
+            threats_listed: Signal::new(Default::default()),
             choices: Signal::new(Vec::new()),
             play: Signal::new(None),
             scratch: Signal::new(String::new()),
@@ -3712,21 +3810,7 @@ impl AppState {
                     let choices: Vec<Choice> = moves
                         .into_iter()
                         .enumerate()
-                        .map(|(index, mv)| Choice {
-                            mv,
-                            rank: Some(index + 1),
-                            win_pct: None,
-                            sim_equity: None,
-                            win_error: None,
-                            utility: None,
-                            utility_error: None,
-                            equity_error: None,
-                            rollouts: 0,
-                            plain_gap: None,
-                            plies: Vec::new(),
-                            endgame: None,
-                            peg: None,
-                        })
+                        .map(|(index, mv)| Choice::unsimmed(mv, index + 1))
                         .collect();
                     self.in_tab(EngineTab::Moves, || {
                         self.choices.set(choices);
@@ -3738,57 +3822,6 @@ impl AppState {
                         }
                     });
                     self.select_tab(Tab::Engine);
-                }
-                Err(error) => self.report(error),
-            }
-            self.busy.set(false);
-        });
-    }
-
-    /// Lists the opponent's highest-scoring plays at the turn shown, from
-    /// the tiles the player on turn can't see, in the Threats tab.
-    pub fn find_threats(mut self) {
-        let Some(engine) = self.engine() else { return };
-        let Some(record) = self.record.read().clone() else {
-            return;
-        };
-        self.stop_analysis();
-        let at = *self.cursor.read();
-        let rack = self.rack.read().clone();
-        self.show_tab(EngineTab::Threats);
-        self.busy.set(true);
-        spawn_forever(async move {
-            let opts = GenOpts {
-                rack: (!rack.is_empty()).then_some(rack),
-                count: self.settings.peek().threat_count.max(1),
-            };
-            match engine.threats(&record, at, &opts).await {
-                Ok(moves) => {
-                    let choices: Vec<Choice> = moves
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, mv)| Choice {
-                            mv,
-                            rank: Some(index + 1),
-                            win_pct: None,
-                            sim_equity: None,
-                            win_error: None,
-                            utility: None,
-                            utility_error: None,
-                            equity_error: None,
-                            rollouts: 0,
-                            plain_gap: None,
-                            plies: Vec::new(),
-                            endgame: None,
-                            peg: None,
-                        })
-                        .collect();
-                    self.in_tab(EngineTab::Threats, || {
-                        self.choices.set(choices);
-                        self.selected.set(None);
-                        self.picked.set(Vec::new());
-                        self.sim.set(SimStatus::default());
-                    });
                 }
                 Err(error) => self.report(error),
             }
@@ -4076,6 +4109,10 @@ impl AppState {
             AnalysisRequest::Sim(params) => params.adjustments.clone(),
             _ => Vec::new(),
         };
+        let named = match &request {
+            AnalysisRequest::Sim(params) => params.moves.clone(),
+            _ => Vec::new(),
+        };
         let limit_after_inference = infers
             && matches!(&request, AnalysisRequest::Sim(params) if !params.time_limit_includes_inference);
         let (meter_seconds, meter_iterations) = meter_limits(&request);
@@ -4086,6 +4123,7 @@ impl AppState {
             infers,
             limit_after_inference,
             adjustments,
+            named,
             kept_key: key,
             meter_seconds,
             meter_iterations,
@@ -4350,9 +4388,6 @@ impl AppState {
         }
     }
 
-    /// Puts the move typed or put on the board in the Moves list (Enter),
-    /// and selects it: listing just it, at its rank among every move, when
-    /// the list doesn't have it. Only Ctrl+Enter commits.
     /// A typed move as the engine reads it: `normalize_typed_move`, with
     /// the game's multi-character letters (Catalan's QU, NY and L·L)
     /// bracketed when typed without.
@@ -4380,6 +4415,11 @@ impl AppState {
         self.notation().read_move(self.move_text.read().trim())
     }
 
+    /// Puts the move typed or put on the board in the Moves list (Enter),
+    /// and selects it: listing just it, at its rank among every move, when
+    /// the list doesn't have it. With a sim shown, it is the sim's list, and
+    /// a move it doesn't have is simmed with the others. Only Ctrl+Enter
+    /// commits.
     pub fn add_typed_move(self) {
         let shown = self.move_text.read().trim().to_string();
         let typed = self.read_typed_move(&shown);
@@ -4406,12 +4446,47 @@ impl AppState {
         }
         // The list shows, also where the History was in its place.
         self.select_tab(Tab::Engine);
-        self.show_tab(EngineTab::Moves);
         self.select_move(&move_key, &typed);
     }
 
-    /// Finds a move the Moves tab doesn't list among every move the rack
-    /// has, lists it at its rank, and selects it.
+    /// Whether a move typed goes to the sim's list: the Sim tab is the one
+    /// shown, with a sim running or its results.
+    pub(crate) fn typed_moves_are_simmed(&self) -> bool {
+        *self.analysis_tab.peek() == EngineTab::Sim
+            && !self.game_over_here()
+            && (*self.running_tab.peek() == Some(EngineTab::Sim) || !self.choices.peek().is_empty())
+    }
+
+    /// Sims the plays of the sim shown again with `mv` among them, which it
+    /// lists, last until it is simmed, and selects.
+    fn add_to_sim(mut self, mv: Move) {
+        let status = self.sim.peek().clone();
+        let ucgi = mv.ucgi.clone();
+        if status.named.is_empty() {
+            let mut added = status.added;
+            if !added.contains(&ucgi) {
+                added.push(ucgi);
+            }
+            // Never the opening book, which has plays of its own.
+            self.simulate_with(added.clone(), false);
+            self.sim.write().added = added;
+        } else {
+            let mut named = status.named;
+            if !named.contains(&ucgi) {
+                named.push(ucgi);
+            }
+            self.simulate_only(named);
+        }
+        let listed_key = mv.key();
+        let mut choices = self.choices.write();
+        if !choices.iter().any(|choice| choice.mv.key() == listed_key) {
+            let rank = choices.len() + 1;
+            choices.push(Choice::unsimmed(mv, rank));
+        }
+    }
+
+    /// Finds a move the list shown doesn't have among every move the rack
+    /// has, lists it (Moves at its rank), and selects it.
     fn list_unlisted_move(mut self, move_key: MoveKey, text: String) {
         let Some(engine) = self.engine() else { return };
         let Some(record) = self.record.read().clone() else {
@@ -4499,10 +4574,21 @@ impl AppState {
         });
     }
 
-    /// Lists `mv` in the Moves tab at `rank`, and selects it. A move the
+    /// Lists `mv` in the Moves tab at `rank`, or the sim shown, which sims
+    /// it with its plays, and selects it. A move the
     /// ranking lacks (a phony) moves those at its rank and below down one.
     fn list_move(mut self, mv: Move, rank: usize, unranked: bool, typed: &str) {
         let listed_key = mv.key();
+        if self.typed_moves_are_simmed() {
+            let listed = |choice: &Choice| choice.mv.key() == listed_key;
+            // Challenged off or not since it was simmed, it is simmed again.
+            let stale = self.sim.peek().adjustments != self.sim_adjustments();
+            if stale || !self.choices.peek().iter().any(listed) {
+                self.add_to_sim(mv);
+            }
+            self.select_move(&listed_key, typed);
+            return;
+        }
         self.in_tab(EngineTab::Moves, || {
             let mut choices = self.choices.write();
             if choices.iter().any(|choice| choice.mv.key() == listed_key) {
@@ -4515,21 +4601,7 @@ impl AppState {
                     }
                 }
             }
-            choices.push(Choice {
-                mv,
-                rank: Some(rank),
-                win_pct: None,
-                sim_equity: None,
-                win_error: None,
-                utility: None,
-                utility_error: None,
-                equity_error: None,
-                rollouts: 0,
-                plain_gap: None,
-                plies: Vec::new(),
-                endgame: None,
-                peg: None,
-            });
+            choices.push(Choice::unsimmed(mv, rank));
             choices.sort_by_key(|choice| choice.rank.unwrap_or(usize::MAX));
         });
         if let Some(key) = self.analysis_key(crate::review::GENERATE_SLOT) {
@@ -4613,9 +4685,12 @@ impl AppState {
         plays
     }
 
-    /// Selects the move in the Moves tab's list, and scrolls to it.
+    /// Selects the move in the Moves tab's list, or the sim's when one is
+    /// shown, and scrolls to it.
     fn select_move(mut self, move_key: &MoveKey, text: &str) {
-        self.show_tab(EngineTab::Moves);
+        if !self.typed_moves_are_simmed() {
+            self.show_tab(EngineTab::Moves);
+        }
         let index = self
             .choices
             .read()
@@ -4633,6 +4708,10 @@ impl AppState {
             // Once the list shows it: the play takes the keys, so Enter
             // again commits it.
             crate::platform::sleep_ms(50).await;
+            // Where it is by then: a sim ranks its plays again as it runs.
+            let Some(index) = *self.selected.peek() else {
+                return;
+            };
             document::eval(&format!(
                 "{{ const row = document.getElementById('choice-{index}'); if (row) {{ row.focus({{preventScroll: true}}); row.scrollIntoView({{block: 'nearest'}}); }} }}"
             ));
@@ -4646,8 +4725,13 @@ impl AppState {
         }
         let typed = self.move_text.read().trim().to_string();
         let mv = if typed.is_empty() {
-            match self.selected_choice() {
-                Some(choice) => choice.mv.ucgi,
+            // Under the threats, the play they come after: they are the
+            // opponent's.
+            let play = self
+                .play_before_threats()
+                .or_else(|| self.selected_choice().map(|choice| choice.mv));
+            match play {
+                Some(mv) => mv.ucgi,
                 None => {
                     self.report_about(
                         crate::toasts::ToastTag::TypedMove,
@@ -5326,7 +5410,7 @@ mod tests {
             plies: 9,
             magpie_own_search: true,
             magpie_search: TurnSearch {
-                method: SimPlan::McThenRlamc,
+                method: SimPlan::MC_THEN_RLAMC,
                 rlamc_bag: 11,
                 ..TurnSearch::default()
             },
@@ -5371,10 +5455,10 @@ mod tests {
             magpie_own_search: true,
             ..Settings::default()
         };
-        settings.magpie_search.method = SimPlan::Rlamc;
+        settings.magpie_search.method = SimPlan::RLAMC;
         let before = settings.magpie_turn_search();
         let settings = settings.upgraded();
-        assert_eq!(settings.magpie_search.method, SimPlan::McThenRlamc);
+        assert_eq!(settings.magpie_search.method, SimPlan::MC_THEN_RLAMC);
         assert_eq!(settings.magpie_rlamc, AutoSwitch::On);
         assert_eq!(settings.magpie_turn_search(), before);
     }
@@ -5696,6 +5780,17 @@ mod tests {
         assert_eq!(peg.upgraded().peg_seconds, 0);
         let peg: Settings = serde_json::from_str(r#"{"version": 1, "pegSeconds": 30}"#).unwrap();
         assert_eq!(peg.upgraded().peg_seconds, 30);
+        // Version 25: the unseen tiles' font goes from the tiles' own to
+        // sans serif; another chosen stays.
+        use crate::appearance::UnseenFont;
+        for (old, new) in [("tile", UnseenFont::Sans), ("serif", UnseenFont::Serif)] {
+            let text = format!(r#"{{"version": 24, "unseenFont": "{old}"}}"#);
+            let font: Settings = serde_json::from_str(&text).unwrap();
+            assert_eq!(font.upgraded().unseen_font, new);
+        }
+        let chosen: Settings =
+            serde_json::from_str(r#"{"version": 25, "unseenFont": "tile"}"#).unwrap();
+        assert_eq!(chosen.upgraded().unseen_font, UnseenFont::Tile);
         // Version 21: the tabs share a box, where the window's size placed
         // them apart; a layout chosen since stays.
         let apart = |version: u32| -> Settings {
@@ -5819,6 +5914,17 @@ mod tests {
         let wordmaps = wordmaps.upgraded();
         assert!(wordmaps.build_wordmaps);
         assert!(!wordmaps.web_wordmaps);
+        // Version 26: a small bag has 11 tiles or fewer, not 14.
+        let bags = |bag: u32| {
+            let saved = format!(
+                r#"{{"version": 25, "simRlamcBag": {bag}, "magpieSearch": {{"rlamcBag": {bag}}}}}"#
+            );
+            let settings: Settings = serde_json::from_str(&saved).unwrap();
+            let settings = settings.upgraded();
+            (settings.sim_rlamc_bag, settings.magpie_search.rlamc_bag)
+        };
+        assert_eq!(bags(14), (11, 11));
+        assert_eq!(bags(20), (20, 20));
         let current: Settings =
             serde_json::from_str(&serde_json::to_string(&Settings::default()).unwrap()).unwrap();
         assert_eq!(current.version, SETTINGS_VERSION);
@@ -5936,11 +6042,52 @@ mod tests {
         assert_eq!(late.options.get("lamc").map(String::as_str), Some("true"));
         // Its own settings, once chosen.
         settings.magpie_own_search = true;
-        settings.magpie_search.method = SimPlan::Mc;
+        settings.magpie_search.method = SimPlan::MC;
         settings.magpie_search.peg_max_bag = 0;
         let own = settings.magpie_turn_search();
         assert_eq!(own.kind(2), AnalysisKind::Sim);
         assert_eq!(own.seconds(AnalysisKind::Sim, 10), own.sim_seconds);
+    }
+
+    /// With a sim shown, a move typed is found and selected in its list, or
+    /// goes to it; with none, it goes to the Moves tab's.
+    #[test]
+    fn a_move_typed_goes_to_the_sim_shown() {
+        use crate::tabs::EngineTab;
+        crate::score_edit::tests::with_state(|mut state| {
+            state
+                .record
+                .set(Some(crate::score_edit::tests::record(&[[0, 0]])));
+            state.rack.set("AET".into());
+            let play = |text: &str, tiles: [&str; 2]| {
+                let mut play = crate::annotation::tests::sim_play(text, 4, 0.5, 4.0, 1);
+                play.mv.tiles = tiles.map(String::from).to_vec();
+                play
+            };
+            state.analysis_tab.set(EngineTab::Sim);
+            assert!(!state.typed_moves_are_simmed());
+            state
+                .choices
+                .set(vec![play("8H TA", ["T", "A"]), play("8H AT", ["A", "T"])]);
+            assert!(state.typed_moves_are_simmed());
+            let key = state.choices.read()[1].mv.key();
+            state.select_move(&key, "8H AT");
+            assert_eq!(*state.analysis_tab.read(), EngineTab::Sim);
+            assert_eq!(*state.selected.read(), Some(1));
+            // One it lacks joins it, selected, and stays with it.
+            let et = play("8H ET", ["E", "T"]).mv;
+            state.list_move(et.clone(), 9, false, "8H ET");
+            assert_eq!(*state.analysis_tab.read(), EngineTab::Sim);
+            assert_eq!(*state.selected.read(), Some(2));
+            assert_eq!(state.choices.read()[2].rollouts, 0);
+            assert_eq!(state.sim.read().added, std::slice::from_ref(&et.ucgi));
+            // From Moves, the list there takes it.
+            state.show_tab(EngineTab::Moves);
+            assert!(!state.typed_moves_are_simmed());
+            state.list_move(et, 9, false, "8H ET");
+            assert_eq!(*state.analysis_tab.read(), EngineTab::Moves);
+            assert_eq!(state.choices.read().len(), 1);
+        });
     }
 
     #[test]
@@ -5952,25 +6099,55 @@ mod tests {
         };
         let on_off = |lamc: bool, rlamc: bool| (lamc.to_string(), rlamc.to_string());
         assert_eq!(sent(&settings, Some(5)), on_off(false, false));
-        settings.sim_method = SimPlan::Lamc;
+        settings.sim_method = SimPlan::throughout(SimMethod::Lamc);
         assert_eq!(sent(&settings, Some(5)), on_off(true, false));
-        settings.sim_method = SimPlan::Rlamc;
+        settings.sim_method = SimPlan::RLAMC;
         assert_eq!(sent(&settings, None), on_off(true, true));
         // Plays named are simmed as they are: no search for others.
         let named = settings.for_sim(None).sim_plays_options();
         assert_eq!(named["lamc"], "false");
         assert_eq!(named["rlamc"], "true");
         settings.sim_rlamc_bag = 14;
-        settings.sim_method = SimPlan::McThenRlamc;
+        settings.sim_method = SimPlan::MC_THEN_RLAMC;
         assert_eq!(sent(&settings, Some(14)), on_off(true, true));
         assert_eq!(sent(&settings, Some(15)), on_off(false, false));
         assert_eq!(sent(&settings, None), on_off(false, false));
-        settings.sim_method = SimPlan::LamcThenRlamc;
+        settings.sim_method = SimPlan::MC_THEN_RLAMC.with_lamc();
         assert_eq!(sent(&settings, Some(15)), on_off(true, false));
         // What each sim uses isn't saved, only the choice.
         let saved = serde_json::to_string(&settings.for_sim(Some(5))).unwrap();
         assert!(saved.contains("\"simMethod\":\"lamcThenRlamc\""));
         assert!(!saved.contains("\"simRlamc\"") && !saved.contains("\"simLamc\""));
+    }
+
+    #[test]
+    fn a_method_picked_lasts_until_the_settings_give_another() {
+        let mut settings = Settings {
+            sim_method: SimPlan::MC_THEN_RLAMC,
+            sim_rlamc_bag: 14,
+            ..Settings::default()
+        };
+        settings.pick_sim_method(Some(50), SimMethod::Lamc);
+        assert_eq!(settings.sim_method_at(Some(50)), SimMethod::Lamc);
+        assert_eq!(settings.sim_method_at(Some(15)), SimMethod::Lamc);
+        assert!(settings.for_sim(Some(15)).sim_lamc);
+        assert!(!settings.sim_method_pick_over(Some(15)));
+        // Few tiles left: the settings' method for that takes its place.
+        assert_eq!(settings.sim_method_at(Some(14)), SimMethod::Rlamc);
+        assert!(settings.sim_method_pick_over(Some(14)));
+        // It can be changed there too.
+        settings.pick_sim_method(Some(14), SimMethod::Mc);
+        assert_eq!(settings.sim_method_at(Some(3)), SimMethod::Mc);
+        // Back to the settings' own.
+        settings.pick_sim_method(Some(14), SimMethod::Rlamc);
+        assert_eq!(settings.sim_method_picked, None);
+        // Another default counts at once.
+        settings.pick_sim_method(Some(50), SimMethod::Rlamc);
+        settings.sim_method.early = SimMethod::Lamc;
+        assert_eq!(settings.sim_method_at(Some(50)), SimMethod::Lamc);
+        // The settings saved are the settings' own.
+        let saved = serde_json::to_string(&settings).unwrap();
+        assert!(!saved.contains("simMethodPicked"));
     }
 
     #[test]
@@ -5986,21 +6163,25 @@ mod tests {
         };
         // RLAMC when it was a switch: on, it is on always.
         let switch = methods(r#"{"version": 14, "simRlamc": true}"#);
-        assert_eq!(switch.0, SimPlan::Rlamc);
+        assert_eq!(switch.0, SimPlan::RLAMC);
         // Then off, late in the game or always, with LAMC every sim's.
         let plain = r#"{"version": 21, "simRlamcWhen": "late", "analysisRlamc": "always", "magpieSearch": {"rlamc": "off"}}"#;
         assert_eq!(
             methods(plain),
-            (SimPlan::McThenRlamc, SimPlan::Rlamc, SimPlan::Mc)
+            (SimPlan::MC_THEN_RLAMC, SimPlan::RLAMC, SimPlan::MC)
         );
         let lamc = plain.replace("21,", "21, \"simLamc\": true,");
         assert_eq!(
             methods(&lamc),
-            (SimPlan::LamcThenRlamc, SimPlan::Rlamc, SimPlan::Lamc)
+            (
+                SimPlan::MC_THEN_RLAMC.with_lamc(),
+                SimPlan::RLAMC,
+                SimPlan::throughout(SimMethod::Lamc)
+            )
         );
         assert_eq!(
             methods(r#"{"version": 21}"#),
-            (SimPlan::Mc, SimPlan::McThenRlamc, SimPlan::Mc)
+            (SimPlan::MC, SimPlan::MC_THEN_RLAMC, SimPlan::MC)
         );
     }
 

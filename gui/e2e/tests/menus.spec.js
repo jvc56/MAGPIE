@@ -134,7 +134,14 @@ test("Find a cross-tables game searches, filters and opens a game", async ({ pag
   await dialog.getByRole("combobox", { name: "Lexicon:" }).selectOption("CSW24");
   await expect(dialog.getByRole("status").first()).toContainText("1 game,");
 
-  // Ticking one offers to open or analyze it.
+  // Select all takes every game listed, and Deselect all lets them go.
+  await dialog.getByRole("button", { name: "Select all", exact: true }).click();
+  await expect(dialog.getByRole("checkbox", { name: /Ann Lee/ })).toBeChecked();
+  await expect(dialog.getByRole("button", { name: "Select all", exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Deselect all" }).click();
+  await expect(dialog.getByRole("checkbox", { name: /Ann Lee/ })).not.toBeChecked();
+
+  // Selecting one offers to open or analyze it.
   await dialog.getByRole("checkbox", { name: /Ann Lee/ }).check();
   await expect(dialog.getByRole("button", { name: "Open in new tab" })).toBeInViewport({ ratio: 1 });
   await expect(dialog.getByRole("button", { name: /^Analyze/ })).toBeInViewport({ ratio: 1 });

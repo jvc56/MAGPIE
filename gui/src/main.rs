@@ -47,6 +47,7 @@ mod share;
 mod shortcuts;
 mod state;
 mod tabs;
+mod threats;
 mod toasts;
 mod update;
 mod win_graph;

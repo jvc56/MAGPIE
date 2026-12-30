@@ -32,7 +32,7 @@ pub struct SimBase {
 
 /// The choices of `base` with `fresh`'s statistics pooled in: each move's
 /// win chance and equity weighted by the rollouts behind them, and moves
-/// new to the sim added. Ranked again by win chance.
+/// new to the sim added. Ranked again by win chance, dominated plays last.
 pub fn pool(base: &[Choice], fresh: Vec<Choice>) -> Vec<Choice> {
     let mut pooled = base.to_vec();
     for row in fresh {
@@ -89,6 +89,7 @@ pub fn pool(base: &[Choice], fresh: Vec<Choice>) -> Vec<Choice> {
                     row.plies
                 };
                 old.rollouts = total;
+                old.dominated_by = row.dominated_by.or(old.dominated_by.take());
             }
             Some(_) => {}
             None => pooled.push(row),
@@ -96,8 +97,12 @@ pub fn pool(base: &[Choice], fresh: Vec<Choice>) -> Vec<Choice> {
     }
     pooled.sort_by(|first, second| {
         let win = |choice: &Choice| choice.win_pct.unwrap_or(f64::NEG_INFINITY);
-        win(second)
-            .total_cmp(&win(first))
+        // A dominated play can have the better mean by luck, but is never
+        // better.
+        let dominated = |choice: &Choice| choice.dominated_by.is_some();
+        dominated(first)
+            .cmp(&dominated(second))
+            .then(win(second).total_cmp(&win(first)))
             .then(second.mv.equity.total_cmp(&first.mv.equity))
     });
     for (index, choice) in pooled.iter_mut().enumerate() {
@@ -250,6 +255,12 @@ impl AppState {
             return false;
         };
         self.sim_base.set(Some(base));
+        // The sim it carries on is still of the plays it was of.
+        {
+            let mut sim = self.sim.write();
+            sim.named = status.named;
+            sim.added = status.added;
+        }
         dioxus::core::spawn_forever(async move {
             self.follow_analysis(handle).await;
         });
@@ -287,6 +298,7 @@ mod tests {
             utility_error: None,
             equity_error: None,
             rollouts,
+            dominated_by: None,
             plain_gap: None,
             plies: vec![PlyStat {
                 score: win / 2.0,

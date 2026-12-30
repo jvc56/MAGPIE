@@ -568,9 +568,33 @@ impl Engine {
                 event_index: at,
                 rack: opts.rack.clone().unwrap_or_default(),
                 count: opts.count,
+                after: None,
             })
             .await?;
         reply_field(&reply, "moves")
+    }
+
+    /// The `threats` once the player on turn has played `mv`, phony or
+    /// not, and that move: no threats after one that goes out. An error
+    /// when it isn't a move their rack can make.
+    pub async fn threats_after(
+        &self,
+        game: &GameRecord,
+        at: usize,
+        opts: &GenOpts,
+        mv: &str,
+    ) -> Result<(Vec<Move>, Move), EngineError> {
+        let reply = self
+            .call(Request::Threats {
+                gcg: game.gcg.clone(),
+                lexicon: game.lexicon.clone(),
+                event_index: at,
+                rack: opts.rack.clone().unwrap_or_default(),
+                count: opts.count,
+                after: Some(mv.to_string()),
+            })
+            .await?;
+        Ok((reply_field(&reply, "moves")?, reply_field(&reply, "after")?))
     }
 
     /// The moves `generate` gives, and the move typed as `typed`, phony or

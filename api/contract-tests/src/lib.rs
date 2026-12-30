@@ -6,9 +6,9 @@
 
 use magpie_client::types::{
     move_key, read_shared_link, AnalysisEvent, AnalysisRequest, BoardLayout, Bonus,
-    ChallengeParams, ChallengeRule, ChooseClock, ChooseParams, ChosenMove, EndgameParams,
-    EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams, InferenceSource,
-    LayoutInfo, MoveKind, PegParams, ShareKind, SharedLink, SimParams,
+    ChallengeParams, ChallengeRule, ChooseClock, ChooseParams, ChosenMove, Direction,
+    EndgameParams, EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams,
+    InferenceSource, LayoutInfo, Move, MoveKind, PegParams, ShareKind, SharedLink, SimParams,
 };
 use magpie_client::Engine;
 use std::future::Future;
@@ -144,6 +144,37 @@ pub async fn import_commit_and_generate(engine: &Engine) {
         .windows(2)
         .all(|pair| pair[0].score >= pair[1].score));
     assert!(threats.iter().all(|threat| threat.leave.is_empty()));
+    // After a play of the player on turn's, phony or not, they are on the
+    // board with it: some play through its T at G7. A play that isn't a move of
+    // their rack is refused.
+    let many = GenOpts {
+        rack: Some("DEIOSTU".into()),
+        count: 20000,
+    };
+    let (threats, play) = engine
+        .threats_after(&record, 1, &many, "G7 TA")
+        .await
+        .unwrap();
+    assert_eq!(play.placed_tiles(), [(6, 6, "T")]);
+    let through_it = |threat: &Move| {
+        let (Some(row), Some(col), Some(dir)) = (threat.row, threat.col, threat.dir) else {
+            return false;
+        };
+        (0..threat.tiles.len()).any(|step| {
+            let (row, col) = match dir {
+                Direction::Horizontal => (row as usize, col as usize + step),
+                Direction::Vertical => (row as usize + step, col as usize),
+            };
+            (row, col) == (6, 6) && threat.tiles[step].is_empty()
+        })
+    };
+    assert!(threats.iter().any(through_it));
+    let before = engine.threats(&record, 1, &many).await.unwrap();
+    assert!(!before.iter().any(through_it));
+    assert!(engine
+        .threats_after(&record, 1, &many, "8D XYZZY")
+        .await
+        .is_err());
 
     let update = engine
         .apply(
@@ -840,6 +871,78 @@ pub async fn phonies_are_judged(engine: &Engine, platform: &impl Platform) {
         let verdict = result.snapshot.verdict.unwrap();
         assert!(verdict.phony);
         assert_eq!(verdict.challenge, challenged, "{phony}");
+    }
+}
+
+/// Plays typed into a sim's list, one far down it and a phony, are in every
+/// snapshot of a sim that keeps them and are simmed, whichever way it picks
+/// the rest; a phony can also be among plays simmed alone. Typed plays are
+/// read while a sim runs.
+pub async fn a_sim_takes_typed_plays(engine: &Engine, platform: &impl Platform) {
+    let record = engine.new_game("CSW21", ["Me", "You"]).await.unwrap();
+    let rack = "AEINRST".to_string();
+    let opts = GenOpts {
+        rack: Some(rack.clone()),
+        count: 1,
+    };
+    let typed = |text: &'static str| engine.generate_typed(&record, 0, &opts, text);
+    let low = typed("8H AT").await.unwrap().1.unwrap();
+    let phony = typed("8D TSRNIEA").await.unwrap().1.unwrap();
+    assert!(low.phonies.is_empty() && !phony.phonies.is_empty());
+    let wanted = [low.mv.key(), phony.mv.key()];
+    let ucgis = vec![low.mv.ucgi, phony.mv.ucgi];
+    // Both named for every sim: MAGPIE keeps settings between them.
+    let on = |names: &[&str]| -> EngineOptions {
+        ["lamc", "rlamc"]
+            .map(|name| (name.to_string(), names.contains(&name).to_string()))
+            .into()
+    };
+    let sims = [
+        (on(&[]), Vec::new(), ucgis.clone()),
+        (on(&["lamc"]), Vec::new(), ucgis.clone()),
+        (on(&["lamc", "rlamc"]), Vec::new(), ucgis.clone()),
+        (on(&[]), ucgis, Vec::new()),
+    ];
+    for (options, moves, keep) in sims {
+        let shown = format!("{options:?} {moves:?} {keep:?}");
+        let request = AnalysisRequest::Sim(SimParams {
+            iterations: 200,
+            seconds: 5,
+            num_plays: 3,
+            seed: 1,
+            rack: Some(rack.clone()),
+            inference: Some(false),
+            options,
+            moves,
+            keep,
+            ..SimParams::default()
+        });
+        let handle = engine.analyze(&record, 0, &request);
+        assert!(typed("8H ET").await.unwrap().1.is_ok(), "{shown}");
+        let events = collect_until_final(platform, handle.events(), 120).await;
+        for event in &events {
+            let (snapshot, last) = match event {
+                AnalysisEvent::Snapshot(snapshot) => (snapshot, false),
+                AnalysisEvent::Finished(result) => (&result.snapshot, true),
+                _ => continue,
+            };
+            for key in &wanted {
+                let play = snapshot.plays.iter().find(|play| play.mv.key() == *key);
+                // Before it has its plays, a sim lists none.
+                assert!(
+                    play.is_some() || snapshot.plays.is_empty(),
+                    "{shown}: {event:?}"
+                );
+                assert!(
+                    !last || play.is_some_and(|play| play.rollouts > 0),
+                    "{shown}: {event:?}"
+                );
+            }
+        }
+        assert!(
+            matches!(events.last(), Some(AnalysisEvent::Finished(_))),
+            "{shown}: {events:?}"
+        );
     }
 }
 

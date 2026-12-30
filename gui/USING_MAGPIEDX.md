@@ -146,9 +146,10 @@ on cross-tables. They come newest upload first.
   word of three letters or more was played, and **Lexicon** those under one
   word list.
 - Click a game to open it (Ctrl+click: in a new tab).
-- Tick several to open each in a tab of its own, or to analyze them together
-  as in [Analyzing many games](#analyzing-many-games-desktop). Games stay
-  ticked while you search for others.
+- Select several, or **Select all**, to open each in a tab of its own, or to
+  analyze them together as in [Analyzing many
+  games](#analyzing-many-games-desktop). Games stay selected while you search
+  for others.
 
 **Tabs.** Each game has its own tab in the top bar. Ctrl+Tab and
 Ctrl+Shift+Tab move between them, and Ctrl+W closes one, asking first if
@@ -184,7 +185,9 @@ afterwards or as the game is played.
    Backspace lets go of the last, Escape of all of them, and Enter or
    Ctrl+X exchanges them. Typing `ex IUV` or `-IUV` in the move box does the same.
 4. **List or commit it.** Enter adds the play to the Moves list and
-   selects it. **Ctrl+Enter** commits it to the game. Enter on a play in
+   selects it. When the Sim tab is open with a sim, Enter selects the play in
+   the sim's list instead, or if it isn't there, adds it and starts the sim
+   again. **Ctrl+Enter** commits it to the game. Enter on a play in
    the Moves or Sim list also commits it, and Ctrl+T commits the top play.
 5. **Phonies.** A play that forms words not in the lexicon asks whether it
    was challenged off or stayed on. One that stayed is marked with `*`;
@@ -392,10 +395,11 @@ to stop, or to follow along. Stopping hands the unfinished task back.
   five plays in the Notes.
 
 When one is over, the next to start takes its place, so you see some of the
-work rather than all of it. Go back to an earlier turn and the board stays
-with that game until you return to its latest turn. × stops following;
-contributing goes on. Games in a lexicon you haven't installed can't be
-shown until you add it in **Settings ▸ Lexicons**.
+work rather than all of it. Go back to an earlier turn and the board stays with
+that game until you return to its latest turn. × or closing the tab stops
+following, and asks first whether contributing should go on. Games in a lexicon
+you haven't installed can't be shown until you add it in **Settings ▸
+Lexicons**.
 
 Your key is kept on this computer in `contribute.txt`, in the app's own
 folder, readable only by you. It isn't among the settings that **Export settings…**
@@ -517,6 +521,12 @@ nearly won or lost. The table lists the plays in that order by default.
   Simulation), is the play's blended utility, as a percentage.
 - **Order the plays by** (Settings ▸ Simulation) lists them by win % or
   equity instead. Clicking a column heading sorts by that column.
+- **#** counts the plays in the order shown.
+- **Same as 13C OoN, 1 point less**, in place of a play's results: that other
+  play has the same letters on the same squares and keeps the same leave, so
+  this one can't be worth more. The sim drops such a play after a few
+  iterations, and it stays last however the list is sorted. Click the note to
+  go to the other play.
 - **Blended utility: win % weight, spread weight and spread scale**
   (Settings ▸ Simulation) set the mix. A spread weight of 0 ranks by win %
   alone; the spread scale is the spread, in points, at which spread
@@ -534,7 +544,10 @@ nearly won or lost. The table lists the plays in that order by default.
 - **Plays:** how many of the top plays are simmed.
 - **Time limit:** in seconds, or none. With no limit, the sim stops on
   its own once it is confident which play is best, or when you stop it.
-- **Method:** how the sim works: MC, LAMC or RLAMC. See
+- **min:** the minimum number of iterations a play gets before the sim can
+  rule it out.
+- **Method:** how the sim works, MC, LAMC or RLAMC. Settings has the default
+  and the method for a small bag. See
   [Sim methods](#sim-methods-mc-lamc-and-rlamc).
 
 **More**
@@ -558,8 +571,8 @@ nearly won or lost. The table lists the plays in that order by default.
 
 ### Sim methods: MC, LAMC and RLAMC
 
-**Method**, under the Sim tab's table (and Settings ▸ Simulation ▸ Sim
-method), chooses how a sim works:
+**Method**, under the Sim tab's table, chooses how a sim works. You can change
+it whenever you like:
 
 - **MC** (Monte Carlo) is the standard sim, and the default. It sims the
   best plays by static equity, and in its rollouts each player simply makes
@@ -578,9 +591,12 @@ method), chooses how a sim works:
 RLAMC is a new, experimental feature with many inputs, whose defaults are
 tuned to try and give the best performance across a variety of positions.
 
-- **RLAMC only late in the game:** the last two choices, **MC, RLAMC** and
-  **LAMC, RLAMC**, sim with MC or LAMC until the bag has as few tiles as you
-  set, and with RLAMC from then on.
+- **Settings ▸ Simulation ▸ Sim method** sets the method for you: a
+  **Default**, and the method to change to once the bag has a number of tiles
+  or fewer (at first MC for both, and 11 tiles). RLAMC helps most with few
+  tiles in the bag. A method you choose under the table stays until the
+  settings call for a different one, as when the bag gets down to that size, or
+  until you close MAGPIEdx.
 - **Time:** RLAMC needs more time than the others to settle: in the Sim tab,
   give it a limit of a few minutes, or none. Analyze game has a longer time
   limit of its own for it.
@@ -627,6 +643,9 @@ play was a reasonable choice.
 **Threats** lists the opponent's highest-scoring plays from the tiles you
 can't see. Each threat shows on the board in the opponent's color. **Threats shown** sets how many are
 listed.
+
+With a move of yours on the board, put down or selected in another tab, the
+threats are those after that move, and the board goes on showing it.
 
 ### Pre-endgame (PEG)
 

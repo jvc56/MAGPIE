@@ -179,6 +179,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                     leave_value: choice.mv.leave_value,
                     pat: choice.mv.pat,
                     raw_equity: choice.mv.raw_equity.map(|raw| raw + f64::from(bonus)),
+                    dominated: choice.dominated_by.is_some(),
                 }
             })
             .collect();
@@ -186,6 +187,16 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     } else {
         vec![(None, (0..choices.len()).collect())]
     };
+    // Each play's place in the Moves and Sim lists as they are sorted, before
+    // the filter leaves any out: the engine's own when sorted by it.
+    let places: Vec<usize> = {
+        let mut places = vec![0; choices.len()];
+        for (place, &index) in tiers.iter().flat_map(|(_, order)| order).enumerate() {
+            places[index] = place + 1;
+        }
+        places
+    };
+    let by_rank = play_sort.read().0 == PlaySort::Rank;
     // The move lists' filter (move_filter.rs): over Moves, Sim, the PEG and
     // the endgame, its box hidden until the filter's key or the Filter chip opens it.
     let filter_tab = matches!(tab, EngineTab::Moves | EngineTab::Sim | EngineTab::Solve);
@@ -370,12 +381,13 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let rank_leads = play_columns
         .windows(2)
         .any(|pair| pair == [PlayColumn::Rank, PlayColumn::Play]);
+    let column_span = move |column: PlayColumn| match column {
+        PlayColumn::Plies => (usize::from(ply_scores) + usize::from(ply_bingos)) * ply_count,
+        _ => 1,
+    };
     let ply_span = play_columns
         .iter()
-        .map(|column| match column {
-            PlayColumn::Plies => (usize::from(ply_scores) + usize::from(ply_bingos)) * ply_count,
-            _ => 1,
-        })
+        .map(|column| column_span(*column))
         .sum::<usize>();
     let fixed_table = pre_endgame || solved || threats_tab;
     // With no rank just before it, the dot is the play's: not against
@@ -859,6 +871,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 }
             }
         }
+        if threats_tab {
+            crate::threats::ThreatsNote {}
+        }
         if tab != EngineTab::Infer && !choices.is_empty() {
             div { class: "table-scroll choices-scroll",
                 table {
@@ -1002,6 +1017,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 if played {
                                     class.push_str("played ");
                                 }
+                                if choice.dominated_by.is_some() {
+                                    class.push_str("dominated ");
+                                }
                                 if unsolved {
                                     class.push_str("unsolved");
                                 }
@@ -1011,7 +1029,27 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 let row_order = order.clone();
                                 let range_order = order.clone();
                                 let drag_order = order.clone();
-                                let rank_cell = choice.rank.map_or("—".to_string(), |rank| rank.to_string());
+                                // A play another is sure to be as good as: the sim
+                                // dropped it after a few iterations, which say
+                                // nothing, so a note stands in their place.
+                                let dominating = choice
+                                    .dominated_by
+                                    .as_ref()
+                                    .filter(|_| plain)
+                                    .and_then(|ucgi| choices.iter().position(|other| other.mv.ucgi == *ucgi));
+                                let dominated_note = dominating.map(|other| {
+                                    let twin = &choices[other].mv;
+                                    let twin_score = twin.score + (state.bonus_count(&twin.ucgi) * bonus_points) as i32;
+                                    let less = (twin_score - score).max(0);
+                                    dominated_by_text(&notation.move_text(&twin.text), less as usize)
+                                });
+                                let noted = dominating.filter(|_| choice.rollouts < LEAST_TRUSTED_ROLLOUTS);
+                                let rank_cell = match choice.rank {
+                                    None => "—".to_string(),
+                                    Some(_) if choice.dominated_by.is_some() => "—".to_string(),
+                                    Some(_) if plain && !by_rank => places[index].to_string(),
+                                    Some(rank) => rank.to_string(),
+                                };
                                 let rank = match choice.rank {
                                     _ if plain || peg_row || threats_tab || playing => None,
                                     Some(rank) if rank != index + 1 => Some(format!("#{rank}")),
@@ -1023,7 +1061,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 // beside the table's own.
                                 let cell = |column: PlayColumn| -> Element { match column {
                                     PlayColumn::Rank => rsx! {
-                                        td { class: if rank_leads || fixed_table { "num muted rank-cell lead-cell" } else { "num muted rank-cell" },
+                                        td {
+                                            class: if rank_leads || fixed_table { "num muted rank-cell lead-cell" } else { "num muted rank-cell" },
+                                            title: dominated_note.clone().unwrap_or_default(),
                                             "{rank_cell}"
                                             if played && (rank_leads || fixed_table) {
                                                 span { class: "played-dot", title: tr!("The move played"), "aria-label": tr!("Played") }
@@ -1294,8 +1334,41 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         // or an endgame line's state, and between it and the
                                         // play a dot for the move played.
                                         if !fixed_table {
-                                            for column in play_columns.iter().copied() {
-                                                Fragment { key: "{column.key()}", {cell(column)} }
+                                            for (at, column) in play_columns.iter().copied().enumerate() {
+                                                Fragment { key: "{column.key()}",
+                                                    match (noted, dominated_note.as_ref()) {
+                                                        (Some(other), Some(note)) if is_sim_result(column) => {
+                                                            // One note over the results side by side;
+                                                            // any apart from them stay empty.
+                                                            let first = play_columns.iter().position(|each| is_sim_result(*each)) == Some(at);
+                                                            let run = play_columns[at..].iter().take_while(|each| is_sim_result(**each));
+                                                            let span: usize = run.map(|each| column_span(*each)).sum();
+                                                            let after_first = at > 0 && is_sim_result(play_columns[at - 1]);
+                                                            rsx! {
+                                                                if first {
+                                                                    td { class: "dominated-note", colspan: "{span}",
+                                                                        button {
+                                                                            r#type: "button",
+                                                                            class: "link",
+                                                                            title: tr!("Go to that play. It has the same letters on the same squares and the same leave, so this one can't be worth more, and the sim dropped it."),
+                                                                            onmousedown: move |event| event.stop_propagation(),
+                                                                            onkeydown: move |event| event.stop_propagation(),
+                                                                            ondoubleclick: move |event| event.stop_propagation(),
+                                                                            onclick: move |event| {
+                                                                                event.stop_propagation();
+                                                                                step_to_play(state, other);
+                                                                            },
+                                                                            "{note}"
+                                                                        }
+                                                                    }
+                                                                } else if !after_first {
+                                                                    td { colspan: "{span}" }
+                                                                }
+                                                            }
+                                                        }
+                                                        _ => cell(column),
+                                                    }
+                                                }
                                             }
                                         } else if peg_row || threats_tab {
                                             {cell(PlayColumn::Rank)}
@@ -1682,11 +1755,48 @@ struct PlayKeys {
     leave_value: Option<f64>,
     pat: Option<f64>,
     raw_equity: Option<f64>,
+    /// Whether another play is sure to be worth at least as much.
+    dominated: bool,
+}
+
+/// The least iterations that make a dominated play's results worth showing
+/// (the engine's BAI_MIN_PROVEN_SAMPLES): it has as many when it was the move
+/// played, or was simmed on its own.
+const LEAST_TRUSTED_ROLLOUTS: u64 = 30;
+
+/// Whether a column of the Sim list is a result of the sim.
+fn is_sim_result(column: PlayColumn) -> bool {
+    matches!(
+        column,
+        PlayColumn::Equity
+            | PlayColumn::Win
+            | PlayColumn::Utility
+            | PlayColumn::Iterations
+            | PlayColumn::Plies
+    )
+}
+
+/// What a dominated play's row says of it: the play as good or better, and
+/// how much more that scores.
+fn dominated_by_text(play: &str, less: usize) -> String {
+    if less == 0 {
+        // i18n: a play in the Sim list that comes to the same as another, {play}, as "13C OoN".
+        tr!("Same as {play}, the same score", play)
+    } else {
+        // i18n: a play in the Sim list that comes to the same as another, {play}, as "13C OoN", but scores less.
+        trn!(
+            "Same as {play}, {n} point less",
+            "Same as {play}, {n} points less",
+            less,
+            play
+        )
+    }
 }
 
 /// The plays' indices in the order `column` puts them, high to low when
 /// `descending`; plays with no value for it (no rank, no win %) last, and
-/// ties in the engine's order.
+/// ties in the engine's order. Dominated plays go below all the others
+/// either way.
 fn sort_plays(keys: &[PlayKeys], column: PlaySort, descending: bool) -> Vec<usize> {
     let value = |keys: &PlayKeys| -> Option<f64> {
         match column {
@@ -1701,8 +1811,8 @@ fn sort_plays(keys: &[PlayKeys], column: PlaySort, descending: bool) -> Vec<usiz
         }
     };
     let mut order: Vec<usize> = (0..keys.len()).collect();
-    order.sort_by(
-        |&first, &second| match (value(&keys[first]), value(&keys[second])) {
+    order.sort_by(|&first, &second| {
+        let by_value = match (value(&keys[first]), value(&keys[second])) {
             (Some(left), Some(right)) => {
                 let ordering = left.total_cmp(&right);
                 if descending {
@@ -1714,8 +1824,12 @@ fn sort_plays(keys: &[PlayKeys], column: PlaySort, descending: bool) -> Vec<usiz
             (Some(_), None) => std::cmp::Ordering::Less,
             (None, Some(_)) => std::cmp::Ordering::Greater,
             (None, None) => std::cmp::Ordering::Equal,
-        },
-    );
+        };
+        keys[first]
+            .dominated
+            .cmp(&keys[second].dominated)
+            .then(by_value)
+    });
     order
 }
 
@@ -3003,6 +3117,7 @@ mod tests {
                 leave_value: None,
                 pat: None,
                 raw_equity: None,
+                dominated: false,
             },
             PlayKeys {
                 rank: Some(2),
@@ -3013,6 +3128,7 @@ mod tests {
                 leave_value: None,
                 pat: None,
                 raw_equity: None,
+                dominated: false,
             },
             PlayKeys {
                 rank: None,
@@ -3023,6 +3139,7 @@ mod tests {
                 leave_value: None,
                 pat: None,
                 raw_equity: None,
+                dominated: false,
             },
         ];
         assert_eq!(sort_plays(&keys, PlaySort::Utility, true), [2, 0, 1]);
@@ -3032,6 +3149,54 @@ mod tests {
         assert_eq!(sort_plays(&keys, PlaySort::Score, false), [0, 2, 1]);
         assert_eq!(sort_plays(&keys, PlaySort::Equity, true), [0, 1, 2]);
         assert_eq!(sort_plays(&keys, PlaySort::Win, true), [2, 0, 1]);
+    }
+
+    /// A dominated play stays below the others whatever it is sorted by, but
+    /// a play with few iterations keeps the place its results give it.
+    #[test]
+    fn dominated_plays_sort_below_the_others() {
+        use super::{sort_plays, PlayKeys, PlaySort};
+        let play = |rank: usize, win: f64, dominated: bool| PlayKeys {
+            rank: Some(rank),
+            score: win as i32,
+            equity: win,
+            win: Some(win),
+            utility: Some(win),
+            leave_value: None,
+            pat: None,
+            raw_equity: None,
+            dominated,
+        };
+        let keys = vec![
+            play(1, 93.12, false),
+            play(2, 95.22, false),
+            play(3, 75.0, true),
+            play(995, 100.0, true),
+        ];
+        for column in [
+            PlaySort::Win,
+            PlaySort::Utility,
+            PlaySort::Equity,
+            PlaySort::Score,
+        ] {
+            assert_eq!(sort_plays(&keys, column, true), [1, 0, 3, 2]);
+            assert_eq!(sort_plays(&keys, column, false), [0, 1, 2, 3]);
+        }
+        assert_eq!(sort_plays(&keys, PlaySort::Rank, false), [0, 1, 2, 3]);
+        assert_eq!(sort_plays(&keys, PlaySort::Rank, true), [1, 0, 3, 2]);
+    }
+
+    #[test]
+    fn a_dominated_play_names_the_better_one() {
+        use super::dominated_by_text;
+        assert_eq!(
+            dominated_by_text("13C OoN", 1),
+            "Same as 13C OoN, 1 point less"
+        );
+        assert_eq!(
+            dominated_by_text("G12 sOGS", 0),
+            "Same as G12 sOGS, the same score"
+        );
     }
 
     #[test]
@@ -3046,6 +3211,7 @@ mod tests {
             leave_value,
             pat,
             raw_equity: leave_value.map(|value| value + 20.0),
+            dominated: false,
         };
         // A play typed in that the engine valued without its parts (the
         // last) goes after the others, either way.

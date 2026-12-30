@@ -874,6 +874,7 @@ pub(crate) mod tests {
             utility: None,
             utility_error: None,
             rollouts: 100,
+            dominated_by: None,
             plain_gap: None,
             plies: Vec::new(),
             endgame: None,

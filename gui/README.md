@@ -430,7 +430,10 @@ then 100 from 43 tiles, or with 300 then 100 (or 100 at both) from 50
 tiles, move to it; Add a stage adds one), ranked in the # column, with the Move box and Add Move
 at its foot: Add Move, or Enter in the Move box or after putting a play on
 the board, puts the move in the list (at its rank, if the list didn't have
-it) and selects it; only Ctrl+Enter commits it. A play forming words not
+it) and selects it; only Ctrl+Enter commits it. With the Sim tab shown and a sim
+running or its results there, Enter selects the play in the sim's list instead,
+or starts the sim again with the play added to its plays, never pruned (or among
+the plays selected, in a sim of those alone). A play forming words not
 in the lexicon can be added too: a dialog names those words and asks, once for the play and
 turn, whether it was challenged off or stayed. One that stayed is a move
 like any other, marked `*`; one challenged off is listed below the pass,
@@ -442,9 +445,8 @@ counted, and Ctrl+T commits the top play: the endgame or PEG solve's, else
 the sim's, else the move list's. A candidate's score shows on the first square of its word.
 Moves' and Sim's settings are small fields under the results
 (Plies, Plays, and the time limit in seconds, 0 for none), each kept on
-Enter or when left, with Escape putting it back; Method chooses how a sim
-works: MC, LAMC, RLAMC, or MC or LAMC with RLAMC late in the game (bag ≤ 14
-at first). Clear list empties the move list until Generate (Ctrl+G) lists it
+Enter or when left, with Escape putting it back; Method chooses how a
+sim works: MC, LAMC or RLAMC. Clear list empties the move list until Generate (Ctrl+G) lists it
 again. Filter, beside More in Moves, Sim and Endgame or PEG, or Ctrl+H
 (⌃H on a Mac, where ⌘H hides the app),
 opens a box over the list, hidden until then, that keeps the plays its
@@ -670,9 +672,10 @@ sites read its files), or a GCG or CGP file's path (desktop only); a CGP pasted 
 of the window, one at a time, until closed (OK, Enter or Escape), and the
 keyboard then goes back where it was. The Settings window's RLAMC section has
 every RLAMC setting, a column per level of search; Settings ▸ Simulation ▸
-Sim method has a sim use MC, LAMC or RLAMC, or RLAMC only in the late game
-(with up to so many tiles in the bag), and the Sim tab's Method does the
-same. RLAMC turns on both the engine's `-lamc` and `-rlamc`. Analyze game
+Sim method has the default, MC, LAMC or RLAMC, and the method sims change to with
+a number of tiles or fewer in the bag (11 at first). The Sim tab's Method shows the
+one for the turn and picks another in its place, not saved, until the settings
+give a different one (Settings::sim_method_at). RLAMC turns on both the engine's `-lamc` and `-rlamc`. Analyze game
 has its own (Settings ▸ Analysis), and MAGPIE's play chooses between MC and
 LAMC by itself. [SETTINGS.md](SETTINGS.md) lists every MAGPIE setting and where the GUI
 has it.
@@ -1005,9 +1008,9 @@ read: by player and opponent (part of a name, or a player picked from the ones
 suggested), a word played (three letters or more) and lexicon, newest upload
 first, 50 at a time. To be gentle with the site it asks only when the typing
 pauses for half a second, and keeps each answer for 10 minutes. A click opens a
-game in the tab shown, Ctrl+click in a new one; ticked games, which stay ticked
-through other searches, open in tabs of their own, or go to Analyze game(s)
-there. Their GCGs come from where the Load box gets them.
+game in the tab shown, Ctrl+click in a new one; selected games, which stay
+selected through other searches (Select all takes those listed), open in tabs of
+their own, or go to Analyze game(s) there. Their GCGs come from where the Load box gets them.
 
 Game ▸ Anagram Search… (Ctrl+D) lists the words the letters typed (?
 or . a blank) spell in the game's lexicon, or another picked beside the

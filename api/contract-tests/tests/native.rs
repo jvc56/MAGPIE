@@ -147,6 +147,11 @@ fn endgame_solves() {
 }
 
 #[test]
+fn a_sim_takes_typed_plays() {
+    block_on(suite::a_sim_takes_typed_plays(&engine(), &Native));
+}
+
+#[test]
 fn review_keeps_the_played_move() {
     block_on(suite::review_keeps_the_played_move(
         &engine(),

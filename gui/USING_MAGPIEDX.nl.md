@@ -163,10 +163,10 @@ laatst geüploade staan vooraan.
   vindt de partijen waarin een woord van drie of meer letters is gelegd, en
   **Woordenlijst** die met één bepaalde woordenlijst.
 - Klik op een partij om die te openen (Ctrl+klik: in een nieuw tabblad).
-- Vink er meerdere aan om ze elk in een eigen tabblad te openen, of om ze samen
-  te analyseren zoals in [Veel partijen
-  analyseren](#veel-partijen-analyseren-desktop). Ze blijven aangevinkt terwijl
-  je naar andere zoekt.
+- Selecteer er meerdere, of **Alles selecteren**, om ze elk in een eigen
+  tabblad te openen, of om ze samen te analyseren zoals in [Veel partijen
+  analyseren](#veel-partijen-analyseren-desktop). Ze blijven geselecteerd
+  terwijl je naar andere zoekt.
 
 **Tabbladen.** Elke partij heeft een eigen tabblad in de bovenste balk.
 Ctrl+Tab en Ctrl+Shift+Tab gaan van het ene naar het andere, en Ctrl+W
@@ -207,7 +207,9 @@ wedstrijdblad of terwijl de partij gespeeld wordt.
    los, Escape allemaal, en Enter of Ctrl+X ruilt ze. Typ `ex IUV` of
    `-IUV` in het zetvak om hetzelfde te doen.
 4. **Zet hem in de lijst of leg hem.** Enter voegt de zet toe aan de lijst
-   Zetten en selecteert hem. **Ctrl+Enter** legt hem in de partij. Enter
+   Zetten en selecteert hem. Staat het tabblad Sim open met een simulatie, dan
+   selecteert Enter de zet in de lijst daarvan of, als hij er niet in staat,
+   voegt hem toe en start de simulatie opnieuw. **Ctrl+Enter** legt hem in de partij. Enter
    op een zet in de lijst Zetten of Sim legt hem ook, en Ctrl+T legt de
    beste zet.
 5. **Foutieve woorden.** Bij een zet die woorden vormt die niet in de
@@ -447,12 +449,12 @@ onafgemaakte taak teruggegeven.
 - **Openingsplankjes** tonen het plankje, dan de beste zet van MAGPIE, met de
   vijf beste zetten in de Notities.
 
-Als er een klaar is, neemt de volgende die begint de plaats in, dus je ziet
-een deel van het werk en niet alles. Ga terug naar een eerdere beurt en het
-bord blijft bij die partij tot je terugkeert naar de laatste beurt. × stopt
-het volgen; het bijdragen gaat door. Partijen in een woordenlijst die je niet
-hebt geïnstalleerd, kunnen pas getoond worden als je die toevoegt in
-**Instellingen ▸ Woordenlijsten**.
+Als er een klaar is, neemt de volgende die begint de plaats in, dus je ziet een
+deel van het werk en niet alles. Ga terug naar een eerdere beurt en het bord
+blijft bij die partij tot je terugkeert naar de laatste beurt. × of het sluiten
+van het tabblad stopt het volgen, en vraagt eerst of het bijdragen moet
+doorgaan. Partijen in een woordenlijst die je niet hebt geïnstalleerd, kunnen
+pas getoond worden als je die toevoegt in **Instellingen ▸ Woordenlijsten**.
 
 Je sleutel wordt op deze computer bewaard in `contribute.txt`, in de eigen map
 van de app, alleen door jou te lezen. Hij hoort niet bij de instellingen die
@@ -593,6 +595,12 @@ zetten standaard in die volgorde.
 - **Sorteer de zetten op** (Instellingen ▸ Simulatie) toont ze in plaats
   daarvan op winkans of waarde. Klik op een kolomkop om op die kolom te
   sorteren.
+- **#** nummert de zetten in de getoonde volgorde.
+- **Zelfde als 13C OoN, 1 punt minder** in plaats van de resultaten van een zet:
+  die andere zet legt dezelfde letters op dezelfde vakjes en houdt dezelfde rest
+  over, dus deze kan niet meer waard zijn. De simulatie laat hem na een paar
+  iteraties afvallen, en hij blijft bij elke sortering achteraan. Klik op de
+  opmerking om naar de andere zet te gaan.
 - **Gecombineerde waarde: gewicht winkans, gewicht puntenverschil en
   schaal puntenverschil** (Instellingen ▸ Simulatie) bepalen het mengsel.
   Een gewicht puntenverschil van 0 rangschikt alleen op winkans; de schaal
@@ -613,7 +621,10 @@ zetten standaard in die volgorde.
 - **Tijdslimiet:** in seconden, of geen. Zonder limiet stopt de simulatie
   vanzelf zodra hij zeker weet welke zet de beste is, of als jij hem
   stopt.
-- **Methode:** hoe de simulatie werkt: MC, LAMC of RLAMC. Zie
+- **min.:** het minste aantal iteraties dat een zet krijgt voordat de simulatie
+  hem kan uitsluiten.
+- **Methode:** hoe de simulatie werkt, MC, LAMC of RLAMC. De instellingen hebben
+  de standaardmethode en de methode voor weinig letters in het zakje. Zie
   [Simulatiemethodes](#simulatiemethodes-mc-lamc-en-rlamc).
 
 **Meer**
@@ -640,8 +651,8 @@ zetten standaard in die volgorde.
 
 ### Simulatiemethodes: MC, LAMC en RLAMC
 
-**Methode**, onder de tabel van het tabblad Sim (en Instellingen ▸ Simulatie ▸
-Simulatiemethode), kiest hoe een simulatie werkt:
+**Methode**, onder de tabel van het tabblad Sim, kiest hoe een simulatie werkt.
+Je kunt die veranderen wanneer je wilt:
 
 - **MC** (Monte Carlo) is de standaardsimulatie. Die simuleert de beste zetten
   op statische waarde, en in de rollouts legt elke speler gewoon de beste zet
@@ -661,9 +672,12 @@ RLAMC is een nieuwe, experimentele functie met veel invoerwaarden, waarvan de
 standaardwaarden zo zijn afgesteld dat ze over allerlei posities de beste
 prestaties proberen te geven.
 
-- **RLAMC alleen laat in de partij:** de laatste twee keuzes, **MC, RLAMC** en
-  **LAMC, RLAMC**, simuleren met MC of LAMC tot het zakje zo weinig letters
-  heeft als je instelt, en vanaf dan met RLAMC.
+- **Instellingen ▸ Simulatie ▸ Simulatiemethode** stelt de methode voor je in:
+  een **Standaard**, en de methode om op over te gaan zodra het zakje een bepaald
+  aantal letters of minder bevat (eerst allebei MC, en 11 letters). Met weinig
+  letters in het zakje helpt RLAMC het meest. Een methode die je onder de tabel
+  kiest, blijft tot de instellingen om een andere vragen, zoals wanneer het zakje
+  dat aantal bereikt, of tot je MAGPIEdx sluit.
 - **Tijd:** RLAMC heeft meer tijd nodig dan de andere om tot een stabiel
   resultaat te komen: geef het in het tabblad Sim een limiet van een paar
   minuten, of geen. Analyseer partij heeft er een eigen, langere tijdslimiet
@@ -714,6 +728,9 @@ hij kan hebben gehad waarvoor zijn zet een redelijke keuze was.
 kan leggen met de letters die jij niet kunt zien. Elke dreiging verschijnt
 op het bord in de kleur van de tegenstander. **Getoonde dreigingen**
 bepaalt hoeveel er getoond worden.
+
+Ligt er een zet van jou op het bord, gelegd of geselecteerd in een ander
+tabblad, dan zijn het de dreigingen na die zet, en het bord blijft hem tonen.
 
 ### Voor-eindspel
 

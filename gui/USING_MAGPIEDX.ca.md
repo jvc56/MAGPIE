@@ -169,10 +169,10 @@ surten les pujades més recentment.
   partides on s'ha jugat una paraula de tres lletres o més, i **Diccionari** les
   d'un diccionari concret.
 - Fes clic en una partida per obrir-la (Ctrl+clic: en una pestanya nova).
-- Marca'n unes quantes per obrir cadascuna en una pestanya pròpia, o per
-  analitzar-les juntes com a [Analitzar moltes
-  partides](#analitzar-moltes-partides-escriptori). Continuen marcades mentre en
-  cerques d'altres.
+- Selecciona'n unes quantes, o **Selecciona-ho tot**, per obrir cadascuna en
+  una pestanya pròpia, o per analitzar-les juntes com a [Analitzar moltes
+  partides](#analitzar-moltes-partides-escriptori). Continuen seleccionades
+  mentre en cerques d'altres.
 
 **Pestanyes.** Cada partida té la seva pròpia pestanya a la barra
 superior. Ctrl+Tab i Ctrl+Shift+Tab passen d'una a l'altra, i Ctrl+W en
@@ -213,7 +213,9 @@ d'un full d'anotació, o mentre es juga.
    anar l'última, Escape totes, i Enter o Ctrl+X les canvia. Escriure `ex IUV` o `-IUV` al quadre de jugada fa
    el mateix.
 4. **Llista-la o confirma-la.** Enter afegeix la jugada a la llista
-   Jugades i la selecciona. **Ctrl+Enter** la confirma a la partida.
+   Jugades i la selecciona. Si la pestanya Simulació és oberta amb una
+   simulació, Enter selecciona la jugada a la llista de la simulació o, si no
+   hi és, l'hi afegeix i torna a començar la simulació. **Ctrl+Enter** la confirma a la partida.
    Enter sobre una jugada de la llista Jugades o Simulació també la
    confirma, i Ctrl+T confirma la millor jugada.
 5. **Mots no vàlids.** Una jugada que forma paraules que no són al
@@ -452,9 +454,10 @@ retorna la tasca inacabada.
 
 Quan una s'acaba, la següent que comença n'ocupa el lloc, de manera que veus
 una part de la feina i no tota. Torna a un torn anterior i el tauler es queda
-amb aquella partida fins que tornis a l'últim torn. × deixa de seguir; la
-contribució continua. Les partides en un diccionari que no tens instal·lat no
-es poden mostrar fins que l'afegeixis a **Configuració ▸ Diccionaris**.
+amb aquella partida fins que tornis a l'últim torn. × o tancar la pestanya
+deixa de seguir, i abans et pregunta si la contribució ha de continuar. Les
+partides en un diccionari que no tens instal·lat no es poden mostrar fins que
+l'afegeixis a **Configuració ▸ Diccionaris**.
 
 La teva clau es guarda en aquest ordinador a `contribute.txt`, a la carpeta
 pròpia de l'aplicació, i només la pots llegir tu. No és entre la configuració
@@ -597,6 +600,12 @@ la taula llista les jugades en aquest ordre.
 - **Ordena les jugades per** (Configuració ▸ Simulació) les llista per %
   de victòria o per valoració. Fer clic a la capçalera d'una columna
   ordena per aquella columna.
+- **#** numera les jugades en l'ordre mostrat.
+- **Igual que 13C OoN, 1 punt menys**, en lloc dels resultats d'una jugada:
+  l'altra jugada posa les mateixes lletres a les mateixes caselles i deixa les
+  mateixes fitxes al faristol, o sigui que aquesta no pot valer més. La
+  simulació la descarta després d'unes quantes iteracions, i es queda al final
+  sigui quin sigui l'ordre. Fes clic a la nota per anar a l'altra jugada.
 - **Utilitat combinada: pes del % de victòria, pes de la diferència i
   escala de la diferència** (Configuració ▸ Simulació) defineixen la
   barreja. Un pes de la diferència de 0 ordena només pel % de victòria;
@@ -618,8 +627,11 @@ la taula llista les jugades en aquest ordre.
 - **Límit de temps:** en segons, o cap. Sense límit, la simulació s'atura
   tota sola quan està segura de quina és la millor jugada, o quan
   l'atures.
-- **Mètode:** com funciona la simulació: MC, LAMC o RLAMC. Consulta [Mètodes
-  de simulació](#mètodes-de-simulació-mc-lamc-i-rlamc).
+- **mín.:** el mínim d'iteracions que té una jugada abans que la simulació la
+  pugui descartar.
+- **Mètode:** com funciona la simulació, MC, LAMC o RLAMC. La configuració té el
+  mètode per defecte i el mètode per a quan queden poques fitxes al sac. Consulta
+  [Mètodes de simulació](#mètodes-de-simulació-mc-lamc-i-rlamc).
 
 **Més**
 
@@ -645,8 +657,8 @@ la taula llista les jugades en aquest ordre.
 
 ### Mètodes de simulació: MC, LAMC i RLAMC
 
-**Mètode**, sota la taula de la pestanya Simulació (i Configuració ▸
-Simulació ▸ Mètode de simulació), tria com funciona una simulació:
+**Mètode**, sota la taula de la pestanya Simulació, tria com funciona una
+simulació. El pots canviar quan vulguis:
 
 - **MC** (Monte Carlo) és la simulació estàndard, i la que hi ha per defecte.
   Simula les millors jugades per valoració estàtica, i a les seves partides
@@ -669,9 +681,12 @@ RLAMC és una funció nova i experimental amb molts paràmetres, els valors per
 defecte dels quals estan ajustats per intentar donar el millor rendiment en
 una varietat de posicions.
 
-- **RLAMC només cap al final de la partida:** les dues últimes opcions, **MC,
-  RLAMC** i **LAMC, RLAMC**, simulen amb MC o LAMC fins que el sac té tan
-  poques fitxes com indiquis, i amb RLAMC a partir d'aleshores.
+- **Configuració ▸ Simulació ▸ Mètode de simulació** posa el mètode per tu: un
+  mètode **Per defecte**, i el mètode al qual es passa quan al sac hi ha un cert
+  nombre de fitxes o menys (d'entrada MC tots dos, i 11 fitxes). RLAMC ajuda més
+  amb poques fitxes al sac. Un mètode que triïs sota la taula es manté fins que
+  la configuració en demana un altre, com quan el sac arriba a aquest nombre, o
+  fins que tanques MAGPIEdx.
 - **Temps:** RLAMC necessita més temps que els altres per estabilitzar-se: a la
   pestanya Simulació, dona-li un límit d'uns quants minuts, o cap. L'anàlisi de
   la partida té per a ell un límit de temps propi més llarg.
@@ -723,6 +738,10 @@ tenir per als quals la seva jugada era una elecció raonable.
 fitxes que no veus. Cada amenaça es mostra al tauler amb el color del
 contrincant. **Amenaces visibles** defineix quantes se'n
 llisten.
+
+Amb una jugada teva al tauler, posada o seleccionada en una altra pestanya,
+les amenaces són les de després d'aquesta jugada, i el tauler la continua
+mostrant.
 
 ### Prefinal (pestanya Prefinal)
 

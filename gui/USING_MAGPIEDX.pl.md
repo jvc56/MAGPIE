@@ -161,9 +161,10 @@ cross-tables. Ostatnio przesłane są na początku.
   których ułożono słowo o co najmniej trzech literach, a **Słownik** partie z
   danym słownikiem.
 - Kliknij partię, aby ją otworzyć (Ctrl+kliknięcie: w nowej karcie).
-- Zaznacz kilka, aby otworzyć każdą w osobnej karcie albo analizować je razem,
-  jak w [Analizowanie wielu partii](#analizowanie-wielu-partii-na-komputerze).
-  Pozostają zaznaczone, gdy szukasz innych.
+- Zaznacz kilka lub **Zaznacz wszystkie**, aby otworzyć każdą w osobnej karcie
+  albo analizować je razem, jak w [Analizowanie wielu
+  partii](#analizowanie-wielu-partii-na-komputerze). Pozostają zaznaczone, gdy
+  szukasz innych.
 
 **Karty.** Każda partia ma własną kartę na górnym pasku. Ctrl+Tab i
 Ctrl+Shift+Tab przełączają między nimi, a Ctrl+W zamyka kartę, najpierw
@@ -200,7 +201,9 @@ partii, czy na bieżąco w trakcie gry.
    nimi. Backspace zwalnia ostatnią, Escape wszystkie, a Enter lub Ctrl+X
    je wymienia. Wpisanie `ex IUV` lub `-IUV` w polu ruchu robi to samo.
 4. **Dodaj go do listy lub zatwierdź.** Enter dodaje ruch do listy Ruchy
-   i go zaznacza. **Ctrl+Enter** zatwierdza go w partii. Enter na ruchu z
+   i go zaznacza. Gdy otwarta jest karta Symulacja z symulacją, Enter zaznacza
+   ruch na jej liście, a jeśli go tam nie ma, dodaje go i uruchamia symulację od
+   nowa. **Ctrl+Enter** zatwierdza go w partii. Enter na ruchu z
    listy Ruchy lub Symulacja również go zatwierdza, a Ctrl+T zatwierdza
    najlepszy ruch.
 5. **Kity.** Ruch tworzący słowa spoza słownika wywołuje pytanie, czy
@@ -428,9 +431,10 @@ obserwować. Zatrzymanie zwraca niedokończone zadanie.
 
 Gdy coś się skończy, jego miejsce zajmuje następna rozpoczynana praca, więc
 widać część pracy, a nie całość. Wróć do wcześniejszej kolejki, a plansza
-zostanie przy tej partii, dopóki nie wrócisz do jej ostatniej kolejki. ×
-kończy obserwowanie; praca trwa dalej. Partii w słowniku, którego nie masz,
-nie można pokazać, dopóki nie dodasz go w **Ustawienia ▸ Słowniki**.
+zostanie przy tej partii, dopóki nie wrócisz do jej ostatniej kolejki. × lub
+zamknięcie karty kończy obserwowanie, a wcześniej pyta, czy praca ma trwać
+dalej. Partii w słowniku, którego nie masz, nie można pokazać, dopóki nie
+dodasz go w **Ustawienia ▸ Słowniki**.
 
 Twój klucz jest przechowywany na tym komputerze w pliku `contribute.txt`, we
 własnym folderze aplikacji, i tylko Ty możesz go odczytać. Nie ma go wśród
@@ -566,6 +570,12 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 - **Sortuj ruchy według** (Ustawienia ▸ Symulacja) wyświetla je zamiast
   tego według szansy na wygraną lub oceny. Kliknięcie nagłówka kolumny
   sortuje według tej kolumny.
+- **#** numeruje ruchy w pokazanej kolejności.
+- **To samo co 13C OoN, 1 punkt mniej** zamiast wyników ruchu: tamten ruch
+  kładzie te same litery na tych samych polach i zostawia te same płytki, więc
+  ten nie może być wart więcej. Symulacja odrzuca go po kilku iteracjach, a on
+  zostaje na końcu przy każdym sortowaniu. Kliknij uwagę, aby przejść do
+  tamtego ruchu.
 - **Użyteczność łączna: waga szansy na wygraną, waga różnicy punktów i
   skala różnicy punktów** (Ustawienia ▸ Symulacja) ustalają proporcje.
   Waga różnicy punktów równa 0 szereguje tylko według szansy na wygraną;
@@ -586,7 +596,10 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 - **Limit czasu:** w sekundach lub brak. Bez limitu symulacja zatrzymuje
   się sama, gdy jest pewna, który ruch jest najlepszy, albo gdy ją
   zatrzymasz.
-- **Metoda:** jak działa symulacja: MC, LAMC lub RLAMC. Zobacz [Metody
+- **min.:** najmniejsza liczba iteracji, jaką dostaje ruch, zanim symulacja może
+  go wykluczyć.
+- **Metoda:** jak działa symulacja, MC, LAMC lub RLAMC. Ustawienia zawierają
+  metodę domyślną i metodę dla małej liczby płytek w worku. Zobacz [Metody
   symulacji](#metody-symulacji-mc-lamc-i-rlamc).
 
 **Więcej**
@@ -612,8 +625,8 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 
 ### Metody symulacji: MC, LAMC i RLAMC
 
-**Metoda** pod tabelą na karcie Symulacja (oraz Ustawienia ▸ Symulacja ▸
-Metoda symulacji) wybiera, jak działa symulacja:
+**Metoda** pod tabelą na karcie Symulacja wybiera, jak działa symulacja. Możesz
+ją zmienić w każdej chwili:
 
 - **MC** (Monte Carlo) to zwykła symulacja, używana domyślnie. Symuluje
   najlepsze ruchy według oceny statycznej, a w jej rozegraniach każdy gracz po
@@ -634,9 +647,12 @@ RLAMC to nowa, eksperymentalna funkcja z wieloma parametrami, których wartości
 domyślne dobrano tak, aby dawały jak najlepsze wyniki w różnorodnych
 pozycjach.
 
-- **RLAMC tylko pod koniec partii:** dwie ostatnie możliwości, **MC, RLAMC** i
-  **LAMC, RLAMC**, symulują metodą MC lub LAMC, dopóki w worku nie zostanie
-  najwyżej tyle płytek, ile ustawisz, a od tej chwili metodą RLAMC.
+- **Ustawienia ▸ Symulacja ▸ Metoda symulacji** ustawiają metodę za ciebie:
+  metodę **Domyślną** oraz metodę, na którą symulacje przechodzą, gdy w worku jest
+  określona liczba płytek lub mniej (początkowo obie MC, przy 11 płytkach). RLAMC
+  pomaga najbardziej przy małej liczbie płytek w worku. Metoda wybrana pod tabelą
+  pozostaje, dopóki ustawienia nie wskażą innej, na przykład gdy worek opróżni się
+  do tej liczby, albo do zamknięcia MAGPIEdx.
 - **Czas:** RLAMC potrzebuje więcej czasu niż pozostałe, aby wyniki się
   ustabilizowały: na karcie Symulacja daj mu limit kilku minut albo żaden.
   „Analizuj partię” ma dla niego własny, dłuższy limit czasu.
@@ -686,6 +702,9 @@ mieć, dla którego jego ruch był rozsądnym wyborem.
 których nie widzisz. Każde zagrożenie jest pokazywane na planszy w
 kolorze przeciwnika. **Wyświetlane zagrożenia** ustala, ile ich jest
 wyświetlanych.
+
+Gdy na planszy jest twój ruch, ułożony lub wybrany w innej karcie, są to
+zagrożenia po tym ruchu, a plansza nadal go pokazuje.
 
 ### Przedkońcówka
 

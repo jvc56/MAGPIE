@@ -250,6 +250,26 @@ static void test_engine_requests(MagpieEngine *engine) {
     log_fatal("unexpected threats: %s", moves);
   }
   free(moves);
+  // The threats after a play of the player on turn's, on the board with it.
+  char *after =
+      request_with_game("{\"id\":19,\"type\":\"threats\",\"lexicon\":\"CSW21\","
+                        "\"eventIndex\":1,\"rack\":\"QUIZ?ED\",\"count\":100,"
+                        "\"move\":\"G7 ZA\"",
+                        "}");
+  moves = engine_request(engine, after);
+  if (!has_substring(moves, "\"after\":{") ||
+      !has_substring(moves, "\"type\":\"place\"")) {
+    log_fatal("unexpected threats after a play: %s", moves);
+  }
+  free(moves);
+  free(after);
+  char *not_a_move =
+      request_with_game("{\"id\":20,\"type\":\"threats\",\"lexicon\":\"CSW21\","
+                        "\"eventIndex\":1,\"rack\":\"QUIZ?ED\",\"count\":3,"
+                        "\"move\":\"8D XYZZY\"",
+                        "}");
+  assert_reply_has(engine, not_a_move, "\"error\":");
+  free(not_a_move);
   char *no_rack = request_with_game(
       "{\"id\":11,\"type\":\"generate\",\"lexicon\":\"CSW21\","
       "\"eventIndex\":1,\"rack\":\"\"",
@@ -2162,6 +2182,72 @@ static void test_engine_import_lexicon(void) {
   free(directory);
 }
 
+// Sims the two ways to play OON at 13C with a blank for an O, neither of which
+// can be crossed there, and returns the finished event. OoN scores 22 and oON
+// 21, before any adjustments.
+static char *sim_blank_oons(MagpieEngine *engine, const char *adjustments) {
+  const char *gcg =
+      "#character-encoding UTF-8\n#player1 A A\n#player2 B B\n"
+      ">A: JOWERND - +0 0\n>B: YUSIIRA -IUY +0 0\n"
+      ">A: JOWERND 8D JOWED +48 48\n>B: ASPIRE? H1 dISPREA. +89 89\n"
+      ">A: AEFRNGY 2C AREFY.NG +77 125\n>B: VAPRAXY D1 X.AY +44 133\n"
+      ">A: DDEEMNO 9C DOMED +36 161\n>B: APRVESS B2 RAV +44 177\n"
+      ">A: HEBINRV 7E VEN. +27 188\n>B: EPSSOII 10B PIES +34 211\n"
+      ">A: ABHIQTR 11A QAT +20 208\n>B: FOISTTU A11 .UOIF +54 265\n"
+      ">A: HEABLIR 3B .H. +22 230\n>B: TWITITS 12C TWIT +19 284\n"
+      ">A: ABEILRC E4 AB +13 243\n>B: CULRITS 15A .RUICT +12 296\n"
+      ">A: CEILRNT 4H .ENCIL +20 263\n>B: LGSNNL? L3 N.LL +4 300\n"
+      ">A: AEIIUTR M2 TE.IA +18 281\n";
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_formatted_string(
+      sb,
+      "{\"id\":46,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":19,\"rack\":\"GINOOS?\",\"plies\":2,\"numPlays\":2,"
+      "\"iterations\":200,\"seed\":7,\"moves\":[\"13C oON\",\"13C OoN\"]%s,"
+      "\"gcg\":",
+      adjustments);
+  string_builder_add_json_string(sb, gcg);
+  string_builder_add_char(sb, '}');
+  char *analyze = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, analyze, "{\"id\":46,\"started\":true}");
+  free(analyze);
+  bool saw_snapshot = false;
+  return poll_until_finished(engine, &saw_snapshot);
+}
+
+// A sim says which play makes another not worth simming, by what each scores
+// with its challenge bonus.
+static void test_engine_sim_dominated(MagpieEngine *engine) {
+  char *finished = sim_blank_oons(engine, "");
+  char *best = json_string_after(finished, "\"ucgi\":\"");
+  char *dominating = json_string_after(finished, "\"dominatedBy\":\"");
+  assert_strings_equal(dominating, best);
+  assert(has_substring(finished, "\"move\":\"13C OoN\""));
+  assert(json_number_after(finished, "\"score\":") == 22);
+  free(dominating);
+  free(best);
+  free(finished);
+
+  const char *oon_bonus =
+      ",\"adjustments\":[{\"move\":\"13C oON\",\"bonus\":5}]";
+  finished = sim_blank_oons(engine, oon_bonus);
+  best = json_string_after(finished, "\"ucgi\":\"");
+  dominating = json_string_after(finished, "\"dominatedBy\":\"");
+  assert_strings_equal(dominating, best);
+  assert(json_number_after(finished, "\"score\":") == 21);
+  free(dominating);
+  free(best);
+  free(finished);
+
+  // Challenged off, it is a pass.
+  const char *off =
+      ",\"adjustments\":[{\"move\":\"13C OoN\",\"challengedOff\":true}]";
+  finished = sim_blank_oons(engine, off);
+  assert(has_substring(finished, "\"winPct\":"));
+  assert(!has_substring(finished, "\"dominatedBy\":"));
+  free(finished);
+}
+
 void test_engine_dispatch(void) {
   MagpieEngine *engine = magpie_engine_create(DEFAULT_TEST_DATA_PATH);
   // NOLINTNEXTLINE(misc-redundant-expression)
@@ -2173,6 +2259,7 @@ void test_engine_dispatch(void) {
     test_engine_sim_lists_plays_while_inferring(engine);
     test_engine_opponent_rack(engine);
     test_engine_sim_adjustments(engine);
+    test_engine_sim_dominated(engine);
     test_engine_endgame(engine);
     test_engine_peg(engine);
     test_engine_peg_partial_opponent_rack(engine);

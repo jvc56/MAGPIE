@@ -152,8 +152,14 @@ void sim_results_increment_iteration_count(SimResults *sim_results);
 void sim_results_add_iteration_count(SimResults *sim_results, uint64_t count);
 SimmedPlay *sim_results_get_simmed_play(const SimResults *sim_results,
                                         int index);
+// The play worth at least as much as this one, itself not dominated, or NULL if
+// this one is not dominated.
+const SimmedPlay *
+sim_results_get_dominating_play(const SimResults *sim_results,
+                                const SimmedPlay *simmed_play);
 void sim_results_set_play_is_dominated(const SimResults *sim_results,
-                                       int play_index);
+                                       int play_index,
+                                       int dominating_play_index);
 void sim_results_set_play_is_close_to_best(const SimResults *sim_results,
                                            int play_index,
                                            bool is_close_to_best);

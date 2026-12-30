@@ -31,6 +31,11 @@
 // The largest standard deviation that values between 0 and 1 can have.
 #define SIM_RESULTS_MAX_WIN_PCT_STDEV 0.5
 
+enum {
+  // The dominating play index of a play that no other play dominates.
+  SIM_RESULTS_NOT_DOMINATED = -1,
+};
+
 typedef struct PlyInfo {
   Stat *score_stat;
   Stat *bingo_stat;
@@ -115,9 +120,10 @@ struct SimmedPlay {
   ExactMean exact_win_pct;
   ExactMean exact_utility;
   uint64_t similarity_key;
-  // Whether another play of the sim is worth at least as much whatever happens
-  // (see rvs_is_dominated_by), so that this one is never the best.
-  bool is_dominated;
+  // The index of another play of the sim that is worth at least as much
+  // whatever happens (see rvs_is_dominated_by), so that this one is never the
+  // best, or SIM_RESULTS_NOT_DOMINATED.
+  int dominating_play_index;
   // Whether the sim stopped having ruled this play out for being similar to
   // its best play and no better by more than its margin.
   bool is_close_to_best;
@@ -212,7 +218,7 @@ SimmedPlay *simmed_play_create(const MoveList *move_list, int num_plies,
     ply_info_init(&simmed_play->ply_infos[j], use_heat_map);
   }
   simmed_play->similarity_key = 0;
-  simmed_play->is_dominated = false;
+  simmed_play->dominating_play_index = SIM_RESULTS_NOT_DOMINATED;
   simmed_play->is_close_to_best = false;
   simmed_play->play_index_by_sort_type = i;
   simmed_play->cutoff = cutoff;
@@ -249,7 +255,7 @@ SimmedPlay *simmed_play_reset(SimmedPlay *simmed_play,
     simmed_play->num_alloc_plies = new_num_plies;
   }
   simmed_play->similarity_key = 0;
-  simmed_play->is_dominated = false;
+  simmed_play->dominating_play_index = SIM_RESULTS_NOT_DOMINATED;
   simmed_play->is_close_to_best = false;
   simmed_play->play_index_by_sort_type = i;
   simmed_play->cutoff = cutoff;
@@ -349,7 +355,7 @@ void simmed_play_copy(SimmedPlay *dst, const SimmedPlay *src,
   dst->exact_utility = src->exact_utility;
   dst->num_rollouts = src->num_rollouts;
   dst->similarity_key = src->similarity_key;
-  dst->is_dominated = src->is_dominated;
+  dst->dominating_play_index = src->dominating_play_index;
   dst->is_close_to_best = src->is_close_to_best;
   dst->play_index_by_sort_type = src->play_index_by_sort_type;
   dst->score_bonus = src->score_bonus;
@@ -382,7 +388,7 @@ static SimmedPlay *simmed_play_duplicate(const SimmedPlay *src) {
   dst->exact_utility = src->exact_utility;
   dst->num_rollouts = src->num_rollouts;
   dst->similarity_key = src->similarity_key;
-  dst->is_dominated = src->is_dominated;
+  dst->dominating_play_index = src->dominating_play_index;
   dst->is_close_to_best = src->is_close_to_best;
   dst->play_index_by_sort_type = src->play_index_by_sort_type;
   dst->score_bonus = src->score_bonus;
@@ -1024,8 +1030,9 @@ int compare_simmed_plays(const void *a, const void *b) {
   const SimmedPlay *play_b = *(SimmedPlay *const *)b;
 
   // A dominated play can have the better mean by luck, but is never better.
-  if (play_a->is_dominated != play_b->is_dominated) {
-    return play_a->is_dominated ? 1 : -1;
+  const bool is_a_dominated = simmed_play_get_is_dominated(play_a);
+  if (is_a_dominated != simmed_play_get_is_dominated(play_b)) {
+    return is_a_dominated ? 1 : -1;
   }
 
   // With a nonzero spread weight, BAI selects the arm with the highest mean
@@ -1088,15 +1095,28 @@ double simmed_play_get_win_pct_sem(const SimmedPlay *simmed_play) {
 }
 
 bool simmed_play_get_is_dominated(const SimmedPlay *simmed_play) {
-  return simmed_play->is_dominated;
+  return simmed_play->dominating_play_index != SIM_RESULTS_NOT_DOMINATED;
+}
+
+const SimmedPlay *
+sim_results_get_dominating_play(const SimResults *sim_results,
+                                const SimmedPlay *simmed_play) {
+  const SimmedPlay *dominating_play = NULL;
+  int play_index = simmed_play->dominating_play_index;
+  while (play_index != SIM_RESULTS_NOT_DOMINATED) {
+    dominating_play = sim_results_get_simmed_play(sim_results, play_index);
+    play_index = dominating_play->dominating_play_index;
+  }
+  return dominating_play;
 }
 
 void sim_results_set_play_is_dominated(const SimResults *sim_results,
-                                       const int play_index) {
+                                       const int play_index,
+                                       const int dominating_play_index) {
   SimmedPlay *simmed_play =
       sim_results_get_simmed_play(sim_results, play_index);
   cpthread_mutex_lock(&simmed_play->mutex);
-  simmed_play->is_dominated = true;
+  simmed_play->dominating_play_index = dominating_play_index;
   cpthread_mutex_unlock(&simmed_play->mutex);
 }
 

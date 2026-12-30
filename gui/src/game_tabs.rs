@@ -781,6 +781,12 @@ impl AppState {
             self.note(tr!("Wait for the tab's game to load before closing it."));
             return;
         }
+        // The tab a contribution is followed in: whether it goes on.
+        if id == live && self.follows_running_contribution() {
+            self.dialog
+                .set(Some(crate::state::Dialog::StopFollowing(Some(id))));
+            return;
+        }
         let unsaved = if id == live {
             self.unsaved()
         } else {

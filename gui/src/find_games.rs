@@ -1,6 +1,6 @@
 //! Game ▸ Find a cross-tables game…: cross-tables' annotated games, by up
 //! to two players, a word played and a lexicon, newest upload first. One
-//! clicked opens; several ticked open in tabs, or go on to Analyze games.
+//! clicked opens; several selected open in tabs, or go on to Analyze games.
 //! Everything is read from cross-tables' API (https://api.cross-tables.com),
 //! which any site's page may read, so the browser finds games as the desktop
 //! does. The API asks to be spared, so a search waits for the typing to
@@ -44,7 +44,7 @@ pub struct PlayerPick {
     pub id: Option<u64>,
 }
 
-/// The window's search, and the games ticked in it, kept for the next time
+/// The window's search, and the games selected in it, kept for the next time
 /// it opens.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FindGames {
@@ -52,7 +52,7 @@ pub struct FindGames {
     pub words: String,
     /// Empty for any.
     pub lexicon: String,
-    pub ticked: Vec<FoundGame>,
+    pub selected: Vec<FoundGame>,
 }
 
 /// An annotated game, as cross-tables lists it.
@@ -67,6 +67,18 @@ pub struct FoundGame {
     /// The bingos, as cross-tables writes them: tiles played through in
     /// parentheses, blanks in lower case.
     pub bingos: String,
+}
+
+impl FindGames {
+    /// Selects every game of `listed`, besides those selected already, which
+    /// may be from other searches.
+    fn select_all(&mut self, listed: &[FoundGame]) {
+        for game in listed {
+            if !self.selected.iter().any(|each| each.id == game.id) {
+                self.selected.push(game.clone());
+            }
+        }
+    }
 }
 
 impl FoundGame {
@@ -454,18 +466,22 @@ pub fn FindGamesDialog() -> Element {
                 )));
                 return;
             }
-            find.write().ticked.clear();
+            find.write().selected.clear();
             state.open_found_games(files, failed, new_tab, analyze);
         });
     };
 
     let current = find.read().clone();
     let found = results.read().clone();
-    let ticked = current.ticked.clone();
-    let count = ticked.len();
+    let selected = current.selected.clone();
+    let count = selected.len();
+    let some_unselected = found
+        .games
+        .iter()
+        .any(|game| !selected.iter().any(|each| each.id == game.id));
     let busy = opening.read().is_some() || *state.busy.read();
     let error = gcg_error.read().clone();
-    // i18n: buttons under the games ticked: {n} is how many.
+    // i18n: buttons under the games selected: {n} is how many.
     let (analyze_label, open_label) = if count == 1 {
         (
             trc!("verb", "Analyze…").to_string(),
@@ -484,9 +500,9 @@ pub fn FindGamesDialog() -> Element {
             tr!("Downloading game {n} of {total}…", n, total)
         }
     } else if count > 0 {
-        trn!("{n} game ticked", "{n} games ticked", count)
+        trn!("{n} game selected", "{n} games selected", count)
     } else {
-        tr!("Click a game to open it, or tick several to open or analyze together.").to_string()
+        tr!("Click a game to open it, or select several to open or analyze together.").to_string()
     };
     rsx! {
         h2 { if state.game_tabs.read().dialog_new_tab { {tr!("Find a cross-tables game for a new tab")} } else { {tr!("Find a cross-tables game")} } }
@@ -530,7 +546,7 @@ pub fn FindGamesDialog() -> Element {
                 table { class: "find-table",
                     thead {
                         tr {
-                            th { class: "find-tick", span { class: "visually-hidden", {tr!("Ticked")} } }
+                            th { class: "find-tick", span { class: "visually-hidden", {tr!("Selected")} } }
                             th { class: "find-players", {tr!("Players")} }
                             th { class: "find-event", {tr!("Event")} }
                             th { class: "find-date", {tr!("Date")} }
@@ -541,7 +557,7 @@ pub fn FindGamesDialog() -> Element {
                     tbody {
                         for game in found.games.iter().cloned() {
                             {
-                                let on = ticked.iter().any(|each| each.id == game.id);
+                                let on = selected.iter().any(|each| each.id == game.id);
                                 let title = game.title();
                                 let details = game.details();
                                 let clicked = game.clone();
@@ -555,12 +571,12 @@ pub fn FindGamesDialog() -> Element {
                                                     checked: on,
                                                     disabled: busy,
                                                     // i18n: a checkbox: {game} is its players, "Ann – Bo".
-                                                    "aria-label": tr!("Tick {game}", game = title),
+                                                    "aria-label": tr!("Select {game}", game = title),
                                                     onchange: move |event| {
                                                         let mut find = find.write();
-                                                        find.ticked.retain(|each| each.id != toggled.id);
+                                                        find.selected.retain(|each| each.id != toggled.id);
                                                         if event.checked() {
-                                                            find.ticked.push(toggled.clone());
+                                                            find.selected.push(toggled.clone());
                                                         }
                                                     },
                                                 }
@@ -627,13 +643,23 @@ pub fn FindGamesDialog() -> Element {
         div { class: "actions find-actions",
             p { class: "muted small find-status", role: "status",
                 "{status}"
+                if some_unselected && !busy {
+                    " "
+                    button {
+                        r#type: "button",
+                        class: "link",
+                        title: tr!("Select every game listed above"),
+                        onclick: move |_| find.write().select_all(&results.peek().games),
+                        {tr!("Select all")}
+                    }
+                }
                 if count > 0 && !busy {
                     " "
                     button {
                         r#type: "button",
                         class: "link",
-                        onclick: move |_| find.write().ticked.clear(),
-                        {tr!("Untick all")}
+                        onclick: move |_| find.write().selected.clear(),
+                        {tr!("Deselect all")}
                     }
                 }
             }
@@ -644,9 +670,9 @@ pub fn FindGamesDialog() -> Element {
                         r#type: "button",
                         disabled: busy,
                         onclick: move |_| {
-                            let ticked = find.peek().ticked.clone();
+                            let selected = find.peek().selected.clone();
                             let mut open = open;
-                            open(ticked, false, true);
+                            open(selected, false, true);
                         },
                         "{analyze_label}"
                     }
@@ -655,9 +681,9 @@ pub fn FindGamesDialog() -> Element {
                             r#type: "button",
                             disabled: busy,
                             onclick: move |_| {
-                                let ticked = find.peek().ticked.clone();
+                                let selected = find.peek().selected.clone();
                                 let mut open = open;
-                                open(ticked, true, false);
+                                open(selected, true, false);
                             },
                             {tr!("Open in new tab")}
                         }
@@ -667,9 +693,9 @@ pub fn FindGamesDialog() -> Element {
                         class: "primary",
                         disabled: busy,
                         onclick: move |_| {
-                            let ticked = find.peek().ticked.clone();
+                            let selected = find.peek().selected.clone();
                             let mut open = open;
-                            open(ticked, false, false);
+                            open(selected, false, false);
                         },
                         "{open_label}"
                     }
@@ -825,6 +851,21 @@ fn PlayerField(seat: usize, label: &'static str, hint: &'static str) -> Element 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn select_all_adds_the_games_listed_to_those_selected() {
+        let game = |id| FoundGame {
+            id,
+            ..Default::default()
+        };
+        let mut find = FindGames {
+            selected: vec![game(9), game(2)],
+            ..Default::default()
+        };
+        find.select_all(&[game(1), game(2), game(3)]);
+        let ids: Vec<u64> = find.selected.iter().map(|each| each.id).collect();
+        assert_eq!(ids, [9, 2, 1, 3]);
+    }
 
     #[test]
     fn a_search_asks_for_what_was_filled_in() {

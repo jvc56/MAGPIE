@@ -760,6 +760,11 @@ pub struct SimPlay {
     #[serde(default)]
     pub utility_error: Option<f64>,
     pub rollouts: u64,
+    /// The `ucgi` of another play that is worth at least as much whatever
+    /// happens (the same letters on the same squares with the same tiles),
+    /// so that the sim hardly simmed this one.
+    #[serde(default)]
+    pub dominated_by: Option<String>,
     /// How far it is behind the best play by plain static equity (score and
     /// leave, without PAT or dynamic leave adjustments), in points: given
     /// once the sim finishes.

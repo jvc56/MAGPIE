@@ -123,6 +123,8 @@ pub fn mix(first: &str, second: &str, share: f64) -> String {
 pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
     let look = &picture.look;
     let palette = if look.light { &LIGHT } else { &DARK };
+    let tile_family = look.tile_font.families().unwrap_or(TILE_FAMILY);
+    let value_family = look.tile_font.families().unwrap_or(VALUE_FAMILY);
     let position = &picture.position;
     let dim = position.dim().max(1);
     let layout = &picture.layout;
@@ -381,7 +383,7 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
             }
             let _ = write!(
                 svg,
-                r##"<text x="{}" y="{}" text-anchor="middle" font-family="{TILE_FAMILY}, {FONT_FAMILY}" font-size="{letter_size}" font-weight="800" fill="{letter_color}">{}</text>"##,
+                r##"<text x="{}" y="{}" text-anchor="middle" font-family="{tile_family}, {FONT_FAMILY}" font-size="{letter_size}" font-weight="800" fill="{letter_color}">{}</text>"##,
                 square / 2.0,
                 middle + BASELINE_BELOW_MIDDLE * letter_size,
                 escaped(&letter)
@@ -396,7 +398,7 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
                 let foot = if marked(TileOwner::Strip) { 5.0 } else { 3.0 };
                 let _ = write!(
                     svg,
-                    r##"<text x="{}" y="{}" text-anchor="end" font-family="{VALUE_FAMILY}, {FONT_FAMILY}" font-size="{value_size}" font-weight="600" fill="{tile_value}">{score}</text>"##,
+                    r##"<text x="{}" y="{}" text-anchor="end" font-family="{value_family}, {FONT_FAMILY}" font-size="{value_size}" font-weight="600" fill="{tile_value}">{score}</text>"##,
                     square - right,
                     square - foot - BASELINE_ABOVE_FOOT * value_size
                 );

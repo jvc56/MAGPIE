@@ -3,9 +3,11 @@
 //! the window at the tab's section. gui/SETTINGS.md lists every MAGPIE
 //! setting and where the GUI has it.
 
-use crate::appearance::{BlankMark, ColorSlot, PremiumStyle, TileStyle, UnseenFont, UnseenView};
+use crate::appearance::{
+    BlankMark, ColorSlot, PremiumStyle, TileFont, TileStyle, UnseenFont, UnseenView,
+};
 use crate::definitions::ShowDefinitions;
-use crate::game_analysis::SimPlan;
+use crate::game_analysis::{SimMethod, SimPlan};
 use crate::layout::NotesPlace;
 use crate::notation::CoordinateStyle;
 use crate::output_format::OutputFile;
@@ -474,6 +476,27 @@ fn image_look_settings(
                         value: style.attribute(),
                         selected: style == look.tile_style,
                         "{style.label()}"
+                    }
+                }
+            }
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", {tr!("Tiles' font:")} }
+            select {
+                title: tr!("The typeface of the letters and scores on the tiles"),
+                onchange: move |event| {
+                    let value = event.value();
+                    let font = TileFont::ALL
+                        .into_iter()
+                        .find(|font| font.attribute() == value)
+                        .unwrap_or_default();
+                    edit(&|look| look.tile_font = font);
+                },
+                for font in TileFont::ALL {
+                    option {
+                        value: font.attribute(),
+                        selected: font == look.tile_font,
+                        "{font.label()}"
                     }
                 }
             }
@@ -1339,6 +1362,27 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             onchange: move |checked| settings.write().tile_values = checked,
         }
         {color_rows(settings, current, &ColorSlot::TILES)}
+        label { class: "setting-row",
+            span { class: "setting-label", {tr!("Tiles' font:")} }
+            select {
+                title: tr!("The typeface of the letters and scores on the tiles"),
+                onchange: move |event| {
+                    let value = event.value();
+                    let font = TileFont::ALL
+                        .into_iter()
+                        .find(|font| font.attribute() == value)
+                        .unwrap_or_default();
+                    settings.write().tile_font = font;
+                },
+                for font in TileFont::ALL {
+                    option {
+                        value: font.attribute(),
+                        selected: font == current.tile_font,
+                        "{font.label()}"
+                    }
+                }
+            }
+        }
         {percent_select(
             tr!("Tile letters' size"),
             tr!("The size of the letters on the tiles, on the board and the rack"),
@@ -1474,9 +1518,9 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             }
         }
         label { class: "setting-row",
-            span { class: "setting-label", {tr!("Unseen tiles:")} }
+            span { class: "setting-label", {tr!("Unseen vowel/consonant text:")} }
             select {
-                title: tr!("The size of the unseen tiles' letters"),
+                title: tr!("The size of the text over the unseen tiles: how many are unseen and in the bag, and how many are vowels and consonants. The tiles' own letters fit their panel, between the minimum and maximum sizes below."),
                 onchange: move |event| {
                     if let Ok(size) = event.value().parse::<u32>() {
                         settings.write().unseen_text_size = size;
@@ -1998,8 +2042,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings, advanced
             onchange: move |seconds: f64| settings.write().analysis_endgame_seconds = seconds as u64,
         }
         SimMethodSetting {
-            label: tr!("Sim method"),
-            title: format!("{} {}", sim_method_title(), tr!("RLAMC's settings are in Settings ▸ RLAMC")),
+            title: tr!("RLAMC's settings are in Settings ▸ RLAMC"),
             plan: current.analysis_method,
             bag: current.analysis_rlamc_bag,
             onplan: move |plan| settings.write().analysis_method = plan,
@@ -2177,9 +2220,9 @@ fn magpie_search_settings(
                     onchange: move |late| settings.write().magpie_search.set_late(late),
                 }
             }
-            if own.method.turns_late() && !always_rlamc {
+            if own.method.changes() && !always_rlamc {
                 NumberSetting {
-                    label: tr!("Late game: tiles in the bag at most"),
+                    label: tr!("Late game max bag size"),
                     title: tr!("The most tiles in the bag at which MAGPIE sims for longer"),
                     value: own.rlamc_bag as f64,
                     min: 0.0,
@@ -2376,18 +2419,6 @@ pub fn TabSettings(tab: EngineTab) -> Element {
         EngineTab::Infer => SettingsSection::Inference,
         EngineTab::Solve => SettingsSection::EndgamePeg,
     };
-    // How late the late game is, which the Method chip leaves out.
-    let late_note = if current.sim_method.turns_late() {
-        // i18n: {method} is "MC, RLAMC" or "LAMC, RLAMC"; the space at the end is kept.
-        trn!(
-            "{method}: RLAMC once the bag has {n} tile or fewer, set in Settings ▸ Simulation. ",
-            "{method}: RLAMC once the bag has {n} tiles or fewer, set in Settings ▸ Simulation. ",
-            current.sim_rlamc_bag,
-            method = current.sim_method.name()
-        )
-    } else {
-        String::new()
-    };
     let chips = match tab {
         EngineTab::Moves => rsx! {
             {plays_chip(state, &current)}
@@ -2415,19 +2446,8 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 max: 86400.0,
                 onset: move |seconds: f64| settings.write().sim_seconds = seconds as u64,
             }
-            label {
-                class: if current.sim_method == SimPlan::Mc { "value-chip method-chip" } else { "value-chip method-chip chosen" },
-                title: format!("{late_note}{} {}", sim_method_title(), tr!("Settings ▸ RLAMC has RLAMC's own settings")),
-                // i18n: a sim's method: MC, LAMC or RLAMC.
-                span { class: "chip-unit", {tr!("Method")} }
-                // The method's name gives the chip its width: a select is as
-                // wide as its longest choice, so it lies unseen over the chip.
-                span { class: "chip-value", "aria-hidden": "true", "{current.sim_method.name()}" }
-                SimMethodSelect {
-                    plan: current.sim_method,
-                    onplan: move |plan| settings.write().sim_method = plan,
-                }
-            }
+            {min_iterations_chip(state, &current)}
+            {method_chip(state, &current)}
             crate::heat_map::HeatMapChips {}
             // Plies shown under the play clicked have no columns to count.
             if !current.plies_on_click {
@@ -2762,6 +2782,7 @@ pub fn ValueChip(
                 onclick: move |_| draft.set(Some(chip_number(value))),
                 if !lead.is_empty() {
                     span { class: "chip-unit", "{lead}" }
+                    " "
                 }
                 span { class: "chip-value", "{shown}" }
                 " "
@@ -3015,6 +3036,37 @@ fn stage_sentence(index: usize, count: usize) -> &'static str {
     }
 }
 
+/// The least iterations a sim gives each play, as a chip: RLAMC's own when
+/// a sim at the turn shown uses it, as the sim is sent it.
+fn min_iterations_chip(state: AppState, current: &Settings) -> Element {
+    let mut settings = state.settings;
+    let rlamc = current.sim_method_at(state.bag_tiles()) == SimMethod::Rlamc;
+    let least = if rlamc {
+        current.rlamc_min_iterations
+    } else {
+        current.sim_min_iterations
+    };
+    rsx! {
+        ValueChip {
+            name: tr!("Minimum iterations per play"),
+            title: tr!("The minimum number of iterations a play gets before the sim can rule it out"),
+            value: least as f64,
+            // i18n: a chip: the least iterations a sim gives each play; "min" is short for minimum, before the number so as not to read as minutes.
+            counted: tr!("min {n}", n = least),
+            min: 1.0,
+            max: 1e6,
+            onset: move |count: f64| {
+                let mut settings = settings.write();
+                if rlamc {
+                    settings.rlamc_min_iterations = count as u32;
+                } else {
+                    settings.sim_min_iterations = count as u32;
+                }
+            },
+        }
+    }
+}
+
 /// How many threats the Threats tab lists; under the tab, a change lists
 /// them again.
 fn threat_count_setting(
@@ -3088,68 +3140,115 @@ pub fn sim_method_title() -> &'static str {
     crate::i18n::text(SIM_METHOD_TITLE)
 }
 
-/// The choice of a sim's method (`SimPlan`): one throughout, or RLAMC late
-/// in the game.
+/// The choice of a sim's method.
 #[component]
-fn SimMethodSelect(plan: SimPlan, onplan: EventHandler<SimPlan>) -> Element {
+fn SimMethodSelect(
+    method: SimMethod,
+    /// Its name for screen readers, where no label holds it.
+    label: Option<String>,
+    onmethod: EventHandler<SimMethod>,
+) -> Element {
     rsx! {
         select {
+            "aria-label": label,
             onchange: move |event| {
-                if let Some(plan) = SimPlan::from_key(&event.value()) {
-                    onplan.call(plan);
+                if let Some(method) = SimMethod::from_name(&event.value()) {
+                    onmethod.call(method);
                 }
             },
-            for each in SimPlan::THROUGHOUT {
-                option { key: "{each.key()}", value: "{each.key()}", selected: each == plan, "{each.name()}" }
-            }
-            optgroup { label: tr!("RLAMC late in the game"),
-                for each in SimPlan::LATE_RLAMC {
-                    option { key: "{each.key()}", value: "{each.key()}", selected: each == plan, "{each.name()}" }
-                }
+            for each in SimMethod::ALL {
+                option { key: "{each.name()}", value: "{each.name()}", selected: each == method, "{each.name()}" }
             }
         }
     }
 }
 
-/// A sim's method, and under it, when it changes late in the game, how
-/// late that is.
+/// Sims' methods: the default, and the one with few tiles in the bag, with
+/// how few those are.
 #[component]
 fn SimMethodSetting(
-    label: String,
     title: String,
     plan: SimPlan,
     bag: u32,
     onplan: EventHandler<SimPlan>,
     onbag: EventHandler<u32>,
 ) -> Element {
+    // i18n: {method} is a choice of a sim method and {tiles} a field to type a number in: the words can't change with it
+    let late = tr!("{method} with {tiles} tiles or fewer in the bag");
     rsx! {
-        label { class: "setting-row",
-            span { class: "setting-label", title: "{title}", "{label}:" }
-            SimMethodSelect { plan, onplan }
-        }
-        if plan.turns_late() {
-            NumberSetting {
-                label: tr!("Late game: tiles in the bag at most"),
-                title: tr!("The most tiles in the bag at which these sims use RLAMC"),
-                value: bag as f64,
-                min: 0.0,
-                max: 100.0,
-                onchange: move |tiles: f64| onbag.call(tiles as u32),
+        div { class: "sim-methods", role: "group", "aria-label": tr!("Sim method"),
+            span { class: "setting-label", title: "{title}", {format!("{}:", tr!("Sim method"))} }
+            label { title: sim_method_title(),
+                // i18n: the sim method used unless another is set or picked
+                {trc!("sim method", "Default")}
+                SimMethodSelect { method: plan.early, onmethod: move |early| onplan.call(SimPlan { early, ..plan }) }
+            }
+            div {
+                class: "late-method",
+                title: tr!("The method sims change to by themselves once the bag has this many tiles or fewer. The same as the default, nothing changes."),
+                for (at, piece) in sentence_pieces(late).into_iter().enumerate() {
+                    match piece {
+                        SentencePiece::Words(words) => rsx! {
+                            span { key: "{at}", "{words}" }
+                        },
+                        SentencePiece::Field(field) if field == "method" => rsx! {
+                            SimMethodSelect {
+                                key: "{at}",
+                                method: plan.late,
+                                label: tr!("Sim method with few tiles in the bag"),
+                                onmethod: move |late| onplan.call(SimPlan { late, ..plan }),
+                            }
+                        },
+                        SentencePiece::Field(_) => rsx! {
+                            NumberInput {
+                                key: "{at}",
+                                label: tr!("Tiles in the bag"),
+                                title: tr!("The most tiles in the bag at which sims change to this method"),
+                                value: bag as f64,
+                                min: 0.0,
+                                max: 100.0,
+                                onchange: move |tiles: f64| onbag.call(tiles as u32),
+                            }
+                        },
+                    }
+                }
             }
         }
     }
 }
 
-/// The user's own sims' method, in Settings ▸ Simulation.
+/// The user's own sims' methods, in Settings ▸ Simulation.
 fn sim_method_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
     rsx! {
         SimMethodSetting {
-            label: tr!("Sim method"),
-            title: format!("{} {}", sim_method_title(), tr!("RLAMC's settings are in Settings ▸ RLAMC. Analyze game has its own method, in Settings ▸ Analysis.")),
+            title: tr!("RLAMC's settings are in Settings ▸ RLAMC. Analyze game has its own method, in Settings ▸ Analysis."),
             plan: current.sim_method,
             bag: current.sim_rlamc_bag,
             onplan: move |plan| settings.write().sim_method = plan,
             onbag: move |tiles| settings.write().sim_rlamc_bag = tiles,
+        }
+    }
+}
+
+/// The method of a sim at the turn shown, as a chip under the Sim tab: the
+/// settings' for its bag, or the one picked here in its place.
+fn method_chip(state: AppState, current: &Settings) -> Element {
+    let mut settings = state.settings;
+    let bag = state.bag_tiles();
+    let method = current.sim_method_at(bag);
+    rsx! {
+        label {
+            class: if method == SimMethod::Mc { "value-chip method-chip" } else { "value-chip method-chip chosen" },
+            title: format!("{} {}", sim_method_title(), tr!("Settings ▸ Simulation has the default, and the method sims change to with few tiles in the bag.")),
+            // i18n: a chip: how the sim works, "Method RLAMC".
+            span { class: "chip-unit", {trc!("sim method", "Method")} }
+            // The method's name gives the chip its width: a select is as
+            // wide as its longest choice, so it lies unseen over the chip.
+            span { class: "chip-value", "aria-hidden": "true", "{method.name()}" }
+            SimMethodSelect {
+                method,
+                onmethod: move |method| settings.write().pick_sim_method(bag, method),
+            }
         }
     }
 }

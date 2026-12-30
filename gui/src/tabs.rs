@@ -113,9 +113,13 @@ impl AppState {
         if *self.analysis_tab.peek() == tab {
             return;
         }
+        let left = self.selected_choice().map(|choice| choice.mv);
         self.swap_to(tab);
         self.line_preview.set(None);
         self.peg_line.set(None);
+        if tab == EngineTab::Threats {
+            self.enter_threats(left);
+        }
     }
 
     /// Runs `action` with `tab`'s results in the signals, as if it were
@@ -136,6 +140,8 @@ impl AppState {
         self.stored_tabs.write().clear();
         self.put_shown(TabResults::default());
         self.inference.set(None);
+        self.threats_play.set(None);
+        self.threats_listed.set(Default::default());
         self.line_preview.set(None);
         self.peg_line.set(None);
     }
@@ -330,20 +336,25 @@ impl AppState {
     pub(crate) fn auto_start(mut self) {
         // One analysis runs at a time: another tab's keeps running.
         let running = self.running_tab.read().is_some();
+        let tab = *self.analysis_tab.read();
+        // Threats listed for another move than the board shows are found
+        // again.
+        let stale = tab == EngineTab::Threats && self.threats_stale();
         if running
             || self.session().is_some()
             || self.review.read().is_some()
-            || self.shown_tab_ran()
+            || (self.shown_tab_ran() && !stale)
         {
             return;
         }
-        let tab = *self.analysis_tab.read();
         if !self.can_start_tab(tab) || !self.starts_by_itself(tab) {
             return;
         }
         // A sim starts again by itself when its plays' bonuses change.
         let marks = if tab == EngineTab::Sim {
             format!("{:?}", self.sim_adjustments())
+        } else if tab == EngineTab::Threats {
+            format!("{:?}", self.threats_key())
         } else {
             String::new()
         };
@@ -387,6 +398,10 @@ impl AppState {
             self.running_tab.read().is_some(),
             self.commit_bonus.read().len(),
             self.phony_off.read().len(),
+            // The move on the board, which the threats come after.
+            self.draft.read().len(),
+            self.move_text.read().len(),
+            self.threats_play.read().is_some(),
         );
     }
 }

@@ -168,9 +168,9 @@ zuletzt hochgeladenen stehen zuerst.
   Partien, in denen ein Wort mit mindestens drei Buchstaben gelegt wurde, und
   **Wortliste** die mit einer bestimmten Wortliste.
 - Klicke auf eine Partie, um sie zu öffnen (Ctrl+Klick: in einem neuen Tab).
-- Hake mehrere an, um jede in einem eigenen Tab zu öffnen oder um sie zusammen
-  zu analysieren wie unter [Viele Partien
-  analysieren](#viele-partien-analysieren-desktop). Sie bleiben angehakt,
+- Wähle mehrere aus, oder **Alle auswählen**, um jede in einem eigenen Tab zu
+  öffnen oder um sie zusammen zu analysieren wie unter [Viele Partien
+  analysieren](#viele-partien-analysieren-desktop). Sie bleiben ausgewählt,
   während du nach anderen suchst.
 
 **Tabs.** Jede Partie hat ihren eigenen Tab in der oberen Leiste. Ctrl+Tab
@@ -213,7 +213,9 @@ Wertungsbogen oder während die Partie gespielt wird.
    Enter oder Ctrl+X tauscht sie. `ex IUV` oder `-IUV` im Zugfeld zu tippen
    bewirkt dasselbe.
 4. **Auflisten oder übernehmen.** Enter fügt den Zug der Liste Züge hinzu
-   und wählt ihn aus. **Ctrl+Enter** übernimmt ihn in die Partie. Enter auf
+   und wählt ihn aus. Ist der Tab Sim mit einer Simulation offen, wählt Enter
+   den Zug stattdessen in deren Liste aus oder fügt ihn, wenn er dort fehlt,
+   hinzu und startet die Simulation neu. **Ctrl+Enter** übernimmt ihn in die Partie. Enter auf
    einem Zug in der Liste Züge oder Sim übernimmt ihn ebenfalls, und Ctrl+T
    übernimmt den besten Zug.
 5. **Ungültige Wörter.** Bei einem Zug, der Wörter bildet, die nicht in der
@@ -459,9 +461,10 @@ mitzuverfolgen. Beim Beenden wird die unfertige Aufgabe zurückgegeben.
 Ist eine Arbeit fertig, tritt die nächste, die beginnt, an ihre Stelle; du
 siehst also einen Teil der Arbeit, nicht alles. Geh zu einem früheren Zug
 zurück, und das Brett bleibt bei dieser Partie, bis du zu ihrem letzten Zug
-zurückkehrst. × beendet das Verfolgen; das Beitragen geht weiter. Partien in
-einer Wortliste, die du nicht installiert hast, können erst gezeigt werden,
-wenn du sie unter **Einstellungen ▸ Wortlisten** hinzufügst.
+zurückkehrst. × oder das Schließen des Tabs beendet das Verfolgen und fragt
+vorher, ob das Beitragen weitergehen soll. Partien in einer Wortliste, die du
+nicht installiert hast, können erst gezeigt werden, wenn du sie unter
+**Einstellungen ▸ Wortlisten** hinzufügst.
 
 Dein Schlüssel liegt auf diesem Computer in `contribute.txt`, im eigenen
 Ordner der App, nur für dich lesbar. Er gehört nicht zu den Einstellungen, die
@@ -604,6 +607,12 @@ Reihenfolge.
 - **Züge ordnen nach** (Einstellungen ▸ Simulation) listet sie stattdessen
   nach Gewinnchance oder Equity. Ein Klick auf eine Spaltenüberschrift
   sortiert nach dieser Spalte.
+- **#** nummeriert die Züge in der gezeigten Reihenfolge.
+- **Wie 13C OoN, 1 Punkt weniger** anstelle der Ergebnisse eines Zugs: Der
+  andere Zug legt dieselben Buchstaben auf dieselben Felder und behält
+  denselben Rest, also kann dieser nicht mehr wert sein. Die Simulation
+  verwirft ihn nach wenigen Iterationen, und er bleibt bei jeder Sortierung
+  hinten. Ein Klick auf den Hinweis führt zum anderen Zug.
 - **Gesamtnutzen: Gewicht der Gewinnchance, Gewicht der Differenz und Skala
   der Differenz** (Einstellungen ▸ Simulation) legen die Mischung fest. Ein
   Gewicht der Differenz von 0 ordnet nur nach Gewinnchance; die Skala der
@@ -624,8 +633,11 @@ Reihenfolge.
 - **Zeitlimit:** in Sekunden oder keins. Ohne Limit hört die Simulation von
   selbst auf, sobald sie sicher ist, welcher Zug der beste ist, oder wenn du
   sie stoppst.
-- **Methode:** wie die Simulation arbeitet: MC, LAMC oder RLAMC. Siehe
-  [Sim-Methoden](#sim-methoden-mc-lamc-und-rlamc).
+- **min.:** wie viele Iterationen ein Zug mindestens bekommt, bevor die
+  Simulation ihn ausschließen kann.
+- **Methode:** wie die Simulation arbeitet, MC, LAMC oder RLAMC. Die
+  Einstellungen enthalten die Standardmethode und die Methode für wenige Steine
+  im Säckchen. Siehe [Sim-Methoden](#sim-methoden-mc-lamc-und-rlamc).
 
 **Mehr**
 
@@ -650,8 +662,8 @@ Reihenfolge.
 
 ### Sim-Methoden: MC, LAMC und RLAMC
 
-**Methode** unter der Tabelle des Tabs Sim (und Einstellungen ▸ Simulation ▸
-Sim-Methode) wählt, wie eine Simulation arbeitet:
+**Methode** unter der Tabelle des Tabs Sim wählt, wie eine Simulation arbeitet.
+Du kannst sie jederzeit ändern:
 
 - **MC** (Monte Carlo) ist die normale Simulation und der Standard. Sie
   simuliert die besten Züge nach statischer Equity, und in ihren Rollouts legt
@@ -672,9 +684,12 @@ RLAMC ist eine neue, experimentelle Funktion mit vielen Parametern, deren
 Standardwerte so abgestimmt sind, dass sie über viele verschiedene Stellungen
 hinweg möglichst gute Ergebnisse liefern.
 
-- **RLAMC nur spät in der Partie:** Die letzten beiden Möglichkeiten, **MC,
-  RLAMC** und **LAMC, RLAMC**, simulieren mit MC oder LAMC, bis das Säckchen
-  höchstens so viele Steine hat, wie du einstellst, und ab dann mit RLAMC.
+- **Einstellungen ▸ Simulation ▸ Sim-Methode** stellt die Methode für dich ein:
+  den **Standard** und die Methode, zu der gewechselt wird, sobald höchstens eine
+  bestimmte Zahl von Steinen im Säckchen ist (anfangs beide MC, bei 11 Steinen).
+  Bei wenigen Steinen im Säckchen hilft RLAMC am meisten. Eine unter der Tabelle
+  gewählte Methode bleibt, bis die Einstellungen eine andere vorsehen, etwa wenn
+  das Säckchen diese Zahl erreicht, oder bis du MAGPIEdx schließt.
 - **Zeit:** RLAMC braucht mehr Zeit als die anderen, um sich einzupendeln: Gib
   ihm im Tab Sim ein Limit von einigen Minuten oder keines. „Partie analysieren“
   hat dafür ein eigenes, längeres Zeitlimit.
@@ -728,6 +743,10 @@ gehabt haben könnte und für das sein Zug eine vernünftige Wahl war.
 den Steinen, die du nicht sehen kannst. Jede Drohung erscheint auf dem
 Brett in der Farbe des Gegners. **Angezeigte Drohungen** legt fest, wie
 viele aufgelistet werden.
+
+Liegt ein Zug von dir auf dem Brett, gelegt oder in einem anderen Tab
+ausgewählt, sind es die Drohungen nach diesem Zug, und das Brett zeigt ihn
+weiter an.
 
 ### Vorendspiel (PEG)
 

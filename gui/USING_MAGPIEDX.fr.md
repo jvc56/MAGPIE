@@ -165,10 +165,10 @@ dernières mises en ligne viennent en tête.
   où un mot de trois lettres ou plus a été joué, et **Dictionnaire** celles d'un
   dictionnaire donné.
 - Cliquez sur une partie pour l'ouvrir (Ctrl+clic : dans un nouvel onglet).
-- Cochez-en plusieurs pour ouvrir chacune dans son propre onglet, ou pour les
-  analyser ensemble comme dans [Analyser plusieurs
-  parties](#analyser-plusieurs-parties-sur-ordinateur). Elles restent cochées
-  pendant que vous en cherchez d'autres.
+- Sélectionnez-en plusieurs, ou **Tout sélectionner**, pour ouvrir chacune dans
+  son propre onglet, ou pour les analyser ensemble comme dans [Analyser
+  plusieurs parties](#analyser-plusieurs-parties-sur-ordinateur). Elles restent
+  sélectionnées pendant que vous en cherchez d'autres.
 
 **Onglets.** Chaque partie a son propre onglet dans la barre du haut. Ctrl+Tab et
 Ctrl+Shift+Tab passent de l'un à l'autre, et Ctrl+W en ferme un, en demandant
@@ -207,7 +207,9 @@ feuille de marque ou pendant que la partie se joue.
    donc toutes. Backspace relâche la dernière, Escape toutes, et Enter ou Ctrl+X
    les change. Taper `ex IUV` ou `-IUV` dans le champ du coup fait la même chose.
 4. **Listez-le ou validez-le.** Enter ajoute le coup à la liste Coups et le
-   sélectionne. **Ctrl+Enter** le valide dans la partie. Enter sur un coup de la
+   sélectionne. Quand l'onglet Simulation est ouvert avec une simulation, Enter
+   sélectionne plutôt le coup dans sa liste ou, s'il n'y est pas, l'ajoute et
+   relance la simulation. **Ctrl+Enter** le valide dans la partie. Enter sur un coup de la
    liste Coups ou Simulation le valide aussi, et Ctrl+T valide le meilleur coup.
 5. **Mots non admis.** Un coup qui forme des mots absents du dictionnaire demande
    s'il a été annulé après contestation ou s'il est resté sur la grille. Celui qui
@@ -443,9 +445,10 @@ suivre le travail. L'arrêt rend la tâche inachevée.
 Quand l'un d'eux est terminé, le prochain à commencer prend sa place : vous
 voyez donc une partie du travail plutôt que tout. Revenez à un tour précédent,
 et la grille reste sur cette partie jusqu'à ce que vous reveniez à son dernier
-tour. × arrête le suivi ; la contribution continue. Les parties dans un
-dictionnaire que vous n'avez pas installé ne peuvent pas être montrées avant
-que vous l'ajoutiez dans **Paramètres ▸ Dictionnaires**.
+tour. × ou la fermeture de l'onglet arrête le suivi, après vous avoir demandé
+si la contribution doit continuer. Les parties dans un dictionnaire que vous
+n'avez pas installé ne peuvent pas être montrées avant que vous l'ajoutiez dans
+**Paramètres ▸ Dictionnaires**.
 
 Votre clé est conservée sur cet ordinateur dans `contribute.txt`, dans le
 dossier de l'application, lisible par vous seul. Elle ne figure pas parmi les
@@ -584,6 +587,12 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 - **Trier les coups par** (Paramètres ▸ Simulation) les liste plutôt par % de
   victoire ou par équité. Cliquer sur l'en-tête d'une colonne trie selon cette
   colonne.
+- **#** numérote les coups dans l'ordre affiché.
+- **Identique à 13C OoN, 1 point de moins**, à la place des résultats d'un
+  coup : cet autre coup pose les mêmes lettres sur les mêmes cases et garde le
+  même reliquat, donc celui-ci ne peut pas valoir plus. La simulation l'écarte
+  après quelques itérations, et il reste en dernier quel que soit le tri.
+  Cliquez sur la note pour aller à l'autre coup.
 - **Utilité combinée : poids du % de victoire, poids de l'écart et échelle de
   l'écart** (Paramètres ▸ Simulation) règlent le mélange. Un poids de l'écart de 0
   classe selon le seul % de victoire ; l'échelle de l'écart est l'écart, en
@@ -602,8 +611,12 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 - **Coups :** combien des meilleurs coups sont simulés.
 - **Limite de temps :** en secondes, ou aucune. Sans limite, la simulation
   s'arrête d'elle-même une fois sûre du meilleur coup, ou quand vous l'arrêtez.
-- **Méthode :** comment fonctionne la simulation : MC, LAMC ou RLAMC. Voir
-  [Méthodes de simulation](#méthodes-de-simulation-mc-lamc-et-rlamc).
+- **min :** le nombre minimal d'itérations que reçoit un coup avant que la
+  simulation puisse l'écarter.
+- **Méthode :** comment fonctionne la simulation, MC, LAMC ou RLAMC. Les
+  paramètres contiennent la méthode par défaut et celle pour un sac presque
+  vide. Voir [Méthodes de
+  simulation](#méthodes-de-simulation-mc-lamc-et-rlamc).
 
 **Plus**
 
@@ -628,9 +641,8 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 
 ### Méthodes de simulation (MC, LAMC et RLAMC)
 
-**Méthode**, sous le tableau de l'onglet Simulation (et Paramètres ▸
-Simulation ▸ Méthode de simulation), choisit comment fonctionne une
-simulation :
+**Méthode**, sous le tableau de l'onglet Simulation, choisit comment fonctionne
+une simulation. Vous pouvez en changer quand vous voulez :
 
 - **MC** (Monte Carlo) est la simulation standard, et celle par défaut. Elle
   simule les meilleurs coups en équité statique, et dans ses parties simulées
@@ -651,9 +663,13 @@ RLAMC est une fonctionnalité nouvelle et expérimentale, avec de nombreux
 paramètres, dont les valeurs par défaut sont réglées pour donner les
 meilleures performances sur des positions variées.
 
-- **RLAMC seulement tard dans la partie :** les deux derniers choix, **MC,
-  RLAMC** et **LAMC, RLAMC**, simulent avec MC ou LAMC jusqu'à ce que le sac
-  contienne aussi peu de lettres que vous l'avez réglé, puis avec RLAMC.
+- **Paramètres ▸ Simulation ▸ Méthode de simulation** règle la méthode pour
+  vous : une méthode **Par défaut**, et celle à laquelle passer dès que le sac
+  contient un certain nombre de lettres ou moins (au départ MC pour les deux, et
+  11 lettres). C'est avec peu de lettres dans le sac que RLAMC aide le plus. Une
+  méthode choisie sous le tableau reste jusqu'à ce que les paramètres en
+  demandent une autre, par exemple quand le sac descend à ce nombre, ou jusqu'à
+  ce que vous fermiez MAGPIEdx.
 - **Temps :** RLAMC a besoin de plus de temps que les autres pour se
   stabiliser : dans l'onglet Simulation, donnez-lui une limite de quelques
   minutes, ou aucune. Analyser la partie a pour lui une limite de temps plus
@@ -703,6 +719,10 @@ lesquels son coup était un choix raisonnable.
 **Menaces** liste les coups les plus payants de l'adversaire avec les lettres que
 vous ne voyez pas. Chaque menace s'affiche sur la grille dans la couleur de
 l'adversaire. **Menaces affichées** règle combien en sont listées.
+
+Avec un de vos coups sur la grille, que vous l'ayez posé ou sélectionné dans
+un autre onglet, les menaces sont celles qui suivent ce coup, et la grille
+continue de le montrer.
 
 ### Avant-fin de partie
 

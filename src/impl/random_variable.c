@@ -1124,17 +1124,26 @@ bool rv_sim_are_similar(RandomVariables *rvs, const int i, const int j) {
 static bool rv_sim_is_dominated_by(RandomVariables *rvs, const int k,
                                    const int other) {
   const Simmer *simmer = (const Simmer *)rvs->data;
-  const Move *play =
-      simmed_play_get_move(sim_results_get_simmed_play(simmer->sim_results, k));
-  const Move *other_play = simmed_play_get_move(
-      sim_results_get_simmed_play(simmer->sim_results, other));
-  const Equity score = move_get_score(play);
-  const Equity other_score = move_get_score(other_play);
+  const SimmedPlay *simmed_play =
+      sim_results_get_simmed_play(simmer->sim_results, k);
+  const SimmedPlay *other_simmed_play =
+      sim_results_get_simmed_play(simmer->sim_results, other);
+  // A play simmed as challenged off is a pass, whatever its tiles.
+  if (simmed_play_get_challenged_off(simmed_play) ||
+      simmed_play_get_challenged_off(other_simmed_play)) {
+    return false;
+  }
+  const Move *play = simmed_play_get_move(simmed_play);
+  const Move *other_play = simmed_play_get_move(other_simmed_play);
+  const Equity score =
+      move_get_score(play) + simmed_play_get_score_bonus(simmed_play);
+  const Equity other_score = move_get_score(other_play) +
+                             simmed_play_get_score_bonus(other_simmed_play);
   if (score > other_score || (score == other_score && k <= other) ||
       !play_dominance_same_future(simmer->root_game, play, other_play)) {
     return false;
   }
-  sim_results_set_play_is_dominated(simmer->sim_results, k);
+  sim_results_set_play_is_dominated(simmer->sim_results, k, other);
   return true;
 }
 
