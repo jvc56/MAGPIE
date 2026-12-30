@@ -276,7 +276,7 @@ static void test_cube_commands(void) {
 
 static void test_cube_challenges(void) {
   Config *config = create_cube_config("set -cube 64");
-  // A double gives up the challenge, of a phony or of a word.
+  // A double gives up the challenge of a phony.
   assert_config_exec_status(config, "rack RETINAS", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "commit 8D RETNIAS", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "rack BOBWEEZ", ERROR_STATUS_SUCCESS);
@@ -305,11 +305,102 @@ static void test_cube_challenges(void) {
   assert_config_exec_status(config, "accept", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "commit 8F BEZ", ERROR_STATUS_SUCCESS);
   assert_cube(config, 4, 0, CUBE_OFFER_NONE);
-  // A challenge bonus put in later moves the doubles along with their turns.
-  assert_config_exec_status(config, "goto 1", ERROR_STATUS_SUCCESS);
-  assert_config_exec_status(config, "goto end", ERROR_STATUS_SUCCESS);
+  // A challenge of a word on a turn that began with a double keeps it too.
   assert_config_exec_status(config, "challenge 5", ERROR_STATUS_SUCCESS);
   assert_cube(config, 4, 0, CUBE_OFFER_NONE);
+  assert_gcg_round_trip(config);
+  config_destroy(config);
+}
+
+static void assert_began_with_double(const Config *config,
+                                     const int event_index,
+                                     const bool expected) {
+  assert(game_event_get_began_with_double(game_history_get_event(
+             config_get_game_history(config), event_index)) == expected);
+}
+
+static void start_with_play(Config *config, const char *commit_command) {
+  assert_config_exec_status(config, "newgame", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "rack RETINAS", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, commit_command, ERROR_STATUS_SUCCESS);
+}
+
+static void double_and_accept(Config *config, const char *rack_command) {
+  assert_config_exec_status(config, rack_command, ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "double", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "accept", ERROR_STATUS_SUCCESS);
+}
+
+static void test_cube_challenges_of_words(void) {
+  Config *config = create_cube_config("set -cube 64");
+  // A double gives up the challenge of a word.
+  start_with_play(config, "commit 8D RETINAS");
+  double_and_accept(config, "rack BOBWEEZ");
+  assert_config_exec_status(config, "challenge",
+                            ERROR_STATUS_NOT_ALLOWED_AFTER_DOUBLE);
+
+  // A player whose challenge failed may still double.
+  start_with_play(config, "commit 8D RETINAS");
+  assert_config_exec_status(config, "challenge 5", ERROR_STATUS_SUCCESS);
+  double_and_accept(config, "rack BOBWEEZ");
+  assert_cube(config, 2, 0, CUBE_OFFER_ACCEPTED);
+  assert_config_exec_status(config, "commit pass", ERROR_STATUS_SUCCESS);
+  assert_cube(config, 2, 0, CUBE_OFFER_NONE);
+  assert_gcg_round_trip(config);
+  config_destroy(config);
+}
+
+// Challenges put in, or taken out, at an earlier turn of the game.
+static void test_cube_earlier_challenges(void) {
+  Config *config = create_cube_config("set -cube 64");
+  // Each double stays with its turn, and the last one stays at the end.
+  start_with_play(config, "commit 8D RETINAS");
+  double_and_accept(config, "rack BOBWEEZ");
+  assert_config_exec_status(config, "commit pass", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "rack HIATUSS", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "double", ERROR_STATUS_SUCCESS);
+  assert_began_with_double(config, 1, true);
+  assert_config_exec_status(config, "goto 1", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "challenge 5", ERROR_STATUS_SUCCESS);
+  assert_cube(config, 1, CUBE_NO_PLAYER, CUBE_OFFER_NONE);
+  assert(game_history_get_num_events(config_get_game_history(config)) == 3);
+  assert_began_with_double(config, 0, false);
+  assert_began_with_double(config, 1, false);
+  assert_began_with_double(config, 2, true);
+  assert_config_exec_status(config, "goto end", ERROR_STATUS_SUCCESS);
+  assert_cube(config, 2, 0, CUBE_OFFER_PENDING);
+  assert_gcg_round_trip(config);
+  assert_config_exec_status(config, "goto start", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "next", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "unchallenge", ERROR_STATUS_SUCCESS);
+  assert(game_history_get_num_events(config_get_game_history(config)) == 2);
+  assert_began_with_double(config, 0, false);
+  assert_began_with_double(config, 1, true);
+  assert_config_exec_status(config, "goto end", ERROR_STATUS_SUCCESS);
+  assert_cube(config, 2, 0, CUBE_OFFER_PENDING);
+  assert_gcg_round_trip(config);
+
+  // Challenging a phony off drops the turns after it, and their doubles.
+  start_with_play(config, "commit 8D RETNIAS");
+  double_and_accept(config, "rack BOBWEEZ");
+  assert_config_exec_status(config, "commit pass", ERROR_STATUS_SUCCESS);
+  double_and_accept(config, "rack HIATUSS");
+  assert_config_exec_status(config, "goto 1", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "challenge", ERROR_STATUS_SUCCESS);
+  assert(game_history_get_num_events(config_get_game_history(config)) == 2);
+  assert_began_with_double(config, 0, false);
+  assert_began_with_double(config, 1, false);
+  assert_cube(config, 1, CUBE_NO_PLAYER, CUBE_OFFER_NONE);
+  assert_gcg_round_trip(config);
+
+  // So does another play in place of an earlier one.
+  start_with_play(config, "commit 8D RETINAS");
+  double_and_accept(config, "rack BOBWEEZ");
+  assert_config_exec_status(config, "goto start", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "rack RETINAS", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "commit 8D NASTIER", ERROR_STATUS_SUCCESS);
+  assert_began_with_double(config, 0, false);
+  assert_cube(config, 1, CUBE_NO_PLAYER, CUBE_OFFER_NONE);
   assert_gcg_round_trip(config);
   config_destroy(config);
 }
@@ -341,8 +432,8 @@ static void test_cube_game_end(void) {
 
 // A whole game of the best plays by score, doubled whenever the cube allows
 // it up to 8. The play that uses the last tiles leaves only a final pass or
-// challenge.
-static void test_cube_whole_game(void) {
+// challenge, which last_command makes.
+static void test_cube_whole_game(const char *last_command) {
   Config *config = create_cube_config("set -cube 8 -seed 11");
   int num_turns = 0;
   int num_doubles = 0;
@@ -378,7 +469,10 @@ static void test_cube_whole_game(void) {
   assert_cube_string(config, still_open);
   free(still_open);
   assert_config_exec_status(config, "double", ERROR_STATUS_DOUBLE_NOT_ALLOWED);
-  assert_config_exec_status(config, "commit pass", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, last_command, ERROR_STATUS_SUCCESS);
+  assert(!game_history_get_waiting_for_final_pass_or_challenge(
+      config_get_game_history(config)));
+  assert_config_exec_status(config, "double", ERROR_STATUS_DOUBLE_NOT_ALLOWED);
   const Game *game = config_get_game(config);
   const bool player_one_wins = player_get_score(game_get_player(game, 0)) >
                                player_get_score(game_get_player(game, 1));
@@ -446,7 +540,10 @@ void test_cube(void) {
   test_cube_off();
   test_cube_commands();
   test_cube_challenges();
+  test_cube_challenges_of_words();
+  test_cube_earlier_challenges();
   test_cube_game_end();
-  test_cube_whole_game();
+  test_cube_whole_game("commit pass");
+  test_cube_whole_game("challenge 5");
   test_cube_gcg_errors();
 }
