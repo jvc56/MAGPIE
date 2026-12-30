@@ -255,6 +255,12 @@ impl AppState {
             return false;
         };
         self.sim_base.set(Some(base));
+        // The sim it carries on is still of the plays it was of.
+        {
+            let mut sim = self.sim.write();
+            sim.named = status.named;
+            sim.added = status.added;
+        }
         dioxus::core::spawn_forever(async move {
             self.follow_analysis(handle).await;
         });

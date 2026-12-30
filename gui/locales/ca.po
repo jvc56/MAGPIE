@@ -116,7 +116,7 @@ msgstr "Prefinal"
 msgid "depth {depth}"
 msgstr "profunditat {depth}"
 
-#: src/annotation.rs:601 src/components/new_game.rs:400 src/components/settings.rs:1072 src/components/settings.rs:1090 src/output_format.rs:242 src/state.rs:413
+#: src/annotation.rs:601 src/components/new_game.rs:400 src/components/settings.rs:1072 src/components/settings.rs:1090 src/output_format.rs:242 src/state.rs:435
 msgid "Endgame"
 msgstr "Final"
 
@@ -2009,7 +2009,7 @@ msgstr "Les fitxes guardades, per ordre alfabètic"
 msgid "The chance they kept this, given the play"
 msgstr "La probabilitat que s'hagi guardat això, donada la jugada"
 
-#: src/components/choices.rs:2946 src/state.rs:235 src/state.rs:416
+#: src/components/choices.rs:2946 src/state.rs:235 src/state.rs:438
 msgid "Inference"
 msgstr "Deducció"
 
@@ -3554,7 +3554,7 @@ msgstr "MAGPIE: {doing}, {clock}"
 msgid "MAGPIE is the computer's name: select another for yourself."
 msgstr "MAGPIE és el nom de l'ordinador: tria'n un altre per a tu."
 
-#: src/components/new_game.rs:82 src/state.rs:3269
+#: src/components/new_game.rs:82 src/state.rs:3306
 msgid "The players need different names."
 msgstr "Els jugadors han de tenir noms diferents."
 
@@ -5349,7 +5349,7 @@ msgstr "En anar a la pestanya Deducció, es fa de seguida la deducció del torn 
 
 #. PEG: the pre-endgame solver
 #. The pre-endgame solver.
-#: src/components/settings.rs:1075 src/components/settings.rs:1099 src/state.rs:415
+#: src/components/settings.rs:1075 src/components/settings.rs:1099 src/state.rs:437
 msgid "PEG"
 msgstr "Prefinal"
 
@@ -5722,7 +5722,7 @@ msgstr "Només per als jugadors analitzats amb l'anàlisi de la partida"
 msgid "On every play graded"
 msgstr "A totes les jugades qualificades"
 
-#: src/components/settings.rs:1773 src/components/settings.rs:3115 src/state.rs:1308
+#: src/components/settings.rs:1773 src/components/settings.rs:3115 src/state.rs:1335
 msgctxt "setting"
 msgid "Off"
 msgstr "Desactivat"
@@ -7716,16 +7716,16 @@ msgstr "cross-tables ha enviat una altra cosa"
 msgid "Round {round}"
 msgstr "Ronda {round}"
 
-#: src/find_games.rs:304 src/find_games.rs:442 src/state.rs:3393 src/state.rs:3482 src/state.rs:3511
+#: src/find_games.rs:304 src/find_games.rs:442 src/state.rs:3430 src/state.rs:3519 src/state.rs:3548
 msgid "The engine isn't ready yet. Try again in a moment."
 msgstr "El motor encara no està a punt. Torna-ho a provar d'aquí a un moment."
 
 #. A file that didn't open, and why.
-#: src/find_games.rs:327 src/find_games.rs:457 src/state.rs:3659
+#: src/find_games.rs:327 src/find_games.rs:457 src/state.rs:3696
 msgid "{file}: {error}"
 msgstr "{file}: {error}"
 
-#: src/find_games.rs:332 src/find_games.rs:463 src/state.rs:3524 src/state.rs:3526 src/state.rs:3590 src/state.rs:3602
+#: src/find_games.rs:332 src/find_games.rs:463 src/state.rs:3561 src/state.rs:3563 src/state.rs:3627 src/state.rs:3639
 msgid ""
 "Couldn't open these games:\n"
 "{list}"
@@ -9754,7 +9754,7 @@ msgstr "Aquí no hi ha prefinal: cal que hi hagi d'1 a 7 fitxes al sac."
 msgid "Nothing to infer here: no play before this turn kept tiles."
 msgstr "Aquí no hi ha res a deduir: cap jugada anterior a aquest torn no s'ha quedat fitxes."
 
-#: src/shortcuts.rs:636 src/state.rs:4414 src/state.rs:4744
+#: src/shortcuts.rs:636 src/state.rs:4443 src/state.rs:4811
 msgid "Cannot generate or add moves for an empty rack."
 msgstr "No es poden generar ni afegir jugades amb un faristol buit."
 
@@ -9824,7 +9824,7 @@ msgstr "Taules de consulta"
 msgid "Move generation"
 msgstr "Generació de jugades"
 
-#: src/state.rs:232 src/state.rs:412
+#: src/state.rs:232 src/state.rs:434
 msgid "Simulation"
 msgstr "Simulació"
 
@@ -9908,209 +9908,209 @@ msgstr "L'aplicació mateixa, i quanta part de l'ordinador fa servir el motor."
 msgid "Puts MAGPIEdx back as it came, in whole or in part."
 msgstr "Torna MAGPIEdx a l'estat inicial, del tot o en part."
 
-#: src/state.rs:433
+#: src/state.rs:455
 msgid "Paused when you went to another game"
 msgstr "En pausa quan has anat a una altra partida"
 
-#: src/state.rs:507
+#: src/state.rs:534
 msgctxt "analysis"
 msgid "finished"
 msgstr "acabada"
 
-#: src/state.rs:508
+#: src/state.rs:535
 msgctxt "analysis"
 msgid "stopped"
 msgstr "aturada"
 
-#: src/state.rs:515
+#: src/state.rs:542
 msgid "Simulation finished"
 msgstr "Simulació acabada"
 
-#: src/state.rs:516
+#: src/state.rs:543
 msgid "Simulation stopped"
 msgstr "Simulació aturada"
 
-#: src/state.rs:518
+#: src/state.rs:545
 msgid "Simulation stopped before it had results"
 msgstr "Simulació aturada abans de tenir resultats"
 
-#: src/state.rs:520
+#: src/state.rs:547
 msgid "Simulation failed"
 msgstr "La simulació ha fallat"
 
-#: src/state.rs:521
+#: src/state.rs:548
 msgid "Endgame finished"
 msgstr "Final acabat"
 
-#: src/state.rs:522
+#: src/state.rs:549
 msgid "Endgame stopped"
 msgstr "Final aturat"
 
-#: src/state.rs:524
+#: src/state.rs:551
 msgid "Endgame stopped before it had results"
 msgstr "Final aturat abans de tenir resultats"
 
-#: src/state.rs:526
+#: src/state.rs:553
 msgid "Endgame failed"
 msgstr "El final ha fallat"
 
 #. PEG is the pre-endgame solver.
-#: src/state.rs:528
+#: src/state.rs:555
 msgid "PEG finished"
 msgstr "Prefinal acabat"
 
-#: src/state.rs:529
+#: src/state.rs:556
 msgid "PEG stopped"
 msgstr "Prefinal aturat"
 
-#: src/state.rs:531
+#: src/state.rs:558
 msgid "PEG stopped before it had results"
 msgstr "Prefinal aturat abans de tenir resultats"
 
-#: src/state.rs:533
+#: src/state.rs:560
 msgid "PEG failed"
 msgstr "El prefinal ha fallat"
 
-#: src/state.rs:534
+#: src/state.rs:561
 msgid "Inference finished"
 msgstr "Deducció acabada"
 
-#: src/state.rs:535
+#: src/state.rs:562
 msgid "Inference stopped"
 msgstr "Deducció aturada"
 
-#: src/state.rs:537
+#: src/state.rs:564
 msgid "Inference stopped before it had results"
 msgstr "Deducció aturada abans de tenir resultats"
 
-#: src/state.rs:539
+#: src/state.rs:566
 msgid "Inference failed"
 msgstr "La deducció ha fallat"
 
 #. How the board shows whose tile a tile is.
-#: src/state.rs:642
+#: src/state.rs:669
 msgid "Not shown"
 msgstr "No es mostra"
 
-#: src/state.rs:643
+#: src/state.rs:670
 msgid "Strip along the foot"
 msgstr "Franja a la part inferior"
 
-#: src/state.rs:644
+#: src/state.rs:671
 msgid "Strip along the top"
 msgstr "Franja a la part superior"
 
-#: src/state.rs:645
+#: src/state.rs:672
 msgid "Corner tab"
 msgstr "Pestanya a la cantonada"
 
-#: src/state.rs:646
+#: src/state.rs:673
 msgid "Tile color"
 msgstr "Color de la fitxa"
 
-#: src/state.rs:647
+#: src/state.rs:674
 msgid "Ring"
 msgstr "Anell"
 
-#: src/state.rs:1306
+#: src/state.rs:1333
 msgctxt "setting"
 msgid "Automatic"
 msgstr "Automàtic"
 
-#: src/state.rs:1307
+#: src/state.rs:1334
 msgctxt "setting"
 msgid "On"
 msgstr "Activat"
 
 #. What a sim's results show of each ply after a play.
-#: src/state.rs:1586
+#: src/state.rs:1623
 msgctxt "ply info"
 msgid "None"
 msgstr "Res"
 
-#: src/state.rs:1587
+#: src/state.rs:1624
 msgid "Mean scores"
 msgstr "Puntuacions mitjanes"
 
-#: src/state.rs:1588
+#: src/state.rs:1625
 msgid "Mean scores and bingo %"
 msgstr "Puntuacions mitjanes i % d'scrabbles"
 
 #. The window's title: the two players' names.
-#: src/state.rs:2023
+#: src/state.rs:2060
 msgid "{player} vs. {opponent}"
 msgstr "{player} contra {opponent}"
 
-#: src/state.rs:3070
+#: src/state.rs:3107
 msgid "The opponent"
 msgstr "El contrincant"
 
-#: src/state.rs:3352
+#: src/state.rs:3389
 msgid "Couldn't open the game left open last time: {error}."
 msgstr "No s'ha pogut obrir la partida que va quedar oberta l'última vegada: {error}."
 
-#: src/state.rs:3384
+#: src/state.rs:3421
 msgid "That's several positions run together: the Import box takes one. Type the file's path here, or paste them into Game ▸ Open GCG…"
 msgstr "Això són diverses posicions juntes: el quadre Importa n'admet una. Escriu aquí el camí del fitxer, o enganxa-les a Partida ▸ Obre un GCG…"
 
-#: src/state.rs:3418
+#: src/state.rs:3455
 msgid "Couldn't import {source}: {error}"
 msgstr "No s'ha pogut importar {source}: {error}"
 
-#: src/state.rs:3545
+#: src/state.rs:3582
 msgid "{path}: the file can't be read."
 msgstr "{path}: el fitxer no es pot llegir."
 
-#: src/state.rs:3559
+#: src/state.rs:3596
 msgid "A game is loading or MAGPIE is choosing its move: drop the games again when it's done."
 msgstr "S'està carregant una partida o MAGPIE està triant la jugada: torna a deixar anar les partides quan acabi."
 
-#: src/state.rs:4278
+#: src/state.rs:4305
 msgid "The engine stopped. It restarts when you next use it; your game is intact."
 msgstr "El motor s'ha aturat. Es reinicia la pròxima vegada que el facis servir; la teva partida està intacta."
 
 #. {play} is the move as typed, as "8D QI".
-#: src/state.rs:4407
+#: src/state.rs:4436
 msgid "{play} isn't a move."
 msgstr "{play} no és una jugada."
 
-#: src/state.rs:4460
+#: src/state.rs:4524
 msgid "{play} isn't a move this rack can make."
 msgstr "{play} no és una jugada que pugui fer aquest faristol."
 
-#: src/state.rs:4671
+#: src/state.rs:4738
 msgid "Type a move, or select one of the choices."
 msgstr "Escriu una jugada, o selecciona una de les opcions."
 
-#: src/state.rs:4760
+#: src/state.rs:4827
 msgid "There is no play with this rack."
 msgstr "No hi ha cap jugada amb aquest faristol."
 
-#: src/state.rs:4826
+#: src/state.rs:4893
 msgid "The play wasn't challenged off: {error}"
 msgstr "La jugada no s'ha retirat per impugnació: {error}"
 
-#: src/state.rs:4840
+#: src/state.rs:4907
 msgid "The challenge bonus wasn't added: {error}"
 msgstr "No s'ha afegit la bonificació per impugnació: {error}"
 
-#: src/state.rs:4858
+#: src/state.rs:4925
 msgid "The game wasn't ended: {error}"
 msgstr "No s'ha acabat la partida: {error}"
 
-#: src/state.rs:4907
+#: src/state.rs:4974
 msgid "The other player is already {other}: the players need different names."
 msgstr "L'altre jugador ja és {other}: els jugadors han de tenir noms diferents."
 
-#: src/state.rs:5087
+#: src/state.rs:5154
 msgid "Alphabetical"
 msgstr "Alfabètic"
 
-#: src/state.rs:5088
+#: src/state.rs:5155
 msgid "Vowels, then consonants"
 msgstr "Vocals, després consonants"
 
-#: src/state.rs:5089
+#: src/state.rs:5156
 msgid "Consonants, then vowels"
 msgstr "Consonants, després vocals"
 

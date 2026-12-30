@@ -213,7 +213,9 @@ Wertungsbogen oder während die Partie gespielt wird.
    Enter oder Ctrl+X tauscht sie. `ex IUV` oder `-IUV` im Zugfeld zu tippen
    bewirkt dasselbe.
 4. **Auflisten oder übernehmen.** Enter fügt den Zug der Liste Züge hinzu
-   und wählt ihn aus. **Ctrl+Enter** übernimmt ihn in die Partie. Enter auf
+   und wählt ihn aus. Ist der Tab Sim mit einer Simulation offen, wählt Enter
+   den Zug stattdessen in deren Liste aus oder fügt ihn, wenn er dort fehlt,
+   hinzu und startet die Simulation neu. **Ctrl+Enter** übernimmt ihn in die Partie. Enter auf
    einem Zug in der Liste Züge oder Sim übernimmt ihn ebenfalls, und Ctrl+T
    übernimmt den besten Zug.
 5. **Ungültige Wörter.** Bei einem Zug, der Wörter bildet, die nicht in der
@@ -684,7 +686,7 @@ hinweg möglichst gute Ergebnisse liefern.
 
 - **Einstellungen ▸ Simulation ▸ Sim-Methode** stellt die Methode für dich ein:
   den **Standard** und die Methode, zu der gewechselt wird, sobald höchstens eine
-  bestimmte Zahl von Steinen im Säckchen ist (anfangs beide MC, bei 14 Steinen).
+  bestimmte Zahl von Steinen im Säckchen ist (anfangs beide MC, bei 11 Steinen).
   Bei wenigen Steinen im Säckchen hilft RLAMC am meisten. Eine unter der Tabelle
   gewählte Methode bleibt, bis die Einstellungen eine andere vorsehen, etwa wenn
   das Säckchen diese Zahl erreicht, oder bis du MAGPIEdx schließt.

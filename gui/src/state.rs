@@ -343,6 +343,28 @@ pub struct Choice {
     pub peg: Option<PegChoice>,
 }
 
+impl Choice {
+    /// `mv` at `rank`, with nothing yet but its static evaluation.
+    pub fn unsimmed(mv: Move, rank: usize) -> Choice {
+        Choice {
+            mv,
+            rank: Some(rank),
+            win_pct: None,
+            sim_equity: None,
+            win_error: None,
+            utility: None,
+            utility_error: None,
+            equity_error: None,
+            rollouts: 0,
+            dominated_by: None,
+            plain_gap: None,
+            plies: Vec::new(),
+            endgame: None,
+            peg: None,
+        }
+    }
+}
+
 /// What a pre-endgame solve says of a move.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PegChoice {
@@ -478,6 +500,11 @@ pub struct SimStatus {
     /// The challenge bonuses and challenged-off phonies a sim's plays were
     /// simmed with: when the Moves tab's marks differ, the sim is stale.
     pub adjustments: Vec<SimAdjustment>,
+    /// The plays a sim was of, when it was of some chosen alone, and those
+    /// typed that were added to it, in the engine's notation: what a sim
+    /// started again to add another play has too.
+    pub named: Vec<String>,
+    pub added: Vec<String>,
     /// The key these results are kept under, or will be (review.rs): what
     /// tells whether the engine holds a pre-endgame solve's draws.
     #[serde(skip)]
@@ -1238,7 +1265,7 @@ impl Default for TurnSearch {
         TurnSearch {
             sim_seconds: 10,
             method: SimPlan::MC,
-            rlamc_bag: 14,
+            rlamc_bag: 11,
             rlamc_seconds: 60,
             peg_max_bag: 2,
             peg_seconds: 30,
@@ -1320,7 +1347,7 @@ impl AutoSwitch {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 25;
+pub const SETTINGS_VERSION: u32 = 26;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -1540,6 +1567,16 @@ impl Settings {
         // lettered as the tiles are.
         if self.version < 25 && self.unseen_font == crate::appearance::UnseenFont::Tile {
             self.unseen_font = crate::appearance::UnseenFont::Sans;
+        }
+        // The method for few tiles in the bag, and MAGPIE's longer sims,
+        // begin at 11 tiles in the bag by default, as Analyze game's do,
+        // where they began at 14.
+        if self.version < 26 {
+            for bag in [&mut self.sim_rlamc_bag, &mut self.magpie_search.rlamc_bag] {
+                if *bag == 14 {
+                    *bag = 11;
+                }
+            }
         }
         self.version = SETTINGS_VERSION;
         self
@@ -1858,7 +1895,7 @@ impl Default for Settings {
             sim_to_iterations: DEFAULT_SIM_TO,
             sim_rlamc: false,
             sim_method: SimPlan::MC,
-            sim_rlamc_bag: 14,
+            sim_rlamc_bag: 11,
             sim_method_picked: None,
             rlamc_depth: 1,
             rlamc_levels: [RlamcLevel::default(); RLAMC_LEVELS],
@@ -3773,22 +3810,7 @@ impl AppState {
                     let choices: Vec<Choice> = moves
                         .into_iter()
                         .enumerate()
-                        .map(|(index, mv)| Choice {
-                            mv,
-                            rank: Some(index + 1),
-                            win_pct: None,
-                            sim_equity: None,
-                            win_error: None,
-                            utility: None,
-                            utility_error: None,
-                            equity_error: None,
-                            rollouts: 0,
-                            dominated_by: None,
-                            plain_gap: None,
-                            plies: Vec::new(),
-                            endgame: None,
-                            peg: None,
-                        })
+                        .map(|(index, mv)| Choice::unsimmed(mv, index + 1))
                         .collect();
                     self.in_tab(EngineTab::Moves, || {
                         self.choices.set(choices);
@@ -4087,6 +4109,10 @@ impl AppState {
             AnalysisRequest::Sim(params) => params.adjustments.clone(),
             _ => Vec::new(),
         };
+        let named = match &request {
+            AnalysisRequest::Sim(params) => params.moves.clone(),
+            _ => Vec::new(),
+        };
         let limit_after_inference = infers
             && matches!(&request, AnalysisRequest::Sim(params) if !params.time_limit_includes_inference);
         let (meter_seconds, meter_iterations) = meter_limits(&request);
@@ -4097,6 +4123,7 @@ impl AppState {
             infers,
             limit_after_inference,
             adjustments,
+            named,
             kept_key: key,
             meter_seconds,
             meter_iterations,
@@ -4361,9 +4388,6 @@ impl AppState {
         }
     }
 
-    /// Puts the move typed or put on the board in the Moves list (Enter),
-    /// and selects it: listing just it, at its rank among every move, when
-    /// the list doesn't have it. Only Ctrl+Enter commits.
     /// A typed move as the engine reads it: `normalize_typed_move`, with
     /// the game's multi-character letters (Catalan's QU, NY and L·L)
     /// bracketed when typed without.
@@ -4391,6 +4415,11 @@ impl AppState {
         self.notation().read_move(self.move_text.read().trim())
     }
 
+    /// Puts the move typed or put on the board in the Moves list (Enter),
+    /// and selects it: listing just it, at its rank among every move, when
+    /// the list doesn't have it. With a sim shown, it is the sim's list, and
+    /// a move it doesn't have is simmed with the others. Only Ctrl+Enter
+    /// commits.
     pub fn add_typed_move(self) {
         let shown = self.move_text.read().trim().to_string();
         let typed = self.read_typed_move(&shown);
@@ -4417,12 +4446,47 @@ impl AppState {
         }
         // The list shows, also where the History was in its place.
         self.select_tab(Tab::Engine);
-        self.show_tab(EngineTab::Moves);
         self.select_move(&move_key, &typed);
     }
 
-    /// Finds a move the Moves tab doesn't list among every move the rack
-    /// has, lists it at its rank, and selects it.
+    /// Whether a move typed goes to the sim's list: the Sim tab is the one
+    /// shown, with a sim running or its results.
+    pub(crate) fn typed_moves_are_simmed(&self) -> bool {
+        *self.analysis_tab.peek() == EngineTab::Sim
+            && !self.game_over_here()
+            && (*self.running_tab.peek() == Some(EngineTab::Sim) || !self.choices.peek().is_empty())
+    }
+
+    /// Sims the plays of the sim shown again with `mv` among them, which it
+    /// lists, last until it is simmed, and selects.
+    fn add_to_sim(mut self, mv: Move) {
+        let status = self.sim.peek().clone();
+        let ucgi = mv.ucgi.clone();
+        if status.named.is_empty() {
+            let mut added = status.added;
+            if !added.contains(&ucgi) {
+                added.push(ucgi);
+            }
+            // Never the opening book, which has plays of its own.
+            self.simulate_with(added.clone(), false);
+            self.sim.write().added = added;
+        } else {
+            let mut named = status.named;
+            if !named.contains(&ucgi) {
+                named.push(ucgi);
+            }
+            self.simulate_only(named);
+        }
+        let listed_key = mv.key();
+        let mut choices = self.choices.write();
+        if !choices.iter().any(|choice| choice.mv.key() == listed_key) {
+            let rank = choices.len() + 1;
+            choices.push(Choice::unsimmed(mv, rank));
+        }
+    }
+
+    /// Finds a move the list shown doesn't have among every move the rack
+    /// has, lists it (Moves at its rank), and selects it.
     fn list_unlisted_move(mut self, move_key: MoveKey, text: String) {
         let Some(engine) = self.engine() else { return };
         let Some(record) = self.record.read().clone() else {
@@ -4510,10 +4574,21 @@ impl AppState {
         });
     }
 
-    /// Lists `mv` in the Moves tab at `rank`, and selects it. A move the
+    /// Lists `mv` in the Moves tab at `rank`, or the sim shown, which sims
+    /// it with its plays, and selects it. A move the
     /// ranking lacks (a phony) moves those at its rank and below down one.
     fn list_move(mut self, mv: Move, rank: usize, unranked: bool, typed: &str) {
         let listed_key = mv.key();
+        if self.typed_moves_are_simmed() {
+            let listed = |choice: &Choice| choice.mv.key() == listed_key;
+            // Challenged off or not since it was simmed, it is simmed again.
+            let stale = self.sim.peek().adjustments != self.sim_adjustments();
+            if stale || !self.choices.peek().iter().any(listed) {
+                self.add_to_sim(mv);
+            }
+            self.select_move(&listed_key, typed);
+            return;
+        }
         self.in_tab(EngineTab::Moves, || {
             let mut choices = self.choices.write();
             if choices.iter().any(|choice| choice.mv.key() == listed_key) {
@@ -4526,22 +4601,7 @@ impl AppState {
                     }
                 }
             }
-            choices.push(Choice {
-                mv,
-                rank: Some(rank),
-                win_pct: None,
-                sim_equity: None,
-                win_error: None,
-                utility: None,
-                utility_error: None,
-                equity_error: None,
-                rollouts: 0,
-                dominated_by: None,
-                plain_gap: None,
-                plies: Vec::new(),
-                endgame: None,
-                peg: None,
-            });
+            choices.push(Choice::unsimmed(mv, rank));
             choices.sort_by_key(|choice| choice.rank.unwrap_or(usize::MAX));
         });
         if let Some(key) = self.analysis_key(crate::review::GENERATE_SLOT) {
@@ -4625,9 +4685,12 @@ impl AppState {
         plays
     }
 
-    /// Selects the move in the Moves tab's list, and scrolls to it.
+    /// Selects the move in the Moves tab's list, or the sim's when one is
+    /// shown, and scrolls to it.
     fn select_move(mut self, move_key: &MoveKey, text: &str) {
-        self.show_tab(EngineTab::Moves);
+        if !self.typed_moves_are_simmed() {
+            self.show_tab(EngineTab::Moves);
+        }
         let index = self
             .choices
             .read()
@@ -4645,6 +4708,10 @@ impl AppState {
             // Once the list shows it: the play takes the keys, so Enter
             // again commits it.
             crate::platform::sleep_ms(50).await;
+            // Where it is by then: a sim ranks its plays again as it runs.
+            let Some(index) = *self.selected.peek() else {
+                return;
+            };
             document::eval(&format!(
                 "{{ const row = document.getElementById('choice-{index}'); if (row) {{ row.focus({{preventScroll: true}}); row.scrollIntoView({{block: 'nearest'}}); }} }}"
             ));
@@ -5847,6 +5914,17 @@ mod tests {
         let wordmaps = wordmaps.upgraded();
         assert!(wordmaps.build_wordmaps);
         assert!(!wordmaps.web_wordmaps);
+        // Version 26: a small bag has 11 tiles or fewer, not 14.
+        let bags = |bag: u32| {
+            let saved = format!(
+                r#"{{"version": 25, "simRlamcBag": {bag}, "magpieSearch": {{"rlamcBag": {bag}}}}}"#
+            );
+            let settings: Settings = serde_json::from_str(&saved).unwrap();
+            let settings = settings.upgraded();
+            (settings.sim_rlamc_bag, settings.magpie_search.rlamc_bag)
+        };
+        assert_eq!(bags(14), (11, 11));
+        assert_eq!(bags(20), (20, 20));
         let current: Settings =
             serde_json::from_str(&serde_json::to_string(&Settings::default()).unwrap()).unwrap();
         assert_eq!(current.version, SETTINGS_VERSION);
@@ -5969,6 +6047,47 @@ mod tests {
         let own = settings.magpie_turn_search();
         assert_eq!(own.kind(2), AnalysisKind::Sim);
         assert_eq!(own.seconds(AnalysisKind::Sim, 10), own.sim_seconds);
+    }
+
+    /// With a sim shown, a move typed is found and selected in its list, or
+    /// goes to it; with none, it goes to the Moves tab's.
+    #[test]
+    fn a_move_typed_goes_to_the_sim_shown() {
+        use crate::tabs::EngineTab;
+        crate::score_edit::tests::with_state(|mut state| {
+            state
+                .record
+                .set(Some(crate::score_edit::tests::record(&[[0, 0]])));
+            state.rack.set("AET".into());
+            let play = |text: &str, tiles: [&str; 2]| {
+                let mut play = crate::annotation::tests::sim_play(text, 4, 0.5, 4.0, 1);
+                play.mv.tiles = tiles.map(String::from).to_vec();
+                play
+            };
+            state.analysis_tab.set(EngineTab::Sim);
+            assert!(!state.typed_moves_are_simmed());
+            state
+                .choices
+                .set(vec![play("8H TA", ["T", "A"]), play("8H AT", ["A", "T"])]);
+            assert!(state.typed_moves_are_simmed());
+            let key = state.choices.read()[1].mv.key();
+            state.select_move(&key, "8H AT");
+            assert_eq!(*state.analysis_tab.read(), EngineTab::Sim);
+            assert_eq!(*state.selected.read(), Some(1));
+            // One it lacks joins it, selected, and stays with it.
+            let et = play("8H ET", ["E", "T"]).mv;
+            state.list_move(et.clone(), 9, false, "8H ET");
+            assert_eq!(*state.analysis_tab.read(), EngineTab::Sim);
+            assert_eq!(*state.selected.read(), Some(2));
+            assert_eq!(state.choices.read()[2].rollouts, 0);
+            assert_eq!(state.sim.read().added, std::slice::from_ref(&et.ucgi));
+            // From Moves, the list there takes it.
+            state.show_tab(EngineTab::Moves);
+            assert!(!state.typed_moves_are_simmed());
+            state.list_move(et, 9, false, "8H ET");
+            assert_eq!(*state.analysis_tab.read(), EngineTab::Moves);
+            assert_eq!(state.choices.read().len(), 1);
+        });
     }
 
     #[test]

@@ -201,7 +201,9 @@ partii, czy na bieżąco w trakcie gry.
    nimi. Backspace zwalnia ostatnią, Escape wszystkie, a Enter lub Ctrl+X
    je wymienia. Wpisanie `ex IUV` lub `-IUV` w polu ruchu robi to samo.
 4. **Dodaj go do listy lub zatwierdź.** Enter dodaje ruch do listy Ruchy
-   i go zaznacza. **Ctrl+Enter** zatwierdza go w partii. Enter na ruchu z
+   i go zaznacza. Gdy otwarta jest karta Symulacja z symulacją, Enter zaznacza
+   ruch na jej liście, a jeśli go tam nie ma, dodaje go i uruchamia symulację od
+   nowa. **Ctrl+Enter** zatwierdza go w partii. Enter na ruchu z
    listy Ruchy lub Symulacja również go zatwierdza, a Ctrl+T zatwierdza
    najlepszy ruch.
 5. **Kity.** Ruch tworzący słowa spoza słownika wywołuje pytanie, czy
@@ -647,7 +649,7 @@ pozycjach.
 
 - **Ustawienia ▸ Symulacja ▸ Metoda symulacji** ustawiają metodę za ciebie:
   metodę **Domyślną** oraz metodę, na którą symulacje przechodzą, gdy w worku jest
-  określona liczba płytek lub mniej (początkowo obie MC, przy 14 płytkach). RLAMC
+  określona liczba płytek lub mniej (początkowo obie MC, przy 11 płytkach). RLAMC
   pomaga najbardziej przy małej liczbie płytek w worku. Metoda wybrana pod tabelą
   pozostaje, dopóki ustawienia nie wskażą innej, na przykład gdy worek opróżni się
   do tej liczby, albo do zamknięcia MAGPIEdx.

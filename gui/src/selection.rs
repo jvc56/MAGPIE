@@ -249,6 +249,11 @@ impl AppState {
             .into_iter()
             .map(|choice| choice.mv.ucgi)
             .collect();
+        self.simulate_only(moves);
+    }
+
+    /// A new sim of `moves` (engine notation) alone.
+    pub(crate) fn simulate_only(self, moves: Vec<String>) {
         let rack = self.rack.read().clone();
         let settings = self.settings.read().for_sim(self.bag_tiles());
         let params = SimParams {

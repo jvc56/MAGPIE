@@ -207,7 +207,9 @@ wedstrijdblad of terwijl de partij gespeeld wordt.
    los, Escape allemaal, en Enter of Ctrl+X ruilt ze. Typ `ex IUV` of
    `-IUV` in het zetvak om hetzelfde te doen.
 4. **Zet hem in de lijst of leg hem.** Enter voegt de zet toe aan de lijst
-   Zetten en selecteert hem. **Ctrl+Enter** legt hem in de partij. Enter
+   Zetten en selecteert hem. Staat het tabblad Sim open met een simulatie, dan
+   selecteert Enter de zet in de lijst daarvan of, als hij er niet in staat,
+   voegt hem toe en start de simulatie opnieuw. **Ctrl+Enter** legt hem in de partij. Enter
    op een zet in de lijst Zetten of Sim legt hem ook, en Ctrl+T legt de
    beste zet.
 5. **Foutieve woorden.** Bij een zet die woorden vormt die niet in de
@@ -672,7 +674,7 @@ prestaties proberen te geven.
 
 - **Instellingen ▸ Simulatie ▸ Simulatiemethode** stelt de methode voor je in:
   een **Standaard**, en de methode om op over te gaan zodra het zakje een bepaald
-  aantal letters of minder bevat (eerst allebei MC, en 14 letters). Met weinig
+  aantal letters of minder bevat (eerst allebei MC, en 11 letters). Met weinig
   letters in het zakje helpt RLAMC het meest. Een methode die je onder de tabel
   kiest, blijft tot de instellingen om een andere vragen, zoals wanneer het zakje
   dat aantal bereikt, of tot je MAGPIEdx sluit.

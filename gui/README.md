@@ -430,7 +430,10 @@ then 100 from 43 tiles, or with 300 then 100 (or 100 at both) from 50
 tiles, move to it; Add a stage adds one), ranked in the # column, with the Move box and Add Move
 at its foot: Add Move, or Enter in the Move box or after putting a play on
 the board, puts the move in the list (at its rank, if the list didn't have
-it) and selects it; only Ctrl+Enter commits it. A play forming words not
+it) and selects it; only Ctrl+Enter commits it. With the Sim tab shown and a sim
+running or its results there, Enter selects the play in the sim's list instead,
+or starts the sim again with the play added to its plays, never pruned (or among
+the plays selected, in a sim of those alone). A play forming words not
 in the lexicon can be added too: a dialog names those words and asks, once for the play and
 turn, whether it was challenged off or stayed. One that stayed is a move
 like any other, marked `*`; one challenged off is listed below the pass,
@@ -670,7 +673,7 @@ of the window, one at a time, until closed (OK, Enter or Escape), and the
 keyboard then goes back where it was. The Settings window's RLAMC section has
 every RLAMC setting, a column per level of search; Settings ▸ Simulation ▸
 Sim method has the default, MC, LAMC or RLAMC, and the method sims change to with
-a number of tiles or fewer in the bag (14 at first). The Sim tab's Method shows the
+a number of tiles or fewer in the bag (11 at first). The Sim tab's Method shows the
 one for the turn and picks another in its place, not saved, until the settings
 give a different one (Settings::sim_method_at). RLAMC turns on both the engine's `-lamc` and `-rlamc`. Analyze game
 has its own (Settings ▸ Analysis), and MAGPIE's play chooses between MC and

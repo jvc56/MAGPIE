@@ -122,6 +122,12 @@ async fn endgame_solves() {
 }
 
 #[wasm_bindgen_test]
+async fn a_sim_takes_typed_plays() {
+    let _turn = one_at_a_time().lock().await;
+    suite::a_sim_takes_typed_plays(&engine().await, &Browser).await;
+}
+
+#[wasm_bindgen_test]
 async fn review_keeps_the_played_move() {
     let _turn = one_at_a_time().lock().await;
     suite::review_keeps_the_played_move(&engine().await, &Browser, &success_gcg().await).await;

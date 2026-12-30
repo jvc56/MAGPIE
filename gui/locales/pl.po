@@ -96,7 +96,7 @@ msgstr "Przedkońcówka"
 msgid "depth {depth}"
 msgstr "głębokość {depth}"
 
-#: src/annotation.rs:601 src/components/new_game.rs:400 src/components/settings.rs:1072 src/components/settings.rs:1090 src/output_format.rs:242 src/state.rs:413
+#: src/annotation.rs:601 src/components/new_game.rs:400 src/components/settings.rs:1072 src/components/settings.rs:1090 src/output_format.rs:242 src/state.rs:435
 msgid "Endgame"
 msgstr "Końcówka"
 
@@ -1997,7 +1997,7 @@ msgstr "Zostawione płytki, alfabetycznie"
 msgid "The chance they kept this, given the play"
 msgstr "Szansa na taką zostawkę przy tym ruchu"
 
-#: src/components/choices.rs:2946 src/state.rs:235 src/state.rs:416
+#: src/components/choices.rs:2946 src/state.rs:235 src/state.rs:438
 msgid "Inference"
 msgstr "Wnioskowanie"
 
@@ -3553,7 +3553,7 @@ msgstr "MAGPIE: {doing}, {clock}"
 msgid "MAGPIE is the computer's name: select another for yourself."
 msgstr "MAGPIE to imię komputera: wybierz dla siebie inne."
 
-#: src/components/new_game.rs:82 src/state.rs:3269
+#: src/components/new_game.rs:82 src/state.rs:3306
 msgid "The players need different names."
 msgstr "Gracze muszą mieć różne imiona."
 
@@ -5361,7 +5361,7 @@ msgstr "Przejście na kartę Wnioskowanie od razu wnioskuje dla wyświetlanej ko
 
 #. PEG: the pre-endgame solver
 #. The pre-endgame solver.
-#: src/components/settings.rs:1075 src/components/settings.rs:1099 src/state.rs:415
+#: src/components/settings.rs:1075 src/components/settings.rs:1099 src/state.rs:437
 msgid "PEG"
 msgstr "Przedkońcówka"
 
@@ -5734,7 +5734,7 @@ msgstr "Tylko dla graczy przeanalizowanych przez „Analizuj partię”"
 msgid "On every play graded"
 msgstr "Przy każdym ruchu z notą"
 
-#: src/components/settings.rs:1773 src/components/settings.rs:3115 src/state.rs:1308
+#: src/components/settings.rs:1773 src/components/settings.rs:3115 src/state.rs:1335
 msgctxt "setting"
 msgid "Off"
 msgstr "Wyłączone"
@@ -7746,16 +7746,16 @@ msgstr "cross-tables przysłało coś innego"
 msgid "Round {round}"
 msgstr "Runda {round}"
 
-#: src/find_games.rs:304 src/find_games.rs:442 src/state.rs:3393 src/state.rs:3482 src/state.rs:3511
+#: src/find_games.rs:304 src/find_games.rs:442 src/state.rs:3430 src/state.rs:3519 src/state.rs:3548
 msgid "The engine isn't ready yet. Try again in a moment."
 msgstr "Silnik nie jest jeszcze gotowy. Spróbuj ponownie za chwilę."
 
 #. A file that didn't open, and why.
-#: src/find_games.rs:327 src/find_games.rs:457 src/state.rs:3659
+#: src/find_games.rs:327 src/find_games.rs:457 src/state.rs:3696
 msgid "{file}: {error}"
 msgstr "{file}: {error}"
 
-#: src/find_games.rs:332 src/find_games.rs:463 src/state.rs:3524 src/state.rs:3526 src/state.rs:3590 src/state.rs:3602
+#: src/find_games.rs:332 src/find_games.rs:463 src/state.rs:3561 src/state.rs:3563 src/state.rs:3627 src/state.rs:3639
 msgid ""
 "Couldn't open these games:\n"
 "{list}"
@@ -9793,7 +9793,7 @@ msgstr "Tu nie ma przedkońcówki: wymaga ona od 1 do 7 płytek w worku."
 msgid "Nothing to infer here: no play before this turn kept tiles."
 msgstr "Tu nie ma z czego wnioskować: żaden ruch przed tą kolejką nie zostawił płytek."
 
-#: src/shortcuts.rs:636 src/state.rs:4414 src/state.rs:4744
+#: src/shortcuts.rs:636 src/state.rs:4443 src/state.rs:4811
 msgid "Cannot generate or add moves for an empty rack."
 msgstr "Nie można generować ani dodawać ruchów dla pustego stojaka."
 
@@ -9863,7 +9863,7 @@ msgstr "Tabele pomocnicze"
 msgid "Move generation"
 msgstr "Generowanie ruchów"
 
-#: src/state.rs:232 src/state.rs:412
+#: src/state.rs:232 src/state.rs:434
 msgid "Simulation"
 msgstr "Symulacja"
 
@@ -9947,209 +9947,209 @@ msgstr "Sama aplikacja i to, ile mocy komputera używa silnik."
 msgid "Puts MAGPIEdx back as it came, in whole or in part."
 msgstr "Przywraca MAGPIEdx do stanu początkowego, w całości lub części."
 
-#: src/state.rs:433
+#: src/state.rs:455
 msgid "Paused when you went to another game"
 msgstr "Wstrzymano po przejściu do innej partii"
 
-#: src/state.rs:507
+#: src/state.rs:534
 msgctxt "analysis"
 msgid "finished"
 msgstr "zakończona"
 
-#: src/state.rs:508
+#: src/state.rs:535
 msgctxt "analysis"
 msgid "stopped"
 msgstr "zatrzymana"
 
-#: src/state.rs:515
+#: src/state.rs:542
 msgid "Simulation finished"
 msgstr "Symulacja zakończona"
 
-#: src/state.rs:516
+#: src/state.rs:543
 msgid "Simulation stopped"
 msgstr "Symulacja zatrzymana"
 
-#: src/state.rs:518
+#: src/state.rs:545
 msgid "Simulation stopped before it had results"
 msgstr "Symulacja zatrzymana, zanim dała wyniki"
 
-#: src/state.rs:520
+#: src/state.rs:547
 msgid "Simulation failed"
 msgstr "Symulacja nie powiodła się"
 
-#: src/state.rs:521
+#: src/state.rs:548
 msgid "Endgame finished"
 msgstr "Końcówka zakończona"
 
-#: src/state.rs:522
+#: src/state.rs:549
 msgid "Endgame stopped"
 msgstr "Końcówka zatrzymana"
 
-#: src/state.rs:524
+#: src/state.rs:551
 msgid "Endgame stopped before it had results"
 msgstr "Końcówka zatrzymana, zanim dała wyniki"
 
-#: src/state.rs:526
+#: src/state.rs:553
 msgid "Endgame failed"
 msgstr "Końcówka nie powiodła się"
 
 #. PEG is the pre-endgame solver.
-#: src/state.rs:528
+#: src/state.rs:555
 msgid "PEG finished"
 msgstr "Przedkońcówka zakończona"
 
-#: src/state.rs:529
+#: src/state.rs:556
 msgid "PEG stopped"
 msgstr "Przedkońcówka zatrzymana"
 
-#: src/state.rs:531
+#: src/state.rs:558
 msgid "PEG stopped before it had results"
 msgstr "Przedkońcówka zatrzymana, zanim dała wyniki"
 
-#: src/state.rs:533
+#: src/state.rs:560
 msgid "PEG failed"
 msgstr "Przedkońcówka nie powiodła się"
 
-#: src/state.rs:534
+#: src/state.rs:561
 msgid "Inference finished"
 msgstr "Wnioskowanie zakończone"
 
-#: src/state.rs:535
+#: src/state.rs:562
 msgid "Inference stopped"
 msgstr "Wnioskowanie zatrzymane"
 
-#: src/state.rs:537
+#: src/state.rs:564
 msgid "Inference stopped before it had results"
 msgstr "Wnioskowanie zatrzymane, zanim dało wyniki"
 
-#: src/state.rs:539
+#: src/state.rs:566
 msgid "Inference failed"
 msgstr "Wnioskowanie nie powiodło się"
 
 #. How the board shows whose tile a tile is.
-#: src/state.rs:642
+#: src/state.rs:669
 msgid "Not shown"
 msgstr "Bez oznaczenia"
 
-#: src/state.rs:643
+#: src/state.rs:670
 msgid "Strip along the foot"
 msgstr "Pasek u dołu"
 
-#: src/state.rs:644
+#: src/state.rs:671
 msgid "Strip along the top"
 msgstr "Pasek u góry"
 
-#: src/state.rs:645
+#: src/state.rs:672
 msgid "Corner tab"
 msgstr "Znacznik w rogu"
 
-#: src/state.rs:646
+#: src/state.rs:673
 msgid "Tile color"
 msgstr "Kolor płytki"
 
-#: src/state.rs:647
+#: src/state.rs:674
 msgid "Ring"
 msgstr "Obwódka"
 
-#: src/state.rs:1306
+#: src/state.rs:1333
 msgctxt "setting"
 msgid "Automatic"
 msgstr "Automatycznie"
 
-#: src/state.rs:1307
+#: src/state.rs:1334
 msgctxt "setting"
 msgid "On"
 msgstr "Włączone"
 
 #. What a sim's results show of each ply after a play.
-#: src/state.rs:1586
+#: src/state.rs:1623
 msgctxt "ply info"
 msgid "None"
 msgstr "Nic"
 
-#: src/state.rs:1587
+#: src/state.rs:1624
 msgid "Mean scores"
 msgstr "Średnie punkty"
 
-#: src/state.rs:1588
+#: src/state.rs:1625
 msgid "Mean scores and bingo %"
 msgstr "Średnie punkty i % skrabli"
 
 #. The window's title: the two players' names.
-#: src/state.rs:2023
+#: src/state.rs:2060
 msgid "{player} vs. {opponent}"
 msgstr "{player} vs {opponent}"
 
-#: src/state.rs:3070
+#: src/state.rs:3107
 msgid "The opponent"
 msgstr "Przeciwnik"
 
-#: src/state.rs:3352
+#: src/state.rs:3389
 msgid "Couldn't open the game left open last time: {error}."
 msgstr "Nie udało się otworzyć partii pozostawionej ostatnio: {error}."
 
-#: src/state.rs:3384
+#: src/state.rs:3421
 msgid "That's several positions run together: the Import box takes one. Type the file's path here, or paste them into Game ▸ Open GCG…"
 msgstr "To kilka pozycji naraz: pole importu przyjmuje jedną. Wpisz tutaj ścieżkę pliku albo wklej je w Partia ▸ Otwórz GCG…"
 
-#: src/state.rs:3418
+#: src/state.rs:3455
 msgid "Couldn't import {source}: {error}"
 msgstr "Nie udało się zaimportować {source}: {error}"
 
-#: src/state.rs:3545
+#: src/state.rs:3582
 msgid "{path}: the file can't be read."
 msgstr "{path}: nie można odczytać pliku."
 
-#: src/state.rs:3559
+#: src/state.rs:3596
 msgid "A game is loading or MAGPIE is choosing its move: drop the games again when it's done."
 msgstr "Partia się wczytuje lub MAGPIE wybiera ruch: upuść partie ponownie, gdy to się skończy."
 
-#: src/state.rs:4278
+#: src/state.rs:4305
 msgid "The engine stopped. It restarts when you next use it; your game is intact."
 msgstr "Silnik się zatrzymał. Uruchomi się ponownie przy następnym użyciu; partia jest nienaruszona."
 
 #. {play} is the move as typed, as "8D QI".
-#: src/state.rs:4407
+#: src/state.rs:4436
 msgid "{play} isn't a move."
 msgstr "{play} nie jest ruchem."
 
-#: src/state.rs:4460
+#: src/state.rs:4524
 msgid "{play} isn't a move this rack can make."
 msgstr "{play} nie jest ruchem możliwym z tego stojaka."
 
-#: src/state.rs:4671
+#: src/state.rs:4738
 msgid "Type a move, or select one of the choices."
 msgstr "Wpisz ruch lub wybierz jedną z propozycji."
 
-#: src/state.rs:4760
+#: src/state.rs:4827
 msgid "There is no play with this rack."
 msgstr "Z tym stojakiem nie ma ruchu."
 
-#: src/state.rs:4826
+#: src/state.rs:4893
 msgid "The play wasn't challenged off: {error}"
 msgstr "Ruch nie został zdjęty po sprawdzeniu: {error}"
 
-#: src/state.rs:4840
+#: src/state.rs:4907
 msgid "The challenge bonus wasn't added: {error}"
 msgstr "Nie dodano premii za sprawdzenie: {error}"
 
-#: src/state.rs:4858
+#: src/state.rs:4925
 msgid "The game wasn't ended: {error}"
 msgstr "Nie zakończono partii: {error}"
 
-#: src/state.rs:4907
+#: src/state.rs:4974
 msgid "The other player is already {other}: the players need different names."
 msgstr "Drugi gracz to już {other}: gracze muszą mieć różne imiona."
 
-#: src/state.rs:5087
+#: src/state.rs:5154
 msgid "Alphabetical"
 msgstr "Alfabetycznie"
 
-#: src/state.rs:5088
+#: src/state.rs:5155
 msgid "Vowels, then consonants"
 msgstr "Samogłoski, potem spółgłoski"
 
-#: src/state.rs:5089
+#: src/state.rs:5156
 msgid "Consonants, then vowels"
 msgstr "Spółgłoski, potem samogłoski"
 

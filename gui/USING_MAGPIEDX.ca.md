@@ -213,7 +213,9 @@ d'un full d'anotació, o mentre es juga.
    anar l'última, Escape totes, i Enter o Ctrl+X les canvia. Escriure `ex IUV` o `-IUV` al quadre de jugada fa
    el mateix.
 4. **Llista-la o confirma-la.** Enter afegeix la jugada a la llista
-   Jugades i la selecciona. **Ctrl+Enter** la confirma a la partida.
+   Jugades i la selecciona. Si la pestanya Simulació és oberta amb una
+   simulació, Enter selecciona la jugada a la llista de la simulació o, si no
+   hi és, l'hi afegeix i torna a començar la simulació. **Ctrl+Enter** la confirma a la partida.
    Enter sobre una jugada de la llista Jugades o Simulació també la
    confirma, i Ctrl+T confirma la millor jugada.
 5. **Mots no vàlids.** Una jugada que forma paraules que no són al
@@ -681,7 +683,7 @@ una varietat de posicions.
 
 - **Configuració ▸ Simulació ▸ Mètode de simulació** posa el mètode per tu: un
   mètode **Per defecte**, i el mètode al qual es passa quan al sac hi ha un cert
-  nombre de fitxes o menys (d'entrada MC tots dos, i 14 fitxes). RLAMC ajuda més
+  nombre de fitxes o menys (d'entrada MC tots dos, i 11 fitxes). RLAMC ajuda més
   amb poques fitxes al sac. Un mètode que triïs sota la taula es manté fins que
   la configuració en demana un altre, com quan el sac arriba a aquest nombre, o
   fins que tanques MAGPIEdx.

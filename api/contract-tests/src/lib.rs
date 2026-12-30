@@ -874,6 +874,78 @@ pub async fn phonies_are_judged(engine: &Engine, platform: &impl Platform) {
     }
 }
 
+/// Plays typed into a sim's list, one far down it and a phony, are in every
+/// snapshot of a sim that keeps them and are simmed, whichever way it picks
+/// the rest; a phony can also be among plays simmed alone. Typed plays are
+/// read while a sim runs.
+pub async fn a_sim_takes_typed_plays(engine: &Engine, platform: &impl Platform) {
+    let record = engine.new_game("CSW21", ["Me", "You"]).await.unwrap();
+    let rack = "AEINRST".to_string();
+    let opts = GenOpts {
+        rack: Some(rack.clone()),
+        count: 1,
+    };
+    let typed = |text: &'static str| engine.generate_typed(&record, 0, &opts, text);
+    let low = typed("8H AT").await.unwrap().1.unwrap();
+    let phony = typed("8D TSRNIEA").await.unwrap().1.unwrap();
+    assert!(low.phonies.is_empty() && !phony.phonies.is_empty());
+    let wanted = [low.mv.key(), phony.mv.key()];
+    let ucgis = vec![low.mv.ucgi, phony.mv.ucgi];
+    let on = |names: &[&str]| -> EngineOptions {
+        let names = names.iter();
+        names
+            .map(|name| (name.to_string(), "true".into()))
+            .collect()
+    };
+    let sims = [
+        (on(&[]), Vec::new(), ucgis.clone()),
+        (on(&["lamc"]), Vec::new(), ucgis.clone()),
+        (on(&["lamc", "rlamc"]), Vec::new(), ucgis.clone()),
+        (on(&[]), ucgis, Vec::new()),
+    ];
+    for (options, moves, keep) in sims {
+        let shown = format!("{options:?} {moves:?} {keep:?}");
+        let request = AnalysisRequest::Sim(SimParams {
+            iterations: 200,
+            seconds: 5,
+            num_plays: 3,
+            seed: 1,
+            rack: Some(rack.clone()),
+            inference: Some(false),
+            options,
+            moves,
+            keep,
+            ..SimParams::default()
+        });
+        let handle = engine.analyze(&record, 0, &request);
+        assert!(typed("8H ET").await.unwrap().1.is_ok(), "{shown}");
+        let events = collect_until_final(platform, handle.events(), 120).await;
+        for event in &events {
+            let (snapshot, last) = match event {
+                AnalysisEvent::Snapshot(snapshot) => (snapshot, false),
+                AnalysisEvent::Finished(result) => (&result.snapshot, true),
+                _ => continue,
+            };
+            for key in &wanted {
+                let play = snapshot.plays.iter().find(|play| play.mv.key() == *key);
+                // Before it has its plays, a sim lists none.
+                assert!(
+                    play.is_some() || snapshot.plays.is_empty(),
+                    "{shown}: {event:?}"
+                );
+                assert!(
+                    !last || play.is_some_and(|play| play.rollouts > 0),
+                    "{shown}"
+                );
+            }
+        }
+        assert!(
+            matches!(events.last(), Some(AnalysisEvent::Finished(_))),
+            "{shown}: {events:?}"
+        );
+    }
+}
+
 /// A phony played live in a game against MAGPIE, after both players have
 /// moved: it goes on, comes off by challenge, and the turn passes, the
 /// player keeping their tiles. The GUI lists the phony first, as typed.

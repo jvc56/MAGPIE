@@ -185,7 +185,9 @@ afterwards or as the game is played.
    Backspace lets go of the last, Escape of all of them, and Enter or
    Ctrl+X exchanges them. Typing `ex IUV` or `-IUV` in the move box does the same.
 4. **List or commit it.** Enter adds the play to the Moves list and
-   selects it. **Ctrl+Enter** commits it to the game. Enter on a play in
+   selects it. When the Sim tab is open with a sim, Enter selects the play in
+   the sim's list instead, or if it isn't there, adds it and starts the sim
+   again. **Ctrl+Enter** commits it to the game. Enter on a play in
    the Moves or Sim list also commits it, and Ctrl+T commits the top play.
 5. **Phonies.** A play that forms words not in the lexicon asks whether it
    was challenged off or stayed on. One that stayed is marked with `*`;
@@ -591,7 +593,7 @@ tuned to try and give the best performance across a variety of positions.
 
 - **Settings ▸ Simulation ▸ Sim method** sets the method for you: a
   **Default**, and the method to change to once the bag has a number of tiles
-  or fewer (at first MC for both, and 14 tiles). RLAMC helps most with few
+  or fewer (at first MC for both, and 11 tiles). RLAMC helps most with few
   tiles in the bag. A method you choose under the table stays until the
   settings call for a different one, as when the bag gets down to that size, or
   until you close MAGPIEdx.

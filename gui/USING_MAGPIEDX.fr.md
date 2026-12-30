@@ -207,7 +207,9 @@ feuille de marque ou pendant que la partie se joue.
    donc toutes. Backspace relâche la dernière, Escape toutes, et Enter ou Ctrl+X
    les change. Taper `ex IUV` ou `-IUV` dans le champ du coup fait la même chose.
 4. **Listez-le ou validez-le.** Enter ajoute le coup à la liste Coups et le
-   sélectionne. **Ctrl+Enter** le valide dans la partie. Enter sur un coup de la
+   sélectionne. Quand l'onglet Simulation est ouvert avec une simulation, Enter
+   sélectionne plutôt le coup dans sa liste ou, s'il n'y est pas, l'ajoute et
+   relance la simulation. **Ctrl+Enter** le valide dans la partie. Enter sur un coup de la
    liste Coups ou Simulation le valide aussi, et Ctrl+T valide le meilleur coup.
 5. **Mots non admis.** Un coup qui forme des mots absents du dictionnaire demande
    s'il a été annulé après contestation ou s'il est resté sur la grille. Celui qui
@@ -664,7 +666,7 @@ meilleures performances sur des positions variées.
 - **Paramètres ▸ Simulation ▸ Méthode de simulation** règle la méthode pour
   vous : une méthode **Par défaut**, et celle à laquelle passer dès que le sac
   contient un certain nombre de lettres ou moins (au départ MC pour les deux, et
-  14 lettres). C'est avec peu de lettres dans le sac que RLAMC aide le plus. Une
+  11 lettres). C'est avec peu de lettres dans le sac que RLAMC aide le plus. Une
   méthode choisie sous le tableau reste jusqu'à ce que les paramètres en
   demandent une autre, par exemple quand le sac descend à ce nombre, ou jusqu'à
   ce que vous fermiez MAGPIEdx.
