@@ -94,11 +94,11 @@ msgctxt "column heading"
 msgid "Score"
 msgstr ""
 
-#: src/annotation.rs:620 src/components/choices.rs:911 src/components/choices.rs:1151 src/components/settings.rs:3566 src/output_format.rs:284 src/win_graph.rs:587 src/win_graph.rs:653
+#: src/annotation.rs:620 src/components/choices.rs:911 src/components/choices.rs:1151 src/components/settings.rs:3567 src/output_format.rs:284 src/win_graph.rs:587 src/win_graph.rs:653
 msgid "Win %"
 msgstr ""
 
-#: src/annotation.rs:621 src/components/choices.rs:454 src/components/settings.rs:668 src/components/settings.rs:3567 src/output_format.rs:307 src/play_columns.rs:127
+#: src/annotation.rs:621 src/components/choices.rs:454 src/components/settings.rs:668 src/components/settings.rs:3568 src/output_format.rs:307 src/play_columns.rs:127
 msgid "Equity"
 msgstr ""
 
@@ -108,7 +108,7 @@ msgid "Spread"
 msgstr ""
 
 #. short for Iterations: how many rollouts each play got
-#: src/annotation.rs:632 src/components/settings.rs:682 src/components/settings.rs:3443 src/output_format.rs:314 src/play_columns.rs:130
+#: src/annotation.rs:632 src/components/settings.rs:682 src/components/settings.rs:3444 src/output_format.rs:314 src/play_columns.rs:130
 msgid "Iterations"
 msgstr ""
 
@@ -4417,7 +4417,7 @@ msgctxt "column heading"
 msgid "Bag"
 msgstr ""
 
-#: src/components/player_report.rs:1002 src/components/settings.rs:2941 src/components/settings.rs:3204
+#: src/components/player_report.rs:1002 src/components/settings.rs:2942 src/components/settings.rs:3205
 msgid "Tiles in the bag"
 msgstr ""
 
@@ -4869,7 +4869,7 @@ msgstr ""
 msgid "Back to {default}"
 msgstr ""
 
-#: src/components/settings.rs:303 src/components/settings.rs:599 src/components/settings.rs:1146 src/components/settings.rs:2986
+#: src/components/settings.rs:303 src/components/settings.rs:599 src/components/settings.rs:1146 src/components/settings.rs:2987
 msgid "Default"
 msgstr ""
 
@@ -4914,7 +4914,7 @@ msgstr ""
 msgid "A picture of the Engine tab shown, Moves, Threats, Sim or Solve: its best plays as a table, written as often as the analysis file, in the board image's theme. A PNG, or a JPEG when the name ends .jpg. Leave the name empty to save none."
 msgstr ""
 
-#: src/components/settings.rs:375 src/components/settings.rs:2631 src/components/settings.rs:2926
+#: src/components/settings.rs:375 src/components/settings.rs:2631 src/components/settings.rs:2927
 msgctxt "noun"
 msgid "Plays"
 msgstr ""
@@ -5659,7 +5659,7 @@ msgstr ""
 msgid "On every play graded"
 msgstr ""
 
-#: src/components/settings.rs:1773 src/components/settings.rs:3115 src/state.rs:1335
+#: src/components/settings.rs:1773 src/components/settings.rs:3116 src/state.rs:1335
 msgctxt "setting"
 msgid "Off"
 msgstr ""
@@ -6106,7 +6106,7 @@ msgstr ""
 msgid "Sim plies: the turns each rollout plays after the play"
 msgstr ""
 
-#: src/components/settings.rs:2438 src/components/settings.rs:2518 src/components/settings.rs:2530 src/components/settings.rs:3124 src/components/settings.rs:3717 src/components/settings.rs:3730
+#: src/components/settings.rs:2438 src/components/settings.rs:2518 src/components/settings.rs:2530 src/components/settings.rs:3125 src/components/settings.rs:3718 src/components/settings.rs:3731
 msgid "Time limit"
 msgstr ""
 
@@ -6149,11 +6149,11 @@ msgstr ""
 msgid "Infer with Zeroberry's belief network (a C port of int3/zeroberry's network, by Jez Ng, weights MIT) instead of MAGPIE's own inference. A sim's inference uses it too."
 msgstr ""
 
-#: src/components/settings.rs:2485 src/components/settings.rs:3078
+#: src/components/settings.rs:2485 src/components/settings.rs:3079
 msgid "Threats shown"
 msgstr ""
 
-#: src/components/settings.rs:2486 src/components/settings.rs:3079
+#: src/components/settings.rs:2486 src/components/settings.rs:3080
 msgid "How many of the opponent's highest-scoring plays the Threats tab lists"
 msgstr ""
 
@@ -6174,7 +6174,7 @@ msgid_plural "{n} depth"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/components/settings.rs:2509 src/components/settings.rs:3710
+#: src/components/settings.rs:2509 src/components/settings.rs:3711
 msgid "Lines shown"
 msgstr ""
 
@@ -6196,11 +6196,11 @@ msgstr ""
 msgid "The solve's time limit, in seconds; 0 means solve completely, which can take many minutes with more than one tile in the bag"
 msgstr ""
 
-#: src/components/settings.rs:2540 src/components/settings.rs:3738
+#: src/components/settings.rs:2540 src/components/settings.rs:3739
 msgid "Endgame depth"
 msgstr ""
 
-#: src/components/settings.rs:2541 src/components/settings.rs:3739
+#: src/components/settings.rs:2541 src/components/settings.rs:3740
 msgid "The depth of the endgames a solve searches; 0 is to the end"
 msgstr ""
 
@@ -6224,7 +6224,7 @@ msgstr ""
 msgid "The solve ranks the plays by win %, their exact average spreads breaking ties: click to look only for wins, which is faster"
 msgstr ""
 
-#: src/components/settings.rs:2560 src/components/settings.rs:3746
+#: src/components/settings.rs:2560 src/components/settings.rs:3747
 msgid "Ignore spread"
 msgstr ""
 
@@ -6287,517 +6287,517 @@ msgid "{setting}: {value}"
 msgstr ""
 
 #. {player} is the opponent's name
-#: src/components/settings.rs:2837
+#: src/components/settings.rs:2838
 msgid "Tiles {player} is known to have"
 msgstr ""
 
 #. {player} is the opponent's name; {tiles} the tiles of their phonies taken back, such as AEQ
-#: src/components/settings.rs:2840
+#: src/components/settings.rs:2841
 msgid "Tiles {player} is known to have, those of plays challenged off ({tiles} here), or that the player has seen"
 msgstr ""
 
-#: src/components/settings.rs:2850
+#: src/components/settings.rs:2851
 msgid "Known rack:"
 msgstr ""
 
-#: src/components/settings.rs:2853
+#: src/components/settings.rs:2854
 msgid "Tiles known on {player}'s rack"
 msgstr ""
 
-#: src/components/settings.rs:2883
+#: src/components/settings.rs:2884
 msgid "Sim plies"
 msgstr ""
 
-#: src/components/settings.rs:2911
+#: src/components/settings.rs:2912
 msgid "How many plays Moves lists and a sim simulates, by how many tiles the bag holds"
 msgstr ""
 
-#: src/components/settings.rs:2912
+#: src/components/settings.rs:2913
 msgctxt "noun"
 msgid "Plays:"
 msgstr ""
 
-#: src/components/settings.rs:2957 src/components/settings.rs:2958
+#: src/components/settings.rs:2958 src/components/settings.rs:2959
 msgid "Remove this stage"
 msgstr ""
 
-#: src/components/settings.rs:2972
+#: src/components/settings.rs:2973
 msgid "Add a stage, for a fuller bag than the first"
 msgstr ""
 
-#: src/components/settings.rs:2981
+#: src/components/settings.rs:2982
 msgid "Add a stage"
 msgstr ""
 
-#: src/components/settings.rs:2984
+#: src/components/settings.rs:2985
 msgid "100 plays while the bag holds 50 tiles or more, 300 after"
 msgstr ""
 
 #. {plays} is a field to type a number of plays in: the words can't change with it
-#: src/components/settings.rs:3028
+#: src/components/settings.rs:3029
 msgid "{plays} plays otherwise"
 msgstr ""
 
 #. {plays} is a field to type a number of plays in: the words can't change with it
-#: src/components/settings.rs:3031
+#: src/components/settings.rs:3032
 msgid "{plays} plays"
 msgstr ""
 
 #. {plays} and {tiles} are fields to type numbers in: the words can't change with them
-#: src/components/settings.rs:3034
+#: src/components/settings.rs:3035
 msgid "{plays} plays while the bag holds {tiles} tiles or more"
 msgstr ""
 
-#: src/components/settings.rs:3050 src/components/settings.rs:3348
+#: src/components/settings.rs:3051 src/components/settings.rs:3349
 msgid "Minimum iterations per play"
 msgstr ""
 
-#: src/components/settings.rs:3051
+#: src/components/settings.rs:3052
 msgid "The minimum number of iterations a play gets before the sim can rule it out"
 msgstr ""
 
 #. a chip: the least iterations a sim gives each play; "min" is short for minimum, before the number so as not to read as minutes.
-#: src/components/settings.rs:3054
+#: src/components/settings.rs:3055
 msgid "min {n}"
 msgstr ""
 
-#: src/components/settings.rs:3102
+#: src/components/settings.rs:3103
 msgid "A leave's value is an average over the tiles a typical game leaves unseen; the pool shift values it for the tiles unseen now. Exact: the mean value of the full racks the leave can become from them, for Moves and a sim's candidates, with the sim's rollouts shifting the exact values of its own pool linearly; a lexicon whose leaves have no table of full racks' values (a .rvt file) gets Linear instead. Linear: a first-order correction, at weight 1.2. Off: the leave values as they are. It applies while the bag holds at least a rack, to plays from a full rack."
 msgstr ""
 
-#: src/components/settings.rs:3103
+#: src/components/settings.rs:3104
 msgid "Pool shift:"
-msgstr ""
-
-#: src/components/settings.rs:3113
-msgctxt "pool shift"
-msgid "Exact"
 msgstr ""
 
 #: src/components/settings.rs:3114
 msgctxt "pool shift"
+msgid "Exact"
+msgstr ""
+
+#: src/components/settings.rs:3115
+msgctxt "pool shift"
 msgid "Linear"
 msgstr ""
 
-#: src/components/settings.rs:3125 src/components/settings.rs:3718
+#: src/components/settings.rs:3126 src/components/settings.rs:3719
 msgid "In seconds; 0 means unlimited"
 msgstr ""
 
-#: src/components/settings.rs:3135
+#: src/components/settings.rs:3136
 msgid "MC (Monte Carlo) sims the best plays by static equity, and its rollouts make the top static play each turn. LAMC (Locally Adaptive Monte Carlo) first searches every play for the ones worth simming. RLAMC (Recursive LAMC) does that too, and its rollouts choose their plays by small searches of their own: slower, and stronger late in the game."
 msgstr ""
 
 #. {method} is a choice of a sim method and {tiles} a field to type a number in: the words can't change with it
-#: src/components/settings.rs:3176
+#: src/components/settings.rs:3177
 msgid "{method} with {tiles} tiles or fewer in the bag"
 msgstr ""
 
-#: src/components/settings.rs:3178 src/components/settings.rs:3179
+#: src/components/settings.rs:3179 src/components/settings.rs:3180
 msgid "Sim method"
 msgstr ""
 
 #. the sim method used unless another is set or picked
-#: src/components/settings.rs:3182
+#: src/components/settings.rs:3183
 msgctxt "sim method"
 msgid "Default"
 msgstr ""
 
-#: src/components/settings.rs:3187
+#: src/components/settings.rs:3188
 msgid "The method sims change to by themselves once the bag has this many tiles or fewer. The same as the default, nothing changes."
 msgstr ""
 
-#: src/components/settings.rs:3197
+#: src/components/settings.rs:3198
 msgid "Sim method with few tiles in the bag"
 msgstr ""
 
-#: src/components/settings.rs:3205
+#: src/components/settings.rs:3206
 msgid "The most tiles in the bag at which sims change to this method"
 msgstr ""
 
-#: src/components/settings.rs:3223
+#: src/components/settings.rs:3224
 msgid "RLAMC's settings are in Settings ▸ RLAMC. Analyze game has its own method, in Settings ▸ Analysis."
 msgstr ""
 
-#: src/components/settings.rs:3241
+#: src/components/settings.rs:3242
 msgid "Settings ▸ Simulation has the default, and the method sims change to with few tiles in the bag."
 msgstr ""
 
 #. a chip: how the sim works, "Method RLAMC".
-#: src/components/settings.rs:3243
+#: src/components/settings.rs:3244
 msgctxt "sim method"
 msgid "Method"
 msgstr ""
 
-#: src/components/settings.rs:3268
+#: src/components/settings.rs:3269
 msgid "Last ply searched"
 msgstr ""
 
-#: src/components/settings.rs:3269
+#: src/components/settings.rs:3270
 msgid "The last rollout ply whose play this level searches for: 0 is the reply to the candidate, 1 the reply and the next play"
 msgstr ""
 
-#: src/components/settings.rs:3275
+#: src/components/settings.rs:3276
 msgid "Rollouts per play a round"
 msgstr ""
 
-#: src/components/settings.rs:3276
+#: src/components/settings.rs:3277
 msgid "A search's own rollouts of each play, each round"
 msgstr ""
 
-#: src/components/settings.rs:3282
+#: src/components/settings.rs:3283
 msgid "Static plies after a play"
 msgstr ""
 
-#: src/components/settings.rs:3283
+#: src/components/settings.rs:3284
 msgid "How many plies a search's rollout plays by static equity after its play"
 msgstr ""
 
-#: src/components/settings.rs:3289
+#: src/components/settings.rs:3290
 msgid "LAMC plays a round"
 msgstr ""
 
-#: src/components/settings.rs:3290
+#: src/components/settings.rs:3291
 msgid "The plays in each round of a LAMC search"
 msgstr ""
 
-#: src/components/settings.rs:3296
+#: src/components/settings.rs:3297
 msgid "LAMC rounds"
 msgstr ""
 
-#: src/components/settings.rs:3297
+#: src/components/settings.rs:3298
 msgid "The rounds of a LAMC search"
 msgstr ""
 
-#: src/components/settings.rs:3303
+#: src/components/settings.rs:3304
 msgid "Top-k plays"
 msgstr ""
 
-#: src/components/settings.rs:3304
+#: src/components/settings.rs:3305
 msgid "A top-k search: the most plays it considers, best by static equity"
 msgstr ""
 
-#: src/components/settings.rs:3310
+#: src/components/settings.rs:3311
 msgid "Top-k margin (points)"
 msgstr ""
 
-#: src/components/settings.rs:3311
+#: src/components/settings.rs:3312
 msgid "A top-k search: how far below the best by static equity its plays may be"
 msgstr ""
 
-#: src/components/settings.rs:3319
+#: src/components/settings.rs:3320
 msgid "Cache decisions"
 msgstr ""
 
-#: src/components/settings.rs:3320
+#: src/components/settings.rs:3321
 msgid "A decision met again in another rollout is the same, and free"
 msgstr ""
 
-#: src/components/settings.rs:3324
+#: src/components/settings.rs:3325
 msgid "Play the game out"
 msgstr ""
 
-#: src/components/settings.rs:3325
+#: src/components/settings.rs:3326
 msgid "A search's rollouts play the game out from an empty bag"
 msgstr ""
 
-#: src/components/settings.rs:3331
+#: src/components/settings.rs:3332
 msgid "Settings ▸ Simulation ▸ Sim method sets when your sims use RLAMC, and Settings ▸ Analysis when Analyze game's do."
 msgstr ""
 
-#: src/components/settings.rs:3334
+#: src/components/settings.rs:3335
 msgid "Levels of search"
 msgstr ""
 
-#: src/components/settings.rs:3335
+#: src/components/settings.rs:3336
 msgid "A level's rollouts choose their plays by a search of the next level, 1 to 4"
 msgstr ""
 
-#: src/components/settings.rs:3342
+#: src/components/settings.rs:3343
 msgid "Reply by the pre-endgame rule"
 msgstr ""
 
-#: src/components/settings.rs:3343
+#: src/components/settings.rs:3344
 msgid "With 1 or 2 tiles in the bag, the first level's reply to the candidate is the play with the best win chance over every way the unseen tiles could lie. Only in sims that start with 7 or more tiles in the bag."
 msgstr ""
 
-#: src/components/settings.rs:3349
+#: src/components/settings.rs:3350
 msgid "With RLAMC on, each play gets at least this many iterations before it can be dropped (RLAMC's rollouts are slower)"
 msgstr ""
 
-#: src/components/settings.rs:3359
+#: src/components/settings.rs:3360
 msgid "Each level"
 msgstr ""
 
-#: src/components/settings.rs:3361
+#: src/components/settings.rs:3362
 msgid "Level {level}"
 msgstr ""
 
-#: src/components/settings.rs:3367
+#: src/components/settings.rs:3368
 msgid "LAMC searches every play; top-k the best few by static equity"
 msgstr ""
 
-#: src/components/settings.rs:3367
+#: src/components/settings.rs:3368
 msgctxt "noun"
 msgid "Search"
 msgstr ""
 
-#: src/components/settings.rs:3371
+#: src/components/settings.rs:3372
 msgid "Level {level}: search"
 msgstr ""
 
 #. LAMC: Locally Adaptive Monte Carlo, a search over every play; top k: a search of the k best plays by static equity
-#: src/components/settings.rs:3376
+#: src/components/settings.rs:3377
 msgid "LAMC"
 msgstr ""
 
-#: src/components/settings.rs:3377
+#: src/components/settings.rs:3378
 msgid "Top k"
 msgstr ""
 
 #. {setting} is one of a level's settings: "Level 2: LAMC rounds"
-#: src/components/settings.rs:3390 src/components/settings.rs:3415
+#: src/components/settings.rs:3391 src/components/settings.rs:3416
 msgid "Level {level}: {setting}"
 msgstr ""
 
-#: src/components/settings.rs:3427
+#: src/components/settings.rs:3428
 msgid "RLAMC runs with LAMC's own search sizes unless they are set, and needs more time than MC or LAMC: give it a time limit of a few minutes."
 msgstr ""
 
-#: src/components/settings.rs:3430
+#: src/components/settings.rs:3431
 msgid "Each level searches inside the one above, so a second level can take minutes for one rollout. The time limit and Stop wait for the rollouts running to finish."
 msgstr ""
 
-#: src/components/settings.rs:3444
+#: src/components/settings.rs:3445
 msgid "Stop after this many iterations in all; 0 means unlimited"
 msgstr ""
 
-#: src/components/settings.rs:3452
+#: src/components/settings.rs:3453
 msgid "Sim selected plays to"
 msgstr ""
 
-#: src/components/settings.rs:3453
+#: src/components/settings.rs:3454
 msgid "The Sim to button sims each play selected to this many iterations, or to the least multiple of it past the most any of them has"
 msgstr ""
 
-#: src/components/settings.rs:3461
+#: src/components/settings.rs:3462
 msgid "Stop at confidence (%)"
 msgstr ""
 
-#: src/components/settings.rs:3462
+#: src/components/settings.rs:3463
 msgid "Stop once the best play is this sure to be best; 0 means never stop based on confidence"
 msgstr ""
 
-#: src/components/settings.rs:3470
+#: src/components/settings.rs:3471
 msgid "Each play gets at least this many iterations before it can be dropped. Raise it for dependable numbers on every play, not only the best few"
 msgstr ""
 
-#: src/components/settings.rs:3478
+#: src/components/settings.rs:3479
 msgid "Cycle the bag"
 msgstr ""
 
-#: src/components/settings.rs:3479
+#: src/components/settings.rs:3480
 msgid "Each sample shuffles the unseen tiles once and plays out every rotation of them, so that every unseen tile starts on the opponent's rack once, and counts their average. The luck of the draw evens out sooner. Off, every iteration is a shuffle of its own. Iterations are counted the same way."
 msgstr ""
 
-#: src/components/settings.rs:3484
+#: src/components/settings.rs:3485
 msgid "Sure-result margin (%)"
 msgstr ""
 
-#: src/components/settings.rs:3485
+#: src/components/settings.rs:3486
 msgid "Plays whose win chances are both within this of 100% or of 0% count as equal, and are ranked by equity"
 msgstr ""
 
-#: src/components/settings.rs:3493
+#: src/components/settings.rs:3494
 msgid "Blended utility: win % weight"
 msgstr ""
 
-#: src/components/settings.rs:3494
+#: src/components/settings.rs:3495
 msgid "A sim ranks its plays, and decides when to stop, by their blended utility: win % and spread weighted together. This is win %'s weight."
 msgstr ""
 
-#: src/components/settings.rs:3502
+#: src/components/settings.rs:3503
 msgid "Blended utility: spread weight"
 msgstr ""
 
-#: src/components/settings.rs:3503
+#: src/components/settings.rs:3504
 msgid "The spread's weight in the blended utility a sim ranks its plays by. 0 ranks them by win % alone."
 msgstr ""
 
-#: src/components/settings.rs:3511
+#: src/components/settings.rs:3512
 msgid "Blended utility: spread scale (points)"
 msgstr ""
 
-#: src/components/settings.rs:3512
+#: src/components/settings.rs:3513
 msgid "How many points of spread count for much in the blended utility: the spread goes through a logistic curve of this scale, so a spread this big counts about 73% of the way to a sure win, and much bigger spreads add little more."
 msgstr ""
 
-#: src/components/settings.rs:3520
+#: src/components/settings.rs:3521
 msgid "Count the inference in the time limit"
 msgstr ""
 
-#: src/components/settings.rs:3521
+#: src/components/settings.rs:3522
 msgid "On, a sim's time limit includes inferring the opponent's rack first. Off (the default), the sim gets its whole time limit after the inference"
 msgstr ""
 
-#: src/components/settings.rs:3526
+#: src/components/settings.rs:3527
 msgid "Keep heat maps"
 msgstr ""
 
-#: src/components/settings.rs:3527
+#: src/components/settings.rs:3528
 msgid "Count where each play's rollouts put tiles, for the board's heat map; it costs the sim about 2% of its speed"
 msgstr ""
 
-#: src/components/settings.rs:3532
+#: src/components/settings.rs:3533
 msgid "The heat map blends each square it marks from its low color, for the squares the rollouts rarely put tiles on, to its high, for the one they put tiles on the most."
 msgstr ""
 
-#: src/components/settings.rs:3536
+#: src/components/settings.rs:3537
 msgid "Play out the game from an empty bag"
 msgstr ""
 
-#: src/components/settings.rs:3547
+#: src/components/settings.rs:3548
 msgid "Confidence of the ± margins"
 msgstr ""
 
-#: src/components/settings.rs:3548
+#: src/components/settings.rs:3549
 msgid "The plays' table shows a sim's win %, equity, and each ply's score and bingo percentage ± a margin of error: the range the true value is in with this confidence, in percent. 0 shows no margins."
 msgstr ""
 
-#: src/components/settings.rs:3556
+#: src/components/settings.rs:3557
 msgid "The order the Sim tab lists its plays in at first; a column's heading orders them by it too"
 msgstr ""
 
-#: src/components/settings.rs:3556
+#: src/components/settings.rs:3557
 msgid "Order the plays by:"
 msgstr ""
 
-#: src/components/settings.rs:3565
+#: src/components/settings.rs:3566
 msgid "Blended utility (the sim's ranking)"
 msgstr ""
 
-#: src/components/settings.rs:3571
+#: src/components/settings.rs:3572
 msgid "Plies shown in the table"
 msgstr ""
 
-#: src/components/settings.rs:3572
+#: src/components/settings.rs:3573
 msgid "How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of that play. Columns shown hides either column"
 msgstr ""
 
-#: src/components/settings.rs:3579
+#: src/components/settings.rs:3580
 msgid "Each ply's mean score and bingo chance"
 msgstr ""
 
-#: src/components/settings.rs:3579
+#: src/components/settings.rs:3580
 msgid "Plies' statistics:"
 msgstr ""
 
-#: src/components/settings.rs:3582
+#: src/components/settings.rs:3583
 msgid "In their own columns"
 msgstr ""
 
-#: src/components/settings.rs:3583
+#: src/components/settings.rs:3584
 msgid "Under the play clicked"
 msgstr ""
 
-#: src/components/settings.rs:3590
+#: src/components/settings.rs:3591
 msgid "Infer the opponent's rack first"
 msgstr ""
 
-#: src/components/settings.rs:3605
+#: src/components/settings.rs:3606
 msgid "Guess the tiles the opponent kept with Zeroberry's belief network, a neural network trained by self-play, instead of MAGPIE's own inference. It also infers after a phony, and while the opponent holds tiles a phony they took back showed. A sim's inference uses it too. The Infer tab says which made each guess."
 msgstr ""
 
-#: src/components/settings.rs:3607
+#: src/components/settings.rs:3608
 msgid "No belief network for {lexicon}: none is downloaded with any lexicon."
 msgstr ""
 
 #. {lexica} is a word list, or several with commas between.
-#: src/components/settings.rs:3613
+#: src/components/settings.rs:3614
 msgid "No belief network for {lexicon}: Zeroberry's weights are for {lexica} only, so MAGPIE's own inference is used."
 msgstr ""
 
-#: src/components/settings.rs:3617
+#: src/components/settings.rs:3618
 msgid "Infer with the belief network:"
 msgstr ""
 
 #. {network} is "Zeroberry's belief network: …".
-#: src/components/settings.rs:3630
+#: src/components/settings.rs:3631
 msgid "{network}. Off: MAGPIE's own inference."
 msgstr ""
 
-#: src/components/settings.rs:3641
+#: src/components/settings.rs:3642
 msgid "Equity margin"
 msgstr ""
 
-#: src/components/settings.rs:3642
+#: src/components/settings.rs:3643
 msgid "The most equity the play may have given up to the best, with each rack inferred"
 msgstr ""
 
-#: src/components/settings.rs:3655
+#: src/components/settings.rs:3656
 msgid "Carry over earlier plays"
 msgstr ""
 
-#: src/components/settings.rs:3656
+#: src/components/settings.rs:3657
 msgid "Inference for the opponent's earlier plays is used in the current inference"
 msgstr ""
 
-#: src/components/settings.rs:3661
+#: src/components/settings.rs:3662
 msgid "Steer by a short sim"
 msgstr ""
 
-#: src/components/settings.rs:3666
+#: src/components/settings.rs:3667
 msgid "Steered racks"
 msgstr ""
 
-#: src/components/settings.rs:3673
+#: src/components/settings.rs:3674
 msgid "Steered rollouts per play"
 msgstr ""
 
-#: src/components/settings.rs:3680
+#: src/components/settings.rs:3681
 msgid "Steer with the bag at most"
 msgstr ""
 
-#: src/components/settings.rs:3681
+#: src/components/settings.rs:3682
 msgid "Steer only when the bag held at most this many tiles before the play"
 msgstr ""
 
-#: src/components/settings.rs:3694
+#: src/components/settings.rs:3695
 msgid "Line column"
 msgstr ""
 
-#: src/components/settings.rs:3695
+#: src/components/settings.rs:3696
 msgid "Each line's moves in columns of the table; clicking a play shows its line under it either way"
 msgstr ""
 
-#: src/components/settings.rs:3703
+#: src/components/settings.rs:3704
 msgid "Depth (moves)"
 msgstr ""
 
-#: src/components/settings.rs:3731
+#: src/components/settings.rs:3732
 msgid "In seconds; 0: solve completely, which can take many minutes with more than one tile in the bag"
 msgstr ""
 
-#: src/components/settings.rs:3747
+#: src/components/settings.rs:3748
 msgid "Look only for wins (on at first): the plays rank by win %. Off, every endgame is solved for its exact spread too, and the plays rank by win % with their average spreads breaking ties, as in a game too far gone for win % to tell the plays apart; it is slower. Analyze game always ignores spread."
 msgstr ""
 
-#: src/components/settings.rs:3757
+#: src/components/settings.rs:3758
 msgid "Pessimistic opponent"
 msgstr ""
 
-#: src/components/settings.rs:3758
+#: src/components/settings.rs:3759
 msgid "The opponent replies as if it could see your rack and the bag order, so a win chance is a guaranteed lower bound"
 msgstr ""
 
-#: src/components/settings.rs:3763
+#: src/components/settings.rs:3764
 msgid "Nested lookahead"
 msgstr ""
 
-#: src/components/settings.rs:3764
+#: src/components/settings.rs:3765
 msgid "Solve the opponent's own pre-endgames at the leaves: better decisions, slower solves"
 msgstr ""
 
-#: src/components/settings.rs:3773
+#: src/components/settings.rs:3774
 msgid "Filter the list: by a square, a word's start, exchanges or how many"
 msgstr ""
 

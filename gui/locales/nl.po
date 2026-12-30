@@ -121,11 +121,11 @@ msgctxt "column heading"
 msgid "Score"
 msgstr "Pt"
 
-#: src/annotation.rs:620 src/components/choices.rs:911 src/components/choices.rs:1151 src/components/settings.rs:3566 src/output_format.rs:284 src/win_graph.rs:587 src/win_graph.rs:653
+#: src/annotation.rs:620 src/components/choices.rs:911 src/components/choices.rs:1151 src/components/settings.rs:3567 src/output_format.rs:284 src/win_graph.rs:587 src/win_graph.rs:653
 msgid "Win %"
 msgstr "Winkans"
 
-#: src/annotation.rs:621 src/components/choices.rs:454 src/components/settings.rs:668 src/components/settings.rs:3567 src/output_format.rs:307 src/play_columns.rs:127
+#: src/annotation.rs:621 src/components/choices.rs:454 src/components/settings.rs:668 src/components/settings.rs:3568 src/output_format.rs:307 src/play_columns.rs:127
 msgid "Equity"
 msgstr "Waarde"
 
@@ -135,7 +135,7 @@ msgid "Spread"
 msgstr "Verschil"
 
 #. short for Iterations: how many rollouts each play got
-#: src/annotation.rs:632 src/components/settings.rs:682 src/components/settings.rs:3443 src/output_format.rs:314 src/play_columns.rs:130
+#: src/annotation.rs:632 src/components/settings.rs:682 src/components/settings.rs:3444 src/output_format.rs:314 src/play_columns.rs:130
 msgid "Iterations"
 msgstr "Iteraties"
 
@@ -4456,7 +4456,7 @@ msgctxt "column heading"
 msgid "Bag"
 msgstr "Zakje"
 
-#: src/components/player_report.rs:1002 src/components/settings.rs:2941 src/components/settings.rs:3204
+#: src/components/player_report.rs:1002 src/components/settings.rs:2942 src/components/settings.rs:3205
 msgid "Tiles in the bag"
 msgstr "Letters in het zakje"
 
@@ -4908,7 +4908,7 @@ msgstr "weggelaten"
 msgid "Back to {default}"
 msgstr "Terug naar {default}"
 
-#: src/components/settings.rs:303 src/components/settings.rs:599 src/components/settings.rs:1146 src/components/settings.rs:2986
+#: src/components/settings.rs:303 src/components/settings.rs:599 src/components/settings.rs:1146 src/components/settings.rs:2987
 msgid "Default"
 msgstr "Standaard"
 
@@ -4953,7 +4953,7 @@ msgstr "Resultatenafbeelding"
 msgid "A picture of the Engine tab shown, Moves, Threats, Sim or Solve: its best plays as a table, written as often as the analysis file, in the board image's theme. A PNG, or a JPEG when the name ends .jpg. Leave the name empty to save none."
 msgstr "Een afbeelding van het getoonde Engine-tabblad, Zetten, Dreigingen, Sim of Oplossen: de beste zetten als tabel, even vaak geschreven als het analysebestand, in het thema van de bordafbeelding. Een PNG, of een JPEG als de naam op .jpg eindigt. Laat de naam leeg om er geen te bewaren."
 
-#: src/components/settings.rs:375 src/components/settings.rs:2631 src/components/settings.rs:2926
+#: src/components/settings.rs:375 src/components/settings.rs:2631 src/components/settings.rs:2927
 msgctxt "noun"
 msgid "Plays"
 msgstr "Zetten"
@@ -5698,7 +5698,7 @@ msgstr "Alleen voor de spelers die Analyseer partij analyseerde"
 msgid "On every play graded"
 msgstr "Bij elke beoordeelde zet"
 
-#: src/components/settings.rs:1773 src/components/settings.rs:3115 src/state.rs:1335
+#: src/components/settings.rs:1773 src/components/settings.rs:3116 src/state.rs:1335
 msgctxt "setting"
 msgid "Off"
 msgstr "Uit"
@@ -6146,7 +6146,7 @@ msgstr "Beurten"
 msgid "Sim plies: the turns each rollout plays after the play"
 msgstr "Simulatiebeurten: de beurten die elke rollout na de zet speelt"
 
-#: src/components/settings.rs:2438 src/components/settings.rs:2518 src/components/settings.rs:2530 src/components/settings.rs:3124 src/components/settings.rs:3717 src/components/settings.rs:3730
+#: src/components/settings.rs:2438 src/components/settings.rs:2518 src/components/settings.rs:2530 src/components/settings.rs:3125 src/components/settings.rs:3718 src/components/settings.rs:3731
 msgid "Time limit"
 msgstr "Tijdslimiet"
 
@@ -6189,11 +6189,11 @@ msgstr "Geen beurten getoond"
 msgid "Infer with Zeroberry's belief network (a C port of int3/zeroberry's network, by Jez Ng, weights MIT) instead of MAGPIE's own inference. A sim's inference uses it too."
 msgstr "Schat in met Zeroberry's belief-netwerk (een C-port van het netwerk van int3/zeroberry, door Jez Ng, gewichten MIT) in plaats van MAGPIE's eigen inschatting. De inschatting van een simulatie gebruikt het ook."
 
-#: src/components/settings.rs:2485 src/components/settings.rs:3078
+#: src/components/settings.rs:2485 src/components/settings.rs:3079
 msgid "Threats shown"
 msgstr "Getoonde dreigingen"
 
-#: src/components/settings.rs:2486 src/components/settings.rs:3079
+#: src/components/settings.rs:2486 src/components/settings.rs:3080
 msgid "How many of the opponent's highest-scoring plays the Threats tab lists"
 msgstr "Hoeveel van de hoogst scorende zetten van de tegenstander het tabblad Dreigingen toont"
 
@@ -6214,7 +6214,7 @@ msgid_plural "{n} depth"
 msgstr[0] "diepte {n}"
 msgstr[1] "diepte {n}"
 
-#: src/components/settings.rs:2509 src/components/settings.rs:3710
+#: src/components/settings.rs:2509 src/components/settings.rs:3711
 msgid "Lines shown"
 msgstr "Getoonde varianten"
 
@@ -6236,11 +6236,11 @@ msgstr "De tijdslimiet van het oplossen, in seconden; 0 betekent onbeperkt"
 msgid "The solve's time limit, in seconds; 0 means solve completely, which can take many minutes with more than one tile in the bag"
 msgstr "De tijdslimiet van het oplossen, in seconden; 0 betekent volledig oplossen, wat met meer dan één letter in het zakje vele minuten kan duren"
 
-#: src/components/settings.rs:2540 src/components/settings.rs:3738
+#: src/components/settings.rs:2540 src/components/settings.rs:3739
 msgid "Endgame depth"
 msgstr "Eindspeldiepte"
 
-#: src/components/settings.rs:2541 src/components/settings.rs:3739
+#: src/components/settings.rs:2541 src/components/settings.rs:3740
 msgid "The depth of the endgames a solve searches; 0 is to the end"
 msgstr "De diepte van de eindspelen die het oplossen doorzoekt; 0 is tot het einde"
 
@@ -6264,7 +6264,7 @@ msgstr "Het oplossen zoekt alleen naar winst en rangschikt de zetten op winkans:
 msgid "The solve ranks the plays by win %, their exact average spreads breaking ties: click to look only for wins, which is faster"
 msgstr "Het oplossen rangschikt de zetten op winkans, waarbij hun exacte gemiddelde puntenverschil bij gelijke winkans de doorslag geeft: klik om alleen naar winst te zoeken, wat sneller is"
 
-#: src/components/settings.rs:2560 src/components/settings.rs:3746
+#: src/components/settings.rs:2560 src/components/settings.rs:3747
 msgid "Ignore spread"
 msgstr "Negeer puntenverschil"
 
@@ -6327,518 +6327,518 @@ msgid "{setting}: {value}"
 msgstr "{setting}: {value}"
 
 #. {player} is the opponent's name
-#: src/components/settings.rs:2837
+#: src/components/settings.rs:2838
 msgid "Tiles {player} is known to have"
 msgstr "Letters waarvan bekend is dat {player} ze heeft"
 
 #. {player} is the opponent's name; {tiles} the tiles of their phonies taken back, such as AEQ
-#: src/components/settings.rs:2840
+#: src/components/settings.rs:2841
 msgid "Tiles {player} is known to have, those of plays challenged off ({tiles} here), or that the player has seen"
 msgstr "Letters waarvan bekend is dat {player} ze heeft: die van teruggenomen zetten (hier {tiles}), of die de speler heeft gezien"
 
-#: src/components/settings.rs:2850
+#: src/components/settings.rs:2851
 msgid "Known rack:"
 msgstr "Bekend plankje:"
 
-#: src/components/settings.rs:2853
+#: src/components/settings.rs:2854
 msgid "Tiles known on {player}'s rack"
 msgstr "Bekende letters op het plankje van {player}"
 
-#: src/components/settings.rs:2883
+#: src/components/settings.rs:2884
 msgid "Sim plies"
 msgstr "Simulatiebeurten"
 
-#: src/components/settings.rs:2911
+#: src/components/settings.rs:2912
 msgid "How many plays Moves lists and a sim simulates, by how many tiles the bag holds"
 msgstr "Hoeveel zetten Zetten toont en een simulatie simuleert, naar het aantal letters in het zakje"
 
-#: src/components/settings.rs:2912
+#: src/components/settings.rs:2913
 msgctxt "noun"
 msgid "Plays:"
 msgstr "Zetten:"
 
-#: src/components/settings.rs:2957 src/components/settings.rs:2958
+#: src/components/settings.rs:2958 src/components/settings.rs:2959
 msgid "Remove this stage"
 msgstr "Verwijder deze fase"
 
-#: src/components/settings.rs:2972
+#: src/components/settings.rs:2973
 msgid "Add a stage, for a fuller bag than the first"
 msgstr "Voeg een fase toe, voor een voller zakje dan de eerste"
 
-#: src/components/settings.rs:2981
+#: src/components/settings.rs:2982
 msgid "Add a stage"
 msgstr "Voeg een fase toe"
 
-#: src/components/settings.rs:2984
+#: src/components/settings.rs:2985
 msgid "100 plays while the bag holds 50 tiles or more, 300 after"
 msgstr "100 zetten zolang het zakje 50 letters of meer bevat, daarna 300"
 
 #. {plays} is a field to type a number of plays in: the words can't change with it
-#: src/components/settings.rs:3028
+#: src/components/settings.rs:3029
 msgid "{plays} plays otherwise"
 msgstr "anders {plays} zetten"
 
 #. {plays} is a field to type a number of plays in: the words can't change with it
-#: src/components/settings.rs:3031
+#: src/components/settings.rs:3032
 msgid "{plays} plays"
 msgstr "{plays} zetten"
 
 #. {plays} and {tiles} are fields to type numbers in: the words can't change with them
-#: src/components/settings.rs:3034
+#: src/components/settings.rs:3035
 msgid "{plays} plays while the bag holds {tiles} tiles or more"
 msgstr "{plays} zetten zolang het zakje {tiles} letters of meer bevat"
 
-#: src/components/settings.rs:3050 src/components/settings.rs:3348
+#: src/components/settings.rs:3051 src/components/settings.rs:3349
 msgid "Minimum iterations per play"
 msgstr "Minimum iteraties per zet"
 
-#: src/components/settings.rs:3051
+#: src/components/settings.rs:3052
 msgid "The minimum number of iterations a play gets before the sim can rule it out"
 msgstr "Het minste aantal iteraties dat een zet krijgt voordat de simulatie hem kan uitsluiten"
 
 #. a chip: the least iterations a sim gives each play; "min" is short for minimum, before the number so as not to read as minutes.
-#: src/components/settings.rs:3054
+#: src/components/settings.rs:3055
 msgid "min {n}"
 msgstr "min. {n}"
 
-#: src/components/settings.rs:3102
+#: src/components/settings.rs:3103
 msgid "A leave's value is an average over the tiles a typical game leaves unseen; the pool shift values it for the tiles unseen now. Exact: the mean value of the full racks the leave can become from them, for Moves and a sim's candidates, with the sim's rollouts shifting the exact values of its own pool linearly; a lexicon whose leaves have no table of full racks' values (a .rvt file) gets Linear instead. Linear: a first-order correction, at weight 1.2. Off: the leave values as they are. It applies while the bag holds at least a rack, to plays from a full rack."
 msgstr "De waarde van een rest is een gemiddelde over de letters die in een gewone partij ongezien blijven; de poolcorrectie waardeert hem voor de letters die nu ongezien zijn. Exact: de gemiddelde waarde van de volle plankjes die de rest daarmee kan worden, voor Zetten en de kandidaten van een simulatie, waarbij de rollouts van de simulatie de exacte waarden van hun eigen pool lineair verschuiven; een woordenlijst waarvan de resten geen tabel met waarden van volle plankjes hebben (een .rvt-bestand), krijgt in plaats daarvan Lineair. Lineair: een eerste-ordecorrectie, met gewicht 1,2. Uit: de restwaarden zoals ze zijn. Het geldt zolang het zakje minstens een plankje vol letters bevat, voor zetten vanaf een vol plankje."
 
-#: src/components/settings.rs:3103
+#: src/components/settings.rs:3104
 msgid "Pool shift:"
 msgstr "Poolcorrectie:"
 
-#: src/components/settings.rs:3113
+#: src/components/settings.rs:3114
 msgctxt "pool shift"
 msgid "Exact"
 msgstr "Exact"
 
-#: src/components/settings.rs:3114
+#: src/components/settings.rs:3115
 msgctxt "pool shift"
 msgid "Linear"
 msgstr "Lineair"
 
-#: src/components/settings.rs:3125 src/components/settings.rs:3718
+#: src/components/settings.rs:3126 src/components/settings.rs:3719
 msgid "In seconds; 0 means unlimited"
 msgstr "In seconden; 0 betekent onbeperkt"
 
-#: src/components/settings.rs:3135
+#: src/components/settings.rs:3136
 msgid "MC (Monte Carlo) sims the best plays by static equity, and its rollouts make the top static play each turn. LAMC (Locally Adaptive Monte Carlo) first searches every play for the ones worth simming. RLAMC (Recursive LAMC) does that too, and its rollouts choose their plays by small searches of their own: slower, and stronger late in the game."
 msgstr "MC (Monte Carlo) simuleert de beste zetten op statische waarde, en in de rollouts wordt elke beurt de statisch beste zet gelegd. LAMC (Locally Adaptive Monte Carlo) doorzoekt eerst alle zetten op wat het simuleren waard is. RLAMC (Recursive LAMC) doet dat ook, en de rollouts kiezen hun zetten met eigen kleine zoektochten: trager, en sterker laat in de partij."
 
 #. {method} is a choice of a sim method and {tiles} a field to type a number in: the words can't change with it
-#: src/components/settings.rs:3176
+#: src/components/settings.rs:3177
 msgid "{method} with {tiles} tiles or fewer in the bag"
 msgstr "{method} met {tiles} letters of minder in het zakje"
 
-#: src/components/settings.rs:3178 src/components/settings.rs:3179
+#: src/components/settings.rs:3179 src/components/settings.rs:3180
 msgid "Sim method"
 msgstr "Simulatiemethode"
 
 #. the sim method used unless another is set or picked
-#: src/components/settings.rs:3182
+#: src/components/settings.rs:3183
 msgctxt "sim method"
 msgid "Default"
 msgstr "Standaard"
 
-#: src/components/settings.rs:3187
+#: src/components/settings.rs:3188
 msgid "The method sims change to by themselves once the bag has this many tiles or fewer. The same as the default, nothing changes."
 msgstr "De methode waar simulaties vanzelf op overgaan zodra het zakje dit aantal letters of minder bevat. Is die gelijk aan de standaardmethode, dan verandert er niets."
 
-#: src/components/settings.rs:3197
+#: src/components/settings.rs:3198
 msgid "Sim method with few tiles in the bag"
 msgstr "Simulatiemethode met weinig letters in het zakje"
 
-#: src/components/settings.rs:3205
+#: src/components/settings.rs:3206
 msgid "The most tiles in the bag at which sims change to this method"
 msgstr "Het hoogste aantal letters in het zakje waarbij simulaties op deze methode overgaan"
 
-#: src/components/settings.rs:3223
+#: src/components/settings.rs:3224
 msgid "RLAMC's settings are in Settings ▸ RLAMC. Analyze game has its own method, in Settings ▸ Analysis."
 msgstr "De instellingen van RLAMC staan in Instellingen ▸ RLAMC. Analyseer partij heeft een eigen methode, in Instellingen ▸ Analyse."
 
-#: src/components/settings.rs:3241
+#: src/components/settings.rs:3242
 msgid "Settings ▸ Simulation has the default, and the method sims change to with few tiles in the bag."
 msgstr "Instellingen ▸ Simulatie heeft de standaardmethode, en de methode waar simulaties op overgaan met weinig letters in het zakje."
 
 #. a chip: how the sim works, "Method RLAMC".
-#: src/components/settings.rs:3243
+#: src/components/settings.rs:3244
 msgctxt "sim method"
 msgid "Method"
 msgstr "Methode"
 
-#: src/components/settings.rs:3268
+#: src/components/settings.rs:3269
 msgid "Last ply searched"
 msgstr "Laatst doorzochte beurt"
 
-#: src/components/settings.rs:3269
+#: src/components/settings.rs:3270
 msgid "The last rollout ply whose play this level searches for: 0 is the reply to the candidate, 1 the reply and the next play"
 msgstr "De laatste rolloutbeurt waarvoor dit niveau de zet zoekt: 0 is het antwoord op de kandidaat, 1 het antwoord en de zet daarna"
 
-#: src/components/settings.rs:3275
+#: src/components/settings.rs:3276
 msgid "Rollouts per play a round"
 msgstr "Rollouts per zet per ronde"
 
-#: src/components/settings.rs:3276
+#: src/components/settings.rs:3277
 msgid "A search's own rollouts of each play, each round"
 msgstr "De eigen rollouts van elke zet in een zoektocht, per ronde"
 
-#: src/components/settings.rs:3282
+#: src/components/settings.rs:3283
 msgid "Static plies after a play"
 msgstr "Statische beurten na een zet"
 
-#: src/components/settings.rs:3283
+#: src/components/settings.rs:3284
 msgid "How many plies a search's rollout plays by static equity after its play"
 msgstr "Hoeveel beurten de rollout van een zoektocht na de zet op statische waarde speelt"
 
-#: src/components/settings.rs:3289
+#: src/components/settings.rs:3290
 msgid "LAMC plays a round"
 msgstr "LAMC-zetten per ronde"
 
-#: src/components/settings.rs:3290
+#: src/components/settings.rs:3291
 msgid "The plays in each round of a LAMC search"
 msgstr "De zetten in elke ronde van een LAMC-zoektocht"
 
-#: src/components/settings.rs:3296
+#: src/components/settings.rs:3297
 msgid "LAMC rounds"
 msgstr "LAMC-rondes"
 
-#: src/components/settings.rs:3297
+#: src/components/settings.rs:3298
 msgid "The rounds of a LAMC search"
 msgstr "De rondes van een LAMC-zoektocht"
 
-#: src/components/settings.rs:3303
+#: src/components/settings.rs:3304
 msgid "Top-k plays"
 msgstr "Top-k-zetten"
 
-#: src/components/settings.rs:3304
+#: src/components/settings.rs:3305
 msgid "A top-k search: the most plays it considers, best by static equity"
 msgstr "Een top-k-zoektocht: het hoogste aantal zetten dat hij overweegt, de beste op statische waarde"
 
-#: src/components/settings.rs:3310
+#: src/components/settings.rs:3311
 msgid "Top-k margin (points)"
 msgstr "Top-k-marge (punten)"
 
-#: src/components/settings.rs:3311
+#: src/components/settings.rs:3312
 msgid "A top-k search: how far below the best by static equity its plays may be"
 msgstr "Een top-k-zoektocht: hoe ver onder de beste op statische waarde zijn zetten mogen liggen"
 
 # check: Cache decisions = Onthoud beslissingen
-#: src/components/settings.rs:3319
+#: src/components/settings.rs:3320
 msgid "Cache decisions"
 msgstr "Onthoud beslissingen"
 
-#: src/components/settings.rs:3320
+#: src/components/settings.rs:3321
 msgid "A decision met again in another rollout is the same, and free"
 msgstr "Een beslissing die in een andere rollout weer voorkomt, is dezelfde, en gratis"
 
-#: src/components/settings.rs:3324
+#: src/components/settings.rs:3325
 msgid "Play the game out"
 msgstr "Speel de partij uit"
 
-#: src/components/settings.rs:3325
+#: src/components/settings.rs:3326
 msgid "A search's rollouts play the game out from an empty bag"
 msgstr "De rollouts van een zoektocht spelen de partij uit vanaf een leeg zakje"
 
-#: src/components/settings.rs:3331
+#: src/components/settings.rs:3332
 msgid "Settings ▸ Simulation ▸ Sim method sets when your sims use RLAMC, and Settings ▸ Analysis when Analyze game's do."
 msgstr "Instellingen ▸ Simulatie ▸ Simulatiemethode bepaalt wanneer je simulaties RLAMC gebruiken, en Instellingen ▸ Analyse wanneer die van Analyseer partij dat doen."
 
-#: src/components/settings.rs:3334
+#: src/components/settings.rs:3335
 msgid "Levels of search"
 msgstr "Zoekniveaus"
 
-#: src/components/settings.rs:3335
+#: src/components/settings.rs:3336
 msgid "A level's rollouts choose their plays by a search of the next level, 1 to 4"
 msgstr "De rollouts van een niveau kiezen hun zetten met een zoektocht van het volgende niveau, 1 tot 4"
 
-#: src/components/settings.rs:3342
+#: src/components/settings.rs:3343
 msgid "Reply by the pre-endgame rule"
 msgstr "Antwoord volgens de voor-eindspelregel"
 
-#: src/components/settings.rs:3343
+#: src/components/settings.rs:3344
 msgid "With 1 or 2 tiles in the bag, the first level's reply to the candidate is the play with the best win chance over every way the unseen tiles could lie. Only in sims that start with 7 or more tiles in the bag."
 msgstr "Met 1 of 2 letters in het zakje is het antwoord van het eerste niveau op de kandidaat de zet met de beste winkans over elke mogelijke verdeling van de ongeziene letters. Alleen in simulaties die beginnen met 7 of meer letters in het zakje."
 
-#: src/components/settings.rs:3349
+#: src/components/settings.rs:3350
 msgid "With RLAMC on, each play gets at least this many iterations before it can be dropped (RLAMC's rollouts are slower)"
 msgstr "Met RLAMC aan krijgt elke zet minstens zoveel iteraties voordat hij kan afvallen (de rollouts van RLAMC zijn trager)"
 
-#: src/components/settings.rs:3359
+#: src/components/settings.rs:3360
 msgid "Each level"
 msgstr "Elk niveau"
 
-#: src/components/settings.rs:3361
+#: src/components/settings.rs:3362
 msgid "Level {level}"
 msgstr "Niveau {level}"
 
-#: src/components/settings.rs:3367
+#: src/components/settings.rs:3368
 msgid "LAMC searches every play; top-k the best few by static equity"
 msgstr "LAMC doorzoekt elke zet; top-k de paar beste op statische waarde"
 
-#: src/components/settings.rs:3367
+#: src/components/settings.rs:3368
 msgctxt "noun"
 msgid "Search"
 msgstr "Zoektocht"
 
-#: src/components/settings.rs:3371
+#: src/components/settings.rs:3372
 msgid "Level {level}: search"
 msgstr "Niveau {level}: zoektocht"
 
 #. LAMC: Locally Adaptive Monte Carlo, a search over every play; top k: a search of the k best plays by static equity
-#: src/components/settings.rs:3376
+#: src/components/settings.rs:3377
 msgid "LAMC"
 msgstr "LAMC"
 
-#: src/components/settings.rs:3377
+#: src/components/settings.rs:3378
 msgid "Top k"
 msgstr "Top k"
 
 #. {setting} is one of a level's settings: "Level 2: LAMC rounds"
-#: src/components/settings.rs:3390 src/components/settings.rs:3415
+#: src/components/settings.rs:3391 src/components/settings.rs:3416
 msgid "Level {level}: {setting}"
 msgstr "Niveau {level}: {setting}"
 
-#: src/components/settings.rs:3427
+#: src/components/settings.rs:3428
 msgid "RLAMC runs with LAMC's own search sizes unless they are set, and needs more time than MC or LAMC: give it a time limit of a few minutes."
 msgstr "RLAMC draait met de eigen zoekgroottes van LAMC tenzij die zijn ingesteld, en heeft meer tijd nodig dan MC of LAMC: geef het een tijdslimiet van een paar minuten."
 
-#: src/components/settings.rs:3430
+#: src/components/settings.rs:3431
 msgid "Each level searches inside the one above, so a second level can take minutes for one rollout. The time limit and Stop wait for the rollouts running to finish."
 msgstr "Elk niveau zoekt binnen het niveau erboven, dus een tweede niveau kan minuten duren voor één rollout. De tijdslimiet en Stop wachten tot de lopende rollouts klaar zijn."
 
-#: src/components/settings.rs:3444
+#: src/components/settings.rs:3445
 msgid "Stop after this many iterations in all; 0 means unlimited"
 msgstr "Stop na in totaal zoveel iteraties; 0 betekent onbeperkt"
 
-#: src/components/settings.rs:3452
+#: src/components/settings.rs:3453
 msgid "Sim selected plays to"
 msgstr "Simuleer geselecteerde zetten tot"
 
-#: src/components/settings.rs:3453
+#: src/components/settings.rs:3454
 msgid "The Sim to button sims each play selected to this many iterations, or to the least multiple of it past the most any of them has"
 msgstr "De knop Simuleer tot simuleert elke geselecteerde zet tot zoveel iteraties, of tot het kleinste veelvoud ervan boven het hoogste aantal dat een van die zetten al heeft"
 
-#: src/components/settings.rs:3461
+#: src/components/settings.rs:3462
 msgid "Stop at confidence (%)"
 msgstr "Stop bij betrouwbaarheid (%)"
 
-#: src/components/settings.rs:3462
+#: src/components/settings.rs:3463
 msgid "Stop once the best play is this sure to be best; 0 means never stop based on confidence"
 msgstr "Stop zodra de beste zet met deze zekerheid de beste is; 0 betekent nooit stoppen op betrouwbaarheid"
 
-#: src/components/settings.rs:3470
+#: src/components/settings.rs:3471
 msgid "Each play gets at least this many iterations before it can be dropped. Raise it for dependable numbers on every play, not only the best few"
 msgstr "Elke zet krijgt minstens zoveel iteraties voordat hij kan afvallen. Verhoog dit voor betrouwbare cijfers bij elke zet, niet alleen bij de beste"
 
-#: src/components/settings.rs:3478
+#: src/components/settings.rs:3479
 msgid "Cycle the bag"
 msgstr "Rouleer het zakje"
 
-#: src/components/settings.rs:3479
+#: src/components/settings.rs:3480
 msgid "Each sample shuffles the unseen tiles once and plays out every rotation of them, so that every unseen tile starts on the opponent's rack once, and counts their average. The luck of the draw evens out sooner. Off, every iteration is a shuffle of its own. Iterations are counted the same way."
 msgstr "Elke steekproef schudt de ongeziene letters één keer en speelt elke rotatie ervan uit, zodat elke ongeziene letter één keer op het plankje van de tegenstander begint, en telt het gemiddelde. Trekgeluk middelt zo sneller uit. Uit, dan wordt voor elke iteratie apart geschud. Iteraties worden op dezelfde manier geteld."
 
-#: src/components/settings.rs:3484
+#: src/components/settings.rs:3485
 msgid "Sure-result margin (%)"
 msgstr "Marge voor zekere uitslag (%)"
 
-#: src/components/settings.rs:3485
+#: src/components/settings.rs:3486
 msgid "Plays whose win chances are both within this of 100% or of 0% count as equal, and are ranked by equity"
 msgstr "Zetten waarvan de winkansen beide binnen deze marge van 100% of van 0% liggen, tellen als gelijk en worden op waarde gerangschikt"
 
-#: src/components/settings.rs:3493
+#: src/components/settings.rs:3494
 msgid "Blended utility: win % weight"
 msgstr "Gecombineerde waarde: gewicht winkans"
 
-#: src/components/settings.rs:3494
+#: src/components/settings.rs:3495
 msgid "A sim ranks its plays, and decides when to stop, by their blended utility: win % and spread weighted together. This is win %'s weight."
 msgstr "Een simulatie rangschikt de zetten, en beslist wanneer te stoppen, op hun gecombineerde waarde: winkans en puntenverschil samen gewogen. Dit is het gewicht van de winkans."
 
-#: src/components/settings.rs:3502
+#: src/components/settings.rs:3503
 msgid "Blended utility: spread weight"
 msgstr "Gecombineerde waarde: gewicht puntenverschil"
 
-#: src/components/settings.rs:3503
+#: src/components/settings.rs:3504
 msgid "The spread's weight in the blended utility a sim ranks its plays by. 0 ranks them by win % alone."
 msgstr "Het gewicht van het puntenverschil in de gecombineerde waarde waarop een simulatie de zetten rangschikt. 0 rangschikt ze alleen op winkans."
 
-#: src/components/settings.rs:3511
+#: src/components/settings.rs:3512
 msgid "Blended utility: spread scale (points)"
 msgstr "Gecombineerde waarde: schaal puntenverschil (punten)"
 
-#: src/components/settings.rs:3512
+#: src/components/settings.rs:3513
 msgid "How many points of spread count for much in the blended utility: the spread goes through a logistic curve of this scale, so a spread this big counts about 73% of the way to a sure win, and much bigger spreads add little more."
 msgstr "Hoeveel punten verschil zwaar tellen in de gecombineerde waarde: het puntenverschil gaat door een logistische curve met deze schaal, dus een verschil van deze grootte telt voor ongeveer 73% van de weg naar een zekere winst, en veel grotere verschillen voegen weinig meer toe."
 
-#: src/components/settings.rs:3520
+#: src/components/settings.rs:3521
 msgid "Count the inference in the time limit"
 msgstr "Tel het inschatten mee in de tijdslimiet"
 
-#: src/components/settings.rs:3521
+#: src/components/settings.rs:3522
 msgid "On, a sim's time limit includes inferring the opponent's rack first. Off (the default), the sim gets its whole time limit after the inference"
 msgstr "Aan, dan omvat de tijdslimiet van een simulatie ook het eerst inschatten van het plankje van de tegenstander. Uit (standaard), dan krijgt de simulatie na het inschatten de hele tijdslimiet"
 
-#: src/components/settings.rs:3526
+#: src/components/settings.rs:3527
 msgid "Keep heat maps"
 msgstr "Bewaar heatmaps"
 
-#: src/components/settings.rs:3527
+#: src/components/settings.rs:3528
 msgid "Count where each play's rollouts put tiles, for the board's heat map; it costs the sim about 2% of its speed"
 msgstr "Tel waar de rollouts van elke zet letters leggen, voor de heatmap van het bord; dit kost de simulatie ongeveer 2% snelheid"
 
-#: src/components/settings.rs:3532
+#: src/components/settings.rs:3533
 msgid "The heat map blends each square it marks from its low color, for the squares the rollouts rarely put tiles on, to its high, for the one they put tiles on the most."
 msgstr "De heatmap kleurt elk vakje dat hij markeert met een overgang van de lage kleur, voor de vakjes waar de rollouts zelden letters op leggen, naar de hoge, voor het vakje waar ze er het meest op leggen."
 
-#: src/components/settings.rs:3536
+#: src/components/settings.rs:3537
 msgid "Play out the game from an empty bag"
 msgstr "Speel de partij uit vanaf een leeg zakje"
 
-#: src/components/settings.rs:3547
+#: src/components/settings.rs:3548
 msgid "Confidence of the ± margins"
 msgstr "Betrouwbaarheid van de ±-marges"
 
-#: src/components/settings.rs:3548
+#: src/components/settings.rs:3549
 msgid "The plays' table shows a sim's win %, equity, and each ply's score and bingo percentage ± a margin of error: the range the true value is in with this confidence, in percent. 0 shows no margins."
 msgstr "De zettentabel toont de winkans, waarde, en de score en scrabblekans per beurt van een simulatie ± een foutmarge: het bereik waarin de echte waarde ligt met deze betrouwbaarheid, in procent. 0 toont geen marges."
 
-#: src/components/settings.rs:3556
+#: src/components/settings.rs:3557
 msgid "The order the Sim tab lists its plays in at first; a column's heading orders them by it too"
 msgstr "De volgorde waarin het tabblad Sim de zetten eerst toont; de kop van een kolom sorteert er ook op"
 
-#: src/components/settings.rs:3556
+#: src/components/settings.rs:3557
 msgid "Order the plays by:"
 msgstr "Sorteer de zetten op:"
 
-#: src/components/settings.rs:3565
+#: src/components/settings.rs:3566
 msgid "Blended utility (the sim's ranking)"
 msgstr "Gecombineerde waarde (de rangschikking van de simulatie)"
 
-#: src/components/settings.rs:3571
+#: src/components/settings.rs:3572
 msgid "Plies shown in the table"
 msgstr "Getoonde beurten in de tabel"
 
-#: src/components/settings.rs:3572
+#: src/components/settings.rs:3573
 msgid "How many of a sim's plies the plays' table shows, two columns each: the mean score and bingo chance of that play. Columns shown hides either column"
 msgstr "Hoeveel van de simulatiebeurten de zettentabel toont, met elk twee kolommen: de gemiddelde score en scrabblekans in die beurt. Getoonde kolommen verbergt een van beide kolommen"
 
-#: src/components/settings.rs:3579
+#: src/components/settings.rs:3580
 msgid "Each ply's mean score and bingo chance"
 msgstr "De gemiddelde score en scrabblekans per beurt"
 
-#: src/components/settings.rs:3579
+#: src/components/settings.rs:3580
 msgid "Plies' statistics:"
 msgstr "Statistieken per beurt:"
 
-#: src/components/settings.rs:3582
+#: src/components/settings.rs:3583
 msgid "In their own columns"
 msgstr "In eigen kolommen"
 
-#: src/components/settings.rs:3583
+#: src/components/settings.rs:3584
 msgid "Under the play clicked"
 msgstr "Onder de aangeklikte zet"
 
-#: src/components/settings.rs:3590
+#: src/components/settings.rs:3591
 msgid "Infer the opponent's rack first"
 msgstr "Schat eerst het plankje van de tegenstander in"
 
-#: src/components/settings.rs:3605
+#: src/components/settings.rs:3606
 msgid "Guess the tiles the opponent kept with Zeroberry's belief network, a neural network trained by self-play, instead of MAGPIE's own inference. It also infers after a phony, and while the opponent holds tiles a phony they took back showed. A sim's inference uses it too. The Infer tab says which made each guess."
 msgstr "Schat de letters die de tegenstander hield met Zeroberry's belief-netwerk, een neuraal netwerk dat door spelen tegen zichzelf is getraind, in plaats van met MAGPIE's eigen inschatting. Het schat ook in na een foutief woord, en zolang de tegenstander letters heeft die een teruggenomen foutief woord liet zien. De inschatting van een simulatie gebruikt het ook. Het tabblad Inschatting toont waar elke schatting vandaan komt."
 
-#: src/components/settings.rs:3607
+#: src/components/settings.rs:3608
 msgid "No belief network for {lexicon}: none is downloaded with any lexicon."
 msgstr "Geen belief-netwerk voor {lexicon}: er wordt er bij geen enkele woordenlijst een gedownload."
 
 #. {lexica} is a word list, or several with commas between.
-#: src/components/settings.rs:3613
+#: src/components/settings.rs:3614
 msgid "No belief network for {lexicon}: Zeroberry's weights are for {lexica} only, so MAGPIE's own inference is used."
 msgstr "Geen belief-netwerk voor {lexicon}: Zeroberry's gewichten zijn alleen voor {lexica}, dus wordt MAGPIE's eigen inschatting gebruikt."
 
-#: src/components/settings.rs:3617
+#: src/components/settings.rs:3618
 msgid "Infer with the belief network:"
 msgstr "Schat in met het belief-netwerk:"
 
 #. {network} is "Zeroberry's belief network: …".
-#: src/components/settings.rs:3630
+#: src/components/settings.rs:3631
 msgid "{network}. Off: MAGPIE's own inference."
 msgstr "{network}. Uit: MAGPIE's eigen inschatting."
 
-#: src/components/settings.rs:3641
+#: src/components/settings.rs:3642
 msgid "Equity margin"
 msgstr "Waardemarge"
 
-#: src/components/settings.rs:3642
+#: src/components/settings.rs:3643
 msgid "The most equity the play may have given up to the best, with each rack inferred"
 msgstr "De meeste waarde die de zet ten opzichte van de beste mag hebben opgegeven, voor elk ingeschat plankje"
 
-#: src/components/settings.rs:3655
+#: src/components/settings.rs:3656
 msgid "Carry over earlier plays"
 msgstr "Neem eerdere zetten mee"
 
-#: src/components/settings.rs:3656
+#: src/components/settings.rs:3657
 msgid "Inference for the opponent's earlier plays is used in the current inference"
 msgstr "De inschatting van de eerdere zetten van de tegenstander wordt in de huidige inschatting gebruikt"
 
-#: src/components/settings.rs:3661
+#: src/components/settings.rs:3662
 msgid "Steer by a short sim"
 msgstr "Stuur bij met een korte simulatie"
 
-#: src/components/settings.rs:3666
+#: src/components/settings.rs:3667
 msgid "Steered racks"
 msgstr "Bijgestuurde plankjes"
 
-#: src/components/settings.rs:3673
+#: src/components/settings.rs:3674
 msgid "Steered rollouts per play"
 msgstr "Bijgestuurde rollouts per zet"
 
-#: src/components/settings.rs:3680
+#: src/components/settings.rs:3681
 msgid "Steer with the bag at most"
 msgstr "Stuur bij met hoogstens zoveel in het zakje"
 
-#: src/components/settings.rs:3681
+#: src/components/settings.rs:3682
 msgid "Steer only when the bag held at most this many tiles before the play"
 msgstr "Stuur alleen bij als het zakje vóór de zet hoogstens zoveel letters bevatte"
 
-#: src/components/settings.rs:3694
+#: src/components/settings.rs:3695
 msgid "Line column"
 msgstr "Kolom met variant"
 
-#: src/components/settings.rs:3695
+#: src/components/settings.rs:3696
 msgid "Each line's moves in columns of the table; clicking a play shows its line under it either way"
 msgstr "De zetten van elke variant in kolommen van de tabel; klikken op een zet toont de variant er hoe dan ook onder"
 
-#: src/components/settings.rs:3703
+#: src/components/settings.rs:3704
 msgid "Depth (moves)"
 msgstr "Diepte (zetten)"
 
-#: src/components/settings.rs:3731
+#: src/components/settings.rs:3732
 msgid "In seconds; 0: solve completely, which can take many minutes with more than one tile in the bag"
 msgstr "In seconden; 0: volledig oplossen, wat met meer dan één letter in het zakje vele minuten kan duren"
 
-#: src/components/settings.rs:3747
+#: src/components/settings.rs:3748
 msgid "Look only for wins (on at first): the plays rank by win %. Off, every endgame is solved for its exact spread too, and the plays rank by win % with their average spreads breaking ties, as in a game too far gone for win % to tell the plays apart; it is slower. Analyze game always ignores spread."
 msgstr "Zoek alleen naar winst (eerst aan): de zetten worden op winkans gerangschikt. Uit, dan wordt elk eindspel ook voor het exacte puntenverschil opgelost, en worden de zetten op winkans gerangschikt met het gemiddelde puntenverschil als doorslag bij gelijke winkans, zoals in een partij die zo beslist is dat de winkans de zetten niet uit elkaar houdt; dit is trager. Analyseer partij negeert het puntenverschil altijd."
 
-#: src/components/settings.rs:3757
+#: src/components/settings.rs:3758
 msgid "Pessimistic opponent"
 msgstr "Pessimistische tegenstander"
 
-#: src/components/settings.rs:3758
+#: src/components/settings.rs:3759
 msgid "The opponent replies as if it could see your rack and the bag order, so a win chance is a guaranteed lower bound"
 msgstr "De tegenstander antwoordt alsof die je plankje en de volgorde in het zakje kan zien, dus een winkans is een gegarandeerde ondergrens"
 
-#: src/components/settings.rs:3763
+#: src/components/settings.rs:3764
 msgid "Nested lookahead"
 msgstr "Geneste vooruitblik"
 
-#: src/components/settings.rs:3764
+#: src/components/settings.rs:3765
 msgid "Solve the opponent's own pre-endgames at the leaves: better decisions, slower solves"
 msgstr "Los de eigen voor-eindspelen van de tegenstander op in de bladeren: betere beslissingen, trager oplossen"
 
-#: src/components/settings.rs:3773
+#: src/components/settings.rs:3774
 msgid "Filter the list: by a square, a word's start, exchanges or how many"
 msgstr "Filter de lijst: op vakje, begin van een woord, ruilen of aantal"
 
