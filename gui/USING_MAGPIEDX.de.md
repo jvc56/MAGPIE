@@ -168,9 +168,9 @@ zuletzt hochgeladenen stehen zuerst.
   Partien, in denen ein Wort mit mindestens drei Buchstaben gelegt wurde, und
   **Wortliste** die mit einer bestimmten Wortliste.
 - Klicke auf eine Partie, um sie zu öffnen (Ctrl+Klick: in einem neuen Tab).
-- Hake mehrere an, um jede in einem eigenen Tab zu öffnen oder um sie zusammen
-  zu analysieren wie unter [Viele Partien
-  analysieren](#viele-partien-analysieren-desktop). Sie bleiben angehakt,
+- Wähle mehrere aus, oder **Alle auswählen**, um jede in einem eigenen Tab zu
+  öffnen oder um sie zusammen zu analysieren wie unter [Viele Partien
+  analysieren](#viele-partien-analysieren-desktop). Sie bleiben ausgewählt,
   während du nach anderen suchst.
 
 **Tabs.** Jede Partie hat ihren eigenen Tab in der oberen Leiste. Ctrl+Tab
@@ -459,9 +459,10 @@ mitzuverfolgen. Beim Beenden wird die unfertige Aufgabe zurückgegeben.
 Ist eine Arbeit fertig, tritt die nächste, die beginnt, an ihre Stelle; du
 siehst also einen Teil der Arbeit, nicht alles. Geh zu einem früheren Zug
 zurück, und das Brett bleibt bei dieser Partie, bis du zu ihrem letzten Zug
-zurückkehrst. × beendet das Verfolgen; das Beitragen geht weiter. Partien in
-einer Wortliste, die du nicht installiert hast, können erst gezeigt werden,
-wenn du sie unter **Einstellungen ▸ Wortlisten** hinzufügst.
+zurückkehrst. × oder das Schließen des Tabs beendet das Verfolgen und fragt
+vorher, ob das Beitragen weitergehen soll. Partien in einer Wortliste, die du
+nicht installiert hast, können erst gezeigt werden, wenn du sie unter
+**Einstellungen ▸ Wortlisten** hinzufügst.
 
 Dein Schlüssel liegt auf diesem Computer in `contribute.txt`, im eigenen
 Ordner der App, nur für dich lesbar. Er gehört nicht zu den Einstellungen, die
@@ -624,6 +625,8 @@ Reihenfolge.
 - **Zeitlimit:** in Sekunden oder keins. Ohne Limit hört die Simulation von
   selbst auf, sobald sie sicher ist, welcher Zug der beste ist, oder wenn du
   sie stoppst.
+- **min.:** wie viele Iterationen jeder Zug mindestens bekommt, bevor die
+  Simulation ihn verwerfen kann.
 - **Methode:** wie die Simulation arbeitet: MC, LAMC oder RLAMC. Siehe
   [Sim-Methoden](#sim-methoden-mc-lamc-und-rlamc).
 
@@ -728,6 +731,10 @@ gehabt haben könnte und für das sein Zug eine vernünftige Wahl war.
 den Steinen, die du nicht sehen kannst. Jede Drohung erscheint auf dem
 Brett in der Farbe des Gegners. **Angezeigte Drohungen** legt fest, wie
 viele aufgelistet werden.
+
+Liegt ein Zug von dir auf dem Brett, gelegt oder in einem anderen Tab
+ausgewählt, sind es die Drohungen nach diesem Zug, und das Brett zeigt ihn
+weiter an.
 
 ### Vorendspiel (PEG)
 

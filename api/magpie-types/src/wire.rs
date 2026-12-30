@@ -119,6 +119,10 @@ pub enum Request {
         event_index: usize,
         rack: String,
         count: u32,
+        /// A play of the player on turn's, phony or not, to find the
+        /// threats after, replied as `after`.
+        #[serde(rename = "move", default, skip_serializing_if = "Option::is_none")]
+        after: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     Analyze {

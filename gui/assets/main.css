@@ -4660,6 +4660,12 @@ table.shortcuts td:first-child {
   gap: 8px;
 }
 
+/* Buttons with a sentence each, one a line. */
+.actions.stacked {
+  flex-direction: column;
+  align-items: stretch;
+}
+
 /* Phones in portrait: one column, the board at full width (D4). */
 @media (max-width: 760px) {
   /* One column, the page scrolling: the scores, the board and rack, the

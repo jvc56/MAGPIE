@@ -6,9 +6,9 @@
 
 use magpie_client::types::{
     move_key, read_shared_link, AnalysisEvent, AnalysisRequest, BoardLayout, Bonus,
-    ChallengeParams, ChallengeRule, ChooseClock, ChooseParams, ChosenMove, EndgameParams,
-    EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams, InferenceSource,
-    LayoutInfo, MoveKind, PegParams, ShareKind, SharedLink, SimParams,
+    ChallengeParams, ChallengeRule, ChooseClock, ChooseParams, ChosenMove, Direction,
+    EndgameParams, EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams,
+    InferenceSource, LayoutInfo, Move, MoveKind, PegParams, ShareKind, SharedLink, SimParams,
 };
 use magpie_client::Engine;
 use std::future::Future;
@@ -144,6 +144,37 @@ pub async fn import_commit_and_generate(engine: &Engine) {
         .windows(2)
         .all(|pair| pair[0].score >= pair[1].score));
     assert!(threats.iter().all(|threat| threat.leave.is_empty()));
+    // After a play of the player on turn's, phony or not, they are on the
+    // board with it: some play through its T at G7. A play that isn't a move of
+    // their rack is refused.
+    let many = GenOpts {
+        rack: Some("DEIOSTU".into()),
+        count: 20000,
+    };
+    let (threats, play) = engine
+        .threats_after(&record, 1, &many, "G7 TA")
+        .await
+        .unwrap();
+    assert_eq!(play.placed_tiles(), [(6, 6, "T")]);
+    let through_it = |threat: &Move| {
+        let (Some(row), Some(col), Some(dir)) = (threat.row, threat.col, threat.dir) else {
+            return false;
+        };
+        (0..threat.tiles.len()).any(|step| {
+            let (row, col) = match dir {
+                Direction::Horizontal => (row as usize, col as usize + step),
+                Direction::Vertical => (row as usize + step, col as usize),
+            };
+            (row, col) == (6, 6) && threat.tiles[step].is_empty()
+        })
+    };
+    assert!(threats.iter().any(through_it));
+    let before = engine.threats(&record, 1, &many).await.unwrap();
+    assert!(!before.iter().any(through_it));
+    assert!(engine
+        .threats_after(&record, 1, &many, "8D XYZZY")
+        .await
+        .is_err());
 
     let update = engine
         .apply(

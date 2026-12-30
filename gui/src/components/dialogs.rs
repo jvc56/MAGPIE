@@ -215,6 +215,7 @@ pub fn Dialogs() -> Element {
                     Dialog::CloseTab(id, ref name) => rsx! { CloseTabDialog { id, name: name.clone() } },
                     Dialog::LostTurnCuts { index, cuts } => rsx! { LostTurnCutsDialog { index, cuts } },
                     Dialog::StopPlaying => rsx! { StopPlayingDialog {} },
+                    Dialog::StopFollowing(tab) => rsx! { StopFollowingDialog { tab } },
                     Dialog::AnalyzeFolder(ref choice) => rsx! { AnalyzeFolderDialog { choice: choice.clone() } },
                 }
             }
@@ -555,6 +556,51 @@ fn StopPlayingDialog() -> Element {
                     state.stop_playing();
                 },
                 {tr!("Stop playing")}
+            }
+        }
+    }
+}
+
+/// No longer following the contribution, by the Live chip's × or by closing
+/// its tab (`tab`): contributing goes on without the board unless it is
+/// stopped too.
+#[component]
+fn StopFollowingDialog(tab: Option<crate::game_tabs::TabId>) -> Element {
+    let state = use_context::<AppState>();
+    let mut dialog = state.dialog;
+    let stop = move |contributing_too: bool| {
+        dialog.set(None);
+        state.stop_following();
+        if contributing_too {
+            state.stop_contributing();
+        }
+        if let Some(tab) = tab {
+            state.close_tab(tab, false);
+        }
+    };
+    rsx! {
+        h2 { {tr!("Stop following the contribution?")} }
+        p {
+            {tr!("MAGPIE is contributing to birdtest, and goes on doing so when the board no longer follows its games.")}
+        }
+        // i18n: Game ▸ Contribute… is the menu's command.
+        p { class: "muted", {tr!("You can start or stop contributing at any time in Game ▸ Contribute….")} }
+        div { class: "actions stacked",
+            button { onclick: move |_| dialog.set(None), {tr!("Cancel (keep following and contributing)")} }
+            button {
+                onclick: {
+                    let mut stop = stop;
+                    move |_| stop(true)
+                },
+                {tr!("Stop following and stop contributing")}
+            }
+            button {
+                class: "primary",
+                onclick: {
+                    let mut stop = stop;
+                    move |_| stop(false)
+                },
+                {tr!("Stop following and continue contributing")}
             }
         }
     }

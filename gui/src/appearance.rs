@@ -410,16 +410,72 @@ impl BlankMark {
     }
 }
 
+/// The tiles' typeface, for their letters and their values.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TileFont {
+    /// The app's own faces, Inter, the same everywhere.
+    #[default]
+    Inter,
+    Serif,
+    Mono,
+    /// The system's own typeface.
+    System,
+}
+
+impl TileFont {
+    pub const ALL: [TileFont; 4] = [
+        TileFont::Inter,
+        TileFont::Serif,
+        TileFont::Mono,
+        TileFont::System,
+    ];
+
+    pub fn attribute(self) -> &'static str {
+        match self {
+            TileFont::Inter => "inter",
+            TileFont::Serif => "serif",
+            TileFont::Mono => "mono",
+            TileFont::System => "system",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            // i18n: Inter is a typeface's name.
+            TileFont::Inter => trc!("font", "Inter (sans serif)"),
+            TileFont::Serif => trc!("font", "Serif"),
+            TileFont::Mono => trc!("font", "Monospaced"),
+            TileFont::System => trc!("font", "The system's"),
+        }
+    }
+
+    /// The families it takes, first to last, as CSS and SVG name them;
+    /// `None` for the app's own faces.
+    pub fn families(self) -> Option<&'static str> {
+        match self {
+            TileFont::Inter => None,
+            TileFont::Serif => {
+                Some("Georgia, 'Times New Roman', 'Liberation Serif', 'DejaVu Serif', serif")
+            }
+            TileFont::Mono => {
+                Some("Menlo, Consolas, 'Liberation Mono', 'DejaVu Sans Mono', monospace")
+            }
+            TileFont::System => Some("system-ui, sans-serif"),
+        }
+    }
+}
+
 /// The unseen tiles' typeface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum UnseenFont {
     /// Monospaced, so the rows' lengths compare at a glance.
     Mono,
+    #[default]
     Sans,
     Serif,
     /// The tiles' own letters.
-    #[default]
     Tile,
 }
 
@@ -509,6 +565,7 @@ pub struct BoardLook {
     /// numbers instead (`board_label`).
     pub letter_rows: bool,
     pub tile_style: TileStyle,
+    pub tile_font: TileFont,
     /// The size of the tiles' letters, in percent of their first.
     pub tile_text_size: u32,
     pub blank_lowercase: bool,
@@ -529,6 +586,7 @@ impl Default for BoardLook {
             coordinates: true,
             letter_rows: false,
             tile_style: TileStyle::default(),
+            tile_font: TileFont::default(),
             tile_text_size: 100,
             blank_lowercase: true,
             blank_mark: BlankMark::default(),
@@ -554,6 +612,7 @@ impl BoardLook {
             coordinates: true,
             letter_rows: settings.letter_rows,
             tile_style: settings.tile_style,
+            tile_font: settings.tile_font,
             tile_text_size: settings.tile_text_size,
             blank_lowercase: settings.blank_lowercase,
             blank_mark: settings.blank_mark,
@@ -621,11 +680,16 @@ fn chosen(colors: &BTreeMap<String, String>, slot: ColorSlot) -> Option<&str> {
         .filter(|color| channels(color).is_some())
 }
 
-/// The style sheet for the colors chosen: it overrides the theme's
-/// variables on the root, so the menus, dialogs and drag outlines take them
-/// too. Empty with none chosen.
-pub fn custom_style(colors: &BTreeMap<String, String>) -> String {
+/// The style sheet for the colors and the tiles' typeface chosen: it
+/// overrides the theme's variables on the root, so the menus, dialogs and
+/// drag outlines take them too. Empty with none chosen.
+pub fn custom_style(colors: &BTreeMap<String, String>, tile_font: TileFont) -> String {
     let mut variables = String::new();
+    if let Some(families) = tile_font.families() {
+        variables.push_str(&format!(
+            "--tile-font: {families}; --value-font: {families};"
+        ));
+    }
     let mut light = String::new();
     if let Some(color) = chosen(colors, ColorSlot::Accent) {
         variables.push_str(&format!(
@@ -746,17 +810,20 @@ mod tests {
     #[test]
     fn only_colors_chosen_are_set() {
         let mut colors = BTreeMap::new();
-        assert_eq!(custom_style(&colors), "");
+        assert_eq!(custom_style(&colors, TileFont::Inter), "");
         colors.insert("tileBorder".to_string(), "#1d3557".to_string());
         colors.insert("accent".to_string(), "not a color".to_string());
         colors.insert("scoreOutline".to_string(), "#ffffff".to_string());
         assert_eq!(
-            custom_style(&colors),
+            custom_style(&colors, TileFont::Inter),
             "html:root, html:root[data-theme] { --tile-border: #1d3557; }"
         );
         colors.insert("accent".to_string(), "#2f6fd6".to_string());
-        let style = custom_style(&colors);
+        let style = custom_style(&colors, TileFont::Inter);
         assert!(style.contains("--accent: #2f6fd6; --accent-text: #ffffff;"));
         assert!(style.contains("html:root[data-theme=\"light\"] { --selected: color-mix("));
+        // The tiles' typeface, with no color chosen.
+        let serif = custom_style(&BTreeMap::new(), TileFont::Serif);
+        assert!(serif.starts_with("html:root, html:root[data-theme] { --tile-font: Georgia, "));
     }
 }

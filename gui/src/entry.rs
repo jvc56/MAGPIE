@@ -356,7 +356,8 @@ impl AppState {
     /// The tiles the rack shows: those still to play, and with nothing put
     /// down, less the tiles of the selected move the board shows, which
     /// come from the rack as tiles put down do. A threat's tiles are the
-    /// opponent's, so the rack keeps its own.
+    /// opponent's, so the rack keeps its own, less those of the play the
+    /// threats come after.
     pub fn rack_shown(&self) -> Vec<String> {
         let letters = self.rack_letters();
         self.shown_places(&letters)
@@ -370,13 +371,18 @@ impl AppState {
     fn shown_places(&self, letters: &[String]) -> Vec<usize> {
         let mut shown = self.remaining_places(letters);
         let threats_shown = *self.analysis_tab.read() == crate::tabs::EngineTab::Threats;
-        if threats_shown || !self.draft.read().is_empty() || !self.rack_known() {
+        if !self.draft.read().is_empty() || !self.rack_known() {
             return shown;
         }
-        let Some(choice) = self.selected_choice() else {
+        let play = if threats_shown {
+            self.play_before_threats()
+        } else {
+            self.selected_choice().map(|choice| choice.mv)
+        };
+        let Some(play) = play else {
             return shown;
         };
-        for (_, _, letter) in choice.mv.placed_tiles() {
+        for (_, _, letter) in play.placed_tiles() {
             let used = if letter.chars().any(char::is_lowercase) {
                 "?".to_string()
             } else {
@@ -442,6 +448,7 @@ impl AppState {
         self.move_text.set(text);
         self.selected.set(None);
         self.picked.set(Vec::new());
+        self.threats_play.set(None);
     }
 
     /// Clears the draft, returning its tiles to the rack.
@@ -464,6 +471,9 @@ impl AppState {
         if previewed {
             self.selected.set(None);
             self.picked.set(Vec::new());
+        } else if self.play_before_threats().is_some() {
+            self.threats_play.set(None);
+            return true;
         }
         previewed
     }
@@ -477,7 +487,9 @@ impl AppState {
 
     /// Whether there are tiles on the board for `recall_tiles` to take back.
     pub fn has_tiles_to_recall(&self) -> bool {
-        !self.draft.read().is_empty() || self.previews_tiles()
+        !self.draft.read().is_empty()
+            || self.previews_tiles()
+            || self.play_before_threats().is_some()
     }
 
     /// Takes every tile put down back to the rack, and empties the move
@@ -1621,6 +1633,48 @@ mod tests {
             assert_eq!(state.rack_shown(), ["E"]);
             state.analysis_tab.set(crate::tabs::EngineTab::Threats);
             assert_eq!(state.rack_shown(), ["A", "E", "T"]);
+        });
+    }
+
+    /// The play selected in the tab left stays on the board in the Threats
+    /// tab, its tiles off the rack, until it is taken back; threats listed
+    /// for another play go.
+    #[test]
+    fn the_threats_come_after_the_play_on_the_board() {
+        use crate::tabs::EngineTab;
+        with_state(|mut state| {
+            state
+                .record
+                .set(Some(crate::score_edit::tests::record(&[[0, 0]])));
+            state.rack.set("AET".into());
+            let mut play = crate::annotation::tests::sim_play("8H AT", 4, 0.5, 4.0, 1);
+            play.mv.tiles = vec!["A".into(), "T".into()];
+            state.choices.set(vec![play.clone()]);
+            state.selected.set(Some(0));
+            state.show_tab(EngineTab::Threats);
+            assert_eq!(state.play_before_threats(), Some(play.mv.clone()));
+            assert_eq!(state.rack_shown(), ["E"]);
+            assert!(state.threats_stale());
+            // Listed for it, they are kept on coming back to it alone.
+            state.threats_listed.set(crate::threats::ThreatsListed {
+                key: Some(play.mv.key()),
+                after: Some(play.mv.text.clone()),
+            });
+            state.choices.set(vec![play.clone()]);
+            state.show_tab(EngineTab::Moves);
+            assert_eq!(state.play_before_threats(), None);
+            state.show_tab(EngineTab::Threats);
+            assert_eq!(state.choices.read().len(), 1);
+            state.show_tab(EngineTab::Moves);
+            state.selected.set(None);
+            state.show_tab(EngineTab::Threats);
+            assert!(state.choices.read().is_empty());
+            assert_eq!(state.rack_shown(), ["A", "E", "T"]);
+            // Taken back from the Threats tab, the play leaves the board.
+            state.threats_play.set(Some(play.mv.clone()));
+            assert!(state.has_tiles_to_recall());
+            assert!(state.recall_tiles());
+            assert_eq!(state.play_before_threats(), None);
         });
     }
 

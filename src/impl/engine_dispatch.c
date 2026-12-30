@@ -2244,7 +2244,9 @@ static void request_generate(MagpieEngine *engine, const JsonValue *request,
 
 // The opponent's highest-scoring plays on the board at eventIndex, from the
 // tiles the player on turn can't see (their rack is the rack given, else the
-// one the record holds), as many as count: the command line's threats.
+// one the record holds), as many as count: the command line's threats. With a
+// move, a play of the player on turn's (phony or not), the threats are those
+// on the board once it is played, which the reply has as "after".
 static void request_threats(MagpieEngine *engine, const JsonValue *request,
                             StringBuilder *reply, int64_t id) {
   const char *lexicon = string_or_empty(request, "lexicon");
@@ -2276,14 +2278,29 @@ static void request_threats(MagpieEngine *engine, const JsonValue *request,
                      string_duplicate("Threats are found only for the classic "
                                       "game."));
   }
+  // The move the threats come after, if any.
+  const char *typed = string_or_empty(request, "move");
+  ValidatedMoves *vms = NULL;
+  if (error_stack_is_empty(errors) && *typed) {
+    vms = validated_moves_create(game, game_get_player_on_turn_index(game),
+                                 typed, true, true, errors);
+    if (error_stack_is_empty(errors) &&
+        validated_moves_get_number_of_moves(vms) != 1) {
+      error_stack_push(errors, ERROR_STATUS_MOVE_VALIDATION_EXCESS_FIELDS,
+                       string_duplicate("Type one move."));
+    }
+  }
   if (!error_stack_is_empty(errors)) {
     char *message = error_stack_get_string_and_reset(errors);
     write_error_reply(reply, id, message);
     free(message);
+    validated_moves_destroy(vms);
     error_stack_destroy(errors);
     return;
   }
   error_stack_destroy(errors);
+  // The tiles the player on turn can't see are the same after their move, as
+  // the tiles it draws are still unseen.
   Rack unseen;
   threats_get_unseen_tiles(game, &unseen);
   // The opponent's rack as the record knows it: the tiles of it that are
@@ -2291,10 +2308,25 @@ static void request_threats(MagpieEngine *engine, const JsonValue *request,
   Rack known;
   rack_copy(&known, player_get_rack(game_get_player(
                         game, 1 - game_get_player_on_turn_index(game))));
-  MoveList *threats = move_list_create(count);
-  generate_threats(game, &unseen, &known, threats);
-  const Board *board = game_get_board(game);
   const LetterDistribution *ld = config_get_ld(config);
+  // The move is played in a copy of the game, with the turn then given back
+  // to its player, so that the threats are still their opponent's.
+  const Move *after = vms ? validated_moves_get_move(vms, 0) : NULL;
+  Game *played = NULL;
+  bool goes_out = false;
+  if (after && move_get_type(after) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+    played = game_duplicate(game);
+    play_move_without_drawing_tiles(after, played);
+    // A play that goes out ends the game: the opponent has no turn after it.
+    goes_out = game_get_game_end_reason(played) != GAME_END_REASON_NONE;
+    game_start_next_player_turn(played);
+  }
+  const Game *threatened = played ? played : game;
+  MoveList *threats = move_list_create(count);
+  if (!goes_out) {
+    generate_threats(threatened, &unseen, &known, threats);
+  }
+  const Board *board = game_get_board(threatened);
   bool first = true;
   json_write_object_start(reply);
   json_write_int_field(reply, "id", id, &first);
@@ -2311,8 +2343,18 @@ static void request_threats(MagpieEngine *engine, const JsonValue *request,
     json_write_object_end(reply);
   }
   json_write_array_end(reply);
+  if (after) {
+    json_write_raw_key(reply, "after", &first);
+    bool after_first = true;
+    json_write_object_start(reply);
+    write_move_fields(reply, after, game_get_board(game), rack_on_turn(config),
+                      ld, NULL, &after_first);
+    json_write_object_end(reply);
+  }
   json_write_object_end(reply);
   move_list_destroy(threats);
+  game_destroy(played);
+  validated_moves_destroy(vms);
 }
 
 static bool analysis_is_running(const MagpieEngine *engine) {

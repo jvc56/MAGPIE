@@ -40,15 +40,16 @@ The GUI's own: not MAGPIE settings.
 | History racks | — | Yes | Settings ▸ History | Racks under the plays | Off | Off, a play's rack shows on pointing at it. |
 | MAGPIE's racks | — | Yes | Settings ▸ History | MAGPIE's racks, while playing it | Off | Off, a game against MAGPIE shows none of its racks in the history, on a line or on pointing. |
 | Text sizes | — | Yes | Settings ▸ History, Settings ▸ Appearance | History text, Engine text, Score boxes' text, Note text | 100% | 70% to 160%; Ctrl+=, Ctrl+− and Ctrl+0 change the panel clicked last (on the board or the rack, the tiles' letters; on the unseen tiles, their head's). |
-| Unseen tiles | — | Yes | Settings | Unseen tiles | 100% | 70% to 200% of the unseen tiles' head, the "15 unseen, 8 in bag" lines (13 px at 100%). The tiles themselves are as large as fits the panel, within the next row's sizes. |
+| Unseen tiles' counts | — | Yes | Settings | Unseen vowel/consonant text | 100% | 70% to 200% of the unseen tiles' head, the "15 unseen, 8 in bag" lines (13 px at 100%). The tiles themselves are as large as fits the panel, within the next row's sizes. |
 | Unseen tiles' sizes | — | Yes | Settings ▸ Appearance | Unseen tiles' minimum size (px), Unseen tiles' maximum size (px) | 12, 28 | 8 to 64 pixels each; the tiles fit the panel within them, scrolling below the minimum. Raising one past the other moves the other with it. |
-| Unseen tiles' font | — | Yes | Settings ▸ Appearance | Unseen tiles' font, Unseen tiles in bold | Same as the tiles, off | The tiles' own letters, monospaced, sans serif or serif. |
+| Unseen tiles' font | — | Yes | Settings ▸ Appearance | Unseen tiles' font, Unseen tiles in bold | Sans serif, off | The tiles' own letters, monospaced, sans serif or serif. |
 | Unseen blanks first | — | Yes | Settings ▸ Appearance | Blanks first in the unseen tiles | Off | Off, the blanks come after the letters. |
 | Hidden unseen tiles | — | Yes | Settings ▸ Appearance | Hide the unseen tiles | off | On, the unseen tiles' panel is out of the window (and a column that held nothing else), staying in the layout to come back where it was. |
 | Unseen tiles' view | — | Yes | Settings ▸ Appearance | Unseen tiles show as | Letters | Letters written out (EEEEEEE), each letter with its count (E 7), or the whole tile set with the tiles seen greyed out. |
 | Column spacing | — | Yes | Settings | Column spacing | 8 px | 4 to 48 px between the columns of the Moves, Sim, Infer and PEG tables. |
 | Tile style | — | Yes | Settings | Tiles | Flat | Flat or raised; settings from before flat was the default become flat. |
 | Tile colors | — | Yes | Settings ▸ Appearance ▸ Tiles | Tile, Tile letters, Tile border, Blank letters, Blank mark | the theme's; no border | Each with Default (the border's None). |
+| Tiles' font | — | Yes | Settings ▸ Appearance ▸ Tiles | Tiles' font | Inter | Inter (the app's own), serif, monospaced or the system's, for the letters and values on the board and the rack, and in the board image. |
 | Tile letters' size | — | Yes | Settings ▸ Appearance ▸ Tiles | Tile letters' size | 100% | 70% to 150%, on the board and the rack. |
 | Rack size | — | Yes | Settings ▸ Appearance ▸ Tiles | Rack size | 100% | 50% to 200% of the rack's tiles, its typing field and the buttons beside it; Ctrl+= and Ctrl+− on the rack step it. Above 100% the largest a tile may be grows. |
 | Rack order | — | Yes | Settings ▸ Appearance ▸ Tiles | Rack order | Alphabetical | Or vowels, then consonants; or consonants, then vowels; each alphabetical. A new rack shows in this order, and Sort (Ctrl+K) puts the tiles in it. |
@@ -79,7 +80,7 @@ The GUI's own, on desktop: WatchGCG's settings, for a stream. While streaming mo
 | Analysis | — | Yes | Settings | Analysis: Write it every (seconds) | 2 | The analysis file gets the best plays (10) of the sim, pre-endgame or endgame running in the app, else of the Sim or Solve tab shown, with their win %, equity, record and spread, or an endgame's value and best line; empty with none. Written only when it changes. |
 | Analysis columns | — | Yes | Settings | Analysis: a table for Sim, PEG and Endgame | a heading, rank, play and score, then win % and equity (Sim), win %, record and spread (PEG), or value and the line (Endgame) | Each column's format, in fields in braces; an empty format leaves the column out, and Default puts one back. Columns are joined by spaces, and the play column is padded to its widest play. |
 | Board image | — | Yes | Settings | Board image: File, Width (pixels) | board.png, 1000 | A picture of the board after the published game's last move, in the output folder: a PNG, or a JPEG for a name ending .jpg or .jpeg. An empty name saves none. |
-| Board image's look | — | Yes | Settings | Look: Same as the app, Its own | Same as the app | Its own starts from the app's and has the theme, premium squares and their labels, row numbers and column letters (and which of them are letters), tile style and letter size, who played each tile, blank letters and marks, and the players' and tiles' colors. |
+| Board image's look | — | Yes | Settings | Look: Same as the app, Its own | Same as the app | Its own starts from the app's and has the theme, premium squares and their labels, row numbers and column letters (and which of them are letters), tile style, font and letter size, who played each tile, blank letters and marks, and the players' and tiles' colors. |
 
 ## Game options
 
@@ -112,7 +113,7 @@ The GUI's own, on desktop: WatchGCG's settings, for a stream. While streaming mo
 | Setting | MAGPIE default | In the GUI | Where | GUI label | GUI default | Notes |
 |---|---|---|---|---|---|---|
 | `-numplays`, `-np1`, `-np2` | 300 | Yes | Settings ▸ Move generation, and the Moves and Sim tabs | Plays | 100 while the bag holds 50 tiles or more, 300 after | How many plays, best by static equity, Moves lists and a sim simulates, by stage of the bag: Settings ▸ Move generation has a row per stage (plays, and the least tiles in the bag it starts from), Add a stage, and Default; the last stage runs to an empty bag. The Plays chip under Moves and Sim sets the stage of the position shown. Analyze game uses each turn's stage. Settings with a count of their own from before stages keep it at every stage; those saved when the default was 15 move to the stages, and those saved with the old stages (300 from 43 tiles, then 100) move to these, as do those with 300 then 100, or 100 at both, from 50 tiles. |
-| — | — | Yes | Settings, and the Threats tab | Threats shown | 30 | How many of the opponent's highest-scoring plays the Threats tab lists; changing it under the tab lists them again. |
+| — | — | Yes | Settings, and the Threats tab | Threats shown | 30 | How many of the opponent's highest-scoring plays the Threats tab lists, after the move on the board if there is one; changing it under the tab lists them again. |
 | — | — | Yes | Settings ▸ Move generation, and a heading's right-click menu to hide one | Columns shown | All: #, Sc, Lv, Val, PAT, Raw and Eq | The Moves list's columns, each with a box; the play always shows. |
 | — | — | Yes | Settings ▸ Simulation, and a heading's right-click menu to hide one | Columns shown | All but Val, PAT, Raw and BU | The Sim list's columns: the Moves list's, W%, BU, It, and the plies' PnS and PnB, each with a box; the play always shows. How many plies have columns is Plies shown in the table. |
 | — | — | Yes | The headings of the Moves and Sim lists | Drag a heading, or Move left and Move right in its right-click menu | #, Play, Sc, Lv, Val, PAT, Raw, Eq, W%, BU, It, plies | The columns' order, one for both lists. Reset columns, beside either list's Columns shown, puts back the order and the columns that list shows at first. |
@@ -128,7 +129,7 @@ The GUI's own, on desktop: WatchGCG's settings, for a stream. While streaming mo
 |---|---|---|---|---|---|---|
 | `-plies`, `-pl1`, `-pl2` | 5 | Yes | Settings, and the Sim tab | Sim plies | 5 | |
 | `-iterations`, `-i1`, `-i2` | 10^12 (no limit) | Yes | Settings | Iterations | 0 (no limit) | |
-| `-minplayiterations`, `-mi1`, `-mi2` | 1 | Yes | Settings | Minimum iterations per play | 1 | With RLAMC on, RLAMC's own Minimum iterations per play is sent instead. |
+| `-minplayiterations`, `-mi1`, `-mi2` | 1 | Yes | Settings, and the Sim tab (min) | Minimum iterations per play | 1 | With RLAMC on, RLAMC's own Minimum iterations per play is sent instead. |
 | `-scondition`, `-sc1`, `-sc2` | 99 | Yes | Settings | Stop at confidence (%) | 99 | 0 sends none. |
 | Show the ± margins | — (the GUI's own) | Yes | Settings ▸ Simulation | Show the ± margins | off | Whether a sim's margins of error show beside its figures. |
 | ± margins | — (the GUI's own) | Yes | Settings | Confidence of the ± margins | 95 | The confidence of the interval whose half-width shows beside a sim's win %, equity and each ply's score and bingo %, from each figure's standard error; 0 hides them, as does Show the ± margins off. |

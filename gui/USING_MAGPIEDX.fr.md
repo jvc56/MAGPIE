@@ -165,10 +165,10 @@ dernières mises en ligne viennent en tête.
   où un mot de trois lettres ou plus a été joué, et **Dictionnaire** celles d'un
   dictionnaire donné.
 - Cliquez sur une partie pour l'ouvrir (Ctrl+clic : dans un nouvel onglet).
-- Cochez-en plusieurs pour ouvrir chacune dans son propre onglet, ou pour les
-  analyser ensemble comme dans [Analyser plusieurs
-  parties](#analyser-plusieurs-parties-sur-ordinateur). Elles restent cochées
-  pendant que vous en cherchez d'autres.
+- Sélectionnez-en plusieurs, ou **Tout sélectionner**, pour ouvrir chacune dans
+  son propre onglet, ou pour les analyser ensemble comme dans [Analyser
+  plusieurs parties](#analyser-plusieurs-parties-sur-ordinateur). Elles restent
+  sélectionnées pendant que vous en cherchez d'autres.
 
 **Onglets.** Chaque partie a son propre onglet dans la barre du haut. Ctrl+Tab et
 Ctrl+Shift+Tab passent de l'un à l'autre, et Ctrl+W en ferme un, en demandant
@@ -443,9 +443,10 @@ suivre le travail. L'arrêt rend la tâche inachevée.
 Quand l'un d'eux est terminé, le prochain à commencer prend sa place : vous
 voyez donc une partie du travail plutôt que tout. Revenez à un tour précédent,
 et la grille reste sur cette partie jusqu'à ce que vous reveniez à son dernier
-tour. × arrête le suivi ; la contribution continue. Les parties dans un
-dictionnaire que vous n'avez pas installé ne peuvent pas être montrées avant
-que vous l'ajoutiez dans **Paramètres ▸ Dictionnaires**.
+tour. × ou la fermeture de l'onglet arrête le suivi, après vous avoir demandé
+si la contribution doit continuer. Les parties dans un dictionnaire que vous
+n'avez pas installé ne peuvent pas être montrées avant que vous l'ajoutiez dans
+**Paramètres ▸ Dictionnaires**.
 
 Votre clé est conservée sur cet ordinateur dans `contribute.txt`, dans le
 dossier de l'application, lisible par vous seul. Elle ne figure pas parmi les
@@ -602,6 +603,8 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 - **Coups :** combien des meilleurs coups sont simulés.
 - **Limite de temps :** en secondes, ou aucune. Sans limite, la simulation
   s'arrête d'elle-même une fois sûre du meilleur coup, ou quand vous l'arrêtez.
+- **min :** le nombre minimal d'itérations de chaque coup avant que la
+  simulation puisse l'écarter.
 - **Méthode :** comment fonctionne la simulation : MC, LAMC ou RLAMC. Voir
   [Méthodes de simulation](#méthodes-de-simulation-mc-lamc-et-rlamc).
 
@@ -703,6 +706,10 @@ lesquels son coup était un choix raisonnable.
 **Menaces** liste les coups les plus payants de l'adversaire avec les lettres que
 vous ne voyez pas. Chaque menace s'affiche sur la grille dans la couleur de
 l'adversaire. **Menaces affichées** règle combien en sont listées.
+
+Avec un de vos coups sur la grille, que vous l'ayez posé ou sélectionné dans
+un autre onglet, les menaces sont celles qui suivent ce coup, et la grille
+continue de le montrer.
 
 ### Avant-fin de partie
 

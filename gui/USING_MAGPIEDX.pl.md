@@ -161,9 +161,10 @@ cross-tables. Ostatnio przesłane są na początku.
   których ułożono słowo o co najmniej trzech literach, a **Słownik** partie z
   danym słownikiem.
 - Kliknij partię, aby ją otworzyć (Ctrl+kliknięcie: w nowej karcie).
-- Zaznacz kilka, aby otworzyć każdą w osobnej karcie albo analizować je razem,
-  jak w [Analizowanie wielu partii](#analizowanie-wielu-partii-na-komputerze).
-  Pozostają zaznaczone, gdy szukasz innych.
+- Zaznacz kilka lub **Zaznacz wszystkie**, aby otworzyć każdą w osobnej karcie
+  albo analizować je razem, jak w [Analizowanie wielu
+  partii](#analizowanie-wielu-partii-na-komputerze). Pozostają zaznaczone, gdy
+  szukasz innych.
 
 **Karty.** Każda partia ma własną kartę na górnym pasku. Ctrl+Tab i
 Ctrl+Shift+Tab przełączają między nimi, a Ctrl+W zamyka kartę, najpierw
@@ -428,9 +429,10 @@ obserwować. Zatrzymanie zwraca niedokończone zadanie.
 
 Gdy coś się skończy, jego miejsce zajmuje następna rozpoczynana praca, więc
 widać część pracy, a nie całość. Wróć do wcześniejszej kolejki, a plansza
-zostanie przy tej partii, dopóki nie wrócisz do jej ostatniej kolejki. ×
-kończy obserwowanie; praca trwa dalej. Partii w słowniku, którego nie masz,
-nie można pokazać, dopóki nie dodasz go w **Ustawienia ▸ Słowniki**.
+zostanie przy tej partii, dopóki nie wrócisz do jej ostatniej kolejki. × lub
+zamknięcie karty kończy obserwowanie, a wcześniej pyta, czy praca ma trwać
+dalej. Partii w słowniku, którego nie masz, nie można pokazać, dopóki nie
+dodasz go w **Ustawienia ▸ Słowniki**.
 
 Twój klucz jest przechowywany na tym komputerze w pliku `contribute.txt`, we
 własnym folderze aplikacji, i tylko Ty możesz go odczytać. Nie ma go wśród
@@ -586,6 +588,8 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 - **Limit czasu:** w sekundach lub brak. Bez limitu symulacja zatrzymuje
   się sama, gdy jest pewna, który ruch jest najlepszy, albo gdy ją
   zatrzymasz.
+- **min.:** ile co najmniej iteracji dostaje każdy ruch, zanim symulacja może
+  go odrzucić.
 - **Metoda:** jak działa symulacja: MC, LAMC lub RLAMC. Zobacz [Metody
   symulacji](#metody-symulacji-mc-lamc-i-rlamc).
 
@@ -686,6 +690,9 @@ mieć, dla którego jego ruch był rozsądnym wyborem.
 których nie widzisz. Każde zagrożenie jest pokazywane na planszy w
 kolorze przeciwnika. **Wyświetlane zagrożenia** ustala, ile ich jest
 wyświetlanych.
+
+Gdy na planszy jest twój ruch, ułożony lub wybrany w innej karcie, są to
+zagrożenia po tym ruchu, a plansza nadal go pokazuje.
 
 ### Przedkońcówka
 

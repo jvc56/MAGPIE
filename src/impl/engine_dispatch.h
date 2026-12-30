@@ -46,9 +46,12 @@
 //   generate   gcg, lexicon, eventIndex, rack, count, move (optional: a typed
 //              move, phony or not) -> moves, rack, and with move: typed
 //              (the move's fields and the phonies it forms) or typedError
-//   threats    gcg, lexicon, eventIndex, rack, count -> moves: the opponent's
-//              highest-scoring plays from the tiles the player on turn
-//              can't see, as the command line's threats finds them
+//   threats    gcg, lexicon, eventIndex, rack, count, move (optional: a play
+//              of the player on turn's, phony or not) -> moves: the
+//              opponent's highest-scoring plays from the tiles the player on
+//              turn can't see, as the command line's threats finds them; with
+//              move, those on the board once it is played (none when it goes
+//              out), and after (the move's fields)
 //   analyze    kind "sim": gcg, lexicon, eventIndex, rack, plies, iterations,
 //              numPlays, seconds, seed (0 iterations or seconds: no limit),
 //              inference (whether to infer first; configure's setting when

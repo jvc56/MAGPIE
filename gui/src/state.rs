@@ -77,6 +77,9 @@ pub enum Dialog {
     },
     /// Stopping a game against MAGPIE, to analyze or edit it: go on?
     StopPlaying,
+    /// No longer following the contribution, by the Live chip or by closing
+    /// its tab (the tab given): go on contributing?
+    StopFollowing(Option<crate::game_tabs::TabId>),
 }
 
 /// A pre-endgame draw's line on the board: the play (`ucgi`), the line's
@@ -152,6 +155,7 @@ impl Dialog {
             Dialog::AnalyzeFolder(_) => tr!("Analyze games"),
             Dialog::LostTurnCuts { .. } => tr!("Mark the lost turn"),
             Dialog::StopPlaying => tr!("Stop playing MAGPIE"),
+            Dialog::StopFollowing(_) => tr!("Stop following"),
         }
     }
 }
@@ -978,7 +982,9 @@ pub struct Settings {
     pub history_text_size: u32,
     /// The size of the Engine tab's text, in percent.
     pub engine_text_size: u32,
-    /// The size of the unseen tiles' letters, in percent of their first.
+    /// The size of the unseen tiles' head (how many are unseen and in the
+    /// bag, and their vowels and consonants), in percent of its first. The
+    /// tiles themselves fit their panel.
     pub unseen_text_size: u32,
     /// The size of the note's text, in percent.
     pub notes_text_size: u32,
@@ -995,6 +1001,8 @@ pub struct Settings {
     /// "Ctrl+N"; empty for none. An action not here has its default.
     pub shortcuts: std::collections::BTreeMap<String, String>,
     pub tile_style: crate::appearance::TileStyle,
+    /// The typeface of the tiles' letters and values.
+    pub tile_font: crate::appearance::TileFont,
     /// The size of the tiles' letters, in percent of their first.
     pub tile_text_size: u32,
     /// The size of the rack's tiles and buttons, in percent of their first.
@@ -1304,7 +1312,7 @@ impl AutoSwitch {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 24;
+pub const SETTINGS_VERSION: u32 = 25;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -1519,6 +1527,11 @@ impl Settings {
             self.sim_columns = shared.without_parts();
             self.plies_on_click = false;
             self.show_margins = false;
+        }
+        // The unseen tiles are in sans serif by default, where they were
+        // lettered as the tiles are.
+        if self.version < 25 && self.unseen_font == crate::appearance::UnseenFont::Tile {
+            self.unseen_font = crate::appearance::UnseenFont::Sans;
         }
         self.version = SETTINGS_VERSION;
         self
@@ -1788,6 +1801,7 @@ impl Default for Settings {
             annotation: AnnotationSettings::default(),
             colors: std::collections::BTreeMap::new(),
             tile_style: crate::appearance::TileStyle::default(),
+            tile_font: crate::appearance::TileFont::default(),
             shortcuts: std::collections::BTreeMap::new(),
             tile_text_size: 100,
             rack_size: 100,
@@ -2525,6 +2539,11 @@ pub struct AppState {
     /// The tab and turn an analysis last started by itself for (tabs.rs),
     /// so it starts once for each.
     pub auto_started: Signal<Option<String>>,
+    /// The play of the player on turn's that the board shows in the Threats
+    /// tab, which its threats come after, and what the threats listed are
+    /// of (threats.rs).
+    pub threats_play: Signal<Option<Move>>,
+    pub threats_listed: Signal<crate::threats::ThreatsListed>,
     pub choices: Signal<Vec<Choice>>,
     /// The game against MAGPIE, if one is on, and whether MAGPIE is
     /// choosing its move.
@@ -2769,6 +2788,8 @@ impl AppState {
             commit_bonus: Signal::new(Vec::new()),
             rack_typing: Signal::new(false),
             auto_started: Signal::new(None),
+            threats_play: Signal::new(None),
+            threats_listed: Signal::new(Default::default()),
             choices: Signal::new(Vec::new()),
             play: Signal::new(None),
             scratch: Signal::new(String::new()),
@@ -3745,57 +3766,6 @@ impl AppState {
         });
     }
 
-    /// Lists the opponent's highest-scoring plays at the turn shown, from
-    /// the tiles the player on turn can't see, in the Threats tab.
-    pub fn find_threats(mut self) {
-        let Some(engine) = self.engine() else { return };
-        let Some(record) = self.record.read().clone() else {
-            return;
-        };
-        self.stop_analysis();
-        let at = *self.cursor.read();
-        let rack = self.rack.read().clone();
-        self.show_tab(EngineTab::Threats);
-        self.busy.set(true);
-        spawn_forever(async move {
-            let opts = GenOpts {
-                rack: (!rack.is_empty()).then_some(rack),
-                count: self.settings.peek().threat_count.max(1),
-            };
-            match engine.threats(&record, at, &opts).await {
-                Ok(moves) => {
-                    let choices: Vec<Choice> = moves
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, mv)| Choice {
-                            mv,
-                            rank: Some(index + 1),
-                            win_pct: None,
-                            sim_equity: None,
-                            win_error: None,
-                            utility: None,
-                            utility_error: None,
-                            equity_error: None,
-                            rollouts: 0,
-                            plain_gap: None,
-                            plies: Vec::new(),
-                            endgame: None,
-                            peg: None,
-                        })
-                        .collect();
-                    self.in_tab(EngineTab::Threats, || {
-                        self.choices.set(choices);
-                        self.selected.set(None);
-                        self.picked.set(Vec::new());
-                        self.sim.set(SimStatus::default());
-                    });
-                }
-                Err(error) => self.report(error),
-            }
-            self.busy.set(false);
-        });
-    }
-
     pub fn simulate(self) {
         self.simulate_keeping(Vec::new());
     }
@@ -4646,8 +4616,13 @@ impl AppState {
         }
         let typed = self.move_text.read().trim().to_string();
         let mv = if typed.is_empty() {
-            match self.selected_choice() {
-                Some(choice) => choice.mv.ucgi,
+            // Under the threats, the play they come after: they are the
+            // opponent's.
+            let play = self
+                .play_before_threats()
+                .or_else(|| self.selected_choice().map(|choice| choice.mv));
+            match play {
+                Some(mv) => mv.ucgi,
                 None => {
                     self.report_about(
                         crate::toasts::ToastTag::TypedMove,
@@ -5696,6 +5671,17 @@ mod tests {
         assert_eq!(peg.upgraded().peg_seconds, 0);
         let peg: Settings = serde_json::from_str(r#"{"version": 1, "pegSeconds": 30}"#).unwrap();
         assert_eq!(peg.upgraded().peg_seconds, 30);
+        // Version 25: the unseen tiles' font goes from the tiles' own to
+        // sans serif; another chosen stays.
+        use crate::appearance::UnseenFont;
+        for (old, new) in [("tile", UnseenFont::Sans), ("serif", UnseenFont::Serif)] {
+            let text = format!(r#"{{"version": 24, "unseenFont": "{old}"}}"#);
+            let font: Settings = serde_json::from_str(&text).unwrap();
+            assert_eq!(font.upgraded().unseen_font, new);
+        }
+        let chosen: Settings =
+            serde_json::from_str(r#"{"version": 25, "unseenFont": "tile"}"#).unwrap();
+        assert_eq!(chosen.upgraded().unseen_font, UnseenFont::Tile);
         // Version 21: the tabs share a box, where the window's size placed
         // them apart; a layout chosen since stays.
         let apart = |version: u32| -> Settings {

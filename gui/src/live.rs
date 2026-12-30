@@ -537,7 +537,14 @@ pub fn LiveChip() -> Element {
                 class: "quiet",
                 title: if status.searching { tr!("Stop looking for a game to follow") } else { tr!("Stop following the game; it stays as it is") },
                 "aria-label": tr!("Stop following"),
-                onclick: move |_| state.stop_following(),
+                onclick: move |_| {
+                    if state.follows_running_contribution() {
+                        let mut dialog = state.dialog;
+                        dialog.set(Some(crate::state::Dialog::StopFollowing(None)));
+                    } else {
+                        state.stop_following();
+                    }
+                },
                 "×"
             }
         }

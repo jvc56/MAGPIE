@@ -250,6 +250,26 @@ static void test_engine_requests(MagpieEngine *engine) {
     log_fatal("unexpected threats: %s", moves);
   }
   free(moves);
+  // The threats after a play of the player on turn's, on the board with it.
+  char *after =
+      request_with_game("{\"id\":19,\"type\":\"threats\",\"lexicon\":\"CSW21\","
+                        "\"eventIndex\":1,\"rack\":\"QUIZ?ED\",\"count\":100,"
+                        "\"move\":\"G7 ZA\"",
+                        "}");
+  moves = engine_request(engine, after);
+  if (!has_substring(moves, "\"after\":{") ||
+      !has_substring(moves, "\"type\":\"place\"")) {
+    log_fatal("unexpected threats after a play: %s", moves);
+  }
+  free(moves);
+  free(after);
+  char *not_a_move =
+      request_with_game("{\"id\":20,\"type\":\"threats\",\"lexicon\":\"CSW21\","
+                        "\"eventIndex\":1,\"rack\":\"QUIZ?ED\",\"count\":3,"
+                        "\"move\":\"8D XYZZY\"",
+                        "}");
+  assert_reply_has(engine, not_a_move, "\"error\":");
+  free(not_a_move);
   char *no_rack = request_with_game(
       "{\"id\":11,\"type\":\"generate\",\"lexicon\":\"CSW21\","
       "\"eventIndex\":1,\"rack\":\"\"",

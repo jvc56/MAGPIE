@@ -3,9 +3,11 @@
 //! the window at the tab's section. gui/SETTINGS.md lists every MAGPIE
 //! setting and where the GUI has it.
 
-use crate::appearance::{BlankMark, ColorSlot, PremiumStyle, TileStyle, UnseenFont, UnseenView};
+use crate::appearance::{
+    BlankMark, ColorSlot, PremiumStyle, TileFont, TileStyle, UnseenFont, UnseenView,
+};
 use crate::definitions::ShowDefinitions;
-use crate::game_analysis::SimPlan;
+use crate::game_analysis::{SimMethod, SimPlan};
 use crate::layout::NotesPlace;
 use crate::notation::CoordinateStyle;
 use crate::output_format::OutputFile;
@@ -474,6 +476,27 @@ fn image_look_settings(
                         value: style.attribute(),
                         selected: style == look.tile_style,
                         "{style.label()}"
+                    }
+                }
+            }
+        }
+        label { class: "setting-row",
+            span { class: "setting-label", {tr!("Tiles' font:")} }
+            select {
+                title: tr!("The typeface of the letters and scores on the tiles"),
+                onchange: move |event| {
+                    let value = event.value();
+                    let font = TileFont::ALL
+                        .into_iter()
+                        .find(|font| font.attribute() == value)
+                        .unwrap_or_default();
+                    edit(&|look| look.tile_font = font);
+                },
+                for font in TileFont::ALL {
+                    option {
+                        value: font.attribute(),
+                        selected: font == look.tile_font,
+                        "{font.label()}"
                     }
                 }
             }
@@ -1339,6 +1362,27 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             onchange: move |checked| settings.write().tile_values = checked,
         }
         {color_rows(settings, current, &ColorSlot::TILES)}
+        label { class: "setting-row",
+            span { class: "setting-label", {tr!("Tiles' font:")} }
+            select {
+                title: tr!("The typeface of the letters and scores on the tiles"),
+                onchange: move |event| {
+                    let value = event.value();
+                    let font = TileFont::ALL
+                        .into_iter()
+                        .find(|font| font.attribute() == value)
+                        .unwrap_or_default();
+                    settings.write().tile_font = font;
+                },
+                for font in TileFont::ALL {
+                    option {
+                        value: font.attribute(),
+                        selected: font == current.tile_font,
+                        "{font.label()}"
+                    }
+                }
+            }
+        }
         {percent_select(
             tr!("Tile letters' size"),
             tr!("The size of the letters on the tiles, on the board and the rack"),
@@ -1474,9 +1518,9 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
             }
         }
         label { class: "setting-row",
-            span { class: "setting-label", {tr!("Unseen tiles:")} }
+            span { class: "setting-label", {tr!("Unseen vowel/consonant text:")} }
             select {
-                title: tr!("The size of the unseen tiles' letters"),
+                title: tr!("The size of the text over the unseen tiles: how many are unseen and in the bag, and how many are vowels and consonants. The tiles' own letters fit their panel, between the minimum and maximum sizes below."),
                 onchange: move |event| {
                     if let Ok(size) = event.value().parse::<u32>() {
                         settings.write().unseen_text_size = size;
@@ -2415,6 +2459,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 max: 86400.0,
                 onset: move |seconds: f64| settings.write().sim_seconds = seconds as u64,
             }
+            {min_iterations_chip(state, &current)}
             label {
                 class: if current.sim_method == SimPlan::Mc { "value-chip method-chip" } else { "value-chip method-chip chosen" },
                 title: format!("{late_note}{} {}", sim_method_title(), tr!("Settings ▸ RLAMC has RLAMC's own settings")),
@@ -3012,6 +3057,42 @@ fn stage_sentence(index: usize, count: usize) -> &'static str {
     } else {
         // i18n: {plays} and {tiles} are fields to type numbers in: the words can't change with them
         tr!("{plays} plays while the bag holds {tiles} tiles or more")
+    }
+}
+
+/// The least iterations a sim gives each play, as a chip: RLAMC's own when
+/// a sim at the turn shown uses it, as the sim is sent it.
+fn min_iterations_chip(state: AppState, current: &Settings) -> Element {
+    let mut settings = state.settings;
+    let bag = state.bag_tiles().unwrap_or(u32::MAX);
+    let rlamc = current.sim_method.at(bag, current.sim_rlamc_bag) == SimMethod::Rlamc;
+    let least = if rlamc {
+        current.rlamc_min_iterations
+    } else {
+        current.sim_min_iterations
+    };
+    rsx! {
+        ValueChip {
+            name: tr!("Minimum iterations per play"),
+            title: if rlamc {
+                tr!("The least iterations each play gets before the sim can drop it, in sims that use RLAMC, as one here does")
+            } else {
+                tr!("The least iterations each play gets before the sim can drop it. Raise it for dependable numbers on every play, not only the best few")
+            },
+            value: least as f64,
+            // i18n: a chip: the least iterations a sim gives each play; "min" is short for minimum, before the number so as not to read as minutes.
+            counted: tr!("min {n}", n = least),
+            min: 1.0,
+            max: 1e6,
+            onset: move |count: f64| {
+                let mut settings = settings.write();
+                if rlamc {
+                    settings.rlamc_min_iterations = count as u32;
+                } else {
+                    settings.sim_min_iterations = count as u32;
+                }
+            },
+        }
     }
 }
 

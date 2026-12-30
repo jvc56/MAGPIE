@@ -1005,9 +1005,9 @@ read: by player and opponent (part of a name, or a player picked from the ones
 suggested), a word played (three letters or more) and lexicon, newest upload
 first, 50 at a time. To be gentle with the site it asks only when the typing
 pauses for half a second, and keeps each answer for 10 minutes. A click opens a
-game in the tab shown, Ctrl+click in a new one; ticked games, which stay ticked
-through other searches, open in tabs of their own, or go to Analyze game(s)
-there. Their GCGs come from where the Load box gets them.
+game in the tab shown, Ctrl+click in a new one; selected games, which stay
+selected through other searches (Select all takes those listed), open in tabs of
+their own, or go to Analyze game(s) there. Their GCGs come from where the Load box gets them.
 
 Game ▸ Anagram Search… (Ctrl+D) lists the words the letters typed (?
 or . a blank) spell in the game's lexicon, or another picked beside the

@@ -212,12 +212,31 @@ pub fn Board() -> Element {
             }
         })
         .unwrap_or_default();
+    // The play the threats come after, on the board under the one selected.
+    let before_threats = state.play_before_threats();
+    let base_tiles: Vec<PreviewTile> = before_threats
+        .iter()
+        .flat_map(|play| play.placed_tiles())
+        .map(|(row, col, letter)| PreviewTile {
+            row,
+            col,
+            letter: letter.to_string(),
+            player: position.as_ref().map(|at| at.on_turn),
+            step: None,
+        })
+        .collect();
     // The candidate's score: the selected choice's, or for tiles put down,
     // the score of that move among the choices.
-    let occupied = |row: usize, col: usize| {
+    let on_board = |row: usize, col: usize| {
         position
             .as_ref()
             .is_some_and(|at| at.tile(row, col).is_some())
+    };
+    let occupied = |row: usize, col: usize| {
+        on_board(row, col)
+            || base_tiles
+                .iter()
+                .any(|tile| (tile.row, tile.col) == (row, col))
     };
     // An endgame line's moves each have theirs, on the word's first
     // square counting the line's earlier moves' tiles; a later move's
@@ -242,11 +261,15 @@ pub fn Board() -> Element {
             .iter()
             .map(|tile| (tile.row, tile.col))
             .collect();
-        preview
+        let base: Vec<(usize, usize)> =
+            base_tiles.iter().map(|tile| (tile.row, tile.col)).collect();
+        let before = before_threats
             .as_ref()
-            .and_then(|choice| badge_square(&tiles, occupied).map(|at| (at, choice.mv.score)))
-            .into_iter()
-            .collect()
+            .and_then(|play| badge_square(&base, on_board).map(|at| (at, play.score)));
+        let shown = preview
+            .as_ref()
+            .and_then(|choice| badge_square(&tiles, occupied).map(|at| (at, choice.mv.score)));
+        before.into_iter().chain(shown).collect()
     } else {
         let steps = preview_tiles
             .iter()
@@ -372,6 +395,7 @@ pub fn Board() -> Element {
                 .and_then(|position| position.tile(row, col));
             let previewed = preview_tiles
                 .iter()
+                .chain(&base_tiles)
                 .find(|tile| tile.row == row && tile.col == col);
             let drafted = draft.iter().find(|tile| tile.row == row && tile.col == col);
             let arrow = typing

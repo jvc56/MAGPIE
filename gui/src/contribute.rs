@@ -407,6 +407,18 @@ impl AppState {
         status.contribution && status.game.is_some()
     }
 
+    /// Whether the board follows a contribution that goes on without it:
+    /// to stop following it asks whether to stop contributing too
+    /// (Dialog::StopFollowing).
+    pub fn follows_running_contribution(&self) -> bool {
+        let contributing = self.contributing.peek();
+        let status = self.live.peek();
+        status.contribution
+            && status.game.is_some()
+            && contributing.running
+            && !contributing.stopping
+    }
+
     /// Follows on the board what the contribution works on.
     pub fn follow_contribution(mut self) {
         if !self.contributing.peek().running || !self.follow_in_a_tab() {

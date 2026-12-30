@@ -108,10 +108,14 @@ pub fn App() -> Element {
             "document.documentElement.dataset.theme = {theme:?};"
         ));
     });
-    // Colors of your own (appearance.rs), over the theme's: a style element
-    // of their own, its text replaced as they change.
+    // Colors of your own and the tiles' typeface (appearance.rs), over the
+    // theme's: a style element of their own, its text replaced as they
+    // change.
     use_effect(move || {
-        let style = crate::appearance::custom_style(&state.settings.read().colors);
+        let style = {
+            let settings = state.settings.read();
+            crate::appearance::custom_style(&settings.colors, settings.tile_font)
+        };
         document::eval(&format!(
             "let sheet = document.getElementById('custom-colors');
              if (!sheet) {{

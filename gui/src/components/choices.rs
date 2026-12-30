@@ -179,6 +179,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                     leave_value: choice.mv.leave_value,
                     pat: choice.mv.pat,
                     raw_equity: choice.mv.raw_equity.map(|raw| raw + f64::from(bonus)),
+                    barely_simmed: choice.sim_equity.is_some()
+                        && choice.rollouts < LEAST_TRUSTED_ROLLOUTS,
                 }
             })
             .collect();
@@ -858,6 +860,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                     "{filter_reading}"
                 }
             }
+        }
+        if threats_tab {
+            crate::threats::ThreatsNote {}
         }
         if tab != EngineTab::Infer && !choices.is_empty() {
             div { class: "table-scroll choices-scroll",
@@ -1682,11 +1687,20 @@ struct PlayKeys {
     leave_value: Option<f64>,
     pat: Option<f64>,
     raw_equity: Option<f64>,
+    /// Whether a sim gave it too few iterations for its results to rank it.
+    barely_simmed: bool,
 }
+
+/// The least iterations a play needs for its sim results to order it among
+/// the others (the engine's BAI_MIN_PROVEN_SAMPLES): a play the sim dropped
+/// after a few can have won them all.
+const LEAST_TRUSTED_ROLLOUTS: u64 = 30;
 
 /// The plays' indices in the order `column` puts them, high to low when
 /// `descending`; plays with no value for it (no rank, no win %) last, and
-/// ties in the engine's order.
+/// ties in the engine's order. By a sim's results, the plays it barely
+/// simmed go below the others either way, so that a lucky few iterations
+/// don't put a play at the top.
 fn sort_plays(keys: &[PlayKeys], column: PlaySort, descending: bool) -> Vec<usize> {
     let value = |keys: &PlayKeys| -> Option<f64> {
         match column {
@@ -1700,9 +1714,15 @@ fn sort_plays(keys: &[PlayKeys], column: PlaySort, descending: bool) -> Vec<usiz
             PlaySort::RawEquity => keys.raw_equity,
         }
     };
+    let by_sim = matches!(column, PlaySort::Equity | PlaySort::Win | PlaySort::Utility);
     let mut order: Vec<usize> = (0..keys.len()).collect();
     order.sort_by(
         |&first, &second| match (value(&keys[first]), value(&keys[second])) {
+            (Some(_), Some(_))
+                if by_sim && keys[first].barely_simmed != keys[second].barely_simmed =>
+            {
+                keys[first].barely_simmed.cmp(&keys[second].barely_simmed)
+            }
             (Some(left), Some(right)) => {
                 let ordering = left.total_cmp(&right);
                 if descending {
@@ -3003,6 +3023,7 @@ mod tests {
                 leave_value: None,
                 pat: None,
                 raw_equity: None,
+                barely_simmed: false,
             },
             PlayKeys {
                 rank: Some(2),
@@ -3013,6 +3034,7 @@ mod tests {
                 leave_value: None,
                 pat: None,
                 raw_equity: None,
+                barely_simmed: false,
             },
             PlayKeys {
                 rank: None,
@@ -3023,6 +3045,7 @@ mod tests {
                 leave_value: None,
                 pat: None,
                 raw_equity: None,
+                barely_simmed: false,
             },
         ];
         assert_eq!(sort_plays(&keys, PlaySort::Utility, true), [2, 0, 1]);
@@ -3032,6 +3055,38 @@ mod tests {
         assert_eq!(sort_plays(&keys, PlaySort::Score, false), [0, 2, 1]);
         assert_eq!(sort_plays(&keys, PlaySort::Equity, true), [0, 1, 2]);
         assert_eq!(sort_plays(&keys, PlaySort::Win, true), [2, 0, 1]);
+    }
+
+    /// A play the sim dropped after a few iterations, all won, stays below
+    /// those it simmed, but among its like is ordered by its results.
+    #[test]
+    fn plays_barely_simmed_sort_below_the_others() {
+        use super::{sort_plays, PlayKeys, PlaySort};
+        let play = |rank: usize, win: f64, barely_simmed: bool| PlayKeys {
+            rank: Some(rank),
+            score: 20,
+            equity: win,
+            win: Some(win),
+            utility: Some(win),
+            leave_value: None,
+            pat: None,
+            raw_equity: None,
+            barely_simmed,
+        };
+        let keys = vec![
+            play(1, 93.12, false),
+            play(2, 93.22, false),
+            play(3, 75.0, true),
+            play(995, 100.0, true),
+        ];
+        for column in [PlaySort::Win, PlaySort::Utility, PlaySort::Equity] {
+            assert_eq!(sort_plays(&keys, column, true), [1, 0, 3, 2]);
+            assert_eq!(sort_plays(&keys, column, false), [0, 1, 2, 3]);
+        }
+        assert_eq!(sort_plays(&keys, PlaySort::Rank, false), [0, 1, 2, 3]);
+        // Early in a sim, with every play barely simmed, by their results.
+        let early = vec![play(1, 50.0, true), play(2, 75.0, true)];
+        assert_eq!(sort_plays(&early, PlaySort::Win, true), [1, 0]);
     }
 
     #[test]
@@ -3046,6 +3101,7 @@ mod tests {
             leave_value,
             pat,
             raw_equity: leave_value.map(|value| value + 20.0),
+            barely_simmed: false,
         };
         // A play typed in that the engine valued without its parts (the
         // last) goes after the others, either way.

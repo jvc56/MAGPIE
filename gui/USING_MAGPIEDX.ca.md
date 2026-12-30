@@ -169,10 +169,10 @@ surten les pujades més recentment.
   partides on s'ha jugat una paraula de tres lletres o més, i **Diccionari** les
   d'un diccionari concret.
 - Fes clic en una partida per obrir-la (Ctrl+clic: en una pestanya nova).
-- Marca'n unes quantes per obrir cadascuna en una pestanya pròpia, o per
-  analitzar-les juntes com a [Analitzar moltes
-  partides](#analitzar-moltes-partides-escriptori). Continuen marcades mentre en
-  cerques d'altres.
+- Selecciona'n unes quantes, o **Selecciona-ho tot**, per obrir cadascuna en
+  una pestanya pròpia, o per analitzar-les juntes com a [Analitzar moltes
+  partides](#analitzar-moltes-partides-escriptori). Continuen seleccionades
+  mentre en cerques d'altres.
 
 **Pestanyes.** Cada partida té la seva pròpia pestanya a la barra
 superior. Ctrl+Tab i Ctrl+Shift+Tab passen d'una a l'altra, i Ctrl+W en
@@ -452,9 +452,10 @@ retorna la tasca inacabada.
 
 Quan una s'acaba, la següent que comença n'ocupa el lloc, de manera que veus
 una part de la feina i no tota. Torna a un torn anterior i el tauler es queda
-amb aquella partida fins que tornis a l'últim torn. × deixa de seguir; la
-contribució continua. Les partides en un diccionari que no tens instal·lat no
-es poden mostrar fins que l'afegeixis a **Configuració ▸ Diccionaris**.
+amb aquella partida fins que tornis a l'últim torn. × o tancar la pestanya
+deixa de seguir, i abans et pregunta si la contribució ha de continuar. Les
+partides en un diccionari que no tens instal·lat no es poden mostrar fins que
+l'afegeixis a **Configuració ▸ Diccionaris**.
 
 La teva clau es guarda en aquest ordinador a `contribute.txt`, a la carpeta
 pròpia de l'aplicació, i només la pots llegir tu. No és entre la configuració
@@ -618,6 +619,8 @@ la taula llista les jugades en aquest ordre.
 - **Límit de temps:** en segons, o cap. Sense límit, la simulació s'atura
   tota sola quan està segura de quina és la millor jugada, o quan
   l'atures.
+- **mín.:** el mínim d'iteracions que té cada jugada abans que la simulació la
+  pugui descartar.
 - **Mètode:** com funciona la simulació: MC, LAMC o RLAMC. Consulta [Mètodes
   de simulació](#mètodes-de-simulació-mc-lamc-i-rlamc).
 
@@ -723,6 +726,10 @@ tenir per als quals la seva jugada era una elecció raonable.
 fitxes que no veus. Cada amenaça es mostra al tauler amb el color del
 contrincant. **Amenaces visibles** defineix quantes se'n
 llisten.
+
+Amb una jugada teva al tauler, posada o seleccionada en una altra pestanya,
+les amenaces són les de després d'aquesta jugada, i el tauler la continua
+mostrant.
 
 ### Prefinal (pestanya Prefinal)
 
