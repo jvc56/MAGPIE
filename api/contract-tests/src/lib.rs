@@ -891,11 +891,11 @@ pub async fn a_sim_takes_typed_plays(engine: &Engine, platform: &impl Platform) 
     assert!(low.phonies.is_empty() && !phony.phonies.is_empty());
     let wanted = [low.mv.key(), phony.mv.key()];
     let ucgis = vec![low.mv.ucgi, phony.mv.ucgi];
+    // Both named for every sim: MAGPIE keeps settings between them.
     let on = |names: &[&str]| -> EngineOptions {
-        let names = names.iter();
-        names
-            .map(|name| (name.to_string(), "true".into()))
-            .collect()
+        ["lamc", "rlamc"]
+            .map(|name| (name.to_string(), names.contains(&name).to_string()))
+            .into()
     };
     let sims = [
         (on(&[]), Vec::new(), ucgis.clone()),
@@ -935,7 +935,7 @@ pub async fn a_sim_takes_typed_plays(engine: &Engine, platform: &impl Platform) 
                 );
                 assert!(
                     !last || play.is_some_and(|play| play.rollouts > 0),
-                    "{shown}"
+                    "{shown}: {event:?}"
                 );
             }
         }
