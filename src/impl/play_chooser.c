@@ -18,6 +18,7 @@
 #include "../ent/bag.h"
 #include "../ent/bai_result.h"
 #include "../ent/belief_net.h"
+#include "../ent/cube.h"
 #include "../ent/endgame_results.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
@@ -48,6 +49,7 @@
 #include "belief_peg.h"
 #include "belief_sim.h"
 #include "book_play.h"
+#include "cube_player.h"
 #include "endgame.h"
 #include "gameplay.h"
 #include "inference.h"
@@ -448,6 +450,8 @@ struct PlayChooser {
   Rack target_played_tiles;
   Rack target_known_rack;
   Rack nontarget_known_rack;
+  // Plays the doubling cube; owned.
+  CubePlayer *cube_player;
   // Whether the last inference of a move that is not a pass asked the
   // strategy's belief networks (sim_belief), and what they said.
   bool belief_tried;
@@ -781,6 +785,8 @@ PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {
   play_chooser->inference_results = NULL;
   play_chooser->inference_ctx = NULL;
   play_chooser->inference_carry = NULL;
+  play_chooser->cube_player =
+      cube_player_create(strategy->cube_style, strategy->seed);
   play_chooser->belief_tried = false;
   play_chooser->game_before_previous_move = NULL;
   play_chooser->previous_move = NULL;
@@ -846,6 +852,7 @@ void play_chooser_destroy(PlayChooser *play_chooser) {
   inference_results_destroy(play_chooser->inference_results);
   inference_ctx_destroy(play_chooser->inference_ctx);
   inference_carry_destroy(play_chooser->inference_carry);
+  cube_player_destroy(play_chooser->cube_player);
   free(play_chooser);
 }
 
@@ -3472,6 +3479,74 @@ void play_chooser_decide_challenge(PlayChooser *play_chooser,
   }
   game_destroy(keep_game);
   game_destroy(challenge_game);
+}
+
+// Finds the final score of the player on turn less the opponent's, for the cube
+// decisions of a strategy that solves endgames, once the players know each
+// other's racks. Returns false when the chooser, who is chooser_index, has no
+// such strategy or not the time for a solve.
+static bool play_chooser_solve_for_cube(PlayChooser *play_chooser,
+                                        const Game *game,
+                                        const int chooser_index,
+                                        double *doubler_spread,
+                                        ErrorStack *error_stack) {
+  const PlayChooserStrategy *strategy = &play_chooser->strategy;
+  if (strategy->endgame_eval != PLAY_CHOOSER_EVAL_ENDGAME ||
+      !cube_player_knows_racks(game) ||
+      play_chooser_run_was_stopped(strategy)) {
+    return false;
+  }
+  Game *solved_game = game_duplicate(game);
+  // A rack that isn't filled in is what is left of the tiles.
+  if (bag_get_letters(game_get_bag(solved_game)) > 0) {
+    draw_to_full_rack(solved_game, chooser_index);
+    draw_to_full_rack(solved_game, 1 - chooser_index);
+  }
+  // The clock is the chooser's, whoever is on turn.
+  game_set_player_on_turn_index(solved_game, chooser_index);
+  const double seconds =
+      play_chooser_get_challenge_seconds(strategy, solved_game);
+  game_set_player_on_turn_index(solved_game,
+                                game_get_player_on_turn_index(game));
+  int32_t endgame_value = 0;
+  const bool is_solved =
+      seconds > 0.0 &&
+      play_chooser_run_endgame(
+          strategy, &play_chooser->endgame_ctx, play_chooser->endgame_results,
+          play_chooser_get_endgame_tt(play_chooser), solved_game,
+          play_chooser_get_num_threads(strategy), seconds,
+          /*external_thread_control=*/NULL, /*use_window=*/false, 0, 0,
+          /*out_move=*/NULL, &endgame_value, error_stack);
+  *doubler_spread = play_chooser_get_spread(solved_game) + endgame_value;
+  game_destroy(solved_game);
+  return is_solved;
+}
+
+void play_chooser_decide_double(PlayChooser *play_chooser, Game *game,
+                                const Cube *cube, CubeDecision *decision,
+                                ErrorStack *error_stack) {
+  double spread = 0.0;
+  if (play_chooser_solve_for_cube(play_chooser, game,
+                                  game_get_player_on_turn_index(game), &spread,
+                                  error_stack)) {
+    cube_player_decide_double_from_spread(play_chooser->cube_player, spread,
+                                          decision);
+    return;
+  }
+  cube_player_decide_double(play_chooser->cube_player, game, cube, decision);
+}
+
+void play_chooser_decide_accept(PlayChooser *play_chooser, Game *game,
+                                const Cube *cube, CubeDecision *decision,
+                                ErrorStack *error_stack) {
+  double doubler_spread = 0.0;
+  if (play_chooser_solve_for_cube(play_chooser, game,
+                                  1 - game_get_player_on_turn_index(game),
+                                  &doubler_spread, error_stack)) {
+    cube_player_decide_accept_from_spread(doubler_spread, decision);
+    return;
+  }
+  cube_player_decide_accept(play_chooser->cube_player, game, cube, decision);
 }
 
 void play_chooser_challenge_off(Game *game, const Move *challenged_move) {

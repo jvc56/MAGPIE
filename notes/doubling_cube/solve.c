@@ -6,7 +6,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-enum { NBG = 13, NP = 33, NR = 19, NT = 7, NB = NBG * NP * NR, NS = 2 * NB };
+#ifndef ST
+#define ST 4
+#endif
+enum { NBG = 13, NP = 8 * ST + 1, NR = 9 * ST / 2 + 1, NT = 7, NB = NBG * NP * NR, NS = 2 * NB };
 static const float BGN[NBG] = {1, 3, 5, 7, 10, 14, 20, 28, 38, 50, 62, 74, 87};
 typedef struct __attribute__((packed)) { uint16_t p, x, y; uint8_t bag, m, fx, fy, qx, qy; } Turn;
 typedef struct { int32_t n, s; } GameR;
@@ -18,7 +21,7 @@ static void load(const char *pre) { char fn[300]; size_t n; snprintf(fn, 300, "%
   for (int b = 0; b < 256; b++) { float v = b < 1 ? 1 : b > 87 ? 87 : b; int k = 0; while (k < NBG - 2 && v >= BGN[k + 1]) k++; bgi[b] = k; bgf[b] = (v - BGN[k]) / (BGN[k + 1] - BGN[k]); } }
 typedef struct { int i[8]; float w[8]; } Nd;
 static inline void node(const Turn *t, uint16_t v, Nd *o) {
-  float a = (LO[t->p] + 4) * 4, r = (LO[v] - LO[t->p] + 2) * 4; a = a < 0 ? 0 : a > NP - 1.001f ? NP - 1.001f : a; r = r < 0 ? 0 : r > NR - 1.001f ? NR - 1.001f : r;
+  float a = (LO[t->p] + 4) * ST, r = (LO[v] - LO[t->p] + 2.25f) * ST; a = a < 0 ? 0 : a > NP - 1.001f ? NP - 1.001f : a; r = r < 0 ? 0 : r > NR - 1.001f ? NR - 1.001f : r;
   const int ai = a, ri = r, b = bgi[t->bag]; const float af = a - ai, rf = r - ri, bf = bgf[t->bag]; int k = 0;
   for (int x = 0; x < 2; x++) for (int y = 0; y < 2; y++) for (int z = 0; z < 2; z++, k++) { o->i[k] = ((b + x) * NP + ai + y) * NR + ri + z; o->w[k] = (x ? bf : 1 - bf) * (y ? af : 1 - af) * (z ? rf : 1 - rf); } }
 static inline float ev(const float *t, const Nd *n) { float s = 0; for (int k = 0; k < 8; k++) s += n->w[k] * t[n->i[k]]; return s; }
@@ -46,7 +49,7 @@ static double pass(const Tab *s, double eps, const uint8_t *fx, int seat, int pa
   for (int i = 0; i < NT; i++) { pthread_join(th[i], 0); v += j[i].val; for (int k = 0; k < NS; k++) rdv[k] += mix * j[i].rd[k], rav[k] += mix * j[i].ra[k]; } return v / (b - a); }
 static void train(const char *out, int iters, const char *init, double mix, int nf, char **fs) {
   static Tab s, avg; static double q[4][NS], w[2][NS], rdv[NS], rav[NS], tot; static uint8_t *F[8]; size_t n; for (int i = 0; i < nf; i++) F[i] = rd(fs[i], &n);
-  for (int b = 0; b < NBG; b++) for (int a = 0; a < NP; a++) for (int r = 0; r < NR; r++) for (int o = 0; o < 2; o++) { const float l = a / 4.f - 4 + r / 4.f - 2; const int k = o * NB + (b * NP + a) * NR + r; s.d[k] = l > .9 ? .9 : .1; s.a[k] = l < 1.2 ? .9 : .1; }
+  for (int b = 0; b < NBG; b++) for (int a = 0; a < NP; a++) for (int r = 0; r < NR; r++) for (int o = 0; o < 2; o++) { const float l = (float)a / ST - 4 + (float)r / ST - 2.25f; const int k = o * NB + (b * NP + a) * NR + r; s.d[k] = l > .9 ? .9 : .1; s.a[k] = l < 1.2 ? .9 : .1; }
   if (init && strcmp(init, "-")) { void *p = rd(init, &n); memcpy(&s, p, sizeof s); }
   for (int it = 1; it <= iters; it++) { memset(rdv, 0, sizeof rdv); memset(rav, 0, sizeof rav); const double eps = fmax(.003, .02 * (1 - 3.0 * it / iters)); double v = pass(&s, eps, 0, 0, it & 3, 1, rdv, rav), vf = 0;
     if (nf) { const int f = it % nf; vf = pass(&s, eps, F[f], 0, (it >> 2) & 3, mix, rdv, rav) + pass(&s, eps, F[f], 1, (it >> 2) & 3, mix, rdv, rav); }

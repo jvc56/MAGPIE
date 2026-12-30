@@ -3,6 +3,8 @@
 #include "../src/ent/bag.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
+#include "../src/ent/klv.h"
+#include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
 #include "../src/ent/player.h"
 #include "../src/ent/rack.h"
@@ -16,9 +18,12 @@
 #include <stdlib.h>
 
 enum { REC_MAX_TURNS = 80 };
-// One turn, before the mover plays. x and y are the values (points, tenths) of
-// the best play for the mover and for the other player if it were their turn.
-typedef struct { int16_t lead, x, y, score; uint8_t bag, mover, xtiles, ytiles; } RecTurn;
+// What a rack's best play has: its score, and the value of its leave and its
+// equity in tenths of a point.
+typedef struct { int16_t score, leave, equity; } RecPlay;
+// One turn, before the mover plays. x is of the mover's best play and y of the
+// other player's, if it were their turn.
+typedef struct { int16_t lead; RecPlay x, y; uint8_t bag, mover, xtiles, ytiles; } RecTurn;
 typedef struct { uint64_t seed; int32_t num_turns; int32_t spread0; } RecGame;
 typedef struct { Game *game; uint64_t first, count; const char *prefix; int id; } RecJob;
 
@@ -27,6 +32,16 @@ static int16_t tenths(const Equity e) {
   if (v > 32000) v = 32000;
   if (v < -32000) v = -32000;
   return (int16_t)v;
+}
+
+static RecPlay rec_play(const Game *game, const Move *move, const int player_index) {
+  if (move_get_type(move) == GAME_EVENT_PASS) return (RecPlay){0, -300, -300};
+  Rack leave;
+  rack_set_dist_size(&leave, ld_get_size(game_get_ld(game)));
+  rack_copy(&leave, player_get_rack(game_get_player(game, player_index)));
+  return (RecPlay){(int16_t)equity_to_int(move_get_score(move)),
+                   tenths(get_leave_value_for_move(player_get_klv(game_get_player(game, player_index)), move, &leave)),
+                   tenths(move_get_equity(move))};
 }
 
 static void *rec_worker(void *arg) {
@@ -59,13 +74,12 @@ static void *rec_worker(void *arg) {
                             rack_get_letter(player_get_rack(po), 0) << 3);
       game_set_player_on_turn_index(game, 1 - m);
       const Move *om = get_top_equity_move(game, ml);
-      t->y = move_get_type(om) == GAME_EVENT_PASS ? -300 : tenths(move_get_equity(om));
+      t->y = rec_play(game, om, 1 - m);
       if (move_get_type(om) == GAME_EVENT_TILE_PLACEMENT_MOVE && move_get_tiles_played(om) == 7) t->ytiles |= 32;
       game_set_player_on_turn_index(game, m);
       const Move *mm = get_top_equity_move(game, ml);
-      t->x = move_get_type(mm) == GAME_EVENT_PASS ? -300 : tenths(move_get_equity(mm));
+      t->x = rec_play(game, mm, m);
       if (move_get_type(mm) == GAME_EVENT_TILE_PLACEMENT_MOVE && move_get_tiles_played(mm) == 7) t->xtiles |= 32;
-      t->score = (int16_t)equity_to_int(move_get_score(mm));
       play_move(mm, game, NULL);
     }
     rg.spread0 = equity_to_int(player_get_score(game_get_player(game, 0))) -
@@ -139,7 +153,7 @@ void test_cube_record(void) {
   const uint64_t count = strtoull(getenv("REC_COUNT"), NULL, 10);
   const uint64_t first = strtoull(getenv("REC_FIRST"), NULL, 10);
   const int nt = atoi(getenv("REC_THREADS"));
-  Config *config = config_create_or_die("set -lex CSW24 -wmp true");
+  Config *config = config_create_or_die("set -lex CSW24 -wmp true -pat auto -pegadjust auto");
   load_and_exec_config_or_die(config, "cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0");
   pthread_t th[16];
   RecJob jobs[16];

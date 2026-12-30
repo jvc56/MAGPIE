@@ -11,6 +11,7 @@
 #include "../ent/sim_args.h"
 #include "../ent/thread_control.h"
 #include "../util/io_util.h"
+#include "cube_player.h"
 #include "play_chooser.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -112,6 +113,10 @@ typedef struct AutoplayArgs {
   AutoplaySolverSettings solver_settings[2];
   // Each player's movegen budget for one move (-mb1, -mb2); 0 is none.
   uint64_t movegen_budget[2];
+  // The doubling cube's limit (see cube.h), or CUBE_LIMIT_OFF for games without
+  // one, and how each player plays the cube.
+  int cube_limit;
+  cube_style_t cube_styles[2];
   // Whether each player plays the opening book's best play on turn 0 (-book1,
   // -book2), and the book they play it from (-obook), which the caller owns;
   // NULL when none is loaded.

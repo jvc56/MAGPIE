@@ -4,6 +4,7 @@
 #include "../util/io_util.h"
 #include "../util/json.h"
 #include "../util/string_util.h"
+#include "cube.h"
 #include "game.h"
 #include "inference_results.h"
 #include "klv.h"
@@ -65,6 +66,14 @@ typedef struct AutoplayGameTiming {
   int penalty_points[2];
 } AutoplayGameTiming;
 
+// A game's doubling cube as the game left it, and the doubles each player made
+// and had accepted. Zeroed for a game without a cube.
+typedef struct AutoplayCubeGame {
+  Cube cube;
+  int num_doubles[2];
+  int num_accepted[2];
+} AutoplayCubeGame;
+
 AutoplayResults *autoplay_results_create(void);
 AutoplayResults *
 autoplay_results_create_empty_copy(const AutoplayResults *orig);
@@ -103,14 +112,17 @@ void autoplay_results_add_game(AutoplayResults *autoplay_results,
                                const Game *game, int turns, bool divergent,
                                uint64_t seed);
 // pair_game is the first game of a mirrored pair when game is its second,
-// else NULL (see the pair spread statistic in the results). opening_tiles
+// else NULL (see the pair spread statistic in the results), and
+// pair_cube_game its cube. cube_game is NULL when not tracked. opening_tiles
 // and opening_equity describe the game's opening move for the
 // opening-length statistic (tiles played and the static equity it was
 // chosen with, in points); pass -1 and 0.0 when not tracked.
 void autoplay_results_add_game_with_pair(
     AutoplayResults *autoplay_results, const Game *game, int turns,
     bool divergent, uint64_t seed, const AutoplayGameTiming *timing,
-    const Game *pair_game, int opening_tiles, double opening_equity);
+    const AutoplayCubeGame *cube_game, const Game *pair_game,
+    const AutoplayCubeGame *pair_cube_game, int opening_tiles,
+    double opening_equity);
 void autoplay_results_add_game_with_timing(AutoplayResults *autoplay_results,
                                            const Game *game, int turns,
                                            bool divergent, uint64_t seed,
@@ -128,7 +140,10 @@ void autoplay_results_add_game_with_timing(AutoplayResults *autoplay_results,
 // counts this builds are what a statistical test should consume: the two
 // games of a pair share a seed and are not independent observations.
 void autoplay_results_add_game_pair(AutoplayResults *autoplay_results,
-                                    const Game *game1, const Game *game2);
+                                    const Game *game1,
+                                    const AutoplayCubeGame *cube_game1,
+                                    const Game *game2,
+                                    const AutoplayCubeGame *cube_game2);
 
 // The positions recorder's "divergentpositions" mode, which keeps only each
 // game pair's first divergence: both games' positions at the first turn the
@@ -186,6 +201,10 @@ void autoplay_results_set_leave_results_json(AutoplayResults *autoplay_results,
 const char *autoplay_results_get_leave_results_json(
     const AutoplayResults *autoplay_results);
 
+// The doubling cube's limit in the games to come (see cube.h), or
+// CUBE_LIMIT_OFF.
+void autoplay_results_set_cube_limit(AutoplayResults *autoplay_results,
+                                     int cube_limit);
 char *autoplay_results_to_string(AutoplayResults *autoplay_results,
                                  bool human_readable, bool show_divergent);
 char *autoplay_results_get_status(AutoplayResults *autoplay_results);

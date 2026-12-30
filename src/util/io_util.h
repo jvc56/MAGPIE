@@ -371,6 +371,8 @@ typedef enum {
   // A play or a challenge came while a double waits for its answer, or after
   // one was declined; or a challenge by a player who has doubled this turn.
   ERROR_STATUS_NOT_ALLOWED_AFTER_DOUBLE,
+  ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_CUBE_PLAYER,
+  ERROR_STATUS_CUBE_PLAYER_NEEDS_RACK,
 } error_code_t;
 
 typedef enum {

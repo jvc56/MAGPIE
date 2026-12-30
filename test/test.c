@@ -38,6 +38,7 @@
 #include "convert_test.h"
 #include "create_data_test.h"
 #include "cross_set_test.h"
+#include "cube_player_test.h"
 #include "cube_test.h"
 #include "data_fetch_test.h"
 #include "dawg_packed_test.h"
@@ -210,6 +211,7 @@ static TestEntry test_table[] = {
     {"gcg", test_gcg},
     {"gcgunknown", test_gcg_unknown_tiles},
     {"cube", test_cube},
+    {"cubeplayer", test_cube_player},
     {"gcgscores", test_gcg_scores},
     {"analyze", test_analyze},
     {"autoplay", test_autoplay},

@@ -2,6 +2,7 @@
 #define PLAY_CHOOSER_H
 
 #include "../def/belief_defs.h"
+#include "../ent/cube.h"
 #include "../ent/endgame_results.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
@@ -18,6 +19,7 @@
 #include "../ent/thread_control.h"
 #include "../ent/win_pct.h"
 #include "../util/io_util.h"
+#include "cube_player.h"
 #include "endgame.h"
 #include "move_gen_base.h"
 #include "peg.h"
@@ -155,6 +157,8 @@ typedef struct PlayChooserStrategy {
   // Order of the endgame decision's two solves; the default solves them
   // concurrently. The other orders are for tests.
   play_chooser_challenge_order_t challenge_order;
+  // How the chooser plays the doubling cube, in a game with one.
+  cube_style_t cube_style;
   WinPct *win_pcts; // required for SIM; not owned
   int num_threads;  // 0 = 1
   // PEG scenario stride: 1 = full enumeration, k > 1 = weight-stratified
@@ -621,6 +625,23 @@ void play_chooser_decide_challenge(PlayChooser *play_chooser,
                                    const Move *opp_move,
                                    ChallengeDecision *decision,
                                    ErrorStack *error_stack);
+
+// Decide whether the chooser, on turn in game, doubles the cube before playing.
+// The cube must let them (see cube_get_double_status). With tiles in the bag
+// the decision follows the cube player (see cube_player.h), which takes one
+// move generation and no search. Once the bag is empty, a strategy that solves
+// endgames solves this one for the result, in as long as a challenge decision
+// may take (see challenge_decision_seconds); the solve then serves the
+// chooser's play too.
+void play_chooser_decide_double(PlayChooser *play_chooser, Game *game,
+                                const Cube *cube, CubeDecision *decision,
+                                ErrorStack *error_stack);
+
+// Decide, in the same way, whether the chooser accepts the pending double of
+// the opponent, who is on turn in game.
+void play_chooser_decide_accept(PlayChooser *play_chooser, Game *game,
+                                const Cube *cube, CubeDecision *decision,
+                                ErrorStack *error_stack);
 
 // Remove a successfully challenged move from the board and record the
 // returned letters in the offending player's known rack from phonies (the

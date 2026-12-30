@@ -1,0 +1,67 @@
+#ifndef CUBE_PLAYER_H
+#define CUBE_PLAYER_H
+
+#include "../ent/cube.h"
+#include "../ent/game.h"
+#include <stdbool.h>
+#include <stdint.h>
+
+// A computer player of the doubling cube (see cube.h). It decides whether to
+// double before a play and whether to accept a double, and chooses no plays.
+//
+// With tiles in the bag it follows the mixed strategy of cube_strategy.h, and
+// so decides partly by chance. With none left the opponent's rack is known, and
+// so, near enough, is the result: it doubles a won game and accepts any double
+// in a game it won't lose.
+
+typedef enum {
+  // Doubles and accepts as above.
+  CUBE_STYLE_MIXED,
+  // Never doubles, and accepts as above: to measure what doubling is worth.
+  CUBE_STYLE_NEVER_DOUBLES,
+} cube_style_t;
+
+#define CUBE_STYLE_MIXED_STRING "mixed"
+#define CUBE_STYLE_NEVER_DOUBLES_STRING "never"
+
+typedef struct CubeDecision {
+  // Whether the player doubles, or accepts the double.
+  bool is_yes;
+  // How often the player does in such a position, from 0 to 1.
+  double probability;
+  // The doubler's chance of winning, from 0 to 1, as everyone knows it and as
+  // the player who decides does. Both are the result, a tie being a half, if it
+  // is known.
+  double public_win_chance;
+  double win_chance;
+} CubeDecision;
+
+typedef struct CubePlayer CubePlayer;
+
+// Players made with the same seed decide alike, given the same decisions.
+CubePlayer *cube_player_create(cube_style_t style, uint64_t seed);
+void cube_player_destroy(CubePlayer *cube_player);
+
+// Decides whether the player on turn, who may double (see
+// cube_get_double_status), does. game is the same afterwards.
+void cube_player_decide_double(CubePlayer *cube_player, Game *game,
+                               const Cube *cube, CubeDecision *decision);
+// Decides whether the player not on turn accepts the double of the player on
+// turn, which must be pending. While there are tiles in the bag it doesn't look
+// at the doubler's rack. game is the same afterwards.
+void cube_player_decide_accept(CubePlayer *cube_player, Game *game,
+                               const Cube *cube, CubeDecision *decision);
+
+// Whether no tile is left in the bag, so that the players know each other's
+// racks.
+bool cube_player_knows_racks(const Game *game);
+// The decisions above when the players know each other's racks, given the final
+// score of the player on turn less the opponent's: for a player who can work it
+// out better than by playing the best static plays, as those above do.
+void cube_player_decide_double_from_spread(const CubePlayer *cube_player,
+                                           double doubler_spread,
+                                           CubeDecision *decision);
+void cube_player_decide_accept_from_spread(double doubler_spread,
+                                           CubeDecision *decision);
+
+#endif

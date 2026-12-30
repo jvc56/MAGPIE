@@ -21,6 +21,7 @@
 #include "../util/math_util.h"
 #include "../util/string_util.h"
 #include "bag.h"
+#include "cube.h"
 #include "data_filepaths.h"
 #include "encoded_rack.h"
 #include "equity.h"
@@ -88,6 +89,9 @@ typedef struct RecorderArgs {
   // players, the tile luck the mirror cancels being most of a single
   // game's variance.
   const Game *pair_game;
+  // The doubling cubes of game and pair_game, or NULL when not tracked.
+  const AutoplayCubeGame *cube_game;
+  const AutoplayCubeGame *pair_cube_game;
 } RecorderArgs;
 
 // Read-only data shared across all recorder types
@@ -101,6 +105,7 @@ typedef struct RecorderContext {
   double time_control_seconds[2];
   int overtime_penalty_points;
   double overtime_period_seconds;
+  int cube_limit;
   // The positions recorder keeps only each game pair's first divergence: the
   // two positions, one per game, at the first turn the pair's games play
   // different moves. Set by the "divergentpositions" option. Until the pair's
@@ -178,6 +183,23 @@ char *get_json_noop(Recorder __attribute__((unused)) * recorder,
 
 // Game Recorder
 
+// The powers of two up to CUBE_MAX_LIMIT.
+enum { CUBE_DATA_NUM_STAKES = 21 };
+
+// How games with a doubling cube went.
+typedef struct CubeData {
+  // Player 0's points a game, and those summed over both games of a mirrored
+  // pair, one sample per completed pair.
+  Stat *p0_points;
+  Stat *pair_points;
+  // The doubles each player made, and had accepted.
+  uint64_t num_doubles[2];
+  uint64_t num_accepted[2];
+  uint64_t games_declined;
+  // Games by the logarithm of their final stake.
+  uint64_t games_by_stake[CUBE_DATA_NUM_STAKES];
+} CubeData;
+
 typedef struct GameData {
   uint64_t total_games;
   uint64_t total_turns;
@@ -201,8 +223,78 @@ typedef struct GameData {
   uint64_t overtime_games[2];
   uint64_t penalty_points[2];
   int game_end_reasons[NUMBER_OF_GAME_END_REASONS];
+  CubeData cube_data;
   cpthread_mutex_t mutex;
 } GameData;
+
+static void cube_data_reset(CubeData *cube_data) {
+  stat_reset(cube_data->p0_points);
+  stat_reset(cube_data->pair_points);
+  for (int player_index = 0; player_index < 2; player_index++) {
+    cube_data->num_doubles[player_index] = 0;
+    cube_data->num_accepted[player_index] = 0;
+  }
+  cube_data->games_declined = 0;
+  for (int stake_idx = 0; stake_idx < CUBE_DATA_NUM_STAKES; stake_idx++) {
+    cube_data->games_by_stake[stake_idx] = 0;
+  }
+}
+
+// Player 0's points in a finished game: the cube's if it has one, and otherwise
+// 1 for a win, 0 for a tie and -1 for a loss.
+static int game_get_p0_points(const Game *game,
+                              const AutoplayCubeGame *cube_game) {
+  const int spread = equity_to_int(player_get_score(game_get_player(game, 0))) -
+                     equity_to_int(player_get_score(game_get_player(game, 1)));
+  if (cube_game != NULL && cube_is_used(&cube_game->cube)) {
+    return cube_get_points(&cube_game->cube, 0, int_to_equity(spread));
+  }
+  if (spread == 0) {
+    return 0;
+  }
+  return spread > 0 ? 1 : -1;
+}
+
+static void cube_data_add_game(CubeData *cube_data, const RecorderArgs *args) {
+  const AutoplayCubeGame *cube_game = args->cube_game;
+  if (cube_game == NULL || !cube_is_used(&cube_game->cube)) {
+    return;
+  }
+  const int p0_points = game_get_p0_points(args->game, cube_game);
+  stat_push(cube_data->p0_points, p0_points, 1);
+  if (args->pair_game != NULL) {
+    stat_push(cube_data->pair_points,
+              p0_points +
+                  game_get_p0_points(args->pair_game, args->pair_cube_game),
+              1);
+  }
+  for (int player_index = 0; player_index < 2; player_index++) {
+    cube_data->num_doubles[player_index] +=
+        (uint64_t)cube_game->num_doubles[player_index];
+    cube_data->num_accepted[player_index] +=
+        (uint64_t)cube_game->num_accepted[player_index];
+  }
+  if (cube_game->cube.offer == CUBE_OFFER_DECLINED) {
+    cube_data->games_declined++;
+  }
+  int stake_idx = 0;
+  while ((1 << stake_idx) < cube_game->cube.value) {
+    stake_idx++;
+  }
+  cube_data->games_by_stake[stake_idx]++;
+}
+
+// Adds what other counted, but not its points.
+static void cube_data_add_counts(CubeData *cube_data, const CubeData *other) {
+  for (int player_index = 0; player_index < 2; player_index++) {
+    cube_data->num_doubles[player_index] += other->num_doubles[player_index];
+    cube_data->num_accepted[player_index] += other->num_accepted[player_index];
+  }
+  cube_data->games_declined += other->games_declined;
+  for (int stake_idx = 0; stake_idx < CUBE_DATA_NUM_STAKES; stake_idx++) {
+    cube_data->games_by_stake[stake_idx] += other->games_by_stake[stake_idx];
+  }
+}
 
 void game_data_reset(GameData *gd) {
   gd->total_games = 0;
@@ -218,6 +310,7 @@ void game_data_reset(GameData *gd) {
   for (int i = 0; i <= RACK_SIZE; i++) {
     stat_reset(gd->opening_residual[i]);
   }
+  cube_data_reset(&gd->cube_data);
   for (int i = 0; i < 2; i++) {
     gd->total_seconds_used[i] = 0.0;
     gd->total_overtime_seconds[i] = 0.0;
@@ -238,6 +331,8 @@ GameData *game_data_create(void) {
   for (int i = 0; i <= RACK_SIZE; i++) {
     game_data->opening_residual[i] = stat_create(true);
   }
+  game_data->cube_data.p0_points = stat_create(true);
+  game_data->cube_data.pair_points = stat_create(true);
   game_data_reset(game_data);
   cpthread_mutex_init(&game_data->mutex);
   return game_data;
@@ -254,6 +349,8 @@ void game_data_destroy(GameData *gd) {
   for (int i = 0; i <= RACK_SIZE; i++) {
     stat_destroy(gd->opening_residual[i]);
   }
+  stat_destroy(gd->cube_data.p0_points);
+  stat_destroy(gd->cube_data.pair_points);
   free(gd);
 }
 
@@ -264,11 +361,12 @@ void game_data_add_game(GameData *gd, const RecorderArgs *args) {
       equity_to_int(player_get_score(game_get_player(game, 0)));
   const int p1_game_score =
       equity_to_int(player_get_score(game_get_player(game, 1)));
+  const int p0_points = game_get_p0_points(game, args->cube_game);
   cpthread_mutex_lock(&gd->mutex);
   gd->total_games++;
-  if (p0_game_score > p1_game_score) {
+  if (p0_points > 0) {
     gd->p0_wins++;
-  } else if (p1_game_score > p0_game_score) {
+  } else if (p0_points < 0) {
     gd->p0_losses++;
   } else {
     gd->p0_ties++;
@@ -314,6 +412,7 @@ void game_data_add_game(GameData *gd, const RecorderArgs *args) {
     }
   }
   gd->game_end_reasons[game_get_game_end_reason(game)]++;
+  cube_data_add_game(&gd->cube_data, args);
   cpthread_mutex_unlock(&gd->mutex);
 }
 
@@ -354,6 +453,17 @@ char *game_data_ucgi_str(const GameData *gd,
         gd->total_overtime_seconds[0] * 1000.0,
         gd->total_overtime_seconds[1] * 1000.0, gd->penalty_points[0],
         gd->penalty_points[1]);
+  }
+  if (recorder_context->cube_limit != CUBE_LIMIT_OFF) {
+    const CubeData *cube_data = &gd->cube_data;
+    string_builder_add_formatted_string(
+        sb,
+        "cube %d %f %f %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64 " %" PRIu64
+        " ",
+        recorder_context->cube_limit, stat_get_mean(cube_data->p0_points),
+        stat_get_stdev(cube_data->p0_points), cube_data->num_doubles[0],
+        cube_data->num_doubles[1], cube_data->num_accepted[0],
+        cube_data->num_accepted[1], cube_data->games_declined);
   }
   string_builder_add_string(sb, "\n");
   char *res = string_builder_dump_and_destroy(sb, NULL);
@@ -490,6 +600,69 @@ string_builder_add_play_chooser_timing(StringBuilder *sb, const GameData *gd,
       recorder_context->overtime_period_seconds * 1000.0);
 }
 
+// The games' points and doubles. Player 0 is Player 1 to the reader.
+static void string_builder_add_cube_data(StringBuilder *sb,
+                                         const CubeData *cube_data,
+                                         const uint64_t total_games,
+                                         const int col_width) {
+  string_builder_add_string(sb, "Doubling cube\n");
+  string_builder_add_table_row(sb, col_width, "", "Player 1", "Player 2");
+  const double mean = stat_get_mean(cube_data->p0_points);
+  char *points_strs[2] = {get_formatted_string("%+.4f", mean),
+                          get_formatted_string("%+.4f", -mean)};
+  string_builder_add_table_row(
+      sb, col_width, "Points per game:", points_strs[0], points_strs[1]);
+  char *doubles_strs[2];
+  char *accepted_strs[2];
+  for (int player_index = 0; player_index < 2; player_index++) {
+    const uint64_t num_doubles = cube_data->num_doubles[player_index];
+    const uint64_t num_accepted = cube_data->num_accepted[player_index];
+    doubles_strs[player_index] =
+        get_formatted_string("%" PRIu64 " (%.2f a game)", num_doubles,
+                             (double)num_doubles / (double)total_games);
+    accepted_strs[player_index] = get_total_int_and_percentage_string(
+        num_accepted,
+        num_doubles == 0 ? 0.0 : (double)num_accepted / (double)num_doubles);
+  }
+  string_builder_add_table_row(sb, col_width, "Doubles:", doubles_strs[0],
+                               doubles_strs[1]);
+  string_builder_add_table_row(sb, col_width,
+                               "Accepted by the other:", accepted_strs[0],
+                               accepted_strs[1]);
+  for (int player_index = 0; player_index < 2; player_index++) {
+    free(points_strs[player_index]);
+    free(doubles_strs[player_index]);
+    free(accepted_strs[player_index]);
+  }
+  string_builder_add_string(sb, "Final stakes:");
+  for (int stake_idx = 0; stake_idx < CUBE_DATA_NUM_STAKES; stake_idx++) {
+    const uint64_t num_games = cube_data->games_by_stake[stake_idx];
+    if (num_games > 0) {
+      string_builder_add_formatted_string(sb, "  %d: %.2f%%", 1 << stake_idx,
+                                          100.0 * (double)num_games /
+                                              (double)total_games);
+    }
+  }
+  string_builder_add_string(sb, "\n");
+  // The games of a mirrored pair share their tiles, so the pair is the sample.
+  const uint64_t num_pairs = stat_get_num_samples(cube_data->pair_points);
+  if (num_pairs > 1) {
+    const double pair_mean = stat_get_mean(cube_data->pair_points) / 2.0;
+    const double pair_se =
+        stat_get_stdev(cube_data->pair_points) / 2.0 / sqrt((double)num_pairs);
+    string_builder_add_formatted_string(
+        sb,
+        "Player 1 points per game over mirrored pairs: mean %+.4f, SE %.4f "
+        "(%" PRIu64 " pairs)\n",
+        pair_mean, pair_se, num_pairs);
+  } else if (total_games > 1) {
+    string_builder_add_formatted_string(
+        sb, "Player 1 points per game: SE %.4f\n",
+        stat_get_stdev(cube_data->p0_points) / sqrt((double)total_games));
+  }
+  string_builder_add_string(sb, "\n");
+}
+
 char *game_data_human_readable_str(const GameData *gd, bool divergent,
                                    const RecorderContext *recorder_context) {
   const int col_width = 25;
@@ -531,8 +704,10 @@ char *game_data_human_readable_str(const GameData *gd, bool divergent,
                                       stat_get_mean(gd->turns),
                                       stat_get_stdev(gd->turns));
 
-  const char game_end_reason_strs[NUMBER_OF_GAME_END_REASONS][20] = {
-      "None:", "Standard:", "Pass:"};
+  // Only a declined double ends a game that could be played on.
+  const bool has_cube = recorder_context->cube_limit != CUBE_LIMIT_OFF;
+  const char *game_end_reason_strs[NUMBER_OF_GAME_END_REASONS] = {
+      has_cube ? "Declined:" : "None:", "Standard:", "Pass:"};
 
   for (int i = 0; i < NUMBER_OF_GAME_END_REASONS; i++) {
     string_builder_add_formatted_string(
@@ -619,6 +794,10 @@ char *game_data_human_readable_str(const GameData *gd, bool divergent,
   }
   string_builder_add_string(sb, "\n");
 
+  if (has_cube) {
+    string_builder_add_cube_data(sb, &gd->cube_data, gd->total_games,
+                                 col_width);
+  }
   string_builder_add_play_chooser_timing(sb, gd, recorder_context, col_width);
 
   char *ret_str = string_builder_dump_and_destroy(sb, NULL);
@@ -679,26 +858,24 @@ void game_data_sets_destroy(Recorder *recorder) {
 }
 
 // Player 0's score in a finished game, in half-points: 2 for a win, 1 for a
-// tie, 0 for a loss. Kept next to game_data_add_game's own win/loss/tie test
-// so the two can never disagree about what a tie is.
-static int game_p0_half_points(const Game *game) {
-  const int p0_game_score =
-      equity_to_int(player_get_score(game_get_player(game, 0)));
-  const int p1_game_score =
-      equity_to_int(player_get_score(game_get_player(game, 1)));
-  if (p0_game_score > p1_game_score) {
-    return 2;
+// tie, 0 for a loss. It reads the points that game_data_add_game's own
+// win/loss/tie test does, so the two can never disagree about what a tie is.
+static int game_p0_half_points(const Game *game,
+                               const AutoplayCubeGame *cube_game) {
+  const int p0_points = game_get_p0_points(game, cube_game);
+  if (p0_points == 0) {
+    return 1;
   }
-  if (p1_game_score > p0_game_score) {
-    return 0;
-  }
-  return 1;
+  return p0_points > 0 ? 2 : 0;
 }
 
 void game_data_sets_add_game_pair(Recorder *recorder, const Game *game1,
-                                  const Game *game2) {
+                                  const AutoplayCubeGame *cube_game1,
+                                  const Game *game2,
+                                  const AutoplayCubeGame *cube_game2) {
   GameDataSets *sets = (GameDataSets *)recorder->data;
-  const int bucket = game_p0_half_points(game1) + game_p0_half_points(game2);
+  const int bucket = game_p0_half_points(game1, cube_game1) +
+                     game_p0_half_points(game2, cube_game2);
   cpthread_mutex_lock(&sets->pentanomial_mutex);
   sets->pentanomial[bucket]++;
   cpthread_mutex_unlock(&sets->pentanomial_mutex);
@@ -722,6 +899,10 @@ void game_data_sets_consolidate_subset(Recorder **recorder_list,
       malloc_or_die((sizeof(Stat *)) * (recorder_list_size));
   Stat **turns_stats = malloc_or_die((sizeof(Stat *)) * (recorder_list_size));
   Stat **pair_spread_stats =
+      malloc_or_die((sizeof(Stat *)) * (recorder_list_size));
+  Stat **cube_points_stats =
+      malloc_or_die((sizeof(Stat *)) * (recorder_list_size));
+  Stat **cube_pair_points_stats =
       malloc_or_die((sizeof(Stat *)) * (recorder_list_size));
   Stat **opening_stats = malloc_or_die((sizeof(Stat *)) * (recorder_list_size));
 
@@ -747,6 +928,9 @@ void game_data_sets_consolidate_subset(Recorder **recorder_list,
     p1_score_stats[i] = gd_i->p1_score;
     turns_stats[i] = gd_i->turns;
     pair_spread_stats[i] = gd_i->pair_spread;
+    cube_points_stats[i] = gd_i->cube_data.p0_points;
+    cube_pair_points_stats[i] = gd_i->cube_data.pair_points;
+    cube_data_add_counts(&gd_primary->cube_data, &gd_i->cube_data);
     gd_primary->total_turns += gd_i->total_turns;
     for (int player_index = 0; player_index < 2; player_index++) {
       gd_primary->total_seconds_used[player_index] +=
@@ -768,6 +952,10 @@ void game_data_sets_consolidate_subset(Recorder **recorder_list,
   stats_combine(p1_score_stats, recorder_list_size, gd_primary->p1_score);
   stats_combine(turns_stats, recorder_list_size, gd_primary->turns);
   stats_combine(pair_spread_stats, recorder_list_size, gd_primary->pair_spread);
+  stats_combine(cube_points_stats, recorder_list_size,
+                gd_primary->cube_data.p0_points);
+  stats_combine(cube_pair_points_stats, recorder_list_size,
+                gd_primary->cube_data.pair_points);
   for (int tiles = 0; tiles <= RACK_SIZE; tiles++) {
     for (int i = 0; i < recorder_list_size; i++) {
       GameDataSets *sets_i = (GameDataSets *)recorder_list[i]->data;
@@ -779,6 +967,8 @@ void game_data_sets_consolidate_subset(Recorder **recorder_list,
   }
   free(opening_stats);
   free(pair_spread_stats);
+  free(cube_points_stats);
+  free(cube_pair_points_stats);
   free(p0_score_stats);
   free(p1_score_stats);
   free(turns_stats);
@@ -2301,6 +2491,7 @@ RecorderContext *create_recorder_context(void) {
   recorder_context->players_data = NULL;
   recorder_context->play_chooser_active[0] = false;
   recorder_context->play_chooser_active[1] = false;
+  recorder_context->cube_limit = CUBE_LIMIT_OFF;
   recorder_context->time_control_seconds[0] = 0.0;
   recorder_context->time_control_seconds[1] = 0.0;
   recorder_context->overtime_penalty_points = 10;
@@ -2450,20 +2641,26 @@ void autoplay_results_add_game_with_timing(AutoplayResults *autoplay_results,
                                            bool divergent, uint64_t seed,
                                            const AutoplayGameTiming *timing) {
   autoplay_results_add_game_with_pair(autoplay_results, game, turns, divergent,
-                                      seed, timing, NULL, -1, 0.0);
+                                      seed, timing, /*cube_game=*/NULL,
+                                      /*pair_game=*/NULL,
+                                      /*pair_cube_game=*/NULL, -1, 0.0);
 }
 
 void autoplay_results_add_game_with_pair(
     AutoplayResults *autoplay_results, const Game *game, int turns,
     bool divergent, uint64_t seed, const AutoplayGameTiming *timing,
-    const Game *pair_game, int opening_tiles, double opening_equity) {
+    const AutoplayCubeGame *cube_game, const Game *pair_game,
+    const AutoplayCubeGame *pair_cube_game, int opening_tiles,
+    double opening_equity) {
   RecorderArgs args = {0};
   args.game = game;
   args.number_of_turns = turns;
   args.divergent = divergent;
   args.seed = seed;
   args.timing = timing;
+  args.cube_game = cube_game;
   args.pair_game = pair_game;
+  args.pair_cube_game = pair_cube_game;
   args.opening_tiles = opening_tiles;
   args.opening_equity = opening_equity;
   for (int i = 0; i < NUMBER_OF_AUTOPLAY_RECORDERS; i++) {
@@ -2500,13 +2697,17 @@ void autoplay_results_discard_positions(AutoplayResults *autoplay_results) {
 // fanning out to every recorder: a pair is a game-recorder concept, and the
 // pairable options are exactly the ones that ignore it.
 void autoplay_results_add_game_pair(AutoplayResults *autoplay_results,
-                                    const Game *game1, const Game *game2) {
+                                    const Game *game1,
+                                    const AutoplayCubeGame *cube_game1,
+                                    const Game *game2,
+                                    const AutoplayCubeGame *cube_game2) {
   Recorder *game_recorder =
       autoplay_results->recorders[AUTOPLAY_RECORDER_TYPE_GAME];
   if (!game_recorder) {
     return;
   }
-  game_data_sets_add_game_pair(game_recorder, game1, game2);
+  game_data_sets_add_game_pair(game_recorder, game1, cube_game1, game2,
+                               cube_game2);
 }
 
 void autoplay_results_consolidate(AutoplayResults **autoplay_results_list,
@@ -2627,6 +2828,11 @@ void autoplay_results_set_klv(AutoplayResults *autoplay_results, KLV *klv) {
 void autoplay_results_set_players_data(AutoplayResults *autoplay_results,
                                        const PlayersData *players_data) {
   autoplay_results->recorder_context->players_data = players_data;
+}
+
+void autoplay_results_set_cube_limit(AutoplayResults *autoplay_results,
+                                     int cube_limit) {
+  autoplay_results->recorder_context->cube_limit = cube_limit;
 }
 
 void autoplay_results_set_play_chooser_config(

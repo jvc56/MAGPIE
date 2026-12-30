@@ -20,6 +20,7 @@
 #include "../ent/board.h"
 #include "../ent/checkpoint.h"
 #include "../ent/cross_set_cache.h"
+#include "../ent/cube.h"
 #include "../ent/data_filepaths.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
@@ -53,6 +54,7 @@
 #include "belief_features.h"
 #include "belief_sim.h"
 #include "book_play.h"
+#include "cube_player.h"
 #include "gameplay.h"
 #include "move_gen.h"
 #include "move_gen_base.h"
@@ -907,6 +909,10 @@ typedef struct GameRunner {
   // the game ends are dropped: their plies do not exist.
   PATPendingObservation pat_obs[PAT_MAX_LABEL_PLIES];
   PlayChooser *play_choosers[2];
+  // The doubling cube, and what was done with it. In games with one, a player
+  // without a PlayChooser has a cube player.
+  AutoplayCubeGame cube_game;
+  CubePlayer *cube_players[2];
   GameTimer game_timer;
   AutoplayGameTiming timing;
   AutoplaySharedData *shared_data;
@@ -926,6 +932,8 @@ static void game_runner_destroy_play_choosers(GameRunner *game_runner) {
   for (int player_index = 0; player_index < 2; player_index++) {
     play_chooser_destroy(game_runner->play_choosers[player_index]);
     game_runner->play_choosers[player_index] = NULL;
+    cube_player_destroy(game_runner->cube_players[player_index]);
+    game_runner->cube_players[player_index] = NULL;
   }
 }
 
@@ -953,6 +961,9 @@ GameRunner *game_runner_create(AutoplayWorker *autoplay_worker) {
       0; // Will be set in game_runner_start if using pairs
   game_runner->play_choosers[0] = NULL;
   game_runner->play_choosers[1] = NULL;
+  game_runner->cube_players[0] = NULL;
+  game_runner->cube_players[1] = NULL;
+  game_runner->cube_game = (AutoplayCubeGame){0};
   for (int player_index = 0; player_index < 2; player_index++) {
     game_runner->books[player_index] =
         args->use_book[player_index] && !args->use_play_chooser[player_index]
@@ -983,9 +994,14 @@ static void game_runner_create_play_choosers(AutoplayWorker *autoplay_worker,
   const AutoplayArgs *args = &autoplay_worker->args;
   for (int player_index = 0; player_index < 2; player_index++) {
     if (!args->use_play_chooser[player_index]) {
+      if (args->cube_limit != CUBE_LIMIT_OFF) {
+        game_runner->cube_players[player_index] = cube_player_create(
+            args->cube_styles[player_index], seed + (uint64_t)player_index);
+      }
       continue;
     }
     PlayChooserStrategy strategy = args->play_chooser_strategies[player_index];
+    strategy.cube_style = args->cube_styles[player_index];
     strategy.game_timer = &game_runner->game_timer;
     strategy.overtime_period_seconds = args->overtime_period_seconds;
     strategy.seed = seed + (uint64_t)player_index;
@@ -1012,6 +1028,8 @@ void game_runner_start(AutoplayWorker *autoplay_worker, GameRunner *game_runner,
                                autoplay_worker->args.time_control_seconds[0],
                                autoplay_worker->args.time_control_seconds[1]);
   game_runner->timing = (AutoplayGameTiming){0};
+  game_runner->cube_game = (AutoplayCubeGame){0};
+  cube_reset(&game_runner->cube_game.cube, autoplay_worker->args.cube_limit);
   game_runner_create_play_choosers(autoplay_worker, game_runner,
                                    iter_output->seed);
   if (game_runner->game_one_move_behind) {
@@ -1050,6 +1068,7 @@ void game_runner_start(AutoplayWorker *autoplay_worker, GameRunner *game_runner,
 
 bool game_runner_is_game_over(GameRunner *game_runner) {
   return game_over(game_runner->game) ||
+         game_runner->cube_game.cube.offer == CUBE_OFFER_DECLINED ||
          (game_runner->shared_data->leavegen_shared_data &&
           bag_get_letters(game_get_bag(game_runner->game)) < (RACK_SIZE));
 }
@@ -1328,10 +1347,78 @@ const Move *game_runner_get_best_move(AutoplayWorker *autoplay_worker,
   return move;
 }
 
+// Decides for player_index: whether to accept if a double is pending, and
+// otherwise whether to double.
+static bool game_runner_decide_cube(AutoplayWorker *autoplay_worker,
+                                    GameRunner *game_runner,
+                                    const int player_index) {
+  Game *game = game_runner->game;
+  const Cube *cube = &game_runner->cube_game.cube;
+  const bool is_answer = cube->offer == CUBE_OFFER_PENDING;
+  CubeDecision decision;
+  PlayChooser *play_chooser = game_runner->play_choosers[player_index];
+  if (play_chooser == NULL) {
+    CubePlayer *cube_player = game_runner->cube_players[player_index];
+    if (is_answer) {
+      cube_player_decide_accept(cube_player, game, cube, &decision);
+    } else {
+      cube_player_decide_double(cube_player, game, cube, &decision);
+    }
+    return decision.is_yes;
+  }
+  ErrorStack *error_stack = autoplay_worker->error_stack;
+  game_timer_start_turn(&game_runner->game_timer, player_index);
+  if (is_answer) {
+    play_chooser_decide_accept(play_chooser, game, cube, &decision,
+                               error_stack);
+  } else {
+    play_chooser_decide_double(play_chooser, game, cube, &decision,
+                               error_stack);
+  }
+  game_timer_end_turn(&game_runner->game_timer);
+  if (!error_stack_is_empty(error_stack)) {
+    error_stack_print_and_reset(error_stack);
+    log_fatal("autoplay cube decision failed for player %d on turn %d of game "
+              "number %llu with seed %llu",
+              player_index + 1, game_runner->turn_number + 1,
+              (unsigned long long)game_runner->game_number + 1,
+              (unsigned long long)game_runner->seed);
+  }
+  return decision.is_yes;
+}
+
+// Lets the player on turn double, and the other player answer. Returns whether
+// the game goes on.
+static bool game_runner_play_cube(AutoplayWorker *autoplay_worker,
+                                  GameRunner *game_runner) {
+  AutoplayCubeGame *cube_game = &game_runner->cube_game;
+  Cube *cube = &cube_game->cube;
+  const int player_index = game_get_player_on_turn_index(game_runner->game);
+  if (cube_get_double_status(cube, player_index) != CUBE_DOUBLE_ALLOWED ||
+      !game_runner_decide_cube(autoplay_worker, game_runner, player_index)) {
+    return true;
+  }
+  cube_double(cube, player_index);
+  cube_game->num_doubles[player_index]++;
+  if (!game_runner_decide_cube(autoplay_worker, game_runner,
+                               1 - player_index)) {
+    cube_decline(cube);
+    return false;
+  }
+  cube_accept(cube);
+  cube_game->num_accepted[player_index]++;
+  return true;
+}
+
+// Returns the move, or NULL if the turn ended the game with a declined double
+// and so has none.
 const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
                                   GameRunner *game_runner) {
   if (game_runner_is_game_over(game_runner)) {
     log_fatal("game runner attempted to play a move when the game is over");
+  }
+  if (!game_runner_play_cube(autoplay_worker, game_runner)) {
+    return NULL;
   }
   Game *game = game_runner->game;
   const int player_on_turn_index = game_get_player_on_turn_index(game);
@@ -1547,6 +1634,7 @@ const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
     belief_record_add_move(&game_runner->belief_record, game, move);
   }
   play_move(move, game, NULL);
+  cube_finish_turn(&game_runner->cube_game.cube);
 
   // PAT training: open the next observation from the post-move
   // board. Gated on the pre-move bag matching the deployment gate for the
@@ -1649,8 +1737,10 @@ void autoplay_add_game(AutoplayWorker *autoplay_worker,
   autoplay_results_add_game_with_pair(
       autoplay_worker->autoplay_results, game_runner->game,
       game_runner->turn_number, divergent, game_runner->seed,
-      &game_runner->timing, pair_runner ? pair_runner->game : NULL,
-      game_runner->opening_tiles, game_runner->opening_equity);
+      &game_runner->timing, &game_runner->cube_game,
+      pair_runner ? pair_runner->game : NULL,
+      pair_runner ? &pair_runner->cube_game : NULL, game_runner->opening_tiles,
+      game_runner->opening_equity);
   AutoplayIterCompletedOutput iter_completed_output;
   autoplay_complete_iter(autoplay_worker->shared_data, &iter_completed_output);
   if (iter_completed_output.print_info) {
@@ -1680,11 +1770,11 @@ void play_autoplay_game_or_game_pair(AutoplayWorker *autoplay_worker,
     // Not the pointer game_runner_play_move returns: a solved turn returns
     // the worker's one solver buffer, which the other game's solve
     // overwrites, so two solved turns compared as one move however
-    // differently they were played.
+    // differently they were played. A declined double leaves no move.
     const Move *move1 = NULL;
     bool game1_is_over = game_runner_is_game_over(game_runner1);
-    if (!game1_is_over) {
-      game_runner_play_move(autoplay_worker, game_runner1);
+    if (!game1_is_over &&
+        game_runner_play_move(autoplay_worker, game_runner1) != NULL) {
       move1 = &game_runner1->previous_move;
     }
 
@@ -1692,8 +1782,8 @@ void play_autoplay_game_or_game_pair(AutoplayWorker *autoplay_worker,
     bool game2_is_over = true;
     if (game_runner2) {
       game2_is_over = game_runner_is_game_over(game_runner2);
-      if (!game2_is_over) {
-        game_runner_play_move(autoplay_worker, game_runner2);
+      if (!game2_is_over &&
+          game_runner_play_move(autoplay_worker, game_runner2) != NULL) {
         move2 = &game_runner2->previous_move;
       }
     }
@@ -1702,8 +1792,6 @@ void play_autoplay_game_or_game_pair(AutoplayWorker *autoplay_worker,
       break;
     }
 
-    // It is guaranteed that at least one move is not null
-    // at this point.
     if (!games_are_divergent &&
         (!move1 || !move2 ||
          compare_moves_without_equity(move1, move2, true) != -1)) {
@@ -1760,8 +1848,9 @@ void play_autoplay_game_or_game_pair(AutoplayWorker *autoplay_worker,
     // diverged: an identically-played pair is a 1-1 tie and belongs in the
     // distribution, since dropping it would condition the sample on its
     // outcome.
-    autoplay_results_add_game_pair(autoplay_worker->autoplay_results,
-                                   game_runner1->game, game_runner2->game);
+    autoplay_results_add_game_pair(
+        autoplay_worker->autoplay_results, game_runner1->game,
+        &game_runner1->cube_game, game_runner2->game, &game_runner2->cube_game);
   }
 }
 
@@ -1910,6 +1999,16 @@ void valid_autoplay_results_options(const AutoplayResults *autoplay_results,
                          "games and positions recorders"));
     return;
   }
+  // The others learn from how games end, and a declined double leaves one
+  // unfinished.
+  if ((options & ~pairable_options) != 0 &&
+      args->cube_limit != CUBE_LIMIT_OFF) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_AUTOPLAY_INVALID_OPTIONS,
+        string_duplicate("the doubling cube (-cube) can only be used with the "
+                         "games and positions recorders"));
+    return;
+  }
   // A first divergence is a pair's: without pairs nothing would be kept.
   if (autoplay_results_keeps_first_divergences(autoplay_results) &&
       !args->use_game_pairs) {
@@ -1989,6 +2088,7 @@ void autoplay(const AutoplayArgs *args, AutoplayResults *autoplay_results,
   autoplay_results_set_play_chooser_config(
       autoplay_results, args->use_play_chooser, args->time_control_seconds,
       args->overtime_penalty_points, args->overtime_period_seconds);
+  autoplay_results_set_cube_limit(autoplay_results, args->cube_limit);
   int num_gens = 1;
   int *min_rack_targets = NULL;
   uint64_t *pat_games_per_gen = NULL;

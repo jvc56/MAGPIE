@@ -95,6 +95,7 @@
 #include "contribute.h"
 #include "contribute_tables.h"
 #include "convert.h"
+#include "cube_player.h"
 #include "data_fetch.h"
 #include "endgame.h"
 #include "gameplay.h"
@@ -398,8 +399,10 @@ struct Config {
   exec_mode_t exec_mode;
   int bingo_bonus;
   int challenge_bonus;
-  // The doubling cube's limit in new games (see cube.h).
+  // The doubling cube's limit in new games (see cube.h), and how each computer
+  // player plays it.
   int cube_limit;
+  cube_style_t cube_styles[2];
   gcg_scores_t gcg_scores;
   int num_plays;
   int max_num_display_plays;
@@ -2351,6 +2354,37 @@ static void add_inference_help_arg(arg_token_t arg_token, const char **usages,
   }
 }
 
+// The help of the cube players' options and command (see help_entry_fill, which
+// is at the function size limit).
+static void add_cube_player_help_arg(arg_token_t arg_token, const char **usages,
+                                     const char **examples, const char **text) {
+  if (arg_token == ARG_TOKEN_CHOOSE_CUBE) {
+    usages[0] = "";
+    usages[1] = "<rack>";
+    examples[0] = "";
+    examples[1] = "AEINRS?";
+    *text = "Decides whether a computer player doubles, or accepts a double. "
+            "It decides for the other player if a double waits for an answer, "
+            "and otherwise for the player on turn. It changes nothing, and "
+            "prints double, play, accept or decline. Three numbers from 0 to 1 "
+            "follow: how often it doubles or accepts in such a position, the "
+            "doubler's chance of winning by the score and the tiles left, and "
+            "that chance to a player who also sees the deciding player's rack. "
+            "The rack is the deciding player's, for when it isn't set. The "
+            "cubeplayer options say how each player plays the cube.";
+    return;
+  }
+  usages[0] = "<mixed_or_never>";
+  examples[0] = CUBE_STYLE_MIXED_STRING;
+  examples[1] = CUBE_STYLE_NEVER_DOUBLES_STRING;
+  *text = "Specifies how computer players play the doubling cube. autoplay and "
+          "choosecube use it. cubeplayer sets both players, and cubeplayer1 "
+          "and cubeplayer2 set one. " CUBE_STYLE_MIXED_STRING
+          ", the default, doubles and accepts partly by chance, so that "
+          "neither gives its rack away. " CUBE_STYLE_NEVER_DOUBLES_STRING
+          " accepts in the same way, but never doubles.";
+}
+
 // The help of the opening book options: autoplay's -book, and -obook (see
 // help_entry_fill, which is at the function size limit).
 static void add_book_help_arg(arg_token_t arg_token, const char **usages,
@@ -3288,6 +3322,12 @@ static void help_entry_fill(const Config *config, int token,
           "increment after each play, the time the chooser budgets from it. A "
           "stop ends the search with its best play so far.";
       break;
+    case ARG_TOKEN_CHOOSE_CUBE:
+    case ARG_TOKEN_CUBE_PLAYER:
+    case ARG_TOKEN_P1_CUBE_PLAYER:
+    case ARG_TOKEN_P2_CUBE_PLAYER:
+      add_cube_player_help_arg(arg_token, usages, examples, &text);
+      break;
     case ARG_TOKEN_CHALLENGE_DECIDE:
       usages[0] = "<move>";
       usages[1] = "<move> <seconds>";
@@ -3669,7 +3709,8 @@ static void help_entry_fill(const Config *config, int token,
           "is the most it can reach, a power of two; 0, the default, plays "
           "without a cube. The winner of a game gets as many points as the "
           "cube shows, and a tie is worth none. A game that has already "
-          "started keeps the cube it has.";
+          "started keeps the cube it has. Autoplay's games have the cube too, "
+          "and its players double as the cubeplayer options say.";
       break;
     case ARG_TOKEN_GCG_SCORES:
       usages[0] = "<recorded_or_strict>";
@@ -7421,6 +7462,7 @@ static void config_fill_play_chooser_strategy(const Config *config,
                                         : config->p2_utility_w_spread,
       .utility_spread_scale = is_player_one ? config->p1_utility_spread_scale
                                             : config->p2_utility_spread_scale,
+      .cube_style = config->cube_styles[player_index],
       .pat_rollout_disabled = players_data_get_pat_rollout_disabled(
           config->players_data, player_index),
       .pat_rollout_disabled_classes_mask =
@@ -7531,6 +7573,13 @@ void config_fill_autoplay_args(const Config *config,
   autoplay_args->solver_settings[1] = config->solver_settings[1];
   autoplay_args->movegen_budget[0] = config->p1_movegen_budget;
   autoplay_args->movegen_budget[1] = config->p2_movegen_budget;
+  // Leave and PAT generation learn from every turn, and a declined double
+  // would cut games short.
+  autoplay_args->cube_limit = autoplay_type == AUTOPLAY_TYPE_DEFAULT
+                                  ? config->cube_limit
+                                  : CUBE_LIMIT_OFF;
+  autoplay_args->cube_styles[0] = config->cube_styles[0];
+  autoplay_args->cube_styles[1] = config->cube_styles[1];
   autoplay_args->use_book[0] = config->p1_use_book;
   autoplay_args->use_book[1] = config->p2_use_book;
   autoplay_args->opening_book = config->opening_book;
@@ -8490,6 +8539,7 @@ void impl_inference_temperature_fit(Config *config, ErrorStack *error_stack) {
                             /*num_forced_racks=*/0);
   autoplay_args.pat_gen_output_name = NULL;
   autoplay_args.print_results = false;
+  autoplay_args.cube_limit = CUBE_LIMIT_OFF;
   char *players_summary = config_players_summary(config);
   const LetterDistribution *ld = config_get_ld(config);
   const InferenceTemperatureFitArgs args = {
@@ -10863,6 +10913,98 @@ char *impl_double(Config *config, ErrorStack *error_stack) {
     config_set_last_offer(config, CUBE_OFFER_PENDING, error_stack);
   }
   return empty_string();
+}
+
+// The deciding player's position for the choosecube command: a copy of the
+// game, with rack_str as player_index's rack unless it is NULL. Returns NULL
+// after an error, as when the player has no rack.
+static Game *config_get_cube_game(const Config *config, const int player_index,
+                                  const char *rack_str,
+                                  ErrorStack *error_stack) {
+  Game *game = game_duplicate(config->game);
+  const Rack *rack = player_get_rack(game_get_player(game, player_index));
+  if (rack_str != NULL) {
+    Rack new_rack;
+    rack_set_dist_size_and_reset(&new_rack, ld_get_size(config->ld));
+    load_rack_or_push_to_error_stack(
+        rack_str, config->ld, ERROR_STATUS_CONFIG_LOAD_MALFORMED_RACK_ARG,
+        &new_rack, error_stack);
+    if (error_stack_is_empty(error_stack)) {
+      return_rack_to_bag(game, player_index);
+      if (!draw_rack_from_bag(game, player_index, &new_rack)) {
+        error_stack_push(
+            error_stack, ERROR_STATUS_CONFIG_LOAD_RACK_NOT_IN_BAG,
+            get_formatted_string("rack '%s' is not available in the bag",
+                                 rack_str));
+      }
+    }
+  } else if (rack_is_empty(rack) && !cube_player_knows_racks(game)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CUBE_PLAYER_NEEDS_RACK,
+        get_formatted_string(
+            "%s decides about the cube, but has no rack; give "
+            "it to the command",
+            game_history_player_get_name(config->game_history, player_index)));
+  }
+  if (!error_stack_is_empty(error_stack)) {
+    game_destroy(game);
+    return NULL;
+  }
+  return game;
+}
+
+static char *impl_choose_cube(Config *config, ErrorStack *error_stack) {
+  if (!config_has_game_data(config)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CONFIG_LOAD_GAME_DATA_MISSING,
+        string_duplicate("cannot decide about the cube without lexicon"));
+    return empty_string();
+  }
+  config_init_game(config);
+  const GameHistory *history = config->game_history;
+  const bool is_answer =
+      game_history_is_at_last_offer(history) &&
+      game_history_get_last_offer(history) == CUBE_OFFER_PENDING;
+  if (!is_answer) {
+    config_check_double_allowed(config, error_stack);
+  }
+  // The chooser wants them for its searches of plays.
+  config_load_win_pcts(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return empty_string();
+  }
+  const int doubler_index = game_get_player_on_turn_index(config->game);
+  const int player_index = is_answer ? 1 - doubler_index : doubler_index;
+  Game *game = config_get_cube_game(
+      config, player_index,
+      config_get_parg_value(config, ARG_TOKEN_CHOOSE_CUBE, 0), error_stack);
+  if (game == NULL) {
+    return empty_string();
+  }
+  Cube cube;
+  game_history_get_cube(history, &cube);
+  PlayChooserStrategy strategy;
+  config_fill_choose_strategy(config, player_index, &strategy);
+  PlayChooser *play_chooser = play_chooser_create(&strategy);
+  CubeDecision decision = {0};
+  const char *verdict = NULL;
+  if (is_answer) {
+    play_chooser_decide_accept(play_chooser, game, &cube, &decision,
+                               error_stack);
+    verdict = decision.is_yes ? "accept" : "decline";
+  } else {
+    play_chooser_decide_double(play_chooser, game, &cube, &decision,
+                               error_stack);
+    verdict = decision.is_yes ? "double" : "play";
+  }
+  play_chooser_destroy(play_chooser);
+  game_destroy(game);
+  if (!error_stack_is_empty(error_stack)) {
+    return empty_string();
+  }
+  return get_formatted_string("%s %.3f %.3f %.3f\n", verdict,
+                              decision.probability, decision.public_win_chance,
+                              decision.win_chance);
 }
 
 static char *config_answer_double(Config *config, const cube_offer_t answer,
@@ -17994,6 +18136,42 @@ static void config_load_board_display(Config *config, ErrorStack *error_stack) {
   }
 }
 
+// Loads one of the cube player options into the styles of the players from
+// first_player_index to last_player_index.
+static void config_load_cube_style(Config *config, const arg_token_t arg_token,
+                                   const int first_player_index,
+                                   const int last_player_index,
+                                   ErrorStack *error_stack) {
+  const char *style_str = config_get_parg_value(config, arg_token, 0);
+  if (style_str == NULL) {
+    return;
+  }
+  cube_style_t style = CUBE_STYLE_MIXED;
+  if (has_iprefix(style_str, CUBE_STYLE_NEVER_DOUBLES_STRING)) {
+    style = CUBE_STYLE_NEVER_DOUBLES;
+  } else if (!has_iprefix(style_str, CUBE_STYLE_MIXED_STRING)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_CUBE_PLAYER,
+        get_formatted_string("unrecognized cube player '%s'; it must be "
+                             "'" CUBE_STYLE_MIXED_STRING
+                             "' or '" CUBE_STYLE_NEVER_DOUBLES_STRING "'",
+                             style_str));
+    return;
+  }
+  for (int player_index = first_player_index; player_index <= last_player_index;
+       player_index++) {
+    config->cube_styles[player_index] = style;
+  }
+}
+
+// How the players play the cube: -cubeplayer sets both, and -cubeplayer1 and
+// -cubeplayer2 then set one.
+static void config_load_cube_styles(Config *config, ErrorStack *error_stack) {
+  config_load_cube_style(config, ARG_TOKEN_CUBE_PLAYER, 0, 1, error_stack);
+  config_load_cube_style(config, ARG_TOKEN_P1_CUBE_PLAYER, 0, 0, error_stack);
+  config_load_cube_style(config, ARG_TOKEN_P2_CUBE_PLAYER, 1, 1, error_stack);
+}
+
 // Loads the cube option, which a game that has yet to start takes at once.
 static void config_load_cube_limit(Config *config, ErrorStack *error_stack) {
   if (!config_get_parg_value(config, ARG_TOKEN_CUBE, 0)) {
@@ -18058,6 +18236,11 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   }
 
   config_load_cube_limit(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
+  config_load_cube_styles(config, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -19618,6 +19801,18 @@ char *str_api_challenge_decide(Config *config, ErrorStack *error_stack) {
   return config_challenge_decision_string(config);
 }
 
+void execute_choose_cube(Config *config, ErrorStack *error_stack) {
+  char *result = impl_choose_cube(config, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    thread_control_print(config->thread_control, result);
+  }
+  free(result);
+}
+
+char *str_api_choose_cube(Config *config, ErrorStack *error_stack) {
+  return impl_choose_cube(config, error_stack);
+}
+
 void execute_autoplay(Config *config, ErrorStack *error_stack) {
   impl_autoplay(config, error_stack);
 }
@@ -20686,6 +20881,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_CHOOSE, "choose", 1, 4, choose, generic, false);
   cmd(ARG_TOKEN_CHALLENGE_DECIDE, "decidechallenge", 1, 5, challenge_decide,
       generic, false);
+  cmd(ARG_TOKEN_CHOOSE_CUBE, "choosecube", 0, 1, choose_cube, generic, false);
   cmd(ARG_TOKEN_AUTOPLAY, "autoplay", 2, 2, autoplay, autoplay, false);
   cmd(ARG_TOKEN_CONVERT, "convert", 2, 5, convert, generic, false);
   cmd(ARG_TOKEN_CONTRIBUTE, "contribute", 0, 1, contribute, generic, false);
@@ -20709,6 +20905,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_BINGO_BONUS, "bb", 1, 1);
   arg(ARG_TOKEN_CHALLENGE_BONUS, "cb", 1, 1);
   arg(ARG_TOKEN_CUBE, "cube", 1, 1);
+  arg(ARG_TOKEN_CUBE_PLAYER, "cubeplayer", 1, 1);
+  arg(ARG_TOKEN_P1_CUBE_PLAYER, "cubeplayer1", 1, 1);
+  arg(ARG_TOKEN_P2_CUBE_PLAYER, "cubeplayer2", 1, 1);
   arg(ARG_TOKEN_GCG_SCORES, "gcgscores", 1, 1);
   arg(ARG_TOKEN_BOARD_LAYOUT, "bdn", 1, 1);
   arg(ARG_TOKEN_GAME_VARIANT, "var", 1, 1);
@@ -20980,6 +21179,8 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->bingo_bonus = DEFAULT_BINGO_BONUS;
   config->challenge_bonus = DEFAULT_CHALLENGE_BONUS;
   config->cube_limit = CUBE_LIMIT_OFF;
+  config->cube_styles[0] = CUBE_STYLE_MIXED;
+  config->cube_styles[1] = CUBE_STYLE_MIXED;
   config->gcg_scores = GCG_SCORES_RECORDED;
   config->num_plays = CONFIG_DEFAULT_NUM_PLAYS;
   config->max_num_display_plays = 15;
@@ -21267,6 +21468,11 @@ void config_destroy(Config *config) {
   free(config->settings_filename);
   free(config->data_paths);
   free(config);
+}
+
+static const char *get_cube_style_string(const cube_style_t style) {
+  return style == CUBE_STYLE_MIXED ? CUBE_STYLE_MIXED_STRING
+                                   : CUBE_STYLE_NEVER_DOUBLES_STRING;
 }
 
 void config_add_string_setting_to_string_builder(const Config *config,
@@ -21573,6 +21779,7 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_PEG_OUTCOMES:
     case ARG_TOKEN_CHOOSE:
     case ARG_TOKEN_CHALLENGE_DECIDE:
+    case ARG_TOKEN_CHOOSE_CUBE:
     case ARG_TOKEN_AUTOPLAY:
     case ARG_TOKEN_CONTRIBUTE:
     case ARG_TOKEN_CONVERT:
@@ -21638,6 +21845,22 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_CUBE:
       config_add_int_setting_to_string_builder(config, sb, arg_token,
                                                config->cube_limit);
+      break;
+    case ARG_TOKEN_CUBE_PLAYER:
+      // One word for both, or none where they differ.
+      if (config->cube_styles[0] == config->cube_styles[1]) {
+        config_add_string_setting_to_string_builder(
+            config, sb, arg_token,
+            get_cube_style_string(config->cube_styles[0]));
+      }
+      break;
+    case ARG_TOKEN_P1_CUBE_PLAYER:
+      config_add_string_setting_to_string_builder(
+          config, sb, arg_token, get_cube_style_string(config->cube_styles[0]));
+      break;
+    case ARG_TOKEN_P2_CUBE_PLAYER:
+      config_add_string_setting_to_string_builder(
+          config, sb, arg_token, get_cube_style_string(config->cube_styles[1]));
       break;
     case ARG_TOKEN_GCG_SCORES:
       config_add_string_setting_to_string_builder(

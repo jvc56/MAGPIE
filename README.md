@@ -634,6 +634,31 @@ winner of a game gets as many points as the cube shows, and a tie is worth
 none. Exported GCG files record the cube in descriptions and notes that begin
 with `cube:`, which other programs show as ordinary text.
 
+MAGPIE can play the cube too. `choosecube` says what it would do for the player
+on turn, or for the other player if a double is waiting for an answer. Give it
+that player's rack if the game doesn't have it. Here the player on turn is 66
+points ahead early in the game, with a bad rack:
+
+```
+magpie> choosecube IIUUVWW
+double 0.963 0.781 0.672
+```
+
+After the decision come how often it doubles (or accepts) in such a position, the
+doubler's chance of winning as both players can work it out from the score and the
+tiles left, and that chance to someone who also sees the deciding player's rack.
+MAGPIE decides partly by chance, and sometimes doubles with a bad rack, so that a
+double doesn't give its rack away.
+
+With `-cube`, `autoplay games` plays its games with the cube, and adds points per
+game, doubles and final stakes to the results. `-cubeplayer never` makes both
+players never double, and `-cubeplayer1` and `-cubeplayer2` set one of them, to
+measure what doubling is worth. The strategy was trained on static CSW24 games
+on the standard board. It estimates the chance of winning from the score, the
+tiles left and the best static play, also for a player who simulates to choose
+plays. Only with the bag empty does a player who solves endgames solve this one
+to decide.
+
 ### Analyzing a whole game
 
 `analyze` (`an`) evaluates every turn of a game and writes the results to

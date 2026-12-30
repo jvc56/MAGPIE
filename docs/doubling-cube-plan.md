@@ -4,7 +4,7 @@ An optional way to play: games with a backgammon doubling cube, scored as plus
 or minus the cube's value. Players will know something of how good their
 opponent is, will bluff, and will expect to be bluffed.
 
-Step 1 below is done. Nothing after it is built.
+Steps 1 and 2 below are done. Nothing after them is built.
 
 ## Rules
 
@@ -60,12 +60,7 @@ can decide whether to accept it.
 ## Steps
 
 1. **Rules and records.** Done; see below.
-2. **A basic computer player.** `PlayChooser` decides whether to double and
-   whether to accept, as it decides challenges with
-   `play_chooser_decide_challenge`. Accepting needs a value for a position where
-   the *opponent* moves next with an unknown rack, which is new. Start with
-   thresholds on the winning chance, then a table of cube values by lead, tiles
-   left and holder, computed backwards from the end of the game.
+2. **A basic computer player.** Done; see below.
 3. **Testing.** Replay different cube strategies over the same recorded games:
    most cube decisions don't change the moves, so this compares strategies with
    far fewer games than playing each match out.
@@ -108,3 +103,29 @@ can decide whether to accept it.
   notes.
 - `-cube <limit>`, `double`, `accept` and `decline`, and a line about the cube
   under the board. With the option off, nothing changes.
+
+## Step 2
+
+- `src/ent/cube_strategy.{h,c}`: a mixed strategy. The doubler's chance of
+  winning comes from the lead and the tiles in the bag, which both players see.
+  The player who decides adds their own rack: the score and leave of their best
+  static play, a bingo, and blanks. Tables then give how often to double, and to
+  accept, for those two chances. They were trained by self-play over recorded
+  games, so that an opponent who knows the strategy gains little; see
+  `notes/doubling_cube`.
+- `src/impl/cube_player.{h,c}`: decides from a game and a cube. With the bag
+  empty it plays out the best static plays, doubles a won game, and accepts
+  unless it is lost. The style `never` doesn't double.
+- `PlayChooser` decides with `play_chooser_decide_double` and
+  `play_chooser_decide_accept`. A strategy that solves endgames solves this one
+  once the bag is empty, on the player's clock.
+- `autoplay games` plays with a cube, scores by points, and refuses to train from
+  such games. `choosecube` gives the decision for the game that is loaded.
+
+What it doesn't do:
+
+- Use a simulation's estimate of winning. The strategy would have to be trained
+  again for it, since a sharper estimate says more about the rack.
+- Remember the opponent's earlier doubles, or the turns on which they didn't.
+- Take the stake or the cube into account when it chooses plays.
+- Weigh the limit: near it, a double gives up less than the strategy thinks.
