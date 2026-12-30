@@ -593,6 +593,12 @@ zetten standaard in die volgorde.
 - **Sorteer de zetten op** (Instellingen ▸ Simulatie) toont ze in plaats
   daarvan op winkans of waarde. Klik op een kolomkop om op die kolom te
   sorteren.
+- **#** nummert de zetten in de getoonde volgorde.
+- **Zelfde als 13C OoN, 1 punt minder** in plaats van de resultaten van een zet:
+  die andere zet legt dezelfde letters op dezelfde vakjes en houdt dezelfde rest
+  over, dus deze kan niet meer waard zijn. De simulatie laat hem na een paar
+  iteraties afvallen, en hij blijft bij elke sortering achteraan. Klik op de
+  opmerking om naar de andere zet te gaan.
 - **Gecombineerde waarde: gewicht winkans, gewicht puntenverschil en
   schaal puntenverschil** (Instellingen ▸ Simulatie) bepalen het mengsel.
   Een gewicht puntenverschil van 0 rangschikt alleen op winkans; de schaal
@@ -615,7 +621,9 @@ zetten standaard in die volgorde.
   stopt.
 - **min.:** hoeveel iteraties elke zet minstens krijgt voordat de simulatie
   hem kan laten afvallen.
-- **Methode:** hoe de simulatie werkt: MC, LAMC of RLAMC. Zie
+- **Begin/midden** en **Laat:** hoe de simulatie werkt, MC, LAMC of RLAMC, vóór
+  de late fase en erin. Verschillen ze, dan zegt **laat: max.** wanneer de late
+  fase begint. Zie
   [Simulatiemethodes](#simulatiemethodes-mc-lamc-en-rlamc).
 
 **Meer**
@@ -642,8 +650,9 @@ zetten standaard in die volgorde.
 
 ### Simulatiemethodes: MC, LAMC en RLAMC
 
-**Methode**, onder de tabel van het tabblad Sim (en Instellingen ▸ Simulatie ▸
-Simulatiemethode), kiest hoe een simulatie werkt:
+**Begin/midden** en **Laat**, onder de tabel van het tabblad Sim (en
+Instellingen ▸ Simulatie ▸ Simulatiemethode), kiezen hoe een simulatie in elk
+deel van de partij werkt:
 
 - **MC** (Monte Carlo) is de standaardsimulatie. Die simuleert de beste zetten
   op statische waarde, en in de rollouts legt elke speler gewoon de beste zet
@@ -663,9 +672,9 @@ RLAMC is een nieuwe, experimentele functie met veel invoerwaarden, waarvan de
 standaardwaarden zo zijn afgesteld dat ze over allerlei posities de beste
 prestaties proberen te geven.
 
-- **RLAMC alleen laat in de partij:** de laatste twee keuzes, **MC, RLAMC** en
-  **LAMC, RLAMC**, simuleren met MC of LAMC tot het zakje zo weinig letters
-  heeft als je instelt, en vanaf dan met RLAMC.
+- **Begin/midden van de partij** en **Laat in de partij** hebben elk een methode (eerst
+  allebei MC). De late fase begint zodra het zakje niet meer letters bevat dan
+  **Laat in de partij: max. letters in het zakje**. Daar helpt RLAMC het meest.
 - **Tijd:** RLAMC heeft meer tijd nodig dan de andere om tot een stabiel
   resultaat te komen: geef het in het tabblad Sim een limiet van een paar
   minuten, of geen. Analyseer partij heeft er een eigen, langere tijdslimiet

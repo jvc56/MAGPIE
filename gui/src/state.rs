@@ -326,6 +326,10 @@ pub struct Choice {
     #[serde(default)]
     pub utility_error: Option<f64>,
     pub rollouts: u64,
+    /// The `ucgi` of the play that made this one not worth simming, being
+    /// worth at least as much whatever happens (`SimPlay::dominated_by`).
+    #[serde(default)]
+    pub dominated_by: Option<String>,
     /// A finished analysis's gap from the best play by plain static equity
     /// (no PAT or dynamic leaves), in points, which marks a play that sims
     /// or solves best though it looked worse.
@@ -1117,8 +1121,8 @@ pub struct Settings {
     pub sim_lamc: bool,
     #[serde(skip_serializing)]
     pub sim_rlamc: bool,
-    /// The method of the user's own sims: Monte Carlo, LAMC or RLAMC, or
-    /// RLAMC only with `sim_rlamc_bag` tiles in the bag or fewer.
+    /// The methods of the user's own sims: the late game's with
+    /// `sim_rlamc_bag` tiles in the bag or fewer, and the one before.
     #[serde(alias = "simRlamcWhen")]
     pub sim_method: SimPlan,
     pub sim_rlamc_bag: u32,
@@ -1229,7 +1233,7 @@ impl Default for TurnSearch {
     fn default() -> Self {
         TurnSearch {
             sim_seconds: 10,
-            method: SimPlan::Mc,
+            method: SimPlan::MC,
             rlamc_bag: 14,
             rlamc_seconds: 60,
             peg_max_bag: 2,
@@ -1256,9 +1260,9 @@ impl TurnSearch {
     /// from the method, as it chooses between MC and LAMC itself.
     pub fn set_late(&mut self, late: bool) {
         self.method = if late {
-            SimPlan::McThenRlamc
+            SimPlan::MC_THEN_RLAMC
         } else {
-            SimPlan::Mc
+            SimPlan::MC
         };
     }
 
@@ -1439,7 +1443,7 @@ impl Settings {
             }
             // RLAMC on for sims was a switch: on, it is on always.
             if self.sim_rlamc {
-                self.sim_method = SimPlan::Rlamc;
+                self.sim_method = SimPlan::RLAMC;
             }
         }
         // The heat map shows by default, Analyze game's sims' too, and
@@ -1468,7 +1472,7 @@ impl Settings {
                 self.review_seconds = 15;
             }
             if self.analysis_rlamc_bag == 14 {
-                self.analysis_method = SimPlan::McThenRlamc;
+                self.analysis_method = SimPlan::MC_THEN_RLAMC;
                 self.analysis_rlamc_bag = 11;
             }
         }
@@ -1504,7 +1508,7 @@ impl Settings {
         }
         // MAGPIE's own search lost its choice of a sim method: RLAMC in
         // every sim is a switch now.
-        if self.version < 23 && self.magpie_search.method == SimPlan::Rlamc {
+        if self.version < 23 && self.magpie_search.method == SimPlan::RLAMC {
             self.magpie_search.set_late(true);
             if self.magpie_own_search {
                 self.magpie_rlamc = AutoSwitch::On;
@@ -1736,7 +1740,7 @@ impl Default for Settings {
             analysis_endgame_seconds: 300,
             analysis_peg_max_bag: 2,
             analysis_endgame_spread: true,
-            analysis_method: SimPlan::McThenRlamc,
+            analysis_method: SimPlan::MC_THEN_RLAMC,
             analysis_rlamc_bag: 11,
             analysis_sized: true,
             analysis_reuse_sim: true,
@@ -1849,7 +1853,7 @@ impl Default for Settings {
             plies_on_click: false,
             sim_to_iterations: DEFAULT_SIM_TO,
             sim_rlamc: false,
-            sim_method: SimPlan::Mc,
+            sim_method: SimPlan::MC,
             sim_rlamc_bag: 14,
             rlamc_depth: 1,
             rlamc_levels: [RlamcLevel::default(); RLAMC_LEVELS],
@@ -1891,6 +1895,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             utility: play.utility,
             utility_error: play.utility_error,
             rollouts: play.rollouts,
+            dominated_by: play.dominated_by.clone(),
             plain_gap: play.plain_static_gap,
             plies: play.plies.clone(),
             endgame: None,
@@ -1908,6 +1913,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
             utility_error: None,
             equity_error: None,
             rollouts: 0,
+            dominated_by: None,
             plain_gap: play.plain_static_gap,
             plies: Vec::new(),
             endgame: None,
@@ -1945,6 +1951,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
                         utility_error: None,
                         equity_error: None,
                         rollouts: 0,
+                        dominated_by: None,
                         plain_gap: line.plain_static_gap,
                         plies: Vec::new(),
                         endgame: Some(EndgameChoice::from_line(line)),
@@ -1967,6 +1974,7 @@ pub fn snapshot_choices(snapshot: &AnalysisSnapshot) -> Vec<Choice> {
                         utility_error: None,
                         equity_error: None,
                         rollouts: 0,
+                        dominated_by: None,
                         plain_gap: line.plain_static_gap,
                         plies: Vec::new(),
                         endgame: Some(EndgameChoice::from_line(line)),
@@ -2368,7 +2376,7 @@ impl Settings {
             self.analysis_search()
         };
         if self.magpie_rlamc == AutoSwitch::On {
-            search.method = SimPlan::Rlamc;
+            search.method = SimPlan::RLAMC;
         }
         search
     }
@@ -3743,6 +3751,7 @@ impl AppState {
                             utility_error: None,
                             equity_error: None,
                             rollouts: 0,
+                            dominated_by: None,
                             plain_gap: None,
                             plies: Vec::new(),
                             endgame: None,
@@ -4495,6 +4504,7 @@ impl AppState {
                 utility_error: None,
                 equity_error: None,
                 rollouts: 0,
+                dominated_by: None,
                 plain_gap: None,
                 plies: Vec::new(),
                 endgame: None,
@@ -5301,7 +5311,7 @@ mod tests {
             plies: 9,
             magpie_own_search: true,
             magpie_search: TurnSearch {
-                method: SimPlan::McThenRlamc,
+                method: SimPlan::MC_THEN_RLAMC,
                 rlamc_bag: 11,
                 ..TurnSearch::default()
             },
@@ -5346,10 +5356,10 @@ mod tests {
             magpie_own_search: true,
             ..Settings::default()
         };
-        settings.magpie_search.method = SimPlan::Rlamc;
+        settings.magpie_search.method = SimPlan::RLAMC;
         let before = settings.magpie_turn_search();
         let settings = settings.upgraded();
-        assert_eq!(settings.magpie_search.method, SimPlan::McThenRlamc);
+        assert_eq!(settings.magpie_search.method, SimPlan::MC_THEN_RLAMC);
         assert_eq!(settings.magpie_rlamc, AutoSwitch::On);
         assert_eq!(settings.magpie_turn_search(), before);
     }
@@ -5922,7 +5932,7 @@ mod tests {
         assert_eq!(late.options.get("lamc").map(String::as_str), Some("true"));
         // Its own settings, once chosen.
         settings.magpie_own_search = true;
-        settings.magpie_search.method = SimPlan::Mc;
+        settings.magpie_search.method = SimPlan::MC;
         settings.magpie_search.peg_max_bag = 0;
         let own = settings.magpie_turn_search();
         assert_eq!(own.kind(2), AnalysisKind::Sim);
@@ -5938,20 +5948,20 @@ mod tests {
         };
         let on_off = |lamc: bool, rlamc: bool| (lamc.to_string(), rlamc.to_string());
         assert_eq!(sent(&settings, Some(5)), on_off(false, false));
-        settings.sim_method = SimPlan::Lamc;
+        settings.sim_method = SimPlan::throughout(SimMethod::Lamc);
         assert_eq!(sent(&settings, Some(5)), on_off(true, false));
-        settings.sim_method = SimPlan::Rlamc;
+        settings.sim_method = SimPlan::RLAMC;
         assert_eq!(sent(&settings, None), on_off(true, true));
         // Plays named are simmed as they are: no search for others.
         let named = settings.for_sim(None).sim_plays_options();
         assert_eq!(named["lamc"], "false");
         assert_eq!(named["rlamc"], "true");
         settings.sim_rlamc_bag = 14;
-        settings.sim_method = SimPlan::McThenRlamc;
+        settings.sim_method = SimPlan::MC_THEN_RLAMC;
         assert_eq!(sent(&settings, Some(14)), on_off(true, true));
         assert_eq!(sent(&settings, Some(15)), on_off(false, false));
         assert_eq!(sent(&settings, None), on_off(false, false));
-        settings.sim_method = SimPlan::LamcThenRlamc;
+        settings.sim_method = SimPlan::MC_THEN_RLAMC.with_lamc();
         assert_eq!(sent(&settings, Some(15)), on_off(true, false));
         // What each sim uses isn't saved, only the choice.
         let saved = serde_json::to_string(&settings.for_sim(Some(5))).unwrap();
@@ -5972,21 +5982,25 @@ mod tests {
         };
         // RLAMC when it was a switch: on, it is on always.
         let switch = methods(r#"{"version": 14, "simRlamc": true}"#);
-        assert_eq!(switch.0, SimPlan::Rlamc);
+        assert_eq!(switch.0, SimPlan::RLAMC);
         // Then off, late in the game or always, with LAMC every sim's.
         let plain = r#"{"version": 21, "simRlamcWhen": "late", "analysisRlamc": "always", "magpieSearch": {"rlamc": "off"}}"#;
         assert_eq!(
             methods(plain),
-            (SimPlan::McThenRlamc, SimPlan::Rlamc, SimPlan::Mc)
+            (SimPlan::MC_THEN_RLAMC, SimPlan::RLAMC, SimPlan::MC)
         );
         let lamc = plain.replace("21,", "21, \"simLamc\": true,");
         assert_eq!(
             methods(&lamc),
-            (SimPlan::LamcThenRlamc, SimPlan::Rlamc, SimPlan::Lamc)
+            (
+                SimPlan::MC_THEN_RLAMC.with_lamc(),
+                SimPlan::RLAMC,
+                SimPlan::throughout(SimMethod::Lamc)
+            )
         );
         assert_eq!(
             methods(r#"{"version": 21}"#),
-            (SimPlan::Mc, SimPlan::McThenRlamc, SimPlan::Mc)
+            (SimPlan::MC, SimPlan::MC_THEN_RLAMC, SimPlan::MC)
         );
     }
 

@@ -598,6 +598,12 @@ la taula llista les jugades en aquest ordre.
 - **Ordena les jugades per** (Configuració ▸ Simulació) les llista per %
   de victòria o per valoració. Fer clic a la capçalera d'una columna
   ordena per aquella columna.
+- **#** numera les jugades en l'ordre mostrat.
+- **Igual que 13C OoN, 1 punt menys**, en lloc dels resultats d'una jugada:
+  l'altra jugada posa les mateixes lletres a les mateixes caselles i deixa les
+  mateixes fitxes al faristol, o sigui que aquesta no pot valer més. La
+  simulació la descarta després d'unes quantes iteracions, i es queda al final
+  sigui quin sigui l'ordre. Fes clic a la nota per anar a l'altra jugada.
 - **Utilitat combinada: pes del % de victòria, pes de la diferència i
   escala de la diferència** (Configuració ▸ Simulació) defineixen la
   barreja. Un pes de la diferència de 0 ordena només pel % de victòria;
@@ -621,7 +627,9 @@ la taula llista les jugades en aquest ordre.
   l'atures.
 - **mín.:** el mínim d'iteracions que té cada jugada abans que la simulació la
   pugui descartar.
-- **Mètode:** com funciona la simulació: MC, LAMC o RLAMC. Consulta [Mètodes
+- **Inici/mig** i **Final:** com funciona la simulació, MC, LAMC o RLAMC, abans
+  del final de partida i durant aquest. Quan són diferents, **final: màx.** diu
+  quan comença el final de partida. Consulta [Mètodes
   de simulació](#mètodes-de-simulació-mc-lamc-i-rlamc).
 
 **Més**
@@ -648,8 +656,9 @@ la taula llista les jugades en aquest ordre.
 
 ### Mètodes de simulació: MC, LAMC i RLAMC
 
-**Mètode**, sota la taula de la pestanya Simulació (i Configuració ▸
-Simulació ▸ Mètode de simulació), tria com funciona una simulació:
+**Inici/mig** i **Final**, sota la taula de la pestanya Simulació (i
+Configuració ▸ Simulació ▸ Mètode de simulació), trien com funciona una
+simulació a cada part de la partida:
 
 - **MC** (Monte Carlo) és la simulació estàndard, i la que hi ha per defecte.
   Simula les millors jugades per valoració estàtica, i a les seves partides
@@ -672,9 +681,9 @@ RLAMC és una funció nova i experimental amb molts paràmetres, els valors per
 defecte dels quals estan ajustats per intentar donar el millor rendiment en
 una varietat de posicions.
 
-- **RLAMC només cap al final de la partida:** les dues últimes opcions, **MC,
-  RLAMC** i **LAMC, RLAMC**, simulen amb MC o LAMC fins que el sac té tan
-  poques fitxes com indiquis, i amb RLAMC a partir d'aleshores.
+- **Inici/mig de partida** i **Final de partida** tenen cadascun el seu mètode
+  (d'entrada MC tots dos). El final de partida comença quan al sac no hi ha més
+  fitxes que **Final de partida: màx. de fitxes al sac**. És on RLAMC ajuda més.
 - **Temps:** RLAMC necessita més temps que els altres per estabilitzar-se: a la
   pestanya Simulació, dona-li un límit d'uns quants minuts, o cap. L'anàlisi de
   la partida té per a ell un límit de temps propi més llarg.

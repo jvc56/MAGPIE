@@ -33,6 +33,7 @@ fn threat_choice(index: usize, mv: Move) -> Choice {
         utility_error: None,
         equity_error: None,
         rollouts: 0,
+        dominated_by: None,
         plain_gap: None,
         plies: Vec::new(),
         endgame: None,

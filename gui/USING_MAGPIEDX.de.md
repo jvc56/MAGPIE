@@ -605,6 +605,12 @@ Reihenfolge.
 - **Züge ordnen nach** (Einstellungen ▸ Simulation) listet sie stattdessen
   nach Gewinnchance oder Equity. Ein Klick auf eine Spaltenüberschrift
   sortiert nach dieser Spalte.
+- **#** nummeriert die Züge in der gezeigten Reihenfolge.
+- **Wie 13C OoN, 1 Punkt weniger** anstelle der Ergebnisse eines Zugs: Der
+  andere Zug legt dieselben Buchstaben auf dieselben Felder und behält
+  denselben Rest, also kann dieser nicht mehr wert sein. Die Simulation
+  verwirft ihn nach wenigen Iterationen, und er bleibt bei jeder Sortierung
+  hinten. Ein Klick auf den Hinweis führt zum anderen Zug.
 - **Gesamtnutzen: Gewicht der Gewinnchance, Gewicht der Differenz und Skala
   der Differenz** (Einstellungen ▸ Simulation) legen die Mischung fest. Ein
   Gewicht der Differenz von 0 ordnet nur nach Gewinnchance; die Skala der
@@ -627,7 +633,9 @@ Reihenfolge.
   sie stoppst.
 - **min.:** wie viele Iterationen jeder Zug mindestens bekommt, bevor die
   Simulation ihn verwerfen kann.
-- **Methode:** wie die Simulation arbeitet: MC, LAMC oder RLAMC. Siehe
+- **Früh/Mitte** und **Spät:** wie die Simulation arbeitet, MC, LAMC oder RLAMC,
+  vor der Spätphase und in ihr. Sind sie verschieden, sagt **spät: max.**, wann
+  die Spätphase beginnt. Siehe
   [Sim-Methoden](#sim-methoden-mc-lamc-und-rlamc).
 
 **Mehr**
@@ -653,8 +661,9 @@ Reihenfolge.
 
 ### Sim-Methoden: MC, LAMC und RLAMC
 
-**Methode** unter der Tabelle des Tabs Sim (und Einstellungen ▸ Simulation ▸
-Sim-Methode) wählt, wie eine Simulation arbeitet:
+**Früh/Mitte** und **Spät** unter der Tabelle des Tabs Sim (und Einstellungen ▸
+Simulation ▸ Sim-Methode) wählen, wie eine Simulation in jeder Phase der Partie
+arbeitet:
 
 - **MC** (Monte Carlo) ist die normale Simulation und der Standard. Sie
   simuliert die besten Züge nach statischer Equity, und in ihren Rollouts legt
@@ -675,9 +684,9 @@ RLAMC ist eine neue, experimentelle Funktion mit vielen Parametern, deren
 Standardwerte so abgestimmt sind, dass sie über viele verschiedene Stellungen
 hinweg möglichst gute Ergebnisse liefern.
 
-- **RLAMC nur spät in der Partie:** Die letzten beiden Möglichkeiten, **MC,
-  RLAMC** und **LAMC, RLAMC**, simulieren mit MC oder LAMC, bis das Säckchen
-  höchstens so viele Steine hat, wie du einstellst, und ab dann mit RLAMC.
+- **Früh-/Mittelphase** und **Spätphase** haben je eine Methode (anfangs beide
+  MC). Die Spätphase beginnt, sobald höchstens so viele Steine im Säckchen sind
+  wie unter **Spätphase: max. Steine im Säckchen**. Dort hilft RLAMC am meisten.
 - **Zeit:** RLAMC braucht mehr Zeit als die anderen, um sich einzupendeln: Gib
   ihm im Tab Sim ein Limit von einigen Minuten oder keines. „Partie analysieren“
   hat dafür ein eigenes, längeres Zeitlimit.

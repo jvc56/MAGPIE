@@ -174,7 +174,9 @@
 //   {event: "resumed", id, kind, ...results}: after a reported pause ends
 //   {event: "finished", id, kind, stopped, valid, error?, ...results}
 //   A sim's results: iterations, seconds, plays: [move fields, winPct,
-//   winPctError, simEquity, simEquityError, rollouts]. An endgame's: depth,
+//   winPctError, simEquity, simEquityError, rollouts, dominatedBy (the ucgi
+//   of another play that is worth at least as much whatever happens, so that
+//   this one was hardly simmed)]. An endgame's: depth,
 //   seconds (the search's), elapsed (the analysis's, which goes on while the
 //   lines after the best are solved), status, lines: [{value, exact, depth
 //   (the search depth that valued it), provisional (true while the search

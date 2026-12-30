@@ -7,7 +7,7 @@ use crate::components::dialogs::{
     challenge_rule_note, focus_after_dialog, BoardLayoutSelect, ChallengeRuleSelect,
 };
 use crate::components::settings::NumberInput;
-use crate::game_analysis::SimPlan;
+use crate::game_analysis::SimMethod;
 use crate::play::{Seat, CHOOSER_PEG_MAX_BAG, MIN_CLOCK_MINUTES};
 use crate::state::{AppState, AutoSwitch, TurnSearch};
 use dioxus::prelude::*;
@@ -359,7 +359,7 @@ fn SearchFields() -> Element {
                             value: search.rlamc_bag as f64,
                             min: 0.0,
                             max: 100.0,
-                            disabled: !search.method.turns_late(),
+                            disabled: !search.method.changes(),
                             onchange: move |tiles: f64| settings.write().magpie_search.rlamc_bag = tiles as u32,
                         }
                         // i18n: after the box in "Longer sims with [11] tiles or fewer in the bag".
@@ -445,27 +445,41 @@ fn search_note(search: &TurnSearch, timed: bool, switch: AutoSwitch) -> String {
         return tr!("Its time for each move comes from its clock.").to_string();
     }
     let rlamc = search.rlamc_seconds.max(1);
-    let sim = match search.method {
-        SimPlan::Rlamc if switch == AutoSwitch::Off => tr!("{seconds} s a sim", seconds = rlamc),
-        // i18n: The first seconds are most sims', {late} those of a sim with {n} tiles or fewer in the bag.
-        plan if plan.turns_late() && switch == AutoSwitch::Off => trn!(
-            "{seconds} s a sim ({late} s at {n} tile or fewer in the bag)",
-            "{seconds} s a sim ({late} s at {n} tiles or fewer in the bag)",
-            search.rlamc_bag,
-            seconds = search.sim_seconds.max(1),
-            late = rlamc
-        ),
+    let plain = search.sim_seconds.max(1);
+    let is_rlamc = |method: SimMethod| method == SimMethod::Rlamc;
+    let said = switch != AutoSwitch::Off;
+    let sim = match (is_rlamc(search.method.early), is_rlamc(search.method.late)) {
+        (false, false) => tr!("{seconds} s a sim", seconds = plain),
         // i18n: s: seconds.
-        SimPlan::Rlamc => tr!("{seconds} s a sim, with RLAMC", seconds = rlamc),
+        (true, true) if said => tr!("{seconds} s a sim, with RLAMC", seconds = rlamc),
+        (true, true) => tr!("{seconds} s a sim", seconds = rlamc),
         // i18n: The first seconds are most sims', {rlamc} those of a sim with {n} tiles or fewer in the bag.
-        plan if plan.turns_late() => trn!(
+        (false, true) if said => trn!(
             "{seconds} s a sim ({rlamc} s, with RLAMC, at {n} tile or fewer in the bag)",
             "{seconds} s a sim ({rlamc} s, with RLAMC, at {n} tiles or fewer in the bag)",
             search.rlamc_bag,
-            seconds = search.sim_seconds.max(1),
+            seconds = plain,
             rlamc
         ),
-        _ => tr!("{seconds} s a sim", seconds = search.sim_seconds.max(1)),
+        // i18n: The first seconds are most sims', which use RLAMC; {late} those of a sim with {n} tiles or fewer in the bag, which don't.
+        (true, false) if said => trn!(
+            "{seconds} s a sim, with RLAMC ({late} s, without it, at {n} tile or fewer in the bag)",
+            "{seconds} s a sim, with RLAMC ({late} s, without it, at {n} tiles or fewer in the bag)",
+            search.rlamc_bag,
+            seconds = rlamc,
+            late = plain
+        ),
+        (early, _) => {
+            let (seconds, late) = if early { (rlamc, plain) } else { (plain, rlamc) };
+            // i18n: The first seconds are most sims', {late} those of a sim with {n} tiles or fewer in the bag.
+            trn!(
+                "{seconds} s a sim ({late} s at {n} tile or fewer in the bag)",
+                "{seconds} s a sim ({late} s at {n} tiles or fewer in the bag)",
+                search.rlamc_bag,
+                seconds,
+                late
+            )
+        }
     };
     let endgame = match search.endgame_seconds {
         0 => tr!("no limit on an endgame").to_string(),
@@ -483,12 +497,13 @@ fn search_note(search: &TurnSearch, timed: bool, switch: AutoSwitch) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_analysis::SimPlan;
 
     #[test]
     fn the_note_says_how_magpie_plays() {
         let mut search = TurnSearch {
             sim_seconds: 15,
-            method: SimPlan::McThenRlamc,
+            method: SimPlan::MC_THEN_RLAMC,
             rlamc_bag: 11,
             rlamc_seconds: 180,
             peg_seconds: 600,
@@ -508,13 +523,16 @@ mod tests {
             search_note(&search, true, AutoSwitch::Auto),
             "Its time for each move comes from its clock."
         );
-        search.method = SimPlan::Rlamc;
+        search.method = SimPlan::RLAMC;
         search.endgame_seconds = 0;
         assert_eq!(
             search_note(&search, false, AutoSwitch::Auto),
             "180 s a sim, with RLAMC, up to 600 s a pre-endgame and no limit on an endgame."
         );
-        search.method = SimPlan::Lamc;
+        search.method.late = SimMethod::Mc;
+        assert!(search_note(&search, false, AutoSwitch::Auto)
+            .starts_with("180 s a sim, with RLAMC (15 s, without it, at 11 tiles or fewer"));
+        search.method = SimPlan::throughout(SimMethod::Lamc);
         assert!(search_note(&search, false, AutoSwitch::Auto).starts_with("15 s a sim, "));
     }
 }

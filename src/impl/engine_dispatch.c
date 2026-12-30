@@ -1089,6 +1089,16 @@ static void write_sim_plays(StringBuilder *sb, const Config *config,
       json_write_int_field(sb, "rollouts",
                            (int64_t)simmed_play_get_num_rollouts(play),
                            &play_first);
+      const SimmedPlay *dominating_play =
+          sim_results_get_dominating_play(sim_results, play);
+      if (dominating_play) {
+        StringBuilder *ucgi = string_builder_create();
+        string_builder_add_ucgi_move(
+            ucgi, simmed_play_get_move(dominating_play), board, ld);
+        json_write_string_field(sb, "dominatedBy", string_builder_peek(ucgi),
+                                &play_first);
+        string_builder_destroy(ucgi);
+      }
       if (plain_moves) {
         json_write_double_field(
             sb, "plainStaticGap",

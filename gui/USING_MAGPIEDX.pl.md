@@ -568,6 +568,12 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 - **Sortuj ruchy według** (Ustawienia ▸ Symulacja) wyświetla je zamiast
   tego według szansy na wygraną lub oceny. Kliknięcie nagłówka kolumny
   sortuje według tej kolumny.
+- **#** numeruje ruchy w pokazanej kolejności.
+- **To samo co 13C OoN, 1 punkt mniej** zamiast wyników ruchu: tamten ruch
+  kładzie te same litery na tych samych polach i zostawia te same płytki, więc
+  ten nie może być wart więcej. Symulacja odrzuca go po kilku iteracjach, a on
+  zostaje na końcu przy każdym sortowaniu. Kliknij uwagę, aby przejść do
+  tamtego ruchu.
 - **Użyteczność łączna: waga szansy na wygraną, waga różnicy punktów i
   skala różnicy punktów** (Ustawienia ▸ Symulacja) ustalają proporcje.
   Waga różnicy punktów równa 0 szereguje tylko według szansy na wygraną;
@@ -590,7 +596,9 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
   zatrzymasz.
 - **min.:** ile co najmniej iteracji dostaje każdy ruch, zanim symulacja może
   go odrzucić.
-- **Metoda:** jak działa symulacja: MC, LAMC lub RLAMC. Zobacz [Metody
+- **Wcześnie/środek** i **Późno:** jak działa symulacja, MC, LAMC lub RLAMC,
+  przed późną fazą i w niej. Gdy się różnią, **późno: maks.** mówi, kiedy zaczyna
+  się późna faza. Zobacz [Metody
   symulacji](#metody-symulacji-mc-lamc-i-rlamc).
 
 **Więcej**
@@ -616,8 +624,9 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 
 ### Metody symulacji: MC, LAMC i RLAMC
 
-**Metoda** pod tabelą na karcie Symulacja (oraz Ustawienia ▸ Symulacja ▸
-Metoda symulacji) wybiera, jak działa symulacja:
+**Wcześnie/środek** i **Późno** pod tabelą na karcie Symulacja (oraz
+Ustawienia ▸ Symulacja ▸ Metoda symulacji) wybierają, jak działa symulacja
+w każdej fazie partii:
 
 - **MC** (Monte Carlo) to zwykła symulacja, używana domyślnie. Symuluje
   najlepsze ruchy według oceny statycznej, a w jej rozegraniach każdy gracz po
@@ -638,9 +647,9 @@ RLAMC to nowa, eksperymentalna funkcja z wieloma parametrami, których wartości
 domyślne dobrano tak, aby dawały jak najlepsze wyniki w różnorodnych
 pozycjach.
 
-- **RLAMC tylko pod koniec partii:** dwie ostatnie możliwości, **MC, RLAMC** i
-  **LAMC, RLAMC**, symulują metodą MC lub LAMC, dopóki w worku nie zostanie
-  najwyżej tyle płytek, ile ustawisz, a od tej chwili metodą RLAMC.
+- **Wczesna/środkowa faza partii** i **Późna faza partii** mają osobne metody
+  (początkowo obie MC). Późna faza zaczyna się, gdy w worku jest nie więcej
+  płytek niż **Późna faza partii: maks. płytek w worku**. Tam RLAMC pomaga najbardziej.
 - **Czas:** RLAMC potrzebuje więcej czasu niż pozostałe, aby wyniki się
   ustabilizowały: na karcie Symulacja daj mu limit kilku minut albo żaden.
   „Analizuj partię” ma dla niego własny, dłuższy limit czasu.

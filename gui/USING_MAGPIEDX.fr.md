@@ -585,6 +585,12 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 - **Trier les coups par** (Paramètres ▸ Simulation) les liste plutôt par % de
   victoire ou par équité. Cliquer sur l'en-tête d'une colonne trie selon cette
   colonne.
+- **#** numérote les coups dans l'ordre affiché.
+- **Identique à 13C OoN, 1 point de moins**, à la place des résultats d'un
+  coup : cet autre coup pose les mêmes lettres sur les mêmes cases et garde le
+  même reliquat, donc celui-ci ne peut pas valoir plus. La simulation l'écarte
+  après quelques itérations, et il reste en dernier quel que soit le tri.
+  Cliquez sur la note pour aller à l'autre coup.
 - **Utilité combinée : poids du % de victoire, poids de l'écart et échelle de
   l'écart** (Paramètres ▸ Simulation) règlent le mélange. Un poids de l'écart de 0
   classe selon le seul % de victoire ; l'échelle de l'écart est l'écart, en
@@ -605,8 +611,10 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
   s'arrête d'elle-même une fois sûre du meilleur coup, ou quand vous l'arrêtez.
 - **min :** le nombre minimal d'itérations de chaque coup avant que la
   simulation puisse l'écarter.
-- **Méthode :** comment fonctionne la simulation : MC, LAMC ou RLAMC. Voir
-  [Méthodes de simulation](#méthodes-de-simulation-mc-lamc-et-rlamc).
+- **Début/milieu** et **Tard :** comment fonctionne la simulation, MC, LAMC ou
+  RLAMC, à chaque phase de la partie. Quand elles diffèrent, **tard : sac max.**
+  dit quand la seconde s'applique. Voir [Méthodes de
+  simulation](#méthodes-de-simulation-mc-lamc-et-rlamc).
 
 **Plus**
 
@@ -631,9 +639,9 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 
 ### Méthodes de simulation (MC, LAMC et RLAMC)
 
-**Méthode**, sous le tableau de l'onglet Simulation (et Paramètres ▸
-Simulation ▸ Méthode de simulation), choisit comment fonctionne une
-simulation :
+**Début/milieu** et **Tard**, sous le tableau de l'onglet Simulation (et
+Paramètres ▸ Simulation ▸ Méthode de simulation), choisissent comment
+fonctionne une simulation à chaque phase de la partie :
 
 - **MC** (Monte Carlo) est la simulation standard, et celle par défaut. Elle
   simule les meilleurs coups en équité statique, et dans ses parties simulées
@@ -654,9 +662,10 @@ RLAMC est une fonctionnalité nouvelle et expérimentale, avec de nombreux
 paramètres, dont les valeurs par défaut sont réglées pour donner les
 meilleures performances sur des positions variées.
 
-- **RLAMC seulement tard dans la partie :** les deux derniers choix, **MC,
-  RLAMC** et **LAMC, RLAMC**, simulent avec MC ou LAMC jusqu'à ce que le sac
-  contienne aussi peu de lettres que vous l'avez réglé, puis avec RLAMC.
+- **Début/milieu de partie** et **Tard dans la partie** ont chacun leur méthode
+  (MC pour les deux au départ). La seconde s'applique dès que le sac ne contient
+  pas plus de lettres que **Tard dans la partie : lettres max. dans le sac**.
+  C'est là que RLAMC aide le plus.
 - **Temps :** RLAMC a besoin de plus de temps que les autres pour se
   stabiliser : dans l'onglet Simulation, donnez-lui une limite de quelques
   minutes, ou aucune. Analyser la partie a pour lui une limite de temps plus

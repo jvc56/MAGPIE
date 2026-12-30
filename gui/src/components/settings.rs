@@ -2042,8 +2042,7 @@ fn analyze_settings(mut settings: Signal<Settings>, current: &Settings, advanced
             onchange: move |seconds: f64| settings.write().analysis_endgame_seconds = seconds as u64,
         }
         SimMethodSetting {
-            label: tr!("Sim method"),
-            title: format!("{} {}", sim_method_title(), tr!("RLAMC's settings are in Settings ▸ RLAMC")),
+            title: tr!("RLAMC's settings are in Settings ▸ RLAMC"),
             plan: current.analysis_method,
             bag: current.analysis_rlamc_bag,
             onplan: move |plan| settings.write().analysis_method = plan,
@@ -2221,9 +2220,9 @@ fn magpie_search_settings(
                     onchange: move |late| settings.write().magpie_search.set_late(late),
                 }
             }
-            if own.method.turns_late() && !always_rlamc {
+            if own.method.changes() && !always_rlamc {
                 NumberSetting {
-                    label: tr!("Late game: tiles in the bag at most"),
+                    label: tr!("Late game max bag size"),
                     title: tr!("The most tiles in the bag at which MAGPIE sims for longer"),
                     value: own.rlamc_bag as f64,
                     min: 0.0,
@@ -2420,18 +2419,6 @@ pub fn TabSettings(tab: EngineTab) -> Element {
         EngineTab::Infer => SettingsSection::Inference,
         EngineTab::Solve => SettingsSection::EndgamePeg,
     };
-    // How late the late game is, which the Method chip leaves out.
-    let late_note = if current.sim_method.turns_late() {
-        // i18n: {method} is "MC, RLAMC" or "LAMC, RLAMC"; the space at the end is kept.
-        trn!(
-            "{method}: RLAMC once the bag has {n} tile or fewer, set in Settings ▸ Simulation. ",
-            "{method}: RLAMC once the bag has {n} tiles or fewer, set in Settings ▸ Simulation. ",
-            current.sim_rlamc_bag,
-            method = current.sim_method.name()
-        )
-    } else {
-        String::new()
-    };
     let chips = match tab {
         EngineTab::Moves => rsx! {
             {plays_chip(state, &current)}
@@ -2460,19 +2447,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 onset: move |seconds: f64| settings.write().sim_seconds = seconds as u64,
             }
             {min_iterations_chip(state, &current)}
-            label {
-                class: if current.sim_method == SimPlan::Mc { "value-chip method-chip" } else { "value-chip method-chip chosen" },
-                title: format!("{late_note}{} {}", sim_method_title(), tr!("Settings ▸ RLAMC has RLAMC's own settings")),
-                // i18n: a sim's method: MC, LAMC or RLAMC.
-                span { class: "chip-unit", {tr!("Method")} }
-                // The method's name gives the chip its width: a select is as
-                // wide as its longest choice, so it lies unseen over the chip.
-                span { class: "chip-value", "aria-hidden": "true", "{current.sim_method.name()}" }
-                SimMethodSelect {
-                    plan: current.sim_method,
-                    onplan: move |plan| settings.write().sim_method = plan,
-                }
-            }
+            {method_chips(settings, &current)}
             crate::heat_map::HeatMapChips {}
             // Plies shown under the play clicked have no columns to count.
             if !current.plies_on_click {
@@ -3169,68 +3144,135 @@ pub fn sim_method_title() -> &'static str {
     crate::i18n::text(SIM_METHOD_TITLE)
 }
 
-/// The choice of a sim's method (`SimPlan`): one throughout, or RLAMC late
-/// in the game.
+/// The choice of a sim's method.
 #[component]
-fn SimMethodSelect(plan: SimPlan, onplan: EventHandler<SimPlan>) -> Element {
+fn SimMethodSelect(method: SimMethod, onmethod: EventHandler<SimMethod>) -> Element {
     rsx! {
         select {
             onchange: move |event| {
-                if let Some(plan) = SimPlan::from_key(&event.value()) {
-                    onplan.call(plan);
+                if let Some(method) = SimMethod::from_name(&event.value()) {
+                    onmethod.call(method);
                 }
             },
-            for each in SimPlan::THROUGHOUT {
-                option { key: "{each.key()}", value: "{each.key()}", selected: each == plan, "{each.name()}" }
-            }
-            optgroup { label: tr!("RLAMC late in the game"),
-                for each in SimPlan::LATE_RLAMC {
-                    option { key: "{each.key()}", value: "{each.key()}", selected: each == plan, "{each.name()}" }
-                }
+            for each in SimMethod::ALL {
+                option { key: "{each.name()}", value: "{each.name()}", selected: each == method, "{each.name()}" }
             }
         }
     }
 }
 
-/// A sim's method, and under it, when it changes late in the game, how
+/// When a sim's early and middle game method applies, and its late game's.
+fn sim_method_titles() -> [String; 2] {
+    [
+        tr!("The method of sims before the late game."),
+        tr!("The method of sims in the late game: once the bag has no more tiles than the late game max bag size."),
+    ]
+    .map(|when| format!("{when} {}", sim_method_title()))
+}
+
+/// Sims' methods: early and in the middle of the game, and late, and how
 /// late that is.
 #[component]
 fn SimMethodSetting(
-    label: String,
     title: String,
     plan: SimPlan,
     bag: u32,
     onplan: EventHandler<SimPlan>,
     onbag: EventHandler<u32>,
 ) -> Element {
+    let [early_title, late_title] = sim_method_titles();
     rsx! {
-        label { class: "setting-row",
-            span { class: "setting-label", title: "{title}", "{label}:" }
-            SimMethodSelect { plan, onplan }
-        }
-        if plan.turns_late() {
-            NumberSetting {
-                label: tr!("Late game: tiles in the bag at most"),
-                title: tr!("The most tiles in the bag at which these sims use RLAMC"),
-                value: bag as f64,
-                min: 0.0,
-                max: 100.0,
-                onchange: move |tiles: f64| onbag.call(tiles as u32),
+        div { class: "sim-methods", role: "group", "aria-label": tr!("Sim method"),
+            span { class: "setting-label", title: "{title}", {format!("{}:", tr!("Sim method"))} }
+            label { title: "{early_title}",
+                {tr!("Early/mid game")}
+                SimMethodSelect { method: plan.early, onmethod: move |early| onplan.call(SimPlan { early, ..plan }) }
+            }
+            label { title: "{late_title}",
+                {tr!("Late game")}
+                SimMethodSelect { method: plan.late, onmethod: move |late| onplan.call(SimPlan { late, ..plan }) }
+            }
+            label { title: tr!("The most tiles in the bag at which sims use the late game's method"),
+                {tr!("Late game max bag size")}
+                NumberInput {
+                    label: tr!("Late game max bag size"),
+                    title: tr!("The most tiles in the bag at which sims use the late game's method"),
+                    value: bag as f64,
+                    min: 0.0,
+                    max: 100.0,
+                    onchange: move |tiles: f64| onbag.call(tiles as u32),
+                }
             }
         }
     }
 }
 
-/// The user's own sims' method, in Settings ▸ Simulation.
+/// The user's own sims' methods, in Settings ▸ Simulation.
 fn sim_method_setting(mut settings: Signal<Settings>, current: &Settings) -> Element {
     rsx! {
         SimMethodSetting {
-            label: tr!("Sim method"),
-            title: format!("{} {}", sim_method_title(), tr!("RLAMC's settings are in Settings ▸ RLAMC. Analyze game has its own method, in Settings ▸ Analysis.")),
+            title: tr!("RLAMC's settings are in Settings ▸ RLAMC. Analyze game has its own method, in Settings ▸ Analysis."),
             plan: current.sim_method,
             bag: current.sim_rlamc_bag,
             onplan: move |plan| settings.write().sim_method = plan,
             onbag: move |tiles| settings.write().sim_rlamc_bag = tiles,
+        }
+    }
+}
+
+/// A sim's method as a chip under the Sim tab: `lead` says of which part of
+/// the game.
+#[component]
+fn MethodChip(
+    lead: String,
+    title: String,
+    method: SimMethod,
+    onmethod: EventHandler<SimMethod>,
+) -> Element {
+    rsx! {
+        label {
+            class: if method == SimMethod::Mc { "value-chip method-chip" } else { "value-chip method-chip chosen" },
+            title: format!("{title} {}", tr!("Settings ▸ RLAMC has RLAMC's own settings")),
+            span { class: "chip-unit", "{lead}" }
+            // The method's name gives the chip its width: a select is as
+            // wide as its longest choice, so it lies unseen over the chip.
+            span { class: "chip-value", "aria-hidden": "true", "{method.name()}" }
+            SimMethodSelect { method, onmethod }
+        }
+    }
+}
+
+/// The chips of the user's own sims' methods, and of how late the late game
+/// is while its method is another.
+fn method_chips(mut settings: Signal<Settings>, current: &Settings) -> Element {
+    let [early_title, late_title] = sim_method_titles();
+    let plan = current.sim_method;
+    rsx! {
+        MethodChip {
+            // i18n: a chip: a sim's method early and in the middle of the game, "Early/mid MC".
+            lead: tr!("Early/mid"),
+            title: early_title,
+            method: plan.early,
+            onmethod: move |method| settings.write().sim_method.early = method,
+        }
+        MethodChip {
+            // i18n: a chip: a sim's method late in the game, "Late RLAMC".
+            lead: tr!("Late"),
+            title: late_title,
+            method: plan.late,
+            onmethod: move |method| settings.write().sim_method.late = method,
+        }
+        if plan.changes() {
+            ValueChip {
+                name: tr!("Late game max bag size"),
+                title: tr!("The most tiles in the bag at which sims use the late game's method"),
+                value: current.sim_rlamc_bag as f64,
+                // i18n: a chip: the late game max bag size, the most tiles in the bag in the late game.
+                counted: tr!("late max bag {n}", n = current.sim_rlamc_bag),
+                min: 0.0,
+                max: 100.0,
+                onset: move |tiles: f64| settings.write().sim_rlamc_bag = tiles as u32,
+            }
         }
     }
 }

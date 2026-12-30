@@ -111,98 +111,131 @@ pub enum SimMethod {
     Rlamc,
 }
 
-/// The method sims use through a game: one throughout, or RLAMC late in
-/// the game, with a setting's number of tiles in the bag or fewer, and
-/// another before. It was RLAMC off, late in the game or always, whose
-/// names it reads too, with LAMC a switch of its own (Settings::upgraded).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SimPlan {
-    #[serde(alias = "off")]
-    Mc,
-    Lamc,
-    #[serde(alias = "always")]
-    Rlamc,
-    #[default]
-    #[serde(alias = "late")]
-    McThenRlamc,
-    LamcThenRlamc,
-}
+impl SimMethod {
+    pub const ALL: [SimMethod; 3] = [SimMethod::Mc, SimMethod::Lamc, SimMethod::Rlamc];
 
-impl SimPlan {
-    /// Those of one method throughout.
-    pub const THROUGHOUT: [SimPlan; 3] = [SimPlan::Mc, SimPlan::Lamc, SimPlan::Rlamc];
-    /// Those that go to RLAMC late in the game.
-    pub const LATE_RLAMC: [SimPlan; 2] = [SimPlan::McThenRlamc, SimPlan::LamcThenRlamc];
-
-    /// The method before the late game.
-    pub fn early(self) -> SimMethod {
+    /// Its name, and its value in a select.
+    pub fn name(self) -> &'static str {
         match self {
-            SimPlan::Mc | SimPlan::McThenRlamc => SimMethod::Mc,
-            SimPlan::Lamc | SimPlan::LamcThenRlamc => SimMethod::Lamc,
-            SimPlan::Rlamc => SimMethod::Rlamc,
+            SimMethod::Mc => "MC",
+            SimMethod::Lamc => "LAMC",
+            SimMethod::Rlamc => "RLAMC",
         }
     }
 
-    /// Whether it goes to RLAMC late in the game.
-    pub fn turns_late(self) -> bool {
-        SimPlan::LATE_RLAMC.contains(&self)
+    pub fn from_name(name: &str) -> Option<SimMethod> {
+        SimMethod::ALL
+            .into_iter()
+            .find(|method| method.name() == name)
+    }
+}
+
+/// The methods sims use through a game: one early and in the middle, and one
+/// late, with a setting's number of tiles in the bag or fewer. Saved as
+/// "mc" when both are the same, or "mcThenRlamc".
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(into = "String", try_from = "String")]
+pub struct SimPlan {
+    pub early: SimMethod,
+    pub late: SimMethod,
+}
+
+impl Default for SimPlan {
+    fn default() -> SimPlan {
+        SimPlan::MC_THEN_RLAMC
+    }
+}
+
+impl SimPlan {
+    pub const MC: SimPlan = SimPlan::throughout(SimMethod::Mc);
+    pub const RLAMC: SimPlan = SimPlan::throughout(SimMethod::Rlamc);
+    pub const MC_THEN_RLAMC: SimPlan = SimPlan {
+        early: SimMethod::Mc,
+        late: SimMethod::Rlamc,
+    };
+
+    pub const fn throughout(method: SimMethod) -> SimPlan {
+        SimPlan {
+            early: method,
+            late: method,
+        }
+    }
+
+    /// Whether the late game has a method of its own.
+    pub fn changes(self) -> bool {
+        self.early != self.late
     }
 
     /// Whether any of its sims use RLAMC.
     pub fn has_rlamc(self) -> bool {
-        self == SimPlan::Rlamc || self.turns_late()
+        self.early == SimMethod::Rlamc || self.late == SimMethod::Rlamc
     }
 
-    /// Its methods in turn: "LAMC", or "MC, RLAMC" for one that goes to
-    /// RLAMC late in the game.
-    pub fn name(self) -> &'static str {
-        match self {
-            SimPlan::Mc => "MC",
-            SimPlan::Lamc => "LAMC",
-            SimPlan::Rlamc => "RLAMC",
-            SimPlan::McThenRlamc => "MC, RLAMC",
-            SimPlan::LamcThenRlamc => "LAMC, RLAMC",
+    /// How a report's settings name it: plain Monte Carlo is "Off", as it
+    /// was before LAMC was a choice, so that a report made then still counts.
+    pub fn key(self) -> String {
+        match (self.early, self.late) {
+            (SimMethod::Mc, SimMethod::Mc) => "Off".to_string(),
+            (early, late) if early == late => early.name().to_string(),
+            (early, late) => format!("{} then {}", early.name(), late.name()),
         }
-    }
-
-    /// Its value in a select, and in a report's settings, where those from
-    /// before LAMC was a choice keep the names they had, so that a report
-    /// made with plain Monte Carlo alone still counts.
-    pub fn key(self) -> &'static str {
-        match self {
-            SimPlan::Mc => "Off",
-            SimPlan::Lamc => "LAMC",
-            SimPlan::Rlamc => "RLAMC",
-            SimPlan::McThenRlamc => "MC then RLAMC",
-            SimPlan::LamcThenRlamc => "LAMC then RLAMC",
-        }
-    }
-
-    pub fn from_key(key: &str) -> Option<SimPlan> {
-        SimPlan::THROUGHOUT
-            .into_iter()
-            .chain(SimPlan::LATE_RLAMC)
-            .find(|plan| plan.key() == key)
     }
 
     /// The method of a sim with `bag` tiles in the bag, with `late` the
     /// most a late game has.
     pub fn at(self, bag: u32, late: u32) -> SimMethod {
-        if self.turns_late() && bag <= late {
-            SimMethod::Rlamc
+        if bag <= late {
+            self.late
         } else {
-            self.early()
+            self.early
         }
     }
 
     /// The same, with LAMC where it had Monte Carlo.
     pub fn with_lamc(self) -> SimPlan {
-        match self {
-            SimPlan::Mc => SimPlan::Lamc,
-            SimPlan::McThenRlamc => SimPlan::LamcThenRlamc,
+        let with_lamc = |method| match method {
+            SimMethod::Mc => SimMethod::Lamc,
             other => other,
+        };
+        SimPlan {
+            early: with_lamc(self.early),
+            late: with_lamc(self.late),
         }
+    }
+}
+
+impl From<SimPlan> for String {
+    fn from(plan: SimPlan) -> String {
+        let early = plan.early.name().to_lowercase();
+        if plan.changes() {
+            let late = plan.late.name().to_lowercase();
+            format!("{early}Then{}{}", late[..1].to_uppercase(), &late[1..])
+        } else {
+            early
+        }
+    }
+}
+
+impl TryFrom<String> for SimPlan {
+    type Error = String;
+
+    /// Reads the names from before too: RLAMC was off, late in the game or
+    /// always, with LAMC a switch of its own (Settings::upgraded).
+    fn try_from(saved: String) -> Result<SimPlan, String> {
+        let method = |name: &str| SimMethod::from_name(&name.to_uppercase());
+        match saved.as_str() {
+            "off" => return Ok(SimPlan::MC),
+            "always" => return Ok(SimPlan::RLAMC),
+            "late" => return Ok(SimPlan::MC_THEN_RLAMC),
+            _ => {}
+        }
+        let plan = match saved.split_once("Then") {
+            Some((early, late)) => method(early)
+                .zip(method(late))
+                .map(|(early, late)| SimPlan { early, late }),
+            None => method(&saved).map(SimPlan::throughout),
+        };
+        plan.ok_or_else(|| format!("no sim method {saved}"))
     }
 }
 
@@ -1642,6 +1675,7 @@ mod tests {
             utility_error: None,
             equity_error: None,
             rollouts: 100,
+            dominated_by: None,
             plain_gap: None,
             plies: Vec::new(),
             endgame: None,
@@ -2062,15 +2096,29 @@ mod tests {
     }
 
     #[test]
-    fn late_game_rlamc_follows_the_bag() {
-        assert_eq!(SimPlan::McThenRlamc.at(14, 14), SimMethod::Rlamc);
-        assert_eq!(SimPlan::McThenRlamc.at(15, 14), SimMethod::Mc);
-        assert_eq!(SimPlan::LamcThenRlamc.at(15, 14), SimMethod::Lamc);
-        assert_eq!(SimPlan::Rlamc.at(80, 14), SimMethod::Rlamc);
-        assert_eq!(SimPlan::Lamc.at(0, 14), SimMethod::Lamc);
-        assert_eq!(SimPlan::Mc.at(0, 14), SimMethod::Mc);
-        for plan in SimPlan::THROUGHOUT.into_iter().chain(SimPlan::LATE_RLAMC) {
-            assert_eq!(SimPlan::from_key(plan.key()), Some(plan));
+    fn the_late_games_method_follows_the_bag() {
+        let plan = SimPlan::MC_THEN_RLAMC;
+        assert_eq!(plan.at(14, 14), SimMethod::Rlamc);
+        assert_eq!(plan.at(15, 14), SimMethod::Mc);
+        assert_eq!(plan.with_lamc().at(15, 14), SimMethod::Lamc);
+        assert_eq!(SimPlan::RLAMC.at(80, 14), SimMethod::Rlamc);
+        assert_eq!(SimPlan::MC.at(0, 14), SimMethod::Mc);
+    }
+
+    #[test]
+    fn every_pair_of_methods_is_saved_and_read_back() {
+        for early in SimMethod::ALL {
+            for late in SimMethod::ALL {
+                let plan = SimPlan { early, late };
+                let saved = serde_json::to_string(&plan).unwrap();
+                assert_eq!(serde_json::from_str::<SimPlan>(&saved).unwrap(), plan);
+            }
         }
+        let saved = |plan: SimPlan| String::from(plan);
+        assert_eq!(saved(SimPlan::MC_THEN_RLAMC), "mcThenRlamc");
+        assert_eq!(saved(SimPlan::MC), "mc");
+        // Reports made before keep counting.
+        assert_eq!(SimPlan::MC.key(), "Off");
+        assert_eq!(SimPlan::MC_THEN_RLAMC.key(), "MC then RLAMC");
     }
 }

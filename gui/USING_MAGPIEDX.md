@@ -518,8 +518,13 @@ nearly won or lost. The table lists the plays in that order by default.
 - **BU**, shown when it is ticked in **Columns shown** (Settings ▸
   Simulation), is the play's blended utility, as a percentage.
 - **Order the plays by** (Settings ▸ Simulation) lists them by win % or
-  equity instead. Clicking a column heading sorts by that column. Plays with
-  fewer than 30 iterations go below the others, as so few prove little.
+  equity instead. Clicking a column heading sorts by that column.
+- **#** counts the plays in the order shown.
+- **Same as 13C OoN, 1 point less**, in place of a play's results: that other
+  play has the same letters on the same squares and keeps the same leave, so
+  this one can't be worth more. The sim drops such a play after a few
+  iterations, and it stays last however the list is sorted. Click the note to
+  go to the other play.
 - **Blended utility: win % weight, spread weight and spread scale**
   (Settings ▸ Simulation) set the mix. A spread weight of 0 ranks by win %
   alone; the spread scale is the spread, in points, at which spread
@@ -538,8 +543,9 @@ nearly won or lost. The table lists the plays in that order by default.
 - **Time limit:** in seconds, or none. With no limit, the sim stops on
   its own once it is confident which play is best, or when you stop it.
 - **min:** the least iterations each play gets before the sim can drop it.
-- **Method:** how the sim works: MC, LAMC or RLAMC. See
-  [Sim methods](#sim-methods-mc-lamc-and-rlamc).
+- **Early/mid** and **Late:** how the sim works, MC, LAMC or RLAMC, before the
+  late game and in it. When they differ, **late max bag** says when the late
+  game begins. See [Sim methods](#sim-methods-mc-lamc-and-rlamc).
 
 **More**
 
@@ -562,8 +568,8 @@ nearly won or lost. The table lists the plays in that order by default.
 
 ### Sim methods: MC, LAMC and RLAMC
 
-**Method**, under the Sim tab's table (and Settings ▸ Simulation ▸ Sim
-method), chooses how a sim works:
+**Early/mid** and **Late**, under the Sim tab's table (and Settings ▸
+Simulation ▸ Sim method), choose how a sim works in each part of the game:
 
 - **MC** (Monte Carlo) is the standard sim, and the default. It sims the
   best plays by static equity, and in its rollouts each player simply makes
@@ -582,9 +588,9 @@ method), chooses how a sim works:
 RLAMC is a new, experimental feature with many inputs, whose defaults are
 tuned to try and give the best performance across a variety of positions.
 
-- **RLAMC only late in the game:** the last two choices, **MC, RLAMC** and
-  **LAMC, RLAMC**, sim with MC or LAMC until the bag has as few tiles as you
-  set, and with RLAMC from then on.
+- **Early/mid game** and **Late game** each have a method (at first MC for
+  both). The late game begins once the bag has no more tiles than **Late game
+  max bag size**. RLAMC helps most there.
 - **Time:** RLAMC needs more time than the others to settle: in the Sim tab,
   give it a limit of a few minutes, or none. Analyze game has a longer time
   limit of its own for it.
