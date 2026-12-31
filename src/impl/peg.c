@@ -5285,6 +5285,16 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
                     false); // so a waiting poller's read loop terminates
     return;
   }
+  // cppcheck-suppress knownConditionTrueFalse
+  if (!peg_supports_variant(game)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_PEG_UNSUPPORTED_VARIANT,
+        string_duplicate("this build of MAGPIE cannot solve wordsmog "
+                         "pre-endgames"));
+    peg_poll_finish(args->poll,
+                    false); // so a waiting poller's read loop terminates
+    return;
+  }
   if (bag_size < PEG_MIN_BAG || bag_size > PEG_MAX_BAG) {
     // Above PEG_MAX_BAG is still solvable as long as every move under
     // consideration leaves at most PEG_MAX_BAG tiles in the bag: then each

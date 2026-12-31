@@ -1,6 +1,19 @@
+#ifndef KWG_ALPHA_H
+#define KWG_ALPHA_H
+
 #include "kwg.h"
 #include "rack.h"
 #include <stdint.h>
+
+// The bit of machine letter 0 in a cross set, to shift for the others. The
+// normal build, whose code a big build must not change, shifts an int, which
+// has no room for letters 31 and 32: its WordSmog cross sets are wrong for the
+// last two letters of Polish.
+#ifdef MAGPIE_BIG
+#define KWG_ALPHA_BLANK_BIT ((uint64_t)1)
+#else
+#define KWG_ALPHA_BLANK_BIT 1
+#endif
 
 // These kwg alpha functions were originally
 // developed in wolges. For more details see
@@ -84,7 +97,7 @@ static inline uint64_t kwg_compute_alpha_cross_set(const KWG *kwg,
         }
         if (tile < letter) {
           if (kwg_completes_alpha_cross_set(kwg, node_index, rack, letter)) {
-            cross_set |= 1 << tile;
+            cross_set |= KWG_ALPHA_BLANK_BIT << tile;
           }
           if (kwg_node_is_end(node)) {
             return cross_set;
@@ -104,7 +117,7 @@ static inline uint64_t kwg_compute_alpha_cross_set(const KWG *kwg,
   for (;;) {
     uint32_t node = kwg_node(kwg, node_index);
     if (kwg_completes_alpha_cross_set(kwg, node_index, rack, dist_size)) {
-      cross_set |= 1 << kwg_node_tile(node);
+      cross_set |= KWG_ALPHA_BLANK_BIT << kwg_node_tile(node);
     }
     if (kwg_node_is_end(node)) {
       break;
@@ -113,3 +126,5 @@ static inline uint64_t kwg_compute_alpha_cross_set(const KWG *kwg,
   }
   return cross_set;
 }
+
+#endif

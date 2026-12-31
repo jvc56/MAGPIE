@@ -46,7 +46,7 @@ distro-versioned names (`clang-18`, `llvm-profdata-18`); with no clang on PATH,
 source changes and on each target architecture. Override `PGO_CC`,
 `LLVM_PROFDATA`, and `PGO_LDFLAGS` for versioned toolchains.
 
-`BIG=1` builds `bin/magpie_big` (`make big` builds it and `bin/magpie_big21`, for 21x21). Its `BitRack` holds 48 letters and its wordmap (`.bwmp`, `src/ent/big_wmp.h`) any number of blanks, so move generation uses a wordmap for Polish and at 21x21, which the normal build can't. The types keep their names: `bit_rack.h` and `wmp.h` include adapters that define them for a big build, under `MAGPIE_BIG`. It must not change the normal build. CI lints and tests both; `./tidy.sh clang-tidy-18 big` lints the big one.
+`BIG=1` builds `bin/magpie_big` (`make big` builds it and `bin/magpie_big21`, for 21x21). Its `BitRack` holds 48 letters and its wordmap (`.bwmp`, `src/ent/big_wmp.h`) any number of blanks, so move generation uses a wordmap for Polish and at 21x21, which the normal build can't. The types keep their names: `bit_rack.h` and `wmp.h` include adapters that define them for a big build, under `MAGPIE_BIG`. It must not change the normal build. In a big build WordSmog (`-var wordsmog`) takes its words from the wordmap too, so it plays any lexicon, without PAT or the endgame and pre-endgame solvers; the normal build needs a lexicon of alphagrams for it (`-lex CSW21_alpha -wmp false`). CI lints and tests both; `./tidy.sh clang-tidy-18 big` lints the big one.
 
 `BOARD_DIM` (default 15), `RACK_SIZE` (default 7). Parallel make is automatic. **Use `make release` for production jobs or `BUILD=no_pgo_release` for quick optimized builds** — dev is `-O0` + ASAN/UBSAN, very slow; `BUILD=sanitize` makes the same checks at `-O1`, about 1.6 times as fast.
 

@@ -1197,25 +1197,31 @@ static bool play_chooser_game_is_in_endgame(const Game *game) {
 // bag: the game's bag also holds the opponent's when their rack is hidden.
 static bool play_chooser_bag_suits_peg(const Game *game) {
   const int bag_letters = peg_compute_bag_size(game);
-  return peg_supports_rack_size() && bag_letters >= PEG_MIN_BAG &&
+  // cppcheck-suppress knownConditionTrueFalse
+  return peg_supports_rack_size() && peg_supports_variant(game) &&
+         bag_letters >= PEG_MIN_BAG &&
          bag_letters <= PEG_MAX_BAG;
 }
 
 static play_chooser_eval_t
 play_chooser_get_eval_for_phase(const PlayChooserStrategy *strategy,
                                 const Game *game) {
-  const bool in_endgame = play_chooser_game_is_in_endgame(game);
-  const play_chooser_eval_t eval =
-      in_endgame ? strategy->endgame_eval : strategy->pre_endgame_eval;
   // PEG only applies in the low-bag pre-endgame, and neither solver takes
-  // racks too large for a small move. Where a solver cannot run, fall back to
-  // SIM (when win_pcts are available) or STATIC.
-  if ((eval == PLAY_CHOOSER_EVAL_PEG && !play_chooser_bag_suits_peg(game)) ||
-      (eval == PLAY_CHOOSER_EVAL_ENDGAME && !endgame_supports_racks(game))) {
-    return strategy->win_pcts != NULL ? PLAY_CHOOSER_EVAL_SIM
-                                      : PLAY_CHOOSER_EVAL_STATIC;
+  // racks too large for a small move, or a variant whose words it does not
+  // know. Where a solver cannot run, fall back to SIM (when win_pcts are
+  // available) or STATIC.
+  if (play_chooser_game_is_in_endgame(game)) {
+    if (strategy->endgame_eval != PLAY_CHOOSER_EVAL_ENDGAME ||
+        // cppcheck-suppress knownConditionTrueFalse
+        (endgame_supports_racks(game) && endgame_supports_variant(game))) {
+      return strategy->endgame_eval;
+    }
+  } else if (strategy->pre_endgame_eval != PLAY_CHOOSER_EVAL_PEG ||
+             play_chooser_bag_suits_peg(game)) {
+    return strategy->pre_endgame_eval;
   }
-  return eval;
+  return strategy->win_pcts != NULL ? PLAY_CHOOSER_EVAL_SIM
+                                    : PLAY_CHOOSER_EVAL_STATIC;
 }
 
 static int play_chooser_estimated_plays_remaining(const Game *game) {
@@ -3425,9 +3431,10 @@ void play_chooser_decide_challenge(PlayChooser *play_chooser,
   Game *keep_game = game_duplicate(game_before_move);
   FormedWords *formed_words =
       formed_words_create(game_get_board(keep_game), opp_move);
-  formed_words_populate_validities(
-      player_get_kwg(game_get_player(keep_game, chooser_index)), formed_words,
-      game_get_variant(keep_game));
+  const Player *chooser = game_get_player(keep_game, chooser_index);
+  formed_words_populate_player_validities(chooser, player_get_kwg(chooser),
+                                          formed_words,
+                                          game_get_variant(keep_game));
   const int num_words = formed_words_get_num_words(formed_words);
   bool any_word_invalid = false;
   for (int word_idx = 0; word_idx < num_words; word_idx++) {

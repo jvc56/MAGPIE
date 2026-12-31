@@ -15,6 +15,7 @@
 #include "../def/players_data_defs.h"
 #include "../def/rack_defs.h"
 #include "../def/thread_control_defs.h"
+#include "../def/wordsmog_defs.h"
 #include "../ent/anchor.h"
 #include "../ent/bag.h"
 #include "../ent/best_move_carry.h"
@@ -43,6 +44,7 @@
 #include "../util/io_util.h"
 #include "move_gen_base.h"
 #include "movegen_woadwage.h"
+#include "movegen_wordsmog.h"
 #include "wmp_move_gen.h"
 #include <assert.h>
 #include <stdatomic.h>
@@ -101,6 +103,7 @@ void generator_destroy(MoveGen *gen) {
     return;
   }
   wmp_blank_word_cache_destroy(&gen->blank_word_cache);
+  wordsmog_gen_destroy(gen);
   free(gen);
 }
 
@@ -1050,9 +1053,12 @@ static bool wordmap_gen_score_bounds_hold(const MoveGen *gen,
 // several percent of sim throughput, and with two call sites and no attribute
 // clang keeps it out of line, so the walk makes a call per subrack (about
 // -6%).
+//
+// wordsmog is a constant, true only in the big build's WordSmog walk.
 static inline __attribute__((always_inline)) bool
 wordmap_gen_record_subrack(MoveGen *gen, const Anchor *anchor, int subrack_idx,
-                           bool lazy, const WMPSubrackBounds *bounds,
+                           bool lazy, bool wordsmog,
+                           const WMPSubrackBounds *bounds,
                            uint32_t *letter_cols, bool *letter_cols_loaded) {
   WMPMoveGen *wgen = &gen->wmp_move_gen;
   // record_wmp_play prices every play below with wgen->leave_value. Only
@@ -1065,22 +1071,19 @@ wordmap_gen_record_subrack(MoveGen *gen, const Anchor *anchor, int subrack_idx,
   if (wordmap_gen_leave_prunes_subrack(gen, subrack_idx, bounds)) {
     return false;
   }
+#ifdef MAGPIE_BIG
+  if (wordsmog) {
+    return wordsmog_record_subrack(gen, anchor, subrack_idx, lazy, bounds);
+  }
+#else
+  (void)wordsmog;
+#endif
   if (!wmp_move_gen_get_subrack_words(wgen, subrack_idx, lazy,
                                       &gen->blank_word_cache)) {
     return false;
   }
   if (gen->number_of_tiles_in_bag == 0) {
-    wgen->leave_value = 0;
-    for (int ml = 0; ml < ld_get_size(&gen->ld); ml++) {
-      const int leave_num_ml =
-          rack_get_letter(&gen->player_rack, ml) -
-          bit_rack_get_letter(
-              wmp_move_gen_get_nonplaythrough_subrack(wgen, subrack_idx), ml);
-      rack_set_letter(&gen->leave, ml, leave_num_ml);
-    }
-    rack_set_total_letters(&gen->leave,
-                           rack_get_total_letters(&gen->player_rack) -
-                               anchor->tiles_to_play);
+    gen_set_empty_bag_leave(gen, anchor, subrack_idx);
   }
   if (!*letter_cols_loaded) {
     wordmap_gen_load_letter_cols(gen, anchor->leftmost_start_col,
@@ -1157,7 +1160,7 @@ wordmap_gen_resolve_filter_misses(MoveGen *gen, int first_idx, uint64_t misses,
 }
 
 static inline __attribute__((always_inline)) void
-wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
+wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy, bool wordsmog) {
   assert(gen != NULL);
   assert(anchor != NULL);
   // Every play recorded for this anchor uses exactly this many rack tiles;
@@ -1211,7 +1214,7 @@ wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
         filter_misses ^= misses_below;
       }
       if (wordmap_gen_record_subrack(gen, anchor, first_idx + bit_idx, lazy,
-                                     &bounds, letter_cols,
+                                     wordsmog, &bounds, letter_cols,
                                      &letter_cols_loaded)) {
         return;
       }
@@ -1221,6 +1224,15 @@ wordmap_gen(MoveGen *gen, const Anchor *anchor, bool lazy) {
     }
   }
 }
+
+#ifdef MAGPIE_BIG
+// The walk of WordSmog's plays, out of line to leave the classic one in
+// generate_moves as it is.
+static __attribute__((noinline)) void
+wordmap_gen_wordsmog(MoveGen *gen, const Anchor *anchor, bool lazy) {
+  wordmap_gen(gen, anchor, lazy, /*wordsmog=*/true);
+}
+#endif
 
 void go_on(MoveGen *gen, int current_col, MachineLetter L,
            uint32_t new_node_index, bool accepts, int leftstrip, int rightstrip,
@@ -1800,7 +1812,10 @@ shadow_record_impl(MoveGen *gen, bool wmp_active) {
     }
   }
 
-  if (gen->is_wordsmog && (gen->tiles_played == RACK_SIZE) &&
+  // The wordmap's existence checks above answer this for WordSmog too.
+  // cppcheck-suppress knownConditionTrueFalse
+  if (gen->is_wordsmog && !(WORDSMOG_USES_WMP && wmp_active) &&
+      (gen->tiles_played == RACK_SIZE) &&
       !kwg_accepts_alpha_with_blanks(gen->kwg, &gen->bingo_alpha_rack)) {
     return;
   }
@@ -3266,20 +3281,20 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
   // Decide up front whether WMP will be active. It is disabled for
   // ALL_SMALL/TILES_PLAYED (unsupported), when override_kwg is set (WMP data
   // corresponds to the original KWG, not the override), and on a
-  // BitRack-incompatible alphabet (the WMP keys on a BitRack), and for
-  // wordsmog, whose words come from the alpha generator: the WMP's anchors, one
-  // per play length, would visit each spot once per length and record each
-  // play as many times. Passing NULL
+  // BitRack-incompatible alphabet (the WMP keys on a BitRack), and, but in a
+  // big build, for wordsmog, whose words come from the alpha generator: the
+  // WMP's anchors, one per play length, would visit each spot once per length
+  // and record each play as many times. Passing NULL
   // when disabled lets wmp_move_gen_init early-return instead of building a
   // BitRack, clearing the length table, and seeding all anchor slots -- wasted
   // work on every endgame node, which always passes override_kwg. The seeded
   // fields are only read while WMP is active, so skipping them when it is NULL
   // is safe.
-  const bool wmp_disabled = gen->move_record_type == MOVE_RECORD_ALL_SMALL ||
-                            gen->move_record_type == MOVE_RECORD_TILES_PLAYED ||
-                            override_kwg != NULL || !gen->bit_rack_compatible ||
-                            gen->is_woadwage ||
-                            game_get_variant(game) == GAME_VARIANT_WORDSMOG;
+  const bool wmp_disabled =
+      gen->move_record_type == MOVE_RECORD_ALL_SMALL ||
+      gen->move_record_type == MOVE_RECORD_TILES_PLAYED ||
+      override_kwg != NULL || !gen->bit_rack_compatible || gen->is_woadwage ||
+      (!WORDSMOG_USES_WMP && game_get_variant(game) == GAME_VARIANT_WORDSMOG);
   wmp_move_gen_init(&gen->wmp_move_gen, &gen->ld, &gen->player_rack,
                     wmp_disabled ? NULL : player_get_wmp(player));
   // The subrack cache holds wmp_entry pointers derived from the WMP; a WMP
@@ -4248,11 +4263,15 @@ gen_record_scoring_plays_impl(MoveGen *gen, bool lazy) {
     } else if (move_record_type_is_best_small(gen->move_record_type)) {
       recursive_gen_small(gen, anchor.col, kwg_root_node_index, anchor.col,
                           gen->dir == BOARD_HORIZONTAL_DIRECTION, 0, 1, 0);
+#ifdef MAGPIE_BIG
+    } else if (gen->is_wordsmog && wordsmog_gen_uses_wmp(gen)) {
+      wordmap_gen_wordsmog(gen, &anchor, lazy);
+#endif
     } else if (gen->is_wordsmog) {
       recursive_gen_alpha(gen, anchor.col, anchor.col, anchor.col,
                           gen->dir == BOARD_HORIZONTAL_DIRECTION, 0, 1, 0);
     } else if (wmp_move_gen_is_active(&gen->wmp_move_gen)) {
-      wordmap_gen(gen, &anchor, lazy);
+      wordmap_gen(gen, &anchor, lazy, /*wordsmog=*/false);
     } else {
       recursive_gen(gen, anchor.col, kwg_root_node_index, anchor.col,
                     anchor.col, gen->dir == BOARD_HORIZONTAL_DIRECTION, 0, 1,
@@ -4735,14 +4754,17 @@ static Equity gen_get_carried_move_equity(const MoveGen *gen, const Move *move,
 // Whether this generation can start from remembered moves and remember its
 // best: a best-by-equity generation with no target, on a board with tiles and
 // a bag with tiles, where leaves, scores and legality mean what they meant
-// when the moves were remembered.
+// when the moves were remembered. In wordsmog only the WMP's plays qualify, the
+// best arrangement of each choice of tiles for a placement: the same letters on
+// the same squares spell the same main word, as they do in classic.
 static bool gen_can_carry_best_moves(const MoveGen *gen,
                                      const MoveGenArgs *args) {
   return args->best_move_carry != NULL &&
          gen->move_record_type == MOVE_RECORD_BEST &&
          gen->move_sort_type == MOVE_SORT_EQUITY && !gen->stop_on_threshold &&
-         !gen->is_wordsmog && args->override_kwg == NULL &&
-         gen->number_of_tiles_in_bag > 0 &&
+         // cppcheck-suppress knownConditionTrueFalse
+         (!gen->is_wordsmog || wordsmog_gen_uses_wmp(gen)) &&
+         args->override_kwg == NULL && gen->number_of_tiles_in_bag > 0 &&
          gen->board_number_of_tiles_played > 0;
 }
 

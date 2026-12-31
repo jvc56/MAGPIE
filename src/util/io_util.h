@@ -372,6 +372,14 @@ typedef enum {
   // contribute was asked for in a big build, whose results are not known to be
   // the ones that the server compares them with.
   ERROR_STATUS_CONTRIBUTE_BIG_BUILD,
+  // A player of a WordSmog game in a big build has neither a wordmap nor a
+  // lexicon of alphagrams to take its words from.
+  ERROR_STATUS_CONFIG_LOAD_WORDSMOG_WITHOUT_WORDS,
+  // A big build was asked to solve a WordSmog game, whose words the solver
+  // can't find, or for PAT weights, which it plays WordSmog without.
+  ERROR_STATUS_ENDGAME_UNSUPPORTED_VARIANT,
+  ERROR_STATUS_PEG_UNSUPPORTED_VARIANT,
+  ERROR_STATUS_PAT_GEN_UNSUPPORTED_VARIANT,
 } error_code_t;
 
 typedef enum {

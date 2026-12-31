@@ -1230,6 +1230,19 @@ void test_incremental_cross_set_undo(void) {
   assert_incremental_play_roundtrip(wordsmog_game, false);
   game_destroy(wordsmog_game);
   config_destroy(wordsmog_config);
+
+#ifdef MAGPIE_BIG
+  // With the cross sets from a wordmap.
+  wordsmog_config = config_create_or_die(
+      "set -lex CSW21 -wmp true -var wordsmog -s1 score -s2 score");
+  wordsmog_game = config_game_create(wordsmog_config);
+  load_cgp_or_die(wordsmog_game, INCREMENTAL_ROUNDTRIP_ENDGAME_CGP);
+  assert_incremental_play_roundtrip(wordsmog_game, false);
+  load_cgp_or_die(wordsmog_game, INCREMENTAL_ROUNDTRIP_ENDGAME_CGP);
+  assert_deferred_play_matches_eager(wordsmog_game);
+  game_destroy(wordsmog_game);
+  config_destroy(wordsmog_config);
+#endif
 }
 
 // Regression test: get_top_move_for_player_on_turn (used by autoplay's

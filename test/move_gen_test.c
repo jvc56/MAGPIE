@@ -26,6 +26,7 @@
 #include "../src/impl/gameplay.h"
 #include "../src/impl/move_gen.h"
 #include "../src/impl/move_gen_base.h"
+#include "../src/impl/movegen_wordsmog.h"
 #include "../src/impl/wmp_move_gen.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
@@ -961,7 +962,9 @@ void distinct_lexica_test(bool w1) {
 
 // Wordsmog's words come from the alpha generator, so a wordmap changes
 // nothing: its anchors used to record each play once per play length, which is
-// fatal in the move list.
+// fatal in the move list. A big build takes them from the wordmap instead (see
+// bigwordsmog), and refuses to play these words without one.
+#ifndef MAGPIE_BIG
 static void wordsmog_with_wordmap_test(void) {
   int counts[2];
   for (int use_wmp = 0; use_wmp < 2; use_wmp++) {
@@ -996,6 +999,7 @@ static void wordsmog_with_wordmap_test(void) {
   assert(counts[0] > 0);
   assert(counts[0] == counts[1]);
 }
+#endif
 
 void wordsmog_test(void) {
   Config *config = config_create_or_die(
@@ -1604,9 +1608,11 @@ void movegen_one_tile_wmp(void) {
 }
 
 // Zeroes a generator that move generation may have used, which can own the
-// words of its blank word cache.
+// words of its blank word cache and, in a big build, what WordSmog's blanks can
+// stand for.
 static void clear_movegen(MoveGen *gen) {
   wmp_blank_word_cache_destroy(&gen->blank_word_cache);
+  wordsmog_gen_destroy(gen);
   memset(gen, 0, sizeof(*gen));
 }
 
@@ -2129,7 +2135,9 @@ void test_move_gen(void) {
   distinct_lexica_test(true);
   consistent_tiebreaking_test();
   wordsmog_test();
+#ifndef MAGPIE_BIG
   wordsmog_with_wordmap_test();
+#endif
   movegen_game_update_test();
   movegen_var_bingo_bonus_test();
   movegen_only_one_player_wmp();
@@ -2165,5 +2173,10 @@ void test_move_gen(void) {
     best_move_carry_test(
         "set -lex CSW21 -wmp true -s1 equity -s2 equity -pat CSW21",
         skips_lanes, false);
+#ifdef MAGPIE_BIG
+    best_move_carry_test(
+        "set -lex CSW21 -wmp true -var wordsmog -s1 equity -s2 equity",
+        skips_lanes, skips_lanes);
+#endif
   }
 }

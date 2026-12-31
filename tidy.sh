@@ -18,7 +18,7 @@ EXCLUDED_FILES="linenoise.c cjson.c sha256.c"
 # Files that are empty, or nearly, but in a big build (BIG=1), and would not use
 # their includes. With "big" as the second argument, lint these and the other source files
 # that mention MAGPIE_BIG, as a big build compiles them.
-BIG_ONLY_FILES="big_wmp_adapter.c big_wmp_filter_view.c big_wmp_maker_adapter.c big_blank_words.c big_left_out_tests.c big_build_test.c"
+BIG_ONLY_FILES="big_wmp_adapter.c big_wmp_filter_view.c big_wmp_maker_adapter.c big_blank_words.c movegen_wordsmog.c wordsmog_arrangement.c wordsmog_blank_sets.c big_left_out_tests.c big_build_test.c big_wordsmog_test.c big_wordsmog_oracle_test.c"
 if [ "$TIDY_PLATFORM" != "big" ]; then
     EXCLUDED_FILES="$EXCLUDED_FILES $BIG_ONLY_FILES"
 fi
@@ -46,9 +46,8 @@ CLANG_TIDY_CHECKS="*,
 CLANG_TIDY_EXCLUDE_HEADER_FILTER="^(?!.*(linenoise|cjson|sha256|miniaudio)\.(c|h)).*"
 C_COMPILER_FLAGS="-std=c99 -Wno-trigraphs -D_GNU_SOURCE -D_POSIX_C_SOURCE=200809L -D__linux__ -U_WIN32 -U__APPLE__ "
 if [ "$TIDY_PLATFORM" = "big" ]; then
-    # move_gen.c does not mention MAGPIE_BIG, but is most of what uses the big
-    # wordmap. Files that a big build leaves out are all but empty in it.
-    SEARCH_DIRECTORIES="src/impl/move_gen.c test/big_build_test.c test/big_left_out_tests.c
+    # Files that a big build leaves out are all but empty in it.
+    SEARCH_DIRECTORIES="test/big_build_test.c test/big_left_out_tests.c test/big_wordsmog_test.c test/big_wordsmog_oracle_test.c
         $(grep -rl --include='*.c' 'MAGPIE_BIG' src | xargs grep -L 'Left out of a big build' | tr '\n' ' ')"
     C_COMPILER_FLAGS="$C_COMPILER_FLAGS -DMAGPIE_BIG"
 fi

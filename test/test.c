@@ -19,6 +19,8 @@
 #include "best_small_test.h"
 #include "big_build_test.h"
 #include "big_wmp_test.h"
+#include "big_wordsmog_oracle_test.h"
+#include "big_wordsmog_test.h"
 #include "bingo_odds_test.h"
 #include "bit_rack_test.h"
 #include "board_layout_default_test.h"
@@ -245,6 +247,8 @@ static TestEntry test_table[] = {
     {"wmp", test_wmp},
     {"bigwmp", test_big_wmp},
     {"bigbuild", test_big_build},
+    {"bigwordsmog", test_big_wordsmog},
+    {"bigwordsmogoracle", test_big_wordsmog_oracle},
     {"wordmapmovegen", test_wordmap_movegen},
     {"wmpmaker", test_wmp_maker},
     {"wmg", test_wmp_move_gen},
@@ -372,6 +376,8 @@ static TestEntry on_demand_test_table[] = {
     {"genpegmore", test_gen_peg_more},
     {"pegpoll", test_peg_poll},
     {"passpegoracle", test_pass_peg_oracle_eval_move},
+    {"bigwordsmogoraclealpha", test_big_wordsmog_oracle_alpha},
+    {"bigwordsmogoraclelong", test_big_wordsmog_oracle_long},
     {NULL, NULL} // Sentinel value to mark end of array
 };
 
@@ -424,6 +430,10 @@ void run_test(const char *subtest) {
     pool_leaves_equivalence_run_spec(subtest + strlen("poolleavesequiv:"));
     return;
   }
+  if (has_prefix("bigwordsmogoracle:", subtest)) {
+    test_big_wordsmog_oracle_spec(subtest + strlen("bigwordsmogoracle:"));
+    return;
+  }
   if (has_prefix("bigwmpbench:", subtest)) {
     test_big_wmp_bench(subtest + strlen("bigwmpbench:"));
     return;
@@ -439,6 +449,8 @@ void run_all_super(void) {
   test_bit_rack();
   test_big_wmp();
   test_big_build();
+  test_big_wordsmog();
+  test_big_wordsmog_oracle();
   test_wordmap_movegen();
   test_board_layout_super();
   test_pat_rollout_default_classes();
