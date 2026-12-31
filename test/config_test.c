@@ -129,9 +129,19 @@ void test_config_load_error_cases(void) {
   test_config_load_error(config, "sim -bdn invalid_number_of_rows15",
                          ERROR_STATUS_CONFIG_LOAD_BOARD_LAYOUT_ERROR,
                          error_stack);
+#ifdef MAGPIE_BIG
+  // Which has a lonify variant.
+  test_config_load_error(config, "sim -var Lonely",
+                         ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_GAME_VARIANT,
+                         error_stack);
+#else
   test_config_load_error(config, "sim -var Lonify",
                          ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_GAME_VARIANT,
                          error_stack);
+  test_config_load_error(config, "sim -var ifonly",
+                         ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_GAME_VARIANT,
+                         error_stack);
+#endif
   test_config_load_error(config, "sim -bb 3b4",
                          ERROR_STATUS_CONFIG_LOAD_MALFORMED_INT_ARG,
                          error_stack);

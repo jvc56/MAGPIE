@@ -24,6 +24,7 @@
 #include "../ent/bonus_square.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
+#include "../ent/if_only_move.h"
 #include "../ent/klv.h"
 #include "../ent/kwg.h"
 #include "../ent/kwg_alpha.h"
@@ -3294,7 +3295,7 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
       gen->move_record_type == MOVE_RECORD_ALL_SMALL ||
       gen->move_record_type == MOVE_RECORD_TILES_PLAYED ||
       override_kwg != NULL || !gen->bit_rack_compatible || gen->is_woadwage ||
-      (!WORDSMOG_USES_WMP && game_get_variant(game) == GAME_VARIANT_WORDSMOG);
+      (!WORDSMOG_USES_WMP && game_variant_is_wordsmog(game_get_variant(game)));
   wmp_move_gen_init(&gen->wmp_move_gen, &gen->ld, &gen->player_rack,
                     wmp_disabled ? NULL : player_get_wmp(player));
   // The subrack cache holds wmp_entry pointers derived from the WMP; a WMP
@@ -3423,7 +3424,13 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
     pat_eval_context_disable(gen->pat_ctx);
   }
 
-  gen->is_wordsmog = game_get_variant(game) == GAME_VARIANT_WORDSMOG;
+  gen->is_wordsmog = game_variant_is_wordsmog(game_get_variant(game));
+  gen_set_is_if_only(gen, game);
+  if (gen_is_if_only(gen) &&
+      (gen_uses_unordered_moves(gen) ||
+       move_record_type_is_best_small(gen->move_record_type))) {
+    log_fatal("small moves can't hold the flips and swaps of If Only games");
+  }
   gen->threshold_exceeded = false;
   gen->stop_on_threshold = args->target_equity != EQUITY_MAX_VALUE;
   // Wordsmog is left out.
@@ -4294,6 +4301,18 @@ gen_record_scoring_plays(MoveGen *gen) {
   gen_record_scoring_plays_eager(gen);
 }
 
+// Has the notation of an If Only game's placements say that their blanks are
+// real ones, as the generated ones are.
+static void gen_name_blanks(const MoveGen *gen) {
+  const int num_moves = move_list_get_count(gen->move_list);
+  for (int move_idx = 0; move_idx < num_moves; move_idx++) {
+    Move *move = move_list_get_move(gen->move_list, move_idx);
+    if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+      move_set_if_only(move, (IfOnlyMove){.names_blanks = true});
+    }
+  }
+}
+
 void gen_record_pass(MoveGen *gen) {
   switch (gen->move_record_type) {
   case MOVE_RECORD_ALL:
@@ -4328,6 +4347,9 @@ void gen_record_pass(MoveGen *gen) {
     }
     // Otherwise small_moves[0] already holds the best scoring play.
     break;
+  }
+  if (gen_is_if_only(gen)) {
+    gen_name_blanks(gen);
   }
 }
 
@@ -4726,7 +4748,7 @@ static Equity gen_get_carried_move_equity(const MoveGen *gen, const Move *move,
     if (ml == PLAYED_THROUGH_MARKER) {
       continue;
     }
-    rack_take_letter(&leave, get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml);
+    rack_take_letter(&leave, move_get_rack_tile(move, tile_idx));
   }
   Equity leave_value = 0;
   if (gen->pool_shift_table != NULL) {

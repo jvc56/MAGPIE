@@ -887,10 +887,14 @@ bool peg_move_empties_bag(const Move *move, int bag_size);
 // full whatever they hold at the start.
 bool peg_supports_rack_size(void);
 
-// Whether the solver knows the words of the game's variant. It searches a word
-// graph, which a big build's WordSmog games don't take their words from.
+// Whether the solver knows the words and moves of the game's variant. It
+// searches a word graph, which a big build's WordSmog games don't take their
+// words from, and knows no If Only flips or swaps, which a small move has no
+// room for.
 static inline bool peg_supports_variant(const Game *game) {
-  return !WORDSMOG_USES_WMP || game_get_variant(game) != GAME_VARIANT_WORDSMOG;
+  return !game_is_if_only(game) &&
+         (!WORDSMOG_USES_WMP ||
+          !game_variant_is_wordsmog(game_get_variant(game)));
 }
 // Solve PEG analysis for args->game. Fills *out. Caller owns out->top_cands
 // and out->per_scenario; free via peg_result_destroy. Pushes onto error_stack

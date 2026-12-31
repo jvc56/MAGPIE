@@ -47,6 +47,9 @@
 #include "../ent/game_history.h"
 #include "../ent/game_timer.h"
 #include "../ent/heat_map.h"
+#include "../ent/if_only_event.h"
+#include "../ent/if_only_move.h"
+#include "../ent/if_only_notation.h"
 #include "../ent/inference_args.h"
 #include "../ent/inference_carry.h"
 #include "../ent/inference_results.h"
@@ -411,6 +414,8 @@ struct Config {
   // Whether a line has said that the WordSmog games being played leave the
   // loaded PAT weights out.
   bool told_wordsmog_without_pat;
+  // Whether a line has said what MAGPIE's own plays in If Only games lack.
+  bool told_if_only_plays;
 #endif
   int bingo_bonus;
   int challenge_bonus;
@@ -3458,6 +3463,18 @@ static void help_entry_fill(const Config *config, int token,
           "Commits the move to the game history. When committing an exchange, "
           "the rack after the exchange can be specified so that six passes "
           "can be correctly scored.";
+#ifdef MAGPIE_BIG
+      usages[4] = "@<square> <move>";
+      examples[5] = "11d ANTIQuES/Z";
+      examples[6] = "@J8 11d ANTIQuES/?";
+      text =
+          "Commits the move to the game history. When committing an exchange, "
+          "the rack after the exchange can be specified so that six passes "
+          "can be correctly scored. In ifonly and lonify games, a play with "
+          "blanks ends with a slash and, for each, ? for a real blank or the "
+          "tile played upside down, and a move that starts with a swap starts "
+          "with the square of the fake blank.";
+#endif
       break;
     case ARG_TOKEN_CNOTE:
       usages[0] = "<move_index> <note>";
@@ -3698,6 +3715,17 @@ static void help_entry_fill(const Config *config, int token,
       text = "Specifies the game variant: classic, wordsmog or woadwage. In "
              "wordsmog, a word is played as any anagram of a word; in "
              "woadwage, a word may also be two words run together.";
+#ifdef MAGPIE_BIG
+      examples[3] = "ifonly";
+      examples[4] = "lonify";
+      text = "Specifies the game variant: classic, wordsmog, woadwage, ifonly "
+             "or lonify. In wordsmog, a word is played as any anagram of a "
+             "word; in woadwage, a word may also be two words run together. "
+             "ifonly is classic, and lonify wordsmog, with fake blanks and "
+             "swaps: a play of 50 points or more may have one tile upside "
+             "down, as a blank, and a player may start their turn by swapping "
+             "a real tile for the one under a fake blank.";
+#endif
       break;
     case ARG_TOKEN_LETTER_DISTRIBUTION:
       usages[0] = "<letter_distribution>";
@@ -5616,6 +5644,15 @@ static void config_set_sim_args_rlamc(const Config *config,
   }
 }
 
+// Has a sim of an If Only game leave out the inference it is set to make, which
+// knows no such games (see inference_supports_variant).
+static void config_drop_unsupported_inference(const Config *config,
+                                              SimArgs *sim_args) {
+  if (game_variant_is_if_only(config->game_variant)) {
+    sim_args->use_inference = false;
+  }
+}
+
 void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
                           Rack *target_played_tiles,
                           Rack *nontarget_known_tiles,
@@ -5639,6 +5676,7 @@ void config_fill_sim_args(const Config *config, Rack *known_opp_rack,
       config->sampling_rule, config->cutoff, config->utility_w_winpct,
       config->utility_w_spread, config->utility_spread_scale,
       config->sim_margin_forecast, &inference_args, sim_args);
+  config_drop_unsupported_inference(config, sim_args);
   sim_args->bai_options.prune_options = config->prune_options;
   sim_args->bag_cycle = config->sim_bag_cycle;
   sim_args->belief_sim = config->inference_belief ? config->belief_sim : NULL;
@@ -5773,6 +5811,7 @@ static void config_contribute_use_win_pct(Config *config, const char *name,
 // has none, so its sim runs without inference.
 static bool config_sim_infers(const Config *config) {
   return config->sim_with_inference &&
+         !game_variant_is_if_only(config->game_variant) &&
          game_history_get_most_recent_move_event_index(config->game_history) >=
              0;
 }
@@ -6014,20 +6053,25 @@ void impl_sim(Config *config, const arg_token_t known_opp_rack_arg_token,
 // Rewrites a move list in the period format peg takes (8G.QI,8D.W.RD) to the
 // space format: in each comma-separated move without a space, the first
 // period separates the coordinate from the tiles, and later ones stay
-// played-through markers. Moves already in the space format are unchanged.
+// played-through markers. A move that starts with an If Only swap has one more
+// separator, after the swap (@J8.8D.W.RD, @J8.pass). Moves already in the space
+// format are unchanged.
 static char *snoprune_moves_to_space_format(const char *moves_str) {
   char *space_form = string_duplicate(moves_str);
   bool in_spaced_move = false;
   bool separator_found = false;
+  bool in_swap = false;
   for (char *cursor = space_form; *cursor; cursor++) {
     if (*cursor == ',') {
       in_spaced_move = false;
       separator_found = false;
+      in_swap = false;
       continue;
     }
     if (separator_found || in_spaced_move) {
       continue;
     }
+    in_swap = in_swap || if_only_starts_with_swap(cursor);
     if (*cursor == ' ') {
       // A space before any period: this move is in the space format, unless
       // the space only leads the move.
@@ -6036,7 +6080,8 @@ static char *snoprune_moves_to_space_format(const char *moves_str) {
       in_spaced_move = !leading;
     } else if (*cursor == '.') {
       *cursor = ' ';
-      separator_found = true;
+      separator_found = !in_swap;
+      in_swap = false;
     }
   }
   return space_form;
@@ -7639,6 +7684,7 @@ void config_fill_autoplay_args(const Config *config,
       config->p1_utility_w_winpct, config->p1_utility_w_spread,
       config->p1_utility_spread_scale, config->p1_sim_margin_forecast,
       &p1_inference_args, &autoplay_args->p1_sim_args);
+  config_drop_unsupported_inference(config, &autoplay_args->p1_sim_args);
   autoplay_args->p1_sim_args.bai_options.prune_options =
       config->player_prune_options[0];
   autoplay_args->p1_sim_args.bag_cycle = config->p1_sim_bag_cycle;
@@ -7664,6 +7710,7 @@ void config_fill_autoplay_args(const Config *config,
       config->p2_utility_w_winpct, config->p2_utility_w_spread,
       config->p2_utility_spread_scale, config->p2_sim_margin_forecast,
       &p2_inference_args, &autoplay_args->p2_sim_args);
+  config_drop_unsupported_inference(config, &autoplay_args->p2_sim_args);
   autoplay_args->p2_sim_args.bai_options.prune_options =
       config->player_prune_options[1];
   autoplay_args->p2_sim_args.bag_cycle = config->p2_sim_bag_cycle;
@@ -8380,7 +8427,7 @@ void impl_leave_blend(const Config *config, ErrorStack *error_stack) {
 // game_leave_out_wordsmog_pat).
 static bool config_games_leave_out_pat(const Config *config) {
   // cppcheck-suppress knownConditionTrueFalse
-  return WORDSMOG_USES_WMP && config->game_variant == GAME_VARIANT_WORDSMOG;
+  return WORDSMOG_USES_WMP && game_variant_is_wordsmog(config->game_variant);
 }
 
 // PAT Gen
@@ -8513,6 +8560,11 @@ void impl_inference_temperature_fit(Config *config, ErrorStack *error_stack) {
     return;
   }
   config_init_game(config);
+  if (!inference_supports_variant(config->game)) {
+    error_stack_push(error_stack, ERROR_STATUS_INFERENCE_UNSUPPORTED_VARIANT,
+                     string_duplicate("cannot infer racks in If Only games"));
+    return;
+  }
   const char *leaves_name = players_data_get_data_name(
       config->players_data, PLAYERS_DATA_TYPE_KLV, 0);
   const char *output_name =
@@ -9597,25 +9649,57 @@ static bool rack_has_tiles(const Rack *rack, const Rack *tiles) {
   return rack_subtract(&rack_left, tiles);
 }
 
-// Updates the rack to have at least the tiles that the move places.
+// Updates the rack to have at least the tiles that the move places, a tile
+// played upside down as itself.
 static void rack_union_with_placed_tiles(Rack *rack, const Move *move) {
   Rack placed_tiles;
   rack_set_dist_size_and_reset(&placed_tiles, rack_get_dist_size(rack));
   for (int tile_idx = 0; tile_idx < move_get_tiles_length(move); tile_idx++) {
-    const MachineLetter tile = move_get_tile(move, tile_idx);
-    if (tile != PLAYED_THROUGH_MARKER) {
-      rack_add_letter(&placed_tiles,
-                      get_is_blanked(tile) ? BLANK_MACHINE_LETTER : tile);
+    if (move_get_tile(move, tile_idx) != PLAYED_THROUGH_MARKER) {
+      move_add_tile_to_rack(move, tile_idx, &placed_tiles);
     }
   }
   rack_union(rack, &placed_tiles);
 }
 
+// The pass or the returned phony at event_idx, or the play that came off if it
+// started with an If Only swap, which its event alone has.
+static const GameEvent *get_scoreless_turn(const GameHistory *game_history,
+                                           int event_idx) {
+  const GameEvent *event = game_history_get_event(game_history, event_idx);
+  if (game_event_get_type(event) != GAME_EVENT_PHONY_TILES_RETURNED) {
+    return event;
+  }
+  const GameEvent *returned_play =
+      game_history_get_event(game_history, event_idx - 1);
+  return if_only_move_has_swap(game_event_get_if_only(returned_play))
+             ? returned_play
+             : event;
+}
+
+// The rack that a player has after such a turn of theirs, whose
+// If Only swap stands (see game_event_get_rack_after_swap), and how many of its
+// tiles the record doesn't know.
+static const Rack *game_event_get_end_rack(const GameEvent *event,
+                                           Rack *rack_after_swap,
+                                           int *num_unknown_tiles) {
+  const IfOnlyMove if_only = game_event_get_if_only(event);
+  *num_unknown_tiles = game_event_get_num_unknown_rack_tiles(event);
+  if (if_only_move_has_swap(if_only) && *num_unknown_tiles > 0 &&
+      rack_get_letter(game_event_get_const_rack(event),
+                      if_only.swap_given_tile) == 0) {
+    // The tile given was one of them.
+    (*num_unknown_tiles)--;
+  }
+  return game_event_get_rack_after_swap(event, rack_after_swap);
+}
+
 // Finds the rack that a player holds at the end of a history whose last turn
 // was lost to a challenge: the one set for the end of the game, or that of
 // their last pass or lost turn. When the record has only some tiles of that
-// one, an older one serves if no tiles were drawn since and it has those.
-// Returns false if none is known to the last tile.
+// one, an older one serves if no tiles were drawn since and it has those, and
+// if no If Only swap changed the rack since. Returns false if none is known to
+// the last tile.
 static bool find_rack_after_lost_turn(GameHistory *game_history,
                                       const LetterDistribution *ld,
                                       int player_index, bool empty_bag,
@@ -9642,7 +9726,8 @@ static bool find_rack_after_lost_turn(GameHistory *game_history,
       return false;
     }
     if (event_type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
-      // The tiles of the play that came off, which its rack may not show.
+      // The tiles of the play that came off, which its rack may not show. It
+      // has no swap, as none is passed over.
       rack_union_with_placed_tiles(
           &known_tiles, validated_moves_get_move(game_event_get_vms(event), 0));
     }
@@ -9650,12 +9735,17 @@ static bool find_rack_after_lost_turn(GameHistory *game_history,
     if (!play_came_off && event_type != GAME_EVENT_PASS) {
       continue;
     }
-    const Rack *event_rack = game_event_get_const_rack(event);
-    if (end_rack_is_whole(event_rack,
-                          game_event_get_num_unknown_rack_tiles(event),
-                          empty_bag)) {
+    const GameEvent *turn = get_scoreless_turn(game_history, event_idx);
+    Rack rack_after_swap;
+    int num_unknown_tiles = 0;
+    const Rack *event_rack =
+        game_event_get_end_rack(turn, &rack_after_swap, &num_unknown_tiles);
+    if (end_rack_is_whole(event_rack, num_unknown_tiles, empty_bag)) {
       rack_copy(rack, event_rack);
       return rack_has_tiles(event_rack, &known_tiles);
+    }
+    if (if_only_move_has_swap(game_event_get_if_only(turn))) {
+      return false;
     }
     rack_union(&known_tiles, event_rack);
   }
@@ -9768,6 +9858,7 @@ static void config_game_play_events_internal(Config *config,
   const int first_player_index = game_get_player_on_turn_index(game);
   const LetterDistribution *ld = game_get_ld(game);
   const Rack *racks_to_draw[2] = {NULL, NULL};
+  Rack racks_after_swap[2];
   // No tiles are left to draw when the racks can hold all the unseen ones.
   const bool empty_bag =
       bag_get_letters(game_get_bag(game)) +
@@ -9826,12 +9917,23 @@ static void config_game_play_events_internal(Config *config,
       if (event_type == GAME_EVENT_EXCHANGE) {
         exchanged_since = true;
       }
-      if (event_type == GAME_EVENT_PASS ||
-          (event_type == GAME_EVENT_PHONY_TILES_RETURNED && !exchanged_since &&
-           end_rack_is_whole(game_event_get_const_rack(game_event),
-                             game_event_get_num_unknown_rack_tiles(game_event),
-                             empty_bag))) {
-        racks_to_draw[i] = game_event_get_const_rack(game_event);
+      if (event_type == GAME_EVENT_PASS) {
+        racks_to_draw[i] =
+            game_event_get_rack_after_swap(game_event, &racks_after_swap[i]);
+        break;
+      }
+      if (event_type == GAME_EVENT_PHONY_TILES_RETURNED && !exchanged_since) {
+        // An If Only swap that started the returned play stands, so an older
+        // rack is no longer the player's.
+        const GameEvent *lost_turn = get_scoreless_turn(game_history, j);
+        int num_unknown_tiles = 0;
+        const Rack *lost_turn_rack = game_event_get_end_rack(
+            lost_turn, &racks_after_swap[i], &num_unknown_tiles);
+        if (!if_only_move_has_swap(game_event_get_if_only(lost_turn)) &&
+            !end_rack_is_whole(lost_turn_rack, num_unknown_tiles, empty_bag)) {
+          continue;
+        }
+        racks_to_draw[i] = lost_turn_rack;
         break;
       }
     }
@@ -10238,6 +10340,17 @@ void parse_commit(Config *config, StringBuilder *move_string_builder,
                                  game_get_board(config->game), config->ld);
     game_event_type = move_get_type(&move);
     rack_to_draw_before_pass_out_game_end_str = commit_pos_arg_2;
+  } else if (if_only_starts_with_swap(commit_pos_arg_1) && !commit_pos_arg_2) {
+    // Commit an If Only swap and a pass, in one argument
+    string_builder_add_string(move_string_builder, commit_pos_arg_1);
+    *vms = game_history_validate_move(config->game_history, config->game,
+                                      player_on_turn_index, commit_pos_arg_1,
+                                      true, error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      return;
+    }
+    move_copy(&move, validated_moves_get_move(*vms, 0));
+    game_event_type = move_get_type(&move);
   } else {
     // Commit UCGI move
     if (!commit_pos_arg_2) {
@@ -10269,6 +10382,16 @@ void parse_commit(Config *config, StringBuilder *move_string_builder,
   }
 
   if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
+  if (if_only_move_has_swap(move_get_if_only(&move)) &&
+      game_history_get_waiting_for_final_pass_or_challenge(
+          config->game_history)) {
+    // Only the pass that accepts the last play is left to make.
+    error_stack_push(
+        error_stack, ERROR_STATUS_COMMIT_WAITING_FOR_PASS_OR_CHALLENGE_BONUS,
+        string_duplicate("cannot swap after the last play of the game"));
     return;
   }
 
@@ -10307,6 +10430,8 @@ void parse_commit(Config *config, StringBuilder *move_string_builder,
                         0, error_stack);
 }
 
+// An If Only swap that starts the move is joined to commit_pos_arg_1, as "@J8
+// 8D" or "@J8 pass", and the other arguments are as they are without one.
 char *impl_commit_with_pos_args(Config *config, ErrorStack *error_stack,
                                 const char *commit_pos_arg_1,
                                 const char *commit_pos_arg_2,
@@ -10393,11 +10518,36 @@ char *impl_commit_with_pos_args(Config *config, ErrorStack *error_stack,
   return return_str;
 }
 
+// The index of the first word of the move in words that is not the If Only swap
+// that starts it: 1 if there is one, with a word after it, and otherwise 0.
+static int config_get_index_after_swap(const StringSplitter *words) {
+#ifdef MAGPIE_BIG
+  if (string_splitter_get_number_of_items(words) > 1 &&
+      if_only_starts_with_swap(string_splitter_get_item(words, 0))) {
+    return 1;
+  }
+#else
+  (void)words;
+#endif
+  return 0;
+}
+
+// The swap joined to the word after it, at index_after_swap, for
+// impl_commit_with_pos_args, or NULL if there is none. The caller frees it.
+static char *config_join_swap(const StringSplitter *words,
+                              int index_after_swap) {
+  return index_after_swap == 0
+             ? NULL
+             : string_splitter_join(words, 0, index_after_swap + 1, " ");
+}
+
 char *config_commit_move(Config *config, const char *move_text,
                          const Rack *exchange_rack, ErrorStack *error_stack) {
   StringSplitter *parts = split_string_by_whitespace(move_text, true);
   const int num_parts = string_splitter_get_number_of_items(parts);
-  if (num_parts < 1 || num_parts > 2) {
+  // An If Only swap goes with the part after it.
+  const int first_idx = config_get_index_after_swap(parts);
+  if (num_parts < 1 || num_parts - first_idx > 2) {
     error_stack_push(
         error_stack, ERROR_STATUS_COMMIT_EXTRANEOUS_ARG,
         string_duplicate(
@@ -10405,18 +10555,23 @@ char *config_commit_move(Config *config, const char *move_text,
     string_splitter_destroy(parts);
     return empty_string();
   }
-  const bool exchange =
-      strings_iequal(string_splitter_get_item(parts, 0), UCGI_EXCHANGE_MOVE);
+  const bool exchange = strings_iequal(
+      string_splitter_get_item(parts, first_idx), UCGI_EXCHANGE_MOVE);
   StringBuilder *ending = string_builder_create();
   if (exchange && exchange_rack) {
     string_builder_add_rack(ending, exchange_rack, config->ld, true);
   }
   const char *ending_rack =
       exchange && exchange_rack ? string_builder_peek(ending) : NULL;
+  char *swap_and_first = config_join_swap(parts, first_idx);
   char *result = impl_commit_with_pos_args(
-      config, error_stack, string_splitter_get_item(parts, 0),
-      num_parts == 2 ? string_splitter_get_item(parts, 1) : NULL, ending_rack,
-      false);
+      config, error_stack,
+      swap_and_first ? swap_and_first : string_splitter_get_item(parts, 0),
+      num_parts - first_idx == 2
+          ? string_splitter_get_item(parts, first_idx + 1)
+          : NULL,
+      ending_rack, false);
+  free(swap_and_first);
   string_builder_destroy(ending);
   string_splitter_destroy(parts);
   return result;
@@ -10429,6 +10584,26 @@ char *impl_commit(Config *config, ErrorStack *error_stack) {
       config_get_parg_value(config, ARG_TOKEN_COMMIT, 1);
   const char *commit_pos_arg_3 =
       config_get_parg_value(config, ARG_TOKEN_COMMIT, 2);
+#ifdef MAGPIE_BIG
+  const char *last_arg = config_get_parg_value(config, ARG_TOKEN_COMMIT, 3);
+  if (if_only_starts_with_swap(commit_pos_arg_1) && commit_pos_arg_2) {
+    char *swap_and_first =
+        get_formatted_string("%s %s", commit_pos_arg_1, commit_pos_arg_2);
+    const char *tiles = commit_pos_arg_3;
+    char *result = impl_commit_with_pos_args(
+        config, error_stack, swap_and_first, tiles, last_arg, true);
+    free(swap_and_first);
+    return result;
+  }
+  if (last_arg) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_COMMIT_EXTRANEOUS_ARG,
+        get_formatted_string("extraneous argument '%s' provided for a move "
+                             "that does not start with a swap",
+                             last_arg));
+    return empty_string();
+  }
+#endif
   return impl_commit_with_pos_args(config, error_stack, commit_pos_arg_1,
                                    commit_pos_arg_2, commit_pos_arg_3, true);
 }
@@ -10539,14 +10714,16 @@ char *impl_cnote(Config *config, ErrorStack *error_stack) {
   StringSplitter *split = split_string_by_whitespace(raw, true);
   const int num_items = string_splitter_get_number_of_items(split);
 
-  const char *commit_arg_1 = string_splitter_get_item(split, 0);
+  // An If Only swap goes with the word after it.
+  const int first_idx = config_get_index_after_swap(split);
+  const char *commit_arg_1 = string_splitter_get_item(split, first_idx);
   const char *commit_arg_2 = NULL;
   int note_start_idx;
   if (strings_iequal(commit_arg_1, UCGI_PASS_MOVE) ||
       is_all_digits_or_empty(commit_arg_1)) {
-    note_start_idx = 1;
+    note_start_idx = first_idx + 1;
   } else {
-    if (num_items < 2) {
+    if (num_items < first_idx + 2) {
       error_stack_push(
           error_stack, ERROR_STATUS_COMMIT_MISSING_EXCHANGE_OR_PLAY,
           get_formatted_string("missing exchange or play for commit '%s'",
@@ -10554,8 +10731,8 @@ char *impl_cnote(Config *config, ErrorStack *error_stack) {
       string_splitter_destroy(split);
       return empty_string();
     }
-    commit_arg_2 = string_splitter_get_item(split, 1);
-    note_start_idx = 2;
+    commit_arg_2 = string_splitter_get_item(split, first_idx + 1);
+    note_start_idx = first_idx + 2;
   }
 
   // Join the remaining tokens into the raw note, then interpolate $N references
@@ -10577,8 +10754,11 @@ char *impl_cnote(Config *config, ErrorStack *error_stack) {
   }
 
   // Commit the move (this clears the move list).
-  char *result = impl_commit_with_pos_args(config, error_stack, commit_arg_1,
-                                           commit_arg_2, NULL, false);
+  char *swap_and_first = config_join_swap(split, first_idx);
+  char *result = impl_commit_with_pos_args(
+      config, error_stack, swap_and_first ? swap_and_first : commit_arg_1,
+      commit_arg_2, NULL, false);
+  free(swap_and_first);
   string_splitter_destroy(split);
   if (!error_stack_is_empty(error_stack)) {
     free(note);
@@ -13033,7 +13213,7 @@ void config_load_game_variant(Config *config, const char *new_game_variant_str,
 // this pushes an error and returns false rather than let a player use one.
 static bool config_check_wordsmog_words(const Config *config,
                                         ErrorStack *error_stack) {
-  if (!WORDSMOG_USES_WMP || config->game_variant != GAME_VARIANT_WORDSMOG) {
+  if (!WORDSMOG_USES_WMP || !game_variant_is_wordsmog(config->game_variant)) {
     return true;
   }
   for (int player_index = 0; player_index < 2; player_index++) {
@@ -19492,8 +19672,50 @@ static void config_report_movegen_limit(Config *config, bool reached) {
   }
 }
 
+#ifdef MAGPIE_BIG
+// Whether the command has MAGPIE list, choose or make plays of its own.
+static bool command_generates_plays(arg_token_t command) {
+  switch (command) {
+  case ARG_TOKEN_GEN:
+  case ARG_TOKEN_RACK_AND_GEN:
+  case ARG_TOKEN_SIM:
+  case ARG_TOKEN_RLAMC_SIM:
+  case ARG_TOKEN_SNOPRUNE:
+  case ARG_TOKEN_GEN_AND_SIM:
+  case ARG_TOKEN_RACK_AND_GEN_AND_SIM:
+  case ARG_TOKEN_CHOOSE:
+  case ARG_TOKEN_CHALLENGE_DECIDE:
+  case ARG_TOKEN_AUTOPLAY:
+  case ARG_TOKEN_ANALYZE:
+  case ARG_TOKEN_LEAVE_GEN:
+  case ARG_TOKEN_PAT_GEN:
+  case ARG_TOKEN_PEG_FIT:
+    return true;
+  default:
+    return false;
+  }
+}
+
+// Says, the first time a command has MAGPIE play in an If Only game, that its
+// plays are the ones without a flip or a swap. They are all legal, but often
+// not the best.
+static void config_tell_if_only_plays(Config *config) {
+  if (!config->told_if_only_plays &&
+      game_variant_is_if_only(config->game_variant) &&
+      command_generates_plays(config->exec_parg_token)) {
+    config->told_if_only_plays = true;
+    thread_control_print(config->thread_control,
+                         "MAGPIE does not find If Only's flips and swaps yet: "
+                         "the plays it lists and makes have none.\n");
+  }
+}
+#endif
+
 void config_execute_command(Config *config, ErrorStack *error_stack) {
   if (config_exec_parg_is_set(config)) {
+#ifdef MAGPIE_BIG
+    config_tell_if_only_plays(config);
+#endif
     gen_start_movegen_limit(config->movegen_limit,
                             config_get_thread_control(config));
     config_get_parg_exec_func(config, config->exec_parg_token)(config,
@@ -19514,6 +19736,9 @@ bool config_run_str_api_command(Config *config, ErrorStack *error_stack,
                               THREAD_CONTROL_STATUS_FINISHED);
     return false;
   }
+#ifdef MAGPIE_BIG
+  config_tell_if_only_plays(config);
+#endif
   gen_start_movegen_limit(config->movegen_limit,
                           config_get_thread_control(config));
   *output = config_get_parg_api_func(config, config->exec_parg_token)(
@@ -20824,7 +21049,12 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_NEW_GAME, "newgame", 0, 1, new_game, generic, false);
   cmd(ARG_TOKEN_EXPORT, "export", 0, 1, export, generic, true);
   cmd(ARG_TOKEN_CNOTE, "cnote", 1, 1, cnote, generic, false);
+#ifdef MAGPIE_BIG
+  // The first can be an If Only swap.
+  cmd(ARG_TOKEN_COMMIT, "commit", 1, 4, commit, generic, true);
+#else
   cmd(ARG_TOKEN_COMMIT, "commit", 1, 3, commit, generic, true);
+#endif
   cmd(ARG_TOKEN_TOP_COMMIT, "tcommit", 0, 1, top_commit, generic, true);
   cmd(ARG_TOKEN_CHALLENGE, "challenge", 0, 1, challenge, generic, false);
   cmd(ARG_TOKEN_UNCHALLENGE, "unchallenge", 0, 1, unchallenge, generic, false);
@@ -21311,6 +21541,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->autosave_gcg = true;
   config->fg_required = true;
   config->game_variant = DEFAULT_GAME_VARIANT;
+#ifdef MAGPIE_BIG
+  config->told_if_only_plays = false;
+#endif
   config->ld = NULL;
   config->players_data = players_data_create(default_use_wmp);
   // The command line program and the library's magpie_create() use each

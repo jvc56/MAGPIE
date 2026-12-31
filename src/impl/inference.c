@@ -1287,11 +1287,7 @@ static void populate_inference_args_with_game_event(
   rack_reset(args->target_played_tiles);
   for (int i = 0; i < move_tiles_length; i++) {
     if (move_get_tile(move, i) != PLAYED_THROUGH_MARKER) {
-      if (get_is_blanked(move_get_tile(move, i))) {
-        rack_add_letter(args->target_played_tiles, BLANK_MACHINE_LETTER);
-      } else {
-        rack_add_letter(args->target_played_tiles, move_get_tile(move, i));
-      }
+      move_add_tile_to_rack(move, i, args->target_played_tiles);
     }
   }
   args->target_index = game_event_get_player_index(target_move_event);
@@ -2143,6 +2139,11 @@ void infer(InferenceArgs *args, InferenceCtx **ctx, InferenceResults *results,
            ErrorStack *error_stack) {
   // The **ctx is a pointer to a pointer and must never be null;
   assert(ctx);
+  if (!inference_supports_variant(args->game)) {
+    error_stack_push(error_stack, ERROR_STATUS_INFERENCE_UNSUPPORTED_VARIANT,
+                     string_duplicate("cannot infer racks in If Only games"));
+    return;
+  }
   if (*ctx == NULL) {
     *ctx = inference_ctx_create(args->num_threads);
   }

@@ -42,7 +42,7 @@ formed_words_populate_player_validities(const Player *player, const KWG *kwg,
                                         game_variant_t variant) {
 #ifdef MAGPIE_BIG
   const WMP *wmp =
-      variant == GAME_VARIANT_WORDSMOG ? wordsmog_get_wmp(player) : NULL;
+      game_variant_is_wordsmog(variant) ? wordsmog_get_wmp(player) : NULL;
   if (wmp != NULL) {
     for (int word_idx = 0; word_idx < formed_words_get_num_words(ws);
          word_idx++) {

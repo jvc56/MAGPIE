@@ -163,9 +163,7 @@ bool opening_book_move_decode(const OpeningBookMove *book_move,
   Rack remaining;
   rack_copy(&remaining, rack);
   for (int tile_idx = 0; tile_idx < move_get_tiles_played(move); tile_idx++) {
-    const MachineLetter ml = move_get_tile(move, tile_idx);
-    const MachineLetter rack_ml =
-        get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml;
+    const MachineLetter rack_ml = move_get_rack_tile(move, tile_idx);
     if (rack_ml >= rack_get_dist_size(&remaining) ||
         rack_get_letter(&remaining, rack_ml) == 0) {
       return false;

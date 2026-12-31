@@ -16,6 +16,8 @@
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
+#include "../ent/if_only_event.h"
+#include "../ent/if_only_play.h"
 #include "../ent/inference_results.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
@@ -1467,6 +1469,7 @@ Move analyze_get_move_or_pass_if_phony(const ValidatedMoves *vms) {
   if (validated_moves_is_phony(vms, 0)) {
     Move pass_move;
     move_set_as_pass(&pass_move);
+    if_only_keep_swap(validated_moves_get_if_only(vms), &pass_move);
     return pass_move;
   }
   Move move = *validated_moves_get_move(vms, 0);
@@ -2282,7 +2285,6 @@ void analyze_game(AnalyzeArgs *analyze_args, AnalyzeCtx **analyze_ctx,
                unseen_for_peg <= RACK_SIZE + analyze_args->peg_max_bag) {
       analyze_with_peg(event, &turn_result, game_history, ld, report_path, ctx,
                        analyze_args, is_first_analyzed_turn, error_stack);
-      // cppcheck-suppress knownConditionTrueFalse
     } else if (bag_letters == 0 && endgame_supports_racks(ctx->game) &&
                endgame_supports_variant(ctx->game)) {
       analysis_type = ANALYSIS_TYPE_ENDGAME;

@@ -375,10 +375,21 @@ typedef enum {
   // A player of a WordSmog game in a big build has neither a wordmap nor a
   // lexicon of alphagrams to take its words from.
   ERROR_STATUS_CONFIG_LOAD_WORDSMOG_WITHOUT_WORDS,
-  // A big build was asked to solve a WordSmog game, whose words the solver
-  // can't find, or for PAT weights, which it plays WordSmog without.
+  // If Only's notation in a game of another variant, a swap that the board or
+  // the rack does not allow, entries for a play's blanks that do not fit them,
+  // and a flip in a play that scores too little for one.
+  ERROR_STATUS_MOVE_VALIDATION_IF_ONLY_NOT_ALLOWED,
+  ERROR_STATUS_MOVE_VALIDATION_IF_ONLY_INVALID_SWAP,
+  ERROR_STATUS_MOVE_VALIDATION_IF_ONLY_INVALID_BLANKS,
+  ERROR_STATUS_MOVE_VALIDATION_IF_ONLY_SCORE_TOO_LOW,
+  // The entries for the blanks on an If Only CGP's board do not fit them.
+  ERROR_STATUS_CGP_PARSE_IF_ONLY_BLANKS,
+  // A solver or an inference was asked for in a game of a variant whose words
+  // or moves it does not know, or PAT weights for WordSmog, which a big build
+  // plays without them.
   ERROR_STATUS_ENDGAME_UNSUPPORTED_VARIANT,
   ERROR_STATUS_PEG_UNSUPPORTED_VARIANT,
+  ERROR_STATUS_INFERENCE_UNSUPPORTED_VARIANT,
   ERROR_STATUS_PAT_GEN_UNSUPPORTED_VARIANT,
 } error_code_t;
 

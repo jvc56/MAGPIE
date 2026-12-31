@@ -23,6 +23,7 @@
 #include "../ent/game.h"
 #include "../ent/game_history.h"
 #include "../ent/game_timer.h"
+#include "../ent/if_only_play.h"
 #include "../ent/inference_args.h"
 #include "../ent/inference_carry.h"
 #include "../ent/inference_results.h"
@@ -898,14 +899,10 @@ static void play_chooser_add_played_letters_to_rack(const Move *move,
                                                     Rack *rack) {
   const int tiles_length = move_get_tiles_length(move);
   for (int tile_idx = 0; tile_idx < tiles_length; tile_idx++) {
-    MachineLetter ml = move_get_tile(move, tile_idx);
-    if (ml == PLAYED_THROUGH_MARKER) {
+    if (move_get_tile(move, tile_idx) == PLAYED_THROUGH_MARKER) {
       continue;
     }
-    if (get_is_blanked(ml)) {
-      ml = BLANK_MACHINE_LETTER;
-    }
-    rack_add_letter(rack, ml);
+    rack_add_letter(rack, move_get_rack_tile(move, tile_idx));
   }
 }
 
@@ -914,6 +911,7 @@ static void play_chooser_add_played_letters_to_rack(const Move *move,
 static bool play_chooser_sim_infers(const PlayChooser *play_chooser) {
   return play_chooser->strategy.sim_use_inference &&
          play_chooser->game_before_previous_move != NULL &&
+         inference_supports_variant(play_chooser->game_before_previous_move) &&
          play_chooser->previous_move != NULL &&
          move_get_type(play_chooser->previous_move) != GAME_EVENT_PASS;
 }
@@ -1206,12 +1204,11 @@ static play_chooser_eval_t
 play_chooser_get_eval_for_phase(const PlayChooserStrategy *strategy,
                                 const Game *game) {
   // PEG only applies in the low-bag pre-endgame, and neither solver takes
-  // racks too large for a small move, or a variant whose words it does not
-  // know. Where a solver cannot run, fall back to SIM (when win_pcts are
+  // racks too large for a small move, or a variant whose words or moves it does
+  // not know. Where a solver cannot run, fall back to SIM (when win_pcts are
   // available) or STATIC.
   if (play_chooser_game_is_in_endgame(game)) {
     if (strategy->endgame_eval != PLAY_CHOOSER_EVAL_ENDGAME ||
-        // cppcheck-suppress knownConditionTrueFalse
         (endgame_supports_racks(game) && endgame_supports_variant(game))) {
       return strategy->endgame_eval;
     }
@@ -3435,7 +3432,8 @@ void play_chooser_decide_challenge(PlayChooser *play_chooser,
                                           formed_words,
                                           game_get_variant(keep_game));
   const int num_words = formed_words_get_num_words(formed_words);
-  bool any_word_invalid = false;
+  // An If Only flip that scores too little comes off as a phony does.
+  bool any_word_invalid = move_is_short_flip(opp_move);
   for (int word_idx = 0; word_idx < num_words; word_idx++) {
     if (!formed_words_get_word_valid(formed_words, word_idx)) {
       any_word_invalid = true;
@@ -3459,6 +3457,7 @@ void play_chooser_decide_challenge(PlayChooser *play_chooser,
   play_move_without_drawing_tiles(opp_move, keep_game);
   Rack *keep_known_rack = player_get_known_rack_from_phonies(
       game_get_player(keep_game, opponent_index));
+  if_only_swap_on_known_rack(move_get_if_only(opp_move), keep_known_rack);
   rack_subtract_using_floor_zero(keep_known_rack, &played_letters);
   if (!game_over(keep_game) && bag_get_letters(game_get_bag(keep_game)) > 0) {
     draw_to_full_rack(keep_game, opponent_index);
@@ -3468,6 +3467,8 @@ void play_chooser_decide_challenge(PlayChooser *play_chooser,
   // and the returned letters become known to the chooser (the full rack
   // becomes known when the bag is empty).
   Game *challenge_game = game_duplicate(game_before_move);
+  if_only_play_swap(move_get_if_only(opp_move), challenge_game, opponent_index,
+                    /*update_cross_sets=*/true);
   game_set_player_on_turn_index(challenge_game, chooser_index);
   game_increment_consecutive_scoreless_turns(challenge_game);
   if (game_reached_max_scoreless_turns(challenge_game)) {
@@ -3479,6 +3480,8 @@ void play_chooser_decide_challenge(PlayChooser *play_chooser,
     rack_copy(challenge_known_rack,
               player_get_rack(game_get_player(challenge_game, opponent_index)));
   } else {
+    if_only_swap_on_known_rack(move_get_if_only(opp_move),
+                               challenge_known_rack);
     rack_union(challenge_known_rack, &played_letters);
   }
 
@@ -3563,6 +3566,8 @@ void play_chooser_challenge_off(Game *game, const Move *challenged_move) {
   // challenger; the offender is the player not on turn.
   const int offender_index = 1 - game_get_player_on_turn_index(game);
   return_phony_letters(game);
+  if_only_play_swap(move_get_if_only(challenged_move), game, offender_index,
+                    /*update_cross_sets=*/true);
   Rack *known_rack =
       player_get_known_rack_from_phonies(game_get_player(game, offender_index));
   if (bag_get_letters(game_get_bag(game)) == 0) {
@@ -3573,6 +3578,7 @@ void play_chooser_challenge_off(Game *game, const Move *challenged_move) {
     rack_set_dist_size_and_reset(&played_letters,
                                  ld_get_size(game_get_ld(game)));
     play_chooser_add_played_letters_to_rack(challenged_move, &played_letters);
+    if_only_swap_on_known_rack(move_get_if_only(challenged_move), known_rack);
     rack_union(known_rack, &played_letters);
   }
 }

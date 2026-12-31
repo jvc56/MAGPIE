@@ -27,6 +27,12 @@ int inference_get_events_to_catch_up(const InferenceArgs *args,
                                      int target_event_index,
                                      int *event_indexes);
 
+// Whether inferences know the moves of the game's variant. They know no If Only
+// flips or swaps.
+static inline bool inference_supports_variant(const Game *game) {
+  return !game_is_if_only(game);
+}
+// Pushes an error and infers nothing if the game's variant is not supported.
 void infer(InferenceArgs *args, InferenceCtx **ctx, InferenceResults *results,
            ErrorStack *error_stack);
 void infer_without_ctx(InferenceArgs *args, InferenceResults *results,

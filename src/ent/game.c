@@ -109,6 +109,13 @@ game_variant_t get_game_variant_type_from_name(const char *variant_name) {
   } else if (strings_iequal(variant_name, GAME_VARIANT_WOADWAGE_NAME)) {
     game_variant = GAME_VARIANT_WOADWAGE;
   }
+#ifdef MAGPIE_BIG
+  if (strings_iequal(variant_name, GAME_VARIANT_IF_ONLY_NAME)) {
+    game_variant = GAME_VARIANT_IF_ONLY;
+  } else if (strings_iequal(variant_name, GAME_VARIANT_LONIFY_NAME)) {
+    game_variant = GAME_VARIANT_LONIFY;
+  }
+#endif
   return game_variant;
 }
 
@@ -647,7 +654,8 @@ static inline void game_gen_classic_cross_set(const Game *game, int row,
 
 void game_gen_cross_set(const Game *game, int row, int col, int dir,
                         int cross_set_index) {
-  const game_variant_t variant = game_get_variant(game);
+  const game_variant_t variant =
+      game_variant_word_rules(game_get_variant(game));
   if (variant == GAME_VARIANT_CLASSIC) {
     game_gen_classic_cross_set(game, row, col, dir, cross_set_index, NULL);
   } else if (variant == GAME_VARIANT_WOADWAGE) {
@@ -664,7 +672,7 @@ void game_gen_cross_set_tracked(const Game *game, int row, int col, int dir,
   }
   const Board *board = game_get_board(game);
   move_undo_save_square_at(undo, board, row, col, dir, cross_set_index);
-  if (game_get_variant(game) == GAME_VARIANT_CLASSIC) {
+  if (game_variant_word_rules(game_get_variant(game)) == GAME_VARIANT_CLASSIC) {
     game_gen_classic_cross_set(game, row, col, dir, cross_set_index, undo);
   } else {
     // Woadwage resets the square's own extension sets. WordSmog writes
@@ -774,7 +782,7 @@ MoveUndo *game_get_open_rollout_board_undo(const Game *game) {
 // it spells.
 static void game_leave_out_wordsmog_pat(Game *game) {
 #ifdef MAGPIE_BIG
-  if (game->variant == GAME_VARIANT_WORDSMOG) {
+  if (game_variant_is_wordsmog(game->variant)) {
     for (int player_index = 0; player_index < 2; player_index++) {
       player_set_pat(game->players[player_index], NULL);
     }
@@ -790,7 +798,7 @@ static void game_leave_out_wordsmog_pat(Game *game) {
 // only: the normal build's WordSmog keeps them.
 static void game_clear_crosses_for_wordsmog(Game *game) {
 #ifdef MAGPIE_BIG
-  if (game->variant == GAME_VARIANT_WORDSMOG) {
+  if (game_variant_is_wordsmog(game->variant)) {
     board_set_all_crosses(game->board);
   }
 #else
@@ -948,6 +956,10 @@ void game_backup(Game *game) {
   state->board_recorded = game->backup_mode == BACKUP_MODE_SIMULATION &&
                           game->rollout_board_undo != NULL &&
                           !game->rollout_board_undo_open;
+#ifdef MAGPIE_BIG
+  // The record holds no If Only fake blanks or swaps.
+  state->board_recorded = state->board_recorded && !game_is_if_only(game);
+#endif
   if (state->board_recorded) {
     MoveUndo *undo = game->rollout_board_undo;
     move_undo_reset(undo);

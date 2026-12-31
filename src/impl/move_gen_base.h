@@ -16,6 +16,7 @@
 #include "../ent/board.h"
 #include "../ent/bonus_square.h"
 #include "../ent/equity.h"
+#include "../ent/game.h"
 #include "../ent/klv.h"
 #include "../ent/kwg.h"
 #include "../ent/lane_shadow_cache.h"
@@ -373,8 +374,30 @@ typedef struct MoveGen {
 #ifdef MAGPIE_BIG
   // What the blanks of a WordSmog play can stand for.
   WordsmogBlankSets wordsmog_blank_sets;
+  // See gen_set_is_if_only.
+  bool is_if_only;
 #endif
 } MoveGen;
+
+// Whether the game of the generation has If Only's fake blanks and swaps. The
+// plays that make either are not generated.
+static inline bool gen_is_if_only(const MoveGen *gen) {
+#ifdef MAGPIE_BIG
+  return gen->is_if_only;
+#else
+  (void)gen;
+  return false;
+#endif
+}
+
+static inline void gen_set_is_if_only(MoveGen *gen, const Game *game) {
+#ifdef MAGPIE_BIG
+  gen->is_if_only = game_is_if_only(game);
+#else
+  (void)gen;
+  (void)game;
+#endif
+}
 
 // Cache getter functions
 

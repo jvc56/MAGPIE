@@ -12,11 +12,13 @@
 #include "../ent/board_layout.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
+#include "../ent/if_only_notation.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/player.h"
 #include "../ent/players_data.h"
 #include "../ent/rack.h"
 #include "../str/game_string.h"
+#include "../str/if_only_string.h"
 #include "../str/rack_string.h"
 #include "../util/io_util.h"
 #include "../util/string_util.h"
@@ -131,13 +133,16 @@ void parse_cgp_board_row(const Game *game, const char *cgp_board_row,
 void parse_cgp_board(const Game *game, const char *cgp_board,
                      ErrorStack *error_stack) {
   StringSplitter *board_rows = split_string(cgp_board, '/', true);
+  const char *if_only_blanks = if_only_get_cgp_blanks(game, board_rows);
 
-  if (string_splitter_get_number_of_items(board_rows) != BOARD_DIM) {
+  if (string_splitter_get_number_of_items(board_rows) != BOARD_DIM &&
+      if_only_blanks == NULL) {
     error_stack_push(
         error_stack, ERROR_STATUS_CGP_PARSE_INVALID_NUMBER_OF_BOARD_ROWS,
         get_formatted_string("cgp board has an invalid number of rows: %d",
                              string_splitter_get_number_of_items(board_rows)));
   } else {
+    if_only_start_cgp_blanks(game, if_only_blanks, error_stack);
     for (int i = 0; i < BOARD_DIM; i++) {
       parse_cgp_board_row(game, string_splitter_get_item(board_rows, i), i,
                           error_stack);
@@ -145,6 +150,7 @@ void parse_cgp_board(const Game *game, const char *cgp_board,
         break;
       }
     }
+    if_only_finish_cgp_blanks(game, if_only_blanks, error_stack);
   }
   string_splitter_destroy(board_rows);
 }
@@ -340,6 +346,7 @@ void string_builder_add_cgp(StringBuilder *cgp_builder, const Game *game,
       string_builder_add_char(cgp_builder, '/');
     }
   }
+  string_builder_add_if_only_board_blanks(cgp_builder, game);
 
   string_builder_add_char(cgp_builder, ' ');
 
@@ -415,6 +422,7 @@ void game_get_cgp_string(const Game *game, bool write_player_on_turn_first,
       pos = append_bounded(dest, dest_size, pos, "/");
     }
   }
+  pos = append_if_only_board_blanks(dest, dest_size, pos, game);
 
   pos = append_bounded(dest, dest_size, pos, " ");
 

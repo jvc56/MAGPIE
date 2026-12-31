@@ -9,6 +9,7 @@
 #include "../ent/bonus_square.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
+#include "../ent/if_only_board.h"
 #include "../ent/kwg.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/player.h"
@@ -301,7 +302,7 @@ void census_get_unseen_tally(const Game *game, uint8_t *unseen_tally) {
   }
   for (int row = 0; row < BOARD_DIM; row++) {
     for (int col = 0; col < BOARD_DIM; col++) {
-      const MachineLetter ml = board_get_letter(board, row, col);
+      const MachineLetter ml = board_get_tile_letter(board, row, col);
       if (ml == ALPHABET_EMPTY_SQUARE_MARKER) {
         continue;
       }

@@ -156,11 +156,10 @@ static void fit_set_played_tiles(const Move *move, Rack *played) {
   rack_reset(played);
   const int tiles_length = move_get_tiles_length(move);
   for (int tile_idx = 0; tile_idx < tiles_length; tile_idx++) {
-    const MachineLetter ml = move_get_tile(move, tile_idx);
-    if (ml == PLAYED_THROUGH_MARKER) {
+    if (move_get_tile(move, tile_idx) == PLAYED_THROUGH_MARKER) {
       continue;
     }
-    rack_add_letter(played, get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml);
+    rack_add_letter(played, move_get_rack_tile(move, tile_idx));
   }
 }
 

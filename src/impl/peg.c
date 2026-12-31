@@ -21,6 +21,7 @@
 #include "../ent/endgame_results.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
+#include "../ent/if_only_board.h"
 #include "../ent/kwg.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
@@ -1253,7 +1254,7 @@ static int peg_compute_unseen(const Game *game, int mover_idx,
       if (board_is_empty(board, row, col)) {
         continue;
       }
-      const MachineLetter ml = board_get_letter(board, row, col);
+      const MachineLetter ml = board_get_tile_letter(board, row, col);
       if (get_is_blanked(ml)) {
         if (unseen[BLANK_MACHINE_LETTER] > 0) {
           unseen[BLANK_MACHINE_LETTER]--;
@@ -5285,12 +5286,11 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
                     false); // so a waiting poller's read loop terminates
     return;
   }
-  // cppcheck-suppress knownConditionTrueFalse
   if (!peg_supports_variant(game)) {
     error_stack_push(
         error_stack, ERROR_STATUS_PEG_UNSUPPORTED_VARIANT,
-        string_duplicate("this build of MAGPIE cannot solve wordsmog "
-                         "pre-endgames"));
+        string_duplicate("this build of MAGPIE cannot solve wordsmog or "
+                         "If Only pre-endgames"));
     peg_poll_finish(args->poll,
                     false); // so a waiting poller's read loop terminates
     return;

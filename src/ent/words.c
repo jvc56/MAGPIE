@@ -199,7 +199,7 @@ bool is_word_valid(const FormedWord *w, const KWG *kwg,
   if (w->word_length < 2) {
     return false;
   }
-  if (variant == GAME_VARIANT_WORDSMOG) {
+  if (game_variant_is_wordsmog(variant)) {
     return is_word_valid_alpha(w, kwg);
   }
   if (variant == GAME_VARIANT_WOADWAGE) {

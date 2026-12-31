@@ -9,6 +9,7 @@
 #include "board.h"
 #include "bonus_square.h"
 #include "equity.h"
+#include "if_only_board.h"
 #include "kwg.h"
 #include "kwg_woadwage.h"
 #include "letter_distribution.h"
@@ -87,7 +88,7 @@ void pat_compute_unseen_counts(const Square *lanes,
     const Square *lane =
         board_get_row_cache(lanes, row, BOARD_HORIZONTAL_DIRECTION);
     for (int col = 0; col < BOARD_DIM; col++) {
-      const MachineLetter letter = square_get_letter(&lane[col]);
+      const MachineLetter letter = square_get_tile_letter(&lane[col]);
       if (letter == ALPHABET_EMPTY_SQUARE_MARKER) {
         continue;
       }

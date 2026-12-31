@@ -11,6 +11,7 @@
 #include "../ent/board.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
+#include "../ent/if_only_board.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
 #include "../ent/player.h"
@@ -236,7 +237,8 @@ void belief_record_add_move(BeliefRecord *record, const Game *game,
         belief_move->tile_is_blank[tile_idx] = get_is_blanked(ml) ? 1 : 0;
       }
       belief_move->tiles_played++;
-      const int tile = get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml;
+      const MachineLetter rack_ml = move_unflip_tile(move, tile_idx, ml);
+      const int tile = get_is_blanked(rack_ml) ? BLANK_MACHINE_LETTER : rack_ml;
       if (tile < BELIEF_TILES) {
         belief_move->placed[tile]++;
       }
@@ -297,12 +299,13 @@ bool belief_features_fill_position(const BeliefRecord *record,
       if (ml == ALPHABET_EMPTY_SQUARE_MARKER) {
         continue;
       }
+      const MachineLetter tile_ml = board_get_tile_letter(board, row, col);
       const int square_idx = row * BELIEF_BOARD_DIM + col;
       const bool is_blank = get_is_blanked(ml);
       input->board_tiles[square_idx] = get_unblanked_machine_letter(ml);
       input->board_is_blank[square_idx] = is_blank ? 1 : 0;
-      unseen[is_blank ? BLANK_MACHINE_LETTER
-                      : get_unblanked_machine_letter(ml)]--;
+      unseen[get_is_blanked(tile_ml) ? BLANK_MACHINE_LETTER
+                                     : get_unblanked_machine_letter(tile_ml)]--;
     }
   }
   memcpy(input->last_placed, last_move->squares, sizeof(input->last_placed));

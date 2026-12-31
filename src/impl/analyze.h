@@ -2,8 +2,10 @@
 #define ANALYZE_H
 
 #include "../ent/game_history.h"
+#include "../ent/move.h"
 #include "../ent/rlamc_args.h"
 #include "../ent/sim_args.h"
+#include "../ent/validated_move.h"
 #include "../impl/endgame.h"
 #include "../impl/peg.h"
 #include "../util/io_util.h"
@@ -71,6 +73,10 @@ typedef struct AnalyzeArgs {
 
 AnalyzeCtx *analyze_ctx_create(void);
 void analyze_ctx_destroy(AnalyzeCtx *ctx);
+
+// The move that a turn is valued as: the one played, or for a phony, which is
+// taken to come off, a pass.
+Move analyze_get_move_or_pass_if_phony(const ValidatedMoves *vms);
 
 // Analyzes all scorable turns in game_history. Creates *analyze_ctx if NULL
 // on entry; the caller is responsible for calling analyze_ctx_destroy after

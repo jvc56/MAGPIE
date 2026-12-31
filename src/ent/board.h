@@ -36,7 +36,13 @@ typedef struct Square {
   uint8_t player_idx : 1;
   uint8_t owner_known : 1;
   uint8_t _pad : 4;
+#ifdef MAGPIE_BIG
+  // In what is padding without it (see if_only_board.h).
+  MachineLetter tile_under_fake_blank;
+#endif
 } Square;
+
+static_assert(sizeof(Square) == 32, "a Square fills half a cache line");
 
 typedef struct Board {
   // The Board struct maintains four "sub-boards":
@@ -73,6 +79,9 @@ static inline MachineLetter square_get_letter(const Square *s) {
 
 static inline void square_set_letter(Square *s, MachineLetter letter) {
   s->letter = letter;
+#ifdef MAGPIE_BIG
+  s->tile_under_fake_blank = 0;
+#endif
 }
 
 // Square: Bonus square

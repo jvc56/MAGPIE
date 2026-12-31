@@ -59,6 +59,8 @@
 #include "gzip_reader_test.h"
 #include "heat_map_test.h"
 #include "history_replay_test.h"
+#include "if_only_rules_test.h"
+#include "if_only_test.h"
 #include "infer_bench_test.h"
 #include "infer_cmp_test.h"
 #include "infer_match_test.h"
@@ -250,6 +252,8 @@ static TestEntry test_table[] = {
     {"bigwordsmog", test_big_wordsmog},
     {"bigwordsmogoracle", test_big_wordsmog_oracle},
     {"wordmapmovegen", test_wordmap_movegen},
+    {"ifonly", test_if_only},
+    {"ifonlyrules", test_if_only_rules},
     {"wmpmaker", test_wmp_maker},
     {"wmg", test_wmp_move_gen},
     {"winpct", test_win_pct},
@@ -452,6 +456,8 @@ void run_all_super(void) {
   test_big_wordsmog();
   test_big_wordsmog_oracle();
   test_wordmap_movegen();
+  test_if_only();
+  test_if_only_rules();
   test_board_layout_super();
   test_pat_rollout_default_classes();
   test_browser_game();

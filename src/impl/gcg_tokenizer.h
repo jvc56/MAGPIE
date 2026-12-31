@@ -21,7 +21,16 @@
 #define GCG_CGP_STRING "cgp"
 
 // Capture 0 is the whole match; captures 1 and up are the token's fields.
+#ifdef MAGPIE_BIG
+enum {
+  // The "@J8" of a placement, an exchange or a pass that starts with an If Only
+  // swap, whatever the token's other fields are.
+  GCG_IF_ONLY_SWAP_CAPTURE = 7,
+  GCG_MAX_CAPTURES = 8,
+};
+#else
 enum { GCG_MAX_CAPTURES = 7 };
+#endif
 
 // A Token is an event in a gcg_string file.
 typedef enum {

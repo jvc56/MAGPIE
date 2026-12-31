@@ -8,6 +8,7 @@
 #include "board.h"
 #include "bonus_square.h"
 #include "equity.h"
+#include "if_only_move.h"
 #include "move.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -19,6 +20,10 @@ bool opening_move_encode(const Move *move, OpeningMove *opening_move) {
   if (type == GAME_EVENT_PASS) {
     opening_move->kind = (uint8_t)OPENING_MOVE_KIND_PASS;
     return true;
+  }
+  if (if_only_move_has_flip(move_get_if_only(move))) {
+    // The record has no room for the tile played upside down.
+    return false;
   }
   const int num_tiles = move_get_tiles_played(move);
   if ((type != GAME_EVENT_TILE_PLACEMENT_MOVE && type != GAME_EVENT_EXCHANGE) ||

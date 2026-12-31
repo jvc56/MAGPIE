@@ -107,7 +107,8 @@ bool autoplay_solver_applies(const AutoplaySolverSettings *settings,
   }
   const int bag = bag_get_letters(game_get_bag(game));
   // Where the racks are too large for a solver, or it does not know the
-  // variant's words, the player chooses as it does the rest of the game.
+  // variant's words or moves, the player chooses as it does the rest of the
+  // game.
   return bag == 0
              ? endgame_supports_racks(game) && endgame_supports_variant(game)
              : peg_supports_rack_size() && peg_supports_variant(game) &&

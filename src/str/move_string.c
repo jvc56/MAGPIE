@@ -5,11 +5,14 @@
 #include "../def/letter_distribution_defs.h"
 #include "../ent/board.h"
 #include "../ent/equity.h"
+#include "../ent/if_only_move.h"
+#include "../ent/if_only_play.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
 #include "../ent/rack.h"
 #include "../util/io_util.h"
 #include "../util/string_util.h"
+#include "if_only_string.h"
 #include "letter_distribution_string.h"
 #include "rack_string.h"
 #include <assert.h>
@@ -21,6 +24,8 @@
 void string_builder_add_move_description(StringBuilder *move_string_builder,
                                          const Move *move,
                                          const LetterDistribution *ld) {
+  string_builder_add_if_only_swap(move_string_builder, move_get_if_only(move),
+                                  false);
   if (move_get_type(move) != GAME_EVENT_PASS) {
     if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
       if (board_is_dir_vertical(move_get_dir(move))) {
@@ -51,6 +56,7 @@ void string_builder_add_move_description(StringBuilder *move_string_builder,
         string_builder_add_user_visible_letter(move_string_builder, ld, letter);
       }
     }
+    string_builder_add_if_only_blanks(move_string_builder, move, ld);
     if (move_get_type(move) == GAME_EVENT_EXCHANGE) {
       string_builder_add_string(move_string_builder, ")");
     }
@@ -62,6 +68,8 @@ void string_builder_add_move_description(StringBuilder *move_string_builder,
 void string_builder_add_move(StringBuilder *string_builder, const Board *board,
                              const Move *move, const LetterDistribution *ld,
                              bool add_score) {
+  string_builder_add_if_only_swap(string_builder, move_get_if_only(move),
+                                  false);
   if (move_get_type(move) == GAME_EVENT_PASS) {
     string_builder_add_string(string_builder, "pass");
     return;
@@ -101,7 +109,8 @@ void string_builder_add_move(StringBuilder *string_builder, const Board *board,
     MachineLetter print_tile = tile;
     if (tile == PLAYED_THROUGH_MARKER) {
       if (board) {
-        print_tile = board_get_letter(board, current_row, current_col);
+        print_tile = if_only_get_letter_after_swap(move, board, current_row,
+                                                   current_col);
       }
       if (i == 0 && board) {
         string_builder_add_string(string_builder, "(");
@@ -132,6 +141,7 @@ void string_builder_add_move(StringBuilder *string_builder, const Board *board,
       current_col++;
     }
   }
+  string_builder_add_if_only_blanks(string_builder, move, ld);
   if (board && add_score) {
     string_builder_add_spaces(string_builder, 1);
     string_builder_add_int(string_builder, equity_to_int(move_get_score(move)));
@@ -142,6 +152,15 @@ void move_get_string(const Move *move, const Board *board,
                      const LetterDistribution *ld, bool add_score, char *dest,
                      size_t dest_size) {
   size_t pos = 0;
+  const IfOnlyMove if_only = move_get_if_only(move);
+  if (if_only.names_blanks || if_only_move_has_swap(if_only)) {
+    StringBuilder *sb = string_builder_create();
+    string_builder_add_move(sb, board, move, ld, add_score);
+    pos = append_bounded(dest, dest_size, pos, string_builder_peek(sb));
+    dest[pos] = '\0';
+    string_builder_destroy(sb);
+    return;
+  }
   if (move_get_type(move) == GAME_EVENT_PASS) {
     pos = append_bounded(dest, dest_size, pos, "pass");
     dest[pos] = '\0';
@@ -234,7 +253,8 @@ void move_get_string(const Move *move, const Board *board,
 void string_builder_add_ucgi_move(StringBuilder *move_string_builder,
                                   const Move *move, const Board *board,
                                   const LetterDistribution *ld) {
-
+  string_builder_add_if_only_swap(move_string_builder, move_get_if_only(move),
+                                  true);
   if (move_get_type(move) != GAME_EVENT_PASS) {
     if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
       if (board_is_dir_vertical(move_get_dir(move))) {
@@ -271,10 +291,11 @@ void string_builder_add_ucgi_move(StringBuilder *move_string_builder,
           move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
         int r = move_get_row_start(move) + (ri * i);
         int c = move_get_col_start(move) + (ci * i);
-        letter = board_get_letter(board, r, c);
+        letter = if_only_get_letter_after_swap(move, board, r, c);
       }
       string_builder_add_user_visible_letter(move_string_builder, ld, letter);
     }
+    string_builder_add_if_only_blanks(move_string_builder, move, ld);
   } else {
     string_builder_add_string(move_string_builder, "pass");
   }
@@ -286,6 +307,8 @@ void string_builder_add_gcg_move(StringBuilder *move_string_builder,
                                  const Move *move, const LetterDistribution *ld,
                                  Equity score) {
   const game_event_t move_type = move_get_type(move);
+  string_builder_add_if_only_swap(move_string_builder, move_get_if_only(move),
+                                  false);
   switch (move_type) {
   case GAME_EVENT_PASS:
     string_builder_add_char(move_string_builder, '-');
@@ -323,6 +346,7 @@ void string_builder_add_gcg_move(StringBuilder *move_string_builder,
         string_builder_add_user_visible_letter(move_string_builder, ld, letter);
       }
     }
+    string_builder_add_if_only_blanks(move_string_builder, move, ld);
     break;
   default:
     log_fatal("encountered unexpected move type while building move string: %d",
@@ -337,14 +361,11 @@ void string_builder_add_move_leave(StringBuilder *sb, const Rack *rack,
                                    const Move *move,
                                    const LetterDistribution *ld) {
   Rack leave = *rack;
+  if_only_swap_on_rack(move_get_if_only(move), &leave);
   const int move_tiles_length = move_get_tiles_length(move);
   for (int i = 0; i < move_tiles_length; i++) {
     if (move_get_tile(move, i) != PLAYED_THROUGH_MARKER) {
-      if (get_is_blanked(move_get_tile(move, i))) {
-        rack_take_letter(&leave, BLANK_MACHINE_LETTER);
-      } else {
-        rack_take_letter(&leave, move_get_tile(move, i));
-      }
+      move_take_tile_from_rack(move, i, &leave);
     }
   }
   string_builder_add_rack(sb, &leave, ld, false);

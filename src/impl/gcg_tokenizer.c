@@ -1,5 +1,6 @@
 #include "gcg_tokenizer.h"
 
+#include "../def/validated_move_defs.h"
 #include <stdbool.h>
 #include <string.h>
 
@@ -168,6 +169,42 @@ static bool take_event_nickname(const char *line, int *pos,
   return true;
 }
 
+// Between the rack and the fields of a placement, an exchange or a pass, the
+// square of an If Only swap that starts it: (@[^[:space:]]+[[:space:]]+)?.
+// Captures the word, if there is one, and moves *pos past it. Only a big build
+// has such moves. Returns true, for a chain of fields.
+// NOLINTNEXTLINE(readability-non-const-parameter)
+static bool take_if_only_swap(const char *line, int *pos,
+                              GCGCapture *captures) {
+#ifdef MAGPIE_BIG
+  if (line[*pos] == '@') {
+    return take_word_then_spaces(line, pos,
+                                 &captures[GCG_IF_ONLY_SWAP_CAPTURE]);
+  }
+#else
+  (void)line;
+  (void)pos;
+  (void)captures;
+#endif
+  return true;
+}
+
+// Whether the word after an If Only swap is one that a move string has there
+// and a GCG has not: "ex" before an exchange's tiles, or "pass".
+static bool follows_if_only_swap(const char *line, const GCGCapture *captures,
+                                 const GCGCapture *word, const char *literal) {
+#ifdef MAGPIE_BIG
+  return captures[GCG_IF_ONLY_SWAP_CAPTURE].start >= 0 &&
+         word_equals(line, word, literal);
+#else
+  (void)line;
+  (void)captures;
+  (void)word;
+  (void)literal;
+  return false;
+#endif
+}
+
 // ------------------------------- Pragmas --------------------------------
 
 // #player: ([1-2])[[:space:]]+([^[:space:]]+)[[:space:]]+(.+)
@@ -266,8 +303,10 @@ static bool match_move_tail(const char *line, int pos, GCGCapture *captures) {
   GCGCapture score;
   if (!take_event_nickname(line, &pos, captures) ||
       !take_word_then_spaces(line, &pos, &captures[2]) ||
+      !take_if_only_swap(line, &pos, captures) ||
       !take_word_then_spaces(line, &pos, &captures[3]) ||
       !word_is_alnum(line, &captures[3]) ||
+      follows_if_only_swap(line, captures, &captures[3], UCGI_EXCHANGE_MOVE) ||
       !take_word_then_spaces(line, &pos, &captures[4]) ||
       !take_word_then_spaces(line, &pos, &score) ||
       !word_is_signed_number(line, &score, '+')) {
@@ -308,8 +347,10 @@ static bool match_pass_tail(const char *line, int pos, GCGCapture *captures) {
   GCGCapture zero;
   if (!take_event_nickname(line, &pos, captures) ||
       !take_word_then_spaces(line, &pos, &captures[2]) ||
+      !take_if_only_swap(line, &pos, captures) ||
       !take_word_then_spaces(line, &pos, &dash) ||
-      !word_equals(line, &dash, "-") ||
+      (!word_equals(line, &dash, "-") &&
+       !follows_if_only_swap(line, captures, &dash, UCGI_PASS_MOVE)) ||
       !take_word_then_spaces(line, &pos, &zero) ||
       !word_equals(line, &zero, "+0")) {
     return false;
@@ -333,6 +374,21 @@ static bool match_exchange_fields(const char *line, int pos,
   return take_cumulative_score(line, pos, captures, 4);
 }
 
+// The fields of an exchange after an If Only swap, as a move string has them:
+// ex tiles +0 cumulative.
+static bool match_exchange_fields_after_swap(const char *line, int pos,
+                                             GCGCapture *captures) {
+  GCGCapture exchange;
+  GCGCapture zero;
+  return line[pos] == *UCGI_EXCHANGE_MOVE &&
+         take_word_then_spaces(line, &pos, &exchange) &&
+         follows_if_only_swap(line, captures, &exchange, UCGI_EXCHANGE_MOVE) &&
+         take_word_then_spaces(line, &pos, &captures[3]) &&
+         take_word_then_spaces(line, &pos, &zero) &&
+         word_equals(line, &zero, "+0") &&
+         take_cumulative_score(line, pos, captures, 4);
+}
+
 // Exchange:
 // >nickname: rack -tiles +0 cumulative
 // >([^[:space:]]+):[[:space:]]+([^[:space:]]+)[[:space:]]+-([^[:space:]]+)
@@ -348,7 +404,9 @@ static bool match_exchange_tail(const char *line, int pos,
   }
   int after_rack = pos;
   if (take_word_then_spaces(line, &after_rack, &captures[2]) &&
-      match_exchange_fields(line, after_rack, captures)) {
+      take_if_only_swap(line, &after_rack, captures) &&
+      (match_exchange_fields(line, after_rack, captures) ||
+       match_exchange_fields_after_swap(line, after_rack, captures))) {
     return true;
   }
   set_capture(&captures[2], pos, pos);

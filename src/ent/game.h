@@ -32,6 +32,15 @@ void game_reset(Game *game);
 void game_seed(Game *game, uint64_t seed);
 
 game_variant_t game_get_variant(const Game *game);
+// Whether the game has If Only's fake blanks and swaps (see if_only_move.h).
+static inline bool game_is_if_only(const Game *game) {
+#ifdef MAGPIE_BIG
+  return game_variant_is_if_only(game_get_variant(game));
+#else
+  (void)game;
+  return false;
+#endif
+}
 int game_get_bingo_bonus(const Game *game);
 game_variant_t get_game_variant_type_from_name(const char *variant_name);
 Board *game_get_board(const Game *game);
