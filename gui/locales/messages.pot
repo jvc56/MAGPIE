@@ -8736,64 +8736,64 @@ msgstr ""
 msgid "exch"
 msgstr ""
 
-#: src/notes.rs:178 src/state.rs:4937
+#: src/notes.rs:180 src/state.rs:4937
 msgid "The note wasn't saved: {error}"
 msgstr ""
 
-#: src/notes.rs:199 src/notes.rs:223 src/notes.rs:278 src/notes.rs:337
+#: src/notes.rs:201 src/notes.rs:225 src/notes.rs:280 src/notes.rs:339
 msgid "Notes"
 msgstr ""
 
-#: src/notes.rs:200
+#: src/notes.rs:202
 msgid "Notes go on moves, and there are none yet."
 msgstr ""
 
 #. After "Notes", as the label of the note on a move.
-#: src/notes.rs:226
+#: src/notes.rs:228
 msgid "on the move to come"
 msgstr ""
 
 #. After "Notes": {player} is a player's name, {play} the move, as "8D QI".
-#: src/notes.rs:229
+#: src/notes.rs:231
 msgid "on {player}'s {play}"
 msgstr ""
 
-#: src/notes.rs:233
+#: src/notes.rs:235
 msgid "Hidden with the upcoming moves."
 msgstr ""
 
 #. A play's score as the game records it, and as the board scores it.
-#: src/notes.rs:238
+#: src/notes.rs:240
 msgid "Recorded {score}; the board scores {board}."
 msgstr ""
 
 #. $3 is typed as it is; Tab is the key.
-#: src/notes.rs:260
+#: src/notes.rs:262
 msgid "Type $3 and press Tab to write the 3rd play in the list"
 msgstr ""
 
 #. After "Notes", as the label of the note on the move about to be made: {player} is a player's name.
-#: src/notes.rs:280
+#: src/notes.rs:282
 msgid "on {player}'s next move"
 msgstr ""
 
-#: src/notes.rs:285
+#: src/notes.rs:287
 msgid "A note on the move you commit next"
 msgstr ""
 
-#: src/notes.rs:329
+#: src/notes.rs:331
 msgid "Add your rack to the notes"
 msgstr ""
 
-#: src/notes.rs:331
+#: src/notes.rs:333
 msgid "Add the play on the board to the notes"
 msgstr ""
 
-#: src/notes.rs:360
+#: src/notes.rs:362
 msgid "Anything you want to keep track of in this game"
 msgstr ""
 
-#: src/notes.rs:385
+#: src/notes.rs:387
 msgid "A note on this move"
 msgstr ""
 

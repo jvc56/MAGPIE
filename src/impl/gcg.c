@@ -1279,11 +1279,9 @@ get_challenge_bonus_rack_event(const GameHistory *game_history,
 // challenged play, and with none known, Quackle's own word for it. '_', the
 // format's mark for an unknown tile, is written only where the record has it:
 // Macondo doesn't load it.
-static void
-string_builder_add_challenge_bonus_rack(StringBuilder *gcg_sb,
-                                        const LetterDistribution *ld,
-                                        const GameHistory *game_history,
-                                        int bonus_index) {
+static void string_builder_add_challenge_bonus_rack(
+    StringBuilder *gcg_sb, const LetterDistribution *ld,
+    const GameHistory *game_history, int bonus_index) {
   const GameEvent *rack_event =
       get_challenge_bonus_rack_event(game_history, bonus_index);
   if (!rack_is_empty(game_event_get_const_rack(rack_event)) ||

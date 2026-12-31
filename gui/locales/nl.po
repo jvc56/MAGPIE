@@ -8782,64 +8782,64 @@ msgstr "Frans (H4 horizontaal, 4H verticaal)"
 msgid "exch"
 msgstr "ruil"
 
-#: src/notes.rs:178 src/state.rs:4937
+#: src/notes.rs:180 src/state.rs:4937
 msgid "The note wasn't saved: {error}"
 msgstr "De notitie is niet bewaard: {error}"
 
-#: src/notes.rs:199 src/notes.rs:223 src/notes.rs:278 src/notes.rs:337
+#: src/notes.rs:201 src/notes.rs:225 src/notes.rs:280 src/notes.rs:339
 msgid "Notes"
 msgstr "Notities"
 
-#: src/notes.rs:200
+#: src/notes.rs:202
 msgid "Notes go on moves, and there are none yet."
 msgstr "Notities horen bij zetten, en er zijn er nog geen."
 
 #. After "Notes", as the label of the note on a move.
-#: src/notes.rs:226
+#: src/notes.rs:228
 msgid "on the move to come"
 msgstr "bij de komende zet"
 
 #. After "Notes": {player} is a player's name, {play} the move, as "8D QI".
-#: src/notes.rs:229
+#: src/notes.rs:231
 msgid "on {player}'s {play}"
 msgstr "bij {play} van {player}"
 
-#: src/notes.rs:233
+#: src/notes.rs:235
 msgid "Hidden with the upcoming moves."
 msgstr "Verborgen samen met de komende zetten."
 
 #. A play's score as the game records it, and as the board scores it.
-#: src/notes.rs:238
+#: src/notes.rs:240
 msgid "Recorded {score}; the board scores {board}."
 msgstr "Genoteerd {score}; het bord telt {board}."
 
 #. $3 is typed as it is; Tab is the key.
-#: src/notes.rs:260
+#: src/notes.rs:262
 msgid "Type $3 and press Tab to write the 3rd play in the list"
 msgstr "Typ $3 en druk op Tab om de 3e zet van de lijst in te voegen"
 
 #. After "Notes", as the label of the note on the move about to be made: {player} is a player's name.
-#: src/notes.rs:280
+#: src/notes.rs:282
 msgid "on {player}'s next move"
 msgstr "bij de volgende zet van {player}"
 
-#: src/notes.rs:285
+#: src/notes.rs:287
 msgid "A note on the move you commit next"
 msgstr "Een notitie bij de zet die je hierna legt"
 
-#: src/notes.rs:329
+#: src/notes.rs:331
 msgid "Add your rack to the notes"
 msgstr "Voeg je plankje toe aan de notities"
 
-#: src/notes.rs:331
+#: src/notes.rs:333
 msgid "Add the play on the board to the notes"
 msgstr "Voeg de zet op het bord toe aan de notities"
 
-#: src/notes.rs:360
+#: src/notes.rs:362
 msgid "Anything you want to keep track of in this game"
 msgstr "Alles wat je in deze partij wilt bijhouden"
 
-#: src/notes.rs:385
+#: src/notes.rs:387
 msgid "A note on this move"
 msgstr "Een notitie bij deze zet"
 

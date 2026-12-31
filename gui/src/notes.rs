@@ -59,7 +59,9 @@ impl AppState {
             .and_then(|number| self.listed_plays.peek().play(number).map(String::from));
         let Some(play) = play else { return };
         let play = serde_json::to_string(&play).unwrap_or_default();
-        document::eval(&format!("window.magpieWriteNotePlay(\"{number}\", {play});"));
+        document::eval(&format!(
+            "window.magpieWriteNotePlay(\"{number}\", {play});"
+        ));
     }
 
     /// Event `index` of the game as the app writes it, "8D Q(U)IT"; an
@@ -418,7 +420,10 @@ mod tests {
         with_state(|state| {
             let play = |number| state.listed_plays.peek().play(number).map(String::from);
             let (moves, sim) = (ScopeId(1), ScopeId(2));
-            state.list_plays(moves, vec![(2, "8D QI 22".into()), (1, "13C HAT 24".into())]);
+            state.list_plays(
+                moves,
+                vec![(2, "8D QI 22".into()), (1, "13C HAT 24".into())],
+            );
             assert_eq!(play(1).as_deref(), Some("13C HAT 24"));
             assert_eq!(play(3), None);
             // A list that goes as another comes leaves the other's plays.

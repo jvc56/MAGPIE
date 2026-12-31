@@ -8805,64 +8805,64 @@ msgstr "Français (H4 horizontal, 4H vertical)"
 msgid "exch"
 msgstr "éch"
 
-#: src/notes.rs:178 src/state.rs:4937
+#: src/notes.rs:180 src/state.rs:4937
 msgid "The note wasn't saved: {error}"
 msgstr "La note n'a pas été enregistrée : {error}"
 
-#: src/notes.rs:199 src/notes.rs:223 src/notes.rs:278 src/notes.rs:337
+#: src/notes.rs:201 src/notes.rs:225 src/notes.rs:280 src/notes.rs:339
 msgid "Notes"
 msgstr "Notes"
 
-#: src/notes.rs:200
+#: src/notes.rs:202
 msgid "Notes go on moves, and there are none yet."
 msgstr "Les notes se rattachent aux coups, et il n'y en a pas encore."
 
 #. After "Notes", as the label of the note on a move.
-#: src/notes.rs:226
+#: src/notes.rs:228
 msgid "on the move to come"
 msgstr "sur le coup à venir"
 
 #. After "Notes": {player} is a player's name, {play} the move, as "8D QI".
-#: src/notes.rs:229
+#: src/notes.rs:231
 msgid "on {player}'s {play}"
 msgstr "sur {play} de {player}"
 
-#: src/notes.rs:233
+#: src/notes.rs:235
 msgid "Hidden with the upcoming moves."
 msgstr "Masquée avec les coups à venir."
 
 #. A play's score as the game records it, and as the board scores it.
-#: src/notes.rs:238
+#: src/notes.rs:240
 msgid "Recorded {score}; the board scores {board}."
 msgstr "Inscrit : {score} ; la grille donne {board}."
 
 #. $3 is typed as it is; Tab is the key.
-#: src/notes.rs:260
+#: src/notes.rs:262
 msgid "Type $3 and press Tab to write the 3rd play in the list"
 msgstr "Tapez $3 puis Tab pour écrire le 3e coup de la liste"
 
 #. After "Notes", as the label of the note on the move about to be made: {player} is a player's name.
-#: src/notes.rs:280
+#: src/notes.rs:282
 msgid "on {player}'s next move"
 msgstr "sur le prochain coup de {player}"
 
-#: src/notes.rs:285
+#: src/notes.rs:287
 msgid "A note on the move you commit next"
 msgstr "Une note sur le prochain coup que vous validez"
 
-#: src/notes.rs:329
+#: src/notes.rs:331
 msgid "Add your rack to the notes"
 msgstr "Ajouter votre tirage aux notes"
 
-#: src/notes.rs:331
+#: src/notes.rs:333
 msgid "Add the play on the board to the notes"
 msgstr "Ajouter aux notes le coup posé sur la grille"
 
-#: src/notes.rs:360
+#: src/notes.rs:362
 msgid "Anything you want to keep track of in this game"
 msgstr "Tout ce que vous voulez suivre dans cette partie"
 
-#: src/notes.rs:385
+#: src/notes.rs:387
 msgid "A note on this move"
 msgstr "Une note sur ce coup"
 
