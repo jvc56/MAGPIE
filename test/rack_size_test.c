@@ -406,6 +406,8 @@ static play_chooser_eval_t get_solving_chooser_eval(const Config *config) {
 // positions with longer plays rather than lose tiles (jvc56/MAGPIE#661), and
 // the chooser must then do without them.
 static void test_rack_size_solvers(void) {
+  // These compare compile-time constants, which can be the same literal.
+  // NOLINTNEXTLINE(misc-redundant-expression)
   if (RACK_SIZE < SMALL_MOVE_MAX_TILES || BOARD_DIM != DEFAULT_BOARD_DIM) {
     // Two such racks can't hold the position's tiles, or its board is another
     // size.
