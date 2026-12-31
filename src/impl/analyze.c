@@ -40,6 +40,7 @@
 #include "../util/string_util.h"
 #include "endgame.h"
 #include "gameplay.h"
+#include "inference.h"
 #include "move_gen.h"
 #include "peg.h"
 #include "plain_static.h"
@@ -1754,8 +1755,9 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
   args->sim_args.inference_results = ctx->inference_results;
   const bool original_infer_arg = args->sim_args.use_inference;
   const bool use_inference_for_this_turn =
-      original_infer_arg && turn_result->event_idx > 0 &&
-      !opp_rack_fully_known && !opp_played_full_rack;
+      inference_supports_variant(ctx->game) && original_infer_arg &&
+      turn_result->event_idx > 0 && !opp_rack_fully_known &&
+      !opp_played_full_rack;
   args->sim_args.use_inference = use_inference_for_this_turn;
 
   // When inference is enabled, pre-set nontarget_known_rack to the current

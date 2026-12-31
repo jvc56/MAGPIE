@@ -1,6 +1,7 @@
 #include "movegen_wordsmog.h"
 
 #include "../def/board_defs.h"
+#include "../def/equity_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../def/move_defs.h"
 #include "../def/rack_defs.h"
@@ -113,27 +114,127 @@ static int wordsmog_load_placement(MoveGen *gen, int start_col,
 }
 
 // Whether no play at a placement whose scores are at most score_bound can be
-// recorded: as wordmap_gen_leave_prunes_subrack, with the placement's own
-// score bound in place of the anchor's, under equity sort with tiles in the
-// bag, and by score alone under score sort. shared_terms are those of the
-// equity that every play of the anchor shares.
+// recorded: one that scores too little can't, nor by the leave can one as in
+// wordmap_gen_leave_prunes_subrack, with the placement's own score bound in
+// place of the anchor's, under equity sort with tiles in the bag, and by score
+// alone under score sort.
 static inline bool wordsmog_placement_is_pruned(const MoveGen *gen,
                                                 Equity score_bound,
-                                                Equity shared_terms) {
+                                                const WordsmogPlays *plays) {
+  if (score_bound < plays->min_score) {
+    return true;
+  }
   if (gen->wmp_prune_subracks_by_leave) {
-    return better_play_has_been_found(gen, score_bound + shared_terms +
+    return better_play_has_been_found(gen, score_bound + plays->shared_terms +
                                                gen->wmp_move_gen.leave_value);
   }
   return gen->move_sort_type == MOVE_SORT_SCORE &&
          better_play_has_been_found(gen, score_bound);
 }
 
-bool wordsmog_record_subrack(MoveGen *gen, const Anchor *anchor,
-                             int subrack_idx, bool lazy,
-                             const WMPSubrackBounds *bounds) {
+// The placement whose arrangements are being recorded.
+typedef struct WordsmogPlacement {
+  MoveGen *gen;
+  const WordsmogPlays *plays;
+  int start_col;
+  int num_squares;
+  // Each square's place in the word.
+  int square_letter_idxs[WORDSMOG_MAX_TILES];
+} WordsmogPlacement;
+
+static void
+wordsmog_record_arrangement(void *context,
+                            const WordsmogArrangement *arrangement) {
+  const WordsmogPlacement *placement = context;
+  MoveGen *gen = placement->gen;
+  if (gen->threshold_exceeded) {
+    return;
+  }
+  for (int square_idx = 0; square_idx < placement->num_squares; square_idx++) {
+    gen->playthrough_marked[placement->square_letter_idxs[square_idx]] =
+        arrangement->tiles[square_idx];
+  }
+  placement->plays->record_play(gen, placement->start_col,
+                                gen->wmp_move_gen.leave_value);
+}
+
+bool wordsmog_record_arrangements(MoveGen *gen, const Anchor *anchor,
+                                  const WordsmogPlays *plays) {
   // A PAT term would depend on which tile goes on which square, which the
   // arrangement does not weigh. WordSmog games have none (see game_create).
   assert(!gen_pat_is_active(gen));
+  const WMPMoveGen *wgen = &gen->wmp_move_gen;
+  WordsmogTiles tiles;
+  wordsmog_load_tiles(gen, plays->subrack, &tiles);
+  // What the blanks can stand for is looked up when a placement needs it, as
+  // most are pruned.
+  bool knows_blanks = tiles.num_blanks == 0;
+  for (int start_col = anchor->leftmost_start_col;
+       start_col <= anchor->rightmost_start_col; start_col++) {
+    WordsmogSquare squares[WORDSMOG_MAX_TILES];
+    WordsmogPlacement placement = {
+        .gen = gen, .plays = plays, .start_col = start_col};
+    Equity base_score;
+    const int num_squares = wordsmog_load_placement(
+        gen, start_col, squares, placement.square_letter_idxs, &base_score);
+    placement.num_squares = num_squares;
+    assert(num_squares == anchor->tiles_to_play);
+    const Equity score_bound =
+        wordsmog_score_bound(squares, num_squares, &tiles);
+    if (wordsmog_placement_is_pruned(gen, base_score + score_bound, plays)) {
+      continue;
+    }
+    const Equity cross_set_bound =
+        wordsmog_cross_set_bound(squares, num_squares, &tiles, score_bound);
+    if (wordsmog_placement_is_pruned(gen, base_score + cross_set_bound,
+                                     plays)) {
+      continue;
+    }
+    if (!knows_blanks) {
+      const bool has_words =
+          plays->kwg != NULL
+              ? wordsmog_blank_sets_find_in_graph(
+                    &gen->wordsmog_blank_sets, plays->kwg,
+                    ld_get_size(&gen->ld), plays->main_word, &tiles)
+              : wordsmog_blank_sets_find(&gen->wordsmog_blank_sets, wgen->wmp,
+                                         plays->main_word, wgen->word_length,
+                                         &tiles);
+      if (!has_words) {
+        return false;
+      }
+      knows_blanks = true;
+    }
+    if (plays->records_every_arrangement) {
+      wordsmog_visit_arrangements(squares, num_squares, &tiles,
+                                  plays->min_score - base_score,
+                                  wordsmog_record_arrangement, &placement);
+      if (gen->threshold_exceeded) {
+        return true;
+      }
+      continue;
+    }
+    WordsmogArrangement arrangement;
+    if (!wordsmog_best_arrangement(squares, num_squares, &tiles,
+                                   &arrangement)) {
+      continue;
+    }
+    if (base_score + arrangement.score < plays->min_score &&
+        !wordsmog_best_arrangement_scoring(squares, num_squares, &tiles,
+                                           plays->min_score - base_score,
+                                           &arrangement)) {
+      continue;
+    }
+    wordsmog_record_arrangement(&placement, &arrangement);
+    if (gen->threshold_exceeded) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool wordsmog_record_subrack(MoveGen *gen, const Anchor *anchor,
+                             int subrack_idx, bool lazy,
+                             const WMPSubrackBounds *bounds) {
   WMPMoveGen *wgen = &gen->wmp_move_gen;
   // The main word's letters: the subrack's and those it is played through. For
   // blanks the entry says only that there may be words.
@@ -146,56 +247,15 @@ bool wordsmog_record_subrack(MoveGen *gen, const Anchor *anchor,
   if (gen->number_of_tiles_in_bag == 0) {
     gen_set_empty_bag_leave(gen, anchor, subrack_idx);
   }
-  WordsmogTiles tiles;
-  wordsmog_load_tiles(
-      gen, wmp_move_gen_get_nonplaythrough_subrack(wgen, subrack_idx), &tiles);
-  const Equity shared_terms =
-      (Equity)(bounds->anchor_score - anchor->highest_possible_score);
-  // What the blanks can stand for is looked up when a placement needs it, as
-  // most are pruned.
-  bool knows_blanks = tiles.num_blanks == 0;
-  for (int start_col = anchor->leftmost_start_col;
-       start_col <= anchor->rightmost_start_col; start_col++) {
-    WordsmogSquare squares[WORDSMOG_MAX_TILES];
-    int square_letter_idxs[WORDSMOG_MAX_TILES];
-    Equity base_score;
-    const int num_squares = wordsmog_load_placement(
-        gen, start_col, squares, square_letter_idxs, &base_score);
-    assert(num_squares == anchor->tiles_to_play);
-    const Equity score_bound =
-        wordsmog_score_bound(squares, num_squares, &tiles);
-    if (wordsmog_placement_is_pruned(gen, base_score + score_bound,
-                                     shared_terms) ||
-        wordsmog_placement_is_pruned(
-            gen,
-            base_score + wordsmog_cross_set_bound(squares, num_squares, &tiles,
-                                                  score_bound),
-            shared_terms)) {
-      continue;
-    }
-    if (!knows_blanks) {
-      if (!wordsmog_blank_sets_find(&gen->wordsmog_blank_sets, wgen->wmp,
-                                    &main_word->subrack, wgen->word_length,
-                                    &tiles)) {
-        return false;
-      }
-      knows_blanks = true;
-    }
-    WordsmogArrangement arrangement;
-    if (!wordsmog_best_arrangement(squares, num_squares, &tiles,
-                                   &arrangement)) {
-      continue;
-    }
-    for (int square_idx = 0; square_idx < num_squares; square_idx++) {
-      gen->playthrough_marked[square_letter_idxs[square_idx]] =
-          arrangement.tiles[square_idx];
-    }
-    record_wmp_play(gen, start_col, wgen->leave_value);
-    if (gen->threshold_exceeded) {
-      return true;
-    }
-  }
-  return false;
+  const WordsmogPlays plays = {
+      .subrack = wmp_move_gen_get_nonplaythrough_subrack(wgen, subrack_idx),
+      .main_word = &main_word->subrack,
+      .shared_terms =
+          (Equity)(bounds->anchor_score - anchor->highest_possible_score),
+      .min_score = EQUITY_MIN_VALUE,
+      .record_play = record_wmp_play,
+  };
+  return wordsmog_record_arrangements(gen, anchor, &plays);
 }
 
 #endif // MAGPIE_BIG

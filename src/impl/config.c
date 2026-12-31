@@ -414,8 +414,6 @@ struct Config {
   // Whether a line has said that the WordSmog games being played leave the
   // loaded PAT weights out.
   bool told_wordsmog_without_pat;
-  // Whether a line has said what MAGPIE's own plays in If Only games lack.
-  bool told_if_only_plays;
 #endif
   int bingo_bonus;
   int challenge_bonus;
@@ -13207,6 +13205,18 @@ void config_load_game_variant(Config *config, const char *new_game_variant_str,
   }
 }
 
+// The name of the variant with WordSmog's words that is being played.
+static const char *config_get_wordsmog_variant_name(const Config *config) {
+#ifdef MAGPIE_BIG
+  if (config->game_variant == GAME_VARIANT_LONIFY) {
+    return GAME_VARIANT_LONIFY_NAME;
+  }
+#else
+  (void)config;
+#endif
+  return GAME_VARIANT_WORDSMOG_NAME;
+}
+
 // In a big build a player's WordSmog words come from its wordmap, or without
 // one from a lexicon of alphagrams, as they always do in the normal build. Any
 // other lexicon's word graph would give words in alphabetical order only, so
@@ -13225,10 +13235,11 @@ static bool config_check_wordsmog_words(const Config *config,
       error_stack_push(
           error_stack, ERROR_STATUS_CONFIG_LOAD_WORDSMOG_WITHOUT_WORDS,
           get_formatted_string(
-              "wordsmog needs a wordmap to play %s, and player %d has none "
+              "%s needs a wordmap to play %s, and player %d has none "
               "loaded: use -wmp true, or a lexicon of alphagrams, such as "
               "CSW21" WORDSMOG_ALPHAGRAM_LEXICON_SUFFIX,
-              lexicon, player_index + 1));
+              config_get_wordsmog_variant_name(config), lexicon,
+              player_index + 1));
       return false;
     }
   }
@@ -13261,9 +13272,11 @@ static void config_tell_wordsmog_without_pat(Config *config) {
       (players_data_get_pat(config->players_data, 0) != NULL ||
        players_data_get_pat(config->players_data, 1) != NULL);
   if (leaves_out_pat && !config->told_wordsmog_without_pat) {
-    thread_control_print(config->thread_control,
-                         "wordsmog is played without PAT, whose weights are "
-                         "of the classic game\n");
+    char *message = get_formatted_string(
+        "%s is played without PAT, whose weights are of the classic game\n",
+        config_get_wordsmog_variant_name(config));
+    thread_control_print(config->thread_control, message);
+    free(message);
   }
   config->told_wordsmog_without_pat = leaves_out_pat;
 #else
@@ -19672,50 +19685,8 @@ static void config_report_movegen_limit(Config *config, bool reached) {
   }
 }
 
-#ifdef MAGPIE_BIG
-// Whether the command has MAGPIE list, choose or make plays of its own.
-static bool command_generates_plays(arg_token_t command) {
-  switch (command) {
-  case ARG_TOKEN_GEN:
-  case ARG_TOKEN_RACK_AND_GEN:
-  case ARG_TOKEN_SIM:
-  case ARG_TOKEN_RLAMC_SIM:
-  case ARG_TOKEN_SNOPRUNE:
-  case ARG_TOKEN_GEN_AND_SIM:
-  case ARG_TOKEN_RACK_AND_GEN_AND_SIM:
-  case ARG_TOKEN_CHOOSE:
-  case ARG_TOKEN_CHALLENGE_DECIDE:
-  case ARG_TOKEN_AUTOPLAY:
-  case ARG_TOKEN_ANALYZE:
-  case ARG_TOKEN_LEAVE_GEN:
-  case ARG_TOKEN_PAT_GEN:
-  case ARG_TOKEN_PEG_FIT:
-    return true;
-  default:
-    return false;
-  }
-}
-
-// Says, the first time a command has MAGPIE play in an If Only game, that its
-// plays are the ones without a flip or a swap. They are all legal, but often
-// not the best.
-static void config_tell_if_only_plays(Config *config) {
-  if (!config->told_if_only_plays &&
-      game_variant_is_if_only(config->game_variant) &&
-      command_generates_plays(config->exec_parg_token)) {
-    config->told_if_only_plays = true;
-    thread_control_print(config->thread_control,
-                         "MAGPIE does not find If Only's flips and swaps yet: "
-                         "the plays it lists and makes have none.\n");
-  }
-}
-#endif
-
 void config_execute_command(Config *config, ErrorStack *error_stack) {
   if (config_exec_parg_is_set(config)) {
-#ifdef MAGPIE_BIG
-    config_tell_if_only_plays(config);
-#endif
     gen_start_movegen_limit(config->movegen_limit,
                             config_get_thread_control(config));
     config_get_parg_exec_func(config, config->exec_parg_token)(config,
@@ -19736,9 +19707,6 @@ bool config_run_str_api_command(Config *config, ErrorStack *error_stack,
                               THREAD_CONTROL_STATUS_FINISHED);
     return false;
   }
-#ifdef MAGPIE_BIG
-  config_tell_if_only_plays(config);
-#endif
   gen_start_movegen_limit(config->movegen_limit,
                           config_get_thread_control(config));
   *output = config_get_parg_api_func(config, config->exec_parg_token)(
@@ -21541,9 +21509,6 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->autosave_gcg = true;
   config->fg_required = true;
   config->game_variant = DEFAULT_GAME_VARIANT;
-#ifdef MAGPIE_BIG
-  config->told_if_only_plays = false;
-#endif
   config->ld = NULL;
   config->players_data = players_data_create(default_use_wmp);
   // The command line program and the library's magpie_create() use each

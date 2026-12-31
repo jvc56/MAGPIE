@@ -728,7 +728,7 @@ jobs:
       - name: Run big sanitizer tests
         run: |
           make magpie_test BIG=1 BUILD=sanitize
-          ./bin/magpie_test_big bigwmp bigbuild bigwordsmog bigwordsmogoracle ifonly ifonlyrules wordmapmovegen movegen gameplay sim infer
+          ./bin/magpie_test_big bigwmp bigbuild bigwordsmog bigwordsmogoracle ifonly ifonlyrules ifonlyoracle wordmapmovegen movegen gameplay sim infer
 
       # With the same wordmaps.
       - name: Build and run big 21x21 sanitizer tests

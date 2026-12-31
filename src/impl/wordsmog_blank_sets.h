@@ -2,6 +2,7 @@
 #define WORDSMOG_BLANK_SETS_H
 
 #include "../ent/bit_rack.h"
+#include "../ent/kwg.h"
 #include "../ent/wmp.h"
 #include "wordsmog_arrangement.h"
 #include <stdbool.h>
@@ -28,6 +29,12 @@ void wordsmog_blank_sets_destroy(WordsmogBlankSets *blank_sets);
 bool wordsmog_blank_sets_find(WordsmogBlankSets *blank_sets, const WMP *wmp,
                               const BitRack *main_word, int word_length,
                               WordsmogTiles *tiles);
+
+// Does so with a word graph of alphagrams.
+bool wordsmog_blank_sets_find_in_graph(WordsmogBlankSets *blank_sets,
+                                       const KWG *kwg, int ld_size,
+                                       const BitRack *main_word,
+                                       WordsmogTiles *tiles);
 
 #endif // MAGPIE_BIG
 

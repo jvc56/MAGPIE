@@ -7,16 +7,20 @@
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
 #include "../src/def/rack_defs.h"
+#include "../src/def/wordsmog_defs.h"
 #include "../src/ent/bag.h"
+#include "../src/ent/best_move_carry.h"
 #include "../src/ent/board.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
 #include "../src/ent/game_history.h"
 #include "../src/ent/if_only_board.h"
 #include "../src/ent/if_only_move.h"
+#include "../src/ent/if_only_play.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
 #include "../src/ent/opening_move.h"
+#include "../src/ent/pat_board_cache.h"
 #include "../src/ent/pat_features.h"
 #include "../src/ent/player.h"
 #include "../src/ent/rack.h"
@@ -25,6 +29,7 @@
 #include "../src/ent/stats.h"
 #include "../src/ent/validated_move.h"
 #include "../src/ent/words.h"
+#include "../src/ent/xoshiro.h"
 #include "../src/impl/analyze.h"
 #include "../src/impl/census_play_scores.h"
 #include "../src/impl/cgp.h"
@@ -33,10 +38,13 @@
 #include "../src/impl/gcg.h"
 #include "../src/impl/move_gen.h"
 #include "../src/impl/play_chooser.h"
+#include "../src/impl/play_dominance.h"
+#include "../src/impl/wordsmog_arrangement.h"
 #include "../src/str/move_string.h"
 #include "../src/str/validated_moves_string.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
+#include "test_platform.h"
 #include "test_util.h"
 #include <assert.h>
 #include <stdbool.h>
@@ -55,9 +63,16 @@
 enum {
   IF_ONLY_TEST_CGP_SIZE = 4096,
   IF_ONLY_TEST_PLAYS = 300,
+  // More than any of the tests' positions have.
+  IF_ONLY_MOST_PLAYS = 200000,
+  IF_ONLY_TEST_ARRANGEMENTS = 5000,
   // A game takes much longer on the larger board.
   // NOLINTNEXTLINE(misc-redundant-expression)
   IF_ONLY_TEST_GAMES = BOARD_DIM == DEFAULT_BOARD_DIM ? 3 : 1,
+  // With more on the rack, and one for a flip, there are too many plays to
+  // check them all.
+  // NOLINTNEXTLINE(misc-redundant-expression)
+  IF_ONLY_MOST_BLANKS_CHECKED = BOARD_DIM == DEFAULT_BOARD_DIM ? 1 : 0,
 };
 
 // Lonify's words come from a wordmap, or from a lexicon of alphagrams.
@@ -67,8 +82,15 @@ enum {
 #define LONIFY_ALPHA_SETTINGS                                                  \
   "set -lex CSW21_alpha -wmp false -s1 equity -s2 equity -r1 all -r2 all "     \
   "-numplays 1 -threads 1 -var lonify"
+#define WORDSMOG_ALPHA_SETTINGS                                                \
+  "set -lex CSW21_alpha -wmp false -s1 equity -s2 equity -r1 all -r2 all "     \
+  "-numplays 1 -threads 1 -var wordsmog"
 #define IF_ONLY_SETTINGS                                                       \
   "set -lex CSW21 -wmp false -s1 equity -s2 equity -r1 all -r2 all "           \
+  "-numplays 1 -threads 1 "
+
+#define IF_ONLY_WMP_SETTINGS                                                   \
+  "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "            \
   "-numplays 1 -threads 1 "
 
 // Letters on the board, across from (row, col).
@@ -749,9 +771,9 @@ static void test_challenge_off(Game *game) {
 static void test_move_identity(Game *game) {
   load_words(game, retains_with_two_blanks, 1, "ZQ", "AEIKOST/ 0/0 0");
   static const char *const moves[] = {
-      "J8 .OAk/I",     "J8 .OAk/E",     "J8 .OaK/E",
-      "@J8 J8 .OAk/I", "@H8 J8 .OAk/E", "@J8 J8 .OAk/E",
-      "pass",          "@J8 pass",      "@H8 pass",
+      "J8 .OAk/I",     "J8 .OAk/E",     "J8 .OaK/E", "@J8 J8 .OAk/I",
+      "@H8 J8 .OAk/E", "@J8 J8 .OAk/E", "pass",      "@J8 pass",
+      "@H8 pass",      "ex AE",         "@J8 ex AE", "@H8 ex AE",
   };
   enum { NUM_MOVES = sizeof(moves) / sizeof(moves[0]) };
   ValidatedMoves *vms[NUM_MOVES];
@@ -765,15 +787,21 @@ static void test_move_identity(Game *game) {
       const Move *other = validated_moves_get_move(vms[second], 0);
       const int order = compare_moves_without_equity(move, other, true);
       const int reverse = compare_moves_without_equity(other, move, true);
+      // A sim gives up on one of two plays that are as good as the same, which
+      // a pass or an exchange is not with another swap or none.
+      if (move_get_type(move) != GAME_EVENT_TILE_PLACEMENT_MOVE &&
+          move_get_type(other) != GAME_EVENT_TILE_PLACEMENT_MOVE) {
+        assert(play_dominance_same_future(game, move, other) ==
+               (first == second));
+      }
       if (first == second) {
         assert(order == -1);
         continue;
       }
       // Two moves always have one order.
       assert(order != -1 && reverse == 1 - order);
-      const IfOnlyMove if_only = move_get_if_only(move);
-      const IfOnlyMove other_if_only = move_get_if_only(other);
-      if (if_only.swap_taken_tile != other_if_only.swap_taken_tile) {
+      if (if_only_move_compare(move_get_if_only(move),
+                               move_get_if_only(other)) != -1) {
         assert(move_get_similarity_key(move, rack) !=
                move_get_similarity_key(other, rack));
       }
@@ -781,6 +809,58 @@ static void test_move_identity(Game *game) {
   }
   for (int idx = 0; idx < NUM_MOVES; idx++) {
     validated_moves_destroy(vms[idx]);
+  }
+
+  // The same tiles, of which another is the fake blank, or stands for another
+  // letter.
+  load_words(game, retains_with_two_blanks, 1, "ZQ", "?AEKOST/ 0/0 0");
+  static const char *const same_tiles[] = {"J8 .oAk/?E", "J8 .oAk/E?",
+                                           "J8 .eAk/?O", "J8 .eAk/O?"};
+  enum { NUM_SAME_TILES = sizeof(same_tiles) / sizeof(same_tiles[0]) };
+  uint64_t keys[NUM_SAME_TILES];
+  for (int idx = 0; idx < NUM_SAME_TILES; idx++) {
+    ValidatedMoves *same_vms = load_move(game, same_tiles[idx], true);
+    const Move *move = validated_moves_get_move(same_vms, 0);
+    keys[idx] = move_get_similarity_key(
+        move, player_get_rack(game_get_player(game, 0)));
+    assert(keys[idx] != 0);
+    validated_moves_destroy(same_vms);
+    for (int other_idx = 0; other_idx < idx; other_idx++) {
+      assert(keys[idx] != keys[other_idx]);
+    }
+  }
+}
+
+// What is known of a rack in play: the tile taken in a swap, until it is
+// played, thrown in or the move is undone.
+static void test_known_tiles(Game *game) {
+  load_words(game, retains_with_blank_s, 1, "Q", "ABCDEFS/GHIIJLM 10/64 0");
+  const LetterDistribution *ld = game_get_ld(game);
+  const Rack *known =
+      player_get_known_rack_from_phonies(game_get_player(game, 0));
+  static const struct {
+    const char *move;
+    const char *known_after;
+  } cases[] = {
+      {"@J8 pass", "Q"},         {"@J8 ex ABC", ""}, {"@J8 9C BAD", "Q"},
+      {"@J8 E6 FE.DBACk/Q", ""}, {"pass", ""},
+  };
+  const int num_cases = (int)(sizeof(cases) / sizeof(cases[0]));
+  for (int case_idx = 0; case_idx < num_cases; case_idx++) {
+    ValidatedMoves *vms = load_move(game, cases[case_idx].move, true);
+    assert(rack_is_empty(known));
+    game_set_backup_mode(game, BACKUP_MODE_SIMULATION);
+    play_move(validated_moves_get_move(vms, 0), game, NULL);
+    game_set_backup_mode(game, BACKUP_MODE_OFF);
+    assert_rack_equals_string(ld, known, cases[case_idx].known_after);
+    // What is known goes with a copy of the game.
+    Game *copy = game_duplicate(game);
+    assert(racks_are_equal(
+        known, player_get_known_rack_from_phonies(game_get_player(copy, 0))));
+    game_destroy(copy);
+    game_unplay_last_move(game);
+    assert(rack_is_empty(known));
+    validated_moves_destroy(vms);
   }
 }
 
@@ -799,52 +879,525 @@ static void test_other_variants_have_none(void) {
   config_destroy(config);
 }
 
-// Every play MAGPIE generates must be a legal one of the game, written as it
-// is read, and have no flip or swap.
-static void test_generation(const char *settings) {
+// How many of the plays checked had each part of If Only.
+typedef struct PlayCounts {
+  int real_blanks;
+  int flips;
+  int flips_beside_blanks;
+  int swaps;
+  int swaps_with_flips;
+  int swaps_with_exchanges;
+  int swaps_with_passes;
+} PlayCounts;
+
+// Checks that the generated move is legal in game, and is read as the same move
+// with the same score, and equity if it was sorted by that.
+static void assert_generated_move(const Game *game, const Move *move,
+                                  move_sort_t sort_type, PlayCounts *counts) {
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_ucgi_move(sb, move, game_get_board(game),
+                               game_get_ld(game));
+  const IfOnlyMove if_only = move_get_if_only(move);
+  const char *blanks = strchr(string_builder_peek(sb), '/');
+  const bool has_real_blank = blanks != NULL && strchr(blanks, '?') != NULL;
+  counts->real_blanks += has_real_blank ? 1 : 0;
+  if (if_only_move_has_flip(if_only)) {
+    counts->flips++;
+    counts->flips_beside_blanks += has_real_blank ? 1 : 0;
+  }
+  if (if_only_move_has_swap(if_only)) {
+    counts->swaps++;
+    counts->swaps_with_flips += if_only_move_has_flip(if_only) ? 1 : 0;
+    counts->swaps_with_exchanges +=
+        move_get_type(move) == GAME_EVENT_EXCHANGE ? 1 : 0;
+    counts->swaps_with_passes += move_get_type(move) == GAME_EVENT_PASS ? 1 : 0;
+  }
+  ValidatedMoves *vms = load_move(game, string_builder_peek(sb), false);
+  const Move *read_move = validated_moves_get_move(vms, 0);
+  assert(compare_moves_without_equity(move, read_move, true) == -1);
+  assert(sort_type == MOVE_SORT_SCORE ||
+         move_get_equity(move) == move_get_equity(read_move));
+  assert(move_get_if_only(move).names_blanks ==
+         move_get_if_only(read_move).names_blanks);
+  validated_moves_destroy(vms);
+  string_builder_destroy(sb);
+}
+
+// Fills move_list with the moves of game, best first, which must all differ.
+static void generate_sorted(const Game *game, move_record_t record_type,
+                            move_sort_t sort_type, Equity margin,
+                            MoveList *move_list) {
+  const MoveGenArgs args = {.game = game,
+                            .move_list = move_list,
+                            .move_record_type = record_type,
+                            .move_sort_type = sort_type,
+                            .eq_margin_movegen = margin,
+                            .target_equity = EQUITY_MAX_VALUE};
+  generate_moves(&args);
+  move_list_sort_moves(move_list);
+  for (int move_idx = 1; move_idx < move_list_get_count(move_list);
+       move_idx++) {
+    assert(compare_moves(move_list_get_move(move_list, move_idx - 1),
+                         move_list_get_move(move_list, move_idx), true) == 1);
+  }
+}
+
+// Makes plain, a game of the variant's words without If Only, have the board,
+// racks and bag of game.
+static void copy_position(Game *plain, const Game *game) {
+  board_copy(game_get_board(plain), game_get_board(game));
+  bag_copy(game_get_bag(plain), game_get_bag(game));
+  game_set_player_on_turn_index(plain, game_get_player_on_turn_index(game));
+  for (int player_index = 0; player_index < 2; player_index++) {
+    rack_copy(player_get_rack(game_get_player(plain, player_index)),
+              player_get_rack(game_get_player(game, player_index)));
+  }
+}
+
+// Adds to reference the plays of plain, a game after swap, that flip a tile.
+// They are found another way than MAGPIE does it: for each tile, as the plays
+// of the rack with a blank instead of it.
+static void add_reference_flips(const Game *plain, IfOnlyMove swap,
+                                move_sort_t sort_type, MoveList *move_list,
+                                MoveList *reference) {
+  Rack *rack = player_get_rack(
+      game_get_player(plain, game_get_player_on_turn_index(plain)));
+  for (int ml = 1; ml < ld_get_size(game_get_ld(plain)); ml++) {
+    if (rack_get_letter(rack, ml) == 0) {
+      continue;
+    }
+    rack_take_letter(rack, (MachineLetter)ml);
+    rack_add_letter(rack, BLANK_MACHINE_LETTER);
+    generate_sorted(plain, MOVE_RECORD_ALL, sort_type, 0, move_list);
+    for (int move_idx = 0; move_idx < move_list_get_count(move_list);
+         move_idx++) {
+      Move move = *move_list_get_move(move_list, move_idx);
+      if (move_get_type(&move) != GAME_EVENT_TILE_PLACEMENT_MOVE ||
+          move_get_score(&move) < int_to_equity(IF_ONLY_MIN_FLIP_SCORE)) {
+        continue;
+      }
+      for (int tile_idx = 0; tile_idx < move_get_tiles_length(&move);
+           tile_idx++) {
+        if (get_is_blanked(move_get_tile(&move, tile_idx))) {
+          IfOnlyMove flip = swap;
+          flip.flipped_tile = (MachineLetter)ml;
+          flip.flipped_index = (uint8_t)tile_idx;
+          move_set_if_only(&move, flip);
+          move_list_add_move(reference, &move);
+        }
+      }
+    }
+    rack_take_letter(rack, BLANK_MACHINE_LETTER);
+    rack_add_letter(rack, (MachineLetter)ml);
+  }
+}
+
+// Fills reference with the moves of game, best first, from the ones of plain.
+static void find_reference_moves(const Game *game, Game *plain,
+                                 move_sort_t sort_type, MoveList *move_list,
+                                 MoveList *reference) {
+  move_list_reset(reference);
+  const int on_turn = game_get_player_on_turn_index(game);
+  const Board *board = game_get_board(game);
+  for (int square = -1; square < BOARD_DIM * BOARD_DIM; square++) {
+    const int row = square / BOARD_DIM;
+    const int col = square % BOARD_DIM;
+    copy_position(plain, game);
+    IfOnlyMove swap = {0};
+    if (square >= 0) {
+      swap = (IfOnlyMove){
+          .swap_taken_tile = board_get_tile_under_fake_blank(board, row, col),
+          .swap_given_tile =
+              get_unblanked_machine_letter(board_get_letter(board, row, col)),
+          .swap_row = (uint8_t)row,
+          .swap_col = (uint8_t)col};
+      if (!if_only_move_has_swap(swap) ||
+          rack_get_letter(player_get_rack(game_get_player(game, on_turn)),
+                          swap.swap_given_tile) == 0) {
+        continue;
+      }
+      if_only_play_swap(swap, plain, on_turn, true);
+    }
+    generate_sorted(plain, MOVE_RECORD_ALL, sort_type, 0, move_list);
+    for (int move_idx = 0; move_idx < move_list_get_count(move_list);
+         move_idx++) {
+      Move move = *move_list_get_move(move_list, move_idx);
+      move_set_if_only(&move, swap);
+      move_list_add_move(reference, &move);
+    }
+    add_reference_flips(plain, swap, sort_type, move_list, reference);
+  }
+  move_list_sort_moves(reference);
+}
+
+// Checks the moves of game that each way of recording them gives: all of them
+// against the reference moves, and the best and the ones close to it against
+// all.
+static void assert_generated_moves(const Game *game, Game *plain,
+                                   move_sort_t sort_type, MoveList *move_list,
+                                   MoveList *reference) {
+  find_reference_moves(game, plain, sort_type, move_list, reference);
+  generate_sorted(game, MOVE_RECORD_ALL, sort_type, 0, move_list);
+  const int num_moves = move_list_get_count(reference);
+  assert(num_moves < move_list_get_capacity(reference));
+  assert(move_list_get_count(move_list) == num_moves);
+  for (int move_idx = 0; move_idx < num_moves; move_idx++) {
+    assert(compare_moves(move_list_get_move(move_list, move_idx),
+                         move_list_get_move(reference, move_idx), true) == -1);
+  }
+  generate_sorted(game, MOVE_RECORD_BEST, sort_type, 0, move_list);
+  assert(move_list_get_count(move_list) == 1);
+  const Move *best_move = move_list_get_move(reference, 0);
+  assert(compare_moves(move_list_get_move(move_list, 0), best_move, true) ==
+         -1);
+  // With a target, the move must be above it when the best is, and only then.
+  for (int above = 0; above <= 1; above++) {
+    if (move_get_equity(best_move) == EQUITY_PASS_VALUE) {
+      break;
+    }
+    const Equity target = move_get_equity(best_move) - above;
+    const MoveGenArgs args = {.game = game,
+                              .move_list = move_list,
+                              .move_record_type = MOVE_RECORD_BEST,
+                              .move_sort_type = sort_type,
+                              .target_equity = target};
+    generate_moves(&args);
+    assert((move_get_equity(move_list_get_move(move_list, 0)) > target) ==
+           (above == 1));
+  }
+  const Equity margin = int_to_equity(12);
+  generate_sorted(game, MOVE_RECORD_WITHIN_X_EQUITY_OF_BEST, sort_type, margin,
+                  move_list);
+  int num_close_moves = 0;
+  while (num_close_moves < num_moves &&
+         (move_get_equity(best_move) == EQUITY_PASS_VALUE ||
+          move_get_equity(move_list_get_move(reference, num_close_moves)) >=
+              move_get_equity(best_move) - margin)) {
+    num_close_moves++;
+  }
+  assert(move_list_get_count(move_list) == num_close_moves);
+  for (int move_idx = 0; move_idx < num_close_moves; move_idx++) {
+    assert(compare_moves(move_list_get_move(move_list, move_idx),
+                         move_list_get_move(reference, move_idx), true) == -1);
+  }
+}
+
+// Plays games of MAGPIE's best plays, checking the moves it generates on each
+// turn: that they are legal ones of the game, written as they are read, and
+// unless plain_settings is NULL, that none is missing. Those are of a game
+// without If Only.
+static void test_generation(const char *settings, const char *plain_settings) {
   Config *config = config_create_or_die(settings);
+  Config *plain_config =
+      config_create_or_die(plain_settings == NULL ? settings : plain_settings);
+  Game *plain = config_game_create(plain_config);
   Game *game = config_game_create(config);
-  MoveList *move_list = move_list_create(IF_ONLY_TEST_PLAYS);
+  MoveList *move_list = move_list_create(IF_ONLY_MOST_PLAYS);
+  MoveList *reference = move_list_create(IF_ONLY_MOST_PLAYS);
   MoveList *best_list = move_list_create(1);
-  int num_blank_plays = 0;
+  BestMoveCarry *carry = best_move_carry_create(64, true);
+  PlayCounts counts = {0};
   for (int game_idx = 0; game_idx < IF_ONLY_TEST_GAMES; game_idx++) {
     game_reset(game);
     game_seed(game, 100 + (uint64_t)game_idx);
     draw_starting_racks(game);
     while (!game_over(game)) {
-      const MoveGenArgs args = {.game = game,
-                                .move_list = move_list,
-                                .eq_margin_movegen = 0,
-                                .target_equity = EQUITY_MAX_VALUE};
-      move_list_reset(move_list);
-      generate_moves_for_game_override_record_type(&args, MOVE_RECORD_ALL);
-      const int num_moves = move_list_get_count(move_list);
-      for (int move_idx = 0; move_idx < num_moves; move_idx++) {
-        const Move *move = move_list_get_move(move_list, move_idx);
-        const IfOnlyMove if_only = move_get_if_only(move);
-        assert(!if_only_move_has_flip(if_only) &&
-               !if_only_move_has_swap(if_only));
-        StringBuilder *sb = string_builder_create();
-        string_builder_add_ucgi_move(sb, move, game_get_board(game),
-                                     game_get_ld(game));
-        if (strchr(string_builder_peek(sb), '/') != NULL) {
-          num_blank_plays++;
-        }
-        ValidatedMoves *vms = load_move(game, string_builder_peek(sb), false);
-        assert(compare_moves_without_equity(
-                   move, validated_moves_get_move(vms, 0), true) == -1);
-        validated_moves_destroy(vms);
-        string_builder_destroy(sb);
+      const Rack *rack = player_get_rack(
+          game_get_player(game, game_get_player_on_turn_index(game)));
+      if (plain_settings != NULL &&
+          rack_get_letter(rack, BLANK_MACHINE_LETTER) <=
+              IF_ONLY_MOST_BLANKS_CHECKED) {
+        assert_generated_moves(game, plain, MOVE_SORT_EQUITY, move_list,
+                               reference);
+        assert_generated_moves(game, plain, MOVE_SORT_SCORE, move_list,
+                               reference);
       }
-      move_list_reset(best_list);
-      play_move(get_top_equity_move(game, best_list), game, NULL);
+      generate_sorted(game, MOVE_RECORD_ALL, MOVE_SORT_EQUITY, 0, move_list);
+      const int num_moves = move_list_get_count(move_list);
+      // The best, and some of the rest.
+      for (int move_idx = 0; move_idx < num_moves;
+           move_idx += move_idx < IF_ONLY_TEST_PLAYS
+                           ? 1
+                           : 1 + num_moves / IF_ONLY_TEST_PLAYS) {
+        assert_generated_move(game, move_list_get_move(move_list, move_idx),
+                              MOVE_SORT_EQUITY, &counts);
+      }
+      // The best is the same with the best plays of the turns before to start
+      // from.
+      const Move *best_move =
+          get_top_equity_move_with_carry(game, best_list, carry);
+      assert(compare_moves(best_move, move_list_get_move(move_list, 0), true) ==
+             -1);
+      play_move(best_move, game, NULL);
       assert_all_tiles_accounted_for(game);
     }
   }
-  assert(num_blank_plays > 0);
+  assert(counts.real_blanks > 0 && counts.flips > 0 && counts.swaps > 0);
+  assert(counts.swaps_with_flips > 0 && counts.swaps_with_exchanges > 0);
+  // Which one game may not have.
+  assert(IF_ONLY_TEST_GAMES == 1 ||
+         (counts.flips_beside_blanks > 0 && counts.swaps_with_passes > 0));
+  best_move_carry_destroy(carry);
   move_list_destroy(best_list);
+  move_list_destroy(reference);
+  move_list_destroy(move_list);
+  game_destroy(plain);
+  config_destroy(plain_config);
+  game_destroy(game);
+  config_destroy(config);
+}
+
+// What a sim remembers of a board for its PAT terms must not serve a board with
+// the same letters but other tiles under its fake blanks, which leave other
+// tiles unseen.
+static void test_pat_board_cache(void) {
+  Config *config =
+      config_create_or_die(IF_ONLY_WMP_SETTINGS "-var ifonly -pat CSW21");
+  Game *game = config_game_create(config);
+  MoveList *move_list = move_list_create(IF_ONLY_MOST_PLAYS);
+  MoveList *expected = move_list_create(IF_ONLY_MOST_PLAYS);
+  PATBoardCache *kept_cache = pat_board_cache_create();
+  static const char *const tiles_under[] = {"ZQ", "EE", "AO", "QZ", "ZQ"};
+  const int num_boards = (int)(sizeof(tiles_under) / sizeof(tiles_under[0]));
+  for (int board_idx = 0; board_idx < num_boards; board_idx++) {
+    load_words(game, retains_with_two_blanks, 1, tiles_under[board_idx],
+               "BDEGLUV/ 0/0 0");
+    Player *player = game_get_player(game, 0);
+    PATBoardCache *new_cache = pat_board_cache_create();
+    player_set_pat_board_cache(player, new_cache);
+    generate_sorted(game, MOVE_RECORD_ALL, MOVE_SORT_EQUITY, 0, expected);
+    player_set_pat_board_cache(player, kept_cache);
+    generate_sorted(game, MOVE_RECORD_ALL, MOVE_SORT_EQUITY, 0, move_list);
+    player_set_pat_board_cache(player, NULL);
+    pat_board_cache_destroy(new_cache);
+    const int num_moves = move_list_get_count(expected);
+    assert(move_list_get_count(move_list) == num_moves);
+    for (int move_idx = 0; move_idx < num_moves; move_idx++) {
+      const Move *move = move_list_get_move(move_list, move_idx);
+      const Move *expected_move = move_list_get_move(expected, move_idx);
+      assert(compare_moves(move, expected_move, true) == -1);
+      assert(move_get_equity(move) == move_get_equity(expected_move));
+    }
+  }
+  pat_board_cache_destroy(kept_cache);
+  move_list_destroy(expected);
   move_list_destroy(move_list);
   game_destroy(game);
+  config_destroy(config);
+}
+
+// Checks the plays with a flip found with a lexicon of alphagrams, which are in
+// every order of their tiles, in one position.
+static void test_alphagram_flips(void) {
+  Config *config = config_create_or_die(LONIFY_ALPHA_SETTINGS);
+  Config *plain_config = config_create_or_die(WORDSMOG_ALPHA_SETTINGS);
+  Game *game = config_game_create(config);
+  Game *plain = config_game_create(plain_config);
+  MoveList *move_list = move_list_create(IF_ONLY_MOST_PLAYS);
+  MoveList *reference = move_list_create(IF_ONLY_MOST_PLAYS);
+  load_words(game, retains_with_blank_s, 1, "Q", "EEELLLT/ 0/64 0");
+  copy_position(plain, game);
+  move_list_reset(reference);
+  add_reference_flips(plain, (IfOnlyMove){0}, MOVE_SORT_SCORE, move_list,
+                      reference);
+  move_list_sort_moves(reference);
+  generate_sorted(game, MOVE_RECORD_ALL, MOVE_SORT_SCORE, 0, move_list);
+  const int num_flips = move_list_get_count(reference);
+  assert(num_flips > 0 && num_flips < IF_ONLY_MOST_PLAYS);
+  int flip_idx = 0;
+  for (int move_idx = 0; move_idx < move_list_get_count(move_list);
+       move_idx++) {
+    const Move *move = move_list_get_move(move_list, move_idx);
+    if (if_only_move_has_flip(move_get_if_only(move))) {
+      assert(flip_idx < num_flips);
+      assert(compare_moves(move, move_list_get_move(reference, flip_idx),
+                           true) == -1);
+      flip_idx++;
+    }
+  }
+  assert(flip_idx == num_flips);
+  move_list_destroy(reference);
+  move_list_destroy(move_list);
+  game_destroy(plain);
+  game_destroy(game);
+  config_destroy(plain_config);
+  config_destroy(config);
+}
+
+// Whether two plays without a real blank put the same tiles on the same
+// squares, in any order, and flip the same one.
+static bool are_arrangements(const Move *move, const Move *other,
+                             const LetterDistribution *ld) {
+  if (move_get_row_start(move) != move_get_row_start(other) ||
+      move_get_col_start(move) != move_get_col_start(other) ||
+      move_get_tiles_length(move) != move_get_tiles_length(other)) {
+    return false;
+  }
+  Rack tiles;
+  Rack other_tiles;
+  rack_set_dist_size_and_reset(&tiles, ld_get_size(ld));
+  rack_set_dist_size_and_reset(&other_tiles, ld_get_size(ld));
+  for (int tile_idx = 0; tile_idx < move_get_tiles_length(move); tile_idx++) {
+    move_add_tile_to_rack(move, tile_idx, &tiles);
+    move_add_tile_to_rack(other, tile_idx, &other_tiles);
+  }
+  return racks_are_equal(&tiles, &other_tiles) &&
+         move_get_if_only(move).flipped_tile ==
+             move_get_if_only(other).flipped_tile;
+}
+
+// The best of the arrangements that score enough, found by trying them all.
+typedef struct BruteForceBest {
+  int num_squares;
+  bool found;
+  WordsmogArrangement best;
+} BruteForceBest;
+
+static void keep_better_arrangement(void *context,
+                                    const WordsmogArrangement *arrangement) {
+  BruteForceBest *brute_force = context;
+  const Equity equity = arrangement->score + arrangement->adjustment;
+  const Equity best_equity =
+      brute_force->best.score + brute_force->best.adjustment;
+  bool is_better = !brute_force->found || equity > best_equity;
+  if (!is_better && equity == best_equity) {
+    is_better = arrangement->score > brute_force->best.score ||
+                (arrangement->score == brute_force->best.score &&
+                 memcmp(arrangement->tiles, brute_force->best.tiles,
+                        (size_t)brute_force->num_squares) < 0);
+  }
+  if (is_better) {
+    brute_force->best = *arrangement;
+    brute_force->found = true;
+  }
+}
+
+// The best arrangement that scores enough, for random squares and tiles whose
+// best arrangement often doesn't.
+static void test_best_arrangement_scoring(void) {
+  XoshiroPRNG *prng = prng_create(11);
+  int num_other_arrangements = 0;
+  for (int try_idx = 0; try_idx < IF_ONLY_TEST_ARRANGEMENTS; try_idx++) {
+    const int num_squares = 3 + (int)prng_get_random_number(prng, 3);
+    WordsmogSquare squares[WORDSMOG_MAX_TILES];
+    for (int square_idx = 0; square_idx < num_squares; square_idx++) {
+      squares[square_idx] = (WordsmogSquare){
+          // The letters are 1 to 8.
+          .cross_set = prng_get_random_number(prng, 4) == 0
+                           ? 2 * prng_get_random_number(prng, 256)
+                           : 0x1FE,
+          .coefficient = 1 + (int)prng_get_random_number(prng, 3),
+          .vowel_adjustment = -(Equity)prng_get_random_number(prng, 6) * 1000};
+    }
+    WordsmogTiles tiles = {.vowels = 2 * prng_get_random_number(prng, 256)};
+    for (int tile_idx = 0; tile_idx < num_squares - 1; tile_idx++) {
+      const MachineLetter ml =
+          (MachineLetter)(1 + prng_get_random_number(prng, 8));
+      int letter_idx = 0;
+      while (letter_idx < tiles.num_letters && tiles.letters[letter_idx] < ml) {
+        letter_idx++;
+      }
+      if (letter_idx == tiles.num_letters || tiles.letters[letter_idx] != ml) {
+        for (int later_idx = tiles.num_letters; later_idx > letter_idx;
+             later_idx--) {
+          tiles.letters[later_idx] = tiles.letters[later_idx - 1];
+          tiles.counts[later_idx] = tiles.counts[later_idx - 1];
+          tiles.scores[later_idx] = tiles.scores[later_idx - 1];
+        }
+        tiles.letters[letter_idx] = ml;
+        tiles.counts[letter_idx] = 0;
+        tiles.scores[letter_idx] = int_to_equity(ml);
+        tiles.num_letters++;
+      }
+      tiles.counts[letter_idx]++;
+    }
+    tiles.num_blanks = 1;
+    wordsmog_tiles_prepare(&tiles);
+    tiles.blank_letters = 2 * (1 + prng_get_random_number(prng, 255));
+    WordsmogArrangement best;
+    if (!wordsmog_best_arrangement(squares, num_squares, &tiles, &best)) {
+      continue;
+    }
+    const Equity min_score = best.score + int_to_equity(1);
+    BruteForceBest brute_force = {.num_squares = num_squares};
+    wordsmog_visit_arrangements(squares, num_squares, &tiles, min_score,
+                                keep_better_arrangement, &brute_force);
+    const bool found = wordsmog_best_arrangement_scoring(
+        squares, num_squares, &tiles, min_score, &best);
+    assert(found == brute_force.found);
+    if (found) {
+      num_other_arrangements++;
+      assert(best.score == brute_force.best.score);
+      assert(best.adjustment == brute_force.best.adjustment);
+      assert(memcmp(best.tiles, brute_force.best.tiles, (size_t)num_squares) ==
+             0);
+    }
+  }
+  assert(num_other_arrangements > IF_ONLY_TEST_ARRANGEMENTS / 20);
+  prng_destroy(prng);
+}
+
+// On the opening turn a vowel beside a premium square costs equity, so the best
+// order of some tiles can be one that scores too little for a flip when another
+// scores enough. With a wordmap, which gives one order of each choice of tiles
+// for a placement, that must be the best that scores enough. The word graph
+// gives every order.
+static void test_opening_flips(void) {
+  Config *config = config_create_or_die(LONIFY_WMP_SETTINGS);
+  Config *graph_config = config_create_or_die(LONIFY_ALPHA_SETTINGS);
+  MoveList *move_list = move_list_create(IF_ONLY_MOST_PLAYS);
+  MoveList *graph_list = move_list_create(IF_ONLY_MOST_PLAYS);
+  int num_flips = 0;
+  for (int bingo_bonus = 30; bingo_bonus <= 44; bingo_bonus += 2) {
+    char *command = get_formatted_string("set -bb %d", bingo_bonus);
+    load_and_exec_config_or_die(config, command);
+    load_and_exec_config_or_die(graph_config, command);
+    free(command);
+    Game *game = config_game_create(config);
+    Game *graph_game = config_game_create(graph_config);
+    load_words(game, NULL, 0, NULL, "EEEFLLT/ 0/0 0");
+    load_words(graph_game, NULL, 0, NULL, "EEEFLLT/ 0/0 0");
+    generate_sorted(game, MOVE_RECORD_ALL, MOVE_SORT_EQUITY, 0, move_list);
+    generate_sorted(graph_game, MOVE_RECORD_ALL, MOVE_SORT_EQUITY, 0,
+                    graph_list);
+    for (int move_idx = 0; move_idx < move_list_get_count(move_list);
+         move_idx++) {
+      const Move *move = move_list_get_move(move_list, move_idx);
+      if (!if_only_move_has_flip(move_get_if_only(move))) {
+        continue;
+      }
+      num_flips++;
+      // The best that the graph has must be the same.
+      const Move *best = NULL;
+      for (int graph_idx = 0; best == NULL; graph_idx++) {
+        assert(graph_idx < move_list_get_count(graph_list));
+        const Move *graph_move = move_list_get_move(graph_list, graph_idx);
+        if (if_only_move_has_flip(move_get_if_only(graph_move)) &&
+            are_arrangements(move, graph_move, game_get_ld(game))) {
+          best = graph_move;
+        }
+      }
+      assert(compare_moves_without_equity(move, best, true) == -1);
+    }
+    // And there must be one for each that the graph has.
+    for (int graph_idx = 0; graph_idx < move_list_get_count(graph_list);
+         graph_idx++) {
+      const Move *graph_move = move_list_get_move(graph_list, graph_idx);
+      bool found = !if_only_move_has_flip(move_get_if_only(graph_move));
+      for (int move_idx = 0; !found; move_idx++) {
+        assert(move_idx < move_list_get_count(move_list));
+        const Move *move = move_list_get_move(move_list, move_idx);
+        found = if_only_move_has_flip(move_get_if_only(move)) &&
+                are_arrangements(move, graph_move, game_get_ld(game));
+      }
+    }
+    game_destroy(graph_game);
+    game_destroy(game);
+  }
+  assert(num_flips > 0);
+  move_list_destroy(graph_list);
+  move_list_destroy(move_list);
+  config_destroy(graph_config);
   config_destroy(config);
 }
 
@@ -993,121 +1546,15 @@ static void test_commands_and_gcg(void) {
   config_destroy(config);
 }
 
-typedef struct BestTurn {
-  // As it is typed, and owned by whoever has the turn.
-  char *move_string;
-  int score;
-  bool has_flip;
-  bool has_swap;
-} BestTurn;
-
-// Replaces best with the play that scores the most after swap_prefix is made in
-// game, if it scores more, with flipped (0 for none) as the tile that it plays
-// upside down.
-static void improve_turn(const Game *game, const char *swap_prefix,
-                         MachineLetter flipped, MoveList *move_list,
-                         BestTurn *best) {
-  Game *game_with_blank = game_duplicate(game);
-  if (flipped != 0) {
-    // Upside down, the tile is one more blank.
-    Rack *rack = player_get_rack(
-        game_get_player(game_with_blank, game_get_player_on_turn_index(game)));
-    rack_take_letter(rack, flipped);
-    rack_add_letter(rack, BLANK_MACHINE_LETTER);
-  }
-  const MoveGenArgs args = {.game = game_with_blank,
-                            .move_list = move_list,
-                            .move_record_type = MOVE_RECORD_BEST,
-                            .move_sort_type = MOVE_SORT_SCORE,
-                            .eq_margin_movegen = 0,
-                            .target_equity = EQUITY_MAX_VALUE};
-  move_list_reset(move_list);
-  generate_moves(&args);
-  const Move *move = move_list_get_move(move_list, 0);
-  const int score = equity_to_int(move_get_score(move));
-  StringBuilder *sb = string_builder_create();
-  string_builder_add_string(sb, swap_prefix);
-  string_builder_add_ucgi_move(sb, move, game_get_board(game),
-                               game_get_ld(game));
-  char *move_string = string_builder_dump_and_destroy(sb, NULL);
-  char *last_blank = strrchr(move_string, '?');
-  const bool plays_flip = flipped != 0 && last_blank != NULL && score >= 50;
-  if (score > best->score && (flipped == 0 || plays_flip)) {
-    if (plays_flip) {
-      char *letter = ld_ml_to_hl(game_get_ld(game), flipped);
-      *last_blank = letter[0];
-      free(letter);
-    }
-    free(best->move_string);
-    *best = (BestTurn){.move_string = move_string,
-                       .score = score,
-                       .has_flip = plays_flip,
-                       .has_swap = swap_prefix[0] != '\0'};
-  } else {
-    free(move_string);
-  }
-  game_destroy(game_with_blank);
-}
-
-// The turn of the most points: MAGPIE's own plays after each swap that the rack
-// allows, or none, and with each of its tiles as one more blank. The caller
-// frees its string.
-static BestTurn get_best_turn(const Game *game, MoveList *move_list) {
-  BestTurn best = {.move_string = string_duplicate("pass"), .score = 0};
-  const int on_turn = game_get_player_on_turn_index(game);
-  const Board *board = game_get_board(game);
-  for (int square = -1; square < BOARD_DIM * BOARD_DIM; square++) {
-    const int row = square / BOARD_DIM;
-    const int col = square % BOARD_DIM;
-    char *swap_prefix = NULL;
-    Game *game_after_swap = NULL;
-    if (square < 0) {
-      swap_prefix = empty_string();
-      game_after_swap = game_duplicate(game);
-    } else if (board_get_tile_under_fake_blank(board, row, col) != 0 &&
-               rack_get_letter(player_get_rack(game_get_player(game, on_turn)),
-                               get_unblanked_machine_letter(
-                                   board_get_letter(board, row, col))) > 0) {
-      swap_prefix = get_formatted_string("@%c%d ", 'A' + col, row + 1);
-      char *swap_and_pass = get_formatted_string("%spass", swap_prefix);
-      ValidatedMoves *vms = load_move(game, swap_and_pass, false);
-      free(swap_and_pass);
-      game_after_swap = game_duplicate(game);
-      play_move_without_drawing_tiles(validated_moves_get_move(vms, 0),
-                                      game_after_swap);
-      validated_moves_destroy(vms);
-      game_set_player_on_turn_index(game_after_swap, on_turn);
-      game_set_game_end_reason(game_after_swap, GAME_END_REASON_NONE);
-    } else {
-      continue;
-    }
-    const Rack *rack =
-        player_get_rack(game_get_player(game_after_swap, on_turn));
-    for (int ml = 0; ml < ld_get_size(game_get_ld(game)); ml++) {
-      // 0 is for no flip, and a real blank can't be one. With two of those, a
-      // third blank takes too long.
-      if (ml == 0 || (rack_get_letter(rack, (MachineLetter)ml) > 0 &&
-                      rack_get_letter(rack, BLANK_MACHINE_LETTER) < 2)) {
-        improve_turn(game_after_swap, swap_prefix, (MachineLetter)ml, move_list,
-                     &best);
-      }
-    }
-    game_destroy(game_after_swap);
-    free(swap_prefix);
-  }
-  return best;
-}
-
-// Games of the best turns, up to max_turns, entered with commands: each turn
-// must score what the search for it found and leave a game that is the same as
-// one loaded from its CGP, and the GCG must have the same games.
+// Games of the turns that score the most, up to max_turns, entered with
+// commands: each turn must score what it was generated with and leave a game
+// that is the same as one loaded from its CGP, and the GCG must have the same
+// games.
 static void test_games(const char *settings, int num_games, int max_turns) {
   Config *config = config_create_or_die(settings);
   Config *other_config = config_create_or_die(settings);
   MoveList *move_list = move_list_create(1);
-  int num_flips = 0;
-  int num_swaps = 0;
-  int num_swaps_with_flips = 0;
+  PlayCounts counts = {0};
   for (int game_idx = 0; game_idx < num_games; game_idx++) {
     load_and_exec_config_or_die(config, "newgame");
     game_seed(config_get_game(config), 7 + (uint64_t)game_idx);
@@ -1122,18 +1569,15 @@ static void test_games(const char *settings, int num_games, int max_turns) {
           bag_get_letters(game_get_bag(game)) > 0) {
         load_and_exec_config_or_die(config, "rrack");
       }
-      const BestTurn turn = get_best_turn(game, move_list);
-      num_flips += turn.has_flip ? 1 : 0;
-      num_swaps += turn.has_swap ? 1 : 0;
-      num_swaps_with_flips += turn.has_flip && turn.has_swap ? 1 : 0;
-      ValidatedMoves *vms = load_move(game, turn.move_string, false);
-      assert(move_get_score(validated_moves_get_move(vms, 0)) ==
-             int_to_equity(turn.score));
-      validated_moves_destroy(vms);
-      char *command = get_formatted_string("commit %s", turn.move_string);
-      load_and_exec_config_or_die(config, command);
-      free(command);
-      free(turn.move_string);
+      generate_sorted(game, MOVE_RECORD_BEST, MOVE_SORT_SCORE, 0, move_list);
+      const Move *move = move_list_get_move(move_list, 0);
+      assert_generated_move(game, move, MOVE_SORT_SCORE, &counts);
+      StringBuilder *command = string_builder_create();
+      string_builder_add_string(command, "commit ");
+      string_builder_add_ucgi_move(command, move, game_get_board(game),
+                                   game_get_ld(game));
+      load_and_exec_config_or_die(config, string_builder_peek(command));
+      string_builder_destroy(command);
       assert_all_tiles_accounted_for(config_get_game(config));
       assert_same_as_reloaded(config_get_game(config));
     }
@@ -1158,8 +1602,7 @@ static void test_games(const char *settings, int num_games, int max_turns) {
       assert_same_as_reloaded(config_get_game(config));
     }
   }
-  assert(num_flips > num_games && num_swaps > 0);
-  assert(num_swaps_with_flips > 0);
+  assert(counts.flips > num_games && counts.swaps > 0);
   move_list_destroy(move_list);
   config_destroy(other_config);
   config_destroy(config);
@@ -1496,6 +1939,38 @@ static void test_sim(void) {
   config_destroy(config);
 }
 
+// Analysis of an If Only record takes its variant from the record, and leaves
+// out the inference that its sims are set to make.
+static void test_analyze_record(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 3 -threads 1 -plies 2 -iterations 60 -minplayiterations 10 "
+      "-sinfer true -var classic");
+  char *directory = test_platform_make_temporary_directory("magpie_if_only_");
+  char *gcg_path = get_formatted_string("%s/game.gcg", directory);
+  ErrorStack *error_stack = error_stack_create();
+  write_string_to_file(gcg_path, "w",
+                       "#character-encoding UTF-8\n"
+                       "#lexicon CSW21\n"
+                       "#game-type ifonly\n"
+                       "#player1 a a\n"
+                       "#player2 b b\n"
+                       ">a: AENQRST 8D RETAiNS/Q +64 64\n"
+                       ">b: BDIIOTU @H8 - +0 0\n"
+                       ">a: ABCDEFS E6 FE.DBACk/S +80 144\n"
+                       ">b: BDIOQTU J8 .UQ +32 32\n",
+                       error_stack);
+  assert(error_stack_is_empty(error_stack));
+  char *command = get_formatted_string("analyze %s", gcg_path);
+  assert_config_exec_status(config, command, ERROR_STATUS_SUCCESS);
+  free(command);
+  error_stack_destroy(error_stack);
+  test_platform_remove_directory_tree(directory);
+  free(gcg_path);
+  free(directory);
+  config_destroy(config);
+}
+
 void test_if_only(void) {
   test_variants();
   Config *config = config_create_or_die(IF_ONLY_SETTINGS "-var ifonly");
@@ -1509,11 +1984,21 @@ void test_if_only(void) {
   test_unplay(game);
   test_challenge_off(game);
   test_move_identity(game);
+  test_known_tiles(game);
   game_destroy(game);
   test_exactly_enough_for_flip(config);
   config_destroy(config);
   test_other_variants_have_none();
-  test_generation(IF_ONLY_SETTINGS "-var ifonly");
+  test_generation(IF_ONLY_SETTINGS "-var ifonly",
+                  IF_ONLY_SETTINGS "-var classic");
+  test_generation(IF_ONLY_WMP_SETTINGS "-var ifonly",
+                  IF_ONLY_WMP_SETTINGS "-var classic");
+  test_generation(IF_ONLY_WMP_SETTINGS
+                  "-var ifonly -pat CSW21 -pegadjust auto -poolshift 1",
+                  NULL);
+  test_pat_board_cache();
+  test_generation(LONIFY_WMP_SETTINGS " -pegadjust auto -poolshift 1", NULL);
+  test_generation(LONIFY_WMP_SETTINGS, IF_ONLY_WMP_SETTINGS "-var wordsmog");
   test_games(IF_ONLY_SETTINGS "-var ifonly", IF_ONLY_TEST_GAMES,
              MAX_GAME_EVENTS);
   test_lonify(LONIFY_WMP_SETTINGS);
@@ -1530,10 +2015,17 @@ void test_if_only(void) {
     test_empty_bag();
     // Slowly, without a wordmap.
     test_games(LONIFY_ALPHA_SETTINGS, 1, 8);
+    test_alphagram_flips();
+    test_opening_flips();
   }
+  test_best_arrangement_scoring();
   test_challenge_command();
   test_refusals();
   test_sim();
+  // NOLINTNEXTLINE(misc-redundant-expression)
+  if (BOARD_DIM == DEFAULT_BOARD_DIM) {
+    test_analyze_record();
+  }
 }
 
 #else

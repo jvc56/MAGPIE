@@ -676,6 +676,7 @@ static void play_move_internal(const Move *move, Game *game, Rack *leave,
   const Rack *player_on_turn_rack = player_get_rack(player_on_turn);
   if_only_play_swap(move_get_if_only(move), game, player_on_turn_index,
                     update_cross_sets);
+  if_only_play_on_known_rack(move, game, player_on_turn_index);
   if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
     // Cross-sets are scratch state used only by subsequent move generation.
     // Callers that play a terminal move whose board state is immediately

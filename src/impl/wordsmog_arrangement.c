@@ -603,37 +603,51 @@ static int64_t blank_choice_bound(const WordsmogSquare *squares,
   return wordsmog_key(score, 0);
 }
 
+// Starts arrangement with the blanks on the squares in the bitset blanks, as
+// the best letters for them there. Returns false when there are none.
+static bool place_blanks(const WordsmogSquare *squares, int num_squares,
+                         uint32_t blanks, WordsmogTiles *tiles,
+                         WordsmogArrangement *arrangement) {
+  arrangement->score = 0;
+  arrangement->adjustment = 0;
+  if (blanks == 0) {
+    return true;
+  }
+  int blank_squares[WORDSMOG_MAX_TILES] = {0};
+  int num_blanks = 0;
+  for (int square_idx = 0; square_idx < num_squares; square_idx++) {
+    if (((blanks >> square_idx) & 1U) != 0) {
+      blank_squares[num_blanks++] = square_idx;
+    }
+  }
+  MachineLetter letters[WORDSMOG_MAX_TILES];
+  if (!best_blank_letters(squares, blank_squares, tiles, letters,
+                          &arrangement->adjustment)) {
+    return false;
+  }
+  for (int blank_idx = 0; blank_idx < num_blanks; blank_idx++) {
+    const int square_idx = blank_squares[blank_idx];
+    arrangement->tiles[square_idx] =
+        get_blanked_machine_letter(letters[blank_idx]);
+    arrangement->score += tiles->blank_score * squares[square_idx].coefficient;
+  }
+  return true;
+}
+
 // Finds the best arrangement with the blanks on the squares in the bitset
 // blanks. Returns its key, or WORDSMOG_NO_KEY when none is legal.
 static int64_t arrange_around_blanks(const WordsmogSquare *squares,
                                      int num_squares, uint32_t blanks,
                                      WordsmogTiles *tiles,
                                      WordsmogArrangement *arrangement) {
-  int blank_squares[WORDSMOG_MAX_TILES];
+  if (!place_blanks(squares, num_squares, blanks, tiles, arrangement)) {
+    return WORDSMOG_NO_KEY;
+  }
   int natural_squares[WORDSMOG_MAX_TILES] = {0};
-  int num_blanks = 0;
   int num_natural = 0;
   for (int square_idx = 0; square_idx < num_squares; square_idx++) {
-    if (((blanks >> square_idx) & 1U) != 0) {
-      blank_squares[num_blanks++] = square_idx;
-    } else {
+    if (((blanks >> square_idx) & 1U) == 0) {
       natural_squares[num_natural++] = square_idx;
-    }
-  }
-  arrangement->score = 0;
-  arrangement->adjustment = 0;
-  if (num_blanks > 0) {
-    MachineLetter letters[WORDSMOG_MAX_TILES];
-    if (!best_blank_letters(squares, blank_squares, tiles, letters,
-                            &arrangement->adjustment)) {
-      return WORDSMOG_NO_KEY;
-    }
-    for (int blank_idx = 0; blank_idx < num_blanks; blank_idx++) {
-      const int square_idx = blank_squares[blank_idx];
-      arrangement->tiles[square_idx] =
-          get_blanked_machine_letter(letters[blank_idx]);
-      arrangement->score +=
-          tiles->blank_score * squares[square_idx].coefficient;
     }
   }
   int64_t best[WORDSMOG_MAX_TILES + 1][WORDSMOG_MAX_STATES];
@@ -697,6 +711,185 @@ bool wordsmog_best_arrangement(const WordsmogSquare *squares, int num_squares,
     }
   }
   return have_best;
+}
+
+// ----- every arrangement ----------------------------------------------------
+
+// A search of every order of the natural tiles on the squares that the blanks
+// leave.
+typedef struct OrderSearch {
+  const WordsmogSquare *squares;
+  int num_squares;
+  uint32_t blanks;
+  const WordsmogTiles *tiles;
+  Equity min_score;
+  wordsmog_visit_t visit;
+  void *context;
+  // The tiles not yet placed, by letter.
+  int counts[WORDSMOG_MAX_TILES];
+  // With the blanks' tiles, score and adjustment, and those of the natural
+  // tiles placed so far.
+  WordsmogArrangement arrangement;
+} OrderSearch;
+
+// Tries every tile on each square from square_idx on.
+static void search_orders(OrderSearch *search, int square_idx) {
+  while (((search->blanks >> square_idx) & 1U) != 0) {
+    square_idx++;
+  }
+  WordsmogArrangement *arrangement = &search->arrangement;
+  if (square_idx == search->num_squares) {
+    if (arrangement->score >= search->min_score) {
+      search->visit(search->context, arrangement);
+    }
+    return;
+  }
+  const WordsmogSquare *square = &search->squares[square_idx];
+  const WordsmogTiles *tiles = search->tiles;
+  for (int letter_idx = 0; letter_idx < tiles->num_letters; letter_idx++) {
+    if (search->counts[letter_idx] == 0 ||
+        !natural_allowed(square, tiles, letter_idx)) {
+      continue;
+    }
+    const MachineLetter ml = tiles->letters[letter_idx];
+    const Equity score = tiles->scores[letter_idx] * square->coefficient;
+    const Equity adjustment =
+        is_vowel(tiles, ml) ? square->vowel_adjustment : 0;
+    search->counts[letter_idx]--;
+    arrangement->tiles[square_idx] = ml;
+    arrangement->score += score;
+    arrangement->adjustment += adjustment;
+    search_orders(search, square_idx + 1);
+    arrangement->score -= score;
+    arrangement->adjustment -= adjustment;
+    search->counts[letter_idx]++;
+  }
+}
+
+// The best of the arrangements visited so far.
+typedef struct BestVisited {
+  int num_squares;
+  bool found;
+  int64_t key;
+  WordsmogArrangement *arrangement;
+} BestVisited;
+
+static void keep_best(void *context, const WordsmogArrangement *arrangement) {
+  BestVisited *best = context;
+  const int64_t key = wordsmog_key(arrangement->score, arrangement->adjustment);
+  if (arrangement_beats(key, arrangement, best->num_squares, best->found,
+                        best->key, best->arrangement)) {
+    *best->arrangement = *arrangement;
+    best->key = key;
+    best->found = true;
+  }
+}
+
+bool wordsmog_best_arrangement_scoring(const WordsmogSquare *squares,
+                                       int num_squares, WordsmogTiles *tiles,
+                                       Equity min_score,
+                                       WordsmogArrangement *best) {
+  if (no_vowel_adjustments(squares, num_squares)) {
+    return false;
+  }
+  // Without the adjustments the best arrangement is one that scores the most.
+  WordsmogSquare plain_squares[WORDSMOG_MAX_TILES];
+  for (int square_idx = 0; square_idx < num_squares; square_idx++) {
+    plain_squares[square_idx] = squares[square_idx];
+    plain_squares[square_idx].vowel_adjustment = 0;
+  }
+  if (!wordsmog_best_arrangement(plain_squares, num_squares, tiles, best) ||
+      best->score < min_score) {
+    return false;
+  }
+  BestVisited best_visited = {.num_squares = num_squares, .arrangement = best};
+  OrderSearch search = {.squares = squares,
+                        .num_squares = num_squares,
+                        .tiles = tiles,
+                        .min_score = min_score,
+                        .visit = keep_best,
+                        .context = &best_visited};
+  memcpy(search.counts, tiles->counts, sizeof(search.counts));
+  for (uint32_t blanks = 0; blanks < (1U << num_squares); blanks++) {
+    if (bit_count(blanks) == tiles->num_blanks &&
+        place_blanks(squares, num_squares, blanks, tiles,
+                     &search.arrangement)) {
+      search.blanks = blanks;
+      search_orders(&search, 0);
+    }
+  }
+  assert(best_visited.found);
+  return true;
+}
+
+// Tries every way for the blanks on the squares from square_idx on to stand for
+// the letters left of a set, and every order of the natural tiles with each.
+// letters_left has how many there are left of each letter.
+static void search_blank_letters(OrderSearch *search, int square_idx,
+                                 uint8_t *letters_left) {
+  while (square_idx < search->num_squares &&
+         ((search->blanks >> square_idx) & 1U) == 0) {
+    square_idx++;
+  }
+  if (square_idx == search->num_squares) {
+    search_orders(search, 0);
+    return;
+  }
+  const WordsmogSquare *square = &search->squares[square_idx];
+  const WordsmogTiles *tiles = search->tiles;
+  WordsmogArrangement *arrangement = &search->arrangement;
+  for (uint64_t letters = square->cross_set & tiles->blank_letters;
+       letters != 0; letters &= letters - 1) {
+    const int ml = lowest_bit(letters);
+    if (letters_left[ml] == 0) {
+      continue;
+    }
+    const Equity score = tiles->blank_score * square->coefficient;
+    const Equity adjustment =
+        is_vowel(tiles, (MachineLetter)ml) ? square->vowel_adjustment : 0;
+    letters_left[ml]--;
+    arrangement->tiles[square_idx] =
+        get_blanked_machine_letter((MachineLetter)ml);
+    arrangement->score += score;
+    arrangement->adjustment += adjustment;
+    search_blank_letters(search, square_idx + 1, letters_left);
+    arrangement->score -= score;
+    arrangement->adjustment -= adjustment;
+    letters_left[ml]++;
+  }
+}
+
+void wordsmog_visit_arrangements(const WordsmogSquare *squares, int num_squares,
+                                 const WordsmogTiles *tiles, Equity min_score,
+                                 wordsmog_visit_t visit, void *context) {
+  OrderSearch search = {.squares = squares,
+                        .num_squares = num_squares,
+                        .tiles = tiles,
+                        .min_score = min_score,
+                        .visit = visit,
+                        .context = context};
+  memcpy(search.counts, tiles->counts, sizeof(search.counts));
+  uint8_t letters_left[MACHINE_LETTER_MAX_VALUE] = {0};
+  for (uint32_t blanks = 0; blanks < (1U << num_squares); blanks++) {
+    if (bit_count(blanks) != tiles->num_blanks) {
+      continue;
+    }
+    search.blanks = blanks;
+    if (tiles->num_blanks <= 1) {
+      // Any of the letters does.
+      memset(letters_left, 1, sizeof(letters_left));
+      search_blank_letters(&search, 0, letters_left);
+      continue;
+    }
+    for (int set_idx = 0; set_idx < tiles->num_blank_sets; set_idx++) {
+      const WordsmogBlankSet *set = &tiles->blank_sets[set_idx];
+      memset(letters_left, 0, sizeof(letters_left));
+      for (int blank_idx = 0; blank_idx < tiles->num_blanks; blank_idx++) {
+        letters_left[set->letters[blank_idx]]++;
+      }
+      search_blank_letters(&search, 0, letters_left);
+    }
+  }
 }
 
 #endif // MAGPIE_BIG

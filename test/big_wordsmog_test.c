@@ -940,20 +940,23 @@ static char *write_game_record(const char *gcg, char **path) {
   return dir;
 }
 
-// Without a wordmap only a lexicon of alphagrams has WordSmog's words.
-static void test_lexicon_without_wordmap(void) {
+// Without a wordmap only a lexicon of alphagrams has the words of WordSmog, or
+// of another variant with its words.
+static void test_lexicon_without_wordmap(const char *variant_name) {
   Config *config = config_create_or_die("set -lex CSW21 -wmp false");
   const error_code_t refusal = ERROR_STATUS_CONFIG_LOAD_WORDSMOG_WITHOUT_WORDS;
-  assert_config_exec_status(config, "set -var wordsmog", refusal);
+  char *set_variant = get_formatted_string("set -var %s", variant_name);
+  assert_config_exec_status(config, set_variant, refusal);
   // No later command gets round it.
   assert_config_exec_status(config, "autoplay games 1", refusal);
   assert_config_exec_status(config, "set -w1 true", refusal);
   assert_config_exec_status(config, "set -wmp true", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "set -w2 false", refusal);
   assert_config_exec_status(config, "set -var classic", ERROR_STATUS_SUCCESS);
-  assert_config_exec_status(config,
-                            "set -lex CSW21_alpha -wmp false -var wordsmog",
+  assert_config_exec_status(config, "set -lex CSW21_alpha -wmp false",
                             ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, set_variant, ERROR_STATUS_SUCCESS);
+  free(set_variant);
   assert_config_exec_status(config, "set -lex CSW21", refusal);
   assert_config_exec_status(config, "set -lex CSW21 -wmp true",
                             ERROR_STATUS_SUCCESS);
@@ -964,7 +967,7 @@ static void test_lexicon_without_wordmap(void) {
   char *gcg = get_formatted_string(
       "#character-encoding UTF-8\n#lexicon CSW21\n#game-type %s\n"
       "#player1 A A\n#player2 B B\n>A: ELNRTUU 8H TNU +6 6\n",
-      GAME_VARIANT_WORDSMOG_NAME);
+      variant_name);
   char *path;
   char *dir = write_game_record(gcg, &path);
   char *command = get_formatted_string("load %s", path);
@@ -984,7 +987,8 @@ static void test_lexicon_without_wordmap(void) {
   assert_config_exec_status(config, "new", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "set -wmp true", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, command, ERROR_STATUS_SUCCESS);
-  assert(game_get_variant(config_get_game(config)) == GAME_VARIANT_WORDSMOG);
+  assert(game_get_variant(config_get_game(config)) ==
+         get_game_variant_type_from_name(variant_name));
   free(command);
   test_platform_remove_directory_tree(dir);
   free(dir);
@@ -1240,7 +1244,8 @@ void test_big_wordsmog(void) {
     test_switch_from_classic();
     test_alphagram_lexicon();
     test_entered_plays();
-    test_lexicon_without_wordmap();
+    test_lexicon_without_wordmap(GAME_VARIANT_WORDSMOG_NAME);
+    test_lexicon_without_wordmap(GAME_VARIANT_LONIFY_NAME);
     test_commands_without_wordmap();
     test_saved_settings_without_wordmap();
     test_classic_record_prepares_pat();

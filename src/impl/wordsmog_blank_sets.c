@@ -4,6 +4,9 @@
 #include "../def/letter_distribution_defs.h"
 #include "../ent/big_wmp.h"
 #include "../ent/bit_rack.h"
+#include "../ent/kwg.h"
+#include "../ent/kwg_alpha.h"
+#include "../ent/rack.h"
 #include "../ent/wmp.h"
 #include "../util/io_util.h"
 #include "wordsmog_arrangement.h"
@@ -89,6 +92,74 @@ bool wordsmog_blank_sets_find(WordsmogBlankSets *blank_sets, const WMP *wmp,
     assert(num_blanks == tiles->num_blanks);
   }
   wordsmog_tiles_set_blank_sets(tiles, blank_sets->sets, num_classes);
+  return true;
+}
+
+// A search of a word graph for the sets of letters that complete a rack.
+typedef struct GraphSearch {
+  WordsmogBlankSets *blank_sets;
+  const KWG *kwg;
+  // The word's letters, with those of the blanks before the next.
+  Rack rack;
+  int num_blanks;
+  WordsmogBlankSet set;
+  int num_sets;
+} GraphSearch;
+
+// Adds the sets whose letters from blank_idx on are first_ml or later ones, in
+// ascending order.
+static void find_sets_in_graph(GraphSearch *search, int blank_idx,
+                               int first_ml) {
+  if (blank_idx < search->num_blanks - 1) {
+    for (int ml = first_ml; ml < rack_get_dist_size(&search->rack); ml++) {
+      rack_add_letter(&search->rack, (MachineLetter)ml);
+      search->set.letters[blank_idx] = (MachineLetter)ml;
+      find_sets_in_graph(search, blank_idx + 1, ml);
+      rack_take_letter(&search->rack, (MachineLetter)ml);
+    }
+    return;
+  }
+  const uint64_t completing =
+      kwg_compute_alpha_cross_set(search->kwg, &search->rack);
+  WordsmogBlankSets *blank_sets = search->blank_sets;
+  for (int ml = first_ml; ml < rack_get_dist_size(&search->rack); ml++) {
+    if (((completing >> ml) & 1U) == 0) {
+      continue;
+    }
+    if (search->num_sets == blank_sets->sets_capacity) {
+      blank_sets->sets_capacity = blank_sets->sets_capacity == 0
+                                      ? WORDSMOG_BLANK_SETS_INITIAL_CAPACITY
+                                      : 2 * blank_sets->sets_capacity;
+      blank_sets->sets =
+          realloc_or_die(blank_sets->sets, (size_t)blank_sets->sets_capacity *
+                                               sizeof(WordsmogBlankSet));
+    }
+    search->set.letters[blank_idx] = (MachineLetter)ml;
+    blank_sets->sets[search->num_sets++] = search->set;
+  }
+}
+
+bool wordsmog_blank_sets_find_in_graph(WordsmogBlankSets *blank_sets,
+                                       const KWG *kwg, int ld_size,
+                                       const BitRack *main_word,
+                                       WordsmogTiles *tiles) {
+  GraphSearch search = {
+      .blank_sets = blank_sets, .kwg = kwg, .num_blanks = tiles->num_blanks};
+  rack_set_dist_size_and_reset(&search.rack, ld_size);
+  for (int ml = 1; ml < ld_size; ml++) {
+    rack_add_letters(&search.rack, (MachineLetter)ml,
+                     bit_rack_get_letter(main_word, (MachineLetter)ml));
+  }
+  if (tiles->num_blanks == 1) {
+    tiles->blank_letters =
+        kwg_compute_alpha_cross_set(kwg, &search.rack) & ~(uint64_t)1;
+    return tiles->blank_letters != 0;
+  }
+  find_sets_in_graph(&search, 0, 1);
+  if (search.num_sets == 0) {
+    return false;
+  }
+  wordsmog_tiles_set_blank_sets(tiles, blank_sets->sets, search.num_sets);
   return true;
 }
 

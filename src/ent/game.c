@@ -40,6 +40,11 @@ typedef struct MinimalGameBackup {
   int starting_player_index;
   int consecutive_scoreless_turns;
   game_end_reason_t game_end_reason;
+#ifdef MAGPIE_BIG
+  // The known tiles of each player's rack, which the moves of an If Only game
+  // change. Only kept for such a game.
+  Rack known_racks[2];
+#endif
 } MinimalGameBackup;
 
 // The Game struct does not own the
@@ -982,6 +987,14 @@ void game_backup(Game *game) {
   state->p0score = player_get_score(player0);
   rack_copy(state->p1rack, player_get_rack(player1));
   state->p1score = player_get_score(player1);
+#ifdef MAGPIE_BIG
+  if (game_is_if_only(game)) {
+    for (int player_index = 0; player_index < 2; player_index++) {
+      state->known_racks[player_index] =
+          *player_get_known_rack_from_phonies(game->players[player_index]);
+    }
+  }
+#endif
 }
 
 void game_unplay_last_move(Game *game) {
@@ -1012,6 +1025,14 @@ void game_unplay_last_move(Game *game) {
   player_set_score(player1, state->p1score);
   rack_copy(player_get_rack(player0), state->p0rack);
   rack_copy(player_get_rack(player1), state->p1rack);
+#ifdef MAGPIE_BIG
+  if (game_is_if_only(game)) {
+    for (int player_index = 0; player_index < 2; player_index++) {
+      rack_copy(player_get_known_rack_from_phonies(game->players[player_index]),
+                &state->known_racks[player_index]);
+    }
+  }
+#endif
   bag_copy(game->bag, state->bag);
   if (state->board_recorded) {
     const MoveUndo *undo = game->rollout_board_undo;

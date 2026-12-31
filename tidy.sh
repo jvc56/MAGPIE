@@ -18,7 +18,7 @@ EXCLUDED_FILES="linenoise.c cjson.c sha256.c"
 # Files that are empty, or nearly, but in a big build (BIG=1), and would not use
 # their includes. With "big" as the second argument, lint these and the other
 # files with code of its own, as a big build compiles them.
-BIG_ONLY_FILES="big_wmp_adapter.c big_wmp_filter_view.c big_wmp_maker_adapter.c big_blank_words.c big_left_out_tests.c big_build_test.c if_only_notation.c if_only_play.c if_only_string.c if_only_rules_test.c if_only_test.c movegen_wordsmog.c wordsmog_arrangement.c wordsmog_blank_sets.c big_wordsmog_test.c big_wordsmog_oracle_test.c"
+BIG_ONLY_FILES="big_wmp_adapter.c big_wmp_filter_view.c big_wmp_maker_adapter.c big_blank_words.c big_left_out_tests.c big_build_test.c if_only_notation.c if_only_play.c if_only_string.c if_only_oracle_test.c if_only_rules_test.c if_only_test.c movegen_if_only.c movegen_wordsmog.c wordsmog_arrangement.c wordsmog_blank_sets.c big_wordsmog_test.c big_wordsmog_oracle_test.c"
 if [ "$TIDY_PLATFORM" != "big" ]; then
     EXCLUDED_FILES="$EXCLUDED_FILES $BIG_ONLY_FILES"
 fi
@@ -51,7 +51,7 @@ if [ "$TIDY_PLATFORM" = "big" ]; then
     # is also most of what uses the big wordmap. Files that a big build leaves out
     # are all but empty in it.
     SEARCH_DIRECTORIES="test/big_build_test.c test/big_left_out_tests.c test/big_wordsmog_test.c test/big_wordsmog_oracle_test.c test/engine_dispatch_test.c
-        test/if_only_rules_test.c test/if_only_test.c
+        test/if_only_oracle_test.c test/if_only_rules_test.c test/if_only_test.c
         $(grep -rlE --include='*.c' 'MAGPIE_BIG|if_only' src | xargs grep -L 'Left out of a big build' | tr '\n' ' ')"
     C_COMPILER_FLAGS="$C_COMPILER_FLAGS -DMAGPIE_BIG"
 fi

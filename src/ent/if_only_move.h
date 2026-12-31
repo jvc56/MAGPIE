@@ -73,4 +73,19 @@ static inline int if_only_move_compare(IfOnlyMove first, IfOnlyMove second) {
   return -1;
 }
 
+// Mixes a flip, which stands for flipped_letter, and a swap into key. The
+// result is not 0.
+static inline uint64_t if_only_move_hash(IfOnlyMove if_only,
+                                         MachineLetter flipped_letter,
+                                         uint64_t key) {
+  key ^= (uint64_t)if_only.swap_taken_tile |
+         (uint64_t)if_only.swap_given_tile << 8 |
+         (uint64_t)if_only.swap_row << 16 | (uint64_t)if_only.swap_col << 24 |
+         (uint64_t)if_only.flipped_index << 32 |
+         (uint64_t)if_only.flipped_tile << 40 | (uint64_t)flipped_letter << 48;
+  key = (key ^ (key >> 30)) * UINT64_C(0xBF58476D1CE4E5B9);
+  key = (key ^ (key >> 27)) * UINT64_C(0x94D049BB133111EB);
+  return (key ^ (key >> 31)) | 1;
+}
+
 #endif

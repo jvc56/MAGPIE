@@ -230,6 +230,4 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args);
 
 void gen_look_up_leaves_and_record_exchanges(MoveGen *gen);
 
-void gen_shadow(MoveGen *gen);
-
 #endif

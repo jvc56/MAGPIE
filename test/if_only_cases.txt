@@ -1793,7 +1793,8 @@ end
 #    swap. On this branch the CLI takes the penalty rack from the last pass
 #    line, which holds the rack before the swap, so this needs care.
 # 23. commit with a swap and a move number ('commit @J8 1'): not covered.
-#    MAGPIE does not generate swaps, so it could be an error; no case.
+#    A move that MAGPIE lists has its swap, so the number alone is enough;
+#    no case.
 # 24. cnote takes the same moves as commit; read as accepting the swap
 #    prefix too. No case.
 # 25. An exchange of a known count of unknown tiles after a swap in a GCG

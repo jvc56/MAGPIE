@@ -24,7 +24,7 @@
 #include "../ent/bonus_square.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
-#include "../ent/if_only_move.h"
+#include "../ent/if_only_board.h"
 #include "../ent/klv.h"
 #include "../ent/kwg.h"
 #include "../ent/kwg_alpha.h"
@@ -44,6 +44,7 @@
 #include "../ent/wmp.h"
 #include "../util/io_util.h"
 #include "move_gen_base.h"
+#include "movegen_if_only.h"
 #include "movegen_woadwage.h"
 #include "movegen_wordsmog.h"
 #include "wmp_move_gen.h"
@@ -105,6 +106,7 @@ void generator_destroy(MoveGen *gen) {
   }
   wmp_blank_word_cache_destroy(&gen->blank_word_cache);
   wordsmog_gen_destroy(gen);
+  if_only_gen_destroy(gen);
   free(gen);
 }
 
@@ -682,6 +684,7 @@ update_best_move_or_insert_into_movelist_wmp(MoveGen *gen, int start_col,
     }
     Move *move = move_list_get_spare_move(gen->move_list);
     set_play_for_record_wmp(gen, move, start_col, score);
+    gen_set_move_if_only(gen, move);
     if (has_precomputed_equity) {
       // precomputed_equity is score plus leave only (see
       // get_wmp_equity_without_move); the defense term still has to be
@@ -717,6 +720,7 @@ update_best_move_or_insert_into_movelist_wmp(MoveGen *gen, int start_col,
     }
     Move *current_move = gen_get_current_move(gen);
     set_play_for_record_wmp(gen, current_move, start_col, score);
+    gen_set_move_if_only(gen, current_move);
     if (gen->move_sort_type == MOVE_SORT_EQUITY && gen_pat_is_active(gen) &&
         !gen->stop_on_threshold) {
       // See the lazy defense-term comment on gen_pat_is_active.
@@ -780,53 +784,19 @@ update_best_move_or_insert_into_movelist_wmp(MoveGen *gen, int start_col,
   }
 }
 
-// The score of the word in playthrough_marked played at start_col.
-static inline __attribute__((always_inline)) Equity
-wmp_play_score(const MoveGen *gen, int start_col) {
-  const WMPMoveGen *wgen = &gen->wmp_move_gen;
-  const Equity bingo_bonus =
-      gen->max_tiles_to_play == RACK_SIZE ? gen->bingo_bonus : 0;
-  Equity played_score_total = 0;
-  Equity playthrough_score_total = 0;
-  // from already played letters hooked
-  Equity hooked_cross_total = 0;
-  // from newly played tiles counting both ways due to crossing
-  Equity played_cross_total = 0;
-  int word_multiplier = 1;
-  for (int letter_idx = 0; letter_idx < wgen->word_length; letter_idx++) {
-    const int board_col = letter_idx + start_col;
-    MachineLetter ml = gen->playthrough_marked[letter_idx];
-    if (ml != PLAYED_THROUGH_MARKER) {
-      const Equity tile_score = gen->tile_scores[ml];
-      const BonusSquare bonus_square =
-          gen_cache_get_bonus_square(gen, board_col);
-      const int this_word_multiplier =
-          bonus_square_get_word_multiplier(bonus_square);
-      const Equity hooked_cross_score =
-          gen_cache_get_cross_score(gen, board_col) * this_word_multiplier;
-      hooked_cross_total += hooked_cross_score;
-      const int is_cross_word =
-          gen_cache_get_is_cross_word(gen, board_col) ? 1 : 0;
-      const int letter_multiplier =
-          bonus_square_get_letter_multiplier(bonus_square);
-      played_cross_total +=
-          is_cross_word * tile_score * this_word_multiplier * letter_multiplier;
-      played_score_total += tile_score * letter_multiplier;
-      word_multiplier *= this_word_multiplier;
-    } else {
-      ml = gen_cache_get_letter(gen, board_col);
-      playthrough_score_total += gen->tile_scores[ml];
-    }
-  }
-  return (played_score_total + playthrough_score_total) * word_multiplier +
-         hooked_cross_total + played_cross_total + bingo_bonus;
-}
-
 void record_wmp_play(MoveGen *gen, int start_col, Equity leave_value) {
   const Equity score = wmp_play_score(gen, start_col);
   update_best_move_or_insert_into_movelist_wmp(gen, start_col, score,
                                                leave_value);
 }
+
+#ifdef MAGPIE_BIG
+void record_wmp_play_with_score(MoveGen *gen, int start_col, Equity score,
+                                Equity leave_value) {
+  update_best_move_or_insert_into_movelist_wmp(gen, start_col, score,
+                                               leave_value);
+}
+#endif
 
 void get_blank_possibilities(const MoveGen *gen,
                              const BitRack *nonplaythrough_tiles,
@@ -901,90 +871,6 @@ void record_wmp_plays_for_word(MoveGen *gen, int subrack_idx, int start_col,
     record_wmp_plays_for_word(gen, subrack_idx, start_col, blanks_so_far + 1,
                               pos + 1);
     gen->playthrough_marked[pos] = ml;
-  }
-}
-
-// The bits of the columns from leftmost to rightmost.
-static inline uint32_t wordmap_gen_col_range(int leftmost_col,
-                                             int rightmost_col) {
-  return (((uint32_t)2 << rightmost_col) - 1U) &
-         ~(((uint32_t)1 << leftmost_col) - 1U);
-}
-
-// For each letter, the board columns of this anchor's words where the letter
-// may go: the column of a tile it matches, or an empty square whose cross set
-// holds it. Bit col of letter_cols[ml] is set when ml fits at col.
-//
-// Most squares away from the tiles allow every letter, so the columns that do
-// are found first and given to every letter at once; only the restricted
-// columns are walked letter by letter.
-static inline void wordmap_gen_load_letter_cols(
-    const MoveGen *gen, int leftmost_start_col, int rightmost_start_col,
-    int word_length, uint32_t playthrough_positions, uint32_t *letter_cols) {
-  const int last_col = rightmost_start_col + word_length - 1;
-  assert(last_col < BOARD_DIM);
-  const uint64_t letter_universe =
-      (((uint64_t)1 << ld_get_size(&gen->ld)) - 1) & ~(uint64_t)1;
-  uint64_t col_letters[BOARD_DIM];
-  uint32_t open_cols = 0;
-  for (int col = leftmost_start_col; col <= last_col; col++) {
-    const uint64_t board_letter_mask = (uint64_t)1
-                                       << (get_unblanked_machine_letter(
-                                               gen_cache_get_letter(gen, col)) &
-                                           (MachineLetter)63);
-    const uint64_t letters = (((playthrough_positions >> col) & 1U) != 0
-                                  ? board_letter_mask
-                                  : gen_cache_get_cross_set(gen, col)) &
-                             letter_universe;
-    col_letters[col] = letters;
-    open_cols |= (uint32_t)(letters == letter_universe) << col;
-  }
-  uint32_t restricted_cols =
-      wordmap_gen_col_range(leftmost_start_col, last_col) & ~open_cols;
-  for (int ml = 0; ml < BIT_RACK_MAX_ALPHABET_SIZE; ml++) {
-    letter_cols[ml] = open_cols;
-  }
-  while (restricted_cols != 0) {
-    const int col = lowest_set_bit_index(restricted_cols);
-    restricted_cols &= restricted_cols - 1;
-    uint64_t letters = col_letters[col];
-    while (letters != 0) {
-      letter_cols[wmp_move_gen_get_lowest_set_bit(letters)] |= 1U << col;
-      letters &= letters - 1;
-    }
-  }
-}
-
-// The start columns, out of those in start_cols, where the word fits the
-// board: its letters match the tiles it plays through and are in the cross
-// sets of the squares it fills. Bit start_col of the result is set when it
-// fits there.
-//
-// Every start column is tested at once and every letter is tested, with no
-// branch on the board. Most words fit nowhere, and loops over the start
-// columns and letters that left at the first letter that did not fit
-// mispredicted their exits for nearly every word; the one branch on this
-// result is almost always not taken.
-static inline __attribute__((always_inline)) uint32_t wordmap_gen_word_fit_cols(
-    const uint32_t *letter_cols, const MachineLetter *word, int word_length,
-    uint32_t start_cols) {
-  for (int letter_idx = 0; letter_idx < word_length; letter_idx++) {
-    start_cols &= letter_cols[word[letter_idx]] >> letter_idx;
-  }
-  return start_cols;
-}
-
-// Writes a word that fits at start_col into playthrough_marked, with the
-// marker in place of each tile played through.
-static inline void wordmap_gen_mark_word(MoveGen *gen,
-                                         const MachineLetter *word,
-                                         int word_length, int start_col,
-                                         uint32_t playthrough_positions) {
-  for (int letter_idx = 0; letter_idx < word_length; letter_idx++) {
-    const bool is_playthrough =
-        ((playthrough_positions >> (start_col + letter_idx)) & 1U) != 0;
-    gen->playthrough_marked[letter_idx] =
-        is_playthrough ? PLAYED_THROUGH_MARKER : word[letter_idx];
   }
 }
 
@@ -1890,6 +1776,12 @@ static __attribute__((noinline)) void shadow_record_recursive(MoveGen *gen) {
 }
 
 static inline void shadow_record(MoveGen *gen) {
+#ifdef MAGPIE_BIG
+  if (gen->if_only.is_flip_pass) {
+    if_only_shadow_record(gen);
+    return;
+  }
+#endif
   if (wmp_move_gen_is_active(&gen->wmp_move_gen)) {
     shadow_record_wmp(gen);
   } else {
@@ -2848,7 +2740,7 @@ void shadow_play_for_anchor(MoveGen *gen, int col) {
   gen->highest_shadow_equity = 0;
 
   // Set the number of letters
-  gen->number_of_letters_on_rack = rack_get_total_letters(&gen->player_rack);
+  gen->number_of_letters_on_rack = gen_get_most_tiles_to_play(gen);
 
   // Set the current anchor column
   gen->current_anchor_col = col;
@@ -3102,6 +2994,27 @@ static inline void gen_set_best_small_ranking(MoveGen *gen,
   gen->best_small_bound_bonuses[rack_tiles] += gen->best_small_out_bonus;
 }
 
+// Mixes the tiles under If Only's fake blanks into key. Which tiles are unseen
+// depends on them, and the letters on the board do not show them.
+static uint64_t gen_mix_tiles_under_fake_blanks(const MoveGen *gen,
+                                                uint64_t key) {
+  for (int row = 0; row < BOARD_DIM; row++) {
+    const Square *lane_squares =
+        board_get_row_cache(gen->board_lanes, row, BOARD_HORIZONTAL_DIRECTION);
+    for (int col = 0; col < BOARD_DIM; col++) {
+      const MachineLetter tile =
+          square_get_tile_under_fake_blank(&lane_squares[col]);
+      if (tile != 0) {
+        const int square_idx = row * BOARD_DIM + col;
+        key =
+            (key ^ (((uint64_t)square_idx << 8) | tile)) * LANE_HASH_MULTIPLIER;
+        key ^= key >> 32;
+      }
+    }
+  }
+  return key;
+}
+
 // Points gen->pat_ctx at the board's context in board_cache, loading it
 // when the cache does not hold it (see pat_board_cache.h). Board-only PAT
 // gives the load no rack and sets no utility correction, so the context
@@ -3129,6 +3042,9 @@ static void gen_load_board_only_pat(MoveGen *gen, PATBoardCache *board_cache,
       key = (key ^ packed) * LANE_HASH_MULTIPLIER;
       key ^= key >> 32;
     }
+  }
+  if (gen_is_if_only(gen)) {
+    key = gen_mix_tiles_under_fake_blanks(gen, key);
   }
   // Zero marks an empty slot. Keep all low bits for indexing.
   if (key == 0) {
@@ -3276,7 +3192,9 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
   gen->board_number_of_tiles_played = board_get_tiles_played(gen->board);
   rack_copy(&gen->opponent_rack, player_get_rack(opponent));
   rack_copy(&gen->player_rack, player_get_rack(player));
-  move_list_set_rack(move_list, &gen->player_rack);
+  if (!gen_keeps_plays(gen)) {
+    move_list_set_rack(move_list, &gen->player_rack);
+  }
   rack_set_dist_size(&gen->leave, ld_get_size(&gen->ld));
   const WMP *previous_wmp = gen->wmp_move_gen.wmp;
   // Decide up front whether WMP will be active. It is disabled for
@@ -3347,15 +3265,17 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
       log_fatal("MOVE_RECORD_BEST_SMALL only supports MOVE_SORT_SCORE");
     }
     small_move_list_reset(gen->move_list);
-  } else {
+  } else if (!gen_keeps_plays(gen)) {
     move_list_reset(gen->move_list);
   }
 
-  // Reset the best and current moves
-  gen->best_move_index = 0;
-  move_set_equity(gen_get_best_move(gen), EQUITY_INITIAL_VALUE);
-  gen->best_move_equity_or_score = EQUITY_INITIAL_VALUE;
-  gen->cutoff_equity_or_score = EQUITY_INITIAL_VALUE;
+  if (!gen_keeps_plays(gen)) {
+    // Reset the best and current moves
+    gen->best_move_index = 0;
+    move_set_equity(gen_get_best_move(gen), EQUITY_INITIAL_VALUE);
+    gen->best_move_equity_or_score = EQUITY_INITIAL_VALUE;
+    gen->cutoff_equity_or_score = EQUITY_INITIAL_VALUE;
+  }
 
   uint64_t rack_cross_set = 0;
   for (int ml = 0; ml < ld_get_size(&gen->ld); ml++) {
@@ -3372,6 +3292,9 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
   board_load_number_of_row_anchors_cache(gen->board,
                                          gen->row_number_of_anchors_cache);
   gen->board_lanes = board_get_readonly_lanes(gen->board, gen->cross_index);
+
+  // The PAT load below asks.
+  gen_set_is_if_only(gen, game);
 
   // opening_move_word/letter_penalties is read only by gen_get_static_equity
   // (the equity-recording paths). The endgame's small-record movegen types
@@ -3425,7 +3348,6 @@ void gen_load_position(MoveGen *gen, const MoveGenArgs *args) {
   }
 
   gen->is_wordsmog = game_variant_is_wordsmog(game_get_variant(game));
-  gen_set_is_if_only(gen, game);
   if (gen_is_if_only(gen) &&
       (gen_uses_unordered_moves(gen) ||
        move_record_type_is_best_small(gen->move_record_type))) {
@@ -3665,8 +3587,7 @@ static void gen_set_shadow_equities(MoveGen *gen) {
   if (gen->move_sort_type != MOVE_SORT_EQUITY) {
     return;
   }
-  const int number_of_letters_on_rack =
-      rack_get_total_letters(&gen->player_rack);
+  const int number_of_letters_on_rack = gen_get_most_tiles_to_play(gen);
   for (int tiles_played = 0; tiles_played <= number_of_letters_on_rack;
        tiles_played++) {
     gen->shadow_equity_by_tiles_played[tiles_played] =
@@ -4301,19 +4222,10 @@ gen_record_scoring_plays(MoveGen *gen) {
   gen_record_scoring_plays_eager(gen);
 }
 
-// Has the notation of an If Only game's placements say that their blanks are
-// real ones, as the generated ones are.
-static void gen_name_blanks(const MoveGen *gen) {
-  const int num_moves = move_list_get_count(gen->move_list);
-  for (int move_idx = 0; move_idx < num_moves; move_idx++) {
-    Move *move = move_list_get_move(gen->move_list, move_idx);
-    if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
-      move_set_if_only(move, (IfOnlyMove){.names_blanks = true});
-    }
-  }
-}
-
 void gen_record_pass(MoveGen *gen) {
+  if (gen_puts_off_pass(gen)) {
+    return;
+  }
   switch (gen->move_record_type) {
   case MOVE_RECORD_ALL:
     move_list_set_spare_move_as_pass(gen->move_list);
@@ -4347,9 +4259,6 @@ void gen_record_pass(MoveGen *gen) {
     }
     // Otherwise small_moves[0] already holds the best scoring play.
     break;
-  }
-  if (gen_is_if_only(gen)) {
-    gen_name_blanks(gen);
   }
 }
 
@@ -5031,9 +4940,10 @@ static void gen_set_shifted_subracks(MoveGen *gen, bool cache_hit) {
   }
 }
 
-void generate_moves(const MoveGenArgs *args) {
-  MoveGen *gen = get_movegen();
-  gen_count_movegen(gen);
+// Generates the moves of args->game's position as it is: all of them but for
+// the flips and swaps of If Only.
+static inline __attribute__((always_inline)) void
+generate_moves_in_position(MoveGen *gen, const MoveGenArgs *args) {
   gen_load_position(gen, args);
   if (gen_uses_unordered_moves(gen)) {
     if (gen->move_record_type == MOVE_RECORD_TILES_PLAYED) {
@@ -5219,4 +5129,59 @@ void generate_moves(const MoveGenArgs *args) {
     }
   }
   gen_record_pass(gen);
+}
+
+#ifdef MAGPIE_BIG
+// Generates the moves of an If Only game: those of the position as it is, those
+// with a flip, and then both for the position after each swap there is. They
+// all go into the one list or best move, and share its cutoff.
+static __attribute__((noinline)) void
+generate_if_only_moves(MoveGen *gen, const MoveGenArgs *args) {
+  if_only_gen_start(gen);
+  generate_moves_in_position(gen, args);
+  if_only_record_flips(gen);
+  // What the caller knows of the position's lanes and leaves is of the board
+  // and the rack before a swap.
+  MoveGenArgs swap_args = *args;
+  swap_args.best_move_carry = NULL;
+  swap_args.skip_lanes = 0;
+  swap_args.skip_anchor_cols = NULL;
+  swap_args.anchor_equity_caps = NULL;
+  swap_args.rack_shift = NULL;
+  IfOnlySwapSearch search = {0};
+  while (!gen->threshold_exceeded && if_only_find_swap(args->game, &search)) {
+    swap_args.game = if_only_gen_make_swap(gen, args->game, &search);
+    // No anchor below the cutoff is worth heaping.
+    swap_args.anchor_equity_cutoff = if_only_get_anchor_cutoff(gen);
+    swap_args.has_anchor_equity_cutoff = true;
+    generate_moves_in_position(gen, &swap_args);
+    if (gen->move_record_type == MOVE_RECORD_ALL) {
+      if_only_record_swap_pass(gen, &search);
+    }
+    if_only_record_flips(gen);
+  }
+  const bool only_passes =
+      gen->move_record_type == MOVE_RECORD_WITHIN_X_EQUITY_OF_BEST &&
+      gen->best_move_equity_or_score == EQUITY_INITIAL_VALUE;
+  if_only_gen_finish(gen);
+  gen_record_pass(gen);
+  if (only_passes) {
+    search = (IfOnlySwapSearch){0};
+    while (if_only_find_swap(args->game, &search)) {
+      if_only_record_swap_pass(gen, &search);
+    }
+  }
+}
+#endif
+
+void generate_moves(const MoveGenArgs *args) {
+  MoveGen *gen = get_movegen();
+  gen_count_movegen(gen);
+#ifdef MAGPIE_BIG
+  if (game_is_if_only(args->game)) {
+    generate_if_only_moves(gen, args);
+    return;
+  }
+#endif
+  generate_moves_in_position(gen, args);
 }

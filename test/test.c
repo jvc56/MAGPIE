@@ -59,6 +59,7 @@
 #include "gzip_reader_test.h"
 #include "heat_map_test.h"
 #include "history_replay_test.h"
+#include "if_only_oracle_test.h"
 #include "if_only_rules_test.h"
 #include "if_only_test.h"
 #include "infer_bench_test.h"
@@ -254,6 +255,7 @@ static TestEntry test_table[] = {
     {"wordmapmovegen", test_wordmap_movegen},
     {"ifonly", test_if_only},
     {"ifonlyrules", test_if_only_rules},
+    {"ifonlyoracle", test_if_only_oracle},
     {"wmpmaker", test_wmp_maker},
     {"wmg", test_wmp_move_gen},
     {"winpct", test_win_pct},
@@ -382,6 +384,8 @@ static TestEntry on_demand_test_table[] = {
     {"passpegoracle", test_pass_peg_oracle_eval_move},
     {"bigwordsmogoraclealpha", test_big_wordsmog_oracle_alpha},
     {"bigwordsmogoraclelong", test_big_wordsmog_oracle_long},
+    {"ifonlyoracleself", test_if_only_oracle_self},
+    {"ifonlyoraclelong", test_if_only_oracle_long},
     {NULL, NULL} // Sentinel value to mark end of array
 };
 
@@ -438,6 +442,10 @@ void run_test(const char *subtest) {
     test_big_wordsmog_oracle_spec(subtest + strlen("bigwordsmogoracle:"));
     return;
   }
+  if (has_prefix("ifonlyoracle:", subtest)) {
+    test_if_only_oracle_spec(subtest + strlen("ifonlyoracle:"));
+    return;
+  }
   if (has_prefix("bigwmpbench:", subtest)) {
     test_big_wmp_bench(subtest + strlen("bigwmpbench:"));
     return;
@@ -458,6 +466,7 @@ void run_all_super(void) {
   test_wordmap_movegen();
   test_if_only();
   test_if_only_rules();
+  test_if_only_oracle();
   test_board_layout_super();
   test_pat_rollout_default_classes();
   test_browser_game();

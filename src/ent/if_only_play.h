@@ -2,12 +2,15 @@
 #define IF_ONLY_PLAY_H
 
 #include "../def/equity_defs.h"
+#include "../def/game_history_defs.h"
+#include "../def/letter_distribution_defs.h"
 #include "board.h"
 #include "equity.h"
 #include "game.h"
 #include "if_only_board.h"
 #include "if_only_move.h"
 #include "move.h"
+#include "player.h"
 #include "rack.h"
 #include <stdbool.h>
 
@@ -68,6 +71,41 @@ static inline void if_only_swap_on_known_rack(IfOnlyMove if_only,
     }
     rack_add_letter(known_rack, if_only.swap_taken_tile);
   }
+}
+
+// Brings the tiles of player_index's rack that are known up to date with a move
+// of theirs in an If Only game: the tile taken in a swap is known until they
+// play it, and an exchange hides what they keep. In other games the tiles known
+// from a phony are only compared with the rack they are read for.
+static inline void if_only_play_on_known_rack(const Move *move,
+                                              const Game *game,
+                                              int player_index) {
+#ifdef MAGPIE_BIG
+  if (!game_is_if_only(game)) {
+    return;
+  }
+  Rack *known_rack =
+      player_get_known_rack_from_phonies(game_get_player(game, player_index));
+  if_only_swap_on_known_rack(move_get_if_only(move), known_rack);
+  if (move_get_type(move) == GAME_EVENT_EXCHANGE) {
+    rack_reset(known_rack);
+  } else if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+             !rack_is_empty(known_rack)) {
+    for (int tile_idx = 0; tile_idx < move_get_tiles_length(move); tile_idx++) {
+      if (move_get_tile(move, tile_idx) == PLAYED_THROUGH_MARKER) {
+        continue;
+      }
+      const MachineLetter rack_tile = move_get_rack_tile(move, tile_idx);
+      if (rack_get_letter(known_rack, rack_tile) > 0) {
+        rack_take_letter(known_rack, rack_tile);
+      }
+    }
+  }
+#else
+  (void)move;
+  (void)game;
+  (void)player_index;
+#endif
 }
 
 // Turns the tiles that a move places or throws in into the ones that the rack

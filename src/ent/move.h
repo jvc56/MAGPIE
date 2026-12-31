@@ -604,14 +604,16 @@ static inline uint64_t move_get_similarity_key(const Move *m,
       }
     }
   }
-  // Moves with different swaps, or one with none, are never similar.
-  const IfOnlyMove if_only = move_get_if_only(m);
-  if (if_only_move_has_swap(if_only)) {
-    move_key_set_field(&key, &shift, 1, 1);
-    move_key_set_field(&key, &shift, if_only.swap_row, BITS_PER_BOARD_DIM);
-    move_key_set_field(&key, &shift, if_only.swap_col, BITS_PER_BOARD_DIM);
-  }
   move_key_set_field(&key, &shift, (uint64_t)m->score, 64 - shift);
+  const IfOnlyMove if_only = move_get_if_only(m);
+  if (if_only_move_has_flip(if_only) || if_only_move_has_swap(if_only)) {
+    // Moves with different flips or swaps are never similar: they leave other
+    // fake blanks on the board.
+    const MachineLetter flipped_letter =
+        if_only_move_has_flip(if_only) ? move_get_tile(m, if_only.flipped_index)
+                                       : 0;
+    key = if_only_move_hash(if_only, flipped_letter, key);
+  }
   return key;
 }
 

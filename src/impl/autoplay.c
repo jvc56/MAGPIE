@@ -1064,6 +1064,11 @@ const Move *game_runner_get_top_simming_move(AutoplayWorker *autoplay_worker,
                           : &autoplay_worker->args.p2_sim_args;
   sim_args->move_list = move_list;
   sim_args->game = game_runner->game;
+  if (game_is_if_only(game)) {
+    // The tiles the opponent took in swaps and still has.
+    sim_args->known_opp_rack = player_get_known_rack_from_phonies(
+        game_get_player(game, 1 - player_on_turn_index));
+  }
 
   const bool player_uses_inference = sim_args->use_inference;
   sim_args->use_inference =

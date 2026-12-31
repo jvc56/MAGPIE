@@ -7,6 +7,7 @@
 #include "../def/letter_distribution_defs.h"
 #include "../ent/board.h"
 #include "../ent/game.h"
+#include "../ent/if_only_move.h"
 #include "../ent/kwg.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
@@ -304,13 +305,15 @@ static void future_load(PlayFuture *future, const Game *game,
   }
 }
 
-// Whether both are passes, or exchanges of the same tiles, which are the same
-// play.
+// Whether both are passes, or exchanges of the same tiles, after the same If
+// Only swap or none, which are the same play.
 static bool plays_are_same_non_placement(const Move *play_1,
                                          const Move *play_2) {
   if (move_get_type(play_1) == GAME_EVENT_TILE_PLACEMENT_MOVE ||
       move_get_type(play_1) != move_get_type(play_2) ||
-      move_get_tiles_played(play_1) != move_get_tiles_played(play_2)) {
+      move_get_tiles_played(play_1) != move_get_tiles_played(play_2) ||
+      if_only_move_compare(move_get_if_only(play_1),
+                           move_get_if_only(play_2)) != -1) {
     return false;
   }
   int balance[MAX_ALPHABET_SIZE] = {0};

@@ -671,7 +671,6 @@ void simmer_worker_destroy(SimmerWorker *simmer_worker) {
 // Adds the tiles move places (a blank as a blank) to known_rack, as a phony
 // challenged off shows them: a letter already known is not counted twice.
 static void sim_reveal_played_tiles(const Move *move, Rack *known_rack) {
-  if_only_swap_on_known_rack(move_get_if_only(move), known_rack);
   Rack played;
   rack_set_dist_size_and_reset(&played, rack_get_dist_size(known_rack));
   const int tiles_length = move_get_tiles_length(move);
@@ -757,7 +756,8 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
   // A play challenged off is rolled out as a pass that shows its tiles to
   // the opponent: they join the player's known rack from phonies, which the
   // rollout's searches deal that player (see rlamc_rollout), until the
-  // rollout is undone. The game's backups restore scores, not known racks.
+  // rollout is undone. The game's backups restore scores, not known racks, but
+  // in If Only games, where playing the pass adds the tile of a swap to them.
   const bool challenged_off = simmed_play_get_challenged_off(simmed_play);
   Move challenged_pass;
   Rack known_before;

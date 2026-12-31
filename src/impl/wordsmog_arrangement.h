@@ -112,4 +112,23 @@ Equity wordsmog_cross_set_bound(const WordsmogSquare *squares, int num_squares,
 bool wordsmog_best_arrangement(const WordsmogSquare *squares, int num_squares,
                                WordsmogTiles *tiles, WordsmogArrangement *best);
 
+// Finds the best of the arrangements that score at least min_score, ranked the
+// same way, for tiles and squares whose best arrangement,
+// wordsmog_best_arrangement's, scores less. It can only be another one on the
+// opening move, where the vowel adjustments can make the best arrangement one
+// that scores less than another. It tries every order of the natural tiles.
+bool wordsmog_best_arrangement_scoring(const WordsmogSquare *squares,
+                                       int num_squares, WordsmogTiles *tiles,
+                                       Equity min_score,
+                                       WordsmogArrangement *best);
+
+typedef void (*wordsmog_visit_t)(void *context,
+                                 const WordsmogArrangement *arrangement);
+
+// Calls visit with each arrangement of tiles on the num_squares squares (as
+// many as there are tiles) that scores at least min_score.
+void wordsmog_visit_arrangements(const WordsmogSquare *squares, int num_squares,
+                                 const WordsmogTiles *tiles, Equity min_score,
+                                 wordsmog_visit_t visit, void *context);
+
 #endif
