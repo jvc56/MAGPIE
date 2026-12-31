@@ -831,16 +831,12 @@ static inline void wmp_move_gen_resolve_filter_miss(WMPMoveGen *wmp_move_gen,
   }
 }
 
-// Called once per candidate subrack from the hottest loop in wordmap_gen.
-// clang inlines it there while it has a single caller; a second caller
-// anywhere in that translation unit flips the cost model and turns the loop
-// into a call per subrack (measured: about -5% sim throughput). Pin it.
-static inline __attribute__((always_inline)) bool
-wmp_move_gen_get_subrack_words(WMPMoveGen *wmp_move_gen, int idx_for_size,
-                               bool lazy, WMPBlankWordCache *blank_cache) {
-  const int offset =
-      subracks_get_combination_offset(wmp_move_gen->tiles_to_play);
-  const int subrack_idx = offset + idx_for_size;
+// The candidate subrack at subrack_idx of nonplaythrough_infos, or of
+// playthrough_infos if the anchor plays through tiles, with its word entry
+// looked up if it was not yet. The entry is NULL if it has no words.
+static inline __attribute__((always_inline)) SubrackInfo *
+wmp_move_gen_look_up_subrack(WMPMoveGen *wmp_move_gen, int subrack_idx,
+                             bool lazy) {
   const bool is_playthrough =
       wmp_move_gen->word_length > wmp_move_gen->tiles_to_play;
   SubrackInfo *subrack_info =
@@ -857,6 +853,23 @@ wmp_move_gen_get_subrack_words(WMPMoveGen *wmp_move_gen, int idx_for_size,
           subrack_info->wmp_entry;
     }
   }
+  return subrack_info;
+}
+
+// Called once per candidate subrack from the hottest loop in wordmap_gen.
+// clang inlines it there while it has a single caller; a second caller
+// anywhere in that translation unit flips the cost model and turns the loop
+// into a call per subrack (measured: about -5% sim throughput). Pin it.
+static inline __attribute__((always_inline)) bool
+wmp_move_gen_get_subrack_words(WMPMoveGen *wmp_move_gen, int idx_for_size,
+                               bool lazy, WMPBlankWordCache *blank_cache) {
+  const int offset =
+      subracks_get_combination_offset(wmp_move_gen->tiles_to_play);
+  const int subrack_idx = offset + idx_for_size;
+  const bool is_playthrough =
+      wmp_move_gen->word_length > wmp_move_gen->tiles_to_play;
+  const SubrackInfo *subrack_info =
+      wmp_move_gen_look_up_subrack(wmp_move_gen, subrack_idx, lazy);
 
   if (subrack_info->wmp_entry == NULL) {
     return false;

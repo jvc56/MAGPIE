@@ -452,6 +452,14 @@ static void peg_fit_print_result(const PegFitArgs *args,
 }
 
 void peg_fit(const PegFitArgs *args, ErrorStack *error_stack) {
+  // cppcheck-suppress knownConditionTrueFalse
+  if (args->endgame_plies > 0 && !endgame_supports_variant(args->game)) {
+    error_stack_push(error_stack, ERROR_STATUS_ENDGAME_UNSUPPORTED_VARIANT,
+                     string_duplicate("this build of MAGPIE cannot solve "
+                                      "wordsmog endgames; fit with 0 endgame "
+                                      "plies"));
+    return;
+  }
   PegFitShared shared = {
       .args = args,
       .table = player_get_peg_adjust(game_get_player(args->game, 0)),

@@ -106,10 +106,11 @@ bool autoplay_solver_applies(const AutoplaySolverSettings *settings,
     return false;
   }
   const int bag = bag_get_letters(game_get_bag(game));
-  // Where a solver does not support the racks, the player chooses as it does
-  // the rest of the game.
-  return bag == 0 ? endgame_supports_racks(game)
-                  : peg_supports_rack_size() &&
+  // Where the racks are too large for a solver, or it does not know the
+  // variant's words, the player chooses as it does the rest of the game.
+  return bag == 0 ? endgame_supports_racks(game) &&
+                        endgame_supports_variant(game)
+                  : peg_supports_rack_size() && peg_supports_variant(game) &&
                         autoplay_solver_settings_runs_peg(settings, bag);
 }
 

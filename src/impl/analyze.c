@@ -2275,12 +2275,16 @@ void analyze_game(AnalyzeArgs *analyze_args, AnalyzeCtx **analyze_ctx,
                           analyze_args->human_readable,
                           analyze_args->show_mistakes, is_first_analyzed_turn,
                           vertical_opening_is_transposable, error_stack);
-    } else if (peg_supports_rack_size() && mover_rack_size == RACK_SIZE &&
+      // cppcheck-suppress knownConditionTrueFalse
+    } else if (peg_supports_rack_size() && peg_supports_variant(ctx->game) &&
+               mover_rack_size == RACK_SIZE &&
                unseen_for_peg >= RACK_SIZE + PEG_MIN_BAG &&
                unseen_for_peg <= RACK_SIZE + analyze_args->peg_max_bag) {
       analyze_with_peg(event, &turn_result, game_history, ld, report_path, ctx,
                        analyze_args, is_first_analyzed_turn, error_stack);
-    } else if (bag_letters == 0 && endgame_supports_racks(ctx->game)) {
+      // cppcheck-suppress knownConditionTrueFalse
+    } else if (bag_letters == 0 && endgame_supports_racks(ctx->game) &&
+               endgame_supports_variant(ctx->game)) {
       analysis_type = ANALYSIS_TYPE_ENDGAME;
       analyze_with_endgame(event, &turn_result, game_history, ld, report_path,
                            ctx, analyze_args, is_first_analyzed_turn,

@@ -214,3 +214,9 @@ void formed_words_populate_validities(const KWG *kwg, FormedWords *ws,
     ws->words[i].valid = is_word_valid(&ws->words[i], kwg, variant);
   }
 }
+
+#ifdef MAGPIE_BIG
+void formed_words_set_word_valid(FormedWords *fw, int word_index, bool valid) {
+  fw->words[word_index].valid = valid;
+}
+#endif
