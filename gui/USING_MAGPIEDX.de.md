@@ -94,7 +94,9 @@ Brett in deinem Fenster den meisten Platz gibt.
 **Eine neue Partie.** Wähle **Partie ▸ Neue Partie…** (Ctrl+N) oder Neue
 Partie in neuem Tab… (Ctrl+Shift+N). Wähle die Wortliste, das Brett (siehe
 [Brettlayouts](#brettlayouts)), die Anfechtungsregel, den Gegner (einen
-anderen Spieler oder MAGPIE) und die Namen der Spieler.
+anderen Spieler oder MAGPIE) und die Namen der Spieler. Hat die angezeigte
+Partie Züge, die du nicht gespeichert hast, bleibt sie in ihrem Tab, und die
+neue Partie öffnet sich in einem anderen.
 
 **Eine GCG-Datei.** Zieh GCG-Dateien irgendwo auf das Fenster, oder wähle
 **Partie ▸ GCG öffnen…** (Ctrl+O) und leg Dateien auf seiner Ablagefläche
@@ -224,11 +226,20 @@ Wertungsbogen oder während die Partie gespielt wird.
    markiert; ein nach Anfechtung zurückgenommener wird als der Zug und seine
    Rücknahme festgehalten.
 6. **Anfechtungen.** Klicke im Verlauf mit der rechten Maustaste auf einen
-   Zug, um ihm einen Anfechtungsbonus zu geben (oder drücke Ctrl+Y), oder,
-   bei Double Challenge, um den verlorenen Zug des Anfechtenden
-   festzuhalten.
-7. **Notizen.** Tippe im Bereich Notizen, um dem angezeigten Zug eine Notiz
-   anzuhängen. Notizen werden in der GCG-Datei gespeichert.
+   Zug, um ihm einen Anfechtungsbonus zu geben, oder, bei Double Challenge,
+   um den verlorenen Zug des Anfechtenden festzuhalten. Ctrl+Y tut das für
+   den ausgewählten Zug oder, wenn keiner ausgewählt ist, für den zuletzt
+   gelegten.
+7. **Notizen.** Tippe im Bereich Notizen, um dem Zug, den du gleich
+   übernimmst, eine Notiz anzuhängen oder, wenn du zu einer früheren Stellung
+   zurückgegangen bist, dem dort gemachten Zug. Tippe `$3` und drücke Tab,
+   um den 3. Zug der Liste mit seinen Punkten einzufügen. Notizen werden in der
+   GCG-Datei gespeichert.
+8. **Rückgängig machen und kopieren.** **Ctrl+Z** macht die letzte Änderung
+   rückgängig: einen aufs Brett gelegten Stein, einen Zug, einen
+   Anfechtungsbonus, eine Notiz, ein Bänkchen oder eine durch eine andere
+   ersetzte Partie. **Ctrl+C** kopiert den ausgewählten Zug, etwa als
+   `13C HAT`.
 
 Geh in der Partie vor und zurück mit den Pfeilen links und rechts vom
 Bänkchen, durch Klicken auf Züge im Verlauf oder mit Ctrl+B und Ctrl+F

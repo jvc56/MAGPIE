@@ -82,7 +82,8 @@ arrangement of columns that gives the board the most room in your window.
 **A new game.** Choose **Game ▸ New game…** (Ctrl+N), or New game in
 new tab… (Ctrl+Shift+N). Pick the lexicon, the board (see
 [Board layouts](#board-layouts)), the challenge rule, the opponent (another
-player, or MAGPIE) and the players' names.
+player, or MAGPIE) and the players' names. If the game shown has moves you
+haven't saved, it stays in its tab and the new game opens in another.
 
 **A GCG file.** Drop GCG files anywhere on the window, or choose
 **Game ▸ Open GCG…** (Ctrl+O) and drop files on its drop zone or
@@ -193,10 +194,16 @@ afterwards or as the game is played.
    was challenged off or stayed on. One that stayed is marked with `*`;
    one challenged off is recorded as the play and its withdrawal.
 6. **Challenges.** Right-click a play in the History to give it a
-   challenge bonus (or press Ctrl+Y), or, under double challenge, to
-   record the challenger's lost turn.
-7. **Notes.** Type in the Notes panel to attach a note to the move shown.
-   Notes are saved in the GCG.
+   challenge bonus, or, under double challenge, to record the challenger's
+   lost turn. Ctrl+Y does either for the play selected, or with none
+   selected, for the last play made.
+7. **Notes.** Type in the Notes panel to attach a note to the move you are
+   about to commit, or, back at an earlier turn, to the move made there.
+   Type `$3` and press Tab to write the 3rd play in the list, with its
+   score. Notes are saved in the GCG.
+8. **Undo and copy.** **Ctrl+Z** takes back the last change: a tile put on
+   the board, a move, a challenge bonus, a note, a rack, or a game replaced
+   by another. **Ctrl+C** copies the play selected, as `13C HAT`.
 
 Go back and forth through the game with the arrows on either side of the
 rack, by clicking moves in the History, or with Ctrl+B and Ctrl+F

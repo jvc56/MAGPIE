@@ -89,7 +89,9 @@ meeste ruimte geeft.
 **Een nieuwe partij.** Kies **Partij ▸ Nieuwe partij…** (Ctrl+N), of Nieuwe
 partij in nieuw tabblad… (Ctrl+Shift+N). Kies de woordenlijst, het bord (zie
 [Bordindelingen](#bordindelingen)), de aanvechtregel, de tegenstander (een
-andere speler, of MAGPIE) en de namen van de spelers.
+andere speler, of MAGPIE) en de namen van de spelers. Heeft de getoonde partij
+zetten die je niet hebt bewaard, dan blijft ze in haar tabblad en opent de
+nieuwe partij in een ander.
 
 **Een GCG-bestand.** Sleep GCG-bestanden ergens op het venster, of kies
 **Partij ▸ GCG openen…** (Ctrl+O) en sleep bestanden naar het
@@ -218,11 +220,18 @@ wedstrijdblad of terwijl de partij gespeeld wordt.
    met `*`; een teruggenomen zet wordt vastgelegd als de zet en het
    terugnemen ervan.
 6. **Aanvechten.** Klik met de rechtermuisknop op een zet in de
-   Geschiedenis om hem een aanvechtbonus te geven (of druk op Ctrl+Y), of,
-   bij dubbel aanvechten, om de verloren beurt van de aanvechter vast te
-   leggen.
-7. **Notities.** Typ in het paneel Notities om een notitie aan de getoonde
-   zet te koppelen. Notities worden in het GCG-bestand bewaard.
+   Geschiedenis om hem een aanvechtbonus te geven, of, bij dubbel
+   aanvechten, om de verloren beurt van de aanvechter vast te leggen.
+   Ctrl+Y doet dat voor de geselecteerde zet of, als er geen is
+   geselecteerd, voor de laatst gelegde zet.
+7. **Notities.** Typ in het paneel Notities om een notitie te koppelen aan
+   de zet die je gaat leggen of, als je terug bent bij een eerdere beurt,
+   aan de zet die daar is gedaan. Typ `$3` en druk op Tab om de 3e zet van
+   de lijst in te voegen, met de punten. Notities worden in het GCG-bestand bewaard.
+8. **Ongedaan maken en kopiëren.** **Ctrl+Z** maakt de laatste wijziging
+   ongedaan: een letter op het bord, een zet, een aanvechtbonus, een
+   notitie, een plankje of een partij die door een andere is vervangen.
+   **Ctrl+C** kopieert de geselecteerde zet, als `13C HAT`.
 
 Ga vooruit en terug door de partij met de pijlen aan weerszijden van het
 plankje, door op zetten in de Geschiedenis te klikken, of met Ctrl+B en

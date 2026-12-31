@@ -90,7 +90,9 @@ votre fenêtre.
 ou Nouvelle partie dans un nouvel onglet… (Ctrl+Shift+N). Choisissez le
 dictionnaire, la grille (voir [Dispositions de
 grille](#dispositions-de-grille)), la règle de contestation, l'adversaire (un
-autre joueur, ou MAGPIE) et les noms des joueurs.
+autre joueur, ou MAGPIE) et les noms des joueurs. Si la partie affichée a des
+coups que vous n'avez pas enregistrés, elle reste dans son onglet et la nouvelle
+partie s'ouvre dans un autre.
 
 **Un fichier GCG.** Déposez des fichiers GCG n'importe où sur la fenêtre, ou
 choisissez **Partie ▸ Ouvrir un GCG…** (Ctrl+O), puis déposez des fichiers sur
@@ -216,11 +218,17 @@ feuille de marque ou pendant que la partie se joue.
    est resté est marqué d'un `*` ; celui qui a été annulé est enregistré comme le
    coup suivi de son retrait.
 6. **Contestations.** Faites un clic droit sur un coup dans l'Historique pour lui
-   donner un bonus de contestation (ou appuyez sur Ctrl+Y) ou, avec la
-   règle Double challenge, pour enregistrer le tour perdu par le
-   contestataire.
-7. **Notes.** Tapez dans le panneau Notes pour attacher une note au coup affiché.
+   donner un bonus de contestation ou, avec la règle Double challenge, pour
+   enregistrer le tour perdu par le contestataire. Ctrl+Y fait de même pour le
+   coup sélectionné ou, si aucun ne l'est, pour le dernier coup joué.
+7. **Notes.** Tapez dans le panneau Notes pour attacher une note au coup que vous
+   allez valider ou, si vous êtes revenu à un tour précédent, au coup qui y a été
+   joué. Tapez `$3` puis Tab pour écrire le 3e coup de la liste, avec ses points.
    Les notes sont enregistrées dans le GCG.
+8. **Annuler et copier.** **Ctrl+Z** annule la dernière modification : une lettre
+   posée sur la grille, un coup, un bonus de contestation, une note, un tirage ou
+   une partie remplacée par une autre. **Ctrl+C** copie le coup sélectionné, sous
+   la forme `13C HAT`.
 
 Parcourez la partie avec les flèches de part et d'autre du tirage, en cliquant
 sur les coups dans l'Historique, ou avec Ctrl+B et Ctrl+F (Ctrl+Home et Ctrl+End

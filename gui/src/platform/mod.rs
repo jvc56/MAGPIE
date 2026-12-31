@@ -55,6 +55,7 @@ pub async fn copy_text(text: String) -> bool {
         const text = await dioxus.recv();
         let copied = false;
         try { await navigator.clipboard.writeText(text); copied = true; } catch (error) {
+            const focused = document.activeElement;
             const area = document.createElement("textarea");
             area.value = text;
             area.style.position = "fixed";
@@ -63,6 +64,7 @@ pub async fn copy_text(text: String) -> bool {
             area.select();
             try { copied = document.execCommand("copy"); } catch (ignored) {}
             area.remove();
+            focused?.focus?.({ preventScroll: true });
         }
         dioxus.send(copied);
         "#,

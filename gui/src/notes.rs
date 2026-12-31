@@ -1,7 +1,9 @@
 //! Notes on a game's moves (a GCG's `#note` lines). The Notes panel holds
-//! the note on the move shown and saves it as it is typed; a move with a
+//! the note on the move made from the position shown and saves it as it is
+//! typed; at the end of the game, where that move is yet to be made, the
+//! note waits for it (`next_note`) and is recorded with it. A move with a
 //! note has a bubble in its history cell, and pointing at the bubble shows
-//! the note.
+//! the note. In a note, `$3` and Tab write the 3rd play in the list.
 
 use crate::bonus::{challenge_bonus, is_lost_turn, note_text, phony_withdrawal, with_lost_turn};
 use crate::state::AppState;
@@ -12,9 +14,106 @@ use magpie_client::types::{display_move_text, GameAction};
 /// How long typing pauses before the note is saved, in milliseconds.
 const SAVE_PAUSE_MS: u64 = 700;
 
+/// The plays of the list on screen, each as a note writes it, `13C HAT 24`,
+/// by the number the list gives it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ListedPlays {
+    /// The list they are in.
+    list: Option<ScopeId>,
+    plays: Vec<(usize, String)>,
+}
+
+impl ListedPlays {
+    fn play(&self, number: usize) -> Option<&str> {
+        self.plays
+            .iter()
+            .find(|(listed, _)| *listed == number)
+            .map(|(_, play)| play.as_str())
+    }
+}
+
 impl AppState {
+    /// Takes in the `plays` that `list` shows, by number.
+    pub(crate) fn list_plays(mut self, list: ScopeId, plays: Vec<(usize, String)>) {
+        self.listed_plays.set(ListedPlays {
+            list: Some(list),
+            plays,
+        });
+    }
+
+    /// Forgets the plays of `list`, which is gone, unless another list has
+    /// taken its place.
+    pub(crate) fn unlist_plays(mut self, list: ScopeId) {
+        if self.listed_plays.peek().list == Some(list) {
+            self.listed_plays.set(ListedPlays::default());
+        }
+    }
+
+    /// Writes the list's play `number` in the note being typed, in place of
+    /// the `$3` before the cursor (assets/shortcuts.js), which stays as it
+    /// is when the list has no such play.
+    pub(crate) fn write_play_in_note(self, number: &str) {
+        let play = number
+            .parse()
+            .ok()
+            .and_then(|number| self.listed_plays.peek().play(number).map(String::from));
+        let Some(play) = play else { return };
+        let play = serde_json::to_string(&play).unwrap_or_default();
+        document::eval(&format!(
+            "window.magpieWriteNotePlay(\"{number}\", {play});"
+        ));
+    }
+
+    /// Event `index` of the game as the app writes it, "8D Q(U)IT"; an
+    /// exchange of MAGPIE's whose tiles are hidden, by their number.
+    pub fn event_text(&self, index: usize) -> Option<String> {
+        let record = self.record.read();
+        let record = record.as_ref()?;
+        let event = record.events().get(index)?.clone();
+        let private = (self.hidden_magpie_seat() == Some(event.player))
+            .then(|| crate::play::private_exchange(&event.description))
+            .flatten();
+        let text = private.unwrap_or_else(|| {
+            record
+                .position(index)
+                .map(|position| display_move_text(&position, &event.description))
+                .unwrap_or_else(|_| event.description.clone())
+        });
+        Some(self.notation().move_text(&text))
+    }
+
+    /// Whether the note box holds the note on a move not made yet: at the
+    /// end of a game that isn't over.
+    pub fn notes_next_move(&self) -> bool {
+        let at_end = self
+            .record
+            .read()
+            .as_ref()
+            .is_some_and(|record| *self.cursor.read() >= record.event_count());
+        at_end && !self.game_over_here()
+    }
+
+    /// The note the move about to be committed takes: what the note box
+    /// holds, which for a move that replaces one is that one's note.
+    pub(crate) fn note_to_commit(&self) -> String {
+        if self.notes_next_move() {
+            return self.next_note.read().trim().to_string();
+        }
+        // A note hidden with the upcoming moves isn't in the box.
+        if self.settings.read().hide_spoilers {
+            return String::new();
+        }
+        let cursor = *self.cursor.read();
+        match (self.note_target(), self.record.read().as_ref()) {
+            (Some((note_at, play)), Some(record)) if play == cursor => {
+                note_text(record.note(note_at)).trim().to_string()
+            }
+            _ => String::new(),
+        }
+    }
+
     /// The event the note box writes on, and the play it is about: the
-    /// move played from the position shown, or at the end of the game, the
+    /// move played from the position shown, or once the game is over, the
     /// last one. A play with a challenge bonus or challenged off is one
     /// turn with the event after it, as in the history: its note is the
     /// play's, or the other event's when only that one has a note (a GCG
@@ -93,6 +192,9 @@ pub fn NoteBox() -> Element {
     if state.session().is_some() {
         return rsx! { ScratchPad {} };
     }
+    if state.notes_next_move() {
+        return rsx! { NextNote {} };
+    }
     let Some((index, play)) = state.note_target() else {
         return rsx! {
             div { class: "note-box",
@@ -112,16 +214,7 @@ pub fn NoteBox() -> Element {
         .get(event.player)
         .cloned()
         .unwrap_or_default();
-    let private = (state.hidden_magpie_seat() == Some(event.player))
-        .then(|| crate::play::private_exchange(&event.description))
-        .flatten();
-    let description = private.unwrap_or_else(|| {
-        record
-            .position(play)
-            .map(|position| display_move_text(&position, &event.description))
-            .unwrap_or_else(|_| event.description.clone())
-    });
-    let description = state.notation().move_text(&description);
+    let description = state.event_text(play).unwrap_or_default();
     let saved = note_text(record.note(index));
     let misscore = record.board_score(play);
     let hidden = state.settings.read().hide_spoilers && play >= *state.cursor.read();
@@ -158,6 +251,45 @@ pub fn NoteBox() -> Element {
                         disabled: !can_edit,
                     }
                 }
+            }
+        }
+    }
+}
+
+/// What a note's box says it does with `$3`.
+fn note_plays_hint() -> String {
+    // i18n: $3 is typed as it is; Tab is the key.
+    tr!("Type $3 and press Tab to write the 3rd play in the list").to_string()
+}
+
+/// The note on the move to be made next, which is recorded with it.
+#[component]
+fn NextNote() -> Element {
+    let state = use_context::<AppState>();
+    let mut note = state.next_note;
+    let player = state
+        .position()
+        .and_then(|position| {
+            let record = state.record.read();
+            record.as_ref()?.players.get(position.on_turn).cloned()
+        })
+        .unwrap_or_default();
+    rsx! {
+        div { class: "note-box",
+            label { r#for: "move-note", class: "note-label",
+                span { class: "strong", {tr!("Notes")} }
+                // i18n: After "Notes", as the label of the note on the move about to be made: {player} is a player's name.
+                span { class: "muted", " " {tr!("on {player}'s next move", player)} }
+            }
+            textarea {
+                id: "move-note",
+                class: "note-text",
+                placeholder: tr!("A note on the move you commit next"),
+                title: note_plays_hint(),
+                value: "{note}",
+                oninput: move |event| note.set(event.value()),
+                // Typing here isn't a shortcut or a board key.
+                onkeydown: move |event| event.stop_propagation(),
             }
         }
     }
@@ -228,6 +360,7 @@ fn ScratchPad() -> Element {
                 id: "scratch-pad",
                 class: "note-text scratch-pad",
                 placeholder: tr!("Anything you want to keep track of in this game"),
+                title: note_plays_hint(),
                 spellcheck: "false",
                 value: "{scratch}",
                 oninput: move |event| scratch.set(event.value()),
@@ -252,6 +385,7 @@ fn NoteText(index: usize, saved: String, disabled: bool) -> Element {
             class: "note-text",
             disabled,
             placeholder: tr!("A note on this move"),
+            title: note_plays_hint(),
             value: "{text}",
             oninput: move |event| {
                 text.set(event.value());
@@ -272,5 +406,57 @@ fn NoteText(index: usize, saved: String, disabled: bool) -> Element {
             // Typing here isn't a shortcut or a board key.
             onkeydown: move |event| event.stop_propagation(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dioxus::prelude::*;
+
+    use crate::score_edit::tests::{record, with_state};
+
+    #[test]
+    fn the_plays_listed_go_by_their_numbers() {
+        with_state(|state| {
+            let play = |number| state.listed_plays.peek().play(number).map(String::from);
+            let (moves, sim) = (ScopeId(1), ScopeId(2));
+            state.list_plays(
+                moves,
+                vec![(2, "8D QI 22".into()), (1, "13C HAT 24".into())],
+            );
+            assert_eq!(play(1).as_deref(), Some("13C HAT 24"));
+            assert_eq!(play(3), None);
+            // A list that goes as another comes leaves the other's plays.
+            state.list_plays(sim, vec![(1, "8D QI 22".into())]);
+            state.unlist_plays(moves);
+            assert_eq!(play(1).as_deref(), Some("8D QI 22"));
+            state.unlist_plays(sim);
+            assert_eq!(play(1), None);
+        });
+    }
+
+    #[test]
+    fn a_note_goes_with_the_move_about_to_be_committed() {
+        with_state(|mut state| {
+            let mut game = record(&[[0, 0], [22, 0]]);
+            game.gcg = ">One: QI 8H QI +22 22\n#note first\n".into();
+            game.positions[1].note = "first".into();
+            state.record.set(Some(game.clone()));
+            state.next_note.set("second".into());
+            // At the end, the move to come's; the move before has its own.
+            state.cursor.set(1);
+            assert!(state.notes_next_move());
+            assert_eq!(state.note_to_commit(), "second");
+            // Back at a move made, one in its place takes the note shown.
+            state.cursor.set(0);
+            assert!(!state.notes_next_move());
+            assert_eq!(state.note_to_commit(), "first");
+            // Once the game is over, the box is the last move's.
+            state.cursor.set(1);
+            game.ended = true;
+            state.record.set(Some(game));
+            assert!(!state.notes_next_move());
+            assert_eq!(state.note_target(), Some((0, 0)));
+        });
     }
 }

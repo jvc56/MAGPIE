@@ -305,6 +305,27 @@ static bool set_event_rack_from_matching(const GCGParser *gcg_parser,
   return success;
 }
 
+// Sets a challenge bonus's rack from the matching group. Quackle writes the
+// word UNKNOWN for a rack it doesn't know, whose letters are all tiles: it is
+// no rack at all, as an empty one is.
+static bool set_challenge_bonus_rack_from_matching(const GCGParser *gcg_parser,
+                                                   const char *gcg_line,
+                                                   int group_index,
+                                                   GameEvent *game_event) {
+  char *rack_string =
+      get_matching_group_as_string(gcg_parser, gcg_line, group_index);
+  const bool is_unknown = strings_equal(rack_string, GCG_UNKNOWN_RACK_STRING);
+  free(rack_string);
+  if (is_unknown) {
+    rack_set_dist_size_and_reset(game_event_get_rack(game_event),
+                                 ld_get_size(gcg_parser->ld));
+    game_event_set_num_unknown_rack_tiles(game_event, 0);
+    return true;
+  }
+  return set_event_rack_from_matching(gcg_parser, gcg_line, group_index,
+                                      game_event, true);
+}
+
 void add_matching_group_to_string_builder(StringBuilder *sb,
                                           const GCGParser *gcg_parser,
                                           const char *gcg_line,
@@ -932,8 +953,8 @@ bool parse_gcg_line(GCGParser *gcg_parser, const char *gcg_line,
     }
     game_event_set_player_index(game_event, player_index);
     game_event_set_type(game_event, GAME_EVENT_CHALLENGE_BONUS);
-    if (!set_event_rack_from_matching(gcg_parser, gcg_line, 2, game_event,
-                                      true)) {
+    if (!set_challenge_bonus_rack_from_matching(gcg_parser, gcg_line, 2,
+                                                game_event)) {
       error_stack_push(
           error_stack, ERROR_STATUS_GCG_PARSE_RACK_MALFORMED,
           get_formatted_string("could not parse challenge bonus rack: %s",
@@ -1215,6 +1236,76 @@ static void write_note_lines(StringBuilder *gcg_sb, const char *note) {
   }
 }
 
+// Returns the event whose rack is the challenged player's rack after the play
+// that the bonus at bonus_index is for: their next one, when its rack knows
+// more tiles than the bonus's own, else the bonus.
+static const GameEvent *
+get_challenge_bonus_rack_event(const GameHistory *game_history,
+                               int bonus_index) {
+  const GameEvent *bonus_event =
+      game_history_get_event(game_history, bonus_index);
+  const int num_bonus_tiles =
+      rack_get_total_letters(game_event_get_const_rack(bonus_event));
+  const int num_bonus_unknown_tiles =
+      game_event_get_num_unknown_rack_tiles(bonus_event);
+  const int number_of_events = game_history_get_num_events(game_history);
+  for (int event_index = bonus_index + 1; event_index < number_of_events;
+       event_index++) {
+    const GameEvent *event = game_history_get_event(game_history, event_index);
+    if (game_event_get_player_index(event) !=
+        game_event_get_player_index(bonus_event)) {
+      continue;
+    }
+    const Rack *rack = game_event_get_const_rack(event);
+    if (rack_get_dist_size(rack) == 0) {
+      return bonus_event;
+    }
+    if (num_bonus_tiles == 0 && num_bonus_unknown_tiles == 0) {
+      return event;
+    }
+    // The rack of the points for the last rack is the opponent's.
+    if (game_event_get_type(event) != GAME_EVENT_END_RACK_POINTS &&
+        rack_get_total_letters(rack) > num_bonus_tiles) {
+      return event;
+    }
+    return bonus_event;
+  }
+  return bonus_event;
+}
+
+// Adds a challenge bonus's rack, which is never left empty: Quackle skips the
+// empty field and reads "(challenge)" as the points for the last rack, which
+// end the game. A rack the record doesn't have is the tiles kept from the
+// challenged play, and with none known, Quackle's own word for it. '_', the
+// format's mark for an unknown tile, is written only where the record has it:
+// Macondo doesn't load it.
+static void string_builder_add_challenge_bonus_rack(
+    StringBuilder *gcg_sb, const LetterDistribution *ld,
+    const GameHistory *game_history, int bonus_index) {
+  const GameEvent *rack_event =
+      get_challenge_bonus_rack_event(game_history, bonus_index);
+  if (!rack_is_empty(game_event_get_const_rack(rack_event)) ||
+      game_event_get_num_unknown_rack_tiles(rack_event) > 0) {
+    string_builder_add_game_event_rack(gcg_sb, rack_event, ld, true);
+    return;
+  }
+  // A bonus always comes right after the play it is for.
+  const GameEvent *play_event =
+      game_history_get_event(game_history, bonus_index - 1);
+  Rack kept_tiles;
+  rack_copy(&kept_tiles, game_event_get_const_rack(play_event));
+  Rack played_tiles;
+  rack_set_dist_size_and_reset(&played_tiles, ld_get_size(ld));
+  validated_moves_set_rack_to_played_letters(game_event_get_vms(play_event), 0,
+                                             &played_tiles);
+  rack_subtract_using_floor_zero(&kept_tiles, &played_tiles);
+  if (rack_is_empty(&kept_tiles)) {
+    string_builder_add_string(gcg_sb, GCG_UNKNOWN_RACK_STRING);
+    return;
+  }
+  string_builder_add_rack(gcg_sb, &kept_tiles, ld, true);
+}
+
 void string_builder_add_gcg(StringBuilder *gcg_sb, const LetterDistribution *ld,
                             const GameHistory *game_history,
                             const bool star_last_played_move) {
@@ -1339,30 +1430,9 @@ void string_builder_add_gcg(StringBuilder *gcg_sb, const LetterDistribution *ld,
       string_builder_add_formatted_string(gcg_sb, " -- -%d",
                                           equity_to_int(previous_move_score));
       break;
-    case GAME_EVENT_CHALLENGE_BONUS:;
-      const GameEvent *challenge_bonus_rack_event = event;
-      // To be compatible with other programs that read GCG files,
-      // the challenge bonus rack should be nonempty if possible.
-      if (rack_is_empty(rack) &&
-          game_event_get_num_unknown_rack_tiles(event) == 0) {
-        const int game_event_player_index = game_event_get_player_index(event);
-        for (int i = event_index + 1; i < number_of_events; i++) {
-          const GameEvent *future_event =
-              game_history_get_event(game_history, i);
-          if (game_event_get_player_index(future_event) ==
-              game_event_player_index) {
-            const Rack *future_rack = game_event_get_const_rack(future_event);
-            if (rack_get_dist_size(future_rack) > 0 &&
-                (!rack_is_empty(future_rack) ||
-                 game_event_get_num_unknown_rack_tiles(future_event) > 0)) {
-              challenge_bonus_rack_event = future_event;
-            }
-            break;
-          }
-        }
-      }
-      string_builder_add_game_event_rack(gcg_sb, challenge_bonus_rack_event, ld,
-                                         true);
+    case GAME_EVENT_CHALLENGE_BONUS:
+      string_builder_add_challenge_bonus_rack(gcg_sb, ld, game_history,
+                                              event_index);
       string_builder_add_formatted_string(
           gcg_sb, " (challenge) +%d",
           equity_to_int(game_event_get_score_adjustment(event)));

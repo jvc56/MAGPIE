@@ -843,7 +843,8 @@ impl AppState {
     /// (tapping the typing square again turns its direction across to down,
     /// and once more stops typing).
     pub fn tap_square(mut self, row: usize, col: usize) {
-        // A played tile shows its words' definitions, when they are shown.
+        // A tile played, or of the play selected, shows its words'
+        // definitions, when they are shown.
         if self.show_definitions(row, col) {
             return;
         }
