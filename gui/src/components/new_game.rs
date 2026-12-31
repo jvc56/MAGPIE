@@ -204,6 +204,9 @@ pub fn NewGameDialog() -> Element {
                     input { value: "{current.players[1]}", "aria-invalid": names_clash, oninput: move |event| settings.write().players[1] = event.value() }
                 }
             }
+            if !state.game_tabs.read().dialog_new_tab && state.new_game_would_lose_game() {
+                p { class: "muted", {tr!("The game open has changes not saved: it stays in its tab, and the new game opens in another.")} }
+            }
             if names_clash {
                 p { class: "error", role: "alert", "{names_problem}" }
             }

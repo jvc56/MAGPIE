@@ -6,7 +6,9 @@ use crate::state::{AnalysisKind, AppState, Choice, Settings, SimStatus};
 use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use magpie_client::types::{move_key, split_letters, Inference, MoveKey};
+use magpie_client::types::{
+    move_key, split_letters, GameRecord, Inference, MoveKey, SimAdjustment,
+};
 use serde::{Deserialize, Serialize};
 
 /// The slot static rankings (Generate choices) are kept in.
@@ -246,30 +248,8 @@ impl AppState {
     /// generated, the sim, the inference, and the endgame or pre-endgame
     /// solve. False when there is none.
     pub(crate) fn restore_saved(mut self) -> bool {
-        // The key holds the position, so only the solve its bag calls for
-        // can be kept; trying each needs no letter distribution, which a
-        // reload shows the turn before it has. A sim at the plies set comes
-        // first, then one at any other; and a pre-endgame solve as Ignore
-        // spread has it first, then Analyze game's, by win %.
-        let settings = self.settings.read().clone();
-        let mut slots = vec![
-            (EngineTab::Solve, slot(AnalysisKind::Endgame, &settings)),
-            (EngineTab::Solve, slot(AnalysisKind::Peg, &settings)),
-            (
-                EngineTab::Solve,
-                analysis_slot(AnalysisKind::Peg, &settings),
-            ),
-            (EngineTab::Sim, slot(AnalysisKind::Sim, &settings)),
-        ];
-        slots.extend(
-            (1..=MOST_SIM_PLIES)
-                .filter(|plies| *plies != settings.plies)
-                .map(|plies| (EngineTab::Sim, slot_name(AnalysisKind::Sim, plies))),
-        );
-        slots.push((EngineTab::Infer, slot(AnalysisKind::Infer, &settings)));
-        slots.push((EngineTab::Moves, GENERATE_SLOT.to_string()));
         let mut restored: Vec<EngineTab> = Vec::new();
-        for (tab, slot) in slots {
+        for (tab, slot) in self.kept_slots() {
             if restored.contains(&tab) {
                 continue;
             }
@@ -279,6 +259,9 @@ impl AppState {
             if let Some(saved) = self.saved_analysis(&key) {
                 if saved.inference.is_some() {
                     self.inference.set(saved.inference);
+                }
+                if tab == EngineTab::Sim {
+                    self.mark_as_simmed(&saved.status.adjustments);
                 }
                 self.in_tab(tab, || {
                     self.choices.set(saved.choices);
@@ -301,6 +284,130 @@ impl AppState {
             }
         }
         !restored.is_empty()
+    }
+
+    /// The slots a turn's analysis may be kept in, each with the tab that
+    /// shows it, the first found for a tab being its.
+    fn kept_slots(&self) -> Vec<(EngineTab, String)> {
+        // The key holds the position, so only the solve its bag calls for
+        // can be kept; trying each needs no letter distribution, which a
+        // reload shows the turn before it has. A sim at the plies set comes
+        // first, then one at any other; and a pre-endgame solve as Ignore
+        // spread has it first, then Analyze game's, by win %.
+        let settings = self.settings.read().clone();
+        let mut slots = vec![
+            (EngineTab::Solve, slot(AnalysisKind::Endgame, &settings)),
+            (EngineTab::Solve, slot(AnalysisKind::Peg, &settings)),
+            (
+                EngineTab::Solve,
+                analysis_slot(AnalysisKind::Peg, &settings),
+            ),
+            (EngineTab::Sim, slot(AnalysisKind::Sim, &settings)),
+        ];
+        slots.extend(
+            (1..=MOST_SIM_PLIES)
+                .filter(|plies| *plies != settings.plies)
+                .map(|plies| (EngineTab::Sim, slot_name(AnalysisKind::Sim, plies))),
+        );
+        slots.push((EngineTab::Infer, slot(AnalysisKind::Infer, &settings)));
+        slots.push((EngineTab::Moves, GENERATE_SLOT.to_string()));
+        slots
+    }
+
+    /// Marks the turn shown's plays as they were in a sim of it kept: with
+    /// their challenge bonuses, and the phonies challenged off. Else the
+    /// sim would count as one of other plays, and start again.
+    fn mark_as_simmed(mut self, adjustments: &[SimAdjustment]) {
+        let points = self.challenge_bonus_points();
+        if points > 0 && self.commit_bonus.peek().is_empty() {
+            let marks: Vec<(String, u32)> = adjustments
+                .iter()
+                .filter(|adjustment| adjustment.bonus > 0)
+                .map(|adjustment| (adjustment.mv.clone(), adjustment.bonus / points))
+                .collect();
+            if !marks.is_empty() {
+                self.commit_bonus.set(marks);
+            }
+        }
+        for adjustment in adjustments.iter().filter(|each| each.challenged_off) {
+            // One asked about since is as it was told.
+            if let Some(key) = self.phony_key(&adjustment.mv) {
+                if !self.phonies.peek().contains_key(&key) {
+                    self.phony_off.write().insert(key);
+                }
+            }
+        }
+    }
+
+    /// Keeps the turn shown's analyses for coming back to it once a move is
+    /// committed there. `after` is the game with the move: the move's rack
+    /// is then in the turn's position, which analyses, and what was entered
+    /// at the turn, are kept under.
+    pub(crate) fn keep_turn_analysis(mut self, after: &GameRecord) {
+        let at = *self.cursor.peek();
+        let (Some(old), Some(new)) = (
+            self.position_key(),
+            after
+                .positions
+                .get(at)
+                .map(|position| format!("{}|{}", after.rules_key(), position.cgp)),
+        ) else {
+            return;
+        };
+        if old == new {
+            return;
+        }
+        let moved = |key: &str| {
+            key.strip_prefix(old.as_str())
+                .filter(|rest| rest.starts_with('|'))
+                .map(|rest| format!("{new}{rest}"))
+        };
+        for (_, slot) in self.kept_slots() {
+            let Some(key) = self.analysis_key(&slot) else {
+                continue;
+            };
+            let (Some(kept), Some(also)) = (self.saved_analysis(&key), moved(&key)) else {
+                continue;
+            };
+            if !also.contains(SCORES_MARK) {
+                crate::persist::save_analysis(&also, &kept);
+            }
+            self.draw_cache.write().keep_as(&key, &also);
+            self.ran_analyses.write().insert(also.clone());
+            self.saved.write().insert(also, kept);
+        }
+        for mut held in [self.heat_source, self.peg_resumable] {
+            let also = held.peek().as_deref().and_then(moved);
+            if also.is_some() {
+                held.set(also);
+            }
+        }
+        let rack = self.opponent_racks.peek().get(&old).cloned();
+        if let Some(rack) = rack {
+            self.opponent_racks.write().insert(new.clone(), rack);
+        }
+        let edits = self.score_edits.peek().get(&old).copied();
+        if let Some(edits) = edits {
+            self.score_edits.write().insert(new.clone(), edits);
+        }
+        let phonies: Vec<(String, _)> = self
+            .phonies
+            .peek()
+            .iter()
+            .filter_map(|(key, words)| Some((moved(key)?, words.clone())))
+            .collect();
+        if !phonies.is_empty() {
+            self.phonies.write().extend(phonies);
+        }
+        let off: Vec<String> = self
+            .phony_off
+            .peek()
+            .iter()
+            .filter_map(|key| moved(key))
+            .collect();
+        if !off.is_empty() {
+            self.phony_off.write().extend(off);
+        }
     }
 
     /// The search for the turn shown: the endgame with the bag empty, the
@@ -441,6 +548,38 @@ mod tests {
             inference: None,
             own: false,
         }
+    }
+
+    /// Committing a move puts its rack in the turn's position: the turn's
+    /// sim is still found on going back, with its plays marked as simmed.
+    #[test]
+    fn a_turns_sim_is_there_after_its_move_is_committed() {
+        crate::score_edit::tests::with_state(|mut state| {
+            let before = crate::score_edit::tests::record(&[[0, 0]]);
+            let mut after = crate::score_edit::tests::record(&[[0, 0], [22, 0]]);
+            after.positions[0].cgp = after.positions[0].cgp.replace(" / ", " AEINRST/ ");
+            state.record.set(Some(before));
+            state.rack.set("AEINRST".into());
+            state.settings.write().challenge_bonus = 5;
+            let mut sim = analysis(AnalysisKind::Sim, 3);
+            sim.status.adjustments = vec![SimAdjustment {
+                mv: sim.choices[1].mv.ucgi.clone(),
+                bonus: 10,
+                challenged_off: false,
+            }];
+            let marked = sim.choices[1].mv.ucgi.clone();
+            let key = state
+                .analysis_key(&slot(AnalysisKind::Sim, &state.settings.peek()))
+                .unwrap();
+            state.saved.write().insert(key, sim);
+            state.keep_turn_analysis(&after);
+            state.record.set(Some(after));
+            state.rack.set("AEINRST".into());
+            assert!(state.restore_saved());
+            assert_eq!(state.tab_choices(EngineTab::Sim).len(), 3);
+            assert_eq!(state.bonus_count(&marked), 2);
+            assert!(!state.in_tab(EngineTab::Sim, || state.sim_is_stale()));
+        });
     }
 
     #[test]

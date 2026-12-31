@@ -316,6 +316,38 @@ static void test_unknown_racks_and_counted_exchanges(void) {
   config_destroy(config);
 }
 
+// Quackle writes the word UNKNOWN as the rack of a challenge bonus whose
+// player's tiles it doesn't know: no rack, rather than the tiles KNNNOUW. The
+// bag has no W or K for them once the plays below have used them.
+static void test_challenge_bonus_with_unknown_rack(void) {
+  Config *config = unknown_tiles_config_create();
+  GameHistory *game_history = config_get_game_history(config);
+  const LetterDistribution *ld = config_get_ld(config);
+  load_game_history_with_gcg_string(config, UNKNOWN_TILES_HEADER,
+                                    ">alice: KW_____ 8H WOK +20 20\n"
+                                    ">alice: UNKNOWN (challenge) +5 25\n"
+                                    ">bob: AEINRST -AE +0 0\n");
+  assert(game_history_get_num_events(game_history) == 3);
+  assert_event_rack(game_history, 1, ld, "", 0);
+  Game *game = config_get_game(config);
+  for (int num_events = 0; num_events <= 3; num_events++) {
+    replay_and_count_tiles(game_history, game, num_events);
+  }
+  assert(equity_to_int(player_get_score(game_get_player(game, 0))) == 25);
+  assert_gcg_round_trip(config, game_history,
+                        ">alice: KW_____ 8H WOK +20 20\n"
+                        ">bob: AEINRST -AE +0 0\n");
+  // The rack is the one the player's next move records, when it does.
+  load_game_history_with_gcg_string(config, UNKNOWN_TILES_HEADER,
+                                    ">alice: KW_____ 8H WOK +20 20\n"
+                                    ">alice: UNKNOWN (challenge) +5 25\n"
+                                    ">bob: AEINRST -AE +0 0\n"
+                                    ">alice: ABCDEFG -ABC +0 25\n");
+  assert_gcg_round_trip(config, game_history,
+                        ">alice: ABCDEFG (challenge) +5 25\n");
+  config_destroy(config);
+}
+
 // Parses the events after UNKNOWN_TILES_HEADER, and returns the errors as
 // text, with the code of the last one in status.
 static char *parse_unknown_tiles_events(Config *config, const char *events,
@@ -500,6 +532,7 @@ static void test_unknown_tiles_analyze(void) {
 void test_gcg_unknown_tiles(void) {
   test_partly_known_game();
   test_unknown_racks_and_counted_exchanges();
+  test_challenge_bonus_with_unknown_rack();
   test_unknown_tiles_errors();
   test_unknown_tiles_inference();
   test_unknown_tiles_carry();

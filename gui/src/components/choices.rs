@@ -951,8 +951,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 // A play marked to commit with challenge bonuses
                                 // counts them in its score and equity (bonus.rs).
                                 // The Sim tab's plays count them too: a sim plays them
-                                // with their bonuses.
-                                let bonus_count = if moves_tab || tab == EngineTab::Sim { state.bonus_count(&choice.mv.ucgi) } else { 0 };
+                                // with their bonuses. The threats are the opponent's.
+                                let bonus_count = if !threats_tab { state.bonus_count(&choice.mv.ucgi) } else { 0 };
                                 let can_bonus = moves_tab && plain && bonus_points > 0 && state.can_mark_bonus(&choice.mv);
                                 // The play selected has the rule's chip, as the
                                 // history's does, which adds a bonus.

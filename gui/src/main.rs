@@ -49,6 +49,7 @@ mod state;
 mod tabs;
 mod threats;
 mod toasts;
+mod undo;
 mod update;
 mod win_graph;
 mod words;

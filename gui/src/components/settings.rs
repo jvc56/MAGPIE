@@ -1117,6 +1117,7 @@ fn section_settings(state: AppState, section: SettingsSection, advanced: bool) -
 /// color (or, for one with none at first, to none).
 fn color_rows(mut settings: Signal<Settings>, current: &Settings, slots: &[ColorSlot]) -> Element {
     let light = current.theme == Theme::Light;
+    let look = crate::appearance::BoardLook::of(current, light);
     rsx! {
         for slot in slots.iter().copied() {
             {
@@ -1131,7 +1132,7 @@ fn color_rows(mut settings: Signal<Settings>, current: &Settings, slots: &[Color
                                 class: if unset { "unset" } else { "" },
                                 "aria-label": "{slot.label()}",
                                 title: "{slot.about()}",
-                                value: chosen.clone().unwrap_or_else(|| slot.theme_default(light).to_string()),
+                                value: look.color(slot).unwrap_or_else(|| slot.theme_default(light).to_string()),
                                 oninput: move |event| {
                                     settings.write().colors.insert(slot.key().to_string(), event.value());
                                 },

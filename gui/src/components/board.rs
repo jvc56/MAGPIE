@@ -1,6 +1,6 @@
-use crate::state::AppState;
+use crate::state::{AppState, Choice};
 use dioxus::prelude::*;
-use magpie_client::types::{Bonus, Direction, Position};
+use magpie_client::types::{Bonus, Direction, Position, Tile};
 
 /// A tile the board shows ahead of play: of the selected move, or of an
 /// endgame line, with who plays it and at which of its moves.
@@ -21,6 +21,117 @@ struct Square {
     arrow: Option<&'static str>,
     /// The candidate move's score, on one of its tiles.
     badge: Option<i32>,
+}
+
+/// The tiles of the selected play, `choice`, or of an endgame or
+/// pre-endgame line of it through the moves chosen: each with who plays it
+/// and at which move of the line.
+fn selected_play_tiles(
+    state: &AppState,
+    choice: Option<&Choice>,
+    position: Option<&Position>,
+) -> Vec<PreviewTile> {
+    let threats_shown = *state.analysis_tab.read() == crate::tabs::EngineTab::Threats;
+    let line_preview = state.line_preview.read().clone();
+    let peg_line = state.peg_line.read().clone();
+    choice
+        .map(|choice| {
+            let through = line_preview
+                .as_ref()
+                .filter(|(first, _)| *first == choice.mv.ucgi)
+                .map(|(_, steps)| *steps);
+            let peg_through = peg_line
+                .as_ref()
+                .filter(|line| line.ucgi == choice.mv.ucgi && choice.peg.is_some());
+            if let (Some(line), Some(at)) = (peg_through, position.as_ref()) {
+                return peg_line_tiles(at, &choice.mv, line);
+            }
+            match (choice.endgame.as_ref(), through) {
+                (Some(endgame), Some(steps)) if !endgame.line.is_empty() => {
+                    endgame
+                        .line
+                        .iter()
+                        .take(steps)
+                        .enumerate()
+                        .flat_map(|(step, line_move)| {
+                            line_move.mv.placed_tiles().into_iter().map(
+                                move |(row, col, letter)| PreviewTile {
+                                    row,
+                                    col,
+                                    letter: letter.to_string(),
+                                    player: Some(line_move.player),
+                                    step: Some(step + 1),
+                                },
+                            )
+                        })
+                        .collect()
+                }
+                _ => {
+                    // An endgame or pre-endgame move is shown in its
+                    // player's color, as its line's moves are.
+                    let player = match (&choice.endgame, &choice.peg) {
+                        (Some(endgame), _) => endgame
+                            .line
+                            .first()
+                            .map(|step| step.player)
+                            .or(position.as_ref().map(|at| at.on_turn)),
+                        (None, Some(_)) => position.as_ref().map(|at| at.on_turn),
+                        // A threat is the opponent's.
+                        (None, None) if threats_shown => position.as_ref().map(|at| 1 - at.on_turn),
+                        (None, None) => None,
+                    };
+                    choice
+                        .mv
+                        .placed_tiles()
+                        .into_iter()
+                        .map(|(row, col, letter)| PreviewTile {
+                            row,
+                            col,
+                            letter: letter.to_string(),
+                            player,
+                            step: None,
+                        })
+                        .collect()
+                }
+            }
+        })
+        .unwrap_or_default()
+}
+
+/// The position shown with the tiles on the board that aren't played: those
+/// of the play selected, or of a line of it, and of the play the threats
+/// come after.
+pub(crate) fn position_with_play(state: &AppState) -> Option<Position> {
+    let mut shown = state.position()?;
+    let choice = state.selected_choice();
+    let base = state
+        .play_before_threats()
+        .into_iter()
+        .flat_map(|play| {
+            play.placed_tiles()
+                .into_iter()
+                .map(|(row, col, letter)| (row, col, letter.to_string()))
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    let selected = selected_play_tiles(state, choice.as_ref(), Some(&shown))
+        .into_iter()
+        .map(|tile| (tile.row, tile.col, tile.letter));
+    for (row, col, letter) in base.into_iter().chain(selected) {
+        if let Some(square) = shown
+            .board
+            .get_mut(row)
+            .and_then(|cells| cells.get_mut(col))
+            .filter(|square| square.is_none())
+        {
+            *square = Some(Tile {
+                blank: letter.chars().any(char::is_lowercase),
+                letter: letter.to_uppercase(),
+                owner: None,
+            });
+        }
+    }
+    Some(shown)
 }
 
 /// Where a candidate move's score badge goes: the word's first square, top
@@ -144,74 +255,8 @@ pub fn Board() -> Element {
     let draft = state.draft.read().clone();
     let typing = *state.typing.read();
     let preview = state.selected_choice();
-    let threats_shown = *state.analysis_tab.read() == crate::tabs::EngineTab::Threats;
-    // The selected play, or an endgame line through the moves chosen:
-    // each tile with who plays it and at which move of the line.
-    let line_preview = state.line_preview.read().clone();
     let peg_line = state.peg_line.read().clone();
-    let preview_tiles: Vec<PreviewTile> = preview
-        .as_ref()
-        .map(|choice| {
-            let through = line_preview
-                .as_ref()
-                .filter(|(first, _)| *first == choice.mv.ucgi)
-                .map(|(_, steps)| *steps);
-            let peg_through = peg_line
-                .as_ref()
-                .filter(|line| line.ucgi == choice.mv.ucgi && choice.peg.is_some());
-            if let (Some(line), Some(at)) = (peg_through, position.as_ref()) {
-                return peg_line_tiles(at, &choice.mv, line);
-            }
-            match (choice.endgame.as_ref(), through) {
-                (Some(endgame), Some(steps)) if !endgame.line.is_empty() => {
-                    endgame
-                        .line
-                        .iter()
-                        .take(steps)
-                        .enumerate()
-                        .flat_map(|(step, line_move)| {
-                            line_move.mv.placed_tiles().into_iter().map(
-                                move |(row, col, letter)| PreviewTile {
-                                    row,
-                                    col,
-                                    letter: letter.to_string(),
-                                    player: Some(line_move.player),
-                                    step: Some(step + 1),
-                                },
-                            )
-                        })
-                        .collect()
-                }
-                _ => {
-                    // An endgame or pre-endgame move is shown in its
-                    // player's color, as its line's moves are.
-                    let player = match (&choice.endgame, &choice.peg) {
-                        (Some(endgame), _) => endgame
-                            .line
-                            .first()
-                            .map(|step| step.player)
-                            .or(position.as_ref().map(|at| at.on_turn)),
-                        (None, Some(_)) => position.as_ref().map(|at| at.on_turn),
-                        // A threat is the opponent's.
-                        (None, None) if threats_shown => position.as_ref().map(|at| 1 - at.on_turn),
-                        (None, None) => None,
-                    };
-                    choice
-                        .mv
-                        .placed_tiles()
-                        .into_iter()
-                        .map(|(row, col, letter)| PreviewTile {
-                            row,
-                            col,
-                            letter: letter.to_string(),
-                            player,
-                            step: None,
-                        })
-                        .collect()
-                }
-            }
-        })
-        .unwrap_or_default();
+    let preview_tiles = selected_play_tiles(&state, preview.as_ref(), position.as_ref());
     // The play the threats come after, on the board under the one selected.
     let before_threats = state.play_before_threats();
     let base_tiles: Vec<PreviewTile> = before_threats

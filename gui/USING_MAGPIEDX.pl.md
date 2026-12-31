@@ -89,7 +89,8 @@ taki układ kolumn, który daje planszy najwięcej miejsca w Twoim oknie.
 **Nowa partia.** Wybierz **Partia ▸ Nowa partia…** (Ctrl+N) lub Nowa partia
 w nowej karcie… (Ctrl+Shift+N). Wybierz słownik, planszę (zobacz [Układy
 planszy](#układy-planszy)), zasadę sprawdzania, przeciwnika (innego gracza lub
-MAGPIE) i imiona graczy.
+MAGPIE) i imiona graczy. Jeśli wyświetlana partia ma niezapisane ruchy,
+pozostaje w swojej karcie, a nowa partia otwiera się w innej.
 
 **Plik GCG.** Upuść pliki GCG w dowolnym miejscu okna albo wybierz
 **Partia ▸ Otwórz GCG…** (Ctrl+O) i upuść pliki na jego pole
@@ -211,11 +212,17 @@ partii, czy na bieżąco w trakcie gry.
    pozostał, jest oznaczany `*`; zdjęty po sprawdzeniu jest zapisywany
    jako ruch i jego wycofanie.
 6. **Sprawdzenia.** Kliknij prawym przyciskiem ruch w Historii, aby dodać
-   mu premię za sprawdzenie (lub naciśnij Ctrl+Y), albo – przy
-   sprawdzaniu z utratą kolejki – aby zapisać stratę kolejki
-   sprawdzającego.
-7. **Notatki.** Pisz w panelu Notatki, aby dołączyć notatkę do
-   wyświetlanego ruchu. Notatki są zapisywane w pliku GCG.
+   mu premię za sprawdzenie, albo – przy sprawdzaniu z utratą kolejki –
+   aby zapisać stratę kolejki sprawdzającego. Ctrl+Y robi to dla
+   zaznaczonego ruchu, a gdy żaden nie jest zaznaczony – dla ostatniego
+   wykonanego ruchu.
+7. **Notatki.** Pisz w panelu Notatki, aby dołączyć notatkę do ruchu,
+   który zaraz zatwierdzisz, albo – po powrocie do wcześniejszej kolejki –
+   do ruchu, który tam wykonano. Notatki są zapisywane w pliku GCG.
+8. **Cofanie i kopiowanie.** **Ctrl+Z** cofa ostatnią zmianę: płytkę
+   położoną na planszy, ruch, premię za sprawdzenie, notatkę, stojak lub
+   partię zastąpioną inną. **Ctrl+C** kopiuje zaznaczony ruch, na przykład
+   `13C HAT`.
 
 Poruszaj się po partii strzałkami po obu stronach stojaka, klikając ruchy
 w Historii albo skrótami Ctrl+B i Ctrl+F (Ctrl+Home i Ctrl+End

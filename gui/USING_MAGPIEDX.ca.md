@@ -93,7 +93,8 @@ tauler dins la teva finestra.
 nova en una pestanya nova… (Ctrl+Shift+N). Tria el diccionari, el tauler
 (consulta [Disposicions de tauler](#disposicions-de-tauler)), la regla
 d'impugnació, el contrincant (un altre jugador, o MAGPIE) i els noms dels
-jugadors.
+jugadors. Si la partida que es mostra té jugades que no has desat, es queda
+a la seva pestanya i la partida nova s'obre en una altra.
 
 **Un fitxer GCG.** Deixa anar fitxers GCG a qualsevol lloc de la
 finestra, o tria **Partida ▸ Obre un GCG…** (Ctrl+O) i deixa anar els
@@ -223,11 +224,17 @@ d'un full d'anotació, o mentre es juga.
    tauler. La que s'ha quedat es marca amb `*`; la que s'ha retirat per
    impugnació es registra com la jugada i la seva retirada.
 6. **Impugnacions.** Fes clic amb el botó dret a una jugada de
-   l'Historial per donar-li una bonificació per impugnació (o prem
-   Ctrl+Y), o, amb impugnació doble, per registrar el torn perdut de qui
-   ha impugnat.
+   l'Historial per donar-li una bonificació per impugnació, o, amb
+   impugnació doble, per registrar el torn perdut de qui ha impugnat.
+   Ctrl+Y fa una cosa o l'altra per a la jugada seleccionada o, si no n'hi
+   ha cap, per a l'última jugada feta.
 7. **Notes.** Escriu al plafó Notes per afegir una nota a la jugada que
-   es mostra. Les notes es desen al GCG.
+   estàs a punt de confirmar o, si has tornat a un torn anterior, a la
+   jugada que s'hi va fer. Les notes es desen al GCG.
+8. **Desfer i copiar.** **Ctrl+Z** desfà l'últim canvi: una fitxa posada al
+   tauler, una jugada, una bonificació per impugnació, una nota, un
+   faristol o una partida substituïda per una altra. **Ctrl+C** copia la
+   jugada seleccionada, com ara `13C HAT`.
 
 Mou-te endavant i enrere per la partida amb les fletxes que hi ha a
 banda i banda del faristol, fent clic a les jugades de l'Historial, o amb

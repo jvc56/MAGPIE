@@ -55,7 +55,7 @@ impl Binding {
 
 /// The shortcuts that can be given other keys, in the order Help ▸
 /// Keyboard shortcuts and Settings list them.
-pub const BINDINGS: [Binding; 47] = [
+pub const BINDINGS: [Binding; 49] = [
     binding("newGame", n!("New game"), "Ctrl+N"),
     binding("newGameTab", n!("New game in a new tab"), "Ctrl+Shift+N"),
     binding("open", n!("Open a GCG"), "Ctrl+O"),
@@ -120,13 +120,23 @@ pub const BINDINGS: [Binding; 47] = [
     ),
     binding(
         "bonusUp",
-        n!("Add a challenge bonus to the play selected (in Moves, or shown in the history)"),
+        n!("Add a challenge bonus to the play selected (in a list, or shown in the history), or with none, to the last play made"),
         "Ctrl+Y",
     ),
     binding(
         "bonusDown",
-        n!("Take a challenge bonus off the play selected"),
+        n!("Take a challenge bonus off the play selected, or with none, off the last play made"),
         "Ctrl+Shift+Y",
+    ),
+    binding(
+        "undo",
+        n!("Undo the last change: a tile put on the board, a move committed, a challenge bonus, a note, a rack, or a game replaced by another"),
+        "Ctrl+Z",
+    ),
+    binding(
+        "copyMove",
+        n!("Copy the play selected, as 13C HAT"),
+        "Ctrl+C",
     ),
     binding(
         "analyzeGame",
@@ -650,6 +660,38 @@ impl AppState {
         }
     }
 
+    /// Copies the play selected as the app writes it (13C HAT): in the
+    /// history (the panel clicked last), the one shown; otherwise those
+    /// selected in the list, a line each, or the one typed or put on the
+    /// board.
+    fn copy_selected_move(self) {
+        let notation = self.notation();
+        let in_history = *self.text_panel.peek() == crate::layout::PanelId::History;
+        let shown = in_history
+            .then(|| self.event_text(*self.cursor.peek()))
+            .flatten();
+        let text = shown.unwrap_or_else(|| {
+            let picked: Vec<String> = self
+                .picked_choices()
+                .iter()
+                .map(|choice| notation.move_text(&choice.mv.text))
+                .collect();
+            if picked.is_empty() {
+                self.move_text.peek().trim().to_string()
+            } else {
+                picked.join("\n")
+            }
+        });
+        if text.is_empty() {
+            return;
+        }
+        spawn(async move {
+            if !crate::platform::copy_text(text).await {
+                self.report(tr!("The play couldn't be copied."));
+            }
+        });
+    }
+
     fn shortcut(mut self, action: &str) {
         let cursor = *self.cursor.read();
         match action {
@@ -743,6 +785,8 @@ impl AppState {
             "commitTop" => self.commit_top(),
             "bonusUp" => self.step_selected_bonus(true),
             "bonusDown" => self.step_selected_bonus(false),
+            "undo" => self.undo_change(),
+            "copyMove" => self.copy_selected_move(),
             "drawRack" => self.draw_random_rack(),
             "typeRack" => self.type_rack(),
             "filter" => self.open_filter(),

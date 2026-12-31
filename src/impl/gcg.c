@@ -305,6 +305,27 @@ static bool set_event_rack_from_matching(const GCGParser *gcg_parser,
   return success;
 }
 
+// Sets a challenge bonus's rack from the matching group. Quackle writes the
+// word UNKNOWN for a rack it doesn't know, whose letters are all tiles: it is
+// no rack at all, as an empty one is.
+static bool set_challenge_bonus_rack_from_matching(const GCGParser *gcg_parser,
+                                                   const char *gcg_line,
+                                                   int group_index,
+                                                   GameEvent *game_event) {
+  char *rack_string =
+      get_matching_group_as_string(gcg_parser, gcg_line, group_index);
+  const bool is_unknown = strings_equal(rack_string, GCG_UNKNOWN_RACK_STRING);
+  free(rack_string);
+  if (is_unknown) {
+    rack_set_dist_size_and_reset(game_event_get_rack(game_event),
+                                 ld_get_size(gcg_parser->ld));
+    game_event_set_num_unknown_rack_tiles(game_event, 0);
+    return true;
+  }
+  return set_event_rack_from_matching(gcg_parser, gcg_line, group_index,
+                                      game_event, true);
+}
+
 void add_matching_group_to_string_builder(StringBuilder *sb,
                                           const GCGParser *gcg_parser,
                                           const char *gcg_line,
@@ -932,8 +953,8 @@ bool parse_gcg_line(GCGParser *gcg_parser, const char *gcg_line,
     }
     game_event_set_player_index(game_event, player_index);
     game_event_set_type(game_event, GAME_EVENT_CHALLENGE_BONUS);
-    if (!set_event_rack_from_matching(gcg_parser, gcg_line, 2, game_event,
-                                      true)) {
+    if (!set_challenge_bonus_rack_from_matching(gcg_parser, gcg_line, 2,
+                                                game_event)) {
       error_stack_push(
           error_stack, ERROR_STATUS_GCG_PARSE_RACK_MALFORMED,
           get_formatted_string("could not parse challenge bonus rack: %s",

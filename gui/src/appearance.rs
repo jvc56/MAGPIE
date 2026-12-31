@@ -144,7 +144,7 @@ impl ColorSlot {
             ColorSlot::Tile => &["--tile"],
             ColorSlot::TileText => &["--tile-text", "--tile-value"],
             ColorSlot::TileBorder => &["--tile-border"],
-            ColorSlot::Blank => &["--blank-text"],
+            ColorSlot::Blank => &["--blank-text", "--blank-letter"],
             ColorSlot::BlankMark => &["--blank-mark"],
             // The board blends between them square by square (heat_ramp).
             ColorSlot::HeatLow | ColorSlot::HeatHigh => &[],
@@ -369,18 +369,24 @@ pub enum BlankMark {
     #[serde(alias = "circle")]
     ThinCircle,
     /// A thin square frame just inside the tile's edge, the letter in the
-    /// tiles' own color: the default.
+    /// tiles' own color until the blank letters have one: the default.
     #[default]
     #[serde(alias = "box")]
     InsetSquare,
     /// A soft disc of the mark's color behind the letter.
     TintedDisc,
     /// The whole face tinted with the mark's color, the letter in the
-    /// tiles' own.
+    /// tiles' own likewise.
     TintedTile,
 }
 
 impl BlankMark {
+    /// Whether a blank's letter is in the tiles' own color until the blank
+    /// letters are given one: the mark tells the blank.
+    pub fn keeps_tile_letters(self) -> bool {
+        matches!(self, BlankMark::InsetSquare | BlankMark::TintedTile)
+    }
+
     pub const ALL: [BlankMark; 5] = [
         BlankMark::ThinCircle,
         BlankMark::ColorOnly,
@@ -628,8 +634,11 @@ impl BoardLook {
         match chosen(&self.colors, slot) {
             Some(color) => Some(color.to_string()),
             None if slot.none_by_default() => None,
-            // The blank mark is the blank letters' color until it has one.
-            None if slot == ColorSlot::BlankMark => self.color(ColorSlot::Blank),
+            // The blank letters are the tiles' color where the mark alone
+            // tells a blank.
+            None if slot == ColorSlot::Blank && self.blank_mark.keeps_tile_letters() => {
+                self.color(ColorSlot::TileText)
+            }
             None => Some(slot.theme_default(self.light).to_string()),
         }
     }
@@ -669,6 +678,21 @@ pub fn contrast_text(color: &str) -> &'static str {
         "#000000"
     } else {
         "#ffffff"
+    }
+}
+
+/// Gives the blank mark in `colors` a color of its own, as settings from
+/// before the blank letters' and the mark's were apart showed it: the blank
+/// letters' color, which the letters took only with some marks.
+pub fn split_blank_colors(colors: &mut BTreeMap<String, String>, mark: BlankMark) {
+    let Some(letters) = colors.get(ColorSlot::Blank.key()).cloned() else {
+        return;
+    };
+    colors
+        .entry(ColorSlot::BlankMark.key().to_string())
+        .or_insert(letters);
+    if mark.keeps_tile_letters() {
+        colors.remove(ColorSlot::Blank.key());
     }
 }
 
@@ -722,6 +746,44 @@ pub fn custom_style(colors: &BTreeMap<String, String>, tile_font: TileFont) -> S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_blank_letters_and_the_blank_mark_have_their_own_colors() {
+        let colors = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            pairs
+                .iter()
+                .map(|(slot, color)| (slot.to_string(), color.to_string()))
+                .collect()
+        };
+        for blank_mark in BlankMark::ALL {
+            let mut look = BoardLook {
+                blank_mark,
+                colors: colors(&[("blank", "#0000ff")]),
+                ..Default::default()
+            };
+            assert_eq!(look.color(ColorSlot::Blank).as_deref(), Some("#0000ff"));
+            assert_eq!(look.color(ColorSlot::BlankMark).as_deref(), Some("#b41a1a"));
+            look.colors = colors(&[("blankMark", "#00ff00")]);
+            assert_eq!(look.color(ColorSlot::BlankMark).as_deref(), Some("#00ff00"));
+            assert_ne!(look.color(ColorSlot::Blank).as_deref(), Some("#00ff00"));
+        }
+        // The stylesheet takes the letters' color with every mark.
+        let style = custom_style(&colors(&[("blank", "#0000ff")]), TileFont::default());
+        assert!(style.contains("--blank-letter: #0000ff;"));
+        assert!(!style.contains("--blank-mark"));
+        assert!(include_str!("../assets/main.css")
+            .contains("color: var(--blank-letter, var(--tile-text));"));
+        // Settings from before show blanks as they did.
+        let mut inset = colors(&[("blank", "#0000ff")]);
+        split_blank_colors(&mut inset, BlankMark::InsetSquare);
+        assert_eq!(inset, colors(&[("blankMark", "#0000ff")]));
+        let mut circle = colors(&[("blank", "#0000ff")]);
+        split_blank_colors(&mut circle, BlankMark::ThinCircle);
+        assert_eq!(
+            circle,
+            colors(&[("blank", "#0000ff"), ("blankMark", "#0000ff")])
+        );
+    }
 
     #[test]
     fn board_labels_letter_the_columns_or_the_rows() {

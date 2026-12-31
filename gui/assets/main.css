@@ -38,7 +38,7 @@
   --tile-value: #4d3f24;
   --tile-last: #f5c96a;
   --blank-text: #b41a1a;
-  --blank-mark: var(--blank-text);
+  --blank-mark: #b41a1a;
   /* Bonus squares: quiet fills with colored labels, so the tiles lead. */
   --tw: #4a2a2f;
   --tw-text: #ff9e9e;
@@ -3515,8 +3515,7 @@ tbody tr.played td:first-child {
   text-transform: uppercase;
 }
 
-/* How a blank is marked (appearance.rs BlankMark), in --blank-mark, the
-   blank letters' color until one of its own is chosen: a square frame
+/* How a blank is marked (appearance.rs BlankMark), in --blank-mark: a square frame
    inside the tile's edge (the default), a thin circle round a smaller
    letter, a soft disc behind the letter, or the whole face tinted. */
 .app.blank-mark-circle .square.tile.blank .letter,
@@ -3543,7 +3542,8 @@ tbody tr.played td:first-child {
 
 .app.blank-mark-inset .square.tile.blank,
 .app.blank-mark-tint .square.tile.blank {
-  color: var(--tile-text);
+  /* The tiles' own, until the blank letters are given a color. */
+  color: var(--blank-letter, var(--tile-text));
 }
 
 /* A border, its width and place in whole pixels, so its four sides are

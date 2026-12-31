@@ -132,10 +132,19 @@ the command line's peg does), and Ctrl+L an inference, each going to its tab as 
 (↓ then goes to the first play); while that analysis runs, its key pauses
 or resumes it, and with Shift (Ctrl+Shift+M, Ctrl+Shift+E, Ctrl+Shift+L)
 starts it anew. Ctrl+Y adds +5 to the challenge bonus of the play selected
-(the history's play at the cursor with the History tab shown, else the one
-play selected in Moves) and Ctrl+Shift+Y takes 5 off, or under double
-challenge, in the history, marks and unmarks the lost turn of the
-challenger of the last play made; Ctrl+Shift+A
+(the history's play at the cursor when the History was clicked last, else the
+play selected in Moves, Sim or Endgame), or with none selected, of the last
+play made before the turn shown, and Ctrl+Shift+Y takes 5 off, or under double
+challenge, marks and unmarks the lost turn of the
+challenger of the last play made. Ctrl+Z takes back the last change
+(undo.rs): the last tile put on the board, else a move committed, a challenge
+bonus, a note, a rack typed, a score edited, or a game opened or started in
+place of another; up to 50 of them for each tab, but not in a game against
+MAGPIE while it is played, nor in one followed on Woogles. Ctrl+C copies the
+play selected as the app writes it (13C HAT), or with text selected, the
+text. The rack's box, which takes the keyboard after each move, and the move
+box leave Ctrl+Y to the game, Ctrl+Z when empty and Ctrl+C with none of
+their text selected; Ctrl+Shift+A
 analyzes the game shown, as Analyze ▸ Analyze current game does, for the
 players it was last asked for; Ctrl+1 to Ctrl+5 show the Moves, Sim,
 Infer, Threats and Endgame or PEG tabs; Ctrl+D opens Anagram Search, Ctrl+U
@@ -294,7 +303,8 @@ Each game is in a tab of its own in the top bar, as a browser's pages are,
 named for its players (pointing at it gives the file, the lexicon and the
 turn). Game ▸ New game in new tab… (Ctrl+Shift+N) and Open GCG in new tab…
 (Ctrl+Shift+O) open one, as do Ctrl+click on Load and the + at the strip's
-end; Ctrl+W closes the tab shown (asking first when its game has changes not
+end, and as New game… does when the game shown has moves not saved, which
+stays in its tab; Ctrl+W closes the tab shown (asking first when its game has changes not
 saved), and Ctrl+Tab and Ctrl+Shift+Tab go through them. Two tabs of the same players
 are told apart by their files' names, or failing that by a number. Tabs shrink as
 there are more of them, then the strip's ⌄ lists the tabs with no room. Going to
@@ -633,8 +643,10 @@ there), so type the rack before recording the lost turn. A play that
 goes out ends the game, so challenging it costs no turn: no pass is
 recorded, and its chip isn't offered. The
 Notes panel, under the unseen tiles, keeps a note on
-the move at the cursor (or the last move) in the game's GCG, saved as it is
-typed. A play and its withdrawal or challenge bonus, two lines in the GCG,
+the move made from the position shown in the game's GCG, saved as it is
+typed. At the end of a game not over, that move is yet to be made: the note
+waits for it, kept with the tab, and is recorded as it is committed. Once
+the game is over the note is the last move's. A play and its withdrawal or challenge bonus, two lines in the GCG,
 share one note: the play's, or the next line's when the play has none.
 In a game against MAGPIE the panel's Notes are for the game instead, for
 anything you want to keep track of; they stay with the game (and its
@@ -856,8 +868,8 @@ their usual coordinates, 8D across and D8 down), how tiles look (flat at first, 
 color, border (none at first) and letter size, the rack's size, and how a
 blank on the board shows: its letter's case and color, and its mark, a
 inset square at first, or a thin circle, none (the color only), a tinted
-disc or a tinted tile, in the Blank mark color (dark red at first, as the
-letter is), and for the square or circle, how thick its line is. Colors of your own: the accent, blue at first, of every
+disc or a tinted tile, in the Blank mark color (dark red at first), apart from the Blank letters'
+color (with the square or a tinted tile, the tiles' letters' until chosen), and for the square or circle, how thick its line is. Colors of your own: the accent, blue at first, of every
 outline, tab, button and link; and each player's color, blue and green at
 first, which fills their tiles in an endgame line or a threat (as a light
 tint), and the tiles of a play not yet made, selected or being placed, for
@@ -982,7 +994,7 @@ row's ⋯ has Download the latest definitions to take corrections, and Use
 your own definitions file…. A word's lexical symbols in a file (ZAX#,
 ABOx) aren't part of it. For any other lexicon the Defs badge imports a TSV of a word and its
 definition a line, a tab between them, as a lexicon's definitions; then
-clicking a played tile outlines the words through it, across and down, and
+clicking a tile, played or of the play selected, outlines the words through it, across and down, and
 shows their definitions in a popover at that square, once the game is
 over, or during it too, as Settings ▸ Game ▸ Show definitions says
 (or never). Escape or a click elsewhere closes it; the row's ⋯ forgets

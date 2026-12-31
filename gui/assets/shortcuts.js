@@ -44,6 +44,17 @@ const TEXT_EDITING_KEYS = new Set([
   "ctrl+arrowdown", "ctrl+shift+arrowup", "ctrl+shift+arrowdown",
 ]);
 
+// Whether the rack's box or the move box leaves a text editing key to the
+// game. The rack's box takes the keyboard after each move, so Undo in it
+// while it is empty is the move's, as a challenge bonus is, and Copy with
+// none of its text selected is the play's.
+function gameTakesKey(target, action) {
+  if (!target.matches("#rack-input, #move")) return false;
+  if (action === "undo") return target.value === "";
+  if (action === "copyMove") return target.selectionStart === target.selectionEnd;
+  return action === "bonusUp";
+}
+
 function installShortcuts(report) {
   // Which the last input was, a pointer or a key, for focus outlines
   // (main.css): WebKit counts a click on the board as reaching it by the
@@ -95,7 +106,9 @@ function installShortcuts(report) {
     if (!action) return;
     // Text being typed keeps its own editing keys: undo and redo, select
     // all, the clipboard, and moving or deleting by word or to either end.
-    if (typing && TEXT_EDITING_KEYS.has(shortcutKey(event))) return;
+    if (typing && TEXT_EDITING_KEYS.has(shortcutKey(event)) && !gameTakesKey(target, action)) return;
+    // Text selected anywhere on the page is what Copy copies.
+    if (action === "copyMove" && !(window.getSelection()?.isCollapsed ?? true)) return;
     event.preventDefault();
     event.stopPropagation();
     report(action);

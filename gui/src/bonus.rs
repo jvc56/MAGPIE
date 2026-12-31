@@ -155,6 +155,25 @@ pub fn lost_turn_markable(events: &[EventSummary], index: usize, ended: bool) ->
             || !ended)
 }
 
+/// The play the challenge shortcuts mark at the turn `cursor`: in the
+/// history, the play shown (`shown`), the one made at that turn; otherwise,
+/// or at the end of the game, the last one made before it. Between a play
+/// and its bonus, the play.
+fn play_to_mark(events: &[EventSummary], cursor: usize, shown: bool) -> Option<usize> {
+    let before = cursor.checked_sub(1);
+    if let Some(play) = before.filter(|play| challenge_bonus(events, *play).is_some()) {
+        return Some(play);
+    }
+    if shown && cursor < events.len() {
+        return Some(cursor);
+    }
+    // Past the last play's bonus, a turn lost challenging it, and what the
+    // end of the game added.
+    (0..before.map_or(0, |last| last + 1))
+        .rev()
+        .find(|&index| !events[index].description.starts_with('(') && !is_pass(events, index))
+}
+
 /// The last number on an event line: the player's total.
 fn total_of(line: &str) -> Option<i64> {
     line.split_whitespace().last()?.parse().ok()
@@ -324,66 +343,62 @@ impl AppState {
 
     /// The challenge shortcuts, for the rule's own mark: one bonus more
     /// (`up`) or one fewer on the play selected, or under double challenge
-    /// the challenger's lost turn marked (`up`) or unmarked. In the history
-    /// (the panel clicked last) that is the play shown; otherwise, for a
-    /// bonus, the play selected alone in Moves, to commit with it. A lost
-    /// turn is only marked on a play made.
+    /// the challenger's lost turn marked (`up`) or unmarked. The play
+    /// selected is, in the history (the panel clicked last), the one shown;
+    /// otherwise, for a bonus, the one selected in a list of the player on
+    /// turn's plays, to commit with it. With none selected it is the last
+    /// play made before the turn shown. A lost turn is only marked on a play
+    /// made.
     pub fn step_selected_bonus(self, up: bool) {
         let step = self.challenge_bonus_points();
         let double = self.challenge_rule() == magpie_client::types::ChallengeRule::Double;
         if step == 0 && !double {
             return;
         }
-        if *self.text_panel.peek() == crate::layout::PanelId::History {
-            let Some(record) = self.record.read().clone() else {
-                return;
-            };
-            let events = record.events();
-            let cursor = *self.cursor.read();
-            // Between a play and its bonus, the play.
-            let index = if cursor > 0 && challenge_bonus(&events, cursor - 1).is_some() {
-                cursor - 1
-            } else {
-                cursor
-            };
-            if double {
-                if lost_turn_markable(&events, index, record.ended) {
-                    self.set_lost_turn(index, up);
-                }
-                return;
-            }
-            let now = challenge_bonus(&events, index).map(|bonus| bonus.score.max(0) as u32);
-            if now.is_none() && !takes_bonus(&events, index) {
-                return;
-            }
-            let now = now.unwrap_or(0);
-            let points = if up {
-                now + step
-            } else {
-                now.saturating_sub(step)
-            };
-            if points != now {
-                self.set_challenge_bonus(index, Some(points));
-            }
-            return;
-        }
-        if double || *self.analysis_tab.peek() != crate::tabs::EngineTab::Moves {
-            return;
-        }
-        let picked = self.picked_choices();
-        let [choice] = picked.as_slice() else {
+        let Some(record) = self.record.read().clone() else {
             return;
         };
-        if !self.can_mark_bonus(&choice.mv) {
+        let events = record.events();
+        let cursor = *self.cursor.read();
+        let in_history = *self.text_panel.peek() == crate::layout::PanelId::History;
+        // The threats selected are the opponent's.
+        let own_plays = *self.analysis_tab.peek() != EngineTab::Threats;
+        if let (false, false, true, Some(choice)) =
+            (in_history, double, own_plays, self.selected_choice())
+        {
+            if self.can_mark_bonus(&choice.mv) {
+                let count = self.bonus_count(&choice.mv.ucgi);
+                let count = if up {
+                    count + 1
+                } else {
+                    count.saturating_sub(1)
+                };
+                self.set_bonus_count(&choice.mv.ucgi, count);
+            }
             return;
         }
-        let count = self.bonus_count(&choice.mv.ucgi);
-        let count = if up {
-            count + 1
+        let Some(index) = play_to_mark(&events, cursor, in_history) else {
+            return;
+        };
+        if double {
+            if lost_turn_markable(&events, index, record.ended) {
+                self.set_lost_turn(index, up);
+            }
+            return;
+        }
+        let now = challenge_bonus(&events, index).map(|bonus| bonus.score.max(0) as u32);
+        if now.is_none() && !takes_bonus(&events, index) {
+            return;
+        }
+        let now = now.unwrap_or(0);
+        let points = if up {
+            now + step
         } else {
-            count.saturating_sub(1)
+            now.saturating_sub(step)
         };
-        self.set_bonus_count(&choice.mv.ucgi, count);
+        if points != now {
+            self.set_challenge_bonus(index, Some(points));
+        }
     }
 
     /// How many challenge bonuses the move about to be committed was
@@ -527,11 +542,17 @@ impl AppState {
                 });
                 return;
             }
+            // With the note waiting for that turn's move, if any.
+            let note = if at == events.len() {
+                self.next_note.read().clone()
+            } else {
+                String::new()
+            };
             GameAction::Commit {
                 at,
                 rack,
                 mv: "pass".into(),
-                note: LOST_TURN.into(),
+                note: with_lost_turn(&note, true),
             }
         } else {
             return;
@@ -546,6 +567,9 @@ impl AppState {
                     let end = update.record.event_count();
                     // The pass recorded is shown, as a commit is.
                     let at = if records_pass { end } else { cursor.min(end) };
+                    if records_pass {
+                        self.next_note.set(String::new());
+                    }
                     self.set_record(update.record, at);
                 }
                 Err(error) => {
@@ -872,6 +896,32 @@ pub fn LostTurnChip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shortcuts_mark_the_play_shown_or_the_last_made() {
+        let event = |player: usize, description: &str| EventSummary {
+            player,
+            rack: String::new(),
+            description: description.into(),
+            score: 0,
+            total: 0,
+        };
+        let mut events = vec![event(0, "8D QI"), event(1, "9C ZA"), event(0, "7H AB")];
+        // The one shown in the history, else the one before.
+        assert_eq!(play_to_mark(&events, 1, true), Some(1));
+        assert_eq!(play_to_mark(&events, 1, false), Some(0));
+        assert_eq!(play_to_mark(&events, 0, false), None);
+        // At the end none is shown: the last play, past its bonus.
+        assert_eq!(play_to_mark(&events, 3, true), Some(2));
+        events.push(event(0, CHALLENGE));
+        assert_eq!(play_to_mark(&events, 4, true), Some(2));
+        assert_eq!(play_to_mark(&events, 4, false), Some(2));
+        assert_eq!(play_to_mark(&events, 3, true), Some(2));
+        // Under double challenge, the play the turn was lost to.
+        let lost = [event(0, "8D QI"), event(1, "-")];
+        assert_eq!(play_to_mark(&lost, 2, false), Some(0));
+        assert_eq!(play_to_mark(&[], 0, true), None);
+    }
 
     #[test]
     fn the_last_event_goes_with_its_notes() {
