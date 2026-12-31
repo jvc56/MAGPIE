@@ -499,7 +499,7 @@ jobs:
       - name: Build and run TUI app tests
         run: |
           sudo apt-get install -y libnotcurses-dev libfreetype-dev zlib1g-dev pkg-config
-          make magpie_tui_app_test BUILD=no_pgo_release TUI_LTO= && ./bin/magpie_tui_app_test
+          make magpie_tui_app_test BUILD=no_pgo_release && ./bin/magpie_tui_app_test
 
   # The other jobs build with the releases' Clang. Many who build MAGPIE on
   # Linux have GCC, so this runs the default suite in GCC's optimized build,
