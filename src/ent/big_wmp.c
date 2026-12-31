@@ -10,7 +10,6 @@
 #include "big_bit_rack.h"
 #include "letter_distribution.h"
 #include <assert.h>
-#include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

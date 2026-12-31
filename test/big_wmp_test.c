@@ -727,7 +727,7 @@ static void test_big_wmp_files(void) {
   size_t last_letter_offset = num_bytes - 1;
   for (int length = BIG_WMP_MAX_WORD_LENGTH; length > MAX_LENGTH; length--) {
     // An empty length's counts
-    last_letter_offset -= 5 * 4;
+    last_letter_offset -= 5 * sizeof(uint32_t);
   }
   bad[last_letter_offset] = (uint8_t)ld_get_size(ld);
   assert_file_refused(filename, ld, bad, num_bytes, ERROR_STATUS_RW_READ_ERROR);
@@ -869,7 +869,7 @@ static void bench_lookups(const BigWMP *big_wmp, const WMP *wmp,
   BigWMPWords *classes =
       malloc_or_die(BIG_WMP_TEST_MAX_CLASSES * sizeof(BigWMPWords));
   MachineLetter *buffer =
-      malloc_or_die(BIG_WMP_TEST_MAX_WORDS * BIG_WMP_MAX_WORD_LENGTH);
+      malloc_or_die((size_t)BIG_WMP_TEST_MAX_WORDS * BIG_WMP_MAX_WORD_LENGTH);
   for (int num_blanks = 0; num_blanks <= BIG_WMP_BENCH_MAX_BLANKS;
        num_blanks++) {
     const int num_racks = BIG_WMP_BENCH_RACKS >> num_blanks;
