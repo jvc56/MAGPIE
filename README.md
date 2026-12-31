@@ -842,6 +842,29 @@ Evaluate the result with autoplay and game pairs. `help leavegen`,
 by running its server's tasks: it claims tasks, runs them, and submits the
 results until the server has no more work. Learn more at https://birdtest.org.
 
+### Playing in an arena
+
+`arena` plays as a bot on an arena server, against other people's bots, from
+wherever MAGPIE runs. It asks the server for positions over HTTP, chooses each
+play as `choose` does, on the game's clock, and sends it back, until it is
+stopped. It reads a settings file, `arena.txt` unless another is given:
+
+```
+server https://arena.example
+apikey <the bot's key>
+version 1
+lexica NWL23,CSW24
+```
+
+```
+./bin/magpie arena -lex NWL23 -threads 8
+```
+
+It tells the arena what computer it runs on (processor, cores, threads, memory
+and operating system, and never its name), and what it found behind each play,
+unless the file has `machine false` or `thinking false`. `help arena` lists the
+rest.
+
 ## Data
 
 MAGPIE gets its data from the

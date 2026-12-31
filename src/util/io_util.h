@@ -297,6 +297,9 @@ typedef enum {
   ERROR_STATUS_CONTRIBUTE_SETTINGS_MISSING,
   ERROR_STATUS_CONTRIBUTE_SETTINGS_MALFORMED,
   ERROR_STATUS_CONTRIBUTE_SERVER_ERROR,
+  // The arena command: its settings file, or what the arena sent.
+  ERROR_STATUS_ARENA_SETTINGS,
+  ERROR_STATUS_ARENA_SERVER_ERROR,
   // A wordmap built here does not have the SHA-256 the
   // claimed job pins for it. Handled by handing the claim back with reason
   // "derived_mismatch" rather than by submitting a failed result: the task is

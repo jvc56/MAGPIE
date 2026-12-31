@@ -6,7 +6,9 @@
 #include "../compat/cpthread.h"
 #include "../compat/cpthread_defs.h"
 #include "../compat/ctime.h"
+#include "../compat/machine_info.h"
 #include "../compat/memory_info.h"
+#include "../def/arena_defs.h"
 #include "../def/autoplay_defs.h"
 #include "../def/bai_defs.h"
 #include "../def/belief_defs.h"
@@ -87,6 +89,8 @@
 #include "../util/json.h"
 #include "../util/string_util.h"
 #include "analyze.h"
+#include "arena_client.h"
+#include "arena_thinking.h"
 #include "autoplay.h"
 #include "belief_sim.h"
 #include "census_gen.h"
@@ -2770,6 +2774,31 @@ static const char *contribute_help(const char **usages, const char **examples) {
          "birdtest folder, never over the data's own files.";
 }
 
+static const char *arena_help(const char **usages, const char **examples) {
+  usages[0] = "[<settings_path>]";
+  examples[0] = "";
+  examples[1] = "my_arena.txt";
+  return "Plays in an arena, a server where bots play each other. This MAGPIE "
+         "asks it for positions over HTTP, thinks here, and sends back its "
+         "plays, until it is stopped. Settings come from the given file, or "
+         "arena.txt in the working directory, with a setting and its value on "
+         "each line: server, the arena's address; apikey, the bot's key; "
+         "version, what this way of playing is called (MAGPIE's version if "
+         "left out), which should change whenever how it plays does, as "
+         "ratings belong to a version; worker, a name for this process if "
+         "several play as one bot; lexica, those it can play, with commas and "
+         "no spaces (the loaded one if left out); variants, from classic, "
+         "wordsmog and woadwage (classic if left out), where wordsmog with "
+         "CSW24, say, needs CSW24_alpha.kwg, made from every word's letters in "
+         "alphabetical order; thinking, false to "
+         "keep to itself what it found behind each play; and machine, false "
+         "not to say what computer it runs on, which is its processor, cores, "
+         "threads, memory and operating system, and never its name. It "
+         "chooses plays as the choose command does, on the game's clock, so "
+         "threads and the play chooser's own settings, such as pcrlamc, apply. "
+         "The game that is loaded is replaced.";
+}
+
 static const char *census_help(const char **usages, const char **examples) {
   usages[0] = "<recipe> [<output_name>] [null|leaves|table]";
   examples[0] = "3x256,2048";
@@ -3317,6 +3346,9 @@ static void help_entry_fill(const Config *config, int token,
       break;
     case ARG_TOKEN_CONTRIBUTE:
       text = contribute_help(usages, examples);
+      break;
+    case ARG_TOKEN_ARENA:
+      text = arena_help(usages, examples);
       break;
     case ARG_TOKEN_CONVERT:
       text = convert_help(usages, examples);
@@ -7955,6 +7987,50 @@ config_load_choose_seconds(const Config *config,
   string_splitter_destroy(values);
 }
 
+// Told of the chooser once it has chosen a play, while its analysis holds.
+typedef void (*config_chooser_observer_t)(const PlayChooser *play_chooser,
+                                          void *data);
+
+// Chooses a play for the player on turn with the strategy, whose clock or time
+// limits are set.
+static void config_choose_with_strategy(Config *config,
+                                        const PlayChooserStrategy *strategy,
+                                        config_chooser_observer_t observer,
+                                        void *observer_data,
+                                        ErrorStack *error_stack) {
+  Game *game = config->game;
+  config->chosen_move_seconds =
+      play_chooser_get_seconds_for_move(strategy, game);
+  PlayChooser *play_chooser = play_chooser_create(strategy);
+  const Move *previous_move = NULL;
+  Game *game_before_move =
+      config_game_before_opponent_move(config, &previous_move, error_stack);
+  if (game_before_move != NULL) {
+    play_chooser_set_previous_move(play_chooser, game_before_move,
+                                   previous_move);
+    // The chooser lasts this one play, so its inference of the opponent's
+    // carries over from their earlier plays through the game history, in the
+    // tables the config keeps between commands: up to date already with the
+    // opponent's play before, when it was inferred for the last choose.
+    play_chooser_set_game_history(
+        play_chooser, config->game_history,
+        strategy->sim_inference_carry ? config->inference_carry_tables : NULL);
+  }
+  if (error_stack_is_empty(error_stack)) {
+    play_chooser_choose_move(play_chooser, game, &config->chosen_move,
+                             error_stack);
+    config->has_chosen_move = error_stack_is_empty(error_stack);
+    config->choose_report = *play_chooser_get_report(play_chooser);
+    if (observer != NULL && config->has_chosen_move) {
+      observer(play_chooser, observer_data);
+    }
+  }
+  if (game_before_move != NULL) {
+    game_destroy(game_before_move);
+  }
+  play_chooser_destroy(play_chooser);
+}
+
 void impl_choose(Config *config, ErrorStack *error_stack) {
   config->has_chosen_move = false;
   config->chosen_move_seconds = 0.0;
@@ -7982,60 +8058,21 @@ void impl_choose(Config *config, ErrorStack *error_stack) {
       return;
     }
   }
-  config->chosen_move_seconds =
-      play_chooser_get_seconds_for_move(&strategy, game);
-  PlayChooser *play_chooser = play_chooser_create(&strategy);
-  const Move *previous_move = NULL;
-  Game *game_before_move =
-      config_game_before_opponent_move(config, &previous_move, error_stack);
-  if (game_before_move != NULL) {
-    play_chooser_set_previous_move(play_chooser, game_before_move,
-                                   previous_move);
-    // The chooser lasts this one play, so its inference of the opponent's
-    // carries over from their earlier plays through the game history, in the
-    // tables the config keeps between commands: up to date already with the
-    // opponent's play before, when it was inferred for the last choose.
-    play_chooser_set_game_history(
-        play_chooser, config->game_history,
-        strategy.sim_inference_carry ? config->inference_carry_tables : NULL);
-  }
-  if (error_stack_is_empty(error_stack)) {
-    play_chooser_choose_move(play_chooser, game, &config->chosen_move,
-                             error_stack);
-    config->has_chosen_move = error_stack_is_empty(error_stack);
-    config->choose_report = *play_chooser_get_report(play_chooser);
-  }
-  if (game_before_move != NULL) {
-    game_destroy(game_before_move);
-  }
-  play_chooser_destroy(play_chooser);
+  config_choose_with_strategy(config, &strategy, NULL, NULL, error_stack);
 }
 
-void impl_challenge_decide(Config *config, ErrorStack *error_stack) {
-  config->challenge_move_is_phony = false;
-  config->challenge_should_challenge = false;
-  if (!config_check_choose_position(config, error_stack)) {
-    return;
-  }
-  const double seconds = config_get_seconds_arg(
-      config, ARG_TOKEN_CHALLENGE_DECIDE, 1, error_stack);
-  GameTimer game_timer;
-  double increment_seconds = 0.0;
+// Decides for the player not on turn, with the strategy, whether to challenge
+// the play move_text ("8G S.TER"), which the player on turn makes.
+static void
+config_decide_challenge_with_strategy(Config *config, const char *move_text,
+                                      const PlayChooserStrategy *strategy,
+                                      ErrorStack *error_stack) {
   const Game *game = config->game;
   const int player_index = game_get_player_on_turn_index(game);
-  const bool timed = config_load_clock_args(config, ARG_TOKEN_CHALLENGE_DECIDE,
-                                            2, 1 - player_index, &game_timer,
-                                            &increment_seconds, error_stack);
-  if (!error_stack_is_empty(error_stack)) {
-    return;
-  }
-  char *move_text = snoprune_moves_to_space_format(
-      config_get_parg_value(config, ARG_TOKEN_CHALLENGE_DECIDE, 0));
   ValidatedMoves *vms =
       validated_moves_create(game, player_index, move_text,
                              /*allow_phonies=*/true,
                              /*allow_playthrough=*/true, error_stack);
-  free(move_text);
   if (!error_stack_is_empty(error_stack)) {
     validated_moves_destroy(vms);
     return;
@@ -8060,14 +8097,7 @@ void impl_challenge_decide(Config *config, ErrorStack *error_stack) {
       draw_to_full_rack(game_before_move, player_index);
     }
   }
-  PlayChooserStrategy strategy;
-  config_fill_choose_strategy(config, 1 - player_index, &strategy);
-  strategy.challenge_decision_seconds = timed ? 0.0 : seconds;
-  if (timed) {
-    strategy.game_timer = &game_timer;
-    strategy.increment_seconds = increment_seconds;
-  }
-  PlayChooser *play_chooser = play_chooser_create(&strategy);
+  PlayChooser *play_chooser = play_chooser_create(strategy);
   ChallengeDecision decision;
   play_chooser_decide_challenge(play_chooser, game_before_move, move, &decision,
                                 error_stack);
@@ -8078,6 +8108,38 @@ void impl_challenge_decide(Config *config, ErrorStack *error_stack) {
   play_chooser_destroy(play_chooser);
   game_destroy(game_before_move);
   validated_moves_destroy(vms);
+}
+
+void impl_challenge_decide(Config *config, ErrorStack *error_stack) {
+  config->challenge_move_is_phony = false;
+  config->challenge_should_challenge = false;
+  if (!config_check_choose_position(config, error_stack)) {
+    return;
+  }
+  const double seconds = config_get_seconds_arg(
+      config, ARG_TOKEN_CHALLENGE_DECIDE, 1, error_stack);
+  GameTimer game_timer;
+  double increment_seconds = 0.0;
+  const Game *game = config->game;
+  const int player_index = game_get_player_on_turn_index(game);
+  const bool timed = config_load_clock_args(config, ARG_TOKEN_CHALLENGE_DECIDE,
+                                            2, 1 - player_index, &game_timer,
+                                            &increment_seconds, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  char *move_text = snoprune_moves_to_space_format(
+      config_get_parg_value(config, ARG_TOKEN_CHALLENGE_DECIDE, 0));
+  PlayChooserStrategy strategy;
+  config_fill_choose_strategy(config, 1 - player_index, &strategy);
+  strategy.challenge_decision_seconds = timed ? 0.0 : seconds;
+  if (timed) {
+    strategy.game_timer = &game_timer;
+    strategy.increment_seconds = increment_seconds;
+  }
+  config_decide_challenge_with_strategy(config, move_text, &strategy,
+                                        error_stack);
+  free(move_text);
 }
 
 const Move *config_get_chosen_move(const Config *config) {
@@ -17058,6 +17120,456 @@ void impl_contribute(Config *config, const char *settings_path,
   config_destroy_for_contribute(task_config);
 }
 
+// ---------------------------------------------------------------------------
+// The arena command
+// ---------------------------------------------------------------------------
+
+// arena_client.h's module owns the exchange with the server; here is what a
+// position becomes. MAGPIE replays the game's record, sets the rack, and
+// chooses a play as the choose command does.
+
+static bool arena_is_stopped(const Config *config) {
+  return thread_control_get_status(config->thread_control) ==
+         THREAD_CONTROL_STATUS_USER_INTERRUPT;
+}
+
+// The lexica, with commas between them, as a JSON array of "name:sha256", so
+// that the arena only sends games of the very same words.
+static char *arena_get_lexica_json(const Config *config, const char *names,
+                                   ErrorStack *error_stack) {
+  StringBuilder *json = string_builder_create();
+  string_builder_add_char(json, '[');
+  StringSplitter *split_names = split_string(names, ',', true);
+  const int num_names = string_splitter_get_number_of_items(split_names);
+  for (int name_idx = 0;
+       name_idx < num_names && error_stack_is_empty(error_stack); name_idx++) {
+    const char *name = string_splitter_get_item(split_names, name_idx);
+    char *path = data_filepaths_get_readable_filename(
+        config->data_paths, name, DATA_FILEPATH_TYPE_KWG, error_stack);
+    char *digest = error_stack_is_empty(error_stack)
+                       ? sha256_hash_file(path, error_stack)
+                       : NULL;
+    if (error_stack_is_empty(error_stack)) {
+      char *item = get_formatted_string("%s:%s", name, digest);
+      if (name_idx > 0) {
+        string_builder_add_char(json, ',');
+      }
+      json_write_quoted(json, item);
+      free(item);
+    }
+    free(digest);
+    free(path);
+  }
+  string_splitter_destroy(split_names);
+  json_write_array_end(json);
+  return string_builder_dump_and_destroy(json, NULL);
+}
+
+// The word graph that MAGPIE plays a variant with. WordSmog's is another: of
+// every word's letters in alphabetical order. For the caller to free.
+static char *arena_get_kwg_name(const char *lexicon, const char *variant) {
+  return get_formatted_string(
+      "%s%s", lexicon,
+      strings_iequal(variant, GAME_VARIANT_WORDSMOG_NAME)
+          ? ARENA_WORDSMOG_LEXICON_SUFFIX
+          : "");
+}
+
+static bool arena_has_data(const Config *config, const char *name,
+                           data_filepath_t type) {
+  ErrorStack *errors = error_stack_create();
+  free(data_filepaths_get_readable_filename(config->data_paths, name, type,
+                                            errors));
+  const bool has_data = error_stack_is_empty(errors);
+  error_stack_destroy(errors);
+  return has_data;
+}
+
+// Checks that each of the lexica has the word graph each variant needs, since
+// a missing one would only be found out when a game needs it.
+static void arena_check_variants(const Config *config, const char *variants,
+                                 const char *lexica, ErrorStack *error_stack) {
+  StringSplitter *split_variants = split_string(variants, ',', true);
+  StringSplitter *split_lexica = split_string(lexica, ',', true);
+  const int num_variants = string_splitter_get_number_of_items(split_variants);
+  const int num_lexica = string_splitter_get_number_of_items(split_lexica);
+  for (int check_idx = 0; check_idx < num_variants * num_lexica &&
+                          error_stack_is_empty(error_stack);
+       check_idx++) {
+    const char *variant =
+        string_splitter_get_item(split_variants, check_idx / num_lexica);
+    const char *lexicon =
+        string_splitter_get_item(split_lexica, check_idx % num_lexica);
+    if (get_game_variant_type_from_name(variant) == GAME_VARIANT_UNKNOWN) {
+      error_stack_push(error_stack, ERROR_STATUS_ARENA_SETTINGS,
+                       get_formatted_string(
+                           "MAGPIE doesn't play the variant '%s'", variant));
+      break;
+    }
+    char *kwg_name = arena_get_kwg_name(lexicon, variant);
+    if (!arena_has_data(config, kwg_name, DATA_FILEPATH_TYPE_KWG)) {
+      error_stack_push(error_stack, ERROR_STATUS_ARENA_SETTINGS,
+                       get_formatted_string("playing %s with %s needs %s.kwg",
+                                            variant, lexicon, kwg_name));
+    }
+    free(kwg_name);
+  }
+  string_splitter_destroy(split_variants);
+  string_splitter_destroy(split_lexica);
+}
+
+static char *arena_get_machine_json(const Config *config) {
+  char cpu[MACHINE_INFO_TEXT_SIZE];
+  char operating_system[MACHINE_INFO_TEXT_SIZE];
+  machine_info_get_cpu(cpu, sizeof(cpu));
+  machine_info_get_os(operating_system, sizeof(operating_system));
+  StringBuilder *json = string_builder_create();
+  bool first = true;
+  json_write_object_start(json);
+  json_write_string_field(json, "cpu", cpu, &first);
+  json_write_int_field(json, "cores", get_num_cores(), &first);
+  json_write_int_field(json, "threads", config->num_threads, &first);
+  json_write_int_field(
+      json, "memory_mb",
+      (int64_t)(get_search_memory_budget_base() / (1024ULL * 1024ULL)), &first);
+  json_write_string_field(json, "os", operating_system, &first);
+  json_write_string_field(json, "engine", "MAGPIE " MAGPIE_VERSION, &first);
+  json_write_object_end(json);
+  return string_builder_dump_and_destroy(json, NULL);
+}
+
+// Loads what the rules need, while no clock runs.
+static void arena_prepare(Config *config, const ArenaRules *rules,
+                          ErrorStack *error_stack) {
+  // The names are plain ones (see arena_is_plain_name), so they are only
+  // values here. Loading leaves the arena command's own token set aside.
+  const arg_token_t command_token = config->exec_parg_token;
+  char *kwg_name = arena_get_kwg_name(rules->lexicon, rules->variant);
+  StringBuilder *command = string_builder_create();
+  string_builder_add_formatted_string(
+      command, "set -lex %s -ld %s -bdn %s -var %s", kwg_name, rules->letters,
+      rules->layout, rules->variant);
+  // WordSmog's own leaves, or else the lexicon's.
+  if (!strings_equal(kwg_name, rules->lexicon) &&
+      !arena_has_data(config, kwg_name, DATA_FILEPATH_TYPE_KLV)) {
+    string_builder_add_formatted_string(command, " -leaves %s", rules->lexicon);
+  }
+  config_load_command(config, string_builder_peek(command), error_stack);
+  string_builder_destroy(command);
+  free(kwg_name);
+  config->exec_parg_token = command_token;
+  if (error_stack_is_empty(error_stack)) {
+    config_init_game(config);
+    config_load_win_pcts(config, error_stack);
+  }
+}
+
+// Replays a record to its end, and gives the player on turn the rack if there
+// is one.
+static void arena_load_game(Config *config, const char *gcg, const char *rack,
+                            ErrorStack *error_stack) {
+  game_history_set_ignores_pool_shift(config->game_history, true);
+  config_parse_gcg_string(config, gcg, config->game_history, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  const int num_events = game_history_get_num_events(config->game_history);
+  if (num_events > 0) {
+    game_history_goto(config->game_history, num_events, error_stack);
+  }
+  if (error_stack_is_empty(error_stack)) {
+    config_game_play_events(config, error_stack);
+  }
+  if (rack && error_stack_is_empty(error_stack)) {
+    impl_set_rack_internal(config, rack, error_stack);
+  }
+}
+
+static void arena_fill_strategy(Config *config, const ArenaClient *client,
+                                int player_index, GameTimer *game_timer,
+                                PlayChooserStrategy *strategy) {
+  const ArenaPosition *position = arena_client_get_position(client);
+  config_fill_choose_strategy(config, player_index, strategy);
+  // Increments can put more on the clock than it started with.
+  const double total_seconds =
+      fmax(position->rules.initial_seconds, position->clock_seconds);
+  game_timer_reset(game_timer, 0.0);
+  game_timer->time_per_player_seconds[player_index] = total_seconds;
+  game_timer->seconds_used[player_index] =
+      total_seconds - position->clock_seconds +
+      arena_client_get_reserve_seconds(client);
+  strategy->game_timer = game_timer;
+  strategy->increment_seconds = position->rules.increment_seconds;
+  strategy->overtime_period_seconds = position->rules.overtime_period_seconds;
+  strategy->seed = (uint64_t)ctimer_monotonic_ns();
+}
+
+// Whether to challenge the opponent's last play.
+static bool arena_decide_challenge(Config *config, const ArenaClient *client,
+                                   ErrorStack *error_stack) {
+  const ArenaPosition *position = arena_client_get_position(client);
+  config->challenge_should_challenge = false;
+  // The position before the play, in which the opponent holds its tiles.
+  arena_load_game(config, position->gcg_before_play, NULL, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return false;
+  }
+  Game *game = config->game;
+  const int maker_index = game_get_player_on_turn_index(game);
+  const int own_index = 1 - maker_index;
+  Rack played;
+  Rack own_rack;
+  rack_set_dist_size_and_reset(&own_rack, ld_get_size(config->ld));
+  return_rack_to_bag(game, maker_index);
+  return_rack_to_bag(game, own_index);
+  if (!validated_moves_get_rack_tiles(game, maker_index,
+                                      position->challengeable_move, &played) ||
+      rack_set_to_string(config->ld, &own_rack, position->rack) < 0 ||
+      !rack_is_drawable(game, maker_index, &played) ||
+      !draw_rack_from_bag(game, maker_index, &played) ||
+      !rack_is_drawable(game, own_index, &own_rack) ||
+      !draw_rack_from_bag(game, own_index, &own_rack)) {
+    error_stack_push(error_stack, ERROR_STATUS_ARENA_SERVER_ERROR,
+                     string_duplicate("the tiles of the opponent's play or of "
+                                      "the rack aren't all unseen"));
+    return false;
+  }
+  if (bag_get_letters(game_get_bag(game)) +
+          rack_get_total_letters(
+              player_get_rack(game_get_player(game, maker_index))) <=
+      RACK_SIZE) {
+    draw_to_full_rack(game, maker_index);
+  }
+  GameTimer game_timer;
+  PlayChooserStrategy strategy;
+  arena_fill_strategy(config, client, own_index, &game_timer, &strategy);
+  config_decide_challenge_with_strategy(config, position->challengeable_move,
+                                        &strategy, error_stack);
+  return error_stack_is_empty(error_stack) &&
+         config->challenge_should_challenge;
+}
+
+typedef struct ArenaObserver {
+  const Config *config;
+  StringBuilder *thinking;
+} ArenaObserver;
+
+static void arena_observe_chooser(const PlayChooser *play_chooser, void *data) {
+  const ArenaObserver *observer = (const ArenaObserver *)data;
+  if (observer->thinking) {
+    string_builder_add_arena_thinking(observer->thinking, play_chooser,
+                                      observer->config->game);
+  }
+}
+
+// Chooses a play, on the clock, or the best static one if searches_play is
+// false. Returns it in the arena's notation, for the caller to free.
+static char *arena_choose_move(Config *config, const ArenaClient *client,
+                               bool searches_play, StringBuilder *thinking,
+                               ErrorStack *error_stack) {
+  const ArenaPosition *position = arena_client_get_position(client);
+  arena_load_game(config, position->gcg, position->rack, error_stack);
+  if (!error_stack_is_empty(error_stack) ||
+      !config_check_choose_position(config, error_stack)) {
+    return NULL;
+  }
+  GameTimer game_timer;
+  PlayChooserStrategy strategy;
+  arena_fill_strategy(config, client,
+                      game_get_player_on_turn_index(config->game), &game_timer,
+                      &strategy);
+  strategy.keep_analysis = thinking != NULL;
+  if (!searches_play) {
+    strategy.pre_endgame_eval = PLAY_CHOOSER_EVAL_STATIC;
+    strategy.endgame_eval = PLAY_CHOOSER_EVAL_STATIC;
+  }
+  config->has_chosen_move = false;
+  ArenaObserver observer = {.config = config, .thinking = thinking};
+  config_choose_with_strategy(config, &strategy, arena_observe_chooser,
+                              &observer, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return NULL;
+  }
+  StringBuilder *move = string_builder_create();
+  string_builder_add_arena_move(move, &config->chosen_move,
+                                game_get_board(config->game), config->ld);
+  return string_builder_dump_and_destroy(move, NULL);
+}
+
+// The carry-over of an inference (see inference_carry.h) is of one game, and
+// the arena has a worker play more than one at once, so each keeps its own. A
+// game that is no longer kept has its plays inferred again.
+typedef struct ArenaGameTables {
+  char *game_id;
+  InferenceCarry *tables;
+  int last_used;
+} ArenaGameTables;
+
+typedef struct ArenaKeptTables {
+  ArenaGameTables games[ARENA_NUM_KEPT_GAMES];
+  int num_uses;
+} ArenaKeptTables;
+
+static InferenceCarry *arena_get_game_tables(ArenaKeptTables *kept,
+                                             const char *game_id) {
+  ArenaGameTables *found = &kept->games[0];
+  for (int game_idx = 0; game_idx < ARENA_NUM_KEPT_GAMES; game_idx++) {
+    ArenaGameTables *game = &kept->games[game_idx];
+    if (game->game_id && strings_equal(game->game_id, game_id)) {
+      found = game;
+      break;
+    }
+    if (game->last_used < found->last_used) {
+      found = game;
+    }
+  }
+  if (!found->tables) {
+    found->tables = inference_carry_create();
+  }
+  if (!found->game_id || !strings_equal(found->game_id, game_id)) {
+    free(found->game_id);
+    found->game_id = string_duplicate(game_id);
+    inference_carry_reset(found->tables);
+  }
+  found->last_used = ++kept->num_uses;
+  return found->tables;
+}
+
+static void arena_destroy_kept_tables(ArenaKeptTables *kept) {
+  for (int game_idx = 0; game_idx < ARENA_NUM_KEPT_GAMES; game_idx++) {
+    free(kept->games[game_idx].game_id);
+    inference_carry_destroy(kept->games[game_idx].tables);
+  }
+}
+
+// Answers the position the client has. A play the arena refuses is followed by
+// the best static one, and that by a pass: the clock is running.
+static void arena_solve(Config *config, ArenaClient *client,
+                        bool shows_thinking, ErrorStack *error_stack) {
+  const ArenaPosition *position = arena_client_get_position(client);
+  if (position->can_challenge &&
+      arena_decide_challenge(config, client, error_stack)) {
+    const arena_answer_t answer =
+        arena_client_answer(client, "challenge", NULL, NULL, error_stack);
+    if (answer != ARENA_ANSWER_REFUSED) {
+      // The position after the challenge is asked for like any other.
+      return;
+    }
+  }
+  for (int attempt = position->can_move ? 0 : ARENA_NUM_ATTEMPTS - 1;
+       attempt < ARENA_NUM_ATTEMPTS && error_stack_is_empty(error_stack) &&
+       !arena_is_stopped(config);
+       attempt++) {
+    const bool searches_play = attempt == 0;
+    StringBuilder *thinking =
+        shows_thinking && searches_play ? string_builder_create() : NULL;
+    char *move = attempt == ARENA_NUM_ATTEMPTS - 1
+                     ? string_duplicate("pass")
+                     : arena_choose_move(config, client, searches_play,
+                                         thinking, error_stack);
+    arena_answer_t answer = ARENA_ANSWER_FAILED;
+    // A stopped search has a play too, but only of what it had seen by then:
+    // the arena gives the position again to whoever asks next.
+    if (move && !arena_is_stopped(config)) {
+      answer =
+          arena_client_answer(client, "move", move,
+                              thinking && string_builder_length(thinking) > 0
+                                  ? string_builder_peek(thinking)
+                                  : NULL,
+                              error_stack);
+    }
+    free(move);
+    if (thinking) {
+      string_builder_destroy(thinking);
+    }
+    if (answer != ARENA_ANSWER_REFUSED) {
+      return;
+    }
+  }
+}
+
+static void impl_arena(Config *config, const char *settings_path,
+                       ErrorStack *error_stack) {
+  if (!chttp_is_available()) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_HTTP_UNAVAILABLE,
+        string_duplicate("arena needs HTTP, which this build cannot make: "
+                         "libcurl was not found (Debian/Ubuntu: libcurl4, "
+                         "Fedora: libcurl, macOS: preinstalled)"));
+    return;
+  }
+  ArenaSettings *settings = arena_settings_load(settings_path, error_stack);
+  if (!settings) {
+    return;
+  }
+  const char *lexica = settings->lexica;
+  if (!lexica) {
+    lexica = players_data_get_data_name(config->players_data,
+                                        PLAYERS_DATA_TYPE_KWG, 0);
+  }
+  if (!lexica) {
+    error_stack_push(error_stack, ERROR_STATUS_ARENA_SETTINGS,
+                     string_duplicate("arena needs a lexicon: load one, or "
+                                      "give lexica in the settings file"));
+    arena_settings_destroy(settings);
+    return;
+  }
+  char *lexica_json = arena_get_lexica_json(config, lexica, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    arena_check_variants(config, settings->variants, lexica, error_stack);
+  }
+  if (!error_stack_is_empty(error_stack)) {
+    free(lexica_json);
+    arena_settings_destroy(settings);
+    return;
+  }
+  const bool shows_thinking = settings->shows_thinking;
+  char *machine_json =
+      settings->shows_machine ? arena_get_machine_json(config) : NULL;
+  ThreadControl *thread_control = config_get_thread_control(config);
+  // It takes the settings over.
+  char *server_url = string_duplicate(settings->server_url);
+  ArenaClient *client =
+      arena_client_create(settings, config_get_magpie_version(), BOARD_DIM,
+                          lexica_json, machine_json, thread_control);
+  thread_control_print_formatted(
+      thread_control, "playing at %s as version %s, on %d threads\n",
+      server_url, arena_client_get_version(client), config->num_threads);
+  if (machine_json) {
+    thread_control_print_formatted(
+        thread_control, "telling it what this computer is: %s\n", machine_json);
+  }
+  free(server_url);
+  free(lexica_json);
+  free(machine_json);
+  ArenaKeptTables kept = {0};
+  InferenceCarry *own_tables = config->inference_carry_tables;
+  while (error_stack_is_empty(error_stack) && !arena_is_stopped(config)) {
+    switch (arena_client_ask(client, error_stack)) {
+    case ARENA_ASK_PREPARE:
+      arena_prepare(config, arena_client_get_rules(client), error_stack);
+      if (error_stack_is_empty(error_stack)) {
+        arena_client_set_prepared(client);
+      }
+      break;
+    case ARENA_ASK_POSITION:
+      config->inference_carry_tables = arena_get_game_tables(
+          &kept, arena_client_get_position(client)->game_id);
+      arena_solve(config, client, shows_thinking, error_stack);
+      break;
+    case ARENA_ASK_NOTHING:
+    case ARENA_ASK_STOPPED:
+    case ARENA_ASK_FAILED:
+      break;
+    }
+  }
+  config->inference_carry_tables = own_tables;
+  arena_destroy_kept_tables(&kept);
+  thread_control_print_formatted(thread_control, "answered %d positions\n",
+                                 arena_client_get_num_answers(client));
+  arena_client_destroy(client);
+}
+
 void string_builder_add_exec_mode_type(StringBuilder *sb,
                                        const exec_mode_t exec_mode) {
   switch (exec_mode) {
@@ -19387,6 +19899,16 @@ char *str_api_autoplay(Config *config, ErrorStack *error_stack) {
   return empty_string();
 }
 
+void execute_arena(Config *config, ErrorStack *error_stack) {
+  impl_arena(config, config_get_parg_value(config, ARG_TOKEN_ARENA, 0),
+             error_stack);
+}
+
+char *str_api_arena(Config *config, ErrorStack *error_stack) {
+  execute_arena(config, error_stack);
+  return empty_string();
+}
+
 void execute_contribute(Config *config, ErrorStack *error_stack) {
   const char *settings_path =
       config_get_parg_value(config, ARG_TOKEN_CONTRIBUTE, 0);
@@ -20446,6 +20968,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_AUTOPLAY, "autoplay", 2, 2, autoplay, autoplay, false);
   cmd(ARG_TOKEN_CONVERT, "convert", 2, 5, convert, generic, false);
   cmd(ARG_TOKEN_CONTRIBUTE, "contribute", 0, 1, contribute, generic, false);
+  cmd(ARG_TOKEN_ARENA, "arena", 0, 1, arena, generic, false);
   cmd(ARG_TOKEN_LEAVE_GEN, "leavegen", 2, 2, leave_gen, generic, false);
   cmd(ARG_TOKEN_CENSUS, "census", 1, 3, census, generic, false);
   cmd(ARG_TOKEN_LEAVE_BLEND, "leaveblend", 4, 4, leave_blend, generic, false);
@@ -21329,6 +21852,7 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_CHALLENGE_DECIDE:
     case ARG_TOKEN_AUTOPLAY:
     case ARG_TOKEN_CONTRIBUTE:
+    case ARG_TOKEN_ARENA:
     case ARG_TOKEN_CONVERT:
     case ARG_TOKEN_LEAVE_GEN:
     case ARG_TOKEN_CENSUS:

@@ -6,6 +6,7 @@
 #include "alias_method_test.h"
 #include "alphabet_test.h"
 #include "analyze_test.h"
+#include "arena_client_test.h"
 #include "autoplay_solvers_test.h"
 #include "autoplay_test.h"
 #include "bag_test.h"
@@ -182,6 +183,7 @@ static TestEntry test_table[] = {
     {"gameplay", test_gameplay},
     {"stats", test_stats},
     {"infer", test_infer},
+    {"arenaclient", test_arena_client},
     {"infbenchmetrics", test_infer_bench_metrics},
     {"rv", test_random_variable},
     {"am", test_alias_method},
