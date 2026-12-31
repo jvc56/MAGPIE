@@ -174,9 +174,10 @@ static const double PLAY_CHOOSER_NO_INFERENCE_MIN_SECONDS = 0.5;
 static const double PLAY_CHOOSER_NO_INFERENCE_MAX_SECONDS = 2.0;
 // The median thread-seconds an inference takes, by the tiles a play kept, for
 // those that take longer than PLAY_CHOOSER_SMALL_INFERENCE_SECONDS, and of an
-// exchange, whose cost hardly depends on the tiles kept.
+// exchange, whose cost hardly depends on the tiles kept. Measured with racks of
+// DEFAULT_RACK_SIZE tiles; a play that kept more counts as the most measured.
 static const double PLAY_CHOOSER_INFERENCE_SECONDS_BY_KEPT
-    [RACK_SIZE][PLAY_CHOOSER_NUM_RATE_BAGS] = {
+    [DEFAULT_RACK_SIZE][PLAY_CHOOSER_NUM_RATE_BAGS] = {
         [2] = {0.007, 0.011, 0.016, 0.018, 0.022, 0.024, 0.024, 0.024},
         [3] = {0.011, 0.034, 0.060, 0.122, 0.147, 0.165, 0.165, 0.165},
         [4] = {0.015, 0.026, 0.057, 0.100, 0.146, 0.203, 0.274, 0.274},
@@ -923,13 +924,15 @@ double play_chooser_predict_inference_seconds(const Move *move, int bag_letters,
       PLAY_CHOOSER_EXCHANGE_INFERENCE_SECONDS, bag_letters);
   if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
     const int tiles_kept = RACK_SIZE - move_get_tiles_played(move);
-    thread_seconds =
-        tiles_kept >= 0 && tiles_kept < RACK_SIZE
-            ? fmax(play_chooser_interpolate_by_bag(
-                       PLAY_CHOOSER_INFERENCE_SECONDS_BY_KEPT[tiles_kept],
-                       bag_letters),
-                   PLAY_CHOOSER_SMALL_INFERENCE_SECONDS)
-            : PLAY_CHOOSER_SMALL_INFERENCE_SECONDS;
+    const int measured_tiles_kept =
+        tiles_kept < DEFAULT_RACK_SIZE ? tiles_kept : DEFAULT_RACK_SIZE - 1;
+    thread_seconds = tiles_kept >= 0 && tiles_kept < RACK_SIZE
+                         ? fmax(play_chooser_interpolate_by_bag(
+                                    PLAY_CHOOSER_INFERENCE_SECONDS_BY_KEPT
+                                        [measured_tiles_kept],
+                                    bag_letters),
+                                PLAY_CHOOSER_SMALL_INFERENCE_SECONDS)
+                         : PLAY_CHOOSER_SMALL_INFERENCE_SECONDS;
   }
   return thread_seconds / (double)(num_threads > 0 ? num_threads : 1);
 }
@@ -1194,23 +1197,25 @@ static bool play_chooser_game_is_in_endgame(const Game *game) {
 // bag: the game's bag also holds the opponent's when their rack is hidden.
 static bool play_chooser_bag_suits_peg(const Game *game) {
   const int bag_letters = peg_compute_bag_size(game);
-  return bag_letters >= PEG_MIN_BAG && bag_letters <= PEG_MAX_BAG;
+  return peg_supports_rack_size() && bag_letters >= PEG_MIN_BAG &&
+         bag_letters <= PEG_MAX_BAG;
 }
 
 static play_chooser_eval_t
 play_chooser_get_eval_for_phase(const PlayChooserStrategy *strategy,
                                 const Game *game) {
-  if (play_chooser_game_is_in_endgame(game)) {
-    return strategy->endgame_eval;
-  }
-  // PEG only applies in the low-bag pre-endgame; outside it, it cannot run, so
-  // fall back to SIM (when win_pcts are available) or STATIC.
-  if (strategy->pre_endgame_eval == PLAY_CHOOSER_EVAL_PEG &&
-      !play_chooser_bag_suits_peg(game)) {
+  const bool in_endgame = play_chooser_game_is_in_endgame(game);
+  const play_chooser_eval_t eval =
+      in_endgame ? strategy->endgame_eval : strategy->pre_endgame_eval;
+  // PEG only applies in the low-bag pre-endgame, and neither solver takes
+  // racks too large for a small move. Where a solver cannot run, fall back to
+  // SIM (when win_pcts are available) or STATIC.
+  if ((eval == PLAY_CHOOSER_EVAL_PEG && !play_chooser_bag_suits_peg(game)) ||
+      (eval == PLAY_CHOOSER_EVAL_ENDGAME && !endgame_supports_racks(game))) {
     return strategy->win_pcts != NULL ? PLAY_CHOOSER_EVAL_SIM
                                       : PLAY_CHOOSER_EVAL_STATIC;
   }
-  return strategy->pre_endgame_eval;
+  return eval;
 }
 
 static int play_chooser_estimated_plays_remaining(const Game *game) {

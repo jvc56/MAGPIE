@@ -6693,6 +6693,19 @@ void endgame_solve_inline(EndgameCtx **ctx, const EndgameArgs *endgame_args,
       endgame_results_get_max_depth(results));
 }
 
+bool endgame_supports_racks(const Game *game) {
+  if (RACK_SIZE <= SMALL_MOVE_MAX_TILES) {
+    return true;
+  }
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    const Rack *rack = player_get_rack(game_get_player(game, player_idx));
+    if (rack_get_total_letters(rack) > SMALL_MOVE_MAX_TILES) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void endgame_solve(EndgameCtx **ctx, const EndgameArgs *endgame_args,
                    EndgameResults *results, ErrorStack *error_stack) {
   assert(ctx);
@@ -6703,6 +6716,14 @@ void endgame_solve(EndgameCtx **ctx, const EndgameArgs *endgame_args,
                          "bag must be empty to solve an endgame, but have %d "
                          "letters in the bag",
                          bag_size));
+    return;
+  }
+  if (!endgame_supports_racks(endgame_args->game)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_ENDGAME_RACK_TOO_LARGE,
+        get_formatted_string("the endgame solver supports racks of up to %d "
+                             "tiles, but a player has more",
+                             SMALL_MOVE_MAX_TILES));
     return;
   }
 

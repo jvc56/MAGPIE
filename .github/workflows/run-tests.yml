@@ -659,7 +659,7 @@ jobs:
           path: |
             data/*
             testdata/*
-          key: downloaded-data-files-30
+          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
 
       - name: Download data files and convert lexica
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
@@ -669,15 +669,15 @@ jobs:
       # 8 is the largest supported value; 2-6 build too but are left to local
       # runs (make magpie_test RACK_SIZE=n && ./bin/magpie_test) to keep CI
       # cheap. The no-argument test run is the reduced rack-size-generic set.
-      - name: Build and run RACK_SIZE=8 release tests
+      - name: Build and run RACK_SIZE=8 no-PGO release tests
         run: |
           make magpie_test BUILD=no_pgo_release RACK_SIZE=8
           ./bin/magpie_test
 
-      - name: Build and run RACK_SIZE=8 dev tests
+      - name: Build and run RACK_SIZE=8 sanitizer tests
         run: |
           make clean
-          make magpie_test RACK_SIZE=8
+          make magpie_test BUILD=sanitize RACK_SIZE=8
           ./bin/magpie_test
 
   wasm-tests:

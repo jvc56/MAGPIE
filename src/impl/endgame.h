@@ -13,6 +13,7 @@
 #include "../ent/small_move_arena.h"
 #include "../ent/thread_control.h"
 #include "../ent/transposition_table.h"
+#include <stdbool.h>
 #include <stdint.h>
 
 enum {
@@ -374,6 +375,12 @@ void pvline_extend_as_played_out(PVLine *pv_line, Game *game_copy,
 // concurrent observer (e.g. an injection monitor) reads it.
 EndgameCtx *endgame_ctx_create(void);
 void endgame_ctx_destroy(EndgameCtx *ctx);
+// Whether both players' racks are small enough for every play of the endgame
+// to fit in a SmallMove, which only a RACK_SIZE over SMALL_MOVE_MAX_TILES can
+// prevent. Racks only shrink in an endgame, so the racks at its start decide.
+bool endgame_supports_racks(const Game *game);
+// Pushes an error and solves nothing if the bag is not empty or the racks are
+// not supported.
 void endgame_solve(EndgameCtx **ctx, const EndgameArgs *endgame_args,
                    EndgameResults *results, ErrorStack *error_stack);
 // Inject one additional ABDADA worker into an in-flight solve. Works against

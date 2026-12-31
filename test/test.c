@@ -435,20 +435,21 @@ void run_all_super(void) {
   test_scoreless_challenge();
 }
 
-// The shipped KLV/WMP/RIT files and the expected values in the standard
+// The shipped KLV and WMP files and the expected values in the standard
 // suite assume DEFAULT_RACK_SIZE tiles, so other rack sizes run a reduced
 // set. rack_size_test.c holds the tests written for this purpose: every
 // expectation there is derived from RACK_SIZE (combination offsets, BitRack
-// counts, EncodedRack round trips, LeaveMap indexing). bitrack, wmp and rit
+// counts, EncodedRack round trips, LeaveMap indexing). bitrack, wmp and rvt
 // are standard tests that happen to be rack-size-generic and pass at 2-8.
 //
 // The endgame tests are left out on purpose: SmallMove encodes at most 7
-// tiles (jvc56/MAGPIE#661).
+// tiles (jvc56/MAGPIE#661), which rack_size_test.c checks the solvers refuse
+// to exceed.
 void run_all_rack_size(void) {
   test_rack_size();
   test_bit_rack();
   test_wmp();
-  test_rack_info_table();
+  test_rack_value_table();
 }
 
 int main(int argc, char *argv[]) {

@@ -5,7 +5,6 @@
 #include "../src/def/equity_defs.h"
 #include "../src/def/game_history_defs.h"
 #include "../src/def/letter_distribution_defs.h"
-#include "../src/def/move_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/bit_rack.h"
@@ -19,8 +18,12 @@
 #include "../src/ent/rack.h"
 #include "../src/impl/cgp.h"
 #include "../src/impl/config.h"
+#include "../src/impl/endgame.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/move_gen.h"
+#include "../src/impl/peg.h"
+#include "../src/impl/play_chooser.h"
+#include "../src/util/io_util.h"
 #include "test_util.h"
 #include <assert.h>
 #include <stdint.h>
@@ -179,13 +182,14 @@ static void test_rack_size_leave_map(Rack *rack, LeaveMap *leave_map) {
 // from the outside, so this is the integration check: racks of exactly
 // RACK_SIZE tiles load, the loaded racks and the bag are right, the CGP
 // round-trips, and move generation runs on the loaded position with every
-// move bounded by RACK_SIZE.
-//
-// Rejection of a RACK_SIZE + 1 rack is deliberately not asserted here yet:
-// that check is added by jvc56/MAGPIE#660 and is not on this branch.
+// move bounded by RACK_SIZE. A rack of one tile more is refused.
 // ---------------------------------------------------------------------------
 
-enum { RACK_SIZE_CGP_BUFFER = 512, RACK_SIZE_RACK_BUFFER = 32 };
+enum {
+  RACK_SIZE_CGP_BUFFER = 512,
+  RACK_SIZE_RACK_BUFFER = 32,
+  RACK_SIZE_NUM_GAMES = 40,
+};
 
 // Writes `count` copies of `letters` cycled from the front, so "ABCDEFGH"
 // with count 3 is "ABC" and "E" with count 3 is "EEE". Inputs are already in
@@ -245,7 +249,6 @@ static void assert_moves_bounded_by_rack_size(Game *game) {
       .move_list = move_list,
       .eq_margin_movegen = 0,
       .target_equity = EQUITY_MAX_VALUE,
-      .target_leave_size_for_exchange_cutoff = UNSET_LEAVE_SIZE,
   };
   generate_moves_for_game(&args);
   assert(move_list_get_count(move_list) > 0);
@@ -307,13 +310,171 @@ static void test_rack_size_cgp(void) {
   load_cgp_and_check_racks(game, reloaded, rack1, rack2);
   assert(bag_get_letters(bag) == full_bag - 2 * (RACK_SIZE - 1));
 
+  // One tile too many.
+  char cgp[RACK_SIZE_CGP_BUFFER];
+  make_rack_string(rack1, sizeof(rack1), "E", RACK_SIZE + 1);
+  build_cgp(cgp, sizeof(cgp), rack1, "");
+  ErrorStack *error_stack = error_stack_create();
+  game_load_cgp(game, cgp, error_stack);
+  assert(error_stack_top(error_stack) ==
+         ERROR_STATUS_CGP_PARSE_RACK_TOO_MANY_LETTERS);
+  error_stack_destroy(error_stack);
+
   game_destroy(reloaded);
   game_destroy(game);
   config_destroy(config);
 }
 
+// The best play found through the WMP, whose tables are sized by RACK_SIZE,
+// must be the one found through the word graph at every turn of these games.
+static void test_rack_size_wmp_matches_kwg(void) {
+  Config *wmp_config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 best -r2 best "
+      "-numplays 1");
+  Config *kwg_config = config_create_or_die(
+      "set -lex CSW21 -wmp false -s1 equity -s2 equity -r1 best -r2 best "
+      "-numplays 1");
+  Game *wmp_game = config_game_create(wmp_config);
+  Game *kwg_game = config_game_create(kwg_config);
+  assert(player_get_wmp(game_get_player(wmp_game, 0)) != NULL);
+  assert(player_get_wmp(game_get_player(kwg_game, 0)) == NULL);
+  MoveList *wmp_moves = move_list_create(1);
+  MoveList *kwg_moves = move_list_create(1);
+  int num_full_rack_plays = 0;
+  for (int game_idx = 0; game_idx < RACK_SIZE_NUM_GAMES; game_idx++) {
+    game_reset(wmp_game);
+    game_reset(kwg_game);
+    game_seed(wmp_game, (uint64_t)game_idx);
+    game_seed(kwg_game, (uint64_t)game_idx);
+    draw_starting_racks(wmp_game);
+    draw_starting_racks(kwg_game);
+    while (!game_over(wmp_game)) {
+      const Move *wmp_move = get_top_equity_move(wmp_game, wmp_moves);
+      const Move *kwg_move = get_top_equity_move(kwg_game, kwg_moves);
+      assert(compare_moves(wmp_move, kwg_move, /*allow_duplicates=*/true) ==
+             -1);
+      if (move_get_type(wmp_move) == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+          move_get_tiles_played(wmp_move) == RACK_SIZE) {
+        num_full_rack_plays++;
+      }
+      play_move(wmp_move, wmp_game, NULL);
+      play_move(kwg_move, kwg_game, NULL);
+    }
+    assert(game_over(kwg_game));
+  }
+  // The largest subrack is the one a wrong table size would lose.
+  assert(num_full_rack_plays > 0);
+  move_list_destroy(kwg_moves);
+  move_list_destroy(wmp_moves);
+  game_destroy(kwg_game);
+  game_destroy(wmp_game);
+  config_destroy(kwg_config);
+  config_destroy(wmp_config);
+}
+
+// An empty-bag position whose players hold 12 tiles, ADEMNOOQRTTT.
+#define RACK_SIZE_ENDGAME_BOARD                                                \
+  "7P7/5F1I7/4YU1N7/3GUNKY7/4G5C4/3ZA5L4/3A1TIPULAS3/3BLINI2VOTED/"            \
+  "3A1EF1A1I4/3I1DOWNIEST2/2JOL2HO1ROE1A/2ENe2ID2BRIG/2HEW2REE2M1A/"           \
+  "2U4R1X4V/RESCAlES1O4E "
+
+// The chooser's evaluation of the position loaded in `config`.
+static play_chooser_eval_t get_solving_chooser_eval(const Config *config) {
+  Game *game = game_duplicate(config_get_game(config));
+  PlayChooserStrategy strategy = {
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_PEG,
+      .endgame_eval = PLAY_CHOOSER_EVAL_ENDGAME,
+      .num_threads = 1,
+      .fixed_seconds_per_move = 0.2,
+      .seed = 1,
+      .endgame_plies = 2,
+  };
+  PlayChooser *play_chooser = play_chooser_create(&strategy);
+  ErrorStack *error_stack = error_stack_create();
+  Move move;
+  play_chooser_choose_move(play_chooser, game, &move, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(move_get_tiles_played(&move) <= RACK_SIZE);
+  const play_chooser_eval_t eval = play_chooser_get_report(play_chooser)->eval;
+  error_stack_destroy(error_stack);
+  play_chooser_destroy(play_chooser);
+  game_destroy(game);
+  return eval;
+}
+
+// A small move holds SMALL_MOVE_MAX_TILES tiles. The solvers must refuse
+// positions with longer plays rather than lose tiles (jvc56/MAGPIE#661), and
+// the chooser must then do without them.
+static void test_rack_size_solvers(void) {
+  if (RACK_SIZE < SMALL_MOVE_MAX_TILES || BOARD_DIM != DEFAULT_BOARD_DIM) {
+    // Two such racks can't hold the position's tiles, or its board is another
+    // size.
+    return;
+  }
+  const bool full_rack_fits = RACK_SIZE <= SMALL_MOVE_MAX_TILES;
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -threads 1 -eplies 2 -s1 equity -s2 equity -r1 all "
+      "-r2 all -numplays 1");
+
+  // Racks that fit a small move are solved whatever RACK_SIZE is.
+  load_and_exec_config_or_die(config, "cgp " RACK_SIZE_ENDGAME_BOARD
+                                      "ADOQRTT/EMNOT 425/429 0");
+  assert(endgame_supports_racks(config_get_game(config)));
+  assert_config_exec_status(config, "endgame", ERROR_STATUS_SUCCESS);
+  assert(get_solving_chooser_eval(config) == PLAY_CHOOSER_EVAL_ENDGAME);
+
+  // A player with a larger rack, on turn or not, is refused.
+  if (!full_rack_fits) {
+    static const char *const large_rack_cgps[] = {
+        "cgp " RACK_SIZE_ENDGAME_BOARD "ADEOQRTT/MNOT 425/429 0",
+        "cgp " RACK_SIZE_ENDGAME_BOARD "MNOT/ADEOQRTT 425/429 0"};
+    for (int cgp_idx = 0; cgp_idx < 2; cgp_idx++) {
+      load_and_exec_config_or_die(config, large_rack_cgps[cgp_idx]);
+      assert(!endgame_supports_racks(config_get_game(config)));
+      assert_config_exec_status(config, "endgame",
+                                ERROR_STATUS_ENDGAME_RACK_TOO_LARGE);
+      assert(get_solving_chooser_eval(config) == PLAY_CHOOSER_EVAL_STATIC);
+    }
+  }
+
+  // With tiles in the bag a rack can be refilled, so it is RACK_SIZE itself
+  // that has to fit. The opponent's rack is unknown and one tile is in the bag.
+  char cgp[RACK_SIZE_CGP_BUFFER];
+  char rack[RACK_SIZE_RACK_BUFFER];
+  make_rack_string(rack, sizeof(rack), "ADEMNOOQ", 11 - RACK_SIZE);
+  (void)snprintf(cgp, sizeof(cgp), "cgp %s%s/ 425/429 0",
+                 RACK_SIZE_ENDGAME_BOARD, rack);
+  load_and_exec_config_or_die(config, cgp);
+  assert(peg_supports_rack_size() == full_rack_fits);
+  assert_config_exec_status(config, "peg",
+                            full_rack_fits
+                                ? ERROR_STATUS_SUCCESS
+                                : ERROR_STATUS_PEG_RACK_SIZE_UNSUPPORTED);
+  assert(get_solving_chooser_eval(config) ==
+         (full_rack_fits ? PLAY_CHOOSER_EVAL_PEG : PLAY_CHOOSER_EVAL_STATIC));
+  config_destroy(config);
+}
+
+// The predicted cost of an inference is read from a table by the tiles a play
+// kept, which can be up to RACK_SIZE - 1.
+static void test_rack_size_inference_prediction(void) {
+  Move move;
+  memset(&move, 0, sizeof(move));
+  move.move_type = GAME_EVENT_TILE_PLACEMENT_MOVE;
+  double previous_seconds = 0.0;
+  for (int tiles_kept = 0; tiles_kept < RACK_SIZE; tiles_kept++) {
+    move.tiles_played = (uint8_t)(RACK_SIZE - tiles_kept);
+    const double seconds = play_chooser_predict_inference_seconds(
+        &move, /*bag_letters=*/60, /*num_threads=*/1);
+    assert(seconds >= previous_seconds);
+    previous_seconds = seconds;
+  }
+  assert(previous_seconds > 0.0);
+}
+
 void test_rack_size(void) {
   test_rack_size_combination_offsets();
+  test_rack_size_inference_prediction();
 
   Config *config = config_create_or_die("set -lex CSW21");
   const LetterDistribution *ld = config_get_ld(config);
@@ -326,6 +487,8 @@ void test_rack_size(void) {
   test_rack_size_encoded_rack(rack, decoded);
   test_rack_size_leave_map(rack, leave_map);
   test_rack_size_cgp();
+  test_rack_size_wmp_matches_kwg();
+  test_rack_size_solvers();
 
   leave_map_destroy(leave_map);
   rack_destroy(decoded);
