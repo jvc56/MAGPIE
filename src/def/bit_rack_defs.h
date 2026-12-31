@@ -1,12 +1,20 @@
 #ifndef BIT_RACK_DEFS_H
 #define BIT_RACK_DEFS_H
 
+#include "big_wmp_defs.h"
 #include "rack_defs.h"
 
 enum {
+#ifdef MAGPIE_BIG
+  // A BitRack is a BigBitRack.
+  BIT_RACK_BITS_PER_LETTER = BIG_BIT_RACK_BITS_PER_LETTER,
+  BIT_RACK_MAX_ALPHABET_SIZE = BIG_BIT_RACK_MAX_ALPHABET_SIZE,
+  BIT_RACK_EXPECTED_SIZE_BYTES = BIG_BIT_RACK_WORDS * 8,
+#else
   BIT_RACK_BITS_PER_LETTER = 4,
   BIT_RACK_MAX_ALPHABET_SIZE = 32,
-  BIT_RACK_EXPECTED_SIZE_BYTES = 128 / 8
+  BIT_RACK_EXPECTED_SIZE_BYTES = 128 / 8,
+#endif
 };
 
 // BIT_RACK_COMBINATION_OFFSETS lists, for each subrack size k in

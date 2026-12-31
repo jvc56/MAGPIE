@@ -153,7 +153,8 @@ static BigWMP *make_big_wmp_from_word_lists(const BigWMPWordLists *word_lists,
                              ld_get_name(ld)));
     return NULL;
   }
-  BigWMP *big_wmp = big_wmp_create_empty(ld);
+  BigWMP *big_wmp = big_wmp_create_empty(ld_get_size(ld),
+                                         big_wmp_get_letters_fingerprint(ld));
   for (int length = 1; length <= BIG_WMP_MAX_WORD_LENGTH; length++) {
     if (word_lists->lengths[length].num_words > 0) {
       make_big_wmp_length(big_wmp, length, &word_lists->lengths[length]);

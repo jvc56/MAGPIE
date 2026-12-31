@@ -3,7 +3,15 @@
 
 #include "play_chooser_setting_defs.h"
 
+// Big builds have settings of their own, as a lexicon or a letter distribution
+// saved by one may be of no use to another.
+#ifndef MAGPIE_BIG
 #define DEFAULT_SETTINGS_FILENAME "settings.txt"
+#elif BOARD_DIM == 15
+#define DEFAULT_SETTINGS_FILENAME "settings_big.txt"
+#else
+#define DEFAULT_SETTINGS_FILENAME "settings_big21.txt"
+#endif
 #define MAGPIE_PROMPT "magpie>"
 
 enum {

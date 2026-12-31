@@ -5,6 +5,13 @@
 #include "board_defs.h"
 #include <stdint.h>
 
+// The two kinds of wordmap can lie side by side (see big_wmp.h).
+#ifdef MAGPIE_BIG
+#define WORDMAP_EXTENSION ".bwmp"
+#else
+#define WORDMAP_EXTENSION ".wmp"
+#endif
+
 enum {
   WMP_INLINE_VALUE_BYTES = 16,
   WMP_NONINLINE_PADDING_BYTES =

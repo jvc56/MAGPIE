@@ -68,14 +68,6 @@ void wmp_build_progress_set_stage(WMPBuildProgress *progress,
   }
 }
 
-static void wmp_build_progress_complete(WMPBuildProgress *progress) {
-  if (progress) {
-    cpthread_mutex_lock(&progress->mutex);
-    progress->completed++;
-    cpthread_mutex_unlock(&progress->mutex);
-  }
-}
-
 void wmp_build_progress_snapshot(WMPBuildProgress *progress,
                                  wmp_build_stage_t *stage, int *completed,
                                  int *total) {
@@ -84,6 +76,17 @@ void wmp_build_progress_snapshot(WMPBuildProgress *progress,
   *completed = progress->completed;
   *total = progress->total;
   cpthread_mutex_unlock(&progress->mutex);
+}
+
+// Left out of a big build: see big_wmp_maker_adapter.c.
+#ifndef MAGPIE_BIG
+
+static void wmp_build_progress_complete(WMPBuildProgress *progress) {
+  if (progress) {
+    cpthread_mutex_lock(&progress->mutex);
+    progress->completed++;
+    cpthread_mutex_unlock(&progress->mutex);
+  }
 }
 
 // ============================================================================
@@ -1330,3 +1333,5 @@ WMP *make_wmp_from_kwg(const KWG *kwg, const LetterDistribution *ld,
                        int num_threads) {
   return make_wmp_from_kwg_with_progress(kwg, ld, num_threads, NULL);
 }
+
+#endif // MAGPIE_BIG

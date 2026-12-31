@@ -1864,7 +1864,11 @@ void large_alphabet_movegen_test(void) {
       "-wmp false");
   Game *game = config_game_create(config);
   // Precondition for the path under test: this alphabet does not fit a BitRack.
+#ifdef MAGPIE_BIG
+  assert(bit_rack_is_compatible_with_ld(game_get_ld(game)));
+#else
   assert(!bit_rack_is_compatible_with_ld(game_get_ld(game)));
+#endif
   game_seed(game, 42);
   draw_to_full_rack(game, 0);
   MoveList *move_list = move_list_create(1000);

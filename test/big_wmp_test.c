@@ -233,6 +233,7 @@ static MachineLetter get_random_letter(XoshiroPRNG *prng, int num_letters) {
                                  prng, (uint64_t)(num_letters - 1)));
 }
 
+#ifndef MAGPIE_BIG
 // ----- against the WMP ------------------------------------------------------
 
 static void assert_same_words_as_wmp(BigWMPTest *test, const WMP *wmp,
@@ -312,6 +313,8 @@ static void test_big_wmp_matches_wmp(void) {
   game_destroy(game);
   config_destroy(config);
 }
+
+#endif // MAGPIE_BIG
 
 // ----- against reading the word list ----------------------------------------
 
@@ -582,7 +585,9 @@ static void test_big_wmp_alphabets(void) {
   LetterDistribution *polish =
       ld_create(DEFAULT_TEST_DATA_PATH, "polish", error_stack);
   assert(error_stack_is_empty(error_stack));
+#ifndef MAGPIE_BIG
   assert(ld_get_size(polish) > BIT_RACK_MAX_ALPHABET_SIZE);
+#endif
   test_big_wmp_random_words(polish);
   test_big_wmp_equal_hash_checks(polish);
   test_big_wmp_repeated_blank_letters(polish);
@@ -844,6 +849,7 @@ static void test_big_wmp_files(void) {
       (int)offsetof(BigWMPEntry, word_start) + 2]++;
   assert_file_refused(filename, ld, bad, num_bytes, ERROR_STATUS_RW_READ_ERROR);
 
+#ifndef MAGPIE_BIG
   // A WMP's loader refuses it too.
   write_bytes(filename, good, num_bytes);
   WMP wmp = {0};
@@ -851,6 +857,7 @@ static void test_big_wmp_files(void) {
   assert(!error_stack_is_empty(error_stack));
   free(wmp.name);
   error_stack_reset(error_stack);
+#endif
 
   // Nowhere to write
   char *no_dir = get_formatted_string("%s/none/words.bwmp", dir);
@@ -875,7 +882,9 @@ void test_big_wmp(void) {
   test_big_wmp_alphabets();
   test_big_wmp_letters_fingerprint();
   test_big_wmp_files();
+#ifndef MAGPIE_BIG
   test_big_wmp_matches_wmp();
+#endif
 }
 
 // ----- benchmark ------------------------------------------------------------
@@ -1008,10 +1017,12 @@ static void bench_lookups(const BigWMP *big_wmp, const WMP *wmp,
       if (use_wmp) {
         ctimer_start(&timer);
         for (int query_idx = 0; query_idx < num_queries; query_idx++) {
+#ifndef MAGPIE_BIG
           num_words[1] +=
               wmp_write_words_to_buffer(wmp, &bit_racks[query_idx],
                                         queries[query_idx].length, buffer) /
               queries[query_idx].length;
+#endif
         }
         elapsed = ctimer_elapsed_seconds(&timer);
         seconds[2] = elapsed < seconds[2] ? elapsed : seconds[2];
@@ -1065,9 +1076,11 @@ void test_big_wmp_bench(const char *spec) {
   free(dir);
 
   WMP *wmp = NULL;
+#ifndef MAGPIE_BIG
   if (bit_rack_is_compatible_with_ld(ld)) {
     wmp = make_wmp_from_kwg(kwg, ld, 0);
   }
+#endif
   DictionaryWordList *words = dictionary_word_list_create();
   kwg_write_words(kwg, kwg_get_dawg_root_node_index(kwg), words, NULL);
   bench_lookups(big_wmp, wmp, words, ld);

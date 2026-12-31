@@ -19,6 +19,9 @@
 // a word, and turn away little more when made from fewer words.
 typedef struct WMPFilterView WMPFilterView;
 
+// Whether this build has views. A big build does not, and makes none.
+bool wmp_filter_views_are_supported(void);
+
 // Makes a view of wmp from words, each of them a word of wmp. racks_have_blanks
 // is whether any rack looked up in the view holds a blank: without one the view
 // also shares the filters of racks with one blank.
