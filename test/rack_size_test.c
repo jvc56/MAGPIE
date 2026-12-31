@@ -436,7 +436,8 @@ static void test_rack_size_solvers(void) {
   assert(endgame_supports_racks(config_get_game(config)));
   assert_config_exec_status(config, "endgame", ERROR_STATUS_SUCCESS);
   assert(get_solving_chooser_eval(config) == PLAY_CHOOSER_EVAL_ENDGAME);
-  assert(autoplay_player_solves(config));
+  const bool solves_small_racks = autoplay_player_solves(config);
+  assert(solves_small_racks);
 
   // A player with a larger rack, on turn or not, is refused.
   if (!full_rack_fits) {
@@ -449,7 +450,8 @@ static void test_rack_size_solvers(void) {
       assert_config_exec_status(config, "endgame",
                                 ERROR_STATUS_ENDGAME_RACK_TOO_LARGE);
       assert(get_solving_chooser_eval(config) == PLAY_CHOOSER_EVAL_STATIC);
-      assert(!autoplay_player_solves(config));
+      const bool solves_large_rack = autoplay_player_solves(config);
+      assert(!solves_large_rack);
     }
   }
 
