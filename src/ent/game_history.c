@@ -435,11 +435,11 @@ bool game_history_is_at_last_offer(const GameHistory *history) {
          history->num_played_events == history->num_events;
 }
 
-bool game_history_get_cube(const GameHistory *history, Cube *cube) {
+bool game_history_get_cube_before_event(const GameHistory *history,
+                                        const int event_index, Cube *cube) {
   cube_reset(cube, history->cube_limit);
-  for (int event_index = 0; event_index < history->num_played_events;
-       event_index++) {
-    const GameEvent *event = &history->events[event_index];
+  for (int prior_idx = 0; prior_idx < event_index; prior_idx++) {
+    const GameEvent *event = &history->events[prior_idx];
     if (!event->began_with_double) {
       continue;
     }
@@ -451,6 +451,14 @@ bool game_history_get_cube(const GameHistory *history, Cube *cube) {
     cube_double(cube, event->player_index);
     cube_accept(cube);
     cube_finish_turn(cube);
+  }
+  return true;
+}
+
+bool game_history_get_cube(const GameHistory *history, Cube *cube) {
+  if (!game_history_get_cube_before_event(history, history->num_played_events,
+                                          cube)) {
+    return false;
   }
   if (!game_history_is_at_last_offer(history)) {
     return true;

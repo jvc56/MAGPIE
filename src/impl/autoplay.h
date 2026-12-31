@@ -82,6 +82,9 @@ typedef struct AutoplayArgs {
   int inference_steer_racks[2];
   int inference_steer_rollouts[2];
   int inference_steer_max_bag[2];
+  // How far each player's own inferences trust what the opponent did with the
+  // doubling cube (see inference_cube.h). PlayChooser's is in its strategy.
+  double inference_cube_trust[2];
   bool human_readable;
   bool print_boards;
   // Whether the run ends by printing its results. Off for a contribute task,

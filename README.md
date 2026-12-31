@@ -659,6 +659,11 @@ tiles left and the best static play, also for a player who simulates to choose
 plays. Only with the bag empty does a player who solves endgames solve this one
 to decide.
 
+A double also says something of the doubler's rack. `-icube 0.5` makes softmax
+inferences use what the opponent did with the cube, trusting MAGPIE's strategy to
+that degree; it is off by default. See
+[softmax inference](docs/softmax-inference.md#the-doubling-cube).
+
 ### Analyzing a whole game
 
 `analyze` (`an`) evaluates every turn of a game and writes the results to

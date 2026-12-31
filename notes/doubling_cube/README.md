@@ -44,6 +44,42 @@ Two lessons:
   MAGPIE saves its settings from run to run, so set them, with
   `-savesettings false`, before comparing.
 
+## What it says of the rack
+
+`-icube` makes rack inference use what the opponent did with the cube
+(`docs/softmax-inference.md`). The test `infcubebench` measures what that adds, in
+bits of extra weight on the tiles really kept, over the plays that keep tiles with
+tiles left in the bag. MAGPIE's own strategy doubles and accepts, and the trust is
+0.99:
+
+| What the player did | Bits | Standard error | Times a game |
+| --- | --- | --- | --- |
+| Doubled, first time | +0.49 | 0.08 | 0.26 |
+| Redoubled | +0.80 | 0.29 | 0.08 |
+| Could have doubled and didn't | +0.013 | 0.002 | 7.8 |
+| Had just accepted a first double | +0.30 | 0.06 | 0.39 |
+| Had just accepted a redouble | +0.45 | 0.13 | 0.08 |
+
+That is about 0.30 bits a game from doubles made and not made, and 0.15 from
+accepting. Only accepted doubles are counted, as a game ends when one is declined.
+
+- 420 CSW24 games between static players who choose by a softmax of equities, so
+  that their plays tell less; the 414 with such a play are counted. The inferences
+  use the English temperatures by bag. With players who always make the best static
+  play, or a temperature of 0.5, the figures are about the same: +0.46 and +0.42 for
+  a double.
+- Every inference is made with and without the cube, and told both that the
+  player doubled and that they didn't. Each is weighed by how often the strategy
+  does that with the real rack, which needs far fewer games.
+- The gain is what MAGPIE gets against itself. Against others it depends on the
+  trust; `inference.py` works that out for four kinds of doubler from the same lines.
+  A first version of it took the mean over the inferred racks for the base rate,
+  which made low trusts look better than they are. Now the test prints the rate.
+- In play: 2,000 mirrored pairs of CSW24 games between 2-ply players (150 rollouts,
+  8 plays, softmax inferences with carry-over, no steering), trust 1 against 0. The
+  one who trusts won +0.019 points a game (standard error 0.039). Telling a gain of
+  0.01 from none would take about 120,000 pairs, a day and a half or more on an M2.
+
 ## Assumptions
 
 - Both players make the best static play (CSW24, with the tables MAGPIE loads by
@@ -80,3 +116,7 @@ Everything is written to `data/`.
 The C files compile alone: `clang -O3 -march=native -o solve solve.c -lm`.
 `test_cube_replay` plays sampled games through the real `double`, `accept` and
 `decline` commands. 400 games gave the same points both ways.
+
+For the inferences, `make magpie_test BUILD=release`, then
+`bin/magpie_test infcubebench:420:5000:7:0:1:0.99 | grep INFCUBE > lines.txt` and
+`python3 inference.py lines.txt`.

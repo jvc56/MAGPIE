@@ -6,6 +6,7 @@
 #include "../ent/game.h"
 #include "../ent/game_history.h"
 #include "../ent/inference_args.h"
+#include "../ent/inference_cube.h"
 #include "../ent/inference_results.h"
 #include "../ent/rack.h"
 #include "../ent/thread_control.h"
@@ -26,6 +27,12 @@ bool inference_ctx_was_steered(const InferenceCtx *ctx);
 int inference_get_events_to_catch_up(const InferenceArgs *args,
                                      int target_event_index,
                                      int *event_indexes);
+
+// Sets cube_action to what the player of the event at event_index did with the
+// doubling cube while they held the rack of its play: nothing in a game without
+// a cube, or whose doubles break the rules.
+void inference_get_cube_action(const GameHistory *game_history, int event_index,
+                               InferenceCubeAction *cube_action);
 
 void infer(InferenceArgs *args, InferenceCtx **ctx, InferenceResults *results,
            ErrorStack *error_stack);

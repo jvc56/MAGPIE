@@ -461,6 +461,10 @@ struct Config {
   Equity p1_inference_temperature;
   Equity p2_eq_margin_inference;
   Equity p2_inference_temperature;
+  // How far inferences trust the opponent's use of the doubling cube
+  // (-icube): the run-wide ones, and each player's own.
+  double inference_cube_trust;
+  double player_inference_cube_trust[2];
   multi_threading_mode_t multi_threading_mode;
   // PEG per-stage candidate counts (halving stages 1..N), parsed from -pegtopk.
   // peg_num_stages == 0 means "use the solver's built-in default schedule".
@@ -952,6 +956,15 @@ Equity config_get_p1_inference_temperature(const Config *config) {
 
 Equity config_get_p2_inference_temperature(const Config *config) {
   return config->p2_inference_temperature;
+}
+
+double config_get_inference_cube_trust(const Config *config) {
+  return config->inference_cube_trust;
+}
+
+double config_get_player_inference_cube_trust(const Config *config,
+                                              const int player_index) {
+  return config->player_inference_cube_trust[player_index];
 }
 
 Equity config_get_eq_margin_inference(const Config *config) {
@@ -2280,6 +2293,22 @@ static void add_inference_help_arg(arg_token_t arg_token, const char **usages,
             "from a game history infers the earlier plays it has not yet "
             "inferred; one given the play directly carries nothing over. On "
             "by default.";
+    break;
+  case ARG_TOKEN_INFERENCE_CUBE:
+  case ARG_TOKEN_P1_INFERENCE_CUBE:
+  case ARG_TOKEN_P2_INFERENCE_CUBE:
+    usages[0] = "<trust>";
+    examples[0] = "0.5";
+    examples[1] = "0";
+    *text = "Sets how far an inference trusts what the opponent did with the "
+            "doubling cube. It weighs the racks of a play by how likely each "
+            "makes it that the opponent doubled before the play, or could "
+            "have and did not, and that they accepted a double the turn "
+            "before. That goes by how MAGPIE itself plays the cube: 1 is for "
+            "an opponent who plays it the same way, 0 (the default) ignores "
+            "the cube, and 0.5 is safer against anyone else. Only softmax "
+            "inferences ('inftemps' or 'inftemp') of games with a cube "
+            "('cube') use it, and the belief networks ('ibelief') do not.";
     break;
   case ARG_TOKEN_INFERENCE_BELIEF:
     usages[0] = "<auto_true_or_false>";
@@ -3933,6 +3962,9 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_P2_INFERENCE_TEMPERATURES:
     case ARG_TOKEN_INFERENCE_MARGIN:
     case ARG_TOKEN_INFERENCE_CARRY:
+    case ARG_TOKEN_INFERENCE_CUBE:
+    case ARG_TOKEN_P1_INFERENCE_CUBE:
+    case ARG_TOKEN_P2_INFERENCE_CUBE:
     case ARG_TOKEN_INFERENCE_BELIEF:
     case ARG_TOKEN_INFERENCE_STEER:
     case ARG_TOKEN_INFERENCE_STEER_RACKS:
@@ -5204,6 +5236,7 @@ void config_fill_infer_args(const Config *config, bool use_game_history,
                   target_known_rack, nontarget_known_rack);
   args->temperature = config->inference_temperature;
   config_set_inference_temperatures(config, args);
+  args->cube_trust = config->inference_cube_trust;
   // The tables follow the game history, so only its inferences use them.
   args->carry = config->inference_carry && use_game_history
                     ? config->inference_carry_tables
@@ -7487,6 +7520,8 @@ static void config_fill_play_chooser_strategy(const Config *config,
                                     ? config->p1_inference_temperature
                                     : config->p2_inference_temperature;
   config_set_inference_temperatures(config, inference_args);
+  inference_args->cube_trust =
+      config->player_inference_cube_trust[player_index];
   play_chooser_strategy_apply_settings(
       strategy, &config->play_chooser_settings[player_index]);
   if (strategy->use_book && config->opening_book != NULL) {
@@ -7541,6 +7576,8 @@ void config_fill_autoplay_args(const Config *config,
         config_get_player_inference_steer_racks(config, player_index);
     autoplay_args->inference_steer_rollouts[player_index] = steer->rollouts;
     autoplay_args->inference_steer_max_bag[player_index] = steer->max_bag;
+    autoplay_args->inference_cube_trust[player_index] =
+        config->player_inference_cube_trust[player_index];
   }
   autoplay_args->human_readable = config_get_human_readable(config);
   autoplay_args->print_boards = config->print_boards;
@@ -7881,10 +7918,11 @@ static void config_find_belief_sim(Config *config, bool is_quiet) {
 // The play chooser strategy of the choose and decidechallenge commands for
 // player_index: PlayChooser's own choices, but where its own settings (-pc...)
 // say otherwise, as in autoplay, on the configuration's threads and with the
-// win% and spread weights and the inference margin and temperatures of the
-// analysis settings. Its own plays are searched under the configuration's
-// thread control, so stopping the command ends a search with its best play so
-// far. It takes the time limits as they are, zero for none given.
+// win% and spread weights and the inference margin, temperatures and trust in
+// the cube of the analysis settings. Its own plays are searched under the
+// configuration's thread control, so stopping the command ends a search with
+// its best play so far. It takes the time limits as they are, zero for none
+// given.
 static void config_fill_choose_strategy(Config *config, int player_index,
                                         PlayChooserStrategy *strategy) {
   const PlayChooserSettings *settings =
@@ -7898,6 +7936,7 @@ static void config_fill_choose_strategy(Config *config, int player_index,
   strategy->utility_spread_scale = config->utility_spread_scale;
   strategy->sim_inference_args.equity_margin = config->eq_margin_inference;
   strategy->sim_inference_args.temperature = config->inference_temperature;
+  strategy->sim_inference_args.cube_trust = config->inference_cube_trust;
   if (play_chooser_settings_get_switch(settings, PLAY_CHOOSER_SETTING_PC_BELIEF,
                                        /*auto_value=*/true)) {
     config_find_belief_sim(
@@ -13537,6 +13576,7 @@ enum {
 #define CONFIG_DEFAULT_UTILITY_W_SPREAD 0.5
 #define CONFIG_DEFAULT_UTILITY_SPREAD_SCALE 100.0
 #define CONFIG_DEFAULT_USER_CUTOFF 0.005
+#define CONFIG_DEFAULT_INFERENCE_CUBE_TRUST 0.0
 
 // Contribute
 //
@@ -14730,6 +14770,9 @@ static void config_contribute_reset_player_settings(Config *config,
   *(p1 ? &config->p1_inference_temperature
        : &config->p2_inference_temperature) =
       int_to_equity(CONFIG_DEFAULT_INFERENCE_TEMPERATURE);
+  // The cube says nothing: birdtest has no field for it (-icube1/-icube2).
+  config->player_inference_cube_trust[player_index] =
+      CONFIG_DEFAULT_INFERENCE_CUBE_TRUST;
   *(p1 ? &config->p1_utility_w_winpct : &config->p2_utility_w_winpct) =
       CONFIG_DEFAULT_UTILITY_W_WINPCT;
   *(p1 ? &config->p1_utility_w_spread : &config->p2_utility_w_spread) =
@@ -15948,6 +15991,8 @@ void config_contribute_reset_shared_settings(Config *config) {
   // As is the steering of the run-wide inferences. A player's own is its
   // inference_steer (config_contribute_apply_inference_steer).
   config->inference_steer = false;
+  // And what the run-wide ones make of the doubling cube.
+  config->inference_cube_trust = CONFIG_DEFAULT_INFERENCE_CUBE_TRUST;
 }
 
 // Applies the run-wide settings a task request states, on top of
@@ -18172,6 +18217,28 @@ static void config_load_cube_styles(Config *config, ErrorStack *error_stack) {
   config_load_cube_style(config, ARG_TOKEN_P2_CUBE_PLAYER, 1, 1, error_stack);
 }
 
+// How far inferences trust the opponent's use of the cube: -icube sets the
+// run-wide trust and both players', and -icube1 and -icube2 then set one's.
+static void config_load_inference_cube_trust(Config *config,
+                                             ErrorStack *error_stack) {
+  if (config_get_parg_value(config, ARG_TOKEN_INFERENCE_CUBE, 0)) {
+    config_load_double(config, ARG_TOKEN_INFERENCE_CUBE, 0, 1,
+                       &config->inference_cube_trust, error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      return;
+    }
+    config->player_inference_cube_trust[0] = config->inference_cube_trust;
+    config->player_inference_cube_trust[1] = config->inference_cube_trust;
+  }
+  config_load_double(config, ARG_TOKEN_P1_INFERENCE_CUBE, 0, 1,
+                     &config->player_inference_cube_trust[0], error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_double(config, ARG_TOKEN_P2_INFERENCE_CUBE, 0, 1,
+                     &config->player_inference_cube_trust[1], error_stack);
+}
+
 // Loads the cube option, which a game that has yet to start takes at once.
 static void config_load_cube_limit(Config *config, ErrorStack *error_stack) {
   if (!config_get_parg_value(config, ARG_TOKEN_CUBE, 0)) {
@@ -18241,6 +18308,11 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   }
 
   config_load_cube_styles(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
+  config_load_inference_cube_trust(config, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -20984,6 +21056,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_P2_INFERENCE_TEMPERATURES, "inftemps2", 1, 1);
   arg(ARG_TOKEN_INFERENCE_MARGIN, "imargin", 1, 1);
   arg(ARG_TOKEN_INFERENCE_CARRY, "icarry", 1, 1);
+  arg(ARG_TOKEN_INFERENCE_CUBE, "icube", 1, 1);
+  arg(ARG_TOKEN_P1_INFERENCE_CUBE, "icube1", 1, 1);
+  arg(ARG_TOKEN_P2_INFERENCE_CUBE, "icube2", 1, 1);
   arg(ARG_TOKEN_INFERENCE_BELIEF, "ibelief", 1, 1);
   arg(ARG_TOKEN_INFERENCE_STEER, "isteer", 1, 1);
   arg(ARG_TOKEN_INFERENCE_STEER_RACKS, "isteerracks", 1, 1);
@@ -21222,6 +21297,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
       int_to_equity(CONFIG_DEFAULT_INFERENCE_TEMPERATURE);
   config->p2_inference_temperature =
       int_to_equity(CONFIG_DEFAULT_INFERENCE_TEMPERATURE);
+  config->inference_cube_trust = CONFIG_DEFAULT_INFERENCE_CUBE_TRUST;
+  config->player_inference_cube_trust[0] = CONFIG_DEFAULT_INFERENCE_CUBE_TRUST;
+  config->player_inference_cube_trust[1] = CONFIG_DEFAULT_INFERENCE_CUBE_TRUST;
   config->eq_margin_inference = int_to_equity(CONFIG_DEFAULT_INFERENCE_MARGIN);
   config->inference_carry = true;
   // The belief networks infer wherever the tables are auto, in the lexica that
@@ -22233,6 +22311,23 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
             equity_to_double(config->p2_inference_temperature));
       }
       break;
+    case ARG_TOKEN_INFERENCE_CUBE:
+      if (config->inference_cube_trust != CONFIG_DEFAULT_INFERENCE_CUBE_TRUST) {
+        config_add_double_setting_to_string_builder(
+            config, sb, arg_token, config->inference_cube_trust);
+      }
+      break;
+    case ARG_TOKEN_P1_INFERENCE_CUBE:
+    case ARG_TOKEN_P2_INFERENCE_CUBE: {
+      const double player_trust =
+          config->player_inference_cube_trust
+              [arg_token == ARG_TOKEN_P1_INFERENCE_CUBE ? 0 : 1];
+      if (player_trust != config->inference_cube_trust) {
+        config_add_double_setting_to_string_builder(config, sb, arg_token,
+                                                    player_trust);
+      }
+      break;
+    }
     case ARG_TOKEN_INFERENCE_CARRY:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,
                                                 config->inference_carry);

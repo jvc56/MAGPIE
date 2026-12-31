@@ -2,7 +2,11 @@
 #define CUBE_PLAYER_H
 
 #include "../ent/cube.h"
+#include "../ent/cube_strategy.h"
 #include "../ent/game.h"
+#include "../ent/klv.h"
+#include "../ent/move.h"
+#include "../ent/rack.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -51,6 +55,11 @@ void cube_player_decide_double(CubePlayer *cube_player, Game *game,
 // at the doubler's rack. game is the same afterwards.
 void cube_player_decide_accept(CubePlayer *cube_player, Game *game,
                                const Cube *cube, CubeDecision *decision);
+
+// What the strategy sees of a rack whose best static play is best_move, when
+// its player values leaves by klv.
+CubeStrategyRack cube_player_get_strategy_rack(const KLV *klv, const Rack *rack,
+                                               const Move *best_move);
 
 // Whether no tile is left in the bag, so that the players know each other's
 // racks.

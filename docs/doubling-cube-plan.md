@@ -4,7 +4,8 @@ An optional way to play: games with a backgammon doubling cube, scored as plus
 or minus the cube's value. Players will know something of how good their
 opponent is, will bluff, and will expect to be bluffed.
 
-Steps 1 and 2 below are done. Nothing after them is built.
+Steps 1 and 2 below are done, and so is rack inference from step 5. Nothing else is
+built.
 
 ## Rules
 
@@ -67,8 +68,8 @@ can decide whether to accept it.
 4. **MAGPIEdx.** The cube, the accept-or-decline prompt, the clocks, hiding the
    doubler's rack, and a review of cube mistakes in points.
 5. **Bluffing.** Rack inference learns from doubles, and from turns where the
-   opponent could have doubled and didn't. Strategies that mix are trained
-   against each other.
+   opponent could have doubled and didn't: done; see below. Strategies that mix are
+   trained against each other: done in step 2.
 6. **Opponent models.** How well they play, how readily they double or bluff,
    how readily they accept: started from a rating, updated from their games, and
    exploited only so far as the evidence goes.
@@ -126,6 +127,27 @@ What it doesn't do:
 
 - Use a simulation's estimate of winning. The strategy would have to be trained
   again for it, since a sharper estimate says more about the rack.
-- Remember the opponent's earlier doubles, or the turns on which they didn't.
+- Remember the opponent's earlier doubles, or the turns on which they didn't. Rack
+  inference now does, but only to choose plays.
 - Take the stake or the cube into account when it chooses plays.
 - Weigh the limit: near it, a double gives up less than the strategy thinks.
+
+## Rack inference
+
+- `src/ent/inference_cube.{h,c}`: how likely a player was to double, not to double
+  or to accept with a rack, from the strategy of step 2 and a trust in it.
+- `src/impl/inference.c`: multiplies each rack's weight by it. From a game history
+  it works out what the player did with the cube; autoplay and `PlayChooser` say so.
+- `-icube`, `-icube1` and `-icube2`: the trust, 0 by default.
+- `docs/softmax-inference.md` describes it, and `notes/doubling_cube` has the
+  measurements.
+
+What it doesn't do:
+
+- Use an accept on the turn it was made. The player who doubled still has to play,
+  and could infer the rack of the opponent who has just accepted. That is a rack
+  of new tiles as well as those kept, which these inferences don't describe.
+- Learn how an opponent uses the cube. The trust is one number, set by hand, until
+  there are opponent models (step 6).
+- Help to decide what to do with the cube. The cube player reads a double in its
+  own tables, but not the plays that came before it.

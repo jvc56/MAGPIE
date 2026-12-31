@@ -12,6 +12,11 @@ typedef struct CubeStrategySpot {
   double share;
 } CubeStrategySpot;
 
+// How far a rack typically moves the log odds of the public chance, over all
+// bags. In the games the strategy was trained on it is from 0.4 with a full bag
+// to 1.1 with a few tiles left.
+static const double CUBE_STRATEGY_RACK_DEVIATION = 0.6;
+
 // The spot of a bag among the rising sizes a table has entries for. Bags beyond
 // either end are at that end.
 static CubeStrategySpot cube_strategy_find_bag(const int *bags,
@@ -204,4 +209,51 @@ double cube_strategy_get_accept_probability(const bool is_redouble,
       is_redouble ? CUBE_STRATEGY_ACCEPT_REDOUBLE
                   : CUBE_STRATEGY_ACCEPT_FIRST_DOUBLE,
       bag_letters, public_win_chance, win_chance);
+}
+
+static CubeStrategyRackSpread
+cube_strategy_get_rack_spread(const cube_strategy_table_t table,
+                              const int bag_letters,
+                              const double public_win_chance) {
+  const double public_log_odds = cube_strategy_get_log_odds(public_win_chance);
+  double total_weight = 0.0;
+  double sum = 0.0;
+  double sum_of_squares = 0.0;
+  for (int node = 0; node < CUBE_STRATEGY_NUM_RACK_NODES; node++) {
+    const double rack_log_odds =
+        (double)node / CUBE_STRATEGY_STEPS_PER_UNIT - CUBE_STRATEGY_RACK_RANGE;
+    const double deviations = rack_log_odds / CUBE_STRATEGY_RACK_DEVIATION;
+    const double weight = exp(-deviations * deviations / 2.0);
+    const double win_chance =
+        1.0 / (1.0 + exp(-(public_log_odds + rack_log_odds)));
+    const double probability = cube_strategy_get_probability(
+        table, bag_letters, public_win_chance, win_chance);
+    total_weight += weight;
+    sum += weight * probability;
+    sum_of_squares += weight * probability * probability;
+  }
+  const double mean = sum / total_weight;
+  return (CubeStrategyRackSpread){
+      .mean = mean,
+      .standard_deviation =
+          sqrt(fmax(sum_of_squares / total_weight - mean * mean, 0.0))};
+}
+
+CubeStrategyRackSpread
+cube_strategy_get_double_rack_spread(const bool is_redouble,
+                                     const int bag_letters,
+                                     const double public_win_chance) {
+  return cube_strategy_get_rack_spread(is_redouble ? CUBE_STRATEGY_REDOUBLE
+                                                   : CUBE_STRATEGY_FIRST_DOUBLE,
+                                       bag_letters, public_win_chance);
+}
+
+CubeStrategyRackSpread
+cube_strategy_get_accept_rack_spread(const bool is_redouble,
+                                     const int bag_letters,
+                                     const double public_win_chance) {
+  return cube_strategy_get_rack_spread(is_redouble
+                                           ? CUBE_STRATEGY_ACCEPT_REDOUBLE
+                                           : CUBE_STRATEGY_ACCEPT_FIRST_DOUBLE,
+                                       bag_letters, public_win_chance);
 }

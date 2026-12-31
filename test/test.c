@@ -58,6 +58,8 @@
 #include "history_replay_test.h"
 #include "infer_bench_test.h"
 #include "infer_cmp_test.h"
+#include "infer_cube_bench_test.h"
+#include "infer_cube_test.h"
 #include "infer_match_test.h"
 #include "infer_test.h"
 #include "inference_temperatures_test.h"
@@ -212,6 +214,7 @@ static TestEntry test_table[] = {
     {"gcgunknown", test_gcg_unknown_tiles},
     {"cube", test_cube},
     {"cubeplayer", test_cube_player},
+    {"infercube", test_infer_cube},
     {"gcgscores", test_gcg_scores},
     {"analyze", test_analyze},
     {"autoplay", test_autoplay},
@@ -303,6 +306,7 @@ static TestEntry on_demand_test_table[] = {
     {"viastress", test_via_interrupted_reasonable_under_time_pressure},
     {"infercmp", test_infer_cmp},
     {"infbench", test_infer_bench},
+    {"infcubebench", test_infer_cube_bench},
     {"censusrolloutbench", test_census_rollout_bench},
     {"rlamccr", test_rlamc_cr},
     {"rlamcpeg", test_rlamc_peg_values},
@@ -377,6 +381,10 @@ void run_all(void) {
 void run_test(const char *subtest) {
   if (has_prefix("infmatch:", subtest)) {
     infer_match_run_spec(subtest + strlen("infmatch:"));
+    return;
+  }
+  if (has_prefix("infcubebench:", subtest)) {
+    infer_cube_bench_run_spec(subtest + strlen("infcubebench:"));
     return;
   }
   if (has_prefix("infbench:", subtest)) {

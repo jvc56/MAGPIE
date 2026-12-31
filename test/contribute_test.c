@@ -969,13 +969,15 @@ static void test_the_play_chooser_fixture_is_accepted(void) {
       CONTRIBUTE_KEY_BOOK);
   assert(book);
 
-  Config *config = config_create_or_die("set -lex CSW21");
+  Config *config = config_create_or_die("set -lex CSW21 -icube 0.5");
   config_contribute_apply_player_settings(config, chooser, 0, error_stack);
   assert(error_stack_is_empty(error_stack));
   config_contribute_apply_player_settings(config, simmer, 1, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(config_get_player_sim_plies(config, 0) == 0);
   assert(config_get_player_movegen_budget(config, 0) > 0);
+  assert(config_get_player_inference_cube_trust(config, 0) == 0.0);
+  assert(config_get_player_inference_cube_trust(config, 1) == 0.0);
   assert(config_get_player_inference_steer_racks(config, 0) == 0);
   assert(config_get_player_inference_steer_racks(config, 1) ==
          json_get_int(json_object_get(simmer, CONTRIBUTE_KEY_INFERENCE_STEER),
@@ -2330,7 +2332,8 @@ static void test_player_settings_do_not_leak_between_tasks(void) {
 static void test_shared_settings_do_not_leak_between_tasks(void) {
   Config *config = config_create_or_die(
       "set -lex CSW21 -bb 35 -sp true -smargin true -sbagcycle false "
-      "-lamc true -rlamc true -apstaticbag 3 -icarry true -ibelief auto");
+      "-lamc true -rlamc true -apstaticbag 3 -icarry true -ibelief auto "
+      "-icube 0.5");
   assert(config_get_bingo_bonus(config) == 35);
   assert(config_get_inference_carry(config));
   assert(config_get_use_small_plays(config));
@@ -2353,6 +2356,8 @@ static void test_shared_settings_do_not_leak_between_tasks(void) {
   // And inference carry-over, which no request states and no job so far was
   // played with.
   assert(!config_get_inference_carry(config));
+  // Nor what inferences make of the doubling cube.
+  assert(config_get_inference_cube_trust(config) == 0.0);
   // Nor the belief networks.
   StringBuilder *settings = string_builder_create();
   config_add_settings_to_string_builder(config, settings);

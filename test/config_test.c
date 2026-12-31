@@ -110,6 +110,15 @@ void test_config_load_error_cases(void) {
   test_config_load_error(config, "set -pc2 nope",
                          ERROR_STATUS_CONFIG_LOAD_MALFORMED_DOUBLE_ARG,
                          error_stack);
+  test_config_load_error(config, "set -icube 1.5",
+                         ERROR_STATUS_CONFIG_LOAD_DOUBLE_ARG_OUT_OF_BOUNDS,
+                         error_stack);
+  test_config_load_error(config, "set -icube2 -0.5",
+                         ERROR_STATUS_CONFIG_LOAD_DOUBLE_ARG_OUT_OF_BOUNDS,
+                         error_stack);
+  test_config_load_error(config, "set -icube1 on",
+                         ERROR_STATUS_CONFIG_LOAD_MALFORMED_DOUBLE_ARG,
+                         error_stack);
   test_config_load_error(config, "set -otpenalty -1",
                          ERROR_STATUS_CONFIG_LOAD_INT_ARG_OUT_OF_BOUNDS,
                          error_stack);
@@ -4212,6 +4221,32 @@ static void test_config_inference_temperature(void) {
   config_destroy(config);
 }
 
+static void test_config_inference_cube_trust(void) {
+  Config *config = config_create_default_test();
+  assert(config_get_inference_cube_trust(config) == 0.0);
+  assert(config_get_player_inference_cube_trust(config, 0) == 0.0);
+  assert(config_get_player_inference_cube_trust(config, 1) == 0.0);
+  StringBuilder *settings = string_builder_create();
+  config_add_settings_to_string_builder(config, settings);
+  // Only settings that are not the default are written.
+  assert(!has_substring(string_builder_peek(settings), "-icube"));
+  load_and_exec_config_or_die(config, "set -icube 0.5");
+  assert(config_get_inference_cube_trust(config) == 0.5);
+  assert(config_get_player_inference_cube_trust(config, 0) == 0.5);
+  assert(config_get_player_inference_cube_trust(config, 1) == 0.5);
+  load_and_exec_config_or_die(config, "set -icube 0.75 -icube2 0");
+  string_builder_clear(settings);
+  config_add_settings_to_string_builder(config, settings);
+  Config *restored = config_create_default_test();
+  load_and_exec_config_or_die(restored, string_builder_peek(settings));
+  assert(config_get_inference_cube_trust(restored) == 0.75);
+  assert(config_get_player_inference_cube_trust(restored, 0) == 0.75);
+  assert(config_get_player_inference_cube_trust(restored, 1) == 0.0);
+  string_builder_destroy(settings);
+  config_destroy(restored);
+  config_destroy(config);
+}
+
 // `data fetch` takes a base URL, `data fetch book` a book's name, and either
 // a release's tag: anything else is refused before any download.
 static void test_config_data_fetch_arguments(void) {
@@ -4230,6 +4265,7 @@ static void test_config_data_fetch_arguments(void) {
 void test_config(void) {
   test_config_data_fetch_arguments();
   test_config_inference_temperature();
+  test_config_inference_cube_trust();
   test_game_display();
   test_narrow_glyphs();
   test_trie();

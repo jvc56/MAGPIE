@@ -8,6 +8,7 @@
 #include "../ent/cube_strategy.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
+#include "../ent/klv.h"
 #include "../ent/move.h"
 #include "../ent/player.h"
 #include "../ent/rack.h"
@@ -21,9 +22,6 @@
 // Mixed into the seed. A game's bag is often shuffled from the same seed, and
 // the decisions must not follow the tiles to come.
 #define CUBE_PLAYER_SEED_SALT UINT64_C(0x6375626520706c79)
-
-// What a rack with no play but a pass counts as, in points, as in training.
-static const double CUBE_PLAYER_PASS_EQUITY = -30.0;
 
 struct CubePlayer {
   cube_style_t style;
@@ -59,6 +57,28 @@ static void cube_player_draw(CubePlayer *cube_player, CubeDecision *decision) {
   decision->is_yes = draw < decision->probability;
 }
 
+CubeStrategyRack cube_player_get_strategy_rack(const KLV *klv, const Rack *rack,
+                                               const Move *best_move) {
+  CubeStrategyRack strategy_rack = {
+      .num_blanks = rack_get_letter(rack, BLANK_MACHINE_LETTER)};
+  if (move_get_type(best_move) == GAME_EVENT_PASS) {
+    // The equity of a pass is no number of points.
+    strategy_rack.leave_value = CUBE_STRATEGY_PASS_LEAVE_VALUE;
+    return strategy_rack;
+  }
+  strategy_rack.score = equity_to_double(move_get_score(best_move));
+  // Not the rest of the play's equity, which depends on the player's settings:
+  // it may count what the play opens, or the end of the game.
+  Rack leave;
+  rack_copy(&leave, rack);
+  strategy_rack.leave_value =
+      equity_to_double(get_leave_value_for_move(klv, best_move, &leave));
+  strategy_rack.is_bingo =
+      move_get_type(best_move) == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+      move_get_tiles_played(best_move) == RACK_SIZE;
+  return strategy_rack;
+}
+
 // What the strategy sees of player_index's rack.
 static CubeStrategyRack cube_player_get_rack(const CubePlayer *cube_player,
                                              Game *game,
@@ -69,24 +89,7 @@ static CubeStrategyRack cube_player_get_rack(const CubePlayer *cube_player,
   game_set_player_on_turn_index(game, player_index);
   const Move *move = get_top_equity_move(game, cube_player->move_list);
   game_set_player_on_turn_index(game, player_on_turn_index);
-  CubeStrategyRack strategy_rack = {
-      .num_blanks = rack_get_letter(rack, BLANK_MACHINE_LETTER)};
-  if (move_get_type(move) == GAME_EVENT_PASS) {
-    // The equity of a pass is no number of points.
-    strategy_rack.leave_value = CUBE_PLAYER_PASS_EQUITY;
-    return strategy_rack;
-  }
-  strategy_rack.score = equity_to_double(move_get_score(move));
-  // Not the rest of the play's equity, which depends on the player's settings:
-  // it may count what the play opens, or the end of the game.
-  Rack leave;
-  rack_copy(&leave, rack);
-  strategy_rack.leave_value = equity_to_double(
-      get_leave_value_for_move(player_get_klv(player), move, &leave));
-  strategy_rack.is_bingo =
-      move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE &&
-      move_get_tiles_played(move) == RACK_SIZE;
-  return strategy_rack;
+  return cube_player_get_strategy_rack(player_get_klv(player), rack, move);
 }
 
 static double cube_player_get_lead(const Game *game) {

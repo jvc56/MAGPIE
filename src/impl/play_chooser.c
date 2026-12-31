@@ -26,6 +26,7 @@
 #include "../ent/game_timer.h"
 #include "../ent/inference_args.h"
 #include "../ent/inference_carry.h"
+#include "../ent/inference_cube.h"
 #include "../ent/inference_results.h"
 #include "../ent/inference_summary.h"
 #include "../ent/lamc_args.h"
@@ -441,6 +442,9 @@ struct PlayChooser {
   // when the chooser was not told; borrowed.
   const Game *game_before_previous_move;
   const Move *previous_move;
+  // What the opponent did with the cube before that play; all zero when the
+  // chooser was not told.
+  InferenceCubeAction previous_cube_action;
   // The game history and carry-over of play_chooser_set_game_history, for
   // the next play_chooser_choose_move call, or NULL; borrowed.
   GameHistory *game_history;
@@ -790,6 +794,7 @@ PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {
   play_chooser->belief_tried = false;
   play_chooser->game_before_previous_move = NULL;
   play_chooser->previous_move = NULL;
+  play_chooser->previous_cube_action = (InferenceCubeAction){0};
   play_chooser->game_history = NULL;
   play_chooser->game_inference_carry = NULL;
   return play_chooser;
@@ -862,6 +867,7 @@ void play_chooser_start_new_game(PlayChooser *play_chooser) {
   }
   play_chooser->game_before_previous_move = NULL;
   play_chooser->previous_move = NULL;
+  play_chooser->previous_cube_action = (InferenceCubeAction){0};
 }
 
 void play_chooser_set_previous_move(PlayChooser *play_chooser,
@@ -869,6 +875,11 @@ void play_chooser_set_previous_move(PlayChooser *play_chooser,
                                     const Move *move) {
   play_chooser->game_before_previous_move = game_before_move;
   play_chooser->previous_move = move;
+}
+
+void play_chooser_set_previous_cube_action(
+    PlayChooser *play_chooser, const InferenceCubeAction *cube_action) {
+  play_chooser->previous_cube_action = *cube_action;
 }
 
 void play_chooser_set_game_history(PlayChooser *play_chooser,
@@ -941,6 +952,60 @@ double play_chooser_predict_inference_seconds(const Move *move, int bag_letters,
   return thread_seconds / (double)(num_threads > 0 ? num_threads : 1);
 }
 
+// What the opponent did with the doubling cube while they held the rack of the
+// play the chooser was told of, from the game's history when it has that.
+static InferenceCubeAction
+play_chooser_get_previous_cube_action(const PlayChooser *play_chooser) {
+  if (play_chooser->game_history == NULL) {
+    return play_chooser->previous_cube_action;
+  }
+  InferenceCubeAction cube_action;
+  inference_get_cube_action(
+      play_chooser->game_history,
+      game_history_get_most_recent_move_event_index(play_chooser->game_history),
+      &cube_action);
+  return cube_action;
+}
+
+// The seconds that going by the opponent's accepting a double, if they did, is
+// predicted to add to the inference from move. The racks are valued once more
+// on the board of the double, always by the census, which takes as long as the
+// smallest inference that uses it even for a few racks.
+static double
+play_chooser_predict_accept_seconds(const InferenceCubeAction *cube_action,
+                                    const Move *move, int bag_letters,
+                                    int num_threads) {
+  if (!cube_action->accepted ||
+      (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE &&
+       move_get_tiles_played(move) == RACK_SIZE)) {
+    return 0.0;
+  }
+  const double census_seconds =
+      play_chooser_interpolate_by_bag(PLAY_CHOOSER_INFERENCE_SECONDS_BY_KEPT
+                                          [INFERENCE_CENSUS_MIN_TILES_TO_INFER],
+                                      bag_letters) /
+      (double)(num_threads > 0 ? num_threads : 1);
+  return fmax(census_seconds, play_chooser_predict_inference_seconds(
+                                  move, bag_letters, num_threads));
+}
+
+// The seconds the inference from the play the chooser was told of, which left
+// bag_letters tiles in the bag, is expected to take without steering.
+static double
+play_chooser_predict_previous_move_seconds(const PlayChooser *play_chooser,
+                                           int bag_letters, int num_threads) {
+  const Move *move = play_chooser->previous_move;
+  double seconds =
+      play_chooser_predict_inference_seconds(move, bag_letters, num_threads);
+  if (play_chooser->strategy.sim_inference_args.cube_trust > 0.0) {
+    const InferenceCubeAction cube_action =
+        play_chooser_get_previous_cube_action(play_chooser);
+    seconds += play_chooser_predict_accept_seconds(&cube_action, move,
+                                                   bag_letters, num_threads);
+  }
+  return seconds;
+}
+
 // The share of a sim's slice its inference and steering may take: INFINITY for
 // no limit.
 static double
@@ -955,15 +1020,15 @@ bool play_chooser_inference_helps(double slice_thread_seconds) {
          slice_thread_seconds >= PLAY_CHOOSER_NO_INFERENCE_MAX_SECONDS;
 }
 
-// Whether the inference from previous_move is expected to fit in its share of
-// a slice.
-static bool play_chooser_inference_fits(const PlayChooserStrategy *strategy,
-                                        const Move *previous_move,
+// Whether the inference from the play the chooser was told of is expected to
+// fit in its share of a slice.
+static bool play_chooser_inference_fits(const PlayChooser *play_chooser,
                                         int bag_letters,
                                         double slice_thread_seconds) {
-  return play_chooser_predict_inference_seconds(previous_move, bag_letters,
-                                                1) <=
-         slice_thread_seconds * play_chooser_get_inference_share(strategy);
+  return play_chooser_predict_previous_move_seconds(play_chooser, bag_letters,
+                                                    1) <=
+         slice_thread_seconds *
+             play_chooser_get_inference_share(&play_chooser->strategy);
 }
 
 // The most rollouts that steering makes.
@@ -979,14 +1044,14 @@ static double play_chooser_get_most_steer_rollouts(const InferenceArgs *args) {
 // time, steering still counts with half of its racks sampled. Out of
 // generations it is thrown away (see inference_steer_fit), so it needs enough
 // of them for every rack.
-static void play_chooser_limit_inference(const PlayChooserStrategy *strategy,
-                                         const Move *previous_move,
+static void play_chooser_limit_inference(const PlayChooser *play_chooser,
                                          int bag_letters, double budget_seconds,
                                          uint64_t movegens_left,
                                          InferenceArgs *args) {
-  const double share = play_chooser_get_inference_share(strategy);
-  const double predicted_seconds = play_chooser_predict_inference_seconds(
-      previous_move, bag_letters, args->num_threads);
+  const double share =
+      play_chooser_get_inference_share(&play_chooser->strategy);
+  const double predicted_seconds = play_chooser_predict_previous_move_seconds(
+      play_chooser, bag_letters, args->num_threads);
   const double most_steer_rollouts = play_chooser_get_most_steer_rollouts(args);
   if (budget_seconds > 0.0) {
     args->steer_time_limit_seconds =
@@ -1082,6 +1147,12 @@ static double play_chooser_predict_catch_up_seconds(const InferenceArgs *args,
     if (is_missing) {
       seconds += play_chooser_predict_inference_seconds(move, bag_after,
                                                         args->num_threads);
+      if (args->cube_trust > 0.0) {
+        InferenceCubeAction cube_action;
+        inference_get_cube_action(game_history, event_idx, &cube_action);
+        seconds += play_chooser_predict_accept_seconds(
+            &cube_action, move, bag_after, args->num_threads);
+      }
       events_left--;
     }
     if (is_placement) {
@@ -1143,14 +1214,15 @@ static bool play_chooser_infer_previous_move(PlayChooser *play_chooser,
   args->temperatures[1] = settings->temperatures[1];
   args->carry = game_history != NULL ? play_chooser->game_inference_carry
                                      : play_chooser->inference_carry;
+  args->cube_trust = settings->cube_trust;
+  args->cube_action = play_chooser->previous_cube_action;
   args->steer_racks = settings->steer_racks;
   args->steer_rollouts = settings->steer_rollouts;
   args->steer_max_bag = settings->steer_max_bag;
   const uint64_t movegens_left =
       movegen_budget_get_left(gen_get_movegen_budget());
-  play_chooser_limit_inference(strategy, previous_move,
-                               game_get_real_bag_size(game), budget_seconds,
-                               movegens_left, args);
+  play_chooser_limit_inference(play_chooser, game_get_real_bag_size(game),
+                               budget_seconds, movegens_left, args);
   if (is_tile_placement) {
     args->target_move = previous_move;
   }
@@ -1160,8 +1232,8 @@ static bool play_chooser_infer_previous_move(PlayChooser *play_chooser,
   const int bag_letters = game_get_real_bag_size(game);
   if (!isinf(share) &&
       play_chooser_predict_catch_up_seconds(args, bag_letters) +
-              play_chooser_predict_inference_seconds(previous_move, bag_letters,
-                                                     num_threads) >
+              play_chooser_predict_previous_move_seconds(
+                  play_chooser, bag_letters, num_threads) >
           share *
               play_chooser_get_sim_thread_seconds(strategy, bag_letters,
                                                   budget_seconds,
@@ -1757,12 +1829,13 @@ static bool play_chooser_infer_for_sim(PlayChooser *play_chooser,
     return false;
   }
   const int bag_letters = game_get_real_bag_size(game);
-  report->predicted_inference_seconds = play_chooser_predict_inference_seconds(
-      play_chooser->previous_move, bag_letters, num_threads);
+  report->predicted_inference_seconds =
+      play_chooser_predict_previous_move_seconds(play_chooser, bag_letters,
+                                                 num_threads);
   if ((strategy->sim_inference_auto &&
        !play_chooser_inference_helps(slice_thread_seconds)) ||
-      !play_chooser_inference_fits(strategy, play_chooser->previous_move,
-                                   bag_letters, slice_thread_seconds)) {
+      !play_chooser_inference_fits(play_chooser, bag_letters,
+                                   slice_thread_seconds)) {
     report->inference_skipped = true;
     return false;
   }
@@ -2832,6 +2905,7 @@ static void play_chooser_finish_turn(PlayChooser *play_chooser,
   }
   play_chooser->game_before_previous_move = NULL;
   play_chooser->previous_move = NULL;
+  play_chooser->previous_cube_action = (InferenceCubeAction){0};
   play_chooser->game_history = NULL;
   play_chooser->game_inference_carry = NULL;
 }

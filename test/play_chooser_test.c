@@ -18,6 +18,7 @@
 #include "../src/ent/game.h"
 #include "../src/ent/game_timer.h"
 #include "../src/ent/inference_args.h"
+#include "../src/ent/inference_cube.h"
 #include "../src/ent/inference_results.h"
 #include "../src/ent/lamc_args.h"
 #include "../src/ent/letter_distribution.h"
@@ -1614,6 +1615,88 @@ static void test_infer_without_choosing(void) {
   move_list_destroy(move_list);
   win_pct_destroy(win_pcts);
   error_stack_destroy(error_stack);
+  config_destroy(config);
+}
+
+// The mean utility of the plays the chooser sims after the opponent's play,
+// which their action with the cube came before.
+static double
+get_utility_after_cube_action(const PlayChooserStrategy *strategy, Game *game,
+                              const Game *game_before_move,
+                              const Move *previous_move,
+                              const InferenceCubeAction *cube_action) {
+  PlayChooser *play_chooser = play_chooser_create(strategy);
+  play_chooser_set_previous_move(play_chooser, game_before_move, previous_move);
+  play_chooser_set_previous_cube_action(play_chooser, cube_action);
+  MovegenBudget movegen_budget;
+  movegen_budget_init(&movegen_budget, REPORT_MOVEGENS);
+  (void)gen_set_movegen_budget(&movegen_budget);
+  ErrorStack *error_stack = error_stack_create();
+  Move move;
+  play_chooser_choose_move(play_chooser, game, &move, error_stack);
+  (void)gen_set_movegen_budget(NULL);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  assert(play_chooser_get_report(play_chooser)->inferred);
+  const SimResults *results = play_chooser_get_sim_results(play_chooser);
+  double utility = 0.0;
+  for (int play_idx = 0; play_idx < sim_results_get_number_of_plays(results);
+       play_idx++) {
+    utility += stat_get_mean(simmed_play_get_utility_stat(
+        sim_results_get_simmed_play(results, play_idx)));
+  }
+  play_chooser_destroy(play_chooser);
+  return utility;
+}
+
+// A chooser that trusts what the opponent did with the cube sims against other
+// racks when it is told, and one that does not trust it sims the same.
+static void test_sim_inference_from_cube(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -r1 all -r2 all -threads 1");
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/7FOLD4/15/15/15/15/15/15/15 "
+              "DEGUUVW/AEINRST 0/0 0 -lex CSW21;");
+  PlayChooserStrategy strategy = strategy_with_options(
+      config, "-pcsteer false -pccensus false -icube 0.5 -icube1 0.25", 1);
+  assert(strategy.sim_inference_args.cube_trust == 0.5);
+  strategy = strategy_with_options(config, "-icube1 1", 0);
+  assert(strategy.sim_inference_args.cube_trust == 1.0);
+  Game *game = config_get_game(config);
+  game_seed(game, 42);
+  ErrorStack *error_stack = error_stack_create();
+  WinPct *win_pcts =
+      win_pct_create(DEFAULT_TEST_DATA_PATH, "winpct_english", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+  strategy.num_threads = 1;
+  strategy.sim_inference_args.equity_margin = int_to_equity(20);
+  strategy.sim_inference_args.temperature = int_to_equity(4);
+  strategy.win_pcts = win_pcts;
+  GameTimer game_timer;
+  game_timer_reset(&game_timer, 0.0);
+  strategy.game_timer = &game_timer;
+  Game *game_before_move = game_duplicate(game);
+  MoveList *move_list = move_list_create(1);
+  Move previous_move;
+  move_copy(&previous_move, get_top_equity_move(game, move_list));
+  assert(move_get_type(&previous_move) == GAME_EVENT_TILE_PLACEMENT_MOVE);
+  play_move(&previous_move, game, NULL);
+
+  const InferenceCubeAction no_action = {0};
+  const InferenceCubeAction doubled = {.could_double = true, .doubled = true};
+  const double utility = get_utility_after_cube_action(
+      &strategy, game, game_before_move, &previous_move, &no_action);
+  const double utility_after_double = get_utility_after_cube_action(
+      &strategy, game, game_before_move, &previous_move, &doubled);
+  assert(utility != utility_after_double);
+  strategy.sim_inference_args.cube_trust = 0.0;
+  const double utility_without_trust = get_utility_after_cube_action(
+      &strategy, game, game_before_move, &previous_move, &doubled);
+  assert(utility == utility_without_trust);
+  game_destroy(game_before_move);
+  move_list_destroy(move_list);
+  win_pct_destroy(win_pcts);
   config_destroy(config);
 }
 
@@ -3349,6 +3432,7 @@ void test_play_chooser(void) {
   test_choose_command();
   test_choose_decides_as_autoplay();
   test_infer_without_choosing();
+  test_sim_inference_from_cube();
   test_sim_inference_limit();
   test_sim_inference_out_of_movegens();
   test_peg_by_real_bag();

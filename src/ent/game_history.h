@@ -156,6 +156,10 @@ bool game_history_is_at_last_offer(const GameHistory *history);
 // The cube at the position the history is at. Returns false if the history has
 // a double that the rules don't allow; the cube is then as it was before it.
 bool game_history_get_cube(const GameHistory *history, Cube *cube);
+// The same before the event at event_index, and before any double at the start
+// of its turn, wherever in the game the history is.
+bool game_history_get_cube_before_event(const GameHistory *history,
+                                        int event_index, Cube *cube);
 
 void game_history_set_board_layout_name(GameHistory *history,
                                         const char *board_layout);

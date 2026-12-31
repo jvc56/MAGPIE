@@ -9,6 +9,7 @@
 #include "../ent/game_timer.h"
 #include "../ent/inference_args.h"
 #include "../ent/inference_carry.h"
+#include "../ent/inference_cube.h"
 #include "../ent/inference_results.h"
 #include "../ent/lamc_args.h"
 #include "../ent/move.h"
@@ -240,12 +241,12 @@ typedef struct PlayChooserStrategy {
   // such a sim first infers the tiles the opponent kept from the play given
   // to play_chooser_set_previous_move, and draws the opponent's racks from
   // the result. sim_inference_args holds the inference's settings: its
-  // margin, temperatures, cutoff optimization and steering (see
-  // inference_args.h). The chooser fills in the rest. With
-  // sim_inference_carry, the inferences carry over between the opponent's
-  // turns (see inference_carry.h). The time an inference takes comes out of
-  // the sim's budget, and its steering may take a quarter of that budget at
-  // most. Zero/unset: the sims infer nothing.
+  // margin, temperatures, cutoff optimization, steering and trust in the
+  // opponent's use of the cube (see inference_args.h). The chooser fills in the
+  // rest. With sim_inference_carry, the inferences carry over between the
+  // opponent's turns (see inference_carry.h). The time an inference takes comes
+  // out of the sim's budget, and its steering may take a quarter of that budget
+  // at most. Zero/unset: the sims infer nothing.
   bool sim_use_inference;
   // Infer only where it was measured to help (see
   // play_chooser_inference_helps).
@@ -494,6 +495,14 @@ void play_chooser_choose_move(PlayChooser *play_chooser, Game *game,
 void play_chooser_set_previous_move(PlayChooser *play_chooser,
                                     const Game *game_before_move,
                                     const Move *move);
+
+// Tells the chooser what the opponent did with the doubling cube while they
+// held the rack of the play given to play_chooser_set_previous_move, for the
+// same call: how far its inference goes by that is in the strategy's
+// sim_inference_args. The position in it is borrowed until that call returns. A
+// chooser that has the game's history finds it there itself.
+void play_chooser_set_previous_cube_action(
+    PlayChooser *play_chooser, const InferenceCubeAction *cube_action);
 
 // Tells a chooser made for one play (the choose command) the game it plays
 // in, for the next play_chooser_choose_move call: game_history, whose last

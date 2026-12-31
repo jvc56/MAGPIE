@@ -31,6 +31,20 @@ Equity inference_results_get_equity_margin(const InferenceResults *results);
 double inference_results_get_elapsed_seconds(const InferenceResults *results);
 void inference_results_set_elapsed_seconds(InferenceResults *results,
                                            double seconds);
+
+// What the inference went by of the target's use of the doubling cube (see
+// inference_cube.h); all false if it went by none.
+typedef struct InferenceCubeUse {
+  bool goes_by_double;
+  bool doubled;
+  bool goes_by_accept;
+} InferenceCubeUse;
+
+InferenceCubeUse
+inference_results_get_cube_use(const InferenceResults *results);
+void inference_results_set_cube_use(InferenceResults *results,
+                                    InferenceCubeUse cube_use);
+
 Equity inference_results_get_temperature(const InferenceResults *results);
 void inference_results_set_temperature(InferenceResults *results,
                                        Equity temperature);

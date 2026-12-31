@@ -1,6 +1,7 @@
 #include "cube_test.h"
 
 #include "../src/def/game_defs.h"
+#include "../src/def/game_history_defs.h"
 #include "../src/ent/cube.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
@@ -435,6 +436,8 @@ static void test_cube_game_end(void) {
 // challenge, which last_command makes.
 static void test_cube_whole_game(const char *last_command) {
   Config *config = create_cube_config("set -cube 8 -seed 11");
+  // The cube at the start of each turn, before any double.
+  Cube cubes_before_turns[MAX_GAME_EVENTS];
   int num_turns = 0;
   int num_doubles = 0;
   while (!game_over(config_get_game(config))) {
@@ -446,6 +449,7 @@ static void test_cube_whole_game(const char *last_command) {
     }
     Cube cube;
     assert(game_history_get_cube(config_get_game_history(config), &cube));
+    cubes_before_turns[num_turns] = cube;
     if (cube_get_double_status(&cube, player_on_turn_index) ==
             CUBE_DOUBLE_ALLOWED &&
         num_turns >= 4 * num_doubles) {
@@ -463,6 +467,14 @@ static void test_cube_whole_game(const char *last_command) {
   const GameHistory *history = config_get_game_history(config);
   assert(game_history_get_waiting_for_final_pass_or_challenge(history));
   Cube cube;
+  // Every event so far is a turn.
+  for (int turn_idx = 0; turn_idx < num_turns; turn_idx++) {
+    assert(game_history_get_cube_before_event(history, turn_idx, &cube));
+    assert(cube.limit == cubes_before_turns[turn_idx].limit);
+    assert(cube.value == cubes_before_turns[turn_idx].value);
+    assert(cube.holder_index == cubes_before_turns[turn_idx].holder_index);
+    assert(cube.offer == CUBE_OFFER_NONE);
+  }
   assert(game_history_get_cube(history, &cube));
   char *still_open = get_formatted_string(
       "Cube: 8, held by Player %d (limit 8)\n", cube.holder_index + 1);

@@ -6,6 +6,7 @@
 #include "../ent/game.h"
 #include "../ent/game_history.h"
 #include "../ent/inference_carry.h"
+#include "../ent/inference_cube.h"
 #include "../ent/inference_results.h"
 #include "../ent/inference_temperatures.h"
 #include "../ent/move.h"
@@ -37,6 +38,13 @@ typedef struct InferenceArgs {
   // Carry-over between the target's turns (see inference_carry.h), or NULL
   // for none. Owned by the caller, and kept from one inference to the next.
   InferenceCarry *carry;
+  // How far a softmax inference trusts what the target did with the doubling
+  // cube on the turn of the play to say something of their rack, from 0 for
+  // not at all to 1 for a target who follows MAGPIE's own cube strategy, and
+  // what they did (see inference_cube.h). With a game history, the inference
+  // reads what they did from it.
+  double cube_trust;
+  InferenceCubeAction cube_action;
   // Sim steering of a softmax inference of a tile placement (see
   // inference_steer.h): the number of racks sampled, or 0 for none, the
   // rollouts of each of a rack's plays, and the most tiles the bag can hold
@@ -84,6 +92,8 @@ infer_args_fill(InferenceArgs *args, int leave_list_capacity, Equity eq_margin,
   args->temperatures[0] = NULL;
   args->temperatures[1] = NULL;
   args->carry = NULL;
+  args->cube_trust = 0;
+  args->cube_action = (InferenceCubeAction){0};
   args->steer_racks = 0;
   args->steer_rollouts = 0;
   args->steer_max_bag = 0;

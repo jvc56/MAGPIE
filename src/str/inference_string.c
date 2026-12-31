@@ -251,7 +251,14 @@ void string_builder_add_inference_description(
   const Equity temperature =
       inference_results_get_temperature(inference_results);
 
+  const InferenceCubeUse cube_use =
+      inference_results_get_cube_use(inference_results);
+  const bool goes_by_cube = cube_use.goes_by_double || cube_use.goes_by_accept;
+
   int num_info_rows = 3;
+  if (goes_by_cube) {
+    num_info_rows++;
+  }
   if (temperature > 0) {
     num_info_rows++;
   }
@@ -295,6 +302,21 @@ void string_builder_add_inference_description(
     string_grid_set_cell(
         sg, row_idx, 1,
         get_formatted_string("%0.3f", equity_to_double(temperature)));
+    row_idx++;
+  }
+
+  if (goes_by_cube) {
+    if (cube_use.goes_by_accept) {
+      string_builder_add_string(tmp_sb, "accepted");
+    }
+    if (cube_use.goes_by_double) {
+      string_builder_add_formatted_string(
+          tmp_sb, "%s%s", cube_use.goes_by_accept ? ", then " : "",
+          cube_use.doubled ? "doubled" : "did not double");
+    }
+    string_grid_set_cell(sg, row_idx, 0, string_duplicate("Doubling cube:"));
+    string_grid_set_cell(sg, row_idx, 1, string_builder_dump(tmp_sb, NULL));
+    string_builder_clear(tmp_sb);
     row_idx++;
   }
 

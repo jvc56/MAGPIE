@@ -25,6 +25,10 @@ typedef struct CubeStrategyRack {
   int num_blanks;
 } CubeStrategyRack;
 
+// What a rack with no play but a pass counts as leaving, in points, as in
+// training. Its score is 0.
+#define CUBE_STRATEGY_PASS_LEAVE_VALUE (-30.0)
+
 // The doubler's chance of winning, from 0 to 1, before their play. doubler_lead
 // is their score less the opponent's and bag_letters, at least 1, the tiles in
 // the bag. These are what everyone knows, what a doubler with doubler_rack
@@ -47,5 +51,19 @@ double cube_strategy_get_double_probability(bool is_redouble, int bag_letters,
 double cube_strategy_get_accept_probability(bool is_redouble, int bag_letters,
                                             double public_win_chance,
                                             double win_chance);
+
+// The mean and the standard deviation of the probability of a double, or of
+// accepting one, over the racks the player who decides may hold, roughly.
+typedef struct CubeStrategyRackSpread {
+  double mean;
+  double standard_deviation;
+} CubeStrategyRackSpread;
+
+CubeStrategyRackSpread
+cube_strategy_get_double_rack_spread(bool is_redouble, int bag_letters,
+                                     double public_win_chance);
+CubeStrategyRackSpread
+cube_strategy_get_accept_rack_spread(bool is_redouble, int bag_letters,
+                                     double public_win_chance);
 
 #endif

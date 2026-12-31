@@ -16,11 +16,14 @@
 #include "../ent/alias_method.h"
 #include "../ent/bag.h"
 #include "../ent/board.h"
+#include "../ent/cube.h"
+#include "../ent/cube_strategy.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
 #include "../ent/inference_args.h"
 #include "../ent/inference_carry.h"
+#include "../ent/inference_cube.h"
 #include "../ent/inference_loss_model.h"
 #include "../ent/inference_results.h"
 #include "../ent/inference_temperatures.h"
@@ -43,6 +46,7 @@
 #include "census.h"
 #include "census_opening.h"
 #include "census_play_scores.h"
+#include "cube_player.h"
 #include "gameplay.h"
 #include "inference_steer.h"
 #include "move_gen.h"
@@ -56,6 +60,19 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+
+// What the target did with the doubling cube, as far as it says something of
+// their rack: whether they doubled before the play, and that they accepted a
+// double on the turn before.
+typedef struct InferenceCubeEvidence {
+  bool goes_by_double;
+  bool goes_by_accept;
+  InferenceCubeModel double_model;
+  InferenceCubeModel accept_model;
+  // For accept_model, the census play scores of the board the double was made
+  // on.
+  const Equity *accept_census_play_scores;
+} InferenceCubeEvidence;
 
 typedef struct Inference {
   // KLV used to evaluate leaves to determine
@@ -146,6 +163,10 @@ typedef struct Inference {
   // loss, owned by the context and set for each inference by
   // inference_ctx_set_loss_model, or NULL for the static loss.
   const InferenceLossModel *loss_model;
+  // What the target did with the doubling cube, owned by the context and set
+  // for each inference by inference_ctx_set_cube_evidence, or NULL when it
+  // says nothing or the inference does not use it.
+  const InferenceCubeEvidence *cube_evidence;
 } Inference;
 
 struct InferenceCtx {
@@ -173,6 +194,12 @@ struct InferenceCtx {
   // The model of the inference being run, when it is steered; allocated at
   // the first steered inference.
   InferenceLossModel *loss_model;
+  // The workers' cube_evidence, when they have any.
+  InferenceCubeEvidence cube_evidence;
+  // The position the target accepted a double in, and the census play scores
+  // of its board; made at the first inference that uses them.
+  Game *accept_game;
+  Equity *accept_census_play_scores;
 };
 
 void inference_destroy(Inference *inference) {
@@ -418,8 +445,18 @@ static Equity get_best_exchange_equity(const Inference *inference) {
 // it keeps (census_rack_splits, in its order) the way generate_moves values
 // the move it stands for: a play of the used tiles, at the best score the
 // census found for them, and an exchange of them when exchanges are legal.
-static Equity get_top_equity_from_census(const Inference *inference,
-                                         Equity cutoff) {
+//
+// play_scores are the census play scores of the board, number_of_tiles_in_bag
+// is the game's, and add_exchange is whether exchanges are legal.
+//
+// strategy_rack, unless it is NULL, is set to what the cube strategy sees of
+// the rack (see cube_player_get_strategy_rack), if there is a tile in the bag.
+// On an empty board, the score in it includes the opening placement
+// adjustment.
+static inline __attribute__((always_inline)) Equity
+search_census_splits(const Inference *inference, const Equity *play_scores,
+                     int number_of_tiles_in_bag, bool add_exchange,
+                     Equity cutoff, CubeStrategyRack *strategy_rack) {
   const Game *game = inference->game;
   const LetterDistribution *ld = game_get_ld(game);
   const CensusLattice *lattice = inference->census_lattice;
@@ -429,11 +466,6 @@ static Equity get_top_equity_from_census(const Inference *inference,
       inference->current_target_rack, inference->ld_size, letters, counts);
   const Rack *opp_rack =
       player_get_rack(game_get_player(game, 1 - inference->target_index));
-  const int number_of_tiles_in_bag = bag_get_letters(game_get_bag(game));
-  // The same test as gen_look_up_leaves_and_record_exchanges.
-  const bool add_exchange =
-      number_of_tiles_in_bag + rack_get_total_letters(opp_rack) >=
-      RACK_SIZE * 2;
   // The tiles kept, which only the endgame adjustment reads.
   Rack kept;
   rack_set_dist_size_and_reset(&kept, inference->ld_size);
@@ -445,11 +477,25 @@ static Equity get_top_equity_from_census(const Inference *inference,
   uint8_t tiles_played[INFERENCE_CENSUS_SPLIT_BATCH];
   uint8_t kept_counts[INFERENCE_CENSUS_SPLIT_BATCH][RACK_SIZE] = {{0}};
   Equity best_equity = EQUITY_PASS_VALUE;
+  // Of the best move so far, only for strategy_rack.
+  Equity best_score = 0;
+  Equity best_leave_value = EQUITY_PASS_VALUE;
+  bool best_is_bingo = false;
   while (true) {
     const int number_of_splits = census_rack_splitter_next(
         &splitter, INFERENCE_CENSUS_SPLIT_BATCH, played_indexes, kept_indexes,
         tiles_played, number_of_tiles_in_bag == 0 ? kept_counts : NULL);
     if (number_of_splits == 0) {
+      if (strategy_rack != NULL) {
+        const bool is_pass = best_equity == EQUITY_PASS_VALUE;
+        *strategy_rack = (CubeStrategyRack){
+            .score = equity_to_double(best_score),
+            .leave_value = is_pass ? CUBE_STRATEGY_PASS_LEAVE_VALUE
+                                   : equity_to_double(best_leave_value),
+            .is_bingo = best_is_bingo,
+            .num_blanks = rack_get_letter(inference->current_target_rack,
+                                          BLANK_MACHINE_LETTER)};
+      }
       return best_equity;
     }
     for (int split_idx = 0; split_idx < number_of_splits; split_idx++) {
@@ -462,19 +508,32 @@ static Equity get_top_equity_from_census(const Inference *inference,
       }
       const Equity leave_value =
           inference->census_leave_values[kept_indexes[split_idx]];
-      const Equity play_score =
-          inference->census_play_scores[played_indexes[split_idx]];
+      const Equity play_score = play_scores[played_indexes[split_idx]];
       // Whether the tiles make a play is as good as random, so the play is
       // valued either way and dropped by a select, not a branch.
       const Equity play_equity = static_eval_get_nonopening_move_equity(
           ld, &kept, opp_rack, number_of_tiles_in_bag, play_score, leave_value,
           0);
+      // Of two moves with the same equity, move generation prefers the one
+      // with the higher score.
+      if (strategy_rack != NULL && play_score != CENSUS_UNPLAYABLE &&
+          (play_equity > best_equity ||
+           (play_equity == best_equity && play_score > best_score))) {
+        best_score = play_score;
+        best_leave_value = leave_value;
+        best_is_bingo = tiles_played[split_idx] == RACK_SIZE;
+      }
       best_equity = play_score != CENSUS_UNPLAYABLE && play_equity > best_equity
                         ? play_equity
                         : best_equity;
       if (add_exchange) {
         const Equity exchange_equity = static_eval_get_nonopening_move_equity(
             ld, &kept, opp_rack, number_of_tiles_in_bag, 0, leave_value, 0);
+        if (strategy_rack != NULL && exchange_equity > best_equity) {
+          best_score = 0;
+          best_leave_value = leave_value;
+          best_is_bingo = false;
+        }
         best_equity =
             exchange_equity > best_equity ? exchange_equity : best_equity;
       }
@@ -483,6 +542,65 @@ static Equity get_top_equity_from_census(const Inference *inference,
       }
     }
   }
+}
+
+// Whether the target can exchange, by the same test as
+// gen_look_up_leaves_and_record_exchanges.
+static bool inference_can_exchange(const Inference *inference) {
+  const Game *game = inference->game;
+  return bag_get_letters(game_get_bag(game)) +
+             rack_get_total_letters(player_get_rack(
+                 game_get_player(game, 1 - inference->target_index))) >=
+         RACK_SIZE * 2;
+}
+
+static Equity get_top_equity_from_census(const Inference *inference,
+                                         Equity cutoff) {
+  return search_census_splits(inference, inference->census_play_scores,
+                              bag_get_letters(game_get_bag(inference->game)),
+                              inference_can_exchange(inference), cutoff, NULL);
+}
+
+// Also sets strategy_rack, if the equity is not above the cutoff.
+static Equity
+get_top_equity_and_strategy_rack_from_census(const Inference *inference,
+                                             Equity cutoff,
+                                             CubeStrategyRack *strategy_rack) {
+  return search_census_splits(inference, inference->census_play_scores,
+                              bag_get_letters(game_get_bag(inference->game)),
+                              inference_can_exchange(inference), cutoff,
+                              strategy_rack);
+}
+
+// How likely the rack being evaluated makes it that the target accepted the
+// double they were offered a turn before their play, with the same rack.
+static double inference_get_accept_likelihood(const Inference *inference) {
+  const InferenceCubeEvidence *cube_evidence = inference->cube_evidence;
+  const int bag_letters = cube_evidence->accept_model.bag_letters;
+  CubeStrategyRack strategy_rack = {0};
+  search_census_splits(inference, cube_evidence->accept_census_play_scores,
+                       bag_letters, bag_letters >= RACK_SIZE, EQUITY_MAX_VALUE,
+                       &strategy_rack);
+  return inference_cube_model_get_likelihood(&cube_evidence->accept_model,
+                                             &strategy_rack);
+}
+
+// How likely the rack being evaluated makes what the target did with the
+// doubling cube. strategy_rack is what the cube strategy sees of it on the
+// play's own board.
+static double
+inference_get_cube_likelihood(const Inference *inference,
+                              const CubeStrategyRack *strategy_rack) {
+  const InferenceCubeEvidence *cube_evidence = inference->cube_evidence;
+  double likelihood = 1.0;
+  if (cube_evidence->goes_by_double) {
+    likelihood = inference_cube_model_get_likelihood(
+        &cube_evidence->double_model, strategy_rack);
+  }
+  if (cube_evidence->goes_by_accept) {
+    likelihood *= inference_get_accept_likelihood(inference);
+  }
+  return likelihood;
 }
 
 // The carry-over weight of the rack being evaluated: the target's table from
@@ -567,6 +685,28 @@ static void inference_record_carry(const Inference *inference, const Rack *kept,
   }
 }
 
+// The equity of the best move of the target's full rack, and what the cube
+// strategy sees of the rack. Once it finds a move above the cutoff, it returns
+// that move's equity instead and leaves strategy_rack undefined.
+static Equity
+get_top_equity_and_strategy_rack(const Inference *inference, Equity cutoff,
+                                 CubeStrategyRack *strategy_rack) {
+  if (inference->census_play_scores != NULL) {
+    return get_top_equity_and_strategy_rack_from_census(inference, cutoff,
+                                                        strategy_rack);
+  }
+  // Without an anchor cutoff, which may drop the best move if it is below the
+  // observed one, as after a phony.
+  const Move *top_move = get_top_equity_move_for_inferences(
+      inference->game, inference->move_list, cutoff, EQUITY_MAX_VALUE);
+  const Equity top_equity = move_get_equity(top_move);
+  if (top_equity <= cutoff) {
+    *strategy_rack = cube_player_get_strategy_rack(
+        inference->klv, inference->current_target_rack, top_move);
+  }
+  return top_equity;
+}
+
 // A rack is consistent with the target's move when no move beats it by more
 // than the equity margin. For a tile placement the move's equity is its
 // score plus the leave value. For an exchange of N tiles it is the best
@@ -606,7 +746,14 @@ void evaluate_possible_leave(Inference *inference) {
   // Census exhausts every split for an admitted rack, so softmax receives
   // its exact best equity. Rejected racks can stop at the admission cutoff.
   Equity top_equity;
-  if (inference->census_play_scores != NULL) {
+  // What the cube strategy sees of the rack: set only for an inference with
+  // cube evidence, and if the rack is admitted.
+  CubeStrategyRack strategy_rack;
+  if (inference->cube_evidence != NULL) {
+    top_equity = get_top_equity_and_strategy_rack(
+        inference, use_cutoff ? target_equity_cutoff : EQUITY_MAX_VALUE,
+        &strategy_rack);
+  } else if (inference->census_play_scores != NULL) {
     top_equity = get_top_equity_from_census(
         inference, use_cutoff ? target_equity_cutoff : EQUITY_MAX_VALUE);
   } else {
@@ -636,6 +783,11 @@ void evaluate_possible_leave(Inference *inference) {
     }
     double weight =
         (double)number_of_draws_for_leave * exp(-loss / inference->temperature);
+    // The target decided what to do with the cube by this rack. The carry-over
+    // records the weight, so it carries this too.
+    if (inference->cube_evidence != NULL) {
+      weight *= inference_get_cube_likelihood(inference, &strategy_rack);
+    }
     // An inference that carries over always writes a table, so one that
     // does not pays for this test alone.
     if (inference->carry_out != NULL) {
@@ -948,6 +1100,7 @@ Inference *inference_create(const Game *game, const InferenceArgs *args,
   inference->carry_in_floor = 0;
   inference->carry_out = NULL;
   inference->loss_model = NULL;
+  inference->cube_evidence = NULL;
   inference->claim_size = 1;
   inference->results =
       inference_results_create(inference_results_get_alias_method(results));
@@ -1270,6 +1423,37 @@ void verify_inference_args(const InferenceArgs *args, const Game *game_dup,
   }
 }
 
+void inference_get_cube_action(const GameHistory *game_history, int event_index,
+                               InferenceCubeAction *cube_action) {
+  *cube_action = (InferenceCubeAction){0};
+  const GameEvent *event = game_history_get_event(game_history, event_index);
+  const int player_index = game_event_get_player_index(event);
+  Cube cube;
+  if (!game_history_get_cube_before_event(game_history, event_index, &cube)) {
+    return;
+  }
+  if (cube_get_double_status(&cube, player_index) == CUBE_DOUBLE_ALLOWED) {
+    cube_action->could_double = true;
+    cube_action->doubled = game_event_get_began_with_double(event);
+    cube_action->is_redouble = cube.holder_index != CUBE_NO_PLAYER;
+  }
+  // The rack is as old as the player's last turn.
+  for (int prior_idx = event_index - 1; prior_idx >= 0; prior_idx--) {
+    const GameEvent *prior_event =
+        game_history_get_event(game_history, prior_idx);
+    if (game_event_get_player_index(prior_event) == player_index) {
+      return;
+    }
+    if (game_event_get_began_with_double(prior_event) &&
+        game_history_get_cube_before_event(game_history, prior_idx, &cube)) {
+      cube_action->accepted = true;
+      cube_action->accepted_redouble = cube.holder_index != CUBE_NO_PLAYER;
+      cube_action->accepted_event_index = prior_idx;
+      return;
+    }
+  }
+}
+
 // Sets the args to infer the move of the game history's event at
 // most_recent_move_event_index, and plays game_dup up to that move. With
 // use_game_nontarget_rack, a nontarget known rack that is empty is taken
@@ -1328,6 +1512,14 @@ static void populate_inference_args_with_game_event(
         break;
       }
     }
+  }
+
+  // An earlier play the carry-over needs has its own cube action, and not the
+  // one of the args it was copied from.
+  args->cube_action = (InferenceCubeAction){0};
+  if (args->cube_trust > 0.0) {
+    inference_get_cube_action(game_history, most_recent_move_event_index,
+                              &args->cube_action);
   }
 
   // This will play all of the events right up to but not including the target
@@ -1399,6 +1591,8 @@ void inference_ctx_set_inferences(InferenceCtx *ctx, const InferenceArgs *args,
 static void inference_ctx_free_census(InferenceCtx *ctx) {
   free(ctx->census_play_scores);
   ctx->census_play_scores = NULL;
+  free(ctx->accept_census_play_scores);
+  ctx->accept_census_play_scores = NULL;
   free(ctx->census_leave_values);
   ctx->census_leave_values = NULL;
   ctx->census_leave_klv = NULL;
@@ -1406,24 +1600,33 @@ static void inference_ctx_free_census(InferenceCtx *ctx) {
   ctx->census_lattice = NULL;
 }
 
+// Whether the census play scores value racks as move generation does in the
+// inference's game, and on its earlier boards. The opening builder includes
+// placement adjustments; neither builder includes PAT (which inferences leave
+// out anyway). The census spells classic words with the first player's word
+// graph, which must then be the target's.
+static bool inference_census_fits_game(const Inference *inference) {
+  const Game *game = inference->game;
+  return inference->klv != NULL &&
+         game_get_variant(game) == GAME_VARIANT_CLASSIC &&
+         game_get_data_is_shared(game, PLAYERS_DATA_TYPE_KWG) &&
+         inference->ld_size <= CENSUS_MAX_LETTERS;
+}
+
 // Whether the census play scores value every rack of the inference exactly as
 // get_top_equity_move_for_inferences does, and there are enough racks to pay
-// for building them. The opening builder includes placement adjustments;
-// neither builder includes PAT (which inferences leave out anyway). The census
-// spells classic words with the first player's word graph, which must then be
-// the target's, and generate_moves plays for the player on turn.
+// for building them. generate_moves plays for the player on turn, which must
+// then be the target.
 static bool inference_can_use_census(const Inference *inference,
                                      const InferenceArgs *args) {
-  const Game *game = inference->game;
   const int tiles_to_infer =
       RACK_SIZE - rack_get_total_letters(inference->current_target_rack);
   return args->use_census_play_scores &&
          tiles_to_infer >= INFERENCE_CENSUS_MIN_TILES_TO_INFER &&
-         !rack_is_empty(inference->bag_as_rack) && inference->klv != NULL &&
-         game_get_variant(game) == GAME_VARIANT_CLASSIC &&
-         game_get_data_is_shared(game, PLAYERS_DATA_TYPE_KWG) &&
-         game_get_player_on_turn_index(game) == inference->target_index &&
-         inference->ld_size <= CENSUS_MAX_LETTERS;
+         !rack_is_empty(inference->bag_as_rack) &&
+         game_get_player_on_turn_index(inference->game) ==
+             inference->target_index &&
+         inference_census_fits_game(inference);
 }
 
 // One thread's share of building the census play scores: its slice of the
@@ -1474,36 +1677,28 @@ static void *census_build_worker(void *uncasted_worker) {
   return NULL;
 }
 
-// Builds the board's census play scores for the workers when
-// inference_can_use_census allows it, and otherwise has them generate moves.
-// Every worker's thread builds the units it claims into the same play
-// scores.
-static void inference_ctx_set_census_play_scores(InferenceCtx *ctx,
-                                                 const InferenceArgs *args) {
+// Makes the context's lattice and leave values fit the workers' inference.
+// Returns false if the lattice would be too large. Any play scores for another
+// lattice are freed.
+static bool inference_ctx_prepare_census(InferenceCtx *ctx) {
   const Inference *first = ctx->worker_inferences[0];
-  bool use_census = inference_can_use_census(first, args);
-  if (use_census &&
-      (ctx->census_lattice == NULL ||
-       census_lattice_get_num_letters(ctx->census_lattice) != first->ld_size)) {
+  if (ctx->census_lattice == NULL ||
+      census_lattice_get_num_letters(ctx->census_lattice) != first->ld_size) {
     inference_ctx_free_census(ctx);
     ErrorStack *error_stack = error_stack_create();
     ctx->census_lattice =
         census_lattice_create(first->ld_size, RACK_SIZE, error_stack);
     error_stack_destroy(error_stack);
-    if (ctx->census_lattice != NULL &&
-        census_lattice_get_size(ctx->census_lattice) <=
-            INFERENCE_CENSUS_MAX_LATTICE_SIZE) {
-      ctx->census_play_scores = malloc_or_die(
-          sizeof(Equity) * census_lattice_get_size(ctx->census_lattice));
-    }
   }
-  use_census = use_census && ctx->census_play_scores != NULL;
-  if (use_census &&
-      (ctx->census_leave_values == NULL ||
-       ctx->census_leave_klv != first->klv ||
-       ctx->census_leave_klv_instance_id != klv_get_instance_id(first->klv) ||
-       ctx->census_leave_klv_mutation_counter !=
-           klv_get_mutation_counter(first->klv))) {
+  if (ctx->census_lattice == NULL ||
+      census_lattice_get_size(ctx->census_lattice) >
+          INFERENCE_CENSUS_MAX_LATTICE_SIZE) {
+    return false;
+  }
+  if (ctx->census_leave_values == NULL || ctx->census_leave_klv != first->klv ||
+      ctx->census_leave_klv_instance_id != klv_get_instance_id(first->klv) ||
+      ctx->census_leave_klv_mutation_counter !=
+          klv_get_mutation_counter(first->klv)) {
     if (ctx->census_leave_values == NULL) {
       ctx->census_leave_values = malloc_or_die(
           sizeof(Equity) * census_lattice_get_size(ctx->census_lattice));
@@ -1515,38 +1710,62 @@ static void inference_ctx_set_census_play_scores(InferenceCtx *ctx,
     ctx->census_leave_klv_mutation_counter =
         klv_get_mutation_counter(first->klv);
   }
+  return true;
+}
+
+// Builds the census play scores of the game's board, for the player on turn,
+// from the tiles the target may hold. Every worker's thread builds the units
+// it claims into the same play scores.
+static void inference_ctx_build_census_play_scores(InferenceCtx *ctx,
+                                                   const Game *game,
+                                                   Equity *play_scores) {
+  const Inference *first = ctx->worker_inferences[0];
+  // The pool every rack the inference values is drawn from: the target's
+  // known tiles and what the observer has not seen. Not the board's unseen
+  // tiles, which can differ from it when the bag has been set up by hand,
+  // and are more tiles to spell words from.
+  uint8_t unseen_tally[CENSUS_MAX_LETTERS];
+  for (int ml = 0; ml < first->ld_size; ml++) {
+    unseen_tally[ml] =
+        (uint8_t)(rack_get_letter(first->bag_as_rack, ml) +
+                  rack_get_letter(first->current_target_rack, ml));
+  }
+  _Atomic int next_unit;
+  atomic_init(&next_unit, 0);
+  CensusBuildWorker *workers =
+      malloc_or_die(sizeof(CensusBuildWorker) * (size_t)ctx->num_workers);
+  for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
+    workers[thread_index] = (CensusBuildWorker){
+        .game = game,
+        .lattice = ctx->census_lattice,
+        .unseen_tally = unseen_tally,
+        .number_of_workers = ctx->num_workers,
+        .thread_index = thread_index,
+        .next_unit = &next_unit,
+    };
+    workers[thread_index].play_scores = play_scores;
+  }
+  census_run_phase(workers, sizeof(CensusBuildWorker), ctx->num_workers,
+                   census_reset_worker);
+  census_run_phase(workers, sizeof(CensusBuildWorker), ctx->num_workers,
+                   census_build_worker);
+  free(workers);
+}
+
+// Builds the board's census play scores for the workers when
+// inference_can_use_census allows it, and otherwise has them generate moves.
+static void inference_ctx_set_census_play_scores(InferenceCtx *ctx,
+                                                 const InferenceArgs *args) {
+  const Inference *first = ctx->worker_inferences[0];
+  const bool use_census = inference_can_use_census(first, args) &&
+                          inference_ctx_prepare_census(ctx);
   if (use_census) {
-    // The pool every rack the inference values is drawn from: the target's
-    // known tiles and what the observer has not seen. Not the board's unseen
-    // tiles, which can differ from it when the bag has been set up by hand,
-    // and are more tiles to spell words from.
-    uint8_t unseen_tally[CENSUS_MAX_LETTERS];
-    for (int ml = 0; ml < first->ld_size; ml++) {
-      unseen_tally[ml] =
-          (uint8_t)(rack_get_letter(first->bag_as_rack, ml) +
-                    rack_get_letter(first->current_target_rack, ml));
+    if (ctx->census_play_scores == NULL) {
+      ctx->census_play_scores = malloc_or_die(
+          sizeof(Equity) * census_lattice_get_size(ctx->census_lattice));
     }
-    _Atomic int next_unit;
-    atomic_init(&next_unit, 0);
-    CensusBuildWorker *workers =
-        malloc_or_die(sizeof(CensusBuildWorker) * (size_t)ctx->num_workers);
-    for (int thread_index = 0; thread_index < ctx->num_workers;
-         thread_index++) {
-      workers[thread_index] = (CensusBuildWorker){
-          .game = first->game,
-          .lattice = ctx->census_lattice,
-          .unseen_tally = unseen_tally,
-          .play_scores = ctx->census_play_scores,
-          .number_of_workers = ctx->num_workers,
-          .thread_index = thread_index,
-          .next_unit = &next_unit,
-      };
-    }
-    census_run_phase(workers, sizeof(CensusBuildWorker), ctx->num_workers,
-                     census_reset_worker);
-    census_run_phase(workers, sizeof(CensusBuildWorker), ctx->num_workers,
-                     census_build_worker);
-    free(workers);
+    inference_ctx_build_census_play_scores(ctx, first->game,
+                                           ctx->census_play_scores);
   }
   for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
     Inference *inference = ctx->worker_inferences[thread_index];
@@ -1563,6 +1782,7 @@ void inference_ctx_destroy(InferenceCtx *ctx) {
     return;
   }
   game_destroy(ctx->game);
+  game_destroy(ctx->accept_game);
   inference_ctx_free_census(ctx);
   free(ctx->loss_model);
   for (int i = 0; i < ctx->num_workers; i++) {
@@ -1745,6 +1965,102 @@ static void inference_ctx_set_loss_model(InferenceCtx *ctx,
   }
 }
 
+static double inference_get_lead(const Game *game, int player_index) {
+  return equity_to_double(
+      player_get_score(game_get_player(game, player_index)) -
+      player_get_score(game_get_player(game, 1 - player_index)));
+}
+
+// Sets the context's model of the target's accepting a double on the turn
+// before their play, with the position the double was made in and the census
+// play scores of its board. Returns false when that says nothing of their rack
+// or is not to be had: racks are valued on that board by the census alone.
+static bool inference_ctx_set_accept_model(InferenceCtx *ctx,
+                                           const InferenceArgs *args) {
+  const InferenceCubeAction *cube_action = &args->cube_action;
+  const Inference *first = ctx->worker_inferences[0];
+  if (!cube_action->accepted || !inference_census_fits_game(first)) {
+    return false;
+  }
+  // A replay starts from any position of a game with the same players.
+  const Game *position =
+      args->use_game_history ? args->game : cube_action->accepted_position;
+  if (ctx->accept_game == NULL) {
+    ctx->accept_game = game_duplicate(position);
+  } else {
+    game_copy(ctx->accept_game, position);
+  }
+  if (args->use_game_history) {
+    // The replay that found the play has been this way.
+    ErrorStack *error_stack = error_stack_create();
+    game_play_n_events(args->game_history, ctx->accept_game,
+                       cube_action->accepted_event_index, false, error_stack);
+    const bool is_replayed = error_stack_is_empty(error_stack);
+    error_stack_destroy(error_stack);
+    if (!is_replayed) {
+      return false;
+    }
+  }
+  const int bag_letters = game_get_real_bag_size(ctx->accept_game);
+  if (bag_letters == 0 ||
+      !inference_cube_model_fill(
+          &ctx->cube_evidence.accept_model, INFERENCE_CUBE_ACCEPTED,
+          cube_action->accepted_redouble,
+          inference_get_lead(ctx->accept_game, 1 - args->target_index),
+          bag_letters, args->cube_trust) ||
+      !inference_ctx_prepare_census(ctx)) {
+    return false;
+  }
+  // As though it were the target's turn, which is how they value their rack.
+  game_set_player_on_turn_index(ctx->accept_game, args->target_index);
+  if (ctx->accept_census_play_scores == NULL) {
+    ctx->accept_census_play_scores = malloc_or_die(
+        sizeof(Equity) * census_lattice_get_size(ctx->census_lattice));
+  }
+  inference_ctx_build_census_play_scores(ctx, ctx->accept_game,
+                                         ctx->accept_census_play_scores);
+  ctx->cube_evidence.accept_census_play_scores = ctx->accept_census_play_scores;
+  return true;
+}
+
+// Points the workers at what the target did with the doubling cube, when the
+// inference is a softmax one that uses it, there are tiles to infer, and it
+// says something of them. With an empty bag the target knows the other rack and
+// does not go by the strategy.
+static void inference_ctx_set_cube_evidence(InferenceCtx *ctx,
+                                            const InferenceArgs *args) {
+  const Inference *first = ctx->worker_inferences[0];
+  // The context's game is the position before the play.
+  const int bag_letters = game_get_real_bag_size(ctx->game);
+  const bool uses_cube =
+      args->cube_trust > 0 && first->temperature > 0 && bag_letters > 0 &&
+      rack_get_total_letters(first->current_target_rack) < (RACK_SIZE);
+  InferenceCubeEvidence *cube_evidence = &ctx->cube_evidence;
+  cube_evidence->goes_by_double =
+      uses_cube && args->cube_action.could_double &&
+      inference_cube_model_fill(
+          &cube_evidence->double_model,
+          args->cube_action.doubled ? INFERENCE_CUBE_DOUBLED
+                                    : INFERENCE_CUBE_DID_NOT_DOUBLE,
+          args->cube_action.is_redouble,
+          inference_get_lead(ctx->game, args->target_index), bag_letters,
+          args->cube_trust);
+  cube_evidence->goes_by_accept =
+      uses_cube && inference_ctx_set_accept_model(ctx, args);
+  const bool has_evidence =
+      cube_evidence->goes_by_double || cube_evidence->goes_by_accept;
+  for (int thread_index = 0; thread_index < ctx->num_workers; thread_index++) {
+    Inference *inference = ctx->worker_inferences[thread_index];
+    inference->cube_evidence = has_evidence ? cube_evidence : NULL;
+    if (cube_evidence->goes_by_accept) {
+      // The rest of what the census needs, which the workers do not have when
+      // they generate moves on the play's own board.
+      inference->census_lattice = ctx->census_lattice;
+      inference->census_leave_values = ctx->census_leave_values;
+    }
+  }
+}
+
 bool inference_ctx_was_steered(const InferenceCtx *ctx) {
   return ctx != NULL && ctx->num_workers > 0 &&
          ctx->worker_inferences[0]->loss_model != NULL;
@@ -1760,6 +2076,7 @@ static void infer_position(const InferenceArgs *args, InferenceCtx *ctx,
   inference_ctx_set_census_play_scores(ctx, args);
   inference_ctx_set_carry(ctx, args);
   inference_ctx_set_loss_model(ctx, args);
+  inference_ctx_set_cube_evidence(ctx, args);
   inference_ctx_set_deadline(ctx, args, start_ns);
   infer_manager(ctx, results);
   // The racks of any worker that ran out of time are missing.
@@ -1825,6 +2142,17 @@ static uint64_t inference_get_carry_key(const InferenceArgs *args,
                                    temperatures, bag_size, true));
     }
   }
+  // What the players did with the cube, for an inference that uses it.
+  const bool uses_cube =
+      args->cube_trust > 0 &&
+      game_history_get_cube_limit(game_history) != CUBE_LIMIT_OFF;
+  if (uses_cube) {
+    uint64_t cube_trust_bits;
+    memcpy(&cube_trust_bits, &args->cube_trust, sizeof(cube_trust_bits));
+    key = carry_key_mix(key, cube_trust_bits);
+    key =
+        carry_key_mix(key, (uint64_t)game_history_get_cube_limit(game_history));
+  }
   key = carry_key_mix_string(key, game_history_get_initial_cgp(game_history));
   for (int prior_idx = 0; prior_idx <= event_index; prior_idx++) {
     const GameEvent *event = game_history_get_event(game_history, prior_idx);
@@ -1836,6 +2164,10 @@ static uint64_t inference_get_carry_key(const InferenceArgs *args,
         carry_key_mix(key, (uint64_t)(int64_t)game_event_get_move_score(event));
     key = carry_key_mix_string(key, game_event_get_cgp_move_string(event));
     key = carry_key_mix_rack(key, game_event_get_const_rack(event));
+    if (uses_cube) {
+      key =
+          carry_key_mix(key, (uint64_t)game_event_get_began_with_double(event));
+    }
   }
   key = carry_key_mix_rack(key, target_known_rack);
   key = carry_key_mix_rack(key, nontarget_known_rack);
@@ -2129,6 +2461,14 @@ void infer_with_initialized_ctx(InferenceArgs *args, InferenceCtx *ctx,
 
   const Inference *wi = ctx->worker_inferences[0];
   inference_results_set_temperature(results, wi->temperature);
+  const InferenceCubeEvidence *cube_evidence = &ctx->cube_evidence;
+  inference_results_set_cube_use(
+      results,
+      (InferenceCubeUse){.goes_by_double = cube_evidence->goes_by_double,
+                         .doubled = cube_evidence->goes_by_double &&
+                                    cube_evidence->double_model.decision ==
+                                        INFERENCE_CUBE_DOUBLED,
+                         .goes_by_accept = cube_evidence->goes_by_accept});
   inference_results_finalize(
       args->target_played_tiles, wi->current_target_leave, wi->bag_as_rack,
       results, wi->target_score, wi->target_number_of_tiles_exchanged,
