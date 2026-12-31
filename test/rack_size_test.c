@@ -6,6 +6,7 @@
 #include "../src/def/game_history_defs.h"
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/rack_defs.h"
+#include "../src/ent/autoplay_solver_settings.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/bit_rack.h"
 #include "../src/ent/encoded_rack.h"
@@ -16,6 +17,7 @@
 #include "../src/ent/move.h"
 #include "../src/ent/player.h"
 #include "../src/ent/rack.h"
+#include "../src/impl/autoplay_solvers.h"
 #include "../src/impl/cgp.h"
 #include "../src/impl/config.h"
 #include "../src/impl/endgame.h"
@@ -402,6 +404,16 @@ static play_chooser_eval_t get_solving_chooser_eval(const Config *config) {
   return eval;
 }
 
+// Whether an autoplay player that solves endgames and one-tile pre-endgames
+// solves the position loaded in `config`.
+static bool autoplay_player_solves(const Config *config) {
+  AutoplaySolverSettings settings;
+  autoplay_solver_settings_set_defaults(&settings);
+  settings.endgame_plies = 1;
+  settings.peg_max_bag = 1;
+  return autoplay_solver_applies(&settings, config_get_game(config));
+}
+
 // A small move holds SMALL_MOVE_MAX_TILES tiles. The solvers must refuse
 // positions with longer plays rather than lose tiles (jvc56/MAGPIE#661), and
 // the chooser must then do without them.
@@ -424,6 +436,7 @@ static void test_rack_size_solvers(void) {
   assert(endgame_supports_racks(config_get_game(config)));
   assert_config_exec_status(config, "endgame", ERROR_STATUS_SUCCESS);
   assert(get_solving_chooser_eval(config) == PLAY_CHOOSER_EVAL_ENDGAME);
+  assert(autoplay_player_solves(config));
 
   // A player with a larger rack, on turn or not, is refused.
   if (!full_rack_fits) {
@@ -436,6 +449,7 @@ static void test_rack_size_solvers(void) {
       assert_config_exec_status(config, "endgame",
                                 ERROR_STATUS_ENDGAME_RACK_TOO_LARGE);
       assert(get_solving_chooser_eval(config) == PLAY_CHOOSER_EVAL_STATIC);
+      assert(!autoplay_player_solves(config));
     }
   }
 
@@ -454,6 +468,11 @@ static void test_rack_size_solvers(void) {
                                 : ERROR_STATUS_PEG_RACK_SIZE_UNSUPPORTED);
   assert(get_solving_chooser_eval(config) ==
          (full_rack_fits ? PLAY_CHOOSER_EVAL_PEG : PLAY_CHOOSER_EVAL_STATIC));
+
+  // Games whose players solve their ends finish, whatever racks they end with.
+  load_and_exec_config_or_die(
+      config, "autoplay games 6 -seed 3 -r1 best -r2 best -eplies1 1 "
+              "-eplies2 1 -pegbag1 1 -pegbag2 1");
   config_destroy(config);
 }
 
