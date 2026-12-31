@@ -14,6 +14,7 @@
 #include "../src/ent/player.h"
 #include "../src/ent/rack.h"
 #include "../src/ent/validated_move.h"
+#include "../src/impl/cgp.h"
 #include "../src/impl/config.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/gcg.h"
@@ -336,7 +337,41 @@ static void test_challenge_bonus_with_unknown_rack(void) {
   assert(equity_to_int(player_get_score(game_get_player(game, 0))) == 25);
   assert_gcg_round_trip(config, game_history,
                         ">alice: KW_____ 8H WOK +20 20\n"
+                        ">alice: UNKNOWN (challenge) +5 25\n"
                         ">bob: AEINRST -AE +0 0\n");
+  // With tiles kept from the play, the rack is those: never an empty one,
+  // which Quackle reads as the end of the game. The position is as it is
+  // without them.
+  load_game_history_with_gcg_string(config, UNKNOWN_TILES_HEADER,
+                                    ">alice: ADKMOTW 8H WOK +20 20\n"
+                                    ">alice:  (challenge) +5 25\n"
+                                    ">bob: AEINRST -AE +0 0\n");
+  char *cgps[3];
+  for (int num_events = 1; num_events <= 3; num_events++) {
+    replay_and_count_tiles(game_history, game, num_events);
+    cgps[num_events - 1] = game_get_cgp(game, true);
+  }
+  assert_gcg_round_trip(config, game_history,
+                        ">alice: ADMT (challenge) +5 25\n");
+  for (int num_events = 1; num_events <= 3; num_events++) {
+    replay_and_count_tiles(game_history, game, num_events);
+    char *cgp = game_get_cgp(game, true);
+    // Right after the bonus the kept tiles are the player's, as a whole rack
+    // recorded there is.
+    if (num_events != 2) {
+      assert_strings_equal(cgp, cgps[num_events - 1]);
+    }
+    free(cgp);
+    free(cgps[num_events - 1]);
+  }
+  // Their next rack, recorded since, takes the kept tiles' place.
+  load_game_history_with_gcg_string(config, UNKNOWN_TILES_HEADER,
+                                    ">alice: ADKMOTW 8H WOK +20 20\n"
+                                    ">alice: ADMT (challenge) +5 25\n"
+                                    ">bob: AEINRST -AE +0 0\n"
+                                    ">alice: ADEMTUV -UV +0 25\n");
+  assert_gcg_round_trip(config, game_history,
+                        ">alice: ADEMTUV (challenge) +5 25\n");
   // The rack is the one the player's next move records, when it does.
   load_game_history_with_gcg_string(config, UNKNOWN_TILES_HEADER,
                                     ">alice: KW_____ 8H WOK +20 20\n"

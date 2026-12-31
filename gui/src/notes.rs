@@ -3,7 +3,7 @@
 //! typed; at the end of the game, where that move is yet to be made, the
 //! note waits for it (`next_note`) and is recorded with it. A move with a
 //! note has a bubble in its history cell, and pointing at the bubble shows
-//! the note.
+//! the note. In a note, `$3` and Tab write the 3rd play in the list.
 
 use crate::bonus::{challenge_bonus, is_lost_turn, note_text, phony_withdrawal, with_lost_turn};
 use crate::state::AppState;
@@ -14,7 +14,54 @@ use magpie_client::types::{display_move_text, GameAction};
 /// How long typing pauses before the note is saved, in milliseconds.
 const SAVE_PAUSE_MS: u64 = 700;
 
+/// The plays of the list on screen, each as a note writes it, `13C HAT 24`,
+/// by the number the list gives it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ListedPlays {
+    /// The list they are in.
+    list: Option<ScopeId>,
+    plays: Vec<(usize, String)>,
+}
+
+impl ListedPlays {
+    fn play(&self, number: usize) -> Option<&str> {
+        self.plays
+            .iter()
+            .find(|(listed, _)| *listed == number)
+            .map(|(_, play)| play.as_str())
+    }
+}
+
 impl AppState {
+    /// Takes in the `plays` that `list` shows, by number.
+    pub(crate) fn list_plays(mut self, list: ScopeId, plays: Vec<(usize, String)>) {
+        self.listed_plays.set(ListedPlays {
+            list: Some(list),
+            plays,
+        });
+    }
+
+    /// Forgets the plays of `list`, which is gone, unless another list has
+    /// taken its place.
+    pub(crate) fn unlist_plays(mut self, list: ScopeId) {
+        if self.listed_plays.peek().list == Some(list) {
+            self.listed_plays.set(ListedPlays::default());
+        }
+    }
+
+    /// Writes the list's play `number` in the note being typed, in place of
+    /// the `$3` before the cursor (assets/shortcuts.js), which stays as it
+    /// is when the list has no such play.
+    pub(crate) fn write_play_in_note(self, number: &str) {
+        let play = number
+            .parse()
+            .ok()
+            .and_then(|number| self.listed_plays.peek().play(number).map(String::from));
+        let Some(play) = play else { return };
+        let play = serde_json::to_string(&play).unwrap_or_default();
+        document::eval(&format!("window.magpieWriteNotePlay(\"{number}\", {play});"));
+    }
+
     /// Event `index` of the game as the app writes it, "8D Q(U)IT"; an
     /// exchange of MAGPIE's whose tiles are hidden, by their number.
     pub fn event_text(&self, index: usize) -> Option<String> {
@@ -207,6 +254,12 @@ pub fn NoteBox() -> Element {
     }
 }
 
+/// What a note's box says it does with `$3`.
+fn note_plays_hint() -> String {
+    // i18n: $3 is typed as it is; Tab is the key.
+    tr!("Type $3 and press Tab to write the 3rd play in the list").to_string()
+}
+
 /// The note on the move to be made next, which is recorded with it.
 #[component]
 fn NextNote() -> Element {
@@ -230,6 +283,7 @@ fn NextNote() -> Element {
                 id: "move-note",
                 class: "note-text",
                 placeholder: tr!("A note on the move you commit next"),
+                title: note_plays_hint(),
                 value: "{note}",
                 oninput: move |event| note.set(event.value()),
                 // Typing here isn't a shortcut or a board key.
@@ -304,6 +358,7 @@ fn ScratchPad() -> Element {
                 id: "scratch-pad",
                 class: "note-text scratch-pad",
                 placeholder: tr!("Anything you want to keep track of in this game"),
+                title: note_plays_hint(),
                 spellcheck: "false",
                 value: "{scratch}",
                 oninput: move |event| scratch.set(event.value()),
@@ -328,6 +383,7 @@ fn NoteText(index: usize, saved: String, disabled: bool) -> Element {
             class: "note-text",
             disabled,
             placeholder: tr!("A note on this move"),
+            title: note_plays_hint(),
             value: "{text}",
             oninput: move |event| {
                 text.set(event.value());
@@ -356,6 +412,23 @@ mod tests {
     use dioxus::prelude::*;
 
     use crate::score_edit::tests::{record, with_state};
+
+    #[test]
+    fn the_plays_listed_go_by_their_numbers() {
+        with_state(|state| {
+            let play = |number| state.listed_plays.peek().play(number).map(String::from);
+            let (moves, sim) = (ScopeId(1), ScopeId(2));
+            state.list_plays(moves, vec![(2, "8D QI 22".into()), (1, "13C HAT 24".into())]);
+            assert_eq!(play(1).as_deref(), Some("13C HAT 24"));
+            assert_eq!(play(3), None);
+            // A list that goes as another comes leaves the other's plays.
+            state.list_plays(sim, vec![(1, "8D QI 22".into())]);
+            state.unlist_plays(moves);
+            assert_eq!(play(1).as_deref(), Some("8D QI 22"));
+            state.unlist_plays(sim);
+            assert_eq!(play(1), None);
+        });
+    }
 
     #[test]
     fn a_note_goes_with_the_move_about_to_be_committed() {

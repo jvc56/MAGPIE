@@ -223,7 +223,8 @@ feuille de marque ou pendant que la partie se joue.
    coup sélectionné ou, si aucun ne l'est, pour le dernier coup joué.
 7. **Notes.** Tapez dans le panneau Notes pour attacher une note au coup que vous
    allez valider ou, si vous êtes revenu à un tour précédent, au coup qui y a été
-   joué. Les notes sont enregistrées dans le GCG.
+   joué. Tapez `$3` puis Tab pour écrire le 3e coup de la liste, avec ses points.
+   Les notes sont enregistrées dans le GCG.
 8. **Annuler et copier.** **Ctrl+Z** annule la dernière modification : une lettre
    posée sur la grille, un coup, un bonus de contestation, une note, un tirage ou
    une partie remplacée par une autre. **Ctrl+C** copie le coup sélectionné, sous

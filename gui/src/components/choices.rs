@@ -27,6 +27,8 @@ use std::collections::HashMap;
 #[component]
 pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let state = use_context::<AppState>();
+    let list_id = use_hook(dioxus::core::current_scope_id);
+    use_drop(move || state.unlist_plays(list_id));
     let mut move_text = state.move_text;
     let sim = state.sim.read().clone();
     let choices = state.choices.read().clone();
@@ -236,6 +238,45 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
             .flat_map(|(_, indices)| indices.iter().copied())
             .collect(),
     );
+    // The plays by the numbers they have here, for the notes. A play with
+    // none (a dominated one, or the move played below the ranking) can't be
+    // asked for.
+    {
+        let hide_scores = playing
+            && matches!(tab, EngineTab::Moves | EngineTab::Sim)
+            && settings.magpie_hide_scores;
+        let numbered = matches!(tab, EngineTab::Moves | EngineTab::Sim) && !solved;
+        let plays = order
+            .iter()
+            .filter(|&&index| playing || choices[index].rank.is_some())
+            .filter(|&&index| choices[index].dominated_by.is_none())
+            .map(|&index| {
+                let choice = &choices[index];
+                let number = match choice.rank {
+                    Some(rank) if !numbered || by_rank => rank,
+                    _ => places[index],
+                };
+                let bonus = if tab == EngineTab::Threats {
+                    0
+                } else {
+                    (state.bonus_count(&choice.mv.ucgi) * bonus_points) as i32
+                };
+                let score = if state.is_challenged_off(&choice.mv.ucgi) {
+                    0
+                } else {
+                    choice.mv.score + bonus
+                };
+                let play = notation.move_text(&choice.mv.text);
+                let text = if hide_scores {
+                    play
+                } else {
+                    format!("{play} {score}")
+                };
+                (number, text)
+            })
+            .collect();
+        state.list_plays(list_id, plays);
+    }
     let table_order = order.clone();
     let filter_order = order.clone();
     let filter_kept = order.len();

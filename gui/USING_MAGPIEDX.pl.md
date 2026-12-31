@@ -218,7 +218,8 @@ partii, czy na bieżąco w trakcie gry.
    wykonanego ruchu.
 7. **Notatki.** Pisz w panelu Notatki, aby dołączyć notatkę do ruchu,
    który zaraz zatwierdzisz, albo – po powrocie do wcześniejszej kolejki –
-   do ruchu, który tam wykonano. Notatki są zapisywane w pliku GCG.
+   do ruchu, który tam wykonano. Wpisz `$3` i naciśnij Tab, aby wstawić
+   3. ruch z listy wraz z punktami. Notatki są zapisywane w pliku GCG.
 8. **Cofanie i kopiowanie.** **Ctrl+Z** cofa ostatnią zmianę: płytkę
    położoną na planszy, ruch, premię za sprawdzenie, notatkę, stojak lub
    partię zastąpioną inną. **Ctrl+C** kopiuje zaznaczony ruch, na przykład

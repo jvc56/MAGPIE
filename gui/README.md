@@ -646,7 +646,9 @@ Notes panel, under the unseen tiles, keeps a note on
 the move made from the position shown in the game's GCG, saved as it is
 typed. At the end of a game not over, that move is yet to be made: the note
 waits for it, kept with the tab, and is recorded as it is committed. Once
-the game is over the note is the last move's. A play and its withdrawal or challenge bonus, two lines in the GCG,
+the game is over the note is the last move's. In a note (and in the notes
+of a game against MAGPIE), `$3` and Tab write the play numbered 3 in the list on
+screen, with its score (13C HAT 24). A play and its withdrawal or challenge bonus, two lines in the GCG,
 share one note: the play's, or the next line's when the play has none.
 In a game against MAGPIE the panel's Notes are for the game instead, for
 anything you want to keep track of; they stay with the game (and its

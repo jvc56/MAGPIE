@@ -2619,6 +2619,9 @@ pub struct AppState {
     /// The note on the move to be made next, at the end of the game, which
     /// is recorded with it (notes.rs).
     pub next_note: Signal<String>,
+    /// The list of plays on screen, whose plays a note takes by number
+    /// (notes.rs); nothing is drawn again when it changes.
+    pub listed_plays: CopyValue<crate::notes::ListedPlays>,
     /// The plays in Moves and Sim marked to be committed with challenge
     /// bonuses (their chip, bonus.rs), in the engine's notation, and how
     /// many bonuses each.
@@ -2879,6 +2882,7 @@ impl AppState {
             rack: Signal::new(String::new()),
             move_text: Signal::new(String::new()),
             next_note: Signal::new(String::new()),
+            listed_plays: CopyValue::new(Default::default()),
             commit_bonus: Signal::new(Vec::new()),
             rack_typing: Signal::new(false),
             auto_started: Signal::new(None),

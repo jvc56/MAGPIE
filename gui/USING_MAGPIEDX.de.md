@@ -232,7 +232,8 @@ Wertungsbogen oder während die Partie gespielt wird.
    gelegten.
 7. **Notizen.** Tippe im Bereich Notizen, um dem Zug, den du gleich
    übernimmst, eine Notiz anzuhängen oder, wenn du zu einer früheren Stellung
-   zurückgegangen bist, dem dort gemachten Zug. Notizen werden in der
+   zurückgegangen bist, dem dort gemachten Zug. Tippe `$3` und drücke Tab,
+   um den 3. Zug der Liste mit seinen Punkten einzufügen. Notizen werden in der
    GCG-Datei gespeichert.
 8. **Rückgängig machen und kopieren.** **Ctrl+Z** macht die letzte Änderung
    rückgängig: einen aufs Brett gelegten Stein, einen Zug, einen

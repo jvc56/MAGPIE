@@ -547,7 +547,10 @@ pub fn run_shortcuts(state: AppState) {
             include_str!("../assets/shortcuts.js"),
         ));
         while let Ok(action) = channel.recv::<String>().await {
-            state.shortcut(&action);
+            match action.strip_prefix("notePlay:") {
+                Some(number) => state.write_play_in_note(number),
+                None => state.shortcut(&action),
+            }
         }
     });
 }

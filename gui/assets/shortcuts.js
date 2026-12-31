@@ -55,6 +55,29 @@ function gameTakesKey(target, action) {
   return action === "bonusUp";
 }
 
+// The play a note's box asks for by its number in the list, $3, right
+// before the cursor (src/notes.rs): its number, or null.
+function notePlayNumber(target) {
+  if (!(target instanceof HTMLTextAreaElement) || !target.matches(".note-text")) return null;
+  if (target.selectionStart !== target.selectionEnd) return null;
+  const asked = /\$([0-9]{1,4})$/.exec(target.value.slice(0, target.selectionStart));
+  return asked && asked[1];
+}
+
+// Writes `play` in place of the $`number` before the cursor, as if typed, so
+// that the box's own Undo takes it back.
+window.magpieWriteNotePlay = (number, play) => {
+  const area = document.activeElement;
+  if (notePlayNumber(area) !== number) return;
+  const end = area.selectionEnd;
+  const start = end - number.length - 1;
+  area.setSelectionRange(start, end);
+  if (!document.execCommand("insertText", false, play)) {
+    area.setRangeText(play, start, end, "end");
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+};
+
 function installShortcuts(report) {
   // Which the last input was, a pointer or a key, for focus outlines
   // (main.css): WebKit counts a click on the board as reaching it by the
@@ -97,6 +120,15 @@ function installShortcuts(report) {
       return;
     }
     if (["control", "alt", "shift", "meta"].includes(key)) return;
+    // Tab after $3 in a note writes the list's 3rd play.
+    if (key === "tab" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      const number = notePlayNumber(target);
+      if (number !== null) {
+        event.preventDefault();
+        report(`notePlay:${number}`);
+        return;
+      }
+    }
     const keys = window.magpieShortcutKeys || {};
     // Ctrl+Shift+B and Ctrl+Shift+F are First and Last too, fixed: Mac
     // laptops have no Home or End.
