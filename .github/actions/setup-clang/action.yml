@@ -1,0 +1,39 @@
+name: Set up Clang
+description: >
+  Installs the Clang that the Linux releases are built with, from LLVM's own
+  Ubuntu packages, and makes it the CC of the steps that follow. The releases
+  and the jobs that test them take their version from here, so CI tests what
+  is released.
+
+inputs:
+  version:
+    description: The major version
+    default: "21"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        # The fingerprint apt.llvm.org gives for the key its packages are
+        # signed with.
+        KEY_FINGERPRINT: 6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
+      run: |
+        keyring=/usr/share/keyrings/apt.llvm.org.asc
+        curl -fsSL --retry 5 --retry-all-errors https://apt.llvm.org/llvm-snapshot.gpg.key |
+          sudo tee "$keyring" >/dev/null
+        gpg --show-keys --with-colons "$keyring" | grep -q "^fpr:*$KEY_FINGERPRINT:" || {
+          echo "::error::the key of apt.llvm.org is not the one expected"
+          exit 1
+        }
+        codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+        echo "deb [signed-by=$keyring] https://apt.llvm.org/$codename/ llvm-toolchain-$codename-$VERSION main" |
+          sudo tee /etc/apt/sources.list.d/llvm.list >/dev/null
+        sudo apt-get -o Acquire::Retries=5 update
+        # The compiler, the sanitizers' runtimes, and the plugin GNU ld
+        # needs for link-time optimization.
+        sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+          "clang-$VERSION" "libclang-rt-$VERSION-dev" "llvm-$VERSION-linker-tools"
+        "clang-$VERSION" --version
+        echo "CC=clang-$VERSION" >> "$GITHUB_ENV"
