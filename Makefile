@@ -303,7 +303,7 @@ lflags.cov := --coverage
 
 ldflags.dev := -pthread $(FSAN_ARG)
 ldflags.sanitize := -pthread $(FSAN_ARG)
-ldflags.lib := -pthread $(align_ldflags)
+ldflags.lib := -pthread -flto $(align_ldflags)
 ldflags.thread := -pthread -fsanitize=thread
 ldflags.vlg := -pthread
 # GCC compiles an LTO build's code at the link, so the link takes the debug
