@@ -3,11 +3,14 @@
 #include "../src/compat/cpthread.h"
 #include "../src/compat/cpthread_defs.h"
 #include "../src/compat/ctime.h"
+#include "../src/def/config_defs.h"
 #include "../src/def/game_defs.h"
 #include "../src/def/game_history_defs.h"
 #include "../src/def/letter_distribution_defs.h"
+#include "../src/def/rack_defs.h"
 #include "../src/def/thread_control_defs.h"
 #include "../src/ent/bag.h"
+#include "../src/ent/board.h"
 #include "../src/ent/endgame_results.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
@@ -1971,7 +1974,11 @@ void test_via_mover_bingo_one_ply(void) {
   assert(error_stack_is_empty(error_stack));
 
   const PVLine *pv = endgame_results_get_pvline(results, ENDGAME_RESULT_BEST);
-  assert(pv->score == 181); // mover plays DISCO(U)nT going out, value +181
+  // The mover plays DISCO(U)nT going out, worth 181 with the bonus for playing
+  // a rack of 7.
+  // NOLINTNEXTLINE(misc-redundant-expression)
+  const int bonus = RACK_SIZE == DEFAULT_RACK_SIZE ? DEFAULT_BINGO_BONUS : 0;
+  assert(pv->score == 131 + bonus);
   assert(!small_move_is_pass(&pv->moves[0]));
 
   endgame_ctx_destroy(ctx);
@@ -2790,6 +2797,22 @@ static void stop_after_depth_callback(int depth, int32_t value,
   }
 }
 
+// Whether the line's first move is the one written "15A TOR(E)". Unlike its
+// tiny_move code, that is the same at every RACK_SIZE.
+static bool pvline_starts_with(const PVLine *pv, const Game *game,
+                               const char *expected_move) {
+  const Board *board = game_get_board(game);
+  Move move;
+  small_move_to_move(&move, &pv->moves[0], board);
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_move(sb, board, &move, game_get_ld(game),
+                          /*add_score=*/false);
+  const bool is_expected =
+      strings_equal(string_builder_peek(sb), expected_move);
+  string_builder_destroy(sb);
+  return is_expected;
+}
+
 // A time-limited solve requests MAX_SEARCH_DEPTH plies and lets the clock stop
 // iterative deepening, so its leaves sit far above the requested depth. They
 // must still play out to the end of the game, valuing a play that goes out at
@@ -2835,11 +2858,10 @@ static void test_time_limited_leaf_playout(void) {
 
   const PVLine *pv = endgame_results_get_pvline(results, ENDGAME_RESULT_BEST);
   assert(pv->num_moves >= 1);
-  // The three moves worth +21, by tiny_move code: 15A TOR(E), J9 TIRO and
-  // 15A ROT(E). The capped playout chose G5 R(AZO)O, worth -7.
-  const uint64_t chosen = pv->moves[0].tiny_move;
-  assert(chosen == 78337016704ULL || chosen == 4201102967315ULL ||
-         chosen == 86924854144ULL);
+  // The three moves worth +21. The capped playout chose G5 R(AZO)O, worth -7.
+  assert(pvline_starts_with(pv, game, "15A TOR(E)") ||
+         pvline_starts_with(pv, game, "J9 TIRO") ||
+         pvline_starts_with(pv, game, "15A ROT(E)"));
 
   endgame_ctx_destroy(endgame_ctx);
   endgame_results_destroy(results);
@@ -2894,8 +2916,7 @@ static void test_stuck_depth_one_leaf_playout(void) {
 
   const PVLine *pv = endgame_results_get_pvline(results, ENDGAME_RESULT_BEST);
   assert(pv->num_moves >= 1);
-  // 12M (D)R(Y), by tiny_move code.
-  assert(pv->moves[0].tiny_move == 18875096ULL);
+  assert(pvline_starts_with(pv, game, "12M (D)R(Y)"));
 
   endgame_ctx_destroy(endgame_ctx);
   endgame_results_destroy(results);

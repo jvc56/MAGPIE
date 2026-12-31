@@ -5,11 +5,15 @@
 #include "../src/def/equity_defs.h"
 #include "../src/def/game_history_defs.h"
 #include "../src/def/letter_distribution_defs.h"
+#include "../src/def/move_defs.h"
+#include "../src/def/peg_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/ent/autoplay_solver_settings.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/bit_rack.h"
+#include "../src/ent/board.h"
 #include "../src/ent/encoded_rack.h"
+#include "../src/ent/endgame_results.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
 #include "../src/ent/leave_map.h"
@@ -17,6 +21,7 @@
 #include "../src/ent/move.h"
 #include "../src/ent/player.h"
 #include "../src/ent/rack.h"
+#include "../src/ent/xoshiro.h"
 #include "../src/impl/autoplay_solvers.h"
 #include "../src/impl/cgp.h"
 #include "../src/impl/config.h"
@@ -26,8 +31,11 @@
 #include "../src/impl/peg.h"
 #include "../src/impl/play_chooser.h"
 #include "../src/util/io_util.h"
+#include "../src/util/string_util.h"
 #include "test_util.h"
 #include <assert.h>
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +46,19 @@
 // literals. These run at any RACK_SIZE (2 through 8) and any BOARD_DIM, and
 // they are what the reduced test suite for a non-default rack size relies
 // on. The standard rack_test.c and leave_map_test.c assume DEFAULT_RACK_SIZE.
+
+enum {
+  SMALL_MOVE_TEST_SEED = 8,
+  // The made-up plays: enough for every letter, blank flag and square to come
+  // up in every tile slot many times over.
+  SMALL_MOVE_TEST_BOARDS = 40,
+  SMALL_MOVE_TEST_PLAYS_PER_BOARD = 5000,
+  SMALL_MOVE_TEST_MAX_SCORE = 5000,
+  // The generated plays. Two blanks on an open board make most of them.
+  SMALL_MOVE_TEST_GAMES = 14,
+  SMALL_MOVE_TEST_MAX_TURNS = 14,
+  SMALL_MOVE_TEST_LIST_CAPACITY = 500000,
+};
 
 // BIT_RACK_COMBINATION_OFFSETS must be the prefix sums of C(RACK_SIZE, k)
 // for k in [0, RACK_SIZE], ending exactly at 1 << RACK_SIZE. This is the part
@@ -374,6 +395,371 @@ static void test_rack_size_wmp_matches_kwg(void) {
   config_destroy(wmp_config);
 }
 
+// Fails with the position, and the play if `move` is not NULL, unless
+// `is_right`.
+static void check_small_move(bool is_right, const char *what, const Game *game,
+                             const Move *move) {
+  if (is_right) {
+    return;
+  }
+  StringBuilder *builder = string_builder_create();
+  if (move != NULL) {
+    string_builder_add_formatted_string(
+        builder, "the play from row %d, column %d, direction %d, of tiles",
+        move_get_row_start(move), move_get_col_start(move), move_get_dir(move));
+    for (int tile_idx = 0; tile_idx < move_get_tiles_length(move); tile_idx++) {
+      string_builder_add_formatted_string(builder, " %d",
+                                          move_get_tile(move, tile_idx));
+    }
+    string_builder_add_string(builder, ", in ");
+  }
+  char *cgp = game_get_cgp(game, /*write_player_on_turn_first=*/true);
+  log_fatal("%s, RACK_SIZE %d, BOARD_DIM %d: %s%s", what, RACK_SIZE, BOARD_DIM,
+            string_builder_peek(builder), cgp);
+  free(cgp);
+  string_builder_destroy(builder);
+}
+
+static bool moves_are_the_same(const Move *move, const Move *other) {
+  return move_get_type(move) == move_get_type(other) &&
+         move_get_score(move) == move_get_score(other) &&
+         move_get_dir(move) == move_get_dir(other) &&
+         move_get_row_start(move) == move_get_row_start(other) &&
+         move_get_col_start(move) == move_get_col_start(other) &&
+         move_get_tiles_played(move) == move_get_tiles_played(other) &&
+         move_get_tiles_length(move) == move_get_tiles_length(other) &&
+         memcmp(move->tiles, other->tiles,
+                (size_t)move_get_tiles_length(other) * sizeof(MachineLetter)) ==
+             0;
+}
+
+// The small move of a tile placement. small_move_set_all takes the move
+// generator's coordinates, which are swapped for a vertical play.
+static void small_move_from_move(SmallMove *small_move, const Move *move) {
+  const bool vertical = board_is_dir_vertical(move_get_dir(move));
+  const int row = move_get_row_start(move);
+  const int col = move_get_col_start(move);
+  small_move_set_all(
+      small_move, move->tiles, 0, move_get_tiles_length(move) - 1,
+      move_get_score(move), vertical ? col : row, vertical ? row : col,
+      move_get_tiles_played(move), vertical, GAME_EVENT_TILE_PLACEMENT_MOVE);
+}
+
+// The move, made a small move and back, is the same move, and the accessors
+// read its tiles without the board.
+static void check_small_move_round_trip(const Move *move, const Game *game) {
+  SmallMove small_move;
+  small_move_from_move(&small_move, move);
+  check_small_move(!small_move_is_pass(&small_move) &&
+                       (small_move.tiny_move & INVALID_TINY_MOVE) == 0,
+                   "a small move is a pass or invalid", game, move);
+  Move decoded;
+  small_move_to_move(&decoded, &small_move, game_get_board(game));
+  check_small_move(moves_are_the_same(&decoded, move),
+                   "a small move gives back another play", game, move);
+  check_small_move(small_move_get_tiles_played(&small_move) ==
+                           move_get_tiles_played(move) &&
+                       small_move_get_play_length(&small_move) ==
+                           move_get_tiles_length(move),
+                   "a small move has another size", game, move);
+  int tile_idx = 0;
+  for (int square_idx = 0; square_idx < move_get_tiles_length(move);
+       square_idx++) {
+    const MachineLetter tile = move_get_tile(move, square_idx);
+    if (tile == PLAYED_THROUGH_MARKER) {
+      continue;
+    }
+    check_small_move(small_move_get_tile(&small_move, tile_idx) ==
+                             get_unblanked_machine_letter(tile) &&
+                         small_move_tile_is_blank(&small_move, tile_idx) ==
+                             get_is_blanked(tile),
+                     "a small move has another tile", game, move);
+    tile_idx++;
+  }
+  check_small_move(tile_idx == move_get_tiles_played(move) &&
+                       (tile_idx >= SMALL_MOVE_MAX_TILES ||
+                        small_move_get_tile(&small_move, tile_idx) == 0),
+                   "a small move has a tile too many", game, move);
+}
+
+// Plays of random letters, not words, through a board of random letters: up to
+// RACK_SIZE tiles, any of them blanks, from and to any square, both ways, and
+// every letter a small move holds.
+static void test_rack_size_small_move_encoding(Game *game, XoshiroPRNG *prng) {
+  int max_letter = SMALL_MOVE_MAX_LETTER;
+  // cppcheck-suppress knownConditionTrueFalse
+  if (max_letter >= MAX_ALPHABET_SIZE) {
+    max_letter = MAX_ALPHABET_SIZE - 1;
+  }
+  Board *board = game_get_board(game);
+  // The letters seen in the last slot of a play of the whole rack.
+  uint64_t last_slot_letters = 0;
+  int num_all_blank_racks = 0;
+  for (int board_idx = 0; board_idx < SMALL_MOVE_TEST_BOARDS; board_idx++) {
+    game_reset(game);
+    // From an empty board to one half full.
+    for (int row = 0; row < BOARD_DIM; row++) {
+      for (int col = 0; col < BOARD_DIM; col++) {
+        if (prng_get_random_number(prng, UINT64_C(2) * SMALL_MOVE_TEST_BOARDS) <
+            (uint64_t)board_idx) {
+          board_set_letter(
+              board, row, col,
+              (MachineLetter)(1 + prng_get_random_number(prng, max_letter)));
+        }
+      }
+    }
+    for (int play_idx = 0; play_idx < SMALL_MOVE_TEST_PLAYS_PER_BOARD;
+         play_idx++) {
+      const bool vertical = prng_get_random_number(prng, 2) == 1;
+      const int line = (int)prng_get_random_number(prng, BOARD_DIM);
+      const int start = (int)prng_get_random_number(prng, BOARD_DIM);
+      const int max_tiles = 1 + (int)prng_get_random_number(prng, RACK_SIZE);
+      // One play in four is all blanks.
+      const bool all_blanks = prng_get_random_number(prng, 4) == 0;
+      Move move;
+      memset(&move, 0, sizeof(move));
+      int tiles_played = 0;
+      int length = 0;
+      // The play ends before the first empty square it has no tile for.
+      while (start + length < BOARD_DIM) {
+        const int row = vertical ? start + length : line;
+        const int col = vertical ? line : start + length;
+        if (board_is_empty(board, row, col)) {
+          if (tiles_played == max_tiles) {
+            break;
+          }
+          MachineLetter tile =
+              (MachineLetter)(1 + prng_get_random_number(prng, max_letter));
+          if (all_blanks || prng_get_random_number(prng, 3) == 0) {
+            tile = get_blanked_machine_letter(tile);
+          }
+          move.tiles[length] = tile;
+          tiles_played++;
+        }
+        length++;
+      }
+      if (tiles_played == 0) {
+        continue;
+      }
+      move.move_type = GAME_EVENT_TILE_PLACEMENT_MOVE;
+      move.score = int_to_equity(
+          (int)prng_get_random_number(prng, SMALL_MOVE_TEST_MAX_SCORE));
+      move.dir =
+          vertical ? BOARD_VERTICAL_DIRECTION : BOARD_HORIZONTAL_DIRECTION;
+      move.row_start = (uint8_t)(vertical ? start : line);
+      move.col_start = (uint8_t)(vertical ? line : start);
+      move.tiles_played = (uint8_t)tiles_played;
+      move.tiles_length = (uint8_t)length;
+      check_small_move_round_trip(&move, game);
+      if (tiles_played == RACK_SIZE) {
+        num_all_blank_racks += all_blanks;
+        for (int square_idx = length - 1; square_idx >= 0; square_idx--) {
+          const MachineLetter tile = move.tiles[square_idx];
+          if (tile != PLAYED_THROUGH_MARKER) {
+            last_slot_letters |= UINT64_C(1)
+                                 << get_unblanked_machine_letter(tile);
+            break;
+          }
+        }
+      }
+    }
+  }
+  assert(last_slot_letters == ((UINT64_C(1) << max_letter) - 1) << 1);
+  assert(num_all_blank_racks > 0);
+}
+
+// Orders tile placements by where they are and then by their tiles, so that
+// only equal plays compare equal.
+static int compare_moves_by_placement(const void *left, const void *right) {
+  const Move *left_move = (const Move *)left;
+  const Move *right_move = (const Move *)right;
+  const int left_fields[] = {left_move->dir, left_move->row_start,
+                             left_move->col_start, left_move->tiles_length};
+  const int right_fields[] = {right_move->dir, right_move->row_start,
+                              right_move->col_start, right_move->tiles_length};
+  for (size_t field_idx = 0;
+       field_idx < sizeof(left_fields) / sizeof(left_fields[0]); field_idx++) {
+    if (left_fields[field_idx] != right_fields[field_idx]) {
+      return left_fields[field_idx] < right_fields[field_idx] ? -1 : 1;
+    }
+  }
+  return memcmp(left_move->tiles, right_move->tiles,
+                (size_t)left_move->tiles_length * sizeof(MachineLetter));
+}
+
+static int compare_uint64(const void *left, const void *right) {
+  const uint64_t left_value = *(const uint64_t *)left;
+  const uint64_t right_value = *(const uint64_t *)right;
+  if (left_value == right_value) {
+    return 0;
+  }
+  return left_value < right_value ? -1 : 1;
+}
+
+typedef struct SmallMoveTestCounts {
+  // Plays of the whole rack, by direction and by whether a blank is in them.
+  int whole_rack[2][2];
+  int one_tile;
+} SmallMoveTestCounts;
+
+// The small moves generated in the position are the moves generated there, one
+// for one, and no two have the same code.
+static void check_generated_small_moves(const Game *game, MoveList *moves,
+                                        MoveList *small_moves,
+                                        SmallMoveTestCounts *counts) {
+  const Board *board = game_get_board(game);
+  MoveGenArgs args = {
+      .game = game,
+      .move_list = moves,
+      .move_record_type = MOVE_RECORD_ALL,
+      .move_sort_type = MOVE_SORT_SCORE,
+      .eq_margin_movegen = 0,
+      .target_equity = EQUITY_MAX_VALUE,
+  };
+  generate_moves(&args);
+  args.move_list = small_moves;
+  args.move_record_type = MOVE_RECORD_ALL_SMALL;
+  generate_moves(&args);
+
+  const int num_moves = move_list_get_count(moves);
+  assert(num_moves < SMALL_MOVE_TEST_LIST_CAPACITY);
+  // Moves includes the pass and the exchanges, which small moves leave out,
+  // but for the pass at the end.
+  Move *placements = malloc_or_die((size_t)num_moves * sizeof(Move));
+  int num_placements = 0;
+  for (int move_idx = 0; move_idx < num_moves; move_idx++) {
+    const Move *move = move_list_get_move(moves, move_idx);
+    if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+      placements[num_placements++] = *move;
+    }
+  }
+  const int num_small_moves = small_moves->count - 1;
+  check_small_move(
+      small_move_is_pass(small_moves->small_moves[num_small_moves]) &&
+          num_small_moves == num_placements,
+      "not as many small moves as plays", game, NULL);
+  if (num_placements == 0) {
+    free(placements);
+    return;
+  }
+
+  Move *decoded = malloc_or_die((size_t)num_small_moves * sizeof(Move));
+  uint64_t *codes = malloc_or_die((size_t)num_small_moves * sizeof(uint64_t));
+  for (int move_idx = 0; move_idx < num_small_moves; move_idx++) {
+    const SmallMove *small_move = small_moves->small_moves[move_idx];
+    codes[move_idx] = small_move->tiny_move;
+    small_move_to_move(&decoded[move_idx], small_move, board);
+    check_small_move_round_trip(&decoded[move_idx], game);
+    SmallMove encoded;
+    small_move_from_move(&encoded, &decoded[move_idx]);
+    check_small_move(encoded.tiny_move == small_move->tiny_move,
+                     "a small move has two codes", game, &decoded[move_idx]);
+  }
+  qsort(codes, (size_t)num_small_moves, sizeof(uint64_t), compare_uint64);
+  for (int move_idx = 1; move_idx < num_small_moves; move_idx++) {
+    check_small_move(codes[move_idx] != codes[move_idx - 1],
+                     "two plays have one code", game, NULL);
+  }
+  qsort(placements, (size_t)num_placements, sizeof(Move),
+        compare_moves_by_placement);
+  qsort(decoded, (size_t)num_small_moves, sizeof(Move),
+        compare_moves_by_placement);
+  for (int move_idx = 0; move_idx < num_small_moves; move_idx++) {
+    const Move *move = &decoded[move_idx];
+    check_small_move(moves_are_the_same(move, &placements[move_idx]),
+                     "a small move is not among the plays", game, move);
+    const int tiles_played = move_get_tiles_played(move);
+    counts->one_tile += tiles_played == 1;
+    if (tiles_played == RACK_SIZE) {
+      bool has_blank = false;
+      for (int square_idx = 0; square_idx < move_get_tiles_length(move);
+           square_idx++) {
+        has_blank |= get_is_blanked(move_get_tile(move, square_idx));
+      }
+      counts
+          ->whole_rack[board_is_dir_vertical(move_get_dir(move))][has_blank]++;
+    }
+  }
+  free(codes);
+  free(decoded);
+  free(placements);
+}
+
+// Gives the player on turn a full rack with `num_blanks` blanks, if the bag has
+// them.
+static void redraw_rack_with_blanks(const Game *game, int num_blanks) {
+  const int player_index = game_get_player_on_turn_index(game);
+  return_rack_to_bag(game, player_index);
+  Rack *rack = player_get_rack(game_get_player(game, player_index));
+  for (int blank_idx = 0; blank_idx < num_blanks; blank_idx++) {
+    if (bag_draw_letter(game_get_bag(game), BLANK_MACHINE_LETTER,
+                        game_get_player_draw_index(game, player_index))) {
+      rack_add_letter(rack, BLANK_MACHINE_LETTER);
+    }
+  }
+  draw_to_full_rack(game, player_index);
+}
+
+// Games of random plays, for boards and racks no good player would meet, with
+// every play of every position made a small move.
+static void check_small_moves_in_random_games(Game *game, XoshiroPRNG *prng) {
+  MoveList *moves = move_list_create(SMALL_MOVE_TEST_LIST_CAPACITY);
+  MoveList *small_moves = move_list_create_small(1);
+  SmallMoveTestCounts counts;
+  memset(&counts, 0, sizeof(counts));
+  for (int game_idx = 0; game_idx < SMALL_MOVE_TEST_GAMES; game_idx++) {
+    game_reset(game);
+    game_seed(game, SMALL_MOVE_TEST_SEED + (uint64_t)game_idx);
+    draw_starting_racks(game);
+    for (int turn_idx = 0; turn_idx < SMALL_MOVE_TEST_MAX_TURNS; turn_idx++) {
+      if (game_over(game)) {
+        break;
+      }
+      // No blank, one, or once a game two.
+      redraw_rack_with_blanks(game, turn_idx == game_idx ? 2 : turn_idx % 2);
+      check_generated_small_moves(game, moves, small_moves, &counts);
+      const SmallMove *played = small_moves->small_moves[prng_get_random_number(
+          prng, (uint64_t)small_moves->count)];
+      Move move;
+      small_move_to_move(&move, played, game_get_board(game));
+      play_move(&move, game, NULL);
+    }
+  }
+  assert(counts.one_tile > 0);
+  for (int idx = 0; idx < 2; idx++) {
+    // In either direction, and with or without a blank.
+    assert(counts.whole_rack[idx][0] + counts.whole_rack[idx][1] > 0);
+    assert(counts.whole_rack[0][idx] + counts.whole_rack[1][idx] > 0);
+  }
+  small_move_list_destroy(small_moves);
+  move_list_destroy(moves);
+}
+
+// The endgame solver keeps its moves as small moves (see SmallMove), whose
+// layout depends on RACK_SIZE. English has 26 letters and Polish 32, the most
+// that fit with a RACK_SIZE of 8.
+void test_rack_size_small_moves(void) {
+  XoshiroPRNG *prng = prng_create(SMALL_MOVE_TEST_SEED);
+  static const char *const lexicon_commands[] = {
+      "set -lex CSW21 -wmp false -s1 score -s2 score -r1 all -r2 all",
+      "set -lex OSPS49 -wmp false -s1 score -s2 score -r1 all -r2 all"};
+  for (int lexicon_idx = 0; lexicon_idx < 2; lexicon_idx++) {
+    Config *config = config_create_or_die(lexicon_commands[lexicon_idx]);
+    Game *game = config_game_create(config);
+    const int max_letter = ld_get_size(game_get_ld(game)) - 1;
+    assert(max_letter == (lexicon_idx == 0 ? 26 : 32));
+    assert(max_letter <= SMALL_MOVE_MAX_LETTER);
+    assert(endgame_supports_racks(game));
+    if (lexicon_idx == 0) {
+      test_rack_size_small_move_encoding(game, prng);
+    }
+    check_small_moves_in_random_games(game, prng);
+    game_destroy(game);
+    config_destroy(config);
+  }
+  prng_destroy(prng);
+}
+
 // An empty-bag position whose players hold 12 tiles, ADEMNOOQRTTT.
 #define RACK_SIZE_ENDGAME_BOARD                                                \
   "7P7/5F1I7/4YU1N7/3GUNKY7/4G5C4/3ZA5L4/3A1TIPULAS3/3BLINI2VOTED/"            \
@@ -414,62 +800,86 @@ static bool autoplay_player_solves(const Config *config) {
   return autoplay_solver_applies(&settings, config_get_game(config));
 }
 
-// A small move holds SMALL_MOVE_MAX_TILES tiles. The solvers must refuse
-// positions with longer plays rather than lose tiles (jvc56/MAGPIE#661), and
-// the chooser must then do without them.
+// A letter distribution of one letter more than a small move holds, which only
+// a RACK_SIZE of 8 makes possible, is refused rather than its letters mixed up.
+static void test_rack_size_large_alphabet(const Config *config) {
+  LetterDistribution large_ld = *config_get_ld(config);
+  large_ld.size = SMALL_MOVE_MAX_LETTER + 2;
+  // At smaller rack sizes a small move holds any alphabet.
+  // cppcheck-suppress knownConditionTrueFalse
+  if (large_ld.size > MAX_ALPHABET_SIZE) {
+    return;
+  }
+  const GameArgs game_args = {
+      .players_data = config_get_players_data(config),
+      .board_layout = config_get_board_layout(config),
+      .ld = &large_ld,
+  };
+  Game *game = game_create(&game_args);
+  while (!bag_is_empty(game_get_bag(game))) {
+    bag_draw_random_letter(game_get_bag(game), 0);
+  }
+  assert(!endgame_supports_racks(game));
+  EndgameCtx *endgame_ctx = NULL;
+  EndgameResults *results = endgame_results_create();
+  ErrorStack *error_stack = error_stack_create();
+  const EndgameArgs endgame_args = {.game = game, .plies = 1};
+  endgame_solve(&endgame_ctx, &endgame_args, results, error_stack);
+  assert(error_stack_top(error_stack) ==
+         ERROR_STATUS_ENDGAME_ALPHABET_TOO_LARGE);
+  error_stack_destroy(error_stack);
+  endgame_results_destroy(results);
+  endgame_ctx_destroy(endgame_ctx);
+  game_destroy(game);
+}
+
+// The endgame solver takes racks of up to RACK_SIZE tiles. The pre-endgame
+// solver takes a RACK_SIZE of up to PEG_MAX_RACK_SIZE, and the chooser must do
+// without it above that.
 static void test_rack_size_solvers(void) {
   // These compare compile-time constants, which can be the same literal.
   // NOLINTNEXTLINE(misc-redundant-expression)
-  if (RACK_SIZE < SMALL_MOVE_MAX_TILES || BOARD_DIM != DEFAULT_BOARD_DIM) {
+  if (RACK_SIZE < DEFAULT_RACK_SIZE || BOARD_DIM != DEFAULT_BOARD_DIM) {
     // Two such racks can't hold the position's tiles, or its board is another
     // size.
     return;
   }
-  const bool full_rack_fits = RACK_SIZE <= SMALL_MOVE_MAX_TILES;
   Config *config = config_create_or_die(
       "set -lex CSW21 -threads 1 -eplies 2 -s1 equity -s2 equity -r1 all "
       "-r2 all -numplays 1");
+  test_rack_size_large_alphabet(config);
 
-  // Racks that fit a small move are solved whatever RACK_SIZE is.
-  load_and_exec_config_or_die(config, "cgp " RACK_SIZE_ENDGAME_BOARD
-                                      "ADOQRTT/EMNOT 425/429 0");
-  assert(endgame_supports_racks(config_get_game(config)));
-  assert_config_exec_status(config, "endgame", ERROR_STATUS_SUCCESS);
-  assert(get_solving_chooser_eval(config) == PLAY_CHOOSER_EVAL_ENDGAME);
-  const bool solves_small_racks = autoplay_player_solves(config);
-  assert(solves_small_racks);
-
-  // A player with a larger rack, on turn or not, is refused.
-  if (!full_rack_fits) {
-    static const char *const large_rack_cgps[] = {
-        "cgp " RACK_SIZE_ENDGAME_BOARD "ADEOQRTT/MNOT 425/429 0",
-        "cgp " RACK_SIZE_ENDGAME_BOARD "MNOT/ADEOQRTT 425/429 0"};
-    for (int cgp_idx = 0; cgp_idx < 2; cgp_idx++) {
-      load_and_exec_config_or_die(config, large_rack_cgps[cgp_idx]);
-      assert(!endgame_supports_racks(config_get_game(config)));
-      assert_config_exec_status(config, "endgame",
-                                ERROR_STATUS_ENDGAME_RACK_TOO_LARGE);
-      assert(get_solving_chooser_eval(config) == PLAY_CHOOSER_EVAL_STATIC);
-      const bool solves_large_rack = autoplay_player_solves(config);
-      assert(!solves_large_rack);
-    }
+  // The last two have a rack of 8 tiles, on turn or not.
+  static const char *const endgame_cgps[] = {
+      "cgp " RACK_SIZE_ENDGAME_BOARD "ADOQRTT/EMNOT 425/429 0",
+      "cgp " RACK_SIZE_ENDGAME_BOARD "ADEOQRTT/MNOT 425/429 0",
+      "cgp " RACK_SIZE_ENDGAME_BOARD "MNOT/ADEOQRTT 425/429 0"};
+  const int num_cgps = RACK_SIZE == DEFAULT_RACK_SIZE ? 1 : 3;
+  for (int cgp_idx = 0; cgp_idx < num_cgps; cgp_idx++) {
+    load_and_exec_config_or_die(config, endgame_cgps[cgp_idx]);
+    assert(endgame_supports_racks(config_get_game(config)));
+    assert_config_exec_status(config, "endgame", ERROR_STATUS_SUCCESS);
+    assert(get_solving_chooser_eval(config) == PLAY_CHOOSER_EVAL_ENDGAME);
+    const bool is_solved = autoplay_player_solves(config);
+    assert(is_solved);
   }
 
   // With tiles in the bag a rack can be refilled, so it is RACK_SIZE itself
-  // that has to fit. The opponent's rack is unknown and one tile is in the bag.
+  // that counts. The opponent's rack is unknown and one tile is in the bag.
+  const bool peg_is_supported = RACK_SIZE <= PEG_MAX_RACK_SIZE;
   char cgp[RACK_SIZE_CGP_BUFFER];
   char rack[RACK_SIZE_RACK_BUFFER];
   make_rack_string(rack, sizeof(rack), "ADEMNOOQ", 11 - RACK_SIZE);
   (void)snprintf(cgp, sizeof(cgp), "cgp %s%s/ 425/429 0",
                  RACK_SIZE_ENDGAME_BOARD, rack);
   load_and_exec_config_or_die(config, cgp);
-  assert(peg_supports_rack_size() == full_rack_fits);
+  assert(peg_supports_rack_size() == peg_is_supported);
   assert_config_exec_status(config, "peg",
-                            full_rack_fits
+                            peg_is_supported
                                 ? ERROR_STATUS_SUCCESS
                                 : ERROR_STATUS_PEG_RACK_SIZE_UNSUPPORTED);
   assert(get_solving_chooser_eval(config) ==
-         (full_rack_fits ? PLAY_CHOOSER_EVAL_PEG : PLAY_CHOOSER_EVAL_STATIC));
+         (peg_is_supported ? PLAY_CHOOSER_EVAL_PEG : PLAY_CHOOSER_EVAL_STATIC));
 
   // Games whose players solve their ends finish, whatever racks they end with.
   load_and_exec_config_or_die(
@@ -511,6 +921,7 @@ void test_rack_size(void) {
   test_rack_size_leave_map(rack, leave_map);
   test_rack_size_cgp();
   test_rack_size_wmp_matches_kwg();
+  test_rack_size_small_moves();
   test_rack_size_solvers();
 
   leave_map_destroy(leave_map);

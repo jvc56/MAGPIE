@@ -2187,7 +2187,8 @@ static void single_drop_to_small_move(bool found, const SingleDrop *best,
 
   // Build tiny_move following the same convention as small_move_set_all:
   // for vertical, row_start and col_start are swapped before storing.
-  uint64_t tm = (uint64_t)best->ml << SMALL_MOVE_TILES_SHIFT;
+  uint64_t tm = small_move_tile_bits(best->ml, SMALL_MOVE_TILES_SHIFT);
+  tm |= small_move_count_bits(1);
   if (is_blank) {
     tm |= 1ULL << SMALL_MOVE_BLANKS_SHIFT; // blank flag for tile index 0
   }
@@ -6694,16 +6695,13 @@ void endgame_solve_inline(EndgameCtx **ctx, const EndgameArgs *endgame_args,
 }
 
 bool endgame_supports_racks(const Game *game) {
-  if (RACK_SIZE <= SMALL_MOVE_MAX_TILES) {
+  // The machine letters are 1 to the distribution's size less one, the blank
+  // being 0.
+  const int max_letter = SMALL_MOVE_MAX_LETTER;
+  if (max_letter >= MAX_ALPHABET_SIZE) {
     return true;
   }
-  for (int player_idx = 0; player_idx < 2; player_idx++) {
-    const Rack *rack = player_get_rack(game_get_player(game, player_idx));
-    if (rack_get_total_letters(rack) > SMALL_MOVE_MAX_TILES) {
-      return false;
-    }
-  }
-  return true;
+  return ld_get_size(game_get_ld(game)) - 1 <= max_letter;
 }
 
 void endgame_solve(EndgameCtx **ctx, const EndgameArgs *endgame_args,
@@ -6720,10 +6718,10 @@ void endgame_solve(EndgameCtx **ctx, const EndgameArgs *endgame_args,
   }
   if (!endgame_supports_racks(endgame_args->game)) {
     error_stack_push(
-        error_stack, ERROR_STATUS_ENDGAME_RACK_TOO_LARGE,
-        get_formatted_string("the endgame solver supports racks of up to %d "
-                             "tiles, but a player has more",
-                             SMALL_MOVE_MAX_TILES));
+        error_stack, ERROR_STATUS_ENDGAME_ALPHABET_TOO_LARGE,
+        get_formatted_string("with racks of %d tiles, the endgame solver "
+                             "supports alphabets of up to %d letters",
+                             RACK_SIZE, SMALL_MOVE_MAX_LETTER));
     return;
   }
 

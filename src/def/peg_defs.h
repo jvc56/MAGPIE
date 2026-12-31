@@ -13,6 +13,9 @@ enum {
   PEG_MIN_BAG = 1,
   PEG_MAX_BAG = 4,
   PEG_MAX_UNSEEN = RACK_SIZE + PEG_MAX_BAG,
+  // The largest RACK_SIZE the solver has been checked with. A larger one is
+  // refused (see peg_supports_rack_size).
+  PEG_MAX_RACK_SIZE = 7,
 };
 
 // Capacity of the mover-drawn / bag-remaining scratch arrays in peg.c's outer

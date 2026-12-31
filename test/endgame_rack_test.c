@@ -53,7 +53,8 @@
 // and in a few positions every play listed is validated and every one-tile play
 // is tried. The wordmap's generator has its own way to find words but shares
 // the squares to play from and the scores. There are no wordmaps for boards of
-// 21, so there a longer play that the generator misses can go unseen.
+// 21, nor here for Polish, so there a longer play that the generator misses can
+// go unseen.
 //
 // The positions come from static self-play, mostly down to an empty bag, after
 // which the unseen tiles are dealt out again, some of them dropped, so that the
@@ -61,9 +62,6 @@
 // either, so a position is loaded with load_position, which empties the bag.
 // Everything is seeded: a run deals the same positions on any machine. Only the
 // solves with three threads can go another way each time.
-//
-// Racks the solver refuses (endgame_supports_racks) are still found and
-// brute-forced, and are checked against the solver as soon as it takes them.
 
 #define DEFAULT_RACK_TEST_LEXICON "CSW21"
 
@@ -159,6 +157,8 @@ enum {
   // The root moves whose own values are asked for in a position.
   PLAYED_MOVES_CHECKED = 3,
   LEXICA_POSITIONS = 300,
+  LAST_ENGLISH_LETTER = 26,
+  MIN_LATE_LETTER_LINES = 2,
   // The games a group may go through, for each time `scale` is wanted. Of all
   // rack sizes and both boards the most any took was 43,216 with a RACK_SIZE of
   // 2, whose positions seldom hold much to search, and 1,742 with more.
@@ -642,8 +642,6 @@ typedef struct KnownFault {
 typedef struct GroupTotals {
   int positions;
   int solves;
-  // Checks left out as the solver does not take the racks.
-  int refused;
   // The games gone through to find the positions.
   int games;
   // Positions, and bounds on the values of every depth, that took the brute
@@ -730,6 +728,8 @@ typedef struct RackTest {
   int node_limit;
   GroupTotals totals;
   int next_variant;
+  // Positions whose best line places a letter past LAST_ENGLISH_LETTER.
+  int num_late_letter_lines;
   int num_validated_plays;
   int num_validated_drops;
 } RackTest;
@@ -1124,6 +1124,12 @@ static void count_position(RackTest *test, const Game *game,
   GroupTotals *totals = &test->totals;
   const BestLine *line = &solution->line;
   totals->positions++;
+  uint64_t placed_tiles = 0;
+  for (int move_idx = 0; move_idx < line->num_moves; move_idx++) {
+    placed_tiles |= get_placed_tile_types(&line->moves[move_idx]);
+  }
+  test->num_late_letter_lines +=
+      (placed_tiles >> (LAST_ENGLISH_LETTER + 1)) != 0;
   totals->lines_with_passes += line->num_passes > 0;
   totals->lines_with_chosen_passes += line->num_chosen_passes > 0;
   totals->lines_with_one_tile_plays += line->num_one_tile_plays > 0;
@@ -1189,13 +1195,13 @@ static void check_known_fault(const RackTest *test, const KnownFault *fault,
 // `min_full_racks` positions.
 static void report_group(RackTest *test, const char *name, int min_full_racks) {
   const GroupTotals *totals = &test->totals;
-  printf("endgamerack %s: %d positions, %d solves, %d refused; best lines with "
+  printf("endgamerack %s: %d positions, %d solves; best lines with "
          "a pass %d (chosen %d), a one-tile play %d, one-tile turns in a row "
          "%d (up to %d); longest line %d\n",
-         name, totals->positions, totals->solves, totals->refused,
-         totals->lines_with_passes, totals->lines_with_chosen_passes,
-         totals->lines_with_one_tile_plays, totals->lines_with_one_tile_runs,
-         totals->longest_one_tile_run, totals->longest_line);
+         name, totals->positions, totals->solves, totals->lines_with_passes,
+         totals->lines_with_chosen_passes, totals->lines_with_one_tile_plays,
+         totals->lines_with_one_tile_runs, totals->longest_one_tile_run,
+         totals->longest_line);
   printf("endgamerack %s: a stuck tile in %d positions, on both sides in %d\n",
          name, totals->stuck, totals->stuck_on_both_sides);
   printf(
@@ -1359,15 +1365,6 @@ static void fill_solver_args(RackTest *test, const Game *game, int plies,
       /*initial_alpha=*/0, /*initial_beta=*/0, /*external_deadline_ns=*/0,
       /*actual_move=*/NULL, args);
   args->static_leaf_playouts = variant == SOLVER_VARIANT_STATIC_PLAYOUTS;
-}
-
-// Whether the solver takes the racks, counting where it does not.
-static bool solver_takes_racks(RackTest *test, const Game *game) {
-  if (endgame_supports_racks(game)) {
-    return true;
-  }
-  test->totals.refused++;
-  return false;
 }
 
 static void run_solver(RackTest *test, const EndgameArgs *args) {
@@ -1615,9 +1612,6 @@ static void check_solver(RackTest *test, const Game *game,
                          const RackTestPosition *solved_position,
                          const Solution *solution, int plies,
                          solver_variant_t variant) {
-  if (!solver_takes_racks(test, game)) {
-    return;
-  }
   const RackTestPosition named_position = name_solve(
       test, game, solved_position, SOLVER_VARIANT_NAMES[variant], plies);
   const RackTestPosition *position = &named_position;
@@ -1736,9 +1730,6 @@ static bool solve_and_check(RackTest *test, const RackTestPosition *position,
 static void check_played_moves(RackTest *test, const Game *game,
                                const RackTestPosition *solved_position,
                                const Solution *solution) {
-  if (!solver_takes_racks(test, game)) {
-    return;
-  }
   const RackTestPosition position = name_solve(
       test, game, solved_position, "a played move's value", MAX_SEARCH_DEPTH);
   BruteForce *brute = test->brute;
@@ -1793,9 +1784,6 @@ static int solve_to_depth(RackTest *test, const Game *game, int depth,
 static void check_incremental_depths(RackTest *test, const Game *game,
                                      const RackTestPosition *solved_position,
                                      int max_depth) {
-  if (!solver_takes_racks(test, game)) {
-    return;
-  }
   for (int depth = 1; depth <= max_depth; depth++) {
     const int value = solve_to_depth(test, game, depth, SOLVER_VARIANT_DEFAULT);
     const int scratch_value = solve_to_depth(
@@ -1837,9 +1825,6 @@ static void record_reported_lines(int depth __attribute__((unused)),
 // the plays stored there, which otherwise only order the moves.
 static void check_reported_lines(RackTest *test, const Game *game,
                                  const RackTestPosition *solved_position) {
-  if (!solver_takes_racks(test, game)) {
-    return;
-  }
   const RackTestPosition position = name_solve(
       test, game, solved_position, "lines after each depth", MAX_SEARCH_DEPTH);
   ReportedLines *reported = calloc_or_die(1, sizeof(ReportedLines));
@@ -2113,6 +2098,15 @@ static void test_rack_shapes(RackTest *test) {
   }
   report_kinds("rack shapes", &test->kinds);
   report_group(test, "rack shapes", 4 * wanted);
+}
+
+// The shapes in Polish, whose 32 letters are the most that a small move holds
+// with a RACK_SIZE of 8.
+static void test_polish_shapes(RackTest *test) {
+  test_rack_shapes(test);
+  printf("endgamerack Polish: %d best lines with a letter past %d\n",
+         test->num_late_letter_lines, LAST_ENGLISH_LETTER);
+  assert(test->num_late_letter_lines >= MIN_LATE_LETTER_LINES);
 }
 
 // ---------------------------------------------------------------------------
@@ -2783,9 +2777,6 @@ static int get_solved_spread(const RackTest *test, const Game *game) {
 static void check_windows(RackTest *test, const Game *game,
                           const RackTestPosition *solved_position,
                           const Solution *solution, int plies) {
-  if (!solver_takes_racks(test, game)) {
-    return;
-  }
   for (int final_spread = -1; final_spread <= 1; final_spread++) {
     set_final_spread(game, solution, final_spread);
     for (int uses_probe = 0; uses_probe < 2; uses_probe++) {
@@ -2957,9 +2948,6 @@ static bool check_depths(RackTest *test, const Game *game,
   }
   const int value = equity_to_int(solution->value);
   assert(low_values[max_depth] == value && high_values[max_depth] == value);
-  if (!solver_takes_racks(test, game)) {
-    return true;
-  }
   check_incremental_depths(test, game, position, max_depth);
   // Depth 1 is left out: its guesses stop after one move of the playout, and
   // are not meant for the value of any line (see leaf_playout_is_capped).
@@ -3158,9 +3146,6 @@ static void check_bonus_wins(RackTest *test,
                              const Solution *solution,
                              const Solution *no_bonus_solution,
                              int bonus_gain) {
-  if (!solver_takes_racks(test, test->game)) {
-    return;
-  }
   set_final_spread(test->game, solution, 1);
   set_final_spread(test->no_bonus_game, no_bonus_solution, 1 - bonus_gain);
   const Game *games[2] = {test->game, test->no_bonus_game};
@@ -3983,6 +3968,8 @@ static RackTest *rack_test_create(const RackTestOptions *options,
     test->wordmap_game = config_game_create(test->wordmap_config);
   }
   test->game = config_game_create(test->config);
+  // The solver must take every rack, whatever RACK_SIZE is.
+  assert(endgame_supports_racks(test->game));
   test->scratch_game = config_game_create(test->config);
   test->self_play_game = config_game_create(test->config);
   test->drop_game = config_game_create(test->config);
@@ -4034,6 +4021,7 @@ typedef struct RackTestGroup {
 static const RackTestGroup RACK_TEST_GROUPS[] = {
     {"brute", test_brute_force, {NULL, NULL}},
     {"shapes", test_rack_shapes, {NULL, NULL}},
+    {"polish", test_polish_shapes, {"OSPS49", "OSPS49"}},
     {"stuck", test_stuck_tiles, {NULL, NULL}},
     {"bonus", test_bonus_plays, {NULL, NULL}},
     {"agree", test_agreement, {NULL, NULL}},
@@ -4172,8 +4160,8 @@ static int spec_int(const char *item) {
 }
 
 // The keys of a spec:
-//   group   the only group to run: brute, shapes, stuck, bonus, agree, words,
-//           lexica, fullracks or known
+//   group   the only group to run: brute, shapes, polish, stuck, bonus, agree,
+//           words, lexica, fullracks or known
 //   seed    where the games and the deals start (default 1)
 //   scale   multiplies the positions each group wants (default 1)
 //   nodes   the brute force's most nodes for a position (default 2500)

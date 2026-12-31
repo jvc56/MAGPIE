@@ -359,9 +359,11 @@ typedef enum {
   // A game record's rack with unknown tiles ('_') lacks letters its move
   // uses, more of them than it has unknown tiles.
   ERROR_STATUS_GCG_PARSE_UNKNOWN_TILES_EXCEEDED,
-  // A build whose RACK_SIZE is over SMALL_MOVE_MAX_TILES was asked for a solve
-  // that a small move can't hold the plays of.
-  ERROR_STATUS_ENDGAME_RACK_TOO_LARGE,
+  // A build with a RACK_SIZE of 8 was asked to solve an endgame in an alphabet
+  // too large for a small move of 8 tiles.
+  ERROR_STATUS_ENDGAME_ALPHABET_TOO_LARGE,
+  // A build whose RACK_SIZE is over PEG_MAX_RACK_SIZE was asked to solve a
+  // pre-endgame.
   ERROR_STATUS_PEG_RACK_SIZE_UNSUPPORTED,
   // A letter distribution has more letters than a big wordmap can tell apart.
   ERROR_STATUS_WMP_TOO_MANY_LETTERS,

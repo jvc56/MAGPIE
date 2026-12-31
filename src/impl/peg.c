@@ -5254,7 +5254,7 @@ static bool peg_bag_weights_create(const PegArgs *args, const uint8_t *unseen,
 
 // ----- public entry --------------------------------------------------------
 
-bool peg_supports_rack_size(void) { return RACK_SIZE <= SMALL_MOVE_MAX_TILES; }
+bool peg_supports_rack_size(void) { return RACK_SIZE <= PEG_MAX_RACK_SIZE; }
 
 void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
   memset(out, 0, sizeof(*out));
@@ -5280,7 +5280,7 @@ void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack) {
         error_stack, ERROR_STATUS_PEG_RACK_SIZE_UNSUPPORTED,
         get_formatted_string("PEG supports rack sizes of up to %d tiles, but "
                              "this build's is %d",
-                             SMALL_MOVE_MAX_TILES, RACK_SIZE));
+                             PEG_MAX_RACK_SIZE, RACK_SIZE));
     peg_poll_finish(args->poll,
                     false); // so a waiting poller's read loop terminates
     return;
