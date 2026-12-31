@@ -4,6 +4,7 @@
 #include "../def/autoplay_defs.h"
 #include "../ent/autoplay_results.h"
 #include "../ent/autoplay_solver_settings.h"
+#include "../ent/cube_style.h"
 #include "../ent/game.h"
 #include "../ent/move.h"
 #include "../ent/opening_book.h"
@@ -119,7 +120,11 @@ typedef struct AutoplayArgs {
   // The doubling cube's limit (see cube.h), or CUBE_LIMIT_OFF for games without
   // one, and how each player plays the cube.
   int cube_limit;
-  cube_style_t cube_styles[2];
+  CubeStyle cube_styles[2];
+  // For the cubestyles recorder, which compares these cube players over games
+  // played without a cube: the limit of the cube they would have.
+  int replay_cube_limit;
+  CubeStyleList replay_cube_styles;
   // Whether each player plays the opening book's best play on turn 0 (-book1,
   // -book2), and the book they play it from (-obook), which the caller owns;
   // NULL when none is loaded.

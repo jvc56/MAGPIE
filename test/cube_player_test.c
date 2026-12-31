@@ -3,6 +3,7 @@
 #include "../src/ent/autoplay_results.h"
 #include "../src/ent/cube.h"
 #include "../src/ent/cube_strategy.h"
+#include "../src/ent/cube_style.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
 #include "../src/ent/game_history.h"
@@ -31,6 +32,9 @@ static const char *const WON_ENDGAME_CGP =
     "cgp GATELEGs1POGOED/R4MOOLI3X1/AA10U2/YU4BREDRIN2/1TITULE3E1IN1/"
     "1E4N3c1BOK/1C2O4CHARD1/QI1FLAWN2E1OE1/IS2E1HIN1A1W2/1MOTIVATE1T1S2/"
     "1S2N5S4/3PERJURY5/15/15/15 FV/AADIZ 542/388 0";
+
+static const CubeStyle MIXED_STYLE = {.type = CUBE_STYLE_MIXED};
+static const CubeStyle NEVER_STYLE = {.type = CUBE_STYLE_NEVER_DOUBLES};
 
 static void assert_is_chance(const double chance) {
   assert(chance >= 0.0);
@@ -123,7 +127,7 @@ static void test_cube_player_with_bag(void) {
   const Cube pending_cube = get_pending_cube(0);
 
   // The player doubles, and accepts, as often as the decision says.
-  CubePlayer *cube_player = cube_player_create(CUBE_STYLE_MIXED, 1);
+  CubePlayer *cube_player = cube_player_create(&MIXED_STYLE, 1);
   CubeDecision double_decision;
   CubeDecision accept_decision;
   int num_doubles = 0;
@@ -147,8 +151,8 @@ static void test_cube_player_with_bag(void) {
   assert(!game_over(game));
 
   // The same seed decides alike.
-  CubePlayer *players[2] = {cube_player_create(CUBE_STYLE_MIXED, 7),
-                            cube_player_create(CUBE_STYLE_MIXED, 7)};
+  CubePlayer *players[2] = {cube_player_create(&MIXED_STYLE, 7),
+                            cube_player_create(&MIXED_STYLE, 7)};
   for (int draw_idx = 0; draw_idx < 100; draw_idx++) {
     CubeDecision decisions[2];
     for (int player_idx = 0; player_idx < 2; player_idx++) {
@@ -161,7 +165,7 @@ static void test_cube_player_with_bag(void) {
   cube_player_destroy(players[1]);
 
   // One that never doubles sees the same chances, and accepts as often.
-  CubePlayer *never_player = cube_player_create(CUBE_STYLE_NEVER_DOUBLES, 1);
+  CubePlayer *never_player = cube_player_create(&NEVER_STYLE, 1);
   CubeDecision decision;
   cube_player_decide_double(never_player, game, &cube, &decision);
   assert(!decision.is_yes);
@@ -203,7 +207,7 @@ static void test_cube_player_with_bag(void) {
 static void assert_known_result(PlayChooser *play_chooser, Game *game,
                                 const double result) {
   ErrorStack *error_stack = error_stack_create();
-  CubePlayer *cube_player = cube_player_create(CUBE_STYLE_MIXED, 1);
+  CubePlayer *cube_player = cube_player_create(&MIXED_STYLE, 1);
   const int doubler_index = game_get_player_on_turn_index(game);
   Cube cube;
   cube_reset(&cube, 64);
@@ -260,13 +264,13 @@ static void test_cube_player_without_bag(void) {
   cube_player_decide_accept_from_spread(0.0, &decision);
   assert(decision.is_yes);
   assert(within_epsilon(decision.win_chance, 0.5));
-  CubePlayer *cube_player = cube_player_create(CUBE_STYLE_MIXED, 1);
+  CubePlayer *cube_player = cube_player_create(&MIXED_STYLE, 1);
   cube_player_decide_double_from_spread(cube_player, 0.0, &decision);
   assert(!decision.is_yes);
   cube_player_decide_double_from_spread(cube_player, 1.0, &decision);
   assert(decision.is_yes);
   cube_player_destroy(cube_player);
-  cube_player = cube_player_create(CUBE_STYLE_NEVER_DOUBLES, 1);
+  cube_player = cube_player_create(&NEVER_STYLE, 1);
   cube_player_decide_double_from_spread(cube_player, 1.0, &decision);
   assert(!decision.is_yes);
   cube_player_destroy(cube_player);

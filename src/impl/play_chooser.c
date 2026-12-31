@@ -790,7 +790,7 @@ PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {
   play_chooser->inference_ctx = NULL;
   play_chooser->inference_carry = NULL;
   play_chooser->cube_player =
-      cube_player_create(strategy->cube_style, strategy->seed);
+      cube_player_create(&strategy->cube_style, strategy->seed);
   play_chooser->belief_tried = false;
   play_chooser->game_before_previous_move = NULL;
   play_chooser->previous_move = NULL;

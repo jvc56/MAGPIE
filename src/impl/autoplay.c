@@ -21,6 +21,8 @@
 #include "../ent/checkpoint.h"
 #include "../ent/cross_set_cache.h"
 #include "../ent/cube.h"
+#include "../ent/cube_replay.h"
+#include "../ent/cube_style.h"
 #include "../ent/data_filepaths.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
@@ -928,6 +930,10 @@ typedef struct GameRunner {
   int double_turns[2];
   bool were_redoubles[2];
   bool keeps_cube_actions;
+  // For the cubestyles recorder, or NULL: the game's turns, and what looks at
+  // the positions for it.
+  CubeReplay *cube_replay;
+  CubePlayer *cube_observer;
   GameTimer game_timer;
   AutoplayGameTiming timing;
   AutoplaySharedData *shared_data;
@@ -1004,6 +1010,13 @@ GameRunner *game_runner_create(AutoplayWorker *autoplay_worker) {
   game_runner->cube_players[0] = NULL;
   game_runner->cube_players[1] = NULL;
   game_runner->cube_game = (AutoplayCubeGame){0};
+  game_runner->cube_replay = NULL;
+  game_runner->cube_observer = NULL;
+  if (args->replay_cube_limit != CUBE_LIMIT_OFF) {
+    game_runner->cube_replay = cube_replay_create(&args->replay_cube_styles);
+    game_runner->cube_observer =
+        cube_player_create(&args->replay_cube_styles.styles[0], 0);
+  }
   for (int player_index = 0; player_index < 2; player_index++) {
     game_runner->books[player_index] =
         args->use_book[player_index] && !args->use_play_chooser[player_index]
@@ -1026,6 +1039,8 @@ void game_runner_destroy(GameRunner *game_runner) {
   game_destroy(game_runner->double_positions[0]);
   game_destroy(game_runner->double_positions[1]);
   inference_carry_destroy(game_runner->inference_carry);
+  cube_replay_destroy(game_runner->cube_replay);
+  cube_player_destroy(game_runner->cube_observer);
   free(game_runner);
 }
 
@@ -1038,7 +1053,7 @@ static void game_runner_create_play_choosers(AutoplayWorker *autoplay_worker,
     if (!args->use_play_chooser[player_index]) {
       if (args->cube_limit != CUBE_LIMIT_OFF) {
         game_runner->cube_players[player_index] = cube_player_create(
-            args->cube_styles[player_index], seed + (uint64_t)player_index);
+            &args->cube_styles[player_index], seed + (uint64_t)player_index);
       }
       continue;
     }
@@ -1072,6 +1087,10 @@ void game_runner_start(AutoplayWorker *autoplay_worker, GameRunner *game_runner,
   game_runner->timing = (AutoplayGameTiming){0};
   game_runner->cube_game = (AutoplayCubeGame){0};
   cube_reset(&game_runner->cube_game.cube, autoplay_worker->args.cube_limit);
+  if (game_runner->cube_replay != NULL) {
+    cube_replay_reset(game_runner->cube_replay);
+    game_runner->cube_game.replay = game_runner->cube_replay;
+  }
   game_runner->cube_action = (InferenceCubeAction){0};
   game_runner->previous_cube_action = (InferenceCubeAction){0};
   game_runner->double_turns[0] = NO_DOUBLE_TURN;
@@ -1484,6 +1503,12 @@ const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
   }
   Game *game = game_runner->game;
   const int player_on_turn_index = game_get_player_on_turn_index(game);
+  if (game_runner->cube_replay != NULL) {
+    CubeChances chances;
+    cube_player_get_chances(game_runner->cube_observer, game, &chances);
+    cube_replay_add_turn(game_runner->cube_replay, player_on_turn_index,
+                         &chances);
+  }
   LeavegenSharedData *lg_shared_data =
       game_runner->shared_data->leavegen_shared_data;
   // If we are forcing a draw, we need to draw a rare leave. The drawn
@@ -2070,6 +2095,15 @@ void valid_autoplay_results_options(const AutoplayResults *autoplay_results,
                          "games and positions recorders"));
     return;
   }
+  if ((options & autoplay_results_build_option(
+                     AUTOPLAY_RECORDER_TYPE_CUBE_STYLES)) != 0 &&
+      args->replay_cube_limit == CUBE_LIMIT_OFF) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_AUTOPLAY_INVALID_OPTIONS,
+        string_duplicate("the cubestyles recorder needs a doubling cube, such "
+                         "as -cube 64"));
+    return;
+  }
   // The others learn from how games end, and a declined double leaves one
   // unfinished.
   if ((options & ~pairable_options) != 0 &&
@@ -2160,6 +2194,8 @@ void autoplay(const AutoplayArgs *args, AutoplayResults *autoplay_results,
       autoplay_results, args->use_play_chooser, args->time_control_seconds,
       args->overtime_penalty_points, args->overtime_period_seconds);
   autoplay_results_set_cube_limit(autoplay_results, args->cube_limit);
+  autoplay_results_set_replay_cube(autoplay_results, args->replay_cube_limit,
+                                   &args->replay_cube_styles);
   int num_gens = 1;
   int *min_rack_targets = NULL;
   uint64_t *pat_games_per_gen = NULL;

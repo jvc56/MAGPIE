@@ -36,6 +36,7 @@ static const HelpOptionRow setup_rows[] = {
     HELP_ROW(CHALLENGE_BONUS),
     HELP_ROW(CUBE),
     HELP_PLAYER_ROW(CUBE_PLAYER, CUBE_PLAYER),
+    HELP_ROW(CUBE_STYLES),
     HELP_ROW(GCG_SCORES),
 };
 

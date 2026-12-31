@@ -7,6 +7,7 @@
 #include "../src/ent/autoplay_results.h"
 #include "../src/ent/cube.h"
 #include "../src/ent/cube_strategy.h"
+#include "../src/ent/cube_style.h"
 #include "../src/ent/encoded_rack.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
@@ -247,7 +248,8 @@ static double get_cube_player_likelihood(const Config *config,
   assert(game_history_get_cube_before_event(game_history, event_index, &cube));
   const bool is_redouble = cube.holder_index != CUBE_NO_PLAYER;
   assert(draw_rack_from_bag(game, player_index, rack));
-  CubePlayer *cube_player = cube_player_create(CUBE_STYLE_MIXED, 1);
+  CubePlayer *cube_player =
+      cube_player_create(&(CubeStyle){.type = CUBE_STYLE_MIXED}, 1);
   CubeDecision decision;
   if (is_accept) {
     cube_player_decide_accept(cube_player, game, &cube, &decision);

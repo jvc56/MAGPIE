@@ -3,6 +3,7 @@
 
 #include "../ent/cube.h"
 #include "../ent/cube_strategy.h"
+#include "../ent/cube_style.h"
 #include "../ent/game.h"
 #include "../ent/klv.h"
 #include "../ent/move.h"
@@ -13,20 +14,10 @@
 // A computer player of the doubling cube (see cube.h). It decides whether to
 // double before a play and whether to accept a double, and chooses no plays.
 //
-// With tiles in the bag it follows the mixed strategy of cube_strategy.h, and
-// so decides partly by chance. With none left the opponent's rack is known, and
-// so, near enough, is the result: it doubles a won game and accepts any double
-// in a game it won't lose.
-
-typedef enum {
-  // Doubles and accepts as above.
-  CUBE_STYLE_MIXED,
-  // Never doubles, and accepts as above: to measure what doubling is worth.
-  CUBE_STYLE_NEVER_DOUBLES,
-} cube_style_t;
-
-#define CUBE_STYLE_MIXED_STRING "mixed"
-#define CUBE_STYLE_NEVER_DOUBLES_STRING "never"
+// With tiles in the bag it follows its style (see cube_style.h), which may
+// decide partly by chance. With none left the opponent's rack is known, and so,
+// near enough, is the result: it doubles a won game, unless its style never
+// doubles, and accepts any double in a game it won't lose.
 
 typedef struct CubeDecision {
   // Whether the player doubles, or accepts the double.
@@ -43,7 +34,7 @@ typedef struct CubeDecision {
 typedef struct CubePlayer CubePlayer;
 
 // Players made with the same seed decide alike, given the same decisions.
-CubePlayer *cube_player_create(cube_style_t style, uint64_t seed);
+CubePlayer *cube_player_create(const CubeStyle *style, uint64_t seed);
 void cube_player_destroy(CubePlayer *cube_player);
 
 // Decides whether the player on turn, who may double (see
@@ -55,6 +46,11 @@ void cube_player_decide_double(CubePlayer *cube_player, Game *game,
 // at the doubler's rack. game is the same afterwards.
 void cube_player_decide_accept(CubePlayer *cube_player, Game *game,
                                const Cube *cube, CubeDecision *decision);
+
+// What both decisions would go by, whatever the style, if the player on turn
+// could double. game is the same afterwards.
+void cube_player_get_chances(const CubePlayer *cube_player, Game *game,
+                             CubeChances *chances);
 
 // What the strategy sees of a rack whose best static play is best_move, when
 // its player values leaves by klv.

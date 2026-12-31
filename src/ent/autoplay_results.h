@@ -5,6 +5,8 @@
 #include "../util/json.h"
 #include "../util/string_util.h"
 #include "cube.h"
+#include "cube_replay.h"
+#include "cube_style.h"
 #include "game.h"
 #include "inference_results.h"
 #include "klv.h"
@@ -18,6 +20,7 @@ typedef enum {
   AUTOPLAY_RECORDER_TYPE_WIN_PCT,
   AUTOPLAY_RECORDER_TYPE_LEAVES,
   AUTOPLAY_RECORDER_TYPE_POSITION,
+  AUTOPLAY_RECORDER_TYPE_CUBE_STYLES,
   NUMBER_OF_AUTOPLAY_RECORDERS,
 } autoplay_recorder_t;
 
@@ -72,6 +75,8 @@ typedef struct AutoplayCubeGame {
   Cube cube;
   int num_doubles[2];
   int num_accepted[2];
+  // The game's turns for the cubestyles recorder, or NULL without it.
+  const CubeReplay *replay;
 } AutoplayCubeGame;
 
 AutoplayResults *autoplay_results_create(void);
@@ -205,6 +210,11 @@ const char *autoplay_results_get_leave_results_json(
 // CUBE_LIMIT_OFF.
 void autoplay_results_set_cube_limit(AutoplayResults *autoplay_results,
                                      int cube_limit);
+// The cubestyles recorder's limit in the games to come, and the cube players it
+// compares.
+void autoplay_results_set_replay_cube(AutoplayResults *autoplay_results,
+                                      int cube_limit,
+                                      const CubeStyleList *style_list);
 char *autoplay_results_to_string(AutoplayResults *autoplay_results,
                                  bool human_readable, bool show_divergent);
 char *autoplay_results_get_status(AutoplayResults *autoplay_results);

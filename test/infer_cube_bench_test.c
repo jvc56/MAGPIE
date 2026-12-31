@@ -32,6 +32,7 @@
 #include "../src/ent/alias_method.h"
 #include "../src/ent/cube.h"
 #include "../src/ent/cube_strategy.h"
+#include "../src/ent/cube_style.h"
 #include "../src/ent/encoded_rack.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
@@ -250,7 +251,8 @@ static void infcube_play_game(InferCubeBenchWorker *worker,
   game_set_starting_player_index(game, (int)(game_number % 2));
   draw_starting_racks(game);
   prng_seed(worker->prng, seed);
-  CubePlayer *cube_player = cube_player_create(CUBE_STYLE_MIXED, seed);
+  CubePlayer *cube_player =
+      cube_player_create(&(CubeStyle){.type = CUBE_STYLE_MIXED}, seed);
   Cube cube;
   cube_reset(&cube, INFCUBE_CUBE_LIMIT);
   int turn = 0;

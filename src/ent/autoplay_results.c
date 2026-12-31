@@ -22,6 +22,8 @@
 #include "../util/string_util.h"
 #include "bag.h"
 #include "cube.h"
+#include "cube_replay.h"
+#include "cube_style.h"
 #include "data_filepaths.h"
 #include "encoded_rack.h"
 #include "equity.h"
@@ -106,6 +108,8 @@ typedef struct RecorderContext {
   int overtime_penalty_points;
   double overtime_period_seconds;
   int cube_limit;
+  int replay_cube_limit;
+  CubeStyleList replay_cube_styles;
   // The positions recorder keeps only each game pair's first divergence: the
   // two positions, one per game, at the first turn the pair's games play
   // different moves. Set by the "divergentpositions" option. Until the pair's
@@ -1558,6 +1562,278 @@ void leaves_data_consolidate(Recorder **recorder_list, int list_size,
   free(leaves_count_name);
 }
 
+// Cube styles recorder
+//
+// Compares ways to play the doubling cube over games played without one (see
+// cube_replay.h). Each pair of styles plays every game from both seats, and
+// half the difference is one sample of what one wins from the other, without
+// the luck of the seats.
+
+enum { CUBE_STYLES_COLUMN_WIDTH = 18 };
+
+typedef struct CubeStylesTotals {
+  uint64_t num_games;
+  // By the pair of styles: the sums of the first one's points a game and of
+  // their squares. Only pairs whose first style comes first in the list.
+  double points[CUBE_STYLE_LIST_CAPACITY][CUBE_STYLE_LIST_CAPACITY];
+  double squared_points[CUBE_STYLE_LIST_CAPACITY][CUBE_STYLE_LIST_CAPACITY];
+  // By style, the sums of what is expected when it plays itself, over both
+  // players.
+  double num_doubles[CUBE_STYLE_LIST_CAPACITY];
+  double num_accepted[CUBE_STYLE_LIST_CAPACITY];
+  double declined[CUBE_STYLE_LIST_CAPACITY];
+  double stakes[CUBE_STYLE_LIST_CAPACITY][CUBE_REPLAY_NUM_STAKES];
+} CubeStylesTotals;
+
+typedef struct CubeStylesData {
+  CubeStylesTotals totals;
+  cpthread_mutex_t mutex;
+} CubeStylesData;
+
+static void cube_styles_data_reset(Recorder *recorder) {
+  CubeStylesData *data = (CubeStylesData *)recorder->data;
+  memset(&data->totals, 0, sizeof(CubeStylesTotals));
+}
+
+static void cube_styles_data_create(Recorder *recorder) {
+  CubeStylesData *data = malloc_or_die(sizeof(CubeStylesData));
+  cpthread_mutex_init(&data->mutex);
+  recorder->data = data;
+  recorder->thread_shared_data = NULL;
+  cube_styles_data_reset(recorder);
+}
+
+static void cube_styles_data_destroy(Recorder *recorder) {
+  free(recorder->data);
+}
+
+static void cube_styles_data_add_game(Recorder *recorder,
+                                      const RecorderArgs *args) {
+  if (args->cube_game == NULL || args->cube_game->replay == NULL) {
+    return;
+  }
+  const CubeReplay *replay = args->cube_game->replay;
+  const int cube_limit = recorder->recorder_context->replay_cube_limit;
+  const int num_styles =
+      recorder->recorder_context->replay_cube_styles.num_styles;
+  const double p0_spread =
+      equity_to_double(player_get_score(game_get_player(args->game, 0)) -
+                       player_get_score(game_get_player(args->game, 1)));
+  CubeStylesData *data = (CubeStylesData *)recorder->data;
+  CubeStylesTotals *totals = &data->totals;
+  cpthread_mutex_lock(&data->mutex);
+  totals->num_games++;
+  for (int style_idx = 0; style_idx < num_styles; style_idx++) {
+    CubeReplayOutcome outcome;
+    cube_replay_get_outcome(replay, cube_limit, (int[2]){style_idx, style_idx},
+                            p0_spread, &outcome);
+    totals->num_doubles[style_idx] +=
+        outcome.num_doubles[0] + outcome.num_doubles[1];
+    totals->num_accepted[style_idx] +=
+        outcome.num_accepted[0] + outcome.num_accepted[1];
+    totals->declined[style_idx] += outcome.declined;
+    for (int stake_idx = 0; stake_idx < CUBE_REPLAY_NUM_STAKES; stake_idx++) {
+      totals->stakes[style_idx][stake_idx] += outcome.stakes[stake_idx];
+    }
+    for (int other_idx = style_idx + 1; other_idx < num_styles; other_idx++) {
+      CubeReplayOutcome other_outcome;
+      cube_replay_get_outcome(replay, cube_limit,
+                              (int[2]){style_idx, other_idx}, p0_spread,
+                              &outcome);
+      cube_replay_get_outcome(replay, cube_limit,
+                              (int[2]){other_idx, style_idx}, p0_spread,
+                              &other_outcome);
+      const double points = (outcome.p0_points - other_outcome.p0_points) / 2.0;
+      totals->points[style_idx][other_idx] += points;
+      totals->squared_points[style_idx][other_idx] += points * points;
+    }
+  }
+  cpthread_mutex_unlock(&data->mutex);
+}
+
+static void cube_styles_data_consolidate(Recorder **recorder_list,
+                                         const int list_size,
+                                         Recorder *primary_recorder) {
+  // The status of a run in progress may be asked for more than once.
+  cube_styles_data_reset(primary_recorder);
+  CubeStylesTotals *totals =
+      &((CubeStylesData *)primary_recorder->data)->totals;
+  for (int recorder_idx = 0; recorder_idx < list_size; recorder_idx++) {
+    CubeStylesData *data = (CubeStylesData *)recorder_list[recorder_idx]->data;
+    cpthread_mutex_lock(&data->mutex);
+    const CubeStylesTotals other = data->totals;
+    cpthread_mutex_unlock(&data->mutex);
+    totals->num_games += other.num_games;
+    for (int style_idx = 0; style_idx < CUBE_STYLE_LIST_CAPACITY; style_idx++) {
+      totals->num_doubles[style_idx] += other.num_doubles[style_idx];
+      totals->num_accepted[style_idx] += other.num_accepted[style_idx];
+      totals->declined[style_idx] += other.declined[style_idx];
+      for (int stake_idx = 0; stake_idx < CUBE_REPLAY_NUM_STAKES; stake_idx++) {
+        totals->stakes[style_idx][stake_idx] +=
+            other.stakes[style_idx][stake_idx];
+      }
+      for (int other_idx = 0; other_idx < CUBE_STYLE_LIST_CAPACITY;
+           other_idx++) {
+        totals->points[style_idx][other_idx] +=
+            other.points[style_idx][other_idx];
+        totals->squared_points[style_idx][other_idx] +=
+            other.squared_points[style_idx][other_idx];
+      }
+    }
+  }
+}
+
+// What the style at style_idx wins from the one at other_idx, a game.
+static double cube_styles_get_points(const CubeStylesTotals *totals,
+                                     const int style_idx, const int other_idx,
+                                     double *standard_error) {
+  const bool is_reversed = style_idx > other_idx;
+  const int first_idx = is_reversed ? other_idx : style_idx;
+  const int second_idx = is_reversed ? style_idx : other_idx;
+  const double num_games = (double)totals->num_games;
+  const double mean = totals->points[first_idx][second_idx] / num_games;
+  const double variance =
+      totals->squared_points[first_idx][second_idx] / num_games - mean * mean;
+  *standard_error = totals->num_games > 1
+                        ? sqrt(fmax(variance, 0.0) / (num_games - 1.0))
+                        : 0.0;
+  return is_reversed ? -mean : mean;
+}
+
+static void string_builder_add_cube_styles_cell(StringBuilder *sb,
+                                                const char *cell) {
+  string_builder_add_formatted_string(sb, "%-*s", CUBE_STYLES_COLUMN_WIDTH,
+                                      cell);
+}
+
+static void string_builder_add_cube_styles_table(
+    StringBuilder *sb, const CubeStylesTotals *totals,
+    char *const style_strs[CUBE_STYLE_LIST_CAPACITY], const int num_styles) {
+  string_builder_add_string(sb, "Points a game for the player on the left, "
+                                "and their standard error\n");
+  string_builder_add_cube_styles_cell(sb, "");
+  for (int style_idx = 0; style_idx < num_styles; style_idx++) {
+    string_builder_add_cube_styles_cell(sb, style_strs[style_idx]);
+  }
+  string_builder_add_string(sb, "\n");
+  for (int style_idx = 0; style_idx < num_styles; style_idx++) {
+    string_builder_add_cube_styles_cell(sb, style_strs[style_idx]);
+    for (int other_idx = 0; other_idx < num_styles; other_idx++) {
+      char *points_str = NULL;
+      if (style_idx == other_idx) {
+        points_str = string_duplicate("-");
+      } else {
+        double standard_error;
+        const double points = cube_styles_get_points(
+            totals, style_idx, other_idx, &standard_error);
+        points_str =
+            get_formatted_string("%+.4f (%.4f)", points, standard_error);
+      }
+      string_builder_add_cube_styles_cell(sb, points_str);
+      free(points_str);
+    }
+    string_builder_add_string(sb, "\n");
+  }
+}
+
+static void string_builder_add_cube_styles_alone(StringBuilder *sb,
+                                                 const CubeStylesTotals *totals,
+                                                 const char *style_str,
+                                                 const int style_idx) {
+  const double num_games = (double)totals->num_games;
+  const double num_doubles = totals->num_doubles[style_idx];
+  string_builder_add_cube_styles_cell(sb, style_str);
+  string_builder_add_formatted_string(
+      sb, "%.2f doubles a game, %.1f%% accepted. Final stakes:",
+      num_doubles / num_games,
+      num_doubles > 0.0 ? 100.0 * totals->num_accepted[style_idx] / num_doubles
+                        : 0.0);
+  for (int stake_idx = 0; stake_idx < CUBE_REPLAY_NUM_STAKES; stake_idx++) {
+    const double stakes = totals->stakes[style_idx][stake_idx];
+    if (stakes > 0.0) {
+      string_builder_add_formatted_string(sb, "  %d: %.2f%%", 1 << stake_idx,
+                                          100.0 * stakes / num_games);
+    }
+  }
+  string_builder_add_string(sb, "\n");
+}
+
+// For programs: a line for the run, with the limit and the games; one per pair
+// of styles, with the first one's points a game and their standard error; and
+// one per style playing itself, with its doubles a game, those accepted, the
+// games declined and the share of each final stake.
+static void string_builder_add_cube_styles_lines(
+    StringBuilder *sb, const CubeStylesTotals *totals,
+    char *const style_strs[CUBE_STYLE_LIST_CAPACITY], const int num_styles,
+    const int cube_limit) {
+  const double num_games = (double)totals->num_games;
+  string_builder_add_formatted_string(sb, "cubestyles %d %" PRIu64 "\n",
+                                      cube_limit, totals->num_games);
+  for (int style_idx = 0; style_idx < num_styles; style_idx++) {
+    for (int other_idx = style_idx + 1; other_idx < num_styles; other_idx++) {
+      double standard_error;
+      const double points =
+          cube_styles_get_points(totals, style_idx, other_idx, &standard_error);
+      string_builder_add_formatted_string(
+          sb, "cubepair %s %s %f %f\n", style_strs[style_idx],
+          style_strs[other_idx], points, standard_error);
+    }
+  }
+  for (int style_idx = 0; style_idx < num_styles; style_idx++) {
+    string_builder_add_formatted_string(
+        sb, "cubeself %s %f %f %f", style_strs[style_idx],
+        totals->num_doubles[style_idx] / num_games,
+        totals->num_accepted[style_idx] / num_games,
+        totals->declined[style_idx] / num_games);
+    for (int stake_idx = 0; (1 << stake_idx) <= cube_limit; stake_idx++) {
+      string_builder_add_formatted_string(
+          sb, " %f", totals->stakes[style_idx][stake_idx] / num_games);
+    }
+    string_builder_add_string(sb, "\n");
+  }
+}
+
+static char *cube_styles_data_str(Recorder *recorder,
+                                  const RecorderArgs *args) {
+  const CubeStylesTotals *totals = &((CubeStylesData *)recorder->data)->totals;
+  if (totals->num_games == 0) {
+    return NULL;
+  }
+  const RecorderContext *recorder_context = recorder->recorder_context;
+  const CubeStyleList *style_list = &recorder_context->replay_cube_styles;
+  char *style_strs[CUBE_STYLE_LIST_CAPACITY] = {NULL};
+  for (int style_idx = 0; style_idx < style_list->num_styles; style_idx++) {
+    StringBuilder *style_sb = string_builder_create();
+    string_builder_add_cube_style(style_sb, &style_list->styles[style_idx]);
+    style_strs[style_idx] = string_builder_dump_and_destroy(style_sb, NULL);
+  }
+  StringBuilder *sb = string_builder_create();
+  if (args->human_readable) {
+    string_builder_add_formatted_string(
+        sb, "\nDoubling cube players over %" PRIu64 " games, limit %d\n\n",
+        totals->num_games, recorder_context->replay_cube_limit);
+    if (style_list->num_styles > 1) {
+      string_builder_add_cube_styles_table(sb, totals, style_strs,
+                                           style_list->num_styles);
+      string_builder_add_string(sb, "\n");
+    }
+    string_builder_add_string(sb, "Each against itself\n");
+    for (int style_idx = 0; style_idx < style_list->num_styles; style_idx++) {
+      string_builder_add_cube_styles_alone(sb, totals, style_strs[style_idx],
+                                           style_idx);
+    }
+    string_builder_add_string(sb, "\n");
+  } else {
+    string_builder_add_cube_styles_lines(sb, totals, style_strs,
+                                         style_list->num_styles,
+                                         recorder_context->replay_cube_limit);
+  }
+  for (int style_idx = 0; style_idx < style_list->num_styles; style_idx++) {
+    free(style_strs[style_idx]);
+  }
+  return string_builder_dump_and_destroy(sb, NULL);
+}
+
 // Generic recorder and autoplay results functions
 
 Recorder *recorder_create(const Recorder *primary_recorder,
@@ -2407,6 +2683,11 @@ void autoplay_results_set_options_int(AutoplayResults *autoplay_results,
       positions_data_reset, positions_data_create, positions_data_destroy,
       positions_data_add_move, add_game_noop, positions_data_consolidate,
       get_str_noop, positions_data_json);
+  autoplay_results_set_recorder(
+      autoplay_results, options, primary, AUTOPLAY_RECORDER_TYPE_CUBE_STYLES,
+      cube_styles_data_reset, cube_styles_data_create, cube_styles_data_destroy,
+      add_move_noop, cube_styles_data_add_game, cube_styles_data_consolidate,
+      cube_styles_data_str, get_json_noop);
   autoplay_results->options = options;
 }
 
@@ -2438,6 +2719,9 @@ void autoplay_results_set_options_with_splitter(
     } else if (has_iprefix(option_str, "positions")) {
       options |= autoplay_results_build_option(AUTOPLAY_RECORDER_TYPE_POSITION);
       all_positions = true;
+    } else if (has_iprefix(option_str, "cubestyles")) {
+      options |=
+          autoplay_results_build_option(AUTOPLAY_RECORDER_TYPE_CUBE_STYLES);
     } else if (has_iprefix(option_str, "divergentpositions")) {
       // The positions recorder, keeping only each pair's first divergence.
       options |= autoplay_results_build_option(AUTOPLAY_RECORDER_TYPE_POSITION);
@@ -2492,6 +2776,8 @@ RecorderContext *create_recorder_context(void) {
   recorder_context->play_chooser_active[0] = false;
   recorder_context->play_chooser_active[1] = false;
   recorder_context->cube_limit = CUBE_LIMIT_OFF;
+  recorder_context->replay_cube_limit = CUBE_LIMIT_OFF;
+  recorder_context->replay_cube_styles = (CubeStyleList){.num_styles = 0};
   recorder_context->time_control_seconds[0] = 0.0;
   recorder_context->time_control_seconds[1] = 0.0;
   recorder_context->overtime_penalty_points = 10;
@@ -2833,6 +3119,14 @@ void autoplay_results_set_players_data(AutoplayResults *autoplay_results,
 void autoplay_results_set_cube_limit(AutoplayResults *autoplay_results,
                                      int cube_limit) {
   autoplay_results->recorder_context->cube_limit = cube_limit;
+}
+
+void autoplay_results_set_replay_cube(AutoplayResults *autoplay_results,
+                                      const int cube_limit,
+                                      const CubeStyleList *style_list) {
+  RecorderContext *recorder_context = autoplay_results->recorder_context;
+  recorder_context->replay_cube_limit = cube_limit;
+  recorder_context->replay_cube_styles = *style_list;
 }
 
 void autoplay_results_set_play_chooser_config(

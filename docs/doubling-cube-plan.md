@@ -4,7 +4,7 @@ An optional way to play: games with a backgammon doubling cube, scored as plus
 or minus the cube's value. Players will know something of how good their
 opponent is, will bluff, and will expect to be bluffed.
 
-Steps 1 and 2 below are done, and so is rack inference from step 5. Nothing else is
+Steps 1 to 3 below are done, and so is rack inference from step 5. Nothing else is
 built.
 
 ## Rules
@@ -62,9 +62,9 @@ can decide whether to accept it.
 
 1. **Rules and records.** Done; see below.
 2. **A basic computer player.** Done; see below.
-3. **Testing.** Replay different cube strategies over the same recorded games:
-   most cube decisions don't change the moves, so this compares strategies with
-   far fewer games than playing each match out.
+3. **Testing.** Done; see below. Different cube strategies are replayed over the same
+   games: the cube doesn't change the moves, so this compares strategies with
+   fewer games than playing each match out.
 4. **MAGPIEdx.** The cube, the accept-or-decline prompt, the clocks, hiding the
    doubler's rack, and a review of cube mistakes in points.
 5. **Bluffing.** Rack inference learns from doubles, and from turns where the
@@ -131,6 +131,40 @@ What it doesn't do:
   inference now does, but only to choose plays.
 - Take the stake or the cube into account when it chooses plays.
 - Weigh the limit: near it, a double gives up less than the strategy thinks.
+
+## Step 3
+
+- `src/ent/cube_style.{h,c}`: how a computer player plays the cube, as a function
+  from the chances of winning to how often it doubles or accepts. `mixed` is the
+  strategy of step 2, and `never` is that one without doubles. A pair of
+  percentages, such as `70/78`, doubles from the first and declines above the second.
+- `src/ent/cube_replay.{h,c}`: the turns of one game, and what two styles would have
+  made of it. Decisions aren't drawn. Every way the cube can go is followed and
+  weighed by how often it happens.
+- `autoplay cubestyles <games>`: plays games without a cube, and compares the players
+  of `-cubestyles` over them. Each pair plays each game from both seats.
+- With players who leave nothing to chance, `autoplay games` with a cube gives the
+  same points and doubles, which the test `cubereplay` checks.
+
+Over 100,000 games of static CSW24 players, in points a game for the player on the
+left, with the standard error:
+
+| | `never` | `85/62` | `54/90` | `70/78` |
+| --- | --- | --- | --- | --- |
+| `mixed` | +0.240 (0.001) | +0.118 (0.002) | +0.212 (0.006) | +0.025 (0.002) |
+
+That took a minute on an M2. The first two agree with the experiment's +0.240 and
++0.114. In three comparisons, `autoplay games` in mirrored pairs would have needed
+2.4 to 4 times as many games for the same standard error. Most of what is left is the
+luck of the tiles.
+
+What it doesn't do:
+
+- Tell which strategy is hardest to beat. `70/78` loses little to `mixed`, but an
+  opponent who has worked it out can read its doubles.
+- Count what the cube does to the plays, once inference (`-icube`) or step 7 lets it.
+- Solve the endgame to decide with the bag empty, as a player who solves them does.
+- Replay games from GCG files.
 
 ## Rack inference
 

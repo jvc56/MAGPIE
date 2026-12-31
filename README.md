@@ -659,6 +659,23 @@ tiles left and the best static play, also for a player who simulates to choose
 plays. Only with the bag empty does a player who solves endgames solve this one
 to decide.
 
+Two percentages make a simpler player: `-cubeplayer2 70/78` doubles from a 70%
+chance of winning, and declines when the doubler's is above 78%.
+
+To compare ways to play the cube, `autoplay cubestyles` takes fewer games than
+playing matches, and compares up to 8 players at once. It plays the games without
+a cube, and works out from the turns what each player of `-cubestyles` would win
+from each other:
+
+```
+magpie> autoplay cubestyles 10000 -cube 64 -cubestyles mixed,never,70/78
+```
+
+It gives the points a game of each against each, and the doubles and final stakes of
+each against itself. It leaves nothing to the luck of a player's decisions or of
+who goes first. It assumes that the cube doesn't change the plays, and that with
+the bag empty the players judge the result by the best static plays.
+
 A double also says something of the doubler's rack. `-icube 0.5` makes softmax
 inferences use what the opponent did with the cube, trusting MAGPIE's strategy to
 that degree; it is off by default. See

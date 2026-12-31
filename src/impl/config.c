@@ -40,6 +40,7 @@
 #include "../ent/client_state.h"
 #include "../ent/conversion_results.h"
 #include "../ent/cube.h"
+#include "../ent/cube_style.h"
 #include "../ent/data_filepaths.h"
 #include "../ent/endgame_results.h"
 #include "../ent/equity.h"
@@ -402,7 +403,9 @@ struct Config {
   // The doubling cube's limit in new games (see cube.h), and how each computer
   // player plays it.
   int cube_limit;
-  cube_style_t cube_styles[2];
+  CubeStyle cube_styles[2];
+  // The cube players autoplay's cubestyles recorder compares.
+  CubeStyleList compared_cube_styles;
   gcg_scores_t gcg_scores;
   int num_plays;
   int max_num_display_plays;
@@ -2403,15 +2406,27 @@ static void add_cube_player_help_arg(arg_token_t arg_token, const char **usages,
             "cubeplayer options say how each player plays the cube.";
     return;
   }
-  usages[0] = "<mixed_or_never>";
+  if (arg_token == ARG_TOKEN_CUBE_STYLES) {
+    usages[0] = "<player>,<player>,...";
+    examples[0] = CUBE_STYLE_MIXED_STRING "," CUBE_STYLE_NEVER_DOUBLES_STRING;
+    examples[1] = CUBE_STYLE_MIXED_STRING ",70/78,85/62";
+    *text = "Specifies the doubling cube players that autoplay's cubestyles "
+            "recorder compares. There may be up to 8, each as for the "
+            "cubeplayer option.";
+    return;
+  }
+  usages[0] = "<mixed_never_or_percentages>";
   examples[0] = CUBE_STYLE_MIXED_STRING;
   examples[1] = CUBE_STYLE_NEVER_DOUBLES_STRING;
+  examples[2] = "70/78";
   *text = "Specifies how computer players play the doubling cube. autoplay and "
           "choosecube use it. cubeplayer sets both players, and cubeplayer1 "
           "and cubeplayer2 set one. " CUBE_STYLE_MIXED_STRING
           ", the default, doubles and accepts partly by chance, so that "
           "neither gives its rack away. " CUBE_STYLE_NEVER_DOUBLES_STRING
-          " accepts in the same way, but never doubles.";
+          " accepts in the same way, but never doubles. Two percentages, such "
+          "as 70/78, double from the first chance of winning and decline when "
+          "the doubler's is above the second.";
 }
 
 // The help of the opening book options: autoplay's -book, and -obook (see
@@ -3355,6 +3370,7 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_CUBE_PLAYER:
     case ARG_TOKEN_P1_CUBE_PLAYER:
     case ARG_TOKEN_P2_CUBE_PLAYER:
+    case ARG_TOKEN_CUBE_STYLES:
       add_cube_player_help_arg(arg_token, usages, examples, &text);
       break;
     case ARG_TOKEN_CHALLENGE_DECIDE:
@@ -3386,7 +3402,10 @@ static void help_entry_fill(const Config *config, int token,
              "positions recorder keeps every position played; "
              "divergentpositions, with game pairs, keeps only each pair's "
              "first divergence: both games' positions at the first turn the "
-             "two games play different moves.";
+             "two games play different moves. The cubestyles recorder plays "
+             "games without the doubling cube, and works out what each player "
+             "of the cubestyles option would win from each other over them "
+             "with a cube of the cube option's limit.";
       break;
     case ARG_TOKEN_CONTRIBUTE:
       text = contribute_help(usages, examples);
@@ -7617,6 +7636,8 @@ void config_fill_autoplay_args(const Config *config,
                                   : CUBE_LIMIT_OFF;
   autoplay_args->cube_styles[0] = config->cube_styles[0];
   autoplay_args->cube_styles[1] = config->cube_styles[1];
+  autoplay_args->replay_cube_limit = CUBE_LIMIT_OFF;
+  autoplay_args->replay_cube_styles = config->compared_cube_styles;
   autoplay_args->use_book[0] = config->p1_use_book;
   autoplay_args->use_book[1] = config->p2_use_book;
   autoplay_args->opening_book = config->opening_book;
@@ -7809,6 +7830,13 @@ void config_autoplay(const Config *config, AutoplayResults *autoplay_results,
       config, &args, autoplay_type, num_games_or_min_rack_targets,
       games_before_force_draw_start, forced_racks, num_forced_racks);
   args.pat_gen_output_name = pat_gen_output_name;
+  if ((autoplay_results_get_options(autoplay_results) &
+       autoplay_results_build_option(AUTOPLAY_RECORDER_TYPE_CUBE_STYLES)) !=
+      0) {
+    // That recorder has the cube, and the games are played without it.
+    args.replay_cube_limit = args.cube_limit;
+    args.cube_limit = CUBE_LIMIT_OFF;
+  }
   // Static players' games are over too soon to be worth recording unasked,
   // even on one thread.
   const bool any_player_searches =
@@ -18191,16 +18219,9 @@ static void config_load_cube_style(Config *config, const arg_token_t arg_token,
   if (style_str == NULL) {
     return;
   }
-  cube_style_t style = CUBE_STYLE_MIXED;
-  if (has_iprefix(style_str, CUBE_STYLE_NEVER_DOUBLES_STRING)) {
-    style = CUBE_STYLE_NEVER_DOUBLES;
-  } else if (!has_iprefix(style_str, CUBE_STYLE_MIXED_STRING)) {
-    error_stack_push(
-        error_stack, ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_CUBE_PLAYER,
-        get_formatted_string("unrecognized cube player '%s'; it must be "
-                             "'" CUBE_STYLE_MIXED_STRING
-                             "' or '" CUBE_STYLE_NEVER_DOUBLES_STRING "'",
-                             style_str));
+  CubeStyle style = {.type = CUBE_STYLE_MIXED};
+  cube_style_load(style_str, &style, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
     return;
   }
   for (int player_index = first_player_index; player_index <= last_player_index;
@@ -18215,6 +18236,12 @@ static void config_load_cube_styles(Config *config, ErrorStack *error_stack) {
   config_load_cube_style(config, ARG_TOKEN_CUBE_PLAYER, 0, 1, error_stack);
   config_load_cube_style(config, ARG_TOKEN_P1_CUBE_PLAYER, 0, 0, error_stack);
   config_load_cube_style(config, ARG_TOKEN_P2_CUBE_PLAYER, 1, 1, error_stack);
+  const char *compared_styles_str =
+      config_get_parg_value(config, ARG_TOKEN_CUBE_STYLES, 0);
+  if (compared_styles_str != NULL) {
+    cube_style_list_load(compared_styles_str, &config->compared_cube_styles,
+                         error_stack);
+  }
 }
 
 // How far inferences trust the opponent's use of the cube: -icube sets the
@@ -20980,6 +21007,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_CUBE_PLAYER, "cubeplayer", 1, 1);
   arg(ARG_TOKEN_P1_CUBE_PLAYER, "cubeplayer1", 1, 1);
   arg(ARG_TOKEN_P2_CUBE_PLAYER, "cubeplayer2", 1, 1);
+  arg(ARG_TOKEN_CUBE_STYLES, "cubestyles", 1, 1);
   arg(ARG_TOKEN_GCG_SCORES, "gcgscores", 1, 1);
   arg(ARG_TOKEN_BOARD_LAYOUT, "bdn", 1, 1);
   arg(ARG_TOKEN_GAME_VARIANT, "var", 1, 1);
@@ -21254,8 +21282,12 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->bingo_bonus = DEFAULT_BINGO_BONUS;
   config->challenge_bonus = DEFAULT_CHALLENGE_BONUS;
   config->cube_limit = CUBE_LIMIT_OFF;
-  config->cube_styles[0] = CUBE_STYLE_MIXED;
-  config->cube_styles[1] = CUBE_STYLE_MIXED;
+  config->cube_styles[0] = (CubeStyle){.type = CUBE_STYLE_MIXED};
+  config->cube_styles[1] = (CubeStyle){.type = CUBE_STYLE_MIXED};
+  config->compared_cube_styles =
+      (CubeStyleList){.styles = {{.type = CUBE_STYLE_MIXED},
+                                 {.type = CUBE_STYLE_NEVER_DOUBLES}},
+                      .num_styles = 2};
   config->gcg_scores = GCG_SCORES_RECORDED;
   config->num_plays = CONFIG_DEFAULT_NUM_PLAYS;
   config->max_num_display_plays = 15;
@@ -21548,11 +21580,6 @@ void config_destroy(Config *config) {
   free(config);
 }
 
-static const char *get_cube_style_string(const cube_style_t style) {
-  return style == CUBE_STYLE_MIXED ? CUBE_STYLE_MIXED_STRING
-                                   : CUBE_STYLE_NEVER_DOUBLES_STRING;
-}
-
 void config_add_string_setting_to_string_builder(const Config *config,
                                                  StringBuilder *sb,
                                                  arg_token_t arg_token,
@@ -21561,6 +21588,17 @@ void config_add_string_setting_to_string_builder(const Config *config,
     string_builder_add_formatted_string(sb, " -%s %s",
                                         config->pargs[arg_token]->name, value);
   }
+}
+
+static void config_add_cube_style_setting(const Config *config,
+                                          StringBuilder *sb,
+                                          const arg_token_t arg_token,
+                                          const CubeStyle *style) {
+  StringBuilder *style_sb = string_builder_create();
+  string_builder_add_cube_style(style_sb, style);
+  config_add_string_setting_to_string_builder(config, sb, arg_token,
+                                              string_builder_peek(style_sb));
+  string_builder_destroy(style_sb);
 }
 
 void config_add_int_setting_to_string_builder(const Config *config,
@@ -21926,20 +21964,29 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
       break;
     case ARG_TOKEN_CUBE_PLAYER:
       // One word for both, or none where they differ.
-      if (config->cube_styles[0] == config->cube_styles[1]) {
-        config_add_string_setting_to_string_builder(
-            config, sb, arg_token,
-            get_cube_style_string(config->cube_styles[0]));
+      if (cube_styles_are_equal(&config->cube_styles[0],
+                                &config->cube_styles[1])) {
+        config_add_cube_style_setting(config, sb, arg_token,
+                                      &config->cube_styles[0]);
       }
       break;
     case ARG_TOKEN_P1_CUBE_PLAYER:
-      config_add_string_setting_to_string_builder(
-          config, sb, arg_token, get_cube_style_string(config->cube_styles[0]));
+      config_add_cube_style_setting(config, sb, arg_token,
+                                    &config->cube_styles[0]);
       break;
     case ARG_TOKEN_P2_CUBE_PLAYER:
-      config_add_string_setting_to_string_builder(
-          config, sb, arg_token, get_cube_style_string(config->cube_styles[1]));
+      config_add_cube_style_setting(config, sb, arg_token,
+                                    &config->cube_styles[1]);
       break;
+    case ARG_TOKEN_CUBE_STYLES: {
+      StringBuilder *styles_sb = string_builder_create();
+      string_builder_add_cube_style_list(styles_sb,
+                                         &config->compared_cube_styles);
+      config_add_string_setting_to_string_builder(
+          config, sb, arg_token, string_builder_peek(styles_sb));
+      string_builder_destroy(styles_sb);
+      break;
+    }
     case ARG_TOKEN_GCG_SCORES:
       config_add_string_setting_to_string_builder(
           config, sb, arg_token,

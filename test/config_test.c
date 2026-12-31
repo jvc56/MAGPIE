@@ -4221,6 +4221,31 @@ static void test_config_inference_temperature(void) {
   config_destroy(config);
 }
 
+static void test_config_cube_styles(void) {
+  Config *config = config_create_default_test();
+  StringBuilder *settings = string_builder_create();
+  config_add_settings_to_string_builder(config, settings);
+  assert(
+      has_substring(string_builder_peek(settings), "-cubestyles mixed,never"));
+  load_and_exec_config_or_die(
+      config, "set -cubeplayer 70/78 -cubeplayer2 never -cubestyles 85/62,n");
+  string_builder_clear(settings);
+  config_add_settings_to_string_builder(config, settings);
+  Config *restored = config_create_default_test();
+  load_and_exec_config_or_die(restored, string_builder_peek(settings));
+  StringBuilder *restored_settings = string_builder_create();
+  config_add_settings_to_string_builder(restored, restored_settings);
+  const char *restored_str = string_builder_peek(restored_settings);
+  assert(has_substring(restored_str, "-cubeplayer1 70/78"));
+  assert(has_substring(restored_str, "-cubeplayer2 never"));
+  assert(has_substring(restored_str, "-cubestyles 85/62,never"));
+  assert_strings_equal(restored_str, string_builder_peek(settings));
+  string_builder_destroy(restored_settings);
+  string_builder_destroy(settings);
+  config_destroy(restored);
+  config_destroy(config);
+}
+
 static void test_config_inference_cube_trust(void) {
   Config *config = config_create_default_test();
   assert(config_get_inference_cube_trust(config) == 0.0);
@@ -4265,6 +4290,7 @@ static void test_config_data_fetch_arguments(void) {
 void test_config(void) {
   test_config_data_fetch_arguments();
   test_config_inference_temperature();
+  test_config_cube_styles();
   test_config_inference_cube_trust();
   test_game_display();
   test_narrow_glyphs();
