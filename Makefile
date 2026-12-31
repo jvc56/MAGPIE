@@ -260,17 +260,41 @@ align_ldflags := $(align_cflags)
 endif
 endif
 
+# The optimized builds for everyday work link with clang's ThinLTO where they
+# can. Full LTO optimizes the program as one piece, on one core, at every link.
+# ThinLTO optimizes the files on every core and keeps the results in a cache,
+# so a link after an edit redoes only the files the edit reaches. The cache
+# goes by content, so every board and rack size shares it. The code is as fast
+# on an Apple M4, and on Linux within 1.5% on x86-64 and arm64.
+#
+# make release, and portable_release, which ships, keep full LTO. So does GCC,
+# which has no ThinLTO, and clang with a linker that takes none of the ways to
+# name the cache: ld64's, lld's, and that of the LTO plugin of GNU ld and gold.
+# make clean empties the cache, and the linkers drop what goes unused.
+everyday_lto := -flto
+ifneq ($(filter no_pgo_release test_no_pgo_release bai_stats test_bai_stats,$(BUILD)),)
+ifneq ($(findstring clang,$(CC_VERSION_TEXT)),)
+ifndef WINDOWS
+THINLTO_CACHE := $(OBJ_ROOT)/thinlto-cache
+thinlto_cache_ldflag := $(shell mkdir -p $(THINLTO_CACHE); for flag in -Wl,-cache_path_lto,$(THINLTO_CACHE) -Wl,--thinlto-cache-dir=$(THINLTO_CACHE) -Wl,-plugin-opt=cache-dir=$(THINLTO_CACHE); do if printf 'int main(void) { return 0; }\n' | $(CC) -x c - -flto=thin $$flag -o /dev/null >/dev/null 2>&1; then echo $$flag; break; fi; done)
+ifneq ($(thinlto_cache_ldflag),)
+everyday_lto := -flto=thin
+endif
+endif
+endif
+endif
+
 # The optimized builds carry debug information, so a profile of the binary
 # that runs attributes its time to source lines and to the functions inlined
 # there. It costs build time, not run time: it changes the code only a little
 # (clang's registers and instruction order in a few functions, GCC 13's LTO
 # partitioning) and not its speed. DWARF 4, since the binutils of older Linux
 # distributions, which perf reads source lines through, cannot read DWARF 5.
-cflags.no_pgo_release := -O3 -flto -march=native -DNDEBUG -Wall -Wno-trigraphs -gdwarf-4 $(align_cflags)
+cflags.no_pgo_release := -O3 $(everyday_lto) -march=native -DNDEBUG -Wall -Wno-trigraphs -gdwarf-4 $(align_cflags)
 cflags.portable_release := -O3 -flto -march=$(PORTABLE_MARCH) -DNDEBUG -Wall -Wno-trigraphs $(align_cflags)
 cflags.test_portable_release := -O3 -flto -march=$(PORTABLE_MARCH) -Wall -Wno-trigraphs $(align_cflags)
 # Test-specific flags: like no_pgo_release but without DNDEBUG (asserts always enabled in tests)
-cflags.test_no_pgo_release := -O3 -flto -march=native -Wall -Wno-trigraphs -gdwarf-4 $(align_cflags)
+cflags.test_no_pgo_release := -O3 $(everyday_lto) -march=native -Wall -Wno-trigraphs -gdwarf-4 $(align_cflags)
 # no_pgo_release plus BAI scheduling instrumentation (src/ent/bai_sched_stats.h),
 # read by the on-demand baisched test. Production builds compile it out.
 cflags.bai_stats := $(cflags.no_pgo_release) -DBAI_SCHED_STATS
@@ -308,9 +332,9 @@ ldflags.thread := -pthread -fsanitize=thread
 ldflags.vlg := -pthread
 # GCC compiles an LTO build's code at the link, so the link takes the debug
 # flag too.
-ldflags.no_pgo_release := -pthread -flto -gdwarf-4 $(align_ldflags)
+ldflags.no_pgo_release := -pthread $(everyday_lto) $(thinlto_cache_ldflag) -gdwarf-4 $(align_ldflags)
 ldflags.portable_release := -pthread -flto $(align_ldflags)
-ldflags.bai_stats := -pthread -flto -gdwarf-4 $(align_ldflags)
+ldflags.bai_stats := -pthread $(everyday_lto) $(thinlto_cache_ldflag) -gdwarf-4 $(align_ldflags)
 ldflags.pgo_generate := -pthread -flto -gdwarf-4 -fprofile-instr-generate $(PGO_LDFLAGS) $(align_ldflags)
 ldflags.pgo_use := -pthread -flto -gdwarf-4 -fprofile-instr-use=$(PGO_PROFILE) $(PGO_LDFLAGS) $(align_ldflags)
 ldflags.cov := -pthread
@@ -359,14 +383,15 @@ LDLIBS   := -lm
 # On macOS the debug information stays in the object files, which the
 # executable points to. Clang's LTO link compiles its code into a temporary
 # object and deletes it afterwards, and the debug information of that code with
-# it, so keep that object beside the build's others, one per linked file. GCC
-# runs its own LTO, and its link driver misreads the option.
+# it, so keep that object beside the build's others, one per linked file, or
+# with ThinLTO a folder of them. GCC runs its own LTO, and its link driver
+# misreads the option.
 ifndef WINDOWS
 ifeq ($(shell uname -s),Darwin)
-ifneq ($(filter -flto,${ldflags.${BUILD}}),)
+ifneq ($(filter -flto -flto=thin,${ldflags.${BUILD}}),)
 ifneq ($(filter -gdwarf-4,${ldflags.${BUILD}}),)
 ifneq ($(findstring clang,$(CC_VERSION_TEXT)),)
-LDFLAGS += -Wl,-object_path_lto,$(OBJ_DIR)/$(@F).lto.o
+LDFLAGS += -Wl,-object_path_lto,$(OBJ_DIR)/$(@F)$(if $(filter -flto=thin,$(everyday_lto)),.thinlto,.lto.o)
 endif
 endif
 endif

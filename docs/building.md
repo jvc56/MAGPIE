@@ -31,6 +31,11 @@ make magpie BUILD=no_pgo_release
 Both use `-march=native`, so the binary is fast on the machine that built it
 and may not run on an older one.
 
+With Clang, `no_pgo_release` links with ThinLTO, which uses every core and
+keeps its results in `obj/thinlto-cache`. A link after an edit then takes a few
+seconds, and switching back to a board or rack size built before takes less
+than one. GCC links the whole program again each time.
+
 ## Focused profile-guided builds
 
 Focused targets are available when the resulting binary will spend most of a
