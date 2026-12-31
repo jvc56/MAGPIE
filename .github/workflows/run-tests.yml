@@ -643,8 +643,19 @@ jobs:
           make magpie_test BUILD=sanitize BOARD_DIM=21
           ./bin/magpie_test
 
-  unit-tests-rack8:
+  # RACK_SIZE is a compile-time parameter that CI otherwise never varies. 8 is
+  # the largest supported value, and 6 the largest below the default; 2-5 build
+  # too but are left to local runs (make magpie_test RACK_SIZE=n &&
+  # ./bin/magpie_test) to keep CI cheap. The no-argument test run is the reduced
+  # rack-size-generic set.
+  unit-tests-rack-size:
+    name: unit-tests-rack-size (${{ matrix.rack_size }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        rack_size: [6, 8]
     steps:
       - uses: actions/checkout@v3
 
@@ -667,19 +678,15 @@ jobs:
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
         run: ./download_data.sh && ./convert_lexica.sh
 
-      # RACK_SIZE is a compile-time parameter that CI otherwise never varies.
-      # 8 is the largest supported value; 2-6 build too but are left to local
-      # runs (make magpie_test RACK_SIZE=n && ./bin/magpie_test) to keep CI
-      # cheap. The no-argument test run is the reduced rack-size-generic set.
-      - name: Build and run RACK_SIZE=8 no-PGO release tests
+      - name: Build and run no-PGO release tests
         run: |
-          make magpie_test BUILD=no_pgo_release RACK_SIZE=8
+          make magpie_test BUILD=no_pgo_release RACK_SIZE=${{ matrix.rack_size }}
           ./bin/magpie_test
 
-      - name: Build and run RACK_SIZE=8 sanitizer tests
+      - name: Build and run sanitizer tests
         run: |
           make clean
-          make magpie_test BUILD=sanitize RACK_SIZE=8
+          make magpie_test BUILD=sanitize RACK_SIZE=${{ matrix.rack_size }}
           ./bin/magpie_test
 
   # The tests that are about the big build itself, in one short job. The rest of
@@ -776,7 +783,7 @@ jobs:
       - unit-tests-no-pgo-release
       - unit-tests-dev
       - unit-tests-super
-      - unit-tests-rack8
+      - unit-tests-rack-size
       - unit-tests-big
       - wasm-tests
     runs-on: ubuntu-latest
@@ -797,7 +804,7 @@ jobs:
           echo "| unit-tests-no-pgo-release | \`${{ needs.unit-tests-no-pgo-release.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| unit-tests-dev | \`${{ needs.unit-tests-dev.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| unit-tests-super | \`${{ needs.unit-tests-super.result }}\` |" >> $GITHUB_STEP_SUMMARY
-          echo "| unit-tests-rack8 | \`${{ needs.unit-tests-rack8.result }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| unit-tests-rack-size | \`${{ needs.unit-tests-rack-size.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| unit-tests-big | \`${{ needs.unit-tests-big.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| wasm-tests | \`${{ needs.wasm-tests.result }}\` |" >> $GITHUB_STEP_SUMMARY
 
@@ -813,7 +820,7 @@ jobs:
           needs.unit-tests-no-pgo-release.result != 'success' ||
           needs.unit-tests-dev.result != 'success' ||
           needs.unit-tests-super.result != 'success' ||
-          needs.unit-tests-rack8.result != 'success' ||
+          needs.unit-tests-rack-size.result != 'success' ||
           needs.unit-tests-big.result != 'success' ||
           needs.wasm-tests.result != 'success'
         run: exit 1
