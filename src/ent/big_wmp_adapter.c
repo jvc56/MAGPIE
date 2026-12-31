@@ -5,7 +5,6 @@
 #include "../util/string_util.h"
 #include "big_wmp.h"
 #include "data_filepaths.h"
-#include "wmp.h"
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
