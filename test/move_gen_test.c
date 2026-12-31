@@ -26,6 +26,7 @@
 #include "../src/impl/gameplay.h"
 #include "../src/impl/move_gen.h"
 #include "../src/impl/move_gen_base.h"
+#include "../src/impl/movegen_if_only.h"
 #include "../src/impl/movegen_wordsmog.h"
 #include "../src/impl/wmp_move_gen.h"
 #include "../src/util/io_util.h"
@@ -1609,10 +1610,11 @@ void movegen_one_tile_wmp(void) {
 
 // Zeroes a generator that move generation may have used, which can own the
 // words of its blank word cache and, in a big build, what WordSmog's blanks can
-// stand for.
+// stand for and the game that If Only's swaps are made in.
 static void clear_movegen(MoveGen *gen) {
   wmp_blank_word_cache_destroy(&gen->blank_word_cache);
   wordsmog_gen_destroy(gen);
+  if_only_gen_destroy(gen);
   memset(gen, 0, sizeof(*gen));
 }
 
