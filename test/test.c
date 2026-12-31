@@ -17,6 +17,7 @@
 #include "benchmark_endgame_test.h"
 #include "benchmark_peg_test.h"
 #include "best_small_test.h"
+#include "big_build_test.h"
 #include "big_wmp_test.h"
 #include "bingo_odds_test.h"
 #include "bit_rack_test.h"
@@ -135,6 +136,7 @@
 #include "word_map_embedding_test.h"
 #include "word_prune_test.h"
 #include "word_test.h"
+#include "wordmap_movegen_test.h"
 #include "xs_test.h"
 #include "zobrist_test.h"
 #include <stdbool.h>
@@ -242,6 +244,8 @@ static TestEntry test_table[] = {
     {"cd", test_create_data},
     {"wmp", test_wmp},
     {"bigwmp", test_big_wmp},
+    {"bigbuild", test_big_build},
+    {"wordmapmovegen", test_wordmap_movegen},
     {"wmpmaker", test_wmp_maker},
     {"wmg", test_wmp_move_gen},
     {"winpct", test_win_pct},
@@ -434,6 +438,8 @@ void run_test(const char *subtest) {
 void run_all_super(void) {
   test_bit_rack();
   test_big_wmp();
+  test_big_build();
+  test_wordmap_movegen();
   test_board_layout_super();
   test_pat_rollout_default_classes();
   test_browser_game();

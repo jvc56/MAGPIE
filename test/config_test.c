@@ -8,6 +8,7 @@
 #include "../src/def/players_data_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/def/thread_control_defs.h"
+#include "../src/def/wmp_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/board.h"
 #include "../src/ent/endgame_results.h"
@@ -3169,7 +3170,8 @@ static void test_config_auto_tables_from_build_to_eviction(void) {
   copy_test_file("testdata/lexica/CSW21_ab.kwg", kwg);
   copy_test_file("testdata/lexica/CSW21_ab.klv2", klv);
   // A table an earlier run built, which this one does not use.
-  char *old_table = get_formatted_string("%s/CSW21_old.wmp", lexica);
+  char *old_table =
+      get_formatted_string("%s/CSW21_old" WORDMAP_EXTENSION, lexica);
   copy_test_file("testdata/lexica/CSW21_ab.klv2", old_table);
   char *manifest_path = get_formatted_string("%s/auto_tables.txt", dir);
   contribute_tables_record_built(manifest_path, "wmp", "CSW21_old", old_table);
@@ -3193,7 +3195,8 @@ static void test_config_auto_tables_from_build_to_eviction(void) {
     // Over the cap: the unused table goes, and those in use stay.
     assert(strstr(output, "to keep them within their disk cap"));
     assert(!cfile_access(old_table, CFILE_ACCESS_EXISTS));
-    char *wmp = get_formatted_string("%s/%s.wmp", lexica, lexicon);
+    char *wmp =
+        get_formatted_string("%s/%s" WORDMAP_EXTENSION, lexica, lexicon);
     assert(cfile_access(wmp, CFILE_ACCESS_EXISTS));
 
     // A wordmap cut short is left out: said once, with no error, and not
@@ -3322,6 +3325,7 @@ static void test_config_builds_missing_tables_on_first_use(void) {
     assert(!cfile_access(contribute_manifest, CFILE_ACCESS_EXISTS));
     free(contribute_manifest);
 
+#ifndef MAGPIE_BIG
     // A lexicon with no wordmap support says why it has no wordmap instead
     // of naming a convert command that cannot build one.
     const char *unsupported = "CSW21_ab_superfirstuse";
@@ -3341,6 +3345,7 @@ static void test_config_builds_missing_tables_on_first_use(void) {
     free(unsupported_command);
     free(unsupported_klv);
     free(unsupported_kwg);
+#endif
   }
   free(command);
   config_destroy(config);

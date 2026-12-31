@@ -1,6 +1,8 @@
 #ifndef WMP_MOVEGEN_H
 #define WMP_MOVEGEN_H
 
+#include "big_blank_words.h" // IWYU pragma: export
+
 #include "../def/bit_rack_defs.h"
 #include "../def/kwg_defs.h"
 #include "../def/move_defs.h"
@@ -40,6 +42,7 @@ enum {
 // expanded blank words until the next position instead of copying them into
 // scratch for every anchor. An offset of zero means absent; stored offsets
 // are one-based so the first expansion can start at byte zero.
+#ifndef MAGPIE_BIG
 typedef struct WMPBlankWordCache {
   uint16_t offsets[1 << RACK_SIZE];
   uint16_t word_counts[1 << RACK_SIZE];
@@ -57,6 +60,11 @@ static inline void wmp_blank_word_cache_reset(WMPBlankWordCache *cache) {
   memset(cache->offsets, 0, sizeof(cache->offsets));
   cache->used_bytes = 0;
 }
+
+static inline void wmp_blank_word_cache_destroy(WMPBlankWordCache *cache) {
+  (void)cache;
+}
+#endif
 
 // Bounds the scores of an anchor's plays by the tiles they play. Every play of
 // the anchor with tiles whose scores, highest first, are t[0], t[1], ... has
@@ -763,7 +771,8 @@ wmp_move_gen_get_candidate_subracks(WMPMoveGen *wmp_move_gen, int first_idx,
     *filter_misses = 0;
     return candidates & leave_kept;
   }
-  const WMPForLength *wfl = &wmp_move_gen->wmp->wfls[wmp_move_gen->word_length];
+  const WMPForLength *wfl =
+      wmp_get_for_length(wmp_move_gen->wmp, wmp_move_gen->word_length);
   // A playthrough anchor's lookup decides alone, so every subrack kept is
   // looked up. On the lazy nonplaythrough path, only the unresolved ones are,
   // and a resolved one is a candidate when its entry is not NULL.
@@ -861,12 +870,19 @@ wmp_move_gen_get_subrack_words(WMPMoveGen *wmp_move_gen, int idx_for_size,
     // instead of copying the words into the buffer.
     wmp_move_gen->words = wmp_entry_get_blankless_words(
         subrack_info->wmp_entry,
-        &wmp_move_gen->wmp->wfls[wmp_move_gen->word_length],
+        wmp_get_for_length(wmp_move_gen->wmp, wmp_move_gen->word_length),
         wmp_move_gen->word_length, &wmp_move_gen->num_words);
     assert(wmp_move_gen->num_words > 0);
     return true;
   }
 
+#ifdef MAGPIE_BIG
+  wmp_move_gen->words = wmp_blank_word_cache_get_words(
+      blank_cache, wmp_move_gen->wmp, &subrack_info->subrack,
+      wmp_move_gen->word_length, is_playthrough ? -1 : subrack_idx,
+      &wmp_move_gen->num_words);
+  return wmp_move_gen->num_words > 0;
+#else
   if (!is_playthrough && blank_cache->offsets[subrack_idx] != 0) {
     wmp_move_gen->words =
         blank_cache->words + blank_cache->offsets[subrack_idx] - 1;
@@ -898,6 +914,7 @@ wmp_move_gen_get_subrack_words(WMPMoveGen *wmp_move_gen, int idx_for_size,
     blank_cache->used_bytes += result_bytes;
   }
   return true;
+#endif
 }
 
 static inline void wmp_move_gen_add_anchors(WMPMoveGen *wmp_move_gen, int row,

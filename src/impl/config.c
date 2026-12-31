@@ -127,6 +127,17 @@
 #include <string.h>
 #include <time.h>
 
+enum {
+#ifdef MAGPIE_BIG
+  // The bytes a wordmap takes for each word: 35 (CSW24) to 40 (OSPS49).
+  CONFIG_WORDMAP_BYTES_PER_WORD = 40,
+#else
+  // About 700: 640-700 for the English and German lexica, 420-520 for Catalan
+  // and French.
+  CONFIG_WORDMAP_BYTES_PER_WORD = 700,
+#endif
+};
+
 // The share of a sim's time limit that the steering of its inference may
 // take, when the limit counts the inference (-tliminfer), as autoplay's play
 // chooser gives it of a turn's budget.
@@ -11315,8 +11326,12 @@ char *get_default_klv_name(const char *lexicon_name) {
 
 // Whether a wordmap can be built for `lexicon`: not for the 21x21 board, not
 // for a lexicon made for it (_super), and not for Polish, as
-// convert_lexica.sh skips them; and returns why not, or NULL.
+// convert_lexica.sh skips them; and returns why not, or NULL. A big build's can
+// be built for any of them.
 static const char *config_wordmap_unsupported_reason(const char *lexicon) {
+#ifdef MAGPIE_BIG
+  (void)lexicon;
+#else
   // NOLINTNEXTLINE(misc-redundant-expression)
   if (BOARD_DIM != DEFAULT_BOARD_DIM || strstr(lexicon, "_super") != NULL) {
     return "wordmaps do not support this board size";
@@ -11324,6 +11339,7 @@ static const char *config_wordmap_unsupported_reason(const char *lexicon) {
   if (has_iprefix("OSPS", lexicon)) {
     return "wordmaps do not support this lexicon";
   }
+#endif
   return NULL;
 }
 
@@ -11500,9 +11516,7 @@ static int64_t config_lexicon_word_count(const Config *config,
 }
 
 // The bytes the wordmap named `name`, for `lexicon`, takes on disk: its
-// file's, or an estimate when it is not built yet. A wordmap runs to about 700
-// bytes a word (640-700 for the English and German lexica, 420-520 for Catalan
-// and French). -1 when it cannot be told.
+// file's, or an estimate when it is not built yet. -1 when it cannot be told.
 static int64_t config_table_bytes(const Config *config, const char *name,
                                   const char *lexicon) {
   const int64_t bytes =
@@ -11511,7 +11525,7 @@ static int64_t config_table_bytes(const Config *config, const char *name,
     return bytes;
   }
   const int64_t words = config_lexicon_word_count(config, lexicon);
-  return words < 0 ? -1 : words * 700;
+  return words < 0 ? -1 : words * CONFIG_WORDMAP_BYTES_PER_WORD;
 }
 
 // Whether the filesystem `built_path` is written to lacks room for a table of
@@ -17202,6 +17216,15 @@ bool config_contribute_execute(Config *task_config, const char *job_type,
 
 void impl_contribute(Config *config, const char *settings_path,
                      ErrorStack *error_stack) {
+#ifdef MAGPIE_BIG
+  // The server is told a build's board and rack sizes, which a big build can
+  // share with the normal one, and not that its wordmaps are of another kind.
+  error_stack_push(
+      error_stack, ERROR_STATUS_CONTRIBUTE_BIG_BUILD,
+      string_duplicate("contribute needs the normal build of MAGPIE, made "
+                       "without BIG=1"));
+  return;
+#endif
   // Every task is claimed and returned over HTTP. A build that cannot make a
   // request (wasm, or a host with no loadable libcurl) says so now: otherwise
   // the first claim spends its whole retry budget on what looks like a server
