@@ -40,6 +40,9 @@
 // carry-over weight has this fraction of the carried table's largest weight
 // added to it, so that the earlier turn alone rules no rack out.
 #define INFERENCE_CARRY_FLOOR_FRACTION 0.001
+// Of a KLV's values, one in this many goes into the name that a play has in
+// every process.
+#define INFERENCE_CARRY_KEY_LEAVE_STRIDE 997
 // The carry-over weight of a rack is a mean over the choices of its tiles,
 // which are counted in the bits of a 32-bit number, so a rack of this many
 // tiles or more gets no carry-over weight.

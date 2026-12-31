@@ -614,6 +614,8 @@ static void read_position(ArenaClient *client, const JsonValue *view,
                             1000;
   position->received_ns = received_ns;
   position->tiles_in_bag = json_get_int_or(view, "in_bag", 0);
+  position->notes =
+      json_get_string_or_null(json_object_get(view, "notes"), "text");
   position->can_move = has_action(view, "move");
   if (!arena_is_plain_name(position->game_id) || !position->rack) {
     push_malformed(error_stack, "game or rack");
@@ -728,7 +730,7 @@ double arena_client_get_reserve_seconds(const ArenaClient *client) {
 
 arena_answer_t arena_client_answer(ArenaClient *client, const char *action,
                                    const char *move, const char *thinking_json,
-                                   ErrorStack *error_stack) {
+                                   const char *notes, ErrorStack *error_stack) {
   char *path =
       get_formatted_string("/api/games/%s/actions", client->position.game_id);
   StringBuilder *body = string_builder_create();
@@ -742,6 +744,9 @@ arena_answer_t arena_client_answer(ArenaClient *client, const char *action,
   if (thinking_json) {
     json_write_raw_key(body, "thinking", &first);
     string_builder_add_string(body, thinking_json);
+  }
+  if (notes) {
+    json_write_string_field(body, "notes", notes, &first);
   }
   json_write_object_end(body);
   ChttpResponse response = {0};

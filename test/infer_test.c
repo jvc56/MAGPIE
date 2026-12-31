@@ -17,6 +17,8 @@
 #include "../src/ent/game_history.h"
 #include "../src/ent/inference_args.h"
 #include "../src/ent/inference_carry.h"
+#include "../src/ent/inference_carry_model.h"
+#include "../src/ent/inference_carry_slot.h"
 #include "../src/ent/inference_loss_model.h"
 #include "../src/ent/inference_results.h"
 #include "../src/ent/klv.h"
@@ -2395,6 +2397,259 @@ static void test_choose_keeps_carry_between_moves(void) {
   config_destroy(config);
 }
 
+// How much of one table's weight is elsewhere in the other, from 0 to 1, over
+// leaves drawn at random from the model's pool. Every leave has the same weight
+// in a table that is NULL.
+static double get_table_distance(const float *first, const float *second,
+                                 const InferenceCarryModel *model,
+                                 const KLV *klv) {
+  enum { NUM_DRAWS = 20000 };
+  XoshiroPRNG *prng = prng_create(1);
+  double (*weights)[2] = malloc_or_die(sizeof(double[2]) * NUM_DRAWS);
+  double totals[2] = {0, 0};
+  Rack leave;
+  rack_set_dist_size(&leave, model->ld_size);
+  for (int draw_idx = 0; draw_idx < NUM_DRAWS; draw_idx++) {
+    int pool[MAX_ALPHABET_SIZE];
+    memcpy(pool, model->pool, sizeof(pool));
+    int left = 0;
+    for (int ml = 0; ml < model->ld_size; ml++) {
+      left += pool[ml];
+    }
+    rack_reset(&leave);
+    for (int tile_idx = 0; tile_idx < model->tiles_kept; tile_idx++) {
+      int drawn = (int)prng_get_random_number(prng, left--);
+      int ml = 0;
+      while (drawn >= pool[ml]) {
+        drawn -= pool[ml++];
+      }
+      pool[ml]--;
+      rack_add_letter(&leave, (MachineLetter)ml);
+    }
+    const uint32_t leave_idx = klv_get_word_index(klv, &leave);
+    weights[draw_idx][0] = first == NULL ? 1 : (double)first[leave_idx];
+    weights[draw_idx][1] = second == NULL ? 1 : (double)second[leave_idx];
+    totals[0] += weights[draw_idx][0];
+    totals[1] += weights[draw_idx][1];
+  }
+  double distance = 0;
+  for (int draw_idx = 0; draw_idx < NUM_DRAWS; draw_idx++) {
+    distance += fabs((weights[draw_idx][0] / totals[0]) -
+                     (weights[draw_idx][1] / totals[1])) /
+                2;
+  }
+  free(weights);
+  prng_destroy(prng);
+  return distance;
+}
+
+static char *get_model_text(const InferenceCarryModel *model) {
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_inference_carry_model(sb, model);
+  return string_builder_dump_and_destroy(sb, NULL);
+}
+
+// The table a model stands for, which the caller frees.
+static float *get_model_table(const InferenceCarryModel *model,
+                              const KLV *klv) {
+  const uint32_t number_of_leaves = klv_get_number_of_leaves(klv);
+  InferenceCarrySlot *slots =
+      calloc_or_die(number_of_leaves, sizeof(InferenceCarrySlot));
+  inference_carry_model_fill(model, klv, slots);
+  float *table = malloc_or_die(number_of_leaves * sizeof(float));
+  for (uint32_t leave_idx = 0; leave_idx < number_of_leaves; leave_idx++) {
+    table[leave_idx] = inference_carry_slot_load(&slots[leave_idx]);
+  }
+  free(slots);
+  return table;
+}
+
+// Text comes back as it was written, and nothing else is taken for a model:
+// it can come from another version or from anyone.
+static void assert_model_text(const char *text, int ld_size) {
+  InferenceCarryModel model;
+  assert(inference_carry_model_parse(text, ld_size, &model));
+  char *again = get_model_text(&model);
+  assert_strings_equal(again, text);
+  free(again);
+  assert(!inference_carry_model_parse(text, ld_size - 1, &model));
+  assert(!inference_carry_model_parse(text, ld_size + 1, &model));
+  char *changed = get_formatted_string("%sA", text);
+  assert(!inference_carry_model_parse(changed, ld_size, &model));
+  for (size_t length = strlen(text); length > 0; length--) {
+    changed[length - 1] = '\0';
+    assert(!inference_carry_model_parse(changed, ld_size, &model));
+  }
+  // Any one character changed is refused or makes some other model, whose
+  // text is its own.
+  for (size_t char_idx = 0; char_idx < strlen(text); char_idx++) {
+    const char others[] = {'~', ' ', '-', '9', 'Z', '\n'};
+    for (size_t other_idx = 0; other_idx < sizeof(others); other_idx++) {
+      memcpy(changed, text, strlen(text) + 1);
+      changed[char_idx] = others[other_idx];
+      if (inference_carry_model_parse(changed, ld_size, &model)) {
+        char *other = get_model_text(&model);
+        assert(strlen(other) < 600);
+        free(other);
+      }
+    }
+  }
+  free(changed);
+  assert(!inference_carry_model_parse("", ld_size, &model));
+  assert(!inference_carry_model_parse("carry1", ld_size, &model));
+}
+
+// The fit finds the terms that a table was made from, or others that give much
+// the same table, whether it takes every leave or a sample of them.
+static void test_inference_carry_model_fit(void) {
+  Config *config = create_carry_test_config(true);
+  const KLV *klv = player_get_klv(game_get_player(config_get_game(config), 0));
+  const LetterDistribution *ld = config_get_ld(config);
+  const uint32_t number_of_leaves = klv_get_number_of_leaves(klv);
+  XoshiroPRNG *prng = prng_create(1);
+  for (int tiles_kept = 1; tiles_kept < (RACK_SIZE); tiles_kept++) {
+    InferenceCarryModel model = {.shared_key = (uint64_t)tiles_kept,
+                                 .tiles_kept = tiles_kept,
+                                 .ld_size = ld_get_size(ld),
+                                 .leave_value = 0.05,
+                                 .tile_step = 0.04,
+                                 .pair_step = 0.02};
+    for (int ml = 0; ml < model.ld_size; ml++) {
+      model.pool[ml] = ld_get_dist(ld, ml);
+      model.tile[ml] = (int)prng_get_random_number(prng, 63) - 31;
+      for (int first = 0; first <= ml; first++) {
+        model.pair[first][ml] = (int)prng_get_random_number(prng, 63) - 31;
+      }
+    }
+    InferenceCarrySlot *table =
+        calloc_or_die(number_of_leaves, sizeof(InferenceCarrySlot));
+    inference_carry_model_fill(&model, klv, table);
+    InferenceCarryModel fitted;
+    assert(inference_carry_model_fit(table, klv, tiles_kept, model.pool,
+                                     model.ld_size, model.shared_key, &fitted));
+    free(table);
+    float *model_table = get_model_table(&model, klv);
+    float *fitted_table = get_model_table(&fitted, klv);
+    const double distance =
+        get_table_distance(model_table, fitted_table, &model, klv);
+    const double none_distance =
+        get_table_distance(model_table, NULL, &model, klv);
+    printf("fit of %d tiles kept: %.3f of the weight elsewhere, from %.3f\n",
+           tiles_kept, distance, none_distance);
+    assert(distance < none_distance / 5);
+    free(fitted_table);
+    free(model_table);
+  }
+  prng_destroy(prng);
+  config_destroy(config);
+}
+
+// A process that never saw the game goes on from the model that another made
+// of its table, and infers only the plays since.
+static void test_choose_restores_carry(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  ErrorStack *error_stack = error_stack_create();
+  char *gcg =
+      get_string_from_file("testdata/gcgs/success_long_game.gcg", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+
+  // Josh plays N..H as event 10, after OI, and then LIDO as event 12.
+  Config *config = create_carry_test_config(true);
+  load_and_exec_config_or_die(config, CHOOSE_CARRY_SETTINGS);
+  const int josh_index = game_event_get_player_index(
+      game_history_get_event(config_get_game_history(config), 11));
+  const InferenceCarry *tables = config_get_inference_carry_tables(config);
+  const KLV *klv =
+      player_get_klv(game_get_player(config_get_game(config), josh_index));
+  const uint32_t number_of_leaves = klv_get_number_of_leaves(klv);
+  const int ld_size = ld_get_size(config_get_ld(config));
+  InferenceCarryModel model;
+  assert(!inference_carry_get_model(tables, josh_index, klv, &model));
+  assert(choose_after_events(config, gcg, 10, "AU", josh_index) == 2);
+  assert(inference_carry_get_model(tables, josh_index, klv, &model));
+  assert(model.shared_key ==
+         inference_carry_get_shared_key(tables, josh_index));
+  char *text = get_model_text(&model);
+  assert(strlen(text) < 600);
+  assert_model_text(text, ld_size);
+
+  // The model gives a weight to the leaves that had one and to no others, and
+  // is close to them.
+  int tiles_kept = 0;
+  float *table =
+      get_carry_table(tables, josh_index, number_of_leaves, &tiles_kept);
+  assert(tiles_kept == model.tiles_kept);
+  float *model_table = get_model_table(&model, klv);
+  for (uint32_t leave_idx = 0; leave_idx < number_of_leaves; leave_idx++) {
+    assert(model_table[leave_idx] >= 0 && isfinite(model_table[leave_idx]));
+    assert(table[leave_idx] <= 0 || model_table[leave_idx] > 0);
+  }
+  const double model_distance =
+      get_table_distance(table, model_table, &model, klv);
+  const double none_distance = get_table_distance(table, NULL, &model, klv);
+  printf("carry model: %d bytes, %.3f of the weight elsewhere, from %.3f\n",
+         (int)strlen(text), model_distance, none_distance);
+  assert(model_distance < none_distance / 2);
+  free(model_table);
+  free(table);
+  assert(choose_after_events(config, gcg, 12, "BLU", josh_index) == 1);
+  float *lido_table =
+      get_carry_table(tables, josh_index, number_of_leaves, &tiles_kept);
+  InferenceCarryModel lido_model;
+  assert(inference_carry_get_model(tables, josh_index, klv, &lido_model));
+
+  // With the model it has LIDO alone to infer, and finds much the same as
+  // after the plays before it: far closer than with a model that says nothing
+  // of them. A model of another game is of no use, so that it has OI and N..H
+  // to infer again first, and then finds exactly the same.
+  enum { MODEL_OF_GAME, MODEL_OF_NOTHING, MODEL_OF_ANOTHER_GAME, NUM_MODELS };
+  double distances[NUM_MODELS];
+  for (int model_idx = 0; model_idx < NUM_MODELS; model_idx++) {
+    Config *other_config = create_carry_test_config(true);
+    load_and_exec_config_or_die(other_config, CHOOSE_CARRY_SETTINGS);
+    InferenceCarry *other_tables =
+        config_get_inference_carry_tables(other_config);
+    InferenceCarryModel read_model;
+    assert(inference_carry_model_parse(text, ld_size, &read_model));
+    if (model_idx == MODEL_OF_NOTHING) {
+      read_model.intercept = 0;
+      read_model.leave_value = 0;
+      read_model.tile_step = 0;
+      read_model.pair_step = 0;
+    } else if (model_idx == MODEL_OF_ANOTHER_GAME) {
+      read_model.shared_key ^= 1;
+    }
+    inference_carry_set_saved_model(other_tables, josh_index, &read_model);
+    assert(inference_carry_has_saved_model(other_tables, josh_index));
+    const bool is_used = model_idx != MODEL_OF_ANOTHER_GAME;
+    assert(choose_after_events(other_config, gcg, 12, "BLU", josh_index) ==
+           (is_used ? 1 : 3));
+    assert(inference_carry_get_plays_restored(other_tables, josh_index) ==
+           (is_used ? 1 : 0));
+    float *other_table = get_carry_table(other_tables, josh_index,
+                                         number_of_leaves, &tiles_kept);
+    distances[model_idx] =
+        get_table_distance(lido_table, other_table, &lido_model, klv);
+    free(other_table);
+    inference_carry_reset(other_tables);
+    assert(!inference_carry_has_saved_model(other_tables, josh_index));
+    config_destroy(other_config);
+  }
+  printf("the next play's: %.4f with it, %.4f with one of nothing, %.4f after "
+         "all the plays\n",
+         distances[MODEL_OF_GAME], distances[MODEL_OF_NOTHING],
+         distances[MODEL_OF_ANOTHER_GAME]);
+  assert(distances[MODEL_OF_ANOTHER_GAME] < 1e-9);
+  assert(distances[MODEL_OF_GAME] < distances[MODEL_OF_NOTHING] / 2);
+  free(lido_table);
+  free(text);
+  free(gcg);
+  config_destroy(config);
+}
+
 // The number of events up to and including the first event of the given type
 // at or after first_event_index by the player at player_index (any player if
 // negative), or -1.
@@ -2830,6 +3085,8 @@ void test_infer(void) {
   test_infer_carry_validity();
   test_choose_infer_carry();
   test_choose_keeps_carry_between_moves();
+  test_inference_carry_model_fit();
+  test_choose_restores_carry();
   test_inference_loss_model();
   test_infer_steer();
   test_softmax_weights();

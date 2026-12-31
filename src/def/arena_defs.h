@@ -22,5 +22,8 @@ enum {
 // Clock time never planned for: what a position takes to load and a play to
 // send, beyond what the last ones were seen to take.
 #define ARENA_CLOCK_RESERVE_SECONDS 0.15
+// With less than this on the clock nothing is noted for the next turn, which
+// takes some hundredths of a second.
+#define ARENA_MIN_SECONDS_FOR_NOTES 2.0
 
 #endif

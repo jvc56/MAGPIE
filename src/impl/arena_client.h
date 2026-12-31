@@ -72,6 +72,9 @@ typedef struct ArenaPosition {
   double clock_seconds;
   int64_t received_ns;
   int tiles_in_bag;
+  // What was noted with the last answer in this game, by this process or
+  // another, or NULL.
+  const char *notes;
   // The game so far. Tiles of the opponent's that nobody has seen are unknown
   // ones in it.
   char *gcg;
@@ -133,10 +136,11 @@ typedef enum {
 } arena_answer_t;
 
 // Answers the position: `action` is "move", with `move` in the arena's
-// notation, or "challenge". `thinking_json` may be NULL.
+// notation, or "challenge". `thinking_json` may be NULL, and so may `notes`,
+// which leaves the game's last ones as they were.
 arena_answer_t arena_client_answer(ArenaClient *client, const char *action,
                                    const char *move, const char *thinking_json,
-                                   ErrorStack *error_stack);
+                                   const char *notes, ErrorStack *error_stack);
 
 // The seconds of the clock to leave out of what is planned for the position
 // now: those gone by since it arrived, those answers were seen to take on the

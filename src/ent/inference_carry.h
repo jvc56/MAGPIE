@@ -1,10 +1,11 @@
 #ifndef INFERENCE_CARRY_H
 #define INFERENCE_CARRY_H
 
-#include <stdatomic.h>
+#include "inference_carry_model.h"
+#include "inference_carry_slot.h"
+#include "klv.h"
 #include <stdbool.h>
 #include <stdint.h>
-#include <string.h>
 
 // Carry-over of an inference between a player's turns.
 //
@@ -32,8 +33,12 @@
 // inference_carry_break when a play of the target's other than a pass went by
 // without being inferred.
 
-// A float's bits, so that inference workers add to a slot without a lock.
-typedef _Atomic uint32_t InferenceCarrySlot;
+//
+// A table can go on in another process, as a model of a few hundred bytes (see
+// inference_carry_model.h): inference_carry_get_model makes the target's, and
+// inference_carry_set_saved_model gives it to the other's InferenceCarry. An
+// inference with a game history uses it if it is of one of the plays it would
+// otherwise infer again.
 
 typedef struct InferenceCarry InferenceCarry;
 
@@ -51,6 +56,23 @@ void inference_carry_break(InferenceCarry *carry, int target_index);
 // inferred again to catch up.
 uint64_t inference_carry_get_plays_inferred(const InferenceCarry *carry,
                                             int target_index);
+
+// How many of the target's plays inferences took from a saved model instead.
+uint64_t inference_carry_get_plays_restored(const InferenceCarry *carry,
+                                            int target_index);
+
+// Makes the model of the target's table. Returns false when there is none, or
+// it isn't from an inference with a game history.
+bool inference_carry_get_model(const InferenceCarry *carry, int target_index,
+                               const KLV *klv, InferenceCarryModel *model);
+// Copies the model, for inferences to use until the carry-over is reset or
+// another is set.
+void inference_carry_set_saved_model(InferenceCarry *carry, int target_index,
+                                     const InferenceCarryModel *model);
+// The play that the target's table is of, under a name that every process has
+// for it, or 0 when that is not known or there is no table.
+uint64_t inference_carry_get_shared_key(const InferenceCarry *carry,
+                                        int target_index);
 
 // The rest is for inference itself.
 
@@ -73,35 +95,24 @@ InferenceCarrySlot *inference_carry_start_next_table(InferenceCarry *carry,
 // inference_carry_get_key).
 void inference_carry_finish_next_table(InferenceCarry *carry, int target_index,
                                        int tiles_kept, uint64_t key);
+// Says of the table just finished what a model of it needs: the play's shared
+// key, and the tiles that the ones kept were drawn from.
+void inference_carry_describe_table(InferenceCarry *carry, int target_index,
+                                    uint64_t shared_key, const int *pool,
+                                    int ld_size);
+// Whether the target has a saved model.
+bool inference_carry_has_saved_model(const InferenceCarry *carry,
+                                     int target_index);
+// Makes a table from the target's saved model the target's table, if the model
+// is of the play that shared_key names. key names the same play.
+bool inference_carry_restore_table(InferenceCarry *carry, int target_index,
+                                   const KLV *klv, uint64_t shared_key,
+                                   uint64_t key);
 // Leaves the target without a table as of the play key names.
 void inference_carry_break_at_key(InferenceCarry *carry, int target_index,
                                   uint64_t key);
 // The key of the play that the target's table, or lack of one, is up to date
 // with, or 0 when that is not known.
 uint64_t inference_carry_get_key(const InferenceCarry *carry, int target_index);
-
-static inline float inference_carry_slot_load(const InferenceCarrySlot *slot) {
-  const uint32_t bits = atomic_load_explicit(slot, memory_order_relaxed);
-  float value;
-  memcpy(&value, &bits, sizeof(value));
-  return value;
-}
-
-static inline void inference_carry_slot_add(InferenceCarrySlot *slot,
-                                            float amount) {
-  uint32_t old_bits = atomic_load_explicit(slot, memory_order_relaxed);
-  while (true) {
-    float value;
-    memcpy(&value, &old_bits, sizeof(value));
-    value += amount;
-    uint32_t new_bits;
-    memcpy(&new_bits, &value, sizeof(value));
-    if (atomic_compare_exchange_weak_explicit(slot, &old_bits, new_bits,
-                                              memory_order_relaxed,
-                                              memory_order_relaxed)) {
-      return;
-    }
-  }
-}
 
 #endif

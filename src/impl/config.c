@@ -50,6 +50,7 @@
 #include "../ent/heat_map.h"
 #include "../ent/inference_args.h"
 #include "../ent/inference_carry.h"
+#include "../ent/inference_carry_model.h"
 #include "../ent/inference_results.h"
 #include "../ent/klv.h"
 #include "../ent/klv_csv.h"
@@ -17362,6 +17363,49 @@ static void arena_observe_chooser(const PlayChooser *play_chooser, void *data) {
   }
 }
 
+// What the inferences so far found of the opponent's rack goes with a play as
+// the game's notes (see inference_carry_model.h). Whichever process has the
+// next position goes on from there, where it would have to infer the
+// opponent's plays before that again.
+static void arena_read_notes(const Config *config,
+                             const ArenaPosition *position) {
+  InferenceCarryModel model;
+  if (position->notes &&
+      inference_carry_model_parse(position->notes, ld_get_size(config->ld),
+                                  &model)) {
+    inference_carry_set_saved_model(
+        config->inference_carry_tables,
+        1 - game_get_player_on_turn_index(config->game), &model);
+  }
+}
+
+// Returns NULL if there is nothing new to note or no time for it.
+static char *arena_write_notes(const Config *config,
+                               const ArenaClient *client) {
+  const ArenaPosition *position = arena_client_get_position(client);
+  const int opponent_index = 1 - game_get_player_on_turn_index(config->game);
+  const InferenceCarry *tables = config->inference_carry_tables;
+  const uint64_t shared_key =
+      inference_carry_get_shared_key(tables, opponent_index);
+  InferenceCarryModel model;
+  if (shared_key == 0 ||
+      position->clock_seconds - arena_client_get_reserve_seconds(client) <
+          ARENA_MIN_SECONDS_FOR_NOTES ||
+      (position->notes &&
+       inference_carry_model_parse(position->notes, ld_get_size(config->ld),
+                                   &model) &&
+       model.shared_key == shared_key) ||
+      !inference_carry_get_model(
+          tables, opponent_index,
+          player_get_klv(game_get_player(config->game, opponent_index)),
+          &model)) {
+    return NULL;
+  }
+  StringBuilder *notes = string_builder_create();
+  string_builder_add_inference_carry_model(notes, &model);
+  return string_builder_dump_and_destroy(notes, NULL);
+}
+
 // Chooses a play, on the clock, or the best static one if searches_play is
 // false. Returns it in the arena's notation, for the caller to free.
 static char *arena_choose_move(Config *config, const ArenaClient *client,
@@ -17379,16 +17423,27 @@ static char *arena_choose_move(Config *config, const ArenaClient *client,
                       game_get_player_on_turn_index(config->game), &game_timer,
                       &strategy);
   strategy.keep_analysis = thinking != NULL;
-  if (!searches_play) {
+  if (searches_play) {
+    arena_read_notes(config, position);
+  } else {
     strategy.pre_endgame_eval = PLAY_CHOOSER_EVAL_STATIC;
     strategy.endgame_eval = PLAY_CHOOSER_EVAL_STATIC;
   }
   config->has_chosen_move = false;
   ArenaObserver observer = {.config = config, .thinking = thinking};
+  const int opponent_index = 1 - game_get_player_on_turn_index(config->game);
+  const uint64_t restored_before = inference_carry_get_plays_restored(
+      config->inference_carry_tables, opponent_index);
   config_choose_with_strategy(config, &strategy, arena_observe_chooser,
                               &observer, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return NULL;
+  }
+  if (inference_carry_get_plays_restored(config->inference_carry_tables,
+                                         opponent_index) > restored_before) {
+    thread_control_print_formatted(config_get_thread_control(config),
+                                   "went on from the notes in game %s\n",
+                                   position->game_id);
   }
   StringBuilder *move = string_builder_create();
   string_builder_add_arena_move(move, &config->chosen_move,
@@ -17450,7 +17505,7 @@ static void arena_solve(Config *config, ArenaClient *client,
   if (position->can_challenge &&
       arena_decide_challenge(config, client, error_stack)) {
     const arena_answer_t answer =
-        arena_client_answer(client, "challenge", NULL, NULL, error_stack);
+        arena_client_answer(client, "challenge", NULL, NULL, NULL, error_stack);
     if (answer != ARENA_ANSWER_REFUSED) {
       // The position after the challenge is asked for like any other.
       return;
@@ -17471,12 +17526,14 @@ static void arena_solve(Config *config, ArenaClient *client,
     // A stopped search has a play too, but only of what it had seen by then:
     // the arena gives the position again to whoever asks next.
     if (move && !arena_is_stopped(config)) {
+      char *notes = searches_play ? arena_write_notes(config, client) : NULL;
       answer =
           arena_client_answer(client, "move", move,
                               thinking && string_builder_length(thinking) > 0
                                   ? string_builder_peek(thinking)
                                   : NULL,
-                              error_stack);
+                              notes, error_stack);
+      free(notes);
     }
     free(move);
     if (thinking) {

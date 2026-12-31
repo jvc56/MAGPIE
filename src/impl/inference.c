@@ -21,6 +21,7 @@
 #include "../ent/game_history.h"
 #include "../ent/inference_args.h"
 #include "../ent/inference_carry.h"
+#include "../ent/inference_carry_slot.h"
 #include "../ent/inference_loss_model.h"
 #include "../ent/inference_results.h"
 #include "../ent/inference_temperatures.h"
@@ -1636,12 +1637,21 @@ static void inference_ctx_set_deadline(const InferenceCtx *ctx,
   }
 }
 
+// The names of a play for the carry-over (see inference_get_carry_key), or 0
+// without a game history.
+typedef struct InferenceCarryKeys {
+  // In this process.
+  uint64_t key;
+  // In any.
+  uint64_t shared_key;
+} InferenceCarryKeys;
+
 // Makes the table the workers wrote the target's table, as of the play that
-// carry_key names. An inference that was cut short, or that wrote no table,
+// the keys name. An inference that was cut short, or that wrote no table,
 // leaves the target without one.
 static void inference_ctx_finish_carry(const InferenceCtx *ctx,
                                        const InferenceArgs *args,
-                                       uint64_t carry_key) {
+                                       const InferenceCarryKeys *keys) {
   if (args->carry == NULL) {
     return;
   }
@@ -1651,14 +1661,23 @@ static void inference_ctx_finish_carry(const InferenceCtx *ctx,
     return;
   }
   if (first->carry_out == NULL) {
-    inference_carry_break_at_key(args->carry, first->target_index, carry_key);
+    inference_carry_break_at_key(args->carry, first->target_index, keys->key);
     return;
   }
   const int tiles_used = first->target_number_of_tiles_exchanged > 0
                              ? first->target_number_of_tiles_exchanged
                              : first->target_tiles_played;
   inference_carry_finish_next_table(args->carry, first->target_index,
-                                    (RACK_SIZE)-tiles_used, carry_key);
+                                    (RACK_SIZE)-tiles_used, keys->key);
+  // The walk over, the leave is down to the tiles known to have been kept, and
+  // the bag has all the others (see inference_get_carry_draws).
+  int pool[MAX_ALPHABET_SIZE] = {0};
+  for (int ml = 0; ml < first->ld_size; ml++) {
+    pool[ml] = rack_get_letter(first->bag_as_rack, ml) +
+               rack_get_letter(first->current_target_leave, ml);
+  }
+  inference_carry_describe_table(args->carry, first->target_index,
+                                 keys->shared_key, pool, first->ld_size);
 }
 
 static uint64_t carry_key_mix(uint64_t key, uint64_t value) {
@@ -1751,10 +1770,11 @@ bool inference_ctx_was_steered(const InferenceCtx *ctx) {
 }
 
 // Runs the inference the args describe on the context's game, which is the
-// position before the target's move. carry_key names that move for the
-// carry-over, or is 0.
+// position before the target's move. The keys name that move for the
+// carry-over.
 static void infer_position(const InferenceArgs *args, InferenceCtx *ctx,
-                           InferenceResults *results, uint64_t carry_key) {
+                           InferenceResults *results,
+                           const InferenceCarryKeys *keys) {
   const int64_t start_ns = ctimer_monotonic_ns();
   inference_ctx_set_inferences(ctx, args, results);
   inference_ctx_set_census_play_scores(ctx, args);
@@ -1767,18 +1787,33 @@ static void infer_position(const InferenceArgs *args, InferenceCtx *ctx,
     ctx->out_of_time =
         ctx->out_of_time || ctx->worker_inferences[thread_index]->out_of_time;
   }
-  inference_ctx_finish_carry(ctx, args, carry_key);
+  inference_ctx_finish_carry(ctx, args, keys);
+}
+
+static uint64_t carry_key_mix_klv_values(uint64_t key, const KLV *klv) {
+  const uint32_t number_of_leaves = klv_get_number_of_leaves(klv);
+  key = carry_key_mix_string(key, klv_get_name(klv));
+  key = carry_key_mix(key, number_of_leaves);
+  for (uint32_t leave_idx = 0; leave_idx < number_of_leaves;
+       leave_idx += INFERENCE_CARRY_KEY_LEAVE_STRIDE) {
+    key = carry_key_mix(
+        key, (uint64_t)(int64_t)klv_get_indexed_leave_value(klv, leave_idx));
+  }
+  return key;
 }
 
 // Names the play of the game history's event at event_index for the
 // carry-over: a hash of the game up to and including that event, of the racks
 // its inference takes as known, and of the settings that inference depends
 // on. Two inferences of plays with the same key write the same table. Never
-// 0.
+// 0. A shared key is the same in every process: it tells KLVs apart by their
+// names and some of their values, where the other can tell whether one has
+// changed.
 static uint64_t inference_get_carry_key(const InferenceArgs *args,
                                         int event_index,
                                         const Rack *target_known_rack,
-                                        const Rack *nontarget_known_rack) {
+                                        const Rack *nontarget_known_rack,
+                                        bool is_shared) {
   const GameHistory *game_history = args->game_history;
   const Game *game = args->game;
   const int target_index = game_event_get_player_index(
@@ -1787,7 +1822,9 @@ static uint64_t inference_get_carry_key(const InferenceArgs *args,
   for (int player_index = 0; player_index < 2; player_index++) {
     const Player *player = game_get_player(game, player_index);
     const KLV *klv = player_get_klv(player);
-    if (klv != NULL) {
+    if (klv != NULL && is_shared) {
+      key = carry_key_mix_klv_values(key, klv);
+    } else if (klv != NULL) {
       key = carry_key_mix(key, klv_get_instance_id(klv));
       key = carry_key_mix(key, klv_get_mutation_counter(klv));
     }
@@ -1840,6 +1877,18 @@ static uint64_t inference_get_carry_key(const InferenceArgs *args,
   key = carry_key_mix_rack(key, target_known_rack);
   key = carry_key_mix_rack(key, nontarget_known_rack);
   return key == 0 ? 1 : key;
+}
+
+static InferenceCarryKeys
+inference_get_carry_keys(const InferenceArgs *args, int event_index,
+                         const Rack *target_known_rack,
+                         const Rack *nontarget_known_rack) {
+  return (InferenceCarryKeys){
+      .key = inference_get_carry_key(args, event_index, target_known_rack,
+                                     nontarget_known_rack, false),
+      .shared_key = inference_get_carry_key(
+          args, event_index, target_known_rack, nontarget_known_rack, true),
+  };
 }
 
 // What a game event of the target's does to the carry-over.
@@ -1943,7 +1992,7 @@ static bool infer_event_for_carry(const InferenceArgs *args, InferenceCtx *ctx,
   Rack nontarget_known_rack;
   inference_get_carry_event_racks(args, event_index, &target_known_rack,
                                   &nontarget_known_rack);
-  const uint64_t carry_key = inference_get_carry_key(
+  const InferenceCarryKeys keys = inference_get_carry_keys(
       args, event_index, &target_known_rack, &nontarget_known_rack);
   InferenceArgs event_args = *args;
   event_args.target_played_tiles = &target_played_tiles;
@@ -1961,10 +2010,10 @@ static bool infer_event_for_carry(const InferenceArgs *args, InferenceCtx *ctx,
     can_infer = error_stack_is_empty(event_error_stack);
   }
   if (can_infer) {
-    infer_position(&event_args, ctx, results, carry_key);
+    infer_position(&event_args, ctx, results, &keys);
   } else {
     // A play that cannot be inferred says nothing about the tiles kept.
-    inference_carry_break_at_key(args->carry, target_index, carry_key);
+    inference_carry_break_at_key(args->carry, target_index, keys.key);
   }
   error_stack_destroy(event_error_stack);
   return !inference_was_stopped(ctx, args);
@@ -1972,7 +2021,8 @@ static bool infer_event_for_carry(const InferenceArgs *args, InferenceCtx *ctx,
 
 // The first event of the target's before the one at target_event_index whose
 // play the carry-over's table lacks. *table_is_current is whether the table
-// holds what goes before it, rather than nothing that applies.
+// holds what goes before it, rather than nothing that applies. A saved model
+// of a later play than the table's becomes the table.
 static int inference_get_first_missing_event(const InferenceArgs *args,
                                              int target_event_index,
                                              bool *table_is_current) {
@@ -1994,9 +2044,16 @@ static int inference_get_first_missing_event(const InferenceArgs *args,
       Rack nontarget_known_rack;
       inference_get_carry_event_racks(args, event_idx, &target_known_rack,
                                       &nontarget_known_rack);
-      if (inference_carry_get_key(args->carry, target_index) ==
-          inference_get_carry_key(args, event_idx, &target_known_rack,
-                                  &nontarget_known_rack)) {
+      const uint64_t key = inference_get_carry_key(
+          args, event_idx, &target_known_rack, &nontarget_known_rack, false);
+      if (inference_carry_get_key(args->carry, target_index) == key ||
+          (inference_carry_has_saved_model(args->carry, target_index) &&
+           inference_carry_restore_table(
+               args->carry, target_index,
+               player_get_klv(game_get_player(args->game, target_index)),
+               inference_get_carry_key(args, event_idx, &target_known_rack,
+                                       &nontarget_known_rack, true),
+               key))) {
         *table_is_current = true;
         return event_idx + 1;
       }
@@ -2099,13 +2156,13 @@ void infer_with_initialized_ctx(InferenceArgs *args, InferenceCtx *ctx,
 
   // The carry-over comes after the checks, so that a play that cannot be
   // inferred, or a pass, costs no inferences of the plays before it.
-  uint64_t carry_key = 0;
+  InferenceCarryKeys keys = {0};
   if (args->use_game_history && args->carry != NULL) {
     const int target_event_index =
         game_history_get_most_recent_move_event_index(args->game_history);
-    carry_key = inference_get_carry_key(args, target_event_index,
-                                        args->target_known_rack,
-                                        args->nontarget_known_rack);
+    keys = inference_get_carry_keys(args, target_event_index,
+                                    args->target_known_rack,
+                                    args->nontarget_known_rack);
     // If an earlier play's inference was cut short, so will this one be,
     // and it then leaves the target without a table.
     if (inference_ctx_sync_carry(args, ctx, results, target_event_index)) {
@@ -2125,7 +2182,7 @@ void infer_with_initialized_ctx(InferenceArgs *args, InferenceCtx *ctx,
     }
   }
 
-  infer_position(args, ctx, results, carry_key);
+  infer_position(args, ctx, results, &keys);
 
   const Inference *wi = ctx->worker_inferences[0];
   inference_results_set_temperature(results, wi->temperature);

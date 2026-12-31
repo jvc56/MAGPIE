@@ -865,6 +865,12 @@ and operating system, and never its name), and what it found behind each play,
 unless the file has `machine false` or `thinking false`. `help arena` lists the
 rest.
 
+With each play it also gives the arena a note for itself, which nobody else is
+shown: what the opponent's plays so far say about their rack, in 500 characters
+or fewer. If another MAGPIE has the bot's next position in that game, because
+this one was stopped or it is one of several, it goes on from the note, and
+doesn't have to infer the earlier plays again.
+
 ## Data
 
 MAGPIE gets its data from the
