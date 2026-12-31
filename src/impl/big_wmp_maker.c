@@ -8,7 +8,6 @@
 #include "../ent/kwg.h"
 #include "../ent/letter_distribution.h"
 #include "../util/io_util.h"
-#include "kwg_maker.h"
 #include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -16,7 +15,39 @@
 #include <stdlib.h>
 #include <string.h>
 
-// A word's place in the list, with its tiles to bring anagrams together.
+// Words of one length, one after another.
+typedef struct BigWMPWordList {
+  MachineLetter *letters;
+  int num_words;
+  int capacity;
+} BigWMPWordList;
+
+// The words of each length up to BIG_WMP_MAX_WORD_LENGTH.
+typedef struct BigWMPWordLists {
+  BigWMPWordList lengths[BIG_WMP_MAX_WORD_LENGTH + 1];
+} BigWMPWordLists;
+
+static void word_lists_add(BigWMPWordLists *word_lists,
+                           const MachineLetter *word, int length) {
+  assert(length > 0 && length <= BIG_WMP_MAX_WORD_LENGTH);
+  BigWMPWordList *word_list = &word_lists->lengths[length];
+  if (word_list->num_words == word_list->capacity) {
+    word_list->capacity = word_list->capacity ? word_list->capacity * 2 : 256;
+    word_list->letters = realloc_or_die(
+        word_list->letters, (size_t)word_list->capacity * (size_t)length);
+  }
+  memcpy(word_list->letters + (size_t)word_list->num_words * (size_t)length,
+         word, (size_t)length);
+  word_list->num_words++;
+}
+
+static void word_lists_destroy_contents(BigWMPWordLists *word_lists) {
+  for (int length = 0; length <= BIG_WMP_MAX_WORD_LENGTH; length++) {
+    free(word_lists->lengths[length].letters);
+  }
+}
+
+// A word's place in its list, with its tiles to bring anagrams together.
 typedef struct BigWMPSortItem {
   BigBitRack bit_rack;
   int word_idx;
@@ -52,10 +83,20 @@ static bool sort_item_starts_class(const BigWMPSortItem *items, int item_idx) {
                                                &items[item_idx].bit_rack);
 }
 
-// Fills the table of word_length from its num_items words, which it sorts.
+// Fills the table of word_length from its words, of which there are some.
 static void make_big_wmp_length(BigWMP *big_wmp, int word_length,
-                                const DictionaryWordList *words,
-                                BigWMPSortItem *items, int num_items) {
+                                const BigWMPWordList *word_list) {
+  const int num_items = word_list->num_words;
+  BigWMPSortItem *items =
+      malloc_or_die((size_t)num_items * sizeof(BigWMPSortItem));
+  for (int word_idx = 0; word_idx < num_items; word_idx++) {
+    items[word_idx] = (BigWMPSortItem){
+        .bit_rack = big_bit_rack_create_from_word(
+            word_list->letters + (size_t)word_idx * (size_t)word_length,
+            word_length),
+        .word_idx = word_idx,
+    };
+  }
   qsort(items, (size_t)num_items, sizeof(BigWMPSortItem),
         compare_big_wmp_sort_items);
   uint32_t num_classes = 0;
@@ -72,10 +113,10 @@ static void make_big_wmp_length(BigWMP *big_wmp, int word_length,
                           num_classes, num_blankable_letters);
   int class_start = 0;
   for (int item_idx = 0; item_idx < num_items; item_idx++) {
-    const DictionaryWord *word =
-        dictionary_word_list_get_word(words, items[item_idx].word_idx);
     memcpy(&for_length->word_letters[(size_t)item_idx * (size_t)word_length],
-           dictionary_word_get_word(word), (size_t)word_length);
+           word_list->letters +
+               (size_t)items[item_idx].word_idx * (size_t)word_length,
+           (size_t)word_length);
     if (item_idx + 1 == num_items ||
         sort_item_starts_class(items, item_idx + 1)) {
       big_wmp_add_class(big_wmp, word_length, (uint32_t)class_start,
@@ -84,62 +125,87 @@ static void make_big_wmp_length(BigWMP *big_wmp, int word_length,
     }
   }
   big_wmp_add_letter_rows(big_wmp, word_length);
+  free(items);
+}
+
+static BigWMP *make_big_wmp_from_word_lists(const BigWMPWordLists *word_lists,
+                                            const LetterDistribution *ld) {
+  BigWMP *big_wmp = big_wmp_create_empty(ld);
+  for (int length = 1; length <= BIG_WMP_MAX_WORD_LENGTH; length++) {
+    if (word_lists->lengths[length].num_words > 0) {
+      make_big_wmp_length(big_wmp, length, &word_lists->lengths[length]);
+    }
+  }
+  return big_wmp;
+}
+
+static bool ld_is_supported(const LetterDistribution *ld,
+                            ErrorStack *error_stack) {
+  if (big_bit_rack_is_compatible_with_ld(ld)) {
+    return true;
+  }
+  error_stack_push(
+      error_stack, ERROR_STATUS_WMP_TOO_MANY_LETTERS,
+      get_formatted_string("cannot make a big wordmap for letter distribution "
+                           "'%s': it has %d letters, and at most %d are "
+                           "supported",
+                           ld_get_name(ld), ld_get_size(ld),
+                           BIG_BIT_RACK_MAX_ALPHABET_SIZE));
+  return false;
 }
 
 BigWMP *make_big_wmp_from_words(const DictionaryWordList *words,
                                 const LetterDistribution *ld,
                                 ErrorStack *error_stack) {
-  if (!big_bit_rack_is_compatible_with_ld(ld)) {
-    error_stack_push(
-        error_stack, ERROR_STATUS_WMP_TOO_MANY_LETTERS,
-        get_formatted_string("cannot make a big wordmap for letter "
-                             "distribution '%s': it has %d letters, and at "
-                             "most %d are supported",
-                             ld_get_name(ld), ld_get_size(ld),
-                             BIG_BIT_RACK_MAX_ALPHABET_SIZE));
+  if (!ld_is_supported(ld, error_stack)) {
     return NULL;
   }
-  BigWMP *big_wmp = big_wmp_create_empty(ld);
+  BigWMPWordLists word_lists = {0};
   const int num_words = dictionary_word_list_get_count(words);
-  int num_words_by_length[BIG_WMP_MAX_WORD_LENGTH + 1] = {0};
   for (int word_idx = 0; word_idx < num_words; word_idx++) {
-    const int length = dictionary_word_get_length(
-        dictionary_word_list_get_word(words, word_idx));
-    assert(length > 0 && length <= BIG_WMP_MAX_WORD_LENGTH);
-    num_words_by_length[length]++;
+    const DictionaryWord *word = dictionary_word_list_get_word(words, word_idx);
+    word_lists_add(&word_lists, dictionary_word_get_word(word),
+                   dictionary_word_get_length(word));
   }
-  for (int length = 1; length <= BIG_WMP_MAX_WORD_LENGTH; length++) {
-    if (num_words_by_length[length] == 0) {
-      continue;
-    }
-    BigWMPSortItem *items = malloc_or_die((size_t)num_words_by_length[length] *
-                                          sizeof(BigWMPSortItem));
-    int num_items = 0;
-    for (int word_idx = 0; word_idx < num_words; word_idx++) {
-      const DictionaryWord *word =
-          dictionary_word_list_get_word(words, word_idx);
-      if (dictionary_word_get_length(word) == length) {
-        items[num_items++] = (BigWMPSortItem){
-            .bit_rack = big_bit_rack_create_from_word(
-                dictionary_word_get_word(word), length),
-            .word_idx = word_idx,
-        };
-      }
-    }
-    make_big_wmp_length(big_wmp, length, words, items, num_items);
-    free(items);
-  }
+  BigWMP *big_wmp = make_big_wmp_from_word_lists(&word_lists, ld);
+  word_lists_destroy_contents(&word_lists);
   return big_wmp;
+}
+
+// Adds the words that continue `word`, which has `length` letters, through the
+// list of nodes at node_index. kwg_write_words would leave out those longer
+// than the board, which a build with a larger one needs.
+static void add_words_from_kwg(const KWG *kwg, uint32_t node_index,
+                               MachineLetter *word, int length,
+                               BigWMPWordLists *word_lists) {
+  if (node_index == 0 || length == BIG_WMP_MAX_WORD_LENGTH) {
+    return;
+  }
+  bool is_end = false;
+  for (uint32_t list_index = node_index; !is_end; list_index++) {
+    const uint32_t node = kwg_node(kwg, list_index);
+    word[length] = (MachineLetter)kwg_node_tile(node);
+    if (kwg_node_accepts(node)) {
+      word_lists_add(word_lists, word, length + 1);
+    }
+    add_words_from_kwg(kwg, kwg_node_arc_index(node), word, length + 1,
+                       word_lists);
+    is_end = kwg_node_is_end(node);
+  }
 }
 
 BigWMP *make_big_wmp_from_kwg(const KWG *kwg, const LetterDistribution *ld,
                               ErrorStack *error_stack) {
-  DictionaryWordList *words = dictionary_word_list_create();
-  kwg_write_words(kwg, kwg_get_dawg_root_node_index(kwg), words, NULL);
-  BigWMP *big_wmp = make_big_wmp_from_words(words, ld, error_stack);
-  dictionary_word_list_destroy(words);
-  if (big_wmp) {
-    big_wmp->kwg_hash = kwg_get_hash(kwg);
+  if (!ld_is_supported(ld, error_stack)) {
+    return NULL;
   }
+  BigWMPWordLists word_lists = {0};
+  MachineLetter word[BIG_WMP_MAX_WORD_LENGTH];
+  add_words_from_kwg(kwg, kwg_get_dawg_root_node_index(kwg), word, 0,
+                     &word_lists);
+  BigWMP *big_wmp = make_big_wmp_from_word_lists(&word_lists, ld);
+  word_lists_destroy_contents(&word_lists);
+  big_wmp->complete_length = BIG_WMP_MAX_WORD_LENGTH;
+  big_wmp->kwg_hash = kwg_get_hash(kwg);
   return big_wmp;
 }

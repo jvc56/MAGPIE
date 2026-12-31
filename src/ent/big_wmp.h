@@ -59,8 +59,9 @@ typedef struct BigWMP {
   int num_letters;
   // big_wmp_get_letters_fingerprint of the letter distribution.
   uint64_t letters_fingerprint;
-  // It has the lexicon's words of up to this length: the BOARD_DIM of the build
-  // that made it, which reads no longer ones.
+  // It has all of the lexicon's words of up to this length. One made from a
+  // word graph has them all, and one made from a list of words, which can't
+  // hold longer words than the board, those of up to BOARD_DIM letters.
   int complete_length;
   // The hash of the word graph the words came from, or 0.
   uint64_t kwg_hash;

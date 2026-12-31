@@ -479,6 +479,35 @@ static void test_big_wmp_repeated_blank_letters(const LetterDistribution *ld) {
   dictionary_word_list_destroy(words);
 }
 
+// A wordmap made from a word graph has the words that are too long for this
+// build's board, for builds with a larger one. A word list holds a word of one
+// letter more than the board.
+static void
+test_big_wmp_has_words_longer_than_board(const LetterDistribution *ld) {
+  MachineLetter word[MAX_KWG_STRING_LENGTH];
+  memset(word, 1, sizeof(word));
+  const int word_length = MAX_KWG_STRING_LENGTH;
+  if (word_length > BIG_WMP_MAX_WORD_LENGTH) {
+    return;
+  }
+  DictionaryWordList *words = dictionary_word_list_create();
+  dictionary_word_list_add_word(words, word, 2);
+  dictionary_word_list_add_word(words, word, word_length);
+  KWG *kwg = make_kwg_from_words_small(words, KWG_MAKER_OUTPUT_DAWG,
+                                       KWG_MAKER_MERGE_EXACT);
+  ErrorStack *error_stack = error_stack_create();
+  BigWMP *big_wmp = make_big_wmp_from_kwg(kwg, ld, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(big_wmp->complete_length == BIG_WMP_MAX_WORD_LENGTH);
+  const BigBitRack bit_rack = big_bit_rack_create_from_word(word, word_length);
+  assert(big_wmp_find_words(big_wmp, &bit_rack, word_length, NULL, 0) == 1);
+  assert(big_wmp->lengths[2].num_words == 1);
+  big_wmp_destroy(big_wmp);
+  error_stack_destroy(error_stack);
+  kwg_destroy(kwg);
+  dictionary_word_list_destroy(words);
+}
+
 static void test_big_wmp_alphabets(void) {
   ErrorStack *error_stack = error_stack_create();
   LetterDistribution *polish =
@@ -488,6 +517,7 @@ static void test_big_wmp_alphabets(void) {
   test_big_wmp_random_words(polish);
   test_big_wmp_equal_hash_checks(polish);
   test_big_wmp_repeated_blank_letters(polish);
+  test_big_wmp_has_words_longer_than_board(polish);
 
   // The largest alphabet, and one letter too many. Only the size, the letters
   // and the name are read.
