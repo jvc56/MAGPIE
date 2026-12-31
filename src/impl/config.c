@@ -3470,10 +3470,11 @@ static void help_entry_fill(const Config *config, int token,
       usages[0] = "[<challenge_bonus_points>]";
       examples[0] = "";
       examples[1] = "7";
-      text = "Adds a challenge bonus to the previous tile placement move. "
-             "Challenges can be added mid-game without truncating the game "
-             "history. If no challenge bonus is specified, the current value "
-             "will be used.";
+      text = "Challenges the previous play. A phony comes off the board, which "
+             "ends the game if that is the sixth scoreless turn in a row. A "
+             "valid play gets a challenge bonus, which can be added mid-game "
+             "without truncating the game history. If no challenge bonus is "
+             "specified, the current value will be used.";
       break;
     case ARG_TOKEN_UNCHALLENGE:
       usages[0] = "";
@@ -9574,6 +9575,9 @@ void config_game_play_events_internal(Config *config, ErrorStack *error_stack) {
   const int first_player_index = game_get_player_on_turn_index(game);
   const LetterDistribution *ld = game_get_ld(game);
   const Rack *racks_to_draw[2] = {NULL, NULL};
+  const bool ended_by_challenge =
+      game_event_get_type(game_history_get_event(
+          game_history, num_events - 1)) == GAME_EVENT_PHONY_TILES_RETURNED;
   for (int i = 0; i < 2; i++) {
     const int player_index =
         i == 0 ? first_player_index : 1 - first_player_index;
@@ -9584,11 +9588,24 @@ void config_game_play_events_internal(Config *config, ErrorStack *error_stack) {
       racks_to_draw[i] = rack_to_draw_before_pass_out_game_end;
       continue;
     }
-    // Get the rack from the previous pass
+    // Get the rack from the previous pass or lost turn. The rack of a turn
+    // before an exchange is no longer the player's, but a game that didn't end
+    // with a challenge still takes it from an older pass.
+    bool exchanged_since = false;
     for (int j = num_events - 1; j >= 0; j--) {
       const GameEvent *game_event = game_history_get_event(game_history, j);
-      if (game_event_get_type(game_event) == GAME_EVENT_PASS &&
-          game_event_get_player_index(game_event) == player_index) {
+      if (game_event_get_player_index(game_event) != player_index) {
+        continue;
+      }
+      const game_event_t event_type = game_event_get_type(game_event);
+      if (event_type == GAME_EVENT_EXCHANGE) {
+        exchanged_since = true;
+      }
+      if (exchanged_since && ended_by_challenge) {
+        break;
+      }
+      if (event_type == GAME_EVENT_PASS ||
+          (event_type == GAME_EVENT_PHONY_TILES_RETURNED && !exchanged_since)) {
         racks_to_draw[i] = game_event_get_const_rack(game_event);
         break;
       }
@@ -9596,6 +9613,15 @@ void config_game_play_events_internal(Config *config, ErrorStack *error_stack) {
     if (!racks_to_draw[i]) {
       racks_to_draw[i] = game_history_get_unplayed_initial_rack(
           game_history, player_index, num_events);
+    }
+    if (!racks_to_draw[i] && ended_by_challenge) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_COMMIT_PREVIOUS_PASS_NOT_FOUND,
+          get_formatted_string(
+              "the challenge ends the game, but the rack that player '%s' is "
+              "penalized for is not known; set it with the rack command first",
+              game_history_player_get_name(game_history, player_index)));
+      return;
     }
     if (!racks_to_draw[i]) {
       error_stack_push(
@@ -10407,6 +10433,37 @@ char *str_api_top_commit(Config *config, ErrorStack *error_stack) {
 
 // Challenge
 
+// Taking a phony off can end the game, with a penalty for each player's rack.
+// The offender has the phony's rack back, whatever tiles they were given to
+// draw since. The challenger's is recorded, unless they last exchanged: then
+// it is the full rack that they hold now, when it is known.
+static void config_set_racks_for_returned_phony(const Config *config,
+                                                const int offender_index) {
+  GameHistory *game_history = config->game_history;
+  memset(game_history_player_get_rack_to_draw_before_pass_out_game_end(
+             game_history, offender_index),
+         0, sizeof(Rack));
+  const int challenger_index = 1 - offender_index;
+  const Rack *challenger_rack =
+      player_get_rack(game_get_player(config->game, challenger_index));
+  if (rack_get_total_letters(challenger_rack) != RACK_SIZE) {
+    return;
+  }
+  for (int event_idx = game_history_get_num_played_events(game_history) - 1;
+       event_idx >= 0; event_idx--) {
+    const GameEvent *event = game_history_get_event(game_history, event_idx);
+    if (game_event_get_player_index(event) != challenger_index) {
+      continue;
+    }
+    if (game_event_get_type(event) == GAME_EVENT_EXCHANGE) {
+      rack_copy(game_history_player_get_rack_to_draw_before_pass_out_game_end(
+                    game_history, challenger_index),
+                challenger_rack);
+    }
+    return;
+  }
+}
+
 char *impl_challenge(Config *config, ErrorStack *error_stack) {
   if (!config_has_game_data(config)) {
     error_stack_push(error_stack, ERROR_STATUS_CONFIG_LOAD_GAME_DATA_MISSING,
@@ -10447,6 +10504,7 @@ char *impl_challenge(Config *config, ErrorStack *error_stack) {
   const int player_on_turn_index = game_get_player_on_turn_index(config->game);
   if (validated_moves_is_phony(vms, 0)) {
     config_backup_game_and_history(config);
+    config_set_racks_for_returned_phony(config, 1 - player_on_turn_index);
     config_add_game_event(config, 1 - player_on_turn_index,
                           GAME_EVENT_PHONY_TILES_RETURNED, NULL, NULL, NULL, 0,
                           error_stack);

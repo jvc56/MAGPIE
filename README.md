@@ -611,7 +611,8 @@ magpie> e logan_vs_richards_annotated
 
 Lowercase letters are blanks. A note can use interpolation to name moves from the current move list
 by number: `$1` is the first, `$2` is the second, and so on. `challenge` removes the previous play if it
-formed a phony and otherwise adds the challenge bonus. The `challenge` command preserves the subsequent game history and updates the scores accordingly. The `unchallenge` command takes the
+formed a phony and otherwise adds the challenge bonus. A phony that comes off as the sixth scoreless
+turn in a row ends the game, and each player loses the value of the tiles on their rack. The `challenge` command preserves the subsequent game history and updates the scores accordingly. The `unchallenge` command takes the
 bonus off again without affecting later moves. With `-autosavegcg true`, the
 default, the game is saved after every change, so `export` is only needed to
 save it under another name.

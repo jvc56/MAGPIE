@@ -3389,6 +3389,9 @@ void play_chooser_decide_challenge(PlayChooser *play_chooser,
   Game *challenge_game = game_duplicate(game_before_move);
   game_set_player_on_turn_index(challenge_game, chooser_index);
   game_increment_consecutive_scoreless_turns(challenge_game);
+  if (game_reached_max_scoreless_turns(challenge_game)) {
+    game_set_game_end_reason(challenge_game, GAME_END_REASON_CONSECUTIVE_ZEROS);
+  }
   Rack *challenge_known_rack = player_get_known_rack_from_phonies(
       game_get_player(challenge_game, opponent_index));
   if (bag_get_letters(game_get_bag(challenge_game)) == 0) {

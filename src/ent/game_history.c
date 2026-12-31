@@ -455,6 +455,8 @@ void game_history_player_reset(GameHistory *history, int player_index,
                                const char *name, const char *nickname) {
   game_history_player_reset_names(history, player_index, name, nickname);
   game_history_player_reset_last_rack(history, player_index);
+  memset(&history->players[player_index]->rack_to_draw_before_pass_out_game_end,
+         0, sizeof(Rack));
 }
 
 void game_history_switch_names(GameHistory *history) {
