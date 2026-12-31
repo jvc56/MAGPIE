@@ -19,6 +19,9 @@
 // as copies of what they point to: Windows cannot make links without
 // privilege, and no loader depends on a file being a link.
 //
+// A download that fails for the connection's or the server's sake is tried once
+// more, from its start.
+//
 // A new edition of a lexicon reaches MAGPIE by a new release, with no new
 // MAGPIE: the manifest's format, the one thing a MAGPIE pins, changes only
 // when older MAGPIEs can't read the data.
