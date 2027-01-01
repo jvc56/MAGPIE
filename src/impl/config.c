@@ -39,6 +39,10 @@
 #include "../ent/board_layout.h"
 #include "../ent/client_state.h"
 #include "../ent/conversion_results.h"
+#include "../ent/cube.h"
+#include "../ent/cube_match_strategy.h"
+#include "../ent/cube_result.h"
+#include "../ent/cube_style.h"
 #include "../ent/data_filepaths.h"
 #include "../ent/endgame_results.h"
 #include "../ent/equity.h"
@@ -94,6 +98,7 @@
 #include "contribute.h"
 #include "contribute_tables.h"
 #include "convert.h"
+#include "cube_player.h"
 #include "data_fetch.h"
 #include "endgame.h"
 #include "gameplay.h"
@@ -408,6 +413,14 @@ struct Config {
   exec_mode_t exec_mode;
   int bingo_bonus;
   int challenge_bonus;
+  // The doubling cube's limit in new games (see cube.h), and how each computer
+  // player plays it.
+  int cube_limit;
+  // The match new games are part of, with its score before the next one.
+  CubeMatch cube_match;
+  CubeStyle cube_styles[2];
+  // The cube players autoplay's cubestyles recorder compares.
+  CubeStyleList compared_cube_styles;
   gcg_scores_t gcg_scores;
   int num_plays;
   int max_num_display_plays;
@@ -466,6 +479,10 @@ struct Config {
   Equity p1_inference_temperature;
   Equity p2_eq_margin_inference;
   Equity p2_inference_temperature;
+  // How far inferences trust the opponent's use of the doubling cube
+  // (-icube): the run-wide ones, and each player's own.
+  double inference_cube_trust;
+  double player_inference_cube_trust[2];
   multi_threading_mode_t multi_threading_mode;
   // PEG per-stage candidate counts (halving stages 1..N), parsed from -pegtopk.
   // peg_num_stages == 0 means "use the solver's built-in default schedule".
@@ -959,6 +976,15 @@ Equity config_get_p2_inference_temperature(const Config *config) {
   return config->p2_inference_temperature;
 }
 
+double config_get_inference_cube_trust(const Config *config) {
+  return config->inference_cube_trust;
+}
+
+double config_get_player_inference_cube_trust(const Config *config,
+                                              const int player_index) {
+  return config->player_inference_cube_trust[player_index];
+}
+
 Equity config_get_eq_margin_inference(const Config *config) {
   return config->eq_margin_inference;
 }
@@ -1110,6 +1136,8 @@ void config_invalidate_everything(Config *config,
   config_reset_peg_results(config);
   if (!is_loading_game_history) {
     game_history_reset(config->game_history);
+    game_history_set_cube_limit(config->game_history, config->cube_limit);
+    game_history_set_cube_match(config->game_history, &config->cube_match);
   }
 }
 
@@ -2301,6 +2329,22 @@ static void add_inference_help_arg(arg_token_t arg_token, const char **usages,
             "inferred; one given the play directly carries nothing over. On "
             "by default.";
     break;
+  case ARG_TOKEN_INFERENCE_CUBE:
+  case ARG_TOKEN_P1_INFERENCE_CUBE:
+  case ARG_TOKEN_P2_INFERENCE_CUBE:
+    usages[0] = "<trust>";
+    examples[0] = "0.5";
+    examples[1] = "0";
+    *text = "Sets how far an inference trusts what the opponent did with the "
+            "doubling cube. It weighs the racks of a play by how likely each "
+            "makes it that the opponent doubled before the play, or could "
+            "have and did not, and that they accepted a double the turn "
+            "before. That goes by how MAGPIE itself plays the cube: 1 is for "
+            "an opponent who plays it the same way, 0 (the default) ignores "
+            "the cube, and 0.5 is safer against anyone else. Only softmax "
+            "inferences ('inftemps' or 'inftemp') of games with a cube "
+            "('cube') use it, and the belief networks ('ibelief') do not.";
+    break;
   case ARG_TOKEN_INFERENCE_BELIEF:
     usages[0] = "<auto_true_or_false>";
     examples[0] = "auto";
@@ -2372,6 +2416,78 @@ static void add_inference_help_arg(arg_token_t arg_token, const char **usages,
   default:
     break;
   }
+}
+
+// The help of the cube players' options and command (see help_entry_fill, which
+// is at the function size limit).
+static void add_cube_player_help_arg(arg_token_t arg_token, const char **usages,
+                                     const char **examples, const char **text) {
+  if (arg_token == ARG_TOKEN_CUBE_MATCH) {
+    usages[0] = "<target>";
+    examples[0] = "10";
+    examples[1] = "0";
+    *text = "Makes new games with a doubling cube part of a match, which needs "
+            "the cube option. The match has one score, which starts at 0 and "
+            "moves by each game's points, up for the first player and down for "
+            "the second. Whoever moves it to the target on their side wins the "
+            "match. newgame counts the game before it if that is finished, and "
+            "starts another match after the last game of one. Computer players "
+            "double and accept by the score too. 0, the default, is no match.";
+    return;
+  }
+  if (arg_token == ARG_TOKEN_CUBE_MATCH_SCORE) {
+    usages[0] = "<score>";
+    examples[0] = "3";
+    examples[1] = "-3";
+    *text =
+        "Sets the score of the match (see the match option) before the next "
+        "game. It is above 0 if the first player leads. In autoplay every "
+        "match starts from it, and the cubestyles recorder takes every game "
+        "as played at it. switchnames turns it round. Setting another "
+        "match's target sets it to 0.";
+    return;
+  }
+  if (arg_token == ARG_TOKEN_CHOOSE_CUBE) {
+    usages[0] = "";
+    usages[1] = "<rack>";
+    examples[0] = "";
+    examples[1] = "AEINRS?";
+    *text = "Decides whether a computer player doubles, or accepts a double. "
+            "It decides for the other player if a double waits for an answer, "
+            "and otherwise for the player on turn. It changes nothing, and "
+            "prints double, play, accept or decline. Three numbers from 0 to 1 "
+            "follow: how often it doubles or accepts in such a position, the "
+            "doubler's chance of winning by the score and the tiles left, and "
+            "that chance to a player who also sees the deciding player's rack. "
+            "The rack is the deciding player's, for when it isn't set. The "
+            "cubeplayer options say how each player plays the cube.";
+    return;
+  }
+  if (arg_token == ARG_TOKEN_CUBE_STYLES) {
+    usages[0] = "<player>,<player>,...";
+    examples[0] = CUBE_STYLE_MIXED_STRING "," CUBE_STYLE_NEVER_DOUBLES_STRING;
+    examples[1] = CUBE_STYLE_MIXED_STRING ",70/78,85/62";
+    *text = "Specifies the doubling cube players that autoplay's cubestyles "
+            "recorder compares. There may be up to 8, each as for the "
+            "cubeplayer option.";
+    return;
+  }
+  usages[0] = "<mixed_never_or_percentages>";
+  examples[0] = CUBE_STYLE_MIXED_STRING;
+  examples[1] = CUBE_STYLE_NEVER_DOUBLES_STRING;
+  examples[2] = CUBE_STYLE_IGNORES_MATCH_STRING;
+  examples[3] = "70/78";
+  *text = "Specifies how computer players play the doubling cube. autoplay and "
+          "choosecube use it. cubeplayer sets both players, and cubeplayer1 "
+          "and cubeplayer2 set one. " CUBE_STYLE_MIXED_STRING
+          ", the default, doubles and accepts partly by chance, so that "
+          "neither gives its rack away, and in a match goes by the score "
+          "too. " CUBE_STYLE_NEVER_DOUBLES_STRING
+          " accepts in the same way, but never "
+          "doubles. " CUBE_STYLE_IGNORES_MATCH_STRING
+          " ignores the score of a match. Two percentages, such "
+          "as 70/78, double from the first chance of winning and decline when "
+          "the doubler's is above the second.";
 }
 
 // The help of the opening book options: autoplay's -book, and -obook (see
@@ -3311,6 +3427,15 @@ static void help_entry_fill(const Config *config, int token,
           "increment after each play, the time the chooser budgets from it. A "
           "stop ends the search with its best play so far.";
       break;
+    case ARG_TOKEN_CHOOSE_CUBE:
+    case ARG_TOKEN_CUBE_MATCH:
+    case ARG_TOKEN_CUBE_MATCH_SCORE:
+    case ARG_TOKEN_CUBE_PLAYER:
+    case ARG_TOKEN_P1_CUBE_PLAYER:
+    case ARG_TOKEN_P2_CUBE_PLAYER:
+    case ARG_TOKEN_CUBE_STYLES:
+      add_cube_player_help_arg(arg_token, usages, examples, &text);
+      break;
     case ARG_TOKEN_CHALLENGE_DECIDE:
       usages[0] = "<move>";
       usages[1] = "<move> <seconds>";
@@ -3340,7 +3465,10 @@ static void help_entry_fill(const Config *config, int token,
              "positions recorder keeps every position played; "
              "divergentpositions, with game pairs, keeps only each pair's "
              "first divergence: both games' positions at the first turn the "
-             "two games play different moves.";
+             "two games play different moves. The cubestyles recorder plays "
+             "games without the doubling cube, and works out what each player "
+             "of the cubestyles option would win from each other over them "
+             "with a cube of the cube option's limit.";
       break;
     case ARG_TOKEN_CONTRIBUTE:
       text = contribute_help(usages, examples);
@@ -3501,6 +3629,24 @@ static void help_entry_fill(const Config *config, int token,
       text =
           "Adds an overtime penalty for the given player. Overtime penalties "
           "can only be applied after the game is over.";
+      break;
+    case ARG_TOKEN_DOUBLE:
+      usages[0] = "";
+      text = "Doubles the cube, for the player on turn, in a game with a "
+             "doubling cube (see the cube option). The other player then "
+             "accepts or declines. A double is not a turn: once it is "
+             "accepted, the doubler still has to play. It gives up the right "
+             "to challenge the previous play.";
+      break;
+    case ARG_TOKEN_ACCEPT:
+      usages[0] = "";
+      text = "Accepts a double. The game's stake doubles, and only the player "
+             "who accepted may double next.";
+      break;
+    case ARG_TOKEN_DECLINE:
+      usages[0] = "";
+      text = "Declines a double, which ends the game. The doubler wins the "
+             "stake it had before the double.";
       break;
     case ARG_TOKEN_SWITCH_NAMES:
       usages[0] = "";
@@ -3665,6 +3811,18 @@ static void help_entry_fill(const Config *config, int token,
       text =
           "Specifies the number of additional points plays receive when they "
           "are unsuccessfully challenged.";
+      break;
+    case ARG_TOKEN_CUBE:
+      usages[0] = "<limit>";
+      examples[0] = "64";
+      examples[1] = "0";
+      text =
+          "Plays new games with a doubling cube, as in backgammon. The limit "
+          "is the most it can reach, a power of two; 0, the default, plays "
+          "without a cube. The winner of a game gets as many points as the "
+          "cube shows, and a tie is worth none. A game that has already "
+          "started keeps the cube it has. Autoplay's games have the cube too, "
+          "and its players double as the cubeplayer options say.";
       break;
     case ARG_TOKEN_GCG_SCORES:
       usages[0] = "<recorded_or_strict>";
@@ -3887,6 +4045,9 @@ static void help_entry_fill(const Config *config, int token,
     case ARG_TOKEN_P2_INFERENCE_TEMPERATURES:
     case ARG_TOKEN_INFERENCE_MARGIN:
     case ARG_TOKEN_INFERENCE_CARRY:
+    case ARG_TOKEN_INFERENCE_CUBE:
+    case ARG_TOKEN_P1_INFERENCE_CUBE:
+    case ARG_TOKEN_P2_INFERENCE_CUBE:
     case ARG_TOKEN_INFERENCE_BELIEF:
     case ARG_TOKEN_INFERENCE_STEER:
     case ARG_TOKEN_INFERENCE_STEER_RACKS:
@@ -5182,6 +5343,7 @@ void config_fill_infer_args(const Config *config, bool use_game_history,
                   target_known_rack, nontarget_known_rack);
   args->temperature = config->inference_temperature;
   config_set_inference_temperatures(config, args);
+  args->cube_trust = config->inference_cube_trust;
   // The tables follow the game history, so only its inferences use them.
   args->carry = config->inference_carry && use_game_history
                     ? config->inference_carry_tables
@@ -7440,6 +7602,7 @@ static void config_fill_play_chooser_strategy(const Config *config,
                                         : config->p2_utility_w_spread,
       .utility_spread_scale = is_player_one ? config->p1_utility_spread_scale
                                             : config->p2_utility_spread_scale,
+      .cube_style = config->cube_styles[player_index],
       .pat_rollout_disabled = players_data_get_pat_rollout_disabled(
           config->players_data, player_index),
       .pat_rollout_disabled_classes_mask =
@@ -7464,6 +7627,8 @@ static void config_fill_play_chooser_strategy(const Config *config,
                                     ? config->p1_inference_temperature
                                     : config->p2_inference_temperature;
   config_set_inference_temperatures(config, inference_args);
+  inference_args->cube_trust =
+      config->player_inference_cube_trust[player_index];
   play_chooser_strategy_apply_settings(
       strategy, &config->play_chooser_settings[player_index]);
   if (strategy->use_book && config->opening_book != NULL) {
@@ -7518,6 +7683,8 @@ void config_fill_autoplay_args(const Config *config,
         config_get_player_inference_steer_racks(config, player_index);
     autoplay_args->inference_steer_rollouts[player_index] = steer->rollouts;
     autoplay_args->inference_steer_max_bag[player_index] = steer->max_bag;
+    autoplay_args->inference_cube_trust[player_index] =
+        config->player_inference_cube_trust[player_index];
   }
   autoplay_args->human_readable = config_get_human_readable(config);
   autoplay_args->print_boards = config->print_boards;
@@ -7550,6 +7717,18 @@ void config_fill_autoplay_args(const Config *config,
   autoplay_args->solver_settings[1] = config->solver_settings[1];
   autoplay_args->movegen_budget[0] = config->p1_movegen_budget;
   autoplay_args->movegen_budget[1] = config->p2_movegen_budget;
+  // Leave and PAT generation learn from every turn, and a declined double
+  // would cut games short.
+  autoplay_args->cube_limit = autoplay_type == AUTOPLAY_TYPE_DEFAULT
+                                  ? config->cube_limit
+                                  : CUBE_LIMIT_OFF;
+  autoplay_args->cube_styles[0] = config->cube_styles[0];
+  autoplay_args->cube_styles[1] = config->cube_styles[1];
+  autoplay_args->replay_cube_limit = CUBE_LIMIT_OFF;
+  autoplay_args->cube_match = config->cube_match;
+  // config_autoplay sets it.
+  autoplay_args->cube_match_strategy = NULL;
+  autoplay_args->replay_cube_styles = config->compared_cube_styles;
   autoplay_args->use_book[0] = config->p1_use_book;
   autoplay_args->use_book[1] = config->p2_use_book;
   autoplay_args->opening_book = config->opening_book;
@@ -7742,13 +7921,29 @@ void config_autoplay(const Config *config, AutoplayResults *autoplay_results,
       config, &args, autoplay_type, num_games_or_min_rack_targets,
       games_before_force_draw_start, forced_racks, num_forced_racks);
   args.pat_gen_output_name = pat_gen_output_name;
+  if ((autoplay_results_get_options(autoplay_results) &
+       autoplay_results_build_option(AUTOPLAY_RECORDER_TYPE_CUBE_STYLES)) !=
+      0) {
+    // That recorder has the cube, and the games are played without it.
+    args.replay_cube_limit = args.cube_limit;
+    args.cube_limit = CUBE_LIMIT_OFF;
+  }
   // Static players' games are over too soon to be worth recording unasked,
   // even on one thread.
   const bool any_player_searches =
       config->p1_sim_plies > 0 || config->p2_sim_plies > 0 ||
       args.use_play_chooser[0] || args.use_play_chooser[1];
   config_tell_watch_rules(config, any_player_searches && args.num_threads == 1);
+  CubeMatchStrategy *cube_match_strategy = NULL;
+  if (args.cube_match.target != CUBE_MATCH_OFF &&
+      (args.cube_limit != CUBE_LIMIT_OFF ||
+       args.replay_cube_limit != CUBE_LIMIT_OFF)) {
+    cube_match_strategy =
+        cube_match_strategy_create(args.cube_match.target, config->cube_limit);
+  }
+  args.cube_match_strategy = cube_match_strategy;
   autoplay(&args, autoplay_results, error_stack);
+  cube_match_strategy_destroy(cube_match_strategy);
 }
 
 void config_fill_autoplay_player_sim_args(const Config *config,
@@ -7851,10 +8046,11 @@ static void config_find_belief_sim(Config *config, bool is_quiet) {
 // The play chooser strategy of the choose and decidechallenge commands for
 // player_index: PlayChooser's own choices, but where its own settings (-pc...)
 // say otherwise, as in autoplay, on the configuration's threads and with the
-// win% and spread weights and the inference margin and temperatures of the
-// analysis settings. Its own plays are searched under the configuration's
-// thread control, so stopping the command ends a search with its best play so
-// far. It takes the time limits as they are, zero for none given.
+// win% and spread weights and the inference margin, temperatures and trust in
+// the cube of the analysis settings. Its own plays are searched under the
+// configuration's thread control, so stopping the command ends a search with
+// its best play so far. It takes the time limits as they are, zero for none
+// given.
 static void config_fill_choose_strategy(Config *config, int player_index,
                                         PlayChooserStrategy *strategy) {
   const PlayChooserSettings *settings =
@@ -7868,6 +8064,7 @@ static void config_fill_choose_strategy(Config *config, int player_index,
   strategy->utility_spread_scale = config->utility_spread_scale;
   strategy->sim_inference_args.equity_margin = config->eq_margin_inference;
   strategy->sim_inference_args.temperature = config->inference_temperature;
+  strategy->sim_inference_args.cube_trust = config->inference_cube_trust;
   if (play_chooser_settings_get_switch(settings, PLAY_CHOOSER_SETTING_PC_BELIEF,
                                        /*auto_value=*/true)) {
     config_find_belief_sim(
@@ -8509,6 +8706,7 @@ void impl_inference_temperature_fit(Config *config, ErrorStack *error_stack) {
                             /*num_forced_racks=*/0);
   autoplay_args.pat_gen_output_name = NULL;
   autoplay_args.print_results = false;
+  autoplay_args.cube_limit = CUBE_LIMIT_OFF;
   char *players_summary = config_players_summary(config);
   const LetterDistribution *ld = config_get_ld(config);
   const InferenceTemperatureFitArgs args = {
@@ -9464,6 +9662,7 @@ char *impl_export(Config *config, ErrorStack *error_stack) {
     return empty_string();
   }
   if (game_history_get_num_events(config->game_history) == 0 &&
+      game_history_get_last_offer(config->game_history) == CUBE_OFFER_NONE &&
       !game_history_get_initial_cgp(config->game_history)) {
     error_stack_push(error_stack, ERROR_STATUS_EXPORT_NO_GAME_EVENTS,
                      string_duplicate("cannot export an empty game history"));
@@ -9497,6 +9696,25 @@ char *str_api_export(Config *config, ErrorStack *error_stack) {
 
 // Start new game
 
+// Counts the game for the match if it is a finished game of that match at its
+// present score, and starts another match if that was the last of it.
+static void config_count_match_game(Config *config) {
+  CubeMatch *match = &config->cube_match;
+  const CubeMatch *game_match =
+      game_history_get_cube_match(config->game_history);
+  int p0_points = 0;
+  if (match->target == CUBE_MATCH_OFF || match->target != game_match->target ||
+      match->p0_score != game_match->p0_score ||
+      !cube_result_get_p0_points(config->game, config->game_history,
+                                 &p0_points)) {
+    return;
+  }
+  cube_match_add_points(match, p0_points);
+  if (cube_match_get_winner(match) != CUBE_NO_PLAYER) {
+    match->p0_score = 0;
+  }
+}
+
 char *impl_new_game(Config *config, ErrorStack *error_stack) {
   if (!config_has_game_data(config)) {
     error_stack_push(
@@ -9514,6 +9732,7 @@ char *impl_new_game(Config *config, ErrorStack *error_stack) {
     return empty_string();
   }
   config_init_game(config);
+  config_count_match_game(config);
   game_reset(config->game);
   // Nothing analysed for the previous game applies to this one. Left valid,
   // its moves would be committed by index onto the empty board, replayed by
@@ -9538,6 +9757,30 @@ void execute_new_game(Config *config, ErrorStack *error_stack) {
 
 char *str_api_new_game(Config *config, ErrorStack *error_stack) {
   return impl_new_game(config, error_stack);
+}
+
+// The doubling cube
+
+// Pushes an error if a double at the position the history is at waits for its
+// answer, or was declined, so that the player can't do the action.
+static void config_check_last_double_allows(const Config *config,
+                                            const char *action,
+                                            ErrorStack *error_stack) {
+  if (!game_history_is_at_last_offer(config->game_history)) {
+    return;
+  }
+  const cube_offer_t offer = game_history_get_last_offer(config->game_history);
+  if (offer == CUBE_OFFER_PENDING) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_NOT_ALLOWED_AFTER_DOUBLE,
+        get_formatted_string(
+            "cannot %s until the double is accepted or declined", action));
+  } else if (offer == CUBE_OFFER_DECLINED) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_NOT_ALLOWED_AFTER_DOUBLE,
+        get_formatted_string(
+            "cannot %s in a game that a declined double has ended", action));
+  }
 }
 
 // Commit move
@@ -10099,6 +10342,13 @@ void config_add_game_event(Config *config, const int player_index,
 
     game_event_set_player_index(game_event, player_index);
     game_event_set_type(game_event, game_event_type);
+    if (game_history_get_last_offer(config->game_history) ==
+        CUBE_OFFER_ACCEPTED) {
+      // This is the turn the doubler still had to take.
+      game_event_set_began_with_double(game_event, true);
+      game_history_set_last_offer(config->game_history, CUBE_OFFER_NONE,
+                                  CUBE_NO_PLAYER);
+    }
     game_event_set_cgp_move_string(
         game_event, string_duplicate_allow_null(ucgi_move_string));
     game_event_set_score_adjustment(game_event, score_adjustment);
@@ -10304,6 +10554,10 @@ char *impl_commit_with_pos_args(Config *config, ErrorStack *error_stack,
     error_stack_push(error_stack, ERROR_STATUS_COMMIT_GAME_OVER,
                      string_duplicate("cannot commit a move in a game that has "
                                       "already ended"));
+    return empty_string();
+  }
+  config_check_last_double_allows(config, "commit a move", error_stack);
+  if (!error_stack_is_empty(error_stack)) {
     return empty_string();
   }
 
@@ -10672,6 +10926,12 @@ char *impl_challenge(Config *config, ErrorStack *error_stack) {
                      string_duplicate("no moves to challenge"));
     return empty_string();
   }
+  if (game_history_is_at_last_offer(config->game_history)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_NOT_ALLOWED_AFTER_DOUBLE,
+        string_duplicate("cannot challenge the previous play after doubling"));
+    return empty_string();
+  }
   const GameEvent *prev_played_event =
       game_history_get_event(config->game_history, num_played_events - 1);
   if (game_event_get_type(prev_played_event) == GAME_EVENT_CHALLENGE_BONUS) {
@@ -10978,6 +11238,242 @@ char *str_api_overtime(Config *config, ErrorStack *error_stack) {
   return impl_overtime(config, error_stack);
 }
 
+// Double, accept and decline
+
+static void config_check_double_allowed(const Config *config,
+                                        ErrorStack *error_stack) {
+  const GameHistory *history = config->game_history;
+  if (game_history_get_waiting_for_final_pass_or_challenge(history)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_DOUBLE_NOT_ALLOWED,
+        string_duplicate("cannot double when only a final pass or challenge "
+                         "is left"));
+    return;
+  }
+  if (game_over(config->game)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_DOUBLE_NOT_ALLOWED,
+        string_duplicate("cannot double in a game that has already ended"));
+    return;
+  }
+  Cube cube;
+  game_history_get_cube(history, &cube);
+  const char *reason = NULL;
+  switch (cube_get_double_status(&cube,
+                                 game_get_player_on_turn_index(config->game))) {
+  case CUBE_DOUBLE_ALLOWED:
+    return;
+  case CUBE_DOUBLE_NO_CUBE:
+    reason = "cannot double in a game without a cube; set the cube option "
+             "before starting a new game";
+    break;
+  case CUBE_DOUBLE_ALREADY_OFFERED:
+    reason = "cannot double more than once in a turn";
+    break;
+  case CUBE_DOUBLE_HELD_BY_OPPONENT:
+    reason = "cannot double while the opponent holds the cube";
+    break;
+  case CUBE_DOUBLE_AT_LIMIT:
+    reason = "cannot double past the cube's limit";
+    break;
+  }
+  error_stack_push(error_stack, ERROR_STATUS_DOUBLE_NOT_ALLOWED,
+                   string_duplicate(reason));
+}
+
+// Records offer as the history's last double, by the player on turn. Like a
+// move, a double drops the events after the position it is made in.
+static void config_set_last_offer(Config *config, const cube_offer_t offer,
+                                  ErrorStack *error_stack) {
+  config_backup_game_and_history(config);
+  game_history_truncate_to_played_events(config->game_history);
+  const int doubler_index = game_get_player_on_turn_index(config->game);
+  game_history_set_last_offer(config->game_history, offer, doubler_index);
+  const Rack *doubler_rack =
+      player_get_rack(game_get_player(config->game, doubler_index));
+  if (!rack_is_empty(doubler_rack)) {
+    rack_copy(
+        game_history_player_get_last_rack(config->game_history, doubler_index),
+        doubler_rack);
+  }
+  impl_export_if_autosave(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    config_restore_game_and_history(config);
+  }
+}
+
+char *impl_double(Config *config, ErrorStack *error_stack) {
+  if (!config_has_game_data(config)) {
+    error_stack_push(error_stack, ERROR_STATUS_CONFIG_LOAD_GAME_DATA_MISSING,
+                     string_duplicate("cannot double without lexicon"));
+    return empty_string();
+  }
+  config_init_game(config);
+  config_check_double_allowed(config, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    config_set_last_offer(config, CUBE_OFFER_PENDING, error_stack);
+  }
+  return empty_string();
+}
+
+// The deciding player's position for the choosecube command: a copy of the
+// game, with rack_str as player_index's rack unless it is NULL. Returns NULL
+// after an error, as when the player has no rack.
+static Game *config_get_cube_game(const Config *config, const int player_index,
+                                  const char *rack_str,
+                                  ErrorStack *error_stack) {
+  Game *game = game_duplicate(config->game);
+  const Rack *rack = player_get_rack(game_get_player(game, player_index));
+  if (rack_str != NULL) {
+    Rack new_rack;
+    rack_set_dist_size_and_reset(&new_rack, ld_get_size(config->ld));
+    load_rack_or_push_to_error_stack(
+        rack_str, config->ld, ERROR_STATUS_CONFIG_LOAD_MALFORMED_RACK_ARG,
+        &new_rack, error_stack);
+    if (error_stack_is_empty(error_stack)) {
+      return_rack_to_bag(game, player_index);
+      if (!draw_rack_from_bag(game, player_index, &new_rack)) {
+        error_stack_push(
+            error_stack, ERROR_STATUS_CONFIG_LOAD_RACK_NOT_IN_BAG,
+            get_formatted_string("rack '%s' is not available in the bag",
+                                 rack_str));
+      }
+    }
+  } else if (rack_is_empty(rack) && !cube_player_knows_racks(game)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CUBE_PLAYER_NEEDS_RACK,
+        get_formatted_string(
+            "%s decides about the cube, but has no rack; give "
+            "it to the command",
+            game_history_player_get_name(config->game_history, player_index)));
+  }
+  if (!error_stack_is_empty(error_stack)) {
+    game_destroy(game);
+    return NULL;
+  }
+  return game;
+}
+
+static char *impl_choose_cube(Config *config, ErrorStack *error_stack) {
+  if (!config_has_game_data(config)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_CONFIG_LOAD_GAME_DATA_MISSING,
+        string_duplicate("cannot decide about the cube without lexicon"));
+    return empty_string();
+  }
+  config_init_game(config);
+  const GameHistory *history = config->game_history;
+  const bool is_answer =
+      game_history_is_at_last_offer(history) &&
+      game_history_get_last_offer(history) == CUBE_OFFER_PENDING;
+  if (!is_answer) {
+    config_check_double_allowed(config, error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      return empty_string();
+    }
+  }
+  // The chooser wants them for its searches of plays.
+  config_load_win_pcts(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return empty_string();
+  }
+  const int doubler_index = game_get_player_on_turn_index(config->game);
+  const int player_index = is_answer ? 1 - doubler_index : doubler_index;
+  Game *game = config_get_cube_game(
+      config, player_index,
+      config_get_parg_value(config, ARG_TOKEN_CHOOSE_CUBE, 0), error_stack);
+  if (game == NULL) {
+    return empty_string();
+  }
+  Cube cube;
+  game_history_get_cube(history, &cube);
+  PlayChooserStrategy strategy;
+  config_fill_choose_strategy(config, player_index, &strategy);
+  CubeMatchStrategy *cube_match_strategy = NULL;
+  if (cube.match.target != CUBE_MATCH_OFF) {
+    cube_match_strategy =
+        cube_match_strategy_create(cube.match.target, cube.limit);
+  }
+  strategy.cube_match_strategy = cube_match_strategy;
+  PlayChooser *play_chooser = play_chooser_create(&strategy);
+  CubeDecision decision = {0};
+  const char *verdict = NULL;
+  if (is_answer) {
+    play_chooser_decide_accept(play_chooser, game, &cube, &decision,
+                               error_stack);
+    verdict = decision.is_yes ? "accept" : "decline";
+  } else {
+    play_chooser_decide_double(play_chooser, game, &cube, &decision,
+                               error_stack);
+    verdict = decision.is_yes ? "double" : "play";
+  }
+  play_chooser_destroy(play_chooser);
+  cube_match_strategy_destroy(cube_match_strategy);
+  game_destroy(game);
+  if (!error_stack_is_empty(error_stack)) {
+    return empty_string();
+  }
+  return get_formatted_string("%s %.3f %.3f %.3f\n", verdict,
+                              decision.probability, decision.public_win_chance,
+                              decision.win_chance);
+}
+
+static char *config_answer_double(Config *config, const cube_offer_t answer,
+                                  ErrorStack *error_stack) {
+  if (!game_history_is_at_last_offer(config->game_history) ||
+      game_history_get_last_offer(config->game_history) != CUBE_OFFER_PENDING) {
+    error_stack_push(error_stack, ERROR_STATUS_NO_DOUBLE_TO_ANSWER,
+                     string_duplicate("there is no double to answer"));
+    return empty_string();
+  }
+  config_set_last_offer(config, answer, error_stack);
+  return empty_string();
+}
+
+char *impl_accept(Config *config, ErrorStack *error_stack) {
+  return config_answer_double(config, CUBE_OFFER_ACCEPTED, error_stack);
+}
+
+char *impl_decline(Config *config, ErrorStack *error_stack) {
+  return config_answer_double(config, CUBE_OFFER_DECLINED, error_stack);
+}
+
+void execute_double(Config *config, ErrorStack *error_stack) {
+  char *result = impl_double(config, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    execute_show_game(config, error_stack);
+  }
+  free(result);
+}
+
+void execute_accept(Config *config, ErrorStack *error_stack) {
+  char *result = impl_accept(config, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    execute_show_game(config, error_stack);
+  }
+  free(result);
+}
+
+void execute_decline(Config *config, ErrorStack *error_stack) {
+  char *result = impl_decline(config, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    execute_show_game(config, error_stack);
+  }
+  free(result);
+}
+
+char *str_api_double(Config *config, ErrorStack *error_stack) {
+  return impl_double(config, error_stack);
+}
+
+char *str_api_accept(Config *config, ErrorStack *error_stack) {
+  return impl_accept(config, error_stack);
+}
+
+char *str_api_decline(Config *config, ErrorStack *error_stack) {
+  return impl_decline(config, error_stack);
+}
+
 // Switch names command
 
 char *impl_switch_names(Config *config, ErrorStack *error_stack) {
@@ -10986,7 +11482,15 @@ char *impl_switch_names(Config *config, ErrorStack *error_stack) {
                      string_duplicate("cannot switch names without a lexicon"));
     return empty_string();
   }
+  const CubeMatch *game_match =
+      game_history_get_cube_match(config->game_history);
+  const bool is_current_match =
+      game_match->target == config->cube_match.target &&
+      game_match->p0_score == config->cube_match.p0_score;
   game_history_switch_names(config->game_history);
+  if (is_current_match) {
+    config->cube_match = *game_match;
+  }
   impl_export_if_autosave(config, error_stack);
   return empty_string();
 }
@@ -13483,6 +13987,7 @@ enum {
 #define CONFIG_DEFAULT_UTILITY_W_SPREAD 0.5
 #define CONFIG_DEFAULT_UTILITY_SPREAD_SCALE 100.0
 #define CONFIG_DEFAULT_USER_CUTOFF 0.005
+#define CONFIG_DEFAULT_INFERENCE_CUBE_TRUST 0.0
 
 // Contribute
 //
@@ -14676,6 +15181,9 @@ static void config_contribute_reset_player_settings(Config *config,
   *(p1 ? &config->p1_inference_temperature
        : &config->p2_inference_temperature) =
       int_to_equity(CONFIG_DEFAULT_INFERENCE_TEMPERATURE);
+  // The cube says nothing: birdtest has no field for it (-icube1/-icube2).
+  config->player_inference_cube_trust[player_index] =
+      CONFIG_DEFAULT_INFERENCE_CUBE_TRUST;
   *(p1 ? &config->p1_utility_w_winpct : &config->p2_utility_w_winpct) =
       CONFIG_DEFAULT_UTILITY_W_WINPCT;
   *(p1 ? &config->p1_utility_w_spread : &config->p2_utility_w_spread) =
@@ -15894,6 +16402,8 @@ void config_contribute_reset_shared_settings(Config *config) {
   // As is the steering of the run-wide inferences. A player's own is its
   // inference_steer (config_contribute_apply_inference_steer).
   config->inference_steer = false;
+  // And what the run-wide ones make of the doubling cube.
+  config->inference_cube_trust = CONFIG_DEFAULT_INFERENCE_CUBE_TRUST;
 }
 
 // Applies the run-wide settings a task request states, on top of
@@ -18091,6 +18601,134 @@ static void config_load_board_display(Config *config, ErrorStack *error_stack) {
   }
 }
 
+// Loads one of the cube player options into the styles of the players from
+// first_player_index to last_player_index.
+static void config_load_cube_style(Config *config, const arg_token_t arg_token,
+                                   const int first_player_index,
+                                   const int last_player_index,
+                                   ErrorStack *error_stack) {
+  const char *style_str = config_get_parg_value(config, arg_token, 0);
+  if (style_str == NULL) {
+    return;
+  }
+  CubeStyle style = {.type = CUBE_STYLE_MIXED};
+  cube_style_load(style_str, &style, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  for (int player_index = first_player_index; player_index <= last_player_index;
+       player_index++) {
+    config->cube_styles[player_index] = style;
+  }
+}
+
+// How the players play the cube: -cubeplayer sets both, and -cubeplayer1 and
+// -cubeplayer2 then set one.
+static void config_load_cube_styles(Config *config, ErrorStack *error_stack) {
+  config_load_cube_style(config, ARG_TOKEN_CUBE_PLAYER, 0, 1, error_stack);
+  config_load_cube_style(config, ARG_TOKEN_P1_CUBE_PLAYER, 0, 0, error_stack);
+  config_load_cube_style(config, ARG_TOKEN_P2_CUBE_PLAYER, 1, 1, error_stack);
+  const char *compared_styles_str =
+      config_get_parg_value(config, ARG_TOKEN_CUBE_STYLES, 0);
+  if (compared_styles_str != NULL) {
+    cube_style_list_load(compared_styles_str, &config->compared_cube_styles,
+                         error_stack);
+  }
+}
+
+// How far inferences trust the opponent's use of the cube: -icube sets the
+// run-wide trust and both players', and -icube1 and -icube2 then set one's.
+static void config_load_inference_cube_trust(Config *config,
+                                             ErrorStack *error_stack) {
+  if (config_get_parg_value(config, ARG_TOKEN_INFERENCE_CUBE, 0)) {
+    config_load_double(config, ARG_TOKEN_INFERENCE_CUBE, 0, 1,
+                       &config->inference_cube_trust, error_stack);
+    if (!error_stack_is_empty(error_stack)) {
+      return;
+    }
+    config->player_inference_cube_trust[0] = config->inference_cube_trust;
+    config->player_inference_cube_trust[1] = config->inference_cube_trust;
+  }
+  config_load_double(config, ARG_TOKEN_P1_INFERENCE_CUBE, 0, 1,
+                     &config->player_inference_cube_trust[0], error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  config_load_double(config, ARG_TOKEN_P2_INFERENCE_CUBE, 0, 1,
+                     &config->player_inference_cube_trust[1], error_stack);
+}
+
+// Loads the cube option, which a game that has yet to start takes at once.
+static void config_load_cube_limit(Config *config, ErrorStack *error_stack) {
+  if (!config_get_parg_value(config, ARG_TOKEN_CUBE, 0)) {
+    return;
+  }
+  int cube_limit = CUBE_LIMIT_OFF;
+  config_load_int(config, ARG_TOKEN_CUBE, CUBE_LIMIT_OFF, CUBE_MAX_LIMIT,
+                  &cube_limit, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  if (!cube_limit_is_valid(cube_limit)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_INVALID_CUBE_LIMIT,
+        get_formatted_string("the doubling cube's limit must be 0 or a power "
+                             "of two from %d to %d, but got %d",
+                             CUBE_MIN_LIMIT, CUBE_MAX_LIMIT, cube_limit));
+    return;
+  }
+  config->cube_limit = cube_limit;
+  if (game_history_get_num_events(config->game_history) == 0 &&
+      game_history_get_last_offer(config->game_history) == CUBE_OFFER_NONE) {
+    game_history_set_cube_limit(config->game_history, cube_limit);
+  }
+}
+
+// Goes after the limit, which a match needs.
+static void config_load_cube_match(Config *config, ErrorStack *error_stack) {
+  CubeMatch match = config->cube_match;
+  if (config->cube_limit == CUBE_LIMIT_OFF) {
+    match = (CubeMatch){.target = CUBE_MATCH_OFF, .p0_score = 0};
+  }
+  config_load_int(config, ARG_TOKEN_CUBE_MATCH, CUBE_MATCH_OFF,
+                  CUBE_MATCH_MAX_TARGET, &match.target, error_stack);
+  if (match.target != config->cube_match.target) {
+    match.p0_score = 0;
+  }
+  config_load_int(config, ARG_TOKEN_CUBE_MATCH_SCORE, -CUBE_MATCH_MAX_TARGET,
+                  CUBE_MATCH_MAX_TARGET, &match.p0_score, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  if (match.target != CUBE_MATCH_OFF && config->cube_limit == CUBE_LIMIT_OFF) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_INVALID_CUBE_MATCH,
+        string_duplicate("a match needs a doubling cube, such as -cube 64"));
+    return;
+  }
+  if (!cube_match_is_valid(&match)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_INVALID_CUBE_MATCH,
+        match.target == CUBE_MATCH_OFF
+            ? string_duplicate("a match's score needs a match, such as -match "
+                               "10")
+            : get_formatted_string("the score of a match to %d must be between "
+                                   "%d and %d, but got %d",
+                                   match.target, 1 - match.target,
+                                   match.target - 1, match.p0_score));
+    return;
+  }
+  if (match.target == config->cube_match.target &&
+      match.p0_score == config->cube_match.p0_score) {
+    return;
+  }
+  config->cube_match = match;
+  if (game_history_get_num_events(config->game_history) == 0 &&
+      game_history_get_last_offer(config->game_history) == CUBE_OFFER_NONE) {
+    game_history_set_cube_match(config->game_history, &match);
+  }
+}
+
 void config_load_data(Config *config, ErrorStack *error_stack) {
   const char *new_path = config_get_parg_value(config, ARG_TOKEN_DATA_PATH, 0);
   if (new_path) {
@@ -18124,6 +18762,26 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
 
   config_load_int(config, ARG_TOKEN_CHALLENGE_BONUS, 0, INT_MAX,
                   &config->challenge_bonus, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
+  config_load_cube_limit(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
+  config_load_cube_match(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
+  config_load_cube_styles(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
+  config_load_inference_cube_trust(config, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -19684,6 +20342,18 @@ char *str_api_challenge_decide(Config *config, ErrorStack *error_stack) {
   return config_challenge_decision_string(config);
 }
 
+void execute_choose_cube(Config *config, ErrorStack *error_stack) {
+  char *result = impl_choose_cube(config, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    thread_control_print(config->thread_control, result);
+  }
+  free(result);
+}
+
+char *str_api_choose_cube(Config *config, ErrorStack *error_stack) {
+  return impl_choose_cube(config, error_stack);
+}
+
 void execute_autoplay(Config *config, ErrorStack *error_stack) {
   impl_autoplay(config, error_stack);
 }
@@ -20722,6 +21392,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_CHALLENGE, "challenge", 0, 1, challenge, generic, false);
   cmd(ARG_TOKEN_UNCHALLENGE, "unchallenge", 0, 1, unchallenge, generic, false);
   cmd(ARG_TOKEN_OVERTIME, "overtimepenalty", 2, 2, overtime, generic, false);
+  cmd(ARG_TOKEN_DOUBLE, "double", 0, 0, double, generic, false);
+  cmd(ARG_TOKEN_ACCEPT, "accept", 0, 0, accept, generic, false);
+  cmd(ARG_TOKEN_DECLINE, "decline", 0, 0, decline, generic, false);
   cmd(ARG_TOKEN_SWITCH_NAMES, "switchnames", 0, 0, switch_names, generic,
       false);
   cmd(ARG_TOKEN_SHOW_GAME, "shgame", 0, 0, show_game, generic, true);
@@ -20751,6 +21424,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   cmd(ARG_TOKEN_CHOOSE, "choose", 1, 4, choose, generic, false);
   cmd(ARG_TOKEN_CHALLENGE_DECIDE, "decidechallenge", 1, 5, challenge_decide,
       generic, false);
+  cmd(ARG_TOKEN_CHOOSE_CUBE, "choosecube", 0, 1, choose_cube, generic, false);
   cmd(ARG_TOKEN_AUTOPLAY, "autoplay", 2, 2, autoplay, autoplay, false);
   cmd(ARG_TOKEN_CONVERT, "convert", 2, 5, convert, generic, false);
   cmd(ARG_TOKEN_CONTRIBUTE, "contribute", 0, 1, contribute, generic, false);
@@ -20773,6 +21447,13 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_DATA_RELEASE, "release", 1, 1);
   arg(ARG_TOKEN_BINGO_BONUS, "bb", 1, 1);
   arg(ARG_TOKEN_CHALLENGE_BONUS, "cb", 1, 1);
+  arg(ARG_TOKEN_CUBE, "cube", 1, 1);
+  arg(ARG_TOKEN_CUBE_MATCH, "match", 1, 1);
+  arg(ARG_TOKEN_CUBE_MATCH_SCORE, "matchscore", 1, 1);
+  arg(ARG_TOKEN_CUBE_PLAYER, "cubeplayer", 1, 1);
+  arg(ARG_TOKEN_P1_CUBE_PLAYER, "cubeplayer1", 1, 1);
+  arg(ARG_TOKEN_P2_CUBE_PLAYER, "cubeplayer2", 1, 1);
+  arg(ARG_TOKEN_CUBE_STYLES, "cubestyles", 1, 1);
   arg(ARG_TOKEN_GCG_SCORES, "gcgscores", 1, 1);
   arg(ARG_TOKEN_BOARD_LAYOUT, "bdn", 1, 1);
   arg(ARG_TOKEN_GAME_VARIANT, "var", 1, 1);
@@ -20849,6 +21530,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_P2_INFERENCE_TEMPERATURES, "inftemps2", 1, 1);
   arg(ARG_TOKEN_INFERENCE_MARGIN, "imargin", 1, 1);
   arg(ARG_TOKEN_INFERENCE_CARRY, "icarry", 1, 1);
+  arg(ARG_TOKEN_INFERENCE_CUBE, "icube", 1, 1);
+  arg(ARG_TOKEN_P1_INFERENCE_CUBE, "icube1", 1, 1);
+  arg(ARG_TOKEN_P2_INFERENCE_CUBE, "icube2", 1, 1);
   arg(ARG_TOKEN_INFERENCE_BELIEF, "ibelief", 1, 1);
   arg(ARG_TOKEN_INFERENCE_STEER, "isteer", 1, 1);
   arg(ARG_TOKEN_INFERENCE_STEER_RACKS, "isteerracks", 1, 1);
@@ -21043,6 +21727,14 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->exec_mode = EXEC_MODE_ASYNC;
   config->bingo_bonus = DEFAULT_BINGO_BONUS;
   config->challenge_bonus = DEFAULT_CHALLENGE_BONUS;
+  config->cube_limit = CUBE_LIMIT_OFF;
+  config->cube_match = (CubeMatch){.target = CUBE_MATCH_OFF, .p0_score = 0};
+  config->cube_styles[0] = (CubeStyle){.type = CUBE_STYLE_MIXED};
+  config->cube_styles[1] = (CubeStyle){.type = CUBE_STYLE_MIXED};
+  config->compared_cube_styles =
+      (CubeStyleList){.styles = {{.type = CUBE_STYLE_MIXED},
+                                 {.type = CUBE_STYLE_NEVER_DOUBLES}},
+                      .num_styles = 2};
   config->gcg_scores = GCG_SCORES_RECORDED;
   config->num_plays = CONFIG_DEFAULT_NUM_PLAYS;
   config->max_num_display_plays = 15;
@@ -21084,6 +21776,9 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
       int_to_equity(CONFIG_DEFAULT_INFERENCE_TEMPERATURE);
   config->p2_inference_temperature =
       int_to_equity(CONFIG_DEFAULT_INFERENCE_TEMPERATURE);
+  config->inference_cube_trust = CONFIG_DEFAULT_INFERENCE_CUBE_TRUST;
+  config->player_inference_cube_trust[0] = CONFIG_DEFAULT_INFERENCE_CUBE_TRUST;
+  config->player_inference_cube_trust[1] = CONFIG_DEFAULT_INFERENCE_CUBE_TRUST;
   config->eq_margin_inference = int_to_equity(CONFIG_DEFAULT_INFERENCE_MARGIN);
   config->inference_carry = true;
   // The belief networks infer wherever the tables are auto, in the lexica that
@@ -21342,6 +22037,17 @@ void config_add_string_setting_to_string_builder(const Config *config,
   }
 }
 
+static void config_add_cube_style_setting(const Config *config,
+                                          StringBuilder *sb,
+                                          const arg_token_t arg_token,
+                                          const CubeStyle *style) {
+  StringBuilder *style_sb = string_builder_create();
+  string_builder_add_cube_style(style_sb, style);
+  config_add_string_setting_to_string_builder(config, sb, arg_token,
+                                              string_builder_peek(style_sb));
+  string_builder_destroy(style_sb);
+}
+
 void config_add_int_setting_to_string_builder(const Config *config,
                                               StringBuilder *sb,
                                               arg_token_t arg_token,
@@ -21462,6 +22168,8 @@ static void config_add_lexicon_data_setting_to_string_builder(
 static const arg_token_t config_saved_settings[] = {
     ARG_TOKEN_BINGO_BONUS,
     ARG_TOKEN_CHALLENGE_BONUS,
+    ARG_TOKEN_CUBE,
+    ARG_TOKEN_CUBE_MATCH,
     ARG_TOKEN_BOARD_LAYOUT,
     ARG_TOKEN_GAME_VARIANT,
     ARG_TOKEN_LETTER_DISTRIBUTION,
@@ -21635,6 +22343,7 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_PEG_OUTCOMES:
     case ARG_TOKEN_CHOOSE:
     case ARG_TOKEN_CHALLENGE_DECIDE:
+    case ARG_TOKEN_CHOOSE_CUBE:
     case ARG_TOKEN_AUTOPLAY:
     case ARG_TOKEN_CONTRIBUTE:
     case ARG_TOKEN_CONVERT:
@@ -21655,6 +22364,9 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_CHALLENGE:
     case ARG_TOKEN_UNCHALLENGE:
     case ARG_TOKEN_OVERTIME:
+    case ARG_TOKEN_DOUBLE:
+    case ARG_TOKEN_ACCEPT:
+    case ARG_TOKEN_DECLINE:
     case ARG_TOKEN_SWITCH_NAMES:
     case ARG_TOKEN_SHOW_GAME:
     case ARG_TOKEN_SHOW_MOVES:
@@ -21694,6 +22406,43 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
       config_add_int_setting_to_string_builder(config, sb, arg_token,
                                                config->challenge_bonus);
       break;
+    case ARG_TOKEN_CUBE:
+      config_add_int_setting_to_string_builder(config, sb, arg_token,
+                                               config->cube_limit);
+      break;
+    case ARG_TOKEN_CUBE_MATCH:
+      config_add_int_setting_to_string_builder(config, sb, arg_token,
+                                               config->cube_match.target);
+      break;
+    case ARG_TOKEN_CUBE_MATCH_SCORE:
+      config_add_int_setting_to_string_builder(config, sb, arg_token,
+                                               config->cube_match.p0_score);
+      break;
+    case ARG_TOKEN_CUBE_PLAYER:
+      // One word for both, or none where they differ.
+      if (cube_styles_are_equal(&config->cube_styles[0],
+                                &config->cube_styles[1])) {
+        config_add_cube_style_setting(config, sb, arg_token,
+                                      &config->cube_styles[0]);
+      }
+      break;
+    case ARG_TOKEN_P1_CUBE_PLAYER:
+      config_add_cube_style_setting(config, sb, arg_token,
+                                    &config->cube_styles[0]);
+      break;
+    case ARG_TOKEN_P2_CUBE_PLAYER:
+      config_add_cube_style_setting(config, sb, arg_token,
+                                    &config->cube_styles[1]);
+      break;
+    case ARG_TOKEN_CUBE_STYLES: {
+      StringBuilder *styles_sb = string_builder_create();
+      string_builder_add_cube_style_list(styles_sb,
+                                         &config->compared_cube_styles);
+      config_add_string_setting_to_string_builder(
+          config, sb, arg_token, string_builder_peek(styles_sb));
+      string_builder_destroy(styles_sb);
+      break;
+    }
     case ARG_TOKEN_GCG_SCORES:
       config_add_string_setting_to_string_builder(
           config, sb, arg_token,
@@ -22065,6 +22814,23 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
             equity_to_double(config->p2_inference_temperature));
       }
       break;
+    case ARG_TOKEN_INFERENCE_CUBE:
+      if (config->inference_cube_trust != CONFIG_DEFAULT_INFERENCE_CUBE_TRUST) {
+        config_add_double_setting_to_string_builder(
+            config, sb, arg_token, config->inference_cube_trust);
+      }
+      break;
+    case ARG_TOKEN_P1_INFERENCE_CUBE:
+    case ARG_TOKEN_P2_INFERENCE_CUBE: {
+      const double player_trust =
+          config->player_inference_cube_trust
+              [arg_token == ARG_TOKEN_P1_INFERENCE_CUBE ? 0 : 1];
+      if (player_trust != config->inference_cube_trust) {
+        config_add_double_setting_to_string_builder(config, sb, arg_token,
+                                                    player_trust);
+      }
+      break;
+    }
     case ARG_TOKEN_INFERENCE_CARRY:
       config_add_bool_setting_to_string_builder(config, sb, arg_token,
                                                 config->inference_carry);

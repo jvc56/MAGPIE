@@ -359,6 +359,22 @@ typedef enum {
   // A game record's rack with unknown tiles ('_') lacks letters its move
   // uses, more of them than it has unknown tiles.
   ERROR_STATUS_GCG_PARSE_UNKNOWN_TILES_EXCEEDED,
+  // Doubling cube errors
+  // A cube's limit is not 0 or a power of two in range.
+  ERROR_STATUS_INVALID_CUBE_LIMIT,
+  // A match's target or score is out of range, or it has no cube.
+  ERROR_STATUS_INVALID_CUBE_MATCH,
+  // A game record has a double that the cube's rules don't allow.
+  ERROR_STATUS_GCG_PARSE_INVALID_DOUBLE,
+  // The player on turn may not double now.
+  ERROR_STATUS_DOUBLE_NOT_ALLOWED,
+  // There is no double to accept or decline.
+  ERROR_STATUS_NO_DOUBLE_TO_ANSWER,
+  // A play or a challenge came while a double waits for its answer, or after
+  // one was declined; or a challenge by a player who has doubled this turn.
+  ERROR_STATUS_NOT_ALLOWED_AFTER_DOUBLE,
+  ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_CUBE_PLAYER,
+  ERROR_STATUS_CUBE_PLAYER_NEEDS_RACK,
   // A build whose RACK_SIZE is over SMALL_MOVE_MAX_TILES was asked for a solve
   // that a small move can't hold the plays of.
   ERROR_STATUS_ENDGAME_RACK_TOO_LARGE,

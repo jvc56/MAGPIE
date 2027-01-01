@@ -2,12 +2,16 @@
 #define PLAY_CHOOSER_H
 
 #include "../def/belief_defs.h"
+#include "../ent/cube.h"
+#include "../ent/cube_match_strategy.h"
+#include "../ent/cube_style.h"
 #include "../ent/endgame_results.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
 #include "../ent/game_timer.h"
 #include "../ent/inference_args.h"
 #include "../ent/inference_carry.h"
+#include "../ent/inference_cube.h"
 #include "../ent/inference_results.h"
 #include "../ent/lamc_args.h"
 #include "../ent/move.h"
@@ -18,6 +22,7 @@
 #include "../ent/thread_control.h"
 #include "../ent/win_pct.h"
 #include "../util/io_util.h"
+#include "cube_player.h"
 #include "endgame.h"
 #include "move_gen_base.h"
 #include "peg.h"
@@ -155,6 +160,10 @@ typedef struct PlayChooserStrategy {
   // Order of the endgame decision's two solves; the default solves them
   // concurrently. The other orders are for tests.
   play_chooser_challenge_order_t challenge_order;
+  // How the chooser plays the doubling cube, in a game with one.
+  CubeStyle cube_style;
+  // For the match the game is part of, or NULL without one (see cube_player.h).
+  const CubeMatchStrategy *cube_match_strategy;
   WinPct *win_pcts; // required for SIM; not owned
   int num_threads;  // 0 = 1
   // PEG scenario stride: 1 = full enumeration, k > 1 = weight-stratified
@@ -236,12 +245,12 @@ typedef struct PlayChooserStrategy {
   // such a sim first infers the tiles the opponent kept from the play given
   // to play_chooser_set_previous_move, and draws the opponent's racks from
   // the result. sim_inference_args holds the inference's settings: its
-  // margin, temperatures, cutoff optimization and steering (see
-  // inference_args.h). The chooser fills in the rest. With
-  // sim_inference_carry, the inferences carry over between the opponent's
-  // turns (see inference_carry.h). The time an inference takes comes out of
-  // the sim's budget, and its steering may take a quarter of that budget at
-  // most. Zero/unset: the sims infer nothing.
+  // margin, temperatures, cutoff optimization, steering and trust in the
+  // opponent's use of the cube (see inference_args.h). The chooser fills in the
+  // rest. With sim_inference_carry, the inferences carry over between the
+  // opponent's turns (see inference_carry.h). The time an inference takes comes
+  // out of the sim's budget, and its steering may take a quarter of that budget
+  // at most. Zero/unset: the sims infer nothing.
   bool sim_use_inference;
   // Infer only where it was measured to help (see
   // play_chooser_inference_helps).
@@ -491,6 +500,14 @@ void play_chooser_set_previous_move(PlayChooser *play_chooser,
                                     const Game *game_before_move,
                                     const Move *move);
 
+// Tells the chooser what the opponent did with the doubling cube while they
+// held the rack of the play given to play_chooser_set_previous_move, for the
+// same call: how far its inference goes by that is in the strategy's
+// sim_inference_args. The position in it is borrowed until that call returns. A
+// chooser that has the game's history finds it there itself.
+void play_chooser_set_previous_cube_action(
+    PlayChooser *play_chooser, const InferenceCubeAction *cube_action);
+
 // Tells a chooser made for one play (the choose command) the game it plays
 // in, for the next play_chooser_choose_move call: game_history, whose last
 // play is the one given to play_chooser_set_previous_move. Its inference of
@@ -621,6 +638,23 @@ void play_chooser_decide_challenge(PlayChooser *play_chooser,
                                    const Move *opp_move,
                                    ChallengeDecision *decision,
                                    ErrorStack *error_stack);
+
+// Decide whether the chooser, on turn in game, doubles the cube before playing.
+// The cube must let them (see cube_get_double_status). With tiles in the bag
+// the decision follows the cube player (see cube_player.h), which takes one
+// move generation and no search. Once the bag is empty, a strategy that solves
+// endgames solves this one for the result, in as long as a challenge decision
+// may take (see challenge_decision_seconds); the solve then serves the
+// chooser's play too.
+void play_chooser_decide_double(PlayChooser *play_chooser, Game *game,
+                                const Cube *cube, CubeDecision *decision,
+                                ErrorStack *error_stack);
+
+// Decide, in the same way, whether the chooser accepts the pending double of
+// the opponent, who is on turn in game.
+void play_chooser_decide_accept(PlayChooser *play_chooser, Game *game,
+                                const Cube *cube, CubeDecision *decision,
+                                ErrorStack *error_stack);
 
 // Remove a successfully challenged move from the board and record the
 // returned letters in the offending player's known rack from phonies (the

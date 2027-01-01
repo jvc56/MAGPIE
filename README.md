@@ -618,6 +618,98 @@ bonus off again without affecting later moves. With `-autosavegcg true`, the
 default, the game is saved after every change, so `export` is only needed to
 save it under another name.
 
+### Doubling cube
+
+With `set -cube 64`, new games are played with a doubling cube, as in
+backgammon. The number is the highest value the cube can reach, a power of two;
+`0`, the default, plays without one.
+
+| Command            | What it does                                                                        |
+| ------------------ | ----------------------------------------------------------------------------------- |
+| `double` (`do`)    | Doubles, for the player on turn. The other player then accepts or declines.         |
+| `accept` (`ac`)    | Accepts: the stake doubles, and only the player who accepted may double next.       |
+| `decline` (`decl`) | Declines, which ends the game: the doubler wins the stake it had before the double. |
+
+A double is not a turn. After it is accepted, the doubler still has to play. It
+gives up the right to challenge the previous play, so challenge first. The
+winner of a game gets as many points as the cube shows, and a tie is worth
+none. Exported GCG files record the cube in descriptions and notes that begin
+with `cube:`, which other programs show as ordinary text.
+
+MAGPIE can play the cube too. `choosecube` says what it would do for the player
+on turn, or for the other player if a double is waiting for an answer. Give it
+that player's rack if the game doesn't have it. Here the player on turn is 66
+points ahead early in the game, with a bad rack:
+
+```
+magpie> choosecube IIUUVWW
+double 0.963 0.781 0.672
+```
+
+After the decision come how often it doubles (or accepts) in such a position, the
+doubler's chance of winning as both players can work it out from the score and the
+tiles left, and that chance to someone who also sees the deciding player's rack.
+MAGPIE decides partly by chance, and sometimes doubles with a bad rack, so that a
+double doesn't give its rack away.
+
+With `-cube`, `autoplay games` plays its games with the cube, and adds points per
+game, doubles and final stakes to the results. `-cubeplayer never` makes both
+players never double, and `-cubeplayer1` and `-cubeplayer2` set one of them, to
+measure what doubling is worth. The strategy was trained on static CSW24 games
+on the standard board. It estimates the chance of winning from the score, the
+tiles left and the best static play, also for a player who simulates to choose
+plays. Only with the bag empty does a player who solves endgames solve this one
+to decide.
+
+Two percentages make a simpler player: `-cubeplayer2 70/78` doubles from a 70%
+chance of winning, and declines when the doubler's is above 78%.
+
+To compare ways to play the cube, `autoplay cubestyles` takes fewer games than
+playing matches, and compares up to 8 players at once. It plays the games without
+a cube, and works out from the turns what each player of `-cubestyles` would win
+from each other:
+
+```
+magpie> autoplay cubestyles 10000 -cube 64 -cubestyles mixed,never,70/78
+```
+
+It gives the points a game of each against each, and the doubles and final stakes of
+each against itself. It leaves nothing to the luck of a player's decisions or of
+who goes first. It assumes that the cube doesn't change the plays, and that with
+the bag empty the players judge the result by the best static plays.
+
+A double also says something of the doubler's rack. `-icube 0.5` makes softmax
+inferences use what the opponent did with the cube, trusting MAGPIE's strategy to
+that degree; it is off by default. See
+[softmax inference](docs/softmax-inference.md#the-doubling-cube).
+
+#### Matches with the cube
+
+`set -cube 64 -match 10` makes new games part of a match. It has one score, which
+starts at 0. Each game moves it by its points, up if player 1 wins and down if
+player 2 does, and whoever moves it 10 points to their side wins the match. The
+score is under the board, below the cube:
+
+```
+Cube: 1, in the middle (limit 64)
+Match to 10: Player 1 leads by 3
+```
+
+`newgame` counts the game before it, if that is finished, and starts another match
+after the last game of one. `switchnames` changes the players' seats and turns the
+score round. `-matchscore 3`, or `-matchscore -3`, sets it. Exported GCG files
+record the match and its score before the game.
+
+MAGPIE doubles and accepts by the score, which matters most near the end. A player
+who needs 1 point never doubles, since a point is enough. Their opponent, who loses
+the match with any loss, doubles at once. `-cubeplayer points` ignores the score.
+
+With `-match`, `autoplay games` plays matches, each from the score of `-matchscore`,
+and counts those each player wins. Each thread plays its own, and those that aren't
+over when the games run out don't count. `autoplay cubestyles` takes every game as
+played at that score, and gives what each player adds to its chance of winning the
+match. Rack inference doesn't use the cube in a match.
+
 ### Analyzing a whole game
 
 `analyze` (`an`) evaluates every turn of a game and writes the results to

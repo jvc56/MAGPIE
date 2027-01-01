@@ -155,6 +155,56 @@ inference without the option. Each player inferred has two tables of one
 float per leave of the KLV, 3.7 MB each for the English leaves, allocated at
 the first softmax inference.
 
+## The doubling cube
+
+In a game with a doubling cube, what a player did with it says something of
+their rack too. `-icube <trust>` makes softmax inferences use it: the weight of
+each rack is multiplied by how likely the player was to do what they did, had
+they held it. `-icube1` and `-icube2` set the trust of one player, as the one
+who infers. It is 0, off, by default. Three things count:
+
+- the player doubled before the play, and the double was accepted;
+- they could have doubled before it, and did not;
+- they accepted a double on the turn before, holding the same tiles.
+
+How likely each is comes from the strategy of MAGPIE's own cube player
+(`src/ent/cube_strategy.c`). The trust, up to 0.99, is the share of that
+strategy in the likelihood. The rest is a player who doubles, or accepts, as
+often in that position but without looking at their rack, which says nothing
+about it. The output of `infer` then has a line such as
+`Doubling cube: doubled`.
+
+Nobody else doubles as MAGPIE does, so the trust matters. In bits of extra weight
+on the tiles really kept, added up over a game, for doubles accepted and not made:
+
+| The opponent doubles | Trust 0.25 | 0.5 | 0.75 | 0.99 |
+| --- | --- | --- | --- | --- |
+| as MAGPIE does | +0.10 | +0.17 | +0.24 | +0.30 |
+| with a 70% chance of winning or more | +0.07 | +0.11 | +0.13 | +0.11 |
+| with a 60% chance of winning or more | +0.07 | +0.12 | +0.14 | -0.05 |
+| as often as MAGPIE would there, but blind to their rack | -0.01 | -0.05 | -0.16 | -0.85 |
+
+Against anyone but MAGPIE, 0.5 is a sensible value: it gets more than half of what
+there is to gain, and loses little to a player whose doubles say nothing. The
+figures come from 3,499 plays of 420 CSW24 games between static players who choose
+by a softmax.
+
+A double accepted says much (+0.56 bits, standard error 0.09), accepting one says
+less (+0.32, 0.06), and not doubling next to nothing (+0.013, 0.002) but on nearly
+every turn. That did not show in play: over 2,000 pairs of games between 2-ply
+players, one trusting the other's cube fully won 0.019 points a game more than one
+who ignored it, with a standard error of 0.039. How this was measured, and more of
+what was found, is in `notes/doubling_cube`.
+
+The cube is not used by an inference with a hard margin, by the belief
+networks, by `inftempfit`, or by one given the play directly
+(`infer <player> <tiles> ...`), nor when the player kept no tiles, nor in a match
+(`-match`), where the score changes what a double says. An inference
+takes about 10% longer with it, and more than twice as long after an accepted
+double, whose board has to be scored as well. With `-icube 0`, or without a cube,
+the time and the results are those of an inference without the option. A
+carry-over table made with one trust is not used with another.
+
 ## Sim steering
 
 The weight of a rack is `exp(-loss / T)`, where the loss is how much static

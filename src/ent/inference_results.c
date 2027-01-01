@@ -36,6 +36,7 @@ struct InferenceResults {
   Equity target_score;
   Equity equity_margin;
   Equity temperature;
+  InferenceCubeUse cube_use;
   double elapsed_seconds;
   Rack target_played_tiles;
   Rack target_known_unplayed_tiles;
@@ -52,6 +53,7 @@ InferenceResults *inference_results_create(AliasMethod *alias_method) {
   memset(results->weight_subtotals, 0, sizeof(results->weight_subtotals));
   results->has_weights = false;
   results->temperature = 0;
+  results->cube_use = (InferenceCubeUse){0};
   results->elapsed_seconds = 0;
   results->leave_rack_list = NULL;
   if (alias_method) {
@@ -102,6 +104,7 @@ inference_results_duplicate(const InferenceResults *inference_results) {
   new_results->target_score = inference_results->target_score;
   new_results->equity_margin = inference_results->equity_margin;
   new_results->temperature = inference_results->temperature;
+  new_results->cube_use = inference_results->cube_use;
   new_results->elapsed_seconds = inference_results->elapsed_seconds;
   new_results->target_played_tiles = inference_results->target_played_tiles;
   new_results->target_known_unplayed_tiles =
@@ -138,6 +141,7 @@ void inference_results_reset(InferenceResults *results, int leave_list_capacity,
     results->has_weights = false;
   }
   results->temperature = 0;
+  results->cube_use = (InferenceCubeUse){0};
   results->elapsed_seconds = 0;
   if (leave_list_capacity > 0) {
     if (!results->leave_rack_list) {
@@ -198,6 +202,16 @@ double inference_results_get_elapsed_seconds(const InferenceResults *results) {
 void inference_results_set_elapsed_seconds(InferenceResults *results,
                                            double seconds) {
   results->elapsed_seconds = seconds;
+}
+
+InferenceCubeUse
+inference_results_get_cube_use(const InferenceResults *results) {
+  return results->cube_use;
+}
+
+void inference_results_set_cube_use(InferenceResults *results,
+                                    const InferenceCubeUse cube_use) {
+  results->cube_use = cube_use;
 }
 
 Equity inference_results_get_temperature(const InferenceResults *results) {

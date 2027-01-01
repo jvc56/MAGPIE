@@ -20,6 +20,7 @@
 #include "../ent/validated_move.h"
 #include "../util/io_util.h"
 #include "../util/string_util.h"
+#include "cube_string.h"
 #include "equity_string.h"
 #include "letter_distribution_string.h"
 #include "move_string.h"
@@ -574,6 +575,9 @@ void string_builder_add_game_internal(
   }
   string_builder_add_board_bottom_border(game_string_options, game_string);
   string_builder_add_string(game_string, "\n");
+  if (game_history) {
+    string_builder_add_cube(game_string, game, game_history);
+  }
   int num_moves_to_display = 0;
   if (move_list) {
     num_moves_to_display = move_list_get_count(move_list);

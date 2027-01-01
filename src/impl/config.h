@@ -381,6 +381,11 @@ int config_get_print_interval(const Config *config);
 Equity config_get_inference_temperature(const Config *config);
 Equity config_get_p1_inference_temperature(const Config *config);
 Equity config_get_p2_inference_temperature(const Config *config);
+// How far the run-wide inferences, and a player's own, trust what the opponent
+// did with the doubling cube, from 0 to 1.
+double config_get_inference_cube_trust(const Config *config);
+double config_get_player_inference_cube_trust(const Config *config,
+                                              int player_index);
 Equity config_get_eq_margin_inference(const Config *config);
 Equity config_get_p1_eq_margin_inference(const Config *config);
 Equity config_get_p2_eq_margin_inference(const Config *config);

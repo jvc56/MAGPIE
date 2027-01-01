@@ -4,6 +4,9 @@
 #include "../def/autoplay_defs.h"
 #include "../ent/autoplay_results.h"
 #include "../ent/autoplay_solver_settings.h"
+#include "../ent/cube.h"
+#include "../ent/cube_match_strategy.h"
+#include "../ent/cube_style.h"
 #include "../ent/game.h"
 #include "../ent/move.h"
 #include "../ent/opening_book.h"
@@ -11,6 +14,7 @@
 #include "../ent/sim_args.h"
 #include "../ent/thread_control.h"
 #include "../util/io_util.h"
+#include "cube_player.h"
 #include "play_chooser.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -81,6 +85,9 @@ typedef struct AutoplayArgs {
   int inference_steer_racks[2];
   int inference_steer_rollouts[2];
   int inference_steer_max_bag[2];
+  // How far each player's own inferences trust what the opponent did with the
+  // doubling cube (see inference_cube.h). PlayChooser's is in its strategy.
+  double inference_cube_trust[2];
   bool human_readable;
   bool print_boards;
   // Whether the run ends by printing its results. Off for a contribute task,
@@ -112,6 +119,19 @@ typedef struct AutoplayArgs {
   AutoplaySolverSettings solver_settings[2];
   // Each player's movegen budget for one move (-mb1, -mb2); 0 is none.
   uint64_t movegen_budget[2];
+  // The doubling cube's limit (see cube.h), or CUBE_LIMIT_OFF for games without
+  // one, and how each player plays the cube.
+  int cube_limit;
+  CubeStyle cube_styles[2];
+  // For the cubestyles recorder, which compares these cube players over games
+  // played without a cube: the limit of the cube they would have.
+  int replay_cube_limit;
+  // The match the games with a cube are part of, and its score at the start of
+  // each match; or for the cubestyles recorder before each game. Its strategy
+  // is NULL without a match.
+  CubeMatch cube_match;
+  const CubeMatchStrategy *cube_match_strategy;
+  CubeStyleList replay_cube_styles;
   // Whether each player plays the opening book's best play on turn 0 (-book1,
   // -book2), and the book they play it from (-obook), which the caller owns;
   // NULL when none is loaded.
