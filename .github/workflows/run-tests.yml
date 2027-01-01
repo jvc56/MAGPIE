@@ -502,9 +502,9 @@ jobs:
           make magpie_tui_app_test BUILD=no_pgo_release && ./bin/magpie_tui_app_test
 
   # The jobs above and below build with Clang. Many who build MAGPIE on Linux
-  # have GCC, so this runs the default suite and the TUI's unit tests in GCC's
-  # optimized build. It also builds the program, the converter and the tests as
-  # the sanitizer jobs do, with warnings as errors.
+  # have GCC, so this checks that GCC builds it too, and runs the tests most
+  # likely to come out differently with another compiler. The whole suite takes
+  # 16 minutes and runs in the job above.
   unit-tests-gcc:
     runs-on: ubuntu-latest
     steps:
@@ -529,18 +529,53 @@ jobs:
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
         run: ./download_data.sh && ./convert_lexica.sh
 
-      - name: Build every kind of binary
+      # What plain `make` targets build, where warnings are errors.
+      - name: Build with warnings as errors
+        run: make magpie magpie_convert magpie_test
+
+      # Warnings here are not errors: the optimizer's -Wstringop-overflow is
+      # wrong about a few loops whose bounds it cannot see.
+      - name: Build the optimized binaries and the shared library
         run: |
-          make magpie magpie_convert magpie_test BUILD=sanitize
           make libmagpie
           make magpie_tui_test BUILD=no_pgo_release
           make magpie_test BUILD=no_pgo_release
 
-      - name: Install locale for PEG JSON regression
-        run: sudo locale-gen de_DE.UTF-8
-
-      - name: Run no-PGO release tests
-        run: ./bin/magpie_test
+      - name: Run the tests most likely to differ by compiler
+        run: |
+          tests=(
+            # Vector code: the belief networks' kernels, in AVX2 intrinsics.
+            # The default suite leaves this test out.
+            beliefrecord
+            # Bit tricks: racks as 128-bit integers, cross sets, and the word
+            # graph, wordmap, PAT and census code that counts and scans bits.
+            bitrack rack bag cs board kwg kwgmaker wmp wmpmaker wmg shadow
+            movegen zobrist pat patwmp patfeatures patutility pateval
+            censusrollout
+            # Atomics and threads: the shared transposition table, the thread
+            # pools, and searches whose threads share their results.
+            tt pegpool bai apsolvers lamc sim endgame
+            # Floating point: statistics, random draws and fits, and integer
+            # sums that must equal the same sums in floating point.
+            math stats rv am eq eqadj winpct winpctstate pegfit inftemps
+            poolshift poolleavesequiv
+            # File formats: byte order, packing, and files that must have the
+            # same bytes whichever compiler built their builder.
+            compat gzipreader xs xsinterop klv rvt rl cv cd ch patfile
+            winpctrecord layoutfiles builderhash
+          )
+          failed=()
+          for test in "${tests[@]}"; do
+            echo "::group::$test"
+            start=$SECONDS
+            ./bin/magpie_test "$test" || failed+=("$test")
+            echo "::endgroup::"
+            echo "$test: $((SECONDS - start)) s"
+          done
+          if (( ${#failed[@]} > 0 )); then
+            echo "::error::Failed in GCC's build: ${failed[*]}"
+            exit 1
+          fi
 
       - name: Run TUI unit tests
         run: ./bin/magpie_tui_test
