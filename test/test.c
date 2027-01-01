@@ -45,6 +45,7 @@
 #include "dawg_packed_test.h"
 #include "dictionary_word_test.h"
 #include "embedding_lifecycle_test.h"
+#include "endgame_rack_test.h"
 #include "endgame_test.h"
 #include "engine_dispatch_test.h"
 #include "equity_adjustment_test.h"
@@ -260,6 +261,7 @@ static TestEntry test_table[] = {
     {"winpctstate", test_win_pct_state},
     {"winpctrecord", test_win_pct_record},
     {"endgame", test_endgame},
+    {"endgamerack", test_endgame_rack},
     {"endgamepause", test_endgame_pause},
     {"endgameoutplay", test_endgame_outplay_zobrist_overflow},
     {"endgamefirstwin", test_endgame_first_win_sign},
@@ -303,6 +305,7 @@ static TestEntry on_demand_test_table[] = {
     {"ap_rest", test_autoplay_remaining},
     {"ap_pent", test_autoplay_pentanomial},
     {"endgame_wasm", test_endgame_wasm},
+    {"endgameracklong", test_endgame_rack_long},
     {"endgameinject", test_endgame_dynamic_worker_injection},
     {"egttpvbound", test_endgame_tt_pv_bound_repeat},
     {"egpassdepth", test_endgame_pass_transposition_depth},
@@ -428,6 +431,10 @@ void run_test(const char *subtest) {
     test_big_wmp_bench(subtest + strlen("bigwmpbench:"));
     return;
   }
+  if (has_prefix("endgamerack:", subtest)) {
+    endgame_rack_run_spec(subtest + strlen("endgamerack:"));
+    return;
+  }
   if (has_prefix("egspeedbench:", subtest)) {
     endgame_speed_bench_run_spec(subtest + strlen("egspeedbench:"));
     return;
@@ -435,6 +442,8 @@ void run_test(const char *subtest) {
   log_fatal("unrecognized test: %s\n", subtest);
 }
 
+// endgamerack is left out, as its brute force takes minutes with sanitizers. CI
+// names it for the 21x21 release tests alone.
 void run_all_super(void) {
   test_bit_rack();
   test_big_wmp();
@@ -455,11 +464,14 @@ void run_all_super(void) {
 // counts, EncodedRack round trips, LeaveMap indexing). bitrack, wmp and rvt
 // are standard tests that happen to be rack-size-generic and pass at 2-8.
 //
-// The endgame tests are left out on purpose: SmallMove encodes at most 7
-// tiles (jvc56/MAGPIE#661), which rack_size_test.c checks the solvers refuse
-// to exceed.
+// The standard endgame tests are left out, as their positions hold racks of
+// DEFAULT_RACK_SIZE; endgame_rack_test.c has those for any rack size. SmallMove
+// encodes at most 7 tiles (jvc56/MAGPIE#661), so it solves only positions that
+// endgame_supports_racks takes, and rack_size_test.c checks that the solvers
+// refuse the others.
 void run_all_rack_size(void) {
   test_rack_size();
+  test_endgame_rack();
   test_bit_rack();
   test_wmp();
   test_rack_value_table();
