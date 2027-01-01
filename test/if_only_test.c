@@ -1762,6 +1762,104 @@ static void test_challenge_ends_game(const char *settings) {
   config_destroy(config);
 }
 
+// The rack that a player was penalized for at the end of the config's game, or
+// NULL if the game has no penalties.
+static const Rack *get_penalty_rack(const Config *config, int player_index) {
+  const GameHistory *game_history = config_get_game_history(config);
+  for (int event_idx = 0; event_idx < game_history_get_num_events(game_history);
+       event_idx++) {
+    const GameEvent *event = game_history_get_event(game_history, event_idx);
+    if (game_event_get_type(event) == GAME_EVENT_END_RACK_PENALTY &&
+        game_event_get_player_index(event) == player_index) {
+      return game_event_get_const_rack(event);
+    }
+  }
+  return NULL;
+}
+
+// A swap changes its player's rack. When the record has only some tiles of the
+// rack that the swap was made from, an older rack is no longer the player's.
+static void test_end_with_unknown_rack_after_swap(const char *settings) {
+  Config *config = config_create_or_die(settings);
+  // The E taken is also on the older rack, which has all the tiles known after
+  // the swap.
+  load_config_words(config, retains_with_blank_s, 1, "E",
+                    "AEKNOST/BDFGHIL 100/100 3");
+  load_and_exec_config_or_die(config, "commit pass");
+  load_and_exec_config_or_die(config, "rack BDFGHIL");
+  load_and_exec_config_or_die(config, "commit pass");
+  load_and_exec_config_or_die(config, "rack KNST");
+  load_and_exec_config_or_die(config, "commit @J8 J8 .NKT");
+  assert_config_exec_status(config, "challenge",
+                            ERROR_STATUS_COMMIT_PREVIOUS_PASS_NOT_FOUND);
+  // The play stays, until its player's rack is given.
+  assert(board_get_letter(game_get_board(config_get_game(config)), 8, 9) ==
+         get_tile(config_get_game(config), "N"));
+  load_and_exec_config_or_die(config, "previous");
+  load_and_exec_config_or_die(config, "rack AEKNOST");
+  load_and_exec_config_or_die(config, "commit @J8 J8 .NKT");
+  load_and_exec_config_or_die(config, "challenge");
+  const LetterDistribution *ld = config_get_ld(config);
+  assert_rack_equals_string(ld, get_penalty_rack(config, 0), "AEEKNOT");
+  assert_rack_equals_string(ld, get_penalty_rack(config, 1), "BDFGHIL");
+
+  // When a pass ends the game, the tiles that are known stand for the rack, and
+  // not those of the pass before the swap.
+  load_config_words(config, retains_with_blank_s, 1, "Q",
+                    "AEKNOST/BDFGHIL 100/100 2");
+  load_and_exec_config_or_die(config, "commit pass");
+  load_and_exec_config_or_die(config, "rack BDFGHIL");
+  load_and_exec_config_or_die(config, "commit pass");
+  load_and_exec_config_or_die(config, "rack KNST");
+  load_and_exec_config_or_die(config, "commit @J8 J8 .NKT");
+  load_and_exec_config_or_die(config, "challenge");
+  load_and_exec_config_or_die(config, "rack BDFGHIL");
+  load_and_exec_config_or_die(config, "commit pass");
+  const Rack *penalty_rack = get_penalty_rack(config, 0);
+  assert(penalty_rack != NULL);
+  static const char *const known_tiles[] = {"K", "N", "Q", "T"};
+  for (int tile_idx = 0; tile_idx < 4; tile_idx++) {
+    assert(rack_get_letter(penalty_rack,
+                           ld_hl_to_ml(ld, known_tiles[tile_idx])) > 0);
+  }
+  config_destroy(config);
+}
+
+// The record gives part of the rack that a phony with a tile upside down came
+// from. That tile is known as itself, and the older rack has it.
+static void test_end_with_unknown_rack_after_flip(const char *settings) {
+  Config *config = config_create_or_die(settings);
+  load_config_words(config, retains_with_blank_s, 1, "Q",
+                    "AEKNOST/BDFGHIL 100/100 3");
+  load_and_exec_config_or_die(config, "commit pass");
+  load_and_exec_config_or_die(config, "rack BDFGHIL");
+  load_and_exec_config_or_die(config, "commit pass");
+  load_and_exec_config_or_die(config, "rack KN");
+  load_and_exec_config_or_die(config, "commit J8 .Nz/K");
+  load_and_exec_config_or_die(config, "challenge");
+  const LetterDistribution *ld = config_get_ld(config);
+  assert_rack_equals_string(ld, get_penalty_rack(config, 0), "AEKNOST");
+  assert_rack_equals_string(ld, get_penalty_rack(config, 1), "BDFGHIL");
+  config_destroy(config);
+}
+
+// The rack that a record gives all but the swapped tile of is known after the
+// swap.
+static void test_end_with_unknown_swapped_tile(void) {
+  Config *config = config_create_or_die(IF_ONLY_SETTINGS);
+  assert_gcg_status(config, "ifonly",
+                    ">a: ABCDEFG - +0 0\n>b: GHILMO_ - +0 64\n"
+                    ">a: ABCDEFG - +0 0\n>b: GHILMO_ - +0 64\n"
+                    ">a: ABCDEFG - +0 0\n>b: GHILMO_ @J8 J8 .HLG +8 72\n"
+                    ">b: GHILMO_ -- -8 64\n",
+                    ERROR_STATUS_SUCCESS);
+  load_and_exec_config_or_die(config, "goto end");
+  const LetterDistribution *ld = config_get_ld(config);
+  assert_rack_equals_string(ld, get_penalty_rack(config, 0), "ABCDEFG");
+  assert_rack_equals_string(ld, get_penalty_rack(config, 1), "GHILMOQ");
+  config_destroy(config);
+}
+
 enum {
   IF_ONLY_FILLER_ROWS = 6,
   IF_ONLY_FILLER_COLS = 15,
@@ -1848,6 +1946,42 @@ static void test_empty_bag(void) {
   assert(!game_over(game));
   assert_player(game, 0, "Q",
                 equity_to_int(player_get_score(game_get_player(game, 0))));
+  config_destroy(config);
+}
+
+// A player who weighs a challenge knows that a swap made before the phony
+// stands: when the challenge ends the game, the other player loses the value of
+// the tile taken and not of the one given.
+static void test_challenge_value_after_swap(void) {
+  Config *config = config_create_or_die(IF_ONLY_SETTINGS "-var ifonly");
+  load_empty_bag_position(config, "ES/O");
+  Game *game = game_duplicate(config_get_game(config));
+  game_set_consecutive_scoreless_turns(game, MAX_SCORELESS_TURNS - 1);
+  ValidatedMoves *vms = load_move(game, "@J8 J8 .E", true);
+  assert(validated_moves_is_phony(vms, 0));
+  // Static values are final spreads, in points.
+  const PlayChooserStrategy strategy = {
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_STATIC,
+      .endgame_eval = PLAY_CHOOSER_EVAL_STATIC,
+      .enable_challenges = true,
+      .challenge_decision_seconds = 1.0,
+      .num_threads = 1,
+      .seed = 42,
+  };
+  PlayChooser *play_chooser = play_chooser_create(&strategy);
+  ChallengeDecision decision;
+  ErrorStack *error_stack = error_stack_create();
+  play_chooser_decide_challenge(play_chooser, game,
+                                validated_moves_get_move(vms, 0), &decision,
+                                error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(decision.move_is_phony);
+  // Q and E less O.
+  assert(within_epsilon(decision.challenge_value, 10 + 1 - 1));
+  error_stack_destroy(error_stack);
+  play_chooser_destroy(play_chooser);
+  validated_moves_destroy(vms);
+  game_destroy(game);
   config_destroy(config);
 }
 
@@ -2012,7 +2146,12 @@ void test_if_only(void) {
     test_commit_arguments();
     test_challenge_ends_game(IF_ONLY_SETTINGS "-var ifonly");
     test_challenge_ends_game(LONIFY_ALPHA_SETTINGS);
+    test_end_with_unknown_rack_after_swap(IF_ONLY_SETTINGS "-var ifonly");
+    test_end_with_unknown_rack_after_swap(LONIFY_ALPHA_SETTINGS);
+    test_end_with_unknown_rack_after_flip(IF_ONLY_SETTINGS "-var ifonly");
+    test_end_with_unknown_swapped_tile();
     test_empty_bag();
+    test_challenge_value_after_swap();
     // Slowly, without a wordmap.
     test_games(LONIFY_ALPHA_SETTINGS, 1, 8);
     test_alphagram_flips();
