@@ -214,6 +214,7 @@ pub fn Dialogs() -> Element {
                     Dialog::Phony(ref phony) => rsx! { PhonyDialog { phony: (**phony).clone() } },
                     Dialog::CloseTab(id, ref name) => rsx! { CloseTabDialog { id, name: name.clone() } },
                     Dialog::LostTurnCuts { index, cuts } => rsx! { LostTurnCutsDialog { index, cuts } },
+                    Dialog::Overtime => rsx! { crate::overtime::OvertimeDialog {} },
                     Dialog::StopPlaying => rsx! { StopPlayingDialog {} },
                     Dialog::StopFollowing(tab) => rsx! { StopFollowingDialog { tab } },
                     Dialog::AnalyzeFolder(ref choice) => rsx! { AnalyzeFolderDialog { choice: choice.clone() } },

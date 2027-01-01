@@ -107,6 +107,7 @@
 #include "random_variable_test.h"
 #include "rlamc_test.h"
 #include "rollout_wmp_test.h"
+#include "scoreless_challenge_test.h"
 #include "shadow_test.h"
 #include "sim_benchmark_test.h"
 #include "sim_det_sweep_test.h"
@@ -201,6 +202,7 @@ static TestEntry test_table[] = {
     {"embedding", test_embedding_lifecycle},
     {"fileproxy", test_fileproxy_cache},
     {"historyreplay", test_history_replay},
+    {"scorelesschallenge", test_scoreless_challenge},
     {"peg_embedding", test_peg_embedding},
     {"wordmapapi", test_word_map_embedding},
     {"cmdapi", test_cmd_api},
@@ -424,6 +426,9 @@ void run_all_super(void) {
   test_board_layout_super();
   test_pat_rollout_default_classes();
   test_browser_game();
+  test_census();
+  test_census_rollout();
+  test_scoreless_challenge();
 }
 
 int main(int argc, char *argv[]) {

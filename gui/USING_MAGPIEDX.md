@@ -154,7 +154,8 @@ on cross-tables. They come newest upload first.
 
 **Tabs.** Each game has its own tab in the top bar. Ctrl+Tab and
 Ctrl+Shift+Tab move between them, and Ctrl+W closes one, asking first if
-the game has unsaved changes. Your tabs come back when you restart.
+the game has unsaved changes. In a browser, which keeps those keys for
+itself, they are Alt+K, Alt+J and Alt+W. Your tabs come back when you restart.
 
 ### Annotating a game
 
@@ -196,14 +197,20 @@ afterwards or as the game is played.
 6. **Challenges.** Right-click a play in the History to give it a
    challenge bonus, or, under double challenge, to record the challenger's
    lost turn. Ctrl+Y does either for the play selected, or with none
-   selected, for the last play made.
+   selected, for the last play made. Under a bonus rule, the **+5** button
+   beside the rack adds the bonus to the play selected.
 7. **Notes.** Type in the Notes panel to attach a note to the move you are
    about to commit, or, back at an earlier turn, to the move made there.
-   Type `$3` and press Tab to write the 3rd play in the list, with its
-   score. Notes are saved in the GCG.
+   Type `$3` and press Tab to write the 3rd play in the list (with its
+   score too, if you turn on Scores with $3 in notes in Settings ▸
+   Appearance). **Ctrl+;** goes to the notes, and Ctrl+Enter there commits the
+   play. Notes are saved in the GCG.
 8. **Undo and copy.** **Ctrl+Z** takes back the last change: a tile put on
    the board, a move, a challenge bonus, a note, a rack, or a game replaced
    by another. **Ctrl+C** copies the play selected, as `13C HAT`.
+9. **Overtime.** Once the game is over, **Game ▸ Overtime penalties…**, or a
+   right-click on a turn in the History, takes points off a player who went
+   over their time.
 
 Go back and forth through the game with the arrows on either side of the
 rack, by clicking moves in the History, or with Ctrl+B and Ctrl+F
@@ -465,8 +472,9 @@ play, its score (Sc), its leave (Lv), the leave's value (Val, with its
 pool shift, if any), the PAT adjustment (PAT), its raw equity (Raw: the
 score and the leave's own value, without pool shift or PAT) and its equity
 (Eq). The score, Val and PAT add up to Eq, but for any opening or
-pre-endgame adjustment. The Sim tab can show Val, PAT and Raw too, which it
-hides at first; they are left out in a game against MAGPIE, which hides
+pre-endgame adjustment. Raw is hidden until it is ticked in
+**Columns shown** (Settings ▸ Move generation). The Sim tab can show Val, PAT,
+Raw and Eq too, which it hides at first; they are left out in a game against MAGPIE, which hides
 the equities, and in the endgame, where the endgame adjustment takes their
 place. Click a column heading to sort by it, high to low; click it again
 to reverse the order.
@@ -521,13 +529,16 @@ nearly won or lost. The table lists the plays in that order by default.
 
 **Reading the table**
 
-- **W%** and **Eq** are the play's win chance and average equity over its
+- **W%** and **SEq** are the play's win chance and average equity over its
   rollouts. **Show the ± margins** (Settings ▸ Simulation, off at first) puts
   each one's margin of error beside it, at the confidence level set there.
 - **BU**, shown when it is ticked in **Columns shown** (Settings ▸
   Simulation), is the play's blended utility, as a percentage.
+- **Eq** can be shown in the same way. It is the equity before the sim, as in
+  the Moves tab: point at one to see how it adds up.
+- **Remove** (or Delete) takes the plays selected out of the list.
 - **Order the plays by** (Settings ▸ Simulation) lists them by win % or
-  equity instead. Clicking a column heading sorts by that column.
+  sim equity instead. Clicking a column heading sorts by that column.
 - **#** counts the plays in the order shown.
 - **Same as 13C OoN, 1 point less**, in place of a play's results: that other
   play has the same letters on the same squares and keeps the same leave, so
@@ -571,7 +582,8 @@ nearly won or lost. The table lists the plays in that order by default.
   to.
 - **Heat map.** With a play selected, the board shows where its rollouts
   put tiles. **Ply** chooses which turn after the play, and **Bingos
-  only** counts only bingos. Its colors are in Settings ▸ Simulation.
+  only** counts only bingos. **Percentages** writes each square's share on
+  it. Its colors are in Settings ▸ Simulation.
 - **Opening book** (desktop). For a game's first move, a sim shows results
   simulated ahead of time when the lexicon's opening book is downloaded
   (the **Book** badge in Lexicons). **Simulate** runs a fresh sim instead.

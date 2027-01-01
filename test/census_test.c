@@ -3,11 +3,13 @@
 #include "../src/compat/cfile.h"
 #include "../src/compat/cpthread.h"
 #include "../src/compat/cpthread_defs.h"
+#include "../src/def/board_defs.h"
 #include "../src/def/equity_defs.h"
 #include "../src/def/game_history_defs.h"
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
 #include "../src/def/rack_defs.h"
+#include "../src/ent/bag.h"
 #include "../src/ent/bit_rack.h"
 #include "../src/ent/board.h"
 #include "../src/ent/dictionary_word.h"
@@ -31,6 +33,7 @@
 #include "../src/impl/move_gen.h"
 #include "../src/util/io_util.h"
 #include "../src/util/math_util.h"
+#include "../src/util/string_util.h"
 #include "test_constants.h"
 #include "test_platform.h"
 #include "test_util.h"
@@ -45,6 +48,8 @@
 enum {
   // The threads that share a claimed build's units.
   CLAIMED_BUILD_THREADS = 3,
+  // The bags that positions are loaded with on boards the CGPs don't fit.
+  NUM_BAG_SIZES = 5,
 };
 
 static CensusLattice *create_lattice_or_die(int num_letters, int rack_size) {
@@ -508,6 +513,27 @@ assert_play_scores_match_movegen(Game *game, const CensusLattice *lattice,
   rack_reset(rack);
 }
 
+// Loads a CGP, whose board is 15x15. On a board of another size, loads a
+// position from a static game instead, a different one for each position_idx.
+static void load_position_or_die(Game *game, const char *cgp,
+                                 int position_idx) {
+  static const int bag_sizes[NUM_BAG_SIZES] = {120, 70, 35, 12, 3};
+  // NOLINTNEXTLINE(misc-redundant-expression)
+  if (BOARD_DIM == DEFAULT_BOARD_DIM || strings_equal(cgp, EMPTY_CGP)) {
+    load_cgp_or_die(game, cgp);
+    return;
+  }
+  MoveList *move_list = move_list_create(1);
+  game_reset(game);
+  game_seed(game, (uint64_t)position_idx);
+  draw_starting_racks(game);
+  const int bag_size = bag_sizes[position_idx % NUM_BAG_SIZES];
+  while (!game_over(game) && bag_get_letters(game_get_bag(game)) > bag_size) {
+    play_move(get_top_equity_move(game, move_list), game, NULL);
+  }
+  move_list_destroy(move_list);
+}
+
 static void test_play_scores_match_movegen(void) {
   Config *config = config_create_or_die("set -lex CSW21 -wmp false");
   Game *game = config_game_create(config);
@@ -520,7 +546,7 @@ static void test_play_scores_match_movegen(void) {
                         NOAH_VS_PETER_CGP, GUY_VS_BOT_CGP};
   for (size_t cgp_idx = 0; cgp_idx < sizeof(cgps) / sizeof(cgps[0]);
        cgp_idx++) {
-    load_cgp_or_die(game, cgps[cgp_idx]);
+    load_position_or_die(game, cgps[cgp_idx], (int)cgp_idx);
     assert_play_scores_match_movegen(game, lattice, play_scores, prng, 40,
                                      false);
   }
@@ -591,7 +617,7 @@ static void test_expected_best_matches_apportion(void) {
   const char *cgps[] = {DOUG_V_EMELY_CGP, VS_ANDY_CGP, NOAH_VS_PETER_CGP};
   for (size_t cgp_idx = 0; cgp_idx < sizeof(cgps) / sizeof(cgps[0]);
        cgp_idx++) {
-    load_cgp_or_die(game, cgps[cgp_idx]);
+    load_position_or_die(game, cgps[cgp_idx], (int)cgp_idx);
     uint8_t unseen[CENSUS_MAX_LETTERS];
     census_get_unseen_tally(game, unseen);
     for (uint32_t index = 0; index < size; index++) {
@@ -674,7 +700,7 @@ static void test_play_scores_claimed_units_match_serial(void) {
   const int groups[] = {1, 2, 8, num_letters};
   for (size_t cgp_idx = 0; cgp_idx < sizeof(cgps) / sizeof(cgps[0]);
        cgp_idx++) {
-    load_cgp_or_die(game, cgps[cgp_idx]);
+    load_position_or_die(game, cgps[cgp_idx], (int)cgp_idx);
     uint8_t unseen[CENSUS_MAX_LETTERS];
     census_get_unseen_tally(game, unseen);
     for (uint32_t index = 0; index < size; index++) {
@@ -752,7 +778,10 @@ static void test_census_command(void) {
   char *expected_csv =
       get_string_from_file_or_die("./test/fixtures/census_CSW21_ab.csv");
   assert_strings_equal(csv_1, csv_3);
-  assert_strings_equal(csv_1, expected_csv);
+  // NOLINTNEXTLINE(misc-redundant-expression)
+  if (BOARD_DIM == DEFAULT_BOARD_DIM) {
+    assert_strings_equal(csv_1, expected_csv);
+  }
 
   // The full racks' values come out the same on any number of threads, and
   // carry the hash of the leaves written with them. With no blank in the

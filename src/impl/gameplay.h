@@ -61,6 +61,8 @@ Equity get_shifted_leave_value(const Game *game, int player_index,
 // shift (see pool_shift.h), for a play not yet played.
 Equity get_leftover_value_for_move(const Game *game, int player_index,
                                    const Move *move);
+// Takes the last play off as a lost turn. When that is the last scoreless turn
+// allowed, the game ends; the scores don't have the end rack penalties.
 void return_phony_letters(Game *game);
 
 // Cross-set update for move affected squares
