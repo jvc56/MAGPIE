@@ -682,15 +682,11 @@ jobs:
           make magpie_test BUILD=sanitize RACK_SIZE=8
           ./bin/magpie_test
 
-  # The release tests and the sanitizer tests run side by side, as together they
-  # would be the longest job.
+  # The tests that are about the big build itself, in one short job. The rest of
+  # the suite runs on a big build on demand: see test-big.yml.
   unit-tests-big:
-    name: unit-tests-big (${{ matrix.part }})
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [release, sanitize]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v3
 
@@ -724,29 +720,16 @@ jobs:
           done
           ls -l data/lexica/*.bwmp
 
-      # Every test of the default suite but contribute and contributeplayers, as
-      # a big build refuses to contribute, and peg, which takes over four minutes
-      # and uses little that a big build changes.
-      - name: Build and run big release tests
-        if: matrix.part == 'release'
-        run: |
-          make magpie_test BIG=1 BUILD=no_pgo_release
-          tests=$(awk '/^static TestEntry test_table\[\] = \{/ {f = 1; next} f && /^\};/ {exit} f' test/test.c \
-            | sed -n 's/^ *{"\([a-z0-9_]*\)",.*/\1/p' | grep -vxE 'contribute|contributeplayers|peg')
-          ./bin/magpie_test_big $tests
-
       - name: Build and run big sanitizer tests
-        if: matrix.part == 'sanitize'
         run: |
           make magpie_test BIG=1 BUILD=sanitize
-          ./bin/magpie_test_big bigwmp bigbuild wordmapmovegen movegen gameplay sim infer
+          ./bin/magpie_test_big bigwmp bigbuild wordmapmovegen movegen gameplay
 
       # With the same wordmaps.
-      - name: Build and run big 21x21 sanitizer tests
-        if: matrix.part == 'sanitize'
+      - name: Build and run big 21x21 release tests
         run: |
-          make magpie_test BIG=1 BUILD=sanitize BOARD_DIM=21
-          ./bin/magpie_test_big21
+          make magpie_test BIG=1 BUILD=no_pgo_release BOARD_DIM=21
+          ./bin/magpie_test_big21 bigwmp bigbuild wordmapmovegen
 
       - name: Remove the wordmaps
         if: always()
