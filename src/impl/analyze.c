@@ -2282,8 +2282,8 @@ void analyze_game(AnalyzeArgs *analyze_args, AnalyzeCtx **analyze_ctx,
                unseen_for_peg <= RACK_SIZE + analyze_args->peg_max_bag) {
       analyze_with_peg(event, &turn_result, game_history, ld, report_path, ctx,
                        analyze_args, is_first_analyzed_turn, error_stack);
-      // cppcheck-suppress knownConditionTrueFalse
     } else if (bag_letters == 0 && endgame_supports_racks(ctx->game) &&
+               // cppcheck-suppress knownConditionTrueFalse
                endgame_supports_variant(ctx->game)) {
       analysis_type = ANALYSIS_TYPE_ENDGAME;
       analyze_with_endgame(event, &turn_result, game_history, ld, report_path,
