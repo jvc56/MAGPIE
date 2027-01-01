@@ -129,7 +129,7 @@ PGO_PROFILE ?= $(abspath $(PGO_DIR)/magpie.profdata)
 # only versioned names (clang-18, llvm-profdata-18), so look for those too. An
 # explicit PGO_CC or LLVM_PROFDATA on the command line wins. With no clang at
 # all, `make release` builds the plain optimized release and says so.
-PGO_TOOL_VERSIONS := 20 19 18 17 16 15
+PGO_TOOL_VERSIONS := 21 20 19 18 17 16 15
 # The oldest clang the PGO build supports; matches the versioned names above.
 # Older clangs (Ubuntu 20.04 ships clang 10) lack flags the instrumented build
 # relies on, so auto-selection skips them and `make release` degrades to the
@@ -796,7 +796,7 @@ peg_eg: pgo_eg
 # some clang; LLVM_PROFDATA may carry an `xcrun` prefix.
 pgo_toolchain_check:
 	@if test -z "$(PGO_CC)"; then \
-		echo '*** PGO needs clang $(PGO_MIN_CLANG_MAJOR) or newer and none was found on PATH (clang, clang-20 .. clang-15).'; \
+		echo '*** PGO needs clang $(PGO_MIN_CLANG_MAJOR) or newer and none was found on PATH (clang, clang-21 .. clang-15).'; \
 		echo '*** Install clang, or pass PGO_CC=<clang> LLVM_PROFDATA=<llvm-profdata>.'; \
 		exit 1; \
 	fi
@@ -810,7 +810,7 @@ pgo_toolchain_check:
 		echo '*** PGO_CC=$(PGO_CC) is clang $(PGO_CC_FOUND_MAJOR); PGO needs clang $(PGO_MIN_CLANG_MAJOR) or newer (Debian/Ubuntu: apt.llvm.org, e.g. PGO_CC=clang-18 LLVM_PROFDATA=llvm-profdata-18).'; exit 1; \
 	fi
 	@if test -z "$(LLVM_PROFDATA)" || ! command -v $(firstword $(LLVM_PROFDATA)) >/dev/null 2>&1; then \
-		echo '*** PGO needs llvm-profdata (llvm-profdata, llvm-profdata-20 .. -15, or xcrun on macOS); pass LLVM_PROFDATA=<path>.'; exit 1; \
+		echo '*** PGO needs llvm-profdata (llvm-profdata, llvm-profdata-21 .. -15, or xcrun on macOS); pass LLVM_PROFDATA=<path>.'; exit 1; \
 	fi
 
 # Discard all previous profile data, train a freshly instrumented production
