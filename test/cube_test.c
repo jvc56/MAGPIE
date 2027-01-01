@@ -175,6 +175,127 @@ static void test_cube_off(void) {
   config_destroy(config);
 }
 
+static void test_cube_match_rules(void) {
+  CubeMatch match = {.target = CUBE_MATCH_OFF, .p0_score = 0};
+  assert(cube_match_is_valid(&match));
+  assert(cube_match_get_winner(&match) == CUBE_NO_PLAYER);
+  match.p0_score = 1;
+  assert(!cube_match_is_valid(&match));
+  match = (CubeMatch){.target = 5, .p0_score = -3};
+  assert(cube_match_is_valid(&match));
+  assert(cube_match_get_points_needed(&match, 0) == 8);
+  assert(cube_match_get_points_needed(&match, 1) == 2);
+  cube_match_add_points(&match, -1);
+  assert(match.p0_score == -4);
+  assert(cube_match_get_winner(&match) == CUBE_NO_PLAYER);
+  cube_match_add_points(&match, 0);
+  assert(match.p0_score == -4);
+  CubeMatch other_match = match;
+  cube_match_add_points(&match, -4);
+  assert(match.p0_score == -5);
+  assert(cube_match_get_winner(&match) == 1);
+  assert(!cube_match_is_valid(&match));
+  cube_match_add_points(&other_match, 16);
+  assert(other_match.p0_score == 5);
+  assert(cube_match_get_winner(&other_match) == 0);
+  match = (CubeMatch){.target = CUBE_MATCH_MAX_TARGET + 1, .p0_score = 0};
+  assert(!cube_match_is_valid(&match));
+}
+
+static void assert_match(const Config *config, const int target,
+                         const int p0_score) {
+  const CubeMatch *match =
+      game_history_get_cube_match(config_get_game_history(config));
+  assert(match->target == target);
+  assert(match->p0_score == p0_score);
+}
+
+static void test_cube_match_commands(void) {
+  // A match needs a cube, and a score needs a match that it doesn't end.
+  Config *config = create_cube_config("set -cube 0");
+  assert_config_exec_status(config, "set -match 10",
+                            ERROR_STATUS_INVALID_CUBE_MATCH);
+  assert_config_exec_status(config, "set -cube 64 -matchscore 1",
+                            ERROR_STATUS_INVALID_CUBE_MATCH);
+  assert_config_exec_status(config, "set -match 101",
+                            ERROR_STATUS_CONFIG_LOAD_INT_ARG_OUT_OF_BOUNDS);
+  assert_config_exec_status(config, "set -match 4 -matchscore -4",
+                            ERROR_STATUS_INVALID_CUBE_MATCH);
+  assert_match(config, CUBE_MATCH_OFF, 0);
+  assert_config_exec_status(config, "set -match 4 -matchscore -3",
+                            ERROR_STATUS_SUCCESS);
+  assert_match(config, 4, -3);
+  // Another target starts another match, and the same one doesn't.
+  assert_config_exec_status(config, "set -match 4", ERROR_STATUS_SUCCESS);
+  assert_match(config, 4, -3);
+  assert_config_exec_status(config, "set -match 3", ERROR_STATUS_SUCCESS);
+  assert_match(config, 3, 0);
+  assert_cube_string(config, "Cube: 1, in the middle (limit 64)\n"
+                             "Match to 3: tied\n");
+
+  // A declined double is worth a point.
+  assert_config_exec_status(config, "rack RETINAS", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "double", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "decline", ERROR_STATUS_SUCCESS);
+  assert_cube_string(config,
+                     "Cube: Player 2 declines the double to 2. Player 1 wins 1 "
+                     "point.\nMatch to 3: Player 1 leads by 1\n");
+  char *gcg = get_gcg(config);
+  assert(strstr(gcg, "#description cube: limit 64, match to 3, score 0\n"));
+  free(gcg);
+  assert_gcg_round_trip(config);
+  assert_config_exec_status(config, "newgame", ERROR_STATUS_SUCCESS);
+  assert_match(config, 3, 1);
+  // A game that isn't finished doesn't count.
+  assert_config_exec_status(config, "rack RETINAS", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "double", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "accept", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "commit 8D RETINAS", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "newgame", ERROR_STATUS_SUCCESS);
+  assert_match(config, 3, 1);
+
+  // The players change seats, and the score goes with them.
+  assert_config_exec_status(config, "switchnames", ERROR_STATUS_SUCCESS);
+  assert_match(config, 3, -1);
+  gcg = get_gcg(config);
+  assert(strstr(gcg, "#description cube: limit 64, match to 3, score -1\n"));
+  free(gcg);
+  assert_gcg_round_trip(config);
+  // The second player doubles, which wins the match when it is declined at 2.
+  assert_config_exec_status(config, "rack BOBWEEZ", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "double", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "accept", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "commit pass", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "rack RETINAS", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "double", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "decline", ERROR_STATUS_SUCCESS);
+  Cube cube;
+  assert(game_history_get_cube(config_get_game_history(config), &cube));
+  assert(cube.match.target == 3);
+  assert(cube.match.p0_score == -1);
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_cube(sb, config_get_game(config),
+                          config_get_game_history(config));
+  assert(strstr(string_builder_peek(sb), " wins 2 points.\nMatch to 3: "));
+  assert(strstr(string_builder_peek(sb), " wins the match.\n"));
+  string_builder_destroy(sb);
+  assert_gcg_round_trip(config);
+  assert_config_exec_status(config, "newgame", ERROR_STATUS_SUCCESS);
+  assert_match(config, 3, 0);
+
+  // A game that has started keeps its match, and no cube is no match.
+  assert_config_exec_status(config, "rack RETINAS", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "commit 8D RETINAS", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "set -match 7 -matchscore 2",
+                            ERROR_STATUS_SUCCESS);
+  assert_match(config, 3, 0);
+  assert_config_exec_status(config, "newgame", ERROR_STATUS_SUCCESS);
+  assert_match(config, 7, 2);
+  assert_config_exec_status(config, "set -cube 0", ERROR_STATUS_SUCCESS);
+  assert_match(config, CUBE_MATCH_OFF, 0);
+  config_destroy(config);
+}
+
 static void test_cube_commands(void) {
   Config *config = create_cube_config("set -cube 8");
   assert_cube_string(config, "Cube: 1, in the middle (limit 8)\n");
@@ -599,6 +720,10 @@ static void test_cube_gcg_errors(void) {
   assert_gcg_status("#description cube: limit 48\n" CUBE_GCG_HEADER
                     ">jo: RETINAS 8D RETINAS +66 66\n",
                     ERROR_STATUS_INVALID_CUBE_LIMIT);
+  assert_gcg_status("#description cube: limit 64, match to 5, score 5\n",
+                    ERROR_STATUS_INVALID_CUBE_MATCH);
+  assert_gcg_status("#description cube: limit 64, match to 0, score 1\n",
+                    ERROR_STATUS_INVALID_CUBE_MATCH);
   // A value that skips one, a double by the player who isn't on turn, one by
   // the player who doesn't hold the cube, and one past the limit.
   assert_gcg_status("#description cube: limit 64\n" CUBE_GCG_HEADER
@@ -624,6 +749,8 @@ static void test_cube_gcg_errors(void) {
 
 void test_cube(void) {
   test_cube_rules();
+  test_cube_match_rules();
+  test_cube_match_commands();
   test_cube_off();
   test_cube_commands();
   test_cube_challenges();

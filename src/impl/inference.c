@@ -1426,6 +1426,10 @@ void verify_inference_args(const InferenceArgs *args, const Game *game_dup,
 void inference_get_cube_action(const GameHistory *game_history, int event_index,
                                InferenceCubeAction *cube_action) {
   *cube_action = (InferenceCubeAction){0};
+  if (game_history_get_cube_match(game_history)->target != CUBE_MATCH_OFF) {
+    // The model of these decisions is of playing for points.
+    return;
+  }
   const GameEvent *event = game_history_get_event(game_history, event_index);
   const int player_index = game_event_get_player_index(event);
   Cube cube;

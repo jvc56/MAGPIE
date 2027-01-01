@@ -127,7 +127,7 @@ static void test_cube_player_with_bag(void) {
   const Cube pending_cube = get_pending_cube(0);
 
   // The player doubles, and accepts, as often as the decision says.
-  CubePlayer *cube_player = cube_player_create(&MIXED_STYLE, 1);
+  CubePlayer *cube_player = cube_player_create(&MIXED_STYLE, NULL, 1);
   CubeDecision double_decision;
   CubeDecision accept_decision;
   int num_doubles = 0;
@@ -151,8 +151,8 @@ static void test_cube_player_with_bag(void) {
   assert(!game_over(game));
 
   // The same seed decides alike.
-  CubePlayer *players[2] = {cube_player_create(&MIXED_STYLE, 7),
-                            cube_player_create(&MIXED_STYLE, 7)};
+  CubePlayer *players[2] = {cube_player_create(&MIXED_STYLE, NULL, 7),
+                            cube_player_create(&MIXED_STYLE, NULL, 7)};
   for (int draw_idx = 0; draw_idx < 100; draw_idx++) {
     CubeDecision decisions[2];
     for (int player_idx = 0; player_idx < 2; player_idx++) {
@@ -165,7 +165,7 @@ static void test_cube_player_with_bag(void) {
   cube_player_destroy(players[1]);
 
   // One that never doubles sees the same chances, and accepts as often.
-  CubePlayer *never_player = cube_player_create(&NEVER_STYLE, 1);
+  CubePlayer *never_player = cube_player_create(&NEVER_STYLE, NULL, 1);
   CubeDecision decision;
   cube_player_decide_double(never_player, game, &cube, &decision);
   assert(!decision.is_yes);
@@ -207,7 +207,7 @@ static void test_cube_player_with_bag(void) {
 static void assert_known_result(PlayChooser *play_chooser, Game *game,
                                 const double result) {
   ErrorStack *error_stack = error_stack_create();
-  CubePlayer *cube_player = cube_player_create(&MIXED_STYLE, 1);
+  CubePlayer *cube_player = cube_player_create(&MIXED_STYLE, NULL, 1);
   const int doubler_index = game_get_player_on_turn_index(game);
   Cube cube;
   cube_reset(&cube, 64);
@@ -260,18 +260,20 @@ static void test_cube_player_without_bag(void) {
 
   // A tie is worth nothing, so nobody gains by doubling and nobody loses by
   // accepting. One that never doubles doesn't double a won game either.
+  Cube cube;
+  cube_reset(&cube, 64);
   CubeDecision decision;
   cube_player_decide_accept_from_spread(0.0, &decision);
   assert(decision.is_yes);
   assert(within_epsilon(decision.win_chance, 0.5));
-  CubePlayer *cube_player = cube_player_create(&MIXED_STYLE, 1);
-  cube_player_decide_double_from_spread(cube_player, 0.0, &decision);
+  CubePlayer *cube_player = cube_player_create(&MIXED_STYLE, NULL, 1);
+  cube_player_decide_double_from_spread(cube_player, &cube, 0, 0.0, &decision);
   assert(!decision.is_yes);
-  cube_player_decide_double_from_spread(cube_player, 1.0, &decision);
+  cube_player_decide_double_from_spread(cube_player, &cube, 0, 1.0, &decision);
   assert(decision.is_yes);
   cube_player_destroy(cube_player);
-  cube_player = cube_player_create(&NEVER_STYLE, 1);
-  cube_player_decide_double_from_spread(cube_player, 1.0, &decision);
+  cube_player = cube_player_create(&NEVER_STYLE, NULL, 1);
+  cube_player_decide_double_from_spread(cube_player, &cube, 0, 1.0, &decision);
   assert(!decision.is_yes);
   cube_player_destroy(cube_player);
   config_destroy(config);

@@ -362,6 +362,8 @@ typedef enum {
   // Doubling cube errors
   // A cube's limit is not 0 or a power of two in range.
   ERROR_STATUS_INVALID_CUBE_LIMIT,
+  // A match's target or score is out of range, or it has no cube.
+  ERROR_STATUS_INVALID_CUBE_MATCH,
   // A game record has a double that the cube's rules don't allow.
   ERROR_STATUS_GCG_PARSE_INVALID_DOUBLE,
   // The player on turn may not double now.

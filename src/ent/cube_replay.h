@@ -1,6 +1,8 @@
 #ifndef CUBE_REPLAY_H
 #define CUBE_REPLAY_H
 
+#include "cube.h"
+#include "cube_match_strategy.h"
 #include "cube_style.h"
 #include <stdbool.h>
 
@@ -19,6 +21,8 @@ enum { CUBE_REPLAY_NUM_STAKES = 21 };
 typedef struct CubeReplayOutcome {
   // Player 0's points.
   double p0_points;
+  // In a match, player 0's chance of winning it after the game.
+  double p0_match_win_chance;
   // The doubles each player makes, and has accepted.
   double num_doubles[2];
   double num_accepted[2];
@@ -31,7 +35,11 @@ typedef struct CubeReplayOutcome {
 // One game's turns.
 typedef struct CubeReplay CubeReplay;
 
-CubeReplay *cube_replay_create(const CubeStyleList *style_list);
+// Every game is at the score of match. match_strategy is for its target, or
+// NULL if the games are part of no match; the replay keeps the pointer.
+CubeReplay *cube_replay_create(const CubeStyleList *style_list,
+                               const CubeMatch *match,
+                               const CubeMatchStrategy *match_strategy);
 void cube_replay_destroy(CubeReplay *cube_replay);
 // Forgets the turns, for another game.
 void cube_replay_reset(CubeReplay *cube_replay);

@@ -12,6 +12,9 @@
 //
 //   #description cube: limit 64
 //     The game has a cube. Without this line, nothing else is taken as one.
+//   #description cube: limit 64, match to 10, score -3
+//     It is also part of a match to 10 (see CubeMatch in cube.h), in which
+//     player 1 was 3 points behind before it.
 //   #note cube: doubled to 2, accepted
 //     After a play, exchange or pass: that turn began with a double.
 //   #note cube: josh doubled to 4, declined

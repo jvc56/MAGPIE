@@ -4,6 +4,8 @@
 #include "../def/autoplay_defs.h"
 #include "../ent/autoplay_results.h"
 #include "../ent/autoplay_solver_settings.h"
+#include "../ent/cube.h"
+#include "../ent/cube_match_strategy.h"
 #include "../ent/cube_style.h"
 #include "../ent/game.h"
 #include "../ent/move.h"
@@ -124,6 +126,11 @@ typedef struct AutoplayArgs {
   // For the cubestyles recorder, which compares these cube players over games
   // played without a cube: the limit of the cube they would have.
   int replay_cube_limit;
+  // The match the games with a cube are part of, and its score at the start of
+  // each match; or for the cubestyles recorder before each game. Its strategy
+  // is NULL without a match.
+  CubeMatch cube_match;
+  const CubeMatchStrategy *cube_match_strategy;
   CubeStyleList replay_cube_styles;
   // Whether each player plays the opening book's best play on turn 0 (-book1,
   // -book2), and the book they play it from (-obook), which the caller owns;

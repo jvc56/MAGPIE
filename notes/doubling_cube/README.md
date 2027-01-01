@@ -80,6 +80,41 @@ accepting. Only accepted doubles are counted, as a game ends when one is decline
   one who trusts won +0.019 points a game (standard error 0.039). Telling a gain of
   0.01 from none would take about 120,000 pairs, a day and a half or more on an M2.
 
+## Matches
+
+`match.c` is where the method of `src/ent/cube_match_strategy.c` comes from. It works
+out the chance of winning a match to +-n from every score by the model, trains both
+players at every score against each other over the recorded games, and measures what
+two simpler ways to play lose against the trained ones, in chances of winning the
+match: playing for points whatever the score, and the method in MAGPIE.
+
+For a match to 10, by the points the player needs, in percent:
+
+| Needs | Chance of winning | Lost by playing for points | Lost by the method |
+| --- | --- | --- | --- |
+| 1 | 90.8 | 9.3 | 0.0 |
+| 2 | 86.7 | 3.6 | 0.0 |
+| 3 | 81.6 | 1.5 | 0.1 |
+| 4 | 77.2 | 0.7 | 0.0 |
+| 5 | 72.5 | 0.4 | 0.1 |
+| 10 | 50.0 | 0.0 | 0.0 |
+| 17 | 18.4 | 0.0 | 0.1 |
+| 18 | 13.3 | 0.5 | 0.0 |
+| 19 | 9.2 | 0.3 | 0.0 |
+
+In a match to 3 the method loses at most 0.2, and in one to 5 at most 0.1.
+
+- The trained players are only as good as their tables and about 200 rounds of
+  training, so differences of 0.1 mean little. They were measured on the games they
+  were trained on, and aren't trained to beat the method.
+- A first attempt used a formula for the chance at which to decline, instead of the
+  model. It lost much more when a player needs 2 and the other 4, as it knew nothing
+  of the redouble that costs the other nothing.
+- The start of its output has the chances that `CUBE_MATCH_WIN_CHANCES` lists. For a
+  match to 14, (1 - chance) times 2 * 15.108 gives `CUBE_MATCH_COUNTED_NEEDS`.
+
+`match 10 20000 data/train data/strategy.tab 200 1` takes about 10 seconds.
+
 ## Assumptions
 
 - Both players make the best static play (CSW24, with the tables MAGPIE loads by

@@ -3,6 +3,7 @@
 
 #include "../def/belief_defs.h"
 #include "../ent/cube.h"
+#include "../ent/cube_match_strategy.h"
 #include "../ent/cube_style.h"
 #include "../ent/endgame_results.h"
 #include "../ent/game.h"
@@ -161,6 +162,8 @@ typedef struct PlayChooserStrategy {
   play_chooser_challenge_order_t challenge_order;
   // How the chooser plays the doubling cube, in a game with one.
   CubeStyle cube_style;
+  // For the match the game is part of, or NULL without one (see cube_player.h).
+  const CubeMatchStrategy *cube_match_strategy;
   WinPct *win_pcts; // required for SIM; not owned
   int num_threads;  // 0 = 1
   // PEG scenario stride: 1 = full enumeration, k > 1 = weight-stratified

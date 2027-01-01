@@ -42,6 +42,11 @@ double
 cube_strategy_get_win_chance_against(double doubler_lead, int bag_letters,
                                      const CubeStrategyRack *opponent_rack);
 
+// The log odds of a chance of winning, which is first moved away from 0 and 1 a
+// little, and the chance of log odds.
+double cube_strategy_get_log_odds(double win_chance);
+double cube_strategy_get_chance_from_log_odds(double log_odds);
+
 // How often to double, and how often to accept, from the doubler's chance of
 // winning as everyone knows it and as the player who decides does. is_redouble:
 // the doubler holds the cube, which is otherwise in the middle.

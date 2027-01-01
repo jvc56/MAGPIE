@@ -2,6 +2,7 @@
 #define CUBE_PLAYER_H
 
 #include "../ent/cube.h"
+#include "../ent/cube_match_strategy.h"
 #include "../ent/cube_strategy.h"
 #include "../ent/cube_style.h"
 #include "../ent/game.h"
@@ -18,6 +19,8 @@
 // decide partly by chance. With none left the opponent's rack is known, and so,
 // near enough, is the result: it doubles a won game, unless its style never
 // doubles, and accepts any double in a game it won't lose.
+//
+// In a match (see CubeMatch in cube.h) its style may go by the score.
 
 typedef struct CubeDecision {
   // Whether the player doubles, or accepts the double.
@@ -34,7 +37,11 @@ typedef struct CubeDecision {
 typedef struct CubePlayer CubePlayer;
 
 // Players made with the same seed decide alike, given the same decisions.
-CubePlayer *cube_player_create(const CubeStyle *style, uint64_t seed);
+// match_strategy is for the target of the matches the player's games are part
+// of, or NULL for games in no match. The player keeps the pointer.
+CubePlayer *cube_player_create(const CubeStyle *style,
+                               const CubeMatchStrategy *match_strategy,
+                               uint64_t seed);
 void cube_player_destroy(CubePlayer *cube_player);
 
 // Decides whether the player on turn, who may double (see
@@ -61,9 +68,11 @@ CubeStrategyRack cube_player_get_strategy_rack(const KLV *klv, const Rack *rack,
 // racks.
 bool cube_player_knows_racks(const Game *game);
 // The decisions above when the players know each other's racks, given the final
-// score of the player on turn less the opponent's: for a player who can work it
-// out better than by playing the best static plays, as those above do.
+// score of the player on turn, doubler_index, less the opponent's: for a player
+// who can work it out better than by playing the best static plays, as those
+// above do.
 void cube_player_decide_double_from_spread(const CubePlayer *cube_player,
+                                           const Cube *cube, int doubler_index,
                                            double doubler_spread,
                                            CubeDecision *decision);
 void cube_player_decide_accept_from_spread(double doubler_spread,

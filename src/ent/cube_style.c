@@ -2,6 +2,7 @@
 
 #include "../util/io_util.h"
 #include "../util/string_util.h"
+#include "cube_match_strategy.h"
 #include "cube_strategy.h"
 #include <stdbool.h>
 #include <stdlib.h>
@@ -12,11 +13,23 @@ enum {
   CUBE_STYLE_LIST_SEPARATOR = ',',
 };
 
+bool cube_style_uses_match(const CubeStyle *style) {
+  return style->type == CUBE_STYLE_MIXED ||
+         style->type == CUBE_STYLE_NEVER_DOUBLES;
+}
+
 double cube_style_get_double_probability(const CubeStyle *style,
                                          const bool is_redouble,
+                                         const CubeMatchDouble *match_double,
                                          const CubeChances *chances) {
   if (style->type == CUBE_STYLE_NEVER_DOUBLES) {
     return 0.0;
+  }
+  const bool uses_match = match_double != NULL && cube_style_uses_match(style);
+  // Where a higher stake changes nothing for one of the players, even a known
+  // result doesn't matter.
+  if (uses_match && match_double->type != CUBE_MATCH_DOUBLE_BY_CHANCE) {
+    return match_double->type == CUBE_MATCH_DOUBLE_ALWAYS ? 1.0 : 0.0;
   }
   if (chances->bag_letters == 0) {
     return chances->doubler_win_chance == 1.0 ? 1.0 : 0.0;
@@ -27,6 +40,10 @@ double cube_style_get_double_probability(const CubeStyle *style,
                ? 1.0
                : 0.0;
   }
+  if (uses_match) {
+    return cube_match_double_get_double_probability(
+        match_double, chances->public_win_chance, chances->doubler_win_chance);
+  }
   return cube_strategy_get_double_probability(is_redouble, chances->bag_letters,
                                               chances->public_win_chance,
                                               chances->doubler_win_chance);
@@ -34,6 +51,7 @@ double cube_style_get_double_probability(const CubeStyle *style,
 
 double cube_style_get_accept_probability(const CubeStyle *style,
                                          const bool is_redouble,
+                                         const CubeMatchDouble *match_double,
                                          const CubeChances *chances) {
   if (chances->bag_letters == 0) {
     return chances->answerer_win_chance == 1.0 ? 0.0 : 1.0;
@@ -43,6 +61,10 @@ double cube_style_get_accept_probability(const CubeStyle *style,
                    style->accept_to
                ? 1.0
                : 0.0;
+  }
+  if (match_double != NULL && cube_style_uses_match(style)) {
+    return cube_match_double_get_accept_probability(
+        match_double, chances->public_win_chance, chances->answerer_win_chance);
   }
   return cube_strategy_get_accept_probability(is_redouble, chances->bag_letters,
                                               chances->public_win_chance,
@@ -93,6 +115,10 @@ void cube_style_load(const char *style_str, CubeStyle *style,
       *style = (CubeStyle){.type = CUBE_STYLE_MIXED};
       return;
     }
+    if (has_iprefix(style_str, CUBE_STYLE_IGNORES_MATCH_STRING)) {
+      *style = (CubeStyle){.type = CUBE_STYLE_IGNORES_MATCH};
+      return;
+    }
     if (cube_style_load_points(style_str, style)) {
       return;
     }
@@ -102,6 +128,7 @@ void cube_style_load(const char *style_str, CubeStyle *style,
       get_formatted_string(
           "unrecognized cube player '%s'; it must be '" CUBE_STYLE_MIXED_STRING
           "', '" CUBE_STYLE_NEVER_DOUBLES_STRING
+          "', '" CUBE_STYLE_IGNORES_MATCH_STRING
           "' or two percentages from 0 to 100, such as 70%c78 to double from "
           "70%% and decline above 78%%",
           style_str == NULL ? "" : style_str, CUBE_STYLE_POINTS_SEPARATOR));
@@ -114,6 +141,9 @@ void string_builder_add_cube_style(StringBuilder *sb, const CubeStyle *style) {
     break;
   case CUBE_STYLE_NEVER_DOUBLES:
     string_builder_add_string(sb, CUBE_STYLE_NEVER_DOUBLES_STRING);
+    break;
+  case CUBE_STYLE_IGNORES_MATCH:
+    string_builder_add_string(sb, CUBE_STYLE_IGNORES_MATCH_STRING);
     break;
   case CUBE_STYLE_FIXED_POINTS:
     string_builder_add_formatted_string(sb, "%d%c%d", style->double_from,

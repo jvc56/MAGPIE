@@ -41,6 +41,7 @@
 #include "convert_test.h"
 #include "create_data_test.h"
 #include "cross_set_test.h"
+#include "cube_match_strategy_test.h"
 #include "cube_player_test.h"
 #include "cube_replay_test.h"
 #include "cube_test.h"
@@ -223,6 +224,7 @@ static TestEntry test_table[] = {
     {"gcg", test_gcg},
     {"gcgunknown", test_gcg_unknown_tiles},
     {"cube", test_cube},
+    {"cubematch", test_cube_match_strategy},
     {"cubeplayer", test_cube_player},
     {"cubereplay", test_cube_replay},
     {"infercube", test_infer_cube},

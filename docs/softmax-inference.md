@@ -198,7 +198,8 @@ what was found, is in `notes/doubling_cube`.
 
 The cube is not used by an inference with a hard margin, by the belief
 networks, by `inftempfit`, or by one given the play directly
-(`infer <player> <tiles> ...`), nor when the player kept no tiles. An inference
+(`infer <player> <tiles> ...`), nor when the player kept no tiles, nor in a match
+(`-match`), where the score changes what a double says. An inference
 takes about 10% longer with it, and more than twice as long after an accepted
 double, whose board has to be scored as well. With `-icube 0`, or without a cube,
 the time and the results are those of an inference without the option. A

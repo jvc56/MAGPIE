@@ -133,11 +133,15 @@ cube_strategy_get_win_chance_against(const double doubler_lead,
       &CUBE_WIN_CHANCE_OPPONENT_WEIGHTS[0][0], bag_letters);
 }
 
-static double cube_strategy_get_log_odds(const double win_chance) {
+double cube_strategy_get_log_odds(const double win_chance) {
   const double clamped_win_chance =
       fmin(fmax(win_chance, CUBE_STRATEGY_MIN_WIN_CHANCE),
            1.0 - CUBE_STRATEGY_MIN_WIN_CHANCE);
   return log(clamped_win_chance / (1.0 - clamped_win_chance));
+}
+
+double cube_strategy_get_chance_from_log_odds(const double log_odds) {
+  return 1.0 / (1.0 + exp(-log_odds));
 }
 
 // The probability a character of the tables stands for: 0-9, A-Z and then a-z,

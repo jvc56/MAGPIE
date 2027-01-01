@@ -249,7 +249,7 @@ static double get_cube_player_likelihood(const Config *config,
   const bool is_redouble = cube.holder_index != CUBE_NO_PLAYER;
   assert(draw_rack_from_bag(game, player_index, rack));
   CubePlayer *cube_player =
-      cube_player_create(&(CubeStyle){.type = CUBE_STYLE_MIXED}, 1);
+      cube_player_create(&(CubeStyle){.type = CUBE_STYLE_MIXED}, NULL, 1);
   CubeDecision decision;
   if (is_accept) {
     cube_player_decide_accept(cube_player, game, &cube, &decision);

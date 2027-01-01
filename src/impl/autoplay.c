@@ -919,6 +919,8 @@ typedef struct GameRunner {
   // The doubling cube, and what was done with it. In games with one, a player
   // without a PlayChooser has a cube player.
   AutoplayCubeGame cube_game;
+  // The match the next game is part of. Each runner plays its own matches.
+  CubeMatch cube_match;
   CubePlayer *cube_players[2];
   // For inferences that go by what the opponent did with the cube, when a
   // player has such: what the player on turn did, and the player before them,
@@ -1010,12 +1012,15 @@ GameRunner *game_runner_create(AutoplayWorker *autoplay_worker) {
   game_runner->cube_players[0] = NULL;
   game_runner->cube_players[1] = NULL;
   game_runner->cube_game = (AutoplayCubeGame){0};
+  game_runner->cube_match = args->cube_match;
   game_runner->cube_replay = NULL;
   game_runner->cube_observer = NULL;
   if (args->replay_cube_limit != CUBE_LIMIT_OFF) {
-    game_runner->cube_replay = cube_replay_create(&args->replay_cube_styles);
+    game_runner->cube_replay =
+        cube_replay_create(&args->replay_cube_styles, &args->cube_match,
+                           args->cube_match_strategy);
     game_runner->cube_observer =
-        cube_player_create(&args->replay_cube_styles.styles[0], 0);
+        cube_player_create(&args->replay_cube_styles.styles[0], NULL, 0);
   }
   for (int player_index = 0; player_index < 2; player_index++) {
     game_runner->books[player_index] =
@@ -1053,12 +1058,14 @@ static void game_runner_create_play_choosers(AutoplayWorker *autoplay_worker,
     if (!args->use_play_chooser[player_index]) {
       if (args->cube_limit != CUBE_LIMIT_OFF) {
         game_runner->cube_players[player_index] = cube_player_create(
-            &args->cube_styles[player_index], seed + (uint64_t)player_index);
+            &args->cube_styles[player_index], args->cube_match_strategy,
+            seed + (uint64_t)player_index);
       }
       continue;
     }
     PlayChooserStrategy strategy = args->play_chooser_strategies[player_index];
     strategy.cube_style = args->cube_styles[player_index];
+    strategy.cube_match_strategy = args->cube_match_strategy;
     strategy.game_timer = &game_runner->game_timer;
     strategy.overtime_period_seconds = args->overtime_period_seconds;
     strategy.seed = seed + (uint64_t)player_index;
@@ -1087,6 +1094,9 @@ void game_runner_start(AutoplayWorker *autoplay_worker, GameRunner *game_runner,
   game_runner->timing = (AutoplayGameTiming){0};
   game_runner->cube_game = (AutoplayCubeGame){0};
   cube_reset(&game_runner->cube_game.cube, autoplay_worker->args.cube_limit);
+  if (autoplay_worker->args.cube_limit != CUBE_LIMIT_OFF) {
+    game_runner->cube_game.cube.match = game_runner->cube_match;
+  }
   if (game_runner->cube_replay != NULL) {
     cube_replay_reset(game_runner->cube_replay);
     game_runner->cube_game.replay = game_runner->cube_replay;
@@ -1501,6 +1511,10 @@ const Move *game_runner_play_move(AutoplayWorker *autoplay_worker,
   if (!game_runner_play_cube(autoplay_worker, game_runner)) {
     return NULL;
   }
+  if (game_runner->cube_game.cube.match.target != CUBE_MATCH_OFF) {
+    // Inferences have no model of decisions that go by a match's score.
+    game_runner->cube_action = (InferenceCubeAction){0};
+  }
   Game *game = game_runner->game;
   const int player_on_turn_index = game_get_player_on_turn_index(game);
   if (game_runner->cube_replay != NULL) {
@@ -1827,6 +1841,24 @@ void print_current_status(AutoplayWorker *autoplay_worker,
   string_builder_destroy(status_sb);
 }
 
+// Counts the finished game for the runner's match, and starts another if that
+// was the last of it.
+static void game_runner_update_match(const AutoplayWorker *autoplay_worker,
+                                     GameRunner *game_runner) {
+  const Cube *cube = &game_runner->cube_game.cube;
+  if (cube->match.target == CUBE_MATCH_OFF) {
+    return;
+  }
+  const Game *game = game_runner->game;
+  const Equity spread = player_get_score(game_get_player(game, 0)) -
+                        player_get_score(game_get_player(game, 1));
+  cube_match_add_points(&game_runner->cube_match,
+                        cube_get_points(cube, 0, spread));
+  if (cube_match_get_winner(&game_runner->cube_match) != CUBE_NO_PLAYER) {
+    game_runner->cube_match = autoplay_worker->args.cube_match;
+  }
+}
+
 void autoplay_add_game(AutoplayWorker *autoplay_worker,
                        const GameRunner *game_runner,
                        const GameRunner *pair_runner, bool divergent) {
@@ -1947,7 +1979,9 @@ void play_autoplay_game_or_game_pair(AutoplayWorker *autoplay_worker,
     autoplay_results_add_game_pair(
         autoplay_worker->autoplay_results, game_runner1->game,
         &game_runner1->cube_game, game_runner2->game, &game_runner2->cube_game);
+    game_runner_update_match(autoplay_worker, game_runner2);
   }
+  game_runner_update_match(autoplay_worker, game_runner1);
 }
 
 bool target_min_leave_count_reached(AutoplayWorker *autoplay_worker) {
@@ -2194,6 +2228,7 @@ void autoplay(const AutoplayArgs *args, AutoplayResults *autoplay_results,
       autoplay_results, args->use_play_chooser, args->time_control_seconds,
       args->overtime_penalty_points, args->overtime_period_seconds);
   autoplay_results_set_cube_limit(autoplay_results, args->cube_limit);
+  autoplay_results_set_cube_match(autoplay_results, &args->cube_match);
   autoplay_results_set_replay_cube(autoplay_results, args->replay_cube_limit,
                                    &args->replay_cube_styles);
   int num_gens = 1;

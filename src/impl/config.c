@@ -40,6 +40,8 @@
 #include "../ent/client_state.h"
 #include "../ent/conversion_results.h"
 #include "../ent/cube.h"
+#include "../ent/cube_match_strategy.h"
+#include "../ent/cube_result.h"
 #include "../ent/cube_style.h"
 #include "../ent/data_filepaths.h"
 #include "../ent/endgame_results.h"
@@ -414,6 +416,8 @@ struct Config {
   // The doubling cube's limit in new games (see cube.h), and how each computer
   // player plays it.
   int cube_limit;
+  // The match new games are part of, with its score before the next one.
+  CubeMatch cube_match;
   CubeStyle cube_styles[2];
   // The cube players autoplay's cubestyles recorder compares.
   CubeStyleList compared_cube_styles;
@@ -1133,6 +1137,7 @@ void config_invalidate_everything(Config *config,
   if (!is_loading_game_history) {
     game_history_reset(config->game_history);
     game_history_set_cube_limit(config->game_history, config->cube_limit);
+    game_history_set_cube_match(config->game_history, &config->cube_match);
   }
 }
 
@@ -2417,6 +2422,31 @@ static void add_inference_help_arg(arg_token_t arg_token, const char **usages,
 // is at the function size limit).
 static void add_cube_player_help_arg(arg_token_t arg_token, const char **usages,
                                      const char **examples, const char **text) {
+  if (arg_token == ARG_TOKEN_CUBE_MATCH) {
+    usages[0] = "<target>";
+    examples[0] = "10";
+    examples[1] = "0";
+    *text = "Makes new games with a doubling cube part of a match, which needs "
+            "the cube option. The match has one score, which starts at 0 and "
+            "moves by each game's points, up for the first player and down for "
+            "the second. Whoever moves it to the target on their side wins the "
+            "match. newgame counts the game before it if that is finished, and "
+            "starts another match after the last game of one. Computer players "
+            "double and accept by the score too. 0, the default, is no match.";
+    return;
+  }
+  if (arg_token == ARG_TOKEN_CUBE_MATCH_SCORE) {
+    usages[0] = "<score>";
+    examples[0] = "3";
+    examples[1] = "-3";
+    *text =
+        "Sets the score of the match (see the match option) before the next "
+        "game. It is above 0 if the first player leads. In autoplay every "
+        "match starts from it, and the cubestyles recorder takes every game "
+        "as played at it. switchnames turns it round. Setting another "
+        "match's target sets it to 0.";
+    return;
+  }
   if (arg_token == ARG_TOKEN_CHOOSE_CUBE) {
     usages[0] = "";
     usages[1] = "<rack>";
@@ -2445,13 +2475,17 @@ static void add_cube_player_help_arg(arg_token_t arg_token, const char **usages,
   usages[0] = "<mixed_never_or_percentages>";
   examples[0] = CUBE_STYLE_MIXED_STRING;
   examples[1] = CUBE_STYLE_NEVER_DOUBLES_STRING;
-  examples[2] = "70/78";
+  examples[2] = CUBE_STYLE_IGNORES_MATCH_STRING;
+  examples[3] = "70/78";
   *text = "Specifies how computer players play the doubling cube. autoplay and "
           "choosecube use it. cubeplayer sets both players, and cubeplayer1 "
           "and cubeplayer2 set one. " CUBE_STYLE_MIXED_STRING
           ", the default, doubles and accepts partly by chance, so that "
-          "neither gives its rack away. " CUBE_STYLE_NEVER_DOUBLES_STRING
-          " accepts in the same way, but never doubles. Two percentages, such "
+          "neither gives its rack away, and in a match goes by the score "
+          "too. " CUBE_STYLE_NEVER_DOUBLES_STRING
+          " accepts in the same way, but never "
+          "doubles. " CUBE_STYLE_IGNORES_MATCH_STRING
+          " ignores the score of a match. Two percentages, such "
           "as 70/78, double from the first chance of winning and decline when "
           "the doubler's is above the second.";
 }
@@ -3394,6 +3428,8 @@ static void help_entry_fill(const Config *config, int token,
           "stop ends the search with its best play so far.";
       break;
     case ARG_TOKEN_CHOOSE_CUBE:
+    case ARG_TOKEN_CUBE_MATCH:
+    case ARG_TOKEN_CUBE_MATCH_SCORE:
     case ARG_TOKEN_CUBE_PLAYER:
     case ARG_TOKEN_P1_CUBE_PLAYER:
     case ARG_TOKEN_P2_CUBE_PLAYER:
@@ -7689,6 +7725,9 @@ void config_fill_autoplay_args(const Config *config,
   autoplay_args->cube_styles[0] = config->cube_styles[0];
   autoplay_args->cube_styles[1] = config->cube_styles[1];
   autoplay_args->replay_cube_limit = CUBE_LIMIT_OFF;
+  autoplay_args->cube_match = config->cube_match;
+  // config_autoplay sets it.
+  autoplay_args->cube_match_strategy = NULL;
   autoplay_args->replay_cube_styles = config->compared_cube_styles;
   autoplay_args->use_book[0] = config->p1_use_book;
   autoplay_args->use_book[1] = config->p2_use_book;
@@ -7895,7 +7934,16 @@ void config_autoplay(const Config *config, AutoplayResults *autoplay_results,
       config->p1_sim_plies > 0 || config->p2_sim_plies > 0 ||
       args.use_play_chooser[0] || args.use_play_chooser[1];
   config_tell_watch_rules(config, any_player_searches && args.num_threads == 1);
+  CubeMatchStrategy *cube_match_strategy = NULL;
+  if (args.cube_match.target != CUBE_MATCH_OFF &&
+      (args.cube_limit != CUBE_LIMIT_OFF ||
+       args.replay_cube_limit != CUBE_LIMIT_OFF)) {
+    cube_match_strategy =
+        cube_match_strategy_create(args.cube_match.target, config->cube_limit);
+  }
+  args.cube_match_strategy = cube_match_strategy;
   autoplay(&args, autoplay_results, error_stack);
+  cube_match_strategy_destroy(cube_match_strategy);
 }
 
 void config_fill_autoplay_player_sim_args(const Config *config,
@@ -9648,6 +9696,25 @@ char *str_api_export(Config *config, ErrorStack *error_stack) {
 
 // Start new game
 
+// Counts the game for the match if it is a finished game of that match at its
+// present score, and starts another match if that was the last of it.
+static void config_count_match_game(Config *config) {
+  CubeMatch *match = &config->cube_match;
+  const CubeMatch *game_match =
+      game_history_get_cube_match(config->game_history);
+  int p0_points = 0;
+  if (match->target == CUBE_MATCH_OFF || match->target != game_match->target ||
+      match->p0_score != game_match->p0_score ||
+      !cube_result_get_p0_points(config->game, config->game_history,
+                                 &p0_points)) {
+    return;
+  }
+  cube_match_add_points(match, p0_points);
+  if (cube_match_get_winner(match) != CUBE_NO_PLAYER) {
+    match->p0_score = 0;
+  }
+}
+
 char *impl_new_game(Config *config, ErrorStack *error_stack) {
   if (!config_has_game_data(config)) {
     error_stack_push(
@@ -9665,6 +9732,7 @@ char *impl_new_game(Config *config, ErrorStack *error_stack) {
     return empty_string();
   }
   config_init_game(config);
+  config_count_match_game(config);
   game_reset(config->game);
   // Nothing analysed for the previous game applies to this one. Left valid,
   // its moves would be committed by index onto the empty board, replayed by
@@ -11321,6 +11389,12 @@ static char *impl_choose_cube(Config *config, ErrorStack *error_stack) {
   game_history_get_cube(history, &cube);
   PlayChooserStrategy strategy;
   config_fill_choose_strategy(config, player_index, &strategy);
+  CubeMatchStrategy *cube_match_strategy = NULL;
+  if (cube.match.target != CUBE_MATCH_OFF) {
+    cube_match_strategy =
+        cube_match_strategy_create(cube.match.target, cube.limit);
+  }
+  strategy.cube_match_strategy = cube_match_strategy;
   PlayChooser *play_chooser = play_chooser_create(&strategy);
   CubeDecision decision = {0};
   const char *verdict = NULL;
@@ -11334,6 +11408,7 @@ static char *impl_choose_cube(Config *config, ErrorStack *error_stack) {
     verdict = decision.is_yes ? "double" : "play";
   }
   play_chooser_destroy(play_chooser);
+  cube_match_strategy_destroy(cube_match_strategy);
   game_destroy(game);
   if (!error_stack_is_empty(error_stack)) {
     return empty_string();
@@ -11407,7 +11482,15 @@ char *impl_switch_names(Config *config, ErrorStack *error_stack) {
                      string_duplicate("cannot switch names without a lexicon"));
     return empty_string();
   }
+  const CubeMatch *game_match =
+      game_history_get_cube_match(config->game_history);
+  const bool is_current_match =
+      game_match->target == config->cube_match.target &&
+      game_match->p0_score == config->cube_match.p0_score;
   game_history_switch_names(config->game_history);
+  if (is_current_match) {
+    config->cube_match = *game_match;
+  }
   impl_export_if_autosave(config, error_stack);
   return empty_string();
 }
@@ -18601,6 +18684,51 @@ static void config_load_cube_limit(Config *config, ErrorStack *error_stack) {
   }
 }
 
+// Goes after the limit, which a match needs.
+static void config_load_cube_match(Config *config, ErrorStack *error_stack) {
+  CubeMatch match = config->cube_match;
+  if (config->cube_limit == CUBE_LIMIT_OFF) {
+    match = (CubeMatch){.target = CUBE_MATCH_OFF, .p0_score = 0};
+  }
+  config_load_int(config, ARG_TOKEN_CUBE_MATCH, CUBE_MATCH_OFF,
+                  CUBE_MATCH_MAX_TARGET, &match.target, error_stack);
+  if (match.target != config->cube_match.target) {
+    match.p0_score = 0;
+  }
+  config_load_int(config, ARG_TOKEN_CUBE_MATCH_SCORE, -CUBE_MATCH_MAX_TARGET,
+                  CUBE_MATCH_MAX_TARGET, &match.p0_score, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+  if (match.target != CUBE_MATCH_OFF && config->cube_limit == CUBE_LIMIT_OFF) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_INVALID_CUBE_MATCH,
+        string_duplicate("a match needs a doubling cube, such as -cube 64"));
+    return;
+  }
+  if (!cube_match_is_valid(&match)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_INVALID_CUBE_MATCH,
+        match.target == CUBE_MATCH_OFF
+            ? string_duplicate("a match's score needs a match, such as -match "
+                               "10")
+            : get_formatted_string("the score of a match to %d must be between "
+                                   "%d and %d, but got %d",
+                                   match.target, 1 - match.target,
+                                   match.target - 1, match.p0_score));
+    return;
+  }
+  if (match.target == config->cube_match.target &&
+      match.p0_score == config->cube_match.p0_score) {
+    return;
+  }
+  config->cube_match = match;
+  if (game_history_get_num_events(config->game_history) == 0 &&
+      game_history_get_last_offer(config->game_history) == CUBE_OFFER_NONE) {
+    game_history_set_cube_match(config->game_history, &match);
+  }
+}
+
 void config_load_data(Config *config, ErrorStack *error_stack) {
   const char *new_path = config_get_parg_value(config, ARG_TOKEN_DATA_PATH, 0);
   if (new_path) {
@@ -18639,6 +18767,11 @@ void config_load_data(Config *config, ErrorStack *error_stack) {
   }
 
   config_load_cube_limit(config, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return;
+  }
+
+  config_load_cube_match(config, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
@@ -21315,6 +21448,8 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   arg(ARG_TOKEN_BINGO_BONUS, "bb", 1, 1);
   arg(ARG_TOKEN_CHALLENGE_BONUS, "cb", 1, 1);
   arg(ARG_TOKEN_CUBE, "cube", 1, 1);
+  arg(ARG_TOKEN_CUBE_MATCH, "match", 1, 1);
+  arg(ARG_TOKEN_CUBE_MATCH_SCORE, "matchscore", 1, 1);
   arg(ARG_TOKEN_CUBE_PLAYER, "cubeplayer", 1, 1);
   arg(ARG_TOKEN_P1_CUBE_PLAYER, "cubeplayer1", 1, 1);
   arg(ARG_TOKEN_P2_CUBE_PLAYER, "cubeplayer2", 1, 1);
@@ -21593,6 +21728,7 @@ Config *config_create(const ConfigArgs *config_args, ErrorStack *error_stack) {
   config->bingo_bonus = DEFAULT_BINGO_BONUS;
   config->challenge_bonus = DEFAULT_CHALLENGE_BONUS;
   config->cube_limit = CUBE_LIMIT_OFF;
+  config->cube_match = (CubeMatch){.target = CUBE_MATCH_OFF, .p0_score = 0};
   config->cube_styles[0] = (CubeStyle){.type = CUBE_STYLE_MIXED};
   config->cube_styles[1] = (CubeStyle){.type = CUBE_STYLE_MIXED};
   config->compared_cube_styles =
@@ -22033,6 +22169,7 @@ static const arg_token_t config_saved_settings[] = {
     ARG_TOKEN_BINGO_BONUS,
     ARG_TOKEN_CHALLENGE_BONUS,
     ARG_TOKEN_CUBE,
+    ARG_TOKEN_CUBE_MATCH,
     ARG_TOKEN_BOARD_LAYOUT,
     ARG_TOKEN_GAME_VARIANT,
     ARG_TOKEN_LETTER_DISTRIBUTION,
@@ -22272,6 +22409,14 @@ static void config_add_settings_to_string_builder_internal(const Config *config,
     case ARG_TOKEN_CUBE:
       config_add_int_setting_to_string_builder(config, sb, arg_token,
                                                config->cube_limit);
+      break;
+    case ARG_TOKEN_CUBE_MATCH:
+      config_add_int_setting_to_string_builder(config, sb, arg_token,
+                                               config->cube_match.target);
+      break;
+    case ARG_TOKEN_CUBE_MATCH_SCORE:
+      config_add_int_setting_to_string_builder(config, sb, arg_token,
+                                               config->cube_match.p0_score);
       break;
     case ARG_TOKEN_CUBE_PLAYER:
       // One word for both, or none where they differ.

@@ -252,7 +252,7 @@ static void infcube_play_game(InferCubeBenchWorker *worker,
   draw_starting_racks(game);
   prng_seed(worker->prng, seed);
   CubePlayer *cube_player =
-      cube_player_create(&(CubeStyle){.type = CUBE_STYLE_MIXED}, seed);
+      cube_player_create(&(CubeStyle){.type = CUBE_STYLE_MIXED}, NULL, seed);
   Cube cube;
   cube_reset(&cube, INFCUBE_CUBE_LIMIT);
   int turn = 0;

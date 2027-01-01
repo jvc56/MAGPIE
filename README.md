@@ -683,6 +683,33 @@ inferences use what the opponent did with the cube, trusting MAGPIE's strategy t
 that degree; it is off by default. See
 [softmax inference](docs/softmax-inference.md#the-doubling-cube).
 
+#### Matches with the cube
+
+`set -cube 64 -match 10` makes new games part of a match. It has one score, which
+starts at 0. Each game moves it by its points, up if player 1 wins and down if
+player 2 does, and whoever moves it 10 points to their side wins the match. The
+score is under the board, below the cube:
+
+```
+Cube: 1, in the middle (limit 64)
+Match to 10: Player 1 leads by 3
+```
+
+`newgame` counts the game before it, if that is finished, and starts another match
+after the last game of one. `switchnames` changes the players' seats and turns the
+score round. `-matchscore 3`, or `-matchscore -3`, sets it. Exported GCG files
+record the match and its score before the game.
+
+MAGPIE doubles and accepts by the score, which matters most near the end. A player
+who needs 1 point never doubles, since a point is enough. Their opponent, who loses
+the match with any loss, doubles at once. `-cubeplayer points` ignores the score.
+
+With `-match`, `autoplay games` plays matches, each from the score of `-matchscore`,
+and counts those each player wins. Each thread plays its own, and those that aren't
+over when the games run out don't count. `autoplay cubestyles` takes every game as
+played at that score, and gives what each player adds to its chance of winning the
+match. Rack inference doesn't use the cube in a match.
+
 ### Analyzing a whole game
 
 `analyze` (`an`) evaluates every turn of a game and writes the results to

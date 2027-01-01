@@ -292,6 +292,7 @@ struct GameHistory {
   bool waiting_for_final_pass_or_challenge;
   bool ignores_pool_shift;
   int cube_limit;
+  CubeMatch cube_match;
   cube_offer_t last_offer;
   int last_doubler_index;
   int num_events;
@@ -411,6 +412,14 @@ int game_history_get_cube_limit(const GameHistory *history) {
   return history->cube_limit;
 }
 
+void game_history_set_cube_match(GameHistory *history, const CubeMatch *match) {
+  history->cube_match = *match;
+}
+
+const CubeMatch *game_history_get_cube_match(const GameHistory *history) {
+  return &history->cube_match;
+}
+
 void game_history_set_last_offer(GameHistory *history, const cube_offer_t offer,
                                  const int doubler_index) {
   if (offer == CUBE_OFFER_NONE &&
@@ -438,6 +447,7 @@ bool game_history_is_at_last_offer(const GameHistory *history) {
 bool game_history_get_cube_before_event(const GameHistory *history,
                                         const int event_index, Cube *cube) {
   cube_reset(cube, history->cube_limit);
+  cube->match = history->cube_match;
   for (int prior_idx = 0; prior_idx < event_index; prior_idx++) {
     const GameEvent *event = &history->events[prior_idx];
     if (!event->began_with_double) {
@@ -554,6 +564,8 @@ void game_history_switch_names(GameHistory *history) {
   temp = history->players[0]->nickname;
   history->players[0]->nickname = history->players[1]->nickname;
   history->players[1]->nickname = temp;
+  // The score of the match goes with the players.
+  history->cube_match.p0_score = -history->cube_match.p0_score;
 }
 
 int game_history_get_num_events(const GameHistory *history) {
@@ -687,6 +699,7 @@ void game_history_reset(GameHistory *game_history) {
   game_history->waiting_for_final_pass_or_challenge = false;
   game_history->game_variant = GAME_VARIANT_CLASSIC;
   game_history->cube_limit = CUBE_LIMIT_OFF;
+  game_history->cube_match = (CubeMatch){.target = CUBE_MATCH_OFF};
   game_history_set_last_offer(game_history, CUBE_OFFER_NONE, CUBE_NO_PLAYER);
   game_history->num_events = 0;
   game_history->num_played_events = 0;
@@ -726,6 +739,7 @@ GameHistory *game_history_duplicate(const GameHistory *gh_orig) {
       gh_orig->waiting_for_final_pass_or_challenge;
   gh_copy->ignores_pool_shift = gh_orig->ignores_pool_shift;
   gh_copy->cube_limit = gh_orig->cube_limit;
+  gh_copy->cube_match = gh_orig->cube_match;
   gh_copy->last_offer = gh_orig->last_offer;
   gh_copy->last_doubler_index = gh_orig->last_doubler_index;
   for (int i = 0; i < 2; i++) {

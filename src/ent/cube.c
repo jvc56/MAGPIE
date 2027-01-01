@@ -18,6 +18,7 @@ void cube_reset(Cube *cube, const int limit) {
   cube->holder_index = CUBE_NO_PLAYER;
   cube->offer = CUBE_OFFER_NONE;
   cube->doubler_index = CUBE_NO_PLAYER;
+  cube->match = (CubeMatch){.target = CUBE_MATCH_OFF, .p0_score = 0};
 }
 
 bool cube_is_used(const Cube *cube) { return cube->limit != CUBE_LIMIT_OFF; }
@@ -82,4 +83,41 @@ int cube_get_points(const Cube *cube, const int player_index,
     return 0;
   }
   return spread > 0 ? cube->value : -cube->value;
+}
+
+bool cube_match_is_valid(const CubeMatch *match) {
+  if (match->target == CUBE_MATCH_OFF) {
+    return match->p0_score == 0;
+  }
+  return match->target > 0 && match->target <= CUBE_MATCH_MAX_TARGET &&
+         match->p0_score < match->target && match->p0_score > -match->target;
+}
+
+int cube_match_get_points_needed(const CubeMatch *match,
+                                 const int player_index) {
+  return player_index == 0 ? match->target - match->p0_score
+                           : match->target + match->p0_score;
+}
+
+void cube_match_add_points(CubeMatch *match, const int p0_points) {
+  const int score = match->p0_score + p0_points;
+  if (score > match->target) {
+    match->p0_score = match->target;
+  } else if (score < -match->target) {
+    match->p0_score = -match->target;
+  } else {
+    match->p0_score = score;
+  }
+}
+
+int cube_match_get_winner(const CubeMatch *match) {
+  if (match->target == CUBE_MATCH_OFF) {
+    return CUBE_NO_PLAYER;
+  }
+  for (int player_index = 0; player_index < 2; player_index++) {
+    if (cube_match_get_points_needed(match, player_index) <= 0) {
+      return player_index;
+    }
+  }
+  return CUBE_NO_PLAYER;
 }

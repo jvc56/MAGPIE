@@ -13,6 +13,8 @@
 
 #define GCG_CUBE_PREFIX "cube: "
 #define GCG_CUBE_LIMIT "limit "
+#define GCG_CUBE_MATCH ", match to "
+#define GCG_CUBE_SCORE ", score "
 #define GCG_CUBE_DOUBLED "doubled to "
 #define GCG_CUBE_ACCEPTED ", accepted"
 #define GCG_CUBE_DECLINED ", declined"
@@ -30,6 +32,7 @@ typedef enum {
 typedef struct GCGCubeLine {
   gcg_cube_line_t type;
   int value;
+  CubeMatch match;
   cube_offer_t offer;
   int doubler_index;
 } GCGCubeLine;
@@ -55,8 +58,15 @@ void gcg_cube_add_header(StringBuilder *gcg_sb, const GameHistory *history) {
   if (limit == CUBE_LIMIT_OFF) {
     return;
   }
-  string_builder_add_formatted_string(gcg_sb, "#description %s%s%d\n",
+  string_builder_add_formatted_string(gcg_sb, "#description %s%s%d",
                                       GCG_CUBE_PREFIX, GCG_CUBE_LIMIT, limit);
+  const CubeMatch *match = game_history_get_cube_match(history);
+  if (match->target != CUBE_MATCH_OFF) {
+    string_builder_add_formatted_string(gcg_sb, "%s%d%s%d", GCG_CUBE_MATCH,
+                                        match->target, GCG_CUBE_SCORE,
+                                        match->p0_score);
+  }
+  string_builder_add_string(gcg_sb, "\n");
   if (game_history_get_num_events(history) == 0 &&
       game_history_get_last_offer(history) != CUBE_OFFER_NONE) {
     add_last_offer(gcg_sb, history, "description", CUBE_MIN_LIMIT);
@@ -118,10 +128,31 @@ static bool skip_prefix(const char **text, const char *prefix) {
   return true;
 }
 
+// Reads the match that a limit line may end with.
+static bool read_match(const char *text, CubeMatch *match) {
+  if (*text == '\0') {
+    return true;
+  }
+  if (!skip_prefix(&text, GCG_CUBE_MATCH) ||
+      !read_value(&text, &match->target) ||
+      !skip_prefix(&text, GCG_CUBE_SCORE)) {
+    return false;
+  }
+  const bool is_negative = skip_prefix(&text, "-");
+  if (!read_value(&text, &match->p0_score) || *text != '\0') {
+    return false;
+  }
+  if (is_negative) {
+    match->p0_score = -match->p0_score;
+  }
+  return true;
+}
+
 static GCGCubeLine parse_cube_line(const GameHistory *history,
                                    const char *line) {
   GCGCubeLine cube_line = {.type = GCG_CUBE_LINE_NONE,
                            .value = 0,
+                           .match = {.target = CUBE_MATCH_OFF},
                            .offer = CUBE_OFFER_NONE,
                            .doubler_index = CUBE_NO_PLAYER};
   const GCGCubeLine no_cube_line = cube_line;
@@ -130,8 +161,10 @@ static GCGCubeLine parse_cube_line(const GameHistory *history,
   }
   if (skip_prefix(&line, GCG_CUBE_LIMIT)) {
     cube_line.type = GCG_CUBE_LINE_LIMIT;
-    return read_value(&line, &cube_line.value) && *line == '\0' ? cube_line
-                                                                : no_cube_line;
+    return read_value(&line, &cube_line.value) &&
+                   read_match(line, &cube_line.match)
+               ? cube_line
+               : no_cube_line;
   }
   if (skip_prefix(&line, GCG_CUBE_DOUBLED)) {
     cube_line.type = GCG_CUBE_LINE_TURN;
@@ -257,7 +290,15 @@ void gcg_cube_read(GameHistory *history, const Game *game,
                                           cube_line.value));
     return;
   }
+  if (!cube_match_is_valid(&cube_line.match)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_INVALID_CUBE_MATCH,
+        get_formatted_string("invalid doubling cube match: to %d, score %d",
+                             cube_line.match.target, cube_line.match.p0_score));
+    return;
+  }
   game_history_set_cube_limit(history, cube_line.value);
+  game_history_set_cube_match(history, &cube_line.match);
 
   Cube cube;
   cube_reset(&cube, cube_line.value);

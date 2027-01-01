@@ -790,8 +790,8 @@ PlayChooser *play_chooser_create(const PlayChooserStrategy *strategy) {
   play_chooser->inference_results = NULL;
   play_chooser->inference_ctx = NULL;
   play_chooser->inference_carry = NULL;
-  play_chooser->cube_player =
-      cube_player_create(&strategy->cube_style, strategy->seed);
+  play_chooser->cube_player = cube_player_create(
+      &strategy->cube_style, strategy->cube_match_strategy, strategy->seed);
   play_chooser->belief_tried = false;
   play_chooser->game_before_previous_move = NULL;
   play_chooser->previous_move = NULL;
@@ -3681,8 +3681,9 @@ void play_chooser_decide_double(PlayChooser *play_chooser, Game *game,
   if (play_chooser_solve_for_cube(play_chooser, game,
                                   game_get_player_on_turn_index(game), &spread,
                                   error_stack)) {
-    cube_player_decide_double_from_spread(play_chooser->cube_player, spread,
-                                          decision);
+    cube_player_decide_double_from_spread(play_chooser->cube_player, cube,
+                                          game_get_player_on_turn_index(game),
+                                          spread, decision);
     return;
   }
   cube_player_decide_double(play_chooser->cube_player, game, cube, decision);

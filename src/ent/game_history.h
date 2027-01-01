@@ -143,6 +143,10 @@ game_variant_t game_history_get_game_variant(const GameHistory *history);
 // one.
 void game_history_set_cube_limit(GameHistory *history, int cube_limit);
 int game_history_get_cube_limit(const GameHistory *history);
+// The match the game is part of, with its score before the game. Its target is
+// CUBE_MATCH_OFF in a game that is part of none.
+void game_history_set_cube_match(GameHistory *history, const CubeMatch *match);
+const CubeMatch *game_history_get_cube_match(const GameHistory *history);
 // The double at the end of the history that no turn has followed yet. A turn
 // added after an accepted one keeps it instead (see
 // game_event_set_began_with_double). The doubler's rack, when known, is that

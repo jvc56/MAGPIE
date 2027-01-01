@@ -2,6 +2,7 @@
 
 #include "../src/ent/autoplay_results.h"
 #include "../src/ent/cube.h"
+#include "../src/ent/cube_match_strategy.h"
 #include "../src/ent/cube_replay.h"
 #include "../src/ent/cube_style.h"
 #include "../src/ent/equity.h"
@@ -84,16 +85,16 @@ static void test_cube_styles(void) {
                          .public_win_chance = 0.5,
                          .doubler_win_chance = 0.75,
                          .answerer_win_chance = 0.75};
-  assert(cube_style_get_double_probability(&fixed_style, false, &chances) ==
-         1.0);
-  assert(cube_style_get_accept_probability(&fixed_style, false, &chances) ==
-         1.0);
+  assert(cube_style_get_double_probability(&fixed_style, false, NULL,
+                                           &chances) == 1.0);
+  assert(cube_style_get_accept_probability(&fixed_style, false, NULL,
+                                           &chances) == 1.0);
   chances.doubler_win_chance = 0.69;
   chances.answerer_win_chance = 0.79;
-  assert(cube_style_get_double_probability(&fixed_style, true, &chances) ==
-         0.0);
-  assert(cube_style_get_accept_probability(&fixed_style, true, &chances) ==
-         0.0);
+  assert(cube_style_get_double_probability(&fixed_style, true, NULL,
+                                           &chances) == 0.0);
+  assert(cube_style_get_accept_probability(&fixed_style, true, NULL,
+                                           &chances) == 0.0);
   // With the bag empty only the result counts, and a tie is worth accepting.
   chances = (CubeChances){.bag_letters = 0,
                           .public_win_chance = 0.5,
@@ -101,10 +102,10 @@ static void test_cube_styles(void) {
                           .answerer_win_chance = 0.5};
   const CubeStyle eager_style = {
       .type = CUBE_STYLE_FIXED_POINTS, .double_from = 0, .accept_to = 0};
-  assert(cube_style_get_double_probability(&eager_style, false, &chances) ==
-         0.0);
-  assert(cube_style_get_accept_probability(&eager_style, false, &chances) ==
-         1.0);
+  assert(cube_style_get_double_probability(&eager_style, false, NULL,
+                                           &chances) == 0.0);
+  assert(cube_style_get_accept_probability(&eager_style, false, NULL,
+                                           &chances) == 1.0);
 }
 
 typedef struct FollowedGame {
@@ -114,6 +115,8 @@ typedef struct FollowedGame {
   int player_indices[MAX_FOLLOWED_TURNS];
   CubeChances chances[MAX_FOLLOWED_TURNS];
   double p0_spread;
+  // NULL without a match.
+  const CubeMatchStrategy *match_strategy;
 } FollowedGame;
 
 // Adds up every way the rest of the game can go, by the rules of cube.h.
@@ -130,9 +133,17 @@ static void follow_game(const FollowedGame *followed_game, const int turn_idx,
       stake_idx++;
     }
     outcome->stakes[stake_idx] += chance;
-    outcome->p0_points +=
-        chance *
+    const int p0_points =
         cube_get_points(cube, 0, double_to_equity(followed_game->p0_spread));
+    outcome->p0_points += chance * p0_points;
+    if (followed_game->match_strategy != NULL) {
+      CubeMatch match = cube->match;
+      cube_match_add_points(&match, p0_points);
+      outcome->p0_match_win_chance +=
+          chance * cube_match_strategy_get_win_chance(
+                       followed_game->match_strategy,
+                       cube_match_get_points_needed(&match, 0));
+    }
     outcome->declined += cube->offer == CUBE_OFFER_DECLINED ? chance : 0.0;
     return;
   }
@@ -143,10 +154,25 @@ static void follow_game(const FollowedGame *followed_game, const int turn_idx,
   if (cube_get_double_status(cube, player_index) == CUBE_DOUBLE_ALLOWED) {
     const int *style_indices = followed_game->style_indices;
     const CubeStyle *styles = followed_game->style_list.styles;
+    CubeMatchDouble match_double;
+    const CubeMatchDouble *match_double_or_null = NULL;
+    if (followed_game->match_strategy != NULL) {
+      int stake_idx = 0;
+      while ((1 << stake_idx) < cube->value) {
+        stake_idx++;
+      }
+      cube_match_strategy_get_double(
+          followed_game->match_strategy,
+          cube_match_get_points_needed(&cube->match, player_index), stake_idx,
+          chances->bag_letters, &match_double);
+      match_double_or_null = &match_double;
+    }
     doubled = cube_style_get_double_probability(
-        &styles[style_indices[player_index]], is_redouble, chances);
+        &styles[style_indices[player_index]], is_redouble, match_double_or_null,
+        chances);
     const double accepted = cube_style_get_accept_probability(
-        &styles[style_indices[1 - player_index]], is_redouble, chances);
+        &styles[style_indices[1 - player_index]], is_redouble,
+        match_double_or_null, chances);
     outcome->num_doubles[player_index] += chance * doubled;
     outcome->num_accepted[player_index] += chance * doubled * accepted;
     Cube accepted_cube = *cube;
@@ -168,18 +194,24 @@ static double draw_chance(XoshiroPRNG *prng) {
   return (double)prng_get_random_number(prng, 1001) / 1000.0;
 }
 
-static void test_cube_replay_outcomes(void) {
+// In games at the score of match, whose target may be CUBE_MATCH_OFF.
+static void test_cube_replay_outcomes(const CubeMatch *match) {
   CubeStyleList style_list = {.num_styles = 0};
   ErrorStack *error_stack = error_stack_create();
-  cube_style_list_load("mixed,never,55/90,0/100", &style_list, error_stack);
+  cube_style_list_load("mixed,points,55/90,0/100", &style_list, error_stack);
   assert(error_stack_is_empty(error_stack));
   error_stack_destroy(error_stack);
   XoshiroPRNG *prng = prng_create(11);
-  CubeReplay *cube_replay = cube_replay_create(&style_list);
+  const bool is_match = match->target != CUBE_MATCH_OFF;
+  CubeMatchStrategy *match_strategy =
+      is_match ? cube_match_strategy_create(match->target, 64) : NULL;
+  CubeReplay *cube_replay =
+      cube_replay_create(&style_list, match, match_strategy);
   double most_doubles = 0.0;
   for (int game_idx = 0; game_idx < NUM_FOLLOWED_GAMES; game_idx++) {
     FollowedGame followed_game = {
         .style_list = style_list,
+        .match_strategy = match_strategy,
         .num_turns = (int)prng_get_random_number(prng, MAX_FOLLOWED_TURNS + 1),
         .p0_spread = (double)prng_get_random_number(prng, 3) - 1.0};
     cube_replay_reset(cube_replay);
@@ -204,12 +236,15 @@ static void test_cube_replay_outcomes(void) {
       memset(&expected, 0, sizeof(expected));
       Cube cube;
       cube_reset(&cube, cube_limit);
+      cube.match = *match;
       follow_game(&followed_game, 0, &cube, 1.0, &expected);
       CubeReplayOutcome outcome;
       cube_replay_get_outcome(cube_replay, cube_limit,
                               followed_game.style_indices,
                               followed_game.p0_spread, &outcome);
       assert(fabs(outcome.p0_points - expected.p0_points) < 1e-9);
+      assert(fabs(outcome.p0_match_win_chance - expected.p0_match_win_chance) <
+             1e-9);
       assert(fabs(outcome.declined - expected.declined) < 1e-9);
       for (int player_index = 0; player_index < 2; player_index++) {
         assert(fabs(outcome.num_doubles[player_index] -
@@ -243,6 +278,7 @@ static void test_cube_replay_outcomes(void) {
   assert(outcome.num_accepted[0] + outcome.num_accepted[1] ==
          CUBE_REPLAY_NUM_STAKES - 1);
   cube_replay_destroy(cube_replay);
+  cube_match_strategy_destroy(match_strategy);
   prng_destroy(prng);
 }
 
@@ -339,6 +375,8 @@ static void test_cube_styles_recorder(void) {
 
 void test_cube_replay(void) {
   test_cube_styles();
-  test_cube_replay_outcomes();
+  test_cube_replay_outcomes(&(CubeMatch){.target = CUBE_MATCH_OFF});
+  test_cube_replay_outcomes(&(CubeMatch){.target = 5, .p0_score = -2});
+  test_cube_replay_outcomes(&(CubeMatch){.target = 3, .p0_score = 2});
   test_cube_styles_recorder();
 }

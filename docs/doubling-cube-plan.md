@@ -29,13 +29,13 @@ built.
   saved in the record.
 - The spread of a declined game is the score difference at that moment.
 - Nobody may double once the game has ended, whatever the score, tied or not.
-- Single games first, with their points added up. Matches come later, and need
-  their own strategy. A match has one score, which starts at 0 and moves by each
-  game's points until it reaches +n or -n.
+- A game stands alone, or is part of a match. A match has one score, which starts
+  at 0 and moves by each game's points until it reaches +n or -n.
 
-Not settled: what losing on time costs with the cube turned, and whether matches
-need something like backgammon's Crawford rule. A player at -(n-1) loses the match
-with any lost game, so a double costs them nothing.
+Not settled: what losing on time costs with the cube turned, who goes first in each
+game of a match, and whether matches need something like backgammon's Crawford rule.
+A player at -(n-1) loses the match with any lost game, so a double costs them
+nothing.
 
 How many games a match takes, and how often the better player wins it, from the
 stakes of `mixed` against itself (step 3) and the same play at every match score:
@@ -88,7 +88,9 @@ can decide whether to accept it.
 6. **Opponent models.** How well they play, how readily they double or bluff,
    how readily they accept: started from a rating, updated from their games, and
    exploited only so far as the evidence goes.
-7. **Moves that take account of the cube.** A player who holds the cube, or
+7. **Matches.** Done, but for rack inference; see below. Doubling goes by the score of
+   the match.
+8. **Moves that take account of the cube.** A player who holds the cube, or
    faces it, wants different amounts of risk. This is last because every sim
    result depends on it.
 
@@ -177,7 +179,7 @@ What it doesn't do:
 
 - Tell which strategy is hardest to beat. `70/78` loses little to `mixed`, but an
   opponent who has worked it out can read its doubles.
-- Count what the cube does to the plays, once inference (`-icube`) or step 7 lets it.
+- Count what the cube does to the plays, once inference (`-icube`) or step 8 lets it.
 - Solve the endgame to decide with the bag empty, as a player who solves them does.
 - Replay games from GCG files.
 
@@ -200,3 +202,53 @@ What it doesn't do:
   there are opponent models (step 6).
 - Help to decide what to do with the cube. The cube player reads a double in its
   own tables, but not the plays that came before it.
+
+## Matches
+
+- `CubeMatch` in `src/ent/cube.{h,c}`: a match's target and score. `GameHistory`
+  keeps it with the cube's limit, and GCG files in the same line:
+
+  ```
+  #description cube: limit 64, match to 10, score -3
+  ```
+
+- `-match <n>` and `-matchscore <score>`. `newgame` counts the game before it.
+- `src/ent/cube_match_strategy.{h,c}`: what the score changes. A model of the rest of
+  the game, a random walk of the lead in which nobody has hidden tiles, gives the
+  chances between which to double at each match score, and for points alone. The
+  tables of step 2 are then asked about the chance that lies between the second pair
+  as the real one does between the first, so that the bluffs stay. Where a higher
+  stake changes nothing for a player, they never double, or always do.
+- The model needs the chance of winning the match from every score. Up to a target of
+  12 those are listed, and beyond that the chance falls evenly with the points needed
+  but for the last few.
+- The style `points` ignores the score, to measure what going by it is worth.
+- `autoplay games -match` plays whole matches. `autoplay cubestyles -match` compares
+  styles at one score.
+
+What going by the score is worth against a player who uses the same strategy but
+plays for points, `-cubestyles mixed,points`, over 3,000 games of static CSW24 players.
+It is the chance of winning the match that it adds to a game at that score, in percent
+with its standard error, as the mean over both sides of the score:
+
+| Match to | Score | Added |
+| --- | --- | --- |
+| 3 | 2 | 4.5 (0.2) |
+| 3 | 1 | 1.4 (0.1) |
+| 5 | 4 | 4.7 (0.2) |
+| 10 | 9 | 4.8 (0.2) |
+| 10 | 8 | 2.5 (0.1) |
+| 10 | 7 | 0.8 (0.1) |
+| 10 | 5 | 0.2 (0.04) |
+| 10 | 0 | 0.0 (0.01) |
+
+Nearly all of that is gained by the player who is ahead. Over whole matches, played by
+`autoplay games`, it won 55.2% (0.3) of those to 3, 57.0% (1.2) of those to 5 and 59.3%
+(2.1) of those to 10, and lost points a game while doing so. `notes/doubling_cube` compares
+it with players trained for each score.
+
+What it doesn't do:
+
+- Infer racks from the cube in a match. `-icube` has no effect there, since its model
+  is of playing for points.
+- Play for more or less risk with the tiles, according to the score (step 8).

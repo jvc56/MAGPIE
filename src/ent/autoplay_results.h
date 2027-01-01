@@ -210,6 +210,10 @@ const char *autoplay_results_get_leave_results_json(
 // CUBE_LIMIT_OFF.
 void autoplay_results_set_cube_limit(AutoplayResults *autoplay_results,
                                      int cube_limit);
+// The match of the games, and for the cubestyles recorder the one every game is
+// taken as part of (see AutoplayArgs).
+void autoplay_results_set_cube_match(AutoplayResults *autoplay_results,
+                                     const CubeMatch *cube_match);
 // The cubestyles recorder's limit in the games to come, and the cube players it
 // compares.
 void autoplay_results_set_replay_cube(AutoplayResults *autoplay_results,

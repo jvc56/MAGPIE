@@ -5,6 +5,7 @@
 #include "../def/rack_defs.h"
 #include "../ent/bag.h"
 #include "../ent/cube.h"
+#include "../ent/cube_match_strategy.h"
 #include "../ent/cube_strategy.h"
 #include "../ent/cube_style.h"
 #include "../ent/equity.h"
@@ -26,13 +27,17 @@
 
 struct CubePlayer {
   CubeStyle style;
+  const CubeMatchStrategy *match_strategy;
   MoveList *move_list;
   XoshiroPRNG *prng;
 };
 
-CubePlayer *cube_player_create(const CubeStyle *style, const uint64_t seed) {
+CubePlayer *cube_player_create(const CubeStyle *style,
+                               const CubeMatchStrategy *match_strategy,
+                               const uint64_t seed) {
   CubePlayer *cube_player = (CubePlayer *)malloc_or_die(sizeof(CubePlayer));
   cube_player->style = *style;
+  cube_player->match_strategy = match_strategy;
   cube_player->move_list = move_list_create(1);
   cube_player->prng = prng_create(seed ^ CUBE_PLAYER_SEED_SALT);
   return cube_player;
@@ -144,14 +149,45 @@ static void cube_player_set_known_result(const double doubler_spread,
                              .win_chance = chances.public_win_chance};
 }
 
+// Sets match_double to what the match's score says of doubler_index's double,
+// and returns it, or returns NULL if the game is part of no match.
+static const CubeMatchDouble *
+cube_player_get_match_double(const CubePlayer *cube_player, const Cube *cube,
+                             const int doubler_index, const int bag_letters,
+                             CubeMatchDouble *match_double) {
+  if (cube->match.target == CUBE_MATCH_OFF) {
+    return NULL;
+  }
+  if (cube_player->match_strategy == NULL ||
+      cube_match_strategy_get_target(cube_player->match_strategy) !=
+          cube->match.target) {
+    log_fatal("the cube player isn't set up for a match to %d",
+              cube->match.target);
+  }
+  int stake_idx = 0;
+  while ((1 << stake_idx) < cube->value) {
+    stake_idx++;
+  }
+  cube_match_strategy_get_double(
+      cube_player->match_strategy,
+      cube_match_get_points_needed(&cube->match, doubler_index), stake_idx,
+      bag_letters, match_double);
+  return match_double;
+}
+
 void cube_player_decide_double_from_spread(const CubePlayer *cube_player,
+                                           const Cube *cube,
+                                           const int doubler_index,
                                            const double doubler_spread,
                                            CubeDecision *decision) {
-  cube_player_set_known_result(doubler_spread,
-                               cube_player->style.type !=
-                                       CUBE_STYLE_NEVER_DOUBLES &&
-                                   doubler_spread > 0.0,
-                               decision);
+  const CubeChances chances = cube_player_get_known_chances(doubler_spread);
+  CubeMatchDouble match_double;
+  const double probability = cube_style_get_double_probability(
+      &cube_player->style, cube->holder_index != CUBE_NO_PLAYER,
+      cube_player_get_match_double(cube_player, cube, doubler_index,
+                                   chances.bag_letters, &match_double),
+      &chances);
+  cube_player_set_known_result(doubler_spread, probability > 0.0, decision);
 }
 
 void cube_player_decide_accept_from_spread(const double doubler_spread,
@@ -201,15 +237,21 @@ void cube_player_decide_double(CubePlayer *cube_player, Game *game,
                                const Cube *cube, CubeDecision *decision) {
   if (cube_player_knows_racks(game)) {
     cube_player_decide_double_from_spread(
-        cube_player, cube_player_play_out(cube_player, game), decision);
+        cube_player, cube, game_get_player_on_turn_index(game),
+        cube_player_play_out(cube_player, game), decision);
     return;
   }
+  CubeMatchDouble match_double;
   CubeChances chances = cube_player_get_public_chances(game);
   chances.doubler_win_chance =
       cube_player_get_doubler_chance(cube_player, game);
   *decision = (CubeDecision){
       .probability = cube_style_get_double_probability(
-          &cube_player->style, cube->holder_index != CUBE_NO_PLAYER, &chances),
+          &cube_player->style, cube->holder_index != CUBE_NO_PLAYER,
+          cube_player_get_match_double(cube_player, cube,
+                                       game_get_player_on_turn_index(game),
+                                       chances.bag_letters, &match_double),
+          &chances),
       .public_win_chance = chances.public_win_chance,
       .win_chance = chances.doubler_win_chance};
   if (cube_player->style.type != CUBE_STYLE_NEVER_DOUBLES) {
@@ -224,12 +266,17 @@ void cube_player_decide_accept(CubePlayer *cube_player, Game *game,
         cube_player_play_out(cube_player, game), decision);
     return;
   }
+  CubeMatchDouble match_double;
   CubeChances chances = cube_player_get_public_chances(game);
   chances.answerer_win_chance =
       cube_player_get_answerer_chance(cube_player, game);
   *decision = (CubeDecision){
       .probability = cube_style_get_accept_probability(
-          &cube_player->style, cube->holder_index != CUBE_NO_PLAYER, &chances),
+          &cube_player->style, cube->holder_index != CUBE_NO_PLAYER,
+          cube_player_get_match_double(cube_player, cube,
+                                       game_get_player_on_turn_index(game),
+                                       chances.bag_letters, &match_double),
+          &chances),
       .public_win_chance = chances.public_win_chance,
       .win_chance = chances.answerer_win_chance};
   cube_player_draw(cube_player, decision);

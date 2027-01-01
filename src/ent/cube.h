@@ -23,7 +23,19 @@ enum {
   CUBE_MAX_LIMIT = 1 << 20,
   // Neither player.
   CUBE_NO_PLAYER = -1,
+  // The target of games that aren't part of a match.
+  CUBE_MATCH_OFF = 0,
+  CUBE_MATCH_MAX_TARGET = 100,
 };
+
+// A match of games with the cube. Its one score starts at 0 and moves by each
+// game's points, up for player 0 and down for player 1. Player 0 wins the match
+// when it reaches target, and player 1 when it reaches -target.
+typedef struct CubeMatch {
+  // From 1 to CUBE_MATCH_MAX_TARGET, or CUBE_MATCH_OFF without a match.
+  int target;
+  int p0_score;
+} CubeMatch;
 
 typedef enum {
   CUBE_OFFER_NONE,
@@ -45,6 +57,8 @@ typedef struct Cube {
   cube_offer_t offer;
   // Who made the offer, or CUBE_NO_PLAYER without one.
   int doubler_index;
+  // The match the game is part of, with its score before the game.
+  CubeMatch match;
 } Cube;
 
 typedef enum {
@@ -60,6 +74,7 @@ typedef enum {
 // CUBE_MAX_LIMIT.
 bool cube_limit_is_valid(int limit);
 
+// Sets the cube up for a game that is part of no match.
 void cube_reset(Cube *cube, int limit);
 bool cube_is_used(const Cube *cube);
 
@@ -81,5 +96,15 @@ int cube_get_offered_value(const Cube *cube);
 // for a loss, and 0 for a tie. A declined double decides the game whatever the
 // score. Otherwise spread, the player's final score less the opponent's, does.
 int cube_get_points(const Cube *cube, int player_index, Equity spread);
+
+// Whether the match is off with a score of 0, or has a target in range that
+// neither player has reached.
+bool cube_match_is_valid(const CubeMatch *match);
+// How many points player_index needs to win the match.
+int cube_match_get_points_needed(const CubeMatch *match, int player_index);
+// Counts a game worth p0_points to player 0. The score stops at the target.
+void cube_match_add_points(CubeMatch *match, int p0_points);
+// The player who has won the match, or CUBE_NO_PLAYER while it goes on.
+int cube_match_get_winner(const CubeMatch *match);
 
 #endif
