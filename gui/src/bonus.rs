@@ -18,7 +18,7 @@ use crate::state::{AnalysisKind, AppState};
 use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use magpie_client::types::{EventSummary, GameAction, Move, MoveKind, SimAdjustment};
+use magpie_client::types::{move_key, EventSummary, GameAction, Move, MoveKind, SimAdjustment};
 
 /// The most points of bonus a sim takes for a play (the engine's
 /// MAGPIE_ENGINE_MAX_SIM_BONUS).
@@ -82,6 +82,15 @@ pub fn after_challenge(events: &[EventSummary], index: usize) -> usize {
     } else {
         index + 1
     }
+}
+
+/// The event a move committed at the turn `cursor` goes in place of: past
+/// the challenge bonus of the play before it, when that is the next event.
+pub fn commit_at(events: &[EventSummary], cursor: usize) -> usize {
+    let bonus_next = cursor
+        .checked_sub(1)
+        .is_some_and(|play| challenge_bonus(events, play).is_some());
+    cursor + usize::from(bonus_next)
 }
 
 /// The pass that answers the play at `index`: the next event (after its
@@ -155,13 +164,32 @@ pub fn lost_turn_markable(events: &[EventSummary], index: usize, ended: bool) ->
             || !ended)
 }
 
+/// The play the challenge shortcuts mark at the turn `cursor`: in the
+/// history, the play shown (`shown`), the one made at that turn; otherwise,
+/// or at the end of the game, the last one made before it. Between a play
+/// and its bonus, the play.
+fn play_to_mark(events: &[EventSummary], cursor: usize, shown: bool) -> Option<usize> {
+    let before = cursor.checked_sub(1);
+    if let Some(play) = before.filter(|play| challenge_bonus(events, *play).is_some()) {
+        return Some(play);
+    }
+    if shown && cursor < events.len() {
+        return Some(cursor);
+    }
+    // Past the last play's bonus, a turn lost challenging it, and what the
+    // end of the game added.
+    (0..before.map_or(0, |last| last + 1))
+        .rev()
+        .find(|&index| !events[index].description.starts_with('(') && !is_pass(events, index))
+}
+
 /// The last number on an event line: the player's total.
 fn total_of(line: &str) -> Option<i64> {
     line.split_whitespace().last()?.parse().ok()
 }
 
 /// `line` with its total moved by `delta`.
-fn with_total_moved(line: &str, delta: i64) -> String {
+pub fn with_total_moved(line: &str, delta: i64) -> String {
     let Some(total) = total_of(line) else {
         return line.to_string();
     };
@@ -187,7 +215,7 @@ pub fn without_last_event(gcg: &str) -> Option<String> {
 }
 
 /// The nickname an event line is recorded under.
-fn nickname_of(line: &str) -> Option<&str> {
+pub fn nickname_of(line: &str) -> Option<&str> {
     line.strip_prefix('>')?.split(':').next()
 }
 
@@ -242,6 +270,15 @@ pub fn with_bonus(gcg: &str, index: usize, points: Option<u32>) -> Option<String
         text.push('\n');
     }
     Some(text)
+}
+
+/// The play the Challenge button adds a bonus to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ChallengedPlay {
+    /// One selected in a list, which takes its bonus when committed.
+    ToCommit(Move),
+    /// The game's play at this index.
+    Made(usize),
 }
 
 impl AppState {
@@ -324,66 +361,112 @@ impl AppState {
 
     /// The challenge shortcuts, for the rule's own mark: one bonus more
     /// (`up`) or one fewer on the play selected, or under double challenge
-    /// the challenger's lost turn marked (`up`) or unmarked. In the history
-    /// (the panel clicked last) that is the play shown; otherwise, for a
-    /// bonus, the play selected alone in Moves, to commit with it. A lost
-    /// turn is only marked on a play made.
+    /// the challenger's lost turn marked (`up`) or unmarked. The play
+    /// selected is, in the history (the panel clicked last), the one shown;
+    /// otherwise, for a bonus, the one selected in a list of the player on
+    /// turn's plays, to commit with it. With none selected it is the last
+    /// play made before the turn shown. A lost turn is only marked on a play
+    /// made.
     pub fn step_selected_bonus(self, up: bool) {
         let step = self.challenge_bonus_points();
         let double = self.challenge_rule() == magpie_client::types::ChallengeRule::Double;
         if step == 0 && !double {
             return;
         }
-        if *self.text_panel.peek() == crate::layout::PanelId::History {
-            let Some(record) = self.record.read().clone() else {
-                return;
-            };
-            let events = record.events();
-            let cursor = *self.cursor.read();
-            // Between a play and its bonus, the play.
-            let index = if cursor > 0 && challenge_bonus(&events, cursor - 1).is_some() {
-                cursor - 1
-            } else {
-                cursor
-            };
-            if double {
-                if lost_turn_markable(&events, index, record.ended) {
-                    self.set_lost_turn(index, up);
-                }
-                return;
-            }
-            let now = challenge_bonus(&events, index).map(|bonus| bonus.score.max(0) as u32);
-            if now.is_none() && !takes_bonus(&events, index) {
-                return;
-            }
-            let now = now.unwrap_or(0);
-            let points = if up {
-                now + step
-            } else {
-                now.saturating_sub(step)
-            };
-            if points != now {
-                self.set_challenge_bonus(index, Some(points));
-            }
-            return;
-        }
-        if double || *self.analysis_tab.peek() != crate::tabs::EngineTab::Moves {
-            return;
-        }
-        let picked = self.picked_choices();
-        let [choice] = picked.as_slice() else {
+        let Some(record) = self.record.read().clone() else {
             return;
         };
-        if !self.can_mark_bonus(&choice.mv) {
+        let events = record.events();
+        let cursor = *self.cursor.read();
+        let in_history = *self.text_panel.peek() == crate::layout::PanelId::History;
+        // The threats selected are the opponent's.
+        let own_plays = *self.analysis_tab.peek() != EngineTab::Threats;
+        if let (false, false, true, Some(choice)) =
+            (in_history, double, own_plays, self.selected_choice())
+        {
+            if self.can_mark_bonus(&choice.mv) {
+                let count = self.bonus_count(&choice.mv.ucgi);
+                let count = if up {
+                    count + 1
+                } else {
+                    count.saturating_sub(1)
+                };
+                self.set_bonus_count(&choice.mv.ucgi, count);
+            }
             return;
         }
-        let count = self.bonus_count(&choice.mv.ucgi);
-        let count = if up {
-            count + 1
+        let Some(index) = play_to_mark(&events, cursor, in_history) else {
+            return;
+        };
+        if double {
+            if lost_turn_markable(&events, index, record.ended) {
+                self.set_lost_turn(index, up);
+            }
+            return;
+        }
+        if !takes_bonus(&events, index) {
+            return;
+        }
+        let now = challenge_bonus(&events, index).map_or(0, |bonus| bonus.score.max(0) as u32);
+        let points = if up {
+            now + step
         } else {
-            count.saturating_sub(1)
+            now.saturating_sub(step)
         };
-        self.set_bonus_count(&choice.mv.ucgi, count);
+        if points != now {
+            self.set_challenge_bonus(index, Some(points));
+        }
+    }
+
+    /// Whether the rack has a Challenge button: under a bonus rule, in a game
+    /// not against MAGPIE.
+    pub fn offers_challenge(&self) -> bool {
+        self.session().is_none() && self.challenge_bonus_points() > 0
+    }
+
+    /// The play selected, which the Challenge button adds a bonus to, when
+    /// it can take one: in the history (the panel clicked last), the one
+    /// shown; otherwise the one selected in a list of the player on turn's
+    /// plays, or, with none selected there, the one the history shows. At
+    /// the end of the game the history shows none.
+    pub fn challenged_play(&self) -> Option<ChallengedPlay> {
+        if !self.offers_challenge() || *self.busy.read() || *self.thinking.read() {
+            return None;
+        }
+        let in_history = *self.text_panel.read() == crate::layout::PanelId::History;
+        if let (false, Some(choice)) = (in_history, self.selected_choice()) {
+            // The threats selected are the opponent's.
+            let own_plays = *self.analysis_tab.read() != EngineTab::Threats;
+            return (own_plays && self.can_mark_bonus(&choice.mv))
+                .then_some(ChallengedPlay::ToCommit(choice.mv));
+        }
+        let record = self.record.read();
+        let events = record.as_ref()?.events();
+        let cursor = *self.cursor.read();
+        if cursor >= events.len() {
+            return None;
+        }
+        play_to_mark(&events, cursor, true)
+            .filter(|index| takes_bonus(&events, *index))
+            .map(ChallengedPlay::Made)
+    }
+
+    /// Adds a challenge's bonus to the play selected.
+    pub fn challenge_selected_play(self) {
+        match self.challenged_play() {
+            Some(ChallengedPlay::ToCommit(mv)) => {
+                self.set_bonus_count(&mv.ucgi, self.bonus_count(&mv.ucgi) + 1);
+            }
+            Some(ChallengedPlay::Made(index)) => {
+                let Some(record) = self.record.read().clone() else {
+                    return;
+                };
+                let now = challenge_bonus(&record.events(), index)
+                    .map_or(0, |bonus| bonus.score.max(0) as u32);
+                self.set_challenge_bonus(index, Some(now + self.challenge_bonus_points()));
+            }
+            None => {}
+        }
     }
 
     /// How many challenge bonuses the move about to be committed was
@@ -391,17 +474,35 @@ impl AppState {
     /// The marks go with the commit.
     pub(crate) fn take_commit_marks(mut self, mv: &str) -> Option<u32> {
         let bonuses = std::mem::take(&mut *self.commit_bonus.write());
-        let choices = self.choices.read();
-        let is_move = |ucgi: &str| {
-            ucgi == mv
-                || choices
-                    .iter()
-                    .any(|choice| choice.mv.ucgi == ucgi && choice.mv.text.eq_ignore_ascii_case(mv))
-        };
+        let is_move = |ucgi: &str| self.is_same_move(ucgi, mv);
         bonuses
             .iter()
             .find_map(|(ucgi, count)| is_move(ucgi).then_some(*count))
             .filter(|count| *count > 0)
+    }
+
+    /// Whether two moves, each in the engine's notation or as typed, are the
+    /// same one at the turn shown.
+    fn is_same_move(&self, first: &str, second: &str) -> bool {
+        if first == second {
+            return true;
+        }
+        let Some(position) = self.position() else {
+            return false;
+        };
+        let key = move_key(&position, first);
+        key.is_some() && key == move_key(&position, second)
+    }
+
+    /// The challenge bonus the game has for the move at the turn shown, when
+    /// that is `mv`.
+    pub(crate) fn recorded_bonus(&self, mv: &str) -> Option<u32> {
+        let record = self.record.read();
+        let events = record.as_ref()?.events();
+        let cursor = *self.cursor.read();
+        let bonus = challenge_bonus(&events, cursor)?.score.max(0) as u32;
+        self.is_same_move(&events[cursor].description, mv)
+            .then_some(bonus)
     }
 
     /// The challenge rule of the game shown: its lexicon's, as the settings
@@ -527,11 +628,17 @@ impl AppState {
                 });
                 return;
             }
+            // With the note waiting for that turn's move, if any.
+            let note = if at == events.len() {
+                self.next_note.read().clone()
+            } else {
+                String::new()
+            };
             GameAction::Commit {
                 at,
                 rack,
                 mv: "pass".into(),
-                note: LOST_TURN.into(),
+                note: with_lost_turn(&note, true),
             }
         } else {
             return;
@@ -546,6 +653,9 @@ impl AppState {
                     let end = update.record.event_count();
                     // The pass recorded is shown, as a commit is.
                     let at = if records_pass { end } else { cursor.min(end) };
+                    if records_pass {
+                        self.next_note.set(String::new());
+                    }
                     self.set_record(update.record, at);
                 }
                 Err(error) => {
@@ -725,6 +835,9 @@ pub fn ChallengePopover(
     /// `None` under any other rule. `step` is 0 but under a bonus rule.
     lost: Option<bool>,
     #[props(default)] disabled: bool,
+    /// Opens the overtime penalties, once the game is over.
+    #[props(default)]
+    onovertime: Option<EventHandler<()>>,
     onbonus: EventHandler<u32>,
     onlost: EventHandler<bool>,
     onclose: EventHandler<()>,
@@ -775,6 +888,17 @@ pub fn ChallengePopover(
                         onclose.call(());
                     },
                     if lost { "↺ " {tr!("{challenger} didn't lose a turn", challenger)} } else { "✗ " {tr!("{challenger} lost a turn", challenger)} }
+                }
+            }
+            if let Some(onovertime) = onovertime {
+                button {
+                    class: "challenge-action overtime",
+                    r#type: "button",
+                    onclick: move |_| {
+                        onclose.call(());
+                        onovertime.call(());
+                    },
+                    {tr!("Overtime penalties…")}
                 }
             }
         }
@@ -872,6 +996,109 @@ pub fn LostTurnChip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shortcuts_mark_the_play_shown_or_the_last_made() {
+        let event = |player: usize, description: &str| EventSummary {
+            player,
+            rack: String::new(),
+            description: description.into(),
+            score: 0,
+            total: 0,
+        };
+        let mut events = vec![event(0, "8D QI"), event(1, "9C ZA"), event(0, "7H AB")];
+        // The one shown in the history, else the one before.
+        assert_eq!(play_to_mark(&events, 1, true), Some(1));
+        assert_eq!(play_to_mark(&events, 1, false), Some(0));
+        assert_eq!(play_to_mark(&events, 0, false), None);
+        // At the end none is shown: the last play, past its bonus.
+        assert_eq!(play_to_mark(&events, 3, true), Some(2));
+        events.push(event(0, CHALLENGE));
+        assert_eq!(play_to_mark(&events, 4, true), Some(2));
+        assert_eq!(play_to_mark(&events, 4, false), Some(2));
+        assert_eq!(play_to_mark(&events, 3, true), Some(2));
+        // Under double challenge, the play the turn was lost to.
+        let lost = [event(0, "8D QI"), event(1, "-")];
+        assert_eq!(play_to_mark(&lost, 2, false), Some(0));
+        assert_eq!(play_to_mark(&[], 0, true), None);
+    }
+
+    #[test]
+    fn a_move_after_a_play_goes_past_its_bonus() {
+        let event = |player: usize, description: &str| EventSummary {
+            player,
+            rack: String::new(),
+            description: description.into(),
+            score: 0,
+            total: 0,
+        };
+        let events = [event(0, "8D QI"), event(0, CHALLENGE), event(1, "9C ZA")];
+        assert_eq!(commit_at(&events, 0), 0);
+        assert_eq!(commit_at(&events, 1), 2);
+        assert_eq!(commit_at(&events, 2), 2);
+        assert_eq!(commit_at(&events, 3), 3);
+        assert_eq!(commit_at(&[], 0), 0);
+    }
+
+    /// The Challenge button is for the play selected: the history's when it
+    /// was clicked last or no other is selected, and never an unselected one.
+    #[test]
+    fn the_challenge_button_is_for_the_play_selected() {
+        crate::score_edit::tests::with_state(|mut state| {
+            state.settings.write().lexicon = "CSW24".into();
+            let mut record =
+                crate::score_edit::tests::record(&[[0, 0], [66, 0], [71, 0], [71, 20], [71, 20]]);
+            record.gcg = "#player1 One One\n#player2 Two Two\n>One: AEINRST 8D RETAINS +66 66\n>One:  (challenge) +5 71\n>Two: DOU 9C DUO +20 20\n>One: EEE -EE +0 71\n".into();
+            state.record.set(Some(record));
+            assert!(state.offers_challenge());
+            for (cursor, play) in [
+                (0, Some(0)),
+                (1, Some(0)),
+                (2, Some(2)),
+                (3, None),
+                (4, None),
+            ] {
+                state.cursor.set(cursor);
+                let play = play.map(ChallengedPlay::Made);
+                assert_eq!(state.challenged_play(), play, "at {cursor}");
+            }
+            state.cursor.set(2);
+            let choice = crate::annotation::tests::sim_play("9C DUO", 20, 50.0, 20.0, 1);
+            let mv = choice.mv.clone();
+            state.choices.set(vec![choice]);
+            state.selected.set(Some(0));
+            let marked = Some(ChallengedPlay::ToCommit(mv.clone()));
+            assert_eq!(state.challenged_play(), marked);
+            state.challenge_selected_play();
+            state.challenge_selected_play();
+            assert_eq!(state.bonus_count(&mv.ucgi), 2);
+            state.text_panel.set(crate::layout::PanelId::History);
+            assert_eq!(state.challenged_play(), Some(ChallengedPlay::Made(2)));
+            state.text_panel.set(crate::layout::PanelId::Rack);
+            state.analysis_tab.set(EngineTab::Threats);
+            assert_eq!(state.challenged_play(), None);
+            state.analysis_tab.set(EngineTab::Moves);
+            state.busy.set(true);
+            assert_eq!(state.challenged_play(), None);
+        });
+    }
+
+    /// Committed again, a play keeps the bonus the game has for it; another
+    /// play at its turn has none.
+    #[test]
+    fn a_play_committed_again_has_its_recorded_bonus() {
+        crate::score_edit::tests::with_state(|mut state| {
+            let mut record = crate::score_edit::tests::record(&[[0, 0], [66, 0], [71, 0]]);
+            record.gcg = "#player1 One One\n#player2 Two Two\n>One: AEINRST 8D RETAINS +66 66\n>One:  (challenge) +5 71\n".into();
+            state.record.set(Some(record));
+            state.cursor.set(0);
+            assert_eq!(state.recorded_bonus("8D RETAINS"), Some(5));
+            assert_eq!(state.recorded_bonus("8d RETAINS"), Some(5));
+            assert_eq!(state.recorded_bonus("8D ANESTRI"), None);
+            state.cursor.set(2);
+            assert_eq!(state.recorded_bonus("8D RETAINS"), None);
+        });
+    }
 
     #[test]
     fn the_last_event_goes_with_its_notes() {

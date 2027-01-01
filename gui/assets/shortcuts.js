@@ -44,6 +44,40 @@ const TEXT_EDITING_KEYS = new Set([
   "ctrl+arrowdown", "ctrl+shift+arrowup", "ctrl+shift+arrowdown",
 ]);
 
+// Whether the rack's box or the move box leaves a text editing key to the
+// game. The rack's box takes the keyboard after each move, so Undo in it
+// while it is empty is the move's, as a challenge bonus is, and Copy with
+// none of its text selected is the play's.
+function gameTakesKey(target, action) {
+  if (!target.matches("#rack-input, #move")) return false;
+  if (action === "undo") return target.value === "";
+  if (action === "copyMove") return target.selectionStart === target.selectionEnd;
+  return action === "bonusUp";
+}
+
+// The play a note's box asks for by its number in the list, $3, right
+// before the cursor (src/notes.rs): its number, or null.
+function notePlayNumber(target) {
+  if (!(target instanceof HTMLTextAreaElement) || !target.matches(".note-text")) return null;
+  if (target.selectionStart !== target.selectionEnd) return null;
+  const asked = /\$([0-9]{1,4})$/.exec(target.value.slice(0, target.selectionStart));
+  return asked && asked[1];
+}
+
+// Writes `play` in place of the $`number` before the cursor, as if typed, so
+// that the box's own Undo takes it back.
+window.magpieWriteNotePlay = (number, play) => {
+  const area = document.activeElement;
+  if (notePlayNumber(area) !== number) return;
+  const end = area.selectionEnd;
+  const start = end - number.length - 1;
+  area.setSelectionRange(start, end);
+  if (!document.execCommand("insertText", false, play)) {
+    area.setRangeText(play, start, end, "end");
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+};
+
 function installShortcuts(report) {
   // Which the last input was, a pointer or a key, for focus outlines
   // (main.css): WebKit counts a click on the board as reaching it by the
@@ -75,9 +109,10 @@ function installShortcuts(report) {
     const typing = target instanceof HTMLElement && target.matches("input, textarea, select, [contenteditable]");
     const key = event.key.toLowerCase();
     // Shift+Enter or Ctrl+Enter commits, as on Quackle's board; a text
-    // area keeps its own.
+    // area keeps its own, but for the notes' Ctrl+Enter.
     if (key === "enter" && !event.altKey && (event.shiftKey || event.ctrlKey || event.metaKey)) {
-      if (target instanceof HTMLElement && target.matches("textarea")) return;
+      if (target instanceof HTMLElement && target.matches("textarea") &&
+          (event.shiftKey || !target.matches(".note-text"))) return;
       // Ctrl+Shift+Enter in the load box loads in a new tab (toolbar.rs).
       const loadBox = target instanceof HTMLElement && target.matches("input[data-load-box]");
       if (loadBox && event.shiftKey && (event.ctrlKey || event.metaKey)) return;
@@ -86,6 +121,15 @@ function installShortcuts(report) {
       return;
     }
     if (["control", "alt", "shift", "meta"].includes(key)) return;
+    // Tab after $3 in a note writes the list's 3rd play.
+    if (key === "tab" && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      const number = notePlayNumber(target);
+      if (number !== null) {
+        event.preventDefault();
+        report(`notePlay:${number}`);
+        return;
+      }
+    }
     const keys = window.magpieShortcutKeys || {};
     // Ctrl+Shift+B and Ctrl+Shift+F are First and Last too, fixed: Mac
     // laptops have no Home or End.
@@ -95,7 +139,9 @@ function installShortcuts(report) {
     if (!action) return;
     // Text being typed keeps its own editing keys: undo and redo, select
     // all, the clipboard, and moving or deleting by word or to either end.
-    if (typing && TEXT_EDITING_KEYS.has(shortcutKey(event))) return;
+    if (typing && TEXT_EDITING_KEYS.has(shortcutKey(event)) && !gameTakesKey(target, action)) return;
+    // Text selected anywhere on the page is what Copy copies.
+    if (action === "copyMove" && !(window.getSelection()?.isCollapsed ?? true)) return;
     event.preventDefault();
     event.stopPropagation();
     report(action);

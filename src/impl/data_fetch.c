@@ -4,6 +4,7 @@
 #include "../compat/cfile.h"
 #include "../compat/chttp.h"
 #include "../compat/cpath.h"
+#include "../compat/ctime.h"
 #include "../compat/sha256/sha256.h"
 #include "../ent/board_layout.h"
 #include "../ent/data_filepaths.h"
@@ -32,6 +33,10 @@ enum {
   DATA_FETCH_STALL_SECONDS = 120,
   // How long the manifest's download may make no progress before it fails.
   DATA_FETCH_MANIFEST_TIMEOUT_SECONDS = 30,
+  // How many times a download is tried, and how long after the first time. (A
+  // file that goes through HttpClient has that client's retries instead.)
+  DATA_FETCH_MAX_ATTEMPTS = 2,
+  DATA_FETCH_RETRY_SECONDS = 3,
   // A SHA-256 in hex.
   DATA_FETCH_SHA256_HEX_LENGTH = 64,
   // ustar (POSIX.1-1988) headers and records.
@@ -70,6 +75,29 @@ static void data_fetch_report(data_fetch_report_t report, void *context,
     report(context, message);
   }
   free(message);
+}
+
+// Whether the server may answer the same request if it is made again: this
+// time the exchange failed, or the server said that it had.
+static bool data_fetch_may_answer_later(long status_code,
+                                        const ErrorStack *error_stack) {
+  return !error_stack_is_empty(error_stack) || status_code >= 500;
+}
+
+// Whether to try a download again, after attempt number `attempt_idx` (from 0)
+// failed. If so, says so, forgets the failure and waits.
+static bool data_fetch_tries_again(int attempt_idx, bool may_answer_later,
+                                   data_fetch_report_t report,
+                                   void *report_context,
+                                   ErrorStack *error_stack) {
+  if (!may_answer_later || attempt_idx + 1 >= DATA_FETCH_MAX_ATTEMPTS) {
+    return false;
+  }
+  error_stack_reset(error_stack);
+  data_fetch_report(report, report_context,
+                    string_duplicate("the download failed; trying once more"));
+  ctime_nap(DATA_FETCH_RETRY_SECONDS);
+  return true;
 }
 
 // Whether `path` is a relative, '/'-separated path that stays where it is put:
@@ -953,6 +981,7 @@ typedef struct DataFetchStream {
   SHA256_CTX hash;
   int64_t bytes;
   bool written;
+  bool cancelled;
   data_fetch_files_progress_t progress;
   void *context;
 } DataFetchStream;
@@ -968,14 +997,22 @@ static bool data_fetch_stream_take(DataFetchStream *stream, const void *bytes,
   return true;
 }
 
+// Whether the caller has cancelled the download. Asked as bytes arrive and, as
+// none may, when a try has failed and when the wait for the next is over.
+static bool data_fetch_is_cancelled(data_fetch_files_progress_t progress,
+                                    void *context, int64_t bytes) {
+  return progress && !progress(context, 0, bytes);
+}
+
 static bool data_fetch_download_sink(void *context, const unsigned char *bytes,
                                      size_t length) {
   DataFetchStream *stream = context;
   if (!data_fetch_stream_take(stream, bytes, length)) {
     return false;
   }
-  return !stream->progress ||
-         stream->progress(stream->context, 0, stream->bytes);
+  stream->cancelled =
+      data_fetch_is_cancelled(stream->progress, stream->context, stream->bytes);
+  return !stream->cancelled;
 }
 
 static bool data_fetch_gunzip_sink(void *context, const unsigned char *bytes,
@@ -990,18 +1027,21 @@ static char *data_fetch_stream_digest(DataFetchStream *stream) {
   return sha256_hex_digest(digest);
 }
 
-// Downloads `url` to `gz_path`, checking its SHA-256.
-static void data_fetch_gzip_download(const char *url, const char *gz_path,
-                                     const char *gz_sha256,
-                                     data_fetch_files_progress_t progress,
-                                     void *context, ErrorStack *error_stack) {
+// Tries once to download `url` to `gz_path`, checking its SHA-256. Returns
+// whether, if it failed, another try might not.
+static bool data_fetch_try_gzip_download(const char *url, const char *gz_path,
+                                         const char *gz_sha256,
+                                         data_fetch_files_progress_t progress,
+                                         void *context,
+                                         ErrorStack *error_stack) {
   DataFetchStream stream = {.output = fopen_safe(gz_path, "wb", error_stack),
                             .bytes = 0,
                             .written = true,
+                            .cancelled = false,
                             .progress = progress,
                             .context = context};
   if (!error_stack_is_empty(error_stack)) {
-    return;
+    return false;
   }
   sha256_init(&stream.hash);
   const ChttpRequest request = {.method = CHTTP_GET,
@@ -1018,6 +1058,10 @@ static void data_fetch_gzip_download(const char *url, const char *gz_path,
   const long status = response.status_code;
   chttp_response_destroy(&response);
   const bool closed = fclose(stream.output) == 0;
+  const bool may_answer_later =
+      stream.written && closed && !stream.cancelled &&
+      data_fetch_may_answer_later(status, error_stack) &&
+      !data_fetch_is_cancelled(progress, context, stream.bytes);
   char *received = data_fetch_stream_digest(&stream);
   if (error_stack_is_empty(error_stack)) {
     if (!stream.written || !closed) {
@@ -1036,6 +1080,28 @@ static void data_fetch_gzip_download(const char *url, const char *gz_path,
     }
   }
   free(received);
+  return may_answer_later;
+}
+
+// Downloads `url` to `gz_path`, checking its SHA-256.
+static void data_fetch_gzip_download(const char *url, const char *gz_path,
+                                     const char *gz_sha256,
+                                     data_fetch_files_progress_t progress,
+                                     void *context, ErrorStack *error_stack) {
+  for (int attempt_idx = 0; attempt_idx < DATA_FETCH_MAX_ATTEMPTS;
+       attempt_idx++) {
+    const bool may_answer_later = data_fetch_try_gzip_download(
+        url, gz_path, gz_sha256, progress, context, error_stack);
+    if (!data_fetch_tries_again(attempt_idx, may_answer_later, NULL, NULL,
+                                error_stack)) {
+      return;
+    }
+    if (data_fetch_is_cancelled(progress, context, 0)) {
+      error_stack_push(error_stack, ERROR_STATUS_HTTP_REQUEST_FAILED,
+                       string_duplicate("the download was cancelled"));
+      return;
+    }
+  }
 }
 
 void data_fetch_gzipped_file(const char *url, const char *gz_sha256,
@@ -1333,6 +1399,14 @@ DataFetchManifest *data_fetch_get_manifest(const char *base_url,
   };
   ChttpResponse response = {0};
   chttp_request(&request, &response, error_stack);
+  for (int attempt_idx = 0; data_fetch_tries_again(
+           attempt_idx,
+           data_fetch_may_answer_later(response.status_code, error_stack), NULL,
+           NULL, error_stack);
+       attempt_idx++) {
+    chttp_response_destroy(&response);
+    chttp_request(&request, &response, error_stack);
+  }
   DataFetchManifest *manifest = NULL;
   if (!error_stack_is_empty(error_stack)) {
     error_stack_push(
@@ -1362,6 +1436,7 @@ typedef struct DataFetchWriter {
   FILE *stream;
   SHA256_CTX hash;
   int64_t bytes;
+  bool write_failed;
   // For a download: progress, every DATA_FETCH_REPORT_PERCENT of
   // `expected_bytes`, of `what` ("the data").
   int64_t expected_bytes;
@@ -1375,6 +1450,7 @@ static bool data_fetch_write(void *context, const unsigned char *bytes,
                              size_t length) {
   DataFetchWriter *writer = (DataFetchWriter *)context;
   if (fwrite(bytes, 1, length, writer->stream) != length) {
+    writer->write_failed = true;
     return false;
   }
   sha256_update(&writer->hash, bytes, length);
@@ -1401,18 +1477,17 @@ static char *data_fetch_writer_digest(DataFetchWriter *writer) {
   return sha256_hex_digest(digest);
 }
 
-// Downloads `url` into `download_path`, streamed to disk, reporting progress
-// as `what`, and checks that it is `expected_bytes` long; its SHA-256 is
-// checked as it is installed.
-static void
-data_fetch_download_to_file(const char *url, const char *download_path,
-                            int64_t expected_bytes, const char *what,
-                            data_fetch_report_t report, void *report_context,
-                            ErrorStack *error_stack) {
+// Tries once to do what data_fetch_download_to_file does. Returns whether, if
+// it failed, another try might not.
+static bool
+data_fetch_try_download_to_file(const char *url, const char *download_path,
+                                int64_t expected_bytes, const char *what,
+                                data_fetch_report_t report,
+                                void *report_context, ErrorStack *error_stack) {
   DataFetchWriter writer = {0};
   writer.stream = fopen_safe(download_path, "wb", error_stack);
   if (!error_stack_is_empty(error_stack)) {
-    return;
+    return false;
   }
   sha256_init(&writer.hash);
   writer.expected_bytes = expected_bytes;
@@ -1431,6 +1506,9 @@ data_fetch_download_to_file(const char *url, const char *download_path,
   ChttpResponse response = {0};
   chttp_request(&request, &response, error_stack);
   const bool closed = fclose(writer.stream) == 0;
+  const bool may_answer_later =
+      !writer.write_failed && closed &&
+      data_fetch_may_answer_later(response.status_code, error_stack);
   if (error_stack_is_empty(error_stack)) {
     if (response.status_code != 200) {
       error_stack_push(error_stack, ERROR_STATUS_HTTP_REQUEST_FAILED,
@@ -1449,6 +1527,27 @@ data_fetch_download_to_file(const char *url, const char *download_path,
     }
   }
   chttp_response_destroy(&response);
+  return may_answer_later;
+}
+
+// Downloads `url` into `download_path`, streamed to disk, reporting progress
+// as `what`, and checks that it is `expected_bytes` long; its SHA-256 is
+// checked as it is installed. A second try starts the file again.
+static void
+data_fetch_download_to_file(const char *url, const char *download_path,
+                            int64_t expected_bytes, const char *what,
+                            data_fetch_report_t report, void *report_context,
+                            ErrorStack *error_stack) {
+  for (int attempt_idx = 0; attempt_idx < DATA_FETCH_MAX_ATTEMPTS;
+       attempt_idx++) {
+    const bool may_answer_later = data_fetch_try_download_to_file(
+        url, download_path, expected_bytes, what, report, report_context,
+        error_stack);
+    if (!data_fetch_tries_again(attempt_idx, may_answer_later, report,
+                                report_context, error_stack)) {
+      return;
+    }
+  }
 }
 
 // Whether data recorded as `recorded` is release `tag`: MAGPIEs before

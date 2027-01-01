@@ -49,6 +49,9 @@ pub struct Autosave {
     /// A game against MAGPIE's scratch pad (notes.rs).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub scratch: String,
+    /// The note on the move to be made next (notes.rs).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub next_note: String,
     /// Who played an edited start's tiles (editor.rs).
     #[serde(default)]
     pub start_owners: Option<Vec<Vec<i8>>>,
@@ -182,6 +185,7 @@ pub fn save_autosave(
     cursor: usize,
     play: Option<PlaySession>,
     scratch: String,
+    next_note: String,
     start_owners: Option<Vec<Vec<i8>>>,
     saved_path: Option<String>,
 ) {
@@ -196,6 +200,7 @@ pub fn save_autosave(
         } else {
             String::new()
         },
+        next_note,
         start_owners,
         saved_path,
     };
@@ -304,6 +309,8 @@ pub struct StoredGame {
     pub last_cgp: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub scratch: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub next_note: String,
     #[serde(default)]
     pub start_owners: Option<Vec<Vec<i8>>>,
     #[serde(default)]

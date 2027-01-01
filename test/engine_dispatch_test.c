@@ -664,16 +664,21 @@ static char *run_inferring_sim(MagpieEngine *engine, const char *settings) {
 
 // A sim run again with other settings of its own draws from the last sim's
 // inference rather than inferring again, and says it took no time; one with
-// other inference settings, or after another analysis, infers again.
+// other inference settings infers again. So does one after other analyses, of
+// an explicit infer, and of a sim stopped once it had inferred; a note typed
+// since, or a move made at the turn, makes no difference.
 static void test_engine_sim_reuses_inference(MagpieEngine *engine) {
-  char *first = run_inferring_sim(
-      engine, "\"plies\":2,\"numPlays\":5,\"iterations\":100");
+  // A margin of its own, which no test before this inferred with.
+  char *first =
+      run_inferring_sim(engine, "\"plies\":2,\"numPlays\":5,\"iterations\":100,"
+                                "\"options\":{\"imargin\":\"2\"}");
   if (sim_inference_seconds(first) <= 0.0) {
     log_fatal("the first sim inferred in no time: %s", first);
   }
   free(first);
   char *again =
-      run_inferring_sim(engine, "\"plies\":1,\"numPlays\":3,\"iterations\":60");
+      run_inferring_sim(engine, "\"plies\":1,\"numPlays\":3,\"iterations\":60,"
+                                "\"options\":{\"imargin\":\"2\"}");
   if (sim_inference_seconds(again) != 0.0 ||
       !has_substring(again, "\"inference\":{\"played\":\"AEINRST\",")) {
     log_fatal("a sim run again didn't draw from the last inference: %s", again);
@@ -687,10 +692,22 @@ static void test_engine_sim_reuses_inference(MagpieEngine *engine) {
               other_margin);
   }
   free(other_margin);
-  // An explicit infer replaces the sim's inference.
+  // The first sim's inference is still there.
+  char *first_again =
+      run_inferring_sim(engine, "\"plies\":1,\"numPlays\":3,\"iterations\":60,"
+                                "\"options\":{\"imargin\":\"2\"}");
+  if (sim_inference_seconds(first_again) != 0.0 ||
+      !has_substring(first_again, "\"inference\":{\"played\":\"AEINRST\",")) {
+    log_fatal("a sim didn't draw from an earlier inference: %s", first_again);
+  }
+  free(first_again);
+  // An explicit infer leaves the sims' inferences, and a sim draws from its
+  // own.
   char *infer_request =
       request_with_game("{\"id\":27,\"type\":\"analyze\",\"kind\":\"infer\","
-                        "\"lexicon\":\"CSW21\",\"eventIndex\":1,\"rack\":\"\"",
+                        "\"lexicon\":\"CSW21\",\"eventIndex\":1,"
+                        "\"rack\":\"DEIOSTU\","
+                        "\"options\":{\"imargin\":\"4\"}",
                         "}");
   assert_reply_has(engine, infer_request, "\"started\":true");
   free(infer_request);
@@ -699,10 +716,65 @@ static void test_engine_sim_reuses_inference(MagpieEngine *engine) {
   char *after_infer =
       run_inferring_sim(engine, "\"plies\":1,\"numPlays\":3,\"iterations\":60,"
                                 "\"options\":{\"imargin\":\"3\"}");
-  if (sim_inference_seconds(after_infer) <= 0.0) {
-    log_fatal("a sim after an infer didn't infer again: %s", after_infer);
+  if (sim_inference_seconds(after_infer) != 0.0) {
+    log_fatal("a sim after an infer inferred again: %s", after_infer);
   }
   free(after_infer);
+  char *from_infer =
+      run_inferring_sim(engine, "\"plies\":1,\"numPlays\":3,\"iterations\":60,"
+                                "\"options\":{\"imargin\":\"4\"}");
+  if (sim_inference_seconds(from_infer) != 0.0 ||
+      !has_substring(from_infer, "\"inference\":{\"played\":\"AEINRST\",")) {
+    log_fatal("a sim didn't draw from an explicit inference: %s", from_infer);
+  }
+  free(from_infer);
+}
+
+// A sim restarted while it runs draws from the inference it had made, also
+// with a note typed and a move made at the turn since.
+static void test_engine_sim_restart_reuses_inference(MagpieEngine *engine) {
+  const char *const events[] = {
+      ">Ann: AEINRST 8D RETAINS +66 66\\n",
+      ">Ann: AEINRST 8D RETAINS +66 66\\n#note hm\\n"
+      ">Bo: DEIOSTU 9C DUO +20 20\\n",
+  };
+  for (int start_idx = 0; start_idx < 2; start_idx++) {
+    char *analyze = get_formatted_string(
+        "{\"id\":%d,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":"
+        "\"CSW21\",\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"plies\":2,"
+        "\"numPlays\":5,\"iterations\":%d,\"seed\":3,\"inference\":true,"
+        "\"options\":{\"imargin\":\"6\"},"
+        "\"gcg\":\"#lexicon CSW21\\n#player1 Ann Ann\\n#player2 Bo Bo\\n%s\"}",
+        300 + start_idx, start_idx == 0 ? 100000000 : 100, events[start_idx]);
+    if (start_idx == 0) {
+      assert_reply_has(engine, analyze, "\"started\":true");
+      bool sampling = false;
+      for (int poll_idx = 0; poll_idx < ENGINE_TEST_POLL_LIMIT && !sampling;
+           poll_idx++) {
+        char *polled = magpie_engine_poll(engine);
+        sampling = has_substring(polled, "\"inferenceSeconds\":");
+        free(polled);
+        ctime_nap(0.02);
+      }
+      assert(sampling);
+    } else {
+      char *reply = magpie_engine_request(engine, analyze);
+      free(reply);
+    }
+    free(analyze);
+  }
+  bool saw_snapshot = false;
+  // The sim stopped for the new one, then the new one.
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  if (!has_substring(finished, "\"event\":\"finished\",\"id\":301")) {
+    free(finished);
+    finished = poll_until_finished(engine, &saw_snapshot);
+  }
+  if (sim_inference_seconds(finished) != 0.0 ||
+      !has_substring(finished, "\"inference\":{\"played\":\"AEINRST\",")) {
+    log_fatal("a sim restarted inferred again: %s", finished);
+  }
+  free(finished);
 }
 
 // While a sim infers, its snapshots list the plays it is to simulate, with no
@@ -2256,6 +2328,7 @@ void test_engine_dispatch(void) {
     test_engine_equity_parts(engine);
     test_engine_sim(engine);
     test_engine_sim_reuses_inference(engine);
+    test_engine_sim_restart_reuses_inference(engine);
     test_engine_sim_lists_plays_while_inferring(engine);
     test_engine_opponent_rack(engine);
     test_engine_sim_adjustments(engine);

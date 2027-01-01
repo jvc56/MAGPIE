@@ -13,9 +13,9 @@ use dioxus::prelude::*;
 use magpie_client::types::{
     display_letter, join_letters, move_key, split_letters, typed_placement_tiles, AnalysisEvent,
     AnalysisRequest, AnalysisSnapshot, ChallengeRule, Distribution, EndgameLine, EndgameMove,
-    EndgameParams, EngineError, EngineOptions, GameAction, GameRecord, GenOpts, InferParams,
-    Inference, LexiconInfo, Move, MoveKey, MoveKind, PegParams, PlyStat, Position, SimAdjustment,
-    SimParams,
+    EndgameParams, EngineError, EngineOptions, GameAction, GameRecord, GameUpdate, GenOpts,
+    InferParams, Inference, LexiconInfo, Move, MoveKey, MoveKind, PegParams, PlyStat, Position,
+    SimAdjustment, SimParams,
 };
 use magpie_client::{AnalysisHandle, Engine};
 use serde::{Deserialize, Serialize};
@@ -75,6 +75,8 @@ pub enum Dialog {
         index: usize,
         cuts: usize,
     },
+    /// The points each player loses for going over time (overtime.rs).
+    Overtime,
     /// Stopping a game against MAGPIE, to analyze or edit it: go on?
     StopPlaying,
     /// No longer following the contribution, by the Live chip or by closing
@@ -154,6 +156,7 @@ impl Dialog {
             Dialog::CloseTab(..) => tr!("Close the tab"),
             Dialog::AnalyzeFolder(_) => tr!("Analyze games"),
             Dialog::LostTurnCuts { .. } => tr!("Mark the lost turn"),
+            Dialog::Overtime => tr!("Overtime penalties"),
             Dialog::StopPlaying => tr!("Stop playing MAGPIE"),
             Dialog::StopFollowing(_) => tr!("Stop following"),
         }
@@ -505,6 +508,9 @@ pub struct SimStatus {
     /// started again to add another play has too.
     pub named: Vec<String>,
     pub added: Vec<String>,
+    /// The plays taken out of its list while it ran, which the engine goes
+    /// on simming.
+    pub removed: Vec<String>,
     /// The key these results are kept under, or will be (review.rs): what
     /// tells whether the engine holds a pre-endgame solve's draws.
     #[serde(skip)]
@@ -693,9 +699,9 @@ pub enum HistoryGrades {
 /// Which columns a list of plays shows, the Moves list's or the Sim list's
 /// (play_columns.rs): the rank (#), score (Sc), leave (Lv), leave value
 /// (Val), PAT, raw equity (Raw: the score and the leave's own value, without
-/// pool shift or PAT) and equity (Eq); and of a sim, win % (W%), blended
-/// utility (BU), iterations (It), and each ply's mean score (PnS) and bingo
-/// chance (PnB), for as many plies as Plies shown says. The play itself
+/// pool shift or PAT) and equity (Eq: with both, before any sim); and of a
+/// sim, its equity (SEq), win % (W%), blended utility (BU), iterations
+/// (It), and each ply's mean score (PnS) and bingo chance (PnB), for as many plies as Plies shown says. The play itself
 /// always shows.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -707,6 +713,7 @@ pub struct PlayColumns {
     pub pat: bool,
     pub raw_equity: bool,
     pub equity: bool,
+    pub sim_equity: bool,
     pub win: bool,
     pub utility: bool,
     pub iterations: bool,
@@ -722,8 +729,9 @@ impl Default for PlayColumns {
             leave: true,
             leave_value: true,
             pat: true,
-            raw_equity: true,
+            raw_equity: false,
             equity: true,
+            sim_equity: true,
             win: true,
             utility: false,
             iterations: true,
@@ -734,10 +742,13 @@ impl Default for PlayColumns {
 }
 
 impl PlayColumns {
-    /// The Sim list's at first: without the parts of the static equity,
+    /// The Sim list's at first: without the static equity or its parts,
     /// which leave its results the room.
     pub fn sim_default() -> Self {
-        PlayColumns::default().without_parts()
+        PlayColumns {
+            equity: false,
+            ..PlayColumns::default().without_parts()
+        }
     }
 
     /// These columns without the parts of the static equity: Val, PAT and
@@ -840,6 +851,8 @@ pub struct Settings {
     /// Review (D18): hide the moves after the turn shown, analyze a turn on
     /// going to it, and Analyze game's time per sim.
     pub hide_spoilers: bool,
+    /// Whether a play written in a note by its number, `$3`, has its score.
+    pub note_play_scores: bool,
     pub auto_analyze: crate::review::AutoAnalyze,
     pub review_seconds: u64,
     /// Analyze game's other settings (Settings ▸ Analysis): whose moves
@@ -1116,6 +1129,8 @@ pub struct Settings {
     pub heat_ply: u32,
     /// Whether the board's heat map counts only bingos.
     pub heat_bingos: bool,
+    /// Whether each of its squares shows its share as a percentage.
+    pub heat_percents: bool,
     /// The confidence of the margins of error a sim's win %, equity and
     /// plies show beside them, in percent; 0 shows none.
     pub margin_confidence: f64,
@@ -1347,7 +1362,7 @@ impl AutoSwitch {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 26;
+pub const SETTINGS_VERSION: u32 = 28;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -1578,6 +1593,29 @@ impl Settings {
                 }
             }
         }
+        // The blank letters' color was the mark's too, until the mark had
+        // one of its own, and the letters didn't take it with an inset
+        // square or a tinted tile: blanks look as they did.
+        if self.version < 27 {
+            let mark = self.blank_mark;
+            crate::appearance::split_blank_colors(&mut self.colors, mark);
+            let look = &mut self.annotation.image_look;
+            crate::appearance::split_blank_colors(&mut look.colors, look.blank_mark);
+        }
+        // Eq was the sim's equity in the Sim list, which has its own column
+        // now, SEq; and Raw is hidden in the Moves list at first, as it is
+        // where the columns were never changed.
+        if self.version < 28 {
+            self.sim_columns.sim_equity = self.sim_columns.equity;
+            self.sim_columns.equity = false;
+            let shown_at_first = PlayColumns {
+                raw_equity: true,
+                ..PlayColumns::default()
+            };
+            if self.moves_columns == shown_at_first {
+                self.moves_columns.raw_equity = false;
+            }
+        }
         self.version = SETTINGS_VERSION;
         self
     }
@@ -1773,6 +1811,7 @@ impl Default for Settings {
             magpie_belief: AutoSwitch::Auto,
             magpie_book: AutoSwitch::Auto,
             hide_spoilers: false,
+            note_play_scores: false,
             auto_analyze: crate::review::AutoAnalyze::Off,
             review_seconds: 15,
             analysis_player: None,
@@ -1880,6 +1919,7 @@ impl Default for Settings {
             show_heat_map: true,
             heat_ply: 1,
             heat_bingos: false,
+            heat_percents: false,
             sim_finish: true,
             sim_lamc: false,
             sim_cutoff: 0.005,
@@ -2607,6 +2647,15 @@ pub struct AppState {
     /// The rack of the player on turn at the cursor, as typed or recorded.
     pub rack: Signal<String>,
     pub move_text: Signal<String>,
+    /// The note on the move to be made next, at the end of the game, which
+    /// is recorded with it (notes.rs).
+    pub next_note: Signal<String>,
+    /// The list of plays on screen, whose plays a note takes by number
+    /// (notes.rs); nothing is drawn again when it changes.
+    pub listed_plays: CopyValue<crate::notes::ListedPlays>,
+    /// The note being typed on a move made, and its event, until the box
+    /// goes: a commit from the box takes it before it is saved.
+    pub note_draft: Signal<Option<(usize, String)>>,
     /// The plays in Moves and Sim marked to be committed with challenge
     /// bonuses (their chip, bonus.rs), in the engine's notation, and how
     /// many bonuses each.
@@ -2739,6 +2788,10 @@ pub struct AppState {
     /// followed): the window's title marks the game unsaved while the
     /// record differs, and annotation mode publishing on save writes it.
     pub saved_game: Signal<Option<GameRecord>>,
+    /// Which game is shown, counting each one started or opened, and the
+    /// changes to it that Undo takes back (undo.rs).
+    pub game_shown: Signal<u64>,
+    pub undo: Signal<crate::undo::UndoHistory>,
     /// The definitions shown beside a clicked square (definitions.rs).
     pub definitions_shown: Signal<Option<crate::definitions::ShownDefinitions>>,
     /// The lexicon whose definitions are downloading (definitions.rs).
@@ -2862,6 +2915,9 @@ impl AppState {
             cursor: Signal::new(0),
             rack: Signal::new(String::new()),
             move_text: Signal::new(String::new()),
+            next_note: Signal::new(String::new()),
+            listed_plays: CopyValue::new(Default::default()),
+            note_draft: Signal::new(None),
             commit_bonus: Signal::new(Vec::new()),
             rack_typing: Signal::new(false),
             auto_started: Signal::new(None),
@@ -2896,6 +2952,8 @@ impl AppState {
             gcg_error: Signal::new(None),
             saved_path: Signal::new(None),
             saved_game: Signal::new(None),
+            game_shown: Signal::new(0),
+            undo: Signal::new(Default::default()),
             definitions_shown: Signal::new(None),
             definitions_download: Signal::new(None),
             manifest_revision: Signal::new(0),
@@ -3182,6 +3240,9 @@ impl AppState {
             self.ungroup_live();
         }
         self.start_owners.set(None);
+        self.next_note.set(String::new());
+        let game = *self.game_shown.peek() + 1;
+        self.game_shown.set(game);
         self.saved_path.set(None);
         self.report_grades.write().clear();
         // A game started or opened builds its lexicon's word map if it has
@@ -3220,8 +3281,7 @@ impl AppState {
         window_title(file, &record.players, self.unsaved())
     }
 
-    /// Shows `record` at `cursor`; a change to the game shown keeps what it
-    /// replaced first (`remember_game`).
+    /// Shows `record` at `cursor`.
     pub(crate) fn set_record(mut self, record: GameRecord, cursor: usize) {
         // An edited start's owners, which every update from the engine
         // forgets.
@@ -3291,9 +3351,22 @@ impl AppState {
         self.new_game_in(false);
     }
 
-    /// Starts a new game, in a new tab or in place of the one shown.
+    /// Whether a new game in place of the one shown would lose it: it has
+    /// moves, or a position it starts from, that aren't saved.
+    pub fn new_game_would_lose_game(&self) -> bool {
+        self.unsaved()
+            && self
+                .record
+                .read()
+                .as_ref()
+                .is_some_and(|record| record.event_count() > 0 || record.gcg.contains("#cgp "))
+    }
+
+    /// Starts a new game, in a new tab or in place of the one shown, which
+    /// stays in its tab when it isn't saved.
     pub fn new_game_in(mut self, new_tab: bool) {
         let Some(engine) = self.engine() else { return };
+        let new_tab = new_tab || self.new_game_would_lose_game();
         if new_tab && !self.new_game_tab() {
             return;
         }
@@ -3347,6 +3420,7 @@ impl AppState {
                 Ok(mut record) => {
                     self.busy.set(false);
                     self.start_owners.set(saved.start_owners);
+                    self.next_note.set(saved.next_note);
                     // A game against MAGPIE goes on from both racks; a
                     // finished one is a game like any other.
                     let over = record.ended || record.played_out;
@@ -4252,7 +4326,12 @@ impl AppState {
                     .get(index)
                     .map(|choice| choice.mv.ucgi.clone())
             });
-            let choices = snapshot_choices(&snapshot);
+            let mut choices = snapshot_choices(&snapshot);
+            let removed = self.sim.peek().removed.clone();
+            if !removed.is_empty() {
+                choices.retain(|choice| !removed.contains(&choice.mv.ucgi));
+                crate::selection::rank_again(&mut choices);
+            }
             if let Some(peg) = &snapshot.peg {
                 let mut sim = self.sim.write();
                 sim.depth = peg.depth;
@@ -4853,14 +4932,20 @@ impl AppState {
             return;
         };
         self.stop_analysis();
-        let at = *self.cursor.read();
+        // Between a play and its challenge bonus, the move comes after the
+        // bonus, which would go with the moves after the turn.
+        let cursor = *self.cursor.read();
+        let at = crate::bonus::commit_at(&record.events(), cursor);
         // A play challenged that stood: a bonus for each challenge, as it
-        // was marked.
+        // was marked, or the one it has when it is committed again.
+        let kept = self.recorded_bonus(&mv);
         let marks = self.take_commit_marks(&mv);
         let bonus = marks
-            .filter(|_| !challenged_off)
             .map(|count| count * self.challenge_bonus_points())
+            .or(kept)
+            .filter(|_| !challenged_off)
             .filter(|points| *points > 0);
+        let note = self.note_to_commit();
         let mut rack = self.rack.read().clone();
         // With the rack unknown, a typed placement records the tiles it puts
         // down as the rack, which the engine needs to hold them.
@@ -4881,6 +4966,24 @@ impl AppState {
                 note: String::new(),
             };
             let mut result = engine.apply(&record, &action).await;
+            // Its note, apart, so that one the file can't hold doesn't keep
+            // the move from being made.
+            if let (Ok(update), false) = (&result, note.is_empty()) {
+                let noted = GameAction::Note {
+                    at: update.record.event_count(),
+                    note,
+                };
+                result = match engine.apply(&update.record, &noted).await {
+                    Ok(noted) => Ok(GameUpdate {
+                        warning: update.warning.clone(),
+                        ..noted
+                    }),
+                    Err(error) => {
+                        self.report(tr!("The note wasn't saved: {error}", error));
+                        result
+                    }
+                };
+            }
             // A phony challenged off, right after it.
             if let (Ok(update), true) = (&result, challenged_off) {
                 let challenge = GameAction::Challenge {
@@ -4939,6 +5042,8 @@ impl AppState {
                     }
                     self.put_right(crate::toasts::ToastTag::TypedMove);
                     let end = update.record.event_count();
+                    self.keep_turn_analysis(&update.record);
+                    self.next_note.set(String::new());
                     self.set_record(update.record, end);
                     self.focus_rack_box();
                 }
@@ -5486,6 +5591,7 @@ mod tests {
             PlayColumns {
                 leave_value: false,
                 raw_equity: false,
+                equity: false,
                 ..moves
             }
         );
@@ -5497,6 +5603,10 @@ mod tests {
             .upgraded();
         assert_eq!(plain.moves_columns, PlayColumns::default());
         assert_eq!(plain.sim_columns, PlayColumns::sim_default());
+        // Eq hidden in the Sim list, before version 28, was the sim's.
+        let hidden = r#"{"version": 27, "simColumns": {"equity": false}}"#;
+        let hidden = serde_json::from_str::<Settings>(hidden).unwrap().upgraded();
+        assert!(!hidden.sim_columns.equity && !hidden.sim_columns.sim_equity);
         let mut chosen = Settings::default();
         chosen.sim_columns.pat = true;
         chosen.plies_on_click = true;

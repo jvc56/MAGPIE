@@ -1,5 +1,6 @@
 #include "lexicon_picker.h"
 
+#include "../src/def/wmp_defs.h"
 #include "theme.h"
 #include "tui_resize.h"
 #include <ctype.h>
@@ -126,7 +127,7 @@ typedef struct {
   LexFamily family;
   int year;       // edition year (2024 for CSW24); 0 when the name has none
   int word_count; // -1 if the .txt sibling could not be read
-  bool has_wmp;   // sibling .wmp file present
+  bool has_wmp;   // sibling wordmap file present
 } LexiconEntry;
 
 static int count_lines_in_file(const char *path) {
@@ -337,11 +338,11 @@ static bool scan_lexica_dir(const char *dir_path, LexiconList *list) {
     } else {
       out->word_count = -1;
     }
-    // Stat the optional .wmp sibling. fopen-and-close avoids pulling in
+    // Stat the optional wordmap sibling. fopen-and-close avoids pulling in
     // <sys/stat.h>; lexica/ is small anyway.
     char side_path[512];
-    (void)snprintf(side_path, sizeof(side_path), "%s/%s.wmp", dir_path,
-                   out->name);
+    (void)snprintf(side_path, sizeof(side_path), "%s/%s%s", dir_path, out->name,
+                   WORDMAP_EXTENSION);
     FILE *f = fopen(side_path, "rbe");
     out->has_wmp = (f != NULL);
     if (f != NULL) {

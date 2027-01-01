@@ -6,7 +6,6 @@
 
 #define KWG_EXTENSION ".kwg"
 #define DAWG_PACKED_EXTENSION ".pdawg"
-#define WORDMAP_EXTENSION ".wmp"
 #define KLV_EXTENSION ".klv2"
 #define RACK_VALUE_TABLE_EXTENSION ".rvt"
 #define PAT_EXTENSION ".pat"

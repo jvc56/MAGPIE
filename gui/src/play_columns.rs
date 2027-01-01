@@ -45,7 +45,11 @@ pub enum PlayColumn {
     LeaveValue,
     Pat,
     RawEquity,
+    /// The equity before any sim. Settings saved while the Sim list had it
+    /// apart, as adjusted equity, may name it so.
+    #[serde(alias = "adjustedEquity")]
     Equity,
+    SimEquity,
     Win,
     Utility,
     Iterations,
@@ -54,7 +58,7 @@ pub enum PlayColumn {
 
 impl PlayColumn {
     /// Every column, in the order they start in.
-    pub const ALL: [PlayColumn; 12] = [
+    pub const ALL: [PlayColumn; 13] = [
         PlayColumn::Rank,
         PlayColumn::Play,
         PlayColumn::Score,
@@ -63,6 +67,7 @@ impl PlayColumn {
         PlayColumn::Pat,
         PlayColumn::RawEquity,
         PlayColumn::Equity,
+        PlayColumn::SimEquity,
         PlayColumn::Win,
         PlayColumn::Utility,
         PlayColumn::Iterations,
@@ -83,6 +88,7 @@ impl PlayColumn {
             PlayColumn::Equity => "equity",
             PlayColumn::Win => "win",
             PlayColumn::Utility => "utility",
+            PlayColumn::SimEquity => "simEquity",
             PlayColumn::Iterations => "iterations",
             PlayColumn::Plies => "plies",
         }
@@ -103,12 +109,14 @@ impl PlayColumn {
             PlayColumn::Pat => trc!("column heading", "PAT"),
             // i18n: Raw: Raw equity, the score and the leave's own value; at most ~4 characters.
             PlayColumn::RawEquity => trc!("column heading", "Raw"),
-            // i18n: Eq: Equity, the play's value: its score and its leave's; at most ~4 characters.
+            // i18n: Eq: Equity, the play's value before any sim: its score and its leave's, with PAT and pool shift; at most ~4 characters.
             PlayColumn::Equity => trc!("column heading", "Eq"),
             // i18n: W%: Win percentage, the play's chance of winning the game; at most ~4 characters.
             PlayColumn::Win => trc!("column heading", "W%"),
             // i18n: BU: Blended utility, win % blended with spread; at most ~4 characters.
             PlayColumn::Utility => trc!("column heading", "BU"),
+            // i18n: SEq: Sim equity, the play's average equity over a sim's rollouts; at most ~4 characters.
+            PlayColumn::SimEquity => trc!("column heading", "SEq"),
             // i18n: It: Iterations, how many rollouts the sim gave the play; at most ~4 characters.
             PlayColumn::Iterations => trc!("column heading", "It"),
             PlayColumn::Plies => tr!("Plies"),
@@ -127,6 +135,7 @@ impl PlayColumn {
             PlayColumn::Equity => tr!("Equity"),
             PlayColumn::Win => tr!("Win percentage"),
             PlayColumn::Utility => tr!("Blended utility"),
+            PlayColumn::SimEquity => tr!("Sim equity"),
             PlayColumn::Iterations => tr!("Iterations"),
             PlayColumn::Plies => tr!("Ply scores and bingos"),
         }
@@ -217,6 +226,7 @@ impl PlayColumns {
             PlayColumn::Equity => self.equity = false,
             PlayColumn::Win => self.win = false,
             PlayColumn::Utility => self.utility = false,
+            PlayColumn::SimEquity => self.sim_equity = false,
             PlayColumn::Iterations => self.iterations = false,
             PlayColumn::Plies => {
                 self.ply_scores = false;
@@ -478,6 +488,14 @@ mod tests {
         assert_eq!(whole.len(), PlayColumn::ALL.len());
         assert_eq!(whole[..4], [Play, Score, Win, Utility]);
         assert_eq!(whole_order(&[]), PlayColumn::ALL);
+        // The sim's equity goes where the one column was, and settings with
+        // the adjusted equity still load.
+        let named = r#"{"playColumnOrder": ["play", "adjustedEquity", "equity", "win"]}"#;
+        let named: Settings = serde_json::from_str(named).unwrap();
+        let named = named.play_column_order();
+        let at = named.iter().position(|column| *column == Equity).unwrap();
+        assert_eq!(named[at..at + 2], [Equity, SimEquity]);
+        assert_eq!(named.len(), PlayColumn::ALL.len());
     }
 
     #[test]
@@ -486,7 +504,7 @@ mod tests {
         let parts = |columns: &PlayColumns| (columns.leave_value, columns.pat, columns.raw_equity);
         assert_eq!(
             parts(settings.columns_of(PlayList::Moves)),
-            (true, true, true)
+            (true, true, false)
         );
         assert_eq!(
             parts(settings.columns_of(PlayList::Sim)),

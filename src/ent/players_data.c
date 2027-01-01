@@ -502,6 +502,34 @@ bool players_data_type_is_nullable(players_data_t players_data_type) {
          players_data_type == PLAYERS_DATA_TYPE_INFERENCE_TEMPERATURES;
 }
 
+// Refuses a wordmap whose words are not those of the player's word graph, which
+// is loaded before it: one made from an earlier edition of the lexicon. The
+// normal build's files don't say what they were made from.
+static void *players_data_refuse_other_wmp(const PlayersData *players_data,
+                                           int player_index, void *data,
+                                           ErrorStack *error_stack) {
+#ifdef MAGPIE_BIG
+  WMP *wmp = (WMP *)data;
+  const KWG *kwg = players_data_get_kwg(players_data, player_index);
+  if (wmp && kwg && strings_equal(wmp_get_name(wmp), kwg_get_name(kwg)) &&
+      !wmp_matches_kwg(wmp, kwg)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_WMP_OTHER_LEXICON,
+        get_formatted_string("the %s wordmap was made from another edition of "
+                             "the lexicon; 'convert dawg2wordmap %s' makes it "
+                             "again",
+                             wmp_get_name(wmp), wmp_get_name(wmp)));
+    wmp_destroy(wmp);
+    return NULL;
+  }
+#else
+  (void)players_data;
+  (void)player_index;
+  (void)error_stack;
+#endif
+  return data;
+}
+
 void players_data_set(PlayersData *players_data,
                       players_data_t players_data_type, const char *data_paths,
                       const char *p1_data_name, const char *p2_data_name,
@@ -547,6 +575,11 @@ void players_data_set(PlayersData *players_data,
         void *generic_players_data = players_data_create_data(
             players_data_type, data_paths, input_data_names[player_index],
             error_stack);
+        if (players_data_type == PLAYERS_DATA_TYPE_WMP &&
+            error_stack_is_empty(error_stack)) {
+          generic_players_data = players_data_refuse_other_wmp(
+              players_data, player_index, generic_players_data, error_stack);
+        }
         if (!error_stack_is_empty(error_stack)) {
           // Player 0's new data has no slot yet: pass it through theirs.
           if (player_index == 1 && existing_data_indexes[0] < 0) {

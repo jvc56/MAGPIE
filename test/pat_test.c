@@ -11,6 +11,7 @@
 #include "../src/def/pat_defs.h"
 #include "../src/def/players_data_defs.h"
 #include "../src/def/rack_defs.h"
+#include "../src/def/wmp_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/board.h"
 #include "../src/ent/bonus_square.h"
@@ -2747,9 +2748,11 @@ static void test_pat_opening_adjustments_with_wmp(const char *data_dir,
     pat_prepare_hook_flex(pats[i], player_get_kwg(game_get_player(game, 0)),
                           game_get_ld(game));
   }
-  static const Equity table[RACK_SIZE + 1] = {0,     0,     -1000, -2500,
-                                              -3170, -2630, -1860, 0};
-  for (int tiles = 2; tiles <= RACK_SIZE; tiles++) {
+  static const Equity table[DEFAULT_RACK_SIZE + 1] = {
+      0, 0, -1000, -2500, -3170, -2630, -1860, 0};
+  // cppcheck-suppress knownConditionTrueFalse
+  for (int tiles = 2; tiles <= RACK_SIZE && tiles <= DEFAULT_RACK_SIZE;
+       tiles++) {
     pat_set_opening_tiles_adjustment(opening, tiles, table[tiles]);
   }
   pat_set_opening_exchange_adjustment(opening, -530);
@@ -3163,7 +3166,8 @@ static int pat_wmp_table_parity_run(const char *lexicon, bool defense_weights) {
 // pat_wmp_table_parity_run for a lexicon whose wordmap is in the data
 // directory. CI runs this as patwmp.
 static void pat_wmp_table_parity_lexicon(const char *lexicon) {
-  char *wmp_path = get_formatted_string("./data/lexica/%s.wmp", lexicon);
+  char *wmp_path =
+      get_formatted_string("./data/lexica/%s" WORDMAP_EXTENSION, lexicon);
   const bool have_wmp = cfile_access(wmp_path, CFILE_ACCESS_READ);
   free(wmp_path);
   if (!have_wmp) {

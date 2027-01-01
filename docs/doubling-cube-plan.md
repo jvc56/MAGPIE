@@ -28,10 +28,25 @@ built.
 - After a decline the doubler's rack stays hidden from the opponent, and is
   saved in the record.
 - The spread of a declined game is the score difference at that moment.
-- Single games first, with their points added up. Matches to a number of points
-  come later, and need their own strategy.
+- Nobody may double once the game has ended, whatever the score, tied or not.
+- Single games first, with their points added up. Matches come later, and need
+  their own strategy. A match has one score, which starts at 0 and moves by each
+  game's points until it reaches +n or -n.
 
-Not settled: what losing on time costs with the cube turned.
+Not settled: what losing on time costs with the cube turned, and whether matches
+need something like backgammon's Crawford rule. A player at -(n-1) loses the match
+with any lost game, so a double costs them nothing.
+
+How many games a match takes, and how often the better player wins it, from the
+stakes of `mixed` against itself (step 3) and the same play at every match score:
+
+| n | Games, equal players | Games, 55% to win each | 55% player wins |
+| --- | --- | --- | --- |
+| 5 | 7 | 7 | 61% |
+| 10 | 22 | 21 | 69% |
+| 20 | 77 | 65 | 81% |
+| 50 | 445 | 240 | 97% |
+| 100 | 1740 | 505 | 99.9% |
 
 Points decide games, and spread only breaks near-ties, so cube play needs its
 own weight for it. The default `-uspread 0.5` is much too large: 10 points of

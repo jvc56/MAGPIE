@@ -342,12 +342,12 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
             let mut letter_size = tile_size;
             let mut letter_color = tile_text.clone();
             if tile.blank {
+                letter_color = blank_text.clone();
                 let mark_scale = f64::from(look.blank_mark_width.clamp(25, 800)) / 100.0;
                 match look.blank_mark {
-                    BlankMark::ColorOnly => letter_color = blank_text.clone(),
+                    BlankMark::ColorOnly | BlankMark::TintedTile => {}
                     BlankMark::ThinCircle | BlankMark::TintedDisc => {
                         letter_size = tile_size * 0.78;
-                        letter_color = blank_text.clone();
                         let disc = look.blank_mark == BlankMark::TintedDisc;
                         let radius = letter_size * if disc { 1.5 } else { 1.45 } / 2.0;
                         if disc {
@@ -378,7 +378,6 @@ pub fn board_svg(picture: &BoardPicture, size: u32) -> String {
                             square - 2.0 * inset - stroke
                         );
                     }
-                    BlankMark::TintedTile => {}
                 }
             }
             let _ = write!(

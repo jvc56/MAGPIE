@@ -94,7 +94,9 @@ Brett in deinem Fenster den meisten Platz gibt.
 **Eine neue Partie.** Wähle **Partie ▸ Neue Partie…** (Ctrl+N) oder Neue
 Partie in neuem Tab… (Ctrl+Shift+N). Wähle die Wortliste, das Brett (siehe
 [Brettlayouts](#brettlayouts)), die Anfechtungsregel, den Gegner (einen
-anderen Spieler oder MAGPIE) und die Namen der Spieler.
+anderen Spieler oder MAGPIE) und die Namen der Spieler. Hat die angezeigte
+Partie Züge, die du nicht gespeichert hast, bleibt sie in ihrem Tab, und die
+neue Partie öffnet sich in einem anderen.
 
 **Eine GCG-Datei.** Zieh GCG-Dateien irgendwo auf das Fenster, oder wähle
 **Partie ▸ GCG öffnen…** (Ctrl+O) und leg Dateien auf seiner Ablagefläche
@@ -175,7 +177,8 @@ zuletzt hochgeladenen stehen zuerst.
 
 **Tabs.** Jede Partie hat ihren eigenen Tab in der oberen Leiste. Ctrl+Tab
 und Ctrl+Shift+Tab wechseln zwischen ihnen, und Ctrl+W schließt einen, mit
-einer Rückfrage, wenn die Partie ungespeicherte Änderungen hat. Deine Tabs
+einer Rückfrage, wenn die Partie ungespeicherte Änderungen hat. Im Browser,
+der diese Tasten für sich behält, sind es Alt+K, Alt+J und Alt+W. Deine Tabs
 sind nach einem Neustart wieder da.
 
 ### Eine Partie erfassen
@@ -224,11 +227,27 @@ Wertungsbogen oder während die Partie gespielt wird.
    markiert; ein nach Anfechtung zurückgenommener wird als der Zug und seine
    Rücknahme festgehalten.
 6. **Anfechtungen.** Klicke im Verlauf mit der rechten Maustaste auf einen
-   Zug, um ihm einen Anfechtungsbonus zu geben (oder drücke Ctrl+Y), oder,
-   bei Double Challenge, um den verlorenen Zug des Anfechtenden
-   festzuhalten.
-7. **Notizen.** Tippe im Bereich Notizen, um dem angezeigten Zug eine Notiz
-   anzuhängen. Notizen werden in der GCG-Datei gespeichert.
+   Zug, um ihm einen Anfechtungsbonus zu geben, oder, bei Double Challenge,
+   um den verlorenen Zug des Anfechtenden festzuhalten. Ctrl+Y tut das für
+   den ausgewählten Zug oder, wenn keiner ausgewählt ist, für den zuletzt
+   gelegten. Bei einer Regel mit Bonus gibt die Schaltfläche **+5** neben dem
+   Bänkchen dem ausgewählten Zug den Bonus.
+7. **Notizen.** Tippe im Bereich Notizen, um dem Zug, den du gleich
+   übernimmst, eine Notiz anzuhängen oder, wenn du zu einer früheren Stellung
+   zurückgegangen bist, dem dort gemachten Zug. Tippe `$3` und drücke Tab,
+   um den 3. Zug der Liste einzufügen (auch mit seinen Punkten, wenn du unter
+   Einstellungen ▸ Erscheinungsbild „Punkte bei $3 in Notizen“ einschaltest). **Ctrl+;** führt zu
+   den Notizen, und Ctrl+Enter übernimmt dort den Zug. Notizen werden in der
+   GCG-Datei gespeichert.
+8. **Rückgängig machen und kopieren.** **Ctrl+Z** macht die letzte Änderung
+   rückgängig: einen aufs Brett gelegten Stein, einen Zug, einen
+   Anfechtungsbonus, eine Notiz, ein Bänkchen oder eine durch eine andere
+   ersetzte Partie. **Ctrl+C** kopiert den ausgewählten Zug, etwa als
+   `13C HAT`.
+9. **Zeitüberschreitung.** Nach dem Ende der Partie zieht
+   **Partie ▸ Strafpunkte für Zeitüberschreitung …** oder ein Rechtsklick auf
+   einen Zug im Verlauf einem Spieler, der seine Zeit überschritten hat,
+   Punkte ab.
 
 Geh in der Partie vor und zurück mit den Pfeilen links und rechts vom
 Bänkchen, durch Klicken auf Züge im Verlauf oder mit Ctrl+B und Ctrl+F
@@ -530,8 +549,10 @@ seine Restbank (Rest), der Wert der Restbank (RW, mit ihrer Poolanpassung,
 falls vorhanden), die Positionskorrektur (Pos), seine Roh-Equity (Roh: die
 Punkte und der eigene Wert der Restbank, ohne Poolanpassung oder
 Positionskorrektur) und seine Equity (Eq). Punkte, RW und Pos ergeben zusammen
-Eq, abgesehen von einer Eröffnungs- oder Vorendspiel-Korrektur. Auch der Tab
-Sim kann RW, Pos und Roh zeigen, blendet sie aber anfangs aus; sie fehlen in
+Eq, abgesehen von einer Eröffnungs- oder Vorendspiel-Korrektur. Roh ist
+ausgeblendet, bis es in **Angezeigte Spalten** (Einstellungen ▸ Zuggenerierung)
+angehakt ist. Auch der Tab Sim kann RW, Pos, Roh und Eq zeigen, blendet sie
+aber anfangs aus; sie fehlen in
 einer Partie gegen MAGPIE, die die Equity verbirgt, und im Endspiel, wo die
 Endspiel-Korrektur ihren Platz
 einnimmt. Klicke auf eine Spaltenüberschrift, um danach zu sortieren, von hoch
@@ -598,15 +619,18 @@ Reihenfolge.
 
 **Die Tabelle lesen**
 
-- **G%** und **Eq** sind die Gewinnchance und die mittlere Equity des Zugs
+- **G%** und **SEq** sind die Gewinnchance und die mittlere Equity des Zugs
   über seine Rollouts. **Show the ± margins** (Einstellungen ▸ Simulation,
   anfangs aus) setzt neben jeden Wert seine Fehlermarge, mit dem dort
   eingestellten Konfidenzniveau.
 - **GN**, angezeigt, wenn es in **Angezeigte Spalten** (Einstellungen ▸
   Simulation) angehakt ist, ist der Gesamtnutzen des Zugs, in Prozent.
 - **Züge ordnen nach** (Einstellungen ▸ Simulation) listet sie stattdessen
-  nach Gewinnchance oder Equity. Ein Klick auf eine Spaltenüberschrift
+  nach Gewinnchance oder Sim-Equity. Ein Klick auf eine Spaltenüberschrift
   sortiert nach dieser Spalte.
+- **Eq** lässt sich ebenso einblenden. Das ist die Equity vor der Simulation,
+  wie im Tab Züge: Zeige darauf, um zu sehen, wie sie sich zusammensetzt.
+- **Entfernen** (oder Delete) nimmt die ausgewählten Züge aus der Liste.
 - **#** nummeriert die Züge in der gezeigten Reihenfolge.
 - **Wie 13C OoN, 1 Punkt weniger** anstelle der Ergebnisse eines Zugs: Der
   andere Zug legt dieselben Buchstaben auf dieselben Felder und behält
@@ -654,7 +678,8 @@ Reihenfolge.
   Simulation ▸ Ausgewählte Züge simulieren bis eingestellt ist.
 - **Heatmap.** Ist ein Zug ausgewählt, zeigt das Brett, wohin seine Rollouts
   Steine gelegt haben. **Folgezug** wählt, welcher Zug nach dem Zug, und **Nur
-  Bingos** zählt nur Bingos. Ihre Farben stehen in Einstellungen ▸ Simulation.
+  Bingos** zählt nur Bingos. **Prozentwerte** schreibt auf jedes Feld seinen
+  Anteil. Ihre Farben stehen in Einstellungen ▸ Simulation.
 - **Eröffnungsbuch** (Desktop). Beim ersten Zug einer Partie zeigt eine
   Simulation vorab simulierte Ergebnisse, wenn das Eröffnungsbuch der
   Wortliste heruntergeladen ist (das Abzeichen **Buch** unter Wortlisten).

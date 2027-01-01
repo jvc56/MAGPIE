@@ -657,7 +657,9 @@ void play_chooser_decide_accept(PlayChooser *play_chooser, Game *game,
 // returned letters in the offending player's known rack from phonies (the
 // full rack becomes known when the bag is empty). The challenged move
 // must be the last move played on game, played with
-// play_move_without_drawing_tiles under BACKUP_MODE_GCG.
+// play_move_without_drawing_tiles under BACKUP_MODE_GCG. Like that function,
+// this leaves the end rack penalties to the caller when the lost turn ends the
+// game.
 void play_chooser_challenge_off(Game *game, const Move *challenged_move);
 
 #endif

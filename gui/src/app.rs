@@ -84,12 +84,23 @@ pub fn App() -> Element {
         // keeps its clocks and result (restore_or_new_game).
         let play = *state.play.read();
         let scratch = state.scratch.read().clone();
+        let next_note = state.next_note.read().clone();
         let start_owners = state.start_owners.read().clone();
         let saved_path = state.saved_path.read().clone();
         if let Some(record) = state.record.read().as_ref() {
-            crate::persist::save_autosave(record, cursor, play, scratch, start_owners, saved_path);
+            crate::persist::save_autosave(
+                record,
+                cursor,
+                play,
+                scratch,
+                next_note,
+                start_owners,
+                saved_path,
+            );
         }
     });
+    // What each change to the game replaced, for Undo.
+    use_effect(move || state.watch_changes());
     // The move box's text keeps meaning the move it did when the notation
     // changes (Settings ▸ Appearance ▸ Coordinates, or the word list's).
     let mut box_notation = use_signal(|| None::<crate::notation::Notation>);

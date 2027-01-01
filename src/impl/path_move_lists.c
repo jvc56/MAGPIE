@@ -24,8 +24,6 @@
 static_assert(PATH_MOVE_LISTS_NUM_LANES <= 64,
               "lane masks are 64-bit; BOARD_DIM must be at most 32");
 static_assert(RACK_SIZE <= 8, "a RackTileSet has a bit per tile of a rack");
-static_assert(RACK_SIZE <= SMALL_MOVE_MAX_TILES,
-              "a small move holds every tile of a rack");
 
 enum {
   PATH_MOVE_LISTS_INITIAL_CAPACITY = 1024,

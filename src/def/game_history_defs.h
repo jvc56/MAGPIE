@@ -17,6 +17,9 @@ enum { MAX_GAME_EVENTS = 200 };
 
 // How a game record writes a rack tile it doesn't know (">Cheryl: DEOR___").
 enum { GCG_UNKNOWN_TILE_CHAR = '_' };
+// The rack Quackle writes on a challenge bonus when it doesn't know the
+// player's tiles.
+#define GCG_UNKNOWN_RACK_STRING "UNKNOWN"
 
 // What loading a GCG does with a play whose recorded score differs from the
 // score the board gives it. Recorded keeps the recorded score, as the

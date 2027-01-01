@@ -373,6 +373,19 @@ typedef enum {
   ERROR_STATUS_NOT_ALLOWED_AFTER_DOUBLE,
   ERROR_STATUS_CONFIG_LOAD_UNRECOGNIZED_CUBE_PLAYER,
   ERROR_STATUS_CUBE_PLAYER_NEEDS_RACK,
+  // A build whose RACK_SIZE is over SMALL_MOVE_MAX_TILES was asked for a solve
+  // that a small move can't hold the plays of.
+  ERROR_STATUS_ENDGAME_RACK_TOO_LARGE,
+  ERROR_STATUS_PEG_RACK_SIZE_UNSUPPORTED,
+  // A letter distribution has more letters than a big wordmap can tell apart.
+  ERROR_STATUS_WMP_TOO_MANY_LETTERS,
+  // A big wordmap's words are of other letters than the letter distribution's.
+  ERROR_STATUS_WMP_DIFFERENT_LETTERS,
+  // A big wordmap was made from another word graph than the lexicon's.
+  ERROR_STATUS_WMP_OTHER_LEXICON,
+  // contribute was asked for in a big build, whose results are not known to be
+  // the ones that the server compares them with.
+  ERROR_STATUS_CONTRIBUTE_BIG_BUILD,
 } error_code_t;
 
 typedef enum {

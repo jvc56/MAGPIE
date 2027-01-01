@@ -36,6 +36,8 @@ pub struct GameSnapshot {
     pub last_cgp: Option<String>,
     /// A game against MAGPIE's scratch pad.
     pub scratch: String,
+    /// The note on the move to be made next (notes.rs).
+    pub next_note: String,
     pub start_owners: Option<Vec<Vec<i8>>>,
     pub saved_path: Option<String>,
     /// The game as last saved, or as it came, which marks it unsaved.
@@ -321,7 +323,7 @@ pub fn gcg_players(gcg: &str) -> [String; 2] {
 
 impl AppState {
     /// The game live in the app's signals, kept to show again.
-    fn live_snapshot(&self) -> Option<GameSnapshot> {
+    pub(crate) fn live_snapshot(&self) -> Option<GameSnapshot> {
         let record = self.record.peek().clone()?;
         let saved_game = self.saved_game.peek().clone();
         let play = *self.play.peek();
@@ -337,6 +339,7 @@ impl AppState {
             } else {
                 String::new()
             },
+            next_note: self.next_note.peek().clone(),
             start_owners: self.start_owners.peek().clone(),
             saved_path: self.saved_path.peek().clone(),
             saved_gcg: saved_game.as_ref().map(|game| game.gcg.clone()),
@@ -412,6 +415,7 @@ impl AppState {
             crate::persist::forget_games();
             self.game_tabs.set(GameTabs::default());
             self.clear_live();
+            self.undo.set(Default::default());
             self.new_game_in(false);
         }
         if choice.settings {
@@ -461,6 +465,7 @@ impl AppState {
         self.cursor.set(0);
         self.rack.set(String::new());
         self.move_text.set(String::new());
+        self.next_note.set(String::new());
         self.play.set(None);
         self.saved_path.set(None);
         self.saved_game.set(None);
@@ -544,6 +549,7 @@ impl AppState {
                 play: saved.play,
                 last_cgp: saved.last_cgp,
                 scratch: saved.scratch,
+                next_note: saved.next_note,
                 start_owners: saved.start_owners,
                 saved_path: saved.saved_path,
                 saved_game: None,
@@ -613,13 +619,14 @@ impl AppState {
     }
 
     /// Puts a kept game in the app's signals and shows it as it was left.
-    fn enter(mut self, snapshot: GameSnapshot) {
+    pub(crate) fn enter(mut self, snapshot: GameSnapshot) {
         self.end_live_work();
         // How MAGPIE chose its last move in the game left.
         self.magpie_report.set(None);
         if let Some(record) = snapshot.record.clone() {
             self.play.set(snapshot.play);
             self.scratch.set(snapshot.scratch.clone());
+            self.next_note.set(snapshot.next_note.clone());
             self.start_owners.set(snapshot.start_owners.clone());
             self.saved_path.set(snapshot.saved_path.clone());
             self.saved_game.set(snapshot.saved_game.clone());
@@ -633,6 +640,7 @@ impl AppState {
         self.clear_live();
         self.play.set(snapshot.play);
         self.scratch.set(snapshot.scratch.clone());
+        self.next_note.set(snapshot.next_note.clone());
         self.start_owners.set(snapshot.start_owners.clone());
         let Some(engine) = self.engine() else { return };
         self.busy.set(true);
@@ -1119,6 +1127,7 @@ impl AppState {
                         play: snapshot.play,
                         last_cgp: snapshot.last_cgp.clone(),
                         scratch: snapshot.scratch.clone(),
+                        next_note: snapshot.next_note.clone(),
                         start_owners: snapshot.start_owners.clone(),
                         saved_path: snapshot.saved_path.clone(),
                         saved_gcg: snapshot.saved_gcg.clone(),
@@ -1170,6 +1179,7 @@ impl AppState {
                         play: game.play,
                         last_cgp: game.last_cgp,
                         scratch: game.scratch,
+                        next_note: game.next_note,
                         start_owners: game.start_owners,
                         saved_path: game.saved_path,
                         saved_game: None,

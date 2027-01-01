@@ -4,6 +4,7 @@
 #include "../src/def/board_defs.h"
 #include "../src/def/game_history_defs.h"
 #include "../src/def/rack_defs.h"
+#include "../src/def/wmp_defs.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
 #include "../src/ent/move.h"
@@ -76,7 +77,8 @@ void pat_opening_sim_run(const char *lexicon, const char *pat_name,
                          int max_racks, const char *leaves, const char *ld) {
   // The speed-only tables when the lexicon has them (they change no
   // move choice); asking for a missing one is an error, so check first.
-  char *wmp_path = get_formatted_string("./data/lexica/%s.wmp", lexicon);
+  char *wmp_path =
+      get_formatted_string("./data/lexica/%s" WORDMAP_EXTENSION, lexicon);
   // The tables in the data directory are the standard board's; another
   // board dimension plays without them.
 #if BOARD_DIM == DEFAULT_BOARD_DIM

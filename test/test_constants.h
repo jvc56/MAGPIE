@@ -5,8 +5,14 @@
 
 #define EMPTY_CGP_WITHOUT_OPTIONS                                              \
   "15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0"
+// The empty board of this build's size.
+#if BOARD_DIM == 21
+#define EMPTY_CGP                                                              \
+  "21/21/21/21/21/21/21/21/21/21/21/21/21/21/21/21/21/21/21/21/21 / 0/0 0"
+#else
 #define EMPTY_CGP                                                              \
   "15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 / 0/0 0 -lex CSW21;"
+#endif
 #define QI_QI_CGP                                                              \
   "15/15/15/15/15/15/15/6QI7/6I8/15/15/15/15/15/15 / 0/0 0 -lex CSW21;"
 #define IF_IF_CGP                                                              \

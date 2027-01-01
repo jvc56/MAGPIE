@@ -1,6 +1,8 @@
 #ifndef BIT_RACK_H
 #define BIT_RACK_H
 
+#include "big_bit_rack_adapter.h" // IWYU pragma: export
+
 #include "../compat/endian_conv.h"
 #include "../def/bit_rack_defs.h"
 #include "../def/board_defs.h"
@@ -9,6 +11,8 @@
 #include "rack.h"
 #include <stdbool.h>
 #include <stdint.h>
+
+#ifndef MAGPIE_BIG
 
 // These are 128 bit integers representing multisets of tiles, used as keys for
 // maps storing words formed by those tiles. They can include both undesignated
@@ -346,4 +350,6 @@ static inline uint32_t bit_rack_get_bucket_index(const BitRack *bit_rack,
   const uint64_t hash = bit_rack_mix_to_64(bit_rack);
   return (uint32_t)(hash & (num_buckets - 1));
 }
+#endif // MAGPIE_BIG
+
 #endif

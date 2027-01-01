@@ -87,13 +87,14 @@ EndgameResults *game_event_get_endgame_results(const GameEvent *event);
 
 void game_event_set_note(GameEvent *event, const char *note);
 const char *game_event_get_note(const GameEvent *event);
+// Whether the event is a play, an exchange or a pass.
+bool game_event_is_move_type(const GameEvent *event);
 int game_event_get_turn_value(const GameEvent *event);
 
 // Whether the player's turn, which this event took, began with a double that
 // was accepted (see cube.h). Only a play, an exchange or a pass takes a turn.
 void game_event_set_began_with_double(GameEvent *event, bool began_with_double);
 bool game_event_get_began_with_double(const GameEvent *event);
-bool game_event_is_move_type(const GameEvent *event);
 
 typedef struct GameHistory GameHistory;
 
@@ -186,6 +187,9 @@ GameEvent *game_history_get_event(const GameHistory *history, int event_index);
 GameEvent *game_history_add_game_event(GameHistory *game_history,
                                        ErrorStack *error_stack);
 
+// Discards the events after the played ones. A player whose turn is among them
+// also loses their last rack and their rack to draw before the game ends, which
+// belong to the discarded line of play.
 void game_history_truncate_to_played_events(GameHistory *game_history);
 
 const char *game_history_player_get_name(const GameHistory *game_history,

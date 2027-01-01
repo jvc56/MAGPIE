@@ -89,7 +89,9 @@ meeste ruimte geeft.
 **Een nieuwe partij.** Kies **Partij ▸ Nieuwe partij…** (Ctrl+N), of Nieuwe
 partij in nieuw tabblad… (Ctrl+Shift+N). Kies de woordenlijst, het bord (zie
 [Bordindelingen](#bordindelingen)), de aanvechtregel, de tegenstander (een
-andere speler, of MAGPIE) en de namen van de spelers.
+andere speler, of MAGPIE) en de namen van de spelers. Heeft de getoonde partij
+zetten die je niet hebt bewaard, dan blijft ze in haar tabblad en opent de
+nieuwe partij in een ander.
 
 **Een GCG-bestand.** Sleep GCG-bestanden ergens op het venster, of kies
 **Partij ▸ GCG openen…** (Ctrl+O) en sleep bestanden naar het
@@ -171,7 +173,8 @@ laatst geüploade staan vooraan.
 **Tabbladen.** Elke partij heeft een eigen tabblad in de bovenste balk.
 Ctrl+Tab en Ctrl+Shift+Tab gaan van het ene naar het andere, en Ctrl+W
 sluit er een, na eerst te vragen als de partij niet-bewaarde wijzigingen
-heeft. Je tabbladen komen terug als je de app opnieuw start.
+heeft. In een browser, die deze toetsen zelf gebruikt, zijn het Alt+K, Alt+J
+en Alt+W. Je tabbladen komen terug als je de app opnieuw start.
 
 ### Een partij noteren
 
@@ -218,11 +221,24 @@ wedstrijdblad of terwijl de partij gespeeld wordt.
    met `*`; een teruggenomen zet wordt vastgelegd als de zet en het
    terugnemen ervan.
 6. **Aanvechten.** Klik met de rechtermuisknop op een zet in de
-   Geschiedenis om hem een aanvechtbonus te geven (of druk op Ctrl+Y), of,
-   bij dubbel aanvechten, om de verloren beurt van de aanvechter vast te
-   leggen.
-7. **Notities.** Typ in het paneel Notities om een notitie aan de getoonde
-   zet te koppelen. Notities worden in het GCG-bestand bewaard.
+   Geschiedenis om hem een aanvechtbonus te geven, of, bij dubbel
+   aanvechten, om de verloren beurt van de aanvechter vast te leggen.
+   Ctrl+Y doet dat voor de geselecteerde zet of, als er geen is
+   geselecteerd, voor de laatst gelegde zet. Bij een regel met bonus geeft
+   de knop **+5** naast het plankje de geselecteerde zet de bonus.
+7. **Notities.** Typ in het paneel Notities om een notitie te koppelen aan
+   de zet die je gaat leggen of, als je terug bent bij een eerdere beurt,
+   aan de zet die daar is gedaan. Typ `$3` en druk op Tab om de 3e zet van
+   de lijst in te voegen (ook met de punten, als je Punten bij $3 in
+   notities aanzet in Instellingen ▸ Uiterlijk). **Ctrl+;** gaat naar de
+   notities, en Ctrl+Enter legt daar de zet. Notities worden in het GCG-bestand bewaard.
+8. **Ongedaan maken en kopiëren.** **Ctrl+Z** maakt de laatste wijziging
+   ongedaan: een letter op het bord, een zet, een aanvechtbonus, een
+   notitie, een plankje of een partij die door een andere is vervangen.
+   **Ctrl+C** kopieert de geselecteerde zet, als `13C HAT`.
+9. **Tijdoverschrijding.** Als de partij voorbij is, trekt
+   **Partij ▸ Straffen voor tijdoverschrijding…**, of een rechtsklik op een
+   beurt in de Geschiedenis, punten af van een speler die over de tijd ging.
 
 Ga vooruit en terug door de partij met de pijlen aan weerszijden van het
 plankje, door op zetten in de Geschiedenis te klikken, of met Ctrl+B en
@@ -521,8 +537,9 @@ standaardbord. De kolommen zijn de rang (#), de zet, de score (Pt), de rest
 (Pos), de ruwe waarde (Ruw: de score en de eigen waarde van de rest, zonder
 poolcorrectie of positiecorrectie) en de waarde (Wrd). De score, RW en Pos
 tellen op tot Wrd, op een eventuele correctie voor de opening of het
-voor-eindspel na. Het tabblad Sim kan RW, Pos en Ruw ook tonen, maar verbergt
-ze in het begin; ze ontbreken in een partij tegen MAGPIE, die de waarden
+voor-eindspel na. Ruw is verborgen tot je het aanvinkt in **Getoonde
+kolommen** (Instellingen ▸ Zetgeneratie). Het tabblad Sim kan RW, Pos, Ruw en
+Wrd ook tonen, maar verbergt ze in het begin; ze ontbreken in een partij tegen MAGPIE, die de waarden
 verbergt, en in het eindspel, waar de
 eindspelcorrectie hun plaats inneemt. Klik op een kolomkop om erop te
 sorteren, van hoog naar laag; klik er nog eens op om de volgorde om te
@@ -585,7 +602,7 @@ zetten standaard in die volgorde.
 
 **De tabel lezen**
 
-- **W%** en **Wrd** zijn de winkans en de gemiddelde waarde van de zet over
+- **W%** en **SWrd** zijn de winkans en de gemiddelde waarde van de zet over
   zijn rollouts. **Show the ± margins** (Instellingen ▸ Simulatie,
   in het begin uit) zet naast elk de foutmarge, met het
   betrouwbaarheidsniveau dat daar is ingesteld.
@@ -593,8 +610,12 @@ zetten standaard in die volgorde.
   (Instellingen ▸ Simulatie), is de gecombineerde waarde van de zet, als
   percentage.
 - **Sorteer de zetten op** (Instellingen ▸ Simulatie) toont ze in plaats
-  daarvan op winkans of waarde. Klik op een kolomkop om op die kolom te
+  daarvan op winkans of simulatiewaarde. Klik op een kolomkop om op die kolom te
   sorteren.
+- **Wrd** kan op dezelfde manier worden getoond. Dat is de waarde vóór de
+  simulatie, zoals op het tabblad Zetten: wijs er een aan om te zien hoe die is
+  opgebouwd.
+- **Verwijder** (of Delete) haalt de geselecteerde zetten uit de lijst.
 - **#** nummert de zetten in de getoonde volgorde.
 - **Zelfde als 13C OoN, 1 punt minder** in plaats van de resultaten van een zet:
   die andere zet legt dezelfde letters op dezelfde vakjes en houdt dezelfde rest
@@ -642,7 +663,8 @@ zetten standaard in die volgorde.
   Instellingen ▸ Simulatie ▸ Simuleer geselecteerde zetten tot.
 - **Heatmap.** Met een zet geselecteerd toont het bord waar de rollouts ervan
   letters legden. **Beurt** kiest welke beurt na de zet, en **Alleen
-  scrabbles** telt alleen scrabbles. De kleuren staan in Instellingen ▸
+  scrabbles** telt alleen scrabbles. **Percentages** schrijft op elk vakje zijn
+  aandeel. De kleuren staan in Instellingen ▸
   Simulatie.
 - **Openingsboek** (desktop). Voor de eerste zet van een partij toont een
   simulatie vooraf gesimuleerde resultaten als het openingsboek van de

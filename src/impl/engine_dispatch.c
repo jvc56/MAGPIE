@@ -121,6 +121,8 @@ enum {
   MAGPIE_ENGINE_MAX_OPTION_VALUE_LENGTH = 32,
   // An inference lists no more leaves than this.
   MAGPIE_ENGINE_MAX_INFERRED_LEAVES = 50,
+  // How many inferences are kept, besides the last, for sims run again.
+  MAGPIE_ENGINE_KEPT_INFERENCES = 7,
   // Searches with no more tiles in the bag than this are the late game's,
   // which a phone runs without the word map (D3), as wasmentry's
   // searchWordMapSource does.
@@ -240,6 +242,15 @@ typedef struct WordmapBuild {
   char *error;
 } WordmapBuild;
 
+// An inference set aside for a sim of its turn run again, with what it was
+// inferred from (sim_inference_key): NULL when there is none.
+typedef struct EngineKeptInference {
+  char *key;
+  KeptInference inference;
+  // Greater the later it was set aside; 0 when there is none.
+  uint64_t last_used;
+} EngineKeptInference;
+
 struct MagpieEngine {
   char *data_paths;
   // Long commands run on this handle's thread.
@@ -265,11 +276,15 @@ struct MagpieEngine {
   // What the inference in the analysis handle's results was inferred from:
   // the position, and the settings of the inference itself
   // (sim_inference_key), when the last analysis was a sim whose inference
-  // finished; NULL otherwise. A sim of the same position with the same
-  // inference settings, whatever its own, draws from that inference rather
-  // than inferring again. The running sim's, kept once it finishes.
+  // finished, or an explicit one; NULL otherwise. A sim of the same position
+  // with the same inference settings, whatever its own, draws from that
+  // inference rather than inferring again. The running sim's, kept once it
+  // finishes.
   char *sim_inference_key;
   char *running_sim_inference_key;
+  // Earlier inferences, for sims of their turns run again.
+  EngineKeptInference kept_inferences[MAGPIE_ENGINE_KEPT_INFERENCES];
+  uint64_t kept_inference_uses;
   // The running analysis's inference summary as JSON (see
   // write_inference_summary), made the first time an event writes it, and
   // empty when the inference weighed no racks; NULL until then. Summing
@@ -379,6 +394,8 @@ MagpieEngine *magpie_engine_create(const char *data_paths) {
   engine->layouts_changed = false;
   engine->sim_inference_key = NULL;
   engine->running_sim_inference_key = NULL;
+  memset(engine->kept_inferences, 0, sizeof(engine->kept_inferences));
+  engine->kept_inference_uses = 0;
   engine->inference_summary = NULL;
   return engine;
 }
@@ -467,6 +484,11 @@ void magpie_engine_destroy(MagpieEngine *engine) {
   free(engine->pending_analyze);
   free(engine->sim_inference_key);
   free(engine->running_sim_inference_key);
+  for (int kept_idx = 0; kept_idx < MAGPIE_ENGINE_KEPT_INFERENCES; kept_idx++) {
+    free(engine->kept_inferences[kept_idx].key);
+    inference_results_destroy(
+        engine->kept_inferences[kept_idx].inference.results);
+  }
   free(engine->inference_summary);
   string_builder_destroy(engine->queued_events);
   free(engine);
@@ -2887,17 +2909,39 @@ static char *analysis_option_arguments(const JsonValue *request,
   return string_builder_dump_and_destroy(sb, NULL);
 }
 
-// What a sim's inference is inferred from, as text: the lexicon, the game
-// and the turn, the racks, the scores, and the request's settings of the
-// inference itself (in analysis_options' order). The sim's own settings
-// (plies, plays, limits, RLAMC and the rest) are left out, since they don't
-// change its inference.
+// Adds to `sb` what an inference at event `num_events` reads of a game: its
+// lines but for its notes and the events from that one on, so that a note
+// typed, or a move made at the turn, leaves the inference as it was.
+static void add_gcg_before_event(StringBuilder *sb, const char *gcg,
+                                 const int num_events) {
+  StringSplitter *lines = split_string_by_newline(gcg, true);
+  const int num_lines = string_splitter_get_number_of_items(lines);
+  int event_idx = 0;
+  for (int line_idx = 0; line_idx < num_lines; line_idx++) {
+    const char *line = string_splitter_get_item(lines, line_idx);
+    if (has_prefix("#note", line)) {
+      continue;
+    }
+    if (line[0] == '>' && event_idx++ >= num_events) {
+      continue;
+    }
+    string_builder_add_formatted_string(sb, "%s\n", line);
+  }
+  string_splitter_destroy(lines);
+}
+
+// What a sim's inference, or an explicit one, is inferred from, as text: the
+// lexicon, the game up to the turn, the racks, the scores, and the request's
+// settings of the inference itself (in analysis_options' order). The sim's own
+// settings (plies, plays, limits, RLAMC and the rest) are left out, since they
+// don't change its inference.
 static char *sim_inference_key(const JsonValue *request, const char *lexicon,
                                const char *rack) {
   StringBuilder *sb = string_builder_create();
-  string_builder_add_formatted_string(sb, "%s\n%d\n%s\n%s\n", lexicon,
-                                      json_get_int_or(request, "eventIndex", 0),
-                                      rack, string_or_empty(request, "gcg"));
+  const int event_index = json_get_int_or(request, "eventIndex", 0);
+  string_builder_add_formatted_string(sb, "%s\n%d\n%s\n", lexicon, event_index,
+                                      rack);
+  add_gcg_before_event(sb, string_or_empty(request, "gcg"), event_index);
   const JsonValue *opponent_rack = json_object_get(request, "opponentRack");
   if (opponent_rack && !json_is_null(opponent_rack)) {
     string_builder_add_formatted_string(
@@ -2926,44 +2970,86 @@ static char *sim_inference_key(const JsonValue *request, const char *lexicon,
   return string_builder_dump_and_destroy(sb, NULL);
 }
 
-// Before an analysis starts: whether a sim draws from the last sim's
-// inference, which it does when it infers from the same thing. Any other
-// analysis, or a sim that infers from something else, may replace that
-// inference, so it is forgotten.
+// Before an analysis starts: whether a sim draws from an inference made
+// already, which it does when one the engine holds was inferred from the same
+// thing. Any other analysis, or a sim that infers from something else, may
+// replace the analysis handle's inference, so that one is set aside first, in
+// place of the one used longest ago.
 static void reuse_sim_inference_if_same(MagpieEngine *engine, Config *config,
                                         const JsonValue *request,
                                         analysis_kind_t kind,
                                         const char *lexicon, const char *rack) {
-  char *key = kind == ANALYSIS_KIND_SIM &&
-                      json_get_bool_or(request, "inference", engine->inference)
+  const bool sim_infers =
+      kind == ANALYSIS_KIND_SIM &&
+      json_get_bool_or(request, "inference", engine->inference);
+  char *key = sim_infers || kind == ANALYSIS_KIND_INFER
                   ? sim_inference_key(request, lexicon, rack)
                   : NULL;
-  const bool reuse = key && engine->sim_inference_key &&
-                     strings_equal(key, engine->sim_inference_key);
-  config_set_sim_reuse_inference(config, reuse);
+  bool reuse = sim_infers && engine->sim_inference_key &&
+               strings_equal(key, engine->sim_inference_key);
   if (!reuse) {
-    free(engine->sim_inference_key);
-    engine->sim_inference_key = NULL;
+    int oldest_idx = 0;
+    int same_idx = -1;
+    for (int kept_idx = 0; kept_idx < MAGPIE_ENGINE_KEPT_INFERENCES;
+         kept_idx++) {
+      const EngineKeptInference *kept = &engine->kept_inferences[kept_idx];
+      if (sim_infers && kept->key && strings_equal(key, kept->key)) {
+        same_idx = kept_idx;
+      }
+      if (kept->last_used < engine->kept_inferences[oldest_idx].last_used) {
+        oldest_idx = kept_idx;
+      }
+    }
+    reuse = same_idx >= 0;
+    if (reuse || engine->sim_inference_key) {
+      EngineKeptInference *kept =
+          &engine->kept_inferences[reuse ? same_idx : oldest_idx];
+      config_swap_inference(config, &kept->inference);
+      free(kept->key);
+      kept->key = engine->sim_inference_key;
+      kept->last_used = kept->key ? ++engine->kept_inference_uses : 0;
+      engine->sim_inference_key = NULL;
+    }
   }
+  config_set_sim_reuse_inference(config, reuse);
   free(engine->running_sim_inference_key);
   engine->running_sim_inference_key = key;
 }
 
-// Once an analysis finished: the running sim's inference is kept for the
-// next sim when it finished, not interrupted (a sim at a game's first move,
-// or one the opening book answered, inferred nothing).
+// Whether the inference an analysis of `kind` just left in the analysis
+// handle's results is one a sim of the position would make: finished, not
+// interrupted (a sim at a game's first move, or one the opening book answered,
+// inferred nothing). An explicit infer right after a phony comes off guesses a
+// rack from the tiles seen, which a sim doesn't.
+static bool finished_inference_serves_sims(const Config *config,
+                                           analysis_kind_t kind) {
+  const InferenceResults *results = config_get_inference_results(config);
+  if (inference_results_get_interrupted(results)) {
+    return false;
+  }
+  if (kind == ANALYSIS_KIND_SIM) {
+    return !config_get_opening_book_record(config) &&
+           config_get_sim_used_valid_inference(config);
+  }
+  const BeliefSimReport *report = NULL;
+  const char *unavailable = NULL;
+  config_get_belief_report(config, &report, &unavailable);
+  return inference_results_get_valid_for_current_game_state(results) &&
+         (!report || report->status != BELIEF_SIM_STATUS_PHONY_KNOWN);
+}
+
+// Once an analysis of `kind` finished: its inference is kept for the next sim
+// of the position.
 static void keep_finished_sim_inference(MagpieEngine *engine,
                                         const Config *config,
+                                        analysis_kind_t kind,
                                         cmd_exit_code result) {
   char *key = engine->running_sim_inference_key;
   engine->running_sim_inference_key = NULL;
   free(engine->sim_inference_key);
   engine->sim_inference_key = NULL;
   if (key && result == MAGPIE_SUCCESS &&
-      !config_get_opening_book_record(config) &&
-      config_get_sim_used_valid_inference(config) &&
-      !inference_results_get_interrupted(
-          config_get_inference_results(config))) {
+      finished_inference_serves_sims(config, kind)) {
     engine->sim_inference_key = key;
   } else {
     free(key);
@@ -3280,7 +3366,7 @@ static void request_analyze(MagpieEngine *engine, const JsonValue *request,
   const cmd_exit_code started = magpie_run_async(engine->analysis, command);
   free(command);
   if (started != MAGPIE_SUCCESS) {
-    keep_finished_sim_inference(engine, config, started);
+    keep_finished_sim_inference(engine, config, kind, started);
     reply_with_handle_error(engine, reply, id, "The analysis could not start.");
     return;
   }
@@ -3823,9 +3909,9 @@ static char *wordmap_build_run(const WordmapBuild *build) {
   }
   WMP *wmp = NULL;
   if (loaded && error_stack_is_empty(errors) && !message) {
-    wmp = make_wmp_from_kwg_with_progress(kwg, ld, build->threads,
-                                          build->progress);
-    if (!wmp) {
+    wmp = make_wmp_from_kwg_or_error(kwg, ld, build->threads, build->progress,
+                                     errors);
+    if (!wmp && error_stack_is_empty(errors)) {
       message = string_duplicate("The word map build was cancelled.");
     }
   }
@@ -4946,7 +5032,8 @@ char *magpie_engine_poll(MagpieEngine *engine) {
       // The command's thread has finished its work, so this returns at once.
       const cmd_exit_code result = magpie_await(engine->analysis);
       const Config *config = cmd_api_get_config(engine->analysis);
-      keep_finished_sim_inference(engine, config, result);
+      keep_finished_sim_inference(engine, config, engine->analysis_kind,
+                                  result);
       write_snapshot_event(engine, events, "finished", &first_event);
       bool first = false;
       json_write_raw_key(events, "stopped", &first);

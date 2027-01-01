@@ -214,6 +214,7 @@ pub fn Dialogs() -> Element {
                     Dialog::Phony(ref phony) => rsx! { PhonyDialog { phony: (**phony).clone() } },
                     Dialog::CloseTab(id, ref name) => rsx! { CloseTabDialog { id, name: name.clone() } },
                     Dialog::LostTurnCuts { index, cuts } => rsx! { LostTurnCutsDialog { index, cuts } },
+                    Dialog::Overtime => rsx! { crate::overtime::OvertimeDialog {} },
                     Dialog::StopPlaying => rsx! { StopPlayingDialog {} },
                     Dialog::StopFollowing(tab) => rsx! { StopFollowingDialog { tab } },
                     Dialog::AnalyzeFolder(ref choice) => rsx! { AnalyzeFolderDialog { choice: choice.clone() } },
@@ -521,7 +522,7 @@ fn LostTurnCutsDialog(index: usize, cuts: usize) -> Element {
         // i18n: {play} is the move challenged, as "8D QUIZ" (or "the play").
         h2 { {tr!("Delete the moves after {play}?", play)} }
         p {
-            {trn!("The challenger's lost turn is a pass right after {play}, so the move after it is deleted. This can't be undone, except by reopening the saved file.", "The challenger's lost turn is a pass right after {play}, so the {n} moves after it are deleted. This can't be undone, except by reopening the saved file.", cuts, play)}
+            {trn!("The challenger's lost turn is a pass right after {play}, so the move after it is deleted.", "The challenger's lost turn is a pass right after {play}, so the {n} moves after it are deleted.", cuts, play)}
         }
         div { class: "actions",
             button { onclick: move |_| dialog.set(None), {tr!("Cancel")} }

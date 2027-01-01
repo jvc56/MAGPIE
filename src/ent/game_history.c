@@ -543,6 +543,8 @@ void game_history_player_reset(GameHistory *history, int player_index,
                                const char *name, const char *nickname) {
   game_history_player_reset_names(history, player_index, name, nickname);
   game_history_player_reset_last_rack(history, player_index);
+  memset(&history->players[player_index]->rack_to_draw_before_pass_out_game_end,
+         0, sizeof(Rack));
 }
 
 void game_history_switch_names(GameHistory *history) {
@@ -797,6 +799,21 @@ void game_history_truncate_to_played_events(GameHistory *game_history) {
   }
   for (int i = game_history->num_played_events; i < game_history->num_events;
        i++) {
+    const GameEvent *event = &game_history->events[i];
+    if (game_event_is_move_type(event)) {
+      // The rack that the player held after this turn goes with it.
+      GameHistoryPlayer *player =
+          game_history->players[game_event_get_player_index(event)];
+      memset(&player->last_rack, 0, sizeof(Rack));
+      memset(&player->rack_to_draw_before_pass_out_game_end, 0, sizeof(Rack));
+    }
+    if (game_event_get_type(event) == GAME_EVENT_PHONY_TILES_RETURNED) {
+      // So does the rack that the challenger held at the challenge.
+      GameHistoryPlayer *challenger =
+          game_history->players[1 - game_event_get_player_index(event)];
+      memset(&challenger->rack_to_draw_before_pass_out_game_end, 0,
+             sizeof(Rack));
+    }
     game_event_reset(&game_history->events[i]);
   }
   game_history->num_events = game_history->num_played_events;

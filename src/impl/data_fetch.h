@@ -19,6 +19,9 @@
 // as copies of what they point to: Windows cannot make links without
 // privilege, and no loader depends on a file being a link.
 //
+// A download that fails for the connection's or the server's sake is tried once
+// more, from its start.
+//
 // A new edition of a lexicon reaches MAGPIE by a new release, with no new
 // MAGPIE: the manifest's format, the one thing a MAGPIE pins, changes only
 // when older MAGPIEs can't read the data.
@@ -106,8 +109,9 @@ void data_fetch_install_tarball(const char *archive_path,
 // book there is already the manifest's. Each comes from
 // DATA_FETCH_RELEASES_URL/download/<book tag>/<source>. The download is
 // checked, then unpacked and the book checked, before it replaces anything,
-// so a fetch that fails or is cut short leaves what was there. Not retried:
-// run it again. Pushes onto `error_stack` and stops at the first failure.
+// so a fetch that fails or is cut short leaves what was there. A failed
+// download is tried once more. Pushes onto `error_stack` and stops at the first
+// failure.
 // `report` may be NULL.
 void data_fetch_books_from_manifest(const DataFetchManifest *manifest,
                                     const char *name, const char *data_dir,
@@ -171,8 +175,8 @@ void data_fetch_files(const char *base_url, const char *data_dir,
 // `destination` (no larger than memory need be), checks it against
 // `gz_sha256`, and unpacks it to `destination` in one step, checked against
 // `sha256`, creating its folder. `progress` gets the compressed bytes so far
-// (files_done 0) and may cancel. Pushes onto `error_stack` on any failure,
-// leaving nothing behind.
+// (files_done 0), from 0 again on a second try, and may cancel. Pushes onto
+// `error_stack` on any failure, leaving nothing behind.
 void data_fetch_gzipped_file(const char *url, const char *gz_sha256,
                              const char *destination, const char *sha256,
                              data_fetch_files_progress_t progress,

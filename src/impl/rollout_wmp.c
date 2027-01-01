@@ -100,7 +100,7 @@ WMPFilterView *rollout_wmp_create_view(const Game *game,
                                        uint64_t thread_generations) {
   const WMP *wmp = rollout_wmp_get_shared(game);
   const int unseen_blanks = rollout_wmp_count_unseen_blanks(game);
-  if (wmp == NULL ||
+  if (!wmp_filter_views_are_supported() || wmp == NULL ||
       !rollout_wmp_view_pays(game, unseen_blanks, thread_generations) ||
       !rollout_wmp_candidates_are_words(game, candidates)) {
     return NULL;

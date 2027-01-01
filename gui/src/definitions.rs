@@ -1,6 +1,6 @@
 //! Definitions for a lexicon's words, imported from a TSV of
 //! `WORD<tab>definition` lines and kept in the app's folder, one file a
-//! lexicon. Clicking a played tile shows the definitions of the words
+//! lexicon. Clicking a tile, played or of the play selected, shows the definitions of the words
 //! through its square, across and down, when the Game setting
 //! allows it then.
 
@@ -292,7 +292,7 @@ pub struct ShownDefinitions {
 
 impl AppState {
     /// Shows the definitions of the words through a square, when the square
-    /// holds a played tile, the setting allows it now, and the game's
+    /// holds a tile, played or of the play selected, the setting allows it now, and the game's
     /// lexicon has definitions. Whether it showed them.
     pub fn show_definitions(mut self, row: usize, col: usize) -> bool {
         let shown_now = {
@@ -317,7 +317,14 @@ impl AppState {
         else {
             return false;
         };
-        let Some(position) = self.position() else {
+        // With the play selected on the board; a rack tile picked goes down
+        // on its squares instead.
+        let position = if self.held_tiles().is_empty() {
+            crate::components::board::position_with_play(&self)
+        } else {
+            self.position()
+        };
+        let Some(position) = position else {
             return false;
         };
         let words = words_and_squares(&position, row, col);

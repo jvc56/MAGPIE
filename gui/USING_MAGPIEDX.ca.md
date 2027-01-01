@@ -93,7 +93,8 @@ tauler dins la teva finestra.
 nova en una pestanya nova… (Ctrl+Shift+N). Tria el diccionari, el tauler
 (consulta [Disposicions de tauler](#disposicions-de-tauler)), la regla
 d'impugnació, el contrincant (un altre jugador, o MAGPIE) i els noms dels
-jugadors.
+jugadors. Si la partida que es mostra té jugades que no has desat, es queda
+a la seva pestanya i la partida nova s'obre en una altra.
 
 **Un fitxer GCG.** Deixa anar fitxers GCG a qualsevol lloc de la
 finestra, o tria **Partida ▸ Obre un GCG…** (Ctrl+O) i deixa anar els
@@ -176,7 +177,8 @@ surten les pujades més recentment.
 
 **Pestanyes.** Cada partida té la seva pròpia pestanya a la barra
 superior. Ctrl+Tab i Ctrl+Shift+Tab passen d'una a l'altra, i Ctrl+W en
-tanca una, i abans pregunta si la partida té canvis no desats. Les teves
+tanca una, i abans pregunta si la partida té canvis no desats. En un
+navegador, que es reserva aquestes tecles, són Alt+K, Alt+J i Alt+W. Les teves
 pestanyes tornen quan reinicies l'aplicació.
 
 ### Anotar una partida
@@ -223,11 +225,25 @@ d'un full d'anotació, o mentre es juga.
    tauler. La que s'ha quedat es marca amb `*`; la que s'ha retirat per
    impugnació es registra com la jugada i la seva retirada.
 6. **Impugnacions.** Fes clic amb el botó dret a una jugada de
-   l'Historial per donar-li una bonificació per impugnació (o prem
-   Ctrl+Y), o, amb impugnació doble, per registrar el torn perdut de qui
-   ha impugnat.
+   l'Historial per donar-li una bonificació per impugnació, o, amb
+   impugnació doble, per registrar el torn perdut de qui ha impugnat.
+   Ctrl+Y fa una cosa o l'altra per a la jugada seleccionada o, si no n'hi
+   ha cap, per a l'última jugada feta. Amb una regla de bonificació, el
+   botó **+5** al costat del faristol afegeix la bonificació a la jugada
+   seleccionada.
 7. **Notes.** Escriu al plafó Notes per afegir una nota a la jugada que
-   es mostra. Les notes es desen al GCG.
+   estàs a punt de confirmar o, si has tornat a un torn anterior, a la
+   jugada que s'hi va fer. Escriu `$3` i prem Tab per escriure-hi la 3a
+   jugada de la llista (també amb els seus punts, si actives Punts amb $3 a les
+   notes a Configuració ▸ Aparença). **Ctrl+;** va a les
+   notes, i Ctrl+Enter hi confirma la jugada. Les notes es desen al GCG.
+8. **Desfer i copiar.** **Ctrl+Z** desfà l'últim canvi: una fitxa posada al
+   tauler, una jugada, una bonificació per impugnació, una nota, un
+   faristol o una partida substituïda per una altra. **Ctrl+C** copia la
+   jugada seleccionada, com ara `13C HAT`.
+9. **Excés de temps.** Quan la partida s'ha acabat,
+   **Partida ▸ Penalitzacions per excés de temps…**, o un clic dret sobre un
+   torn de l'Historial, resta punts a qui ha excedit el seu temps.
 
 Mou-te endavant i enrere per la partida amb les fletxes que hi ha a
 banda i banda del faristol, fent clic a les jugades de l'Historial, o amb
@@ -524,8 +540,10 @@ romanent (Rom), el valor del romanent (VRom, amb el seu ajust per les fitxes
 no vistes, si n'hi ha), l'ajust posicional (AjP), la seva valoració bruta
 (Brut: la puntuació i el valor propi del romanent, sense ajust per les fitxes
 no vistes ni AjP) i la seva valoració (Val). La puntuació, VRom i AjP sumen
-Val, excepte qualsevol ajust d'obertura o de prefinal. La pestanya Simulació
-també pot mostrar VRom, AjP i Brut, que amaga al principi; s'ometen en una
+Val, excepte qualsevol ajust d'obertura o de prefinal. Brut queda
+amagada fins que la marques a **Columnes visibles** (Configuració ▸ Generació
+de jugades). La pestanya Simulació també pot mostrar VRom, AjP, Brut i Val,
+que amaga al principi; s'ometen en una
 partida contra MAGPIE, que
 amaga les valoracions, i al final, on l'ajust de final n'ocupa el lloc. Fes
 clic a la capçalera d'una columna per ordenar per aquella columna, de més alt
@@ -590,7 +608,7 @@ la taula llista les jugades en aquest ordre.
 
 **Llegir la taula**
 
-- **%V** i **Val** són la probabilitat de victòria i la valoració mitjana
+- **%V** i **ValS** són la probabilitat de victòria i la valoració mitjana
   de la jugada en les seves partides simulades. **Show the ± margins**
   (Configuració ▸ Simulació, desactivat al principi) posa al costat de cada
   valor el seu marge d'error, amb el nivell de confiança que s'hi defineix.
@@ -598,8 +616,11 @@ la taula llista les jugades en aquest ordre.
   (Configuració ▸ Simulació), és la utilitat combinada de la
   jugada, com a percentatge.
 - **Ordena les jugades per** (Configuració ▸ Simulació) les llista per %
-  de victòria o per valoració. Fer clic a la capçalera d'una columna
+  de victòria o per valoració de la simulació. Fer clic a la capçalera d'una columna
   ordena per aquella columna.
+- **Val** es pot mostrar de la mateixa manera. És la valoració abans de la
+  simulació, com a la pestanya Jugades: assenyala'n una per veure com se suma.
+- **Treu** (o Delete) treu de la llista les jugades seleccionades.
 - **#** numera les jugades en l'ordre mostrat.
 - **Igual que 13C OoN, 1 punt menys**, en lloc dels resultats d'una jugada:
   l'altra jugada posa les mateixes lletres a les mateixes caselles i deixa les
@@ -648,7 +669,8 @@ la taula llista les jugades en aquest ordre.
   Configuració ▸ Simulació ▸ Simula les jugades seleccionades fins a.
 - **Mapa de calor.** Amb una jugada seleccionada, el tauler mostra on posen
   fitxes les seves partides simulades. **Torn** tria quin torn després de la
-  jugada, i **Només scrabbles** compta només els scrabbles. Els colors són a
+  jugada, i **Només scrabbles** compta només els scrabbles. **Percentatges**
+  escriu a cada casella la seva part. Els colors són a
   Configuració ▸ Simulació.
 - **Llibre d'obertures** (escriptori). Per a la primera jugada d'una
   partida, una simulació mostra resultats simulats per endavant quan el
