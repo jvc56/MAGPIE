@@ -661,6 +661,8 @@ typedef struct GroupTotals {
   // several ranked.
   KnownFault lines;
   KnownFault ranked_moves;
+  // Lists of several moves ranked that were checked for better ones left out.
+  int ranked_lists;
   // Positions with a stuck tile, and with one on each side.
   int stuck;
   int stuck_on_both_sides;
@@ -1202,10 +1204,11 @@ static void report_group(RackTest *test, const char *name, int min_full_racks) {
       name, RACK_SIZE, totals->full_racks, totals->full_racks_against_stuck,
       totals->longest_run_against_stuck);
   printf("endgamerack %s: %d lines played out, %d fell short of their value; "
-         "%d moves of several ranked, %d misvalued; %d played moves valued\n",
+         "%d moves of several ranked, %d misvalued, in %d lists with no better "
+         "move left out; %d played moves valued\n",
          name, totals->lines.checked, totals->lines.wrong,
          totals->ranked_moves.checked, totals->ranked_moves.wrong,
-         totals->played_moves);
+         totals->ranked_lists, totals->played_moves);
   printf("endgamerack %s: %d plays the same with a wordmap, %d of them of %d "
          "tiles\n",
          name, totals->compared_plays, totals->compared_whole_racks, RACK_SIZE);
@@ -1540,6 +1543,72 @@ static bool check_whole_line_value(RackTest *test,
                               : NULL);
 }
 
+// Checks that the moves ranked in the solver's results are the best there are
+// from the brute force's root: as many as were asked for or as there are, each
+// of them once, in order, and no better move left out. That each is worth what
+// it is shown with is check_line_value's to check. A player with one tile is
+// left out, as of its plays the solver lists only the best.
+static void check_ranked_list(RackTest *test, const RackTestPosition *position,
+                              KnownFault *fault) {
+  BruteForce *brute = test->brute;
+  const Game *root = brute->games[0];
+  if (count_rack_tiles(root, game_get_player_on_turn_index(root)) == 1) {
+    return;
+  }
+  const int num_ranked = endgame_results_get_num_pvs(test->results);
+  int num_moves = 0;
+  Move *moves = brute_generate(brute, root, &num_moves);
+  if (moves == NULL) {
+    test->totals.unfinished_checks++;
+    return;
+  }
+  const int num_wanted =
+      num_moves < RACK_TEST_RANKED_MOVES ? num_moves : RACK_TEST_RANKED_MOVES;
+  if (num_ranked != num_wanted) {
+    report_failed_position(test, position, "moves ranked", num_wanted,
+                           num_ranked);
+  }
+  const PVLine *last_line =
+      endgame_results_get_multi_pvline(test->results, num_ranked - 1);
+  int num_ranked_above_last = 0;
+  for (int rank = 0; rank < num_ranked; rank++) {
+    const PVLine *line = endgame_results_get_multi_pvline(test->results, rank);
+    num_ranked_above_last += line->score > last_line->score;
+    for (int higher_rank = 0; higher_rank < rank; higher_rank++) {
+      const PVLine *higher_line =
+          endgame_results_get_multi_pvline(test->results, higher_rank);
+      if (higher_line->moves[0].tiny_move == line->moves[0].tiny_move) {
+        report_failed_position(test, position, "rank of a move ranked twice",
+                               higher_rank, rank);
+      }
+      if (higher_line->score < line->score) {
+        report_failed_position(test, position, "least score ranked higher",
+                               line->score, higher_line->score);
+      }
+    }
+  }
+  const Equity above_last = int_to_equity(last_line->score) + 1;
+  int num_above_last = 0;
+  for (int move_idx = 0; move_idx < num_moves && !brute->gave_up; move_idx++) {
+    num_above_last +=
+        brute_move_reaches(brute, 0, &moves[move_idx], above_last);
+  }
+  free(moves);
+  if (brute->gave_up) {
+    test->totals.unfinished_checks++;
+    return;
+  }
+  test->totals.ranked_lists++;
+  if (fault != NULL) {
+    count_known_fault(fault, position, "moves better than the last one ranked",
+                      num_above_last, num_ranked_above_last);
+  } else if (num_above_last != num_ranked_above_last) {
+    report_failed_position(test, position,
+                           "moves better than the last one ranked",
+                           num_above_last, num_ranked_above_last);
+  }
+}
+
 // Solves the position with the solver and checks the value it finds, its best
 // move and its line against the brute force, whose root the position must be.
 static void check_solver(RackTest *test, const Game *game,
@@ -1588,6 +1657,7 @@ static void check_solver(RackTest *test, const Game *game,
   KnownFault *ranking_fault = num_ranked > 1 && SOLVER_CAN_MISVALUE_RANKED_MOVES
                                   ? &test->totals.ranked_moves
                                   : NULL;
+  const int num_misvalued_before = test->totals.ranked_moves.wrong;
   bool shows_best_value = false;
   for (int rank = 0; rank < num_ranked; rank++) {
     const PVLine *ranked_line =
@@ -1617,6 +1687,11 @@ static void check_solver(RackTest *test, const Game *game,
   if (!shows_best_value) {
     report_failed_position(test, position, "ranked moves with the best value",
                            1, 0);
+  }
+  // A move with a wrong value, which is counted, can push a better one out.
+  if (variant == SOLVER_VARIANT_MULTI_PV &&
+      test->totals.ranked_moves.wrong == num_misvalued_before) {
+    check_ranked_list(test, position, ranking_fault);
   }
 }
 
