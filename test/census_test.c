@@ -48,6 +48,8 @@
 enum {
   // The threads that share a claimed build's units.
   CLAIMED_BUILD_THREADS = 3,
+  // The bags that positions are loaded with on boards the CGPs don't fit.
+  NUM_BAG_SIZES = 5,
 };
 
 static CensusLattice *create_lattice_or_die(int num_letters, int rack_size) {
@@ -515,7 +517,6 @@ assert_play_scores_match_movegen(Game *game, const CensusLattice *lattice,
 // position from a static game instead, a different one for each position_idx.
 static void load_position_or_die(Game *game, const char *cgp,
                                  int position_idx) {
-  enum { NUM_BAG_SIZES = 5 };
   static const int bag_sizes[NUM_BAG_SIZES] = {120, 70, 35, 12, 3};
   // NOLINTNEXTLINE(misc-redundant-expression)
   if (BOARD_DIM == DEFAULT_BOARD_DIM || strings_equal(cgp, EMPTY_CGP)) {
