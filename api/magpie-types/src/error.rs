@@ -45,7 +45,7 @@ impl std::error::Error for EngineError {}
 
 /// An engine message without the engine's `(error N) ` codes, which mean
 /// nothing to a player.
-fn user_message(message: &str) -> String {
+pub fn user_message(message: &str) -> String {
     message
         .lines()
         .map(|line| {

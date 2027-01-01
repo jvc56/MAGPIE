@@ -993,7 +993,7 @@ de rand van het bord.
 MAGPIE kan niet spelen op een bord waarop één zet een letter met meer dan 255
 kan vermenigvuldigen, zoals met zes driedubbele woordwaarden in één rij.
 Terwijl je kleurt, meldt de editor welke rijen en kolommen erboven zitten, en
-hij bewaart de bordindeling pas als dat er geen meer zijn. Een bordindeling
+hij bewaart de bordindeling pas als er geen meer zijn. Een bordindeling
 die met een eerdere versie is bewaard, staat met ⚠ in de lijst: haal er
 premievakjes uit en bewaar haar, of verwijder haar.
 

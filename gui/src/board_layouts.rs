@@ -12,6 +12,7 @@ use crate::game_tabs::TabKind;
 use crate::state::{AppState, Dialog};
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
+use magpie_client::types::user_message;
 use magpie_client::types::{BoardLayout, Bonus, LayoutInfo, MAX_LAYOUT_NAME, STANDARD_LAYOUT};
 use magpie_client::Engine;
 
@@ -164,8 +165,9 @@ impl LayoutDraft {
     }
 
     /// Why no game can be played on it, as it is saved.
-    pub fn refusal(&self) -> Option<String> {
-        self.refused.clone().filter(|_| !self.changed())
+    pub fn refusal(&self, letter_rows: bool) -> Option<String> {
+        let refused = self.refused.as_deref().filter(|_| !self.changed())?;
+        Some(refusal(&self.layout, refused, letter_rows))
     }
 
     /// Whether it has changes not saved.
@@ -248,6 +250,12 @@ impl LayoutDraft {
         }
         multiplier_problem(&self.layout, letter_rows).or_else(|| name_problem(&self.layout.name))
     }
+}
+
+/// Why the engine refuses `layout`, in the app's words when its premium squares
+/// are why, else as the engine has it in `problem`.
+pub fn refusal(layout: &BoardLayout, problem: &str, letter_rows: bool) -> String {
+    multiplier_problem(layout, letter_rows).unwrap_or_else(|| user_message(problem))
 }
 
 /// The rows and columns of `layout` along which one play could multiply a tile
@@ -418,7 +426,13 @@ impl AppState {
         let layout = draft.layout;
         // A game against MAGPIE under way is scored by the board it started
         // on, both players having seen it.
-        if self.layout_in_use(&layout.name).1 {
+        // One it can't be played on is only put right.
+        let refused = self
+            .board_layouts
+            .peek()
+            .iter()
+            .any(|info| info.layout.name == layout.name && info.problem.is_some());
+        if !refused && self.layout_in_use(&layout.name).1 {
             self.report(tr!(
                 "You are playing MAGPIE on {name}. Finish the game first, or save the layout under another name.",
                 name = layout.name
@@ -646,17 +660,25 @@ mod tests {
     #[test]
     fn a_refused_layout_says_why_until_it_is_changed() {
         let mut draft = LayoutDraft::open(&LayoutInfo {
-            problem: Some("too much".into()),
+            problem: Some("(error 282) too much\n".into()),
             ..own("mine")
         });
-        assert_eq!(draft.refusal().as_deref(), Some("too much"));
+        assert_eq!(draft.refusal(false).as_deref(), Some("too much"));
         draft.begin_stroke();
         draft.paint(0, 0, Brush::Square(Bonus::Brick), Symmetry::None);
         draft.end_stroke();
-        assert_eq!(draft.refusal(), None);
+        assert_eq!(draft.refusal(false), None);
         draft.undo();
-        assert!(draft.refusal().is_some());
-        assert_eq!(LayoutDraft::open(&own("mine")).refusal(), None);
+        assert!(draft.refusal(false).is_some());
+        assert_eq!(LayoutDraft::open(&own("mine")).refusal(false), None);
+        // For its premium squares, it says so as the editor does.
+        let mut info = own("mine");
+        info.problem = Some("(error 282) too much".into());
+        for col in 0..4 {
+            info.layout.set_bonus(0, col, Bonus::QuadrupleWord);
+        }
+        let refusal = LayoutDraft::open(&info).refusal(true).unwrap();
+        assert!(refusal.ends_with(": A (×260)"), "{refusal}");
     }
 
     #[test]

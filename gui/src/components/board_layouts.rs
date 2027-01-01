@@ -1,7 +1,9 @@
 //! Settings ▸ Board layouts: the boards a game can be played on, down the left, and
 //! the one being edited, painted a square at a time (board_layouts.rs).
 
-use crate::board_layouts::{bonus_label, bonus_name, display_name, Brush, LayoutDraft, Symmetry};
+use crate::board_layouts::{
+    bonus_label, bonus_name, display_name, refusal as refusal_of, Brush, LayoutDraft, Symmetry,
+};
 use crate::state::AppState;
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
@@ -138,7 +140,7 @@ pub fn BoardLayoutsView() -> Element {
     };
     let saved_name = draft.saved_as.clone();
     // What New game on this layout starts on: a layout as it is saved.
-    let refusal = draft.refusal();
+    let refusal = draft.refusal(letter_rows);
     let playable = if changed || refusal.is_some() {
         None
     } else if saved_name.is_none() {
@@ -181,7 +183,7 @@ pub fn BoardLayoutsView() -> Element {
                                         r#type: "button",
                                         class: if open_now { "layout-item chosen" } else { "layout-item" },
                                         "aria-current": open_now,
-                                        title: info.problem.clone().unwrap_or_else(|| {
+                                        title: info.problem.as_deref().map(|problem| refusal_of(&info.layout, problem, letter_rows)).unwrap_or_else(|| {
                                             if info.built_in {
                                                 tr!("The standard board: change it and save it under a name of your own").to_string()
                                             } else {

@@ -420,7 +420,7 @@ impl Engine {
             || layouts.iter().any(|known| known.layout.name == name);
         (!known).then(|| {
             EngineError::Engine(format!(
-                "The game is on the board layout {name}, which isn't here. Make a layout of that name in Board layouts to open it."
+                "The game is on the board layout {name}, which isn't here or can't be played on. Make or change the layout of that name in Board layouts to open it."
             ))
         })
     }
