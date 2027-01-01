@@ -134,9 +134,12 @@ static void test_derived_builders_match_their_pinned_hashes(void) {
     error_stack_print_and_reset(error_stack);
     log_fatal("dawg2wordmap failed");
   }
+#ifndef MAGPIE_BIG
+  // The server knows only the normal build's wordmaps.
   assert_built_file_hash(data_paths, "CSW21_ab", DATA_FILEPATH_TYPE_WORDMAP,
                          PINNED_WMP_SHA256, "WMP", WMP_BUILDER_VERSION,
                          PINNED_WMP_BUILDER_VERSION);
+#endif
 
   char *wmp_path = data_filepaths_get_readable_filename(
       data_paths, "CSW21_ab", DATA_FILEPATH_TYPE_WORDMAP, error_stack);

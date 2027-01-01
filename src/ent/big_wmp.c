@@ -26,80 +26,11 @@ enum {
   // The counts of a BigWMPForLength.
   BIG_WMP_LENGTH_UINT32S = 5,
   BIG_WMP_ENTRY_UINT32S = 3,
-  BIG_WMP_FILTER_WORD_BITS = 64,
-  // The bits of a hash that are scaled to an index, and those of the fraction
-  // below it. A count of up to 2^BIG_WMP_HASH_SHIFT can't overflow the product.
-  BIG_WMP_HASH_SHIFT = 24,
-  BIG_WMP_INDEX_SHIFT = 64 - BIG_WMP_HASH_SHIFT,
-  BIG_WMP_FILTER_BIT_INDEX_BITS = 6,
-  BIG_WMP_FILTER_FIRST_SHIFT =
-      BIG_WMP_INDEX_SHIFT - BIG_WMP_FILTER_BIT_INDEX_BITS,
-  BIG_WMP_FILTER_SECOND_SHIFT =
-      BIG_WMP_FILTER_FIRST_SHIFT - BIG_WMP_FILTER_BIT_INDEX_BITS,
 };
 
 // Entries are read and written as arrays of uint32_t.
 static_assert(sizeof(BigWMPEntry) == BIG_WMP_ENTRY_UINT32S * sizeof(uint32_t),
               "a BigWMPEntry has no padding");
-
-// ----- hashing --------------------------------------------------------------
-
-// big_bit_rack_hash is linear, so its low bits depend on few letters. An index
-// and the bits of a filter word come from its high bits, which depend on all of
-// them: scaling them by the count gives the index in the high part of the
-// product, and a fraction, whose highest bits are the next best mixed, in the
-// low part.
-
-static inline uint64_t big_wmp_scale_hash(uint64_t hash, uint32_t count) {
-  return (hash >> BIG_WMP_HASH_SHIFT) * count;
-}
-
-// An index below `count`.
-static inline uint32_t big_wmp_get_index(uint64_t hash, uint32_t count) {
-  return (uint32_t)(big_wmp_scale_hash(hash, count) >> BIG_WMP_INDEX_SHIFT);
-}
-
-static inline uint32_t big_wmp_get_hash_check(uint64_t hash) {
-  return (uint32_t)(hash ^ (hash >> 32));
-}
-
-static inline uint64_t big_wmp_get_filter_bits(uint64_t scaled_hash) {
-  return (UINT64_C(1) << ((scaled_hash >> BIG_WMP_FILTER_FIRST_SHIFT) &
-                          (BIG_WMP_FILTER_WORD_BITS - 1))) |
-         (UINT64_C(1) << ((scaled_hash >> BIG_WMP_FILTER_SECOND_SHIFT) &
-                          (BIG_WMP_FILTER_WORD_BITS - 1)));
-}
-
-static inline void
-big_wmp_filter_add(uint64_t *filter, uint32_t num_filter_words, uint64_t hash) {
-  const uint64_t scaled_hash = big_wmp_scale_hash(hash, num_filter_words);
-  filter[scaled_hash >> BIG_WMP_INDEX_SHIFT] |=
-      big_wmp_get_filter_bits(scaled_hash);
-}
-
-static inline bool big_wmp_filter_may_contain(const uint64_t *filter,
-                                              uint32_t num_filter_words,
-                                              uint64_t hash) {
-  const uint64_t scaled_hash = big_wmp_scale_hash(hash, num_filter_words);
-  const uint64_t bits = big_wmp_get_filter_bits(scaled_hash);
-  return (filter[scaled_hash >> BIG_WMP_INDEX_SHIFT] & bits) == bits;
-}
-
-// The letters from first_ml for which the filter may contain the hash with one
-// of them added, as a set with a bit for each. Without a branch on each letter,
-// as which of them pass can't be predicted.
-static inline uint64_t big_wmp_filter_get_letters(const BigWMP *big_wmp,
-                                                  const uint64_t *filter,
-                                                  uint32_t num_filter_words,
-                                                  uint64_t hash, int first_ml) {
-  uint64_t letters = 0;
-  for (int ml = first_ml; ml < big_wmp->num_letters; ml++) {
-    letters |= (uint64_t)big_wmp_filter_may_contain(
-                   filter, num_filter_words, hash + big_wmp->letter_hashes[ml])
-               << ml;
-  }
-  return letters;
-}
 
 // ----- building -------------------------------------------------------------
 
@@ -117,11 +48,11 @@ uint64_t big_wmp_get_letters_fingerprint(const LetterDistribution *ld) {
   return hash;
 }
 
-BigWMP *big_wmp_create_empty(const LetterDistribution *ld) {
-  assert(big_bit_rack_is_compatible_with_ld(ld));
+BigWMP *big_wmp_create_empty(int num_letters, uint64_t letters_fingerprint) {
+  assert(num_letters > 0 && num_letters <= BIG_BIT_RACK_MAX_ALPHABET_SIZE);
   BigWMP *big_wmp = calloc_or_die(1, sizeof(BigWMP));
-  big_wmp->num_letters = ld_get_size(ld);
-  big_wmp->letters_fingerprint = big_wmp_get_letters_fingerprint(ld);
+  big_wmp->num_letters = num_letters;
+  big_wmp->letters_fingerprint = letters_fingerprint;
   big_wmp->complete_length = BOARD_DIM;
   for (int ml = 0; ml < BIG_BIT_RACK_MAX_ALPHABET_SIZE; ml++) {
     BigBitRack one_tile = big_bit_rack_create_empty();
@@ -200,17 +131,6 @@ void big_wmp_allocate_length(BigWMPForLength *for_length, int word_length,
     log_fatal("too many words of %d letters for a big wordmap", word_length);
   }
   big_wmp_allocate_arrays(for_length, word_length);
-}
-
-static inline uint32_t big_wmp_get_next_slot(const BigWMPForLength *for_length,
-                                             uint32_t slot_idx) {
-  return slot_idx + 1 == for_length->num_slots ? 0 : slot_idx + 1;
-}
-
-static inline const MachineLetter *
-big_wmp_get_word(const BigWMPForLength *for_length, int word_length,
-                 uint32_t word_idx) {
-  return &for_length->word_letters[(size_t)word_idx * (size_t)word_length];
 }
 
 void big_wmp_add_class(BigWMP *big_wmp, int word_length, uint32_t word_start,
@@ -306,55 +226,6 @@ void big_wmp_add_letter_rows(BigWMP *big_wmp, int word_length) {
 }
 
 // ----- lookups --------------------------------------------------------------
-
-static inline bool big_wmp_may_be_class(const BigWMPForLength *for_length,
-                                        uint64_t hash) {
-  return big_wmp_filter_may_contain(for_length->word_filter,
-                                    for_length->num_word_filter_words, hash);
-}
-
-// Whether a rack with one blank may spell a word, by its hash.
-static inline bool
-big_wmp_may_be_one_blank_class(const BigWMPForLength *for_length,
-                               uint64_t hash) {
-  return big_wmp_filter_may_contain(for_length->one_blank_filter,
-                                    for_length->num_one_blank_filter_words,
-                                    hash);
-}
-
-// Whether the word is made of exactly these tiles, none of them blank.
-static inline bool big_wmp_word_has_tiles(const BigWMP *big_wmp,
-                                          const MachineLetter *word,
-                                          int word_length,
-                                          const BigBitRack *bit_rack) {
-  BigBitRack word_bit_rack = big_wmp->letter_bit_racks[word[0]];
-  for (int letter_idx = 1; letter_idx < word_length; letter_idx++) {
-    big_bit_rack_add_bit_rack(&word_bit_rack,
-                              &big_wmp->letter_bit_racks[word[letter_idx]]);
-  }
-  return big_bit_rack_equals(&word_bit_rack, bit_rack);
-}
-
-// The entry of the class of exactly these tiles, none of them blank, or NULL.
-// Worth calling only for a hash that big_wmp_may_be_class passes.
-static inline const BigWMPEntry *
-big_wmp_get_entry(const BigWMP *big_wmp, const BigWMPForLength *for_length,
-                  int word_length, const BigBitRack *bit_rack, uint64_t hash) {
-  const uint32_t hash_check = big_wmp_get_hash_check(hash);
-  uint32_t slot_idx = big_wmp_get_index(hash, for_length->num_slots);
-  while (for_length->slots[slot_idx].num_words != 0) {
-    const BigWMPEntry *entry = &for_length->slots[slot_idx];
-    if (entry->hash_check == hash_check &&
-        big_wmp_word_has_tiles(
-            big_wmp,
-            big_wmp_get_word(for_length, word_length, entry->word_start),
-            word_length, bit_rack)) {
-      return entry;
-    }
-    slot_idx = big_wmp_get_next_slot(for_length, slot_idx);
-  }
-  return NULL;
-}
 
 static inline int big_wmp_get_lowest_letter(uint64_t letters) {
 #if defined(__has_builtin) && __has_builtin(__builtin_ctzll)
@@ -486,15 +357,6 @@ static void big_wmp_search_letter_rows(BigWMPSearch *search,
       }
     }
   }
-}
-
-static inline const BigWMPForLength *
-big_wmp_get_for_length(const BigWMP *big_wmp, int word_length) {
-  if (word_length < 1 || word_length > BIG_WMP_MAX_WORD_LENGTH ||
-      big_wmp->lengths[word_length].num_words == 0) {
-    return NULL;
-  }
-  return &big_wmp->lengths[word_length];
 }
 
 int big_wmp_find_words(const BigWMP *big_wmp, const BigBitRack *bit_rack,
@@ -794,8 +656,8 @@ static BigWMP *big_wmp_create_from_stream(FILE *stream, uint64_t file_bytes,
                              header[0], BIG_WMP_VERSION, filename));
     return NULL;
   }
-  if (header[1] != (uint32_t)ld_get_size(ld) ||
-      hashes[0] != big_wmp_get_letters_fingerprint(ld)) {
+  if (ld && (header[1] != (uint32_t)ld_get_size(ld) ||
+             hashes[0] != big_wmp_get_letters_fingerprint(ld))) {
     error_stack_push(
         error_stack, ERROR_STATUS_WMP_DIFFERENT_LETTERS,
         get_formatted_string("big wordmap is for another alphabet than letter "
@@ -811,11 +673,12 @@ static BigWMP *big_wmp_create_from_stream(FILE *stream, uint64_t file_bytes,
                              header[3], BOARD_DIM, filename));
     return NULL;
   }
-  bool valid = header[2] == BIG_WMP_MAX_WORD_LENGTH &&
+  bool valid = header[1] > 0 && header[1] <= BIG_BIT_RACK_MAX_ALPHABET_SIZE &&
+               header[2] == BIG_WMP_MAX_WORD_LENGTH &&
                header[3] <= BIG_WMP_MAX_WORD_LENGTH;
   BigWMP *big_wmp = NULL;
   if (valid) {
-    big_wmp = big_wmp_create_empty(ld);
+    big_wmp = big_wmp_create_empty((int)header[1], hashes[0]);
     big_wmp->complete_length = (int)header[3];
     big_wmp->kwg_hash = hashes[1];
     uint64_t bytes_left =
@@ -831,9 +694,9 @@ static BigWMP *big_wmp_create_from_stream(FILE *stream, uint64_t file_bytes,
   }
   if (!valid) {
     big_wmp_destroy(big_wmp);
-    error_stack_push(
-        error_stack, ERROR_STATUS_RW_READ_ERROR,
-        get_formatted_string("big wordmap truncated or corrupt: %s", filename));
+    error_stack_push(error_stack, ERROR_STATUS_RW_READ_ERROR,
+                     get_formatted_string(
+                         "big wordmap incomplete or corrupt: %s", filename));
     return NULL;
   }
   return big_wmp;

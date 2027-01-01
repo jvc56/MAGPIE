@@ -6,11 +6,12 @@ MinGW-w64 cross compiler (llvm-mingw in CI) and the warning flags of the dev
 build, -Werror included. Every file must compile: there are no exceptions.
 
 Usage:
-  python3 check_windows_compile.py [--cc CC]...
+  python3 check_windows_compile.py [--big] [--cc CC]...
 
 --cc may be given more than once (CI passes the x86_64 and aarch64
 compilers); a file counts as compiling only if it compiles with every one.
-The default is x86_64-w64-mingw32-clang.
+The default is x86_64-w64-mingw32-clang. --big compiles the files as a big
+build (BIG=1) does.
 """
 
 import concurrent.futures
@@ -49,6 +50,8 @@ def compile_file(compiler, path):
 
 def main():
     args = sys.argv[1:]
+    if "--big" in args:
+        CFLAGS.append("-DMAGPIE_BIG")
     compilers = [args[idx + 1] for idx, arg in enumerate(args)
                  if arg == "--cc" and idx + 1 < len(args)] or [DEFAULT_CC]
     files = source_files()

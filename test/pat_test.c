@@ -11,6 +11,7 @@
 #include "../src/def/pat_defs.h"
 #include "../src/def/players_data_defs.h"
 #include "../src/def/rack_defs.h"
+#include "../src/def/wmp_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/board.h"
 #include "../src/ent/bonus_square.h"
@@ -3165,7 +3166,8 @@ static int pat_wmp_table_parity_run(const char *lexicon, bool defense_weights) {
 // pat_wmp_table_parity_run for a lexicon whose wordmap is in the data
 // directory. CI runs this as patwmp.
 static void pat_wmp_table_parity_lexicon(const char *lexicon) {
-  char *wmp_path = get_formatted_string("./data/lexica/%s.wmp", lexicon);
+  char *wmp_path =
+      get_formatted_string("./data/lexica/%s" WORDMAP_EXTENSION, lexicon);
   const bool have_wmp = cfile_access(wmp_path, CFILE_ACCESS_READ);
   free(wmp_path);
   if (!have_wmp) {

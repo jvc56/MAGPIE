@@ -367,6 +367,11 @@ typedef enum {
   ERROR_STATUS_WMP_TOO_MANY_LETTERS,
   // A big wordmap's words are of other letters than the letter distribution's.
   ERROR_STATUS_WMP_DIFFERENT_LETTERS,
+  // A big wordmap was made from another word graph than the lexicon's.
+  ERROR_STATUS_WMP_OTHER_LEXICON,
+  // contribute was asked for in a big build, whose results are not known to be
+  // the ones that the server compares them with.
+  ERROR_STATUS_CONTRIBUTE_BIG_BUILD,
 } error_code_t;
 
 typedef enum {

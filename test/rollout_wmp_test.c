@@ -38,6 +38,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Left out of a big build: see big_left_out_tests.c.
+#ifndef MAGPIE_BIG
+
 enum {
   // More plays than any position has.
   ROLLOUT_WMP_TEST_MAX_PLAYS = 200000,
@@ -690,3 +693,5 @@ void test_rollout_wmp(void) {
   test_short_sims_have_no_view();
   test_sims_match();
 }
+
+#endif // MAGPIE_BIG

@@ -13,6 +13,11 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+// Left out of a big build: see big_wmp_filter_view.c.
+#ifndef MAGPIE_BIG
+
+bool wmp_filter_views_are_supported(void) { return true; }
+
 struct WMPFilterView {
   // A copy of the wordmap's struct with another view_id, whose word filters,
   // and blank filters if owns_blank_filters, are the view's. Everything else it
@@ -120,3 +125,5 @@ void wmp_filter_view_destroy(WMPFilterView *view) {
 const WMP *wmp_filter_view_get_wmp(const WMPFilterView *view) {
   return &view->wmp;
 }
+
+#endif // MAGPIE_BIG
