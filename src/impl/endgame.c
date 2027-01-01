@@ -5796,14 +5796,13 @@ void iterative_deepening(EndgameCtxWorker *worker, int plies) {
   // value hasn't changed — result is stable and we can bank the remaining time.
   // INT32_MIN is the sentinel meaning "not yet crossed the soft limit".
   int32_t soft_limit_pv_value = INT32_MIN;
-  // Single-thread multi-PV/per-root reporting already gives every root move a
-  // private aspiration window in abdada_negamax.  Top-1 searches use PVS at
-  // the root, so a narrow window around the preceding IDS value can prune the
-  // whole tree without sacrificing an exact result (failures are widened and
-  // re-searched below).
-  const bool use_aspiration = worker->solver->threads > 1 ||
-                              (worker->solver->num_top_moves == 1 &&
-                               !solver_needs_exact_root_values(worker->solver));
+  // A narrow window around the preceding IDS value can prune the whole tree
+  // without sacrificing the best move's exact value (failures are widened and
+  // re-searched below). A root move worse than the window gets only a bound,
+  // so solves that need other root moves' values can't use it, whatever their
+  // thread count. Those give every root move a private aspiration window in
+  // abdada_negamax instead.
+  const bool use_aspiration = !solver_needs_exact_root_values(worker->solver);
 
   if (worker->solver->first_win_optim) {
     // search a very small window centered around 0; we're just trying to find
