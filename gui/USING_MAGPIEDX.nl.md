@@ -228,7 +228,8 @@ wedstrijdblad of terwijl de partij gespeeld wordt.
 7. **Notities.** Typ in het paneel Notities om een notitie te koppelen aan
    de zet die je gaat leggen of, als je terug bent bij een eerdere beurt,
    aan de zet die daar is gedaan. Typ `$3` en druk op Tab om de 3e zet van
-   de lijst in te voegen, met de punten. **Ctrl+;** gaat naar de
+   de lijst in te voegen (ook met de punten, als je Punten bij $3 in
+   notities aanzet in Instellingen ▸ Uiterlijk). **Ctrl+;** gaat naar de
    notities, en Ctrl+Enter legt daar de zet. Notities worden in het GCG-bestand bewaard.
 8. **Ongedaan maken en kopiëren.** **Ctrl+Z** maakt de laatste wijziging
    ongedaan: een letter op het bord, een zet, een aanvechtbonus, een

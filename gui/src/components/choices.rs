@@ -245,9 +245,10 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     // none (a dominated one, or the move played below the ranking) can't be
     // asked for.
     {
-        let hide_scores = playing
-            && matches!(tab, EngineTab::Moves | EngineTab::Sim)
-            && settings.magpie_hide_scores;
+        let hide_scores = !settings.note_play_scores
+            || playing
+                && matches!(tab, EngineTab::Moves | EngineTab::Sim)
+                && settings.magpie_hide_scores;
         let numbered = matches!(tab, EngineTab::Moves | EngineTab::Sim) && !solved;
         let plays = order
             .iter()

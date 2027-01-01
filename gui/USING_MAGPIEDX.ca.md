@@ -232,7 +232,8 @@ d'un full d'anotació, o mentre es juga.
 7. **Notes.** Escriu al plafó Notes per afegir una nota a la jugada que
    estàs a punt de confirmar o, si has tornat a un torn anterior, a la
    jugada que s'hi va fer. Escriu `$3` i prem Tab per escriure-hi la 3a
-   jugada de la llista, amb els seus punts. **Ctrl+;** va a les
+   jugada de la llista (també amb els seus punts, si actives Punts amb $3 a les
+   notes a Configuració ▸ Aparença). **Ctrl+;** va a les
    notes, i Ctrl+Enter hi confirma la jugada. Les notes es desen al GCG.
 8. **Desfer i copiar.** **Ctrl+Z** desfà l'últim canvi: una fitxa posada al
    tauler, una jugada, una bonificació per impugnació, una nota, un

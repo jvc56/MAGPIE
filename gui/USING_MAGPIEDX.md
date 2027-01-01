@@ -200,8 +200,9 @@ afterwards or as the game is played.
    selected, for the last play made.
 7. **Notes.** Type in the Notes panel to attach a note to the move you are
    about to commit, or, back at an earlier turn, to the move made there.
-   Type `$3` and press Tab to write the 3rd play in the list, with its
-   score. **Ctrl+;** goes to the notes, and Ctrl+Enter there commits the
+   Type `$3` and press Tab to write the 3rd play in the list (with its
+   score too, if you turn on Scores with $3 in notes in Settings ▸
+   Appearance). **Ctrl+;** goes to the notes, and Ctrl+Enter there commits the
    play. Notes are saved in the GCG.
 8. **Undo and copy.** **Ctrl+Z** takes back the last change: a tile put on
    the board, a move, a challenge bonus, a note, a rack, or a game replaced

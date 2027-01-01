@@ -15,7 +15,8 @@ use magpie_client::types::{display_move_text, GameAction};
 /// How long typing pauses before the note is saved, in milliseconds.
 const SAVE_PAUSE_MS: u64 = 700;
 
-/// The plays of the list on screen, each as a note writes it, `13C HAT 24`,
+/// The plays of the list on screen, each as a note writes it, `13C HAT` (and
+/// its score, when Settings ▸ Appearance ▸ Scores with $3 in notes is on),
 /// by the number the list gives it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ListedPlays {
@@ -270,8 +271,9 @@ pub fn NoteBox() -> Element {
                 // Kept while the note is typed, though each save changes
                 // the record: anew for another move or game. A key counts
                 // only on a list's items, so the box is the one item of a
-                // list keyed by the move and the game.
-                for box_key in std::iter::once(format!("{index}-{}-{player}", events.len())) {
+                // list keyed by the move and the game: by the play, whichever of
+                // its turn's events has the note, as clearing it changes that.
+                for box_key in std::iter::once(format!("{play}-{}-{player}", events.len())) {
                     NoteText {
                         key: "{box_key}",
                         index,

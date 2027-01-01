@@ -5,7 +5,8 @@
 use contract_tests::{self as suite, Platform, GAME};
 use futures::executor::block_on;
 use magpie_client::types::{
-    AnalysisEvent, AnalysisRequest, BookDownload, EngineError, GenOpts, PoolShift, SimParams,
+    AnalysisEvent, AnalysisRequest, BookDownload, EngineError, GameAction, GenOpts, PoolShift,
+    SimParams,
 };
 use magpie_client::{desktop_config, Engine};
 use std::sync::OnceLock;
@@ -775,4 +776,36 @@ fn overtime_penalties_come_off_a_finished_game() {
     let last = &events[events.len() - 2..];
     assert!(last.iter().all(|event| event.description == "(time)"));
     assert_eq!((last[0].total, last[1].total), (358, total - 30));
+}
+
+/// A note goes on the event asked for, also when that is a play with a
+/// challenge bonus or one taken back, whose next event goes with it.
+#[test]
+fn a_note_goes_on_a_play_that_was_challenged() {
+    let engine = engine();
+    for (follow, next) in [
+        (">alice:  (challenge) +5 71", ">bob: DEIOSTU 9C DUO +20 20"),
+        (
+            ">alice: AEINRST -- -66 0",
+            ">bob: DEIOSTU 8D OUTSIDE +70 70",
+        ),
+    ] {
+        let gcg = format!("{GAME}#note $1\n{follow}\n{next}\n");
+        let record = block_on(engine.import_gcg(&gcg, "CSW21", None)).unwrap();
+        assert_eq!(record.note(0).trim(), "$1", "{gcg}");
+        let noted = |record, at, note: &str| {
+            let note = GameAction::Note {
+                at,
+                note: note.into(),
+            };
+            block_on(engine.apply(record, &note)).unwrap().record
+        };
+        let record = noted(&record, 1, "8D RETAINS");
+        assert_eq!(record.note(0).trim(), "8D RETAINS", "{}", record.gcg);
+        assert_eq!(record.note(1).trim(), "", "{}", record.gcg);
+        let record = noted(&record, 2, "next");
+        assert_eq!(record.note(0).trim(), "8D RETAINS", "{}", record.gcg);
+        assert_eq!(record.note(1).trim(), "next", "{}", record.gcg);
+        assert_eq!(record.event_count(), 3);
+    }
 }

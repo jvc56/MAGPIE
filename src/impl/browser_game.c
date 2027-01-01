@@ -794,11 +794,20 @@ char *browser_game_context_action(
     if ((action == BROWSER_GAME_COMMIT || action == BROWSER_GAME_NOTE) &&
         error_stack_is_empty(error_stack) &&
         (action == BROWSER_GAME_NOTE || *note)) {
-      if (game_history_get_num_played_events(config_get_game_history(config)) >
-          0) {
+      // A commit's note goes on the move just made, and any other on the event
+      // asked for. Going to a play also plays its challenge bonus or its
+      // withdrawal, so the most recent event isn't always that one.
+      const int note_event_index = action == BROWSER_GAME_NOTE
+                                       ? event_index - 1
+                                       : game_history_get_num_played_events(
+                                             config_get_game_history(config)) -
+                                             1;
+      if (note_event_index >= 0) {
         char *normalized_note = normalize_note(note);
-        game_history_set_note_for_most_recent_event(
-            config_get_game_history(config), normalized_note);
+        game_event_set_note(
+            game_history_get_event(config_get_game_history(config),
+                                   note_event_index),
+            normalized_note);
         // Accept a note only if the exported record remains importable. Keep
         // validation isolated from the live configuration and history cursor.
         StringBuilder *record = string_builder_create();
@@ -815,11 +824,10 @@ char *browser_game_context_action(
           const int count = game_history_get_num_events(original);
           char *expected = string_duplicate(normalized_note);
           trim_whitespace(expected);
-          const int target = game_history_get_num_played_events(original) - 1;
           const char *roundtrip_note =
-              target < game_history_get_num_events(roundtrip)
+              note_event_index < game_history_get_num_events(roundtrip)
                   ? game_event_get_note(
-                        game_history_get_event(roundtrip, target))
+                        game_history_get_event(roundtrip, note_event_index))
                   : NULL;
           char *actual = string_duplicate(roundtrip_note ? roundtrip_note : "");
           trim_whitespace(actual);

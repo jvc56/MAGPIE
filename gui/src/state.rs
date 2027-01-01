@@ -848,6 +848,8 @@ pub struct Settings {
     /// Review (D18): hide the moves after the turn shown, analyze a turn on
     /// going to it, and Analyze game's time per sim.
     pub hide_spoilers: bool,
+    /// Whether a play written in a note by its number, `$3`, has its score.
+    pub note_play_scores: bool,
     pub auto_analyze: crate::review::AutoAnalyze,
     pub review_seconds: u64,
     /// Analyze game's other settings (Settings ▸ Analysis): whose moves
@@ -1790,6 +1792,7 @@ impl Default for Settings {
             magpie_belief: AutoSwitch::Auto,
             magpie_book: AutoSwitch::Auto,
             hide_spoilers: false,
+            note_play_scores: false,
             auto_analyze: crate::review::AutoAnalyze::Off,
             review_seconds: 15,
             analysis_player: None,

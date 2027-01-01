@@ -234,7 +234,8 @@ Wertungsbogen oder während die Partie gespielt wird.
 7. **Notizen.** Tippe im Bereich Notizen, um dem Zug, den du gleich
    übernimmst, eine Notiz anzuhängen oder, wenn du zu einer früheren Stellung
    zurückgegangen bist, dem dort gemachten Zug. Tippe `$3` und drücke Tab,
-   um den 3. Zug der Liste mit seinen Punkten einzufügen. **Ctrl+;** führt zu
+   um den 3. Zug der Liste einzufügen (auch mit seinen Punkten, wenn du unter
+   Einstellungen ▸ Erscheinungsbild „Punkte bei $3 in Notizen“ einschaltest). **Ctrl+;** führt zu
    den Notizen, und Ctrl+Enter übernimmt dort den Zug. Notizen werden in der
    GCG-Datei gespeichert.
 8. **Rückgängig machen und kopieren.** **Ctrl+Z** macht die letzte Änderung

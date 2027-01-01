@@ -1639,6 +1639,13 @@ fn appearance_settings(state: AppState, current: &Settings) -> Element {
                 settings.write().layout = layout;
             },
         }
+        CheckSetting {
+            // i18n: $3 is typed as it is, in a note.
+            label: tr!("Scores with $3 in notes"),
+            title: tr!("When $3 and Tab write the 3rd play in the list in a note, write its score too: 13C HAT 24"),
+            checked: current.note_play_scores,
+            onchange: move |checked| settings.write().note_play_scores = checked,
+        }
         button {
             class: "grid-button",
             r#type: "button",
