@@ -819,5 +819,6 @@ jobs:
           needs.unit-tests-dev.result != 'success' ||
           needs.unit-tests-super.result != 'success' ||
           needs.unit-tests-rack8.result != 'success' ||
+          needs.unit-tests-big.result != 'success' ||
           needs.wasm-tests.result != 'success'
         run: exit 1
