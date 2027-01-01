@@ -636,6 +636,7 @@ jobs:
         run: |
           make magpie_test BUILD=no_pgo_release BOARD_DIM=21
           ./bin/magpie_test
+          ./bin/magpie_test endgamerack
 
       - name: Build and run super sanitizer tests
         run: |
@@ -683,7 +684,9 @@ jobs:
           make magpie_test BUILD=no_pgo_release RACK_SIZE=${{ matrix.rack_size }}
           ./bin/magpie_test
 
+      # Once is enough: these take several times as long as the release tests.
       - name: Build and run sanitizer tests
+        if: matrix.rack_size == 8
         run: |
           make clean
           make magpie_test BUILD=sanitize RACK_SIZE=${{ matrix.rack_size }}

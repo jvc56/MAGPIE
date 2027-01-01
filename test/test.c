@@ -442,6 +442,8 @@ void run_test(const char *subtest) {
   log_fatal("unrecognized test: %s\n", subtest);
 }
 
+// endgamerack is left out, as its brute force takes minutes with sanitizers. CI
+// names it for the 21x21 release tests alone.
 void run_all_super(void) {
   test_bit_rack();
   test_big_wmp();
