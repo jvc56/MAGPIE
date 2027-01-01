@@ -359,6 +359,9 @@ typedef enum {
   // A game record's rack with unknown tiles ('_') lacks letters its move
   // uses, more of them than it has unknown tiles.
   ERROR_STATUS_GCG_PARSE_UNKNOWN_TILES_EXCEEDED,
+  // A board layout's premium squares could multiply a tile by more than move
+  // generation holds.
+  ERROR_STATUS_BOARD_LAYOUT_MULTIPLIER_TOO_LARGE,
 } error_code_t;
 
 typedef enum {

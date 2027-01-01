@@ -38,6 +38,18 @@ static char *layout_text(const char *start, char start_square) {
   return string_builder_dump_and_destroy(sb, NULL);
 }
 
+static char *get_board_of(char square) {
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_string(sb, "7, 7");
+  for (int row = 0; row < BOARD_DIM; row++) {
+    string_builder_add_char(sb, '\n');
+    for (int col = 0; col < BOARD_DIM; col++) {
+      string_builder_add_char(sb, square);
+    }
+  }
+  return string_builder_dump_and_destroy(sb, NULL);
+}
+
 static char *save_request(const char *name, const char *text) {
   StringBuilder *sb = string_builder_create();
   string_builder_add_string(sb, "{\"id\":1,\"type\":\"saveLayout\",\"name\":");
@@ -135,6 +147,10 @@ void test_board_layout_files(void) {
   assert_save(engine, "mine.txt", no_bonus, "letters, digits");
   assert_save(engine, "", no_bonus, "letters, digits");
   assert_save(engine, "mine", "7, 7\nshort", "\"error\":");
+  char *quadruple_words = get_board_of('~');
+  assert_save(engine, "mine", quadruple_words,
+              "rows 1-15 (16388), columns A-O (16388)");
+  free(quadruple_words);
   char *bricked_start = layout_text("7, 6", '#');
   assert_save(engine, "mine", bricked_start, "start square");
   assert_reply(engine, on_mine, "\"score\":14", true);

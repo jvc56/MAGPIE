@@ -120,9 +120,9 @@
 #include "table_bench_test.h"
 #include "task_watch_test.h"
 #include "threats_test.h"
+#include "tile_multiplier_test.h"
 #include "transposition_table_test.h"
 #include "validated_move_test.h"
-#include "wide_multiplier_test.h"
 #include "win_pct_test.h"
 #include "wmp_maker_test.h"
 #include "wmp_move_gen_test.h"
@@ -179,7 +179,7 @@ static TestEntry test_table[] = {
     {"pegadjust", test_peg_adjust},
     {"poolshift", test_pool_shift},
     {"layoutfiles", test_board_layout_files},
-    {"widemultiplier", test_wide_multiplier},
+    {"tilemultiplier", test_tile_multiplier},
     {"poolleavesequiv", test_pool_leaves_equivalence},
     {"gameplay", test_gameplay},
     {"stats", test_stats},
@@ -424,7 +424,7 @@ void run_test(const char *subtest) {
 void run_all_super(void) {
   test_bit_rack();
   test_board_layout_super();
-  test_wide_multiplier();
+  test_tile_multiplier();
   test_pat_rollout_default_classes();
   test_browser_game();
 }

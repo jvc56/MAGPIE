@@ -10,6 +10,7 @@
 #include "../def/game_history_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../def/move_defs.h"
+#include "../def/multiplier_defs.h"
 #include "../def/rack_defs.h"
 #include "../ent/anchor.h"
 #include "../ent/bit_rack.h"
@@ -249,9 +250,7 @@ typedef struct MoveGen {
   UnrestrictedMultiplier unrestricted_multipliers[WORD_ALIGNING_RACK_SIZE];
   uint16_t descending_effective_letter_multipliers[WORD_ALIGNING_RACK_SIZE];
   uint8_t num_unrestricted_multipliers;
-  // The word multiplier that the effective multipliers were made with. Like
-  // them, it can pass 255: four quadruple words in one play multiply to 256.
-  uint16_t last_word_multiplier;
+  tile_multiplier_t last_word_multiplier;
 
   // Rightward exploration can reorder the effective array. The append-only
   // backup entries need only their count restored, so they need no copy.
