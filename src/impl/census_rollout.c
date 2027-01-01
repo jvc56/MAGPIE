@@ -47,9 +47,9 @@ enum {
   // the bests with them.
   CENSUS_ROLLOUT_ENTRY_CHUNK = 8,
   CENSUS_ROLLOUT_GATHER_ENTRIES = 1024,
-  // The radix sort of a table's entries by rank: two digits.
-  CENSUS_ROLLOUT_RADIX_BITS = 12,
-  CENSUS_ROLLOUT_RADIX_SIZE = 1 << CENSUS_ROLLOUT_RADIX_BITS,
+  // The radix sort of a table's entries by rank: two digits of at least this
+  // many bits, which are enough for the ranks of racks of 7 English tiles.
+  CENSUS_ROLLOUT_MIN_RADIX_BITS = 12,
 };
 
 // An anchor or lane with no play: below every equity a move has.
@@ -540,27 +540,39 @@ static void census_rollout_table_find(const CensusRolloutTable *table,
   *last = *first + present * (run >> CENSUS_ROLLOUT_RUN_COUNT_SHIFT);
 }
 
+// The bits of a digit when two of them must hold every rank of the lattice.
+static int census_rollout_get_radix_bits(const CensusLattice *lattice) {
+  const uint64_t size = census_lattice_get_size(lattice);
+  int radix_bits = CENSUS_ROLLOUT_MIN_RADIX_BITS;
+  while ((UINT64_C(1) << (2 * radix_bits)) < size) {
+    radix_bits++;
+  }
+  return radix_bits;
+}
+
 // One digit of an LSD radix sort of the entries by rank, from one set of
-// arrays into the other.
+// arrays into the other. `starts` has room for a count of each digit.
 static void census_rollout_radix_pass(uint32_t number_of_entries, int shift,
+                                      int radix_bits, uint32_t *starts,
                                       const uint32_t *from_ranks,
                                       const uint16_t *from_units,
                                       const Equity *from_scores,
                                       uint32_t *to_ranks, uint16_t *to_units,
                                       Equity *to_scores) {
-  uint32_t starts[CENSUS_ROLLOUT_RADIX_SIZE] = {0};
+  const uint32_t radix_size = UINT32_C(1) << radix_bits;
+  memset(starts, 0, sizeof(uint32_t) * radix_size);
   for (uint32_t entry = 0; entry < number_of_entries; entry++) {
-    starts[(from_ranks[entry] >> shift) & (CENSUS_ROLLOUT_RADIX_SIZE - 1)]++;
+    starts[(from_ranks[entry] >> shift) & (radix_size - 1)]++;
   }
   uint32_t total = 0;
-  for (int digit = 0; digit < CENSUS_ROLLOUT_RADIX_SIZE; digit++) {
+  for (uint32_t digit = 0; digit < radix_size; digit++) {
     const uint32_t count = starts[digit];
     starts[digit] = total;
     total += count;
   }
   for (uint32_t entry = 0; entry < number_of_entries; entry++) {
-    const uint32_t position = starts[(from_ranks[entry] >> shift) &
-                                     (CENSUS_ROLLOUT_RADIX_SIZE - 1)]++;
+    const uint32_t position =
+        starts[(from_ranks[entry] >> shift) & (radix_size - 1)]++;
     to_ranks[position] = from_ranks[entry];
     to_units[position] = from_units[entry];
     to_scores[position] = from_scores[entry];
@@ -581,12 +593,15 @@ static void census_rollout_table_compact(CensusRolloutTable *table,
       malloc_or_die(sizeof(uint16_t) * (number_of_entries + 1));
   Equity *sorted_scores =
       malloc_or_die(sizeof(Equity) * (number_of_entries + 1));
-  census_rollout_radix_pass(number_of_entries, 0, ranks, table->units,
-                            table->scores, sorted_ranks, sorted_units,
-                            sorted_scores);
-  census_rollout_radix_pass(number_of_entries, CENSUS_ROLLOUT_RADIX_BITS,
+  const int radix_bits = census_rollout_get_radix_bits(lattice);
+  uint32_t *starts = malloc_or_die(sizeof(uint32_t) << radix_bits);
+  census_rollout_radix_pass(number_of_entries, 0, radix_bits, starts, ranks,
+                            table->units, table->scores, sorted_ranks,
+                            sorted_units, sorted_scores);
+  census_rollout_radix_pass(number_of_entries, radix_bits, radix_bits, starts,
                             sorted_ranks, sorted_units, sorted_scores, ranks,
                             table->units, table->scores);
+  free(starts);
   free(sorted_scores);
   free(sorted_units);
   free(sorted_ranks);
