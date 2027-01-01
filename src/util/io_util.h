@@ -363,6 +363,10 @@ typedef enum {
   // that a small move can't hold the plays of.
   ERROR_STATUS_ENDGAME_RACK_TOO_LARGE,
   ERROR_STATUS_PEG_RACK_SIZE_UNSUPPORTED,
+  // A letter distribution has more letters than a big wordmap can tell apart.
+  ERROR_STATUS_WMP_TOO_MANY_LETTERS,
+  // A big wordmap's words are of other letters than the letter distribution's.
+  ERROR_STATUS_WMP_DIFFERENT_LETTERS,
 } error_code_t;
 
 typedef enum {

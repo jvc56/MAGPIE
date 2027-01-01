@@ -17,6 +17,7 @@
 #include "benchmark_endgame_test.h"
 #include "benchmark_peg_test.h"
 #include "best_small_test.h"
+#include "big_wmp_test.h"
 #include "bingo_odds_test.h"
 #include "bit_rack_test.h"
 #include "board_layout_default_test.h"
@@ -240,6 +241,7 @@ static TestEntry test_table[] = {
     {"builderhash", test_builder_hash},
     {"cd", test_create_data},
     {"wmp", test_wmp},
+    {"bigwmp", test_big_wmp},
     {"wmpmaker", test_wmp_maker},
     {"wmg", test_wmp_move_gen},
     {"winpct", test_win_pct},
@@ -418,6 +420,10 @@ void run_test(const char *subtest) {
     pool_leaves_equivalence_run_spec(subtest + strlen("poolleavesequiv:"));
     return;
   }
+  if (has_prefix("bigwmpbench:", subtest)) {
+    test_big_wmp_bench(subtest + strlen("bigwmpbench:"));
+    return;
+  }
   if (has_prefix("egspeedbench:", subtest)) {
     endgame_speed_bench_run_spec(subtest + strlen("egspeedbench:"));
     return;
@@ -427,6 +433,7 @@ void run_test(const char *subtest) {
 
 void run_all_super(void) {
   test_bit_rack();
+  test_big_wmp();
   test_board_layout_super();
   test_pat_rollout_default_classes();
   test_browser_game();
