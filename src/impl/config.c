@@ -1355,7 +1355,7 @@ char *str_api_fatal(Config *config,
 // temperatures. An earlier build ignores all five and would play such a player
 // as a plain static or simulating one, so a job that states any of them needs
 // this build. A weighted inference reports each leave's `share`.
-#define MAGPIE_VERSION "0.3.4"
+#define MAGPIE_VERSION "0.3.5"
 
 const char *config_get_magpie_version(void) { return MAGPIE_VERSION; }
 
