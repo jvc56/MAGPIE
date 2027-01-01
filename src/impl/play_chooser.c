@@ -1199,8 +1199,7 @@ static bool play_chooser_bag_suits_peg(const Game *game) {
   const int bag_letters = peg_compute_bag_size(game);
   // cppcheck-suppress knownConditionTrueFalse
   return peg_supports_rack_size() && peg_supports_variant(game) &&
-         bag_letters >= PEG_MIN_BAG &&
-         bag_letters <= PEG_MAX_BAG;
+         bag_letters >= PEG_MIN_BAG && bag_letters <= PEG_MAX_BAG;
 }
 
 static play_chooser_eval_t
