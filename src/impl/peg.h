@@ -880,13 +880,14 @@ bool peg_move_empties_bag(const Move *move, int bag_size);
 
 // ----- Entry points -----------------------------------------------------
 
-// Solve PEG analysis for args->game. Fills *out. Caller owns out->top_cands
-// and out->per_scenario; free via peg_result_destroy. Pushes onto error_stack
-// on failure (game out of PEG range, alloc fail, etc.).
 // Whether every play from a full rack fits in a SmallMove, which the solver
 // needs: racks are refilled from the bag, so unlike an endgame's they can be
 // full whatever they hold at the start.
 bool peg_supports_rack_size(void);
+
+// Solve PEG analysis for args->game. Fills *out. Caller owns out->top_cands
+// and out->per_scenario; free via peg_result_destroy. Pushes onto error_stack
+// on failure (game out of PEG range, alloc fail, etc.).
 void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack);
 
 // Free PegResult dynamically-allocated members. Idempotent.

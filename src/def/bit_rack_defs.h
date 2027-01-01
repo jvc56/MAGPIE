@@ -20,8 +20,9 @@ enum {
 // branch and breaks the build for other RACK_SIZE values (jvc56/MAGPIE#659).
 // Keep the final line of each BIT_RACK_COMBINATION_OFFSETS free of a trailing
 // backslash. The #error guard after the chain turns a missing branch into a
-// clear compile error, and test_combination_offsets in test/bit_rack_test.c
-// checks the values and the entry count at every RACK_SIZE.
+// clear compile error, and test_rack_size_combination_offsets in
+// test/rack_size_test.c checks the values and the entry count at every
+// RACK_SIZE.
 #if RACK_SIZE == 2
 #define BIT_RACK_C_2_0 (1)
 #define BIT_RACK_C_2_1 (BIT_RACK_C_2_0 * 2 / 1)
