@@ -17,7 +17,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-enum { PANEL_COUNT = 6, MAX_PANEL_COMMANDS = 6 };
+enum { PANEL_COUNT = TUI_FOCUS_COUNT, MAX_PANEL_COMMANDS = 6 };
 
 // Each panel's commands, in menu order.
 static const TuiSlashCommandId panel_commands[PANEL_COUNT][MAX_PANEL_COMMANDS] =
@@ -28,9 +28,10 @@ static const TuiSlashCommandId panel_commands[PANEL_COUNT][MAX_PANEL_COMMANDS] =
                TUI_SLASH_COPY_GCG},
         [5] = {TUI_SLASH_SIM, TUI_SLASH_SOLVE, TUI_SLASH_KIBITZ,
                TUI_SLASH_RESUME, TUI_SLASH_STOP},
+        [6] = {TUI_SLASH_INFER, TUI_SLASH_CLEAR},
 };
 static const int panel_command_counts[PANEL_COUNT] = {
-    [1] = 1, [2] = 2, [4] = 4, [5] = 5};
+    [1] = 1, [2] = 2, [4] = 4, [5] = 5, [6] = 2};
 
 int tui_panel_menu_rows(int panel,
                         TuiPanelMenuRow rows[TUI_PANEL_MENU_MAX_ROWS]) {

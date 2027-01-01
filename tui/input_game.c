@@ -1,6 +1,7 @@
 #include "input_game.h"
 
 #include "commands.h"
+#include "console.h"
 #include "game_state.h"
 #include "input_cell_editor.h"
 #include "input_settings.h"
@@ -21,6 +22,9 @@
 #include <string.h>
 #include <strings.h>
 #include <time.h>
+
+// Lines PageUp and PageDown scroll the Console by.
+enum { CONSOLE_PAGE_LINES = 10 };
 
 // Replaces the slash buffer's last word with
 // `text`, followed by a space when `then_space`. Caller holds
@@ -223,8 +227,8 @@ static void run_set_command(TuiGameState *state, TuiSession *session,
 // (0-5, Tab), Esc menu, CGP copy, board / Analysis / History navigation,
 // and the command bar with its slash commands. Returns true when consumed.
 // Whether Space / Enter (`key`) on the focused panel opens its menu:
-// Space anywhere in Board, Rack, or Bag, and on the History / Analysis
-// badge (their cursor off the entries). Enter opens it too, except on
+// Space anywhere in Board, Rack, Bag, or Console, and on the History /
+// Analysis badge (their cursor off the entries). Enter opens it too, except on
 // the Board outside Watch, where Enter starts keyboard move entry.
 static bool badge_opens_menu(const TuiGameState *state, uint32_t key) {
   const bool space = key == ' ';
@@ -238,6 +242,8 @@ static bool badge_opens_menu(const TuiGameState *state, uint32_t key) {
     return state->history_cursor < 0;
   case TUI_FOCUS_ANALYSIS:
     return state->analysis_cursor < 0;
+  case TUI_FOCUS_CONSOLE:
+    return true;
   default:
     return false;
   }
@@ -311,9 +317,10 @@ bool tui_input_game(TuiGameState *state, TuiUiState *ui, TuiSession *session,
     // (handled with the rest of the slash input below).
     ui->modal = TUI_MODAL_MAIN_MENU;
     ui->main_menu_focus = 0;
-  } else if (key >= '0' && key <= '5' && !state->slash_active) {
+  } else if (key >= '0' && key < '0' + TUI_FOCUS_COUNT &&
+             !state->slash_active) {
     // Direct panel focus hotkeys (no modal). '0' focuses the
-    // command bar; '1'-'5' focus the corresponding panel. These
+    // command bar; '1'-'6' focus the corresponding panel. These
     // work regardless of which panel is focused; only a command
     // being typed takes digits (as "/set" values).
     pthread_mutex_lock(&state->mutex);
@@ -328,15 +335,16 @@ bool tui_input_game(TuiGameState *state, TuiUiState *ui, TuiSession *session,
     }
     pthread_mutex_unlock(&state->mutex);
   } else if ((key == NCKEY_TAB || key == '\t') && !state->slash_active) {
-    // Tab cycles forward through 0..5 (Command → Board → ... →
-    // Analysis → Command); Shift-Tab cycles the other way.
+    // Tab cycles forward through 0..6 (Command → Board → ... →
+    // Console → Command); Shift-Tab cycles the other way.
     // Useful as a discoverability path — press Tab repeatedly to
     // walk every focus state. While slash mode is active Tab
     // means "autocomplete" instead, so it falls through to the
     // [0]-focused handler below.
     pthread_mutex_lock(&state->mutex);
-    const int delta = ncinput_shift_p(&input) ? 5 : 1; // 5 = (-1 mod 6)
-    const int new_focus = (state->focused_panel + delta) % 6;
+    // TUI_FOCUS_COUNT - 1 steps forward is one step back.
+    const int delta = ncinput_shift_p(&input) ? TUI_FOCUS_COUNT - 1 : 1;
+    const int new_focus = (state->focused_panel + delta) % TUI_FOCUS_COUNT;
     if (new_focus != 0 && state->slash_active) {
       state->slash_active = false;
       state->slash_len = 0;
@@ -391,6 +399,29 @@ bool tui_input_game(TuiGameState *state, TuiUiState *ui, TuiSession *session,
     // Backspace, Enter, Esc) take over. Mouse-free move entry.
     pthread_mutex_lock(&state->mutex);
     tui_board_entry_begin_keyboard(state);
+    pthread_mutex_unlock(&state->mutex);
+  } else if (state->focused_panel == TUI_FOCUS_CONSOLE &&
+             (key == NCKEY_UP || key == NCKEY_DOWN || key == 'k' ||
+              key == 'K' || key == 'j' || key == 'J' || key == NCKEY_PGUP ||
+              key == NCKEY_PGDOWN || key == NCKEY_HOME || key == NCKEY_END)) {
+    // Console scrollback: Up/k and PageUp go back through the log,
+    // Down/j and PageDown forward, Home to its oldest line and End back
+    // to the newest.
+    pthread_mutex_lock(&state->mutex);
+    if (key == NCKEY_UP || key == 'k' || key == 'K') {
+      tui_console_scroll(&state->console, 1);
+    } else if (key == NCKEY_DOWN || key == 'j' || key == 'J') {
+      tui_console_scroll(&state->console, -1);
+    } else if (key == NCKEY_PGUP) {
+      tui_console_scroll(&state->console, CONSOLE_PAGE_LINES);
+    } else if (key == NCKEY_PGDOWN) {
+      tui_console_scroll(&state->console, -CONSOLE_PAGE_LINES);
+    } else if (key == NCKEY_HOME) {
+      tui_console_scroll(&state->console, TUI_CONSOLE_MAX_LINES);
+    } else {
+      tui_console_scroll(&state->console, -TUI_CONSOLE_MAX_LINES);
+    }
+    atomic_fetch_add(&state->render_version, 1);
     pthread_mutex_unlock(&state->mutex);
   } else if (state->focused_panel == TUI_FOCUS_ANALYSIS &&
              (key == NCKEY_ENTER || key == '\r' || key == '\n') &&

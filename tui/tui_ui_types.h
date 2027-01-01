@@ -70,7 +70,7 @@ typedef enum {
 } TuiAnnotateSetupItem;
 
 // Which panel currently has keyboard focus. NONE means no panel is
-// focused — pressing 1..5 selects the matching panel; 0 unfocuses.
+// focused — pressing 1..6 selects the matching panel; 0 unfocuses.
 // Panel-specific behaviors (history scrollback, analysis candidate
 // preview, etc.) consult this enum to decide whether to intercept
 // keys; render code uses it to bold/highlight the focused panel's
@@ -82,6 +82,8 @@ typedef enum {
   TUI_FOCUS_BAG = 3,
   TUI_FOCUS_HISTORY = 4,
   TUI_FOCUS_ANALYSIS = 5,
+  TUI_FOCUS_CONSOLE = 6,
+  TUI_FOCUS_COUNT = 7,
 } TuiPanelFocus;
 
 // Main menu modal — rendered on top of the game frame when the user

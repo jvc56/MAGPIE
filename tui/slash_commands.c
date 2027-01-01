@@ -6,6 +6,7 @@
 #include <strings.h>
 
 static const TuiSlashCommand slash_commands[] = {
+    {TUI_SLASH_CLEAR, "clear", "Clear the Console", "Clear console"},
     {TUI_SLASH_COPY, "copy", "Copy current position to clipboard as CGP",
      "Copy position (CGP)"},
     {TUI_SLASH_COPY_GCG, "copygcg",
@@ -18,6 +19,9 @@ static const TuiSlashCommand slash_commands[] = {
     {TUI_SLASH_EXIT, "exit", "Quit MAGPIE TUI (alias for /quit)", NULL},
     {TUI_SLASH_KIBITZ, "gen", "Alias for /kibitz", NULL},
     {TUI_SLASH_KIBITZ, "generate", "Alias for /kibitz", NULL},
+    {TUI_SLASH_INFER, "infer",
+     "Show in the Console what the opponent kept on the selected turn",
+     "Infer the opponent's leave"},
     {TUI_SLASH_KIBITZ, "kibitz",
      "Rank the selected turn's moves by static equity", "Kibitz (static eval)"},
     {TUI_SLASH_NEW, "new", "Start a new game", NULL},

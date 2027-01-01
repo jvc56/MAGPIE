@@ -34,14 +34,15 @@ void tui_bot_worker_append_clock_event(TuiGameState *state, int kind,
                                        int player_idx, int adjustment,
                                        int cumulative_after);
 
-// What the analysis commands ("/sim", "/resume", "/kibitz", "/stop")
-// and the analysis panel's menu can do.
+// What the analysis commands ("/sim", "/resume", "/kibitz", "/stop",
+// "/infer") and the analysis panel's menu can do.
 typedef enum {
   TUI_ANALYSIS_SIM,
   TUI_ANALYSIS_RESUME,
   TUI_ANALYSIS_KIBITZ,
   TUI_ANALYSIS_STOP,
   TUI_ANALYSIS_SOLVE,
+  TUI_ANALYSIS_INFER,
 } TuiAnalysisAction;
 
 // NULL when `action` can run on history entry `turn_idx` now; otherwise
@@ -61,6 +62,9 @@ const char *tui_analysis_unavailable_reason(const TuiGameState *state,
 //     from the game (its sim, PEG, or endgame) once the game is over.
 //   TUI_ANALYSIS_SOLVE ("/solve"): solve the turn exactly: the endgame
 //     solver when the bag is empty, PEG when it's nearly so.
+//   TUI_ANALYSIS_INFER ("/infer"): infer the leave the opponent kept
+//     with their play before the turn, whatever the Inference setting,
+//     and write a summary of it to the Console.
 // Returns false (with a status-bar notice explaining why) when the
 // entry can't be analyzed. Caller must hold state->mutex.
 bool tui_analysis_worker_start(TuiGameState *state, int turn_idx,
