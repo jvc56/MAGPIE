@@ -1,6 +1,7 @@
 #include "data_fetch_test.h"
 
 #include "../src/compat/cfile.h"
+#include "../src/compat/chttp.h"
 #include "../src/compat/cpath.h"
 #include "../src/ent/board_layout.h"
 #include "../src/ent/data_filepaths.h"
@@ -701,6 +702,83 @@ static void test_current_release_downloads_nothing(const char *root) {
   free(data_dir);
 }
 
+static void count_second_tries(void *context, const char *message) {
+  int *second_tries = context;
+  *second_tries += has_substring(message, "trying once more");
+}
+
+// A download whose server can't be reached is tried a second time, and no
+// more, and leaves nothing behind.
+static void test_failed_download_is_tried_again(const char *root) {
+  if (!chttp_is_available()) {
+    return;
+  }
+  char *data_dir = get_formatted_string("%s/retried", root);
+  char *text =
+      manifest_text(DATA_FETCH_FORMAT, "data-20270115", SOME_SHA256, 345);
+  ErrorStack *error_stack = error_stack_create();
+  DataFetchManifest *manifest = data_fetch_manifest_parse(text, error_stack);
+  int second_tries = 0;
+  // The tarball's address refuses connections.
+  data_fetch_from_manifest(manifest, data_dir, count_second_tries,
+                           &second_tries, error_stack);
+  assert(second_tries == 1);
+  assert(error_stack_top(error_stack) == ERROR_STATUS_HTTP_REQUEST_FAILED);
+  assert(!path_exists(data_dir, ".data-20270115.tgz.download"));
+  data_fetch_manifest_destroy(manifest);
+  error_stack_destroy(error_stack);
+  free(text);
+  free(data_dir);
+}
+
+// What a download's progress is asked, and after how many times it cancels.
+typedef struct CancelAfter {
+  int checks;
+  int checks_before_cancel;
+} CancelAfter;
+
+static bool cancel_after(void *context, int files_done, int64_t bytes_done) {
+  (void)files_done;
+  (void)bytes_done;
+  CancelAfter *cancel = context;
+  cancel->checks++;
+  return cancel->checks <= cancel->checks_before_cancel;
+}
+
+// A download cancelled while nothing arrives is not tried again, whether the
+// cancel comes before the first try fails or in the wait that follows.
+static void test_cancelled_download_is_not_tried_again(const char *root) {
+  if (!chttp_is_available()) {
+    return;
+  }
+  char *data_dir = get_formatted_string("%s/cancelled", root);
+  char *destination = get_formatted_string("%s/definitions.txt", data_dir);
+  ErrorStack *error_stack = error_stack_create();
+  for (int checks_before_cancel = 0; checks_before_cancel < 2;
+       checks_before_cancel++) {
+    CancelAfter cancel = {.checks = 0,
+                          .checks_before_cancel = checks_before_cancel};
+    // The address refuses connections, so the sink, which also asks, never
+    // runs. A second try would fail too, and be one more check.
+    data_fetch_gzipped_file("http://127.0.0.1:9/definitions.txt.gz",
+                            SOME_SHA256, destination, SOME_SHA256, cancel_after,
+                            &cancel, error_stack);
+    assert(cancel.checks == checks_before_cancel + 1);
+    assert(error_stack_top(error_stack) == ERROR_STATUS_HTTP_REQUEST_FAILED);
+    // Cancelled in the wait, it says so: a second try would have failed as the
+    // first did.
+    char *message = error_stack_get_string_and_reset(error_stack);
+    assert(has_substring(message, "the download was cancelled") ==
+           (checks_before_cancel == 1));
+    free(message);
+    assert(!path_exists(data_dir, "definitions.txt"));
+    assert(!path_exists(data_dir, "definitions.txt.gz.download"));
+  }
+  error_stack_destroy(error_stack);
+  free(destination);
+  free(data_dir);
+}
+
 // A tarball is checked against the manifest before anything is unpacked: one
 // that doesn't match leaves the directory as it was, and one that does is
 // unpacked and its release recorded.
@@ -778,6 +856,8 @@ void test_data_fetch(void) {
   test_book_install(root);
   test_manifest_parse();
   test_current_release_downloads_nothing(root);
+  test_failed_download_is_tried_again(root);
+  test_cancelled_download_is_not_tried_again(root);
   test_same_contents_are_not_downloaded(root);
   test_tarball_is_checked(root);
   test_manifest_books(root);
