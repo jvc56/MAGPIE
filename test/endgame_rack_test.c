@@ -1263,6 +1263,7 @@ typedef enum {
   SOLVER_VARIANT_STATIC_PLAYOUTS,
   SOLVER_VARIANT_NO_PRUNING,
   SOLVER_VARIANT_KEPT_TABLE,
+  SOLVER_VARIANT_THREADS_MULTI_PV,
   NUM_SOLVER_VARIANTS,
 } solver_variant_t;
 
@@ -1280,7 +1281,18 @@ static const char *const SOLVER_VARIANT_NAMES[NUM_SOLVER_VARIANTS] = {
     "static playouts",
     "no word pruning",
     "a table kept from other solves",
+    "ranked moves of three threads",
 };
+
+static bool variant_has_threads(solver_variant_t variant) {
+  return variant == SOLVER_VARIANT_THREADS ||
+         variant == SOLVER_VARIANT_THREADS_MULTI_PV;
+}
+
+static bool variant_ranks_moves(solver_variant_t variant) {
+  return variant == SOLVER_VARIANT_MULTI_PV ||
+         variant == SOLVER_VARIANT_THREADS_MULTI_PV;
+}
 
 // The arguments of the endgame command, but for the variant's difference.
 static void fill_solver_args(RackTest *test, const Game *game, int plies,
@@ -1299,9 +1311,9 @@ static void fill_solver_args(RackTest *test, const Game *game, int plies,
   endgame_args_fill(
       config_get_thread_control(test->config), game, /*tt_fraction_of_mem=*/0,
       plies, RACK_TEST_SMALL_MOVE_ARENA,
-      variant == SOLVER_VARIANT_THREADS ? RACK_TEST_THREADS : 1,
+      variant_has_threads(variant) ? RACK_TEST_THREADS : 1,
       /*use_heuristics=*/variant != SOLVER_VARIANT_NO_HEURISTICS,
-      variant == SOLVER_VARIANT_MULTI_PV ? RACK_TEST_RANKED_MOVES : 1,
+      variant_ranks_moves(variant) ? RACK_TEST_RANKED_MOVES : 1,
       /*per_ply_callback=*/NULL, /*per_ply_callback_data=*/NULL,
       /*before_search_callback=*/NULL, /*before_search_callback_data=*/NULL,
       /*per_root_move_callback=*/NULL, /*per_root_move_callback_data=*/NULL,
@@ -1488,7 +1500,7 @@ static bool check_whole_line_value(RackTest *test,
                                    int num_moves, Equity expected,
                                    solver_variant_t variant) {
   return check_line_value(test, position, what, pv_line, num_moves, expected,
-                          num_moves > 1 && variant == SOLVER_VARIANT_THREADS
+                          num_moves > 1 && variant_has_threads(variant)
                               ? &test->totals.lines
                               : NULL);
 }
@@ -1621,8 +1633,16 @@ static void check_solver(RackTest *test, const Game *game,
                           1, ranked_value, NULL)) {
       return;
     }
+    // The moves below the best are solved as deep as it is, so to the end. With
+    // several threads the best line itself can be marked as proven for less.
+    if (variant == SOLVER_VARIANT_MULTI_PV && plies == MAX_SEARCH_DEPTH &&
+        rank > 0 && ranked_line->negamax_depth != ranked_line->num_moves) {
+      report_failed_position(test, position, "proven moves of a ranked line",
+                             ranked_line->num_moves,
+                             ranked_line->negamax_depth);
+    }
   }
-  if (variant == SOLVER_VARIANT_MULTI_PV) {
+  if (variant_ranks_moves(variant)) {
     check_ranked_list(test, position);
   }
 }
@@ -3795,6 +3815,38 @@ static const KnownPosition KNOWN_POSITIONS[] = {
      "21 CCLRUUY?/K 400/400 0"},
 };
 
+// Positions that the solver once got wrong, as few others show. Every variant
+// solves them.
+static const KnownPosition MENDED_POSITIONS[] = {
+    // The line shown went on with moves that throw points away, left from a
+    // worse move when a better one was passed over by its bound.
+    {15, 7, 0, 70,
+     "15/15/15/15/15/15/15/7CIG5/15/15/15/15/15/15/15 ABEIPUV/X 400/400 0"},
+    // Of four moves ranked with three threads, those below the best had wrong
+    // values. They were solved again only to the depth the search had stopped
+    // at, and the search had only a bound on them. Either one mended is enough
+    // here, so undoing one alone shows nothing. The last position shows the
+    // first.
+    {15, 7, 0, 51,
+     "15/15/15/15/15/15/15/5HOOP6/15/15/15/15/15/15/15 BM/ACEHIOX 400/400 0"},
+    // Of four moves ranked, the last was solved again only to the depth the
+    // search had stopped at, and its line was proven for 5 of its 7 moves.
+    {15, 3, 1, 24,
+     "15/15/15/15/15/8D6/8U6/5CONk6/8E6/15/15/15/15/15/15 JUV/BFV 400/400 0"},
+};
+
+static void check_mended_positions(RackTest *test) {
+  const int num_mended =
+      (int)(sizeof(MENDED_POSITIONS) / sizeof(MENDED_POSITIONS[0]));
+  for (int mended_idx = 0; mended_idx < num_mended; mended_idx++) {
+    const KnownPosition *known = &MENDED_POSITIONS[mended_idx];
+    if (known->board_dim == BOARD_DIM && known->num_tiles <= RACK_SIZE) {
+      check_known_position(test, known, known->cgp, NUM_SOLVER_VARIANTS, 0);
+    }
+  }
+  report_group(test, "mended positions", 0);
+}
+
 static void test_known_positions(RackTest *test) {
   const int num_known =
       (int)(sizeof(KNOWN_POSITIONS) / sizeof(KNOWN_POSITIONS[0]));
@@ -3809,6 +3861,7 @@ static void test_known_positions(RackTest *test) {
   }
   assert(num_checked >= MIN_KNOWN_POSITIONS);
   report_group(test, "known positions", MIN_KNOWN_POSITIONS);
+  check_mended_positions(test);
 }
 
 // Prints `num_each` positions of each kind for KNOWN_POSITIONS: for each number
