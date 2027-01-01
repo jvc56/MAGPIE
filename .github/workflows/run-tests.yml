@@ -501,9 +501,10 @@ jobs:
           sudo apt-get install -y libnotcurses-dev libfreetype-dev zlib1g-dev pkg-config
           make magpie_tui_app_test BUILD=no_pgo_release && ./bin/magpie_tui_app_test
 
-  # The other jobs build with the releases' Clang. Many who build MAGPIE on
-  # Linux have GCC, so this runs the default suite in GCC's optimized build,
-  # and builds the sanitizer tests, whose warnings are errors.
+  # The jobs above and below build with Clang. Many who build MAGPIE on Linux
+  # have GCC, so this runs the default suite and the TUI's unit tests in GCC's
+  # optimized build. It also builds the program, the converter and the tests as
+  # the sanitizer jobs do, with warnings as errors.
   unit-tests-gcc:
     runs-on: ubuntu-latest
     steps:
@@ -528,9 +529,9 @@ jobs:
         if: steps.cache-datafiles.outputs.cache-hit != 'true'
         run: ./download_data.sh && ./convert_lexica.sh
 
-      - name: Build every kind of test binary
+      - name: Build every kind of binary
         run: |
-          make magpie_test BUILD=sanitize
+          make magpie magpie_convert magpie_test BUILD=sanitize
           make libmagpie
           make magpie_tui_test BUILD=no_pgo_release
           make magpie_test BUILD=no_pgo_release
@@ -540,6 +541,9 @@ jobs:
 
       - name: Run no-PGO release tests
         run: ./bin/magpie_test
+
+      - name: Run TUI unit tests
+        run: ./bin/magpie_tui_test
 
   unit-tests-dev:
     name: unit-tests-dev (${{ matrix.shard }})
