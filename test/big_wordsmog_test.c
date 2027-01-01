@@ -11,6 +11,7 @@
 #include "../src/def/letter_distribution_defs.h"
 #include "../src/def/move_defs.h"
 #include "../src/def/players_data_defs.h"
+#include "../src/def/wmp_defs.h"
 #include "../src/def/wordsmog_defs.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/board.h"
@@ -21,6 +22,7 @@
 #include "../src/ent/kwg_alpha.h"
 #include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
+#include "../src/ent/pat.h"
 #include "../src/ent/player.h"
 #include "../src/ent/players_data.h"
 #include "../src/ent/rack.h"
@@ -967,6 +969,11 @@ static void test_lexicon_without_wordmap(void) {
   char *dir = write_game_record(gcg, &path);
   char *command = get_formatted_string("load %s", path);
   assert_config_exec_status(config, command, refusal);
+  // The refused record's variant goes with it, so that commands still work.
+  assert(config_get_game_variant(config) == GAME_VARIANT_CLASSIC);
+  assert_config_exec_status(config, "new", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, command, refusal);
+  assert(config_get_game_variant(config) == GAME_VARIANT_CLASSIC);
   assert_config_exec_status(config, "set -wmp true", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, command, ERROR_STATUS_SUCCESS);
   assert(game_get_variant(config_get_game(config)) == GAME_VARIANT_WORDSMOG);
@@ -975,6 +982,51 @@ static void test_lexicon_without_wordmap(void) {
   free(dir);
   free(path);
   free(gcg);
+  config_destroy(config);
+}
+
+// Commands that play no game run without the words, convert among them, which
+// can make their wordmap.
+static void test_commands_without_wordmap(void) {
+  char *dir = test_platform_make_temporary_directory("magpie_big_wordsmog_");
+  char *lexica_dir = get_formatted_string("%s/lexica", dir);
+  const int mkdir_result = cfile_mkdir(lexica_dir);
+  assert(mkdir_result == 0);
+  char *settings = get_formatted_string("set -path %s:%s -lex CSW21 -wmp false",
+                                        dir, DEFAULT_TEST_DATA_PATH);
+  Config *config = config_create_or_die(settings);
+  const error_code_t refusal = ERROR_STATUS_CONFIG_LOAD_WORDSMOG_WITHOUT_WORDS;
+  assert_config_exec_status(config, "set -var wordsmog", refusal);
+  assert_config_exec_status(config, "version", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "convert dawg2wordmap CSW21",
+                            ERROR_STATUS_SUCCESS);
+  char *wordmap =
+      get_formatted_string("%s/CSW21" WORDMAP_EXTENSION, lexica_dir);
+  assert(cfile_access(wordmap, CFILE_ACCESS_EXISTS));
+  assert_config_exec_status(config, "generate", refusal);
+  assert_config_exec_status(config, "set -wmp true", ERROR_STATUS_SUCCESS);
+  assert(config_get_game_variant(config) == GAME_VARIANT_WORDSMOG);
+  config_destroy(config);
+  free(wordmap);
+  free(settings);
+  test_platform_remove_directory_tree(dir);
+  free(lexica_dir);
+  free(dir);
+}
+
+// A saved WordSmog setting whose wordmap has gone is ignored with one warning,
+// and the settings after it are loaded.
+static void test_saved_settings_without_wordmap(void) {
+  Config *config = config_create_or_die("set -lex CSW21 -wmp false");
+  StringList *warnings = string_list_create();
+  config_load_settings(config, "set -var wordsmog -bb 45", warnings);
+  assert(string_list_get_count(warnings) == 1);
+  assert(strstr(string_list_get_string(warnings, 0), "ignored -var wordsmog") !=
+         NULL);
+  string_list_destroy(warnings);
+  assert(config_get_game_variant(config) == GAME_VARIANT_CLASSIC);
+  assert(config_get_bingo_bonus(config) == 45);
+  assert_config_exec_status(config, "new", ERROR_STATUS_SUCCESS);
   config_destroy(config);
 }
 
@@ -1030,6 +1082,41 @@ static void test_played_without_pat(void) {
   assert(count_in_output(config, "set -var classic", message) == 0);
   assert(count_in_output(config, "set -pat CSW21", message) == 0);
   assert_players_have_pat(config, true);
+  config_destroy(config);
+
+  // Weights that two lexica can't share stop only the classic game.
+  config = config_create_or_die(
+      "set -l1 CSW21 -l2 NWL20 -wmp true -pat none -var wordsmog");
+  assert_config_exec_status(config, "set -pat CSW21", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "new", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "set -var classic",
+                            ERROR_STATUS_PAT_INVALID_ROW);
+  config_destroy(config);
+}
+
+// A classic game record loaded from WordSmog makes the weights ready, which
+// WordSmog had left.
+static void test_classic_record_prepares_pat(void) {
+  Config *config = config_create_or_die("set -lex CSW21 -wmp true -pat none");
+  load_and_exec_config_or_die(config, "set -var wordsmog");
+  load_and_exec_config_or_die(config, "set -pat CSW21");
+  const PATWeights *pat =
+      players_data_get_pat(config_get_players_data(config), 0);
+  assert(pat != NULL && !pat->prepared);
+  char *path;
+  char *dir = write_game_record(
+      "#character-encoding UTF-8\n#lexicon CSW21\n#player1 A A\n"
+      "#player2 B B\n>A: ELNRTUU 8G TURN +8 8\n",
+      &path);
+  char *command = get_formatted_string("load %s", path);
+  load_and_exec_config_or_die(config, command);
+  assert(config_get_game_variant(config) == GAME_VARIANT_CLASSIC);
+  pat = players_data_get_pat(config_get_players_data(config), 0);
+  assert(pat != NULL && pat->prepared);
+  free(command);
+  test_platform_remove_directory_tree(dir);
+  free(dir);
+  free(path);
   config_destroy(config);
 }
 
@@ -1146,6 +1233,9 @@ void test_big_wordsmog(void) {
     test_alphagram_lexicon();
     test_entered_plays();
     test_lexicon_without_wordmap();
+    test_commands_without_wordmap();
+    test_saved_settings_without_wordmap();
+    test_classic_record_prepares_pat();
     test_solvers();
     test_analysis();
   }
