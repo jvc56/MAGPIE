@@ -10,7 +10,11 @@
 // as a fallback and so the IDE doesn't
 // complain about a missing definition.
 #ifndef BOARD_DIM
-#define BOARD_DIM DEFAULT_BOARD_DIM
+#define BOARD_DIM 15
+#endif
+
+#if BOARD_DIM != 15 && BOARD_DIM != 21
+#error "MAGPIE's boards are 15x15 or 21x21: set BOARD_DIM to 15 or 21"
 #endif
 
 // In printed board, columns are labeled using A-Z

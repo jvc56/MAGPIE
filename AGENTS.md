@@ -46,7 +46,7 @@ distro-versioned names (`clang-18`, `llvm-profdata-18`); with no clang on PATH,
 source changes and on each target architecture. Override `PGO_CC`,
 `LLVM_PROFDATA`, and `PGO_LDFLAGS` for versioned toolchains.
 
-`BOARD_DIM` (default 15), `RACK_SIZE` (default 7). Parallel make is automatic. **Use `make release` for production jobs or `BUILD=no_pgo_release` for quick optimized builds** — dev is `-O0` + ASAN/UBSAN, very slow; `BUILD=sanitize` makes the same checks at `-O1`, about 1.6 times as fast.
+`BOARD_DIM` (15, the default, or 21; no other size builds), `RACK_SIZE` (default 7). Parallel make is automatic. **Use `make release` for production jobs or `BUILD=no_pgo_release` for quick optimized builds** — dev is `-O0` + ASAN/UBSAN, very slow; `BUILD=sanitize` makes the same checks at `-O1`, about 1.6 times as fast.
 
 ## Tests
 

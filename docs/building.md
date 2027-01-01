@@ -68,7 +68,7 @@ make release \
 ## Board and rack size
 
 The board's height and width are the compile-time constant `BOARD_DIM`
-(default 15), and the rack size is `RACK_SIZE` (default 7). For example,
+(15, the default, or 21: no other size builds), and the rack size is `RACK_SIZE` (default 7). For example,
 
 ```
 make magpie BUILD=no_pgo_release BOARD_DIM=21
