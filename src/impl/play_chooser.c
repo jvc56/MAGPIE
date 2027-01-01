@@ -174,9 +174,10 @@ static const double PLAY_CHOOSER_NO_INFERENCE_MIN_SECONDS = 0.5;
 static const double PLAY_CHOOSER_NO_INFERENCE_MAX_SECONDS = 2.0;
 // The median thread-seconds an inference takes, by the tiles a play kept, for
 // those that take longer than PLAY_CHOOSER_SMALL_INFERENCE_SECONDS, and of an
-// exchange, whose cost hardly depends on the tiles kept.
+// exchange, whose cost hardly depends on the tiles kept. Measured with racks of
+// DEFAULT_RACK_SIZE tiles; a play that kept more counts as the most measured.
 static const double PLAY_CHOOSER_INFERENCE_SECONDS_BY_KEPT
-    [RACK_SIZE][PLAY_CHOOSER_NUM_RATE_BAGS] = {
+    [DEFAULT_RACK_SIZE][PLAY_CHOOSER_NUM_RATE_BAGS] = {
         [2] = {0.007, 0.011, 0.016, 0.018, 0.022, 0.024, 0.024, 0.024},
         [3] = {0.011, 0.034, 0.060, 0.122, 0.147, 0.165, 0.165, 0.165},
         [4] = {0.015, 0.026, 0.057, 0.100, 0.146, 0.203, 0.274, 0.274},
@@ -923,13 +924,15 @@ double play_chooser_predict_inference_seconds(const Move *move, int bag_letters,
       PLAY_CHOOSER_EXCHANGE_INFERENCE_SECONDS, bag_letters);
   if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
     const int tiles_kept = RACK_SIZE - move_get_tiles_played(move);
-    thread_seconds =
-        tiles_kept >= 0 && tiles_kept < RACK_SIZE
-            ? fmax(play_chooser_interpolate_by_bag(
-                       PLAY_CHOOSER_INFERENCE_SECONDS_BY_KEPT[tiles_kept],
-                       bag_letters),
-                   PLAY_CHOOSER_SMALL_INFERENCE_SECONDS)
-            : PLAY_CHOOSER_SMALL_INFERENCE_SECONDS;
+    const int measured_tiles_kept =
+        tiles_kept < DEFAULT_RACK_SIZE ? tiles_kept : DEFAULT_RACK_SIZE - 1;
+    thread_seconds = tiles_kept >= 0 && tiles_kept < RACK_SIZE
+                         ? fmax(play_chooser_interpolate_by_bag(
+                                    PLAY_CHOOSER_INFERENCE_SECONDS_BY_KEPT
+                                        [measured_tiles_kept],
+                                    bag_letters),
+                                PLAY_CHOOSER_SMALL_INFERENCE_SECONDS)
+                         : PLAY_CHOOSER_SMALL_INFERENCE_SECONDS;
   }
   return thread_seconds / (double)(num_threads > 0 ? num_threads : 1);
 }
@@ -1194,23 +1197,25 @@ static bool play_chooser_game_is_in_endgame(const Game *game) {
 // bag: the game's bag also holds the opponent's when their rack is hidden.
 static bool play_chooser_bag_suits_peg(const Game *game) {
   const int bag_letters = peg_compute_bag_size(game);
-  return bag_letters >= PEG_MIN_BAG && bag_letters <= PEG_MAX_BAG;
+  return peg_supports_rack_size() && bag_letters >= PEG_MIN_BAG &&
+         bag_letters <= PEG_MAX_BAG;
 }
 
 static play_chooser_eval_t
 play_chooser_get_eval_for_phase(const PlayChooserStrategy *strategy,
                                 const Game *game) {
-  if (play_chooser_game_is_in_endgame(game)) {
-    return strategy->endgame_eval;
-  }
-  // PEG only applies in the low-bag pre-endgame; outside it, it cannot run, so
-  // fall back to SIM (when win_pcts are available) or STATIC.
-  if (strategy->pre_endgame_eval == PLAY_CHOOSER_EVAL_PEG &&
-      !play_chooser_bag_suits_peg(game)) {
+  const bool in_endgame = play_chooser_game_is_in_endgame(game);
+  const play_chooser_eval_t eval =
+      in_endgame ? strategy->endgame_eval : strategy->pre_endgame_eval;
+  // PEG only applies in the low-bag pre-endgame, and neither solver takes
+  // racks too large for a small move. Where a solver cannot run, fall back to
+  // SIM (when win_pcts are available) or STATIC.
+  if ((eval == PLAY_CHOOSER_EVAL_PEG && !play_chooser_bag_suits_peg(game)) ||
+      (eval == PLAY_CHOOSER_EVAL_ENDGAME && !endgame_supports_racks(game))) {
     return strategy->win_pcts != NULL ? PLAY_CHOOSER_EVAL_SIM
                                       : PLAY_CHOOSER_EVAL_STATIC;
   }
-  return strategy->pre_endgame_eval;
+  return eval;
 }
 
 static int play_chooser_estimated_plays_remaining(const Game *game) {
@@ -2901,6 +2906,72 @@ static double play_chooser_get_final_spread(const Game *game) {
   return spread;
 }
 
+// What a game that ended on scoreless turns is worth to the player on turn, who
+// doesn't know all the opponent's tiles: the mean over every rack that the
+// opponent can have, by its chance, of the utility of the final spread, or of
+// the spread itself. The spread depends only on the rack's score, so the ways
+// to draw the hidden tiles from the unseen ones are counted by score.
+static double
+play_chooser_get_scoreless_end_value(const PlayChooserStrategy *strategy,
+                                     const Game *game, bool use_utility) {
+  const LetterDistribution *ld = game_get_ld(game);
+  const int ld_size = ld_get_size(ld);
+  const int player_index = game_get_player_on_turn_index(game);
+  const Player *opponent = game_get_player(game, 1 - player_index);
+  const Rack *opponent_rack = player_get_rack(opponent);
+  const Rack *shown_rack = player_get_known_rack_from_phonies(opponent);
+  int num_hidden_tiles = rack_get_total_letters(opponent_rack) -
+                         rack_get_total_letters(shown_rack);
+  if (num_hidden_tiles < 0) {
+    num_hidden_tiles = 0;
+  }
+  int max_tile_score = 0;
+  for (int ml = 0; ml < ld_size; ml++) {
+    const int tile_score = equity_to_int(ld_get_score(ld, ml));
+    if (tile_score > max_tile_score) {
+      max_tile_score = tile_score;
+    }
+  }
+  // ways[num_drawn * num_scores + score]: how many draws of num_drawn of the
+  // unseen tiles looked at so far have that score.
+  const int num_scores = num_hidden_tiles * max_tile_score + 1;
+  double *ways =
+      calloc_or_die((size_t)(num_hidden_tiles + 1) * num_scores, sizeof(*ways));
+  ways[0] = 1.0;
+  for (int ml = 0; ml < ld_size; ml++) {
+    const int num_unseen = bag_get_letter(game_get_bag(game), ml) +
+                           rack_get_letter(opponent_rack, ml) -
+                           rack_get_letter(shown_rack, ml);
+    const int tile_score = equity_to_int(ld_get_score(ld, ml));
+    for (int tile_idx = 0; tile_idx < num_unseen; tile_idx++) {
+      for (int num_drawn = num_hidden_tiles; num_drawn > 0; num_drawn--) {
+        for (int score = tile_score; score < num_scores; score++) {
+          ways[num_drawn * num_scores + score] +=
+              ways[(num_drawn - 1) * num_scores + score - tile_score];
+        }
+      }
+    }
+  }
+  const double base_spread =
+      play_chooser_get_spread(game) +
+      equity_to_double(calculate_end_rack_penalty(
+          player_get_rack(game_get_player(game, player_index)), ld)) -
+      equity_to_double(calculate_end_rack_penalty(shown_rack, ld));
+  double total_ways = 0.0;
+  double total_value = 0.0;
+  for (int score = 0; score < num_scores; score++) {
+    const double num_ways = ways[num_hidden_tiles * num_scores + score];
+    const double spread = base_spread + (double)score;
+    total_ways += num_ways;
+    total_value +=
+        num_ways * (use_utility
+                        ? play_chooser_peg_decided_utility(strategy, spread)
+                        : spread);
+  }
+  free(ways);
+  return total_value / total_ways;
+}
+
 // Value one branch of a challenge decision, evaluated with the method for THIS
 // branch's game stage: an exact endgame for an empty bag, PEG for a low bag, or
 // a sim for a full bag -- each projected onto the shared score+win utility in
@@ -2916,8 +2987,12 @@ play_chooser_evaluate_position(PlayChooser *play_chooser, Game *game,
                                ErrorStack *error_stack) {
   const PlayChooserStrategy *strategy = &play_chooser->strategy;
   if (game_over(game)) {
-    const double final_spread = play_chooser_get_final_spread(game);
     // Match the sibling's currency: a STATIC decision compares raw spreads.
+    if (game_get_game_end_reason(game) == GAME_END_REASON_CONSECUTIVE_ZEROS) {
+      return play_chooser_branch_value(play_chooser_get_scoreless_end_value(
+          strategy, game, eval != PLAY_CHOOSER_EVAL_STATIC));
+    }
+    const double final_spread = play_chooser_get_final_spread(game);
     if (eval == PLAY_CHOOSER_EVAL_STATIC) {
       return play_chooser_branch_value(final_spread);
     }
@@ -3389,6 +3464,9 @@ void play_chooser_decide_challenge(PlayChooser *play_chooser,
   Game *challenge_game = game_duplicate(game_before_move);
   game_set_player_on_turn_index(challenge_game, chooser_index);
   game_increment_consecutive_scoreless_turns(challenge_game);
+  if (game_reached_max_scoreless_turns(challenge_game)) {
+    game_set_game_end_reason(challenge_game, GAME_END_REASON_CONSECUTIVE_ZEROS);
+  }
   Rack *challenge_known_rack = player_get_known_rack_from_phonies(
       game_get_player(challenge_game, opponent_index));
   if (bag_get_letters(game_get_bag(challenge_game)) == 0) {

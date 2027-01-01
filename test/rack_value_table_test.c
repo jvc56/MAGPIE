@@ -31,8 +31,11 @@ enum {
   // one rack in this many is left unvalued
   RVT_TEST_UNVALUED_PERIOD = 5,
   RVT_TEST_ENGLISH_LETTERS = 27,
-  RVT_TEST_ENGLISH_RACKS = 3199724,
 };
+
+// The different racks of each number of tiles that the English bag can deal.
+static const uint32_t RVT_TEST_ENGLISH_RACKS_BY_SIZE[] = {
+    1, 27, 373, 3509, 25254, 148150, 737311, 3199724, 12353822};
 
 #define RVT_TEST_KLV_HASH                                                      \
   (((uint64_t)RVT_TEST_KLV_HASH_HIGH << 32) | RVT_TEST_KLV_HASH_LOW)
@@ -334,19 +337,20 @@ void test_rack_value_table(void) {
   // ten letters, some scarcer than a rack and some not
   const uint8_t ten_counts[10] = {2, 9, 2, 4, 12, 1, 3, 7, 1, 2};
   const uint32_t ten_racks = test_round_trip(tmp_dir, ten_counts, 10, "ten");
-  assert(ten_racks > 1000);
+  // racks of fewer than five tiles come in fewer kinds
+  assert(ten_racks > (RACK_SIZE >= 5 ? 1000 : 0));
   // the English tiles: as many racks as a census of them values
   const uint8_t english_counts[RVT_TEST_ENGLISH_LETTERS] = {
       2, 9, 2, 2, 4, 12, 2, 3, 2, 9, 1, 1, 4, 2,
       6, 8, 2, 1, 6, 4,  6, 4, 2, 2, 1, 2, 1};
   const uint32_t english_racks = test_round_trip(
       tmp_dir, english_counts, RVT_TEST_ENGLISH_LETTERS, "english");
-  assert(english_racks == RVT_TEST_ENGLISH_RACKS);
+  assert(english_racks == RVT_TEST_ENGLISH_RACKS_BY_SIZE[RACK_SIZE]);
   // one rack, and none: fewer tiles than a rack
-  const uint8_t one_rack_counts[2] = {RACK_SIZE - 3, 3};
+  const uint8_t one_rack_counts[2] = {RACK_SIZE - 1, 1};
   const uint32_t one_rack = test_round_trip(tmp_dir, one_rack_counts, 2, "one");
   assert(one_rack == 1);
-  const uint8_t no_rack_counts[2] = {3, RACK_SIZE - 4};
+  const uint8_t no_rack_counts[2] = {1, RACK_SIZE - 2};
   const uint32_t no_racks = test_round_trip(tmp_dir, no_rack_counts, 2, "none");
   assert(no_racks == 0);
   // as many letters as a BitRack holds
@@ -456,7 +460,8 @@ void test_rack_value_table(void) {
 
   // letter counts that deal other racks than the file has values for
   memcpy(bad, good, size);
-  bad[RVT_TEST_LETTER_COUNTS_OFFSET]++;
+  // the sixth letter has one tile, so another deals new racks of any size
+  bad[RVT_TEST_LETTER_COUNTS_OFFSET + 5]++;
   assert_load_fails(tmp_dir, bad_filename, "bad", bad, size,
                     ERROR_STATUS_RW_READ_ERROR);
   memcpy(bad, good, size);

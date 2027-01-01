@@ -9,6 +9,7 @@
 #include "../ent/rack.h"
 #include "../util/io_util.h"
 #include "board.h"
+#include <assert.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -36,9 +37,10 @@ typedef struct Move {
 
 // SmallMove is a compact 128-bit move representation used by the endgame
 // solver. It encodes up to 7 tiles in 64 bits and each start coordinate in 5
-// bits, so it only supports RACK_SIZE <= 7 and BOARD_DIM <= 32. For larger
-// rack sizes or board dimensions, the endgame solver would need a different
-// move encoding.
+// bits, so it only supports plays of up to SMALL_MOVE_MAX_TILES tiles and
+// BOARD_DIM <= 32. With a larger RACK_SIZE, the endgame and pre-endgame solvers
+// refuse positions whose plays could be longer (see endgame_supports_racks and
+// peg_supports_rack_size).
 typedef struct SmallMove {
   // tiny_move 64-bit schema:
   // From left to right, (63 to 0):
@@ -300,7 +302,7 @@ small_move_set_all(SmallMove *move, const MachineLetter strip[], int leftstrip,
                    int rightstrip, Equity score, int row_start, int col_start,
                    int tiles_played, bool dir_is_vertical,
                    game_event_t move_type) {
-
+  assert(tiles_played <= SMALL_MOVE_MAX_TILES);
   int play_length;
   if (move_type == GAME_EVENT_EXCHANGE) {
     play_length = tiles_played;

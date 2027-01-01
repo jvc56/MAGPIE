@@ -310,6 +310,18 @@ void config_reset_move_list_and_invalidate_sim_results(Config *config);
 // given, with the same inference settings (a sim run again with other
 // settings of its own).
 void config_set_sim_reuse_inference(Config *config, bool reuse);
+
+// An inference set aside from a configuration, with what the belief networks
+// made of it: results is NULL until one is.
+typedef struct KeptInference {
+  InferenceResults *results;
+  bool belief_report_on;
+  BeliefSimReport belief_report;
+} KeptInference;
+
+// Exchanges the configuration's inference with `kept`, for a sim run again to
+// draw from (config_set_sim_reuse_inference). Not while a command runs.
+void config_swap_inference(Config *config, KeptInference *kept);
 // Whether the next sims that infer list their plays, with no iterations yet,
 // in the sim results while they do; off, the results are empty until the sim
 // starts.

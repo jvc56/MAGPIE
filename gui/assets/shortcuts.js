@@ -109,9 +109,10 @@ function installShortcuts(report) {
     const typing = target instanceof HTMLElement && target.matches("input, textarea, select, [contenteditable]");
     const key = event.key.toLowerCase();
     // Shift+Enter or Ctrl+Enter commits, as on Quackle's board; a text
-    // area keeps its own.
+    // area keeps its own, but for the notes' Ctrl+Enter.
     if (key === "enter" && !event.altKey && (event.shiftKey || event.ctrlKey || event.metaKey)) {
-      if (target instanceof HTMLElement && target.matches("textarea")) return;
+      if (target instanceof HTMLElement && target.matches("textarea") &&
+          (event.shiftKey || !target.matches(".note-text"))) return;
       // Ctrl+Shift+Enter in the load box loads in a new tab (toolbar.rs).
       const loadBox = target instanceof HTMLElement && target.matches("input[data-load-box]");
       if (loadBox && event.shiftKey && (event.ctrlKey || event.metaKey)) return;

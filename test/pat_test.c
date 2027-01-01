@@ -2747,9 +2747,11 @@ static void test_pat_opening_adjustments_with_wmp(const char *data_dir,
     pat_prepare_hook_flex(pats[i], player_get_kwg(game_get_player(game, 0)),
                           game_get_ld(game));
   }
-  static const Equity table[RACK_SIZE + 1] = {0,     0,     -1000, -2500,
-                                              -3170, -2630, -1860, 0};
-  for (int tiles = 2; tiles <= RACK_SIZE; tiles++) {
+  static const Equity table[DEFAULT_RACK_SIZE + 1] = {
+      0, 0, -1000, -2500, -3170, -2630, -1860, 0};
+  // cppcheck-suppress knownConditionTrueFalse
+  for (int tiles = 2; tiles <= RACK_SIZE && tiles <= DEFAULT_RACK_SIZE;
+       tiles++) {
     pat_set_opening_tiles_adjustment(opening, tiles, table[tiles]);
   }
   pat_set_opening_exchange_adjustment(opening, -530);

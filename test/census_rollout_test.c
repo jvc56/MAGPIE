@@ -111,7 +111,12 @@ enum {
 // The bags of the positions: a full one, where the census is built from the
 // most anchors, and emptier ones, down to bags whose plays get pre-endgame
 // adjustments.
+#if BOARD_DIM == 15
 static const int census_rollout_test_bag_sizes[] = {70, 45, 25, 10};
+#else
+// The larger board has twice the tiles, and takes longer.
+static const int census_rollout_test_bag_sizes[] = {140, 10};
+#endif
 
 // The bags of the positions that test the players' tables, from one the long
 // table has no value for down to bags whose every play gets an adjustment,
@@ -204,6 +209,14 @@ static void play_candidate(const Move *candidate, Game *rollout,
   assert((game_get_open_rollout_board_undo(rollout) != NULL) == recorded);
 }
 
+// A wordmap is for one size of board, and there are none for the larger one.
+#if BOARD_DIM == 15
+#define CENSUS_ROLLOUT_TEST_WMP "true"
+#else
+#define CENSUS_ROLLOUT_TEST_WMP "false"
+#endif
+#define CENSUS_ROLLOUT_TEST_CSW21 "-lex CSW21 -wmp " CENSUS_ROLLOUT_TEST_WMP
+
 // Rollouts as a sim plays them: the opponent draws a random rack, the
 // candidate is played, and each ply plays the best move. Every census-steered
 // move must be the move a plain generation finds, from a census built on one
@@ -211,12 +224,13 @@ static void play_candidate(const Move *candidate, Game *rollout,
 // adjustment tables given, NULL for none. With shared_racks every candidate's
 // rollouts deal the opponent the same racks, as a sim's do, so that a worker
 // meets a rack again from each bag the candidates leave.
-// options, which may be empty, are added to the players' settings: the
-// players' pool shift weights, if they have any.
+// lexicon_options name the lexicon, and options, which may be empty, are added
+// to the players' settings: the players' pool shift weights, if they have any.
 static void assert_census_rollout_moves_match_plain(
     PegAdjust *first_table, PegAdjust *second_table, const int *bag_sizes,
-    int number_of_positions, bool shared_racks, const char *options) {
-  char *set_cmd = get_formatted_string("set -lex CSW21 -wmp true%s", options);
+    int number_of_positions, bool shared_racks, const char *lexicon_options,
+    const char *options) {
+  char *set_cmd = get_formatted_string("set %s%s", lexicon_options, options);
   Config *config = config_create_or_die(set_cmd);
   free(set_cmd);
   Game *game = config_game_create(config);
@@ -318,14 +332,20 @@ static void assert_census_rollout_moves_match_plain(
 }
 
 static void test_census_rollout_moves_match_plain(void) {
-  if (BOARD_DIM != 15) {
-    return;
-  }
   assert_census_rollout_moves_match_plain(
       NULL, NULL, census_rollout_test_bag_sizes,
       (int)(sizeof(census_rollout_test_bag_sizes) /
             sizeof(census_rollout_test_bag_sizes[0])),
-      false, "");
+      false, CENSUS_ROLLOUT_TEST_CSW21, "");
+}
+
+// Polish has 33 letters, so its lattice has more than 2^24 racks. The tables'
+// entries must be in the order of all of a rack's rank, not of its low 24 bits.
+static void test_census_rollout_moves_match_plain_with_large_lattice(void) {
+  static const int bag_sizes[] = {60, 12};
+  assert_census_rollout_moves_match_plain(
+      NULL, NULL, bag_sizes, (int)(sizeof(bag_sizes) / sizeof(bag_sizes[0])),
+      false, "-lex OSPS49 -wmp false", "");
 }
 
 // The census serves a player whose leave values are pool-shifted (see
@@ -334,21 +354,18 @@ static void test_census_rollout_moves_match_plain(void) {
 // meets a different pool after each candidate, and its plays different
 // equities.
 static void test_census_rollout_moves_match_plain_with_pool_shift(void) {
-  if (BOARD_DIM != 15) {
-    return;
-  }
   const int number_of_positions =
       (int)(sizeof(census_rollout_test_bag_sizes) /
             sizeof(census_rollout_test_bag_sizes[0]));
   assert_census_rollout_moves_match_plain(
       NULL, NULL, census_rollout_test_bag_sizes, number_of_positions, false,
-      " -poolshift 1.2");
+      CENSUS_ROLLOUT_TEST_CSW21, " -poolshift 1.2");
   assert_census_rollout_moves_match_plain(
       NULL, NULL, census_rollout_test_bag_sizes, number_of_positions, true,
-      " -poolshift1 0.6 -poolshift2 2.5");
+      CENSUS_ROLLOUT_TEST_CSW21, " -poolshift1 0.6 -poolshift2 2.5");
   assert_census_rollout_moves_match_plain(
       NULL, NULL, census_rollout_test_bag_sizes, number_of_positions, true,
-      " -poolshift2 1.2");
+      CENSUS_ROLLOUT_TEST_CSW21, " -poolshift2 1.2");
 }
 
 // The census serves a player with a pre-endgame adjustment table as one
@@ -358,9 +375,6 @@ static void test_census_rollout_moves_match_plain_with_pool_shift(void) {
 // remembered across the bags they leave, which give its plays the same
 // equities.
 static void test_census_rollout_moves_match_plain_with_tables(void) {
-  if (BOARD_DIM != 15) {
-    return;
-  }
   PegAdjust *table =
       create_swinging_table(PEG_ADJUST_STANDARD_VALUES_LENGTH, 1);
   PegAdjust *opposite_table =
@@ -372,15 +386,20 @@ static void test_census_rollout_moves_match_plain_with_tables(void) {
       (int)(sizeof(census_rollout_test_table_bag_sizes) /
             sizeof(census_rollout_test_table_bag_sizes[0]));
   assert_census_rollout_moves_match_plain(NULL, NULL, bag_sizes,
-                                          number_of_positions, true, "");
+                                          number_of_positions, true,
+                                          CENSUS_ROLLOUT_TEST_CSW21, "");
   assert_census_rollout_moves_match_plain(table, table, bag_sizes,
-                                          number_of_positions, true, "");
+                                          number_of_positions, true,
+                                          CENSUS_ROLLOUT_TEST_CSW21, "");
   assert_census_rollout_moves_match_plain(table, NULL, bag_sizes,
-                                          number_of_positions, true, "");
+                                          number_of_positions, true,
+                                          CENSUS_ROLLOUT_TEST_CSW21, "");
   assert_census_rollout_moves_match_plain(table, opposite_table, bag_sizes,
-                                          number_of_positions, true, "");
+                                          number_of_positions, true,
+                                          CENSUS_ROLLOUT_TEST_CSW21, "");
   assert_census_rollout_moves_match_plain(long_table, long_table, bag_sizes,
-                                          number_of_positions, true, "");
+                                          number_of_positions, true,
+                                          CENSUS_ROLLOUT_TEST_CSW21, "");
   peg_adjust_destroy(long_table);
   peg_adjust_destroy(opposite_table);
   peg_adjust_destroy(table);
@@ -393,10 +412,8 @@ static void test_census_rollout_moves_match_plain_with_tables(void) {
 // The tables swing the equities enough for their best plays to differ, so
 // one's remembered bests would misplace another's.
 static void test_census_rollout_tells_tables_apart(void) {
-  if (BOARD_DIM != 15) {
-    return;
-  }
-  Config *config = config_create_or_die("set -lex CSW21 -wmp true");
+  Config *config =
+      config_create_or_die("set -lex CSW21 -wmp " CENSUS_ROLLOUT_TEST_WMP);
   Game *game = config_game_create(config);
   Game *rollout = game_duplicate(game);
   MoveList *move_list = move_list_create(1);
@@ -539,10 +556,8 @@ static void sim_and_snapshot(Config *config, const char *sim_command,
 // of a few candidates, one of many steers the rollouts of its last candidates,
 // each move still the plain one.
 static void test_census_rollout_steers_many_candidates(void) {
-  if (BOARD_DIM != 15) {
-    return;
-  }
-  Config *config = config_create_or_die("set -lex CSW21 -wmp true");
+  Config *config =
+      config_create_or_die("set -lex CSW21 -wmp " CENSUS_ROLLOUT_TEST_WMP);
   Game *game = config_game_create(config);
   Game *rollout = game_duplicate(game);
   MoveList *move_list = move_list_create(1);
@@ -606,10 +621,11 @@ static void test_census_rollout_steers_many_candidates(void) {
 // weights if they have any.
 static void assert_census_rollout_sim_matches_plain(const char *options,
                                                     int bag_tiles) {
-  char *command = get_formatted_string(
-      "set -lex CSW21 -wmp true -threads 1 -plies 2 -numplays 8 -it %d "
-      "-scond none -sinfer false%s",
-      CENSUS_ROLLOUT_TEST_SIM_ITERATIONS, options);
+  char *command =
+      get_formatted_string("set -lex CSW21 -wmp " CENSUS_ROLLOUT_TEST_WMP
+                           " -threads 1 -plies 2 -numplays 8 -it %d "
+                           "-scond none -sinfer false%s",
+                           CENSUS_ROLLOUT_TEST_SIM_ITERATIONS, options);
   Config *config = config_create_or_die(command);
   free(command);
   load_and_exec_config_or_die(config, "cgp " EMPTY_CGP);
@@ -628,9 +644,6 @@ static void assert_census_rollout_sim_matches_plain(const char *options,
 }
 
 static void test_census_rollout_sim_matches_plain(void) {
-  if (BOARD_DIM != 15) {
-    return;
-  }
   assert_census_rollout_sim_matches_plain("", 40);
   // With board-only PAT in the rollouts, where the census caps the anchors
   // it knows instead of skipping them. Exercise both the all-class default
@@ -655,7 +668,8 @@ static void assert_census_rollout_rlamc_sim_matches_plain(
     const char *rlamc_options, const bool lamc, const int bag_tiles,
     const bool expect_finishes) {
   char *command = get_formatted_string(
-      "set -lex CSW21 -wmp true -threads 1 -plies 2 -numplays 8 -it %d "
+      "set -lex CSW21 -wmp " CENSUS_ROLLOUT_TEST_WMP
+      " -threads 1 -plies 2 -numplays 8 -it %d "
       "-minp %d -scond none -sinfer false -sbagcycle false -sfinish true "
       "-lamc %s %s",
       CENSUS_ROLLOUT_TEST_RLAMC_ITERATIONS,
@@ -700,9 +714,6 @@ static void assert_census_rollout_rlamc_sim_matches_plain(
 // census worker; and from a bag whose recursive rollouts reach the game's
 // end, with LAMC choosing the sim's candidates.
 static void test_census_rollout_rlamc_sim_matches_plain(void) {
-  if (BOARD_DIM != 15) {
-    return;
-  }
   assert_census_rollout_rlamc_sim_matches_plain(
       CENSUS_ROLLOUT_TEST_RLAMC_TWO_LEVEL_OPTIONS, false, 40, false);
   assert_census_rollout_rlamc_sim_matches_plain(
@@ -712,10 +723,8 @@ static void test_census_rollout_rlamc_sim_matches_plain(void) {
 // Board-only PAT finds the same move from a cache that has seen the board,
 // and other racks on it, as from one that has seen nothing.
 static void test_census_rollout_pat_board_cache(void) {
-  if (BOARD_DIM != 15) {
-    return;
-  }
-  Config *config = config_create_or_die("set -lex CSW21 -pat CSW21 -wmp true");
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -pat CSW21 -wmp " CENSUS_ROLLOUT_TEST_WMP);
   Game *game = config_game_create(config);
   MoveList *move_list = move_list_create(1);
   PATBoardCache *warm_cache = pat_board_cache_create();
@@ -785,9 +794,6 @@ static void write_table_file(const char *dir, const char *name,
 // Quackle's table for both players, a table for one player only, and a long
 // one against a standard one.
 static void test_census_rollout_sim_matches_plain_with_tables(void) {
-  if (BOARD_DIM != 15) {
-    return;
-  }
   char *dir = test_platform_make_temporary_directory("census_rollout_tables");
   PegAdjust *table =
       create_swinging_table(PEG_ADJUST_STANDARD_VALUES_LENGTH, 1);
@@ -825,11 +831,9 @@ static void test_census_rollout_sim_matches_plain_with_tables(void) {
 // use the term static evaluation uses, and takes it with board-only PAT or
 // with rollout PAT off.
 static void test_census_rollout_refuses_pat(void) {
-  if (BOARD_DIM != 15) {
-    return;
-  }
   Config *config = config_create_or_die(
-      "set -lex CSW21 -pat CSW21 -wmp true -threads 1 -plies 2 -numplays 4 "
+      "set -lex CSW21 -pat CSW21 -wmp " CENSUS_ROLLOUT_TEST_WMP
+      " -threads 1 -plies 2 -numplays 4 "
       "-it 20 -scond none -seed 7 -scensus true -patrollout true "
       "-patrolloutfast false");
   load_and_exec_config_or_die(config, "cgp " EMPTY_CGP);
@@ -955,11 +959,9 @@ static void test_census_rollout_auto(void) {
   assert(!census_rollout_build_fits_time(0.01, 10, 100, 2, parts * 0.04));
   assert(census_rollout_build_fits_time(0.01, 10, 0, 1, 0.001));
 
-  if (BOARD_DIM != 15) {
-    return;
-  }
   Config *config = config_create_or_die(
-      "set -lex CSW21 -pat CSW21 -wmp true -threads 1 -plies 2 -numplays 8 "
+      "set -lex CSW21 -pat CSW21 -wmp " CENSUS_ROLLOUT_TEST_WMP
+      " -threads 1 -plies 2 -numplays 8 "
       "-it 300 -scond none -sinfer false -patrollout false");
   load_and_exec_config_or_die(config, "cgp " EMPTY_CGP);
   MoveList *move_list = move_list_create(1);
@@ -1177,11 +1179,9 @@ static char *census_rollout_autoplay_results(const char *settings,
 // census cannot steer them, because the players do not share their words or a
 // player's rollouts have a PAT term the census cannot steer, and it is true.
 static void test_census_rollout_autoplay(void) {
-  if (BOARD_DIM != 15) {
-    return;
-  }
   Config *config = config_create_or_die(
-      "set -lex CSW21 -pat CSW21 -wmp true -threads 4 -plies 2 -numplays 3 "
+      "set -lex CSW21 -pat CSW21 -wmp " CENSUS_ROLLOUT_TEST_WMP
+      " -threads 4 -plies 2 -numplays 3 "
       "-mtmode pgp -scensus auto -patrolloutfast1 false");
   SimArgs sim_args;
   config_fill_autoplay_player_sim_args(config, 0, &sim_args);
@@ -1208,11 +1208,13 @@ static void test_census_rollout_autoplay(void) {
   config_destroy(config);
 
   const char *const settings[] = {
-      "set -lex CSW21 -pat CSW21 -wmp true " CENSUS_ROLLOUT_AUTOPLAY_SETTINGS,
-      "set -lex CSW21 -pat CSW21 -wmp true -patrolloutfast1 "
+      "set -lex CSW21 -pat CSW21 -wmp " CENSUS_ROLLOUT_TEST_WMP
+      " " CENSUS_ROLLOUT_AUTOPLAY_SETTINGS,
+      "set -lex CSW21 -pat CSW21 -wmp " CENSUS_ROLLOUT_TEST_WMP
+      " -patrolloutfast1 "
       "false " CENSUS_ROLLOUT_AUTOPLAY_SETTINGS,
-      "set -l1 CSW21 -l2 NWL20 -k1 CSW21 -k2 NWL20 -wmp "
-      "true " CENSUS_ROLLOUT_AUTOPLAY_SETTINGS,
+      "set -l1 CSW21 -l2 NWL20 -k1 CSW21 -k2 NWL20 "
+      "-wmp " CENSUS_ROLLOUT_TEST_WMP " " CENSUS_ROLLOUT_AUTOPLAY_SETTINGS,
   };
   for (size_t settings_idx = 0;
        settings_idx < sizeof(settings) / sizeof(settings[0]); settings_idx++) {
@@ -1229,6 +1231,7 @@ static void test_census_rollout_autoplay(void) {
 void test_census_rollout(void) {
   test_census_rollout_root_cache_keys();
   test_census_rollout_moves_match_plain();
+  test_census_rollout_moves_match_plain_with_large_lattice();
   test_census_rollout_moves_match_plain_with_tables();
   test_census_rollout_moves_match_plain_with_pool_shift();
   test_census_rollout_tells_tables_apart();
@@ -1246,7 +1249,8 @@ void test_census_rollout(void) {
 // the census: the same results, and the time each takes.
 void test_census_rollout_bench(void) {
   char *command = get_formatted_string(
-      "set -lex CSW24 -wmp true -threads 1 -plies %d -numplays 8 -it %d "
+      "set -lex CSW24 -wmp " CENSUS_ROLLOUT_TEST_WMP
+      " -threads 1 -plies %d -numplays 8 -it %d "
       "-scond none -patrollout false -sinfer false",
       CENSUS_ROLLOUT_BENCH_PLIES, CENSUS_ROLLOUT_BENCH_ITERATIONS);
   Config *config = config_create_or_die(command);

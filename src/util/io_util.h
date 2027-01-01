@@ -362,6 +362,10 @@ typedef enum {
   // A board layout's premium squares could multiply a tile by more than move
   // generation holds.
   ERROR_STATUS_BOARD_LAYOUT_MULTIPLIER_TOO_LARGE,
+  // A build whose RACK_SIZE is over SMALL_MOVE_MAX_TILES was asked for a solve
+  // that a small move can't hold the plays of.
+  ERROR_STATUS_ENDGAME_RACK_TOO_LARGE,
+  ERROR_STATUS_PEG_RACK_SIZE_UNSUPPORTED,
 } error_code_t;
 
 typedef enum {
