@@ -1,9 +1,10 @@
 name: Set up Clang
 description: >
-  Installs the Clang that the Linux releases are built with, from LLVM's own
-  Ubuntu packages, and makes it the CC of the steps that follow. The releases
-  and the jobs that test them take their version from here, so CI tests what
-  is released.
+  Installs Clang, of the major version that the Linux releases are built
+  with, and makes it the CC of the steps that follow. On an Ubuntu without
+  that version, such as the releases' 22.04, it comes from LLVM's own
+  packages. An Ubuntu that has it keeps its own package unless LLVM's is
+  newer, so CI's tests can run another 21.x than the releases.
 
 inputs:
   version:

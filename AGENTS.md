@@ -56,7 +56,7 @@ source changes and on each target architecture. Override `PGO_CC`,
 
 CI runs on pull requests into main and on pushes to main; a pull request stacked on another branch runs once it targets main. These must all pass: **cppcheck**, **clang-tidy**, **clang-format**, **circular-dependencies**, **portability**, **windows-cross-compile**, **unit-tests**, **wasm-tests**.
 
-CI uses **cppcheck 2.17.1**, **clang-tidy-18**, **clang-format-20** (Ubuntu 24.04). Local versions will differ. Its unit tests, like the Linux releases, are built with the Clang of `.github/actions/setup-clang`; the **unit-tests-gcc** job builds and tests with the latest GCC.
+CI uses **cppcheck 2.17.1**, **clang-tidy-18**, **clang-format-20** (Ubuntu 24.04). Local versions will differ. Most of its unit tests are built with Clang 21, the major version the Linux releases use (`.github/actions/setup-clang`); the **unit-tests-gcc** job builds and tests with the latest GCC.
 
 ```bash
 python3 format.py --write      # ALWAYS run before pushing

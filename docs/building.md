@@ -87,8 +87,8 @@ make magpie BUILD=portable_release
 Identical to `no_pgo_release` except that the instruction set is fixed
 (`-march=nehalem`) instead of being whatever the building machine happens to
 have. The published executables are portable builds, those for Linux made with
-the Clang that `.github/actions/setup-clang` installs, which CI's tests also
-use. Use it whenever a build's *output bytes* have to match another build's.
+the Clang that `.github/actions/setup-clang` installs. Use it whenever a
+build's *output bytes* have to match another build's.
 
 That matters for one thing in particular. A wordmap is built on each machine
 that needs one and are far too large to ship, so [birdtest](https://github.com/jvc56/birdtest) checks them by
