@@ -41,6 +41,36 @@ enum {
   BIG_WMP_TEST_MAX_CLASSES = 400000,
   BIG_WMP_TEST_MAX_WORDS = 40000,
   BIG_WMP_TEST_LONG_ALPHABET = BIG_BIT_RACK_MAX_ALPHABET_SIZE,
+  // Against the WMP: the blanks it takes, and one word in how many is tried.
+  BIG_WMP_TEST_MAX_WMP_BLANKS = 2,
+  BIG_WMP_TEST_WORD_PERIOD = 9,
+  // The different letters of a random word.
+  BIG_WMP_TEST_LETTERS_PER_WORD = 3,
+  BIG_WMP_TEST_RANDOM_WORDS = 1500,
+  BIG_WMP_TEST_MAX_BLANKS = 6,
+  BIG_WMP_TEST_EQUAL_HASH_WORDS = 400,
+  BIG_WMP_TEST_EQUAL_HASH_LENGTH = 6,
+  BIG_WMP_TEST_MIN_REPEATED_BLANKS = 1,
+  BIG_WMP_TEST_MAX_REPEATED_BLANKS = 3,
+  // Letter distributions, of which the first few have the same letters.
+  BIG_WMP_TEST_NUM_NAMES = 5,
+  BIG_WMP_TEST_SAME_LETTERS_NAMES = 3,
+  BIG_WMP_TEST_FILE_WORDS = 300,
+  BIG_WMP_TEST_FILE_MAX_LENGTH = 6,
+};
+
+// Where the parts of a file are.
+enum {
+  BIG_WMP_FILE_VERSION_OFFSET = BIG_WMP_MAGIC_BYTES,
+  BIG_WMP_FILE_NUM_LETTERS_OFFSET = BIG_WMP_FILE_VERSION_OFFSET + 4,
+  BIG_WMP_FILE_MAX_WORD_LENGTH_OFFSET = BIG_WMP_FILE_NUM_LETTERS_OFFSET + 4,
+  BIG_WMP_FILE_COMPLETE_LENGTH_OFFSET = BIG_WMP_FILE_MAX_WORD_LENGTH_OFFSET + 4,
+  BIG_WMP_FILE_LETTERS_OFFSET = BIG_WMP_FILE_COMPLETE_LENGTH_OFFSET + 4,
+  // After the word graph's hash.
+  BIG_WMP_FILE_LENGTH_1_OFFSET = BIG_WMP_FILE_LETTERS_OFFSET + 8 + 8,
+  // No word has one letter, so length 1 is only its five counts.
+  BIG_WMP_FILE_LENGTH_2_OFFSET = BIG_WMP_FILE_LENGTH_1_OFFSET + 5 * 4,
+  BIG_WMP_FILE_LENGTH_2_SLOTS_OFFSET = BIG_WMP_FILE_LENGTH_2_OFFSET + 5 * 4,
 };
 
 // Words of one length, one after another, that can be sorted to compare two
@@ -223,7 +253,6 @@ static void assert_same_words_as_wmp(BigWMPTest *test, const WMP *wmp,
 }
 
 static void test_big_wmp_matches_wmp(void) {
-  enum { MAX_WMP_BLANKS = 2, WORD_PERIOD = 9 };
   // The standard tiles on any board: a WMP takes no more than two blanks.
   Config *config =
       config_create_or_die("set -lex CSW21 -ld english -wmp false");
@@ -247,11 +276,13 @@ static void test_big_wmp_matches_wmp(void) {
   assert(num_big_words == num_words);
 
   MachineLetter tiles[BOARD_DIM];
-  for (int word_idx = 0; word_idx < num_words; word_idx += WORD_PERIOD) {
+  for (int word_idx = 0; word_idx < num_words;
+       word_idx += BIG_WMP_TEST_WORD_PERIOD) {
     const DictionaryWord *word = dictionary_word_list_get_word(words, word_idx);
     const int length = dictionary_word_get_length(word);
     for (int num_blanks = 0;
-         num_blanks <= MAX_WMP_BLANKS && num_blanks <= length; num_blanks++) {
+         num_blanks <= BIG_WMP_TEST_MAX_WMP_BLANKS && num_blanks <= length;
+         num_blanks++) {
       // Racks that spell a word
       memcpy(tiles, dictionary_word_get_word(word), (size_t)length);
       replace_with_blanks(test->prng, tiles, length, num_blanks);
@@ -324,11 +355,11 @@ static void assert_same_words_as_list(BigWMPTest *test,
 static DictionaryWordList *create_random_words(XoshiroPRNG *prng,
                                                int num_letters, int num_words,
                                                int max_length) {
-  enum { NUM_LETTERS_PER_WORD = 3 };
   DictionaryWordList *words = dictionary_word_list_create();
   for (int word_idx = 0; word_idx < num_words; word_idx++) {
-    MachineLetter letters[NUM_LETTERS_PER_WORD];
-    for (int letter_idx = 0; letter_idx < NUM_LETTERS_PER_WORD; letter_idx++) {
+    MachineLetter letters[BIG_WMP_TEST_LETTERS_PER_WORD];
+    for (int letter_idx = 0; letter_idx < BIG_WMP_TEST_LETTERS_PER_WORD;
+         letter_idx++) {
       letters[letter_idx] = get_random_letter(prng, num_letters);
     }
     // Always some with the last letter, whose bit is the highest.
@@ -340,7 +371,7 @@ static DictionaryWordList *create_random_words(XoshiroPRNG *prng,
     MachineLetter word[MAX_KWG_STRING_LENGTH] = {0};
     for (int letter_idx = 0; letter_idx < length; letter_idx++) {
       word[letter_idx] =
-          letters[prng_get_random_number(prng, NUM_LETTERS_PER_WORD)];
+          letters[prng_get_random_number(prng, BIG_WMP_TEST_LETTERS_PER_WORD)];
     }
     dictionary_word_list_add_word(words, word, length);
   }
@@ -356,10 +387,9 @@ static DictionaryWordList *create_random_words(XoshiroPRNG *prng,
 
 // Words of an alphabet of num_letters letters, with up to 5 blanks.
 static void test_big_wmp_random_words(const LetterDistribution *ld) {
-  enum { NUM_WORDS = 1500, MAX_BLANKS = 6 };
   XoshiroPRNG *prng = prng_create(3);
-  DictionaryWordList *words =
-      create_random_words(prng, ld_get_size(ld), NUM_WORDS, BOARD_DIM);
+  DictionaryWordList *words = create_random_words(
+      prng, ld_get_size(ld), BIG_WMP_TEST_RANDOM_WORDS, BOARD_DIM);
   ErrorStack *error_stack = error_stack_create();
   BigWMP *big_wmp = make_big_wmp_from_words(words, ld, error_stack);
   assert(error_stack_is_empty(error_stack));
@@ -370,7 +400,7 @@ static void test_big_wmp_random_words(const LetterDistribution *ld) {
        word_idx++) {
     const DictionaryWord *word = dictionary_word_list_get_word(words, word_idx);
     const int length = dictionary_word_get_length(word);
-    const int num_blanks = word_idx % (MAX_BLANKS + 1);
+    const int num_blanks = word_idx % (BIG_WMP_TEST_MAX_BLANKS + 1);
     if (num_blanks > length) {
       continue;
     }
@@ -383,7 +413,8 @@ static void test_big_wmp_random_words(const LetterDistribution *ld) {
     assert_same_words_as_list(test, words, tiles, length);
   }
   // The word of one letter alone, whose blanks must all be that letter.
-  for (int num_blanks = 0; num_blanks <= MAX_BLANKS; num_blanks++) {
+  for (int num_blanks = 0; num_blanks <= BIG_WMP_TEST_MAX_BLANKS;
+       num_blanks++) {
     memset(tiles, ld_get_size(ld) - 1, sizeof(tiles));
     memset(tiles, BLANK_MACHINE_LETTER, (size_t)num_blanks);
     assert_same_words_as_list(test, words, tiles, BOARD_DIM);
@@ -391,14 +422,15 @@ static void test_big_wmp_random_words(const LetterDistribution *ld) {
   }
   // More of each letter than most words, or any, have.
   for (int ml = 1; ml < ld_get_size(ld); ml++) {
-    for (int num_blanks = 0; num_blanks <= MAX_BLANKS; num_blanks++) {
+    for (int num_blanks = 0; num_blanks <= BIG_WMP_TEST_MAX_BLANKS;
+         num_blanks++) {
       memset(tiles, ml, sizeof(tiles));
       memset(tiles, BLANK_MACHINE_LETTER, (size_t)num_blanks);
       assert_same_words_as_list(test, words, tiles, BOARD_DIM);
     }
   }
   // Nothing but blanks spells every word of its length.
-  for (int length = 1; length <= MAX_BLANKS; length++) {
+  for (int length = 1; length <= BIG_WMP_TEST_MAX_BLANKS; length++) {
     memset(tiles, BLANK_MACHINE_LETTER, sizeof(tiles));
     assert_same_words_as_list(test, words, tiles, length);
     assert(test->expected.num_words == (int)big_wmp->lengths[length].num_words);
@@ -419,15 +451,16 @@ static void test_big_wmp_random_words(const LetterDistribution *ld) {
 // words. That is too rare to wait for, so every slot is given the check of the
 // class looked up.
 static void test_big_wmp_equal_hash_checks(const LetterDistribution *ld) {
-  enum { NUM_WORDS = 400, WORD_LENGTH = 6 };
   XoshiroPRNG *prng = prng_create(23);
   DictionaryWordList *words =
-      create_random_words(prng, ld_get_size(ld), NUM_WORDS, WORD_LENGTH);
+      create_random_words(prng, ld_get_size(ld), BIG_WMP_TEST_EQUAL_HASH_WORDS,
+                          BIG_WMP_TEST_EQUAL_HASH_LENGTH);
   ErrorStack *error_stack = error_stack_create();
   BigWMP *big_wmp = make_big_wmp_from_words(words, ld, error_stack);
   assert(error_stack_is_empty(error_stack));
   BigWMPTest *test = big_wmp_test_create(big_wmp);
-  const BigWMPForLength *for_length = &big_wmp->lengths[WORD_LENGTH];
+  const BigWMPForLength *for_length =
+      &big_wmp->lengths[BIG_WMP_TEST_EQUAL_HASH_LENGTH];
   const size_t slots_bytes = for_length->num_slots * sizeof(BigWMPEntry);
   BigWMPEntry *slots = malloc_or_die(slots_bytes);
   memcpy(slots, for_length->slots, slots_bytes);
@@ -441,8 +474,8 @@ static void test_big_wmp_equal_hash_checks(const LetterDistribution *ld) {
     assert_same_words_as_list(test, words,
                               for_length->word_letters +
                                   (size_t)slots[class_idx].word_start *
-                                      WORD_LENGTH,
-                              WORD_LENGTH);
+                                      BIG_WMP_TEST_EQUAL_HASH_LENGTH,
+                              BIG_WMP_TEST_EQUAL_HASH_LENGTH);
     memcpy(for_length->slots, slots, slots_bytes);
   }
   free(slots);
@@ -456,19 +489,21 @@ static void test_big_wmp_equal_hash_checks(const LetterDistribution *ld) {
 // The filters must pass a rack whose blanks all have to be the same letter. In
 // a list this small they pass few others, which would hide it if they did not.
 static void test_big_wmp_repeated_blank_letters(const LetterDistribution *ld) {
-  enum { MIN_BLANKS = 1, MAX_BLANKS = 3 };
   MachineLetter tiles[MAX_KWG_STRING_LENGTH];
   memset(tiles, ld_get_size(ld) - 1, sizeof(tiles));
   DictionaryWordList *words = dictionary_word_list_create();
-  for (int length = MAX_BLANKS; length <= BOARD_DIM; length++) {
+  for (int length = BIG_WMP_TEST_MAX_REPEATED_BLANKS; length <= BOARD_DIM;
+       length++) {
     dictionary_word_list_add_word(words, tiles, length);
   }
   ErrorStack *error_stack = error_stack_create();
   BigWMP *big_wmp = make_big_wmp_from_words(words, ld, error_stack);
   assert(error_stack_is_empty(error_stack));
-  for (int num_blanks = MIN_BLANKS; num_blanks <= MAX_BLANKS; num_blanks++) {
+  for (int num_blanks = BIG_WMP_TEST_MIN_REPEATED_BLANKS;
+       num_blanks <= BIG_WMP_TEST_MAX_REPEATED_BLANKS; num_blanks++) {
     memset(tiles, BLANK_MACHINE_LETTER, (size_t)num_blanks);
-    for (int length = MAX_BLANKS; length <= BOARD_DIM; length++) {
+    for (int length = BIG_WMP_TEST_MAX_REPEATED_BLANKS; length <= BOARD_DIM;
+         length++) {
       const BigBitRack bit_rack = big_bit_rack_create_from_word(tiles, length);
       assert(big_wmp_may_have_words(big_wmp, &bit_rack, length));
       assert(big_wmp_find_words(big_wmp, &bit_rack, length, NULL, 0) == 1);
@@ -508,6 +543,40 @@ test_big_wmp_has_words_longer_than_board(const LetterDistribution *ld) {
   dictionary_word_list_destroy(words);
 }
 
+// Words with a letter that the distribution does not have, as when the wrong
+// one is named, or with a blank, make no wordmap.
+static void test_big_wmp_other_letters(const LetterDistribution *ld) {
+  const MachineLetter other_letters[] = {
+      BLANK_MACHINE_LETTER, (MachineLetter)ld_get_size(ld), UINT8_MAX >> 2};
+  const int num_other_letters =
+      (int)(sizeof(other_letters) / sizeof(other_letters[0]));
+  ErrorStack *error_stack = error_stack_create();
+  for (int case_idx = 0; case_idx < num_other_letters; case_idx++) {
+    DictionaryWordList *words = dictionary_word_list_create();
+    const MachineLetter good_word[2] = {1, 2};
+    const MachineLetter bad_word[3] = {1, other_letters[case_idx], 1};
+    dictionary_word_list_add_word(words, good_word, 2);
+    dictionary_word_list_add_word(words, bad_word, 3);
+    const BigWMP *big_wmp = make_big_wmp_from_words(words, ld, error_stack);
+    assert(!big_wmp);
+    assert(error_stack_top(error_stack) == ERROR_STATUS_WMP_DIFFERENT_LETTERS);
+    error_stack_reset(error_stack);
+    // A word graph has no blanks, as 0 ends a list of its nodes.
+    if (other_letters[case_idx] != BLANK_MACHINE_LETTER) {
+      KWG *kwg = make_kwg_from_words_small(words, KWG_MAKER_OUTPUT_DAWG,
+                                           KWG_MAKER_MERGE_EXACT);
+      big_wmp = make_big_wmp_from_kwg(kwg, ld, error_stack);
+      assert(!big_wmp);
+      assert(error_stack_top(error_stack) ==
+             ERROR_STATUS_WMP_DIFFERENT_LETTERS);
+      error_stack_reset(error_stack);
+      kwg_destroy(kwg);
+    }
+    dictionary_word_list_destroy(words);
+  }
+  error_stack_destroy(error_stack);
+}
+
 static void test_big_wmp_alphabets(void) {
   ErrorStack *error_stack = error_stack_create();
   LetterDistribution *polish =
@@ -518,6 +587,7 @@ static void test_big_wmp_alphabets(void) {
   test_big_wmp_equal_hash_checks(polish);
   test_big_wmp_repeated_blank_letters(polish);
   test_big_wmp_has_words_longer_than_board(polish);
+  test_big_wmp_other_letters(polish);
 
   // The largest alphabet, and one letter too many. Only the size, the letters
   // and the name are read.
@@ -650,12 +720,11 @@ static void assert_big_wmps_equal(const BigWMP *big_wmp_1,
 static void test_big_wmp_letters_fingerprint(void) {
   // The first three have the letters A to Z. Catalan has as many, not all the
   // same.
-  static const char *const names[] = {"english", "english_super", "french",
-                                      "catalan", "polish"};
-  enum { NUM_NAMES = sizeof(names) / sizeof(names[0]), NUM_SAME_LETTERS = 3 };
-  uint64_t fingerprints[NUM_NAMES];
+  static const char *const names[BIG_WMP_TEST_NUM_NAMES] = {
+      "english", "english_super", "french", "catalan", "polish"};
+  uint64_t fingerprints[BIG_WMP_TEST_NUM_NAMES];
   ErrorStack *error_stack = error_stack_create();
-  for (int name_idx = 0; name_idx < NUM_NAMES; name_idx++) {
+  for (int name_idx = 0; name_idx < BIG_WMP_TEST_NUM_NAMES; name_idx++) {
     LetterDistribution *ld =
         ld_create(DEFAULT_TEST_DATA_PATH, names[name_idx], error_stack);
     assert(error_stack_is_empty(error_stack));
@@ -663,33 +732,20 @@ static void test_big_wmp_letters_fingerprint(void) {
     ld_destroy(ld);
     for (int other_idx = 0; other_idx < name_idx; other_idx++) {
       assert((fingerprints[name_idx] == fingerprints[other_idx]) ==
-             (name_idx < NUM_SAME_LETTERS));
+             (name_idx < BIG_WMP_TEST_SAME_LETTERS_NAMES));
     }
   }
   error_stack_destroy(error_stack);
 }
 
 static void test_big_wmp_files(void) {
-  enum {
-    NUM_WORDS = 300,
-    MAX_LENGTH = 6,
-    VERSION_OFFSET = BIG_WMP_MAGIC_BYTES,
-    NUM_LETTERS_OFFSET = VERSION_OFFSET + 4,
-    MAX_WORD_LENGTH_OFFSET = NUM_LETTERS_OFFSET + 4,
-    COMPLETE_LENGTH_OFFSET = MAX_WORD_LENGTH_OFFSET + 4,
-    LETTERS_OFFSET = COMPLETE_LENGTH_OFFSET + 4,
-    // After the word graph's hash.
-    LENGTH_1_OFFSET = LETTERS_OFFSET + 8 + 8,
-    // No word has one letter, so length 1 is only its five counts.
-    LENGTH_2_OFFSET = LENGTH_1_OFFSET + 5 * 4,
-    LENGTH_2_SLOTS_OFFSET = LENGTH_2_OFFSET + 5 * 4,
-  };
   ErrorStack *error_stack = error_stack_create();
   LetterDistribution *ld =
       ld_create(DEFAULT_TEST_DATA_PATH, "polish", error_stack);
   XoshiroPRNG *prng = prng_create(5);
   DictionaryWordList *words =
-      create_random_words(prng, ld_get_size(ld), NUM_WORDS, MAX_LENGTH);
+      create_random_words(prng, ld_get_size(ld), BIG_WMP_TEST_FILE_WORDS,
+                          BIG_WMP_TEST_FILE_MAX_LENGTH);
   BigWMP *big_wmp = make_big_wmp_from_words(words, ld, error_stack);
   assert(error_stack_is_empty(error_stack));
   big_wmp->kwg_hash = UINT64_C(0x0123456789ABCDEF);
@@ -728,11 +784,12 @@ static void test_big_wmp_files(void) {
   bad[0]++;
   assert_file_refused(filename, ld, bad, num_bytes, ERROR_STATUS_RW_READ_ERROR);
   memcpy(bad, good, num_bytes);
-  bad[VERSION_OFFSET]++;
+  bad[BIG_WMP_FILE_VERSION_OFFSET]++;
   assert_file_refused(filename, ld, bad, num_bytes,
                       ERROR_STATUS_WMP_UNSUPPORTED_VERSION);
   // Another number of letters, or other letters
-  static const int letters_offsets[2] = {NUM_LETTERS_OFFSET, LETTERS_OFFSET};
+  static const int letters_offsets[2] = {BIG_WMP_FILE_NUM_LETTERS_OFFSET,
+                                         BIG_WMP_FILE_LETTERS_OFFSET};
   for (int case_idx = 0; case_idx < 2; case_idx++) {
     memcpy(bad, good, num_bytes);
     bad[letters_offsets[case_idx]]++;
@@ -741,34 +798,38 @@ static void test_big_wmp_files(void) {
   }
   // Made with a smaller board, with a larger one, and with an impossible one
   memcpy(bad, good, num_bytes);
-  bad[COMPLETE_LENGTH_OFFSET] = BOARD_DIM - 1;
+  bad[BIG_WMP_FILE_COMPLETE_LENGTH_OFFSET] = BOARD_DIM - 1;
   assert_file_refused(filename, ld, bad, num_bytes,
                       ERROR_STATUS_WMP_INCOMPATIBLE_BOARD_DIM);
-  bad[COMPLETE_LENGTH_OFFSET] = BIG_WMP_MAX_WORD_LENGTH;
+  bad[BIG_WMP_FILE_COMPLETE_LENGTH_OFFSET] = BIG_WMP_MAX_WORD_LENGTH;
   write_bytes(filename, bad, num_bytes);
   loaded = big_wmp_create_from_file(filename, ld, error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(loaded->complete_length == BIG_WMP_MAX_WORD_LENGTH);
   big_wmp_destroy(loaded);
-  bad[COMPLETE_LENGTH_OFFSET] = BIG_WMP_MAX_WORD_LENGTH + 1;
+  bad[BIG_WMP_FILE_COMPLETE_LENGTH_OFFSET] = BIG_WMP_MAX_WORD_LENGTH + 1;
   assert_file_refused(filename, ld, bad, num_bytes, ERROR_STATUS_RW_READ_ERROR);
   // A letter that the alphabet does not have, in the last word
   memcpy(bad, good, num_bytes);
   size_t last_letter_offset = num_bytes - 1;
-  for (int length = BIG_WMP_MAX_WORD_LENGTH; length > MAX_LENGTH; length--) {
+  for (int length = BIG_WMP_MAX_WORD_LENGTH;
+       length > BIG_WMP_TEST_FILE_MAX_LENGTH; length--) {
     // An empty length's counts
     last_letter_offset -= 5 * sizeof(uint32_t);
   }
   bad[last_letter_offset] = (uint8_t)ld_get_size(ld);
   assert_file_refused(filename, ld, bad, num_bytes, ERROR_STATUS_RW_READ_ERROR);
+  // A blank there
+  bad[last_letter_offset] = BLANK_MACHINE_LETTER;
+  assert_file_refused(filename, ld, bad, num_bytes, ERROR_STATUS_RW_READ_ERROR);
   memcpy(bad, good, num_bytes);
-  bad[MAX_WORD_LENGTH_OFFSET]++;
+  bad[BIG_WMP_FILE_MAX_WORD_LENGTH_OFFSET]++;
   assert_file_refused(filename, ld, bad, num_bytes, ERROR_STATUS_RW_READ_ERROR);
   // Each count of a length wrong, by a little and by a lot
   for (int count_idx = 0; count_idx < 5; count_idx++) {
     for (int byte_idx = 0; byte_idx < 4; byte_idx += 3) {
       memcpy(bad, good, num_bytes);
-      bad[LENGTH_2_OFFSET + 4 * count_idx + byte_idx]++;
+      bad[BIG_WMP_FILE_LENGTH_2_OFFSET + 4 * count_idx + byte_idx]++;
       assert_file_refused(filename, ld, bad, num_bytes,
                           ERROR_STATUS_RW_READ_ERROR);
     }
@@ -779,7 +840,7 @@ static void test_big_wmp_files(void) {
     slot_idx++;
   }
   memcpy(bad, good, num_bytes);
-  bad[LENGTH_2_SLOTS_OFFSET + slot_idx * (int)sizeof(BigWMPEntry) +
+  bad[BIG_WMP_FILE_LENGTH_2_SLOTS_OFFSET + slot_idx * (int)sizeof(BigWMPEntry) +
       (int)offsetof(BigWMPEntry, word_start) + 2]++;
   assert_file_refused(filename, ld, bad, num_bytes, ERROR_STATUS_RW_READ_ERROR);
 

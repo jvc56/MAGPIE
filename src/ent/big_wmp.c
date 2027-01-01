@@ -698,8 +698,8 @@ void big_wmp_write(const BigWMP *big_wmp, const char *filename,
 }
 
 // Whether every class's words are among the length's words, some slot is empty
-// for a probe to end at, and every letter is one of num_letters, so that no
-// lookup can read outside the tables or run on for ever.
+// for a probe to end at, and every letter is one of num_letters and not a
+// blank, so that no lookup can read outside the tables or run on for ever.
 static bool big_wmp_length_is_valid(const BigWMPForLength *for_length,
                                     int word_length, int num_letters) {
   uint32_t num_classes = 0;
@@ -720,12 +720,14 @@ static bool big_wmp_length_is_valid(const BigWMPForLength *for_length,
   }
   const size_t num_word_letters =
       (size_t)for_length->num_words * (size_t)word_length;
+  MachineLetter lowest_ml = UINT8_MAX;
   MachineLetter highest_ml = 0;
   for (size_t letter_idx = 0; letter_idx < num_word_letters; letter_idx++) {
     const MachineLetter ml = for_length->word_letters[letter_idx];
+    lowest_ml = ml < lowest_ml ? ml : lowest_ml;
     highest_ml = ml > highest_ml ? ml : highest_ml;
   }
-  return highest_ml < num_letters;
+  return lowest_ml > BLANK_MACHINE_LETTER && highest_ml < num_letters;
 }
 
 // Reads a length whose arrays must take no more than *bytes_left, which it

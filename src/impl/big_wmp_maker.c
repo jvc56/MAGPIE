@@ -25,11 +25,22 @@ typedef struct BigWMPWordList {
 // The words of each length up to BIG_WMP_MAX_WORD_LENGTH.
 typedef struct BigWMPWordLists {
   BigWMPWordList lengths[BIG_WMP_MAX_WORD_LENGTH + 1];
+  // The size of the alphabet, and whether any word, which is then left out, has
+  // a blank or a letter past its end.
+  int num_letters;
+  bool has_other_letters;
 } BigWMPWordLists;
 
 static void word_lists_add(BigWMPWordLists *word_lists,
                            const MachineLetter *word, int length) {
   assert(length > 0 && length <= BIG_WMP_MAX_WORD_LENGTH);
+  for (int letter_idx = 0; letter_idx < length; letter_idx++) {
+    if (word[letter_idx] == BLANK_MACHINE_LETTER ||
+        word[letter_idx] >= word_lists->num_letters) {
+      word_lists->has_other_letters = true;
+      return;
+    }
+  }
   BigWMPWordList *word_list = &word_lists->lengths[length];
   if (word_list->num_words == word_list->capacity) {
     word_list->capacity = word_list->capacity ? word_list->capacity * 2 : 256;
@@ -128,8 +139,20 @@ static void make_big_wmp_length(BigWMP *big_wmp, int word_length,
   free(items);
 }
 
+// Returns NULL and pushes an error if a word has a letter that ld does not,
+// which only the words of a lexicon for another distribution do.
 static BigWMP *make_big_wmp_from_word_lists(const BigWMPWordLists *word_lists,
-                                            const LetterDistribution *ld) {
+                                            const LetterDistribution *ld,
+                                            ErrorStack *error_stack) {
+  if (word_lists->has_other_letters) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_WMP_DIFFERENT_LETTERS,
+        get_formatted_string("cannot make a big wordmap for letter "
+                             "distribution '%s': the lexicon has letters that "
+                             "it does not",
+                             ld_get_name(ld)));
+    return NULL;
+  }
   BigWMP *big_wmp = big_wmp_create_empty(ld);
   for (int length = 1; length <= BIG_WMP_MAX_WORD_LENGTH; length++) {
     if (word_lists->lengths[length].num_words > 0) {
@@ -160,14 +183,14 @@ BigWMP *make_big_wmp_from_words(const DictionaryWordList *words,
   if (!ld_is_supported(ld, error_stack)) {
     return NULL;
   }
-  BigWMPWordLists word_lists = {0};
+  BigWMPWordLists word_lists = {.num_letters = ld_get_size(ld)};
   const int num_words = dictionary_word_list_get_count(words);
   for (int word_idx = 0; word_idx < num_words; word_idx++) {
     const DictionaryWord *word = dictionary_word_list_get_word(words, word_idx);
     word_lists_add(&word_lists, dictionary_word_get_word(word),
                    dictionary_word_get_length(word));
   }
-  BigWMP *big_wmp = make_big_wmp_from_word_lists(&word_lists, ld);
+  BigWMP *big_wmp = make_big_wmp_from_word_lists(&word_lists, ld, error_stack);
   word_lists_destroy_contents(&word_lists);
   return big_wmp;
 }
@@ -199,12 +222,15 @@ BigWMP *make_big_wmp_from_kwg(const KWG *kwg, const LetterDistribution *ld,
   if (!ld_is_supported(ld, error_stack)) {
     return NULL;
   }
-  BigWMPWordLists word_lists = {0};
+  BigWMPWordLists word_lists = {.num_letters = ld_get_size(ld)};
   MachineLetter word[BIG_WMP_MAX_WORD_LENGTH];
   add_words_from_kwg(kwg, kwg_get_dawg_root_node_index(kwg), word, 0,
                      &word_lists);
-  BigWMP *big_wmp = make_big_wmp_from_word_lists(&word_lists, ld);
+  BigWMP *big_wmp = make_big_wmp_from_word_lists(&word_lists, ld, error_stack);
   word_lists_destroy_contents(&word_lists);
+  if (!big_wmp) {
+    return NULL;
+  }
   big_wmp->complete_length = BIG_WMP_MAX_WORD_LENGTH;
   big_wmp->kwg_hash = kwg_get_hash(kwg);
   return big_wmp;
