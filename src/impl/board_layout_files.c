@@ -86,7 +86,7 @@ void board_layout_write_json_list(StringBuilder *sb, const char *data_paths) {
     }
     BoardLayout *layout = board_layout_create();
     if (!listed) {
-      board_layout_load(layout, data_paths, name, errors);
+      board_layout_load_unchecked(layout, data_paths, name, errors);
     }
     if (listed || !error_stack_is_empty(errors)) {
       error_stack_reset(errors);
@@ -102,6 +102,12 @@ void board_layout_write_json_list(StringBuilder *sb, const char *data_paths) {
       json_write_raw_key(sb, "builtIn", &first);
       string_builder_add_string(sb, board_layout_is_built_in(name) ? "true"
                                                                    : "false");
+      board_layout_check_multipliers(layout, errors);
+      if (!error_stack_is_empty(errors)) {
+        char *problem = error_stack_get_string_and_reset(errors);
+        json_write_string_field(sb, "problem", problem, &first);
+        free(problem);
+      }
       json_write_object_end(sb);
     }
     board_layout_destroy(layout);

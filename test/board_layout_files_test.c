@@ -2,12 +2,14 @@
 
 #include "../src/def/board_defs.h"
 #include "../src/def/cmd_api_defs.h"
+#include "../src/def/multiplier_defs.h"
 #include "../src/impl/engine_dispatch.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
 #include "test_platform.h"
 #include <assert.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdlib.h>
 
 // Bricks at 8A and 8O, a quadruple word at the start and a quadruple letter
@@ -147,10 +149,31 @@ void test_board_layout_files(void) {
   assert_save(engine, "mine.txt", no_bonus, "letters, digits");
   assert_save(engine, "", no_bonus, "letters, digits");
   assert_save(engine, "mine", "7, 7\nshort", "\"error\":");
-  char *quadruple_words = get_board_of('~');
-  assert_save(engine, "mine", quadruple_words,
-              "rows 1-15 (16388), columns A-O (16388)");
-  free(quadruple_words);
+  // Saved by a MAGPIE that took it, a layout that multiplies a tile by too much
+  // is listed with the reason, and can be replaced or deleted.
+  if (MAX_TILE_MULTIPLIER == UINT8_MAX) {
+    char *quadruple_words = get_board_of('~');
+    const char *reason = ": rows 1-15 (";
+    assert_save(engine, "mine", quadruple_words, reason);
+    assert_reply(engine, list, "\"problem\"", false);
+    char *path = get_formatted_string("%s/layouts/old.txt", folder);
+    ErrorStack *error_stack = error_stack_create();
+    write_string_to_file(path, "w", quadruple_words, error_stack);
+    assert(error_stack_is_empty(error_stack));
+    error_stack_destroy(error_stack);
+    free(path);
+    free(quadruple_words);
+    assert_reply(engine, list, "\"name\":\"old\"", true);
+    assert_reply(engine, list, reason, true);
+    char *on_old = commit_request("old");
+    assert_reply(engine, on_old, reason, true);
+    free(on_old);
+    assert_save(engine, "old", no_bonus, "{\"id\":1}");
+    assert_reply(engine, list, "\"problem\"", false);
+    assert_reply(engine,
+                 "{\"id\":4,\"type\":\"deleteLayout\",\"name\":\"old\"}",
+                 "\"error\"", false);
+  }
   char *bricked_start = layout_text("7, 6", '#');
   assert_save(engine, "mine", bricked_start, "start square");
   assert_reply(engine, on_mine, "\"score\":14", true);

@@ -11,7 +11,7 @@
 //
 // Eight bits are enough for the standard 15x15 board, which reaches 56. The
 // standard 21x21 board reaches 290.
-#if defined(MAGPIE_BIG) || BOARD_DIM > 15
+#if defined(MAGPIE_BIG) || BOARD_DIM == 21
 typedef uint16_t tile_multiplier_t;
 #define MAX_TILE_MULTIPLIER UINT16_MAX
 #else

@@ -16,6 +16,15 @@ void board_layout_parse_split_file(BoardLayout *bl,
                                    ErrorStack *error_stack);
 void board_layout_load(BoardLayout *bl, const char *data_paths,
                        const char *board_layout_name, ErrorStack *error_stack);
+// Loads a layout that board_layout_check_multipliers may refuse: one to show,
+// not to play on.
+void board_layout_load_unchecked(BoardLayout *bl, const char *data_paths,
+                                 const char *board_layout_name,
+                                 ErrorStack *error_stack);
+// Refuses a layout on which a play could multiply a tile by more than move
+// generation holds, where it would miss the best plays.
+void board_layout_check_multipliers(const BoardLayout *bl,
+                                    ErrorStack *error_stack);
 char *board_layout_get_default_name(void);
 const char *board_layout_get_name(const BoardLayout *bl);
 bool board_layout_is_name_default(const char *board_layout_name);

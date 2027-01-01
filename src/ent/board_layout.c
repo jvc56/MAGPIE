@@ -167,30 +167,38 @@ static void add_lines_over_limit(StringBuilder *sb,
   }
 }
 
-// Refuses a layout on which a play could multiply a tile by more than move
-// generation holds, where it would miss the best plays.
-static void check_multipliers(const char *board_layout_name,
-                              const BonusSquare *bonus_squares,
-                              ErrorStack *error_stack) {
+void board_layout_check_multipliers(const BoardLayout *bl,
+                                    ErrorStack *error_stack) {
   StringBuilder *lines = string_builder_create();
-  add_lines_over_limit(lines, bonus_squares, true);
-  add_lines_over_limit(lines, bonus_squares, false);
+  add_lines_over_limit(lines, bl->bonus_squares, true);
+  add_lines_over_limit(lines, bl->bonus_squares, false);
   if (string_builder_length(lines) > 0) {
     error_stack_push(
         error_stack, ERROR_STATUS_BOARD_LAYOUT_MULTIPLIER_TOO_LARGE,
         get_formatted_string(
             "one play can multiply a tile by at most %d, but on board layout "
             "'%s' a play of %d tiles could multiply one by more: %s",
-            MAX_TILE_MULTIPLIER, board_layout_name, RACK_SIZE,
+            MAX_TILE_MULTIPLIER, bl->name, RACK_SIZE,
             string_builder_peek(lines)));
   }
   string_builder_destroy(lines);
 }
 
-void board_layout_parse_split_file(BoardLayout *bl,
-                                   const char *board_layout_name,
-                                   const StringSplitter *file_lines,
-                                   ErrorStack *error_stack) {
+// Moves what source holds to bl, unless an error refused it, and destroys
+// source.
+static void take_if_valid(BoardLayout *bl, BoardLayout *source,
+                          const ErrorStack *error_stack) {
+  if (error_stack_is_empty(error_stack)) {
+    free(bl->name);
+    *bl = *source;
+    source->name = NULL;
+  }
+  board_layout_destroy(source);
+}
+
+static void parse_split_file(BoardLayout *bl, const char *board_layout_name,
+                             const StringSplitter *file_lines,
+                             ErrorStack *error_stack) {
   const int number_of_rows = string_splitter_get_number_of_items(file_lines);
 
   if (number_of_rows != BOARD_DIM + 1) {
@@ -244,18 +252,27 @@ void board_layout_parse_split_file(BoardLayout *bl,
       tmp_bonus_squares[index] = bonus_square;
     }
   }
-  check_multipliers(board_layout_name, tmp_bonus_squares, error_stack);
-  if (!error_stack_is_empty(error_stack)) {
-    return;
-  }
   memcpy(bl->bonus_squares, tmp_bonus_squares, sizeof(tmp_bonus_squares));
   memcpy(bl->start_coords, tmp_start_coords, sizeof(tmp_start_coords));
   free(bl->name);
   bl->name = string_duplicate(board_layout_name);
 }
 
-void board_layout_load(BoardLayout *bl, const char *data_paths,
-                       const char *board_layout_name, ErrorStack *error_stack) {
+void board_layout_parse_split_file(BoardLayout *bl,
+                                   const char *board_layout_name,
+                                   const StringSplitter *file_lines,
+                                   ErrorStack *error_stack) {
+  BoardLayout *parsed = board_layout_create();
+  parse_split_file(parsed, board_layout_name, file_lines, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    board_layout_check_multipliers(parsed, error_stack);
+  }
+  take_if_valid(bl, parsed, error_stack);
+}
+
+void board_layout_load_unchecked(BoardLayout *bl, const char *data_paths,
+                                 const char *board_layout_name,
+                                 ErrorStack *error_stack) {
   char *layout_filename = data_filepaths_get_readable_filename(
       data_paths, board_layout_name, DATA_FILEPATH_TYPE_LAYOUT, error_stack);
   if (error_stack_is_empty(error_stack)) {
@@ -265,14 +282,24 @@ void board_layout_load(BoardLayout *bl, const char *data_paths,
       StringSplitter *layout_rows =
           split_string_by_newline(file_contents, error_stack);
       if (error_stack_is_empty(error_stack)) {
-        board_layout_parse_split_file(bl, board_layout_name, layout_rows,
-                                      error_stack);
+        parse_split_file(bl, board_layout_name, layout_rows, error_stack);
       }
       string_splitter_destroy(layout_rows);
     }
     free(file_contents);
   }
   free(layout_filename);
+}
+
+void board_layout_load(BoardLayout *bl, const char *data_paths,
+                       const char *board_layout_name, ErrorStack *error_stack) {
+  BoardLayout *loaded = board_layout_create();
+  board_layout_load_unchecked(loaded, data_paths, board_layout_name,
+                              error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    board_layout_check_multipliers(loaded, error_stack);
+  }
+  take_if_valid(bl, loaded, error_stack);
 }
 
 char *board_layout_get_default_name(void) {
