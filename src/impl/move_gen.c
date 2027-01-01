@@ -1915,7 +1915,7 @@ static inline void shadow_record_small(MoveGen *gen) {
 // and the new value. The search loop this replaces mispredicted on its exit.
 static inline void
 insert_unrestricted_effective_letter_multiplier(MoveGen *gen,
-                                                uint8_t multiplier) {
+                                                uint16_t multiplier) {
   uint16_t *muls = gen->descending_effective_letter_multipliers;
   uint16_t old_muls[WORD_ALIGNING_RACK_SIZE];
   memcpy(old_muls, muls, sizeof(old_muls));
@@ -1940,13 +1940,13 @@ static inline void maybe_recalculate_effective_multipliers(MoveGen *gen) {
          sizeof(gen->descending_effective_letter_multipliers));
   for (int multiplier_idx = 0;
        multiplier_idx < gen->num_unrestricted_multipliers; multiplier_idx++) {
-    const uint8_t xw_multiplier =
+    const uint16_t xw_multiplier =
         gen->unrestricted_multipliers[multiplier_idx].multiplier;
     const uint8_t col = gen->unrestricted_multipliers[multiplier_idx].column;
     const BonusSquare bonus_square = gen_cache_get_bonus_square(gen, col);
     const uint8_t letter_multiplier =
         bonus_square_get_letter_multiplier(bonus_square);
-    const uint8_t effective_letter_multiplier =
+    const uint16_t effective_letter_multiplier =
         gen->shadow_word_multiplier * letter_multiplier + xw_multiplier;
     insert_unrestricted_effective_letter_multiplier(
         gen, effective_letter_multiplier);
@@ -1971,7 +1971,7 @@ static inline void insert_unrestricted_multipliers(MoveGen *gen, int col) {
   gen->unrestricted_multipliers[gen->num_unrestricted_multipliers].multiplier =
       effective_cross_word_multiplier;
   gen->unrestricted_multipliers[gen->num_unrestricted_multipliers].column = col;
-  const uint8_t main_word_multiplier =
+  const uint16_t main_word_multiplier =
       gen->shadow_word_multiplier * letter_multiplier;
   insert_unrestricted_effective_letter_multiplier(
       gen, main_word_multiplier + effective_cross_word_multiplier);
