@@ -701,6 +701,14 @@ void game_history_destroy(GameHistory *game_history) {
 void game_history_truncate_to_played_events(GameHistory *game_history) {
   for (int i = game_history->num_played_events; i < game_history->num_events;
        i++) {
+    const GameEvent *event = &game_history->events[i];
+    if (game_event_is_move_type(event)) {
+      // The rack that the player held after this turn goes with it.
+      GameHistoryPlayer *player =
+          game_history->players[game_event_get_player_index(event)];
+      memset(&player->last_rack, 0, sizeof(Rack));
+      memset(&player->rack_to_draw_before_pass_out_game_end, 0, sizeof(Rack));
+    }
     game_event_reset(&game_history->events[i]);
   }
   game_history->num_events = game_history->num_played_events;

@@ -2901,6 +2901,72 @@ static double play_chooser_get_final_spread(const Game *game) {
   return spread;
 }
 
+// What a game that ended on scoreless turns is worth to the player on turn, who
+// doesn't know all the opponent's tiles: the mean over every rack that the
+// opponent can have, by its chance, of the utility of the final spread, or of
+// the spread itself. The spread depends only on the rack's score, so the ways
+// to draw the hidden tiles from the unseen ones are counted by score.
+static double
+play_chooser_get_scoreless_end_value(const PlayChooserStrategy *strategy,
+                                     const Game *game, bool use_utility) {
+  const LetterDistribution *ld = game_get_ld(game);
+  const int ld_size = ld_get_size(ld);
+  const int player_index = game_get_player_on_turn_index(game);
+  const Player *opponent = game_get_player(game, 1 - player_index);
+  const Rack *opponent_rack = player_get_rack(opponent);
+  const Rack *shown_rack = player_get_known_rack_from_phonies(opponent);
+  int num_hidden_tiles = rack_get_total_letters(opponent_rack) -
+                         rack_get_total_letters(shown_rack);
+  if (num_hidden_tiles < 0) {
+    num_hidden_tiles = 0;
+  }
+  int max_tile_score = 0;
+  for (int ml = 0; ml < ld_size; ml++) {
+    const int tile_score = equity_to_int(ld_get_score(ld, ml));
+    if (tile_score > max_tile_score) {
+      max_tile_score = tile_score;
+    }
+  }
+  // ways[num_drawn * num_scores + score]: how many draws of num_drawn of the
+  // unseen tiles looked at so far have that score.
+  const int num_scores = num_hidden_tiles * max_tile_score + 1;
+  double *ways =
+      calloc_or_die((size_t)(num_hidden_tiles + 1) * num_scores, sizeof(*ways));
+  ways[0] = 1.0;
+  for (int ml = 0; ml < ld_size; ml++) {
+    const int num_unseen = bag_get_letter(game_get_bag(game), ml) +
+                           rack_get_letter(opponent_rack, ml) -
+                           rack_get_letter(shown_rack, ml);
+    const int tile_score = equity_to_int(ld_get_score(ld, ml));
+    for (int tile_idx = 0; tile_idx < num_unseen; tile_idx++) {
+      for (int num_drawn = num_hidden_tiles; num_drawn > 0; num_drawn--) {
+        for (int score = tile_score; score < num_scores; score++) {
+          ways[num_drawn * num_scores + score] +=
+              ways[(num_drawn - 1) * num_scores + score - tile_score];
+        }
+      }
+    }
+  }
+  const double base_spread =
+      play_chooser_get_spread(game) +
+      equity_to_double(calculate_end_rack_penalty(
+          player_get_rack(game_get_player(game, player_index)), ld)) -
+      equity_to_double(calculate_end_rack_penalty(shown_rack, ld));
+  double total_ways = 0.0;
+  double total_value = 0.0;
+  for (int score = 0; score < num_scores; score++) {
+    const double num_ways = ways[num_hidden_tiles * num_scores + score];
+    const double spread = base_spread + (double)score;
+    total_ways += num_ways;
+    total_value +=
+        num_ways * (use_utility
+                        ? play_chooser_peg_decided_utility(strategy, spread)
+                        : spread);
+  }
+  free(ways);
+  return total_value / total_ways;
+}
+
 // Value one branch of a challenge decision, evaluated with the method for THIS
 // branch's game stage: an exact endgame for an empty bag, PEG for a low bag, or
 // a sim for a full bag -- each projected onto the shared score+win utility in
@@ -2916,8 +2982,12 @@ play_chooser_evaluate_position(PlayChooser *play_chooser, Game *game,
                                ErrorStack *error_stack) {
   const PlayChooserStrategy *strategy = &play_chooser->strategy;
   if (game_over(game)) {
-    const double final_spread = play_chooser_get_final_spread(game);
     // Match the sibling's currency: a STATIC decision compares raw spreads.
+    if (game_get_game_end_reason(game) == GAME_END_REASON_CONSECUTIVE_ZEROS) {
+      return play_chooser_branch_value(play_chooser_get_scoreless_end_value(
+          strategy, game, eval != PLAY_CHOOSER_EVAL_STATIC));
+    }
+    const double final_spread = play_chooser_get_final_spread(game);
     if (eval == PLAY_CHOOSER_EVAL_STATIC) {
       return play_chooser_branch_value(final_spread);
     }

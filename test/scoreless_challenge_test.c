@@ -3,18 +3,22 @@
 #include "../src/def/board_defs.h"
 #include "../src/def/game_defs.h"
 #include "../src/def/game_history_defs.h"
+#include "../src/def/rack_defs.h"
 #include "../src/ent/board.h"
 #include "../src/ent/equity.h"
 #include "../src/ent/game.h"
 #include "../src/ent/game_history.h"
+#include "../src/ent/letter_distribution.h"
 #include "../src/ent/move.h"
 #include "../src/ent/player.h"
+#include "../src/ent/rack.h"
 #include "../src/ent/validated_move.h"
 #include "../src/impl/browser_game.h"
 #include "../src/impl/config.h"
 #include "../src/impl/gameplay.h"
 #include "../src/impl/gcg.h"
 #include "../src/impl/play_chooser.h"
+#include "../src/impl/rack_draw.h"
 #include "../src/util/io_util.h"
 #include "../src/util/string_util.h"
 #include "test_util.h"
@@ -29,6 +33,9 @@ enum {
   FIRST_PENALTY = 16,
   SECOND_PENALTY = 25,
   THIRD_PENALTY = 7,
+  // The phony's own tiles, QZI
+  NUM_PHONY_TILES = 3,
+  PHONY_TILES_PENALTY = 21,
   CENTER = BOARD_DIM / 2,
 };
 
@@ -283,6 +290,18 @@ static void test_pass_after_lost_turn(void) {
   assert_penalty(config, 8, 1, FIRST_RACK, FIRST_PENALTY);
   assert_record_round_trips(config);
 
+  // A phony's rack given in part isn't filled up with random tiles: that of the
+  // older pass serves.
+  load_and_exec_config_or_die(config, "new");
+  for (int turn_idx = 0; turn_idx < 2; turn_idx++) {
+    commit_with_rack(config, THIRD_RACK, "pass");
+    commit_with_rack(config, FIRST_RACK, "pass");
+  }
+  commit_with_rack(config, "LNR", phony);
+  load_and_exec_config_or_die(config, "challenge");
+  commit_with_rack(config, FIRST_RACK, "pass");
+  assert_penalty(config, 7, 0, THIRD_RACK, THIRD_PENALTY);
+
   // Nor is it for the phony's rack, once that was exchanged.
   load_and_exec_config_or_die(config, "new");
   for (int turn_idx = 0; turn_idx < 2; turn_idx++) {
@@ -406,6 +425,57 @@ static void test_browser_challenges(void) {
   browser_game_cache_destroy();
 }
 
+// MAGPIEdx's records of games in which a rack isn't known.
+static void test_browser_unknown_rack(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  const char *passes = "#lexicon CSW24\n#player1 A Alice\n#player2 B Bob\n"
+                       ">A: _______ - +0 0\n>B: IIOQUUZ - +0 0\n"
+                       ">A: _______ - +0 0\n>B: IIOQUUZ - +0 0\n"
+                       ">A: _______ - +0 0\n";
+  char *record = get_formatted_string("%s>B: IIOQUUZ 8H QZI +42 42\n", passes);
+  char *stopped = get_formatted_string("%s>B: IIOQUUZ -- -42 0\n", record);
+  char *went_on = get_formatted_string("%s>A: _______ - +0 0\n", record);
+  char *board = get_empty_board();
+  char *before = get_formatted_string("%s ABCDEFG/IIOQUUZ 0/0 5", board);
+  const char *after = "15/15/15/15/15/15/15/7QZI5/15/15/15/15/15/15/15 "
+                      "ABCDEFG/EEEIOUU 0/42 0";
+
+  // The record alone can't say what the challenger loses.
+  char *result = browser_game_action(record, "CSW24", 6, "", "", "",
+                                     BROWSER_GAME_CHALLENGE, "", 0, 0, 0);
+  assert(has_substring(result, "is not fully known"));
+  free(result);
+  // A record that stops there stays as it is, and a note can be put in it.
+  result = browser_game_action(stopped, "CSW24", 7, "", "", "six in a row",
+                               BROWSER_GAME_NOTE, "", 0, 0, 0);
+  assert(!has_substring(result, "\"error\""));
+  assert(has_substring(result, "six in a row"));
+  assert(!has_substring(result, ">A: ABCDEFG"));
+  free(result);
+
+  // A live game's racks are known, also when later turns are discarded.
+  assert_browser_game_ended(browser_game_action(
+      record, "CSW24", 6, "", "", "", BROWSER_GAME_LIVE_CHALLENGE, after, 42, 0,
+      BROWSER_CHALLENGE_SINGLE));
+  assert_browser_game_ended(browser_game_action(
+      went_on, "CSW24", 5, "", "8H QZI", "", BROWSER_GAME_LIVE_MOVE, before, 42,
+      1, BROWSER_CHALLENGE_SINGLE));
+  // So are those of a position under review.
+  result = browser_game_action(went_on, "CSW24", 5, "", "pass", "",
+                               BROWSER_GAME_COMMIT, before, 42, 1, 0);
+  assert(has_substring(result, ">A: ABCDEFG (ABCDEFG) -16 -16"));
+  assert(has_substring(result, ">B: IIOQUUZ (IIOQUUZ) -25 -25"));
+  free(result);
+  free(before);
+  free(board);
+  free(went_on);
+  free(stopped);
+  free(record);
+  browser_game_cache_destroy();
+}
+
 // The play chooser values taking the phony off as the end of the game.
 static void test_play_chooser(void) {
   Config *config = create_test_config();
@@ -438,8 +508,35 @@ static void test_play_chooser(void) {
                                 error_stack);
   assert(error_stack_is_empty(error_stack));
   assert(decision.move_is_phony);
-  const int final_spread = 30 - FIRST_PENALTY + SECOND_PENALTY;
-  assert(within_epsilon(decision.challenge_value, (double)final_spread));
+  // The chooser sees QZI come off but not the other four tiles, which the
+  // player whose phony it is loses too: the mean of every draw of them.
+  const LetterDistribution *ld = config_get_ld(config);
+  double unseen_score = 0.0;
+  double num_unseen_tiles = 0.0;
+  for (int ml = 0; ml < ld_get_size(ld); ml++) {
+    unseen_score +=
+        ld_get_dist(ld, ml) * equity_to_double(ld_get_score(ld, ml));
+    num_unseen_tiles += ld_get_dist(ld, ml);
+  }
+  unseen_score -= FIRST_PENALTY + PHONY_TILES_PENALTY;
+  num_unseen_tiles -= RACK_SIZE + NUM_PHONY_TILES;
+  const double expected_spread =
+      30 - FIRST_PENALTY + PHONY_TILES_PENALTY +
+      (RACK_SIZE - NUM_PHONY_TILES) * unseen_score / num_unseen_tiles;
+  assert(within_epsilon(decision.challenge_value, expected_spread));
+
+  // So the value doesn't depend on which tiles those are.
+  Game *other_game = game_duplicate(game);
+  return_rack_to_bag(other_game, 0);
+  Rack other_rack;
+  rack_set_dist_size_and_reset(&other_rack, ld_get_size(ld));
+  rack_set_to_string(ld, &other_rack, "AEIIQTZ");
+  assert(draw_rack_from_bag(other_game, 0, &other_rack));
+  play_chooser_decide_challenge(play_chooser, other_game, phony_move, &decision,
+                                error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(within_epsilon(decision.challenge_value, expected_spread));
+  game_destroy(other_game);
   play_chooser_destroy(play_chooser);
 
   game_set_backup_mode(game, BACKUP_MODE_GCG);
@@ -455,6 +552,211 @@ static void test_play_chooser(void) {
   config_destroy(config);
 }
 
+// By command, the advice is the same whatever the seed.
+static void test_challenge_advice(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  Config *config = create_test_config();
+  char *board = get_empty_board();
+  char *command = get_formatted_string("cgp %s %s/%s 110/100 5", board,
+                                       SECOND_RACK, FIRST_RACK);
+  free(board);
+  for (int seed = 1; seed <= 6; seed++) {
+    char *seed_command = get_formatted_string("set -seed %d", seed);
+    load_and_exec_config_or_die(config, seed_command);
+    free(seed_command);
+    load_and_exec_config_or_die(config, command);
+    load_and_exec_config_or_die(config, "decidechallenge 8H.QZI 0.2");
+    bool should_challenge = false;
+    assert(config_get_challenge_decision(config, &should_challenge));
+    assert(should_challenge);
+  }
+  free(command);
+  config_destroy(config);
+}
+
+// Five passes, the first player's from a rack the record doesn't know, and a
+// phony from the second player's rack as given.
+static char *get_unknown_rack_record(const char *challenger_rack,
+                                     const char *phony_rack) {
+  StringBuilder *record = string_builder_create();
+  string_builder_add_string(
+      record, "#lexicon CSW21\n#player1 A Alice\n#player2 B Bob\n");
+  for (int pass_idx = 0; pass_idx < MAX_SCORELESS_TURNS - 1; pass_idx++) {
+    string_builder_add_formatted_string(
+        record, ">%s: %s - +0 0\n", pass_idx % 2 == 0 ? "A" : "B",
+        pass_idx % 2 == 0 ? challenger_rack : phony_rack);
+  }
+  string_builder_add_formatted_string(record, ">B: %s %d%c QZI +42 42\n",
+                                      phony_rack, CENTER + 1, 'A' + CENTER);
+  return string_builder_dump_and_destroy(record, NULL);
+}
+
+static void assert_challenge_refused(Config *config) {
+  assert_config_exec_status(config, "challenge",
+                            ERROR_STATUS_COMMIT_PREVIOUS_PASS_NOT_FOUND);
+  assert(game_history_get_num_events(config_get_game_history(config)) ==
+         MAX_SCORELESS_TURNS);
+  assert(game_get_game_end_reason(config_get_game(config)) ==
+         GAME_END_REASON_NONE);
+}
+
+// No player is charged for tiles that aren't known to be theirs.
+static void test_racks_not_fully_known(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  Config *config = create_test_config();
+  // The challenger's rack: unknown, given in part, and with some tiles unknown.
+  const char *challenger_racks[] = {"_______", "EEIN", "EEIN___"};
+  for (int rack_idx = 0; rack_idx < 3; rack_idx++) {
+    char *record =
+        get_unknown_rack_record(challenger_racks[rack_idx], SECOND_RACK);
+    load_record(config, record);
+    load_and_exec_config_or_die(config, "goto end");
+    assert_challenge_refused(config);
+    // A part of the rack won't do, and the whole does.
+    load_and_exec_config_or_die(config, "rack EEIN");
+    assert_challenge_refused(config);
+    load_and_exec_config_or_die(config, "rack EEEILNR");
+    load_and_exec_config_or_die(config, "challenge");
+    assert_position(config, -THIRD_PENALTY, -SECOND_PENALTY, 9, 9,
+                    GAME_END_REASON_CONSECUTIVE_ZEROS);
+    assert_penalty(config, 7, 0, THIRD_RACK, THIRD_PENALTY);
+    assert_record_round_trips(config);
+
+    // A record that stops at the lost turn can be stepped through to its end.
+    // It has no penalties until the rack is given.
+    char *stopped =
+        get_formatted_string("%s>B: %s -- -42 0\n", record, SECOND_RACK);
+    load_record(config, stopped);
+    load_and_exec_config_or_die(config, "goto end");
+    assert_position(config, 0, 0, 7, 7, GAME_END_REASON_CONSECUTIVE_ZEROS);
+    load_and_exec_config_or_die(config, "previous");
+    assert_position(config, 0, 42, 6, 7, GAME_END_REASON_NONE);
+    load_and_exec_config_or_die(config, "next");
+    assert_position(config, 0, 0, 7, 7, GAME_END_REASON_CONSECUTIVE_ZEROS);
+    load_and_exec_config_or_die(config, "previous");
+    load_and_exec_config_or_die(config, "rack EEEILNR");
+    load_and_exec_config_or_die(config, "challenge");
+    assert_position(config, -THIRD_PENALTY, -SECOND_PENALTY, 9, 9,
+                    GAME_END_REASON_CONSECUTIVE_ZEROS);
+    free(stopped);
+    free(record);
+  }
+
+  // The phony's rack: its player is no longer on turn, so the advice is to go
+  // back and give it.
+  char *record = get_unknown_rack_record(FIRST_RACK, "QZI");
+  load_record(config, record);
+  free(record);
+  load_and_exec_config_or_die(config, "goto end");
+  assert_challenge_refused(config);
+  load_and_exec_config_or_die(config, "goto 5");
+  commit_phony(config);
+  load_and_exec_config_or_die(config, "challenge");
+  assert_position(config, -FIRST_PENALTY, -SECOND_PENALTY, 9, 9,
+                  GAME_END_REASON_CONSECUTIVE_ZEROS);
+
+  // When the phony's rack is given in part, that of the pass before it serves,
+  // but not if it lacks some of those tiles.
+  load_and_exec_config_or_die(config, "new");
+  play_to_phony_after_passes(config);
+  load_and_exec_config_or_die(config, "goto 5");
+  commit_with_rack(config, "QZI", "8H QZI");
+  load_and_exec_config_or_die(config, "challenge");
+  assert_penalty(config, 8, 1, SECOND_RACK, SECOND_PENALTY);
+  load_and_exec_config_or_die(config, "goto 5");
+  commit_with_rack(config, "QZIS", "8H QZI");
+  assert_challenge_refused(config);
+
+  // The challenger's rack is the one set with the rack command, over that of
+  // their last pass.
+  load_and_exec_config_or_die(config, "goto 5");
+  commit_phony(config);
+  load_and_exec_config_or_die(config, "rack EEEILNR");
+  load_and_exec_config_or_die(config, "challenge");
+  assert_position(config, -THIRD_PENALTY, -SECOND_PENALTY, 9, 9,
+                  GAME_END_REASON_CONSECUTIVE_ZEROS);
+  assert_penalty(config, 7, 0, THIRD_RACK, THIRD_PENALTY);
+  config_destroy(config);
+}
+
+// A rack given with an exchange goes when the exchange is discarded, and stays
+// when only later turns are.
+static void test_discarded_line(void) {
+  Config *config = create_test_config();
+  for (int pass_idx = 0; pass_idx < MAX_SCORELESS_TURNS - 1; pass_idx++) {
+    commit_with_rack(config, pass_idx % 2 == 0 ? FIRST_RACK : SECOND_RACK,
+                     "pass");
+  }
+  char *play = get_formatted_string("%d%c QAT", CENTER + 1, 'A' + CENTER);
+  char *exchange = get_formatted_string("ex ABCDFG %s", THIRD_RACK);
+  commit_with_rack(config, "IIOPQAT", play);
+  commit_with_rack(config, FIRST_RACK, exchange);
+  load_and_exec_config_or_die(config, "goto 5");
+  commit_phony(config);
+  load_and_exec_config_or_die(config, "challenge");
+  assert_position(config, -FIRST_PENALTY, -SECOND_PENALTY, 9, 9,
+                  GAME_END_REASON_CONSECUTIVE_ZEROS);
+  assert_penalty(config, 7, 0, FIRST_RACK, FIRST_PENALTY);
+
+  // The same when a pass ends the game.
+  load_and_exec_config_or_die(config, "goto 5");
+  commit_with_rack(config, "IIOPQAT", play);
+  commit_with_rack(config, FIRST_RACK, exchange);
+  load_and_exec_config_or_die(config, "goto 5");
+  commit_with_rack(config, SECOND_RACK, "pass");
+  assert_penalty(config, 6, 0, FIRST_RACK, FIRST_PENALTY);
+  free(play);
+
+  load_and_exec_config_or_die(config, "goto 4");
+  commit_with_rack(config, FIRST_RACK, exchange);
+  free(exchange);
+  commit_with_rack(config, SECOND_RACK, "pass");
+  load_and_exec_config_or_die(config, "goto 5");
+  commit_phony(config);
+  load_and_exec_config_or_die(config, "challenge");
+  assert_penalty(config, 7, 0, THIRD_RACK, THIRD_PENALTY);
+
+  // The final rack of a loaded record belongs to its last turns too.
+  load_and_exec_config_or_die(config, "goto 4");
+  commit_with_rack(config, FIRST_RACK, "ex ABCDFG");
+  commit_with_rack(config, SECOND_RACK, "pass");
+  char *record = get_record(config);
+  char *with_final_rack =
+      get_formatted_string("%s#rack1 %s\n", record, THIRD_RACK);
+  free(record);
+  load_record(config, with_final_rack);
+  free(with_final_rack);
+  load_and_exec_config_or_die(config, "goto 4");
+  commit_with_rack(config, FIRST_RACK, "ex ABCD");
+  commit_phony(config);
+  assert_challenge_refused(config);
+  config_destroy(config);
+}
+
+// The challenger's rack can be set when they have no turn in the record.
+static void test_challenger_without_turn(void) {
+  Config *config = create_test_config();
+  char *board = get_empty_board();
+  char *command = get_formatted_string("cgp %s %s/ 0/0 5", board, SECOND_RACK);
+  free(board);
+  load_and_exec_config_or_die(config, command);
+  free(command);
+  commit_phony(config);
+  assert_config_exec_status(config, "challenge",
+                            ERROR_STATUS_COMMIT_PREVIOUS_PASS_NOT_FOUND);
+  load_and_exec_config_or_die(config, "rack ABCDEFG");
+  load_and_exec_config_or_die(config, "challenge");
+  assert_position(config, -SECOND_PENALTY, -FIRST_PENALTY, 4, 4,
+                  GAME_END_REASON_CONSECUTIVE_ZEROS);
+  assert_penalty(config, 2, 1, FIRST_RACK, FIRST_PENALTY);
+  assert_penalty(config, 3, 0, SECOND_RACK, SECOND_PENALTY);
+  config_destroy(config);
+}
+
 void test_scoreless_challenge(void) {
   test_challenge_ends_game();
   test_all_turns_lost();
@@ -463,5 +765,10 @@ void test_scoreless_challenge(void) {
   test_record_that_went_on();
   test_empty_bag();
   test_browser_challenges();
+  test_browser_unknown_rack();
   test_play_chooser();
+  test_challenge_advice();
+  test_racks_not_fully_known();
+  test_discarded_line();
+  test_challenger_without_turn();
 }

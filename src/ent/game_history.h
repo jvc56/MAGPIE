@@ -158,6 +158,9 @@ GameEvent *game_history_get_event(const GameHistory *history, int event_index);
 GameEvent *game_history_add_game_event(GameHistory *game_history,
                                        ErrorStack *error_stack);
 
+// Discards the events after the played ones. A player whose turn is among them
+// also loses their last rack and their rack to draw before the game ends, which
+// belong to the discarded line of play.
 void game_history_truncate_to_played_events(GameHistory *game_history);
 
 const char *game_history_player_get_name(const GameHistory *game_history,

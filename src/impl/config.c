@@ -9523,7 +9523,124 @@ void config_restore_game_and_history(Config *config) {
   config->game_history_backup = NULL;
 }
 
-void config_game_play_events_internal(Config *config, ErrorStack *error_stack) {
+// Whether a rack is known to the last tile: a full one, or with an empty bag
+// any that the record doesn't mark as having unknown tiles.
+static bool end_rack_is_whole(const Rack *rack, int num_unknown_tiles,
+                              bool empty_bag) {
+  const int num_tiles = rack_get_total_letters(rack);
+  return num_unknown_tiles == 0 &&
+         (num_tiles == RACK_SIZE ||
+          (empty_bag && num_tiles > 0 && num_tiles < RACK_SIZE));
+}
+
+// Whether the rack has all the given tiles.
+static bool rack_has_tiles(const Rack *rack, const Rack *tiles) {
+  Rack rack_left;
+  rack_copy(&rack_left, rack);
+  return rack_subtract(&rack_left, tiles);
+}
+
+// Finds the rack that a player holds at the end of a history whose last turn
+// was lost to a challenge: the one set for the end of the game, or that of
+// their last pass or lost turn. When the record has only some tiles of that
+// one, an older one serves if no tiles were drawn since and it has those.
+// Returns false if none is known to the last tile.
+static bool find_rack_after_lost_turn(GameHistory *game_history,
+                                      const LetterDistribution *ld,
+                                      int player_index, bool empty_bag,
+                                      Rack *rack) {
+  const Rack *rack_to_draw =
+      game_history_player_get_rack_to_draw_before_pass_out_game_end(
+          game_history, player_index);
+  if (end_rack_is_whole(rack_to_draw, 0, empty_bag)) {
+    rack_copy(rack, rack_to_draw);
+    return true;
+  }
+  const int num_events = game_history_get_num_events(game_history);
+  Rack known_tiles;
+  rack_set_dist_size_and_reset(&known_tiles, ld_get_size(ld));
+  bool play_came_off = false;
+  for (int event_idx = num_events - 1; event_idx >= 0; event_idx--) {
+    const GameEvent *event = game_history_get_event(game_history, event_idx);
+    if (game_event_get_player_index(event) != player_index) {
+      continue;
+    }
+    const game_event_t event_type = game_event_get_type(event);
+    if (event_type == GAME_EVENT_EXCHANGE ||
+        (event_type == GAME_EVENT_TILE_PLACEMENT_MOVE && !play_came_off)) {
+      return false;
+    }
+    play_came_off = event_type == GAME_EVENT_PHONY_TILES_RETURNED;
+    if (!play_came_off && event_type != GAME_EVENT_PASS) {
+      continue;
+    }
+    const Rack *event_rack = game_event_get_const_rack(event);
+    if (end_rack_is_whole(event_rack,
+                          game_event_get_num_unknown_rack_tiles(event),
+                          empty_bag)) {
+      rack_copy(rack, event_rack);
+      return rack_has_tiles(event_rack, &known_tiles);
+    }
+    rack_union(&known_tiles, event_rack);
+  }
+  const Rack *initial_rack = game_history_get_unplayed_initial_rack(
+      game_history, player_index, num_events);
+  if (!initial_rack || !end_rack_is_whole(initial_rack, 0, empty_bag)) {
+    return false;
+  }
+  rack_copy(rack, initial_rack);
+  return rack_has_tiles(initial_rack, &known_tiles);
+}
+
+// Finds the racks that the players of a game ended by a challenge are penalized
+// for, without guessing a tile. Returns the index of a player whose rack isn't
+// known, or -1 when both are.
+static int find_racks_after_ending_challenge(GameHistory *game_history,
+                                             const Game *game, bool empty_bag,
+                                             Rack racks[2]) {
+  const int ld_size = ld_get_size(game_get_ld(game));
+  Rack unseen_tiles;
+  rack_set_dist_size_and_reset(&unseen_tiles, ld_size);
+  for (int ml = 0; ml < ld_size; ml++) {
+    rack_add_letters(&unseen_tiles, ml, bag_get_letter(game_get_bag(game), ml));
+  }
+  rack_add(&unseen_tiles, player_get_rack(game_get_player(game, 0)));
+  rack_add(&unseen_tiles, player_get_rack(game_get_player(game, 1)));
+  const int num_unseen_tiles = rack_get_total_letters(&unseen_tiles);
+  bool is_known[2];
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    is_known[player_idx] =
+        find_rack_after_lost_turn(game_history, game_get_ld(game), player_idx,
+                                  empty_bag, &racks[player_idx]);
+  }
+  if (empty_bag && is_known[0] != is_known[1]) {
+    // One player's rack gives the other's.
+    const int unknown_player_index = is_known[0] ? 1 : 0;
+    is_known[unknown_player_index] =
+        rack_subtract(&unseen_tiles, &racks[1 - unknown_player_index]) &&
+        end_rack_is_whole(&unseen_tiles, 0, empty_bag);
+    rack_copy(&racks[unknown_player_index], &unseen_tiles);
+  }
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    if (!is_known[player_idx]) {
+      return player_idx;
+    }
+  }
+  if (empty_bag &&
+      rack_get_total_letters(&racks[0]) + rack_get_total_letters(&racks[1]) !=
+          num_unseen_tiles) {
+    return game_get_player_on_turn_index(game);
+  }
+  return -1;
+}
+
+// Plays the played events of the history. With requires_end_racks, it is an
+// error for a challenge to end the game while the racks that the players are
+// penalized for aren't known. Without it, as when stepping through a record,
+// such a game ends with no penalties.
+static void config_game_play_events_internal(Config *config,
+                                             bool requires_end_racks,
+                                             ErrorStack *error_stack) {
   Game *game = config->game;
   GameHistory *game_history = config->game_history;
   game_play_n_events(game_history, game,
@@ -9575,12 +9692,45 @@ void config_game_play_events_internal(Config *config, ErrorStack *error_stack) {
   const int first_player_index = game_get_player_on_turn_index(game);
   const LetterDistribution *ld = game_get_ld(game);
   const Rack *racks_to_draw[2] = {NULL, NULL};
+  // No tiles are left to draw when the racks can hold all the unseen ones.
+  const bool empty_bag =
+      bag_get_letters(game_get_bag(game)) +
+          rack_get_total_letters(player_get_rack(game_get_player(game, 0))) +
+          rack_get_total_letters(player_get_rack(game_get_player(game, 1))) <=
+      2 * RACK_SIZE;
+  Rack racks_after_challenge[2];
   const bool ended_by_challenge =
       game_event_get_type(game_history_get_event(
           game_history, num_events - 1)) == GAME_EVENT_PHONY_TILES_RETURNED;
+  if (ended_by_challenge) {
+    const int unknown_player_index = find_racks_after_ending_challenge(
+        game_history, game, empty_bag, racks_after_challenge);
+    if (unknown_player_index >= 0) {
+      if (requires_end_racks) {
+        error_stack_push(
+            error_stack, ERROR_STATUS_COMMIT_PREVIOUS_PASS_NOT_FOUND,
+            get_formatted_string(
+                unknown_player_index == player_on_turn_index
+                    ? "the challenge ends the game, but the rack that player "
+                      "'%s' is penalized for is not fully known; set it with "
+                      "the rack command first"
+                    : "the challenge ends the game, but the rack that player "
+                      "'%s' made the phony from is not fully known; go back to "
+                      "the turn before the phony, set the rack with the rack "
+                      "command, and commit the phony again first",
+                game_history_player_get_name(game_history,
+                                             unknown_player_index)));
+      }
+      return;
+    }
+  }
   for (int i = 0; i < 2; i++) {
     const int player_index =
         i == 0 ? first_player_index : 1 - first_player_index;
+    if (ended_by_challenge) {
+      racks_to_draw[i] = &racks_after_challenge[player_index];
+      continue;
+    }
     const Rack *rack_to_draw_before_pass_out_game_end =
         game_history_player_get_rack_to_draw_before_pass_out_game_end(
             game_history, player_index);
@@ -9588,9 +9738,8 @@ void config_game_play_events_internal(Config *config, ErrorStack *error_stack) {
       racks_to_draw[i] = rack_to_draw_before_pass_out_game_end;
       continue;
     }
-    // Get the rack from the previous pass or lost turn. The rack of a turn
-    // before an exchange is no longer the player's, but a game that didn't end
-    // with a challenge still takes it from an older pass.
+    // Get the rack from the previous pass, even one before an exchange, or from
+    // a later lost turn when its rack is known and wasn't exchanged since.
     bool exchanged_since = false;
     for (int j = num_events - 1; j >= 0; j--) {
       const GameEvent *game_event = game_history_get_event(game_history, j);
@@ -9601,11 +9750,11 @@ void config_game_play_events_internal(Config *config, ErrorStack *error_stack) {
       if (event_type == GAME_EVENT_EXCHANGE) {
         exchanged_since = true;
       }
-      if (exchanged_since && ended_by_challenge) {
-        break;
-      }
       if (event_type == GAME_EVENT_PASS ||
-          (event_type == GAME_EVENT_PHONY_TILES_RETURNED && !exchanged_since)) {
+          (event_type == GAME_EVENT_PHONY_TILES_RETURNED && !exchanged_since &&
+           end_rack_is_whole(game_event_get_const_rack(game_event),
+                             game_event_get_num_unknown_rack_tiles(game_event),
+                             empty_bag))) {
         racks_to_draw[i] = game_event_get_const_rack(game_event);
         break;
       }
@@ -9613,15 +9762,6 @@ void config_game_play_events_internal(Config *config, ErrorStack *error_stack) {
     if (!racks_to_draw[i]) {
       racks_to_draw[i] = game_history_get_unplayed_initial_rack(
           game_history, player_index, num_events);
-    }
-    if (!racks_to_draw[i] && ended_by_challenge) {
-      error_stack_push(
-          error_stack, ERROR_STATUS_COMMIT_PREVIOUS_PASS_NOT_FOUND,
-          get_formatted_string(
-              "the challenge ends the game, but the rack that player '%s' is "
-              "penalized for is not known; set it with the rack command first",
-              game_history_player_get_name(game_history, player_index)));
-      return;
     }
     if (!racks_to_draw[i]) {
       error_stack_push(
@@ -9699,13 +9839,19 @@ void config_game_play_events_internal(Config *config, ErrorStack *error_stack) {
 // - the consecutive pass game end procedures should be applied
 // - the game history needs to wait for the final pass/challenge from the user
 // If there are no resulting errors, the move list is reset if it exists
-void config_game_play_events(Config *config, ErrorStack *error_stack) {
-  config_game_play_events_internal(config, error_stack);
+static void config_game_play_events_and_reset(Config *config,
+                                              bool requires_end_racks,
+                                              ErrorStack *error_stack) {
+  config_game_play_events_internal(config, requires_end_racks, error_stack);
   if (!error_stack_is_empty(error_stack)) {
     return;
   }
   // Invalidate the moves when moving to a new position
   config_reset_move_list_and_invalidate_sim_results(config);
+}
+
+void config_game_play_events(Config *config, ErrorStack *error_stack) {
+  config_game_play_events_and_reset(config, false, error_stack);
 }
 
 void config_add_end_rack_points(Config *config, const int player_index,
@@ -9923,7 +10069,7 @@ void config_add_game_event(Config *config, const int player_index,
     }
   }
 
-  config_game_play_events(config, error_stack);
+  config_game_play_events_and_reset(config, true, error_stack);
 
   if (!error_stack_is_empty(error_stack)) {
     return;
@@ -10050,6 +10196,8 @@ void parse_commit(Config *config, StringBuilder *move_string_builder,
     return;
   }
 
+  // First, as it clears the racks that belong to the discarded turns.
+  game_history_truncate_to_played_events(config->game_history);
   Rack *rack_to_draw_before_pass_out_game_end =
       game_history_player_get_rack_to_draw_before_pass_out_game_end(
           config->game_history, player_on_turn_index);
@@ -10435,8 +10583,8 @@ char *str_api_top_commit(Config *config, ErrorStack *error_stack) {
 
 // Taking a phony off can end the game, with a penalty for each player's rack.
 // The offender has the phony's rack back, whatever tiles they were given to
-// draw since. The challenger's is recorded, unless they last exchanged: then
-// it is the full rack that they hold now, when it is known.
+// draw since. The challenger has the full rack that they hold now, if it is
+// known, which the rack command sets; otherwise the record may have it.
 static void config_set_racks_for_returned_phony(const Config *config,
                                                 const int offender_index) {
   GameHistory *game_history = config->game_history;
@@ -10446,21 +10594,10 @@ static void config_set_racks_for_returned_phony(const Config *config,
   const int challenger_index = 1 - offender_index;
   const Rack *challenger_rack =
       player_get_rack(game_get_player(config->game, challenger_index));
-  if (rack_get_total_letters(challenger_rack) != RACK_SIZE) {
-    return;
-  }
-  for (int event_idx = game_history_get_num_played_events(game_history) - 1;
-       event_idx >= 0; event_idx--) {
-    const GameEvent *event = game_history_get_event(game_history, event_idx);
-    if (game_event_get_player_index(event) != challenger_index) {
-      continue;
-    }
-    if (game_event_get_type(event) == GAME_EVENT_EXCHANGE) {
-      rack_copy(game_history_player_get_rack_to_draw_before_pass_out_game_end(
-                    game_history, challenger_index),
-                challenger_rack);
-    }
-    return;
+  if (rack_get_total_letters(challenger_rack) == RACK_SIZE) {
+    rack_copy(game_history_player_get_rack_to_draw_before_pass_out_game_end(
+                  game_history, challenger_index),
+              challenger_rack);
   }
 }
 
@@ -10504,6 +10641,7 @@ char *impl_challenge(Config *config, ErrorStack *error_stack) {
   const int player_on_turn_index = game_get_player_on_turn_index(config->game);
   if (validated_moves_is_phony(vms, 0)) {
     config_backup_game_and_history(config);
+    game_history_truncate_to_played_events(config->game_history);
     config_set_racks_for_returned_phony(config, 1 - player_on_turn_index);
     config_add_game_event(config, 1 - player_on_turn_index,
                           GAME_EVENT_PHONY_TILES_RETURNED, NULL, NULL, NULL, 0,
