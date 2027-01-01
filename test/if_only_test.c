@@ -2033,6 +2033,58 @@ static void test_challenge_value_after_swap(void) {
   config_destroy(config);
 }
 
+// With tiles in the bag, the challenger knows the tile that the swap took and
+// those of the phony, and the rest of the rack could be any that are unseen.
+static void test_challenge_value_after_swap_with_bag(void) {
+  Config *config = config_create_or_die(IF_ONLY_SETTINGS "-var ifonly");
+  load_config_words(config, retains_with_blank_s, 1, "Q",
+                    "ABCDEFS/GHILMOP 0/64 0");
+  Game *game = game_duplicate(config_get_game(config));
+  game_set_consecutive_scoreless_turns(game, MAX_SCORELESS_TURNS - 1);
+  ValidatedMoves *vms = load_move(game, "@J8 J8 .E", true);
+  assert(validated_moves_is_phony(vms, 0));
+  const PlayChooserStrategy strategy = {
+      .pre_endgame_eval = PLAY_CHOOSER_EVAL_STATIC,
+      .endgame_eval = PLAY_CHOOSER_EVAL_STATIC,
+      .enable_challenges = true,
+      .challenge_decision_seconds = 1.0,
+      .num_threads = 1,
+      .seed = 42,
+  };
+  PlayChooser *play_chooser = play_chooser_create(&strategy);
+  ChallengeDecision decision;
+  ErrorStack *error_stack = error_stack_create();
+  play_chooser_decide_challenge(play_chooser, game,
+                                validated_moves_get_move(vms, 0), &decision,
+                                error_stack);
+  assert(error_stack_is_empty(error_stack));
+  assert(decision.move_is_phony);
+  // The challenger can't see the bag and the rest of the rack, whose tiles are
+  // those of both with the swap's S on the board in place of the Q.
+  const LetterDistribution *ld = game_get_ld(game);
+  const int known_score = 10 + 1; // Q and E
+  int num_unseen = bag_get_letters(game_get_bag(game)) + RACK_SIZE;
+  int unseen_score = equity_to_int(rack_get_score(
+                         ld, player_get_rack(game_get_player(
+                                 game, game_get_player_on_turn_index(game))))) +
+                     10 - 1;
+  for (int ml = 0; ml < ld_get_size(ld); ml++) {
+    unseen_score += bag_get_letter(game_get_bag(game), ml) *
+                    equity_to_int(ld_get_score(ld, ml));
+  }
+  num_unseen -= 2;
+  unseen_score -= known_score;
+  // GHILMOP's own tiles cost 15.
+  const double mean_rack_score =
+      known_score + (RACK_SIZE - 2) * (double)unseen_score / num_unseen;
+  assert(within_epsilon(decision.challenge_value, 64 - 15 + mean_rack_score));
+  error_stack_destroy(error_stack);
+  play_chooser_destroy(play_chooser);
+  validated_moves_destroy(vms);
+  game_destroy(game);
+  config_destroy(config);
+}
+
 // The command that asks for a decision on a play has it in one word.
 static void test_challenge_command(void) {
   Config *config = config_create_or_die(IF_ONLY_SETTINGS "-var ifonly");
@@ -2277,6 +2329,7 @@ void test_if_only(void) {
     test_end_with_unknown_swapped_tile();
     test_empty_bag();
     test_challenge_value_after_swap();
+    test_challenge_value_after_swap_with_bag();
     // Slowly, without a wordmap.
     test_games(LONIFY_ALPHA_SETTINGS, 1, 8);
     test_alphagram_flips();
