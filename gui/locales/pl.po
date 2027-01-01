@@ -506,49 +506,54 @@ msgstr "pole zablokowane"
 msgid "no bonus"
 msgstr "bez premii"
 
-#: src/board_layouts.rs:235
+#: src/board_layouts.rs:245
 msgid "The first word has nowhere to go: the start square (★) can't be a brick, and needs an open square beside it."
 msgstr "Pierwsze słowo nie ma miejsca: pole startowe (★) nie może być zablokowane i musi mieć obok wolne pole."
 
-#: src/board_layouts.rs:259
+#. {lines} is rows and columns of the board, each with what a tile could be multiplied by: "1–2 (×260), H (×732)".
+#: src/board_layouts.rs:280
+msgid "One play could multiply a tile by more than {most}, the most MAGPIE can handle. Take some bonuses out of these rows and columns: {lines}"
+msgstr "Jeden ruch mógłby pomnożyć płytkę przez więcej niż {most}, a to maksimum dla MAGPIE. Usuń część premii z tych wierszy i kolumn: {lines}"
+
+#: src/board_layouts.rs:304
 msgid "Give the layout a name to save it."
 msgstr "Nadaj układowi nazwę, aby go zapisać."
 
-#: src/board_layouts.rs:263
+#: src/board_layouts.rs:308
 msgid "A layout's name is letters, digits, - and _, at most {most} of them."
 msgstr "Nazwa układu to litery bez znaków diakrytycznych, cyfry, - i _, najwyżej {most} znaków."
 
-#: src/board_layouts.rs:269
+#: src/board_layouts.rs:314
 msgid "{name} is MAGPIE's own layout. Give yours another name."
 msgstr "{name} to układ MAGPIE. Nadaj swojemu inną nazwę."
 
 #. the standard board, in a list of board layouts.
-#: src/board_layouts.rs:280 src/components/dialogs.rs:58
+#: src/board_layouts.rs:325 src/components/dialogs.rs:58
 msgctxt "board layout"
 msgid "Standard"
 msgstr "Standardowa"
 
-#: src/board_layouts.rs:301
+#: src/board_layouts.rs:347
 msgid "Couldn't load the board layout {name}: {error}"
 msgstr "Nie udało się wczytać układu planszy {name}: {error}"
 
-#: src/board_layouts.rs:311
+#: src/board_layouts.rs:366
 msgid "Couldn't read the board layouts: {error}"
 msgstr "Nie udało się odczytać układów planszy: {error}"
 
-#: src/board_layouts.rs:367
+#: src/board_layouts.rs:422
 msgid "You are playing MAGPIE on {name}. Finish the game first, or save the layout under another name."
 msgstr "Grasz z MAGPIE na planszy {name}. Najpierw dokończ partię albo zapisz układ pod inną nazwą."
 
-#: src/board_layouts.rs:375
+#: src/board_layouts.rs:430
 msgid "Couldn't save the board layout: {error}"
 msgstr "Nie udało się zapisać układu planszy: {error}"
 
-#: src/board_layouts.rs:428
+#: src/board_layouts.rs:485
 msgid "A game open in a tab is on {name}. Close it before deleting the layout."
 msgstr "Partia otwarta w karcie używa planszy {name}. Zamknij ją przed usunięciem układu."
 
-#: src/board_layouts.rs:436
+#: src/board_layouts.rs:501
 msgid "Couldn't delete the board layout: {error}"
 msgstr "Nie udało się usunąć układu planszy: {error}"
 
@@ -956,147 +961,147 @@ msgstr "Pole zablokowane"
 msgid "Start square"
 msgstr "Pole startowe"
 
-#: src/components/board_layouts.rs:150
+#: src/components/board_layouts.rs:151
 msgid "Save as new"
 msgstr "Zapisz jako nowy"
 
-#: src/components/board_layouts.rs:151
+#: src/components/board_layouts.rs:152
 msgctxt "verb"
 msgid "Save"
 msgstr "Zapisz"
 
 #. a square of the board: {square} as H8, {bonus} as "double word".
-#: src/components/board_layouts.rs:158
+#: src/components/board_layouts.rs:159
 msgid "{square}: {bonus}, start"
 msgstr "{square}: {bonus}, start"
 
 #. a square of the board: {square} as H8, {bonus} as "double word".
-#: src/components/board_layouts.rs:161
+#: src/components/board_layouts.rs:162
 msgid "{square}: {bonus}"
 msgstr "{square}: {bonus}"
 
-#: src/components/board_layouts.rs:167
+#: src/components/board_layouts.rs:168
 msgid "Layouts"
 msgstr "Układy"
 
-#: src/components/board_layouts.rs:182
+#: src/components/board_layouts.rs:186
 msgid "The standard board: change it and save it under a name of your own"
 msgstr "Plansza standardowa: zmień ją i zapisz pod własną nazwą"
 
-#: src/components/board_layouts.rs:182
+#: src/components/board_layouts.rs:188
 msgid "Open this layout to edit it"
 msgstr "Otwórz ten układ, aby go edytować"
 
 #. after a layout's name: it has changes not saved.
-#: src/components/board_layouts.rs:191
+#: src/components/board_layouts.rs:200
 msgid "edited"
 msgstr "zmieniony"
 
-#: src/components/board_layouts.rs:200
+#: src/components/board_layouts.rs:209
 msgid "Start from a board of plain squares"
 msgstr "Zacznij od planszy ze zwykłych pól"
 
-#: src/components/board_layouts.rs:200
+#: src/components/board_layouts.rs:209
 msgid "New blank board"
 msgstr "Nowa pusta plansza"
 
-#: src/components/board_layouts.rs:204
+#: src/components/board_layouts.rs:213
 msgid "Paint squares with"
 msgstr "Maluj pola jako"
 
 #. then a choice: "That square only", "Left and right"…
-#: src/components/board_layouts.rs:227
+#: src/components/board_layouts.rs:236
 msgid "Each click paints"
 msgstr "Każde kliknięcie maluje"
 
-#: src/components/board_layouts.rs:241
+#: src/components/board_layouts.rs:250
 msgid "Take back the last stroke (Ctrl+Z)"
 msgstr "Cofnij ostatnie pociągnięcie (Ctrl+Z)"
 
-#: src/components/board_layouts.rs:241
+#: src/components/board_layouts.rs:250
 msgid "Undo"
 msgstr "Cofnij"
 
-#: src/components/board_layouts.rs:244
+#: src/components/board_layouts.rs:253
 msgid "Make every square plain"
 msgstr "Zamień wszystkie pola na zwykłe"
 
-#: src/components/board_layouts.rs:250 src/components/choices.rs:906 src/components/choices.rs:1634
+#: src/components/board_layouts.rs:259 src/components/choices.rs:906 src/components/choices.rs:1634
 msgctxt "verb"
 msgid "Clear"
 msgstr "Wyczyść"
 
-#: src/components/board_layouts.rs:258
+#: src/components/board_layouts.rs:267
 msgid "Board layout: click or drag to paint squares, or use the arrow keys and Space; 0 to 8 choose what to paint"
 msgstr "Układ planszy: klikaj lub przeciągaj, aby malować pola, albo używaj strzałek i spacji; klawisze od 0 do 8 wybierają, co malować"
 
 #. a board layout's name.
-#: src/components/board_layouts.rs:360
+#: src/components/board_layouts.rs:369
 msgctxt "board layout"
 msgid "Name"
 msgstr "Nazwa"
 
-#: src/components/board_layouts.rs:367
+#: src/components/board_layouts.rs:376
 msgid "my-board"
 msgstr "moja-plansza"
 
-#: src/components/board_layouts.rs:386
+#: src/components/board_layouts.rs:395
 msgid "Delete the layout {name}"
 msgstr "Usuń układ {name}"
 
-#: src/components/board_layouts.rs:388
+#: src/components/board_layouts.rs:397
 msgid "Delete…"
 msgstr "Usuń…"
 
-#: src/components/board_layouts.rs:394
+#: src/components/board_layouts.rs:403
 msgid "Start a new game on this board"
 msgstr "Zacznij nową partię na tej planszy"
 
-#: src/components/board_layouts.rs:394
+#: src/components/board_layouts.rs:403
 msgid "Save the layout to play on it"
 msgstr "Zapisz układ, aby na nim zagrać"
 
-#: src/components/board_layouts.rs:400
+#: src/components/board_layouts.rs:409
 msgid "New game on it…"
 msgstr "Nowa partia na tej planszy…"
 
-#: src/components/board_layouts.rs:406
+#: src/components/board_layouts.rs:415
 msgid "This layout has changes that aren't saved."
 msgstr "Ten układ ma niezapisane zmiany."
 
-#: src/components/board_layouts.rs:406
+#: src/components/board_layouts.rs:415
 msgid "Discard them"
 msgstr "Odrzuć je"
 
-#: src/components/board_layouts.rs:407
+#: src/components/board_layouts.rs:416
 msgid "Delete {name}? Saved games on it won't open without it."
 msgstr "Usunąć {name}? Partie zapisane na tej planszy nie otworzą się bez tego układu."
 
-#: src/components/board_layouts.rs:407 src/components/lexicons.rs:864
+#: src/components/board_layouts.rs:416 src/components/lexicons.rs:864
 msgid "Delete"
 msgstr "Usuń"
 
-#: src/components/board_layouts.rs:408
+#: src/components/board_layouts.rs:417
 msgid "You already have a layout named {name}."
 msgstr "Masz już układ o nazwie {name}."
 
-#: src/components/board_layouts.rs:408
+#: src/components/board_layouts.rs:417
 msgid "Replace it"
 msgstr "Zastąp go"
 
-#: src/components/board_layouts.rs:413 src/components/dialogs.rs:273 src/components/dialogs.rs:451 src/components/dialogs.rs:527 src/components/dialogs.rs:551 src/components/dialogs.rs:637 src/components/dialogs.rs:687 src/components/dialogs.rs:867 src/components/dialogs.rs:1312 src/components/lexicons.rs:108 src/components/lexicons.rs:1019 src/components/new_game.rs:214 src/find_games.rs:667
+#: src/components/board_layouts.rs:422 src/components/dialogs.rs:273 src/components/dialogs.rs:451 src/components/dialogs.rs:527 src/components/dialogs.rs:551 src/components/dialogs.rs:637 src/components/dialogs.rs:687 src/components/dialogs.rs:867 src/components/dialogs.rs:1312 src/components/lexicons.rs:108 src/components/lexicons.rs:1019 src/components/new_game.rs:214 src/find_games.rs:667
 msgid "Cancel"
 msgstr "Anuluj"
 
-#: src/components/board_layouts.rs:438
+#: src/components/board_layouts.rs:449
 msgid "Saved {name}."
 msgstr "Zapisano {name}."
 
-#: src/components/board_layouts.rs:441
+#: src/components/board_layouts.rs:452
 msgid "You are playing MAGPIE on {name}: save changes to it under another name."
 msgstr "Grasz z MAGPIE na planszy {name}: zapisz zmiany pod inną nazwą."
 
-#: src/components/board_layouts.rs:442
+#: src/components/board_layouts.rs:453
 msgid "A game open in a tab is on {name}: saved changes show on its board, and its next move is scored by them."
 msgstr "Partia otwarta w karcie używa planszy {name}: zapisane zmiany pojawią się na jej planszy, a następny ruch będzie według nich liczony."
 

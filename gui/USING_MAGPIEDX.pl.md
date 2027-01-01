@@ -956,6 +956,13 @@ rozegrać partię. Twoje układy są wymienione po lewej stronie, za standardowy
 Na zablokowane pole nie można położyć płytki, a słowo kończy się przy nim tak
 jak na brzegu planszy.
 
+MAGPIE nie może grać na planszy, na której jeden ruch mógłby pomnożyć płytkę
+przez więcej niż 255, na przykład z sześcioma potrójnymi premiami słownymi w
+jednym wierszu. Podczas malowania edytor podaje, które wiersze i kolumny
+przekraczają limit, i nie zapisuje układu, dopóki jakieś przekraczają. Układ
+zapisany we wcześniejszej wersji jest oznaczony na liście znakiem ⚠: usuń z
+niego część premii i zapisz go albo usuń cały układ.
+
 Plik GCG partii podaje nazwę układu, ale nie zawiera jego pól. Po zmianie
 układu zapisane na nim partie otwierają się na planszy takiej, jaka jest
 teraz, a ich ruchy są według niej liczone; po usunięciu nie otworzą się,

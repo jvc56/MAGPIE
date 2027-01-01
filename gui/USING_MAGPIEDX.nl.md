@@ -990,6 +990,13 @@ standaardindeling.
 Op een geblokkeerd vakje komt geen letter, en een woord eindigt er zoals aan
 de rand van het bord.
 
+MAGPIE kan niet spelen op een bord waarop één zet een letter met meer dan 255
+kan vermenigvuldigen, zoals met zes driedubbele woordwaarden in één rij.
+Terwijl je kleurt, meldt de editor welke rijen en kolommen erboven zitten, en
+hij bewaart de bordindeling pas als dat er geen meer zijn. Een bordindeling
+die met een eerdere versie is bewaard, staat met ⚠ in de lijst: haal er
+premievakjes uit en bewaar haar, of verwijder haar.
+
 De GCG van een partij noemt de bordindeling maar bevat de vakjes niet. Als je
 een bordindeling wijzigt, gaan de bewaarde partijen open op het bord zoals het
 nu is, met de zetten daarop geteld; als je haar verwijdert, gaan ze niet open

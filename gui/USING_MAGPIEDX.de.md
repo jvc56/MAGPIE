@@ -1010,6 +1010,13 @@ Standardlayout.
 Auf ein Sperrfeld kommt kein Stein, und ein Wort endet dort wie am Rand des
 Bretts.
 
+MAGPIE kann nicht auf einem Brett spielen, auf dem ein einziger Zug einen Stein
+mit mehr als 255 multiplizieren könnte, etwa mit sechs dreifachen Wortwerten
+in einer Zeile. Beim Bemalen nennt der Editor die betroffenen Zeilen und
+Spalten, und er speichert das Layout erst, wenn keine mehr darüber liegt. Ein
+mit einer früheren Version gespeichertes Layout ist in der Liste mit ⚠
+markiert: Entferne einige Bonusfelder und speichere es, oder lösche es.
+
 Die GCG-Datei einer Partie nennt ihr Layout, enthält aber seine Felder nicht.
 Änderst du ein Layout, öffnen sich seine gespeicherten Partien auf dem Brett,
 wie es jetzt ist, und ihre Züge werden danach gewertet; löschst du es, öffnen

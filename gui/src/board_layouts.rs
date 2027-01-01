@@ -126,6 +126,8 @@ pub struct LayoutDraft {
     stroke: bool,
     /// Whether it was saved since it was opened.
     saved: bool,
+    /// Why the engine refuses it as it was opened, if it does.
+    refused: Option<String>,
 }
 
 impl LayoutDraft {
@@ -143,6 +145,7 @@ impl LayoutDraft {
             undo: Vec::new(),
             stroke: false,
             saved: false,
+            refused: info.problem.clone(),
         }
     }
 
@@ -156,7 +159,13 @@ impl LayoutDraft {
             undo: Vec::new(),
             stroke: false,
             saved: false,
+            refused: None,
         }
+    }
+
+    /// Why no game can be played on it, as it is saved.
+    pub fn refusal(&self) -> Option<String> {
+        self.refused.clone().filter(|_| !self.changed())
     }
 
     /// Whether it has changes not saved.
@@ -228,16 +237,52 @@ impl LayoutDraft {
         self.end_stroke();
     }
 
-    /// Why it can't be saved as it is, if it can't.
-    pub fn problem(&self) -> Option<String> {
+    /// Why it can't be saved as it is, if it can't. `letter_rows` is whether
+    /// the board's rows have the letters, not its columns.
+    pub fn problem(&self, letter_rows: bool) -> Option<String> {
         if !self.layout.can_be_started() {
             return Some(
                 tr!("The first word has nowhere to go: the start square (★) can't be a brick, and needs an open square beside it.")
                     .into(),
             );
         }
-        name_problem(&self.layout.name)
+        multiplier_problem(&self.layout, letter_rows).or_else(|| name_problem(&self.layout.name))
     }
+}
+
+/// The rows and columns of `layout` along which one play could multiply a tile
+/// by more than MAGPIE holds, if there are any, each with by how much. The
+/// engine refuses such a layout too.
+fn multiplier_problem(layout: &BoardLayout, letter_rows: bool) -> Option<String> {
+    let most = layout.most_multiplied();
+    let (rows, cols) = layout.potentials();
+    let mut over = Vec::new();
+    for (potentials, is_row) in [(rows, true), (cols, false)] {
+        let label = |at: usize| crate::appearance::board_label(at, is_row, letter_rows);
+        let mut first = 0;
+        // Neighbours with the same potential are named together.
+        for alike in potentials.chunk_by(|a, b| a == b) {
+            let last = first + alike.len() - 1;
+            if alike[0] > most {
+                let lines = if first == last {
+                    label(first)
+                } else {
+                    format!("{}–{}", label(first), label(last))
+                };
+                over.push(format!("{lines} (×{})", alike[0]));
+            }
+            first = last + 1;
+        }
+    }
+    (!over.is_empty()).then(|| {
+        // i18n: {lines} is rows and columns of the board, each with what a tile
+        // could be multiplied by: "1–2 (×260), H (×732)".
+        tr!(
+            "One play could multiply a tile by more than {most}, the most MAGPIE can handle. Take some bonuses out of these rows and columns: {lines}",
+            most,
+            lines = over.join(", ")
+        )
+    })
 }
 
 /// Whether `name` is one of MAGPIE's own layouts, or what a GCG calls it.
@@ -295,6 +340,7 @@ impl AppState {
     /// Reads the engine's layouts, once it has the user's: in a browser,
     /// where the engine starts with none, the app's copies of them first.
     pub(crate) async fn load_board_layouts(mut self, engine: &Engine) {
+        let mut refused = Vec::new();
         if crate::platform::WEB {
             for layout in crate::persist::load_layouts() {
                 if let Err(error) = engine.save_layout(&layout).await {
@@ -303,11 +349,20 @@ impl AppState {
                         name = layout.name,
                         error
                     ));
+                    // Kept and listed, to be changed or deleted.
+                    refused.push(LayoutInfo {
+                        layout,
+                        built_in: false,
+                        problem: Some(error.to_string()),
+                    });
                 }
             }
         }
         match engine.layouts().await {
-            Ok(layouts) => self.board_layouts.set(in_order(layouts)),
+            Ok(mut layouts) => {
+                layouts.extend(refused);
+                self.board_layouts.set(in_order(layouts));
+            }
             Err(error) => self.report(tr!("Couldn't read the board layouts: {error}", error)),
         }
     }
@@ -320,7 +375,7 @@ impl AppState {
             .board_layouts
             .peek()
             .iter()
-            .any(|info| !info.built_in && info.layout.name == chosen);
+            .any(|info| !info.built_in && info.problem.is_none() && info.layout.name == chosen);
         if known {
             chosen
         } else {
@@ -357,7 +412,7 @@ impl AppState {
         let Some(draft) = self.layout_draft.peek().clone() else {
             return;
         };
-        if draft.problem().is_some() {
+        if draft.problem(false).is_some() {
             return;
         }
         let layout = draft.layout;
@@ -381,6 +436,7 @@ impl AppState {
                 layouts.push(LayoutInfo {
                     layout: layout.clone(),
                     built_in: false,
+                    problem: None,
                 });
                 let ordered = in_order(std::mem::take(&mut *layouts));
                 *layouts = ordered;
@@ -392,6 +448,7 @@ impl AppState {
                 draft.saved_as = Some(layout.name.clone());
                 draft.before = layout;
                 draft.saved = true;
+                draft.refused = None;
             }
         });
     }
@@ -431,10 +488,19 @@ impl AppState {
             ));
             return;
         }
+        // A browser's engine was never given one it refuses.
+        let in_engine = !crate::platform::WEB
+            || !self
+                .board_layouts
+                .peek()
+                .iter()
+                .any(|info| info.layout.name == name && info.problem.is_some());
         spawn_forever(async move {
-            if let Err(error) = engine.delete_layout(&name).await {
-                self.report(tr!("Couldn't delete the board layout: {error}", error));
-                return;
+            if in_engine {
+                if let Err(error) = engine.delete_layout(&name).await {
+                    self.report(tr!("Couldn't delete the board layout: {error}", error));
+                    return;
+                }
             }
             self.board_layouts
                 .write()
@@ -485,6 +551,7 @@ fn in_order(mut layouts: Vec<LayoutInfo>) -> Vec<LayoutInfo> {
         LayoutInfo {
             layout: BoardLayout::standard(),
             built_in: true,
+            problem: None,
         },
     );
     layouts
@@ -498,6 +565,7 @@ mod tests {
         LayoutInfo {
             layout: BoardLayout::blank(name, 15),
             built_in: false,
+            problem: None,
         }
     }
 
@@ -551,10 +619,52 @@ mod tests {
     }
 
     #[test]
+    fn says_which_rows_and_columns_multiply_by_too_much() {
+        let mut draft = LayoutDraft::open(&own("mine"));
+        let quadruple = Brush::Square(Bonus::QuadrupleWord);
+        for col in 0..4 {
+            draft.paint(0, col, quadruple, Symmetry::None);
+            draft.paint(1, col + 4, quadruple, Symmetry::None);
+        }
+        for row in 5..11 {
+            let triple = Brush::Square(Bonus::TripleWord);
+            draft.paint(row, 14, triple, Symmetry::None);
+        }
+        let problem = draft.problem(false).unwrap();
+        assert!(problem.contains("more than 255,"), "{problem}");
+        assert!(problem.ends_with(": 1–2 (×260), O (×732)"), "{problem}");
+        let lettered = draft.problem(true).unwrap();
+        assert!(lettered.ends_with(": A–B (×260), 15 (×732)"), "{lettered}");
+        // A brick in each, and no word covers them all.
+        for (row, col) in [(0, 2), (1, 6), (8, 14)] {
+            draft.paint(row, col, Brush::Square(Bonus::Brick), Symmetry::None);
+        }
+        assert_eq!(draft.problem(false), None);
+        assert_eq!(multiplier_problem(&BoardLayout::standard(), false), None);
+    }
+
+    #[test]
+    fn a_refused_layout_says_why_until_it_is_changed() {
+        let mut draft = LayoutDraft::open(&LayoutInfo {
+            problem: Some("too much".into()),
+            ..own("mine")
+        });
+        assert_eq!(draft.refusal().as_deref(), Some("too much"));
+        draft.begin_stroke();
+        draft.paint(0, 0, Brush::Square(Bonus::Brick), Symmetry::None);
+        draft.end_stroke();
+        assert_eq!(draft.refusal(), None);
+        draft.undo();
+        assert!(draft.refusal().is_some());
+        assert_eq!(LayoutDraft::open(&own("mine")).refusal(), None);
+    }
+
+    #[test]
     fn clearing_keeps_the_start() {
         let mut draft = LayoutDraft::open(&LayoutInfo {
             layout: BoardLayout::standard(),
             built_in: true,
+            problem: None,
         });
         assert!(draft.saved_as.is_none() && draft.layout.name.is_empty());
         draft.begin_stroke();
@@ -571,11 +681,11 @@ mod tests {
     #[test]
     fn says_why_a_layout_cannot_be_saved() {
         let mut draft = LayoutDraft::blank();
-        assert!(draft.problem().unwrap().contains("name"));
+        assert!(draft.problem(false).unwrap().contains("name"));
         draft.layout.name = "my-board_2".into();
-        assert_eq!(draft.problem(), None);
+        assert_eq!(draft.problem(false), None);
         draft.paint(7, 7, Brush::Square(Bonus::Brick), Symmetry::None);
-        assert!(draft.problem().unwrap().contains("start square"));
+        assert!(draft.problem(false).unwrap().contains("start square"));
         for bad in ["my board", "é", "a.b", "../x", &"x".repeat(41)] {
             assert!(name_problem(bad).unwrap().contains("letters"), "{bad}");
         }
@@ -597,6 +707,7 @@ mod tests {
         let standard = LayoutInfo {
             layout: BoardLayout::standard(),
             built_in: true,
+            problem: None,
         };
         assert_eq!(
             names(vec![own("b"), standard, own("A")]),

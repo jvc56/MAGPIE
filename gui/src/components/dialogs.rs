@@ -56,7 +56,7 @@ pub fn BoardLayoutSelect() -> Element {
                 "aria-label": tr!("Board"),
                 onchange: move |event| settings.write().board_layout = event.value(),
                 option { value: "", selected: true, {trc!("board layout", "Standard")} }
-                for info in layouts.into_iter().filter(|info| !info.built_in) {
+                for info in layouts.into_iter().filter(|info| !info.built_in && info.problem.is_none()) {
                     option {
                         key: "{info.layout.name}",
                         value: "{info.layout.name}",
