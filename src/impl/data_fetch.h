@@ -174,8 +174,8 @@ void data_fetch_files(const char *base_url, const char *data_dir,
 // `destination` (no larger than memory need be), checks it against
 // `gz_sha256`, and unpacks it to `destination` in one step, checked against
 // `sha256`, creating its folder. `progress` gets the compressed bytes so far
-// (files_done 0) and may cancel. Pushes onto `error_stack` on any failure,
-// leaving nothing behind.
+// (files_done 0), from 0 again on a second try, and may cancel. Pushes onto
+// `error_stack` on any failure, leaving nothing behind.
 void data_fetch_gzipped_file(const char *url, const char *gz_sha256,
                              const char *destination, const char *sha256,
                              data_fetch_files_progress_t progress,

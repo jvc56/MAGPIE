@@ -997,6 +997,13 @@ static bool data_fetch_stream_take(DataFetchStream *stream, const void *bytes,
   return true;
 }
 
+// Whether the caller has cancelled the download. Asked as bytes arrive and, as
+// none may, when a try has failed and when the wait for the next is over.
+static bool data_fetch_is_cancelled(data_fetch_files_progress_t progress,
+                                    void *context, int64_t bytes) {
+  return progress && !progress(context, 0, bytes);
+}
+
 static bool data_fetch_download_sink(void *context, const unsigned char *bytes,
                                      size_t length) {
   DataFetchStream *stream = context;
@@ -1004,7 +1011,7 @@ static bool data_fetch_download_sink(void *context, const unsigned char *bytes,
     return false;
   }
   stream->cancelled =
-      stream->progress && !stream->progress(stream->context, 0, stream->bytes);
+      data_fetch_is_cancelled(stream->progress, stream->context, stream->bytes);
   return !stream->cancelled;
 }
 
@@ -1053,7 +1060,8 @@ static bool data_fetch_try_gzip_download(const char *url, const char *gz_path,
   const bool closed = fclose(stream.output) == 0;
   const bool may_answer_later =
       stream.written && closed && !stream.cancelled &&
-      data_fetch_may_answer_later(status, error_stack);
+      data_fetch_may_answer_later(status, error_stack) &&
+      !data_fetch_is_cancelled(progress, context, stream.bytes);
   char *received = data_fetch_stream_digest(&stream);
   if (error_stack_is_empty(error_stack)) {
     if (!stream.written || !closed) {
@@ -1086,6 +1094,11 @@ static void data_fetch_gzip_download(const char *url, const char *gz_path,
         url, gz_path, gz_sha256, progress, context, error_stack);
     if (!data_fetch_tries_again(attempt_idx, may_answer_later, NULL, NULL,
                                 error_stack)) {
+      return;
+    }
+    if (data_fetch_is_cancelled(progress, context, 0)) {
+      error_stack_push(error_stack, ERROR_STATUS_HTTP_REQUEST_FAILED,
+                       string_duplicate("the download was cancelled"));
       return;
     }
   }
