@@ -974,6 +974,14 @@ static void test_lexicon_without_wordmap(void) {
   assert_config_exec_status(config, "new", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, command, refusal);
   assert(config_get_game_variant(config) == GAME_VARIANT_CLASSIC);
+  // The app reads a record with no command, which would put the variant back.
+  ErrorStack *error_stack = error_stack_create();
+  config_parse_gcg_string(config, gcg, config_get_game_history(config),
+                          error_stack);
+  assert(error_stack_top(error_stack) == refusal);
+  error_stack_destroy(error_stack);
+  assert(config_get_game_variant(config) == GAME_VARIANT_CLASSIC);
+  assert_config_exec_status(config, "new", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "set -wmp true", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, command, ERROR_STATUS_SUCCESS);
   assert(game_get_variant(config_get_game(config)) == GAME_VARIANT_WORDSMOG);
