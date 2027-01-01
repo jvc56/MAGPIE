@@ -449,6 +449,7 @@ void run_all_super(void) {
   test_big_wmp();
   test_big_build();
   test_wordmap_movegen();
+  test_rack_size_small_moves();
   test_board_layout_super();
   test_pat_rollout_default_classes();
   test_browser_game();
@@ -465,10 +466,8 @@ void run_all_super(void) {
 // are standard tests that happen to be rack-size-generic and pass at 2-8.
 //
 // The standard endgame tests are left out, as their positions hold racks of
-// DEFAULT_RACK_SIZE; endgame_rack_test.c has those for any rack size. SmallMove
-// encodes at most 7 tiles (jvc56/MAGPIE#661), so it solves only positions that
-// endgame_supports_racks takes, and rack_size_test.c checks that the solvers
-// refuse the others.
+// DEFAULT_RACK_SIZE; endgame_rack_test.c has those for any rack size, and
+// rack_size_test.c checks that a small move holds a play of RACK_SIZE tiles.
 void run_all_rack_size(void) {
   test_rack_size();
   test_endgame_rack();

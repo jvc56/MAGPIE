@@ -106,7 +106,7 @@ bool autoplay_solver_applies(const AutoplaySolverSettings *settings,
     return false;
   }
   const int bag = bag_get_letters(game_get_bag(game));
-  // Where the racks are too large for a solver, the player chooses as it does
+  // Where a solver does not support the racks, the player chooses as it does
   // the rest of the game.
   return bag == 0 ? endgame_supports_racks(game)
                   : peg_supports_rack_size() &&

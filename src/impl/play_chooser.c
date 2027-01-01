@@ -1207,9 +1207,10 @@ play_chooser_get_eval_for_phase(const PlayChooserStrategy *strategy,
   const bool in_endgame = play_chooser_game_is_in_endgame(game);
   const play_chooser_eval_t eval =
       in_endgame ? strategy->endgame_eval : strategy->pre_endgame_eval;
-  // PEG only applies in the low-bag pre-endgame, and neither solver takes
-  // racks too large for a small move. Where a solver cannot run, fall back to
-  // SIM (when win_pcts are available) or STATIC.
+  // PEG only applies in the low-bag pre-endgame with a rack size it supports,
+  // and the endgame solver only to racks whose plays fit a small move. Where a
+  // solver cannot run, fall back to SIM (when win_pcts are available) or
+  // STATIC.
   if ((eval == PLAY_CHOOSER_EVAL_PEG && !play_chooser_bag_suits_peg(game)) ||
       (eval == PLAY_CHOOSER_EVAL_ENDGAME && !endgame_supports_racks(game))) {
     return strategy->win_pcts != NULL ? PLAY_CHOOSER_EVAL_SIM

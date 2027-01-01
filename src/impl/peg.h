@@ -880,9 +880,9 @@ bool peg_move_empties_bag(const Move *move, int bag_size);
 
 // ----- Entry points -----------------------------------------------------
 
-// Whether every play from a full rack fits in a SmallMove, which the solver
-// needs: racks are refilled from the bag, so unlike an endgame's they can be
-// full whatever they hold at the start.
+// Whether the solver takes this build's RACK_SIZE, whatever the racks hold:
+// they are refilled from the bag. It takes at most PEG_MAX_RACK_SIZE, though
+// the endgames it ends in can be solved with larger racks.
 bool peg_supports_rack_size(void);
 
 // Solve PEG analysis for args->game. Fills *out. Caller owns out->top_cands
