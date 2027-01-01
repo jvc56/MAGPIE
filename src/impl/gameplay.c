@@ -765,6 +765,9 @@ void return_phony_letters(Game *game) {
   game_unplay_last_move(game);
   game_start_next_player_turn(game);
   game_increment_consecutive_scoreless_turns(game);
+  if (game_reached_max_scoreless_turns(game)) {
+    game_set_game_end_reason(game, GAME_END_REASON_CONSECUTIVE_ZEROS);
+  }
 }
 
 void play_move_incremental_deferred(const Move *move, Game *game,
@@ -1709,6 +1712,11 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
     // This event is guaranteed to immediately succeed
     // a tile placement move.
     return_phony_letters(game);
+    // The last scoreless turn ends the game, but a record in which the
+    // players went on is kept, as what happened.
+    if (next_game_event && game_event_is_move_type(next_game_event)) {
+      game_set_game_end_reason(game, GAME_END_REASON_NONE);
+    }
     break;
   case GAME_EVENT_TIME_PENALTY:
     if (play_events_data->played_time_penalty[game_event_player_index]) {

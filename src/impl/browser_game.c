@@ -725,6 +725,8 @@ char *browser_game_context_action(
         free(command);
       }
       if (error_stack_is_empty(error_stack)) {
+        // Before the racks below are set: discarding turns clears their racks.
+        game_history_truncate_to_played_events(config_get_game_history(config));
         if (action == BROWSER_GAME_COMMIT) {
           // Final racks belong to the discarded continuation, not this branch.
           // Re-seed only racks actually known at the turn being recorded.
