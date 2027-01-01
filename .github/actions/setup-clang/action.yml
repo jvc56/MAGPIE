@@ -23,8 +23,14 @@ runs:
         keyring=/usr/share/keyrings/apt.llvm.org.asc
         curl -fsSL --retry 5 --retry-all-errors https://apt.llvm.org/llvm-snapshot.gpg.key |
           sudo tee "$keyring" >/dev/null
-        gpg --show-keys --with-colons "$keyring" | grep -q "^fpr:*$KEY_FINGERPRINT:" || {
-          echo "::error::the key of apt.llvm.org is not the one expected"
+        # apt trusts every key in the file, so the one expected must be the
+        # only one. A key's fingerprint follows it, and its subkeys have
+        # theirs after that.
+        gpg --show-keys --with-colons "$keyring" | awk -F: -v expected="$KEY_FINGERPRINT" '
+          $1 == "pub" || $1 == "sec" { keys++; fingerprint = ""; next }
+          $1 == "fpr" && fingerprint == "" { fingerprint = $10 }
+          END { exit !(keys == 1 && fingerprint == expected) }' || {
+          echo "::error::apt.llvm.org's key file does not hold just the key expected"
           exit 1
         }
         codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
