@@ -5014,10 +5014,24 @@ void impl_set_rack_internal(Config *config, const char *rack_str,
   // Return letters on opponent rack that may have been inferred
   // due to an empty bag but are not known from previous phonies.
   const int player_off_turn_index = 1 - player_on_turn_index;
+  Rack replaced_racks[2];
+  for (int player_idx = 0; player_idx < 2; player_idx++) {
+    rack_copy(&replaced_racks[player_idx],
+              player_get_rack(game_get_player(config->game, player_idx)));
+  }
   return_rack_to_bag(config->game, player_off_turn_index);
+  const Rack *opponent_known_rack = player_get_known_rack_from_phonies(
+      game_get_player(config->game, player_off_turn_index));
+  // With an empty bag the player on turn was given all the unseen tiles that
+  // the opponent's rack left, which can be ones that the opponent's phony
+  // showed. They go back to the bag for the opponent to have them.
+  const bool returns_both_racks = !rack_is_drawable(
+      config->game, player_off_turn_index, opponent_known_rack);
+  if (returns_both_racks) {
+    return_rack_to_bag(config->game, player_on_turn_index);
+  }
   if (!draw_rack_from_bag(config->game, player_off_turn_index,
-                          player_get_known_rack_from_phonies(game_get_player(
-                              config->game, player_off_turn_index)))) {
+                          opponent_known_rack)) {
     log_fatal("unexpectedly failed to draw known letters from phonies for "
               "opponent from the bag in set rack command");
   }
@@ -5032,6 +5046,16 @@ void impl_set_rack_internal(Config *config, const char *rack_str,
       draw_to_full_rack(config->game, 1 - player_on_turn_index);
     }
   } else {
+    if (returns_both_racks) {
+      return_rack_to_bag(config->game, player_off_turn_index);
+      for (int player_idx = 0; player_idx < 2; player_idx++) {
+        if (!draw_rack_from_bag(config->game, player_idx,
+                                &replaced_racks[player_idx])) {
+          log_fatal("unexpectedly failed to draw the replaced racks from the "
+                    "bag in set rack command");
+        }
+      }
+    }
     error_stack_push(error_stack, ERROR_STATUS_CONFIG_LOAD_RACK_NOT_IN_BAG,
                      get_formatted_string(
                          "rack '%s' is not available in the bag", rack_str));
@@ -13094,6 +13118,8 @@ typedef struct LoadReplacedSettings {
   char *ld_name;
   char *board_layout_name;
   game_variant_t game_variant;
+  // Whether there was a game, which is then backed up.
+  bool has_game;
 } LoadReplacedSettings;
 
 static void load_replaced_settings_capture(const Config *config,
@@ -13151,6 +13177,47 @@ config_restore_after_failed_load(Config *config,
   error_stack_destroy(restore_error_stack);
 }
 
+// Forgets what a failed load read when there was no game before it. A history
+// read in part can have plays that were not validated, which other commands
+// take for granted.
+static void
+config_reset_after_failed_load(Config *config,
+                               const LoadReplacedSettings *settings) {
+  ErrorStack *reset_error_stack = error_stack_create();
+  config_load_board_layout(config, settings->board_layout_name, false,
+                           reset_error_stack);
+  error_stack_destroy(reset_error_stack);
+  config->game_variant = settings->game_variant;
+  game_destroy(config->game);
+  config->game = NULL;
+  config_invalidate_everything(config, false);
+}
+
+// Backs up the game, if there is one, and the settings that loading another
+// can replace. Needs config_end_load.
+static LoadReplacedSettings config_begin_load(Config *config) {
+  LoadReplacedSettings replaced_settings = {.has_game = config->game != NULL};
+  load_replaced_settings_capture(config, &replaced_settings);
+  if (replaced_settings.has_game) {
+    config_backup_game_and_history(config);
+  }
+  return replaced_settings;
+}
+
+// Undoes the load if it failed.
+static void config_end_load(Config *config,
+                            LoadReplacedSettings *replaced_settings,
+                            const ErrorStack *error_stack) {
+  if (!error_stack_is_empty(error_stack)) {
+    if (replaced_settings->has_game) {
+      config_restore_after_failed_load(config, replaced_settings);
+    } else {
+      config_reset_after_failed_load(config, replaced_settings);
+    }
+  }
+  load_replaced_settings_destroy(replaced_settings);
+}
+
 char *impl_load_gcg(Config *config, ErrorStack *error_stack) {
   const char *source_identifier =
       config_get_parg_value(config, ARG_TOKEN_LOAD, 0);
@@ -13160,13 +13227,7 @@ char *impl_load_gcg(Config *config, ErrorStack *error_stack) {
     return empty_string();
   }
 
-  const bool use_backup = !!config->game;
-  LoadReplacedSettings replaced_settings = {0};
-  if (use_backup) {
-    config_backup_game_and_history(config);
-    load_replaced_settings_capture(config, &replaced_settings);
-  }
-
+  LoadReplacedSettings replaced_settings = config_begin_load(config);
   config_parse_gcg_string(config, config->gcg_result.gcg_string,
                           config->game_history, error_stack);
   if (error_stack_is_empty(error_stack)) {
@@ -13180,12 +13241,7 @@ char *impl_load_gcg(Config *config, ErrorStack *error_stack) {
     }
   }
 
-  if (use_backup) {
-    if (!error_stack_is_empty(error_stack)) {
-      config_restore_after_failed_load(config, &replaced_settings);
-    }
-    load_replaced_settings_destroy(&replaced_settings);
-  }
+  config_end_load(config, &replaced_settings, error_stack);
   return empty_string();
 }
 
@@ -19936,8 +19992,10 @@ static void load_game_for_analysis(Config *config, AnalyzeArgs *analyze_args,
         return;
       }
     }
+    LoadReplacedSettings replaced_settings = config_begin_load(config);
     config_parse_gcg_string(config, config->gcg_result.gcg_string,
                             config->game_history, error_stack);
+    config_end_load(config, &replaced_settings, error_stack);
     if (!error_stack_is_empty(error_stack)) {
       return;
     }
