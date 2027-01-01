@@ -217,7 +217,7 @@ partii, czy na bieżąco w trakcie gry.
    aby zapisać stratę kolejki sprawdzającego. Ctrl+Y robi to dla
    zaznaczonego ruchu, a gdy żaden nie jest zaznaczony – dla ostatniego
    wykonanego ruchu. Przy zasadzie z premią przycisk **+5** obok stojaka
-   dodaje premię do ostatniego wykonanego ruchu.
+   dodaje premię do wybranego ruchu.
 7. **Notatki.** Pisz w panelu Notatki, aby dołączyć notatkę do ruchu,
    który zaraz zatwierdzisz, albo – po powrocie do wcześniejszej kolejki –
    do ruchu, który tam wykonano. Wpisz `$3` i naciśnij Tab, aby wstawić

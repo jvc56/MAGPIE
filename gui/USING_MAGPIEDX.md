@@ -198,7 +198,7 @@ afterwards or as the game is played.
    challenge bonus, or, under double challenge, to record the challenger's
    lost turn. Ctrl+Y does either for the play selected, or with none
    selected, for the last play made. Under a bonus rule, the **+5** button
-   beside the rack adds the bonus to the last play made.
+   beside the rack adds the bonus to the play selected.
 7. **Notes.** Type in the Notes panel to attach a note to the move you are
    about to commit, or, back at an earlier turn, to the move made there.
    Type `$3` and press Tab to write the 3rd play in the list (with its

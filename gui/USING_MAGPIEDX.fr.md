@@ -223,7 +223,7 @@ feuille de marque ou pendant que la partie se joue.
    enregistrer le tour perdu par le contestataire. Ctrl+Y fait de même pour le
    coup sélectionné ou, si aucun ne l'est, pour le dernier coup joué.
    Avec une règle de bonus, le bouton **+5** à côté du tirage ajoute le bonus au
-   dernier coup joué.
+   coup sélectionné.
 7. **Notes.** Tapez dans le panneau Notes pour attacher une note au coup que vous
    allez valider ou, si vous êtes revenu à un tour précédent, au coup qui y a été
    joué. Tapez `$3` puis Tab pour écrire le 3e coup de la liste (avec ses points

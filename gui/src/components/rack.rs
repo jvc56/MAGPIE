@@ -1,3 +1,4 @@
+use crate::bonus::ChallengedPlay;
 use crate::components::toolbar::NavButtons;
 use crate::state::AppState;
 use dioxus::prelude::*;
@@ -48,29 +49,40 @@ fn to_first_play(state: AppState) {
     ));
 }
 
-/// Records that the last play made was challenged and stood: a button
-/// showing the points that adds, "+5".
+/// Records that the play selected was challenged and stood: a button
+/// showing the points that adds, "+5". Pressing it isn't a click in the rack
+/// panel, so a play selected in the history stays the one selected.
 #[component]
 fn ChallengeButton() -> Element {
     let state = use_context::<AppState>();
     let points = state.challenge_bonus_points();
-    let last = state.challenged_play();
-    let title = match last.and_then(|(index, _)| state.event_text(index)) {
-        // i18n: {play} is the last move made, as "8D QUIZ"; {points} the points its challenge adds.
+    let selected = state.challenged_play();
+    let play = match &selected {
+        Some(ChallengedPlay::ToCommit(mv)) => Some(state.notation().move_text(&mv.text)),
+        Some(ChallengedPlay::Made(index)) => state.event_text(*index),
+        None => None,
+    };
+    let title = match play {
+        // i18n: {play} is the play selected, as "8D QUIZ"; {points} the points its challenge adds.
         Some(play) => tr!(
             "Challenge: {play} was challenged and stood, which adds {points} points",
             play,
             points
         ),
-        None => tr!("Challenge: there is no play to challenge before this turn").to_string(),
+        None => tr!(
+            "Challenge: select a play of tiles to add {points} points to",
+            points
+        ),
     };
     rsx! {
         button {
             class: "icon-button challenge",
             title: "{title}",
             "aria-label": "{title}",
-            disabled: last.is_none(),
-            onclick: move |_| state.challenge_last_play(),
+            disabled: selected.is_none(),
+            onpointerdown: move |event| event.stop_propagation(),
+            onfocusin: move |event| event.stop_propagation(),
+            onclick: move |_| state.challenge_selected_play(),
             "+{points}"
         }
     }

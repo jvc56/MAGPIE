@@ -575,104 +575,104 @@ msgstr "Una partida oberta en una pestanya és a {name}. Tanca-la abans de supri
 msgid "Couldn't delete the board layout: {error}"
 msgstr "No s'ha pogut suprimir la disposició de tauler: {error}"
 
-#: src/bonus.rs:550
+#: src/bonus.rs:583
 msgid "The lost turn couldn't be taken back: {error}"
 msgstr "No s'ha pogut desfer el torn perdut: {error}"
 
-#: src/bonus.rs:589
+#: src/bonus.rs:622
 msgid "{challenger} needs a nonempty rack for a challenge turn loss"
 msgstr "{challenger} ha de tenir fitxes al faristol per perdre un torn per impugnació"
 
-#: src/bonus.rs:593
+#: src/bonus.rs:626
 msgid "The challenger needs a nonempty rack for a challenge turn loss"
 msgstr "Qui impugna ha de tenir fitxes al faristol per perdre un torn per impugnació"
 
-#: src/bonus.rs:629
+#: src/bonus.rs:662
 msgid "The lost turn couldn't be recorded: {error}"
 msgstr "No s'ha pogut registrar el torn perdut: {error}"
 
-#: src/bonus.rs:688
+#: src/bonus.rs:721
 msgid "The challenge bonus couldn't be changed: {error}"
 msgstr "No s'ha pogut canviar la bonificació per impugnació: {error}"
 
-#: src/bonus.rs:706
+#: src/bonus.rs:739
 msgid "Challenge bonus of {total}"
 msgstr "Bonificació per impugnació de {total}"
 
-#: src/bonus.rs:713
+#: src/bonus.rs:746
 msgid "Challenge bonus of {total}: click to take it off"
 msgstr "Bonificació per impugnació de {total}: fes clic per treure-la"
 
-#: src/bonus.rs:714
+#: src/bonus.rs:747
 msgid "Take off the challenge bonus of {total}"
 msgstr "Treu la bonificació per impugnació de {total}"
 
-#: src/bonus.rs:748 src/bonus.rs:749 src/components/choices.rs:2162 src/components/settings.rs:1845
+#: src/bonus.rs:781 src/bonus.rs:782 src/components/choices.rs:2162 src/components/settings.rs:1845
 msgid "Challenge bonus"
 msgstr "Bonificació per impugnació"
 
-#: src/bonus.rs:768 src/bonus.rs:769
+#: src/bonus.rs:801 src/bonus.rs:802
 msgid "One challenge bonus fewer"
 msgstr "Una bonificació per impugnació menys"
 
 #. {points} is a number of points, as "5".
-#: src/bonus.rs:779
+#: src/bonus.rs:812
 msgid "The play was challenged and stood: add a {points}-point challenge bonus"
 msgstr "S'ha impugnat la jugada i és vàlida: afegeix una bonificació per impugnació de {points} punts"
 
-#: src/bonus.rs:780 src/bonus.rs:891
+#: src/bonus.rs:813 src/bonus.rs:924
 msgid "Add a challenge bonus of {points}"
 msgstr "Afegeix una bonificació per impugnació de {points}"
 
-#: src/bonus.rs:824
+#: src/bonus.rs:857
 msgctxt "noun"
 msgid "Challenge"
 msgstr "Impugnació"
 
-#: src/bonus.rs:838
+#: src/bonus.rs:871
 msgid "Challenge bonus for {player}"
 msgstr "Bonificació per impugnació per a {player}"
 
-#: src/bonus.rs:847
+#: src/bonus.rs:880
 msgid "Take the lost turn back"
 msgstr "Desfés el torn perdut"
 
 #. {note} is the note the game's file records, #unsuccessful-challenge.
-#: src/bonus.rs:850
+#: src/bonus.rs:883
 msgid "The challenger lost their turn: a pass after the play, noted {note}"
 msgstr "Qui ha impugnat ha perdut el torn: una passada després de la jugada, anotada {note}"
 
-#: src/bonus.rs:857
+#: src/bonus.rs:890
 msgid "{challenger} didn't lose a turn"
 msgstr "{challenger} no ha perdut cap torn"
 
-#: src/bonus.rs:857
+#: src/bonus.rs:890
 msgid "{challenger} lost a turn"
 msgstr "{challenger} ha perdut un torn"
 
-#: src/bonus.rs:868 src/components/toolbar.rs:103
+#: src/bonus.rs:901 src/components/toolbar.rs:103
 msgid "Overtime penalties…"
 msgstr "Penalitzacions per excés de temps…"
 
-#: src/bonus.rs:890
+#: src/bonus.rs:923
 msgid "The play was challenged and stood: add a {points}-point challenge bonus (right-click for more)"
 msgstr "S'ha impugnat la jugada i és vàlida: afegeix una bonificació per impugnació de {points} punts (clic dret per a més opcions)"
 
 #. After an X, a lost turn's mark on the history: "✗ turn".
-#: src/bonus.rs:915
+#: src/bonus.rs:948
 msgctxt "lost turn mark"
 msgid "turn"
 msgstr "torn"
 
-#: src/bonus.rs:927
+#: src/bonus.rs:960
 msgid "Lost this turn challenging the play before it, which stood (double challenge). Right-click the play to take it back"
 msgstr "Ha perdut aquest torn per impugnar la jugada anterior, que era vàlida (impugnació doble). Fes clic dret a la jugada per desfer-ho"
 
-#: src/bonus.rs:949
+#: src/bonus.rs:982
 msgid "The play was challenged and stood: the challenger loses the turn after it (double challenge; right-click for more)"
 msgstr "S'ha impugnat la jugada i és vàlida: qui impugna perd el torn següent (impugnació doble; clic dret per a més opcions)"
 
-#: src/bonus.rs:950
+#: src/bonus.rs:983
 msgid "The challenger lost the turn after the play"
 msgstr "Qui ha impugnat ha perdut el torn després de la jugada"
 
@@ -1997,7 +1997,7 @@ msgstr "La probabilitat que se n'hagi guardat almenys una, donada la jugada"
 msgid "The chance they kept at least one besides the known tiles, given the play"
 msgstr "La probabilitat que n'hagi guardat almenys una a més de les fitxes conegudes, donada la jugada"
 
-#: src/components/choices.rs:2959 src/components/rack.rs:296
+#: src/components/choices.rs:2959 src/components/rack.rs:308
 msgctxt "noun"
 msgid "Rack"
 msgstr "Faristol"
@@ -2627,7 +2627,7 @@ msgid "MAGPIE on GitHub"
 msgstr "MAGPIE a GitHub"
 
 #. the blank tile, as a heading.
-#: src/components/dialogs.rs:1277 src/components/rack.rs:454
+#: src/components/dialogs.rs:1277 src/components/rack.rs:466
 msgctxt "tile"
 msgid "Blank"
 msgstr "Escarràs"
@@ -4664,140 +4664,140 @@ msgctxt "consonants, abbreviated"
 msgid "{count} C"
 msgstr "{count} C"
 
-#. {play} is the last move made, as "8D QUIZ"; {points} the points its challenge adds.
-#: src/components/rack.rs:60
+#. {play} is the play selected, as "8D QUIZ"; {points} the points its challenge adds.
+#: src/components/rack.rs:67
 msgid "Challenge: {play} was challenged and stood, which adds {points} points"
 msgstr "Impugna: s'ha impugnat {play} i és vàlida, cosa que afegeix {points} punts"
 
-#: src/components/rack.rs:65
-msgid "Challenge: there is no play to challenge before this turn"
-msgstr "Impugna: no hi ha cap jugada per impugnar abans d'aquest torn"
+#: src/components/rack.rs:72
+msgid "Challenge: select a play of tiles to add {points} points to"
+msgstr "Impugna: selecciona una jugada amb fitxes per afegir-hi {points} punts"
 
-#: src/components/rack.rs:100 src/components/rack.rs:508 src/shortcuts.rs:171
+#: src/components/rack.rs:112 src/components/rack.rs:520 src/shortcuts.rs:171
 msgid "Type the rack"
 msgstr "Escriu el faristol"
 
-#: src/components/rack.rs:102 src/components/rack.rs:539
+#: src/components/rack.rs:114 src/components/rack.rs:551
 msgid "Draw a random rack"
 msgstr "Roba un faristol a l'atzar"
 
 #. what an exchange keeps, in "Exchange {tiles}, keeping {kept}".
-#: src/components/rack.rs:126
+#: src/components/rack.rs:138
 msgid "nothing"
 msgstr "res"
 
 #. {tiles} and {kept} are tiles, as AEI and NRST (or "nothing"); {key} is the shortcut in brackets after a space, as " (Ctrl+X)", or nothing.
-#: src/components/rack.rs:139
+#: src/components/rack.rs:151
 msgid "Exchange {tiles}, keeping {kept}: put it in the Moves list{key}. Escape on the rack lets go of the tiles"
 msgstr "Canvia {tiles} i queda't {kept}: posa-ho a la llista Jugades{key}. Escape al faristol deixa anar les fitxes"
 
-#: src/components/rack.rs:147
+#: src/components/rack.rs:159
 msgid "Click or Space selects the tile to place on the board or to exchange"
 msgstr "Un clic o l'espai selecciona la fitxa per posar-la al tauler o canviar-la"
 
 #. {tiles} are the rack's tiles picked, as "A, E, I".
-#: src/components/rack.rs:158
+#: src/components/rack.rs:170
 msgid "Picked {tiles}."
 msgstr "Has agafat {tiles}."
 
 #. {tiles} are the rack's tiles picked, as "A, E, I"; {kept} the others, as NRST; {key} the shortcut in brackets after a space, as " (Ctrl+X)", or nothing.
-#: src/components/rack.rs:160
+#: src/components/rack.rs:172
 msgid "Picked {tiles}, keeping {kept}. Exchange{key}, or tap a square to put down the first."
 msgstr "Has agafat {tiles} i et quedes {kept}. Canvia{key}, o toca una casella per deixar-hi la primera."
 
 #. {player} is a player's name.
-#: src/components/rack.rs:190
+#: src/components/rack.rs:202
 msgid "{player}'s rack"
 msgstr "Faristol de {player}"
 
-#: src/components/rack.rs:222
+#: src/components/rack.rs:234
 msgid "Shuffle (Ctrl+J); Ctrl+K sorts"
 msgstr "Remena (Ctrl+J); Ctrl+K ordena"
 
-#: src/components/rack.rs:223
+#: src/components/rack.rs:235
 msgctxt "verb"
 msgid "Shuffle"
 msgstr "Remena"
 
-#: src/components/rack.rs:247 src/components/rack.rs:248
+#: src/components/rack.rs:259 src/components/rack.rs:260
 msgid "Return the tiles to the rack, and put it in order"
 msgstr "Torna les fitxes al faristol i ordena'l"
 
-#: src/components/rack.rs:247
+#: src/components/rack.rs:259
 msgid "Put the rack in order"
 msgstr "Ordena el faristol"
 
-#: src/components/rack.rs:297
+#: src/components/rack.rs:309
 msgid "Enter rack…"
 msgstr "Escriu el faristol…"
 
-#: src/components/rack.rs:370
+#: src/components/rack.rs:382
 msgid "A rack cannot hold more than {tiles} tiles."
 msgstr "Un faristol no pot tenir més de {tiles} fitxes."
 
-#: src/components/rack.rs:384
+#: src/components/rack.rs:396
 msgid "Rack tiles"
 msgstr "Fitxes del faristol"
 
-#: src/components/rack.rs:385
+#: src/components/rack.rs:397
 msgid "Double-click to type the rack"
 msgstr "Fes doble clic per escriure el faristol"
 
 #. a rack tile, said aloud: its letter and its value.
-#: src/components/rack.rs:457
+#: src/components/rack.rs:469
 msgid "{letter}, {n} point"
 msgid_plural "{letter}, {n} points"
 msgstr[0] "{letter}, {n} punt"
 msgstr[1] "{letter}, {n} punts"
 
 #. {tiles} are the tiles picked, as AEI.
-#: src/components/rack.rs:481
+#: src/components/rack.rs:493
 msgid "Exchange {tiles}"
 msgstr "Canvia {tiles}"
 
-#: src/components/rack.rs:507
+#: src/components/rack.rs:519
 msgid "In a game against MAGPIE the rack is the one dealt"
 msgstr "En una partida contra MAGPIE, el faristol és el que s'ha repartit"
 
 #. keys of the keyboard that type the same tile, as "2 or [".
-#: src/components/rack.rs:578
+#: src/components/rack.rs:590
 msgid "{first} or {last}"
 msgstr "{first} o {last}"
 
 #. {key} is a key of the keyboard and {tile} the tile it puts down, as "Q types QU".
-#: src/components/rack.rs:581
+#: src/components/rack.rs:593
 msgid "{key} types {tile}"
 msgstr "{key} escriu {tile}"
 
 #. {keys} says which keys type which tiles, as "Q types QU, W types L·L".
-#: src/components/rack.rs:603
+#: src/components/rack.rs:615
 msgid "When you type tiles: {keys}."
 msgstr "Quan escrius fitxes: {keys}."
 
-#: src/components/rack.rs:608
+#: src/components/rack.rs:620
 msgid "Put a letter your keyboard has no key for on the board, where you're typing"
 msgstr "Posa al tauler, on estàs escrivint, una lletra que el teu teclat no té"
 
-#: src/components/rack.rs:610
+#: src/components/rack.rs:622
 msgid "Pick a letter…"
 msgstr "Tria una lletra…"
 
 #. the box a move is typed in.
-#: src/components/rack.rs:637
+#: src/components/rack.rs:649
 msgctxt "noun"
 msgid "Move"
 msgstr "Jugada"
 
 #. {example} is a play as typed, as "8D RETAINS"; ex ABC, -ABC and pass are typed as they are: keep them as written.
-#: src/components/rack.rs:641
+#: src/components/rack.rs:653
 msgid "Position and word ({example}), exchange and tiles (ex ABC, or -ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it."
 msgstr "Posició i paraula ({example}), canvi i fitxes (ex ABC, o -ABC), o pass. Enter l'afegeix a la llista; Ctrl+Enter la confirma."
 
-#: src/components/rack.rs:654
+#: src/components/rack.rs:666
 msgid "Add this move to the list (Enter); Ctrl+Enter commits it"
 msgstr "Afegeix aquesta jugada a la llista (Enter); Ctrl+Enter la confirma"
 
-#: src/components/rack.rs:655
+#: src/components/rack.rs:667
 msgid "Add Move"
 msgstr "Afegeix la jugada"
 
@@ -10483,6 +10483,9 @@ msgstr[1] "{n} lletres ({words})"
 #: src/words.rs:367
 msgid "Look up {word}"
 msgstr "Cerca {word}"
+
+#~ msgid "Challenge: there is no play to challenge before this turn"
+#~ msgstr "Impugna: no hi ha cap jugada per impugnar abans d'aquest torn"
 
 #~ msgid "Adjusted equity: a play's equity, or for one with more equity than the best play but less win %, the best play's equity less 2.26 points for each 1% it loses"
 #~ msgstr "Equitat ajustada: l'equitat d'una jugada o, si té més equitat que la millor jugada però menys % de victòria, l'equitat de la millor jugada menys 2,26 punts per cada 1 % que perd"

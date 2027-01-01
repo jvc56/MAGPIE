@@ -272,6 +272,15 @@ pub fn with_bonus(gcg: &str, index: usize, points: Option<u32>) -> Option<String
     Some(text)
 }
 
+/// The play the Challenge button adds a bonus to.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ChallengedPlay {
+    /// One selected in a list, which takes its bonus when committed.
+    ToCommit(Move),
+    /// The game's play at this index.
+    Made(usize),
+}
+
 impl AppState {
     /// Whether a play in Moves or Sim can be marked to commit with the
     /// challenge bonus: a play of tiles, outside a game against MAGPIE (whose
@@ -415,24 +424,48 @@ impl AppState {
         self.session().is_none() && self.challenge_bonus_points() > 0
     }
 
-    /// The play the Challenge button adds a bonus to, and the bonus it has:
-    /// the last one made before the turn shown, when it can take one.
-    pub fn challenged_play(&self) -> Option<(usize, u32)> {
+    /// The play selected, which the Challenge button adds a bonus to, when
+    /// it can take one: in the history (the panel clicked last), the one
+    /// shown; otherwise the one selected in a list of the player on turn's
+    /// plays, or, with none selected there, the one the history shows. At
+    /// the end of the game the history shows none.
+    pub fn challenged_play(&self) -> Option<ChallengedPlay> {
         if !self.offers_challenge() || *self.busy.read() || *self.thinking.read() {
             return None;
         }
+        let in_history = *self.text_panel.read() == crate::layout::PanelId::History;
+        if let (false, Some(choice)) = (in_history, self.selected_choice()) {
+            // The threats selected are the opponent's.
+            let own_plays = *self.analysis_tab.read() != EngineTab::Threats;
+            return (own_plays && self.can_mark_bonus(&choice.mv))
+                .then_some(ChallengedPlay::ToCommit(choice.mv));
+        }
         let record = self.record.read();
         let events = record.as_ref()?.events();
-        let index = play_to_mark(&events, *self.cursor.read(), false)
-            .filter(|index| takes_bonus(&events, *index))?;
-        let now = challenge_bonus(&events, index).map_or(0, |bonus| bonus.score.max(0) as u32);
-        Some((index, now))
+        let cursor = *self.cursor.read();
+        if cursor >= events.len() {
+            return None;
+        }
+        play_to_mark(&events, cursor, true)
+            .filter(|index| takes_bonus(&events, *index))
+            .map(ChallengedPlay::Made)
     }
 
-    /// Adds a challenge's bonus to the last play made before the turn shown.
-    pub fn challenge_last_play(self) {
-        if let Some((index, now)) = self.challenged_play() {
-            self.set_challenge_bonus(index, Some(now + self.challenge_bonus_points()));
+    /// Adds a challenge's bonus to the play selected.
+    pub fn challenge_selected_play(self) {
+        match self.challenged_play() {
+            Some(ChallengedPlay::ToCommit(mv)) => {
+                self.set_bonus_count(&mv.ucgi, self.bonus_count(&mv.ucgi) + 1);
+            }
+            Some(ChallengedPlay::Made(index)) => {
+                let Some(record) = self.record.read().clone() else {
+                    return;
+                };
+                let now = challenge_bonus(&record.events(), index)
+                    .map_or(0, |bonus| bonus.score.max(0) as u32);
+                self.set_challenge_bonus(index, Some(now + self.challenge_bonus_points()));
+            }
+            None => {}
         }
     }
 
@@ -1007,10 +1040,10 @@ mod tests {
         assert_eq!(commit_at(&[], 0), 0);
     }
 
-    /// The Challenge button is for the last play made before the turn shown,
-    /// with the bonus it has, and not for one that takes none.
+    /// The Challenge button is for the play selected: the history's when it
+    /// was clicked last or no other is selected, and never an unselected one.
     #[test]
-    fn the_challenge_button_is_for_the_last_play() {
+    fn the_challenge_button_is_for_the_play_selected() {
         crate::score_edit::tests::with_state(|mut state| {
             state.settings.write().lexicon = "CSW24".into();
             let mut record =
@@ -1019,16 +1052,32 @@ mod tests {
             state.record.set(Some(record));
             assert!(state.offers_challenge());
             for (cursor, play) in [
-                (0, None),
-                (1, Some((0, 5))),
-                (2, Some((0, 5))),
-                (3, Some((2, 0))),
+                (0, Some(0)),
+                (1, Some(0)),
+                (2, Some(2)),
+                (3, None),
                 (4, None),
             ] {
                 state.cursor.set(cursor);
+                let play = play.map(ChallengedPlay::Made);
                 assert_eq!(state.challenged_play(), play, "at {cursor}");
             }
-            state.cursor.set(3);
+            state.cursor.set(2);
+            let choice = crate::annotation::tests::sim_play("9C DUO", 20, 50.0, 20.0, 1);
+            let mv = choice.mv.clone();
+            state.choices.set(vec![choice]);
+            state.selected.set(Some(0));
+            let marked = Some(ChallengedPlay::ToCommit(mv.clone()));
+            assert_eq!(state.challenged_play(), marked);
+            state.challenge_selected_play();
+            state.challenge_selected_play();
+            assert_eq!(state.bonus_count(&mv.ucgi), 2);
+            state.text_panel.set(crate::layout::PanelId::History);
+            assert_eq!(state.challenged_play(), Some(ChallengedPlay::Made(2)));
+            state.text_panel.set(crate::layout::PanelId::Rack);
+            state.analysis_tab.set(EngineTab::Threats);
+            assert_eq!(state.challenged_play(), None);
+            state.analysis_tab.set(EngineTab::Moves);
             state.busy.set(true);
             assert_eq!(state.challenged_play(), None);
         });

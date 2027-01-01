@@ -229,8 +229,8 @@ d'un full d'anotació, o mentre es juga.
    impugnació doble, per registrar el torn perdut de qui ha impugnat.
    Ctrl+Y fa una cosa o l'altra per a la jugada seleccionada o, si no n'hi
    ha cap, per a l'última jugada feta. Amb una regla de bonificació, el
-   botó **+5** al costat del faristol afegeix la bonificació a l'última
-   jugada feta.
+   botó **+5** al costat del faristol afegeix la bonificació a la jugada
+   seleccionada.
 7. **Notes.** Escriu al plafó Notes per afegir una nota a la jugada que
    estàs a punt de confirmar o, si has tornat a un torn anterior, a la
    jugada que s'hi va fer. Escriu `$3` i prem Tab per escriure-hi la 3a

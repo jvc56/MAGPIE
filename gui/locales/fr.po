@@ -580,104 +580,104 @@ msgstr "Une partie ouverte dans un onglet est sur {name}. Fermez-la avant de sup
 msgid "Couldn't delete the board layout: {error}"
 msgstr "Impossible de supprimer la disposition de grille : {error}"
 
-#: src/bonus.rs:550
+#: src/bonus.rs:583
 msgid "The lost turn couldn't be taken back: {error}"
 msgstr "Le tour perdu n'a pas pu être annulé : {error}"
 
-#: src/bonus.rs:589
+#: src/bonus.rs:622
 msgid "{challenger} needs a nonempty rack for a challenge turn loss"
 msgstr "{challenger} doit avoir un tirage non vide pour perdre son tour après une contestation"
 
-#: src/bonus.rs:593
+#: src/bonus.rs:626
 msgid "The challenger needs a nonempty rack for a challenge turn loss"
 msgstr "Le contestataire doit avoir un tirage non vide pour perdre son tour après une contestation"
 
-#: src/bonus.rs:629
+#: src/bonus.rs:662
 msgid "The lost turn couldn't be recorded: {error}"
 msgstr "Le tour perdu n'a pas pu être enregistré : {error}"
 
-#: src/bonus.rs:688
+#: src/bonus.rs:721
 msgid "The challenge bonus couldn't be changed: {error}"
 msgstr "Le bonus de contestation n'a pas pu être modifié : {error}"
 
-#: src/bonus.rs:706
+#: src/bonus.rs:739
 msgid "Challenge bonus of {total}"
 msgstr "Bonus de contestation de {total}"
 
-#: src/bonus.rs:713
+#: src/bonus.rs:746
 msgid "Challenge bonus of {total}: click to take it off"
 msgstr "Bonus de contestation de {total} : cliquez pour le retirer"
 
-#: src/bonus.rs:714
+#: src/bonus.rs:747
 msgid "Take off the challenge bonus of {total}"
 msgstr "Retirer le bonus de contestation de {total}"
 
-#: src/bonus.rs:748 src/bonus.rs:749 src/components/choices.rs:2162 src/components/settings.rs:1845
+#: src/bonus.rs:781 src/bonus.rs:782 src/components/choices.rs:2162 src/components/settings.rs:1845
 msgid "Challenge bonus"
 msgstr "Bonus de contestation"
 
-#: src/bonus.rs:768 src/bonus.rs:769
+#: src/bonus.rs:801 src/bonus.rs:802
 msgid "One challenge bonus fewer"
 msgstr "Un bonus de contestation de moins"
 
 #. {points} is a number of points, as "5".
-#: src/bonus.rs:779
+#: src/bonus.rs:812
 msgid "The play was challenged and stood: add a {points}-point challenge bonus"
 msgstr "Le coup a été contesté et maintenu : ajouter un bonus de contestation de {points} points"
 
-#: src/bonus.rs:780 src/bonus.rs:891
+#: src/bonus.rs:813 src/bonus.rs:924
 msgid "Add a challenge bonus of {points}"
 msgstr "Ajouter un bonus de contestation de {points}"
 
-#: src/bonus.rs:824
+#: src/bonus.rs:857
 msgctxt "noun"
 msgid "Challenge"
 msgstr "Contestation"
 
-#: src/bonus.rs:838
+#: src/bonus.rs:871
 msgid "Challenge bonus for {player}"
 msgstr "Bonus de contestation pour {player}"
 
-#: src/bonus.rs:847
+#: src/bonus.rs:880
 msgid "Take the lost turn back"
 msgstr "Annuler le tour perdu"
 
 #. {note} is the note the game's file records, #unsuccessful-challenge.
-#: src/bonus.rs:850
+#: src/bonus.rs:883
 msgid "The challenger lost their turn: a pass after the play, noted {note}"
 msgstr "Le contestataire a perdu son tour : un tour passé après le coup, noté {note}"
 
-#: src/bonus.rs:857
+#: src/bonus.rs:890
 msgid "{challenger} didn't lose a turn"
 msgstr "{challenger} n'a pas perdu son tour"
 
-#: src/bonus.rs:857
+#: src/bonus.rs:890
 msgid "{challenger} lost a turn"
 msgstr "{challenger} a perdu un tour"
 
-#: src/bonus.rs:868 src/components/toolbar.rs:103
+#: src/bonus.rs:901 src/components/toolbar.rs:103
 msgid "Overtime penalties…"
 msgstr "Pénalités de dépassement de temps…"
 
-#: src/bonus.rs:890
+#: src/bonus.rs:923
 msgid "The play was challenged and stood: add a {points}-point challenge bonus (right-click for more)"
 msgstr "Le coup a été contesté et maintenu : ajouter un bonus de contestation de {points} points (clic droit pour plus d'options)"
 
 #. After an X, a lost turn's mark on the history: "✗ turn".
-#: src/bonus.rs:915
+#: src/bonus.rs:948
 msgctxt "lost turn mark"
 msgid "turn"
 msgstr "tour"
 
-#: src/bonus.rs:927
+#: src/bonus.rs:960
 msgid "Lost this turn challenging the play before it, which stood (double challenge). Right-click the play to take it back"
 msgstr "Tour perdu en contestant le coup précédent, qui a été maintenu (règle Double challenge). Clic droit sur le coup pour annuler"
 
-#: src/bonus.rs:949
+#: src/bonus.rs:982
 msgid "The play was challenged and stood: the challenger loses the turn after it (double challenge; right-click for more)"
 msgstr "Le coup a été contesté et maintenu : le contestataire perd le tour qui suit (règle Double challenge ; clic droit pour plus d'options)"
 
-#: src/bonus.rs:950
+#: src/bonus.rs:983
 msgid "The challenger lost the turn after the play"
 msgstr "Le contestataire a perdu le tour qui suit le coup"
 
@@ -1998,7 +1998,7 @@ msgstr "La probabilité qu'il en ait gardé au moins une, étant donné le coup"
 msgid "The chance they kept at least one besides the known tiles, given the play"
 msgstr "La probabilité que l'adversaire en ait gardé au moins une en plus des lettres connues, étant donné le coup"
 
-#: src/components/choices.rs:2959 src/components/rack.rs:296
+#: src/components/choices.rs:2959 src/components/rack.rs:308
 msgctxt "noun"
 msgid "Rack"
 msgstr "Tirage"
@@ -2628,7 +2628,7 @@ msgid "MAGPIE on GitHub"
 msgstr "MAGPIE sur GitHub"
 
 #. the blank tile, as a heading.
-#: src/components/dialogs.rs:1277 src/components/rack.rs:454
+#: src/components/dialogs.rs:1277 src/components/rack.rs:466
 msgctxt "tile"
 msgid "Blank"
 msgstr "Joker"
@@ -4666,140 +4666,140 @@ msgctxt "consonants, abbreviated"
 msgid "{count} C"
 msgstr "{count} C"
 
-#. {play} is the last move made, as "8D QUIZ"; {points} the points its challenge adds.
-#: src/components/rack.rs:60
+#. {play} is the play selected, as "8D QUIZ"; {points} the points its challenge adds.
+#: src/components/rack.rs:67
 msgid "Challenge: {play} was challenged and stood, which adds {points} points"
 msgstr "Contester : {play} a été contesté et maintenu, ce qui ajoute {points} points"
 
-#: src/components/rack.rs:65
-msgid "Challenge: there is no play to challenge before this turn"
-msgstr "Contester : il n'y a pas de coup à contester avant ce tour"
+#: src/components/rack.rs:72
+msgid "Challenge: select a play of tiles to add {points} points to"
+msgstr "Contester : sélectionnez un coup posé pour lui ajouter {points} points"
 
-#: src/components/rack.rs:100 src/components/rack.rs:508 src/shortcuts.rs:171
+#: src/components/rack.rs:112 src/components/rack.rs:520 src/shortcuts.rs:171
 msgid "Type the rack"
 msgstr "Saisir le tirage"
 
-#: src/components/rack.rs:102 src/components/rack.rs:539
+#: src/components/rack.rs:114 src/components/rack.rs:551
 msgid "Draw a random rack"
 msgstr "Faire un tirage au hasard"
 
 #. what an exchange keeps, in "Exchange {tiles}, keeping {kept}".
-#: src/components/rack.rs:126
+#: src/components/rack.rs:138
 msgid "nothing"
 msgstr "rien"
 
 #. {tiles} and {kept} are tiles, as AEI and NRST (or "nothing"); {key} is the shortcut in brackets after a space, as " (Ctrl+X)", or nothing.
-#: src/components/rack.rs:139
+#: src/components/rack.rs:151
 msgid "Exchange {tiles}, keeping {kept}: put it in the Moves list{key}. Escape on the rack lets go of the tiles"
 msgstr "Changer {tiles}, en gardant {kept} : l'ajouter à la liste Coups{key}. Escape dans le tirage relâche les lettres"
 
-#: src/components/rack.rs:147
+#: src/components/rack.rs:159
 msgid "Click or Space selects the tile to place on the board or to exchange"
 msgstr "Un clic ou Espace sélectionne la lettre à placer sur la grille ou à changer"
 
 #. {tiles} are the rack's tiles picked, as "A, E, I".
-#: src/components/rack.rs:158
+#: src/components/rack.rs:170
 msgid "Picked {tiles}."
 msgstr "Sélectionnées : {tiles}."
 
 #. {tiles} are the rack's tiles picked, as "A, E, I"; {kept} the others, as NRST; {key} the shortcut in brackets after a space, as " (Ctrl+X)", or nothing.
-#: src/components/rack.rs:160
+#: src/components/rack.rs:172
 msgid "Picked {tiles}, keeping {kept}. Exchange{key}, or tap a square to put down the first."
 msgstr "Sélectionnées : {tiles}, en gardant {kept}. Changer{key}, ou touchez une case pour poser la première."
 
 #. {player} is a player's name.
-#: src/components/rack.rs:190
+#: src/components/rack.rs:202
 msgid "{player}'s rack"
 msgstr "Tirage de {player}"
 
-#: src/components/rack.rs:222
+#: src/components/rack.rs:234
 msgid "Shuffle (Ctrl+J); Ctrl+K sorts"
 msgstr "Mélanger (Ctrl+J) ; Ctrl+K trie"
 
-#: src/components/rack.rs:223
+#: src/components/rack.rs:235
 msgctxt "verb"
 msgid "Shuffle"
 msgstr "Mélanger"
 
-#: src/components/rack.rs:247 src/components/rack.rs:248
+#: src/components/rack.rs:259 src/components/rack.rs:260
 msgid "Return the tiles to the rack, and put it in order"
 msgstr "Remettre les lettres dans le tirage, et le trier"
 
-#: src/components/rack.rs:247
+#: src/components/rack.rs:259
 msgid "Put the rack in order"
 msgstr "Trier le tirage"
 
-#: src/components/rack.rs:297
+#: src/components/rack.rs:309
 msgid "Enter rack…"
 msgstr "Saisir le tirage…"
 
-#: src/components/rack.rs:370
+#: src/components/rack.rs:382
 msgid "A rack cannot hold more than {tiles} tiles."
 msgstr "Un tirage ne peut pas compter plus de {tiles} lettres."
 
-#: src/components/rack.rs:384
+#: src/components/rack.rs:396
 msgid "Rack tiles"
 msgstr "Lettres du tirage"
 
-#: src/components/rack.rs:385
+#: src/components/rack.rs:397
 msgid "Double-click to type the rack"
 msgstr "Double-cliquer pour saisir le tirage"
 
 #. a rack tile, said aloud: its letter and its value.
-#: src/components/rack.rs:457
+#: src/components/rack.rs:469
 msgid "{letter}, {n} point"
 msgid_plural "{letter}, {n} points"
 msgstr[0] "{letter}, {n} point"
 msgstr[1] "{letter}, {n} points"
 
 #. {tiles} are the tiles picked, as AEI.
-#: src/components/rack.rs:481
+#: src/components/rack.rs:493
 msgid "Exchange {tiles}"
 msgstr "Changer {tiles}"
 
-#: src/components/rack.rs:507
+#: src/components/rack.rs:519
 msgid "In a game against MAGPIE the rack is the one dealt"
 msgstr "Dans une partie contre MAGPIE, le tirage est celui que MAGPIE a distribué"
 
 #. keys of the keyboard that type the same tile, as "2 or [".
-#: src/components/rack.rs:578
+#: src/components/rack.rs:590
 msgid "{first} or {last}"
 msgstr "{first} ou {last}"
 
 #. {key} is a key of the keyboard and {tile} the tile it puts down, as "Q types QU".
-#: src/components/rack.rs:581
+#: src/components/rack.rs:593
 msgid "{key} types {tile}"
 msgstr "{key} tape {tile}"
 
 #. {keys} says which keys type which tiles, as "Q types QU, W types L·L".
-#: src/components/rack.rs:603
+#: src/components/rack.rs:615
 msgid "When you type tiles: {keys}."
 msgstr "Quand vous saisissez des lettres : {keys}."
 
-#: src/components/rack.rs:608
+#: src/components/rack.rs:620
 msgid "Put a letter your keyboard has no key for on the board, where you're typing"
 msgstr "Poser sur la grille, là où vous saisissez, une lettre qui n'a pas de touche sur votre clavier"
 
-#: src/components/rack.rs:610
+#: src/components/rack.rs:622
 msgid "Pick a letter…"
 msgstr "Choisir une lettre…"
 
 #. the box a move is typed in.
-#: src/components/rack.rs:637
+#: src/components/rack.rs:649
 msgctxt "noun"
 msgid "Move"
 msgstr "Coup"
 
 #. {example} is a play as typed, as "8D RETAINS"; ex ABC, -ABC and pass are typed as they are: keep them as written.
-#: src/components/rack.rs:641
+#: src/components/rack.rs:653
 msgid "Position and word ({example}), exchange and tiles (ex ABC, or -ABC), or pass. Enter adds it to the list; Ctrl+Enter commits it."
 msgstr "Position et mot ({example}), échange et lettres (ex ABC, ou -ABC), ou pass. Enter l'ajoute à la liste ; Ctrl+Enter le valide."
 
-#: src/components/rack.rs:654
+#: src/components/rack.rs:666
 msgid "Add this move to the list (Enter); Ctrl+Enter commits it"
 msgstr "Ajouter ce coup à la liste (Enter) ; Ctrl+Enter le valide"
 
-#: src/components/rack.rs:655
+#: src/components/rack.rs:667
 msgid "Add Move"
 msgstr "Ajouter le coup"
 
@@ -10477,6 +10477,9 @@ msgstr[1] "{n} lettres ({words})"
 #: src/words.rs:367
 msgid "Look up {word}"
 msgstr "Rechercher {word}"
+
+#~ msgid "Challenge: there is no play to challenge before this turn"
+#~ msgstr "Contester : il n'y a pas de coup à contester avant ce tour"
 
 #~ msgid "Adjusted equity: a play's equity, or for one with more equity than the best play but less win %, the best play's equity less 2.26 points for each 1% it loses"
 #~ msgstr "Équité ajustée : l'équité d'un coup ou, s'il a plus d'équité que le meilleur coup mais un % de victoire inférieur, l'équité du meilleur coup moins 2,26 points par 1 % perdu"

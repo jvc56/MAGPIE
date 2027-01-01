@@ -231,7 +231,7 @@ Wertungsbogen oder während die Partie gespielt wird.
    um den verlorenen Zug des Anfechtenden festzuhalten. Ctrl+Y tut das für
    den ausgewählten Zug oder, wenn keiner ausgewählt ist, für den zuletzt
    gelegten. Bei einer Regel mit Bonus gibt die Schaltfläche **+5** neben dem
-   Bänkchen dem zuletzt gelegten Zug den Bonus.
+   Bänkchen dem ausgewählten Zug den Bonus.
 7. **Notizen.** Tippe im Bereich Notizen, um dem Zug, den du gleich
    übernimmst, eine Notiz anzuhängen oder, wenn du zu einer früheren Stellung
    zurückgegangen bist, dem dort gemachten Zug. Tippe `$3` und drücke Tab,

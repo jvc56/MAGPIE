@@ -137,8 +137,8 @@ play selected in Moves, Sim or Endgame), or with none selected, of the last
 play made before the turn shown, and Ctrl+Shift+Y takes 5 off, or under double
 challenge, marks and unmarks the lost turn of the
 challenger of the last play made. Under a bonus rule, the +5 button beside
-the rack (the bonus's points) adds the bonus to the last play made before the
-turn shown, whatever is selected. Ctrl+Z takes back the last change
+the rack (the bonus's points) adds the bonus to the play selected, as Ctrl+Y
+does, but with none selected it is greyed out. Ctrl+Z takes back the last change
 (undo.rs): the last tile put on the board, else a move committed, a challenge
 bonus, a note, a rack typed, a score edited, or a game opened or started in
 place of another; up to 50 of them for each tab, but not in a game against

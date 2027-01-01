@@ -225,7 +225,7 @@ wedstrijdblad of terwijl de partij gespeeld wordt.
    aanvechten, om de verloren beurt van de aanvechter vast te leggen.
    Ctrl+Y doet dat voor de geselecteerde zet of, als er geen is
    geselecteerd, voor de laatst gelegde zet. Bij een regel met bonus geeft
-   de knop **+5** naast het plankje de laatst gelegde zet de bonus.
+   de knop **+5** naast het plankje de geselecteerde zet de bonus.
 7. **Notities.** Typ in het paneel Notities om een notitie te koppelen aan
    de zet die je gaat leggen of, als je terug bent bij een eerdere beurt,
    aan de zet die daar is gedaan. Typ `$3` en druk op Tab om de 3e zet van
