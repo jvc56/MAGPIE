@@ -109,8 +109,9 @@ void data_fetch_install_tarball(const char *archive_path,
 // book there is already the manifest's. Each comes from
 // DATA_FETCH_RELEASES_URL/download/<book tag>/<source>. The download is
 // checked, then unpacked and the book checked, before it replaces anything,
-// so a fetch that fails or is cut short leaves what was there. Not retried:
-// run it again. Pushes onto `error_stack` and stops at the first failure.
+// so a fetch that fails or is cut short leaves what was there. A failed
+// download is tried once more. Pushes onto `error_stack` and stops at the first
+// failure.
 // `report` may be NULL.
 void data_fetch_books_from_manifest(const DataFetchManifest *manifest,
                                     const char *name, const char *data_dir,

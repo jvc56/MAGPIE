@@ -765,7 +765,12 @@ static void test_cancelled_download_is_not_tried_again(const char *root) {
                             &cancel, error_stack);
     assert(cancel.checks == checks_before_cancel + 1);
     assert(error_stack_top(error_stack) == ERROR_STATUS_HTTP_REQUEST_FAILED);
-    error_stack_reset(error_stack);
+    // Cancelled in the wait, it says so: a second try would have failed as the
+    // first did.
+    char *message = error_stack_get_string_and_reset(error_stack);
+    assert(has_substring(message, "the download was cancelled") ==
+           (checks_before_cancel == 1));
+    free(message);
     assert(!path_exists(data_dir, "definitions.txt"));
     assert(!path_exists(data_dir, "definitions.txt.gz.download"));
   }
