@@ -800,10 +800,12 @@ static void test_autoplay_plays_the_book(const OpeningsDir *openings_dir) {
 // move on the still empty board. A book made for another game is not played.
 // The book is test_autoplay_plays_the_book's.
 static void test_play_chooser_plays_the_book(const OpeningsDir *openings_dir) {
+  // A chooser whose clock runs out may play on for the rest of an overtime
+  // period, which is a minute by default.
   const char *settings =
       "-obook CSW21_ab -s1 equity -s2 equity -r1 all -r2 all -numplays 1 "
-      "-threads 1 -gp false -printboards true -pc1 1 -pc2 1 -winpct "
-      "winpct_english";
+      "-threads 1 -gp false -printboards true -pc1 1 -pc2 1 -otperiod 1000 "
+      "-winpct winpct_english";
   const char *book_settings[] = {"",
                                  "-pcbook true",
                                  "-book true -pcbook false",
@@ -968,7 +970,7 @@ test_contribute_opens_with_the_book(const OpeningsDir *openings_dir) {
   config = opening_fixture_config_create(
       openings_dir, "-s1 equity -s2 equity -r1 all -r2 all -numplays 1 "
                     "-threads 1 -gp false -printboards true -pc1 1 -pc2 1 "
-                    "-winpct winpct_english");
+                    "-otperiod 1000 -winpct winpct_english");
   for (int named = 1; named >= 0; named--) {
     const JsonValue *choosers = book_players_of(
         /*play_choosers=*/true, named ? "CSW21_ab" : NULL,
