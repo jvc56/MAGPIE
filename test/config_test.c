@@ -3992,16 +3992,15 @@ static void assert_player_has_rack(const Config *config, int player_idx,
 // rack command then stopped MAGPIE.
 void test_config_rack_after_phony_with_empty_bag(void) {
   Config *config = config_create_or_die("set -lex CSW21 -wmp false");
-  const char *commands[] = {
+  assert_config_exec_status(
+      config,
       "cgp J6DENCH3/E8U5/R3B4R5/BRAVI2PUDDING1/OE2O4I5/AN2l1C2E5/1D2O1O1AR5/"
       "1ZO1G1QIS6/GIF1YOU1T6/AN3XI1E6/LAT1WO2R6/L1O4NIEVEFUL/AWK5A6/"
       "NYE2PEASAnT3/TERMLIES7 HIMT/EST 480/526 0",
-      "commit N2 HIGMT",
-      "challenge",
-      "rack EST",
-      "commit pass",
-      "rack T",
-      "commit pass",
+      ERROR_STATUS_SUCCESS);
+  const char *commands[] = {
+      "commit N2 HIGMT", "challenge", "rack EST",
+      "commit pass",     "rack T",    "commit pass",
   };
   for (size_t command_idx = 0;
        command_idx < sizeof(commands) / sizeof(commands[0]); command_idx++) {
