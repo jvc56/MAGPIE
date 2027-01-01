@@ -270,13 +270,23 @@ endif
 # make release, and portable_release, which ships, keep full LTO. So does GCC,
 # which has no ThinLTO, and clang with a linker that takes none of the ways to
 # name the cache: ld64's, lld's, and that of the LTO plugin of GNU ld and gold.
-# make clean empties the cache, and the linkers drop what goes unused.
+# Each way also limits it: the linker drops what has gone unused for a week, and
+# keeps the rest within 5% of the disk's free space. It checks at most every 20
+# minutes. make clean empties the cache.
+#
+# The probe links assembly, which leaves LTO nothing to do, so the linker reads
+# the flags and writes no cache: reading the Makefile, as make -n does, must
+# change nothing.
 everyday_lto := -flto
 ifneq ($(filter no_pgo_release test_no_pgo_release bai_stats test_bai_stats,$(BUILD)),)
 ifneq ($(findstring clang,$(CC_VERSION_TEXT)),)
 ifndef WINDOWS
 THINLTO_CACHE := $(OBJ_ROOT)/thinlto-cache
-thinlto_cache_ldflag := $(shell mkdir -p $(THINLTO_CACHE); for flag in -Wl,-cache_path_lto,$(THINLTO_CACHE) -Wl,--thinlto-cache-dir=$(THINLTO_CACHE) -Wl,-plugin-opt=cache-dir=$(THINLTO_CACHE); do if printf 'int main(void) { return 0; }\n' | $(CC) -x c - -flto=thin $$flag -o /dev/null >/dev/null 2>&1; then echo $$flag; break; fi; done)
+thinlto_cache_ldflag := $(shell for flag in \
+    -Wl,-cache_path_lto,$(THINLTO_CACHE),-prune_after_lto,604800,-max_relative_cache_size_lto,5 \
+    -Wl,--thinlto-cache-dir=$(THINLTO_CACHE),--thinlto-cache-policy=prune_after=168h:cache_size=5% \
+    -Wl,-plugin-opt=cache-dir=$(THINLTO_CACHE),-plugin-opt=cache-policy=prune_after=168h:cache_size=5%; \
+    do if printf '.globl main, _main\nmain:\n_main:\n' | $(CC) -x assembler - -flto=thin $$flag -o /dev/null >/dev/null 2>&1; then echo $$flag; break; fi; done)
 ifneq ($(thinlto_cache_ldflag),)
 everyday_lto := -flto=thin
 endif
@@ -734,7 +744,9 @@ endif
 $(OBJ_DIR)/$(TEST_DIR)/%.o: $(TEST_DIR)/%.c | $(OBJ_DIR) $(OBJ_DIR)/$(TEST_DIR) $(TEST_OBJ_SUBDIRS)
 	$(CC) $(if $(filter no_pgo_release portable_release bai_stats pgo_generate pgo_use,$(BUILD)),${cflags.test_$(BUILD)},$(CFLAGS)) $(DEPFLAGS) -DBOARD_DIM=$(BOARD_DIM) -DRACK_SIZE=$(RACK_SIZE) -c $< -o $@
 
-$(BIN_DIR) $(OBJ_DIR) $(OBJ_DIR)/$(SRC_DIR) $(OBJ_DIR)/$(CMD_DIR) $(OBJ_DIR)/$(TEST_DIR) $(OBJ_DIR)/$(TOOLS_DIR) $(TUI_OBJ_DIR) $(TUI_OBJ_DIR)/$(SRC_DIR) $(TUI_OBJ_DIR)/$(TUI_DIR) $(SRC_OBJ_SUBDIRS) $(TUI_SRC_OBJ_SUBDIRS) $(TEST_OBJ_SUBDIRS):
+# Every link waits for $(BIN_DIR), and so for the folder its ThinLTO cache needs.
+$(BIN_DIR): | $(THINLTO_CACHE)
+$(BIN_DIR) $(OBJ_DIR) $(OBJ_DIR)/$(SRC_DIR) $(OBJ_DIR)/$(CMD_DIR) $(OBJ_DIR)/$(TEST_DIR) $(OBJ_DIR)/$(TOOLS_DIR) $(TUI_OBJ_DIR) $(TUI_OBJ_DIR)/$(SRC_DIR) $(TUI_OBJ_DIR)/$(TUI_DIR) $(SRC_OBJ_SUBDIRS) $(TUI_SRC_OBJ_SUBDIRS) $(TEST_OBJ_SUBDIRS) $(THINLTO_CACHE):
 	mkdir -p $@
 
 clean:

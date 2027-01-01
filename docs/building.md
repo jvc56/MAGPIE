@@ -34,7 +34,9 @@ and may not run on an older one.
 With Clang, `no_pgo_release` links with ThinLTO, which uses every core and
 keeps its results in `obj/thinlto-cache`. A link after an edit then takes a few
 seconds, and switching back to a board or rack size built before takes less
-than one. GCC links the whole program again each time.
+than one. The linker drops what has gone unused for a week, and keeps the cache
+within 5% of the disk's free space. GCC links the whole program again each
+time.
 
 ## Focused profile-guided builds
 
