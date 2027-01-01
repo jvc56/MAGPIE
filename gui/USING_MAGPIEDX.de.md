@@ -230,7 +230,8 @@ Wertungsbogen oder während die Partie gespielt wird.
    Zug, um ihm einen Anfechtungsbonus zu geben, oder, bei Double Challenge,
    um den verlorenen Zug des Anfechtenden festzuhalten. Ctrl+Y tut das für
    den ausgewählten Zug oder, wenn keiner ausgewählt ist, für den zuletzt
-   gelegten.
+   gelegten. Bei einer Regel mit Bonus gibt die Schaltfläche **+5** neben dem
+   Bänkchen dem zuletzt gelegten Zug den Bonus.
 7. **Notizen.** Tippe im Bereich Notizen, um dem Zug, den du gleich
    übernimmst, eine Notiz anzuhängen oder, wenn du zu einer früheren Stellung
    zurückgegangen bist, dem dort gemachten Zug. Tippe `$3` und drücke Tab,
@@ -626,8 +627,8 @@ Reihenfolge.
   nach Gewinnchance oder Equity. Ein Klick auf eine Spaltenüberschrift
   sortiert nach dieser Spalte.
 - **AEq**, ebenso eingeblendet, ist die angepasste Equity des Zugs: seine
-  Equity oder, wenn er mehr Equity als der beste Zug, aber weniger Gewinn-%
-  hat, die Equity des besten Zugs minus 2,26 Punkte je verlorenem 1 %.
+  Equity vor der Simulation, also die Roh-Equity mit Positionskorrektur und
+  Poolanpassung.
 - **Entfernen** (oder Delete) nimmt die ausgewählten Züge aus der Liste.
 - **#** nummeriert die Züge in der gezeigten Reihenfolge.
 - **Wie 13C OoN, 1 Punkt weniger** anstelle der Ergebnisse eines Zugs: Der
@@ -676,7 +677,8 @@ Reihenfolge.
   Simulation ▸ Ausgewählte Züge simulieren bis eingestellt ist.
 - **Heatmap.** Ist ein Zug ausgewählt, zeigt das Brett, wohin seine Rollouts
   Steine gelegt haben. **Folgezug** wählt, welcher Zug nach dem Zug, und **Nur
-  Bingos** zählt nur Bingos. Ihre Farben stehen in Einstellungen ▸ Simulation.
+  Bingos** zählt nur Bingos. **Prozentwerte** schreibt auf jedes Feld seinen
+  Anteil. Ihre Farben stehen in Einstellungen ▸ Simulation.
 - **Eröffnungsbuch** (Desktop). Beim ersten Zug einer Partie zeigt eine
   Simulation vorab simulierte Ergebnisse, wenn das Eröffnungsbuch der
   Wortliste heruntergeladen ist (das Abzeichen **Buch** unter Wortlisten).

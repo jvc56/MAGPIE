@@ -395,11 +395,10 @@ impl AppState {
             }
             return;
         }
-        let now = challenge_bonus(&events, index).map(|bonus| bonus.score.max(0) as u32);
-        if now.is_none() && !takes_bonus(&events, index) {
+        if !takes_bonus(&events, index) {
             return;
         }
-        let now = now.unwrap_or(0);
+        let now = challenge_bonus(&events, index).map_or(0, |bonus| bonus.score.max(0) as u32);
         let points = if up {
             now + step
         } else {
@@ -407,6 +406,33 @@ impl AppState {
         };
         if points != now {
             self.set_challenge_bonus(index, Some(points));
+        }
+    }
+
+    /// Whether the rack has a Challenge button: under a bonus rule, in a game
+    /// not against MAGPIE.
+    pub fn offers_challenge(&self) -> bool {
+        self.session().is_none() && self.challenge_bonus_points() > 0
+    }
+
+    /// The play the Challenge button adds a bonus to, and the bonus it has:
+    /// the last one made before the turn shown, when it can take one.
+    pub fn challenged_play(&self) -> Option<(usize, u32)> {
+        if !self.offers_challenge() || *self.busy.read() || *self.thinking.read() {
+            return None;
+        }
+        let record = self.record.read();
+        let events = record.as_ref()?.events();
+        let index = play_to_mark(&events, *self.cursor.read(), false)
+            .filter(|index| takes_bonus(&events, *index))?;
+        let now = challenge_bonus(&events, index).map_or(0, |bonus| bonus.score.max(0) as u32);
+        Some((index, now))
+    }
+
+    /// Adds a challenge's bonus to the last play made before the turn shown.
+    pub fn challenge_last_play(self) {
+        if let Some((index, now)) = self.challenged_play() {
+            self.set_challenge_bonus(index, Some(now + self.challenge_bonus_points()));
         }
     }
 
@@ -979,6 +1005,33 @@ mod tests {
         assert_eq!(commit_at(&events, 2), 2);
         assert_eq!(commit_at(&events, 3), 3);
         assert_eq!(commit_at(&[], 0), 0);
+    }
+
+    /// The Challenge button is for the last play made before the turn shown,
+    /// with the bonus it has, and not for one that takes none.
+    #[test]
+    fn the_challenge_button_is_for_the_last_play() {
+        crate::score_edit::tests::with_state(|mut state| {
+            state.settings.write().lexicon = "CSW24".into();
+            let mut record =
+                crate::score_edit::tests::record(&[[0, 0], [66, 0], [71, 0], [71, 20], [71, 20]]);
+            record.gcg = "#player1 One One\n#player2 Two Two\n>One: AEINRST 8D RETAINS +66 66\n>One:  (challenge) +5 71\n>Two: DOU 9C DUO +20 20\n>One: EEE -EE +0 71\n".into();
+            state.record.set(Some(record));
+            assert!(state.offers_challenge());
+            for (cursor, play) in [
+                (0, None),
+                (1, Some((0, 5))),
+                (2, Some((0, 5))),
+                (3, Some((2, 0))),
+                (4, None),
+            ] {
+                state.cursor.set(cursor);
+                assert_eq!(state.challenged_play(), play, "at {cursor}");
+            }
+            state.cursor.set(3);
+            state.busy.set(true);
+            assert_eq!(state.challenged_play(), None);
+        });
     }
 
     /// Committed again, a play keeps the bonus the game has for it; another

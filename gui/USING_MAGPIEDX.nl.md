@@ -224,7 +224,8 @@ wedstrijdblad of terwijl de partij gespeeld wordt.
    Geschiedenis om hem een aanvechtbonus te geven, of, bij dubbel
    aanvechten, om de verloren beurt van de aanvechter vast te leggen.
    Ctrl+Y doet dat voor de geselecteerde zet of, als er geen is
-   geselecteerd, voor de laatst gelegde zet.
+   geselecteerd, voor de laatst gelegde zet. Bij een regel met bonus geeft
+   de knop **+5** naast het plankje de laatst gelegde zet de bonus.
 7. **Notities.** Typ in het paneel Notities om een notitie te koppelen aan
    de zet die je gaat leggen of, als je terug bent bij een eerdere beurt,
    aan de zet die daar is gedaan. Typ `$3` en druk op Tab om de 3e zet van
@@ -610,9 +611,9 @@ zetten standaard in die volgorde.
 - **Sorteer de zetten op** (Instellingen ▸ Simulatie) toont ze in plaats
   daarvan op winkans of waarde. Klik op een kolomkop om op die kolom te
   sorteren.
-- **AEq**, op dezelfde manier getoond, is de aangepaste equity van de zet:
-  zijn equity of, als die meer equity maar een lager win% heeft dan de beste
-  zet, de equity van de beste zet min 2,26 punten per verloren 1%.
+- **AWrd**, op dezelfde manier getoond, is de aangepaste waarde van de zet:
+  de waarde vóór de simulatie, dus de ruwe waarde met positiecorrectie en
+  poolcorrectie.
 - **Verwijder** (of Delete) haalt de geselecteerde zetten uit de lijst.
 - **#** nummert de zetten in de getoonde volgorde.
 - **Zelfde als 13C OoN, 1 punt minder** in plaats van de resultaten van een zet:
@@ -661,7 +662,8 @@ zetten standaard in die volgorde.
   Instellingen ▸ Simulatie ▸ Simuleer geselecteerde zetten tot.
 - **Heatmap.** Met een zet geselecteerd toont het bord waar de rollouts ervan
   letters legden. **Beurt** kiest welke beurt na de zet, en **Alleen
-  scrabbles** telt alleen scrabbles. De kleuren staan in Instellingen ▸
+  scrabbles** telt alleen scrabbles. **Percentages** schrijft op elk vakje zijn
+  aandeel. De kleuren staan in Instellingen ▸
   Simulatie.
 - **Openingsboek** (desktop). Voor de eerste zet van een partij toont een
   simulatie vooraf gesimuleerde resultaten als het openingsboek van de

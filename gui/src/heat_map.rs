@@ -75,6 +75,17 @@ pub fn heat_levels(map: &HeatMap, view: HeatView) -> Option<Vec<Heat>> {
     )
 }
 
+/// A square's share as its percentage on the board, "27%": short, as it has
+/// the square's width, and "<1%" rather than "0%".
+pub fn percent_label(share: f64) -> String {
+    let percent = (share * 100.0).round();
+    if percent < 1.0 {
+        "<1%".to_string()
+    } else {
+        format!("{percent}%")
+    }
+}
+
 /// The least level, against the hottest square, a square shows heat at:
 /// below it, the square is left as it is, so the board isn't speckled.
 pub const HEAT_FLOOR: f64 = 0.04;
@@ -247,6 +258,14 @@ pub fn HeatMapChips() -> Element {
                         }
                         {tr!("Bingos only")}
                     }
+                    label { class: "setting-check", title: tr!("Write on each square the share of the rollouts whose move at this ply put a tile there, in place of its bonus label"),
+                        input {
+                            r#type: "checkbox",
+                            checked: settings.read().heat_percents,
+                            onchange: move |event| settings.write().heat_percents = event.checked(),
+                        }
+                        {tr!("Percentages")}
+                    }
                 }
                 if let Some(hottest) = hottest {
                     span {
@@ -273,6 +292,13 @@ pub fn HeatMapChips() -> Element {
 mod tests {
     use super::*;
     use magpie_client::types::HeatMapPly;
+
+    #[test]
+    fn a_squares_percentage_is_whole_and_never_0() {
+        assert_eq!(percent_label(0.274), "27%");
+        assert_eq!(percent_label(0.004), "<1%");
+        assert_eq!(percent_label(1.0), "100%");
+    }
 
     #[test]
     fn levels_scale_to_the_hottest_square() {

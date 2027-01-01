@@ -222,6 +222,8 @@ feuille de marque ou pendant que la partie se joue.
    donner un bonus de contestation ou, avec la règle Double challenge, pour
    enregistrer le tour perdu par le contestataire. Ctrl+Y fait de même pour le
    coup sélectionné ou, si aucun ne l'est, pour le dernier coup joué.
+   Avec une règle de bonus, le bouton **+5** à côté du tirage ajoute le bonus au
+   dernier coup joué.
 7. **Notes.** Tapez dans le panneau Notes pour attacher une note au coup que vous
    allez valider ou, si vous êtes revenu à un tour précédent, au coup qui y a été
    joué. Tapez `$3` puis Tab pour écrire le 3e coup de la liste (avec ses points
@@ -603,9 +605,9 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 - **Trier les coups par** (Paramètres ▸ Simulation) les liste plutôt par % de
   victoire ou par équité. Cliquer sur l'en-tête d'une colonne trie selon cette
   colonne.
-- **ÉqA**, affichée de la même manière, est l'équité ajustée du coup : son
-  équité ou, s'il a plus d'équité que le meilleur coup mais un % de victoire
-  inférieur, l'équité du meilleur coup moins 2,26 points par 1 % perdu.
+- **ÉqA**, affichée de la même manière, est l'équité ajustée du coup : celle
+  qu'il a avant la simulation, soit l'équité brute avec l'AjP et l'ajustement
+  aux lettres non vues.
 - **Retirer** (ou Delete) ôte de la liste les coups sélectionnés.
 - **#** numérote les coups dans l'ordre affiché.
 - **Identique à 13C OoN, 1 point de moins**, à la place des résultats d'un
@@ -651,7 +653,8 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
   Simuler les coups sélectionnés jusqu'à.
 - **Carte de chaleur.** Quand un coup est sélectionné, la grille montre où ses
   parties simulées posent des lettres. **Coup** choisit le tour après le coup,
-  et **Scrabbles seulement** ne compte que les scrabbles. Ses couleurs sont
+  et **Scrabbles seulement** ne compte que les scrabbles. **Pourcentages**
+  écrit sur chaque case sa part. Ses couleurs sont
   dans Paramètres ▸ Simulation.
 - **Bibliothèque d'ouvertures** (sur ordinateur). Pour le premier coup d'une
   partie, une simulation affiche des résultats simulés à l'avance quand la

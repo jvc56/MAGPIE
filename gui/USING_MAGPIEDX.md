@@ -197,7 +197,8 @@ afterwards or as the game is played.
 6. **Challenges.** Right-click a play in the History to give it a
    challenge bonus, or, under double challenge, to record the challenger's
    lost turn. Ctrl+Y does either for the play selected, or with none
-   selected, for the last play made.
+   selected, for the last play made. Under a bonus rule, the **+5** button
+   beside the rack adds the bonus to the last play made.
 7. **Notes.** Type in the Notes panel to attach a note to the move you are
    about to commit, or, back at an earlier turn, to the move made there.
    Type `$3` and press Tab to write the 3rd play in the list (with its
@@ -532,9 +533,9 @@ nearly won or lost. The table lists the plays in that order by default.
   each one's margin of error beside it, at the confidence level set there.
 - **BU**, shown when it is ticked in **Columns shown** (Settings ▸
   Simulation), is the play's blended utility, as a percentage.
-- **AEq**, shown in the same way, is the play's adjusted equity: its
-  equity, or, when it has more equity than the best play but less win %,
-  the best play's equity less 2.26 points for each 1% it loses.
+- **AEq**, shown in the same way, is the play's adjusted equity: the
+  equity it has before the sim, raw equity with PAT and pool shift, kept
+  beside the sim's own.
 - **Remove** (or Delete) takes the plays selected out of the list.
 - **Order the plays by** (Settings ▸ Simulation) lists them by win % or
   equity instead. Clicking a column heading sorts by that column.
@@ -581,7 +582,8 @@ nearly won or lost. The table lists the plays in that order by default.
   to.
 - **Heat map.** With a play selected, the board shows where its rollouts
   put tiles. **Ply** chooses which turn after the play, and **Bingos
-  only** counts only bingos. Its colors are in Settings ▸ Simulation.
+  only** counts only bingos. **Percentages** writes each square's share on
+  it. Its colors are in Settings ▸ Simulation.
 - **Opening book** (desktop). For a game's first move, a sim shows results
   simulated ahead of time when the lexicon's opening book is downloaded
   (the **Book** badge in Lexicons). **Simulate** runs a fresh sim instead.

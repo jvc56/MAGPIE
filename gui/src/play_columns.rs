@@ -45,10 +45,10 @@ pub enum PlayColumn {
     LeaveValue,
     Pat,
     RawEquity,
+    AdjustedEquity,
     Equity,
     Win,
     Utility,
-    AdjustedEquity,
     Iterations,
     Plies,
 }
@@ -63,10 +63,10 @@ impl PlayColumn {
         PlayColumn::LeaveValue,
         PlayColumn::Pat,
         PlayColumn::RawEquity,
+        PlayColumn::AdjustedEquity,
         PlayColumn::Equity,
         PlayColumn::Win,
         PlayColumn::Utility,
-        PlayColumn::AdjustedEquity,
         PlayColumn::Iterations,
         PlayColumn::Plies,
     ];

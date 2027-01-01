@@ -136,7 +136,9 @@ starts it anew. Ctrl+Y adds +5 to the challenge bonus of the play selected
 play selected in Moves, Sim or Endgame), or with none selected, of the last
 play made before the turn shown, and Ctrl+Shift+Y takes 5 off, or under double
 challenge, marks and unmarks the lost turn of the
-challenger of the last play made. Ctrl+Z takes back the last change
+challenger of the last play made. Under a bonus rule, the +5 button beside
+the rack (the bonus's points) adds the bonus to the last play made before the
+turn shown, whatever is selected. Ctrl+Z takes back the last change
 (undo.rs): the last tile put on the board, else a move committed, a challenge
 bonus, a note, a rack typed, a score edited, or a game opened or started in
 place of another; up to 50 of them for each tab, but not in a game against
@@ -505,9 +507,9 @@ and BU in Settings ▸ Simulation ▸ Columns shown (off at first) adds
 it as a column, a percentage. Columns shown has every
 column of the Sim list but the play's: It, and each ply's score (PnS)
 and bingo chance (PnB), which it hides apart, among them; Val, PAT, Raw and
-AEq are hidden at first. AEq is a play's adjusted equity: its equity, or, for
-one with more equity than the best play but less win %, the best play's less
-2.26 points for each 1% of win it loses, as Analyze game counts AEqL. The Moves list has a Columns shown of its own, in
+AEq are hidden at first. AEq is a play's adjusted equity: the equity it has before
+the sim, raw equity with PAT and pool shift, which Eq shows until the sim's own
+takes its place. The Moves list has a Columns shown of its own, in
 Settings ▸ Move generation, with them all shown. A heading
 dragged (assets/column-drag.js) or its right-click menu moves a column of
 the Moves and Sim lists, which share one order, or hides it; Columns shown
@@ -833,7 +835,8 @@ under it at first, a shade apart, unless set to go plain and unlabelled
 under it), and a shown bonus label stays as it is, in black or white to
 read on it. Ply says which turn after the
 play (1, the reply), and Bingos only counts only the bingos played at
-that ply, not every move. Settings ▸ Simulation has the
+that ply, not every move, and Percentages (off at first) writes each colored
+square's share of the rollouts on it, in place of its bonus label. Settings ▸ Simulation has the
 ramp's two colors, and the heat map's settings give
 the hottest square's share of the rollouts at that ply. The Infer tab heads its inference with the move inferred as the history
 writes it, "13C FEE · 26" (exch 3 for an exchange), and how many racks

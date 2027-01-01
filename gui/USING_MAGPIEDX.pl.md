@@ -216,7 +216,8 @@ partii, czy na bieżąco w trakcie gry.
    mu premię za sprawdzenie, albo – przy sprawdzaniu z utratą kolejki –
    aby zapisać stratę kolejki sprawdzającego. Ctrl+Y robi to dla
    zaznaczonego ruchu, a gdy żaden nie jest zaznaczony – dla ostatniego
-   wykonanego ruchu.
+   wykonanego ruchu. Przy zasadzie z premią przycisk **+5** obok stojaka
+   dodaje premię do ostatniego wykonanego ruchu.
 7. **Notatki.** Pisz w panelu Notatki, aby dołączyć notatkę do ruchu,
    który zaraz zatwierdzisz, albo – po powrocie do wcześniejszej kolejki –
    do ruchu, który tam wykonano. Wpisz `$3` i naciśnij Tab, aby wstawić
@@ -585,9 +586,8 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 - **Sortuj ruchy według** (Ustawienia ▸ Symulacja) wyświetla je zamiast
   tego według szansy na wygraną lub oceny. Kliknięcie nagłówka kolumny
   sortuje według tej kolumny.
-- **AEq**, pokazywane w ten sam sposób, to skorygowane equity ruchu: jego
-  equity, a gdy ma on więcej equity niż najlepszy ruch, ale niższy %
-  wygranych, equity najlepszego ruchu minus 2,26 punktu za każdy stracony 1%.
+- **SOc**, pokazywana w ten sam sposób, to skorygowana ocena ruchu: ocena
+  sprzed symulacji, czyli surowa ocena z korektą pozycyjną i korektą puli.
 - **Usuń** (lub Delete) usuwa zaznaczone ruchy z listy.
 - **#** numeruje ruchy w pokazanej kolejności.
 - **To samo co 13C OoN, 1 punkt mniej** zamiast wyników ruchu: tamten ruch
@@ -635,7 +635,8 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
   Symulacja ▸ Symuluj zaznaczone ruchy do.
 - **Mapa cieplna.** Gdy ruch jest zaznaczony, plansza pokazuje, gdzie jego
   rozegrania kładą płytki. **Półruch** wybiera, której kolejki po ruchu to
-  dotyczy, a **Tylko skrable** liczy tylko skrable. Kolory mapy są w
+  dotyczy, a **Tylko skrable** liczy tylko skrable. **Wartości procentowe**
+  wpisują na każdym polu jego udział. Kolory mapy są w
   Ustawienia ▸ Symulacja.
 - **Księga otwarć** (na komputerze). Dla pierwszego ruchu partii
   symulacja pokazuje wyniki zasymulowane wcześniej, gdy księga otwarć

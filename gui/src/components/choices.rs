@@ -155,7 +155,6 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let phonies_unmarked = state
         .session()
         .is_some_and(|session| session.hidden_phonies);
-    let adjusted_equities = crate::game_analysis::adjusted_equities(&choices);
     let tiers = if pre_endgame {
         let (column, descending) = *peg_sort.read();
         peg_tiers(&choices, column, descending)
@@ -164,8 +163,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         let bonus_points = state.challenge_bonus_points();
         let keys: Vec<PlayKeys> = choices
             .iter()
-            .zip(&adjusted_equities)
-            .map(|(choice, adjusted_equity)| {
+            .map(|choice| {
                 let bonus = (state.bonus_count(&choice.mv.ucgi) * bonus_points) as i32;
                 let score = if state.is_challenged_off(&choice.mv.ucgi) {
                     0
@@ -180,7 +178,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                         .unwrap_or(choice.mv.equity + f64::from(bonus)),
                     win: choice.win_pct,
                     utility: choice.utility,
-                    adjusted_equity: *adjusted_equity,
+                    adjusted_equity: Some(choice.mv.equity + f64::from(bonus)),
                     leave_value: choice.mv.leave_value,
                     pat: choice.mv.pat,
                     raw_equity: choice.mv.raw_equity.map(|raw| raw + f64::from(bonus)),
@@ -506,7 +504,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 "num col-utility",
                 tr!("Blended utility: win % blended with spread, which the sim ranks the plays by"),
             ),
-            PlayColumn::AdjustedEquity => ("num col-adjusted", tr!("Adjusted equity: a play's equity, or for one with more equity than the best play but less win %, the best play's equity less 2.26 points for each 1% it loses")),
+            PlayColumn::AdjustedEquity => ("num col-adjusted", tr!("Adjusted equity: the equity before the sim, which is raw equity with PAT and pool shift")),
             PlayColumn::Iterations => (
                 "num col-iters",
                 tr!("Iterations: how many rollouts each play got"),
@@ -1215,7 +1213,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                     },
                                     PlayColumn::AdjustedEquity => rsx! {
                                         td { class: "num",
-                                            if let Some(adjusted) = adjusted_equities[index] { {crate::i18n::decimal(adjusted, 1)} }
+                                            {crate::i18n::decimal(choice.mv.equity + f64::from(bonus), 1)}
                                         }
                                     },
                                     PlayColumn::Iterations => rsx! {
@@ -1834,7 +1832,6 @@ fn is_sim_result(column: PlayColumn) -> bool {
         PlayColumn::Equity
             | PlayColumn::Win
             | PlayColumn::Utility
-            | PlayColumn::AdjustedEquity
             | PlayColumn::Iterations
             | PlayColumn::Plies
     )

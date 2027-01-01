@@ -1126,6 +1126,8 @@ pub struct Settings {
     pub heat_ply: u32,
     /// Whether the board's heat map counts only bingos.
     pub heat_bingos: bool,
+    /// Whether each of its squares shows its share as a percentage.
+    pub heat_percents: bool,
     /// The confidence of the margins of error a sim's win %, equity and
     /// plies show beside them, in percent; 0 shows none.
     pub margin_confidence: f64,
@@ -1900,6 +1902,7 @@ impl Default for Settings {
             show_heat_map: true,
             heat_ply: 1,
             heat_bingos: false,
+            heat_percents: false,
             sim_finish: true,
             sim_lamc: false,
             sim_cutoff: 0.005,

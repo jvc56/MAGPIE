@@ -679,7 +679,7 @@ fn play_columns_setting(
                 &mut shown.utility
             }),
             // i18n: short for Adjusted Equity
-            (trc!("column heading", "AEq"), tr!("Adjusted equity"), tr!("Adjusted equity: a play's equity, or for one with more equity than the best play but less win %, the best play's equity less 2.26 points for each 1% it loses"), |shown| &mut shown.adjusted_equity),
+            (trc!("column heading", "AEq"), tr!("Adjusted equity"), tr!("Adjusted equity: the equity before the sim, which is raw equity with PAT and pool shift"), |shown| &mut shown.adjusted_equity),
             // i18n: short for Iterations: how many rollouts each play got
             (trc!("column heading", "It"), tr!("Iterations"), tr!("Iterations: how many rollouts each play got in a sim"), |shown| &mut shown.iterations),
             // i18n: Ply n's mean Score, standing for the columns P1S, P2S, … (P for ply, S for score)

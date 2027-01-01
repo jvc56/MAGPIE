@@ -228,7 +228,9 @@ d'un full d'anotació, o mentre es juga.
    l'Historial per donar-li una bonificació per impugnació, o, amb
    impugnació doble, per registrar el torn perdut de qui ha impugnat.
    Ctrl+Y fa una cosa o l'altra per a la jugada seleccionada o, si no n'hi
-   ha cap, per a l'última jugada feta.
+   ha cap, per a l'última jugada feta. Amb una regla de bonificació, el
+   botó **+5** al costat del faristol afegeix la bonificació a l'última
+   jugada feta.
 7. **Notes.** Escriu al plafó Notes per afegir una nota a la jugada que
    estàs a punt de confirmar o, si has tornat a un torn anterior, a la
    jugada que s'hi va fer. Escriu `$3` i prem Tab per escriure-hi la 3a
@@ -614,10 +616,9 @@ la taula llista les jugades en aquest ordre.
 - **Ordena les jugades per** (Configuració ▸ Simulació) les llista per %
   de victòria o per valoració. Fer clic a la capçalera d'una columna
   ordena per aquella columna.
-- **EqA**, que es mostra de la mateixa manera, és l'equitat ajustada de la
-  jugada: la seva equitat o, si té més equitat que la millor jugada però menys
-  % de victòria, l'equitat de la millor jugada menys 2,26 punts per cada 1 %
-  que perd.
+- **ValA**, que es mostra de la mateixa manera, és la valoració ajustada de
+  la jugada: la que té abans de la simulació, és a dir, la valoració bruta
+  amb l'ajust posicional i l'ajust per les fitxes no vistes.
 - **Treu** (o Delete) treu de la llista les jugades seleccionades.
 - **#** numera les jugades en l'ordre mostrat.
 - **Igual que 13C OoN, 1 punt menys**, en lloc dels resultats d'una jugada:
@@ -667,7 +668,8 @@ la taula llista les jugades en aquest ordre.
   Configuració ▸ Simulació ▸ Simula les jugades seleccionades fins a.
 - **Mapa de calor.** Amb una jugada seleccionada, el tauler mostra on posen
   fitxes les seves partides simulades. **Torn** tria quin torn després de la
-  jugada, i **Només scrabbles** compta només els scrabbles. Els colors són a
+  jugada, i **Només scrabbles** compta només els scrabbles. **Percentatges**
+  escriu a cada casella la seva part. Els colors són a
   Configuració ▸ Simulació.
 - **Llibre d'obertures** (escriptori). Per a la primera jugada d'una
   partida, una simulació mostra resultats simulats per endavant quan el

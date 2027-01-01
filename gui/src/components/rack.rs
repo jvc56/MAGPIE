@@ -3,13 +3,14 @@ use crate::state::AppState;
 use dioxus::prelude::*;
 
 /// The rack, in the order Start, Back, Shuffle, Return tiles, the rack,
-/// Type the rack, Random rack, Forward, End. The rack is typed in its place
+/// Type the rack, Random rack, Challenge (under a bonus rule), Forward, End. The rack is typed in its place
 /// (RackBar). The row is in a room that dock.js centers on the board's
 /// squares when the panel is right over or under the board.
 #[component]
 pub fn RackPanel() -> Element {
+    let state = use_context::<AppState>();
     rsx! {
-        div { class: "rack-panel",
+        div { class: if state.offers_challenge() { "rack-panel has-challenge" } else { "rack-panel" },
             div { class: "rack-room",
                 div { class: "rack-row",
                     NavButtons { forward: false }
@@ -45,6 +46,34 @@ fn to_first_play(state: AppState) {
         "requestAnimationFrame(() => {{ {} }});",
         crate::components::analysis::FIRST_PLAY
     ));
+}
+
+/// Records that the last play made was challenged and stood: a button
+/// showing the points that adds, "+5".
+#[component]
+fn ChallengeButton() -> Element {
+    let state = use_context::<AppState>();
+    let points = state.challenge_bonus_points();
+    let last = state.challenged_play();
+    let title = match last.and_then(|(index, _)| state.event_text(index)) {
+        // i18n: {play} is the last move made, as "8D QUIZ"; {points} the points its challenge adds.
+        Some(play) => tr!(
+            "Challenge: {play} was challenged and stood, which adds {points} points",
+            play,
+            points
+        ),
+        None => tr!("Challenge: there is no play to challenge before this turn").to_string(),
+    };
+    rsx! {
+        button {
+            class: "icon-button challenge",
+            title: "{title}",
+            "aria-label": "{title}",
+            disabled: last.is_none(),
+            onclick: move |_| state.challenge_last_play(),
+            "+{points}"
+        }
+    }
 }
 
 /// The rack's tiles, or, while it is typed (and while it is empty), the
@@ -525,6 +554,9 @@ fn RackBar() -> Element {
                         path { d: "M3 17h3.5c1.6 0 2.7-.6 3.6-1.7M13.9 8.7C14.8 7.6 15.9 7 17.5 7H21" }
                         path { d: "m18 4 3 3-3 3M18 14l3 3-3 3" }
                     }
+                }
+                if state.offers_challenge() {
+                    ChallengeButton {}
                 }
             }
         }
