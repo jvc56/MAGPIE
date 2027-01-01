@@ -666,20 +666,20 @@ fn play_columns_setting(
         (
             trc!("column heading", "Eq"),
             tr!("Equity"),
-            tr!("Equity: the play's score and leave value, with PAT; a sim's own, once it has one"),
+            tr!("Equity: the score and the leave's value, with PAT and pool shift, before any sim"),
             |shown| &mut shown.equity,
         ),
     ];
     if list == PlayList::Sim {
         columns.extend([
+            // i18n: short for Sim equity
+            (trc!("column heading", "SEq"), tr!("Sim equity"), tr!("Sim equity: the play's average equity over the sim's rollouts"), |shown| &mut shown.sim_equity),
             // i18n: short for Win percentage
             (trc!("column heading", "W%"), tr!("Win percentage"), tr!("Win percentage, from a sim"), |shown| &mut shown.win),
             // i18n: short for Blended Utility: win % blended with spread
             (trc!("column heading", "BU"), tr!("Blended utility"), tr!("Blended utility: win % blended with spread, which a sim ranks the plays by. Hidden at first"), |shown| {
                 &mut shown.utility
             }),
-            // i18n: short for Adjusted Equity
-            (trc!("column heading", "AEq"), tr!("Adjusted equity"), tr!("Adjusted equity: the equity before the sim, which is raw equity with PAT and pool shift"), |shown| &mut shown.adjusted_equity),
             // i18n: short for Iterations: how many rollouts each play got
             (trc!("column heading", "It"), tr!("Iterations"), tr!("Iterations: how many rollouts each play got in a sim"), |shown| &mut shown.iterations),
             // i18n: Ply n's mean Score, standing for the columns P1S, P2S, … (P for ply, S for score)
@@ -3604,7 +3604,7 @@ fn sim_more_settings(
                     },
                     option { value: "utility", selected: current.sim_sort == SimSort::Utility, {tr!("Blended utility (the sim's ranking)")} }
                     option { value: "win", selected: current.sim_sort == SimSort::Win, {tr!("Win %")} }
-                    option { value: "equity", selected: current.sim_sort == SimSort::Equity, {tr!("Equity")} }
+                    option { value: "equity", selected: current.sim_sort == SimSort::Equity, {tr!("Sim equity")} }
                 }
             }
             NumberSetting {

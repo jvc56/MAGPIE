@@ -699,9 +699,9 @@ pub enum HistoryGrades {
 /// Which columns a list of plays shows, the Moves list's or the Sim list's
 /// (play_columns.rs): the rank (#), score (Sc), leave (Lv), leave value
 /// (Val), PAT, raw equity (Raw: the score and the leave's own value, without
-/// pool shift or PAT) and equity (Eq); and of a sim, win % (W%), blended
-/// utility (BU), adjusted equity (AEq), iterations (It), and each ply's mean score (PnS) and bingo
-/// chance (PnB), for as many plies as Plies shown says. The play itself
+/// pool shift or PAT) and equity (Eq: with both, before any sim); and of a
+/// sim, its equity (SEq), win % (W%), blended utility (BU), iterations
+/// (It), and each ply's mean score (PnS) and bingo chance (PnB), for as many plies as Plies shown says. The play itself
 /// always shows.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -713,9 +713,9 @@ pub struct PlayColumns {
     pub pat: bool,
     pub raw_equity: bool,
     pub equity: bool,
+    pub sim_equity: bool,
     pub win: bool,
     pub utility: bool,
-    pub adjusted_equity: bool,
     pub iterations: bool,
     pub ply_scores: bool,
     pub ply_bingos: bool,
@@ -729,11 +729,11 @@ impl Default for PlayColumns {
             leave: true,
             leave_value: true,
             pat: true,
-            raw_equity: true,
+            raw_equity: false,
             equity: true,
+            sim_equity: true,
             win: true,
             utility: false,
-            adjusted_equity: false,
             iterations: true,
             ply_scores: true,
             ply_bingos: true,
@@ -742,10 +742,13 @@ impl Default for PlayColumns {
 }
 
 impl PlayColumns {
-    /// The Sim list's at first: without the parts of the static equity,
+    /// The Sim list's at first: without the static equity or its parts,
     /// which leave its results the room.
     pub fn sim_default() -> Self {
-        PlayColumns::default().without_parts()
+        PlayColumns {
+            equity: false,
+            ..PlayColumns::default().without_parts()
+        }
     }
 
     /// These columns without the parts of the static equity: Val, PAT and
@@ -1359,7 +1362,7 @@ impl AutoSwitch {
 }
 
 /// The settings' version now (Settings::upgraded).
-pub const SETTINGS_VERSION: u32 = 27;
+pub const SETTINGS_VERSION: u32 = 28;
 
 /// The unseen tiles' least and most letter size, in pixels, by default, and
 /// the range Settings ▸ Appearance offers for either.
@@ -1598,6 +1601,20 @@ impl Settings {
             crate::appearance::split_blank_colors(&mut self.colors, mark);
             let look = &mut self.annotation.image_look;
             crate::appearance::split_blank_colors(&mut look.colors, look.blank_mark);
+        }
+        // Eq was the sim's equity in the Sim list, which has its own column
+        // now, SEq; and Raw is hidden in the Moves list at first, as it is
+        // where the columns were never changed.
+        if self.version < 28 {
+            self.sim_columns.sim_equity = self.sim_columns.equity;
+            self.sim_columns.equity = false;
+            let shown_at_first = PlayColumns {
+                raw_equity: true,
+                ..PlayColumns::default()
+            };
+            if self.moves_columns == shown_at_first {
+                self.moves_columns.raw_equity = false;
+            }
         }
         self.version = SETTINGS_VERSION;
         self
@@ -5574,6 +5591,7 @@ mod tests {
             PlayColumns {
                 leave_value: false,
                 raw_equity: false,
+                equity: false,
                 ..moves
             }
         );
@@ -5585,6 +5603,10 @@ mod tests {
             .upgraded();
         assert_eq!(plain.moves_columns, PlayColumns::default());
         assert_eq!(plain.sim_columns, PlayColumns::sim_default());
+        // Eq hidden in the Sim list, before version 28, was the sim's.
+        let hidden = r#"{"version": 27, "simColumns": {"equity": false}}"#;
+        let hidden = serde_json::from_str::<Settings>(hidden).unwrap().upgraded();
+        assert!(!hidden.sim_columns.equity && !hidden.sim_columns.sim_equity);
         let mut chosen = Settings::default();
         chosen.sim_columns.pat = true;
         chosen.plies_on_click = true;

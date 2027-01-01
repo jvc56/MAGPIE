@@ -472,8 +472,9 @@ play, its score (Sc), its leave (Lv), the leave's value (Val, with its
 pool shift, if any), the PAT adjustment (PAT), its raw equity (Raw: the
 score and the leave's own value, without pool shift or PAT) and its equity
 (Eq). The score, Val and PAT add up to Eq, but for any opening or
-pre-endgame adjustment. The Sim tab can show Val, PAT and Raw too, which it
-hides at first; they are left out in a game against MAGPIE, which hides
+pre-endgame adjustment. Raw is hidden until it is ticked in
+**Columns shown** (Settings ▸ Move generation). The Sim tab can show Val, PAT,
+Raw and Eq too, which it hides at first; they are left out in a game against MAGPIE, which hides
 the equities, and in the endgame, where the endgame adjustment takes their
 place. Click a column heading to sort by it, high to low; click it again
 to reverse the order.
@@ -528,17 +529,16 @@ nearly won or lost. The table lists the plays in that order by default.
 
 **Reading the table**
 
-- **W%** and **Eq** are the play's win chance and average equity over its
+- **W%** and **SEq** are the play's win chance and average equity over its
   rollouts. **Show the ± margins** (Settings ▸ Simulation, off at first) puts
   each one's margin of error beside it, at the confidence level set there.
 - **BU**, shown when it is ticked in **Columns shown** (Settings ▸
   Simulation), is the play's blended utility, as a percentage.
-- **AEq**, shown in the same way, is the play's adjusted equity: the
-  equity it has before the sim, raw equity with PAT and pool shift, kept
-  beside the sim's own.
+- **Eq** can be shown in the same way. It is the equity before the sim, as in
+  the Moves tab: point at one to see how it adds up.
 - **Remove** (or Delete) takes the plays selected out of the list.
 - **Order the plays by** (Settings ▸ Simulation) lists them by win % or
-  equity instead. Clicking a column heading sorts by that column.
+  sim equity instead. Clicking a column heading sorts by that column.
 - **#** counts the plays in the order shown.
 - **Same as 13C OoN, 1 point less**, in place of a play's results: that other
   play has the same letters on the same squares and keeps the same leave, so

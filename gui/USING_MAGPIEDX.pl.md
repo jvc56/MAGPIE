@@ -514,8 +514,10 @@ te tabele, na standardowej planszy. Kolumny to miejsce (#), ruch, jego punkty
 (Pkt), zostawka (Zost), wartość zostawki (Wart, z korektą puli, jeśli jest),
 korekta pozycyjna (Kor), surowa ocena (Sur: punkty i własna wartość zostawki,
 bez korekty puli i korekty pozycyjnej) i ocena (Oc). Punkty, Wart i Kor
-sumują się do Oc, z wyjątkiem korekt otwarcia lub przedkońcówki. Karta
-Symulacja też może pokazać Wart, Kor i Sur, ale na początku je ukrywa; są
+sumują się do Oc, z wyjątkiem korekt otwarcia lub przedkońcówki. Sur jest
+ukryta, dopóki nie zaznaczysz jej w **Wyświetlane kolumny** (Ustawienia ▸
+Generowanie ruchów). Karta Symulacja też może pokazać Wart, Kor, Sur i Oc, ale
+na początku je ukrywa; są
 pomijane w partii z MAGPIE, która ukrywa oceny, oraz w końcówce, gdzie ich
 miejsce zajmuje korekta
 końcówki. Kliknij nagłówek kolumny, aby sortować według niej, od najwyższych
@@ -576,7 +578,7 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 
 **Czytanie tabeli**
 
-- **W%** i **Oc** to szansa ruchu na wygraną i jego średnia ocena z
+- **W%** i **OcS** to szansa ruchu na wygraną i jego średnia ocena z
   rozegrań. **Show the ± margins** (Ustawienia ▸ Symulacja,
   na początku wyłączone) dodaje obok każdej wartości jej margines błędu, przy
   ustawionym tam poziomie ufności.
@@ -584,10 +586,10 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
   (Ustawienia ▸ Symulacja), to użyteczność łączna ruchu w
   procentach.
 - **Sortuj ruchy według** (Ustawienia ▸ Symulacja) wyświetla je zamiast
-  tego według szansy na wygraną lub oceny. Kliknięcie nagłówka kolumny
+  tego według szansy na wygraną lub oceny z symulacji. Kliknięcie nagłówka kolumny
   sortuje według tej kolumny.
-- **SOc**, pokazywana w ten sam sposób, to skorygowana ocena ruchu: ocena
-  sprzed symulacji, czyli surowa ocena z korektą pozycyjną i korektą puli.
+- **Oc** można pokazać w ten sam sposób. To ocena sprzed symulacji, taka jak na
+  karcie Ruchy: wskaż ją, aby zobaczyć, z czego się składa.
 - **Usuń** (lub Delete) usuwa zaznaczone ruchy z listy.
 - **#** numeruje ruchy w pokazanej kolejności.
 - **To samo co 13C OoN, 1 punkt mniej** zamiast wyników ruchu: tamten ruch

@@ -537,8 +537,9 @@ standaardbord. De kolommen zijn de rang (#), de zet, de score (Pt), de rest
 (Pos), de ruwe waarde (Ruw: de score en de eigen waarde van de rest, zonder
 poolcorrectie of positiecorrectie) en de waarde (Wrd). De score, RW en Pos
 tellen op tot Wrd, op een eventuele correctie voor de opening of het
-voor-eindspel na. Het tabblad Sim kan RW, Pos en Ruw ook tonen, maar verbergt
-ze in het begin; ze ontbreken in een partij tegen MAGPIE, die de waarden
+voor-eindspel na. Ruw is verborgen tot je het aanvinkt in **Getoonde
+kolommen** (Instellingen ▸ Zetgeneratie). Het tabblad Sim kan RW, Pos, Ruw en
+Wrd ook tonen, maar verbergt ze in het begin; ze ontbreken in een partij tegen MAGPIE, die de waarden
 verbergt, en in het eindspel, waar de
 eindspelcorrectie hun plaats inneemt. Klik op een kolomkop om erop te
 sorteren, van hoog naar laag; klik er nog eens op om de volgorde om te
@@ -601,7 +602,7 @@ zetten standaard in die volgorde.
 
 **De tabel lezen**
 
-- **W%** en **Wrd** zijn de winkans en de gemiddelde waarde van de zet over
+- **W%** en **SWrd** zijn de winkans en de gemiddelde waarde van de zet over
   zijn rollouts. **Show the ± margins** (Instellingen ▸ Simulatie,
   in het begin uit) zet naast elk de foutmarge, met het
   betrouwbaarheidsniveau dat daar is ingesteld.
@@ -609,11 +610,11 @@ zetten standaard in die volgorde.
   (Instellingen ▸ Simulatie), is de gecombineerde waarde van de zet, als
   percentage.
 - **Sorteer de zetten op** (Instellingen ▸ Simulatie) toont ze in plaats
-  daarvan op winkans of waarde. Klik op een kolomkop om op die kolom te
+  daarvan op winkans of simulatiewaarde. Klik op een kolomkop om op die kolom te
   sorteren.
-- **AWrd**, op dezelfde manier getoond, is de aangepaste waarde van de zet:
-  de waarde vóór de simulatie, dus de ruwe waarde met positiecorrectie en
-  poolcorrectie.
+- **Wrd** kan op dezelfde manier worden getoond. Dat is de waarde vóór de
+  simulatie, zoals op het tabblad Zetten: wijs er een aan om te zien hoe die is
+  opgebouwd.
 - **Verwijder** (of Delete) haalt de geselecteerde zetten uit de lijst.
 - **#** nummert de zetten in de getoonde volgorde.
 - **Zelfde als 13C OoN, 1 punt minder** in plaats van de resultaten van een zet:

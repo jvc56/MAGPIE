@@ -12,7 +12,7 @@ use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
 use magpie_client::types::{
     display_move_text, join_letters, BagMeasures, EndgameMove, Inference, InferenceSummary,
-    InferredLeave, InferredTiles, LetterOdds, MoveKind,
+    InferredLeave, InferredTiles, LetterOdds, Move, MoveKind,
 };
 use std::collections::HashMap;
 
@@ -173,12 +173,10 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 PlayKeys {
                     rank: choice.rank,
                     score,
-                    equity: choice
-                        .sim_equity
-                        .unwrap_or(choice.mv.equity + f64::from(bonus)),
+                    equity: choice.mv.equity + f64::from(bonus),
+                    sim_equity: choice.sim_equity,
                     win: choice.win_pct,
                     utility: choice.utility,
-                    adjusted_equity: Some(choice.mv.equity + f64::from(bonus)),
                     leave_value: choice.mv.leave_value,
                     pat: choice.mv.pat,
                     raw_equity: choice.mv.raw_equity.map(|raw| raw + f64::from(bonus)),
@@ -416,8 +414,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
             PlayColumn::Equity => !playing && shown.equity,
             PlayColumn::Win => simulated && shown.win,
             PlayColumn::Utility => show_utility,
-            PlayColumn::AdjustedEquity => {
-                simulated && !playing && tab == EngineTab::Sim && shown.adjusted_equity
+            PlayColumn::SimEquity => {
+                plain && simulated && !playing && tab == EngineTab::Sim && shown.sim_equity
             }
             PlayColumn::Iterations => show_iterations,
             PlayColumn::Plies => ply_count > 0 && (ply_scores || ply_bingos),
@@ -498,13 +496,13 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 "num col-part",
                 tr!("Raw equity: the score and the leave's own value, without pool shift or PAT"),
             ),
-            PlayColumn::Equity => ("num col-equity", tr!("Equity")),
+            PlayColumn::Equity => ("num col-equity", tr!("Equity: the score and the leave's value, with PAT and pool shift, before any sim")),
             PlayColumn::Win => ("num col-win", tr!("Win percentage")),
             PlayColumn::Utility => (
                 "num col-utility",
                 tr!("Blended utility: win % blended with spread, which the sim ranks the plays by"),
             ),
-            PlayColumn::AdjustedEquity => ("num col-adjusted", tr!("Adjusted equity: the equity before the sim, which is raw equity with PAT and pool shift")),
+            PlayColumn::SimEquity => ("num col-equity", tr!("Sim equity: the play's average equity over the sim's rollouts")),
             PlayColumn::Iterations => (
                 "num col-iters",
                 tr!("Iterations: how many rollouts each play got"),
@@ -1006,11 +1004,6 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                 // history's does, which adds a bonus.
                                 let adds_bonus = can_bonus && bonus_count == 0 && current == Some(index);
                                 let bonus = (bonus_count * bonus_points) as i32;
-                                // A sim's equity counts the bonus already.
-                                let valuation = match choice.sim_equity {
-                                    Some(equity) => equity,
-                                    None => choice.mv.equity + f64::from(bonus),
-                                };
                                 // A phony challenged off scores nothing: it acts as a pass.
                                 let challenged_off = state.is_challenged_off(&choice.mv.ucgi);
                                 let score = if challenged_off { 0 } else { choice.mv.score + bonus };
@@ -1188,8 +1181,14 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                         }
                                     },
                                     PlayColumn::Equity => rsx! {
+                                        td { class: "num", title: if challenged_off { String::new() } else { equity_sum(&choice.mv, bonus) },
+                                            {crate::i18n::decimal(choice.mv.equity + f64::from(bonus), 1)}
+                                        }
+                                    },
+                                    // A sim's equity counts the bonus already.
+                                    PlayColumn::SimEquity => rsx! {
                                         td { class: "num", title: if choice.sim_equity.is_some() { margin_title(tr!("Sim equity")) } else { String::new() },
-                                            {crate::i18n::decimal(valuation, 1)}
+                                            if let Some(equity) = choice.sim_equity { {crate::i18n::decimal(equity, 1)} }
                                             if choice.sim_equity.is_some() {
                                                 small { class: "margin", "{margin(choice.equity_error)}" }
                                             }
@@ -1209,11 +1208,6 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                             if choice.utility.is_some() {
                                                 small { class: "margin", "{margin(choice.utility_error)}" }
                                             }
-                                        }
-                                    },
-                                    PlayColumn::AdjustedEquity => rsx! {
-                                        td { class: "num",
-                                            {crate::i18n::decimal(choice.mv.equity + f64::from(bonus), 1)}
                                         }
                                     },
                                     PlayColumn::Iterations => rsx! {
@@ -1772,7 +1766,7 @@ enum PlaySort {
     LeaveValue,
     Pat,
     RawEquity,
-    AdjustedEquity,
+    SimEquity,
 }
 
 /// What a column of the Moves and Sim lists sorts them by, if it does.
@@ -1786,24 +1780,24 @@ fn play_sort_of(column: PlayColumn) -> Option<PlaySort> {
         PlayColumn::Equity => Some(PlaySort::Equity),
         PlayColumn::Win => Some(PlaySort::Win),
         PlayColumn::Utility => Some(PlaySort::Utility),
-        PlayColumn::AdjustedEquity => Some(PlaySort::AdjustedEquity),
+        PlayColumn::SimEquity => Some(PlaySort::SimEquity),
         PlayColumn::Play | PlayColumn::Leave | PlayColumn::Iterations | PlayColumn::Plies => None,
     }
 }
 
 /// The Sim table's order for Settings ▸ Simulation's Order the plays by:
-/// the sim's own ranking (by its blended utility), or win % or equity,
-/// high to low.
+/// the sim's own ranking (by its blended utility), or win % or the
+/// sim's equity, high to low.
 fn sim_order(sort: SimSort) -> (PlaySort, bool) {
     match sort {
         SimSort::Utility => (PlaySort::Rank, false),
         SimSort::Win => (PlaySort::Win, true),
-        SimSort::Equity => (PlaySort::Equity, true),
+        SimSort::Equity => (PlaySort::SimEquity, true),
     }
 }
 
-/// What a play sorts by: its rank, its score and equity as shown (with
-/// any challenge bonus), its win % and its blended utility, the two parts
+/// What a play sorts by: its rank, its score and static equity as shown
+/// (with any challenge bonus), the sim's equity, win % and blended utility, the two parts
 /// of its static equity the engine reports apart, and its raw equity (with
 /// any challenge bonus).
 struct PlayKeys {
@@ -1812,7 +1806,7 @@ struct PlayKeys {
     equity: f64,
     win: Option<f64>,
     utility: Option<f64>,
-    adjusted_equity: Option<f64>,
+    sim_equity: Option<f64>,
     leave_value: Option<f64>,
     pat: Option<f64>,
     raw_equity: Option<f64>,
@@ -1829,12 +1823,46 @@ const LEAST_TRUSTED_ROLLOUTS: u64 = 30;
 fn is_sim_result(column: PlayColumn) -> bool {
     matches!(
         column,
-        PlayColumn::Equity
+        PlayColumn::SimEquity
             | PlayColumn::Win
             | PlayColumn::Utility
             | PlayColumn::Iterations
             | PlayColumn::Plies
     )
+}
+
+/// How a play's equity adds up: its score (with any challenge bonus), its
+/// leave's value (with its pool shift), its PAT and, where there is one, the
+/// opening's or the pre-endgame's adjustment. Empty when the engine didn't
+/// report the parts.
+fn equity_sum(mv: &Move, bonus: i32) -> String {
+    let Some(leave_value) = mv.leave_value else {
+        return String::new();
+    };
+    let signed = |value: f64| {
+        let sign = if value < -0.049 { '-' } else { '+' };
+        format!("{sign} {}", crate::i18n::decimal(value.abs(), 1))
+    };
+    let score = mv.score + bonus;
+    let pat = mv.pat.unwrap_or(0.0);
+    let equity = mv.equity + f64::from(bonus);
+    let other = mv.equity - f64::from(mv.score) - leave_value - pat;
+    let (leave, pat) = (signed(leave_value), signed(pat));
+    let equity = crate::i18n::decimal(equity, 1);
+    // The parts are as the engine rounds them: less than this is no part.
+    if other.abs() < 0.15 {
+        // i18n: how a play's equity adds up, as "26 score + 3.3 leave - 0.8 PAT = 28.5"; {leave} and {pat} have their signs.
+        tr!(
+            "{score} score {leave} leave {pat} PAT = {equity}",
+            score,
+            leave,
+            pat,
+            equity
+        )
+    } else {
+        // i18n: how a play's equity adds up, as "26 score + 3.3 leave - 0.8 PAT - 2.0 opening or pre-endgame adjustment = 26.5"; {leave}, {pat} and {other} have their signs.
+        tr!("{score} score {leave} leave {pat} PAT {other} opening or pre-endgame adjustment = {equity}", score, leave, pat, other = signed(other), equity)
+    }
 }
 
 /// What a dominated play's row says of it: the play as good or better, and
@@ -1869,7 +1897,7 @@ fn sort_plays(keys: &[PlayKeys], column: PlaySort, descending: bool) -> Vec<usiz
             PlaySort::LeaveValue => keys.leave_value,
             PlaySort::Pat => keys.pat,
             PlaySort::RawEquity => keys.raw_equity,
-            PlaySort::AdjustedEquity => keys.adjusted_equity,
+            PlaySort::SimEquity => keys.sim_equity,
         }
     };
     let mut order: Vec<usize> = (0..keys.len()).collect();
@@ -3176,7 +3204,7 @@ mod tests {
                 equity: 30.0,
                 win: Some(55.0),
                 utility: Some(52.0),
-                adjusted_equity: None,
+                sim_equity: None,
                 leave_value: None,
                 pat: None,
                 raw_equity: None,
@@ -3188,7 +3216,7 @@ mod tests {
                 equity: 25.0,
                 win: None,
                 utility: None,
-                adjusted_equity: None,
+                sim_equity: None,
                 leave_value: None,
                 pat: None,
                 raw_equity: None,
@@ -3200,7 +3228,7 @@ mod tests {
                 equity: 10.0,
                 win: Some(60.0),
                 utility: Some(57.0),
-                adjusted_equity: None,
+                sim_equity: None,
                 leave_value: None,
                 pat: None,
                 raw_equity: None,
@@ -3227,7 +3255,7 @@ mod tests {
             equity: win,
             win: Some(win),
             utility: Some(win),
-            adjusted_equity: None,
+            sim_equity: Some(win),
             leave_value: None,
             pat: None,
             raw_equity: None,
@@ -3243,6 +3271,7 @@ mod tests {
             PlaySort::Win,
             PlaySort::Utility,
             PlaySort::Equity,
+            PlaySort::SimEquity,
             PlaySort::Score,
         ] {
             assert_eq!(sort_plays(&keys, column, true), [1, 0, 3, 2]);
@@ -3250,6 +3279,22 @@ mod tests {
         }
         assert_eq!(sort_plays(&keys, PlaySort::Rank, false), [0, 1, 2, 3]);
         assert_eq!(sort_plays(&keys, PlaySort::Rank, true), [1, 0, 3, 2]);
+    }
+
+    #[test]
+    fn an_equity_adds_up_from_its_parts() {
+        use super::equity_sum;
+        let mut mv = crate::annotation::tests::sim_play("8D AB", 26, 50.0, 28.5, 1).mv;
+        assert_eq!(equity_sum(&mv, 0), "");
+        mv.leave_value = Some(3.3);
+        mv.pat = Some(-0.8);
+        assert_eq!(equity_sum(&mv, 0), "26 score + 3.3 leave - 0.8 PAT = 28.5");
+        assert_eq!(equity_sum(&mv, 5), "31 score + 3.3 leave - 0.8 PAT = 33.5");
+        mv.equity = 26.5;
+        assert_eq!(
+            equity_sum(&mv, 0),
+            "26 score + 3.3 leave - 0.8 PAT - 2.0 opening or pre-endgame adjustment = 26.5"
+        );
     }
 
     #[test]
@@ -3274,7 +3319,7 @@ mod tests {
             equity: 0.0,
             win: None,
             utility: None,
-            adjusted_equity: None,
+            sim_equity: None,
             leave_value,
             pat,
             raw_equity: leave_value.map(|value| value + 20.0),

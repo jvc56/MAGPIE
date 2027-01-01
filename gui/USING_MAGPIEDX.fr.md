@@ -535,8 +535,9 @@ lettres non vues, s'il y en a un), l'ajustement positionnel (AjP), son équité
 brute (Brut : le score et la valeur propre du reliquat, sans ajustement aux
 lettres non vues ni AjP) et son équité (Éq). Le score, Val et AjP
 s'additionnent pour donner Éq, à l'exception de tout ajustement d'ouverture ou
-d'avant-fin de partie. L'onglet Simulation peut aussi afficher Val, AjP et
-Brut, qu'il masque au départ ; ils sont omis dans une partie contre MAGPIE, qui
+d'avant-fin de partie. Brut est masqué tant qu'il n'est pas
+coché dans **Colonnes affichées** (Paramètres ▸ Génération des coups). L'onglet
+Simulation peut aussi afficher Val, AjP, Brut et Éq, qu'il masque au départ ; ils sont omis dans une partie contre MAGPIE, qui
 masque les équités, et en fin de partie, où l'ajustement de fin de partie
 prend leur place. Cliquez sur l'en-tête d'une colonne pour trier selon elle,
 de la plus haute à la plus basse valeur ; cliquez de nouveau pour inverser
@@ -596,18 +597,18 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 
 **Lire le tableau**
 
-- **%V** et **Éq** sont la probabilité de victoire et l'équité moyenne du coup sur
+- **%V** et **ÉqS** sont la probabilité de victoire et l'équité moyenne du coup sur
   ses parties simulées. **Show the ± margins** (Paramètres ▸ Simulation,
   désactivé au départ) met à côté de chacun sa marge d'erreur, au niveau de
   confiance réglé au même endroit.
 - **UC**, affiché quand il est coché dans **Colonnes affichées** (Paramètres ▸
   Simulation), est l'utilité combinée du coup, en pourcentage.
 - **Trier les coups par** (Paramètres ▸ Simulation) les liste plutôt par % de
-  victoire ou par équité. Cliquer sur l'en-tête d'une colonne trie selon cette
+  victoire ou par équité de simulation. Cliquer sur l'en-tête d'une colonne trie selon cette
   colonne.
-- **ÉqA**, affichée de la même manière, est l'équité ajustée du coup : celle
-  qu'il a avant la simulation, soit l'équité brute avec l'AjP et l'ajustement
-  aux lettres non vues.
+- **Éq** peut être affichée de la même manière. C'est l'équité avant la
+  simulation, comme dans l'onglet Coups : pointez-en une pour voir comment elle
+  se calcule.
 - **Retirer** (ou Delete) ôte de la liste les coups sélectionnés.
 - **#** numérote les coups dans l'ordre affiché.
 - **Identique à 13C OoN, 1 point de moins**, à la place des résultats d'un

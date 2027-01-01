@@ -107,7 +107,7 @@ too. It changes nothing else: not the game, Analyze
 game, the report, the turn's grade or streaming mode's files, and its
 results are kept apart from the real ones and not saved to disk, so
 putting the score back shows the turn's real analysis again. The Moves
-tab's #, Sc and Eq headers and the Sim tab's #, Sc, Eq, W% and BU headers sort
+tab's #, Sc and Eq headers and the Sim tab's #, Sc, SEq, W% and BU headers sort
 its plays by that column (a second click turns the order round; plays with
 no value for it go last), and shift-click and dragging select the plays as
 shown. In a game against MAGPIE the plays' rank and equity are hidden. The Moves tab
@@ -502,15 +502,16 @@ spread, the spread passed through a sigmoid (Settings ▸ Simulation ▸
 Blended utility: win % weight, spread weight and spread scale; 1, 0.5 and
 100 points at first, as the command line's -uwin, -uspread and
 -uspreadscale; a spread weight of 0 ranks by win % alone). Settings ▸
-Simulation ▸ Order the plays by orders them by win % or equity instead,
+Simulation ▸ Order the plays by orders them by win % or sim equity instead,
 and BU in Settings ▸ Simulation ▸ Columns shown (off at first) adds
 it as a column, a percentage. Columns shown has every
 column of the Sim list but the play's: It, and each ply's score (PnS)
 and bingo chance (PnB), which it hides apart, among them; Val, PAT, Raw and
-AEq are hidden at first. AEq is a play's adjusted equity: the equity it has before
-the sim, raw equity with PAT and pool shift, which Eq shows until the sim's own
-takes its place. The Moves list has a Columns shown of its own, in
-Settings ▸ Move generation, with them all shown. A heading
+Eq are hidden at first. Eq is the same in both lists: the equity before any
+sim, raw equity (Raw: the score and the leave's own value) with PAT and pool
+shift, and pointing at one shows how it adds up. SEq, in the Sim list, is the
+sim's own, empty until the play has results. The Moves list has a Columns shown
+of its own, in Settings ▸ Move generation, with all but Raw shown. A heading
 dragged (assets/column-drag.js) or its right-click menu moves a column of
 the Moves and Sim lists, which share one order, or hides it; Columns shown
 shows it again (src/play_columns.rs). A sim's figures show their ± margins
@@ -537,7 +538,7 @@ Plies' statistics shows every ply under the play clicked instead, on a darker ba
 the plies line up from play to play, with their decimal points in a
 column; several plays' plies can be open at once, and choosing the play
 shown again closes its own. A ply's heading, P1, P2, …, is in the color of
-the player who moves then, in the grid and in the table's headings. The columns' headings are short (Sc, Lv, Val, PAT, Eq,
+the player who moves then, in the grid and in the table's headings. The columns' headings are short (Sc, Lv, Val, PAT, Eq, SEq,
 W%, It, P1S, P1B, ...); pointing at one gives its full name, as Ply 1
 average score. A small dot before a play marks the move played. A play
 with bonuses has a green +5 badge beside it, and its score and equity count

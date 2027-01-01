@@ -549,8 +549,10 @@ seine Restbank (Rest), der Wert der Restbank (RW, mit ihrer Poolanpassung,
 falls vorhanden), die Positionskorrektur (Pos), seine Roh-Equity (Roh: die
 Punkte und der eigene Wert der Restbank, ohne Poolanpassung oder
 Positionskorrektur) und seine Equity (Eq). Punkte, RW und Pos ergeben zusammen
-Eq, abgesehen von einer Eröffnungs- oder Vorendspiel-Korrektur. Auch der Tab
-Sim kann RW, Pos und Roh zeigen, blendet sie aber anfangs aus; sie fehlen in
+Eq, abgesehen von einer Eröffnungs- oder Vorendspiel-Korrektur. Roh ist
+ausgeblendet, bis es in **Angezeigte Spalten** (Einstellungen ▸ Zuggenerierung)
+angehakt ist. Auch der Tab Sim kann RW, Pos, Roh und Eq zeigen, blendet sie
+aber anfangs aus; sie fehlen in
 einer Partie gegen MAGPIE, die die Equity verbirgt, und im Endspiel, wo die
 Endspiel-Korrektur ihren Platz
 einnimmt. Klicke auf eine Spaltenüberschrift, um danach zu sortieren, von hoch
@@ -617,18 +619,17 @@ Reihenfolge.
 
 **Die Tabelle lesen**
 
-- **G%** und **Eq** sind die Gewinnchance und die mittlere Equity des Zugs
+- **G%** und **SEq** sind die Gewinnchance und die mittlere Equity des Zugs
   über seine Rollouts. **Show the ± margins** (Einstellungen ▸ Simulation,
   anfangs aus) setzt neben jeden Wert seine Fehlermarge, mit dem dort
   eingestellten Konfidenzniveau.
 - **GN**, angezeigt, wenn es in **Angezeigte Spalten** (Einstellungen ▸
   Simulation) angehakt ist, ist der Gesamtnutzen des Zugs, in Prozent.
 - **Züge ordnen nach** (Einstellungen ▸ Simulation) listet sie stattdessen
-  nach Gewinnchance oder Equity. Ein Klick auf eine Spaltenüberschrift
+  nach Gewinnchance oder Sim-Equity. Ein Klick auf eine Spaltenüberschrift
   sortiert nach dieser Spalte.
-- **AEq**, ebenso eingeblendet, ist die angepasste Equity des Zugs: seine
-  Equity vor der Simulation, also die Roh-Equity mit Positionskorrektur und
-  Poolanpassung.
+- **Eq** lässt sich ebenso einblenden. Das ist die Equity vor der Simulation,
+  wie im Tab Züge: Zeige darauf, um zu sehen, wie sie sich zusammensetzt.
 - **Entfernen** (oder Delete) nimmt die ausgewählten Züge aus der Liste.
 - **#** nummeriert die Züge in der gezeigten Reihenfolge.
 - **Wie 13C OoN, 1 Punkt weniger** anstelle der Ergebnisse eines Zugs: Der

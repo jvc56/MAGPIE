@@ -540,8 +540,10 @@ romanent (Rom), el valor del romanent (VRom, amb el seu ajust per les fitxes
 no vistes, si n'hi ha), l'ajust posicional (AjP), la seva valoració bruta
 (Brut: la puntuació i el valor propi del romanent, sense ajust per les fitxes
 no vistes ni AjP) i la seva valoració (Val). La puntuació, VRom i AjP sumen
-Val, excepte qualsevol ajust d'obertura o de prefinal. La pestanya Simulació
-també pot mostrar VRom, AjP i Brut, que amaga al principi; s'ometen en una
+Val, excepte qualsevol ajust d'obertura o de prefinal. Brut queda
+amagada fins que la marques a **Columnes visibles** (Configuració ▸ Generació
+de jugades). La pestanya Simulació també pot mostrar VRom, AjP, Brut i Val,
+que amaga al principi; s'ometen en una
 partida contra MAGPIE, que
 amaga les valoracions, i al final, on l'ajust de final n'ocupa el lloc. Fes
 clic a la capçalera d'una columna per ordenar per aquella columna, de més alt
@@ -606,7 +608,7 @@ la taula llista les jugades en aquest ordre.
 
 **Llegir la taula**
 
-- **%V** i **Val** són la probabilitat de victòria i la valoració mitjana
+- **%V** i **ValS** són la probabilitat de victòria i la valoració mitjana
   de la jugada en les seves partides simulades. **Show the ± margins**
   (Configuració ▸ Simulació, desactivat al principi) posa al costat de cada
   valor el seu marge d'error, amb el nivell de confiança que s'hi defineix.
@@ -614,11 +616,10 @@ la taula llista les jugades en aquest ordre.
   (Configuració ▸ Simulació), és la utilitat combinada de la
   jugada, com a percentatge.
 - **Ordena les jugades per** (Configuració ▸ Simulació) les llista per %
-  de victòria o per valoració. Fer clic a la capçalera d'una columna
+  de victòria o per valoració de la simulació. Fer clic a la capçalera d'una columna
   ordena per aquella columna.
-- **ValA**, que es mostra de la mateixa manera, és la valoració ajustada de
-  la jugada: la que té abans de la simulació, és a dir, la valoració bruta
-  amb l'ajust posicional i l'ajust per les fitxes no vistes.
+- **Val** es pot mostrar de la mateixa manera. És la valoració abans de la
+  simulació, com a la pestanya Jugades: assenyala'n una per veure com se suma.
 - **Treu** (o Delete) treu de la llista les jugades seleccionades.
 - **#** numera les jugades en l'ordre mostrat.
 - **Igual que 13C OoN, 1 punt menys**, en lloc dels resultats d'una jugada:
