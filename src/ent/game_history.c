@@ -709,6 +709,13 @@ void game_history_truncate_to_played_events(GameHistory *game_history) {
       memset(&player->last_rack, 0, sizeof(Rack));
       memset(&player->rack_to_draw_before_pass_out_game_end, 0, sizeof(Rack));
     }
+    if (game_event_get_type(event) == GAME_EVENT_PHONY_TILES_RETURNED) {
+      // So does the rack that the challenger held at the challenge.
+      GameHistoryPlayer *challenger =
+          game_history->players[1 - game_event_get_player_index(event)];
+      memset(&challenger->rack_to_draw_before_pass_out_game_end, 0,
+             sizeof(Rack));
+    }
     game_event_reset(&game_history->events[i]);
   }
   game_history->num_events = game_history->num_played_events;

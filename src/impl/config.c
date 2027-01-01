@@ -9540,6 +9540,20 @@ static bool rack_has_tiles(const Rack *rack, const Rack *tiles) {
   return rack_subtract(&rack_left, tiles);
 }
 
+// Updates the rack to have at least the tiles that the move places.
+static void rack_union_with_placed_tiles(Rack *rack, const Move *move) {
+  Rack placed_tiles;
+  rack_set_dist_size_and_reset(&placed_tiles, rack_get_dist_size(rack));
+  for (int tile_idx = 0; tile_idx < move_get_tiles_length(move); tile_idx++) {
+    const MachineLetter tile = move_get_tile(move, tile_idx);
+    if (tile != PLAYED_THROUGH_MARKER) {
+      rack_add_letter(&placed_tiles,
+                      get_is_blanked(tile) ? BLANK_MACHINE_LETTER : tile);
+    }
+  }
+  rack_union(rack, &placed_tiles);
+}
+
 // Finds the rack that a player holds at the end of a history whose last turn
 // was lost to a challenge: the one set for the end of the game, or that of
 // their last pass or lost turn. When the record has only some tiles of that
@@ -9569,6 +9583,11 @@ static bool find_rack_after_lost_turn(GameHistory *game_history,
     if (event_type == GAME_EVENT_EXCHANGE ||
         (event_type == GAME_EVENT_TILE_PLACEMENT_MOVE && !play_came_off)) {
       return false;
+    }
+    if (event_type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
+      // The tiles of the play that came off, which its rack may not show.
+      rack_union_with_placed_tiles(
+          &known_tiles, validated_moves_get_move(game_event_get_vms(event), 0));
     }
     play_came_off = event_type == GAME_EVENT_PHONY_TILES_RETURNED;
     if (!play_came_off && event_type != GAME_EVENT_PASS) {

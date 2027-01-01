@@ -680,6 +680,18 @@ static void test_racks_not_fully_known(void) {
   assert_position(config, -THIRD_PENALTY, -SECOND_PENALTY, 9, 9,
                   GAME_END_REASON_CONSECUTIVE_ZEROS);
   assert_penalty(config, 7, 0, THIRD_RACK, THIRD_PENALTY);
+
+  // An older rack won't do if it lacks the tiles of the phony itself, which the
+  // phony's own rack may not show.
+  record = get_formatted_string(
+      "#lexicon CSW21\n#player1 A Alice\n#player2 B Bob\n"
+      ">A: %s - +0 0\n>B: ABCDEEF - +0 0\n>A: %s - +0 0\n"
+      ">B: ABCDEEF - +0 0\n>A: %s - +0 0\n>B: EE_____ 8H QZI +42 42\n",
+      THIRD_RACK, THIRD_RACK, THIRD_RACK);
+  load_record(config, record);
+  free(record);
+  load_and_exec_config_or_die(config, "goto end");
+  assert_challenge_refused(config);
   config_destroy(config);
 }
 
@@ -700,6 +712,20 @@ static void test_discarded_line(void) {
   load_and_exec_config_or_die(config, "challenge");
   assert_position(config, -FIRST_PENALTY, -SECOND_PENALTY, 9, 9,
                   GAME_END_REASON_CONSECUTIVE_ZEROS);
+  assert_penalty(config, 7, 0, FIRST_RACK, FIRST_PENALTY);
+
+  // A rack set with the rack command for a challenge goes with the lost turn.
+  load_and_exec_config_or_die(config, "goto 5");
+  commit_phony(config);
+  load_and_exec_config_or_die(config, "rack EEEILNR");
+  load_and_exec_config_or_die(config, "challenge");
+  assert_penalty(config, 7, 0, THIRD_RACK, THIRD_PENALTY);
+  load_and_exec_config_or_die(config, "goto 5");
+  commit_with_rack(config, SECOND_RACK, "pass");
+  assert_penalty(config, 6, 0, FIRST_RACK, FIRST_PENALTY);
+  load_and_exec_config_or_die(config, "goto 5");
+  commit_phony(config);
+  load_and_exec_config_or_die(config, "challenge");
   assert_penalty(config, 7, 0, FIRST_RACK, FIRST_PENALTY);
 
   // The same when a pass ends the game.
