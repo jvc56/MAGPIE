@@ -1659,6 +1659,41 @@ cli cli-end-after-swap-and-phony-off
   expect game over 76/89; penalties -24 for ABCDEFQ and -11 for GHILOOU
 end
 
+cli cli-swap-and-phony-off-sixth
+  rule a phony that comes off as the sixth scoreless turn ends the game; the swap stands, so the penalty is for ABCDEFQ
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 100/164 3
+  run commit pass
+  run rack GHILOOU
+  run commit pass
+  run rack ABCDEFS
+  run commit @J8 J4 FAcES/B
+  run challenge
+  expect game over 76/153; penalties -24 for ABCDEFQ and -11 for GHILOOU
+end
+
+cli cli-short-flip-off-sixth
+  rule a flip under 50 that comes off as the sixth scoreless turn ends the game; no swap, so the penalty is for ABCDEFS
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 100/164 3
+  run commit pass
+  run rack GHILOOU
+  run commit pass
+  run rack ABCDEFS
+  run commit J4 FAcEs/B
+  run challenge
+  expect game over 85/153; penalties -15 for ABCDEFS and -11 for GHILOOU
+end
+
+cli cli-phony-off-sixth-after-swap
+  rule the challenger's swap stood when their own play came off a turn before, so their penalty is for ABCDEFQ
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 100/164 4
+  run commit @J8 J4 FAcES/B
+  run challenge
+  run rack GHILOOU
+  run commit 9D OOH
+  run challenge
+  expect game over 76/153; penalties -24 for ABCDEFQ and -11 for GHILOOU
+end
+
 cli cli-previous-undoes-swap
   rule going back shows the s and the Q under it again
   run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
@@ -1714,8 +1749,8 @@ end
 #    requires it to equal the rack of the play's line. Read as: it repeats
 #    the rack before the swap, though the player then holds the rack after
 #    it.
-# 3. A phony challenged off as the sixth scoreless turn. The rules say only
-#    that it counts. Read as: whatever this branch does in classic; no case.
+# 3. A phony challenged off as the sixth scoreless turn ends the game, as in
+#    classic, with the penalties for the racks after any swap.
 # 4. The 50 point minimum is for the whole score of the play: main word,
 #    cross words and bingo bonus, with the bonus in force (-bb), after the
 #    swap, without a challenge bonus.

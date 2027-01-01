@@ -1275,6 +1275,50 @@ static void test_commit_arguments(void) {
   config_destroy(config);
 }
 
+// A play that starts with a swap and comes off as the sixth scoreless turn ends
+// the game. The swap stands: its player loses the value of the Q they took.
+static void test_challenge_ends_game(const char *settings) {
+  Config *config = config_create_or_die(settings);
+  Config *other_config = config_create_or_die(settings);
+  load_config_words(config, retains_with_blank_s, 1, "Q",
+                    "AEKNOST/BDFGHIL 100/100 3");
+  load_and_exec_config_or_die(config, "commit pass");
+  load_and_exec_config_or_die(config, "rack BDFGHIL");
+  load_and_exec_config_or_die(config, "commit pass");
+  load_and_exec_config_or_die(config, "rack AEKNOST");
+  load_and_exec_config_or_die(config, "commit @J8 J8 .NKT");
+  assert(!game_over(config_get_game(config)));
+  load_and_exec_config_or_die(config, "challenge");
+  const Game *game = config_get_game(config);
+  assert(game_get_game_end_reason(game) == GAME_END_REASON_CONSECUTIVE_ZEROS);
+  assert(player_get_score(game_get_player(game, 0)) == int_to_equity(100 - 20));
+  assert(player_get_score(game_get_player(game, 1)) == int_to_equity(100 - 17));
+  assert_on_board(game, 7, 9, "S", NULL);
+  assert(board_get_letter(game_get_board(game), 8, 9) ==
+         ALPHABET_EMPTY_SQUARE_MARKER);
+
+  char *gcg = get_config_gcg(config);
+  assert(has_substring(gcg, ": AEKNOQT (AEKNOQT) -20 80"));
+  assert(test_parse_gcg_string(gcg, other_config,
+                               config_get_game_history(other_config)) ==
+         ERROR_STATUS_SUCCESS);
+  char *other_gcg = get_config_gcg(other_config);
+  assert_strings_equal(gcg, other_gcg);
+  free(other_gcg);
+  free(gcg);
+  load_and_exec_config_or_die(other_config, "goto end");
+  for (int event_idx =
+           game_history_get_num_events(config_get_game_history(config));
+       event_idx > 0; event_idx--) {
+    assert_games_are_equal(config_get_game(config),
+                           config_get_game(other_config), true);
+    load_and_exec_config_or_die(config, "previous");
+    load_and_exec_config_or_die(other_config, "previous");
+  }
+  config_destroy(other_config);
+  config_destroy(config);
+}
+
 enum {
   IF_ONLY_FILLER_ROWS = 6,
   IF_ONLY_FILLER_COLS = 15,
@@ -1481,6 +1525,8 @@ void test_if_only(void) {
     // Which have this board's scores and tiles.
     test_gcg_lines();
     test_commit_arguments();
+    test_challenge_ends_game(IF_ONLY_SETTINGS "-var ifonly");
+    test_challenge_ends_game(LONIFY_ALPHA_SETTINGS);
     test_empty_bag();
     // Slowly, without a wordmap.
     test_games(LONIFY_ALPHA_SETTINGS, 1, 8);
