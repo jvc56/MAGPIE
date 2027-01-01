@@ -1003,7 +1003,8 @@ static RulesVerdict judge_turn(const RulesContext *context,
 }
 
 // The position after a play is challenged off, from before it: the swap that
-// started it stands.
+// started it stands. The last scoreless turn allowed ends the game, whose
+// penalties are not in the scores.
 static RulesState take_play_off(const RulesState *before,
                                 const RulesTurn *turn) {
   RulesState after = *before;
@@ -1012,6 +1013,7 @@ static RulesState take_play_off(const RulesState *before,
     assert(swapped);
   }
   after.scoreless_turns++;
+  after.is_over = after.scoreless_turns >= RULES_MAX_SCORELESS_TURNS;
   after.player_on_turn = 1 - before->player_on_turn;
   return after;
 }
@@ -1496,6 +1498,7 @@ typedef struct RulesTally {
   int num_unplayed;
   int num_played_out;
   int num_scoreless_endings;
+  int num_endings_by_challenge;
 } RulesTally;
 
 static const struct {
@@ -1915,11 +1918,7 @@ static int play_random_game(const RulesContext *context, const Config *config,
         .before = state, .turn = turn, .score = verdict.score, .after = after};
     memcpy(event->word_with_dots, verdict.word_with_dots,
            sizeof(event->word_with_dots));
-    // A play that comes off as the sixth scoreless turn is left out: in every
-    // variant, the game goes on after it, and the challenge command fails.
-    if (is_phony_play(&verdict) &&
-        state.scoreless_turns + 1 < RULES_MAX_SCORELESS_TURNS &&
-        has_chance(context, 50)) {
+    if (is_phony_play(&verdict) && has_chance(context, 50)) {
       // What an earlier phony told was for the player of the game to keep.
       for (int player_index = 0; player_index < 2; player_index++) {
         rack_reset(player_get_known_rack_from_phonies(
@@ -1930,8 +1929,12 @@ static int play_random_game(const RulesContext *context, const Config *config,
       state = take_play_off(&before, &turn);
       check_game(context, game, &state, move_string);
       check_known_tiles(game, &state, move_string);
+      if (game_over(game) != state.is_over) {
+        fail_at("game over after a challenge", &state, move_string);
+      }
       event->after.is_over = false;
       tally->num_challenges++;
+      tally->num_endings_by_challenge += state.is_over ? 1 : 0;
       tally->num_challenges_of_swaps += turn.has_swap ? 1 : 0;
       events[num_events++] = (RulesEvent){.before = before,
                                           .turn = turn,
@@ -1998,8 +2001,9 @@ static char *write_events(const RulesContext *context, const RulesEvent *events,
 }
 
 // Checks the game of the config after an event: its board, scores and scoreless
-// turns, and that every tile it shows on a rack is there. The scores of the
-// last event have what the end of the game adds, which comes later.
+// turns, and that every tile it shows on a rack is there. The scores of a last
+// event that is not a challenge have what the end of the game adds, which comes
+// later.
 static void check_replayed(const RulesContext *context, const Config *config,
                            const RulesEvent *event, const char *next_rack,
                            const char *text) {
@@ -2079,11 +2083,15 @@ static void check_gcg(const RulesContext *context, Config *config,
   }
   load_and_exec_config_or_die(config, "goto end");
   const RulesEvent *last = &events[num_events - 1];
-  if (last->after.is_over && !last->is_challenge) {
+  if (last->after.is_over) {
     for (int player_index = 0; player_index < 2; player_index++) {
+      const int penalty =
+          last->is_challenge
+              ? get_rack_value(context, last->after.racks[player_index])
+              : 0;
       if (equity_to_int(player_get_score(
               game_get_player(config_get_game(config), player_index))) !=
-          last->after.scores[player_index]) {
+          last->after.scores[player_index] - penalty) {
         fail_at("score at the end", &last->after, gcg);
       }
     }
@@ -2100,25 +2108,9 @@ static void run_command(Config *config, const char *command, const char *text) {
   }
 }
 
-// Whether the game ends with scoreless turns of which a player's last is a play
-// that came off. In a classic game, the commands then look for the player's
-// rack in their pass before that, which may be of another rack.
-static bool ends_after_play_came_off(const RulesEvent *events, int num_events) {
-  const RulesState *last = &events[num_events - 1].after;
-  bool is_after[2] = {false, false};
-  for (int idx = 0; idx < num_events; idx++) {
-    is_after[events[idx].before.player_on_turn] = events[idx].is_challenge;
-  }
-  return last->is_over && last->scoreless_turns >= RULES_MAX_SCORELESS_TURNS &&
-         (is_after[0] || is_after[1]);
-}
-
 // Plays the game again with commands, some of them taken back and forward.
 static void check_commands(const RulesContext *context, Config *config,
                            const RulesEvent *events, int num_events) {
-  if (!context->is_if_only && ends_after_play_came_off(events, num_events)) {
-    num_events--;
-  }
   char *lines = write_events(context, events, num_events);
   run_command(config, "newgame", lines);
   for (int idx = 0; idx < num_events; idx++) {
@@ -2173,10 +2165,11 @@ static void check_commands(const RulesContext *context, Config *config,
 // With other_lexicon not NULL, it is the second player's, and the games are not
 // played again, as a GCG has one lexicon.
 // With use_wmp, MAGPIE plays from a wordmap, and the words that it is checked
-// against still come from a word graph.
-static void test_random_games(const char *variant, bool use_wmp,
-                              const char *other_lexicon, int num_games,
-                              uint64_t seed) {
+// against still come from a word graph. Returns how many of the games a
+// challenge ended, as the last scoreless turn allowed.
+static int test_random_games(const char *variant, bool use_wmp,
+                             const char *other_lexicon, int num_games,
+                             uint64_t seed) {
   Config *config = rules_create_config(variant, use_wmp);
   if (other_lexicon != NULL) {
     char *command = get_formatted_string("set -l2 %s", other_lexicon);
@@ -2230,12 +2223,13 @@ static void test_random_games(const char *variant, bool use_wmp,
   }
   printf("%s%s: %d games, %d turns, %d refused, %d flips (%d short), %d swaps "
          "(%d with placements), %d challenged off (%d with swaps), %d taken "
-         "back, %d played out, %d ended scoreless\n",
+         "back, %d played out, %d ended scoreless and %d more by a challenge\n",
          variant, use_wmp ? " with a wordmap" : "", num_games, tally.num_turns,
          tally.num_refused, tally.num_flips, tally.num_short_flips,
          tally.num_swaps, tally.num_swaps_with_placements, tally.num_challenges,
          tally.num_challenges_of_swaps, tally.num_unplayed,
-         tally.num_played_out, tally.num_scoreless_endings);
+         tally.num_played_out, tally.num_scoreless_endings,
+         tally.num_endings_by_challenge);
   if (context.is_if_only) {
     assert(tally.num_flips > tally.num_short_flips);
     assert(tally.num_short_flips > 0 && tally.num_swaps_with_placements > 0);
@@ -2251,6 +2245,7 @@ static void test_random_games(const char *variant, bool use_wmp,
   config_destroy(command_config);
   config_destroy(gcg_config);
   config_destroy(config);
+  return tally.num_endings_by_challenge;
 }
 
 void test_if_only_rules(void) {
@@ -2259,13 +2254,19 @@ void test_if_only_rules(void) {
     test_rules_cases();
   }
   // Classic is the control: what both leave out is so in every variant.
-  test_random_games("classic", false, NULL, RULES_CLASSIC_GAMES, RULES_SEED);
-  test_random_games("ifonly", false, NULL, RULES_IF_ONLY_GAMES, RULES_SEED);
-  test_random_games("ifonly", false, "NWL20", RULES_TWO_LEXICON_GAMES,
-                    RULES_SEED);
-  test_random_games("lonify", false, NULL, RULES_LONIFY_GAMES, RULES_SEED);
-  test_random_games("ifonly", true, NULL, RULES_IF_ONLY_GAMES, RULES_SEED);
-  test_random_games("lonify", true, NULL, RULES_LONIFY_WMP_GAMES, RULES_SEED);
+  int num_endings = test_random_games("classic", false, NULL,
+                                      RULES_CLASSIC_GAMES, RULES_SEED);
+  num_endings +=
+      test_random_games("ifonly", false, NULL, RULES_IF_ONLY_GAMES, RULES_SEED);
+  num_endings += test_random_games("ifonly", false, "NWL20",
+                                   RULES_TWO_LEXICON_GAMES, RULES_SEED);
+  num_endings +=
+      test_random_games("lonify", false, NULL, RULES_LONIFY_GAMES, RULES_SEED);
+  num_endings +=
+      test_random_games("ifonly", true, NULL, RULES_IF_ONLY_GAMES, RULES_SEED);
+  num_endings += test_random_games("lonify", true, NULL, RULES_LONIFY_WMP_GAMES,
+                                   RULES_SEED);
+  assert(num_endings > 0);
 }
 
 #else

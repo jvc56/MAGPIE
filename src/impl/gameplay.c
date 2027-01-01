@@ -16,6 +16,8 @@
 #include "../ent/game.h"
 #include "../ent/game_history.h"
 #include "../ent/if_only_event.h"
+#include "../ent/if_only_move.h"
+#include "../ent/if_only_notation.h"
 #include "../ent/if_only_play.h"
 #include "../ent/klv.h"
 #include "../ent/letter_distribution.h"
@@ -1425,6 +1427,34 @@ static void limit_known_rack_to_recorded_rack(const GameEvent *game_event,
   }
 }
 
+// Adds to rack_to_draw the tile that the event's If Only swap gives, if the
+// rack lacks it and has unknown tiles or isn't in the record at all. Returns
+// the number of tiles that stay unknown.
+static int add_swap_tile_to_event_rack(const GameEvent *game_event,
+                                       const Game *game, Rack *rack_to_draw) {
+  const int num_unknown_tiles =
+      game_event_get_num_unknown_rack_tiles(game_event);
+  // A swap that doesn't validate gives nothing here, and its validation says
+  // why.
+  ErrorStack *error_stack = error_stack_create();
+  IfOnlyMove swap;
+  const char *rest = NULL;
+  Game *game_after_swap = if_only_create_game_after_swap(
+      game, game_event_get_player_index(game_event),
+      game_event_get_cgp_move_string(game_event), /*needs_rack=*/false, &swap,
+      &rest, error_stack);
+  error_stack_destroy(error_stack);
+  if (game_after_swap == NULL ||
+      rack_get_letter(rack_to_draw, swap.swap_given_tile) > 0 ||
+      (num_unknown_tiles == 0 && !rack_is_empty(rack_to_draw))) {
+    game_destroy(game_after_swap);
+    return num_unknown_tiles;
+  }
+  game_destroy(game_after_swap);
+  rack_add_letter(rack_to_draw, swap.swap_given_tile);
+  return num_unknown_tiles == 0 ? 0 : num_unknown_tiles - 1;
+}
+
 // Sets rack_to_draw to the rack that the event's player draws to replay it:
 // the recorded rack's known tiles and, for a rack with tiles the record
 // doesn't know, those of the tiles the move takes that the known ones lack,
@@ -1441,6 +1471,9 @@ static int get_event_rack_to_draw(const GameEvent *game_event, const Game *game,
   if (game_event_is_swap_and_pass(game_event)) {
     // The swap gives a tile of the rack, as an exchange does.
     game_event_type = GAME_EVENT_EXCHANGE;
+  }
+  if (game_event_is_swap_and_unknown_exchange(game_event)) {
+    return add_swap_tile_to_event_rack(game_event, game, rack_to_draw);
   }
   if (num_unknown_tiles == 0 ||
       (game_event_type != GAME_EVENT_TILE_PLACEMENT_MOVE &&
@@ -1596,8 +1629,12 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
               ? validated_moves_get_unknown_exchange_count(cgp_move_string)
               : 0;
       if (unknown_exchange_count > 0) {
-        vms = validated_moves_create_unknown_exchange(
-            game, unknown_exchange_count, error_stack);
+        vms = if_only_starts_with_swap(cgp_move_string)
+                  ? validated_moves_create_unknown_exchange_after_swap(
+                        game, game_event_player_index, cgp_move_string,
+                        unknown_exchange_count, error_stack)
+                  : validated_moves_create_unknown_exchange(
+                        game, unknown_exchange_count, error_stack);
         // A rack whose unknown tiles are counted holds all its tiles.
         const int num_rack_tiles =
             rack_get_total_letters(game_event_get_const_rack(game_event)) +

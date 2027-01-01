@@ -10,11 +10,14 @@
 //
 // - A placement may play one tile of the rack upside down as a fake blank, if
 //   it scores at least IF_ONLY_MIN_FLIP_SCORE, bingo bonus included. This is a
-//   flip. A real blank can't be flipped. A fake blank scores nothing, like a
-//   blank, and which tile is under it is public.
-// - Before their move, a player may make one swap: they give the real tile of
-//   a fake blank's letter, which stays on the square face up, and take the tile
-//   that was under the fake blank, which they can use at once.
+//   flip. A real blank can't be flipped, and a tile can be flipped to stand for
+//   its own letter. A fake blank scores nothing, like a blank, and which tile
+//   is under it is public.
+// - Before their move, a player may make one swap, and no more: they give the
+//   real tile of a fake blank's letter, not a real blank, which stays on the
+//   square face up, and take the tile that was under the fake blank, which they
+//   can use at once. Once the opponent has played out, the pass that accepts
+//   their play can't start with a swap.
 //
 // This is what a Move holds besides a move of any other game. All zeros is a
 // move without a flip or a swap: neither tile can be the blank, which is 0. A

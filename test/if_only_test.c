@@ -1,5 +1,6 @@
 #include "if_only_test.h"
 
+#include "../src/def/autoplay_defs.h"
 #include "../src/def/board_defs.h"
 #include "../src/def/equity_defs.h"
 #include "../src/def/game_defs.h"
@@ -8,6 +9,7 @@
 #include "../src/def/move_defs.h"
 #include "../src/def/rack_defs.h"
 #include "../src/def/wordsmog_defs.h"
+#include "../src/ent/autoplay_results.h"
 #include "../src/ent/bag.h"
 #include "../src/ent/best_move_carry.h"
 #include "../src/ent/board.h"
@@ -31,6 +33,7 @@
 #include "../src/ent/words.h"
 #include "../src/ent/xoshiro.h"
 #include "../src/impl/analyze.h"
+#include "../src/impl/autoplay.h"
 #include "../src/impl/census_play_scores.h"
 #include "../src/impl/cgp.h"
 #include "../src/impl/config.h"
@@ -66,6 +69,12 @@ enum {
   // More than any of the tests' positions have.
   IF_ONLY_MOST_PLAYS = 200000,
   IF_ONLY_TEST_ARRANGEMENTS = 5000,
+  IF_ONLY_IDENTITY_MOVES = 12,
+  IF_ONLY_SAME_TILES_MOVES = 4,
+  // The iterations of each of autoplay's sims, and how many of a play there are
+  // between the times that the sim prints.
+  IF_ONLY_AUTOPLAY_ITERATIONS = 20,
+  IF_ONLY_AUTOPLAY_PRINT_INTERVAL = 1,
   // A game takes much longer on the larger board.
   // NOLINTNEXTLINE(misc-redundant-expression)
   IF_ONLY_TEST_GAMES = BOARD_DIM == DEFAULT_BOARD_DIM ? 3 : 1,
@@ -770,19 +779,18 @@ static void test_challenge_off(Game *game) {
 
 static void test_move_identity(Game *game) {
   load_words(game, retains_with_two_blanks, 1, "ZQ", "AEIKOST/ 0/0 0");
-  static const char *const moves[] = {
+  static const char *const moves[IF_ONLY_IDENTITY_MOVES] = {
       "J8 .OAk/I",     "J8 .OAk/E",     "J8 .OaK/E", "@J8 J8 .OAk/I",
       "@H8 J8 .OAk/E", "@J8 J8 .OAk/E", "pass",      "@J8 pass",
       "@H8 pass",      "ex AE",         "@J8 ex AE", "@H8 ex AE",
   };
-  enum { NUM_MOVES = sizeof(moves) / sizeof(moves[0]) };
-  ValidatedMoves *vms[NUM_MOVES];
-  for (int idx = 0; idx < NUM_MOVES; idx++) {
+  ValidatedMoves *vms[IF_ONLY_IDENTITY_MOVES];
+  for (int idx = 0; idx < IF_ONLY_IDENTITY_MOVES; idx++) {
     vms[idx] = load_move(game, moves[idx], true);
   }
   const Rack *rack = player_get_rack(game_get_player(game, 0));
-  for (int first = 0; first < NUM_MOVES; first++) {
-    for (int second = 0; second < NUM_MOVES; second++) {
+  for (int first = 0; first < IF_ONLY_IDENTITY_MOVES; first++) {
+    for (int second = 0; second < IF_ONLY_IDENTITY_MOVES; second++) {
       const Move *move = validated_moves_get_move(vms[first], 0);
       const Move *other = validated_moves_get_move(vms[second], 0);
       const int order = compare_moves_without_equity(move, other, true);
@@ -807,18 +815,17 @@ static void test_move_identity(Game *game) {
       }
     }
   }
-  for (int idx = 0; idx < NUM_MOVES; idx++) {
+  for (int idx = 0; idx < IF_ONLY_IDENTITY_MOVES; idx++) {
     validated_moves_destroy(vms[idx]);
   }
 
   // The same tiles, of which another is the fake blank, or stands for another
   // letter.
   load_words(game, retains_with_two_blanks, 1, "ZQ", "?AEKOST/ 0/0 0");
-  static const char *const same_tiles[] = {"J8 .oAk/?E", "J8 .oAk/E?",
-                                           "J8 .eAk/?O", "J8 .eAk/O?"};
-  enum { NUM_SAME_TILES = sizeof(same_tiles) / sizeof(same_tiles[0]) };
-  uint64_t keys[NUM_SAME_TILES];
-  for (int idx = 0; idx < NUM_SAME_TILES; idx++) {
+  static const char *const same_tiles[IF_ONLY_SAME_TILES_MOVES] = {
+      "J8 .oAk/?E", "J8 .oAk/E?", "J8 .eAk/?O", "J8 .eAk/O?"};
+  uint64_t keys[IF_ONLY_SAME_TILES_MOVES];
+  for (int idx = 0; idx < IF_ONLY_SAME_TILES_MOVES; idx++) {
     ValidatedMoves *same_vms = load_move(game, same_tiles[idx], true);
     const Move *move = validated_moves_get_move(same_vms, 0);
     keys[idx] = move_get_similarity_key(
@@ -1660,6 +1667,47 @@ static void test_gcg_lines(void) {
                    "/ 98/64 0", "");
   assert_after_gcg(config, ">a: ABC____ @J8 -AQ +0 0\n", 1, "/ 0/64 1", "");
 
+  // An exchange that is given by its number of tiles can follow a swap, whether
+  // the record has all the rack, some of it or none.
+  static const char *const unknown_exchanges[] = {
+      ">a: ABCDEFS @J8 -3 +0 0\n", ">a: ABCDEFS @J8 ex 3 +0 0\n",
+      ">a: AB_____ @J8 -3 +0 0\n", ">a: _______ @J8 -7 +0 0\n",
+      ">a:  @J8 -3 +0 0\n",        ">a: @J8 ex 3 +0 0\n",
+  };
+  Config *other_config = config_create_or_die(IF_ONLY_SETTINGS);
+  for (size_t idx = 0;
+       idx < sizeof(unknown_exchanges) / sizeof(unknown_exchanges[0]); idx++) {
+    assert_after_gcg(config, unknown_exchanges[idx], 1, "/ 0/64 1", "");
+    assert_on_board(config_get_game(config), 7, 9, "S", NULL);
+    assert_all_tiles_accounted_for(config_get_game(config));
+    char *gcg = get_config_gcg(config);
+    assert(has_substring(gcg, idx == 3 ? "@J8 -7" : "@J8 -3"));
+    assert(test_parse_gcg_string(gcg, other_config,
+                                 config_get_game_history(other_config)) ==
+           ERROR_STATUS_SUCCESS);
+    char *other_gcg = get_config_gcg(other_config);
+    assert_strings_equal(gcg, other_gcg);
+    free(other_gcg);
+    free(gcg);
+    load_and_exec_config_or_die(config, "previous");
+    assert_on_board(config_get_game(config), 7, 9, "s", "Q");
+  }
+  config_destroy(other_config);
+  static const char *const bad_unknown_exchanges[] = {
+      ">a: ABCDEFG @J8 -3 +0 0\n",
+      ">a: ABCDEFS @I8 -3 +0 0\n",
+      ">a: ABCDEFS @J8 -8 +0 0\n",
+      ">a: @I8 -3 +0 0\n",
+  };
+  for (size_t idx = 0;
+       idx < sizeof(bad_unknown_exchanges) / sizeof(bad_unknown_exchanges[0]);
+       idx++) {
+    assert_gcg_status(config, "ifonly", bad_unknown_exchanges[idx],
+                      ERROR_STATUS_GCG_PARSE_MOVE_VALIDATION_ERROR);
+  }
+  assert_gcg_status(config, "classic", ">a: ABCDEFS @J8 -3 +0 0\n",
+                    ERROR_STATUS_GCG_PARSE_MOVE_VALIDATION_ERROR);
+
   assert_gcg_status(config, "ifonly", ">a: ABCDEFG @J8 - +0 0\n",
                     ERROR_STATUS_GCG_PARSE_MOVE_VALIDATION_ERROR);
   assert_gcg_status(config, "ifonly", ">a: ABCDEFS @I8 - +0 0\n",
@@ -2073,6 +2121,83 @@ static void test_sim(void) {
   config_destroy(config);
 }
 
+// An autoplay_move_observer_t that counts, in an int, the turns whose opponent
+// has tiles that are known.
+static void count_turns_with_known_tiles(void *data, int worker_index,
+                                         const Game *game, const Move *move,
+                                         const Rack *leave,
+                                         uint64_t game_number,
+                                         int pair_game_number,
+                                         int turn_number) {
+  (void)worker_index;
+  (void)move;
+  (void)leave;
+  (void)game_number;
+  (void)pair_game_number;
+  (void)turn_number;
+  const Player *opponent =
+      game_get_player(game, 1 - game_get_player_on_turn_index(game));
+  if (!rack_is_empty(player_get_known_rack_from_phonies(opponent))) {
+    (*(int *)data)++;
+  }
+}
+
+// Autoplay's sims know the tiles that the opponent took in swaps and still has,
+// which the sims print as the opponent's rack.
+static void test_autoplay_known_tiles(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -wmp true -s1 equity -s2 equity -r1 all -r2 all "
+      "-numplays 2 -threads 1 -plies 2 -scondition none -sr rr -seed 7 "
+      "-minplayiterations 10 -var ifonly");
+  char *command =
+      get_formatted_string("set -iterations %d", IF_ONLY_AUTOPLAY_ITERATIONS);
+  load_and_exec_config_or_die(config, command);
+  free(command);
+  ErrorStack *error_stack = error_stack_create();
+  config_load_win_pcts(config, error_stack);
+  assert(error_stack_is_empty(error_stack));
+  AutoplayArgs args;
+  GameArgs game_args;
+  args.game_args = &game_args;
+  config_fill_autoplay_args(config, &args, AUTOPLAY_TYPE_DEFAULT, "12", 0, NULL,
+                            0);
+  args.pat_gen_output_name = NULL;
+  autoplay_results_set_options(config_get_autoplay_results(config), "games",
+                               error_stack);
+  assert(error_stack_is_empty(error_stack));
+  args.p1_sim_args.print_interval = IF_ONLY_AUTOPLAY_PRINT_INTERVAL;
+  args.p2_sim_args.print_interval = IF_ONLY_AUTOPLAY_PRINT_INTERVAL;
+  int num_turns_with_known_tiles = 0;
+  args.move_observer = count_turns_with_known_tiles;
+  args.move_observer_data = &num_turns_with_known_tiles;
+  char *path = test_platform_make_temporary_file("magpie_if_only_");
+  FILE *stream = fopen_or_die(path, "w");
+  io_set_stream_out(stream);
+  autoplay(&args, config_get_autoplay_results(config), error_stack);
+  io_reset_stream_out();
+  fclose_or_die(stream);
+  assert(error_stack_is_empty(error_stack));
+  error_stack_destroy(error_stack);
+
+  char *output = get_string_from_file_or_die(path);
+  const char *label = "Opp Rack:";
+  int num_printed = 0;
+  int num_with_known_tiles = 0;
+  for (const char *found = strstr(output, label); found != NULL;
+       found = strstr(found, label)) {
+    found += strlen(label);
+    num_printed++;
+    num_with_known_tiles += found[strspn(found, " ")] != '\n' ? 1 : 0;
+  }
+  assert(num_turns_with_known_tiles > 0);
+  assert(num_with_known_tiles >= num_turns_with_known_tiles);
+  assert(num_with_known_tiles < num_printed);
+  free(output);
+  (void)remove(path);
+  free(path);
+  config_destroy(config);
+}
+
 // Analysis of an If Only record takes its variant from the record, and leaves
 // out the inference that its sims are set to make.
 static void test_analyze_record(void) {
@@ -2163,6 +2288,8 @@ void test_if_only(void) {
   test_sim();
   // NOLINTNEXTLINE(misc-redundant-expression)
   if (BOARD_DIM == DEFAULT_BOARD_DIM) {
+    // Whose games have such turns.
+    test_autoplay_known_tiles();
     test_analyze_record();
   }
 }

@@ -764,10 +764,13 @@ ValidatedMoves *validated_moves_create(const Game *game, int player_index,
 int validated_moves_get_unknown_exchange_count(const char *move_string) {
   StringSplitter *split_move = split_string_by_whitespace(move_string, true);
   int num_tiles_exchanged = 0;
-  if (string_splitter_get_number_of_items(split_move) == 2 &&
-      strings_iequal(string_splitter_get_item(split_move, 0),
+  // An If Only swap can come first.
+  const int exchange_idx = if_only_starts_with_swap(move_string) ? 1 : 0;
+  if (string_splitter_get_number_of_items(split_move) == exchange_idx + 2 &&
+      strings_iequal(string_splitter_get_item(split_move, exchange_idx),
                      UCGI_EXCHANGE_MOVE)) {
-    const char *count_string = string_splitter_get_item(split_move, 1);
+    const char *count_string =
+        string_splitter_get_item(split_move, exchange_idx + 1);
     // A count of more than two digits is not a rack's, and is left to
     // validation to refuse along with any other numeric tiles.
     if (count_string[0] != '\0' && string_length(count_string) <= 2 &&
@@ -813,6 +816,28 @@ ValidatedMoves *validated_moves_create_unknown_exchange(
         error_stack, ERROR_STATUS_MOVE_VALIDATION_EXCHANGE_INSUFFICIENT_TILES,
         get_formatted_string(
             "cannot exchange with fewer than %d tiles in the bag", RACK_SIZE));
+  }
+  return vms;
+}
+
+ValidatedMoves *validated_moves_create_unknown_exchange_after_swap(
+    const Game *game, int player_index, const char *move_string,
+    int num_tiles_exchanged, ErrorStack *error_stack) {
+  ValidatedMoves *vms = validated_moves_create_unknown_exchange(
+      game, num_tiles_exchanged, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return vms;
+  }
+  IfOnlyMove swap;
+  const char *rest = NULL;
+  Game *game_after_swap = if_only_create_game_after_swap(
+      game, player_index, move_string, /*needs_rack=*/true, &swap, &rest,
+      error_stack);
+  if (game_after_swap != NULL) {
+    Move *move = vms->moves[0]->move;
+    move_set_if_only(move,
+                     if_only_move_with_swap(move_get_if_only(move), swap));
+    game_destroy(game_after_swap);
   }
   return vms;
 }

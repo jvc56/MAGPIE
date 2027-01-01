@@ -1,6 +1,7 @@
 #include "gcg_tokenizer.h"
 
 #include "../def/validated_move_defs.h"
+#include "../ent/if_only_notation.h"
 #include <stdbool.h>
 #include <string.h>
 
@@ -302,6 +303,7 @@ static bool match_rest_tail(const char *line, int pos, GCGCapture *captures) {
 static bool match_move_tail(const char *line, int pos, GCGCapture *captures) {
   GCGCapture score;
   if (!take_event_nickname(line, &pos, captures) ||
+      if_only_starts_with_swap(line + pos) ||
       !take_word_then_spaces(line, &pos, &captures[2]) ||
       !take_if_only_swap(line, &pos, captures) ||
       !take_word_then_spaces(line, &pos, &captures[3]) ||
@@ -403,14 +405,17 @@ static bool match_exchange_tail(const char *line, int pos,
     return false;
   }
   int after_rack = pos;
-  if (take_word_then_spaces(line, &after_rack, &captures[2]) &&
+  if (!if_only_starts_with_swap(line + pos) &&
+      take_word_then_spaces(line, &after_rack, &captures[2]) &&
       take_if_only_swap(line, &after_rack, captures) &&
       (match_exchange_fields(line, after_rack, captures) ||
        match_exchange_fields_after_swap(line, after_rack, captures))) {
     return true;
   }
   set_capture(&captures[2], pos, pos);
-  return match_exchange_fields(line, pos, captures);
+  return take_if_only_swap(line, &pos, captures) &&
+         (match_exchange_fields(line, pos, captures) ||
+          match_exchange_fields_after_swap(line, pos, captures));
 }
 
 // A word that is '(' + one or more bytes + ')'. Captures what is inside.

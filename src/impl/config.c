@@ -3721,8 +3721,10 @@ static void help_entry_fill(const Config *config, int token,
              "word; in woadwage, a word may also be two words run together. "
              "ifonly is classic, and lonify wordsmog, with fake blanks and "
              "swaps: a play of 50 points or more may have one tile upside "
-             "down, as a blank, and a player may start their turn by swapping "
-             "a real tile for the one under a fake blank.";
+             "down, as a blank, even as its own letter, and a player may start "
+             "their turn with one swap of a real tile for the one under a fake "
+             "blank. A real blank can't be turned upside down or given in a "
+             "swap, and there is no swap after the opponent plays out.";
 #endif
       break;
     case ARG_TOKEN_LETTER_DISTRIBUTION:

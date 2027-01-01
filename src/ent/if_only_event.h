@@ -64,4 +64,19 @@ static inline bool game_event_is_swap_and_pass(const GameEvent *event) {
 #endif
 }
 
+// Whether the event is a swap and then an exchange whose tiles the record gives
+// only the number of, going by its move string as well.
+static inline bool
+game_event_is_swap_and_unknown_exchange(const GameEvent *event) {
+#ifdef MAGPIE_BIG
+  const char *move_string = game_event_get_cgp_move_string(event);
+  return game_event_get_type(event) == GAME_EVENT_EXCHANGE &&
+         if_only_starts_with_swap(move_string) &&
+         validated_moves_get_unknown_exchange_count(move_string) > 0;
+#else
+  (void)event;
+  return false;
+#endif
+}
+
 #endif

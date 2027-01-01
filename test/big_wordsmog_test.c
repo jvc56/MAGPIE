@@ -999,7 +999,7 @@ static void test_lexicon_without_wordmap(const char *variant_name) {
 
 // Commands that play no game run without the words, convert among them, which
 // can make their wordmap.
-static void test_commands_without_wordmap(void) {
+static void test_commands_without_wordmap(const char *variant_name) {
   char *dir = test_platform_make_temporary_directory("magpie_big_wordsmog_");
   char *lexica_dir = get_formatted_string("%s/lexica", dir);
   const int mkdir_result = cfile_mkdir(lexica_dir);
@@ -1008,7 +1008,9 @@ static void test_commands_without_wordmap(void) {
                                         dir, DEFAULT_TEST_DATA_PATH);
   Config *config = config_create_or_die(settings);
   const error_code_t refusal = ERROR_STATUS_CONFIG_LOAD_WORDSMOG_WITHOUT_WORDS;
-  assert_config_exec_status(config, "set -var wordsmog", refusal);
+  char *set_variant = get_formatted_string("set -var %s", variant_name);
+  assert_config_exec_status(config, set_variant, refusal);
+  free(set_variant);
   assert_config_exec_status(config, "version", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "convert dawg2wordmap CSW21",
                             ERROR_STATUS_SUCCESS);
@@ -1017,7 +1019,8 @@ static void test_commands_without_wordmap(void) {
   assert(cfile_access(wordmap, CFILE_ACCESS_EXISTS));
   assert_config_exec_status(config, "generate", refusal);
   assert_config_exec_status(config, "set -wmp true", ERROR_STATUS_SUCCESS);
-  assert(config_get_game_variant(config) == GAME_VARIANT_WORDSMOG);
+  assert(config_get_game_variant(config) ==
+         get_game_variant_type_from_name(variant_name));
   config_destroy(config);
   free(wordmap);
   free(settings);
@@ -1028,13 +1031,16 @@ static void test_commands_without_wordmap(void) {
 
 // A saved WordSmog setting whose wordmap has gone is ignored with one warning,
 // and the settings after it are loaded.
-static void test_saved_settings_without_wordmap(void) {
+static void test_saved_settings_without_wordmap(const char *variant_name) {
   Config *config = config_create_or_die("set -lex CSW21 -wmp false");
   StringList *warnings = string_list_create();
-  config_load_settings(config, "set -var wordsmog -bb 45", warnings);
+  char *settings = get_formatted_string("set -var %s -bb 45", variant_name);
+  config_load_settings(config, settings, warnings);
+  free(settings);
   assert(string_list_get_count(warnings) == 1);
-  assert(strstr(string_list_get_string(warnings, 0), "ignored -var wordsmog") !=
-         NULL);
+  char *ignored = get_formatted_string("ignored -var %s: ", variant_name);
+  assert(has_substring(string_list_get_string(warnings, 0), ignored));
+  free(ignored);
   string_list_destroy(warnings);
   assert(config_get_game_variant(config) == GAME_VARIANT_CLASSIC);
   assert(config_get_bingo_bonus(config) == 45);
@@ -1103,6 +1109,8 @@ static void test_played_without_pat(void) {
   assert_config_exec_status(config, "new", ERROR_STATUS_SUCCESS);
   assert_config_exec_status(config, "set -var classic",
                             ERROR_STATUS_PAT_INVALID_ROW);
+  assert_config_exec_status(config, "set -var lonify", ERROR_STATUS_SUCCESS);
+  assert_config_exec_status(config, "new", ERROR_STATUS_SUCCESS);
   config_destroy(config);
 }
 
@@ -1246,8 +1254,10 @@ void test_big_wordsmog(void) {
     test_entered_plays();
     test_lexicon_without_wordmap(GAME_VARIANT_WORDSMOG_NAME);
     test_lexicon_without_wordmap(GAME_VARIANT_LONIFY_NAME);
-    test_commands_without_wordmap();
-    test_saved_settings_without_wordmap();
+    test_commands_without_wordmap(GAME_VARIANT_WORDSMOG_NAME);
+    test_commands_without_wordmap(GAME_VARIANT_LONIFY_NAME);
+    test_saved_settings_without_wordmap(GAME_VARIANT_WORDSMOG_NAME);
+    test_saved_settings_without_wordmap(GAME_VARIANT_LONIFY_NAME);
     test_classic_record_prepares_pat();
     test_solvers();
     test_analysis();
