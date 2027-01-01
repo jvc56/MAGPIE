@@ -173,7 +173,8 @@ laatst geüploade staan vooraan.
 **Tabbladen.** Elke partij heeft een eigen tabblad in de bovenste balk.
 Ctrl+Tab en Ctrl+Shift+Tab gaan van het ene naar het andere, en Ctrl+W
 sluit er een, na eerst te vragen als de partij niet-bewaarde wijzigingen
-heeft. Je tabbladen komen terug als je de app opnieuw start.
+heeft. In een browser, die deze toetsen zelf gebruikt, zijn het Alt+K, Alt+J
+en Alt+W. Je tabbladen komen terug als je de app opnieuw start.
 
 ### Een partij noteren
 
@@ -227,11 +228,15 @@ wedstrijdblad of terwijl de partij gespeeld wordt.
 7. **Notities.** Typ in het paneel Notities om een notitie te koppelen aan
    de zet die je gaat leggen of, als je terug bent bij een eerdere beurt,
    aan de zet die daar is gedaan. Typ `$3` en druk op Tab om de 3e zet van
-   de lijst in te voegen, met de punten. Notities worden in het GCG-bestand bewaard.
+   de lijst in te voegen, met de punten. **Ctrl+;** gaat naar de
+   notities, en Ctrl+Enter legt daar de zet. Notities worden in het GCG-bestand bewaard.
 8. **Ongedaan maken en kopiëren.** **Ctrl+Z** maakt de laatste wijziging
    ongedaan: een letter op het bord, een zet, een aanvechtbonus, een
    notitie, een plankje of een partij die door een andere is vervangen.
    **Ctrl+C** kopieert de geselecteerde zet, als `13C HAT`.
+9. **Tijdoverschrijding.** Als de partij voorbij is, trekt
+   **Partij ▸ Straffen voor tijdoverschrijding…**, of een rechtsklik op een
+   beurt in de Geschiedenis, punten af van een speler die over de tijd ging.
 
 Ga vooruit en terug door de partij met de pijlen aan weerszijden van het
 plankje, door op zetten in de Geschiedenis te klikken, of met Ctrl+B en
@@ -604,6 +609,10 @@ zetten standaard in die volgorde.
 - **Sorteer de zetten op** (Instellingen ▸ Simulatie) toont ze in plaats
   daarvan op winkans of waarde. Klik op een kolomkop om op die kolom te
   sorteren.
+- **AEq**, op dezelfde manier getoond, is de aangepaste equity van de zet:
+  zijn equity of, als die meer equity maar een lager win% heeft dan de beste
+  zet, de equity van de beste zet min 2,26 punten per verloren 1%.
+- **Verwijder** (of Delete) haalt de geselecteerde zetten uit de lijst.
 - **#** nummert de zetten in de getoonde volgorde.
 - **Zelfde als 13C OoN, 1 punt minder** in plaats van de resultaten van een zet:
   die andere zet legt dezelfde letters op dezelfde vakjes en houdt dezelfde rest

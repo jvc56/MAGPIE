@@ -237,6 +237,7 @@ fn list_need(settings: &crate::state::Settings, list: PlayList) -> u32 {
             sim && shown.utility,
             if margins { 40.0 + 31.0 } else { 40.0 },
         ),
+        (sim && shown.adjusted_equity, 40.0),
         (sim && shown.iterations, 40.0),
     ];
     // The play's column always shows.

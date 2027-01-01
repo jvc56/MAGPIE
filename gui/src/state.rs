@@ -75,6 +75,8 @@ pub enum Dialog {
         index: usize,
         cuts: usize,
     },
+    /// The points each player loses for going over time (overtime.rs).
+    Overtime,
     /// Stopping a game against MAGPIE, to analyze or edit it: go on?
     StopPlaying,
     /// No longer following the contribution, by the Live chip or by closing
@@ -154,6 +156,7 @@ impl Dialog {
             Dialog::CloseTab(..) => tr!("Close the tab"),
             Dialog::AnalyzeFolder(_) => tr!("Analyze games"),
             Dialog::LostTurnCuts { .. } => tr!("Mark the lost turn"),
+            Dialog::Overtime => tr!("Overtime penalties"),
             Dialog::StopPlaying => tr!("Stop playing MAGPIE"),
             Dialog::StopFollowing(_) => tr!("Stop following"),
         }
@@ -505,6 +508,9 @@ pub struct SimStatus {
     /// started again to add another play has too.
     pub named: Vec<String>,
     pub added: Vec<String>,
+    /// The plays taken out of its list while it ran, which the engine goes
+    /// on simming.
+    pub removed: Vec<String>,
     /// The key these results are kept under, or will be (review.rs): what
     /// tells whether the engine holds a pre-endgame solve's draws.
     #[serde(skip)]
@@ -694,7 +700,7 @@ pub enum HistoryGrades {
 /// (play_columns.rs): the rank (#), score (Sc), leave (Lv), leave value
 /// (Val), PAT, raw equity (Raw: the score and the leave's own value, without
 /// pool shift or PAT) and equity (Eq); and of a sim, win % (W%), blended
-/// utility (BU), iterations (It), and each ply's mean score (PnS) and bingo
+/// utility (BU), adjusted equity (AEq), iterations (It), and each ply's mean score (PnS) and bingo
 /// chance (PnB), for as many plies as Plies shown says. The play itself
 /// always shows.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -709,6 +715,7 @@ pub struct PlayColumns {
     pub equity: bool,
     pub win: bool,
     pub utility: bool,
+    pub adjusted_equity: bool,
     pub iterations: bool,
     pub ply_scores: bool,
     pub ply_bingos: bool,
@@ -726,6 +733,7 @@ impl Default for PlayColumns {
             equity: true,
             win: true,
             utility: false,
+            adjusted_equity: false,
             iterations: true,
             ply_scores: true,
             ply_bingos: true,
@@ -2622,6 +2630,9 @@ pub struct AppState {
     /// The list of plays on screen, whose plays a note takes by number
     /// (notes.rs); nothing is drawn again when it changes.
     pub listed_plays: CopyValue<crate::notes::ListedPlays>,
+    /// The note being typed on a move made, and its event, until the box
+    /// goes: a commit from the box takes it before it is saved.
+    pub note_draft: Signal<Option<(usize, String)>>,
     /// The plays in Moves and Sim marked to be committed with challenge
     /// bonuses (their chip, bonus.rs), in the engine's notation, and how
     /// many bonuses each.
@@ -2883,6 +2894,7 @@ impl AppState {
             move_text: Signal::new(String::new()),
             next_note: Signal::new(String::new()),
             listed_plays: CopyValue::new(Default::default()),
+            note_draft: Signal::new(None),
             commit_bonus: Signal::new(Vec::new()),
             rack_typing: Signal::new(false),
             auto_started: Signal::new(None),
@@ -4291,7 +4303,12 @@ impl AppState {
                     .get(index)
                     .map(|choice| choice.mv.ucgi.clone())
             });
-            let choices = snapshot_choices(&snapshot);
+            let mut choices = snapshot_choices(&snapshot);
+            let removed = self.sim.peek().removed.clone();
+            if !removed.is_empty() {
+                choices.retain(|choice| !removed.contains(&choice.mv.ucgi));
+                crate::selection::rank_again(&mut choices);
+            }
             if let Some(peg) = &snapshot.peg {
                 let mut sim = self.sim.write();
                 sim.depth = peg.depth;
@@ -4892,13 +4909,18 @@ impl AppState {
             return;
         };
         self.stop_analysis();
-        let at = *self.cursor.read();
+        // Between a play and its challenge bonus, the move comes after the
+        // bonus, which would go with the moves after the turn.
+        let cursor = *self.cursor.read();
+        let at = crate::bonus::commit_at(&record.events(), cursor);
         // A play challenged that stood: a bonus for each challenge, as it
-        // was marked.
+        // was marked, or the one it has when it is committed again.
+        let kept = self.recorded_bonus(&mv);
         let marks = self.take_commit_marks(&mv);
         let bonus = marks
-            .filter(|_| !challenged_off)
             .map(|count| count * self.challenge_bonus_points())
+            .or(kept)
+            .filter(|_| !challenged_off)
             .filter(|points| *points > 0);
         let note = self.note_to_commit();
         let mut rack = self.rack.read().clone();

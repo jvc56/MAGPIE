@@ -305,7 +305,10 @@ turn). Game ▸ New game in new tab… (Ctrl+Shift+N) and Open GCG in new tab…
 (Ctrl+Shift+O) open one, as do Ctrl+click on Load and the + at the strip's
 end, and as New game… does when the game shown has moves not saved, which
 stays in its tab; Ctrl+W closes the tab shown (asking first when its game has changes not
-saved), and Ctrl+Tab and Ctrl+Shift+Tab go through them. Two tabs of the same players
+saved), and Ctrl+Tab and Ctrl+Shift+Tab go through them (a browser keeps some of these keys
+for itself, so on the web New game is Alt+N, in a new tab Alt+Shift+N, closing a tab Alt+W,
+the tab before and the next Alt+J and Alt+K, committing the top play Alt+T and reopening a
+Summary Alt+Shift+T; the app installed from the browser takes the others too). Two tabs of the same players
 are told apart by their files' names, or failing that by a number. Tabs shrink as
 there are more of them, then the strip's ⌄ lists the tabs with no room. Going to
 another tab pauses a running sim, which Continue carries on on return; any
@@ -423,9 +426,10 @@ takes its place, and Sim's shortcuts solve the endgame. An analysis
 keeps running when another tab is shown. A sim that infers first keeps its
 inference for the Infer tab, which shows it rather than inferring again,
 and a sim run again at the same turn, with other plies, plays or limits,
-draws from that inference without inferring (its time limit all the sim's);
-other inference settings, an edited rack or score, or an Infer in between
-infer again.
+draws from that inference without inferring (its time limit all the sim's),
+also a sim stopped and started again, one after an Infer of the same turn, or
+one back at a turn whose sim inferred before (the last 8 inferences are kept);
+other inference settings, or an edited rack or score, infer again.
 Clicking a tab's title leaves the keyboard on the titles: ← and → show
 the tab beside it and ↓ goes to the first play in its list (the tabs'
 shortcuts go straight to the plays). One analysis runs at a time: a tab
@@ -477,8 +481,9 @@ whose plies, line or draws are open closes them and unselects it at once,
 whichever play was selected before. A bar above the status
 then says how many are selected ("2 selected") and offers what can be done with them, as a right-click does: with one
 play selected, Commit; in Moves, Endgame and PEG, Sim (a new sim of just
-those plays) and Clear, and in Moves Remove (or Delete); only the move
-list removes plays, and only it gives a play a challenge bonus: under a
+those plays) and Clear, and in Moves and Sim Remove (or Delete; a play
+removed from a running sim stays out of its results); only the move
+list gives a play a challenge bonus: under a
 bonus rule, the play selected has a faint +5 beside it, as in the history,
 which a click adds; and with one play selected, right-clicking it opens a menu headed
 by Challenge bonus, − +5 +; it stays open while it changes, and it sets
@@ -499,8 +504,10 @@ Simulation ▸ Order the plays by orders them by win % or equity instead,
 and BU in Settings ▸ Simulation ▸ Columns shown (off at first) adds
 it as a column, a percentage. Columns shown has every
 column of the Sim list but the play's: It, and each ply's score (PnS)
-and bingo chance (PnB), which it hides apart, among them; Val, PAT and Raw
-are hidden at first. The Moves list has a Columns shown of its own, in
+and bingo chance (PnB), which it hides apart, among them; Val, PAT, Raw and
+AEq are hidden at first. AEq is a play's adjusted equity: its equity, or, for
+one with more equity than the best play but less win %, the best play's less
+2.26 points for each 1% of win it loses, as Analyze game counts AEqL. The Moves list has a Columns shown of its own, in
 Settings ▸ Move generation, with them all shown. A heading
 dragged (assets/column-drag.js) or its right-click menu moves a column of
 the Moves and Sim lists, which share one order, or hides it; Columns shown
@@ -584,7 +591,8 @@ score and running on their turn, and MAGPIE budgets each move's time
 from its own; a player over their time loses 10 points for each minute,
 or part of one, over (or for each second), as a time penalty at the
 game's end, shown on their last turn in the history as a chip (−30 time)
-counted in its score; and 10 minutes over loses the game there (with 0,
+counted in its score (Game ▸ Overtime penalties…, or a right-click on a turn
+in the history, sets the points for any other finished game); and 10 minutes over loses the game there (with 0,
 a clock that reaches 0:00 loses). New game sets these, as Settings does.
 A game lost on time ends with a row across the history (Ann lost on
 time, −10:00 on the clock), and its score cards say Winner and Lost on

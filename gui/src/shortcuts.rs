@@ -16,6 +16,8 @@ pub struct Binding {
     pub about: &'static str,
     pub default: &'static str,
     pub mac: Option<&'static str>,
+    /// Its key on the web, where a browser keeps `default` for itself.
+    pub web: Option<&'static str>,
 }
 
 const fn binding(action: &'static str, about: &'static str, default: &'static str) -> Binding {
@@ -24,6 +26,7 @@ const fn binding(action: &'static str, about: &'static str, default: &'static st
         about,
         default,
         mac: None,
+        web: None,
     }
 }
 
@@ -40,14 +43,33 @@ const fn mac_binding(
         about,
         default,
         mac: Some(mac),
+        web: None,
+    }
+}
+
+/// A shortcut whose first key browsers keep for their own windows and tabs
+/// (Ctrl+N, Ctrl+W), never giving it to the page: it is `web` in one.
+const fn web_binding(
+    action: &'static str,
+    about: &'static str,
+    default: &'static str,
+    web: &'static str,
+) -> Binding {
+    Binding {
+        action,
+        about,
+        default,
+        mac: None,
+        web: Some(web),
     }
 }
 
 impl Binding {
     /// The shortcut's first key on this platform.
     pub fn default_key(&self) -> &'static str {
-        match self.mac {
-            Some(mac) if crate::platform::MAC => mac,
+        match (self.web, self.mac) {
+            (Some(web), _) if crate::platform::WEB => web,
+            (_, Some(mac)) if crate::platform::MAC => mac,
             _ => self.default,
         }
     }
@@ -55,19 +77,20 @@ impl Binding {
 
 /// The shortcuts that can be given other keys, in the order Help ▸
 /// Keyboard shortcuts and Settings list them.
-pub const BINDINGS: [Binding; 49] = [
-    binding("newGame", n!("New game"), "Ctrl+N"),
-    binding("newGameTab", n!("New game in a new tab"), "Ctrl+Shift+N"),
+pub const BINDINGS: [Binding; 50] = [
+    web_binding("newGame", n!("New game"), "Ctrl+N", "Alt+N"),
+    web_binding("newGameTab", n!("New game in a new tab"), "Ctrl+Shift+N", "Alt+Shift+N"),
     binding("open", n!("Open a GCG"), "Ctrl+O"),
     binding("openTab", n!("Open a GCG in a new tab"), "Ctrl+Shift+O"),
     binding("findGames", n!("Find a cross-tables game"), "Ctrl+U"),
-    binding("closeTab", n!("Close the game tab shown"), "Ctrl+W"),
-    binding("nextTab", n!("The next game tab"), "Ctrl+Tab"),
-    binding("previousTab", n!("The game tab before"), "Ctrl+Shift+Tab"),
-    binding(
+    web_binding("closeTab", n!("Close the game tab shown"), "Ctrl+W", "Alt+W"),
+    web_binding("nextTab", n!("The next game tab"), "Ctrl+Tab", "Alt+K"),
+    web_binding("previousTab", n!("The game tab before"), "Ctrl+Shift+Tab", "Alt+J"),
+    web_binding(
         "reopenSummary",
         n!("Reopen the Summary tab closed last"),
         "Ctrl+Shift+T",
+        "Alt+Shift+T",
     ),
     binding("save", n!("Save the game, over the file saved to last"), "Ctrl+S"),
     binding("saveAs", n!("Save the game as a new GCG file"), "Ctrl+Shift+S"),
@@ -113,10 +136,11 @@ pub const BINDINGS: [Binding; 49] = [
         n!("Commit the move that was typed, put on the board, or selected (also Ctrl+Enter and Shift+Enter)"),
         "Ctrl+I",
     ),
-    binding(
+    web_binding(
         "commitTop",
         n!("Commit the top play from the sim, endgame, or pre-endgame results if available, otherwise, commit the top equity play"),
         "Ctrl+T",
+        "Alt+T",
     ),
     binding(
         "bonusUp",
@@ -145,6 +169,7 @@ pub const BINDINGS: [Binding; 49] = [
     ),
     binding("drawRack", n!("Draw a random rack from the tiles not on the board"), "Ctrl+Shift+R"),
     binding("typeRack", n!("Type the rack"), "Ctrl+R"),
+    binding("notes", n!("Write in the notes"), "Ctrl+;"),
     // ⌘H hides the app on a Mac.
     mac_binding(
         "filter",
@@ -193,7 +218,7 @@ pub const FIXED_KEYS: [(&str, &str); 7] = [
         "Enter",
         n!("In the move box or on the board: put the move in the Moves list and select it; on a play in a list: commit it"),
     ),
-    ("Ctrl+Enter", n!("Commit, as Enter on a play does (also Shift+Enter)")),
+    ("Ctrl+Enter", n!("Commit, as Enter on a play does, also from the notes (also Shift+Enter, except in the notes)")),
     (
         "Ctrl+Shift+Enter",
         n!("In the load box: load the game in a new tab"),
@@ -514,15 +539,27 @@ impl crate::state::Settings {
 
     /// Each key with its action, as assets/shortcuts.js takes them. Quit
     /// only on the desktop.
+    /// On the web, a shortcut with its key there also keeps its key
+    /// elsewhere, which the app installed from a browser does get.
     pub fn keymap(&self) -> std::collections::BTreeMap<String, String> {
-        BINDINGS
+        let mut keys: std::collections::BTreeMap<String, String> = BINDINGS
             .iter()
             .filter(|binding| binding.action != "quit" || !crate::platform::WEB)
             .filter_map(|binding| {
                 self.shortcut_key(binding.action)
                     .map(|key| (key, binding.action.to_string()))
             })
-            .collect()
+            .collect();
+        if crate::platform::WEB {
+            for binding in BINDINGS.iter().filter(|binding| {
+                binding.web.is_some() && !self.shortcuts.contains_key(binding.action)
+            }) {
+                if let Some(key) = normalize_key(binding.default) {
+                    keys.entry(key).or_insert(binding.action.to_string());
+                }
+            }
+        }
+        keys
     }
 
     /// The other actions that have the key `action` has.
@@ -792,6 +829,7 @@ impl AppState {
             "copyMove" => self.copy_selected_move(),
             "drawRack" => self.draw_random_rack(),
             "typeRack" => self.type_rack(),
+            "notes" => self.focus_notes(),
             "filter" => self.open_filter(),
             "exchange" => {
                 // With none picked, the rack takes the keys, to pick them:
@@ -895,6 +933,15 @@ mod tests {
                 panic!("{key} is both {other}'s and {}'s", binding.action);
             }
             assert!(!key.contains("alt"), "{} still uses Alt", binding.action);
+        }
+        // The web's keys, one that replaces another's key there too.
+        let mut seen = std::collections::BTreeSet::new();
+        for binding in BINDINGS {
+            let key = normalize_key(binding.web.unwrap_or(binding.default)).unwrap();
+            assert!(
+                seen.insert(key.clone()),
+                "{key} is two shortcuts' on the web"
+            );
         }
         assert_eq!(normalize_key("Ctrl+,").as_deref(), Some("ctrl+,"));
         assert_eq!(normalize_key("Ctrl+/").as_deref(), Some("ctrl+/"));

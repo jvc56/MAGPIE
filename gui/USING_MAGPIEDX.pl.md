@@ -169,7 +169,8 @@ cross-tables. Ostatnio przesłane są na początku.
 
 **Karty.** Każda partia ma własną kartę na górnym pasku. Ctrl+Tab i
 Ctrl+Shift+Tab przełączają między nimi, a Ctrl+W zamyka kartę, najpierw
-pytając, jeśli partia ma niezapisane zmiany. Karty wracają po ponownym
+pytając, jeśli partia ma niezapisane zmiany. W przeglądarce, która
+zachowuje te klawisze dla siebie, są to Alt+K, Alt+J i Alt+W. Karty wracają po ponownym
 uruchomieniu.
 
 ### Wprowadzanie partii
@@ -219,11 +220,16 @@ partii, czy na bieżąco w trakcie gry.
 7. **Notatki.** Pisz w panelu Notatki, aby dołączyć notatkę do ruchu,
    który zaraz zatwierdzisz, albo – po powrocie do wcześniejszej kolejki –
    do ruchu, który tam wykonano. Wpisz `$3` i naciśnij Tab, aby wstawić
-   3. ruch z listy wraz z punktami. Notatki są zapisywane w pliku GCG.
+   3. ruch z listy wraz z punktami. **Ctrl+;** przechodzi do
+   notatek, a Ctrl+Enter zatwierdza tam ruch. Notatki są zapisywane w pliku GCG.
 8. **Cofanie i kopiowanie.** **Ctrl+Z** cofa ostatnią zmianę: płytkę
    położoną na planszy, ruch, premię za sprawdzenie, notatkę, stojak lub
    partię zastąpioną inną. **Ctrl+C** kopiuje zaznaczony ruch, na przykład
    `13C HAT`.
+9. **Przekroczenie czasu.** Po zakończeniu partii
+   **Partia ▸ Kary za przekroczenie czasu…** albo kliknięcie prawym
+   przyciskiem kolejki w Historii odejmuje punkty graczowi, który przekroczył
+   czas.
 
 Poruszaj się po partii strzałkami po obu stronach stojaka, klikając ruchy
 w Historii albo skrótami Ctrl+B i Ctrl+F (Ctrl+Home i Ctrl+End
@@ -578,6 +584,10 @@ przegranej. Tabela domyślnie wyświetla ruchy w tej kolejności.
 - **Sortuj ruchy według** (Ustawienia ▸ Symulacja) wyświetla je zamiast
   tego według szansy na wygraną lub oceny. Kliknięcie nagłówka kolumny
   sortuje według tej kolumny.
+- **AEq**, pokazywane w ten sam sposób, to skorygowane equity ruchu: jego
+  equity, a gdy ma on więcej equity niż najlepszy ruch, ale niższy %
+  wygranych, equity najlepszego ruchu minus 2,26 punktu za każdy stracony 1%.
+- **Usuń** (lub Delete) usuwa zaznaczone ruchy z listy.
 - **#** numeruje ruchy w pokazanej kolejności.
 - **To samo co 13C OoN, 1 punkt mniej** zamiast wyników ruchu: tamten ruch
   kładzie te same litery na tych samych polach i zostawia te same płytki, więc

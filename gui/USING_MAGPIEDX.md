@@ -154,7 +154,8 @@ on cross-tables. They come newest upload first.
 
 **Tabs.** Each game has its own tab in the top bar. Ctrl+Tab and
 Ctrl+Shift+Tab move between them, and Ctrl+W closes one, asking first if
-the game has unsaved changes. Your tabs come back when you restart.
+the game has unsaved changes. In a browser, which keeps those keys for
+itself, they are Alt+K, Alt+J and Alt+W. Your tabs come back when you restart.
 
 ### Annotating a game
 
@@ -200,10 +201,14 @@ afterwards or as the game is played.
 7. **Notes.** Type in the Notes panel to attach a note to the move you are
    about to commit, or, back at an earlier turn, to the move made there.
    Type `$3` and press Tab to write the 3rd play in the list, with its
-   score. Notes are saved in the GCG.
+   score. **Ctrl+;** goes to the notes, and Ctrl+Enter there commits the
+   play. Notes are saved in the GCG.
 8. **Undo and copy.** **Ctrl+Z** takes back the last change: a tile put on
    the board, a move, a challenge bonus, a note, a rack, or a game replaced
    by another. **Ctrl+C** copies the play selected, as `13C HAT`.
+9. **Overtime.** Once the game is over, **Game ▸ Overtime penalties…**, or a
+   right-click on a turn in the History, takes points off a player who went
+   over their time.
 
 Go back and forth through the game with the arrows on either side of the
 rack, by clicking moves in the History, or with Ctrl+B and Ctrl+F
@@ -526,6 +531,10 @@ nearly won or lost. The table lists the plays in that order by default.
   each one's margin of error beside it, at the confidence level set there.
 - **BU**, shown when it is ticked in **Columns shown** (Settings ▸
   Simulation), is the play's blended utility, as a percentage.
+- **AEq**, shown in the same way, is the play's adjusted equity: its
+  equity, or, when it has more equity than the best play but less win %,
+  the best play's equity less 2.26 points for each 1% it loses.
+- **Remove** (or Delete) takes the plays selected out of the list.
 - **Order the plays by** (Settings ▸ Simulation) lists them by win % or
   equity instead. Clicking a column heading sorts by that column.
 - **#** counts the plays in the order shown.

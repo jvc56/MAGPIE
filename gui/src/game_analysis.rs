@@ -687,12 +687,10 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
     // that win % as equity; a pre-endgame solve's (whose equity, when it
     // has one, is a mean spread) only what equity it lost.
     let adjusted_equity_lost = raw_equity_lost.map(|lost| {
-        if is_best || (lost < 0.0 && (raw_win_lost < 0.0 || kind != AnalysisKind::Sim)) {
+        if is_best || (lost < 0.0 && kind != AnalysisKind::Sim) {
             0.0
-        } else if lost < 0.0 {
-            raw_win_lost * WIN_TO_EQUITY
         } else {
-            lost
+            sim_adjusted_equity_lost(lost, raw_win_lost)
         }
     });
     // The best play's win chance all but certain, either way.
@@ -743,6 +741,35 @@ pub fn grade_turn(choices: &[Choice], played: &MoveKey, rules: GradeRules) -> Op
         plain_gap,
         ..base(grade, kind)
     })
+}
+
+/// The adjusted equity a sim's play lost to the best play: the equity it
+/// lost, or, when it kept more equity than the best but less win %, that win
+/// % as equity.
+fn sim_adjusted_equity_lost(equity_lost: f64, win_lost: f64) -> f64 {
+    if equity_lost >= 0.0 {
+        equity_lost
+    } else {
+        win_lost.max(0.0) * WIN_TO_EQUITY
+    }
+}
+
+/// Each of a sim's plays' adjusted equity: the best play's equity less the
+/// adjusted equity the play lost to it, so that no play has more than the
+/// best. `None` without a sim's results.
+pub fn adjusted_equities(choices: &[Choice]) -> Vec<Option<f64>> {
+    let best = choices
+        .iter()
+        .find(|choice| choice.rank == Some(1))
+        .and_then(|best| Some((best.sim_equity?, best.win_pct?)));
+    choices
+        .iter()
+        .map(|choice| {
+            let (best_equity, best_win) = best?;
+            let lost = best_equity - choice.sim_equity?;
+            Some(best_equity - sim_adjusted_equity_lost(lost, best_win - choice.win_pct?))
+        })
+        .collect()
 }
 
 /// A failed challenge's best choice, as its grade names it.
@@ -1776,6 +1803,27 @@ mod tests {
         assert_eq!(
             grade_turn(&choices, &key, without_sizes).unwrap().grade,
             Grade::Mistake
+        );
+    }
+
+    #[test]
+    fn adjusted_equity_counts_win_lost_where_equity_was_kept() {
+        let mut choices = vec![
+            play("A", 0.0, 60.0, 1),
+            play("B", 0.0, 55.0, 2),
+            play("C", 0.0, 50.0, 3),
+        ];
+        for (choice, (win, equity)) in
+            choices
+                .iter_mut()
+                .zip([(60.0, 30.0), (55.0, 33.0), (50.0, 24.0)])
+        {
+            choice.win_pct = Some(win);
+            choice.sim_equity = Some(equity);
+        }
+        assert_eq!(
+            adjusted_equities(&choices),
+            [Some(30.0), Some(30.0 - 5.0 * WIN_TO_EQUITY), Some(24.0)]
         );
     }
 

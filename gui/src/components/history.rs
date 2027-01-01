@@ -46,6 +46,7 @@ pub fn HistoryPanel() -> Element {
     // The chip on a play adds or takes off its challenge bonus; while
     // Analyze game runs too, which goes on with the game edited.
     let can_edit = !playing && !busy;
+    let can_overtime = state.can_set_overtime();
     let bonus_points = state.challenge_bonus_points();
     // The play shown has the rule's chip: under double challenge, one that
     // marks the turn after it lost (on the game's last play only); under a
@@ -104,6 +105,7 @@ pub fn HistoryPanel() -> Element {
         });
     // The play whose challenges are open, from right-clicking it, and
     // where: its bonus, and its challenger's lost turn.
+    let mut dialog = state.dialog;
     let mut bonus_menu = use_signal(|| None::<(usize, f64, f64)>);
     let popover = (*bonus_menu.read()).and_then(|(index, x, y)| {
         let event = events.get(index)?;
@@ -118,7 +120,7 @@ pub fn HistoryPanel() -> Element {
         } else {
             None
         };
-        (bonus_step > 0 || lost.is_some()).then(|| {
+        (bonus_step > 0 || lost.is_some() || can_overtime).then(|| {
             let name = |seat: usize| record.players.get(seat).cloned().unwrap_or_default();
             (
                 index,
@@ -308,9 +310,9 @@ pub fn HistoryPanel() -> Element {
                                             && bonus_points > 0
                                             && !upcoming
                                             && (bonus_score.is_some() || takes_bonus(&events, index));
-                                        // Whether its right-click opens: a bonus or
-                                        // a lost turn to set.
-                                        let can_challenge = can_bonus || (can_edit && !upcoming && can_lose);
+                                        // Whether its right-click opens: a bonus, a
+                                        // lost turn or overtime penalties to set.
+                                        let can_challenge = can_bonus || (can_edit && !upcoming && can_lose) || can_overtime;
                                         // Under double challenge, the play before this turn
                                         // that it can be lost challenging: the turn becomes
                                         // a pass in place of its move.
@@ -558,6 +560,7 @@ pub fn HistoryPanel() -> Element {
                 step,
                 lost,
                 disabled: !can_edit,
+                onovertime: can_overtime.then(|| EventHandler::new(move |()| dialog.set(Some(crate::state::Dialog::Overtime)))),
                 onbonus: move |points: u32| state.set_challenge_bonus(index, Some(points)),
                 onlost: move |lose: bool| state.set_lost_turn(index, lose),
                 onclose: move |_| bonus_menu.set(None),

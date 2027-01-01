@@ -678,6 +678,8 @@ fn play_columns_setting(
             (trc!("column heading", "BU"), tr!("Blended utility"), tr!("Blended utility: win % blended with spread, which a sim ranks the plays by. Hidden at first"), |shown| {
                 &mut shown.utility
             }),
+            // i18n: short for Adjusted Equity
+            (trc!("column heading", "AEq"), tr!("Adjusted equity"), tr!("Adjusted equity: a play's equity, or for one with more equity than the best play but less win %, the best play's equity less 2.26 points for each 1% it loses"), |shown| &mut shown.adjusted_equity),
             // i18n: short for Iterations: how many rollouts each play got
             (trc!("column heading", "It"), tr!("Iterations"), tr!("Iterations: how many rollouts each play got in a sim"), |shown| &mut shown.iterations),
             // i18n: Ply n's mean Score, standing for the columns P1S, P2S, … (P for ply, S for score)
@@ -688,7 +690,7 @@ fn play_columns_setting(
             (trc!("column heading", "PnB"), tr!("Each ply's bingo chance"), tr!("Each ply's bingo chance in a sim (P1B, P2B, …), for as many plies as Settings ▸ Simulation shows"), |shown| {
                 &mut shown.ply_bingos
             }),
-        ] as [Column; 5]);
+        ] as [Column; 6]);
     }
     let mut snapshot = *current.columns_of(list);
     let changed = current.play_columns_changed(list);
@@ -2432,6 +2434,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                 counted: trn!("{n} ply", "{n} plies", current.plies),
                 min: 1.0,
                 max: 10.0,
+                steps: true,
                 onset: move |plies: f64| settings.write().plies = plies as u32,
             }
             {plays_chip(state, &current)}
@@ -2461,6 +2464,7 @@ pub fn TabSettings(tab: EngineTab) -> Element {
                     zero: tr!("No plies shown"),
                     min: 0.0,
                     max: 10.0,
+                    steps: true,
                     onset: move |plies: f64| settings.write().show_plies = plies as u32,
                 }
             }
@@ -2694,6 +2698,9 @@ pub fn ValueChip(
     min: f64,
     max: f64,
     #[props(default = 1.0)] step: f64,
+    /// Whether − and + beside the chip step the value.
+    #[props(default)]
+    steps: bool,
     onset: EventHandler<f64>,
 ) -> Element {
     let mut draft = use_signal(|| None::<String>);
@@ -2736,6 +2743,23 @@ pub fn ValueChip(
             }
         }
     };
+    let chip = rsx! {
+        button {
+            class: "value-chip",
+            r#type: "button",
+            title: "{title}",
+            // i18n: a setting's chip, for screen readers: "Sim plies: 5 plies"
+            "aria-label": tr!("{setting}: {value}", setting = name, value = said),
+            onclick: move |_| draft.set(Some(chip_number(value))),
+            if !lead.is_empty() {
+                span { class: "chip-unit", "{lead}" }
+                " "
+            }
+            span { class: "chip-value", "{shown}" }
+            " "
+            span { class: "chip-unit", "{words}" }
+        }
+    };
     let editing = draft.read().clone();
     rsx! {
         if let Some(typed) = editing {
@@ -2773,22 +2797,29 @@ pub fn ValueChip(
                 }
                 span { class: "chip-unit", "{after}" }
             }
-        } else {
-            button {
-                class: "value-chip",
-                r#type: "button",
-                title: "{title}",
-                // i18n: a setting's chip, for screen readers: "Sim plies: 5 plies"
-                "aria-label": tr!("{setting}: {value}", setting = name, value = said),
-                onclick: move |_| draft.set(Some(chip_number(value))),
-                if !lead.is_empty() {
-                    span { class: "chip-unit", "{lead}" }
-                    " "
+        } else if steps {
+            span { class: "chip-steps", role: "group", "aria-label": "{name}",
+                button {
+                    class: "chip-step",
+                    r#type: "button",
+                    // i18n: {setting} is a setting's name, as "Plies".
+                    "aria-label": tr!("{setting}: one fewer", setting = name),
+                    disabled: value <= min,
+                    onclick: move |_| onset.call((value - step).max(min)),
+                    "−"
                 }
-                span { class: "chip-value", "{shown}" }
-                " "
-                span { class: "chip-unit", "{words}" }
+                {chip}
+                button {
+                    class: "chip-step",
+                    r#type: "button",
+                    "aria-label": tr!("{setting}: one more", setting = name),
+                    disabled: value >= max,
+                    onclick: move |_| onset.call((value + step).min(max)),
+                    "+"
+                }
             }
+        } else {
+            {chip}
         }
     }
 }

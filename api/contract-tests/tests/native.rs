@@ -741,3 +741,38 @@ fn contributing_is_followed_and_stops() {
         .contains("uuid 15f965d6"));
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// A finished game given each player's overtime penalty imports with both,
+/// still over, and its points come off the scores at the end.
+#[test]
+fn overtime_penalties_come_off_a_finished_game() {
+    let engine = engine();
+    let text =
+        std::fs::read_to_string(format!("{}/testdata/gcgs/success_standard.gcg", repo())).unwrap();
+    let played = text.lines().rfind(|line| line.starts_with('>')).unwrap();
+    assert!(played.contains("(time) -20 358"));
+    let first = block_on(engine.import_gcg(&text, "CSW21", None)).unwrap();
+    let other = first.events();
+    let nickname = text
+        .lines()
+        .filter(|line| line.starts_with('>'))
+        .map(|line| line[1..].split(':').next().unwrap())
+        .find(|nickname| !played.contains(nickname))
+        .unwrap();
+    let total = other
+        .iter()
+        .rfind(|event| event.player != other.last().unwrap().player)
+        .unwrap()
+        .total;
+    let both = format!(
+        "{}\n>{nickname}:  (time) -30 {}\n",
+        text.trim_end(),
+        total - 30
+    );
+    let record = block_on(engine.import_gcg(&both, "CSW21", None)).unwrap();
+    assert!(record.ended);
+    let events = record.events();
+    let last = &events[events.len() - 2..];
+    assert!(last.iter().all(|event| event.description == "(time)"));
+    assert_eq!((last[0].total, last[1].total), (358, total - 30));
+}

@@ -1015,6 +1015,22 @@ void config_set_sim_reuse_inference(Config *config, const bool reuse) {
   config->sim_reuse_inference = reuse;
 }
 
+void config_swap_inference(Config *config, KeptInference *kept) {
+  const KeptInference current = {
+      .results = config->inference_results,
+      .belief_report_on = config->belief_report_on,
+      .belief_report = config->belief_report,
+  };
+  config->inference_results =
+      kept->results ? kept->results : inference_results_create(NULL);
+  config->belief_report_on = kept->belief_report_on;
+  config->belief_report = kept->belief_report;
+  // Only an explicit infer's results show as the position's own.
+  inference_results_set_valid_for_current_game_state(config->inference_results,
+                                                     false);
+  *kept = current;
+}
+
 void config_set_sim_lists_plays_during_inference(Config *config,
                                                  const bool lists) {
   config->sim_lists_plays_during_inference = lists;

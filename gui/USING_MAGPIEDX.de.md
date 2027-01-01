@@ -177,7 +177,8 @@ zuletzt hochgeladenen stehen zuerst.
 
 **Tabs.** Jede Partie hat ihren eigenen Tab in der oberen Leiste. Ctrl+Tab
 und Ctrl+Shift+Tab wechseln zwischen ihnen, und Ctrl+W schließt einen, mit
-einer Rückfrage, wenn die Partie ungespeicherte Änderungen hat. Deine Tabs
+einer Rückfrage, wenn die Partie ungespeicherte Änderungen hat. Im Browser,
+der diese Tasten für sich behält, sind es Alt+K, Alt+J und Alt+W. Deine Tabs
 sind nach einem Neustart wieder da.
 
 ### Eine Partie erfassen
@@ -233,13 +234,18 @@ Wertungsbogen oder während die Partie gespielt wird.
 7. **Notizen.** Tippe im Bereich Notizen, um dem Zug, den du gleich
    übernimmst, eine Notiz anzuhängen oder, wenn du zu einer früheren Stellung
    zurückgegangen bist, dem dort gemachten Zug. Tippe `$3` und drücke Tab,
-   um den 3. Zug der Liste mit seinen Punkten einzufügen. Notizen werden in der
+   um den 3. Zug der Liste mit seinen Punkten einzufügen. **Ctrl+;** führt zu
+   den Notizen, und Ctrl+Enter übernimmt dort den Zug. Notizen werden in der
    GCG-Datei gespeichert.
 8. **Rückgängig machen und kopieren.** **Ctrl+Z** macht die letzte Änderung
    rückgängig: einen aufs Brett gelegten Stein, einen Zug, einen
    Anfechtungsbonus, eine Notiz, ein Bänkchen oder eine durch eine andere
    ersetzte Partie. **Ctrl+C** kopiert den ausgewählten Zug, etwa als
    `13C HAT`.
+9. **Zeitüberschreitung.** Nach dem Ende der Partie zieht
+   **Partie ▸ Strafpunkte für Zeitüberschreitung …** oder ein Rechtsklick auf
+   einen Zug im Verlauf einem Spieler, der seine Zeit überschritten hat,
+   Punkte ab.
 
 Geh in der Partie vor und zurück mit den Pfeilen links und rechts vom
 Bänkchen, durch Klicken auf Züge im Verlauf oder mit Ctrl+B und Ctrl+F
@@ -618,6 +624,10 @@ Reihenfolge.
 - **Züge ordnen nach** (Einstellungen ▸ Simulation) listet sie stattdessen
   nach Gewinnchance oder Equity. Ein Klick auf eine Spaltenüberschrift
   sortiert nach dieser Spalte.
+- **AEq**, ebenso eingeblendet, ist die angepasste Equity des Zugs: seine
+  Equity oder, wenn er mehr Equity als der beste Zug, aber weniger Gewinn-%
+  hat, die Equity des besten Zugs minus 2,26 Punkte je verlorenem 1 %.
+- **Entfernen** (oder Delete) nimmt die ausgewählten Züge aus der Liste.
 - **#** nummeriert die Züge in der gezeigten Reihenfolge.
 - **Wie 13C OoN, 1 Punkt weniger** anstelle der Ergebnisse eines Zugs: Der
   andere Zug legt dieselben Buchstaben auf dieselben Felder und behält

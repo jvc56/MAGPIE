@@ -2453,6 +2453,10 @@ body.dock-moving * {
   min-height: 30px;
 }
 
+.picked-bar button[aria-disabled="true"] {
+  opacity: 0.6;
+}
+
 button.quiet {
   background: transparent;
   border-color: transparent;
@@ -2500,6 +2504,29 @@ button.value-chip:hover {
   color: var(--text);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.chip-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.chip-step {
+  width: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-radius: 13px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.chip-step:hover:not(:disabled) {
+  border-color: var(--accent);
 }
 
 .value-chip.editing {
@@ -4225,11 +4252,13 @@ button.bonus-badge.removable:hover {
   color: #ffffff;
 }
 
-.challenge-action.undo {
+.challenge-action.undo,
+.challenge-action.overtime {
   border-color: var(--border-strong);
 }
 
-.challenge-action.undo:hover:not(:disabled) {
+.challenge-action.undo:hover:not(:disabled),
+.challenge-action.overtime:hover:not(:disabled) {
   background: var(--bg-hover, var(--border));
   color: var(--text);
 }

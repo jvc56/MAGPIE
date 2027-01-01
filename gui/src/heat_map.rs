@@ -236,6 +236,7 @@ pub fn HeatMapChips() -> Element {
                         unit: ("", ""),
                         min: 1.0,
                         max: 10.0,
+                        steps: true,
                         onset: move |value: f64| settings.write().heat_ply = value as u32,
                     }
                     label { class: "setting-check", title: tr!("Count only the bingos played at this ply, not every move"),

@@ -155,6 +155,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
     let phonies_unmarked = state
         .session()
         .is_some_and(|session| session.hidden_phonies);
+    let adjusted_equities = crate::game_analysis::adjusted_equities(&choices);
     let tiers = if pre_endgame {
         let (column, descending) = *peg_sort.read();
         peg_tiers(&choices, column, descending)
@@ -163,7 +164,8 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         let bonus_points = state.challenge_bonus_points();
         let keys: Vec<PlayKeys> = choices
             .iter()
-            .map(|choice| {
+            .zip(&adjusted_equities)
+            .map(|(choice, adjusted_equity)| {
                 let bonus = (state.bonus_count(&choice.mv.ucgi) * bonus_points) as i32;
                 let score = if state.is_challenged_off(&choice.mv.ucgi) {
                     0
@@ -178,6 +180,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                         .unwrap_or(choice.mv.equity + f64::from(bonus)),
                     win: choice.win_pct,
                     utility: choice.utility,
+                    adjusted_equity: *adjusted_equity,
                     leave_value: choice.mv.leave_value,
                     pat: choice.mv.pat,
                     raw_equity: choice.mv.raw_equity.map(|raw| raw + f64::from(bonus)),
@@ -338,6 +341,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
         });
     let can_remove = state.can_remove_picked();
     let can_sim = state.can_sim_picked();
+    let sim_to_refusal = state.sim_to_refusal();
     // With the bag empty or nearly, the plays picked can be solved alone:
     // an endgame in place of a sim, or a pre-endgame beside one.
     let solve_kind = state.picked_solve_kind();
@@ -413,6 +417,9 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
             PlayColumn::Equity => !playing && shown.equity,
             PlayColumn::Win => simulated && shown.win,
             PlayColumn::Utility => show_utility,
+            PlayColumn::AdjustedEquity => {
+                simulated && !playing && tab == EngineTab::Sim && shown.adjusted_equity
+            }
             PlayColumn::Iterations => show_iterations,
             PlayColumn::Plies => ply_count > 0 && (ply_scores || ply_bingos),
         })
@@ -498,6 +505,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                 "num col-utility",
                 tr!("Blended utility: win % blended with spread, which the sim ranks the plays by"),
             ),
+            PlayColumn::AdjustedEquity => ("num col-adjusted", tr!("Adjusted equity: a play's equity, or for one with more equity than the best play but less win %, the best play's equity less 2.26 points for each 1% it loses")),
             PlayColumn::Iterations => (
                 "num col-iters",
                 tr!("Iterations: how many rollouts each play got"),
@@ -930,7 +938,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                     tabindex: "-1",
                     onmouseup: move |_| drag.set(None),
                     onkeydown: move |event| {
-                        if moves_tab && matches!(event.key(), Key::Delete | Key::Backspace) {
+                        if plays_tab && matches!(event.key(), Key::Delete | Key::Backspace) {
                             event.prevent_default();
                             state.remove_picked();
                             return;
@@ -1202,6 +1210,11 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                                             if choice.utility.is_some() {
                                                 small { class: "margin", "{margin(choice.utility_error)}" }
                                             }
+                                        }
+                                    },
+                                    PlayColumn::AdjustedEquity => rsx! {
+                                        td { class: "num",
+                                            if let Some(adjusted) = adjusted_equities[index] { {crate::i18n::decimal(adjusted, 1)} }
                                         }
                                     },
                                     PlayColumn::Iterations => rsx! {
@@ -1579,13 +1592,18 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                     }
                 }
                 if offers_sim && tab == EngineTab::Sim {
+                    // Shown though it can't be used, to say why when clicked:
+                    // a disabled button shows no tooltip everywhere.
                     button {
-                        disabled: !can_sim,
-                        title: tr!(
+                        "aria-disabled": sim_to_refusal.is_some(),
+                        title: if let Some(refusal) = sim_to_refusal { refusal.to_string() } else { tr!(
                             "Sim each play selected until it has {iterations} iterations, adding to its statistics; plays that have them already stay as they are (Settings ▸ Simulation ▸ Sim selected plays to)",
                             iterations = crate::i18n::count(sim_to)
-                        ),
-                        onclick: move |_| state.sim_picked(),
+                        ) },
+                        onclick: move |_| match state.sim_to_refusal() {
+                            Some(refusal) => state.note(refusal),
+                            None => state.sim_picked(),
+                        },
                         // i18n: a button: sims the plays selected to this many iterations, shortened: "Sim to 10k".
                         {tr!("Sim to {iterations}", iterations = sim_to_label)}
                     }
@@ -1618,7 +1636,7 @@ pub fn ChoicesPanel(tab: EngineTab) -> Element {
                     },
                     None => rsx! {},
                 }
-                if moves_tab {
+                if plays_tab {
                     button {
                         disabled: !can_remove,
                         title: tr!("Take them out of the list (Delete)"),
@@ -1755,6 +1773,7 @@ enum PlaySort {
     LeaveValue,
     Pat,
     RawEquity,
+    AdjustedEquity,
 }
 
 /// What a column of the Moves and Sim lists sorts them by, if it does.
@@ -1768,6 +1787,7 @@ fn play_sort_of(column: PlayColumn) -> Option<PlaySort> {
         PlayColumn::Equity => Some(PlaySort::Equity),
         PlayColumn::Win => Some(PlaySort::Win),
         PlayColumn::Utility => Some(PlaySort::Utility),
+        PlayColumn::AdjustedEquity => Some(PlaySort::AdjustedEquity),
         PlayColumn::Play | PlayColumn::Leave | PlayColumn::Iterations | PlayColumn::Plies => None,
     }
 }
@@ -1793,6 +1813,7 @@ struct PlayKeys {
     equity: f64,
     win: Option<f64>,
     utility: Option<f64>,
+    adjusted_equity: Option<f64>,
     leave_value: Option<f64>,
     pat: Option<f64>,
     raw_equity: Option<f64>,
@@ -1812,6 +1833,7 @@ fn is_sim_result(column: PlayColumn) -> bool {
         PlayColumn::Equity
             | PlayColumn::Win
             | PlayColumn::Utility
+            | PlayColumn::AdjustedEquity
             | PlayColumn::Iterations
             | PlayColumn::Plies
     )
@@ -1849,6 +1871,7 @@ fn sort_plays(keys: &[PlayKeys], column: PlaySort, descending: bool) -> Vec<usiz
             PlaySort::LeaveValue => keys.leave_value,
             PlaySort::Pat => keys.pat,
             PlaySort::RawEquity => keys.raw_equity,
+            PlaySort::AdjustedEquity => keys.adjusted_equity,
         }
     };
     let mut order: Vec<usize> = (0..keys.len()).collect();
@@ -2190,7 +2213,7 @@ fn PicksMenu(
                     }
                 }
             }
-            if tab == EngineTab::Moves {
+            if matches!(tab, EngineTab::Moves | EngineTab::Sim) {
                 button {
                     role: "menuitem",
                     disabled: !can_remove,
@@ -3155,6 +3178,7 @@ mod tests {
                 equity: 30.0,
                 win: Some(55.0),
                 utility: Some(52.0),
+                adjusted_equity: None,
                 leave_value: None,
                 pat: None,
                 raw_equity: None,
@@ -3166,6 +3190,7 @@ mod tests {
                 equity: 25.0,
                 win: None,
                 utility: None,
+                adjusted_equity: None,
                 leave_value: None,
                 pat: None,
                 raw_equity: None,
@@ -3177,6 +3202,7 @@ mod tests {
                 equity: 10.0,
                 win: Some(60.0),
                 utility: Some(57.0),
+                adjusted_equity: None,
                 leave_value: None,
                 pat: None,
                 raw_equity: None,
@@ -3203,6 +3229,7 @@ mod tests {
             equity: win,
             win: Some(win),
             utility: Some(win),
+            adjusted_equity: None,
             leave_value: None,
             pat: None,
             raw_equity: None,
@@ -3249,6 +3276,7 @@ mod tests {
             equity: 0.0,
             win: None,
             utility: None,
+            adjusted_equity: None,
             leave_value,
             pat,
             raw_equity: leave_value.map(|value| value + 20.0),

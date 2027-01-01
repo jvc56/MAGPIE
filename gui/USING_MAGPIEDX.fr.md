@@ -174,7 +174,8 @@ dernières mises en ligne viennent en tête.
 
 **Onglets.** Chaque partie a son propre onglet dans la barre du haut. Ctrl+Tab et
 Ctrl+Shift+Tab passent de l'un à l'autre, et Ctrl+W en ferme un, en demandant
-d'abord confirmation si la partie a des modifications non enregistrées. Vos
+d'abord confirmation si la partie a des modifications non enregistrées. Dans un
+navigateur, qui garde ces touches pour lui, ce sont Alt+K, Alt+J et Alt+W. Vos
 onglets reviennent quand vous relancez l'application.
 
 ### Saisir une partie
@@ -224,11 +225,16 @@ feuille de marque ou pendant que la partie se joue.
 7. **Notes.** Tapez dans le panneau Notes pour attacher une note au coup que vous
    allez valider ou, si vous êtes revenu à un tour précédent, au coup qui y a été
    joué. Tapez `$3` puis Tab pour écrire le 3e coup de la liste, avec ses points.
-   Les notes sont enregistrées dans le GCG.
+   **Ctrl+;** va aux notes, et Ctrl+Enter y valide le coup. Les notes sont
+   enregistrées dans le GCG.
 8. **Annuler et copier.** **Ctrl+Z** annule la dernière modification : une lettre
    posée sur la grille, un coup, un bonus de contestation, une note, un tirage ou
    une partie remplacée par une autre. **Ctrl+C** copie le coup sélectionné, sous
    la forme `13C HAT`.
+9. **Dépassement de temps.** Une fois la partie finie,
+   **Partie ▸ Pénalités de dépassement de temps…**, ou un clic droit sur un
+   tour dans l'Historique, retire des points à un joueur qui a dépassé son
+   temps.
 
 Parcourez la partie avec les flèches de part et d'autre du tirage, en cliquant
 sur les coups dans l'Historique, ou avec Ctrl+B et Ctrl+F (Ctrl+Home et Ctrl+End
@@ -595,6 +601,10 @@ perdue. Le tableau liste les coups dans cet ordre par défaut.
 - **Trier les coups par** (Paramètres ▸ Simulation) les liste plutôt par % de
   victoire ou par équité. Cliquer sur l'en-tête d'une colonne trie selon cette
   colonne.
+- **ÉqA**, affichée de la même manière, est l'équité ajustée du coup : son
+  équité ou, s'il a plus d'équité que le meilleur coup mais un % de victoire
+  inférieur, l'équité du meilleur coup moins 2,26 points par 1 % perdu.
+- **Retirer** (ou Delete) ôte de la liste les coups sélectionnés.
 - **#** numérote les coups dans l'ordre affiché.
 - **Identique à 13C OoN, 1 point de moins**, à la place des résultats d'un
   coup : cet autre coup pose les mêmes lettres sur les mêmes cases et garde le

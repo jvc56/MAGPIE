@@ -48,13 +48,14 @@ pub enum PlayColumn {
     Equity,
     Win,
     Utility,
+    AdjustedEquity,
     Iterations,
     Plies,
 }
 
 impl PlayColumn {
     /// Every column, in the order they start in.
-    pub const ALL: [PlayColumn; 12] = [
+    pub const ALL: [PlayColumn; 13] = [
         PlayColumn::Rank,
         PlayColumn::Play,
         PlayColumn::Score,
@@ -65,6 +66,7 @@ impl PlayColumn {
         PlayColumn::Equity,
         PlayColumn::Win,
         PlayColumn::Utility,
+        PlayColumn::AdjustedEquity,
         PlayColumn::Iterations,
         PlayColumn::Plies,
     ];
@@ -83,6 +85,7 @@ impl PlayColumn {
             PlayColumn::Equity => "equity",
             PlayColumn::Win => "win",
             PlayColumn::Utility => "utility",
+            PlayColumn::AdjustedEquity => "adjustedEquity",
             PlayColumn::Iterations => "iterations",
             PlayColumn::Plies => "plies",
         }
@@ -109,6 +112,8 @@ impl PlayColumn {
             PlayColumn::Win => trc!("column heading", "W%"),
             // i18n: BU: Blended utility, win % blended with spread; at most ~4 characters.
             PlayColumn::Utility => trc!("column heading", "BU"),
+            // i18n: AEq: Adjusted equity; at most ~4 characters.
+            PlayColumn::AdjustedEquity => trc!("column heading", "AEq"),
             // i18n: It: Iterations, how many rollouts the sim gave the play; at most ~4 characters.
             PlayColumn::Iterations => trc!("column heading", "It"),
             PlayColumn::Plies => tr!("Plies"),
@@ -127,6 +132,7 @@ impl PlayColumn {
             PlayColumn::Equity => tr!("Equity"),
             PlayColumn::Win => tr!("Win percentage"),
             PlayColumn::Utility => tr!("Blended utility"),
+            PlayColumn::AdjustedEquity => tr!("Adjusted equity"),
             PlayColumn::Iterations => tr!("Iterations"),
             PlayColumn::Plies => tr!("Ply scores and bingos"),
         }
@@ -217,6 +223,7 @@ impl PlayColumns {
             PlayColumn::Equity => self.equity = false,
             PlayColumn::Win => self.win = false,
             PlayColumn::Utility => self.utility = false,
+            PlayColumn::AdjustedEquity => self.adjusted_equity = false,
             PlayColumn::Iterations => self.iterations = false,
             PlayColumn::Plies => {
                 self.ply_scores = false;

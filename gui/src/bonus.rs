@@ -18,7 +18,7 @@ use crate::state::{AnalysisKind, AppState};
 use crate::tabs::EngineTab;
 use dioxus::core::spawn_forever;
 use dioxus::prelude::*;
-use magpie_client::types::{EventSummary, GameAction, Move, MoveKind, SimAdjustment};
+use magpie_client::types::{move_key, EventSummary, GameAction, Move, MoveKind, SimAdjustment};
 
 /// The most points of bonus a sim takes for a play (the engine's
 /// MAGPIE_ENGINE_MAX_SIM_BONUS).
@@ -82,6 +82,15 @@ pub fn after_challenge(events: &[EventSummary], index: usize) -> usize {
     } else {
         index + 1
     }
+}
+
+/// The event a move committed at the turn `cursor` goes in place of: past
+/// the challenge bonus of the play before it, when that is the next event.
+pub fn commit_at(events: &[EventSummary], cursor: usize) -> usize {
+    let bonus_next = cursor
+        .checked_sub(1)
+        .is_some_and(|play| challenge_bonus(events, play).is_some());
+    cursor + usize::from(bonus_next)
 }
 
 /// The pass that answers the play at `index`: the next event (after its
@@ -180,7 +189,7 @@ fn total_of(line: &str) -> Option<i64> {
 }
 
 /// `line` with its total moved by `delta`.
-fn with_total_moved(line: &str, delta: i64) -> String {
+pub fn with_total_moved(line: &str, delta: i64) -> String {
     let Some(total) = total_of(line) else {
         return line.to_string();
     };
@@ -206,7 +215,7 @@ pub fn without_last_event(gcg: &str) -> Option<String> {
 }
 
 /// The nickname an event line is recorded under.
-fn nickname_of(line: &str) -> Option<&str> {
+pub fn nickname_of(line: &str) -> Option<&str> {
     line.strip_prefix('>')?.split(':').next()
 }
 
@@ -406,17 +415,35 @@ impl AppState {
     /// The marks go with the commit.
     pub(crate) fn take_commit_marks(mut self, mv: &str) -> Option<u32> {
         let bonuses = std::mem::take(&mut *self.commit_bonus.write());
-        let choices = self.choices.read();
-        let is_move = |ucgi: &str| {
-            ucgi == mv
-                || choices
-                    .iter()
-                    .any(|choice| choice.mv.ucgi == ucgi && choice.mv.text.eq_ignore_ascii_case(mv))
-        };
+        let is_move = |ucgi: &str| self.is_same_move(ucgi, mv);
         bonuses
             .iter()
             .find_map(|(ucgi, count)| is_move(ucgi).then_some(*count))
             .filter(|count| *count > 0)
+    }
+
+    /// Whether two moves, each in the engine's notation or as typed, are the
+    /// same one at the turn shown.
+    fn is_same_move(&self, first: &str, second: &str) -> bool {
+        if first == second {
+            return true;
+        }
+        let Some(position) = self.position() else {
+            return false;
+        };
+        let key = move_key(&position, first);
+        key.is_some() && key == move_key(&position, second)
+    }
+
+    /// The challenge bonus the game has for the move at the turn shown, when
+    /// that is `mv`.
+    pub(crate) fn recorded_bonus(&self, mv: &str) -> Option<u32> {
+        let record = self.record.read();
+        let events = record.as_ref()?.events();
+        let cursor = *self.cursor.read();
+        let bonus = challenge_bonus(&events, cursor)?.score.max(0) as u32;
+        self.is_same_move(&events[cursor].description, mv)
+            .then_some(bonus)
     }
 
     /// The challenge rule of the game shown: its lexicon's, as the settings
@@ -749,6 +776,9 @@ pub fn ChallengePopover(
     /// `None` under any other rule. `step` is 0 but under a bonus rule.
     lost: Option<bool>,
     #[props(default)] disabled: bool,
+    /// Opens the overtime penalties, once the game is over.
+    #[props(default)]
+    onovertime: Option<EventHandler<()>>,
     onbonus: EventHandler<u32>,
     onlost: EventHandler<bool>,
     onclose: EventHandler<()>,
@@ -799,6 +829,17 @@ pub fn ChallengePopover(
                         onclose.call(());
                     },
                     if lost { "↺ " {tr!("{challenger} didn't lose a turn", challenger)} } else { "✗ " {tr!("{challenger} lost a turn", challenger)} }
+                }
+            }
+            if let Some(onovertime) = onovertime {
+                button {
+                    class: "challenge-action overtime",
+                    r#type: "button",
+                    onclick: move |_| {
+                        onclose.call(());
+                        onovertime.call(());
+                    },
+                    {tr!("Overtime penalties…")}
                 }
             }
         }
@@ -921,6 +962,40 @@ mod tests {
         let lost = [event(0, "8D QI"), event(1, "-")];
         assert_eq!(play_to_mark(&lost, 2, false), Some(0));
         assert_eq!(play_to_mark(&[], 0, true), None);
+    }
+
+    #[test]
+    fn a_move_after_a_play_goes_past_its_bonus() {
+        let event = |player: usize, description: &str| EventSummary {
+            player,
+            rack: String::new(),
+            description: description.into(),
+            score: 0,
+            total: 0,
+        };
+        let events = [event(0, "8D QI"), event(0, CHALLENGE), event(1, "9C ZA")];
+        assert_eq!(commit_at(&events, 0), 0);
+        assert_eq!(commit_at(&events, 1), 2);
+        assert_eq!(commit_at(&events, 2), 2);
+        assert_eq!(commit_at(&events, 3), 3);
+        assert_eq!(commit_at(&[], 0), 0);
+    }
+
+    /// Committed again, a play keeps the bonus the game has for it; another
+    /// play at its turn has none.
+    #[test]
+    fn a_play_committed_again_has_its_recorded_bonus() {
+        crate::score_edit::tests::with_state(|mut state| {
+            let mut record = crate::score_edit::tests::record(&[[0, 0], [66, 0], [71, 0]]);
+            record.gcg = "#player1 One One\n#player2 Two Two\n>One: AEINRST 8D RETAINS +66 66\n>One:  (challenge) +5 71\n".into();
+            state.record.set(Some(record));
+            state.cursor.set(0);
+            assert_eq!(state.recorded_bonus("8D RETAINS"), Some(5));
+            assert_eq!(state.recorded_bonus("8d RETAINS"), Some(5));
+            assert_eq!(state.recorded_bonus("8D ANESTRI"), None);
+            state.cursor.set(2);
+            assert_eq!(state.recorded_bonus("8D RETAINS"), None);
+        });
     }
 
     #[test]
