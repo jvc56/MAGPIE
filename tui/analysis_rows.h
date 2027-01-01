@@ -13,6 +13,10 @@ bool resume_active_for_cursor(const TuiGameState *state);
 // a turn still being entered, analyzed from its rack. NULL when the turn
 // has none saved or its analysis is running.
 const TuiHistoryEntry *cursor_saved_analysis_entry(const TuiGameState *state);
+// Whether live results computed for history index `live_turn_idx` are
+// for the turn the History cursor is on, or no turn is selected. A turn
+// with no analysis of its own shows its played move, not another turn's.
+bool live_analysis_for_cursor(const TuiGameState *state, int live_turn_idx);
 // Populate a snapshot of the Analysis-panel contents for the
 // currently-active sim or endgame solve. Called by the bot worker
 // at finalize time (just after a move is chosen, just before

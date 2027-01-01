@@ -37,6 +37,13 @@ bool resume_active_for_cursor(const TuiGameState *state) {
   return atomic_load(&mut->endgame_results_active) &&
          atomic_load(&mut->endgame_results_turn_idx) == state->history_cursor;
 }
+bool live_analysis_for_cursor(const TuiGameState *state, int live_turn_idx) {
+  if (state->history_cursor < 0 ||
+      state->history_cursor >= state->history_count) {
+    return true;
+  }
+  return live_turn_idx == state->history_cursor;
+}
 const TuiHistoryEntry *cursor_saved_analysis_entry(const TuiGameState *state) {
   if (state->history_cursor < 0 ||
       state->history_cursor >= state->history_count ||
@@ -376,23 +383,28 @@ void populate_frame_analysis_rows(TuiGameState *state) {
   const Game *src_game = analysis_source_game(state);
   const bool bag_empty =
       src_game != NULL && bag_get_letters(game_get_bag(src_game)) == 0;
-  const bool use_endgame = bag_empty && state->endgame_snapshot.valid &&
-                           state->endgame_snapshot.num_entries > 0;
+  const bool use_endgame =
+      bag_empty && state->endgame_snapshot.valid &&
+      state->endgame_snapshot.num_entries > 0 &&
+      live_analysis_for_cursor(state,
+                               atomic_load(&state->endgame_results_turn_idx));
   // PEG when the analyzed position is in pre-endgame range (1-4
   // effective bag tiles) and the poll's contents belong to this game
   // — same turn-idx gating as the sim path below.
+  const int peg_turn_idx = atomic_load(&state->peg_results_turn_idx);
   const bool live_peg = !use_endgame && tui_position_in_peg_range(src_game) &&
-                        state->peg_poll != NULL &&
-                        atomic_load(&state->peg_results_turn_idx) >= 0;
+                        state->peg_poll != NULL && peg_turn_idx >= 0 &&
+                        live_analysis_for_cursor(state, peg_turn_idx);
   // Gate sim row population on sim_results_turn_idx — the
   // reset paths flip it to -1 to signal "the sim_results
   // object's contents aren't valid for the current game".
   // The engine doesn't zero sim_results itself, so without
   // this check the prior game's leaderboard keeps rendering
   // (and burning per-frame CPU) after annotation start.
+  const int sim_turn_idx = atomic_load(&state->sim_results_turn_idx);
   const bool live_sim = !use_endgame && !live_peg &&
-                        state->sim_results != NULL &&
-                        atomic_load(&state->sim_results_turn_idx) >= 0;
+                        state->sim_results != NULL && sim_turn_idx >= 0 &&
+                        live_analysis_for_cursor(state, sim_turn_idx);
   if (use_endgame || live_peg || live_sim) {
     // Throttle live-leaderboard rebuilds to ~10Hz. Rebuilding the row
     // strings at 60fps is pure waste — the leaderboard doesn't change
