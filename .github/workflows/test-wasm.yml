@@ -2,12 +2,14 @@ name: Test WASM Build
 
 # Pushes to main, and pull requests into main. A pull request stacked on
 # another branch runs once it targets main, when its branch is next pushed.
-# workflow_dispatch runs it on any branch by hand.
+# workflow_dispatch runs it on any branch by hand. A draft pull request builds
+# and runs the unit tests, and the browsers' tests run when it is marked ready.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 # One run per pull request (or branch) at a time: a new push cancels the run
 # it replaces. On main every commit has a group of its own, so each one's run
@@ -98,6 +100,7 @@ jobs:
           retention-days: 1
 
   browser-tests:
+    if: github.event.pull_request.draft != true
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -165,6 +168,7 @@ jobs:
 
   # Edge is not in Playwright's image, so this job installs it on the runner.
   edge-test:
+    if: github.event.pull_request.draft != true
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -206,6 +210,8 @@ jobs:
 
   test-wasm:
     # Preserve the aggregate check name and only publish a beta when every shard passes.
+    # A draft's has another name, as it has no browser tests to speak for.
+    name: ${{ github.event.pull_request.draft && 'test-wasm (draft, no browser tests)' || 'test-wasm' }}
     if: always()
     needs: [build, browser-tests, edge-test]
     runs-on: ubuntu-latest
@@ -215,9 +221,11 @@ jobs:
           BUILD_RESULT: ${{ needs.build.result }}
           TEST_RESULT: ${{ needs.browser-tests.result }}
           EDGE_RESULT: ${{ needs.edge-test.result }}
+          BROWSERS_EXPECTED: ${{ github.event.pull_request.draft && 'skipped' || 'success' }}
         run: |
-          test "$BUILD_RESULT" = success && test "$TEST_RESULT" = success &&
-            test "$EDGE_RESULT" = success
+          test "$BUILD_RESULT" = success &&
+            test "$TEST_RESULT" = "$BROWSERS_EXPECTED" &&
+            test "$EDGE_RESULT" = "$BROWSERS_EXPECTED"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:

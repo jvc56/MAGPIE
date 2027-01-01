@@ -54,9 +54,11 @@ source changes and on each target architecture. Override `PGO_CC`,
 
 `./bin/magpie_test movegen` — test names are short keys in `test/test.c` (`movegen`, `sim`, `autoplay`, etc.). CI runs both `BOARD_DIM=15` and `21`. Non-CI tests are in `on_demand_test_table[]`.
 
+CI runs the tests with `scripts/ci_tests.py`, each in a process and directory of its own, several at a time. `python3 scripts/ci_tests.py list` prints which run where. A test added to `test_table[]` runs on every pull request, on Linux with and without sanitizers and on Windows. If it takes more than about 10 seconds, add its time to that script, and if it takes long with sanitizers or on Windows, consider `only_main` there. Keep slow tests short: a solve given a time limit often uses all of it.
+
 ## CI Checks (the hard part)
 
-CI runs on pull requests into main and on pushes to main; a pull request stacked on another branch runs once it targets main. These must all pass: **cppcheck**, **clang-tidy**, **clang-format**, **circular-dependencies**, **portability**, **windows-cross-compile**, **unit-tests**, **wasm-tests**.
+CI runs on pull requests into main and on pushes to main; a pull request stacked on another branch runs once it targets main. A draft runs only the quick checks, and the rest when it is marked ready. Some slow tests, Wine and arm64 Windows run only on main: before a risky merge, `gh workflow run run-tests.yml --ref BRANCH` runs everything. These must all pass: **cppcheck**, **clang-tidy**, **clang-format**, **circular-dependencies**, **portability**, **windows-cross-compile**, **unit-tests**, **wasm-tests**.
 
 CI uses **cppcheck 2.17.1**, **clang-tidy-18**, **clang-format-20** (Ubuntu 24.04). Local versions will differ.
 
