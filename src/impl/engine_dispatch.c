@@ -3909,9 +3909,9 @@ static char *wordmap_build_run(const WordmapBuild *build) {
   }
   WMP *wmp = NULL;
   if (loaded && error_stack_is_empty(errors) && !message) {
-    wmp = make_wmp_from_kwg_with_progress(kwg, ld, build->threads,
-                                          build->progress);
-    if (!wmp) {
+    wmp = make_wmp_from_kwg_or_error(kwg, ld, build->threads, build->progress,
+                                     errors);
+    if (!wmp && error_stack_is_empty(errors)) {
       message = string_duplicate("The word map build was cancelled.");
     }
   }

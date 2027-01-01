@@ -331,11 +331,11 @@ WMP *cmd_api_build_wmp(Magpie *mp, int threads, WMPBuildProgress *progress) {
         mp, "word map construction requires a lexicon and letter distribution");
     return NULL;
   }
-  WMP *wmp = make_wmp_from_kwg_with_progress(kwg, config_get_ld(mp->config),
-                                             threads, progress);
+  WMP *wmp = make_wmp_from_kwg_or_error(kwg, config_get_ld(mp->config), threads,
+                                        progress, mp->error);
   if (wmp) {
     wmp->name = string_duplicate(kwg_get_name(kwg));
-  } else {
+  } else if (error_stack_is_empty(mp->error)) {
     word_map_error(mp, "word map construction cancelled");
   }
   return wmp;

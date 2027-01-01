@@ -11562,10 +11562,6 @@ static int64_t config_auto_table_disk_reserve(const char *directory,
   return reserve;
 }
 
-// The command line program's manifest of the tables it built on first use,
-// in the data directory: the only tables it ever deletes. contribute keeps
-// its own, so neither deletes what the other built.
-#define CONFIG_AUTO_TABLE_MANIFEST_FILENAME "auto_tables.txt"
 // The disk the tables built on first use may take together. Past it, the
 // least recently used go (and are built again if a lexicon needs them).
 #define CONFIG_AUTO_TABLE_CAP_BYTES 8000000000LL
@@ -11627,7 +11623,7 @@ static bool config_make_room_for_build(const Config *config,
                                        const char *built_path, int64_t bytes,
                                        const ConfigTablesInUse *in_use) {
   char *manifest_path = contribute_tables_manifest_path_named(
-      config->data_paths, CONFIG_AUTO_TABLE_MANIFEST_FILENAME);
+      config->data_paths, AUTO_TABLE_MANIFEST_FILENAME);
   char *directory = get_dirpath_from_filepath(built_path);
   int64_t free_bytes = 0;
   const int64_t reserve =
@@ -11651,7 +11647,7 @@ static void config_record_first_use_build(const Config *config,
                                           const char *built_path,
                                           const ConfigTablesInUse *in_use) {
   char *manifest_path = contribute_tables_manifest_path_named(
-      config->data_paths, CONFIG_AUTO_TABLE_MANIFEST_FILENAME);
+      config->data_paths, AUTO_TABLE_MANIFEST_FILENAME);
   contribute_tables_record_built(
       manifest_path, contribute_table_role_name(config_table_kind(type).role),
       name, built_path);
@@ -11930,7 +11926,7 @@ static void config_choose_auto_tables(Config *config,
   // Tables built on first use that this load does not use count as free
   // disk: a build deletes them, least recently used first, to make room.
   char *manifest_path = contribute_tables_manifest_path_named(
-      config->data_paths, CONFIG_AUTO_TABLE_MANIFEST_FILENAME);
+      config->data_paths, AUTO_TABLE_MANIFEST_FILENAME);
   ContributeTableManifest *manifest =
       contribute_table_manifest_read(manifest_path);
   int order[CONFIG_AUTO_TABLE_MAX];

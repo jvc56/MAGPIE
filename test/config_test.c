@@ -3173,7 +3173,8 @@ static void test_config_auto_tables_from_build_to_eviction(void) {
   char *old_table =
       get_formatted_string("%s/CSW21_old" WORDMAP_EXTENSION, lexica);
   copy_test_file("testdata/lexica/CSW21_ab.klv2", old_table);
-  char *manifest_path = get_formatted_string("%s/auto_tables.txt", dir);
+  char *manifest_path =
+      get_formatted_string("%s/" AUTO_TABLE_MANIFEST_FILENAME, dir);
   contribute_tables_record_built(manifest_path, "wmp", "CSW21_old", old_table);
   char *data_paths = get_formatted_string("%s:%s", dir, DEFAULT_TEST_DATA_PATH);
   const ConfigArgs args = {.data_paths = data_paths,
@@ -3306,7 +3307,8 @@ static void test_config_builds_missing_tables_on_first_use(void) {
 
     // What was built is in the program's own manifest, the only tables it
     // ever deletes, and not in contribute's.
-    char *manifest_path = get_formatted_string("%s/auto_tables.txt", dir);
+    char *manifest_path =
+        get_formatted_string("%s/" AUTO_TABLE_MANIFEST_FILENAME, dir);
     ContributeTableManifest *manifest =
         contribute_table_manifest_read(manifest_path);
     assert(manifest->count == 1);

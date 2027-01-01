@@ -87,11 +87,12 @@ static inline int bit_rack_num_letters(const BitRack *bit_rack) {
   return num_letters;
 }
 
-// Requires num_buckets to be a power of 2.
+// From the hash's highest bits, the only ones that every letter changes.
+// Requires num_buckets to be at most 2^24.
 static inline uint32_t bit_rack_get_bucket_index(const BitRack *bit_rack,
                                                  uint32_t num_buckets) {
   const uint64_t hash = big_bit_rack_hash(bit_rack);
-  return (uint32_t)(hash >> 32) & (num_buckets - 1);
+  return (uint32_t)(((hash >> 24) * num_buckets) >> 40);
 }
 
 #endif // MAGPIE_BIG
