@@ -99,6 +99,12 @@ pub fn TopBar() -> Element {
             act(Command::FollowWoogles),
         )));
     }
+    game_items.push(Entry::Item(item(
+        tr!("Overtime penalties…"),
+        String::new(),
+        state.can_set_overtime(),
+        act(Command::Overtime),
+    )));
     game_items.push(Entry::Heading(tr!("Save and share")));
     game_items.push(Entry::Item(item(
         tr!("Save GCG"),

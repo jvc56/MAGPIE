@@ -231,7 +231,11 @@ fn list_need(settings: &crate::state::Settings, list: PlayList) -> u32 {
         (shown.leave_value, 44.0),
         (shown.pat, 44.0),
         (shown.raw_equity, 44.0),
-        (shown.equity, if margins { 40.0 + 31.0 } else { 40.0 }),
+        (shown.equity, 40.0),
+        (
+            sim && shown.sim_equity,
+            if margins { 40.0 + 31.0 } else { 40.0 },
+        ),
         (sim && shown.win, if margins { win + 38.0 } else { win }),
         (
             sim && shown.utility,
@@ -1358,8 +1362,10 @@ mod tests {
         assert!(engine_need(&settings) > need + 150);
         settings.show_margins = false;
         // The plies under the play clicked give their room back, down to what
-        // the Moves list needs; and so does a column hidden there.
+        // the Moves list needs, the wider with Raw; and so does a column
+        // hidden there.
         settings.plies_on_click = true;
+        settings.moves_columns.raw_equity = true;
         let moves = engine_need(&settings);
         assert!(moves < need - 100, "{moves}");
         settings.moves_columns.pat = false;

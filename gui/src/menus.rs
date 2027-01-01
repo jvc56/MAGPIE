@@ -20,6 +20,8 @@ pub enum Command {
     Save,
     SaveAs,
     Share,
+    /// The points each player loses for going over time.
+    Overtime,
     Contribute,
     /// Games chosen as files, or a folder of them.
     Analyze,
@@ -48,7 +50,7 @@ const REOPEN_SUMMARY: &str = "reopenSummary:";
 const ANALYZE_GAME: &str = "analyzeGame:";
 
 /// The commands with no data, by the id a native item has.
-const COMMAND_IDS: [(Command, &str); 22] = [
+const COMMAND_IDS: [(Command, &str); 23] = [
     (Command::NewGame, "newGame"),
     (Command::NewGameTab, "newGameTab"),
     (Command::OpenGcg, "openGcg"),
@@ -58,6 +60,7 @@ const COMMAND_IDS: [(Command, &str); 22] = [
     (Command::Save, "save"),
     (Command::SaveAs, "saveAs"),
     (Command::Share, "share"),
+    (Command::Overtime, "overtime"),
     (Command::Contribute, "contribute"),
     (Command::Analyze, "analyze"),
     (Command::AnalyzeTabs, "analyzeTabs"),
@@ -125,6 +128,7 @@ impl AppState {
             Command::Save => self.save_gcg(),
             Command::SaveAs => self.save_gcg_as(),
             Command::Share => show(Dialog::Share),
+            Command::Overtime => show(Dialog::Overtime),
             Command::Contribute => show(Dialog::Contribute),
             Command::Analyze => self.analyze_folder(),
             Command::AnalyzeTabs => self.analyze_open_games(),
@@ -359,6 +363,13 @@ pub fn native_menus(state: &AppState) -> Vec<NativeMenu> {
             has_game,
         ),
         item(Command::Share, trc!("macOS menu bar", "Share…"), None, true),
+        NativeEntry::Separator,
+        item(
+            Command::Overtime,
+            trc!("macOS menu bar", "Overtime penalties…"),
+            None,
+            state.can_set_overtime(),
+        ),
     ]);
     if crate::platform::CONTRIBUTE {
         file.push(NativeEntry::Separator);

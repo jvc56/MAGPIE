@@ -396,6 +396,7 @@ pub fn Board() -> Element {
     // The selected sim play's heat map, when shown: each square's share of
     // the rollouts, for the squares any put a tile on.
     let heat_view = state.settings.read().heat_view();
+    let heat_percents = state.settings.read().heat_percents;
     let heat: Vec<Option<crate::heat_map::Heat>> = state
         .heat_map
         .read()
@@ -704,6 +705,13 @@ pub fn Board() -> Element {
                                         let fill = crate::appearance::heat_ramp(&heat_low, &heat_high, square_heat.level);
                                         crate::appearance::heated_square(&square.class, &fill, plain_premium)
                                     });
+                                // Its percentage, when asked for, in place
+                                // of its label; not over a tile put down.
+                                let heat_percent = heated_colors
+                                    .as_ref()
+                                    .filter(|_| heat_percents && !square.class.contains("tile"))
+                                    .and_then(|_| heat.get(row * dim + col).copied().flatten())
+                                    .map(|square_heat| crate::heat_map::percent_label(square_heat.share));
                                 let heated = if heated_colors.is_some() { " heated" } else { "" };
                                 // The words whose definitions are shown, outlined; the
                                 // square clicked more boldly.
@@ -744,6 +752,8 @@ pub fn Board() -> Element {
                                                 view_box: "0 0 24 24",
                                                 path { d: "M4 12h15M13 6l6 6-6 6" }
                                             }
+                                        } else if let Some(percent) = heat_percent {
+                                            span { class: "letter heat-percent", "aria-hidden": "true", "{percent}" }
                                         } else {
                                             span { class: "letter", "aria-hidden": "true", "{square.letter}" }
                                         }
