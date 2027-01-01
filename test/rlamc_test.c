@@ -2544,10 +2544,11 @@ static void test_rlamc_ended_rollout_values(void) {
 // The positions of the cache checks below, all with an empty bag: a board
 // and the racks on it (the spread check's), a board, racks and scores (the
 // scoreless check's), and a board alone (the seats check's).
-#define RLAMC_TEST_SPREAD_BOARD                                                \
+#define RLAMC_TEST_FAKE_BLANK_BOARD                                            \
   "cgp 9A1PIXY/9S1L3/2ToWNLETS1O3/9U1DA1R/3GERANIAL1U1I/9g2T1C/8WE2OBI/"       \
   "6EMU4ON/6AID3GO1/5HUN4ET1/4ZA1T4ME1/1Q1FAKEY3JOES/FIVE1E5IT1C/"             \
-  "5SPORRAN2A/6ORE2N2D BGIV/DEHILOR"
+  "5SPORRAN2A/6ORE2N2D"
+#define RLAMC_TEST_SPREAD_BOARD RLAMC_TEST_FAKE_BLANK_BOARD " BGIV/DEHILOR"
 #define RLAMC_TEST_SCORELESS_BOARD                                             \
   "cgp 2BE3T6E/1CAMPHOR5UM/2I1OAKEN4NE/2Z4B5IN/2E1C1FLOGS2OD/3RAX1I2EARN1/"    \
   "2VAV1UNAWARE2/3HYING4FEW/8PITOT1I/5J3TOE2E/4GAmIEST3L/5I8D/5L8e/"           \
@@ -2667,6 +2668,10 @@ static void rlamc_test_cache_matches_fresh(const char *extra,
 //     player in the second seat passes first, then moves with the first
 //     position's mover's rack), so that each finish is played by the other
 //     lexicon.
+//   - The tile under an If Only fake blank, in the board's hash (a big build
+//     only): the same letters on the board and the same racks, with the D under
+//     the o and the H under the g, or the other way around. The other player
+//     has an O and a G to swap for them.
 static void test_rlamc_caches_match_fresh(void) {
   const char *spread_board = RLAMC_TEST_SPREAD_BOARD;
   const char *top_two_options =
@@ -2704,6 +2709,14 @@ static void test_rlamc_caches_match_fresh(void) {
       "-rlamchorizon 0 -rlamcmargin 1000 -rlamcfinish true -rlamccache false");
   free(seats_warm);
   free(seats_cgp);
+
+#ifdef MAGPIE_BIG
+  rlamc_test_cache_matches_fresh(
+      "-lex NWL20 -var ifonly",
+      RLAMC_TEST_FAKE_BLANK_BOARD "/DH BILV/??EGIOR 384/389 0", false,
+      RLAMC_TEST_FAKE_BLANK_BOARD "/HD BILV/??EGIOR 384/389 0", false,
+      top_two_options);
+#endif
 }
 
 // One check of the decision cache (see

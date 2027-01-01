@@ -363,6 +363,34 @@ typedef enum {
   // that a small move can't hold the plays of.
   ERROR_STATUS_ENDGAME_RACK_TOO_LARGE,
   ERROR_STATUS_PEG_RACK_SIZE_UNSUPPORTED,
+  // A letter distribution has more letters than a big wordmap can tell apart.
+  ERROR_STATUS_WMP_TOO_MANY_LETTERS,
+  // A big wordmap's words are of other letters than the letter distribution's.
+  ERROR_STATUS_WMP_DIFFERENT_LETTERS,
+  // A big wordmap was made from another word graph than the lexicon's.
+  ERROR_STATUS_WMP_OTHER_LEXICON,
+  // contribute was asked for in a big build, whose results are not known to be
+  // the ones that the server compares them with.
+  ERROR_STATUS_CONTRIBUTE_BIG_BUILD,
+  // A player of a WordSmog game in a big build has neither a wordmap nor a
+  // lexicon of alphagrams to take its words from.
+  ERROR_STATUS_CONFIG_LOAD_WORDSMOG_WITHOUT_WORDS,
+  // If Only's notation in a game of another variant, a swap that the board or
+  // the rack does not allow, entries for a play's blanks that do not fit them,
+  // and a flip in a play that scores too little for one.
+  ERROR_STATUS_MOVE_VALIDATION_IF_ONLY_NOT_ALLOWED,
+  ERROR_STATUS_MOVE_VALIDATION_IF_ONLY_INVALID_SWAP,
+  ERROR_STATUS_MOVE_VALIDATION_IF_ONLY_INVALID_BLANKS,
+  ERROR_STATUS_MOVE_VALIDATION_IF_ONLY_SCORE_TOO_LOW,
+  // The entries for the blanks on an If Only CGP's board do not fit them.
+  ERROR_STATUS_CGP_PARSE_IF_ONLY_BLANKS,
+  // A solver or an inference was asked for in a game of a variant whose words
+  // or moves it does not know, or PAT weights for WordSmog, which a big build
+  // plays without them.
+  ERROR_STATUS_ENDGAME_UNSUPPORTED_VARIANT,
+  ERROR_STATUS_PEG_UNSUPPORTED_VARIANT,
+  ERROR_STATUS_INFERENCE_UNSUPPORTED_VARIANT,
+  ERROR_STATUS_PAT_GEN_UNSUPPORTED_VARIANT,
 } error_code_t;
 
 typedef enum {

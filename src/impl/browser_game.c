@@ -11,6 +11,9 @@
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
+#include "../ent/if_only_board.h"
+#include "../ent/if_only_event.h"
+#include "../ent/if_only_play.h"
 #include "../ent/move.h"
 #include "../ent/player.h"
 #include "../ent/pool_shift.h"
@@ -382,6 +385,11 @@ static void load_review_position(Game *game, const char *cgp, int on_turn,
           board_get_letter(game_get_board(supplied), row, col)) {
         same = false;
       }
+      if (game_is_if_only(game) &&
+          board_get_tile_letter(game_get_board(game), row, col) !=
+              board_get_tile_letter(game_get_board(supplied), row, col)) {
+        same = false;
+      }
     }
   }
   for (int player_idx = 0; same && player_idx < 2; player_idx++) {
@@ -689,6 +697,7 @@ char *browser_game_context_action(
           if (live_phony && action == BROWSER_GAME_LIVE_MOVE && !phony_stays) {
             Move pass;
             move_set_as_pass(&pass);
+            if_only_keep_swap(validated_moves_get_if_only(moves), &pass);
             play_move(&pass, live_game, NULL);
           } else {
             play_move(validated_moves_get_move(moves, 0), live_game, NULL);

@@ -199,7 +199,7 @@ bool is_word_valid(const FormedWord *w, const KWG *kwg,
   if (w->word_length < 2) {
     return false;
   }
-  if (variant == GAME_VARIANT_WORDSMOG) {
+  if (game_variant_is_wordsmog(variant)) {
     return is_word_valid_alpha(w, kwg);
   }
   if (variant == GAME_VARIANT_WOADWAGE) {
@@ -214,3 +214,9 @@ void formed_words_populate_validities(const KWG *kwg, FormedWords *ws,
     ws->words[i].valid = is_word_valid(&ws->words[i], kwg, variant);
   }
 }
+
+#ifdef MAGPIE_BIG
+void formed_words_set_word_valid(FormedWords *fw, int word_index, bool valid) {
+  fw->words[word_index].valid = valid;
+}
+#endif

@@ -6726,6 +6726,13 @@ void endgame_solve(EndgameCtx **ctx, const EndgameArgs *endgame_args,
                              SMALL_MOVE_MAX_TILES));
     return;
   }
+  if (!endgame_supports_variant(endgame_args->game)) {
+    error_stack_push(
+        error_stack, ERROR_STATUS_ENDGAME_UNSUPPORTED_VARIANT,
+        string_duplicate("this build of MAGPIE cannot solve wordsmog or "
+                         "If Only endgames"));
+    return;
+  }
 
   if (*ctx == NULL) {
     *ctx = endgame_ctx_create();

@@ -30,6 +30,7 @@
 #include "../ent/game.h"
 #include "../ent/game_history.h"
 #include "../ent/heat_map.h"
+#include "../ent/if_only_play.h"
 #include "../ent/inference_results.h"
 #include "../ent/inference_summary.h"
 #include "../ent/klv.h"
@@ -52,6 +53,7 @@
 #include "../ent/win_pct.h"
 #include "../ent/wmp.h"
 #include "../ent/words.h"
+#include "../str/if_only_string.h"
 #include "../str/letter_distribution_string.h"
 #include "../str/move_string.h"
 #include "../str/peg_string.h"
@@ -574,13 +576,13 @@ static void write_move_value_parts(StringBuilder *sb, MoveValuer *valuer,
                                    bool *first) {
   Rack leave;
   rack_copy(&leave, rack);
+  if_only_swap_on_known_rack(move_get_if_only(move), &leave);
   const int length = move_get_tiles_length(move);
   for (int tile_idx = 0; tile_idx < length; tile_idx++) {
-    const MachineLetter ml = move_get_tile(move, tile_idx);
-    if (ml == PLAYED_THROUGH_MARKER) {
+    if (move_get_tile(move, tile_idx) == PLAYED_THROUGH_MARKER) {
       continue;
     }
-    const MachineLetter taken = get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml;
+    const MachineLetter taken = move_get_rack_tile(move, tile_idx);
     if (rack_get_letter(&leave, taken) == 0) {
       // Not a move from this rack: it has no parts to show.
       return;
@@ -2183,6 +2185,14 @@ static void write_typed_move(StringBuilder *reply, const Config *config,
               word, ld,
               formed_words_get_word_letter(words, word_idx, letter_idx));
         }
+        json_write_quoted(reply, string_builder_peek(word));
+      }
+      if (move_is_short_flip(move)) {
+        if (any) {
+          string_builder_add_char(reply, ',');
+        }
+        string_builder_clear(word);
+        string_builder_add_if_only_short_flip(word);
         json_write_quoted(reply, string_builder_peek(word));
       }
       string_builder_destroy(word);
@@ -3909,9 +3919,9 @@ static char *wordmap_build_run(const WordmapBuild *build) {
   }
   WMP *wmp = NULL;
   if (loaded && error_stack_is_empty(errors) && !message) {
-    wmp = make_wmp_from_kwg_with_progress(kwg, ld, build->threads,
-                                          build->progress);
-    if (!wmp) {
+    wmp = make_wmp_from_kwg_or_error(kwg, ld, build->threads, build->progress,
+                                     errors);
+    if (!wmp && error_stack_is_empty(errors)) {
       message = string_duplicate("The word map build was cancelled.");
     }
   }

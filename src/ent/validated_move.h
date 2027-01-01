@@ -27,14 +27,19 @@ bool validated_moves_get_rack_tiles(const Game *game, int player_index,
                                     const char *move_string,
                                     Rack *tiles_played_rack);
 // The number of tiles of an exchange that a game record gives by its count
-// alone, as the move string "ex 5" (see move_set_as_unknown_exchange), or 0
-// for any other move string.
+// alone, as the move string "ex 5" (see move_set_as_unknown_exchange), also
+// after an If Only swap, or 0 for any other move string.
 int validated_moves_get_unknown_exchange_count(const char *move_string);
 // The validated move of an exchange of num_tiles_exchanged tiles, none of
 // them known: from 1 to RACK_SIZE tiles, from a bag that allows an exchange.
 // Pushes an error otherwise, and the caller still owns what it returns.
 ValidatedMoves *validated_moves_create_unknown_exchange(
     const Game *game, int num_tiles_exchanged, ErrorStack *error_stack);
+// The same after the If Only swap that move_string, player_index's, starts
+// with.
+ValidatedMoves *validated_moves_create_unknown_exchange_after_swap(
+    const Game *game, int player_index, const char *move_string,
+    int num_tiles_exchanged, ErrorStack *error_stack);
 ValidatedMoves *validated_moves_duplicate(const ValidatedMoves *vms_orig);
 void validated_moves_destroy(ValidatedMoves *vms);
 

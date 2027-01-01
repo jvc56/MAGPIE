@@ -14,6 +14,7 @@
 #include "../ent/cross_set_cache.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
+#include "../ent/if_only_play.h"
 #include "../ent/inference_results.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
@@ -674,12 +675,10 @@ static void sim_reveal_played_tiles(const Move *move, Rack *known_rack) {
   rack_set_dist_size_and_reset(&played, rack_get_dist_size(known_rack));
   const int tiles_length = move_get_tiles_length(move);
   for (int tile_idx = 0; tile_idx < tiles_length; tile_idx++) {
-    const MachineLetter tile = move_get_tile(move, tile_idx);
-    if (tile == PLAYED_THROUGH_MARKER) {
+    if (move_get_tile(move, tile_idx) == PLAYED_THROUGH_MARKER) {
       continue;
     }
-    rack_add_letter(&played,
-                    get_is_blanked(tile) ? BLANK_MACHINE_LETTER : tile);
+    rack_add_letter(&played, move_get_rack_tile(move, tile_idx));
   }
   rack_union(known_rack, &played);
 }
@@ -757,7 +756,8 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
   // A play challenged off is rolled out as a pass that shows its tiles to
   // the opponent: they join the player's known rack from phonies, which the
   // rollout's searches deal that player (see rlamc_rollout), until the
-  // rollout is undone. The game's backups restore scores, not known racks.
+  // rollout is undone. The game's backups restore scores, not known racks, but
+  // in If Only games, where playing the pass adds the tile of a swap to them.
   const bool challenged_off = simmed_play_get_challenged_off(simmed_play);
   Move challenged_pass;
   Rack known_before;
@@ -768,6 +768,7 @@ static double sim_rollout(const Simmer *simmer, SimmerWorker *simmer_worker,
         game_get_player(game, simmer->initial_player));
     rack_copy(&known_before, known_rack);
     move_set_as_pass(&challenged_pass);
+    if_only_keep_swap(move_get_if_only(candidate), &challenged_pass);
     candidate = &challenged_pass;
   }
 

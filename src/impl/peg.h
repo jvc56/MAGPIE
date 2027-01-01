@@ -2,8 +2,10 @@
 #define PEG_H
 
 #include "../compat/ctime.h"
+#include "../def/game_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../def/peg_defs.h"
+#include "../def/wordsmog_defs.h"
 #include "../ent/game.h"
 #include "../ent/move.h"
 #include "../ent/thread_control.h"
@@ -885,9 +887,18 @@ bool peg_move_empties_bag(const Move *move, int bag_size);
 // full whatever they hold at the start.
 bool peg_supports_rack_size(void);
 
+// Whether the solver knows the words and moves of the game's variant. It
+// searches a word graph, which a big build's WordSmog games don't take their
+// words from, and knows no If Only flips or swaps, which a small move has no
+// room for.
+static inline bool peg_supports_variant(const Game *game) {
+  return !game_is_if_only(game) &&
+         (!WORDSMOG_USES_WMP ||
+          !game_variant_is_wordsmog(game_get_variant(game)));
+}
 // Solve PEG analysis for args->game. Fills *out. Caller owns out->top_cands
 // and out->per_scenario; free via peg_result_destroy. Pushes onto error_stack
-// on failure (game out of PEG range, alloc fail, etc.).
+// on failure (game out of PEG range, alloc fail, unsupported variant, etc.).
 void peg_solve(const PegArgs *args, PegResult *out, ErrorStack *error_stack);
 
 // Free PegResult dynamically-allocated members. Idempotent.

@@ -33,6 +33,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Left out of a big build: see big_left_out_tests.c.
+#ifndef MAGPIE_BIG
+
 void test_wmp_move_gen_inactive(void) {
   WMPMoveGen wmg;
   // Only wmp is checked by wmp_move_gen_is_active
@@ -1248,3 +1251,5 @@ void test_wmp_move_gen(void) {
   test_wmp_bounded_record_modes();
   test_wmp_cutoff_modes_are_complete();
 }
+
+#endif // MAGPIE_BIG

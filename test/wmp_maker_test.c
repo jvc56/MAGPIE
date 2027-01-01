@@ -21,6 +21,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+// Left out of a big build: see big_left_out_tests.c.
+#ifndef MAGPIE_BIG
+
 void test_make_wmp_from_kwg(void) {
   Config *config = config_create_or_die("set -lex CSW21");
   const LetterDistribution *ld = config_get_ld(config);
@@ -267,3 +270,5 @@ void test_wmp_maker(void) {
   test_make_wmp_from_dawg_only_kwg();
   test_make_wmp_from_words();
 }
+
+#endif // MAGPIE_BIG

@@ -15,6 +15,10 @@
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
+#include "../ent/if_only_event.h"
+#include "../ent/if_only_move.h"
+#include "../ent/if_only_notation.h"
+#include "../ent/if_only_play.h"
 #include "../ent/klv.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
@@ -48,13 +52,10 @@ typedef struct PlayEventsData {
 } PlayEventsData;
 
 Equity get_leave_value_for_move(const KLV *klv, const Move *move, Rack *rack) {
+  if_only_swap_on_rack(move_get_if_only(move), rack);
   for (int i = 0; i < move_get_tiles_length(move); i++) {
     if (move_get_tile(move, i) != PLAYED_THROUGH_MARKER) {
-      if (get_is_blanked(move_get_tile(move, i))) {
-        rack_take_letter(rack, BLANK_MACHINE_LETTER);
-      } else {
-        rack_take_letter(rack, move_get_tile(move, i));
-      }
+      move_take_tile_from_rack(move, i, rack);
     }
   }
   return klv_get_leave_value(klv, rack);
@@ -94,16 +95,13 @@ Equity get_leftover_value_for_move(const Game *game, int player_index,
 void get_leave_for_move(const Move *move, const Game *game, Rack *leave) {
   rack_copy(leave, player_get_rack(game_get_player(
                        game, game_get_player_on_turn_index(game))));
+  if_only_swap_on_rack(move_get_if_only(move), leave);
   int tiles_length = move_get_tiles_length(move);
   for (int idx = 0; idx < tiles_length; idx++) {
-    MachineLetter letter = move_get_tile(move, idx);
-    if (letter == PLAYED_THROUGH_MARKER) {
+    if (move_get_tile(move, idx) == PLAYED_THROUGH_MARKER) {
       continue;
     }
-    if (get_is_blanked(letter)) {
-      letter = BLANK_MACHINE_LETTER;
-    }
-    rack_take_letter(leave, letter);
+    rack_take_letter(leave, move_get_rack_tile(move, idx));
   }
 }
 
@@ -130,6 +128,7 @@ void play_move_on_board(const Move *move, const Game *game) {
       continue;
     }
     board_set_letter(board, row_start, col_start + idx, letter);
+    letter = move_unflip_tile(move, idx, letter);
     if (get_is_blanked(letter)) {
       letter = BLANK_MACHINE_LETTER;
     }
@@ -137,6 +136,7 @@ void play_move_on_board(const Move *move, const Game *game) {
                          game, game_get_player_on_turn_index(game))),
                      letter);
   }
+  if_only_place_flip(move_get_if_only(move), board, row_start, col_start);
 
   board_increment_tiles_played(board, move_get_tiles_played(move));
 
@@ -601,8 +601,11 @@ void draw_starting_racks(const Game *game) {
   draw_to_full_rack(game, 1);
 }
 
+// Does not record a fake blank, so a game that has any is played otherwise: its
+// rollouts copy the board (see game_backup) and the solvers refuse it.
 static void play_move_on_board_tracked(const Move *move, const Game *game,
                                        MoveUndo *undo) {
+  assert(!game_is_if_only(game));
   Board *board = game_get_board(game);
   int row_start = move_get_row_start(move);
   int col_start = move_get_col_start(move);
@@ -624,19 +627,17 @@ static void play_move_on_board_tracked(const Move *move, const Game *game,
 
   uint32_t tiles_placed_mask = 0;
   for (int idx = 0; idx < tiles_length; idx++) {
-    MachineLetter letter = move_get_tile(move, idx);
+    const MachineLetter letter = move_get_tile(move, idx);
     if (letter == PLAYED_THROUGH_MARKER) {
       continue;
     }
     tiles_placed_mask |= UINT32_C(1) << idx;
+    const MachineLetter rack_tile = move_get_rack_tile(move, idx);
     board_set_letter_tracked(board, row_start, col_start + idx, letter,
                              cross_indices, undo);
-    if (get_is_blanked(letter)) {
-      letter = BLANK_MACHINE_LETTER;
-    }
     rack_take_letter(player_get_rack(game_get_player(
                          game, game_get_player_on_turn_index(game))),
-                     letter);
+                     rack_tile);
   }
 
   undo->tiles_placed_mask = tiles_placed_mask;
@@ -675,6 +676,9 @@ static void play_move_internal(const Move *move, Game *game, Rack *leave,
   int player_on_turn_index = game_get_player_on_turn_index(game);
   Player *player_on_turn = game_get_player(game, player_on_turn_index);
   const Rack *player_on_turn_rack = player_get_rack(player_on_turn);
+  if_only_play_swap(move_get_if_only(move), game, player_on_turn_index,
+                    update_cross_sets);
+  if_only_play_on_known_rack(move, game, player_on_turn_index);
   if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
     // Cross-sets are scratch state used only by subsequent move generation.
     // Callers that play a terminal move whose board state is immediately
@@ -736,6 +740,8 @@ void play_move_without_drawing_tiles(const Move *move, Game *game) {
   int player_on_turn_index = game_get_player_on_turn_index(game);
   Player *player_on_turn = game_get_player(game, player_on_turn_index);
   const Rack *player_on_turn_rack = player_get_rack(player_on_turn);
+  if_only_play_swap(move_get_if_only(move), game, player_on_turn_index,
+                    /*update_cross_sets=*/true);
   if (move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE) {
     play_move_on_board(move, game);
     update_cross_set_for_move(move, game);
@@ -1326,6 +1332,8 @@ void set_after_game_event_racks(const GameHistory *game_history,
             rack_get_total_letters(before_rack) <=
         RACK_SIZE) {
       rack_copy(after_event_player_off_turn_rack, before_rack);
+      if_only_swap_on_rack(game_event_get_if_only(current_game_event),
+                           after_event_player_off_turn_rack);
       rack_subtract_using_floor_zero(after_event_player_off_turn_rack, &played);
       copy_bag_to_rack(bag, after_event_player_off_turn_rack,
                        after_event_player_on_turn_rack);
@@ -1419,6 +1427,34 @@ static void limit_known_rack_to_recorded_rack(const GameEvent *game_event,
   }
 }
 
+// Adds to rack_to_draw the tile that the event's If Only swap gives, if the
+// rack lacks it and has unknown tiles or isn't in the record at all. Returns
+// the number of tiles that stay unknown.
+static int add_swap_tile_to_event_rack(const GameEvent *game_event,
+                                       const Game *game, Rack *rack_to_draw) {
+  const int num_unknown_tiles =
+      game_event_get_num_unknown_rack_tiles(game_event);
+  // A swap that doesn't validate gives nothing here, and its validation says
+  // why.
+  ErrorStack *error_stack = error_stack_create();
+  IfOnlyMove swap;
+  const char *rest = NULL;
+  Game *game_after_swap = if_only_create_game_after_swap(
+      game, game_event_get_player_index(game_event),
+      game_event_get_cgp_move_string(game_event), /*needs_rack=*/false, &swap,
+      &rest, error_stack);
+  error_stack_destroy(error_stack);
+  if (game_after_swap == NULL ||
+      rack_get_letter(rack_to_draw, swap.swap_given_tile) > 0 ||
+      (num_unknown_tiles == 0 && !rack_is_empty(rack_to_draw))) {
+    game_destroy(game_after_swap);
+    return num_unknown_tiles;
+  }
+  game_destroy(game_after_swap);
+  rack_add_letter(rack_to_draw, swap.swap_given_tile);
+  return num_unknown_tiles == 0 ? 0 : num_unknown_tiles - 1;
+}
+
 // Sets rack_to_draw to the rack that the event's player draws to replay it:
 // the recorded rack's known tiles and, for a rack with tiles the record
 // doesn't know, those of the tiles the move takes that the known ones lack,
@@ -1431,7 +1467,14 @@ static int get_event_rack_to_draw(const GameEvent *game_event, const Game *game,
   rack_copy(rack_to_draw, game_event_get_const_rack(game_event));
   const int num_unknown_tiles =
       game_event_get_num_unknown_rack_tiles(game_event);
-  const game_event_t game_event_type = game_event_get_type(game_event);
+  game_event_t game_event_type = game_event_get_type(game_event);
+  if (game_event_is_swap_and_pass(game_event)) {
+    // The swap gives a tile of the rack, as an exchange does.
+    game_event_type = GAME_EVENT_EXCHANGE;
+  }
+  if (game_event_is_swap_and_unknown_exchange(game_event)) {
+    return add_swap_tile_to_event_rack(game_event, game, rack_to_draw);
+  }
   if (num_unknown_tiles == 0 ||
       (game_event_type != GAME_EVENT_TILE_PLACEMENT_MOVE &&
        game_event_type != GAME_EVENT_EXCHANGE)) {
@@ -1455,9 +1498,11 @@ static int get_event_rack_to_draw(const GameEvent *game_event, const Game *game,
           game_event_type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
         continue;
       }
+      const MachineLetter rack_ml = move_unflip_tile(move, tile_idx, ml);
       rack_add_letter(&tiles_taken,
-                      get_is_blanked(ml) ? BLANK_MACHINE_LETTER : ml);
+                      get_is_blanked(rack_ml) ? BLANK_MACHINE_LETTER : rack_ml);
     }
+    if_only_tiles_before_swap(move_get_if_only(move), &tiles_taken);
   } else {
     // A move that doesn't validate takes nothing here, and its validation
     // says why.
@@ -1584,8 +1629,12 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
               ? validated_moves_get_unknown_exchange_count(cgp_move_string)
               : 0;
       if (unknown_exchange_count > 0) {
-        vms = validated_moves_create_unknown_exchange(
-            game, unknown_exchange_count, error_stack);
+        vms = if_only_starts_with_swap(cgp_move_string)
+                  ? validated_moves_create_unknown_exchange_after_swap(
+                        game, game_event_player_index, cgp_move_string,
+                        unknown_exchange_count, error_stack)
+                  : validated_moves_create_unknown_exchange(
+                        game, unknown_exchange_count, error_stack);
         // A rack whose unknown tiles are counted holds all its tiles.
         const int num_rack_tiles =
             rack_get_total_letters(game_event_get_const_rack(game_event)) +
@@ -1642,6 +1691,8 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
           &play_events_data
                ->known_letters_from_phonies_racks[game_event_player_index];
       limit_known_rack_to_recorded_rack(game_event, known_rack_from_phonies);
+      if_only_swap_on_known_rack(game_event_get_if_only(game_event),
+                                 known_rack_from_phonies);
 
       if (game_event_type == GAME_EVENT_TILE_PLACEMENT_MOVE) {
         Rack *previously_played_letters =
@@ -1705,6 +1756,8 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
           RACK_SIZE * 2) {
         rack_copy(known_rack_from_phonies,
                   game_event_get_const_rack(previous_game_event));
+        if_only_swap_on_known_rack(game_event_get_if_only(previous_game_event),
+                                   known_rack_from_phonies);
       } else {
         rack_union(known_rack_from_phonies, previously_played_letters);
       }
@@ -1712,6 +1765,8 @@ void play_game_history_turn(const GameHistory *game_history, Game *game,
     // This event is guaranteed to immediately succeed
     // a tile placement move.
     return_phony_letters(game);
+    if_only_play_swap(game_event_get_if_only(previous_game_event), game,
+                      game_event_player_index, /*update_cross_sets=*/true);
     // The last scoreless turn ends the game, but a record in which the
     // players went on is kept, as what happened.
     if (next_game_event && game_event_is_move_type(next_game_event)) {

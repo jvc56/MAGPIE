@@ -1554,6 +1554,47 @@ static void test_engine_choose_and_challenge(MagpieEngine *engine) {
   free(finished);
 }
 
+#ifdef MAGPIE_BIG
+// A play announced or typed in an If Only game, with a swap before it and a
+// tile upside down in it, is one move in either request.
+static void test_engine_if_only(MagpieEngine *engine) {
+  static const char *const game =
+      ",\"lexicon\":\"CSW21\",\"eventIndex\":1,\"rack\":\"ABCDEFI\",\"gcg\":"
+      "\"#lexicon CSW21\\n#game-type ifonly\\n#player1 a A\\n#player2 b B\\n"
+      ">a: AENQRST 8D RETAiNS/Q +64 64\\n\"";
+  static const struct {
+    const char *move;
+    const char *is_phony;
+    const char *phonies;
+  } moves[] = {
+      {"@h8 e6 FEEDBACk/Q", "\"phony\":false", "\"phonies\":[]"},
+      {"@h8 e6 FEEDCABk/Q", "\"phony\":true", "\"phonies\":[\"FEEDCABK\"]"},
+      {"j4 FAcES/B", "\"phony\":true",
+       "\"phonies\":[\"a tile upside down in a play under 50\"]"},
+      {"@h8 j4 FAcDS/Q", "\"phony\":true",
+       "\"phonies\":[\"FACDS\",\"a tile upside down in a play under 50\"]"},
+  };
+  for (size_t idx = 0; idx < sizeof(moves) / sizeof(moves[0]); idx++) {
+    char *challenge = get_formatted_string(
+        "{\"id\":72,\"type\":\"analyze\",\"kind\":\"challenge\",\"seconds\":1,"
+        "\"move\":\"%s\"%s}",
+        moves[idx].move, game);
+    char *finished = run_to_finished(engine, challenge, 72);
+    free(challenge);
+    if (!has_substring(finished, moves[idx].is_phony) ||
+        has_substring(finished, "\"error\"")) {
+      log_fatal("%s is misjudged: %s", moves[idx].move, finished);
+    }
+    free(finished);
+    char *typed = get_formatted_string(
+        "{\"id\":73,\"type\":\"generate\",\"count\":5,\"move\":\"%s\"%s}",
+        moves[idx].move, game);
+    assert_reply_has(engine, typed, moves[idx].phonies);
+    free(typed);
+  }
+}
+#endif
+
 // How many times needle occurs in haystack, not overlapping.
 static int count_substring(const char *haystack, const char *needle) {
   int count = 0;
@@ -2340,6 +2381,9 @@ void test_engine_dispatch(void) {
     test_engine_peg_lists_solved_results(engine);
     test_engine_infer(engine);
     test_engine_choose_and_challenge(engine);
+#ifdef MAGPIE_BIG
+    test_engine_if_only(engine);
+#endif
     test_engine_unknown_tiles(engine);
     test_engine_played(engine);
     test_engine_xs(engine);

@@ -1,0 +1,1807 @@
+# Test cases for the If Only variants, worked out from the rules and the
+# notation alone, without reading an implementation.
+#
+# Format. A line that starts with # is a comment. "case NAME" to "end" is one
+# case; its lines, in order:
+#   rule TEXT          the rule the case tests
+#   variant NAME       ifonly, lonify or classic
+#   bingo_bonus N      only when it is not 50
+#   phonies allowed    only when moves are validated as for committing a move;
+#                      otherwise a phony is an error
+#   cgp CGP            the start; player 1 is on turn
+#   load ok            the CGP loads, and
+#   writes CGP           writing the position gives this
+#   load error KIND    the CGP is refused
+#   move MOVE          the player on turn makes this move, which is accepted
+#     score N            the move's score
+#     leave TILES        the player's rack after the move, before drawing; for an
+#                        exchange, the tiles kept; - for none
+#     phony yes|no       only when phonies are allowed
+#     after CGP          the position when nobody draws, player 1 first,
+#                        without what the end of the game adds
+#     board BOARD        for an exchange, which draws at random, only the
+#     scoreless N          board (with its tail) and the scoreless turns
+#     turn N             the player on turn next
+#   challenge          the last move is challenged off, with after and turn
+#   final A/B          the game is over with these scores, everything added
+#   error MOVE         the move is refused, and nothing changes: a swap in
+#     kind KIND          front of it is not made either
+# Undoing any accepted move, swap included, must give back the CGP before it.
+# Kinds are names for this file, not error codes. Where a move is wrong in one
+# way only, the kind says which.
+#
+# Racks in a CGP are in the order MAGPIE writes them, with ? last. The words are
+# CSW21; for lonify use CSW21_alpha with -wmp false.
+
+# ======================================================================
+# 1. Flips and the 50 point minimum
+# ======================================================================
+
+case flip-bingo-opening
+  rule a placement may play one rack tile upside down if it scores at least 50, bingo bonus included; the fake blank scores 0; without the bonus this is 14
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENQRST/BCDGHLO 0/0 0
+  move 8D RETAiNS/Q
+    # RETAiNS: R2+E1+T1+A1+i0+N1+S1 x2=14, bonus 50
+    score 64
+    leave -
+    after 15/15/15/15/15/15/15/3RETAiNS5/15/15/15/15/15/15/15/Q /BCDGHLO 64/0 0
+    turn 2
+end
+
+case flip-bonus-counts-bb36
+  rule a placement may play one rack tile upside down if it scores at least 50, bingo bonus included; the fake blank scores 0 (14 + bonus 36 = 50)
+  variant ifonly
+  bingo_bonus 36
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENQRST/BCDGHLO 0/0 0
+  move 8D RETAiNS/Q
+    # RETAiNS: R2+E1+T1+A1+i0+N1+S1 x2=14, bonus 36
+    score 50
+    leave -
+    after 15/15/15/15/15/15/15/3RETAiNS5/15/15/15/15/15/15/15/Q /BCDGHLO 50/0 0
+    turn 2
+end
+
+case flip-bonus-counts-bb35
+  rule a placement may play one rack tile upside down if it scores at least 50, bingo bonus included; the fake blank scores 0 (14 + bonus 35 = 49)
+  variant ifonly
+  bingo_bonus 35
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENQRST/BCDGHLO 0/0 0
+  error 8D RETAiNS/Q
+    kind FLIP_UNDER_50
+end
+
+case flip-bonus-counts-bb37
+  rule a placement may play one rack tile upside down if it scores at least 50, bingo bonus included; the fake blank scores 0 (14 + bonus 37 = 51)
+  variant ifonly
+  bingo_bonus 37
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENQRST/BCDGHLO 0/0 0
+  move 8D RETAiNS/Q
+    # RETAiNS: R2+E1+T1+A1+i0+N1+S1 x2=14, bonus 37
+    score 51
+    leave -
+    after 15/15/15/15/15/15/15/3RETAiNS5/15/15/15/15/15/15/15/Q /BCDGHLO 51/0 0
+    turn 2
+end
+
+case flip-51
+  rule a placement may play one rack tile upside down if it scores at least 50, bingo bonus included; the fake blank scores 0 (six tiles, no bonus)
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3READING5/15/15/15/15/15/15/15 ADQRTUZ/GHILOOU 0/0 0
+  move 7H QUArTZ/D
+    # QUArTZ: Q10+U2+A1+r0+T1+Z20=34, QI: Q10+I1=11, UN: U2+N1=3, AG: A1+G2=3
+    score 51
+    leave R
+    after 15/15/15/15/15/15/7QUArTZ2/3READING5/15/15/15/15/15/15/15/D R/GHILOOU 51/0 0
+    turn 2
+end
+
+case flip-50
+  rule a placement may play one rack tile upside down if it scores at least 50, bingo bonus included; the fake blank scores 0; exactly 50 is enough
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3READING5/15/15/15/15/15/15/15 ADQRTUZ/GHILOOU 0/0 0
+  move 7H QUaRTZ/D
+    # QUaRTZ: Q10+U2+a0+R1+T1+Z20=34, QI: Q10+I1=11, UN: U2+N1=3, aG: a0+G2=2
+    score 50
+    leave A
+    after 15/15/15/15/15/15/7QUaRTZ2/3READING5/15/15/15/15/15/15/15/D A/GHILOOU 50/0 0
+    turn 2
+end
+
+case flip-48
+  rule a placement may play one rack tile upside down if it scores at least 50, bingo bonus included; the fake blank scores 0 (48)
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3READING5/15/15/15/15/15/15/15 ADQRTUZ/GHILOOU 0/0 0
+  error 7H QuARTZ/D
+    kind FLIP_UNDER_50
+end
+
+case flip-49
+  rule a placement may play one rack tile upside down if it scores at least 50, bingo bonus included; the fake blank scores 0 (49; the fake a counts 0 in AS too)
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ADQRTUZ/GHILOOU 0/0 0
+  error 7H QUaRTZ/D
+    kind FLIP_UNDER_50
+end
+
+case flip-50-other-letter
+  rule a placement may play one rack tile upside down if it scores at least 50, bingo bonus included; the fake blank scores 0; the same word at the same place as flip-49, another letter shown
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ADQRTUZ/GHILOOU 0/0 0
+  move 7H QUArTZ/D
+    # QUArTZ: Q10+U2+A1+r0+T1+Z20=34, QI: Q10+I1=11, UN: U2+N1=3, AS: A1+S1=2
+    score 50
+    leave R
+    after 15/15/15/15/15/15/7QUArTZ2/3RETAINS5/15/15/15/15/15/15/15/D R/GHILOOU 50/0 0
+    turn 2
+end
+
+case no-flip-same-word
+  rule a move without a flip is a normal move
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ADQRTUZ/GHILOOU 0/0 0
+  move 7H QUARTZ
+    # QUARTZ: Q10+U2+A1+R1+T1+Z20=35, QI: Q10+I1=11, UN: U2+N1=3, AS: A1+S1=2
+    score 51
+    leave D
+    after 15/15/15/15/15/15/7QUARTZ2/3RETAINS5/15/15/15/15/15/15/15 D/GHILOOU 51/0 0
+    turn 2
+end
+
+case real-blank-has-no-minimum
+  rule the 50 point minimum is for a flip, not for a real blank
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 AQRTUZ?/GHILOOU 0/0 0
+  move 7H QUaRTZ/?
+    # QUaRTZ: Q10+U2+a0+R1+T1+Z20=34, QI: Q10+I1=11, UN: U2+N1=3, aS: a0+S1=1
+    score 49
+    leave A
+    after 15/15/15/15/15/15/7QUaRTZ2/3RETAINS5/15/15/15/15/15/15/15 A/GHILOOU 49/0 0
+    turn 2
+end
+
+case flip-own-letter
+  rule any nonblank tile can be flipped, also to show its own letter; it scores 0 (RETAINS face up is 66)
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEINRST/BCDGHLO 0/0 0
+  move 8D RETAiNS/I
+    # RETAiNS: R2+E1+T1+A1+i0+N1+S1 x2=14, bonus 50
+    score 64
+    leave -
+    after 15/15/15/15/15/15/15/3RETAiNS5/15/15/15/15/15/15/15/I /BCDGHLO 64/0 0
+    turn 2
+end
+
+case flip-letter-also-played-face-up
+  rule with two Ns on the rack one may be flipped and one played
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENNRST/BCDGHLO 0/0 0
+  move 8D RETAiNS/N
+    # RETAiNS: R2+E1+T1+A1+i0+N1+S1 x2=14, bonus 50
+    score 64
+    leave -
+    after 15/15/15/15/15/15/15/3RETAiNS5/15/15/15/15/15/15/15/N /BCDGHLO 64/0 0
+    turn 2
+end
+
+case flip-tile-needed-twice
+  rule the only N is needed for the N and for the flip
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENQRST/BCDGHLO 0/0 0
+  error 8D RETAiNS/N
+    kind TILES_NOT_IN_RACK
+end
+
+case flip-tile-not-on-rack
+  rule the flipped tile comes from the rack
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENQRST/BCDGHLO 0/0 0
+  error 8D RETAiNS/X
+    kind TILES_NOT_IN_RACK
+end
+
+case short-flip-as-phony
+  rule a flip under 50 is allowed when phonies are, and counts as a phony though FACES is a word
+  variant ifonly
+  phonies allowed
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  move J4 FAcEs/B
+    # FAcEs: F4+A1+c0+E1+s0=6
+    score 6
+    leave CDS
+    phony yes
+    after 15/15/15/9F5/9A5/9c5/9E5/3RETAINs5/15/15/15/15/15/15/15/BQ CDS/GHILOOU 6/64 0
+    turn 2
+end
+
+# ======================================================================
+# 2. Flips with real blanks, and the suffix
+# ======================================================================
+
+case real-blank-then-flip
+  rule one suffix entry per blank placed, in order: ? for a real blank, the tile for a fake one
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEIJNT?/BCDGHLO 0/0 0
+  move 8D zEATINs/?J
+    # zEATINs: z0+E1+A1+T1+I1+N1+s0 x2=10, bonus 50
+    score 60
+    leave -
+    after 15/15/15/15/15/15/15/3zEATINs5/15/15/15/15/15/15/15/?J /BCDGHLO 60/0 0
+    turn 2
+end
+
+case flip-then-real-blank
+  rule one suffix entry per blank placed, in order: ? for a real blank, the tile for a fake one; the same letters as real-blank-then-flip but the J is the z
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEIJNT?/BCDGHLO 0/0 0
+  move 8D zEATINs/J?
+    # zEATINs: z0+E1+A1+T1+I1+N1+s0 x2=10, bonus 50
+    score 60
+    leave -
+    after 15/15/15/15/15/15/15/3zEATINs5/15/15/15/15/15/15/15/J? /BCDGHLO 60/0 0
+    turn 2
+end
+
+case two-real-blanks-flip-last
+  rule one suffix entry per blank placed, in order: ? for a real blank, the tile for a fake one
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEIJN??/BCDGHLO 0/0 0
+  move 8D zEAtINs/??J
+    # zEAtINs: z0+E1+A1+t0+I1+N1+s0 x2=8, bonus 50
+    score 58
+    leave -
+    after 15/15/15/15/15/15/15/3zEAtINs5/15/15/15/15/15/15/15/??J /BCDGHLO 58/0 0
+    turn 2
+end
+
+case two-real-blanks-flip-middle
+  rule one suffix entry per blank placed, in order: ? for a real blank, the tile for a fake one
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEIJN??/BCDGHLO 0/0 0
+  move 8D zEAtINs/?J?
+    # zEAtINs: z0+E1+A1+t0+I1+N1+s0 x2=8, bonus 50
+    score 58
+    leave -
+    after 15/15/15/15/15/15/15/3zEAtINs5/15/15/15/15/15/15/15/?J? /BCDGHLO 58/0 0
+    turn 2
+end
+
+case two-real-blanks-flip-first
+  rule one suffix entry per blank placed, in order: ? for a real blank, the tile for a fake one
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEIJN??/BCDGHLO 0/0 0
+  move 8D zEAtINs/J??
+    # zEAtINs: z0+E1+A1+t0+I1+N1+s0 x2=8, bonus 50
+    score 58
+    leave -
+    after 15/15/15/15/15/15/15/3zEAtINs5/15/15/15/15/15/15/15/J?? /BCDGHLO 58/0 0
+    turn 2
+end
+
+case two-real-blanks-no-flip
+  rule one suffix entry per blank placed, in order: ? for a real blank, the tile for a fake one
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEINS??/BCDGHLO 0/0 0
+  move 8D zEAtINS/??
+    # zEAtINS: z0+E1+A1+t0+I1+N1+S1 x2=10, bonus 50
+    score 60
+    leave -
+    after 15/15/15/15/15/15/15/3zEAtINS5/15/15/15/15/15/15/15 /BCDGHLO 60/0 0
+    turn 2
+end
+
+case flip-and-blank-50
+  rule a real blank and a flip in one play: 50 without the bonus
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3READING5/15/15/15/15/15/15/15 ADQTUZ?/GHILOOU 0/0 0
+  move 7H QUArtZ/?D
+    # QUArtZ: Q10+U2+A1+r0+t0+Z20=33, QI: Q10+I1=11, UN: U2+N1=3, AG: A1+G2=3
+    score 50
+    leave T
+    after 15/15/15/15/15/15/7QUArtZ2/3READING5/15/15/15/15/15/15/15/?D T/GHILOOU 50/0 0
+    turn 2
+end
+
+case flip-and-blank-49
+  rule a placement may play one rack tile upside down if it scores at least 50, bingo bonus included; the fake blank scores 0 (49)
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ADQTUZ?/GHILOOU 0/0 0
+  error 7H QUArtZ/?D
+    kind FLIP_UNDER_50
+end
+
+case two-real-blanks-49
+  rule two real blanks and no flip: no minimum
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 AQTUZ??/GHILOOU 0/0 0
+  move 7H QUArtZ/??
+    # QUArtZ: Q10+U2+A1+r0+t0+Z20=33, QI: Q10+I1=11, UN: U2+N1=3, AS: A1+S1=2
+    score 49
+    leave T
+    after 15/15/15/15/15/15/7QUArtZ2/3RETAINS5/15/15/15/15/15/15/15 T/GHILOOU 49/0 0
+    turn 2
+end
+
+case suffix-missing
+  rule the suffix is required whenever a blank is placed
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENQRST/BCDGHLO 0/0 0
+  error 8D RETAiNS
+    kind SUFFIX_MISSING
+end
+
+case suffix-missing-real-blank
+  rule the suffix is required for a real blank too
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENRST?/BCDGHLO 0/0 0
+  error 8D RETAiNS
+    kind SUFFIX_MISSING
+end
+
+case suffix-empty
+  rule one suffix entry per blank placed, in order: ? for a real blank, the tile for a fake one
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENQRST/BCDGHLO 0/0 0
+  error 8D RETAiNS/
+    kind SUFFIX_COUNT
+end
+
+case suffix-short
+  rule one suffix entry per blank placed, in order: ? for a real blank, the tile for a fake one
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEIJNT?/BCDGHLO 0/0 0
+  error 8D zEATINs/?
+    kind SUFFIX_COUNT
+end
+
+case suffix-long
+  rule one suffix entry per blank placed, in order: ? for a real blank, the tile for a fake one
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENQRST/BCDGHLO 0/0 0
+  error 8D RETAiNS/Q?
+    kind SUFFIX_COUNT
+end
+
+case suffix-no-blank-placed
+  rule one suffix entry per blank placed, in order: ? for a real blank, the tile for a fake one
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEINRST/BCDGHLO 0/0 0
+  error 8D RETAINS/I
+    kind SUFFIX_COUNT
+end
+
+case suffix-lowercase-entry
+  rule an entry is ? or a tile
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENQRST/BCDGHLO 0/0 0
+  error 8D RETAiNS/q
+    kind SUFFIX_MALFORMED
+end
+
+case suffix-digit-entry
+  rule an entry is ? or a tile
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENQRST/BCDGHLO 0/0 0
+  error 8D RETAiNS/8
+    kind SUFFIX_MALFORMED
+end
+
+case suffix-real-blank-not-held
+  rule ? names a real blank, which the rack lacks
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENQRST/BCDGHLO 0/0 0
+  error 8D RETAiNS/?
+    kind TILES_NOT_IN_RACK
+end
+
+case suffix-tile-not-held-though-blank-is
+  rule a real blank is not a Q
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENRST?/BCDGHLO 0/0 0
+  error 8D RETAiNS/Q
+    kind TILES_NOT_IN_RACK
+end
+
+case suffix-two-real-blanks-one-held
+  rule only one real blank is held
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEIJNT?/BCDGHLO 0/0 0
+  error 8D zEATINs/??
+    kind TILES_NOT_IN_RACK
+end
+
+case two-flips
+  rule each placement makes at most one fake blank
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEIJNQT/BCDGHLO 0/0 0
+  error 8D zEATINs/JQ
+    kind TOO_MANY_FLIPS
+end
+
+case two-flips-phonies-allowed
+  rule a play with more than one flip is always rejected
+  variant ifonly
+  phonies allowed
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEIJNQT/BCDGHLO 0/0 0
+  error 8D zEATINs/JQ
+    kind TOO_MANY_FLIPS
+end
+
+case play-through-fake-blank
+  rule blanks the play goes through get no entry; the s counts 0
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  move J4 FACEs
+    # FACEs: F4+A1+C9+E1+s0=15
+    score 15
+    leave BDS
+    after 15/15/15/9F5/9A5/9C5/9E5/3RETAINs5/15/15/15/15/15/15/15/Q BDS/GHILOOU 15/64 0
+    turn 2
+end
+
+case play-through-fake-blank-with-entry
+  rule blanks the play goes through get no entry
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  error J4 FACEs/Q
+    kind SUFFIX_COUNT
+end
+
+case play-through-wrong-case
+  rule the square still holds a blank shown as s
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  error J4 FACES
+    kind BOARD_MISMATCH
+end
+
+case classic-rejects-suffix
+  rule the notation belongs to the If Only variants
+  variant classic
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENRST?/BCDGHLO 0/0 0
+  error 8D RETAiNS/?
+    kind NOT_IF_ONLY
+end
+
+# ======================================================================
+# 3. Swaps
+# ======================================================================
+
+case swap-play-flip-gained-tile
+  rule a player may swap a fake blank for the real tile of its letter before the move; the Q gained is flipped at once
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  move @J8 E6 FEEDBACk/Q
+    # FEEDBACk: F4+E1+E1+D2+B3+A1+C3+k0 x2=30, bonus 50
+    score 80
+    leave -
+    after 15/15/15/15/15/4F10/4E10/3RETAINS5/4D10/4B10/4A10/4C10/4k10/15/15/Q /GHILOOU 80/64 0
+    turn 2
+end
+
+case swap-pass
+  rule a player may swap a fake blank for the real tile of its letter before the move; followed by a pass it is a scoreless turn
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  move @J8 pass
+    score 0
+    leave ABCDEFQ
+    after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ABCDEFQ/GHILOOU 0/64 1
+    turn 2
+end
+
+case swap-exchange-gained-tile
+  rule the tile gained can be used in the same turn, also exchanged; scoreless turn
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  move @J8 ex Q
+    score 0
+    leave ABCDEF
+    board 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15
+    scoreless 1
+    turn 2
+end
+
+case swap-exchange-others
+  rule swap then exchange; the Q is kept
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  move @J8 ex ABC
+    score 0
+    leave DEFQ
+    board 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15
+    scoreless 1
+    turn 2
+end
+
+case exchange-gained-tile-without-swap
+  rule the Q is under the fake blank until it is swapped
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  error ex Q
+    kind TILES_NOT_IN_RACK
+end
+
+case swap-exchange-tile-given
+  rule the S is on the board after the swap
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  error @J8 ex S
+    kind TILES_NOT_IN_RACK
+end
+
+case swap-two-of-the-letter
+  rule only one S is given
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDESS/GHILOOU 0/0 0
+  move @J8 ex S
+    score 0
+    leave ABCDEQ
+    board 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15
+    scoreless 1
+    turn 2
+end
+
+case swap-then-play-face-up
+  rule the swapped square scores its value at once (FACEs is 15)
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  move @J8 J4 FACES
+    # FACES: F4+A1+C9+E1+S1=16
+    score 16
+    leave BDQ
+    after 15/15/15/9F5/9A5/9C5/9E5/3RETAINS5/15/15/15/15/15/15/15 BDQ/GHILOOU 16/64 0
+    turn 2
+end
+
+case swap-then-old-case
+  rule the move is read against the board after the swap
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  error @J8 J4 FACEs
+    kind BOARD_MISMATCH
+end
+
+case swap-lifts-play-to-50
+  rule the swap makes AS worth 2 instead of 1, so the flip reaches 50
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/K AQSTUXZ/GHILOOU 0/0 0
+  move @J8 7H QUArTZ/K
+    # QUArTZ: Q10+U2+A1+r0+T1+Z20=34, QI: Q10+I1=11, UN: U2+N1=3, AS: A1+S1=2
+    score 50
+    leave X
+    after 15/15/15/15/15/15/7QUArTZ2/3RETAINS5/15/15/15/15/15/15/15/K X/GHILOOU 50/0 0
+    turn 2
+end
+
+case no-swap-play-stays-49
+  rule As is worth 1 without the swap: 49
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/K AQSTUXZ/GHILOOU 0/0 0
+  error 7H QUArTZ/X
+    kind FLIP_UNDER_50
+end
+
+case swap-own-letter
+  rule a fake blank over a tile of its own letter: an I for an I, and the square is now worth 1
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAiNS5/15/15/15/15/15/15/15/I ABCDEFI/GHLOOUU 0/64 0
+  move @H8 pass
+    score 0
+    leave ABCDEFI
+    after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ABCDEFI/GHLOOUU 0/64 1
+    turn 2
+end
+
+case swap-lacks-tile
+  rule the player gives the real tile of the letter shown
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFG/HILOOUU 0/0 0
+  error @J8 pass
+    kind SWAP_TILE_NOT_IN_RACK
+end
+
+case swap-with-real-blank-in-hand
+  rule a real blank is not the real tile of the letter
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEF?/GHILOOU 0/0 0
+  error @J8 pass
+    kind SWAP_TILE_NOT_IN_RACK
+end
+
+case swap-ordinary-tile
+  rule D8 is an ordinary R
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDERS/GHILOOU 0/0 0
+  error @D8 pass
+    kind SWAP_NOT_FAKE_BLANK
+end
+
+case swap-real-blank-no-tail
+  rule the s is a real blank (no tail)
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15 ABCDEFS/GHILOOU 0/0 0
+  error @J8 pass
+    kind SWAP_NOT_FAKE_BLANK
+end
+
+case swap-real-blank-beside-fake
+  rule the a is a real blank, the s a fake one
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETaINs5/15/15/15/15/15/15/15/?Q ABCDEFS/GHILOOU 0/0 0
+  error @G8 pass
+    kind SWAP_NOT_FAKE_BLANK
+end
+
+case swap-empty-square
+  rule nothing on the square
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  error @A1 pass
+    kind SWAP_NOT_FAKE_BLANK
+end
+
+case swap-off-board
+  rule column P is off a 15x15 board
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  error @P8 pass
+    kind SWAP_SQUARE_MALFORMED
+end
+
+case swap-no-square
+  rule the prefix names a square
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  error @ pass
+    kind SWAP_SQUARE_MALFORMED
+end
+
+case swap-without-move
+  rule a turn is an optional swap, then a normal move
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  error @J8
+    kind MISSING_MOVE
+end
+
+case two-swaps
+  rule a turn is one optional swap, then a normal move
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3rETAINs5/15/15/15/15/15/15/15/JQ ABCDRSU/GHILOOU 0/0 0
+  error @J8 @D8 pass
+    kind ONE_SWAP_ONLY
+end
+
+case swap-phonies-do-not-excuse
+  rule allowing phonies does not allow an illegal swap
+  variant ifonly
+  phonies allowed
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFG/HILOOUU 0/0 0
+  error @J8 pass
+    kind SWAP_TILE_NOT_IN_RACK
+end
+
+case swap-then-illegal-move
+  rule the whole turn is rejected: the s and the racks stay as they were
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  error @J8 A1 FACED
+    kind DISCONNECTED
+end
+
+case classic-rejects-swap
+  rule the notation belongs to the If Only variants
+  variant classic
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15 ABCDEFS/GHILOOU 0/0 0
+  error @J8 pass
+    kind NOT_IF_ONLY
+end
+
+case swap-once-only
+  rule after the swap the square is an ordinary S, so the other S holder cannot swap it
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOSU 0/0 0
+  move @J8 pass
+    score 0
+    leave ABCDEFQ
+    after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ABCDEFQ/GHILOSU 0/0 1
+    turn 2
+  error @J8 pass
+    kind SWAP_NOT_FAKE_BLANK
+end
+
+case swap-by-each-player
+  rule either player may swap any fake blank
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3rETAINs5/15/15/15/15/15/15/15/JQ ABCDEFS/GHIORUU 100/164 0
+  move @J8 pass
+    score 0
+    leave ABCDEFQ
+    after 15/15/15/15/15/15/15/3rETAINS5/15/15/15/15/15/15/15/J ABCDEFQ/GHIORUU 100/164 1
+    turn 2
+  move @D8 pass
+    score 0
+    leave GHIJOUU
+    after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ABCDEFQ/GHIJOUU 100/164 2
+    turn 1
+end
+
+case swapped-square-then-flip-again
+  rule the new fake k is over the same Q; player 2 has no K
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  move @J8 E6 FEEDBACk/Q
+    # FEEDBACk: F4+E1+E1+D2+B3+A1+C3+k0 x2=30, bonus 50
+    score 80
+    leave -
+    after 15/15/15/15/15/4F10/4E10/3RETAINS5/4D10/4B10/4A10/4C10/4k10/15/15/Q /GHILOOU 80/64 0
+    turn 2
+  error @E13 pass
+    kind SWAP_TILE_NOT_IN_RACK
+end
+
+# ======================================================================
+# 4. Later word scores after a swap (H8, a double word square, is already covered)
+# ======================================================================
+
+case fake-z-flipped
+  rule the z on H8 still doubles the word and counts 0
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 BEIJNNO/BCDGHLO 0/0 0
+  move 8E BENzOIN/J
+    # BENzOIN: B3+E1+N1+z0+O1+I1+N1 x2=16, bonus 50
+    score 66
+    leave -
+    after 15/15/15/15/15/15/15/4BENzOIN4/15/15/15/15/15/15/15/J /BCDGHLO 66/0 0
+    turn 2
+end
+
+case extend-no-swap
+  rule the fake z counts 0
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/4BENzOIN4/15/15/15/15/15/15/15/J AADEGUZ/LMOPRST 0/0 0
+  move pass
+    score 0
+    leave AADEGUZ
+    after 15/15/15/15/15/15/15/4BENzOIN4/15/15/15/15/15/15/15/J AADEGUZ/LMOPRST 0/0 1
+    turn 2
+  move 8E BENzOINS
+    # BENzOINS: B3+E1+N1+z0+O1+I1+N1+S2=10
+    score 10
+    leave LMOPRT
+    after 15/15/15/15/15/15/15/4BENzOINS3/15/15/15/15/15/15/15/J AADEGUZ/LMOPRT 0/10 0
+    turn 1
+end
+
+case extend-swapped
+  rule after the swap the Z counts 10; the premium under it is not used again
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/4BENzOIN4/15/15/15/15/15/15/15/J AADEGUZ/LMOPRST 0/0 0
+  move @H8 pass
+    score 0
+    leave AADEGJU
+    after 15/15/15/15/15/15/15/4BENZOIN4/15/15/15/15/15/15/15 AADEGJU/LMOPRST 0/0 1
+    turn 2
+  move 8E BENZOINS
+    # BENZOINS: B3+E1+N1+Z10+O1+I1+N1+S2=20
+    score 20
+    leave LMOPRT
+    after 15/15/15/15/15/15/15/4BENZOINS3/15/15/15/15/15/15/15 AADEGJU/LMOPRT 0/20 0
+    turn 1
+end
+
+case triple-word-through-no-swap
+  rule the fake z counts 0
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/4BENzOIN4/15/15/15/15/15/15/15/J AADEGUZ/EEILOST 0/0 0
+  move pass
+    score 0
+    leave AADEGUZ
+    after 15/15/15/15/15/15/15/4BENzOIN4/15/15/15/15/15/15/15/J AADEGUZ/EEILOST 0/0 1
+    turn 2
+  move H8 zEOLITES
+    # zEOLITES: z0+E1+O1+L1+I2+T1+E1+S1 x3=24, bonus 50
+    score 74
+    leave -
+    after 15/15/15/15/15/15/15/4BENzOIN4/7E7/7O7/7L7/7I7/7T7/7E7/7S7/J AADEGUZ/ 0/74 0
+    turn 1
+end
+
+case triple-word-through-swapped
+  rule after the swap the Z counts 10; the premium under it is not used again
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/4BENzOIN4/15/15/15/15/15/15/15/J AADEGUZ/EEILOST 0/0 0
+  move @H8 pass
+    score 0
+    leave AADEGJU
+    after 15/15/15/15/15/15/15/4BENZOIN4/15/15/15/15/15/15/15 AADEGJU/EEILOST 0/0 1
+    turn 2
+  move H8 ZEOLITES
+    # ZEOLITES: Z10+E1+O1+L1+I2+T1+E1+S1 x3=54, bonus 50
+    score 104
+    leave -
+    after 15/15/15/15/15/15/15/4BENZOIN4/7E7/7O7/7L7/7I7/7T7/7E7/7S7 AADEGJU/ 0/104 0
+    turn 1
+end
+
+case cross-word-no-swap
+  rule the fake z counts 0
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/4BENzOIN4/15/15/15/15/15/15/15/J AADEGUZ/AEILORT 0/0 0
+  move pass
+    score 0
+    leave AADEGUZ
+    after 15/15/15/15/15/15/15/4BENzOIN4/15/15/15/15/15/15/15/J AADEGUZ/AEILORT 0/0 1
+    turn 2
+  move 9H AE
+    # AE: A1+E2=3, zA: z0+A1=1, OE: O1+E2=3
+    score 7
+    leave ILORT
+    after 15/15/15/15/15/15/15/4BENzOIN4/7AE6/15/15/15/15/15/15/J AADEGUZ/ILORT 0/7 0
+    turn 1
+end
+
+case cross-word-swapped
+  rule after the swap the Z counts 10; the premium under it is not used again
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/4BENzOIN4/15/15/15/15/15/15/15/J AADEGUZ/AEILORT 0/0 0
+  move @H8 pass
+    score 0
+    leave AADEGJU
+    after 15/15/15/15/15/15/15/4BENZOIN4/15/15/15/15/15/15/15 AADEGJU/AEILORT 0/0 1
+    turn 2
+  move 9H AE
+    # AE: A1+E2=3, ZA: Z10+A1=11, OE: O1+E2=3
+    score 17
+    leave ILORT
+    after 15/15/15/15/15/15/15/4BENZOIN4/7AE6/15/15/15/15/15/15 AADEGJU/ILORT 0/17 0
+    turn 1
+end
+
+case middle-of-word-no-swap
+  rule the fake z counts 0
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/4BENzOIN4/15/15/15/15/15/15/15/J AADEGUZ/CEILNOT 0/0 0
+  move pass
+    score 0
+    leave AADEGUZ
+    after 15/15/15/15/15/15/15/4BENzOIN4/15/15/15/15/15/15/15/J AADEGUZ/CEILNOT 0/0 1
+    turn 2
+  move H6 COzEN
+    # COzEN: C3+O1+z0+E1+N1=6
+    score 6
+    leave ILT
+    after 15/15/15/15/15/7C7/7O7/4BENzOIN4/7E7/7N7/15/15/15/15/15/J AADEGUZ/ILT 0/6 0
+    turn 1
+end
+
+case middle-of-word-swapped
+  rule after the swap the Z counts 10; the premium under it is not used again
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/4BENzOIN4/15/15/15/15/15/15/15/J AADEGUZ/CEILNOT 0/0 0
+  move @H8 pass
+    score 0
+    leave AADEGJU
+    after 15/15/15/15/15/15/15/4BENZOIN4/15/15/15/15/15/15/15 AADEGJU/CEILNOT 0/0 1
+    turn 2
+  move H6 COZEN
+    # COZEN: C3+O1+Z10+E1+N1=16
+    score 16
+    leave ILT
+    after 15/15/15/15/15/7C7/7O7/4BENZOIN4/7E7/7N7/15/15/15/15/15 AADEGJU/ILT 0/16 0
+    turn 1
+end
+
+# ======================================================================
+# 5. Phonies and challenges
+# ======================================================================
+
+case flip-phony-off
+  rule the play comes off, the Q goes back to the rack as a Q, the turn goes to player 2, one scoreless turn
+  variant ifonly
+  phonies allowed
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENQRST/BCDGHLO 0/0 0
+  move 8D RETAiSN/Q
+    # RETAiSN: R2+E1+T1+A1+i0+S1+N1 x2=14, bonus 50
+    score 64
+    leave -
+    phony yes
+    after 15/15/15/15/15/15/15/3RETAiSN5/15/15/15/15/15/15/15/Q /BCDGHLO 64/0 0
+    turn 2
+  challenge
+    after 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENQRST/BCDGHLO 0/0 1
+    turn 2
+end
+
+case short-flip-off
+  rule a flip under 50 is a phony, so it comes off; the s stays a fake blank over the Q
+  variant ifonly
+  phonies allowed
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  move J4 FAcEs/B
+    # FAcEs: F4+A1+c0+E1+s0=6
+    score 6
+    leave CDS
+    phony yes
+    after 15/15/15/9F5/9A5/9c5/9E5/3RETAINs5/15/15/15/15/15/15/15/BQ CDS/GHILOOU 6/64 0
+    turn 2
+  challenge
+    after 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 1
+    turn 2
+end
+
+case swap-stands
+  rule after a phony is challenged off the swap stands: S on J8, and the Q, not the S, on the rack
+  variant ifonly
+  phonies allowed
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  move @J8 E6 FEEDCABk/Q
+    # FEEDCABk: F4+E1+E1+D2+C3+A1+B3+k0 x2=30, bonus 50
+    score 80
+    leave -
+    phony yes
+    after 15/15/15/15/15/4F10/4E10/3RETAINS5/4D10/4C10/4A10/4B10/4k10/15/15/Q /GHILOOU 80/64 0
+    turn 2
+  challenge
+    after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ABCDEFQ/GHILOOU 0/64 1
+    turn 2
+end
+
+case swap-stands-then-not-swappable
+  rule the swapped square is still an ordinary S for player 2
+  variant ifonly
+  phonies allowed
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOSU 0/0 0
+  move @J8 E6 FEEDCABk/Q
+    # FEEDCABk: F4+E1+E1+D2+C3+A1+B3+k0 x2=30, bonus 50
+    score 80
+    leave -
+    phony yes
+    after 15/15/15/15/15/4F10/4E10/3RETAINS5/4D10/4C10/4A10/4B10/4k10/15/15/Q /GHILOSU 80/0 0
+    turn 2
+  challenge
+    after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ABCDEFQ/GHILOSU 0/0 1
+    turn 2
+  error @J8 pass
+    kind SWAP_NOT_FAKE_BLANK
+end
+
+case swap-and-short-flip-off
+  rule the flip is under 50; FACES is a word but the play comes off, and the swap stands
+  variant ifonly
+  phonies allowed
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  move @J8 J4 FAcES/Q
+    # FAcES: F4+A1+c0+E1+S1=7
+    score 7
+    leave BCD
+    phony yes
+    after 15/15/15/9F5/9A5/9c5/9E5/3RETAINS5/15/15/15/15/15/15/15/Q BCD/GHILOOU 7/64 0
+    turn 2
+  challenge
+    after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ABCDEFQ/GHILOOU 0/64 1
+    turn 2
+end
+
+case scoreless-count-after-phony
+  rule the count before the play, 2, plus one
+  variant ifonly
+  phonies allowed
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/0 2
+  move @J8 E6 FEEDCABk/Q
+    # FEEDCABk: F4+E1+E1+D2+C3+A1+B3+k0 x2=30, bonus 50
+    score 80
+    leave -
+    phony yes
+    after 15/15/15/15/15/4F10/4E10/3RETAINS5/4D10/4C10/4A10/4B10/4k10/15/15/Q /GHILOOU 80/0 0
+    turn 2
+  challenge
+    after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ABCDEFQ/GHILOOU 0/0 3
+    turn 2
+end
+
+case valid-word-flip-ok-is-no-phony
+  rule allowing phonies does not make a valid play one
+  variant ifonly
+  phonies allowed
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  move @J8 E6 FEEDBACk/Q
+    # FEEDBACk: F4+E1+E1+D2+B3+A1+C3+k0 x2=30, bonus 50
+    score 80
+    leave -
+    phony no
+    after 15/15/15/15/15/4F10/4E10/3RETAINS5/4D10/4B10/4A10/4C10/4k10/15/15/Q /GHILOOU 80/64 0
+    turn 2
+end
+
+case phony-word-rejected
+  rule RETAISN is not a word
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AENQRST/BCDGHLO 0/0 0
+  error 8D RETAiSN/Q
+    kind PHONY_WORD
+end
+
+# ======================================================================
+# 6. Scoreless turns and the end of the game
+# ======================================================================
+
+case sixth-scoreless-swap-pass
+  rule a swap then a pass is scoreless; penalties use the racks after the swap: ABCDEFQ 24, GHILOOU 11
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 100/164 5
+  move @J8 pass
+    score 0
+    leave ABCDEFQ
+    after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ABCDEFQ/GHILOOU 100/164 6
+    turn 2
+  final 76/153
+end
+
+case swaps-in-both-last-turns
+  rule penalties after both swaps: ABCDEFQ 24, GHIJOUU 18
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3rETAINs5/15/15/15/15/15/15/15/JQ ABCDEFS/GHIORUU 100/164 4
+  move @J8 pass
+    score 0
+    leave ABCDEFQ
+    after 15/15/15/15/15/15/15/3rETAINS5/15/15/15/15/15/15/15/J ABCDEFQ/GHIORUU 100/164 5
+    turn 2
+  move @D8 pass
+    score 0
+    leave GHIJOUU
+    after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ABCDEFQ/GHIJOUU 100/164 6
+    turn 1
+  final 76/146
+end
+
+case six-turns-from-zero
+  rule swaps neither reset nor skip the count
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3rETAINs5/15/15/15/15/15/15/15/JQ ABCDEFS/GHIORUU 100/164 0
+  move @J8 pass
+    score 0
+    leave ABCDEFQ
+    after 15/15/15/15/15/15/15/3rETAINS5/15/15/15/15/15/15/15/J ABCDEFQ/GHIORUU 100/164 1
+    turn 2
+  move @D8 pass
+    score 0
+    leave GHIJOUU
+    after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ABCDEFQ/GHIJOUU 100/164 2
+    turn 1
+  move pass
+    score 0
+    leave ABCDEFQ
+    after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ABCDEFQ/GHIJOUU 100/164 3
+    turn 2
+  move pass
+    score 0
+    leave GHIJOUU
+    after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ABCDEFQ/GHIJOUU 100/164 4
+    turn 1
+  move pass
+    score 0
+    leave ABCDEFQ
+    after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ABCDEFQ/GHIJOUU 100/164 5
+    turn 2
+  move pass
+    score 0
+    leave GHIJOUU
+    after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15 ABCDEFQ/GHIJOUU 100/164 6
+    turn 1
+  final 76/146
+end
+
+case swap-and-play-resets-count
+  rule a placement sets the count to 0; the game goes on
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/0 5
+  move @J8 J4 FACES
+    # FACES: F4+A1+C9+E1+S1=16
+    score 16
+    leave BDQ
+    after 15/15/15/9F5/9A5/9C5/9E5/3RETAINS5/15/15/15/15/15/15/15 BDQ/GHILOOU 16/0 0
+    turn 2
+end
+
+# ======================================================================
+# 7. Empty bag
+# ======================================================================
+
+case opponent-out-after-swap
+  rule player 2 goes out and gets twice the X (8) taken in the swap: 362 + 14 + 16
+  variant ifonly
+  cgp 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5i1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/12N2/12J2/12A2/7PROLIx2/X?? EIU/OST 506/362 0
+  move @L6 13M JEU
+    # JEU: J8+E1+U1=10
+    score 10
+    leave X
+    after 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5I1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/12N2/12JEU/12A2/7PROLIx2 X/OST 516/362 0
+    turn 2
+  move D11 WOTS
+    # WOTS: W4+O1+T1+S1 x2=14
+    score 14
+    leave -
+    after 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5I1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/3O8N2/3T8JEU/3S8A2/7PROLIx2 X/ 516/376 0
+    turn 1
+  final 516/392
+end
+
+case opponent-out-no-swap
+  rule the same turns without the swap: twice the I, 362 + 14 + 2
+  variant ifonly
+  cgp 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5i1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/12N2/12J2/12A2/7PROLIx2/X?? EIU/OST 506/362 0
+  move 13M JEU
+    # JEU: J8+E1+U1=10
+    score 10
+    leave I
+    after 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5i1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/12N2/12JEU/12A2/7PROLIx2/X?? I/OST 516/362 0
+    turn 2
+  move D11 WOTS
+    # WOTS: W4+O1+T1+S1 x2=14
+    score 14
+    leave -
+    after 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5i1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/3O8N2/3T8JEU/3S8A2/7PROLIx2/X?? I/ 516/376 0
+    turn 1
+  final 516/378
+end
+
+case out-with-gained-tile
+  rule the Y gained lets player 1 go out: 506 + 33 + 2 x 3 (OST)
+  variant ifonly
+  cgp 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2Ay6UG1GI/2B2QUIT1MO1L1/1VODKA5i1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/12N2/12J2/12A2/7PROLIX2/?Y? EIU/OST 506/362 0
+  move @L6 14H UEY
+    # UEY: U1+E1+Y12=14, UP: U1+P3=4, ER: E1+R1=2, YO: Y12+O1=13
+    score 33
+    leave -
+    after 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2Ay6UG1GI/2B2QUIT1MO1L1/1VODKA5I1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/12N2/12J2/7UEY2A2/7PROLIX2 /OST 539/362 0
+    turn 2
+  final 545/362
+end
+
+case out-without-swap
+  rule the Y is under the fake i on L6
+  variant ifonly
+  cgp 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2Ay6UG1GI/2B2QUIT1MO1L1/1VODKA5i1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/12N2/12J2/12A2/7PROLIX2/?Y? EIU/OST 506/362 0
+  error 14H UEY
+    kind TILES_NOT_IN_RACK
+end
+
+case swap-pass-sixth-empty-bag
+  rule EUX 10, OST 3
+  variant ifonly
+  cgp 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5i1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/12N2/12J2/12A2/7PROLIx2/X?? EIU/OST 506/362 5
+  move @L6 pass
+    score 0
+    leave EUX
+    after 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5I1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/12N2/12J2/12A2/7PROLIx2 EUX/OST 506/362 6
+    turn 2
+  final 496/359
+end
+
+case swap-exchange-empty-bag
+  rule a swap does not change when an exchange is allowed; the swap is not made either
+  variant ifonly
+  cgp 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5i1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/12N2/12J2/12A2/7PROLIx2/X?? EIU/OST 506/362 0
+  error @L6 ex X
+    kind EXCHANGE_NOT_ALLOWED
+end
+
+case short-flip-out-accepted
+  rule a short flip that goes out, not challenged: 506 + 17 + 2 x 3
+  variant ifonly
+  phonies allowed
+  cgp 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5i1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/12N2/12J2/12A2/7PROLIX2 EIU/OST 506/362 0
+  move 10A wIVE/U
+    # wIVE: w0+I3+V4+E1=8, IN: I3+N1=4, EW: E1+W4=5
+    score 17
+    leave -
+    phony yes
+    after 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5i1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/wIVE5FEEBS1/1NEWISHLY1LEA2/12N2/12J2/12A2/7PROLIX2/??U /OST 523/362 0
+    turn 2
+  final 529/362
+end
+
+case short-flip-out-off
+  rule challenged off: the game goes on, player 1 holds EIU again
+  variant ifonly
+  phonies allowed
+  cgp 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5i1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/12N2/12J2/12A2/7PROLIX2 EIU/OST 506/362 0
+  move 10A wIVE/U
+    # wIVE: w0+I3+V4+E1=8, IN: I3+N1=4, EW: E1+W4=5
+    score 17
+    leave -
+    phony yes
+    after 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5i1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/wIVE5FEEBS1/1NEWISHLY1LEA2/12N2/12J2/12A2/7PROLIX2/??U /OST 523/362 0
+    turn 2
+  challenge
+    after 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5i1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/12N2/12J2/12A2/7PROLIX2 EIU/OST 506/362 1
+    turn 2
+end
+
+# ======================================================================
+# 8. CGP tails
+# ======================================================================
+
+case tail-after-vertical-play-1
+  rule the tail is in board order (rows, then columns): s on J8 is Q, b on E10 a real blank, k on E13 the J
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ACDEFJ?/GHILOOU 0/64 0
+  move E6 FEEDbACk/?J
+    # FEEDbACk: F4+E1+E1+D2+b0+A1+C3+k0 x2=24, bonus 50
+    score 74
+    leave -
+    after 15/15/15/15/15/4F10/4E10/3RETAINs5/4D10/4b10/4A10/4C10/4k10/15/15/Q?J /GHILOOU 74/64 0
+    turn 2
+end
+
+case tail-after-vertical-play-2
+  rule f on E6 comes before the s on J8, k on E13 after it, though E6 to E13 is one play
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEJ?/GHILOOU 0/64 0
+  move E6 fEEDBACk/J?
+    # fEEDBACk: f0+E1+E1+D2+B3+A1+C3+k0 x2=22, bonus 50
+    score 72
+    leave -
+    after 15/15/15/15/15/4f10/4E10/3RETAINs5/4D10/4B10/4A10/4C10/4k10/15/15/JQ? /GHILOOU 72/64 0
+    turn 2
+end
+
+case tail-three-blanks
+  rule fake, fake, real
+  variant ifonly
+  cgp 15/15/15/15/15/4f10/4E10/3RETAINs5/4D10/4B10/4A10/4C10/4k10/15/15/JQ? AEINRST/GHILOOU 100/90 1
+  load ok
+  writes 15/15/15/15/15/4f10/4E10/3RETAINs5/4D10/4B10/4A10/4C10/4k10/15/15/JQ? AEINRST/GHILOOU 100/90 1
+end
+
+case tail-two-in-a-row
+  rule left to right
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3rETAINs5/15/15/15/15/15/15/15/?Q ABCDEFS/GHILOOU 100/90 1
+  load ok
+  writes 15/15/15/15/15/15/15/3rETAINs5/15/15/15/15/15/15/15/?Q ABCDEFS/GHILOOU 100/90 1
+end
+
+case tail-five-blanks
+  rule a board may hold any number of fake blanks
+  variant ifonly
+  cgp 15/15/15/15/15/4F10/4E10/3rETaiNs5/4D10/4B10/4A10/4C10/4k10/15/15/JX?Q? AEGINOR/HILOOTU 100/90 1
+  load ok
+  writes 15/15/15/15/15/4F10/4E10/3rETaiNs5/4D10/4B10/4A10/4C10/4k10/15/15/JX?Q? AEGINOR/HILOOTU 100/90 1
+end
+
+case no-tail-real-blanks
+  rule only real blanks: no tail
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3rETAINs5/15/15/15/15/15/15/15 ABCDEFS/GHILOOU 100/90 1
+  load ok
+  writes 15/15/15/15/15/15/15/3rETAINs5/15/15/15/15/15/15/15 ABCDEFS/GHILOOU 100/90 1
+end
+
+case tail-all-real
+  rule read as real blanks, written back without a tail
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3rETAINs5/15/15/15/15/15/15/15/?? ABCDEFS/GHILOOU 100/90 1
+  load ok
+  writes 15/15/15/15/15/15/15/3rETAINs5/15/15/15/15/15/15/15 ABCDEFS/GHILOOU 100/90 1
+end
+
+case tail-frees-real-blanks
+  rule the s uses the Q, so both real blanks are in the racks
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDE??/GHILOOU 100/90 1
+  load ok
+  writes 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDE??/GHILOOU 100/90 1
+end
+
+case tail-short
+  rule one entry for each blank
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3rETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 100/90 1
+  load error CGP_TAIL
+end
+
+case tail-long
+  rule one entry for each blank
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/QJ ABCDEFS/GHILOOU 100/90 1
+  load error CGP_TAIL
+end
+
+case tail-without-blanks
+  rule no blank on the board
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 100/90 1
+  load error CGP_TAIL
+end
+
+case tail-lowercase
+  rule an entry is ? or a tile
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/q ABCDEFS/GHILOOU 100/90 1
+  load error CGP_TAIL
+end
+
+case tail-tile-also-on-rack
+  rule there is one Q
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFQ/GHILOOU 100/90 1
+  load error NOT_IN_BAG
+end
+
+case tail-tile-twice
+  rule there is one K
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/3rETAINs5/15/15/15/15/15/15/15/KK ABCDEFS/GHILOOU 100/90 1
+  load error NOT_IN_BAG
+end
+
+case three-blanks-no-tail
+  rule without a tail all three are real blanks, and there are two
+  variant ifonly
+  cgp 15/15/15/15/15/4f10/4E10/3RETAINs5/4D10/4B10/4A10/4C10/4k10/15/15 AEINRST/GHILOOU 100/90 1
+  load error NOT_IN_BAG
+end
+
+case tail-in-classic
+  rule 16 rows in any other variant
+  variant classic
+  cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 100/90 1
+  load error CGP_TAIL
+end
+
+# ======================================================================
+# 9. Lonify
+# ======================================================================
+
+case lonify-flip
+  rule any anagram of a word is good; RETAINS
+  variant lonify
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEINQRT/BCDGHLO 0/0 0
+  move 8D AERTINs/Q
+    # AERTINs: A2+E1+R1+T1+I1+N1+s0 x2=14, bonus 50
+    score 64
+    leave -
+    after 15/15/15/15/15/15/15/3AERTINs5/15/15/15/15/15/15/15/Q /BCDGHLO 64/0 0
+    turn 2
+end
+
+case ifonly-rejects-anagram
+  rule the same play in ifonly
+  variant ifonly
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEINQRT/BCDGHLO 0/0 0
+  error 8D AERTINs/Q
+    kind PHONY_WORD
+end
+
+case lonify-swap-play-flip
+  rule an anagram of FEEDBACK, with the swap
+  variant lonify
+  cgp 15/15/15/15/15/15/15/3AERTINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  move @J8 E6 CAEBkEDF/Q
+    # CAEBkEDF: C3+A1+E1+B3+k0+E1+D2+F4 x2=30, bonus 50
+    score 80
+    leave -
+    after 15/15/15/15/15/4C10/4A10/3AERTINS5/4B10/4k10/4E10/4D10/4F10/15/15/Q /GHILOOU 80/64 0
+    turn 2
+end
+
+case lonify-flip-50
+  rule an anagram of QUARTZ; crosses QI, UN and TS (ST)
+  variant lonify
+  cgp 15/15/15/15/15/15/15/3AERTINS5/15/15/15/15/15/15/15 ADQRTUZ/GHILOOU 0/0 0
+  move 7H QUTrAZ/D
+    # QUTrAZ: Q10+U2+T1+r0+A1+Z20=34, QI: Q10+I1=11, UN: U2+N1=3, TS: T1+S1=2
+    score 50
+    leave R
+    after 15/15/15/15/15/15/7QUTrAZ2/3AERTINS5/15/15/15/15/15/15/15/D R/GHILOOU 50/0 0
+    turn 2
+end
+
+case lonify-flip-49
+  rule a placement may play one rack tile upside down if it scores at least 50, bingo bonus included; the fake blank scores 0 (49)
+  variant lonify
+  cgp 15/15/15/15/15/15/15/3AERTINS5/15/15/15/15/15/15/15 ADQRTUZ/GHILOOU 0/0 0
+  error 7H QUtRAZ/D
+    kind FLIP_UNDER_50
+end
+
+case lonify-swap-lifts-play-to-50
+  rule TS is worth 2 after the swap, Ts 1 before
+  variant lonify
+  cgp 15/15/15/15/15/15/15/3AERTINs5/15/15/15/15/15/15/15/K AQSTUXZ/GHILOOU 0/0 0
+  move @J8 7H QUTrAZ/K
+    # QUTrAZ: Q10+U2+T1+r0+A1+Z20=34, QI: Q10+I1=11, UN: U2+N1=3, TS: T1+S1=2
+    score 50
+    leave X
+    after 15/15/15/15/15/15/7QUTrAZ2/3AERTINS5/15/15/15/15/15/15/15/K X/GHILOOU 50/0 0
+    turn 2
+end
+
+case lonify-no-swap-stays-49
+  rule Ts is worth 1
+  variant lonify
+  cgp 15/15/15/15/15/15/15/3AERTINs5/15/15/15/15/15/15/15/K AQSTUXZ/GHILOOU 0/0 0
+  error 7H QUTrAZ/X
+    kind FLIP_UNDER_50
+end
+
+case lonify-phony
+  rule no word has the letters AEINRTZ
+  variant lonify
+  cgp 15/15/15/15/15/15/15/15/15/15/15/15/15/15/15 AEINQRT/BCDGHLO 0/0 0
+  error 8D RETAINz/Q
+    kind PHONY_WORD
+end
+
+case lonify-phony-off-swap-stands
+  rule no word has the letters ABCDEEFZ; the play comes off, the swap stands
+  variant lonify
+  phonies allowed
+  cgp 15/15/15/15/15/15/15/3AERTINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  move @J8 E6 FDEBACEz/Q
+    # FDEBACEz: F4+D2+E1+B3+A1+C3+E1+z0 x2=30, bonus 50
+    score 80
+    leave -
+    phony yes
+    after 15/15/15/15/15/4F10/4D10/3AERTINS5/4B10/4A10/4C10/4E10/4z10/15/15/Q /GHILOOU 80/64 0
+    turn 2
+  challenge
+    after 15/15/15/15/15/15/15/3AERTINS5/15/15/15/15/15/15/15 ABCDEFQ/GHILOOU 0/64 1
+    turn 2
+end
+
+case lonify-sixth-scoreless-swap-pass
+  rule as in ifonly
+  variant lonify
+  cgp 15/15/15/15/15/15/15/3AERTINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 100/164 5
+  move @J8 pass
+    score 0
+    leave ABCDEFQ
+    after 15/15/15/15/15/15/15/3AERTINS5/15/15/15/15/15/15/15 ABCDEFQ/GHILOOU 100/164 6
+    turn 2
+  final 76/153
+end
+
+# ======================================================================
+# 10. GCG round trips
+# ======================================================================
+# From "gcg NAME" to "endgcg": the rule, the lines of a GCG up to "end", and
+# the board (with its tail) after the last event. Loading the GCG and writing
+# it must give the same event lines (> lines); the pragmas may differ.
+# The rules say that move lines "use the same text" as moves; here the swap is
+# a prefix to the usual GCG text, so a pass is "@J8 -" and an exchange
+# "@J8 -QU", not "@J8 pass" and "@J8 ex QU". See the ambiguities.
+
+gcg gcg-swaps-and-flips
+  rule the rack of a move line is the rack before its swap; -- repeats that rack; a later rack shows the tile gained
+#character-encoding UTF-8
+#lexicon CSW21
+#game-type ifonly
+#player1 Ann Ann
+#player2 Bob Bob
+>Ann: AEINQRT 8D RETAINs/Q +64 64
+>Bob: ABCDEFS @J8 E6 FE.DBACk/Q +80 80
+>Ann: GIKLOOV @E13 J8 .OQ +32 96
+>Ann: GIKLOOV -- -32 64
+>Bob: AADEGUU -AUU +0 80
+>Ann: GILOOQV -GOV +0 64
+>Bob: ADEGRSU - +0 80
+>Ann: ILNOOQT 14E sOLITON/Q +80 144
+>Bob: ADEGRSU @E14 -QU +0 80
+>Ann: AEILNTX 13G ELATINg/X +78 222
+>Bob: ADEGORU @M13 - +0 80
+end
+  board_after 15/15/15/15/15/4F10/4E10/3RETAINS5/4D10/4B10/4A10/4C10/4K1ELATING2/4SOLITON4/15
+endgcg
+
+gcg gcg-short-flip-off
+  rule a flip under 50 is read, as any phony is, and may be challenged off
+#character-encoding UTF-8
+#lexicon CSW21
+#game-type ifonly
+#player1 Ann Ann
+#player2 Bob Bob
+>Ann: AEINRST 8D RETAINS +66 66
+>Bob: ADQRTUZ 7H QUaRTZ/D +49 49
+>Bob: ADQRTUZ -- -49 0
+>Ann: AEEGIOO - +0 66
+>Bob: ADQRTUZ 7H QUArTZ/D +50 50
+end
+  board_after 15/15/15/15/15/15/7QUArTZ2/3RETAINS5/15/15/15/15/15/15/15/D
+endgcg
+
+gcg gcg-six-scoreless
+  rule the swap and pass is the first of six scoreless turns; the penalty is for the racks after the swap
+#character-encoding UTF-8
+#lexicon CSW21
+#game-type ifonly
+#player1 Ann Ann
+#player2 Bob Bob
+>Ann: AEINQRT 8D RETAINs/Q +64 64
+>Bob: ABCDEFS @J8 - +0 0
+>Ann: AAEIOUU - +0 64
+>Bob: ABCDEFQ - +0 0
+>Ann: AAEIOUU - +0 64
+>Bob: ABCDEFQ - +0 0
+>Ann: AAEIOUU - +0 64
+>Bob: ABCDEFQ (ABCDEFQ) -24 -24
+>Ann: AAEIOUU (AAEIOUU) -7 57
+end
+  board_after 15/15/15/15/15/15/15/3RETAINS5/15/15/15/15/15/15/15
+endgcg
+
+gcg gcg-empty-bag
+  rule a game from a CGP with a tail; the end rack points count the X gained
+#character-encoding UTF-8
+#lexicon CSW21
+#cgp 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5i1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/12N2/12J2/12A2/7PROLIx2/X?? EIU/OST 506/362 0
+#game-type ifonly
+#player1 Ann Ann
+#player2 Bob Bob
+>Ann: EIU @L6 13M .EU +10 516
+>Bob: OST D11 .OTS +14 376
+>Bob: (X) +16 392
+end
+  board_after 2CHIGOE3T2P/3O6NAE1E/3M6END1R/2AY6UG1GI/2B2QUIT1MO1L1/1VODKA5I1OD/2R2TANNERS1RE/OUTA2ZA3T1IF/2I1CRoWDIE2A1/2V6FEEBS1/1NEWISHLY1LEA2/3O8N2/3T8JEU/3S8A2/7PROLIx2
+endgcg
+
+gcg gcg-lonify
+  rule as in ifonly, with anagrams
+#character-encoding UTF-8
+#lexicon CSW21_alpha
+#game-type lonify
+#player1 Ann Ann
+#player2 Bob Bob
+>Ann: AEINQRT 8D AERTINs/Q +64 64
+>Bob: ABCDEFS @J8 E6 CA.BkEDF/Q +80 80
+>Ann: GIKLOOV @E10 - +0 64
+end
+  board_after 15/15/15/15/15/4C10/4A10/3AERTINS5/4B10/4K10/4E10/4D10/4F10/15/15
+endgcg
+
+# ======================================================================
+# 11. Commands
+# ======================================================================
+# From "cli NAME" to "end": the rule, the commands after "set -lex CSW21 -wmp
+# false -var ifonly", and what the last one gives.
+
+cli cli-swap-and-play
+  rule three arguments: the swap, the position, the tiles
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  run commit @J8 E6 FEEDBACk/Q
+  expect ok; scores 80/64, J8 is S, k on E13 over the Q
+end
+
+cli cli-swap-and-pass
+  rule two arguments
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  run commit @J8 pass
+  expect ok; rack ABCDEFQ, one scoreless turn, player 2 on turn
+end
+
+cli cli-swap-and-exchange
+  rule three arguments
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  run commit @J8 ex ABC
+  expect ok; DEFQ kept
+end
+
+cli cli-swap-exchange-and-rack
+  rule the fourth argument: the rack after the exchange
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  run commit @J8 ex ABC DEFKLMQ
+  expect ok
+end
+
+cli cli-flip
+  rule a flip in a commit
+  run set -var ifonly
+  run newgame
+  run rack AENQRST
+  run commit 8D RETAiNS/Q
+  expect ok; score 64
+end
+
+cli cli-short-flip-then-challenge
+  rule commit allows phonies, and a short flip is one
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  run commit J4 FAcEs/B
+  run challenge
+  expect commit ok, score 6; challenge returns the tiles: rack ABCDEFS, scores 0/64, player 2 on turn
+end
+
+cli cli-swap-phony-then-challenge
+  rule the swap stands
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  run commit @J8 E6 FEEDCABk/Q
+  run challenge
+  expect rack ABCDEFQ, S on J8, scores 0/64, player 2 on turn
+end
+
+cli cli-two-flips
+  rule always rejected, though commit allows phonies
+  run set -var ifonly
+  run newgame
+  run rack AEIJNQT
+  run commit 8D zEATINs/JQ
+  expect error
+end
+
+cli cli-sixth-scoreless
+  rule the penalty is for the rack after the swap, not the rack of the pass line
+  # Both players pass, as the command needs a pass of each for the penalties, in
+  # every variant.
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 100/164 4
+  run commit @J8 pass
+  run rack GHILOOU
+  run commit pass
+  expect game over 76/153; penalties -24 for ABCDEFQ and -11 for GHILOOU
+end
+
+cli cli-end-after-swap-and-phony-off
+  rule the swap of a play that came off stands, so the penalty is for ABCDEFQ
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 100/100 0
+  run commit pass
+  run rack GHILOOU
+  run commit pass
+  run rack ABCDEFS
+  run commit pass
+  run rack GHILOOU
+  run commit pass
+  run rack ABCDEFS
+  run commit @J8 J4 FAcES/B
+  run challenge
+  run rack GHILOOU
+  run commit pass
+  expect game over 76/89; penalties -24 for ABCDEFQ and -11 for GHILOOU
+end
+
+cli cli-swap-and-phony-off-sixth
+  rule a phony that comes off as the sixth scoreless turn ends the game; the swap stands, so the penalty is for ABCDEFQ
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 100/164 3
+  run commit pass
+  run rack GHILOOU
+  run commit pass
+  run rack ABCDEFS
+  run commit @J8 J4 FAcES/B
+  run challenge
+  expect game over 76/153; penalties -24 for ABCDEFQ and -11 for GHILOOU
+end
+
+cli cli-short-flip-off-sixth
+  rule a flip under 50 that comes off as the sixth scoreless turn ends the game; no swap, so the penalty is for ABCDEFS
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 100/164 3
+  run commit pass
+  run rack GHILOOU
+  run commit pass
+  run rack ABCDEFS
+  run commit J4 FAcEs/B
+  run challenge
+  expect game over 85/153; penalties -15 for ABCDEFS and -11 for GHILOOU
+end
+
+cli cli-phony-off-sixth-after-swap
+  rule the challenger's swap stood when their own play came off a turn before, so their penalty is for ABCDEFQ
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 100/164 4
+  run commit @J8 J4 FAcES/B
+  run challenge
+  run rack GHILOOU
+  run commit 9D OOH
+  run challenge
+  expect game over 76/153; penalties -24 for ABCDEFQ and -11 for GHILOOU
+end
+
+cli cli-previous-undoes-swap
+  rule going back shows the s and the Q under it again
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  run commit @J8 pass
+  run previous
+  expect the CGP is M0 again, tail Q
+end
+
+cli cli-swap-alone
+  rule a swap needs a move after it
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  run commit @J8
+  expect error, nothing committed
+end
+
+cli cli-swap-ex-without-tiles
+  rule an exchange needs tiles
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  run commit @J8 ex
+  expect error, nothing committed
+end
+
+cli cli-swap-pass-extra
+  rule a pass takes no further argument
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  run commit @J8 pass ABC
+  expect error, nothing committed
+end
+
+cli cli-swap-play-extra
+  rule only an exchange takes the rack after it
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  run commit @J8 E6 FEEDBACk/Q ABC
+  expect error, nothing committed
+end
+
+cli cli-swap-last
+  rule the swap is a prefix
+  run cgp 15/15/15/15/15/15/15/3RETAINs5/15/15/15/15/15/15/15/Q ABCDEFS/GHILOOU 0/64 0
+  run commit pass @J8
+  expect error, nothing committed
+end
+
+# ======================================================================
+# Where the rules are silent or ambiguous, and the reading used here
+# ======================================================================
+# 1. GCG pass and exchange after a swap. The rules say move lines use the
+#    same text as moves, and GCG writes a pass as - and an exchange as -ABC.
+#    Read as: the swap is a prefix to the usual GCG text, '@J8 -' and '@J8
+#    -ABC'. The other reading is '@J8 pass' and '@J8 ex ABC'; reading both
+#    would be safe.
+# 2. The rack on the -- line of a phony that began with a swap. MAGPIE
+#    requires it to equal the rack of the play's line. Read as: it repeats
+#    the rack before the swap, though the player then holds the rack after
+#    it.
+# 3. A phony challenged off as the sixth scoreless turn ends the game, as in
+#    classic, with the penalties for the racks after any swap.
+# 4. The 50 point minimum is for the whole score of the play: main word,
+#    cross words and bingo bonus, with the bonus in force (-bb), after the
+#    swap, without a challenge bonus.
+# 5. Flipping a tile to show its own letter is legal, since any nonblank
+#    tile can be flipped, and so is swapping an I for an I.
+# 6. A flip that is short and also forms a non-word: one phony, not two.
+#    When phonies are not allowed either error will do.
+# 7. Two flips are rejected whether or not the tiles are on the rack; no
+#    case tests which error comes first.
+# 8. A real blank in the hand cannot pay for a swap, nor name a flipped
+#    tile: 'the real tile of its letter' is read as excluding it.
+# 9. An empty suffix (RETAINS/ with no blank placed) and lowercase entries
+#    (/q): read as errors. RETAINS/ alone has no case.
+# 10. A CGP whose board has lowercase letters but no tail: read as all real
+#    blanks, not as an error. More than two is then an error of the bag.
+# 11. A tail of ? only: accepted, and written back without a tail, since a
+#    tail is for a board with a fake blank.
+# 12. A tail that is an empty string (the 15 rows, then a slash): MAGPIE's
+#    reader drops empty rows, so today a trailing slash is accepted. An
+#    error would be stricter; no case.
+# 13. A tail or a suffix in classic, wordsmog or woadwage: read as an error,
+#    as today (16 rows).
+# 14. The swap's square is written column then row (@J8). @8J and @j8 are
+#    not covered; no case.
+# 15. The move after a swap is read against the board after it: the swapped
+#    square is typed in uppercase or as a period.
+# 16. If the move after a swap is refused, the swap is not made. The rules
+#    treat the turn as one; for a refused move they say nothing.
+# 17. A swap does not change when an exchange is allowed (seven tiles in the
+#    bag), and swap plus exchange with too few is refused whole.
+# 18. One swap a turn: 'an optional swap'. The same fake blank cannot be
+#    swapped twice, but a player may swap another one next turn.
+# 19. A swap by the opponent right after a flip is read as accepting the
+#    play: the challenge must come before the swap. No case.
+# 20. Whether a swap itself can be challenged: read as no, since it is
+#    checked when made.
+# 21. A flip under 50 in a GCG: accepted when loading, as phonies are, and
+#    it need not be followed by --.
+# 22. The final penalties and the end rack points use the racks after any
+#    swap. On this branch the CLI takes the penalty rack from the last pass
+#    line, which holds the rack before the swap, so this needs care.
+# 23. commit with a swap and a move number ('commit @J8 1'): not covered.
+#    A move that MAGPIE lists has its swap, so the number alone is enough;
+#    no case.
+# 24. cnote takes the same moves as commit; read as accepting the swap
+#    prefix too. No case.
+# 25. An exchange of a known count of unknown tiles after a swap in a GCG
+#    ('@J8 -5'): read as allowed, since the swap is public. No case.
+# 26. Tiles written with several characters, as in Catalan, Spanish or
+#    Polish: an entry in a suffix or a tail is one tile, however many
+#    characters it takes. All cases are English.
+# 27. What the opponent knows after a phony is challenged off: the flipped
+#    tile is public, so it is known to be on the rack, as are the gained
+#    tile and the others played. No case.

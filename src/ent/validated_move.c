@@ -14,6 +14,9 @@
 #include "board.h"
 #include "equity.h"
 #include "game.h"
+#include "if_only_move.h"
+#include "if_only_notation.h"
+#include "if_only_play.h"
 #include "klv.h"
 #include "kwg.h"
 #include "letter_distribution.h"
@@ -392,8 +395,16 @@ validate_split_move_tiles(const StringSplitter *split_move, const Game *game,
     return NULL;
   }
 
-  validate_tiles_played(ld, board, vm->move, tiles, tiles_played_rack,
-                        allow_playthrough, error_stack);
+  const char *blanks = if_only_find_blanks(tiles);
+  char *placed_tiles = blanks == NULL
+                           ? NULL
+                           : get_substring(tiles, 0, (int)(blanks - tiles) - 1);
+  validate_tiles_played(ld, board, vm->move,
+                        placed_tiles == NULL ? tiles : placed_tiles,
+                        tiles_played_rack, allow_playthrough, error_stack);
+  free(placed_tiles);
+  if_only_validate_blanks(game, vm->move, blanks, tiles_played_rack,
+                          error_stack);
 
   if (!error_stack_is_empty(error_stack)) {
     return NULL;
@@ -472,6 +483,29 @@ void validate_move(ValidatedMove *vm, const Game *game, int player_index,
   rack_destroy(tiles_played_rack);
 }
 
+// validated_moves_get_rack_tiles for a move that starts with an If Only swap,
+// of a rack from before it.
+static bool get_rack_tiles_before_swap(const Game *game, int player_index,
+                                       const char *move_string,
+                                       Rack *tiles_played_rack) {
+  ErrorStack *error_stack = error_stack_create();
+  IfOnlyMove swap;
+  const char *rest = NULL;
+  Game *game_after_swap = if_only_create_game_after_swap(
+      game, player_index, move_string, /*needs_rack=*/false, &swap, &rest,
+      error_stack);
+  error_stack_destroy(error_stack);
+  const bool success =
+      game_after_swap != NULL &&
+      validated_moves_get_rack_tiles(game_after_swap, player_index, rest,
+                                     tiles_played_rack);
+  if (success) {
+    if_only_tiles_before_swap(swap, tiles_played_rack);
+  }
+  game_destroy(game_after_swap);
+  return success;
+}
+
 bool validated_moves_get_rack_tiles(const Game *game, int player_index,
                                     const char *move_string,
                                     Rack *tiles_played_rack) {
@@ -479,6 +513,10 @@ bool validated_moves_get_rack_tiles(const Game *game, int player_index,
                                ld_get_size(game_get_ld(game)));
   if (player_index != 0 && player_index != 1) {
     return false;
+  }
+  if (if_only_starts_with_swap(move_string)) {
+    return get_rack_tiles_before_swap(game, player_index, move_string,
+                                      tiles_played_rack);
   }
   ValidatedMove vm = {
       .move = move_create(), .formed_words = NULL, .leave = NULL};
@@ -536,10 +574,19 @@ void validated_move_load(ValidatedMove *vm, const Game *game, int player_index,
 
     move_set_score(vm->move, score);
 
+    if (!allow_phonies && move_is_short_flip(vm->move)) {
+      error_stack_push(
+          error_stack, ERROR_STATUS_MOVE_VALIDATION_IF_ONLY_SCORE_TOO_LOW,
+          get_formatted_string("a play with a tile upside down must score at "
+                               "least %d: %s",
+                               IF_ONLY_MIN_FLIP_SCORE, move_string));
+      return;
+    }
+
     vm->formed_words = formed_words_create(board, vm->move);
 
-    formed_words_populate_validities(kwg, vm->formed_words,
-                                     game_get_variant(game));
+    formed_words_populate_player_validities(player, kwg, vm->formed_words,
+                                            game_get_variant(game));
 
     if (!allow_phonies) {
       for (int i = 0; i < formed_words_get_num_words(vm->formed_words); i++) {
@@ -598,6 +645,32 @@ void validated_move_load(ValidatedMove *vm, const Game *game, int player_index,
   }
 }
 
+// validated_move_load for a move that starts with an If Only swap. The rest of
+// it is loaded on a copy of the game with the swap made, so that its score and
+// leave are the ones from after it.
+static void validated_move_load_with_swap(ValidatedMove *vm, const Game *game,
+                                          int player_index,
+                                          const char *move_string,
+                                          bool allow_phonies,
+                                          bool allow_playthrough,
+                                          ErrorStack *error_stack) {
+  IfOnlyMove swap;
+  const char *rest = NULL;
+  Game *game_after_swap = if_only_create_game_after_swap(
+      game, player_index, move_string, /*needs_rack=*/true, &swap, &rest,
+      error_stack);
+  if (game_after_swap == NULL) {
+    return;
+  }
+  validated_move_load(vm, game_after_swap, player_index, rest, allow_phonies,
+                      allow_playthrough, error_stack);
+  game_destroy(game_after_swap);
+  if (error_stack_is_empty(error_stack)) {
+    move_set_if_only(vm->move,
+                     if_only_move_with_swap(move_get_if_only(vm->move), swap));
+  }
+}
+
 ValidatedMove *validated_move_create(const Game *game, int player_index,
                                      const char *move_string,
                                      bool allow_phonies, bool allow_playthrough,
@@ -611,8 +684,15 @@ ValidatedMove *validated_move_create(const Game *game, int player_index,
   char *trimmed_move_string = string_duplicate(move_string);
   trim_whitespace(trimmed_move_string);
 
-  validated_move_load(vm, game, player_index, trimmed_move_string,
-                      allow_phonies, allow_playthrough, error_stack);
+  if (if_only_starts_with_swap(trimmed_move_string) &&
+      (player_index == 0 || player_index == 1)) {
+    validated_move_load_with_swap(vm, game, player_index, trimmed_move_string,
+                                  allow_phonies, allow_playthrough,
+                                  error_stack);
+  } else {
+    validated_move_load(vm, game, player_index, trimmed_move_string,
+                        allow_phonies, allow_playthrough, error_stack);
+  }
 
   free(trimmed_move_string);
   return vm;
@@ -684,10 +764,13 @@ ValidatedMoves *validated_moves_create(const Game *game, int player_index,
 int validated_moves_get_unknown_exchange_count(const char *move_string) {
   StringSplitter *split_move = split_string_by_whitespace(move_string, true);
   int num_tiles_exchanged = 0;
-  if (string_splitter_get_number_of_items(split_move) == 2 &&
-      strings_iequal(string_splitter_get_item(split_move, 0),
+  // An If Only swap can come first.
+  const int exchange_idx = if_only_starts_with_swap(move_string) ? 1 : 0;
+  if (string_splitter_get_number_of_items(split_move) == exchange_idx + 2 &&
+      strings_iequal(string_splitter_get_item(split_move, exchange_idx),
                      UCGI_EXCHANGE_MOVE)) {
-    const char *count_string = string_splitter_get_item(split_move, 1);
+    const char *count_string =
+        string_splitter_get_item(split_move, exchange_idx + 1);
     // A count of more than two digits is not a rack's, and is left to
     // validation to refuse along with any other numeric tiles.
     if (count_string[0] != '\0' && string_length(count_string) <= 2 &&
@@ -733,6 +816,28 @@ ValidatedMoves *validated_moves_create_unknown_exchange(
         error_stack, ERROR_STATUS_MOVE_VALIDATION_EXCHANGE_INSUFFICIENT_TILES,
         get_formatted_string(
             "cannot exchange with fewer than %d tiles in the bag", RACK_SIZE));
+  }
+  return vms;
+}
+
+ValidatedMoves *validated_moves_create_unknown_exchange_after_swap(
+    const Game *game, int player_index, const char *move_string,
+    int num_tiles_exchanged, ErrorStack *error_stack) {
+  ValidatedMoves *vms = validated_moves_create_unknown_exchange(
+      game, num_tiles_exchanged, error_stack);
+  if (!error_stack_is_empty(error_stack)) {
+    return vms;
+  }
+  IfOnlyMove swap;
+  const char *rest = NULL;
+  Game *game_after_swap = if_only_create_game_after_swap(
+      game, player_index, move_string, /*needs_rack=*/true, &swap, &rest,
+      error_stack);
+  if (game_after_swap != NULL) {
+    Move *move = vms->moves[0]->move;
+    move_set_if_only(move,
+                     if_only_move_with_swap(move_get_if_only(move), swap));
+    game_destroy(game_after_swap);
   }
   return vms;
 }
@@ -833,24 +938,23 @@ void validated_moves_set_rack_to_played_letters(const ValidatedMoves *vms,
   rack_reset(rack_to_set);
   const int tiles_length = move_get_tiles_length(move);
   for (int j = 0; j < tiles_length; j++) {
-    const MachineLetter tile = move_get_tile(move, j);
-    if (tile != PLAYED_THROUGH_MARKER) {
-      if (get_is_blanked(tile)) {
-        rack_add_letter(rack_to_set, BLANK_MACHINE_LETTER);
-      } else {
-        rack_add_letter(rack_to_set, tile);
-      }
+    if (move_get_tile(move, j) != PLAYED_THROUGH_MARKER) {
+      move_add_tile_to_rack(move, j, rack_to_set);
     }
   }
 }
 
 // Returns true if the specified validated move contains
-// a phony for the main word and any of the formed words.
+// a phony for the main word and any of the formed words, or an If Only flip
+// that scores too little.
 bool validated_moves_is_phony(const ValidatedMoves *vms, int vm_index) {
   const Move *move = validated_moves_get_move(vms, vm_index);
   game_event_t move_type = move_get_type(move);
   if (move_type != GAME_EVENT_TILE_PLACEMENT_MOVE) {
     return false;
+  }
+  if (move_is_short_flip(move)) {
+    return true;
   }
   const FormedWords *fw = validated_moves_get_formed_words(vms, vm_index);
   int number_of_words = formed_words_get_num_words(fw);

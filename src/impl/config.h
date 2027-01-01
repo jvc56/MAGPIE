@@ -30,6 +30,7 @@
 #include "../util/io_util.h"
 #include "../util/json.h"
 #include "../util/string_util.h"
+#include "autoplay.h"
 #include "belief_sim.h"
 #include "endgame.h"
 #include "peg.h"
@@ -395,6 +396,16 @@ void config_infer(const Config *config, bool use_game_history, int target_index,
                   Rack *nontarget_known_rack,
                   bool use_inference_cutoff_optimization,
                   InferenceResults *results, ErrorStack *error_stack);
+// Fills the arguments with which config_autoplay runs autoplay, but for
+// game_args, which the caller points to somewhere first, and
+// pat_gen_output_name.
+void config_fill_autoplay_args(const Config *config,
+                               AutoplayArgs *autoplay_args,
+                               autoplay_t autoplay_type,
+                               const char *num_games_or_min_rack_targets,
+                               int games_before_force_draw_start,
+                               const char *const *forced_racks,
+                               int num_forced_racks);
 void config_autoplay(const Config *config, AutoplayResults *autoplay_results,
                      autoplay_t autoplay_type,
                      const char *num_games_or_min_rack_targets,

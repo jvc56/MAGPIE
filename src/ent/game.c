@@ -13,13 +13,14 @@
 #include "board.h"
 #include "cross_set_cache.h"
 #include "kwg.h"
-#include "kwg_alpha.h"
 #include "kwg_woadwage.h"
 #include "letter_distribution.h"
 #include "move_undo.h"
 #include "player.h"
 #include "players_data.h"
 #include "rack.h"
+#include "wmp.h"
+#include "wordsmog_words.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -39,6 +40,11 @@ typedef struct MinimalGameBackup {
   int starting_player_index;
   int consecutive_scoreless_turns;
   game_end_reason_t game_end_reason;
+#ifdef MAGPIE_BIG
+  // The known tiles of each player's rack, which the moves of an If Only game
+  // change. Only kept for such a game.
+  Rack known_racks[2];
+#endif
 } MinimalGameBackup;
 
 // The Game struct does not own the
@@ -108,6 +114,13 @@ game_variant_t get_game_variant_type_from_name(const char *variant_name) {
   } else if (strings_iequal(variant_name, GAME_VARIANT_WOADWAGE_NAME)) {
     game_variant = GAME_VARIANT_WOADWAGE;
   }
+#ifdef MAGPIE_BIG
+  if (strings_iequal(variant_name, GAME_VARIANT_IF_ONLY_NAME)) {
+    game_variant = GAME_VARIANT_IF_ONLY;
+  } else if (strings_iequal(variant_name, GAME_VARIANT_LONIFY_NAME)) {
+    game_variant = GAME_VARIANT_LONIFY;
+  }
+#endif
   return game_variant;
 }
 
@@ -293,6 +306,16 @@ static inline const KWG *get_kwg_for_cross_set(const Game *game,
   return player_get_kwg(game_get_player(game, cross_set_index));
 }
 
+// The wordmap for WordSmog's cross sets, or NULL for get_kwg_for_cross_set's
+// word graph to give them. An override word graph has fewer words than the
+// player's wordmap.
+static inline const WMP *get_wmp_for_alpha_cross_set(const Game *game,
+                                                     int cross_set_index) {
+  return game->override_kwgs[0] != NULL
+             ? NULL
+             : wordsmog_get_wmp(game_get_player(game, cross_set_index));
+}
+
 // game_gen_cross_set_tracked saves only this square in the cross direction.
 // Update its undo saves if WordSmog starts writing other squares.
 static inline void game_gen_alpha_cross_set(const Game *game, int row, int col,
@@ -335,11 +358,11 @@ static inline void game_gen_alpha_cross_set(const Game *game, int row, int col,
     score += traverse_backwards_for_score(board, ld, row, right_col);
   }
 
-  const KWG *kwg = get_kwg_for_cross_set(game, cross_set_index);
-
   board_set_cross_set_with_blank(
       board, row, col, dir, cross_set_index,
-      kwg_compute_alpha_cross_set(kwg, &cross_set_rack));
+      wordsmog_get_cross_set(get_wmp_for_alpha_cross_set(game, cross_set_index),
+                             get_kwg_for_cross_set(game, cross_set_index), ld,
+                             &cross_set_rack));
   board_set_cross_score(board, row, col, dir, cross_set_index, score);
 }
 
@@ -636,7 +659,8 @@ static inline void game_gen_classic_cross_set(const Game *game, int row,
 
 void game_gen_cross_set(const Game *game, int row, int col, int dir,
                         int cross_set_index) {
-  const game_variant_t variant = game_get_variant(game);
+  const game_variant_t variant =
+      game_variant_word_rules(game_get_variant(game));
   if (variant == GAME_VARIANT_CLASSIC) {
     game_gen_classic_cross_set(game, row, col, dir, cross_set_index, NULL);
   } else if (variant == GAME_VARIANT_WOADWAGE) {
@@ -653,7 +677,7 @@ void game_gen_cross_set_tracked(const Game *game, int row, int col, int dir,
   }
   const Board *board = game_get_board(game);
   move_undo_save_square_at(undo, board, row, col, dir, cross_set_index);
-  if (game_get_variant(game) == GAME_VARIANT_CLASSIC) {
+  if (game_variant_word_rules(game_get_variant(game)) == GAME_VARIANT_CLASSIC) {
     game_gen_classic_cross_set(game, row, col, dir, cross_set_index, undo);
   } else {
     // Woadwage resets the square's own extension sets. WordSmog writes
@@ -758,6 +782,35 @@ MoveUndo *game_get_open_rollout_board_undo(const Game *game) {
   return game->rollout_board_undo_open ? game->rollout_board_undo : NULL;
 }
 
+// Plays WordSmog without PAT in a big build, whatever weights the players have
+// loaded: they were fitted to the classic game, and price a hook by the words
+// it spells.
+static void game_leave_out_wordsmog_pat(Game *game) {
+#ifdef MAGPIE_BIG
+  if (game_variant_is_wordsmog(game->variant)) {
+    for (int player_index = 0; player_index < 2; player_index++) {
+      player_set_pat(game->players[player_index], NULL);
+    }
+  }
+#else
+  (void)game;
+#endif
+}
+
+// Clears what the game's last variant left on the board where WordSmog's cross
+// sets don't write, for the caller to generate them again. The extension sets
+// of a classic position would rule out plays that WordSmog allows. A big build
+// only: the normal build's WordSmog keeps them.
+static void game_clear_crosses_for_wordsmog(Game *game) {
+#ifdef MAGPIE_BIG
+  if (game_variant_is_wordsmog(game->variant)) {
+    board_set_all_crosses(game->board);
+  }
+#else
+  (void)game;
+#endif
+}
+
 void game_update(Game *game, const GameArgs *game_args) {
   game->ld = game_args->ld;
   game->bingo_bonus = int_to_equity(game_args->bingo_bonus);
@@ -771,8 +824,10 @@ void game_update(Game *game, const GameArgs *game_args) {
   board_apply_layout(game_args->board_layout, game->board);
 
   game->variant = game_args->game_variant;
+  game_leave_out_wordsmog_pat(game);
   // The owner may have replaced or reloaded lexical data, including at the
   // same address. The cross sets must match the new tables.
+  game_clear_crosses_for_wordsmog(game);
   game_gen_all_cross_sets(game);
 }
 
@@ -797,6 +852,7 @@ Game *game_create(const GameArgs *game_args) {
   game->max_scoreless_turns = MAX_SCORELESS_TURNS;
   game->game_end_reason = GAME_END_REASON_NONE;
   game->variant = game_args->game_variant;
+  game_leave_out_wordsmog_pat(game);
   game->override_kwgs[0] = NULL;
   game->override_kwgs[1] = NULL;
   game->dual_lexicon_mode = DUAL_LEXICON_MODE_IGNORANT;
@@ -905,6 +961,10 @@ void game_backup(Game *game) {
   state->board_recorded = game->backup_mode == BACKUP_MODE_SIMULATION &&
                           game->rollout_board_undo != NULL &&
                           !game->rollout_board_undo_open;
+#ifdef MAGPIE_BIG
+  // The record holds no If Only fake blanks or swaps.
+  state->board_recorded = state->board_recorded && !game_is_if_only(game);
+#endif
   if (state->board_recorded) {
     MoveUndo *undo = game->rollout_board_undo;
     move_undo_reset(undo);
@@ -927,6 +987,14 @@ void game_backup(Game *game) {
   state->p0score = player_get_score(player0);
   rack_copy(state->p1rack, player_get_rack(player1));
   state->p1score = player_get_score(player1);
+#ifdef MAGPIE_BIG
+  if (game_is_if_only(game)) {
+    for (int player_index = 0; player_index < 2; player_index++) {
+      state->known_racks[player_index] =
+          *player_get_known_rack_from_phonies(game->players[player_index]);
+    }
+  }
+#endif
 }
 
 void game_unplay_last_move(Game *game) {
@@ -957,6 +1025,14 @@ void game_unplay_last_move(Game *game) {
   player_set_score(player1, state->p1score);
   rack_copy(player_get_rack(player0), state->p0rack);
   rack_copy(player_get_rack(player1), state->p1rack);
+#ifdef MAGPIE_BIG
+  if (game_is_if_only(game)) {
+    for (int player_index = 0; player_index < 2; player_index++) {
+      rack_copy(player_get_known_rack_from_phonies(game->players[player_index]),
+                &state->known_racks[player_index]);
+    }
+  }
+#endif
   bag_copy(game->bag, state->bag);
   if (state->board_recorded) {
     const MoveUndo *undo = game->rollout_board_undo;

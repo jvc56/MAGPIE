@@ -2,12 +2,14 @@
 
 #include "../def/game_history_defs.h"
 #include "../ent/board.h"
+#include "../ent/if_only_play.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
 #include "../ent/validated_move.h"
 #include "../ent/words.h"
 #include "../str/move_string.h"
 #include "../util/string_util.h"
+#include "if_only_string.h"
 #include "letter_distribution_string.h"
 #include <stdlib.h>
 
@@ -40,6 +42,13 @@ char *validated_move_get_phonies_formed(const LetterDistribution *ld,
         phonies_formed = true;
       }
     }
+  }
+  if (move_is_short_flip(move)) {
+    if (phonies_formed) {
+      string_builder_add_string(phonies_string_builder, ",");
+    }
+    string_builder_add_if_only_short_flip(phonies_string_builder);
+    phonies_formed = true;
   }
   if (!phonies_formed) {
     string_builder_destroy(phonies_string_builder);

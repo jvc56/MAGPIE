@@ -21,6 +21,7 @@
 #include "../util/io_util.h"
 #include "../util/string_util.h"
 #include "equity_string.h"
+#include "if_only_string.h"
 #include "letter_distribution_string.h"
 #include "move_string.h"
 #include "rack_string.h"
@@ -492,11 +493,13 @@ void string_builder_add_game_internal(
                                              false);
           break;
         case GAME_EVENT_PASS:
+          string_builder_add_if_only_event_swap(game_string, game_event);
           string_builder_add_string(game_string, "(pass) ");
           string_builder_add_game_event_rack(game_string, game_event, ld,
                                              false);
           break;
-        case GAME_EVENT_EXCHANGE:;
+        case GAME_EVENT_EXCHANGE:
+          string_builder_add_if_only_event_swap(game_string, game_event);
           const Move *move =
               validated_moves_get_move(game_event_get_vms(game_event), 0);
           if (move_is_unknown_exchange(move)) {
@@ -680,6 +683,14 @@ void string_builder_add_game_variant(StringBuilder *sb,
   case GAME_VARIANT_WOADWAGE:
     variant_name = GAME_VARIANT_WOADWAGE_NAME;
     break;
+#ifdef MAGPIE_BIG
+  case GAME_VARIANT_IF_ONLY:
+    variant_name = GAME_VARIANT_IF_ONLY_NAME;
+    break;
+  case GAME_VARIANT_LONIFY:
+    variant_name = GAME_VARIANT_LONIFY_NAME;
+    break;
+#endif
   default:
     variant_name = GAME_VARIANT_UNKNOWN_NAME;
     break;

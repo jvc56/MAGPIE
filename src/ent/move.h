@@ -9,6 +9,7 @@
 #include "../ent/rack.h"
 #include "../util/io_util.h"
 #include "board.h"
+#include "if_only_move.h"
 #include <assert.h>
 #include <math.h>
 #include <stdbool.h>
@@ -33,6 +34,9 @@ typedef struct Move {
   uint8_t tiles_length;
   uint8_t dir;
   MachineLetter tiles[MOVE_MAX_TILES];
+#ifdef MAGPIE_BIG
+  IfOnlyMove if_only;
+#endif
 } Move;
 
 // SmallMove is a compact 128-bit move representation used by the endgame
@@ -148,8 +152,71 @@ static inline MachineLetter move_get_tile(const Move *move, int index) {
   return move->tiles[index];
 }
 
+// The move's If Only flip and swap, which only a big build's moves can have.
+static inline IfOnlyMove move_get_if_only(const Move *move) {
+#ifdef MAGPIE_BIG
+  return move->if_only;
+#else
+  (void)move;
+  return (IfOnlyMove){0};
+#endif
+}
+
+static inline void move_set_if_only(Move *move, IfOnlyMove if_only) {
+#ifdef MAGPIE_BIG
+  move->if_only = if_only;
+#else
+  (void)move;
+  (void)if_only;
+#endif
+}
+
+// The move's tile at index, as the rack has it but for a real blank, which is
+// blanked: an If Only flip is the tile played upside down. tile is the one at
+// index, for a caller that has read it.
+static inline MachineLetter move_unflip_tile(const Move *move, int index,
+                                             MachineLetter tile) {
+  const IfOnlyMove if_only = move_get_if_only(move);
+  return if_only_move_has_flip(if_only) && index == if_only.flipped_index
+             ? if_only.flipped_tile
+             : tile;
+}
+
+// The tile of the rack that the move's tile at index is: the blank for a blank,
+// and the tile played upside down for an If Only flip. It must not be a
+// played-through tile of a placement.
+static inline MachineLetter move_get_rack_tile(const Move *move, int index) {
+  const MachineLetter tile = move_unflip_tile(move, index, move->tiles[index]);
+  return get_is_blanked(tile) ? BLANK_MACHINE_LETTER : tile;
+}
+
+// Takes that tile from rack.
+static inline void move_take_tile_from_rack(const Move *move, int index,
+                                            Rack *rack) {
+  const MachineLetter tile = move_unflip_tile(move, index, move->tiles[index]);
+  if (get_is_blanked(tile)) {
+    rack_take_letter(rack, BLANK_MACHINE_LETTER);
+  } else {
+    rack_take_letter(rack, tile);
+  }
+}
+
+// Adds that tile to rack.
+static inline void move_add_tile_to_rack(const Move *move, int index,
+                                         Rack *rack) {
+  const MachineLetter tile = move_unflip_tile(move, index, move->tiles[index]);
+  if (get_is_blanked(tile)) {
+    rack_add_letter(rack, BLANK_MACHINE_LETTER);
+  } else {
+    rack_add_letter(rack, tile);
+  }
+}
+
+// Sets the type of a move that is made a field at a time, and so has no If Only
+// flip or swap yet.
 static inline void move_set_type(Move *move, game_event_t move_type) {
   move->move_type = move_type;
+  move_set_if_only(move, (IfOnlyMove){0});
 }
 
 static inline void move_set_score(Move *move, Equity score) {
@@ -214,6 +281,7 @@ static inline void move_set_all_except_equity(Move *move,
   move->tiles_played = tiles_played;
   move->dir = dir;
   move->move_type = move_type;
+  move_set_if_only(move, (IfOnlyMove){0});
   if (move_type == GAME_EVENT_EXCHANGE) {
     move->tiles_length = move->tiles_played;
   } else {
@@ -392,6 +460,11 @@ static inline int compare_moves(const Move *move_1, const Move *move_2,
       return move_1->tiles[i] < move_2->tiles[i];
     }
   }
+  const int if_only_order =
+      if_only_move_compare(move_get_if_only(move_1), move_get_if_only(move_2));
+  if (if_only_order != -1) {
+    return if_only_order;
+  }
   if (!allow_duplicates) {
     log_fatal("duplicate move type '%d' in move list detected",
               move_1->move_type);
@@ -435,6 +508,11 @@ static inline int compare_moves_without_equity(const Move *move_1,
       return move_1->tiles[i] < move_2->tiles[i];
     }
   }
+  const int if_only_order =
+      if_only_move_compare(move_get_if_only(move_1), move_get_if_only(move_2));
+  if (if_only_order != -1) {
+    return if_only_order;
+  }
   if (!allow_duplicates) {
     log_fatal("duplicate move in move list detected: %d", move_1->move_type);
   }
@@ -469,7 +547,10 @@ static inline bool moves_are_transposed(const Move *move_1,
       return false;
     }
   }
-  return true;
+  // There is nothing to swap on the empty board that a play can be transposed
+  // on, so only the flips can differ.
+  return if_only_move_compare(move_get_if_only(move_1),
+                              move_get_if_only(move_2)) == -1;
 }
 
 static inline void move_key_set_field(uint64_t *key, int *bit_index,
@@ -509,11 +590,7 @@ static inline uint64_t move_get_similarity_key(const Move *m,
     if (tile == PLAYED_THROUGH_MARKER) {
       continue;
     }
-    MachineLetter ml = tile;
-    if (get_is_blanked(ml)) {
-      ml = BLANK_MACHINE_LETTER;
-    }
-    rack_add_letter(&move_tiles_played, ml);
+    rack_add_letter(&move_tiles_played, move_get_rack_tile(m, i));
   }
   const int rack_dist_size = rack_get_dist_size(&move_tiles_played);
   for (MachineLetter i = 0; i < rack_dist_size; i++) {
@@ -528,6 +605,15 @@ static inline uint64_t move_get_similarity_key(const Move *m,
     }
   }
   move_key_set_field(&key, &shift, (uint64_t)m->score, 64 - shift);
+  const IfOnlyMove if_only = move_get_if_only(m);
+  if (if_only_move_has_flip(if_only) || if_only_move_has_swap(if_only)) {
+    // Moves with different flips or swaps are never similar: they leave other
+    // fake blanks on the board.
+    const MachineLetter flipped_letter =
+        if_only_move_has_flip(if_only) ? move_get_tile(m, if_only.flipped_index)
+                                       : 0;
+    key = if_only_move_hash(if_only, flipped_letter, key);
+  }
   return key;
 }
 
@@ -985,6 +1071,7 @@ static inline void small_move_to_move(Move *move, const SmallMove *sm,
     midx++;
   }
   move->move_type = GAME_EVENT_TILE_PLACEMENT_MOVE;
+  move_set_if_only(move, (IfOnlyMove){0});
   move->tiles_length = midx;
   move->tiles_played = tidx;
   move->score = int_to_equity(small_move_get_score(sm));

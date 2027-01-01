@@ -16,6 +16,8 @@
 #include "../ent/equity.h"
 #include "../ent/game.h"
 #include "../ent/game_history.h"
+#include "../ent/if_only_event.h"
+#include "../ent/if_only_play.h"
 #include "../ent/inference_results.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
@@ -38,6 +40,7 @@
 #include "../util/string_util.h"
 #include "endgame.h"
 #include "gameplay.h"
+#include "inference.h"
 #include "move_gen.h"
 #include "peg.h"
 #include "plain_static.h"
@@ -1467,6 +1470,7 @@ Move analyze_get_move_or_pass_if_phony(const ValidatedMoves *vms) {
   if (validated_moves_is_phony(vms, 0)) {
     Move pass_move;
     move_set_as_pass(&pass_move);
+    if_only_keep_swap(validated_moves_get_if_only(vms), &pass_move);
     return pass_move;
   }
   Move move = *validated_moves_get_move(vms, 0);
@@ -1751,8 +1755,9 @@ static void analyze_with_sim(const GameEvent *event, TurnResult *turn_result,
   args->sim_args.inference_results = ctx->inference_results;
   const bool original_infer_arg = args->sim_args.use_inference;
   const bool use_inference_for_this_turn =
-      original_infer_arg && turn_result->event_idx > 0 &&
-      !opp_rack_fully_known && !opp_played_full_rack;
+      inference_supports_variant(ctx->game) && original_infer_arg &&
+      turn_result->event_idx > 0 && !opp_rack_fully_known &&
+      !opp_played_full_rack;
   args->sim_args.use_inference = use_inference_for_this_turn;
 
   // When inference is enabled, pre-set nontarget_known_rack to the current
@@ -2275,12 +2280,15 @@ void analyze_game(AnalyzeArgs *analyze_args, AnalyzeCtx **analyze_ctx,
                           analyze_args->human_readable,
                           analyze_args->show_mistakes, is_first_analyzed_turn,
                           vertical_opening_is_transposable, error_stack);
-    } else if (peg_supports_rack_size() && mover_rack_size == RACK_SIZE &&
+      // cppcheck-suppress knownConditionTrueFalse
+    } else if (peg_supports_rack_size() && peg_supports_variant(ctx->game) &&
+               mover_rack_size == RACK_SIZE &&
                unseen_for_peg >= RACK_SIZE + PEG_MIN_BAG &&
                unseen_for_peg <= RACK_SIZE + analyze_args->peg_max_bag) {
       analyze_with_peg(event, &turn_result, game_history, ld, report_path, ctx,
                        analyze_args, is_first_analyzed_turn, error_stack);
-    } else if (bag_letters == 0 && endgame_supports_racks(ctx->game)) {
+    } else if (bag_letters == 0 && endgame_supports_racks(ctx->game) &&
+               endgame_supports_variant(ctx->game)) {
       analysis_type = ANALYSIS_TYPE_ENDGAME;
       analyze_with_endgame(event, &turn_result, game_history, ld, report_path,
                            ctx, analyze_args, is_first_analyzed_turn,

@@ -5,6 +5,7 @@
 #include "../def/move_defs.h"
 #include "../util/io_util.h"
 #include "board.h"
+#include "if_only_move.h"
 #include "letter_distribution.h"
 #include "move.h"
 #include "rack.h"
@@ -229,6 +230,8 @@ static inline bool best_move_carry_same_placement(const Move *move,
          move_get_col_start(move) == move_get_col_start(other) &&
          move_get_dir(move) == move_get_dir(other) &&
          move_get_tiles_length(move) == move_get_tiles_length(other) &&
+         if_only_move_compare(move_get_if_only(move),
+                              move_get_if_only(other)) == -1 &&
          memcmp(move->tiles, other->tiles,
                 sizeof(move->tiles[0]) * move_get_tiles_length(move)) == 0;
 }

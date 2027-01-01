@@ -15,6 +15,7 @@
 #include "../ent/cross_set_cache.h"
 #include "../ent/equity.h"
 #include "../ent/game.h"
+#include "../ent/if_only_board.h"
 #include "../ent/letter_distribution.h"
 #include "../ent/move.h"
 #include "../ent/play_feature.h"
@@ -562,10 +563,12 @@ static const Move *rlamc_ply_play(RlamcWorker *worker, const RlamcEval *eval,
   return rlamc_top_play(worker, game, worker->reply_ply + ply, carry);
 }
 
-// A hash of a square holding a letter.
+// A hash of a square holding a letter, and of the tile under it if it is an If
+// Only fake blank's, as the unseen tiles depend on that.
 static uint64_t rlamc_square_hash(const int row, const int col,
-                                  const MachineLetter letter) {
-  return rlamc_mix(0xC2B2AE3D27D4EB4FULL ^
+                                  const MachineLetter letter,
+                                  const MachineLetter tile_under) {
+  return rlamc_mix(0xC2B2AE3D27D4EB4FULL ^ ((uint64_t)tile_under << 32) ^
                    ((uint64_t)((row * BOARD_DIM + col) * 256 + letter)));
 }
 
@@ -575,7 +578,8 @@ static uint64_t rlamc_board_hash(const Board *board) {
     for (int col = 0; col < BOARD_DIM; col++) {
       const MachineLetter letter = board_get_letter(board, row, col);
       if (letter != ALPHABET_EMPTY_SQUARE_MARKER) {
-        hash ^= rlamc_square_hash(row, col, letter);
+        hash ^= rlamc_square_hash(
+            row, col, letter, board_get_tile_under_fake_blank(board, row, col));
       }
     }
   }

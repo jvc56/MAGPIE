@@ -1085,6 +1085,19 @@ bool parse_gcg_line(GCGParser *gcg_parser, const char *gcg_line,
     break;
   }
 
+#ifdef MAGPIE_BIG
+  // The If Only swap that starts a move is part of its string.
+  if (cgp_move_string &&
+      gcg_parser->matching_groups[GCG_IF_ONLY_SWAP_CAPTURE].start >= 0) {
+    char *swap = get_matching_group_as_string(gcg_parser, gcg_line,
+                                              GCG_IF_ONLY_SWAP_CAPTURE);
+    char *move_string = cgp_move_string;
+    cgp_move_string = get_formatted_string("%s %s", swap, move_string);
+    free(move_string);
+    free(swap);
+  }
+#endif
+
   if (game_event) {
     game_event_set_cgp_move_string(game_event, cgp_move_string);
     game_event_set_move_score(game_event, move_score);

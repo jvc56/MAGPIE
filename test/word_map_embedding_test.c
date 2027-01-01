@@ -19,6 +19,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Left out of a big build: see big_left_out_tests.c.
+#ifndef MAGPIE_BIG
+
 static void test_word_map_atomic_write(const WMP *wmp) {
   char *directory = test_platform_make_temporary_directory("magpie-wmp-write-");
   char *filename = get_formatted_string("%s/table.wmp", directory);
@@ -246,3 +249,5 @@ void test_word_map_embedding(void) {
   wmp_build_progress_destroy(progress);
   magpie_destroy(mp);
 }
+
+#endif // MAGPIE_BIG

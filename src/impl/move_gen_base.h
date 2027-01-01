@@ -16,6 +16,8 @@
 #include "../ent/board.h"
 #include "../ent/bonus_square.h"
 #include "../ent/equity.h"
+#include "../ent/game.h"
+#include "../ent/if_only_move.h"
 #include "../ent/klv.h"
 #include "../ent/kwg.h"
 #include "../ent/lane_shadow_cache.h"
@@ -29,6 +31,7 @@
 #include "../ent/static_eval.h"
 #include "../util/io_util.h"
 #include "wmp_move_gen.h"
+#include "wordsmog_blank_sets.h"
 #include <assert.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -106,6 +109,55 @@ typedef struct MovegenBudget {
   uint64_t limit;
   _Atomic uint64_t spent;
 } MovegenBudget;
+
+#ifdef MAGPIE_BIG
+// What a generation of an If Only game's plays holds besides (see
+// movegen_if_only.h).
+typedef struct IfOnlyGen {
+  bool is_if_only;
+  // Whether loading a position keeps the plays recorded so far, to add those of
+  // the position after a swap, and whether recording the pass is put off.
+  bool keeps_plays;
+  bool puts_off_pass;
+  // Whether the plays searched for are those with a flip.
+  bool is_flip_pass;
+  // Whether a flip pass looks up its words in a word graph of alphagrams, as
+  // it would in the wordmap that there isn't.
+  bool uses_alphagrams;
+  // The swap made before the position, and while a play is recorded, its flip.
+  IfOnlyMove move;
+  // Whether what a flip pass's plays are worth depends on their leaves by more
+  // than the leave value.
+  bool pat_reads_leaves;
+  // The rack's tiles in the order of the leave map's bits, the bits of those
+  // that are the same as the tile below, and how many of the lowest are blanks.
+  MachineLetter tiles[RACK_SIZE];
+  int num_tiles;
+  int repeated_tiles;
+  int num_real_blanks;
+  // A flip pass with the wordmap has a subrack for each choice of the rack's
+  // tiles that leaves one to flip, with a blank added for that one. They are
+  // where the WMPMoveGen has its nonplaythrough subracks, indexed by how many
+  // tiles they have without the blank. This is by that index: the tiles that
+  // are left, the flipped one included, as an index of the leave map, and the
+  // one whose flip is the best.
+  bool has_subracks[RACK_SIZE + 1];
+  uint16_t kept_tiles[1 << RACK_SIZE];
+  MachineLetter best_flipped_tiles[1 << RACK_SIZE];
+  // The index of the subrack whose plays are being recorded.
+  int subrack_idx;
+  // For the nonplaythrough plays of each number of tiles, whether it is known
+  // yet if any subrack makes a word, whether one does, and then the part of
+  // their bound that is not the score.
+  bool knows_length[RACK_SIZE + 1];
+  bool has_word_of_length[RACK_SIZE + 1];
+  Equity nonplaythrough_equities[RACK_SIZE + 1];
+  // Room for a copy of the game with a swap made, or NULL, and the fingerprint
+  // of the letter distribution whose bag it has room for.
+  Game *game_after_swap;
+  uint64_t game_after_swap_ld_fingerprint;
+} IfOnlyGen;
+#endif
 
 typedef struct MoveGen {
   // Move generations made on this MoveGen: generate_moves and
@@ -369,7 +421,80 @@ typedef struct MoveGen {
   // subrack_cache_epoch + 1 here. A pool-shifted generation takes such an
   // entry while the epoch is the same, and recomputes its leave values.
   uint64_t pool_shift_subrack_epochs[MOVEGEN_SUBRACK_CACHE_SIZE];
+#ifdef MAGPIE_BIG
+  // What the blanks of a WordSmog play can stand for.
+  WordsmogBlankSets wordsmog_blank_sets;
+  IfOnlyGen if_only;
+#endif
 } MoveGen;
+
+// The If Only state that the shared code asks about (see IfOnlyGen). In the
+// normal build the answers are constants, and the code that asks compiles to
+// nothing.
+
+// Whether the game of the generation has If Only's fake blanks and swaps.
+static inline bool gen_is_if_only(const MoveGen *gen) {
+#ifdef MAGPIE_BIG
+  return gen->if_only.is_if_only;
+#else
+  (void)gen;
+  return false;
+#endif
+}
+
+static inline void gen_set_is_if_only(MoveGen *gen, const Game *game) {
+#ifdef MAGPIE_BIG
+  gen->if_only.is_if_only = game_is_if_only(game);
+#else
+  (void)gen;
+  (void)game;
+#endif
+}
+
+static inline bool gen_keeps_plays(const MoveGen *gen) {
+#ifdef MAGPIE_BIG
+  return gen->if_only.keeps_plays;
+#else
+  (void)gen;
+  return false;
+#endif
+}
+
+static inline bool gen_puts_off_pass(const MoveGen *gen) {
+#ifdef MAGPIE_BIG
+  return gen->if_only.puts_off_pass;
+#else
+  (void)gen;
+  return false;
+#endif
+}
+
+// The most tiles that a play can have: the rack's, which has a blank too many
+// for the shadow of an If Only flip pass.
+static inline int gen_get_most_tiles_to_play(const MoveGen *gen) {
+  const int num_tiles = rack_get_total_letters(&gen->player_rack);
+#ifdef MAGPIE_BIG
+  return num_tiles - (gen->if_only.is_flip_pass ? 1 : 0);
+#else
+  return num_tiles;
+#endif
+}
+
+// Gives a move that is being recorded the generation's swap and flip, if it has
+// them, and has the notation of an If Only game's placement name its blanks.
+static inline void gen_set_move_if_only(const MoveGen *gen, Move *move) {
+#ifdef MAGPIE_BIG
+  if (gen->if_only.is_if_only) {
+    IfOnlyMove if_only = gen->if_only.move;
+    if_only.names_blanks =
+        move_get_type(move) == GAME_EVENT_TILE_PLACEMENT_MOVE;
+    move_set_if_only(move, if_only);
+  }
+#else
+  (void)gen;
+  (void)move;
+#endif
+}
 
 // Cache getter functions
 
@@ -730,6 +855,7 @@ static inline void update_best_move_or_insert_into_movelist(
     Move *move = move_list_get_spare_move(gen->move_list);
     set_play_for_record(move, move_type, leftstrip, rightstrip, score,
                         start_row, start_col, tiles_played, dir, strip);
+    gen_set_move_if_only(gen, move);
     move_equity_or_score = get_move_equity_for_sort_type(gen, move, score);
     if (gen->move_record_type == MOVE_RECORD_WITHIN_X_EQUITY_OF_BEST) {
       // This updates the cutoff move internally so no update will be pending
@@ -743,6 +869,7 @@ static inline void update_best_move_or_insert_into_movelist(
     Move *current_move = gen_get_current_move(gen);
     set_play_for_record(current_move, move_type, leftstrip, rightstrip, score,
                         start_row, start_col, tiles_played, dir, strip);
+    gen_set_move_if_only(gen, current_move);
     if (gen->move_sort_type == MOVE_SORT_EQUITY && gen_pat_is_active(gen) &&
         !gen->stop_on_threshold) {
       const Equity equity_without_pat =
@@ -829,6 +956,13 @@ static inline void update_best_move_or_insert_into_movelist(
   }
 }
 
+#ifdef MAGPIE_BIG
+// Records the plays that the word graph's search has on gen->strip in a flip
+// pass. Defined in movegen_if_only.c.
+void if_only_record_graph_play(MoveGen *gen, int leftstrip, int rightstrip,
+                               Equity score);
+#endif
+
 static inline void record_tile_placement_move(MoveGen *gen, int leftstrip,
                                               int rightstrip,
                                               int main_word_score,
@@ -845,6 +979,13 @@ static inline void record_tile_placement_move(MoveGen *gen, int leftstrip,
 
   const Equity score =
       main_word_score * word_multiplier + cross_score + bingo_bonus;
+
+#ifdef MAGPIE_BIG
+  if (gen->if_only.is_flip_pass) {
+    if_only_record_graph_play(gen, leftstrip, rightstrip, score);
+    return;
+  }
+#endif
 
   update_best_move_or_insert_into_movelist(
       gen, leftstrip, rightstrip, GAME_EVENT_TILE_PLACEMENT_MOVE, score,
@@ -972,5 +1113,172 @@ static inline bool play_is_nonempty_and_nonduplicate(int tiles_played,
                                                      bool is_unique) {
   return (tiles_played > 1) || ((tiles_played == 1) && is_unique);
 }
+
+// With the bag empty, a WMP play is priced by the tiles it leaves and not by a
+// leave value: sets gen->leave to the rack without the anchor's subrack at
+// subrack_idx, and the leave value to 0.
+static inline __attribute__((always_inline)) void
+gen_set_empty_bag_leave(MoveGen *gen, const Anchor *anchor, int subrack_idx) {
+  WMPMoveGen *wgen = &gen->wmp_move_gen;
+  wgen->leave_value = 0;
+  for (int ml = 0; ml < ld_get_size(&gen->ld); ml++) {
+    const int leave_num_ml =
+        rack_get_letter(&gen->player_rack, ml) -
+        bit_rack_get_letter(
+            wmp_move_gen_get_nonplaythrough_subrack(wgen, subrack_idx), ml);
+    rack_set_letter(&gen->leave, ml, leave_num_ml);
+  }
+  rack_set_total_letters(&gen->leave,
+                         rack_get_total_letters(&gen->player_rack) -
+                             anchor->tiles_to_play);
+}
+
+// The bits of the columns from leftmost to rightmost.
+static inline uint32_t wordmap_gen_col_range(int leftmost_col,
+                                             int rightmost_col) {
+  return (((uint32_t)2 << rightmost_col) - 1U) &
+         ~(((uint32_t)1 << leftmost_col) - 1U);
+}
+
+// For each letter, the board columns of this anchor's words where the letter
+// may go: the column of a tile it matches, or an empty square whose cross set
+// holds it. Bit col of letter_cols[ml] is set when ml fits at col.
+//
+// Most squares away from the tiles allow every letter, so the columns that do
+// are found first and given to every letter at once; only the restricted
+// columns are walked letter by letter.
+static inline void wordmap_gen_load_letter_cols(
+    const MoveGen *gen, int leftmost_start_col, int rightmost_start_col,
+    int word_length, uint32_t playthrough_positions, uint32_t *letter_cols) {
+  const int last_col = rightmost_start_col + word_length - 1;
+  assert(last_col < BOARD_DIM);
+  const uint64_t letter_universe =
+      (((uint64_t)1 << ld_get_size(&gen->ld)) - 1) & ~(uint64_t)1;
+  uint64_t col_letters[BOARD_DIM];
+  uint32_t open_cols = 0;
+  for (int col = leftmost_start_col; col <= last_col; col++) {
+    const uint64_t board_letter_mask = (uint64_t)1
+                                       << (get_unblanked_machine_letter(
+                                               gen_cache_get_letter(gen, col)) &
+                                           (MachineLetter)63);
+    const uint64_t letters = (((playthrough_positions >> col) & 1U) != 0
+                                  ? board_letter_mask
+                                  : gen_cache_get_cross_set(gen, col)) &
+                             letter_universe;
+    col_letters[col] = letters;
+    open_cols |= (uint32_t)(letters == letter_universe) << col;
+  }
+  uint32_t restricted_cols =
+      wordmap_gen_col_range(leftmost_start_col, last_col) & ~open_cols;
+  for (int ml = 0; ml < BIT_RACK_MAX_ALPHABET_SIZE; ml++) {
+    letter_cols[ml] = open_cols;
+  }
+  while (restricted_cols != 0) {
+    const int col = lowest_set_bit_index(restricted_cols);
+    restricted_cols &= restricted_cols - 1;
+    uint64_t letters = col_letters[col];
+    while (letters != 0) {
+      letter_cols[wmp_move_gen_get_lowest_set_bit(letters)] |= 1U << col;
+      letters &= letters - 1;
+    }
+  }
+}
+
+// The start columns, out of those in start_cols, where the word fits the
+// board: its letters match the tiles it plays through and are in the cross
+// sets of the squares it fills. Bit start_col of the result is set when it
+// fits there.
+//
+// Every start column is tested at once and every letter is tested, with no
+// branch on the board. Most words fit nowhere, and loops over the start
+// columns and letters that left at the first letter that did not fit
+// mispredicted their exits for nearly every word; the one branch on this
+// result is almost always not taken.
+static inline __attribute__((always_inline)) uint32_t wordmap_gen_word_fit_cols(
+    const uint32_t *letter_cols, const MachineLetter *word, int word_length,
+    uint32_t start_cols) {
+  for (int letter_idx = 0; letter_idx < word_length; letter_idx++) {
+    start_cols &= letter_cols[word[letter_idx]] >> letter_idx;
+  }
+  return start_cols;
+}
+
+// Writes a word that fits at start_col into playthrough_marked, with the
+// marker in place of each tile played through.
+static inline void wordmap_gen_mark_word(MoveGen *gen,
+                                         const MachineLetter *word,
+                                         int word_length, int start_col,
+                                         uint32_t playthrough_positions) {
+  for (int letter_idx = 0; letter_idx < word_length; letter_idx++) {
+    const bool is_playthrough =
+        ((playthrough_positions >> (start_col + letter_idx)) & 1U) != 0;
+    gen->playthrough_marked[letter_idx] =
+        is_playthrough ? PLAYED_THROUGH_MARKER : word[letter_idx];
+  }
+}
+
+// The score of the word in playthrough_marked played at start_col.
+static inline __attribute__((always_inline)) Equity
+wmp_play_score(const MoveGen *gen, int start_col) {
+  const WMPMoveGen *wgen = &gen->wmp_move_gen;
+  const Equity bingo_bonus =
+      gen->max_tiles_to_play == RACK_SIZE ? gen->bingo_bonus : 0;
+  Equity played_score_total = 0;
+  Equity playthrough_score_total = 0;
+  // from already played letters hooked
+  Equity hooked_cross_total = 0;
+  // from newly played tiles counting both ways due to crossing
+  Equity played_cross_total = 0;
+  int word_multiplier = 1;
+  for (int letter_idx = 0; letter_idx < wgen->word_length; letter_idx++) {
+    const int board_col = letter_idx + start_col;
+    MachineLetter ml = gen->playthrough_marked[letter_idx];
+    if (ml != PLAYED_THROUGH_MARKER) {
+      const Equity tile_score = gen->tile_scores[ml];
+      const BonusSquare bonus_square =
+          gen_cache_get_bonus_square(gen, board_col);
+      const int this_word_multiplier =
+          bonus_square_get_word_multiplier(bonus_square);
+      const Equity hooked_cross_score =
+          gen_cache_get_cross_score(gen, board_col) * this_word_multiplier;
+      hooked_cross_total += hooked_cross_score;
+      const int is_cross_word =
+          gen_cache_get_is_cross_word(gen, board_col) ? 1 : 0;
+      const int letter_multiplier =
+          bonus_square_get_letter_multiplier(bonus_square);
+      played_cross_total +=
+          is_cross_word * tile_score * this_word_multiplier * letter_multiplier;
+      played_score_total += tile_score * letter_multiplier;
+      word_multiplier *= this_word_multiplier;
+    } else {
+      ml = gen_cache_get_letter(gen, board_col);
+      playthrough_score_total += gen->tile_scores[ml];
+    }
+  }
+  return (played_score_total + playthrough_score_total) * word_multiplier +
+         hooked_cross_total + played_cross_total + bingo_bonus;
+}
+
+// Records the WMP play of the tiles in gen->playthrough_marked at start_col of
+// the current lane, whose leave value is leave_value. Defined in move_gen.c, as
+// the functions below are.
+void record_wmp_play(MoveGen *gen, int start_col, Equity leave_value);
+#ifdef MAGPIE_BIG
+// Does so for a play whose score is known.
+void record_wmp_play_with_score(MoveGen *gen, int start_col, Equity score,
+                                Equity leave_value);
+#endif
+
+// Finds the anchors and heaps them by the bounds on their plays.
+void gen_shadow(MoveGen *gen);
+
+// The word graph's searches of an anchor's plays, from the anchor's square, in
+// the words' own order and in any order of their letters.
+void recursive_gen(MoveGen *gen, int col, uint32_t node_index, int leftstrip,
+                   int rightstrip, bool unique_play, int main_word_score,
+                   int word_multiplier, Equity cross_score);
+void recursive_gen_alpha(MoveGen *gen, int col, int leftstrip, int rightstrip,
+                         bool unique_play, Equity main_word_score,
+                         int word_multiplier, Equity cross_score);
 
 #endif

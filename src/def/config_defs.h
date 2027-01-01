@@ -3,7 +3,25 @@
 
 #include "play_chooser_setting_defs.h"
 
+// Big builds have settings of their own, as a lexicon or a letter distribution
+// saved by one may be of no use to another.
+#ifndef MAGPIE_BIG
 #define DEFAULT_SETTINGS_FILENAME "settings.txt"
+#elif BOARD_DIM == 15
+#define DEFAULT_SETTINGS_FILENAME "settings_big.txt"
+#else
+#define DEFAULT_SETTINGS_FILENAME "settings_big21.txt"
+#endif
+
+// The command line program's manifest of the tables it built on first use, in
+// the data directory: the only tables it ever deletes. contribute keeps its
+// own, so neither deletes what the other built. So do big builds, whose
+// wordmap of a lexicon is another file than the normal build's.
+#ifdef MAGPIE_BIG
+#define AUTO_TABLE_MANIFEST_FILENAME "auto_tables_big.txt"
+#else
+#define AUTO_TABLE_MANIFEST_FILENAME "auto_tables.txt"
+#endif
 #define MAGPIE_PROMPT "magpie>"
 
 enum {

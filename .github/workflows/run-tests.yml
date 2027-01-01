@@ -163,6 +163,7 @@ jobs:
         run: |
           export PATH="$HOME/llvm-mingw/$LLVM_MINGW/bin:$PATH"
           python3 check_windows_compile.py --cc x86_64-w64-mingw32-clang --cc aarch64-w64-mingw32-clang
+          python3 check_windows_compile.py --big
 
       - name: Lint src/compat's Windows branches with clang-tidy
         run: |
@@ -455,6 +456,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang-tidy-18 libnotcurses-dev libfreetype-dev zlib1g-dev pkg-config
           MAGPIE_TIDY_REQUIRE_TUI=1 ./tidy.sh clang-tidy-18
+          ./tidy.sh clang-tidy-18 big
 
   unit-tests-no-pgo-release:
     runs-on: ubuntu-latest
@@ -680,6 +682,64 @@ jobs:
           make magpie_test BUILD=sanitize RACK_SIZE=8
           ./bin/magpie_test
 
+  unit-tests-big:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Set up GCC
+        uses: egor-tensin/setup-gcc@v1
+        with:
+          version: latest
+          platform: x64
+
+      - name: Get datafile cache
+        id: cache-datafiles
+        uses: actions/cache@v3
+        with:
+          path: |
+            data/*
+            testdata/*
+          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+
+      - name: Download data files and convert lexica
+        if: steps.cache-datafiles.outputs.cache-hit != 'true'
+        run: ./download_data.sh && ./convert_lexica.sh
+
+      # A big build (BIG=1) has wordmaps of its own kind, made here from the word
+      # graphs and removed at the end, so that the data cache never holds them.
+      - name: Build big release tests and make their wordmaps
+        run: |
+          make magpie magpie_test BIG=1 BUILD=no_pgo_release
+          for kwg in data/lexica/*.kwg; do
+            [[ "$kwg" == *_super.kwg ]] && continue
+            ./bin/magpie_big convert dawg2wordmap "$(basename "$kwg" .kwg)"
+          done
+          ls -l data/lexica/*.bwmp
+
+      # Every test of the default suite but contribute, which a big build
+      # refuses to do.
+      - name: Run big release tests
+        run: |
+          tests=$(awk '/^static TestEntry test_table\[\] = \{/ {f = 1; next} f && /^\};/ {exit} f' test/test.c \
+            | sed -n 's/^ *{"\([a-z0-9_]*\)",.*/\1/p' | grep -vx contribute)
+          ./bin/magpie_test_big $tests
+
+      - name: Run big sanitizer tests
+        run: |
+          make magpie_test BIG=1 BUILD=sanitize
+          ./bin/magpie_test_big bigwmp bigbuild bigwordsmog bigwordsmogoracle ifonly ifonlyrules ifonlyoracle wordmapmovegen movegen gameplay sim infer
+
+      # With the same wordmaps.
+      - name: Build and run big 21x21 sanitizer tests
+        run: |
+          make magpie_test BIG=1 BUILD=sanitize BOARD_DIM=21
+          ./bin/magpie_test_big21
+
+      - name: Remove the wordmaps
+        if: always()
+        run: rm -f data/lexica/*.bwmp
+
   wasm-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -722,6 +782,7 @@ jobs:
       - unit-tests-dev
       - unit-tests-super
       - unit-tests-rack8
+      - unit-tests-big
       - wasm-tests
     runs-on: ubuntu-latest
     steps:
@@ -742,6 +803,7 @@ jobs:
           echo "| unit-tests-dev | \`${{ needs.unit-tests-dev.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| unit-tests-super | \`${{ needs.unit-tests-super.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| unit-tests-rack8 | \`${{ needs.unit-tests-rack8.result }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| unit-tests-big | \`${{ needs.unit-tests-big.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| wasm-tests | \`${{ needs.wasm-tests.result }}\` |" >> $GITHUB_STEP_SUMMARY
 
       - name: Check for failures
@@ -757,5 +819,6 @@ jobs:
           needs.unit-tests-dev.result != 'success' ||
           needs.unit-tests-super.result != 'success' ||
           needs.unit-tests-rack8.result != 'success' ||
+          needs.unit-tests-big.result != 'success' ||
           needs.wasm-tests.result != 'success'
         run: exit 1
