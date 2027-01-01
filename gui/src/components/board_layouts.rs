@@ -446,7 +446,7 @@ pub fn BoardLayoutsView() -> Element {
                         if let Some(problem) = problem.filter(|_| changed) {
                             "{problem}"
                         } else if let Some(refusal) = refusal {
-                            span { class: "notice", "{refusal}" }
+                            "{refusal}"
                         } else if draft.just_saved() {
                             {tr!("Saved {name}.", name = layout.name)}
                         } else {
