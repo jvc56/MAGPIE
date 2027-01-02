@@ -321,9 +321,10 @@ static void write_game_result(const Config *config, Game *live_game,
   string_builder_add_formatted_string(result, ",\"score\":%d,\"gcg\":", score);
   string_builder_add_json_string(result, string_builder_peek(gcg));
   string_builder_destroy(gcg);
-  // The board, when it isn't the standard one.
+  // The board, when it isn't the standard 15x15 one, which a reader takes a
+  // game with none to be on.
   const BoardLayout *layout = config_get_board_layout(config);
-  if (!board_layout_is_name_default(board_layout_get_name(layout))) {
+  if (!board_layout_is_name_standard(board_layout_get_name(layout))) {
     string_builder_add_string(result, ",\"layout\":{");
     bool first = true;
     board_layout_write_json_fields(result, layout, &first);

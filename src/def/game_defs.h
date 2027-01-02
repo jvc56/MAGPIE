@@ -19,6 +19,7 @@ typedef enum {
   // Classic play, where every word a play forms may also be two words of the
   // lexicon run together.
   GAME_VARIANT_WOADWAGE,
+  NUMBER_OF_GAME_VARIANTS,
 } game_variant_t;
 
 typedef enum {

@@ -27,10 +27,10 @@ use magpie_types::wire::{game_update, reply_field, Request};
 use magpie_types::{share_profile, valid_share_token};
 use magpie_types::{
     AnalysisEvent, AnalysisRequest, BoardLayout, BookDownload, ChallengeRule, CommandStatus,
-    ContributeStatus, DataFile, Distribution, DownloadStatus, EngineConfig, EngineError,
-    GameAction, GameRecord, GameUpdate, GcgHeader, GenOpts, HeatMap, LayoutInfo, LexiconInfo, Move,
-    PegOutcomes, ShareKind, SharedLink, SolvedLine, TypedMove, WordLookup, WordmapStatus,
-    PROTOCOL_VERSION,
+    ContributeStatus, DataFile, Distribution, DownloadStatus, EngineCapabilities, EngineConfig,
+    EngineError, GameAction, GameRecord, GameUpdate, GcgHeader, GenOpts, HeatMap, LayoutInfo,
+    LexiconInfo, Move, PegOutcomes, ShareKind, SharedLink, SolvedLine, TypedMove, WordLookup,
+    WordmapStatus, PROTOCOL_VERSION,
 };
 use serde_json::Value;
 use std::collections::HashMap;
@@ -728,6 +728,12 @@ impl Engine {
     pub async fn engine_version(&self) -> Result<String, EngineError> {
         let reply = self.call(Request::Hello).await?;
         reply_field(&reply, "version")
+    }
+
+    /// The variants, sizes and analyses the engine has.
+    pub async fn capabilities(&self) -> Result<EngineCapabilities, EngineError> {
+        let reply = self.call(Request::Hello).await?;
+        serde_json::from_value(reply).map_err(|error| EngineError::Protocol(error.to_string()))
     }
 
     /// Starts fetching the release list at `url` (D37);

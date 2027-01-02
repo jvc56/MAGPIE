@@ -25,4 +25,8 @@ void string_builder_add_gcg(StringBuilder *gcg_sb, const LetterDistribution *ld,
 void write_gcg(const char *gcg_filename, const LetterDistribution *ld,
                const GameHistory *game_history, ErrorStack *error_stack);
 
+// MAGPIE's name for the board layout that a GCG names, which is the same but
+// for the standard boards'. The caller frees it.
+char *get_internal_board_layout_name(const char *board_layout_name);
+
 #endif

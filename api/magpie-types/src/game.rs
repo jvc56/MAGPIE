@@ -598,6 +598,25 @@ pub struct GcgHeader {
     /// False when the GCG names no lexicon and `lexicon` is the fallback.
     pub lexicon_from_header: bool,
     pub players: [HeaderPlayer; 2],
+    /// The variant the GCG names, "classic" when it names none, whether or
+    /// not the engine plays it ([`crate::EngineCapabilities`] says).
+    /// `None` from an engine that doesn't say.
+    #[serde(default)]
+    pub variant: Option<String>,
+    /// The board the GCG names, when it isn't the standard 15×15 one.
+    #[serde(default)]
+    pub board: Option<HeaderBoard>,
+}
+
+/// The board a GCG's header names.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeaderBoard {
+    /// The layout's name, as [`crate::LayoutInfo`] has it.
+    pub name: String,
+    /// Its rows; `None` when no layout of that name is in the data.
+    #[serde(default)]
+    pub dim: Option<usize>,
 }
 
 #[cfg(test)]

@@ -215,6 +215,7 @@ static TestEntry test_table[] = {
     {"wordmapapi", test_word_map_embedding},
     {"cmdapi", test_cmd_api},
     {"browsergame", test_browser_game},
+    {"enginecapabilities", test_engine_capabilities},
     {"enginedispatch", test_engine_dispatch},
     {"gcg", test_gcg},
     {"gcgunknown", test_gcg_unknown_tiles},
@@ -392,6 +393,7 @@ static TestEntry super_test_table[] = {
     {"censusrollout", test_census_rollout},
     {"scorelesschallenge", test_scoreless_challenge},
     {"endgamerack", test_endgame_rack},
+    {"enginecapabilities", test_engine_capabilities},
     {NULL, NULL} // Sentinel value to mark end of array
 };
 

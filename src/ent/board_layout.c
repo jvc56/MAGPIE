@@ -150,17 +150,61 @@ void board_layout_load(BoardLayout *bl, const char *data_paths,
   free(layout_filename);
 }
 
+static char *board_layout_get_standard_name(int board_dim) {
+  return get_formatted_string("standard%d", board_dim);
+}
+
+static bool board_layout_is_name_standard_of(const char *board_layout_name,
+                                             int board_dim) {
+  char *standard_name = board_layout_get_standard_name(board_dim);
+  const bool is_standard = strings_equal(standard_name, board_layout_name);
+  free(standard_name);
+  return is_standard;
+}
+
+int board_layout_read_board_dim(const char *data_paths,
+                                const char *board_layout_name) {
+  const int standard_dims[] = {DEFAULT_BOARD_DIM, DEFAULT_SUPER_BOARD_DIM};
+  for (size_t dim_idx = 0;
+       dim_idx < sizeof(standard_dims) / sizeof(standard_dims[0]); dim_idx++) {
+    if (board_layout_is_name_standard_of(board_layout_name,
+                                         standard_dims[dim_idx])) {
+      return standard_dims[dim_idx];
+    }
+  }
+  ErrorStack *error_stack = error_stack_create();
+  int board_dim = 0;
+  char *layout_filename = data_filepaths_get_readable_filename(
+      data_paths, board_layout_name, DATA_FILEPATH_TYPE_LAYOUT, error_stack);
+  if (error_stack_is_empty(error_stack)) {
+    char *file_contents =
+        fileproxy_get_string_from_filename(layout_filename, error_stack);
+    if (error_stack_is_empty(error_stack)) {
+      StringSplitter *layout_rows =
+          split_string_by_newline(file_contents, true);
+      // The first row has the starting coordinates.
+      board_dim = string_splitter_get_number_of_items(layout_rows) - 1;
+      string_splitter_destroy(layout_rows);
+    }
+    free(file_contents);
+  }
+  free(layout_filename);
+  error_stack_destroy(error_stack);
+  return board_dim > 0 ? board_dim : 0;
+}
+
 char *board_layout_get_default_name(void) {
-  return get_formatted_string("standard%d", BOARD_DIM);
+  return board_layout_get_standard_name(BOARD_DIM);
 }
 
 const char *board_layout_get_name(const BoardLayout *bl) { return bl->name; }
 
 bool board_layout_is_name_default(const char *board_layout_name) {
-  char *default_layout_name = board_layout_get_default_name();
-  bool is_default = strings_equal(default_layout_name, board_layout_name);
-  free(default_layout_name);
-  return is_default;
+  return board_layout_is_name_standard_of(board_layout_name, BOARD_DIM);
+}
+
+bool board_layout_is_name_standard(const char *board_layout_name) {
+  return board_layout_is_name_standard_of(board_layout_name, DEFAULT_BOARD_DIM);
 }
 
 BoardLayout *board_layout_create_default(const char *data_paths,
