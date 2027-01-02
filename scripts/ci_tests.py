@@ -81,7 +81,7 @@ SUITES: Dict[str, Suite] = {
             "peg": 100,
             "contributeplayers": 76,
             "infer": 45,
-            "enginedispatch": 40,
+            "enginedispatch": 20,
             "autoplay": 32,
             "rlamc": 30,
             "analyze_sim": 25,
@@ -217,7 +217,7 @@ SUITES: Dict[str, Suite] = {
             "playchooser": 126,
             "contributeplayers": 102,
             "rlamc": 46,
-            "enginedispatch": 44,
+            "enginedispatch": 24,
             "infer": 60,
             "autoplay": 40,
             "censusrollout": 25,
@@ -357,12 +357,14 @@ class Result(NamedTuple):
 
 class Directories:
     """A directory for each test that runs at the same time as others, used
-    again by the next."""
+    again by the next, which finds it as the first did."""
 
     def __init__(self, root: str) -> None:
         self.root = root
         self.free: List[str] = []
         self.count = 0
+        # What tells whether a test changed a file of a directory, by its path.
+        self.contents: Dict[str, Dict[str, Tuple[int, int, int]]] = {}
         self.originals = self.stat_originals()
 
     @staticmethod
@@ -394,21 +396,65 @@ class Directories:
         return sorted(written)
 
     def take(self) -> str:
-        if self.free:
-            return self.free.pop()
+        while self.free:
+            directory = self.free.pop()
+            try:
+                self.clean(directory)
+                return directory
+            except OSError as error:
+                # Such as a file that Windows still holds open.
+                print(f"Not using {directory} again: {error}", flush=True)
         self.count += 1
         directory = os.path.join(self.root, str(self.count))
         os.makedirs(os.path.join(directory, "tmp"))
+        contents = {}
         for name in (SHARED_DIRECTORY, *COPIED_DIRECTORIES):
             os.makedirs(os.path.join(directory, name))
             for relative_path, real_path in self.files_in(name):
                 path = os.path.join(directory, relative_path)
                 os.makedirs(os.path.dirname(path), exist_ok=True)
-                if name == SHARED_DIRECTORY:
-                    os.link(real_path, path)
-                else:
-                    shutil.copyfile(real_path, path)
+                contents[relative_path] = self.put(relative_path, real_path, path)
+        self.contents[directory] = contents
         return directory
+
+    @staticmethod
+    def stamp(path: str) -> Tuple[int, int, int]:
+        status = os.lstat(path)
+        return status.st_ino, status.st_mtime_ns, status.st_size
+
+    def put(
+        self, relative_path: str, real_path: str, path: str
+    ) -> Tuple[int, int, int]:
+        if relative_path.split(os.sep)[0] == SHARED_DIRECTORY:
+            os.link(real_path, path)
+        else:
+            shutil.copyfile(real_path, path)
+        return self.stamp(path)
+
+    def clean(self, directory: str) -> None:
+        """Deletes what a test added, and puts back what it changed or
+        deleted, so that no test's result depends on which ran before it."""
+        contents = self.contents[directory]
+        unchanged = set()
+        for parent, names, filenames in os.walk(directory, topdown=False):
+            for name in [*filenames, *names]:
+                path = os.path.join(parent, name)
+                relative_path = os.path.relpath(path, directory)
+                if os.path.isdir(path) and not os.path.islink(path):
+                    if not os.listdir(path):
+                        os.rmdir(path)
+                elif contents.get(relative_path) == self.stamp(path):
+                    unchanged.add(relative_path)
+                else:
+                    os.remove(path)
+        os.makedirs(os.path.join(directory, "tmp"))
+        for name in (SHARED_DIRECTORY, *COPIED_DIRECTORIES):
+            os.makedirs(os.path.join(directory, name), exist_ok=True)
+        for relative_path in contents.keys() - unchanged:
+            path = os.path.join(directory, relative_path)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            real_path = os.path.realpath(os.path.join(REPO_ROOT, relative_path))
+            contents[relative_path] = self.put(relative_path, real_path, path)
 
     def give_back(self, directory: str) -> None:
         self.free.append(directory)
