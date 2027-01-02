@@ -49,6 +49,9 @@ enum {
   // The helper marks its root as soon as it reaches depth 4, a few
   // milliseconds in; the generous cap only bounds a failing run.
   LENT_HELPER_WATCH_SECONDS = 10,
+  // test_helped_inline_line: without the pass that completes the line, 19 in
+  // 20 solves leave it proven only in part.
+  HELPED_LINE_SOLVES = 3,
   // test_fixed_depth_stepping: four and five plies cover both parities.
   FIXED_DEPTH_MIN_PLIES = 4,
   FIXED_DEPTH_MAX_PLIES = 5,
@@ -667,6 +670,71 @@ static void run_no_lend_after_stop_case(bool use_inline) {
 static void test_no_lend_after_stop(void) {
   run_no_lend_after_stop_case(/*use_inline=*/false);
   run_no_lend_after_stop_case(/*use_inline=*/true);
+}
+
+// The line of an inline solve that was lent helpers is shown by PEG, which
+// takes its first negamax_depth moves as the ones the search found. Helpers
+// leave a line proven only in part, and the solve must search the rest: the
+// line of a solve to the end of the game is proven to the end of the game, and
+// worth the value beside it.
+static void test_helped_inline_line(void) {
+  Config *config = config_create_or_die(
+      "set -lex CSW21 -s1 equity -s2 equity -threads 1 -wmp false");
+  load_and_exec_config_or_die(
+      config, "cgp 15/15/15/15/15/15/15/7RUGBY3/15/15/15/15/15/15/15 "
+              "CCEGMMS/Z 400/400 0 -lex CSW21");
+  const Game *game = config_get_game(config);
+  // The endgame is of the two racks alone.
+  Bag *bag = game_get_bag(game);
+  while (!bag_is_empty(bag)) {
+    (void)bag_draw_random_letter(bag, 0);
+  }
+  EndgameResults *results = config_get_endgame_results(config);
+  EndgameCtx *ctx = NULL;
+  WorkerInjector injector = {
+      .solver_ptr = &ctx, .max_attempts = 3, .attempts = 0, .added = 0};
+  EndgameArgs args = {0};
+  args.thread_control = config_get_thread_control(config);
+  args.game = game;
+  args.plies = MAX_SEARCH_DEPTH;
+  args.tt_fraction_of_mem = 0.0001;
+  args.initial_small_move_arena_size = DEFAULT_INITIAL_SMALL_MOVE_ARENA_SIZE;
+  args.num_threads = 1;
+  args.max_workers = 1 + injector.max_attempts;
+  args.use_heuristics = true;
+  args.forced_pass_bypass = true;
+  args.incremental_movegen = true;
+  args.num_top_moves = 1;
+  args.seed = 42;
+  args.enable_pv_display = true;
+  args.per_ply_callback = inject_worker_per_ply;
+  args.per_ply_callback_data = &injector;
+  for (int solve_idx = 0; solve_idx < HELPED_LINE_SOLVES; solve_idx++) {
+    injector.attempts = 0;
+    injector.added = 0;
+    endgame_solve_inline(&ctx, &args, results);
+    assert(injector.added > 0);
+    const PVLine *line =
+        endgame_results_get_pvline(results, ENDGAME_RESULT_BEST);
+    assert(line->num_moves > 1);
+    assert(line->negamax_depth == line->num_moves);
+    Game *line_game = game_duplicate(game);
+    game_set_endgame_solving_mode(line_game);
+    for (int move_idx = 0; move_idx < line->num_moves; move_idx++) {
+      Move move;
+      small_move_to_move(&move, &line->moves[move_idx],
+                         game_get_board(line_game));
+      play_move(&move, line_game, NULL);
+    }
+    assert(game_over(line_game));
+    // The scores were level, and player 0 is the one to move.
+    assert(equity_to_int(player_get_score(game_get_player(line_game, 0)) -
+                         player_get_score(game_get_player(line_game, 1))) ==
+           line->score);
+    game_destroy(line_game);
+  }
+  endgame_ctx_destroy(ctx);
+  config_destroy(config);
 }
 
 static bool always_stop(const void *stop_data) {
@@ -3260,6 +3328,7 @@ void test_endgame(void) {
   test_unfinished_depth_best();
   test_lent_helper_runs_abdada();
   test_no_lend_after_stop();
+  test_helped_inline_line();
   test_endgame_stop_fn();
   test_endgame_time_limit_stops_depth();
   // Cheap (sub-second) regression of the VIA mover-must-bingo case. The full

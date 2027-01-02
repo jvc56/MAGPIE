@@ -140,10 +140,13 @@ enum {
   RACK_TEST_THREADS = 3,
   RACK_TEST_RANKED_MOVES = 4,
   // The solves with marked nodes of each of CONTENDED_POSITIONS, and the
-  // percentage of nodes marked. Of such solves one in 20 showed a wrong line
-  // before the lines were mended, so that 100 would miss it once in 170 runs.
+  // percentage of nodes marked. Of such solves of the first position one in 20
+  // showed a wrong line before the lines were mended, so that 100 would miss it
+  // once in 170 runs. As many solves of each have a time limit, far longer than
+  // they take.
   CONTENDED_SOLVES = 100,
   CONTENDED_NODES_PERCENT = 25,
+  CONTENDED_TIME_LIMIT_SECONDS = 1000,
   // 2^18 entries of 16 bytes, and 2^6.
   RACK_TEST_TABLE_POWER = 18,
   RACK_TEST_TINY_TABLE_POWER = 6,
@@ -672,6 +675,9 @@ typedef struct RackTest {
   // Whether nodes are marked as being searched before a solve with several
   // threads (see mark_busy_nodes).
   bool marks_busy_nodes;
+  // The time limit of each solve, or 0 for none. A solve with one goes through
+  // the depths in other steps.
+  int time_limit_seconds;
   // Positions whose best line places a letter past LAST_ENGLISH_LETTER.
   int num_late_letter_lines;
   int num_validated_plays;
@@ -1291,7 +1297,8 @@ static void fill_solver_args(RackTest *test, const Game *game, int plies,
       /*forced_pass_bypass=*/variant != SOLVER_VARIANT_NO_PASS_BYPASS,
       /*incremental_movegen=*/variant != SOLVER_VARIANT_NO_INCREMENTAL_MOVEGEN,
       /*disable_best_reply_shortcuts=*/variant == SOLVER_VARIANT_NO_SHORTCUTS,
-      /*enable_pv_display=*/true, /*soft_time_limit=*/0, /*hard_time_limit=*/0,
+      /*enable_pv_display=*/true, /*soft_time_limit=*/test->time_limit_seconds,
+      /*hard_time_limit=*/test->time_limit_seconds,
       /*seed=*/1, /*skip_word_pruning=*/variant == SOLVER_VARIANT_NO_PRUNING,
       table, /*max_workers=*/0, /*first_win=*/false,
       /*first_win_fallback_moves=*/0, /*use_initial_window=*/false,
@@ -3805,13 +3812,18 @@ static void check_mended_positions(RackTest *test) {
 }
 
 // Positions that solves with several threads once showed a line for, now and
-// then, with a move that throws points away. When another thread was searching
-// the best move, it was put off until after worse moves of which the search
-// only knew that they were worth as much at most, and one of those took its
-// place.
+// then, with a move that throws points away. Where a stored bound says what a
+// position is worth, a worse move, of which the search only knew that it was
+// worth as much at most, took the place of the best.
 static const KnownPosition CONTENDED_POSITIONS[] = {
+    // The best move was put off because another thread was searching it. About
+    // one line in 40 was wrong.
     {15, 7, 0, 76,
      "15/15/15/15/15/15/15/7RUGBY3/15/15/15/15/15/15/15 CCEGMMS/Z 400/400 0"},
+    // The worse move was earlier in the order of the first moves. With a time
+    // limit half of the solves chose it, and it gives up 7 points.
+    {15, 4, 0, 51,
+     "15/15/15/15/15/15/15/4SHAKER5/15/15/15/15/15/15/15 CILW/J 400/400 1"},
 };
 
 static void check_contended_positions(RackTest *test) {
@@ -3835,6 +3847,12 @@ static void check_contended_positions(RackTest *test) {
                    SOLVER_VARIANT_THREADS);
     }
     test->marks_busy_nodes = false;
+    test->time_limit_seconds = CONTENDED_TIME_LIMIT_SECONDS;
+    for (int solve_idx = 0; solve_idx < CONTENDED_SOLVES; solve_idx++) {
+      check_solver(test, test->game, &position, &solution, MAX_SEARCH_DEPTH,
+                   SOLVER_VARIANT_THREADS);
+    }
+    test->time_limit_seconds = 0;
   }
   report_group(test, "contended positions", 0);
 }
