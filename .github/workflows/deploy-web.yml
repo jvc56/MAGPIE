@@ -104,19 +104,8 @@ jobs:
         run: make -f Makefile-wasm -j4 magpie_gui_worker
 
       # download_data.sh also fetches the share links' frozen files (data/xs).
-      # Restored only: the other jobs save this key with converted lexica,
-      # which this one skips.
-      - name: Get datafile cache
-        id: cache-datafiles
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-
+      # Not from CI's cache, which holds only the lexica its tests read.
       - name: Download data files
-        if: steps.cache-datafiles.outputs.cache-hit != 'true'
         run: ./download_data.sh
 
       # The latest data release's lexica: deploying after a data release

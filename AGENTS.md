@@ -16,9 +16,11 @@ Crossword game engine in C (C99 with some C11). Move generation, Monte Carlo sim
 GitHub releases, tagged `data-YYYYMMDD` and never changed once published
 (MAGPIE-DATA's `release/README.md`). Users' `magpie data fetch` and MAGPIEdx
 take the latest by themselves; development and CI stay on the one named in
-`data-release.txt`. To move to another, set its tag there: the CI data cache
-keys follow that file. `MAGPIE_DATA_RELEASE=latest ./download_data.sh` tries
-the latest without changing it. Also refresh `gui/data-manifest.json`, the
+`data-release.txt`. To move to another, set its tag there: the key of CI's
+data cache follows that file. CI's tests have only the lexica that
+`scripts/ci_data.sh` names; a test that needs another adds it there.
+`MAGPIE_DATA_RELEASE=latest ./download_data.sh` tries the latest without
+changing it. Also refresh `gui/data-manifest.json`, the
 app's built-in manifest, with that release's `manifest.json`.
 
 ## Build
@@ -66,6 +68,7 @@ CI uses **cppcheck 2.17.1**, **clang-tidy-18**, **clang-format-20** (Ubuntu 24.0
 python3 format.py --write      # ALWAYS run before pushing
 ./cppcheck.sh                  # builds cppcheck 2.17.1 on first run, cached after
 ./tidy.sh                      # clang-tidy (or: ./tidy.sh clang-tidy-18)
+                               # CLANG_TIDY_PASSES=clang_tidy_passes ./tidy.sh checks only what changed since it passed
 python3 find_circ_deps.py      # circular dependencies (requires: pip install networkx)
 python3 check_portability.py   # platform-specific code stays in src/compat
 python3 check_windows_compile.py # every file compiles for Windows (needs llvm-mingw on PATH)

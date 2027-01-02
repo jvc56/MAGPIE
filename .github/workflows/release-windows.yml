@@ -11,10 +11,8 @@ name: Release Windows
 #   MAGPIE_VERSION in src/impl/config.c, or the build job fails first.
 # - a push to any branch that changes this file or the installer's script
 #   runs every job but publish, so a change to either is tested before it
-#   merges. The test job restores the windows-data cache, which run-tests.yml
-#   saves on main. A branch that changes the cache's key has no copy until
-#   run-tests.yml runs on it, so run that there by hand (workflow_dispatch)
-#   first.
+#   merges. Windows can't make the test data, so the test job waits for a
+#   Linux job that has made sure of the cache.
 # - workflow_dispatch runs every job but publish, on any ref, tags included.
 # Only publish can write to the repository.
 
@@ -170,9 +168,20 @@ jobs:
           if ($text -notmatch 'Endgame \(depth') { throw "the endgame did not run" }
           if (-not (Test-Path data\lexica\CSW24.wmp)) { throw "the wordmap is missing" }
 
+  # Sees to it that the test data cache is there, for the test job's Windows
+  # runners, which can't make the data. A few seconds, unless the data changed.
+  test-data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Look up the test data
+        uses: ./.github/actions/test-data
+        with:
+          lookup-only: "true"
+
   # L4 on the release executables themselves.
   test:
-    needs: build
+    needs: [build, test-data]
     strategy:
       fail-fast: false
       matrix:
@@ -185,16 +194,8 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
-      - name: Get the Windows data cache
-        uses: actions/cache/restore@v4
-        with:
-          path: windows-data
-          key: windows-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
-      - name: Put the data in place
-        shell: bash
-        run: mv windows-data/data windows-data/testdata .
+      - name: Get the test data
+        uses: ./.github/actions/test-data
       - uses: actions/download-artifact@v4
         with:
           name: release

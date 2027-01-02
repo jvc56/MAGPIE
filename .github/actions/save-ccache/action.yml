@@ -1,0 +1,45 @@
+name: Save ccache
+description: Saves the cache of .github/actions/ccache, if it has much that is new.
+
+# Not from pull requests, whose copies would fill the repository's 10 GB: they
+# read main's. And from main at most twice a day, when more than a tenth of the
+# files had changed, as GitHub keeps every copy for a week.
+inputs:
+  name:
+    description: As for .github/actions/ccache.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Look what is new in the ccache
+      id: ccache
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+      run: |
+        if [ -z "${CCACHE:-}" ]; then
+          exit 0
+        fi
+        count() { "$CCACHE" --print-stats | awk -v name="$1" '$1 == name { print $2 }'; }
+        misses=$(count cache_miss)
+        hits=$(($(count direct_cache_hit) + $(count preprocessed_cache_hit)))
+        echo "$NAME: $hits files from ccache, $misses compiled" | tee -a "$GITHUB_STEP_SUMMARY"
+        # Else the builds would only get slower, and nothing would say why.
+        if [ $((misses + hits)) -eq 0 ]; then
+          echo "::warning::$NAME: the build never ran ccache. Does .github/actions/ccache know its compiler's name?"
+        fi
+        key=ccache-$NAME-$(date -u +%F-%p)
+        if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ "$CCACHE_RESTORED" != "$key" ] &&
+          [ $((misses * 10)) -gt $((misses + hits)) ]; then
+          # What this build did not use, later ones won't either.
+          "$CCACHE" --evict-older-than "$(($(date +%s) - CCACHE_START + 60))s"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Save the ccache
+      if: steps.ccache.outputs.key != ''
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.cache/ci-ccache
+        key: ${{ steps.ccache.outputs.key }}

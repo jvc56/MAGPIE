@@ -28,6 +28,7 @@ quackle
 *report.txt
 oprofile_data
 cppcheck_*
+clang_tidy_passes
 TODO
 *.DS_Store
 settings.txt
