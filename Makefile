@@ -137,7 +137,7 @@ PGO_PROFILE ?= $(abspath $(PGO_DIR)/magpie.profdata)
 # only versioned names (clang-18, llvm-profdata-18), so look for those too. An
 # explicit PGO_CC or LLVM_PROFDATA on the command line wins. With no clang at
 # all, `make release` builds the plain optimized release and says so.
-PGO_TOOL_VERSIONS := 20 19 18 17 16 15
+PGO_TOOL_VERSIONS := 21 20 19 18 17 16 15
 # The oldest clang the PGO build supports; matches the versioned names above.
 # Older clangs (Ubuntu 20.04 ships clang 10) lack flags the instrumented build
 # relies on, so auto-selection skips them and `make release` degrades to the
@@ -268,17 +268,51 @@ align_ldflags := $(align_cflags)
 endif
 endif
 
+# The optimized builds for everyday work link with clang's ThinLTO where they
+# can. Full LTO optimizes the program as one piece, on one core, at every link.
+# ThinLTO optimizes the files on every core and keeps the results in a cache,
+# so a link after an edit redoes only the files the edit reaches. The cache
+# goes by content, so every board and rack size shares it. The code is as fast
+# on an Apple M4, and on Linux within 1.5% on x86-64 and arm64.
+#
+# make release, and portable_release, which ships, keep full LTO. So does GCC,
+# which has no ThinLTO, and clang with a linker that takes none of the ways to
+# name the cache: ld64's, lld's, and that of the LTO plugin of GNU ld and gold.
+# Each way also limits it: the linker drops what has gone unused for a week, and
+# keeps the rest within 5% of the disk's free space. It checks at most every 20
+# minutes. make clean empties the cache.
+#
+# The probe links assembly, which leaves LTO nothing to do, so the linker reads
+# the flags and writes no cache: reading the Makefile, as make -n does, must
+# change nothing.
+everyday_lto := -flto
+ifneq ($(filter no_pgo_release test_no_pgo_release bai_stats test_bai_stats,$(BUILD)),)
+ifneq ($(findstring clang,$(CC_VERSION_TEXT)),)
+ifndef WINDOWS
+THINLTO_CACHE := $(OBJ_ROOT)/thinlto-cache
+thinlto_cache_ldflag := $(shell for flag in \
+    -Wl,-cache_path_lto,$(THINLTO_CACHE),-prune_after_lto,604800,-max_relative_cache_size_lto,5 \
+    -Wl,--thinlto-cache-dir=$(THINLTO_CACHE),--thinlto-cache-policy=prune_after=168h:cache_size=5% \
+    -Wl,-plugin-opt=cache-dir=$(THINLTO_CACHE),-plugin-opt=cache-policy=prune_after=168h:cache_size=5%; \
+    do if printf '.globl main, _main\nmain:\n_main:\n' | $(CC) -x assembler - -flto=thin $$flag -o /dev/null >/dev/null 2>&1; then echo $$flag; break; fi; done)
+ifneq ($(thinlto_cache_ldflag),)
+everyday_lto := -flto=thin
+endif
+endif
+endif
+endif
+
 # The optimized builds carry debug information, so a profile of the binary
 # that runs attributes its time to source lines and to the functions inlined
 # there. It costs build time, not run time: it changes the code only a little
 # (clang's registers and instruction order in a few functions, GCC 13's LTO
 # partitioning) and not its speed. DWARF 4, since the binutils of older Linux
 # distributions, which perf reads source lines through, cannot read DWARF 5.
-cflags.no_pgo_release := -O3 -flto -march=native -DNDEBUG -Wall -Wno-trigraphs -gdwarf-4 $(align_cflags)
+cflags.no_pgo_release := -O3 $(everyday_lto) -march=native -DNDEBUG -Wall -Wno-trigraphs -gdwarf-4 $(align_cflags)
 cflags.portable_release := -O3 -flto -march=$(PORTABLE_MARCH) -DNDEBUG -Wall -Wno-trigraphs $(align_cflags)
 cflags.test_portable_release := -O3 -flto -march=$(PORTABLE_MARCH) -Wall -Wno-trigraphs $(align_cflags)
 # Test-specific flags: like no_pgo_release but without DNDEBUG (asserts always enabled in tests)
-cflags.test_no_pgo_release := -O3 -flto -march=native -Wall -Wno-trigraphs -gdwarf-4 $(align_cflags)
+cflags.test_no_pgo_release := -O3 $(everyday_lto) -march=native -Wall -Wno-trigraphs -gdwarf-4 $(align_cflags)
 # no_pgo_release plus BAI scheduling instrumentation (src/ent/bai_sched_stats.h),
 # read by the on-demand baisched test. Production builds compile it out.
 cflags.bai_stats := $(cflags.no_pgo_release) -DBAI_SCHED_STATS
@@ -311,14 +345,14 @@ lflags.cov := --coverage
 
 ldflags.dev := -pthread $(FSAN_ARG)
 ldflags.sanitize := -pthread $(FSAN_ARG)
-ldflags.lib := -pthread $(align_ldflags)
+ldflags.lib := -pthread -flto $(align_ldflags)
 ldflags.thread := -pthread -fsanitize=thread
 ldflags.vlg := -pthread
 # GCC compiles an LTO build's code at the link, so the link takes the debug
 # flag too.
-ldflags.no_pgo_release := -pthread -flto -gdwarf-4 $(align_ldflags)
+ldflags.no_pgo_release := -pthread $(everyday_lto) $(thinlto_cache_ldflag) -gdwarf-4 $(align_ldflags)
 ldflags.portable_release := -pthread -flto $(align_ldflags)
-ldflags.bai_stats := -pthread -flto -gdwarf-4 $(align_ldflags)
+ldflags.bai_stats := -pthread $(everyday_lto) $(thinlto_cache_ldflag) -gdwarf-4 $(align_ldflags)
 ldflags.pgo_generate := -pthread -flto -gdwarf-4 -fprofile-instr-generate $(PGO_LDFLAGS) $(align_ldflags)
 ldflags.pgo_use := -pthread -flto -gdwarf-4 -fprofile-instr-use=$(PGO_PROFILE) $(PGO_LDFLAGS) $(align_ldflags)
 ldflags.cov := -pthread
@@ -367,14 +401,15 @@ LDLIBS   := -lm
 # On macOS the debug information stays in the object files, which the
 # executable points to. Clang's LTO link compiles its code into a temporary
 # object and deletes it afterwards, and the debug information of that code with
-# it, so keep that object beside the build's others, one per linked file. GCC
-# runs its own LTO, and its link driver misreads the option.
+# it, so keep that object beside the build's others, one per linked file, or
+# with ThinLTO a folder of them. GCC runs its own LTO, and its link driver
+# misreads the option.
 ifndef WINDOWS
 ifeq ($(shell uname -s),Darwin)
-ifneq ($(filter -flto,${ldflags.${BUILD}}),)
+ifneq ($(filter -flto -flto=thin,${ldflags.${BUILD}}),)
 ifneq ($(filter -gdwarf-4,${ldflags.${BUILD}}),)
 ifneq ($(findstring clang,$(CC_VERSION_TEXT)),)
-LDFLAGS += -Wl,-object_path_lto,$(OBJ_DIR)/$(@F).lto.o
+LDFLAGS += -Wl,-object_path_lto,$(OBJ_DIR)/$(@F)$(if $(filter -flto=thin,$(everyday_lto)),.thinlto,.lto.o)
 endif
 endif
 endif
@@ -723,7 +758,9 @@ endif
 $(OBJ_DIR)/$(TEST_DIR)/%.o: $(TEST_DIR)/%.c | $(OBJ_DIR) $(OBJ_DIR)/$(TEST_DIR) $(TEST_OBJ_SUBDIRS)
 	$(CC) $(if $(filter no_pgo_release portable_release bai_stats pgo_generate pgo_use,$(BUILD)),${cflags.test_$(BUILD)},$(CFLAGS)) $(DEPFLAGS) $(SIZE_DEFINES) -c $< -o $@
 
-$(BIN_DIR) $(OBJ_DIR) $(OBJ_DIR)/$(SRC_DIR) $(OBJ_DIR)/$(CMD_DIR) $(OBJ_DIR)/$(TEST_DIR) $(OBJ_DIR)/$(TOOLS_DIR) $(TUI_OBJ_DIR) $(TUI_OBJ_DIR)/$(SRC_DIR) $(TUI_OBJ_DIR)/$(TUI_DIR) $(SRC_OBJ_SUBDIRS) $(TUI_SRC_OBJ_SUBDIRS) $(TEST_OBJ_SUBDIRS):
+# Every link waits for $(BIN_DIR), and so for the folder its ThinLTO cache needs.
+$(BIN_DIR): | $(THINLTO_CACHE)
+$(BIN_DIR) $(OBJ_DIR) $(OBJ_DIR)/$(SRC_DIR) $(OBJ_DIR)/$(CMD_DIR) $(OBJ_DIR)/$(TEST_DIR) $(OBJ_DIR)/$(TOOLS_DIR) $(TUI_OBJ_DIR) $(TUI_OBJ_DIR)/$(SRC_DIR) $(TUI_OBJ_DIR)/$(TUI_DIR) $(SRC_OBJ_SUBDIRS) $(TUI_SRC_OBJ_SUBDIRS) $(TEST_OBJ_SUBDIRS) $(THINLTO_CACHE):
 	mkdir -p $@
 
 clean:
@@ -810,7 +847,7 @@ peg_eg: pgo_eg
 # some clang; LLVM_PROFDATA may carry an `xcrun` prefix.
 pgo_toolchain_check:
 	@if test -z "$(PGO_CC)"; then \
-		echo '*** PGO needs clang $(PGO_MIN_CLANG_MAJOR) or newer and none was found on PATH (clang, clang-20 .. clang-15).'; \
+		echo '*** PGO needs clang $(PGO_MIN_CLANG_MAJOR) or newer and none was found on PATH (clang, clang-21 .. clang-15).'; \
 		echo '*** Install clang, or pass PGO_CC=<clang> LLVM_PROFDATA=<llvm-profdata>.'; \
 		exit 1; \
 	fi
@@ -824,7 +861,7 @@ pgo_toolchain_check:
 		echo '*** PGO_CC=$(PGO_CC) is clang $(PGO_CC_FOUND_MAJOR); PGO needs clang $(PGO_MIN_CLANG_MAJOR) or newer (Debian/Ubuntu: apt.llvm.org, e.g. PGO_CC=clang-18 LLVM_PROFDATA=llvm-profdata-18).'; exit 1; \
 	fi
 	@if test -z "$(LLVM_PROFDATA)" || ! command -v $(firstword $(LLVM_PROFDATA)) >/dev/null 2>&1; then \
-		echo '*** PGO needs llvm-profdata (llvm-profdata, llvm-profdata-20 .. -15, or xcrun on macOS); pass LLVM_PROFDATA=<path>.'; exit 1; \
+		echo '*** PGO needs llvm-profdata (llvm-profdata, llvm-profdata-21 .. -15, or xcrun on macOS); pass LLVM_PROFDATA=<path>.'; exit 1; \
 	fi
 
 # Discard all previous profile data, train a freshly instrumented production

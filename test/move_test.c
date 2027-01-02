@@ -66,8 +66,9 @@ void test_move_compare(void) {
 
   MachineLetter tiles[BOARD_DIM];
 
-  for (int i = 0; i < tiles_length; i++) {
-    tiles[i] = i + 10;
+  // The move takes the tiles from leftstrip to rightstrip.
+  for (int tile_idx = 0; tile_idx <= rightstrip; tile_idx++) {
+    tiles[tile_idx] = tile_idx + 10;
   }
 
   Move *m = move_create();

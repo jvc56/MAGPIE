@@ -31,6 +31,13 @@ make magpie BUILD=no_pgo_release
 Both use `-march=native`, so the binary is fast on the machine that built it
 and may not run on an older one.
 
+With Clang, `no_pgo_release` links with ThinLTO, which uses every core and
+keeps its results in `obj/thinlto-cache`. A link after an edit then takes a few
+seconds, and switching back to a board or rack size built before takes less
+than one. The linker drops what has gone unused for a week, and keeps the cache
+within 5% of the disk's free space. GCC links the whole program again each
+time.
+
 ## Focused profile-guided builds
 
 Focused targets are available when the resulting binary will spend most of a
@@ -91,8 +98,9 @@ make magpie BUILD=portable_release
 
 Identical to `no_pgo_release` except that the instruction set is fixed
 (`-march=nehalem`) instead of being whatever the building machine happens to
-have. The published executables are portable builds. Use it whenever a build's
-*output bytes* have to match another build's.
+have. The published executables are portable builds, those for Linux made with
+the Clang that `.github/actions/setup-clang` installs. Use it whenever a
+build's *output bytes* have to match another build's.
 
 That matters for one thing in particular. A wordmap is built on each machine
 that needs one and are far too large to ship, so [birdtest](https://github.com/jvc56/birdtest) checks them by

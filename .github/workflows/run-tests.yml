@@ -463,11 +463,8 @@ jobs:
     steps:
       - uses: actions/checkout@v3
 
-      - name: Set up GCC
-        uses: egor-tensin/setup-gcc@v1
-        with:
-          version: latest
-          platform: x64
+      - name: Set up Clang
+        uses: ./.github/actions/setup-clang
 
       - name: Get datafile cache
         id: cache-datafiles
@@ -499,14 +496,56 @@ jobs:
       - name: Build and run TUI unit tests
         run: make magpie_tui_test BUILD=no_pgo_release && ./bin/magpie_tui_test
 
-      # Built with clang, as the TUI is everywhere else: GCC's
-      # -Wformat-truncation rejects its snprintf into fixed cells under
-      # -Werror. Without LTO, so any linker will do.
+      # GCC cannot build this one: its -Wformat-truncation rejects the TUI's
+      # snprintf into fixed cells under -Werror.
       - name: Build and run TUI app tests
         run: |
-          sudo apt-get update
-          sudo apt-get install -y clang libnotcurses-dev libfreetype-dev zlib1g-dev pkg-config
-          make magpie_tui_app_test BUILD=no_pgo_release CC=clang TUI_LTO= && ./bin/magpie_tui_app_test
+          sudo apt-get install -y libnotcurses-dev libfreetype-dev zlib1g-dev pkg-config
+          make magpie_tui_app_test BUILD=no_pgo_release && ./bin/magpie_tui_app_test
+
+  # The jobs above and below build with Clang. Many who build MAGPIE on Linux
+  # have GCC, so this runs the default suite and the TUI's unit tests in GCC's
+  # optimized build. It also builds the program, the converter and the tests as
+  # the sanitizer jobs do, with warnings as errors.
+  unit-tests-gcc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Set up GCC
+        uses: egor-tensin/setup-gcc@v1
+        with:
+          version: latest
+          platform: x64
+
+      - name: Get datafile cache
+        id: cache-datafiles
+        uses: actions/cache@v3
+        with:
+          path: |
+            data/*
+            testdata/*
+          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+
+      - name: Download data files and convert lexica
+        if: steps.cache-datafiles.outputs.cache-hit != 'true'
+        run: ./download_data.sh && ./convert_lexica.sh
+
+      - name: Build every kind of binary
+        run: |
+          make magpie magpie_convert magpie_test BUILD=sanitize
+          make libmagpie
+          make magpie_tui_test BUILD=no_pgo_release
+          make magpie_test BUILD=no_pgo_release
+
+      - name: Install locale for PEG JSON regression
+        run: sudo locale-gen de_DE.UTF-8
+
+      - name: Run no-PGO release tests
+        run: ./bin/magpie_test
+
+      - name: Run TUI unit tests
+        run: ./bin/magpie_tui_test
 
   unit-tests-dev:
     name: unit-tests-dev (${{ matrix.shard }})
@@ -538,11 +577,8 @@ jobs:
     steps:
       - uses: actions/checkout@v3
 
-      - name: Set up GCC
-        uses: egor-tensin/setup-gcc@v1
-        with:
-          version: latest
-          platform: x64
+      - name: Set up Clang
+        uses: ./.github/actions/setup-clang
 
       - name: Get datafile cache
         id: cache-datafiles
@@ -613,11 +649,8 @@ jobs:
     steps:
       - uses: actions/checkout@v3
 
-      - name: Set up GCC
-        uses: egor-tensin/setup-gcc@v1
-        with:
-          version: latest
-          platform: x64
+      - name: Set up Clang
+        uses: ./.github/actions/setup-clang
 
       - name: Get datafile cache
         id: cache-datafiles
@@ -784,6 +817,7 @@ jobs:
       - cppcheck
       - clang-tidy
       - unit-tests-no-pgo-release
+      - unit-tests-gcc
       - unit-tests-dev
       - unit-tests-super
       - unit-tests-rack-size
@@ -805,6 +839,7 @@ jobs:
           echo "| cppcheck | \`${{ needs.cppcheck.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| clang-tidy | \`${{ needs.clang-tidy.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| unit-tests-no-pgo-release | \`${{ needs.unit-tests-no-pgo-release.result }}\` |" >> $GITHUB_STEP_SUMMARY
+          echo "| unit-tests-gcc | \`${{ needs.unit-tests-gcc.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| unit-tests-dev | \`${{ needs.unit-tests-dev.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| unit-tests-super | \`${{ needs.unit-tests-super.result }}\` |" >> $GITHUB_STEP_SUMMARY
           echo "| unit-tests-rack-size | \`${{ needs.unit-tests-rack-size.result }}\` |" >> $GITHUB_STEP_SUMMARY
@@ -821,6 +856,7 @@ jobs:
           needs.cppcheck.result != 'success' ||
           needs.clang-tidy.result != 'success' ||
           needs.unit-tests-no-pgo-release.result != 'success' ||
+          needs.unit-tests-gcc.result != 'success' ||
           needs.unit-tests-dev.result != 'success' ||
           needs.unit-tests-super.result != 'success' ||
           needs.unit-tests-rack-size.result != 'success' ||

@@ -1,0 +1,46 @@
+name: Set up Clang
+description: >
+  Installs Clang, of the major version that the Linux releases are built
+  with, and makes it the CC of the steps that follow. On an Ubuntu without
+  that version, such as the releases' 22.04, it comes from LLVM's own
+  packages. An Ubuntu that has it keeps its own package unless LLVM's is
+  newer, so CI's tests can run another 21.x than the releases.
+
+inputs:
+  version:
+    description: The major version
+    default: "21"
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        # The fingerprint apt.llvm.org gives for the key its packages are
+        # signed with.
+        KEY_FINGERPRINT: 6084F3CF814B57C1CF12EFD515CF4D18AF4F7421
+      run: |
+        keyring=/usr/share/keyrings/apt.llvm.org.asc
+        curl -fsSL --retry 5 --retry-all-errors https://apt.llvm.org/llvm-snapshot.gpg.key |
+          sudo tee "$keyring" >/dev/null
+        # apt trusts every key in the file, so the one expected must be the
+        # only one. A key's fingerprint follows it, and its subkeys have
+        # theirs after that.
+        gpg --show-keys --with-colons "$keyring" | awk -F: -v expected="$KEY_FINGERPRINT" '
+          $1 == "pub" || $1 == "sec" { keys++; fingerprint = ""; next }
+          $1 == "fpr" && fingerprint == "" { fingerprint = $10 }
+          END { exit !(keys == 1 && fingerprint == expected) }' || {
+          echo "::error::apt.llvm.org's key file does not hold just the key expected"
+          exit 1
+        }
+        codename="$(. /etc/os-release && echo "$VERSION_CODENAME")"
+        echo "deb [signed-by=$keyring] https://apt.llvm.org/$codename/ llvm-toolchain-$codename-$VERSION main" |
+          sudo tee /etc/apt/sources.list.d/llvm.list >/dev/null
+        sudo apt-get -o Acquire::Retries=5 update
+        # The compiler, the sanitizers' runtimes, and the plugin GNU ld
+        # needs for link-time optimization.
+        sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+          "clang-$VERSION" "libclang-rt-$VERSION-dev" "llvm-$VERSION-linker-tools"
+        "clang-$VERSION" --version
+        echo "CC=clang-$VERSION" >> "$GITHUB_ENV"
