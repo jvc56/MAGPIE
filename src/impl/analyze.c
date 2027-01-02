@@ -1617,8 +1617,7 @@ static double analyze_plain_static_gap(AnalyzeCtx *ctx, const Move *actual,
   plain_static_generate(ctx->game, ctx->plain_game, ctx->plain_move_list);
   const bool opening = vertical_opening_is_transposable &&
                        board_get_tiles_played(game_get_board(ctx->game)) == 0;
-  return plain_static_gap(ctx->plain_game, ctx->plain_move_list, actual,
-                          opening);
+  return plain_static_gap(ctx->game, ctx->plain_move_list, actual, opening);
 }
 
 // The highest mean equity among the plays a sim kept.

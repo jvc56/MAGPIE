@@ -40,15 +40,14 @@ void plain_static_generate(const Game *game, Game *plain_game,
   generate_moves(&gen_args);
 }
 
-// The plain static equity of a move by the player on turn in plain_game, as
-// generation gives it, and of a pass, which generation gives none: no score,
-// and the whole rack kept.
-static Equity plain_static_get_equity(const Game *plain_game,
-                                      const Move *move) {
-  const int player_index = game_get_player_on_turn_index(plain_game);
-  const Board *board = game_get_board(plain_game);
+// The plain static equity of a move by the player on turn, as generation gives
+// it. A pass, which generation gives a sentinel, scores nothing and keeps the
+// whole rack.
+static Equity plain_static_get_equity(const Game *game, const Move *move) {
+  const int player_index = game_get_player_on_turn_index(game);
+  const Board *board = game_get_board(game);
   Rack leave;
-  get_leave_for_move(move, plain_game, &leave);
+  get_leave_for_move(move, game, &leave);
   if (move_get_type(move) == GAME_EVENT_EXCHANGE) {
     // get_leave_for_move keeps a blank thrown in, whose letter also marks a
     // tile played through.
@@ -59,22 +58,22 @@ static Equity plain_static_get_equity(const Game *plain_game,
     }
   }
   return static_eval_get_move_equity(
-      game_get_ld(plain_game),
-      player_get_klv(game_get_player(plain_game, player_index)), move, &leave,
-      player_get_rack(game_get_player(plain_game, 1 - player_index)),
+      game_get_ld(game), player_get_klv(game_get_player(game, player_index)),
+      move, &leave, player_get_rack(game_get_player(game, 1 - player_index)),
       board_get_opening_move_word_penalties(board),
       board_get_opening_move_letter_penalties(board),
       /*pat_active_classes=*/0, /*pat_eval_ctx=*/NULL,
-      board_get_tiles_played(board), bag_get_letters(game_get_bag(plain_game)),
+      board_get_tiles_played(board), bag_get_letters(game_get_bag(game)),
       /*peg_adjustment=*/0);
 }
 
-double plain_static_gap(const Game *plain_game, const MoveList *move_list,
+double plain_static_gap(const Game *game, const MoveList *move_list,
                         const Move *move, bool opening) {
   const int move_count = move_list_get_count(move_list);
+  // Below any move's equity, so that a move is ahead of a list with only a
+  // pass.
   Equity best_equity = EQUITY_MIN_VALUE;
   Equity move_equity = EQUITY_MIN_VALUE;
-  bool has_best = false;
   bool move_found = false;
   for (int move_idx = 0; move_idx < move_count; move_idx++) {
     const Move *listed = move_list_get_move(move_list, move_idx);
@@ -86,7 +85,6 @@ double plain_static_gap(const Game *plain_game, const MoveList *move_list,
     if (equity > best_equity) {
       best_equity = equity;
     }
-    has_best = true;
     if (!move_found &&
         (compare_moves_without_equity(listed, move, true) == -1 ||
          (opening && moves_are_transposed(listed, move)))) {
@@ -94,11 +92,8 @@ double plain_static_gap(const Game *plain_game, const MoveList *move_list,
       move_found = true;
     }
   }
-  if (!has_best) {
-    return 0.0;
-  }
   if (!move_found) {
-    move_equity = plain_static_get_equity(plain_game, move);
+    move_equity = plain_static_get_equity(game, move);
   }
   return move_equity < best_equity ? equity_to_double(best_equity - move_equity)
                                    : 0.0;
