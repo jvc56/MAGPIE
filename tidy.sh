@@ -95,9 +95,26 @@ RESULT_DIR=$(mktemp -d)
 trap 'rm -f "$LOG_FILE"; rm -rf "$RESULT_DIR"' EXIT
 set -o pipefail
 
+# With CLANG_TIDY_PASSES naming a directory, as in CI, a file that passed
+# before is not checked again until it, a header it includes, the checks or
+# clang-tidy itself changed: see scripts/clang_tidy_passes.py.
+TIDY_WRAPPER=""
+if [ -n "$CLANG_TIDY_PASSES" ]; then
+    PASSES_FILE="$CLANG_TIDY_PASSES/${TIDY_PLATFORM:-default}"
+    if ! CLANG_TIDY_ID=$(python3 scripts/clang_tidy_passes.py identify "$CLANG_TIDY_EXEC"); then
+        echo "ERROR: cannot tell which clang-tidy this is; unset CLANG_TIDY_PASSES to check every file" >&2
+        exit 1
+    fi
+    export CLANG_TIDY_ID
+    mkdir -p "$CLANG_TIDY_PASSES"
+    : > "$PASSES_FILE.new"
+    TIDY_WRAPPER="python3 scripts/clang_tidy_passes.py run $PASSES_FILE $PASSES_FILE.new"
+    echo "Files that passed before: $(cat "$PASSES_FILE" 2>/dev/null | wc -l)"
+fi
+
 # Export variables for use in parallel subprocesses
 export CLANG_TIDY_EXEC CLANG_TIDY_EXCLUDE_HEADER_FILTER CLANG_TIDY_CHECKS C_COMPILER_FLAGS
-export TUI_DIRECTORY TUI_COMPILER_FLAGS TUI_TIDY_CONFIG
+export TUI_DIRECTORY TUI_COMPILER_FLAGS TUI_TIDY_CONFIG TIDY_WRAPPER
 
 echo "Starting clang-tidy static analysis for C files in: $SEARCH_DIRECTORIES"
 echo "Using $MAX_CORES parallel workers"
@@ -114,10 +131,12 @@ for file in $EXCLUDED_FILES; do
     fi
 done
 
-# Run clang-tidy on each file in parallel.
+# Run clang-tidy on each file in parallel, the largest first: config.c alone
+# takes minutes, and would otherwise be what the rest wait for.
 # Each file's output is written to a separate temp file to avoid interleaving.
 # Progress lines ("Analyzing: ...") go to stdout for real-time feedback.
 find $SEARCH_DIRECTORIES -name "*.c" -print0 | grep -zv "$EXCLUDE_PATTERN" | \
+    xargs -0 ls -S | tr '\n' '\0' | \
     xargs -0 -P "$MAX_CORES" -I{} bash -c '
         C_FILE="$1"
         RESULT_DIR="$2"
@@ -132,7 +151,7 @@ find $SEARCH_DIRECTORIES -name "*.c" -print0 | grep -zv "$EXCLUDE_PATTERN" | \
                 set -- --config="$TUI_TIDY_CONFIG"
                 ;;
         esac
-        $CLANG_TIDY_EXEC "$C_FILE" \
+        $TIDY_WRAPPER $CLANG_TIDY_EXEC "$C_FILE" \
             --header-filter="$CLANG_TIDY_EXCLUDE_HEADER_FILTER" \
             -checks="$CLANG_TIDY_CHECKS" \
             "$@" \
@@ -145,6 +164,16 @@ find $SEARCH_DIRECTORIES -name "*.c" -print0 | grep -zv "$EXCLUDE_PATTERN" | \
     ' _ {} "$RESULT_DIR"
 
 XARGS_EXIT=$?
+
+if [ -n "$CLANG_TIDY_PASSES" ]; then
+    touch "$PASSES_FILE"
+    echo "Files that passed before, unchanged: $(sort "$PASSES_FILE" | comm -12 - <(sort "$PASSES_FILE.new") | wc -l)"
+    # Older passes stay true, and come back into use when a change is undone or
+    # the next machine has other system headers. 4000 are about ten runs' worth.
+    cat "$PASSES_FILE.new" "$PASSES_FILE" | awk '!seen[$0]++' | head -n 4000 > "$PASSES_FILE.merged"
+    mv "$PASSES_FILE.merged" "$PASSES_FILE"
+    rm "$PASSES_FILE.new"
+fi
 
 echo "---------------------------------------------------"
 echo "All files analyzed. Combined output:"

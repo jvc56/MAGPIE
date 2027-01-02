@@ -37,7 +37,17 @@ jobs:
             /data/lexica/NWL23.klv2
       - name: Install build dependencies
         run: sudo apt-get update && sudo apt-get install -y clang
+      - name: Set up ccache
+        uses: ./.github/actions/ccache
+        with:
+          name: xs-codecs
+
       - name: Build with address and undefined-behavior sanitizers
         run: make magpie_test word_frequencies BUILD=sanitize CC=clang
+      - name: Save the ccache
+        uses: ./.github/actions/save-ccache
+        with:
+          name: xs-codecs
+
       - name: Test wire formats and both frozen English profiles
         run: ./bin/magpie_test xs xsdata:xs-data/data

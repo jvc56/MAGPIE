@@ -166,51 +166,18 @@ jobs:
           sudo apt-get install -y clang-tidy-18
           MINGW_SYSROOT="$HOME/llvm-mingw/$LLVM_MINGW" ./tidy.sh clang-tidy-18 windows
 
-  # The data cache with its symlinks turned into copies, for Windows runners:
-  # the tarballs' 27 symlinks would not survive a restore there. Built once
-  # per data version and cached across operating systems.
-  windows-data:
+  # Sees to it that the data cache is there, for the Windows runners, which can't
+  # make the data. A few seconds, unless the data changed.
+  test-data:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-      - name: Look up the Windows data cache
-        id: windows-data
-        uses: actions/cache/restore@v4
+      - name: Look up the test data
+        uses: ./.github/actions/test-data
         with:
-          path: windows-data
-          key: windows-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-          enableCrossOsArchive: true
-          lookup-only: true
-
-      - name: Get datafile cache
-        if: steps.windows-data.outputs.cache-hit != 'true'
-        id: cache-datafiles
-        uses: actions/cache@v3
-        with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-
-      - name: Download data files and convert lexica
-        if: steps.windows-data.outputs.cache-hit != 'true' && steps.cache-datafiles.outputs.cache-hit != 'true'
-        run: ./download_data.sh && ./convert_lexica.sh
-
-      - name: Copy the data without symlinks
-        if: steps.windows-data.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p windows-data
-          cp -rL data testdata windows-data/
-
-      - name: Save the Windows data cache
-        if: steps.windows-data.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: windows-data
-          key: windows-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-          enableCrossOsArchive: true
+          lookup-only: "true"
 
   # L3: the x64 test binary under Wine, where Windows builds are tried on Linux
   # (make windows_wine_test). Not on pull requests, where real Windows runs the
@@ -223,18 +190,8 @@ jobs:
     steps:
       - uses: actions/checkout@v3
 
-      - name: Get datafile cache
-        id: cache-datafiles
-        uses: actions/cache@v3
-        with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-
-      - name: Download data files and convert lexica
-        if: steps.cache-datafiles.outputs.cache-hit != 'true'
-        run: ./download_data.sh && ./convert_lexica.sh
+      - name: Get the test data
+        uses: ./.github/actions/test-data
 
       - name: Download the x64 executables
         uses: actions/download-artifact@v4
@@ -303,7 +260,7 @@ jobs:
   # arm64.
   windows-native-tests:
     if: github.event.pull_request.draft != true
-    needs: [windows-build, windows-data]
+    needs: [windows-build, test-data]
     name: windows-native-tests (${{ matrix.arch }})
     strategy:
       fail-fast: false
@@ -314,17 +271,8 @@ jobs:
     steps:
       - uses: actions/checkout@v3
 
-      - name: Get the Windows data cache
-        uses: actions/cache/restore@v4
-        with:
-          path: windows-data
-          key: windows-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
-
-      - name: Put the data in place
-        shell: bash
-        run: mv windows-data/data windows-data/testdata .
+      - name: Get the test data
+        uses: ./.github/actions/test-data
 
       - name: Download the executables
         uses: actions/download-artifact@v4
@@ -441,12 +389,39 @@ jobs:
     steps:
       - uses: actions/checkout@v3
 
+      # Which files passed, by a hash of all that the verdict depends on (see
+      # scripts/clang_tidy_passes.py), so that only those with a new hash are
+      # checked. Under a new key each time, and restored from the latest this
+      # branch can see: its own, else main's. A few KB.
+      - name: Restore clang-tidy's passes
+        uses: actions/cache/restore@v4
+        with:
+          path: clang_tidy_passes
+          key: clang-tidy-passes-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: clang-tidy-passes-
+
       - name: Run clang-tidy static analysis
+        env:
+          CLANG_TIDY_PASSES: clang_tidy_passes
         run: |
           sudo apt-get update
           sudo apt-get install -y clang-tidy-18 libnotcurses-dev libfreetype-dev zlib1g-dev pkg-config
-          MAGPIE_TIDY_REQUIRE_TUI=1 ./tidy.sh clang-tidy-18
-          ./tidy.sh clang-tidy-18 big
+          # Both at once, as config.c takes two minutes in each.
+          ./tidy.sh clang-tidy-18 big > tidy-big.txt 2>&1 &
+          big=$!
+          failed=0
+          MAGPIE_TIDY_REQUIRE_TUI=1 ./tidy.sh clang-tidy-18 || failed=1
+          wait "$big" || failed=1
+          cat tidy-big.txt
+          exit "$failed"
+
+      # After a failure too: the files that passed need not be checked again.
+      - name: Save clang-tidy's passes
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@v4
+        with:
+          path: clang_tidy_passes
+          key: clang-tidy-passes-${{ github.run_id }}-${{ github.run_attempt }}
 
   unit-tests-no-pgo-release:
     runs-on: ubuntu-latest
@@ -456,18 +431,14 @@ jobs:
       - name: Set up Clang
         uses: ./.github/actions/setup-clang
 
-      - name: Get datafile cache
-        id: cache-datafiles
-        uses: actions/cache@v3
-        with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+      - name: Get the test data
+        uses: ./.github/actions/test-data
 
-      - name: Download data files and convert lexica
-        if: steps.cache-datafiles.outputs.cache-hit != 'true'
-        run: ./download_data.sh && ./convert_lexica.sh
+      # For the two tests that go through every lexicon there is. On pull
+      # requests they go through those that other tests use.
+      - name: Add the data release's other lexica
+        if: env.CI_TESTS_SCOPE == 'everything'
+        run: scripts/ci_data.sh --every-lexicon
 
       - name: Build no-PGO release test binary
         run: make magpie_test BUILD=no_pgo_release
@@ -507,18 +478,8 @@ jobs:
           version: latest
           platform: x64
 
-      - name: Get datafile cache
-        id: cache-datafiles
-        uses: actions/cache@v3
-        with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-
-      - name: Download data files and convert lexica
-        if: steps.cache-datafiles.outputs.cache-hit != 'true'
-        run: ./download_data.sh && ./convert_lexica.sh
+      - name: Get the test data
+        uses: ./.github/actions/test-data
 
       # What plain `make` targets build, where warnings are errors.
       - name: Build with warnings as errors
@@ -570,8 +531,18 @@ jobs:
       - name: Set up Clang
         uses: ./.github/actions/setup-clang
 
+      - name: Set up ccache
+        uses: ./.github/actions/ccache
+        with:
+          name: sanitize-15x15
+
       - name: Build the sanitizer test binary
         run: make magpie_test BUILD=sanitize
+
+      - name: Save the ccache
+        uses: ./.github/actions/save-ccache
+        with:
+          name: sanitize-15x15
 
       - name: Check native batch conversion failures
         run: |
@@ -611,18 +582,8 @@ jobs:
     steps:
       - uses: actions/checkout@v3
 
-      - name: Get datafile cache
-        id: cache-datafiles
-        uses: actions/cache@v3
-        with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-
-      - name: Download data files and convert lexica
-        if: steps.cache-datafiles.outputs.cache-hit != 'true'
-        run: ./download_data.sh && ./convert_lexica.sh
+      - name: Get the test data
+        uses: ./.github/actions/test-data
 
       - uses: actions/download-artifact@v4
         with:
@@ -685,29 +646,29 @@ jobs:
       - name: Set up Clang
         uses: ./.github/actions/setup-clang
 
-      - name: Get datafile cache
-        id: cache-datafiles
-        uses: actions/cache@v3
-        with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-
-      - name: Download data files and convert lexica
-        if: steps.cache-datafiles.outputs.cache-hit != 'true'
-        run: ./download_data.sh && ./convert_lexica.sh
+      - name: Get the test data
+        uses: ./.github/actions/test-data
 
       - name: Build and run super no-PGO release tests
         run: |
           make magpie_test BUILD=no_pgo_release BOARD_DIM=21
           python3 scripts/ci_tests.py run super bin/magpie_test
 
-      - name: Build and run super sanitizer tests
-        run: |
-          make clean
-          make magpie_test BUILD=sanitize BOARD_DIM=21
-          python3 scripts/ci_tests.py run super-sanitize bin/magpie_test
+      - name: Set up ccache
+        uses: ./.github/actions/ccache
+        with:
+          name: sanitize-21x21
+
+      - name: Build super sanitizer tests
+        run: make magpie_test BUILD=sanitize BOARD_DIM=21
+
+      - name: Save the ccache
+        uses: ./.github/actions/save-ccache
+        with:
+          name: sanitize-21x21
+
+      - name: Run super sanitizer tests
+        run: python3 scripts/ci_tests.py run super-sanitize bin/magpie_test
 
   # RACK_SIZE is a compile-time parameter that CI otherwise never varies. 8 is
   # the largest supported value, and 6 the largest below the default; 2-5 build
@@ -732,31 +693,35 @@ jobs:
           version: latest
           platform: x64
 
-      - name: Get datafile cache
-        id: cache-datafiles
-        uses: actions/cache@v3
-        with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-
-      - name: Download data files and convert lexica
-        if: steps.cache-datafiles.outputs.cache-hit != 'true'
-        run: ./download_data.sh && ./convert_lexica.sh
+      - name: Get the test data
+        uses: ./.github/actions/test-data
 
       - name: Build and run no-PGO release tests
         run: |
           make magpie_test BUILD=no_pgo_release RACK_SIZE=${{ matrix.rack_size }}
           python3 scripts/ci_tests.py run rack-size bin/magpie_test
 
-      # Once is enough: these take several times as long as the release tests.
-      - name: Build and run sanitizer tests
+      # With sanitizers, once is enough: the tests take several times as long as
+      # the release tests.
+      - name: Set up ccache
         if: matrix.rack_size == 8
-        run: |
-          make clean
-          make magpie_test BUILD=sanitize RACK_SIZE=${{ matrix.rack_size }}
-          python3 scripts/ci_tests.py run rack-size-sanitize bin/magpie_test
+        uses: ./.github/actions/ccache
+        with:
+          name: sanitize-rack-size-8
+
+      - name: Build sanitizer tests
+        if: matrix.rack_size == 8
+        run: make magpie_test BUILD=sanitize RACK_SIZE=${{ matrix.rack_size }}
+
+      - name: Save the ccache
+        if: matrix.rack_size == 8
+        uses: ./.github/actions/save-ccache
+        with:
+          name: sanitize-rack-size-8
+
+      - name: Run sanitizer tests
+        if: matrix.rack_size == 8
+        run: python3 scripts/ci_tests.py run rack-size-sanitize bin/magpie_test
 
   # The tests that are about the big build itself, in one short job. The rest of
   # the suite runs on a big build on demand: see test-big.yml.
@@ -773,18 +738,8 @@ jobs:
           version: latest
           platform: x64
 
-      - name: Get datafile cache
-        id: cache-datafiles
-        uses: actions/cache@v3
-        with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-
-      - name: Download data files and convert lexica
-        if: steps.cache-datafiles.outputs.cache-hit != 'true'
-        run: ./download_data.sh && ./convert_lexica.sh
+      - name: Get the test data
+        uses: ./.github/actions/test-data
 
       # A big build (BIG=1) has wordmaps of its own kind, made here from the word
       # graphs and removed at the end, so that the data cache never holds them.
@@ -797,13 +752,26 @@ jobs:
           done
           ls -l data/lexica/*.bwmp
 
+      - name: Set up ccache
+        uses: ./.github/actions/ccache
+        with:
+          name: sanitize-big
+
       - name: Build and run big sanitizer tests
         run: |
           make magpie_test BIG=1 BUILD=sanitize
           python3 scripts/ci_tests.py run sanitize bin/magpie_test_big --tests "bigwmp bigbuild wordmapmovegen movegen gameplay"
 
+      - name: Save the ccache
+        uses: ./.github/actions/save-ccache
+        with:
+          name: sanitize-big
+
       # With the same wordmaps.
       - name: Build and run big 21x21 release tests
+        env:
+          # As this is not one of the builds it is for.
+          CCACHE_DISABLE: "1"
         run: |
           make magpie_test BIG=1 BUILD=no_pgo_release BOARD_DIM=21
           python3 scripts/ci_tests.py run super bin/magpie_test_big21 --tests "bigwmp bigbuild wordmapmovegen"
@@ -819,21 +787,20 @@ jobs:
     steps:
       - uses: actions/checkout@v3
 
+      # The version of test-wasm.yml, whose build of the same files fills the
+      # ccache this reads.
       - name: Set up Emscripten
         uses: mymindstorm/setup-emsdk@v14
-
-      - name: Get datafile cache
-        id: cache-datafiles
-        uses: actions/cache@v3
         with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+          version: "6.0.12"
 
-      - name: Download data files and convert lexica
-        if: steps.cache-datafiles.outputs.cache-hit != 'true'
-        run: ./download_data.sh && ./convert_lexica.sh
+      - name: Set up ccache
+        uses: ./.github/actions/ccache
+        with:
+          name: emscripten
+
+      - name: Get the test data
+        uses: ./.github/actions/test-data
 
       - name: Build WASM tests
         run: make -f Makefile-wasm magpie_wasm_test

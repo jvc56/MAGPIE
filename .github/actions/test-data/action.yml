@@ -1,0 +1,49 @@
+name: Test data
+description: >
+  Puts in place what CI's tests read: data/, with the wordmaps, and testdata/.
+
+# One cache entry for every job, on Linux, macOS and Windows. Its key changes
+# with everything that decides its contents: the data release, the test data's
+# commit (in download_data.sh), the lexica scripts/ci_data.sh keeps, and the
+# wordmap format's version and its builder's (a builder change that alters the
+# output fails the builderhash test until that version is bumped). Runs on main
+# save it for pull requests.
+inputs:
+  lookup-only:
+    description: Only make sure that the cache has the data, for jobs that wait for this one.
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Get the test data cache
+      id: cache
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          data
+          testdata
+        key: test-data-1-${{ hashFiles('data-release.txt', 'download_data.sh', 'convert_lexica.sh', 'scripts/ci_data.sh', 'src/def/builder_defs.h', 'src/def/wmp_defs.h') }}
+        enableCrossOsArchive: true
+        lookup-only: ${{ inputs.lookup-only }}
+        # Windows can't make the data, so its jobs wait for one that has.
+        fail-on-cache-miss: ${{ runner.os == 'Windows' }}
+
+    - name: Download the data and make the wordmaps
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: scripts/ci_data.sh
+
+    # Here and not when the job ends, as tests write into these directories.
+    # Jobs that made it at the same time save it once.
+    - name: Save the test data cache
+      if: steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      env:
+        ZSTD_CLEVEL: "12"
+      with:
+        path: |
+          data
+          testdata
+        key: ${{ steps.cache.outputs.cache-primary-key }}
+        enableCrossOsArchive: true

@@ -23,6 +23,9 @@ env:
   RUST_VERSION: "1.98.0"
   DX_VERSION: "0.7.10"
   CARGO_TERM_COLOR: always
+  # No debugger runs here, and its information is most of a debug build. A
+  # panic still says its file and line.
+  CARGO_PROFILE_DEV_DEBUG: "0"
 
 jobs:
   desktop:
@@ -44,28 +47,29 @@ jobs:
           components: rustfmt, clippy
           targets: wasm32-unknown-unknown
 
-      - uses: actions/cache@v4
+      # Our dependencies, compiled. "Keep only the dependencies" trims it
+      # before it is saved, which a job does only when it did not find one.
+      # Cargo builds what is missing, so a job without it takes some minutes
+      # more.
+      - name: Get the Rust dependencies' cache
+        id: cargo
+        uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             api/target
             gui/target
-          key: gui-cargo-${{ hashFiles('api/Cargo.lock', 'gui/Cargo.lock') }}
-          restore-keys: gui-cargo-
+          key: gui-cargo-3-${{ env.RUST_VERSION }}-${{ hashFiles('api/Cargo.lock', 'gui/Cargo.lock') }}
 
-      - name: Get datafile cache
-        id: cache-datafiles
-        uses: actions/cache@v4
+      - name: Get the test data
+        uses: ./.github/actions/test-data
+
+      # For the engine, which magpie-sys builds.
+      - name: Set up ccache
+        uses: ./.github/actions/ccache
         with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-
-      - name: Download data files and convert lexica
-        if: steps.cache-datafiles.outputs.cache-hit != 'true'
-        run: ./download_data.sh && ./convert_lexica.sh
+          name: gui
 
       - name: The GUI's platform boundary
         run: python3 gui/scripts/check_platform_boundary.py
@@ -90,8 +94,17 @@ jobs:
       - name: API unit tests and the contract suite
         run: cd api && cargo test --release --workspace
 
+      - name: Save the ccache
+        uses: ./.github/actions/save-ccache
+        with:
+          name: gui
+
       - name: GUI unit tests
         run: cd gui && cargo test --features desktop
+
+      - name: Keep only the dependencies
+        if: steps.cargo.outputs.cache-hit != 'true'
+        run: python3 scripts/ci_trim_cargo.py api gui
 
   # The contract suite against the native engine on macOS.
   macos:
@@ -106,27 +119,19 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
           targets: x86_64-apple-darwin
 
-      - uses: actions/cache@v4
+      # As in desktop.
+      - name: Get the Rust dependencies' cache
+        id: cargo
+        uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             api/target
-          key: gui-macos-cargo-${{ hashFiles('api/Cargo.lock') }}
-          restore-keys: gui-macos-cargo-
+          key: gui-macos-cargo-3-${{ env.RUST_VERSION }}-${{ hashFiles('api/Cargo.lock') }}
 
-      - name: Get datafile cache
-        id: cache-datafiles
-        uses: actions/cache@v4
-        with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-
-      - name: Download data files and convert lexica
-        if: steps.cache-datafiles.outputs.cache-hit != 'true'
-        run: ./download_data.sh && ./convert_lexica.sh
+      - name: Get the test data
+        uses: ./.github/actions/test-data
 
       - name: The contract suite
         run: cd api && cargo test --release -p contract-tests
@@ -138,6 +143,10 @@ jobs:
         env:
           CC_x86_64_apple_darwin: xcrun clang -arch x86_64
         run: cd api && cargo test -p contract-tests --no-run --target x86_64-apple-darwin
+
+      - name: Keep only the dependencies
+        if: steps.cargo.outputs.cache-hit != 'true'
+        run: python3 scripts/ci_trim_cargo.py api
 
   # The contract suite on Windows: cross-built on Linux with the pinned
   # llvm-mingw, as the app and the command line are (D9), and run on a
@@ -202,72 +211,30 @@ jobs:
           name: contract-windows
           path: contract-windows/
 
-  # run-tests.yml's windows-data job, here too so that a change to the data
-  # release can't leave windows-contract without its copy: whichever runs
-  # first builds and saves it, and the other finds it.
-  windows-data:
+  # run-tests.yml's job of the same name, here too so that a change to the data
+  # can't leave windows-contract without its copy: whichever runs first makes
+  # and saves it, and the other finds it.
+  test-data:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Look up the Windows data cache
-        id: windows-data
-        uses: actions/cache/restore@v4
+      - name: Look up the test data
+        uses: ./.github/actions/test-data
         with:
-          path: windows-data
-          key: windows-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-          enableCrossOsArchive: true
-          lookup-only: true
-
-      - name: Get datafile cache
-        if: steps.windows-data.outputs.cache-hit != 'true'
-        id: cache-datafiles
-        uses: actions/cache@v4
-        with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-
-      - name: Download data files and convert lexica
-        if: steps.windows-data.outputs.cache-hit != 'true' && steps.cache-datafiles.outputs.cache-hit != 'true'
-        run: ./download_data.sh && ./convert_lexica.sh
-
-      - name: Copy the data without symlinks
-        if: steps.windows-data.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p windows-data
-          cp -rL data testdata windows-data/
-
-      - name: Save the Windows data cache
-        if: steps.windows-data.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: windows-data
-          key: windows-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-          enableCrossOsArchive: true
+          lookup-only: "true"
 
   windows-contract:
     if: github.event.pull_request.draft != true
-    needs: [windows-contract-build, windows-data]
+    needs: [windows-contract-build, test-data]
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      # The copy of the data without symlinks windows-data saved.
-      - name: Get the Windows data cache
-        uses: actions/cache/restore@v4
-        with:
-          path: windows-data
-          key: windows-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
-          enableCrossOsArchive: true
-          fail-on-cache-miss: true
-
-      - name: Put the data in place
-        shell: bash
-        run: mv windows-data/data windows-data/testdata .
+      - name: Get the test data
+        uses: ./.github/actions/test-data
 
       - uses: actions/download-artifact@v4
         with:
@@ -321,15 +288,17 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
           targets: wasm32-unknown-unknown
 
-      - uses: actions/cache@v4
+      # As in desktop.
+      - name: Get the Rust dependencies' cache
+        id: cargo
+        uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             api/target
             gui/target
-          key: gui-web-cargo-${{ hashFiles('api/Cargo.lock', 'gui/Cargo.lock') }}
-          restore-keys: gui-web-cargo-
+          key: gui-web-cargo-3-${{ env.RUST_VERSION }}-${{ hashFiles('api/Cargo.lock', 'gui/Cargo.lock') }}
 
       # The prebuilt dx needs glibc 2.39, which ubuntu-24.04 has.
       - name: Install dx
@@ -344,36 +313,24 @@ jobs:
           version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3 }' api/Cargo.lock)
           cargo binstall -y --force "wasm-bindgen-cli@$version"
 
+      # test-wasm.yml's, which compiles the same files.
+      - name: Set up ccache
+        uses: ./.github/actions/ccache
+        with:
+          name: emscripten
+
       - name: Build the engine worker
         run: make -f Makefile-wasm -j4 magpie_gui_worker
 
       # The contract suite reads testdata/gcgs, and packaging the web data
-      # copies the share links' files from data/xs, so this comes first.
-      # Restored only: the other jobs save this key with converted lexica,
-      # which this one skips.
-      - name: Get datafile cache
-        id: cache-datafiles
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            data/*
-            testdata/*
-          key: downloaded-data-files-38-${{ hashFiles('data-release.txt', 'download_data.sh') }}
+      # copies the lexica from data/, so this comes first.
+      - name: Get the test data
+        uses: ./.github/actions/test-data
 
-      - name: Download data files
-        if: steps.cache-datafiles.outputs.cache-hit != 'true'
-        run: ./download_data.sh
-
-      # Every lexicon of the data release data-release.txt names, downloaded
-      # and checked; cached by that release, whose files never change.
-      - name: Get packaged web data cache
-        uses: actions/cache@v4
-        with:
-          path: gui/public/data
-          key: gui-web-data-${{ hashFiles('data-release.txt', 'gui/scripts/package_web_data.py') }}
-
+      # Only the lexica the tests open, which the data just restored has.
+      # deploy-web.yml's tests run with every lexicon.
       - name: Package the web data
-        run: python3 gui/scripts/package_web_data.py --release pinned
+        run: python3 gui/scripts/package_web_data.py --release pinned CSW24 NWL23 CSW21
 
       # The runner image's browsers and their drivers, which it keeps in step.
       - name: The contract suite in Chromium and Firefox
@@ -402,6 +359,10 @@ jobs:
         env:
           MAGPIE_GUI_WEB_DIR: ${{ github.workspace }}/gui/target/dx/magpiedx/release/web/public
         run: cd gui/e2e && npx playwright test
+
+      - name: Keep only the dependencies
+        if: steps.cargo.outputs.cache-hit != 'true'
+        run: python3 scripts/ci_trim_cargo.py api gui
 
       - uses: actions/upload-artifact@v4
         if: failure()
