@@ -2098,64 +2098,44 @@ static char *gcg_pragma_value(const char *line, size_t line_length,
   return value;
 }
 
-// Whether the line is one of a game's events, which end a GCG's settings.
-static bool gcg_token_is_event(gcg_token_t token) {
-  switch (token) {
-  case GCG_MOVE_TOKEN:
-  case GCG_PHONY_TILES_RETURNED_TOKEN:
-  case GCG_PASS_TOKEN:
-  case GCG_CHALLENGE_BONUS_TOKEN:
-  case GCG_EXCHANGE_TOKEN:
-  case GCG_END_RACK_POINTS_TOKEN:
-  case GCG_TIME_PENALTY_TOKEN:
-  case GCG_END_RACK_PENALTY_TOKEN:
-    return true;
-  default:
-    return false;
+// The value of the line when it is the GCG parser's `token`, trimmed, or NULL.
+// It reads the line as the parser does, so that a header can't name another
+// variant or board than the game it opens as.
+static char *gcg_setting_value(const char *line, size_t line_length,
+                               gcg_token_t token) {
+  char *setting_line = malloc_or_die(line_length + 1);
+  memcpy(setting_line, line, line_length);
+  setting_line[line_length] = '\0';
+  char *value = NULL;
+  GCGCapture captures[GCG_MAX_CAPTURES];
+  // Another token, such as a title, may hold this one's text. Few lines do, and
+  // only those are tried as every token, which can take long.
+  if (gcg_line_matches_token(setting_line, token, captures) &&
+      gcg_tokenize_line(setting_line, captures) == token) {
+    value = get_substring(setting_line, captures[1].start, captures[1].end);
+    trim_whitespace(value);
   }
+  free(setting_line);
+  return value;
 }
 
-// The value of the first `token` line, trimmed, among the GCG's settings, or
-// NULL with none. Lines are matched as the GCG parser matches them.
-static char *gcg_setting_value(const StringSplitter *lines, gcg_token_t token) {
-  const int num_lines = string_splitter_get_number_of_items(lines);
-  for (int line_idx = 0; line_idx < num_lines; line_idx++) {
-    const char *line = string_splitter_get_item(lines, line_idx);
-    GCGCapture captures[GCG_MAX_CAPTURES];
-    const gcg_token_t line_token = gcg_tokenize_line(line, captures);
-    if (gcg_token_is_event(line_token)) {
-      return NULL;
-    }
-    if (line_token == token) {
-      char *value = get_substring(line, captures[1].start, captures[1].end);
-      trim_whitespace(value);
-      return value;
-    }
-  }
-  return NULL;
-}
-
-// A GCG header's "variant" and "board". They are what the file says, the same
-// from every engine, so that one engine's reply can choose another to open the
-// game: a variant or a size that this engine doesn't play is no error here.
-static void write_gcg_rules(const MagpieEngine *engine, const char *gcg,
+// A GCG header's "variant" and "board", from the names in the file, or NULL for
+// those it doesn't name. They are what the file says, the same from every
+// engine, so that one engine's reply can choose another to open the game: a
+// variant or a size that this engine doesn't play is no error here.
+static void write_gcg_rules(const MagpieEngine *engine,
+                            const char *named_variant, const char *named_layout,
                             StringBuilder *reply, bool *first) {
-  StringSplitter *lines = split_string_by_newline(gcg, true);
-  char *named_variant = gcg_setting_value(lines, GCG_GAME_TYPE_TOKEN);
   // In lower case, as hello's names are.
   char *variant =
       to_lower_case(named_variant ? named_variant : GAME_VARIANT_CLASSIC_NAME);
   json_write_string_field(reply, "variant", variant, first);
   free(variant);
-  free(named_variant);
 
-  char *named_layout = gcg_setting_value(lines, GCG_BOARD_LAYOUT_TOKEN);
-  string_splitter_destroy(lines);
   if (!named_layout) {
     return;
   }
   char *layout = get_internal_board_layout_name(named_layout);
-  free(named_layout);
   if (!board_layout_is_name_standard(layout)) {
     json_write_raw_key(reply, "board", first);
     bool board_first = true;
@@ -2181,6 +2161,8 @@ static void request_gcg_header(const MagpieEngine *engine,
   const char *gcg = string_or_empty(request, "gcg");
   char *lexicon = NULL;
   char *players[2] = {NULL, NULL};
+  char *variant = NULL;
+  char *layout = NULL;
   const char *line = gcg;
   while (*line) {
     const char *end = strchr(line, '\n');
@@ -2193,6 +2175,12 @@ static void request_gcg_header(const MagpieEngine *engine,
         players[player_idx] = gcg_pragma_value(
             line, length, player_idx == 0 ? "player1" : "player2");
       }
+    }
+    if (!variant) {
+      variant = gcg_setting_value(line, length, GCG_GAME_TYPE_TOKEN);
+    }
+    if (!layout) {
+      layout = gcg_setting_value(line, length, GCG_BOARD_LAYOUT_TOKEN);
     }
     if (!end) {
       break;
@@ -2235,8 +2223,10 @@ static void request_gcg_header(const MagpieEngine *engine,
     json_write_object_end(reply);
   }
   json_write_array_end(reply);
-  write_gcg_rules(engine, gcg, reply, &first);
+  write_gcg_rules(engine, variant, layout, reply, &first);
   json_write_object_end(reply);
+  free(layout);
+  free(variant);
   free(players[0]);
   free(players[1]);
   free(lexicon);

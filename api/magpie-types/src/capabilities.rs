@@ -21,7 +21,8 @@ pub struct VariantCapabilities {
     /// As a GCG's header has it ([`crate::GcgHeader::variant`]).
     pub name: String,
     /// What a lexicon needs besides its words, such as "alphagrams"; `None`
-    /// when any will do.
+    /// when any will do. A variant with a need the app doesn't know can't be
+    /// offered.
     #[serde(default)]
     pub needs: Option<String>,
     /// The analyses that run on its games: an analysis request's kinds, and

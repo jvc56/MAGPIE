@@ -2368,9 +2368,12 @@ static void test_engine_header_rules(MagpieEngine *engine) {
       {"#board-layout ../layouts/asymmetric15\n", "",
        "\"variant\":\"classic\",\"board\":{\"name\":"
        "\"../layouts/asymmetric15\"}}"},
-      // The settings end at the first event.
-      {"", ">alice: AEINRST - +0 0\n#game-type wordsmog\n",
+      // A setting's text in another line is no setting, and one after other
+      // text is, as when the GCG is opened.
+      {"#title On #game-type wordsmog\n",
+       ">alice: AEINRST - +0 0\n#note #board-layout standard21\n",
        "\"variant\":\"classic\"}"},
+      {"\xef\xbb\xbf#game-type wordsmog\n", "", "\"variant\":\"wordsmog\"}"},
   };
   for (size_t case_idx = 0; case_idx < sizeof(cases) / sizeof(cases[0]);
        case_idx++) {
@@ -2506,7 +2509,7 @@ static bool engine_runs_analysis(MagpieEngine *engine, const char *variant,
       "\"eventIndex\":0,\"rack\":\"AEINRT\",\"seconds\":1,\"move\":\"%s\"",
       opening);
   char *gcg = NULL;
-  const char *fields = "";
+  const char *fields = NULL;
   if (strings_equal(analysis, "endgame")) {
     // Neither rack has a play, so that the solve is over at once.
     const char *const racks[2] = {"V", "V"};

@@ -21,6 +21,7 @@
 //              with an error. needs is there when a lexicon's own words don't
 //              do for the variant: "alphagrams", for WordSmog, a lexicon with
 //              each word's letters in alphabetical order, such as CSW21_alpha.
+//              A reader that doesn't know a variant's needs can't offer it.
 //              Whether word maps can be made for a lexicon is lexica's
 //              wordmapSupported
 //   configure  wmp ("auto", "true" or "false"), threads, inference, census,
