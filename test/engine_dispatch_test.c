@@ -2320,6 +2320,108 @@ static void test_engine_sim_dominated(MagpieEngine *engine) {
   free(finished);
 }
 
+// The plain static gap of the play that `text` finds in a finished sim's or
+// pre-endgame solve's plays.
+static double plain_gap_of(const char *finished, const char *text) {
+  const char *play = strstr(finished, text);
+  if (!play) {
+    log_fatal("no %s in %s", text, finished);
+    return 0;
+  }
+  return json_number_after(play, "\"plainStaticGap\":");
+}
+
+static void assert_plain_gap(const char *finished, double gap,
+                             double expected) {
+  if (fabs(gap - expected) > 0.001) {
+    log_fatal("a plain static gap is %.3f, not %.3f: %s", gap, expected,
+              finished);
+  }
+}
+
+// A sim's pass, exchange, phony and listed play are as far behind as their
+// score and the value of what they keep say: a pass scores nothing and keeps
+// the whole rack, whose leave value is 0.
+static void test_engine_sim_plain_gaps(MagpieEngine *engine) {
+  char *analyze = get_formatted_string(
+      "{\"id\":55,\"type\":\"analyze\",\"kind\":\"sim\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":1,\"rack\":\"AGHOTTU\",\"plies\":2,\"iterations\":20,"
+      "\"seed\":7,\"moves\":[\"9F GHAUT\",\"pass\",\"ex UHG\",\"9F TAUGH\"],"
+      "\"gcg\":\"#character-encoding UTF-8\\n#lexicon CSW21\\n"
+      "#player1 alice Alice Liddell\\n#player2 bob Bob\\n"
+      ">alice: AAEINRS 8G AA +4 4\\n\"}");
+  assert_reply_has(engine, analyze, "{\"id\":55,\"started\":true}");
+  free(analyze);
+  bool saw_snapshot = false;
+  char *finished = poll_until_finished(engine, &saw_snapshot);
+  const char *plays[] = {"\"move\":\"9F GHAUT\"", "\"type\":\"exchange\"",
+                         "\"move\":\"9F TAUGH\""};
+  // The pass's gap is the best equity, as each play's equity plus its gap is.
+  const double best = plain_gap_of(finished, "\"type\":\"pass\"");
+  assert(best > 20.0 && best < 40.0);
+  for (size_t play_idx = 0; play_idx < sizeof(plays) / sizeof(plays[0]);
+       play_idx++) {
+    const double raw_equity =
+        json_number_after(strstr(finished, plays[play_idx]), "\"rawEquity\":");
+    assert_plain_gap(finished, plain_gap_of(finished, plays[play_idx]),
+                     best - raw_equity);
+  }
+  free(finished);
+}
+
+// Analyzes a pass at `event_index` of the game record `gcg`, and returns the
+// finished event.
+static char *analyze_pass(MagpieEngine *engine, const char *kind,
+                          const char *gcg, int event_index) {
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_formatted_string(
+      sb,
+      "{\"id\":56,\"type\":\"analyze\",\"kind\":\"%s\",\"lexicon\":\"CSW21\","
+      "\"eventIndex\":%d,\"seconds\":5,\"lines\":3,\"played\":\"pass\","
+      "\"gcg\":",
+      kind, event_index);
+  string_builder_add_json_string(sb, gcg);
+  string_builder_add_char(sb, '}');
+  char *analyze = string_builder_dump_and_destroy(sb, NULL);
+  assert_reply_has(engine, analyze, "{\"id\":56,\"started\":true}");
+  free(analyze);
+  bool saw_snapshot = false;
+  return poll_until_finished(engine, &saw_snapshot);
+}
+
+static void test_engine_solved_pass_plain_gaps(MagpieEngine *engine) {
+  // With one tile in the bag, Josh's best by score and leave is MONSTER, which
+  // keeps nothing, so a pass is its score behind.
+  char *gcg = get_string_from_file_or_die("testdata/gcgs/success.gcg");
+  char *finished = analyze_pass(engine, "peg", gcg, 21);
+  const char *monster = "\"move\":\"2A MONSTER\"";
+  assert_plain_gap(finished, plain_gap_of(finished, monster), 0.0);
+  assert_plain_gap(finished, plain_gap_of(finished, "\"move\":\"pass\""),
+                   json_number_after(strstr(finished, monster), "\"score\":"));
+  free(finished);
+  free(gcg);
+
+  // Near the end of this game Josh has T and Ather an unplayable Q. T. scores 2
+  // and goes out, for 22; a pass keeps the T, for -12.
+  gcg = get_string_from_file_or_die("testdata/gcgs/success_long_game.gcg");
+  char *last_play = strstr(gcg, ">Josh: T A14");
+  assert(last_play);
+  *last_play = '\0';
+  const int event_index = count_substring(gcg, "\n>");
+  char *josh_passes = get_formatted_string("%s>Josh: T - +0 421\n", gcg);
+  const char *played = "\"played\":{";
+  finished = analyze_pass(engine, "endgame", josh_passes, event_index);
+  assert_plain_gap(finished, plain_gap_of(finished, played), 34.0);
+  free(finished);
+  // Then Ather has to pass, which is behind nothing.
+  finished = analyze_pass(engine, "endgame", josh_passes, event_index + 1);
+  assert(has_substring(finished, "\"move\":\"pass\""));
+  assert_plain_gap(finished, plain_gap_of(finished, played), 0.0);
+  free(finished);
+  free(josh_passes);
+  free(gcg);
+}
+
 void test_engine_dispatch(void) {
   MagpieEngine *engine = magpie_engine_create(DEFAULT_TEST_DATA_PATH);
   // NOLINTNEXTLINE(misc-redundant-expression)
@@ -2333,6 +2435,8 @@ void test_engine_dispatch(void) {
     test_engine_opponent_rack(engine);
     test_engine_sim_adjustments(engine);
     test_engine_sim_dominated(engine);
+    test_engine_sim_plain_gaps(engine);
+    test_engine_solved_pass_plain_gaps(engine);
     test_engine_endgame(engine);
     test_engine_peg(engine);
     test_engine_peg_partial_opponent_rack(engine);
