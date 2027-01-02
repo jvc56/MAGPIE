@@ -86,6 +86,12 @@ async fn lexica_and_distribution() {
 }
 
 #[wasm_bindgen_test]
+async fn engine_and_header_say_what_they_play() {
+    let _turn = one_at_a_time().lock().await;
+    suite::engine_and_header_say_what_they_play(&engine().await).await;
+}
+
+#[wasm_bindgen_test]
 async fn words_are_looked_up() {
     let _turn = one_at_a_time().lock().await;
     suite::words_are_looked_up(&engine().await).await;

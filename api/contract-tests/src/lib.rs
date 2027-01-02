@@ -1107,6 +1107,75 @@ pub async fn share_links_round_trip(engine: &Engine, gcg: &str) {
         .is_err());
 }
 
+/// An engine says what it plays, and a GCG's header what its game is, which
+/// needn't be something the engine plays.
+pub async fn engine_and_header_say_what_they_play(engine: &Engine) {
+    let engine_plays = engine.capabilities().await.unwrap();
+    assert_eq!(engine_plays.board_dim, Some(15));
+    assert_eq!(engine_plays.rack_size, Some(7));
+    let classic = engine_plays.variant("classic").unwrap();
+    for analysis in [
+        "sim",
+        "endgame",
+        "peg",
+        "infer",
+        "choose",
+        "challenge",
+        "threats",
+    ] {
+        assert!(classic.runs(analysis), "{analysis}");
+    }
+    assert_eq!(classic.needs, None);
+    let wordsmog = engine_plays.variant("wordsmog").unwrap();
+    assert!(wordsmog.needs.is_some());
+    assert!(!wordsmog.runs("threats"));
+    let woadwage = engine_plays.variant("woadwage").unwrap();
+    assert_eq!(woadwage.needs, None);
+    assert!(woadwage.runs("sim") && !woadwage.runs("threats"));
+
+    let gcg = |settings: &str| GAME.replacen("#player1", &format!("{settings}#player1"), 1);
+    let header = |settings: &str| {
+        let gcg = gcg(settings);
+        async move { engine.gcg_header(&gcg, "NWL23").await.unwrap() }
+    };
+    // Games on the standard board: it isn't sent, before or after opening.
+    for (settings, variant) in [
+        ("", "classic"),
+        ("#board-layout CrosswordGame\n", "classic"),
+        ("#game-type WordSmog\n", "wordsmog"),
+        ("#game-type woadwage\n", "woadwage"),
+    ] {
+        let header = header(settings).await;
+        assert_eq!(header.lexicon, "CSW21");
+        assert_eq!(header.variant.as_deref(), Some(variant), "{settings}");
+        assert_eq!(header.board, None, "{settings}");
+        let record = engine
+            .import_gcg(&gcg(settings), "NWL23", None)
+            .await
+            .unwrap();
+        assert_eq!(record.layout, None, "{settings}");
+        assert_eq!(record.rules_key(), "CSW21", "{settings}");
+    }
+    // Games this engine doesn't play: their headers read, and opening them
+    // fails.
+    let header_21 = header("#board-layout SuperCrosswordGame\n").await;
+    let board = header_21.board.unwrap();
+    assert_eq!((board.name.as_str(), board.dim), ("standard21", Some(21)));
+    let unknown = header("#game-type NoSuchGame\n").await.variant.unwrap();
+    assert_eq!(unknown, "nosuchgame");
+    assert_eq!(engine_plays.variant(&unknown), None);
+    let elsewhere = header("#board-layout not-here\n").await.board.unwrap();
+    assert_eq!((elsewhere.name.as_str(), elsewhere.dim), ("not-here", None));
+    for settings in [
+        "#board-layout SuperCrosswordGame\n",
+        "#game-type NoSuchGame\n",
+        "#board-layout not-here\n",
+    ] {
+        let opened = engine.import_gcg(&gcg(settings), "NWL23", None).await;
+        assert!(opened.is_err(), "{settings}");
+    }
+}
+
 /// A board layout saved, listed, played on, changed and deleted. `engine`
 /// is one whose first data folder is the test's own.
 pub async fn layouts_are_saved_and_played_on(engine: &Engine) {
@@ -1147,6 +1216,10 @@ pub async fn layouts_are_saved_and_played_on(engine: &Engine) {
         .await
         .unwrap();
     assert_eq!(opened.board(), layout);
+    // Its header names it too, with its size.
+    let header = engine.gcg_header(&played.gcg, "CSW21").await.unwrap();
+    let board = header.board.unwrap();
+    assert_eq!((board.name.as_str(), board.dim), (NAME, Some(15)));
 
     // Changed under the same name, the next play is scored by it.
     layout.set_bonus(7, 6, Bonus::QuadrupleWord);

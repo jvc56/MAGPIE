@@ -52,6 +52,7 @@
 #include "../ent/win_pct.h"
 #include "../ent/wmp.h"
 #include "../ent/words.h"
+#include "../str/game_string.h"
 #include "../str/letter_distribution_string.h"
 #include "../str/move_string.h"
 #include "../str/peg_string.h"
@@ -71,6 +72,8 @@
 #include "endgame.h"
 #include "exec.h"
 #include "gameplay.h"
+#include "gcg.h"
+#include "gcg_tokenizer.h"
 #include "get_gcg.h"
 #include "move_gen_threats.h"
 #include "peg.h"
@@ -146,6 +149,7 @@ typedef enum {
   // its verdict on a play the player on turn announces (decidechallenge).
   ANALYSIS_KIND_CHOOSE,
   ANALYSIS_KIND_CHALLENGE,
+  NUMBER_OF_ANALYSIS_KINDS,
 } analysis_kind_t;
 
 static const char *analysis_kind_name(analysis_kind_t kind) {
@@ -1553,6 +1557,81 @@ static bool table_setting_is_valid(const char *setting) {
 
 // --- Requests --------------------------------------------------------------
 
+// Whether analyses of the kind run on games of the variant, at this build's
+// sizes. No kind refuses a variant yet. One that does is asked here, by the
+// function that it refuses by, so that hello can't say otherwise.
+//
+// What an analysis only does without, such as the opening book or the belief
+// networks, is no refusal. One refusal is left out, as it depends on the
+// letters too: endgames with racks of 8 and a large alphabet
+// (endgame_supports_racks).
+static bool analysis_supports_variant(analysis_kind_t kind,
+                                      game_variant_t variant) {
+  (void)variant;
+  switch (kind) {
+  case ANALYSIS_KIND_PEG:
+    return peg_supports_rack_size();
+  default:
+    return true;
+  }
+}
+
+// Writes an item of an array of strings.
+static void write_list_item(StringBuilder *reply, const char *item,
+                            bool *first) {
+  if (!*first) {
+    string_builder_add_char(reply, ',');
+  }
+  *first = false;
+  json_write_quoted(reply, item);
+}
+
+// What a lexicon needs, besides its words, for games of the variant, or NULL
+// for nothing. The engine reads WordSmog's words from a word graph of
+// alphagrams, such as CSW21_alpha's. It takes another lexicon without
+// complaint, and then finds few of its words.
+static const char *variant_lexicon_needs(game_variant_t variant) {
+  return variant == GAME_VARIANT_WORDSMOG ? "alphagrams" : NULL;
+}
+
+// hello's "variants": what this engine plays, for the app to choose an engine
+// for a game, and which tabs to show for it. Every variant of game_variant_t
+// is listed.
+static void write_variants(StringBuilder *reply, bool *first) {
+  json_write_array_start(reply, "variants", first);
+  for (game_variant_t variant = GAME_VARIANT_UNKNOWN + 1;
+       variant < NUMBER_OF_GAME_VARIANTS; variant++) {
+    if (variant > GAME_VARIANT_UNKNOWN + 1) {
+      string_builder_add_char(reply, ',');
+    }
+    bool variant_first = true;
+    json_write_object_start(reply);
+    StringBuilder *name = string_builder_create();
+    string_builder_add_game_variant(name, variant);
+    json_write_string_field(reply, "name", string_builder_peek(name),
+                            &variant_first);
+    string_builder_destroy(name);
+    const char *needs = variant_lexicon_needs(variant);
+    if (needs) {
+      json_write_string_field(reply, "needs", needs, &variant_first);
+    }
+    json_write_array_start(reply, "analyses", &variant_first);
+    bool analysis_first = true;
+    for (analysis_kind_t kind = ANALYSIS_KIND_NONE + 1;
+         kind < NUMBER_OF_ANALYSIS_KINDS; kind++) {
+      if (analysis_supports_variant(kind, variant)) {
+        write_list_item(reply, analysis_kind_name(kind), &analysis_first);
+      }
+    }
+    if (threats_support_variant(variant)) {
+      write_list_item(reply, "threats", &analysis_first);
+    }
+    json_write_array_end(reply);
+    json_write_object_end(reply);
+  }
+  json_write_array_end(reply);
+}
+
 static void request_hello(StringBuilder *reply, int64_t id) {
   bool first = true;
   json_write_object_start(reply);
@@ -1560,6 +1639,9 @@ static void request_hello(StringBuilder *reply, int64_t id) {
   json_write_int_field(reply, "protocol", MAGPIE_ENGINE_PROTOCOL, &first);
   json_write_string_field(reply, "version", config_get_magpie_version(),
                           &first);
+  json_write_int_field(reply, "boardDim", BOARD_DIM, &first);
+  json_write_int_field(reply, "rackSize", RACK_SIZE, &first);
+  write_variants(reply, &first);
   json_write_object_end(reply);
 }
 
@@ -2016,13 +2098,71 @@ static char *gcg_pragma_value(const char *line, size_t line_length,
   return value;
 }
 
+// The value of the line when it is the GCG parser's `token`, trimmed, or NULL.
+// It reads the line as the parser does, so that a header can't name another
+// variant or board than the game it opens as.
+static char *gcg_setting_value(const char *line, size_t line_length,
+                               gcg_token_t token) {
+  char *setting_line = malloc_or_die(line_length + 1);
+  memcpy(setting_line, line, line_length);
+  setting_line[line_length] = '\0';
+  char *value = NULL;
+  GCGCapture captures[GCG_MAX_CAPTURES];
+  // Another token, such as a title, may hold this one's text. Few lines do, and
+  // only those are tried as every token, which can take long.
+  if (gcg_line_matches_token(setting_line, token, captures) &&
+      gcg_tokenize_line(setting_line, captures) == token) {
+    value = get_substring(setting_line, captures[1].start, captures[1].end);
+    trim_whitespace(value);
+  }
+  free(setting_line);
+  return value;
+}
+
+// A GCG header's "variant" and "board", from the names in the file, or NULL for
+// those it doesn't name. They are what the file says, the same from every
+// engine, so that one engine's reply can choose another to open the game: a
+// variant or a size that this engine doesn't play is no error here.
+static void write_gcg_rules(const MagpieEngine *engine,
+                            const char *named_variant, const char *named_layout,
+                            StringBuilder *reply, bool *first) {
+  // In lower case, as hello's names are.
+  char *variant =
+      to_lower_case(named_variant ? named_variant : GAME_VARIANT_CLASSIC_NAME);
+  json_write_string_field(reply, "variant", variant, first);
+  free(variant);
+
+  if (!named_layout) {
+    return;
+  }
+  char *layout = get_internal_board_layout_name(named_layout);
+  if (!board_layout_is_name_standard(layout)) {
+    json_write_raw_key(reply, "board", first);
+    bool board_first = true;
+    json_write_object_start(reply);
+    json_write_string_field(reply, "name", layout, &board_first);
+    const int board_dim =
+        data_filepaths_is_safe_name(layout)
+            ? board_layout_read_board_dim(engine->data_paths, layout)
+            : 0;
+    if (board_dim > 0) {
+      json_write_int_field(reply, "dim", board_dim, &board_first);
+    }
+    json_write_object_end(reply);
+  }
+  free(layout);
+}
+
 // Reads a GCG's header without parsing its moves, which need its lexicon:
 // the GUI asks what lexicon a file names before importing it (D52).
-static void request_gcg_header(const JsonValue *request, StringBuilder *reply,
+static void request_gcg_header(const MagpieEngine *engine,
+                               const JsonValue *request, StringBuilder *reply,
                                int64_t id) {
   const char *gcg = string_or_empty(request, "gcg");
   char *lexicon = NULL;
   char *players[2] = {NULL, NULL};
+  char *variant = NULL;
+  char *layout = NULL;
   const char *line = gcg;
   while (*line) {
     const char *end = strchr(line, '\n');
@@ -2035,6 +2175,12 @@ static void request_gcg_header(const JsonValue *request, StringBuilder *reply,
         players[player_idx] = gcg_pragma_value(
             line, length, player_idx == 0 ? "player1" : "player2");
       }
+    }
+    if (!variant) {
+      variant = gcg_setting_value(line, length, GCG_GAME_TYPE_TOKEN);
+    }
+    if (!layout) {
+      layout = gcg_setting_value(line, length, GCG_BOARD_LAYOUT_TOKEN);
     }
     if (!end) {
       break;
@@ -2077,7 +2223,10 @@ static void request_gcg_header(const JsonValue *request, StringBuilder *reply,
     json_write_object_end(reply);
   }
   json_write_array_end(reply);
+  write_gcg_rules(engine, variant, layout, reply, &first);
   json_write_object_end(reply);
+  free(layout);
+  free(variant);
   free(players[0]);
   free(players[1]);
   free(lexicon);
@@ -2305,7 +2454,7 @@ static void request_threats(MagpieEngine *engine, const JsonValue *request,
                     errors);
   const Game *game = config_get_game(config);
   if (error_stack_is_empty(errors) &&
-      game_get_variant(game) != GAME_VARIANT_CLASSIC) {
+      !threats_support_variant(game_get_variant(game))) {
     error_stack_push(errors, ERROR_STATUS_THREATS_UNSUPPORTED_GAME,
                      string_duplicate("Threats are found only for the classic "
                                       "game."));
@@ -4782,7 +4931,7 @@ char *magpie_engine_request(MagpieEngine *engine, const char *request_json) {
     } else if (strings_equal(type, "game")) {
       request_game(engine, request, reply, id);
     } else if (strings_equal(type, "gcgHeader")) {
-      request_gcg_header(request, reply, id);
+      request_gcg_header(engine, request, reply, id);
     } else if (strings_equal(type, "fetchGcg")) {
       request_fetch_gcg(request, reply, id);
     } else if (strings_equal(type, "generate")) {

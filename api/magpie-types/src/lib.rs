@@ -3,6 +3,7 @@
 //! (MAGPIE_GUI_PLAN.md §5). Pure data, with no I/O.
 
 mod analysis;
+mod capabilities;
 mod config;
 mod data;
 mod error;
@@ -23,6 +24,7 @@ pub use analysis::{
     PegDrawProgress, PegOutcome, PegOutcomes, PegParams, PegPlay, PegPlayProgress, PegStatus,
     PegWorking, PlyStat, SimAdjustment, SimParams, SimPlay, SolvedLine,
 };
+pub use capabilities::{EngineCapabilities, VariantCapabilities};
 pub use config::{EngineBudget, EngineConfig, PoolShift, TablePolicy};
 pub use data::{
     BookDownload, CommandStatus, ContributeStatus, ContributeTask, DataFile, DataManifest,
@@ -32,8 +34,8 @@ pub use data::{
 };
 pub use error::EngineError;
 pub use game::{
-    ChallengeRule, EventSummary, GameAction, GameRecord, GameUpdate, GcgHeader, HeaderPlayer,
-    PhonyTilesHeld, PositionSnapshot,
+    ChallengeRule, EventSummary, GameAction, GameRecord, GameUpdate, GcgHeader, HeaderBoard,
+    HeaderPlayer, PhonyTilesHeld, PositionSnapshot,
 };
 pub use letters::{display_letter, join_letters, split_letters};
 pub use lexicon::{Distribution, DistributionLetter, LexiconInfo, LookedUpWord, WordLookup};

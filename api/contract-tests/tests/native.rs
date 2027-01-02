@@ -75,6 +75,11 @@ fn lexica_and_distribution() {
 }
 
 #[test]
+fn engine_and_header_say_what_they_play() {
+    block_on(suite::engine_and_header_say_what_they_play(&engine()));
+}
+
+#[test]
 fn words_are_looked_up() {
     block_on(suite::words_are_looked_up(&engine()));
 }

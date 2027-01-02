@@ -749,13 +749,13 @@ jobs:
       - name: Build and run big sanitizer tests
         run: |
           make magpie_test BIG=1 BUILD=sanitize
-          python3 scripts/ci_tests.py run sanitize bin/magpie_test_big --tests "bigwmp bigbuild wordmapmovegen movegen gameplay"
+          python3 scripts/ci_tests.py run sanitize bin/magpie_test_big --tests "bigwmp bigbuild wordmapmovegen movegen gameplay enginecapabilities"
 
       # With the same wordmaps.
       - name: Build and run big 21x21 release tests
         run: |
           make magpie_test BIG=1 BUILD=no_pgo_release BOARD_DIM=21
-          python3 scripts/ci_tests.py run super bin/magpie_test_big21 --tests "bigwmp bigbuild wordmapmovegen"
+          python3 scripts/ci_tests.py run super bin/magpie_test_big21 --tests "bigwmp bigbuild wordmapmovegen enginecapabilities"
 
       - name: Remove the wordmaps
         if: always()

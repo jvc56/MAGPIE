@@ -5,6 +5,8 @@
 #include "../src/def/board_defs.h"
 #include "../src/def/cmd_api_defs.h"
 #include "../src/def/letter_distribution_defs.h"
+#include "../src/def/rack_defs.h"
+#include "../src/ent/letter_distribution.h"
 #include "../src/ent/lexicon_languages.h"
 #include "../src/impl/engine_dispatch.h"
 #include "../src/util/io_util.h"
@@ -2318,6 +2320,315 @@ static void test_engine_sim_dominated(MagpieEngine *engine) {
   assert(has_substring(finished, "\"winPct\":"));
   assert(!has_substring(finished, "\"dominatedBy\":"));
   free(finished);
+}
+
+// A GCG with `settings` (whole lines) before its players and `events` after.
+static char *capabilities_gcg(const char *settings, const char *events) {
+  return get_formatted_string("#character-encoding UTF-8\n%s"
+                              "#player1 alice Alice\n#player2 bob Bob\n%s",
+                              settings, events);
+}
+
+// A request with `fields` and the GCG.
+static char *capabilities_request(const char *fields, const char *gcg) {
+  StringBuilder *sb = string_builder_create();
+  string_builder_add_formatted_string(sb, "{\"id\":200,%s,\"gcg\":", fields);
+  string_builder_add_json_string(sb, gcg);
+  string_builder_add_char(sb, '}');
+  return string_builder_dump_and_destroy(sb, NULL);
+}
+
+// A GCG's header gives the variant and the board that the file names, whether
+// or not this engine plays them, and no board for the standard 15x15 one.
+static void test_engine_header_rules(MagpieEngine *engine) {
+  static const struct {
+    const char *settings;
+    const char *events;
+    const char *rules;
+  } cases[] = {
+      {"", "", "\"variant\":\"classic\"}"},
+      {"#game-type classic\n#board-layout CrosswordGame\n", "",
+       "\"variant\":\"classic\"}"},
+      {"#game-type WordSmog\n#board-layout standard15\n", "",
+       "\"variant\":\"wordsmog\"}"},
+      {"#game-type woadwage\r\n", "", "\"variant\":\"woadwage\"}"},
+      {"#game-type Some New One\n", "", "\"variant\":\"some new one\"}"},
+      {"#board-layout SuperCrosswordGame\n", "",
+       "\"variant\":\"classic\",\"board\":{\"name\":\"standard21\","
+       "\"dim\":21}}"},
+      {"#game-type wordsmog\n#board-layout standard21\n", "",
+       "\"variant\":\"wordsmog\",\"board\":{\"name\":\"standard21\","
+       "\"dim\":21}}"},
+      {"#board-layout asymmetric15\n", "",
+       "\"variant\":\"classic\",\"board\":{\"name\":\"asymmetric15\","
+       "\"dim\":15}}"},
+      // No layout of that name is here, or could be.
+      {"#board-layout nowhere\n", "",
+       "\"variant\":\"classic\",\"board\":{\"name\":\"nowhere\"}}"},
+      {"#board-layout ../layouts/asymmetric15\n", "",
+       "\"variant\":\"classic\",\"board\":{\"name\":"
+       "\"../layouts/asymmetric15\"}}"},
+      // A setting's text in another line is no setting, and one after other
+      // text is, as when the GCG is opened.
+      {"#title On #game-type wordsmog\n",
+       ">alice: AEINRST - +0 0\n#note #board-layout standard21\n",
+       "\"variant\":\"classic\"}"},
+      {"\xef\xbb\xbf#game-type wordsmog\n", "", "\"variant\":\"wordsmog\"}"},
+  };
+  for (size_t case_idx = 0; case_idx < sizeof(cases) / sizeof(cases[0]);
+       case_idx++) {
+    char *gcg =
+        capabilities_gcg(cases[case_idx].settings, cases[case_idx].events);
+    char *request = capabilities_request(
+        "\"type\":\"gcgHeader\",\"fallbackLexicon\":\"CSW21\"", gcg);
+    assert_reply_has(engine, request, cases[case_idx].rules);
+    assert_reply_has(engine, request,
+                     "\"lexicon\":\"CSW21\",\"lexiconFromHeader\":false");
+    free(request);
+    free(gcg);
+  }
+  assert_reply_has(engine, "{\"id\":200,\"type\":\"gcgHeader\"}",
+                   "\"variant\":\"classic\"}");
+}
+
+// The reply to importing a game with these settings.
+static char *import_with_settings(MagpieEngine *engine, const char *settings) {
+  char *gcg = capabilities_gcg(settings, "");
+  char *request = capabilities_request(
+      "\"type\":\"game\",\"action\":\"import\",\"lexicon\":\"CSW21\"", gcg);
+  char *reply = engine_request(engine, request);
+  free(request);
+  free(gcg);
+  return reply;
+}
+
+// A game's board is sent unless it is the standard 15x15 one, also when it is
+// this build's default.
+static void test_engine_sends_board(MagpieEngine *engine) {
+  // NOLINTNEXTLINE(misc-redundant-expression)
+  const bool is_default_dim = BOARD_DIM == DEFAULT_BOARD_DIM;
+  const char *const standard_15 = "#board-layout CrosswordGame\n";
+  const char *const standard_21 = "#board-layout SuperCrosswordGame\n";
+  const char *const default_settings[] = {"", is_default_dim ? standard_15
+                                                             : standard_21};
+  for (int settings_idx = 0; settings_idx < 2; settings_idx++) {
+    char *reply = import_with_settings(engine, default_settings[settings_idx]);
+    assert(!has_substring(reply, "\"error\":"));
+    if (is_default_dim) {
+      assert(!has_substring(reply, "\"layout\":"));
+    } else {
+      assert(has_substring(
+          reply, "\"layout\":{\"name\":\"standard21\",\"start\":[10,10],"
+                 "\"rows\":["));
+    }
+    free(reply);
+  }
+  // A board of another size still fails to open, as does a variant that this
+  // engine doesn't know.
+  char *other_size =
+      import_with_settings(engine, is_default_dim ? standard_21 : standard_15);
+  assert(has_substring(other_size, "\"error\":"));
+  free(other_size);
+  char *unknown_variant =
+      import_with_settings(engine, "#game-type Some New One\n");
+  assert(has_substring(unknown_variant, "unrecognized game variant"));
+  free(unknown_variant);
+}
+
+// A GCG of `variant` that starts with these racks, tiles_in_bag tiles in the
+// bag, and the others on the board in a block that leaves room to play beside
+// it. They make no words, which an analysis doesn't mind.
+static char *late_game_gcg(const char *variant, const char *lexicon,
+                           const char *const racks[2], int tiles_in_bag) {
+  ErrorStack *errors = error_stack_create();
+  char *ld_name = ld_get_default_name_from_lexicon_name(lexicon, errors);
+  LetterDistribution *ld = ld_create(DEFAULT_TEST_DATA_PATH, ld_name, errors);
+  assert(error_stack_is_empty(errors));
+  error_stack_destroy(errors);
+  StringBuilder *tiles = string_builder_create();
+  for (int ml = 0; ml < ld_get_size(ld); ml++) {
+    // A blank on the board is some letter's.
+    char letter = 'e';
+    if (ml != BLANK_MACHINE_LETTER) {
+      letter = (char)('A' + ml - 1);
+    }
+    int num_left = ld_get_dist(ld, ml);
+    for (int player_idx = 0; player_idx < 2; player_idx++) {
+      for (const char *tile = racks[player_idx]; *tile; tile++) {
+        num_left -= *tile == letter ? 1 : 0;
+      }
+    }
+    for (int tile_idx = 0; tile_idx < num_left; tile_idx++) {
+      string_builder_add_char(tiles, letter);
+    }
+  }
+  ld_destroy(ld);
+  free(ld_name);
+  // The step takes the sorted tiles in a mixed order, each once, as it is prime
+  // and doesn't divide their number.
+  const int step = 37;
+  const int num_tiles = (int)string_builder_length(tiles);
+  assert(num_tiles % step != 0);
+  const int num_on_board = num_tiles - tiles_in_bag;
+  const int block_width = BOARD_DIM * 3 / 5;
+  const int first_row =
+      (BOARD_DIM - (num_on_board + block_width - 1) / block_width) / 2;
+  StringBuilder *cgp = string_builder_create();
+  int num_placed = 0;
+  for (int row = 0; row < BOARD_DIM; row++) {
+    int num_in_row = 0;
+    while (row >= first_row && num_in_row < block_width &&
+           num_placed < num_on_board) {
+      string_builder_add_char(
+          cgp, string_builder_peek(tiles)[num_placed * step % num_tiles]);
+      num_placed++;
+      num_in_row++;
+    }
+    string_builder_add_formatted_string(cgp, "%d%s", BOARD_DIM - num_in_row,
+                                        row + 1 < BOARD_DIM ? "/" : "");
+  }
+  assert(num_placed == num_on_board);
+  char *settings = get_formatted_string(
+      "#lexicon %s\n#game-type %s\n#cgp %s %s/%s 0/0 0\n", lexicon, variant,
+      string_builder_peek(cgp), racks[0], racks[1]);
+  char *gcg = capabilities_gcg(settings, "");
+  free(settings);
+  string_builder_destroy(cgp);
+  string_builder_destroy(tiles);
+  return gcg;
+}
+
+// Whether the engine runs an analysis (or threats) on a game of the variant,
+// rather than refuse it.
+static bool engine_runs_analysis(MagpieEngine *engine, const char *variant,
+                                 const char *lexicon, const char *analysis) {
+  // RETAIN across the middle of the board.
+  char *opening = get_formatted_string("%d%c RETAIN", (BOARD_DIM / 2) + 1,
+                                       (char)('A' + (BOARD_DIM / 2) - 4));
+  char *challenge_fields = get_formatted_string(
+      "\"eventIndex\":0,\"rack\":\"AEINRT\",\"seconds\":1,\"move\":\"%s\"",
+      opening);
+  char *gcg = NULL;
+  const char *fields = NULL;
+  if (strings_equal(analysis, "endgame")) {
+    // Neither rack has a play, so that the solve is over at once.
+    const char *const racks[2] = {"V", "V"};
+    gcg = late_game_gcg(variant, lexicon, racks, 0);
+    fields = "\"eventIndex\":0,\"plies\":1,\"lines\":1,\"seconds\":5";
+  } else if (strings_equal(analysis, "peg")) {
+    const char *const racks[2] = {"AEINRST", "DEILOTU"};
+    gcg = late_game_gcg(variant, lexicon, racks, 1);
+    fields = "\"eventIndex\":0,\"seconds\":2";
+  } else {
+    char *settings =
+        get_formatted_string("#lexicon %s\n#game-type %s\n", lexicon, variant);
+    char *event = get_formatted_string(">alice: AEINRT %s +14 14\n", opening);
+    gcg = capabilities_gcg(settings, event);
+    free(event);
+    free(settings);
+    fields = "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"iterations\":20,"
+             "\"plies\":1,\"numPlays\":2,\"count\":5,\"inference\":false,"
+             "\"options\":{}";
+    if (strings_equal(analysis, "infer")) {
+      fields = "\"eventIndex\":1,\"options\":{\"ibelief\":\"false\"}";
+    } else if (strings_equal(analysis, "choose")) {
+      fields = "\"eventIndex\":1,\"rack\":\"DEIOSTU\",\"seconds\":1";
+    } else if (strings_equal(analysis, "challenge")) {
+      fields = challenge_fields;
+    }
+  }
+  char *all_fields =
+      strings_equal(analysis, "threats")
+          ? get_formatted_string("\"type\":\"threats\",\"lexicon\":\"%s\",%s",
+                                 lexicon, fields)
+          : get_formatted_string("\"type\":\"analyze\",\"kind\":\"%s\","
+                                 "\"lexicon\":\"%s\",%s",
+                                 analysis, lexicon, fields);
+  char *request = capabilities_request(all_fields, gcg);
+  free(all_fields);
+  free(challenge_fields);
+  free(opening);
+  free(gcg);
+  char *reply = engine_request(engine, request);
+  free(request);
+  if (!strings_equal(analysis, "threats") &&
+      has_substring(reply, "\"started\":true")) {
+    free(reply);
+    bool saw_snapshot = false;
+    reply = poll_until_finished(engine, &saw_snapshot);
+  }
+  const bool runs = !has_substring(reply, "\"error\":");
+  free(reply);
+  return runs;
+}
+
+// hello lists, for each variant, just the analyses that the engine runs on its
+// games.
+static void test_engine_hello_variants(MagpieEngine *engine) {
+  char *hello = engine_request(engine, "{\"id\":200,\"type\":\"hello\"}");
+  ErrorStack *errors = error_stack_create();
+  const JsonValue *parsed = json_parse(hello, errors);
+  assert(error_stack_is_empty(errors));
+  assert(json_get_int(parsed, "protocol", errors) == 1);
+  assert(json_get_int(parsed, "boardDim", errors) == BOARD_DIM);
+  assert(json_get_int(parsed, "rackSize", errors) == RACK_SIZE);
+  assert(error_stack_is_empty(errors));
+  error_stack_destroy(errors);
+
+  const char *const analyses[] = {"sim",    "endgame",   "peg",    "infer",
+                                  "choose", "challenge", "threats"};
+  const int num_analyses = (int)(sizeof(analyses) / sizeof(analyses[0]));
+  const char *const first_variants[] = {"classic", "wordsmog", "woadwage"};
+  const JsonValue *variants = json_object_get(parsed, "variants");
+  const int num_variants = json_array_length(variants);
+  assert(num_variants >= 3);
+  for (int variant_idx = 0; variant_idx < num_variants; variant_idx++) {
+    const JsonValue *variant = json_array_get(variants, variant_idx);
+    const char *name = json_get_string_or_null(variant, "name");
+    assert(name);
+    if (variant_idx < 3) {
+      assert_strings_equal(name, first_variants[variant_idx]);
+    }
+    // WordSmog's words come from a lexicon of alphagrams.
+    const char *needs = json_get_string_or_null(variant, "needs");
+    const bool needs_alphagrams = needs && strings_equal(needs, "alphagrams");
+    assert(needs_alphagrams == strings_equal(name, "wordsmog"));
+    const JsonValue *listed = json_object_get(variant, "analyses");
+    int num_found = 0;
+    for (int analysis_idx = 0; analysis_idx < num_analyses; analysis_idx++) {
+      bool is_listed = false;
+      for (int listed_idx = 0; listed_idx < json_array_length(listed);
+           listed_idx++) {
+        is_listed = is_listed ||
+                    strings_equal(json_array_get_string(listed, listed_idx),
+                                  analyses[analysis_idx]);
+      }
+      num_found += is_listed ? 1 : 0;
+      const bool runs = engine_runs_analysis(
+          engine, name, needs_alphagrams ? "CSW21_alpha" : "CSW21",
+          analyses[analysis_idx]);
+      if (runs != is_listed) {
+        log_fatal("hello %s %s for %s, but the engine %s it",
+                  is_listed ? "lists" : "doesn't list", analyses[analysis_idx],
+                  name, runs ? "runs" : "refuses");
+      }
+    }
+    // Nothing is listed that this test doesn't know.
+    assert(num_found == json_array_length(listed));
+  }
+  json_destroy(parsed);
+  free(hello);
+}
+
+// What the engine says of itself and of a game file, at any board size.
+void test_engine_capabilities(void) {
+  MagpieEngine *engine = magpie_engine_create(DEFAULT_TEST_DATA_PATH);
+  assert_reply_has(engine, "{\"id\":200,\"type\":\"configure\",\"threads\":2}",
+                   "{\"id\":200}");
+  test_engine_header_rules(engine);
+  test_engine_sends_board(engine);
+  test_engine_hello_variants(engine);
+  magpie_engine_destroy(engine);
 }
 
 void test_engine_dispatch(void) {

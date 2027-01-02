@@ -3,6 +3,7 @@
 #include "../def/board_defs.h"
 #include "../def/cross_set_defs.h"
 #include "../def/equity_defs.h"
+#include "../def/game_defs.h"
 #include "../def/game_history_defs.h"
 #include "../def/letter_distribution_defs.h"
 #include "../def/rack_defs.h"
@@ -18,6 +19,10 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+
+bool threats_support_variant(game_variant_t variant) {
+  return variant == GAME_VARIANT_CLASSIC;
+}
 
 // What a play must fit to be a threat: the unseen tiles, and the opponent's
 // rack, which is their known tiles and unknown_slots more from the rest of the

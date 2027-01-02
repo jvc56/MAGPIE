@@ -9083,9 +9083,7 @@ char *impl_threats(Config *config, ErrorStack *error_stack) {
     return empty_string();
   }
   config_init_game(config);
-  // The threat search follows the classic rules: in wordsmog or woadwage it
-  // would list plays the variant forbids and miss others it allows.
-  if (game_get_variant(config->game) != GAME_VARIANT_CLASSIC) {
+  if (!threats_support_variant(game_get_variant(config->game))) {
     error_stack_push(
         error_stack, ERROR_STATUS_THREATS_UNSUPPORTED_GAME,
         string_duplicate("threats supports only the classic game variant"));

@@ -13,7 +13,17 @@
 // a JSON array of the events since the last poll and never blocks.
 //
 // Requests:
-//   hello      -> protocol, version
+//   hello      -> protocol, version, boardDim and rackSize (the one board size
+//              and rack size this engine plays, 15 and 7 in the normal build),
+//              variants: [{name, needs?, analyses}]: every variant it plays
+//              ("classic", "wordsmog", "woadwage"), with the analyses that run
+//              on its games: analyze's kinds, and "threats". The others fail
+//              with an error. needs is there when a lexicon's own words don't
+//              do for the variant: "alphagrams", for WordSmog, a lexicon with
+//              each word's letters in alphabetical order, such as CSW21_alpha.
+//              A reader that doesn't know a variant's needs can't offer it.
+//              Whether word maps can be made for a lexicon is lexica's
+//              wordmapSupported
 //   configure  wmp ("auto", "true" or "false"), threads, inference, census,
 //              book (sims at the first move answer from the opening
 //              book, when the lexicon has one)
@@ -39,8 +49,17 @@
 //              stays on the board), gcg, lexicon, eventIndex, rack, move, note,
 //              cgp, seed, player, challengeRule -> result (the game's record,
 //              positions and players, as the wasm page's game actions return,
-//              and its layout's fields when it isn't the standard board's)
-//   gcgHeader  gcg, fallbackLexicon -> lexicon, lexiconFromHeader, players
+//              and its layout's fields when it isn't the standard 15x15
+//              board's, as a 21x21 game's never is)
+//   gcgHeader  gcg, fallbackLexicon -> lexicon, lexiconFromHeader, players,
+//              variant ("classic" when the file names none), board?: {name,
+//              dim?}. Both are what the file says, whether or not this engine
+//              plays it: a variant it doesn't know is given by the file's name
+//              for it, in lower case as hello's are, and is not among hello's
+//              variants. board is left out for the standard 15x15 board, and
+//              for a file that names none; its dim is left out when no layout
+//              of that name is in the data. Opening the game on an engine that
+//              doesn't play its variant or board fails, as it always has
 //   fetchGcg   source (as `load` takes: a cross-tables or woogles.io id or
 //              URL, a GCG's URL, or a file) -> gcg
 //   generate   gcg, lexicon, eventIndex, rack, count, move (optional: a typed
