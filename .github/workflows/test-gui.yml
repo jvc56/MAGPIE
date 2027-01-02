@@ -292,6 +292,18 @@ jobs:
         with:
           node-version: "22"
 
+      # In the background, as the steps up to the contract suite mostly wait
+      # for the network and the disk. "Install Playwright" waits for it.
+      - name: Start installing Playwright
+        run: |
+          nohup bash -c '
+            (set -e
+             npm ci --prefix gui/e2e
+             cd gui/e2e
+             npx playwright install --with-deps chromium webkit)
+            echo $? > "$RUNNER_TEMP/playwright-install.status"
+          ' > "$RUNNER_TEMP/playwright-install.log" 2>&1 &
+
       - name: Set up Emscripten
         uses: mymindstorm/setup-emsdk@v14
         with:
@@ -373,8 +385,11 @@ jobs:
 
       - name: Install Playwright
         run: |
-          npm ci --prefix gui/e2e
-          cd gui/e2e && npx playwright install --with-deps chromium webkit
+          status=$RUNNER_TEMP/playwright-install.status
+          timeout 600 bash -c "until [ -s '$status' ]; do sleep 1; done" \
+            || echo "Playwright is still installing after 10 minutes"
+          cat "$RUNNER_TEMP/playwright-install.log"
+          exit "$(cat "$status" || echo 1)"
 
       - name: Playwright and axe-core
         env:
