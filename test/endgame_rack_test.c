@@ -85,39 +85,14 @@ enum {
   // The plies left that brute_best_case's entries carry, no real depth.
   BRUTE_BEST_CASE_DEPTH = 1000,
   BRUTE_INFINITY = 1 << 29,
-  // See brute_best_case. 0 once the solver charges for them once.
-  SOLVER_DOUBLES_TILES_LEFT_IN_PLAYOUTS = 1,
-  // The solver's value and first move are right, but the line it gives after
-  // that move can hold a move that throws points away: where abdada_negamax
-  // passes over a move by its bound (keep_one_bound, out_reply_bound), it
-  // raises the node's value to the bound and leaves the line of the move it had
-  // before, which is worth less. So a line may fall short of its value, in at
-  // most WRONG_LINES_SPARE lines of a group and one more in WRONG_LINE_RARITY.
-  // Of 310,145 lines from many seeds, 64 did. 0 once the solver drops the line.
-  // With three threads that alone still leaves a wrong line now and then, as in
+  // With several threads the solver's value and first move are right, but now
+  // and then the line it gives after that move holds one that throws points
+  // away, so that the line falls short of its value: about once in 40 solves of
   // turn=1,cgp=15/15/15/15/15/15/15/7RUGBY3/15/15/15/15/15/15/15 CCEGMMS/Z
-  // 400/400 0, about once in 40 solves.
-  SOLVER_CAN_GIVE_WRONG_LINES = 1,
+  // 400/400 0. WRONG_LINES_SPARE of a group's lines from such solves may, and
+  // one more in WRONG_LINE_RARITY.
   WRONG_LINES_SPARE = 3,
   WRONG_LINE_RARITY = 200,
-  // An exhaustive solve that ranks several moves proves the best one's value,
-  // often at a depth short of the longest line, and then solves the others
-  // again only to that depth (endgame_solve gives extract_multi_pvs the depth
-  // it stopped at, where the results have the depth asked for). So the value
-  // it shows for a move below the best can be a guess, and one too high can put
-  // the move first. With RACK_SIZE 7, of the four moves ranked in
-  // turn=2,cgp=15/15/15/15/15/15/15/5BOH7/15/15/15/15/15/15/15 K/ACFMV 400/400
-  // 0
-  // the last is worth 43 and shown as 45, and in
-  // l1=NWL23,l2=NWL23,cgp=15/15/15/15/15/15/5NAN7/5AHA7/15/15/15/15/15/15/15
-  // CCLMUV/Z 400/400 0
-  // the one shown first, as 42, is worth 35, the best being worth 37. So a move
-  // of several ranked may have a wrong value, in at most WRONG_RANKS_SPARE of a
-  // group's and one more in WRONG_RANK_RARITY. 0 once they are solved to the
-  // end.
-  SOLVER_CAN_MISVALUE_RANKED_MOVES = 1,
-  WRONG_RANKS_SPARE = 1,
-  WRONG_RANK_RARITY = 2000,
   // The tiles of both racks and as many held back from the game, or one more.
   MAX_UNSEEN_TILES = 4 * RACK_SIZE + 1,
   // The nodes to spend on a search with neither the memo nor alpha-beta.
@@ -483,28 +458,10 @@ static bool brute_move_reaches(BruteForce *brute, int ply, const Move *move,
 
 // The most `player_idx` could gain from games[ply] to the end of the game if
 // both players played for it: no line of play from there is worth more.
-//
-// A search that stops short of the end guesses the rest by playing it out, and
-// where that ends on passes the solver charges each player for the tiles they
-// hold as if there were more play to come, twice their value, though the game
-// charges their value once (negamax_greedy_leaf_playout in endgame.c). That is
-// more than any play can bring, so with
-// SOLVER_DOUBLES_TILES_LEFT_IN_PLAYOUTS such an ending is worth here whichever
-// of the two is more. An exhaustive search has no such guesses.
 static Equity brute_best_case(BruteForce *brute, int ply, int player_idx) {
   const Game *game = brute->games[ply];
   if (game_over(game)) {
-    Equity doubled = 0;
-    if (SOLVER_DOUBLES_TILES_LEFT_IN_PLAYOUTS &&
-        game_get_game_end_reason(game) == GAME_END_REASON_CONSECUTIVE_ZEROS) {
-      const LetterDistribution *ld = game_get_ld(game);
-      doubled =
-          rack_get_score(
-              ld, player_get_rack(game_get_player(game, 1 - player_idx))) -
-          rack_get_score(ld,
-                         player_get_rack(game_get_player(game, player_idx)));
-    }
-    return doubled > 0 ? doubled : 0;
+    return 0;
   }
   BruteKey key = {{0}};
   brute_make_key(brute, game, 2 * BRUTE_BEST_CASE_DEPTH + player_idx, &key);
@@ -655,10 +612,8 @@ typedef struct GroupTotals {
   int compared_whole_racks;
   // Root moves whose own value was asked for.
   int played_moves;
-  // Lines played out, which can fall short of their value, and the moves of
-  // several ranked.
+  // Lines of solves with several threads, which can fall short of their value.
   KnownFault lines;
-  KnownFault ranked_moves;
   // Lists of several moves ranked that were checked for better ones left out.
   int ranked_lists;
   // Positions with a stuck tile, and with one on each side.
@@ -1209,12 +1164,11 @@ static void report_group(RackTest *test, const char *name, int min_full_racks) {
       "%d, with up to %d one-tile turns in a row\n",
       name, RACK_SIZE, totals->full_racks, totals->full_racks_against_stuck,
       totals->longest_run_against_stuck);
-  printf("endgamerack %s: %d lines played out, %d fell short of their value; "
-         "%d moves of several ranked, %d misvalued, in %d lists with no better "
-         "move left out; %d played moves valued\n",
-         name, totals->lines.checked, totals->lines.wrong,
-         totals->ranked_moves.checked, totals->ranked_moves.wrong,
-         totals->ranked_lists, totals->played_moves);
+  printf("endgamerack %s: %d lines of several threads played out, %d fell "
+         "short of their value; %d lists of ranked moves with no better one "
+         "left out; %d played moves valued\n",
+         name, totals->lines.checked, totals->lines.wrong, totals->ranked_lists,
+         totals->played_moves);
   printf("endgamerack %s: %d plays the same with a wordmap, %d of them of %d "
          "tiles\n",
          name, totals->compared_plays, totals->compared_whole_racks, RACK_SIZE);
@@ -1227,8 +1181,6 @@ static void report_group(RackTest *test, const char *name, int min_full_racks) {
          UNFINISHED_CHECKS_SPARE + totals->positions / UNFINISHED_CHECK_RARITY);
   check_known_fault(test, &totals->lines, "lines", WRONG_LINES_SPARE,
                     WRONG_LINE_RARITY);
-  check_known_fault(test, &totals->ranked_moves, "ranked moves",
-                    WRONG_RANKS_SPARE, WRONG_RANK_RARITY);
   memset(&test->totals, 0, sizeof(test->totals));
   memset(&test->kinds, 0, sizeof(test->kinds));
 }
@@ -1311,6 +1263,7 @@ typedef enum {
   SOLVER_VARIANT_STATIC_PLAYOUTS,
   SOLVER_VARIANT_NO_PRUNING,
   SOLVER_VARIANT_KEPT_TABLE,
+  SOLVER_VARIANT_THREADS_MULTI_PV,
   NUM_SOLVER_VARIANTS,
 } solver_variant_t;
 
@@ -1328,7 +1281,18 @@ static const char *const SOLVER_VARIANT_NAMES[NUM_SOLVER_VARIANTS] = {
     "static playouts",
     "no word pruning",
     "a table kept from other solves",
+    "ranked moves of three threads",
 };
+
+static bool variant_has_threads(solver_variant_t variant) {
+  return variant == SOLVER_VARIANT_THREADS ||
+         variant == SOLVER_VARIANT_THREADS_MULTI_PV;
+}
+
+static bool variant_ranks_moves(solver_variant_t variant) {
+  return variant == SOLVER_VARIANT_MULTI_PV ||
+         variant == SOLVER_VARIANT_THREADS_MULTI_PV;
+}
 
 // The arguments of the endgame command, but for the variant's difference.
 static void fill_solver_args(RackTest *test, const Game *game, int plies,
@@ -1347,9 +1311,9 @@ static void fill_solver_args(RackTest *test, const Game *game, int plies,
   endgame_args_fill(
       config_get_thread_control(test->config), game, /*tt_fraction_of_mem=*/0,
       plies, RACK_TEST_SMALL_MOVE_ARENA,
-      variant == SOLVER_VARIANT_THREADS ? RACK_TEST_THREADS : 1,
+      variant_has_threads(variant) ? RACK_TEST_THREADS : 1,
       /*use_heuristics=*/variant != SOLVER_VARIANT_NO_HEURISTICS,
-      variant == SOLVER_VARIANT_MULTI_PV ? RACK_TEST_RANKED_MOVES : 1,
+      variant_ranks_moves(variant) ? RACK_TEST_RANKED_MOVES : 1,
       /*per_ply_callback=*/NULL, /*per_ply_callback_data=*/NULL,
       /*before_search_callback=*/NULL, /*before_search_callback_data=*/NULL,
       /*per_root_move_callback=*/NULL, /*per_root_move_callback_data=*/NULL,
@@ -1533,9 +1497,10 @@ static bool check_line_value(RackTest *test, const RackTestPosition *position,
 static bool check_whole_line_value(RackTest *test,
                                    const RackTestPosition *position,
                                    const char *what, const PVLine *pv_line,
-                                   int num_moves, Equity expected) {
+                                   int num_moves, Equity expected,
+                                   solver_variant_t variant) {
   return check_line_value(test, position, what, pv_line, num_moves, expected,
-                          num_moves > 1 && SOLVER_CAN_GIVE_WRONG_LINES
+                          num_moves > 1 && variant_has_threads(variant)
                               ? &test->totals.lines
                               : NULL);
 }
@@ -1545,8 +1510,8 @@ static bool check_whole_line_value(RackTest *test,
 // of them once, in order, and no better move left out. That each is worth what
 // it is shown with is check_line_value's to check. A player with one tile is
 // left out, as of its plays the solver lists only the best.
-static void check_ranked_list(RackTest *test, const RackTestPosition *position,
-                              KnownFault *fault) {
+static void check_ranked_list(RackTest *test,
+                              const RackTestPosition *position) {
   BruteForce *brute = test->brute;
   const Game *root = brute->games[0];
   if (count_rack_tiles(root, game_get_player_on_turn_index(root)) == 1) {
@@ -1596,10 +1561,7 @@ static void check_ranked_list(RackTest *test, const RackTestPosition *position,
     return;
   }
   test->totals.ranked_lists++;
-  if (fault != NULL) {
-    count_known_fault(fault, position, "moves better than the last one ranked",
-                      num_above_last, num_ranked_above_last);
-  } else if (num_above_last != num_ranked_above_last) {
+  if (num_above_last != num_ranked_above_last) {
     report_failed_position(test, position,
                            "moves better than the last one ranked",
                            num_above_last, num_ranked_above_last);
@@ -1639,7 +1601,8 @@ static void check_solver(RackTest *test, const Game *game,
   if (!check_line_value(test, position, "best move's value", best_line, 1,
                         solution->value, NULL) ||
       !check_whole_line_value(test, position, "best line's value", best_line,
-                              best_line->negamax_depth, solution->value)) {
+                              best_line->negamax_depth, solution->value,
+                              variant)) {
     return;
   }
   if (variant == SOLVER_VARIANT_INLINE || variant == SOLVER_VARIANT_NO_TABLE) {
@@ -1648,24 +1611,17 @@ static void check_solver(RackTest *test, const Game *game,
   // The lines for display go on to the end of the game.
   const int num_ranked = endgame_results_get_num_pvs(test->results);
   assert(num_ranked >= 1);
-  KnownFault *ranking_fault = num_ranked > 1 && SOLVER_CAN_MISVALUE_RANKED_MOVES
-                                  ? &test->totals.ranked_moves
-                                  : NULL;
-  const int num_misvalued_before = test->totals.ranked_moves.wrong;
-  bool shows_best_value = false;
   for (int rank = 0; rank < num_ranked; rank++) {
     const PVLine *ranked_line =
         endgame_results_get_multi_pvline(test->results, rank);
-    shows_best_value = shows_best_value || ranked_line->score == expected;
-    if (rank == 0 && ranked_line->score != expected &&
-        (ranking_fault == NULL || ranked_line->score < expected)) {
+    if (rank == 0 && ranked_line->score != expected) {
       report_failed_position(test, position, "displayed score", expected,
                              ranked_line->score);
     }
     const Equity ranked_value = int_to_equity(ranked_line->score);
     if (!check_whole_line_value(test, position, "displayed line's value",
                                 ranked_line, ranked_line->num_moves,
-                                ranked_value)) {
+                                ranked_value, variant)) {
       return;
     }
     if (!game_over(test->brute->games[ranked_line->num_moves])) {
@@ -1674,18 +1630,20 @@ static void check_solver(RackTest *test, const Game *game,
           ranked_line->num_moves + 1, ranked_line->num_moves);
     }
     if (!check_line_value(test, position, "displayed move's value", ranked_line,
-                          1, ranked_value, ranking_fault)) {
+                          1, ranked_value, NULL)) {
       return;
     }
+    // The moves below the best are solved as deep as it is, so to the end. With
+    // several threads the best line itself can be marked as proven for less.
+    if (variant == SOLVER_VARIANT_MULTI_PV && plies == MAX_SEARCH_DEPTH &&
+        rank > 0 && ranked_line->negamax_depth != ranked_line->num_moves) {
+      report_failed_position(test, position, "proven moves of a ranked line",
+                             ranked_line->num_moves,
+                             ranked_line->negamax_depth);
+    }
   }
-  if (!shows_best_value) {
-    report_failed_position(test, position, "ranked moves with the best value",
-                           1, 0);
-  }
-  // A move with a wrong value, which is counted, can push a better one out.
-  if (variant == SOLVER_VARIANT_MULTI_PV &&
-      test->totals.ranked_moves.wrong == num_misvalued_before) {
-    check_ranked_list(test, position, ranking_fault);
+  if (variant_ranks_moves(variant)) {
+    check_ranked_list(test, position);
   }
 }
 
@@ -3857,6 +3815,38 @@ static const KnownPosition KNOWN_POSITIONS[] = {
      "21 CCLRUUY?/K 400/400 0"},
 };
 
+// Positions that the solver once got wrong, as few others show. Every variant
+// solves them.
+static const KnownPosition MENDED_POSITIONS[] = {
+    // The line shown went on with moves that throw points away, left from a
+    // worse move when a better one was passed over by its bound.
+    {15, 7, 0, 70,
+     "15/15/15/15/15/15/15/7CIG5/15/15/15/15/15/15/15 ABEIPUV/X 400/400 0"},
+    // Of four moves ranked with three threads, those below the best had wrong
+    // values. They were solved again only to the depth the search had stopped
+    // at, and the search had only a bound on them. Either one mended is enough
+    // here, so undoing one alone shows nothing. The last position shows the
+    // first.
+    {15, 7, 0, 51,
+     "15/15/15/15/15/15/15/5HOOP6/15/15/15/15/15/15/15 BM/ACEHIOX 400/400 0"},
+    // Of four moves ranked, the last was solved again only to the depth the
+    // search had stopped at, and its line was proven for 5 of its 7 moves.
+    {15, 3, 1, 24,
+     "15/15/15/15/15/8D6/8U6/5CONk6/8E6/15/15/15/15/15/15 JUV/BFV 400/400 0"},
+};
+
+static void check_mended_positions(RackTest *test) {
+  const int num_mended =
+      (int)(sizeof(MENDED_POSITIONS) / sizeof(MENDED_POSITIONS[0]));
+  for (int mended_idx = 0; mended_idx < num_mended; mended_idx++) {
+    const KnownPosition *known = &MENDED_POSITIONS[mended_idx];
+    if (known->board_dim == BOARD_DIM && known->num_tiles <= RACK_SIZE) {
+      check_known_position(test, known, known->cgp, NUM_SOLVER_VARIANTS, 0);
+    }
+  }
+  report_group(test, "mended positions", 0);
+}
+
 static void test_known_positions(RackTest *test) {
   const int num_known =
       (int)(sizeof(KNOWN_POSITIONS) / sizeof(KNOWN_POSITIONS[0]));
@@ -3871,6 +3861,7 @@ static void test_known_positions(RackTest *test) {
   }
   assert(num_checked >= MIN_KNOWN_POSITIONS);
   report_group(test, "known positions", MIN_KNOWN_POSITIONS);
+  check_mended_positions(test);
 }
 
 // Prints `num_each` positions of each kind for KNOWN_POSITIONS: for each number

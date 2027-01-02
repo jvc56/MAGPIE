@@ -3863,12 +3863,18 @@ static int32_t negamax_greedy_leaf_playout(EndgameCtxWorker *worker,
   } else if (!game_ended) {
     // End-of-game rack adjustments if game didn't end naturally
     const LetterDistribution *ld = game_get_ld(worker->game_copy);
-    int32_t sp_rack =
-        equity_to_int(calculate_end_rack_points(player_get_rack(sp), ld));
-    int32_t op_rack =
-        equity_to_int(calculate_end_rack_points(player_get_rack(op), ld));
-    greedy_spread -= sp_rack;
-    greedy_spread += op_rack;
+    const Rack *sp_rack = player_get_rack(sp);
+    const Rack *op_rack = player_get_rack(op);
+    if (natural_end) {
+      // The playout ended on passes, which charges each player for the tiles
+      // they hold. It is not what a player who goes out gets for them, twice
+      // that.
+      greedy_spread += equity_to_int(calculate_end_rack_penalty(sp_rack, ld) -
+                                     calculate_end_rack_penalty(op_rack, ld));
+    } else {
+      greedy_spread += equity_to_int(calculate_end_rack_points(op_rack, ld) -
+                                     calculate_end_rack_points(sp_rack, ld));
+    }
   }
 
   if (cache_tails && natural_end && !playout_interrupted) {
@@ -5036,7 +5042,11 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
           if (deferred != NULL) {
             deferred[idx] = false;
           }
-          best_value = MAX(best_value, bound);
+          if (bound > best_value) {
+            // The line is of a move worth less than the bound.
+            best_value = bound;
+            pvline_clear(pv);
+          }
           continue;
         }
       }
@@ -5055,7 +5065,10 @@ int32_t abdada_negamax(EndgameCtxWorker *worker, uint64_t node_key, int depth,
             if (deferred != NULL) {
               deferred[idx] = false;
             }
-            best_value = MAX(best_value, bound);
+            if (bound > best_value) {
+              best_value = bound;
+              pvline_clear(pv);
+            }
             continue;
           }
         }
@@ -6829,9 +6842,13 @@ void endgame_solve(EndgameCtx **ctx, const EndgameArgs *endgame_args,
     num_pvs = 1;
     if (solver->num_top_moves > 1) {
       // Extract top-K root moves from best thread's arena.
-      num_pvs = extract_multi_pvs(solver, solver->workers[best_thread],
-                                  endgame_args->game, local_pvs,
-                                  solver->num_top_moves, best_depth);
+      // They are solved to the depth the best line's value is proven for: the
+      // depth the search stopped at can be less, when a shallower search
+      // proved the value.
+      num_pvs = extract_multi_pvs(
+          solver, solver->workers[best_thread], endgame_args->game, local_pvs,
+          solver->num_top_moves,
+          endgame_results_get_depth(results, ENDGAME_RESULT_BEST));
     }
   }
 

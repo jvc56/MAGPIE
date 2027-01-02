@@ -23,7 +23,9 @@
 #include "../src/util/string_util.h"
 #include "test_util.h"
 #include <assert.h>
+#include <stdbool.h>
 #include <stdlib.h>
+#include <string.h>
 
 // The players' racks, and what each loses for theirs when nobody goes out.
 static const char *const FIRST_RACK = "ABCDEFG";
@@ -37,6 +39,12 @@ enum {
   NUM_PHONY_TILES = 3,
   PHONY_TILES_PENALTY = 21,
   CENTER = BOARD_DIM / 2,
+  // The position of success_standard with an empty bag: the events before it,
+  // the players' scores, and what PROLIXI would score.
+  NUM_EMPTY_BAG_EVENTS = 26,
+  EMPTY_BAG_OFFENDER_SCORE = 516,
+  EMPTY_BAG_CHALLENGER_SCORE = 362,
+  EMPTY_BAG_PHONY_SCORE = 16,
 };
 
 static Config *create_test_config(void) {
@@ -352,6 +360,35 @@ static void test_record_that_went_on(void) {
   config_destroy(config);
 }
 
+// Loads success_standard up to its empty bag, where HastyBot holds I and
+// RightBehindYou OST, with five passes from the racks as given there, and
+// HastyBot going out with a phony.
+static void load_empty_bag_record(Config *config, const char *offender_rack,
+                                  const char *challenger_rack) {
+  load_and_exec_config_or_die(config, "load testdata/gcgs/success_standard");
+  char *record = get_record(config);
+  char *last_turns = strstr(record, ">RightBehindYou: OST D11");
+  assert(last_turns);
+  *last_turns = '\0';
+  StringBuilder *text = string_builder_create();
+  string_builder_add_string(text, record);
+  free(record);
+  for (int pass_idx = 0; pass_idx < MAX_SCORELESS_TURNS - 1; pass_idx++) {
+    const bool is_challenger = pass_idx % 2 == 0;
+    string_builder_add_formatted_string(
+        text, ">%s: %s - +0 %d\n",
+        is_challenger ? "RightBehindYou" : "HastyBot",
+        is_challenger ? challenger_rack : offender_rack,
+        is_challenger ? EMPTY_BAG_CHALLENGER_SCORE : EMPTY_BAG_OFFENDER_SCORE);
+  }
+  string_builder_add_formatted_string(
+      text, ">HastyBot: %s 15H ......I +%d %d\n", offender_rack,
+      EMPTY_BAG_PHONY_SCORE, EMPTY_BAG_OFFENDER_SCORE + EMPTY_BAG_PHONY_SCORE);
+  load_record(config, string_builder_peek(text));
+  string_builder_destroy(text);
+  load_and_exec_config_or_die(config, "goto end");
+}
+
 static void test_empty_bag(void) {
   if (BOARD_DIM != 15) {
     return;
@@ -576,6 +613,64 @@ static void test_challenge_advice(void) {
   config_destroy(config);
 }
 
+static void assert_empty_bag_challenge_refused(Config *config,
+                                               const char *expected_advice) {
+  ErrorStack *error_stack = error_stack_create();
+  config_load_command(config, "challenge", error_stack);
+  assert(error_stack_is_empty(error_stack));
+  config_execute_command(config, error_stack);
+  assert(error_stack_top(error_stack) ==
+         ERROR_STATUS_COMMIT_PREVIOUS_PASS_NOT_FOUND);
+  char *message = error_stack_get_string_and_reset(error_stack);
+  assert(strstr(message, expected_advice));
+  free(message);
+  error_stack_destroy(error_stack);
+  // The phony stays.
+  assert(game_history_get_num_events(config_get_game_history(config)) ==
+         NUM_EMPTY_BAG_EVENTS + MAX_SCORELESS_TURNS);
+}
+
+static void assert_empty_bag_challenge_ends_game(Config *config) {
+  load_and_exec_config_or_die(config, "challenge");
+  const int num_events = NUM_EMPTY_BAG_EVENTS + MAX_SCORELESS_TURNS + 3;
+  assert_position(config, EMPTY_BAG_OFFENDER_SCORE - 1,
+                  EMPTY_BAG_CHALLENGER_SCORE - 3, num_events, num_events,
+                  GAME_END_REASON_CONSECUTIVE_ZEROS);
+  assert_record_round_trips(config);
+}
+
+// With an empty bag a rack can be short, and the challenger holds what is left.
+// What error 212 says to do works.
+static void test_empty_bag_with_wrong_racks(void) {
+  if (BOARD_DIM != 15) {
+    return;
+  }
+  Config *config = create_test_config();
+  // The challenger's rack lacks a tile, and the record doesn't say so.
+  load_empty_bag_record(config, "I", "OS");
+  assert_empty_bag_challenge_ends_game(config);
+  load_empty_bag_record(config, "I", "OS");
+  load_and_exec_config_or_die(config, "rack OS");
+  assert_empty_bag_challenge_refused(config, "not all the tiles left");
+  load_and_exec_config_or_die(config, "rack OST");
+  assert_empty_bag_challenge_ends_game(config);
+
+  // Only the number of tiles of each rack is known.
+  load_empty_bag_record(config, "_", "___");
+  load_and_exec_config_or_die(config, "rack OST");
+  assert_empty_bag_challenge_ends_game(config);
+
+  // Not even that, so that the phony's rack is the one to set.
+  load_empty_bag_record(config, "_______", "_______");
+  load_and_exec_config_or_die(config, "rack OST");
+  assert_empty_bag_challenge_refused(config, "go back to the turn before");
+  load_and_exec_config_or_die(config, "previous");
+  load_and_exec_config_or_die(config, "rack I");
+  load_and_exec_config_or_die(config, "commit 15H ......I");
+  assert_empty_bag_challenge_ends_game(config);
+  config_destroy(config);
+}
+
 // Five passes, the first player's from a rack the record doesn't know, and a
 // phony from the second player's rack as given.
 static char *get_unknown_rack_record(const char *challenger_rack,
@@ -790,6 +885,7 @@ void test_scoreless_challenge(void) {
   test_pass_after_lost_turn();
   test_record_that_went_on();
   test_empty_bag();
+  test_empty_bag_with_wrong_racks();
   test_browser_challenges();
   test_browser_unknown_rack();
   test_play_chooser();
