@@ -8,10 +8,10 @@ name: Release Linux
 # Triggers, as in release-windows.yml:
 # - a pushed vX.Y.Z tag runs every job, publish included. The tag must match
 #   MAGPIE_VERSION in src/impl/config.c, or the build job fails first.
-# - a push to any branch that changes this file runs every job but publish,
-#   so a change to the workflow is tested before it merges. The test job
-#   restores the test data that run-tests.yml caches on main, or makes it when
-#   a branch has changed the cache's key.
+# - a push to any branch that changes this file or the compiler's set-up runs
+#   every job but publish, so a change to them is tested before it merges.
+#   The test job restores the test data that run-tests.yml caches on main, or
+#   makes it when a branch has changed the cache's key.
 # - workflow_dispatch runs every job but publish, on any ref, tags included.
 # Only publish can write to the repository.
 
@@ -25,6 +25,7 @@ on:
     # for tag pushes, so every tag push runs.
     paths:
       - .github/workflows/release-linux.yml
+      - .github/actions/setup-clang/action.yml
   workflow_dispatch:
 
 permissions:
@@ -68,6 +69,11 @@ jobs:
             fi
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # With Clang, whose executables run 4-ply sims in 11% (arm64) to 14%
+      # (x64) less time than those of this Ubuntu's GCC 11.
+      - name: Set up Clang
+        uses: ./.github/actions/setup-clang
 
       # A portable_release for the targets the Windows and macOS executables
       # use, nehalem and armv8-a, so Linux builds the same derived files as

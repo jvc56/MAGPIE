@@ -62,7 +62,7 @@ CI runs the tests with `scripts/ci_tests.py`, each in a process and directory of
 
 CI runs on pull requests into main and on pushes to main; a pull request stacked on another branch runs once it targets main. A draft runs only the quick checks, and the rest when it is marked ready. Some slow tests, Wine and arm64 Windows run only on main: before a risky merge, `gh workflow run run-tests.yml --ref BRANCH` runs everything. These must all pass: **cppcheck**, **clang-tidy**, **clang-format**, **circular-dependencies**, **portability**, **windows-cross-compile**, **unit-tests**, **wasm-tests**.
 
-CI uses **cppcheck 2.17.1**, **clang-tidy-18**, **clang-format-20** (Ubuntu 24.04). Local versions will differ.
+CI uses **cppcheck 2.17.1**, **clang-tidy-18**, **clang-format-20** (Ubuntu 24.04). Local versions will differ. Most of its unit tests are built with Clang 21, the major version the Linux releases use (`.github/actions/setup-clang`); the **unit-tests-gcc** job builds with the latest GCC and runs the tests most likely to differ by compiler.
 
 ```bash
 python3 format.py --write      # ALWAYS run before pushing
